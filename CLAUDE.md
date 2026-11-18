@@ -9,6 +9,7 @@ HUME (HUME's Unfinished Modal Editor) is a modal text editor for the terminal, w
 - `docs/ROADMAP.md` — Open questions and milestones
 - `docs/LSP.md` — LSP design, architecture, and decisions
 - `docs/LEARNING.md` — Concepts and Rust patterns explained as they arise
+- `docs/R7RS.md` — The hume-scheme interpreter: target, design, step plan
 
 ## Quick orientation
 - **Named commands** (`hume-ops/src/edit/`, `hume-ops/src/motion/`) are pure functions of buffer + selections (plus command-specific params like `count: usize`, `MotionMode`). Edits also return a `ChangeSet`. They have no knowledge of keys — `hume-ops` doesn't depend on `hume-editor`, so this is compiler-enforced, not just discipline.

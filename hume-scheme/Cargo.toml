@@ -1,0 +1,7 @@
+[package]
+name = "hume-scheme"
+version.workspace = true
+edition = "2024"
+
+[dependencies]
+rustc-hash.workspace = true

@@ -190,6 +190,10 @@ Stores for what scripts draw into a buffer (gutter signs, inlay hints, virtual l
 ## Description
 Editor state, keymaps, command dispatch, and the `hume` binary: the crate that ties the others into a running editor.
 
+# hume-scheme
+## Description
+HUME's Scheme implementation, an R7RS-small interpreter.
+
 # arch-lints
 ## Description
 Architectural lints, run as `cargo test` integration tests that scan source files for rule violations.

@@ -1029,6 +1029,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "hume-scheme"
+version = "0.24.0"
+dependencies = [
+ "rustc-hash",
+]
+
+[[package]]
 name = "hume-scripting"
 version = "0.24.0"
 dependencies = [
