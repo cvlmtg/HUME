@@ -1,0 +1,297 @@
+//! The printer: writes a value as text, as R7RS §6.13.3's `display`,
+//! `write`, `write-shared` and `write-simple` do.
+//!
+//! A print makes two passes over the value, and both follow one traversal,
+//! `walk::Walk`, which alone decides the order the parts of a value are
+//! visited in. The label pass (`labels`) finds the pairs and vectors that
+//! print with a datum label, and the print pass writes the text, numbering
+//! the labels from 0 in the order they appear. Both passes visit the same
+//! datums in the same order and skip a labelled object at the same places,
+//! so every `#n#` follows its `#n=`. `write-simple` makes no label pass. The
+//! walk keeps its nesting on a frame stack, so a value nested to any depth
+//! prints in constant Rust stack.
+//!
+//! The printer writes the reader's syntax back with the reader's own tables:
+//! its character names, mnemonic escapes and infnan names, and its
+//! classification of an atom.
+//!
+//! The report leaves the following to the implementation; all four modes
+//! share them:
+//! - `#t` and `#f`, `#<unspecified>` for the unspecified value and `#<eof>`
+//!   for the end-of-file object.
+//! - A pair prints in list notation, with one space between elements and
+//!   none inside the parentheses. ` . ` comes only before a final cdr that is
+//!   not `()`, or before a pair that carries a label, since a label prefixes
+//!   a datum: `(a . #0=(b . #0#))`.
+//! - A quote form prints as the list it is, `(quote x)`, never as `'x`.
+//! - A vector prints as `#(1 2)`, a bytevector as `#u8(0 255)` and a fixnum
+//!   in decimal, with a `-` only when it is negative.
+//!
+//! `display` writes strings, characters and symbols raw. The report leaves
+//! the rest open: "The display representation of other objects is
+//! unspecified. However, display must not loop forever on self-referencing
+//! pairs, vectors, or records." Every other object displays as `write`
+//! writes it, with `write`'s labels.
+//!
+//! The report requires `|...|` for a symbol with a non-ASCII name. `write`
+//! also writes every name in bars that the reader would not read back, bare,
+//! as that symbol; a symbol prints bare only when its name is all ASCII and
+//! classifies as an identifier.
+
+mod flonum;
+mod invisible;
+mod labels;
+mod walk;
+
+use std::fmt::{self, Write as _};
+
+use rustc_hash::FxHashMap;
+
+use crate::heap::{Heap, HeapRef};
+use crate::reader::{Atom, CHARACTER_NAMES, MNEMONIC_ESCAPES, classify_atom};
+use crate::symbol::SymbolTable;
+use crate::value::Value;
+use labels::{Rule, labels};
+use walk::{Container, Datum, Leaf, Position, Step, Walk};
+
+/// How [`print()`] writes a value: one mode per R7RS output procedure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PrintMode {
+    /// `display`: strings, characters and symbols as their raw text,
+    /// everything else as `write` writes it.
+    Display,
+    /// `write`: labels for the objects that form a cycle.
+    Write,
+    /// `write-shared`: labels for every pair and vector that appears more
+    /// than once.
+    WriteShared,
+    /// `write-simple`: no labels, so a cyclic value prints without end.
+    WriteSimple,
+}
+
+/// How a leaf prints.
+#[derive(Clone, Copy)]
+enum Style {
+    /// Strings, characters and symbols as their raw text.
+    Raw,
+    /// As the reader reads it back.
+    Written,
+}
+
+/// Appends the text of `value` in `mode` to `out`.
+///
+/// Panics if `value` holds a handle from another heap or to a swept object,
+/// or a symbol from another table.
+///
+/// ```
+/// use hume_scheme::{Heap, PrintMode, Reader, SymbolTable, Value, print};
+///
+/// let mut heap = Heap::default();
+/// let mut symbols = SymbolTable::default();
+/// let pair = Reader::new("(1 . 2)")
+///     .read(&mut heap, &mut symbols)
+///     .expect("the source reads")
+///     .expect("the source holds a datum");
+/// for mode in [
+///     PrintMode::Display,
+///     PrintMode::Write,
+///     PrintMode::WriteShared,
+///     PrintMode::WriteSimple,
+/// ] {
+///     let mut text = String::new();
+///     print(&heap, &symbols, pair, mode, &mut text);
+///     let read = Reader::new(&text)
+///         .read(&mut heap, &mut symbols)
+///         .expect("the text reads");
+///     let Some(Value::Pair(read)) = read else {
+///         panic!("{text} reads back as another kind");
+///     };
+///     let (Value::Fixnum(1), Value::Fixnum(2)) = (heap.car(read), heap.cdr(read)) else {
+///         panic!("{text} reads back as another pair");
+///     };
+/// }
+/// ```
+pub fn print(heap: &Heap, symbols: &SymbolTable, value: Value, mode: PrintMode, out: &mut String) {
+    let (rule, style) = match mode {
+        PrintMode::Display => (Some(Rule::Cycles), Style::Raw),
+        PrintMode::Write => (Some(Rule::Cycles), Style::Written),
+        PrintMode::WriteShared => (Some(Rule::Shared), Style::Written),
+        PrintMode::WriteSimple => (None, Style::Written),
+    };
+    // Each labelled object, with the number its `#n=` got once it is printed.
+    let mut numbers: FxHashMap<HeapRef, Option<usize>> = rule
+        .map(|rule| labels(heap, value, rule))
+        .unwrap_or_default();
+    let mut next_number = 0;
+    let mut walk = Walk::new(value);
+    while let Some(step) = walk.next(heap) {
+        let (datum, position) = match step {
+            Step::Datum(datum, position) => (datum, position),
+            Step::Leave(_) => {
+                out.push(')');
+                continue;
+            }
+        };
+        let number = match datum {
+            Datum::Container(container) => numbers.get_mut(&HeapRef::from(container)),
+            Datum::Leaf(_) => None,
+        };
+        match position {
+            Position::First => {}
+            Position::Later => out.push(' '),
+            Position::Tail => match (datum, &number) {
+                (Datum::Leaf(Leaf::EmptyList), _) => continue,
+                (Datum::Container(Container::Pair(_)), None) => {
+                    walk.continue_list(heap);
+                    continue;
+                }
+                (Datum::Leaf(_), _)
+                | (Datum::Container(Container::Pair(_)), Some(_))
+                | (Datum::Container(Container::Vector(_)), _) => out.push_str(" . "),
+            },
+        }
+        match datum {
+            Datum::Leaf(leaf) => leaf_text(heap, symbols, leaf, style, out),
+            Datum::Container(container) => {
+                if let Some(number) = number {
+                    match *number {
+                        Some(printed) => {
+                            append(out, format_args!("#{printed}#"));
+                            continue;
+                        }
+                        None => {
+                            *number = Some(next_number);
+                            append(out, format_args!("#{next_number}="));
+                            next_number += 1;
+                        }
+                    }
+                }
+                out.push_str(match container {
+                    Container::Pair(_) => "(",
+                    Container::Vector(_) => "#(",
+                });
+                walk.enter(container);
+            }
+        }
+    }
+}
+
+/// Appends `args` to `out`.
+fn append(out: &mut String, args: fmt::Arguments<'_>) {
+    out.write_fmt(args)
+        .expect("writing to a String cannot fail");
+}
+
+fn leaf_text(heap: &Heap, symbols: &SymbolTable, leaf: Leaf, style: Style, out: &mut String) {
+    match leaf {
+        Leaf::Fixnum(n) => append(out, format_args!("{n}")),
+        Leaf::Flonum(x) => flonum::flonum(x, out),
+        Leaf::Char(c) => match style {
+            Style::Raw => out.push(c),
+            Style::Written => written_char(c, out),
+        },
+        Leaf::Bool(b) => out.push_str(if b { "#t" } else { "#f" }),
+        Leaf::EmptyList => out.push_str("()"),
+        Leaf::Unspecified => out.push_str("#<unspecified>"),
+        Leaf::Eof => out.push_str("#<eof>"),
+        Leaf::Symbol(symbol) => {
+            let name = symbols.name(symbol);
+            match style {
+                Style::Raw => out.push_str(name),
+                Style::Written => {
+                    if name.is_ascii() && matches!(classify_atom(name), Atom::Identifier) {
+                        out.push_str(name);
+                    } else {
+                        delimited(name, Delimiter::Bar, out);
+                    }
+                }
+            }
+        }
+        Leaf::String(string) => {
+            let text = heap.string(string);
+            match style {
+                Style::Raw => out.push_str(text),
+                Style::Written => delimited(text, Delimiter::Quote, out),
+            }
+        }
+        Leaf::Bytevector(bytevector) => {
+            out.push_str("#u8(");
+            for (index, byte) in heap.bytevector(bytevector).iter().enumerate() {
+                if index > 0 {
+                    out.push(' ');
+                }
+                append(out, format_args!("{byte}"));
+            }
+            out.push(')');
+        }
+    }
+}
+
+/// Appends `c` in `#\` notation, which the report requires without choosing
+/// among its forms. A character the reader has a name for is written by that
+/// name, every other invisible character (see [`invisible`]) as `#\x` and
+/// its code point in lowercase hex, and every other character raw.
+fn written_char(c: char, out: &mut String) {
+    out.push_str("#\\");
+    if let Some(&(name, _)) = CHARACTER_NAMES.iter().find(|&&(_, named)| named == c) {
+        out.push_str(name);
+    } else if invisible::is_invisible(c) {
+        append(out, format_args!("x{:x}", u32::from(c)));
+    } else {
+        out.push(c);
+    }
+}
+
+/// The text a string or a `|...|` symbol is enclosed in.
+#[derive(Clone, Copy)]
+enum Delimiter {
+    /// `"`, a string.
+    Quote,
+    /// `|`, a symbol.
+    Bar,
+}
+
+/// Appends `text` enclosed in `delimiter`, escaped so the reader reads it
+/// back as `text`.
+///
+/// The report requires a string's `\` and `"` to be escaped, and writes
+/// nothing about the other characters. Both forms escape their own
+/// delimiter as `\"` or `\|`, the characters with a mnemonic escape (alarm,
+/// backspace, tab, linefeed and return) as `\a \b \t \n \r`, every other
+/// invisible character (see [`invisible`]) as `\x`, its code point in
+/// lowercase hex and `;`, and write every other character raw. A
+/// backslash is `\\` in a string and `\x5c;` in a symbol, since §7.1.1's
+/// grammar has no `\\` in a symbol. A return is always escaped, since the
+/// reader reads a raw one in a string as a linefeed.
+fn delimited(text: &str, delimiter: Delimiter, out: &mut String) {
+    let quote = match delimiter {
+        Delimiter::Quote => '"',
+        Delimiter::Bar => '|',
+    };
+    out.push(quote);
+    for c in text.chars() {
+        if c == quote {
+            out.push('\\');
+            out.push(c);
+        } else if c == '\\' {
+            out.push_str(match delimiter {
+                Delimiter::Quote => "\\\\",
+                Delimiter::Bar => "\\x5c;",
+            });
+        } else if invisible::is_invisible(c) {
+            match MNEMONIC_ESCAPES.iter().find(|&&(_, escaped)| escaped == c) {
+                Some(&(letter, _)) => {
+                    out.push('\\');
+                    out.push(letter);
+                }
+                None => append(out, format_args!("\\x{:x};", u32::from(c))),
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out.push(quote);
+}
+
+#[cfg(test)]
+mod tests;

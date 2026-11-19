@@ -46,8 +46,3 @@ fn table_is_sorted_and_minimal() {
         assert_ne!(folded, lowercase, "{key:?} folds like its lowercase");
     }
 }
-
-#[test]
-fn table_matches_the_toolchain_unicode_version() {
-    assert_eq!(char::UNICODE_VERSION, (18, 0, 0));
-}

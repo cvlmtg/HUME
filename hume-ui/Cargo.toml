@@ -16,4 +16,4 @@ unicode-segmentation.workspace = true
 test-util = []
 
 [dev-dependencies]
-insta = "1.47"
+insta.workspace = true

@@ -19,12 +19,29 @@ exceptions.
   result does not fit raises an error instead of wrapping. Inexact numbers are
   `f64`. There are no rationals, bignums or complex numbers, and `(scheme complex)`
   is not provided. `/` on exact integers returns an exact integer when the quotient
-  is one, and an inexact number otherwise. The report makes all three omitted types
+  is one, and an inexact number otherwise. The report lets an exact constant that
+  has no exact representation read as an inexact number. One that is not an
+  integer, such as `1/2` or `#e1.5`, does, in the same way as `/`. An exact integer
+  constant that does not fit, or a ratio with a part past 64 bits, is an error, as
+  an exact operation that overflows is. The report makes all three omitted types
   optional.
 
 Characters are Unicode scalar values and strings hold any of them.
 
 The crate is `#![forbid(unsafe_code)]` and depends on `std` and `rustc-hash` only.
+
+## Following the report
+
+The report's text decides every behaviour it specifies: what a procedure returns,
+which errors it signals, and how `write` and `display` print each value. That text
+is read from the official copy of the report
+(<https://standards.scheme.org/official/r7rs.pdf>) and quoted where the decision is
+made. A recollection of what the report says is not evidence.
+
+A question goes to the user only when the report does not settle it: the text is
+silent, calls the behaviour unspecified or implementation-dependent, or offers a
+choice with "may". The answer is recorded under **Design** or at its implementing
+site.
 
 ## Design
 
@@ -129,9 +146,9 @@ own.
    number prefixes `#x #o #b #d #e #i`. Source spans, and read errors that carry a
    position. `#!fold-case` uses full Unicode case folding, from a checked-in fold
    table.
-3. [ ] **Printer.** `display`, `write` with labels for cycles, `write-shared` and
+3. [x] **Printer.** `display`, `write` with labels for cycles, `write-shared` and
    `write-simple`. Flonums print as the shortest text that reads back to the same
-   value, in Scheme syntax (`+inf.0`, `-nan.0`, exponent form).
+   value, in Scheme syntax (`+inf.0`, `+nan.0`, exponent form).
 4. [ ] **Compiler and VM core.** The core forms, bytecode, flat closures, boxes, tail
    calls, global tables, `case-lambda` dispatch on arity, registration of native
    procedures, and errors with source spans. A minimal embedding API: evaluate a

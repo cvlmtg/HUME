@@ -10,7 +10,7 @@ gethostname = "1"
 tempfile = "3"
 
 [dev-dependencies]
-insta = "1.47"
+insta.workspace = true
 
 [features]
 # Exposes test-only doubles/constants to consumer crates — same convention as

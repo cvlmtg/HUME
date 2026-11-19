@@ -70,8 +70,10 @@
 //! slot that holds a hole goes unrecorded.
 
 mod number;
+mod repertoire;
 mod spans;
 
+pub(crate) use number::{INF_NAME, NAN_NAME};
 pub use spans::SpanTable;
 
 use std::borrow::Cow;
@@ -86,6 +88,7 @@ use crate::fold::fold_case;
 use crate::heap::{BytevectorHandle, Heap, PairHandle, StringHandle, VectorHandle};
 use crate::symbol::{Symbol, SymbolTable};
 use crate::value::Value;
+use repertoire::Role;
 
 /// Malformed input: what is wrong and where.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -119,7 +122,8 @@ pub enum ReadErrorKind {
     InvalidIdentifier,
     /// Number syntax that names no supported number.
     InvalidNumber,
-    /// An exact number with no `i64` value, an implementation restriction.
+    /// An exact integer with no `i64` value, or an exact ratio with a part
+    /// past `u64`, an implementation restriction.
     UnrepresentableExact,
     /// A backslash escape that is not one the delimiter allows.
     UnknownEscape,
@@ -1020,17 +1024,15 @@ impl<'src> Reader<'src> {
     fn atom_token(&mut self, symbols: &mut SymbolTable) -> Result<Token<'src>, ReadError> {
         let start = self.position;
         let atom = self.scan_atom(start);
-        if atom == "." {
-            return Ok(Token::Dot);
+        match classify_atom(atom) {
+            Atom::Dot => Ok(Token::Dot),
+            Atom::Number(read) => number_token(read, start),
+            Atom::Invalid => Err(ReadErrorKind::InvalidIdentifier.at(start)),
+            Atom::Identifier => {
+                let symbol = self.identifier(symbols, atom);
+                Ok(Token::Datum(DatumStart::Atom(Value::Symbol(symbol))))
+            }
         }
-        if let Some(token) = number(atom, start) {
-            return token;
-        }
-        if !is_identifier(atom) {
-            return Err(ReadErrorKind::InvalidIdentifier.at(start));
-        }
-        let symbol = self.identifier(symbols, atom);
-        Ok(Token::Datum(DatumStart::Atom(Value::Symbol(symbol))))
     }
 
     /// Scans from `start` to the next delimiter or end of input, always
@@ -1082,21 +1084,22 @@ fn skip_lf(rest: &mut Chars<'_>) {
 /// Decodes the escape after a backslash that `rest` now follows, and returns
 /// the character it stands for, or `None` for a line continuation. Reaching
 /// the end of input inside the escape is `Unterminated(construct)`.
+///
+/// A `|...|` identifier takes every escape a string does except the line
+/// continuation, which stands for no character. §7.1.1's grammar admits only
+/// the hex escapes, the mnemonic escapes and `\|` there, but §2.1 allows
+/// "the same escapes available in strings", and the reader accepts both.
 fn decode_escape(
     rest: &mut Chars<'_>,
     construct: Construct,
 ) -> Result<Option<char>, ReadErrorKind> {
     let unterminated = ReadErrorKind::Unterminated(construct);
-    let in_string = construct == Construct::String;
     let c = rest.next().ok_or(unterminated)?;
+    if let Some(&(_, decoded)) = MNEMONIC_ESCAPES.iter().find(|&&(letter, _)| letter == c) {
+        return Ok(Some(decoded));
+    }
     let decoded = match c {
-        'a' => '\x07',
-        'b' => '\x08',
-        't' => '\t',
-        'n' => '\n',
-        'r' => '\r',
-        '|' => '|',
-        '"' | '\\' if in_string => c,
+        '|' | '"' | '\\' => c,
         'x' | 'X' => {
             let after_marker = rest.as_str();
             let count = after_marker
@@ -1111,7 +1114,7 @@ fn decode_escape(
                 Some(_) => return Err(ReadErrorKind::MalformedHexEscape),
             }
         }
-        ' ' | '\t' | '\r' | '\n' if in_string => {
+        ' ' | '\t' | '\r' | '\n' if construct == Construct::String => {
             let mut current = c;
             while matches!(current, ' ' | '\t') {
                 current = rest.next().ok_or(unterminated)?;
@@ -1137,28 +1140,76 @@ fn named_character(token: &str) -> Result<char, ReadErrorKind> {
     {
         return scalar_from_hex(digits);
     }
-    match token {
-        "alarm" => Ok('\x07'),
-        "backspace" => Ok('\x08'),
-        "delete" => Ok('\x7f'),
-        "escape" => Ok('\x1b'),
-        "newline" => Ok('\n'),
-        "null" => Ok('\0'),
-        "return" => Ok('\r'),
-        "space" => Ok(' '),
-        "tab" => Ok('\t'),
-        _ => Err(ReadErrorKind::UnknownCharacterName),
-    }
+    CHARACTER_NAMES
+        .iter()
+        .find(|&&(name, _)| name == token)
+        .map(|&(_, c)| c)
+        .ok_or(ReadErrorKind::UnknownCharacterName)
 }
 
 /// The number token for `atom`, which starts at `start`, or `None` when
 /// `atom` is not number syntax.
 fn number<'src>(atom: &str, start: usize) -> Option<Result<Token<'src>, ReadError>> {
-    number::read(atom).map(|read| {
-        read.map(|value| Token::Datum(DatumStart::Atom(value)))
-            .map_err(|kind| kind.at(start))
-    })
+    number::read(atom).map(|read| number_token(read, start))
 }
+
+/// The token for a number read from the atom that starts at `start`.
+fn number_token<'src>(
+    read: Result<Value, ReadErrorKind>,
+    start: usize,
+) -> Result<Token<'src>, ReadError> {
+    read.map(|value| Token::Datum(DatumStart::Atom(value)))
+        .map_err(|kind| kind.at(start))
+}
+
+/// What an atom is: the text `atom_token` scans up to the next delimiter.
+/// The printer writes a symbol bare only when its name classifies as an
+/// `Identifier`.
+pub(crate) enum Atom {
+    Dot,
+    /// Number syntax: the number, or why it names no supported number.
+    Number(Result<Value, ReadErrorKind>),
+    Identifier,
+    Invalid,
+}
+
+/// Classifies `atom` in the order the reader decides: a lone `.`, then
+/// number syntax, then an identifier.
+pub(crate) fn classify_atom(atom: &str) -> Atom {
+    if atom == "." {
+        Atom::Dot
+    } else if let Some(read) = number::read(atom) {
+        Atom::Number(read)
+    } else if is_identifier(atom) {
+        Atom::Identifier
+    } else {
+        Atom::Invalid
+    }
+}
+
+/// The characters `#\` names with a word, in `named_character`'s lookup
+/// order. The printer writes these characters by these names.
+pub(crate) const CHARACTER_NAMES: [(&str, char); 9] = [
+    ("alarm", '\x07'),
+    ("backspace", '\x08'),
+    ("delete", '\x7f'),
+    ("escape", '\x1b'),
+    ("newline", '\n'),
+    ("null", '\0'),
+    ("return", '\r'),
+    ("space", ' '),
+    ("tab", '\t'),
+];
+
+/// The letters after a backslash that stand for one control character, with
+/// that character. The printer writes these characters as these escapes.
+pub(crate) const MNEMONIC_ESCAPES: [(char, char); 5] = [
+    ('a', '\x07'),
+    ('b', '\x08'),
+    ('t', '\t'),
+    ('n', '\n'),
+    ('r', '\r'),
+];
 
 fn is_whitespace(byte: u8) -> bool {
     matches!(byte, b' ' | b'\t' | b'\n' | b'\r')
@@ -1186,19 +1237,26 @@ fn is_identifier(atom: &str) -> bool {
     }
 }
 
-/// Every non-ASCII character counts as an initial, with no general-category
-/// check.
+/// A non-ASCII character is an initial when its role is [`Role::Initial`].
 fn is_initial(c: char) -> bool {
-    c.is_ascii_alphabetic()
-        || matches!(
-            c,
-            '!' | '$' | '%' | '&' | '*' | '/' | ':' | '<' | '=' | '>' | '?' | '^' | '_' | '~'
-        )
-        || !c.is_ascii()
+    if c.is_ascii() {
+        c.is_ascii_alphabetic()
+            || matches!(
+                c,
+                '!' | '$' | '%' | '&' | '*' | '/' | ':' | '<' | '=' | '>' | '?' | '^' | '_' | '~'
+            )
+    } else {
+        repertoire::role(c) == Some(Role::Initial)
+    }
 }
 
+/// A non-ASCII character is a subsequent when it has a role.
 fn is_subsequent(c: char) -> bool {
-    is_initial(c) || c.is_ascii_digit() || matches!(c, '+' | '-' | '.' | '@')
+    if c.is_ascii() {
+        is_initial(c) || c.is_ascii_digit() || matches!(c, '+' | '-' | '.' | '@')
+    } else {
+        repertoire::role(c).is_some()
+    }
 }
 
 fn is_sign_subsequent(c: char) -> bool {

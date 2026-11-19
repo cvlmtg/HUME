@@ -19,9 +19,15 @@ enum Sign {
     Minus,
 }
 
+/// The text after the sign of an infinity, which the printer writes too.
+pub(crate) const INF_NAME: &str = "inf.0";
+
+/// The text after the sign of a NaN, which the printer writes too.
+pub(crate) const NAN_NAME: &str = "nan.0";
+
 /// The names of the infinity and the NaN after their sign, with their
 /// values up to sign.
-const INFNANS: [(&str, f64); 2] = [("inf.0", f64::INFINITY), ("nan.0", f64::NAN)];
+const INFNANS: [(&str, f64); 2] = [(INF_NAME, f64::INFINITY), (NAN_NAME, f64::NAN)];
 
 /// What `atom` reads as: `None` when it is not number syntax, else the
 /// number or why it names no supported number.
@@ -33,13 +39,21 @@ const INFNANS: [(&str, f64); 2] = [("inf.0", f64::INFINITY), ("nan.0", f64::NAN)
 /// Integers and ratios are exact unless `#i`; decimals and infnans are
 /// inexact unless `#e`, which an infnan refuses.
 ///
-/// An exact result is a [`Value::Fixnum`], and one with no `i64` value is
-/// [`ReadErrorKind::UnrepresentableExact`]. So is an exact ratio with a
-/// numerator or denominator past `u64`, even when its quotient would fit,
-/// as in `0/18446744073709551616`. An inexact result is a
-/// [`Value::Flonum`], correctly rounded except for a ratio, whose parts and
-/// quotient each round, and for an integer past `u64` in radix 2, 8 or 16,
-/// which may round at each digit.
+/// R7RS §6.2.3 leaves the exact constants with no exact representation to
+/// the implementation: "If an implementation encounters an exact numerical
+/// constant that it cannot represent as an exact number, then it may either
+/// report a violation of an implementation restriction or it may silently
+/// represent the constant by an inexact number." An exact integer is a
+/// [`Value::Fixnum`], and one with no `i64` value is
+/// [`ReadErrorKind::UnrepresentableExact`], as an exact operation that
+/// overflows is an error. An exact number that is not an integer reads as
+/// the inexact number `#i` gives it, as `/` returns one. Whether a ratio is
+/// an integer is decided by dividing its parts, so one with a numerator or
+/// denominator past `u64` is `UnrepresentableExact`, as in
+/// `0/18446744073709551616` and `18446744073709551617/2`. An inexact result
+/// is a [`Value::Flonum`], correctly rounded except for a ratio, whose parts
+/// and quotient each round, and for an integer past `u64` in radix 2, 8 or
+/// 16, which may round at each digit.
 pub(super) fn read(atom: &str) -> Option<Result<Value, ReadErrorKind>> {
     match Number::parse(atom) {
         Some(number) => Some(number.value()),
@@ -141,9 +155,12 @@ impl<'a> Number<'a> {
             Ureal::Integer(_) | Ureal::Ratio(..) => Exactness::Exact,
             Ureal::Decimal(_) => Exactness::Inexact,
         });
-        match exactness {
-            Exactness::Exact => {
-                let magnitude = ureal.exact_magnitude(self.radix)?;
+        let integer = match exactness {
+            Exactness::Exact => ureal.exact_magnitude(self.radix)?,
+            Exactness::Inexact => None,
+        };
+        match integer {
+            Some(magnitude) => {
                 let value = if negative {
                     0i64.checked_sub_unsigned(magnitude)
                 } else {
@@ -153,7 +170,7 @@ impl<'a> Number<'a> {
                     .map(Value::Fixnum)
                     .ok_or(ReadErrorKind::UnrepresentableExact)
             }
-            Exactness::Inexact => {
+            None => {
                 let magnitude = ureal.inexact_magnitude(self.radix);
                 Ok(Value::Flonum(if negative { -magnitude } else { magnitude }))
             }
@@ -264,22 +281,19 @@ impl<'a> Ureal<'a> {
         None
     }
 
-    /// The magnitude as an exact integer. Its digits are validated, so
-    /// parsing them fails only past `u64`.
-    fn exact_magnitude(&self, radix: u32) -> Result<u64, ReadErrorKind> {
+    /// The magnitude as an exact integer, or `None` when it is not an
+    /// integer. Its digits are validated, so parsing them fails only past
+    /// `u64`.
+    fn exact_magnitude(&self, radix: u32) -> Result<Option<u64>, ReadErrorKind> {
         let magnitude = |digits| {
             u64::from_str_radix(digits, radix).map_err(|_| ReadErrorKind::UnrepresentableExact)
         };
         match self {
-            Self::Integer(digits) => magnitude(digits),
+            Self::Integer(digits) => magnitude(digits).map(Some),
             Self::Ratio(numerator, denominator) => {
                 let numerator = magnitude(numerator)?;
                 let denominator = magnitude(denominator)?;
-                if numerator % denominator == 0 {
-                    Ok(numerator / denominator)
-                } else {
-                    Err(ReadErrorKind::UnrepresentableExact)
-                }
+                Ok((numerator % denominator == 0).then(|| numerator / denominator))
             }
             Self::Decimal(decimal) => decimal.exact_magnitude(),
         }
@@ -342,32 +356,37 @@ impl<'a> Decimal<'a> {
         })
     }
 
-    /// The exact value the digits and exponent denote. It is an integer if
-    /// and only if the exponent covers every fraction digit up to the last
-    /// nonzero digit, so trailing zeros never make it non-integral.
-    fn exact_magnitude(&self) -> Result<u64, ReadErrorKind> {
+    /// The exact value the digits and exponent denote, or `None` when it is
+    /// not an integer. It is an integer if and only if the exponent covers
+    /// every fraction digit up to the last nonzero digit, so trailing zeros
+    /// never make it non-integral.
+    fn exact_magnitude(&self) -> Result<Option<u64>, ReadErrorKind> {
         let digits = || self.integer.bytes().chain(self.fraction.bytes());
         let total = self.integer.len() + self.fraction.len();
         let leading_zeros = digits().take_while(|&digit| digit == b'0').count();
         if leading_zeros == total {
-            return Ok(0);
+            return Ok(Some(0));
         }
         let trailing_zeros = digits().rev().take_while(|&digit| digit == b'0').count();
-        let significant = digits()
+        let scale = self
+            .exponent
+            .saturating_add(length(trailing_zeros))
+            .saturating_sub(length(self.fraction.len()));
+        if scale < 0 {
+            return Ok(None);
+        }
+        let power = u32::try_from(scale)
+            .ok()
+            .and_then(|scale| 10u64.checked_pow(scale));
+        digits()
             .skip(leading_zeros)
             .take(total - leading_zeros - trailing_zeros)
             .try_fold(0u64, |value, digit| {
                 value.checked_mul(10)?.checked_add(u64::from(digit - b'0'))
             })
-            .ok_or(ReadErrorKind::UnrepresentableExact)?;
-        let scale = self
-            .exponent
-            .saturating_add(length(trailing_zeros))
-            .saturating_sub(length(self.fraction.len()));
-        u32::try_from(scale)
-            .ok()
-            .and_then(|scale| 10u64.checked_pow(scale))
-            .and_then(|power| significant.checked_mul(power))
+            .zip(power)
+            .and_then(|(significant, power)| significant.checked_mul(power))
+            .map(Some)
             .ok_or(ReadErrorKind::UnrepresentableExact)
     }
 }

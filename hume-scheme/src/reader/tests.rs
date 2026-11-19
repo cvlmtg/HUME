@@ -1,7 +1,5 @@
 use super::*;
-use crate::testing::{as_pair, as_vector};
-
-const MILLION: usize = 1_000_000;
+use crate::testing::{MILLION, as_pair, as_vector, read_sole};
 
 /// A read value as a plain Rust tree, built without the reader.
 #[derive(Debug, PartialEq)]
@@ -134,12 +132,7 @@ fn assert_errors(cases: &[(&str, ReadErrorKind, usize)]) {
 fn read_value(source: &str) -> (Heap, SymbolTable, Reader<'_>, Value) {
     let mut heap = Heap::default();
     let mut symbols = SymbolTable::default();
-    let mut reader = Reader::new(source);
-    let value = reader
-        .read(&mut heap, &mut symbols)
-        .expect("source reads")
-        .expect("source holds a datum");
-    assert!(matches!(reader.read(&mut heap, &mut symbols), Ok(None)));
+    let (reader, value) = read_sole(source, &mut heap, &mut symbols);
     (heap, symbols, reader, value)
 }
 
@@ -207,6 +200,40 @@ fn reads_identifiers_and_peculiar_identifiers() {
         ("@x", ReadErrorKind::InvalidIdentifier, 0),
         ("a'b", ReadErrorKind::InvalidIdentifier, 0),
     ]);
+}
+
+#[test]
+fn non_ascii_identifier_characters_follow_their_general_category() {
+    assert_eq!(
+        read_all("\u{3BB} a\u{664} \u{E9}t\u{E9} a\u{301} \u{301}a a\u{200D}b"),
+        [
+            sym("\u{3BB}"),
+            sym("a\u{664}"),
+            sym("\u{E9}t\u{E9}"),
+            sym("a\u{301}"),
+            sym("\u{301}a"),
+            sym("a\u{200D}b"),
+        ]
+    );
+    assert_errors(&[
+        ("\u{664}a", ReadErrorKind::InvalidIdentifier, 0),
+        ("+\u{664}", ReadErrorKind::InvalidIdentifier, 0),
+        ("\u{903}", ReadErrorKind::InvalidIdentifier, 0),
+        ("\u{20DD}", ReadErrorKind::InvalidIdentifier, 0),
+        ("a\u{A0}b", ReadErrorKind::InvalidIdentifier, 0),
+        ("a\u{2028}", ReadErrorKind::InvalidIdentifier, 0),
+        ("\u{FEFF}(a)", ReadErrorKind::InvalidIdentifier, 0),
+        ("\u{AB}a\u{BB}", ReadErrorKind::InvalidIdentifier, 0),
+        ("a\u{378}", ReadErrorKind::InvalidIdentifier, 0),
+    ]);
+    assert_eq!(
+        read_all("|\u{AB}\u{A0}| \"\u{FEFF}\" #\\\u{A0}"),
+        [
+            sym("\u{AB}\u{A0}"),
+            string("\u{FEFF}"),
+            Tree::Char('\u{A0}')
+        ]
+    );
 }
 
 #[test]
@@ -361,12 +388,11 @@ fn number_errors_and_exact_limits() {
     }
     for source in [
         "#e1e400",
+        "#e1e9999999999",
         "9223372036854775808",
-        "1/2",
-        "#e1.5",
-        "#e1/3",
-        "#x1/3",
+        "#e9223372036854775808.0",
         "0/18446744073709551616",
+        "18446744073709551617/2",
         "-36893488147419103232/8",
     ] {
         cases.push((source, ReadErrorKind::UnrepresentableExact, 0));
@@ -381,6 +407,16 @@ fn number_errors_and_exact_limits() {
         ("#x10/2", exact(8)),
         ("#i1/2", inexact(0.5)),
         ("-6/3", exact(-2)),
+        ("1/2", inexact(0.5)),
+        ("-1/2", inexact(-0.5)),
+        ("#e1/3", inexact(1.0 / 3.0)),
+        ("#x1/3", inexact(1.0 / 3.0)),
+        ("#e1.5", inexact(1.5)),
+        ("#e-12.5e-1", inexact(-1.25)),
+        (
+            "#e123456789012345678901e-1",
+            inexact(12_345_678_901_234_567_890.1),
+        ),
     ];
     for (source, expected) in reads {
         assert_eq!(read_one(source), expected, "{source:?}");
@@ -473,10 +509,11 @@ fn reads_vertical_line_identifiers() {
         [sym("foo bar"), sym("aAb"), sym("|"), sym("")]
     );
     assert_eq!(read_one(r"|a\tb\n|"), sym("a\tb\n"));
+    assert_eq!(read_all(r#"|a\\b| |\"|"#), [sym(r"a\b"), sym("\"")]);
     assert_errors(&[
         ("|a", ReadErrorKind::Unterminated(Construct::Identifier), 0),
         (r"|\q|", ReadErrorKind::UnknownEscape, 1),
-        (r#"|\"|"#, ReadErrorKind::UnknownEscape, 1),
+        ("|a\\\nb|", ReadErrorKind::UnknownEscape, 2),
     ]);
 }
 

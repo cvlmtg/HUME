@@ -10,7 +10,7 @@
 //! C and F of `CaseFolding.txt`) differs from its lowercase form, sorted by
 //! character for `binary_search_by_key`. It matches Unicode 18.0.0, the
 //! version of `char::to_lowercase` in the toolchain that
-//! `table_matches_the_toolchain_unicode_version` pins.
+//! `generated_tables_match_the_toolchain_unicode_version` pins.
 //!
 //! # Regenerating the table
 //!

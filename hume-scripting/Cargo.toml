@@ -27,6 +27,6 @@ which = "8.0.6"
 hume-core = { path = "../hume-core", features = ["test-util"] }
 hume-editing = { path = "../hume-editing", features = ["test-util"] }
 hume-platform = { path = "../hume-platform", features = ["test-util"] }
-insta = "1.47"
+insta.workspace = true
 tempfile = "3"
 

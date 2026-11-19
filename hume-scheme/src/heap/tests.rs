@@ -1,7 +1,5 @@
 use super::*;
-use crate::testing::{as_fixnum, as_pair, as_vector};
-
-const MILLION: usize = 1_000_000;
+use crate::testing::{MILLION, as_fixnum, as_pair, as_vector, car_chain, list, vector_chain};
 
 /// Occupied and total slot counts of one arena, read from the slot
 /// generations rather than from the free list.
@@ -58,12 +56,6 @@ fn assert_free_list(free: &[u32], is_free: impl Iterator<Item = bool>) {
         .filter_map(|(index, is_free)| is_free.then_some(index))
         .collect();
     assert_eq!(listed, expected);
-}
-
-fn list(heap: &mut Heap, items: &[Value]) -> Value {
-    items.iter().rev().fold(Value::EmptyList, |tail, &item| {
-        Value::Pair(heap.alloc_pair(item, tail))
-    })
 }
 
 fn fixnums(heap: &Heap, vector: VectorHandle) -> Vec<i64> {
@@ -446,9 +438,7 @@ fn collect_marks_a_million_pair_list() {
 #[test]
 fn collect_marks_a_million_pair_car_chain() {
     let mut heap = Heap::default();
-    let chain = (0..MILLION).fold(Value::EmptyList, |next, _| {
-        Value::Pair(heap.alloc_pair(next, Value::EmptyList))
-    });
+    let chain = car_chain(&mut heap, MILLION);
     let _root = heap.root(chain);
 
     heap.collect();
@@ -459,9 +449,7 @@ fn collect_marks_a_million_pair_car_chain() {
 #[test]
 fn collect_marks_a_million_vector_chain() {
     let mut heap = Heap::default();
-    let chain = (0..MILLION).fold(Value::EmptyList, |next, _| {
-        Value::Vector(heap.alloc_vector(vec![next]))
-    });
+    let chain = vector_chain(&mut heap, MILLION);
     let _root = heap.root(chain);
 
     heap.collect();

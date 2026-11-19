@@ -5,3 +5,6 @@ edition = "2024"
 
 [dependencies]
 rustc-hash.workspace = true
+
+[dev-dependencies]
+insta.workspace = true

@@ -63,7 +63,7 @@ hume-editor = { path = ".", features = ["test-util"] }
 unicode-width.workspace = true
 pretty_assertions = "1.4.1"
 proptest = "1.11.0"
-insta = "1.47"
+insta.workspace = true
 tempfile = "3"
 tree-sitter.workspace = true
 hume-scripting = { path = "../hume-scripting", features = ["test-util"] }

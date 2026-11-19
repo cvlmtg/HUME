@@ -1032,6 +1032,7 @@ dependencies = [
 name = "hume-scheme"
 version = "0.24.0"
 dependencies = [
+ "insta",
  "rustc-hash",
 ]
 
