@@ -89,11 +89,13 @@ with its message, its irritants and a backtrace of source spans.
 Indexing by character is constant time when the flag is set and a scan otherwise.
 `string-set!` is supported.
 
-**Host capabilities.** The crate reads no clock and touches no process state on its
-own. The clock behind `(scheme time)`, the procedures of `(scheme process-context)`
-(`exit`, `command-line`, environment variables), the initial current ports and the
-library resolver come from a host value the embedder supplies. Tests supply a clock
-they control.
+**Host capabilities.** The crate reads no clock and does not read or change the
+process's arguments, environment, working directory, standard streams or exit status
+on its own. Its only process-wide state is the counter that gives each heap and
+symbol table a distinct id. The clock behind `(scheme time)`, the procedures of
+`(scheme process-context)` (`exit`, `command-line`, environment variables), the
+initial current ports and the library resolver come from a host value the embedder
+supplies. Tests supply a clock they control.
 
 **Libraries.** `define-library` and `import`, with every kind of import set. The
 host's resolver maps a library name to its source text.
@@ -121,11 +123,12 @@ own.
    `docs/CRATES.md` entry. `Value`, the arenas, the symbol table, mark-sweep and
    rooted handles. Tests: unreachable data is reclaimed, rooted data and cycles
    reachable from a root are kept.
-2. [ ] **Reader.** The full lexical syntax: block comments `#| |#`, datum comments `#;`,
+2. [x] **Reader.** The full lexical syntax: block comments `#| |#`, datum comments `#;`,
    `#!fold-case` and `#!no-fold-case`, `|symbol|` syntax, character names and
    `#\x41`, string escapes, bytevectors `#u8(`, datum labels `#0=` and `#0#`, and
    number prefixes `#x #o #b #d #e #i`. Source spans, and read errors that carry a
-   position.
+   position. `#!fold-case` uses full Unicode case folding, from a checked-in fold
+   table.
 3. [ ] **Printer.** `display`, `write` with labels for cycles, `write-shared` and
    `write-simple`. Flonums print as the shortest text that reads back to the same
    value, in Scheme syntax (`+inf.0`, `-nan.0`, exponent form).
@@ -146,8 +149,8 @@ own.
    `eq?`, `eqv?`, and `equal?`, which terminates on circular data. `apply`, and
    `map`, `for-each` and the other list procedures that call back.
 8. [ ] **Characters and strings.** `(scheme char)` and the string procedures. Case
-   mapping uses the Unicode tables in `std`. Folding adds a checked-in table of the
-   characters whose folded form differs from their lowercase form.
+   mapping uses the Unicode tables in `std`. Folding reuses the crate's fold table
+   from step 2.
 9. [ ] **Vectors, bytevectors, records.** The vector and bytevector procedures
    (`utf8->string`, `bytevector-copy!`, ...) and `define-record-type`.
 10. [ ] **Control.** Multiple values (`values`, `call-with-values`, `define-values`,

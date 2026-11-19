@@ -1,10 +1,10 @@
-use crate::heap::{PairHandle, VectorHandle};
+use crate::heap::{BytevectorHandle, PairHandle, StringHandle, VectorHandle};
 use crate::symbol::Symbol;
 
 /// A Scheme value: an immediate, or a handle to an object in a
 /// [`Heap`](crate::Heap).
 ///
-/// A value is 16 bytes: a tag and a payload of at most 8 bytes. The variant
+/// A value is 16 bytes: a tag and a payload of at most 12 bytes. The variant
 /// names the object kind, so a type test reads the tag and never the heap.
 /// `Value` has no equality: `f64`'s `==` is neither `eq?` nor `eqv?`, and a
 /// derived one would be taken for either.
@@ -25,6 +25,10 @@ pub enum Value {
     Symbol(Symbol),
     Pair(PairHandle),
     Vector(VectorHandle),
+    /// Text stored as UTF-8.
+    String(StringHandle),
+    /// A sequence of bytes.
+    Bytevector(BytevectorHandle),
 }
 
 #[cfg(test)]

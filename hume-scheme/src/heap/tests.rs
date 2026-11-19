@@ -1,41 +1,39 @@
 use super::*;
+use crate::testing::{as_fixnum, as_pair, as_vector};
 
 const MILLION: usize = 1_000_000;
 
-/// Occupied and total slot counts of each arena, read from the slot
-/// generations rather than from the free lists.
+/// Occupied and total slot counts of one arena, read from the slot
+/// generations rather than from the free list.
+struct Count {
+    live: usize,
+    slots: usize,
+}
+
 struct Census {
-    pairs: usize,
-    pair_slots: usize,
-    objects: usize,
-    object_slots: usize,
+    pairs: Count,
+    vectors: Count,
+    strings: Count,
+    bytevectors: Count,
 }
 
-/// Counts the arenas and checks that each free list names every free slot of
-/// its table once and no other slot, and that a free object slot holds no
-/// object.
+/// Counts every arena and checks the free lists of the arenas and the root
+/// table.
 fn census(heap: &Heap) -> Census {
-    let pair_free = free_slots(&heap.pairs);
-    let object_free = free_slots(&heap.objects);
-    for (&free, object) in object_free.iter().zip(&heap.objects.slots) {
-        assert_eq!(free, matches!(object, Object::Free));
-    }
-    assert_free_list(
-        &heap.root_free,
-        heap.roots
-            .iter()
-            .map(|entry| matches!(entry, RootEntry::Free)),
-    );
+    let roots = heap.roots.borrow();
+    assert_free_list(&roots.free, roots.entries.iter().map(Option::is_none));
     Census {
-        pairs: pair_free.iter().filter(|&&free| !free).count(),
-        pair_slots: pair_free.len(),
-        objects: object_free.iter().filter(|&&free| !free).count(),
-        object_slots: object_free.len(),
+        pairs: count(&heap.pairs, |_| true),
+        vectors: count(&heap.vectors, |elements| elements.is_empty()),
+        strings: count(&heap.strings, |string| string.text.is_empty()),
+        bytevectors: count(&heap.bytevectors, |bytes| bytes.is_empty()),
     }
 }
 
-/// Whether each slot of `arena` is free: its generation is even.
-fn free_slots<T>(arena: &Arena<T>) -> Vec<bool> {
+/// Counts `arena`, whose free slots are those with an even generation, and
+/// checks that its free list names every free slot once and no other slot,
+/// and that every free slot `is_vacant`.
+fn count<T>(arena: &Arena<T>, is_vacant: impl Fn(&T) -> bool) -> Count {
     assert_eq!(arena.generations.len(), arena.slots.len());
     let free: Vec<bool> = arena
         .generations
@@ -43,7 +41,13 @@ fn free_slots<T>(arena: &Arena<T>) -> Vec<bool> {
         .map(|generation| generation % 2 == 0)
         .collect();
     assert_free_list(&arena.free, free.iter().copied());
-    free
+    for (&free, slot) in free.iter().zip(&arena.slots) {
+        assert!(!free || is_vacant(slot), "a free slot holds no object");
+    }
+    Count {
+        live: free.iter().filter(|&&free| !free).count(),
+        slots: free.len(),
+    }
 }
 
 fn assert_free_list(free: &[u32], is_free: impl Iterator<Item = bool>) {
@@ -60,27 +64,6 @@ fn list(heap: &mut Heap, items: &[Value]) -> Value {
     items.iter().rev().fold(Value::EmptyList, |tail, &item| {
         Value::Pair(heap.alloc_pair(item, tail))
     })
-}
-
-fn as_fixnum(value: Value) -> i64 {
-    let Value::Fixnum(n) = value else {
-        panic!("expected a fixnum, got {value:?}");
-    };
-    n
-}
-
-fn as_pair(value: Value) -> PairHandle {
-    let Value::Pair(pair) = value else {
-        panic!("expected a pair, got {value:?}");
-    };
-    pair
-}
-
-fn as_vector(value: Value) -> VectorHandle {
-    let Value::Vector(vector) = value else {
-        panic!("expected a vector, got {value:?}");
-    };
-    vector
 }
 
 fn fixnums(heap: &Heap, vector: VectorHandle) -> Vec<i64> {
@@ -166,10 +149,24 @@ fn freed_root_entries_are_reused() {
     drop(heap.root(Value::Fixnum(1)));
     heap.collect();
     census(&heap);
-    let entries = heap.roots.len();
+    let entries = root_entries(&heap);
 
     let _root = heap.root(Value::Fixnum(2));
-    assert_eq!(heap.roots.len(), entries);
+    assert_eq!(root_entries(&heap), entries);
+}
+
+/// How many entries the root table holds, live or free.
+fn root_entries(heap: &Heap) -> usize {
+    heap.roots.borrow().entries.len()
+}
+
+#[test]
+fn dropping_a_root_frees_its_entry_without_a_collection() {
+    let mut heap = Heap::default();
+    for value in 0..1_000 {
+        drop(heap.root(Value::Fixnum(value)));
+    }
+    assert_eq!(root_entries(&heap), 1);
 }
 
 #[test]
@@ -200,8 +197,8 @@ fn collect_keeps_rooted_objects_at_their_handles() {
     assert_eq!(as_fixnum(heap.cdr(pair)), 9);
     assert_eq!(fixnums(&heap, elements), [7, 8]);
     let census = census(&heap);
-    assert_eq!(census.pairs, 1 + FREED as usize);
-    assert_eq!(census.objects, 1 + FREED as usize);
+    assert_eq!(census.pairs.live, 1 + FREED as usize);
+    assert_eq!(census.vectors.live, 1 + FREED as usize);
 }
 
 #[test]
@@ -212,14 +209,14 @@ fn swept_pair_slots_are_reused_before_the_arena_grows() {
         heap.alloc_pair(Value::Fixnum(n), Value::EmptyList);
     }
     heap.collect();
-    let slots = census(&heap).pair_slots;
+    let slots = census(&heap).pairs.slots;
 
     for n in 0..N {
         heap.alloc_pair(Value::Fixnum(n), Value::EmptyList);
     }
-    assert_eq!(census(&heap).pair_slots, slots);
+    assert_eq!(census(&heap).pairs.slots, slots);
     heap.alloc_pair(Value::Fixnum(N), Value::EmptyList);
-    assert_eq!(census(&heap).pair_slots, slots + 1);
+    assert_eq!(census(&heap).pairs.slots, slots + 1);
 }
 
 #[test]
@@ -230,14 +227,14 @@ fn swept_vector_slots_are_reused_before_the_arena_grows() {
         fixnum_vector(&mut heap, &[n]);
     }
     heap.collect();
-    let slots = census(&heap).object_slots;
+    let slots = census(&heap).vectors.slots;
 
     for n in 0..N {
         fixnum_vector(&mut heap, &[n]);
     }
-    assert_eq!(census(&heap).object_slots, slots);
+    assert_eq!(census(&heap).vectors.slots, slots);
     fixnum_vector(&mut heap, &[N]);
-    assert_eq!(census(&heap).object_slots, slots + 1);
+    assert_eq!(census(&heap).vectors.slots, slots + 1);
 }
 
 #[test]
@@ -273,8 +270,8 @@ fn repeated_collections_free_each_slot_once() {
         assert_eq!(fixnums(&heap, vector), [n]);
     }
     let after = census(&heap);
-    assert_eq!(after.pair_slots, before.pair_slots + 1);
-    assert_eq!(after.object_slots, before.object_slots + 1);
+    assert_eq!(after.pairs.slots, before.pairs.slots + 1);
+    assert_eq!(after.vectors.slots, before.vectors.slots + 1);
 }
 
 #[test]
@@ -300,8 +297,46 @@ fn collect_reclaims_unreachable_data_and_cycles() {
 
     heap.collect();
     let after = census(&heap);
-    assert_eq!(after.pairs, allocated.pairs - UNREACHABLE_PAIRS);
-    assert_eq!(after.objects, allocated.objects - UNREACHABLE_VECTORS);
+    assert_eq!(after.pairs.live, allocated.pairs.live - UNREACHABLE_PAIRS);
+    assert_eq!(
+        after.vectors.live,
+        allocated.vectors.live - UNREACHABLE_VECTORS
+    );
+}
+
+#[test]
+fn strings_and_bytevectors_read_back() {
+    let mut heap = Heap::default();
+    let ascii = heap.alloc_string("abc".to_owned());
+    let wide = heap.alloc_string("aλb".to_owned());
+    let bytes = heap.alloc_bytevector(vec![0, 255, 7]);
+
+    assert_eq!(heap.string(ascii), "abc");
+    assert_eq!(heap.string(wide), "aλb");
+    assert!(heap.string_is_ascii(ascii));
+    assert!(!heap.string_is_ascii(wide));
+    assert_eq!(heap.bytevector(bytes), [0, 255, 7]);
+}
+
+#[test]
+fn collect_keeps_rooted_strings_and_bytevectors_and_sweeps_the_rest() {
+    let mut heap = Heap::default();
+    let kept_string = heap.alloc_string("kept".to_owned());
+    let kept_bytes = heap.alloc_bytevector(vec![1, 2, 3]);
+    let list = list(
+        &mut heap,
+        &[Value::String(kept_string), Value::Bytevector(kept_bytes)],
+    );
+    let _root = heap.root(list);
+    heap.alloc_string("dropped".to_owned());
+    heap.alloc_bytevector(vec![9]);
+
+    heap.collect();
+    let census = census(&heap);
+    assert_eq!(census.strings.live, 1);
+    assert_eq!(census.bytevectors.live, 1);
+    assert_eq!(heap.string(kept_string), "kept");
+    assert_eq!(heap.bytevector(kept_bytes), [1, 2, 3]);
 }
 
 #[test]
@@ -320,8 +355,8 @@ fn collect_keeps_a_rooted_list_and_the_vectors_it_reaches() {
 
     heap.collect();
     let census = census(&heap);
-    assert_eq!(census.pairs, elements.len());
-    assert_eq!(census.objects, elements.len() + 1);
+    assert_eq!(census.pairs.live, elements.len());
+    assert_eq!(census.vectors.live, elements.len() + 1);
 
     let mut read = Vec::new();
     let mut cursor = list;
@@ -356,8 +391,8 @@ fn rooted_cycles_survive_repeated_collections() {
     heap.collect();
     heap.collect();
     let census = census(&heap);
-    assert_eq!(census.pairs, ring.len() + 1);
-    assert_eq!(census.objects, 1);
+    assert_eq!(census.pairs.live, ring.len() + 1);
+    assert_eq!(census.vectors.live, 1);
 
     let mut cursor = ring[0];
     for (n, &member) in (0..).zip(&ring) {
@@ -388,11 +423,11 @@ fn root_is_released_when_its_last_clone_drops() {
 
     drop(a);
     heap.collect();
-    assert_eq!(census(&heap).pairs, before.pairs);
+    assert_eq!(census(&heap).pairs.live, before.pairs.live);
 
     drop(a_clone);
     heap.collect();
-    assert_eq!(census(&heap).pairs, before.pairs - 2);
+    assert_eq!(census(&heap).pairs.live, before.pairs.live - 2);
     assert_eq!(as_pair(heap.rooted(&b)), tail);
     assert_eq!(as_fixnum(heap.car(tail)), 3);
 }
@@ -404,7 +439,7 @@ fn collect_marks_a_million_pair_list() {
     let _root = heap.root(list);
 
     heap.collect();
-    assert_eq!(census(&heap).pairs, MILLION);
+    assert_eq!(census(&heap).pairs.live, MILLION);
     assert_eq!(heap.mark_peak, 1);
 }
 
@@ -417,7 +452,7 @@ fn collect_marks_a_million_pair_car_chain() {
     let _root = heap.root(chain);
 
     heap.collect();
-    assert_eq!(census(&heap).pairs, MILLION);
+    assert_eq!(census(&heap).pairs.live, MILLION);
     assert_eq!(heap.mark_peak, 1);
 }
 
@@ -430,7 +465,7 @@ fn collect_marks_a_million_vector_chain() {
     let _root = heap.root(chain);
 
     heap.collect();
-    assert_eq!(census(&heap).objects, MILLION);
+    assert_eq!(census(&heap).vectors.live, MILLION);
     assert_eq!(heap.mark_peak, 1);
 }
 
@@ -445,8 +480,8 @@ fn collect_keeps_the_worklist_constant_on_a_list_of_vectors() {
 
     heap.collect();
     let census = census(&heap);
-    assert_eq!(census.pairs, MILLION);
-    assert_eq!(census.objects, MILLION);
+    assert_eq!(census.pairs.live, MILLION);
+    assert_eq!(census.vectors.live, MILLION);
     assert_eq!(heap.mark_peak, 2);
 }
 
@@ -484,8 +519,8 @@ fn allocating_past_the_live_heap_keeps_every_object() {
         .collect();
 
     let census = census(&heap);
-    assert_eq!(census.pairs, COUNT as usize + 1);
-    assert_eq!(census.objects, COUNT as usize);
+    assert_eq!(census.pairs.live, COUNT as usize + 1);
+    assert_eq!(census.vectors.live, COUNT as usize);
     assert_eq!(as_fixnum(heap.car(kept)), -1);
     for (n, pair, vector) in objects {
         assert_eq!(as_fixnum(heap.car(pair)), n);
@@ -591,4 +626,61 @@ fn writing_a_stale_vector_handle_panics_after_its_slot_is_reused() {
     let fresh = fixnum_vector(&mut heap, &[3, 4]);
     assert_ne!(stale, fresh);
     let _ = heap.vector_set(stale, 0, Value::Fixnum(5));
+}
+
+/// A heap whose first pair and first object sit in the same slots, with the
+/// same generations, as those of every other new heap.
+fn heap_with_one_of_each() -> Heap {
+    let mut heap = Heap::default();
+    heap.alloc_pair(Value::Fixnum(1), Value::Fixnum(2));
+    fixnum_vector(&mut heap, &[1]);
+    heap
+}
+
+#[test]
+#[should_panic(expected = "another heap")]
+fn reading_a_pair_from_another_heap_panics() {
+    let mut first = Heap::default();
+    let pair = first.alloc_pair(Value::Fixnum(1), Value::Fixnum(2));
+    let _ = heap_with_one_of_each().car(pair);
+}
+
+#[test]
+#[should_panic(expected = "another heap")]
+fn writing_a_pair_from_another_heap_panics() {
+    let mut first = Heap::default();
+    let pair = first.alloc_pair(Value::Fixnum(1), Value::Fixnum(2));
+    heap_with_one_of_each().set_cdr(pair, Value::Fixnum(3));
+}
+
+#[test]
+#[should_panic(expected = "another heap")]
+fn reading_a_vector_from_another_heap_panics() {
+    let mut first = Heap::default();
+    let vector = fixnum_vector(&mut first, &[1]);
+    let _ = heap_with_one_of_each().vector(vector);
+}
+
+#[test]
+#[should_panic(expected = "another heap")]
+fn writing_a_vector_from_another_heap_panics() {
+    let mut first = Heap::default();
+    let vector = fixnum_vector(&mut first, &[1]);
+    let _ = heap_with_one_of_each().vector_set(vector, 0, Value::Fixnum(3));
+}
+
+#[test]
+#[should_panic(expected = "another heap")]
+fn reading_a_string_from_another_heap_panics() {
+    let mut first = Heap::default();
+    let string = first.alloc_string("a".to_owned());
+    let _ = heap_with_one_of_each().string(string);
+}
+
+#[test]
+#[should_panic(expected = "another heap")]
+fn reading_a_bytevector_from_another_heap_panics() {
+    let mut first = Heap::default();
+    let bytevector = first.alloc_bytevector(vec![1]);
+    let _ = heap_with_one_of_each().bytevector(bytevector);
 }
