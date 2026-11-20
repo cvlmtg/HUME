@@ -60,9 +60,9 @@ Rust locals while it allocates. Every procedure that calls back into Scheme
 2. The expander applies hygienic macros and derived forms, down to the core forms:
    `quote`, `if`, `define`, `set!`, `lambda`, `case-lambda`, `begin` and
    application.
-3. Analysis finds each lambda's free variables, the variables assigned with `set!`,
-   and the tail positions.
-4. The compiler emits bytecode.
+3. Analysis finds each lambda's free variables and the variables assigned with
+   `set!`.
+4. The compiler emits bytecode, with a tail call for each call in a tail position.
 5. The VM runs it.
 
 **VM.** Frames and values live on explicit stacks, so running Scheme never recurses
@@ -77,6 +77,12 @@ variable is defined.
 operator resolves to the `(scheme base)` binding of `car`, `+`, `eq?` or another
 primitive therefore compiles to an opcode, with a fixnum fast path for arithmetic.
 A name shadowed by a local binding stays an ordinary call.
+
+**Top level.** `Interpreter::eval` evaluates as a REPL does (§5.7). Its
+environment starts with the core syntax bound and takes no import, so it is no
+program (§5.1). A top-level `define` of a keyword binds it to a new location
+(§5.3.1). §5.2 permits that in a REPL and makes it an error in a program or a
+library.
 
 **No nested VM runs.** `apply`, `call/cc`, `call-with-values`, `dynamic-wind`,
 `with-exception-handler`, `force`, `eval` and `load` are call protocols of the VM.
@@ -149,7 +155,7 @@ own.
 3. [x] **Printer.** `display`, `write` with labels for cycles, `write-shared` and
    `write-simple`. Flonums print as the shortest text that reads back to the same
    value, in Scheme syntax (`+inf.0`, `+nan.0`, exponent form).
-4. [ ] **Compiler and VM core.** The core forms, bytecode, flat closures, boxes, tail
+4. [x] **Compiler and VM core.** The core forms, bytecode, flat closures, boxes, tail
    calls, global tables, `case-lambda` dispatch on arity, registration of native
    procedures, and errors with source spans. A minimal embedding API: evaluate a
    string, call a procedure, root a value. The conformance harness lands here.

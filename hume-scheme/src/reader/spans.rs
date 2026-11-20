@@ -1,3 +1,5 @@
+#[cfg(test)]
+use std::cell::Cell;
 use std::ops::Range;
 
 use rustc_hash::FxHashMap;
@@ -5,26 +7,36 @@ use rustc_hash::FxHashMap;
 use crate::heap::HeapRef;
 use crate::value::Value;
 
-/// Where each object a reader allocated sits in its source: a half-open
-/// byte range.
+/// Where each object of the last datum a reader read sits in its source: a
+/// half-open byte range.
 ///
 /// The table keys on the object's identity, which includes the generation of
 /// its slot. Collecting the heap leaves the entries of swept objects in the
 /// table, and a newer object in a swept slot never reads one of them. The
-/// stale entries are bounded by what the reader allocated.
+/// stale entries are bounded by what one datum allocated.
 #[derive(Default)]
 pub struct SpanTable {
     spans: FxHashMap<HeapRef, Range<usize>>,
     /// How many times [`SpanTable::record`] ran.
     #[cfg(test)]
     pub(super) records: usize,
+    /// How many times [`SpanTable::get`] ran.
+    #[cfg(test)]
+    pub(crate) lookups: Cell<usize>,
 }
 
 impl SpanTable {
     /// The source range of the object `value` names, or `None` for an
     /// immediate and for an object the reader did not allocate.
     pub fn get(&self, value: Value) -> Option<Range<usize>> {
+        #[cfg(test)]
+        self.lookups.set(self.lookups.get() + 1);
         self.spans.get(&HeapRef::of(value)?).cloned()
+    }
+
+    /// Forgets every span, keeping the table's capacity.
+    pub(super) fn clear(&mut self) {
+        self.spans.clear();
     }
 
     /// Records the source range of `object`.

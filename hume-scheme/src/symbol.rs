@@ -20,6 +20,12 @@ impl Symbol {
     pub const QUASIQUOTE: Self = Self::shared(1);
     pub const UNQUOTE: Self = Self::shared(2);
     pub const UNQUOTE_SPLICING: Self = Self::shared(3);
+    pub(crate) const IF: Self = Self::shared(4);
+    pub(crate) const DEFINE: Self = Self::shared(5);
+    pub(crate) const SET: Self = Self::shared(6);
+    pub(crate) const BEGIN: Self = Self::shared(7);
+    pub(crate) const LAMBDA: Self = Self::shared(8);
+    pub(crate) const CASE_LAMBDA: Self = Self::shared(9);
 
     const fn shared(id: u32) -> Self {
         Self {
@@ -27,14 +33,30 @@ impl Symbol {
             id,
         }
     }
+
+    /// The name every table gives this symbol, one of the associated
+    /// constants. Panics for any other symbol.
+    pub(crate) fn predefined_name(self) -> &'static str {
+        assert!(
+            self.owner == Owner::SHARED,
+            "{self:?} is not a predefined symbol"
+        );
+        PREDEFINED[self.id as usize].1
+    }
 }
 
 /// The symbols every table interns when it is built, in id order.
-const PREDEFINED: [(Symbol, &str); 4] = [
+const PREDEFINED: [(Symbol, &str); 10] = [
     (Symbol::QUOTE, "quote"),
     (Symbol::QUASIQUOTE, "quasiquote"),
     (Symbol::UNQUOTE, "unquote"),
     (Symbol::UNQUOTE_SPLICING, "unquote-splicing"),
+    (Symbol::IF, "if"),
+    (Symbol::DEFINE, "define"),
+    (Symbol::SET, "set!"),
+    (Symbol::BEGIN, "begin"),
+    (Symbol::LAMBDA, "lambda"),
+    (Symbol::CASE_LAMBDA, "case-lambda"),
 ];
 
 /// Every symbol interned so far. Entries are never removed, so a symbol stays

@@ -1,13 +1,21 @@
 //! HUME's Scheme implementation, an R7RS-small interpreter.
 //!
+//! [`Interpreter`] is the embedding API: it evaluates source text and hands
+//! back values and errors.
+//!
 //! `docs/R7RS.md` holds its target and its cross-module design.
 
 #![forbid(unsafe_code)]
 #![deny(rustdoc::broken_intra_doc_links)]
 #![deny(rustdoc::private_intra_doc_links)]
 
+mod code;
+mod compiler;
+mod error;
 mod fold;
+mod globals;
 mod heap;
+mod interpreter;
 mod owner;
 mod printer;
 mod reader;
@@ -17,10 +25,15 @@ mod testing;
 #[cfg(test)]
 mod tests;
 mod value;
+mod vm;
 
+pub use code::Arity;
+pub use error::{Error, Location};
 pub use heap::{
-    BytevectorHandle, Heap, IndexOutOfRange, PairHandle, Rooted, StringHandle, VectorHandle,
+    BytevectorHandle, ClosureHandle, Heap, IndexOutOfRange, NativeFn, NativeHandle, PairHandle,
+    Rooted, StringHandle, VectorHandle,
 };
+pub use interpreter::Interpreter;
 pub use printer::{PrintMode, print};
 pub use reader::{Construct, ReadError, ReadErrorKind, Reader, SpanTable};
 pub use symbol::{Symbol, SymbolTable};

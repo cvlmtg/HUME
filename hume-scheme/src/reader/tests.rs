@@ -81,7 +81,9 @@ fn mirror(heap: &Heap, symbols: &SymbolTable, value: Value) -> Tree {
                 .map(|&element| mirror(heap, symbols, element))
                 .collect(),
         ),
-        Value::Unspecified | Value::Eof => panic!("unexpected value {value:?}"),
+        Value::Unspecified | Value::Eof | Value::Native(_) | Value::Closure(_) => {
+            panic!("unexpected value {value:?}")
+        }
     }
 }
 
@@ -632,7 +634,7 @@ fn car_of(heap: &Heap, value: Value) -> Value {
 fn spans_are_half_open_byte_ranges() {
     let source = "(f x\n  (g y))";
     let (heap, _, reader, list) = read_value(source);
-    let spans = reader.into_spans();
+    let spans = reader.spans();
     assert_eq!(spans.get(list), Some(0..13));
     let tail = cdr_of(&heap, list);
     assert_eq!(spans.get(tail), Some(3..13));
@@ -641,60 +643,75 @@ fn spans_are_half_open_byte_ranges() {
 
     let (mut heap, mut symbols) = (Heap::default(), SymbolTable::default());
     let mut reader = Reader::new("\"\u{3bb}\" (a)");
-    let mut next = || {
-        reader
-            .read(&mut heap, &mut symbols)
-            .expect("source reads")
-            .expect("source holds a datum")
-    };
-    let (string, list) = (next(), next());
-    let spans = reader.into_spans();
-    assert_eq!(spans.get(string), Some(0..4));
-    assert_eq!(spans.get(list), Some(5..8));
+    let string = next_datum(&mut reader, &mut heap, &mut symbols);
+    assert_eq!(reader.spans().get(string), Some(0..4));
+    let list = next_datum(&mut reader, &mut heap, &mut symbols);
+    assert_eq!(reader.spans().get(list), Some(5..8));
 
     let (heap, _, reader, quoted) = read_value("'z");
-    let spans = reader.into_spans();
+    let spans = reader.spans();
     assert_eq!(spans.get(quoted), Some(0..2));
     assert_eq!(spans.get(cdr_of(&heap, quoted)), Some(1..2));
 
     let (_, _, reader, vector) = read_value("#(1)");
-    let spans = reader.into_spans();
+    let spans = reader.spans();
     assert_eq!(spans.get(vector), Some(0..4));
 
     let (_, _, reader, bytevector) = read_value("#u8(1)");
-    let spans = reader.into_spans();
+    let spans = reader.spans();
     assert_eq!(spans.get(bytevector), Some(0..6));
 
     let (heap, _, reader, list) = read_value("(a #;b c)");
-    let spans = reader.into_spans();
+    let spans = reader.spans();
     assert_eq!(spans.get(cdr_of(&heap, list)), Some(7..9));
 
     let (heap, _, reader, list) = read_value("(a b . c)");
-    let spans = reader.into_spans();
+    let spans = reader.spans();
     assert_eq!(spans.get(list), Some(0..9));
     assert_eq!(spans.get(cdr_of(&heap, list)), Some(3..9));
 
     let (heap, _, reader, list) = read_value("(1)");
-    let spans = reader.into_spans();
+    let spans = reader.spans();
     assert_eq!(spans.get(car_of(&heap, list)), None);
 }
 
 #[test]
 fn an_abbreviation_inside_a_list_starts_its_pair_at_the_prefix() {
     let (heap, _, reader, list) = read_value("(a 'b)");
-    let spans = reader.into_spans();
+    let spans = reader.spans();
     let tail = cdr_of(&heap, list);
     assert_eq!(spans.get(tail), Some(3..6));
     let quoted = car_of(&heap, tail);
     assert_eq!(spans.get(quoted), Some(3..5));
 }
 
+/// The next datum `reader` reads. Panics when there is none.
+fn next_datum(reader: &mut Reader, heap: &mut Heap, symbols: &mut SymbolTable) -> Value {
+    reader
+        .read(heap, symbols)
+        .expect("source reads")
+        .expect("source holds a datum")
+}
+
+#[test]
+fn the_span_table_holds_the_last_datums_spans() {
+    let (mut heap, mut symbols) = (Heap::default(), SymbolTable::default());
+    let mut reader = Reader::new("(a) (b) #;(c) ");
+    let first = next_datum(&mut reader, &mut heap, &mut symbols);
+    let second = next_datum(&mut reader, &mut heap, &mut symbols);
+    assert_eq!(reader.spans().get(first), None);
+    assert_eq!(reader.spans().get(second), Some(4..7));
+
+    assert!(matches!(reader.read(&mut heap, &mut symbols), Ok(None)));
+    assert_eq!(reader.spans().get(second), Some(4..7));
+}
+
 #[test]
 fn a_reused_slot_reports_no_span() {
     let (mut heap, _, reader, list) = read_value("(a b)");
-    let spans = reader.into_spans();
+    let spans = reader.spans();
     assert_eq!(spans.get(list), Some(0..5));
-    heap.collect();
+    heap.collect([]);
     let fresh = Value::Pair(heap.alloc_pair(Value::EmptyList, Value::EmptyList));
     assert_eq!(spans.get(fresh), None);
 }
@@ -703,7 +720,7 @@ fn a_reused_slot_reports_no_span() {
 fn every_pair_of_a_million_element_list_has_its_span() {
     let source = "(".to_owned() + &"0 ".repeat(MILLION) + ")";
     let (heap, _, reader, mut value) = read_value(&source);
-    let spans = reader.into_spans();
+    let spans = reader.spans();
     let end = source.len();
     let mut index = 0;
     while let Value::Pair(pair) = value {
@@ -795,7 +812,7 @@ fn label_errors() {
 #[test]
 fn labelled_object_spans() {
     let (heap, _, reader, list) = read_value("(a #0=(x) #0#)");
-    let spans = reader.into_spans();
+    let spans = reader.spans();
     let tail = cdr_of(&heap, list);
     assert_eq!(spans.get(tail), Some(3..14));
     assert_eq!(spans.get(car_of(&heap, tail)), Some(6..9));
@@ -895,4 +912,61 @@ fn unknown_directives_are_errors() {
         ("#!", ReadErrorKind::UnknownDirective, 0),
         ("a #!(", ReadErrorKind::UnknownDirective, 2),
     ]);
+}
+
+#[test]
+fn every_read_error_kind_has_a_message() {
+    let kinds = [
+        ReadErrorKind::UnexpectedClose,
+        ReadErrorKind::UnexpectedDot,
+        ReadErrorKind::DatumAfterTail,
+        ReadErrorKind::MissingDatum,
+        ReadErrorKind::Unterminated(Construct::List),
+        ReadErrorKind::Unterminated(Construct::Vector),
+        ReadErrorKind::Unterminated(Construct::Bytevector),
+        ReadErrorKind::Unterminated(Construct::String),
+        ReadErrorKind::Unterminated(Construct::Identifier),
+        ReadErrorKind::Unterminated(Construct::BlockComment),
+        ReadErrorKind::ReservedCharacter,
+        ReadErrorKind::UnknownHashSyntax,
+        ReadErrorKind::InvalidIdentifier,
+        ReadErrorKind::InvalidNumber,
+        ReadErrorKind::UnrepresentableExact,
+        ReadErrorKind::UnknownEscape,
+        ReadErrorKind::MalformedHexEscape,
+        ReadErrorKind::NotAScalarValue,
+        ReadErrorKind::UnknownCharacterName,
+        ReadErrorKind::NotAByte,
+        ReadErrorKind::UnknownDirective,
+        ReadErrorKind::UndefinedLabel,
+        ReadErrorKind::LabelReferencesItself,
+        ReadErrorKind::DuplicateLabel,
+    ];
+    let lines: Vec<String> = kinds.iter().map(ReadErrorKind::to_string).collect();
+    insta::assert_snapshot!(lines.join("\n"), @r"
+    unexpected closing parenthesis
+    unexpected dot
+    datum after a dotted tail
+    missing datum
+    unterminated list
+    unterminated vector
+    unterminated bytevector
+    unterminated string
+    unterminated identifier
+    unterminated block comment
+    reserved character
+    unknown # syntax
+    invalid identifier
+    invalid number
+    unrepresentable exact number
+    unknown escape
+    malformed hex escape
+    not a unicode scalar value
+    unknown character name
+    not a byte
+    unknown directive
+    undefined label
+    label references itself
+    duplicate label
+    ");
 }

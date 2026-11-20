@@ -26,6 +26,9 @@
 //! - A quote form prints as the list it is, `(quote x)`, never as `'x`.
 //! - A vector prints as `#(1 2)`, a bytevector as `#u8(0 255)` and a fixnum
 //!   in decimal, with a `-` only when it is negative.
+//! - A procedure prints as `#<procedure name>`, with the name a native was
+//!   registered under or the variable a `define` bound a closure to, and
+//!   as `#<procedure>` when it has no name.
 //!
 //! `display` writes strings, characters and symbols raw. The report leaves
 //! the rest open: "The display representation of other objects is
@@ -49,7 +52,7 @@ use rustc_hash::FxHashMap;
 
 use crate::heap::{Heap, HeapRef};
 use crate::reader::{Atom, CHARACTER_NAMES, MNEMONIC_ESCAPES, classify_atom};
-use crate::symbol::SymbolTable;
+use crate::symbol::{Symbol, SymbolTable};
 use crate::value::Value;
 use labels::{Rule, labels};
 use walk::{Container, Datum, Leaf, Position, Step, Walk};
@@ -224,6 +227,17 @@ fn leaf_text(heap: &Heap, symbols: &SymbolTable, leaf: Leaf, style: Style, out: 
             }
             out.push(')');
         }
+        Leaf::Native(native) => procedure_text(symbols, Some(heap.native(native).name), out),
+        Leaf::Closure(closure) => {
+            procedure_text(symbols, heap.closure(closure).code.compiled().name, out);
+        }
+    }
+}
+
+fn procedure_text(symbols: &SymbolTable, name: Option<Symbol>, out: &mut String) {
+    match name {
+        Some(name) => append(out, format_args!("#<procedure {}>", symbols.name(name))),
+        None => out.push_str("#<procedure>"),
     }
 }
 

@@ -46,8 +46,8 @@
 //! read returns it, because no position to continue from is defined.
 //!
 //! Every object a read allocates is made by `Objects`, which records the
-//! object's span in the reader's [`SpanTable`]. [`Reader::into_spans`] hands
-//! the table over. A span is a half-open byte range of the source. A list's first pair covers the whole
+//! object's span in the reader's [`SpanTable`], which keeps the spans of
+//! the last datum read. [`Reader::spans`] lends the table out. A span is a half-open byte range of the source. A list's first pair covers the whole
 //! list, and a later pair covers from its element's datum to the closing
 //! parenthesis. An abbreviation's outer pair covers the prefix and the datum,
 //! and its inner pair covers the datum. A datum's span includes its
@@ -78,6 +78,7 @@ pub use spans::SpanTable;
 
 use std::borrow::Cow;
 use std::collections::hash_map;
+use std::fmt;
 use std::mem;
 use std::ops::Range;
 use std::str::Chars;
@@ -146,6 +147,36 @@ pub enum ReadErrorKind {
     DuplicateLabel,
 }
 
+/// A lowercase phrase naming the error.
+impl fmt::Display for ReadErrorKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let phrase = match self {
+            Self::UnexpectedClose => "unexpected closing parenthesis",
+            Self::UnexpectedDot => "unexpected dot",
+            Self::DatumAfterTail => "datum after a dotted tail",
+            Self::MissingDatum => "missing datum",
+            Self::Unterminated(construct) => {
+                return write!(f, "unterminated {}", construct.name());
+            }
+            Self::ReservedCharacter => "reserved character",
+            Self::UnknownHashSyntax => "unknown # syntax",
+            Self::InvalidIdentifier => "invalid identifier",
+            Self::InvalidNumber => "invalid number",
+            Self::UnrepresentableExact => "unrepresentable exact number",
+            Self::UnknownEscape => "unknown escape",
+            Self::MalformedHexEscape => "malformed hex escape",
+            Self::NotAScalarValue => "not a unicode scalar value",
+            Self::UnknownCharacterName => "unknown character name",
+            Self::NotAByte => "not a byte",
+            Self::UnknownDirective => "unknown directive",
+            Self::UndefinedLabel => "undefined label",
+            Self::LabelReferencesItself => "label references itself",
+            Self::DuplicateLabel => "duplicate label",
+        };
+        f.write_str(phrase)
+    }
+}
+
 impl ReadErrorKind {
     /// This error at byte offset `offset`.
     fn at(self, offset: usize) -> ReadError {
@@ -168,6 +199,19 @@ pub enum Construct {
     Identifier,
     /// `#|`...`|#`.
     BlockComment,
+}
+
+impl Construct {
+    fn name(self) -> &'static str {
+        match self {
+            Self::List => "list",
+            Self::Vector => "vector",
+            Self::Bytevector => "bytevector",
+            Self::String => "string",
+            Self::Identifier => "identifier",
+            Self::BlockComment => "block comment",
+        }
+    }
 }
 
 /// Reads the datums of one source text in order.
@@ -478,9 +522,9 @@ impl<'src> Reader<'src> {
         }
     }
 
-    /// The source ranges of the objects this reader allocated.
-    pub fn into_spans(self) -> SpanTable {
-        self.spans
+    /// The source ranges of the objects the last datum read allocated.
+    pub fn spans(&self) -> &SpanTable {
+        &self.spans
     }
 
     /// Reads the next datum. `Ok(None)` means only intertoken space is left.
@@ -507,6 +551,12 @@ impl<'src> Reader<'src> {
         loop {
             self.skip_atmosphere()?;
             let start = self.position;
+            // A top-level datum starts here unless a datum comment does, which
+            // is intertoken space and keeps the last datum's spans.
+            let rest = &self.source[start..];
+            if self.frames.is_empty() && !rest.is_empty() && !rest.starts_with("#;") {
+                self.spans.clear();
+            }
             let Some(token) = self.token(heap, symbols)? else {
                 return self
                     .frames

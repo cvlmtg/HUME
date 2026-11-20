@@ -1,4 +1,6 @@
-use crate::heap::{BytevectorHandle, PairHandle, StringHandle, VectorHandle};
+use crate::heap::{
+    BytevectorHandle, ClosureHandle, NativeHandle, PairHandle, StringHandle, VectorHandle,
+};
 use crate::symbol::Symbol;
 
 /// A Scheme value: an immediate, or a handle to an object in a
@@ -29,6 +31,10 @@ pub enum Value {
     String(StringHandle),
     /// A sequence of bytes.
     Bytevector(BytevectorHandle),
+    /// A procedure the embedder registered.
+    Native(NativeHandle),
+    /// A procedure a `lambda` or `case-lambda` evaluation made.
+    Closure(ClosureHandle),
 }
 
 #[cfg(test)]

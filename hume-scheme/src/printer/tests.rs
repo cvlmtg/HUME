@@ -1,9 +1,11 @@
 use rustc_hash::FxHashSet;
 
 use super::*;
-use crate::heap::{Heap, HeapRef, PairHandle};
+use crate::heap::{Heap, HeapRef};
 use crate::symbol::{Symbol, SymbolTable};
-use crate::testing::{MILLION, as_pair, car_chain, list, read_sole, vector_chain};
+use crate::testing::{
+    MILLION, as_pair, car_chain, list, printed, read_sole, singleton, vector_chain,
+};
 
 const MODES: [PrintMode; 4] = [
     PrintMode::Display,
@@ -15,12 +17,6 @@ const MODES: [PrintMode; 4] = [
 /// The pairs and vectors of an original value matched with those of a value
 /// read back, each as (original, read).
 type Correspondence = FxHashSet<(HeapRef, HeapRef)>;
-
-fn printed(heap: &Heap, symbols: &SymbolTable, value: Value, mode: PrintMode) -> String {
-    let mut text = String::new();
-    print(heap, symbols, value, mode, &mut text);
-    text
-}
 
 fn mismatch(original: Value, read: Value) -> ! {
     panic!("{original:?} read back as {read:?}")
@@ -92,6 +88,18 @@ fn same_datum(heap: &Heap, original: Value, read: Value) -> Correspondence {
                 };
                 assert_eq!(heap.bytevector(a), heap.bytevector(b));
             }
+            Value::Native(a) => {
+                let Value::Native(b) = read else {
+                    mismatch(original, read)
+                };
+                assert_eq!(a, b);
+            }
+            Value::Closure(a) => {
+                let Value::Closure(b) = read else {
+                    mismatch(original, read)
+                };
+                assert_eq!(a, b);
+            }
             Value::Pair(a) => {
                 let Value::Pair(b) = read else {
                     mismatch(original, read)
@@ -143,11 +151,6 @@ fn symbol(symbols: &mut SymbolTable, name: &str) -> Value {
 
 fn string(heap: &mut Heap, text: &str) -> Value {
     Value::String(heap.alloc_string(text.to_owned()))
-}
-
-/// The pair `(car)`, the head of a one-element list.
-fn singleton(heap: &mut Heap, car: Value) -> PairHandle {
-    heap.alloc_pair(car, Value::EmptyList)
 }
 
 /// `#0=(1 . #0#)`.

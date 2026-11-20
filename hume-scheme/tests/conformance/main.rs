@@ -1,0 +1,421 @@
+//! Runs the sections of chibi-scheme's R7RS test suite (`../r7rs/`) against
+//! the public API of `hume-scheme`.
+//!
+//! A section file is read form by form. Each form is evaluated on its own,
+//! through an interpreter that has `test`, `test-begin` and `test-end` as
+//! natives. `test` compares its last two arguments and notes a mismatch; a
+//! form that raises an error is a failure too. A form listed in [`SKIPS`] is
+//! not evaluated, and an entry that matches no form fails the run.
+
+mod skips;
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use hume_scheme::{Arity, Heap, Interpreter, PrintMode, Reader, SymbolTable, Value, print};
+use skips::{SKIPS, Skip};
+
+/// The two sides of a `test` whose values differ, as `write` prints them.
+struct Mismatch {
+    expected: String,
+    actual: String,
+}
+
+/// The relative difference below which `test` takes an inexact result for
+/// the inexact value it expects, chibi's `current-test-epsilon`.
+const EPSILON: f64 = 1e-5;
+
+/// Whether `test` takes `actual` for `expected`, as chibi's `test-equal?`
+/// does: `(or (equal? expect res) (and (inexact? expect) (real? res)
+/// (approx-equal? expect res epsilon)))`.
+fn test_equal(heap: &Heap, expected: Value, actual: Value) -> bool {
+    if same_structure(heap, expected, actual) {
+        return true;
+    }
+    let Value::Flonum(expected) = expected else {
+        return false;
+    };
+    match actual {
+        Value::Flonum(actual) => approx_equal(expected, actual),
+        Value::Fixnum(actual) => approx_equal(expected, actual as f64),
+        _ => false,
+    }
+}
+
+/// chibi's `approx-equal?`: the difference relative to the larger magnitude,
+/// or the larger magnitude itself when the smaller is zero, is below
+/// [`EPSILON`].
+fn approx_equal(a: f64, b: f64) -> bool {
+    let (small, large) = if a.abs() > b.abs() { (b, a) } else { (a, b) };
+    if small == 0.0 {
+        large.abs() < EPSILON
+    } else {
+        ((small - large) / large).abs() < EPSILON
+    }
+}
+
+/// Whether `a` and `b` have the same kind and the same contents: fixnums,
+/// characters, booleans and symbols by value, flonums by their bits as
+/// `eqv?` compares them, strings and bytevectors by text, pairs and vectors
+/// element by element, procedures by identity.
+fn same_structure(heap: &Heap, a: Value, b: Value) -> bool {
+    match (a, b) {
+        (Value::Fixnum(a), Value::Fixnum(b)) => a == b,
+        (Value::Flonum(a), Value::Flonum(b)) => a.to_bits() == b.to_bits(),
+        (Value::Char(a), Value::Char(b)) => a == b,
+        (Value::Bool(a), Value::Bool(b)) => a == b,
+        (Value::Symbol(a), Value::Symbol(b)) => a == b,
+        (Value::EmptyList, Value::EmptyList)
+        | (Value::Unspecified, Value::Unspecified)
+        | (Value::Eof, Value::Eof) => true,
+        (Value::String(a), Value::String(b)) => heap.string(a) == heap.string(b),
+        (Value::Bytevector(a), Value::Bytevector(b)) => heap.bytevector(a) == heap.bytevector(b),
+        (Value::Pair(mut a), Value::Pair(mut b)) => loop {
+            if !same_structure(heap, heap.car(a), heap.car(b)) {
+                break false;
+            }
+            match (heap.cdr(a), heap.cdr(b)) {
+                (Value::Pair(next_a), Value::Pair(next_b)) => {
+                    a = next_a;
+                    b = next_b;
+                }
+                (tail_a, tail_b) => break same_structure(heap, tail_a, tail_b),
+            }
+        },
+        (Value::Vector(a), Value::Vector(b)) => {
+            let (a, b) = (heap.vector(a), heap.vector(b));
+            a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same_structure(heap, *a, *b))
+        }
+        (Value::Native(a), Value::Native(b)) => a == b,
+        (Value::Closure(a), Value::Closure(b)) => a == b,
+        _ => false,
+    }
+}
+
+fn written(heap: &Heap, symbols: &SymbolTable, value: Value) -> String {
+    let mut text = String::new();
+    print(heap, symbols, value, PrintMode::Write, &mut text);
+    text
+}
+
+/// Defines `test` (`(test expected actual)` or `(test name expected
+/// actual)`), `test-begin` and `test-end`. Each mismatch `test` finds goes
+/// into `mismatches` as text, since a value kept across a later evaluation
+/// could be freed by it.
+fn define_test_natives(interpreter: &mut Interpreter, mismatches: &Rc<RefCell<Vec<Mismatch>>>) {
+    let mismatches = Rc::clone(mismatches);
+    interpreter.define_native(
+        "test",
+        Arity::Between { min: 2, max: 3 },
+        move |heap, symbols, arguments| {
+            let [.., expected, actual] = arguments else {
+                unreachable!("the arity admits two or three arguments");
+            };
+            if !test_equal(heap, *expected, *actual) {
+                mismatches.borrow_mut().push(Mismatch {
+                    expected: written(heap, symbols, *expected),
+                    actual: written(heap, symbols, *actual),
+                });
+            }
+            Ok(Value::Unspecified)
+        },
+    );
+    for name in ["test-begin", "test-end"] {
+        interpreter.define_native(name, Arity::AtLeast(0), |_, _, _| Ok(Value::Unspecified));
+    }
+}
+
+/// Evaluates every form of `source` that `skips` does not name, and returns
+/// one line per failure and per skip entry of section `name` that matched no
+/// form.
+fn section_failures(name: &str, source: &str, skips: &[Skip]) -> Vec<String> {
+    let file = format!("{name}.scm");
+    let mismatches = Rc::new(RefCell::new(Vec::new()));
+    let mut interpreter = Interpreter::new();
+    define_test_natives(&mut interpreter, &mismatches);
+
+    let mut heap = Heap::default();
+    let mut symbols = SymbolTable::default();
+    let mut reader = Reader::new(source);
+    let skips: Vec<&Skip> = skips.iter().filter(|skip| skip.section == name).collect();
+    let mut matched = vec![false; skips.len()];
+    let mut failures = Vec::new();
+    while let Some(form) = reader
+        .read(&mut heap, &mut symbols)
+        .unwrap_or_else(|error| panic!("{file} does not read: {error:?}"))
+    {
+        let key = written(&heap, &symbols, form);
+        let span = reader
+            .spans()
+            .get(form)
+            .unwrap_or_else(|| panic!("{file}: the top-level form {key} has no source span"));
+        let text = &source[span];
+
+        let mut skipped = false;
+        for (skip, matched) in skips.iter().zip(&mut matched) {
+            if skip.form == key {
+                *matched = true;
+                skipped = true;
+            }
+        }
+        if skipped {
+            continue;
+        }
+
+        if let Err(error) = interpreter.eval(&file, text) {
+            let heap = interpreter.heap();
+            let symbols = interpreter.symbols();
+            let irritants: Vec<String> = error
+                .irritants()
+                .iter()
+                .map(|irritant| written(heap, symbols, *irritant))
+                .collect();
+            failures.push(format!(
+                "{text}\n  error: {} {}",
+                error.message(),
+                irritants.join(" ")
+            ));
+        }
+        failures.extend(mismatches.borrow_mut().drain(..).map(|mismatch| {
+            format!(
+                "{text}\n  expected: {}\n  actual:   {}",
+                mismatch.expected, mismatch.actual
+            )
+        }));
+    }
+    failures.extend(
+        skips
+            .iter()
+            .zip(&matched)
+            .filter(|(_, matched)| !**matched)
+            .map(|(skip, _)| {
+                format!(
+                    "stale skip entry, no form of {file} prints as {} ({})",
+                    skip.form, skip.reason
+                )
+            }),
+    );
+    failures
+}
+
+/// Panics with every failure of section `name`, or returns when there is
+/// none.
+fn run_section(name: &str, source: &str, skips: &[Skip]) {
+    let failures = section_failures(name, source, skips);
+    assert!(
+        failures.is_empty(),
+        "section {name}: {} failure(s)\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
+}
+
+#[test]
+fn section_4_1() {
+    run_section("4.1", include_str!("../r7rs/4.1.scm"), SKIPS);
+}
+
+#[test]
+#[ignore = "needs step 5"]
+fn section_4_2() {
+    run_section("4.2", include_str!("../r7rs/4.2.scm"), SKIPS);
+}
+
+#[test]
+#[ignore = "needs step 5"]
+fn section_4_3() {
+    run_section("4.3", include_str!("../r7rs/4.3.scm"), SKIPS);
+}
+
+#[test]
+#[ignore = "needs step 10"]
+fn section_5() {
+    run_section("5", include_str!("../r7rs/5.scm"), SKIPS);
+}
+
+#[test]
+#[ignore = "needs step 7"]
+fn section_6_1() {
+    run_section("6.1", include_str!("../r7rs/6.1.scm"), SKIPS);
+}
+
+#[test]
+#[ignore = "needs step 6"]
+fn section_6_2() {
+    run_section("6.2", include_str!("../r7rs/6.2.scm"), SKIPS);
+}
+
+#[test]
+#[ignore = "needs step 7"]
+fn section_6_3() {
+    run_section("6.3", include_str!("../r7rs/6.3.scm"), SKIPS);
+}
+
+#[test]
+#[ignore = "needs step 7"]
+fn section_6_4() {
+    run_section("6.4", include_str!("../r7rs/6.4.scm"), SKIPS);
+}
+
+#[test]
+#[ignore = "needs step 7"]
+fn section_6_5() {
+    run_section("6.5", include_str!("../r7rs/6.5.scm"), SKIPS);
+}
+
+#[test]
+#[ignore = "needs step 8"]
+fn section_6_6() {
+    run_section("6.6", include_str!("../r7rs/6.6.scm"), SKIPS);
+}
+
+#[test]
+#[ignore = "needs step 8"]
+fn section_6_7() {
+    run_section("6.7", include_str!("../r7rs/6.7.scm"), SKIPS);
+}
+
+#[test]
+#[ignore = "needs step 9"]
+fn section_6_8() {
+    run_section("6.8", include_str!("../r7rs/6.8.scm"), SKIPS);
+}
+
+#[test]
+#[ignore = "needs step 9"]
+fn section_6_9() {
+    run_section("6.9", include_str!("../r7rs/6.9.scm"), SKIPS);
+}
+
+#[test]
+#[ignore = "needs step 10"]
+fn section_6_10() {
+    run_section("6.10", include_str!("../r7rs/6.10.scm"), SKIPS);
+}
+
+#[test]
+#[ignore = "needs step 10"]
+fn section_6_11() {
+    run_section("6.11", include_str!("../r7rs/6.11.scm"), SKIPS);
+}
+
+#[test]
+#[ignore = "needs step 11"]
+fn section_6_12() {
+    run_section("6.12", include_str!("../r7rs/6.12.scm"), SKIPS);
+}
+
+#[test]
+#[ignore = "needs step 12"]
+fn section_6_13() {
+    run_section("6.13", include_str!("../r7rs/6.13.scm"), SKIPS);
+}
+
+#[test]
+#[ignore = "needs step 12"]
+fn section_6_14() {
+    run_section("6.14", include_str!("../r7rs/6.14.scm"), SKIPS);
+}
+
+#[test]
+fn skip_entries_match_a_form() {
+    let skips = [
+        Skip {
+            section: "t",
+            form: "(test 1 3)",
+            reason: "matches",
+        },
+        Skip {
+            section: "t",
+            form: "(no-such-form)",
+            reason: "stale",
+        },
+        Skip {
+            section: "other",
+            form: "(not-this-section)",
+            reason: "another section's entry",
+        },
+    ];
+    let failures = section_failures("t", "(test 1 3)  (test 1 2)", &skips);
+    assert_eq!(failures.len(), 2, "{failures:?}");
+    assert!(failures[0].contains("(test 1 2)"), "{failures:?}");
+    assert!(
+        failures[1].contains("stale skip entry") && failures[1].contains("(no-such-form)"),
+        "{failures:?}"
+    );
+}
+
+#[test]
+#[should_panic(expected = "stale skip entry")]
+fn a_section_with_a_stale_skip_entry_panics() {
+    let skips = [Skip {
+        section: "t",
+        form: "(no-such-form)",
+        reason: "stale",
+    }];
+    run_section("t", "(test 1 1)", &skips);
+}
+
+#[test]
+fn errors_and_mismatches_are_reported_with_their_form() {
+    let failures = section_failures("t", "(test 1 2) (no-such-variable)", &[]);
+    assert_eq!(failures.len(), 2, "{failures:?}");
+    assert!(
+        failures[0].contains("expected: 1") && failures[0].contains("actual:   2"),
+        "{failures:?}"
+    );
+    assert!(
+        failures[1].starts_with("(no-such-variable)")
+            && failures[1].contains("unbound variable no-such-variable"),
+        "{failures:?}"
+    );
+}
+
+#[test]
+fn test_compares_structurally() {
+    let mut heap = Heap::default();
+    let mut symbols = SymbolTable::default();
+    let mut nested = |last: i64, text: &str| {
+        let text = heap.alloc_string(text.to_owned());
+        let vector = heap.alloc_vector(vec![Value::Fixnum(last), Value::String(text)]);
+        let tail = heap.alloc_pair(Value::Vector(vector), Value::EmptyList);
+        Value::Pair(heap.alloc_pair(Value::Fixnum(1), Value::Pair(tail)))
+    };
+    let expected = nested(2, "x");
+    let same = nested(2, "x");
+    let other_number = nested(3, "x");
+    let other_text = nested(2, "y");
+    assert!(same_structure(&heap, expected, same));
+    assert!(!same_structure(&heap, expected, other_number));
+    assert!(!same_structure(&heap, expected, other_text));
+    assert!(!same_structure(&heap, Value::Fixnum(1), Value::Flonum(1.0)));
+    let a = Value::Symbol(symbols.intern("a"));
+    assert!(same_structure(&heap, a, Value::Symbol(symbols.intern("a"))));
+    assert!(!same_structure(
+        &heap,
+        Value::Flonum(0.0),
+        Value::Flonum(-0.0)
+    ));
+}
+
+#[test]
+fn test_accepts_an_inexact_result_near_an_inexact_expected_value() {
+    let mut heap = Heap::default();
+    let flonum = Value::Flonum;
+    assert!(test_equal(&heap, flonum(f64::NAN), flonum(f64::NAN)));
+    // exp(3) is 20.085536923187668, which differs from the expected text
+    // after its 14th digit.
+    assert!(test_equal(
+        &heap,
+        flonum(20.0855369231877),
+        flonum(3f64.exp())
+    ));
+    assert!(test_equal(&heap, flonum(1.0), Value::Fixnum(1)));
+    assert!(test_equal(&heap, flonum(0.0), flonum(-0.0)));
+    assert!(!test_equal(&heap, Value::Fixnum(1), flonum(1.0)));
+    assert!(!test_equal(&heap, flonum(1.0), flonum(1.1)));
+    assert!(!test_equal(&heap, flonum(0.0), flonum(1e-3)));
+    let mut list = |element: f64| Value::Pair(heap.alloc_pair(flonum(element), Value::EmptyList));
+    let (expected, actual) = (list(1.0), list(1.000_000_1));
+    assert!(!test_equal(&heap, expected, actual));
+}

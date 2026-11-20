@@ -1,0 +1,179 @@
+//! The error evaluation returns to the embedder.
+//!
+//! Every message the compiler and the VM raise is built by one constructor
+//! here, so no message text or irritant shape is written twice.
+
+use std::ops::Range;
+use std::rc::Rc;
+
+use crate::reader::ReadError;
+use crate::symbol::Symbol;
+use crate::value::Value;
+
+/// An error that stopped evaluation: a message, the values it is about, and
+/// where it was raised.
+///
+/// The irritants are not rooted. An embedder that keeps one across a later
+/// evaluation roots it first. The type has no text form of its own, since
+/// printing an irritant needs the heap it lives in.
+#[derive(Debug)]
+pub struct Error {
+    message: String,
+    irritants: Vec<Value>,
+    backtrace: Vec<Location>,
+}
+
+/// One entry of a backtrace: the source name an evaluation was given, and
+/// the byte range of that source the frame was running.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Location {
+    pub source: Rc<str>,
+    /// `None` for a top-level form that is an atom, which the reader gives
+    /// no span.
+    pub span: Option<Range<usize>>,
+}
+
+/// A core form, as a syntax error about it names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Syntax {
+    Quote,
+    If,
+    Define,
+    Set,
+    Begin,
+    Lambda,
+    CaseLambda,
+    Application,
+}
+
+/// Each core form but an application, with the keyword that heads it.
+const KEYWORDS: [(Syntax, Symbol); 7] = [
+    (Syntax::Quote, Symbol::QUOTE),
+    (Syntax::If, Symbol::IF),
+    (Syntax::Define, Symbol::DEFINE),
+    (Syntax::Set, Symbol::SET),
+    (Syntax::Begin, Symbol::BEGIN),
+    (Syntax::Lambda, Symbol::LAMBDA),
+    (Syntax::CaseLambda, Symbol::CASE_LAMBDA),
+];
+
+impl Syntax {
+    /// The core form a list headed by `keyword` is, `None` for an
+    /// application.
+    pub(crate) fn of(keyword: Symbol) -> Option<Self> {
+        KEYWORDS
+            .iter()
+            .find(|&&(_, symbol)| symbol == keyword)
+            .map(|&(syntax, _)| syntax)
+    }
+
+    fn name(self) -> &'static str {
+        if self == Self::Application {
+            return "application";
+        }
+        let &(_, keyword) = KEYWORDS
+            .iter()
+            .find(|&&(syntax, _)| syntax == self)
+            .expect("every core form but an application has a keyword");
+        keyword.predefined_name()
+    }
+}
+
+impl Error {
+    /// An error with no backtrace yet, which the VM fills when the error
+    /// leaves it.
+    pub fn new(message: impl Into<String>, irritants: impl Into<Vec<Value>>) -> Self {
+        Self {
+            message: message.into(),
+            irritants: irritants.into(),
+            backtrace: Vec::new(),
+        }
+    }
+
+    pub fn message(&self) -> &str {
+        &self.message
+    }
+
+    pub fn irritants(&self) -> &[Value] {
+        &self.irritants
+    }
+
+    /// One entry per frame that was active, innermost first.
+    pub fn backtrace(&self) -> &[Location] {
+        &self.backtrace
+    }
+
+    /// `error` read from the source named `source`, located at its offset.
+    pub(crate) fn read(error: ReadError, source: &Rc<str>) -> Self {
+        Self::new(error.kind.to_string(), []).traced(vec![Location {
+            source: Rc::clone(source),
+            span: Some(error.offset..error.offset),
+        }])
+    }
+
+    /// `form`, at `location`, is not a well-formed `syntax`.
+    pub(crate) fn malformed(syntax: Syntax, form: Value, location: Location) -> Self {
+        Self::new(format!("malformed {}", syntax.name()), [form]).traced(vec![location])
+    }
+
+    /// The definition `form`, at `location`, is not at the top level.
+    pub(crate) fn definition_not_allowed(form: Value, location: Location) -> Self {
+        Self::new("definition not allowed here", [form]).traced(vec![location])
+    }
+
+    /// `variable` is a formal of `form`, at `location`, more than once.
+    pub(crate) fn duplicate_variable(variable: Symbol, form: Value, location: Location) -> Self {
+        Self::new("duplicate variable", [Value::Symbol(variable), form]).traced(vec![location])
+    }
+
+    /// `keyword`, at `location`, stands where a variable is expected.
+    pub(crate) fn keyword_as_variable(keyword: Symbol, location: Location) -> Self {
+        Self::new("keyword used as a variable", [Value::Symbol(keyword)]).traced(vec![location])
+    }
+
+    /// The definition `form`, at `location`, rebinds `keyword` while its own
+    /// meaning depends on `keyword`.
+    pub(crate) fn keyword_defined_in_use(keyword: Symbol, form: Value, location: Location) -> Self {
+        Self::new(
+            "keyword defined where it is in use",
+            [Value::Symbol(keyword), form],
+        )
+        .traced(vec![location])
+    }
+
+    pub(crate) fn unbound_variable(name: Symbol) -> Self {
+        Self::new("unbound variable", [Value::Symbol(name)])
+    }
+
+    pub(crate) fn not_a_procedure(value: Value) -> Self {
+        Self::new("not a procedure", [value])
+    }
+
+    /// `procedure` was called with `count` arguments it does not accept.
+    pub(crate) fn wrong_number_of_arguments(procedure: Value, count: usize) -> Self {
+        Self::new("wrong number of arguments", [procedure, fixnum(count)])
+    }
+
+    /// No clause of the `case-lambda` `procedure` accepts `count`
+    /// arguments.
+    pub(crate) fn no_matching_clause(procedure: Value, count: usize) -> Self {
+        Self::new("no matching case-lambda clause", [procedure, fixnum(count)])
+    }
+
+    /// A call would make more than `limit` frames active.
+    pub(crate) fn recursion_limit_exceeded(limit: usize) -> Self {
+        Self::new("recursion limit exceeded", [fixnum(limit)])
+    }
+
+    /// This error, which has no backtrace yet, with `backtrace`.
+    pub(crate) fn traced(mut self, backtrace: Vec<Location>) -> Self {
+        debug_assert!(self.backtrace.is_empty(), "an error is traced once");
+        self.backtrace = backtrace;
+        self
+    }
+}
+
+/// `count` as a Scheme integer.
+fn fixnum(count: usize) -> Value {
+    Value::Fixnum(i64::try_from(count).expect("a count fits an i64"))
+}

@@ -1,0 +1,155 @@
+//! Compiled code: what the compiler produces and the VM runs.
+
+use std::ops::Range;
+use std::rc::Rc;
+
+use crate::globals::GlobalSlot;
+use crate::symbol::Symbol;
+use crate::value::Value;
+
+/// How many arguments a procedure accepts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Arity {
+    /// Exactly this many.
+    Exactly(usize),
+    /// This many or more.
+    AtLeast(usize),
+    /// From `min` to `max`, both included.
+    Between { min: usize, max: usize },
+}
+
+impl Arity {
+    /// Whether a call with `count` arguments is allowed.
+    pub fn accepts(self, count: usize) -> bool {
+        match self {
+            Self::Exactly(required) => count == required,
+            Self::AtLeast(required) => count >= required,
+            Self::Between { min, max } => (min..=max).contains(&count),
+        }
+    }
+}
+
+/// The compiled output of one top-level form. Nothing in a unit refers to
+/// another unit.
+pub(crate) struct Unit {
+    /// The source name of the evaluation the form was read in.
+    pub(crate) source: Rc<str>,
+    /// The values [`Instr::Constant`] pushes.
+    pub(crate) constants: Vec<Value>,
+    /// `codes[0]` is the form's own body.
+    pub(crate) codes: Vec<Code>,
+}
+
+/// One code of a unit.
+#[derive(Clone)]
+pub(crate) struct CodeRef {
+    pub(crate) unit: Rc<Unit>,
+    /// The index of the code in `unit.codes`.
+    pub(crate) index: u32,
+}
+
+impl CodeRef {
+    pub(crate) fn compiled(&self) -> &Code {
+        &self.unit.codes[self.index as usize]
+    }
+}
+
+/// The code of one `lambda` or `case-lambda`, or of a top-level form.
+pub(crate) struct Code {
+    pub(crate) clauses: Clauses,
+    /// How the frame that makes a closure of this code fills each of its
+    /// captures, in capture order.
+    pub(crate) captures: Vec<CaptureSource>,
+    /// The variable a `define` bound the procedure to, if any.
+    pub(crate) name: Option<Symbol>,
+    pub(crate) instructions: Vec<Instr>,
+    /// The source range of each instruction that can raise and has one, by
+    /// ascending pc.
+    pub(crate) spans: Vec<(u32, Range<usize>)>,
+}
+
+impl Code {
+    /// The source range of the instruction at `pc`, if it recorded one.
+    pub(crate) fn span(&self, pc: usize) -> Option<Range<usize>> {
+        let index = self
+            .spans
+            .binary_search_by_key(&pc, |&(at, _)| at as usize)
+            .ok()?;
+        Some(self.spans[index].1.clone())
+    }
+}
+
+/// The entry points of a code. A top-level form's code is one clause that
+/// takes no arguments.
+pub(crate) enum Clauses {
+    Lambda(Clause),
+    /// Tried in order; a call runs the first that accepts its argument
+    /// count.
+    CaseLambda(Vec<Clause>),
+}
+
+/// One entry point. Its frame holds its parameters and nothing else: one
+/// slot per required parameter, then one for the rest list when it takes
+/// more.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Clause {
+    pub(crate) arity: Arity,
+    /// The pc the clause starts at.
+    pub(crate) entry: u32,
+}
+
+/// Where a new closure's capture comes from, in the frame that evaluates
+/// the `lambda`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CaptureSource {
+    /// That frame's slot.
+    Local(u32),
+    /// A capture of that frame's own closure.
+    Capture(u32),
+}
+
+/// One VM instruction. Each works on the value stack of the frame running
+/// it.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Instr {
+    /// Pushes the unit's constant at this index.
+    Constant(u32),
+    /// Pushes the unspecified value.
+    Unspecified,
+    /// Pushes the value of the frame's slot.
+    Local(u32),
+    /// Assigns the popped value to the frame's slot and pushes the
+    /// unspecified value.
+    SetLocal(u32),
+    /// Moves the value of the frame's slot into a fresh box that the slot
+    /// then holds.
+    BoxLocal(u32),
+    /// Pushes the value of the running closure's capture.
+    Capture(u32),
+    /// Assigns the popped value to the running closure's capture, which is
+    /// boxed, and pushes the unspecified value.
+    SetCapture(u32),
+    /// Pushes the global's value. Raises `unbound variable` if it is
+    /// unbound.
+    Global(GlobalSlot),
+    /// Assigns the popped value to the global and pushes the unspecified
+    /// value. Raises `unbound variable` if it is unbound.
+    SetGlobal(GlobalSlot),
+    /// Binds the global to the popped value and pushes the unspecified
+    /// value.
+    DefineGlobal(GlobalSlot),
+    Pop,
+    /// Continues at this pc.
+    Jump(u32),
+    /// Pops a value and continues at this pc if it is `#f`.
+    JumpIfFalse(u32),
+    /// Pushes a new closure of the unit's code at this index.
+    MakeClosure(u32),
+    /// Calls the value below this many arguments with them.
+    Call(u32),
+    /// Calls as [`Instr::Call`] does, in place of the running frame: the
+    /// value of the call is the frame's value.
+    TailCall(u32),
+    /// Ends the frame with the value on top of the stack.
+    Return,
+}
