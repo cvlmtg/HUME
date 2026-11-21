@@ -1,15 +1,16 @@
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::mem;
-use std::ops::Range;
 
 use super::*;
+use crate::code::Instr;
 use crate::error::Location;
 use crate::heap::ClosureHandle;
 use crate::printer::PrintMode;
 use crate::reader::{Construct, ReadErrorKind};
 use crate::testing::{
-    MILLION, add1, as_fixnum, at, compile_unit, eval, eval_error, fill_to_the_floor, printed,
-    read_sole,
+    MILLION, SOURCE_NAME, add1, arithmetic_natives, as_fixnum, as_pair, assert_values, at,
+    compile_unit, datum_text, eval, eval_error, fill_to_the_floor, list_natives, printed, span_of,
 };
 
 /// The `write` text of `value`.
@@ -20,13 +21,6 @@ fn written(interpreter: &Interpreter, value: Value) -> String {
         value,
         PrintMode::Write,
     )
-}
-
-/// The `write` text of the datum `source` holds, read on a heap of its own.
-fn datum_text(source: &str) -> String {
-    let (mut heap, mut symbols) = (Heap::default(), SymbolTable::default());
-    let (_, datum) = read_sole(source, &mut heap, &mut symbols);
-    printed(&heap, &symbols, datum, PrintMode::Write)
 }
 
 /// The error evaluating `source` raises, after asserting it is `message`
@@ -560,13 +554,6 @@ fn a_closure_from_one_evaluation_called_from_another_has_both_source_names() {
     );
 }
 
-/// The byte range of `part`, which occurs once in `source`.
-fn span_of(source: &str, part: &str) -> Range<usize> {
-    let start = source.find(part).expect("the part is in the source");
-    assert_eq!(source.rfind(part), Some(start), "{part:?} occurs once");
-    start..start + part.len()
-}
-
 #[test]
 fn an_error_three_calls_deep_has_four_entries() {
     let mut interpreter = Interpreter::new();
@@ -619,22 +606,26 @@ fn procedures_print_by_name() {
 #[test]
 fn formals_and_bodies_are_checked() {
     let mut interpreter = Interpreter::new();
-    let source = "(lambda (x x) x)";
-    let error = eval_error(&mut interpreter, source);
-    assert_eq!(error.message(), "duplicate variable");
-    let [Value::Symbol(variable), form] = *error.irritants() else {
-        panic!("irritants {:?}", error.irritants());
-    };
-    assert_eq!(interpreter.symbols().name(variable), "x");
-    assert_eq!(written(&interpreter, form), source);
+    // An error inside the lambda a curried `define` builds names the
+    // `define` form.
+    for (source, lambda) in [
+        ("(lambda (x x) x)", "(lambda (x x) x)"),
+        ("(define (f x x) 1)", "(define (f x x) 1)"),
+    ] {
+        let error = eval_error(&mut interpreter, source);
+        assert_eq!(error.message(), "duplicate variable", "{source}");
+        let [Value::Symbol(variable), form] = *error.irritants() else {
+            panic!("{source}: irritants {:?}", error.irritants());
+        };
+        assert_eq!(interpreter.symbols().name(variable), "x", "{source}");
+        assert_eq!(written(&interpreter, form), lambda, "{source}");
+        assert_eq!(error.backtrace(), [at(Some(0..source.len()))], "{source}");
+    }
+    let source = "(define (f . 1) 1)";
+    let error = error_about_form(&mut interpreter, source, "malformed define", source);
     assert_eq!(error.backtrace(), [at(Some(0..source.len()))]);
 
     for (source, message, form) in [
-        (
-            "(lambda (x) (define y 1) y)",
-            "definition not allowed here",
-            "(define y 1)",
-        ),
         ("(lambda (x))", "malformed lambda", "(lambda (x))"),
         (
             "(lambda (x . 1) x)",
@@ -668,6 +659,1115 @@ fn formals_and_bodies_are_checked() {
     ] {
         error_about_form(&mut interpreter, source, message, form);
     }
+}
+
+/// The `write` text of the value of each of `sources`, evaluated in order
+/// by one interpreter that has `add1`.
+fn values_written(sources: &[&str]) -> Vec<String> {
+    let mut interpreter = Interpreter::new();
+    add1(&mut interpreter);
+    sources
+        .iter()
+        .map(|source| {
+            let value = eval(&mut interpreter, source);
+            written(&interpreter, value)
+        })
+        .collect()
+}
+
+#[test]
+fn internal_definitions_form_a_letrec_star() {
+    let values = values_written(&[
+        // `f` calls `g`, which is defined after it.
+        "((lambda () (define x 1) (define (f) (g)) (define (g) x) (f)))",
+        "((lambda () (begin (define a 1)) a))",
+        "((case-lambda (() 0) ((a) (define b (add1 a)) b)) 1)",
+        // The definition shadows the parameter in the whole body.
+        "((lambda (a) (define a 2) a) 1)",
+        "((lambda (x) (define y 1) y) 'any)",
+    ]);
+    assert_eq!(values, ["1", "1", "2", "2", "1"]);
+
+    // R7RS §5.3.2's example.
+    let mut interpreter = Interpreter::new();
+    arithmetic_natives(&mut interpreter);
+    let value = eval(
+        &mut interpreter,
+        "(let ((x 5)) \
+           (define foo (lambda (y) (bar x y))) \
+           (define bar (lambda (a b) (+ (* a b) a))) \
+           (foo (+ x 3)))",
+    );
+    assert_eq!(as_fixnum(value), 45);
+}
+
+#[test]
+fn a_defined_variable_used_before_its_init_is_an_error() {
+    let mut interpreter = Interpreter::new();
+    for (source, variable) in [
+        ("((lambda () (define x y) (define y 1) x))", "y"),
+        // `f` is assigned, and reads `b` before `b`'s init has run.
+        (
+            "((lambda () (define (f) b) (define a (f)) (define b 1) a))",
+            "b",
+        ),
+        ("((lambda () (define a (set! b 1)) (define b 2) a))", "b"),
+        ("(letrec ((a (set! b 1)) (b 2)) a)", "b"),
+    ] {
+        error_about_form(&mut interpreter, source, "unassigned variable", variable);
+    }
+}
+
+#[test]
+fn definitions_after_an_expression_and_bodies_without_one_are_errors() {
+    let mut interpreter = Interpreter::new();
+    for (source, message, form) in [
+        (
+            "(lambda () (f) (define x 1) x)",
+            "definition not allowed here",
+            "(define x 1)",
+        ),
+        (
+            "(lambda () (define x 1))",
+            "malformed lambda",
+            "(lambda () (define x 1))",
+        ),
+        (
+            "(if x (define y 1))",
+            "definition not allowed here",
+            "(define y 1)",
+        ),
+        (
+            "(f (begin (define y 1)))",
+            "definition not allowed here",
+            "(define y 1)",
+        ),
+    ] {
+        error_about_form(&mut interpreter, source, message, form);
+    }
+    for (source, form) in [
+        ("((lambda () (define x 1) (define x 2) x))", "(define x 2)"),
+        ("(let () (define x 1) (define x 2) x)", "(define x 2)"),
+        ("(let ((x 1) (x 2)) x)", "(let ((x 1) (x 2)) x)"),
+        ("(letrec ((x 1) (x 2)) x)", "(letrec ((x 1) (x 2)) x)"),
+    ] {
+        let error = eval_error(&mut interpreter, source);
+        assert_eq!(error.message(), "duplicate variable", "{source}");
+        let [variable, irritant] = *error.irritants() else {
+            panic!("{source}: irritants {:?}", error.irritants());
+        };
+        assert_eq!(symbol_names(&interpreter, &[variable]), ["x"], "{source}");
+        assert_eq!(written(&interpreter, irritant), form, "{source}");
+    }
+}
+
+#[test]
+fn a_body_may_define_a_keyword_its_scan_did_not_consult() {
+    assert_eq!(
+        values_written(&["((lambda () (define lambda 1) lambda))"]),
+        ["1"]
+    );
+    let mut interpreter = Interpreter::new();
+    for (source, keyword, definition) in [
+        (
+            "((lambda () (define define 3) 1))",
+            "define",
+            "(define define 3)",
+        ),
+        (
+            "((lambda () (begin (define begin 1)) 2))",
+            "begin",
+            "(define begin 1)",
+        ),
+    ] {
+        let error = eval_error(&mut interpreter, source);
+        assert_eq!(
+            error.message(),
+            "keyword defined where it is in use",
+            "{source}"
+        );
+        let irritants: Vec<String> = error
+            .irritants()
+            .iter()
+            .map(|&irritant| written(&interpreter, irritant))
+            .collect();
+        assert_eq!(irritants, [keyword, definition], "{source}");
+    }
+}
+
+#[test]
+fn the_let_family_binds_and_orders_inits() {
+    let mut interpreter = Interpreter::new();
+    add1(&mut interpreter);
+    arithmetic_natives(&mut interpreter);
+    counting_natives(&mut interpreter);
+    for (source, expected) in [
+        ("(let ((x 2) (y 3)) (* x y))", "6"),
+        (
+            "(let ((x 2) (y 3)) (let ((x 7) (z (+ x y))) (* z x)))",
+            "35",
+        ),
+        (
+            "(let ((x 2) (y 3)) (let* ((x 7) (z (+ x y))) (* z x)))",
+            "70",
+        ),
+        (
+            "(letrec ((even? (lambda (n) (if (zero? n) #t (odd? (sub1 n))))) \
+                      (odd? (lambda (n) (if (zero? n) #f (even? (sub1 n)))))) \
+               (even? 88))",
+            "#t",
+        ),
+        // R7RS §4.2.2: "The ⟨variable⟩s need not be distinct."
+        ("(let* ((x 1) (x (add1 x))) x)", "2"),
+        ("(letrec* ((a 1) (b a)) b)", "1"),
+        // The body's definition shadows the binding.
+        ("(letrec* ((a 1)) (define a 2) a)", "2"),
+        (
+            &format!("(let loop ((n {MILLION})) (if (zero? n) 'done (loop (sub1 n))))"),
+            "done",
+        ),
+        // The inits are outside the loop variable's region.
+        ("(let loop ((loop 1)) loop)", "1"),
+        ("(let () 1)", "1"),
+        ("(let* () 2)", "2"),
+        ("(letrec () 3)", "3"),
+        ("(letrec* () 4)", "4"),
+        ("(let five () 5)", "5"),
+    ] {
+        let value = eval(&mut interpreter, source);
+        assert_eq!(written(&interpreter, value), expected, "{source}");
+    }
+    for (source, variable) in [
+        ("(letrec ((a b) (b 1)) a)", "b"),
+        ("(letrec ((a 1) (b a)) b)", "a"),
+    ] {
+        error_about_form(&mut interpreter, source, "unassigned variable", variable);
+    }
+
+    let log = order_natives(&mut interpreter);
+    for source in [
+        "(let ((a (log 1)) (b (log 2))) b)",
+        "(let* ((a (log 1)) (b (log 2))) b)",
+        "(letrec ((a (log 1)) (b (log 2))) b)",
+        "(letrec* ((a (log 1)) (b (log 2))) b)",
+        "(let loop ((a (log 1)) (b (log 2))) b)",
+    ] {
+        log.borrow_mut().clear();
+        assert_eq!(as_fixnum(eval(&mut interpreter, source)), 2, "{source}");
+        let logged: Vec<i64> = log.borrow().iter().map(|&value| as_fixnum(value)).collect();
+        assert_eq!(logged, [1, 2], "{source}");
+    }
+}
+
+#[test]
+fn and_or_when_unless_follow_section_4_2_1() {
+    let mut interpreter = Interpreter::new();
+    let log = order_natives(&mut interpreter);
+    for (source, expected, logged) in [
+        ("(and)", "#t", &[][..]),
+        ("(or)", "#f", &[]),
+        ("(and (log 1) (log 2) (log 'c))", "c", &["1", "2", "c"]),
+        ("(and (log 1) (log #f) (log 3))", "#f", &["1", "#f"]),
+        ("(or (log #f) (log 2) (log 3))", "2", &["#f", "2"]),
+        ("(or (log #f) (log #f))", "#f", &["#f", "#f"]),
+        ("(when (log #t) (log 1) (log 2))", "2", &["#t", "1", "2"]),
+        ("(unless (log #f) (log 1) (log 2))", "2", &["#f", "1", "2"]),
+    ] {
+        log.borrow_mut().clear();
+        let value = eval(&mut interpreter, source);
+        assert_eq!(written(&interpreter, value), expected, "{source}");
+        let values: Vec<String> = log
+            .borrow()
+            .iter()
+            .map(|&value| written(&interpreter, value))
+            .collect();
+        assert_eq!(values, logged, "{source}");
+    }
+    for source in ["(when (log #f) (log 1))", "(unless (log #t) (log 1))"] {
+        log.borrow_mut().clear();
+        let value = eval(&mut interpreter, source);
+        assert!(matches!(value, Value::Unspecified), "{source}");
+        assert_eq!(log.borrow().len(), 1, "{source}");
+    }
+}
+
+#[test]
+fn a_reused_slot_leaves_an_earlier_closures_box_intact() {
+    let mut interpreter = Interpreter::new();
+    list_natives(&mut interpreter);
+    // `x` is captured and assigned, so its slot holds a box `get` shares.
+    // The second `let` takes that slot for its parameter `y`, and its
+    // definitions the slots after it; the last `let` takes it for its
+    // definition `z`.
+    assert_values(
+        &mut interpreter,
+        &[
+            (
+                "((lambda () \
+                   (define get (let ((x 1)) (set! x 2) (lambda () x))) \
+                   (let ((y 10)) \
+                     (define z 20) \
+                     (define get-y (lambda () y)) \
+                     (set! y 11) \
+                     (list (get) (get-y) y z))))",
+                "(2 11 11 20)",
+            ),
+            (
+                "((lambda () \
+                   (define get (let ((x 1)) (set! x 2) (lambda () x))) \
+                   (let () (define z 20) (list (get) z))))",
+                "(2 20)",
+            ),
+        ],
+    );
+    // A definition starts unassigned on a slot an earlier scope left a
+    // value in.
+    let error = eval_error(
+        &mut interpreter,
+        "((lambda () (let ((x 1)) x) (let () (define y y) y)))",
+    );
+    assert_eq!(error.message(), "unassigned variable");
+    assert_eq!(irritants_written(&interpreter, &error), ["y"]);
+}
+
+#[test]
+fn cond_and_case_follow_section_4_2_1() {
+    let mut interpreter = Interpreter::new();
+    list_natives(&mut interpreter);
+    let log = order_natives(&mut interpreter);
+    assert_values(
+        &mut interpreter,
+        &[
+            ("(cond ((log #f) 'a) ((log 2) 'b) ((log 3) 'c))", "b"),
+            ("(cond ((log #f) 'a) (else (log 1) 'c))", "c"),
+            (
+                "(cond ((log 2) => (lambda (x) (cons 'got x))))",
+                "(got . 2)",
+            ),
+            ("(cond ((log #f)) ((log 3)) (else 'c))", "3"),
+            // R7RS 4.3.scm:143: a local `=>` is not the auxiliary syntax.
+            ("(let ((=> #f)) (cond (#t => 'ok)))", "ok"),
+            // A user's `=>` or `case` in the scope of the variable the
+            // expansion binds is still the keyword.
+            (
+                "(cond ((log #f) => car) ((log 2) => (lambda (x) (cons 'got x))))",
+                "(got . 2)",
+            ),
+            ("(case 1 ((1) (case 2 ((2) 'inner))))", "inner"),
+            (
+                "(case 1 ((2) 'a) (else (case 3 ((3) => (lambda (x) x)))))",
+                "3",
+            ),
+            // R7RS 4.2.scm:16-34.
+            (
+                "(case (* 2 3) ((2 3 5 7) 'prime) ((1 4 6 8 9) 'composite))",
+                "composite",
+            ),
+            (
+                "(case (car '(c d)) \
+                   ((a e i o u) 'vowel) \
+                   ((w y) 'semivowel) \
+                   (else => (lambda (x) x)))",
+                "c",
+            ),
+            (
+                "(case (log 2) ((1) 'one) ((2) => (lambda (x) (cons 'two x))))",
+                "(two . 2)",
+            ),
+            // Local procedures of the names the expansion calls change
+            // nothing.
+            (
+                "(let ((memv (lambda (x l) #f)) (eqv? (lambda (a b) #f))) \
+                   (case 2 ((1 2) 'yes) (else 'no)))",
+                "yes",
+            ),
+        ],
+    );
+    eval(
+        &mut interpreter,
+        "(define (classify x) \
+           (case x \
+             ((a e i o u) => (lambda (w) (cons 'vowel w))) \
+             ((w y) (cons 'semivowel x)) \
+             (else => (lambda (w) (cons 'other w)))))",
+    );
+    assert_values(
+        &mut interpreter,
+        &[
+            ("(classify 'z)", "(other . z)"),
+            ("(classify 'y)", "(semivowel . y)"),
+            ("(classify 'x)", "(other . x)"),
+            ("(classify 'w)", "(semivowel . w)"),
+            ("(classify 'u)", "(vowel . u)"),
+        ],
+    );
+
+    // The key is evaluated once, and no clause's test or body after the
+    // chosen one runs.
+    log.borrow_mut().clear();
+    assert_values(
+        &mut interpreter,
+        &[(
+            "(case (log 3) ((1) (log 'a)) ((3) (log 'b)) ((4) (log 'c)))",
+            "b",
+        )],
+    );
+    let logged: Vec<String> = log
+        .borrow()
+        .iter()
+        .map(|&value| written(&interpreter, value))
+        .collect();
+    assert_eq!(logged, ["3", "b"]);
+
+    // R7RS §4.2.1: with no true test and no `else`, "the result of the
+    // conditional expression is unspecified".
+    for source in ["(cond (#f 1) ((log #f) 2))", "(case 3 ((1) 'a) ((2) 'b))"] {
+        let value = eval(&mut interpreter, source);
+        assert!(matches!(value, Value::Unspecified), "{source}");
+    }
+
+    let source = "(case 1 ((1) 'a) ((1) 'b))";
+    error_about_form(
+        &mut interpreter,
+        source,
+        "malformed case",
+        &datum_text(source),
+    );
+    for source in ["cond", "(set! cond 1)"] {
+        error_about_form(
+            &mut interpreter,
+            source,
+            "keyword used as a variable",
+            "cond",
+        );
+    }
+}
+
+#[test]
+fn do_binds_fresh_locations_each_iteration() {
+    let mut interpreter = Interpreter::new();
+    list_natives(&mut interpreter);
+    counting_natives(&mut interpreter);
+    assert_values(
+        &mut interpreter,
+        &[
+            // Each iteration's closure sees the `i` of its own iteration.
+            (
+                "(let ((ps (do ((i 2 (sub1 i)) (ps '() (cons (lambda () i) ps))) \
+                               ((zero? i) ps)))) \
+                   (cons ((car ps)) ((car (cdr ps)))))",
+                "(1 . 2)",
+            ),
+            // A variable with no step keeps its value.
+            ("(do ((i 2 (sub1 i)) (k 7)) ((zero? i) k))", "7"),
+            // A user's `do` inside the loop the expansion binds is still
+            // the keyword, in a result, a step and a command.
+            (
+                "(do ((i 1 (sub1 i))) ((zero? i) (do ((j 2 (sub1 j))) ((zero? j) 'inner))))",
+                "inner",
+            ),
+            (
+                "(do ((i 1 (sub1 i)) (r #f (do ((j 2 (sub1 j))) ((zero? j) 'step)))) ((zero? i) r))",
+                "step",
+            ),
+            (
+                "(let ((ps '())) \
+                   (do ((i 2 (sub1 i))) ((zero? i) ps) \
+                     (do ((j 1 (sub1 j))) ((zero? j)) (set! ps (cons i ps)))))",
+                "(1 2)",
+            ),
+            // R7RS §4.2.4's second example.
+            (
+                "(let ((x '(1 3 5 7 9))) \
+                   (do ((x x (cdr x)) (sum 0 (+ sum (car x)))) ((null? x) sum)))",
+                "25",
+            ),
+        ],
+    );
+
+    let log = order_natives(&mut interpreter);
+    let source = "(do ((i 2 (sub1 i))) ((log (zero? i))) (log i))";
+    let value = eval(&mut interpreter, source);
+    // R7RS §4.2.4: "If no ⟨expression⟩s are present, then the value of the
+    // do expression is unspecified."
+    assert!(matches!(value, Value::Unspecified));
+    let logged: Vec<String> = log
+        .borrow()
+        .iter()
+        .map(|&value| written(&interpreter, value))
+        .collect();
+    assert_eq!(logged, ["#f", "2", "#f", "1", "#t"]);
+
+    let source = "(do ((i 0) (i 1)) (#t 1))";
+    let error = eval_error(&mut interpreter, source);
+    assert_eq!(error.message(), "duplicate variable");
+    let [variable, form] = *error.irritants() else {
+        panic!("irritants {:?}", error.irritants());
+    };
+    assert_eq!(symbol_names(&interpreter, &[variable]), ["i"]);
+    assert_eq!(written(&interpreter, form), datum_text(source));
+}
+
+#[test]
+fn quasiquote_follows_section_4_2_8() {
+    let mut interpreter = Interpreter::new();
+    list_natives(&mut interpreter);
+    eval(
+        &mut interpreter,
+        "(define (map f l) (if (null? l) '() (cons (f (car l)) (map f (cdr l)))))",
+    );
+    assert_values(
+        &mut interpreter,
+        &[
+            // R7RS 4.2.scm:251-262.
+            ("`(list ,(+ 1 2) 4)", "(list 3 4)"),
+            (
+                "(let ((name 'a)) `(list ,name ',name))",
+                "(list a (quote a))",
+            ),
+            ("`(a ,(+ 1 2) ,@(map abs '(4 -5 6)) b)", "(a 3 4 5 6 b)"),
+            (
+                "`#(10 5 ,(square 2) ,@(map square '(4 3)) 8)",
+                "#(10 5 4 16 9 8)",
+            ),
+            (
+                "`(a `(b ,(+ 1 2) ,(foo ,(+ 1 3) d) e) f)",
+                "(a `(b ,(+ 1 2) ,(foo 4 d) e) f)",
+            ),
+            (
+                "(let ((name1 'x) (name2 'y)) `(a `(b ,,name1 ,',name2 d) e))",
+                "(a `(b ,x ,'y d) e)",
+            ),
+            ("(quasiquote (list (unquote (+ 1 2)) 4))", "(list 3 4)"),
+            // R7RS §4.2.8.
+            (
+                "`((foo ,(- 10 3)) ,@(cdr '(c)) . ,(car '(cons)))",
+                "((foo 7) . cons)",
+            ),
+            ("(let ((b 1)) `(a . ,b))", "(a . 1)"),
+            ("`(1 `,(+ 1 ,(+ 2 3)))", "(1 `,(+ 1 5))"),
+            // Local procedures of the names the expansion calls change
+            // nothing.
+            (
+                "(let ((cons #f) (append #f) (list->vector #f)) \
+                   (let ((x 1)) `(#(,x) ,@'(2) 3)))",
+                "(#(1) 2 3)",
+            ),
+        ],
+    );
+
+    // R7RS §4.2.8: "Portions that do not need to be rebuilt are always
+    // literal."
+    eval(&mut interpreter, "(define (f a) `((1 2) ,a))");
+    let first = eval(&mut interpreter, "(f 1)");
+    let second = eval(&mut interpreter, "(f 2)");
+    let heap = interpreter.heap();
+    assert_eq!(
+        as_pair(heap.car(as_pair(first))),
+        as_pair(heap.car(as_pair(second)))
+    );
+}
+
+#[test]
+fn keyword_definition_rules_generalize_to_derived_keywords() {
+    // A body definition binds in the body's own scope, which the `let`
+    // around it was resolved outside of.
+    assert_eq!(values_written(&["(let () (define let 5) let)"]), ["5"]);
+    assert_eq!(values_written(&["(define let 5) let"]), ["5"]);
+
+    let mut interpreter = Interpreter::new();
+    arithmetic_natives(&mut interpreter);
+    let source = "(define let (let ((a 1)) a))";
+    let error = eval_error(&mut interpreter, source);
+    assert_eq!(error.message(), "keyword defined where it is in use");
+    let irritants: Vec<String> = error
+        .irritants()
+        .iter()
+        .map(|&irritant| written(&interpreter, irritant))
+        .collect();
+    assert_eq!(irritants, ["let", source]);
+
+    let value = eval(&mut interpreter, "((lambda (when) (when 1 2)) +)");
+    assert_eq!(as_fixnum(value), 3);
+    error_about_form(
+        &mut interpreter,
+        "when",
+        "keyword used as a variable",
+        "when",
+    );
+}
+
+#[test]
+fn derived_forms_mean_what_the_report_says_whatever_binds_their_keywords() {
+    let mut interpreter = Interpreter::new();
+    // Each form inside a clause that binds every keyword its rewrites
+    // insert, other than the form's own.
+    for (keywords, source, expected) in [
+        ("if begin", "(when #t 1)", "1"),
+        ("if begin", "(unless #f 1)", "1"),
+        ("if", "(and 1 2)", "2"),
+        ("lambda if", "(or #f 2)", "2"),
+        ("lambda", "(let ((x 3)) x)", "3"),
+        ("define lambda", "(let loop ((i 4)) i)", "4"),
+        ("let lambda", "(let* ((x 5) (y x)) y)", "5"),
+        ("letrec* define lambda", "(letrec ((x 6)) x)", "6"),
+        ("define lambda", "(letrec* ((x 7)) x)", "7"),
+    ] {
+        let arguments = " 0".repeat(keywords.split(' ').count());
+        let wrapped = format!("((lambda ({keywords}) {source}){arguments})");
+        let value = eval(&mut interpreter, &wrapped);
+        assert_eq!(written(&interpreter, value), expected, "{wrapped}");
+    }
+}
+
+/// The `write` text of each irritant of `error`.
+fn irritants_written(interpreter: &Interpreter, error: &Error) -> Vec<String> {
+    error
+        .irritants()
+        .iter()
+        .map(|&irritant| written(interpreter, irritant))
+        .collect()
+}
+
+#[test]
+fn syntax_error_raises_when_expanded() {
+    let mut interpreter = Interpreter::new();
+    let calls = Rc::new(Cell::new(0));
+    let counted = Rc::clone(&calls);
+    interpreter.define_native("side-effect", Arity::Exactly(0), move |_, _, _| {
+        counted.set(counted.get() + 1);
+        Ok(Value::Unspecified)
+    });
+    let error = eval_error(
+        &mut interpreter,
+        "(begin (side-effect) (syntax-error \"bad\" 1 x))",
+    );
+    assert_eq!(error.message(), "bad");
+    assert_eq!(irritants_written(&interpreter, &error), ["1", "x"]);
+    let x = interpreter.symbols.intern("x");
+    assert!(matches!(error.irritants()[1], Value::Symbol(symbol) if symbol == x));
+    assert_eq!(calls.get(), 0);
+
+    eval(
+        &mut interpreter,
+        "(define-syntax one (syntax-rules () \
+           ((_ a) a) \
+           ((_ . rest) (syntax-error \"one operand\" rest))))",
+    );
+    let source = "(one 1 2)";
+    let error = eval_error(&mut interpreter, source);
+    assert_eq!(error.message(), "one operand");
+    assert_eq!(irritants_written(&interpreter, &error), ["(1 2)"]);
+    assert_eq!(error.backtrace(), [at(Some(0..source.len()))]);
+
+    error_about_form(
+        &mut interpreter,
+        "(syntax-error 1)",
+        "malformed syntax-error",
+        "(syntax-error 1)",
+    );
+}
+
+/// R7RS tests/r7rs/4.3.scm:132-139.
+const JABBERWOCKY: &str = "(define-syntax jabberwocky \
+     (syntax-rules () \
+       ((_ hatter) \
+        (begin \
+          (define march-hare 42) \
+          (define-syntax hatter (syntax-rules () ((_) march-hare)))))))";
+
+#[test]
+fn a_macro_expanding_to_definitions_defines_where_it_is_used() {
+    let mut interpreter = Interpreter::new();
+    arithmetic_natives(&mut interpreter);
+    eval(
+        &mut interpreter,
+        "(define-syntax def (syntax-rules () ((_ n v) (define n v))))",
+    );
+    assert_values(
+        &mut interpreter,
+        &[
+            ("((lambda () (def v 2) v))", "2"),
+            ("(def plain 5) plain", "5"),
+        ],
+    );
+    error_about_form(&mut interpreter, "v", "unbound variable", "v");
+
+    eval(&mut interpreter, JABBERWOCKY);
+    assert_values(
+        &mut interpreter,
+        &[
+            ("(jabberwocky mad-hatter) (mad-hatter)", "42"),
+            // R7RS tests/r7rs/4.3.scm:162-172.
+            (
+                "(begin \
+                   (define-syntax ffoo \
+                     (syntax-rules () \
+                       ((ffoo ff) \
+                        (begin (define (ff x) (gg x)) (define (gg x) (* x x)))))) \
+                   (ffoo ff) \
+                   (ff 10))",
+                "100",
+            ),
+        ],
+    );
+    error_about_form(
+        &mut interpreter,
+        "march-hare",
+        "unbound variable",
+        "march-hare",
+    );
+    // `getter` reads the inserted `march-hare` through the macro `hatter`
+    // inserts, before the definition of it.
+    eval(
+        &mut interpreter,
+        "(define-syntax jabberwocky-reversed \
+           (syntax-rules () \
+             ((_ hatter getter) \
+              (begin \
+                (define-syntax hatter (syntax-rules () ((_) march-hare))) \
+                (define (getter) (hatter)) \
+                (define march-hare 42)))))",
+    );
+    assert_values(
+        &mut interpreter,
+        &[(
+            "(jabberwocky-reversed mad-hatter-2 get-hare) (get-hare)",
+            "42",
+        )],
+    );
+    // `get-in` reads the `march-hare` the expansion of `inner` defines,
+    // though the expansion of `outer` defines its own after it.
+    eval(
+        &mut interpreter,
+        "(define-syntax outer \
+           (syntax-rules () \
+             ((_ inner get-in get-out) \
+              (begin \
+                (define-syntax inner \
+                  (syntax-rules () \
+                    ((_ g) (begin (define (g) march-hare) (define march-hare 'from-inner))))) \
+                (inner get-in) \
+                (define (get-out) march-hare) \
+                (define march-hare 'from-outer)))))",
+    );
+    assert_values(
+        &mut interpreter,
+        &[
+            ("(outer in get-in get-out) (get-in)", "from-inner"),
+            ("(get-out)", "from-outer"),
+        ],
+    );
+    error_about_form(
+        &mut interpreter,
+        "march-hare",
+        "unbound variable",
+        "march-hare",
+    );
+
+    // A global the inserted variable names is assigned, whether its
+    // definition ran before the use or comes earlier in the same form.
+    for source in [
+        "(define march-hare 1) (jabberwocky mad-hatter)",
+        "(begin (define march-hare 1) (jabberwocky mad-hatter))",
+    ] {
+        let mut interpreter = Interpreter::new();
+        eval(&mut interpreter, JABBERWOCKY);
+        eval(&mut interpreter, source);
+        assert_values(&mut interpreter, &[("march-hare", "42")]);
+    }
+
+    eval(
+        &mut interpreter,
+        "(define-syntax keep \
+           (syntax-rules () ((_ get v) (begin (define tmp v) (define (get) tmp)))))",
+    );
+    assert_values(
+        &mut interpreter,
+        &[
+            ("(keep get-one 1) (keep get-two 2) (get-one)", "1"),
+            ("(get-two)", "2"),
+        ],
+    );
+    error_about_form(&mut interpreter, "tmp", "unbound variable", "tmp");
+    // `get` was compiled before the second definition of the same `tmp`.
+    eval(
+        &mut interpreter,
+        "(define-syntax twice \
+           (syntax-rules () \
+             ((_ get) (begin (define tmp 1) (define (get) tmp) (define tmp 2)))))",
+    );
+    assert_values(&mut interpreter, &[("(twice get) (get)", "2")]);
+    eval(
+        &mut interpreter,
+        "(define-syntax tmp (syntax-rules () ((_) 'keyword))) \
+         (define-syntax define-tmp (syntax-rules () ((_) (define tmp 1))))",
+    );
+    assert_values(&mut interpreter, &[("(define-tmp) (tmp)", "keyword")]);
+}
+
+#[test]
+fn the_latest_top_level_definition_wins() {
+    let mut interpreter = Interpreter::new();
+    add1(&mut interpreter);
+    assert_values(
+        &mut interpreter,
+        &[
+            (
+                "(define-syntax m (syntax-rules () ((_) 'mac))) (define m 1) m",
+                "1",
+            ),
+            (
+                "(define n 1) (define-syntax n (syntax-rules () ((_) 'mac))) (n)",
+                "mac",
+            ),
+            ("(define let 5) let", "5"),
+            // A procedure compiled before a keyword is redefined keeps its
+            // expansion.
+            (
+                "(define-syntax k (syntax-rules () ((_) 'old))) \
+                 (define (old-k) (k)) \
+                 (define-syntax k (syntax-rules () ((_) 'new))) \
+                 (old-k)",
+                "old",
+            ),
+            ("(k)", "new"),
+            (
+                "(define (old-if) (if #t 1 2)) \
+                 (define-syntax if (syntax-rules () ((_ a b c) 'mac))) \
+                 (old-if)",
+                "1",
+            ),
+            ("(if #t 1 2)", "mac"),
+        ],
+    );
+    // A native bound under a keyword's name makes the name a variable.
+    interpreter.define_native(
+        "when",
+        Arity::Exactly(1),
+        |_, _, arguments| Ok(arguments[0]),
+    );
+    interpreter.define_native("k", Arity::Exactly(1), |_, _, arguments| Ok(arguments[0]));
+    assert_values(&mut interpreter, &[("(when 1)", "1"), ("(k 2)", "2")]);
+}
+
+#[test]
+fn keywords_generalise_to_macros() {
+    let mut interpreter = Interpreter::new();
+    add1(&mut interpreter);
+    eval(
+        &mut interpreter,
+        "(define-syntax m (syntax-rules () ((_) 'm)))",
+    );
+    error_about_form(&mut interpreter, "m", "keyword used as a variable", "m");
+    error_about_form(
+        &mut interpreter,
+        "(set! m 1)",
+        "keyword used as a variable",
+        "m",
+    );
+    assert_values(&mut interpreter, &[("((lambda (m) (m 1)) add1)", "2")]);
+
+    eval(
+        &mut interpreter,
+        "(define-syntax def (syntax-rules () ((_ n v) (define n v))))",
+    );
+    for source in ["(def def 1)", "((lambda () (def def 1) 2))"] {
+        let error = eval_error(&mut interpreter, source);
+        assert_eq!(
+            error.message(),
+            "keyword defined where it is in use",
+            "{source}"
+        );
+        assert_eq!(
+            irritants_written(&interpreter, &error),
+            ["def", "(define def 1)"],
+            "{source}"
+        );
+    }
+
+    // The `self-def` a use inserts is not the keyword of the use.
+    eval(
+        &mut interpreter,
+        "(define-syntax self-def (syntax-rules () ((_) (define self-def 1))))",
+    );
+    assert_values(
+        &mut interpreter,
+        &[(
+            "(self-def) (self-def) ((lambda () (self-def) (self-def) 3))",
+            "3",
+        )],
+    );
+
+    // R7RS §5.4's body example: the use of `foo` decides where the
+    // definitions end, so the body may not define `foo`.
+    let error = eval_error(
+        &mut interpreter,
+        "(let-syntax \
+             ((foo (syntax-rules () \
+                     ((foo (proc args ...) body ...) \
+                      (define proc (lambda (args ...) body ...)))))) \
+           (let ((x 3)) \
+             (foo (plus x y) (+ x y)) \
+             (define foo x) \
+             (plus foo x)))",
+    );
+    assert_eq!(error.message(), "keyword defined where it is in use");
+    assert_eq!(
+        irritants_written(&interpreter, &error),
+        ["foo", "(define foo x)"]
+    );
+
+    // §5.4: "Any use of a syntax keyword before its corresponding
+    // definition is an error."
+    let later = "(define-syntax later (syntax-rules () ((_) 1)))";
+    for init in ["(later)", "(lambda () (later))"] {
+        let source = format!("(let () (define x {init}) {later} x)");
+        let error = eval_error(&mut interpreter, &source);
+        assert_eq!(
+            error.message(),
+            "keyword defined where it is in use",
+            "{source}"
+        );
+        assert_eq!(
+            irritants_written(&interpreter, &error),
+            ["later", later],
+            "{source}"
+        );
+    }
+    assert_values(
+        &mut interpreter,
+        &[(&format!("(let () {later} (define x (later)) x)"), "1")],
+    );
+}
+
+#[test]
+fn expansion_is_hygienic() {
+    let mut interpreter = Interpreter::new();
+    for (name, remainder) in [("odd?", 1), ("even?", 0)] {
+        interpreter.define_native(name, Arity::Exactly(1), move |_, _, arguments| {
+            Ok(Value::Bool(
+                as_fixnum(arguments[0]).rem_euclid(2) == remainder,
+            ))
+        });
+    }
+    assert_values(
+        &mut interpreter,
+        &[
+            // tests/r7rs/4.3.scm:3-11: the `if` the template inserts is the
+            // core form, not the body's variable.
+            (
+                "(let-syntax \
+                     ((when (syntax-rules () \
+                              ((when test stmt1 stmt2 ...) \
+                               (if test (begin stmt1 stmt2 ...)))))) \
+                   (let ((if #t)) \
+                     (when if (set! if 'now)) \
+                     if))",
+                "now",
+            ),
+            // tests/r7rs/4.3.scm:13-16: the `x` the template inserts is the
+            // one where the macro was specified.
+            (
+                "(let ((x 'outer)) \
+                   (let-syntax ((m (syntax-rules () ((m) x)))) \
+                     (let ((x 'inner)) \
+                       (m))))",
+                "outer",
+            ),
+            // tests/r7rs/4.3.scm:18-35: the `temp`, `let` and `if` the
+            // template inserts are not the body's variables.
+            (
+                "(letrec-syntax \
+                     ((my-or (syntax-rules () \
+                               ((my-or) #f) \
+                               ((my-or e) e) \
+                               ((my-or e1 e2 ...) \
+                                (let ((temp e1)) (if temp temp (my-or e2 ...))))))) \
+                   (let ((x #f) (y 7) (temp 8) (let odd?) (if even?)) \
+                     (my-or x (let temp) (if y) y)))",
+                "7",
+            ),
+            // tests/r7rs/4.3.scm:190-197: a literal matches an identifier
+            // only when the two are the same identifier.
+            (
+                "(let-syntax \
+                     ((m (syntax-rules () \
+                           ((m x) (let-syntax \
+                                      ((n (syntax-rules (k) \
+                                            ((n x) 'bound-identifier=?) \
+                                            ((n y) 'free-identifier=?)))) \
+                                    (n z)))))) \
+                   (m k))",
+                "bound-identifier=?",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn top_level_macros_survive_collection_and_release_old_definitions() {
+    let mut interpreter = Interpreter::new();
+    collecting_natives(&mut interpreter);
+    let definition =
+        "(define-syntax literals (syntax-rules () ((_) '(#(1 \"in a vector\") \"text\"))))";
+    eval(&mut interpreter, definition);
+    eval_collecting(&mut interpreter, "(churn)");
+    assert_values(
+        &mut interpreter,
+        &[("(literals)", "(#(1 \"in a vector\") \"text\")")],
+    );
+
+    eval_collecting(&mut interpreter, "(churn)");
+    let once = interpreter.heap.census();
+    for _ in 0..1000 {
+        eval(&mut interpreter, definition);
+    }
+    eval_collecting(&mut interpreter, "(churn)");
+    let after = interpreter.heap.census();
+    assert_eq!(after.pairs.live, once.pairs.live);
+    assert_eq!(after.vectors.live, once.vectors.live);
+    assert_eq!(after.strings.live, once.strings.live);
+}
+
+#[test]
+fn expansion_leaves_the_symbol_table_alone() {
+    let mut interpreter = Interpreter::new();
+    eval(
+        &mut interpreter,
+        "(define-syntax bind (syntax-rules () ((_ v) (let ((tmp v)) tmp))))",
+    );
+    eval(&mut interpreter, "(bind 1)");
+    let size = interpreter.symbols.len();
+    for _ in 0..1000 {
+        eval(&mut interpreter, "(bind 1)");
+    }
+    assert_eq!(interpreter.symbols.len(), size);
+}
+
+#[test]
+fn no_expander_identifier_reaches_a_value() {
+    let mut interpreter = Interpreter::new();
+    eval(
+        &mut interpreter,
+        "(define-syntax ellipsis (syntax-rules () ((_) '(... ...)))) \
+         (define-syntax quoted (syntax-rules () ((_) 'name)))",
+    );
+    let ellipsis = interpreter.symbols.intern("...");
+    let name = interpreter.symbols.intern("name");
+    let value = eval(&mut interpreter, "(ellipsis)");
+    assert!(matches!(value, Value::Symbol(symbol) if symbol == ellipsis));
+    let value = eval(&mut interpreter, "(quoted)");
+    assert!(matches!(value, Value::Symbol(symbol) if symbol == name));
+
+    eval(
+        &mut interpreter,
+        "(define-syntax bad-let (syntax-rules () ((_ v) (let ((v)) v))))",
+    );
+    error_about_form(
+        &mut interpreter,
+        "(bad-let x)",
+        "malformed let",
+        "(let ((x)) x)",
+    );
+
+    eval(
+        &mut interpreter,
+        "(define-syntax define-helper \
+           (syntax-rules () ((_ get) (begin (define (helper) 1) (define (get) helper)))))",
+    );
+    let procedure = eval(&mut interpreter, "(define-helper get-helper) (get-helper)");
+    insta::assert_snapshot!(written(&interpreter, procedure), @"#<procedure helper>");
+}
+
+#[test]
+fn circular_macro_input_is_bounded() {
+    let mut interpreter = Interpreter::new();
+    eval(
+        &mut interpreter,
+        "(define-syntax m (syntax-rules () ((_ e ...) 'many))) \
+         (define-syntax q (syntax-rules () ((_ e) 'e)))",
+    );
+    let error = eval_error(&mut interpreter, "(m . #0=(a . #0#))");
+    assert_eq!(error.message(), "malformed m");
+    let error = eval_error(&mut interpreter, "(let #0=((x 1) . #0#) x)");
+    assert_eq!(error.message(), "malformed let");
+    let pair = as_pair(eval(&mut interpreter, "(q #0=(1 . #0#))"));
+    assert_eq!(as_pair(interpreter.heap.cdr(pair)), pair);
+}
+
+#[test]
+fn a_named_let_or_do_loop_runs_in_constant_frames() {
+    for loop_source in LOOP_SOURCES {
+        let mut interpreter = Interpreter::new();
+        counting_natives(&mut interpreter);
+        let source = loop_source(MILLION);
+        let value = eval(&mut interpreter, &source);
+        assert_eq!(written(&interpreter, value), "done", "{source}");
+        // The top-level form's frame, and the one frame the loop runs in.
+        assert_eq!(interpreter.vm.frame_peak, 2, "{source}");
+    }
+}
+
+/// A named `let` loop and a `do` loop that count down from `count` and
+/// return `done`.
+const LOOP_SOURCES: [fn(usize) -> String; 2] = [
+    |count| format!("(let loop ((n {count})) (if (zero? n) 'done (loop (sub1 n))))"),
+    |count| format!("(do ((n {count} (sub1 n))) ((zero? n) 'done))"),
+];
+
+#[test]
+fn letrec_bound_loop_variables_cost_one_instruction_and_no_allocation() {
+    for loop_source in LOOP_SOURCES {
+        let mut interpreter = Interpreter::new();
+        counting_natives(&mut interpreter);
+        let unit = compile_unit(
+            &loop_source(1),
+            &mut interpreter.heap,
+            &mut interpreter.symbols,
+            &mut interpreter.globals,
+        );
+        // The loop's own code reads the loop procedure once, through its
+        // capture.
+        let loop_code = unit.codes.last().expect("the unit has the loop's code");
+        let reads: Vec<Instr> = loop_code
+            .instructions
+            .iter()
+            .copied()
+            .filter(|instr| matches!(instr, Instr::CheckedCapture(..)))
+            .collect();
+        assert!(
+            matches!(reads[..], [Instr::CheckedCapture(0, _)]),
+            "{reads:?}"
+        );
+
+        let growth = |interpreter: &mut Interpreter, count: usize| {
+            let before = interpreter.heap.census();
+            eval(interpreter, &loop_source(count));
+            let after = interpreter.heap.census();
+            (before, after)
+        };
+        let (few_before, few_after) = growth(&mut interpreter, 10);
+        let (many_before, many_after) = growth(&mut interpreter, MILLION);
+        assert_eq!(
+            many_after.closures.live - many_before.closures.live,
+            few_after.closures.live - few_before.closures.live
+        );
+        assert_eq!(
+            many_after.boxes.live - many_before.boxes.live,
+            few_after.boxes.live - few_before.boxes.live
+        );
+        assert_eq!(
+            many_after.pairs.live - many_before.pairs.live,
+            few_after.pairs.live - few_before.pairs.live
+        );
+    }
+}
+
+#[test]
+fn an_internal_define_names_its_procedure() {
+    let values = values_written(&["((lambda () (define (helper) 1) helper))"]);
+    insta::assert_snapshot!(values.join("\n"), @"#<procedure helper>");
 }
 
 #[test]
@@ -908,7 +2008,8 @@ fn the_top_level_form_takes_a_frame_under_the_recursion_limit() {
 
     interpreter.set_recursion_limit(1);
     assert_eq!(as_fixnum(eval(&mut interpreter, "1")), 1);
-    let error = eval_error(&mut interpreter, "((lambda () 1))");
+    eval(&mut interpreter, "(define (one) 1)");
+    let error = eval_error(&mut interpreter, "(one)");
     assert_eq!(error.message(), "recursion limit exceeded");
 }
 
@@ -1230,4 +2331,434 @@ fn a_run_collects_with_its_value_still_on_the_stack() {
     let value = eval(&mut interpreter, "'(1 2)");
     assert_eq!(interpreter.heap.collections, 1);
     assert_eq!(written(&interpreter, value), "(1 2)");
+}
+
+#[test]
+fn cond_expand_selects_by_feature() {
+    let mut interpreter = Interpreter::new();
+    add1(&mut interpreter);
+    let (endian, other_endian) = if cfg!(target_endian = "little") {
+        ("little-endian", "big-endian")
+    } else {
+        ("big-endian", "little-endian")
+    };
+    let host = if cfg!(windows) { "windows" } else { "unix" };
+    let deep = format!(
+        "(cond-expand ({}r7rs{} 1))",
+        "(not ".repeat(MILLION / 10),
+        ")".repeat(MILLION / 10)
+    );
+    let sources = [
+        ("(cond-expand (r7rs 1) (else 2))", "1"),
+        ("(cond-expand ((not r7rs) 1) (else 2))", "2"),
+        (
+            "(cond-expand ((and r7rs full-unicode ieee-float hume-scheme) 1) (else 2))",
+            "1",
+        ),
+        ("(cond-expand ((or no-such-feature r7rs) 1) (else 2))", "1"),
+        ("(cond-expand ((library (scheme base)) 1) (else 2))", "2"),
+        ("(cond-expand ((and) 1) (else 2))", "1"),
+        ("(cond-expand ((or) 1) (else 2))", "2"),
+        ("(cond-expand (no-such-feature 1) (r7rs 2 3))", "3"),
+        (&format!("(cond-expand ({endian} 1) (else 2))"), "1"),
+        (&format!("(cond-expand ({other_endian} 1) (else 2))"), "2"),
+        (&format!("(cond-expand ({host} 1) (else 2))"), "1"),
+        (
+            "((lambda () (cond-expand (r7rs (define x 1) (define y 2))) (add1 x)))",
+            "2",
+        ),
+        (
+            "(let () (cond-expand ((not r7rs) (define x 1)) (else (define x 7))) x)",
+            "7",
+        ),
+        (&deep, "1"),
+    ];
+    assert_values(&mut interpreter, &sources);
+
+    eval(&mut interpreter, "(cond-expand (r7rs (define top 7)))");
+    assert_values(&mut interpreter, &[("top", "7")]);
+    assert_eq!(
+        eval_error(
+            &mut interpreter,
+            "(if #t (cond-expand (r7rs (define z 1))))"
+        )
+        .message(),
+        "definition not allowed here"
+    );
+}
+
+#[test]
+fn cond_expand_without_a_true_clause_raises_before_anything_runs() {
+    let mut interpreter = Interpreter::new();
+    let calls = Rc::new(Cell::new(0));
+    let counted = Rc::clone(&calls);
+    interpreter.define_native("side-effect", Arity::Exactly(0), move |_, _, _| {
+        counted.set(counted.get() + 1);
+        Ok(Value::Unspecified)
+    });
+    let source = "(begin (side-effect) (cond-expand (no-such-feature 1)))";
+    let error = error_about_form(
+        &mut interpreter,
+        source,
+        "no matching cond-expand clause",
+        "(cond-expand (no-such-feature 1))",
+    );
+    assert_eq!(calls.get(), 0);
+    let start = source
+        .find("(cond-expand")
+        .expect("the source has the form");
+    assert_eq!(error.backtrace(), [at(Some(start..source.len() - 1))]);
+    error_about_form(
+        &mut interpreter,
+        "(let ((else #f)) (cond-expand (else 1)))",
+        "no matching cond-expand clause",
+        "(cond-expand (else 1))",
+    );
+    error_about_form(
+        &mut interpreter,
+        "(cond-expand)",
+        "no matching cond-expand clause",
+        "(cond-expand)",
+    );
+}
+
+#[test]
+fn malformed_cond_expand_names_its_form() {
+    let mut interpreter = Interpreter::new();
+    for form in [
+        "(cond-expand 1)",
+        "(cond-expand ())",
+        "(cond-expand (r7rs . 1))",
+        "(cond-expand ((not) 1))",
+        "(cond-expand ((not r7rs r7rs) 1))",
+        "(cond-expand ((library) 1))",
+        "(cond-expand ((library a b) 1))",
+        "(cond-expand ((no-such-operator r7rs) 1))",
+        "(cond-expand ((and (not)) 1))",
+        "(cond-expand ((and . r7rs) 1))",
+        "(cond-expand (#0=(and #0#) 1))",
+    ] {
+        error_about_form(&mut interpreter, form, "malformed cond-expand", form);
+    }
+    error_about_form(
+        &mut interpreter,
+        "(if #t (cond-expand (r7rs)))",
+        "malformed cond-expand",
+        "(cond-expand (r7rs))",
+    );
+}
+
+/// A file an include resolver serves: the name an include writes and the
+/// name of the source the include is in, then the name the resolver
+/// resolves the file to and its text.
+type Served<'a> = ((&'a str, &'a str), (&'a str, &'a str));
+
+/// The `(name, including)` pairs an include resolver receives.
+type Calls = Rc<RefCell<Vec<(String, String)>>>;
+
+/// Installs an include resolver as [`serve_resolved`] does, each file
+/// resolved to the name it is written with.
+fn serve(interpreter: &mut Interpreter, files: &[((&str, &str), &str)]) -> Calls {
+    let files: Vec<Served<'_>> = files
+        .iter()
+        .map(|&((name, including), text)| ((name, including), (name, text)))
+        .collect();
+    serve_resolved(interpreter, &files)
+}
+
+/// Installs an include resolver over `files`, each keyed by its name and the
+/// name of the source that includes it and resolved to the name the file
+/// is identified by, and returns the calls it receives.
+fn serve_resolved(interpreter: &mut Interpreter, files: &[Served<'_>]) -> Calls {
+    let files: HashMap<(String, String), (String, String)> = files
+        .iter()
+        .map(|&((name, including), (resolved, text))| {
+            (
+                (name.to_owned(), including.to_owned()),
+                (resolved.to_owned(), text.to_owned()),
+            )
+        })
+        .collect();
+    let calls = Calls::default();
+    let recorded = Rc::clone(&calls);
+    interpreter.set_include_resolver(move |name, including| {
+        let key = (name.to_owned(), including.to_owned());
+        recorded.borrow_mut().push(key.clone());
+        files
+            .get(&key)
+            .cloned()
+            .ok_or_else(|| format!("no {name} for {including}"))
+    });
+    calls
+}
+
+#[test]
+fn include_reads_files_through_the_resolver() {
+    let mut interpreter = Interpreter::new();
+    add1(&mut interpreter);
+    let broken = "(define ok 1)\n(";
+    let bad = "(define ok 1)\n(1 2)";
+    let calls = serve(
+        &mut interpreter,
+        &[
+            (("a.scm", SOURCE_NAME), "(define a 10)"),
+            (("b.scm", SOURCE_NAME), "(define b (add1 a))"),
+            (
+                ("defs.scm", SOURCE_NAME),
+                "(define x 5) (define y (add1 x))",
+            ),
+            (("ci.scm", SOURCE_NAME), "(define ABC 1)"),
+            (("outer.scm", SOURCE_NAME), "(include \"inner.scm\")"),
+            (("inner.scm", "outer.scm"), "(define nested 3)"),
+            (("bad.scm", SOURCE_NAME), bad),
+            (("broken.scm", SOURCE_NAME), broken),
+        ],
+    );
+
+    eval(&mut interpreter, "(include \"a.scm\" \"b.scm\")");
+    assert_values(&mut interpreter, &[("b", "11")]);
+    assert_values(
+        &mut interpreter,
+        &[("(let () (include \"defs.scm\") y)", "6")],
+    );
+    eval(&mut interpreter, "(include-ci \"ci.scm\")");
+    assert_values(&mut interpreter, &[("abc", "1")]);
+    assert_eq!(
+        eval_error(&mut interpreter, "ABC").message(),
+        "unbound variable"
+    );
+    eval(&mut interpreter, "(include \"outer.scm\")");
+    assert_values(&mut interpreter, &[("nested", "3")]);
+    assert_eq!(
+        *calls.borrow(),
+        [
+            ("a.scm", SOURCE_NAME),
+            ("b.scm", SOURCE_NAME),
+            ("defs.scm", SOURCE_NAME),
+            ("ci.scm", SOURCE_NAME),
+            ("outer.scm", SOURCE_NAME),
+            ("inner.scm", "outer.scm"),
+        ]
+        .map(|(name, including)| (name.to_owned(), including.to_owned()))
+    );
+
+    let error = eval_error(&mut interpreter, "(include \"bad.scm\")");
+    assert_eq!(error.message(), "not a procedure");
+    let start = bad.find("(1 2)").expect("the file has the call");
+    assert_eq!(
+        error.backtrace(),
+        [Location {
+            source: "bad.scm".into(),
+            span: Some(start..start + "(1 2)".len()),
+        }]
+    );
+    assert_eq!(
+        eval_error(&mut interpreter, "(begin (include \"bad.scm\") 1)").backtrace(),
+        [Location {
+            source: "bad.scm".into(),
+            span: Some(start..start + "(1 2)".len()),
+        }]
+    );
+
+    let (mut heap, mut symbols) = (Heap::default(), SymbolTable::default());
+    let mut reader = Reader::new(broken);
+    let read_error = loop {
+        match reader.read(&mut heap, &mut symbols) {
+            Ok(Some(_)) => {}
+            Ok(None) => panic!("the file reads"),
+            Err(error) => break error,
+        }
+    };
+    let error = eval_error(&mut interpreter, "(include \"broken.scm\")");
+    assert_eq!(error.message(), read_error.kind.to_string());
+    assert_eq!(
+        error.backtrace(),
+        [Location {
+            source: "broken.scm".into(),
+            span: Some(read_error.offset..read_error.offset),
+        }]
+    );
+}
+
+#[test]
+fn include_failures_name_the_form_and_the_file() {
+    let source = "(include \"a.scm\")";
+    let mut interpreter = Interpreter::new();
+    let error = eval_error(&mut interpreter, source);
+    assert_eq!(error.message(), "cannot include");
+    assert_eq!(
+        irritants_written(&interpreter, &error),
+        ["\"a.scm\"", "\"no include resolver\""]
+    );
+    assert_eq!(error.backtrace(), [at(Some(0..source.len()))]);
+
+    serve(&mut interpreter, &[]);
+    let error = eval_error(&mut interpreter, source);
+    assert_eq!(error.message(), "cannot include");
+    assert_eq!(
+        irritants_written(&interpreter, &error),
+        ["\"a.scm\"", "\"no a.scm for test\""]
+    );
+    assert_eq!(error.backtrace(), [at(Some(0..source.len()))]);
+
+    for (form, keyword) in [
+        ("(include)", "include"),
+        ("(include 1)", "include"),
+        ("(include-ci \"a.scm\" b)", "include-ci"),
+        ("(include . 1)", "include"),
+    ] {
+        let message = format!("malformed {keyword}");
+        error_about_form(&mut interpreter, form, &message, form);
+    }
+}
+
+#[test]
+fn a_file_that_includes_itself_is_an_error() {
+    let mut interpreter = Interpreter::new();
+    let calls = serve_resolved(
+        &mut interpreter,
+        &[
+            (
+                ("self.scm", SOURCE_NAME),
+                ("/self.scm", "(include \"./self.scm\")"),
+            ),
+            (
+                ("./self.scm", "/self.scm"),
+                ("/self.scm", "(include \"./self.scm\")"),
+            ),
+            (
+                ("a.scm", SOURCE_NAME),
+                ("/a.scm", "(define a 1) (include \"b.scm\")"),
+            ),
+            (
+                ("b.scm", "/a.scm"),
+                ("/b.scm", "(let () (include \"a.scm\") 1)"),
+            ),
+            (
+                ("a.scm", "/b.scm"),
+                ("/a.scm", "(define a 1) (include \"b.scm\")"),
+            ),
+            (("again.scm", SOURCE_NAME), (SOURCE_NAME, "1")),
+            (("leaf.scm", SOURCE_NAME), ("/leaf.scm", "(define leaf 1)")),
+            (
+                ("twice.scm", SOURCE_NAME),
+                ("/twice.scm", "(include \"leaf.scm\")"),
+            ),
+            (("leaf.scm", "/twice.scm"), ("/leaf.scm", "(define leaf 2)")),
+        ],
+    );
+    // Each case: the file as the include that reopens it writes it, the
+    // source that include is in, and the files the resolver is asked for.
+    for (source, file, including, asked) in [
+        (
+            "(include \"self.scm\")",
+            "./self.scm",
+            "/self.scm",
+            vec![("self.scm", SOURCE_NAME), ("./self.scm", "/self.scm")],
+        ),
+        (
+            "(include \"a.scm\")",
+            "a.scm",
+            "/b.scm",
+            vec![
+                ("a.scm", SOURCE_NAME),
+                ("b.scm", "/a.scm"),
+                ("a.scm", "/b.scm"),
+            ],
+        ),
+        (
+            "(include \"again.scm\")",
+            "again.scm",
+            SOURCE_NAME,
+            vec![("again.scm", SOURCE_NAME)],
+        ),
+    ] {
+        calls.borrow_mut().clear();
+        let error = eval_error(&mut interpreter, source);
+        let asked: Vec<(String, String)> = asked
+            .into_iter()
+            .map(|(name, including)| (name.to_owned(), including.to_owned()))
+            .collect();
+        assert_eq!(*calls.borrow(), asked, "{source}");
+        assert_eq!(error.message(), "cannot include", "{source}");
+        assert_eq!(
+            irritants_written(&interpreter, &error),
+            [
+                format!("{file:?}"),
+                "\"the file includes itself\"".to_owned()
+            ],
+            "{source}"
+        );
+        assert_eq!(error.backtrace()[0].source.as_ref(), including, "{source}");
+    }
+    assert_values(
+        &mut interpreter,
+        &[(
+            "(begin (include \"leaf.scm\") (include \"twice.scm\" \"leaf.scm\") leaf)",
+            "1",
+        )],
+    );
+}
+
+/// An included file whose resolver finds it as `/lib/util.scm`.
+const LIB_UTIL: &str = "(define lib 1)\n(1 2)";
+
+/// Another included file written `util.scm`, which the resolver finds as
+/// `/other/util.scm`.
+const OTHER_UTIL: &str = "(define other 2) (3 4)";
+
+#[test]
+fn an_included_file_is_named_as_the_resolver_resolved_it() {
+    let mut interpreter = Interpreter::new();
+    let calls = serve_resolved(
+        &mut interpreter,
+        &[
+            (
+                ("a.scm", SOURCE_NAME),
+                ("/lib/a.scm", "(include \"util.scm\")"),
+            ),
+            (("util.scm", "/lib/a.scm"), ("/lib/util.scm", LIB_UTIL)),
+            (
+                ("c.scm", SOURCE_NAME),
+                ("/other/c.scm", "(include \"util.scm\")"),
+            ),
+            (
+                ("util.scm", "/other/c.scm"),
+                ("/other/util.scm", OTHER_UTIL),
+            ),
+        ],
+    );
+    for (source, including, resolved, text, call) in [
+        (
+            "(include \"a.scm\")",
+            "/lib/a.scm",
+            "/lib/util.scm",
+            LIB_UTIL,
+            "(1 2)",
+        ),
+        (
+            "(include \"c.scm\")",
+            "/other/c.scm",
+            "/other/util.scm",
+            OTHER_UTIL,
+            "(3 4)",
+        ),
+    ] {
+        calls.borrow_mut().clear();
+        let error = eval_error(&mut interpreter, source);
+        assert_eq!(
+            calls.borrow().last(),
+            Some(&("util.scm".to_owned(), including.to_owned())),
+            "{source}"
+        );
+        assert_eq!(error.message(), "not a procedure", "{source}");
+        assert_eq!(
+            error.backtrace(),
+            [Location {
+                source: resolved.into(),
+                span: Some(span_of(text, call)),
+            }],
+            "{source}"
+        );
+    }
 }

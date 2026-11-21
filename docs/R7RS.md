@@ -54,16 +54,15 @@ native procedure never re-enters the VM. A native can therefore hold `Value`s in
 Rust locals while it allocates. Every procedure that calls back into Scheme
 (`map`, `vector-map`, `string-for-each`, ...) is Scheme code or a VM call protocol.
 
-**Pipeline.** Source goes through five stages:
+**Pipeline.** Source goes through four stages:
 
 1. The reader turns text into data, recording source spans in a side table.
 2. The expander applies hygienic macros and derived forms, down to the core forms:
    `quote`, `if`, `define`, `set!`, `lambda`, `case-lambda`, `begin` and
-   application.
-3. Analysis finds each lambda's free variables and the variables assigned with
-   `set!`.
-4. The compiler emits bytecode, with a tail call for each call in a tail position.
-5. The VM runs it.
+   application. The same walk resolves each variable and finds each lambda's free
+   variables and the variables assigned with `set!`.
+3. The compiler emits bytecode, with a tail call for each call in a tail position.
+4. The VM runs it.
 
 **VM.** Frames and values live on explicit stacks, so running Scheme never recurses
 on the Rust stack. Calls in tail position replace their frame. Non-tail recursion
@@ -132,7 +131,7 @@ host's resolver maps a library name to its source text.
   it, after checking that license, and split into one file per report section.
   Each sub-step enables its sections before it implements them, and sees them fail
   first.
-- One skip list names every excluded case (re-entrant continuations, rationals,
+- One skip file names every excluded case (re-entrant continuations, rationals,
   bignums, complex numbers), each with its reason.
 - Printer output that is appearance (how `write` renders a float, a character or a
   cycle) is tested with `insta` inline snapshots. Everything else asserts values.
@@ -159,7 +158,7 @@ own.
    calls, global tables, `case-lambda` dispatch on arity, registration of native
    procedures, and errors with source spans. A minimal embedding API: evaluate a
    string, call a procedure, root a value. The conformance harness lands here.
-5. [ ] **Expander.** Hygienic `syntax-rules` (nested and custom ellipses, `_`,
+5. [x] **Expander.** Hygienic `syntax-rules` (nested and custom ellipses, `_`,
    literals, vector patterns, patterns after an ellipsis), `define-syntax`,
    `let-syntax`, `letrec-syntax` and `syntax-error`. Internal definitions become
    `letrec*`. The derived forms: `let`, `let*`, `letrec`, `letrec*`, named `let`,

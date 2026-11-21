@@ -1,8 +1,8 @@
 //! Compiled code: what the compiler produces and the VM runs.
 
-use std::ops::Range;
 use std::rc::Rc;
 
+use crate::error::Span;
 use crate::globals::GlobalSlot;
 use crate::symbol::Symbol;
 use crate::value::Value;
@@ -65,17 +65,17 @@ pub(crate) struct Code {
     pub(crate) instructions: Vec<Instr>,
     /// The source range of each instruction that can raise and has one, by
     /// ascending pc.
-    pub(crate) spans: Vec<(u32, Range<usize>)>,
+    pub(crate) spans: Vec<(u32, Span)>,
 }
 
 impl Code {
     /// The source range of the instruction at `pc`, if it recorded one.
-    pub(crate) fn span(&self, pc: usize) -> Option<Range<usize>> {
+    pub(crate) fn span(&self, pc: usize) -> Option<&Span> {
         let index = self
             .spans
             .binary_search_by_key(&pc, |&(at, _)| at as usize)
             .ok()?;
-        Some(self.spans[index].1.clone())
+        Some(&self.spans[index].1)
     }
 }
 
@@ -88,9 +88,9 @@ pub(crate) enum Clauses {
     CaseLambda(Vec<Clause>),
 }
 
-/// One entry point. Its frame holds its parameters and nothing else: one
-/// slot per required parameter, then one for the rest list when it takes
-/// more.
+/// One entry point. Its frame's slots are one per required parameter, then
+/// one for the rest list when it takes more, then one per variable its body
+/// defines.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Clause {
     pub(crate) arity: Arity,
@@ -116,19 +116,38 @@ pub(crate) enum Instr {
     Constant(u32),
     /// Pushes the unspecified value.
     Unspecified,
+    /// Pushes [`Variable::Unassigned`](crate::heap::Variable::Unassigned):
+    /// a slot of the clause's frame past its parameters.
+    Unassigned,
     /// Pushes the value of the frame's slot.
     Local(u32),
+    /// Pushes the value of the frame's slot, which holds a variable a body
+    /// defines. Raises `unassigned variable` with the unit's constant at
+    /// the second index, the variable's name, while it is unassigned.
+    CheckedLocal(u32, u32),
     /// Assigns the popped value to the frame's slot and pushes the
     /// unspecified value.
     SetLocal(u32),
+    /// As [`Instr::SetLocal`], raising as [`Instr::CheckedLocal`] does.
+    CheckedSetLocal(u32, u32),
     /// Moves the value of the frame's slot into a fresh box that the slot
-    /// then holds.
+    /// then holds. The box of an unassigned slot is unassigned.
     BoxLocal(u32),
+    /// Pops a value into the frame's slot in place of what the slot held,
+    /// so a box an earlier variable of the slot left stays as it was.
+    InitLocal(u32),
+    /// Makes the frame's slot unassigned in place of what it held, as
+    /// [`Instr::InitLocal`] replaces it.
+    ClearLocal(u32),
     /// Pushes the value of the running closure's capture.
     Capture(u32),
+    /// As [`Instr::Capture`], raising as [`Instr::CheckedLocal`] does.
+    CheckedCapture(u32, u32),
     /// Assigns the popped value to the running closure's capture, which is
     /// boxed, and pushes the unspecified value.
     SetCapture(u32),
+    /// As [`Instr::SetCapture`], raising as [`Instr::CheckedLocal`] does.
+    CheckedSetCapture(u32, u32),
     /// Pushes the global's value. Raises `unbound variable` if it is
     /// unbound.
     Global(GlobalSlot),

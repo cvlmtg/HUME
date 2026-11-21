@@ -1,5 +1,5 @@
 use crate::heap::{
-    BytevectorHandle, ClosureHandle, NativeHandle, PairHandle, StringHandle, VectorHandle,
+    BytevectorHandle, ClosureHandle, HeapRef, NativeHandle, PairHandle, StringHandle, VectorHandle,
 };
 use crate::symbol::Symbol;
 
@@ -35,6 +35,48 @@ pub enum Value {
     Native(NativeHandle),
     /// A procedure a `lambda` or `case-lambda` evaluation made.
     Closure(ClosureHandle),
+}
+
+/// A value's identity under `eqv?`: two values are `eqv?` when their keys
+/// are equal. R7RS §6.1: `eqv?` is true when both are "#t or both #f", "the
+/// same symbol", "exact numbers and are numerically equal", inexact numbers
+/// that "yield the same results ... when passed as arguments to any other
+/// procedure" of arithmetic, "the same character", "both the empty list",
+/// or objects "that denote the same location in the store", and false for
+/// values "of different types". So a flonum is keyed by its bits, which
+/// tells `0.0` from `-0.0`, and an object by its handle.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum EqvKey {
+    Fixnum(i64),
+    Flonum(u64),
+    Char(char),
+    Bool(bool),
+    EmptyList,
+    Unspecified,
+    Eof,
+    Symbol(Symbol),
+    Object(HeapRef),
+}
+
+impl EqvKey {
+    pub(crate) fn of(value: Value) -> Self {
+        match value {
+            Value::Fixnum(n) => Self::Fixnum(n),
+            Value::Flonum(x) => Self::Flonum(x.to_bits()),
+            Value::Char(c) => Self::Char(c),
+            Value::Bool(b) => Self::Bool(b),
+            Value::EmptyList => Self::EmptyList,
+            Value::Unspecified => Self::Unspecified,
+            Value::Eof => Self::Eof,
+            Value::Symbol(symbol) => Self::Symbol(symbol),
+            Value::Pair(pair) => Self::Object(pair.into()),
+            Value::Vector(vector) => Self::Object(vector.into()),
+            Value::String(string) => Self::Object(string.into()),
+            Value::Bytevector(bytevector) => Self::Object(bytevector.into()),
+            Value::Native(native) => Self::Object(native.into()),
+            Value::Closure(closure) => Self::Object(closure.into()),
+        }
+    }
 }
 
 #[cfg(test)]

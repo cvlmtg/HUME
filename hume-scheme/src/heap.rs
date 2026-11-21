@@ -184,21 +184,32 @@ pub(crate) struct ClosureSlot {
     pub(crate) captures: Box<[Variable]>,
 }
 
-/// What a frame slot or a closure capture holds: the variable's value, or
-/// the box that holds it when a closure captures the variable and code
-/// assigns it. Copying a boxed variable shares its box.
+/// What a frame slot or a closure capture holds: the variable's value, the
+/// box that holds it when a closure captures the variable and code assigns
+/// it, or no value yet. Copying a boxed variable shares its box.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Variable {
     Value(Value),
     Boxed(BoxHandle),
+    /// The slot of a variable a body defines, before its definition has
+    /// run.
+    Unassigned,
 }
 
 impl Variable {
-    /// The variable's value.
+    /// The variable's value. Only a defined variable can be unassigned, and
+    /// code reads one only through a checked instruction.
     pub(crate) fn get(self, heap: &Heap) -> Value {
+        self.assigned(heap)
+            .expect("an unchecked read meets an assigned variable")
+    }
+
+    /// The variable's value, `None` while it is unassigned.
+    pub(crate) fn assigned(self, heap: &Heap) -> Option<Value> {
         match self {
-            Self::Value(value) => value,
+            Self::Value(value) => Some(value),
             Self::Boxed(cell) => heap.box_value(cell),
+            Self::Unassigned => None,
         }
     }
 }
@@ -244,6 +255,7 @@ impl HeapRef {
         match variable {
             Variable::Value(value) => Self::of(value),
             Variable::Boxed(BoxHandle(slot)) => Some(Self::Box(slot)),
+            Variable::Unassigned => None,
         }
     }
 }
@@ -324,8 +336,8 @@ impl Object for ClosureSlot {
     }
 }
 
-/// A box's slot is its value.
-impl Object for Value {}
+/// A box's slot is its value, `None` while its variable is unassigned.
+impl Object for Option<Value> {}
 
 /// One arena slot. A free slot keeps the generation of the object it last
 /// held, so a handle to that object does not match the slot's next object.
@@ -455,7 +467,7 @@ pub struct Heap {
     bytevectors: Arena<Box<[u8]>>,
     natives: Arena<NativeSlot>,
     closures: Arena<ClosureSlot>,
-    boxes: Arena<Value>,
+    boxes: Arena<Option<Value>>,
     roots: Rc<RefCell<RootTable>>,
     /// The bytes of every occupied slot, with the payloads they own.
     live_bytes: usize,
@@ -622,16 +634,18 @@ impl Heap {
         self.closures.get(closure.0)
     }
 
-    pub(crate) fn alloc_box(&mut self, value: Value) -> BoxHandle {
+    /// Allocates a box holding `value`, unassigned when it is `None`.
+    pub(crate) fn alloc_box(&mut self, value: Option<Value>) -> BoxHandle {
         BoxHandle(self.boxes.alloc(&mut self.live_bytes, value))
     }
 
-    pub(crate) fn box_value(&self, cell: BoxHandle) -> Value {
+    /// The box's value, `None` while its variable is unassigned.
+    pub(crate) fn box_value(&self, cell: BoxHandle) -> Option<Value> {
         *self.boxes.get(cell.0)
     }
 
     pub(crate) fn set_box(&mut self, cell: BoxHandle, value: Value) {
-        *self.boxes.get_mut(cell.0) = value;
+        *self.boxes.get_mut(cell.0) = Some(value);
     }
 
     /// Roots `value` until the last clone of the returned holder drops.
@@ -734,7 +748,7 @@ impl Heap {
                     }
                 }
                 HeapRef::Box(slot) => {
-                    if let Some(&value) = self.boxes.mark(&mut box_marks, slot) {
+                    if let Some(&Some(value)) = self.boxes.mark(&mut box_marks, slot) {
                         pending.extend(HeapRef::of(value));
                     }
                 }

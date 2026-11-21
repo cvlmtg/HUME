@@ -26,11 +26,49 @@ impl Symbol {
     pub(crate) const BEGIN: Self = Self::shared(7);
     pub(crate) const LAMBDA: Self = Self::shared(8);
     pub(crate) const CASE_LAMBDA: Self = Self::shared(9);
+    pub(crate) const LET: Self = Self::shared(10);
+    pub(crate) const LET_STAR: Self = Self::shared(11);
+    pub(crate) const LETREC: Self = Self::shared(12);
+    pub(crate) const LETREC_STAR: Self = Self::shared(13);
+    pub(crate) const AND: Self = Self::shared(14);
+    pub(crate) const OR: Self = Self::shared(15);
+    pub(crate) const WHEN: Self = Self::shared(16);
+    pub(crate) const UNLESS: Self = Self::shared(17);
+    pub(crate) const COND: Self = Self::shared(18);
+    pub(crate) const CASE: Self = Self::shared(19);
+    pub(crate) const DO: Self = Self::shared(20);
+    pub(crate) const ELSE: Self = Self::shared(21);
+    pub(crate) const ARROW: Self = Self::shared(22);
+    pub(crate) const MEMV: Self = Self::shared(23);
+    pub(crate) const CONS: Self = Self::shared(24);
+    pub(crate) const APPEND: Self = Self::shared(25);
+    pub(crate) const LIST_TO_VECTOR: Self = Self::shared(26);
+    pub(crate) const DEFINE_SYNTAX: Self = Self::shared(27);
+    pub(crate) const SYNTAX_RULES: Self = Self::shared(28);
+    pub(crate) const SYNTAX_ERROR: Self = Self::shared(29);
+    pub(crate) const ELLIPSIS: Self = Self::shared(30);
+    pub(crate) const UNDERSCORE: Self = Self::shared(31);
+    pub(crate) const LET_SYNTAX: Self = Self::shared(32);
+    pub(crate) const LETREC_SYNTAX: Self = Self::shared(33);
+    pub(crate) const COND_EXPAND: Self = Self::shared(34);
+    pub(crate) const INCLUDE: Self = Self::shared(35);
+    pub(crate) const INCLUDE_CI: Self = Self::shared(36);
+    pub(crate) const LIBRARY: Self = Self::shared(37);
+    pub(crate) const NOT: Self = Self::shared(38);
 
     const fn shared(id: u32) -> Self {
         Self {
             owner: Owner::SHARED,
             id,
+        }
+    }
+
+    /// The index of a predefined symbol, below [`PREDEFINED_COUNT`], `None`
+    /// for any other symbol.
+    pub(crate) const fn predefined_index(self) -> Option<usize> {
+        match self.owner {
+            Owner::SHARED => Some(self.id as usize),
+            _ => None,
         }
     }
 
@@ -45,8 +83,11 @@ impl Symbol {
     }
 }
 
+/// How many symbols are predefined: the associated constants.
+pub(crate) const PREDEFINED_COUNT: usize = PREDEFINED.len();
+
 /// The symbols every table interns when it is built, in id order.
-const PREDEFINED: [(Symbol, &str); 10] = [
+const PREDEFINED: [(Symbol, &str); 39] = [
     (Symbol::QUOTE, "quote"),
     (Symbol::QUASIQUOTE, "quasiquote"),
     (Symbol::UNQUOTE, "unquote"),
@@ -57,6 +98,35 @@ const PREDEFINED: [(Symbol, &str); 10] = [
     (Symbol::BEGIN, "begin"),
     (Symbol::LAMBDA, "lambda"),
     (Symbol::CASE_LAMBDA, "case-lambda"),
+    (Symbol::LET, "let"),
+    (Symbol::LET_STAR, "let*"),
+    (Symbol::LETREC, "letrec"),
+    (Symbol::LETREC_STAR, "letrec*"),
+    (Symbol::AND, "and"),
+    (Symbol::OR, "or"),
+    (Symbol::WHEN, "when"),
+    (Symbol::UNLESS, "unless"),
+    (Symbol::COND, "cond"),
+    (Symbol::CASE, "case"),
+    (Symbol::DO, "do"),
+    (Symbol::ELSE, "else"),
+    (Symbol::ARROW, "=>"),
+    (Symbol::MEMV, "memv"),
+    (Symbol::CONS, "cons"),
+    (Symbol::APPEND, "append"),
+    (Symbol::LIST_TO_VECTOR, "list->vector"),
+    (Symbol::DEFINE_SYNTAX, "define-syntax"),
+    (Symbol::SYNTAX_RULES, "syntax-rules"),
+    (Symbol::SYNTAX_ERROR, "syntax-error"),
+    (Symbol::ELLIPSIS, "..."),
+    (Symbol::UNDERSCORE, "_"),
+    (Symbol::LET_SYNTAX, "let-syntax"),
+    (Symbol::LETREC_SYNTAX, "letrec-syntax"),
+    (Symbol::COND_EXPAND, "cond-expand"),
+    (Symbol::INCLUDE, "include"),
+    (Symbol::INCLUDE_CI, "include-ci"),
+    (Symbol::LIBRARY, "library"),
+    (Symbol::NOT, "not"),
 ];
 
 /// Every symbol interned so far. Entries are never removed, so a symbol stays
@@ -114,6 +184,12 @@ impl SymbolTable {
             "symbol read on another symbol table than the one that interned it"
         );
         &self.names[symbol.id as usize]
+    }
+
+    /// How many symbols the table holds.
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
+        self.names.len()
     }
 }
 

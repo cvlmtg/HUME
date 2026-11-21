@@ -8,10 +8,12 @@
 //! A run calls a procedure, and a top-level form runs as a call with no
 //! arguments of a closure of its code. A closure's frame starts above its
 //! operator, and its slots are its arguments: the operator's slot is where
-//! its value goes when it returns. A
+//! its value goes when it returns. The slots of the variables a clause's
+//! body defines follow its arguments. A
 //! slot or a capture holds a [`Variable`], read through
-//! [`Variable::get`] and written by its tag: a boxed variable's box, or the
-//! slot itself. Every other stack entry is a plain value.
+//! [`Variable::get`], or [`Variable::assigned`] by a checked instruction,
+//! and written by its tag: a boxed variable's box, or the slot itself.
+//! Every other stack entry is a plain value.
 //!
 //! A tail call replaces the running frame with its callee's, so a loop of
 //! tail calls runs in one frame. Starting any other frame raises
@@ -174,32 +176,42 @@ impl Vm {
                     .stack
                     .push(Variable::Value(frame.code.unit.constants[index as usize])),
                 Instr::Unspecified => self.stack.push(Variable::Value(Value::Unspecified)),
+                Instr::Unassigned => self.stack.push(Variable::Unassigned),
                 Instr::Local(slot) => {
                     let value = self.stack[frame.slot(slot)].get(heap);
                     self.stack.push(Variable::Value(value));
                 }
-                Instr::SetLocal(slot) => {
-                    let value = replace_top(&mut self.stack, heap);
-                    match &mut self.stack[frame.slot(slot)] {
-                        Variable::Boxed(cell) => heap.set_box(*cell, value),
-                        local @ Variable::Value(_) => *local = Variable::Value(value),
-                    }
+                Instr::CheckedLocal(slot, name) => {
+                    let value = checked(frame, heap, self.stack[frame.slot(slot)], name)?;
+                    self.stack.push(Variable::Value(value));
                 }
+                Instr::SetLocal(slot) => set_local(&mut self.stack, heap, frame.slot(slot)),
+                Instr::CheckedSetLocal(slot, name) => {
+                    checked(frame, heap, self.stack[frame.slot(slot)], name)?;
+                    set_local(&mut self.stack, heap, frame.slot(slot));
+                }
+                Instr::InitLocal(slot) => {
+                    let value = pop(&mut self.stack);
+                    self.stack[frame.slot(slot)] = value;
+                }
+                Instr::ClearLocal(slot) => self.stack[frame.slot(slot)] = Variable::Unassigned,
                 Instr::BoxLocal(slot) => {
                     let local = &mut self.stack[frame.slot(slot)];
-                    let value = local.get(heap);
+                    let value = local.assigned(heap);
                     *local = Variable::Boxed(heap.alloc_box(value));
                 }
                 Instr::Capture(index) => {
                     let value = frame.capture(heap, index).get(heap);
                     self.stack.push(Variable::Value(value));
                 }
-                Instr::SetCapture(index) => {
-                    let value = replace_top(&mut self.stack, heap);
-                    let Variable::Boxed(cell) = frame.capture(heap, index) else {
-                        unreachable!("an assigned capture is boxed");
-                    };
-                    heap.set_box(cell, value);
+                Instr::CheckedCapture(index, name) => {
+                    let value = checked(frame, heap, frame.capture(heap, index), name)?;
+                    self.stack.push(Variable::Value(value));
+                }
+                Instr::SetCapture(index) => set_capture(&mut self.stack, heap, frame, index),
+                Instr::CheckedSetCapture(index, name) => {
+                    checked(frame, heap, frame.capture(heap, index), name)?;
+                    set_capture(&mut self.stack, heap, frame, index);
                 }
                 Instr::MakeClosure(code) => {
                     let code = CodeRef {
@@ -231,7 +243,7 @@ impl Vm {
                     globals.assign(slot, replace_top(&mut self.stack, heap));
                 }
                 Instr::DefineGlobal(slot) => {
-                    globals.assign(slot, replace_top(&mut self.stack, heap));
+                    globals.define(slot, replace_top(&mut self.stack, heap));
                 }
                 Instr::Pop => {
                     pop(&mut self.stack);
@@ -404,9 +416,11 @@ impl Vm {
         self.frames
             .iter()
             .rev()
-            .map(|frame| Location {
-                source: Rc::clone(&frame.code.unit.source),
-                span: frame.code.compiled().span(frame.pc - 1),
+            .map(|frame| {
+                Location::within(
+                    &frame.code.unit.source,
+                    frame.code.compiled().span(frame.pc - 1),
+                )
             })
             .collect()
     }
@@ -446,6 +460,42 @@ fn callee(heap: &Heap, operator: Value, argc: usize) -> Result<Callee, Error> {
         }
         operator => Err(Error::not_a_procedure(operator)),
     }
+}
+
+/// The value of `variable`, read by a checked instruction of `frame` whose
+/// name operand is `name`. R7RS §4.2.2 on `letrec*`: "If it is not possible
+/// to evaluate each ⟨init⟩ without assigning or referring to the value of
+/// the corresponding ⟨variable⟩ or the ⟨variable⟩ of any of the bindings
+/// that follow it in ⟨bindings⟩, it is an error"; §5.3.2 says the same of
+/// internal definitions.
+fn checked(frame: &Frame, heap: &Heap, variable: Variable, name: u32) -> Result<Value, Error> {
+    variable.assigned(heap).ok_or_else(|| {
+        let Value::Symbol(name) = frame.code.unit.constants[name as usize] else {
+            unreachable!("a checked instruction names its variable by a symbol");
+        };
+        Error::unassigned_variable(name)
+    })
+}
+
+/// Assigns the value on top of `stack` to the variable at `slot`, the
+/// stack index of a frame's slot, and replaces it with the unspecified
+/// value. An unassigned slot that is not boxed takes the value itself.
+fn set_local(stack: &mut [Variable], heap: &mut Heap, slot: usize) {
+    let value = replace_top(stack, heap);
+    match &mut stack[slot] {
+        Variable::Boxed(cell) => heap.set_box(*cell, value),
+        local @ (Variable::Value(_) | Variable::Unassigned) => *local = Variable::Value(value),
+    }
+}
+
+/// Assigns the value on top of `stack` to `frame`'s capture `index`, which
+/// is boxed, and replaces it with the unspecified value.
+fn set_capture(stack: &mut [Variable], heap: &mut Heap, frame: &Frame, index: u32) {
+    let value = replace_top(stack, heap);
+    let Variable::Boxed(cell) = frame.capture(heap, index) else {
+        unreachable!("an assigned capture is boxed");
+    };
+    heap.set_box(cell, value);
 }
 
 fn pop(stack: &mut Vec<Variable>) -> Variable {

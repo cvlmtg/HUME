@@ -522,6 +522,12 @@ impl<'src> Reader<'src> {
         }
     }
 
+    /// This reader, set to read as if its source began with `#!fold-case`.
+    pub fn fold_case(mut self) -> Self {
+        self.fold_case = true;
+        self
+    }
+
     /// The source ranges of the objects the last datum read allocated.
     pub fn spans(&self) -> &SpanTable {
         &self.spans

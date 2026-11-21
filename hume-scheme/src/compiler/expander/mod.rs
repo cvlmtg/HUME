@@ -1,0 +1,2134 @@
+//! The expander: turns one top-level form, as the reader read it, into an
+//! [`Ast`] whose variables are resolved: a global reference to its slot, a
+//! local one to its [`Binding`].
+//!
+//! A form under expansion is an [`Stx`]: the reader's data as it is, or a
+//! list an expansion built around it, so a subform the user wrote keeps its
+//! span and its sharing. The walk keeps its pending work on a task stack and
+//! the nodes it has built on a result stack, so a form nested to any depth
+//! is expanded in constant Rust stack. A list form's children are expanded
+//! before its own node is built, from the nodes they leave on the result
+//! stack. The node of a list the reader read takes that list's span, and
+//! every other node the span of the innermost enclosing list the reader
+//! read.
+//!
+//! One lookup, [`Expander::denote`], decides what an identifier denotes,
+//! whether it heads a list or stands as an expression: the variable or the
+//! macro of the innermost open scope that binds it, else what its name
+//! means at the top level: a macro, a core form or a global. A list headed
+//! by a core form's keyword is that core form, one headed by a macro's
+//! keyword is a use of that macro, and every other list is an application.
+//! A derived form, such as `let` or `and`, rewrites to the form it stands
+//! for, and a macro use to its expansion, which is expanded in its place
+//! with the keyword still open. Each form's syntax is the report's, quoted
+//! where it is checked; a form that breaks it is `malformed` with the form
+//! as irritant. A syntax error about a form a rewrite built names the form
+//! the user wrote it from.
+//!
+//! An identifier an expansion inserted means what its name meant where the
+//! macro was specified. One that a top-level definition binds is bound
+//! where only that expansion's identifiers reach it, unless it names a
+//! top-level variable there, which the definition then assigns.
+//!
+//! A keyword is not a variable (§3.1), so a reference to one or a `set!` of
+//! one is an error. A top-level `define` of a keyword binds it to a new
+//! location, as §5.3.1 has it: the rest of the form sees a variable once
+//! the definition is expanded, and later forms see one once it has run and
+//! bound the global. §5.4 makes it an error for a definition to define an
+//! identifier its own meaning depends on, such as `(define define 3)`.
+//!
+//! A body's leading definitions are variables of its scope, in frame slots
+//! after the scope's parameters, bound before any of its inits or
+//! expressions is expanded. Code reads and assigns such a variable through
+//! checked instructions, since it can be reached before its definition has
+//! run. A body definition binds in the body's own scope, so a keyword only
+//! an enclosing form depends on may be defined there, but not one the
+//! body's own scan read to find its definitions. A body's syntax definition
+//! binds a macro in that scope for the forms after it, and the init of a
+//! definition before it may not use it.
+//!
+//! `cond-expand`, `include` and `include-ci` rewrite to a `begin`, which a
+//! body splices in as it does a macro use's expansion. A form read from an
+//! included file keeps its own span, under the name the include resolver
+//! gave that file.
+//!
+//! A lambda applied where it stands, to as many operands as its proper
+//! formals take, is no procedure: its formals and its body's definitions
+//! are bound in a scope that shares the frame it runs in, in slots past
+//! those of the scopes open around it, which a later sibling scope takes
+//! again. So are the keywords of a `let-syntax` or `letrec-syntax`, whose
+//! body is a body of its own.
+//!
+//! Each lambda lists the outer bindings its body reaches,
+//! directly or through a lambda inside it: a binding of lambda `O` that
+//! lambda `L` reaches is a capture of `L` and of every lambda between `L`
+//! and `O`. So the frame that makes a closure holds each of the closure's
+//! captures in a slot or a capture of its own. A binding that is captured
+//! and assigned is boxed, so every closure and the frame share it; both
+//! facts are final only once the whole form is expanded.
+//!
+//! R7RS §2.4: "It is an error for a ⟨program⟩ or ⟨library⟩ to include
+//! circular references except in literals." The expander keeps the open
+//! path: reader pairs on the car and cdr links from the top-level form to
+//! the form under expansion. A list form whose spine meets a pair on the
+//! path, or repeats a pair of its own, is circular and malformed. For each
+//! core form or application being expanded, the path holds its first pair
+//! and every spine pair whose car has been or is being expanded. The pair
+//! it skips holds what is not an expression: the variable of `set!` or
+//! `define`, a `define`'s `(⟨variable⟩ . ⟨formals⟩)`, a `lambda`'s
+//! formals, the bindings of a `let-syntax` or `letrec-syntax`, or the
+//! keyword and the transformer spec of a `define-syntax`. A spine that
+//! meets that pair reaches through its cdr the next pair on the path, if
+//! there is one. A transformer spec joins the path by its own first pair,
+//! and the macro compiler rejects a spec with a cycle in it. A formals list
+//! that repeats a pair of its own is malformed. For a derived form or a
+//! macro use the path holds its first pair only, and a subform its rewrite
+//! or expansion moves into the result joins by its own first pair.
+//! A list an expansion built holds no pair and is never circular, though
+//! its tail may be reader pairs, which join the path as any spine's do. One
+//! a rewrite builds under a derived form's keyword is not entered: its tail
+//! is the rest of a spine already found proper and acyclic. A form shared
+//! without a cycle is expanded once per occurrence.
+
+mod core;
+mod derived;
+mod include;
+mod stx;
+mod syntax_rules;
+
+use std::collections::VecDeque;
+use std::collections::hash_map::Entry;
+use std::iter;
+use std::ops::ControlFlow;
+use std::rc::Rc;
+
+use rustc_hash::{FxHashMap, FxHashSet};
+
+use self::core::Core;
+use self::include::SourceRead;
+use crate::code::Arity;
+use crate::error::{Error, Location, Span};
+use crate::globals::{GlobalSlot, Globals, TopBinding};
+use crate::heap::{Heap, HeapRef, PairHandle, StringHandle};
+use crate::reader::SpanTable;
+use crate::symbol::{Symbol, SymbolTable};
+use crate::value::Value;
+pub(crate) use stx::Identifier;
+use stx::{Alias, AliasScope, Element, Stx};
+pub(crate) use syntax_rules::Macro;
+
+use super::{IncludeResolver, index};
+
+/// A node of an [`Ast`], by its index.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct NodeId(u32);
+
+/// A lambda of an [`Ast`], by its index.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct LambdaId(u32);
+
+impl LambdaId {
+    /// The top-level form's.
+    pub(crate) const TOP_LEVEL: Self = Self(0);
+
+    /// The index of the lambda's code in its unit.
+    pub(crate) fn code(self) -> u32 {
+        self.0
+    }
+}
+
+/// A binding of an [`Ast`], by its index.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct BindingId(u32);
+
+/// One expanded top-level form.
+pub(crate) struct Ast {
+    /// Every node, each after its children.
+    nodes: Vec<Node>,
+    /// The first is the top-level form itself, and each lambda comes after
+    /// the lambda it is in.
+    lambdas: Vec<Lambda>,
+    bindings: Vec<Binding>,
+    /// The index of each binding among the captures of each lambda that
+    /// captures it.
+    captures: FxHashMap<(LambdaId, BindingId), u32>,
+}
+
+impl Ast {
+    pub(crate) fn node(&self, id: NodeId) -> &Node {
+        &self.nodes[id.0 as usize]
+    }
+
+    pub(crate) fn lambda(&self, id: LambdaId) -> &Lambda {
+        &self.lambdas[id.0 as usize]
+    }
+
+    pub(crate) fn binding(&self, id: BindingId) -> &Binding {
+        &self.bindings[id.0 as usize]
+    }
+
+    /// Every lambda, in order.
+    pub(crate) fn lambdas(&self) -> impl Iterator<Item = (LambdaId, &Lambda)> {
+        (0..).map(LambdaId).zip(&self.lambdas)
+    }
+
+    /// The index of `binding` among the captures of `lambda`, if it is one.
+    pub(crate) fn capture(&self, lambda: LambdaId, binding: BindingId) -> Option<u32> {
+        self.captures.get(&(lambda, binding)).copied()
+    }
+}
+
+/// A `lambda` or a `case-lambda`, or the top-level form: one clause that
+/// takes no arguments.
+#[derive(Default)]
+pub(crate) struct Lambda {
+    /// The lambda this one is in, `None` for the top-level form.
+    pub(crate) parent: Option<LambdaId>,
+    /// One, unless `case_lambda`.
+    pub(crate) clauses: Vec<ClauseAst>,
+    /// The bindings of outer lambdas the body reaches, in capture order.
+    pub(crate) captures: Vec<BindingId>,
+    /// The variable a `define` binds the lambda to.
+    pub(crate) name: Option<Symbol>,
+    pub(crate) case_lambda: bool,
+}
+
+pub(crate) struct ClauseAst {
+    pub(crate) arity: Arity,
+    /// In slot order.
+    pub(crate) parameters: Vec<BindingId>,
+    /// The variables the body defines, in slot order after the parameters.
+    pub(crate) defined: Vec<BindingId>,
+    /// How many slots its frame holds: the most the clause's variables and
+    /// those of the scopes that share its frame ever take at once.
+    pub(crate) high_water: u32,
+    pub(crate) body: Vec<NodeId>,
+}
+
+/// One variable of one clause's frame: a parameter or a body's definition,
+/// of the clause or of a scope that shares its frame.
+pub(crate) struct Binding {
+    pub(crate) lambda: LambdaId,
+    /// Its slot in the clause's frame.
+    pub(crate) slot: u32,
+    pub(crate) name: Symbol,
+    /// Whether the body defines it, so that code can reach it before its
+    /// definition has run.
+    pub(crate) defined: bool,
+    /// Whether a lambda inside its own reaches it.
+    captured: bool,
+    /// Whether a `set!` or its definition assigns it.
+    assigned: bool,
+}
+
+impl Binding {
+    /// Whether the variable lives in a box that its frame and the closures
+    /// that capture it share.
+    pub(crate) fn boxed(&self) -> bool {
+        self.captured && self.assigned
+    }
+}
+
+pub(crate) struct Node {
+    pub(crate) kind: NodeKind,
+    /// The span of the node's own form when that form is a list the reader
+    /// read, else of the innermost enclosing list the reader read.
+    pub(crate) span: Option<Span>,
+}
+
+pub(crate) enum NodeKind {
+    Constant(Value),
+    Variable(VarRef),
+    If {
+        test: NodeId,
+        consequent: NodeId,
+        alternate: Option<NodeId>,
+    },
+    Set {
+        target: VarRef,
+        value: NodeId,
+    },
+    Define {
+        target: VarRef,
+        value: NodeId,
+    },
+    Lambda(LambdaId),
+    /// Empty only for a `(begin)` at the top level and a syntax definition.
+    Begin(Vec<NodeId>),
+    Call {
+        operator: NodeId,
+        operands: Vec<NodeId>,
+    },
+    /// A direct application of a lambda, or a `let-syntax` or
+    /// `letrec-syntax`, which binds its variables in slots of the frame it
+    /// runs in: `parameters` take the values of `inits`, in order, and the
+    /// variables `body` defines start unassigned.
+    Scope {
+        parameters: Vec<BindingId>,
+        defined: Vec<BindingId>,
+        inits: Vec<NodeId>,
+        body: Vec<NodeId>,
+    },
+}
+
+/// The variable a reference or an assignment names.
+#[derive(Clone, Copy)]
+pub(crate) enum VarRef {
+    Local(BindingId),
+    Global(GlobalSlot),
+}
+
+/// The name a syntax error gives an application.
+const APPLICATION: &str = "application";
+
+/// What the name `name` denotes past every local binding: the core form
+/// whose keyword it is, else the top-level variable of that name.
+fn primitive(name: Symbol) -> Denotation {
+    Core::of(name).map_or(Denotation::Global(name), Denotation::Core)
+}
+
+/// Where [`Expander::denote`] goes past the inserted identifier `alias`: on
+/// to its name, among the scopes open where it was inserted, or, for a
+/// primitive one, to what its name denotes past every local binding.
+fn past(alias: &Alias) -> ControlFlow<Denotation, (&Identifier, usize)> {
+    match alias.scope {
+        AliasScope::Lexical(scopes) => ControlFlow::Continue((alias.name(), scopes)),
+        AliasScope::Primitive => ControlFlow::Break(primitive(alias.name().plain())),
+    }
+}
+
+/// The inserted identifiers [`Expander::denote`] passes through from
+/// `identifier` to reach a top-level meaning, in order, up to the first one
+/// a top-level definition bound.
+fn hidden_chain<'i>(
+    globals: &'i Globals,
+    identifier: &'i Identifier,
+) -> impl Iterator<Item = &'i Identifier> {
+    iter::successors(Some(identifier), |&link| match link {
+        Identifier::Alias(alias) if globals.hidden(link).is_none() => match past(alias) {
+            ControlFlow::Continue((name, _)) => Some(name),
+            ControlFlow::Break(_) => None,
+        },
+        Identifier::Alias(_) | Identifier::Symbol(_) => None,
+    })
+    .take_while(|link| matches!(link, Identifier::Alias(_)))
+}
+
+/// Expands `datum`, a top-level form read from the source named `source`
+/// with the spans in `spans`, whose symbols `symbols` names, and which
+/// `resolver` finds the files of an `include` for.
+pub(crate) fn expand(
+    heap: &mut Heap,
+    datum: Value,
+    spans: &SpanTable,
+    source: &Rc<str>,
+    globals: &mut Globals,
+    symbols: &mut SymbolTable,
+    resolver: Option<&IncludeResolver>,
+) -> Result<Ast, Error> {
+    Expander::new(heap, spans, source, globals, symbols, resolver).run(Stx::of(datum))
+}
+
+enum Task {
+    /// Expand `stx`, which may also be a definition when `definitions`
+    /// holds. `span` is the innermost enclosing form's. `holder` is the
+    /// spine pair whose car `stx` is, which joins the open path first if it
+    /// is not on it, and `None` for the top-level form and a built list's
+    /// item. `origin` is the [`Site::origin`] of a list `stx` an expansion
+    /// built.
+    Form {
+        stx: Stx,
+        span: Option<Span>,
+        definitions: bool,
+        holder: Option<PairHandle>,
+        origin: Option<Rc<Site>>,
+    },
+    /// Build a list form's node from its children's, the last nodes on the
+    /// result stack.
+    Build { span: Option<Span>, shape: Shape },
+    /// Expand `clause`, an element of the `case-lambda` at `site`, as a
+    /// clause of `lambda`.
+    Clause {
+        site: Site,
+        lambda: LambdaId,
+        clause: Element,
+    },
+    /// Close the innermost scope, whose body left its nodes on the result
+    /// stack above its first `results`.
+    EndClause { results: usize },
+    /// Expand the body of `operator`, the `lambda` the application at
+    /// `site` applies to its `operands`, whose nodes are the last on the
+    /// result stack, in a scope that shares the frame it is in.
+    Scope {
+        site: Site,
+        operator: Element,
+        operands: usize,
+    },
+    /// Close the innermost scope, one that shares its frame, and build its
+    /// node, at `span`, from the nodes its body left on the result stack
+    /// above its first `results` and the `operands` nodes below them, the
+    /// values of its `parameters`.
+    EndScope {
+        span: Option<Span>,
+        results: usize,
+        operands: usize,
+        parameters: Vec<BindingId>,
+    },
+    /// Take the spine of a list that [`Expander::enter`] accepted off the
+    /// open path, and close its core form, if `keyword` names one.
+    Leave {
+        form: Stx,
+        keyword: Option<Identifier>,
+    },
+}
+
+/// What an identifier denotes where it occurs. Two identifiers with equal
+/// denotations match as §4.3.2 matches a literal identifier.
+enum Denotation {
+    /// The variable `binding` of the open scope at `depth` in the scopes.
+    Local {
+        depth: usize,
+        binding: BindingId,
+    },
+    Core(Core),
+    /// A macro's keyword. `local` is, for a keyword an open scope binds,
+    /// that scope's depth and the keyword's group index there.
+    Keyword {
+        transformer: Rc<Macro>,
+        local: Option<(usize, usize)>,
+    },
+    /// The top-level variable of that name.
+    Global(Symbol),
+    /// The top-level variable in that slot, which no name reaches.
+    Hidden(GlobalSlot),
+}
+
+impl PartialEq for Denotation {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (
+                Self::Local { depth, binding },
+                Self::Local {
+                    depth: other_depth,
+                    binding: other_binding,
+                },
+            ) => depth == other_depth && binding == other_binding,
+            (Self::Core(core), Self::Core(other)) => core == other,
+            (
+                Self::Keyword { transformer, .. },
+                Self::Keyword {
+                    transformer: other, ..
+                },
+            ) => Rc::ptr_eq(transformer, other),
+            (Self::Global(name), Self::Global(other)) => name == other,
+            (Self::Hidden(slot), Self::Hidden(other)) => slot == other,
+            _ => false,
+        }
+    }
+}
+
+/// What an open scope binds an identifier to.
+enum LocalBinding {
+    Variable(BindingId),
+    /// A macro a syntax definition of the scope's body, or the
+    /// `let-syntax` or `letrec-syntax` of the scope, binds. `group_index`
+    /// is how many of the body's variable definitions come before the
+    /// keyword's definition.
+    Keyword {
+        transformer: Rc<Macro>,
+        group_index: usize,
+    },
+}
+
+/// What heads a list form.
+#[derive(Clone)]
+enum Head {
+    Core(Core),
+    /// A use of the macro, by the name its keyword is written with.
+    Macro(Rc<Macro>, Symbol),
+    Application,
+}
+
+impl Head {
+    fn core(&self) -> Option<Core> {
+        match self {
+            &Self::Core(core) => Some(core),
+            Self::Macro(..) | Self::Application => None,
+        }
+    }
+
+    /// Whether the form stands for the forms it expands to, so a definition
+    /// among them is a definition where the form is: a macro use, or a core
+    /// form that splices.
+    fn splices(&self) -> bool {
+        match self {
+            Self::Macro(..) => true,
+            &Self::Core(core) => core.splices(),
+            Self::Application => false,
+        }
+    }
+}
+
+/// A list form under expansion.
+#[derive(Clone)]
+struct Site {
+    head: Head,
+    form: Stx,
+    span: Option<Span>,
+    /// The form the user wrote that a rewrite built this one from, `None`
+    /// for a form the user wrote. A syntax error about this form names
+    /// that one.
+    origin: Option<Rc<Site>>,
+}
+
+impl Site {
+    /// The form the user wrote that this one stands for.
+    fn written(&self) -> Rc<Site> {
+        self.origin.clone().unwrap_or_else(|| Rc::new(self.clone()))
+    }
+
+    /// The form a syntax error about this one names.
+    fn reported(&self) -> &Site {
+        self.origin.as_deref().unwrap_or(self)
+    }
+
+    /// The origin of what this form expands to in one step: the form the
+    /// user wrote for a derived form's rewrite, and none for a macro use's
+    /// expansion.
+    fn expansion_origin(&self) -> Option<Rc<Site>> {
+        self.head.core().map(|_| self.written())
+    }
+}
+
+/// The variables and the macros of one open clause, or of one scope that
+/// shares the frame of the clause it is in.
+struct Scope {
+    /// The lambda whose frame holds its variables.
+    lambda: LambdaId,
+    /// The frame slot of its first variable: past those of the scopes open
+    /// around it in the same frame.
+    base: u32,
+    /// The parameters, then the variables the body defines, in slot order.
+    names: Vec<Identifier>,
+    /// The variables the body defines, for a scope that shares its frame,
+    /// and `None` for a clause, whose [`ClauseAst::defined`] lists them.
+    shared: Option<Vec<BindingId>>,
+    /// The keywords the scope binds, each with the form that binds it.
+    keywords: Vec<(Identifier, Site)>,
+    /// The index among the body's variable definitions of the one whose
+    /// init is being expanded, or their count once the body's expressions
+    /// are. `None` while the body is scanned.
+    init: Option<usize>,
+}
+
+/// A form of a body, under the span and the origin of the innermost form
+/// around it: the clause's own, or those of the `begin` that splices it.
+struct BodyForm {
+    element: Element,
+    span: Option<Span>,
+    origin: Option<Rc<Site>>,
+}
+
+/// What a body's scan found so far that its definitions are checked
+/// against.
+#[derive(Default)]
+struct Group {
+    /// The keyword of every form the scan consumed. R7RS §5.4: "it is an
+    /// error for an internal definition to define an identifier whose
+    /// binding has to be known in order to determine the boundary between
+    /// the internal definitions and the expressions of the body it belongs
+    /// to."
+    used: FxHashSet<Identifier>,
+    /// Every identifier the body defines.
+    defined: FxHashSet<Identifier>,
+}
+
+/// A list form's node, less its children.
+enum Shape {
+    If {
+        alternate: bool,
+    },
+    /// The assignment of `target`, which `variable` names.
+    Set {
+        target: VarRef,
+        variable: Identifier,
+    },
+    Define(VarRef),
+    Lambda(LambdaId),
+    Begin(usize),
+    /// The operand count.
+    Call(usize),
+}
+
+/// The spans of the forms the reader read.
+struct Spans<'a> {
+    table: &'a SpanTable,
+    /// The name of the source the reader read.
+    source: &'a Rc<str>,
+    /// The spans of the forms the reader read from the files an `include`
+    /// brought in.
+    included: FxHashMap<HeapRef, Span>,
+    /// For each source an `include` read, the source the `include` is in.
+    includers: FxHashMap<SourceRead, Rc<str>>,
+}
+
+impl Spans<'_> {
+    /// The span of the list form `form`: its own when the reader read it,
+    /// from the source or from an included file, else `enclosing`, the
+    /// innermost enclosing form's. The one place a form's span is looked
+    /// up.
+    fn get(&self, form: &Stx, enclosing: Option<Span>) -> Option<Span> {
+        let Stx::Datum(datum) = form else {
+            return enclosing;
+        };
+        self.table
+            .get(*datum)
+            .map(|range| Span {
+                source: Rc::clone(self.source),
+                range,
+            })
+            .or_else(|| self.included.get(&HeapRef::of(*datum)?).cloned())
+            .or(enclosing)
+    }
+}
+
+struct Expander<'a> {
+    heap: &'a mut Heap,
+    spans: Spans<'a>,
+    globals: &'a mut Globals,
+    /// Mutable for the reader that reads an included file.
+    symbols: &'a mut SymbolTable,
+    /// Finds the files of an `include`.
+    resolver: Option<&'a IncludeResolver>,
+    nodes: Vec<Node>,
+    tasks: Vec<Task>,
+    results: Vec<NodeId>,
+    /// The open path.
+    path: FxHashSet<HeapRef>,
+    lambdas: Vec<Lambda>,
+    bindings: Vec<Binding>,
+    /// The open scopes, innermost last: one per open clause, and one per
+    /// open scope that shares a clause's frame.
+    scopes: Vec<Scope>,
+    /// For each identifier an open scope binds, the index in `scopes` of
+    /// each such scope with its binding of the identifier, innermost last;
+    /// a body's definition comes after the parameter or the keyword it
+    /// shadows. An identifier no open scope binds has no entry or an empty
+    /// one.
+    shadows: FxHashMap<Identifier, Vec<(usize, LocalBinding)>>,
+    captures: FxHashMap<(LambdaId, BindingId), u32>,
+    /// The keywords of the open core forms, innermost last.
+    open_keywords: Vec<Identifier>,
+    /// The keyword the open definition rebinds, with that definition.
+    defining: Option<(Identifier, Site)>,
+    /// The names a top-level definition earlier in the form defines, each
+    /// a variable for the rest of the form.
+    rebound: FxHashSet<Symbol>,
+    /// The nodes that read or assign an inserted identifier as a top-level
+    /// variable, each with that identifier, by each inserted identifier on
+    /// the way to that variable, so a later definition in the form that
+    /// binds one of those identifiers itself retargets them.
+    forward: FxHashMap<Identifier, Vec<(NodeId, Identifier)>>,
+}
+
+impl<'a> Expander<'a> {
+    fn new(
+        heap: &'a mut Heap,
+        spans: &'a SpanTable,
+        source: &'a Rc<str>,
+        globals: &'a mut Globals,
+        symbols: &'a mut SymbolTable,
+        resolver: Option<&'a IncludeResolver>,
+    ) -> Self {
+        Self {
+            heap,
+            spans: Spans {
+                table: spans,
+                source,
+                included: FxHashMap::default(),
+                includers: FxHashMap::default(),
+            },
+            globals,
+            symbols,
+            resolver,
+            nodes: Vec::new(),
+            tasks: Vec::new(),
+            results: Vec::new(),
+            path: FxHashSet::default(),
+            lambdas: vec![Lambda::default()],
+            bindings: Vec::new(),
+            scopes: Vec::new(),
+            shadows: FxHashMap::default(),
+            captures: FxHashMap::default(),
+            open_keywords: Vec::new(),
+            defining: None,
+            rebound: FxHashSet::default(),
+            forward: FxHashMap::default(),
+        }
+    }
+
+    /// Expands `form`, a top-level form.
+    fn run(mut self, form: Stx) -> Result<Ast, Error> {
+        self.lambdas[LambdaId::TOP_LEVEL.0 as usize]
+            .clauses
+            .push(ClauseAst {
+                arity: Arity::Exactly(0),
+                parameters: Vec::new(),
+                defined: Vec::new(),
+                high_water: 0,
+                body: Vec::new(),
+            });
+        self.tasks.push(Task::Form {
+            stx: form,
+            span: None,
+            definitions: true,
+            holder: None,
+            origin: None,
+        });
+        while let Some(task) = self.tasks.pop() {
+            match task {
+                Task::Form {
+                    stx,
+                    span,
+                    definitions,
+                    holder,
+                    origin,
+                } => {
+                    if let Some(holder) = holder {
+                        self.path.insert(holder.into());
+                    }
+                    self.form(stx, span, definitions, origin)?;
+                }
+                Task::Build { span, shape } => self.build(span, shape),
+                Task::Clause {
+                    site,
+                    lambda,
+                    clause,
+                } => self.case_clause(site, lambda, clause)?,
+                Task::EndClause { results } => self.end_clause(results),
+                Task::Scope {
+                    site,
+                    operator,
+                    operands,
+                } => self.scope(&site, operator, operands)?,
+                Task::EndScope {
+                    span,
+                    results,
+                    operands,
+                    parameters,
+                } => self.end_scope(span, results, operands, parameters),
+                Task::Leave { form, keyword } => self.leave(&form, keyword),
+            }
+        }
+        let body = self.pop();
+        debug_assert!(self.results.is_empty(), "the form leaves one node");
+        self.lambdas[LambdaId::TOP_LEVEL.0 as usize].clauses[0].body = vec![body];
+        Ok(Ast {
+            nodes: self.nodes,
+            lambdas: self.lambdas,
+            bindings: self.bindings,
+            captures: self.captures,
+        })
+    }
+}
+
+impl Expander<'_> {
+    fn form(
+        &mut self,
+        stx: Stx,
+        span: Option<Span>,
+        definitions: bool,
+        origin: Option<Rc<Site>>,
+    ) -> Result<(), Error> {
+        let kind = match stx {
+            Stx::Datum(Value::Pair(_)) | Stx::List(_) => {
+                return self.list(stx, span, definitions, origin);
+            }
+            // §4.1.1: "An expression consisting of a variable (section 3.1)
+            // is a variable reference."
+            Stx::Identifier(name) => {
+                let target = self.resolve(&name, span.as_ref())?;
+                let node = self.push(NodeKind::Variable(target), span);
+                self.note_forward(&name, target, node);
+                return Ok(());
+            }
+            Stx::Vector(_) => NodeKind::Constant(stx.to_datum(self.heap)),
+            // §4.1.3: "In Scheme, it is an error" to evaluate `()`.
+            Stx::Datum(Value::EmptyList) => {
+                return Err(Error::malformed(
+                    APPLICATION,
+                    Value::EmptyList,
+                    self.at(span.as_ref()),
+                ));
+            }
+            // §4.1.2: "Numerical constants, string constants, character
+            // constants, vector constants, bytevector constants, and boolean
+            // constants evaluate to themselves". The reader reads no
+            // unspecified, end-of-file or procedure datum, and each of them
+            // evaluates to itself too.
+            Stx::Datum(
+                datum @ (Value::Fixnum(_)
+                | Value::Flonum(_)
+                | Value::Char(_)
+                | Value::Bool(_)
+                | Value::String(_)
+                | Value::Bytevector(_)
+                | Value::Vector(_)
+                | Value::Native(_)
+                | Value::Closure(_)
+                | Value::Unspecified
+                | Value::Eof),
+            ) => NodeKind::Constant(datum),
+            Stx::Datum(Value::Symbol(_)) => unreachable!("a form holds a symbol as an identifier"),
+        };
+        self.push(kind, span);
+        Ok(())
+    }
+
+    /// Expands the list form `form`.
+    fn list(
+        &mut self,
+        form: Stx,
+        enclosing: Option<Span>,
+        definitions: bool,
+        origin: Option<Rc<Site>>,
+    ) -> Result<(), Error> {
+        let (site, length) = self.open(form, enclosing, origin)?;
+        if let Some(expanded) = self.step(&site)? {
+            // What the form expands to is expanded under the form's span,
+            // in its place, and before the form leaves the open path, so an
+            // entered form's keyword stays open until then. A macro use or
+            // a form that splices may expand to definitions where it is one.
+            self.tasks.push(Task::Form {
+                stx: expanded,
+                span: site.span.clone(),
+                definitions: definitions && site.head.splices(),
+                holder: None,
+                origin: site.expansion_origin(),
+            });
+            return Ok(());
+        }
+        let operands = length.expect("only a derived form is opened unentered") - 1;
+        let first = site.form.spine(self.heap).nth(1).map(|element| element.stx);
+        match (site.head.core(), operands, first) {
+            // §4.1.2: "(quote ⟨datum⟩) evaluates to ⟨datum⟩."
+            (Some(Core::Quote), 1, Some(quoted)) => {
+                let datum = quoted.to_datum(self.heap);
+                self.push(NodeKind::Constant(datum), site.span);
+            }
+            // §4.1.5: "(if ⟨test⟩ ⟨consequent⟩ ⟨alternate⟩)" and
+            // "(if ⟨test⟩ ⟨consequent⟩)".
+            (Some(Core::If), 2 | 3, _) => {
+                let alternate = operands == 3;
+                self.schedule(&site, Shape::If { alternate }, 1, false);
+            }
+            // §4.1.6: "(set! ⟨variable⟩ ⟨expression⟩)".
+            (Some(Core::Set), 2, Some(Stx::Identifier(name))) => {
+                let target = self.resolve(&name, site.span.as_ref())?;
+                if let VarRef::Local(binding) = target {
+                    self.bindings[binding.0 as usize].assigned = true;
+                }
+                let shape = Shape::Set {
+                    target,
+                    variable: name,
+                };
+                self.schedule(&site, shape, 2, false);
+            }
+            // §5.3.1: "(define ⟨variable⟩ ⟨expression⟩)" at "the outermost
+            // level of a program".
+            (Some(Core::Define), ..) if !definitions => {
+                return Err(self.definition_not_allowed(&site));
+            }
+            (Some(Core::Define), ..) => {
+                let (target, init) = self.define_parts(&site)?;
+                let slot = self.define_target(&target, &site)?;
+                self.schedule_define(&site, VarRef::Global(slot), init);
+            }
+            // §4.1.4: "(lambda ⟨formals⟩ ⟨body⟩)".
+            (Some(Core::Lambda), 2.., _) => {
+                let lambda = self.lambda(&site, false);
+                let clause = site.form.cdr(self.heap).expect("a lambda has formals");
+                self.clause(&site, lambda, &clause)?;
+            }
+            // §4.2.9: "(case-lambda ⟨clause⟩ ...)", where "Each ⟨clause⟩
+            // is of the form (⟨formals⟩ ⟨body⟩)".
+            (Some(Core::CaseLambda), ..) => {
+                let lambda = self.lambda(&site, true);
+                let start = self.tasks.len();
+                let heap = &*self.heap;
+                self.tasks
+                    .extend(site.form.spine(heap).skip(1).map(|clause| Task::Clause {
+                        site: site.clone(),
+                        lambda,
+                        clause,
+                    }));
+                self.tasks[start..].reverse();
+            }
+            // §4.2.3: "(begin ⟨expression or definition⟩...)" where a
+            // definition may appear, "(begin ⟨expression1⟩ ⟨expression2⟩...)"
+            // as an ordinary expression.
+            (Some(Core::Begin), ..) if definitions || operands > 0 => {
+                self.schedule(&site, Shape::Begin(operands), 1, definitions);
+            }
+            // §5.4: "(define-syntax ⟨keyword⟩ ⟨transformer spec⟩)", where
+            // "syntax definitions can appear at the outermost level or nested
+            // within a body".
+            (Some(Core::DefineSyntax), ..) if !definitions => {
+                return Err(self.definition_not_allowed(&site));
+            }
+            (Some(Core::DefineSyntax), ..) => {
+                let (keyword, spec) = self.define_syntax_parts(&site)?;
+                self.define_syntax(&site, keyword, spec)?;
+            }
+            // §4.3.1: "(let-syntax ⟨bindings⟩ ⟨body⟩)" and
+            // "(letrec-syntax ⟨bindings⟩ ⟨body⟩)".
+            (Some(Core::LetSyntax | Core::LetrecSyntax), 2.., Some(bindings)) => {
+                self.let_syntax(&site, &bindings)?;
+            }
+            // §4.3.3: "(syntax-error ⟨message⟩ ⟨args⟩ ...)", where
+            // "⟨message⟩ is a string literal". It "should signal an error as
+            // soon as syntax-error is expanded".
+            (Some(Core::SyntaxError), 1.., Some(Stx::Datum(Value::String(message)))) => {
+                return Err(self.syntax_error(&site, message));
+            }
+            // §4.1.3: "(⟨operator⟩ ⟨operand1⟩...)". §4.1.4: a lambda's
+            // procedure, when called, binds its formals "to fresh locations"
+            // and evaluates its body there, which a scope sharing the frame
+            // does without making the procedure.
+            (None, ..) => match self.direct_lambda(&site, operands) {
+                Some(operator) => {
+                    self.tasks.push(Task::Scope {
+                        site: site.clone(),
+                        operator,
+                        operands,
+                    });
+                    self.queue(&site, 1, false);
+                }
+                None => self.schedule(&site, Shape::Call(operands), 0, false),
+            },
+            _ => return Err(self.malformed(&site)),
+        }
+        Ok(())
+    }
+
+    /// Opens the list form `form`, inside a form whose span is `enclosing`:
+    /// the site it is expanded at, from its span and what its head denotes,
+    /// and its length. The form then joins the open path as
+    /// [`Expander::enter`] has it, unless a rewrite built it. A macro use
+    /// may be an improper list, so it has no length, nor has a form a
+    /// rewrite built. The one way a list form is opened.
+    fn open(
+        &mut self,
+        form: Stx,
+        enclosing: Option<Span>,
+        origin: Option<Rc<Site>>,
+    ) -> Result<(Site, Option<usize>), Error> {
+        let span = self.spans.get(&form, enclosing);
+        let head = form.car(self.heap).expect("a list form has a head");
+        let denoted = head
+            .identifier()
+            .map(|head| (head, self.denote(head, self.scopes.len())));
+        // A derived form a rewrite built is headed by a primitive
+        // identifier, which only a rewrite inserts. It is proper and
+        // acyclic by the rewrites' contract, and its keyword is never a
+        // definition's variable, so it is opened without being entered.
+        let built = denoted.as_ref().is_some_and(|(head, denotation)| {
+            head.is_primitive()
+                && matches!(denotation, Denotation::Core(core) if derived::rewrite(*core).is_some())
+        });
+        let keyword = match denoted {
+            Some((head, denotation)) => self
+                .head(head, denotation)?
+                .map(|kind| (head.clone(), kind)),
+            None => None,
+        };
+        if let Some((head, _)) = &keyword
+            && let Some((defined, definition)) = &self.defining
+            && head == defined
+        {
+            let (defined, definition) = (defined.clone(), definition.clone());
+            return Err(self.keyword_defined_in_use(&defined, &definition));
+        }
+        let (keyword, head) = keyword.unzip();
+        // A list the user wrote is its own origin.
+        let origin = origin.filter(|_| matches!(form, Stx::List(_)));
+        let site = Site {
+            head: head.unwrap_or(Head::Application),
+            form,
+            span,
+            origin,
+        };
+        if built {
+            return Ok((site, None));
+        }
+        match (self.enter(&site.form, keyword), &site.head) {
+            (Some(_), Head::Macro(..)) => Ok((site, None)),
+            (Some(Some(length)), _) => Ok((site, Some(length))),
+            (Some(None) | None, _) => Err(self.malformed(&site)),
+        }
+    }
+
+    /// What a list form headed by `identifier`, which denotes `denotation`,
+    /// is: a core form, a use of a macro, or `None` for an application.
+    /// R7RS §5.4: "Any use of a syntax keyword before its corresponding
+    /// definition is an error", and "it is an error for a definition to
+    /// define an identifier whose binding has to be known in order to
+    /// determine the meaning of the definition itself, or of any preceding
+    /// definition that belongs to the same group of internal definitions".
+    /// So the init of a body's definition may not use a macro the body
+    /// defines after it.
+    fn head(
+        &mut self,
+        identifier: &Identifier,
+        denotation: Denotation,
+    ) -> Result<Option<Head>, Error> {
+        Ok(match denotation {
+            Denotation::Core(core) => Some(Head::Core(core)),
+            Denotation::Keyword {
+                ref transformer,
+                local,
+            } => {
+                if let Some((depth, group_index)) = local
+                    && self.scopes[depth]
+                        .init
+                        .is_some_and(|init| group_index > init)
+                {
+                    return Err(self.defined_after_use(&denotation, depth));
+                }
+                Some(Head::Macro(Rc::clone(transformer), identifier.plain()))
+            }
+            Denotation::Local { .. } | Denotation::Global(_) | Denotation::Hidden(_) => None,
+        })
+    }
+
+    /// What the macro use or the derived form at `site` expands to in one
+    /// step, `None` for a form whose node the expander builds itself.
+    fn step(&mut self, site: &Site) -> Result<Option<Stx>, Error> {
+        match &site.head {
+            Head::Macro(transformer, _) => Rc::clone(transformer).expand(self, site).map(Some),
+            &Head::Core(core) => derived::rewrite(core)
+                .map(|rewrite| rewrite(self, site))
+                .transpose(),
+            Head::Application => Ok(None),
+        }
+    }
+
+    /// Queues the expansion of the elements of the list form at `site`
+    /// from the `first`th on, in order, then the build of its node.
+    fn schedule(&mut self, site: &Site, shape: Shape, first: usize, definitions: bool) {
+        self.tasks.push(Task::Build {
+            span: site.span.clone(),
+            shape,
+        });
+        self.queue(site, first, definitions);
+    }
+
+    /// Queues the expansion of the elements of the list form at `site` from
+    /// the `first`th on, in order.
+    fn queue(&mut self, site: &Site, first: usize, definitions: bool) {
+        let heap = &*self.heap;
+        let start = self.tasks.len();
+        self.tasks
+            .extend(site.form.spine(heap).skip(first).map(|element| Task::Form {
+                stx: element.stx,
+                span: site.span.clone(),
+                definitions,
+                holder: element.holder,
+                origin: site.origin.clone(),
+            }));
+        self.tasks[start..].reverse();
+    }
+
+    /// Queues the expansion of `init`, the init of the definition at `site`,
+    /// then the build of the definition of `target`.
+    fn schedule_define(&mut self, site: &Site, target: VarRef, init: Element) {
+        self.tasks.push(Task::Build {
+            span: site.span.clone(),
+            shape: Shape::Define(target),
+        });
+        self.tasks.push(Task::Form {
+            stx: init.stx,
+            span: site.span.clone(),
+            definitions: false,
+            holder: init.holder,
+            origin: Some(site.written()),
+        });
+    }
+
+    /// Adds a lambda with no clause yet and queues the build of its node,
+    /// for the form at `site`.
+    fn lambda(&mut self, site: &Site, case_lambda: bool) -> LambdaId {
+        let id = LambdaId(index(self.lambdas.len()));
+        let parent = self
+            .scopes
+            .last()
+            .map_or(LambdaId::TOP_LEVEL, |scope| scope.lambda);
+        self.lambdas.push(Lambda {
+            parent: Some(parent),
+            case_lambda,
+            ..Lambda::default()
+        });
+        self.tasks.push(Task::Build {
+            span: site.span.clone(),
+            shape: Shape::Lambda(id),
+        });
+        id
+    }
+
+    /// Expands `clause`, an element of the `case-lambda` at `site`.
+    fn case_clause(&mut self, site: Site, lambda: LambdaId, clause: Element) -> Result<(), Error> {
+        if let Some(holder) = clause.holder {
+            self.path.insert(holder.into());
+        }
+        if !self
+            .enter(&clause.stx, None)
+            .flatten()
+            .is_some_and(|length| length >= 2)
+        {
+            return Err(self.malformed(&site));
+        }
+        self.clause(&site, lambda, &clause.stx)
+    }
+
+    /// Adds a clause to `lambda`, the form at `site`, from `clause`, a list
+    /// of formals and then a body, and scans the body in a scope that binds
+    /// its parameters.
+    fn clause(&mut self, site: &Site, lambda: LambdaId, clause: &Stx) -> Result<(), Error> {
+        let formals = clause.car(self.heap).expect("a clause has formals");
+        let (arity, names) = self.formals(site, &formals)?;
+        self.open_clause(site, lambda, arity, names)?;
+        let body = clause.cdr(self.heap).expect("a clause has a body");
+        let forms = self.body_forms(site, &body);
+        self.body(site, forms)
+    }
+
+    /// Adds a clause to `lambda`, the form at `site`, that takes `arity`
+    /// arguments into the variables `names`, and opens its scope, which
+    /// binds them.
+    fn open_clause(
+        &mut self,
+        site: &Site,
+        lambda: LambdaId,
+        arity: Arity,
+        names: Vec<Identifier>,
+    ) -> Result<(), Error> {
+        self.lambdas[lambda.0 as usize].clauses.push(ClauseAst {
+            arity,
+            parameters: Vec::new(),
+            defined: Vec::new(),
+            high_water: 0,
+            body: Vec::new(),
+        });
+        self.scopes.push(Scope {
+            lambda,
+            base: 0,
+            names: Vec::with_capacity(names.len()),
+            shared: None,
+            keywords: Vec::new(),
+            init: None,
+        });
+        let parameters = self.bind_parameters(site, &names)?;
+        self.lambdas[lambda.0 as usize]
+            .clauses
+            .last_mut()
+            .expect("the clause was just added")
+            .parameters = parameters;
+        self.tasks.push(Task::EndClause {
+            results: self.results.len(),
+        });
+        Ok(())
+    }
+
+    /// Opens a scope that shares the frame of the clause it is in: its
+    /// variables take the slots past those of the scopes open around it in
+    /// that frame, which a sibling scope takes again once it closes.
+    fn open_scope(&mut self) {
+        let (lambda, base) = self
+            .scopes
+            .last()
+            .map_or((LambdaId::TOP_LEVEL, 0), |scope| {
+                (scope.lambda, scope.base + index(scope.names.len()))
+            });
+        self.scopes.push(Scope {
+            lambda,
+            base,
+            names: Vec::new(),
+            shared: Some(Vec::new()),
+            keywords: Vec::new(),
+            init: None,
+        });
+    }
+
+    /// Binds `names`, the formals of the form at `site`, as the parameters
+    /// of the innermost scope, in order.
+    fn bind_parameters(
+        &mut self,
+        site: &Site,
+        names: &[Identifier],
+    ) -> Result<Vec<BindingId>, Error> {
+        let depth = self.scopes.len() - 1;
+        let mut parameters = Vec::with_capacity(names.len());
+        for name in names {
+            // §4.1.4: "It is an error for a ⟨variable⟩ to appear more than
+            // once in ⟨formals⟩."
+            let innermost = self.shadows.get(name).and_then(|bindings| bindings.last());
+            if innermost.is_some_and(|&(scope, _)| scope == depth) {
+                return Err(self.duplicate_variable(name, site));
+            }
+            parameters.push(self.bind_variable(name, false));
+        }
+        Ok(parameters)
+    }
+
+    /// The operator of the application at `site`, which passes `operands`
+    /// arguments, when it is a `lambda` whose proper formals take that many.
+    fn direct_lambda(&self, site: &Site, operands: usize) -> Option<Element> {
+        let heap = &*self.heap;
+        let operator = site.form.spine(heap).next()?;
+        let keyword = operator.stx.car(heap)?;
+        let lambda = self.denote(keyword.identifier()?, self.scopes.len());
+        if lambda != Denotation::Core(Core::Lambda) {
+            return None;
+        }
+        let clause = operator.stx.cdr(heap)?;
+        clause.cdr(heap)?.car(heap)?;
+        let formals = clause
+            .car(heap)?
+            .proper_list_of(heap, |formal| formal.identifier().map(|_| ()))?;
+        (formals.len() == operands).then_some(operator)
+    }
+
+    /// Expands the body of `operator`, the `lambda` the application at
+    /// `site` applies to its `operands`, in a scope that shares the frame
+    /// it is in and binds its formals to their values.
+    fn scope(&mut self, site: &Site, operator: Element, operands: usize) -> Result<(), Error> {
+        if let Some(holder) = operator.holder {
+            self.path.insert(holder.into());
+        }
+        let (lambda, _) = self.open(operator.stx, site.span.clone(), site.origin.clone())?;
+        debug_assert!(
+            matches!(lambda.head, Head::Core(Core::Lambda)),
+            "an application's operands do not rebind `lambda`"
+        );
+        let clause = lambda.form.cdr(self.heap).expect("a lambda has formals");
+        let formals = clause.car(self.heap).expect("a lambda has formals");
+        let (_, names) = self.formals(&lambda, &formals)?;
+        self.open_scope();
+        let parameters = self.bind_parameters(&lambda, &names)?;
+        self.tasks.push(Task::EndScope {
+            span: site.span.clone(),
+            results: self.results.len(),
+            operands,
+            parameters,
+        });
+        let body = clause.cdr(self.heap).expect("a lambda has a body");
+        let forms = self.body_forms(&lambda, &body);
+        self.body(&lambda, forms)
+    }
+
+    /// The forms of `body`, the body of the form at `site`.
+    fn body_forms(&self, site: &Site, body: &Stx) -> VecDeque<BodyForm> {
+        body.spine(self.heap)
+            .map(|element| BodyForm {
+                element,
+                span: site.span.clone(),
+                origin: site.origin.clone(),
+            })
+            .collect()
+    }
+
+    /// Expands the `let-syntax` or `letrec-syntax` at `site`, whose
+    /// bindings are `bindings`, in a scope that shares the frame it is in
+    /// and binds the keywords, so its body is a body of its own in the
+    /// form's tail position. R7RS §4.3.1: "⟨Bindings⟩ has
+    /// the form ((⟨keyword⟩ ⟨transformer spec⟩) ...)", and "It is an error
+    /// for a ⟨keyword⟩ to appear more than once in the list of keywords
+    /// being bound". In `let-syntax` "Each binding of a ⟨keyword⟩ has
+    /// ⟨body⟩ as its region", so the specs are where the form is, and in
+    /// `letrec-syntax` "Each binding of a ⟨keyword⟩ has the ⟨transformer
+    /// spec⟩s as well as the ⟨body⟩ within its region", so they are in the
+    /// form's own scope. §5.3.2 counts the body of both among the bodies
+    /// whose definitions are local to it.
+    fn let_syntax(&mut self, site: &Site, bindings: &Stx) -> Result<(), Error> {
+        let bindings = derived::distinct_bindings(self, site, bindings)?;
+        let recursive = matches!(site.head, Head::Core(Core::LetrecSyntax));
+        if recursive {
+            self.open_scope();
+        }
+        let mut transformers = Vec::with_capacity(bindings.len());
+        for (keyword, spec) in bindings {
+            transformers.push((keyword, Rc::new(self.transformer(site, spec)?)));
+        }
+        if !recursive {
+            self.open_scope();
+        }
+        for (keyword, transformer) in transformers {
+            self.bind_keyword(keyword, transformer, 0, site);
+        }
+        self.tasks.push(Task::EndScope {
+            span: site.span.clone(),
+            results: self.results.len(),
+            operands: 0,
+            parameters: Vec::new(),
+        });
+        let body = site
+            .form
+            .cdr(self.heap)
+            .and_then(|operands| operands.cdr(self.heap))
+            .expect("the form has a body");
+        let forms = self.body_forms(site, &body);
+        self.body(site, forms)
+    }
+
+    /// Binds `keyword` to `transformer` in the innermost scope, for the
+    /// form at `site`, after `group_index` of its body's variable
+    /// definitions.
+    fn bind_keyword(
+        &mut self,
+        keyword: Identifier,
+        transformer: Rc<Macro>,
+        group_index: usize,
+        site: &Site,
+    ) {
+        let depth = self.scopes.len() - 1;
+        self.shadows.entry(keyword.clone()).or_default().push((
+            depth,
+            LocalBinding::Keyword {
+                transformer,
+                group_index,
+            },
+        ));
+        self.scopes[depth].keywords.push((keyword, site.clone()));
+    }
+
+    /// Scans `forms`, the body of the lambda, `let-syntax` or
+    /// `letrec-syntax` at `site`, whose scope is the innermost: its leading
+    /// definitions bind variables and macros of that scope, and the
+    /// expansion of the variables' inits, then of the expressions after
+    /// them, is queued. R7RS §4.1.4: a body that "contains definitions,
+    /// represents a letrec* form". §5.3.2: "Note that such a body might not
+    /// be apparent until after expansion of other syntax", and "the region
+    /// of the binding is the entire ⟨body⟩", so every definition is bound
+    /// before any init or expression is expanded.
+    fn body(&mut self, site: &Site, mut forms: VecDeque<BodyForm>) -> Result<(), Error> {
+        // Each variable definition's variable, its init and the definition.
+        let mut definitions: Vec<(BindingId, Element, Site)> = Vec::new();
+        let mut group = Group::default();
+        while let Some(keyword) = forms.front().and_then(|form| self.definition_keyword(form)) {
+            let form = forms.pop_front().expect("the scan read the front form");
+            if let Some(holder) = form.element.holder {
+                self.path.insert(holder.into());
+            }
+            let (definition, _) = self.open(form.element.stx, form.span, form.origin)?;
+            group.used.insert(keyword);
+            match &definition.head {
+                // What a macro use, `include`, `include-ci` or `cond-expand`
+                // expands to, which may be definitions, takes its place in
+                // the body.
+                head if head.splices() => {
+                    let expanded = self
+                        .step(&definition)?
+                        .expect("a form that splices expands");
+                    forms.push_front(BodyForm {
+                        element: Element {
+                            stx: expanded,
+                            holder: None,
+                        },
+                        span: definition.span.clone(),
+                        origin: definition.expansion_origin(),
+                    });
+                }
+                // §5.3.2: "(begin ⟨definition1⟩ ...) is equivalent to the
+                // sequence of definitions that form the body of the begin".
+                Head::Core(Core::Begin) => {
+                    let spliced: Vec<Element> = definition.form.spine(self.heap).skip(1).collect();
+                    for element in spliced.into_iter().rev() {
+                        forms.push_front(BodyForm {
+                            element,
+                            span: definition.span.clone(),
+                            origin: definition.origin.clone(),
+                        });
+                    }
+                }
+                Head::Core(Core::Define) => {
+                    let (variable, init) = self.define_parts(&definition)?;
+                    self.admit(&mut group, &variable, &definition)?;
+                    let binding = self.define_local(&variable);
+                    definitions.push((binding, init, definition));
+                }
+                // §5.4: syntax definitions "can appear at the outermost
+                // level or nested within a body". A keyword applies to the
+                // forms after its definition.
+                Head::Core(Core::DefineSyntax) => {
+                    let (keyword, spec) = self.define_syntax_parts(&definition)?;
+                    self.admit(&mut group, &keyword, &definition)?;
+                    let transformer = Rc::new(self.transformer(&definition, spec)?);
+                    self.bind_keyword(keyword, transformer, definitions.len(), &definition);
+                }
+                Head::Core(_) | Head::Macro(..) | Head::Application => {
+                    unreachable!("the scan consumes only the forms `definition_keyword` names")
+                }
+            }
+        }
+        self.scopes
+            .last_mut()
+            .expect("a body is in an open scope")
+            .init = Some(0);
+        // §7.1.3: "⟨body⟩ −→ ⟨definition⟩* ⟨sequence⟩", and a sequence
+        // holds at least one expression.
+        if forms.is_empty() {
+            return Err(self.malformed(site));
+        }
+        self.tasks
+            .extend(forms.into_iter().rev().map(|form| Task::Form {
+                stx: form.element.stx,
+                span: form.span,
+                definitions: false,
+                holder: form.element.holder,
+                origin: form.origin,
+            }));
+        for (binding, init, definition) in definitions.into_iter().rev() {
+            self.schedule_define(&definition, VarRef::Local(binding), init);
+        }
+        Ok(())
+    }
+
+    /// Raises unless the body definition at `site`, of a body whose scan
+    /// found `group` so far, may define `identifier`, then counts it among
+    /// the body's definitions. R7RS §5.3.2: "It is an error to define the
+    /// same identifier more than once in the same ⟨body⟩."
+    fn admit(
+        &mut self,
+        group: &mut Group,
+        identifier: &Identifier,
+        site: &Site,
+    ) -> Result<(), Error> {
+        if group.used.contains(identifier) {
+            return Err(self.keyword_defined_in_use(identifier, site));
+        }
+        if !group.defined.insert(identifier.clone()) {
+            return Err(self.duplicate_variable(identifier, site));
+        }
+        Ok(())
+    }
+
+    /// The keyword heading `form` when it is a form the body scan consumes:
+    /// a definition, a `begin`, a macro use, or an `include`, `include-ci`
+    /// or `cond-expand`.
+    fn definition_keyword(&self, form: &BodyForm) -> Option<Identifier> {
+        let head = form.element.stx.car(self.heap)?;
+        let keyword = head.identifier()?;
+        match self.denote(keyword, self.scopes.len()) {
+            Denotation::Core(Core::Define | Core::DefineSyntax | Core::Begin)
+            | Denotation::Keyword { .. } => Some(keyword.clone()),
+            Denotation::Core(core) if core.splices() => Some(keyword.clone()),
+            Denotation::Core(_)
+            | Denotation::Local { .. }
+            | Denotation::Global(_)
+            | Denotation::Hidden(_) => None,
+        }
+    }
+
+    /// Binds `variable`, which a body defines, as a new variable of the
+    /// innermost scope. A parameter or a keyword of the same name is
+    /// shadowed for the whole body. R7RS §5.3.2: "⟨variable⟩ is bound
+    /// rather than assigned, and the region of the binding is the entire
+    /// ⟨body⟩".
+    fn define_local(&mut self, variable: &Identifier) -> BindingId {
+        let binding = self.bind_variable(variable, true);
+        let scope = self.scopes.last_mut().expect("a body is in an open scope");
+        let defined = match &mut scope.shared {
+            Some(defined) => defined,
+            None => {
+                &mut self.lambdas[scope.lambda.0 as usize]
+                    .clauses
+                    .last_mut()
+                    .expect("a body belongs to its clause")
+                    .defined
+            }
+        };
+        defined.push(binding);
+        binding
+    }
+
+    /// Binds `name` in the innermost scope to a new variable of its clause,
+    /// in the scope's next slot of the clause's frame. A `defined` variable
+    /// is a body's definition, which code can reach before it has run and
+    /// which the definition assigns.
+    fn bind_variable(&mut self, name: &Identifier, defined: bool) -> BindingId {
+        let binding = BindingId(index(self.bindings.len()));
+        let depth = self.scopes.len() - 1;
+        let scope = &mut self.scopes[depth];
+        let slot = scope.base + index(scope.names.len());
+        self.bindings.push(Binding {
+            lambda: scope.lambda,
+            slot,
+            name: name.plain(),
+            defined,
+            captured: false,
+            assigned: defined,
+        });
+        scope.names.push(name.clone());
+        let clause = self.lambdas[scope.lambda.0 as usize]
+            .clauses
+            .last_mut()
+            .expect("a scope's variables belong to its clause");
+        clause.high_water = clause.high_water.max(slot + 1);
+        self.shadows
+            .entry(name.clone())
+            .or_default()
+            .push((depth, LocalBinding::Variable(binding)));
+        binding
+    }
+
+    /// The arity and the variables, in slot order, of `formals`, the
+    /// formals of the form at `site`. §4.1.4: "(⟨variable1⟩ ...)",
+    /// "⟨variable⟩" or "(⟨variable1⟩ ... ⟨variablen⟩ . ⟨variablen+1⟩)",
+    /// where the last variable "is bound to a newly allocated list of the
+    /// remaining arguments".
+    fn formals(&mut self, site: &Site, formals: &Stx) -> Result<(Arity, Vec<Identifier>), Error> {
+        let mut spine = formals.spine(self.heap);
+        let names: Option<Vec<Identifier>> = spine
+            .by_ref()
+            .map(|element| element.stx.identifier().cloned())
+            .collect();
+        let parsed = names.and_then(|mut names| {
+            let rest = spine.acyclic_rest()?;
+            if rest.is_empty_list() {
+                return Some((Arity::Exactly(names.len()), names));
+            }
+            let arity = Arity::AtLeast(names.len());
+            names.push(rest.identifier()?.clone());
+            Some((arity, names))
+        });
+        parsed.ok_or_else(|| self.malformed(site))
+    }
+
+    /// Closes the innermost scope, whose body is the nodes above the first
+    /// `results` of the result stack.
+    fn end_clause(&mut self, results: usize) {
+        let scope = self.close_scope();
+        let body = self.results.split_off(results);
+        self.lambdas[scope.lambda.0 as usize]
+            .clauses
+            .last_mut()
+            .expect("a clause's end follows its start")
+            .body = body;
+    }
+
+    /// Closes the innermost scope, one that shares its frame, and builds
+    /// its node at `span`: its body is the nodes above the first `results`
+    /// of the result stack, and the `operands` nodes below them are the
+    /// values of `parameters`.
+    fn end_scope(
+        &mut self,
+        span: Option<Span>,
+        results: usize,
+        operands: usize,
+        parameters: Vec<BindingId>,
+    ) {
+        let scope = self.close_scope();
+        let body = self.results.split_off(results);
+        let inits = self.pop_many(operands);
+        let defined = scope
+            .shared
+            .expect("a scope's end closes a scope that shares its frame");
+        self.push(
+            NodeKind::Scope {
+                parameters,
+                defined,
+                inits,
+                body,
+            },
+            span,
+        );
+    }
+
+    /// Closes the innermost scope: what it binds is out of sight.
+    fn close_scope(&mut self) -> Scope {
+        let scope = self.scopes.pop().expect("a scope's end closes it");
+        let keywords = scope.keywords.iter().map(|(keyword, _)| keyword);
+        for name in scope.names.iter().chain(keywords) {
+            self.shadows
+                .get_mut(name)
+                .expect("an identifier an open scope binds has its bindings")
+                .pop();
+        }
+        scope
+    }
+
+    /// What `identifier` denotes where the first `visible` open scopes are
+    /// the ones in sight: the variable or the macro of the innermost of
+    /// them that binds it, else the top-level meaning of its name. R7RS
+    /// §4.3: "local variable bindings can shadow syntactic bindings". At
+    /// the top level, a name means what the latest definition of it to
+    /// take effect made it: a syntax definition when it is expanded, a
+    /// variable definition when it has run or an earlier part of the form
+    /// defines it. §5.3.1:
+    /// "if ⟨variable⟩ is not bound, or is a syntactic keyword, then the
+    /// definition will bind ⟨variable⟩ to a new location before performing
+    /// the assignment", and §5.4: "the global syntactic environment is
+    /// extended by binding the ⟨keyword⟩ to the specified transformer, but
+    /// previous expansions of any global binding for ⟨keyword⟩ remain
+    /// unchanged". An inserted identifier that no scope in sight binds means
+    /// what a top-level definition bound it to, else what its name means
+    /// where the expansion that inserted it was specified.
+    fn denote(&self, identifier: &Identifier, visible: usize) -> Denotation {
+        let (mut identifier, mut visible) = (identifier, visible);
+        loop {
+            if let Some(bindings) = self.shadows.get(identifier) {
+                // Entries are sorted by scope, so those in sight are a prefix,
+                // and every entry is in sight when the last one is.
+                let in_sight = match bindings.last() {
+                    Some(&(scope, _)) if scope < visible => bindings.len(),
+                    _ => bindings.partition_point(|&(scope, _)| scope < visible),
+                };
+                match bindings[..in_sight].last() {
+                    Some(&(depth, LocalBinding::Variable(binding))) => {
+                        return Denotation::Local { depth, binding };
+                    }
+                    Some((
+                        depth,
+                        LocalBinding::Keyword {
+                            transformer,
+                            group_index,
+                        },
+                    )) => {
+                        return Denotation::Keyword {
+                            transformer: Rc::clone(transformer),
+                            local: Some((*depth, *group_index)),
+                        };
+                    }
+                    None => {}
+                }
+            }
+            match identifier {
+                &Identifier::Symbol(name) => {
+                    if self.rebound.contains(&name) {
+                        return Denotation::Global(name);
+                    }
+                    if let Some(transformer) = self.globals.keyword(name) {
+                        return Denotation::Keyword {
+                            transformer: Rc::clone(transformer),
+                            local: None,
+                        };
+                    }
+                    return match Core::of(name) {
+                        Some(core) if !self.globals.is_bound(name) => Denotation::Core(core),
+                        _ => Denotation::Global(name),
+                    };
+                }
+                Identifier::Alias(alias) => {
+                    match self.globals.hidden(identifier) {
+                        Some(&TopBinding::Variable(slot)) => return Denotation::Hidden(slot),
+                        Some(TopBinding::Keyword(transformer)) => {
+                            return Denotation::Keyword {
+                                transformer: Rc::clone(transformer),
+                                local: None,
+                            };
+                        }
+                        None => {}
+                    }
+                    match past(alias) {
+                        ControlFlow::Continue((name, scopes)) => {
+                            identifier = name;
+                            visible = scopes;
+                        }
+                        ControlFlow::Break(denotation) => return denotation,
+                    }
+                }
+            }
+        }
+    }
+
+    /// Whether `stx` is an identifier that denotes here what `name` denotes
+    /// as a rewrite inserts it, such as the auxiliary syntax `else`. R7RS
+    /// §4.3.2: "An element in the input
+    /// matches a literal identifier if and only if it is an identifier and
+    /// either both its occurrence in the macro expression and its
+    /// occurrence in the macro definition have the same lexical binding, or
+    /// the two identifiers are the same and both have no lexical binding."
+    fn denotes(&self, stx: &Stx, name: Symbol) -> bool {
+        self.denotes_as(stx, &primitive(name))
+    }
+
+    /// What `table` pairs with the name `stx` denotes here, as
+    /// [`Expander::denotes`] matches a name, `None` when it denotes none.
+    fn denoted<T: Copy>(&self, stx: &Stx, table: &[(Symbol, T)]) -> Option<T> {
+        let denotation = self.denote(stx.identifier()?, self.scopes.len());
+        table
+            .iter()
+            .find(|&&(name, _)| denotation == primitive(name))
+            .map(|&(_, value)| value)
+    }
+
+    /// Whether `stx` is an identifier that denotes `denotation` here.
+    fn denotes_as(&self, stx: &Stx, denotation: &Denotation) -> bool {
+        stx.identifier()
+            .is_some_and(|identifier| self.denote(identifier, self.scopes.len()) == *denotation)
+    }
+
+    /// The variable `identifier` names here, in the form at `span`: the
+    /// variable of the innermost open scope that binds it, which becomes a
+    /// capture of every lambda between that scope's lambda and the
+    /// reference, or else the global. A keyword names no variable.
+    fn resolve(&mut self, identifier: &Identifier, span: Option<&Span>) -> Result<VarRef, Error> {
+        let (depth, binding) = match self.denote(identifier, self.scopes.len()) {
+            Denotation::Local { depth, binding } => (depth, binding),
+            Denotation::Global(name) => return Ok(VarRef::Global(self.globals.slot(name))),
+            Denotation::Hidden(slot) => return Ok(VarRef::Global(slot)),
+            Denotation::Core(_) | Denotation::Keyword { .. } => {
+                return Err(Error::keyword_as_variable(
+                    identifier.plain(),
+                    self.at(span),
+                ));
+            }
+        };
+        let own = self.bindings[binding.0 as usize].lambda;
+        // Scopes nest lambdas outward, so the ones in other lambdas are the
+        // innermost, and consecutive scopes of one lambda share its frame.
+        let mut reached = None;
+        for scope in self.scopes[depth + 1..].iter().rev() {
+            if scope.lambda == own {
+                break;
+            }
+            if reached.replace(scope.lambda) == Some(scope.lambda) {
+                continue;
+            }
+            self.bindings[binding.0 as usize].captured = true;
+            // A lambda that already captures the binding has every lambda
+            // between it and the binding's own capturing it too.
+            let Entry::Vacant(entry) = self.captures.entry((scope.lambda, binding)) else {
+                break;
+            };
+            let captures = &mut self.lambdas[scope.lambda.0 as usize].captures;
+            entry.insert(index(captures.len()));
+            captures.push(binding);
+        }
+        Ok(VarRef::Local(binding))
+    }
+
+    /// The variable the `define` at `site` binds and the form whose value
+    /// it binds it to, with the pair that holds that form when the user
+    /// wrote it. §5.3.1: "(define ⟨variable⟩ ⟨expression⟩)", and
+    /// "(define (⟨variable⟩ ⟨formals⟩) ⟨body⟩)" or
+    /// "(define (⟨variable⟩ . ⟨formal⟩) ⟨body⟩)", which bind ⟨variable⟩ to
+    /// "(lambda (⟨formals⟩) ⟨body⟩)" or "(lambda ⟨formal⟩ ⟨body⟩)". That
+    /// lambda's keyword is inserted, so it is the core form whatever binds
+    /// `lambda` at the definition.
+    fn define_parts(&mut self, site: &Site) -> Result<(Identifier, Element), Error> {
+        let heap = &*self.heap;
+        let mut elements = site.form.spine(heap).skip(1);
+        let parts = elements
+            .next()
+            .zip(elements.next())
+            .and_then(|(target, first)| {
+                if let Some(variable) = target.stx.identifier() {
+                    return elements.next().is_none().then(|| (variable.clone(), first));
+                }
+                let variable = target.stx.car(heap)?.identifier()?.clone();
+                let formals = target.stx.cdr(heap)?;
+                let body = site.form.cdr(heap)?.cdr(heap)?;
+                let lambda = Stx::list(
+                    vec![
+                        Stx::Identifier(Identifier::primitive(Symbol::LAMBDA)),
+                        formals,
+                    ],
+                    body,
+                );
+                Some((
+                    variable,
+                    Element {
+                        stx: lambda,
+                        holder: None,
+                    },
+                ))
+            });
+        parts.ok_or_else(|| self.malformed(site))
+    }
+
+    /// The slot the top-level definition at `site` binds `target` to. A
+    /// keyword it rebinds must not head a form in its own value, where the
+    /// keyword still means what it did.
+    fn define_target(&mut self, target: &Identifier, site: &Site) -> Result<GlobalSlot, Error> {
+        if self.rebinds_keyword(target, site)? {
+            self.defining = Some((target.clone(), site.clone()));
+        }
+        Ok(match target {
+            &Identifier::Symbol(name) => self.globals.slot(name),
+            Identifier::Alias(_) => self.hidden_target(target),
+        })
+    }
+
+    /// Whether `target`, which the top-level definition at `site` binds,
+    /// is a keyword. R7RS §5.4: "it is an error for a definition to define
+    /// an identifier whose binding has to be known in order to determine
+    /// the meaning of the definition itself". So a keyword it rebinds must
+    /// not head the definition or a form around it.
+    fn rebinds_keyword(&mut self, target: &Identifier, site: &Site) -> Result<bool, Error> {
+        let denotation = self.denote(target, self.scopes.len());
+        if !matches!(denotation, Denotation::Core(_) | Denotation::Keyword { .. }) {
+            return Ok(false);
+        }
+        if self.open_keywords.contains(target) {
+            return Err(self.keyword_defined_in_use(target, site));
+        }
+        Ok(true)
+    }
+
+    /// The slot a top-level `define` of the inserted identifier `target`
+    /// binds. R7RS §4.3: "If a macro transformer inserts a binding for an
+    /// identifier (variable or keyword), the identifier will in effect be
+    /// renamed throughout its scope to avoid conflicts with other
+    /// identifiers. Note that a global variable definition may or may not
+    /// introduce a binding; see section 5.3." §5.3.1: the definition "has
+    /// essentially the same effect as the assignment expression (set!
+    /// ⟨variable⟩ ⟨expression⟩) if ⟨variable⟩ is bound to a non-syntax
+    /// value. However, if ⟨variable⟩ is not bound, or is a syntactic
+    /// keyword, then the definition will bind ⟨variable⟩ to a new location".
+    /// So it assigns the top-level variable the identifier means where its
+    /// macro was specified, a variable an earlier part of the form defines
+    /// included, and otherwise binds the identifier to a slot of its own,
+    /// which the references to it earlier in the form then read.
+    fn hidden_target(&mut self, target: &Identifier) -> GlobalSlot {
+        if let Some(&TopBinding::Variable(slot)) = self.globals.hidden(target) {
+            return slot;
+        }
+        let Identifier::Alias(alias) = target else {
+            unreachable!("only an inserted identifier is hidden");
+        };
+        let outside = match past(alias) {
+            ControlFlow::Continue((name, scopes)) => self.denote(name, scopes),
+            ControlFlow::Break(denotation) => denotation,
+        };
+        match outside {
+            Denotation::Global(name)
+                if self.globals.is_bound(name) || self.rebound.contains(&name) =>
+            {
+                return self.globals.slot(name);
+            }
+            Denotation::Hidden(slot) => return slot,
+            _ => {}
+        }
+        let slot = self.globals.hidden_slot(target.plain());
+        self.globals
+            .define_hidden(target.clone(), TopBinding::Variable(slot));
+        for (node, written) in self.forward.remove(target).unwrap_or_default() {
+            // An identifier nearer the reference on its chain may already
+            // be bound, and [`Expander::denote`] reaches that one first.
+            let Some(slot) = self.hidden_variable(&written) else {
+                continue;
+            };
+            match &mut self.nodes[node.0 as usize].kind {
+                NodeKind::Variable(variable)
+                | NodeKind::Set {
+                    target: variable, ..
+                } => {
+                    *variable = VarRef::Global(slot);
+                }
+                _ => unreachable!("only a reference or an assignment is retargeted"),
+            }
+        }
+        slot
+    }
+
+    /// The hidden variable the inserted identifier `identifier` names
+    /// through its chain of names: the one the first identifier on it that
+    /// a top-level definition bound is bound to, `None` when that is a
+    /// keyword or no such definition was made.
+    fn hidden_variable(&self, identifier: &Identifier) -> Option<GlobalSlot> {
+        let last = hidden_chain(self.globals, identifier).last()?;
+        match self.globals.hidden(last) {
+            Some(&TopBinding::Variable(slot)) => Some(slot),
+            Some(TopBinding::Keyword(_)) | None => None,
+        }
+    }
+
+    /// Records `node` as reading or assigning `identifier` as `target`,
+    /// when `identifier` is inserted and `target` is a top-level variable:
+    /// under each inserted identifier [`Expander::denote`] passed through to
+    /// reach it, up to the first one a top-level definition bound, since a
+    /// hidden binding of any of them is what the node then means.
+    fn note_forward(&mut self, identifier: &Identifier, target: VarRef, node: NodeId) {
+        if let VarRef::Local(_) = target {
+            return;
+        }
+        for link in hidden_chain(self.globals, identifier) {
+            self.forward
+                .entry(link.clone())
+                .or_default()
+                .push((node, identifier.clone()));
+        }
+    }
+
+    /// Binds `keyword` at the top level to the macro the transformer spec
+    /// of the `define-syntax` at `site` specifies: its name, or, when an
+    /// expansion inserted it, the keyword itself, where only that
+    /// expansion's identifiers reach it. R7RS §5.4: "Like variable
+    /// definitions, syntax definitions can appear at the outermost level or
+    /// nested within a body", and at the outermost level "the global
+    /// syntactic environment is extended by binding the ⟨keyword⟩ to the
+    /// specified transformer".
+    fn define_syntax(&mut self, site: &Site, keyword: Identifier, spec: Stx) -> Result<(), Error> {
+        self.rebinds_keyword(&keyword, site)?;
+        let transformer = Rc::new(self.transformer(site, spec)?);
+        match keyword {
+            Identifier::Symbol(name) => {
+                self.globals.define_keyword(name, transformer);
+                self.rebound.remove(&name);
+            }
+            Identifier::Alias(_) => {
+                self.globals
+                    .define_hidden(keyword, TopBinding::Keyword(transformer));
+            }
+        }
+        self.push(NodeKind::Begin(Vec::new()), site.span.clone());
+        Ok(())
+    }
+
+    /// The keyword the `define-syntax` at `site` binds and its transformer
+    /// spec. R7RS §5.4: "(define-syntax ⟨keyword⟩ ⟨transformer spec⟩)".
+    fn define_syntax_parts(&mut self, site: &Site) -> Result<(Identifier, Stx), Error> {
+        let mut elements = site.form.spine(self.heap).skip(1);
+        let parts = match (elements.next(), elements.next(), elements.next()) {
+            (Some(keyword), Some(spec), None) => keyword
+                .stx
+                .identifier()
+                .map(|keyword| (keyword.clone(), spec.stx)),
+            _ => None,
+        };
+        parts.ok_or_else(|| self.malformed(site))
+    }
+
+    /// The macro `spec`, the transformer spec of the syntax binding at
+    /// `site`, specifies. R7RS §4.3.2: "A ⟨transformer spec⟩ has one of the
+    /// following forms", both `syntax-rules`.
+    fn transformer(&mut self, site: &Site, spec: Stx) -> Result<Macro, Error> {
+        if !matches!(spec, Stx::Datum(Value::Pair(_)) | Stx::List(_)) {
+            return Err(self.malformed(site));
+        }
+        let (spec, _) = self.open(spec, site.span.clone(), None)?;
+        if !matches!(spec.head, Head::Core(Core::SyntaxRules)) {
+            return Err(self.malformed(site));
+        }
+        Macro::compile(self, &spec)
+    }
+
+    /// The error the `syntax-error` at `site`, whose message is `message`,
+    /// raises: its arguments are its irritants, as data.
+    fn syntax_error(&mut self, site: &Site, message: StringHandle) -> Error {
+        let message = self.heap.string(message).to_owned();
+        let arguments: Vec<Stx> = site
+            .form
+            .spine(self.heap)
+            .skip(2)
+            .map(|element| element.stx)
+            .collect();
+        let irritants = arguments
+            .iter()
+            .map(|argument| argument.to_datum(self.heap))
+            .collect();
+        Error::syntax_error(&message, irritants, self.location(site))
+    }
+
+    fn build(&mut self, span: Option<Span>, shape: Shape) {
+        let mut assigned = None;
+        let kind = match shape {
+            Shape::If { alternate } => {
+                let alternate = alternate.then(|| self.pop());
+                let consequent = self.pop();
+                NodeKind::If {
+                    test: self.pop(),
+                    consequent,
+                    alternate,
+                }
+            }
+            Shape::Set { target, variable } => {
+                assigned = Some((variable, target));
+                NodeKind::Set {
+                    target,
+                    value: self.pop(),
+                }
+            }
+            Shape::Define(target) => {
+                let name = match target {
+                    VarRef::Global(slot) => {
+                        let name = self.globals.name(slot);
+                        if let Some((keyword, _)) = self.defining.take() {
+                            debug_assert_eq!(keyword.plain(), name, "definitions do not nest");
+                        }
+                        if !self.globals.is_hidden(slot) {
+                            self.rebound.insert(name);
+                        }
+                        name
+                    }
+                    VarRef::Local(binding) => {
+                        // The init expanded next is the next definition's.
+                        let scope = self.scopes.last_mut().expect("a body is in an open scope");
+                        scope.init = scope.init.map(|init| init + 1);
+                        self.bindings[binding.0 as usize].name
+                    }
+                };
+                let value = self.pop();
+                // A procedure is named by the variable it is defined as.
+                if let NodeKind::Lambda(lambda) = self.nodes[value.0 as usize].kind {
+                    self.lambdas[lambda.0 as usize].name = Some(name);
+                }
+                NodeKind::Define { target, value }
+            }
+            Shape::Lambda(lambda) => NodeKind::Lambda(lambda),
+            Shape::Begin(count) => NodeKind::Begin(self.pop_many(count)),
+            Shape::Call(count) => {
+                let operands = self.pop_many(count);
+                NodeKind::Call {
+                    operator: self.pop(),
+                    operands,
+                }
+            }
+        };
+        let node = self.push(kind, span);
+        if let Some((variable, target)) = assigned {
+            self.note_forward(&variable, target, node);
+        }
+    }
+
+    /// The length of the list `form`, or `Some(None)` when it is improper.
+    /// Its first pair, when the reader read it, then joins the open path
+    /// until the tasks queued after this call have run, and so does its
+    /// keyword when `keyword` names one. `None` when the list is circular
+    /// or its spine meets the open path.
+    fn enter(&mut self, form: &Stx, keyword: Option<Identifier>) -> Option<Option<usize>> {
+        let heap = &*self.heap;
+        let mut spine = form.spine(heap);
+        let mut count = 0;
+        let mut first = None;
+        for element in spine.by_ref() {
+            if let Some(pair) = element.holder {
+                if self.path.contains(&pair.into()) {
+                    return None;
+                }
+                if count == 0 {
+                    first = Some(pair);
+                }
+            }
+            count += 1;
+        }
+        let length = spine.acyclic_rest()?.is_empty_list().then_some(count);
+        if let Some(first) = first {
+            self.path.insert(first.into());
+        }
+        self.open_keywords.extend(keyword.clone());
+        self.tasks.push(Task::Leave {
+            form: form.clone(),
+            keyword,
+        });
+        Some(length)
+    }
+
+    fn leave(&mut self, form: &Stx, keyword: Option<Identifier>) {
+        for element in form.spine(self.heap) {
+            if let Some(pair) = element.holder {
+                self.path.remove(&pair.into());
+            }
+        }
+        if keyword.is_some() {
+            debug_assert!(
+                self.open_keywords.last() == keyword.as_ref(),
+                "forms close in order"
+            );
+            self.open_keywords.pop();
+        }
+    }
+
+    fn push(&mut self, kind: NodeKind, span: Option<Span>) -> NodeId {
+        let id = NodeId(index(self.nodes.len()));
+        self.nodes.push(Node { kind, span });
+        self.results.push(id);
+        id
+    }
+
+    fn pop(&mut self) -> NodeId {
+        self.results
+            .pop()
+            .expect("a built node's children are on the result stack")
+    }
+
+    /// The last `count` nodes of the result stack, in order.
+    fn pop_many(&mut self, count: usize) -> Vec<NodeId> {
+        self.results.split_off(self.results.len() - count)
+    }
+
+    fn at(&self, span: Option<&Span>) -> Location {
+        Location::within(self.spans.source, span)
+    }
+
+    /// Where a syntax error about the form at `site` is.
+    fn location(&self, site: &Site) -> Location {
+        self.at(site.reported().span.as_ref())
+    }
+
+    /// The form a syntax error about the form at `site` names, as data, and
+    /// where it is.
+    fn report(&mut self, site: &Site) -> (Value, Location) {
+        let form = site.reported().form.to_datum(self.heap);
+        (form, self.location(site))
+    }
+
+    /// The error that the definition at `site` rebinds `keyword` while its
+    /// own meaning depends on it.
+    fn keyword_defined_in_use(&mut self, keyword: &Identifier, site: &Site) -> Error {
+        let (form, location) = self.report(site);
+        Error::keyword_defined_in_use(keyword.plain(), form, location)
+    }
+
+    /// The error that the keyword `denotation` names, which the body of the
+    /// scope at `depth` defines, is used before its definition: the
+    /// keyword, with that definition.
+    fn defined_after_use(&mut self, denotation: &Denotation, depth: usize) -> Error {
+        let (keyword, definition) = self.scopes[depth]
+            .keywords
+            .iter()
+            .rev()
+            .find(|(keyword, _)| self.denote(keyword, depth + 1) == *denotation)
+            .cloned()
+            .expect("a scope's keyword is among its keywords");
+        self.keyword_defined_in_use(&keyword, &definition)
+    }
+
+    /// The error that the form at `site` binds `variable` twice.
+    fn duplicate_variable(&mut self, variable: &Identifier, site: &Site) -> Error {
+        let (form, location) = self.report(site);
+        Error::duplicate_variable(variable.plain(), form, location)
+    }
+
+    /// The error that the definition at `site` stands where no definition
+    /// may.
+    fn definition_not_allowed(&mut self, site: &Site) -> Error {
+        let (form, location) = self.report(site);
+        Error::definition_not_allowed(form, location)
+    }
+
+    /// The error that the form at `site` is malformed.
+    fn malformed(&mut self, site: &Site) -> Error {
+        let (form, location) = self.report(site);
+        let keyword = match &site.reported().head {
+            &Head::Core(core) => core.name(),
+            &Head::Macro(_, keyword) => self.symbols.name(keyword),
+            Head::Application => APPLICATION,
+        };
+        Error::malformed(keyword, form, location)
+    }
+}
+
+#[cfg(test)]
+impl Expander<'_> {
+    /// What the derived form or macro use `form` rewrites to in one step.
+    fn expand_once(&mut self, form: Stx) -> Result<Stx, Error> {
+        let (site, _) = self.open(form, None, None)?;
+        let expanded = self.step(&site)?;
+        Ok(expanded.expect("the form is a derived form or a macro use"))
+    }
+}
+
+#[cfg(test)]
+mod tests;

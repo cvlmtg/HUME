@@ -1,0 +1,1027 @@
+//! The derived forms. Each rewrites, in one step, to a form that is either
+//! a core form or a derived form nearer to one, and the expander expands
+//! that form in its place, under the span of the form it rewrote. A
+//! rewrite checks the syntax of what it reads and raises `malformed` with
+//! its keyword when that syntax is broken.
+//!
+//! A rewrite inserts every name it uses as a primitive identifier, which no
+//! local binding of the program shadows: a keyword is the core or derived
+//! form it names, and any other name, such as `cons` or `memv`, is the
+//! top-level variable of that name, whatever the program has defined it
+//! as. A variable a rewrite binds for its own use is a fresh identifier,
+//! which no identifier the program wrote can name.
+//!
+//! A list a rewrite builds under a derived form's keyword is opened without
+//! a walk of its spine, so its tail must be `()`, a list a rewrite built,
+//! or the rest of a spine that the expander or the rewrite already walked
+//! and found proper and acyclic. A rewrite that reads its form one element
+//! at a time, such as `and`, then rewrites each remainder in constant time.
+
+use std::iter;
+
+use rustc_hash::FxHashSet;
+
+use super::core::Core;
+use super::include;
+use super::stx::{self, Element, Identifier, OpenObjects, Stx};
+use super::{Expander, Site};
+use crate::error::Error;
+use crate::heap::{Heap, HeapRef};
+use crate::symbol::Symbol;
+use crate::value::{EqvKey, Value};
+
+/// Rewrites the derived form at `site` one step.
+pub(super) type Rewrite = fn(&mut Expander<'_>, &Site) -> Result<Stx, Error>;
+
+/// The rewrite of the derived form `core`, `None` for a form whose node
+/// the expander builds itself.
+pub(super) fn rewrite(core: Core) -> Option<Rewrite> {
+    match core {
+        Core::Let => Some(let_),
+        Core::LetStar => Some(let_star),
+        Core::Letrec => Some(letrec),
+        Core::LetrecStar => Some(letrec_star),
+        Core::And => Some(and),
+        Core::Or => Some(or),
+        Core::When => Some(when),
+        Core::Unless => Some(unless),
+        Core::Cond => Some(cond),
+        Core::Case => Some(case),
+        Core::Do => Some(do_),
+        Core::Quasiquote => Some(quasiquote),
+        Core::CondExpand => Some(include::cond_expand),
+        Core::Include => Some(include::include),
+        Core::IncludeCi => Some(include::include_ci),
+        Core::Quote
+        | Core::If
+        | Core::Define
+        | Core::Set
+        | Core::Begin
+        | Core::Lambda
+        | Core::CaseLambda
+        | Core::DefineSyntax
+        | Core::SyntaxRules
+        | Core::SyntaxError
+        | Core::LetSyntax
+        | Core::LetrecSyntax => None,
+    }
+}
+
+/// R7RS §4.2.2: "(let ⟨bindings⟩ ⟨body⟩)" is
+/// `((lambda (⟨variable⟩ ...) ⟨body⟩) ⟨init⟩ ...)`, so the inits are
+/// evaluated left to right, as a call's operands are. §4.2.4: named let
+/// "(let ⟨variable⟩ ⟨bindings⟩ ⟨body⟩)" binds ⟨variable⟩ "within ⟨body⟩ to a
+/// procedure whose formal arguments are the bound variables and whose body
+/// is ⟨body⟩", which is
+/// `((let () (define ⟨variable⟩ (lambda (⟨variable⟩ ...) ⟨body⟩)) ⟨variable⟩) ⟨init⟩ ...)`:
+/// the inits are outside its region.
+fn let_(expander: &mut Expander<'_>, site: &Site) -> Result<Stx, Error> {
+    let heap = &*expander.heap;
+    let operands = operands(heap, site);
+    let (tag, rest) = match operands.car(heap) {
+        Some(Stx::Identifier(tag)) => (Some(tag), operands.cdr(heap)),
+        _ => (None, Some(operands)),
+    };
+    let parts = rest.and_then(|rest| bindings_and_body(heap, &rest));
+    let Some((bindings, body)) = parts else {
+        return Err(expander.malformed(site));
+    };
+    let bindings = distinct_bindings(expander, site, &bindings)?;
+    let (variables, inits): (Vec<Identifier>, Vec<Stx>) = bindings.into_iter().unzip();
+    let formals = list(variables.into_iter().map(Stx::Identifier).collect());
+    let procedure = Stx::list(vec![keyword(Symbol::LAMBDA), formals], body);
+    let operator = match tag {
+        None => procedure,
+        Some(tag) => list(vec![
+            keyword(Symbol::LET),
+            Stx::of(Value::EmptyList),
+            list(vec![
+                keyword(Symbol::DEFINE),
+                Stx::Identifier(tag.clone()),
+                procedure,
+            ]),
+            Stx::Identifier(tag),
+        ]),
+    };
+    Ok(list(iter::once(operator).chain(inits).collect()))
+}
+
+/// R7RS §4.2.2: "(let* ⟨bindings⟩ ⟨body⟩)", whose "bindings are performed
+/// sequentially from left to right", and "The ⟨variable⟩s need not be
+/// distinct". So `(let* () ⟨body⟩)` is `(let () ⟨body⟩)`, and
+/// `(let* (⟨binding1⟩ ... ⟨bindingn⟩) ⟨body⟩)` is
+/// `(let (⟨binding1⟩) ... (let (⟨bindingn⟩) ⟨body⟩))`. The last `let` takes
+/// the ⟨body⟩ as its own, since a definition there shadows a variable of the
+/// same name for the whole ⟨body⟩, as it would in an inner `(let () ⟨body⟩)`.
+fn let_star(expander: &mut Expander<'_>, site: &Site) -> Result<Stx, Error> {
+    let heap = &*expander.heap;
+    let parts = bindings_and_body(heap, &operands(heap, site)).and_then(|(list, body)| {
+        let bindings = list.proper_list_of(heap, |stx| binding(heap, &stx).map(|_| stx))?;
+        Some((bindings, body))
+    });
+    let Some((mut bindings, body)) = parts else {
+        return Err(expander.malformed(site));
+    };
+    let Some(last) = bindings.pop() else {
+        return Ok(Stx::list(
+            vec![keyword(Symbol::LET), Stx::of(Value::EmptyList)],
+            body,
+        ));
+    };
+    let innermost = Stx::list(vec![keyword(Symbol::LET), list(vec![last])], body);
+    Ok(bindings
+        .into_iter()
+        .rev()
+        .fold(innermost, |inner, binding| {
+            list(vec![keyword(Symbol::LET), list(vec![binding]), inner])
+        }))
+}
+
+/// R7RS §4.2.2: "(letrec ⟨bindings⟩ ⟨body⟩)": "the ⟨init⟩s are evaluated
+/// in the resulting environment ..., each ⟨variable⟩ is assigned to the
+/// result of the corresponding ⟨init⟩", and "if it is not possible to
+/// evaluate each ⟨init⟩ without assigning or referring to the value of any
+/// ⟨variable⟩, it is an error". So `(letrec ((⟨variable⟩ ⟨init⟩) ...) ⟨body⟩)`
+/// is `(letrec* ((t ⟨init⟩) ... (⟨variable⟩ t) ...) ⟨body⟩)` with a fresh
+/// `t` per variable: every init runs, left to right, before any variable
+/// is assigned, so an init that reaches a variable finds it unassigned.
+fn letrec(expander: &mut Expander<'_>, site: &Site) -> Result<Stx, Error> {
+    let (bindings, body) = letrec_parts(expander, site)?;
+    let temporaries: Vec<Identifier> = bindings
+        .iter()
+        .map(|(variable, _)| fresh(expander, variable.clone()))
+        .collect();
+    let inits = bindings
+        .iter()
+        .zip(&temporaries)
+        .map(|((_, init), temporary)| list(vec![Stx::Identifier(temporary.clone()), init.clone()]));
+    let assignments = bindings
+        .iter()
+        .zip(&temporaries)
+        .map(|((variable, _), temporary)| {
+            list(vec![
+                Stx::Identifier(variable.clone()),
+                Stx::Identifier(temporary.clone()),
+            ])
+        });
+    Ok(Stx::list(
+        vec![
+            keyword(Symbol::LETREC_STAR),
+            list(inits.chain(assignments).collect()),
+        ],
+        body,
+    ))
+}
+
+/// R7RS §4.2.2: "(letrec* ⟨bindings⟩ ⟨body⟩)": "each ⟨variable⟩ is assigned
+/// in left-to-right order to the result of evaluating the corresponding
+/// ⟨init⟩", which is what a body's definitions do, so it is
+/// `((lambda () (define ⟨variable⟩ ⟨init⟩) ... ((lambda () ⟨body⟩))))`. The
+/// ⟨body⟩ is a body of its own, "a sequence of zero or more definitions
+/// followed by one or more expressions", whose definitions bind in a scope
+/// inside the variables'.
+fn letrec_star(expander: &mut Expander<'_>, site: &Site) -> Result<Stx, Error> {
+    let (bindings, body) = letrec_parts(expander, site)?;
+    let definitions = bindings.into_iter().map(|(variable, init)| {
+        list(vec![
+            keyword(Symbol::DEFINE),
+            Stx::Identifier(variable),
+            init,
+        ])
+    });
+    let inner = Stx::list(
+        vec![keyword(Symbol::LAMBDA), Stx::of(Value::EmptyList)],
+        body,
+    );
+    let outer = [keyword(Symbol::LAMBDA), Stx::of(Value::EmptyList)]
+        .into_iter()
+        .chain(definitions)
+        .chain(iter::once(list(vec![inner])))
+        .collect();
+    Ok(list(vec![list(outer)]))
+}
+
+/// R7RS §4.2.1: "(and ⟨test1⟩ ...)": "If there are no expressions, then #t
+/// is returned", and otherwise "if any expression evaluates to #f ..., then
+/// #f is returned. Any remaining expressions are not evaluated." So
+/// `(and ⟨test⟩)` is ⟨test⟩, and `(and ⟨test⟩ . ⟨rest⟩)` is
+/// `(if ⟨test⟩ (and . ⟨rest⟩) #f)`.
+fn and(expander: &mut Expander<'_>, site: &Site) -> Result<Stx, Error> {
+    let heap = &*expander.heap;
+    let Some((test, rest)) = first_and_rest(heap, site) else {
+        return Ok(Stx::of(Value::Bool(true)));
+    };
+    if rest.is_empty_list() {
+        return Ok(test);
+    }
+    Ok(list(vec![
+        keyword(Symbol::IF),
+        test,
+        Stx::list(vec![keyword(Symbol::AND)], rest),
+        Stx::of(Value::Bool(false)),
+    ]))
+}
+
+/// R7RS §4.2.1: "(or ⟨test1⟩ ...)": "the value of the first expression that
+/// evaluates to a true value ... is returned. Any remaining expressions are
+/// not evaluated. If all expressions evaluate to #f or if there are no
+/// expressions, then #f is returned." So `(or ⟨test⟩)` is ⟨test⟩, and
+/// `(or ⟨test⟩ . ⟨rest⟩)` is `((lambda (x) (if x x (or . ⟨rest⟩))) ⟨test⟩)`
+/// with a fresh `x`, which evaluates ⟨test⟩ once.
+fn or(expander: &mut Expander<'_>, site: &Site) -> Result<Stx, Error> {
+    let heap = &*expander.heap;
+    let Some((test, rest)) = first_and_rest(heap, site) else {
+        return Ok(Stx::of(Value::Bool(false)));
+    };
+    if rest.is_empty_list() {
+        return Ok(test);
+    }
+    Ok(bind_fresh(expander, Symbol::OR, test, |value| {
+        list(vec![
+            keyword(Symbol::IF),
+            value.clone(),
+            value.clone(),
+            Stx::list(vec![keyword(Symbol::OR)], rest),
+        ])
+    }))
+}
+
+/// R7RS §4.2.1: "(when ⟨test⟩ ⟨expression1⟩ ⟨expression2⟩ ...)": "if it
+/// evaluates to a true value, the expressions are evaluated in order. The
+/// result of the when expression is unspecified." So it is
+/// `(if ⟨test⟩ (begin ⟨expression1⟩ ⟨expression2⟩ ...))`.
+fn when(expander: &mut Expander<'_>, site: &Site) -> Result<Stx, Error> {
+    let heap = &*expander.heap;
+    let Some((test, body)) = first_and_rest(heap, site).filter(|(_, body)| !body.is_empty_list())
+    else {
+        return Err(expander.malformed(site));
+    };
+    Ok(list(vec![keyword(Symbol::IF), test, sequence(body)]))
+}
+
+/// R7RS §4.2.1: "(unless ⟨test⟩ ⟨expression1⟩ ⟨expression2⟩ ...)": "if it
+/// evaluates to #f, the expressions are evaluated in order. The result of
+/// the unless expression is unspecified." So it is
+/// `(if ⟨test⟩ (if #f #f) (begin ⟨expression1⟩ ⟨expression2⟩ ...))`.
+fn unless(expander: &mut Expander<'_>, site: &Site) -> Result<Stx, Error> {
+    let heap = &*expander.heap;
+    let Some((test, body)) = first_and_rest(heap, site).filter(|(_, body)| !body.is_empty_list())
+    else {
+        return Err(expander.malformed(site));
+    };
+    Ok(list(vec![
+        keyword(Symbol::IF),
+        test,
+        unspecified(),
+        sequence(body),
+    ]))
+}
+
+/// R7RS §4.2.1: "(cond ⟨clause1⟩ ⟨clause2⟩ ...)", where a clause is
+/// "(⟨test⟩ ⟨expression1⟩ ...)" or "(⟨test⟩ => ⟨expression⟩)", and "The
+/// last ⟨clause⟩ can be an “else clause,” which has the form
+/// (else ⟨expression1⟩ ⟨expression2⟩ ...)". The first clause whose test is
+/// true is chosen. "If the selected ⟨clause⟩ contains only the ⟨test⟩ and
+/// no ⟨expression⟩s, then the value of the ⟨test⟩ is returned", a `=>`
+/// clause's procedure "is then called on the value of the ⟨test⟩", and "If
+/// all ⟨test⟩s evaluate to #f, and there is no else clause, then the result
+/// of the conditional expression is unspecified". So `(cond)` is
+/// `(if #f #f)`, `(cond (else ⟨expression⟩ ...))` is
+/// `(begin ⟨expression⟩ ...)`, and for the first clause and the ⟨rest⟩:
+/// `(cond (⟨test⟩) . ⟨rest⟩)` is `(or ⟨test⟩ (cond . ⟨rest⟩))`,
+/// `(cond (⟨test⟩ => ⟨receiver⟩) . ⟨rest⟩)` is
+/// `((lambda (x) (if x (⟨receiver⟩ x) (cond . ⟨rest⟩))) ⟨test⟩)` with a
+/// fresh `x`, and `(cond (⟨test⟩ ⟨expression⟩ ...) . ⟨rest⟩)` is
+/// `(if ⟨test⟩ (begin ⟨expression⟩ ...) (cond . ⟨rest⟩))`. §3.5: when the
+/// `cond` is in a tail context, "the (implied) call to the procedure that
+/// results from the evaluation of ⟨expression2⟩ is in a tail context".
+fn cond(expander: &mut Expander<'_>, site: &Site) -> Result<Stx, Error> {
+    let heap = &*expander.heap;
+    let Some((clause, rest)) = first_and_rest(heap, site) else {
+        return Ok(unspecified());
+    };
+    let Some((test, consequent)) = clause_parts(expander, &clause) else {
+        return Err(expander.malformed(site));
+    };
+    if expander.denotes(&test, Symbol::ELSE) {
+        return match consequent {
+            Consequent::Sequence(body) if rest.is_empty_list() && !body.is_empty_list() => {
+                Ok(sequence(body))
+            }
+            Consequent::Sequence(_) | Consequent::Receiver(_) => Err(expander.malformed(site)),
+        };
+    }
+    let next = Stx::list(vec![keyword(Symbol::COND)], rest);
+    Ok(match consequent {
+        Consequent::Sequence(body) if body.is_empty_list() => {
+            list(vec![keyword(Symbol::OR), test, next])
+        }
+        Consequent::Sequence(body) => list(vec![keyword(Symbol::IF), test, sequence(body), next]),
+        Consequent::Receiver(receiver) => bind_fresh(expander, Symbol::ARROW, test, |value| {
+            list(vec![
+                keyword(Symbol::IF),
+                value.clone(),
+                list(vec![receiver, value.clone()]),
+                next,
+            ])
+        }),
+    })
+}
+
+/// R7RS §4.2.1: "(case ⟨key⟩ ⟨clause1⟩ ⟨clause2⟩ ...)": "⟨Key⟩ is evaluated
+/// and its result is compared against each ⟨datum⟩. If the result of
+/// evaluating ⟨key⟩ is the same (in the sense of eqv?; see section 6.1) to
+/// a ⟨datum⟩, then the expressions in the corresponding ⟨clause⟩ are
+/// evaluated", a `=>` clause's procedure "is then called on the value of
+/// the ⟨key⟩", and with no match and no else clause "the result of the
+/// case expression is unspecified". So it is
+/// `((lambda (x) ⟨dispatch⟩) ⟨key⟩)` with a fresh `x`, where a clause
+/// `((⟨datum⟩ ...) ⟨expression⟩ ...)` is
+/// `(if (memv x '(⟨datum⟩ ...)) (begin ⟨expression⟩ ...) ⟨next⟩)`, ⟨next⟩
+/// being the dispatch of the clauses after it, a `=>` clause calls
+/// `(⟨receiver⟩ x)` instead, an else clause is its consequent alone, and no
+/// clause left is `(if #f #f)`. `memv` is the top-level procedure of that
+/// name. §3.5: the implied call of a `=>` clause is in a tail context when
+/// the `case` is.
+fn case(expander: &mut Expander<'_>, site: &Site) -> Result<Stx, Error> {
+    let heap = &*expander.heap;
+    let parsed = first_and_rest(heap, site)
+        .and_then(|(key, clauses)| Some((key, case_clauses(expander, &clauses)?)));
+    let Some((key, clauses)) = parsed else {
+        return Err(expander.malformed(site));
+    };
+    let datums: Vec<Stx> = clauses
+        .iter()
+        .filter_map(|(datums, _)| datums.as_ref())
+        .flat_map(|datums| datums.spine(heap).map(|datum| datum.stx))
+        .collect();
+    // "It is an error if any of the ⟨datum⟩s are the same anywhere in the
+    // expression."
+    let mut seen = FxHashSet::default();
+    for datum in &datums {
+        let value = datum.to_datum(expander.heap);
+        if !seen.insert(EqvKey::of(value)) {
+            return Err(expander.malformed(site));
+        }
+    }
+    Ok(bind_fresh(expander, Symbol::CASE, key, |value| {
+        let dispatch = clauses
+            .into_iter()
+            .rev()
+            .fold(None, |next, (datums, consequent)| {
+                let chosen = match consequent {
+                    Consequent::Sequence(body) => sequence(body),
+                    Consequent::Receiver(receiver) => list(vec![receiver, value.clone()]),
+                };
+                Some(match datums {
+                    None => chosen,
+                    Some(datums) => list(vec![
+                        keyword(Symbol::IF),
+                        list(vec![keyword(Symbol::MEMV), value.clone(), quoted(datums)]),
+                        chosen,
+                        next.unwrap_or_else(unspecified),
+                    ]),
+                })
+            });
+        dispatch.unwrap_or_else(unspecified)
+    }))
+}
+
+/// The list of datums and the consequent of each clause of `clauses`, the
+/// clauses of a `case`, `None` unless each clause has a form R7RS §4.2.1
+/// gives a `case` clause and only the last is an else clause.
+fn case_clauses(expander: &Expander<'_>, clauses: &Stx) -> Option<Vec<(Option<Stx>, Consequent)>> {
+    let mut spine = clauses.spine(expander.heap).peekable();
+    let mut parsed = Vec::new();
+    while let Some(clause) = spine.next() {
+        let last = spine.peek().is_none();
+        parsed.push(case_clause(expander, &clause.stx, last)?);
+    }
+    Some(parsed)
+}
+
+/// The list of datums and the consequent of `clause`, a `case` clause,
+/// with no datums for an else clause, which only the `last` clause may be.
+/// `None` unless it is "((⟨datum1⟩ ...) ⟨expression1⟩ ⟨expression2⟩ ...)",
+/// "((⟨datum1⟩ ...) => ⟨expression⟩)", "(else ⟨expression1⟩
+/// ⟨expression2⟩ ...)" or "(else => ⟨expression⟩)" (R7RS §4.2.1).
+fn case_clause(
+    expander: &Expander<'_>,
+    clause: &Stx,
+    last: bool,
+) -> Option<(Option<Stx>, Consequent)> {
+    let (head, consequent) = clause_parts(expander, clause)?;
+    if matches!(&consequent, Consequent::Sequence(body) if body.is_empty_list()) {
+        return None;
+    }
+    if expander.denotes(&head, Symbol::ELSE) {
+        return last.then_some((None, consequent));
+    }
+    head.length_if_proper(expander.heap)?;
+    Some((Some(head), consequent))
+}
+
+/// What a `cond` or `case` clause does once it is chosen.
+enum Consequent {
+    /// Evaluates the expressions of this list, which may be empty, in
+    /// order.
+    Sequence(Stx),
+    /// Calls the value of this expression on the clause's test or key.
+    Receiver(Stx),
+}
+
+/// The first element and the consequent of `clause`, `None` unless it is a
+/// proper list of an element and then either expressions or
+/// `=> ⟨expression⟩`.
+fn clause_parts(expander: &Expander<'_>, clause: &Stx) -> Option<(Stx, Consequent)> {
+    let heap = &*expander.heap;
+    clause.length_if_proper(heap)?;
+    let first = clause.car(heap)?;
+    let after = clause.cdr(heap)?;
+    let consequent = match after.car(heap) {
+        Some(arrow) if expander.denotes(&arrow, Symbol::ARROW) => {
+            let receiver = after.cdr(heap)?;
+            let rest = receiver.cdr(heap)?;
+            Consequent::Receiver(receiver.car(heap).filter(|_| rest.is_empty_list())?)
+        }
+        _ => Consequent::Sequence(after),
+    };
+    Some((first, consequent))
+}
+
+/// R7RS §4.2.4: "(do ((⟨variable1⟩ ⟨init1⟩ ⟨step1⟩) ...) (⟨test⟩
+/// ⟨expression⟩ ...) ⟨command⟩ ...)". The ⟨variable⟩s are bound "to fresh
+/// locations" on entry and again on each iteration, which "begins by
+/// evaluating ⟨test⟩; if the result is false ..., then the ⟨command⟩
+/// expressions are evaluated in order for effect, the ⟨step⟩ expressions
+/// are evaluated", and if it is true "the ⟨expression⟩s are evaluated from
+/// left to right and the values of the last ⟨expression⟩ are returned. If
+/// no ⟨expression⟩s are present, then the value of the do expression is
+/// unspecified." So it is `(let loop ((⟨variable⟩ ⟨init⟩) ...) (if ⟨test⟩
+/// (begin ⟨expression⟩ ...) (begin ⟨command⟩ ... (loop ⟨step⟩ ...))))` with
+/// a fresh `loop`, and `(if #f #f)` for no ⟨expression⟩. "A ⟨step⟩ can be
+/// omitted, in which case the effect is the same as if (⟨variable⟩ ⟨init⟩
+/// ⟨variable⟩) had been written".
+fn do_(expander: &mut Expander<'_>, site: &Site) -> Result<Stx, Error> {
+    let heap = &*expander.heap;
+    let parts = first_and_rest(heap, site).and_then(|(specs, rest)| {
+        let specs = specs.proper_list_of(heap, |spec| do_binding(heap, &spec))?;
+        let exit = rest.car(heap)?;
+        exit.length_if_proper(heap)?;
+        Some((specs, exit.car(heap)?, exit.cdr(heap)?, rest.cdr(heap)?))
+    });
+    let Some((specs, test, results, commands)) = parts else {
+        return Err(expander.malformed(site));
+    };
+    let (bindings, steps): (Vec<(Identifier, Stx)>, Vec<Stx>) = specs
+        .into_iter()
+        .map(|(variable, init, step)| ((variable, init), step))
+        .unzip();
+    // "It is an error for a ⟨variable⟩ to appear more than once in the
+    // list of do variables."
+    distinct(expander, site, &bindings)?;
+    let tag = Stx::Identifier(fresh(expander, Identifier::Symbol(Symbol::DO)));
+    let next = list(iter::once(tag.clone()).chain(steps).collect());
+    let heap = &*expander.heap;
+    let iteration = iter::once(keyword(Symbol::BEGIN))
+        .chain(commands.spine(heap).map(|command| command.stx))
+        .chain(iter::once(next))
+        .collect();
+    let result = if results.is_empty_list() {
+        unspecified()
+    } else {
+        sequence(results)
+    };
+    let bindings = bindings
+        .into_iter()
+        .map(|(variable, init)| list(vec![Stx::Identifier(variable), init]))
+        .collect();
+    Ok(list(vec![
+        keyword(Symbol::LET),
+        tag,
+        list(bindings),
+        list(vec![keyword(Symbol::IF), test, result, list(iteration)]),
+    ]))
+}
+
+/// The variable, the init and the step of `spec`, a `do` variable, `None`
+/// unless it is "(⟨variable⟩ ⟨init⟩ ⟨step⟩)" or "(⟨variable⟩ ⟨init⟩)", whose
+/// step is the variable (R7RS §4.2.4).
+fn do_binding(heap: &Heap, spec: &Stx) -> Option<(Identifier, Stx, Stx)> {
+    let mut parts = spec.spine(heap);
+    let variable = parts.next()?.stx.identifier()?.clone();
+    let init = parts.next()?.stx;
+    let step = parts
+        .next()
+        .map_or_else(|| Stx::Identifier(variable.clone()), |step| step.stx);
+    let proper = parts.next().is_none() && parts.rest().is_empty_list();
+    proper.then_some((variable, init, step))
+}
+
+/// R7RS §4.2.8: "(quasiquote ⟨qq template⟩)": "If no commas appear within
+/// the ⟨qq template⟩, the result of evaluating `⟨qq template⟩ is equivalent
+/// to the result of evaluating '⟨qq template⟩. If a comma appears within
+/// the ⟨qq template⟩, however, the expression following the comma is
+/// evaluated (“unquoted”) and its result is inserted into the structure",
+/// and after a comma at-sign "the elements of the list are inserted in
+/// place of the comma at-sign expression sequence". "Substitutions are made
+/// only for unquoted components appearing at the same nesting level as the
+/// outermost quasiquote. The nesting level increases by one inside each
+/// successive quasiquotation, and decreases by one inside each
+/// unquotation." "Portions that do not need to be rebuilt are always
+/// literal." So the template is rebuilt from `cons`, `append` and
+/// `list->vector`, the top-level procedures of those names, around
+/// `(quote ⟨part⟩)` for each largest part that holds no substitution, where
+/// ⟨part⟩ is the template's own data.
+fn quasiquote(expander: &mut Expander<'_>, site: &Site) -> Result<Stx, Error> {
+    let heap = &*expander.heap;
+    let rebuilt = first_and_rest(heap, site)
+        .filter(|(_, rest)| rest.is_empty_list())
+        .and_then(|(template, _)| rebuild(expander, template));
+    rebuilt.ok_or_else(|| expander.malformed(site))
+}
+
+/// A keyword of a quasiquote template.
+#[derive(Clone, Copy)]
+enum Quasi {
+    Quasiquote,
+    Unquote,
+    UnquoteSplicing,
+}
+
+/// Each keyword of a quasiquote template, with its name.
+const QUASI: [(Symbol, Quasi); 3] = [
+    (Symbol::QUASIQUOTE, Quasi::Quasiquote),
+    (Symbol::UNQUOTE, Quasi::Unquote),
+    (Symbol::UNQUOTE_SPLICING, Quasi::UnquoteSplicing),
+];
+
+/// How a part of a quasiquote template is made.
+enum Part {
+    /// As the template's own data.
+    Literal,
+    /// By evaluating this expression.
+    Built(Stx),
+    /// By inserting the elements of the list this expression evaluates to,
+    /// for an element of a list or a vector.
+    Spliced(Stx),
+}
+
+/// What is left to do to rebuild a quasiquote template.
+enum Step {
+    /// Rebuild `template` at nesting `level`. An `element` of a list or a
+    /// vector may be a splice.
+    Visit {
+        template: Stx,
+        level: usize,
+        element: bool,
+    },
+    /// Rebuild `(⟨keyword⟩ ⟨argument⟩)`, whose `keyword` denotes `quasi`.
+    Keyword {
+        quasi: Quasi,
+        keyword: Stx,
+        argument: Stx,
+        level: usize,
+        element: bool,
+    },
+    /// Rebuild `(⟨keyword⟩ ⟨argument⟩)` from the last part, ⟨argument⟩'s.
+    Wrap { keyword: Stx },
+    /// Join the last parts, those of a sequence's elements and its tail.
+    Join(Sequence),
+    /// Take these pairs and vectors off the open path.
+    Leave(Vec<HeapRef>),
+}
+
+/// The elements of a list or a vector template, and what follows them.
+struct Sequence {
+    /// In spine order, so those of a list an expansion built come before
+    /// those of reader pairs.
+    elements: Vec<Element>,
+    /// The rest of a list, `()` for a vector.
+    tail: Stx,
+    vector: bool,
+}
+
+/// The expression that rebuilds `template`, `None` when it is not a
+/// ⟨qq template⟩. §4.2.8: "It is an error if any of the identifiers
+/// quasiquote, unquote, or unquote-splicing appear in positions within a
+/// ⟨qq template⟩ otherwise than as described above", and §7.1.3's grammar
+/// has a ⟨splicing unquotation⟩ only as an element of a list or a vector.
+/// A circular template is none either. The walk keeps its pending work on
+/// a stack, so a template of any depth is rebuilt in constant Rust stack.
+fn rebuild(expander: &Expander<'_>, template: Stx) -> Option<Stx> {
+    let mut rebuild = Rebuild {
+        expander,
+        open: OpenObjects::default(),
+        steps: vec![Step::Visit {
+            template: template.clone(),
+            level: 0,
+            element: false,
+        }],
+        parts: Vec::new(),
+    };
+    while let Some(step) = rebuild.steps.pop() {
+        match step {
+            Step::Visit {
+                template,
+                level,
+                element,
+            } => rebuild.visit(template, level, element)?,
+            Step::Keyword {
+                quasi,
+                keyword,
+                argument,
+                level,
+                element,
+            } => rebuild.keyword(quasi, keyword, argument, level, element)?,
+            Step::Wrap { keyword } => rebuild.wrap(keyword),
+            Step::Join(sequence) => rebuild.join(&sequence),
+            Step::Leave(objects) => {
+                for object in objects {
+                    rebuild.open.leave(Some(object));
+                }
+            }
+        }
+    }
+    let [part] = <[Part; 1]>::try_from(rebuild.parts)
+        .ok()
+        .expect("a rebuild leaves the template's part");
+    match part {
+        Part::Literal => Some(quoted(template)),
+        Part::Built(expression) => Some(expression),
+        Part::Spliced(_) => unreachable!("the template is not an element"),
+    }
+}
+
+/// A quasiquote template's rebuild in progress.
+struct Rebuild<'e, 'a> {
+    expander: &'e Expander<'a>,
+    /// The pairs and vectors of the templates being rebuilt.
+    open: OpenObjects,
+    steps: Vec<Step>,
+    /// The parts rebuilt so far, in template order.
+    parts: Vec<Part>,
+}
+
+impl Rebuild<'_, '_> {
+    /// Rebuilds `template` at nesting `level`, an `element` of a list or a
+    /// vector when it holds, or queues the steps that do. `None` when it is
+    /// not a ⟨qq template⟩ at that place.
+    fn visit(&mut self, template: Stx, level: usize, element: bool) -> Option<()> {
+        let expander = self.expander;
+        let heap = &*expander.heap;
+        let mut entered = Vec::new();
+        if let Some(elements) = template.elements(heap) {
+            self.enter(template.object(), &mut entered)?;
+            let elements = elements
+                .into_iter()
+                .map(|stx| Element { stx, holder: None })
+                .collect();
+            let empty = Stx::of(Value::EmptyList);
+            let tail = Step::Visit {
+                template: empty.clone(),
+                level,
+                element: false,
+            };
+            let sequence = Sequence {
+                elements,
+                tail: empty,
+                vector: true,
+            };
+            self.sequence(sequence, level, entered, tail);
+            return Some(());
+        }
+        if template.car(heap).is_none() {
+            if expander.denoted(&template, &QUASI).is_some() {
+                return None;
+            }
+            self.parts.push(Part::Literal);
+            return Some(());
+        }
+        let mut elements = Vec::new();
+        let mut spine = template.spine(heap);
+        let mut remainder = None;
+        for next in spine.by_ref() {
+            self.enter(next.holder.map(HeapRef::from), &mut entered)?;
+            if let Some(quasi) = expander.denoted(&next.stx, &QUASI) {
+                remainder = Some((quasi, next));
+                break;
+            }
+            elements.push(next);
+        }
+        let (tail, tail_step) = match remainder {
+            // `(⟨element⟩ ... ⟨keyword⟩ ⟨argument⟩)` is
+            // `(⟨element⟩ ... . (⟨keyword⟩ ⟨argument⟩))`.
+            Some((quasi, keyword)) => {
+                let argument = spine.next()?;
+                self.enter(argument.holder.map(HeapRef::from), &mut entered)?;
+                if spine.next().is_some() || !spine.rest().is_empty_list() {
+                    return None;
+                }
+                let tail = keyword.holder.map_or_else(
+                    || {
+                        Stx::list(
+                            vec![keyword.stx.clone(), argument.stx.clone()],
+                            Stx::of(Value::EmptyList),
+                        )
+                    },
+                    |pair| Stx::of(Value::Pair(pair)),
+                );
+                let step = Step::Keyword {
+                    quasi,
+                    keyword: keyword.stx,
+                    argument: argument.stx,
+                    level,
+                    element: element && elements.is_empty(),
+                };
+                (tail, step)
+            }
+            None => {
+                let rest = spine.acyclic_rest()?;
+                let step = Step::Visit {
+                    template: rest.clone(),
+                    level,
+                    element: false,
+                };
+                (rest, step)
+            }
+        };
+        if elements.is_empty() {
+            self.steps.push(Step::Leave(entered));
+            self.steps.push(tail_step);
+        } else {
+            let sequence = Sequence {
+                elements,
+                tail,
+                vector: false,
+            };
+            self.sequence(sequence, level, entered, tail_step);
+        }
+        Some(())
+    }
+
+    /// Puts `object` on the open path, recording it in `entered`; `None`
+    /// when it is already there, so the template is circular.
+    fn enter(&mut self, object: Option<HeapRef>, entered: &mut Vec<HeapRef>) -> Option<()> {
+        entered.extend(object);
+        self.open.enter(object).then_some(())
+    }
+
+    /// Queues the rebuild of the elements of `sequence` at `level`, in
+    /// order, then `tail`, which rebuilds what follows them, then their
+    /// join and the leave of `entered`.
+    fn sequence(&mut self, sequence: Sequence, level: usize, entered: Vec<HeapRef>, tail: Step) {
+        let visits: Vec<Step> = sequence
+            .elements
+            .iter()
+            .rev()
+            .map(|element| Step::Visit {
+                template: element.stx.clone(),
+                level,
+                element: true,
+            })
+            .collect();
+        self.steps.push(Step::Leave(entered));
+        self.steps.push(Step::Join(sequence));
+        self.steps.push(tail);
+        self.steps.extend(visits);
+    }
+
+    /// Rebuilds `(⟨keyword⟩ ⟨argument⟩)`, whose `keyword` denotes `quasi`,
+    /// at nesting `level`, or queues the steps that do. `None` for a splice
+    /// that is not an `element`.
+    fn keyword(
+        &mut self,
+        quasi: Quasi,
+        keyword: Stx,
+        argument: Stx,
+        level: usize,
+        element: bool,
+    ) -> Option<()> {
+        let inner = match (quasi, level) {
+            (Quasi::UnquoteSplicing, _) if !element => return None,
+            (Quasi::UnquoteSplicing, 0) => {
+                self.parts.push(Part::Spliced(argument));
+                return Some(());
+            }
+            (Quasi::Unquote, 0) => {
+                self.parts.push(Part::Built(argument));
+                return Some(());
+            }
+            (Quasi::Quasiquote, _) => level + 1,
+            (Quasi::Unquote | Quasi::UnquoteSplicing, _) => level - 1,
+        };
+        self.steps.push(Step::Wrap { keyword });
+        self.steps.push(Step::Visit {
+            template: argument,
+            level: inner,
+            element: false,
+        });
+        Some(())
+    }
+
+    /// Replaces the last part, an argument's, with that of
+    /// `(⟨keyword⟩ ⟨argument⟩)`.
+    fn wrap(&mut self, keyword: Stx) {
+        let argument = self.parts.pop().expect("the argument was rebuilt");
+        self.parts.push(match argument {
+            Part::Literal => Part::Literal,
+            Part::Built(argument) => Part::Built(call(
+                Symbol::CONS,
+                quoted(keyword),
+                call(Symbol::CONS, argument, quoted(Stx::of(Value::EmptyList))),
+            )),
+            Part::Spliced(_) => unreachable!("an argument is not an element"),
+        });
+    }
+
+    /// Replaces the parts of the elements of `sequence` and of its tail,
+    /// the last ones, with the sequence's. The elements are joined from the
+    /// last, so the longest literal suffix is quoted as one datum.
+    fn join(&mut self, sequence: &Sequence) {
+        enum Rest {
+            /// The suffix from this element on.
+            Literal(usize),
+            Built(Stx),
+        }
+        let count = sequence.elements.len();
+        let tail = self.parts.pop().expect("the tail was rebuilt");
+        let elements = self.parts.split_off(self.parts.len() - count);
+        let mut rest = match tail {
+            Part::Literal => Rest::Literal(count),
+            Part::Built(tail) => Rest::Built(tail),
+            Part::Spliced(_) => unreachable!("a tail is not an element"),
+        };
+        for (index, part) in elements.into_iter().enumerate().rev() {
+            rest = match (part, rest) {
+                (Part::Literal, Rest::Literal(_)) => Rest::Literal(index),
+                (part, rest) => {
+                    let rest = match rest {
+                        Rest::Literal(from) => {
+                            quoted(stx::suffix(&sequence.elements[from..], &sequence.tail))
+                        }
+                        Rest::Built(rest) => rest,
+                    };
+                    Rest::Built(match part {
+                        Part::Literal => call(
+                            Symbol::CONS,
+                            quoted(sequence.elements[index].stx.clone()),
+                            rest,
+                        ),
+                        Part::Built(element) => call(Symbol::CONS, element, rest),
+                        Part::Spliced(elements) => call(Symbol::APPEND, elements, rest),
+                    })
+                }
+            };
+        }
+        self.parts.push(match rest {
+            Rest::Literal(_) => Part::Literal,
+            Rest::Built(elements) if sequence.vector => {
+                Part::Built(list(vec![keyword(Symbol::LIST_TO_VECTOR), elements]))
+            }
+            Rest::Built(elements) => Part::Built(elements),
+        });
+    }
+}
+
+/// `(quote ⟨datum⟩)`.
+fn quoted(datum: Stx) -> Stx {
+    list(vec![keyword(Symbol::QUOTE), datum])
+}
+
+/// `(⟨procedure⟩ ⟨first⟩ ⟨second⟩)`, a call of the top-level procedure
+/// named `procedure`.
+fn call(procedure: Symbol, first: Stx, second: Stx) -> Stx {
+    list(vec![keyword(procedure), first, second])
+}
+
+/// `(begin . ⟨body⟩)`.
+pub(super) fn sequence(body: Stx) -> Stx {
+    Stx::list(vec![keyword(Symbol::BEGIN)], body)
+}
+
+/// `(if #f #f)`, whose value is unspecified.
+fn unspecified() -> Stx {
+    list(vec![
+        keyword(Symbol::IF),
+        Stx::of(Value::Bool(false)),
+        Stx::of(Value::Bool(false)),
+    ])
+}
+
+/// `((lambda (x) ⟨body⟩) ⟨init⟩)`, with `x` a fresh variable named `name`
+/// that `body` builds ⟨body⟩ from: ⟨init⟩ is evaluated once, and its value
+/// is bound where only the rewrite can name it.
+fn bind_fresh(
+    expander: &Expander<'_>,
+    name: Symbol,
+    init: Stx,
+    body: impl FnOnce(&Stx) -> Stx,
+) -> Stx {
+    let variable = Stx::Identifier(fresh(expander, Identifier::Symbol(name)));
+    let procedure = list(vec![
+        keyword(Symbol::LAMBDA),
+        list(vec![variable.clone()]),
+        body(&variable),
+    ]);
+    list(vec![procedure, init])
+}
+
+/// A fresh identifier for `name`, bound where the rewrite inserts it.
+fn fresh(expander: &Expander<'_>, name: Identifier) -> Identifier {
+    Identifier::lexical(name, expander.scopes.len())
+}
+
+/// `name` as a rewrite inserts it: the core or derived form named `name`,
+/// else the top-level variable of that name, whatever binds `name` where
+/// the result is expanded.
+fn keyword(name: Symbol) -> Stx {
+    Stx::Identifier(Identifier::primitive(name))
+}
+
+/// The proper list of `items`, the empty list when there are none.
+pub(super) fn list(items: Vec<Stx>) -> Stx {
+    if items.is_empty() {
+        Stx::of(Value::EmptyList)
+    } else {
+        Stx::list(items, Stx::of(Value::EmptyList))
+    }
+}
+
+/// What follows the keyword of the form at `site`.
+pub(super) fn operands(heap: &Heap, site: &Site) -> Stx {
+    site.form.cdr(heap).expect("a list form has a keyword")
+}
+
+/// The first operand of the form at `site` and what follows it, `None`
+/// when it has none.
+fn first_and_rest(heap: &Heap, site: &Site) -> Option<(Stx, Stx)> {
+    let operands = operands(heap, site);
+    Some((operands.car(heap)?, operands.cdr(heap)?))
+}
+
+/// The ⟨bindings⟩ and the ⟨body⟩ of `operands`, `None` when the body is
+/// missing.
+fn bindings_and_body(heap: &Heap, operands: &Stx) -> Option<(Stx, Stx)> {
+    let body = operands.cdr(heap)?;
+    if body.is_empty_list() {
+        return None;
+    }
+    Some((operands.car(heap)?, body))
+}
+
+/// The variable and the init of `binding`, `None` unless it is
+/// `(⟨variable⟩ ⟨init⟩)`.
+fn binding(heap: &Heap, binding: &Stx) -> Option<(Identifier, Stx)> {
+    if binding.length_if_proper(heap) != Some(2) {
+        return None;
+    }
+    let variable = binding.car(heap)?.identifier()?.clone();
+    Some((variable, binding.cdr(heap)?.car(heap)?))
+}
+
+/// The variable and the init of each binding of `bindings`, which the form
+/// at `site` binds, or the keyword and the transformer spec of each. It has
+/// the form "((⟨variable1⟩ ⟨init1⟩) ...)" (R7RS §4.2.2), and binds each
+/// variable once.
+pub(super) fn distinct_bindings(
+    expander: &mut Expander<'_>,
+    site: &Site,
+    bindings: &Stx,
+) -> Result<Vec<(Identifier, Stx)>, Error> {
+    let heap = &*expander.heap;
+    let Some(bindings) = bindings.proper_list_of(heap, |stx| binding(heap, &stx)) else {
+        return Err(expander.malformed(site));
+    };
+    distinct(expander, site, &bindings)?;
+    Ok(bindings)
+}
+
+/// The distinct bindings and the body of the `letrec` or `letrec*` at
+/// `site`.
+fn letrec_parts(
+    expander: &mut Expander<'_>,
+    site: &Site,
+) -> Result<(Vec<(Identifier, Stx)>, Stx), Error> {
+    let heap = &*expander.heap;
+    let Some((bindings, body)) = bindings_and_body(heap, &operands(heap, site)) else {
+        return Err(expander.malformed(site));
+    };
+    Ok((distinct_bindings(expander, site, &bindings)?, body))
+}
+
+/// Raises `duplicate variable` when a variable or keyword of `bindings`,
+/// which the form at `site` binds, is bound twice. R7RS §4.2.2: "It is an
+/// error for a ⟨variable⟩ to appear more than once in the list of
+/// variables being bound."
+fn distinct(
+    expander: &mut Expander<'_>,
+    site: &Site,
+    bindings: &[(Identifier, Stx)],
+) -> Result<(), Error> {
+    let mut seen = FxHashSet::default();
+    match bindings.iter().find(|(variable, _)| !seen.insert(variable)) {
+        Some((variable, _)) => Err(expander.duplicate_variable(variable, site)),
+        None => Ok(()),
+    }
+}

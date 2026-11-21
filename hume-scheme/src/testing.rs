@@ -5,14 +5,14 @@ use std::rc::Rc;
 
 use crate::code::{Arity, Clause, Clauses, Code, Instr, Unit};
 use crate::compiler::compile;
-use crate::error::{Error, Location};
+use crate::error::{Error, Location, Span};
 use crate::globals::Globals;
 use crate::heap::{Heap, PairHandle, VectorHandle};
 use crate::interpreter::Interpreter;
 use crate::printer::{PrintMode, print};
 use crate::reader::Reader;
 use crate::symbol::SymbolTable;
-use crate::value::Value;
+use crate::value::{EqvKey, Value};
 
 /// The source name the tests evaluate and compile under.
 pub(crate) const SOURCE_NAME: &str = "test";
@@ -109,7 +109,15 @@ pub(crate) fn compile_source(
     globals: &mut Globals,
 ) -> Compilation {
     let (reader, datum) = read_sole(source, heap, symbols);
-    let result = compile(heap, datum, reader.spans(), &Rc::from(SOURCE_NAME), globals);
+    let result = compile(
+        heap,
+        datum,
+        reader.spans(),
+        &Rc::from(SOURCE_NAME),
+        globals,
+        symbols,
+        None,
+    );
     Compilation {
         datum,
         result,
@@ -150,7 +158,7 @@ pub(crate) fn at(span: Option<Range<usize>>) -> Location {
 pub(crate) fn form_unit(
     constants: Vec<Value>,
     instructions: Vec<Instr>,
-    spans: Vec<(u32, Range<usize>)>,
+    spans: Vec<(u32, Span)>,
 ) -> Rc<Unit> {
     Rc::new(Unit {
         source: SOURCE_NAME.into(),
@@ -183,6 +191,28 @@ pub(crate) fn eval(interpreter: &mut Interpreter, source: &str) -> Value {
         .unwrap_or_else(|error| panic!("{source:?} does not evaluate: {error:?}"))
 }
 
+/// The `write` text of the datum `source` holds, read on a heap of its own.
+pub(crate) fn datum_text(source: &str) -> String {
+    let (mut heap, mut symbols) = (Heap::default(), SymbolTable::default());
+    let (_, datum) = read_sole(source, &mut heap, &mut symbols);
+    printed(&heap, &symbols, datum, PrintMode::Write)
+}
+
+/// Asserts that each source evaluates to the value whose `write` text the
+/// datum beside it has.
+pub(crate) fn assert_values(interpreter: &mut Interpreter, cases: &[(&str, &str)]) {
+    for &(source, expected) in cases {
+        let value = eval(interpreter, source);
+        let text = printed(
+            interpreter.heap(),
+            interpreter.symbols(),
+            value,
+            PrintMode::Write,
+        );
+        assert_eq!(text, datum_text(expected), "{source}");
+    }
+}
+
 /// The error evaluating `source` under [`SOURCE_NAME`] returns. Panics
 /// when it returns a value.
 pub(crate) fn eval_error(interpreter: &mut Interpreter, source: &str) -> Error {
@@ -203,4 +233,98 @@ pub(crate) fn add1(interpreter: &mut Interpreter) -> Value {
         },
     );
     eval(interpreter, "add1")
+}
+
+/// The byte range of `part`, which occurs once in `source`.
+pub(crate) fn span_of(source: &str, part: &str) -> Range<usize> {
+    let start = source.find(part).expect("the part is in the source");
+    assert_eq!(source.rfind(part), Some(start), "{part:?} occurs once");
+    start..start + part.len()
+}
+
+/// The `index`th element of the list `list`.
+pub(crate) fn nth(heap: &Heap, list: Value, index: usize) -> Value {
+    let pair = (0..index).fold(as_pair(list), |pair, _| as_pair(heap.cdr(pair)));
+    heap.car(pair)
+}
+
+/// Binds the globals `+` and `*` to natives on two fixnums.
+pub(crate) fn arithmetic_natives(interpreter: &mut Interpreter) {
+    interpreter.define_native("+", Arity::Exactly(2), |_, _, arguments| {
+        Ok(Value::Fixnum(
+            as_fixnum(arguments[0]) + as_fixnum(arguments[1]),
+        ))
+    });
+    interpreter.define_native("*", Arity::Exactly(2), |_, _, arguments| {
+        Ok(Value::Fixnum(
+            as_fixnum(arguments[0]) * as_fixnum(arguments[1]),
+        ))
+    });
+}
+
+/// The elements of the proper list `list`.
+fn list_items(heap: &Heap, mut list: Value) -> Vec<Value> {
+    let mut items = Vec::new();
+    while let Value::Pair(pair) = list {
+        items.push(heap.car(pair));
+        list = heap.cdr(pair);
+    }
+    items
+}
+
+/// Binds `+` and `*` as [`arithmetic_natives`] does, and the globals `-`,
+/// `abs`, `square`, `list`, `vector`, `cons`, `car`, `cdr`, `null?`,
+/// `append` of two lists, `list->vector` and `memv` to natives.
+pub(crate) fn list_natives(interpreter: &mut Interpreter) {
+    arithmetic_natives(interpreter);
+    interpreter.define_native("-", Arity::Exactly(2), |_, _, arguments| {
+        Ok(Value::Fixnum(
+            as_fixnum(arguments[0]) - as_fixnum(arguments[1]),
+        ))
+    });
+    interpreter.define_native("abs", Arity::Exactly(1), |_, _, arguments| {
+        Ok(Value::Fixnum(as_fixnum(arguments[0]).abs()))
+    });
+    interpreter.define_native("square", Arity::Exactly(1), |_, _, arguments| {
+        Ok(Value::Fixnum(as_fixnum(arguments[0]).pow(2)))
+    });
+    interpreter.define_native("list", Arity::AtLeast(0), |heap, _, arguments| {
+        Ok(list(heap, arguments))
+    });
+    interpreter.define_native("vector", Arity::AtLeast(0), |heap, _, arguments| {
+        Ok(Value::Vector(heap.alloc_vector(arguments.to_vec())))
+    });
+    interpreter.define_native("cons", Arity::Exactly(2), |heap, _, arguments| {
+        Ok(Value::Pair(heap.alloc_pair(arguments[0], arguments[1])))
+    });
+    interpreter.define_native("car", Arity::Exactly(1), |heap, _, arguments| {
+        Ok(heap.car(as_pair(arguments[0])))
+    });
+    interpreter.define_native("cdr", Arity::Exactly(1), |heap, _, arguments| {
+        Ok(heap.cdr(as_pair(arguments[0])))
+    });
+    interpreter.define_native("null?", Arity::Exactly(1), |_, _, arguments| {
+        Ok(Value::Bool(matches!(arguments[0], Value::EmptyList)))
+    });
+    interpreter.define_native("append", Arity::Exactly(2), |heap, _, arguments| {
+        let items = list_items(heap, arguments[0]);
+        Ok(items.into_iter().rev().fold(arguments[1], |tail, item| {
+            Value::Pair(heap.alloc_pair(item, tail))
+        }))
+    });
+    interpreter.define_native("list->vector", Arity::Exactly(1), |heap, _, arguments| {
+        let items = list_items(heap, arguments[0]);
+        Ok(Value::Vector(heap.alloc_vector(items)))
+    });
+    interpreter.define_native("memv", Arity::Exactly(2), |heap, _, arguments| {
+        let key = EqvKey::of(arguments[0]);
+        let mut list = arguments[1];
+        while let Value::Pair(pair) = list {
+            if EqvKey::of(heap.car(pair)) == key {
+                return Ok(list);
+            }
+            list = heap.cdr(pair);
+        }
+        Ok(Value::Bool(false))
+    });
 }

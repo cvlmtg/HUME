@@ -1,0 +1,484 @@
+//! Forms under expansion.
+//!
+//! An [`Stx`] holds the reader's data as it is, so a subform the user wrote
+//! keeps its pairs, and with them its span and its sharing. Structure an
+//! expansion builds, and identifiers it inserts, live outside the heap, so
+//! no inserted identifier is ever a runtime value. Expander code walks a
+//! form only through the methods here, so a list the reader read and a list
+//! an expansion built are walked alike, and it builds runtime data from a
+//! form only through [`Stx::to_datum`].
+
+use std::hash::{Hash, Hasher};
+use std::mem;
+use std::rc::Rc;
+
+use rustc_hash::FxHashSet;
+
+use crate::heap::{Heap, HeapRef, PairHandle};
+use crate::symbol::Symbol;
+use crate::value::Value;
+
+/// A form under expansion.
+#[derive(Clone)]
+pub(super) enum Stx {
+    /// Reader data other than a symbol.
+    Datum(Value),
+    Identifier(Identifier),
+    /// A list an expansion built, or the rest of one.
+    List(ListSuffix),
+    /// A vector an expansion built.
+    Vector(Rc<[Stx]>),
+}
+
+/// The items of a built list from `start` on, then what follows them. Every
+/// rest of one list shares its storage.
+#[derive(Clone)]
+pub(super) struct ListSuffix {
+    list: Rc<StxList>,
+    /// Less than the number of items.
+    start: usize,
+}
+
+/// The elements of a built list, then what follows them.
+pub(super) struct StxList {
+    /// Never empty.
+    items: Vec<Stx>,
+    /// The empty list for a proper list.
+    tail: Stx,
+}
+
+/// A name as a form holds it: a symbol, or an identifier an expansion
+/// inserted.
+///
+/// Two identifiers are equal when they are the same symbol or the same
+/// insertion, so an inserted identifier never equals the symbol it is named
+/// by.
+#[derive(Clone)]
+pub(crate) enum Identifier {
+    Symbol(Symbol),
+    Alias(Rc<Alias>),
+}
+
+/// An identifier an expansion inserted, named by `name`.
+pub(crate) struct Alias {
+    name: Identifier,
+    pub(super) scope: AliasScope,
+}
+
+/// Where an inserted identifier is resolved.
+pub(super) enum AliasScope {
+    /// As its name is where only the first `visible` open scopes are, the
+    /// scopes open where the expansion that inserted it was specified.
+    Lexical(usize),
+    /// Past every local binding: a core form's keyword is that core form, and
+    /// any other name is the top-level variable of that name.
+    Primitive,
+}
+
+/// One element of a form's spine, with the pair that holds it when the
+/// element is reader data.
+pub(super) struct Element {
+    pub(super) stx: Stx,
+    pub(super) holder: Option<PairHandle>,
+}
+
+/// The elements of a form's spine, in order: a built list's items, then
+/// those of its tail. The walk over reader pairs stops where it finds a
+/// cycle, so it ends on every form.
+pub(super) struct Spine<'h> {
+    heap: &'h Heap,
+    at: Cursor,
+}
+
+enum Cursor {
+    Items {
+        list: Rc<StxList>,
+        next: usize,
+    },
+    /// At `pair`, the `index`th pair of a reader spine whose walk is trailed
+    /// by `tortoise`.
+    Pairs {
+        pair: PairHandle,
+        tortoise: PairHandle,
+        index: usize,
+    },
+    /// The walk is over, ended by the form held here.
+    End(Stx),
+}
+
+impl Stx {
+    /// `value` as a form: a symbol is an identifier.
+    pub(super) fn of(value: Value) -> Self {
+        match value {
+            Value::Symbol(symbol) => Self::Identifier(Identifier::Symbol(symbol)),
+            value => Self::Datum(value),
+        }
+    }
+
+    /// The list of `items`, which is not empty, followed by `tail`.
+    pub(super) fn list(items: Vec<Self>, tail: Self) -> Self {
+        assert!(!items.is_empty(), "a built list has an element");
+        Self::List(ListSuffix {
+            list: Rc::new(StxList { items, tail }),
+            start: 0,
+        })
+    }
+
+    pub(super) fn identifier(&self) -> Option<&Identifier> {
+        match self {
+            Self::Identifier(identifier) => Some(identifier),
+            Self::Datum(_) | Self::List(_) | Self::Vector(_) => None,
+        }
+    }
+
+    pub(super) fn is_empty_list(&self) -> bool {
+        matches!(self, Self::Datum(Value::EmptyList))
+    }
+
+    /// The heap object reader data is, `None` for an immediate and for any
+    /// other form.
+    pub(super) fn object(&self) -> Option<HeapRef> {
+        match self {
+            Self::Datum(value) => HeapRef::of(*value),
+            Self::Identifier(_) | Self::List(_) | Self::Vector(_) => None,
+        }
+    }
+
+    /// The elements of a vector, `None` for any other form.
+    pub(super) fn elements(&self, heap: &Heap) -> Option<Vec<Self>> {
+        match self {
+            Self::Datum(Value::Vector(vector)) => {
+                Some(heap.vector(*vector).iter().copied().map(Self::of).collect())
+            }
+            Self::Vector(elements) => Some(elements.to_vec()),
+            Self::Datum(_) | Self::Identifier(_) | Self::List(_) => None,
+        }
+    }
+
+    /// The first element of a pair or a built list.
+    pub(super) fn car(&self, heap: &Heap) -> Option<Self> {
+        match self {
+            Self::Datum(Value::Pair(pair)) => Some(Self::of(heap.car(*pair))),
+            Self::List(suffix) => Some(suffix.list.items[suffix.start].clone()),
+            Self::Datum(_) | Self::Identifier(_) | Self::Vector(_) => None,
+        }
+    }
+
+    /// What follows the first element of a pair or a built list. The rest of
+    /// a built list shares its items.
+    pub(super) fn cdr(&self, heap: &Heap) -> Option<Self> {
+        match self {
+            Self::Datum(Value::Pair(pair)) => Some(Self::of(heap.cdr(*pair))),
+            Self::List(suffix) => {
+                let next = suffix.start + 1;
+                Some(if next < suffix.list.items.len() {
+                    Self::List(ListSuffix {
+                        list: Rc::clone(&suffix.list),
+                        start: next,
+                    })
+                } else {
+                    suffix.list.tail.clone()
+                })
+            }
+            Self::Datum(_) | Self::Identifier(_) | Self::Vector(_) => None,
+        }
+    }
+
+    pub(super) fn spine<'h>(&self, heap: &'h Heap) -> Spine<'h> {
+        Spine {
+            heap,
+            at: Cursor::at(self.clone()),
+        }
+    }
+
+    /// The number of elements of a proper list, `None` for an improper or
+    /// circular one and for any other form.
+    pub(super) fn length_if_proper(&self, heap: &Heap) -> Option<usize> {
+        let mut spine = self.spine(heap);
+        let length = spine.by_ref().count();
+        spine.rest().is_empty_list().then_some(length)
+    }
+
+    /// What `parse` makes of each element of a proper list, `None` when the
+    /// form is not one or `parse` rejects an element.
+    pub(super) fn proper_list_of<T>(
+        &self,
+        heap: &Heap,
+        mut parse: impl FnMut(Stx) -> Option<T>,
+    ) -> Option<Vec<T>> {
+        let mut spine = self.spine(heap);
+        let parsed: Option<Vec<T>> = spine.by_ref().map(|element| parse(element.stx)).collect();
+        parsed.filter(|_| spine.rest().is_empty_list())
+    }
+
+    /// The runtime data the form stands for: reader data as it is, never
+    /// copied, an identifier as the symbol it is named by, and a built list
+    /// or vector as fresh pairs or a fresh vector. The walk keeps its
+    /// pending work on a stack, so a list built to any depth converts in
+    /// constant Rust stack.
+    pub(super) fn to_datum(&self, heap: &mut Heap) -> Value {
+        enum Work<'s> {
+            Convert(&'s Stx),
+            /// Cons the last `items` values under the tail value above them.
+            Cons {
+                items: usize,
+            },
+            /// Make a vector of the last `items` values.
+            Vector {
+                items: usize,
+            },
+        }
+        let mut work = vec![Work::Convert(self)];
+        let mut values = Vec::new();
+        while let Some(next) = work.pop() {
+            match next {
+                Work::Convert(Self::Datum(value)) => values.push(*value),
+                Work::Convert(Self::Identifier(identifier)) => {
+                    values.push(Value::Symbol(identifier.plain()));
+                }
+                Work::Convert(Self::List(suffix)) => {
+                    let items = &suffix.list.items[suffix.start..];
+                    work.push(Work::Cons { items: items.len() });
+                    work.push(Work::Convert(&suffix.list.tail));
+                    work.extend(items.iter().rev().map(Work::Convert));
+                }
+                Work::Convert(Self::Vector(elements)) => {
+                    work.push(Work::Vector {
+                        items: elements.len(),
+                    });
+                    work.extend(elements.iter().rev().map(Work::Convert));
+                }
+                Work::Vector { items } => {
+                    let elements = values.split_off(values.len() - items);
+                    values.push(Value::Vector(heap.alloc_vector(elements)));
+                }
+                Work::Cons { items } => {
+                    let mut list = values.pop().expect("a built list's tail converted");
+                    for _ in 0..items {
+                        let item = values.pop().expect("a built list's items converted");
+                        list = Value::Pair(heap.alloc_pair(item, list));
+                    }
+                    values.push(list);
+                }
+            }
+        }
+        let [value] = values[..] else {
+            unreachable!("a conversion leaves one value");
+        };
+        value
+    }
+}
+
+/// The list of the forms of `elements`, consecutive elements of one spine,
+/// followed by `rest`, which ends that spine after them: the spine's own
+/// pairs from the first element the reader read on.
+pub(super) fn suffix(elements: &[Element], rest: &Stx) -> Stx {
+    let built = elements
+        .iter()
+        .take_while(|element| element.holder.is_none())
+        .count();
+    let rest = elements
+        .get(built)
+        .and_then(|element| element.holder)
+        .map_or_else(|| rest.clone(), |pair| Stx::of(Value::Pair(pair)));
+    if built == 0 {
+        return rest;
+    }
+    let items = elements[..built]
+        .iter()
+        .map(|element| element.stx.clone())
+        .collect();
+    Stx::list(items, rest)
+}
+
+impl Drop for StxList {
+    /// Drops the lists nested in this one from a stack, so a list built to
+    /// any depth drops in constant Rust stack.
+    fn drop(&mut self) {
+        let mut pending = mem::take(&mut self.items);
+        pending.push(mem::replace(&mut self.tail, Stx::Datum(Value::EmptyList)));
+        while let Some(stx) = pending.pop() {
+            if let Stx::List(suffix) = stx
+                && let Some(mut list) = Rc::into_inner(suffix.list)
+            {
+                pending.append(&mut list.items);
+                pending.push(mem::replace(&mut list.tail, Stx::Datum(Value::EmptyList)));
+            }
+        }
+    }
+}
+
+impl Identifier {
+    /// An identifier an expansion inserts for `name`, resolved as
+    /// [`AliasScope::Primitive`].
+    pub(super) fn primitive(name: Symbol) -> Self {
+        Self::Alias(Rc::new(Alias {
+            name: Self::Symbol(name),
+            scope: AliasScope::Primitive,
+        }))
+    }
+
+    /// A fresh identifier an expansion inserts for `name`, resolved as
+    /// [`AliasScope::Lexical`] with `visible` scopes.
+    pub(super) fn lexical(name: Self, visible: usize) -> Self {
+        Self::Alias(Rc::new(Alias {
+            name,
+            scope: AliasScope::Lexical(visible),
+        }))
+    }
+
+    /// Whether an expansion inserted it as [`AliasScope::Primitive`].
+    pub(super) fn is_primitive(&self) -> bool {
+        matches!(self, Self::Alias(alias) if matches!(alias.scope, AliasScope::Primitive))
+    }
+
+    /// The symbol the identifier is named by, through every insertion: the
+    /// name it prints as.
+    pub(super) fn plain(&self) -> Symbol {
+        let mut identifier = self;
+        loop {
+            match identifier {
+                Self::Symbol(symbol) => return *symbol,
+                Self::Alias(alias) => identifier = &alias.name,
+            }
+        }
+    }
+}
+
+impl Alias {
+    /// The identifier it was inserted for.
+    pub(super) fn name(&self) -> &Identifier {
+        &self.name
+    }
+}
+
+impl PartialEq for Identifier {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Symbol(symbol), Self::Symbol(other)) => symbol == other,
+            (Self::Alias(alias), Self::Alias(other)) => Rc::ptr_eq(alias, other),
+            (Self::Symbol(_), Self::Alias(_)) | (Self::Alias(_), Self::Symbol(_)) => false,
+        }
+    }
+}
+
+impl Eq for Identifier {}
+
+impl Hash for Identifier {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        mem::discriminant(self).hash(state);
+        match self {
+            Self::Symbol(symbol) => symbol.hash(state),
+            Self::Alias(alias) => Rc::as_ptr(alias).hash(state),
+        }
+    }
+}
+
+impl Cursor {
+    /// The walk of the spine `stx` starts.
+    fn at(stx: Stx) -> Self {
+        match stx {
+            Stx::List(suffix) => Self::Items {
+                list: suffix.list,
+                next: suffix.start,
+            },
+            Stx::Datum(Value::Pair(pair)) => Self::Pairs {
+                pair,
+                tortoise: pair,
+                index: 0,
+            },
+            rest => Self::End(rest),
+        }
+    }
+}
+
+impl Spine<'_> {
+    /// Walks the rest of the spine and returns what ends it: the empty list
+    /// for a proper list, the last cdr of an improper one, and a pair of the
+    /// cycle of a circular one.
+    pub(super) fn rest(mut self) -> Stx {
+        loop {
+            if let Cursor::End(rest) = self.at {
+                return rest;
+            }
+            self.next();
+        }
+    }
+
+    /// What [`Spine::rest`] returns, `None` for a circular spine.
+    pub(super) fn acyclic_rest(self) -> Option<Stx> {
+        match self.rest() {
+            Stx::Datum(Value::Pair(_)) => None,
+            rest => Some(rest),
+        }
+    }
+}
+
+/// The pairs and vectors a walk over forms has open. R7RS §2.4: "It is an
+/// error for a ⟨program⟩ or ⟨library⟩ to include circular references except
+/// in literals", so a walk that opens one already open has met a cycle.
+#[derive(Default)]
+pub(super) struct OpenObjects(FxHashSet<HeapRef>);
+
+impl OpenObjects {
+    /// Opens `object`, if there is one, `false` when it is already open.
+    pub(super) fn enter(&mut self, object: Option<HeapRef>) -> bool {
+        object.is_none_or(|object| self.0.insert(object))
+    }
+
+    /// Closes `object`, if there is one.
+    pub(super) fn leave(&mut self, object: Option<HeapRef>) {
+        if let Some(object) = object {
+            self.0.remove(&object);
+        }
+    }
+}
+
+impl Iterator for Spine<'_> {
+    type Item = Element;
+
+    fn next(&mut self) -> Option<Element> {
+        match &mut self.at {
+            Cursor::Items { list, next } => {
+                let stx = list.items[*next].clone();
+                *next += 1;
+                if *next == list.items.len() {
+                    let tail = list.tail.clone();
+                    self.at = Cursor::at(tail);
+                }
+                Some(Element { stx, holder: None })
+            }
+            Cursor::Pairs {
+                pair,
+                tortoise,
+                index,
+            } => {
+                // The tortoise trails the walk at half its speed, so the two
+                // meet on a circular spine.
+                if *index > 0 && *index % 2 == 0 {
+                    let Value::Pair(next) = self.heap.cdr(*tortoise) else {
+                        unreachable!("the tortoise trails the walk over pairs");
+                    };
+                    *tortoise = next;
+                    if next == *pair {
+                        self.at = Cursor::End(Stx::Datum(Value::Pair(next)));
+                        return None;
+                    }
+                }
+                let holder = *pair;
+                match self.heap.cdr(holder) {
+                    Value::Pair(next) => {
+                        *pair = next;
+                        *index += 1;
+                    }
+                    rest => self.at = Cursor::End(Stx::of(rest)),
+                }
+                Some(Element {
+                    stx: Stx::of(self.heap.car(holder)),
+                    holder: Some(holder),
+                })
+            }
+            Cursor::End(_) => None,
+        }
+    }
+}

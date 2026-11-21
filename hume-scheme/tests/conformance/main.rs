@@ -5,7 +5,9 @@
 //! through an interpreter that has `test`, `test-begin` and `test-end` as
 //! natives. `test` compares its last two arguments and notes a mismatch; a
 //! form that raises an error is a failure too. A form listed in [`SKIPS`] is
-//! not evaluated, and an entry that matches no form fails the run.
+//! not evaluated, and an entry that matches no form fails the run. A form the
+//! reader rejects cannot be named by its datum, so [`UNREADABLE`] names it by
+//! its source text, which the run cuts out before reading.
 
 mod skips;
 
@@ -13,7 +15,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use hume_scheme::{Arity, Heap, Interpreter, PrintMode, Reader, SymbolTable, Value, print};
-use skips::{SKIPS, Skip};
+use skips::{SKIPS, Skip, UNREADABLE, Unreadable};
 
 /// The two sides of a `test` whose values differ, as `write` prints them.
 struct Mismatch {
@@ -127,9 +129,29 @@ fn define_test_natives(interpreter: &mut Interpreter, mismatches: &Rc<RefCell<Ve
 
 /// Evaluates every form of `source` that `skips` does not name, and returns
 /// one line per failure and per skip entry of section `name` that matched no
-/// form.
-fn section_failures(name: &str, source: &str, skips: &[Skip]) -> Vec<String> {
+/// form. Each entry of `unreadable` for the section is cut out of `source`
+/// first, and is a failure when its text does not occur exactly once.
+fn section_failures(
+    name: &str,
+    source: &str,
+    skips: &[Skip],
+    unreadable: &[Unreadable],
+) -> Vec<String> {
     let file = format!("{name}.scm");
+    let mut failures = Vec::new();
+    let mut source = source.to_owned();
+    for entry in unreadable.iter().filter(|entry| entry.section == name) {
+        let occurrences = source.matches(entry.source).count();
+        if occurrences == 1 {
+            source = source.replacen(entry.source, "", 1);
+        } else {
+            failures.push(format!(
+                "unreadable skip entry matches {occurrences} places of {file}, not one ({}): {}",
+                entry.reason, entry.source
+            ));
+        }
+    }
+    let source = source.as_str();
     let mismatches = Rc::new(RefCell::new(Vec::new()));
     let mut interpreter = Interpreter::new();
     define_test_natives(&mut interpreter, &mismatches);
@@ -139,7 +161,6 @@ fn section_failures(name: &str, source: &str, skips: &[Skip]) -> Vec<String> {
     let mut reader = Reader::new(source);
     let skips: Vec<&Skip> = skips.iter().filter(|skip| skip.section == name).collect();
     let mut matched = vec![false; skips.len()];
-    let mut failures = Vec::new();
     while let Some(form) = reader
         .read(&mut heap, &mut symbols)
         .unwrap_or_else(|error| panic!("{file} does not read: {error:?}"))
@@ -201,7 +222,7 @@ fn section_failures(name: &str, source: &str, skips: &[Skip]) -> Vec<String> {
 /// Panics with every failure of section `name`, or returns when there is
 /// none.
 fn run_section(name: &str, source: &str, skips: &[Skip]) {
-    let failures = section_failures(name, source, skips);
+    let failures = section_failures(name, source, skips, UNREADABLE);
     assert!(
         failures.is_empty(),
         "section {name}: {} failure(s)\n{}",
@@ -216,13 +237,11 @@ fn section_4_1() {
 }
 
 #[test]
-#[ignore = "needs step 5"]
 fn section_4_2() {
     run_section("4.2", include_str!("../r7rs/4.2.scm"), SKIPS);
 }
 
 #[test]
-#[ignore = "needs step 5"]
 fn section_4_3() {
     run_section("4.3", include_str!("../r7rs/4.3.scm"), SKIPS);
 }
@@ -336,13 +355,49 @@ fn skip_entries_match_a_form() {
             reason: "another section's entry",
         },
     ];
-    let failures = section_failures("t", "(test 1 3)  (test 1 2)", &skips);
+    let failures = section_failures("t", "(test 1 3)  (test 1 2)", &skips, &[]);
     assert_eq!(failures.len(), 2, "{failures:?}");
     assert!(failures[0].contains("(test 1 2)"), "{failures:?}");
     assert!(
         failures[1].contains("stale skip entry") && failures[1].contains("(no-such-form)"),
         "{failures:?}"
     );
+}
+
+#[test]
+fn an_unreadable_form_is_cut_out_before_reading() {
+    let unreadable = [Unreadable {
+        section: "t",
+        source: "(test 1 99999999999999999999)",
+        reason: "bignum",
+    }];
+    let source = "(test 1 1) (test 1 99999999999999999999) (test 1 2)";
+    let failures = section_failures("t", source, &[], &unreadable);
+    assert_eq!(failures.len(), 1, "{failures:?}");
+    assert!(failures[0].contains("(test 1 2)"), "{failures:?}");
+}
+
+#[test]
+fn an_unreadable_entry_must_match_once() {
+    let unreadable = [
+        Unreadable {
+            section: "t",
+            source: "(absent)",
+            reason: "matches nothing",
+        },
+        Unreadable {
+            section: "t",
+            source: "(test 1 1)",
+            reason: "matches twice",
+        },
+    ];
+    let failures = section_failures("t", "(test 1 1) (test 1 1)", &[], &unreadable);
+    assert_eq!(failures.len(), 2, "{failures:?}");
+    assert!(
+        failures[0].contains("0 places") && failures[0].contains("(absent)"),
+        "{failures:?}"
+    );
+    assert!(failures[1].contains("2 places"), "{failures:?}");
 }
 
 #[test]
@@ -358,7 +413,7 @@ fn a_section_with_a_stale_skip_entry_panics() {
 
 #[test]
 fn errors_and_mismatches_are_reported_with_their_form() {
-    let failures = section_failures("t", "(test 1 2) (no-such-variable)", &[]);
+    let failures = section_failures("t", "(test 1 2) (no-such-variable)", &[], &[]);
     assert_eq!(failures.len(), 2, "{failures:?}");
     assert!(
         failures[0].contains("expected: 1") && failures[0].contains("actual:   2"),

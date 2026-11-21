@@ -12,6 +12,7 @@
 mod code;
 mod compiler;
 mod error;
+mod features;
 mod fold;
 mod globals;
 mod heap;

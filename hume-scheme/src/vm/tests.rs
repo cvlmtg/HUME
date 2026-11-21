@@ -1,8 +1,11 @@
 use super::*;
 use crate::code::Arity;
+use crate::error::Span;
 use crate::heap::Heap;
 use crate::symbol::SymbolTable;
-use crate::testing::{as_fixnum, as_pair, at, compile_unit, fill_to_the_floor, form_unit};
+use crate::testing::{
+    SOURCE_NAME, as_fixnum, as_pair, at, compile_unit, fill_to_the_floor, form_unit,
+};
 
 /// The compiled form `source` holds.
 fn unit(source: &str, heap: &mut Heap, globals: &mut Globals) -> Rc<Unit> {
@@ -100,7 +103,13 @@ fn a_native_error_gets_the_calling_frames_span() {
             Instr::Call(1),
             Instr::Return,
         ],
-        vec![(2, 5..12)],
+        vec![(
+            2,
+            Span {
+                source: SOURCE_NAME.into(),
+                range: 5..12,
+            },
+        )],
     );
     let error = vm
         .run_form(&mut heap, &mut symbols, &mut Globals::default(), unit)

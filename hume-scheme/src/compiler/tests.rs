@@ -182,15 +182,10 @@ fn boxed_only_when_captured_and_assigned() {
     assert_eq!(boxed, [3]);
 }
 
-#[test]
-fn tail_context_follows_section_3_5() {
-    let unit = compiled_unit(
-        "(f (lambda () (a) (if (b) (c (d)) (begin (e) (g)))) \
-            (lambda () (set! z (h))) \
-            (case-lambda (() (m)) ((x) (n) (o))))",
-    );
-    let calls: Vec<Vec<(&str, u32)>> = unit
-        .codes
+/// The calls and tail calls of each code of `unit`, in order, each with
+/// its argument count.
+fn calls(unit: &Unit) -> Vec<Vec<(&'static str, u32)>> {
+    unit.codes
         .iter()
         .map(|code| {
             code.instructions
@@ -202,9 +197,18 @@ fn tail_context_follows_section_3_5() {
                 })
                 .collect()
         })
-        .collect();
+        .collect()
+}
+
+#[test]
+fn tail_context_follows_section_3_5() {
+    let unit = compiled_unit(
+        "(f (lambda () (a) (if (b) (c (d)) (begin (e) (g)))) \
+            (lambda () (set! z (h))) \
+            (case-lambda (() (m)) ((x) (n) (o))))",
+    );
     assert_eq!(
-        calls,
+        calls(&unit),
         [
             vec![("call", 3)],
             vec![
@@ -222,8 +226,297 @@ fn tail_context_follows_section_3_5() {
 }
 
 #[test]
+fn derived_forms_put_section_3_5_tails_in_tail_calls() {
+    let call = ("call", 0);
+    let tail = ("tail call", 0);
+    // Each form is the body of a lambda, so its tail positions are the
+    // lambda's. The codes after the top-level form's are those of that
+    // lambda and of the lambdas the expansion makes inside it, in order. A
+    // binding form shares the frame it is in, so it makes no code.
+    for (source, expected) in [
+        ("(lambda () (and (a) (b)))", vec![vec![call, tail]]),
+        // `((lambda (x) (if x x (or (b)))) (a))`.
+        ("(lambda () (or (a) (b)))", vec![vec![call, tail]]),
+        ("(lambda () (when (a) (b)))", vec![vec![call, tail]]),
+        ("(lambda () (unless (a) (b)))", vec![vec![call, tail]]),
+        // `((lambda (x) (b)) (a))`.
+        ("(lambda () (let ((x (a))) (b)))", vec![vec![call, tail]]),
+        ("(lambda () (let* ((x (a))) (b)))", vec![vec![call, tail]]),
+        // `letrec*` is `((lambda () (define x (a)) ((lambda () (b)))))`.
+        // `letrec` also defines a temporary, which makes no call.
+        ("(lambda () (letrec ((x (a))) (b)))", vec![vec![call, tail]]),
+        (
+            "(lambda () (letrec* ((x (a))) (b)))",
+            vec![vec![call, tail]],
+        ),
+        // `(((lambda () (define loop (lambda (i) (loop (b)))) loop)) (a))`:
+        // the loop is a procedure, called with the init.
+        (
+            "(lambda () (let loop ((i (a))) (loop (b))))",
+            vec![vec![call, ("tail call", 1)], vec![call, ("tail call", 1)]],
+        ),
+        // `(if (a) (begin (b)) (begin (c)))`.
+        (
+            "(lambda () (cond ((a) (b)) (else (c))))",
+            vec![vec![call, tail, tail]],
+        ),
+        // `((lambda (x) (if x (f x) (begin (c)))) (a))`.
+        (
+            "(lambda () (cond ((a) => f) (else (c))))",
+            vec![vec![call, ("tail call", 1), tail]],
+        ),
+        // `((lambda (x) (if (memv x '(1)) (begin (b)) (begin (c)))) (a))`.
+        (
+            "(lambda () (case (a) ((1) (b)) (else (c))))",
+            vec![vec![call, ("call", 2), tail, tail]],
+        ),
+        // `((lambda (x) (if (memv x '(1)) (f x) (g x))) (a))`.
+        (
+            "(lambda () (case (a) ((1) => f) (else => g)))",
+            vec![vec![call, ("call", 2), ("tail call", 1), ("tail call", 1)]],
+        ),
+        // `(let loop ((i (a))) (if (c) (begin (d)) (begin (loop (b)))))`.
+        (
+            "(lambda () (do ((i (a) (b))) ((c) (d))))",
+            vec![
+                vec![call, ("tail call", 1)],
+                vec![call, tail, call, ("tail call", 1)],
+            ],
+        ),
+        // The scope that binds the keywords shares the frame too.
+        (
+            "(lambda () (let-syntax () (a) (b)))",
+            vec![vec![call, tail]],
+        ),
+        (
+            "(lambda () (letrec-syntax ((m (syntax-rules () ((_) (b))))) (a) (m)))",
+            vec![vec![call, tail]],
+        ),
+    ] {
+        let unit = compiled_unit(source);
+        assert_eq!(calls(&unit)[1..], expected, "{source}");
+    }
+}
+
+#[test]
+fn a_directly_applied_lambda_makes_no_closure() {
+    // Each source with the closures its code makes: the lambda the
+    // top-level form makes, and each lambda the source writes that is not
+    // applied where it stands.
+    for (source, closures) in [
+        ("(lambda (a) ((lambda (x y) (x y)) a 1))", 1),
+        ("(lambda (a) (let ((x a)) (lambda () x)))", 2),
+        ("(lambda (a) (let* ((x a) (y x)) (set! y 2) y))", 1),
+        ("(lambda (a) (or a (a) (a)))", 1),
+        ("(lambda (a) (case a ((1) 'one) (else 'other)))", 1),
+        ("(lambda (a) (cond ((a) => a) (else 1)))", 1),
+        ("(lambda (a) (letrec ((f (lambda () (f)))) (f)))", 2),
+        (
+            "(lambda (a) (let-syntax ((m (syntax-rules () ((_) a)))) (m)))",
+            1,
+        ),
+    ] {
+        let unit = compiled_unit(source);
+        let made: usize = unit
+            .codes
+            .iter()
+            .map(|code| {
+                code.instructions
+                    .iter()
+                    .filter(|instr| matches!(instr, Instr::MakeClosure(_)))
+                    .count()
+            })
+            .sum();
+        assert_eq!(made, closures, "{source}");
+    }
+    // A parameter only a lambda inside the scope reaches is captured, and
+    // nothing the scope's own body reads is.
+    let unit = compiled_unit("(lambda (a) (let ((x a)) (set! x 2) (lambda () x)))");
+    assert_eq!(unit.codes[1].captures, []);
+    assert_eq!(unit.codes[2].captures, [CaptureSource::Local(1)]);
+}
+
+#[test]
+fn a_million_deep_or_wide_derived_form_compiles() {
+    let sources = [
+        // Each level's init reads the outermost variable.
+        "(let ((a 1)) ".to_owned()
+            + &"(let ((b a)) ".repeat(MILLION)
+            + "b"
+            + &")".repeat(MILLION + 1),
+        "(and ".repeat(MILLION) + "x" + &")".repeat(MILLION),
+        "(begin ".to_owned() + &"(when (g) (g)) ".repeat(MILLION) + ")",
+        "(and ".to_owned() + &"(g) ".repeat(MILLION) + ")",
+        "(let* (".to_owned() + &"(x 1) ".repeat(MILLION) + ") x)",
+        "(cond ".to_owned() + &"((g) (g)) ".repeat(MILLION) + ")",
+        "(case (g) ".to_owned()
+            + &(0..MILLION)
+                .map(|datum| format!("(({datum}) (g)) "))
+                .collect::<String>()
+            + ")",
+        "`(".to_owned() + &",(g) ".repeat(MILLION) + ")",
+        "`".to_owned() + &"(".repeat(MILLION) + ",(g)" + &")".repeat(MILLION),
+    ];
+    for source in sources {
+        let compiled = compile_sole(&source);
+        assert!(compiled.result.is_ok(), "{:?}", &source[..20]);
+    }
+}
+
+#[test]
+fn a_million_deep_macro_nest_compiles() {
+    let wrap = "(define-syntax wrap (syntax-rules () ((_ e) (let ((v 1)) e))))";
+    // The innermost operand reads the variable bound outside every level.
+    let nest = format!(
+        "(begin {wrap} (let ((x 1)) {}x{}))",
+        "(wrap ".repeat(MILLION),
+        ")".repeat(MILLION)
+    );
+    let compiled = compile_sole(&nest);
+    let Ok(unit) = &compiled.result else {
+        panic!("the nest does not compile: {:?}", compile_error(&compiled));
+    };
+    // Every `let` shares the top-level form's frame, which holds the outer
+    // `x` and each level's `v` at once.
+    assert_eq!(unit.codes.len(), 1);
+    let reserved = unit.codes[0]
+        .instructions
+        .iter()
+        .filter(|instr| matches!(instr, Instr::Unassigned))
+        .count();
+    assert_eq!(reserved, MILLION + 1);
+
+    let spread = format!(
+        "(begin \
+           (define-syntax spread (syntax-rules () ((_ a ... b c) (f a ... b c)))) \
+           (spread {}))",
+        "(g) ".repeat(MILLION)
+    );
+    let compiled = compile_sole(&spread);
+    assert!(compiled.result.is_ok(), "{:?}", compile_error(&compiled));
+
+    let groups = format!(
+        "(begin \
+           (define-syntax regroup (syntax-rules () ((_ (a b ...) ...) (f (g b ... a) ...)))) \
+           (regroup {}))",
+        format!("(a {}) ", "b ".repeat(1000)).repeat(1000)
+    );
+    let compiled = compile_sole(&groups);
+    assert!(compiled.result.is_ok(), "{:?}", compile_error(&compiled));
+}
+
+/// A macro whose template splices its operands into a derived form builds
+/// that form's list, so its rewrites read their remainders from a built list.
+#[test]
+fn a_million_operand_macro_built_derived_form_compiles() {
+    let clause = "((g) (g)) ".repeat(MILLION);
+    let datum_clauses = (0..MILLION)
+        .map(|datum| format!("(({datum}) (g)) "))
+        .collect::<String>();
+    let bindings = "(x 1) ".repeat(MILLION);
+    let operands = "(g) ".repeat(MILLION);
+    for (rule, use_site) in [
+        ("((_ e ...) (and e ...))", format!("(m {operands})")),
+        ("((_ e ...) (or e ...))", format!("(m {operands})")),
+        ("((_ c ...) (cond c ...))", format!("(m {clause})")),
+        (
+            "((_ k c ...) (case k c ...))",
+            format!("(m (g) {datum_clauses})"),
+        ),
+        (
+            "((_ (b ...) x) (let* (b ...) x))",
+            format!("(m ({bindings}) x)"),
+        ),
+    ] {
+        let source = format!("(begin (define-syntax m (syntax-rules () {rule})) {use_site})");
+        let compiled = compile_sole(&source);
+        assert!(
+            compiled.result.is_ok(),
+            "{rule}: {:?}",
+            compile_error(&compiled)
+        );
+    }
+}
+
+#[test]
 fn the_unspecified_value_takes_no_constant() {
     for source in ["(if a b)", "(begin)", "(lambda () (if a b) (if c d))"] {
         assert!(compiled_unit(source).constants.is_empty(), "{source}");
     }
+}
+
+#[test]
+fn a_clause_opens_its_defined_slots_unassigned() {
+    let unit = compiled_unit("(lambda (p) (define a 1) (define b 2) (lambda () b))");
+    let instructions = &unit.codes[1].instructions[..];
+    // `b` is captured, so its slot is boxed before any init runs.
+    assert!(
+        matches!(
+            instructions,
+            [
+                Instr::Unassigned,
+                Instr::Unassigned,
+                Instr::BoxLocal(2),
+                Instr::Constant(_),
+                Instr::SetLocal(1),
+                Instr::Pop,
+                Instr::Constant(_),
+                Instr::SetLocal(2),
+                Instr::Pop,
+                Instr::MakeClosure(2),
+                Instr::Return,
+            ]
+        ),
+        "{instructions:?}"
+    );
+}
+
+#[test]
+fn only_a_defined_variable_is_read_and_assigned_checked() {
+    let (mut heap, mut symbols) = (Heap::default(), SymbolTable::default());
+    let unit = compile_unit(
+        "(lambda (p) (define d 1) p d (set! d 2) (lambda () p d (set! d 3)))",
+        &mut heap,
+        &mut symbols,
+        &mut Globals::default(),
+    );
+    let outer = &unit.codes[1].instructions[..];
+    let [
+        Instr::Unassigned,
+        Instr::BoxLocal(1),
+        Instr::Constant(_),
+        Instr::SetLocal(1),
+        Instr::Pop,
+        Instr::Local(0),
+        Instr::Pop,
+        Instr::CheckedLocal(1, read),
+        Instr::Pop,
+        Instr::Constant(_),
+        Instr::CheckedSetLocal(1, assigned),
+        Instr::Pop,
+        Instr::MakeClosure(2),
+        Instr::Return,
+    ] = *outer
+    else {
+        panic!("{outer:?}");
+    };
+    let inner = &unit.codes[2].instructions[..];
+    let [
+        Instr::Capture(0),
+        Instr::Pop,
+        Instr::CheckedCapture(1, captured_read),
+        Instr::Pop,
+        Instr::Constant(_),
+        Instr::CheckedSetCapture(1, captured_assigned),
+        Instr::Return,
+    ] = *inner
+    else {
+        panic!("{inner:?}");
+    };
+    // The unit holds the variable's name once.
+    assert_eq!([assigned, captured_read, captured_assigned], [read; 3]);
+    let Value::Symbol(name) = unit.constants[read as usize] else {
+        panic!("constant {read} is {:?}", unit.constants[read as usize]);
+    };
+    assert_eq!(symbols.name(name), "d");
 }

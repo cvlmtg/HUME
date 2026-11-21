@@ -1,4 +1,4 @@
-//! The compiler: analysis of a top-level form, then emission of VM code for
+//! The compiler: expansion of a top-level form, then emission of VM code for
 //! it, one code per lambda.
 //!
 //! Emission walks the AST with an explicit task stack, so a form nested to
@@ -9,34 +9,48 @@
 //! that makes the closure fills the closure's captures from where it holds
 //! each of them. A call in a tail context is emitted as a tail call.
 
-mod analysis;
+mod expander;
 
 use std::mem;
-use std::ops::Range;
 use std::rc::Rc;
 
+use rustc_hash::FxHashMap;
+
 use crate::code::{CaptureSource, Clause, Clauses, Code, Instr, Unit};
-use crate::error::Error;
+use crate::error::{Error, Span};
 use crate::globals::Globals;
 use crate::heap::Heap;
 use crate::reader::SpanTable;
+use crate::symbol::{Symbol, SymbolTable};
 use crate::value::Value;
-use analysis::{Ast, BindingId, LambdaId, NodeId, NodeKind, VarRef};
+use expander::{Ast, BindingId, LambdaId, NodeId, NodeKind, VarRef};
+pub(crate) use expander::{Identifier, Macro};
+
+/// Finds an included file: it takes the file's name as the `include` wrote
+/// it and the name of the source that includes it, and returns the name
+/// that identifies the file and its text, or the reason the file cannot be
+/// supplied.
+pub(crate) type IncludeResolver = dyn Fn(&str, &str) -> Result<(String, String), String>;
 
 /// Compiles `datum`, a top-level form read from the source named `source`
-/// with the spans in `spans`, resolving its global references in `globals`.
+/// with the spans in `spans`, whose symbols `symbols` names and to which
+/// an included file's reader adds, resolving its top-level names in
+/// `globals` and finding the files it includes through `resolver`.
 pub(crate) fn compile(
-    heap: &Heap,
+    heap: &mut Heap,
     datum: Value,
     spans: &SpanTable,
     source: &Rc<str>,
     globals: &mut Globals,
+    symbols: &mut SymbolTable,
+    resolver: Option<&IncludeResolver>,
 ) -> Result<Rc<Unit>, Error> {
-    let ast = analysis::analyse(heap, datum, spans, source, globals)?;
+    let ast = expander::expand(heap, datum, spans, source, globals, symbols, resolver)?;
     let mut emitter = Emitter {
         ast: &ast,
         lambda: LambdaId::TOP_LEVEL,
         constants: Vec::new(),
+        names: FxHashMap::default(),
         instructions: Vec::new(),
         spans: Vec::new(),
         tasks: Vec::new(),
@@ -54,7 +68,7 @@ enum Task<'a> {
     Node { node: NodeId, tail: bool },
     /// An instruction that follows the code of its node's children, with the
     /// span it records if it can raise.
-    Instr(Instr, Option<&'a Range<usize>>),
+    Instr(Instr, Option<&'a Span>),
     /// After an `if`'s test: jump to the alternate when the test is false,
     /// else run the consequent.
     Consequent {
@@ -71,6 +85,8 @@ enum Task<'a> {
     },
     /// Land the jump at this pc on the next instruction.
     Land(usize),
+    /// The code of a body, as [`Emitter::sequence`] emits it.
+    Body { children: &'a [NodeId], tail: bool },
 }
 
 impl Task<'_> {
@@ -87,10 +103,13 @@ struct Emitter<'a> {
     lambda: LambdaId,
     /// The unit's.
     constants: Vec<Value>,
+    /// The constant that holds each variable name a checked instruction
+    /// names.
+    names: FxHashMap<Symbol, u32>,
     instructions: Vec<Instr>,
     /// The source range of each instruction that can raise and has one, by
     /// ascending pc.
-    spans: Vec<(u32, Range<usize>)>,
+    spans: Vec<(u32, Span)>,
     tasks: Vec<Task<'a>>,
 }
 
@@ -105,8 +124,14 @@ impl<'a> Emitter<'a> {
             .iter()
             .map(|clause| {
                 let entry = index(self.instructions.len());
-                for &parameter in &clause.parameters {
-                    let binding = ast.binding(parameter);
+                // Every slot past the parameters is pushed at the frame's
+                // start, so each keeps its index whatever the operand stack
+                // holds later.
+                for _ in index(clause.parameters.len())..clause.high_water {
+                    self.push(Instr::Unassigned, None);
+                }
+                for &variable in clause.parameters.iter().chain(&clause.defined) {
+                    let binding = ast.binding(variable);
                     if binding.boxed() {
                         self.push(Instr::BoxLocal(binding.slot), None);
                     }
@@ -192,6 +217,7 @@ impl<'a> Emitter<'a> {
                 }
             }
             Task::Land(jump) => self.land(jump),
+            Task::Body { children, tail } => self.sequence(children, tail),
         }
     }
 
@@ -208,11 +234,17 @@ impl<'a> Emitter<'a> {
                 self.push(Instr::Global(*slot), span);
             }
             &NodeKind::Variable(VarRef::Local(binding)) => {
-                let instr = match locate(self.ast, self.lambda, binding) {
-                    CaptureSource::Local(slot) => Instr::Local(slot),
-                    CaptureSource::Capture(index) => Instr::Capture(index),
+                let source = locate(self.ast, self.lambda, binding);
+                let name = self.checked_name(binding);
+                let instr = match (source, name) {
+                    (CaptureSource::Local(slot), None) => Instr::Local(slot),
+                    (CaptureSource::Capture(index), None) => Instr::Capture(index),
+                    (CaptureSource::Local(slot), Some(name)) => Instr::CheckedLocal(slot, name),
+                    (CaptureSource::Capture(index), Some(name)) => {
+                        Instr::CheckedCapture(index, name)
+                    }
                 };
-                self.push(instr, None);
+                self.push(instr, name.and(span));
             }
             &NodeKind::If {
                 test,
@@ -237,22 +269,68 @@ impl<'a> Emitter<'a> {
                 target: VarRef::Local(binding),
                 value,
             } => {
-                let instr = match locate(self.ast, self.lambda, binding) {
-                    CaptureSource::Local(slot) => Instr::SetLocal(slot),
-                    CaptureSource::Capture(index) => Instr::SetCapture(index),
+                let source = locate(self.ast, self.lambda, binding);
+                let name = self.checked_name(binding);
+                let instr = match (source, name) {
+                    (CaptureSource::Local(slot), None) => Instr::SetLocal(slot),
+                    (CaptureSource::Capture(index), None) => Instr::SetCapture(index),
+                    (CaptureSource::Local(slot), Some(name)) => Instr::CheckedSetLocal(slot, name),
+                    (CaptureSource::Capture(index), Some(name)) => {
+                        Instr::CheckedSetCapture(index, name)
+                    }
+                };
+                self.tasks.push(Task::Instr(instr, name.and(span)));
+                self.tasks.push(Task::non_tail(value));
+            }
+            &NodeKind::Define { target, value } => {
+                let instr = match target {
+                    VarRef::Global(slot) => Instr::DefineGlobal(slot),
+                    VarRef::Local(binding) => {
+                        let CaptureSource::Local(slot) = locate(self.ast, self.lambda, binding)
+                        else {
+                            unreachable!("a body defines its variables in its own frame");
+                        };
+                        Instr::SetLocal(slot)
+                    }
                 };
                 self.tasks.push(Task::Instr(instr, None));
                 self.tasks.push(Task::non_tail(value));
-            }
-            NodeKind::Define { slot, value } => {
-                self.tasks
-                    .push(Task::Instr(Instr::DefineGlobal(*slot), None));
-                self.tasks.push(Task::non_tail(*value));
             }
             &NodeKind::Lambda(child) => {
                 self.push(Instr::MakeClosure(child.code()), None);
             }
             NodeKind::Begin(children) => self.sequence(children, tail),
+            // The inits are evaluated in order, then each variable's slot
+            // is replaced, never assigned through: a slot an earlier scope
+            // used may still hold the box its closures share.
+            NodeKind::Scope {
+                parameters,
+                defined,
+                inits,
+                body,
+            } => {
+                self.tasks.push(Task::Body {
+                    children: body,
+                    tail,
+                });
+                for &variable in parameters.iter().chain(defined).rev() {
+                    let binding = self.ast.binding(variable);
+                    if binding.boxed() {
+                        self.tasks
+                            .push(Task::Instr(Instr::BoxLocal(binding.slot), None));
+                    }
+                }
+                for &variable in defined.iter().rev() {
+                    let slot = self.ast.binding(variable).slot;
+                    self.tasks.push(Task::Instr(Instr::ClearLocal(slot), None));
+                }
+                for &variable in parameters {
+                    let slot = self.ast.binding(variable).slot;
+                    self.tasks.push(Task::Instr(Instr::InitLocal(slot), None));
+                }
+                self.tasks
+                    .extend(inits.iter().rev().map(|&init| Task::non_tail(init)));
+            }
             NodeKind::Call { operator, operands } => {
                 let argc = index(operands.len());
                 let call = if tail {
@@ -290,6 +368,23 @@ impl<'a> Emitter<'a> {
         }
     }
 
+    /// The constant holding the name of `binding` when code reads and
+    /// assigns it with checked instructions, which a variable a body
+    /// defines needs: it can be reached before its definition has run.
+    /// The name joins the unit's constants once.
+    fn checked_name(&mut self, binding: BindingId) -> Option<u32> {
+        let binding = self.ast.binding(binding);
+        if !binding.defined {
+            return None;
+        }
+        let constants = &mut self.constants;
+        Some(*self.names.entry(binding.name).or_insert_with(|| {
+            let constant = index(constants.len());
+            constants.push(Value::Symbol(binding.name));
+            constant
+        }))
+    }
+
     fn constant(&mut self, value: Value) {
         let constant = index(self.constants.len());
         self.constants.push(value);
@@ -298,7 +393,7 @@ impl<'a> Emitter<'a> {
 
     /// Appends `instr`, recording `span` as where it raises, and returns its
     /// pc.
-    fn push(&mut self, instr: Instr, span: Option<&Range<usize>>) -> usize {
+    fn push(&mut self, instr: Instr, span: Option<&Span>) -> usize {
         let pc = self.instructions.len();
         if let Some(span) = span {
             self.spans.push((index(pc), span.clone()));

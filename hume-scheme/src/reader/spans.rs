@@ -34,6 +34,11 @@ impl SpanTable {
         self.spans.get(&HeapRef::of(value)?).cloned()
     }
 
+    /// Every object the table holds, with its source range.
+    pub(crate) fn entries(&self) -> impl Iterator<Item = (HeapRef, &Range<usize>)> {
+        self.spans.iter().map(|(&object, range)| (object, range))
+    }
+
     /// Forgets every span, keeping the table's capacity.
     pub(super) fn clear(&mut self) {
         self.spans.clear();

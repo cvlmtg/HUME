@@ -33,49 +33,27 @@ pub struct Location {
     pub span: Option<Range<usize>>,
 }
 
-/// A core form, as a syntax error about it names it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Syntax {
-    Quote,
-    If,
-    Define,
-    Set,
-    Begin,
-    Lambda,
-    CaseLambda,
-    Application,
+/// A byte range of the source named `source`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Span {
+    pub(crate) source: Rc<str>,
+    pub(crate) range: Range<usize>,
 }
 
-/// Each core form but an application, with the keyword that heads it.
-const KEYWORDS: [(Syntax, Symbol); 7] = [
-    (Syntax::Quote, Symbol::QUOTE),
-    (Syntax::If, Symbol::IF),
-    (Syntax::Define, Symbol::DEFINE),
-    (Syntax::Set, Symbol::SET),
-    (Syntax::Begin, Symbol::BEGIN),
-    (Syntax::Lambda, Symbol::LAMBDA),
-    (Syntax::CaseLambda, Symbol::CASE_LAMBDA),
-];
-
-impl Syntax {
-    /// The core form a list headed by `keyword` is, `None` for an
-    /// application.
-    pub(crate) fn of(keyword: Symbol) -> Option<Self> {
-        KEYWORDS
-            .iter()
-            .find(|&&(_, symbol)| symbol == keyword)
-            .map(|&(syntax, _)| syntax)
-    }
-
-    fn name(self) -> &'static str {
-        if self == Self::Application {
-            return "application";
+impl Location {
+    /// The location of `span`, or of no span in the source named `source`
+    /// when there is none.
+    pub(crate) fn within(source: &Rc<str>, span: Option<&Span>) -> Self {
+        match span {
+            Some(span) => Self {
+                source: Rc::clone(&span.source),
+                span: Some(span.range.clone()),
+            },
+            None => Self {
+                source: Rc::clone(source),
+                span: None,
+            },
         }
-        let &(_, keyword) = KEYWORDS
-            .iter()
-            .find(|&&(syntax, _)| syntax == self)
-            .expect("every core form but an application has a keyword");
-        keyword.predefined_name()
     }
 }
 
@@ -111,9 +89,9 @@ impl Error {
         }])
     }
 
-    /// `form`, at `location`, is not a well-formed `syntax`.
-    pub(crate) fn malformed(syntax: Syntax, form: Value, location: Location) -> Self {
-        Self::new(format!("malformed {}", syntax.name()), [form]).traced(vec![location])
+    /// `form`, at `location`, is not a well-formed use of `keyword`.
+    pub(crate) fn malformed(keyword: &str, form: Value, location: Location) -> Self {
+        Self::new(format!("malformed {keyword}"), [form]).traced(vec![location])
     }
 
     /// The definition `form`, at `location`, is not at the top level.
@@ -121,7 +99,7 @@ impl Error {
         Self::new("definition not allowed here", [form]).traced(vec![location])
     }
 
-    /// `variable` is a formal of `form`, at `location`, more than once.
+    /// `variable` is bound twice by `form`, at `location`.
     pub(crate) fn duplicate_variable(variable: Symbol, form: Value, location: Location) -> Self {
         Self::new("duplicate variable", [Value::Symbol(variable), form]).traced(vec![location])
     }
@@ -139,6 +117,29 @@ impl Error {
             [Value::Symbol(keyword), form],
         )
         .traced(vec![location])
+    }
+
+    /// A `syntax-error` form, at `location`, was expanded with `message`
+    /// and the data `irritants`.
+    pub(crate) fn syntax_error(message: &str, irritants: Vec<Value>, location: Location) -> Self {
+        Self::new(message, irritants).traced(vec![location])
+    }
+
+    /// No clause of the `cond-expand` `form`, at `location`, holds.
+    pub(crate) fn no_cond_expand_clause(form: Value, location: Location) -> Self {
+        Self::new("no matching cond-expand clause", [form]).traced(vec![location])
+    }
+
+    /// The file `filename`, which the `include` at `location` names, could
+    /// not be supplied, for the `reason` the include resolver gave.
+    pub(crate) fn include_failed(filename: Value, reason: Value, location: Location) -> Self {
+        Self::new("cannot include", [filename, reason]).traced(vec![location])
+    }
+
+    /// The variable `name`, which a body defines, is referenced or assigned
+    /// before its definition has run.
+    pub(crate) fn unassigned_variable(name: Symbol) -> Self {
+        Self::new("unassigned variable", [Value::Symbol(name)])
     }
 
     pub(crate) fn unbound_variable(name: Symbol) -> Self {

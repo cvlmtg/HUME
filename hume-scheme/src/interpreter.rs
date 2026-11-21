@@ -4,7 +4,7 @@
 use std::rc::Rc;
 
 use crate::code::Arity;
-use crate::compiler::compile;
+use crate::compiler::{IncludeResolver, compile};
 use crate::error::Error;
 use crate::globals::Globals;
 use crate::heap::{Heap, NativeFn, Rooted};
@@ -24,6 +24,7 @@ pub struct Interpreter {
     symbols: SymbolTable,
     globals: Globals,
     vm: Vm,
+    include_resolver: Option<Box<IncludeResolver>>,
 }
 
 impl Interpreter {
@@ -39,8 +40,9 @@ impl Interpreter {
     /// running one before reading the next, and returns the last one's
     /// value, or the unspecified value when there is none. The first error
     /// stops evaluation, and the effects of the forms before it stay.
-    /// `source_name` is the source of every backtrace entry the evaluation
-    /// makes.
+    /// A backtrace entry the evaluation makes names `source_name`, or, for a
+    /// form read from an included file, the name the include resolver
+    /// returned for it.
     pub fn eval(&mut self, source_name: &str, source: &str) -> Result<Value, Error> {
         let source_name: Rc<str> = Rc::from(source_name);
         let mut reader = Reader::new(source);
@@ -50,11 +52,13 @@ impl Interpreter {
             .map_err(|error| Error::read(error, &source_name))?
         {
             let unit = compile(
-                &self.heap,
+                &mut self.heap,
                 datum,
                 reader.spans(),
                 &source_name,
                 &mut self.globals,
+                &mut self.symbols,
+                self.include_resolver.as_deref(),
             )?;
             value = self
                 .vm
@@ -83,7 +87,7 @@ impl Interpreter {
         let name = self.symbols.intern(name);
         let native = self.heap.alloc_native(name, arity, function);
         let slot = self.globals.slot(name);
-        self.globals.assign(slot, Value::Native(native));
+        self.globals.define(slot, Value::Native(native));
     }
 
     /// Sets how many frames can be active at once; the default is
@@ -95,6 +99,23 @@ impl Interpreter {
     /// `recursion limit exceeded`.
     pub fn set_recursion_limit(&mut self, limit: usize) {
         self.vm.set_limit(limit);
+    }
+
+    /// Sets how `include` and `include-ci` find a file: `resolver` takes the
+    /// file's name as the form wrote it and the name of the source that
+    /// includes it, and returns the name that identifies the file, such as
+    /// its path, with its text, or the reason it cannot supply it. The
+    /// source name is `source_name` for a form of [`Interpreter::eval`]'s
+    /// own source and the name the resolver returned for a form read from an
+    /// included file, which also names that file in backtraces. Until a
+    /// resolver is set, every include is an error. So is an include of a
+    /// file the resolver names as the including source, or as a source that
+    /// source was included from, directly or not.
+    pub fn set_include_resolver(
+        &mut self,
+        resolver: impl Fn(&str, &str) -> Result<(String, String), String> + 'static,
+    ) {
+        self.include_resolver = Some(Box::new(resolver));
     }
 
     /// Keeps `value` alive across collections until the last clone of the

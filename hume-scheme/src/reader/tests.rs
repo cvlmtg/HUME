@@ -1,5 +1,5 @@
 use super::*;
-use crate::testing::{MILLION, as_pair, as_vector, read_sole};
+use crate::testing::{MILLION, as_pair, as_vector, nth, read_sole};
 
 /// A read value as a plain Rust tree, built without the reader.
 #[derive(Debug, PartialEq)]
@@ -737,12 +737,6 @@ fn every_pair_of_a_million_element_list_has_its_span() {
     assert_eq!(spans.records, MILLION);
 }
 
-/// Element `index` of the list `list`.
-fn nth(heap: &Heap, list: Value, index: usize) -> Value {
-    let tail = (0..index).fold(list, |rest, _| cdr_of(heap, rest));
-    car_of(heap, tail)
-}
-
 #[test]
 fn labels_share_and_close_cycles() {
     assert_eq!(read_one("#0=(a #;#0# b)"), list([sym("a"), sym("b")]));
@@ -896,6 +890,21 @@ fn fold_case_applies_to_every_identifier_and_character_name() {
         [string("ABC"), inexact(100.0), Tree::Bool(true)]
     );
     assert_eq!(read_all("#u8(#!fold-case 1) A"), [bytes([1]), sym("a")]);
+}
+
+#[test]
+fn a_fold_case_reader_folds_from_its_first_token() {
+    let mut heap = Heap::default();
+    let mut symbols = SymbolTable::default();
+    let mut reader = Reader::new("ABC #!no-fold-case ABC").fold_case();
+    let mut trees = Vec::new();
+    while let Some(value) = reader
+        .read(&mut heap, &mut symbols)
+        .unwrap_or_else(|error| panic!("{error:?}"))
+    {
+        trees.push(mirror(&heap, &symbols, value));
+    }
+    assert_eq!(trees, [sym("abc"), sym("ABC")]);
 }
 
 #[test]
