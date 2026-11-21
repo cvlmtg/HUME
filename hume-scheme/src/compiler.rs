@@ -16,7 +16,7 @@ use std::rc::Rc;
 
 use rustc_hash::FxHashMap;
 
-use crate::code::{CaptureSource, Clause, Clauses, Code, Instr, Unit};
+use crate::code::{CaptureSource, Clause, Clauses, Code, InlineOp, Instr, Unit};
 use crate::error::{Error, Span};
 use crate::globals::Globals;
 use crate::heap::Heap;
@@ -48,6 +48,8 @@ pub(crate) fn compile(
     let ast = expander::expand(heap, datum, spans, source, globals, symbols, resolver)?;
     let mut emitter = Emitter {
         ast: &ast,
+        heap,
+        globals,
         lambda: LambdaId::TOP_LEVEL,
         constants: Vec::new(),
         names: FxHashMap::default(),
@@ -99,6 +101,9 @@ impl Task<'_> {
 /// Emits the codes of one unit, one at a time.
 struct Emitter<'a> {
     ast: &'a Ast,
+    /// With `globals`, what a call's global operator holds at compile time.
+    heap: &'a Heap,
+    globals: &'a Globals,
     /// The lambda whose code is being emitted.
     lambda: LambdaId,
     /// The unit's.
@@ -333,10 +338,11 @@ impl<'a> Emitter<'a> {
             }
             NodeKind::Call { operator, operands } => {
                 let argc = index(operands.len());
-                let call = if tail {
-                    Instr::TailCall(argc)
-                } else {
-                    Instr::Call(argc)
+                let call = match (self.inline_op(*operator, argc), tail) {
+                    (Some(op), true) => Instr::TailInline(op),
+                    (Some(op), false) => Instr::Inline(op),
+                    (None, true) => Instr::TailCall(argc),
+                    (None, false) => Instr::Call(argc),
                 };
                 self.tasks.push(Task::Instr(call, span));
                 self.tasks.extend(
@@ -348,6 +354,20 @@ impl<'a> Emitter<'a> {
                 self.tasks.push(Task::non_tail(*operator));
             }
         }
+    }
+
+    /// The op a call of `operator` with `argc` operands runs inline: the
+    /// call has two operands and `operator` is a global that holds the op's
+    /// builtin now. The instruction checks the global again each time it
+    /// runs, since a REPL can rebind it (§5.2).
+    fn inline_op(&self, operator: NodeId, argc: u32) -> Option<InlineOp> {
+        if argc != 2 {
+            return None;
+        }
+        let NodeKind::Variable(VarRef::Global(slot)) = self.ast.node(operator).kind else {
+            return None;
+        };
+        self.heap.inline_op(self.globals.get(slot)?)
     }
 
     /// Queues `children` in order, each but the last followed by a `Pop`,

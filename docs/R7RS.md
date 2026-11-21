@@ -72,16 +72,22 @@ variable that is also assigned lives in a box both sides share. Global reference
 resolve at compile time to a table slot, which holds an unbound marker until the
 variable is defined.
 
-**Primitive inlining.** The report makes imported bindings immutable. A call whose
-operator resolves to the `(scheme base)` binding of `car`, `+`, `eq?` or another
-primitive therefore compiles to an opcode, with a fixnum fast path for arithmetic.
-A name shadowed by a local binding stays an ordinary call.
+**Primitive inlining.** In a program or a library the report makes imported
+bindings immutable. A call whose operator resolves to the `(scheme base)` binding
+of `car`, `+`, `eq?` or another primitive therefore compiles to an opcode, with a
+fixnum fast path for arithmetic. At `Interpreter::eval`'s top level a global can be
+rebound, as a REPL permits (§5.2), so the opcode checks that its operator is still
+the builtin and otherwise makes the ordinary call. A name shadowed by a local
+binding stays an ordinary call. The two-operand calls of `+`, `-`, `*`, `=`, `<`,
+`>`, `<=` and `>=` run inline; any other operand count is an ordinary call.
 
 **Top level.** `Interpreter::eval` evaluates as a REPL does (§5.7). Its
-environment starts with the core syntax bound and takes no import, so it is no
-program (§5.1). A top-level `define` of a keyword binds it to a new location
-(§5.3.1). §5.2 permits that in a REPL and makes it an error in a program or a
-library.
+environment starts with the core syntax and the builtin procedures bound and takes
+no import, so it is no program (§5.1). The builtin procedures are the numeric
+procedures of `(scheme base)` and `(scheme inexact)` but `floor/`, `truncate/` and
+`exact-integer-sqrt`. A top-level
+`define` of a keyword binds it to a new location (§5.3.1). §5.2 permits that in
+a REPL and makes it an error in a program or a library.
 
 **No nested VM runs.** `apply`, `call/cc`, `call-with-values`, `dynamic-wind`,
 `with-exception-handler`, `force`, `eval` and `load` are call protocols of the VM.
@@ -164,9 +170,9 @@ own.
    `letrec*`. The derived forms: `let`, `let*`, `letrec`, `letrec*`, named `let`,
    `cond` and `case` with `=>`, `and`, `or`, `when`, `unless`, `do`, nested
    `quasiquote`, `cond-expand`, `include` and `include-ci`.
-6. [ ] **Numbers.** Every numeric procedure of `(scheme base)` and `(scheme inexact)`,
-   exactness, overflow errors, `number->string` and `string->number` with a radix,
-   and the opcode fast paths.
+6. [x] **Numbers.** Every numeric procedure of `(scheme base)` and `(scheme inexact)`
+   but `floor/`, `truncate/` and `exact-integer-sqrt`, exactness, overflow errors,
+   `number->string` and `string->number` with a radix, and the opcode fast paths.
 7. [ ] **Lists, symbols, equivalence.** Pairs and lists, `(scheme cxr)`, symbols,
    `eq?`, `eqv?`, and `equal?`, which terminates on circular data. `apply`, and
    `map`, `for-each` and the other list procedures that call back.
@@ -176,10 +182,11 @@ own.
 9. [ ] **Vectors, bytevectors, records.** The vector and bytevector procedures
    (`utf8->string`, `bytevector-copy!`, ...) and `define-record-type`.
 10. [ ] **Control.** Multiple values (`values`, `call-with-values`, `define-values`,
-    `let-values`, `let*-values`), `dynamic-wind`, escape-only `call/cc`,
-    `with-exception-handler`, `raise`, `raise-continuable`, `error` and error
-    objects, `guard`, parameter objects and `parameterize`, and promises (`delay`,
-    `delay-force` forced iteratively, `make-promise`, `force`).
+    `let-values`, `let*-values`) and the numeric procedures that return two
+    (`floor/`, `truncate/`, `exact-integer-sqrt`), `dynamic-wind`, escape-only
+    `call/cc`, `with-exception-handler`, `raise`, `raise-continuable`, `error` and
+    error objects, `guard`, parameter objects and `parameterize`, and promises
+    (`delay`, `delay-force` forced iteratively, `make-promise`, `force`).
 11. [ ] **Libraries and environments.** `define-library`, import sets (`only`,
     `except`, `prefix`, `rename`), renamed exports, programs, immutable imports,
     `eval`, `environment` and `interaction-environment`. The standard libraries

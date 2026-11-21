@@ -361,6 +361,102 @@ fn reads_infinities_and_signed_nans() {
     assert!(negative_nan.is_sign_negative());
 }
 
+/// The flonum `source` reads as.
+fn read_flonum(source: &str) -> f64 {
+    match read_one(source) {
+        Tree::Inexact(Bits(value)) => value,
+        other => panic!("{source:?} reads as {other:?}"),
+    }
+}
+
+/// The decimal digits of `2^power`, most significant first, by repeated
+/// doubling.
+fn power_of_two_digits(power: u32) -> String {
+    let mut digits = vec![1u8];
+    for _ in 0..power {
+        let mut carry = 0;
+        for digit in &mut digits {
+            let doubled = *digit * 2 + carry;
+            *digit = doubled % 10;
+            carry = doubled / 10;
+        }
+        if carry > 0 {
+            digits.push(carry);
+        }
+    }
+    digits
+        .iter()
+        .rev()
+        .map(|&digit| char::from(b'0' + digit))
+        .collect()
+}
+
+#[test]
+fn ratio_parts_past_f64_max_keep_their_value() {
+    let zeros = |count| "0".repeat(count);
+    let f64_max_digits = format!("{:.0}", f64::MAX);
+    assert_eq!(f64_max_digits.len(), 309);
+    for (source, expected) in [
+        (format!("#b#i1/1{}", zeros(1074)), f64::from_bits(1)),
+        (format!("#x#i1/1{}", zeros(256)), f64::from_bits(1 << 50)),
+        (format!("#b#i1/1{}", zeros(3000)), 0.0),
+        (format!("#b#i1{}/1{}", zeros(1100), zeros(1099)), 2.0),
+        (format!("#i{f64_max_digits}"), f64::MAX),
+        (format!("#i#b1{}11", zeros(52)), 18_014_398_509_481_988.0),
+        (
+            format!("#i#b1{}1{}1", zeros(52), zeros(11)),
+            36_893_488_147_419_111_424.0,
+        ),
+    ] {
+        assert_eq!(read_one(&source), inexact(expected), "{source:?}");
+    }
+    // Each part rounds, then the quotient and its scaling, half an ulp each.
+    for (source, near) in [
+        (format!("#i1{}/1{}", zeros(400), zeros(399)), 10.0),
+        (
+            format!(
+                "#i{}/{}",
+                power_of_two_digits(1100),
+                power_of_two_digits(1099)
+            ),
+            2.0,
+        ),
+    ] {
+        let value = read_flonum(&source);
+        let ulps = value.to_bits().abs_diff(f64::to_bits(near));
+        assert!(ulps <= 4, "{source:?} reads as {value}");
+    }
+}
+
+#[test]
+fn ratios_of_u64_parts_round_once() {
+    // Each value is the quotient rounded once, computed with exact rationals.
+    for (source, expected) in [
+        ("1740410960734034221/501", 3_473_874_173_121_825.0),
+        ("-17574817022551298708/298", -5.897_589_604_882_986_4e16),
+        (
+            "5258986265376043509/7408596316092197599",
+            0.709_849_213_130_024_4,
+        ),
+        (
+            "#i5258986265376043509/7408596316092197599",
+            0.709_849_213_130_024_4,
+        ),
+    ] {
+        assert_eq!(read_one(source), inexact(expected), "{source:?}");
+    }
+}
+
+#[test]
+fn inexact_integers_round_once_at_the_overflow_threshold() {
+    // 2^1024 - 2^970, halfway between f64::MAX and 2^1024, rounds to the even
+    // 2^1024, past f64::MAX.
+    let halfway = "179769313486231580793728971405303415079934132710037826936173778980444968292764750946649017977587207096330286416692887910946555547851940402630657488671505820681908902000708383676273854845817711531764475730270069855571366959622842914819860834936475292719074168444365510704342711559699508093042880177904174497792";
+    let below = format!("{}1", &halfway[..halfway.len() - 1]);
+    assert_eq!(read_one(&format!("#i{halfway}")), inexact(f64::INFINITY));
+    assert_eq!(read_one(&format!("#i{below}")), inexact(f64::MAX));
+}
+
 #[test]
 fn number_errors_and_exact_limits() {
     let mut cases = Vec::new();

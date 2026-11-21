@@ -1,7 +1,8 @@
 //! The error evaluation returns to the embedder.
 //!
-//! Every message the compiler and the VM raise is built by one constructor
-//! here, so no message text or irritant shape is written twice.
+//! Every message the compiler, the VM and the builtin procedures raise is
+//! built by one constructor here, so no message text or irritant shape is
+//! written twice.
 
 use std::ops::Range;
 use std::rc::Rc;
@@ -148,6 +149,56 @@ impl Error {
 
     pub(crate) fn not_a_procedure(value: Value) -> Self {
         Self::new("not a procedure", [value])
+    }
+
+    pub(crate) fn not_a_number(value: Value) -> Self {
+        Self::new("not a number", [value])
+    }
+
+    pub(crate) fn not_an_integer(value: Value) -> Self {
+        Self::new("not an integer", [value])
+    }
+
+    /// `value` is a number but no rational: an infinity or a NaN.
+    pub(crate) fn not_a_rational(value: Value) -> Self {
+        Self::new("not a rational number", [value])
+    }
+
+    pub(crate) fn not_a_string(value: Value) -> Self {
+        Self::new("not a string", [value])
+    }
+
+    /// `value` was given as a radix, which is an exact 2, 8, 10 or 16.
+    pub(crate) fn invalid_radix(value: Value) -> Self {
+        Self::new("invalid radix", [value])
+    }
+
+    /// The zero `base` was raised to `exponent`, which is neither zero nor
+    /// positive.
+    pub(crate) fn undefined_power(base: Value, exponent: Value) -> Self {
+        Self::new("undefined power of zero", [base, exponent])
+    }
+
+    /// An exact operation on `operands` has an integer result that does not
+    /// fit a fixnum.
+    pub(crate) fn exact_overflow(operands: &[Value]) -> Self {
+        Self::new("exact integer overflow", operands)
+    }
+
+    /// `dividend` was divided by the zero `divisor`.
+    pub(crate) fn division_by_zero(dividend: Value, divisor: Value) -> Self {
+        Self::new("division by zero", [dividend, divisor])
+    }
+
+    /// The denominator of the flonum `value` is a power of two past the
+    /// largest flonum.
+    pub(crate) fn no_finite_denominator(value: Value) -> Self {
+        Self::new("denominator not representable", [value])
+    }
+
+    /// The inexact `value` has no exact number equal to it.
+    pub(crate) fn no_exact_representation(value: Value) -> Self {
+        Self::new("no exact representation", [value])
     }
 
     /// `procedure` was called with `count` arguments it does not accept.

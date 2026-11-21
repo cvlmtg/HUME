@@ -28,7 +28,7 @@
 use std::mem;
 use std::rc::Rc;
 
-use crate::code::{Arity, CaptureSource, Clause, Clauses, CodeRef, Instr, Unit};
+use crate::code::{Arity, CaptureSource, Clause, Clauses, CodeRef, InlineOp, Instr, Unit};
 use crate::error::{Error, Location};
 use crate::globals::Globals;
 use crate::heap::{ClosureHandle, Heap, HeapRef, NativeFn, Variable};
@@ -93,6 +93,9 @@ pub(crate) struct Vm {
     /// The most frames that were ever active at once.
     #[cfg(test)]
     pub(crate) frame_peak: usize,
+    /// How many native calls ran.
+    #[cfg(test)]
+    pub(crate) native_calls: usize,
 }
 
 impl Default for Vm {
@@ -104,6 +107,8 @@ impl Default for Vm {
             arguments: Vec::new(),
             #[cfg(test)]
             frame_peak: 0,
+            #[cfg(test)]
+            native_calls: 0,
         }
     }
 }
@@ -262,6 +267,21 @@ impl Vm {
                         return Ok(());
                     }
                 }
+                Instr::Inline(op) => {
+                    if !self.inline(heap, op)? {
+                        self.apply(heap, symbols, 2)?;
+                    }
+                }
+                Instr::TailInline(op) => {
+                    let last = if self.inline(heap, op)? {
+                        self.end_frame(heap)
+                    } else {
+                        self.tail_apply(heap, symbols, 2)?
+                    };
+                    if last {
+                        return Ok(());
+                    }
+                }
                 Instr::Return => {
                     if self.end_frame(heap) {
                         return Ok(());
@@ -344,6 +364,22 @@ impl Vm {
         }
     }
 
+    /// Computes `op` on the top two values of the stack and replaces them
+    /// and the operator below them with its value, when that operator is
+    /// the op's builtin. Returns whether it was.
+    fn inline(&mut self, heap: &Heap, op: InlineOp) -> Result<bool, Error> {
+        let operator_at = self.operator_at(2);
+        if heap.inline_op(self.stack[operator_at].get(heap)) != Some(op) {
+            return Ok(false);
+        }
+        let a = self.stack[operator_at + 1].get(heap);
+        let b = self.stack[operator_at + 2].get(heap);
+        let value = op.apply(a, b)?;
+        self.stack.truncate(operator_at);
+        self.stack.push(Variable::Value(value));
+        Ok(true)
+    }
+
     /// Starts `frame`, or raises `recursion limit exceeded` when the
     /// limit's count of frames is active.
     fn push_frame(&mut self, frame: Frame) -> Result<(), Error> {
@@ -404,6 +440,10 @@ impl Vm {
                 .iter()
                 .map(|argument| argument.get(heap)),
         );
+        #[cfg(test)]
+        {
+            self.native_calls += 1;
+        }
         let value = function(heap, symbols, &self.arguments)?;
         self.stack.truncate(operator_at);
         self.stack.push(Variable::Value(value));

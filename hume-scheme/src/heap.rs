@@ -57,7 +57,7 @@ use std::{fmt, mem};
 
 use rustc_hash::FxHashSet;
 
-use crate::code::{Arity, CodeRef, Unit};
+use crate::code::{Arity, CodeRef, InlineOp, Unit};
 use crate::error::Error;
 use crate::owner::Owner;
 use crate::symbol::{Symbol, SymbolTable};
@@ -170,12 +170,13 @@ impl<F> NativeFn for F where
 {
 }
 
-/// A native procedure: its name, the argument counts it accepts and its
-/// code.
+/// A native procedure: its name, the argument counts it accepts, its code,
+/// and the op it is the builtin of, if any.
 pub(crate) struct NativeSlot {
     pub(crate) name: Symbol,
     pub(crate) arity: Arity,
     pub(crate) function: Rc<dyn NativeFn>,
+    pub(crate) inline_op: Option<InlineOp>,
 }
 
 /// A closure: the code it runs and the variables it captured.
@@ -597,11 +598,13 @@ impl Heap {
     }
 
     /// Allocates a native procedure called `name` that accepts `arity`
-    /// argument counts and runs `function`.
+    /// argument counts and runs `function`, the builtin of `inline_op` when
+    /// that is set.
     pub(crate) fn alloc_native(
         &mut self,
         name: Symbol,
         arity: Arity,
+        inline_op: Option<InlineOp>,
         function: impl NativeFn,
     ) -> NativeHandle {
         NativeHandle(self.natives.alloc(
@@ -610,12 +613,23 @@ impl Heap {
                 name,
                 arity,
                 function: Rc::new(function),
+                inline_op,
             },
         ))
     }
 
     pub(crate) fn native(&self, native: NativeHandle) -> &NativeSlot {
         self.natives.get(native.0)
+    }
+
+    /// The op whose builtin `value` is, or `None` when `value` is any other
+    /// value. The tag belongs to the native, not to its slot or a global, so
+    /// a native allocated into a swept builtin's slot has only its own.
+    pub(crate) fn inline_op(&self, value: Value) -> Option<InlineOp> {
+        match value {
+            Value::Native(native) => self.native(native).inline_op,
+            _ => None,
+        }
     }
 
     /// Allocates a closure of `code` that captured `captures`.

@@ -1,4 +1,5 @@
 use super::ReadErrorKind;
+use crate::flonum::{nearest_quotient, times_power_of_two};
 use crate::value::Value;
 
 #[derive(Clone, Copy)]
@@ -50,12 +51,21 @@ const INFNANS: [(&str, f64); 2] = [(INF_NAME, f64::INFINITY), (NAN_NAME, f64::NA
 /// the inexact number `#i` gives it, as `/` returns one. Whether a ratio is
 /// an integer is decided by dividing its parts, so one with a numerator or
 /// denominator past `u64` is `UnrepresentableExact`, as in
-/// `0/18446744073709551616` and `18446744073709551617/2`. An inexact result
-/// is a [`Value::Flonum`], correctly rounded except for a ratio, whose parts
-/// and quotient each round, and for an integer past `u64` in radix 2, 8 or
-/// 16, which may round at each digit.
-pub(super) fn read(atom: &str) -> Option<Result<Value, ReadErrorKind>> {
-    match Number::parse(atom) {
+/// `0/18446744073709551616` and `18446744073709551617/2`.
+///
+/// An inexact result is a [`Value::Flonum`], correctly rounded except for a
+/// ratio with a part past `u64`, whose parts and quotient each round once
+/// and whose parts never overflow before the division. In radix 2, 8 or 16
+/// the quotient is then scaled by a power of two, which is exact unless the
+/// result is subnormal or past `f64::MAX`, so a ratio whose parts have at
+/// most 53 significant bits each and whose value is a flonum reads as that
+/// value. In radix 10 a part past `f64::MAX` is valued as digits times a
+/// power of ten, and the quotient's scaling by a power of ten rounds once
+/// more: such a ratio reads finite and within a few ulps of its value.
+///
+/// `radix` is the radix of a number with no `#b`, `#o`, `#d` or `#x` prefix.
+pub(crate) fn read(atom: &str, radix: u32) -> Option<Result<Value, ReadErrorKind>> {
+    match Number::parse(atom, radix) {
         Some(number) => Some(number.value()),
         None => starts_numerically(atom).then_some(Err(ReadErrorKind::InvalidNumber)),
     }
@@ -113,7 +123,7 @@ enum Real<'a> {
 }
 
 impl<'a> Number<'a> {
-    fn parse(atom: &'a str) -> Option<Self> {
+    fn parse(atom: &'a str, default_radix: u32) -> Option<Self> {
         let mut radix = None;
         let mut exactness = None;
         let mut body = atom;
@@ -125,7 +135,7 @@ impl<'a> Number<'a> {
             }
             body = &rest[1..];
         }
-        let radix = radix.unwrap_or(10);
+        let radix = radix.unwrap_or(default_radix);
         Some(Self {
             radix,
             exactness,
@@ -302,9 +312,24 @@ impl<'a> Ureal<'a> {
     /// The magnitude as a flonum.
     fn inexact_magnitude(&self, radix: u32) -> f64 {
         match self {
-            Self::Integer(digits) => float(digits, radix),
+            Self::Integer(digits) if radix == 10 => digits
+                .parse()
+                .expect("radix-10 digits are Rust float syntax"),
+            Self::Integer(digits) => {
+                let part = part(digits, radix);
+                scale(part.significand, radix, part.exponent)
+            }
             Self::Ratio(numerator, denominator) => {
-                float(numerator, radix) / float(denominator, radix)
+                let fixed = |digits| u64::from_str_radix(digits, radix);
+                if let (Ok(numerator), Ok(denominator)) = (fixed(numerator), fixed(denominator)) {
+                    return nearest_quotient(numerator, denominator);
+                }
+                let (numerator, denominator) = (part(numerator, radix), part(denominator, radix));
+                scale(
+                    numerator.significand / denominator.significand,
+                    radix,
+                    numerator.exponent - denominator.exponent,
+                )
             }
             Self::Decimal(decimal) => decimal
                 .text
@@ -411,21 +436,81 @@ fn is_digits(text: &str, radix: u32) -> bool {
     !text.is_empty() && text.bytes().all(|byte| char::from(byte).is_digit(radix))
 }
 
-/// The digits of `radix` in `digits`, which [`is_digits`] accepts, as a
-/// flonum.
-fn float(digits: &str, radix: u32) -> f64 {
+/// The value `significand · radix^exponent` of a digit string, with a
+/// finite `significand`.
+struct Part {
+    significand: f64,
+    exponent: i64,
+}
+
+/// The value of `digits`, digits of `radix` that [`is_digits`] accepts.
+///
+/// In radix 10 the significand is Rust's correctly rounded parse of the
+/// digits, with exponent 0 while that is finite. In radix 2, 8 or 16 it is
+/// correctly rounded at any length: digits are kept while another fits a
+/// `u64`, which leaves at least 61 bits once one is dropped. The dropped
+/// digits then decide the rounding to 53 bits only by whether any is
+/// nonzero, which the lowest kept bit records.
+fn part(digits: &str, radix: u32) -> Part {
     if radix == 10 {
-        return digits
+        let significand: f64 = digits
             .parse()
             .expect("radix-10 digits are Rust float syntax");
+        if significand.is_finite() {
+            return Part {
+                significand,
+                exponent: 0,
+            };
+        }
+        // Past f64::MAX, so at least 309 significant digits, of which 300
+        // before the point give a finite significand.
+        let significant = digits.trim_start_matches('0');
+        let exponent = length(significant.len()) - 300;
+        return Part {
+            significand: format!("{significant}e-{exponent}")
+                .parse()
+                .expect("digits and an exponent are Rust float syntax"),
+            exponent,
+        };
     }
-    match u64::from_str_radix(digits, radix) {
-        Ok(value) => value as f64,
-        Err(_) => digits.chars().fold(0.0, |value, c| {
-            let digit = c
-                .to_digit(radix)
-                .expect("number syntax is validated before its value is read");
-            value * f64::from(radix) + f64::from(digit)
-        }),
+    let digit_bits = radix.trailing_zeros();
+    let mut kept = 0u64;
+    let mut dropped = 0;
+    let mut sticky = false;
+    for byte in digits.bytes() {
+        let digit = char::from(byte)
+            .to_digit(radix)
+            .expect("number syntax is validated before its value is read");
+        if kept >> (u64::BITS - digit_bits) == 0 {
+            kept = kept << digit_bits | u64::from(digit);
+        } else {
+            dropped += 1;
+            sticky |= digit != 0;
+        }
     }
+    Part {
+        significand: (kept | u64::from(sticky)) as f64,
+        exponent: length(dropped),
+    }
+}
+
+/// `x · radix^exponent`, where `x` is a [`Part`] significand or the
+/// quotient of two.
+fn scale(x: f64, radix: u32, exponent: i64) -> f64 {
+    if exponent == 0 {
+        return x;
+    }
+    if radix == 10 {
+        // An f64's decimal expansion has at most 767 significant digits, so
+        // this text is its value, and the parse rounds the product once.
+        let text = format!("{x:.766e}");
+        let (digits, power) = text
+            .split_once('e')
+            .expect("exponent formatting writes an `e`");
+        let power: i64 = power.parse().expect("the exponent is an integer");
+        return format!("{digits}e{}", power + exponent)
+            .parse()
+            .expect("digits and an exponent are Rust float syntax");
+    }
+    times_power_of_two(x, exponent * i64::from(radix.trailing_zeros()))
 }

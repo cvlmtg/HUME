@@ -280,7 +280,7 @@ fn collect_keeps_rooted_strings_and_bytevectors_and_sweeps_the_rest() {
 
 /// A native of `heap` called `name` that takes no arguments.
 fn native(heap: &mut Heap, symbols: &mut SymbolTable, name: &str) -> NativeHandle {
-    heap.alloc_native(symbols.intern(name), Arity::Exactly(0), |_, _, _| {
+    heap.alloc_native(symbols.intern(name), Arity::Exactly(0), None, |_, _, _| {
         Ok(Value::Unspecified)
     })
 }

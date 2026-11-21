@@ -3,25 +3,15 @@ use std::collections::HashMap;
 use std::mem;
 
 use super::*;
-use crate::code::Instr;
+use crate::code::{InlineOp, Instr, Relation};
 use crate::error::Location;
 use crate::heap::ClosureHandle;
 use crate::printer::PrintMode;
 use crate::reader::{Construct, ReadErrorKind};
 use crate::testing::{
-    MILLION, SOURCE_NAME, add1, arithmetic_natives, as_fixnum, as_pair, assert_values, at,
-    compile_unit, datum_text, eval, eval_error, fill_to_the_floor, list_natives, printed, span_of,
+    MILLION, SOURCE_NAME, add1, as_fixnum, as_pair, assert_values, at, compile_unit, datum_text,
+    eval, eval_error, fill_to_the_floor, irritant_texts, list_natives, printed, span_of, written,
 };
-
-/// The `write` text of `value`.
-fn written(interpreter: &Interpreter, value: Value) -> String {
-    printed(
-        interpreter.heap(),
-        interpreter.symbols(),
-        value,
-        PrintMode::Write,
-    )
-}
 
 /// The error evaluating `source` raises, after asserting it is `message`
 /// about one irritant whose `write` text is `form`.
@@ -690,7 +680,6 @@ fn internal_definitions_form_a_letrec_star() {
 
     // R7RS §5.3.2's example.
     let mut interpreter = Interpreter::new();
-    arithmetic_natives(&mut interpreter);
     let value = eval(
         &mut interpreter,
         "(let ((x 5)) \
@@ -799,7 +788,6 @@ fn a_body_may_define_a_keyword_its_scan_did_not_consult() {
 fn the_let_family_binds_and_orders_inits() {
     let mut interpreter = Interpreter::new();
     add1(&mut interpreter);
-    arithmetic_natives(&mut interpreter);
     counting_natives(&mut interpreter);
     for (source, expected) in [
         ("(let ((x 2) (y 3)) (* x y))", "6"),
@@ -1176,7 +1164,6 @@ fn keyword_definition_rules_generalize_to_derived_keywords() {
     assert_eq!(values_written(&["(define let 5) let"]), ["5"]);
 
     let mut interpreter = Interpreter::new();
-    arithmetic_natives(&mut interpreter);
     let source = "(define let (let ((a 1)) a))";
     let error = eval_error(&mut interpreter, source);
     assert_eq!(error.message(), "keyword defined where it is in use");
@@ -1279,7 +1266,6 @@ const JABBERWOCKY: &str = "(define-syntax jabberwocky \
 #[test]
 fn a_macro_expanding_to_definitions_defines_where_it_is_used() {
     let mut interpreter = Interpreter::new();
-    arithmetic_natives(&mut interpreter);
     eval(
         &mut interpreter,
         "(define-syntax def (syntax-rules () ((_ n v) (define n v))))",
@@ -1942,6 +1928,7 @@ fn tail_calls_run_in_constant_frames() {
 #[test]
 fn global_references_cost_nothing_at_run_time() {
     let mut interpreter = Interpreter::new();
+    let at_construction = interpreter.globals.resolutions;
     counting_natives(&mut interpreter);
     eval(&mut interpreter, COUNTDOWN);
     let source = format!("(loop {MILLION})");
@@ -1953,7 +1940,7 @@ fn global_references_cost_nothing_at_run_time() {
     );
     // zero? and sub1 by their natives; loop, zero?, loop and sub1 in the
     // define; loop in the call.
-    assert_eq!(interpreter.globals.resolutions, 7);
+    assert_eq!(interpreter.globals.resolutions - at_construction, 7);
     let value = interpreter
         .vm
         .run_form(
@@ -1964,7 +1951,7 @@ fn global_references_cost_nothing_at_run_time() {
         )
         .expect("the loop runs");
     assert_eq!(written(&interpreter, value), "done");
-    assert_eq!(interpreter.globals.resolutions, 7);
+    assert_eq!(interpreter.globals.resolutions - at_construction, 7);
 }
 
 #[test]
@@ -2761,4 +2748,280 @@ fn an_included_file_is_named_as_the_resolver_resolved_it() {
             "{source}"
         );
     }
+}
+
+/// Each builtin a two-operand call of which runs inline, with its op.
+const INLINE_OPS: [(&str, InlineOp); 8] = [
+    ("+", InlineOp::Add),
+    ("-", InlineOp::Subtract),
+    ("*", InlineOp::Multiply),
+    ("=", InlineOp::Compare(Relation::Equal)),
+    ("<", InlineOp::Compare(Relation::Less)),
+    (">", InlineOp::Compare(Relation::Greater)),
+    ("<=", InlineOp::Compare(Relation::LessOrEqual)),
+    (">=", InlineOp::Compare(Relation::GreaterOrEqual)),
+];
+
+/// The instructions of every code `source`'s one datum compiles to in
+/// `interpreter`'s environment.
+fn instructions(interpreter: &mut Interpreter, source: &str) -> Vec<Instr> {
+    compile_unit(
+        source,
+        &mut interpreter.heap,
+        &mut interpreter.symbols,
+        &mut interpreter.globals,
+    )
+    .codes
+    .iter()
+    .flat_map(|code| code.instructions.iter().copied())
+    .collect()
+}
+
+#[test]
+fn two_operand_builtin_calls_compile_inline() {
+    let mut interpreter = Interpreter::new();
+    for (name, op) in INLINE_OPS {
+        let source = format!("(lambda (a b) ({name} a b))");
+        let code = instructions(&mut interpreter, &source);
+        assert!(
+            code.iter()
+                .any(|&instr| matches!(instr, Instr::TailInline(p) if p == op)),
+            "{source}: {code:?}"
+        );
+        assert!(
+            !code
+                .iter()
+                .any(|instr| matches!(instr, Instr::Call(_) | Instr::TailCall(_))),
+            "{source}: {code:?}"
+        );
+    }
+    for source in [
+        "(lambda (a) (+ a 1 2))",
+        "(lambda (a) (- a))",
+        "(lambda (a) (zero? a))",
+        "(lambda (+ a b) (+ a b))",
+    ] {
+        let code = instructions(&mut interpreter, source);
+        assert!(
+            code.iter()
+                .any(|instr| matches!(instr, Instr::Call(_) | Instr::TailCall(_))),
+            "{source}: {code:?}"
+        );
+        assert!(
+            !code
+                .iter()
+                .any(|instr| matches!(instr, Instr::Inline(_) | Instr::TailInline(_))),
+            "{source}: {code:?}"
+        );
+    }
+}
+
+/// The `write` text of what evaluating `source` returns, or the message
+/// and the irritants' `write` texts of the error it raises.
+fn outcome(interpreter: &mut Interpreter, source: &str) -> Result<String, (String, Vec<String>)> {
+    match interpreter.eval(SOURCE_NAME, source) {
+        Ok(value) => Ok(written(interpreter, value)),
+        Err(error) => Err((
+            error.message().to_owned(),
+            irritant_texts(interpreter, &error),
+        )),
+    }
+}
+
+#[test]
+fn inlined_calls_agree_with_the_native() {
+    const OPERANDS: [&str; 11] = [
+        "7 2",
+        "2.5 4",
+        "4 2.5",
+        "1.5 0.25",
+        "-0.0 -0.0",
+        "-0.0 0",
+        "+nan.0 1",
+        "9223372036854775807 1",
+        "-9223372036854775808 -1",
+        "-9223372036854775808 1",
+        "4294967296 4294967296",
+    ];
+    for (name, _) in INLINE_OPS {
+        let mut interpreter = Interpreter::new();
+        eval(
+            &mut interpreter,
+            &format!("(define (f a b) ({name} a b)) (define (g p a b) (p a b))"),
+        );
+        for operands in OPERANDS {
+            assert_eq!(
+                outcome(&mut interpreter, &format!("(f {operands})")),
+                outcome(&mut interpreter, &format!("(g {name} {operands})")),
+                "({name} {operands})"
+            );
+        }
+    }
+    let overflow = |a: &str, b: &str| {
+        Err((
+            "exact integer overflow".to_owned(),
+            vec![a.to_owned(), b.to_owned()],
+        ))
+    };
+    for (name, operands, expected) in [
+        ("-", "7 2", Ok("5".to_owned())),
+        ("*", "2.5 4", Ok("10.0".to_owned())),
+        ("=", "-0.0 0", Ok("#t".to_owned())),
+        ("<", "-0.0 0", Ok("#f".to_owned())),
+        (">", "+nan.0 1", Ok("#f".to_owned())),
+        ("+", "-0.0 -0.0", Ok("-0.0".to_owned())),
+        (
+            "+",
+            "9223372036854775807 1",
+            overflow("9223372036854775807", "1"),
+        ),
+        (
+            "-",
+            "-9223372036854775808 1",
+            overflow("-9223372036854775808", "1"),
+        ),
+    ] {
+        let mut interpreter = Interpreter::new();
+        eval(&mut interpreter, &format!("(define (f a b) ({name} a b))"));
+        assert_eq!(
+            outcome(&mut interpreter, &format!("(f {operands})")),
+            expected,
+            "({name} {operands})"
+        );
+    }
+}
+
+/// Runs one collection in `interpreter`, sweeping what nothing holds.
+fn collect_once(interpreter: &mut Interpreter) {
+    fill_to_the_floor(&mut interpreter.heap);
+    eval_collecting(interpreter, "0");
+}
+
+#[test]
+fn inlined_calls_follow_rebinding() {
+    let mut interpreter = Interpreter::new();
+    assert_values(
+        &mut interpreter,
+        &[
+            ("(define (f) (+ 1 2)) (set! + -) (f)", "-1"),
+            ("(let ((+ -)) (+ 1 2))", "-1"),
+        ],
+    );
+
+    let mut interpreter = Interpreter::new();
+    eval(&mut interpreter, "(define (f) (+ 1 2)) (set! + -)");
+    collect_once(&mut interpreter);
+    interpreter.define_native("anything", Arity::Exactly(0), |_, _, _| {
+        Ok(Value::Unspecified)
+    });
+    assert_values(&mut interpreter, &[("(f)", "-1"), ("(+ 1 2)", "-1")]);
+
+    let mut interpreter = Interpreter::new();
+    eval(&mut interpreter, "(define (f) (+ 1 2)) (set! + -)");
+    collect_once(&mut interpreter);
+    let slots = interpreter.heap.census().natives.slots;
+    interpreter.define_native("+", Arity::Exactly(2), |_, symbols, _| {
+        Ok(Value::Symbol(symbols.intern("double")))
+    });
+    assert_eq!(interpreter.heap.census().natives.slots, slots);
+    assert_values(&mut interpreter, &[("(f)", "double")]);
+
+    let mut interpreter = Interpreter::new();
+    assert_values(
+        &mut interpreter,
+        &[(
+            "(define (h) (* 10 (+ 1 2))) (set! + (lambda (a b) (- a b))) (h)",
+            "-10",
+        )],
+    );
+
+    let mut interpreter = Interpreter::new();
+    interpreter.set_recursion_limit(100);
+    eval(
+        &mut interpreter,
+        "(define (r n) (* 1 (+ n 1))) (set! + (lambda (a b) (r a)))",
+    );
+    let error = eval_error(&mut interpreter, "(r 0)");
+    assert_eq!(error.message(), "recursion limit exceeded");
+}
+
+#[test]
+fn inlined_errors_match_native_errors() {
+    for (name, a, b) in [
+        ("+", "'a", "1"),
+        ("<", "'a", "1"),
+        ("*", "4294967296", "4294967296"),
+    ] {
+        let mut interpreter = Interpreter::new();
+        let inline = format!("({name} {a} {b})");
+        let call = format!("(p {a} {b})");
+        let native = format!("((lambda (p) {call}) {name})");
+        let inline_error = eval_error(&mut interpreter, &inline);
+        let native_error = eval_error(&mut interpreter, &native);
+        assert_eq!(inline_error.message(), native_error.message(), "{inline}");
+        assert_eq!(
+            irritant_texts(&interpreter, &inline_error),
+            irritant_texts(&interpreter, &native_error),
+            "{inline}"
+        );
+        assert_eq!(
+            inline_error.backtrace().first(),
+            Some(&at(Some(span_of(&inline, &inline)))),
+            "{inline}"
+        );
+        assert_eq!(
+            native_error.backtrace().first(),
+            Some(&at(Some(span_of(&native, &call)))),
+            "{native}"
+        );
+    }
+}
+
+#[test]
+fn inlined_call_to_a_rebound_closure_is_a_tail_call() {
+    let mut interpreter = Interpreter::new();
+    eval(
+        &mut interpreter,
+        "(define (f n) (+ n 1)) \
+         (set! + (lambda (a b) (if (= a 0) 'done (f (- a 1)))))",
+    );
+    let value = eval(&mut interpreter, &format!("(f {MILLION})"));
+    assert_eq!(written(&interpreter, value), "done");
+    // The top-level form's frame, and the one frame the loop runs in.
+    assert_eq!(interpreter.vm.frame_peak, 2);
+}
+
+#[test]
+fn inlined_calls_make_no_native_call() {
+    let mut interpreter = Interpreter::new();
+    for (source, expected) in [
+        ("(do ((i 0 (+ i 1))) ((= i 1000) i))", "1000"),
+        ("(do ((i 0.0 (+ i 1.0))) ((= i 1000.0) i))", "1000.0"),
+        ("(do ((i 0 (+ i 1.0))) ((= i 1000) i))", "1000.0"),
+    ] {
+        let before = interpreter.vm.native_calls;
+        let value = eval(&mut interpreter, source);
+        assert_eq!(written(&interpreter, value), expected, "{source}");
+        assert_eq!(interpreter.vm.native_calls, before, "{source}");
+    }
+}
+
+#[test]
+fn a_rebound_inlined_call_calls_once() {
+    let mut interpreter = Interpreter::new();
+    eval(
+        &mut interpreter,
+        "(define (count-up) (do ((i 0 (+ i 1))) ((= i 1000) i)))",
+    );
+    let calls = Rc::new(Cell::new(0));
+    let counted = Rc::clone(&calls);
+    interpreter.define_native("+", Arity::Exactly(2), move |_, _, arguments| {
+        counted.set(counted.get() + 1);
+        Ok(Value::Fixnum(
+            as_fixnum(arguments[0]) + as_fixnum(arguments[1]),
+        ))
+    });
+    let value = eval(&mut interpreter, "(count-up)");
+    assert_eq!(as_fixnum(value), 1000);
+    assert_eq!(calls.get(), 1000);
 }

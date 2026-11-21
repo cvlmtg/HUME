@@ -29,6 +29,26 @@ impl Arity {
     }
 }
 
+/// A relation between two numbers that a numeric comparison tests.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Relation {
+    Equal,
+    Less,
+    Greater,
+    LessOrEqual,
+    GreaterOrEqual,
+}
+
+/// A two-operand numeric operation a call of its builtin compiles to in
+/// place of the call.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum InlineOp {
+    Add,
+    Subtract,
+    Multiply,
+    Compare(Relation),
+}
+
 /// The compiled output of one top-level form. Nothing in a unit refers to
 /// another unit.
 pub(crate) struct Unit {
@@ -169,6 +189,12 @@ pub(crate) enum Instr {
     /// Calls as [`Instr::Call`] does, in place of the running frame: the
     /// value of the call is the frame's value.
     TailCall(u32),
+    /// As [`Instr::Call`] with two arguments, computing the op in place of
+    /// the call when the operator is the op's builtin.
+    Inline(InlineOp),
+    /// As [`Instr::TailCall`] with two arguments, computing the op in place
+    /// of the call when the operator is the op's builtin.
+    TailInline(InlineOp),
     /// Ends the frame with the value on top of the stack.
     Return,
 }

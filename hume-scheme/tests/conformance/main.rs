@@ -259,7 +259,6 @@ fn section_6_1() {
 }
 
 #[test]
-#[ignore = "needs step 6"]
 fn section_6_2() {
     run_section("6.2", include_str!("../r7rs/6.2.scm"), SKIPS);
 }

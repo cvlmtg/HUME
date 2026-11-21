@@ -40,6 +40,7 @@ fn sum(heap: &mut Heap, symbols: &mut SymbolTable) -> Value {
     Value::Native(heap.alloc_native(
         symbols.intern("sum"),
         Arity::Exactly(3),
+        None,
         |_, _, arguments| Ok(Value::Fixnum(arguments.iter().map(|&n| as_fixnum(n)).sum())),
     ))
 }
@@ -93,6 +94,7 @@ fn a_native_error_gets_the_calling_frames_span() {
     let failing = Value::Native(heap.alloc_native(
         symbols.intern("fail"),
         Arity::Exactly(1),
+        None,
         |_, _, arguments| Err(Error::new("refused", [arguments[0]])),
     ));
     let unit = form_unit(
@@ -129,6 +131,7 @@ fn a_native_result_is_on_the_stack_before_the_safe_point() {
     let fresh_pair = Value::Native(heap.alloc_native(
         symbols.intern("fresh-pair"),
         Arity::Exactly(0),
+        None,
         |heap, _, _| {
             Ok(Value::Pair(
                 heap.alloc_pair(Value::Fixnum(1), Value::Fixnum(2)),

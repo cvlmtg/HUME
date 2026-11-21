@@ -73,7 +73,7 @@ mod number;
 mod repertoire;
 mod spans;
 
-pub(crate) use number::{INF_NAME, NAN_NAME};
+pub(crate) use number::{INF_NAME, NAN_NAME, read as read_number};
 pub use spans::SpanTable;
 
 use std::borrow::Cow;
@@ -1206,7 +1206,7 @@ fn named_character(token: &str) -> Result<char, ReadErrorKind> {
 /// The number token for `atom`, which starts at `start`, or `None` when
 /// `atom` is not number syntax.
 fn number<'src>(atom: &str, start: usize) -> Option<Result<Token<'src>, ReadError>> {
-    number::read(atom).map(|read| number_token(read, start))
+    number::read(atom, 10).map(|read| number_token(read, start))
 }
 
 /// The token for a number read from the atom that starts at `start`.
@@ -1234,7 +1234,7 @@ pub(crate) enum Atom {
 pub(crate) fn classify_atom(atom: &str) -> Atom {
     if atom == "." {
         Atom::Dot
-    } else if let Some(read) = number::read(atom) {
+    } else if let Some(read) = number::read(atom, 10) {
         Atom::Number(read)
     } else if is_identifier(atom) {
         Atom::Identifier

@@ -9,14 +9,17 @@
 #![deny(rustdoc::broken_intra_doc_links)]
 #![deny(rustdoc::private_intra_doc_links)]
 
+mod builtin;
 mod code;
 mod compiler;
 mod error;
 mod features;
+mod flonum;
 mod fold;
 mod globals;
 mod heap;
 mod interpreter;
+mod numbers;
 mod owner;
 mod printer;
 mod reader;

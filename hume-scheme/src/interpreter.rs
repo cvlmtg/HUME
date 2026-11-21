@@ -3,7 +3,8 @@
 
 use std::rc::Rc;
 
-use crate::code::Arity;
+use crate::builtin::{Body, TABLES};
+use crate::code::{Arity, InlineOp};
 use crate::compiler::{IncludeResolver, compile};
 use crate::error::Error;
 use crate::globals::Globals;
@@ -18,7 +19,6 @@ use crate::vm::{DEFAULT_LIMIT, Vm};
 /// The values [`Interpreter::eval`] returns and an error's irritants are
 /// not rooted: one kept across a later evaluation must be rooted with
 /// [`Interpreter::root`] first.
-#[derive(Default)]
 pub struct Interpreter {
     heap: Heap,
     symbols: SymbolTable,
@@ -32,8 +32,28 @@ impl Interpreter {
     /// [`Interpreter::set_recursion_limit`] sets another limit.
     pub const DEFAULT_RECURSION_LIMIT: usize = DEFAULT_LIMIT;
 
+    /// An interpreter whose global environment binds the builtin
+    /// procedures.
     pub fn new() -> Self {
-        Self::default()
+        let mut interpreter = Self {
+            heap: Heap::default(),
+            symbols: SymbolTable::default(),
+            globals: Globals::default(),
+            vm: Vm::default(),
+            include_resolver: None,
+        };
+        for builtin in TABLES.iter().copied().flatten() {
+            let (name, arity) = (builtin.name, builtin.arity);
+            match builtin.body {
+                Body::Native(function) => interpreter.bind_native(name, arity, None, function),
+                Body::Inline(op) => {
+                    interpreter.bind_native(name, arity, Some(op), move |_, _, arguments| {
+                        op.call(arguments)
+                    })
+                }
+            }
+        }
+        interpreter
     }
 
     /// Evaluates the forms of `source` in order, reading, compiling and
@@ -84,8 +104,21 @@ impl Interpreter {
     /// A native reaches the heap and the symbol table and nothing that runs
     /// code or collects. An `Err` it returns is raised at the call.
     pub fn define_native(&mut self, name: &str, arity: Arity, function: impl NativeFn) {
+        self.bind_native(name, arity, None, function);
+    }
+
+    /// Binds the global `name` to a native procedure that accepts `arity`
+    /// argument counts and runs `function`, the builtin of `inline_op` when
+    /// that is set.
+    fn bind_native(
+        &mut self,
+        name: &str,
+        arity: Arity,
+        inline_op: Option<InlineOp>,
+        function: impl NativeFn,
+    ) {
         let name = self.symbols.intern(name);
-        let native = self.heap.alloc_native(name, arity, function);
+        let native = self.heap.alloc_native(name, arity, inline_op, function);
         let slot = self.globals.slot(name);
         self.globals.define(slot, Value::Native(native));
     }
@@ -130,6 +163,12 @@ impl Interpreter {
 
     pub fn symbols(&self) -> &SymbolTable {
         &self.symbols
+    }
+}
+
+impl Default for Interpreter {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

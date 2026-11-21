@@ -203,14 +203,31 @@ pub(crate) fn datum_text(source: &str) -> String {
 pub(crate) fn assert_values(interpreter: &mut Interpreter, cases: &[(&str, &str)]) {
     for &(source, expected) in cases {
         let value = eval(interpreter, source);
-        let text = printed(
-            interpreter.heap(),
-            interpreter.symbols(),
-            value,
-            PrintMode::Write,
+        assert_eq!(
+            written(interpreter, value),
+            datum_text(expected),
+            "{source}"
         );
-        assert_eq!(text, datum_text(expected), "{source}");
     }
+}
+
+/// The `write` text of `value`.
+pub(crate) fn written(interpreter: &Interpreter, value: Value) -> String {
+    printed(
+        interpreter.heap(),
+        interpreter.symbols(),
+        value,
+        PrintMode::Write,
+    )
+}
+
+/// The `write` text of each irritant of `error`.
+pub(crate) fn irritant_texts(interpreter: &Interpreter, error: &Error) -> Vec<String> {
+    error
+        .irritants()
+        .iter()
+        .map(|&irritant| written(interpreter, irritant))
+        .collect()
 }
 
 /// The error evaluating `source` under [`SOURCE_NAME`] returns. Panics
@@ -248,20 +265,6 @@ pub(crate) fn nth(heap: &Heap, list: Value, index: usize) -> Value {
     heap.car(pair)
 }
 
-/// Binds the globals `+` and `*` to natives on two fixnums.
-pub(crate) fn arithmetic_natives(interpreter: &mut Interpreter) {
-    interpreter.define_native("+", Arity::Exactly(2), |_, _, arguments| {
-        Ok(Value::Fixnum(
-            as_fixnum(arguments[0]) + as_fixnum(arguments[1]),
-        ))
-    });
-    interpreter.define_native("*", Arity::Exactly(2), |_, _, arguments| {
-        Ok(Value::Fixnum(
-            as_fixnum(arguments[0]) * as_fixnum(arguments[1]),
-        ))
-    });
-}
-
 /// The elements of the proper list `list`.
 fn list_items(heap: &Heap, mut list: Value) -> Vec<Value> {
     let mut items = Vec::new();
@@ -272,22 +275,9 @@ fn list_items(heap: &Heap, mut list: Value) -> Vec<Value> {
     items
 }
 
-/// Binds `+` and `*` as [`arithmetic_natives`] does, and the globals `-`,
-/// `abs`, `square`, `list`, `vector`, `cons`, `car`, `cdr`, `null?`,
+/// Binds the globals `list`, `vector`, `cons`, `car`, `cdr`, `null?`,
 /// `append` of two lists, `list->vector` and `memv` to natives.
 pub(crate) fn list_natives(interpreter: &mut Interpreter) {
-    arithmetic_natives(interpreter);
-    interpreter.define_native("-", Arity::Exactly(2), |_, _, arguments| {
-        Ok(Value::Fixnum(
-            as_fixnum(arguments[0]) - as_fixnum(arguments[1]),
-        ))
-    });
-    interpreter.define_native("abs", Arity::Exactly(1), |_, _, arguments| {
-        Ok(Value::Fixnum(as_fixnum(arguments[0]).abs()))
-    });
-    interpreter.define_native("square", Arity::Exactly(1), |_, _, arguments| {
-        Ok(Value::Fixnum(as_fixnum(arguments[0]).pow(2)))
-    });
     interpreter.define_native("list", Arity::AtLeast(0), |heap, _, arguments| {
         Ok(list(heap, arguments))
     });
