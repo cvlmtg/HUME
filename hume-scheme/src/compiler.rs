@@ -58,9 +58,13 @@ pub(crate) fn compile(
         tasks: Vec::new(),
     };
     let codes = ast.lambdas().map(|(id, _)| emitter.code(id)).collect();
+    let constants = emitter.constants;
+    for &constant in &constants {
+        heap.freeze(constant);
+    }
     Ok(Rc::new(Unit {
         source: Rc::clone(source),
-        constants: emitter.constants,
+        constants,
         codes,
     }))
 }
@@ -356,18 +360,17 @@ impl<'a> Emitter<'a> {
         }
     }
 
-    /// The op a call of `operator` with `argc` operands runs inline: the
-    /// call has two operands and `operator` is a global that holds the op's
-    /// builtin now. The instruction checks the global again each time it
-    /// runs, since a REPL can rebind it (§5.2).
+    /// The op a call of `operator` with `argc` operands runs inline:
+    /// `operator` is a global that holds the op's builtin now, and the call
+    /// has the op's operand count. The instruction checks the global again
+    /// each time it runs, since a REPL can rebind it (§5.2).
     fn inline_op(&self, operator: NodeId, argc: u32) -> Option<InlineOp> {
-        if argc != 2 {
-            return None;
-        }
         let NodeKind::Variable(VarRef::Global(slot)) = self.ast.node(operator).kind else {
             return None;
         };
-        self.heap.inline_op(self.globals.get(slot)?)
+        self.heap
+            .inline_op(self.globals.get(slot)?)
+            .filter(|op| op.operands() == argc)
     }
 
     /// Queues `children` in order, each but the last followed by a `Pop`,

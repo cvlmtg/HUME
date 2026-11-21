@@ -44,7 +44,7 @@
 use std::cmp::Ordering;
 
 use crate::builtin::Builtin;
-use crate::code::{Arity, InlineOp, Relation};
+use crate::code::{Arity, NumericOp, Relation};
 use crate::error::Error;
 use crate::flonum;
 use crate::value::Value;
@@ -239,7 +239,7 @@ impl Relation {
     }
 }
 
-impl InlineOp {
+impl NumericOp {
     /// The value of the op's builtin called with `a` and `b`, or the error
     /// that call raises.
     pub(crate) fn apply(self, a: Value, b: Value) -> Result<Value, Error> {
@@ -273,27 +273,31 @@ pub(crate) const PROCEDURES: &[Builtin] = &[
     Builtin::native("exact?", Arity::Exactly(1), base::is_exact),
     Builtin::native("inexact?", Arity::Exactly(1), base::is_inexact),
     Builtin::native("exact-integer?", Arity::Exactly(1), base::is_exact),
-    Builtin::inline("=", Arity::AtLeast(1), InlineOp::Compare(Relation::Equal)),
-    Builtin::inline("<", Arity::AtLeast(1), InlineOp::Compare(Relation::Less)),
-    Builtin::inline(">", Arity::AtLeast(1), InlineOp::Compare(Relation::Greater)),
+    Builtin::inline("=", Arity::AtLeast(1), NumericOp::Compare(Relation::Equal)),
+    Builtin::inline("<", Arity::AtLeast(1), NumericOp::Compare(Relation::Less)),
+    Builtin::inline(
+        ">",
+        Arity::AtLeast(1),
+        NumericOp::Compare(Relation::Greater),
+    ),
     Builtin::inline(
         "<=",
         Arity::AtLeast(1),
-        InlineOp::Compare(Relation::LessOrEqual),
+        NumericOp::Compare(Relation::LessOrEqual),
     ),
     Builtin::inline(
         ">=",
         Arity::AtLeast(1),
-        InlineOp::Compare(Relation::GreaterOrEqual),
+        NumericOp::Compare(Relation::GreaterOrEqual),
     ),
     Builtin::native("zero?", Arity::Exactly(1), base::is_zero),
     Builtin::native("positive?", Arity::Exactly(1), base::is_positive),
     Builtin::native("negative?", Arity::Exactly(1), base::is_negative),
     Builtin::native("max", Arity::AtLeast(1), base::max),
     Builtin::native("min", Arity::AtLeast(1), base::min),
-    Builtin::inline("+", Arity::AtLeast(0), InlineOp::Add),
-    Builtin::inline("*", Arity::AtLeast(0), InlineOp::Multiply),
-    Builtin::inline("-", Arity::AtLeast(1), InlineOp::Subtract),
+    Builtin::inline("+", Arity::AtLeast(0), NumericOp::Add),
+    Builtin::inline("*", Arity::AtLeast(0), NumericOp::Multiply),
+    Builtin::inline("-", Arity::AtLeast(1), NumericOp::Subtract),
     Builtin::native("/", Arity::AtLeast(1), base::ratio),
     Builtin::native("abs", Arity::Exactly(1), base::abs),
     Builtin::native("square", Arity::Exactly(1), base::square),

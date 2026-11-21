@@ -38,8 +38,10 @@
 //!
 //! [`Heap::set_car`], [`Heap::set_cdr`], [`Heap::vector_set`] and
 //! [`Heap::set_box`] are the only writes to a live object, so a write
-//! barrier has one site per kind of write. A handle's number never leaves
-//! this module: public handles compare for identity and cannot be hashed,
+//! barrier has one site per kind of write. None of them checks the
+//! immutable flag every slot carries, which [`Heap::freeze`] sets;
+//! [`Heap::check_writable`] does. A handle's number never leaves this
+//! module: public handles compare for identity and cannot be hashed,
 //! ordered or printed. Inside the crate, [`HeapRef`] is an object's hashable
 //! identity.
 //!
@@ -57,7 +59,7 @@ use std::{fmt, mem};
 
 use rustc_hash::FxHashSet;
 
-use crate::code::{Arity, CodeRef, InlineOp, Unit};
+use crate::code::{Arity, CodeRef, InlineOp, Protocol, Unit};
 use crate::error::Error;
 use crate::owner::Owner;
 use crate::symbol::{Symbol, SymbolTable};
@@ -170,13 +172,23 @@ impl<F> NativeFn for F where
 {
 }
 
-/// A native procedure: its name, the argument counts it accepts, its code,
-/// and the op it is the builtin of, if any.
+/// A native procedure: its name, the argument counts it accepts, and what
+/// a call of it runs.
 pub(crate) struct NativeSlot {
     pub(crate) name: Symbol,
     pub(crate) arity: Arity,
-    pub(crate) function: Rc<dyn NativeFn>,
-    pub(crate) inline_op: Option<InlineOp>,
+    pub(crate) code: NativeCode,
+}
+
+/// What a call of a native procedure runs.
+pub(crate) enum NativeCode {
+    /// `function`, the builtin of `inline_op` when that is set.
+    Function {
+        function: Rc<dyn NativeFn>,
+        inline_op: Option<InlineOp>,
+    },
+    /// The protocol the VM carries out in place of a function.
+    Protocol(Protocol),
 }
 
 /// A closure: the code it runs and the variables it captured.
@@ -344,7 +356,16 @@ impl Object for Option<Value> {}
 /// held, so a handle to that object does not match the slot's next object.
 enum Slot<T> {
     Free { generation: u32 },
-    Occupied { generation: u32, object: T },
+    Occupied(Live<T>),
+}
+
+/// An occupied slot's object and what the slot keeps beside it.
+struct Live<T> {
+    generation: u32,
+    /// Whether the object is a literal constant, which a program must not
+    /// change. Set by [`Heap::freeze`], never cleared.
+    immutable: bool,
+    object: T,
 }
 
 /// One arena's slots.
@@ -364,22 +385,39 @@ impl<T> Arena<T> {
         }
     }
 
-    /// The object `slot` names. Panics if another heap made `slot` or its
+    /// The live slot `slot` names. Panics if another heap made `slot` or its
     /// object has been swept.
-    fn get(&self, slot: SlotRef) -> &T {
+    fn live(&self, slot: SlotRef) -> &Live<T> {
         match &self.slots[self.owned_index(slot)] {
-            Slot::Occupied { generation, object } if *generation == slot.generation => object,
+            Slot::Occupied(live) if live.generation == slot.generation => live,
             _ => swept(),
         }
     }
 
-    /// The object `slot` names, to change. Panics as `get` does.
-    fn get_mut(&mut self, slot: SlotRef) -> &mut T {
+    /// The live slot `slot` names, to change. Panics as `live` does.
+    fn live_mut(&mut self, slot: SlotRef) -> &mut Live<T> {
         let index = self.owned_index(slot);
         match &mut self.slots[index] {
-            Slot::Occupied { generation, object } if *generation == slot.generation => object,
+            Slot::Occupied(live) if live.generation == slot.generation => live,
             _ => swept(),
         }
+    }
+
+    /// The object `slot` names. Panics as `live` does.
+    fn get(&self, slot: SlotRef) -> &T {
+        &self.live(slot).object
+    }
+
+    /// The object `slot` names, to change. Panics as `live` does.
+    fn get_mut(&mut self, slot: SlotRef) -> &mut T {
+        &mut self.live_mut(slot).object
+    }
+
+    /// Marks the object of `slot` immutable and returns it the first time.
+    /// Panics as `live` does.
+    fn freeze(&mut self, slot: SlotRef) -> Option<&T> {
+        let live = self.live_mut(slot);
+        (!mem::replace(&mut live.immutable, true)).then_some(&live.object)
     }
 
     /// The index of `slot`. Panics if another heap made `slot`.
@@ -392,7 +430,7 @@ impl<T> Arena<T> {
     }
 
     /// Marks the object of `slot` in `marks`, which has one entry per slot,
-    /// and returns it the first time it is marked. Panics as `get` does.
+    /// and returns it the first time it is marked. Panics as `live` does.
     fn mark(&self, marks: &mut [bool], slot: SlotRef) -> Option<&T> {
         let object = self.get(slot);
         (!mem::replace(&mut marks[slot.index as usize], true)).then_some(object)
@@ -414,16 +452,21 @@ impl<T: Object> Arena<T> {
                     unreachable!("the free list names free slots");
                 };
                 let generation = generation.wrapping_add(1);
-                *slot = Slot::Occupied { generation, object };
+                *slot = Slot::Occupied(Live {
+                    generation,
+                    immutable: false,
+                    object,
+                });
                 (index, generation)
             }
             None => {
                 let index =
                     u32::try_from(self.slots.len()).expect("an arena holds at most u32::MAX slots");
-                self.slots.push(Slot::Occupied {
+                self.slots.push(Slot::Occupied(Live {
                     generation: 0,
+                    immutable: false,
                     object,
-                });
+                }));
                 (index, 0)
             }
         };
@@ -441,10 +484,10 @@ impl<T: Object> Arena<T> {
             if marked {
                 continue;
             }
-            if let Slot::Occupied { generation, object } = slot {
-                *live_bytes -= object.bytes();
+            if let Slot::Occupied(live) = slot {
+                *live_bytes -= live.object.bytes();
                 *slot = Slot::Free {
-                    generation: *generation,
+                    generation: live.generation,
                 };
                 self.free.push(index);
             }
@@ -477,6 +520,15 @@ pub struct Heap {
     /// How many collections ran.
     #[cfg(test)]
     pub(crate) collections: usize,
+    /// How many pairs list walks stepped over.
+    #[cfg(test)]
+    pub(crate) walk_steps: std::cell::Cell<usize>,
+    /// How many pairs of values `equal?` compared.
+    #[cfg(test)]
+    pub(crate) equal_steps: std::cell::Cell<usize>,
+    /// How many objects [`Heap::freeze`] entered.
+    #[cfg(test)]
+    pub(crate) freeze_steps: usize,
     /// The live bytes the last collection left.
     #[cfg(test)]
     pub(crate) kept: usize,
@@ -505,6 +557,12 @@ impl Default for Heap {
             #[cfg(test)]
             collections: 0,
             #[cfg(test)]
+            walk_steps: std::cell::Cell::new(0),
+            #[cfg(test)]
+            equal_steps: std::cell::Cell::new(0),
+            #[cfg(test)]
+            freeze_steps: 0,
+            #[cfg(test)]
             kept: 0,
             #[cfg(test)]
             mark_peak: 0,
@@ -530,12 +588,72 @@ impl Heap {
         self.pairs.get(pair.0).cdr
     }
 
+    /// Replaces the car of `pair`, whether or not it is immutable.
     pub fn set_car(&mut self, pair: PairHandle, value: Value) {
         self.pairs.get_mut(pair.0).car = value;
     }
 
+    /// Replaces the cdr of `pair`, whether or not it is immutable.
     pub fn set_cdr(&mut self, pair: PairHandle, value: Value) {
         self.pairs.get_mut(pair.0).cdr = value;
+    }
+
+    /// Whether `object` is a literal constant, which [`Heap::freeze`]
+    /// marked.
+    pub(crate) fn is_immutable(&self, object: HeapRef) -> bool {
+        match object {
+            HeapRef::Pair(slot) => self.pairs.live(slot).immutable,
+            HeapRef::Vector(slot) => self.vectors.live(slot).immutable,
+            HeapRef::String(slot) => self.strings.live(slot).immutable,
+            HeapRef::Bytevector(slot) => self.bytevectors.live(slot).immutable,
+            HeapRef::Native(slot) => self.natives.live(slot).immutable,
+            HeapRef::Closure(slot) => self.closures.live(slot).immutable,
+            HeapRef::Box(slot) => self.boxes.live(slot).immutable,
+        }
+    }
+
+    /// Raises `immutable object` when `value` is a literal constant. A native
+    /// that writes an object on behalf of a program checks it here first.
+    pub(crate) fn check_writable(&self, value: Value) -> Result<(), Error> {
+        match HeapRef::of(value) {
+            Some(object) if self.is_immutable(object) => Err(Error::immutable_object(value)),
+            _ => Ok(()),
+        }
+    }
+
+    /// Marks every pair, vector, string and bytevector `value` reaches
+    /// through pairs and vectors, itself included, as immutable. An object
+    /// already marked is not entered again, so a cycle ends the walk and an
+    /// object costs one entry in its life.
+    pub(crate) fn freeze(&mut self, value: Value) {
+        let mut pending: Vec<HeapRef> = HeapRef::of(value).into_iter().collect();
+        while let Some(object) = pending.pop() {
+            let entered = match object {
+                HeapRef::Pair(slot) => match self.pairs.freeze(slot) {
+                    Some(pair) => {
+                        pending.extend([pair.cdr, pair.car].into_iter().filter_map(HeapRef::of));
+                        true
+                    }
+                    None => false,
+                },
+                HeapRef::Vector(slot) => match self.vectors.freeze(slot) {
+                    Some(elements) => {
+                        pending.extend(elements.iter().copied().filter_map(HeapRef::of));
+                        true
+                    }
+                    None => false,
+                },
+                HeapRef::String(slot) => self.strings.freeze(slot).is_some(),
+                HeapRef::Bytevector(slot) => self.bytevectors.freeze(slot).is_some(),
+                HeapRef::Native(_) | HeapRef::Closure(_) | HeapRef::Box(_) => false,
+            };
+            if entered {
+                #[cfg(test)]
+                {
+                    self.freeze_steps += 1;
+                }
+            }
+        }
     }
 
     pub fn alloc_vector(&mut self, elements: Vec<Value>) -> VectorHandle {
@@ -612,8 +730,28 @@ impl Heap {
             NativeSlot {
                 name,
                 arity,
-                function: Rc::new(function),
-                inline_op,
+                code: NativeCode::Function {
+                    function: Rc::new(function),
+                    inline_op,
+                },
+            },
+        ))
+    }
+
+    /// Allocates a native procedure called `name` that accepts `arity`
+    /// argument counts and whose calls the VM carries out as `protocol`.
+    pub(crate) fn alloc_protocol(
+        &mut self,
+        name: Symbol,
+        arity: Arity,
+        protocol: Protocol,
+    ) -> NativeHandle {
+        NativeHandle(self.natives.alloc(
+            &mut self.live_bytes,
+            NativeSlot {
+                name,
+                arity,
+                code: NativeCode::Protocol(protocol),
             },
         ))
     }
@@ -627,7 +765,10 @@ impl Heap {
     /// a native allocated into a swept builtin's slot has only its own.
     pub(crate) fn inline_op(&self, value: Value) -> Option<InlineOp> {
         match value {
-            Value::Native(native) => self.native(native).inline_op,
+            Value::Native(native) => match self.native(native).code {
+                NativeCode::Function { inline_op, .. } => inline_op,
+                NativeCode::Protocol(_) => None,
+            },
             _ => None,
         }
     }
@@ -802,14 +943,24 @@ fn mark_unit(seen: &mut FxHashSet<*const Unit>, unit: &Rc<Unit>, pending: &mut V
 /// Occupied and total slot counts of one arena, read from the slots rather
 /// than from the free list.
 #[cfg(test)]
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct Count {
     pub(crate) live: usize,
     pub(crate) slots: usize,
 }
 
 #[cfg(test)]
-#[derive(Debug, PartialEq, Eq)]
+impl Count {
+    fn since(&self, before: &Count) -> Count {
+        Count {
+            live: self.live - before.live,
+            slots: self.slots - before.slots,
+        }
+    }
+}
+
+#[cfg(test)]
+#[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct Census {
     pub(crate) pairs: Count,
     pub(crate) vectors: Count,
@@ -818,6 +969,22 @@ pub(crate) struct Census {
     pub(crate) natives: Count,
     pub(crate) closures: Count,
     pub(crate) boxes: Count,
+}
+
+#[cfg(test)]
+impl Census {
+    /// What each arena gained from `before` to `self`.
+    pub(crate) fn since(&self, before: &Census) -> Census {
+        Census {
+            pairs: self.pairs.since(&before.pairs),
+            vectors: self.vectors.since(&before.vectors),
+            strings: self.strings.since(&before.strings),
+            bytevectors: self.bytevectors.since(&before.bytevectors),
+            natives: self.natives.since(&before.natives),
+            closures: self.closures.since(&before.closures),
+            boxes: self.boxes.since(&before.boxes),
+        }
+    }
 }
 
 #[cfg(test)]

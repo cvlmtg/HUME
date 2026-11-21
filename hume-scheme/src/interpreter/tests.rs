@@ -3,15 +3,17 @@ use std::collections::HashMap;
 use std::mem;
 
 use super::*;
-use crate::code::{InlineOp, Instr, Relation};
+use crate::code::{BinaryOp, InlineOp, Instr, NumericOp, Relation, UnaryOp};
 use crate::error::Location;
 use crate::heap::ClosureHandle;
 use crate::printer::PrintMode;
 use crate::reader::{Construct, ReadErrorKind};
 use crate::testing::{
     MILLION, SOURCE_NAME, add1, as_fixnum, as_pair, assert_values, at, compile_unit, datum_text,
-    eval, eval_error, fill_to_the_floor, irritant_texts, list_natives, printed, span_of, written,
+    eval, eval_error, fill_to_the_floor, irritant_texts, printed, span_of, vector_natives, written,
 };
+
+mod protocols;
 
 /// The error evaluating `source` raises, after asserting it is `message`
 /// about one irritant whose `write` text is `form`.
@@ -882,7 +884,6 @@ fn and_or_when_unless_follow_section_4_2_1() {
 #[test]
 fn a_reused_slot_leaves_an_earlier_closures_box_intact() {
     let mut interpreter = Interpreter::new();
-    list_natives(&mut interpreter);
     // `x` is captured and assigned, so its slot holds a box `get` shares.
     // The second `let` takes that slot for its parameter `y`, and its
     // definitions the slots after it; the last `let` takes it for its
@@ -921,7 +922,6 @@ fn a_reused_slot_leaves_an_earlier_closures_box_intact() {
 #[test]
 fn cond_and_case_follow_section_4_2_1() {
     let mut interpreter = Interpreter::new();
-    list_natives(&mut interpreter);
     let log = order_natives(&mut interpreter);
     assert_values(
         &mut interpreter,
@@ -1034,7 +1034,6 @@ fn cond_and_case_follow_section_4_2_1() {
 #[test]
 fn do_binds_fresh_locations_each_iteration() {
     let mut interpreter = Interpreter::new();
-    list_natives(&mut interpreter);
     counting_natives(&mut interpreter);
     assert_values(
         &mut interpreter,
@@ -1099,11 +1098,7 @@ fn do_binds_fresh_locations_each_iteration() {
 #[test]
 fn quasiquote_follows_section_4_2_8() {
     let mut interpreter = Interpreter::new();
-    list_natives(&mut interpreter);
-    eval(
-        &mut interpreter,
-        "(define (map f l) (if (null? l) '() (cons (f (car l)) (map f (cdr l)))))",
-    );
+    vector_natives(&mut interpreter);
     assert_values(
         &mut interpreter,
         &[
@@ -2750,17 +2745,35 @@ fn an_included_file_is_named_as_the_resolver_resolved_it() {
     }
 }
 
-/// Each builtin a two-operand call of which runs inline, with its op.
-const INLINE_OPS: [(&str, InlineOp); 8] = [
-    ("+", InlineOp::Add),
-    ("-", InlineOp::Subtract),
-    ("*", InlineOp::Multiply),
-    ("=", InlineOp::Compare(Relation::Equal)),
-    ("<", InlineOp::Compare(Relation::Less)),
-    (">", InlineOp::Compare(Relation::Greater)),
-    ("<=", InlineOp::Compare(Relation::LessOrEqual)),
-    (">=", InlineOp::Compare(Relation::GreaterOrEqual)),
+/// Each numeric builtin a two-operand call of which runs inline, with its
+/// op.
+const NUMERIC_OPS: [(&str, NumericOp); 8] = [
+    ("+", NumericOp::Add),
+    ("-", NumericOp::Subtract),
+    ("*", NumericOp::Multiply),
+    ("=", NumericOp::Compare(Relation::Equal)),
+    ("<", NumericOp::Compare(Relation::Less)),
+    (">", NumericOp::Compare(Relation::Greater)),
+    ("<=", NumericOp::Compare(Relation::LessOrEqual)),
+    (">=", NumericOp::Compare(Relation::GreaterOrEqual)),
 ];
+
+/// Each builtin that accepts its op's operand count alone, a call of which
+/// with that count runs inline, with its op.
+const FIXED_ARITY_OPS: [(&str, InlineOp); 7] = [
+    ("car", InlineOp::Unary(UnaryOp::Car)),
+    ("cdr", InlineOp::Unary(UnaryOp::Cdr)),
+    ("null?", InlineOp::Unary(UnaryOp::IsNull)),
+    ("pair?", InlineOp::Unary(UnaryOp::IsPair)),
+    ("not", InlineOp::Unary(UnaryOp::Not)),
+    ("cons", InlineOp::Binary(BinaryOp::Cons)),
+    ("eq?", InlineOp::Binary(BinaryOp::Eq)),
+];
+
+/// The operands `a`, `b`, ... of a call of `op`, space-separated.
+fn operands(op: InlineOp) -> String {
+    ["a", "b"][..op.operands() as usize].join(" ")
+}
 
 /// The instructions of every code `source`'s one datum compiles to in
 /// `interpreter`'s environment.
@@ -2778,10 +2791,12 @@ fn instructions(interpreter: &mut Interpreter, source: &str) -> Vec<Instr> {
 }
 
 #[test]
-fn two_operand_builtin_calls_compile_inline() {
+fn builtin_calls_compile_inline_by_operand_count() {
     let mut interpreter = Interpreter::new();
-    for (name, op) in INLINE_OPS {
-        let source = format!("(lambda (a b) ({name} a b))");
+    let numeric = NUMERIC_OPS.map(|(name, op)| (name, InlineOp::Binary(BinaryOp::Numeric(op))));
+    for (name, op) in numeric.into_iter().chain(FIXED_ARITY_OPS) {
+        let operands = operands(op);
+        let source = format!("(lambda ({operands}) ({name} {operands}))");
         let code = instructions(&mut interpreter, &source);
         assert!(
             code.iter()
@@ -2800,6 +2815,12 @@ fn two_operand_builtin_calls_compile_inline() {
         "(lambda (a) (- a))",
         "(lambda (a) (zero? a))",
         "(lambda (+ a b) (+ a b))",
+        "(lambda () (car))",
+        "(lambda (a) (cons a))",
+        "(lambda (a b) (car a b))",
+        "(lambda (a) (eq? a))",
+        "(lambda (a b) (not a b))",
+        "(lambda (car p) (car p))",
     ] {
         let code = instructions(&mut interpreter, source);
         assert!(
@@ -2843,7 +2864,7 @@ fn inlined_calls_agree_with_the_native() {
         "-9223372036854775808 1",
         "4294967296 4294967296",
     ];
-    for (name, _) in INLINE_OPS {
+    for (name, _) in NUMERIC_OPS {
         let mut interpreter = Interpreter::new();
         eval(
             &mut interpreter,
@@ -3024,4 +3045,93 @@ fn a_rebound_inlined_call_calls_once() {
     let value = eval(&mut interpreter, "(count-up)");
     assert_eq!(as_fixnum(value), 1000);
     assert_eq!(calls.get(), 1000);
+}
+
+/// A call of `name`, the builtin of `op`, with `p` as each operand: a pair
+/// the caller's interpreter defines.
+fn fixed_arity_call(name: &str, op: InlineOp) -> String {
+    let operands = vec!["p"; op.operands() as usize].join(" ");
+    format!("({name} {operands})")
+}
+
+#[test]
+fn inlined_fixed_arity_calls_make_no_native_call() {
+    for (name, op) in FIXED_ARITY_OPS {
+        let mut interpreter = Interpreter::new();
+        eval(&mut interpreter, "(define p (cons 1 2))");
+        let call = fixed_arity_call(name, op);
+        let source = format!("(do ((i 0 (+ i 1))) ((= i 1000) i) {call})");
+        let before = interpreter.vm.native_calls;
+        let value = eval(&mut interpreter, &source);
+        assert_eq!(as_fixnum(value), 1000, "{source}");
+        assert_eq!(interpreter.vm.native_calls, before, "{source}");
+    }
+}
+
+#[test]
+fn a_rebound_fixed_arity_opcode_calls_the_new_binding() {
+    for (name, op) in FIXED_ARITY_OPS {
+        let mut interpreter = Interpreter::new();
+        let call = fixed_arity_call(name, op);
+        eval(
+            &mut interpreter,
+            &format!(
+                "(define p (cons 1 2)) \
+                 (define (run) (do ((i 0 (+ i 1))) ((= i 1000) i) {call}))"
+            ),
+        );
+        let calls = Rc::new(Cell::new(0));
+        let counted = Rc::clone(&calls);
+        let arity = Arity::Exactly(op.operands() as usize);
+        interpreter.define_native(name, arity, move |_, _, arguments| {
+            counted.set(counted.get() + 1);
+            Ok(arguments[0])
+        });
+        let value = eval(&mut interpreter, "(run)");
+        assert_eq!(as_fixnum(value), 1000, "{name}");
+        assert_eq!(calls.get(), 1000, "{name}");
+    }
+    let mut interpreter = Interpreter::new();
+    assert_values(
+        &mut interpreter,
+        &[("(let ((car cdr)) (car '(1 2)))", "(2)")],
+    );
+}
+
+#[test]
+fn inlined_pair_errors_match_native_errors() {
+    for name in ["car", "cdr"] {
+        let mut interpreter = Interpreter::new();
+        let inline = format!("({name} 5)");
+        let call = "(f 5)";
+        let native = format!("((lambda (f) {call}) {name})");
+        let inline_error = eval_error(&mut interpreter, &inline);
+        let native_error = eval_error(&mut interpreter, &native);
+        assert_eq!(inline_error.message(), native_error.message(), "{inline}");
+        assert_eq!(
+            irritant_texts(&interpreter, &inline_error),
+            irritant_texts(&interpreter, &native_error),
+            "{inline}"
+        );
+        assert_eq!(
+            inline_error.backtrace().first(),
+            Some(&at(Some(span_of(&inline, &inline)))),
+            "{inline}"
+        );
+        assert_eq!(
+            native_error.backtrace().first(),
+            Some(&at(Some(span_of(&native, call)))),
+            "{native}"
+        );
+    }
+}
+
+#[test]
+fn an_inlined_cons_survives_a_collection() {
+    let mut interpreter = Interpreter::new();
+    collecting_natives(&mut interpreter);
+    eval(&mut interpreter, "(define (f) (cons (cons 1 2) (churn)))");
+    let value = eval_collecting(&mut interpreter, "(f)");
+    let car = interpreter.heap.car(as_pair(value));
+    assert_eq!(written(&interpreter, car), "(1 . 2)");
 }

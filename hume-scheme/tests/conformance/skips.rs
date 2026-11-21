@@ -129,33 +129,8 @@ pub const UNREADABLE: &[Unreadable] = &[
 pub const SKIPS: &[Skip] = &[
     Skip {
         section: "4.2",
-        form: "(test 2 (cond ((assv (quote b) (quote ((a 1) (b 2)))) => cadr) (else #f)))",
-        reason: "needs step 7: assv, cadr",
-    },
-    Skip {
-        section: "4.2",
-        form: "(test (quote composite) (case (* 2 3) ((2 3 5 7) (quote prime)) ((1 4 6 8 9) (quote composite))))",
-        reason: "needs step 7: memv",
-    },
-    Skip {
-        section: "4.2",
-        form: "(test (quote c) (case (car (quote (c d))) ((a e i o u) (quote vowel)) ((w y) (quote semivowel)) (else => (lambda (x) x))))",
-        reason: "needs step 7: car, memv",
-    },
-    Skip {
-        section: "4.2",
-        form: "(test (quote ((other . z) (semivowel . y) (other . x) (semivowel . w) (vowel . u))) (map (lambda (x) (case x ((a e i o u) => (lambda (w) (cons (quote vowel) w))) ((w y) (cons (quote semivowel) x)) (else => (lambda (w) (cons (quote other) w))))) (quote (z y x w u))))",
-        reason: "needs step 7: cons, map, memv",
-    },
-    Skip {
-        section: "4.2",
-        form: "(test (quote (b c)) (or (memq (quote b) (quote (a b c))) (/ 3 0)))",
-        reason: "needs step 7: memq",
-    },
-    Skip {
-        section: "4.2",
         form: "(let*-values (((a b c) (means (quote (8 5 99 1 22))))) (test 27 a) (test 9.728 b) (test 3.6217303822937628 c))",
-        reason: "needs step 7: car, cdr, null?; step 10: let*-values, values",
+        reason: "needs step 10: let*-values, values",
     },
     Skip {
         section: "4.2",
@@ -165,27 +140,27 @@ pub const SKIPS: &[Skip] = &[
     Skip {
         section: "4.2",
         form: "(test (quote (1073741824 0)) (let*-values (((root rem) (exact-integer-sqrt (expt 2 60)))) (list root rem)))",
-        reason: "needs step 7: list; step 10: exact-integer-sqrt, let*-values",
+        reason: "needs step 10: exact-integer-sqrt, let*-values",
     },
     Skip {
         section: "4.2",
         form: "(test (quote (1518500249 3000631951)) (let*-values (((root rem) (exact-integer-sqrt (expt 2 61)))) (list root rem)))",
-        reason: "needs step 7: list; step 10: exact-integer-sqrt, let*-values",
+        reason: "needs step 10: exact-integer-sqrt, let*-values",
     },
     Skip {
         section: "4.2",
         form: "(test (quote (815238614083298888 443242361398135744)) (let*-values (((root rem) (exact-integer-sqrt (expt 2 119)))) (list root rem)))",
-        reason: "bignums: (expt 2 119); needs step 7: list; step 10: exact-integer-sqrt, let*-values",
+        reason: "bignums: (expt 2 119); needs step 10: exact-integer-sqrt, let*-values",
     },
     Skip {
         section: "4.2",
         form: "(test (quote (1152921504606846976 0)) (let*-values (((root rem) (exact-integer-sqrt (expt 2 120)))) (list root rem)))",
-        reason: "bignums: (expt 2 120); needs step 7: list; step 10: exact-integer-sqrt, let*-values",
+        reason: "bignums: (expt 2 120); needs step 10: exact-integer-sqrt, let*-values",
     },
     Skip {
         section: "4.2",
         form: "(test (quote (1630477228166597776 1772969445592542976)) (let*-values (((root rem) (exact-integer-sqrt (expt 2 121)))) (list root rem)))",
-        reason: "bignums: (expt 2 121); needs step 7: list; step 10: exact-integer-sqrt, let*-values",
+        reason: "bignums: (expt 2 121); needs step 10: exact-integer-sqrt, let*-values",
     },
     Skip {
         section: "4.2",
@@ -195,7 +170,7 @@ pub const SKIPS: &[Skip] = &[
     Skip {
         section: "4.2",
         form: "(test (quote (x y x y)) (let ((a (quote a)) (b (quote b)) (x (quote x)) (y (quote y))) (let*-values (((a b) (values x y)) ((x y) (values a b))) (list a b x y))))",
-        reason: "needs step 7: list; step 10: let*-values, values",
+        reason: "needs step 10: let*-values, values",
     },
     Skip {
         section: "4.2",
@@ -214,23 +189,13 @@ pub const SKIPS: &[Skip] = &[
     },
     Skip {
         section: "4.2",
-        form: "(test 25 (let ((x (quote (1 3 5 7 9)))) (do ((x x (cdr x)) (sum 0 (+ sum (car x)))) ((null? x) sum))))",
-        reason: "needs step 7: car, cdr, null?",
-    },
-    Skip {
-        section: "4.2",
-        form: "(test (quote ((6 1 3) (-5 -2))) (let loop ((numbers (quote (3 -2 1 6 -5))) (nonneg (quote ())) (neg (quote ()))) (cond ((null? numbers) (list nonneg neg)) ((>= (car numbers) 0) (loop (cdr numbers) (cons (car numbers) nonneg) neg)) ((< (car numbers) 0) (loop (cdr numbers) nonneg (cons (car numbers) neg))))))",
-        reason: "needs step 7: car, cdr, cons, list, null?",
-    },
-    Skip {
-        section: "4.2",
         form: "(test 3 (force (delay (+ 1 2))))",
         reason: "needs step 10: delay, force",
     },
     Skip {
         section: "4.2",
         form: "(test (quote (3 3)) (let ((p (delay (+ 1 2)))) (list (force p) (force p))))",
-        reason: "needs step 7: list; step 10: delay, force",
+        reason: "needs step 10: delay, force",
     },
     Skip {
         section: "4.2",
@@ -240,12 +205,12 @@ pub const SKIPS: &[Skip] = &[
     Skip {
         section: "4.2",
         form: "(test 2 (head (tail (tail integers))))",
-        reason: "needs step 7: car, cdr, cons; step 10: delay, force",
+        reason: "needs step 10: delay, force",
     },
     Skip {
         section: "4.2",
         form: "(test 5 (head (tail (tail (stream-filter odd? integers)))))",
-        reason: "needs step 7: car, cdr, cons, null?; step 10: delay, delay-force, force",
+        reason: "needs step 10: delay, delay-force, force",
     },
     Skip {
         section: "4.2",
@@ -299,98 +264,23 @@ pub const SKIPS: &[Skip] = &[
     },
     Skip {
         section: "4.2",
-        form: "(test (quote (list 3 4)) (quasiquote (list (unquote (+ 1 2)) 4)))",
-        reason: "needs step 7: cons",
-    },
-    Skip {
-        section: "4.2",
-        form: "(let ((name (quote a))) (test (quote (list a (quote a))) (quasiquote (list (unquote name) (quote (unquote name))))))",
-        reason: "needs step 7: cons",
-    },
-    Skip {
-        section: "4.2",
-        form: "(test (quote (a 3 4 5 6 b)) (quasiquote (a (unquote (+ 1 2)) (unquote-splicing (map abs (quote (4 -5 6)))) b)))",
-        reason: "needs step 7: append, cons, map",
-    },
-    Skip {
-        section: "4.2",
         form: "(test #(10 5 4 16 9 8) (quasiquote #(10 5 (unquote (square 2)) (unquote-splicing (map square (quote (4 3)))) 8)))",
-        reason: "needs step 7: append, cons, map; step 9: list->vector",
-    },
-    Skip {
-        section: "4.2",
-        form: "(test (quote (a (quasiquote (b (unquote (+ 1 2)) (unquote (foo 4 d)) e)) f)) (quasiquote (a (quasiquote (b (unquote (+ 1 2)) (unquote (foo (unquote (+ 1 3)) d)) e)) f)))",
-        reason: "needs step 7: cons",
-    },
-    Skip {
-        section: "4.2",
-        form: "(let ((name1 (quote x)) (name2 (quote y))) (test (quote (a (quasiquote (b (unquote x) (unquote (quote y)) d)) e)) (quasiquote (a (quasiquote (b (unquote (unquote name1)) (unquote (quote (unquote name2))) d)) e))))",
-        reason: "needs step 7: cons",
-    },
-    Skip {
-        section: "4.2",
-        form: "(test (quasiquote (list (unquote (+ 1 2)) 4)) (quasiquote (list (unquote (+ 1 2)) 4)))",
-        reason: "needs step 7: cons",
-    },
-    Skip {
-        section: "4.2",
-        form: "(test (quote (1 . 2)) (any-arity 1 2))",
-        reason: "needs step 7: cons",
-    },
-    Skip {
-        section: "4.2",
-        form: "(test (quote (1 2 3)) (any-arity 1 2 3))",
-        reason: "needs step 7: list",
-    },
-    Skip {
-        section: "4.2",
-        form: "(test (quote (many 1 2 3 4)) (any-arity 1 2 3 4))",
-        reason: "needs step 7: cons",
-    },
-    Skip {
-        section: "4.2",
-        form: "(test (quote (one 1)) (rest-arity 1))",
-        reason: "needs step 7: list",
-    },
-    Skip {
-        section: "4.2",
-        form: "(test (quote (two 1 2)) (rest-arity 1 2))",
-        reason: "needs step 7: list",
-    },
-    Skip {
-        section: "4.2",
-        form: "(test (quote (more 1 2 (3))) (rest-arity 1 2 3))",
-        reason: "needs step 7: list",
+        reason: "needs step 9: list->vector",
     },
     Skip {
         section: "4.3",
         form: "(test (quote #((10 43) (31 41 51) (32 42 52) (63 77))) (part-2 10 (+ 21 22) (31 32) (41 42) (51 52) (+ 61 2) 77))",
-        reason: "needs step 7: list; step 9: vector",
+        reason: "needs step 9: vector",
     },
     Skip {
         section: "4.3",
         form: r#"(test (quote #((10 43) (31 41 51) (32 42 52) (63 77) ("rest:"))) (part-2x (10 (+ 21 22) (31 32) (41 42) (51 52) (+ 61 2) 77)))"#,
-        reason: "needs step 7: cons, list; step 9: vector",
+        reason: "needs step 9: vector",
     },
     Skip {
         section: "4.3",
         form: r#"(test (quote #((10 43) (31 41 51) (32 42 52) (63 77) ("rest:" . "tail"))) (part-2x (10 (+ 21 22) (31 32) (41 42) (51 52) (+ 61 2) 77 . "tail")))"#,
-        reason: "needs step 7: cons, list; step 9: vector",
-    },
-    Skip {
-        section: "4.3",
-        form: "(test (quote (2 0 many)) (list (count-to-2 a b) (count-to-2) (count-to-2 a b c d)))",
-        reason: "needs step 7: list",
-    },
-    Skip {
-        section: "4.3",
-        form: "(test (quote (2 0 fail fail)) (list (count-to-2_ _ _) (count-to-2_) (count-to-2_ a b) (count-to-2_ a b c d)))",
-        reason: "needs step 7: list",
-    },
-    Skip {
-        section: "6.2",
-        form: "(test (quote (#t #f)) (list (<= 1 1 2) (<= 2 1 3)))",
-        reason: "needs step 7: list",
+        reason: "needs step 9: vector",
     },
     Skip {
         section: "6.2",
@@ -485,11 +375,31 @@ pub const SKIPS: &[Skip] = &[
     Skip {
         section: "6.2",
         form: "(test (quote (2 0)) (call-with-values (lambda () (exact-integer-sqrt 4)) list))",
-        reason: "needs step 7: list; step 10: call-with-values, exact-integer-sqrt",
+        reason: "needs step 10: call-with-values, exact-integer-sqrt",
     },
     Skip {
         section: "6.2",
         form: "(test (quote (2 1)) (call-with-values (lambda () (exact-integer-sqrt 5)) list))",
-        reason: "needs step 7: list; step 10: call-with-values, exact-integer-sqrt",
+        reason: "needs step 10: call-with-values, exact-integer-sqrt",
+    },
+    Skip {
+        section: "6.1",
+        form: "(test #t (equal? (make-vector 5 (quote a)) (make-vector 5 (quote a))))",
+        reason: "needs step 9: make-vector",
+    },
+    Skip {
+        section: "6.5",
+        form: "(test #t (string=? \"K. Harper, M.D.\" (symbol->string (string->symbol \"K. Harper, M.D.\"))))",
+        reason: "needs step 8: string=?",
+    },
+    Skip {
+        section: "6.4",
+        form: "(let* ((x (list (quote a) (quote b) (quote c))) (y x)) (test (quote (a b c)) (values y)) (test #t (list? y)) (set-cdr! x 4) (test (quote (a . 4)) (values x)) (test #t (eqv? x y)) (test #f (list? y)) (set-cdr! x x) (test #f (list? x)))",
+        reason: "needs step 10: values",
+    },
+    Skip {
+        section: "6.4",
+        form: "(test (quote (\"b\" \"c\")) (member \"B\" (quote (\"a\" \"b\" \"c\")) string-ci=?))",
+        reason: "needs step 8: string-ci=?",
     },
 ];

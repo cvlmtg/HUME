@@ -9,8 +9,9 @@ use crate::compiler::{IncludeResolver, compile};
 use crate::error::Error;
 use crate::globals::Globals;
 use crate::heap::{Heap, NativeFn, Rooted};
+use crate::lists;
 use crate::reader::Reader;
-use crate::symbol::SymbolTable;
+use crate::symbol::{Symbol, SymbolTable};
 use crate::value::Value;
 use crate::vm::{DEFAULT_LIMIT, Vm};
 
@@ -43,13 +44,23 @@ impl Interpreter {
             include_resolver: None,
         };
         for builtin in TABLES.iter().copied().flatten() {
-            let (name, arity) = (builtin.name, builtin.arity);
-            match builtin.body {
+            let (name, arity, body) = builtin.parts();
+            match body {
                 Body::Native(function) => interpreter.bind_native(name, arity, None, function),
                 Body::Inline(op) => {
-                    interpreter.bind_native(name, arity, Some(op), move |_, _, arguments| {
-                        op.call(arguments)
+                    interpreter.bind_native(name, arity, Some(op), move |heap, _, arguments| {
+                        op.call(heap, arguments)
                     })
+                }
+                Body::Cxr => {
+                    interpreter.bind_native(name, arity, None, move |heap, _, arguments| {
+                        lists::compose(heap, name, arguments[0])
+                    })
+                }
+                Body::Protocol(protocol) => {
+                    let name = interpreter.symbols.intern(name);
+                    let native = interpreter.heap.alloc_protocol(name, arity, protocol);
+                    interpreter.bind(name, Value::Native(native));
                 }
             }
         }
@@ -119,16 +130,22 @@ impl Interpreter {
     ) {
         let name = self.symbols.intern(name);
         let native = self.heap.alloc_native(name, arity, inline_op, function);
+        self.bind(name, Value::Native(native));
+    }
+
+    /// Binds the global `name` to `value`.
+    fn bind(&mut self, name: Symbol, value: Value) {
         let slot = self.globals.slot(name);
-        self.globals.define(slot, Value::Native(native));
+        self.globals.define(slot, value);
     }
 
     /// Sets how many frames can be active at once; the default is
     /// [`Interpreter::DEFAULT_RECURSION_LIMIT`].
     /// The form being evaluated takes one, and so does each call to a
-    /// procedure written in Scheme until it returns. A call in a tail
-    /// context takes its caller's frame, and a native takes none. A form or
-    /// a call that would need a frame past the limit raises
+    /// procedure written in Scheme, or to a builtin that calls a procedure
+    /// for each element of a list, such as `map`, until it returns. A call
+    /// in a tail context takes its caller's frame, and a native takes none.
+    /// A form or a call that would need a frame past the limit raises
     /// `recursion limit exceeded`.
     pub fn set_recursion_limit(&mut self, limit: usize) {
         self.vm.set_limit(limit);

@@ -15,35 +15,43 @@
 //! and written by its tag: a boxed variable's box, or the slot itself.
 //! Every other stack entry is a plain value.
 //!
+//! A loop frame runs a call of a [`Loop`] builtin, which calls a procedure
+//! for each element of its lists. It starts above its operator too, and its
+//! slots are the call's arguments, then the state of the loop. In place of
+//! an instruction it runs a round, which takes the value of the call the
+//! last round made, then makes the next call as an ordinary call, or ends
+//! the frame.
+//!
 //! A tail call replaces the running frame with its callee's, so a loop of
 //! tail calls runs in one frame. Starting any other frame raises
 //! `recursion limit exceeded` while the limit's count of frames is active.
 //!
-//! The VM collects only at a safe point: before each instruction, and when
-//! a run ends with its value alone on the stack. No instruction keeps a
-//! value in a Rust local past its own end, so at a safe point every value
-//! the run can still reach is on the value stack, in a frame, in a global or
-//! in a root, and those are the roots it collects with.
+//! The VM collects only at a safe point: before each instruction or round,
+//! and when a run ends with its value alone on the stack. No instruction or
+//! round keeps a value in a Rust local past its own end, so at a safe point
+//! every value the run can still reach is on the value stack, in a frame, in
+//! a global or in a root, and those are the roots it collects with.
 
 use std::mem;
 use std::rc::Rc;
 
-use crate::code::{Arity, CaptureSource, Clause, Clauses, CodeRef, InlineOp, Instr, Unit};
+use crate::builtin::BuiltinFn;
+use crate::code::{
+    Arity, CaptureSource, Clause, Clauses, CodeRef, InlineOp, Instr, Loop, Protocol, Unit,
+};
 use crate::error::{Error, Location};
 use crate::globals::Globals;
-use crate::heap::{ClosureHandle, Heap, HeapRef, NativeFn, Variable};
+use crate::heap::{ClosureHandle, Heap, HeapRef, NativeCode, NativeFn, Variable};
+use crate::lists;
 use crate::symbol::SymbolTable;
-use crate::value::Value;
+use crate::value::{Procedure, Value};
+use protocol::Layout;
 
 /// One active call.
 struct Frame {
-    /// The running code, the closure's.
-    code: CodeRef,
-    /// The next instruction's pc, so `pc - 1` is the one in progress.
-    pc: usize,
     /// The stack index of slot 0.
     base: usize,
-    closure: ClosureHandle,
+    activation: Activation,
 }
 
 impl Frame {
@@ -51,22 +59,68 @@ impl Frame {
     fn start(&self) -> usize {
         self.base - 1
     }
+}
 
-    /// The stack index of the frame's slot `slot`.
-    fn slot(&self, slot: u32) -> usize {
-        self.base + slot as usize
-    }
+/// What a frame runs.
+enum Activation {
+    Closure(Running),
+    Loop(Looping),
+}
 
+/// A closure's activation.
+struct Running {
+    /// The running code, the closure's.
+    code: CodeRef,
+    /// The next instruction's pc, so `pc - 1` is the one in progress.
+    pc: usize,
+    closure: ClosureHandle,
+}
+
+impl Running {
     /// The running closure's capture `index`.
     fn capture(&self, heap: &Heap, index: u32) -> Variable {
         heap.closure(self.closure).captures[index as usize]
     }
 }
 
+/// The activation of a loop builtin: which loop it is, how many arguments
+/// its call passed, and, when its frame took the place of the frame that
+/// made the call, where that call is.
+struct Looping {
+    kind: Loop,
+    argc: usize,
+    site: Option<Site>,
+}
+
+/// A call instruction: the one before `pc` in `code`.
+struct Site {
+    code: CodeRef,
+    pc: usize,
+}
+
+/// The code of a native call, held without allocating.
+enum Function {
+    /// A native the embedder defined.
+    Registered(Rc<dyn NativeFn>),
+    /// A builtin written as a native function.
+    Builtin(BuiltinFn),
+}
+
+impl Function {
+    fn code(&self) -> &dyn NativeFn {
+        match self {
+            Self::Registered(function) => &**function,
+            Self::Builtin(function) => function,
+        }
+    }
+}
+
 /// What a call runs, found before its frame is made.
 enum Callee {
-    Native(Rc<dyn NativeFn>),
+    Native(Function),
     Closure(ClosureCall),
+    /// A loop builtin, which runs in a loop frame.
+    Loop(Loop),
 }
 
 /// A call to a closure: the clause that accepts it, and where the code
@@ -174,6 +228,18 @@ impl Vm {
         loop {
             self.safe_point(heap, globals);
             let frame = self.frames.last_mut().expect("a running VM has a frame");
+            let base = frame.base;
+            let frame = match &mut frame.activation {
+                Activation::Closure(running) => running,
+                Activation::Loop(looping) => {
+                    let layout = Layout::new(base, looping);
+                    if self.round(heap, symbols, layout)? {
+                        return Ok(());
+                    }
+                    continue;
+                }
+            };
+            let slot_at = |slot: u32| base + slot as usize;
             let instr = frame.code.compiled().instructions[frame.pc];
             frame.pc += 1;
             match instr {
@@ -183,25 +249,25 @@ impl Vm {
                 Instr::Unspecified => self.stack.push(Variable::Value(Value::Unspecified)),
                 Instr::Unassigned => self.stack.push(Variable::Unassigned),
                 Instr::Local(slot) => {
-                    let value = self.stack[frame.slot(slot)].get(heap);
+                    let value = self.stack[slot_at(slot)].get(heap);
                     self.stack.push(Variable::Value(value));
                 }
                 Instr::CheckedLocal(slot, name) => {
-                    let value = checked(frame, heap, self.stack[frame.slot(slot)], name)?;
+                    let value = checked(frame, heap, self.stack[slot_at(slot)], name)?;
                     self.stack.push(Variable::Value(value));
                 }
-                Instr::SetLocal(slot) => set_local(&mut self.stack, heap, frame.slot(slot)),
+                Instr::SetLocal(slot) => set_local(&mut self.stack, heap, slot_at(slot)),
                 Instr::CheckedSetLocal(slot, name) => {
-                    checked(frame, heap, self.stack[frame.slot(slot)], name)?;
-                    set_local(&mut self.stack, heap, frame.slot(slot));
+                    checked(frame, heap, self.stack[slot_at(slot)], name)?;
+                    set_local(&mut self.stack, heap, slot_at(slot));
                 }
                 Instr::InitLocal(slot) => {
                     let value = pop(&mut self.stack);
-                    self.stack[frame.slot(slot)] = value;
+                    self.stack[slot_at(slot)] = value;
                 }
-                Instr::ClearLocal(slot) => self.stack[frame.slot(slot)] = Variable::Unassigned,
+                Instr::ClearLocal(slot) => self.stack[slot_at(slot)] = Variable::Unassigned,
                 Instr::BoxLocal(slot) => {
-                    let local = &mut self.stack[frame.slot(slot)];
+                    let local = &mut self.stack[slot_at(slot)];
                     let value = local.assigned(heap);
                     *local = Variable::Boxed(heap.alloc_box(value));
                 }
@@ -228,7 +294,7 @@ impl Vm {
                         .captures
                         .iter()
                         .map(|&source| match source {
-                            CaptureSource::Local(slot) => self.stack[frame.slot(slot)],
+                            CaptureSource::Local(slot) => self.stack[slot_at(slot)],
                             CaptureSource::Capture(index) => frame.capture(heap, index),
                         })
                         .collect();
@@ -254,10 +320,8 @@ impl Vm {
                     pop(&mut self.stack);
                 }
                 Instr::Jump(target) => frame.pc = target as usize,
-                // §6.3: "Of all the Scheme values, only #f counts as false
-                // in conditional expressions."
                 Instr::JumpIfFalse(target) => {
-                    if let Value::Bool(false) = pop(&mut self.stack).get(heap) {
+                    if !pop(&mut self.stack).get(heap).is_true() {
                         frame.pc = target as usize;
                     }
                 }
@@ -269,14 +333,14 @@ impl Vm {
                 }
                 Instr::Inline(op) => {
                     if !self.inline(heap, op)? {
-                        self.apply(heap, symbols, 2)?;
+                        self.apply(heap, symbols, op.operands() as usize)?;
                     }
                 }
                 Instr::TailInline(op) => {
                     let last = if self.inline(heap, op)? {
                         self.end_frame(heap)
                     } else {
-                        self.tail_apply(heap, symbols, 2)?
+                        self.tail_apply(heap, symbols, op.operands() as usize)?
                     };
                     if last {
                         return Ok(());
@@ -303,7 +367,7 @@ impl Vm {
     }
 
     /// Collects if the heap asks for it, with every variable on the stack,
-    /// each frame's closure and every bound global as roots.
+    /// each closure frame's closure and every bound global as roots.
     fn safe_point(&self, heap: &mut Heap, globals: &Globals) {
         if !heap.needs_collection() {
             return;
@@ -313,7 +377,14 @@ impl Vm {
             .iter()
             .copied()
             .filter_map(HeapRef::of_variable)
-            .chain(self.frames.iter().map(|frame| HeapRef::from(frame.closure)))
+            .chain(
+                self.frames
+                    .iter()
+                    .filter_map(|frame| match &frame.activation {
+                        Activation::Closure(running) => Some(HeapRef::from(running.closure)),
+                        Activation::Loop(_) => None,
+                    }),
+            )
             .chain(globals.values().filter_map(HeapRef::of));
         heap.collect(objects);
     }
@@ -326,13 +397,15 @@ impl Vm {
         symbols: &mut SymbolTable,
         argc: usize,
     ) -> Result<(), Error> {
-        match callee(heap, self.stack[self.operator_at(argc)].get(heap), argc)? {
-            Callee::Native(function) => self.apply_native(heap, symbols, &*function, argc),
-            Callee::Closure(call) => {
-                let frame = self.callee_frame(heap, call, argc);
-                self.push_frame(frame)
+        let (callee, argc) = self.resolve(heap, argc)?;
+        let frame = match callee {
+            Callee::Native(function) => {
+                return self.apply_native(heap, symbols, function.code(), argc);
             }
-        }
+            Callee::Closure(call) => self.callee_frame(heap, call, argc),
+            Callee::Loop(kind) => self.loop_frame(heap, kind, argc, None)?,
+        };
+        self.push_frame(frame)
     }
 
     /// Calls the operator that lies below the top `argc` values of the
@@ -344,37 +417,137 @@ impl Vm {
         symbols: &mut SymbolTable,
         argc: usize,
     ) -> Result<bool, Error> {
-        let operator_at = self.operator_at(argc);
-        match callee(heap, self.stack[operator_at].get(heap), argc)? {
+        let (callee, argc) = self.resolve(heap, argc)?;
+        let frame = match callee {
             Callee::Native(function) => {
-                self.apply_native(heap, symbols, &*function, argc)?;
-                Ok(self.end_frame(heap))
+                self.apply_native(heap, symbols, function.code(), argc)?;
+                return Ok(self.end_frame(heap));
             }
             Callee::Closure(call) => {
-                let start = self
-                    .frames
-                    .last()
-                    .expect("a running VM has a frame")
-                    .start();
-                self.stack.drain(start..operator_at);
-                let frame = self.callee_frame(heap, call, argc);
-                *self.frames.last_mut().expect("a running VM has a frame") = frame;
-                Ok(false)
+                self.leave_frame(argc);
+                self.callee_frame(heap, call, argc)
             }
+            Callee::Loop(kind) => {
+                let Some(Frame {
+                    activation: Activation::Closure(running),
+                    ..
+                }) = self.frames.last()
+                else {
+                    unreachable!("a tail call is an instruction of a closure's frame");
+                };
+                let site = Site {
+                    code: running.code.clone(),
+                    pc: running.pc,
+                };
+                self.leave_frame(argc);
+                self.loop_frame(heap, kind, argc, Some(site))?
+            }
+        };
+        *self.frames.last_mut().expect("a running VM has a frame") = frame;
+        Ok(false)
+    }
+
+    /// Drops the running frame's slots, which lie below the operator of the
+    /// call whose `argc` arguments lie on top of the stack, so that call
+    /// can take the frame's place.
+    fn leave_frame(&mut self, argc: usize) {
+        let operator_at = self.operator_at(argc);
+        let start = self
+            .frames
+            .last()
+            .expect("a running VM has a frame")
+            .start();
+        self.stack.drain(start..operator_at);
+    }
+
+    /// What the call whose operator lies below the top `argc` values of the
+    /// stack runs, and how many arguments it runs with, which lie on top of
+    /// the stack then. A call of `apply` is first replaced by the call it
+    /// makes. Raises when an operator is no procedure or does not accept
+    /// its arguments. §4.2.9: a `case-lambda` runs "the first ⟨clause⟩ for
+    /// which the arguments agree with ⟨formals⟩", and "It is an error for
+    /// the arguments not to agree with the ⟨formals⟩ of any ⟨clause⟩."
+    fn resolve(&mut self, heap: &Heap, mut argc: usize) -> Result<(Callee, usize), Error> {
+        loop {
+            let operator = self.stack[self.operator_at(argc)].get(heap);
+            let callee = match operator.procedure() {
+                Some(Procedure::Native(native)) => {
+                    let slot = heap.native(native);
+                    if !slot.arity.accepts(argc) {
+                        return Err(Error::wrong_number_of_arguments(operator, argc));
+                    }
+                    match &slot.code {
+                        NativeCode::Function { function, .. } => {
+                            Callee::Native(Function::Registered(Rc::clone(function)))
+                        }
+                        NativeCode::Protocol(Protocol::Apply) => {
+                            argc = self.spread(heap, argc)?;
+                            continue;
+                        }
+                        NativeCode::Protocol(Protocol::Loop(kind)) => match kind.native(argc) {
+                            Some(function) => Callee::Native(Function::Builtin(function)),
+                            None => Callee::Loop(*kind),
+                        },
+                    }
+                }
+                Some(Procedure::Closure(closure)) => {
+                    let slot = heap.closure(closure);
+                    let clause = match &slot.code.compiled().clauses {
+                        Clauses::Lambda(clause) if clause.arity.accepts(argc) => *clause,
+                        Clauses::Lambda(_) => {
+                            return Err(Error::wrong_number_of_arguments(operator, argc));
+                        }
+                        Clauses::CaseLambda(clauses) => clauses
+                            .iter()
+                            .find(|clause| clause.arity.accepts(argc))
+                            .copied()
+                            .ok_or_else(|| Error::no_matching_clause(operator, argc))?,
+                    };
+                    Callee::Closure(ClosureCall {
+                        closure,
+                        code: slot.code.clone(),
+                        clause,
+                    })
+                }
+                None => return Err(Error::not_a_procedure(operator)),
+            };
+            return Ok((callee, argc));
         }
     }
 
-    /// Computes `op` on the top two values of the stack and replaces them
-    /// and the operator below them with its value, when that operator is
-    /// the op's builtin. Returns whether it was.
-    fn inline(&mut self, heap: &Heap, op: InlineOp) -> Result<bool, Error> {
-        let operator_at = self.operator_at(2);
+    /// Replaces the call of `apply` whose `argc` arguments lie on top of the
+    /// stack with the call it makes, and returns that call's argument count.
+    /// The first argument takes `apply`'s index, so the call's value lands
+    /// where `apply`'s would, and the elements of the last argument take
+    /// its place. They go on the stack and into no heap object, so a rest
+    /// parameter of the callee is a list of its own.
+    fn spread(&mut self, heap: &Heap, argc: usize) -> Result<usize, Error> {
+        let operator_at = self.operator_at(argc);
+        let list = pop(&mut self.stack).get(heap);
+        self.stack.remove(operator_at);
+        let mut pairs = lists::pairs(list);
+        while let Some(pair) = pairs.next(heap) {
+            self.stack.push(Variable::Value(heap.car(pair?)));
+        }
+        Ok(self.stack.len() - operator_at - 1)
+    }
+
+    /// Computes `op` on the op's operand count of values on top of the
+    /// stack and replaces them and the operator below them with its value,
+    /// when that operator is the op's builtin. Returns whether it was.
+    fn inline(&mut self, heap: &mut Heap, op: InlineOp) -> Result<bool, Error> {
+        let operator_at = self.operator_at(op.operands() as usize);
         if heap.inline_op(self.stack[operator_at].get(heap)) != Some(op) {
             return Ok(false);
         }
         let a = self.stack[operator_at + 1].get(heap);
-        let b = self.stack[operator_at + 2].get(heap);
-        let value = op.apply(a, b)?;
+        let value = match op {
+            InlineOp::Unary(op) => op.apply(heap, a)?,
+            InlineOp::Binary(op) => {
+                let b = self.stack[operator_at + 2].get(heap);
+                op.apply(heap, a, b)?
+            }
+        };
         self.stack.truncate(operator_at);
         self.stack.push(Variable::Value(value));
         Ok(true)
@@ -417,10 +590,12 @@ impl Vm {
             self.stack.push(Variable::Value(rest));
         }
         Frame {
-            code: call.code,
-            pc: call.clause.entry as usize,
             base,
-            closure: call.closure,
+            activation: Activation::Closure(Running {
+                code: call.code,
+                pc: call.clause.entry as usize,
+                closure: call.closure,
+            }),
         }
     }
 
@@ -450,56 +625,29 @@ impl Vm {
         Ok(())
     }
 
-    /// One entry per frame, innermost first, each at the instruction in
-    /// progress in that frame.
+    /// One entry per frame that has a site, innermost first: a closure
+    /// frame at its instruction in progress, a loop frame at the call it
+    /// took the place of. A loop frame that took no frame's place has none:
+    /// the instruction that made its call, if one did, is the calling
+    /// frame's instruction in progress.
     fn backtrace(&self) -> Vec<Location> {
         self.frames
             .iter()
             .rev()
-            .map(|frame| {
-                Location::within(
-                    &frame.code.unit.source,
-                    frame.code.compiled().span(frame.pc - 1),
-                )
+            .filter_map(|frame| match &frame.activation {
+                Activation::Closure(running) => Some(location(&running.code, running.pc)),
+                Activation::Loop(looping) => looping
+                    .site
+                    .as_ref()
+                    .map(|site| location(&site.code, site.pc)),
             })
             .collect()
     }
 }
 
-/// What calling `operator` with `argc` arguments runs. Raises when
-/// `operator` is no procedure or does not accept `argc` arguments. §4.2.9:
-/// a `case-lambda` runs "the first ⟨clause⟩ for which the arguments agree
-/// with ⟨formals⟩", and "It is an error for the arguments not to agree
-/// with the ⟨formals⟩ of any ⟨clause⟩."
-fn callee(heap: &Heap, operator: Value, argc: usize) -> Result<Callee, Error> {
-    let wrong_count = || Error::wrong_number_of_arguments(operator, argc);
-    match operator {
-        Value::Native(native) => {
-            let slot = heap.native(native);
-            if !slot.arity.accepts(argc) {
-                return Err(wrong_count());
-            }
-            Ok(Callee::Native(Rc::clone(&slot.function)))
-        }
-        Value::Closure(closure) => {
-            let slot = heap.closure(closure);
-            let clause = match &slot.code.compiled().clauses {
-                Clauses::Lambda(clause) if clause.arity.accepts(argc) => *clause,
-                Clauses::Lambda(_) => return Err(wrong_count()),
-                Clauses::CaseLambda(clauses) => clauses
-                    .iter()
-                    .find(|clause| clause.arity.accepts(argc))
-                    .copied()
-                    .ok_or_else(|| Error::no_matching_clause(operator, argc))?,
-            };
-            Ok(Callee::Closure(ClosureCall {
-                closure,
-                code: slot.code.clone(),
-                clause,
-            }))
-        }
-        operator => Err(Error::not_a_procedure(operator)),
-    }
+/// The location of the instruction before `pc` in `code`.
+fn location(code: &CodeRef, pc: usize) -> Location {
+    Location::within(&code.unit.source, code.compiled().span(pc - 1))
 }
 
 /// The value of `variable`, read by a checked instruction of `frame` whose
@@ -508,7 +656,7 @@ fn callee(heap: &Heap, operator: Value, argc: usize) -> Result<Callee, Error> {
 /// the corresponding ⟨variable⟩ or the ⟨variable⟩ of any of the bindings
 /// that follow it in ⟨bindings⟩, it is an error"; §5.3.2 says the same of
 /// internal definitions.
-fn checked(frame: &Frame, heap: &Heap, variable: Variable, name: u32) -> Result<Value, Error> {
+fn checked(frame: &Running, heap: &Heap, variable: Variable, name: u32) -> Result<Value, Error> {
     variable.assigned(heap).ok_or_else(|| {
         let Value::Symbol(name) = frame.code.unit.constants[name as usize] else {
             unreachable!("a checked instruction names its variable by a symbol");
@@ -530,7 +678,7 @@ fn set_local(stack: &mut [Variable], heap: &mut Heap, slot: usize) {
 
 /// Assigns the value on top of `stack` to `frame`'s capture `index`, which
 /// is boxed, and replaces it with the unspecified value.
-fn set_capture(stack: &mut [Variable], heap: &mut Heap, frame: &Frame, index: u32) {
+fn set_capture(stack: &mut [Variable], heap: &mut Heap, frame: &Running, index: u32) {
     let value = replace_top(stack, heap);
     let Variable::Boxed(cell) = frame.capture(heap, index) else {
         unreachable!("an assigned capture is boxed");
@@ -548,6 +696,8 @@ fn replace_top(stack: &mut [Variable], heap: &Heap) -> Value {
     let top = stack.last_mut().expect("code pops only what it pushed");
     mem::replace(top, Variable::Value(Value::Unspecified)).get(heap)
 }
+
+mod protocol;
 
 #[cfg(test)]
 mod tests;

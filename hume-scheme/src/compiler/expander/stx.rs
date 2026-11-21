@@ -15,6 +15,7 @@ use std::rc::Rc;
 use rustc_hash::FxHashSet;
 
 use crate::heap::{Heap, HeapRef, PairHandle};
+use crate::lists::{Step, Walk};
 use crate::symbol::Symbol;
 use crate::value::Value;
 
@@ -95,13 +96,8 @@ enum Cursor {
         list: Rc<StxList>,
         next: usize,
     },
-    /// At `pair`, the `index`th pair of a reader spine whose walk is trailed
-    /// by `tortoise`.
-    Pairs {
-        pair: PairHandle,
-        tortoise: PairHandle,
-        index: usize,
-    },
+    /// Along the pairs of a reader spine.
+    Pairs(Walk),
     /// The walk is over, ended by the form held here.
     End(Stx),
 }
@@ -382,11 +378,7 @@ impl Cursor {
                 list: suffix.list,
                 next: suffix.start,
             },
-            Stx::Datum(Value::Pair(pair)) => Self::Pairs {
-                pair,
-                tortoise: pair,
-                index: 0,
-            },
+            Stx::Datum(list @ Value::Pair(_)) => Self::Pairs(Walk::new(list)),
             rest => Self::End(rest),
         }
     }
@@ -448,36 +440,20 @@ impl Iterator for Spine<'_> {
                 }
                 Some(Element { stx, holder: None })
             }
-            Cursor::Pairs {
-                pair,
-                tortoise,
-                index,
-            } => {
-                // The tortoise trails the walk at half its speed, so the two
-                // meet on a circular spine.
-                if *index > 0 && *index % 2 == 0 {
-                    let Value::Pair(next) = self.heap.cdr(*tortoise) else {
-                        unreachable!("the tortoise trails the walk over pairs");
-                    };
-                    *tortoise = next;
-                    if next == *pair {
-                        self.at = Cursor::End(Stx::Datum(Value::Pair(next)));
-                        return None;
-                    }
-                }
-                let holder = *pair;
-                match self.heap.cdr(holder) {
-                    Value::Pair(next) => {
-                        *pair = next;
-                        *index += 1;
-                    }
-                    rest => self.at = Cursor::End(Stx::of(rest)),
-                }
-                Some(Element {
+            Cursor::Pairs(walk) => match walk.next(self.heap) {
+                Step::Pair(holder) => Some(Element {
                     stx: Stx::of(self.heap.car(holder)),
                     holder: Some(holder),
-                })
-            }
+                }),
+                Step::End(rest) => {
+                    self.at = Cursor::End(Stx::of(rest));
+                    None
+                }
+                Step::Again(pair) => {
+                    self.at = Cursor::End(Stx::Datum(Value::Pair(pair)));
+                    None
+                }
+            },
             Cursor::End(_) => None,
         }
     }

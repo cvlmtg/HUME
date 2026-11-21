@@ -7,12 +7,12 @@ use crate::code::{Arity, Clause, Clauses, Code, Instr, Unit};
 use crate::compiler::compile;
 use crate::error::{Error, Location, Span};
 use crate::globals::Globals;
-use crate::heap::{Heap, PairHandle, VectorHandle};
+use crate::heap::{Census, Count, Heap, PairHandle, VectorHandle};
 use crate::interpreter::Interpreter;
 use crate::printer::{PrintMode, print};
 use crate::reader::Reader;
 use crate::symbol::SymbolTable;
-use crate::value::{EqvKey, Value};
+use crate::value::Value;
 
 /// The source name the tests evaluate and compile under.
 pub(crate) const SOURCE_NAME: &str = "test";
@@ -252,6 +252,63 @@ pub(crate) fn add1(interpreter: &mut Interpreter) -> Value {
     eval(interpreter, "add1")
 }
 
+/// The growth of each heap arena while `source` runs.
+fn heap_growth(interpreter: &mut Interpreter, source: &str) -> Census {
+    let before = interpreter.heap().census();
+    eval(interpreter, source);
+    interpreter.heap().census().since(&before)
+}
+
+/// The value of `procedure` called with `arguments`, and the growth of each
+/// heap arena while it runs.
+pub(crate) fn call_growth(
+    interpreter: &mut Interpreter,
+    procedure: Value,
+    arguments: &[Value],
+) -> (Value, Census) {
+    let before = interpreter.heap().census();
+    let value = interpreter
+        .call(procedure, arguments)
+        .unwrap_or_else(|error| panic!("{error:?}"));
+    (value, interpreter.heap().census().since(&before))
+}
+
+/// The growth of `count` pairs allocated into new slots.
+pub(crate) fn new_pairs(count: usize) -> Census {
+    Census {
+        pairs: Count {
+            live: count,
+            slots: count,
+        },
+        ..Census::default()
+    }
+}
+
+/// Asserts that 1000 runs of `call` grow the heap as much as 10 do, so a
+/// run keeps nothing it allocates.
+pub(crate) fn assert_allocation_independent_of_count(interpreter: &mut Interpreter, call: &str) {
+    let mut growth = |count: usize| {
+        heap_growth(
+            interpreter,
+            &format!("(do ((i 0 (+ i 1))) ((= i {count})) {call})"),
+        )
+    };
+    let few = growth(10);
+    let many = growth(1000);
+    assert_eq!(many, few, "{call}");
+}
+
+/// Asserts that each of `names` is bound to a native procedure, in a new
+/// interpreter and in a default one.
+pub(crate) fn assert_bound(names: &[&str]) {
+    for mut interpreter in [Interpreter::new(), Interpreter::default()] {
+        for name in names {
+            let value = eval(&mut interpreter, name);
+            assert!(matches!(value, Value::Native(_)), "{name}: {value:?}");
+        }
+    }
+}
+
 /// The byte range of `part`, which occurs once in `source`.
 pub(crate) fn span_of(source: &str, part: &str) -> Range<usize> {
     let start = source.find(part).expect("the part is in the source");
@@ -275,46 +332,13 @@ fn list_items(heap: &Heap, mut list: Value) -> Vec<Value> {
     items
 }
 
-/// Binds the globals `list`, `vector`, `cons`, `car`, `cdr`, `null?`,
-/// `append` of two lists, `list->vector` and `memv` to natives.
-pub(crate) fn list_natives(interpreter: &mut Interpreter) {
-    interpreter.define_native("list", Arity::AtLeast(0), |heap, _, arguments| {
-        Ok(list(heap, arguments))
-    });
+/// Binds the globals `vector` and `list->vector` to natives.
+pub(crate) fn vector_natives(interpreter: &mut Interpreter) {
     interpreter.define_native("vector", Arity::AtLeast(0), |heap, _, arguments| {
         Ok(Value::Vector(heap.alloc_vector(arguments.to_vec())))
-    });
-    interpreter.define_native("cons", Arity::Exactly(2), |heap, _, arguments| {
-        Ok(Value::Pair(heap.alloc_pair(arguments[0], arguments[1])))
-    });
-    interpreter.define_native("car", Arity::Exactly(1), |heap, _, arguments| {
-        Ok(heap.car(as_pair(arguments[0])))
-    });
-    interpreter.define_native("cdr", Arity::Exactly(1), |heap, _, arguments| {
-        Ok(heap.cdr(as_pair(arguments[0])))
-    });
-    interpreter.define_native("null?", Arity::Exactly(1), |_, _, arguments| {
-        Ok(Value::Bool(matches!(arguments[0], Value::EmptyList)))
-    });
-    interpreter.define_native("append", Arity::Exactly(2), |heap, _, arguments| {
-        let items = list_items(heap, arguments[0]);
-        Ok(items.into_iter().rev().fold(arguments[1], |tail, item| {
-            Value::Pair(heap.alloc_pair(item, tail))
-        }))
     });
     interpreter.define_native("list->vector", Arity::Exactly(1), |heap, _, arguments| {
         let items = list_items(heap, arguments[0]);
         Ok(Value::Vector(heap.alloc_vector(items)))
-    });
-    interpreter.define_native("memv", Arity::Exactly(2), |heap, _, arguments| {
-        let key = EqvKey::of(arguments[0]);
-        let mut list = arguments[1];
-        while let Value::Pair(pair) = list {
-            if EqvKey::of(heap.car(pair)) == key {
-                return Ok(list);
-            }
-            list = heap.cdr(pair);
-        }
-        Ok(Value::Bool(false))
     });
 }

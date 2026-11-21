@@ -39,14 +39,77 @@ pub(crate) enum Relation {
     GreaterOrEqual,
 }
 
-/// A two-operand numeric operation a call of its builtin compiles to in
-/// place of the call.
+/// An operation a call of its builtin with the op's operand count compiles
+/// to in place of the call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum InlineOp {
+    Unary(UnaryOp),
+    Binary(BinaryOp),
+}
+
+impl InlineOp {
+    /// How many operands the op takes.
+    pub(crate) const fn operands(self) -> u32 {
+        match self {
+            Self::Unary(_) => 1,
+            Self::Binary(_) => 2,
+        }
+    }
+}
+
+/// An op of one operand.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum UnaryOp {
+    Car,
+    Cdr,
+    IsNull,
+    IsPair,
+    Not,
+}
+
+/// An op of two operands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BinaryOp {
+    Numeric(NumericOp),
+    Cons,
+    Eq,
+}
+
+/// A numeric op, whose builtin is variadic.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NumericOp {
     Add,
     Subtract,
     Multiply,
     Compare(Relation),
+}
+
+/// A builtin the VM carries out itself where it resolves a call, since a
+/// native cannot run code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Protocol {
+    /// `apply`: its last argument's elements take the place of that argument
+    /// on the stack, and the call of its first argument takes the place of
+    /// its own.
+    Apply,
+    /// A procedure that calls back for each element of its lists, which
+    /// runs in a frame of its own.
+    Loop(Loop),
+}
+
+/// A builtin that walks its lists and calls a procedure for each element.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Loop {
+    /// `map`: the list of what each call returns, in order.
+    Map,
+    /// `for-each`: the calls in order, for their effects.
+    ForEach,
+    /// `member` with a `compare` argument: the first sublist whose car
+    /// `compare` accepts.
+    Member,
+    /// `assoc` with a `compare` argument: the first entry whose car
+    /// `compare` accepts.
+    Assoc,
 }
 
 /// The compiled output of one top-level form. Nothing in a unit refers to
@@ -189,11 +252,13 @@ pub(crate) enum Instr {
     /// Calls as [`Instr::Call`] does, in place of the running frame: the
     /// value of the call is the frame's value.
     TailCall(u32),
-    /// As [`Instr::Call`] with two arguments, computing the op in place of
-    /// the call when the operator is the op's builtin.
+    /// As [`Instr::Call`] with the op's operand count of arguments,
+    /// computing the op in place of the call when the operator is the op's
+    /// builtin.
     Inline(InlineOp),
-    /// As [`Instr::TailCall`] with two arguments, computing the op in place
-    /// of the call when the operator is the op's builtin.
+    /// As [`Instr::TailCall`] with the op's operand count of arguments,
+    /// computing the op in place of the call when the operator is the op's
+    /// builtin.
     TailInline(InlineOp),
     /// Ends the frame with the value on top of the stack.
     Return,

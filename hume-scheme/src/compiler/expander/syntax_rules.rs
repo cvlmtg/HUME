@@ -22,10 +22,11 @@ use rustc_hash::FxHashMap;
 use super::derived::operands;
 use super::stx::{Element, Identifier, OpenObjects, Stx};
 use super::{Denotation, Expander, Site};
+use crate::equivalence;
 use crate::error::Error;
 use crate::heap::{Heap, HeapRef, Rooted};
 use crate::symbol::Symbol;
-use crate::value::{EqvKey, Value};
+use crate::value::Value;
 
 /// A macro a `syntax-rules` spec specifies.
 pub(crate) struct Macro {
@@ -457,18 +458,13 @@ fn queue_sequence<'p>(
     Some(())
 }
 
-/// Whether `input` is `constant`, a pattern's string, character, boolean or
-/// number, in the sense of `equal?`.
+/// Whether `input` is `constant`, a pattern's string, character, boolean,
+/// number or `()`, in the sense of `equal?`.
 fn equal(heap: &Heap, constant: Value, input: &Stx) -> bool {
     let &Stx::Datum(input) = input else {
         return false;
     };
-    match (constant, input) {
-        (Value::String(constant), Value::String(input)) => {
-            heap.string(constant) == heap.string(input)
-        }
-        (constant, input) => EqvKey::of(constant) == EqvKey::of(input),
-    }
+    equivalence::equal(heap, constant, input)
 }
 
 /// What is left to transcribe a template.

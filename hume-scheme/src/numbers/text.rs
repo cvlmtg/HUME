@@ -7,6 +7,7 @@ use crate::flonum::fraction;
 use crate::heap::Heap;
 use crate::printer::{PrintMode, print};
 use crate::reader::read_number;
+use crate::strings;
 use crate::symbol::SymbolTable;
 use crate::value::Value;
 
@@ -58,9 +59,7 @@ pub(super) fn string_to_number(
     _: &mut SymbolTable,
     arguments: &[Value],
 ) -> Result<Value, Error> {
-    let Value::String(string) = arguments[0] else {
-        return Err(Error::not_a_string(arguments[0]));
-    };
+    let string = strings::string(arguments[0])?;
     let radix = radix(arguments.get(1).copied())?;
     Ok(match read_number(heap.string(string), radix) {
         Some(Ok(number)) => number,

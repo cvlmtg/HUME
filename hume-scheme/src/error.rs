@@ -77,7 +77,13 @@ impl Error {
         &self.irritants
     }
 
-    /// One entry per frame that was active, innermost first.
+    /// One entry per frame that was active and has a location, innermost
+    /// first. A frame of a procedure written in Scheme is at its expression
+    /// in progress. A call of a builtin that calls a procedure for each
+    /// element of a list, such as `map`, has a frame of its own, which is at
+    /// that call when the call was in a tail context and took its caller's
+    /// frame. Otherwise the loop's frame has none: the call is its caller's
+    /// expression in progress, or no expression made it.
     pub fn backtrace(&self) -> &[Location] {
         &self.backtrace
     }
@@ -151,6 +157,40 @@ impl Error {
         Self::new("not a procedure", [value])
     }
 
+    pub(crate) fn not_a_pair(value: Value) -> Self {
+        Self::new("not a pair", [value])
+    }
+
+    /// A walk of `list` that needs its end reached a tail that is neither a
+    /// pair nor the empty list.
+    pub(crate) fn not_a_list(list: Value) -> Self {
+        Self::new("not a list", [list])
+    }
+
+    /// A walk of `list` that needs its end found `list` circular.
+    pub(crate) fn circular_list(list: Value) -> Self {
+        Self::new("circular list", [list])
+    }
+
+    /// A walk of `alist` reached its element `entry`, which is no pair.
+    pub(crate) fn not_an_alist(alist: Value, entry: Value) -> Self {
+        Self::new("not an association list", [alist, entry])
+    }
+
+    /// `object` has no element or tail at `index`.
+    pub(crate) fn index_out_of_range(index: Value, object: Value) -> Self {
+        Self::new("index out of range", [index, object])
+    }
+
+    /// `value` is a literal constant, which a program must not change.
+    pub(crate) fn immutable_object(value: Value) -> Self {
+        Self::new("immutable object", [value])
+    }
+
+    pub(crate) fn not_an_exact_nonnegative_integer(value: Value) -> Self {
+        Self::new("not an exact non-negative integer", [value])
+    }
+
     pub(crate) fn not_a_number(value: Value) -> Self {
         Self::new("not a number", [value])
     }
@@ -166,6 +206,14 @@ impl Error {
 
     pub(crate) fn not_a_string(value: Value) -> Self {
         Self::new("not a string", [value])
+    }
+
+    pub(crate) fn not_a_symbol(value: Value) -> Self {
+        Self::new("not a symbol", [value])
+    }
+
+    pub(crate) fn not_a_boolean(value: Value) -> Self {
+        Self::new("not a boolean", [value])
     }
 
     /// `value` was given as a radix, which is an exact 2, 8, 10 or 16.

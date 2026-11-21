@@ -1,0 +1,277 @@
+use super::{PRECHECK_STEPS, equal};
+use crate::heap::Heap;
+use crate::interpreter::Interpreter;
+use crate::symbol::SymbolTable;
+use crate::testing::{
+    MILLION, assert_allocation_independent_of_count, assert_bound, assert_values, car_chain, eval,
+    eval_error, list, written,
+};
+use crate::value::Value;
+
+#[test]
+fn equivalence_procedures_are_bound() {
+    let names = ["eq?", "eqv?", "equal?"];
+    assert_bound(&names);
+    for mut interpreter in [Interpreter::new(), Interpreter::default()] {
+        for name in names {
+            for source in [
+                format!("({name})"),
+                format!("({name} 1)"),
+                format!("({name} 1 1 1)"),
+            ] {
+                let error = eval_error(&mut interpreter, &source);
+                assert_eq!(error.message(), "wrong number of arguments", "{source}");
+            }
+        }
+    }
+}
+
+#[test]
+fn eqv_follows_section_6_1() {
+    let mut interpreter = Interpreter::new();
+    eval(
+        &mut interpreter,
+        "(define gen-counter (lambda () (let ((n 0)) (lambda () (set! n (+ n 1)) n)))) \
+         (define gen-loser (lambda () (let ((n 0)) (lambda () (set! n (+ n 1)) 27))))",
+    );
+    assert_values(
+        &mut interpreter,
+        &[
+            ("(eqv? 'a 'a)", "#t"),
+            ("(eqv? 'a 'b)", "#f"),
+            ("(eqv? 2 2)", "#t"),
+            ("(eqv? 2 2.0)", "#f"),
+            ("(eqv? '() '())", "#t"),
+            ("(eqv? 100000000 100000000)", "#t"),
+            ("(eqv? 0.0 +nan.0)", "#f"),
+            ("(eqv? 0.0 -0.0)", "#f"),
+            ("(eqv? (cons 1 2) (cons 1 2))", "#f"),
+            ("(eqv? (lambda () 1) (lambda () 2))", "#f"),
+            ("(let ((p (lambda (x) x))) (eqv? p p))", "#t"),
+            ("(eqv? #f 'nil)", "#f"),
+            ("(let ((g (gen-counter))) (eqv? g g))", "#t"),
+            ("(eqv? (gen-counter) (gen-counter))", "#f"),
+            ("(let ((g (gen-loser))) (eqv? g g))", "#t"),
+            (
+                "(letrec ((f (lambda () (if (eqv? f g) 'f 'both))) \
+                          (g (lambda () (if (eqv? f g) 'g 'both)))) \
+                   (eqv? f g))",
+                "#f",
+            ),
+            ("(let ((x '(a))) (eqv? x x))", "#t"),
+            ("(eq? 'a 'a)", "#t"),
+            ("(eq? (list 'a) (list 'a))", "#f"),
+            ("(eq? '() '())", "#t"),
+            ("(eq? car car)", "#t"),
+            ("(let ((x '(a))) (eq? x x))", "#t"),
+            ("(let ((x '#())) (eq? x x))", "#t"),
+            ("(let ((p (lambda (x) x))) (eq? p p))", "#t"),
+            ("(eq? 2 2)", "#t"),
+            ("(eq? #\\A #\\A)", "#t"),
+            ("(eq? 1.5 1.5)", "#t"),
+            ("(memq 101 '(100 101 102))", "(101 102)"),
+            ("(let ((x (list 1))) (eq? x (append x)))", "#t"),
+            (
+                "(let ((t (list 3))) (eq? t (cddr (append '(1 2) t))))",
+                "#t",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn eq_agrees_with_eqv() {
+    const VALUES: [&str; 20] = [
+        "0",
+        "1",
+        "-7",
+        "0.0",
+        "-0.0",
+        "+nan.0",
+        "1.5",
+        "#\\a",
+        "#\\A",
+        "#t",
+        "#f",
+        "'a",
+        "'b",
+        "'()",
+        "(symbol->string 'a)",
+        "(symbol->string 'a)",
+        "(list 1)",
+        "(list 1)",
+        "(lambda (x) x)",
+        "car",
+    ];
+    let mut interpreter = Interpreter::new();
+    for (index, value) in VALUES.iter().enumerate() {
+        eval(&mut interpreter, &format!("(define v{index} {value})"));
+    }
+    // The values are pairwise distinct under eqv?: only a value paired with
+    // itself is eqv? to it.
+    for (a, a_value) in VALUES.iter().enumerate() {
+        for (b, b_value) in VALUES.iter().enumerate() {
+            let expected = if a == b { "#t" } else { "#f" };
+            for predicate in ["eq?", "eqv?"] {
+                let source = format!("({predicate} v{a} v{b})");
+                let value = eval(&mut interpreter, &source);
+                assert_eq!(
+                    written(&interpreter, value),
+                    expected,
+                    "{source}: {a_value} {b_value}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn equal_follows_section_6_1() {
+    let mut interpreter = Interpreter::new();
+    assert_values(
+        &mut interpreter,
+        &[
+            ("(equal? 'a 'a)", "#t"),
+            ("(equal? '(a) '(a))", "#t"),
+            ("(equal? '(a (b) c) '(a (b) c))", "#t"),
+            ("(equal? \"abc\" \"abc\")", "#t"),
+            ("(equal? 2 2)", "#t"),
+            // Both unfold to (a b a b ...).
+            ("(equal? '#1=(a b . #1#) '#2=(a b a b . #2#))", "#t"),
+            ("(equal? #u8(1 2) #u8(1 2))", "#t"),
+            ("(equal? #u8(1 2) #u8(1 3))", "#f"),
+            ("(equal? 2 2.0)", "#f"),
+            ("(equal? 0.0 -0.0)", "#f"),
+            ("(equal? \"abc\" \"abd\")", "#f"),
+            ("(equal? (list 1 (list 2) \"x\") '(1 (2) \"x\"))", "#t"),
+            ("(equal? '(a . b) '(a . c))", "#f"),
+            // Both unfold to (a a a ...).
+            ("(equal? '#0=(a . #0#) '#1=(a a . #1#))", "#t"),
+            // (a a a ...) and (b b b ...) differ at the first element.
+            ("(equal? '#0=(a . #0#) '#1=(b . #1#))", "#f"),
+            // Both unfold to #(1 #(1 #(1 ...))).
+            ("(equal? '#0=#(1 #0#) '#1=#(1 #1#))", "#t"),
+            ("(equal? '(1 2) '(1 2 3))", "#f"),
+            ("(equal? '#(1 2) '#(1 2 3))", "#f"),
+            ("(equal? '#(1 (2)) '#(1 (3)))", "#f"),
+        ],
+    );
+}
+
+#[test]
+fn equivalence_allocates_nothing() {
+    for call in [
+        "(eq? l m)",
+        "(eqv? l m)",
+        "(equal? l m)",
+        "(equal? s t)",
+        "(equal? v w)",
+        "(not l)",
+        "(boolean? l)",
+        "(boolean=? #t #t #f)",
+        "(symbol? 'a)",
+        "(symbol=? 'a 'a 'b)",
+        "(string->symbol s)",
+    ] {
+        let mut interpreter = Interpreter::new();
+        eval(
+            &mut interpreter,
+            "(define l (list 1 '(2) \"x\")) (define m (list 1 '(2) \"x\")) \
+             (define s \"abc\") (define t \"abc\") (string->symbol s) \
+             (define v '#(1 (2) \"x\")) (define w '#(1 (2) \"x\"))",
+        );
+        assert_allocation_independent_of_count(&mut interpreter, call);
+    }
+}
+
+#[test]
+fn equal_compares_a_deep_chain_off_the_rust_stack() {
+    let mut heap = Heap::default();
+    let a = car_chain(&mut heap, MILLION);
+    let b = car_chain(&mut heap, MILLION);
+    assert!(equal(&heap, a, b));
+}
+
+/// `levels` pairs, each holding the one before it as both car and cdr, the
+/// first holding `()`: a list whose unfolding has 2^`levels` leaves.
+fn dag(heap: &mut Heap, levels: usize) -> Value {
+    (0..levels).fold(Value::EmptyList, |below, _| {
+        Value::Pair(heap.alloc_pair(below, below))
+    })
+}
+
+/// The circular list of `items`, its last pair's cdr its first pair.
+fn cycle(heap: &mut Heap, items: &[Value]) -> Value {
+    let list = list(heap, items);
+    let Value::Pair(first) = list else {
+        panic!("a cycle has an element");
+    };
+    let mut last = first;
+    while let Value::Pair(next) = heap.cdr(last) {
+        last = next;
+    }
+    heap.set_cdr(last, list);
+    list
+}
+
+#[test]
+fn equal_decides_past_the_precheck() {
+    let mut heap = Heap::default();
+    let numbers: Vec<Value> = (0..1000).map(Value::Fixnum).collect();
+    let mut last_differs = numbers.clone();
+    last_differs[999] = Value::Fixnum(-1);
+    let long = list(&mut heap, &numbers);
+    let long_again = list(&mut heap, &numbers);
+    let long_other = list(&mut heap, &last_differs);
+    let wide = Value::Vector(heap.alloc_vector(numbers[..100].to_vec()));
+    let wide_again = Value::Vector(heap.alloc_vector(numbers[..100].to_vec()));
+    let wide_last_differs = {
+        let mut elements = numbers[..100].to_vec();
+        elements[99] = Value::Fixnum(-1);
+        Value::Vector(heap.alloc_vector(elements))
+    };
+    assert!(equal(&heap, long, long_again));
+    assert!(!equal(&heap, long, long_other));
+    assert!(equal(&heap, wide, wide_again));
+    assert!(!equal(&heap, wide, wide_last_differs));
+}
+
+#[test]
+fn equal_steps_are_linear_in_the_containers() {
+    let mut heap = Heap::default();
+    let a = SymbolTable::default().intern("a");
+    let a = Value::Symbol(a);
+    let numbers: Vec<Value> = (0..1000).map(Value::Fixnum).collect();
+    // Walked in step, cycles of coprime lengths p and q repeat a pair of
+    // positions only after p × q expansions, more than this case's budget.
+    let (p, q) = (31, 37);
+    assert!(p * q > 4 * (p + q) + PRECHECK_STEPS);
+    let cases = [
+        (
+            dag(&mut heap, 40),
+            dag(&mut heap, 40),
+            4 * 41 + PRECHECK_STEPS,
+        ),
+        (
+            list(&mut heap, &numbers),
+            list(&mut heap, &numbers),
+            4 * 1000 + PRECHECK_STEPS,
+        ),
+        (
+            cycle(&mut heap, &[a]),
+            cycle(&mut heap, &[a, a]),
+            4 * 2 + PRECHECK_STEPS,
+        ),
+        (
+            cycle(&mut heap, &vec![a; p]),
+            cycle(&mut heap, &vec![a; q]),
+            4 * (p + q) + PRECHECK_STEPS,
+        ),
+    ];
+    for (index, (x, y, budget)) in cases.into_iter().enumerate() {
+        let before = heap.equal_steps.get();
+        assert!(equal(&heap, x, y), "case {index}");
+        let steps = heap.equal_steps.get() - before;
+        assert!(steps <= budget, "case {index}: {steps} > {budget}");
+    }
+}

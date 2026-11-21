@@ -9,9 +9,11 @@
 #![deny(rustdoc::broken_intra_doc_links)]
 #![deny(rustdoc::private_intra_doc_links)]
 
+mod booleans;
 mod builtin;
 mod code;
 mod compiler;
+mod equivalence;
 mod error;
 mod features;
 mod flonum;
@@ -19,11 +21,14 @@ mod fold;
 mod globals;
 mod heap;
 mod interpreter;
+mod lists;
 mod numbers;
 mod owner;
 mod printer;
 mod reader;
+mod strings;
 mod symbol;
+mod symbols;
 #[cfg(test)]
 mod testing;
 #[cfg(test)]

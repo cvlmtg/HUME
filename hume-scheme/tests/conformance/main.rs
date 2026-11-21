@@ -253,7 +253,6 @@ fn section_5() {
 }
 
 #[test]
-#[ignore = "needs step 7"]
 fn section_6_1() {
     run_section("6.1", include_str!("../r7rs/6.1.scm"), SKIPS);
 }
@@ -264,19 +263,16 @@ fn section_6_2() {
 }
 
 #[test]
-#[ignore = "needs step 7"]
 fn section_6_3() {
     run_section("6.3", include_str!("../r7rs/6.3.scm"), SKIPS);
 }
 
 #[test]
-#[ignore = "needs step 7"]
 fn section_6_4() {
     run_section("6.4", include_str!("../r7rs/6.4.scm"), SKIPS);
 }
 
 #[test]
-#[ignore = "needs step 7"]
 fn section_6_5() {
     run_section("6.5", include_str!("../r7rs/6.5.scm"), SKIPS);
 }

@@ -37,6 +37,30 @@ pub enum Value {
     Closure(ClosureHandle),
 }
 
+/// A value that is a procedure, by the kind of object it is.
+#[derive(Clone, Copy)]
+pub(crate) enum Procedure {
+    Native(NativeHandle),
+    Closure(ClosureHandle),
+}
+
+impl Value {
+    /// The procedure `self` is, or `None` when it is no procedure.
+    pub(crate) fn procedure(self) -> Option<Procedure> {
+        match self {
+            Value::Native(native) => Some(Procedure::Native(native)),
+            Value::Closure(closure) => Some(Procedure::Closure(closure)),
+            _ => None,
+        }
+    }
+
+    /// Whether `self` counts as true in a test. §6.3: "Of all the Scheme
+    /// values, only #f counts as false in conditional expressions."
+    pub(crate) fn is_true(self) -> bool {
+        !matches!(self, Value::Bool(false))
+    }
+}
+
 /// A value's identity under `eqv?`: two values are `eqv?` when their keys
 /// are equal. R7RS §6.1: `eqv?` is true when both are "#t or both #f", "the
 /// same symbol", "exact numbers and are numerically equal", inexact numbers
@@ -77,6 +101,11 @@ impl EqvKey {
             Value::Closure(closure) => Self::Object(closure.into()),
         }
     }
+}
+
+/// Whether `a` and `b` are `eqv?`.
+pub(crate) fn eqv(a: Value, b: Value) -> bool {
+    EqvKey::of(a) == EqvKey::of(b)
 }
 
 #[cfg(test)]

@@ -3,8 +3,8 @@ use crate::interpreter::Interpreter;
 use crate::printer::PrintMode;
 use crate::symbol::SymbolTable;
 use crate::testing::{
-    SOURCE_NAME, add1, as_pair, assert_values, at, compile_source, eval, eval_error, list_natives,
-    nth, printed, read_sole, span_of,
+    SOURCE_NAME, add1, as_pair, assert_values, at, compile_source, eval, eval_error, nth, printed,
+    read_sole, span_of, vector_natives,
 };
 
 /// The plain symbol of each element `stx`'s spine walk yields. Panics on an
@@ -469,7 +469,6 @@ fn define_syntax_works_at_the_top_level() {
 #[test]
 fn define_syntax_works_in_bodies() {
     let mut interpreter = Interpreter::new();
-    list_natives(&mut interpreter);
     assert_values(
         &mut interpreter,
         &[
@@ -527,7 +526,6 @@ fn define_syntax_works_in_bodies() {
 #[test]
 fn let_syntax_and_letrec_syntax_scope_their_keywords() {
     let mut interpreter = Interpreter::new();
-    list_natives(&mut interpreter);
     eval(
         &mut interpreter,
         "(define-syntax m (syntax-rules () ((_) 'outer)))",
@@ -721,7 +719,7 @@ const PATTERN_MACROS: &str = "
 #[test]
 fn syntax_rules_follow_the_pattern_language() {
     let mut interpreter = Interpreter::new();
-    list_natives(&mut interpreter);
+    vector_natives(&mut interpreter);
     for definition in BE_LIKE_BEGIN {
         eval(&mut interpreter, definition);
     }

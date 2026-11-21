@@ -1,6 +1,9 @@
 use crate::interpreter::Interpreter;
 use crate::printer::PrintMode;
-use crate::testing::{assert_values, datum_text, eval, eval_error, irritant_texts, printed};
+use crate::testing::{
+    assert_allocation_independent_of_count, assert_values, datum_text, eval, eval_error,
+    irritant_texts, printed,
+};
 use crate::value::Value;
 
 /// The procedures every interpreter binds.
@@ -1293,26 +1296,6 @@ fn string_to_number_shares_the_reader() {
     );
 }
 
-/// The growth of each heap arena's live objects while `source` runs.
-fn live_growth(interpreter: &mut Interpreter, source: &str) -> [usize; 7] {
-    let census = |interpreter: &Interpreter| {
-        let census = interpreter.heap().census();
-        [
-            census.pairs.live,
-            census.vectors.live,
-            census.strings.live,
-            census.bytevectors.live,
-            census.natives.live,
-            census.closures.live,
-            census.boxes.live,
-        ]
-    };
-    let before = census(interpreter);
-    eval(interpreter, source);
-    let after = census(interpreter);
-    std::array::from_fn(|arena| after[arena] - before[arena])
-}
-
 #[test]
 fn numeric_procedures_allocate_nothing() {
     for call in [
@@ -1390,14 +1373,6 @@ fn numeric_procedures_allocate_nothing() {
         "(sqrt -4)",
     ] {
         let mut interpreter = Interpreter::new();
-        let mut growth = |count: usize| {
-            live_growth(
-                &mut interpreter,
-                &format!("(do ((i 0 (+ i 1))) ((= i {count})) {call})"),
-            )
-        };
-        let few = growth(10);
-        let many = growth(1000);
-        assert_eq!(many, few, "{call}");
+        assert_allocation_independent_of_count(&mut interpreter, call);
     }
 }

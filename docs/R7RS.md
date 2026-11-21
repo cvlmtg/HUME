@@ -79,15 +79,24 @@ fixnum fast path for arithmetic. At `Interpreter::eval`'s top level a global can
 rebound, as a REPL permits (§5.2), so the opcode checks that its operator is still
 the builtin and otherwise makes the ordinary call. A name shadowed by a local
 binding stays an ordinary call. The two-operand calls of `+`, `-`, `*`, `=`, `<`,
-`>`, `<=` and `>=` run inline; any other operand count is an ordinary call.
+`>`, `<=`, `>=`, `cons` and `eq?` and the one-operand calls of `car`, `cdr`,
+`null?`, `pair?` and `not` run inline; any other operand count is an ordinary call.
 
 **Top level.** `Interpreter::eval` evaluates as a REPL does (§5.7). Its
 environment starts with the core syntax and the builtin procedures bound and takes
 no import, so it is no program (§5.1). The builtin procedures are the numeric
 procedures of `(scheme base)` and `(scheme inexact)` but `floor/`, `truncate/` and
-`exact-integer-sqrt`. A top-level
-`define` of a keyword binds it to a new location (§5.3.1). §5.2 permits that in
-a REPL and makes it an error in a program or a library.
+`exact-integer-sqrt`, the pair, list, symbol, boolean and equivalence procedures
+of `(scheme base)`, the `(scheme cxr)` procedures, and `apply`, `map` and
+`for-each`. A top-level `define` of a keyword binds it to a new location
+(§5.3.1). §5.2 permits that in a REPL and makes it an error in a program or a
+library.
+
+**Literal constants.** The data of a `quote` and of a self-evaluating literal are
+immutable (§3.4). Compiling a form marks every pair, vector, string and bytevector
+reachable from its constants. The mark is a flag of the object's heap slot and
+costs no memory. `set-car!`, `set-cdr!` and `list-set!` raise on a marked pair,
+and the string, vector and bytevector mutators of later steps check the same flag.
 
 **No nested VM runs.** `apply`, `call/cc`, `call-with-values`, `dynamic-wind`,
 `with-exception-handler`, `force`, `eval` and `load` are call protocols of the VM.
@@ -173,9 +182,10 @@ own.
 6. [x] **Numbers.** Every numeric procedure of `(scheme base)` and `(scheme inexact)`
    but `floor/`, `truncate/` and `exact-integer-sqrt`, exactness, overflow errors,
    `number->string` and `string->number` with a radix, and the opcode fast paths.
-7. [ ] **Lists, symbols, equivalence.** Pairs and lists, `(scheme cxr)`, symbols,
-   `eq?`, `eqv?`, and `equal?`, which terminates on circular data. `apply`, and
-   `map`, `for-each` and the other list procedures that call back.
+7. [x] **Lists, symbols, equivalence.** Pairs and lists, `(scheme cxr)`, symbols,
+   the booleans' `not`, `boolean?` and `boolean=?`, `eq?`, `eqv?`, and `equal?`,
+   which terminates on circular data. `apply`, and `map`, `for-each` and the other
+   list procedures that call back.
 8. [ ] **Characters and strings.** `(scheme char)` and the string procedures. Case
    mapping uses the Unicode tables in `std`. Folding reuses the crate's fold table
    from step 2.
