@@ -3,17 +3,16 @@
 
 use std::rc::Rc;
 
-use crate::builtin::{Body, TABLES};
-use crate::code::{Arity, InlineOp};
+use crate::builtin;
+use crate::code::Arity;
 use crate::compiler::{IncludeResolver, compile};
 use crate::error::Error;
 use crate::globals::Globals;
 use crate::heap::{Heap, NativeFn, Rooted};
-use crate::lists;
 use crate::reader::Reader;
 use crate::symbol::{Symbol, SymbolTable};
 use crate::value::Value;
-use crate::vm::{DEFAULT_LIMIT, Vm};
+use crate::vm::{DEFAULT_LIMIT, OVERFLOW_HEADROOM, Vm};
 
 /// A Scheme interpreter.
 ///
@@ -33,6 +32,11 @@ impl Interpreter {
     /// [`Interpreter::set_recursion_limit`] sets another limit.
     pub const DEFAULT_RECURSION_LIMIT: usize = DEFAULT_LIMIT;
 
+    /// How many frames past the recursion limit
+    /// [`Interpreter::set_recursion_limit`] allows a raise, an escape or the
+    /// leaving of `dynamic-wind`s that starts next to the limit.
+    pub const RECURSION_HEADROOM: usize = OVERFLOW_HEADROOM;
+
     /// An interpreter whose global environment binds the builtin
     /// procedures.
     pub fn new() -> Self {
@@ -43,27 +47,11 @@ impl Interpreter {
             vm: Vm::default(),
             include_resolver: None,
         };
-        for builtin in TABLES.iter().copied().flatten() {
-            let (name, arity, body) = builtin.parts();
-            match body {
-                Body::Native(function) => interpreter.bind_native(name, arity, None, function),
-                Body::Inline(op) => {
-                    interpreter.bind_native(name, arity, Some(op), move |heap, _, arguments| {
-                        op.call(heap, arguments)
-                    })
-                }
-                Body::Cxr => {
-                    interpreter.bind_native(name, arity, None, move |heap, _, arguments| {
-                        lists::compose(heap, name, arguments[0])
-                    })
-                }
-                Body::Protocol(protocol) => {
-                    let name = interpreter.symbols.intern(name);
-                    let native = interpreter.heap.alloc_protocol(name, arity, protocol);
-                    interpreter.bind(name, Value::Native(native));
-                }
-            }
-        }
+        builtin::bind_all(
+            &mut interpreter.heap,
+            &mut interpreter.symbols,
+            &mut interpreter.globals,
+        );
         interpreter
     }
 
@@ -115,21 +103,8 @@ impl Interpreter {
     /// A native reaches the heap and the symbol table and nothing that runs
     /// code or collects. An `Err` it returns is raised at the call.
     pub fn define_native(&mut self, name: &str, arity: Arity, function: impl NativeFn) {
-        self.bind_native(name, arity, None, function);
-    }
-
-    /// Binds the global `name` to a native procedure that accepts `arity`
-    /// argument counts and runs `function`, the builtin of `inline_op` when
-    /// that is set.
-    fn bind_native(
-        &mut self,
-        name: &str,
-        arity: Arity,
-        inline_op: Option<InlineOp>,
-        function: impl NativeFn,
-    ) {
         let name = self.symbols.intern(name);
-        let native = self.heap.alloc_native(name, arity, inline_op, function);
+        let native = self.heap.alloc_native(name, arity, None, function);
         self.bind(name, Value::Native(native));
     }
 
@@ -142,11 +117,22 @@ impl Interpreter {
     /// Sets how many frames can be active at once; the default is
     /// [`Interpreter::DEFAULT_RECURSION_LIMIT`].
     /// The form being evaluated takes one, and so does each call to a
-    /// procedure written in Scheme, or to a builtin that calls a procedure
-    /// for each element of a list, such as `map`, until it returns. A call
-    /// in a tail context takes its caller's frame, and a native takes none.
-    /// A form or a call that would need a frame past the limit raises
-    /// `recursion limit exceeded`.
+    /// procedure written in Scheme, or to a builtin that calls procedures
+    /// back, such as `map`, `call-with-values` or `with-exception-handler`,
+    /// until it returns, each raise while it calls a handler, each call of
+    /// an escape procedure while it calls the after thunks of the
+    /// `dynamic-wind`s it leaves, and an error no handler takes while it
+    /// calls those of the `dynamic-wind`s still active. A call in a tail
+    /// context takes its caller's frame, and a native takes none. A form or
+    /// a call that would need a frame past the limit raises `recursion
+    /// limit exceeded`, which a handler can catch. A raise, a call of an
+    /// escape procedure, or the leaving of `dynamic-wind`s for an error no
+    /// handler takes, that starts in the last two frames under the limit,
+    /// that error's raise included, has up to
+    /// [`Interpreter::RECURSION_HEADROOM`] frames past the limit until it is
+    /// over, for itself and the handlers and after thunks it calls. A call
+    /// that would need a frame past those raises the same error, and a raise
+    /// past them ends the evaluation and calls no handler.
     pub fn set_recursion_limit(&mut self, limit: usize) {
         self.vm.set_limit(limit);
     }

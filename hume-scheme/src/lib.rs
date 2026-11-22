@@ -16,6 +16,7 @@ mod case;
 mod chars;
 mod code;
 mod compiler;
+mod control;
 mod equivalence;
 mod error;
 mod features;
@@ -43,8 +44,9 @@ mod vm;
 pub use code::Arity;
 pub use error::{Error, Location};
 pub use heap::{
-    BytevectorHandle, ClosureHandle, Heap, IndexOutOfRange, NativeFn, NativeHandle, PairHandle,
-    RecordHandle, RecordTypeHandle, Rooted, StringChars, StringHandle, StringText, VectorHandle,
+    BytevectorHandle, ClosureHandle, ErrorObjectHandle, Heap, IndexOutOfRange, NativeFn,
+    NativeHandle, PairHandle, PromiseHandle, RecordHandle, RecordTypeHandle, Rooted, StringChars,
+    StringHandle, StringText, VectorHandle,
 };
 pub use interpreter::Interpreter;
 pub use printer::{PrintMode, print};

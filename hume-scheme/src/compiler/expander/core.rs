@@ -34,10 +34,17 @@ pub(super) enum Core {
     Include,
     IncludeCi,
     DefineRecordType,
+    DefineValues,
+    LetValues,
+    LetStarValues,
+    Parameterize,
+    Guard,
+    Delay,
+    DelayForce,
 }
 
 /// Each core form, with the keyword that names it.
-const KEYWORDS: [(Core, Symbol); 28] = [
+const KEYWORDS: [(Core, Symbol); 35] = [
     (Core::Quote, Symbol::QUOTE),
     (Core::If, Symbol::IF),
     (Core::Define, Symbol::DEFINE),
@@ -66,6 +73,13 @@ const KEYWORDS: [(Core, Symbol); 28] = [
     (Core::Include, Symbol::INCLUDE),
     (Core::IncludeCi, Symbol::INCLUDE_CI),
     (Core::DefineRecordType, Symbol::DEFINE_RECORD_TYPE),
+    (Core::DefineValues, Symbol::DEFINE_VALUES),
+    (Core::LetValues, Symbol::LET_VALUES),
+    (Core::LetStarValues, Symbol::LET_STAR_VALUES),
+    (Core::Parameterize, Symbol::PARAMETERIZE),
+    (Core::Guard, Symbol::GUARD),
+    (Core::Delay, Symbol::DELAY),
+    (Core::DelayForce, Symbol::DELAY_FORCE),
 ];
 
 /// The core form each predefined symbol names, by its index.

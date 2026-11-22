@@ -3,11 +3,14 @@
 //!
 //! A section file is read form by form. Each form is evaluated on its own,
 //! through an interpreter that has `test`, `test-begin` and `test-end` as
-//! natives. `test` compares its last two arguments and notes a mismatch; a
-//! form that raises an error is a failure too. A form listed in [`SKIPS`] is
-//! not evaluated, and an entry that matches no form fails the run. A form the
-//! reader rejects cannot be named by its datum, so [`UNREADABLE`] names it by
-//! its source text, which the run cuts out before reading.
+//! natives and `test-values` and `test-error` as macros. `test` compares its
+//! last two arguments and notes a mismatch, `test-values` is `test` on the
+//! lists of the values of its two expressions, and `test-error` notes a
+//! mismatch when its expression returns instead of raising; a form that
+//! raises an error is a failure too. A form listed in [`SKIPS`] is not
+//! evaluated, and an entry that matches no form fails the run. A form the
+//! reader rejects cannot be named by its datum, so [`UNREADABLE`] names it
+//! by its source text, which the run cuts out before reading.
 
 mod skips;
 
@@ -103,10 +106,10 @@ fn written(heap: &Heap, symbols: &SymbolTable, value: Value) -> String {
 }
 
 /// Defines `test` (`(test expected actual)` or `(test name expected
-/// actual)`), `test-begin` and `test-end`. Each mismatch `test` finds goes
-/// into `mismatches` as text, since a value kept across a later evaluation
-/// could be freed by it.
-fn define_test_natives(interpreter: &mut Interpreter, mismatches: &Rc<RefCell<Vec<Mismatch>>>) {
+/// actual)`), `test-begin`, `test-end`, `test-values` and `test-error`.
+/// Each mismatch `test` finds goes into `mismatches` as text, since a value
+/// kept across a later evaluation could be freed by it.
+fn define_test_forms(interpreter: &mut Interpreter, mismatches: &Rc<RefCell<Vec<Mismatch>>>) {
     let mismatches = Rc::clone(mismatches);
     interpreter.define_native(
         "test",
@@ -127,7 +130,31 @@ fn define_test_natives(interpreter: &mut Interpreter, mismatches: &Rc<RefCell<Ve
     for name in ["test-begin", "test-end"] {
         interpreter.define_native(name, Arity::AtLeast(0), |_, _, _| Ok(Value::Unspecified));
     }
+    for source in [TEST_VALUES, TEST_ERROR] {
+        interpreter
+            .eval("harness", source)
+            .unwrap_or_else(|error| panic!("{source} does not evaluate: {error:?}"));
+    }
 }
+
+/// `(test-values expected actual)`: `test` on the list of the values of each.
+const TEST_VALUES: &str = "(define-syntax test-values \
+   (syntax-rules () \
+     ((_ expected actual) \
+      (test (call-with-values (lambda () expected) list) \
+            (call-with-values (lambda () actual) list)))))";
+
+/// `(test-error expression)`: `test` of `#t` on whether `expression`
+/// raises, which a handler that escapes with `#t` tells.
+const TEST_ERROR: &str = "(define-syntax test-error \
+   (syntax-rules () \
+     ((_ expression) \
+      (test #t \
+            (call/cc \
+              (lambda (k) \
+                (with-exception-handler \
+                  (lambda (x) (k #t)) \
+                  (lambda () expression #f))))))))";
 
 /// Evaluates every form of `source` that `skips` does not name, and returns
 /// one line per failure and per skip entry of section `name` that matched no
@@ -156,7 +183,7 @@ fn section_failures(
     let source = source.as_str();
     let mismatches = Rc::new(RefCell::new(Vec::new()));
     let mut interpreter = Interpreter::new();
-    define_test_natives(&mut interpreter, &mismatches);
+    define_test_forms(&mut interpreter, &mismatches);
 
     let mut heap = Heap::default();
     let mut symbols = SymbolTable::default();
@@ -299,13 +326,11 @@ fn section_6_9() {
 }
 
 #[test]
-#[ignore = "needs step 10"]
 fn section_6_10() {
     run_section("6.10", include_str!("../r7rs/6.10.scm"), SKIPS);
 }
 
 #[test]
-#[ignore = "needs step 10"]
 fn section_6_11() {
     run_section("6.11", include_str!("../r7rs/6.11.scm"), SKIPS);
 }
@@ -415,6 +440,30 @@ fn errors_and_mismatches_are_reported_with_their_form() {
         failures[1].starts_with("(no-such-variable)")
             && failures[1].contains("unbound variable no-such-variable"),
         "{failures:?}"
+    );
+}
+
+#[test]
+fn test_values_compares_the_value_lists() {
+    let same = section_failures("t", "(test-values (values 1 2) (values 1 2))", &[], &[]);
+    assert!(same.is_empty(), "{same:?}");
+    let swapped = section_failures("t", "(test-values (values 1 2) (values 2 1))", &[], &[]);
+    assert_eq!(swapped.len(), 1, "{swapped:?}");
+    assert!(
+        swapped[0].contains("expected: (1 2)") && swapped[0].contains("actual:   (2 1)"),
+        "{swapped:?}"
+    );
+}
+
+#[test]
+fn test_error_passes_when_its_expression_raises() {
+    let raised = section_failures("t", "(test-error (car 1))", &[], &[]);
+    assert!(raised.is_empty(), "{raised:?}");
+    let returned = section_failures("t", "(test-error 1)", &[], &[]);
+    assert_eq!(returned.len(), 1, "{returned:?}");
+    assert!(
+        returned[0].contains("expected: #t") && returned[0].contains("actual:   #f"),
+        "{returned:?}"
     );
 }
 

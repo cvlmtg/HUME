@@ -171,21 +171,21 @@ impl Vm {
 
     /// Runs one round of the running frame, a loop frame laid out as
     /// `layout`: takes the value of the call the last round made, then ends
-    /// the frame when that value or a list, string or vector ends the loop, or calls
-    /// the procedure with the next element of each. Returns whether the
-    /// frame ended and was the last one. §6.10: `map` and `for-each` stop
-    /// "when the shortest list runs out", and "it is an error if all of
-    /// them are circular"; `string-map` and `string-for-each` stop "when the
-    /// shortest string runs out", and `string-map` raises when a call
-    /// returns no character; `vector-map` and `vector-for-each` stop "when
-    /// the shortest vector runs out". §6.4: `member` and `assoc` return the
-    /// first sublist or entry for which `compare` returns true.
+    /// the frame when that value or a list, string or vector ends the loop,
+    /// or calls the procedure with the next element of each. §6.10: `map`
+    /// and `for-each` stop "when the shortest list runs out", and "it is an
+    /// error if all of them are circular"; `string-map` and
+    /// `string-for-each` stop "when the shortest string runs out", and
+    /// `string-map` raises when a call returns no character; `vector-map`
+    /// and `vector-for-each` stop "when the shortest vector runs out". §6.4:
+    /// `member` and `assoc` return the first sublist or entry for which
+    /// `compare` returns true.
     pub(super) fn round(
         &mut self,
         heap: &mut Heap,
         symbols: &mut SymbolTable,
         layout: Layout,
-    ) -> Result<bool, Error> {
+    ) -> Result<(), Error> {
         if self.stack.len() > layout.end() {
             let value = pop(&mut self.stack).get(heap);
             match layout.kind {
@@ -199,7 +199,8 @@ impl Vm {
                     if value.is_true() {
                         let [found] = self.values(heap, layout.kept());
                         self.stack.push(Variable::Value(found));
-                        return Ok(self.end_frame(heap));
+                        self.end_frame(heap);
+                        return Ok(());
                     }
                 }
                 Loop::Indexed(Sequence::String, IndexedLoop::Map) => {
@@ -226,11 +227,11 @@ impl Vm {
         if !called {
             let value = self.exhausted(heap, &layout);
             self.stack.push(Variable::Value(value));
-            return Ok(self.end_frame(heap));
+            self.end_frame(heap);
+            return Ok(());
         }
         let argc = self.stack.len() - callee - 1;
-        self.apply(heap, symbols, argc)?;
-        Ok(false)
+        self.apply(heap, symbols, argc)
     }
 
     /// Pushes the arguments of a list loop's next call after its procedure:
@@ -357,7 +358,7 @@ impl Vm {
     }
 
     /// The `N` values of the stack from index `at`.
-    fn values<const N: usize>(&self, heap: &Heap, at: usize) -> [Value; N] {
+    pub(super) fn values<const N: usize>(&self, heap: &Heap, at: usize) -> [Value; N] {
         std::array::from_fn(|offset| self.stack[at + offset].get(heap))
     }
 

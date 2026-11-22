@@ -3,9 +3,10 @@ use rustc_hash::FxHashSet;
 use super::*;
 use crate::heap::{Heap, HeapRef};
 use crate::interpreter::Interpreter;
+use crate::lists;
 use crate::symbol::{Symbol, SymbolTable};
 use crate::testing::{
-    MILLION, as_pair, car_chain, eval, list, printed, read_sole, singleton, vector_chain,
+    MILLION, as_pair, car_chain, caught, eval, printed, read_sole, singleton, vector_chain,
 };
 
 const MODES: [PrintMode; 4] = [
@@ -113,6 +114,18 @@ fn same_datum(heap: &Heap, original: Value, read: Value) -> Correspondence {
                 };
                 assert_eq!(a, b);
             }
+            Value::ErrorObject(a) => {
+                let Value::ErrorObject(b) = read else {
+                    mismatch(original, read)
+                };
+                assert_eq!(a, b);
+            }
+            Value::Promise(a) => {
+                let Value::Promise(b) = read else {
+                    mismatch(original, read)
+                };
+                assert_eq!(a, b);
+            }
             Value::Pair(a) => {
                 let Value::Pair(b) = read else {
                     mismatch(original, read)
@@ -178,20 +191,20 @@ fn crossed_pair(heap: &mut Heap) -> Value {
     let x = singleton(heap, Value::EmptyList);
     let y = singleton(heap, Value::Pair(x));
     heap.set_car(x, Value::Pair(y));
-    list(heap, &[Value::Pair(x), Value::Pair(y)])
+    lists::from_slice(heap, &[Value::Pair(x), Value::Pair(y)])
 }
 
 /// `((1) (1) "s" "s")` with one `(1)` and one string.
 fn shared_list_and_string(heap: &mut Heap) -> Value {
     let shared = Value::Pair(singleton(heap, Value::Fixnum(1)));
     let text = string(heap, "s");
-    list(heap, &[shared, shared, text, text])
+    lists::from_slice(heap, &[shared, shared, text, text])
 }
 
 /// `((1) (1))` with one `(1)`.
 fn shared_list(heap: &mut Heap) -> Value {
     let shared = Value::Pair(singleton(heap, Value::Fixnum(1)));
-    list(heap, &[shared, shared])
+    lists::from_slice(heap, &[shared, shared])
 }
 
 #[test]
@@ -206,7 +219,7 @@ fn write_labels_cycles() {
         .expect("index 0 is in range");
 
     let names = ["a", "b", "c"].map(|name| symbol(&mut symbols, name));
-    let three = list(&mut heap, &names);
+    let three = lists::from_slice(&mut heap, &names);
     let last = as_pair(heap.cdr(as_pair(heap.cdr(as_pair(three)))));
     heap.set_cdr(last, three);
 
@@ -258,10 +271,10 @@ fn write_repeats_shared_acyclic_structure() {
     let mut heap = Heap::default();
     let symbols = SymbolTable::default();
     let value = shared_list(&mut heap);
-    let two = list(&mut heap, &[Value::Fixnum(1), Value::Fixnum(2)]);
-    let shared_two = list(&mut heap, &[two, two]);
+    let two = lists::from_slice(&mut heap, &[Value::Fixnum(1), Value::Fixnum(2)]);
+    let shared_two = lists::from_slice(&mut heap, &[two, two]);
     let with_tail = Value::Pair(heap.alloc_pair(Value::Fixnum(0), two));
-    let shared_tail = list(&mut heap, &[with_tail, two]);
+    let shared_tail = lists::from_slice(&mut heap, &[with_tail, two]);
 
     let lines = [value, shared_two, shared_tail]
         .map(|value| printed(&heap, &symbols, value, PrintMode::Write));
@@ -277,7 +290,7 @@ fn write_references_a_cycle_after_its_label() {
     let mut heap = Heap::default();
     let mut symbols = SymbolTable::default();
     let cycle = one_pair_cycle(&mut heap);
-    let value = list(&mut heap, &[cycle, cycle]);
+    let value = lists::from_slice(&mut heap, &[cycle, cycle]);
 
     let text = printed(&heap, &symbols, value, PrintMode::Write);
     insta::assert_snapshot!(text, @"(#0=(1 . #0#) #0#)");
@@ -296,8 +309,8 @@ fn display_prints_text_raw() {
     let text = string(&mut heap, "a b");
     let names = ["abc", "odd sym", "λ"].map(|name| symbol(&mut symbols, name));
     let x = symbol(&mut symbols, "x");
-    let quoted = list(&mut heap, &[Value::Symbol(Symbol::QUOTE), x]);
-    let value = list(
+    let quoted = lists::from_slice(&mut heap, &[Value::Symbol(Symbol::QUOTE), x]);
+    let value = lists::from_slice(
         &mut heap,
         &[
             text,
@@ -327,11 +340,11 @@ fn write_shared_labels_repeated_pairs_and_vectors() {
     let list_and_string = shared_list_and_string(&mut heap);
 
     let vector = Value::Vector(heap.alloc_vector(vec![Value::Fixnum(1)]));
-    let shared_vector = list(&mut heap, &[vector, vector]);
+    let shared_vector = lists::from_slice(&mut heap, &[vector, vector]);
 
     let a = Value::Pair(singleton(&mut heap, Value::Fixnum(1)));
     let b = Value::Pair(singleton(&mut heap, Value::Fixnum(2)));
-    let abba = list(&mut heap, &[a, b, b, a]);
+    let abba = lists::from_slice(&mut heap, &[a, b, b, a]);
 
     let crossed = crossed_pair(&mut heap);
 
@@ -770,7 +783,7 @@ fn layout() {
         Symbol::UNQUOTE,
         Symbol::UNQUOTE_SPLICING,
     ]
-    .map(|head| list(&mut heap, &[Value::Symbol(head), x]));
+    .map(|head| lists::from_slice(&mut heap, &[Value::Symbol(head), x]));
     let mut values = vec![
         Value::EmptyList,
         dotted,
@@ -813,7 +826,7 @@ fn layout() {
 fn write_and_write_shared_read_back() {
     let mut heap = Heap::default();
     let mut symbols = SymbolTable::default();
-    let shared = list(&mut heap, &[Value::Fixnum(7), Value::Fixnum(8)]);
+    let shared = lists::from_slice(&mut heap, &[Value::Fixnum(7), Value::Fixnum(8)]);
     let vector = heap.alloc_vector(vec![Value::EmptyList]);
     let through_vector = heap.alloc_pair(Value::Fixnum(1), Value::Vector(vector));
     heap.vector_set(vector, 0, Value::Pair(through_vector))
@@ -821,7 +834,7 @@ fn write_and_write_shared_read_back() {
     let name = symbol(&mut symbols, "odd sym");
     let text = string(&mut heap, "a \"b\"\n");
     let bytes = Value::Bytevector(heap.alloc_bytevector(vec![1, 2, 3]));
-    let value = list(
+    let value = lists::from_slice(
         &mut heap,
         &[
             Value::Fixnum(-42),
@@ -849,7 +862,7 @@ fn deep_values_print_in_constant_stack() {
     let mut heap = Heap::default();
     let mut symbols = SymbolTable::default();
     let in_car = car_chain(&mut heap, MILLION);
-    let long = list(&mut heap, &vec![Value::Fixnum(0); MILLION]);
+    let long = lists::from_slice(&mut heap, &vec![Value::Fixnum(0); MILLION]);
     let in_vector = vector_chain(&mut heap, MILLION);
 
     for value in [in_car, long, in_vector] {
@@ -883,4 +896,64 @@ fn records_print_with_their_type_name() {
     #<record-type <pare>>
     #<procedure kar>
     ");
+}
+
+#[test]
+fn error_objects_print_their_message() {
+    let mut interpreter = Interpreter::new();
+    let boom = caught(&mut interpreter, "(error \"BOOM!\" 1)");
+    let _boom = interpreter.root(boom);
+    let quoted = caught(&mut interpreter, r#"(error "say \"hi\"")"#);
+    let lines: Vec<String> = [PrintMode::Write, PrintMode::Display]
+        .into_iter()
+        .flat_map(|mode| {
+            [boom, quoted]
+                .map(|value| printed(interpreter.heap(), interpreter.symbols(), value, mode))
+        })
+        .collect();
+    insta::assert_snapshot!(lines.join("\n"), @r#"
+    #<error-object "BOOM!">
+    #<error-object "say \"hi\"">
+    #<error-object "BOOM!">
+    #<error-object "say \"hi\"">
+    "#);
+}
+
+#[test]
+fn a_promise_prints_as_a_promise() {
+    let mut interpreter = Interpreter::new();
+    let promises = eval(&mut interpreter, "(list (delay 1) (make-promise 1))");
+    let lines: Vec<String> = [PrintMode::Write, PrintMode::Display]
+        .map(|mode| printed(interpreter.heap(), interpreter.symbols(), promises, mode))
+        .into();
+    insta::assert_snapshot!(lines.join("\n"), @r"
+    (#<promise> #<promise>)
+    (#<promise> #<promise>)
+    ");
+}
+
+#[test]
+fn a_parameter_prints_without_a_name() {
+    let mut interpreter = Interpreter::new();
+    let parameter = eval(&mut interpreter, "(make-parameter 1)");
+    let text = printed(
+        interpreter.heap(),
+        interpreter.symbols(),
+        parameter,
+        PrintMode::Write,
+    );
+    insta::assert_snapshot!(text, @"#<procedure>");
+}
+
+#[test]
+fn an_escape_procedure_prints_without_a_name() {
+    let mut interpreter = Interpreter::new();
+    let escape = eval(&mut interpreter, "(call/cc (lambda (k) k))");
+    let text = printed(
+        interpreter.heap(),
+        interpreter.symbols(),
+        escape,
+        PrintMode::Write,
+    );
+    insta::assert_snapshot!(text, @"#<procedure>");
 }

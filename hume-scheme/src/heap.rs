@@ -41,9 +41,10 @@
 //! [`Heap::set_car`], [`Heap::set_cdr`], [`Heap::vector_set`],
 //! [`Heap::vector_fill`], [`Heap::vector_copy`], [`Heap::bytevector_set`],
 //! [`Heap::bytevector_copy`], [`Heap::record_set`], [`Heap::set_box`],
-//! [`Heap::string_write`] and [`Heap::string_push`] are the only writes to a
-//! live object's contents, so a write barrier has one site per kind of
-//! write. [`Heap::string_shrink`] changes only a string's spare capacity.
+//! [`Heap::string_write`], [`Heap::string_push`], [`Heap::set_promise_state`]
+//! and [`Heap::promise_update`] are the only writes to a live object's
+//! contents, so a write barrier has one site per kind of write.
+//! [`Heap::string_shrink`] changes only a string's spare capacity.
 //! None of them checks the immutable flag every slot carries, which
 //! [`Heap::freeze`] sets; [`Heap::check_writable`] does. A handle's number
 //! never leaves this module: public handles compare for identity and cannot
@@ -61,7 +62,7 @@
 use std::cell::RefCell;
 use std::ops::Range;
 use std::rc::Rc;
-use std::{fmt, mem};
+use std::{fmt, iter, mem};
 
 use rustc_hash::FxHashSet;
 
@@ -70,6 +71,7 @@ use crate::error::Error;
 use crate::owner::Owner;
 use crate::symbol::{Symbol, SymbolTable};
 use crate::value::Value;
+use crate::vm::Continuation;
 
 mod text;
 
@@ -132,6 +134,23 @@ pub struct RecordHandle(SlotRef);
 /// handles are equal when they name the same type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RecordTypeHandle(SlotRef);
+
+/// An error object, which `error` or the raise of an error made, in a
+/// [`Heap`]. Two handles are equal when they name the same error object.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ErrorObjectHandle(SlotRef);
+
+/// A promise `delay`, `delay-force` or `make-promise` made, in a [`Heap`].
+/// Two handles are equal when they name the same promise, whether or not
+/// the two share a state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PromiseHandle(SlotRef);
+
+/// The state a promise names, in a [`Heap`]: a promise `force` finishes
+/// takes the state of the promise it forced, so two promises may share one.
+/// No value names a state, so only a promise reaches one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct PromiseStateHandle(SlotRef);
 
 /// A box in a [`Heap`]: the one location of a variable that a closure
 /// captures and code assigns. No value names a box, so only compiled code
@@ -224,25 +243,52 @@ impl<F> NativeFn for F where
 {
 }
 
-/// A native procedure: its name, the argument counts it accepts, and what
-/// a call of it runs.
+/// A native procedure: the argument counts it accepts, and what a call of
+/// it runs.
 pub(crate) struct NativeSlot {
-    pub(crate) name: Symbol,
     pub(crate) arity: Arity,
     pub(crate) code: NativeCode,
 }
 
-/// What a call of a native procedure runs.
+impl NativeSlot {
+    /// The name the procedure prints with, which an escape procedure and a
+    /// parameter object lack.
+    pub(crate) fn name(&self) -> Option<Symbol> {
+        match &self.code {
+            NativeCode::Function { name, .. }
+            | NativeCode::Protocol { name, .. }
+            | NativeCode::Record { name, .. } => Some(*name),
+            NativeCode::Parameter { .. } | NativeCode::Escape(_) => None,
+        }
+    }
+}
+
+/// What a call of a native procedure runs, with the procedure's name where
+/// it has one.
 pub(crate) enum NativeCode {
     /// `function`, the builtin of `inline_op` when that is set.
     Function {
+        name: Symbol,
         function: Rc<dyn NativeFn>,
         inline_op: Option<InlineOp>,
     },
     /// The protocol the VM carries out in place of a function.
-    Protocol(Protocol),
+    Protocol { name: Symbol, protocol: Protocol },
     /// A procedure of a record type, whose type the collector traces.
-    Record(RecordProcedure),
+    Record {
+        name: Symbol,
+        procedure: RecordProcedure,
+    },
+    /// A parameter object: `value` is what a call of it returns where no
+    /// `parameterize` binds it, and `converter`, when it has one, is what a
+    /// `parameterize` passes each value to.
+    Parameter {
+        value: Value,
+        converter: Option<Value>,
+    },
+    /// An escape procedure, which delivers its arguments to the continuation
+    /// it names.
+    Escape(Continuation),
 }
 
 /// A procedure a `define-record-type` evaluation made: its record type and
@@ -284,6 +330,28 @@ impl RecordOp {
 pub(crate) struct RecordSlot {
     pub(crate) record_type: RecordTypeHandle,
     pub(crate) fields: Box<[Value]>,
+}
+
+/// An error object: its message and the list of its irritants.
+pub(crate) struct ErrorObjectSlot {
+    pub(crate) message: StringHandle,
+    pub(crate) irritants: Value,
+}
+
+/// A promise: the state it names.
+pub(crate) struct PromiseSlot {
+    pub(crate) state: PromiseStateHandle,
+}
+
+/// What forcing a promise does or has done.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum PromiseState {
+    /// Forcing calls the thunk and keeps its value.
+    Delay(Value),
+    /// Forcing calls the thunk, whose value is a promise to force in turn.
+    DelayForce(Value),
+    /// The promise's value.
+    Forced(Value),
 }
 
 /// A closure: the code it runs and the variables it captured.
@@ -336,6 +404,9 @@ pub(crate) enum HeapRef {
     Closure(SlotRef),
     Record(SlotRef),
     RecordType(SlotRef),
+    ErrorObject(SlotRef),
+    Promise(SlotRef),
+    PromiseState(SlotRef),
     Box(SlotRef),
 }
 
@@ -351,6 +422,8 @@ impl HeapRef {
             Value::Closure(closure) => Some(closure.into()),
             Value::Record(record) => Some(record.into()),
             Value::RecordType(record_type) => Some(record_type.into()),
+            Value::ErrorObject(error_object) => Some(error_object.into()),
+            Value::Promise(promise) => Some(promise.into()),
             Value::Fixnum(_)
             | Value::Flonum(_)
             | Value::Char(_)
@@ -420,6 +493,24 @@ impl From<RecordTypeHandle> for HeapRef {
     }
 }
 
+impl From<ErrorObjectHandle> for HeapRef {
+    fn from(ErrorObjectHandle(slot): ErrorObjectHandle) -> Self {
+        Self::ErrorObject(slot)
+    }
+}
+
+impl From<PromiseHandle> for HeapRef {
+    fn from(PromiseHandle(slot): PromiseHandle) -> Self {
+        Self::Promise(slot)
+    }
+}
+
+impl From<PromiseStateHandle> for HeapRef {
+    fn from(PromiseStateHandle(slot): PromiseStateHandle) -> Self {
+        Self::PromiseState(slot)
+    }
+}
+
 /// What an arena slot holds, and the bytes it owns beyond the slot.
 trait Object: Sized {
     fn payload_bytes(&self) -> usize {
@@ -455,11 +546,19 @@ impl Object for Box<[u8]> {
 impl Object for NativeSlot {
     fn payload_bytes(&self) -> usize {
         match &self.code {
-            NativeCode::Record(RecordProcedure {
-                op: RecordOp::Construct { arguments, .. },
+            NativeCode::Record {
+                procedure:
+                    RecordProcedure {
+                        op: RecordOp::Construct { arguments, .. },
+                        ..
+                    },
                 ..
-            }) => arguments.len() * mem::size_of::<usize>(),
-            NativeCode::Function { .. } | NativeCode::Protocol(_) | NativeCode::Record(_) => 0,
+            } => arguments.len() * mem::size_of::<usize>(),
+            NativeCode::Function { .. }
+            | NativeCode::Protocol { .. }
+            | NativeCode::Record { .. }
+            | NativeCode::Parameter { .. }
+            | NativeCode::Escape(_) => 0,
         }
     }
 }
@@ -475,6 +574,12 @@ impl Object for RecordSlot {
         self.fields.len() * mem::size_of::<Value>()
     }
 }
+
+impl Object for ErrorObjectSlot {}
+
+impl Object for PromiseSlot {}
+
+impl Object for PromiseState {}
 
 /// A record type's slot is its name.
 impl Object for Symbol {}
@@ -717,6 +822,9 @@ pub struct Heap {
     closures: Arena<ClosureSlot>,
     records: Arena<RecordSlot>,
     record_types: Arena<Symbol>,
+    error_objects: Arena<ErrorObjectSlot>,
+    promises: Arena<PromiseSlot>,
+    promise_states: Arena<PromiseState>,
     boxes: Arena<Option<Value>>,
     roots: Rc<RefCell<RootTable>>,
     /// The bytes of every occupied slot, with the payloads they own. Every
@@ -743,6 +851,9 @@ pub struct Heap {
     /// The live bytes the last collection left.
     #[cfg(test)]
     pub(crate) kept: usize,
+    /// The most live bytes any collection left.
+    #[cfg(test)]
+    pub(crate) kept_peak: usize,
     /// The longest the marking worklist got during the last collection.
     #[cfg(test)]
     mark_peak: usize,
@@ -763,6 +874,9 @@ impl Default for Heap {
             closures: Arena::new(owner),
             records: Arena::new(owner),
             record_types: Arena::new(owner),
+            error_objects: Arena::new(owner),
+            promises: Arena::new(owner),
+            promise_states: Arena::new(owner),
             boxes: Arena::new(owner),
             roots: Rc::default(),
             live_bytes: 0,
@@ -779,6 +893,8 @@ impl Default for Heap {
             freeze_steps: 0,
             #[cfg(test)]
             kept: 0,
+            #[cfg(test)]
+            kept_peak: 0,
             #[cfg(test)]
             mark_peak: 0,
             #[cfg(test)]
@@ -845,6 +961,9 @@ impl Heap {
             HeapRef::Closure(slot) => self.closures.live(slot).immutable,
             HeapRef::Record(slot) => self.records.live(slot).immutable,
             HeapRef::RecordType(slot) => self.record_types.live(slot).immutable,
+            HeapRef::ErrorObject(slot) => self.error_objects.live(slot).immutable,
+            HeapRef::Promise(slot) => self.promises.live(slot).immutable,
+            HeapRef::PromiseState(slot) => self.promise_states.live(slot).immutable,
             HeapRef::Box(slot) => self.boxes.live(slot).immutable,
         }
     }
@@ -886,6 +1005,9 @@ impl Heap {
                 | HeapRef::Closure(_)
                 | HeapRef::Record(_)
                 | HeapRef::RecordType(_)
+                | HeapRef::ErrorObject(_)
+                | HeapRef::Promise(_)
+                | HeapRef::PromiseState(_)
                 | HeapRef::Box(_) => false,
             };
             if entered {
@@ -1089,9 +1211,9 @@ impl Heap {
         NativeHandle(self.natives.alloc(
             &mut self.live_bytes,
             NativeSlot {
-                name,
                 arity,
                 code: NativeCode::Function {
+                    name,
                     function: Rc::new(function),
                     inline_op,
                 },
@@ -1110,9 +1232,8 @@ impl Heap {
         NativeHandle(self.natives.alloc(
             &mut self.live_bytes,
             NativeSlot {
-                name,
                 arity,
-                code: NativeCode::Protocol(protocol),
+                code: NativeCode::Protocol { name, protocol },
             },
         ))
     }
@@ -1127,9 +1248,37 @@ impl Heap {
         NativeHandle(self.natives.alloc(
             &mut self.live_bytes,
             NativeSlot {
-                name,
                 arity: procedure.op.arity(),
-                code: NativeCode::Record(procedure),
+                code: NativeCode::Record { name, procedure },
+            },
+        ))
+    }
+
+    /// Allocates an escape procedure that delivers its arguments, however
+    /// many, to `continuation`.
+    pub(crate) fn alloc_escape(&mut self, continuation: Continuation) -> NativeHandle {
+        NativeHandle(self.natives.alloc(
+            &mut self.live_bytes,
+            NativeSlot {
+                arity: Arity::AtLeast(0),
+                code: NativeCode::Escape(continuation),
+            },
+        ))
+    }
+
+    /// Allocates a parameter object whose value is `value`, and which
+    /// converts the values a `parameterize` binds with `converter`, if it
+    /// has one. A call of it accepts no arguments.
+    pub(crate) fn alloc_parameter(
+        &mut self,
+        value: Value,
+        converter: Option<Value>,
+    ) -> NativeHandle {
+        NativeHandle(self.natives.alloc(
+            &mut self.live_bytes,
+            NativeSlot {
+                arity: Arity::Exactly(0),
+                code: NativeCode::Parameter { value, converter },
             },
         ))
     }
@@ -1145,7 +1294,10 @@ impl Heap {
         match value {
             Value::Native(native) => match self.native(native).code {
                 NativeCode::Function { inline_op, .. } => inline_op,
-                NativeCode::Protocol(_) | NativeCode::Record(_) => None,
+                NativeCode::Protocol { .. }
+                | NativeCode::Record { .. }
+                | NativeCode::Parameter { .. }
+                | NativeCode::Escape(_) => None,
             },
             _ => None,
         }
@@ -1203,6 +1355,57 @@ impl Heap {
             .change(record.0, &mut self.live_bytes, |record| {
                 record.fields[index] = value;
             });
+    }
+
+    /// Allocates an error object whose message is `message` and whose
+    /// irritants are the list `irritants`.
+    pub(crate) fn alloc_error_object(
+        &mut self,
+        message: StringHandle,
+        irritants: Value,
+    ) -> ErrorObjectHandle {
+        ErrorObjectHandle(
+            self.error_objects
+                .alloc(&mut self.live_bytes, ErrorObjectSlot { message, irritants }),
+        )
+    }
+
+    pub(crate) fn error_object(&self, error_object: ErrorObjectHandle) -> &ErrorObjectSlot {
+        self.error_objects.get(error_object.0)
+    }
+
+    /// Allocates a promise in `state`, which no other promise shares.
+    pub(crate) fn alloc_promise(&mut self, state: PromiseState) -> PromiseHandle {
+        let state = PromiseStateHandle(self.promise_states.alloc(&mut self.live_bytes, state));
+        PromiseHandle(
+            self.promises
+                .alloc(&mut self.live_bytes, PromiseSlot { state }),
+        )
+    }
+
+    /// What forcing `promise` does or has done.
+    pub(crate) fn promise_state(&self, promise: PromiseHandle) -> PromiseState {
+        *self
+            .promise_states
+            .get(self.promises.get(promise.0).state.0)
+    }
+
+    /// Puts `promise`, and every promise that shares its state, in `state`.
+    pub(crate) fn set_promise_state(&mut self, promise: PromiseHandle, state: PromiseState) {
+        let handle = self.promises.get(promise.0).state;
+        self.promise_states
+            .change(handle.0, &mut self.live_bytes, |slot| *slot = state);
+    }
+
+    /// Makes `promise` do what `forced` does and `forced` share the state
+    /// of `promise`, so that a later forcing of either is a forcing of both.
+    pub(crate) fn promise_update(&mut self, promise: PromiseHandle, forced: PromiseHandle) {
+        let state = self.promises.get(promise.0).state;
+        let content = self.promise_state(forced);
+        self.promise_states
+            .change(state.0, &mut self.live_bytes, |slot| *slot = content);
+        self.promises
+            .change(forced.0, &mut self.live_bytes, |slot| slot.state = state);
     }
 
     /// Allocates a box holding `value`, unassigned when it is `None`.
@@ -1285,6 +1488,9 @@ impl Heap {
         let mut closure_marks = vec![false; self.closures.slots.len()];
         let mut record_marks = vec![false; self.records.slots.len()];
         let mut record_type_marks = vec![false; self.record_types.slots.len()];
+        let mut error_object_marks = vec![false; self.error_objects.slots.len()];
+        let mut promise_marks = vec![false; self.promises.slots.len()];
+        let mut promise_state_marks = vec![false; self.promise_states.slots.len()];
         let mut box_marks = vec![false; self.boxes.slots.len()];
         while let Some(object) = pending.pop() {
             match object {
@@ -1307,13 +1513,21 @@ impl Heap {
                     self.bytevectors.mark(&mut bytevector_marks, slot);
                 }
                 HeapRef::Native(slot) => {
-                    if let Some(NativeSlot {
-                        code: NativeCode::Record(procedure),
-                        ..
-                    }) = self.natives.mark(&mut native_marks, slot)
-                    {
-                        self.record_types
-                            .mark(&mut record_type_marks, procedure.record_type.0);
+                    if let Some(native) = self.natives.mark(&mut native_marks, slot) {
+                        match &native.code {
+                            NativeCode::Record { procedure, .. } => {
+                                self.record_types
+                                    .mark(&mut record_type_marks, procedure.record_type.0);
+                            }
+                            NativeCode::Parameter { value, converter } => {
+                                pending.extend(
+                                    iter::once(*value).chain(*converter).filter_map(HeapRef::of),
+                                );
+                            }
+                            NativeCode::Function { .. }
+                            | NativeCode::Protocol { .. }
+                            | NativeCode::Escape(_) => {}
+                        }
                     }
                 }
                 HeapRef::Closure(slot) => {
@@ -1338,6 +1552,29 @@ impl Heap {
                 HeapRef::RecordType(slot) => {
                     self.record_types.mark(&mut record_type_marks, slot);
                 }
+                HeapRef::ErrorObject(slot) => {
+                    if let Some(error_object) =
+                        self.error_objects.mark(&mut error_object_marks, slot)
+                    {
+                        pending.push(error_object.message.into());
+                        pending.extend(HeapRef::of(error_object.irritants));
+                    }
+                }
+                HeapRef::Promise(slot) => {
+                    if let Some(promise) = self.promises.mark(&mut promise_marks, slot) {
+                        pending.push(promise.state.into());
+                    }
+                }
+                HeapRef::PromiseState(slot) => {
+                    if let Some(
+                        PromiseState::Delay(value)
+                        | PromiseState::DelayForce(value)
+                        | PromiseState::Forced(value),
+                    ) = self.promise_states.mark(&mut promise_state_marks, slot)
+                    {
+                        pending.extend(HeapRef::of(*value));
+                    }
+                }
                 HeapRef::Box(slot) => {
                     if let Some(&Some(value)) = self.boxes.mark(&mut box_marks, slot) {
                         pending.extend(HeapRef::of(value));
@@ -1359,6 +1596,9 @@ impl Heap {
         self.closures.sweep(&closure_marks, live_bytes);
         self.records.sweep(&record_marks, live_bytes);
         self.record_types.sweep(&record_type_marks, live_bytes);
+        self.error_objects.sweep(&error_object_marks, live_bytes);
+        self.promises.sweep(&promise_marks, live_bytes);
+        self.promise_states.sweep(&promise_state_marks, live_bytes);
         self.boxes.sweep(&box_marks, live_bytes);
 
         self.threshold = self.live_bytes + self.live_bytes.max(COLLECTION_FLOOR);
@@ -1367,6 +1607,7 @@ impl Heap {
             self.units_marked = seen.len();
             self.collections += 1;
             self.kept = self.live_bytes;
+            self.kept_peak = self.kept_peak.max(self.live_bytes);
         }
     }
 }
@@ -1408,6 +1649,9 @@ pub(crate) struct Census {
     pub(crate) closures: Count,
     pub(crate) records: Count,
     pub(crate) record_types: Count,
+    pub(crate) error_objects: Count,
+    pub(crate) promises: Count,
+    pub(crate) promise_states: Count,
     pub(crate) boxes: Count,
 }
 
@@ -1424,6 +1668,9 @@ impl Census {
             closures: self.closures.since(&before.closures),
             records: self.records.since(&before.records),
             record_types: self.record_types.since(&before.record_types),
+            error_objects: self.error_objects.since(&before.error_objects),
+            promises: self.promises.since(&before.promises),
+            promise_states: self.promise_states.since(&before.promise_states),
             boxes: self.boxes.since(&before.boxes),
         }
     }
@@ -1437,6 +1684,9 @@ impl Heap {
     pub(crate) const PAIR_BYTES: usize = mem::size_of::<Slot<PairSlot>>();
     /// The bytes a closure that captured nothing counts for.
     pub(crate) const CLOSURE_BYTES: usize = mem::size_of::<Slot<ClosureSlot>>();
+    /// The bytes a promise counts for, with its state.
+    pub(crate) const PROMISE_BYTES: usize =
+        mem::size_of::<Slot<PromiseSlot>>() + mem::size_of::<Slot<PromiseState>>();
 
     /// Counts every arena and checks the free lists of the arenas and the
     /// root table.
@@ -1452,6 +1702,9 @@ impl Heap {
             closures: count(&self.closures),
             records: count(&self.records),
             record_types: count(&self.record_types),
+            error_objects: count(&self.error_objects),
+            promises: count(&self.promises),
+            promise_states: count(&self.promise_states),
             boxes: count(&self.boxes),
         }
     }

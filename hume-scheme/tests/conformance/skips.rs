@@ -129,163 +129,23 @@ pub const UNREADABLE: &[Unreadable] = &[
 pub const SKIPS: &[Skip] = &[
     Skip {
         section: "4.2",
-        form: "(let*-values (((a b c) (means (quote (8 5 99 1 22))))) (test 27 a) (test 9.728 b) (test 3.6217303822937628 c))",
-        reason: "needs step 10: let*-values, values",
-    },
-    Skip {
-        section: "4.2",
-        form: "(let*-values (((root rem) (exact-integer-sqrt 32))) (test 35 (* root rem)))",
-        reason: "needs step 10: exact-integer-sqrt, let*-values",
-    },
-    Skip {
-        section: "4.2",
-        form: "(test (quote (1073741824 0)) (let*-values (((root rem) (exact-integer-sqrt (expt 2 60)))) (list root rem)))",
-        reason: "needs step 10: exact-integer-sqrt, let*-values",
-    },
-    Skip {
-        section: "4.2",
-        form: "(test (quote (1518500249 3000631951)) (let*-values (((root rem) (exact-integer-sqrt (expt 2 61)))) (list root rem)))",
-        reason: "needs step 10: exact-integer-sqrt, let*-values",
-    },
-    Skip {
-        section: "4.2",
         form: "(test (quote (815238614083298888 443242361398135744)) (let*-values (((root rem) (exact-integer-sqrt (expt 2 119)))) (list root rem)))",
-        reason: "bignums: (expt 2 119); needs step 10: exact-integer-sqrt, let*-values",
+        reason: "bignums: (expt 2 119)",
     },
     Skip {
         section: "4.2",
         form: "(test (quote (1152921504606846976 0)) (let*-values (((root rem) (exact-integer-sqrt (expt 2 120)))) (list root rem)))",
-        reason: "bignums: (expt 2 120); needs step 10: exact-integer-sqrt, let*-values",
+        reason: "bignums: (expt 2 120)",
     },
     Skip {
         section: "4.2",
         form: "(test (quote (1630477228166597776 1772969445592542976)) (let*-values (((root rem) (exact-integer-sqrt (expt 2 121)))) (list root rem)))",
-        reason: "bignums: (expt 2 121); needs step 10: exact-integer-sqrt, let*-values",
+        reason: "bignums: (expt 2 121)",
     },
     Skip {
         section: "4.2",
         form: "(let*-values (((root rem) (exact-integer-sqrt (expt 2 140)))) (test 0 rem) (test (expt 2 140) (square root)))",
-        reason: "bignums: (expt 2 140); needs step 10: exact-integer-sqrt, let*-values",
-    },
-    Skip {
-        section: "4.2",
-        form: "(test (quote (x y x y)) (let ((a (quote a)) (b (quote b)) (x (quote x)) (y (quote y))) (let*-values (((a b) (values x y)) ((x y) (values a b))) (list a b x y))))",
-        reason: "needs step 10: let*-values, values",
-    },
-    Skip {
-        section: "4.2",
-        form: "(test (quote ok) (let-values () (quote ok)))",
-        reason: "needs step 10: let-values",
-    },
-    Skip {
-        section: "4.2",
-        form: "(test 1 (let ((x 1)) (let*-values () (define x 2) #f) x))",
-        reason: "needs step 10: let*-values",
-    },
-    Skip {
-        section: "4.2",
-        form: "(test 3 (force (delay (+ 1 2))))",
-        reason: "needs step 10: delay, force",
-    },
-    Skip {
-        section: "4.2",
-        form: "(test (quote (3 3)) (let ((p (delay (+ 1 2)))) (list (force p) (force p))))",
-        reason: "needs step 10: delay, force",
-    },
-    Skip {
-        section: "4.2",
-        form: "(define integers (letrec ((next (lambda (n) (delay (cons n (next (+ n 1))))))) (next 0)))",
-        reason: "needs step 10: delay",
-    },
-    Skip {
-        section: "4.2",
-        form: "(test 2 (head (tail (tail integers))))",
-        reason: "needs step 10: delay, force",
-    },
-    Skip {
-        section: "4.2",
-        form: "(test 5 (head (tail (tail (stream-filter odd? integers)))))",
-        reason: "needs step 10: delay, delay-force, force",
-    },
-    Skip {
-        section: "4.2",
-        form: "(let () (define x 5) (define count 0) (define p (delay (begin (set! count (+ count 1)) (if (> count x) count (force p))))) (test 6 (force p)) (test 6 (begin (set! x 10) (force p))))",
-        reason: "needs step 10: delay, force",
-    },
-    Skip {
-        section: "4.2",
-        form: "(test #t (promise? (delay (+ 2 2))))",
-        reason: "needs step 10: delay, promise?",
-    },
-    Skip {
-        section: "4.2",
-        form: "(test #t (promise? (make-promise (+ 2 2))))",
-        reason: "needs step 10: make-promise, promise?",
-    },
-    Skip {
-        section: "4.2",
-        form: "(test #t (let ((x (delay (+ 2 2)))) (force x) (promise? x)))",
-        reason: "needs step 10: delay, force, promise?",
-    },
-    Skip {
-        section: "4.2",
-        form: "(test #t (let ((x (make-promise (+ 2 2)))) (force x) (promise? x)))",
-        reason: "needs step 10: force, make-promise, promise?",
-    },
-    Skip {
-        section: "4.2",
-        form: "(test 4 (force (make-promise (+ 2 2))))",
-        reason: "needs step 10: force, make-promise",
-    },
-    Skip {
-        section: "4.2",
-        form: "(test 4 (force (make-promise (make-promise (+ 2 2)))))",
-        reason: "needs step 10: force, make-promise",
-    },
-    Skip {
-        section: "4.2",
-        form: r#"(define radix (make-parameter 10 (lambda (x) (if (and (integer? x) (<= 2 x 16)) x (error "invalid radix")))))"#,
-        reason: "needs step 10: make-parameter",
-    },
-    Skip {
-        section: "4.2",
-        form: r#"(test "12" (f 12))"#,
-        reason: "needs step 10: make-parameter",
-    },
-    Skip {
-        section: "4.2",
-        form: r#"(test "1100" (parameterize ((radix 2)) (f 12)))"#,
-        reason: "needs step 10: make-parameter, parameterize",
-    },
-    Skip {
-        section: "5",
-        form: "(test (quote ok) (let () (define-values () (values)) (quote ok)))",
-        reason: "needs step 10: define-values, values",
-    },
-    Skip {
-        section: "5",
-        form: "(test 1 (let () (define-values (x) (values 1)) x))",
-        reason: "needs step 10: define-values, values",
-    },
-    Skip {
-        section: "5",
-        form: "(test 3 (let () (define-values x (values 1 2)) (apply + x)))",
-        reason: "needs step 10: define-values, values",
-    },
-    Skip {
-        section: "5",
-        form: "(test 3 (let () (define-values (x y) (values 1 2)) (+ x y)))",
-        reason: "needs step 10: define-values, values",
-    },
-    Skip {
-        section: "5",
-        form: "(test 6 (let () (define-values (x y z) (values 1 2 3)) (+ x y z)))",
-        reason: "needs step 10: define-values, values",
-    },
-    Skip {
-        section: "5",
-        form: "(test 10 (let () (define-values (x y . z) (values 1 2 3 4)) (+ x y (car z) (cadr z))))",
-        reason: "needs step 10: define-values, values",
+        reason: "bignums: (expt 2 140)",
     },
     Skip {
         section: "6.2",
@@ -296,51 +156,6 @@ pub const SKIPS: &[Skip] = &[
         section: "6.2",
         form: "(let* ((a (/ 10.0 single-float-epsilon)) (j (exact a))) (test #t (if (and (<= a j) (< j (+ j 1))) (not (<= (+ j 1) a)) #t)))",
         reason: "rationals: (exact a) of a non-integral flonum",
-    },
-    Skip {
-        section: "6.2",
-        form: "(test-values (values 2 1) (floor/ 5 2))",
-        reason: "needs step 10: floor/, test-values, values",
-    },
-    Skip {
-        section: "6.2",
-        form: "(test-values (values -3 1) (floor/ -5 2))",
-        reason: "needs step 10: floor/, test-values, values",
-    },
-    Skip {
-        section: "6.2",
-        form: "(test-values (values -3 -1) (floor/ 5 -2))",
-        reason: "needs step 10: floor/, test-values, values",
-    },
-    Skip {
-        section: "6.2",
-        form: "(test-values (values 2 -1) (floor/ -5 -2))",
-        reason: "needs step 10: floor/, test-values, values",
-    },
-    Skip {
-        section: "6.2",
-        form: "(test-values (values 2 1) (truncate/ 5 2))",
-        reason: "needs step 10: test-values, truncate/, values",
-    },
-    Skip {
-        section: "6.2",
-        form: "(test-values (values -2 -1) (truncate/ -5 2))",
-        reason: "needs step 10: test-values, truncate/, values",
-    },
-    Skip {
-        section: "6.2",
-        form: "(test-values (values -2 1) (truncate/ 5 -2))",
-        reason: "needs step 10: test-values, truncate/, values",
-    },
-    Skip {
-        section: "6.2",
-        form: "(test-values (values 2 -1) (truncate/ -5 -2))",
-        reason: "needs step 10: test-values, truncate/, values",
-    },
-    Skip {
-        section: "6.2",
-        form: "(test-values (values 2.0 -1.0) (truncate/ -5.0 -2))",
-        reason: "needs step 10: test-values, truncate/, values",
     },
     Skip {
         section: "6.2",
@@ -378,18 +193,58 @@ pub const SKIPS: &[Skip] = &[
         reason: "rationals: (exact .3) of a non-integral flonum",
     },
     Skip {
-        section: "6.2",
-        form: "(test (quote (2 0)) (call-with-values (lambda () (exact-integer-sqrt 4)) list))",
-        reason: "needs step 10: call-with-values, exact-integer-sqrt",
+        section: "6.10",
+        form: "(test (quote (connect talk1 disconnect connect talk2 disconnect)) (let ((path (quote ())) (c #f)) (let ((add (lambda (s) (set! path (cons s path))))) (dynamic-wind (lambda () (add (quote connect))) (lambda () (add (call-with-current-continuation (lambda (c0) (set! c c0) (quote talk1))))) (lambda () (add (quote disconnect)))) (if (< (length path) 4) (c (quote talk2)) (reverse path)))))",
+        reason: "re-entrant continuations: c is called after its call/cc returned",
     },
     Skip {
-        section: "6.2",
-        form: "(test (quote (2 1)) (call-with-values (lambda () (exact-integer-sqrt 5)) list))",
-        reason: "needs step 10: call-with-values, exact-integer-sqrt",
+        section: "6.11",
+        form: "(test #f (file-error? (guard (exn (else exn)) (error \"BOOM!\"))))",
+        reason: "needs step 12: file-error?",
     },
     Skip {
-        section: "6.4",
-        form: "(let* ((x (list (quote a) (quote b) (quote c))) (y x)) (test (quote (a b c)) (values y)) (test #t (list? y)) (set-cdr! x 4) (test (quote (a . 4)) (values x)) (test #t (eqv? x y)) (test #f (list? y)) (set-cdr! x x) (test #f (list? x)))",
-        reason: "needs step 10: values",
+        section: "6.11",
+        form: "(test #t (file-error? (guard (exn (else exn)) (open-input-file \" no such file \"))))",
+        reason: "needs step 12: file-error?, open-input-file",
+    },
+    Skip {
+        section: "6.11",
+        form: "(test #f (read-error? (guard (exn (else exn)) (error \"BOOM!\"))))",
+        reason: "needs step 12: read-error?",
+    },
+    Skip {
+        section: "6.11",
+        form: "(test #t (read-error? (guard (exn (else exn)) (read (open-input-string \")\")))))",
+        reason: "needs step 12: read-error?, read, open-input-string",
+    },
+    Skip {
+        section: "6.11",
+        form: "(test #t (read-error? (guard (exn (else exn)) (read (open-input-string \"\\\"\")))))",
+        reason: "needs step 12: read-error?, read, open-input-string",
+    },
+    Skip {
+        section: "6.11",
+        form: "(let* ((out (open-output-string)) (value (with-exception-handler (lambda (con) (cond ((not (list? con)) (raise con)) ((list? con) (display (car con) out)) (else (display \"a warning has been issued\" out))) 42) (lambda () (+ (raise-continuable (list \"should be a number\")) 23))))) (test \"should be a number\" (get-output-string out)) (test 65 value))",
+        reason: "needs step 12: open-output-string, get-output-string",
+    },
+    Skip {
+        section: "6.11",
+        form: "(let* ((out (open-output-string)) (value (test-exception-handler-3 0 out))) (test (quote exception) value) (test \"condition: an-error!\" (get-output-string out)))",
+        reason: "needs step 12: open-output-string, get-output-string",
+    },
+    Skip {
+        section: "6.11",
+        form: "(let* ((out (open-output-string)) (value (test-exception-handler-4 1 out))) (test \"\" (get-output-string out)) (test (quote positive) value))",
+        reason: "needs step 12: open-output-string, get-output-string",
+    },
+    Skip {
+        section: "6.11",
+        form: "(let* ((out (open-output-string)) (value (test-exception-handler-4 -1 out))) (test \"\" (get-output-string out)) (test (quote negative) value))",
+        reason: "needs step 12: open-output-string, get-output-string",
+    },
+    Skip {
+        section: "6.11",
+        form: "(let* ((out (open-output-string)) (value (test-exception-handler-4 0 out))) (test \"reraised 0!\" (get-output-string out)) (test (quote zero) value))",
+        reason: "needs step 12: open-output-string, get-output-string",
     },
 ];

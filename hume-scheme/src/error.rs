@@ -77,13 +77,16 @@ impl Error {
         &self.irritants
     }
 
-    /// One entry per frame that was active and has a location, innermost
-    /// first. A frame of a procedure written in Scheme is at its expression
-    /// in progress. A call of a builtin that calls a procedure for each
-    /// element of a list, such as `map`, has a frame of its own, which is at
-    /// that call when the call was in a tail context and took its caller's
-    /// frame. Otherwise the loop's frame has none: the call is its caller's
-    /// expression in progress, or no expression made it.
+    /// One entry per frame that was active when the raise of the error
+    /// found no handler and that has a location, innermost first. A frame
+    /// of a procedure written in Scheme is at its expression in progress. A
+    /// call of a builtin that calls procedures back, such as `map`,
+    /// `call-with-values` or `raise`, has a frame of its own. When the call
+    /// took its caller's frame, being in a tail context or the last call of
+    /// such a builtin, its frame is where the caller's was: at the call
+    /// itself when the caller is a procedure written in Scheme. Otherwise the
+    /// builtin's frame has none: the call is its caller's expression in
+    /// progress, or no expression made it.
     pub fn backtrace(&self) -> &[Location] {
         &self.backtrace
     }
@@ -288,12 +291,12 @@ impl Error {
         Self::new("no exact representation", [value])
     }
 
-    /// `procedure` was called with `count` arguments it does not accept.
-    pub(crate) fn wrong_number_of_arguments(procedure: Value, count: usize) -> Self {
-        Self::new(
-            "wrong number of arguments",
-            [procedure, Value::count(count)],
-        )
+    /// `count` arguments or values were matched against `matched`, which
+    /// does not take that many: a procedure called with them, or the
+    /// ⟨formals⟩ of a `define-values`, `let-values` or `let*-values` they
+    /// were delivered to, as a datum.
+    pub(crate) fn wrong_number_of_arguments(matched: Value, count: usize) -> Self {
+        Self::new("wrong number of arguments", [matched, Value::count(count)])
     }
 
     /// No clause of the `case-lambda` `procedure` accepts `count`
@@ -303,6 +306,45 @@ impl Error {
             "no matching case-lambda clause",
             [procedure, Value::count(count)],
         )
+    }
+
+    /// `count` values, which is not one, were delivered to a continuation
+    /// that takes one value.
+    pub(crate) fn wrong_number_of_values(count: usize) -> Self {
+        Self::new("wrong number of values", [Value::count(count)])
+    }
+
+    /// An exception handler returned from a `raise` of `object`, which
+    /// the handler was called with.
+    pub(crate) fn handler_returned(object: Value) -> Self {
+        Self::new("exception handler returned", [object])
+    }
+
+    /// The escape procedure `procedure` was called while its continuation is
+    /// inactive: the `call-with-current-continuation` that made it returned,
+    /// or lies in an extent that an escape, a raise on its way to a guard or
+    /// a raise no handler took is leaving.
+    pub(crate) fn inactive_continuation(procedure: Value) -> Self {
+        Self::new("inactive continuation", [procedure])
+    }
+
+    /// No handler took the raise of `object`, which is no error object.
+    pub(crate) fn uncaught(object: Value) -> Self {
+        Self::new("uncaught exception", [object])
+    }
+
+    pub(crate) fn not_an_error_object(value: Value) -> Self {
+        Self::new("not an error object", [value])
+    }
+
+    /// A `delay-force` expression's value, `value`, is no promise.
+    pub(crate) fn not_a_promise(value: Value) -> Self {
+        Self::new("not a promise", [value])
+    }
+
+    /// A `parameterize` binds `value`, which is no parameter object.
+    pub(crate) fn not_a_parameter(value: Value) -> Self {
+        Self::new("not a parameter", [value])
     }
 
     /// A call would make more than `limit` frames active.

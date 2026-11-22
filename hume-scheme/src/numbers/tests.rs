@@ -39,8 +39,10 @@ const PROCEDURES: &[&str] = &[
     "quotient",
     "remainder",
     "modulo",
+    "floor/",
     "floor-quotient",
     "floor-remainder",
+    "truncate/",
     "truncate-quotient",
     "truncate-remainder",
     "gcd",
@@ -53,6 +55,7 @@ const PROCEDURES: &[&str] = &[
     "round",
     "rationalize",
     "expt",
+    "exact-integer-sqrt",
     "number->string",
     "string->number",
     "finite?",
@@ -94,10 +97,6 @@ fn every_numeric_procedure_is_bound() {
         for name in PROCEDURES {
             let value = eval(&mut interpreter, name);
             assert!(matches!(value, Value::Native(_)), "{name}: {value:?}");
-        }
-        for name in ["floor/", "truncate/", "exact-integer-sqrt"] {
-            let error = eval_error(&mut interpreter, name);
-            assert_eq!(error.message(), "unbound variable", "{name}");
         }
     }
 }
@@ -1363,5 +1362,126 @@ fn numeric_procedures_allocate_nothing() {
     ] {
         let mut interpreter = Interpreter::new();
         assert_allocation_independent_of_count(&mut interpreter, call);
+    }
+}
+
+/// The `write` text of the list of the values `call` delivers.
+fn delivered(interpreter: &mut Interpreter, call: &str) -> String {
+    let value = eval(
+        interpreter,
+        &format!("(call-with-values (lambda () {call}) list)"),
+    );
+    printed(
+        interpreter.heap(),
+        interpreter.symbols(),
+        value,
+        PrintMode::Write,
+    )
+}
+
+#[test]
+fn floor_and_truncate_division_deliver_quotient_then_remainder() {
+    let mut interpreter = Interpreter::new();
+    for (call, expected) in [
+        ("(floor/ 5 2)", "(2 1)"),
+        ("(floor/ -5 2)", "(-3 1)"),
+        ("(floor/ 5 -2)", "(-3 -1)"),
+        ("(floor/ -5 -2)", "(2 -1)"),
+        ("(truncate/ 5 2)", "(2 1)"),
+        ("(truncate/ -5 2)", "(-2 -1)"),
+        ("(truncate/ 5 -2)", "(-2 1)"),
+        ("(truncate/ -5 -2)", "(2 -1)"),
+        ("(truncate/ -5.0 2)", "(-2.0 -1.0)"),
+    ] {
+        assert_eq!(
+            delivered(&mut interpreter, call),
+            datum_text(expected),
+            "{call}"
+        );
+    }
+    let operand = |n: i64, inexact: bool| {
+        if inexact {
+            format!("{n}.0")
+        } else {
+            n.to_string()
+        }
+    };
+    for n1 in -7..=7 {
+        for n2 in [-3, -2, -1, 1, 2, 3] {
+            for (inexact1, inexact2) in [(false, false), (true, false), (false, true), (true, true)]
+            {
+                let (a, b) = (operand(n1, inexact1), operand(n2, inexact2));
+                for rounding in ["floor", "truncate"] {
+                    let call = format!("({rounding}/ {a} {b})");
+                    let pair = eval(
+                        &mut interpreter,
+                        &format!(
+                            "(list ({rounding}-quotient {a} {b}) ({rounding}-remainder {a} {b}))"
+                        ),
+                    );
+                    let expected = printed(
+                        interpreter.heap(),
+                        interpreter.symbols(),
+                        pair,
+                        PrintMode::Write,
+                    );
+                    assert_eq!(delivered(&mut interpreter, &call), expected, "{call}");
+                }
+            }
+        }
+    }
+    assert_raises(
+        &mut interpreter,
+        "(floor/ 1 0)",
+        "division by zero",
+        &["1", "0"],
+    );
+    assert_raises(
+        &mut interpreter,
+        "(truncate/ 1 0)",
+        "division by zero",
+        &["1", "0"],
+    );
+    assert_raises(
+        &mut interpreter,
+        "(floor/ 1.5 1)",
+        "not an integer",
+        &["1.5"],
+    );
+    assert_raises(
+        &mut interpreter,
+        "(truncate/ -9223372036854775808 -1)",
+        "exact integer overflow",
+        &["-9223372036854775808", "-1"],
+    );
+}
+
+#[test]
+fn exact_integer_sqrt_delivers_root_and_rest() {
+    let mut interpreter = Interpreter::new();
+    let cases: [(i64, i64, i64); 5] = [
+        (0, 0, 0),
+        (4, 2, 0),
+        (5, 2, 1),
+        (17, 4, 1),
+        (i64::MAX, 3_037_000_499, 5_928_526_806),
+    ];
+    for (k, root, rest) in cases {
+        let (k, root, rest) = (i128::from(k), i128::from(root), i128::from(rest));
+        assert_eq!(k, root * root + rest, "{k}");
+        assert!(k < (root + 1) * (root + 1), "{k}");
+        assert_eq!(
+            delivered(&mut interpreter, &format!("(exact-integer-sqrt {k})")),
+            format!("({root} {rest})"),
+            "{k}"
+        );
+    }
+    for k in ["-1", "4.0", "2.5"] {
+        assert_raises(
+            &mut interpreter,
+            &format!("(exact-integer-sqrt {k})"),
+            "not an exact non-negative integer",
+            &[k],
+        );
     }
 }

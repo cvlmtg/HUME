@@ -13,7 +13,30 @@ use crate::testing::{
     eval, eval_error, fill_to_the_floor, irritant_texts, printed, span_of, written,
 };
 
+mod continuations;
+mod exceptions;
+mod parameters;
+mod promises;
 mod protocols;
+mod values;
+
+/// An interpreter whose native `fill` makes the next safe point collect.
+fn filling_interpreter() -> Interpreter {
+    let mut interpreter = Interpreter::new();
+    interpreter.define_native("fill", Arity::Exactly(0), |heap, _, _| {
+        fill_to_the_floor(heap);
+        Ok(Value::Unspecified)
+    });
+    interpreter
+}
+
+/// The most frames active at once while a fresh interpreter evaluates
+/// `source`, with the value of its last form.
+fn frame_peak(source: &str) -> (usize, String) {
+    let mut interpreter = Interpreter::new();
+    let value = eval(&mut interpreter, source);
+    (interpreter.vm.frame_peak, written(&interpreter, value))
+}
 
 /// The error evaluating `source` raises, after asserting it is `message`
 /// about one irritant whose `write` text is `form`.

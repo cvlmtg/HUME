@@ -281,6 +281,120 @@ fn derived_forms_rewrite_to_core_heads() {
 }
 
 #[test]
+fn multiple_value_forms_check_their_syntax() {
+    let mut interpreter = Interpreter::new();
+    // R7RS §5.3.3: "(define-values ⟨formals⟩ ⟨expression⟩)"; §4.2.2:
+    // "(let-values ⟨mv binding spec⟩ ⟨body⟩)", where "⟨Mv binding spec⟩ has
+    // the form ((⟨formals1⟩ ⟨init1⟩) ...)", and the same of let*-values.
+    for (source, message) in [
+        ("(define-values)", "malformed define-values"),
+        ("(define-values (a) 1 2)", "malformed define-values"),
+        ("(define-values (a 1) 2)", "malformed define-values"),
+        ("(let-values ((a)) 1)", "malformed let-values"),
+        ("(let-values (((a) 1)))", "malformed let-values"),
+        ("(let*-values 1 2)", "malformed let*-values"),
+        (
+            "(if #t (define-values (a) 1))",
+            "definition not allowed here",
+        ),
+    ] {
+        let error = eval_error(&mut interpreter, source);
+        assert_eq!(error.message(), message, "{source}");
+    }
+    // §5.3.3: "It is an error if a variable appears more than once in the
+    // set of ⟨formals⟩." §4.2.2 on let-values: "It is an error for a
+    // variable to appear more than once in the set of ⟨formals⟩"; on
+    // let*-values: "In each ⟨formals⟩, it is an error if any variable
+    // appears more than once."
+    for source in [
+        "(define-values (a a) (values 1 2))",
+        "(let-values (((a) 1) ((a) 2)) a)",
+        "(let*-values (((a a) (values 1 2))) a)",
+    ] {
+        let error = eval_error(&mut interpreter, source);
+        assert_eq!(error.message(), "duplicate variable", "{source}");
+        let variable = printed(
+            interpreter.heap(),
+            interpreter.symbols(),
+            error.irritants()[0],
+            PrintMode::Write,
+        );
+        assert_eq!(variable, "a", "{source}");
+    }
+}
+
+#[test]
+fn parameterize_checks_its_syntax() {
+    let mut interpreter = Interpreter::new();
+    eval(&mut interpreter, "(define p (make-parameter 0))");
+    // R7RS §4.2.6: "(parameterize ((⟨param1⟩ ⟨value1⟩) ...) ⟨body⟩)".
+    for source in [
+        "(parameterize)",
+        "(parameterize ((p)) 1)",
+        "(parameterize ((p 1)))",
+        "(parameterize (p 1) 1)",
+        "(parameterize ((p 1 2)) 1)",
+        "(parameterize ((p 1) . 2) 1)",
+        "(parameterize #0=((p 1) . #0#) 1)",
+    ] {
+        let error = eval_error(&mut interpreter, source);
+        assert_eq!(error.message(), "malformed parameterize", "{source}");
+    }
+    assert_values(
+        &mut interpreter,
+        &[("(parameterize ((p 1)) (define x 2) (+ x (p)))", "3")],
+    );
+}
+
+#[test]
+fn guard_checks_its_syntax() {
+    let mut interpreter = Interpreter::new();
+    // R7RS §4.2.7: "(guard (⟨variable⟩ ⟨cond clause1⟩ ⟨cond clause2⟩ ...)
+    // ⟨body⟩)", where "Each ⟨cond clause⟩ is as in the specification of
+    // cond".
+    for source in [
+        "(guard)",
+        "(guard (e))",
+        "(guard e 1)",
+        "(guard (1) 2)",
+        "(guard (e . 1) 2)",
+        "(guard (e 1) 2)",
+        "(guard (e (else)) 1)",
+        "(guard (e (else 1) (#t 2)) 3)",
+        "(guard (e (else => car)) 1)",
+        "(guard (e (#t => car cdr)) 1)",
+        "(guard (e (#t . 1)) 2)",
+        "(guard (e #0=((#t 1) . #0#)) 2)",
+    ] {
+        let error = eval_error(&mut interpreter, source);
+        assert_eq!(error.message(), "malformed guard", "{source}");
+    }
+    for source in [
+        "(guard (e (#t (define x 1) x)) 2)",
+        "(guard (e (else (define x 1) x)) 2)",
+    ] {
+        let error = eval_error(&mut interpreter, source);
+        assert_eq!(error.message(), "definition not allowed here", "{source}");
+    }
+}
+
+#[test]
+fn delay_checks_its_syntax() {
+    let mut interpreter = Interpreter::new();
+    for (source, message) in [
+        ("(delay)", "malformed delay"),
+        ("(delay 1 2)", "malformed delay"),
+        ("(delay . 1)", "malformed delay"),
+        ("(delay-force)", "malformed delay-force"),
+        ("(delay-force 1 2)", "malformed delay-force"),
+        ("(delay-force 1 . 2)", "malformed delay-force"),
+    ] {
+        let error = eval_error(&mut interpreter, source);
+        assert_eq!(error.message(), message, "{source}");
+    }
+}
+
+#[test]
 fn malformed_derived_forms_name_their_keyword() {
     for (source, message) in [
         ("(let ((x)) x)", "malformed let"),

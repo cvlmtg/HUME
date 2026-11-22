@@ -31,11 +31,12 @@
 //! top-level variable there, which the definition then assigns.
 //!
 //! A keyword is not a variable (§3.1), so a reference to one or a `set!` of
-//! one is an error. A top-level `define` of a keyword binds it to a new
-//! location, as §5.3.1 has it: the rest of the form sees a variable once
-//! the definition is expanded, and later forms see one once it has run and
-//! bound the global. §5.4 makes it an error for a definition to define an
-//! identifier its own meaning depends on, such as `(define define 3)`.
+//! one is an error. A top-level `define` or `define-values` of a keyword
+//! binds it to a new location, as §5.3.1 has it: the rest of the form sees
+//! a variable once the definition is expanded, and later forms see one once
+//! it has run and bound the global. §5.4 makes it an error for a definition
+//! to define an identifier its own meaning depends on, such as
+//! `(define define 3)`.
 //!
 //! A body's leading definitions are variables of its scope, in frame slots
 //! after the scope's parameters, bound before any of its inits or
@@ -45,7 +46,8 @@
 //! an enclosing form depends on may be defined there, but not one the
 //! body's own scan read to find its definitions. A body's syntax definition
 //! binds a macro in that scope for the forms after it, and the init of a
-//! definition before it may not use it.
+//! definition before it may not use it. A `define-values` is one
+//! definition of all its variables, with one init.
 //!
 //! `cond-expand`, `include`, `include-ci` and `define-record-type` rewrite
 //! to a `begin`, which a body splices in as it does a macro use's
@@ -75,15 +77,16 @@
 //! core form or application being expanded, the path holds its first pair
 //! and every spine pair whose car has been or is being expanded. The pair
 //! it skips holds what is not an expression: the variable of `set!` or
-//! `define`, a `define`'s `(⟨variable⟩ . ⟨formals⟩)`, a `lambda`'s
-//! formals, the bindings of a `let-syntax` or `letrec-syntax`, or the
-//! keyword and the transformer spec of a `define-syntax`. A spine that
-//! meets that pair reaches through its cdr the next pair on the path, if
-//! there is one. A transformer spec joins the path by its own first pair,
-//! and the macro compiler rejects a spec with a cycle in it. A formals list
-//! that repeats a pair of its own is malformed. For a derived form or a
-//! macro use the path holds its first pair only, and a subform its rewrite
-//! or expansion moves into the result joins by its own first pair.
+//! `define`, a `define`'s `(⟨variable⟩ . ⟨formals⟩)`, the formals of a
+//! `lambda` or a `define-values`, the bindings of a `let-syntax` or
+//! `letrec-syntax`, or the keyword and the transformer spec of a
+//! `define-syntax`. A spine that meets that pair reaches through its cdr
+//! the next pair on the path, if there is one. A transformer spec joins
+//! the path by its own first pair, and the macro compiler rejects a spec
+//! with a cycle in it. A formals list that repeats a pair of its own is
+//! malformed. For a derived form or a macro use the path holds its first
+//! pair only, and a subform its rewrite or expansion moves into the result
+//! joins by its own first pair.
 //! A list an expansion built holds no pair and is never circular, though
 //! its tail may be reader pairs, which join the path as any spine's do. One
 //! a rewrite builds under a derived form's keyword is not entered: its tail
@@ -106,7 +109,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use self::core::Core;
 use self::include::SourceRead;
-use crate::code::Arity;
+use crate::code::{Arity, FormalsShape};
 use crate::error::{Error, Location, Span};
 use crate::globals::{GlobalSlot, Globals, TopBinding};
 use crate::heap::{Heap, HeapRef, PairHandle, StringHandle};
@@ -250,6 +253,15 @@ pub(crate) enum NodeKind {
     },
     Define {
         target: VarRef,
+        value: NodeId,
+    },
+    /// A `define-values`: its ⟨formals⟩, `formals` as a datum, take the
+    /// values of `value` as `shape` has it, and `targets` are bound to them,
+    /// one per formal in order.
+    DefineValues {
+        targets: Vec<VarRef>,
+        shape: FormalsShape,
+        formals: Value,
         value: NodeId,
     },
     Lambda(LambdaId),
@@ -554,10 +566,29 @@ enum Shape {
         variable: Identifier,
     },
     Define(VarRef),
+    /// A `define-values` of `targets`, whose ⟨formals⟩ take values as
+    /// `shape` has it and read as `formals`.
+    DefineValues {
+        targets: Vec<VarRef>,
+        shape: FormalsShape,
+        formals: Value,
+    },
     Lambda(LambdaId),
     Begin(usize),
     /// The operand count.
     Call(usize),
+}
+
+/// The parts of a `define-values`.
+struct ValuesDefinition {
+    /// In order.
+    variables: Vec<Identifier>,
+    /// How its ⟨formals⟩ take values.
+    shape: FormalsShape,
+    /// Its ⟨formals⟩, as a datum.
+    formals: Value,
+    /// Its ⟨expression⟩.
+    init: Element,
 }
 
 /// The spans of the forms the reader read.
@@ -619,8 +650,9 @@ struct Expander<'a> {
     captures: FxHashMap<(LambdaId, BindingId), u32>,
     /// The keywords of the open core forms, innermost last.
     open_keywords: Vec<Identifier>,
-    /// The keyword the open definition rebinds, with that definition.
-    defining: Option<(Identifier, Site)>,
+    /// Each keyword the open top-level definition rebinds, with that
+    /// definition.
+    defining: Vec<(Identifier, Site)>,
     /// The names a top-level definition earlier in the form defines, each
     /// a variable for the rest of the form.
     rebound: FxHashSet<Symbol>,
@@ -661,7 +693,7 @@ impl<'a> Expander<'a> {
             shadows: FxHashMap::default(),
             captures: FxHashMap::default(),
             open_keywords: Vec::new(),
-            defining: None,
+            defining: Vec::new(),
             rebound: FxHashSet::default(),
             forward: FxHashMap::default(),
         }
@@ -764,8 +796,9 @@ impl Expander<'_> {
             // §4.1.2: "Numerical constants, string constants, character
             // constants, vector constants, bytevector constants, and boolean
             // constants evaluate to themselves". The reader reads no
-            // unspecified, end-of-file, procedure, record or record-type
-            // datum, and each of them evaluates to itself too.
+            // unspecified, end-of-file, procedure, record, record-type,
+            // error-object or promise datum, and each of them evaluates to
+            // itself too.
             Stx::Datum(
                 datum @ (Value::Fixnum(_)
                 | Value::Flonum(_)
@@ -778,6 +811,8 @@ impl Expander<'_> {
                 | Value::Closure(_)
                 | Value::Record(_)
                 | Value::RecordType(_)
+                | Value::ErrorObject(_)
+                | Value::Promise(_)
                 | Value::Unspecified
                 | Value::Eof),
             ) => NodeKind::Constant(datum),
@@ -838,13 +873,29 @@ impl Expander<'_> {
             }
             // §5.3.1: "(define ⟨variable⟩ ⟨expression⟩)" at "the outermost
             // level of a program".
-            (Some(Core::Define), ..) if !definitions => {
+            (Some(Core::Define | Core::DefineValues), ..) if !definitions => {
                 return Err(self.definition_not_allowed(&site));
             }
             (Some(Core::Define), ..) => {
                 let (target, init) = self.define_parts(&site)?;
                 let slot = self.define_target(&target, &site)?;
-                self.schedule_define(&site, VarRef::Global(slot), init);
+                self.schedule_define(&site, Shape::Define(VarRef::Global(slot)), init);
+            }
+            // §5.3.3: define-values "is allowed wherever define is
+            // allowed".
+            (Some(Core::DefineValues), ..) => {
+                let parts = self.define_values_parts(&site)?;
+                let targets = parts
+                    .variables
+                    .iter()
+                    .map(|variable| Ok(VarRef::Global(self.define_target(variable, &site)?)))
+                    .collect::<Result<_, Error>>()?;
+                let shape = Shape::DefineValues {
+                    targets,
+                    shape: parts.shape,
+                    formals: parts.formals,
+                };
+                self.schedule_define(&site, shape, parts.init);
             }
             // §4.1.4: "(lambda ⟨formals⟩ ⟨body⟩)".
             (Some(Core::Lambda), 2.., _) => {
@@ -945,8 +996,8 @@ impl Expander<'_> {
             None => None,
         };
         if let Some((head, _)) = &keyword
-            && let Some((defined, definition)) = &self.defining
-            && head == defined
+            && let Some((defined, definition)) =
+                self.defining.iter().find(|(defined, _)| defined == head)
         {
             let (defined, definition) = (defined.clone(), definition.clone());
             return Err(self.keyword_defined_in_use(&defined, &definition));
@@ -1042,11 +1093,11 @@ impl Expander<'_> {
     }
 
     /// Queues the expansion of `init`, the init of the definition at `site`,
-    /// then the build of the definition of `target`.
-    fn schedule_define(&mut self, site: &Site, target: VarRef, init: Element) {
+    /// then the build of its node, of `shape`.
+    fn schedule_define(&mut self, site: &Site, shape: Shape, init: Element) {
         self.tasks.push(Task::Build {
             span: site.span.clone(),
-            shape: Shape::Define(target),
+            shape,
         });
         self.tasks.push(Task::Form {
             stx: init.stx,
@@ -1097,8 +1148,8 @@ impl Expander<'_> {
     /// its parameters.
     fn clause(&mut self, site: &Site, lambda: LambdaId, clause: &Stx) -> Result<(), Error> {
         let formals = clause.car(self.heap).expect("a clause has formals");
-        let (arity, names) = self.formals(site, &formals)?;
-        self.open_clause(site, lambda, arity, names)?;
+        let (shape, names) = self.formals(site, &formals)?;
+        self.open_clause(site, lambda, shape.arity(), names)?;
         let body = clause.cdr(self.heap).expect("a clause has a body");
         let forms = self.body_forms(site, &body);
         self.body(site, forms)
@@ -1313,8 +1364,8 @@ impl Expander<'_> {
     /// of the binding is the entire ⟨body⟩", so every definition is bound
     /// before any init or expression is expanded.
     fn body(&mut self, site: &Site, mut forms: VecDeque<BodyForm>) -> Result<(), Error> {
-        // Each variable definition's variable, its init and the definition.
-        let mut definitions: Vec<(BindingId, Element, Site)> = Vec::new();
+        // Each variable definition's node shape, its init and the definition.
+        let mut definitions: Vec<(Shape, Element, Site)> = Vec::new();
         let mut group = Group::default();
         while let Some(keyword) = forms.front().and_then(|form| self.definition_keyword(form)) {
             let form = forms.pop_front().expect("the scan read the front form");
@@ -1356,7 +1407,24 @@ impl Expander<'_> {
                     let (variable, init) = self.define_parts(&definition)?;
                     self.admit(&mut group, &variable, &definition)?;
                     let binding = self.define_local(&variable);
-                    definitions.push((binding, init, definition));
+                    definitions.push((Shape::Define(VarRef::Local(binding)), init, definition));
+                }
+                // §5.3.3: define-values "creates multiple definitions from a
+                // single expression", so its variables are bound as one
+                // definition with one init.
+                Head::Core(Core::DefineValues) => {
+                    let parts = self.define_values_parts(&definition)?;
+                    let mut targets = Vec::with_capacity(parts.variables.len());
+                    for variable in &parts.variables {
+                        self.admit(&mut group, variable, &definition)?;
+                        targets.push(VarRef::Local(self.define_local(variable)));
+                    }
+                    let shape = Shape::DefineValues {
+                        targets,
+                        shape: parts.shape,
+                        formals: parts.formals,
+                    };
+                    definitions.push((shape, parts.init, definition));
                 }
                 // §5.4: syntax definitions "can appear at the outermost
                 // level or nested within a body". A keyword applies to the
@@ -1389,8 +1457,8 @@ impl Expander<'_> {
                 holder: form.element.holder,
                 origin: form.origin,
             }));
-        for (binding, init, definition) in definitions.into_iter().rev() {
-            self.schedule_define(&definition, VarRef::Local(binding), init);
+        for (shape, init, definition) in definitions.into_iter().rev() {
+            self.schedule_define(&definition, shape, init);
         }
         Ok(())
     }
@@ -1421,7 +1489,9 @@ impl Expander<'_> {
         let head = form.element.stx.car(self.heap)?;
         let keyword = head.identifier()?;
         match self.denote(keyword, self.scopes.len()) {
-            Denotation::Core(Core::Define | Core::DefineSyntax | Core::Begin)
+            Denotation::Core(
+                Core::Define | Core::DefineValues | Core::DefineSyntax | Core::Begin,
+            )
             | Denotation::Keyword { .. } => Some(keyword.clone()),
             Denotation::Core(core) if core.splices() => Some(keyword.clone()),
             Denotation::Core(_)
@@ -1483,12 +1553,16 @@ impl Expander<'_> {
         binding
     }
 
-    /// The arity and the variables, in slot order, of `formals`, the
+    /// The shape and the variables, in slot order, of `formals`, the
     /// formals of the form at `site`. §4.1.4: "(⟨variable1⟩ ...)",
     /// "⟨variable⟩" or "(⟨variable1⟩ ... ⟨variablen⟩ . ⟨variablen+1⟩)",
     /// where the last variable "is bound to a newly allocated list of the
     /// remaining arguments".
-    fn formals(&mut self, site: &Site, formals: &Stx) -> Result<(Arity, Vec<Identifier>), Error> {
+    fn formals(
+        &mut self,
+        site: &Site,
+        formals: &Stx,
+    ) -> Result<(FormalsShape, Vec<Identifier>), Error> {
         let mut spine = formals.spine(self.heap);
         let names: Option<Vec<Identifier>> = spine
             .by_ref()
@@ -1496,12 +1570,14 @@ impl Expander<'_> {
             .collect();
         let parsed = names.and_then(|mut names| {
             let rest = spine.acyclic_rest()?;
-            if rest.is_empty_list() {
-                return Some((Arity::Exactly(names.len()), names));
-            }
-            let arity = Arity::AtLeast(names.len());
-            names.push(rest.identifier()?.clone());
-            Some((arity, names))
+            let required = names.len();
+            let rest = if rest.is_empty_list() {
+                false
+            } else {
+                names.push(rest.identifier()?.clone());
+                true
+            };
+            Some((FormalsShape { required, rest }, names))
         });
         parsed.ok_or_else(|| self.malformed(site))
     }
@@ -1749,12 +1825,34 @@ impl Expander<'_> {
         parts.ok_or_else(|| self.malformed(site))
     }
 
+    /// The parts of the `define-values` at `site`. R7RS §5.3.3:
+    /// "(define-values ⟨formals⟩ ⟨expression⟩)", where "It is an error if a
+    /// variable appears more than once in the set of ⟨formals⟩."
+    fn define_values_parts(&mut self, site: &Site) -> Result<ValuesDefinition, Error> {
+        let mut elements = site.form.spine(self.heap).skip(1);
+        let parts = match (elements.next(), elements.next(), elements.next()) {
+            (Some(formals), Some(init), None) => Some((formals.stx, init)),
+            _ => None,
+        };
+        let Some((formals, init)) = parts else {
+            return Err(self.malformed(site));
+        };
+        let (shape, variables) = self.formals(site, &formals)?;
+        derived::distinct(self, site, &variables)?;
+        Ok(ValuesDefinition {
+            variables,
+            shape,
+            formals: formals.to_datum(self.heap),
+            init,
+        })
+    }
+
     /// The slot the top-level definition at `site` binds `target` to. A
     /// keyword it rebinds must not head a form in its own value, where the
     /// keyword still means what it did.
     fn define_target(&mut self, target: &Identifier, site: &Site) -> Result<GlobalSlot, Error> {
         if self.rebinds_keyword(target, site)? {
-            self.defining = Some((target.clone(), site.clone()));
+            self.defining.push((target.clone(), site.clone()));
         }
         Ok(match target {
             &Identifier::Symbol(name) => self.globals.slot(name),
@@ -1953,23 +2051,10 @@ impl Expander<'_> {
                 }
             }
             Shape::Define(target) => {
+                self.defined(&[target]);
                 let name = match target {
-                    VarRef::Global(slot) => {
-                        let name = self.globals.name(slot);
-                        if let Some((keyword, _)) = self.defining.take() {
-                            debug_assert_eq!(keyword.plain(), name, "definitions do not nest");
-                        }
-                        if !self.globals.is_hidden(slot) {
-                            self.rebound.insert(name);
-                        }
-                        name
-                    }
-                    VarRef::Local(binding) => {
-                        // The init expanded next is the next definition's.
-                        let scope = self.scopes.last_mut().expect("a body is in an open scope");
-                        scope.init = scope.init.map(|init| init + 1);
-                        self.bindings[binding.0 as usize].name
-                    }
+                    VarRef::Global(slot) => self.globals.name(slot),
+                    VarRef::Local(binding) => self.bindings[binding.0 as usize].name,
                 };
                 let value = self.pop();
                 // A procedure is named by the variable it is defined as.
@@ -1977,6 +2062,19 @@ impl Expander<'_> {
                     self.lambdas[lambda.0 as usize].name = Some(name);
                 }
                 NodeKind::Define { target, value }
+            }
+            Shape::DefineValues {
+                targets,
+                shape,
+                formals,
+            } => {
+                self.defined(&targets);
+                NodeKind::DefineValues {
+                    targets,
+                    shape,
+                    formals,
+                    value: self.pop(),
+                }
             }
             Shape::Lambda(lambda) => NodeKind::Lambda(lambda),
             Shape::Begin(count) => NodeKind::Begin(self.pop_many(count)),
@@ -1992,6 +2090,37 @@ impl Expander<'_> {
         if let Some((variable, target)) = assigned {
             self.note_forward(&variable, target, node);
         }
+    }
+
+    /// Notes that the node of a definition of `targets` is being built,
+    /// once its init is expanded. A body's definition is built in its
+    /// body's scope, and the init expanded next is the next definition's. A
+    /// top-level one is built where no scope is open: the keywords it
+    /// rebinds may head forms again, and each name it defines is a variable
+    /// for the rest of the form.
+    fn defined(&mut self, targets: &[VarRef]) {
+        if let Some(scope) = self.scopes.last_mut() {
+            scope.init = scope.init.map(|init| init + 1);
+            return;
+        }
+        for &target in targets {
+            let VarRef::Global(slot) = target else {
+                unreachable!("a top-level definition defines globals");
+            };
+            if !self.globals.is_hidden(slot) {
+                self.rebound.insert(self.globals.name(slot));
+            }
+        }
+        debug_assert!(
+            self.defining.iter().all(|(keyword, _)| {
+                targets.iter().any(|target| match target {
+                    &VarRef::Global(slot) => self.globals.name(slot) == keyword.plain(),
+                    VarRef::Local(_) => false,
+                })
+            }),
+            "definitions do not nest"
+        );
+        self.defining.clear();
     }
 
     /// The length of the list `form`, or `Some(None)` when it is improper.

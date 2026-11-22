@@ -57,6 +57,13 @@ fn every_table_holds_the_predefined_symbols() {
         (Symbol::LIBRARY, "library"),
         (Symbol::NOT, "not"),
         (Symbol::DEFINE_RECORD_TYPE, "define-record-type"),
+        (Symbol::DEFINE_VALUES, "define-values"),
+        (Symbol::LET_VALUES, "let-values"),
+        (Symbol::LET_STAR_VALUES, "let*-values"),
+        (Symbol::PARAMETERIZE, "parameterize"),
+        (Symbol::GUARD, "guard"),
+        (Symbol::DELAY, "delay"),
+        (Symbol::DELAY_FORCE, "delay-force"),
     ];
     assert_eq!(PREDEFINED, predefined);
     for (id, (symbol, name)) in (0..).zip(predefined) {

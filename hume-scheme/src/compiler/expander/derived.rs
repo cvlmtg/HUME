@@ -28,6 +28,9 @@ use super::core::Core;
 use super::include;
 use super::stx::{self, Element, Identifier, OpenObjects, Stx};
 use super::{Expander, Site};
+use crate::builtin::Builtin;
+use crate::code::FormalsShape;
+use crate::control;
 use crate::error::Error;
 use crate::heap::{Heap, HeapRef, RecordOp};
 use crate::records;
@@ -57,9 +60,16 @@ pub(super) fn rewrite(core: Core) -> Option<Rewrite> {
         Core::Include => Some(include::include),
         Core::IncludeCi => Some(include::include_ci),
         Core::DefineRecordType => Some(define_record_type),
+        Core::LetValues => Some(let_values),
+        Core::LetStarValues => Some(let_star_values),
+        Core::Parameterize => Some(parameterize),
+        Core::Guard => Some(guard),
+        Core::Delay => Some(delay),
+        Core::DelayForce => Some(delay_force),
         Core::Quote
         | Core::If
         | Core::Define
+        | Core::DefineValues
         | Core::Set
         | Core::Begin
         | Core::Lambda
@@ -186,16 +196,288 @@ fn letrec_star(expander: &mut Expander<'_>, site: &Site) -> Result<Stx, Error> {
     let definitions = bindings
         .into_iter()
         .map(|(variable, init)| definition(variable, init));
-    let inner = Stx::list(
-        vec![keyword(Symbol::LAMBDA), Stx::of(Value::EmptyList)],
-        body,
-    );
-    let outer = [keyword(Symbol::LAMBDA), Stx::of(Value::EmptyList)]
+    let outer = definitions
+        .chain(iter::once(list(vec![thunk(body)])))
+        .collect();
+    Ok(list(vec![thunk(list(outer))]))
+}
+
+/// R7RS §4.2.2: "(let-values ⟨mv binding spec⟩ ⟨body⟩)", where "It is an
+/// error for a variable to appear more than once in the set of ⟨formals⟩".
+/// "The ⟨init⟩s are evaluated in the current environment (in some
+/// unspecified order) as if by invoking call-with-values, and the variables
+/// occurring in the ⟨formals⟩ are bound to fresh locations holding the
+/// values returned by the ⟨init⟩s". So it is
+/// `(let () (define-values ⟨formals1′⟩ ⟨init1⟩) ... (let ((v v′) ...) ⟨body⟩))`,
+/// each ⟨formals′⟩ being its ⟨formals⟩ with each variable `v` renamed to a
+/// fresh `v′`: no ⟨init⟩ sees a variable, and the inits run left to right.
+fn let_values(expander: &mut Expander<'_>, site: &Site) -> Result<Stx, Error> {
+    let (bindings, body) = values_bindings(expander, site)?;
+    distinct(
+        expander,
+        site,
+        bindings.iter().flat_map(|binding| &binding.variables),
+    )?;
+    let mut definitions = Vec::with_capacity(bindings.len());
+    let mut renames = Vec::new();
+    for binding in bindings {
+        let (definition, renamed) = values_definition(expander, binding);
+        definitions.push(definition);
+        renames.extend(renamed);
+    }
+    Ok(values_scope(definitions, renames, body))
+}
+
+/// R7RS §4.2.2: "(let*-values ⟨mv binding spec⟩ ⟨body⟩)", where "In each
+/// ⟨formals⟩, it is an error if any variable appears more than once", and
+/// "the ⟨init⟩s are evaluated and bindings created sequentially from left
+/// to right, with the region of the bindings of each ⟨formals⟩ including
+/// the ⟨init⟩s to its right as well as ⟨body⟩". So `(let*-values ()
+/// ⟨body⟩)` is `(let () ⟨body⟩)`, and each binding wraps what follows it
+/// as `let-values` would with that binding alone. The last binding's
+/// inner `let` takes the ⟨body⟩ as its own, as `let*`'s last `let` does.
+fn let_star_values(expander: &mut Expander<'_>, site: &Site) -> Result<Stx, Error> {
+    let (mut bindings, body) = values_bindings(expander, site)?;
+    for binding in &bindings {
+        distinct(expander, site, &binding.variables)?;
+    }
+    let Some(last) = bindings.pop() else {
+        return Ok(Stx::list(
+            vec![keyword(Symbol::LET), Stx::of(Value::EmptyList)],
+            body,
+        ));
+    };
+    let (definition, renames) = values_definition(expander, last);
+    let innermost = values_scope(vec![definition], renames, body);
+    Ok(bindings
+        .into_iter()
+        .rev()
+        .fold(innermost, |inner, binding| {
+            let (definition, renames) = values_definition(expander, binding);
+            values_scope(vec![definition], renames, list(vec![inner]))
+        }))
+}
+
+/// R7RS §4.2.6: "(parameterize ((⟨param1⟩ ⟨value1⟩) ...) ⟨body⟩)", whose
+/// "⟨param⟩ and ⟨value⟩ expressions are evaluated in an unspecified order".
+/// This one evaluates them left to right, as a call's operands are, so it is
+/// `(P (lambda () ⟨body⟩) ⟨param1⟩ ⟨value1⟩ ...)`, P being the procedure that
+/// makes the bindings and calls the thunk with them in effect. P is
+/// embedded as a constant: the report names no such procedure. The thunk's
+/// body is a body of its own, whose definitions are local to it.
+fn parameterize(expander: &mut Expander<'_>, site: &Site) -> Result<Stx, Error> {
+    let Some((bindings, body)) = paired_bindings_and_body(expander.heap, site) else {
+        return Err(expander.malformed(site));
+    };
+    let procedure = control::PARAMETERIZE.alloc(expander.heap, expander.symbols);
+    let operands = bindings
+        .into_iter()
+        .flat_map(|(parameter, value)| [parameter, value]);
+    Ok(list(
+        [Stx::of(Value::Native(procedure)), thunk(body)]
+            .into_iter()
+            .chain(operands)
+            .collect(),
+    ))
+}
+
+/// R7RS §4.2.7: "(guard (⟨variable⟩ ⟨cond clause1⟩ ⟨cond clause2⟩ ...)
+/// ⟨body⟩)": the handler of ⟨body⟩ binds the raised object to ⟨variable⟩
+/// and "within the scope of that binding, evaluates the clauses as if they
+/// were the clauses of a cond expression", and "If every ⟨cond clause⟩'s
+/// ⟨test⟩ evaluates to #f and there is no else clause, then
+/// raise-continuable is invoked on the raised object". So it is
+/// `(G (lambda (⟨variable⟩) (cond ⟨clause′⟩ ... (else #f))) (lambda () ⟨body⟩))`,
+/// G being the procedure that calls the body with that selector as the
+/// guard's handler, embedded as a constant: the report names no such
+/// procedure. Each ⟨clause′⟩ yields a thunk of its clause's result, which is
+/// never `#f`, so G calls the thunk in the guard's place and the clause's
+/// expressions stay in a tail context: `(⟨test⟩ ⟨expression⟩ ...)` becomes
+/// `(⟨test⟩ (lambda () (cond (else ⟨expression⟩ ...))))`, `(⟨test⟩)` becomes
+/// `(⟨test⟩ => (lambda (t) (lambda () t)))`, and `(⟨test⟩ => ⟨receiver⟩)`
+/// becomes `(⟨test⟩ => (lambda (t) (lambda () (⟨receiver⟩ t))))` with a fresh
+/// `t`. An else clause yields its thunk in place of `(else #f)`.
+fn guard(expander: &mut Expander<'_>, site: &Site) -> Result<Stx, Error> {
+    let heap = &*expander.heap;
+    let parts = first_and_rest(heap, site).and_then(|(spec, body)| {
+        if body.is_empty_list() {
+            return None;
+        }
+        let variable = spec.car(heap)?.identifier()?.clone();
+        let clauses = spec
+            .cdr(heap)?
+            .proper_list_of(heap, |clause| clause_parts(expander, &clause))?;
+        Some((variable, clauses, body))
+    });
+    let Some((variable, clauses, body)) = parts else {
+        return Err(expander.malformed(site));
+    };
+    let last = clauses.len().checked_sub(1);
+    let mut selected = vec![keyword(Symbol::COND)];
+    let mut otherwise = None;
+    for (index, (test, consequent)) in clauses.into_iter().enumerate() {
+        if expander.denotes(&test, Symbol::ELSE) {
+            match consequent {
+                Consequent::Sequence(body) if Some(index) == last && !body.is_empty_list() => {
+                    otherwise = Some(guard_result(body));
+                    continue;
+                }
+                Consequent::Sequence(_) | Consequent::Receiver(_) => {
+                    return Err(expander.malformed(site));
+                }
+            }
+        }
+        let clause = match consequent {
+            Consequent::Sequence(body) if body.is_empty_list() => {
+                guard_receiver(expander, test, |value| value.clone())
+            }
+            Consequent::Sequence(body) => list(vec![test, guard_result(body)]),
+            Consequent::Receiver(receiver) => {
+                guard_receiver(expander, test, |value| list(vec![receiver, value.clone()]))
+            }
+        };
+        selected.push(clause);
+    }
+    let otherwise = otherwise.unwrap_or_else(|| Stx::of(Value::Bool(false)));
+    selected.push(list(vec![keyword(Symbol::ELSE), otherwise]));
+    let selector = list(vec![
+        keyword(Symbol::LAMBDA),
+        list(vec![Stx::Identifier(variable)]),
+        list(selected),
+    ]);
+    let procedure = control::GUARD.alloc(expander.heap, expander.symbols);
+    Ok(list(vec![
+        Stx::of(Value::Native(procedure)),
+        selector,
+        thunk(body),
+    ]))
+}
+
+/// R7RS §4.2.5: "(delay ⟨expression⟩) returns an object called a promise
+/// which at some point in the future can be asked (by the force procedure)
+/// to evaluate ⟨expression⟩", and `delay-force` is the same for an
+/// ⟨expression⟩ that evaluates to a promise. Each is
+/// `(D (lambda () ⟨expression⟩))`, D being the procedure that makes the
+/// promise of a thunk, embedded as a constant: the report names no such
+/// procedure.
+fn delay(expander: &mut Expander<'_>, site: &Site) -> Result<Stx, Error> {
+    promise_of_thunk(expander, site, &control::DELAY)
+}
+
+/// `delay-force`: see [`delay`].
+fn delay_force(expander: &mut Expander<'_>, site: &Site) -> Result<Stx, Error> {
+    promise_of_thunk(expander, site, &control::DELAY_FORCE)
+}
+
+/// The rewrite of a form of one expression to a call of `maker` on a thunk
+/// of that expression.
+fn promise_of_thunk(
+    expander: &mut Expander<'_>,
+    site: &Site,
+    maker: &Builtin,
+) -> Result<Stx, Error> {
+    let operands = operands(expander.heap, site);
+    if operands.length_if_proper(expander.heap) != Some(1) {
+        return Err(expander.malformed(site));
+    }
+    let maker = maker.alloc(expander.heap, expander.symbols);
+    Ok(list(vec![Stx::of(Value::Native(maker)), thunk(operands)]))
+}
+
+/// `(lambda () (cond (else ⟨expression⟩ ...)))`, the thunk of a `guard`
+/// clause whose expressions are `body`.
+fn guard_result(body: Stx) -> Stx {
+    let otherwise = Stx::list(vec![keyword(Symbol::ELSE)], body);
+    thunk(list(vec![list(vec![keyword(Symbol::COND), otherwise])]))
+}
+
+/// `(⟨test⟩ => (lambda (t) (lambda () ⟨result⟩)))`, a `guard` clause whose
+/// thunk evaluates the expression `result` builds from the fresh `t`.
+fn guard_receiver(expander: &Expander<'_>, test: Stx, result: impl FnOnce(&Stx) -> Stx) -> Stx {
+    let receiver = fresh_procedure(expander, Symbol::GUARD, |value| {
+        thunk(list(vec![result(value)]))
+    });
+    list(vec![test, keyword(Symbol::ARROW), receiver])
+}
+
+/// One binding of a `let-values` or `let*-values`.
+struct ValuesBinding {
+    /// How its ⟨formals⟩ take values.
+    shape: FormalsShape,
+    /// The variables of its ⟨formals⟩, in order.
+    variables: Vec<Identifier>,
+    init: Stx,
+}
+
+/// The bindings and the ⟨body⟩ of the `let-values` or `let*-values` at
+/// `site`. R7RS §4.2.2: "⟨Mv binding spec⟩ has the form ((⟨formals1⟩
+/// ⟨init1⟩) ...)", and ⟨body⟩ ends in "a sequence of one or more
+/// expressions".
+fn values_bindings(
+    expander: &mut Expander<'_>,
+    site: &Site,
+) -> Result<(Vec<ValuesBinding>, Stx), Error> {
+    let Some((bindings, body)) = paired_bindings_and_body(expander.heap, site) else {
+        return Err(expander.malformed(site));
+    };
+    let bindings = bindings
+        .into_iter()
+        .map(|(formals, init)| {
+            let (shape, variables) = expander.formals(site, &formals)?;
+            Ok(ValuesBinding {
+                shape,
+                variables,
+                init,
+            })
+        })
+        .collect::<Result<_, Error>>()?;
+    Ok((bindings, body))
+}
+
+/// `(define-values ⟨formals′⟩ ⟨init⟩)` for `binding`, ⟨formals′⟩ being its
+/// ⟨formals⟩ with each variable `v` renamed to a fresh `v′`, and the
+/// `(v v′)` that binds each variable to its fresh one.
+fn values_definition(expander: &Expander<'_>, binding: ValuesBinding) -> (Stx, Vec<Stx>) {
+    let renamed: Vec<Identifier> = binding
+        .variables
+        .iter()
+        .map(|variable| fresh(expander, variable.clone()))
+        .collect();
+    let mut formals: Vec<Stx> = renamed.iter().cloned().map(Stx::Identifier).collect();
+    let formals = if binding.shape.rest {
+        let rest = formals
+            .pop()
+            .expect("formals with a rest have its variable");
+        if formals.is_empty() {
+            rest
+        } else {
+            Stx::list(formals, rest)
+        }
+    } else {
+        list(formals)
+    };
+    let renames = binding
+        .variables
+        .into_iter()
+        .zip(renamed)
+        .map(|(variable, renamed)| list(vec![Stx::Identifier(variable), Stx::Identifier(renamed)]))
+        .collect();
+    let definition = list(vec![keyword(Symbol::DEFINE_VALUES), formals, binding.init]);
+    (definition, renames)
+}
+
+/// `(let () ⟨definition⟩ ... (let (⟨rename⟩ ...) . ⟨body⟩))`: the
+/// definitions bind the fresh variables in a scope that shares its frame,
+/// and the inner `let` binds each variable to its fresh one around `body`,
+/// a list of forms.
+fn values_scope(definitions: Vec<Stx>, renames: Vec<Stx>, body: Stx) -> Stx {
+    let inner = Stx::list(vec![keyword(Symbol::LET), list(renames)], body);
+    let items = [keyword(Symbol::LET), Stx::of(Value::EmptyList)]
         .into_iter()
         .chain(definitions)
-        .chain(iter::once(list(vec![inner])))
+        .chain(iter::once(inner))
         .collect();
-    Ok(list(vec![list(outer)]))
+    list(items)
 }
 
 /// R7RS §4.2.1: "(and ⟨test1⟩ ...)": "If there are no expressions, then #t
@@ -1050,6 +1332,22 @@ fn unspecified() -> Stx {
     ])
 }
 
+/// `(lambda () . ⟨body⟩)`, a thunk of `body`, a list of forms.
+fn thunk(body: Stx) -> Stx {
+    Stx::list(
+        vec![keyword(Symbol::LAMBDA), Stx::of(Value::EmptyList)],
+        body,
+    )
+}
+
+/// `(lambda (x) ⟨body⟩)`, with `x` a fresh variable named `name` that
+/// `body` builds ⟨body⟩ from, so only the rewrite can name it.
+fn fresh_procedure(expander: &Expander<'_>, name: Symbol, body: impl FnOnce(&Stx) -> Stx) -> Stx {
+    let variable = Stx::Identifier(fresh(expander, Identifier::Symbol(name)));
+    let body = body(&variable);
+    list(vec![keyword(Symbol::LAMBDA), list(vec![variable]), body])
+}
+
 /// `((lambda (x) ⟨body⟩) ⟨init⟩)`, with `x` a fresh variable named `name`
 /// that `body` builds ⟨body⟩ from: ⟨init⟩ is evaluated once, and its value
 /// is bound where only the rewrite can name it.
@@ -1059,13 +1357,7 @@ fn bind_fresh(
     init: Stx,
     body: impl FnOnce(&Stx) -> Stx,
 ) -> Stx {
-    let variable = Stx::Identifier(fresh(expander, Identifier::Symbol(name)));
-    let procedure = list(vec![
-        keyword(Symbol::LAMBDA),
-        list(vec![variable.clone()]),
-        body(&variable),
-    ]);
-    list(vec![procedure, init])
+    list(vec![fresh_procedure(expander, name, body), init])
 }
 
 /// A fresh identifier for `name`, bound where the rewrite inserts it.
@@ -1111,14 +1403,27 @@ fn bindings_and_body(heap: &Heap, operands: &Stx) -> Option<(Stx, Stx)> {
     Some((operands.car(heap)?, body))
 }
 
+/// The two elements of `stx`, `None` unless it is a list of two.
+fn two_parts(heap: &Heap, stx: &Stx) -> Option<(Stx, Stx)> {
+    if stx.length_if_proper(heap) != Some(2) {
+        return None;
+    }
+    Some((stx.car(heap)?, stx.cdr(heap)?.car(heap)?))
+}
+
+/// The ⟨bindings⟩ of the form at `site`, each as the two elements of a
+/// list of two, and its ⟨body⟩, `None` when either is malformed.
+fn paired_bindings_and_body(heap: &Heap, site: &Site) -> Option<(Vec<(Stx, Stx)>, Stx)> {
+    let (bindings, body) = bindings_and_body(heap, &operands(heap, site))?;
+    let bindings = bindings.proper_list_of(heap, |binding| two_parts(heap, &binding))?;
+    Some((bindings, body))
+}
+
 /// The variable and the init of `binding`, `None` unless it is
 /// `(⟨variable⟩ ⟨init⟩)`.
 fn binding(heap: &Heap, binding: &Stx) -> Option<(Identifier, Stx)> {
-    if binding.length_if_proper(heap) != Some(2) {
-        return None;
-    }
-    let variable = binding.car(heap)?.identifier()?.clone();
-    Some((variable, binding.cdr(heap)?.car(heap)?))
+    let (variable, init) = two_parts(heap, binding)?;
+    Some((variable.identifier()?.clone(), init))
 }
 
 /// The variable and the init of each binding of `bindings`, which the form
@@ -1158,7 +1463,7 @@ fn letrec_parts(
 
 /// Raises `duplicate variable` naming the first of `identifiers`, the names
 /// the form at `site` binds, that occurs twice.
-fn distinct<'i>(
+pub(super) fn distinct<'i>(
     expander: &mut Expander<'_>,
     site: &Site,
     identifiers: impl IntoIterator<Item = &'i Identifier>,

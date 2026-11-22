@@ -9,11 +9,10 @@ use crate::error::{Error, Location, Span};
 use crate::globals::Globals;
 use crate::heap::{BytevectorHandle, Census, Count, Heap, PairHandle, VectorHandle};
 use crate::interpreter::Interpreter;
-use crate::lists;
 use crate::printer::{PrintMode, print};
 use crate::reader::Reader;
 use crate::symbol::SymbolTable;
-use crate::value::Value;
+use crate::value::{Value, eqv};
 
 /// The source name the tests evaluate and compile under.
 pub(crate) const SOURCE_NAME: &str = "test";
@@ -57,11 +56,6 @@ pub(crate) const MILLION: usize = 1_000_000;
 /// Every Unicode scalar value, in code point order.
 pub(crate) fn scalar_values() -> impl Iterator<Item = char> {
     (0..=0x10FFFF).filter_map(char::from_u32)
-}
-
-/// The proper list of `items`.
-pub(crate) fn list(heap: &mut Heap, items: &[Value]) -> Value {
-    lists::from_fn(heap, 0..items.len(), |_, k| items[k])
 }
 
 /// The pair `(car)`, the head of a one-element list.
@@ -275,6 +269,44 @@ pub(crate) fn eval_error(interpreter: &mut Interpreter, source: &str) -> Error {
     interpreter
         .eval(SOURCE_NAME, source)
         .expect_err(&format!("{source:?} evaluates"))
+}
+
+/// Asserts that `error` is `inactive continuation` about the escape
+/// procedure in the global `saved`.
+pub(crate) fn assert_inactive(interpreter: &mut Interpreter, error: &Error, source: &str) {
+    let saved = eval(interpreter, "saved");
+    assert_eq!(error.message(), "inactive continuation", "{source}");
+    assert!(
+        matches!(error.irritants(), [irritant] if eqv(*irritant, saved)),
+        "{source}: {:?}",
+        error.irritants()
+    );
+}
+
+/// The source of a recursion through a named `let` whose counter runs from
+/// `start` and that evaluates `at_bottom` once the counter is `depth`,
+/// adding one to each value on its way back.
+pub(crate) fn recursion_at_depth(start: usize, depth: usize, at_bottom: &str) -> String {
+    format!("(let f ((n {start})) (if (= n {depth}) {at_bottom} (+ 1 (f (+ n 1)))))")
+}
+
+/// The object a handler took when `source` raised it with `raise`, under a
+/// handler that stores it in the global `caught` and returns, after
+/// asserting that the handler's return raised `exception handler returned`
+/// about that object.
+pub(crate) fn caught(interpreter: &mut Interpreter, source: &str) -> Value {
+    eval(interpreter, "(define caught #f)");
+    let error = eval_error(
+        interpreter,
+        &format!("(with-exception-handler (lambda (e) (set! caught e)) (lambda () {source}))"),
+    );
+    let object = eval(interpreter, "caught");
+    assert_eq!(error.message(), "exception handler returned", "{source}");
+    assert!(
+        matches!(error.irritants(), [irritant] if eqv(*irritant, object)),
+        "{source}"
+    );
+    object
 }
 
 /// Binds the global `add1` to a native that adds one to its fixnum argument

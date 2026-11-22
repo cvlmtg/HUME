@@ -16,7 +16,7 @@ use std::rc::Rc;
 
 use rustc_hash::FxHashMap;
 
-use crate::code::{CaptureSource, Clause, Clauses, Code, InlineOp, Instr, Unit};
+use crate::code::{CaptureSource, Clause, Clauses, Code, InlineOp, Instr, Receive, Unit};
 use crate::error::{Error, Span};
 use crate::globals::Globals;
 use crate::heap::Heap;
@@ -292,18 +292,33 @@ impl<'a> Emitter<'a> {
                 self.tasks.push(Task::non_tail(value));
             }
             &NodeKind::Define { target, value } => {
-                let instr = match target {
-                    VarRef::Global(slot) => Instr::DefineGlobal(slot),
-                    VarRef::Local(binding) => {
-                        let CaptureSource::Local(slot) = locate(self.ast, self.lambda, binding)
-                        else {
-                            unreachable!("a body defines its variables in its own frame");
-                        };
-                        Instr::SetLocal(slot)
-                    }
-                };
-                self.tasks.push(Task::Instr(instr, None));
+                let store = self.definition(target);
+                self.tasks.push(Task::Instr(store, None));
                 self.tasks.push(Task::non_tail(value));
+            }
+            // The values are received as the formals take them, one per
+            // formal, then stored from the last formal back, each store but
+            // the last followed by a `Pop` of the unspecified value it
+            // leaves.
+            NodeKind::DefineValues {
+                targets,
+                shape,
+                formals,
+                value,
+            } => {
+                if targets.is_empty() {
+                    self.tasks.push(Task::Instr(Instr::Unspecified, None));
+                }
+                for (position, &target) in targets.iter().enumerate() {
+                    if position > 0 {
+                        self.tasks.push(Task::Instr(Instr::Pop, None));
+                    }
+                    let store = self.definition(target);
+                    self.tasks.push(Task::Instr(store, None));
+                }
+                let receive = Receive::new(*shape, self.add_constant(*formals));
+                self.tasks.push(Task::Instr(Instr::Receive(receive), span));
+                self.tasks.push(Task::non_tail(*value));
             }
             &NodeKind::Lambda(child) => {
                 self.push(Instr::MakeClosure(child.code()), None);
@@ -409,9 +424,29 @@ impl<'a> Emitter<'a> {
     }
 
     fn constant(&mut self, value: Value) {
+        let constant = self.add_constant(value);
+        self.push(Instr::Constant(constant), None);
+    }
+
+    /// Adds `value` to the unit's constants and returns its index.
+    fn add_constant(&mut self, value: Value) -> u32 {
         let constant = index(self.constants.len());
         self.constants.push(value);
-        self.push(Instr::Constant(constant), None);
+        constant
+    }
+
+    /// The instruction that binds the variable `target` a definition
+    /// defines to the value on top of the stack.
+    fn definition(&self, target: VarRef) -> Instr {
+        match target {
+            VarRef::Global(slot) => Instr::DefineGlobal(slot),
+            VarRef::Local(binding) => {
+                let CaptureSource::Local(slot) = locate(self.ast, self.lambda, binding) else {
+                    unreachable!("a body defines its variables in its own frame");
+                };
+                Instr::SetLocal(slot)
+            }
+        }
     }
 
     /// Appends `instr`, recording `span` as where it raises, and returns its

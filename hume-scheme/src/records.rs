@@ -42,8 +42,11 @@ fn named_type(heap: &Heap, value: Value) -> RecordTypeHandle {
     let record_type = match value {
         Value::RecordType(record_type) => Some(record_type),
         Value::Native(native) => match &heap.native(native).code {
-            NativeCode::Record(procedure) => Some(procedure.record_type),
-            NativeCode::Function { .. } | NativeCode::Protocol(_) => None,
+            NativeCode::Record { procedure, .. } => Some(procedure.record_type),
+            NativeCode::Function { .. }
+            | NativeCode::Protocol { .. }
+            | NativeCode::Parameter { .. }
+            | NativeCode::Escape(_) => None,
         },
         _ => None,
     };
@@ -64,7 +67,10 @@ pub(crate) fn call(
     procedure: NativeHandle,
     arguments: &[Value],
 ) -> Result<Value, Error> {
-    let NativeCode::Record(RecordProcedure { record_type, op }) = &heap.native(procedure).code
+    let NativeCode::Record {
+        procedure: RecordProcedure { record_type, op },
+        ..
+    } = &heap.native(procedure).code
     else {
         unreachable!("the VM runs only a record procedure's code here");
     };

@@ -9,6 +9,7 @@ use super::{
     Number, add, compare, divide, fixnum_of, integer, multiply, nearest_quotient, number, rational,
     subtract,
 };
+use crate::builtin::index;
 use crate::code::Relation;
 use crate::error::Error;
 use crate::flonum::{fraction, power_of_two};
@@ -242,6 +243,41 @@ pub(super) fn truncate_remainder(
     integer_remainder(arguments[0], arguments[1], Rounding::Truncate)
 }
 
+/// `floor/`: the values of `floor-quotient` and `floor-remainder`.
+pub(super) fn floor_divide(arguments: &[Value]) -> Result<[Value; 2], Error> {
+    integer_division(arguments[0], arguments[1], Rounding::Floor)
+}
+
+/// `truncate/`: the values of `truncate-quotient` and `truncate-remainder`.
+pub(super) fn truncate_divide(arguments: &[Value]) -> Result<[Value; 2], Error> {
+    integer_division(arguments[0], arguments[1], Rounding::Truncate)
+}
+
+/// The quotient of `n1` by `n2`.
+fn integer_quotient(n1: Value, n2: Value, rounding: Rounding) -> Result<Value, Error> {
+    Division::new(n1, n2, rounding)?.quotient(n1, n2)
+}
+
+/// The remainder of `n1` by `n2`.
+fn integer_remainder(n1: Value, n2: Value, rounding: Rounding) -> Result<Value, Error> {
+    Ok(Division::new(n1, n2, rounding)?.remainder())
+}
+
+/// The quotient then the remainder of `n1` by `n2`. §6.2.6:
+/// "(⟨operator⟩/ n1 n2) ⟹ nq nr".
+fn integer_division(n1: Value, n2: Value, rounding: Rounding) -> Result<[Value; 2], Error> {
+    let division = Division::new(n1, n2, rounding)?;
+    Ok([division.quotient(n1, n2)?, division.remainder()])
+}
+
+/// `exact-integer-sqrt`. §6.2.6: "Returns two non-negative exact integers
+/// s and r where k = s² + r and k < (s + 1)²".
+pub(super) fn exact_integer_sqrt(arguments: &[Value]) -> Result<[Value; 2], Error> {
+    let k = index(arguments[0])?;
+    let root = k.isqrt();
+    Ok([Value::count(root), Value::count(k - root * root)])
+}
+
 /// `gcd`. The exact arguments' divisor is kept as a magnitude, which reaches
 /// `2^63` when every one is 0 or `i64::MIN` and comes back into range with
 /// any other.
@@ -472,25 +508,75 @@ fn floor_differs(remainder: i64, divisor: i64) -> bool {
     remainder != 0 && (remainder < 0) != (divisor < 0)
 }
 
-fn integer_quotient(n1: Value, n2: Value, rounding: Rounding) -> Result<Value, Error> {
-    Ok(match division_operands(n1, n2)? {
-        (Number::Exact(x), Number::Exact(y)) => {
-            let quotient = x
-                .checked_div(y)
-                .ok_or_else(|| Error::exact_overflow(&[n1, n2]))?;
-            Value::Fixnum(match rounding {
-                // A quotient one below the truncated one has a nonzero
-                // remainder, so `y` is not ±1 and the truncated quotient is
-                // above `i64::MIN`.
-                Rounding::Floor if floor_differs(x.wrapping_rem(y), y) => quotient - 1,
-                _ => quotient,
-            })
+/// The integer division of two operands that [`division_operands`]
+/// checked, with its remainder. An inexact quotient is computed only when
+/// asked for.
+enum Division {
+    /// `quotient` is `None` when it is past the fixnums.
+    Exact {
+        quotient: Option<i64>,
+        remainder: i64,
+    },
+    Inexact {
+        x: f64,
+        y: f64,
+        remainder: f64,
+    },
+}
+
+impl Division {
+    /// The division of `n1` by `n2` that takes its quotient as `rounding`
+    /// says.
+    fn new(n1: Value, n2: Value, rounding: Rounding) -> Result<Self, Error> {
+        Ok(match division_operands(n1, n2)? {
+            (Number::Exact(x), Number::Exact(y)) => {
+                // `wrapping_rem` is 0 for `i64::MIN` by -1, where `%` panics.
+                let remainder = x.wrapping_rem(y);
+                let quotient = x.checked_div(y);
+                match rounding {
+                    // A quotient one below the truncated one has a nonzero
+                    // remainder, so `y` is not ±1 and the truncated quotient
+                    // is above `i64::MIN`.
+                    Rounding::Floor if floor_differs(remainder, y) => Division::Exact {
+                        quotient: quotient.map(|quotient| quotient - 1),
+                        remainder: remainder + y,
+                    },
+                    _ => Division::Exact {
+                        quotient,
+                        remainder,
+                    },
+                }
+            }
+            (x, y) => {
+                let (x, y) = (x.to_f64(), y.to_f64());
+                Division::Inexact {
+                    x,
+                    y,
+                    remainder: inexact_remainder(x, y, rounding),
+                }
+            }
+        })
+    }
+
+    /// The quotient of the division of `n1` by `n2`, the operands it was
+    /// made of.
+    fn quotient(&self, n1: Value, n2: Value) -> Result<Value, Error> {
+        match *self {
+            Division::Exact { quotient, .. } => quotient
+                .map(Value::Fixnum)
+                .ok_or_else(|| Error::exact_overflow(&[n1, n2])),
+            Division::Inexact { x, y, remainder } => {
+                Ok(Value::Flonum(inexact_quotient(x, y, remainder)))
+            }
         }
-        (x, y) => {
-            let (x, y) = (x.to_f64(), y.to_f64());
-            Value::Flonum(inexact_quotient(x, y, inexact_remainder(x, y, rounding)))
+    }
+
+    fn remainder(&self) -> Value {
+        match *self {
+            Division::Exact { remainder, .. } => Value::Fixnum(remainder),
+            Division::Inexact { remainder, .. } => Value::Flonum(remainder),
         }
-    })
+    }
 }
 
 /// The integer `q` with `x = q·y + r` for the integral flonums `x` and `y`,
@@ -522,20 +608,6 @@ fn inexact_quotient(x: f64, y: f64, r: f64) -> f64 {
             (q - 1.0).min(q.next_down())
         };
     }
-}
-
-fn integer_remainder(n1: Value, n2: Value, rounding: Rounding) -> Result<Value, Error> {
-    Ok(match division_operands(n1, n2)? {
-        (Number::Exact(x), Number::Exact(y)) => {
-            // `wrapping_rem` is 0 for `i64::MIN` by -1, where `%` panics.
-            let remainder = x.wrapping_rem(y);
-            Value::Fixnum(match rounding {
-                Rounding::Floor if floor_differs(remainder, y) => remainder + y,
-                _ => remainder,
-            })
-        }
-        (x, y) => Value::Flonum(inexact_remainder(x.to_f64(), y.to_f64(), rounding)),
-    })
 }
 
 /// The remainder of the integral flonums `x` by `y`, nonzero. `%` is the

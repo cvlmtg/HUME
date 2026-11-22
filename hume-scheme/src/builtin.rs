@@ -5,14 +5,17 @@ use std::cmp::Ordering;
 use std::ops::Range;
 
 use crate::code::{
-    Arity, BinaryOp, IndexedLoop, InlineOp, ListLoop, Loop, NumericOp, Protocol, Relation,
+    Arity, BinaryOp, IndexedLoop, InlineOp, ListLoop, Loop, NumericOp, Protocol, Raise, Relation,
     Sequence, UnaryOp,
 };
 use crate::error::Error;
-use crate::heap::Heap;
+use crate::globals::Globals;
+use crate::heap::{Heap, NativeHandle};
 use crate::symbol::SymbolTable;
 use crate::value::{Value, eqv};
-use crate::{booleans, bytevectors, chars, equivalence, lists, numbers, strings, symbols, vectors};
+use crate::{
+    booleans, bytevectors, chars, control, equivalence, lists, numbers, strings, symbols, vectors,
+};
 
 /// The code of a builtin written as a native function.
 pub(crate) type BuiltinFn = fn(&mut Heap, &mut SymbolTable, &[Value]) -> Result<Value, Error>;
@@ -44,6 +47,24 @@ impl Builtin {
     /// The builtin's name, arity and body.
     pub(crate) const fn parts(&self) -> (&'static str, Arity, Body) {
         (self.name, self.arity, self.body)
+    }
+
+    /// A new native procedure that is this builtin.
+    pub(crate) fn alloc(&self, heap: &mut Heap, symbols: &mut SymbolTable) -> NativeHandle {
+        let (spelled, arity) = (self.name, self.arity);
+        let name = symbols.intern(spelled);
+        match self.body {
+            Body::Native(function) => heap.alloc_native(name, arity, None, function),
+            Body::Inline(op) => {
+                heap.alloc_native(name, arity, Some(op), move |heap, _, arguments| {
+                    op.call(heap, arguments)
+                })
+            }
+            Body::Cxr => heap.alloc_native(name, arity, None, move |heap, _, arguments| {
+                lists::compose(heap, spelled, arguments[0])
+            }),
+            Body::Protocol(protocol) => heap.alloc_protocol(name, arity, protocol),
+        }
     }
 
     pub(crate) const fn native(name: &'static str, arity: Arity, function: BuiltinFn) -> Self {
@@ -313,6 +334,39 @@ impl Loop {
 /// The builtins the VM carries out, each under its report name.
 const PROTOCOLS: &[Builtin] = &[
     Builtin::protocol("apply", Arity::AtLeast(2), Protocol::Apply),
+    Builtin::protocol("values", Arity::AtLeast(0), Protocol::Values),
+    Builtin::protocol(
+        "call-with-values",
+        Arity::Exactly(2),
+        Protocol::CallWithValues,
+    ),
+    Builtin::protocol(
+        "with-exception-handler",
+        Arity::Exactly(2),
+        Protocol::WithExceptionHandler,
+    ),
+    Builtin::protocol(
+        "raise",
+        Arity::Exactly(1),
+        Protocol::Raise(Raise::NonContinuable),
+    ),
+    Builtin::protocol(
+        "raise-continuable",
+        Arity::Exactly(1),
+        Protocol::Raise(Raise::Continuable),
+    ),
+    Builtin::protocol("error", Arity::AtLeast(1), Protocol::Raise(Raise::Error)),
+    Builtin::protocol(
+        "call-with-current-continuation",
+        Arity::Exactly(1),
+        Protocol::CallWithCurrentContinuation,
+    ),
+    Builtin::protocol("dynamic-wind", Arity::Exactly(3), Protocol::DynamicWind),
+    Builtin::protocol(
+        "make-parameter",
+        Arity::Between { min: 1, max: 2 },
+        Protocol::MakeParameter,
+    ),
     Builtin::protocol(
         "map",
         Arity::AtLeast(2),
@@ -355,9 +409,14 @@ const PROTOCOLS: &[Builtin] = &[
     ),
 ];
 
+/// Each alias with the builtin's report name it binds to the same
+/// procedure.
+const ALIASES: &[(&str, &str)] = &[("call/cc", "call-with-current-continuation")];
+
 /// Every builtin, in one table per module that defines some.
 pub(crate) const TABLES: &[&[Builtin]] = &[
     PROTOCOLS,
+    control::PROCEDURES,
     numbers::PROCEDURES,
     lists::PROCEDURES,
     equivalence::PROCEDURES,
@@ -368,3 +427,21 @@ pub(crate) const TABLES: &[&[Builtin]] = &[
     vectors::PROCEDURES,
     bytevectors::PROCEDURES,
 ];
+
+/// Binds each builtin and each alias in `globals` to its procedure.
+pub(crate) fn bind_all(heap: &mut Heap, symbols: &mut SymbolTable, globals: &mut Globals) {
+    for builtin in TABLES.iter().copied().flatten() {
+        let native = builtin.alloc(heap, symbols);
+        let (name, ..) = builtin.parts();
+        let slot = globals.slot(symbols.intern(name));
+        globals.define(slot, Value::Native(native));
+    }
+    for &(alias, name) in ALIASES {
+        let named = globals.slot(symbols.intern(name));
+        let procedure = globals
+            .get(named)
+            .expect("an alias names a builtin bound above");
+        let slot = globals.slot(symbols.intern(alias));
+        globals.define(slot, procedure);
+    }
+}

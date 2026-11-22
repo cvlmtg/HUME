@@ -1,9 +1,9 @@
 //! The VM: runs compiled code on a value stack and a frame stack, so running
 //! Scheme never recurses on the Rust stack.
 //!
-//! A run starts with an empty value stack and leaves it empty, so nothing
-//! from one run is a root of the next. An error clears both stacks before it
-//! leaves, so the VM stays usable.
+//! A run starts with an empty value stack, no frame and an empty dynamic
+//! environment, and leaves them so, so nothing from one run is a root of
+//! the next or reaches it.
 //!
 //! A run calls a procedure, and a top-level form runs as a call with no
 //! arguments of a closure of its code. A closure's frame starts above its
@@ -22,9 +22,59 @@
 //! call the last round made, then makes the next call as an ordinary call,
 //! or ends the frame.
 //!
-//! A tail call replaces the running frame with its callee's, so a loop of
-//! tail calls runs in one frame. Starting any other frame raises
-//! `recursion limit exceeded` while the limit's count of frames is active.
+//! A control frame runs a call of a builtin that calls procedures back,
+//! such as `call-with-values`, laid out as a loop frame is. A round makes
+//! at most one call, ordinary or in place of the frame, so no call nests
+//! inside another on the Rust stack.
+//!
+//! A call delivers its values in place of its operator and arguments. One
+//! value is the common case and nothing inspects where it goes. Any other
+//! count is checked against the continuation, the running frame: a closure
+//! frame whose next instruction, past any jumps, discards the value drops
+//! them all, one whose next instruction receives values takes them as its
+//! formals, a control frame awaiting any count keeps them, and every other
+//! continuation raises `wrong number of values`.
+//!
+//! A tail call replaces the running frame, of whatever kind, with its
+//! callee's, so a loop of tail calls runs in one frame. Starting any other
+//! frame raises `recursion limit exceeded` while the limit's count of
+//! frames is active.
+//!
+//! A call of a parameter object completes without a frame. It delivers the
+//! value of the innermost binding of that parameter in the dynamic
+//! environment, found by walking the bindings from the innermost, and the
+//! parameter's own value when none binds it. A parameterize frame converts
+//! its values before it links itself as the innermost bindings.
+//!
+//! A continuation frame runs a call of `call/cc`. The escape procedure it
+//! makes names the frame by its index and by a number no later frame at
+//! that index has, so it is live while that frame is active and not in an
+//! extent being left, and raises `inactive continuation` once it is not.
+//! Calling it starts an escape frame above the caller, which calls the
+//! after thunk of each `dynamic-wind` it leaves, innermost first, then cuts
+//! both stacks back to the continuation frame and delivers its arguments
+//! there. A tail call of `call/cc` from the frame directly above a
+//! continuation frame calls its procedure above that frame with that
+//! frame's escape procedure, which names the same continuation, so a loop
+//! through `call/cc` runs in constant frames.
+//!
+//! An error is raised where it occurs, as `raise` raises its error object:
+//! the frame that erred stays at its instruction or round in progress, a
+//! raise frame above it calls the current exception handler, and the
+//! frame that erred never runs again. A raise no handler takes ends the
+//! run with the error object's message and irritants and a backtrace of
+//! the frames active then, once a failing frame above them has called the
+//! after thunk of each `dynamic-wind` still active, innermost first. The
+//! run's end clears both stacks and the dynamic environment, so the VM
+//! stays usable. A raise whose current handler is a guard's keeps the
+//! frames of the raise while it leaves the winds of the guard's body and
+//! calls the guard's selector; the clause the selector chooses runs in the
+//! guard's frame's place once both stacks are cut back to that frame. A
+//! raise, an escape or a failing frame that starts in the last two frames
+//! under the limit, the limit's own error included, has
+//! [`OVERFLOW_HEADROOM`] frames past the limit while its frame is active,
+//! so the handler or after thunk it calls has frames. A raise past those
+//! ends the run without a handler.
 //!
 //! The VM collects only at a safe point: before each instruction or round,
 //! and when a run ends with its value alone on the stack. No instruction or
@@ -37,14 +87,24 @@ use std::rc::Rc;
 
 use crate::builtin::BuiltinFn;
 use crate::code::{
-    Arity, CaptureSource, Clause, Clauses, CodeRef, InlineOp, Instr, Loop, Protocol, Unit,
+    Arity, CaptureSource, Clause, Clauses, CodeRef, InlineOp, Instr, Loop, Protocol, Raise,
+    Receive, TwoValued, Unit,
 };
 use crate::error::{Error, Location};
 use crate::globals::Globals;
-use crate::heap::{ClosureHandle, Heap, HeapRef, NativeCode, NativeFn, NativeHandle, Variable};
+use crate::heap::{
+    ClosureHandle, Heap, HeapRef, NativeCode, NativeFn, NativeHandle, PromiseState, Variable,
+};
 use crate::symbol::SymbolTable;
 use crate::value::{Procedure, Value};
-use crate::{lists, records};
+use crate::{lists, numbers, records};
+use control::{
+    CallWithValues, Capture, Control, Controlling, Forcing, Leaving, MakingParameter,
+    Parameterizing, Winding,
+};
+pub(crate) use dynamic::Continuation;
+use dynamic::DynamicEnv;
+use exception::{Handler, Handling, RaiseStage};
 use protocol::Layout;
 
 /// One active call.
@@ -54,10 +114,29 @@ struct Frame {
     activation: Activation,
 }
 
+const _: () = assert!(
+    mem::size_of::<Frame>() == 56,
+    "a frame keeps its size, so what a frame kind keeps past it goes in slots"
+);
+
 impl Frame {
     /// The stack height before the frame began: its operator's index.
     fn start(&self) -> usize {
         self.base - 1
+    }
+
+    /// The call a frame that takes this frame's place is at: a closure
+    /// frame's instruction in progress, or the call a loop or control frame
+    /// took the place of, if any.
+    fn site(&self) -> Option<Site> {
+        match &self.activation {
+            Activation::Closure(running) => Some(Site {
+                code: running.code.clone(),
+                pc: running.pc,
+            }),
+            Activation::Loop(Looping { site, .. })
+            | Activation::Control(Controlling { site, .. }) => site.clone(),
+        }
     }
 }
 
@@ -65,6 +144,7 @@ impl Frame {
 enum Activation {
     Closure(Running),
     Loop(Looping),
+    Control(Controlling),
 }
 
 /// A closure's activation.
@@ -93,6 +173,7 @@ struct Looping {
 }
 
 /// A call instruction: the one before `pc` in `code`.
+#[derive(Clone)]
 struct Site {
     code: CodeRef,
     pc: usize,
@@ -111,9 +192,30 @@ enum Function {
 /// What a call runs, found before its frame is made.
 enum Callee {
     Native(Function),
+    /// A builtin that completes without a frame and leaves its values in
+    /// place of its operator and arguments.
+    Values(Delivering),
     Closure(ClosureCall),
     /// A loop builtin, which runs in a loop frame.
     Loop(Loop),
+    /// A builtin that runs in a control frame, which starts as this.
+    Control(Control),
+}
+
+/// A builtin that completes without a frame.
+enum Delivering {
+    /// `values`, whose arguments are its values.
+    Arguments,
+    /// A procedure of two values.
+    Two(TwoValued),
+    /// A call of a parameter object, which delivers its value.
+    Parameter(NativeHandle),
+    /// `make-parameter` with no converter, which delivers a new parameter
+    /// object.
+    NewParameter,
+    /// `force` of a value that needs no forcing: that value, or the value of
+    /// a promise already forced.
+    Itself(Value),
 }
 
 /// A call to a closure: the clause that accepts it, and where the code
@@ -124,15 +226,62 @@ struct ClosureCall {
     clause: Clause,
 }
 
+/// How an instruction or a round stops short.
+enum Stop {
+    /// An error, which the VM raises where it occurred.
+    Raise(Error),
+    /// The error that ends the run.
+    Fail(Failed),
+}
+
+impl From<Error> for Stop {
+    fn from(error: Error) -> Self {
+        Self::Raise(error)
+    }
+}
+
+/// The error a run ends with, for a raise no handler took. Only
+/// [`Vm::fail`] makes one, and nothing raises it again.
+struct Failed(Error);
+
+/// A driver frame that the ceiling leaves no room for.
+struct NoRoom;
+
+/// Where a frame starts: above the running frame, or in its place.
+#[derive(Clone, Copy)]
+enum Start {
+    Above,
+    InPlace,
+}
+
 /// The most frames that can be active at once until the embedder sets
 /// another limit.
 pub(crate) const DEFAULT_LIMIT: usize = 100_000;
 
+/// How many frames past the limit a run has while a driver that started in
+/// the last two frames under the limit is active: that driver, the handler
+/// or after thunk it calls and what that calls take them.
+pub(crate) const OVERFLOW_HEADROOM: usize = 1_000;
+
 pub(crate) struct Vm {
     stack: Vec<Variable>,
     frames: Vec<Frame>,
-    /// The most frames that can be active at once.
+    /// The most frames that can be active at once, while no driver has
+    /// lifted the ceiling.
     limit: usize,
+    /// The index of the driver frame that lifted the ceiling past `limit`,
+    /// `None` while the ceiling is `limit`. It is set while that frame is
+    /// active and only then, and a driver that starts while it is set does
+    /// not lift again, so it names the lowest such frame.
+    lifted: Option<usize>,
+    /// The dynamic environment of the running code.
+    environment: DynamicEnv,
+    /// The index of the innermost driver frame that leaves winds, which
+    /// keeps the one before it: the extents those drivers left are hidden.
+    leaving: Option<usize>,
+    /// How many continuation frames made an escape procedure, in every
+    /// run: the number of the next one.
+    continuations: u64,
     /// The arguments of the native call in progress. Kept across calls so a
     /// native call allocates only until the buffer has grown to the largest
     /// argument count.
@@ -143,6 +292,17 @@ pub(crate) struct Vm {
     /// How many native calls ran.
     #[cfg(test)]
     pub(crate) native_calls: usize,
+    /// How many times a continuation was inspected to deliver other than
+    /// one value to it.
+    #[cfg(test)]
+    pub(crate) deliveries: usize,
+    /// How many frames were read to tell whether an escape procedure is
+    /// live.
+    #[cfg(test)]
+    pub(crate) liveness_steps: usize,
+    /// How many parameter bindings reads of a parameter compared.
+    #[cfg(test)]
+    pub(crate) parameter_steps: usize,
 }
 
 impl Default for Vm {
@@ -151,11 +311,21 @@ impl Default for Vm {
             stack: Vec::new(),
             frames: Vec::new(),
             limit: DEFAULT_LIMIT,
+            lifted: None,
+            environment: DynamicEnv::default(),
+            leaving: None,
+            continuations: 0,
             arguments: Vec::new(),
             #[cfg(test)]
             frame_peak: 0,
             #[cfg(test)]
             native_calls: 0,
+            #[cfg(test)]
+            deliveries: 0,
+            #[cfg(test)]
+            liveness_steps: 0,
+            #[cfg(test)]
+            parameter_steps: 0,
         }
     }
 }
@@ -190,173 +360,322 @@ impl Vm {
         self.stack.push(Variable::Value(procedure));
         self.stack
             .extend(arguments.iter().copied().map(Variable::Value));
-        let result = self.apply(heap, symbols, arguments.len()).and_then(|()| {
-            if !self.frames.is_empty() {
-                self.execute(heap, symbols, globals)?;
+        let ran = match self.apply(heap, symbols, arguments.len()) {
+            Ok(()) => Ok(()),
+            Err(error) => self.raise(heap, error),
+        }
+        .and_then(|()| self.execute(heap, symbols, globals));
+        let result = match ran {
+            Ok(()) => {
+                self.safe_point(heap, globals);
+                Ok(pop(&mut self.stack).get(heap))
             }
-            self.safe_point(heap, globals);
-            Ok(pop(&mut self.stack).get(heap))
-        });
-        let result = result.map_err(|error| {
-            let error = error.traced(self.backtrace());
-            self.stack.clear();
-            self.frames.clear();
-            error
-        });
+            Err(Failed(error)) => {
+                self.stack.clear();
+                self.frames.clear();
+                self.environment = DynamicEnv::default();
+                self.leaving = None;
+                Err(error)
+            }
+        };
+        self.lifted = None;
         debug_assert!(
-            self.stack.is_empty() && self.frames.is_empty(),
-            "a run leaves both stacks empty"
+            self.stack.is_empty()
+                && self.frames.is_empty()
+                && self.environment == DynamicEnv::default()
+                && self.leaving.is_none(),
+            "a run leaves both stacks, the dynamic environment and the drivers empty"
         );
         result
     }
 
-    /// Runs instructions until the outermost frame ends, leaving its value
-    /// in that frame's operator slot.
+    /// Runs instructions and rounds until no frame is left, leaving the
+    /// outermost frame's value in its operator slot, and raises each error
+    /// one of them returns.
     fn execute(
         &mut self,
         heap: &mut Heap,
         symbols: &mut SymbolTable,
         globals: &mut Globals,
-    ) -> Result<(), Error> {
-        loop {
+    ) -> Result<(), Failed> {
+        while !self.frames.is_empty() {
             self.safe_point(heap, globals);
-            let frame = self.frames.last_mut().expect("a running VM has a frame");
-            let base = frame.base;
-            let frame = match &mut frame.activation {
-                Activation::Closure(running) => running,
-                Activation::Loop(looping) => {
-                    let layout = Layout::new(base, looping);
-                    if self.round(heap, symbols, layout)? {
-                        return Ok(());
+            match self.step(heap, symbols, globals) {
+                Ok(()) => {}
+                Err(Stop::Raise(error)) => self.raise(heap, error)?,
+                Err(Stop::Fail(failed)) => return Err(failed),
+            }
+        }
+        Ok(())
+    }
+
+    /// Raises the error object of `error` where it occurred, as `raise`
+    /// raises: the running frame, if any, stays at its instruction or round
+    /// in progress with its slots and never runs again, and a raise frame
+    /// above it calls the current handler. Fails when the ceiling leaves no
+    /// room for the raise.
+    fn raise(&mut self, heap: &mut Heap, error: Error) -> Result<(), Failed> {
+        let object = crate::control::error_object(heap, &error);
+        // The raise frame's operator slot. Nothing reads it, since a raise
+        // that is not continuable never ends its frame.
+        self.stack.push(Variable::Value(Value::Unspecified));
+        self.stack.push(Variable::Value(object));
+        let frame = self.raise_frame(Raise::NonContinuable, None);
+        match self.start_driver(frame, Start::Above) {
+            Ok(()) => Ok(()),
+            Err(NoRoom) => self.fail(heap, object),
+        }
+    }
+
+    /// Ends the run for the raise of `object`, which no handler took: with
+    /// the error [`Vm::failed`] makes when no wind is linked, or else by
+    /// starting a failing frame, which leaves every linked wind first.
+    fn fail(&mut self, heap: &Heap, object: Value) -> Result<(), Failed> {
+        if self.environment.winds.is_none() {
+            return Err(self.failed(heap, object, self.frames.len()));
+        }
+        let frame = self.failing_frame(object);
+        let Ok(()) = self.start_driver(frame, Start::Above) else {
+            unreachable!("the driver start refuses no failing frame");
+        };
+        Ok(())
+    }
+
+    /// The error that ends the run for the raise of `object`, which no
+    /// handler took, traced with the outermost `active` frames, those that
+    /// were active when the raise found no handler.
+    fn failed(&self, heap: &Heap, object: Value, active: usize) -> Failed {
+        let backtrace = self.backtrace(active);
+        Failed(crate::control::uncaught(heap, object).traced(backtrace))
+    }
+
+    /// Runs the running frame's next instruction, or its next round.
+    fn step(
+        &mut self,
+        heap: &mut Heap,
+        symbols: &mut SymbolTable,
+        globals: &mut Globals,
+    ) -> Result<(), Stop> {
+        let frame = self.frames.last_mut().expect("a running VM has a frame");
+        let base = frame.base;
+        let frame = match &mut frame.activation {
+            Activation::Closure(running) => running,
+            Activation::Loop(looping) => {
+                let layout = Layout::new(base, looping);
+                return Ok(self.round(heap, symbols, layout)?);
+            }
+            Activation::Control(_) => return self.control_round(heap, symbols, base),
+        };
+        let slot_at = |slot: u32| base + slot as usize;
+        let instr = frame.code.compiled().instructions[frame.pc];
+        frame.pc += 1;
+        match instr {
+            Instr::Constant(index) => self
+                .stack
+                .push(Variable::Value(frame.code.unit.constants[index as usize])),
+            Instr::Unspecified => self.stack.push(Variable::Value(Value::Unspecified)),
+            Instr::Unassigned => self.stack.push(Variable::Unassigned),
+            Instr::Local(slot) => {
+                let value = self.stack[slot_at(slot)].get(heap);
+                self.stack.push(Variable::Value(value));
+            }
+            Instr::CheckedLocal(slot, name) => {
+                let value = checked(frame, heap, self.stack[slot_at(slot)], name)?;
+                self.stack.push(Variable::Value(value));
+            }
+            Instr::SetLocal(slot) => set_local(&mut self.stack, heap, slot_at(slot)),
+            Instr::CheckedSetLocal(slot, name) => {
+                checked(frame, heap, self.stack[slot_at(slot)], name)?;
+                set_local(&mut self.stack, heap, slot_at(slot));
+            }
+            Instr::InitLocal(slot) => {
+                let value = pop(&mut self.stack);
+                self.stack[slot_at(slot)] = value;
+            }
+            Instr::ClearLocal(slot) => self.stack[slot_at(slot)] = Variable::Unassigned,
+            Instr::BoxLocal(slot) => {
+                let local = &mut self.stack[slot_at(slot)];
+                let value = local.assigned(heap);
+                *local = Variable::Boxed(heap.alloc_box(value));
+            }
+            Instr::Capture(index) => {
+                let value = frame.capture(heap, index).get(heap);
+                self.stack.push(Variable::Value(value));
+            }
+            Instr::CheckedCapture(index, name) => {
+                let value = checked(frame, heap, frame.capture(heap, index), name)?;
+                self.stack.push(Variable::Value(value));
+            }
+            Instr::SetCapture(index) => set_capture(&mut self.stack, heap, frame, index),
+            Instr::CheckedSetCapture(index, name) => {
+                checked(frame, heap, frame.capture(heap, index), name)?;
+                set_capture(&mut self.stack, heap, frame, index);
+            }
+            Instr::MakeClosure(code) => {
+                let code = CodeRef {
+                    unit: Rc::clone(&frame.code.unit),
+                    index: code,
+                };
+                let captures = code
+                    .compiled()
+                    .captures
+                    .iter()
+                    .map(|&source| match source {
+                        CaptureSource::Local(slot) => self.stack[slot_at(slot)],
+                        CaptureSource::Capture(index) => frame.capture(heap, index),
+                    })
+                    .collect();
+                let closure = heap.alloc_closure(code, captures);
+                self.stack.push(Variable::Value(Value::Closure(closure)));
+            }
+            Instr::Global(slot) => {
+                let value = globals
+                    .get(slot)
+                    .ok_or_else(|| Error::unbound_variable(globals.name(slot)))?;
+                self.stack.push(Variable::Value(value));
+            }
+            Instr::SetGlobal(slot) => {
+                if globals.get(slot).is_none() {
+                    return Err(Error::unbound_variable(globals.name(slot)).into());
+                }
+                globals.assign(slot, replace_top(&mut self.stack, heap));
+            }
+            Instr::DefineGlobal(slot) => {
+                globals.define(slot, replace_top(&mut self.stack, heap));
+            }
+            Instr::Receive(receive) => self.receive(heap, receive, 1)?,
+            Instr::Pop => {
+                pop(&mut self.stack);
+            }
+            Instr::Jump(target) => frame.pc = target as usize,
+            Instr::JumpIfFalse(target) => {
+                if !pop(&mut self.stack).get(heap).is_true() {
+                    frame.pc = target as usize;
+                }
+            }
+            Instr::Call(argc) => self.apply(heap, symbols, argc as usize)?,
+            Instr::TailCall(argc) => self.tail_apply(heap, symbols, argc as usize)?,
+            Instr::Inline(op) => {
+                if !self.inline(heap, op)? {
+                    self.apply(heap, symbols, op.operands() as usize)?;
+                }
+            }
+            Instr::TailInline(op) => {
+                if self.inline(heap, op)? {
+                    self.end_frame(heap);
+                } else {
+                    self.tail_apply(heap, symbols, op.operands() as usize)?;
+                }
+            }
+            Instr::Return => self.end_frame(heap),
+        }
+        Ok(())
+    }
+
+    /// Ends the running frame with the value on top of the stack, which
+    /// takes the frame's operator slot.
+    fn end_frame(&mut self, heap: &Heap) {
+        let frame = self.frames.pop().expect("a running VM has a frame");
+        let value = pop(&mut self.stack).get(heap);
+        self.stack.truncate(frame.start());
+        self.stack.push(Variable::Value(value));
+    }
+
+    /// Ends the running frame with the top `count` values of the stack,
+    /// which take the frame's place from its operator slot on, and delivers
+    /// them to the continuation that frame returns to.
+    fn finish(&mut self, heap: &mut Heap, count: usize) -> Result<(), Error> {
+        if count == 1 {
+            self.end_frame(heap);
+            return Ok(());
+        }
+        let frame = self.frames.pop().expect("a running VM has a frame");
+        let values_at = self.stack.len() - count;
+        self.stack.drain(frame.start()..values_at);
+        self.deliver(heap, count)
+    }
+
+    /// Delivers the top `count` values of the stack to the continuation: the
+    /// running frame, or the run's caller when no frame is left. A single
+    /// value stays on the stack, as any call's value does. Of more or fewer,
+    /// a closure frame whose next instruction, reached through any jumps, is
+    /// a `Pop` drops them and continues past it, and one whose next
+    /// instruction is a `Receive` continues past it once it has taken them.
+    /// A control frame keeps them when it awaits any count.
+    /// Every other continuation raises. R7RS §6.10: "Most continuations
+    /// take only one value"; those of non-final expressions of a sequence
+    /// "take an arbitrary number of values because they discard the values
+    /// passed to them in any event", and "The effect of passing no values
+    /// or more than one value to continuations that were not created in one
+    /// of these ways is unspecified."
+    fn deliver(&mut self, heap: &mut Heap, count: usize) -> Result<(), Error> {
+        if count == 1 {
+            return Ok(());
+        }
+        #[cfg(test)]
+        {
+            self.deliveries += 1;
+        }
+        let wrong = || Err(Error::wrong_number_of_values(count));
+        let Some(frame) = self.frames.last_mut() else {
+            return wrong();
+        };
+        match &mut frame.activation {
+            Activation::Closure(running) => {
+                let instructions = &running.code.compiled().instructions;
+                let mut pc = running.pc;
+                let receive = loop {
+                    match instructions[pc] {
+                        Instr::Jump(target) => pc = target as usize,
+                        Instr::Pop => break None,
+                        Instr::Receive(receive) => break Some(receive),
+                        _ => return wrong(),
                     }
-                    continue;
-                }
-            };
-            let slot_at = |slot: u32| base + slot as usize;
-            let instr = frame.code.compiled().instructions[frame.pc];
-            frame.pc += 1;
-            match instr {
-                Instr::Constant(index) => self
-                    .stack
-                    .push(Variable::Value(frame.code.unit.constants[index as usize])),
-                Instr::Unspecified => self.stack.push(Variable::Value(Value::Unspecified)),
-                Instr::Unassigned => self.stack.push(Variable::Unassigned),
-                Instr::Local(slot) => {
-                    let value = self.stack[slot_at(slot)].get(heap);
-                    self.stack.push(Variable::Value(value));
-                }
-                Instr::CheckedLocal(slot, name) => {
-                    let value = checked(frame, heap, self.stack[slot_at(slot)], name)?;
-                    self.stack.push(Variable::Value(value));
-                }
-                Instr::SetLocal(slot) => set_local(&mut self.stack, heap, slot_at(slot)),
-                Instr::CheckedSetLocal(slot, name) => {
-                    checked(frame, heap, self.stack[slot_at(slot)], name)?;
-                    set_local(&mut self.stack, heap, slot_at(slot));
-                }
-                Instr::InitLocal(slot) => {
-                    let value = pop(&mut self.stack);
-                    self.stack[slot_at(slot)] = value;
-                }
-                Instr::ClearLocal(slot) => self.stack[slot_at(slot)] = Variable::Unassigned,
-                Instr::BoxLocal(slot) => {
-                    let local = &mut self.stack[slot_at(slot)];
-                    let value = local.assigned(heap);
-                    *local = Variable::Boxed(heap.alloc_box(value));
-                }
-                Instr::Capture(index) => {
-                    let value = frame.capture(heap, index).get(heap);
-                    self.stack.push(Variable::Value(value));
-                }
-                Instr::CheckedCapture(index, name) => {
-                    let value = checked(frame, heap, frame.capture(heap, index), name)?;
-                    self.stack.push(Variable::Value(value));
-                }
-                Instr::SetCapture(index) => set_capture(&mut self.stack, heap, frame, index),
-                Instr::CheckedSetCapture(index, name) => {
-                    checked(frame, heap, frame.capture(heap, index), name)?;
-                    set_capture(&mut self.stack, heap, frame, index);
-                }
-                Instr::MakeClosure(code) => {
-                    let code = CodeRef {
-                        unit: Rc::clone(&frame.code.unit),
-                        index: code,
-                    };
-                    let captures = code
-                        .compiled()
-                        .captures
-                        .iter()
-                        .map(|&source| match source {
-                            CaptureSource::Local(slot) => self.stack[slot_at(slot)],
-                            CaptureSource::Capture(index) => frame.capture(heap, index),
-                        })
-                        .collect();
-                    let closure = heap.alloc_closure(code, captures);
-                    self.stack.push(Variable::Value(Value::Closure(closure)));
-                }
-                Instr::Global(slot) => {
-                    let value = globals
-                        .get(slot)
-                        .ok_or_else(|| Error::unbound_variable(globals.name(slot)))?;
-                    self.stack.push(Variable::Value(value));
-                }
-                Instr::SetGlobal(slot) => {
-                    if globals.get(slot).is_none() {
-                        return Err(Error::unbound_variable(globals.name(slot)));
+                };
+                running.pc = pc + 1;
+                match receive {
+                    None => {
+                        let values_at = self.stack.len() - count;
+                        self.stack.truncate(values_at);
+                        Ok(())
                     }
-                    globals.assign(slot, replace_top(&mut self.stack, heap));
+                    Some(receive) => self.receive(heap, receive, count),
                 }
-                Instr::DefineGlobal(slot) => {
-                    globals.define(slot, replace_top(&mut self.stack, heap));
-                }
-                Instr::Pop => {
-                    pop(&mut self.stack);
-                }
-                Instr::Jump(target) => frame.pc = target as usize,
-                Instr::JumpIfFalse(target) => {
-                    if !pop(&mut self.stack).get(heap).is_true() {
-                        frame.pc = target as usize;
-                    }
-                }
-                Instr::Call(argc) => self.apply(heap, symbols, argc as usize)?,
-                Instr::TailCall(argc) => {
-                    if self.tail_apply(heap, symbols, argc as usize)? {
-                        return Ok(());
-                    }
-                }
-                Instr::Inline(op) => {
-                    if !self.inline(heap, op)? {
-                        self.apply(heap, symbols, op.operands() as usize)?;
-                    }
-                }
-                Instr::TailInline(op) => {
-                    let last = if self.inline(heap, op)? {
-                        self.end_frame(heap)
-                    } else {
-                        self.tail_apply(heap, symbols, op.operands() as usize)?
-                    };
-                    if last {
-                        return Ok(());
-                    }
-                }
-                Instr::Return => {
-                    if self.end_frame(heap) {
-                        return Ok(());
-                    }
+            }
+            Activation::Loop(_) => wrong(),
+            Activation::Control(controlling) => {
+                if controlling.takes_any_count() {
+                    Ok(())
+                } else {
+                    wrong()
                 }
             }
         }
     }
 
-    /// Ends the running frame with the value on top of the stack, which
-    /// takes the frame's operator slot. Returns whether it was the last
-    /// frame.
-    fn end_frame(&mut self, heap: &Heap) -> bool {
-        let frame = self.frames.pop().expect("a running VM has a frame");
-        let value = pop(&mut self.stack).get(heap);
-        self.stack.truncate(frame.start());
-        self.stack.push(Variable::Value(value));
-        self.frames.is_empty()
+    /// Takes the top `count` values of the stack as `receive`, an
+    /// instruction of the running frame's code, has it. R7RS §5.3.3 on
+    /// `define-values`: "the ⟨formals⟩ are bound to the return values in
+    /// the same way that the ⟨formals⟩ in a lambda expression are matched
+    /// to the arguments in a procedure call".
+    fn receive(&mut self, heap: &mut Heap, receive: Receive, count: usize) -> Result<(), Error> {
+        let arity = receive.arity();
+        if !arity.accepts(count) {
+            let Some(Frame {
+                activation: Activation::Closure(running),
+                ..
+            }) = self.frames.last()
+            else {
+                unreachable!("a receive runs in a closure frame");
+            };
+            let formals = running.code.unit.constants[receive.formals as usize];
+            return Err(Error::wrong_number_of_arguments(formals, count));
+        }
+        if let Arity::AtLeast(required) = arity {
+            let first = self.stack.len() - count;
+            self.gather_rest(heap, first + required);
+        }
+        Ok(())
     }
 
     /// Collects if the heap asks for it, with every variable on the stack,
@@ -375,7 +694,7 @@ impl Vm {
                     .iter()
                     .filter_map(|frame| match &frame.activation {
                         Activation::Closure(running) => Some(HeapRef::from(running.closure)),
-                        Activation::Loop(_) => None,
+                        Activation::Loop(_) | Activation::Control(_) => None,
                     }),
             )
             .chain(globals.values().filter_map(HeapRef::of));
@@ -383,7 +702,8 @@ impl Vm {
     }
 
     /// Calls the operator that lies below the top `argc` values of the
-    /// stack with them, and replaces all of them with the result.
+    /// stack with them, and replaces all of them with the values the call
+    /// delivers.
     fn apply(
         &mut self,
         heap: &mut Heap,
@@ -395,54 +715,107 @@ impl Vm {
             Callee::Native(function) => {
                 return self.apply_native(heap, symbols, &function, argc);
             }
+            Callee::Values(delivering) => {
+                let count = self.produce(heap, delivering, argc)?;
+                return self.deliver(heap, count);
+            }
             Callee::Closure(call) => self.callee_frame(heap, call, argc),
             Callee::Loop(kind) => self.loop_frame(heap, kind, argc, None)?,
+            Callee::Control(control) => {
+                let frame = self.control_frame(heap, control, argc, None)?;
+                return self.start_control(frame, control, Start::Above);
+            }
         };
         self.push_frame(frame)
     }
 
     /// Calls the operator that lies below the top `argc` values of the
-    /// stack with them in place of the running frame. Returns whether that
-    /// frame was the last one and the call has finished.
+    /// stack with them in place of the running frame, whatever its kind: the
+    /// values of the call are the frame's. The callee's frame is made, and
+    /// its arguments checked, before the running frame's slots are dropped,
+    /// so an error raises with the running frame whole.
     fn tail_apply(
         &mut self,
         heap: &mut Heap,
         symbols: &mut SymbolTable,
         argc: usize,
-    ) -> Result<bool, Error> {
+    ) -> Result<(), Error> {
         let (callee, argc) = self.resolve(heap, argc)?;
         let frame = match callee {
             Callee::Native(function) => {
                 self.apply_native(heap, symbols, &function, argc)?;
-                return Ok(self.end_frame(heap));
+                self.end_frame(heap);
+                return Ok(());
             }
-            Callee::Closure(call) => {
-                self.leave_frame(argc);
-                self.callee_frame(heap, call, argc)
+            Callee::Values(delivering) => {
+                let count = self.produce(heap, delivering, argc)?;
+                return self.finish(heap, count);
             }
+            Callee::Closure(call) => self.callee_frame(heap, call, argc),
             Callee::Loop(kind) => {
-                let Some(Frame {
-                    activation: Activation::Closure(running),
-                    ..
-                }) = self.frames.last()
-                else {
-                    unreachable!("a tail call is an instruction of a closure's frame");
-                };
-                let site = Site {
-                    code: running.code.clone(),
-                    pc: running.pc,
-                };
-                self.leave_frame(argc);
-                self.loop_frame(heap, kind, argc, Some(site))?
+                let site = self.running_site();
+                self.loop_frame(heap, kind, argc, site)?
+            }
+            Callee::Control(control) => {
+                if let Control::Continuation(_) = control
+                    && let Some(escape) = self.escape_below()
+                {
+                    // The continuation of this call is the continuation
+                    // frame's, so its escape procedure is the one to pass.
+                    self.leave_frame(argc);
+                    self.frames.pop();
+                    let operator_at = self.operator_at(argc);
+                    self.stack[operator_at] = self.stack[operator_at + 1];
+                    self.stack[operator_at + 1] = escape;
+                    return self.apply(heap, symbols, argc);
+                }
+                let site = self.running_site();
+                let frame = self.control_frame(heap, control, argc, site)?;
+                return self.start_control(frame, control, Start::InPlace);
             }
         };
-        *self.frames.last_mut().expect("a running VM has a frame") = frame;
-        Ok(false)
+        self.take_place(frame);
+        Ok(())
+    }
+
+    /// Starts `frame`, the control frame of a call of `control`, where
+    /// `start` says: through [`Vm::start_driver`] for a driver, which raises
+    /// `recursion limit exceeded` when the ceiling leaves it no room.
+    fn start_control(&mut self, frame: Frame, control: Control, start: Start) -> Result<(), Error> {
+        if control.drives() {
+            return self
+                .start_driver(frame, start)
+                .map_err(|NoRoom| Error::recursion_limit_exceeded(self.limit));
+        }
+        match start {
+            Start::Above => self.push_frame(frame),
+            Start::InPlace => {
+                self.take_place(frame);
+                Ok(())
+            }
+        }
+    }
+
+    /// Puts `frame`, whose operator lies above the running frame's slots,
+    /// in place of the running frame: drops those slots, which moves
+    /// `frame`'s own slots down onto them.
+    fn take_place(&mut self, mut frame: Frame) {
+        let running = self.frames.last_mut().expect("a running VM has a frame");
+        let start = running.start();
+        let dropped = frame.start() - start;
+        self.stack.drain(start..frame.start());
+        frame.base -= dropped;
+        *running = frame;
+    }
+
+    /// The site a frame that takes the running frame's place is at.
+    fn running_site(&self) -> Option<Site> {
+        self.frames.last().expect("a running VM has a frame").site()
     }
 
     /// Drops the running frame's slots, which lie below the operator of the
     /// call whose `argc` arguments lie on top of the stack, so that call
-    /// can take the frame's place.
+    /// can take the frame's place once the frame is popped.
     fn leave_frame(&mut self, argc: usize) {
         let operator_at = self.operator_at(argc);
         let start = self
@@ -473,15 +846,71 @@ impl Vm {
                         NativeCode::Function { function, .. } => {
                             Callee::Native(Function::Registered(Rc::clone(function)))
                         }
-                        NativeCode::Protocol(Protocol::Apply) => {
-                            argc = self.spread(heap, argc)?;
-                            continue;
-                        }
-                        NativeCode::Protocol(Protocol::Loop(kind)) => match kind.native(argc) {
-                            Some(function) => Callee::Native(Function::Builtin(function)),
-                            None => Callee::Loop(*kind),
+                        NativeCode::Protocol { protocol, .. } => match *protocol {
+                            Protocol::Apply => {
+                                argc = self.spread(heap, argc)?;
+                                continue;
+                            }
+                            Protocol::Loop(kind) => match kind.native(argc) {
+                                Some(function) => Callee::Native(Function::Builtin(function)),
+                                None => Callee::Loop(kind),
+                            },
+                            Protocol::Values => Callee::Values(Delivering::Arguments),
+                            Protocol::TwoValues(op) => Callee::Values(Delivering::Two(op)),
+                            Protocol::CallWithValues => {
+                                Callee::Control(Control::CallWithValues(CallWithValues::Produce))
+                            }
+                            Protocol::WithExceptionHandler => Callee::Control(Control::Handler(
+                                Handler::Procedure,
+                                Handling::Call,
+                            )),
+                            Protocol::Guard => {
+                                Callee::Control(Control::Handler(Handler::Guard, Handling::Call))
+                            }
+                            Protocol::Raise(raise) => {
+                                Callee::Control(Control::Raise(raise, RaiseStage::Dispatch))
+                            }
+                            Protocol::CallWithCurrentContinuation => {
+                                Callee::Control(Control::Continuation(Capture::Call))
+                            }
+                            Protocol::DynamicWind => {
+                                Callee::Control(Control::Wind(Winding::Before))
+                            }
+                            Protocol::MakeParameter if argc == 1 => {
+                                Callee::Values(Delivering::NewParameter)
+                            }
+                            Protocol::MakeParameter => {
+                                Callee::Control(Control::MakeParameter(MakingParameter::Call))
+                            }
+                            Protocol::Parameterize => Callee::Control(Control::Parameterize(
+                                Parameterizing::Convert,
+                                (argc - 1) / 2,
+                            )),
+                            Protocol::Force => {
+                                let argument = self.stack[self.operator_at(argc) + 1].get(heap);
+                                match argument {
+                                    Value::Promise(promise) => match heap.promise_state(promise) {
+                                        PromiseState::Forced(value) => {
+                                            Callee::Values(Delivering::Itself(value))
+                                        }
+                                        PromiseState::Delay(_) | PromiseState::DelayForce(_) => {
+                                            Callee::Control(Control::Force(Forcing::Step))
+                                        }
+                                    },
+                                    other => Callee::Values(Delivering::Itself(other)),
+                                }
+                            }
                         },
-                        NativeCode::Record(_) => Callee::Native(Function::Record(native)),
+                        NativeCode::Parameter { .. } => {
+                            Callee::Values(Delivering::Parameter(native))
+                        }
+                        NativeCode::Record { .. } => Callee::Native(Function::Record(native)),
+                        NativeCode::Escape(continuation) => {
+                            if !self.live(heap, *continuation) {
+                                return Err(Error::inactive_continuation(operator));
+                            }
+                            Callee::Control(Control::Escape(Leaving::Start, argc))
+                        }
                     }
                 }
                 Some(Procedure::Closure(closure)) => {
@@ -548,17 +977,133 @@ impl Vm {
     }
 
     /// Starts `frame`, or raises `recursion limit exceeded` when the
-    /// limit's count of frames is active.
+    /// ceiling's count of frames is active.
     fn push_frame(&mut self, frame: Frame) -> Result<(), Error> {
-        if self.frames.len() >= self.limit {
+        if self.frames.len() >= self.ceiling() {
             return Err(Error::recursion_limit_exceeded(self.limit));
         }
+        self.start_frame(frame);
+        Ok(())
+    }
+
+    /// The frame count at which no frame starts: `limit`, or `limit` plus
+    /// [`OVERFLOW_HEADROOM`] while a driver has lifted it.
+    fn ceiling(&self) -> usize {
+        match self.lifted {
+            None => self.limit,
+            Some(_) => self.limit.saturating_add(OVERFLOW_HEADROOM),
+        }
+    }
+
+    /// Starts the driver `frame`, a frame that calls a handler or an after
+    /// thunk above frames it does not remove first, where `start` says. It
+    /// needs its own frame and the frame of the call it makes next. When
+    /// those would pass the limit and no driver has lifted the ceiling,
+    /// this one lifts it, so a raise in the last frames under the limit
+    /// reaches its handler with its own object and an escape there calls
+    /// its afters. Starts nothing when they would pass the ceiling, except
+    /// a failing frame, which starts all the same since the run must end.
+    /// A driver that leaves winds becomes the innermost in `leaving`.
+    fn start_driver(&mut self, frame: Frame, start: Start) -> Result<(), NoRoom> {
+        let Activation::Control(Controlling { control, .. }) = &frame.activation else {
+            unreachable!("a driver is a control frame");
+        };
+        let control = *control;
+        let index = match start {
+            Start::Above => self.frames.len(),
+            Start::InPlace => self.frames.len() - 1,
+        };
+        let needed = index + 2;
+        if self.lifted.is_none() && needed > self.limit {
+            debug_assert!(
+                needed <= self.limit.saturating_add(OVERFLOW_HEADROOM),
+                "under the limit, the headroom has room for a driver"
+            );
+            self.lifted = Some(index);
+        } else if needed > self.ceiling() && !matches!(control, Control::Failing(_)) {
+            return Err(NoRoom);
+        }
+        match start {
+            Start::Above => self.start_frame(frame),
+            Start::InPlace => self.take_place(frame),
+        }
+        if control.leaves() {
+            self.join_leaving(self.leaving_state_at(index));
+        }
+        Ok(())
+    }
+
+    /// Cuts the frame stack back to its outermost `len` frames, below the
+    /// top, for an escape or a guard's match: no driver it removes leaves
+    /// winds any more, and the lift of the ceiling ends with the driver
+    /// that lifted it.
+    fn drop_frames(&mut self, heap: &Heap, len: usize) {
+        while let Some(driver) = self.leaving.filter(|&driver| driver >= len) {
+            self.leaving = self.leaving_state(heap, driver).previous;
+        }
+        if self.lifted.is_some_and(|driver| driver >= len) {
+            self.lifted = None;
+        }
+        self.frames.truncate(len);
+    }
+
+    /// Whether an escape procedure that delivers to `continuation` may be
+    /// called: its continuation frame is active, and no driver has left an
+    /// extent it lies in. The frames above a driver's floor and below the
+    /// driver are such extents, and the drivers in `leaving` nest or lie
+    /// apart, so the walk reads one driver per unwinding in progress.
+    fn live(&mut self, heap: &Heap, continuation: Continuation) -> bool {
+        #[cfg(test)]
+        {
+            self.liveness_steps += 1;
+        }
+        let Some(Frame {
+            activation:
+                Activation::Control(Controlling {
+                    control: Control::Continuation(Capture::Return(id)),
+                    ..
+                }),
+            ..
+        }) = self.frames.get(continuation.frame)
+        else {
+            return false;
+        };
+        if *id != continuation.id {
+            return false;
+        }
+        let mut driver = self.leaving;
+        while let Some(index) = driver {
+            if continuation.frame >= index {
+                return true;
+            }
+            #[cfg(test)]
+            {
+                self.liveness_steps += 1;
+            }
+            let state = self.leaving_state(heap, index);
+            if state.floor.is_some_and(|floor| continuation.frame > floor) {
+                return false;
+            }
+            driver = state.previous;
+        }
+        true
+    }
+
+    /// Ends the lift of the ceiling when the running frame, which is
+    /// ending, is the driver that lifted it.
+    fn end_driver(&mut self) {
+        if self.lifted == Some(self.frames.len() - 1) {
+            self.lifted = None;
+        }
+    }
+
+    /// Starts `frame`, which the ceiling admits.
+    fn start_frame(&mut self, frame: Frame) {
         self.frames.push(frame);
         #[cfg(test)]
         {
             self.frame_peak = self.frame_peak.max(self.frames.len());
         }
-        Ok(())
     }
 
     /// The stack index of the operator of a call with `argc` arguments,
@@ -571,17 +1116,8 @@ impl Vm {
     /// which become its slots.
     fn callee_frame(&mut self, heap: &mut Heap, call: ClosureCall, argc: usize) -> Frame {
         let base = self.stack.len() - argc;
-        // §4.1.4: the last variable of a formals with a rest "is bound to a
-        // newly allocated list of the remaining arguments".
         if let Arity::AtLeast(required) = call.clause.arity {
-            let rest = self.stack.drain(base + required..).rev().fold(
-                Value::EmptyList,
-                |tail, argument| {
-                    let argument = argument.get(heap);
-                    Value::Pair(heap.alloc_pair(argument, tail))
-                },
-            );
-            self.stack.push(Variable::Value(rest));
+            self.gather_rest(heap, base + required);
         }
         Frame {
             base,
@@ -593,6 +1129,68 @@ impl Vm {
         }
     }
 
+    /// Replaces the values of the stack from the index `first` on with a
+    /// list of them. §4.1.4: the last variable of a formals with a rest "is
+    /// bound to a newly allocated list of the remaining arguments".
+    fn gather_rest(&mut self, heap: &mut Heap, first: usize) {
+        let rest = self
+            .stack
+            .drain(first..)
+            .rev()
+            .fold(Value::EmptyList, |tail, argument| {
+                let argument = argument.get(heap);
+                Value::Pair(heap.alloc_pair(argument, tail))
+            });
+        self.stack.push(Variable::Value(rest));
+    }
+
+    /// Runs `delivering` on the top `argc` values of the stack and replaces
+    /// them and the operator below them with its values. Returns how many
+    /// there are.
+    fn produce(
+        &mut self,
+        heap: &mut Heap,
+        delivering: Delivering,
+        argc: usize,
+    ) -> Result<usize, Error> {
+        let operator_at = self.operator_at(argc);
+        let value = match delivering {
+            Delivering::Arguments => {
+                self.stack.remove(operator_at);
+                return Ok(argc);
+            }
+            Delivering::Two(op) => {
+                let operator_at = self.take_arguments(heap, argc);
+                let values = numbers::two_values(op, &self.arguments)?;
+                self.stack.truncate(operator_at);
+                self.stack.extend(values.map(Variable::Value));
+                return Ok(values.len());
+            }
+            Delivering::Parameter(parameter) => self.read_parameter(heap, parameter),
+            Delivering::NewParameter => {
+                let value = self.stack[operator_at + 1].get(heap);
+                Value::Native(heap.alloc_parameter(value, None))
+            }
+            Delivering::Itself(value) => value,
+        };
+        self.stack.truncate(operator_at);
+        self.stack.push(Variable::Value(value));
+        Ok(1)
+    }
+
+    /// Copies the top `argc` values of the stack into the arguments buffer
+    /// and returns the stack index of the operator below them.
+    fn take_arguments(&mut self, heap: &Heap, argc: usize) -> usize {
+        let operator_at = self.operator_at(argc);
+        self.arguments.clear();
+        self.arguments.extend(
+            self.stack[operator_at + 1..]
+                .iter()
+                .map(|argument| argument.get(heap)),
+        );
+        operator_at
+    }
+
     /// Runs `function` on the top `argc` values of the stack and replaces
     /// them and the operator below them with its result.
     fn apply_native(
@@ -602,13 +1200,7 @@ impl Vm {
         function: &Function,
         argc: usize,
     ) -> Result<(), Error> {
-        let operator_at = self.operator_at(argc);
-        self.arguments.clear();
-        self.arguments.extend(
-            self.stack[operator_at + 1..]
-                .iter()
-                .map(|argument| argument.get(heap)),
-        );
+        let operator_at = self.take_arguments(heap, argc);
         #[cfg(test)]
         {
             self.native_calls += 1;
@@ -623,22 +1215,18 @@ impl Vm {
         Ok(())
     }
 
-    /// One entry per frame that has a site, innermost first: a closure
-    /// frame at its instruction in progress, a loop frame at the call it
-    /// took the place of. A loop frame that took no frame's place has none:
-    /// the instruction that made its call, if one did, is the calling
-    /// frame's instruction in progress.
-    fn backtrace(&self) -> Vec<Location> {
-        self.frames
+    /// One entry per frame of the outermost `active` that has a site,
+    /// innermost first: a closure frame at its instruction in progress, a
+    /// loop or control frame at the call it took the place of. A loop or
+    /// control frame that took no frame's place has none: the instruction
+    /// that made its call, if one did, is the calling frame's instruction
+    /// in progress.
+    fn backtrace(&self, active: usize) -> Vec<Location> {
+        self.frames[..active]
             .iter()
             .rev()
-            .filter_map(|frame| match &frame.activation {
-                Activation::Closure(running) => Some(location(&running.code, running.pc)),
-                Activation::Loop(looping) => looping
-                    .site
-                    .as_ref()
-                    .map(|site| location(&site.code, site.pc)),
-            })
+            .filter_map(Frame::site)
+            .map(|site| location(&site.code, site.pc))
             .collect()
     }
 }
@@ -695,6 +1283,9 @@ fn replace_top(stack: &mut [Variable], heap: &Heap) -> Value {
     mem::replace(top, Variable::Value(Value::Unspecified)).get(heap)
 }
 
+mod control;
+mod dynamic;
+mod exception;
 mod protocol;
 
 #[cfg(test)]

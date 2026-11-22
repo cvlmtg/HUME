@@ -1,10 +1,11 @@
 use super::{PRECHECK_STEPS, equal};
 use crate::heap::Heap;
 use crate::interpreter::Interpreter;
+use crate::lists;
 use crate::symbol::SymbolTable;
 use crate::testing::{
     MILLION, assert_allocation_independent_of_count, assert_bound, assert_values, car_chain, eval,
-    eval_error, list, written,
+    eval_error, written,
 };
 use crate::value::Value;
 
@@ -202,7 +203,7 @@ fn dag(heap: &mut Heap, levels: usize) -> Value {
 
 /// The circular list of `items`, its last pair's cdr its first pair.
 fn cycle(heap: &mut Heap, items: &[Value]) -> Value {
-    let list = list(heap, items);
+    let list = lists::from_slice(heap, items);
     let Value::Pair(first) = list else {
         panic!("a cycle has an element");
     };
@@ -220,9 +221,9 @@ fn equal_decides_past_the_precheck() {
     let numbers: Vec<Value> = (0..1000).map(Value::Fixnum).collect();
     let mut last_differs = numbers.clone();
     last_differs[999] = Value::Fixnum(-1);
-    let long = list(&mut heap, &numbers);
-    let long_again = list(&mut heap, &numbers);
-    let long_other = list(&mut heap, &last_differs);
+    let long = lists::from_slice(&mut heap, &numbers);
+    let long_again = lists::from_slice(&mut heap, &numbers);
+    let long_other = lists::from_slice(&mut heap, &last_differs);
     let wide = Value::Vector(heap.alloc_vector(numbers[..100].to_vec()));
     let wide_again = Value::Vector(heap.alloc_vector(numbers[..100].to_vec()));
     let wide_last_differs = {
@@ -253,8 +254,8 @@ fn equal_steps_are_linear_in_the_containers() {
             4 * 41 + PRECHECK_STEPS,
         ),
         (
-            list(&mut heap, &numbers),
-            list(&mut heap, &numbers),
+            lists::from_slice(&mut heap, &numbers),
+            lists::from_slice(&mut heap, &numbers),
             4 * 1000 + PRECHECK_STEPS,
         ),
         (

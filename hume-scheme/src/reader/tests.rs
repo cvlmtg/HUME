@@ -86,7 +86,9 @@ fn mirror(heap: &Heap, symbols: &SymbolTable, value: Value) -> Tree {
         | Value::Native(_)
         | Value::Closure(_)
         | Value::Record(_)
-        | Value::RecordType(_) => {
+        | Value::RecordType(_)
+        | Value::ErrorObject(_)
+        | Value::Promise(_) => {
             panic!("unexpected value {value:?}")
         }
     }

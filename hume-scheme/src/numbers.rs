@@ -44,7 +44,7 @@
 use std::cmp::Ordering;
 
 use crate::builtin::Builtin;
-use crate::code::{Arity, NumericOp, Relation};
+use crate::code::{Arity, NumericOp, Protocol, Relation, TwoValued};
 use crate::error::Error;
 use crate::flonum;
 use crate::value::Value;
@@ -264,6 +264,16 @@ impl NumericOp {
     }
 }
 
+/// The two values the procedure `op` delivers when called with `arguments`,
+/// or the error that call raises.
+pub(crate) fn two_values(op: TwoValued, arguments: &[Value]) -> Result<[Value; 2], Error> {
+    match op {
+        TwoValued::FloorDivide => base::floor_divide(arguments),
+        TwoValued::TruncateDivide => base::truncate_divide(arguments),
+        TwoValued::ExactIntegerSqrt => base::exact_integer_sqrt(arguments),
+    }
+}
+
 /// The numeric procedures, each under its report name.
 pub(crate) const PROCEDURES: &[Builtin] = &[
     Builtin::native("number?", Arity::Exactly(1), base::is_number),
@@ -309,8 +319,18 @@ pub(crate) const PROCEDURES: &[Builtin] = &[
     Builtin::native("quotient", Arity::Exactly(2), base::truncate_quotient),
     Builtin::native("remainder", Arity::Exactly(2), base::truncate_remainder),
     Builtin::native("modulo", Arity::Exactly(2), base::floor_remainder),
+    Builtin::protocol(
+        "floor/",
+        Arity::Exactly(2),
+        Protocol::TwoValues(TwoValued::FloorDivide),
+    ),
     Builtin::native("floor-quotient", Arity::Exactly(2), base::floor_quotient),
     Builtin::native("floor-remainder", Arity::Exactly(2), base::floor_remainder),
+    Builtin::protocol(
+        "truncate/",
+        Arity::Exactly(2),
+        Protocol::TwoValues(TwoValued::TruncateDivide),
+    ),
     Builtin::native(
         "truncate-quotient",
         Arity::Exactly(2),
@@ -331,6 +351,11 @@ pub(crate) const PROCEDURES: &[Builtin] = &[
     Builtin::native("round", Arity::Exactly(1), base::round),
     Builtin::native("rationalize", Arity::Exactly(2), base::rationalize),
     Builtin::native("expt", Arity::Exactly(2), base::expt),
+    Builtin::protocol(
+        "exact-integer-sqrt",
+        Arity::Exactly(1),
+        Protocol::TwoValues(TwoValued::ExactIntegerSqrt),
+    ),
     Builtin::native(
         "number->string",
         Arity::Between { min: 1, max: 2 },

@@ -332,6 +332,11 @@ pub(crate) fn from_fn(
     })
 }
 
+/// The proper list of `items`, in order.
+pub(crate) fn from_slice(heap: &mut Heap, items: &[Value]) -> Value {
+    from_fn(heap, 0..items.len(), |_, k| items[k])
+}
+
 fn make_list(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
     let k = index(arguments[0])?;
     let fill = arguments.get(1).copied().unwrap_or(Value::Unspecified);
@@ -341,7 +346,7 @@ fn make_list(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Resul
 }
 
 fn list(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
-    Ok(from_fn(heap, 0..arguments.len(), |_, k| arguments[k]))
+    Ok(from_slice(heap, arguments))
 }
 
 fn length(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {

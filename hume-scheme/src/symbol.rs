@@ -56,6 +56,13 @@ impl Symbol {
     pub(crate) const LIBRARY: Self = Self::shared(37);
     pub(crate) const NOT: Self = Self::shared(38);
     pub(crate) const DEFINE_RECORD_TYPE: Self = Self::shared(39);
+    pub(crate) const DEFINE_VALUES: Self = Self::shared(40);
+    pub(crate) const LET_VALUES: Self = Self::shared(41);
+    pub(crate) const LET_STAR_VALUES: Self = Self::shared(42);
+    pub(crate) const PARAMETERIZE: Self = Self::shared(43);
+    pub(crate) const GUARD: Self = Self::shared(44);
+    pub(crate) const DELAY: Self = Self::shared(45);
+    pub(crate) const DELAY_FORCE: Self = Self::shared(46);
 
     const fn shared(id: u32) -> Self {
         Self {
@@ -88,7 +95,7 @@ impl Symbol {
 pub(crate) const PREDEFINED_COUNT: usize = PREDEFINED.len();
 
 /// The symbols every table interns when it is built, in id order.
-const PREDEFINED: [(Symbol, &str); 40] = [
+const PREDEFINED: [(Symbol, &str); 47] = [
     (Symbol::QUOTE, "quote"),
     (Symbol::QUASIQUOTE, "quasiquote"),
     (Symbol::UNQUOTE, "unquote"),
@@ -129,6 +136,13 @@ const PREDEFINED: [(Symbol, &str); 40] = [
     (Symbol::LIBRARY, "library"),
     (Symbol::NOT, "not"),
     (Symbol::DEFINE_RECORD_TYPE, "define-record-type"),
+    (Symbol::DEFINE_VALUES, "define-values"),
+    (Symbol::LET_VALUES, "let-values"),
+    (Symbol::LET_STAR_VALUES, "let*-values"),
+    (Symbol::PARAMETERIZE, "parameterize"),
+    (Symbol::GUARD, "guard"),
+    (Symbol::DELAY, "delay"),
+    (Symbol::DELAY_FORCE, "delay-force"),
 ];
 
 /// Every symbol interned so far. Entries are never removed, so a symbol stays

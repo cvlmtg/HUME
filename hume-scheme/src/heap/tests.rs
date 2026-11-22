@@ -3,10 +3,10 @@ use std::iter;
 use super::*;
 use crate::code::Instr;
 use crate::interpreter::Interpreter;
+use crate::lists;
 use crate::symbol::SymbolTable;
 use crate::testing::{
-    MILLION, as_fixnum, as_pair, as_vector, car_chain, eval, form_unit, list, singleton,
-    vector_chain,
+    MILLION, as_fixnum, as_pair, as_vector, car_chain, eval, form_unit, singleton, vector_chain,
 };
 
 fn fixnums(heap: &Heap, vector: VectorHandle) -> Vec<i64> {
@@ -268,7 +268,7 @@ fn collect_keeps_rooted_strings_and_bytevectors_and_sweeps_the_rest() {
     let mut heap = Heap::default();
     let kept_string = heap.alloc_string("kept".to_owned());
     let kept_bytes = heap.alloc_bytevector(vec![1, 2, 3]);
-    let list = list(
+    let list = lists::from_slice(
         &mut heap,
         &[Value::String(kept_string), Value::Bytevector(kept_bytes)],
     );
@@ -302,7 +302,39 @@ fn natives_are_marked_from_roots_and_swept_otherwise() {
 
     heap.collect([]);
     assert_eq!(heap.census().natives.live, 1);
-    assert_eq!(symbols.name(heap.native(kept).name), "kept");
+    assert_eq!(
+        heap.native(kept).name().map(|name| symbols.name(name)),
+        Some("kept")
+    );
+}
+
+#[test]
+fn a_rooted_parameter_keeps_its_value_and_converter_and_an_unreachable_one_is_swept() {
+    let mut heap = Heap::default();
+    let mut symbols = SymbolTable::default();
+    let value = heap.alloc_string("value".to_owned());
+    let converter = native(&mut heap, &mut symbols, "converter");
+    let kept = heap.alloc_parameter(Value::String(value), Some(Value::Native(converter)));
+    let dropped = heap.alloc_string("dropped".to_owned());
+    heap.alloc_parameter(Value::String(dropped), None);
+    let _root = heap.root(Value::Native(kept));
+    assert_eq!(heap.census().natives.live, 3);
+
+    heap.collect([]);
+    let census = heap.census();
+    assert_eq!(census.natives.live, 2);
+    assert_eq!(census.strings.live, 1);
+    assert!(heap.native(kept).name().is_none());
+    let NativeCode::Parameter {
+        value: kept_value,
+        converter: Some(Value::Native(kept_converter)),
+    } = heap.native(kept).code
+    else {
+        panic!("the parameter keeps its value and converter");
+    };
+    assert!(matches!(kept_value, Value::String(string) if string == value));
+    assert_eq!(heap.string(value).to_str(), "value");
+    assert_eq!(kept_converter, converter);
 }
 
 #[test]
@@ -323,7 +355,7 @@ fn collect_keeps_a_rooted_list_and_the_vectors_it_reaches() {
         fixnum_vector(&mut heap, &[20, 21]),
         heap.alloc_vector(vec![Value::Vector(nested)]),
     ];
-    let list = list(&mut heap, &elements.map(Value::Vector));
+    let list = lists::from_slice(&mut heap, &elements.map(Value::Vector));
     let _root = heap.root(list);
     heap.alloc_pair(Value::Fixnum(99), Value::EmptyList);
     fixnum_vector(&mut heap, &[99]);
@@ -410,7 +442,7 @@ fn root_is_released_when_its_last_clone_drops() {
 #[test]
 fn collect_marks_a_million_pair_list() {
     let mut heap = Heap::default();
-    let list = list(&mut heap, &vec![Value::Fixnum(0); MILLION]);
+    let list = lists::from_slice(&mut heap, &vec![Value::Fixnum(0); MILLION]);
     let _root = heap.root(list);
 
     heap.collect([]);
@@ -457,6 +489,95 @@ fn record_chain_mark_peak(length: usize) -> usize {
     heap.mark_peak
 }
 
+/// An error object whose message is a new string of `message` and whose
+/// irritants are a new list of `irritants`.
+fn error_object(heap: &mut Heap, message: &str, irritants: &[Value]) -> ErrorObjectHandle {
+    let message = heap.alloc_string(message.to_owned());
+    let irritants = lists::from_slice(heap, irritants);
+    heap.alloc_error_object(message, irritants)
+}
+
+#[test]
+fn a_rooted_error_object_keeps_its_fields_and_an_unreachable_one_is_swept() {
+    let mut heap = Heap::default();
+    let element = heap.alloc_string("element".to_owned());
+    let kept = error_object(
+        &mut heap,
+        "kept",
+        &[Value::Fixnum(1), Value::String(element)],
+    );
+    error_object(&mut heap, "dropped", &[Value::Fixnum(2)]);
+    let _root = heap.root(Value::ErrorObject(kept));
+
+    heap.collect([]);
+    let census = heap.census();
+    assert_eq!(census.error_objects.live, 1);
+    assert_eq!(census.strings.live, 2);
+    assert_eq!(census.pairs.live, 2);
+    let kept = heap.error_object(kept);
+    assert_eq!(heap.string(kept.message).to_str(), "kept");
+    let first = as_pair(kept.irritants);
+    assert_eq!(as_fixnum(heap.car(first)), 1);
+    let second = as_pair(heap.cdr(first));
+    assert!(matches!(heap.car(second), Value::String(string) if string == element));
+    assert_eq!(heap.string(element).to_str(), "element");
+    assert!(matches!(heap.cdr(second), Value::EmptyList));
+}
+
+#[test]
+fn a_promise_keeps_its_state_and_an_unreachable_one_is_swept() {
+    let mut heap = Heap::default();
+    let thunk = heap.alloc_string("thunk".to_owned());
+    let value = heap.alloc_string("value".to_owned());
+    let delayed = heap.alloc_promise(PromiseState::Delay(Value::String(thunk)));
+    let forced = heap.alloc_promise(PromiseState::Forced(Value::String(value)));
+    heap.alloc_promise(PromiseState::DelayForce(Value::Fixnum(1)));
+    let _delayed = heap.root(Value::Promise(delayed));
+    let _forced = heap.root(Value::Promise(forced));
+
+    heap.collect([]);
+    let census = heap.census();
+    assert_eq!(census.promises.live, 2);
+    assert_eq!(census.promise_states.live, 2);
+    assert_eq!(census.strings.live, 2);
+    assert!(matches!(
+        heap.promise_state(delayed),
+        PromiseState::Delay(Value::String(string)) if string == thunk
+    ));
+    assert!(matches!(
+        heap.promise_state(forced),
+        PromiseState::Forced(Value::String(string)) if string == value
+    ));
+}
+
+#[test]
+fn an_updated_promise_shares_its_state_with_the_promise_it_took_it_from() {
+    let mut heap = Heap::default();
+    let old = heap.alloc_promise(PromiseState::DelayForce(Value::Fixnum(1)));
+    let new = heap.alloc_promise(PromiseState::Delay(Value::Fixnum(2)));
+    heap.promise_update(old, new);
+    assert!(matches!(
+        heap.promise_state(old),
+        PromiseState::Delay(Value::Fixnum(2))
+    ));
+
+    heap.set_promise_state(new, PromiseState::Forced(Value::Fixnum(3)));
+    assert!(matches!(
+        heap.promise_state(old),
+        PromiseState::Forced(Value::Fixnum(3))
+    ));
+
+    let _new = heap.root(Value::Promise(new));
+    heap.collect([]);
+    let census = heap.census();
+    assert_eq!(census.promises.live, 1);
+    assert_eq!(census.promise_states.live, 1);
+    assert!(matches!(
+        heap.promise_state(new),
+        PromiseState::Forced(Value::Fixnum(3))
+    ));
+}
+
 #[test]
 fn a_rooted_record_type_survives_alone() {
     let mut heap = Heap::default();
@@ -488,7 +609,7 @@ fn collect_keeps_the_worklist_constant_on_a_list_of_vectors() {
     let vectors: Vec<Value> = (0..MILLION)
         .map(|_| Value::Vector(fixnum_vector(&mut heap, &[0])))
         .collect();
-    let list = list(&mut heap, &vectors);
+    let list = lists::from_slice(&mut heap, &vectors);
     let _root = heap.root(list);
 
     heap.collect([]);
@@ -1099,7 +1220,7 @@ fn the_immutable_flag_adds_no_bytes() {
 fn freeze_enters_an_object_once() {
     let mut heap = Heap::default();
     let items = [Value::Fixnum(0); 1000];
-    let list = list(&mut heap, &items);
+    let list = lists::from_slice(&mut heap, &items);
 
     heap.freeze(list);
     assert_eq!(heap.freeze_steps, 1000);

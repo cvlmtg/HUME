@@ -175,14 +175,6 @@ fn a_loop_keeps_its_values_across_collections() {
     assert!(matches!(rest, Value::EmptyList), "{rest:?}");
 }
 
-/// The most frames active at once while a fresh interpreter evaluates
-/// `source`, with the value of its last form.
-fn frame_peak(source: &str) -> (usize, String) {
-    let mut interpreter = Interpreter::new();
-    let value = eval(&mut interpreter, source);
-    (interpreter.vm.frame_peak, written(&interpreter, value))
-}
-
 #[test]
 fn a_tail_called_loop_replaces_its_callers_frame() {
     assert_eq!(

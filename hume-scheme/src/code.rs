@@ -1,6 +1,7 @@
 //! Compiled code: what the compiler produces and the VM runs.
 
 use std::cmp::Ordering;
+use std::mem;
 use std::rc::Rc;
 
 use crate::error::Span;
@@ -99,7 +100,7 @@ pub(crate) enum NumericOp {
 }
 
 /// A builtin the VM carries out itself where it resolves a call, since a
-/// native cannot run code.
+/// native cannot run code and returns one value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Protocol {
     /// `apply`: its last argument's elements take the place of that argument
@@ -109,6 +110,80 @@ pub(crate) enum Protocol {
     /// A procedure that calls back for each element of its lists, strings or
     /// vectors, which runs in a frame of its own.
     Loop(Loop),
+    /// `values`: its arguments take the place of its call, as the values
+    /// the call delivers.
+    Values,
+    /// A procedure that delivers two values it computes from its arguments.
+    TwoValues(TwoValued),
+    /// `call-with-values`: a frame of its own calls the producer, then calls
+    /// the consumer in its place with the values the producer delivers.
+    CallWithValues,
+    /// `with-exception-handler`: a frame of its own installs the handler
+    /// for the call of the thunk, whose values are its own.
+    WithExceptionHandler,
+    /// A procedure that raises an object: a frame of its own calls the
+    /// current exception handler with it.
+    Raise(Raise),
+    /// `call-with-current-continuation`: a frame of its own makes an escape
+    /// procedure to itself and calls its argument with it.
+    CallWithCurrentContinuation,
+    /// `dynamic-wind`: a frame of its own calls the before thunk, links
+    /// itself as the innermost wind for the call of the thunk, then calls
+    /// the after thunk and delivers the thunk's values.
+    DynamicWind,
+    /// `make-parameter`: with a converter, a frame of its own calls it on the
+    /// initial value and makes the parameter object with what it returns.
+    MakeParameter,
+    /// The procedure a `parameterize` form calls: a frame of its own
+    /// converts the values, links itself as the innermost bindings and
+    /// calls the thunk, whose values are its own.
+    Parameterize,
+    /// The procedure a `guard` form calls with the selector of its clauses
+    /// and its body thunk: a frame of its own installs the selector as the
+    /// handler for the call of the body, whose values are its own. A raise
+    /// that reaches it calls the selector, and the thunk the selector
+    /// returns, if any, in that frame's place.
+    Guard,
+    /// `force`: a promise that is not yet forced runs in a frame of its own,
+    /// which calls its thunk, and the thunk of each promise a `delay-force`
+    /// chain leads to, in the same frame.
+    Force,
+}
+
+/// A procedure that raises an object.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Raise {
+    /// `raise`: a handler that returns raises a secondary exception.
+    NonContinuable,
+    /// `raise-continuable`: the values a handler returns are the call's.
+    Continuable,
+    /// `error`: raises, as `raise` does, an error object made of its
+    /// message and irritants.
+    Error,
+}
+
+impl Raise {
+    /// Whether a handler that returns delivers its values to the raise's
+    /// continuation.
+    pub(crate) fn is_continuable(self) -> bool {
+        match self {
+            Self::Continuable => true,
+            Self::NonContinuable | Self::Error => false,
+        }
+    }
+}
+
+/// A procedure that delivers two values.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TwoValued {
+    /// `floor/`: `floor-quotient` then `floor-remainder` of its operands.
+    FloorDivide,
+    /// `truncate/`: `truncate-quotient` then `truncate-remainder` of its
+    /// operands.
+    TruncateDivide,
+    /// `exact-integer-sqrt`: the integer square root of k, then k minus its
+    /// square.
+    ExactIntegerSqrt,
 }
 
 /// A builtin that walks its lists, strings or vectors and calls a procedure
@@ -280,6 +355,10 @@ pub(crate) enum Instr {
     /// Binds the global to the popped value and pushes the unspecified
     /// value.
     DefineGlobal(GlobalSlot),
+    /// Takes the values delivered to it as the formals it names take them:
+    /// one when it runs, any count when a call's values reach it, directly
+    /// or past jumps.
+    Receive(Receive),
     Pop,
     /// Continues at this pc.
     Jump(u32),
@@ -303,3 +382,64 @@ pub(crate) enum Instr {
     /// Ends the frame with the value on top of the stack.
     Return,
 }
+
+/// The shape of a lambda's or a `define-values`'s formals: how many
+/// variables take one value each, and whether a last one takes a list of
+/// the other values.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct FormalsShape {
+    pub(crate) required: usize,
+    pub(crate) rest: bool,
+}
+
+impl FormalsShape {
+    /// How many values the formals take.
+    pub(crate) fn arity(self) -> Arity {
+        if self.rest {
+            Arity::AtLeast(self.required)
+        } else {
+            Arity::Exactly(self.required)
+        }
+    }
+}
+
+/// Formals that values delivered to a [`Instr::Receive`] are matched to,
+/// as a lambda's formals are matched to its arguments: it leaves one value
+/// per formal, a rest formal's list last, or raises `wrong number of
+/// arguments` with the formals and the count when they do not take that
+/// count.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Receive {
+    /// How many formals take one value each.
+    required: u32,
+    /// Whether a last formal takes a list of the other values.
+    rest: bool,
+    /// The index of the unit's constant that holds the formals as a datum.
+    pub(crate) formals: u32,
+}
+
+impl Receive {
+    /// Formals of `shape`, held as a datum by the unit's constant at index
+    /// `formals`.
+    pub(crate) fn new(shape: FormalsShape, formals: u32) -> Self {
+        Self {
+            required: u32::try_from(shape.required).expect("formals count in a u32"),
+            rest: shape.rest,
+            formals,
+        }
+    }
+
+    /// How many values the formals take.
+    pub(crate) fn arity(self) -> Arity {
+        FormalsShape {
+            required: self.required as usize,
+            rest: self.rest,
+        }
+        .arity()
+    }
+}
+
+const _: () = assert!(
+    mem::size_of::<Instr>() == 12,
+    "an instruction keeps its size, so what one carries fits in two u32s and a byte"
+);

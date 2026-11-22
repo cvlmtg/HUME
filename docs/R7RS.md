@@ -58,9 +58,9 @@ Rust locals while it allocates. Every procedure that calls back into Scheme
 
 1. The reader turns text into data, recording source spans in a side table.
 2. The expander applies hygienic macros and derived forms, down to the core forms:
-   `quote`, `if`, `define`, `set!`, `lambda`, `case-lambda`, `begin` and
-   application. The same walk resolves each variable and finds each lambda's free
-   variables and the variables assigned with `set!`.
+   `quote`, `if`, `define`, `define-values`, `set!`, `lambda`, `case-lambda`,
+   `begin` and application. The same walk resolves each variable and finds each
+   lambda's free variables and the variables assigned with `set!`.
 3. The compiler emits bytecode, with a tail call for each call in a tail position.
 4. The VM runs it.
 
@@ -85,11 +85,15 @@ binding stays an ordinary call. The two-operand calls of `+`, `-`, `*`, `=`, `<`
 **Top level.** `Interpreter::eval` evaluates as a REPL does (§5.7). Its
 environment starts with the core syntax and the builtin procedures bound and takes
 no import, so it is no program (§5.1). The builtin procedures are the numeric
-procedures of `(scheme base)` and `(scheme inexact)` but `floor/`, `truncate/` and
-`exact-integer-sqrt`, the pair, list, symbol, boolean, equivalence, character,
-string, vector and bytevector procedures of `(scheme base)` and `(scheme char)`,
-the `(scheme cxr)` procedures, and `apply`, `map`, `for-each`, `string-map`,
-`string-for-each`, `vector-map` and `vector-for-each`.
+procedures of `(scheme base)` and `(scheme inexact)`, the pair, list, symbol,
+boolean, equivalence, character, string, vector and bytevector procedures of
+`(scheme base)` and `(scheme char)`, the `(scheme cxr)` procedures, and
+`procedure?`, `apply`, `map`, `for-each`, `string-map`, `string-for-each`,
+`vector-map`, `vector-for-each`, `values`, `call-with-values`,
+`call-with-current-continuation` and its abbreviation `call/cc`, `dynamic-wind`,
+`with-exception-handler`, `raise`, `raise-continuable`, `error`, `error-object?`,
+`error-object-message`, `error-object-irritants`, `make-parameter`, `make-promise`,
+`promise?` and `force`.
 A top-level `define` of a keyword binds it to a new location (§5.3.1). §5.2
 permits that in a REPL and makes it an error in a program or a library.
 
@@ -103,20 +107,24 @@ costs no memory. `set-car!`, `set-cdr!` and `list-set!` raise on a marked pair,
 `symbol->string` returns is marked too (§6.5).
 
 **No nested VM runs.** `apply`, `call/cc`, `call-with-values`, `dynamic-wind`,
-`with-exception-handler`, `force`, `eval` and `load` are call protocols of the VM.
-`eval` and `load` compile their input, and the VM calls the result as a thunk on
-the same stacks. This is what keeps collection out of native procedures.
+`with-exception-handler`, `raise`, `raise-continuable`, `error`, `make-parameter`,
+`force`, `eval` and `load` are call protocols of the VM, and `parameterize` and
+`guard` expand to a call of one. `eval` and `load` compile their input, and the VM
+calls the result as a thunk on the same stacks. This is what keeps collection out
+of native procedures.
 
 **Dynamic environment.** The wind list, the handler stack and the parameter
-bindings are each a persistent linked list, so saving or restoring the dynamic
-environment copies three handles.
+bindings are each a persistent linked list, threaded through the control frames
+that extend it. A frame keeps the link it extended, so entering one allocates
+nothing, and saving or restoring the dynamic environment copies three links.
 
 **`guard`.** When `raise` calls a guard's handler, the frames up to the raise point
 are still on the stack. The after-thunks between the raise point and the guard
 run, and the clauses are evaluated in the guard's dynamic environment. A matching
 clause truncates the stack to the guard's frame and returns its value from there.
 With no match, the before-thunks run again and `raise-continuable` is called in the
-dynamic environment of the raise, with the guard's handler as the current one.
+dynamic environment of the raise, with the handler that was current when the guard
+was entered as the current one.
 Nothing that was popped is ever re-entered, so this is the report's semantics
 without re-entrant continuations. Continuations captured between the guard and the
 raise point are dead while the clauses run.
@@ -201,7 +209,7 @@ own.
    mappings `std` does not give. Folding reuses the crate's fold table from step 2.
 9. [x] **Vectors, bytevectors, records.** The vector and bytevector procedures
    (`utf8->string`, `bytevector-copy!`, ...) and `define-record-type`.
-10. [ ] **Control.** Multiple values (`values`, `call-with-values`, `define-values`,
+10. [x] **Control.** Multiple values (`values`, `call-with-values`, `define-values`,
     `let-values`, `let*-values`) and the numeric procedures that return two
     (`floor/`, `truncate/`, `exact-integer-sqrt`), `dynamic-wind`, escape-only
     `call/cc`, `with-exception-handler`, `raise`, `raise-continuable`, `error` and
@@ -214,8 +222,8 @@ own.
     `inexact`, `lazy`, `load`, `process-context`, `read`, `repl`, `time`, `write`
     and `r5rs`.
 12. [ ] **Ports and I/O.** Textual and binary ports, string and bytevector ports,
-    `read`, the read and write procedure families, `(scheme file)`, and the host's
-    current ports, clock and process context.
+    `read`, `read-error?` and `file-error?`, the read and write procedure families,
+    `(scheme file)`, and the host's current ports, clock and process context.
 13. [ ] **Conformance close-out.** Every suite section enabled and the skip list final.
     The concepts that came up along the way (an arena heap with handles, a bytecode
     VM, hygiene) written up in `docs/learning/` if they are not yet.

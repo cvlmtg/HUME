@@ -1,10 +1,10 @@
-use super::{Step, Walk};
+use super::{Step, Walk, from_slice};
 use crate::error::Error;
 use crate::heap::Heap;
 use crate::interpreter::Interpreter;
 use crate::testing::{
     as_fixnum, as_pair, as_vector, assert_allocation_independent_of_count, assert_bound,
-    assert_values, call_growth, eval, eval_error, irritant_texts, list, new_pairs, written,
+    assert_values, call_growth, eval, eval_error, irritant_texts, new_pairs, written,
 };
 use crate::value::Value;
 
@@ -442,7 +442,7 @@ fn walks_step_over_no_more_pairs_than_needed() {
 fn walks_end_when_a_passed_pair_changes() {
     let mut heap = Heap::default();
     let items = [1, 2, 3, 4, 5].map(Value::Fixnum);
-    let list = list(&mut heap, &items);
+    let list = from_slice(&mut heap, &items);
     let mut expected = Vec::new();
     let mut rest = list;
     while let Value::Pair(pair) = rest {

@@ -148,3 +148,50 @@ fn a_native_result_is_on_the_stack_before_the_safe_point() {
     assert_eq!(as_fixnum(heap.car(pair)), 1);
     assert_eq!(as_fixnum(heap.cdr(pair)), 2);
 }
+
+#[test]
+fn a_tail_call_raises_with_its_callers_slots() {
+    for call in [
+        "(call-with-values 1 list)",
+        "(dynamic-wind 1 2 3)",
+        "(with-exception-handler 1 2)",
+        "(error 5)",
+        "(map 1 '(2))",
+        "(string-for-each char? 5)",
+    ] {
+        let (mut heap, mut symbols, mut globals, mut vm) = (
+            Heap::default(),
+            SymbolTable::default(),
+            Globals::default(),
+            Vm::default(),
+        );
+        crate::builtin::bind_all(&mut heap, &mut symbols, &mut globals);
+        let define = format!("(define (f a b) {call})");
+        let define = compile_unit(&define, &mut heap, &mut symbols, &mut globals);
+        vm.run_form(&mut heap, &mut symbols, &mut globals, define)
+            .expect("the definition runs");
+        let form = compile_unit("(f 7 8)", &mut heap, &mut symbols, &mut globals);
+        let form = heap.alloc_closure(
+            CodeRef {
+                unit: form,
+                index: 0,
+            },
+            Box::new([]),
+        );
+        vm.stack.push(Variable::Value(Value::Closure(form)));
+        vm.apply(&mut heap, &mut symbols, 0)
+            .expect("the form starts");
+        let stop = loop {
+            if let Err(stop) = vm.step(&mut heap, &mut symbols, &mut globals) {
+                break stop;
+            }
+        };
+        assert!(matches!(stop, Stop::Raise(_)), "{call}");
+        let base = vm.frames.last().expect("f's frame is running").base;
+        let slots: [Value; 2] = vm.values(&heap, base);
+        assert!(
+            matches!(slots, [Value::Fixnum(7), Value::Fixnum(8)]),
+            "{call}: f's slots are {slots:?}"
+        );
+    }
+}

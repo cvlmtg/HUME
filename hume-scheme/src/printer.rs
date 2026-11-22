@@ -28,11 +28,15 @@
 //!   in decimal, with a `-` only when it is negative.
 //! - A procedure prints as `#<procedure name>`, with the name a native was
 //!   registered under or the variable a `define` bound a closure to, and
-//!   as `#<procedure>` when it has no name. A record procedure's name is
-//!   the one its `define-record-type` gave it.
+//!   as `#<procedure>` when it has no name, as an escape procedure or a
+//!   parameter object has none. A record procedure's name is the one its
+//!   `define-record-type` gave it.
 //! - A record prints as `#<record name>` and a record type as
 //!   `#<record-type name>`, with the ⟨name⟩ the type's `define-record-type`
 //!   gave it, written raw.
+//! - An error object prints as `#<error-object "message">`, with its
+//!   message written as `write` writes a string.
+//! - A promise prints as `#<promise>`, whatever its state.
 //!
 //! `display` writes strings, characters and symbols raw. The report leaves
 //! the rest open: "The display representation of other objects is
@@ -231,7 +235,7 @@ fn leaf_text(heap: &Heap, symbols: &SymbolTable, leaf: Leaf, style: Style, out: 
             }
             out.push(')');
         }
-        Leaf::Native(native) => procedure_text(symbols, Some(heap.native(native).name), out),
+        Leaf::Native(native) => procedure_text(symbols, heap.native(native).name(), out),
         Leaf::Closure(closure) => {
             procedure_text(symbols, heap.closure(closure).code.compiled().name, out);
         }
@@ -243,6 +247,13 @@ fn leaf_text(heap: &Heap, symbols: &SymbolTable, leaf: Leaf, style: Style, out: 
             let name = heap.record_type_name(record_type);
             append(out, format_args!("#<record-type {}>", symbols.name(name)));
         }
+        Leaf::ErrorObject(error_object) => {
+            let message = heap.string(heap.error_object(error_object).message);
+            out.push_str("#<error-object ");
+            delimited(message.chars(), Delimiter::Quote, out);
+            out.push('>');
+        }
+        Leaf::Promise => out.push_str("#<promise>"),
     }
 }
 
