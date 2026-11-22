@@ -86,9 +86,10 @@ binding stays an ordinary call. The two-operand calls of `+`, `-`, `*`, `=`, `<`
 environment starts with the core syntax and the builtin procedures bound and takes
 no import, so it is no program (§5.1). The builtin procedures are the numeric
 procedures of `(scheme base)` and `(scheme inexact)` but `floor/`, `truncate/` and
-`exact-integer-sqrt`, the pair, list, symbol, boolean, equivalence, character and
-string procedures of `(scheme base)` and `(scheme char)`, the `(scheme cxr)`
-procedures, and `apply`, `map`, `for-each`, `string-map` and `string-for-each`.
+`exact-integer-sqrt`, the pair, list, symbol, boolean, equivalence, character,
+string, vector and bytevector procedures of `(scheme base)` and `(scheme char)`,
+the `(scheme cxr)` procedures, and `apply`, `map`, `for-each`, `string-map`,
+`string-for-each`, `vector-map` and `vector-for-each`.
 A top-level `define` of a keyword binds it to a new location (§5.3.1). §5.2
 permits that in a REPL and makes it an error in a program or a library.
 
@@ -96,9 +97,10 @@ permits that in a REPL and makes it an error in a program or a library.
 immutable (§3.4). Compiling a form marks every pair, vector, string and bytevector
 reachable from its constants. The mark is a flag of the object's heap slot and
 costs no memory. `set-car!`, `set-cdr!` and `list-set!` raise on a marked pair,
-and `string-set!`, `string-fill!` and `string-copy!` on a marked string. The
-string `symbol->string` returns is marked too (§6.5). The vector and bytevector
-mutators of later steps check the same flag.
+`string-set!`, `string-fill!` and `string-copy!` on a marked string, and
+`vector-set!`, `vector-fill!` and `vector-copy!` on a marked vector, and
+`bytevector-u8-set!` and `bytevector-copy!` on a marked bytevector. The string
+`symbol->string` returns is marked too (§6.5).
 
 **No nested VM runs.** `apply`, `call/cc`, `call-with-values`, `dynamic-wind`,
 `with-exception-handler`, `force`, `eval` and `load` are call protocols of the VM.
@@ -197,7 +199,7 @@ own.
 8. [x] **Characters and strings.** `(scheme char)` and the string procedures. Case
    mapping uses the Unicode tables in `std`, plus generated tables for the one-to-one
    mappings `std` does not give. Folding reuses the crate's fold table from step 2.
-9. [ ] **Vectors, bytevectors, records.** The vector and bytevector procedures
+9. [x] **Vectors, bytevectors, records.** The vector and bytevector procedures
    (`utf8->string`, `bytevector-copy!`, ...) and `define-record-type`.
 10. [ ] **Control.** Multiple values (`values`, `call-with-values`, `define-values`,
     `let-values`, `let*-values`) and the numeric procedures that return two

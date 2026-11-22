@@ -184,11 +184,6 @@ pub const SKIPS: &[Skip] = &[
     },
     Skip {
         section: "4.2",
-        form: "(test #(0 1 2 3 4) (do ((vec (make-vector 5)) (i 0 (+ i 1))) ((= i 5) vec) (vector-set! vec i i)))",
-        reason: "needs step 9: make-vector, vector-set!",
-    },
-    Skip {
-        section: "4.2",
         form: "(test 3 (force (delay (+ 1 2))))",
         reason: "needs step 10: delay, force",
     },
@@ -263,24 +258,34 @@ pub const SKIPS: &[Skip] = &[
         reason: "needs step 10: make-parameter, parameterize",
     },
     Skip {
-        section: "4.2",
-        form: "(test #(10 5 4 16 9 8) (quasiquote #(10 5 (unquote (square 2)) (unquote-splicing (map square (quote (4 3)))) 8)))",
-        reason: "needs step 9: list->vector",
+        section: "5",
+        form: "(test (quote ok) (let () (define-values () (values)) (quote ok)))",
+        reason: "needs step 10: define-values, values",
     },
     Skip {
-        section: "4.3",
-        form: "(test (quote #((10 43) (31 41 51) (32 42 52) (63 77))) (part-2 10 (+ 21 22) (31 32) (41 42) (51 52) (+ 61 2) 77))",
-        reason: "needs step 9: vector",
+        section: "5",
+        form: "(test 1 (let () (define-values (x) (values 1)) x))",
+        reason: "needs step 10: define-values, values",
     },
     Skip {
-        section: "4.3",
-        form: r#"(test (quote #((10 43) (31 41 51) (32 42 52) (63 77) ("rest:"))) (part-2x (10 (+ 21 22) (31 32) (41 42) (51 52) (+ 61 2) 77)))"#,
-        reason: "needs step 9: vector",
+        section: "5",
+        form: "(test 3 (let () (define-values x (values 1 2)) (apply + x)))",
+        reason: "needs step 10: define-values, values",
     },
     Skip {
-        section: "4.3",
-        form: r#"(test (quote #((10 43) (31 41 51) (32 42 52) (63 77) ("rest:" . "tail"))) (part-2x (10 (+ 21 22) (31 32) (41 42) (51 52) (+ 61 2) 77 . "tail")))"#,
-        reason: "needs step 9: vector",
+        section: "5",
+        form: "(test 3 (let () (define-values (x y) (values 1 2)) (+ x y)))",
+        reason: "needs step 10: define-values, values",
+    },
+    Skip {
+        section: "5",
+        form: "(test 6 (let () (define-values (x y z) (values 1 2 3)) (+ x y z)))",
+        reason: "needs step 10: define-values, values",
+    },
+    Skip {
+        section: "5",
+        form: "(test 10 (let () (define-values (x y . z) (values 1 2 3 4)) (+ x y (car z) (cadr z))))",
+        reason: "needs step 10: define-values, values",
     },
     Skip {
         section: "6.2",
@@ -381,11 +386,6 @@ pub const SKIPS: &[Skip] = &[
         section: "6.2",
         form: "(test (quote (2 1)) (call-with-values (lambda () (exact-integer-sqrt 5)) list))",
         reason: "needs step 10: call-with-values, exact-integer-sqrt",
-    },
-    Skip {
-        section: "6.1",
-        form: "(test #t (equal? (make-vector 5 (quote a)) (make-vector 5 (quote a))))",
-        reason: "needs step 9: make-vector",
     },
     Skip {
         section: "6.4",

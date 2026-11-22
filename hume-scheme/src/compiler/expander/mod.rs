@@ -47,10 +47,10 @@
 //! binds a macro in that scope for the forms after it, and the init of a
 //! definition before it may not use it.
 //!
-//! `cond-expand`, `include` and `include-ci` rewrite to a `begin`, which a
-//! body splices in as it does a macro use's expansion. A form read from an
-//! included file keeps its own span, under the name the include resolver
-//! gave that file.
+//! `cond-expand`, `include`, `include-ci` and `define-record-type` rewrite
+//! to a `begin`, which a body splices in as it does a macro use's
+//! expansion. A form read from an included file keeps its own span, under
+//! the name the include resolver gave that file.
 //!
 //! A lambda applied where it stands, to as many operands as its proper
 //! formals take, is no procedure: its formals and its body's definitions
@@ -764,8 +764,8 @@ impl Expander<'_> {
             // §4.1.2: "Numerical constants, string constants, character
             // constants, vector constants, bytevector constants, and boolean
             // constants evaluate to themselves". The reader reads no
-            // unspecified, end-of-file or procedure datum, and each of them
-            // evaluates to itself too.
+            // unspecified, end-of-file, procedure, record or record-type
+            // datum, and each of them evaluates to itself too.
             Stx::Datum(
                 datum @ (Value::Fixnum(_)
                 | Value::Flonum(_)
@@ -776,6 +776,8 @@ impl Expander<'_> {
                 | Value::Vector(_)
                 | Value::Native(_)
                 | Value::Closure(_)
+                | Value::Record(_)
+                | Value::RecordType(_)
                 | Value::Unspecified
                 | Value::Eof),
             ) => NodeKind::Constant(datum),

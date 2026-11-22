@@ -3,13 +3,13 @@
 //! name, and the walk along a list that every procedure following cdrs to
 //! an end it does not know takes.
 
-use std::iter;
+use std::ops::Range;
 
 use crate::builtin::{Builtin, index};
 use crate::code::{Arity, BinaryOp, InlineOp, UnaryOp};
 use crate::equivalence;
 use crate::error::Error;
-use crate::heap::{Heap, PairHandle};
+use crate::heap::{Heap, OutOfMemory, PairHandle};
 use crate::symbol::SymbolTable;
 use crate::value::{Value, eqv};
 
@@ -318,9 +318,16 @@ fn is_list(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<
     }
 }
 
-/// The proper list of `items`, in order.
-pub(crate) fn from_values(heap: &mut Heap, items: impl DoubleEndedIterator<Item = Value>) -> Value {
-    items.rev().fold(Value::EmptyList, |tail, item| {
+/// The proper list of the items `item` reads at each index of `indices`, in
+/// order. Each item is read before the pair that holds it is allocated, so
+/// `item` may read the heap.
+pub(crate) fn from_fn(
+    heap: &mut Heap,
+    indices: Range<usize>,
+    item: impl Fn(&Heap, usize) -> Value,
+) -> Value {
+    indices.rev().fold(Value::EmptyList, |tail, k| {
+        let item = item(heap, k);
         Value::Pair(heap.alloc_pair(item, tail))
     })
 }
@@ -328,11 +335,13 @@ pub(crate) fn from_values(heap: &mut Heap, items: impl DoubleEndedIterator<Item 
 fn make_list(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
     let k = index(arguments[0])?;
     let fill = arguments.get(1).copied().unwrap_or(Value::Unspecified);
-    Ok(from_values(heap, iter::repeat_n(fill, k)))
+    heap.try_reserve_pairs(k)
+        .map_err(|OutOfMemory| Error::out_of_memory(Some(arguments[0])))?;
+    Ok(from_fn(heap, 0..k, |_, _| fill))
 }
 
 fn list(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
-    Ok(from_values(heap, arguments.iter().copied()))
+    Ok(from_fn(heap, 0..arguments.len(), |_, k| arguments[k]))
 }
 
 fn length(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {

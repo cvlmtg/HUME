@@ -10,7 +10,7 @@ use crate::printer::PrintMode;
 use crate::reader::{Construct, ReadErrorKind};
 use crate::testing::{
     MILLION, SOURCE_NAME, add1, as_fixnum, as_pair, assert_values, at, compile_unit, datum_text,
-    eval, eval_error, fill_to_the_floor, irritant_texts, printed, span_of, vector_natives, written,
+    eval, eval_error, fill_to_the_floor, irritant_texts, printed, span_of, written,
 };
 
 mod protocols;
@@ -1098,7 +1098,6 @@ fn do_binds_fresh_locations_each_iteration() {
 #[test]
 fn quasiquote_follows_section_4_2_8() {
     let mut interpreter = Interpreter::new();
-    vector_natives(&mut interpreter);
     assert_values(
         &mut interpreter,
         &[

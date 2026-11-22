@@ -440,6 +440,48 @@ fn collect_marks_a_million_vector_chain() {
     assert_eq!(heap.mark_peak, 1);
 }
 
+/// The longest the marking worklist gets while a collection keeps a rooted
+/// chain of `length` records, each the one field of the record before it.
+fn record_chain_mark_peak(length: usize) -> usize {
+    let mut heap = Heap::default();
+    let record_type = heap.alloc_record_type(SymbolTable::default().intern("link"));
+    let chain = (0..length).fold(Value::EmptyList, |next, _| {
+        Value::Record(heap.alloc_record(record_type, vec![next]))
+    });
+    let _root = heap.root(chain);
+
+    heap.collect([]);
+    let census = heap.census();
+    assert_eq!(census.records.live, length);
+    assert_eq!(census.record_types.live, 1);
+    heap.mark_peak
+}
+
+#[test]
+fn a_rooted_record_type_survives_alone() {
+    let mut heap = Heap::default();
+    let mut symbols = SymbolTable::default();
+    let name = symbols.intern("<pare>");
+    let record_type = heap.alloc_record_type(name);
+    let root = heap.root(Value::RecordType(record_type));
+
+    heap.collect([]);
+    assert_eq!(heap.census().record_types.live, 1);
+    assert_eq!(heap.record_type_name(record_type), name);
+
+    drop(root);
+    heap.collect([]);
+    assert_eq!(heap.census().record_types.live, 0);
+}
+
+#[test]
+fn collect_marks_a_million_record_chain() {
+    assert_eq!(
+        record_chain_mark_peak(MILLION),
+        record_chain_mark_peak(1000)
+    );
+}
+
 #[test]
 fn collect_keeps_the_worklist_constant_on_a_list_of_vectors() {
     let mut heap = Heap::default();
@@ -773,8 +815,27 @@ fn allocation_counts_slot_and_payload_bytes() {
     assert_eq!(added(&heap), mem::size_of::<Slot<ClosureSlot>>() + 2 * 16);
     heap.alloc_box(Some(Value::Fixnum(1)));
     assert_eq!(added(&heap), mem::size_of::<Slot<Option<Value>>>());
-    native(&mut heap, &mut SymbolTable::default(), "f");
+    let mut symbols = SymbolTable::default();
+    native(&mut heap, &mut symbols, "f");
     assert_eq!(added(&heap), mem::size_of::<Slot<NativeSlot>>());
+    let record_type = heap.alloc_record_type(symbols.intern("t"));
+    assert_eq!(added(&heap), mem::size_of::<Slot<Symbol>>());
+    heap.alloc_record(record_type, vec![Value::Fixnum(1), Value::Fixnum(2)]);
+    assert_eq!(added(&heap), mem::size_of::<Slot<RecordSlot>>() + 2 * 16);
+    heap.alloc_record_procedure(
+        symbols.intern("make"),
+        RecordProcedure {
+            record_type,
+            op: RecordOp::Construct {
+                fields: 2,
+                arguments: Box::new([1, 0]),
+            },
+        },
+    );
+    assert_eq!(
+        added(&heap),
+        mem::size_of::<Slot<NativeSlot>>() + 2 * mem::size_of::<usize>()
+    );
 
     heap.collect([]);
     assert_eq!(heap.live_bytes, 0);
@@ -1044,4 +1105,137 @@ fn freeze_enters_an_object_once() {
     assert_eq!(heap.freeze_steps, 1000);
     heap.freeze(list);
     assert_eq!(heap.freeze_steps, 1000);
+}
+
+#[test]
+fn repeat_and_pair_reservation_refuse_storage_they_cannot_have() {
+    assert!(Text::repeat('a', 1 << 62).is_err());
+    let text = Text::repeat('λ', 3).expect("three characters fit");
+    assert_eq!(text.view().to_str(), "λλλ");
+    assert_eq!(text.capacity_bytes(), 3 * 2);
+
+    let mut heap = Heap::default();
+    let before = heap.census();
+    assert_eq!(heap.try_reserve_pairs(1 << 62), Err(OutOfMemory));
+    assert_eq!(heap.census(), before);
+    assert_eq!(heap.try_reserve_pairs(3), Ok(()));
+    assert_eq!(heap.census(), before);
+    assert_eq!(heap.live_bytes, 0);
+}
+
+#[test]
+fn concatenation_refuses_a_length_past_usize() {
+    let longest = [(); usize::MAX];
+    assert_eq!(
+        concatenated([&longest[..], &longest[..]].into_iter()),
+        Err(OutOfMemory)
+    );
+    let joined = concatenated([&[1u8, 2][..], &[], &[3]].into_iter()).expect("three bytes fit");
+    assert_eq!(joined, [1, 2, 3]);
+    assert_eq!(joined.capacity(), 3);
+}
+
+#[test]
+fn text_concatenation_takes_the_narrowest_width_of_its_characters() {
+    let mut heap = Heap::default();
+    let ascii = heap.alloc_string("ab".to_owned());
+    let bmp_held_ascii = heap.alloc_string("λ".to_owned());
+    heap.string_write(bmp_held_ascii, 0, iter::once('c'));
+    let wide = heap.alloc_string("𝔸".to_owned());
+    let parts = |handles: &[StringHandle]| -> Vec<StringText<'_>> {
+        handles.iter().map(|&handle| heap.string(handle)).collect()
+    };
+
+    let narrow = Text::concat(&parts(&[ascii, bmp_held_ascii])).expect("three characters fit");
+    assert!(matches!(narrow, Text::Ascii(_)));
+    assert_eq!(narrow.view().to_str(), "abc");
+    assert_eq!(narrow.capacity_bytes(), 3);
+
+    let widest = Text::concat(&parts(&[bmp_held_ascii, wide, ascii])).expect("four characters fit");
+    assert!(matches!(widest, Text::Wide(_)));
+    assert_eq!(widest.view().to_str(), "c𝔸ab");
+    assert_eq!(widest.capacity_bytes(), 4 * 4);
+
+    assert_eq!(
+        Text::concat(&[])
+            .expect("no characters fit")
+            .view()
+            .to_str(),
+        ""
+    );
+}
+
+#[test]
+fn string_copy_keeps_characters_and_live_bytes_exact() {
+    let mut heap = Heap::default();
+    let to = heap.alloc_string("abcde".to_owned());
+    let from = heap.alloc_string("xλ\u{1F700}".to_owned());
+    let mut assert_copy = |at, source, range, text: &str, expected_width| {
+        heap.string_copy(to, at, source, range);
+        assert_eq!(heap.string(to).to_str(), text);
+        assert_eq!(width(&heap, to), expected_width, "{text}");
+        assert_eq!(heap.string(from).to_str(), "xλ\u{1F700}", "{text}");
+        assert_eq!(
+            heap.live_bytes,
+            2 * mem::size_of::<Slot<Text>>()
+                + heap.strings.get(to.0).capacity_bytes()
+                + heap.strings.get(from.0).capacity_bytes(),
+            "{text}"
+        );
+    };
+
+    assert_copy(3, from, 0..1, "abcxe", "ascii");
+    assert_copy(0, to, 2..5, "cxexe", "ascii");
+    assert_copy(1, to, 0..3, "ccxee", "ascii");
+    assert_copy(0, from, 1..2, "λcxee", "bmp");
+    assert_copy(1, to, 0..2, "λλcee", "bmp");
+    assert_copy(4, from, 2..3, "λλce\u{1F700}", "wide");
+    assert_copy(0, to, 2..5, "ce\u{1F700}e\u{1F700}", "wide");
+    assert_copy(5, from, 1..1, "ce\u{1F700}e\u{1F700}", "wide");
+}
+
+#[test]
+fn vector_copy_and_fill_keep_live_bytes() {
+    let mut heap = Heap::default();
+    let to = fixnum_vector(&mut heap, &[1, 2, 3, 4, 5]);
+    let from = fixnum_vector(&mut heap, &[10, 20, 30]);
+    let live_bytes = heap.live_bytes;
+
+    heap.vector_copy(to, 1, from, 0..3);
+    assert_eq!(fixnums(&heap, to), [1, 10, 20, 30, 5]);
+    assert_eq!(fixnums(&heap, from), [10, 20, 30]);
+    heap.vector_copy(to, 1, to, 0..3);
+    assert_eq!(fixnums(&heap, to), [1, 1, 10, 20, 5]);
+    heap.vector_copy(to, 0, to, 2..5);
+    assert_eq!(fixnums(&heap, to), [10, 20, 5, 20, 5]);
+    heap.vector_copy(to, 4, from, 1..1);
+    assert_eq!(fixnums(&heap, to), [10, 20, 5, 20, 5]);
+    assert_eq!(heap.live_bytes, live_bytes);
+
+    heap.vector_fill(to, 1..3, Value::Fixnum(0));
+    assert_eq!(fixnums(&heap, to), [10, 0, 0, 20, 5]);
+    heap.vector_fill(to, 5..5, Value::Fixnum(7));
+    assert_eq!(fixnums(&heap, to), [10, 0, 0, 20, 5]);
+    assert_eq!(heap.live_bytes, live_bytes);
+}
+
+#[test]
+fn bytevector_writes_keep_live_bytes() {
+    let mut heap = Heap::default();
+    let to = heap.alloc_bytevector(vec![1, 2, 3, 4, 5]);
+    let from = heap.alloc_bytevector(vec![10, 20, 30]);
+    let live_bytes = heap.live_bytes;
+
+    heap.bytevector_set(to, 4, 255);
+    assert_eq!(heap.bytevector(to), [1, 2, 3, 4, 255]);
+    heap.bytevector_copy(to, 1, from, 0..3);
+    assert_eq!(heap.bytevector(to), [1, 10, 20, 30, 255]);
+    assert_eq!(heap.bytevector(from), [10, 20, 30]);
+    heap.bytevector_copy(to, 1, to, 0..3);
+    assert_eq!(heap.bytevector(to), [1, 1, 10, 20, 255]);
+    heap.bytevector_copy(to, 0, to, 2..5);
+    assert_eq!(heap.bytevector(to), [10, 20, 255, 20, 255]);
+    heap.bytevector_copy(to, 5, from, 1..1);
+    assert_eq!(heap.bytevector(to), [10, 20, 255, 20, 255]);
+    assert_eq!(heap.live_bytes, live_bytes);
 }

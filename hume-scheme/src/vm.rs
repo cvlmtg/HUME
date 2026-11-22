@@ -41,10 +41,10 @@ use crate::code::{
 };
 use crate::error::{Error, Location};
 use crate::globals::Globals;
-use crate::heap::{ClosureHandle, Heap, HeapRef, NativeCode, NativeFn, Variable};
-use crate::lists;
+use crate::heap::{ClosureHandle, Heap, HeapRef, NativeCode, NativeFn, NativeHandle, Variable};
 use crate::symbol::SymbolTable;
 use crate::value::{Procedure, Value};
+use crate::{lists, records};
 use protocol::Layout;
 
 /// One active call.
@@ -100,19 +100,12 @@ struct Site {
 
 /// The code of a native call, held without allocating.
 enum Function {
-    /// A native the embedder defined.
+    /// The function of a `NativeCode::Function` native.
     Registered(Rc<dyn NativeFn>),
     /// A builtin written as a native function.
     Builtin(BuiltinFn),
-}
-
-impl Function {
-    fn code(&self) -> &dyn NativeFn {
-        match self {
-            Self::Registered(function) => &**function,
-            Self::Builtin(function) => function,
-        }
-    }
+    /// A record procedure, which [`records::call`] runs.
+    Record(NativeHandle),
 }
 
 /// What a call runs, found before its frame is made.
@@ -400,7 +393,7 @@ impl Vm {
         let (callee, argc) = self.resolve(heap, argc)?;
         let frame = match callee {
             Callee::Native(function) => {
-                return self.apply_native(heap, symbols, function.code(), argc);
+                return self.apply_native(heap, symbols, &function, argc);
             }
             Callee::Closure(call) => self.callee_frame(heap, call, argc),
             Callee::Loop(kind) => self.loop_frame(heap, kind, argc, None)?,
@@ -420,7 +413,7 @@ impl Vm {
         let (callee, argc) = self.resolve(heap, argc)?;
         let frame = match callee {
             Callee::Native(function) => {
-                self.apply_native(heap, symbols, function.code(), argc)?;
+                self.apply_native(heap, symbols, &function, argc)?;
                 return Ok(self.end_frame(heap));
             }
             Callee::Closure(call) => {
@@ -488,6 +481,7 @@ impl Vm {
                             Some(function) => Callee::Native(Function::Builtin(function)),
                             None => Callee::Loop(*kind),
                         },
+                        NativeCode::Record(_) => Callee::Native(Function::Record(native)),
                     }
                 }
                 Some(Procedure::Closure(closure)) => {
@@ -605,7 +599,7 @@ impl Vm {
         &mut self,
         heap: &mut Heap,
         symbols: &mut SymbolTable,
-        function: &dyn NativeFn,
+        function: &Function,
         argc: usize,
     ) -> Result<(), Error> {
         let operator_at = self.operator_at(argc);
@@ -619,7 +613,11 @@ impl Vm {
         {
             self.native_calls += 1;
         }
-        let value = function(heap, symbols, &self.arguments)?;
+        let value = match function {
+            Function::Registered(function) => function(heap, symbols, &self.arguments),
+            Function::Builtin(function) => function(heap, symbols, &self.arguments),
+            Function::Record(procedure) => records::call(heap, *procedure, &self.arguments),
+        }?;
         self.stack.truncate(operator_at);
         self.stack.push(Variable::Value(value));
         Ok(())

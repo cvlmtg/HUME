@@ -28,7 +28,11 @@
 //!   in decimal, with a `-` only when it is negative.
 //! - A procedure prints as `#<procedure name>`, with the name a native was
 //!   registered under or the variable a `define` bound a closure to, and
-//!   as `#<procedure>` when it has no name.
+//!   as `#<procedure>` when it has no name. A record procedure's name is
+//!   the one its `define-record-type` gave it.
+//! - A record prints as `#<record name>` and a record type as
+//!   `#<record-type name>`, with the ⟨name⟩ the type's `define-record-type`
+//!   gave it, written raw.
 //!
 //! `display` writes strings, characters and symbols raw. The report leaves
 //! the rest open: "The display representation of other objects is
@@ -230,6 +234,14 @@ fn leaf_text(heap: &Heap, symbols: &SymbolTable, leaf: Leaf, style: Style, out: 
         Leaf::Native(native) => procedure_text(symbols, Some(heap.native(native).name), out),
         Leaf::Closure(closure) => {
             procedure_text(symbols, heap.closure(closure).code.compiled().name, out);
+        }
+        Leaf::Record(record) => {
+            let name = heap.record_type_name(heap.record(record).record_type);
+            append(out, format_args!("#<record {}>", symbols.name(name)));
+        }
+        Leaf::RecordType(record_type) => {
+            let name = heap.record_type_name(record_type);
+            append(out, format_args!("#<record-type {}>", symbols.name(name)));
         }
     }
 }

@@ -2,9 +2,10 @@ use rustc_hash::FxHashSet;
 
 use super::*;
 use crate::heap::{Heap, HeapRef};
+use crate::interpreter::Interpreter;
 use crate::symbol::{Symbol, SymbolTable};
 use crate::testing::{
-    MILLION, as_pair, car_chain, list, printed, read_sole, singleton, vector_chain,
+    MILLION, as_pair, car_chain, eval, list, printed, read_sole, singleton, vector_chain,
 };
 
 const MODES: [PrintMode; 4] = [
@@ -96,6 +97,18 @@ fn same_datum(heap: &Heap, original: Value, read: Value) -> Correspondence {
             }
             Value::Closure(a) => {
                 let Value::Closure(b) = read else {
+                    mismatch(original, read)
+                };
+                assert_eq!(a, b);
+            }
+            Value::Record(a) => {
+                let Value::Record(b) = read else {
+                    mismatch(original, read)
+                };
+                assert_eq!(a, b);
+            }
+            Value::RecordType(a) => {
+                let Value::RecordType(b) = read else {
                     mismatch(original, read)
                 };
                 assert_eq!(a, b);
@@ -846,4 +859,28 @@ fn deep_values_print_in_constant_stack() {
         }
         round_trip(&mut heap, &mut symbols, value, PrintMode::Write);
     }
+}
+
+#[test]
+fn records_print_with_their_type_name() {
+    let mut interpreter = Interpreter::new();
+    eval(
+        &mut interpreter,
+        "(define-record-type <pare> (kons x y) pare? (x kar set-kar!) (y kdr))",
+    );
+    let values = ["(kons 1 2)", "<pare>", "kar"].map(|source| eval(&mut interpreter, source));
+    let lines: Vec<String> = [PrintMode::Write, PrintMode::Display]
+        .into_iter()
+        .flat_map(|mode| {
+            values.map(|value| printed(interpreter.heap(), interpreter.symbols(), value, mode))
+        })
+        .collect();
+    insta::assert_snapshot!(lines.join("\n"), @r"
+    #<record <pare>>
+    #<record-type <pare>>
+    #<procedure kar>
+    #<record <pare>>
+    #<record-type <pare>>
+    #<procedure kar>
+    ");
 }

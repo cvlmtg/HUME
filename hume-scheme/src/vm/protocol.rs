@@ -1,22 +1,22 @@
 //! Loop frames: how the VM carries out the [`Loop`] builtins, which call a
-//! procedure for each element of their lists or strings.
+//! procedure for each element of their lists, strings or vectors.
 //!
 //! A loop frame's slots are the call's arguments, which nothing changes,
 //! then a saved [`Walk`] of each list, then what the loop keeps between two
 //! calls: `map`'s results so far as a saved [`Builder`], the pair or entry
 //! under test for `member` and `assoc`, nothing for `for-each`, the round's
-//! index for `string-for-each`, and the round's index then the result string
-//! for `string-map`. Above them lie a call's operator and arguments while it
-//! runs, then its value. All of them are plain values on the stack, so a
-//! collection roots them.
+//! index for `string-for-each` and `vector-for-each`, and the round's index
+//! then the result string or vector for `string-map` and `vector-map`. Above
+//! them lie a call's operator and arguments while it runs, then its value.
+//! All of them are plain values on the stack, so a collection roots them.
 
 use super::{Activation, Frame, Looping, Site, Vm, pop};
+use crate::builtin::Indexed;
 use crate::chars::character;
-use crate::code::{ListLoop, Loop, StringLoop};
+use crate::code::{IndexedLoop, ListLoop, Loop, Sequence};
 use crate::error::Error;
-use crate::heap::{Heap, StringHandle, Variable};
+use crate::heap::{Heap, StringHandle, Variable, VectorHandle};
 use crate::lists::{self, Builder, Step, Walk};
-use crate::strings;
 use crate::symbol::SymbolTable;
 use crate::value::Value;
 
@@ -37,10 +37,10 @@ impl Layout {
         }
     }
 
-    /// How many lists or strings the call passed.
+    /// How many lists, strings or vectors the call passed.
     fn sequences(&self) -> usize {
         match self.kind {
-            Loop::List(ListLoop::Map | ListLoop::ForEach) | Loop::String(_) => self.argc - 1,
+            Loop::List(ListLoop::Map | ListLoop::ForEach) | Loop::Indexed(..) => self.argc - 1,
             Loop::List(ListLoop::Member | ListLoop::Assoc) => 1,
         }
     }
@@ -48,7 +48,7 @@ impl Layout {
     /// The stack index of the procedure the loop calls.
     fn procedure(&self) -> usize {
         match self.kind {
-            Loop::List(ListLoop::Map | ListLoop::ForEach) | Loop::String(_) => self.base,
+            Loop::List(ListLoop::Map | ListLoop::ForEach) | Loop::Indexed(..) => self.base,
             Loop::List(ListLoop::Member | ListLoop::Assoc) => self.base + 2,
         }
     }
@@ -58,7 +58,7 @@ impl Layout {
         self.base
     }
 
-    /// The stack index of list or string `index`.
+    /// The stack index of list, string or vector `index`.
     fn sequence(&self, index: usize) -> usize {
         self.base + 1 + index
     }
@@ -70,15 +70,16 @@ impl Layout {
     }
 
     /// The stack index of the first value the loop keeps between two calls,
-    /// which is the round's index for a string loop.
+    /// which is the round's index for a string or vector loop.
     fn kept(&self) -> usize {
         match self.kind {
             Loop::List(_) => self.position(self.sequences()),
-            Loop::String(_) => self.base + self.argc,
+            Loop::Indexed(..) => self.base + self.argc,
         }
     }
 
-    /// The stack index of `string-map`'s result string.
+    /// The stack index of `string-map`'s result string or `vector-map`'s
+    /// result vector.
     fn result(&self) -> usize {
         self.kept() + 1
     }
@@ -90,8 +91,8 @@ impl Layout {
                 Loop::List(ListLoop::Map) => Builder::SLOTS,
                 Loop::List(ListLoop::ForEach) => 0,
                 Loop::List(ListLoop::Member | ListLoop::Assoc)
-                | Loop::String(StringLoop::ForEach) => 1,
-                Loop::String(StringLoop::Map) => 2,
+                | Loop::Indexed(_, IndexedLoop::ForEach) => 1,
+                Loop::Indexed(_, IndexedLoop::Map) => 2,
             }
     }
 }
@@ -101,8 +102,8 @@ impl Vm {
     /// of the stack, after pushing the start of its list walks and of what
     /// it keeps. `site` is the call, when the frame takes the place of
     /// the frame that made it. Raises when the procedure the loop calls is
-    /// no procedure, or when a string loop is passed something other than a
-    /// string, before any call.
+    /// no procedure, or when a string or vector loop is passed something
+    /// other than a string or vector, before any call.
     pub(super) fn loop_frame(
         &mut self,
         heap: &mut Heap,
@@ -124,10 +125,11 @@ impl Vm {
                         .extend(Walk::new(list).save().map(Variable::Value));
                 }
             }
-            Loop::String(_) => {
-                for index in 0..layout.sequences() {
-                    strings::string(self.stack[layout.sequence(index)].get(heap))?;
-                }
+            Loop::Indexed(Sequence::String, _) => {
+                self.narrow_sequences::<StringHandle>(heap, &layout)?;
+            }
+            Loop::Indexed(Sequence::Vector, _) => {
+                self.narrow_sequences::<VectorHandle>(heap, &layout)?;
             }
         }
         match kind {
@@ -138,11 +140,27 @@ impl Vm {
             Loop::List(ListLoop::Member | ListLoop::Assoc) => {
                 self.stack.push(Variable::Value(Value::Bool(false)));
             }
-            Loop::String(StringLoop::ForEach) => self.stack.push(Variable::Value(Value::Fixnum(0))),
-            Loop::String(StringLoop::Map) => {
+            Loop::Indexed(_, IndexedLoop::ForEach) => {
+                self.stack.push(Variable::Value(Value::Fixnum(0)));
+            }
+            Loop::Indexed(Sequence::String, IndexedLoop::Map) => {
                 let result = heap.alloc_string(String::new());
                 self.stack
                     .extend([Value::Fixnum(0), Value::String(result)].map(Variable::Value));
+            }
+            Loop::Indexed(Sequence::Vector, IndexedLoop::Map) => {
+                let Some(length) = (0..layout.sequences())
+                    .map(|index| {
+                        self.indexed::<VectorHandle>(heap, &layout, index)
+                            .length(heap)
+                    })
+                    .min()
+                else {
+                    unreachable!("a loop is passed at least one vector");
+                };
+                let result = heap.alloc_vector(vec![Value::Unspecified; length]);
+                self.stack
+                    .extend([Value::Fixnum(0), Value::Vector(result)].map(Variable::Value));
             }
         }
         Ok(Frame {
@@ -153,14 +171,15 @@ impl Vm {
 
     /// Runs one round of the running frame, a loop frame laid out as
     /// `layout`: takes the value of the call the last round made, then ends
-    /// the frame when that value or a list or string ends the loop, or calls
+    /// the frame when that value or a list, string or vector ends the loop, or calls
     /// the procedure with the next element of each. Returns whether the
     /// frame ended and was the last one. §6.10: `map` and `for-each` stop
     /// "when the shortest list runs out", and "it is an error if all of
     /// them are circular"; `string-map` and `string-for-each` stop "when the
     /// shortest string runs out", and `string-map` raises when a call
-    /// returns no character. §6.4: `member` and `assoc` return the first
-    /// sublist or entry for which `compare` returns true.
+    /// returns no character; `vector-map` and `vector-for-each` stop "when
+    /// the shortest vector runs out". §6.4: `member` and `assoc` return the
+    /// first sublist or entry for which `compare` returns true.
     pub(super) fn round(
         &mut self,
         heap: &mut Heap,
@@ -175,7 +194,7 @@ impl Vm {
                     results.push(heap, value);
                     self.store(layout.kept(), results.save());
                 }
-                Loop::List(ListLoop::ForEach) | Loop::String(StringLoop::ForEach) => {}
+                Loop::List(ListLoop::ForEach) | Loop::Indexed(_, IndexedLoop::ForEach) => {}
                 Loop::List(ListLoop::Member | ListLoop::Assoc) => {
                     if value.is_true() {
                         let [found] = self.values(heap, layout.kept());
@@ -183,10 +202,16 @@ impl Vm {
                         return Ok(self.end_frame(heap));
                     }
                 }
-                Loop::String(StringLoop::Map) => {
+                Loop::Indexed(Sequence::String, IndexedLoop::Map) => {
                     let c = character(value)?;
                     let result = self.result_string(heap, &layout);
                     heap.string_push(result, c);
+                }
+                Loop::Indexed(Sequence::Vector, IndexedLoop::Map) => {
+                    let [round] = self.values(heap, layout.kept());
+                    let result = self.result_vector(heap, &layout);
+                    heap.vector_set(result, round.as_count() - 1, value)
+                        .expect("a vector-map round writes within its result vector");
                 }
             }
         }
@@ -195,7 +220,8 @@ impl Vm {
         self.stack.push(Variable::Value(procedure));
         let called = match layout.kind {
             Loop::List(kind) => self.push_elements(heap, &layout, kind)?,
-            Loop::String(_) => self.push_characters(heap, &layout),
+            Loop::Indexed(Sequence::String, _) => self.push_indexed::<StringHandle>(heap, &layout),
+            Loop::Indexed(Sequence::Vector, _) => self.push_indexed::<VectorHandle>(heap, &layout),
         };
         if !called {
             let value = self.exhausted(heap, &layout);
@@ -258,47 +284,68 @@ impl Vm {
         Ok(true)
     }
 
-    /// Pushes character `k` of each string of a string loop's round `k`
-    /// after its procedure, as the text is when the round starts. Returns
-    /// false when a string has no character `k`.
-    fn push_characters(&mut self, heap: &Heap, layout: &Layout) -> bool {
+    /// Pushes element `k` of each string or vector, an `S`, of a loop's
+    /// round `k` after its procedure, as the sequence is when the round
+    /// starts. Returns false, with none pushed, when one has no element `k`.
+    fn push_indexed<S: Indexed>(&mut self, heap: &Heap, layout: &Layout) -> bool {
         let [round] = self.values(heap, layout.kept());
         let k = round.as_count();
-        if (0..layout.sequences())
-            .any(|index| heap.string(self.string(heap, layout, index)).char_count() <= k)
-        {
-            return false;
-        }
+        let arguments = self.stack.len();
         for index in 0..layout.sequences() {
-            let c = heap.string(self.string(heap, layout, index)).char_at(k);
-            self.stack.push(Variable::Value(Value::Char(c)));
+            let Some(element) = self.indexed::<S>(heap, layout, index).get(heap, k) else {
+                self.stack.truncate(arguments);
+                return false;
+            };
+            self.stack.push(Variable::Value(element));
         }
         self.store(layout.kept(), [Value::count(k + 1)]);
         true
     }
 
-    /// The value of a loop frame whose shortest list or string ran out.
+    /// The value of a loop frame whose shortest list, string or vector ran
+    /// out.
     fn exhausted(&self, heap: &mut Heap, layout: &Layout) -> Value {
         match layout.kind {
             Loop::List(ListLoop::Map) => {
                 Builder::restore(self.values(heap, layout.kept())).finish(heap, Value::EmptyList)
             }
-            Loop::List(ListLoop::ForEach) | Loop::String(StringLoop::ForEach) => Value::Unspecified,
+            Loop::List(ListLoop::ForEach) | Loop::Indexed(_, IndexedLoop::ForEach) => {
+                Value::Unspecified
+            }
             Loop::List(ListLoop::Member | ListLoop::Assoc) => Value::Bool(false),
-            Loop::String(StringLoop::Map) => {
+            Loop::Indexed(Sequence::String, IndexedLoop::Map) => {
                 let result = self.result_string(heap, layout);
                 heap.string_shrink(result);
                 Value::String(result)
             }
+            Loop::Indexed(Sequence::Vector, IndexedLoop::Map) => {
+                Value::Vector(self.result_vector(heap, layout))
+            }
         }
     }
 
-    /// String `index` of a string loop, which its frame narrowed.
-    fn string(&self, heap: &Heap, layout: &Layout, index: usize) -> StringHandle {
-        let Value::String(string) = self.stack[layout.sequence(index)].get(heap) else {
-            unreachable!("a string loop's frame holds strings");
+    /// Raises when a string or vector of a loop laid out as `layout` is no
+    /// `S`.
+    fn narrow_sequences<S: Indexed>(&self, heap: &Heap, layout: &Layout) -> Result<(), Error> {
+        for index in 0..layout.sequences() {
+            S::narrow(self.stack[layout.sequence(index)].get(heap))?;
+        }
+        Ok(())
+    }
+
+    /// String or vector `index` of a loop over `S`s, which its frame
+    /// narrowed.
+    fn indexed<S: Indexed>(&self, heap: &Heap, layout: &Layout, index: usize) -> S {
+        S::narrow(self.stack[layout.sequence(index)].get(heap))
+            .expect("an indexed loop's frame narrowed its strings or vectors")
+    }
+
+    /// The result vector `vector-map` fills.
+    fn result_vector(&self, heap: &Heap, layout: &Layout) -> VectorHandle {
+        let Value::Vector(result) = self.stack[layout.result()].get(heap) else {
+            unreachable!("vector-map keeps its result vector");
         };
-        string
+        result
     }
 
     /// The result string `string-map` builds.

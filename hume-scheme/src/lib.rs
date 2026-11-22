@@ -11,6 +11,7 @@
 
 mod booleans;
 mod builtin;
+mod bytevectors;
 mod case;
 mod chars;
 mod code;
@@ -27,6 +28,7 @@ mod numbers;
 mod owner;
 mod printer;
 mod reader;
+mod records;
 mod strings;
 mod symbol;
 mod symbols;
@@ -35,13 +37,14 @@ mod testing;
 #[cfg(test)]
 mod tests;
 mod value;
+mod vectors;
 mod vm;
 
 pub use code::Arity;
 pub use error::{Error, Location};
 pub use heap::{
     BytevectorHandle, ClosureHandle, Heap, IndexOutOfRange, NativeFn, NativeHandle, PairHandle,
-    Rooted, StringChars, StringHandle, StringText, VectorHandle,
+    RecordHandle, RecordTypeHandle, Rooted, StringChars, StringHandle, StringText, VectorHandle,
 };
 pub use interpreter::Interpreter;
 pub use printer::{PrintMode, print};

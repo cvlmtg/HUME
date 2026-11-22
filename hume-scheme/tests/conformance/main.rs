@@ -59,7 +59,7 @@ fn approx_equal(a: f64, b: f64) -> bool {
 /// Whether `a` and `b` have the same kind and the same contents: fixnums,
 /// characters, booleans and symbols by value, flonums by their bits as
 /// `eqv?` compares them, strings and bytevectors by text, pairs and vectors
-/// element by element, procedures by identity.
+/// element by element, procedures, records and record types by identity.
 fn same_structure(heap: &Heap, a: Value, b: Value) -> bool {
     match (a, b) {
         (Value::Fixnum(a), Value::Fixnum(b)) => a == b,
@@ -90,6 +90,8 @@ fn same_structure(heap: &Heap, a: Value, b: Value) -> bool {
         }
         (Value::Native(a), Value::Native(b)) => a == b,
         (Value::Closure(a), Value::Closure(b)) => a == b,
+        (Value::Record(a), Value::Record(b)) => a == b,
+        (Value::RecordType(a), Value::RecordType(b)) => a == b,
         _ => false,
     }
 }
@@ -247,7 +249,6 @@ fn section_4_3() {
 }
 
 #[test]
-#[ignore = "needs step 10"]
 fn section_5() {
     run_section("5", include_str!("../r7rs/5.scm"), SKIPS);
 }
@@ -288,13 +289,11 @@ fn section_6_7() {
 }
 
 #[test]
-#[ignore = "needs step 9"]
 fn section_6_8() {
     run_section("6.8", include_str!("../r7rs/6.8.scm"), SKIPS);
 }
 
 #[test]
-#[ignore = "needs step 9"]
 fn section_6_9() {
     run_section("6.9", include_str!("../r7rs/6.9.scm"), SKIPS);
 }

@@ -56,6 +56,7 @@ fn every_table_holds_the_predefined_symbols() {
         (Symbol::INCLUDE_CI, "include-ci"),
         (Symbol::LIBRARY, "library"),
         (Symbol::NOT, "not"),
+        (Symbol::DEFINE_RECORD_TYPE, "define-record-type"),
     ];
     assert_eq!(PREDEFINED, predefined);
     for (id, (symbol, name)) in (0..).zip(predefined) {

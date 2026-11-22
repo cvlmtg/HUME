@@ -1,8 +1,8 @@
 use crate::interpreter::Interpreter;
 use crate::printer::PrintMode;
 use crate::testing::{
-    assert_allocation_independent_of_count, assert_values, datum_text, eval, eval_error,
-    irritant_texts, printed, string_text,
+    assert_allocation_independent_of_count, assert_raises, assert_values, datum_text, eval,
+    eval_error, irritant_texts, printed, string_text,
 };
 use crate::value::Value;
 
@@ -73,10 +73,7 @@ const PROCEDURES: &[&str] = &[
 /// whose `write` texts are those of the data listed.
 fn assert_errors(interpreter: &mut Interpreter, cases: &[(&str, &str, &[&str])]) {
     for &(source, message, irritants) in cases {
-        let error = eval_error(interpreter, source);
-        assert_eq!(error.message(), message, "{source}");
-        let expected: Vec<String> = irritants.iter().map(|datum| datum_text(datum)).collect();
-        assert_eq!(irritant_texts(interpreter, &error), expected, "{source}");
+        assert_raises(interpreter, source, message, irritants);
     }
 }
 

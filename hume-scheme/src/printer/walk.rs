@@ -15,8 +15,8 @@
 use std::iter;
 
 use crate::heap::{
-    BytevectorHandle, ClosureHandle, Heap, HeapRef, NativeHandle, PairHandle, StringHandle,
-    VectorHandle,
+    BytevectorHandle, ClosureHandle, Heap, HeapRef, NativeHandle, PairHandle, RecordHandle,
+    RecordTypeHandle, StringHandle, VectorHandle,
 };
 use crate::symbol::Symbol;
 use crate::value::Value;
@@ -50,6 +50,8 @@ pub(super) enum Leaf {
     Bytevector(BytevectorHandle),
     Native(NativeHandle),
     Closure(ClosureHandle),
+    Record(RecordHandle),
+    RecordType(RecordTypeHandle),
 }
 
 impl Datum {
@@ -69,6 +71,8 @@ impl Datum {
             Value::Bytevector(bytevector) => Self::Leaf(Leaf::Bytevector(bytevector)),
             Value::Native(native) => Self::Leaf(Leaf::Native(native)),
             Value::Closure(closure) => Self::Leaf(Leaf::Closure(closure)),
+            Value::Record(record) => Self::Leaf(Leaf::Record(record)),
+            Value::RecordType(record_type) => Self::Leaf(Leaf::RecordType(record_type)),
         }
     }
 }

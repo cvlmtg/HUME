@@ -106,17 +106,17 @@ pub(crate) enum Protocol {
     /// on the stack, and the call of its first argument takes the place of
     /// its own.
     Apply,
-    /// A procedure that calls back for each element of its lists or
-    /// strings, which runs in a frame of its own.
+    /// A procedure that calls back for each element of its lists, strings or
+    /// vectors, which runs in a frame of its own.
     Loop(Loop),
 }
 
-/// A builtin that walks its lists or strings and calls a procedure for each
-/// element.
+/// A builtin that walks its lists, strings or vectors and calls a procedure
+/// for each element.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Loop {
     List(ListLoop),
-    String(StringLoop),
+    Indexed(Sequence, IndexedLoop),
 }
 
 /// A loop over lists.
@@ -134,12 +134,21 @@ pub(crate) enum ListLoop {
     Assoc,
 }
 
-/// A loop over strings.
+/// What an indexed loop walks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum StringLoop {
-    /// `string-map`: the string of what each call returns, in order.
+pub(crate) enum Sequence {
+    String,
+    Vector,
+}
+
+/// A loop over strings or vectors, whose elements are read by index.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum IndexedLoop {
+    /// `string-map` and `vector-map`: the string or vector of what each call
+    /// returns, in order.
     Map,
-    /// `string-for-each`: the calls in order, for their effects.
+    /// `string-for-each` and `vector-for-each`: the calls in order, for their
+    /// effects.
     ForEach,
 }
 

@@ -7,7 +7,7 @@ use crate::code::{Arity, Clause, Clauses, Code, Instr, Unit};
 use crate::compiler::compile;
 use crate::error::{Error, Location, Span};
 use crate::globals::Globals;
-use crate::heap::{Census, Count, Heap, PairHandle, VectorHandle};
+use crate::heap::{BytevectorHandle, Census, Count, Heap, PairHandle, VectorHandle};
 use crate::interpreter::Interpreter;
 use crate::lists;
 use crate::printer::{PrintMode, print};
@@ -34,6 +34,14 @@ pub(crate) fn as_vector(value: Value) -> VectorHandle {
     vector
 }
 
+/// The bytevector `value` names. Panics when `value` is not a bytevector.
+pub(crate) fn as_bytevector(value: Value) -> BytevectorHandle {
+    let Value::Bytevector(bytevector) = value else {
+        panic!("expected a bytevector, got {value:?}");
+    };
+    bytevector
+}
+
 /// The integer `value` holds. Panics when `value` is not a fixnum.
 pub(crate) fn as_fixnum(value: Value) -> i64 {
     let Value::Fixnum(n) = value else {
@@ -53,7 +61,7 @@ pub(crate) fn scalar_values() -> impl Iterator<Item = char> {
 
 /// The proper list of `items`.
 pub(crate) fn list(heap: &mut Heap, items: &[Value]) -> Value {
-    lists::from_values(heap, items.iter().copied())
+    lists::from_fn(heap, 0..items.len(), |_, k| items[k])
 }
 
 /// The pair `(car)`, the head of a one-element list.
@@ -247,6 +255,20 @@ pub(crate) fn irritant_texts(interpreter: &Interpreter, error: &Error) -> Vec<St
         .collect()
 }
 
+/// Asserts that evaluating `source` raises `message` about the values whose
+/// `write` texts the data of `irritants` have.
+pub(crate) fn assert_raises(
+    interpreter: &mut Interpreter,
+    source: &str,
+    message: &str,
+    irritants: &[&str],
+) {
+    let error = eval_error(interpreter, source);
+    assert_eq!(error.message(), message, "{source}");
+    let expected: Vec<String> = irritants.iter().map(|&datum| datum_text(datum)).collect();
+    assert_eq!(irritant_texts(interpreter, &error), expected, "{source}");
+}
+
 /// The error evaluating `source` under [`SOURCE_NAME`] returns. Panics
 /// when it returns a value.
 pub(crate) fn eval_error(interpreter: &mut Interpreter, source: &str) -> Error {
@@ -290,13 +312,18 @@ pub(crate) fn call_growth(
     (value, interpreter.heap().census().since(&before))
 }
 
+/// The growth of `count` objects allocated into new slots of one arena.
+pub(crate) fn new_objects(count: usize) -> Count {
+    Count {
+        live: count,
+        slots: count,
+    }
+}
+
 /// The growth of `count` pairs allocated into new slots.
 pub(crate) fn new_pairs(count: usize) -> Census {
     Census {
-        pairs: Count {
-            live: count,
-            slots: count,
-        },
+        pairs: new_objects(count),
         ..Census::default()
     }
 }
@@ -337,25 +364,4 @@ pub(crate) fn span_of(source: &str, part: &str) -> Range<usize> {
 pub(crate) fn nth(heap: &Heap, list: Value, index: usize) -> Value {
     let pair = (0..index).fold(as_pair(list), |pair, _| as_pair(heap.cdr(pair)));
     heap.car(pair)
-}
-
-/// The elements of the proper list `list`.
-fn list_items(heap: &Heap, mut list: Value) -> Vec<Value> {
-    let mut items = Vec::new();
-    while let Value::Pair(pair) = list {
-        items.push(heap.car(pair));
-        list = heap.cdr(pair);
-    }
-    items
-}
-
-/// Binds the globals `vector` and `list->vector` to natives.
-pub(crate) fn vector_natives(interpreter: &mut Interpreter) {
-    interpreter.define_native("vector", Arity::AtLeast(0), |heap, _, arguments| {
-        Ok(Value::Vector(heap.alloc_vector(arguments.to_vec())))
-    });
-    interpreter.define_native("list->vector", Arity::Exactly(1), |heap, _, arguments| {
-        let items = list_items(heap, arguments[0]);
-        Ok(Value::Vector(heap.alloc_vector(items)))
-    });
 }

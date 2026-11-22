@@ -33,10 +33,11 @@ pub(super) enum Core {
     CondExpand,
     Include,
     IncludeCi,
+    DefineRecordType,
 }
 
 /// Each core form, with the keyword that names it.
-const KEYWORDS: [(Core, Symbol); 27] = [
+const KEYWORDS: [(Core, Symbol); 28] = [
     (Core::Quote, Symbol::QUOTE),
     (Core::If, Symbol::IF),
     (Core::Define, Symbol::DEFINE),
@@ -64,6 +65,7 @@ const KEYWORDS: [(Core, Symbol); 27] = [
     (Core::CondExpand, Symbol::COND_EXPAND),
     (Core::Include, Symbol::INCLUDE),
     (Core::IncludeCi, Symbol::INCLUDE_CI),
+    (Core::DefineRecordType, Symbol::DEFINE_RECORD_TYPE),
 ];
 
 /// The core form each predefined symbol names, by its index.
@@ -90,7 +92,10 @@ impl Core {
     /// Whether the form stands for the forms it expands to, as `begin`
     /// does, so a definition among them is a definition where the form is.
     pub(super) fn splices(self) -> bool {
-        matches!(self, Self::CondExpand | Self::Include | Self::IncludeCi)
+        matches!(
+            self,
+            Self::CondExpand | Self::Include | Self::IncludeCi | Self::DefineRecordType
+        )
     }
 
     /// The name of the form's keyword, as a syntax error about it names it.

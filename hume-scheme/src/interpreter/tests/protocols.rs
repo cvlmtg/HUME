@@ -1,8 +1,8 @@
 use super::*;
 use crate::heap::{Census, Count};
 use crate::testing::{
-    assert_allocation_independent_of_count, assert_bound, call_growth, new_pairs, string_text,
-    wide_string_source,
+    assert_allocation_independent_of_count, assert_bound, call_growth, new_objects, new_pairs,
+    string_text, wide_string_source,
 };
 
 #[test]
@@ -15,9 +15,16 @@ fn protocol_procedures_are_bound() {
         "assoc",
         "string-map",
         "string-for-each",
+        "vector-map",
+        "vector-for-each",
     ]);
     let mut interpreter = Interpreter::new();
-    for source in ["(string-map char-upcase)", "(string-for-each char-upcase)"] {
+    for source in [
+        "(string-map char-upcase)",
+        "(string-for-each char-upcase)",
+        "(vector-map car)",
+        "(vector-for-each car)",
+    ] {
         let error = eval_error(&mut interpreter, source);
         assert_eq!(error.message(), "wrong number of arguments", "{source}");
     }
@@ -417,6 +424,54 @@ fn two_argument_member_and_assoc_take_no_frame_and_allocate_nothing() {
 }
 
 #[test]
+fn vector_element_procedures_take_no_frame() {
+    assert_eq!(frame_peak("(vector-ref '#(1 2 3) 1)").0, 1);
+    assert_eq!(frame_peak("(vector-set! (vector 1 2 3) 1 'a)").0, 1);
+    assert_eq!(frame_peak("(vector-length '#(1 2 3))").0, 1);
+    let mut interpreter = Interpreter::new();
+    eval(&mut interpreter, "(define v (vector 1 2 3))");
+    for call in [
+        "(vector-ref v 1)",
+        "(vector-set! v 1 'a)",
+        "(vector-length v)",
+    ] {
+        assert_allocation_independent_of_count(&mut interpreter, call);
+    }
+}
+
+#[test]
+fn bytevector_element_procedures_take_no_frame() {
+    assert_eq!(frame_peak("(bytevector-u8-ref #u8(1 2 3) 1)").0, 1);
+    assert_eq!(
+        frame_peak("(bytevector-u8-set! (bytevector 1 2 3) 1 7)").0,
+        1
+    );
+    assert_eq!(frame_peak("(bytevector-length #u8(1 2 3))").0, 1);
+    let mut interpreter = Interpreter::new();
+    eval(&mut interpreter, "(define b (bytevector 1 2 3))");
+    for call in [
+        "(bytevector-u8-ref b 1)",
+        "(bytevector-u8-set! b 1 7)",
+        "(bytevector-length b)",
+    ] {
+        assert_allocation_independent_of_count(&mut interpreter, call);
+    }
+}
+
+#[test]
+fn record_procedures_take_no_frame() {
+    let pare = "(define-record-type <pare> (kons x y) pare? (x kar set-kar!) (y kdr))";
+    for call in ["(kar (kons 1 2))", "(set-kar! (kons 1 2) 3)", "(pare? 5)"] {
+        assert_eq!(frame_peak(&format!("{pare} {call}")).0, 1, "{call}");
+    }
+    let mut interpreter = Interpreter::new();
+    eval(&mut interpreter, &format!("{pare} (define k (kons 1 2))"));
+    for call in ["(kar k)", "(set-kar! k 3)", "(pare? k)"] {
+        assert_allocation_independent_of_count(&mut interpreter, call);
+    }
+}
+
+#[test]
 fn member_and_assoc_keep_tail_position() {
     let (plain, _) = frame_peak("(define (g x) x) (g 1)");
     assert_eq!(
@@ -731,5 +786,366 @@ fn string_loops_read_writes_of_earlier_rounds() {
             &format!("(string-map (lambda (c) {behind} {inner} c) s)"),
         );
         assert_eq!(value, original, "nested, behind, {n}");
+    }
+}
+
+#[test]
+fn vector_loops_follow_section_6_10() {
+    let mut interpreter = Interpreter::new();
+    assert_values(
+        &mut interpreter,
+        &[
+            ("(vector-map cadr '#((a b) (d e) (g h)))", "#(b e h)"),
+            (
+                "(vector-map (lambda (n) (expt n n)) '#(1 2 3 4 5))",
+                "#(1 4 27 256 3125)",
+            ),
+            ("(vector-map + '#(1 2 3) '#(4 5 6 7))", "#(5 7 9)"),
+            ("(vector-map + '#(4 5 6 7) '#(1 2 3))", "#(5 7 9)"),
+            ("(vector-map car '#())", "#()"),
+            ("(vector-map + '#(1 2) '#() '#(3 4))", "#()"),
+            (
+                "(let ((res (let ((count 0))
+                              (vector-map
+                                (lambda (ignored) (set! count (+ count 1)) count)
+                                '#(a b)))))
+                   (or (equal? res #(1 2)) (equal? res #(2 1))))",
+                "#t",
+            ),
+            (
+                "(let ((v '()))
+                   (vector-for-each (lambda (i) (set! v (cons i v))) '#(0 1 2 3 4))
+                   v)",
+                "(4 3 2 1 0)",
+            ),
+            (
+                "(let ((v (make-list 5)))
+                   (vector-for-each (lambda (i) (list-set! v i (* i i))) '#(0 1 2 3 4))
+                   v)",
+                "(0 1 4 9 16)",
+            ),
+            (
+                "(let ((v '()))
+                   (vector-for-each (lambda (a b) (set! v (cons (+ a b) v))) '#(1 2 3) '#(10 20))
+                   v)",
+                "(22 11)",
+            ),
+        ],
+    );
+    for source in [
+        "(vector-for-each car '#())",
+        "(vector-for-each car '#((1)))",
+    ] {
+        assert!(
+            matches!(eval(&mut interpreter, source), Value::Unspecified),
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn a_vector_map_result_is_a_fresh_mutable_vector() {
+    let mut interpreter = Interpreter::new();
+    assert_values(
+        &mut interpreter,
+        &[
+            (
+                "(let ((w (vector-map car (vector '(1) '(2))))) (vector-set! w 0 'x) w)",
+                "#(x 2)",
+            ),
+            (
+                "(let ((v (vector 1 2))) (eq? v (vector-map (lambda (x) x) v)))",
+                "#f",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn vector_for_each_calls_in_order() {
+    let mut interpreter = Interpreter::new();
+    assert_values(
+        &mut interpreter,
+        &[(
+            "(let ((acc '())) \
+               (vector-for-each (lambda (x) (set! acc (cons x acc))) #(1 2 3 4)) \
+               acc)",
+            "(4 3 2 1)",
+        )],
+    );
+}
+
+#[test]
+fn vector_loops_narrow_before_any_call() {
+    let mut interpreter = Interpreter::new();
+    eval(
+        &mut interpreter,
+        "(define called #f) (define (record . arguments) (set! called #t) 1)",
+    );
+    for (source, message, irritant) in [
+        ("(vector-map 1 #(1))", "not a procedure", "1"),
+        ("(vector-for-each 1 #(1))", "not a procedure", "1"),
+        ("(vector-map record #(1 2) 'x)", "not a vector", "x"),
+        ("(vector-for-each record #(1 2) 'x)", "not a vector", "x"),
+        ("(vector-for-each record 'x)", "not a vector", "x"),
+        ("(vector-map record \"ab\")", "not a vector", "\"ab\""),
+        ("(vector-map record '(1 2))", "not a vector", "(1 2)"),
+    ] {
+        error_about_form(&mut interpreter, source, message, irritant);
+        assert!(
+            matches!(eval(&mut interpreter, "called"), Value::Bool(false)),
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn vector_loops_read_writes_of_earlier_rounds() {
+    let mut interpreter = Interpreter::new();
+    assert_values(
+        &mut interpreter,
+        &[
+            (
+                "(let ((v (vector 1 2 3 4)) (k 0)) \
+                   (vector-map (lambda (x) \
+                                 (if (< (+ k 1) 4) (vector-set! v (+ k 1) (* 10 (+ k 1)))) \
+                                 (set! k (+ k 1)) \
+                                 x) \
+                               v))",
+                "#(1 10 20 30)",
+            ),
+            (
+                "(let ((v (vector 1 2 3 4)) (k 0) (seen '())) \
+                   (vector-for-each (lambda (x) \
+                                      (set! seen (cons x seen)) \
+                                      (if (< (+ k 1) 4) (vector-set! v (+ k 1) (* 10 (+ k 1)))) \
+                                      (set! k (+ k 1))) \
+                                    v) \
+                   seen)",
+                "(30 20 10 1)",
+            ),
+            (
+                "(let ((v (vector 1 2 3 4)) (k 0)) \
+                   (vector-map (lambda (x y) \
+                                 (if (< (+ k 1) 4) (vector-set! v (+ k 1) (* 10 (+ k 1)))) \
+                                 (set! k (+ k 1)) \
+                                 (+ x y)) \
+                               v v))",
+                "#(2 20 40 60)",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn vector_loops_run_in_frames_independent_of_length() {
+    for call in ["(vector-for-each p v)", "(vector-length (vector-map p v))"] {
+        let run = |count: usize| {
+            frame_peak(&format!(
+                "(define (p x) x) (define v (make-vector {count} 1)) {call}"
+            ))
+        };
+        let (short, _) = run(1000);
+        let (long, value) = run(MILLION);
+        assert_eq!(long, short, "{call}");
+        if call.starts_with("(vector-length") {
+            assert_eq!(value, MILLION.to_string());
+        }
+    }
+}
+
+#[test]
+fn a_vector_loop_calls_its_procedure_once_per_element() {
+    let mut interpreter = Interpreter::new();
+    let calls = Rc::new(Cell::new(0));
+    let counted = Rc::clone(&calls);
+    interpreter.define_native("count", Arity::Exactly(1), move |_, _, arguments| {
+        counted.set(counted.get() + 1);
+        Ok(arguments[0])
+    });
+    eval(
+        &mut interpreter,
+        &format!("(define v (make-vector {MILLION} 1))"),
+    );
+    for call in ["(vector-for-each count v)", "(vector-map count v)"] {
+        calls.set(0);
+        eval(&mut interpreter, call);
+        assert_eq!(calls.get(), MILLION, "{call}");
+    }
+}
+
+#[test]
+fn vector_loops_allocate_one_vector_or_nothing() {
+    let mut interpreter = Interpreter::new();
+    eval(
+        &mut interpreter,
+        "(define v (make-vector 100 1)) (define (p1 x) x) (define (p3 x y z) x) \
+         (define (each1) (vector-for-each p1 v)) (define (each3) (vector-for-each p3 v v v)) \
+         (define (map1) (vector-map p1 v)) (define (map3) (vector-map p3 v v v))",
+    );
+    let one_vector = || Census {
+        vectors: new_objects(1),
+        ..Census::default()
+    };
+    for (thunk, expected) in [
+        ("each1", Census::default()),
+        ("each3", Census::default()),
+        ("map1", one_vector()),
+        ("map3", one_vector()),
+    ] {
+        let thunk_value = eval(&mut interpreter, thunk);
+        let (_, growth) = call_growth(&mut interpreter, thunk_value, &[]);
+        assert_eq!(growth, expected, "{thunk}");
+    }
+}
+
+#[test]
+fn a_vector_loop_keeps_its_values_across_collections() {
+    let mut interpreter = Interpreter::new();
+    collecting_natives(&mut interpreter);
+    eval(
+        &mut interpreter,
+        "(define v (make-vector 1000 0)) \
+         (do ((i 0 (+ i 1))) ((= i 1000)) (vector-set! v i i))",
+    );
+    let result = eval_collecting(
+        &mut interpreter,
+        "(vector-map (lambda (x) (churn) (pair x x)) v)",
+    );
+    let Value::Vector(result) = result else {
+        panic!("vector-map returns a vector");
+    };
+    assert_eq!(interpreter.heap.vector(result).len(), 1000);
+    for (i, &item) in interpreter.heap.vector(result).iter().enumerate() {
+        assert_eq!(written(&interpreter, item), format!("({i} . {i})"));
+    }
+
+    let value = eval_collecting(
+        &mut interpreter,
+        "(let ((acc '())) \
+           (vector-for-each (lambda (x) (churn) (set! acc (cons x acc))) v) \
+           acc)",
+    );
+    let mut rest = value;
+    for i in (0..1000).rev() {
+        let pair = as_pair(rest);
+        assert_eq!(as_fixnum(interpreter.heap.car(pair)), i);
+        rest = interpreter.heap.cdr(pair);
+    }
+    assert!(matches!(rest, Value::EmptyList), "{rest:?}");
+}
+
+#[test]
+fn a_tail_called_vector_loop_replaces_its_callers_frame() {
+    for name in ["vector-for-each", "vector-map"] {
+        assert_eq!(
+            frame_peak(&format!(
+                "(define v '#((1))) (define (g) ({name} car v)) (g)"
+            )),
+            frame_peak(&format!("(define v '#((1))) ({name} car v)")),
+            "{name}",
+        );
+    }
+}
+
+#[test]
+fn a_spread_vector_loop_call_keeps_tail_position() {
+    let tail = frame_peak("(define (g) (apply vector-map + '(#(1 2) #(10 20)))) (g)");
+    let top = frame_peak("(apply vector-map + '(#(1 2) #(10 20)))");
+    assert_eq!(tail, top);
+    assert_eq!(top.1, "#(11 22)");
+
+    let tail = frame_peak("(define (g) (apply vector-for-each car '(#((1) (2))))) (g)");
+    let top = frame_peak("(apply vector-for-each car '(#((1) (2))))");
+    assert_eq!(tail, top);
+}
+
+#[test]
+fn vector_loop_frames_count_against_the_recursion_limit() {
+    let mut interpreter = Interpreter::new();
+    for name in ["vector-map", "vector-for-each"] {
+        let error = eval_error(
+            &mut interpreter,
+            &format!(
+                "(define (deep n) \
+                   (if (= n 0) 0 ({name} (lambda (x) (deep (- n 1))) '#(1)))) \
+                 (deep 200000)"
+            ),
+        );
+        assert_eq!(error.message(), "recursion limit exceeded", "{name}");
+        assert_eq!(as_fixnum(eval(&mut interpreter, "(+ 1 2)")), 3);
+    }
+}
+
+#[test]
+fn vector_loops_are_reachable_from_call() {
+    let mut interpreter = Interpreter::new();
+    let add1 = add1(&mut interpreter);
+    let [vector_map, vector_for_each, apply, vector, vectors] = [
+        "vector-map",
+        "vector-for-each",
+        "apply",
+        "(vector 1 2)",
+        "(list (vector 1 2))",
+    ]
+    .map(|source| eval(&mut interpreter, source));
+    let value = interpreter
+        .call(vector_map, &[add1, vector])
+        .expect("vector-map accepts a procedure and a vector");
+    assert_eq!(written(&interpreter, value), "#(2 3)");
+    let value = interpreter
+        .call(apply, &[vector_map, add1, vectors])
+        .expect("apply accepts vector-map, its procedure and its vectors");
+    assert_eq!(written(&interpreter, value), "#(2 3)");
+    interpreter
+        .call(vector_for_each, &[add1, vector])
+        .expect("vector-for-each accepts a procedure and a vector");
+    interpreter
+        .call(apply, &[vector_for_each, add1, vectors])
+        .expect("apply accepts vector-for-each, its procedure and its vectors");
+}
+
+#[test]
+fn a_tail_called_vector_loop_keeps_its_call_site() {
+    let mut interpreter = Interpreter::new();
+    for name in ["vector-map", "vector-for-each"] {
+        let define = format!("(define (f v) ({name} (lambda (x) (car x)) v))");
+        eval(&mut interpreter, &define);
+        let call = "(f (vector 1))";
+        let error = eval_error(&mut interpreter, call);
+        assert_eq!(error.message(), "not a pair", "{name}");
+        assert_eq!(
+            error.backtrace(),
+            [
+                at(Some(span_of(&define, "(car x)"))),
+                at(Some(span_of(
+                    &define,
+                    &format!("({name} (lambda (x) (car x)) v)")
+                ))),
+                at(Some(span_of(call, call))),
+            ],
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn an_error_in_a_vector_loop_callback_is_traced_through_the_loop() {
+    let mut interpreter = Interpreter::new();
+    for name in ["vector-map", "vector-for-each"] {
+        let source = format!("({name} (lambda (x) (car x)) '#(1))");
+        let error = eval_error(&mut interpreter, &source);
+        assert_eq!(error.message(), "not a pair", "{name}");
+        let backtrace = error.backtrace();
+        assert_eq!(
+            backtrace.first(),
+            Some(&at(Some(span_of(&source, "(car x)")))),
+            "{name}"
+        );
+        assert!(
+            backtrace[1..].contains(&at(Some(span_of(&source, &source)))),
+            "{backtrace:?}"
+        );
+        assert_eq!(as_fixnum(eval(&mut interpreter, "(+ 1 2)")), 3);
     }
 }

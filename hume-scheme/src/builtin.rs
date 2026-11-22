@@ -2,15 +2,17 @@
 //! anything, and what each inline op computes.
 
 use std::cmp::Ordering;
+use std::ops::Range;
 
 use crate::code::{
-    Arity, BinaryOp, InlineOp, ListLoop, Loop, NumericOp, Protocol, Relation, StringLoop, UnaryOp,
+    Arity, BinaryOp, IndexedLoop, InlineOp, ListLoop, Loop, NumericOp, Protocol, Relation,
+    Sequence, UnaryOp,
 };
 use crate::error::Error;
 use crate::heap::Heap;
 use crate::symbol::SymbolTable;
 use crate::value::{Value, eqv};
-use crate::{booleans, chars, equivalence, lists, numbers, strings, symbols};
+use crate::{booleans, bytevectors, chars, equivalence, lists, numbers, strings, symbols, vectors};
 
 /// The code of a builtin written as a native function.
 pub(crate) type BuiltinFn = fn(&mut Heap, &mut SymbolTable, &[Value]) -> Result<Value, Error>;
@@ -138,6 +140,120 @@ pub(crate) fn index(value: Value) -> Result<usize, Error> {
     k.ok_or_else(|| Error::not_an_exact_nonnegative_integer(value))
 }
 
+/// A string, vector or bytevector: an object whose elements the indices
+/// below its length name.
+pub(crate) trait Indexed: Copy {
+    /// `value` as this kind of object, for an argument whose template names
+    /// the kind.
+    fn narrow(value: Value) -> Result<Self, Error>;
+
+    /// The object as a value.
+    fn value(self) -> Value;
+
+    /// The number of elements.
+    fn length(self, heap: &Heap) -> usize;
+
+    /// Element `k`, or `None` when `k` is not below the length.
+    fn get(self, heap: &Heap, k: usize) -> Option<Value>;
+}
+
+/// The elements of `object` that `arguments`, the trailing arguments of a
+/// procedure, name (§1.3.3): the optional `start` then `end`, which default
+/// to 0 and to the length. Each is narrowed in that order, then `end` is
+/// checked against the length and `start` against `end`.
+pub(crate) fn index_range(
+    heap: &Heap,
+    object: impl Indexed,
+    arguments: &[Value],
+) -> Result<Range<usize>, Error> {
+    let length = object.length(heap);
+    let narrow = |argument: Option<&Value>, default| match argument {
+        Some(&value) => Ok((value, index(value)?)),
+        None => Ok(default),
+    };
+    let (start_value, start) = narrow(arguments.first(), (Value::Fixnum(0), 0))?;
+    let (end_value, end) = narrow(arguments.get(1), (Value::count(length), length))?;
+    let out_of_range = |value| Error::index_out_of_range(value, object.value());
+    if end > length {
+        return Err(out_of_range(end_value));
+    }
+    if start > end {
+        return Err(out_of_range(start_value));
+    }
+    Ok(start..end)
+}
+
+/// The object `argument` is, as an `S`, with the elements of it that
+/// `arguments`, the trailing arguments of a procedure, name by
+/// [`index_range`].
+pub(crate) fn range_of<S: Indexed>(
+    heap: &Heap,
+    argument: Value,
+    arguments: &[Value],
+) -> Result<(S, Range<usize>), Error> {
+    let object = S::narrow(argument)?;
+    Ok((object, index_range(heap, object, arguments)?))
+}
+
+/// The index of the element of `object` that `k`, an argument whose template
+/// is k, names.
+pub(crate) fn element_index(heap: &Heap, object: impl Indexed, k: Value) -> Result<usize, Error> {
+    let at = index(k)?;
+    if at >= object.length(heap) {
+        return Err(Error::index_out_of_range(k, object.value()));
+    }
+    Ok(at)
+}
+
+/// The element of `object` that `k`, an argument whose template is k, names.
+pub(crate) fn element(heap: &Heap, object: impl Indexed, k: Value) -> Result<Value, Error> {
+    object
+        .get(heap, index(k)?)
+        .ok_or_else(|| Error::index_out_of_range(k, object.value()))
+}
+
+/// Where a copy procedure writes: the object `to` and the index `at` its
+/// elements are written from, with the room past `at`.
+pub(crate) struct Destination {
+    to: Value,
+    at_value: Value,
+    at: usize,
+    room: usize,
+}
+
+/// The destination of a copy into `to` from the argument `at`, which may be
+/// the length itself. A caller narrows it before the source arguments, so an
+/// `at` past the end is reported before them.
+pub(crate) fn copy_destination(
+    heap: &Heap,
+    to: impl Indexed,
+    at: Value,
+) -> Result<Destination, Error> {
+    let at_value = at;
+    let at = index(at_value)?;
+    let room = to
+        .length(heap)
+        .checked_sub(at)
+        .ok_or_else(|| Error::index_out_of_range(at_value, to.value()))?;
+    Ok(Destination {
+        to: to.value(),
+        at_value,
+        at,
+        room,
+    })
+}
+
+impl Destination {
+    /// The index the elements of `source` are written from, once the room
+    /// past it holds them all.
+    pub(crate) fn fit(&self, source: &Range<usize>) -> Result<usize, Error> {
+        if self.room < source.len() {
+            return Err(Error::index_out_of_range(self.at_value, self.to));
+        }
+        Ok(self.at)
+    }
+}
+
 /// Whether `holds` is true of the keys of each two adjacent arguments, which
 /// `narrow` takes to the template's type and `key` to what `holds` compares.
 /// Every argument is narrowed before the answer is known, so one outside the
@@ -220,12 +336,22 @@ const PROTOCOLS: &[Builtin] = &[
     Builtin::protocol(
         "string-map",
         Arity::AtLeast(2),
-        Protocol::Loop(Loop::String(StringLoop::Map)),
+        Protocol::Loop(Loop::Indexed(Sequence::String, IndexedLoop::Map)),
     ),
     Builtin::protocol(
         "string-for-each",
         Arity::AtLeast(2),
-        Protocol::Loop(Loop::String(StringLoop::ForEach)),
+        Protocol::Loop(Loop::Indexed(Sequence::String, IndexedLoop::ForEach)),
+    ),
+    Builtin::protocol(
+        "vector-map",
+        Arity::AtLeast(2),
+        Protocol::Loop(Loop::Indexed(Sequence::Vector, IndexedLoop::Map)),
+    ),
+    Builtin::protocol(
+        "vector-for-each",
+        Arity::AtLeast(2),
+        Protocol::Loop(Loop::Indexed(Sequence::Vector, IndexedLoop::ForEach)),
     ),
 ];
 
@@ -239,4 +365,6 @@ pub(crate) const TABLES: &[&[Builtin]] = &[
     symbols::PROCEDURES,
     chars::PROCEDURES,
     strings::PROCEDURES,
+    vectors::PROCEDURES,
+    bytevectors::PROCEDURES,
 ];

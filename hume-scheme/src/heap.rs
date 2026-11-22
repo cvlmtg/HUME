@@ -26,7 +26,8 @@
 //! does not grow with the length of a list or a chain. Immediates never
 //! enter the worklist, and a pair's car is traced before its cdr, so walking
 //! a list's spine, or a chain whose links hold no other object, keeps the
-//! worklist at a constant size.
+//! worklist at a constant size. A record type holds no object, so a record or
+//! a record procedure marks its type where it is met, outside the worklist.
 //!
 //! The roots are the values the root table holds for live [`Rooted`]
 //! holders, and the objects the caller of [`Heap::collect`] passes. A
@@ -38,10 +39,12 @@
 //! only with the number of live holders.
 //!
 //! [`Heap::set_car`], [`Heap::set_cdr`], [`Heap::vector_set`],
-//! [`Heap::set_box`], [`Heap::string_write`] and [`Heap::string_push`] are
-//! the only writes to a live object's contents, so a write barrier has one
-//! site per kind of write. [`Heap::string_shrink`] changes only a string's
-//! spare capacity. None of them checks the immutable flag every slot carries, which
+//! [`Heap::vector_fill`], [`Heap::vector_copy`], [`Heap::bytevector_set`],
+//! [`Heap::bytevector_copy`], [`Heap::record_set`], [`Heap::set_box`],
+//! [`Heap::string_write`] and [`Heap::string_push`] are the only writes to a
+//! live object's contents, so a write barrier has one site per kind of
+//! write. [`Heap::string_shrink`] changes only a string's spare capacity.
+//! None of them checks the immutable flag every slot carries, which
 //! [`Heap::freeze`] sets; [`Heap::check_writable`] does. A handle's number
 //! never leaves this module: public handles compare for identity and cannot
 //! be hashed, ordered or printed. Inside the crate, [`HeapRef`] is an
@@ -56,6 +59,7 @@
 //! using it on any other heap panics in every build.
 
 use std::cell::RefCell;
+use std::ops::Range;
 use std::rc::Rc;
 use std::{fmt, mem};
 
@@ -119,6 +123,16 @@ pub struct NativeHandle(SlotRef);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ClosureHandle(SlotRef);
 
+/// A record a record-type constructor made, in a [`Heap`]. Two handles are
+/// equal when they name the same record.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RecordHandle(SlotRef);
+
+/// A record type a `define-record-type` evaluation made, in a [`Heap`]. Two
+/// handles are equal when they name the same type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RecordTypeHandle(SlotRef);
+
 /// A box in a [`Heap`]: the one location of a variable that a closure
 /// captures and code assigns. No value names a box, so only compiled code
 /// reaches one.
@@ -128,6 +142,41 @@ pub(crate) struct BoxHandle(SlotRef);
 /// A vector index at or past the vector's length.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct IndexOutOfRange;
+
+/// Storage the heap was asked to reserve and cannot have.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct OutOfMemory;
+
+/// An empty vector with storage for `count` units and no more, or `OutOfMemory`
+/// when that storage cannot be had.
+fn reserved<T>(count: usize) -> Result<Vec<T>, OutOfMemory> {
+    let mut units = Vec::new();
+    units.try_reserve_exact(count).map_err(|_| OutOfMemory)?;
+    Ok(units)
+}
+
+/// `count` copies of `unit`, in storage of that exact size, or `OutOfMemory`
+/// when that storage cannot be had.
+pub(crate) fn repeated<T: Clone>(unit: T, count: usize) -> Result<Vec<T>, OutOfMemory> {
+    let mut units = reserved(count)?;
+    units.resize(count, unit);
+    Ok(units)
+}
+
+/// The units of `parts` in order, in storage of their summed length, or
+/// `OutOfMemory` when that length passes `usize` or its storage cannot be
+/// had. One part may repeat, so the length is not bounded by what is held.
+pub(crate) fn concatenated<'a, T: Copy + 'a>(
+    parts: impl Iterator<Item = &'a [T]> + Clone,
+) -> Result<Vec<T>, OutOfMemory> {
+    let length = parts
+        .clone()
+        .try_fold(0usize, |length, part| length.checked_add(part.len()))
+        .ok_or(OutOfMemory)?;
+    let mut units = reserved(length)?;
+    parts.for_each(|part| units.extend_from_slice(part));
+    Ok(units)
+}
 
 /// Keeps a value, and everything it reaches, alive across collections until
 /// the last clone of this holder drops. Read the value with [`Heap::rooted`]
@@ -192,6 +241,49 @@ pub(crate) enum NativeCode {
     },
     /// The protocol the VM carries out in place of a function.
     Protocol(Protocol),
+    /// A procedure of a record type, whose type the collector traces.
+    Record(RecordProcedure),
+}
+
+/// A procedure a `define-record-type` evaluation made: its record type and
+/// what it does with records of that type.
+pub(crate) struct RecordProcedure {
+    pub(crate) record_type: RecordTypeHandle,
+    pub(crate) op: RecordOp,
+}
+
+/// What a record procedure does.
+#[derive(Clone)]
+pub(crate) enum RecordOp {
+    /// Makes a record of `fields` fields whose field `arguments[j]` holds
+    /// argument `j`, and every other field the unspecified value.
+    Construct {
+        fields: usize,
+        arguments: Box<[usize]>,
+    },
+    /// Tells whether its argument is a record of the type.
+    Predicate,
+    /// Reads the field of this index.
+    Access(usize),
+    /// Stores its second argument in the field of this index.
+    Modify(usize),
+}
+
+impl RecordOp {
+    /// The argument counts a procedure running the op accepts.
+    pub(crate) fn arity(&self) -> Arity {
+        match self {
+            Self::Construct { arguments, .. } => Arity::Exactly(arguments.len()),
+            Self::Predicate | Self::Access(_) => Arity::Exactly(1),
+            Self::Modify(_) => Arity::Exactly(2),
+        }
+    }
+}
+
+/// A record: its type and the values of its fields.
+pub(crate) struct RecordSlot {
+    pub(crate) record_type: RecordTypeHandle,
+    pub(crate) fields: Box<[Value]>,
 }
 
 /// A closure: the code it runs and the variables it captured.
@@ -242,6 +334,8 @@ pub(crate) enum HeapRef {
     Bytevector(SlotRef),
     Native(SlotRef),
     Closure(SlotRef),
+    Record(SlotRef),
+    RecordType(SlotRef),
     Box(SlotRef),
 }
 
@@ -255,6 +349,8 @@ impl HeapRef {
             Value::Bytevector(bytevector) => Some(bytevector.into()),
             Value::Native(native) => Some(native.into()),
             Value::Closure(closure) => Some(closure.into()),
+            Value::Record(record) => Some(record.into()),
+            Value::RecordType(record_type) => Some(record_type.into()),
             Value::Fixnum(_)
             | Value::Flonum(_)
             | Value::Char(_)
@@ -312,6 +408,18 @@ impl From<ClosureHandle> for HeapRef {
     }
 }
 
+impl From<RecordHandle> for HeapRef {
+    fn from(RecordHandle(slot): RecordHandle) -> Self {
+        Self::Record(slot)
+    }
+}
+
+impl From<RecordTypeHandle> for HeapRef {
+    fn from(RecordTypeHandle(slot): RecordTypeHandle) -> Self {
+        Self::RecordType(slot)
+    }
+}
+
 /// What an arena slot holds, and the bytes it owns beyond the slot.
 trait Object: Sized {
     fn payload_bytes(&self) -> usize {
@@ -344,13 +452,32 @@ impl Object for Box<[u8]> {
     }
 }
 
-impl Object for NativeSlot {}
+impl Object for NativeSlot {
+    fn payload_bytes(&self) -> usize {
+        match &self.code {
+            NativeCode::Record(RecordProcedure {
+                op: RecordOp::Construct { arguments, .. },
+                ..
+            }) => arguments.len() * mem::size_of::<usize>(),
+            NativeCode::Function { .. } | NativeCode::Protocol(_) | NativeCode::Record(_) => 0,
+        }
+    }
+}
 
 impl Object for ClosureSlot {
     fn payload_bytes(&self) -> usize {
         self.captures.len() * mem::size_of::<Variable>()
     }
 }
+
+impl Object for RecordSlot {
+    fn payload_bytes(&self) -> usize {
+        self.fields.len() * mem::size_of::<Value>()
+    }
+}
+
+/// A record type's slot is its name.
+impl Object for Symbol {}
 
 /// A box's slot is its value, `None` while its variable is unassigned.
 impl Object for Option<Value> {}
@@ -391,19 +518,13 @@ impl<T> Arena<T> {
     /// The live slot `slot` names. Panics if another heap made `slot` or its
     /// object has been swept.
     fn live(&self, slot: SlotRef) -> &Live<T> {
-        match &self.slots[self.owned_index(slot)] {
-            Slot::Occupied(live) if live.generation == slot.generation => live,
-            _ => swept(),
-        }
+        self.slots[self.owned_index(slot)].live(slot.generation)
     }
 
     /// The live slot `slot` names, to change. Panics as `live` does.
     fn live_mut(&mut self, slot: SlotRef) -> &mut Live<T> {
         let index = self.owned_index(slot);
-        match &mut self.slots[index] {
-            Slot::Occupied(live) if live.generation == slot.generation => live,
-            _ => swept(),
-        }
+        self.slots[index].live_mut(slot.generation)
     }
 
     /// The object `slot` names. Panics as `live` does.
@@ -439,22 +560,90 @@ fn swept() -> ! {
     panic!("access through a handle to a swept slot")
 }
 
+impl<T> Slot<T> {
+    /// The slot's object and what it keeps, when it holds the object
+    /// allocated in `generation`. Panics otherwise.
+    fn live(&self, generation: u32) -> &Live<T> {
+        match self {
+            Self::Occupied(live) if live.generation == generation => live,
+            _ => swept(),
+        }
+    }
+
+    /// As [`Slot::live`], to change.
+    fn live_mut(&mut self, generation: u32) -> &mut Live<T> {
+        match self {
+            Self::Occupied(live) if live.generation == generation => live,
+            _ => swept(),
+        }
+    }
+}
+
+/// Runs `change` on `object` and moves `live_bytes` by what it grew or
+/// shrank the object's payload.
+fn accounted<T: Object, R>(
+    object: &mut T,
+    live_bytes: &mut usize,
+    change: impl FnOnce(&mut T) -> R,
+) -> R {
+    let before = object.payload_bytes();
+    let result = change(object);
+    *live_bytes = *live_bytes - before + object.payload_bytes();
+    result
+}
+
+/// Copies the elements of `range` of `source` into `target` from `at`, or
+/// those of `target` itself when `source` is `None`. A copy within `target`
+/// is a memmove, so an overlapping range is copied as it was before the
+/// copy, with no temporary. Panics when either range runs past its slice's
+/// end.
+fn copy_elements<E: Copy>(target: &mut [E], at: usize, source: Option<&[E]>, range: Range<usize>) {
+    match source {
+        Some(source) => target[at..at + range.len()].copy_from_slice(&source[range]),
+        None => target.copy_within(range, at),
+    }
+}
+
 impl<T: Object> Arena<T> {
     /// Runs `change` on the object `slot` names and moves `live_bytes` by
-    /// what it grew or shrank the object's payload. The only mutable access
-    /// to an arena's objects, so `live_bytes` stays the sum of the occupied
-    /// slots' bytes. Panics as `live` does.
+    /// what it grew or shrank the object's payload. With
+    /// [`Arena::change_from`], the only mutable access to an arena's
+    /// objects, so `live_bytes` stays the sum of the occupied slots' bytes.
+    /// Panics as `live` does.
     fn change<R>(
         &mut self,
         slot: SlotRef,
         live_bytes: &mut usize,
         change: impl FnOnce(&mut T) -> R,
     ) -> R {
-        let object = &mut self.live_mut(slot).object;
-        let before = object.payload_bytes();
-        let result = change(object);
-        *live_bytes = *live_bytes - before + object.payload_bytes();
-        result
+        accounted(&mut self.live_mut(slot).object, live_bytes, change)
+    }
+
+    /// As [`Arena::change`] on the object `target` names, with the object
+    /// `source` names to read, or `None` when both name one object. Panics
+    /// as `live` does for either.
+    fn change_from<R>(
+        &mut self,
+        target: SlotRef,
+        source: SlotRef,
+        live_bytes: &mut usize,
+        change: impl FnOnce(&mut T, Option<&T>) -> R,
+    ) -> R {
+        let (target_index, source_index) = (self.owned_index(target), self.owned_index(source));
+        if target_index == source_index {
+            self.live(source);
+            return self.change(target, live_bytes, |object| change(object, None));
+        }
+        let [to, from] = self
+            .slots
+            .get_disjoint_mut([target_index, source_index])
+            .expect("two owned indices that differ name two slots");
+        let from = &from.live(source.generation).object;
+        accounted(
+            &mut to.live_mut(target.generation).object,
+            live_bytes,
+            |object| change(object, Some(from)),
+        )
     }
 
     /// Stores `object` and adds its bytes to `live_bytes`.
@@ -476,7 +665,7 @@ impl<T: Object> Arena<T> {
             }
             None => {
                 let index =
-                    u32::try_from(self.slots.len()).expect("an arena holds at most u32::MAX slots");
+                    u32::try_from(self.slots.len()).expect("an arena's slot indices fit a u32");
                 self.slots.push(Slot::Occupied(Live {
                     generation: 0,
                     immutable: false,
@@ -526,11 +715,13 @@ pub struct Heap {
     bytevectors: Arena<Box<[u8]>>,
     natives: Arena<NativeSlot>,
     closures: Arena<ClosureSlot>,
+    records: Arena<RecordSlot>,
+    record_types: Arena<Symbol>,
     boxes: Arena<Option<Value>>,
     roots: Rc<RefCell<RootTable>>,
     /// The bytes of every occupied slot, with the payloads they own. Every
-    /// write goes through [`Arena::change`], so this is the sum of the
-    /// occupied slots' [`Object::bytes`].
+    /// write goes through [`Arena::change`] or [`Arena::change_from`], so
+    /// this is the sum of the occupied slots' [`Object::bytes`].
     live_bytes: usize,
     /// The live bytes at which [`Heap::needs_collection`] turns true.
     threshold: usize,
@@ -570,6 +761,8 @@ impl Default for Heap {
             bytevectors: Arena::new(owner),
             natives: Arena::new(owner),
             closures: Arena::new(owner),
+            records: Arena::new(owner),
+            record_types: Arena::new(owner),
             boxes: Arena::new(owner),
             roots: Rc::default(),
             live_bytes: 0,
@@ -595,6 +788,24 @@ impl Default for Heap {
 }
 
 impl Heap {
+    /// Reserves storage for the new slots `count` pairs need beyond the pair
+    /// arena's free slots, so allocating them cannot fail for want of it.
+    /// Fails when a new slot's index would not fit a `u32` or the storage
+    /// cannot be had. Changes no slot and no byte count.
+    pub(crate) fn try_reserve_pairs(&mut self, count: usize) -> Result<(), OutOfMemory> {
+        let added = count.saturating_sub(self.pairs.free.len());
+        if let Some(last_added) = added.checked_sub(1) {
+            let last_index = self
+                .pairs
+                .slots
+                .len()
+                .checked_add(last_added)
+                .ok_or(OutOfMemory)?;
+            u32::try_from(last_index).map_err(|_| OutOfMemory)?;
+        }
+        self.pairs.slots.try_reserve(added).map_err(|_| OutOfMemory)
+    }
+
     pub fn alloc_pair(&mut self, car: Value, cdr: Value) -> PairHandle {
         PairHandle(
             self.pairs
@@ -632,6 +843,8 @@ impl Heap {
             HeapRef::Bytevector(slot) => self.bytevectors.live(slot).immutable,
             HeapRef::Native(slot) => self.natives.live(slot).immutable,
             HeapRef::Closure(slot) => self.closures.live(slot).immutable,
+            HeapRef::Record(slot) => self.records.live(slot).immutable,
+            HeapRef::RecordType(slot) => self.record_types.live(slot).immutable,
             HeapRef::Box(slot) => self.boxes.live(slot).immutable,
         }
     }
@@ -669,7 +882,11 @@ impl Heap {
                 },
                 HeapRef::String(slot) => self.strings.freeze(slot).is_some(),
                 HeapRef::Bytevector(slot) => self.bytevectors.freeze(slot).is_some(),
-                HeapRef::Native(_) | HeapRef::Closure(_) | HeapRef::Box(_) => false,
+                HeapRef::Native(_)
+                | HeapRef::Closure(_)
+                | HeapRef::Record(_)
+                | HeapRef::RecordType(_)
+                | HeapRef::Box(_) => false,
             };
             if entered {
                 #[cfg(test)]
@@ -705,6 +922,32 @@ impl Heap {
                 *elements.get_mut(index).ok_or(IndexOutOfRange)? = value;
                 Ok(())
             })
+    }
+
+    /// Stores `value` in the elements of `range` of the vector, whether or
+    /// not it is immutable. Panics when `range` runs past the vector's end.
+    pub(crate) fn vector_fill(&mut self, vector: VectorHandle, range: Range<usize>, value: Value) {
+        self.vectors
+            .change(vector.0, &mut self.live_bytes, |elements| {
+                elements[range].fill(value);
+            });
+    }
+
+    /// Copies the elements of `range` of `from` into `to` from `at`, whether
+    /// or not `to` is immutable. When the two are one vector the source is
+    /// copied as it was before the copy. Panics when either range runs past
+    /// its vector's end.
+    pub(crate) fn vector_copy(
+        &mut self,
+        to: VectorHandle,
+        at: usize,
+        from: VectorHandle,
+        range: Range<usize>,
+    ) {
+        self.vectors
+            .change_from(to.0, from.0, &mut self.live_bytes, |target, source| {
+                copy_elements(target, at, source.map(|source| &source[..]), range);
+            });
     }
 
     pub fn alloc_string(&mut self, text: String) -> StringHandle {
@@ -745,6 +988,34 @@ impl Heap {
         });
     }
 
+    /// Copies the characters of `range` of `from` into `to` from `at`,
+    /// whether or not `to` is immutable, widening `to` first when they hold
+    /// a character wider than it. When the two are one string the source is
+    /// copied as it was before the copy. Panics when either range runs past
+    /// its string's end.
+    pub(crate) fn string_copy(
+        &mut self,
+        to: StringHandle,
+        at: usize,
+        from: StringHandle,
+        range: Range<usize>,
+    ) {
+        self.strings.change_from(
+            to.0,
+            from.0,
+            &mut self.live_bytes,
+            |target, source| match source {
+                Some(source) => target.write(
+                    at,
+                    source.view().slice(range).chars(),
+                    #[cfg(test)]
+                    &self.widen_steps,
+                ),
+                None => target.copy_within(range, at),
+            },
+        );
+    }
+
     /// Appends `c` to the string, widening it first when `c` is wider.
     pub(crate) fn string_push(&mut self, string: StringHandle, c: char) {
         self.strings.change(string.0, &mut self.live_bytes, |text| {
@@ -777,6 +1048,32 @@ impl Heap {
 
     pub fn bytevector(&self, bytevector: BytevectorHandle) -> &[u8] {
         self.bytevectors.get(bytevector.0)
+    }
+
+    /// Replaces byte `index` of the bytevector, whether or not it is
+    /// immutable. Panics when `index` is past the end.
+    pub(crate) fn bytevector_set(&mut self, bytevector: BytevectorHandle, index: usize, byte: u8) {
+        self.bytevectors
+            .change(bytevector.0, &mut self.live_bytes, |bytes| {
+                bytes[index] = byte;
+            });
+    }
+
+    /// Copies the bytes of `range` of `from` into `to` from `at`, whether or
+    /// not `to` is immutable. When the two are one bytevector the source is
+    /// copied as it was before the copy. Panics when either range runs past
+    /// its bytevector's end.
+    pub(crate) fn bytevector_copy(
+        &mut self,
+        to: BytevectorHandle,
+        at: usize,
+        from: BytevectorHandle,
+        range: Range<usize>,
+    ) {
+        self.bytevectors
+            .change_from(to.0, from.0, &mut self.live_bytes, |target, source| {
+                copy_elements(target, at, source.map(|source| &source[..]), range);
+            });
     }
 
     /// Allocates a native procedure called `name` that accepts `arity`
@@ -820,6 +1117,23 @@ impl Heap {
         ))
     }
 
+    /// Allocates a record procedure called `name` that runs `procedure`,
+    /// accepting the argument counts its op does.
+    pub(crate) fn alloc_record_procedure(
+        &mut self,
+        name: Symbol,
+        procedure: RecordProcedure,
+    ) -> NativeHandle {
+        NativeHandle(self.natives.alloc(
+            &mut self.live_bytes,
+            NativeSlot {
+                name,
+                arity: procedure.op.arity(),
+                code: NativeCode::Record(procedure),
+            },
+        ))
+    }
+
     pub(crate) fn native(&self, native: NativeHandle) -> &NativeSlot {
         self.natives.get(native.0)
     }
@@ -831,7 +1145,7 @@ impl Heap {
         match value {
             Value::Native(native) => match self.native(native).code {
                 NativeCode::Function { inline_op, .. } => inline_op,
-                NativeCode::Protocol(_) => None,
+                NativeCode::Protocol(_) | NativeCode::Record(_) => None,
             },
             _ => None,
         }
@@ -851,6 +1165,44 @@ impl Heap {
 
     pub(crate) fn closure(&self, closure: ClosureHandle) -> &ClosureSlot {
         self.closures.get(closure.0)
+    }
+
+    /// Allocates a record type called `name`.
+    pub(crate) fn alloc_record_type(&mut self, name: Symbol) -> RecordTypeHandle {
+        RecordTypeHandle(self.record_types.alloc(&mut self.live_bytes, name))
+    }
+
+    /// The name a record type was defined under.
+    pub(crate) fn record_type_name(&self, record_type: RecordTypeHandle) -> Symbol {
+        *self.record_types.get(record_type.0)
+    }
+
+    /// Allocates a record of `record_type` whose fields hold `fields`.
+    pub(crate) fn alloc_record(
+        &mut self,
+        record_type: RecordTypeHandle,
+        fields: Vec<Value>,
+    ) -> RecordHandle {
+        RecordHandle(self.records.alloc(
+            &mut self.live_bytes,
+            RecordSlot {
+                record_type,
+                fields: fields.into_boxed_slice(),
+            },
+        ))
+    }
+
+    pub(crate) fn record(&self, record: RecordHandle) -> &RecordSlot {
+        self.records.get(record.0)
+    }
+
+    /// Replaces field `index` of the record. Panics when `index` is past
+    /// its last field.
+    pub(crate) fn record_set(&mut self, record: RecordHandle, index: usize, value: Value) {
+        self.records
+            .change(record.0, &mut self.live_bytes, |record| {
+                record.fields[index] = value;
+            });
     }
 
     /// Allocates a box holding `value`, unassigned when it is `None`.
@@ -931,6 +1283,8 @@ impl Heap {
         let mut bytevector_marks = vec![false; self.bytevectors.slots.len()];
         let mut native_marks = vec![false; self.natives.slots.len()];
         let mut closure_marks = vec![false; self.closures.slots.len()];
+        let mut record_marks = vec![false; self.records.slots.len()];
+        let mut record_type_marks = vec![false; self.record_types.slots.len()];
         let mut box_marks = vec![false; self.boxes.slots.len()];
         while let Some(object) = pending.pop() {
             match object {
@@ -953,7 +1307,14 @@ impl Heap {
                     self.bytevectors.mark(&mut bytevector_marks, slot);
                 }
                 HeapRef::Native(slot) => {
-                    self.natives.mark(&mut native_marks, slot);
+                    if let Some(NativeSlot {
+                        code: NativeCode::Record(procedure),
+                        ..
+                    }) = self.natives.mark(&mut native_marks, slot)
+                    {
+                        self.record_types
+                            .mark(&mut record_type_marks, procedure.record_type.0);
+                    }
                 }
                 HeapRef::Closure(slot) => {
                     if let Some(closure) = self.closures.mark(&mut closure_marks, slot) {
@@ -966,6 +1327,16 @@ impl Heap {
                         );
                         mark_unit(&mut seen, &closure.code.unit, &mut pending);
                     }
+                }
+                HeapRef::Record(slot) => {
+                    if let Some(record) = self.records.mark(&mut record_marks, slot) {
+                        self.record_types
+                            .mark(&mut record_type_marks, record.record_type.0);
+                        pending.extend(record.fields.iter().copied().filter_map(HeapRef::of));
+                    }
+                }
+                HeapRef::RecordType(slot) => {
+                    self.record_types.mark(&mut record_type_marks, slot);
                 }
                 HeapRef::Box(slot) => {
                     if let Some(&Some(value)) = self.boxes.mark(&mut box_marks, slot) {
@@ -986,6 +1357,8 @@ impl Heap {
         self.bytevectors.sweep(&bytevector_marks, live_bytes);
         self.natives.sweep(&native_marks, live_bytes);
         self.closures.sweep(&closure_marks, live_bytes);
+        self.records.sweep(&record_marks, live_bytes);
+        self.record_types.sweep(&record_type_marks, live_bytes);
         self.boxes.sweep(&box_marks, live_bytes);
 
         self.threshold = self.live_bytes + self.live_bytes.max(COLLECTION_FLOOR);
@@ -1033,6 +1406,8 @@ pub(crate) struct Census {
     pub(crate) bytevectors: Count,
     pub(crate) natives: Count,
     pub(crate) closures: Count,
+    pub(crate) records: Count,
+    pub(crate) record_types: Count,
     pub(crate) boxes: Count,
 }
 
@@ -1047,6 +1422,8 @@ impl Census {
             bytevectors: self.bytevectors.since(&before.bytevectors),
             natives: self.natives.since(&before.natives),
             closures: self.closures.since(&before.closures),
+            records: self.records.since(&before.records),
+            record_types: self.record_types.since(&before.record_types),
             boxes: self.boxes.since(&before.boxes),
         }
     }
@@ -1073,6 +1450,8 @@ impl Heap {
             bytevectors: count(&self.bytevectors),
             natives: count(&self.natives),
             closures: count(&self.closures),
+            records: count(&self.records),
+            record_types: count(&self.record_types),
             boxes: count(&self.boxes),
         }
     }

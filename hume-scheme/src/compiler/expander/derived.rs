@@ -4,12 +4,15 @@
 //! rewrite checks the syntax of what it reads and raises `malformed` with
 //! its keyword when that syntax is broken.
 //!
-//! A rewrite inserts every name it uses as a primitive identifier, which no
-//! local binding of the program shadows: a keyword is the core or derived
-//! form it names, and any other name, such as `cons` or `memv`, is the
-//! top-level variable of that name, whatever the program has defined it
-//! as. A variable a rewrite binds for its own use is a fresh identifier,
-//! which no identifier the program wrote can name.
+//! A rewrite inserts every keyword it uses as a primitive identifier, which
+//! no local binding of the program shadows: the core or derived form it
+//! names. It reaches a procedure in one of two ways. One the report names,
+//! such as `cons`, `memv` or `list->vector`, is inserted as a primitive
+//! identifier too, the top-level variable of that name, whatever the
+//! program has defined it as. One the report does not name is embedded as
+//! a self-evaluating constant, so the rewrite adds no name to the top-level
+//! environment. A variable a rewrite binds for its own use is a fresh
+//! identifier, which no identifier the program wrote can name.
 //!
 //! A list a rewrite builds under a derived form's keyword is opened without
 //! a walk of its spine, so its tail must be `()`, a list a rewrite built,
@@ -17,16 +20,17 @@
 //! and found proper and acyclic. A rewrite that reads its form one element
 //! at a time, such as `and`, then rewrites each remainder in constant time.
 
-use std::iter;
+use std::{iter, mem};
 
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::core::Core;
 use super::include;
 use super::stx::{self, Element, Identifier, OpenObjects, Stx};
 use super::{Expander, Site};
 use crate::error::Error;
-use crate::heap::{Heap, HeapRef};
+use crate::heap::{Heap, HeapRef, RecordOp};
+use crate::records;
 use crate::symbol::Symbol;
 use crate::value::{EqvKey, Value};
 
@@ -52,6 +56,7 @@ pub(super) fn rewrite(core: Core) -> Option<Rewrite> {
         Core::CondExpand => Some(include::cond_expand),
         Core::Include => Some(include::include),
         Core::IncludeCi => Some(include::include_ci),
+        Core::DefineRecordType => Some(define_record_type),
         Core::Quote
         | Core::If
         | Core::Define
@@ -95,11 +100,7 @@ fn let_(expander: &mut Expander<'_>, site: &Site) -> Result<Stx, Error> {
         Some(tag) => list(vec![
             keyword(Symbol::LET),
             Stx::of(Value::EmptyList),
-            list(vec![
-                keyword(Symbol::DEFINE),
-                Stx::Identifier(tag.clone()),
-                procedure,
-            ]),
+            definition(tag.clone(), procedure),
             Stx::Identifier(tag),
         ]),
     };
@@ -182,13 +183,9 @@ fn letrec(expander: &mut Expander<'_>, site: &Site) -> Result<Stx, Error> {
 /// inside the variables'.
 fn letrec_star(expander: &mut Expander<'_>, site: &Site) -> Result<Stx, Error> {
     let (bindings, body) = letrec_parts(expander, site)?;
-    let definitions = bindings.into_iter().map(|(variable, init)| {
-        list(vec![
-            keyword(Symbol::DEFINE),
-            Stx::Identifier(variable),
-            init,
-        ])
-    });
+    let definitions = bindings
+        .into_iter()
+        .map(|(variable, init)| definition(variable, init));
     let inner = Stx::list(
         vec![keyword(Symbol::LAMBDA), Stx::of(Value::EmptyList)],
         body,
@@ -479,7 +476,11 @@ fn do_(expander: &mut Expander<'_>, site: &Site) -> Result<Stx, Error> {
         .unzip();
     // "It is an error for a ⟨variable⟩ to appear more than once in the
     // list of do variables."
-    distinct(expander, site, &bindings)?;
+    distinct(
+        expander,
+        site,
+        bindings.iter().map(|(variable, _)| variable),
+    )?;
     let tag = Stx::Identifier(fresh(expander, Identifier::Symbol(Symbol::DO)));
     let next = list(iter::once(tag.clone()).chain(steps).collect());
     let heap = &*expander.heap;
@@ -884,6 +885,146 @@ impl Rebuild<'_, '_> {
     }
 }
 
+/// R7RS §5.5: "(define-record-type ⟨name⟩ ⟨constructor⟩ ⟨pred⟩ ⟨field⟩
+/// ...)", where "⟨name⟩ and ⟨pred⟩ are identifiers. The ⟨constructor⟩ is of
+/// the form (⟨constructor name⟩ ⟨field name⟩ ...) and each ⟨field⟩ is either
+/// of the form (⟨field name⟩ ⟨accessor name⟩) or of the form (⟨field name⟩
+/// ⟨accessor name⟩ ⟨modifier name⟩). It is an error for the same identifier
+/// to occur more than once as a field name. It is also an error for the
+/// same identifier to occur more than once as an accessor or mutator name."
+/// "It is an error for a field name to appear in ⟨constructor⟩ but not as a
+/// ⟨field name⟩." The ⟨field name⟩s of ⟨constructor⟩ are field names, so one
+/// that occurs twice there is an error too.
+///
+/// "An instance of define-record-type is equivalent to the following
+/// definitions", so it is `(begin (define ⟨name⟩ (T)) (define ⟨constructor
+/// name⟩ (M ⟨name⟩)) (define ⟨pred⟩ (M ⟨name⟩)) (define ⟨accessor name⟩ (M
+/// ⟨name⟩)) (define ⟨modifier name⟩ (M ⟨name⟩)) ...)`, fields in order. T
+/// makes a new record type each time it runs ("The define-record-type
+/// construct is generative"), and each M makes its procedure of the type
+/// its argument names: a top-level definition of the form before it may
+/// have bound ⟨name⟩ to a procedure of the type in place of the type.
+fn define_record_type(expander: &mut Expander<'_>, site: &Site) -> Result<Stx, Error> {
+    let Some(RecordTypeParts {
+        name,
+        constructor,
+        field_names,
+        predicate,
+        fields,
+    }) = RecordTypeParts::of(expander.heap, site)
+    else {
+        return Err(expander.malformed(site));
+    };
+    let mut indices: FxHashMap<&Identifier, usize> = FxHashMap::default();
+    for (index, field) in fields.iter().enumerate() {
+        if indices.insert(&field.name, index).is_some() {
+            return Err(expander.duplicate_variable(&field.name, site));
+        }
+    }
+    let mut named = vec![false; fields.len()];
+    let mut arguments = Vec::with_capacity(field_names.len());
+    for field_name in &field_names {
+        let Some(&index) = indices.get(field_name) else {
+            return Err(expander.malformed(site));
+        };
+        if mem::replace(&mut named[index], true) {
+            return Err(expander.duplicate_variable(field_name, site));
+        }
+        arguments.push(index);
+    }
+    let procedure_names = fields
+        .iter()
+        .flat_map(|field| iter::once(&field.accessor).chain(&field.modifier));
+    distinct(expander, site, procedure_names)?;
+
+    let heap = &mut *expander.heap;
+    let make_type = Stx::of(records::type_maker(heap, name.plain()));
+    let mut definitions = vec![
+        keyword(Symbol::BEGIN),
+        definition(name.clone(), list(vec![make_type])),
+    ];
+    let mut define_procedure = |procedure: &Identifier, op: RecordOp| {
+        let maker = Stx::of(records::procedure_maker(heap, procedure.plain(), op));
+        definitions.push(definition(
+            procedure.clone(),
+            list(vec![maker, Stx::Identifier(name.clone())]),
+        ));
+    };
+    define_procedure(
+        &constructor,
+        RecordOp::Construct {
+            fields: fields.len(),
+            arguments: arguments.into_boxed_slice(),
+        },
+    );
+    define_procedure(&predicate, RecordOp::Predicate);
+    for (index, field) in fields.iter().enumerate() {
+        define_procedure(&field.accessor, RecordOp::Access(index));
+        if let Some(modifier) = &field.modifier {
+            define_procedure(modifier, RecordOp::Modify(index));
+        }
+    }
+    Ok(list(definitions))
+}
+
+/// The identifiers of a `define-record-type` form.
+struct RecordTypeParts {
+    name: Identifier,
+    constructor: Identifier,
+    /// The ⟨field name⟩s of ⟨constructor⟩, in order.
+    field_names: Vec<Identifier>,
+    predicate: Identifier,
+    fields: Vec<FieldSpec>,
+}
+
+/// One ⟨field⟩ of a `define-record-type` form.
+struct FieldSpec {
+    name: Identifier,
+    accessor: Identifier,
+    modifier: Option<Identifier>,
+}
+
+impl RecordTypeParts {
+    /// The parts of the `define-record-type` at `site`, `None` unless each
+    /// has its syntax.
+    fn of(heap: &Heap, site: &Site) -> Option<Self> {
+        let identifiers = |stx: Stx| {
+            stx.proper_list_of(heap, |stx| stx.identifier().cloned())
+                .map(Vec::into_iter)
+        };
+        let field = |spec: Stx| {
+            let mut parts = identifiers(spec)?;
+            let (name, accessor, modifier) = (parts.next()?, parts.next()?, parts.next());
+            parts.next().is_none().then_some(FieldSpec {
+                name,
+                accessor,
+                modifier,
+            })
+        };
+        let mut operands = operands(heap, site).proper_list_of(heap, Some)?.into_iter();
+        let name = operands.next()?.identifier()?.clone();
+        let mut clause = identifiers(operands.next()?)?;
+        let constructor = clause.next()?;
+        let predicate = operands.next()?.identifier()?.clone();
+        Some(Self {
+            name,
+            constructor,
+            field_names: clause.collect(),
+            predicate,
+            fields: operands.map(field).collect::<Option<_>>()?,
+        })
+    }
+}
+
+/// `(define ⟨variable⟩ ⟨init⟩)`.
+fn definition(variable: Identifier, init: Stx) -> Stx {
+    list(vec![
+        keyword(Symbol::DEFINE),
+        Stx::Identifier(variable),
+        init,
+    ])
+}
+
 /// `(quote ⟨datum⟩)`.
 fn quoted(datum: Stx) -> Stx {
     list(vec![keyword(Symbol::QUOTE), datum])
@@ -983,7 +1124,8 @@ fn binding(heap: &Heap, binding: &Stx) -> Option<(Identifier, Stx)> {
 /// The variable and the init of each binding of `bindings`, which the form
 /// at `site` binds, or the keyword and the transformer spec of each. It has
 /// the form "((⟨variable1⟩ ⟨init1⟩) ...)" (R7RS §4.2.2), and binds each
-/// variable once.
+/// variable once: "It is an error for a ⟨variable⟩ to appear more than once
+/// in the list of variables being bound."
 pub(super) fn distinct_bindings(
     expander: &mut Expander<'_>,
     site: &Site,
@@ -993,7 +1135,11 @@ pub(super) fn distinct_bindings(
     let Some(bindings) = bindings.proper_list_of(heap, |stx| binding(heap, &stx)) else {
         return Err(expander.malformed(site));
     };
-    distinct(expander, site, &bindings)?;
+    distinct(
+        expander,
+        site,
+        bindings.iter().map(|(variable, _)| variable),
+    )?;
     Ok(bindings)
 }
 
@@ -1010,18 +1156,19 @@ fn letrec_parts(
     Ok((distinct_bindings(expander, site, &bindings)?, body))
 }
 
-/// Raises `duplicate variable` when a variable or keyword of `bindings`,
-/// which the form at `site` binds, is bound twice. R7RS §4.2.2: "It is an
-/// error for a ⟨variable⟩ to appear more than once in the list of
-/// variables being bound."
-fn distinct(
+/// Raises `duplicate variable` naming the first of `identifiers`, the names
+/// the form at `site` binds, that occurs twice.
+fn distinct<'i>(
     expander: &mut Expander<'_>,
     site: &Site,
-    bindings: &[(Identifier, Stx)],
+    identifiers: impl IntoIterator<Item = &'i Identifier>,
 ) -> Result<(), Error> {
     let mut seen = FxHashSet::default();
-    match bindings.iter().find(|(variable, _)| !seen.insert(variable)) {
-        Some((variable, _)) => Err(expander.duplicate_variable(variable, site)),
+    match identifiers
+        .into_iter()
+        .find(|&identifier| !seen.insert(identifier))
+    {
+        Some(identifier) => Err(expander.duplicate_variable(identifier, site)),
         None => Ok(()),
     }
 }

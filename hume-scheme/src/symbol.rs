@@ -55,6 +55,7 @@ impl Symbol {
     pub(crate) const INCLUDE_CI: Self = Self::shared(36);
     pub(crate) const LIBRARY: Self = Self::shared(37);
     pub(crate) const NOT: Self = Self::shared(38);
+    pub(crate) const DEFINE_RECORD_TYPE: Self = Self::shared(39);
 
     const fn shared(id: u32) -> Self {
         Self {
@@ -87,7 +88,7 @@ impl Symbol {
 pub(crate) const PREDEFINED_COUNT: usize = PREDEFINED.len();
 
 /// The symbols every table interns when it is built, in id order.
-const PREDEFINED: [(Symbol, &str); 39] = [
+const PREDEFINED: [(Symbol, &str); 40] = [
     (Symbol::QUOTE, "quote"),
     (Symbol::QUASIQUOTE, "quasiquote"),
     (Symbol::UNQUOTE, "unquote"),
@@ -127,6 +128,7 @@ const PREDEFINED: [(Symbol, &str); 39] = [
     (Symbol::INCLUDE_CI, "include-ci"),
     (Symbol::LIBRARY, "library"),
     (Symbol::NOT, "not"),
+    (Symbol::DEFINE_RECORD_TYPE, "define-record-type"),
 ];
 
 /// Every symbol interned so far. Entries are never removed, so a symbol stays

@@ -218,6 +218,35 @@ impl Error {
         Self::new("not a string", [value])
     }
 
+    pub(crate) fn not_a_vector(value: Value) -> Self {
+        Self::new("not a vector", [value])
+    }
+
+    pub(crate) fn not_a_bytevector(value: Value) -> Self {
+        Self::new("not a bytevector", [value])
+    }
+
+    /// `value` was given where a byte is due: an exact integer in 0..=255.
+    pub(crate) fn not_a_byte(value: Value) -> Self {
+        Self::new("not a byte", [value])
+    }
+
+    /// The bytes of `bytevector` that were to be decoded are no UTF-8.
+    pub(crate) fn invalid_utf8(bytevector: Value) -> Self {
+        Self::new("invalid UTF-8", [bytevector])
+    }
+
+    /// The storage a procedure asked for cannot be had. `size` is the
+    /// argument that set the request's size, when one argument did.
+    pub(crate) fn out_of_memory(size: Option<Value>) -> Self {
+        Self::new("out of memory", Vec::from_iter(size))
+    }
+
+    /// `value` was given where a record of `record_type` is due.
+    pub(crate) fn not_a_record_of(value: Value, record_type: Value) -> Self {
+        Self::new("not a record of the type", [value, record_type])
+    }
+
     pub(crate) fn not_a_symbol(value: Value) -> Self {
         Self::new("not a symbol", [value])
     }

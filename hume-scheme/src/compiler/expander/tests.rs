@@ -4,7 +4,7 @@ use crate::printer::PrintMode;
 use crate::symbol::SymbolTable;
 use crate::testing::{
     SOURCE_NAME, add1, as_pair, assert_values, at, compile_source, eval, eval_error, nth, printed,
-    read_sole, span_of, vector_natives,
+    read_sole, span_of,
 };
 
 /// The plain symbol of each element `stx`'s spine walk yields. Panics on an
@@ -719,7 +719,6 @@ const PATTERN_MACROS: &str = "
 #[test]
 fn syntax_rules_follow_the_pattern_language() {
     let mut interpreter = Interpreter::new();
-    vector_natives(&mut interpreter);
     for definition in BE_LIKE_BEGIN {
         eval(&mut interpreter, definition);
     }

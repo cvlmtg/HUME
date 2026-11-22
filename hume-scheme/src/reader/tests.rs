@@ -81,7 +81,12 @@ fn mirror(heap: &Heap, symbols: &SymbolTable, value: Value) -> Tree {
                 .map(|&element| mirror(heap, symbols, element))
                 .collect(),
         ),
-        Value::Unspecified | Value::Eof | Value::Native(_) | Value::Closure(_) => {
+        Value::Unspecified
+        | Value::Eof
+        | Value::Native(_)
+        | Value::Closure(_)
+        | Value::Record(_)
+        | Value::RecordType(_) => {
             panic!("unexpected value {value:?}")
         }
     }

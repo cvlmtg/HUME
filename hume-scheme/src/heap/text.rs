@@ -14,7 +14,10 @@
 
 use std::borrow::Cow;
 use std::cmp::Ordering;
-use std::{slice, str};
+use std::ops::Range;
+use std::{iter, slice, str};
+
+use super::{OutOfMemory, repeated, reserved};
 
 /// The unit size a character needs. Wider widths order after narrower ones.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -49,6 +52,14 @@ fn bmp_unit(c: char) -> u16 {
 /// The character of a unit of a BMP text.
 fn bmp_char(unit: u16) -> char {
     char::from_u32(u32::from(unit)).expect("a BMP text holds no surrogate")
+}
+
+/// An empty ASCII text's storage for `count` characters and no more, or
+/// `OutOfMemory` when it cannot be had.
+fn reserved_ascii(count: usize) -> Result<String, OutOfMemory> {
+    let mut text = String::new();
+    text.try_reserve_exact(count).map_err(|_| OutOfMemory)?;
+    Ok(text)
 }
 
 /// The characters of a string, owned by its heap slot.
@@ -95,6 +106,57 @@ impl Text {
                 Self::Wide(wide)
             }
         }
+    }
+
+    /// The text of `count` copies of `c`, at the width `c` needs, in storage
+    /// of that exact size, or `OutOfMemory` when that storage cannot be had.
+    pub(crate) fn repeat(c: char, count: usize) -> Result<Self, OutOfMemory> {
+        Ok(match Width::of(c) {
+            Width::Ascii => {
+                let mut text = reserved_ascii(count)?;
+                text.extend(iter::repeat_n(c, count));
+                Self::Ascii(text)
+            }
+            Width::Bmp => Self::Bmp(repeated(bmp_unit(c), count)?),
+            Width::Wide => Self::Wide(repeated(c, count)?),
+        })
+    }
+
+    /// The characters of `parts` in order, at the narrowest width that holds
+    /// them, in storage of that exact size, or `OutOfMemory` when their count
+    /// passes `usize` or that storage cannot be had. A part stored as ASCII
+    /// needs no scan for its width.
+    pub(crate) fn concat(parts: &[StringText<'_>]) -> Result<Self, OutOfMemory> {
+        let count = parts
+            .iter()
+            .try_fold(0usize, |count, part| count.checked_add(part.char_count()))
+            .ok_or(OutOfMemory)?;
+        let width = parts
+            .iter()
+            .map(|part| match part.0 {
+                Units::Ascii(_) => Width::Ascii,
+                Units::Bmp(_) | Units::Wide(_) => Width::holding(part.chars()),
+            })
+            .max()
+            .unwrap_or(Width::Ascii);
+        let chars = parts.iter().flat_map(|part| part.chars());
+        Ok(match width {
+            Width::Ascii => {
+                let mut text = reserved_ascii(count)?;
+                text.extend(chars);
+                Self::Ascii(text)
+            }
+            Width::Bmp => {
+                let mut units = reserved(count)?;
+                units.extend(chars.map(bmp_unit));
+                Self::Bmp(units)
+            }
+            Width::Wide => {
+                let mut wide = reserved(count)?;
+                wide.extend(chars);
+                Self::Wide(wide)
+            }
+        })
     }
 
     pub(crate) fn view(&self) -> StringText<'_> {
@@ -180,6 +242,21 @@ impl Text {
                     *slot = c;
                 }
             }
+        }
+    }
+
+    /// Copies the characters of `range` to the characters from `at`, as they
+    /// were before the copy. Panics when either range runs past the text's
+    /// end.
+    pub(crate) fn copy_within(&mut self, range: Range<usize>, at: usize) {
+        match self {
+            Self::Ascii(text) => {
+                // A `String` has no safe in-place move, so the range is copied out first.
+                let source = text[range].to_owned();
+                text.replace_range(at..at + source.len(), &source);
+            }
+            Self::Bmp(units) => units.copy_within(range, at),
+            Self::Wide(chars) => chars.copy_within(range, at),
         }
     }
 

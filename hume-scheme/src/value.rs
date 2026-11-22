@@ -1,5 +1,6 @@
 use crate::heap::{
-    BytevectorHandle, ClosureHandle, HeapRef, NativeHandle, PairHandle, StringHandle, VectorHandle,
+    BytevectorHandle, ClosureHandle, HeapRef, NativeHandle, PairHandle, RecordHandle,
+    RecordTypeHandle, StringHandle, VectorHandle,
 };
 use crate::symbol::Symbol;
 
@@ -31,10 +32,14 @@ pub enum Value {
     String(StringHandle),
     /// A sequence of bytes.
     Bytevector(BytevectorHandle),
-    /// A procedure the embedder registered.
+    /// A procedure written in Rust: a builtin, one the embedder registered, or a record procedure.
     Native(NativeHandle),
     /// A procedure a `lambda` or `case-lambda` evaluation made.
     Closure(ClosureHandle),
+    /// A record a record-type constructor made.
+    Record(RecordHandle),
+    /// A record type a `define-record-type` evaluation made.
+    RecordType(RecordTypeHandle),
 }
 
 /// A value that is a procedure, by the kind of object it is.
@@ -113,6 +118,8 @@ impl EqvKey {
             Value::Bytevector(bytevector) => Self::Object(bytevector.into()),
             Value::Native(native) => Self::Object(native.into()),
             Value::Closure(closure) => Self::Object(closure.into()),
+            Value::Record(record) => Self::Object(record.into()),
+            Value::RecordType(record_type) => Self::Object(record_type.into()),
         }
     }
 }
