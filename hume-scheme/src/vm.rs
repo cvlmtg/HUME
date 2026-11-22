@@ -16,11 +16,11 @@
 //! Every other stack entry is a plain value.
 //!
 //! A loop frame runs a call of a [`Loop`] builtin, which calls a procedure
-//! for each element of its lists. It starts above its operator too, and its
-//! slots are the call's arguments, then the state of the loop. In place of
-//! an instruction it runs a round, which takes the value of the call the
-//! last round made, then makes the next call as an ordinary call, or ends
-//! the frame.
+//! for each element of its lists or strings. It starts above its operator
+//! too, and its slots are the call's arguments, then the state of the loop.
+//! In place of an instruction it runs a round, which takes the value of the
+//! call the last round made, then makes the next call as an ordinary call,
+//! or ends the frame.
 //!
 //! A tail call replaces the running frame with its callee's, so a loop of
 //! tail calls runs in one frame. Starting any other frame raises

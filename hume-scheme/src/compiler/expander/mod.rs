@@ -1917,7 +1917,7 @@ impl Expander<'_> {
     /// The error the `syntax-error` at `site`, whose message is `message`,
     /// raises: its arguments are its irritants, as data.
     fn syntax_error(&mut self, site: &Site, message: StringHandle) -> Error {
-        let message = self.heap.string(message).to_owned();
+        let message = self.heap.string(message).to_str().into_owned();
         let arguments: Vec<Stx> = site
             .form
             .spine(self.heap)

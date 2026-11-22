@@ -9,6 +9,7 @@ use crate::error::{Error, Location, Span};
 use crate::globals::Globals;
 use crate::heap::{Census, Count, Heap, PairHandle, VectorHandle};
 use crate::interpreter::Interpreter;
+use crate::lists;
 use crate::printer::{PrintMode, print};
 use crate::reader::Reader;
 use crate::symbol::SymbolTable;
@@ -45,11 +46,14 @@ pub(crate) fn as_fixnum(value: Value) -> i64 {
 /// nesting off the Rust stack.
 pub(crate) const MILLION: usize = 1_000_000;
 
+/// Every Unicode scalar value, in code point order.
+pub(crate) fn scalar_values() -> impl Iterator<Item = char> {
+    (0..=0x10FFFF).filter_map(char::from_u32)
+}
+
 /// The proper list of `items`.
 pub(crate) fn list(heap: &mut Heap, items: &[Value]) -> Value {
-    items.iter().rev().fold(Value::EmptyList, |tail, &item| {
-        Value::Pair(heap.alloc_pair(item, tail))
-    })
+    lists::from_values(heap, items.iter().copied())
 }
 
 /// The pair `(car)`, the head of a one-element list.
@@ -189,6 +193,19 @@ pub(crate) fn eval(interpreter: &mut Interpreter, source: &str) -> Value {
     interpreter
         .eval(SOURCE_NAME, source)
         .unwrap_or_else(|error| panic!("{source:?} does not evaluate: {error:?}"))
+}
+
+/// The source of a new string of `n` characters, `λ` then `a`s.
+pub(crate) fn wide_string_source(n: usize) -> String {
+    format!(r#"(string-append "λ" (make-string {} #\a))"#, n - 1)
+}
+
+/// The text of the string `value`. Panics when `value` is not a string.
+pub(crate) fn string_text(interpreter: &Interpreter, value: Value) -> String {
+    let Value::String(string) = value else {
+        panic!("{value:?} is no string");
+    };
+    interpreter.heap().string(string).to_str().into_owned()
 }
 
 /// The `write` text of the datum `source` holds, read on a heap of its own.

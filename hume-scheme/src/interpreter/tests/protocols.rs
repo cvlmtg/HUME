@@ -1,12 +1,26 @@
 use super::*;
-use crate::heap::Census;
+use crate::heap::{Census, Count};
 use crate::testing::{
-    assert_allocation_independent_of_count, assert_bound, call_growth, new_pairs,
+    assert_allocation_independent_of_count, assert_bound, call_growth, new_pairs, string_text,
+    wide_string_source,
 };
 
 #[test]
 fn protocol_procedures_are_bound() {
-    assert_bound(&["apply", "map", "for-each", "member", "assoc"]);
+    assert_bound(&[
+        "apply",
+        "map",
+        "for-each",
+        "member",
+        "assoc",
+        "string-map",
+        "string-for-each",
+    ]);
+    let mut interpreter = Interpreter::new();
+    for source in ["(string-map char-upcase)", "(string-for-each char-upcase)"] {
+        let error = eval_error(&mut interpreter, source);
+        assert_eq!(error.message(), "wrong number of arguments", "{source}");
+    }
 }
 
 #[test]
@@ -168,6 +182,10 @@ fn a_tail_called_loop_replaces_its_callers_frame() {
         frame_peak("(define (g) (for-each car '((1)))) (g)"),
         frame_peak("(for-each car '((1)))"),
     );
+    assert_eq!(
+        frame_peak("(define (g) (string-for-each char-upcase \"a\")) (g)"),
+        frame_peak("(string-for-each char-upcase \"a\")"),
+    );
 }
 
 #[test]
@@ -176,6 +194,11 @@ fn a_spread_loop_call_keeps_tail_position() {
     let top = frame_peak("(apply map + '((1 2) (10 20)))");
     assert_eq!(tail, top);
     assert_eq!(top.1, "(11 22)");
+
+    let tail = frame_peak("(define (g) (apply string-map char-upcase '(\"ab\"))) (g)");
+    let top = frame_peak("(apply string-map char-upcase '(\"ab\"))");
+    assert_eq!(tail, top);
+    assert_eq!(top.1, "\"AB\"");
 }
 
 #[test]
@@ -188,6 +211,14 @@ fn loop_frames_count_against_the_recursion_limit() {
     );
     assert_eq!(error.message(), "recursion limit exceeded");
     assert_eq!(as_fixnum(eval(&mut interpreter, "(+ 1 2)")), 3);
+
+    let error = eval_error(
+        &mut interpreter,
+        "(define (deep n) \
+           (if (= n 0) #\\a (string-ref (string-map (lambda (c) (deep (- n 1))) \"a\") 0))) \
+         (deep 200000)",
+    );
+    assert_eq!(error.message(), "recursion limit exceeded");
 }
 
 #[test]
@@ -204,6 +235,22 @@ fn loops_are_reachable_from_call() {
         .call(apply, &[map, add1, lists])
         .expect("apply accepts map, its procedure and its lists");
     assert_eq!(written(&interpreter, value), "(2 3)");
+
+    let [string_map, char_upcase, string, strings] = [
+        "string-map",
+        "char-upcase",
+        "(string #\\a #\\b)",
+        "(list (string #\\a #\\b))",
+    ]
+    .map(|source| eval(&mut interpreter, source));
+    let value = interpreter
+        .call(string_map, &[char_upcase, string])
+        .expect("string-map accepts a procedure and a string");
+    assert_eq!(written(&interpreter, value), "\"AB\"");
+    let value = interpreter
+        .call(apply, &[string_map, char_upcase, strings])
+        .expect("apply accepts string-map, its procedure and its strings");
+    assert_eq!(written(&interpreter, value), "\"AB\"");
 }
 
 #[test]
@@ -250,6 +297,19 @@ fn a_tail_called_loop_keeps_its_call_site() {
     let top = "(map car '(5))";
     let error = eval_error(&mut interpreter, top);
     assert_eq!(error.backtrace(), [at(Some(span_of(top, top)))]);
+
+    let define = "(define (f s) (string-map (lambda (c) 1) s))";
+    eval(&mut interpreter, define);
+    let call = "(f \"a\")";
+    let error = eval_error(&mut interpreter, call);
+    assert_eq!(error.message(), "not a character");
+    assert_eq!(
+        error.backtrace(),
+        [
+            at(Some(span_of(define, "(string-map (lambda (c) 1) s)"))),
+            at(Some(span_of(call, call))),
+        ]
+    );
 }
 
 #[test]
@@ -288,6 +348,19 @@ fn loops_run_in_frames_independent_of_length() {
         let (long, value) = run(MILLION);
         assert_eq!(long, short, "{call}");
         if call.starts_with("(length") {
+            assert_eq!(value, MILLION.to_string());
+        }
+    }
+    for call in ["(string-for-each p s)", "(string-length (string-map p s))"] {
+        let run = |count: usize| {
+            frame_peak(&format!(
+                "(define (p c) c) (define s (make-string {count} #\\a)) {call}"
+            ))
+        };
+        let (short, _) = run(1000);
+        let (long, value) = run(MILLION);
+        assert_eq!(long, short, "{call}");
+        if call.starts_with("(string-length") {
             assert_eq!(value, MILLION.to_string());
         }
     }
@@ -391,5 +464,272 @@ fn a_compare_loop_keeps_its_values_across_collections() {
     ] {
         let value = eval_collecting(&mut interpreter, source);
         assert_eq!(written(&interpreter, value), expected, "{source}");
+    }
+}
+
+#[test]
+fn string_loops_follow_section_6_10() {
+    let mut interpreter = Interpreter::new();
+    assert_values(
+        &mut interpreter,
+        &[
+            (r#"(string-map char-foldcase "AbdEgH")"#, r#""abdegh""#),
+            (
+                r#"(string-map (lambda (c) (integer->char (+ 1 (char->integer c)))) "HAL")"#,
+                r#""IBM""#,
+            ),
+            (
+                r#"(string-map
+                     (lambda (c k) ((if (eqv? k #\u) char-upcase char-downcase) c))
+                     "studlycaps xxx"
+                     "ululululul")"#,
+                r#""StUdLyCaPs""#,
+            ),
+            (
+                r#"(let ((v '()))
+                     (string-for-each (lambda (c) (set! v (cons (char->integer c) v))) "abcde")
+                     v)"#,
+                "(101 100 99 98 97)",
+            ),
+            (
+                r#"(string-map (lambda (a b) b) "abcdef" "xyz")"#,
+                r#""xyz""#,
+            ),
+            (
+                r#"(let ((v '()))
+                     (string-for-each (lambda (a b) (set! v (cons a v))) "abcdef" "xyz")
+                     v)"#,
+                r"(#\c #\b #\a)",
+            ),
+            (r#"(string-map char-upcase "")"#, r#""""#),
+        ],
+    );
+}
+
+#[test]
+fn string_loops_narrow_before_any_call() {
+    let mut interpreter = Interpreter::new();
+    eval(
+        &mut interpreter,
+        r"(define called #f) (define (record . arguments) (set! called #t) #\a)",
+    );
+    for (source, message, irritant) in [
+        (r#"(string-map 1 "a")"#, "not a procedure", "1"),
+        (r#"(string-for-each record "abc" 'x)"#, "not a string", "x"),
+        (r"(string-for-each record 'x)", "not a string", "x"),
+        (r#"(string-map (lambda (c) 1) "a")"#, "not a character", "1"),
+    ] {
+        error_about_form(&mut interpreter, source, message, irritant);
+        assert!(
+            matches!(eval(&mut interpreter, "called"), Value::Bool(false)),
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn string_loops_read_each_round_from_the_current_text() {
+    let mut interpreter = Interpreter::new();
+    eval(
+        &mut interpreter,
+        "(define (seen-by s trigger change)
+           (let ((seen '()) (pending #t))
+             (string-for-each
+               (lambda (c)
+                 (set! seen (cons c seen))
+                 (if (and pending (char=? c trigger))
+                     (begin (set! pending #f) (change))))
+               s)
+             (list->string (reverse seen))))",
+    );
+    assert_values(
+        &mut interpreter,
+        &[
+            (
+                r#"(let ((s (string-copy "abcd"))) (seen-by s #\a (lambda () (string-set! s 0 #\λ))))"#,
+                r#""abcd""#,
+            ),
+            (
+                r#"(let ((s (string-copy "abcd"))) (seen-by s #\a (lambda () (string-set! s 2 #\λ))))"#,
+                r#""abλd""#,
+            ),
+            (
+                r#"(let ((s (string-copy "aλbλc")))
+                     (seen-by s #\λ (lambda () (string-set! s 0 #\λ) (string-set! s 3 #\a))))"#,
+                r#""aλbac""#,
+            ),
+            (
+                r#"(let ((s (string-copy "aλbc")) (i 0))
+                     (string-map
+                       (lambda (x y)
+                         (string-set! s i (if (char=? x #\λ) #\a #\λ))
+                         (set! i (+ i 1))
+                         (if (eqv? x y) x #\?))
+                       s
+                       s))"#,
+                r#""aλbc""#,
+            ),
+            (
+                r#"(let ((s (string-copy "aλbcλd")) (i 0))
+                     (string-map
+                       (lambda (x)
+                         (string-set! s i (if (char=? x #\λ) #\a #\λ))
+                         (string-for-each (lambda (c d) #t) s "x")
+                         (set! i (+ i 1))
+                         x)
+                       s))"#,
+                r#""aλbcλd""#,
+            ),
+            (
+                r#"(let ((s (string-copy "aλbc"))) (seen-by s #\a (lambda () (string-copy! s 0 "λa"))))"#,
+                r#""aabc""#,
+            ),
+            (
+                r#"(let ((s (string-copy "abλc"))) (seen-by s #\b (lambda () (string-copy! s 0 "λab"))))"#,
+                r#""abbc""#,
+            ),
+            (
+                r#"(let ((s (string-copy "€abc"))) (seen-by s #\x20AC (lambda () (string-fill! s #\λ 0 2))))"#,
+                r#""€λbc""#,
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_string_loop_keeps_its_values_across_collections() {
+    let mut interpreter = Interpreter::new();
+    collecting_natives(&mut interpreter);
+    let (wide, short) = ("λaéñωxyz", "abcd");
+    let expected: String = wide
+        .chars()
+        .take(short.chars().count())
+        .map(|c| {
+            let mut upper = c.to_uppercase();
+            let first = upper.next().expect("a character has an uppercase");
+            assert!(upper.next().is_none(), "{c} uppercases to one character");
+            first
+        })
+        .collect();
+    let value = eval_collecting(
+        &mut interpreter,
+        &format!(
+            r#"(string-map (lambda (a b) (churn) (char-upcase a)) (string-copy "{wide}") (string-copy "{short}"))"#
+        ),
+    );
+    assert_eq!(string_text(&interpreter, value), expected);
+
+    let value = eval_collecting(
+        &mut interpreter,
+        &format!(
+            r#"(let ((v '()))
+                 (string-for-each (lambda (c) (churn) (set! v (cons c v))) (string-copy "{wide}"))
+                 (list->string (reverse v)))"#
+        ),
+    );
+    assert_eq!(string_text(&interpreter, value), wide);
+}
+
+/// The text `string-map` returns in a fresh interpreter where `s` is the
+/// string `string` makes, `n` its length, `flag` is `#t` and `i` is 0.
+fn mapped(n: usize, string: &str, call: &str) -> String {
+    let mut interpreter = Interpreter::new();
+    eval(
+        &mut interpreter,
+        &format!("(define n {n}) (define s {string}) (define flag #t) (define i 0)"),
+    );
+    let value = eval(&mut interpreter, call);
+    string_text(&interpreter, value)
+}
+
+#[test]
+fn string_loops_allocate_one_string_with_no_spare_capacity() {
+    let one_string = Census {
+        strings: Count { live: 1, slots: 1 },
+        ..Census::default()
+    };
+    for n in [1000, 10_000] {
+        let mut interpreter = Interpreter::new();
+        eval(
+            &mut interpreter,
+            &format!(
+                "(define s {}) (define t {}) (define (upcase-first a b) (char-upcase a))",
+                wide_string_source(n),
+                wide_string_source(n)
+            ),
+        );
+        let thunk = eval(
+            &mut interpreter,
+            "(lambda () (string-map upcase-first s t))",
+        );
+        let (value, growth) = call_growth(&mut interpreter, thunk, &[]);
+        assert_eq!(growth, one_string, "{n}");
+        let Value::String(result) = value else {
+            panic!("string-map returns a string");
+        };
+        assert_eq!(interpreter.heap.string_spare_bytes(result), 0, "{n}");
+    }
+}
+
+#[test]
+fn string_loops_read_writes_of_earlier_rounds() {
+    let last_index = r"(string-set! s (- n 1) (if flag #\λ #\a)) (set! flag (not flag))";
+    let behind =
+        r"(string-set! s i (if flag #\x1F700 #\a)) (set! flag (not flag)) (set! i (+ i 1))";
+    let inner = r#"(string-for-each (lambda (c d) #t) s "x")"#;
+    for n in [1000, 10_000] {
+        let original: String = std::iter::once('λ')
+            .chain(std::iter::repeat_n('a', n - 1))
+            .collect();
+        // The last round reads character n - 1 as round n - 2 set it: `λ`
+        // when n - 2 is even. Every other round reads the original.
+        let mut last_set = original.clone();
+        last_set.pop();
+        last_set.push(if (n - 2) % 2 == 0 { 'λ' } else { 'a' });
+
+        let value = mapped(
+            n,
+            &wide_string_source(n),
+            &format!("(string-map (lambda (c) {last_index} c) s)"),
+        );
+        assert_eq!(value, last_set, "last index, {n}");
+
+        let value = mapped(
+            n,
+            &wide_string_source(n),
+            &format!("(string-map (lambda (c) {behind} c) s)"),
+        );
+        assert_eq!(value, original, "behind, {n}");
+
+        // Only the first two characters change: round k reads the head
+        // the rounds before it left.
+        let mut head = ['a', 'λ'];
+        let mut alternating = String::new();
+        for k in 0..n {
+            alternating.push(head.get(k).copied().unwrap_or('a'));
+            head = if k % 2 == 0 { ['λ', 'a'] } else { ['a', 'λ'] };
+        }
+        let value = mapped(
+            n,
+            &format!(r#"(string-append "aλ" (make-string {} #\a))"#, n - 2),
+            r#"(string-map
+                 (lambda (c) (string-copy! s 0 (if flag "λa" "aλ")) (set! flag (not flag)) c)
+                 s)"#,
+        );
+        assert_eq!(value, alternating, "same widths, {n}");
+
+        let value = mapped(
+            n,
+            &wide_string_source(n),
+            &format!("(string-map (lambda (c) {last_index} {inner} c) s)"),
+        );
+        assert_eq!(value, last_set, "nested, last index, {n}");
+
+        let value = mapped(
+            n,
+            &wide_string_source(n),
+            &format!("(string-map (lambda (c) {behind} {inner} c) s)"),
+        );
+        assert_eq!(value, original, "nested, behind, {n}");
     }
 }

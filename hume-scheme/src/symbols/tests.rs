@@ -84,3 +84,11 @@ fn symbol_to_string_allocates_one_string() {
         }
     );
 }
+
+#[test]
+fn symbol_names_are_immutable() {
+    let mut interpreter = Interpreter::new();
+    let error = eval_error(&mut interpreter, "(string-set! (symbol->string 'a) 0 #\\x)");
+    assert_eq!(error.message(), "immutable object");
+    assert_eq!(irritant_texts(&interpreter, &error), ["\"a\""]);
+}

@@ -2,7 +2,7 @@ use crate::interpreter::Interpreter;
 use crate::printer::PrintMode;
 use crate::testing::{
     assert_allocation_independent_of_count, assert_values, datum_text, eval, eval_error,
-    irritant_texts, printed,
+    irritant_texts, printed, string_text,
 };
 use crate::value::Value;
 
@@ -1191,14 +1191,6 @@ fn inexact_procedures_follow_ieee() {
     }
 }
 
-/// The text of the string `source` evaluates to.
-fn string_text(interpreter: &mut Interpreter, source: &str) -> String {
-    match eval(interpreter, source) {
-        Value::String(string) => interpreter.heap().string(string).to_owned(),
-        other => panic!("{source} evaluates to {other:?}"),
-    }
-}
-
 #[test]
 fn number_to_string_writes_each_radix() {
     let mut interpreter = Interpreter::new();
@@ -1219,7 +1211,8 @@ fn number_to_string_writes_each_radix() {
         ("(number->string -0.0 2)", "#i-0"),
         ("(number->string -inf.0 8)", "-inf.0"),
     ] {
-        assert_eq!(string_text(&mut interpreter, source), expected, "{source}");
+        let value = eval(&mut interpreter, source);
+        assert_eq!(string_text(&interpreter, value), expected, "{source}");
     }
     let value = eval(&mut interpreter, "1e21");
     let written = printed(
@@ -1228,10 +1221,8 @@ fn number_to_string_writes_each_radix() {
         value,
         PrintMode::Write,
     );
-    assert_eq!(
-        string_text(&mut interpreter, "(number->string 1e21)"),
-        written
-    );
+    let value = eval(&mut interpreter, "(number->string 1e21)");
+    assert_eq!(string_text(&interpreter, value), written);
     for x in [
         "0.5", "-2.0", "1e300", "+inf.0", "+nan.0", "-0.0", "1e-300", "1e-308", "5e-324",
     ] {
@@ -1239,7 +1230,8 @@ fn number_to_string_writes_each_radix() {
             panic!("{x} reads as a flonum");
         };
         for radix in [2, 8, 16] {
-            let text = string_text(&mut interpreter, &format!("(number->string {x} {radix})"));
+            let value = eval(&mut interpreter, &format!("(number->string {x} {radix})"));
+            let text = string_text(&interpreter, value);
             for prefix in ["#b", "#o", "#d", "#x"] {
                 assert!(!text.contains(prefix), "{x} in radix {radix}: {text}");
             }

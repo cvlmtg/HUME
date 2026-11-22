@@ -1,4 +1,14 @@
-//! Full Unicode case folding, as `string-foldcase` and `#!fold-case` need it.
+//! Unicode case mapping and case folding, as `char-upcase`, `char-downcase`,
+//! `char-foldcase`, `string-foldcase`, the `-ci` comparisons and `#!fold-case`
+//! need them.
+//!
+//! `std`'s `char::to_uppercase` and `char::to_lowercase` give a character's
+//! full mapping, which has several characters for some of them. [`upcase`] and
+//! [`downcase`] give the simple (one-to-one) mapping: the full one when it is a
+//! single character, else the character's entry in [`UPCASE_EXCEPTIONS`] or
+//! [`DOWNCASE_EXCEPTIONS`], else the character itself. [`simple_fold`] is the
+//! one-to-one folding (statuses C and S of `CaseFolding.txt`) by the same rule,
+//! over the full folding and [`SIMPLE_FOLD_EXCEPTIONS`].
 //!
 //! [`fold_case`] folds each character on its own: the character's entry in
 //! [`FOLD_EXCEPTIONS`] if it has one, else `char::to_lowercase`. Folding one
@@ -7,24 +17,40 @@
 //! `ss`), so a folded text can be longer than its source.
 //!
 //! `FOLD_EXCEPTIONS` holds every character whose full case folding (statuses
-//! C and F of `CaseFolding.txt`) differs from its lowercase form, sorted by
-//! character for `binary_search_by_key`. It matches Unicode 18.0.0, the
-//! version of `char::to_lowercase` in the toolchain that
+//! C and F of `CaseFolding.txt`) differs from its lowercase form. Each of the
+//! three simple-mapping tables holds every character whose full mapping has
+//! several characters and whose simple mapping is another character, with that
+//! simple mapping; for every other character the full mapping's one character
+//! is the simple mapping. All four are sorted by character for
+//! `binary_search_by_key`, and match Unicode 18.0.0, the version of
+//! `char::to_lowercase` in the toolchain that
 //! `generated_tables_match_the_toolchain_unicode_version` pins.
 //!
-//! # Regenerating the table
+//! # Regenerating the tables
 //!
 //! Create a scratch binary crate outside the repository that depends on
 //! `icu_casemap = "=2.4.0"`, whose data is Unicode 18.0.0, and run it with
 //! `cargo run --offline`. For every `c` in
-//! `(0..=0x10FFFF).filter_map(char::from_u32)` it prints one entry when
-//! `CaseMapper::new().fold_string(&c.to_string())` differs from
-//! `c.to_lowercase().collect::<String>()`. An entry is written as
-//! `('\u{XXXX}', "\u{YYYY}…")` with uppercase hex digits, in code point order.
-//! For a newer Unicode version, use the `icu_casemap` release whose data
-//! carries it and update the version above.
+//! `(0..=0x10FFFF).filter_map(char::from_u32)`, with
+//! `m = CaseMapper::new()`:
+//!
+//! - `FOLD_EXCEPTIONS` gets an entry when `m.fold_string(&c.to_string())`
+//!   differs from `c.to_lowercase().collect::<String>()`. It is written as
+//!   `('\u{XXXX}', "\u{YYYY}…")`.
+//! - `SIMPLE_FOLD_EXCEPTIONS` gets `(c, m.simple_fold(c))` when `fold_string`
+//!   of `c` has more than one character and the simple folding is not `c`.
+//! - `UPCASE_EXCEPTIONS` gets `(c, m.simple_uppercase(c))` when
+//!   `c.to_uppercase()` has more than one character and the simple mapping is
+//!   not `c`; `DOWNCASE_EXCEPTIONS` the same with `simple_lowercase` and
+//!   `to_lowercase`.
+//!
+//! An entry of the last three is written as `('\u{XXXX}', '\u{YYYY}')`. Hex
+//! digits are uppercase and entries are in code point order. For a newer
+//! Unicode version, use the `icu_casemap` release whose data carries it and
+//! update the version above.
 
 use std::borrow::Cow;
+use std::str::Chars;
 
 /// The characters whose full case folding differs from their lowercase form.
 const FOLD_EXCEPTIONS: &[(char, &str)] = &[
@@ -328,9 +354,146 @@ const FOLD_EXCEPTIONS: &[(char, &str)] = &[
     ('\u{1DF95}', "\u{73}\u{73}"),
 ];
 
-/// The case folding of `text`: each character's full case folding, joined.
-/// Text with no uppercase ASCII and no non-ASCII character is its own
-/// folding and is borrowed.
+/// The characters whose full case folding has several characters and whose
+/// simple case folding is another character, with that simple folding.
+const SIMPLE_FOLD_EXCEPTIONS: &[(char, char)] = &[
+    ('\u{1E9E}', '\u{DF}'),
+    ('\u{1F88}', '\u{1F80}'),
+    ('\u{1F89}', '\u{1F81}'),
+    ('\u{1F8A}', '\u{1F82}'),
+    ('\u{1F8B}', '\u{1F83}'),
+    ('\u{1F8C}', '\u{1F84}'),
+    ('\u{1F8D}', '\u{1F85}'),
+    ('\u{1F8E}', '\u{1F86}'),
+    ('\u{1F8F}', '\u{1F87}'),
+    ('\u{1F98}', '\u{1F90}'),
+    ('\u{1F99}', '\u{1F91}'),
+    ('\u{1F9A}', '\u{1F92}'),
+    ('\u{1F9B}', '\u{1F93}'),
+    ('\u{1F9C}', '\u{1F94}'),
+    ('\u{1F9D}', '\u{1F95}'),
+    ('\u{1F9E}', '\u{1F96}'),
+    ('\u{1F9F}', '\u{1F97}'),
+    ('\u{1FA8}', '\u{1FA0}'),
+    ('\u{1FA9}', '\u{1FA1}'),
+    ('\u{1FAA}', '\u{1FA2}'),
+    ('\u{1FAB}', '\u{1FA3}'),
+    ('\u{1FAC}', '\u{1FA4}'),
+    ('\u{1FAD}', '\u{1FA5}'),
+    ('\u{1FAE}', '\u{1FA6}'),
+    ('\u{1FAF}', '\u{1FA7}'),
+    ('\u{1FBC}', '\u{1FB3}'),
+    ('\u{1FCC}', '\u{1FC3}'),
+    ('\u{1FD3}', '\u{390}'),
+    ('\u{1FE3}', '\u{3B0}'),
+    ('\u{1FFC}', '\u{1FF3}'),
+    ('\u{FB05}', '\u{FB06}'),
+    ('\u{1DF95}', '\u{DF}'),
+];
+
+/// The characters whose full uppercase has several characters and whose simple
+/// uppercase is another character, with that simple uppercase.
+const UPCASE_EXCEPTIONS: &[(char, char)] = &[
+    ('\u{1F80}', '\u{1F88}'),
+    ('\u{1F81}', '\u{1F89}'),
+    ('\u{1F82}', '\u{1F8A}'),
+    ('\u{1F83}', '\u{1F8B}'),
+    ('\u{1F84}', '\u{1F8C}'),
+    ('\u{1F85}', '\u{1F8D}'),
+    ('\u{1F86}', '\u{1F8E}'),
+    ('\u{1F87}', '\u{1F8F}'),
+    ('\u{1F90}', '\u{1F98}'),
+    ('\u{1F91}', '\u{1F99}'),
+    ('\u{1F92}', '\u{1F9A}'),
+    ('\u{1F93}', '\u{1F9B}'),
+    ('\u{1F94}', '\u{1F9C}'),
+    ('\u{1F95}', '\u{1F9D}'),
+    ('\u{1F96}', '\u{1F9E}'),
+    ('\u{1F97}', '\u{1F9F}'),
+    ('\u{1FA0}', '\u{1FA8}'),
+    ('\u{1FA1}', '\u{1FA9}'),
+    ('\u{1FA2}', '\u{1FAA}'),
+    ('\u{1FA3}', '\u{1FAB}'),
+    ('\u{1FA4}', '\u{1FAC}'),
+    ('\u{1FA5}', '\u{1FAD}'),
+    ('\u{1FA6}', '\u{1FAE}'),
+    ('\u{1FA7}', '\u{1FAF}'),
+    ('\u{1FB3}', '\u{1FBC}'),
+    ('\u{1FC3}', '\u{1FCC}'),
+    ('\u{1FF3}', '\u{1FFC}'),
+];
+
+/// The characters whose full lowercase has several characters and whose simple
+/// lowercase is another character, with that simple lowercase.
+const DOWNCASE_EXCEPTIONS: &[(char, char)] = &[('\u{130}', '\u{69}')];
+
+/// The characters of one character's full case folding.
+enum Folding {
+    Table(Chars<'static>),
+    Lowercase(std::char::ToLowercase),
+}
+
+impl Iterator for Folding {
+    type Item = char;
+
+    fn next(&mut self) -> Option<char> {
+        match self {
+            Self::Table(chars) => chars.next(),
+            Self::Lowercase(chars) => chars.next(),
+        }
+    }
+}
+
+/// The full case folding of `c`. No ASCII character has an entry in
+/// `FOLD_EXCEPTIONS`, so an ASCII character skips the search.
+fn full_fold(c: char) -> Folding {
+    if c.is_ascii() {
+        return Folding::Lowercase(c.to_lowercase());
+    }
+    match FOLD_EXCEPTIONS.binary_search_by_key(&c, |&(key, _)| key) {
+        Ok(index) => Folding::Table(FOLD_EXCEPTIONS[index].1.chars()),
+        Err(_) => Folding::Lowercase(c.to_lowercase()),
+    }
+}
+
+/// The simple mapping of `c` from its `full` mapping: `full`'s only character,
+/// else the character's entry in `exceptions`, else `c`.
+fn simple_mapping(
+    c: char,
+    mut full: impl Iterator<Item = char>,
+    exceptions: &[(char, char)],
+) -> char {
+    match (full.next(), full.next()) {
+        (Some(only), None) => only,
+        _ => exceptions
+            .binary_search_by_key(&c, |&(key, _)| key)
+            .map_or(c, |index| exceptions[index].1),
+    }
+}
+
+/// The simple uppercase mapping of `c`.
+pub(crate) fn upcase(c: char) -> char {
+    simple_mapping(c, c.to_uppercase(), UPCASE_EXCEPTIONS)
+}
+
+/// The simple lowercase mapping of `c`.
+pub(crate) fn downcase(c: char) -> char {
+    simple_mapping(c, c.to_lowercase(), DOWNCASE_EXCEPTIONS)
+}
+
+/// The simple case folding of `c`.
+pub(crate) fn simple_fold(c: char) -> char {
+    simple_mapping(c, full_fold(c), SIMPLE_FOLD_EXCEPTIONS)
+}
+
+/// The case folding of `chars`: each character's full case folding, in
+/// order.
+pub(crate) fn fold_chars(chars: impl Iterator<Item = char>) -> impl Iterator<Item = char> {
+    chars.flat_map(full_fold)
+}
+
+/// The case folding of `text` as text. Text with no uppercase ASCII and no
+/// non-ASCII character is its own folding and is borrowed.
 pub(crate) fn fold_case(text: &str) -> Cow<'_, str> {
     let Some(first) = text
         .bytes()
@@ -341,17 +504,7 @@ pub(crate) fn fold_case(text: &str) -> Cow<'_, str> {
     let (unchanged, rest) = text.split_at(first);
     let mut folded = String::with_capacity(text.len());
     folded.push_str(unchanged);
-    for c in rest.chars() {
-        // No ASCII character has an entry in `FOLD_EXCEPTIONS`.
-        if c.is_ascii() {
-            folded.push(c.to_ascii_lowercase());
-            continue;
-        }
-        match FOLD_EXCEPTIONS.binary_search_by_key(&c, |&(key, _)| key) {
-            Ok(index) => folded.push_str(FOLD_EXCEPTIONS[index].1),
-            Err(_) => folded.extend(c.to_lowercase()),
-        }
-    }
+    folded.extend(fold_chars(rest.chars()));
     Cow::Owned(folded)
 }
 

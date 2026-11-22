@@ -221,7 +221,7 @@ impl Expander<'_> {
         fold_case: bool,
         forms: &mut Vec<Stx>,
     ) -> Result<(), Error> {
-        let name = self.heap.string(filename).to_owned();
+        let name = self.heap.string(filename).to_str().into_owned();
         let including = self.at(site.span.as_ref()).source;
         let found = match self.resolver {
             Some(resolver) => resolver(&name, &including),

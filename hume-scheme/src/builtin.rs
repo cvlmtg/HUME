@@ -1,12 +1,16 @@
 //! The builtin procedures: what every interpreter binds before it evaluates
 //! anything, and what each inline op computes.
 
-use crate::code::{Arity, BinaryOp, InlineOp, Loop, NumericOp, Protocol, UnaryOp};
+use std::cmp::Ordering;
+
+use crate::code::{
+    Arity, BinaryOp, InlineOp, ListLoop, Loop, NumericOp, Protocol, Relation, StringLoop, UnaryOp,
+};
 use crate::error::Error;
 use crate::heap::Heap;
 use crate::symbol::SymbolTable;
 use crate::value::{Value, eqv};
-use crate::{booleans, equivalence, lists, numbers, symbols};
+use crate::{booleans, chars, equivalence, lists, numbers, strings, symbols};
 
 /// The code of a builtin written as a native function.
 pub(crate) type BuiltinFn = fn(&mut Heap, &mut SymbolTable, &[Value]) -> Result<Value, Error>;
@@ -125,19 +129,57 @@ impl InlineOp {
     }
 }
 
-/// Whether every argument, narrowed by `narrow`, equals the first. Every
-/// argument is narrowed before the answer is known, so one outside the
-/// template raises even where an earlier argument decides the result.
-pub(crate) fn all_equal<T: PartialEq>(
+/// `value` as a count or an index, for an argument whose template is k.
+pub(crate) fn index(value: Value) -> Result<usize, Error> {
+    let k = match value {
+        Value::Fixnum(k) => usize::try_from(k).ok(),
+        _ => None,
+    };
+    k.ok_or_else(|| Error::not_an_exact_nonnegative_integer(value))
+}
+
+/// Whether `holds` is true of the keys of each two adjacent arguments, which
+/// `narrow` takes to the template's type and `key` to what `holds` compares.
+/// Every argument is narrowed before the answer is known, so one outside the
+/// template raises even where an earlier pair decides the result. A key is
+/// computed once, and none after the first pair that fails.
+pub(crate) fn pairwise<T, K>(
     arguments: &[Value],
     narrow: impl Fn(Value) -> Result<T, Error>,
+    key: impl Fn(T) -> K,
+    holds: impl Fn(&K, &K) -> bool,
 ) -> Result<Value, Error> {
-    let first = narrow(arguments[0])?;
-    let mut same = true;
-    for &argument in &arguments[1..] {
-        same &= narrow(argument)? == first;
+    let mut previous = None;
+    let mut all_hold = true;
+    for &argument in arguments {
+        let argument = narrow(argument)?;
+        if !all_hold {
+            continue;
+        }
+        let current = key(argument);
+        all_hold = previous
+            .as_ref()
+            .is_none_or(|previous| holds(previous, &current));
+        previous = Some(current);
     }
-    Ok(Value::Bool(same))
+    Ok(Value::Bool(all_hold))
+}
+
+impl Relation {
+    /// Whether the keys of each two adjacent arguments stand in this
+    /// relation, as `order` orders them, by [`pairwise`]. Keys that `order`
+    /// leaves unordered stand in no relation.
+    pub(crate) fn chain<T, K>(
+        self,
+        arguments: &[Value],
+        narrow: impl Fn(Value) -> Result<T, Error>,
+        key: impl Fn(T) -> K,
+        order: impl Fn(&K, &K) -> Option<Ordering>,
+    ) -> Result<Value, Error> {
+        pairwise(arguments, narrow, key, |a, b| {
+            order(a, b).is_some_and(|ordering| self.admits(ordering))
+        })
+    }
 }
 
 impl Loop {
@@ -145,8 +187,8 @@ impl Loop {
     /// `member` and `assoc` without a `compare` argument call nothing back.
     pub(crate) fn native(self, argc: usize) -> Option<BuiltinFn> {
         match (self, argc) {
-            (Self::Member, 2) => Some(lists::member),
-            (Self::Assoc, 2) => Some(lists::assoc),
+            (Self::List(ListLoop::Member), 2) => Some(lists::member),
+            (Self::List(ListLoop::Assoc), 2) => Some(lists::assoc),
             _ => None,
         }
     }
@@ -155,17 +197,35 @@ impl Loop {
 /// The builtins the VM carries out, each under its report name.
 const PROTOCOLS: &[Builtin] = &[
     Builtin::protocol("apply", Arity::AtLeast(2), Protocol::Apply),
-    Builtin::protocol("map", Arity::AtLeast(2), Protocol::Loop(Loop::Map)),
-    Builtin::protocol("for-each", Arity::AtLeast(2), Protocol::Loop(Loop::ForEach)),
+    Builtin::protocol(
+        "map",
+        Arity::AtLeast(2),
+        Protocol::Loop(Loop::List(ListLoop::Map)),
+    ),
+    Builtin::protocol(
+        "for-each",
+        Arity::AtLeast(2),
+        Protocol::Loop(Loop::List(ListLoop::ForEach)),
+    ),
     Builtin::protocol(
         "member",
         Arity::Between { min: 2, max: 3 },
-        Protocol::Loop(Loop::Member),
+        Protocol::Loop(Loop::List(ListLoop::Member)),
     ),
     Builtin::protocol(
         "assoc",
         Arity::Between { min: 2, max: 3 },
-        Protocol::Loop(Loop::Assoc),
+        Protocol::Loop(Loop::List(ListLoop::Assoc)),
+    ),
+    Builtin::protocol(
+        "string-map",
+        Arity::AtLeast(2),
+        Protocol::Loop(Loop::String(StringLoop::Map)),
+    ),
+    Builtin::protocol(
+        "string-for-each",
+        Arity::AtLeast(2),
+        Protocol::Loop(Loop::String(StringLoop::ForEach)),
     ),
 ];
 
@@ -177,4 +237,6 @@ pub(crate) const TABLES: &[&[Builtin]] = &[
     equivalence::PROCEDURES,
     booleans::PROCEDURES,
     symbols::PROCEDURES,
+    chars::PROCEDURES,
+    strings::PROCEDURES,
 ];

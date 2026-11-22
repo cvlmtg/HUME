@@ -85,7 +85,7 @@ use std::str::Chars;
 
 use rustc_hash::FxHashMap;
 
-use crate::fold::fold_case;
+use crate::case::fold_case;
 use crate::heap::{BytevectorHandle, Heap, PairHandle, StringHandle, VectorHandle};
 use crate::symbol::{Symbol, SymbolTable};
 use crate::value::Value;

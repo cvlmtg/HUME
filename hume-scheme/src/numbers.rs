@@ -196,14 +196,19 @@ fn nearest_quotient(a: i64, b: i64) -> f64 {
 /// How `a` orders against `b` by their exact values, or `None` when either
 /// is a NaN, with `-0.0` equal to `0.0`.
 fn compare(a: Value, b: Value) -> Result<Option<Ordering>, Error> {
-    Ok(match (number(a)?, number(b)?) {
+    Ok(compare_numbers(number(a)?, number(b)?))
+}
+
+/// [`compare`] of two narrowed numbers.
+fn compare_numbers(a: Number, b: Number) -> Option<Ordering> {
+    match (a, b) {
         (Number::Exact(x), Number::Exact(y)) => Some(x.cmp(&y)),
         (Number::Exact(x), Number::Inexact(y)) => compare_exact_inexact(x, y),
         (Number::Inexact(x), Number::Exact(y)) => {
             compare_exact_inexact(y, x).map(Ordering::reverse)
         }
         (Number::Inexact(x), Number::Inexact(y)) => x.partial_cmp(&y),
-    })
+    }
 }
 
 /// How the fixnum `x` orders against the flonum `y` by their exact values.
@@ -229,13 +234,7 @@ impl Relation {
     /// Whether `a` stands in this relation to `b`. Nothing stands in a
     /// relation to a NaN.
     fn holds(self, a: Value, b: Value) -> Result<bool, Error> {
-        Ok(compare(a, b)?.is_some_and(|ordering| match self {
-            Self::Equal => ordering.is_eq(),
-            Self::Less => ordering.is_lt(),
-            Self::Greater => ordering.is_gt(),
-            Self::LessOrEqual => ordering.is_le(),
-            Self::GreaterOrEqual => ordering.is_ge(),
-        }))
+        Ok(compare(a, b)?.is_some_and(|ordering| self.admits(ordering)))
     }
 }
 
@@ -258,7 +257,9 @@ impl NumericOp {
             Self::Add => base::sum(arguments),
             Self::Subtract => base::difference(arguments),
             Self::Multiply => base::product(arguments),
-            Self::Compare(relation) => base::chain(relation, arguments),
+            Self::Compare(relation) => {
+                relation.chain(arguments, number, |n| n, |&a, &b| compare_numbers(a, b))
+            }
         }
     }
 }

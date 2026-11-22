@@ -1,5 +1,6 @@
 //! Compiled code: what the compiler produces and the VM runs.
 
+use std::cmp::Ordering;
 use std::rc::Rc;
 
 use crate::error::Span;
@@ -29,7 +30,7 @@ impl Arity {
     }
 }
 
-/// A relation between two numbers that a numeric comparison tests.
+/// A relation between two ordered values that a comparison tests.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Relation {
     Equal,
@@ -37,6 +38,19 @@ pub(crate) enum Relation {
     Greater,
     LessOrEqual,
     GreaterOrEqual,
+}
+
+impl Relation {
+    /// Whether two values that compare as `ordering` stand in this relation.
+    pub(crate) fn admits(self, ordering: Ordering) -> bool {
+        match self {
+            Self::Equal => ordering.is_eq(),
+            Self::Less => ordering.is_lt(),
+            Self::Greater => ordering.is_gt(),
+            Self::LessOrEqual => ordering.is_le(),
+            Self::GreaterOrEqual => ordering.is_ge(),
+        }
+    }
 }
 
 /// An operation a call of its builtin with the op's operand count compiles
@@ -92,14 +106,22 @@ pub(crate) enum Protocol {
     /// on the stack, and the call of its first argument takes the place of
     /// its own.
     Apply,
-    /// A procedure that calls back for each element of its lists, which
-    /// runs in a frame of its own.
+    /// A procedure that calls back for each element of its lists or
+    /// strings, which runs in a frame of its own.
     Loop(Loop),
 }
 
-/// A builtin that walks its lists and calls a procedure for each element.
+/// A builtin that walks its lists or strings and calls a procedure for each
+/// element.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Loop {
+    List(ListLoop),
+    String(StringLoop),
+}
+
+/// A loop over lists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ListLoop {
     /// `map`: the list of what each call returns, in order.
     Map,
     /// `for-each`: the calls in order, for their effects.
@@ -110,6 +132,15 @@ pub(crate) enum Loop {
     /// `assoc` with a `compare` argument: the first entry whose car
     /// `compare` accepts.
     Assoc,
+}
+
+/// A loop over strings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum StringLoop {
+    /// `string-map`: the string of what each call returns, in order.
+    Map,
+    /// `string-for-each`: the calls in order, for their effects.
+    ForEach,
 }
 
 /// The compiled output of one top-level form. Nothing in a unit refers to

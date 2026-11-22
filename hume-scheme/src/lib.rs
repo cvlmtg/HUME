@@ -11,13 +11,14 @@
 
 mod booleans;
 mod builtin;
+mod case;
+mod chars;
 mod code;
 mod compiler;
 mod equivalence;
 mod error;
 mod features;
 mod flonum;
-mod fold;
 mod globals;
 mod heap;
 mod interpreter;
@@ -40,7 +41,7 @@ pub use code::Arity;
 pub use error::{Error, Location};
 pub use heap::{
     BytevectorHandle, ClosureHandle, Heap, IndexOutOfRange, NativeFn, NativeHandle, PairHandle,
-    Rooted, StringHandle, VectorHandle,
+    Rooted, StringChars, StringHandle, StringText, VectorHandle,
 };
 pub use interpreter::Interpreter;
 pub use printer::{PrintMode, print};

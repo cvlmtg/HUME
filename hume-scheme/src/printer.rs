@@ -205,7 +205,7 @@ fn leaf_text(heap: &Heap, symbols: &SymbolTable, leaf: Leaf, style: Style, out: 
                     if name.is_ascii() && matches!(classify_atom(name), Atom::Identifier) {
                         out.push_str(name);
                     } else {
-                        delimited(name, Delimiter::Bar, out);
+                        delimited(name.chars(), Delimiter::Bar, out);
                     }
                 }
             }
@@ -213,8 +213,8 @@ fn leaf_text(heap: &Heap, symbols: &SymbolTable, leaf: Leaf, style: Style, out: 
         Leaf::String(string) => {
             let text = heap.string(string);
             match style {
-                Style::Raw => out.push_str(text),
-                Style::Written => delimited(text, Delimiter::Quote, out),
+                Style::Raw => out.extend(text.chars()),
+                Style::Written => delimited(text.chars(), Delimiter::Quote, out),
             }
         }
         Leaf::Bytevector(bytevector) => {
@@ -277,13 +277,13 @@ enum Delimiter {
 /// backslash is `\\` in a string and `\x5c;` in a symbol, since §7.1.1's
 /// grammar has no `\\` in a symbol. A return is always escaped, since the
 /// reader reads a raw one in a string as a linefeed.
-fn delimited(text: &str, delimiter: Delimiter, out: &mut String) {
+fn delimited(text: impl Iterator<Item = char>, delimiter: Delimiter, out: &mut String) {
     let quote = match delimiter {
         Delimiter::Quote => '"',
         Delimiter::Bar => '|',
     };
     out.push(quote);
-    for c in text.chars() {
+    for c in text {
         if c == quote {
             out.push('\\');
             out.push(c);

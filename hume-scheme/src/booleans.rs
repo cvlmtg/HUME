@@ -1,6 +1,6 @@
 //! The boolean procedures of §6.3: `not`, `boolean?` and `boolean=?`.
 
-use crate::builtin::{Builtin, all_equal};
+use crate::builtin::{Builtin, pairwise};
 use crate::code::{Arity, InlineOp, UnaryOp};
 use crate::error::Error;
 use crate::heap::Heap;
@@ -20,7 +20,7 @@ fn is_boolean(_: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<
 }
 
 fn booleans_equal(_: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
-    all_equal(arguments, boolean)
+    pairwise(arguments, boolean, |b| b, |a, b| a == b)
 }
 
 /// The boolean procedures, each under its report name.

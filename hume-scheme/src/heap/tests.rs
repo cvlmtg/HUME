@@ -1,3 +1,5 @@
+use std::iter;
+
 use super::*;
 use crate::code::Instr;
 use crate::interpreter::Interpreter;
@@ -252,10 +254,12 @@ fn strings_and_bytevectors_read_back() {
     let wide = heap.alloc_string("aλb".to_owned());
     let bytes = heap.alloc_bytevector(vec![0, 255, 7]);
 
-    assert_eq!(heap.string(ascii), "abc");
-    assert_eq!(heap.string(wide), "aλb");
+    assert_eq!(heap.string(ascii).to_str(), "abc");
+    assert_eq!(heap.string(wide).to_str(), "aλb");
     assert!(heap.string_is_ascii(ascii));
     assert!(!heap.string_is_ascii(wide));
+    assert_eq!(heap.string(ascii).char_count(), 3);
+    assert_eq!(heap.string(wide).char_count(), 3);
     assert_eq!(heap.bytevector(bytes), [0, 255, 7]);
 }
 
@@ -276,7 +280,7 @@ fn collect_keeps_rooted_strings_and_bytevectors_and_sweeps_the_rest() {
     let census = heap.census();
     assert_eq!(census.strings.live, 1);
     assert_eq!(census.bytevectors.live, 1);
-    assert_eq!(heap.string(kept_string), "kept");
+    assert_eq!(heap.string(kept_string).to_str(), "kept");
     assert_eq!(heap.bytevector(kept_bytes), [1, 2, 3]);
 }
 
@@ -754,7 +758,7 @@ fn allocation_counts_slot_and_payload_bytes() {
     heap.alloc_pair(Value::Fixnum(1), Value::EmptyList);
     assert_eq!(added(&heap), mem::size_of::<Slot<PairSlot>>());
     heap.alloc_string("0123456789".to_owned());
-    assert_eq!(added(&heap), mem::size_of::<Slot<StringSlot>>() + 10);
+    assert_eq!(added(&heap), mem::size_of::<Slot<Text>>() + 10);
     fixnum_vector(&mut heap, &[1, 2, 3]);
     assert_eq!(added(&heap), mem::size_of::<Slot<Box<[Value]>>>() + 3 * 16);
     heap.alloc_bytevector(vec![1, 2, 3, 4]);
@@ -776,9 +780,138 @@ fn allocation_counts_slot_and_payload_bytes() {
     assert_eq!(heap.live_bytes, 0);
 }
 
+/// The width a string is stored at, by the read view's variant.
+fn width(heap: &Heap, string: StringHandle) -> &'static str {
+    match heap.string(string).0 {
+        Units::Ascii(_) => "ascii",
+        Units::Bmp(_) => "bmp",
+        Units::Wide(_) => "wide",
+    }
+}
+
+/// Asserts that `live_bytes` is the string's slot and its storage's
+/// capacity, and that the string reads as `text`.
+fn assert_string_exact(heap: &Heap, string: StringHandle, text: &str) {
+    assert_eq!(heap.string(string).to_str(), text);
+    assert_eq!(
+        heap.string(string).char_count(),
+        text.chars().count(),
+        "{text}"
+    );
+    assert_eq!(heap.string_is_ascii(string), text.is_ascii(), "{text}");
+    assert_eq!(
+        heap.live_bytes,
+        mem::size_of::<Slot<Text>>() + heap.strings.get(string.0).capacity_bytes(),
+        "{text}"
+    );
+}
+
+#[test]
+fn new_strings_start_at_the_narrowest_width() {
+    let mut heap = Heap::default();
+    for (text, expected) in [
+        ("", "ascii"),
+        ("abc", "ascii"),
+        ("a\u{7F}", "ascii"),
+        ("a\u{80}", "bmp"),
+        ("aλ€", "bmp"),
+        ("a\u{FFFF}", "bmp"),
+        ("a\u{10000}", "wide"),
+        ("λ\u{1F700}", "wide"),
+    ] {
+        let string = heap.alloc_string(text.to_owned());
+        assert_eq!(width(&heap, string), expected, "{text:?}");
+        assert_eq!(heap.string(string).to_str(), text);
+        let built = heap.alloc_text(Text::from_chars(text.chars()));
+        assert_eq!(width(&heap, built), expected, "{text:?} from characters");
+        assert_eq!(heap.string(built).to_str(), text);
+        let storage = heap.strings.get(built.0).capacity_bytes();
+        let unit = match expected {
+            "ascii" => 1,
+            "bmp" => 2,
+            _ => 4,
+        };
+        assert_eq!(
+            storage,
+            text.chars().count() * unit,
+            "{text:?} keeps no spare"
+        );
+    }
+}
+
+#[test]
+fn string_writes_keep_length_ascii_and_live_bytes_exact() {
+    let mut heap = Heap::default();
+    let string = heap.alloc_string("abc".to_owned());
+    assert_string_exact(&heap, string, "abc");
+
+    heap.string_write(string, 1, iter::once('λ'));
+    assert_string_exact(&heap, string, "aλc");
+    assert_eq!(width(&heap, string), "bmp");
+    heap.string_write(string, 1, iter::once('\u{1F700}'));
+    assert_string_exact(&heap, string, "a\u{1F700}c");
+    assert_eq!(width(&heap, string), "wide");
+    heap.string_write(string, 1, iter::once('a'));
+    assert_string_exact(&heap, string, "aac");
+    assert_eq!(width(&heap, string), "wide", "a string never narrows");
+    heap.string_write(string, 0, ['x', 'y', 'z'].into_iter());
+    assert_string_exact(&heap, string, "xyz");
+
+    for c in "λ€\u{1F700}d".chars() {
+        heap.string_push(string, c);
+    }
+    assert_string_exact(&heap, string, "xyzλ€\u{1F700}d");
+    heap.string_shrink(string);
+    assert_string_exact(&heap, string, "xyzλ€\u{1F700}d");
+    assert_eq!(heap.strings.get(string.0).capacity_bytes(), 7 * 4);
+
+    heap.collect([]);
+    assert_eq!(heap.live_bytes, 0);
+}
+
+#[test]
+fn string_push_widens_and_appends() {
+    let mut heap = Heap::default();
+    let string = heap.alloc_string(String::new());
+    for (c, expected_width, expected) in [
+        ('a', "ascii", "a"),
+        ('λ', "bmp", "aλ"),
+        ('b', "bmp", "aλb"),
+        ('\u{1F700}', "wide", "aλb\u{1F700}"),
+        ('c', "wide", "aλb\u{1F700}c"),
+    ] {
+        heap.string_push(string, c);
+        assert_eq!(width(&heap, string), expected_width, "{c:?}");
+        assert_string_exact(&heap, string, expected);
+    }
+}
+
+#[test]
+fn a_string_widens_once_per_width() {
+    let mut heap = Heap::default();
+    let n = 100;
+    let string = heap.alloc_string("a".repeat(n));
+    let widened = |heap: &mut Heap, at: usize, c: char| {
+        let before = heap.widen_steps.get();
+        heap.string_write(string, at, iter::once(c));
+        heap.widen_steps.get() - before
+    };
+    assert_eq!(widened(&mut heap, 0, 'b'), 0, "ASCII into ASCII");
+    assert_eq!(widened(&mut heap, 1, 'λ'), n, "ASCII to BMP");
+    assert_eq!(widened(&mut heap, 2, 'λ'), 0, "BMP into BMP");
+    assert_eq!(widened(&mut heap, 3, 'a'), 0, "ASCII into BMP");
+    assert_eq!(widened(&mut heap, 4, '\u{1F700}'), n, "BMP to wide");
+    assert_eq!(widened(&mut heap, 5, 'λ'), 0, "BMP into wide");
+    assert_eq!(widened(&mut heap, 1, 'a'), 0, "ASCII into wide");
+    let narrow = heap.alloc_string("a".repeat(n));
+    let before = heap.widen_steps.get();
+    heap.string_write(narrow, 0, iter::once('\u{1F700}'));
+    assert_eq!(heap.widen_steps.get() - before, n, "ASCII to wide at once");
+}
+
 /// Allocates a string whose slot and text together take `bytes`.
 fn string_of_bytes(heap: &mut Heap, bytes: usize) -> StringHandle {
-    heap.alloc_string(" ".repeat(bytes - mem::size_of::<Slot<StringSlot>>()))
+    heap.alloc_string(" ".repeat(bytes - mem::size_of::<Slot<Text>>()))
 }
 
 #[test]

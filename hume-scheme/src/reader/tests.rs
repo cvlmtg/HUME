@@ -67,7 +67,7 @@ fn mirror(heap: &Heap, symbols: &SymbolTable, value: Value) -> Tree {
         Value::Flonum(value) => Tree::Inexact(Bits(value)),
         Value::Bool(value) => Tree::Bool(value),
         Value::Char(value) => Tree::Char(value),
-        Value::String(string) => Tree::String(heap.string(string).to_owned()),
+        Value::String(string) => Tree::String(heap.string(string).to_str().into_owned()),
         Value::Bytevector(bytes) => Tree::Bytevector(heap.bytevector(bytes).to_vec()),
         Value::Symbol(symbol) => Tree::Symbol(symbols.name(symbol).to_owned()),
         Value::EmptyList => Tree::Nil,
@@ -852,7 +852,7 @@ fn labels_share_and_close_cycles() {
         panic!("the elements are not strings");
     };
     assert_eq!(first, second);
-    assert_eq!(heap.string(first), "s");
+    assert_eq!(heap.string(first).to_str(), "s");
 
     let (heap, _, _, list) = read_value("(#1=(x) #1#)");
     assert_eq!(as_pair(nth(&heap, list, 0)), as_pair(nth(&heap, list, 1)));

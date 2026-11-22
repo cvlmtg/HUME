@@ -27,7 +27,7 @@ pub enum Value {
     Symbol(Symbol),
     Pair(PairHandle),
     Vector(VectorHandle),
-    /// Text stored as UTF-8.
+    /// A sequence of characters, which the heap stores one unit each.
     String(StringHandle),
     /// A sequence of bytes.
     Bytevector(BytevectorHandle),
@@ -45,6 +45,20 @@ pub(crate) enum Procedure {
 }
 
 impl Value {
+    /// `count` as a Scheme integer.
+    pub(crate) fn count(count: usize) -> Self {
+        Value::Fixnum(i64::try_from(count).expect("a count fits an i64"))
+    }
+
+    /// The count [`Value::count`] made this value for. Panics on any other
+    /// value: only a saved count reaches here.
+    pub(crate) fn as_count(self) -> usize {
+        let Value::Fixnum(count) = self else {
+            unreachable!("a saved count is a fixnum");
+        };
+        usize::try_from(count).expect("a saved count is not negative")
+    }
+
     /// The procedure `self` is, or `None` when it is no procedure.
     pub(crate) fn procedure(self) -> Option<Procedure> {
         match self {

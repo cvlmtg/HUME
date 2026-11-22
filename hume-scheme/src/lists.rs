@@ -3,7 +3,9 @@
 //! name, and the walk along a list that every procedure following cdrs to
 //! an end it does not know takes.
 
-use crate::builtin::Builtin;
+use std::iter;
+
+use crate::builtin::{Builtin, index};
 use crate::code::{Arity, BinaryOp, InlineOp, UnaryOp};
 use crate::equivalence;
 use crate::error::Error;
@@ -103,17 +105,16 @@ impl Walk {
             Trail::Tortoise { tortoise, steps } => (Value::Pair(tortoise), steps),
             Trail::Circular => (Value::Bool(true), 0),
         };
-        let steps = i64::try_from(steps).expect("a walk takes fewer than 2^63 steps");
-        [self.rest, tortoise, Value::Fixnum(steps)]
+        [self.rest, tortoise, Value::count(steps)]
     }
 
     /// The walk that [`Walk::save`] gave these values for.
     pub(crate) fn restore([rest, tortoise, steps]: [Value; Self::SLOTS]) -> Self {
         let trail = match (tortoise, steps) {
             (Value::Bool(false), _) => Trail::Start,
-            (Value::Pair(tortoise), Value::Fixnum(steps)) => Trail::Tortoise {
+            (Value::Pair(tortoise), steps) => Trail::Tortoise {
                 tortoise,
-                steps: usize::try_from(steps).expect("a saved step count is not negative"),
+                steps: steps.as_count(),
             },
             (Value::Bool(true), _) => Trail::Circular,
             _ => unreachable!("a saved walk's values come from Walk::save"),
@@ -157,15 +158,6 @@ pub(crate) fn ended(list: Value, tail: Value) -> Result<(), Error> {
         Value::EmptyList => Ok(()),
         _ => Err(Error::not_a_list(list)),
     }
-}
-
-/// `value` as a count or an index, for an argument whose template is k.
-fn index(value: Value) -> Result<usize, Error> {
-    let k = match value {
-        Value::Fixnum(k) => usize::try_from(k).ok(),
-        _ => None,
-    };
-    k.ok_or_else(|| Error::not_an_exact_nonnegative_integer(value))
 }
 
 /// The entry of `alist` that its pair `pair` holds.
@@ -326,21 +318,21 @@ fn is_list(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<
     }
 }
 
+/// The proper list of `items`, in order.
+pub(crate) fn from_values(heap: &mut Heap, items: impl DoubleEndedIterator<Item = Value>) -> Value {
+    items.rev().fold(Value::EmptyList, |tail, item| {
+        Value::Pair(heap.alloc_pair(item, tail))
+    })
+}
+
 fn make_list(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
     let k = index(arguments[0])?;
     let fill = arguments.get(1).copied().unwrap_or(Value::Unspecified);
-    Ok((0..k).fold(Value::EmptyList, |tail, _| {
-        Value::Pair(heap.alloc_pair(fill, tail))
-    }))
+    Ok(from_values(heap, iter::repeat_n(fill, k)))
 }
 
 fn list(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
-    Ok(arguments
-        .iter()
-        .rev()
-        .fold(Value::EmptyList, |tail, &item| {
-            Value::Pair(heap.alloc_pair(item, tail))
-        }))
+    Ok(from_values(heap, arguments.iter().copied()))
 }
 
 fn length(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {

@@ -404,18 +404,6 @@ fn narrow_all(arguments: &[Value]) -> Result<(), Error> {
         .try_for_each(|&argument| number(argument).map(drop))
 }
 
-/// Whether every argument stands in `relation` to the one after it: the
-/// comparison procedures.
-pub(super) fn chain(relation: Relation, arguments: &[Value]) -> Result<Value, Error> {
-    narrow_all(arguments)?;
-    for pair in arguments.windows(2) {
-        if !relation.holds(pair[0], pair[1])? {
-            return Ok(Value::Bool(false));
-        }
-    }
-    Ok(Value::Bool(true))
-}
-
 /// The first argument that no other compares `wanted` against; `+nan.0`
 /// when any argument is a NaN, and inexact when any argument is.
 fn extreme(arguments: &[Value], wanted: Ordering) -> Result<Value, Error> {

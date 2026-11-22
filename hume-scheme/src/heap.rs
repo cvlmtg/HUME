@@ -16,8 +16,9 @@
 //! roots, so a collection it ran would free live values.
 //!
 //! The heap counts the bytes of its live objects: each one's slot plus the
-//! payload it owns, added when it is allocated and taken off when it is
-//! swept. [`Heap::needs_collection`] compares that count with a threshold
+//! payload it owns, added when it is allocated, moved by what a write grows
+//! or shrinks the payload, and taken off when it is swept.
+//! [`Heap::needs_collection`] compares that count with a threshold
 //! the last collection set from the bytes it kept, and the VM asks it at
 //! its safe points.
 //!
@@ -36,14 +37,15 @@
 //! The last clone of a holder to drop frees its entry, so the table grows
 //! only with the number of live holders.
 //!
-//! [`Heap::set_car`], [`Heap::set_cdr`], [`Heap::vector_set`] and
-//! [`Heap::set_box`] are the only writes to a live object, so a write
-//! barrier has one site per kind of write. None of them checks the
-//! immutable flag every slot carries, which [`Heap::freeze`] sets;
-//! [`Heap::check_writable`] does. A handle's number never leaves this
-//! module: public handles compare for identity and cannot be hashed,
-//! ordered or printed. Inside the crate, [`HeapRef`] is an object's hashable
-//! identity.
+//! [`Heap::set_car`], [`Heap::set_cdr`], [`Heap::vector_set`],
+//! [`Heap::set_box`], [`Heap::string_write`] and [`Heap::string_push`] are
+//! the only writes to a live object's contents, so a write barrier has one
+//! site per kind of write. [`Heap::string_shrink`] changes only a string's
+//! spare capacity. None of them checks the immutable flag every slot carries, which
+//! [`Heap::freeze`] sets; [`Heap::check_writable`] does. A handle's number
+//! never leaves this module: public handles compare for identity and cannot
+//! be hashed, ordered or printed. Inside the crate, [`HeapRef`] is an
+//! object's hashable identity.
 //!
 //! A free slot holds no object, so it owns nothing. Every slot holds a
 //! generation, which allocating into the slot advances. A handle carries the
@@ -64,6 +66,13 @@ use crate::error::Error;
 use crate::owner::Owner;
 use crate::symbol::{Symbol, SymbolTable};
 use crate::value::Value;
+
+mod text;
+
+pub(crate) use text::Text;
+#[cfg(test)]
+pub(crate) use text::Units;
+pub use text::{StringChars, StringText};
 
 /// An arena slot, the heap that holds it, and the generation its object was
 /// allocated in.
@@ -152,12 +161,6 @@ struct RootTable {
 struct PairSlot {
     car: Value,
     cdr: Value,
-}
-
-struct StringSlot {
-    text: Box<str>,
-    /// Whether every character of `text` is ASCII.
-    ascii: bool,
 }
 
 /// The code of a native procedure. It is given the heap and the symbol
@@ -329,9 +332,9 @@ impl Object for Box<[Value]> {
     }
 }
 
-impl Object for StringSlot {
+impl Object for Text {
     fn payload_bytes(&self) -> usize {
-        self.text.len()
+        self.capacity_bytes()
     }
 }
 
@@ -408,11 +411,6 @@ impl<T> Arena<T> {
         &self.live(slot).object
     }
 
-    /// The object `slot` names, to change. Panics as `live` does.
-    fn get_mut(&mut self, slot: SlotRef) -> &mut T {
-        &mut self.live_mut(slot).object
-    }
-
     /// Marks the object of `slot` immutable and returns it the first time.
     /// Panics as `live` does.
     fn freeze(&mut self, slot: SlotRef) -> Option<&T> {
@@ -442,6 +440,23 @@ fn swept() -> ! {
 }
 
 impl<T: Object> Arena<T> {
+    /// Runs `change` on the object `slot` names and moves `live_bytes` by
+    /// what it grew or shrank the object's payload. The only mutable access
+    /// to an arena's objects, so `live_bytes` stays the sum of the occupied
+    /// slots' bytes. Panics as `live` does.
+    fn change<R>(
+        &mut self,
+        slot: SlotRef,
+        live_bytes: &mut usize,
+        change: impl FnOnce(&mut T) -> R,
+    ) -> R {
+        let object = &mut self.live_mut(slot).object;
+        let before = object.payload_bytes();
+        let result = change(object);
+        *live_bytes = *live_bytes - before + object.payload_bytes();
+        result
+    }
+
     /// Stores `object` and adds its bytes to `live_bytes`.
     fn alloc(&mut self, live_bytes: &mut usize, object: T) -> SlotRef {
         *live_bytes += object.bytes();
@@ -507,13 +522,15 @@ const COLLECTION_FLOOR: usize = 4 << 20;
 pub struct Heap {
     pairs: Arena<PairSlot>,
     vectors: Arena<Box<[Value]>>,
-    strings: Arena<StringSlot>,
+    strings: Arena<Text>,
     bytevectors: Arena<Box<[u8]>>,
     natives: Arena<NativeSlot>,
     closures: Arena<ClosureSlot>,
     boxes: Arena<Option<Value>>,
     roots: Rc<RefCell<RootTable>>,
-    /// The bytes of every occupied slot, with the payloads they own.
+    /// The bytes of every occupied slot, with the payloads they own. Every
+    /// write goes through [`Arena::change`], so this is the sum of the
+    /// occupied slots' [`Object::bytes`].
     live_bytes: usize,
     /// The live bytes at which [`Heap::needs_collection`] turns true.
     threshold: usize,
@@ -523,6 +540,9 @@ pub struct Heap {
     /// How many pairs list walks stepped over.
     #[cfg(test)]
     pub(crate) walk_steps: std::cell::Cell<usize>,
+    /// How many characters widening a string converted.
+    #[cfg(test)]
+    pub(crate) widen_steps: std::cell::Cell<usize>,
     /// How many pairs of values `equal?` compared.
     #[cfg(test)]
     pub(crate) equal_steps: std::cell::Cell<usize>,
@@ -559,6 +579,8 @@ impl Default for Heap {
             #[cfg(test)]
             walk_steps: std::cell::Cell::new(0),
             #[cfg(test)]
+            widen_steps: std::cell::Cell::new(0),
+            #[cfg(test)]
             equal_steps: std::cell::Cell::new(0),
             #[cfg(test)]
             freeze_steps: 0,
@@ -590,12 +612,14 @@ impl Heap {
 
     /// Replaces the car of `pair`, whether or not it is immutable.
     pub fn set_car(&mut self, pair: PairHandle, value: Value) {
-        self.pairs.get_mut(pair.0).car = value;
+        self.pairs
+            .change(pair.0, &mut self.live_bytes, |pair| pair.car = value);
     }
 
     /// Replaces the cdr of `pair`, whether or not it is immutable.
     pub fn set_cdr(&mut self, pair: PairHandle, value: Value) {
-        self.pairs.get_mut(pair.0).cdr = value;
+        self.pairs
+            .change(pair.0, &mut self.live_bytes, |pair| pair.cdr = value);
     }
 
     /// Whether `object` is a literal constant, which [`Heap::freeze`]
@@ -676,32 +700,72 @@ impl Heap {
         index: usize,
         value: Value,
     ) -> Result<(), IndexOutOfRange> {
-        *self
-            .vectors
-            .get_mut(vector.0)
-            .get_mut(index)
-            .ok_or(IndexOutOfRange)? = value;
-        Ok(())
+        self.vectors
+            .change(vector.0, &mut self.live_bytes, |elements| {
+                *elements.get_mut(index).ok_or(IndexOutOfRange)? = value;
+                Ok(())
+            })
     }
 
     pub fn alloc_string(&mut self, text: String) -> StringHandle {
-        let ascii = text.is_ascii();
-        StringHandle(self.strings.alloc(
-            &mut self.live_bytes,
-            StringSlot {
-                text: text.into_boxed_str(),
-                ascii,
-            },
-        ))
+        self.alloc_text(Text::new(text))
     }
 
-    pub fn string(&self, string: StringHandle) -> &str {
-        &self.strings.get(string.0).text
+    /// Allocates a string of `text`.
+    pub(crate) fn alloc_text(&mut self, text: Text) -> StringHandle {
+        StringHandle(self.strings.alloc(&mut self.live_bytes, text))
+    }
+
+    pub fn string(&self, string: StringHandle) -> StringText<'_> {
+        self.strings.get(string.0).view()
     }
 
     /// Whether every character of the string is ASCII.
     pub fn string_is_ascii(&self, string: StringHandle) -> bool {
-        self.strings.get(string.0).ascii
+        self.string(string).is_ascii()
+    }
+
+    /// Replaces the characters of the string from `at` with those of
+    /// `with`, whether or not the string is immutable, widening it first
+    /// when `with` holds a character wider than it. Panics when `with` runs
+    /// past the string's end.
+    pub(crate) fn string_write(
+        &mut self,
+        string: StringHandle,
+        at: usize,
+        with: impl ExactSizeIterator<Item = char> + Clone,
+    ) {
+        self.strings.change(string.0, &mut self.live_bytes, |text| {
+            text.write(
+                at,
+                with,
+                #[cfg(test)]
+                &self.widen_steps,
+            );
+        });
+    }
+
+    /// Appends `c` to the string, widening it first when `c` is wider.
+    pub(crate) fn string_push(&mut self, string: StringHandle, c: char) {
+        self.strings.change(string.0, &mut self.live_bytes, |text| {
+            text.push(
+                c,
+                #[cfg(test)]
+                &self.widen_steps,
+            );
+        });
+    }
+
+    /// The bytes of the string's storage beyond its characters.
+    #[cfg(test)]
+    pub(crate) fn string_spare_bytes(&self, string: StringHandle) -> usize {
+        self.strings.get(string.0).spare_bytes()
+    }
+
+    /// Drops the string's spare capacity.
+    pub(crate) fn string_shrink(&mut self, string: StringHandle) {
+        self.strings
+            .change(string.0, &mut self.live_bytes, Text::shrink);
     }
 
     pub fn alloc_bytevector(&mut self, bytes: Vec<u8>) -> BytevectorHandle {
@@ -800,7 +864,8 @@ impl Heap {
     }
 
     pub(crate) fn set_box(&mut self, cell: BoxHandle, value: Value) {
-        *self.boxes.get_mut(cell.0) = Some(value);
+        self.boxes
+            .change(cell.0, &mut self.live_bytes, |slot| *slot = Some(value));
     }
 
     /// Roots `value` until the last clone of the returned holder drops.

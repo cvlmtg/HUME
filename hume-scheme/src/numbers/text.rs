@@ -61,7 +61,7 @@ pub(super) fn string_to_number(
 ) -> Result<Value, Error> {
     let string = strings::string(arguments[0])?;
     let radix = radix(arguments.get(1).copied())?;
-    Ok(match read_number(heap.string(string), radix) {
+    Ok(match read_number(&heap.string(string).to_str(), radix) {
         Some(Ok(number)) => number,
         None | Some(Err(_)) => Value::Bool(false),
     })

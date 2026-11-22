@@ -204,6 +204,16 @@ impl Error {
         Self::new("not a rational number", [value])
     }
 
+    pub(crate) fn not_a_character(value: Value) -> Self {
+        Self::new("not a character", [value])
+    }
+
+    /// `value` was given where a Unicode scalar value is due: an exact
+    /// integer in 0..=#xD7FF or #xE000..=#x10FFFF.
+    pub(crate) fn not_a_scalar_value(value: Value) -> Self {
+        Self::new("not a Unicode scalar value", [value])
+    }
+
     pub(crate) fn not_a_string(value: Value) -> Self {
         Self::new("not a string", [value])
     }
@@ -251,18 +261,24 @@ impl Error {
 
     /// `procedure` was called with `count` arguments it does not accept.
     pub(crate) fn wrong_number_of_arguments(procedure: Value, count: usize) -> Self {
-        Self::new("wrong number of arguments", [procedure, fixnum(count)])
+        Self::new(
+            "wrong number of arguments",
+            [procedure, Value::count(count)],
+        )
     }
 
     /// No clause of the `case-lambda` `procedure` accepts `count`
     /// arguments.
     pub(crate) fn no_matching_clause(procedure: Value, count: usize) -> Self {
-        Self::new("no matching case-lambda clause", [procedure, fixnum(count)])
+        Self::new(
+            "no matching case-lambda clause",
+            [procedure, Value::count(count)],
+        )
     }
 
     /// A call would make more than `limit` frames active.
     pub(crate) fn recursion_limit_exceeded(limit: usize) -> Self {
-        Self::new("recursion limit exceeded", [fixnum(limit)])
+        Self::new("recursion limit exceeded", [Value::count(limit)])
     }
 
     /// This error, which has no backtrace yet, with `backtrace`.
@@ -271,9 +287,4 @@ impl Error {
         self.backtrace = backtrace;
         self
     }
-}
-
-/// `count` as a Scheme integer.
-fn fixnum(count: usize) -> Value {
-    Value::Fixnum(i64::try_from(count).expect("a count fits an i64"))
 }

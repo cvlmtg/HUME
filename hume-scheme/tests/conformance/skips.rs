@@ -388,18 +388,8 @@ pub const SKIPS: &[Skip] = &[
         reason: "needs step 9: make-vector",
     },
     Skip {
-        section: "6.5",
-        form: "(test #t (string=? \"K. Harper, M.D.\" (symbol->string (string->symbol \"K. Harper, M.D.\"))))",
-        reason: "needs step 8: string=?",
-    },
-    Skip {
         section: "6.4",
         form: "(let* ((x (list (quote a) (quote b) (quote c))) (y x)) (test (quote (a b c)) (values y)) (test #t (list? y)) (set-cdr! x 4) (test (quote (a . 4)) (values x)) (test #t (eqv? x y)) (test #f (list? y)) (set-cdr! x x) (test #f (list? x)))",
         reason: "needs step 10: values",
-    },
-    Skip {
-        section: "6.4",
-        form: "(test (quote (\"b\" \"c\")) (member \"B\" (quote (\"a\" \"b\" \"c\")) string-ci=?))",
-        reason: "needs step 8: string-ci=?",
     },
 ];
