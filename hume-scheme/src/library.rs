@@ -1,0 +1,372 @@
+//! Libraries: what each importable library exports, and which library a
+//! library name names.
+//!
+//! A standard library exports bindings of the standard environment, so a
+//! standard identifier has one binding whichever standard library it is
+//! imported from. Any other library comes from the embedder's resolver,
+//! as the source of a `define-library`. A library is instantiated on its
+//! first import, and every later import of it uses that one instance: a
+//! library from a source enters the libraries once its loading completes,
+//! so a loading that fails leaves nothing behind, and the next import
+//! loads it afresh.
+
+mod import;
+mod standard;
+
+#[cfg(test)]
+use std::cell::Cell;
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use rustc_hash::{FxHashMap, FxHashSet};
+
+use crate::compiler::Export;
+use crate::error::Error;
+use crate::heap::{EnvironmentHandle, Heap, Rooted};
+use crate::lists::{Step, Walk};
+use crate::symbol::{Symbol, SymbolTable};
+use crate::value::Value;
+pub(crate) use import::{ImportSet, import_declaration};
+use standard::StandardLibrary;
+
+/// One member of a library name. R7RS §5.6.1: "⟨library name⟩ is a list
+/// whose members are identifiers and exact non-negative integers."
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum LibraryNamePart {
+    /// An identifier, by its name.
+    Identifier(Box<str>),
+    Integer(u64),
+}
+
+/// A library name: its members, and the datum it was read from. Two names
+/// are the same when their members are.
+pub(crate) struct LibraryName {
+    parts: Box<[LibraryNamePart]>,
+    datum: Value,
+}
+
+impl LibraryName {
+    /// The library name `datum` stands for, `None` when it is no non-empty
+    /// proper list of symbols and exact non-negative integers.
+    pub(crate) fn parse(heap: &Heap, symbols: &SymbolTable, datum: Value) -> Option<Self> {
+        let mut walk = Walk::new(datum);
+        let mut parts = Vec::new();
+        loop {
+            match walk.next(heap) {
+                Step::Pair(pair) => parts.push(match heap.car(pair) {
+                    Value::Symbol(name) => LibraryNamePart::Identifier(symbols.name(name).into()),
+                    Value::Fixnum(integer) => {
+                        LibraryNamePart::Integer(u64::try_from(integer).ok()?)
+                    }
+                    _ => return None,
+                }),
+                Step::End(Value::EmptyList) if !parts.is_empty() => break,
+                Step::End(_) | Step::Again(_) => return None,
+            }
+        }
+        Some(Self {
+            parts: parts.into(),
+            datum,
+        })
+    }
+
+    /// The datum the name was read from.
+    pub(crate) fn datum(&self) -> Value {
+        self.datum
+    }
+}
+
+impl PartialEq for LibraryName {
+    fn eq(&self, other: &Self) -> bool {
+        self.parts == other.parts
+    }
+}
+
+/// What a library exports, by the name each export is imported under
+/// when no import set renames it.
+pub(crate) struct Library {
+    exports: FxHashMap<Symbol, Export>,
+    /// A library from a source keeps its environment alive, where the
+    /// macros it exports find what their templates insert.
+    _environment: Option<Rooted>,
+    /// How many exports import sets looked up or enumerated.
+    #[cfg(test)]
+    pub(crate) reads: Cell<usize>,
+    /// How many times a name passed through a modifier of an import set of
+    /// the library.
+    #[cfg(test)]
+    pub(crate) steps: Cell<usize>,
+}
+
+/// What the standard library `table` describes exports: what its names
+/// mean in the environment `standard`. Panics for a name the standard
+/// environment does not bind.
+fn standard_exports<'a>(
+    table: &'a StandardLibrary,
+    heap: &'a Heap,
+    symbols: &'a mut SymbolTable,
+    standard: EnvironmentHandle,
+) -> impl Iterator<Item = (Symbol, Export)> + 'a {
+    let environment = heap.environment(standard);
+    table.exports.iter().map(move |&spelled| {
+        let name = symbols.intern(spelled);
+        let export = environment
+            .export(name, heap.locations())
+            .unwrap_or_else(|| panic!("the standard environment binds {spelled}"));
+        (name, export)
+    })
+}
+
+impl Library {
+    /// The standard library `table` describes, read from the environment
+    /// `standard`.
+    fn standard(
+        table: &StandardLibrary,
+        heap: &Heap,
+        symbols: &mut SymbolTable,
+        standard: EnvironmentHandle,
+    ) -> Self {
+        Self::new(
+            standard_exports(table, heap, symbols, standard).collect(),
+            None,
+        )
+    }
+
+    /// A library from a source, which exports `exports` from its
+    /// environment, which `environment` roots.
+    pub(crate) fn from_source(exports: FxHashMap<Symbol, Export>, environment: Rooted) -> Self {
+        Self::new(exports, Some(environment))
+    }
+
+    fn new(exports: FxHashMap<Symbol, Export>, environment: Option<Rooted>) -> Self {
+        Self {
+            exports,
+            _environment: environment,
+            #[cfg(test)]
+            reads: Cell::new(0),
+            #[cfg(test)]
+            steps: Cell::new(0),
+        }
+    }
+
+    /// The environment of a library from a source, for a test.
+    #[cfg(test)]
+    pub(crate) fn environment(&self) -> Option<&Rooted> {
+        self._environment.as_ref()
+    }
+
+    /// Each name the library exports, for a test that lists some.
+    #[cfg(test)]
+    pub(crate) fn names(&self) -> impl Iterator<Item = Symbol> + '_ {
+        self.exports.keys().copied()
+    }
+
+    /// What the library exports as `name`, if it exports it.
+    pub(crate) fn export(&self, name: Symbol) -> Option<&Export> {
+        #[cfg(test)]
+        self.reads.set(self.reads.get() + 1);
+        self.exports.get(&name)
+    }
+
+    /// Each name the library exports, with what it exports under it.
+    pub(crate) fn exports(&self) -> impl Iterator<Item = (Symbol, &Export)> {
+        self.exports.iter().map(|(&name, export)| {
+            #[cfg(test)]
+            self.reads.set(self.reads.get() + 1);
+            (name, export)
+        })
+    }
+}
+
+/// What `(scheme r5rs)` exports, read from the environment `standard`:
+/// what the report environments bind.
+pub(crate) fn r5rs_exports(
+    heap: &Heap,
+    symbols: &mut SymbolTable,
+    standard: EnvironmentHandle,
+) -> Vec<(Symbol, Export)> {
+    let table = standard::find(&[LibraryNamePart::Identifier("r5rs".into())])
+        .expect("the standard libraries include (scheme r5rs)");
+    standard_exports(table, heap, symbols, standard).collect()
+}
+
+/// What a library name names, the one place the order of the cases is
+/// written.
+enum Class {
+    /// A library already instantiated.
+    Loaded,
+    /// A standard library this crate provides.
+    Standard(&'static StandardLibrary),
+    /// A library whose loading is in progress.
+    Loading,
+    /// A library the resolver supplies: the name of its source, and the
+    /// source's text.
+    Source { source: String, text: String },
+    /// No library: a name whose first member is `scheme` that no standard
+    /// library has, or a name the resolver does not supply, with its
+    /// reason, or any other name when no resolver is set.
+    Unknown(Option<String>),
+}
+
+/// What [`Libraries::find`] finds for a library name.
+pub(crate) enum Found<'a> {
+    Library(&'a Library),
+    /// The source of a library to load: its name, and its text.
+    Source {
+        source: String,
+        text: String,
+    },
+}
+
+/// The names of the libraries whose loading is in progress.
+type Names = Rc<RefCell<FxHashSet<Box<[LibraryNamePart]>>>>;
+
+/// A library whose loading is in progress: its name stays among those of
+/// the libraries being loaded until this drops, however the loading ends.
+pub(crate) struct Loading {
+    names: Names,
+    name: Box<[LibraryNamePart]>,
+}
+
+impl Drop for Loading {
+    fn drop(&mut self) {
+        self.names.borrow_mut().remove(&self.name);
+    }
+}
+
+/// How the embedder supplies a library: given the library's name, the name
+/// that identifies its source, with the source's text, or the reason it
+/// cannot.
+pub(crate) type LibraryResolver = dyn Fn(&[LibraryNamePart]) -> Result<(String, String), String>;
+
+/// The libraries an interpreter imports from.
+#[derive(Default)]
+pub(crate) struct Libraries {
+    loaded: FxHashMap<Box<[LibraryNamePart]>, Library>,
+    /// The source the resolver supplied for each library a `library`
+    /// feature requirement asked for, which the next import of its name
+    /// loads from in place of asking the resolver again.
+    fetched: FxHashMap<Box<[LibraryNamePart]>, (String, String)>,
+    /// The names of the libraries being loaded: an import of one of them
+    /// while it loads is a library that imports itself.
+    loading: Names,
+    /// Supplies the source of a library that is neither loaded nor a
+    /// standard library.
+    pub(crate) resolver: Option<Box<LibraryResolver>>,
+    /// How many libraries entered `loaded`.
+    #[cfg(test)]
+    pub(crate) loads: usize,
+}
+
+impl Libraries {
+    /// What `name` names. The source of a library to load is taken from
+    /// those fetched before it asks the resolver.
+    fn classify(&mut self, name: &LibraryName) -> Class {
+        if self.loaded.contains_key(&name.parts) {
+            return Class::Loaded;
+        }
+        match &*name.parts {
+            [LibraryNamePart::Identifier(scheme), rest @ ..] if &**scheme == "scheme" => {
+                return match standard::find(rest) {
+                    Some(table) => Class::Standard(table),
+                    None => Class::Unknown(None),
+                };
+            }
+            _ => {}
+        }
+        if self.loading.borrow().contains(&name.parts) {
+            return Class::Loading;
+        }
+        if let Some((source, text)) = self.fetched.remove(&name.parts) {
+            return Class::Source { source, text };
+        }
+        match self
+            .resolver
+            .as_deref()
+            .map(|resolver| resolver(&name.parts))
+        {
+            Some(Ok((source, text))) => Class::Source { source, text },
+            Some(Err(reason)) => Class::Unknown(Some(reason)),
+            None => Class::Unknown(None),
+        }
+    }
+
+    /// The library `name` names, a standard one instantiated on its first
+    /// use from the bindings of the environment `standard`, or the source of
+    /// one to load. A name that names no library is `unknown library`, with
+    /// the resolver's reason when it gave one, and a library being loaded
+    /// imports itself.
+    pub(crate) fn find(
+        &mut self,
+        heap: &mut Heap,
+        symbols: &mut SymbolTable,
+        standard: EnvironmentHandle,
+        name: &LibraryName,
+    ) -> Result<Found<'_>, Error> {
+        match self.classify(name) {
+            Class::Loaded => Ok(Found::Library(&self.loaded[&name.parts])),
+            Class::Standard(table) => {
+                let library = Library::standard(table, heap, symbols, standard);
+                #[cfg(test)]
+                {
+                    self.loads += 1;
+                }
+                Ok(Found::Library(
+                    self.loaded.entry(name.parts.clone()).or_insert(library),
+                ))
+            }
+            Class::Loading => Err(Error::library_imports_itself(name.datum)),
+            Class::Source { source, text } => Ok(Found::Source { source, text }),
+            Class::Unknown(reason) => {
+                let reason = reason.map(|reason| Value::String(heap.alloc_string(reason)));
+                Err(Error::unknown_library(name.datum, reason))
+            }
+        }
+    }
+
+    /// Marks the library `name` as being loaded until the returned value
+    /// drops.
+    pub(crate) fn start_loading(&self, name: &LibraryName) -> Loading {
+        let inserted = self.loading.borrow_mut().insert(name.parts.clone());
+        debug_assert!(inserted, "a library being loaded is never found to load");
+        Loading {
+            names: Rc::clone(&self.loading),
+            name: name.parts.clone(),
+        }
+    }
+
+    /// Enters `library`, whose loading `loading` is, among the libraries,
+    /// so every later import of its name finds it.
+    pub(crate) fn register(&mut self, loading: &Loading, library: Library) {
+        self.loaded.insert(loading.name.clone(), library);
+        #[cfg(test)]
+        {
+            self.loads += 1;
+        }
+    }
+
+    /// The library `parts` names, if it is loaded, for a test that reads its
+    /// counters.
+    #[cfg(test)]
+    pub(crate) fn loaded(&self, parts: &[LibraryNamePart]) -> Option<&Library> {
+        self.loaded.get(parts)
+    }
+
+    /// Whether `name` names a library, which a `library` feature
+    /// requirement asks. It loads none, and asks the resolver for a name
+    /// that is neither loaded, nor being loaded, nor a standard name, nor
+    /// fetched already; the source it is given is kept for the next import.
+    pub(crate) fn provides(&mut self, name: &LibraryName) -> bool {
+        match self.classify(name) {
+            Class::Source { source, text } => {
+                self.fetched.insert(name.parts.clone(), (source, text));
+                true
+            }
+            Class::Loaded | Class::Standard(_) | Class::Loading => true,
+            Class::Unknown(_) => false,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

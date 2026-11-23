@@ -14,28 +14,36 @@
 //!
 //! One lookup, [`Expander::denote`], decides what an identifier denotes,
 //! whether it heads a list or stands as an expression: the variable or the
-//! macro of the innermost open scope that binds it, else what its name
-//! means at the top level: a macro, a core form or a global. A list headed
-//! by a core form's keyword is that core form, one headed by a macro's
-//! keyword is a use of that macro, and every other list is an application.
-//! A derived form, such as `let` or `and`, rewrites to the form it stands
-//! for, and a macro use to its expansion, which is expanded in its place
-//! with the keyword still open. Each form's syntax is the report's, quoted
-//! where it is checked; a form that breaks it is `malformed` with the form
-//! as irritant. A syntax error about a form a rewrite built names the form
-//! the user wrote it from.
+//! macro of the innermost open scope that binds it, else its binding in the
+//! environment the form is expanded in: a variable, a macro, a core form or
+//! auxiliary syntax, or none. A list headed by a core form's keyword is
+//! that core form, one headed by a macro's keyword is a use of that macro,
+//! and every other list is an application, so a core form is recognized
+//! only where its name is bound to it. A derived form, such as `let` or
+//! `and`, rewrites to the form it stands for, and a macro use to its
+//! expansion, which is expanded in its place with the keyword still open.
+//! Each form's syntax is the report's, quoted where it is checked; a form
+//! that breaks it is `malformed` with the form as irritant. A syntax error
+//! about a form a rewrite built names the form the user wrote it from.
 //!
 //! An identifier an expansion inserted means what its name meant where the
-//! macro was specified. One that a top-level definition binds is bound
-//! where only that expansion's identifiers reach it, unless it names a
-//! top-level variable there, which the definition then assigns.
+//! macro was specified: among the scopes open there, then in the
+//! environment of the form that specified it. One a derived form's rewrite
+//! inserts means what its name means in the standard environment, whatever
+//! the form's own environment binds it to. One that a top-level definition
+//! binds is bound where only that expansion's identifiers reach it, unless
+//! it names a variable of the form's environment that is bound or that an
+//! earlier part of the form defines, which the definition then assigns. Two
+//! identifiers match, as §4.3.2 matches a literal and as the expander
+//! matches auxiliary syntax, when they have the same binding, or the same
+//! name and neither has one.
 //!
 //! A keyword is not a variable (§3.1), so a reference to one or a `set!` of
 //! one is an error. A top-level `define` or `define-values` of a keyword
 //! binds it to a new location, as §5.3.1 has it: the rest of the form sees
 //! a variable once the definition is expanded, and later forms see one once
-//! it has run and bound the global. §5.4 makes it an error for a definition
-//! to define an identifier its own meaning depends on, such as
+//! it has run and filled the location. §5.4 makes it an error for a
+//! definition to define an identifier its own meaning depends on, such as
 //! `(define define 3)`.
 //!
 //! A body's leading definitions are variables of its scope, in frame slots
@@ -95,32 +103,37 @@
 
 mod core;
 mod derived;
+mod environment;
 mod include;
+mod open_files;
 mod stx;
 mod syntax_rules;
 
 use std::collections::VecDeque;
 use std::collections::hash_map::Entry;
 use std::iter;
-use std::ops::ControlFlow;
 use std::rc::Rc;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use self::core::Core;
+use self::core::{AUXILIARY, Core};
+use self::environment::{Bound, Meaning, Refusal};
 use self::include::SourceRead;
+use self::open_files::{FileId, OpenFiles};
 use crate::code::{Arity, FormalsShape};
 use crate::error::{Error, Location, Span};
-use crate::globals::{GlobalSlot, Globals, TopBinding};
-use crate::heap::{Heap, HeapRef, PairHandle, StringHandle};
-use crate::reader::SpanTable;
+use crate::globals::GlobalSlot;
+use crate::heap::{EnvironmentHandle, Heap, HeapRef, PairHandle, StringHandle};
 use crate::symbol::{Symbol, SymbolTable};
+use crate::toplevel::TopLevel;
 use crate::value::Value;
+pub(crate) use environment::{Environment, Export};
+pub(crate) use include::select_declarations;
 pub(crate) use stx::Identifier;
-use stx::{Alias, AliasScope, Element, Stx};
+use stx::{AliasScope, Element, Stx};
 pub(crate) use syntax_rules::Macro;
 
-use super::{IncludeResolver, index};
+use super::{Origin, index};
 
 /// A node of an [`Ast`], by its index.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -293,52 +306,53 @@ pub(crate) enum VarRef {
 /// The name a syntax error gives an application.
 const APPLICATION: &str = "application";
 
-/// What the name `name` denotes past every local binding: the core form
-/// whose keyword it is, else the top-level variable of that name.
-fn primitive(name: Symbol) -> Denotation {
-    Core::of(name).map_or(Denotation::Global(name), Denotation::Core)
+/// Where an identifier is looked up: among the first `visible` open
+/// scopes, then in `environment`.
+#[derive(Clone, Copy)]
+pub(super) struct Sight {
+    pub(super) visible: usize,
+    pub(super) environment: EnvironmentHandle,
 }
 
-/// Where [`Expander::denote`] goes past the inserted identifier `alias`: on
-/// to its name, among the scopes open where it was inserted, or, for a
-/// primitive one, to what its name denotes past every local binding.
-fn past(alias: &Alias) -> ControlFlow<Denotation, (&Identifier, usize)> {
-    match alias.scope {
-        AliasScope::Lexical(scopes) => ControlFlow::Continue((alias.name(), scopes)),
-        AliasScope::Primitive => ControlFlow::Break(primitive(alias.name().plain())),
-    }
-}
-
-/// The inserted identifiers [`Expander::denote`] passes through from
-/// `identifier` to reach a top-level meaning, in order, up to the first one
-/// a top-level definition bound.
-fn hidden_chain<'i>(
-    globals: &'i Globals,
+/// One identifier on the walk from an identifier to the name it was
+/// inserted for, with where its lookup is.
+#[derive(Clone, Copy)]
+struct Link<'i> {
     identifier: &'i Identifier,
-) -> impl Iterator<Item = &'i Identifier> {
-    iter::successors(Some(identifier), |&link| match link {
-        Identifier::Alias(alias) if globals.hidden(link).is_none() => match past(alias) {
-            ControlFlow::Continue((name, _)) => Some(name),
-            ControlFlow::Break(_) => None,
-        },
-        Identifier::Alias(_) | Identifier::Symbol(_) => None,
-    })
-    .take_while(|link| matches!(link, Identifier::Alias(_)))
+    sight: Sight,
 }
 
-/// Expands `datum`, a top-level form read from the source named `source`
-/// with the spans in `spans`, whose symbols `symbols` names, and which
-/// `resolver` finds the files of an `include` for.
+/// The walk from `identifier`, looked up in `sight`, through each
+/// identifier an insertion was named by, each looked up where its
+/// insertion was specified. It ends at a symbol or at an identifier a
+/// rewrite inserted, whose name means what it does in the standard
+/// environment. Each link strips one insertion, so the walk ends.
+fn links(identifier: &Identifier, sight: Sight) -> impl Iterator<Item = Link<'_>> {
+    let first = Link { identifier, sight };
+    iter::successors(Some(first), |link| match link.identifier {
+        Identifier::Alias(alias) => match alias.scope {
+            AliasScope::Lexical(sight) => Some(Link {
+                identifier: alias.name(),
+                sight,
+            }),
+            AliasScope::Primitive => None,
+        },
+        Identifier::Symbol(_) => None,
+    })
+}
+
+/// Expands `datum`, a top-level form of `origin`, whose symbols `symbols`
+/// names, resolving its top-level names in `environment` and finding the
+/// files of an `include` in `top`.
 pub(crate) fn expand(
     heap: &mut Heap,
     datum: Value,
-    spans: &SpanTable,
-    source: &Rc<str>,
-    globals: &mut Globals,
+    origin: Origin,
+    top: &mut TopLevel,
+    environment: EnvironmentHandle,
     symbols: &mut SymbolTable,
-    resolver: Option<&IncludeResolver>,
 ) -> Result<Ast, Error> {
-    Expander::new(heap, spans, source, globals, symbols, resolver).run(Stx::of(datum))
+    Expander::new(heap, origin, top, environment, symbols).run(Stx::of(datum))
 }
 
 enum Task {
@@ -395,24 +409,33 @@ enum Task {
 }
 
 /// What an identifier denotes where it occurs. Two identifiers with equal
-/// denotations match as §4.3.2 matches a literal identifier.
+/// denotations match as §4.3.2 matches a literal identifier: they have the
+/// same binding, or the same name and neither has one.
 enum Denotation {
     /// The variable `binding` of the open scope at `depth` in the scopes.
-    Local {
-        depth: usize,
-        binding: BindingId,
-    },
-    Core(Core),
-    /// A macro's keyword. `local` is, for a keyword an open scope binds,
-    /// that scope's depth and the keyword's group index there.
+    Local { depth: usize, binding: BindingId },
+    /// A macro an open scope binds: the scope's depth, and the keyword's
+    /// group index there.
     Keyword {
         transformer: Rc<Macro>,
-        local: Option<(usize, usize)>,
+        depth: usize,
+        group_index: usize,
     },
-    /// The top-level variable of that name.
-    Global(Symbol),
-    /// The top-level variable in that slot, which no name reaches.
-    Hidden(GlobalSlot),
+    /// A top-level binding, found in `environment`, `assignable` when it
+    /// is a variable of that environment's own, neither an import nor a
+    /// variable of the standard environment.
+    Top {
+        binding: environment::Binding,
+        assignable: bool,
+        environment: EnvironmentHandle,
+    },
+    /// No binding: the name `name` is unbound in `environment`, where code
+    /// that references it reads `location`, if it has one yet.
+    Unbound {
+        name: Symbol,
+        environment: EnvironmentHandle,
+        location: Option<GlobalSlot>,
+    },
 }
 
 impl PartialEq for Denotation {
@@ -425,15 +448,14 @@ impl PartialEq for Denotation {
                     binding: other_binding,
                 },
             ) => depth == other_depth && binding == other_binding,
-            (Self::Core(core), Self::Core(other)) => core == other,
             (
                 Self::Keyword { transformer, .. },
                 Self::Keyword {
                     transformer: other, ..
                 },
             ) => Rc::ptr_eq(transformer, other),
-            (Self::Global(name), Self::Global(other)) => name == other,
-            (Self::Hidden(slot), Self::Hidden(other)) => slot == other,
+            (Self::Top { binding, .. }, Self::Top { binding: other, .. }) => binding == other,
+            (Self::Unbound { name, .. }, Self::Unbound { name: other, .. }) => name == other,
             _ => false,
         }
     }
@@ -565,11 +587,16 @@ enum Shape {
         target: VarRef,
         variable: Identifier,
     },
-    Define(VarRef),
-    /// A `define-values` of `targets`, whose ⟨formals⟩ take values as
-    /// `shape` has it and read as `formals`.
+    /// The definition of `target`, which `variable` names.
+    Define {
+        target: VarRef,
+        variable: Identifier,
+    },
+    /// A `define-values` of `targets`, which `variables` name, whose
+    /// ⟨formals⟩ take values as `shape` has it and read as `formals`.
     DefineValues {
         targets: Vec<VarRef>,
+        variables: Vec<Identifier>,
         shape: FormalsShape,
         formals: Value,
     },
@@ -593,14 +620,20 @@ struct ValuesDefinition {
 
 /// The spans of the forms the reader read.
 struct Spans<'a> {
-    table: &'a SpanTable,
-    /// The name of the source the reader read.
-    source: &'a Rc<str>,
+    /// Where the form came from, with the reader's spans of it.
+    origin: Origin<'a>,
     /// The spans of the forms the reader read from the files an `include`
     /// brought in.
     included: FxHashMap<HeapRef, Span>,
-    /// For each source an `include` read, the source the `include` is in.
-    includers: FxHashMap<SourceRead, Rc<str>>,
+    /// The id of each file name some read's open files hold.
+    file_ids: FxHashMap<Rc<str>, FileId>,
+    /// For each source an `include` read, the files open while its forms
+    /// expand: its own and each one an include read it from, directly or
+    /// not.
+    reads: FxHashMap<SourceRead, OpenFiles>,
+    /// The files the open-file check visited.
+    #[cfg(test)]
+    open_steps: usize,
 }
 
 impl Spans<'_> {
@@ -612,13 +645,14 @@ impl Spans<'_> {
         let Stx::Datum(datum) = form else {
             return enclosing;
         };
-        self.table
-            .get(*datum)
-            .map(|range| Span {
-                source: Rc::clone(self.source),
+        let own = match self.origin {
+            Origin::Text { spans, source } => spans.get(*datum).map(|range| Span {
+                source: Rc::clone(source),
                 range,
-            })
-            .or_else(|| self.included.get(&HeapRef::of(*datum)?).cloned())
+            }),
+            Origin::Data => None,
+        };
+        own.or_else(|| self.included.get(&HeapRef::of(*datum)?).cloned())
             .or(enclosing)
     }
 }
@@ -626,11 +660,11 @@ impl Spans<'_> {
 struct Expander<'a> {
     heap: &'a mut Heap,
     spans: Spans<'a>,
-    globals: &'a mut Globals,
+    top: &'a mut TopLevel,
+    /// The environment of the form under expansion.
+    environment: EnvironmentHandle,
     /// Mutable for the reader that reads an included file.
     symbols: &'a mut SymbolTable,
-    /// Finds the files of an `include`.
-    resolver: Option<&'a IncludeResolver>,
     nodes: Vec<Node>,
     tasks: Vec<Task>,
     results: Vec<NodeId>,
@@ -654,8 +688,8 @@ struct Expander<'a> {
     /// definition.
     defining: Vec<(Identifier, Site)>,
     /// The names a top-level definition earlier in the form defines, each
-    /// a variable for the rest of the form.
-    rebound: FxHashSet<Symbol>,
+    /// the variable at its location for the rest of the form.
+    rebound: FxHashMap<Symbol, GlobalSlot>,
     /// The nodes that read or assign an inserted identifier as a top-level
     /// variable, each with that identifier, by each inserted identifier on
     /// the way to that variable, so a later definition in the form that
@@ -666,23 +700,24 @@ struct Expander<'a> {
 impl<'a> Expander<'a> {
     fn new(
         heap: &'a mut Heap,
-        spans: &'a SpanTable,
-        source: &'a Rc<str>,
-        globals: &'a mut Globals,
+        origin: Origin<'a>,
+        top: &'a mut TopLevel,
+        environment: EnvironmentHandle,
         symbols: &'a mut SymbolTable,
-        resolver: Option<&'a IncludeResolver>,
     ) -> Self {
         Self {
             heap,
             spans: Spans {
-                table: spans,
-                source,
+                origin,
                 included: FxHashMap::default(),
-                includers: FxHashMap::default(),
+                file_ids: FxHashMap::default(),
+                reads: FxHashMap::default(),
+                #[cfg(test)]
+                open_steps: 0,
             },
-            globals,
+            top,
+            environment,
             symbols,
-            resolver,
             nodes: Vec::new(),
             tasks: Vec::new(),
             results: Vec::new(),
@@ -694,7 +729,7 @@ impl<'a> Expander<'a> {
             captures: FxHashMap::default(),
             open_keywords: Vec::new(),
             defining: Vec::new(),
-            rebound: FxHashSet::default(),
+            rebound: FxHashMap::default(),
             forward: FxHashMap::default(),
         }
     }
@@ -797,8 +832,8 @@ impl Expander<'_> {
             // constants, vector constants, bytevector constants, and boolean
             // constants evaluate to themselves". The reader reads no
             // unspecified, end-of-file, procedure, record, record-type,
-            // error-object or promise datum, and each of them evaluates to
-            // itself too.
+            // error-object, promise or environment datum, and each of them
+            // evaluates to itself too.
             Stx::Datum(
                 datum @ (Value::Fixnum(_)
                 | Value::Flonum(_)
@@ -813,6 +848,7 @@ impl Expander<'_> {
                 | Value::RecordType(_)
                 | Value::ErrorObject(_)
                 | Value::Promise(_)
+                | Value::Environment(_)
                 | Value::Unspecified
                 | Value::Eof),
             ) => NodeKind::Constant(datum),
@@ -861,7 +897,22 @@ impl Expander<'_> {
             }
             // §4.1.6: "(set! ⟨variable⟩ ⟨expression⟩)".
             (Some(Core::Set), 2, Some(Stx::Identifier(name))) => {
-                let target = self.resolve(&name, site.span.as_ref())?;
+                let denotation = self.denote_here(&name);
+                // An import binds a variable of the library it came from,
+                // which no importer assigns, and nothing assigns a variable
+                // of the standard environment.
+                if let Denotation::Top {
+                    binding: environment::Binding::Variable(_),
+                    assignable: false,
+                    ..
+                } = denotation
+                {
+                    return Err(Error::immutable_binding(
+                        name.plain(),
+                        self.at(site.span.as_ref()),
+                    ));
+                }
+                let target = self.variable(&name, denotation, site.span.as_ref())?;
                 if let VarRef::Local(binding) = target {
                     self.bindings[binding.0 as usize].assigned = true;
                 }
@@ -879,7 +930,11 @@ impl Expander<'_> {
             (Some(Core::Define), ..) => {
                 let (target, init) = self.define_parts(&site)?;
                 let slot = self.define_target(&target, &site)?;
-                self.schedule_define(&site, Shape::Define(VarRef::Global(slot)), init);
+                let shape = Shape::Define {
+                    target: VarRef::Global(slot),
+                    variable: target,
+                };
+                self.schedule_define(&site, shape, init);
             }
             // §5.3.3: define-values "is allowed wherever define is
             // allowed".
@@ -892,6 +947,7 @@ impl Expander<'_> {
                     .collect::<Result<_, Error>>()?;
                 let shape = Shape::DefineValues {
                     targets,
+                    variables: parts.variables,
                     shape: parts.shape,
                     formals: parts.formals,
                 };
@@ -978,16 +1034,18 @@ impl Expander<'_> {
     ) -> Result<(Site, Option<usize>), Error> {
         let span = self.spans.get(&form, enclosing);
         let head = form.car(self.heap).expect("a list form has a head");
-        let denoted = head
-            .identifier()
-            .map(|head| (head, self.denote(head, self.scopes.len())));
+        let denoted = head.identifier().map(|head| (head, self.denote_here(head)));
         // A derived form a rewrite built is headed by a primitive
         // identifier, which only a rewrite inserts. It is proper and
         // acyclic by the rewrites' contract, and its keyword is never a
         // definition's variable, so it is opened without being entered.
         let built = denoted.as_ref().is_some_and(|(head, denotation)| {
             head.is_primitive()
-                && matches!(denotation, Denotation::Core(core) if derived::rewrite(*core).is_some())
+                && matches!(
+                    denotation,
+                    Denotation::Top { binding: environment::Binding::Core(core), .. }
+                        if derived::rewrite(*core).is_some()
+                )
         });
         let keyword = match denoted {
             Some((head, denotation)) => self
@@ -1036,21 +1094,33 @@ impl Expander<'_> {
         denotation: Denotation,
     ) -> Result<Option<Head>, Error> {
         Ok(match denotation {
-            Denotation::Core(core) => Some(Head::Core(core)),
+            Denotation::Top {
+                binding: environment::Binding::Core(core),
+                ..
+            } => Some(Head::Core(core)),
+            Denotation::Top {
+                binding: environment::Binding::Macro(transformer),
+                ..
+            } => Some(Head::Macro(transformer, identifier.plain())),
             Denotation::Keyword {
                 ref transformer,
-                local,
+                depth,
+                group_index,
             } => {
-                if let Some((depth, group_index)) = local
-                    && self.scopes[depth]
-                        .init
-                        .is_some_and(|init| group_index > init)
+                if self.scopes[depth]
+                    .init
+                    .is_some_and(|init| group_index > init)
                 {
                     return Err(self.defined_after_use(&denotation, depth));
                 }
                 Some(Head::Macro(Rc::clone(transformer), identifier.plain()))
             }
-            Denotation::Local { .. } | Denotation::Global(_) | Denotation::Hidden(_) => None,
+            Denotation::Top {
+                binding: environment::Binding::Variable(_) | environment::Binding::Auxiliary(_),
+                ..
+            }
+            | Denotation::Unbound { .. }
+            | Denotation::Local { .. } => None,
         })
     }
 
@@ -1239,8 +1309,14 @@ impl Expander<'_> {
         let heap = &*self.heap;
         let operator = site.form.spine(heap).next()?;
         let keyword = operator.stx.car(heap)?;
-        let lambda = self.denote(keyword.identifier()?, self.scopes.len());
-        if lambda != Denotation::Core(Core::Lambda) {
+        let lambda = self.denote_here(keyword.identifier()?);
+        if !matches!(
+            lambda,
+            Denotation::Top {
+                binding: environment::Binding::Core(Core::Lambda),
+                ..
+            }
+        ) {
             return None;
         }
         let clause = operator.stx.cdr(heap)?;
@@ -1407,7 +1483,11 @@ impl Expander<'_> {
                     let (variable, init) = self.define_parts(&definition)?;
                     self.admit(&mut group, &variable, &definition)?;
                     let binding = self.define_local(&variable);
-                    definitions.push((Shape::Define(VarRef::Local(binding)), init, definition));
+                    let shape = Shape::Define {
+                        target: VarRef::Local(binding),
+                        variable,
+                    };
+                    definitions.push((shape, init, definition));
                 }
                 // §5.3.3: define-values "creates multiple definitions from a
                 // single expression", so its variables are bound as one
@@ -1421,6 +1501,7 @@ impl Expander<'_> {
                     }
                     let shape = Shape::DefineValues {
                         targets,
+                        variables: parts.variables,
                         shape: parts.shape,
                         formals: parts.formals,
                     };
@@ -1488,17 +1569,29 @@ impl Expander<'_> {
     fn definition_keyword(&self, form: &BodyForm) -> Option<Identifier> {
         let head = form.element.stx.car(self.heap)?;
         let keyword = head.identifier()?;
-        match self.denote(keyword, self.scopes.len()) {
-            Denotation::Core(
-                Core::Define | Core::DefineValues | Core::DefineSyntax | Core::Begin,
-            )
-            | Denotation::Keyword { .. } => Some(keyword.clone()),
-            Denotation::Core(core) if core.splices() => Some(keyword.clone()),
-            Denotation::Core(_)
+        let consumed = match self.denote_here(keyword) {
+            Denotation::Top {
+                binding: environment::Binding::Core(core),
+                ..
+            } => {
+                matches!(
+                    core,
+                    Core::Define | Core::DefineValues | Core::DefineSyntax | Core::Begin
+                ) || core.splices()
+            }
+            Denotation::Top {
+                binding: environment::Binding::Macro(_),
+                ..
+            }
+            | Denotation::Keyword { .. } => true,
+            Denotation::Top {
+                binding: environment::Binding::Variable(_) | environment::Binding::Auxiliary(_),
+                ..
+            }
             | Denotation::Local { .. }
-            | Denotation::Global(_)
-            | Denotation::Hidden(_) => None,
-        }
+            | Denotation::Unbound { .. } => false,
+        };
+        consumed.then(|| keyword.clone())
     }
 
     /// Binds `variable`, which a body defines, as a new variable of the
@@ -1635,10 +1728,10 @@ impl Expander<'_> {
         scope
     }
 
-    /// What `identifier` denotes where the first `visible` open scopes are
-    /// the ones in sight: the variable or the macro of the innermost of
-    /// them that binds it, else the top-level meaning of its name. R7RS
-    /// §4.3: "local variable bindings can shadow syntactic bindings". At
+    /// What `identifier` denotes looked up in `sight`: the variable or the
+    /// macro of the innermost scope in sight that binds it, else its
+    /// top-level binding, or none. R7RS §4.3: "local variable bindings can
+    /// shadow syntactic bindings". At
     /// the top level, a name means what the latest definition of it to
     /// take effect made it: a syntax definition when it is expanded, a
     /// variable definition when it has run or an earlier part of the form
@@ -1649,73 +1742,129 @@ impl Expander<'_> {
     /// extended by binding the ⟨keyword⟩ to the specified transformer, but
     /// previous expansions of any global binding for ⟨keyword⟩ remain
     /// unchanged". An inserted identifier that no scope in sight binds means
-    /// what a top-level definition bound it to, else what its name means
-    /// where the expansion that inserted it was specified.
-    fn denote(&self, identifier: &Identifier, visible: usize) -> Denotation {
-        let (mut identifier, mut visible) = (identifier, visible);
-        loop {
-            if let Some(bindings) = self.shadows.get(identifier) {
-                // Entries are sorted by scope, so those in sight are a prefix,
-                // and every entry is in sight when the last one is.
-                let in_sight = match bindings.last() {
-                    Some(&(scope, _)) if scope < visible => bindings.len(),
-                    _ => bindings.partition_point(|&(scope, _)| scope < visible),
-                };
-                match bindings[..in_sight].last() {
-                    Some(&(depth, LocalBinding::Variable(binding))) => {
-                        return Denotation::Local { depth, binding };
-                    }
-                    Some((
-                        depth,
-                        LocalBinding::Keyword {
-                            transformer,
-                            group_index,
-                        },
-                    )) => {
-                        return Denotation::Keyword {
-                            transformer: Rc::clone(transformer),
-                            local: Some((*depth, *group_index)),
-                        };
-                    }
-                    None => {}
-                }
+    /// what a top-level definition of a form of the environment it is
+    /// looked up in bound it to, else what its name means where the
+    /// expansion that inserted it was specified.
+    fn denote(&self, identifier: &Identifier, sight: Sight) -> Denotation {
+        for link in links(identifier, sight) {
+            let environment = link.sight.environment;
+            if let Some(local) = self.local(link.identifier, link.sight.visible) {
+                return local;
             }
-            match identifier {
+            match link.identifier {
                 &Identifier::Symbol(name) => {
-                    if self.rebound.contains(&name) {
-                        return Denotation::Global(name);
-                    }
-                    if let Some(transformer) = self.globals.keyword(name) {
-                        return Denotation::Keyword {
-                            transformer: Rc::clone(transformer),
-                            local: None,
+                    if environment == self.environment
+                        && let Some(&slot) = self.rebound.get(&name)
+                    {
+                        return Denotation::Top {
+                            binding: environment::Binding::Variable(slot),
+                            assignable: true,
+                            environment,
                         };
                     }
-                    return match Core::of(name) {
-                        Some(core) if !self.globals.is_bound(name) => Denotation::Core(core),
-                        _ => Denotation::Global(name),
-                    };
+                    return self.top_level(name, environment);
                 }
                 Identifier::Alias(alias) => {
-                    match self.globals.hidden(identifier) {
-                        Some(&TopBinding::Variable(slot)) => return Denotation::Hidden(slot),
-                        Some(TopBinding::Keyword(transformer)) => {
-                            return Denotation::Keyword {
-                                transformer: Rc::clone(transformer),
-                                local: None,
-                            };
-                        }
-                        None => {}
+                    let hidden = self.heap.environment(environment).hidden(link.identifier);
+                    if let Some(Bound {
+                        binding,
+                        assignable,
+                    }) = hidden
+                    {
+                        return Denotation::Top {
+                            binding,
+                            assignable,
+                            environment,
+                        };
                     }
-                    match past(alias) {
-                        ControlFlow::Continue((name, scopes)) => {
-                            identifier = name;
-                            visible = scopes;
-                        }
-                        ControlFlow::Break(denotation) => return denotation,
+                    if let AliasScope::Primitive = alias.scope {
+                        return self.standard(alias.name().plain());
                     }
                 }
             }
+        }
+        unreachable!("a walk ends at a symbol or at a primitive identifier")
+    }
+
+    /// Where an identifier of the form under expansion is looked up: among
+    /// every open scope, then in the form's environment.
+    fn here(&self) -> Sight {
+        Sight {
+            visible: self.scopes.len(),
+            environment: self.environment,
+        }
+    }
+
+    /// What `identifier`, an identifier of the form under expansion,
+    /// denotes where [`Expander::here`] looks it up.
+    fn denote_here(&self, identifier: &Identifier) -> Denotation {
+        self.denote(identifier, self.here())
+    }
+
+    /// What the open scope that binds `identifier`, the innermost of the
+    /// first `visible`, binds it to, if one does.
+    fn local(&self, identifier: &Identifier, visible: usize) -> Option<Denotation> {
+        let bindings = self.shadows.get(identifier)?;
+        // Entries are sorted by scope, so those in sight are a prefix, and
+        // every entry is in sight when the last one is.
+        let in_sight = match bindings.last() {
+            Some(&(scope, _)) if scope < visible => bindings.len(),
+            _ => bindings.partition_point(|&(scope, _)| scope < visible),
+        };
+        Some(match bindings[..in_sight].last()? {
+            &(depth, LocalBinding::Variable(binding)) => Denotation::Local { depth, binding },
+            (
+                depth,
+                LocalBinding::Keyword {
+                    transformer,
+                    group_index,
+                },
+            ) => Denotation::Keyword {
+                transformer: Rc::clone(transformer),
+                depth: *depth,
+                group_index: *group_index,
+            },
+        })
+    }
+
+    /// What the name `name` means in `environment` now.
+    fn top_level(&self, name: Symbol, environment: EnvironmentHandle) -> Denotation {
+        match self
+            .heap
+            .environment(environment)
+            .get(name, self.heap.locations())
+        {
+            Meaning::Bound(Bound {
+                binding,
+                assignable,
+            }) => Denotation::Top {
+                binding,
+                assignable,
+                environment,
+            },
+            Meaning::Unbound(location) => Denotation::Unbound {
+                name,
+                environment,
+                location,
+            },
+        }
+    }
+
+    /// What `name` means in the standard environment, as an identifier a
+    /// rewrite inserts means. A core form's keyword or an auxiliary keyword
+    /// is read from the table the standard environment is built from, so
+    /// the match of every `else`, `=>` or `...` costs no map probe.
+    fn standard(&self, name: Symbol) -> Denotation {
+        let standard = self.top.standard();
+        let binding = match Core::of(name) {
+            Some(core) => environment::Binding::Core(core),
+            None if AUXILIARY.contains(&name) => environment::Binding::Auxiliary(name),
+            None => return self.top_level(name, standard),
+        };
+        Denotation::Top {
+            binding,
+            assignable: false,
+            environment: standard,
         }
     }
 
@@ -1727,35 +1876,73 @@ impl Expander<'_> {
     /// occurrence in the macro definition have the same lexical binding, or
     /// the two identifiers are the same and both have no lexical binding."
     fn denotes(&self, stx: &Stx, name: Symbol) -> bool {
-        self.denotes_as(stx, &primitive(name))
+        self.denotes_as(stx, &self.standard(name))
     }
 
     /// What `table` pairs with the name `stx` denotes here, as
     /// [`Expander::denotes`] matches a name, `None` when it denotes none.
     fn denoted<T: Copy>(&self, stx: &Stx, table: &[(Symbol, T)]) -> Option<T> {
-        let denotation = self.denote(stx.identifier()?, self.scopes.len());
+        let denotation = self.denote_here(stx.identifier()?);
         table
             .iter()
-            .find(|&&(name, _)| denotation == primitive(name))
+            .find(|&&(name, _)| denotation == self.standard(name))
             .map(|&(_, value)| value)
     }
 
     /// Whether `stx` is an identifier that denotes `denotation` here.
     fn denotes_as(&self, stx: &Stx, denotation: &Denotation) -> bool {
         stx.identifier()
-            .is_some_and(|identifier| self.denote(identifier, self.scopes.len()) == *denotation)
+            .is_some_and(|identifier| self.denote_here(identifier) == *denotation)
     }
 
     /// The variable `identifier` names here, in the form at `span`: the
     /// variable of the innermost open scope that binds it, which becomes a
     /// capture of every lambda between that scope's lambda and the
-    /// reference, or else the global. A keyword names no variable.
+    /// reference, or else the top-level variable, whose location an unbound
+    /// name gets here. A keyword names no variable.
     fn resolve(&mut self, identifier: &Identifier, span: Option<&Span>) -> Result<VarRef, Error> {
-        let (depth, binding) = match self.denote(identifier, self.scopes.len()) {
+        let denotation = self.denote_here(identifier);
+        self.variable(identifier, denotation, span)
+    }
+
+    /// The variable `identifier` names here, as [`Expander::resolve`] finds
+    /// it, given `denotation`, what it denotes here.
+    fn variable(
+        &mut self,
+        identifier: &Identifier,
+        denotation: Denotation,
+        span: Option<&Span>,
+    ) -> Result<VarRef, Error> {
+        let (depth, binding) = match denotation {
             Denotation::Local { depth, binding } => (depth, binding),
-            Denotation::Global(name) => return Ok(VarRef::Global(self.globals.slot(name))),
-            Denotation::Hidden(slot) => return Ok(VarRef::Global(slot)),
-            Denotation::Core(_) | Denotation::Keyword { .. } => {
+            Denotation::Top {
+                binding: environment::Binding::Variable(slot),
+                ..
+            }
+            | Denotation::Unbound {
+                location: Some(slot),
+                ..
+            } => return Ok(VarRef::Global(self.resolved(slot))),
+            Denotation::Unbound {
+                name,
+                environment,
+                location: None,
+            } => {
+                let slot = self
+                    .heap
+                    .environment_mut(environment, |environment, locations| {
+                        environment.reference(name, locations)
+                    });
+                return Ok(VarRef::Global(self.resolved(slot)));
+            }
+            Denotation::Top {
+                binding:
+                    environment::Binding::Macro(_)
+                    | environment::Binding::Core(_)
+                    | environment::Binding::Auxiliary(_),
+                ..
+            }
+            | Denotation::Keyword { .. } => {
                 return Err(Error::keyword_as_variable(
                     identifier.plain(),
                     self.at(span),
@@ -1847,6 +2034,16 @@ impl Expander<'_> {
         })
     }
 
+    /// `slot`, a top-level variable a reference or a definition names,
+    /// counted as a resolution.
+    fn resolved(&mut self, slot: GlobalSlot) -> GlobalSlot {
+        #[cfg(test)]
+        {
+            self.top.resolutions += 1;
+        }
+        slot
+    }
+
     /// The slot the top-level definition at `site` binds `target` to. A
     /// keyword it rebinds must not head a form in its own value, where the
     /// keyword still means what it did.
@@ -1854,10 +2051,27 @@ impl Expander<'_> {
         if self.rebinds_keyword(target, site)? {
             self.defining.push((target.clone(), site.clone()));
         }
-        Ok(match target {
-            &Identifier::Symbol(name) => self.globals.slot(name),
-            Identifier::Alias(_) => self.hidden_target(target),
-        })
+        let slot = match target {
+            &Identifier::Symbol(name) => self
+                .heap
+                .environment_mut(self.environment, |environment, locations| {
+                    environment.define_target(name, locations)
+                })
+                .map_err(|refusal| self.refused(refusal, name, site))?,
+            Identifier::Alias(_) => self
+                .hidden_target(target)
+                .map_err(|refusal| self.refused(refusal, target.plain(), site))?,
+        };
+        Ok(self.resolved(slot))
+    }
+
+    /// The error for the definition at `site` of `name`, which the
+    /// environment refused for `refusal`.
+    fn refused(&self, refusal: Refusal, name: Symbol, site: &Site) -> Error {
+        match refusal {
+            Refusal::Imported => Error::immutable_binding(name, self.location(site)),
+            Refusal::Sealed => Error::immutable_environment(name, self.location(site)),
+        }
     }
 
     /// Whether `target`, which the top-level definition at `site` binds,
@@ -1866,8 +2080,14 @@ impl Expander<'_> {
     /// the meaning of the definition itself". So a keyword it rebinds must
     /// not head the definition or a form around it.
     fn rebinds_keyword(&mut self, target: &Identifier, site: &Site) -> Result<bool, Error> {
-        let denotation = self.denote(target, self.scopes.len());
-        if !matches!(denotation, Denotation::Core(_) | Denotation::Keyword { .. }) {
+        let denotation = self.denote_here(target);
+        if !matches!(
+            denotation,
+            Denotation::Top {
+                binding: environment::Binding::Core(_) | environment::Binding::Macro(_),
+                ..
+            } | Denotation::Keyword { .. }
+        ) {
             return Ok(false);
         }
         if self.open_keywords.contains(target) {
@@ -1886,33 +2106,38 @@ impl Expander<'_> {
     /// ⟨variable⟩ ⟨expression⟩) if ⟨variable⟩ is bound to a non-syntax
     /// value. However, if ⟨variable⟩ is not bound, or is a syntactic
     /// keyword, then the definition will bind ⟨variable⟩ to a new location".
-    /// So it assigns the top-level variable the identifier means where its
-    /// macro was specified, a variable an earlier part of the form defines
-    /// included, and otherwise binds the identifier to a slot of its own,
-    /// which the references to it earlier in the form then read.
-    fn hidden_target(&mut self, target: &Identifier) -> GlobalSlot {
-        if let Some(&TopBinding::Variable(slot)) = self.globals.hidden(target) {
-            return slot;
+    /// So it assigns the variable the identifier means where its macro was
+    /// specified when that is a variable of the form's environment's own,
+    /// not an import, and otherwise binds the identifier to a slot of its
+    /// own in the form's environment, which the references to it earlier in
+    /// the form then read. [`Expander::denote`] gives a variable only once
+    /// it is bound: a name's when its location holds a value or an earlier
+    /// part of the form defines it, a hidden one when a definition made it.
+    fn hidden_target(&mut self, target: &Identifier) -> Result<GlobalSlot, Refusal> {
+        let here = self.environment;
+        if let Some(Bound {
+            binding: environment::Binding::Variable(slot),
+            ..
+        }) = self.heap.environment(here).hidden(target)
+        {
+            return Ok(slot);
         }
-        let Identifier::Alias(alias) = target else {
-            unreachable!("only an inserted identifier is hidden");
+        let outside = match links(target, self.here()).nth(1) {
+            Some(past) => self.denote(past.identifier, past.sight),
+            None => self.standard(target.plain()),
         };
-        let outside = match past(alias) {
-            ControlFlow::Continue((name, scopes)) => self.denote(name, scopes),
-            ControlFlow::Break(denotation) => denotation,
-        };
-        match outside {
-            Denotation::Global(name)
-                if self.globals.is_bound(name) || self.rebound.contains(&name) =>
-            {
-                return self.globals.slot(name);
-            }
-            Denotation::Hidden(slot) => return slot,
-            _ => {}
+        if let Denotation::Top {
+            binding: environment::Binding::Variable(slot),
+            assignable: true,
+            environment,
+        } = outside
+            && environment == here
+        {
+            return Ok(slot);
         }
-        let slot = self.globals.hidden_slot(target.plain());
-        self.globals
-            .define_hidden(target.clone(), TopBinding::Variable(slot));
+        let slot = self.heap.environment_mut(here, |environment, locations| {
+            environment.define_hidden_variable(target.clone(), locations)
+        })?;
         for (node, written) in self.forward.remove(target).unwrap_or_default() {
             // An identifier nearer the reference on its chain may already
             // be bound, and [`Expander::denote`] reaches that one first.
@@ -1929,7 +2154,7 @@ impl Expander<'_> {
                 _ => unreachable!("only a reference or an assignment is retargeted"),
             }
         }
-        slot
+        Ok(slot)
     }
 
     /// The hidden variable the inserted identifier `identifier` names
@@ -1937,25 +2162,57 @@ impl Expander<'_> {
     /// a top-level definition bound is bound to, `None` when that is a
     /// keyword or no such definition was made.
     fn hidden_variable(&self, identifier: &Identifier) -> Option<GlobalSlot> {
-        let last = hidden_chain(self.globals, identifier).last()?;
-        match self.globals.hidden(last) {
-            Some(&TopBinding::Variable(slot)) => Some(slot),
-            Some(TopBinding::Keyword(_)) | None => None,
+        let last = self.hidden_chain(identifier).last()?;
+        match self
+            .heap
+            .environment(last.sight.environment)
+            .hidden(last.identifier)?
+            .binding
+        {
+            environment::Binding::Variable(slot) => Some(slot),
+            environment::Binding::Macro(_)
+            | environment::Binding::Core(_)
+            | environment::Binding::Auxiliary(_) => None,
         }
+    }
+
+    /// The inserted identifiers [`Expander::denote`] passes through from
+    /// `identifier` to reach a top-level meaning, in order, up to the first
+    /// one a top-level definition bound, each with the environment it is
+    /// looked up in.
+    fn hidden_chain<'i>(&'i self, identifier: &'i Identifier) -> impl Iterator<Item = Link<'i>> {
+        let mut open = true;
+        links(identifier, self.here()).take_while(move |link| {
+            let reached = open && matches!(link.identifier, Identifier::Alias(_));
+            open = self
+                .heap
+                .environment(link.sight.environment)
+                .hidden(link.identifier)
+                .is_none();
+            reached
+        })
     }
 
     /// Records `node` as reading or assigning `identifier` as `target`,
     /// when `identifier` is inserted and `target` is a top-level variable:
     /// under each inserted identifier [`Expander::denote`] passed through to
     /// reach it, up to the first one a top-level definition bound, since a
-    /// hidden binding of any of them is what the node then means.
+    /// hidden binding of any of them is what the node then means. Only one
+    /// looked up in the form's environment is recorded, as only a binding
+    /// there can be made later in the form.
     fn note_forward(&mut self, identifier: &Identifier, target: VarRef, node: NodeId) {
         if let VarRef::Local(_) = target {
             return;
         }
-        for link in hidden_chain(self.globals, identifier) {
+        let here = self.environment;
+        let links: Vec<Identifier> = self
+            .hidden_chain(identifier)
+            .filter(|link| link.sight.environment == here)
+            .map(|link| link.identifier.clone())
+            .collect();
+        for link in links {
             self.forward
-                .entry(link.clone())
+                .entry(link)
                 .or_default()
                 .push((node, identifier.clone()));
         }
@@ -1972,14 +2229,23 @@ impl Expander<'_> {
     fn define_syntax(&mut self, site: &Site, keyword: Identifier, spec: Stx) -> Result<(), Error> {
         self.rebinds_keyword(&keyword, site)?;
         let transformer = Rc::new(self.transformer(site, spec)?);
+        if let Identifier::Symbol(name) = keyword {
+            self.rebound.remove(&name);
+        }
         match keyword {
-            Identifier::Symbol(name) => {
-                self.globals.define_keyword(name, transformer);
-                self.rebound.remove(&name);
-            }
+            Identifier::Symbol(name) => self
+                .heap
+                .environment_mut(self.environment, |environment, _| {
+                    environment.define_keyword(name, transformer)
+                })
+                .map_err(|refusal| self.refused(refusal, name, site))?,
             Identifier::Alias(_) => {
-                self.globals
-                    .define_hidden(keyword, TopBinding::Keyword(transformer));
+                let name = keyword.plain();
+                self.heap
+                    .environment_mut(self.environment, |environment, _| {
+                        environment.define_hidden_keyword(keyword, transformer)
+                    })
+                    .map_err(|refusal| self.refused(refusal, name, site))?;
             }
         }
         self.push(NodeKind::Begin(Vec::new()), site.span.clone());
@@ -2050,10 +2316,10 @@ impl Expander<'_> {
                     value: self.pop(),
                 }
             }
-            Shape::Define(target) => {
-                self.defined(&[target]);
+            Shape::Define { target, variable } => {
+                self.defined(&[target], &[variable]);
                 let name = match target {
-                    VarRef::Global(slot) => self.globals.name(slot),
+                    VarRef::Global(slot) => self.heap.locations().name(slot),
                     VarRef::Local(binding) => self.bindings[binding.0 as usize].name,
                 };
                 let value = self.pop();
@@ -2065,10 +2331,11 @@ impl Expander<'_> {
             }
             Shape::DefineValues {
                 targets,
+                variables,
                 shape,
                 formals,
             } => {
-                self.defined(&targets);
+                self.defined(&targets, &variables);
                 NodeKind::DefineValues {
                     targets,
                     shape,
@@ -2092,32 +2359,29 @@ impl Expander<'_> {
         }
     }
 
-    /// Notes that the node of a definition of `targets` is being built,
-    /// once its init is expanded. A body's definition is built in its
-    /// body's scope, and the init expanded next is the next definition's. A
-    /// top-level one is built where no scope is open: the keywords it
-    /// rebinds may head forms again, and each name it defines is a variable
-    /// for the rest of the form.
-    fn defined(&mut self, targets: &[VarRef]) {
+    /// Notes that the node of a definition of `targets`, which `variables`
+    /// name, is being built, once its init is expanded. A body's definition
+    /// is built in its body's scope, and the init expanded next is the next
+    /// definition's. A top-level one is built where no scope is open: the
+    /// keywords it rebinds may head forms again, and each name it defines
+    /// is the variable at its location for the rest of the form.
+    fn defined(&mut self, targets: &[VarRef], variables: &[Identifier]) {
         if let Some(scope) = self.scopes.last_mut() {
             scope.init = scope.init.map(|init| init + 1);
             return;
         }
-        for &target in targets {
-            let VarRef::Global(slot) = target else {
+        for (target, variable) in targets.iter().zip(variables) {
+            let &VarRef::Global(slot) = target else {
                 unreachable!("a top-level definition defines globals");
             };
-            if !self.globals.is_hidden(slot) {
-                self.rebound.insert(self.globals.name(slot));
+            if let &Identifier::Symbol(name) = variable {
+                self.rebound.insert(name, slot);
             }
         }
         debug_assert!(
-            self.defining.iter().all(|(keyword, _)| {
-                targets.iter().any(|target| match target {
-                    &VarRef::Global(slot) => self.globals.name(slot) == keyword.plain(),
-                    VarRef::Local(_) => false,
-                })
-            }),
+            self.defining
+                .iter()
+                .all(|(keyword, _)| variables.contains(keyword)),
             "definitions do not nest"
         );
         self.defining.clear();
@@ -2190,7 +2454,7 @@ impl Expander<'_> {
     }
 
     fn at(&self, span: Option<&Span>) -> Location {
-        Location::within(self.spans.source, span)
+        Location::within(self.spans.origin.name(self.top), span)
     }
 
     /// Where a syntax error about the form at `site` is.
@@ -2220,7 +2484,13 @@ impl Expander<'_> {
             .keywords
             .iter()
             .rev()
-            .find(|(keyword, _)| self.denote(keyword, depth + 1) == *denotation)
+            .find(|(keyword, _)| {
+                let sight = Sight {
+                    visible: depth + 1,
+                    environment: self.environment,
+                };
+                self.denote(keyword, sight) == *denotation
+            })
             .cloned()
             .expect("a scope's keyword is among its keywords");
         self.keyword_defined_in_use(&keyword, &definition)

@@ -1,11 +1,19 @@
 //! The feature identifiers this build provides, the one list that
-//! `cond-expand` reads.
+//! `cond-expand` and `features` read.
 //!
 //! R7RS Appendix B: an implementation "must not provide a feature
 //! identifier if it does not provide the corresponding feature". An
 //! architecture Appendix B names takes its spelling there (`x86-64`,
 //! `i386`, `ppc`); any other is Rust's `target_arch`, whose remaining
 //! values contain no `_`, so none needs rewriting.
+
+use crate::builtin::Builtin;
+use crate::code::Arity;
+use crate::error::Error;
+use crate::heap::Heap;
+use crate::lists;
+use crate::symbol::SymbolTable;
+use crate::value::Value;
 
 /// The identifier for the Rust architecture name `arch`.
 const fn architecture(arch: &'static str) -> &'static str {
@@ -47,6 +55,20 @@ pub(crate) const FEATURES: &[&str] = &[
     #[cfg(target_pointer_width = "32")]
     "ilp32",
 ];
+
+/// R7RS §6.14: "Returns a list of the feature identifiers which
+/// cond-expand treats as true."
+fn features(heap: &mut Heap, symbols: &mut SymbolTable, _: &[Value]) -> Result<Value, Error> {
+    let names: Vec<Value> = FEATURES
+        .iter()
+        .map(|name| Value::Symbol(symbols.intern(name)))
+        .collect();
+    Ok(lists::from_slice(heap, &names))
+}
+
+/// The procedures of the feature list, each under its report name.
+pub(crate) const PROCEDURES: &[Builtin] =
+    &[Builtin::native("features", Arity::Exactly(0), features)];
 
 #[cfg(test)]
 mod tests {

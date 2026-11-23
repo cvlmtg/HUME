@@ -1,17 +1,23 @@
 //! Helpers the crate's test modules share.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::ops::Range;
 use std::rc::Rc;
 
 use crate::code::{Arity, Clause, Clauses, Code, Instr, Unit};
-use crate::compiler::compile;
+use crate::compiler::{Origin, compile};
 use crate::error::{Error, Location, Span};
-use crate::globals::Globals;
-use crate::heap::{BytevectorHandle, Census, Count, Heap, PairHandle, VectorHandle};
+use crate::heap::{
+    BytevectorHandle, Census, ClosureHandle, Count, EnvironmentHandle, Heap, PairHandle,
+    VectorHandle,
+};
 use crate::interpreter::Interpreter;
+use crate::library::{Found, Library, LibraryName, LibraryNamePart};
 use crate::printer::{PrintMode, print};
 use crate::reader::Reader;
 use crate::symbol::SymbolTable;
+use crate::toplevel::TopLevel;
 use crate::value::{Value, eqv};
 
 /// The source name the tests evaluate and compile under.
@@ -98,31 +104,69 @@ pub(crate) fn read_sole<'src>(
     (reader, value)
 }
 
+/// A fresh heap and symbol table, with the top-level state built in them.
+pub(crate) fn top_level() -> (Heap, SymbolTable, TopLevel) {
+    let (mut heap, mut symbols) = (Heap::default(), SymbolTable::default());
+    let top = TopLevel::new(&mut heap, &mut symbols);
+    (heap, symbols, top)
+}
+
+/// The standard library `source` names, found in `top`.
+pub(crate) fn library<'t>(
+    heap: &mut Heap,
+    symbols: &mut SymbolTable,
+    top: &'t mut TopLevel,
+    source: &str,
+) -> &'t Library {
+    let (_, datum) = read_sole(source, heap, symbols);
+    let name = LibraryName::parse(heap, symbols, datum).expect("a library name");
+    match top.find_library(heap, symbols, &name) {
+        Ok(Found::Library(library)) => library,
+        Ok(Found::Source { .. }) => panic!("{source} is no standard library"),
+        Err(error) => panic!("{source}: {error:?}"),
+    }
+}
+
 /// The outcome of compiling the one datum of a source.
 pub(crate) struct Compilation {
     pub(crate) datum: Value,
-    pub(crate) result: Result<Rc<Unit>, Error>,
+    pub(crate) result: Result<ClosureHandle, Error>,
     /// The span lookups compiling made.
     pub(crate) lookups: usize,
 }
 
 /// Reads `source`, which must hold one datum and nothing after it, into
-/// `heap` and `symbols`, and compiles the datum under [`SOURCE_NAME`].
+/// `heap` and `symbols`, and compiles the datum under [`SOURCE_NAME`] in
+/// `top`'s interaction environment.
 pub(crate) fn compile_source(
     source: &str,
     heap: &mut Heap,
     symbols: &mut SymbolTable,
-    globals: &mut Globals,
+    top: &mut TopLevel,
+) -> Compilation {
+    let environment = top.interaction();
+    compile_source_in(source, heap, symbols, top, environment)
+}
+
+/// As [`compile_source`], in `environment`.
+pub(crate) fn compile_source_in(
+    source: &str,
+    heap: &mut Heap,
+    symbols: &mut SymbolTable,
+    top: &mut TopLevel,
+    environment: EnvironmentHandle,
 ) -> Compilation {
     let (reader, datum) = read_sole(source, heap, symbols);
     let result = compile(
         heap,
         datum,
-        reader.spans(),
-        &Rc::from(SOURCE_NAME),
-        globals,
+        Origin::Text {
+            spans: reader.spans(),
+            source: &Rc::from(SOURCE_NAME),
+        },
+        top,
+        environment,
         symbols,
-        None,
     );
     Compilation {
         datum,
@@ -131,17 +175,22 @@ pub(crate) fn compile_source(
     }
 }
 
-/// The unit `source`'s one datum compiles to, as [`compile_source`]
+/// The procedure `source`'s one datum compiles to, as [`compile_source`]
 /// compiles it. Panics when it does not compile.
-pub(crate) fn compile_unit(
+pub(crate) fn compile_form(
     source: &str,
     heap: &mut Heap,
     symbols: &mut SymbolTable,
-    globals: &mut Globals,
-) -> Rc<Unit> {
-    compile_source(source, heap, symbols, globals)
+    top: &mut TopLevel,
+) -> ClosureHandle {
+    compile_source(source, heap, symbols, top)
         .result
         .unwrap_or_else(|error| panic!("{source:?} does not compile: {error:?}"))
+}
+
+/// The unit the form `form` compiled from runs.
+pub(crate) fn unit_of(heap: &Heap, form: ClosureHandle) -> Rc<Unit> {
+    Rc::clone(&heap.closure(form).code.unit)
 }
 
 /// The text `print` gives `value` in `mode`.
@@ -166,10 +215,10 @@ pub(crate) fn form_unit(
     instructions: Vec<Instr>,
     spans: Vec<(u32, Span)>,
 ) -> Rc<Unit> {
-    Rc::new(Unit {
-        source: SOURCE_NAME.into(),
+    Rc::new(Unit::new(
+        SOURCE_NAME.into(),
         constants,
-        codes: vec![Code {
+        vec![Code {
             clauses: Clauses::Lambda(Clause {
                 arity: Arity::Exactly(0),
                 entry: 0,
@@ -179,7 +228,7 @@ pub(crate) fn form_unit(
             instructions,
             spans,
         }],
-    })
+    ))
 }
 
 /// Allocates the floor's bytes in a string nothing holds, so the next safe
@@ -187,6 +236,65 @@ pub(crate) fn form_unit(
 pub(crate) fn fill_to_the_floor(heap: &mut Heap) {
     heap.alloc_string(" ".repeat(Heap::FLOOR));
     assert!(heap.needs_collection());
+}
+
+/// Each name of `texts` with its text, owned.
+fn owned_texts(texts: &[(&str, &str)]) -> HashMap<String, String> {
+    texts
+        .iter()
+        .map(|&(name, text)| (name.to_owned(), text.to_owned()))
+        .collect()
+}
+
+/// Sets `interpreter`'s library resolver to supply the libraries of
+/// `libraries`, each a library name as it is written, such as `(example
+/// grid)`, with its source text, and returns the written name of each
+/// library the resolver is asked for, in order. The source name of a
+/// library is its written name followed by `.sld`, and the reason for a
+/// library it does not supply is `no library` and its written name.
+pub(crate) fn serve_libraries(
+    interpreter: &mut Interpreter,
+    libraries: &[(&str, &str)],
+) -> Rc<RefCell<Vec<String>>> {
+    let libraries = owned_texts(libraries);
+    let calls = Rc::new(RefCell::new(Vec::new()));
+    let recorded = Rc::clone(&calls);
+    interpreter.set_library_resolver(move |parts| {
+        let written: Vec<String> = parts
+            .iter()
+            .map(|part| match part {
+                LibraryNamePart::Identifier(name) => name.to_string(),
+                LibraryNamePart::Integer(integer) => integer.to_string(),
+            })
+            .collect();
+        let name = format!("({})", written.join(" "));
+        recorded.borrow_mut().push(name.clone());
+        match libraries.get(&name) {
+            Some(text) => Ok((format!("{name}.sld"), text.clone())),
+            None => Err(format!("no library {name}")),
+        }
+    });
+    calls
+}
+
+/// Installs a load resolver over `files`, each a name and its text, which
+/// resolves each to its own name, and returns the including sources it
+/// receives.
+pub(crate) fn serve_loads(
+    interpreter: &mut Interpreter,
+    files: &[(&str, &str)],
+) -> Rc<RefCell<Vec<Option<String>>>> {
+    let files = owned_texts(files);
+    let calls = Rc::new(RefCell::new(Vec::new()));
+    let recorded = Rc::clone(&calls);
+    interpreter.set_include_resolver(move |name, including| {
+        recorded.borrow_mut().push(including.map(str::to_owned));
+        files
+            .get(name)
+            .map(|text| (name.to_owned(), text.clone()))
+            .ok_or_else(|| format!("no {name}"))
+    });
+    calls
 }
 
 /// The value of evaluating `source` under [`SOURCE_NAME`]. Panics with the
@@ -220,8 +328,18 @@ pub(crate) fn datum_text(source: &str) -> String {
 /// Asserts that each source evaluates to the value whose `write` text the
 /// datum beside it has.
 pub(crate) fn assert_values(interpreter: &mut Interpreter, cases: &[(&str, &str)]) {
+    assert_values_of(interpreter, cases, eval);
+}
+
+/// Asserts that `run` gives each source the value whose `write` text the
+/// datum beside it has.
+pub(crate) fn assert_values_of(
+    interpreter: &mut Interpreter,
+    cases: &[(&str, &str)],
+    run: fn(&mut Interpreter, &str) -> Value,
+) {
     for &(source, expected) in cases {
-        let value = eval(interpreter, source);
+        let value = run(interpreter, source);
         assert_eq!(
             written(interpreter, value),
             datum_text(expected),
@@ -258,9 +376,21 @@ pub(crate) fn assert_raises(
     irritants: &[&str],
 ) {
     let error = eval_error(interpreter, source);
+    assert_error(interpreter, &error, source, message, irritants);
+}
+
+/// Asserts that `error`, which `source` raised, is `message` about the
+/// values whose `write` texts the data of `irritants` have.
+pub(crate) fn assert_error(
+    interpreter: &Interpreter,
+    error: &Error,
+    source: &str,
+    message: &str,
+    irritants: &[&str],
+) {
     assert_eq!(error.message(), message, "{source}");
     let expected: Vec<String> = irritants.iter().map(|&datum| datum_text(datum)).collect();
-    assert_eq!(irritant_texts(interpreter, &error), expected, "{source}");
+    assert_eq!(irritant_texts(interpreter, error), expected, "{source}");
 }
 
 /// The error evaluating `source` under [`SOURCE_NAME`] returns. Panics

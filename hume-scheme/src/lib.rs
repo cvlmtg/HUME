@@ -24,6 +24,7 @@ mod flonum;
 mod globals;
 mod heap;
 mod interpreter;
+mod library;
 mod lists;
 mod numbers;
 mod owner;
@@ -37,6 +38,7 @@ mod symbols;
 mod testing;
 #[cfg(test)]
 mod tests;
+mod toplevel;
 mod value;
 mod vectors;
 mod vm;
@@ -44,11 +46,12 @@ mod vm;
 pub use code::Arity;
 pub use error::{Error, Location};
 pub use heap::{
-    BytevectorHandle, ClosureHandle, ErrorObjectHandle, Heap, IndexOutOfRange, NativeFn,
-    NativeHandle, PairHandle, PromiseHandle, RecordHandle, RecordTypeHandle, Rooted, StringChars,
-    StringHandle, StringText, VectorHandle,
+    BytevectorHandle, ClosureHandle, EnvironmentHandle, ErrorObjectHandle, Heap, IndexOutOfRange,
+    NativeFn, NativeHandle, PairHandle, PromiseHandle, RecordHandle, RecordTypeHandle, Rooted,
+    StringChars, StringHandle, StringText, VectorHandle,
 };
 pub use interpreter::Interpreter;
+pub use library::LibraryNamePart;
 pub use printer::{PrintMode, print};
 pub use reader::{Construct, ReadError, ReadErrorKind, Reader, SpanTable};
 pub use symbol::{Symbol, SymbolTable};

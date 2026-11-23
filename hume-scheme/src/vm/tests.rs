@@ -4,33 +4,35 @@ use crate::error::Span;
 use crate::heap::Heap;
 use crate::symbol::SymbolTable;
 use crate::testing::{
-    SOURCE_NAME, as_fixnum, as_pair, at, compile_unit, fill_to_the_floor, form_unit,
+    SOURCE_NAME, as_fixnum, as_pair, at, compile_form, fill_to_the_floor, form_unit, top_level,
 };
+use crate::toplevel::TopLevel;
 
 /// The compiled form `source` holds.
-fn unit(source: &str, heap: &mut Heap, globals: &mut Globals) -> Rc<Unit> {
-    compile_unit(source, heap, &mut SymbolTable::default(), globals)
+fn compiled_form(
+    source: &str,
+    heap: &mut Heap,
+    symbols: &mut SymbolTable,
+    top: &mut TopLevel,
+) -> Value {
+    Value::Closure(compile_form(source, heap, symbols, top))
 }
 
 #[test]
 fn the_vm_stays_usable_after_an_error() {
-    let (mut heap, mut symbols, mut globals, mut vm) = (
-        Heap::default(),
-        SymbolTable::default(),
-        Globals::default(),
-        Vm::default(),
-    );
-    let failing = unit("(1 2)", &mut heap, &mut globals);
+    let (mut heap, mut symbols, mut top) = top_level();
+    let mut vm = Vm::default();
+    let failing = compiled_form("(1 2)", &mut heap, &mut symbols, &mut top);
     let error = vm
-        .run_form(&mut heap, &mut symbols, &mut globals, failing)
+        .run(&mut heap, &mut symbols, &mut top, failing, &[])
         .expect_err("1 is not a procedure");
     assert_eq!(error.message(), "not a procedure");
     assert!(vm.stack.is_empty());
     assert!(vm.frames.is_empty());
 
-    let succeeding = unit("(if #t 1 2)", &mut heap, &mut globals);
+    let succeeding = compiled_form("(if #t 1 2)", &mut heap, &mut symbols, &mut top);
     let value = vm
-        .run_form(&mut heap, &mut symbols, &mut globals, succeeding)
+        .run(&mut heap, &mut symbols, &mut top, succeeding, &[])
         .expect("the form runs");
     assert_eq!(as_fixnum(value), 1);
 }
@@ -47,15 +49,11 @@ fn sum(heap: &mut Heap, symbols: &mut SymbolTable) -> Value {
 
 #[test]
 fn run_leaves_the_stack_empty() {
-    let (mut heap, mut symbols, mut globals, mut vm) = (
-        Heap::default(),
-        SymbolTable::default(),
-        Globals::default(),
-        Vm::default(),
-    );
-    let form = unit("(if #t (begin 1 2) 3)", &mut heap, &mut globals);
+    let (mut heap, mut symbols, mut top) = top_level();
+    let mut vm = Vm::default();
+    let form = compiled_form("(if #t (begin 1 2) 3)", &mut heap, &mut symbols, &mut top);
     let value = vm
-        .run_form(&mut heap, &mut symbols, &mut globals, form)
+        .run(&mut heap, &mut symbols, &mut top, form, &[])
         .expect("the form runs");
     assert_eq!(as_fixnum(value), 2);
     assert_eq!(vm.stack.len(), 0);
@@ -64,21 +62,21 @@ fn run_leaves_the_stack_empty() {
     let procedure = sum(&mut heap, &mut symbols);
     let arguments = [Value::Fixnum(1), Value::Fixnum(2), Value::Fixnum(4)];
     let value = vm
-        .run(&mut heap, &mut symbols, &mut globals, procedure, &arguments)
+        .run(&mut heap, &mut symbols, &mut top, procedure, &arguments)
         .expect("the native accepts three arguments");
     assert_eq!(as_fixnum(value), 7);
     assert_eq!(vm.stack.len(), 0);
     assert!(vm.frames.is_empty());
 
-    let form = unit("(lambda (a b) b)", &mut heap, &mut globals);
+    let form = compiled_form("(lambda (a b) b)", &mut heap, &mut symbols, &mut top);
     let procedure = vm
-        .run_form(&mut heap, &mut symbols, &mut globals, form)
+        .run(&mut heap, &mut symbols, &mut top, form, &[])
         .expect("the form runs");
     let value = vm
         .run(
             &mut heap,
             &mut symbols,
-            &mut globals,
+            &mut top,
             procedure,
             &[Value::Fixnum(1), Value::Fixnum(2)],
         )
@@ -90,7 +88,8 @@ fn run_leaves_the_stack_empty() {
 
 #[test]
 fn a_native_error_gets_the_calling_frames_span() {
-    let (mut heap, mut symbols, mut vm) = (Heap::default(), SymbolTable::default(), Vm::default());
+    let (mut heap, mut symbols, mut top) = top_level();
+    let mut vm = Vm::default();
     let failing = Value::Native(heap.alloc_native(
         symbols.intern("fail"),
         Arity::Exactly(1),
@@ -113,8 +112,9 @@ fn a_native_error_gets_the_calling_frames_span() {
             },
         )],
     );
+    let unit = Value::Closure(heap.alloc_form(unit));
     let error = vm
-        .run_form(&mut heap, &mut symbols, &mut Globals::default(), unit)
+        .run(&mut heap, &mut symbols, &mut top, unit, &[])
         .expect_err("the native refuses");
     assert_eq!(error.message(), "refused");
     assert_eq!(error.backtrace(), [at(Some(5..12))]);
@@ -122,12 +122,8 @@ fn a_native_error_gets_the_calling_frames_span() {
 
 #[test]
 fn a_native_result_is_on_the_stack_before_the_safe_point() {
-    let (mut heap, mut symbols, mut globals, mut vm) = (
-        Heap::default(),
-        SymbolTable::default(),
-        Globals::default(),
-        Vm::default(),
-    );
+    let (mut heap, mut symbols, mut top) = top_level();
+    let mut vm = Vm::default();
     let fresh_pair = Value::Native(heap.alloc_native(
         symbols.intern("fresh-pair"),
         Arity::Exactly(0),
@@ -141,7 +137,7 @@ fn a_native_result_is_on_the_stack_before_the_safe_point() {
     fill_to_the_floor(&mut heap);
 
     let value = vm
-        .run(&mut heap, &mut symbols, &mut globals, fresh_pair, &[])
+        .run(&mut heap, &mut symbols, &mut top, fresh_pair, &[])
         .expect("the native takes no arguments");
     assert_eq!(heap.collections, 1);
     let pair = as_pair(value);
@@ -159,30 +155,18 @@ fn a_tail_call_raises_with_its_callers_slots() {
         "(map 1 '(2))",
         "(string-for-each char? 5)",
     ] {
-        let (mut heap, mut symbols, mut globals, mut vm) = (
-            Heap::default(),
-            SymbolTable::default(),
-            Globals::default(),
-            Vm::default(),
-        );
-        crate::builtin::bind_all(&mut heap, &mut symbols, &mut globals);
+        let (mut heap, mut symbols, mut top) = top_level();
+        let mut vm = Vm::default();
         let define = format!("(define (f a b) {call})");
-        let define = compile_unit(&define, &mut heap, &mut symbols, &mut globals);
-        vm.run_form(&mut heap, &mut symbols, &mut globals, define)
+        let define = Value::Closure(compile_form(&define, &mut heap, &mut symbols, &mut top));
+        vm.run(&mut heap, &mut symbols, &mut top, define, &[])
             .expect("the definition runs");
-        let form = compile_unit("(f 7 8)", &mut heap, &mut symbols, &mut globals);
-        let form = heap.alloc_closure(
-            CodeRef {
-                unit: form,
-                index: 0,
-            },
-            Box::new([]),
-        );
+        let form = compile_form("(f 7 8)", &mut heap, &mut symbols, &mut top);
         vm.stack.push(Variable::Value(Value::Closure(form)));
         vm.apply(&mut heap, &mut symbols, 0)
             .expect("the form starts");
         let stop = loop {
-            if let Err(stop) = vm.step(&mut heap, &mut symbols, &mut globals) {
+            if let Err(stop) = vm.step(&mut heap, &mut symbols, &mut top) {
                 break stop;
             }
         };

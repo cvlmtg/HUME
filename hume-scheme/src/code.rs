@@ -4,6 +4,8 @@ use std::cmp::Ordering;
 use std::mem;
 use std::rc::Rc;
 
+use rustc_hash::FxHashSet;
+
 use crate::error::Span;
 use crate::globals::GlobalSlot;
 use crate::symbol::Symbol;
@@ -148,6 +150,15 @@ pub(crate) enum Protocol {
     /// which calls its thunk, and the thunk of each promise a `delay-force`
     /// chain leads to, in the same frame.
     Force,
+    /// `eval`: a frame of its own compiles its first argument in its second
+    /// and runs it in its place.
+    Eval,
+    /// `environment`: a frame of its own imports each of its arguments, an
+    /// import set, into a new environment, and delivers it.
+    Environment,
+    /// `load`: a frame of its own reads the file its first argument names,
+    /// and compiles and runs each of its forms in turn in its second.
+    Load,
 }
 
 /// A procedure that raises an object.
@@ -236,6 +247,31 @@ pub(crate) struct Unit {
     pub(crate) constants: Vec<Value>,
     /// `codes[0]` is the form's own body.
     pub(crate) codes: Vec<Code>,
+    /// Every location an instruction of the codes names, once each, which
+    /// the unit keeps alive while a closure of it is reachable.
+    locations: Box<[GlobalSlot]>,
+}
+
+impl Unit {
+    pub(crate) fn new(source: Rc<str>, constants: Vec<Value>, codes: Vec<Code>) -> Self {
+        let mut seen = FxHashSet::default();
+        let locations = codes
+            .iter()
+            .flat_map(|code| &code.instructions)
+            .filter_map(|instruction| instruction.location())
+            .filter(|&slot| seen.insert(slot))
+            .collect();
+        Self {
+            source,
+            constants,
+            codes,
+            locations,
+        }
+    }
+
+    pub(crate) fn locations(&self) -> &[GlobalSlot] {
+        &self.locations
+    }
 }
 
 /// One code of a unit.
@@ -379,8 +415,50 @@ pub(crate) enum Instr {
     /// computing the op in place of the call when the operator is the op's
     /// builtin.
     TailInline(InlineOp),
+    /// Computes the op on the op's operand count of values on top of the
+    /// stack, and replaces them with its value. No operator is pushed: the
+    /// call's operator is a location nothing assigns.
+    InlineUnchecked(InlineOp),
+    /// As [`Instr::InlineUnchecked`], in place of the running frame: the
+    /// op's value is the frame's value.
+    TailInlineUnchecked(InlineOp),
     /// Ends the frame with the value on top of the stack.
     Return,
+}
+
+impl Instr {
+    /// The location the instruction names, if it names one.
+    fn location(self) -> Option<GlobalSlot> {
+        match self {
+            Self::Global(slot) | Self::SetGlobal(slot) | Self::DefineGlobal(slot) => Some(slot),
+            Self::Constant(_)
+            | Self::Unspecified
+            | Self::Unassigned
+            | Self::Local(_)
+            | Self::CheckedLocal(..)
+            | Self::SetLocal(_)
+            | Self::CheckedSetLocal(..)
+            | Self::BoxLocal(_)
+            | Self::InitLocal(_)
+            | Self::ClearLocal(_)
+            | Self::Capture(_)
+            | Self::CheckedCapture(..)
+            | Self::SetCapture(_)
+            | Self::CheckedSetCapture(..)
+            | Self::Receive(_)
+            | Self::Pop
+            | Self::Jump(_)
+            | Self::JumpIfFalse(_)
+            | Self::MakeClosure(_)
+            | Self::Call(_)
+            | Self::TailCall(_)
+            | Self::Inline(_)
+            | Self::TailInline(_)
+            | Self::InlineUnchecked(_)
+            | Self::TailInlineUnchecked(_)
+            | Self::Return => None,
+        }
+    }
 }
 
 /// The shape of a lambda's or a `define-values`'s formals: how many

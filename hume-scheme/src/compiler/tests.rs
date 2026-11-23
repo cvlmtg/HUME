@@ -1,32 +1,36 @@
-use super::*;
-use crate::heap::PairHandle;
-use crate::symbol::SymbolTable;
-use crate::testing::{Compilation, MILLION, as_pair, at, compile_source, compile_unit};
+use rustc_hash::FxHashSet;
 
-/// The outcome of compiling the one datum of a source against fresh
-/// globals.
+use super::*;
+use crate::globals::GlobalSlot;
+use crate::heap::PairHandle;
+use crate::testing::{
+    Compilation, MILLION, as_pair, at, compile_form, compile_source, form_unit, top_level, unit_of,
+};
+use crate::toplevel::TopLevel;
+
+/// The outcome of compiling the one datum of a source in a fresh
+/// interaction environment.
 struct Compiled {
-    result: Result<Rc<Unit>, Error>,
+    result: Result<ClosureHandle, Error>,
     heap: Heap,
     datum: Value,
-    globals: Globals,
+    top: TopLevel,
     /// The span lookups compiling made.
     lookups: usize,
 }
 
 fn compile_sole(source: &str) -> Compiled {
-    let (mut heap, mut symbols) = (Heap::default(), SymbolTable::default());
-    let mut globals = Globals::default();
+    let (mut heap, mut symbols, mut top) = top_level();
     let Compilation {
         datum,
         result,
         lookups,
-    } = compile_source(source, &mut heap, &mut symbols, &mut globals);
+    } = compile_source(source, &mut heap, &mut symbols, &mut top);
     Compiled {
         result,
         heap,
         datum,
-        globals,
+        top,
         lookups,
     }
 }
@@ -49,7 +53,47 @@ fn global_references_resolve_once_at_compile_time() {
     // a b a c a f a b d
     let compiled = compile_sole("(begin (define a b) (set! a c) (if a (f a b) d))");
     assert!(compiled.result.is_ok());
-    assert_eq!(compiled.globals.resolutions, 9);
+    assert_eq!(compiled.top.resolutions, 9);
+}
+
+#[test]
+fn a_unit_lists_every_location_its_code_names() {
+    let (mut heap, mut symbols, mut top) = top_level();
+    let form = compile_form(
+        "(begin (define a b) (set! a c) (lambda () d))",
+        &mut heap,
+        &mut symbols,
+        &mut top,
+    );
+    let unit = unit_of(&heap, form);
+    let held: FxHashSet<GlobalSlot> = heap.environment(top.interaction()).locations().collect();
+    assert!(unit.locations().iter().all(|slot| held.contains(slot)));
+    let mut names: Vec<&str> = unit
+        .locations()
+        .iter()
+        .map(|&slot| symbols.name(heap.locations().name(slot)))
+        .collect();
+    names.sort_unstable();
+    assert_eq!(names, ["a", "b", "c", "d"]);
+
+    let [read, assigned, defined] = ["r", "s", "t"].map(|name| {
+        let name = symbols.intern(name);
+        heap.locations_mut().mint(name)
+    });
+    let unit = form_unit(
+        Vec::new(),
+        vec![
+            Instr::Global(read),
+            Instr::SetGlobal(assigned),
+            Instr::DefineGlobal(defined),
+            Instr::Global(read),
+            Instr::Return,
+        ],
+        Vec::new(),
+    );
+    let listed: FxHashSet<GlobalSlot> = unit.locations().iter().copied().collect();
+    assert_eq!(unit.locations().len(), 3);
+    assert_eq!(listed, FxHashSet::from_iter([read, assigned, defined]));
 }
 
 /// `(begin (g) (g) ... (g))`, `MILLION` list forms wide.
@@ -138,15 +182,12 @@ fn shared_forms_compile() {
     }
 }
 
-/// The unit `source`'s one datum compiles to against fresh globals. Panics
-/// when it does not compile.
+/// The unit `source`'s one datum compiles to in a fresh interaction
+/// environment. Panics when it does not compile.
 fn compiled_unit(source: &str) -> Rc<Unit> {
-    compile_unit(
-        source,
-        &mut Heap::default(),
-        &mut SymbolTable::default(),
-        &mut Globals::default(),
-    )
+    let (mut heap, mut symbols, mut top) = top_level();
+    let form = compile_form(source, &mut heap, &mut symbols, &mut top);
+    unit_of(&heap, form)
 }
 
 #[test]
@@ -373,9 +414,10 @@ fn a_million_deep_macro_nest_compiles() {
         ")".repeat(MILLION)
     );
     let compiled = compile_sole(&nest);
-    let Ok(unit) = &compiled.result else {
+    let Ok(form) = compiled.result else {
         panic!("the nest does not compile: {:?}", compile_error(&compiled));
     };
+    let unit = unit_of(&compiled.heap, form);
     // Every `let` shares the top-level form's frame, which holds the outer
     // `x` and each level's `v` at once.
     assert_eq!(unit.codes.len(), 1);
@@ -473,13 +515,14 @@ fn a_clause_opens_its_defined_slots_unassigned() {
 
 #[test]
 fn only_a_defined_variable_is_read_and_assigned_checked() {
-    let (mut heap, mut symbols) = (Heap::default(), SymbolTable::default());
-    let unit = compile_unit(
+    let (mut heap, mut symbols, mut top) = top_level();
+    let form = compile_form(
         "(lambda (p) (define d 1) p d (set! d 2) (lambda () p d (set! d 3)))",
         &mut heap,
         &mut symbols,
-        &mut Globals::default(),
+        &mut top,
     );
+    let unit = unit_of(&heap, form);
     let outer = &unit.codes[1].instructions[..];
     let [
         Instr::Unassigned,

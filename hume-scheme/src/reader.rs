@@ -214,6 +214,15 @@ impl Construct {
     }
 }
 
+/// What a reader keeps between two datums: where it stopped, and whether it
+/// folds case. [`Reader::resume`] continues a text from it, so a caller can
+/// hold the text and this and no reader.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Suspended {
+    position: usize,
+    fold_case: bool,
+}
+
 /// Reads the datums of one source text in order.
 pub struct Reader<'src> {
     source: &'src str,
@@ -528,9 +537,38 @@ impl<'src> Reader<'src> {
         self
     }
 
+    /// The reader that reads `source` on from where `suspended`, which a
+    /// reader of the same text made after a datum, stopped.
+    pub(crate) fn resume(source: &'src str, suspended: Suspended) -> Self {
+        Self {
+            position: suspended.position,
+            fold_case: suspended.fold_case,
+            ..Self::new(source)
+        }
+    }
+
+    /// Where this reader stopped. A reader holds no other state between two
+    /// datums, so it is called only after one that read whole.
+    pub(crate) fn suspend(self) -> Suspended {
+        debug_assert!(
+            self.frames.is_empty() && self.elements.is_empty() && self.error.is_none(),
+            "a reader is suspended between two datums"
+        );
+        Suspended {
+            position: self.position,
+            fold_case: self.fold_case,
+        }
+    }
+
     /// The source ranges of the objects the last datum read allocated.
     pub fn spans(&self) -> &SpanTable {
         &self.spans
+    }
+
+    /// The source ranges of the objects the last datum read allocated,
+    /// which the reader keeps no more.
+    pub(crate) fn take_spans(&mut self) -> SpanTable {
+        mem::take(&mut self.spans)
     }
 
     /// Reads the next datum. `Ok(None)` means only intertoken space is left.

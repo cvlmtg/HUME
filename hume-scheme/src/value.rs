@@ -1,6 +1,6 @@
 use crate::heap::{
-    BytevectorHandle, ClosureHandle, ErrorObjectHandle, HeapRef, NativeHandle, PairHandle,
-    PromiseHandle, RecordHandle, RecordTypeHandle, StringHandle, VectorHandle,
+    BytevectorHandle, ClosureHandle, EnvironmentHandle, ErrorObjectHandle, HeapRef, NativeHandle,
+    PairHandle, PromiseHandle, RecordHandle, RecordTypeHandle, StringHandle, VectorHandle,
 };
 use crate::symbol::Symbol;
 
@@ -46,6 +46,9 @@ pub enum Value {
     ErrorObject(ErrorObjectHandle),
     /// A promise `delay`, `delay-force` or `make-promise` made.
     Promise(PromiseHandle),
+    /// An environment: what each top-level name means where code is
+    /// compiled in it.
+    Environment(EnvironmentHandle),
 }
 
 /// A value that is a procedure, by the kind of object it is.
@@ -128,6 +131,7 @@ impl EqvKey {
             Value::RecordType(record_type) => Self::Object(record_type.into()),
             Value::ErrorObject(error_object) => Self::Object(error_object.into()),
             Value::Promise(promise) => Self::Object(promise.into()),
+            Value::Environment(environment) => Self::Object(environment.into()),
         }
     }
 }

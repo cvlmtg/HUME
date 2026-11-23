@@ -1,5 +1,6 @@
-//! The compiler: expansion of a top-level form, then emission of VM code for
-//! it, one code per lambda.
+//! The compiler: expansion of a top-level form in an environment, then
+//! emission of VM code for it, one code per lambda, into a unit that lists
+//! the locations its code names.
 //!
 //! Emission walks the AST with an explicit task stack, so a form nested to
 //! any depth compiles in constant Rust stack. A jump is emitted with a
@@ -17,39 +18,185 @@ use std::rc::Rc;
 use rustc_hash::FxHashMap;
 
 use crate::code::{CaptureSource, Clause, Clauses, Code, InlineOp, Instr, Receive, Unit};
-use crate::error::{Error, Span};
-use crate::globals::Globals;
-use crate::heap::Heap;
+use crate::error::{Error, Location, Span};
+use crate::heap::{ClosureHandle, EnvironmentHandle, Heap};
+use crate::library::import_declaration;
 use crate::reader::SpanTable;
 use crate::symbol::{Symbol, SymbolTable};
+use crate::toplevel::TopLevel;
 use crate::value::Value;
 use expander::{Ast, BindingId, LambdaId, NodeId, NodeKind, VarRef};
-pub(crate) use expander::{Identifier, Macro};
+pub(crate) use expander::{Environment, Export, select_declarations};
 
-/// Finds an included file: it takes the file's name as the `include` wrote
-/// it and the name of the source that includes it, and returns the name
-/// that identifies the file and its text, or the reason the file cannot be
+/// Finds a file for an `include` or a `load`: it takes the file's name as
+/// the form wrote it and the name of the source that includes it, `None`
+/// for a `load` and a datum given to `eval`, and returns the name that
+/// identifies the file and its text, or the reason the file cannot be
 /// supplied.
-pub(crate) type IncludeResolver = dyn Fn(&str, &str) -> Result<(String, String), String>;
+pub(crate) type IncludeResolver = dyn Fn(&str, Option<&str>) -> Result<(String, String), String>;
 
-/// Compiles `datum`, a top-level form read from the source named `source`
-/// with the spans in `spans`, whose symbols `symbols` names and to which
-/// an included file's reader adds, resolving its top-level names in
-/// `globals` and finding the files it includes through `resolver`.
+/// Where a top-level form came from.
+#[derive(Clone, Copy)]
+pub(crate) enum Origin<'a> {
+    /// A datum a reader read from the source named `source`, with the spans
+    /// in `spans`. Its constants are literal constants of source text, so
+    /// they are immutable.
+    Text {
+        spans: &'a SpanTable,
+        source: &'a Rc<str>,
+    },
+    /// A datum handed to `eval`. It has no spans, and its constants keep
+    /// their mutability. R7RS §3.4 makes a literal constant of source text
+    /// immutable, and what `eval` is given is no source text.
+    Data,
+}
+
+impl<'a> Origin<'a> {
+    /// The reader's spans of the datum, none for a datum given to `eval`.
+    pub(crate) fn spans(self) -> Option<&'a SpanTable> {
+        match self {
+            Self::Text { spans, .. } => Some(spans),
+            Self::Data => None,
+        }
+    }
+
+    /// The source the datum was read from, which an include in it is
+    /// included from; none for a datum given to `eval`.
+    pub(crate) fn source(self) -> Option<&'a Rc<str>> {
+        match self {
+            Self::Text { source, .. } => Some(source),
+            Self::Data => None,
+        }
+    }
+
+    /// The name backtraces give the datum's source: the source's own, or
+    /// `top`'s name for the data `eval` runs.
+    pub(crate) fn name<'t>(self, top: &'t TopLevel) -> &'t Rc<str>
+    where
+        'a: 't,
+    {
+        self.source().unwrap_or_else(|| top.eval_source())
+    }
+
+    /// Where `value`, a part of the datum, is: at its own span, or at
+    /// `enclosing`'s when the reader gave it none.
+    pub(crate) fn location(self, top: &TopLevel, value: Value, enclosing: Value) -> Location {
+        let spans = self.spans();
+        Location {
+            source: Rc::clone(self.name(top)),
+            span: spans.and_then(|table| table.get(value).or_else(|| table.get(enclosing))),
+        }
+    }
+}
+
+/// Where the import declarations of a text, or of a datum given to `eval`,
+/// may be.
+#[derive(Clone, Copy)]
+pub(crate) enum Imports {
+    /// Among its other forms: the interaction environment's rule, R7RS
+    /// §5.7.
+    Anywhere,
+    /// One or more first, and none after another form: a program's rule,
+    /// R7RS §7.1.6. `imported` once one was read, `started` once another
+    /// form was.
+    Leading { imported: bool, started: bool },
+    /// In none of its forms: a datum headed by `import` is a form like any
+    /// other.
+    Nowhere,
+}
+
+impl Imports {
+    /// The rule of the forms `load` and `eval` evaluate in `environment`:
+    /// the interaction environment's takes import declarations anywhere.
+    pub(crate) fn of(environment: &Environment) -> Self {
+        if environment.is_interaction() {
+            Self::Anywhere
+        } else {
+            Self::Nowhere
+        }
+    }
+
+    /// Checks the end of a text named `source`: a program with no import
+    /// declaration is an error.
+    pub(crate) fn finish(self, source: &Rc<str>) -> Result<(), Error> {
+        match self {
+            Self::Leading {
+                imported: false, ..
+            } => Err(Error::program_has_no_import_declaration(Location {
+                source: Rc::clone(source),
+                span: None,
+            })),
+            Self::Leading { .. } | Self::Anywhere | Self::Nowhere => Ok(()),
+        }
+    }
+}
+
+/// What a top-level form of a text or a datum given to `eval` is.
+pub(crate) enum TopLevelForm {
+    /// An import declaration: its import sets, each with where it is.
+    Import(Vec<(Value, Location)>),
+    /// Any other form: the procedure that runs it.
+    Run(ClosureHandle),
+}
+
+/// What `datum`, the next top-level form of `origin`, is where `imports`
+/// says where import declarations may be: an import declaration, or the
+/// procedure that runs it as [`compile`] compiles it. An import declaration
+/// a program has after another form, and a form a program has before any
+/// import declaration, are errors.
+pub(crate) fn top_level_form(
+    heap: &mut Heap,
+    datum: Value,
+    origin: Origin,
+    top: &mut TopLevel,
+    environment: EnvironmentHandle,
+    symbols: &mut SymbolTable,
+    imports: &mut Imports,
+) -> Result<TopLevelForm, Error> {
+    let declaration = match imports {
+        Imports::Nowhere => None,
+        Imports::Anywhere | Imports::Leading { .. } => import_declaration(heap, datum, origin, top)
+            .map_err(|error| error.traced(vec![origin.location(top, datum, datum)]))?,
+    };
+    if let Imports::Leading { imported, started } = imports {
+        match (&declaration, *imported, *started) {
+            (Some(_), _, true) => {
+                let at = origin.location(top, datum, datum);
+                return Err(Error::import_declaration_after_start(datum, at));
+            }
+            (None, false, _) => {
+                let at = origin.location(top, datum, datum);
+                return Err(Error::program_has_no_import_declaration(at));
+            }
+            _ => {}
+        }
+        *imported |= declaration.is_some();
+        *started |= declaration.is_none();
+    }
+    match declaration {
+        Some(sets) => Ok(TopLevelForm::Import(sets)),
+        None => compile(heap, datum, origin, top, environment, symbols).map(TopLevelForm::Run),
+    }
+}
+
+/// Compiles `datum`, a top-level form of `origin`, whose symbols `symbols`
+/// names and to which an included file's reader adds, resolving its
+/// top-level names in `environment` and finding the files it includes in
+/// `top`. Returns the procedure that runs the form.
 pub(crate) fn compile(
     heap: &mut Heap,
     datum: Value,
-    spans: &SpanTable,
-    source: &Rc<str>,
-    globals: &mut Globals,
+    origin: Origin,
+    top: &mut TopLevel,
+    environment: EnvironmentHandle,
     symbols: &mut SymbolTable,
-    resolver: Option<&IncludeResolver>,
-) -> Result<Rc<Unit>, Error> {
-    let ast = expander::expand(heap, datum, spans, source, globals, symbols, resolver)?;
+) -> Result<ClosureHandle, Error> {
+    let ast = expander::expand(heap, datum, origin, top, environment, symbols)?;
+    let source = Rc::clone(origin.name(top));
     let mut emitter = Emitter {
         ast: &ast,
+        tail: matches!(origin, Origin::Data),
         heap,
-        globals,
         lambda: LambdaId::TOP_LEVEL,
         constants: Vec::new(),
         names: FxHashMap::default(),
@@ -59,14 +206,13 @@ pub(crate) fn compile(
     };
     let codes = ast.lambdas().map(|(id, _)| emitter.code(id)).collect();
     let constants = emitter.constants;
-    for &constant in &constants {
-        heap.freeze(constant);
+    if matches!(origin, Origin::Text { .. }) {
+        for &constant in &constants {
+            heap.freeze(constant);
+        }
     }
-    Ok(Rc::new(Unit {
-        source: Rc::clone(source),
-        constants,
-        codes,
-    }))
+    let unit = Rc::new(Unit::new(source, constants, codes));
+    Ok(heap.alloc_form(unit))
 }
 
 enum Task<'a> {
@@ -102,12 +248,24 @@ impl Task<'_> {
     }
 }
 
+/// How a call computes its op inline.
+#[derive(Clone, Copy)]
+enum InlineCall {
+    /// The operator is a variable nothing assigns: the op runs on the
+    /// operands, and the operator is not evaluated.
+    Unchecked(InlineOp),
+    /// The operator is evaluated and must still be the op's builtin when
+    /// the call runs.
+    Checked(InlineOp),
+}
+
 /// Emits the codes of one unit, one at a time.
 struct Emitter<'a> {
     ast: &'a Ast,
-    /// With `globals`, what a call's global operator holds at compile time.
+    /// Whether the top-level form's last expression is in a tail context.
+    tail: bool,
+    /// What a call's global operator holds at compile time.
     heap: &'a Heap,
-    globals: &'a Globals,
     /// The lambda whose code is being emitted.
     lambda: LambdaId,
     /// The unit's.
@@ -149,8 +307,10 @@ impl<'a> Emitter<'a> {
                 // expression [...] occurs in a tail context. The same is true
                 // of all the bodies of case-lambda expressions." A top-level
                 // form is no lambda body, so its frame stays for the
-                // backtrace.
-                self.sequence(&clause.body, lambda.parent.is_some());
+                // backtrace. The datum `eval` runs has no source to show, so
+                // its last expression is in a tail context, and an `eval` in
+                // a tail context takes no frame.
+                self.sequence(&clause.body, lambda.parent.is_some() || self.tail);
                 while let Some(task) = self.tasks.pop() {
                     self.run(task);
                 }
@@ -357,9 +517,12 @@ impl<'a> Emitter<'a> {
             }
             NodeKind::Call { operator, operands } => {
                 let argc = index(operands.len());
-                let call = match (self.inline_op(*operator, argc), tail) {
-                    (Some(op), true) => Instr::TailInline(op),
-                    (Some(op), false) => Instr::Inline(op),
+                let inline = self.inline_call(*operator, argc);
+                let call = match (inline, tail) {
+                    (Some(InlineCall::Unchecked(op)), true) => Instr::TailInlineUnchecked(op),
+                    (Some(InlineCall::Unchecked(op)), false) => Instr::InlineUnchecked(op),
+                    (Some(InlineCall::Checked(op)), true) => Instr::TailInline(op),
+                    (Some(InlineCall::Checked(op)), false) => Instr::Inline(op),
                     (None, true) => Instr::TailCall(argc),
                     (None, false) => Instr::Call(argc),
                 };
@@ -370,22 +533,33 @@ impl<'a> Emitter<'a> {
                         .rev()
                         .map(|&operand| Task::non_tail(operand)),
                 );
-                self.tasks.push(Task::non_tail(*operator));
+                if !matches!(inline, Some(InlineCall::Unchecked(_))) {
+                    self.tasks.push(Task::non_tail(*operator));
+                }
             }
         }
     }
 
-    /// The op a call of `operator` with `argc` operands runs inline:
-    /// `operator` is a global that holds the op's builtin now, and the call
-    /// has the op's operand count. The instruction checks the global again
-    /// each time it runs, since a REPL can rebind it (§5.2).
-    fn inline_op(&self, operator: NodeId, argc: u32) -> Option<InlineOp> {
+    /// How a call of `operator` with `argc` operands runs an op inline, if
+    /// it does: `operator` is a global that holds the op's builtin now, and
+    /// the call has the op's operand count. A standard location is never
+    /// assigned, so a call through one needs no operator at run time. The
+    /// instruction of any other location checks the global again each time
+    /// it runs, since a REPL or a library can rebind it (§5.2).
+    fn inline_call(&self, operator: NodeId, argc: u32) -> Option<InlineCall> {
         let NodeKind::Variable(VarRef::Global(slot)) = self.ast.node(operator).kind else {
             return None;
         };
-        self.heap
-            .inline_op(self.globals.get(slot)?)
-            .filter(|op| op.operands() == argc)
+        let locations = self.heap.locations();
+        let op = self
+            .heap
+            .inline_op(locations.get(slot)?)
+            .filter(|op| op.operands() == argc)?;
+        Some(if locations.is_standard(slot) {
+            InlineCall::Unchecked(op)
+        } else {
+            InlineCall::Checked(op)
+        })
     }
 
     /// Queues `children` in order, each but the last followed by a `Pop`,

@@ -1,6 +1,7 @@
 //! The core forms: the forms the expander handles itself, each named by
 //! its keyword. It turns most into nodes, and rewrites a derived form, such
-//! as `let`, to the forms it stands for.
+//! as `let`, to the forms it stands for. And the auxiliary syntax, the
+//! keywords that mean something only inside such a form.
 
 use crate::symbol::{PREDEFINED_COUNT, Symbol};
 
@@ -82,6 +83,18 @@ const KEYWORDS: [(Core, Symbol); 35] = [
     (Core::DelayForce, Symbol::DELAY_FORCE),
 ];
 
+/// The standard name of each auxiliary keyword: R7RS §4.2.1 uses `else`
+/// and `=>` in `cond` and `case`, §4.3.2 `...` and `_` in `syntax-rules`,
+/// and §4.2.8 `unquote` and `unquote-splicing` in a quasiquote template.
+pub(super) const AUXILIARY: [Symbol; 6] = [
+    Symbol::ELSE,
+    Symbol::ARROW,
+    Symbol::ELLIPSIS,
+    Symbol::UNDERSCORE,
+    Symbol::UNQUOTE,
+    Symbol::UNQUOTE_SPLICING,
+];
+
 /// The core form each predefined symbol names, by its index.
 const BY_INDEX: [Option<Core>; PREDEFINED_COUNT] = {
     let mut table = [None; PREDEFINED_COUNT];
@@ -98,6 +111,11 @@ const BY_INDEX: [Option<Core>; PREDEFINED_COUNT] = {
 };
 
 impl Core {
+    /// Every core form, with the keyword that names it.
+    pub(super) fn all() -> impl Iterator<Item = (Self, Symbol)> {
+        KEYWORDS.into_iter()
+    }
+
     /// The core form `keyword` names, `None` for any other symbol.
     pub(super) fn of(keyword: Symbol) -> Option<Self> {
         BY_INDEX[keyword.predefined_index()?]

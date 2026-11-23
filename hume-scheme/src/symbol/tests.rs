@@ -64,6 +64,17 @@ fn every_table_holds_the_predefined_symbols() {
         (Symbol::GUARD, "guard"),
         (Symbol::DELAY, "delay"),
         (Symbol::DELAY_FORCE, "delay-force"),
+        (Symbol::IMPORT, "import"),
+        (Symbol::ONLY, "only"),
+        (Symbol::EXCEPT, "except"),
+        (Symbol::PREFIX, "prefix"),
+        (Symbol::RENAME, "rename"),
+        (Symbol::DEFINE_LIBRARY, "define-library"),
+        (Symbol::EXPORT, "export"),
+        (
+            Symbol::INCLUDE_LIBRARY_DECLARATIONS,
+            "include-library-declarations",
+        ),
     ];
     assert_eq!(PREDEFINED, predefined);
     for (id, (symbol, name)) in (0..).zip(predefined) {

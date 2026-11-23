@@ -47,7 +47,10 @@ site.
 
 **Collection.** The heap is collected when allocation since the last collection
 exceeds a share of the live heap. The roots are the VM's value stack and frames,
-the global tables, and the values an embedder roots.
+and the values an embedder or the interpreter roots, the interpreter's
+environments among them. A global variable's location lives while a reachable
+environment or the compiled code of a reachable procedure names it, and its slot
+is reused once neither does.
 
 Collection runs only at VM safe points, never inside a native procedure, and a
 native procedure never re-enters the VM. A native can therefore hold `Value`s in
@@ -69,22 +72,36 @@ on the Rust stack. Calls in tail position replace their frame. Non-tail recursio
 deeper than a configurable limit raises an error. Locals are addressed by frame
 slot. A closure holds a flat copy of the variables it captures, and a captured
 variable that is also assigned lives in a box both sides share. Global references
-resolve at compile time to a table slot, which holds an unbound marker until the
-variable is defined.
+resolve at compile time to a location of an environment, a slot of one table the
+heap owns, which holds an unbound marker until the variable is defined.
 
-**Primitive inlining.** In a program or a library the report makes imported
-bindings immutable. A call whose operator resolves to the `(scheme base)` binding
-of `car`, `+`, `eq?` or another primitive therefore compiles to an opcode, with a
-fixnum fast path for arithmetic. At `Interpreter::eval`'s top level a global can be
-rebound, as a REPL permits (§5.2), so the opcode checks that its operator is still
-the builtin and otherwise makes the ordinary call. A name shadowed by a local
+**Primitive inlining.** The standard environment's variables sit at locations no
+Scheme code assigns: an import or a name a derived form inserts reaches one, and
+the REPL's own variables are separate locations. A call whose operator resolves to
+a standard location of `car`, `+`, `eq?` or another primitive therefore compiles
+to an opcode that runs the op on its operands, with a fixnum fast path for
+arithmetic, and no operator is evaluated or checked. A call through any other
+location that holds a primitive when the call compiles, a REPL variable (§5.2) or a
+library's own variable, compiles to an opcode that checks that its operator is
+still the builtin and otherwise makes the ordinary call. A name shadowed by a local
 binding stays an ordinary call. The two-operand calls of `+`, `-`, `*`, `=`, `<`,
 `>`, `<=`, `>=`, `cons` and `eq?` and the one-operand calls of `car`, `cdr`,
 `null?`, `pair?` and `not` run inline; any other operand count is an ordinary call.
 
 **Top level.** `Interpreter::eval` evaluates as a REPL does (§5.7). Its
-environment starts with the core syntax and the builtin procedures bound and takes
-no import, so it is no program (§5.1). The builtin procedures are the numeric
+environment starts with the core syntax and the builtin procedures bound, each
+variable at a location of its own, so it is no program (§5.1). It takes import
+declarations anywhere among its forms. An import binds each name its import sets
+yield to the library's binding, in place of what the name was bound to, and code
+compiled before keeps the binding it was compiled against. A `set!` of an imported
+binding is the error `immutable binding`; a definition of an imported name binds it
+to a new location, as a REPL permits (§5.2). The standard libraries importable are
+`(scheme base)` without its port, input and output procedures, `(scheme
+case-lambda)`, `(scheme char)`, `(scheme cxr)`, `(scheme eval)`, `(scheme
+inexact)`, `(scheme lazy)`, `(scheme load)`, `(scheme r5rs)` and `(scheme repl)`,
+each binding a standard identifier to the one binding it has in every library.
+`(scheme r5rs)` lacks the names of `(scheme complex)` and of the port procedures,
+and adds the R5RS keywords the report's list omits. The builtin procedures are the numeric
 procedures of `(scheme base)` and `(scheme inexact)`, the pair, list, symbol,
 boolean, equivalence, character, string, vector and bytevector procedures of
 `(scheme base)` and `(scheme char)`, the `(scheme cxr)` procedures, and
@@ -93,9 +110,44 @@ boolean, equivalence, character, string, vector and bytevector procedures of
 `call-with-current-continuation` and its abbreviation `call/cc`, `dynamic-wind`,
 `with-exception-handler`, `raise`, `raise-continuable`, `error`, `error-object?`,
 `error-object-message`, `error-object-irritants`, `make-parameter`, `make-promise`,
-`promise?` and `force`.
-A top-level `define` of a keyword binds it to a new location (§5.3.1). §5.2
-permits that in a REPL and makes it an error in a program or a library.
+`promise?`, `force`, `features`, `eval`, `environment`, `interaction-environment`,
+`scheme-report-environment`, `null-environment`, `load`, and `exact->inexact` and
+`inexact->exact`, the R5RS names of `inexact` and `exact`.
+A top-level `define` of a keyword binds it to a new location (§5.3.1). That is
+an error only for an imported keyword in a program or a library (§5.2), which
+cannot redefine an imported binding; a definition of the environment's own keyword
+binds a new location everywhere.
+
+`Interpreter::run_program` evaluates a program (§5.1) in a new environment that
+binds nothing, so a core form is recognized only where an import binds its name to
+it. Its form loop is `eval`'s, with one rule more: one or more import declarations
+come first, and none after another form. An open environment, which a program's
+forms are compiled in, keeps every imported binding. Importing a name twice with
+different bindings is `identifier imported twice`, and a `set!`, a definition or a
+`define-syntax` of an imported name is `immutable binding`. The environment is a
+heap object rooted for the run, and its variables are freed with it unless a
+closure the program returned still names them.
+
+`eval`, `environment` and `load` run as evaluation frames of the running VM, never
+as a run of their own. `eval` compiles its datum in its environment as a top-level
+form and calls the form's procedure in its place, with the form's last expression in a tail
+context, so an `eval` in a tail context takes no frame. The datum is no source text:
+its constants keep their mutability, and an `include` in it has no including source.
+In the interaction environment a datum that is an import declaration imports, as a
+REPL form does. `environment` starts a frame that imports each
+of its sets into a new open environment, which it seals. A sealed environment
+accepts no definition (`immutable environment`) and binds no name, so a reference to
+a name it lacks is a location only the referencing code names, which is freed with
+that code. `scheme-report-environment` and `null-environment` return one sealed
+environment each, built once: the `(scheme r5rs)` exports, and those of them that
+are syntax. Only the version 5 is accepted.
+
+`load` asks the include resolver for the file, with no including source, and its
+frame reads one datum at a time: it compiles each form after the one before it
+has run, in the environment it was given, the interaction environment by default,
+where an import declaration imports as a REPL form does. A reader that stops
+between two datums keeps no state but its position and its case folding, so the
+frame holds the text and that position and no reader.
 
 **Literal constants.** The data of a `quote` and of a self-evaluating literal are
 immutable (§3.4). Compiling a form marks every pair, vector, string and bytevector
@@ -108,10 +160,12 @@ costs no memory. `set-car!`, `set-cdr!` and `list-set!` raise on a marked pair,
 
 **No nested VM runs.** `apply`, `call/cc`, `call-with-values`, `dynamic-wind`,
 `with-exception-handler`, `raise`, `raise-continuable`, `error`, `make-parameter`,
-`force`, `eval` and `load` are call protocols of the VM, and `parameterize` and
-`guard` expand to a call of one. `eval` and `load` compile their input, and the VM
-calls the result as a thunk on the same stacks. This is what keeps collection out
-of native procedures.
+`force`, `eval`, `environment` and `load` are call protocols of the VM, and
+`parameterize` and `guard` expand to a call of one. `eval`, `environment`, `load`,
+an import declaration and the loading of a library are evaluation frames, which
+read, compile and import in rounds. A frame calls the code it compiled as a thunk
+on the same stacks, and the form after it is compiled once that thunk has
+returned. This is what keeps collection out of native procedures.
 
 **Dynamic environment.** The wind list, the handler stack and the parameter
 bindings are each a persistent linked list, threaded through the control frames
@@ -148,12 +202,26 @@ character k of each string in round k, as the text is when the round starts.
 process's arguments, environment, working directory, standard streams or exit status
 on its own. Its only process-wide state is the counter that gives each heap and
 symbol table a distinct id. The clock behind `(scheme time)`, the procedures of
-`(scheme process-context)` (`exit`, `command-line`, environment variables), the
-initial current ports and the library resolver come from a host value the embedder
-supplies. Tests supply a clock they control.
+`(scheme process-context)` (`exit`, `command-line`, environment variables) and the
+initial current ports come from a host value the embedder supplies. Tests supply a
+clock they control. The library resolver is set on the interpreter, as the include
+resolver is.
 
 **Libraries.** `define-library` and `import`, with every kind of import set. The
-host's resolver maps a library name to its source text.
+library resolver the embedder sets on the interpreter maps a library name that is
+not standard to its source name and text, which hold one `define-library` of that
+name. A library's declarations are `export`, with `rename` specs, `import`,
+`begin`, `include`, `include-ci`, `include-library-declarations` and
+`cond-expand`. A library loads once per interpreter, on its first import, in
+frames of the running VM; one whose loading fails is not registered and loads
+afresh at the next import. A library that imports itself, directly or through
+another, is `library imports itself`, and exporting two different bindings under
+one name is `identifier exported twice`. A standard library is an export list over the standard
+environment, so a standard identifier has the one binding in every library that
+exports it. A name that starts with `scheme` and is none of those this crate
+provides is an unknown library, and the resolver is not asked for it. A `(library
+⟨name⟩)` feature requirement asks the resolver for a library that is not loaded,
+and the next import of that name loads from the source it gave.
 
 ## Testing
 
@@ -215,15 +283,18 @@ own.
     `call/cc`, `with-exception-handler`, `raise`, `raise-continuable`, `error` and
     error objects, `guard`, parameter objects and `parameterize`, and promises
     (`delay`, `delay-force` forced iteratively, `make-promise`, `force`).
-11. [ ] **Libraries and environments.** `define-library`, import sets (`only`,
+11. [x] **Libraries and environments.** `define-library`, import sets (`only`,
     `except`, `prefix`, `rename`), renamed exports, programs, immutable imports,
-    `eval`, `environment` and `interaction-environment`. The standard libraries
-    `(scheme ...)`: `base`, `case-lambda`, `char`, `cxr`, `eval`, `file`,
-    `inexact`, `lazy`, `load`, `process-context`, `read`, `repl`, `time`, `write`
-    and `r5rs`.
+    `eval`, `environment`, `interaction-environment`, `scheme-report-environment`,
+    `null-environment` and `load`. The standard libraries `(scheme ...)`: `base`
+    without its port and I/O procedures, `case-lambda`, `char`, `cxr`, `eval`,
+    `inexact`, `lazy`, `load`, `repl` and `r5rs`.
 12. [ ] **Ports and I/O.** Textual and binary ports, string and bytevector ports,
     `read`, `read-error?` and `file-error?`, the read and write procedure families,
-    `(scheme file)`, and the host's current ports, clock and process context.
+    and the host's current ports, clock and process context. The standard libraries
+    `(scheme file)`, `(scheme process-context)`, `(scheme read)`, `(scheme time)`
+    and `(scheme write)`, and the port and I/O names of `(scheme base)` and
+    `(scheme r5rs)`.
 13. [ ] **Conformance close-out.** Every suite section enabled and the skip list final.
     The concepts that came up along the way (an arena heap with handles, a bytecode
     VM, hygiene) written up in `docs/learning/` if they are not yet.

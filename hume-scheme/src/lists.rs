@@ -151,6 +151,16 @@ impl Pairs {
     }
 }
 
+/// The elements of `list`, or why it is no proper list.
+pub(crate) fn elements(heap: &Heap, list: Value) -> Result<Vec<Value>, Error> {
+    let mut pairs = pairs(list);
+    let mut elements = Vec::new();
+    while let Some(pair) = pairs.next(heap) {
+        elements.push(heap.car(pair?));
+    }
+    Ok(elements)
+}
+
 /// `()` ends `list`; any other `tail`, which is no pair, makes `list` no
 /// list.
 pub(crate) fn ended(list: Value, tail: Value) -> Result<(), Error> {

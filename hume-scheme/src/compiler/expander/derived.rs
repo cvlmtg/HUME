@@ -8,11 +8,12 @@
 //! no local binding of the program shadows: the core or derived form it
 //! names. It reaches a procedure in one of two ways. One the report names,
 //! such as `cons`, `memv` or `list->vector`, is inserted as a primitive
-//! identifier too, the top-level variable of that name, whatever the
-//! program has defined it as. One the report does not name is embedded as
-//! a self-evaluating constant, so the rewrite adds no name to the top-level
-//! environment. A variable a rewrite binds for its own use is a fresh
-//! identifier, which no identifier the program wrote can name.
+//! identifier too: the standard environment's variable of that name,
+//! whatever the form's environment binds the name to. One the report does
+//! not name is embedded as a self-evaluating constant, so the rewrite adds
+//! no name to the top-level environment. A variable a rewrite binds for
+//! its own use is a fresh identifier, which no identifier the program wrote
+//! can name.
 //!
 //! A list a rewrite builds under a derived form's keyword is opened without
 //! a walk of its spine, so its tail must be `()`, a list a rewrite built,
@@ -619,8 +620,9 @@ fn cond(expander: &mut Expander<'_>, site: &Site) -> Result<Stx, Error> {
 /// `(if (memv x '(⟨datum⟩ ...)) (begin ⟨expression⟩ ...) ⟨next⟩)`, ⟨next⟩
 /// being the dispatch of the clauses after it, a `=>` clause calls
 /// `(⟨receiver⟩ x)` instead, an else clause is its consequent alone, and no
-/// clause left is `(if #f #f)`. `memv` is the top-level procedure of that
-/// name. §3.5: the implied call of a `=>` clause is in a tail context when
+/// clause left is `(if #f #f)`. `memv` is the standard environment's
+/// procedure of that name, whatever the form's environment binds `memv`
+/// to. §3.5: the implied call of a `=>` clause is in a tail context when
 /// the `case` is.
 fn case(expander: &mut Expander<'_>, site: &Site) -> Result<Stx, Error> {
     let heap = &*expander.heap;
@@ -812,10 +814,10 @@ fn do_binding(heap: &Heap, spec: &Stx) -> Option<(Identifier, Stx, Stx)> {
 /// outermost quasiquote. The nesting level increases by one inside each
 /// successive quasiquotation, and decreases by one inside each
 /// unquotation." "Portions that do not need to be rebuilt are always
-/// literal." So the template is rebuilt from `cons`, `append` and
-/// `list->vector`, the top-level procedures of those names, around
-/// `(quote ⟨part⟩)` for each largest part that holds no substitution, where
-/// ⟨part⟩ is the template's own data.
+/// literal." So the template is rebuilt from the standard environment's
+/// `cons`, `append` and `list->vector`, whatever the form's environment
+/// binds those names to, around `(quote ⟨part⟩)` for each largest part that
+/// holds no substitution, where ⟨part⟩ is the template's own data.
 fn quasiquote(expander: &mut Expander<'_>, site: &Site) -> Result<Stx, Error> {
     let heap = &*expander.heap;
     let rebuilt = first_and_rest(heap, site)
@@ -1312,8 +1314,8 @@ fn quoted(datum: Stx) -> Stx {
     list(vec![keyword(Symbol::QUOTE), datum])
 }
 
-/// `(⟨procedure⟩ ⟨first⟩ ⟨second⟩)`, a call of the top-level procedure
-/// named `procedure`.
+/// `(⟨procedure⟩ ⟨first⟩ ⟨second⟩)`, a call of the standard environment's
+/// procedure named `procedure`.
 fn call(procedure: Symbol, first: Stx, second: Stx) -> Stx {
     list(vec![keyword(procedure), first, second])
 }
@@ -1362,12 +1364,11 @@ fn bind_fresh(
 
 /// A fresh identifier for `name`, bound where the rewrite inserts it.
 fn fresh(expander: &Expander<'_>, name: Identifier) -> Identifier {
-    Identifier::lexical(name, expander.scopes.len())
+    Identifier::lexical(name, expander.here())
 }
 
-/// `name` as a rewrite inserts it: the core or derived form named `name`,
-/// else the top-level variable of that name, whatever binds `name` where
-/// the result is expanded.
+/// `name` as a rewrite inserts it: what `name` means in the standard
+/// environment, whatever binds `name` where the result is expanded.
 fn keyword(name: Symbol) -> Stx {
     Stx::Identifier(Identifier::primitive(name))
 }

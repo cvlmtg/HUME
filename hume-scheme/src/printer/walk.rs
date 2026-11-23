@@ -54,6 +54,7 @@ pub(super) enum Leaf {
     RecordType(RecordTypeHandle),
     ErrorObject(ErrorObjectHandle),
     Promise,
+    Environment,
 }
 
 impl Datum {
@@ -77,6 +78,7 @@ impl Datum {
             Value::RecordType(record_type) => Self::Leaf(Leaf::RecordType(record_type)),
             Value::ErrorObject(error_object) => Self::Leaf(Leaf::ErrorObject(error_object)),
             Value::Promise(_) => Self::Leaf(Leaf::Promise),
+            Value::Environment(_) => Self::Leaf(Leaf::Environment),
         }
     }
 }

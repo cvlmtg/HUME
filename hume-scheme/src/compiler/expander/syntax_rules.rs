@@ -21,7 +21,7 @@ use rustc_hash::FxHashMap;
 
 use super::derived::operands;
 use super::stx::{Element, Identifier, OpenObjects, Stx};
-use super::{Denotation, Expander, Site};
+use super::{Denotation, Expander, Sight, Site};
 use crate::equivalence;
 use crate::error::Error;
 use crate::heap::{Heap, HeapRef, Rooted};
@@ -31,9 +31,12 @@ use crate::value::Value;
 /// A macro a `syntax-rules` spec specifies.
 pub(crate) struct Macro {
     rules: Vec<Rule>,
-    /// How many scopes were open where the spec was, the scopes its
-    /// literals and the identifiers its templates insert are resolved in.
-    visible: usize,
+    /// Where its literals and the identifiers its templates insert are
+    /// resolved: the scopes open where the spec was, then the environment of
+    /// the form the spec is in. The macro lives in that environment, in the
+    /// scopes of a compile in it, or among its hidden bindings, so the
+    /// environment outlives it and the handle needs no root of its own.
+    sight: Sight,
     /// The spec as data, which holds every constant of the rules, so they
     /// live as long as the macro.
     _spec: Rooted,
@@ -133,7 +136,7 @@ impl Macro {
         let spec = site.form.to_datum(expander.heap);
         Ok(Self {
             rules,
-            visible: expander.scopes.len(),
+            sight: expander.here(),
             _spec: expander.heap.root(spec),
         })
     }
@@ -202,8 +205,8 @@ impl Macro {
                 // binding."
                 Pattern::Literal(literal) => {
                     let identifier = input.identifier()?;
-                    let here = expander.denote(identifier, expander.scopes.len());
-                    if here != expander.denote(literal, self.visible) {
+                    let here = expander.denote_here(identifier);
+                    if here != expander.denote(literal, self.sight) {
                         return None;
                     }
                 }
@@ -275,7 +278,7 @@ impl Macro {
         let inserted: Vec<Stx> = rule
             .inserted
             .iter()
-            .map(|name| Stx::Identifier(Identifier::lexical(name.clone(), self.visible)))
+            .map(|name| Stx::Identifier(Identifier::lexical(name.clone(), self.sight)))
             .collect();
         // What each pattern variable is bound to in the repetitions being
         // transcribed.
@@ -572,7 +575,7 @@ impl<'e, 'a> Spec<'e, 'a> {
             .ok_or(Fault::Malformed)?;
         Ok(Self {
             expander,
-            ellipsis: expander.denote(&ellipsis, expander.scopes.len()),
+            ellipsis: expander.denote_here(&ellipsis),
             literals,
             rules: operands.collect(),
         })

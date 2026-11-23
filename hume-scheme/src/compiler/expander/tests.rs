@@ -1,10 +1,11 @@
 use super::*;
+use crate::compiler::IncludeResolver;
 use crate::interpreter::Interpreter;
 use crate::printer::PrintMode;
 use crate::symbol::SymbolTable;
 use crate::testing::{
     SOURCE_NAME, add1, as_pair, assert_values, at, compile_source, eval, eval_error, nth, printed,
-    read_sole, span_of,
+    read_sole, span_of, top_level,
 };
 
 /// The plain symbol of each element `stx`'s spine walk yields. Panics on an
@@ -61,30 +62,33 @@ fn to_datum_reuses_reader_data_and_plains_aliases() {
     assert_eq!(as_pair(heap.cdr(rest)), as_pair(datum));
 }
 
-/// Runs `test` on an expander over a fresh heap and globals, once each of
-/// `definitions` is compiled, with the form `source` reads to and the
-/// symbols it interned.
+/// Runs `test` on an expander over a fresh heap and top-level state, once
+/// each of `definitions` is compiled, with the form `source` reads to and
+/// the symbols it interned.
 fn with_expander<T>(
     definitions: &[&str],
     source: &str,
-    resolver: Option<&IncludeResolver>,
+    resolver: Option<Box<IncludeResolver>>,
     test: impl FnOnce(Expander<'_>, Stx) -> T,
 ) -> T {
-    let (mut heap, mut symbols) = (Heap::default(), SymbolTable::default());
-    let mut globals = Globals::default();
+    let (mut heap, mut symbols, mut top) = top_level();
     for definition in definitions {
-        let compilation = compile_source(definition, &mut heap, &mut symbols, &mut globals);
+        let compilation = compile_source(definition, &mut heap, &mut symbols, &mut top);
         assert!(compilation.result.is_ok(), "{definition} does not compile");
     }
     let (reader, datum) = read_sole(source, &mut heap, &mut symbols);
     let name: Rc<str> = Rc::from(SOURCE_NAME);
+    top.include_resolver = resolver;
+    let environment = top.interaction();
     let expander = Expander::new(
         &mut heap,
-        reader.spans(),
-        &name,
-        &mut globals,
+        Origin::Text {
+            spans: reader.spans(),
+            source: &name,
+        },
+        &mut top,
+        environment,
         &mut symbols,
-        resolver,
     );
     test(expander, Stx::of(datum))
 }
@@ -112,13 +116,30 @@ fn rewrite_to_core_heads(expander: &mut Expander<'_>, form: Stx) -> usize {
         let denotation = head
             .identifier()
             .filter(|head| !bound.contains(head))
-            .map(|head| expander.denote(head, 0));
+            .map(|head| {
+                let sight = Sight {
+                    visible: 0,
+                    environment: expander.environment,
+                };
+                expander.denote(head, sight)
+            });
         let core = match denotation {
-            Some(Denotation::Core(core)) => Some(core),
+            Some(Denotation::Top {
+                binding: environment::Binding::Core(core),
+                ..
+            }) => Some(core),
             _ => None,
         };
-        if matches!(denotation, Some(Denotation::Keyword { .. }))
-            || core.and_then(derived::rewrite).is_some()
+        if matches!(
+            denotation,
+            Some(
+                Denotation::Keyword { .. }
+                    | Denotation::Top {
+                        binding: environment::Binding::Macro(_),
+                        ..
+                    }
+            )
+        ) || core.and_then(derived::rewrite).is_some()
         {
             let rewritten = expander
                 .expand_once(form)
@@ -250,19 +271,27 @@ fn derived_forms_rewrite_to_core_heads() {
         assert_eq!(text, rewritten, "{source}");
     }
 
-    let resolver = |filename: &str, including: &str| {
-        assert_eq!((filename, including), ("a.scm", SOURCE_NAME));
+    let resolver = |filename: &str, including: Option<&str>| {
+        assert_eq!((filename, including), ("a.scm", Some(SOURCE_NAME)));
         Ok(("a.scm".to_owned(), "(define x 1) (f x)".to_owned()))
     };
     for source in ["(include \"a.scm\")", "(include-ci \"a.scm\")"] {
-        let text = with_expander(&[], source, Some(&resolver), |mut expander, form| {
-            let once = expander.expand_once(form).expect("the form expands");
-            written(&mut expander, &once)
-        });
+        let text = with_expander(
+            &[],
+            source,
+            Some(Box::new(resolver)),
+            |mut expander, form| {
+                let once = expander.expand_once(form).expect("the form expands");
+                written(&mut expander, &once)
+            },
+        );
         assert_eq!(text, "(begin (define x 1) (f x))", "{source}");
-        let count = with_expander(&[], source, Some(&resolver), |mut expander, form| {
-            rewrite_to_core_heads(&mut expander, form)
-        });
+        let count = with_expander(
+            &[],
+            source,
+            Some(Box::new(resolver)),
+            |mut expander, form| rewrite_to_core_heads(&mut expander, form),
+        );
         assert_eq!(count, 1, "{source}");
     }
 
@@ -469,8 +498,8 @@ fn malformed_derived_forms_name_their_keyword() {
         ("`#0=(1 #0#)", "malformed quasiquote"),
         ("`#0=#(1 #0#)", "malformed quasiquote"),
     ] {
-        let (mut heap, mut symbols) = (Heap::default(), SymbolTable::default());
-        let compilation = compile_source(source, &mut heap, &mut symbols, &mut Globals::default());
+        let (mut heap, mut symbols, mut top) = top_level();
+        let compilation = compile_source(source, &mut heap, &mut symbols, &mut top);
         let Err(error) = compilation.result else {
             panic!("{source} compiles");
         };
@@ -933,8 +962,8 @@ fn ill_formed_syntax_rules_and_unmatched_uses_are_malformed() {
         ("(syntax-rules () ((_ a a) 1))", "duplicate variable"),
     ] {
         let source = format!("(define-syntax m {spec})");
-        let (mut heap, mut symbols) = (Heap::default(), SymbolTable::default());
-        let compilation = compile_source(&source, &mut heap, &mut symbols, &mut Globals::default());
+        let (mut heap, mut symbols, mut top) = top_level();
+        let compilation = compile_source(&source, &mut heap, &mut symbols, &mut top);
         let Err(error) = compilation.result else {
             panic!("{source} compiles");
         };
@@ -963,8 +992,8 @@ fn ill_formed_syntax_rules_and_unmatched_uses_are_malformed() {
             "(z (1 2) (3))",
         ),
     ] {
-        let (mut heap, mut symbols) = (Heap::default(), SymbolTable::default());
-        let compilation = compile_source(source, &mut heap, &mut symbols, &mut Globals::default());
+        let (mut heap, mut symbols, mut top) = top_level();
+        let compilation = compile_source(source, &mut heap, &mut symbols, &mut top);
         let Err(error) = compilation.result else {
             panic!("{source} compiles");
         };
@@ -987,8 +1016,8 @@ fn ill_formed_syntax_rules_and_unmatched_uses_are_malformed() {
 
     for spec in ["1", "(lambda (x) x)"] {
         let source = format!("(define-syntax m {spec})");
-        let (mut heap, mut symbols) = (Heap::default(), SymbolTable::default());
-        let compilation = compile_source(&source, &mut heap, &mut symbols, &mut Globals::default());
+        let (mut heap, mut symbols, mut top) = top_level();
+        let compilation = compile_source(&source, &mut heap, &mut symbols, &mut top);
         let Err(error) = compilation.result else {
             panic!("{source} compiles");
         };
@@ -1020,4 +1049,81 @@ fn errors_in_expansions_report_the_use_span() {
             "{source}"
         );
     }
+}
+
+#[test]
+fn an_include_chain_costs_logarithmic_lookups() {
+    const DEPTH: usize = 512;
+    let chain = |cycle: bool| {
+        move |filename: &str, _: Option<&str>| {
+            let index: usize = filename
+                .strip_prefix('f')
+                .and_then(|rest| rest.strip_suffix(".scm"))
+                .and_then(|index| index.parse().ok())
+                .ok_or_else(|| format!("no {filename} for test"))?;
+            let text = match index + 1 {
+                next if next < DEPTH => format!("(include \"f{next}.scm\")"),
+                _ if cycle => "(include \"f0.scm\")".to_owned(),
+                _ => "1".to_owned(),
+            };
+            Ok((filename.to_owned(), text))
+        }
+    };
+
+    let steps = with_expander(
+        &[],
+        "(include \"f0.scm\")",
+        Some(Box::new(chain(false))),
+        |mut expander, form| {
+            rewrite_to_core_heads(&mut expander, form);
+            expander.spans.open_steps
+        },
+    );
+    // An AVL tree of n keys is at most 1.4405 log2(n + 2) high, so a lookup
+    // visits at most that many keys plus one.
+    let height = (1.4405 * ((DEPTH + 2) as f64).log2()).floor() as usize;
+    assert!(
+        steps <= DEPTH * (height + 1),
+        "{steps} steps for {DEPTH} nested includes"
+    );
+
+    let error = with_expander(
+        &[],
+        "(include \"f0.scm\")",
+        Some(Box::new(chain(true))),
+        |mut expander, form| {
+            let mut pending = vec![form];
+            loop {
+                let form = pending.pop().expect("the chain ends in an error");
+                match expander.expand_once(form) {
+                    Ok(expanded) => pending.extend(
+                        expanded
+                            .spine(expander.heap)
+                            .skip(1)
+                            .map(|element| element.stx),
+                    ),
+                    Err(error) => {
+                        let irritants = error
+                            .irritants()
+                            .iter()
+                            .map(|&irritant| {
+                                printed(expander.heap, expander.symbols, irritant, PrintMode::Write)
+                            })
+                            .collect::<Vec<_>>();
+                        break (error.message().to_owned(), irritants);
+                    }
+                }
+            }
+        },
+    );
+    assert_eq!(
+        error,
+        (
+            "cannot include".to_owned(),
+            vec![
+                "\"f0.scm\"".to_owned(),
+                "\"the file includes itself\"".to_owned()
+            ]
+        )
+    );
 }

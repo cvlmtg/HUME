@@ -14,6 +14,7 @@ use std::rc::Rc;
 
 use rustc_hash::FxHashSet;
 
+use super::Sight;
 use crate::heap::{Heap, HeapRef, PairHandle};
 use crate::lists::{Step, Walk};
 use crate::symbol::Symbol;
@@ -68,11 +69,14 @@ pub(crate) struct Alias {
 
 /// Where an inserted identifier is resolved.
 pub(super) enum AliasScope {
-    /// As its name is where only the first `visible` open scopes are, the
-    /// scopes open where the expansion that inserted it was specified.
-    Lexical(usize),
-    /// Past every local binding: a core form's keyword is that core form, and
-    /// any other name is the top-level variable of that name.
+    /// As its name is in sight of the scopes open where the expansion that
+    /// inserted it was specified, and past them in the environment of the
+    /// form that specified it. The identifier lives in a form compiled in
+    /// that environment, or in a macro or a hidden binding of it, so the
+    /// environment outlives it and the handle needs no root of its own.
+    Lexical(Sight),
+    /// As its name is in the standard environment, past every local
+    /// binding.
     Primitive,
 }
 
@@ -315,11 +319,11 @@ impl Identifier {
     }
 
     /// A fresh identifier an expansion inserts for `name`, resolved as
-    /// [`AliasScope::Lexical`] with `visible` scopes.
-    pub(super) fn lexical(name: Self, visible: usize) -> Self {
+    /// [`AliasScope::Lexical`] in `sight`.
+    pub(super) fn lexical(name: Self, sight: Sight) -> Self {
         Self::Alias(Rc::new(Alias {
             name,
-            scope: AliasScope::Lexical(visible),
+            scope: AliasScope::Lexical(sight),
         }))
     }
 

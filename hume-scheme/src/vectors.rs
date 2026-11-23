@@ -83,11 +83,7 @@ fn to_list(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<
 }
 
 fn from_list(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
-    let mut elements = Vec::new();
-    let mut pairs = lists::pairs(arguments[0]);
-    while let Some(pair) = pairs.next(heap) {
-        elements.push(heap.car(pair?));
-    }
+    let elements = lists::elements(heap, arguments[0])?;
     Ok(new_vector(heap, elements))
 }
 

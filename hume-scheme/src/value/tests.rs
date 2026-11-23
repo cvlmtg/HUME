@@ -1,4 +1,5 @@
 use super::*;
+use crate::compiler::Environment;
 use crate::heap::Heap;
 use crate::symbol::SymbolTable;
 
@@ -34,4 +35,13 @@ fn eqv_key_follows_section_6_1() {
     let copy = heap.alloc_string("text".to_owned());
     assert!(same(Value::String(text), Value::String(text)));
     assert!(!same(Value::String(text), Value::String(copy)));
+}
+
+#[test]
+fn an_environment_is_eqv_to_itself_only() {
+    let mut heap = Heap::default();
+    let [environment, other] =
+        [(); 2].map(|()| Value::Environment(heap.alloc_environment(Environment::standard([]))));
+    assert!(eqv(environment, environment));
+    assert!(!eqv(environment, other));
 }

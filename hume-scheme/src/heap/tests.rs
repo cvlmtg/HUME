@@ -2,11 +2,13 @@ use std::iter;
 
 use super::*;
 use crate::code::Instr;
+use crate::globals::GlobalSlot;
 use crate::interpreter::Interpreter;
 use crate::lists;
 use crate::symbol::SymbolTable;
 use crate::testing::{
-    MILLION, as_fixnum, as_pair, as_vector, car_chain, eval, form_unit, singleton, vector_chain,
+    MILLION, as_fixnum, as_pair, as_vector, car_chain, eval, form_unit, library, singleton,
+    top_level, vector_chain,
 };
 
 fn fixnums(heap: &Heap, vector: VectorHandle) -> Vec<i64> {
@@ -1359,4 +1361,106 @@ fn bytevector_writes_keep_live_bytes() {
     heap.bytevector_copy(to, 5, from, 1..1);
     assert_eq!(heap.bytevector(to), [10, 20, 255, 20, 255]);
     assert_eq!(heap.live_bytes, live_bytes);
+}
+
+#[test]
+fn environments_are_swept_when_unreachable() {
+    let mut heap = Heap::default();
+    let kept = heap.alloc_environment(Environment::standard([]));
+    heap.alloc_environment(Environment::standard([]));
+    let _root = heap.root(Value::Environment(kept));
+    heap.collect([]);
+    assert_eq!(heap.census().environments.live, 1);
+}
+
+/// An environment of `heap` that binds `name` to a new location holding a
+/// new pair, with that location.
+fn environment_with_a_pair(heap: &mut Heap, name: Symbol) -> (EnvironmentHandle, GlobalSlot) {
+    let slot = heap.locations_mut().mint(name);
+    let pair = heap.alloc_pair(Value::Fixnum(1), Value::Fixnum(2));
+    heap.locations_mut().assign(slot, Value::Pair(pair));
+    let environment = heap.alloc_environment(Environment::standard([(name, slot)]));
+    (environment, slot)
+}
+
+#[test]
+fn a_location_lives_while_an_environment_or_a_unit_names_it() {
+    let (mut heap, mut symbols) = (Heap::default(), SymbolTable::default());
+    let name = symbols.intern("x");
+    let (locations, pairs) = (heap.locations().live(), heap.census().pairs.live);
+
+    environment_with_a_pair(&mut heap, name);
+    heap.collect([]);
+    assert_eq!(heap.locations().live(), locations);
+    assert_eq!(heap.census().pairs.live, pairs);
+
+    let (environment, slot) = environment_with_a_pair(&mut heap, name);
+    let root = heap.root(Value::Environment(environment));
+    heap.collect([]);
+    assert_eq!(heap.locations().live(), locations + 1);
+    assert_eq!(heap.census().pairs.live, pairs + 1);
+
+    let unit = form_unit(
+        Vec::new(),
+        vec![Instr::Global(slot), Instr::Return],
+        Vec::new(),
+    );
+    let closure = heap.alloc_form(unit);
+    let held = heap.root(Value::Closure(closure));
+    drop(root);
+    heap.collect([]);
+    assert_eq!(heap.census().environments.live, 0);
+    assert_eq!(heap.locations().live(), locations + 1);
+    assert_eq!(heap.census().pairs.live, pairs + 1);
+
+    drop(held);
+    heap.collect([]);
+    assert_eq!(heap.locations().live(), locations);
+    assert_eq!(heap.census().pairs.live, pairs);
+}
+
+#[test]
+fn a_freed_location_slot_is_minted_again_unbound() {
+    let (mut heap, mut symbols) = (Heap::default(), SymbolTable::default());
+    let freed = heap.locations_mut().mint(symbols.intern("x"));
+    heap.locations_mut().assign(freed, Value::Fixnum(1));
+    heap.collect([]);
+    let slots = heap.locations().slots();
+    let minted = heap.locations_mut().mint(symbols.intern("y"));
+    assert_eq!(heap.locations().slots(), slots);
+    assert_eq!(minted, freed);
+    assert!(heap.locations().get(minted).is_none());
+}
+
+#[test]
+fn imported_locations_are_marked_through_their_exporter() {
+    let (mut heap, mut symbols, mut top) = top_level();
+    let minted = heap.locations().live();
+    let standard = top.standard();
+    let base = library(&mut heap, &mut symbols, &mut top, "(scheme base)");
+    let mut attempts = Vec::new();
+    for importers in [1, 20] {
+        let roots: Vec<Rooted> = (0..importers)
+            .map(|_| {
+                let mut importer = Environment::open();
+                importer
+                    .import_all(base.exports().map(|(name, export)| (name, export.clone())))
+                    .expect("one library binds a name once");
+                let importer = heap.alloc_environment(importer);
+                heap.root(Value::Environment(importer))
+            })
+            .collect();
+        heap.collect([]);
+        let marked = heap.locations().mark_attempts.get();
+        assert_eq!(marked, heap.locations().live(), "{importers} importers");
+        attempts.push(marked);
+        drop(roots);
+    }
+    assert_eq!(attempts[0], attempts[1]);
+
+    heap.collect([]);
+    assert_eq!(heap.locations().live(), minted);
+    let mut held = heap.environment(standard).locations().peekable();
+    assert!(held.peek().is_some());
+    assert!(held.all(|slot| heap.locations().get(slot).is_some()));
 }

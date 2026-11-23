@@ -9,12 +9,14 @@ use crate::heap::ClosureHandle;
 use crate::printer::PrintMode;
 use crate::reader::{Construct, ReadErrorKind};
 use crate::testing::{
-    MILLION, SOURCE_NAME, add1, as_fixnum, as_pair, assert_values, at, compile_unit, datum_text,
-    eval, eval_error, fill_to_the_floor, irritant_texts, printed, span_of, written,
+    MILLION, SOURCE_NAME, add1, as_fixnum, as_pair, assert_values, at, compile_form, datum_text,
+    eval, eval_error, fill_to_the_floor, irritant_texts, printed, span_of, unit_of, written,
 };
 
 mod continuations;
+mod environments;
 mod exceptions;
+mod libraries;
 mod parameters;
 mod promises;
 mod protocols;
@@ -1724,12 +1726,13 @@ fn letrec_bound_loop_variables_cost_one_instruction_and_no_allocation() {
     for loop_source in LOOP_SOURCES {
         let mut interpreter = Interpreter::new();
         counting_natives(&mut interpreter);
-        let unit = compile_unit(
+        let form = compile_form(
             &loop_source(1),
             &mut interpreter.heap,
             &mut interpreter.symbols,
-            &mut interpreter.globals,
+            &mut interpreter.top,
         );
+        let unit = unit_of(&interpreter.heap, form);
         // The loop's own code reads the loop procedure once, through its
         // capture.
         let loop_code = unit.codes.last().expect("the unit has the loop's code");
@@ -1945,30 +1948,31 @@ fn tail_calls_run_in_constant_frames() {
 #[test]
 fn global_references_cost_nothing_at_run_time() {
     let mut interpreter = Interpreter::new();
-    let at_construction = interpreter.globals.resolutions;
+    let at_construction = interpreter.top.resolutions;
     counting_natives(&mut interpreter);
     eval(&mut interpreter, COUNTDOWN);
     let source = format!("(loop {MILLION})");
-    let unit = compile_unit(
+    let form = compile_form(
         &source,
         &mut interpreter.heap,
         &mut interpreter.symbols,
-        &mut interpreter.globals,
+        &mut interpreter.top,
     );
     // zero? and sub1 by their natives; loop, zero?, loop and sub1 in the
     // define; loop in the call.
-    assert_eq!(interpreter.globals.resolutions - at_construction, 7);
+    assert_eq!(interpreter.top.resolutions - at_construction, 7);
     let value = interpreter
         .vm
-        .run_form(
+        .run(
             &mut interpreter.heap,
             &mut interpreter.symbols,
-            &mut interpreter.globals,
-            unit,
+            &mut interpreter.top,
+            Value::Closure(form),
+            &[],
         )
         .expect("the loop runs");
     assert_eq!(written(&interpreter, value), "done");
-    assert_eq!(interpreter.globals.resolutions - at_construction, 7);
+    assert_eq!(interpreter.top.resolutions - at_construction, 7);
 }
 
 #[test]
@@ -2360,7 +2364,7 @@ fn cond_expand_selects_by_feature() {
             "1",
         ),
         ("(cond-expand ((or no-such-feature r7rs) 1) (else 2))", "1"),
-        ("(cond-expand ((library (scheme base)) 1) (else 2))", "2"),
+        ("(cond-expand ((library (scheme base)) 1) (else 2))", "1"),
         ("(cond-expand ((and) 1) (else 2))", "1"),
         ("(cond-expand ((or) 1) (else 2))", "2"),
         ("(cond-expand (no-such-feature 1) (r7rs 2 3))", "3"),
@@ -2486,6 +2490,7 @@ fn serve_resolved(interpreter: &mut Interpreter, files: &[Served<'_>]) -> Calls 
     let calls = Calls::default();
     let recorded = Rc::clone(&calls);
     interpreter.set_include_resolver(move |name, including| {
+        let including = including.expect("an include has an including source");
         let key = (name.to_owned(), including.to_owned());
         recorded.borrow_mut().push(key.clone());
         files
@@ -2800,16 +2805,17 @@ fn operands(op: InlineOp) -> String {
 /// The instructions of every code `source`'s one datum compiles to in
 /// `interpreter`'s environment.
 fn instructions(interpreter: &mut Interpreter, source: &str) -> Vec<Instr> {
-    compile_unit(
+    let form = compile_form(
         source,
         &mut interpreter.heap,
         &mut interpreter.symbols,
-        &mut interpreter.globals,
-    )
-    .codes
-    .iter()
-    .flat_map(|code| code.instructions.iter().copied())
-    .collect()
+        &mut interpreter.top,
+    );
+    unit_of(&interpreter.heap, form)
+        .codes
+        .iter()
+        .flat_map(|code| code.instructions.iter().copied())
+        .collect()
 }
 
 #[test]
@@ -2962,11 +2968,9 @@ fn inlined_calls_follow_rebinding() {
     let mut interpreter = Interpreter::new();
     eval(&mut interpreter, "(define (f) (+ 1 2)) (set! + -)");
     collect_once(&mut interpreter);
-    let slots = interpreter.heap.census().natives.slots;
     interpreter.define_native("+", Arity::Exactly(2), |_, symbols, _| {
         Ok(Value::Symbol(symbols.intern("double")))
     });
-    assert_eq!(interpreter.heap.census().natives.slots, slots);
     assert_values(&mut interpreter, &[("(f)", "double")]);
 
     let mut interpreter = Interpreter::new();

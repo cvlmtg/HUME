@@ -1,5 +1,5 @@
-//! The builtin procedures: what every interpreter binds before it evaluates
-//! anything, and what each inline op computes.
+//! The builtin procedures: the standard environment's variables, and what
+//! each inline op computes.
 
 use std::cmp::Ordering;
 use std::ops::Range;
@@ -9,12 +9,13 @@ use crate::code::{
     Sequence, UnaryOp,
 };
 use crate::error::Error;
-use crate::globals::Globals;
-use crate::heap::{Heap, NativeHandle};
-use crate::symbol::SymbolTable;
+use crate::globals::GlobalSlot;
+use crate::heap::{EnvironmentHandle, Heap, NativeHandle};
+use crate::symbol::{Symbol, SymbolTable};
 use crate::value::{Value, eqv};
 use crate::{
-    booleans, bytevectors, chars, control, equivalence, lists, numbers, strings, symbols, vectors,
+    booleans, bytevectors, chars, control, equivalence, features, lists, numbers, strings, symbols,
+    vectors,
 };
 
 /// The code of a builtin written as a native function.
@@ -362,6 +363,9 @@ const PROTOCOLS: &[Builtin] = &[
         Protocol::CallWithCurrentContinuation,
     ),
     Builtin::protocol("dynamic-wind", Arity::Exactly(3), Protocol::DynamicWind),
+    Builtin::protocol("eval", Arity::Exactly(2), Protocol::Eval),
+    Builtin::protocol("environment", Arity::AtLeast(0), Protocol::Environment),
+    Builtin::protocol("load", Arity::Between { min: 1, max: 2 }, Protocol::Load),
     Builtin::protocol(
         "make-parameter",
         Arity::Between { min: 1, max: 2 },
@@ -410,8 +414,14 @@ const PROTOCOLS: &[Builtin] = &[
 ];
 
 /// Each alias with the builtin's report name it binds to the same
-/// procedure.
-const ALIASES: &[(&str, &str)] = &[("call/cc", "call-with-current-continuation")];
+/// procedure. R7RS Appendix A, of `(scheme r5rs)`: "the exact and inexact
+/// procedures appear under their R5RS names inexact->exact and
+/// exact->inexact respectively."
+const ALIASES: &[(&str, &str)] = &[
+    ("call/cc", "call-with-current-continuation"),
+    ("exact->inexact", "inexact"),
+    ("inexact->exact", "exact"),
+];
 
 /// Every builtin, in one table per module that defines some.
 pub(crate) const TABLES: &[&[Builtin]] = &[
@@ -426,22 +436,77 @@ pub(crate) const TABLES: &[&[Builtin]] = &[
     strings::PROCEDURES,
     vectors::PROCEDURES,
     bytevectors::PROCEDURES,
+    features::PROCEDURES,
 ];
 
-/// Binds each builtin and each alias in `globals` to its procedure.
-pub(crate) fn bind_all(heap: &mut Heap, symbols: &mut SymbolTable, globals: &mut Globals) {
+/// The one version `scheme-report-environment` and `null-environment`
+/// accept. R7RS §6.12: "If version is equal to 5, corresponding to R5RS".
+const REPORT_VERSION: i64 = 5;
+
+/// The environments whose handles the procedures that return them hold.
+#[derive(Clone, Copy)]
+pub(crate) struct Environments {
+    /// What `interaction-environment` returns.
+    pub(crate) interaction: EnvironmentHandle,
+    /// What `scheme-report-environment` returns.
+    pub(crate) report: EnvironmentHandle,
+    /// What `null-environment` returns.
+    pub(crate) null: EnvironmentHandle,
+}
+
+/// Allocates each builtin, each in a location of its own that holds it,
+/// and a location for each alias that holds the procedure it aliases, and
+/// the locations of the procedures that return one of `environments`.
+/// Returns each name with its location.
+pub(crate) fn standard_variables(
+    heap: &mut Heap,
+    symbols: &mut SymbolTable,
+    environments: Environments,
+) -> Vec<(Symbol, GlobalSlot)> {
+    let mut variables = Vec::new();
     for builtin in TABLES.iter().copied().flatten() {
         let native = builtin.alloc(heap, symbols);
         let (name, ..) = builtin.parts();
-        let slot = globals.slot(symbols.intern(name));
-        globals.define(slot, Value::Native(native));
+        variables.push(located(heap, symbols.intern(name), Value::Native(native)));
     }
     for &(alias, name) in ALIASES {
-        let named = globals.slot(symbols.intern(name));
-        let procedure = globals
+        let name = symbols.intern(name);
+        let &(_, named) = variables
+            .iter()
+            .find(|&&(builtin, _)| builtin == name)
+            .expect("an alias names a builtin");
+        let procedure = heap
+            .locations()
             .get(named)
-            .expect("an alias names a builtin bound above");
-        let slot = globals.slot(symbols.intern(alias));
-        globals.define(slot, procedure);
+            .expect("a builtin's location holds it");
+        variables.push(located(heap, symbols.intern(alias), procedure));
     }
+    let name = symbols.intern("interaction-environment");
+    let procedure = heap.alloc_native(name, Arity::Exactly(0), None, move |_, _, _| {
+        Ok(Value::Environment(environments.interaction))
+    });
+    variables.push(located(heap, name, Value::Native(procedure)));
+    for (name, environment) in [
+        ("scheme-report-environment", environments.report),
+        ("null-environment", environments.null),
+    ] {
+        let name = symbols.intern(name);
+        let procedure =
+            heap.alloc_native(
+                name,
+                Arity::Exactly(1),
+                None,
+                move |_, _, arguments| match arguments[0] {
+                    Value::Fixnum(REPORT_VERSION) => Ok(Value::Environment(environment)),
+                    version => Err(Error::unsupported_report_version(version)),
+                },
+            );
+        variables.push(located(heap, name, Value::Native(procedure)));
+    }
+    variables
+}
+
+/// `name` with a new location that holds `value`.
+fn located(heap: &mut Heap, name: Symbol, value: Value) -> (Symbol, GlobalSlot) {
+    (name, heap.locations_mut().bound(name, value))
 }

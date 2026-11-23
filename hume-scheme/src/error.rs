@@ -4,6 +4,7 @@
 //! built by one constructor here, so no message text or irritant shape is
 //! written twice.
 
+use std::mem;
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -86,7 +87,14 @@ impl Error {
     /// such a builtin, its frame is where the caller's was: at the call
     /// itself when the caller is a procedure written in Scheme. Otherwise the
     /// builtin's frame has none: the call is its caller's expression in
-    /// progress, or no expression made it.
+    /// progress, or no expression made it. An import declaration has an
+    /// entry at the import set it was importing, or at the declaration when
+    /// the declaration is not well formed or the reader gave the set no
+    /// span, and a library being loaded at its declaration or body form in
+    /// progress. An error in reading or compiling source that `eval`,
+    /// `load` or a library import reads or compiles has the entries of its
+    /// own first, at its offset in the text or at its form, ahead of the
+    /// frames'.
     pub fn backtrace(&self) -> &[Location] {
         &self.backtrace
     }
@@ -119,6 +127,93 @@ impl Error {
         Self::new("keyword used as a variable", [Value::Symbol(keyword)]).traced(vec![location])
     }
 
+    /// The `set!` or the definition at `location` of `identifier`, which is
+    /// bound to an import.
+    pub(crate) fn immutable_binding(identifier: Symbol, location: Location) -> Self {
+        Self::new("immutable binding", [Value::Symbol(identifier)]).traced(vec![location])
+    }
+
+    /// The definition at `location` of `identifier`, in an environment that
+    /// accepts none.
+    pub(crate) fn immutable_environment(identifier: Symbol, location: Location) -> Self {
+        Self::new("immutable environment", [Value::Symbol(identifier)]).traced(vec![location])
+    }
+
+    /// `value` is passed where an environment is expected.
+    pub(crate) fn not_an_environment(value: Value) -> Self {
+        Self::new("not an environment", [value])
+    }
+
+    /// `form`, an import declaration or an import set, is not well formed.
+    pub(crate) fn malformed_import(form: Value) -> Self {
+        Self::new("malformed import", [form])
+    }
+
+    /// `identifier`, which an `only`, `except` or `rename` lists, is not a
+    /// name of `set`, the import set it modifies.
+    pub(crate) fn identifier_not_in_import_set(identifier: Symbol, set: Value) -> Self {
+        Self::new(
+            "identifier not in import set",
+            [Value::Symbol(identifier), set],
+        )
+    }
+
+    /// An import binds `name` to two different bindings.
+    pub(crate) fn identifier_imported_twice(name: Symbol) -> Self {
+        Self::new("identifier imported twice", [Value::Symbol(name)])
+    }
+
+    /// The form at `location`, the first that is no import declaration, is
+    /// in a program that has none before it.
+    pub(crate) fn program_has_no_import_declaration(location: Location) -> Self {
+        Self::new("program has no import declaration", []).traced(vec![location])
+    }
+
+    /// The import declaration `form`, at `location`, follows a form of its
+    /// program that is none.
+    pub(crate) fn import_declaration_after_start(form: Value, location: Location) -> Self {
+        Self::new("import declaration after the start of a program", [form]).traced(vec![location])
+    }
+
+    /// No library is named `name`, for `reason` when the library resolver
+    /// gave one.
+    pub(crate) fn unknown_library(name: Value, reason: Option<Value>) -> Self {
+        let mut irritants = vec![name];
+        irritants.extend(reason);
+        Self::new("unknown library", irritants)
+    }
+
+    /// The source the library resolver supplied for the library `name` is
+    /// not one `define-library` of that name.
+    pub(crate) fn library_source_does_not_define(name: Value) -> Self {
+        Self::new("library source does not define it", [name])
+    }
+
+    /// The library `name` is imported while it loads.
+    pub(crate) fn library_imports_itself(name: Value) -> Self {
+        Self::new("library imports itself", [name])
+    }
+
+    /// `form`, a `define-library` form or one of its declarations, is not
+    /// well formed.
+    pub(crate) fn malformed_define_library(form: Value) -> Self {
+        Self::new("malformed define-library", [form])
+    }
+
+    /// The library `library` exports `identifier`, which it neither defines
+    /// nor imports.
+    pub(crate) fn exported_identifier_not_defined(identifier: Symbol, library: Value) -> Self {
+        Self::new(
+            "exported identifier not defined",
+            [Value::Symbol(identifier), library],
+        )
+    }
+
+    /// A library exports two different bindings under the name `name`.
+    pub(crate) fn identifier_exported_twice(name: Symbol) -> Self {
+        Self::new("identifier exported twice", [Value::Symbol(name)])
+    }
+
     /// The definition `form`, at `location`, rebinds `keyword` while its own
     /// meaning depends on `keyword`.
     pub(crate) fn keyword_defined_in_use(keyword: Symbol, form: Value, location: Location) -> Self {
@@ -135,15 +230,27 @@ impl Error {
         Self::new(message, irritants).traced(vec![location])
     }
 
-    /// No clause of the `cond-expand` `form`, at `location`, holds.
-    pub(crate) fn no_cond_expand_clause(form: Value, location: Location) -> Self {
-        Self::new("no matching cond-expand clause", [form]).traced(vec![location])
+    /// No clause of the `cond-expand` `form` holds.
+    pub(crate) fn no_cond_expand_clause(form: Value) -> Self {
+        Self::new("no matching cond-expand clause", [form])
     }
 
-    /// The file `filename`, which the `include` at `location` names, could
-    /// not be supplied, for the `reason` the include resolver gave.
-    pub(crate) fn include_failed(filename: Value, reason: Value, location: Location) -> Self {
-        Self::new("cannot include", [filename, reason]).traced(vec![location])
+    /// The file `filename`, which an `include` names, could not be
+    /// supplied, for the `reason` the include resolver gave.
+    pub(crate) fn include_failed(filename: Value, reason: Value) -> Self {
+        Self::new("cannot include", [filename, reason])
+    }
+
+    /// The file `filename`, which `load` was given, could not be supplied,
+    /// for the `reason` the include resolver gave.
+    pub(crate) fn load_failed(filename: Value, reason: Value) -> Self {
+        Self::new("cannot load", [filename, reason])
+    }
+
+    /// `version` is passed to `scheme-report-environment` or
+    /// `null-environment`, which accept only 5.
+    pub(crate) fn unsupported_report_version(version: Value) -> Self {
+        Self::new("unsupported report version", [version])
     }
 
     /// The variable `name`, which a body defines, is referenced or assigned
@@ -350,6 +457,11 @@ impl Error {
     /// A call would make more than `limit` frames active.
     pub(crate) fn recursion_limit_exceeded(limit: usize) -> Self {
         Self::new("recursion limit exceeded", [Value::count(limit)])
+    }
+
+    /// The error's locations, which it keeps no more.
+    pub(crate) fn take_backtrace(&mut self) -> Vec<Location> {
+        mem::take(&mut self.backtrace)
     }
 
     /// This error, which has no backtrace yet, with `backtrace`.

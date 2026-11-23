@@ -30,13 +30,17 @@
 //! a record procedure marks its type where it is met, outside the worklist.
 //!
 //! The roots are the values the root table holds for live [`Rooted`]
-//! holders, and the objects the caller of [`Heap::collect`] passes. A
-//! unit's constants are marked while a closure of its code is reachable, so
-//! the quoted data of code that can still run survives. The table holds the value, so the collector
-//! lists the roots without reaching any holder, and a holder carries the
-//! index of its entry.
-//! The last clone of a holder to drop frees its entry, so the table grows
-//! only with the number of live holders.
+//! holders, and the objects the caller of [`Heap::collect`] passes. The
+//! table holds the value, so the collector lists the roots without reaching
+//! any holder, and a holder carries the index of its entry. The last clone
+//! of a holder to drop frees its entry, so the table grows only with the
+//! number of live holders.
+//!
+//! A unit's constants are marked while a closure of its code is reachable,
+//! so the quoted data of code that can still run survives. A global
+//! variable's location is marked, and its value with it, while a reachable
+//! environment or such a unit names it; the collector frees every other
+//! location, and [`Locations::mint`] takes its slot again.
 //!
 //! [`Heap::set_car`], [`Heap::set_cdr`], [`Heap::vector_set`],
 //! [`Heap::vector_fill`], [`Heap::vector_copy`], [`Heap::bytevector_set`],
@@ -67,7 +71,9 @@ use std::{fmt, iter, mem};
 use rustc_hash::FxHashSet;
 
 use crate::code::{Arity, CodeRef, InlineOp, Protocol, Unit};
+use crate::compiler::Environment;
 use crate::error::Error;
+use crate::globals::{GlobalSlot, Locations};
 use crate::owner::Owner;
 use crate::symbol::{Symbol, SymbolTable};
 use crate::value::Value;
@@ -145,6 +151,12 @@ pub struct ErrorObjectHandle(SlotRef);
 /// the two share a state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PromiseHandle(SlotRef);
+
+/// An environment, in a [`Heap`]: what each top-level name means where
+/// code is compiled in it. Two handles are equal when they name the same
+/// environment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EnvironmentHandle(SlotRef);
 
 /// The state a promise names, in a [`Heap`]: a promise `force` finishes
 /// takes the state of the promise it forced, so two promises may share one.
@@ -407,6 +419,7 @@ pub(crate) enum HeapRef {
     ErrorObject(SlotRef),
     Promise(SlotRef),
     PromiseState(SlotRef),
+    Environment(SlotRef),
     Box(SlotRef),
 }
 
@@ -424,6 +437,7 @@ impl HeapRef {
             Value::RecordType(record_type) => Some(record_type.into()),
             Value::ErrorObject(error_object) => Some(error_object.into()),
             Value::Promise(promise) => Some(promise.into()),
+            Value::Environment(environment) => Some(environment.into()),
             Value::Fixnum(_)
             | Value::Flonum(_)
             | Value::Char(_)
@@ -511,6 +525,12 @@ impl From<PromiseStateHandle> for HeapRef {
     }
 }
 
+impl From<EnvironmentHandle> for HeapRef {
+    fn from(EnvironmentHandle(slot): EnvironmentHandle) -> Self {
+        Self::Environment(slot)
+    }
+}
+
 /// What an arena slot holds, and the bytes it owns beyond the slot.
 trait Object: Sized {
     fn payload_bytes(&self) -> usize {
@@ -580,6 +600,12 @@ impl Object for ErrorObjectSlot {}
 impl Object for PromiseSlot {}
 
 impl Object for PromiseState {}
+
+impl Object for Environment {
+    fn payload_bytes(&self) -> usize {
+        self.owned_bytes()
+    }
+}
 
 /// A record type's slot is its name.
 impl Object for Symbol {}
@@ -825,7 +851,11 @@ pub struct Heap {
     error_objects: Arena<ErrorObjectSlot>,
     promises: Arena<PromiseSlot>,
     promise_states: Arena<PromiseState>,
+    environments: Arena<Environment>,
     boxes: Arena<Option<Value>>,
+    /// The locations of the global variables, each kept while a reachable
+    /// environment or unit names it.
+    locations: Locations,
     roots: Rc<RefCell<RootTable>>,
     /// The bytes of every occupied slot, with the payloads they own. Every
     /// write goes through [`Arena::change`] or [`Arena::change_from`], so
@@ -877,7 +907,9 @@ impl Default for Heap {
             error_objects: Arena::new(owner),
             promises: Arena::new(owner),
             promise_states: Arena::new(owner),
+            environments: Arena::new(owner),
             boxes: Arena::new(owner),
+            locations: Locations::default(),
             roots: Rc::default(),
             live_bytes: 0,
             threshold: COLLECTION_FLOOR,
@@ -964,6 +996,7 @@ impl Heap {
             HeapRef::ErrorObject(slot) => self.error_objects.live(slot).immutable,
             HeapRef::Promise(slot) => self.promises.live(slot).immutable,
             HeapRef::PromiseState(slot) => self.promise_states.live(slot).immutable,
+            HeapRef::Environment(slot) => self.environments.live(slot).immutable,
             HeapRef::Box(slot) => self.boxes.live(slot).immutable,
         }
     }
@@ -1008,6 +1041,7 @@ impl Heap {
                 | HeapRef::ErrorObject(_)
                 | HeapRef::Promise(_)
                 | HeapRef::PromiseState(_)
+                | HeapRef::Environment(_)
                 | HeapRef::Box(_) => false,
             };
             if entered {
@@ -1288,8 +1322,9 @@ impl Heap {
     }
 
     /// The op whose builtin `value` is, or `None` when `value` is any other
-    /// value. The tag belongs to the native, not to its slot or a global, so
-    /// a native allocated into a swept builtin's slot has only its own.
+    /// value. The tag belongs to the native, not to a location that holds
+    /// it, so a variable assigned another procedure gives that procedure's
+    /// own.
     pub(crate) fn inline_op(&self, value: Value) -> Option<InlineOp> {
         match value {
             Value::Native(native) => match self.native(native).code {
@@ -1301,6 +1336,12 @@ impl Heap {
             },
             _ => None,
         }
+    }
+
+    /// Allocates the closure of `unit`'s code 0, which captures nothing: the
+    /// procedure that runs the top-level form `unit` compiled.
+    pub(crate) fn alloc_form(&mut self, unit: Rc<Unit>) -> ClosureHandle {
+        self.alloc_closure(CodeRef { unit, index: 0 }, Box::new([]))
     }
 
     /// Allocates a closure of `code` that captured `captures`.
@@ -1408,6 +1449,28 @@ impl Heap {
             .change(forced.0, &mut self.live_bytes, |slot| slot.state = state);
     }
 
+    pub(crate) fn alloc_environment(&mut self, environment: Environment) -> EnvironmentHandle {
+        EnvironmentHandle(self.environments.alloc(&mut self.live_bytes, environment))
+    }
+
+    pub(crate) fn environment(&self, environment: EnvironmentHandle) -> &Environment {
+        self.environments.get(environment.0)
+    }
+
+    /// Runs `change` on `environment` and the locations, and moves the live
+    /// bytes by what it grew or shrank the environment's tables.
+    pub(crate) fn environment_mut<R>(
+        &mut self,
+        environment: EnvironmentHandle,
+        change: impl FnOnce(&mut Environment, &mut Locations) -> R,
+    ) -> R {
+        let locations = &mut self.locations;
+        self.environments
+            .change(environment.0, &mut self.live_bytes, |environment| {
+                change(environment, locations)
+            })
+    }
+
     /// Allocates a box holding `value`, unassigned when it is `None`.
     pub(crate) fn alloc_box(&mut self, value: Option<Value>) -> BoxHandle {
         BoxHandle(self.boxes.alloc(&mut self.live_bytes, value))
@@ -1460,7 +1523,16 @@ impl Heap {
         self.live_bytes >= self.threshold
     }
 
-    /// Frees every object that no held root and none of `objects` reaches.
+    pub(crate) fn locations(&self) -> &Locations {
+        &self.locations
+    }
+
+    pub(crate) fn locations_mut(&mut self) -> &mut Locations {
+        &mut self.locations
+    }
+
+    /// Frees every object that no held root and none of `objects` reaches,
+    /// and every location no environment or unit they reach names.
     pub(crate) fn collect(&mut self, objects: impl IntoIterator<Item = HeapRef>) {
         let mut pending: Vec<HeapRef> = self
             .roots
@@ -1491,6 +1563,10 @@ impl Heap {
         let mut error_object_marks = vec![false; self.error_objects.slots.len()];
         let mut promise_marks = vec![false; self.promises.slots.len()];
         let mut promise_state_marks = vec![false; self.promise_states.slots.len()];
+        let mut environment_marks = vec![false; self.environments.slots.len()];
+        let mut location_marks = vec![false; self.locations.slots()];
+        #[cfg(test)]
+        self.locations.mark_attempts.set(0);
         let mut box_marks = vec![false; self.boxes.slots.len()];
         while let Some(object) = pending.pop() {
             match object {
@@ -1539,7 +1615,16 @@ impl Heap {
                                 .copied()
                                 .filter_map(HeapRef::of_variable),
                         );
-                        mark_unit(&mut seen, &closure.code.unit, &mut pending);
+                        let unit = &closure.code.unit;
+                        if seen.insert(Rc::as_ptr(unit)) {
+                            pending.extend(unit.constants.iter().copied().filter_map(HeapRef::of));
+                            mark_locations(
+                                &self.locations,
+                                &mut location_marks,
+                                unit.locations().iter().copied(),
+                                &mut pending,
+                            );
+                        }
                     }
                 }
                 HeapRef::Record(slot) => {
@@ -1575,6 +1660,17 @@ impl Heap {
                         pending.extend(HeapRef::of(*value));
                     }
                 }
+                HeapRef::Environment(slot) => {
+                    if let Some(environment) = self.environments.mark(&mut environment_marks, slot)
+                    {
+                        mark_locations(
+                            &self.locations,
+                            &mut location_marks,
+                            environment.locations(),
+                            &mut pending,
+                        );
+                    }
+                }
                 HeapRef::Box(slot) => {
                     if let Some(&Some(value)) = self.boxes.mark(&mut box_marks, slot) {
                         pending.extend(HeapRef::of(value));
@@ -1599,7 +1695,9 @@ impl Heap {
         self.error_objects.sweep(&error_object_marks, live_bytes);
         self.promises.sweep(&promise_marks, live_bytes);
         self.promise_states.sweep(&promise_state_marks, live_bytes);
+        self.environments.sweep(&environment_marks, live_bytes);
         self.boxes.sweep(&box_marks, live_bytes);
+        self.locations.sweep(&location_marks);
 
         self.threshold = self.live_bytes + self.live_bytes.max(COLLECTION_FLOOR);
         #[cfg(test)]
@@ -1612,10 +1710,16 @@ impl Heap {
     }
 }
 
-/// Queues the constants of `unit` the first time `seen` meets it.
-fn mark_unit(seen: &mut FxHashSet<*const Unit>, unit: &Rc<Unit>, pending: &mut Vec<HeapRef>) {
-    if seen.insert(Rc::as_ptr(unit)) {
-        pending.extend(unit.constants.iter().copied().filter_map(HeapRef::of));
+/// Marks each of `slots` in `marks` and queues the value of each one marked
+/// for the first time.
+fn mark_locations(
+    locations: &Locations,
+    marks: &mut [bool],
+    slots: impl IntoIterator<Item = GlobalSlot>,
+    pending: &mut Vec<HeapRef>,
+) {
+    for slot in slots {
+        pending.extend(locations.mark(marks, slot).and_then(HeapRef::of));
     }
 }
 
@@ -1652,6 +1756,7 @@ pub(crate) struct Census {
     pub(crate) error_objects: Count,
     pub(crate) promises: Count,
     pub(crate) promise_states: Count,
+    pub(crate) environments: Count,
     pub(crate) boxes: Count,
 }
 
@@ -1671,6 +1776,7 @@ impl Census {
             error_objects: self.error_objects.since(&before.error_objects),
             promises: self.promises.since(&before.promises),
             promise_states: self.promise_states.since(&before.promise_states),
+            environments: self.environments.since(&before.environments),
             boxes: self.boxes.since(&before.boxes),
         }
     }
@@ -1705,6 +1811,7 @@ impl Heap {
             error_objects: count(&self.error_objects),
             promises: count(&self.promises),
             promise_states: count(&self.promise_states),
+            environments: count(&self.environments),
             boxes: count(&self.boxes),
         }
     }

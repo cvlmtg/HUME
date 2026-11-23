@@ -63,6 +63,14 @@ impl Symbol {
     pub(crate) const GUARD: Self = Self::shared(44);
     pub(crate) const DELAY: Self = Self::shared(45);
     pub(crate) const DELAY_FORCE: Self = Self::shared(46);
+    pub(crate) const IMPORT: Self = Self::shared(47);
+    pub(crate) const ONLY: Self = Self::shared(48);
+    pub(crate) const EXCEPT: Self = Self::shared(49);
+    pub(crate) const PREFIX: Self = Self::shared(50);
+    pub(crate) const RENAME: Self = Self::shared(51);
+    pub(crate) const DEFINE_LIBRARY: Self = Self::shared(52);
+    pub(crate) const EXPORT: Self = Self::shared(53);
+    pub(crate) const INCLUDE_LIBRARY_DECLARATIONS: Self = Self::shared(54);
 
     const fn shared(id: u32) -> Self {
         Self {
@@ -95,7 +103,7 @@ impl Symbol {
 pub(crate) const PREDEFINED_COUNT: usize = PREDEFINED.len();
 
 /// The symbols every table interns when it is built, in id order.
-const PREDEFINED: [(Symbol, &str); 47] = [
+const PREDEFINED: [(Symbol, &str); 55] = [
     (Symbol::QUOTE, "quote"),
     (Symbol::QUASIQUOTE, "quasiquote"),
     (Symbol::UNQUOTE, "unquote"),
@@ -143,6 +151,17 @@ const PREDEFINED: [(Symbol, &str); 47] = [
     (Symbol::GUARD, "guard"),
     (Symbol::DELAY, "delay"),
     (Symbol::DELAY_FORCE, "delay-force"),
+    (Symbol::IMPORT, "import"),
+    (Symbol::ONLY, "only"),
+    (Symbol::EXCEPT, "except"),
+    (Symbol::PREFIX, "prefix"),
+    (Symbol::RENAME, "rename"),
+    (Symbol::DEFINE_LIBRARY, "define-library"),
+    (Symbol::EXPORT, "export"),
+    (
+        Symbol::INCLUDE_LIBRARY_DECLARATIONS,
+        "include-library-declarations",
+    ),
 ];
 
 /// Every symbol interned so far. Entries are never removed, so a symbol stays
@@ -179,6 +198,11 @@ impl SymbolTable {
             return symbol;
         }
         self.add(name, self.owner)
+    }
+
+    /// The symbol named `name`, if the table holds one.
+    pub(crate) fn find(&self, name: &str) -> Option<Symbol> {
+        self.ids.get(name).copied()
     }
 
     /// Adds `name`, which this table does not hold, as a symbol of `owner`.

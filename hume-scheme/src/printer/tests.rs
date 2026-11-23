@@ -1,6 +1,7 @@
 use rustc_hash::FxHashSet;
 
 use super::*;
+use crate::compiler::Environment;
 use crate::heap::{Heap, HeapRef};
 use crate::interpreter::Interpreter;
 use crate::lists;
@@ -122,6 +123,12 @@ fn same_datum(heap: &Heap, original: Value, read: Value) -> Correspondence {
             }
             Value::Promise(a) => {
                 let Value::Promise(b) = read else {
+                    mismatch(original, read)
+                };
+                assert_eq!(a, b);
+            }
+            Value::Environment(a) => {
+                let Value::Environment(b) = read else {
                     mismatch(original, read)
                 };
                 assert_eq!(a, b);
@@ -929,6 +936,20 @@ fn a_promise_prints_as_a_promise() {
     insta::assert_snapshot!(lines.join("\n"), @r"
     (#<promise> #<promise>)
     (#<promise> #<promise>)
+    ");
+}
+
+#[test]
+fn an_environment_prints_as_an_opaque_object() {
+    let mut heap = Heap::default();
+    let symbols = SymbolTable::default();
+    let environment = Value::Environment(heap.alloc_environment(Environment::standard([])));
+    let lines: Vec<String> = [PrintMode::Write, PrintMode::Display]
+        .map(|mode| printed(&heap, &symbols, environment, mode))
+        .into();
+    insta::assert_snapshot!(lines.join("\n"), @r"
+    #<environment>
+    #<environment>
     ");
 }
 

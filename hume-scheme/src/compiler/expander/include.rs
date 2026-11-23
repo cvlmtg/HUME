@@ -8,13 +8,16 @@ use std::ptr;
 use std::rc::Rc;
 
 use super::derived::{list, operands, sequence};
+use super::open_files::{FileId, OpenFiles};
 use super::stx::{OpenObjects, Stx};
-use super::{Expander, Site};
+use super::{Expander, Origin, Site, Spans};
 use crate::error::{Error, Span};
 use crate::features::FEATURES;
-use crate::heap::{HeapRef, StringHandle};
+use crate::heap::{Heap, HeapRef, StringHandle};
+use crate::library::LibraryName;
 use crate::reader::Reader;
-use crate::symbol::Symbol;
+use crate::symbol::{Symbol, SymbolTable};
+use crate::toplevel::TopLevel;
 use crate::value::Value;
 
 /// R7RS §4.2.1: "(cond-expand ⟨ce-clause1⟩ ⟨ce-clause2⟩ ...)": "A
@@ -31,7 +34,7 @@ pub(super) fn cond_expand(expander: &mut Expander<'_>, site: &Site) -> Result<St
         None => Err(expander.malformed(site)),
         Some(None) => {
             let (form, location) = expander.report(site);
-            Err(Error::no_cond_expand_clause(form, location))
+            Err(Error::no_cond_expand_clause(form).traced(vec![location]))
         }
         Some(Some(body)) => Ok(sequence(body)),
     }
@@ -73,6 +76,25 @@ fn include_files(expander: &mut Expander<'_>, site: &Site, fold_case: bool) -> R
         expander.read_file(site, filename, fold_case, &mut forms)?;
     }
     Ok(sequence(list(forms)))
+}
+
+/// The declarations of the first clause of the `cond-expand` declaration of
+/// a library whose clauses are the list `clauses`, as a list: `Some(None)`
+/// when no clause holds, and `None` when a clause or a requirement up to
+/// the true one is not well formed. The requirements are read in the
+/// standard environment, so `else` is the standard one whatever the library
+/// has imported so far. `origin` is the source the clauses were read from.
+pub(crate) fn select_declarations(
+    heap: &mut Heap,
+    symbols: &mut SymbolTable,
+    top: &mut TopLevel,
+    origin: Origin<'_>,
+    clauses: Value,
+) -> Option<Option<Value>> {
+    let environment = top.standard();
+    let mut expander = Expander::new(heap, origin, top, environment, symbols);
+    let selected = expander.select_clause(&Stx::of(clauses))?;
+    Some(selected.map(|body| body.to_datum(expander.heap)))
 }
 
 /// What a requirement's evaluation has left to do.
@@ -125,14 +147,13 @@ impl Expander<'_> {
     /// holds, `Some(None)` when none does, and `None` when a clause or a
     /// requirement up to the true one is not well formed. A clause whose
     /// requirement is `else` holds.
-    fn select_clause(&self, clauses: &Stx) -> Option<Option<Stx>> {
-        let heap = &*self.heap;
-        for clause in clauses.spine(heap) {
-            let clause = clause.stx;
-            clause.length_if_proper(heap)?;
-            let requirement = clause.car(heap)?;
+    fn select_clause(&mut self, clauses: &Stx) -> Option<Option<Stx>> {
+        let clauses: Vec<Stx> = clauses.spine(self.heap).map(|clause| clause.stx).collect();
+        for clause in clauses {
+            clause.length_if_proper(self.heap)?;
+            let requirement = clause.car(self.heap)?;
             if self.denotes(&requirement, Symbol::ELSE) || self.requirement(&requirement)? {
-                return Some(Some(clause.cdr(heap)?));
+                return Some(Some(clause.cdr(self.heap)?));
             }
         }
         Some(None)
@@ -144,10 +165,9 @@ impl Expander<'_> {
     /// and (library ⟨library name⟩) on the implementation's lists with #t,
     /// and all other feature identifiers and library names with #f, then
     /// evaluating the resulting expression as a Scheme boolean expression
-    /// under the normal interpretation of and, or, and not." No library
-    /// can be imported yet, so every `library` requirement is false.
-    fn requirement(&self, requirement: &Stx) -> Option<bool> {
-        let heap = &*self.heap;
+    /// under the normal interpretation of and, or, and not." A library is
+    /// on the list when an import of its name finds it.
+    fn requirement(&mut self, requirement: &Stx) -> Option<bool> {
         let mut steps = vec![Step::Evaluate(requirement.clone())];
         let mut values: Vec<bool> = Vec::new();
         // The requirements being evaluated, which a circular one meets
@@ -161,15 +181,21 @@ impl Expander<'_> {
                         values.push(FEATURES.contains(&name));
                         continue;
                     }
-                    let head = requirement.car(heap)?;
-                    let operands = requirement.cdr(heap)?;
-                    let count = operands.length_if_proper(heap)?;
-                    if self.denotes(&head, Symbol::LIBRARY) {
+                    let head = requirement.car(self.heap)?;
+                    let operands = requirement.cdr(self.heap)?;
+                    let count = operands.length_if_proper(self.heap)?;
+                    // R7RS §4.2.1 gives `and`, `or`, `not` and `library`
+                    // as tokens of the requirement grammar, so they are
+                    // read by name, as a feature identifier is.
+                    let operator = head.identifier()?.plain();
+                    if operator == Symbol::LIBRARY {
                         (count == 1).then_some(())?;
-                        values.push(false);
+                        let name = operands.car(self.heap)?.to_datum(self.heap);
+                        let name = LibraryName::parse(self.heap, self.symbols, name)?;
+                        values.push(self.top.libraries.provides(&name));
                         continue;
                     }
-                    let operator = self.denoted(&head, &OPERATORS)?;
+                    let &(_, operator) = OPERATORS.iter().find(|&&(name, _)| name == operator)?;
                     if matches!(operator, Operator::Not) && count != 1 {
                         return None;
                     }
@@ -184,7 +210,7 @@ impl Expander<'_> {
                     });
                     steps.extend(
                         operands
-                            .spine(heap)
+                            .spine(self.heap)
                             .map(|element| Step::Evaluate(element.stx)),
                     );
                 }
@@ -221,26 +247,22 @@ impl Expander<'_> {
         fold_case: bool,
         forms: &mut Vec<Stx>,
     ) -> Result<(), Error> {
-        let name = self.heap.string(filename).to_str().into_owned();
-        let including = self.at(site.span.as_ref()).source;
-        let found = match self.resolver {
-            Some(resolver) => resolver(&name, &including),
-            None => Err("no include resolver".to_owned()),
+        let including = match &site.span {
+            Some(span) => Some(Rc::clone(&span.source)),
+            None => self.spans.origin.source().cloned(),
         };
-        let found = found.and_then(|(resolved, text)| {
-            if self.is_open(Rc::clone(&including), &resolved) {
-                return Err("the file includes itself".to_owned());
-            }
-            Ok((resolved, text))
-        });
-        let (resolved, text) = found.map_err(|reason| {
-            let reason = Value::String(self.heap.alloc_string(reason));
-            Error::include_failed(Value::String(filename), reason, self.location(site))
-        })?;
+        let found = self
+            .top
+            .find_include(self.heap, filename, including.as_deref(), |resolved| {
+                self.spans.is_open(including.as_ref(), resolved)
+            });
+        let (resolved, text) = found.map_err(|error| error.traced(vec![self.location(site)]))?;
         let source: Rc<str> = Rc::from(resolved);
+        let id = self.spans.file_id(&source);
+        let open = self.spans.open_files(including.as_ref()).insert(id);
         self.spans
-            .includers
-            .insert(SourceRead(Rc::clone(&source)), including);
+            .reads
+            .insert(SourceRead(Rc::clone(&source)), open);
         let mut reader = Reader::new(&text);
         if fold_case {
             reader = reader.fold_case();
@@ -262,18 +284,46 @@ impl Expander<'_> {
         }
         Ok(())
     }
+}
 
-    /// Whether the file `name` is `source` or a file an include read
-    /// `source` from, directly or through other includes.
-    fn is_open(&self, mut source: Rc<str>, name: &str) -> bool {
-        loop {
-            if *source == *name {
-                return true;
-            }
-            match self.spans.includers.get(&SourceRead(source)) {
-                Some(including) => source = Rc::clone(including),
-                None => return false,
-            }
+impl Spans<'_> {
+    /// The id of the file name `name`, given on its first use.
+    fn file_id(&mut self, name: &Rc<str>) -> FileId {
+        let next = FileId::new(self.file_ids.len());
+        *self.file_ids.entry(Rc::clone(name)).or_insert(next)
+    }
+
+    /// The files open while the forms of `source` expand: those of the read
+    /// `source` names, the file itself for a source no include of this
+    /// expansion read, and none for a form with no source, a datum given to
+    /// `eval`.
+    fn open_files(&mut self, source: Option<&Rc<str>>) -> OpenFiles {
+        let Some(source) = source else {
+            return OpenFiles::default();
+        };
+        if let Some(open) = self.reads.get(&SourceRead(Rc::clone(source))) {
+            return open.clone();
         }
+        let id = self.file_id(source);
+        OpenFiles::default().insert(id)
+    }
+
+    /// Whether the file `name` is among [`Spans::open_files`] of `source`,
+    /// in O(log n) for n open files.
+    fn is_open(&mut self, source: Option<&Rc<str>>, name: &str) -> bool {
+        let Some(source) = source else {
+            return false;
+        };
+        let Some(open) = self.reads.get(&SourceRead(Rc::clone(source))) else {
+            return **source == *name;
+        };
+        let Some(&id) = self.file_ids.get(name) else {
+            return false;
+        };
+        #[cfg(test)]
+        {
+            self.open_steps += open.search(id).count();
+        }
+        open.search(id).any(|key| key == id)
     }
 }
