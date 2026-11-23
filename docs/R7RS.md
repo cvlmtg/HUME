@@ -315,7 +315,7 @@ own.
     `(scheme file)`, `(scheme process-context)`, `(scheme read)`, `(scheme time)`
     and `(scheme write)`, and the port and I/O names of `(scheme base)` and
     `(scheme r5rs)`.
-13. [ ] **Conformance close-out.** Every suite section enabled and the skip list final.
+13. [x] **Conformance close-out.** Every suite section enabled and the skip list final.
     The concepts that came up along the way (an arena heap with handles, a bytecode
     VM, hygiene) written up in `docs/learning/` if they are not yet.
 
@@ -326,7 +326,10 @@ own.
 - Embedding for `hume-scripting`: natives that reach the editor, opaque host types
   with their own printing, equality and hashing, values rooted across evaluations,
   an interrupt another thread can raise and no handler can catch, and error spans
-  mapped back to their source file.
+  mapped back to their source file. Printing becomes a call protocol that prints
+  a bounded part of the value each round and hands it to the port, so a print
+  whose text has no end, such as `write-simple` of a circular list, or whose text
+  is far larger than the value it prints, can be interrupted between rounds.
 - `hume-scripting`, `runtime/` and the plugins moved onto `hume-scheme`, with the
   reader extensions and library procedures they use.
 - Benchmarks.

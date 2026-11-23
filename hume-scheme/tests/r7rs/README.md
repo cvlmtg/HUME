@@ -24,12 +24,9 @@ replace the files and the tag above.
 
 `../conformance/main.rs` has one test per section file, and each evaluates every
 top-level form of its file. `../conformance/skips.rs` is the one file that names
-every excluded case. Each entry gives the section, the form as `write` prints
-it, and the reason. A skipped form is still evaluated and must fail, and an
-entry that matches no form fails the run, so the list stays an honest record.
-
-A form the reader rejects, such as one holding an exact integer past 64 bits,
-has no datum for an entry to name. `UNREADABLE` in the same file names it by its
-source text instead, which the run cuts out before reading. The text must occur
-in the section file exactly once and must still be rejected by the reader when
-read alone. The full rules are in `../conformance/main.rs`'s module doc.
+every excluded case. A `SKIPS` entry gives the section, the form as `write`
+prints it, and the reason. A form the reader rejects, such as one holding an
+exact integer past 64 bits, has no datum for an entry to name, so an
+`UNREADABLE` entry gives the section, the form's source text and the reason.
+What a skipped or unreadable case must do for the run to pass is in
+`../conformance/main.rs`'s module doc.

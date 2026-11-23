@@ -234,12 +234,8 @@ fn text_reads(text: &str) -> bool {
     }
 }
 
-/// Evaluates every form of `source` and returns one line per failure, as the
-/// module doc defines them: a form no entry of `skips` names that fails, a
-/// skipped form that passes, a skip entry that matched no form, and an
-/// `unreadable` entry of the section whose text reads or does not occur
-/// exactly once. Every occurrence of such an entry's text is cut out of
-/// `source` first.
+/// Evaluates every form of `source` and returns one entry per failure of
+/// section `name`, as the module doc defines a failure.
 fn section_failures(
     name: &str,
     source: &str,

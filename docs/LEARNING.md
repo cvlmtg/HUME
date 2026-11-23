@@ -1,10 +1,10 @@
 # HUME — Learning Notes
 
 How HUME works inside, one concept at a time: the text model, selections and
-motions, rendering, languages, and plugins. Each page explains an idea and the
-reasoning behind it, without assuming you have the source open. To learn how
-to use the editor, read the [user manual](../user-manual/docs/index.md)
-instead.
+motions, rendering, languages, plugins, and the Scheme interpreter. Each page
+explains an idea and the reasoning behind it, without assuming you have the
+source open. To learn how to use the editor, read the
+[user manual](../user-manual/docs/index.md) instead.
 
 ---
 
@@ -76,6 +76,19 @@ text and paste.
 | Plugin Attribution: Who Owns What | [learning/plugin-attribution.md](learning/plugin-attribution.md) |
 | Runaway-Script Protection: The Watchdog Timer | [learning/runaway-script-protection.md](learning/runaway-script-protection.md) |
 | Registers, the Kill Ring, and Smart-p | [learning/kill-ring-and-smart-p.md](learning/kill-ring-and-smart-p.md) |
+
+### Scheme interpreter
+
+How HUME's Scheme interpreter stores objects, runs code, handles control flow
+and macros, and the decisions behind its data representations.
+
+| Topic | File |
+|-------|------|
+| The Scheme Heap: Arenas, Handles, and Safe Points | [learning/scheme-heap.md](learning/scheme-heap.md) |
+| The Scheme VM: Explicit Stacks and Call Protocols | [learning/scheme-vm.md](learning/scheme-vm.md) |
+| Escape-Only Continuations: Leaving Early Without Coming Back | [learning/escape-only-continuations.md](learning/escape-only-continuations.md) |
+| Hygiene: What a Name Means Where a Macro Was Written | [learning/hygiene.md](learning/hygiene.md) |
+| Scheme Data: Cycles, Strings, and Numbers That Differ by Machine | [learning/scheme-data.md](learning/scheme-data.md) |
 
 ### Vimgolf
 
