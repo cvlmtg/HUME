@@ -405,6 +405,42 @@ fn a_million_deep_or_wide_derived_form_compiles() {
 }
 
 #[test]
+fn a_million_deep_transformer_spec_compiles_and_drops() {
+    let list = |inner: &str| "(".repeat(MILLION) + inner + &")".repeat(MILLION);
+    let vector = |inner: &str| "#(".repeat(MILLION) + inner + &")".repeat(MILLION);
+    let patterns = [list("x"), vector("x")].map(|deep| format!("(syntax-rules () ((_ {deep}) 1))"));
+    let templates = [list("1"), vector("1")].map(|deep| format!("(syntax-rules () ((_) '{deep}))"));
+    // A top-level keyword drops with its environment, a local one when its
+    // scope closes, and a use's expansion once it is expanded.
+    let sources = patterns
+        .iter()
+        .chain(&templates)
+        .flat_map(|spec| {
+            [
+                format!("(define-syntax m {spec})"),
+                format!("(let-syntax ((m {spec})) 1)"),
+            ]
+        })
+        .chain(
+            templates
+                .iter()
+                .map(|spec| format!("(let-syntax ((m {spec})) (m))")),
+        );
+    for source in sources {
+        let compiled = compile_sole(&source);
+        assert!(compiled.result.is_ok(), "{:?}", compile_error(&compiled));
+    }
+    // The template the spec's last rule had built so far drops with the
+    // error.
+    let failing = format!(
+        "(define-syntax m (syntax-rules () ((_) ({} ...))))",
+        list("1")
+    );
+    let compiled = compile_sole(&failing);
+    assert_eq!(compile_error(&compiled).message(), "malformed syntax-rules");
+}
+
+#[test]
 fn a_million_deep_macro_nest_compiles() {
     let wrap = "(define-syntax wrap (syntax-rules () ((_ e) (let ((v 1)) e))))";
     // The innermost operand reads the variable bound outside every level.

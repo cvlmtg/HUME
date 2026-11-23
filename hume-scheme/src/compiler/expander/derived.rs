@@ -131,22 +131,29 @@ fn let_star(expander: &mut Expander<'_>, site: &Site) -> Result<Stx, Error> {
         let bindings = list.proper_list_of(heap, |stx| binding(heap, &stx).map(|_| stx))?;
         Some((bindings, body))
     });
-    let Some((mut bindings, body)) = parts else {
+    let Some((bindings, body)) = parts else {
         return Err(expander.malformed(site));
     };
+    Ok(nested(bindings, body, |binding, body| {
+        Stx::list(vec![keyword(Symbol::LET), list(vec![binding])], body)
+    }))
+}
+
+/// The forms `let*` and `let*-values` rewrite to, from their `bindings` and
+/// their `body`: `scope` of each binding over what follows it, the ⟨body⟩
+/// for the last binding and the next binding's form for each other, or
+/// `(let () ⟨body⟩)` when there is none.
+fn nested<B>(mut bindings: Vec<B>, body: Stx, mut scope: impl FnMut(B, Stx) -> Stx) -> Stx {
     let Some(last) = bindings.pop() else {
-        return Ok(Stx::list(
-            vec![keyword(Symbol::LET), Stx::of(Value::EmptyList)],
-            body,
-        ));
+        return Stx::list(vec![keyword(Symbol::LET), Stx::of(Value::EmptyList)], body);
     };
-    let innermost = Stx::list(vec![keyword(Symbol::LET), list(vec![last])], body);
-    Ok(bindings
+    let innermost = scope(last, body);
+    bindings
         .into_iter()
         .rev()
         .fold(innermost, |inner, binding| {
-            list(vec![keyword(Symbol::LET), list(vec![binding]), inner])
-        }))
+            scope(binding, list(vec![inner]))
+        })
 }
 
 /// R7RS §4.2.2: "(letrec ⟨bindings⟩ ⟨body⟩)": "the ⟨init⟩s are evaluated
@@ -238,25 +245,14 @@ fn let_values(expander: &mut Expander<'_>, site: &Site) -> Result<Stx, Error> {
 /// as `let-values` would with that binding alone. The last binding's
 /// inner `let` takes the ⟨body⟩ as its own, as `let*`'s last `let` does.
 fn let_star_values(expander: &mut Expander<'_>, site: &Site) -> Result<Stx, Error> {
-    let (mut bindings, body) = values_bindings(expander, site)?;
+    let (bindings, body) = values_bindings(expander, site)?;
     for binding in &bindings {
         distinct(expander, site, &binding.variables)?;
     }
-    let Some(last) = bindings.pop() else {
-        return Ok(Stx::list(
-            vec![keyword(Symbol::LET), Stx::of(Value::EmptyList)],
-            body,
-        ));
-    };
-    let (definition, renames) = values_definition(expander, last);
-    let innermost = values_scope(vec![definition], renames, body);
-    Ok(bindings
-        .into_iter()
-        .rev()
-        .fold(innermost, |inner, binding| {
-            let (definition, renames) = values_definition(expander, binding);
-            values_scope(vec![definition], renames, list(vec![inner]))
-        }))
+    Ok(nested(bindings, body, |binding, body| {
+        let (definition, renames) = values_definition(expander, binding);
+        values_scope(vec![definition], renames, body)
+    }))
 }
 
 /// R7RS §4.2.6: "(parameterize ((⟨param1⟩ ⟨value1⟩) ...) ⟨body⟩)", whose
@@ -1404,27 +1400,22 @@ fn bindings_and_body(heap: &Heap, operands: &Stx) -> Option<(Stx, Stx)> {
     Some((operands.car(heap)?, body))
 }
 
-/// The two elements of `stx`, `None` unless it is a list of two.
-fn two_parts(heap: &Heap, stx: &Stx) -> Option<(Stx, Stx)> {
-    if stx.length_if_proper(heap) != Some(2) {
-        return None;
-    }
-    Some((stx.car(heap)?, stx.cdr(heap)?.car(heap)?))
-}
-
 /// The ⟨bindings⟩ of the form at `site`, each as the two elements of a
 /// list of two, and its ⟨body⟩, `None` when either is malformed.
 fn paired_bindings_and_body(heap: &Heap, site: &Site) -> Option<(Vec<(Stx, Stx)>, Stx)> {
     let (bindings, body) = bindings_and_body(heap, &operands(heap, site))?;
-    let bindings = bindings.proper_list_of(heap, |binding| two_parts(heap, &binding))?;
+    let bindings = bindings.proper_list_of(heap, |binding| {
+        let (variable, init) = binding.two_elements(heap)?;
+        Some((variable.stx, init.stx))
+    })?;
     Some((bindings, body))
 }
 
 /// The variable and the init of `binding`, `None` unless it is
 /// `(⟨variable⟩ ⟨init⟩)`.
 fn binding(heap: &Heap, binding: &Stx) -> Option<(Identifier, Stx)> {
-    let (variable, init) = two_parts(heap, binding)?;
-    Some((variable.identifier()?.clone(), init))
+    let (variable, init) = binding.two_elements(heap)?;
+    Some((variable.stx.identifier()?.clone(), init.stx))
 }
 
 /// The variable and the init of each binding of `bindings`, which the form

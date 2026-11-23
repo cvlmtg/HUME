@@ -301,9 +301,21 @@ pub(crate) const PROCEDURES: &[Builtin] = &[
         Arity::AtLeast(1),
         NumericOp::Compare(Relation::GreaterOrEqual),
     ),
-    Builtin::native("zero?", Arity::Exactly(1), base::is_zero),
-    Builtin::native("positive?", Arity::Exactly(1), base::is_positive),
-    Builtin::native("negative?", Arity::Exactly(1), base::is_negative),
+    Builtin::native("zero?", Arity::Exactly(1), |_, _, arguments| {
+        Ok(Value::Bool(
+            Relation::Equal.holds(arguments[0], Value::Fixnum(0))?,
+        ))
+    }),
+    Builtin::native("positive?", Arity::Exactly(1), |_, _, arguments| {
+        Ok(Value::Bool(
+            Relation::Greater.holds(arguments[0], Value::Fixnum(0))?,
+        ))
+    }),
+    Builtin::native("negative?", Arity::Exactly(1), |_, _, arguments| {
+        Ok(Value::Bool(
+            Relation::Less.holds(arguments[0], Value::Fixnum(0))?,
+        ))
+    }),
     Builtin::native("max", Arity::AtLeast(1), base::max),
     Builtin::native("min", Arity::AtLeast(1), base::min),
     Builtin::inline("+", Arity::AtLeast(0), NumericOp::Add),
@@ -345,10 +357,18 @@ pub(crate) const PROCEDURES: &[Builtin] = &[
     Builtin::native("lcm", Arity::AtLeast(0), base::lcm),
     Builtin::native("numerator", Arity::Exactly(1), base::numerator),
     Builtin::native("denominator", Arity::Exactly(1), base::denominator),
-    Builtin::native("floor", Arity::Exactly(1), base::floor),
-    Builtin::native("ceiling", Arity::Exactly(1), base::ceiling),
-    Builtin::native("truncate", Arity::Exactly(1), base::truncate),
-    Builtin::native("round", Arity::Exactly(1), base::round),
+    Builtin::native("floor", Arity::Exactly(1), |_, _, arguments| {
+        base::rounded(arguments[0], f64::floor)
+    }),
+    Builtin::native("ceiling", Arity::Exactly(1), |_, _, arguments| {
+        base::rounded(arguments[0], f64::ceil)
+    }),
+    Builtin::native("truncate", Arity::Exactly(1), |_, _, arguments| {
+        base::rounded(arguments[0], f64::trunc)
+    }),
+    Builtin::native("round", Arity::Exactly(1), |_, _, arguments| {
+        base::rounded(arguments[0], f64::round_ties_even)
+    }),
     Builtin::native("rationalize", Arity::Exactly(2), base::rationalize),
     Builtin::native("expt", Arity::Exactly(2), base::expt),
     Builtin::protocol(

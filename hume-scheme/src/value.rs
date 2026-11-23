@@ -54,6 +54,8 @@ pub enum Value {
     Port(PortHandle),
 }
 
+const _: () = assert!(std::mem::size_of::<Value>() == 16);
+
 /// A value that is a procedure, by the kind of object it is.
 #[derive(Clone, Copy)]
 pub(crate) enum Procedure {

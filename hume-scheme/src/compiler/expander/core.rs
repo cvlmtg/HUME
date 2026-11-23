@@ -5,83 +5,66 @@
 
 use crate::symbol::{PREDEFINED_COUNT, Symbol};
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Core {
-    Quote,
-    If,
-    Define,
-    Set,
-    Begin,
-    Lambda,
-    CaseLambda,
-    Let,
-    LetStar,
-    Letrec,
-    LetrecStar,
-    And,
-    Or,
-    When,
-    Unless,
-    Cond,
-    Case,
-    Do,
-    Quasiquote,
-    DefineSyntax,
-    SyntaxRules,
-    SyntaxError,
-    LetSyntax,
-    LetrecSyntax,
-    CondExpand,
-    Include,
-    IncludeCi,
-    DefineRecordType,
-    DefineValues,
-    LetValues,
-    LetStarValues,
-    Parameterize,
-    Guard,
-    Delay,
-    DelayForce,
+/// Declares [`Core`] and [`KEYWORDS`] from one list of each core form with
+/// the keyword that names it.
+macro_rules! core_forms {
+    ($($core:ident => $keyword:ident,)*) => {
+        #[derive(Clone, Copy, PartialEq, Eq)]
+        pub(super) enum Core {
+            $($core,)*
+        }
+
+        /// Each core form, with the keyword that names it.
+        const KEYWORDS: &[(Core, Symbol)] = &[$((Core::$core, Symbol::$keyword),)*];
+
+        impl Core {
+            /// The keyword that names the form.
+            fn keyword(self) -> Symbol {
+                match self {
+                    $(Self::$core => Symbol::$keyword,)*
+                }
+            }
+        }
+    };
 }
 
-/// Each core form, with the keyword that names it.
-const KEYWORDS: [(Core, Symbol); 35] = [
-    (Core::Quote, Symbol::QUOTE),
-    (Core::If, Symbol::IF),
-    (Core::Define, Symbol::DEFINE),
-    (Core::Set, Symbol::SET),
-    (Core::Begin, Symbol::BEGIN),
-    (Core::Lambda, Symbol::LAMBDA),
-    (Core::CaseLambda, Symbol::CASE_LAMBDA),
-    (Core::Let, Symbol::LET),
-    (Core::LetStar, Symbol::LET_STAR),
-    (Core::Letrec, Symbol::LETREC),
-    (Core::LetrecStar, Symbol::LETREC_STAR),
-    (Core::And, Symbol::AND),
-    (Core::Or, Symbol::OR),
-    (Core::When, Symbol::WHEN),
-    (Core::Unless, Symbol::UNLESS),
-    (Core::Cond, Symbol::COND),
-    (Core::Case, Symbol::CASE),
-    (Core::Do, Symbol::DO),
-    (Core::Quasiquote, Symbol::QUASIQUOTE),
-    (Core::DefineSyntax, Symbol::DEFINE_SYNTAX),
-    (Core::SyntaxRules, Symbol::SYNTAX_RULES),
-    (Core::SyntaxError, Symbol::SYNTAX_ERROR),
-    (Core::LetSyntax, Symbol::LET_SYNTAX),
-    (Core::LetrecSyntax, Symbol::LETREC_SYNTAX),
-    (Core::CondExpand, Symbol::COND_EXPAND),
-    (Core::Include, Symbol::INCLUDE),
-    (Core::IncludeCi, Symbol::INCLUDE_CI),
-    (Core::DefineRecordType, Symbol::DEFINE_RECORD_TYPE),
-    (Core::DefineValues, Symbol::DEFINE_VALUES),
-    (Core::LetValues, Symbol::LET_VALUES),
-    (Core::LetStarValues, Symbol::LET_STAR_VALUES),
-    (Core::Parameterize, Symbol::PARAMETERIZE),
-    (Core::Guard, Symbol::GUARD),
-    (Core::Delay, Symbol::DELAY),
-    (Core::DelayForce, Symbol::DELAY_FORCE),
-];
+core_forms! {
+    Quote => QUOTE,
+    If => IF,
+    Define => DEFINE,
+    Set => SET,
+    Begin => BEGIN,
+    Lambda => LAMBDA,
+    CaseLambda => CASE_LAMBDA,
+    Let => LET,
+    LetStar => LET_STAR,
+    Letrec => LETREC,
+    LetrecStar => LETREC_STAR,
+    And => AND,
+    Or => OR,
+    When => WHEN,
+    Unless => UNLESS,
+    Cond => COND,
+    Case => CASE,
+    Do => DO,
+    Quasiquote => QUASIQUOTE,
+    DefineSyntax => DEFINE_SYNTAX,
+    SyntaxRules => SYNTAX_RULES,
+    SyntaxError => SYNTAX_ERROR,
+    LetSyntax => LET_SYNTAX,
+    LetrecSyntax => LETREC_SYNTAX,
+    CondExpand => COND_EXPAND,
+    Include => INCLUDE,
+    IncludeCi => INCLUDE_CI,
+    DefineRecordType => DEFINE_RECORD_TYPE,
+    DefineValues => DEFINE_VALUES,
+    LetValues => LET_VALUES,
+    LetStarValues => LET_STAR_VALUES,
+    Parameterize => PARAMETERIZE,
+    Guard => GUARD,
+    Delay => DELAY,
+    DelayForce => DELAY_FORCE,
+}
 
 /// The standard name of each auxiliary keyword: R7RS §4.2.1 uses `else`
 /// and `=>` in `cond` and `case`, §4.3.2 `...` and `_` in `syntax-rules`,
@@ -113,7 +96,7 @@ const BY_INDEX: [Option<Core>; PREDEFINED_COUNT] = {
 impl Core {
     /// Every core form, with the keyword that names it.
     pub(super) fn all() -> impl Iterator<Item = (Self, Symbol)> {
-        KEYWORDS.into_iter()
+        KEYWORDS.iter().copied()
     }
 
     /// The core form `keyword` names, `None` for any other symbol.
@@ -132,10 +115,6 @@ impl Core {
 
     /// The name of the form's keyword, as a syntax error about it names it.
     pub(super) fn name(self) -> &'static str {
-        let &(_, keyword) = KEYWORDS
-            .iter()
-            .find(|&&(core, _)| core == self)
-            .expect("every core form has a keyword");
-        keyword.predefined_name()
+        self.keyword().predefined_name()
     }
 }

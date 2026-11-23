@@ -44,7 +44,7 @@ use crate::bytevectors;
 use crate::chars::character;
 use crate::code::Arity;
 use crate::error::Error;
-use crate::heap::{BytevectorHandle, Heap, NativeHandle, PortHandle, StringHandle};
+use crate::heap::{BytevectorHandle, Heap, NativeCode, NativeHandle, PortHandle, StringHandle};
 use crate::printer::{PrintMode, print};
 use crate::reader::{Reader, Source};
 use crate::symbol::{Symbol, SymbolTable};
@@ -504,18 +504,10 @@ impl Port {
     /// Moves the position past `bytes` unread bytes.
     fn advance(&mut self, bytes: usize) {
         self.position += bytes;
-        self.examine(bytes);
-    }
-
-    /// Counts `bytes` as passed over by an input operation. A no-op outside
-    /// tests.
-    fn examine(&mut self, bytes: usize) {
         #[cfg(test)]
         {
             self.examined += bytes;
         }
-        #[cfg(not(test))]
-        let _ = bytes;
     }
 
     /// Gets more input from the stream of an input port, after dropping the
@@ -593,13 +585,14 @@ impl Port {
             failure: None,
         };
         let end = source.find(0, |byte| matches!(byte, b'\n' | b'\r'));
-        // A CR that ends the text may be followed by an LF the stream has yet
-        // to deliver.
-        if source.text().as_bytes()[end..] == *b"\r" {
-            source.more();
-        }
         if let Some(fault) = source.failure {
             return Err(fault);
+        }
+        // A CR that ends the text may be followed by an LF the stream has yet
+        // to deliver. A refill that fails here leaves the line ended by the
+        // CR, and the next refill meets the failure again.
+        if source.text().as_bytes()[end..] == *b"\r" {
+            source.more();
         }
         let unread = self.unread_text();
         if unread.is_empty() {
@@ -847,63 +840,11 @@ fn tells(heap: &Heap, value: Value, wanted: Wanted) -> Result<Value, Error> {
     ))
 }
 
-fn is_port(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
-    tells(heap, arguments[0], Wanted::Port)
-}
-
-fn is_input_port(
-    heap: &mut Heap,
-    _: &mut SymbolTable,
-    arguments: &[Value],
-) -> Result<Value, Error> {
-    tells(heap, arguments[0], Wanted::Input)
-}
-
-fn is_output_port(
-    heap: &mut Heap,
-    _: &mut SymbolTable,
-    arguments: &[Value],
-) -> Result<Value, Error> {
-    tells(heap, arguments[0], Wanted::Output)
-}
-
-fn is_textual_port(
-    heap: &mut Heap,
-    _: &mut SymbolTable,
-    arguments: &[Value],
-) -> Result<Value, Error> {
-    tells(heap, arguments[0], Wanted::Textual)
-}
-
-fn is_binary_port(
-    heap: &mut Heap,
-    _: &mut SymbolTable,
-    arguments: &[Value],
-) -> Result<Value, Error> {
-    tells(heap, arguments[0], Wanted::Binary)
-}
-
 /// `input-port-open?` and `output-port-open?`: whether the port is open and
 /// flows `direction`.
 fn is_open(heap: &Heap, argument: Value, direction: Direction) -> Result<Value, Error> {
     let port = heap.port(narrow(heap, argument, Wanted::Port)?);
     Ok(Value::Bool(port.open && port.direction == direction))
-}
-
-fn is_input_port_open(
-    heap: &mut Heap,
-    _: &mut SymbolTable,
-    arguments: &[Value],
-) -> Result<Value, Error> {
-    is_open(heap, arguments[0], Direction::Input)
-}
-
-fn is_output_port_open(
-    heap: &mut Heap,
-    _: &mut SymbolTable,
-    arguments: &[Value],
-) -> Result<Value, Error> {
-    is_open(heap, arguments[0], Direction::Output)
 }
 
 /// `close-port`, `close-input-port` and `close-output-port`: closes the
@@ -916,22 +857,6 @@ fn close_wanted(heap: &mut Heap, argument: Value, wanted: Wanted) -> Result<Valu
 
 fn close_port(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
     close_wanted(heap, arguments[0], Wanted::Port)
-}
-
-fn close_input_port(
-    heap: &mut Heap,
-    _: &mut SymbolTable,
-    arguments: &[Value],
-) -> Result<Value, Error> {
-    close_wanted(heap, arguments[0], Wanted::Input)
-}
-
-fn close_output_port(
-    heap: &mut Heap,
-    _: &mut SymbolTable,
-    arguments: &[Value],
-) -> Result<Value, Error> {
-    close_wanted(heap, arguments[0], Wanted::Output)
 }
 
 fn open_output_string(heap: &mut Heap, _: &mut SymbolTable, _: &[Value]) -> Result<Value, Error> {
@@ -1036,38 +961,6 @@ pub(crate) fn open_file(
     Ok(Value::Port(heap.alloc_port(port)))
 }
 
-fn open_input_file(
-    heap: &mut Heap,
-    _: &mut SymbolTable,
-    arguments: &[Value],
-) -> Result<Value, Error> {
-    open_file(heap, arguments[0], Direction::Input, Content::Textual)
-}
-
-fn open_binary_input_file(
-    heap: &mut Heap,
-    _: &mut SymbolTable,
-    arguments: &[Value],
-) -> Result<Value, Error> {
-    open_file(heap, arguments[0], Direction::Input, Content::Binary)
-}
-
-fn open_output_file(
-    heap: &mut Heap,
-    _: &mut SymbolTable,
-    arguments: &[Value],
-) -> Result<Value, Error> {
-    open_file(heap, arguments[0], Direction::Output, Content::Textual)
-}
-
-fn open_binary_output_file(
-    heap: &mut Heap,
-    _: &mut SymbolTable,
-    arguments: &[Value],
-) -> Result<Value, Error> {
-    open_file(heap, arguments[0], Direction::Output, Content::Binary)
-}
-
 fn file_exists(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
     Ok(Value::Bool(file_path(heap, arguments[0])?.exists()))
 }
@@ -1106,7 +999,9 @@ fn read(heap: &mut Heap, symbols: &mut SymbolTable, arguments: &[Value]) -> Resu
     port.position += stop;
     port.fold_case = folds_case;
     #[cfg(test)]
-    port.examine(examined);
+    {
+        port.examined += examined;
+    }
     heap.port_mut(handle, |slot| *slot = port);
     if let Some(fault) = failure {
         return Err(raise(heap, handle, fault));
@@ -1218,34 +1113,6 @@ fn print_to(
     })
 }
 
-fn display(
-    heap: &mut Heap,
-    symbols: &mut SymbolTable,
-    arguments: &[Value],
-) -> Result<Value, Error> {
-    print_to(heap, symbols, arguments, PrintMode::Display)
-}
-
-fn write(heap: &mut Heap, symbols: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
-    print_to(heap, symbols, arguments, PrintMode::Write)
-}
-
-fn write_shared(
-    heap: &mut Heap,
-    symbols: &mut SymbolTable,
-    arguments: &[Value],
-) -> Result<Value, Error> {
-    print_to(heap, symbols, arguments, PrintMode::WriteShared)
-}
-
-fn write_simple(
-    heap: &mut Heap,
-    symbols: &mut SymbolTable,
-    arguments: &[Value],
-) -> Result<Value, Error> {
-    print_to(heap, symbols, arguments, PrintMode::WriteSimple)
-}
-
 fn newline(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
     let port = narrow_open(heap, arguments[0], Wanted::TextualOutput)?;
     output(heap, port, |_, buffer| buffer.text().push('\n'))
@@ -1268,9 +1135,7 @@ fn write_string(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Re
     let (string, range) = range_of::<StringHandle>(heap, arguments[0], &arguments[2..])?;
     let port = narrow_open(heap, arguments[1], Wanted::TextualOutput)?;
     output(heap, port, |heap, buffer| {
-        buffer
-            .text()
-            .extend(heap.string(string).slice(range).chars());
+        heap.string(string).slice(range).push_to(buffer.text());
     })
 }
 
@@ -1304,16 +1169,42 @@ fn flush_output_port(
 /// The port procedures that never default a port, each under its report
 /// name.
 pub(crate) const PROCEDURES: &[Builtin] = &[
-    Builtin::native("port?", Arity::Exactly(1), is_port),
-    Builtin::native("input-port?", Arity::Exactly(1), is_input_port),
-    Builtin::native("output-port?", Arity::Exactly(1), is_output_port),
-    Builtin::native("textual-port?", Arity::Exactly(1), is_textual_port),
-    Builtin::native("binary-port?", Arity::Exactly(1), is_binary_port),
-    Builtin::native("input-port-open?", Arity::Exactly(1), is_input_port_open),
-    Builtin::native("output-port-open?", Arity::Exactly(1), is_output_port_open),
+    Builtin::native("port?", Arity::Exactly(1), |heap, _, arguments| {
+        tells(heap, arguments[0], Wanted::Port)
+    }),
+    Builtin::native("input-port?", Arity::Exactly(1), |heap, _, arguments| {
+        tells(heap, arguments[0], Wanted::Input)
+    }),
+    Builtin::native("output-port?", Arity::Exactly(1), |heap, _, arguments| {
+        tells(heap, arguments[0], Wanted::Output)
+    }),
+    Builtin::native("textual-port?", Arity::Exactly(1), |heap, _, arguments| {
+        tells(heap, arguments[0], Wanted::Textual)
+    }),
+    Builtin::native("binary-port?", Arity::Exactly(1), |heap, _, arguments| {
+        tells(heap, arguments[0], Wanted::Binary)
+    }),
+    Builtin::native(
+        "input-port-open?",
+        Arity::Exactly(1),
+        |heap, _, arguments| is_open(heap, arguments[0], Direction::Input),
+    ),
+    Builtin::native(
+        "output-port-open?",
+        Arity::Exactly(1),
+        |heap, _, arguments| is_open(heap, arguments[0], Direction::Output),
+    ),
     Builtin::native("close-port", Arity::Exactly(1), close_port),
-    Builtin::native("close-input-port", Arity::Exactly(1), close_input_port),
-    Builtin::native("close-output-port", Arity::Exactly(1), close_output_port),
+    Builtin::native(
+        "close-input-port",
+        Arity::Exactly(1),
+        |heap, _, arguments| close_wanted(heap, arguments[0], Wanted::Input),
+    ),
+    Builtin::native(
+        "close-output-port",
+        Arity::Exactly(1),
+        |heap, _, arguments| close_wanted(heap, arguments[0], Wanted::Output),
+    ),
     Builtin::native("open-output-string", Arity::Exactly(0), open_output_string),
     Builtin::native("get-output-string", Arity::Exactly(1), get_output_string),
     Builtin::native(
@@ -1332,17 +1223,25 @@ pub(crate) const PROCEDURES: &[Builtin] = &[
         Arity::Exactly(1),
         open_input_bytevector,
     ),
-    Builtin::native("open-input-file", Arity::Exactly(1), open_input_file),
+    Builtin::native(
+        "open-input-file",
+        Arity::Exactly(1),
+        |heap, _, arguments| open_file(heap, arguments[0], Direction::Input, Content::Textual),
+    ),
     Builtin::native(
         "open-binary-input-file",
         Arity::Exactly(1),
-        open_binary_input_file,
+        |heap, _, arguments| open_file(heap, arguments[0], Direction::Input, Content::Binary),
     ),
-    Builtin::native("open-output-file", Arity::Exactly(1), open_output_file),
+    Builtin::native(
+        "open-output-file",
+        Arity::Exactly(1),
+        |heap, _, arguments| open_file(heap, arguments[0], Direction::Output, Content::Textual),
+    ),
     Builtin::native(
         "open-binary-output-file",
         Arity::Exactly(1),
-        open_binary_output_file,
+        |heap, _, arguments| open_file(heap, arguments[0], Direction::Output, Content::Binary),
     ),
     Builtin::native("file-exists?", Arity::Exactly(1), file_exists),
     Builtin::native("delete-file", Arity::Exactly(1), delete_file),
@@ -1395,10 +1294,30 @@ impl Defaulting {
 const DEFAULTING: &[Defaulting] = &[
     Defaulting::only_port("newline", newline, Direction::Output),
     Defaulting::only_port("flush-output-port", flush_output_port, Direction::Output),
-    Defaulting::after_operand("write", 2, write, Direction::Output),
-    Defaulting::after_operand("write-shared", 2, write_shared, Direction::Output),
-    Defaulting::after_operand("write-simple", 2, write_simple, Direction::Output),
-    Defaulting::after_operand("display", 2, display, Direction::Output),
+    Defaulting::after_operand(
+        "write",
+        2,
+        |heap, symbols, arguments| print_to(heap, symbols, arguments, PrintMode::Write),
+        Direction::Output,
+    ),
+    Defaulting::after_operand(
+        "write-shared",
+        2,
+        |heap, symbols, arguments| print_to(heap, symbols, arguments, PrintMode::WriteShared),
+        Direction::Output,
+    ),
+    Defaulting::after_operand(
+        "write-simple",
+        2,
+        |heap, symbols, arguments| print_to(heap, symbols, arguments, PrintMode::WriteSimple),
+        Direction::Output,
+    ),
+    Defaulting::after_operand(
+        "display",
+        2,
+        |heap, symbols, arguments| print_to(heap, symbols, arguments, PrintMode::Display),
+        Direction::Output,
+    ),
     Defaulting::after_operand("write-char", 2, write_char, Direction::Output),
     Defaulting::after_operand("write-u8", 2, write_u8, Direction::Output),
     Defaulting::after_operand("write-string", 4, write_string, Direction::Output),
@@ -1422,10 +1341,11 @@ const DEFAULTING: &[Defaulting] = &[
 ];
 
 /// The procedures that call a procedure with a current port bound to the
-/// port of a file they open, each with its name and the direction of the port.
-const BINDING: &[(&str, Direction)] = &[
-    ("with-input-from-file", Direction::Input),
-    ("with-output-to-file", Direction::Output),
+/// port of a file they open, each with its name, the argument counts it
+/// accepts and the direction of the port.
+const BINDING: &[(&str, Arity, Direction)] = &[
+    ("with-input-from-file", Arity::Exactly(2), Direction::Input),
+    ("with-output-to-file", Arity::Exactly(2), Direction::Output),
 ];
 
 /// The streams a host supplies behind the initial current ports.
@@ -1474,15 +1394,23 @@ pub(crate) fn natives(
     for row in DEFAULTING {
         let name = symbols.intern(row.name);
         let parameter = current(row.direction);
-        let native = heap.alloc_defaulting(name, row.arity, parameter, row.function, row.at);
+        let code = NativeCode::Defaulting {
+            name,
+            parameter,
+            function: row.function,
+            at: row.at,
+        };
+        let native = heap.alloc_native_slot(row.arity, code);
         natives.push((name, native));
     }
-    for &(name, direction) in BINDING {
+    for &(name, arity, direction) in BINDING {
         let name = symbols.intern(name);
-        natives.push((
+        let code = NativeCode::Binding {
             name,
-            heap.alloc_binding(name, current(direction), direction),
-        ));
+            parameter: current(direction),
+            direction,
+        };
+        natives.push((name, heap.alloc_native_slot(arity, code)));
     }
     natives
 }

@@ -736,6 +736,24 @@ fn car_of(heap: &Heap, value: Value) -> Value {
     heap.car(as_pair(value))
 }
 
+/// Forgetting the spans of a datum costs what the datum read, not the
+/// largest datum before it.
+#[test]
+fn a_small_datum_after_a_large_one_has_a_small_span_table() {
+    let (mut heap, mut symbols) = (Heap::default(), SymbolTable::default());
+    let source = format!("({}) (a) (b)", "x ".repeat(MILLION));
+    let mut reader = Reader::new(&source);
+    next_datum(&mut reader, &mut heap, &mut symbols);
+    assert!(reader.spans().capacity() >= MILLION);
+    next_datum(&mut reader, &mut heap, &mut symbols);
+    next_datum(&mut reader, &mut heap, &mut symbols);
+    assert!(
+        reader.spans().capacity() < 64,
+        "{}",
+        reader.spans().capacity()
+    );
+}
+
 #[test]
 fn spans_are_half_open_byte_ranges() {
     let source = "(f x\n  (g y))";

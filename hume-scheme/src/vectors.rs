@@ -6,10 +6,14 @@
 //! ([`index_range`](crate::builtin::index_range)), so the two kinds raise
 //! the same error on the same argument.
 
-use crate::builtin::{Builtin, Indexed, copy_destination, element, element_index, index, range_of};
+use std::ops::Range;
+
+use crate::builtin::{
+    Builtin, Indexed, Sliced, append, copy, copy_into, element, element_index, index, range_of,
+};
 use crate::code::Arity;
 use crate::error::Error;
-use crate::heap::{Heap, OutOfMemory, StringHandle, VectorHandle, concatenated, repeated};
+use crate::heap::{Heap, OutOfMemory, StringHandle, VectorHandle, repeated};
 use crate::symbol::SymbolTable;
 use crate::value::Value;
 use crate::{lists, strings};
@@ -42,6 +46,22 @@ impl Indexed for VectorHandle {
 
     fn get(self, heap: &Heap, k: usize) -> Option<Value> {
         heap.vector(self).get(k).copied()
+    }
+
+    fn copy(heap: &mut Heap, to: Self, at: usize, from: Self, range: Range<usize>) {
+        heap.vector_copy(to, at, from, range);
+    }
+}
+
+impl Sliced for VectorHandle {
+    type Element = Value;
+
+    fn elements(self, heap: &Heap) -> &[Value] {
+        heap.vector(self)
+    }
+
+    fn alloc(heap: &mut Heap, elements: Vec<Value>) -> Value {
+        new_vector(heap, elements)
     }
 }
 
@@ -106,37 +126,6 @@ fn from_string(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Res
     Ok(new_vector(heap, characters))
 }
 
-fn copy(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
-    let (handle, range) = range_of::<VectorHandle>(heap, arguments[0], &arguments[1..])?;
-    let elements = heap.vector(handle)[range].to_vec();
-    Ok(new_vector(heap, elements))
-}
-
-/// `vector-copy!`. "It is an error if at is less than zero or greater than
-/// the length of to. It is also an error if (- (vector-length to) at) is
-/// less than (- end start)." An overlapping copy within one vector takes
-/// place "as if the source is first copied into a temporary vector and then
-/// into the destination", which [`Heap::vector_copy`] does without one.
-fn copy_into(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
-    let to = vector(arguments[0])?;
-    let destination = copy_destination(heap, to, arguments[1])?;
-    let (from, source) = range_of::<VectorHandle>(heap, arguments[2], &arguments[3..])?;
-    let at = destination.fit(&source)?;
-    heap.check_writable(arguments[0])?;
-    heap.vector_copy(to, at, from, source);
-    Ok(Value::Unspecified)
-}
-
-fn append(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
-    let handles = arguments
-        .iter()
-        .map(|&argument| vector(argument))
-        .collect::<Result<Vec<_>, _>>()?;
-    let elements = concatenated(handles.iter().map(|&handle| heap.vector(handle)))
-        .map_err(|OutOfMemory| Error::out_of_memory(None))?;
-    Ok(new_vector(heap, elements))
-}
-
 fn fill(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
     let (handle, range) = range_of::<VectorHandle>(heap, arguments[0], &arguments[2..])?;
     heap.check_writable(arguments[0])?;
@@ -172,9 +161,17 @@ pub(crate) const PROCEDURES: &[Builtin] = &[
         Arity::Between { min: 1, max: 3 },
         from_string,
     ),
-    Builtin::native("vector-copy", Arity::Between { min: 1, max: 3 }, copy),
-    Builtin::native("vector-copy!", Arity::Between { min: 3, max: 5 }, copy_into),
-    Builtin::native("vector-append", Arity::AtLeast(0), append),
+    Builtin::native(
+        "vector-copy",
+        Arity::Between { min: 1, max: 3 },
+        copy::<VectorHandle>,
+    ),
+    Builtin::native(
+        "vector-copy!",
+        Arity::Between { min: 3, max: 5 },
+        copy_into::<VectorHandle>,
+    ),
+    Builtin::native("vector-append", Arity::AtLeast(0), append::<VectorHandle>),
     Builtin::native("vector-fill!", Arity::Between { min: 2, max: 4 }, fill),
 ];
 

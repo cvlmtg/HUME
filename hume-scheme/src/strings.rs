@@ -7,9 +7,10 @@
 
 use std::cmp::Ordering;
 use std::iter;
+use std::ops::Range;
 
 use crate::builtin::{
-    Builtin, Indexed, copy_destination, element, element_index, index, index_range, range_of,
+    Builtin, Indexed, copy_into, element, element_index, index, index_range, range_of,
 };
 use crate::case::{fold_case, fold_chars};
 use crate::chars::character;
@@ -45,6 +46,10 @@ impl Indexed for StringHandle {
         let text = heap.string(self);
         (k < text.char_count()).then(|| Value::Char(text.char_at(k)))
     }
+
+    fn copy(heap: &mut Heap, to: Self, at: usize, from: Self, range: Range<usize>) {
+        heap.string_copy(to, at, from, range);
+    }
 }
 
 /// The text of the characters `values` holds, in order. Raises
@@ -59,11 +64,6 @@ pub(crate) fn text_of(values: &[Value]) -> Result<Text, Error> {
         };
         c
     })))
-}
-
-/// A new string of `text`.
-fn new_string(heap: &mut Heap, text: String) -> Result<Value, Error> {
-    Ok(Value::String(heap.alloc_string(text)))
 }
 
 fn make_string(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
@@ -119,22 +119,22 @@ fn folded_order(a: &StringText<'_>, b: &StringText<'_>) -> Ordering {
 fn map_text(heap: &mut Heap, argument: Value, map: fn(&str) -> String) -> Result<Value, Error> {
     let handle = string(argument)?;
     let text = map(&heap.string(handle).to_str());
-    new_string(heap, text)
+    Ok(Value::String(heap.alloc_string(text)))
 }
 
 /// `string-copy` and `substring`, which are one procedure.
 fn copy(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
     let (handle, range) = range_of::<StringHandle>(heap, arguments[0], &arguments[1..])?;
-    let text = Text::from_chars(heap.string(handle).slice(range).chars());
+    let text = Text::concat(&[heap.string(handle).slice(range)])
+        .map_err(|OutOfMemory| Error::out_of_memory(None))?;
     Ok(Value::String(heap.alloc_text(text)))
 }
 
 fn append(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
-    let handles = arguments
+    let texts = arguments
         .iter()
-        .map(|&argument| string(argument))
-        .collect::<Result<Vec<_>, _>>()?;
-    let texts: Vec<StringText<'_>> = handles.into_iter().map(|h| heap.string(h)).collect();
+        .map(|&argument| Ok(heap.string(string(argument)?)))
+        .collect::<Result<Vec<StringText<'_>>, Error>>()?;
     let text = Text::concat(&texts).map_err(|OutOfMemory| Error::out_of_memory(None))?;
     Ok(Value::String(heap.alloc_text(text)))
 }
@@ -164,29 +164,18 @@ fn fill(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Val
     Ok(Value::Unspecified)
 }
 
-/// `string-copy!`. A source that overlaps the target in the same string is
-/// copied as it was before the copy, which [`Heap::string_copy`] does.
-fn copy_into(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
-    let to = string(arguments[0])?;
-    let destination = copy_destination(heap, to, arguments[1])?;
-    let (from, source) = range_of::<StringHandle>(heap, arguments[2], &arguments[3..])?;
-    let at = destination.fit(&source)?;
-    heap.check_writable(arguments[0])?;
-    heap.string_copy(to, at, from, source);
-    Ok(Value::Unspecified)
-}
-
 /// `list->string`, in one walk of the list: each character goes straight
 /// into the text, which widens when a wider one arrives.
 fn from_list(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
     let mut text = Text::Ascii(String::new());
     let mut pairs = lists::pairs(arguments[0]);
     while let Some(pair) = pairs.next(heap) {
-        text.push(
-            character(heap.car(pair?))?,
-            #[cfg(test)]
-            &heap.widen_steps,
-        );
+        let c = character(heap.car(pair?))?;
+        #[cfg(test)]
+        let before = text.shape();
+        text.push(c);
+        #[cfg(test)]
+        text.count_widening(before, &heap.widen_steps);
     }
     text.shrink();
     Ok(Value::String(heap.alloc_text(text)))
@@ -255,7 +244,11 @@ pub(crate) const PROCEDURES: &[Builtin] = &[
     Builtin::native("list->string", Arity::Exactly(1), from_list),
     Builtin::native("string-set!", Arity::Exactly(3), string_set),
     Builtin::native("string-fill!", Arity::Between { min: 2, max: 4 }, fill),
-    Builtin::native("string-copy!", Arity::Between { min: 3, max: 5 }, copy_into),
+    Builtin::native(
+        "string-copy!",
+        Arity::Between { min: 3, max: 5 },
+        copy_into::<StringHandle>,
+    ),
 ];
 
 #[cfg(test)]

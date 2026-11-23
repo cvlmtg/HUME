@@ -46,7 +46,8 @@ site.
 ## Design
 
 **Collection.** The heap is collected when allocation since the last collection
-exceeds a share of the live heap. The roots are the VM's value stack and frames,
+exceeds a share of the live heap, or a share of the slots the last collection
+swept when that is larger. The roots are the VM's value stack and frames,
 and the values an embedder or the interpreter roots, the interpreter's
 environments among them. A global variable's location lives while a reachable
 environment or the compiled code of a reachable procedure names it, and its slot

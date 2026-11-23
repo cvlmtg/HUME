@@ -11,7 +11,7 @@ use crate::code::{
 };
 use crate::error::Error;
 use crate::globals::GlobalSlot;
-use crate::heap::{EnvironmentHandle, Heap, NativeHandle};
+use crate::heap::{EnvironmentHandle, Heap, NativeCode, NativeHandle, OutOfMemory, concatenated};
 use crate::host::Host;
 use crate::ports::{Direction, Streams};
 use crate::symbol::{Symbol, SymbolTable};
@@ -48,9 +48,8 @@ pub(crate) struct Builtin {
 }
 
 impl Builtin {
-    /// The builtin's name, arity and body.
-    pub(crate) const fn parts(&self) -> (&'static str, Arity, Body) {
-        (self.name, self.arity, self.body)
+    pub(crate) const fn name(&self) -> &'static str {
+        self.name
     }
 
     /// A new native procedure that is this builtin.
@@ -58,7 +57,9 @@ impl Builtin {
         let (spelled, arity) = (self.name, self.arity);
         let name = symbols.intern(spelled);
         match self.body {
-            Body::Native(function) => heap.alloc_native(name, arity, None, function),
+            Body::Native(function) => {
+                heap.alloc_native_slot(arity, NativeCode::Builtin { name, function })
+            }
             Body::Inline(op) => {
                 heap.alloc_native(name, arity, Some(op), move |heap, _, arguments| {
                     op.call(heap, arguments)
@@ -67,7 +68,9 @@ impl Builtin {
             Body::Cxr => heap.alloc_native(name, arity, None, move |heap, _, arguments| {
                 lists::compose(heap, spelled, arguments[0])
             }),
-            Body::Protocol(protocol) => heap.alloc_protocol(name, arity, protocol),
+            Body::Protocol(protocol) => {
+                heap.alloc_native_slot(arity, NativeCode::Protocol { name, protocol })
+            }
         }
     }
 
@@ -180,6 +183,76 @@ pub(crate) trait Indexed: Copy {
 
     /// Element `k`, or `None` when `k` is not below the length.
     fn get(self, heap: &Heap, k: usize) -> Option<Value>;
+
+    /// Copies the elements `range` of `from` to those of `to` from `at`, as
+    /// they were before the copy when the two are one object. Panics when
+    /// either range runs past its object's end.
+    fn copy(heap: &mut Heap, to: Self, at: usize, from: Self, range: Range<usize>);
+}
+
+/// A vector or a bytevector: an [`Indexed`] object that stores its elements
+/// as a slice.
+pub(crate) trait Sliced: Indexed {
+    type Element: Copy;
+
+    fn elements(self, heap: &Heap) -> &[Self::Element];
+
+    /// A new object of `elements`, as a value.
+    fn alloc(heap: &mut Heap, elements: Vec<Self::Element>) -> Value;
+}
+
+/// `string-copy!`, `vector-copy!` and `bytevector-copy!`. "It is an error if
+/// at is less than zero or greater than the length of to. It is also an
+/// error if (- (vector-length to) at) is less than (- end start)." An
+/// overlapping copy within one object takes place "as if the source is first
+/// copied into a temporary vector and then into the destination", which
+/// [`Indexed::copy`] does without one.
+pub(crate) fn copy_into<S: Indexed>(
+    heap: &mut Heap,
+    _: &mut SymbolTable,
+    arguments: &[Value],
+) -> Result<Value, Error> {
+    let to = S::narrow(arguments[0])?;
+    let out_of_range = || Error::index_out_of_range(arguments[1], arguments[0]);
+    // `at` may be the length itself. It is narrowed before the source
+    // arguments, so an `at` past the end is reported before them.
+    let at = index(arguments[1])?;
+    let room = to.length(heap).checked_sub(at).ok_or_else(out_of_range)?;
+    let (from, source) = range_of::<S>(heap, arguments[2], &arguments[3..])?;
+    if room < source.len() {
+        return Err(out_of_range());
+    }
+    heap.check_writable(arguments[0])?;
+    S::copy(heap, to, at, from, source);
+    Ok(Value::Unspecified)
+}
+
+/// `vector-copy` and `bytevector-copy`: the elements of the range, in a new
+/// object.
+pub(crate) fn copy<S: Sliced>(
+    heap: &mut Heap,
+    _: &mut SymbolTable,
+    arguments: &[Value],
+) -> Result<Value, Error> {
+    let (object, range) = range_of::<S>(heap, arguments[0], &arguments[1..])?;
+    let elements = object.elements(heap)[range].to_vec();
+    Ok(S::alloc(heap, elements))
+}
+
+/// `vector-append` and `bytevector-append`: the elements of every argument in
+/// order, in a new object.
+pub(crate) fn append<S: Sliced>(
+    heap: &mut Heap,
+    _: &mut SymbolTable,
+    arguments: &[Value],
+) -> Result<Value, Error> {
+    let objects = arguments
+        .iter()
+        .map(|&argument| S::narrow(argument))
+        .collect::<Result<Vec<S>, _>>()?;
+    let elements = concatenated(objects.iter().map(|&object| object.elements(heap)))
+        .map_err(|OutOfMemory| Error::out_of_memory(None))?;
+    Ok(S::alloc(heap, elements))
 }
 
 /// The elements of `object` that `arguments`, the trailing arguments of a
@@ -235,48 +308,6 @@ pub(crate) fn element(heap: &Heap, object: impl Indexed, k: Value) -> Result<Val
     object
         .get(heap, index(k)?)
         .ok_or_else(|| Error::index_out_of_range(k, object.value()))
-}
-
-/// Where a copy procedure writes: the object `to` and the index `at` its
-/// elements are written from, with the room past `at`.
-pub(crate) struct Destination {
-    to: Value,
-    at_value: Value,
-    at: usize,
-    room: usize,
-}
-
-/// The destination of a copy into `to` from the argument `at`, which may be
-/// the length itself. A caller narrows it before the source arguments, so an
-/// `at` past the end is reported before them.
-pub(crate) fn copy_destination(
-    heap: &Heap,
-    to: impl Indexed,
-    at: Value,
-) -> Result<Destination, Error> {
-    let at_value = at;
-    let at = index(at_value)?;
-    let room = to
-        .length(heap)
-        .checked_sub(at)
-        .ok_or_else(|| Error::index_out_of_range(at_value, to.value()))?;
-    Ok(Destination {
-        to: to.value(),
-        at_value,
-        at,
-        room,
-    })
-}
-
-impl Destination {
-    /// The index the elements of `source` are written from, once the room
-    /// past it holds them all.
-    pub(crate) fn fit(&self, source: &Range<usize>) -> Result<usize, Error> {
-        if self.room < source.len() {
-            return Err(Error::index_out_of_range(self.at_value, self.to));
-        }
-        Ok(self.at)
-    }
 }
 
 /// Whether `holds` is true of the keys of each two adjacent arguments, which
@@ -494,7 +525,7 @@ pub(crate) fn standard_variables(
     let mut variables = Vec::new();
     for builtin in TABLES.iter().copied().flatten() {
         let native = builtin.alloc(heap, symbols);
-        let (name, ..) = builtin.parts();
+        let name = builtin.name();
         variables.push(located(heap, symbols.intern(name), Value::Native(native)));
     }
     for &(alias, name) in ALIASES {

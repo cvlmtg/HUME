@@ -69,36 +69,6 @@ pub(super) fn is_inexact(
     )))
 }
 
-pub(super) fn is_zero(
-    _: &mut Heap,
-    _: &mut SymbolTable,
-    arguments: &[Value],
-) -> Result<Value, Error> {
-    Ok(Value::Bool(
-        Relation::Equal.holds(arguments[0], Value::Fixnum(0))?,
-    ))
-}
-
-pub(super) fn is_positive(
-    _: &mut Heap,
-    _: &mut SymbolTable,
-    arguments: &[Value],
-) -> Result<Value, Error> {
-    Ok(Value::Bool(
-        Relation::Greater.holds(arguments[0], Value::Fixnum(0))?,
-    ))
-}
-
-pub(super) fn is_negative(
-    _: &mut Heap,
-    _: &mut SymbolTable,
-    arguments: &[Value],
-) -> Result<Value, Error> {
-    Ok(Value::Bool(
-        Relation::Less.holds(arguments[0], Value::Fixnum(0))?,
-    ))
-}
-
 pub(super) fn max(_: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
     extreme(arguments, Ordering::Greater)
 }
@@ -354,38 +324,6 @@ pub(super) fn denominator(
             _ => 1.0,
         }),
     })
-}
-
-pub(super) fn floor(
-    _: &mut Heap,
-    _: &mut SymbolTable,
-    arguments: &[Value],
-) -> Result<Value, Error> {
-    rounded(arguments[0], f64::floor)
-}
-
-pub(super) fn ceiling(
-    _: &mut Heap,
-    _: &mut SymbolTable,
-    arguments: &[Value],
-) -> Result<Value, Error> {
-    rounded(arguments[0], f64::ceil)
-}
-
-pub(super) fn truncate(
-    _: &mut Heap,
-    _: &mut SymbolTable,
-    arguments: &[Value],
-) -> Result<Value, Error> {
-    rounded(arguments[0], f64::trunc)
-}
-
-pub(super) fn round(
-    _: &mut Heap,
-    _: &mut SymbolTable,
-    arguments: &[Value],
-) -> Result<Value, Error> {
-    rounded(arguments[0], f64::round_ties_even)
 }
 
 /// `rationalize`, the simplest rational within `|y|` of `x`. Two fixnums
@@ -653,7 +591,7 @@ fn euclid<T: Copy + PartialEq + Default + Rem<Output = T>>(mut a: T, mut b: T) -
 }
 
 /// `value` unchanged when it is a fixnum, else its flonum through `round`.
-fn rounded(value: Value, round: fn(f64) -> f64) -> Result<Value, Error> {
+pub(super) fn rounded(value: Value, round: fn(f64) -> f64) -> Result<Value, Error> {
     Ok(match number(value)? {
         Number::Exact(_) => value,
         Number::Inexact(x) => Value::Flonum(round(x)),

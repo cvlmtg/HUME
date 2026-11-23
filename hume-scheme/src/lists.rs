@@ -178,12 +178,43 @@ pub(crate) fn entry(heap: &Heap, alist: Value, pair: PairHandle) -> Result<PairH
     }
 }
 
-/// What is left of `list` after `k` cdrs. A circular `list` has every tail.
+/// What is left of `list` after `k` cdrs. A circular `list` has every
+/// tail, and the steps to one are bounded by the list's pairs, whatever `k`
+/// is.
 fn tail(heap: &Heap, list: Value, k: Value) -> Result<Value, Error> {
-    (0..index(k)?).try_fold(list, |rest, _| match rest {
-        Value::Pair(pair) => Ok(heap.cdr(pair)),
-        _ => Err(Error::index_out_of_range(k, list)),
-    })
+    let mut left = index(k)?;
+    let mut walk = Walk::new(list);
+    let mut rest = list;
+    // The first pair the walk returned once it knew the list circular, and
+    // the steps it took since.
+    let mut lap: Option<(PairHandle, usize)> = None;
+    while left > 0 {
+        let pair = match walk.next(heap) {
+            Step::Pair(pair) => pair,
+            Step::Again(pair) => {
+                match &mut lap {
+                    None => lap = Some((pair, 0)),
+                    Some((first, steps)) => {
+                        *steps += 1;
+                        // The walk is back where it was one cycle ago, so
+                        // whole cycles of the steps left end where they
+                        // start.
+                        if *first == pair {
+                            left %= *steps;
+                            if left == 0 {
+                                break;
+                            }
+                        }
+                    }
+                }
+                pair
+            }
+            Step::End(_) => return Err(Error::index_out_of_range(k, list)),
+        };
+        rest = heap.cdr(pair);
+        left -= 1;
+    }
+    Ok(rest)
 }
 
 /// The pair whose car is element `k` of `list`.

@@ -43,6 +43,23 @@ fn stx_traversal_spans_both_shapes() {
     }
 }
 
+/// An identifier inserted by an expansion of a macro that an expansion
+/// defined is an alias of an alias, one link per level of such nesting.
+#[test]
+fn a_million_long_alias_chain_drops() {
+    let mut heap = Heap::default();
+    let sight = Sight {
+        visible: 0,
+        environment: heap.alloc_environment(Environment::open()),
+    };
+    let mut identifier = Identifier::Symbol(Symbol::QUOTE);
+    for _ in 0..crate::testing::MILLION {
+        identifier = Identifier::lexical(identifier, sight);
+    }
+    assert_eq!(identifier.plain(), Symbol::QUOTE);
+    drop(identifier);
+}
+
 #[test]
 fn to_datum_reuses_reader_data_and_plains_aliases() {
     let (mut heap, mut symbols) = (Heap::default(), SymbolTable::default());
@@ -664,6 +681,59 @@ fn define_syntax_works_in_bodies() {
             ),
         ],
     );
+}
+
+#[test]
+fn a_form_shared_in_a_body_expands_once_per_occurrence() {
+    let mut interpreter = Interpreter::new();
+    eval(
+        &mut interpreter,
+        "(define-syntax inc! (syntax-rules () ((_ v) (set! v (+ v 1))))) \
+         (define-syntax next! (syntax-rules () ((_ v) (begin (set! v (+ v 1)) v)))) \
+         (define-syntax twice (syntax-rules () ((_ e) (let () e e)))) \
+         (define-syntax twice-begin (syntax-rules () ((_ e) ((lambda () (begin e e)))))) \
+         (define-syntax then-list (syntax-rules () ((_ e) (let () e (list e))))) \
+         (define-syntax defined-twice \
+           (syntax-rules () ((_ e) (let () (define a e) (define b e) (list a b)))))",
+    );
+    assert_values(
+        &mut interpreter,
+        &[
+            ("(define n 0) (twice (inc! n)) n", "2"),
+            ("(define n 0) (twice-begin (inc! n)) n", "2"),
+            ("(define n 0) ((lambda () #0=(inc! n) #0#)) n", "2"),
+            ("(define n 0) (then-list (next! n))", "(2)"),
+            ("(define n 0) (defined-twice (next! n))", "(1 2)"),
+            (
+                "(let () \
+                   (define-syntax a #0=(syntax-rules () ((_) 1))) \
+                   (define-syntax b #0#) \
+                   (+ (a) (b)))",
+                "2",
+            ),
+            (
+                "(let-syntax ((a #0=(syntax-rules () ((_) 1))) (b #0#)) (+ (a) (b)))",
+                "2",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_cycle_through_a_body_form_is_malformed() {
+    let mut interpreter = Interpreter::new();
+    eval(
+        &mut interpreter,
+        "(define-syntax spliced (syntax-rules () ((_ x) (begin x)))) \
+         (define-syntax defining (syntax-rules () ((_ x) (define y (lambda () x 1)))))",
+    );
+    for (source, message) in [
+        ("((lambda () #0=(spliced #0#) 1))", "malformed spliced"),
+        ("((lambda () #0=(defining #0#) 1))", "malformed defining"),
+    ] {
+        let error = eval_error(&mut interpreter, source);
+        assert_eq!(error.message(), message, "{source}");
+    }
 }
 
 #[test]

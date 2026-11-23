@@ -937,6 +937,9 @@ impl Vm {
                         return Err(Error::wrong_number_of_arguments(operator, argc));
                     }
                     match &slot.code {
+                        NativeCode::Builtin { function, .. } => {
+                            Callee::Native(Function::Builtin(*function))
+                        }
                         NativeCode::Function { function, .. } => {
                             Callee::Native(Function::Registered(Rc::clone(function)))
                         }

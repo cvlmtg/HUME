@@ -63,6 +63,10 @@ pub(crate) fn import_declaration(
 pub(crate) struct ImportSet {
     pub(crate) library: LibraryName,
     modifiers: Vec<Modified>,
+    /// How many modifiers translating names outward passed, which
+    /// [`ImportSet::yielded`] adds to the library's steps.
+    #[cfg(test)]
+    steps: std::cell::Cell<usize>,
 }
 
 /// One modifier of an import set, with the import set it modifies.
@@ -140,7 +144,12 @@ impl ImportSet {
         }
         let library = LibraryName::parse(heap, symbols, set).ok_or_else(malformed)?;
         modifiers.reverse();
-        Ok(Self { library, modifiers })
+        Ok(Self {
+            library,
+            modifiers,
+            #[cfg(test)]
+            steps: std::cell::Cell::new(0),
+        })
     }
 
     /// Each name the set yields from `library`, the library it names, with
@@ -183,8 +192,7 @@ impl ImportSet {
                     continue;
                 };
                 let export = export.clone();
-                if let Some(name) = self.outward(library, symbols, name, depth + 1, Pair::Displaced)
-                {
+                if let Some(name) = self.outward(symbols, name, depth + 1, Pair::Displaced) {
                     yielded.push((name, export));
                 }
             }
@@ -205,21 +213,21 @@ impl ImportSet {
                         .lookup(library, symbols, name, depth)
                         .expect("an only's identifiers are names of its set")
                         .clone();
-                    if let Some(name) =
-                        self.outward(library, symbols, name, depth + 1, Pair::Enumerated)
-                    {
+                    if let Some(name) = self.outward(symbols, name, depth + 1, Pair::Enumerated) {
                         yielded.push((name, export));
                     }
                 }
             }
             None => {
                 for (name, export) in library.exports() {
-                    if let Some(name) = self.outward(library, symbols, name, 0, Pair::Enumerated) {
+                    if let Some(name) = self.outward(symbols, name, 0, Pair::Enumerated) {
                         yielded.push((name, export.clone()));
                     }
                 }
             }
         }
+        #[cfg(test)]
+        library.steps.set(library.steps.get() + self.steps.take());
         Ok(yielded)
     }
 
@@ -253,11 +261,9 @@ impl ImportSet {
 
     /// What `name`, a name of the set the modifier at `depth` modifies, is
     /// named in the whole set, `None` when a modifier from there on drops
-    /// it or, for `pair` [`Pair::Enumerated`], displaces it. `library` is
-    /// the library the set names.
+    /// it or, for `pair` [`Pair::Enumerated`], displaces it.
     fn outward(
         &self,
-        #[cfg_attr(not(test), expect(unused_variables))] library: &Library,
         symbols: &mut SymbolTable,
         mut name: Symbol,
         depth: usize,
@@ -265,7 +271,7 @@ impl ImportSet {
     ) -> Option<Symbol> {
         for modified in &self.modifiers[depth..] {
             #[cfg(test)]
-            library.steps.set(library.steps.get() + 1);
+            self.steps.set(self.steps.get() + 1);
             name = match &modified.modifier {
                 Modifier::Only(names) => names.contains(&name).then_some(name)?,
                 Modifier::Except(names) => (!names.contains(&name)).then_some(name)?,

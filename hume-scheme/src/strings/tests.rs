@@ -653,7 +653,7 @@ fn width_changing_writes_keep_strings_exact() {
         let heap = interpreter.heap();
         assert_eq!(heap.string(handle).to_str(), expected, "{source}");
         assert_eq!(
-            heap.string_is_ascii(handle),
+            heap.string(handle).is_ascii(),
             expected.is_ascii(),
             "{source}"
         );

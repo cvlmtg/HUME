@@ -403,6 +403,34 @@ fn walk_steps(interpreter: &mut Interpreter, name: &str) -> (Result<Value, Halt>
     (result, interpreter.heap().walk_steps.get() - before)
 }
 
+/// `c` is `a b` and then a cycle of `c d e`, and index `i64::MAX` lands on
+/// `e`.
+#[test]
+fn an_index_into_a_circular_list_goes_round_its_cycle_once() {
+    let mut interpreter = Interpreter::new();
+    eval(
+        &mut interpreter,
+        "(define c (list 'a 'b 'c 'd 'e)) (set-cdr! (list-tail c 4) (list-tail c 2)) \
+         (define far 9223372036854775807) \
+         (define (tail-c) (list-tail c far)) \
+         (define (ref-c) (list-ref c far)) \
+         (define (set-c) (list-set! c far 'x))",
+    );
+    let e = eval(&mut interpreter, "(list-tail c 4)");
+    let (tail, steps) = walk_steps(&mut interpreter, "tail-c");
+    assert_eq!(as_pair(tail.expect("list-tail returns")), as_pair(e));
+    assert!(steps <= 30, "list-tail: {steps}");
+    let (element, steps) = walk_steps(&mut interpreter, "ref-c");
+    assert_eq!(
+        written(&interpreter, element.expect("list-ref returns")),
+        "e"
+    );
+    assert!(steps <= 30, "list-ref: {steps}");
+    let (_, steps) = walk_steps(&mut interpreter, "set-c");
+    assert!(steps <= 30, "list-set!: {steps}");
+    assert_values(&mut interpreter, &[("(list-ref c 4)", "x")]);
+}
+
 #[test]
 fn walks_step_over_no_more_pairs_than_needed() {
     let mut interpreter = Interpreter::new();

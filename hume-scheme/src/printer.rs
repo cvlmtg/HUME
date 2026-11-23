@@ -221,7 +221,7 @@ fn leaf_text(heap: &Heap, symbols: &SymbolTable, leaf: Leaf, style: Style, out: 
         Leaf::String(string) => {
             let text = heap.string(string);
             match style {
-                Style::Raw => out.extend(text.chars()),
+                Style::Raw => text.push_to(out),
                 Style::Written => delimited(text.chars(), Delimiter::Quote, out),
             }
         }

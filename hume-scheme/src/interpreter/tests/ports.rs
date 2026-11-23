@@ -1212,6 +1212,23 @@ fn text_written_to_a_file_is_utf8_and_reads_back() {
     );
 }
 
+/// A CR that ends what the stream delivered ends a line, even when the
+/// stream fails where the LF of a CR LF would be: the failure is the next
+/// read's.
+#[test]
+fn a_line_ended_by_a_cr_reads_before_a_failure_after_it() {
+    let mut interpreter = Interpreter::new();
+    let file = TempFile::new("file_cr_then_invalid");
+    fs::write(file.path(), b"abc\r\xFF").expect("writes the file");
+    let name = file.literal();
+    eval(
+        &mut interpreter,
+        &format!("(define p (open-input-file {name}))"),
+    );
+    assert_values(&mut interpreter, &[("(read-line p)", "\"abc\"")]);
+    assert_port_raises(&mut interpreter, "(read-line p)", "invalid UTF-8", &[]);
+}
+
 #[test]
 fn binary_file_ports_round_trip_every_byte() {
     let mut interpreter = Interpreter::new();

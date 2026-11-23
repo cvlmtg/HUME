@@ -107,6 +107,13 @@ often and each pause covers more, and the heap peaks near twice its live size.
 The floor stops a small heap from collecting after every burst of allocation, as
 happens while the interpreter starts up.
 
+An arena never shrinks, and a sweep visits every slot, free or not. After a
+program builds a large structure and drops it, the arenas keep its slots, and a
+threshold set from the live bytes alone would sweep all of them after every few
+megabytes of allocation. So the gap between two collections is also at least an
+eighth of the bytes of the slots the last one swept. Sweeping then costs a
+bounded amount per byte the program allocates.
+
 ## Safe points
 
 Allocation never collects. The only operation that frees anything is the

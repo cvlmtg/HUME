@@ -10,11 +10,12 @@
 //! renamed, once per transcription, to an identifier resolved where the
 //! spec was.
 //!
-//! Compiling a spec, matching a use and transcribing a template keep their
-//! pending work on stacks, so a spec or a use of any depth is handled in
-//! constant Rust stack.
+//! Compiling a spec, matching a use, transcribing a template and dropping
+//! what they built keep their pending work on stacks, so a spec or a use of
+//! any depth is handled in constant Rust stack.
 
 use std::collections::hash_map::Entry;
+use std::mem;
 use std::ops::Range;
 
 use rustc_hash::FxHashMap;
@@ -109,6 +110,86 @@ struct Part {
 enum Match {
     One(Stx),
     Many(Vec<Match>),
+}
+
+impl Sequence {
+    /// Moves the sequence's patterns to `into`, leaving it empty.
+    fn take_patterns(&mut self, into: &mut Vec<Pattern>) {
+        into.append(&mut self.before);
+        if let Some(Repeated {
+            pattern, mut after, ..
+        }) = self.repeated.take()
+        {
+            into.push(pattern);
+            into.append(&mut after);
+        }
+        into.extend(self.tail.take());
+    }
+}
+
+impl Drop for Sequence {
+    /// Drops the sequences nested in this one from a stack, so a pattern
+    /// nested to any depth drops in constant Rust stack.
+    fn drop(&mut self) {
+        let mut pending = Vec::new();
+        self.take_patterns(&mut pending);
+        while let Some(mut pattern) = pending.pop() {
+            if let Pattern::List(sequence) | Pattern::Vector(sequence) = &mut pattern {
+                sequence.take_patterns(&mut pending);
+            }
+        }
+    }
+}
+
+impl Template {
+    /// Moves the list and vector templates the template is built of to
+    /// `into`, leaving it with none.
+    fn take_nested(&mut self, into: &mut Vec<Template>) {
+        let parts = match self {
+            Self::List { parts, tail } => {
+                if matches!(**tail, Self::List { .. } | Self::Vector(_)) {
+                    into.push(mem::replace(&mut **tail, Self::Constant(Value::EmptyList)));
+                }
+                parts
+            }
+            Self::Vector(parts) => parts,
+            Self::Variable(_) | Self::Insert(_) | Self::Constant(_) => return,
+        };
+        into.extend(
+            parts
+                .iter_mut()
+                .filter(|part| matches!(part.template, Self::List { .. } | Self::Vector(_)))
+                .map(|part| mem::replace(&mut part.template, Self::Constant(Value::EmptyList))),
+        );
+    }
+}
+
+impl Drop for Template {
+    /// Drops the templates nested in this one from a stack, so a template
+    /// nested to any depth drops in constant Rust stack.
+    fn drop(&mut self) {
+        let mut pending = Vec::new();
+        self.take_nested(&mut pending);
+        while let Some(mut template) = pending.pop() {
+            template.take_nested(&mut pending);
+        }
+    }
+}
+
+impl Drop for Match {
+    /// Drops the bindings nested in this one from a stack, so a variable
+    /// under any number of ellipses drops in constant Rust stack.
+    fn drop(&mut self) {
+        let Self::Many(parts) = self else {
+            return;
+        };
+        let mut pending = mem::take(parts);
+        while let Some(mut binding) = pending.pop() {
+            if let Self::Many(parts) = &mut binding {
+                pending.append(parts);
+            }
+        }
+    }
 }
 
 /// Why a spec specifies no macro.
@@ -342,7 +423,7 @@ impl Macro {
                 }
                 Building::Vector { start } => {
                     let items = results.split_off(start);
-                    results.push(Stx::Vector(items.into()));
+                    results.push(Stx::vector(items));
                 }
             }
         }
@@ -1036,3 +1117,6 @@ fn sequence(heap: &Heap, stx: &Stx) -> Result<(Vec<Stx>, Option<Stx>), Fault> {
     let rest = spine.acyclic_rest().ok_or(Fault::Malformed)?;
     Ok((elements, Some(rest)))
 }
+
+#[cfg(test)]
+mod tests;

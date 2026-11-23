@@ -344,7 +344,7 @@ enum Frame {
         start: usize,
         symbol: Symbol,
     },
-    /// Defines the label `name`, whose entry is `entry`, as the next datum.
+    /// Defines the label whose entry is `entry` as the next datum.
     Label {
         start: usize,
         entry: usize,

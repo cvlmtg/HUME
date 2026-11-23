@@ -258,8 +258,8 @@ fn strings_and_bytevectors_read_back() {
 
     assert_eq!(heap.string(ascii).to_str(), "abc");
     assert_eq!(heap.string(wide).to_str(), "aλb");
-    assert!(heap.string_is_ascii(ascii));
-    assert!(!heap.string_is_ascii(wide));
+    assert!(heap.string(ascii).is_ascii());
+    assert!(!heap.string(wide).is_ascii());
     assert_eq!(heap.string(ascii).char_count(), 3);
     assert_eq!(heap.string(wide).char_count(), 3);
     assert_eq!(heap.bytevector(bytes), [0, 255, 7]);
@@ -945,13 +945,16 @@ fn allocation_counts_slot_and_payload_bytes() {
     assert_eq!(added(&heap), mem::size_of::<Slot<Symbol>>());
     heap.alloc_record(record_type, vec![Value::Fixnum(1), Value::Fixnum(2)]);
     assert_eq!(added(&heap), mem::size_of::<Slot<RecordSlot>>() + 2 * 16);
-    heap.alloc_record_procedure(
-        symbols.intern("make"),
-        RecordProcedure {
-            record_type,
-            op: RecordOp::Construct {
-                fields: 2,
-                arguments: Box::new([1, 0]),
+    heap.alloc_native_slot(
+        Arity::Exactly(2),
+        NativeCode::Record {
+            name: symbols.intern("make"),
+            procedure: RecordProcedure {
+                record_type,
+                op: RecordOp::Construct {
+                    fields: 2,
+                    arguments: Box::new([1, 0]),
+                },
             },
         },
     );
@@ -982,7 +985,7 @@ fn assert_string_exact(heap: &Heap, string: StringHandle, text: &str) {
         text.chars().count(),
         "{text}"
     );
-    assert_eq!(heap.string_is_ascii(string), text.is_ascii(), "{text}");
+    assert_eq!(heap.string(string).is_ascii(), text.is_ascii(), "{text}");
     assert_eq!(
         heap.live_bytes,
         mem::size_of::<Slot<Text>>() + heap.strings.get(string.0).capacity_bytes(),
@@ -1121,6 +1124,31 @@ fn needs_collection_follows_the_floor_then_the_live_size() {
         assert_eq!(heap.live_bytes - heap.kept, since);
         assert_eq!(heap.needs_collection(), needed, "{since} bytes since");
     }
+}
+
+/// A collection visits every slot, free or not, so after a spike the
+/// allocation it waits for grows with the slots it will sweep.
+#[test]
+fn a_collection_waits_in_proportion_to_the_slots_it_sweeps() {
+    const SPIKE: usize = 2_000_000;
+    let mut heap = Heap::default();
+    for _ in 0..SPIKE {
+        heap.alloc_pair(Value::Fixnum(0), Value::EmptyList);
+    }
+    heap.collect([]);
+    assert_eq!(heap.live_bytes, 0);
+    let swept_bytes = SPIKE * Heap::PAIR_BYTES;
+    assert!(swept_bytes / 8 > COLLECTION_FLOOR);
+
+    let mut allocated = 0;
+    while !heap.needs_collection() {
+        heap.alloc_pair(Value::Fixnum(0), Value::EmptyList);
+        allocated += Heap::PAIR_BYTES;
+    }
+    assert!(
+        allocated >= swept_bytes / 8,
+        "{allocated} bytes allocated before a sweep of {swept_bytes}"
+    );
 }
 
 #[test]

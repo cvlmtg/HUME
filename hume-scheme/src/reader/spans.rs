@@ -44,14 +44,26 @@ impl SpanTable {
         self.spans.get(&HeapRef::of(value)?).cloned()
     }
 
+    /// How many spans the table holds room for.
+    #[cfg(test)]
+    pub(crate) fn capacity(&self) -> usize {
+        self.spans.capacity()
+    }
+
     /// Every object the table holds, with its source range.
     pub(crate) fn entries(&self) -> impl Iterator<Item = (HeapRef, &Range<usize>)> {
         self.spans.iter().map(|(&object, range)| (object, range))
     }
 
-    /// Forgets every span, keeping the table's capacity.
+    /// Forgets every span. Clearing a map costs its capacity, so a table
+    /// with room for far more spans than it holds is replaced instead, and a
+    /// clear costs about what the datum it forgets allocated.
     pub(super) fn clear(&mut self) {
-        self.spans.clear();
+        if self.spans.capacity() > 4 * self.spans.len().max(16) {
+            self.spans = FxHashMap::default();
+        } else {
+            self.spans.clear();
+        }
     }
 
     /// Records the source range of `object`.

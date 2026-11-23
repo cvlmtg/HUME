@@ -268,7 +268,7 @@ fn record_procedures_check_their_arguments() {
 fn definitions_read_no_top_level_variable() {
     let mut interpreter = Interpreter::new();
     for builtin in TABLES.iter().copied().flatten() {
-        let (name, _, _) = builtin.parts();
+        let name = builtin.name();
         eval(&mut interpreter, &format!("(define {name} #f)"));
     }
     eval(&mut interpreter, PARE);

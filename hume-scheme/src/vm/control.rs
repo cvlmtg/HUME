@@ -102,7 +102,7 @@ use super::exception::{
     FAILING_STATE, HANDLER_OUTER, Handler, Handling, RAISE_STATE, RAISED_IN, RaiseStage,
 };
 use super::{Activation, Failed, Frame, Site, Stop, Vm, pop};
-use crate::code::{Exit, Raise};
+use crate::code::{Arity, Exit, Raise};
 use crate::error::{Error, ExitStatus, Halt};
 use crate::heap::{Heap, NativeCode, NativeHandle, PromiseState, Variable};
 use crate::ports::{self, Content, Direction};
@@ -322,8 +322,11 @@ pub(super) enum Forcing {
     /// The next round is the frame's first.
     Step,
     /// The call of the promise's thunk is running, or its value lies on
-    /// top: the next round settles the promise with it.
-    Update,
+    /// top: the next round settles the promise with it, as the thunk's
+    /// value when `chains` is false, and as the promise to force in its
+    /// place when it is true. A force of the same promise inside the thunk
+    /// may have changed the promise's state since the call.
+    Update { chains: bool },
 }
 
 /// The slot of a force frame's promise.
@@ -402,7 +405,7 @@ impl Controlling {
             | Control::Wind(Winding::Exit)
             | Control::Parameterize(Parameterizing::Return, _)
             | Control::Port(_, Porting::Return) => true,
-            Control::Force(Forcing::Update) => false,
+            Control::Force(Forcing::Update { .. }) => false,
             Control::Wind(Winding::Enter | Winding::Return)
             | Control::Raise(_, RaiseStage::Leave | RaiseStage::Select | RaiseStage::Reenter)
             | Control::MakeParameter(MakingParameter::Make)
@@ -678,32 +681,27 @@ impl Vm {
         let Value::Promise(promise) = self.stack[base + FORCED].get(heap) else {
             unreachable!("a force frame holds a promise");
         };
-        if let Forcing::Update = stage {
+        if let Forcing::Update { chains } = stage {
             let result = pop(&mut self.stack).get(heap);
-            match heap.promise_state(promise) {
-                PromiseState::Forced(_) => {}
-                PromiseState::Delay(_) => {
-                    heap.set_promise_state(promise, PromiseState::Forced(result));
-                }
-                PromiseState::DelayForce(_) => {
-                    let Value::Promise(forced) = result else {
-                        return Err(Error::not_a_promise(result));
-                    };
-                    heap.promise_update(promise, forced);
+            if !matches!(heap.promise_state(promise), PromiseState::Forced(_)) {
+                match (chains, result) {
+                    (true, Value::Promise(chained)) => heap.promise_update(promise, chained),
+                    (true, _) => return Err(Error::not_a_promise(result)),
+                    (false, _) => heap.set_promise_state(promise, PromiseState::Forced(result)),
                 }
             }
         }
-        match heap.promise_state(promise) {
+        let (thunk, chains) = match heap.promise_state(promise) {
             PromiseState::Forced(value) => {
                 self.stack.push(Variable::Value(value));
-                self.finish(heap, 1)
+                return self.finish(heap, 1);
             }
-            PromiseState::Delay(thunk) | PromiseState::DelayForce(thunk) => {
-                self.running_control().control = Control::Force(Forcing::Update);
-                self.stack.push(Variable::Value(thunk));
-                self.apply(heap, symbols, 0)
-            }
-        }
+            PromiseState::Delay(thunk) => (thunk, false),
+            PromiseState::DelayForce(thunk) => (thunk, true),
+        };
+        self.running_control().control = Control::Force(Forcing::Update { chains });
+        self.stack.push(Variable::Value(thunk));
+        self.apply(heap, symbols, 0)
     }
 
     /// Runs one round of the running frame, a continuation frame at `stage`
@@ -719,11 +717,13 @@ impl Vm {
             Capture::Call => {
                 let id = self.continuations;
                 self.continuations += 1;
-                let escape = heap.alloc_escape(Continuation {
+                let continuation = Continuation {
                     frame: self.frames.len() - 1,
                     id,
                     environment: self.environment,
-                });
+                };
+                let escape =
+                    heap.alloc_native_slot(Arity::AtLeast(0), NativeCode::Escape(continuation));
                 self.running_control().control = Control::Continuation(Capture::Return(id));
                 let escape = Variable::Value(Value::Native(escape));
                 let procedure = self.stack[base + PROCEDURE];

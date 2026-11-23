@@ -29,7 +29,7 @@ pub(super) enum Stx {
     /// A list an expansion built, or the rest of one.
     List(ListSuffix),
     /// A vector an expansion built.
-    Vector(Rc<[Stx]>),
+    Vector(Rc<StxVector>),
 }
 
 /// The items of a built list from `start` on, then what follows them. Every
@@ -47,6 +47,11 @@ pub(super) struct StxList {
     items: Vec<Stx>,
     /// The empty list for a proper list.
     tail: Stx,
+}
+
+/// The elements of a built vector.
+pub(super) struct StxVector {
+    items: Vec<Stx>,
 }
 
 /// A name as a form holds it: a symbol, or an identifier an expansion
@@ -115,6 +120,16 @@ impl Stx {
         }
     }
 
+    /// The two elements of a proper list of two, `None` for any other form.
+    pub(super) fn two_elements(&self, heap: &Heap) -> Option<(Element, Element)> {
+        let mut spine = self.spine(heap);
+        let elements = (spine.next()?, spine.next()?);
+        if spine.next().is_some() {
+            return None;
+        }
+        spine.acyclic_rest()?.is_empty_list().then_some(elements)
+    }
+
     /// The list of `items`, which is not empty, followed by `tail`.
     pub(super) fn list(items: Vec<Self>, tail: Self) -> Self {
         assert!(!items.is_empty(), "a built list has an element");
@@ -122,6 +137,11 @@ impl Stx {
             list: Rc::new(StxList { items, tail }),
             start: 0,
         })
+    }
+
+    /// The vector of `items`.
+    pub(super) fn vector(items: Vec<Self>) -> Self {
+        Self::Vector(Rc::new(StxVector { items }))
     }
 
     pub(super) fn identifier(&self) -> Option<&Identifier> {
@@ -150,7 +170,7 @@ impl Stx {
             Self::Datum(Value::Vector(vector)) => {
                 Some(heap.vector(*vector).iter().copied().map(Self::of).collect())
             }
-            Self::Vector(elements) => Some(elements.to_vec()),
+            Self::Vector(vector) => Some(vector.items.clone()),
             Self::Datum(_) | Self::Identifier(_) | Self::List(_) => None,
         }
     }
@@ -242,11 +262,11 @@ impl Stx {
                     work.push(Work::Convert(&suffix.list.tail));
                     work.extend(items.iter().rev().map(Work::Convert));
                 }
-                Work::Convert(Self::Vector(elements)) => {
+                Work::Convert(Self::Vector(vector)) => {
                     work.push(Work::Vector {
-                        items: elements.len(),
+                        items: vector.items.len(),
                     });
-                    work.extend(elements.iter().rev().map(Work::Convert));
+                    work.extend(vector.items.iter().rev().map(Work::Convert));
                 }
                 Work::Vector { items } => {
                     let elements = values.split_off(values.len() - items);
@@ -291,19 +311,62 @@ pub(super) fn suffix(elements: &[Element], rest: &Stx) -> Stx {
     Stx::list(items, rest)
 }
 
+impl StxList {
+    /// Moves the items, and the tail when an expansion built it, to `into`.
+    fn take_parts(&mut self, into: &mut Vec<Stx>) {
+        into.append(&mut self.items);
+        if matches!(self.tail, Stx::List(_) | Stx::Vector(_)) {
+            into.push(mem::replace(&mut self.tail, Stx::Datum(Value::EmptyList)));
+        }
+    }
+}
+
 impl Drop for StxList {
-    /// Drops the lists nested in this one from a stack, so a list built to
-    /// any depth drops in constant Rust stack.
     fn drop(&mut self) {
-        let mut pending = mem::take(&mut self.items);
-        pending.push(mem::replace(&mut self.tail, Stx::Datum(Value::EmptyList)));
-        while let Some(stx) = pending.pop() {
-            if let Stx::List(suffix) = stx
-                && let Some(mut list) = Rc::into_inner(suffix.list)
-            {
-                pending.append(&mut list.items);
-                pending.push(mem::replace(&mut list.tail, Stx::Datum(Value::EmptyList)));
+        let mut pending = Vec::new();
+        self.take_parts(&mut pending);
+        drop_built(pending);
+    }
+}
+
+impl Drop for StxVector {
+    fn drop(&mut self) {
+        drop_built(mem::take(&mut self.items));
+    }
+}
+
+/// Drops `pending`, and the built lists and vectors in it that no other form
+/// shares, from a stack, so a form built to any depth drops in constant Rust
+/// stack.
+fn drop_built(mut pending: Vec<Stx>) {
+    while let Some(stx) = pending.pop() {
+        match stx {
+            Stx::List(suffix) => {
+                if let Some(mut list) = Rc::into_inner(suffix.list) {
+                    list.take_parts(&mut pending);
+                }
             }
+            Stx::Vector(vector) => {
+                if let Some(mut vector) = Rc::into_inner(vector) {
+                    pending.append(&mut vector.items);
+                }
+            }
+            Stx::Datum(_) | Stx::Identifier(_) => {}
+        }
+    }
+}
+
+impl Drop for Alias {
+    /// Drops the aliases this one is named by in a loop, so a chain of any
+    /// length drops in constant Rust stack. Each name is swapped for a plain
+    /// symbol before its alias drops.
+    fn drop(&mut self) {
+        let mut name = mem::replace(&mut self.name, Identifier::Symbol(Symbol::QUOTE));
+        while let Identifier::Alias(alias) = name {
+            let Some(mut alias) = Rc::into_inner(alias) else {
+                return;
+            };
+            name = mem::replace(&mut alias.name, Identifier::Symbol(Symbol::QUOTE));
         }
     }
 }

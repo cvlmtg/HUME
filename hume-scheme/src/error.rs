@@ -169,7 +169,12 @@ impl Error {
 
     /// `form`, at `location`, is not a well-formed use of `keyword`.
     pub(crate) fn malformed(keyword: &str, form: Value, location: Location) -> Self {
-        Self::new(format!("malformed {keyword}"), [form]).traced(vec![location])
+        Self::malformed_use(keyword, form).traced(vec![location])
+    }
+
+    /// `form` is not a well-formed use of `keyword`.
+    fn malformed_use(keyword: &str, form: Value) -> Self {
+        Self::new(format!("malformed {keyword}"), [form])
     }
 
     /// The definition `form`, at `location`, is not at the top level.
@@ -206,7 +211,7 @@ impl Error {
 
     /// `form`, an import declaration or an import set, is not well formed.
     pub(crate) fn malformed_import(form: Value) -> Self {
-        Self::new("malformed import", [form])
+        Self::malformed_use("import", form)
     }
 
     /// `identifier`, which an `only`, `except` or `rename` lists, is not a
@@ -257,7 +262,7 @@ impl Error {
     /// `form`, a `define-library` form or one of its declarations, is not
     /// well formed.
     pub(crate) fn malformed_define_library(form: Value) -> Self {
-        Self::new("malformed define-library", [form])
+        Self::malformed_use("define-library", form)
     }
 
     /// The library `library` exports `identifier`, which it neither defines

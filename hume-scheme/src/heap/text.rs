@@ -143,7 +143,9 @@ impl Text {
         Ok(match width {
             Width::Ascii => {
                 let mut text = reserved_ascii(count)?;
-                text.extend(chars);
+                for part in parts {
+                    part.push_to(&mut text);
+                }
                 Self::Ascii(text)
             }
             Width::Bmp => {
@@ -195,14 +197,11 @@ impl Text {
         self.capacity_bytes() - used
     }
 
-    /// Converts the text to `width` when that is wider, adding the
-    /// characters converted to `widen_steps`.
-    fn widen(&mut self, width: Width, #[cfg(test)] widen_steps: &std::cell::Cell<usize>) {
+    /// Converts the text to `width` when that is wider.
+    fn widen(&mut self, width: Width) {
         if width <= self.width() {
             return;
         }
-        #[cfg(test)]
-        widen_steps.set(widen_steps.get() + self.view().char_count());
         *self = match (&*self, width) {
             (Self::Ascii(text), Width::Bmp) => Self::Bmp(text.bytes().map(u16::from).collect()),
             (text, _) => Self::Wide(text.view().chars().collect()),
@@ -212,23 +211,12 @@ impl Text {
     /// Replaces the characters from `at` with those of `with`, widening the
     /// text first when `with` holds a wider character. Panics when `with`
     /// runs past the text's end.
-    pub(crate) fn write(
-        &mut self,
-        at: usize,
-        with: impl ExactSizeIterator<Item = char> + Clone,
-        #[cfg(test)] widen_steps: &std::cell::Cell<usize>,
-    ) {
-        self.widen(
-            Width::holding(with.clone()),
-            #[cfg(test)]
-            widen_steps,
-        );
+    pub(crate) fn write(&mut self, at: usize, with: impl ExactSizeIterator<Item = char> + Clone) {
+        self.widen(Width::holding(with.clone()));
         match self {
             Self::Ascii(text) => {
-                let mut buffer = [0; 4];
-                for (k, c) in (at..).zip(with) {
-                    text.replace_range(k..k + 1, c.encode_utf8(&mut buffer));
-                }
+                let with: String = with.collect();
+                text.replace_range(at..at + with.len(), &with);
             }
             Self::Bmp(units) => {
                 let range = at..at + with.len();
@@ -261,16 +249,30 @@ impl Text {
     }
 
     /// Appends `c`, widening the text first when `c` is wider.
-    pub(crate) fn push(&mut self, c: char, #[cfg(test)] widen_steps: &std::cell::Cell<usize>) {
-        self.widen(
-            Width::of(c),
-            #[cfg(test)]
-            widen_steps,
-        );
+    pub(crate) fn push(&mut self, c: char) {
+        self.widen(Width::of(c));
         match self {
             Self::Ascii(text) => text.push(c),
             Self::Bmp(units) => units.push(bmp_unit(c)),
             Self::Wide(chars) => chars.push(c),
+        }
+    }
+
+    /// What [`Text::count_widening`] compares the text with after a change.
+    #[cfg(test)]
+    pub(crate) fn shape(&self) -> Shape {
+        Shape {
+            width: self.width(),
+            chars: self.view().char_count(),
+        }
+    }
+
+    /// Adds to `widen_steps` the characters a change converted, when it
+    /// widened the text from `before`, its shape before the change.
+    #[cfg(test)]
+    pub(crate) fn count_widening(&self, before: Shape, widen_steps: &std::cell::Cell<usize>) {
+        if self.width() != before.width {
+            widen_steps.set(widen_steps.get() + before.chars);
         }
     }
 
@@ -282,6 +284,13 @@ impl Text {
             Self::Wide(chars) => chars.shrink_to_fit(),
         }
     }
+}
+
+/// A text's width and character count, before a change that may widen it.
+#[cfg(test)]
+pub(crate) struct Shape {
+    width: Width,
+    chars: usize,
 }
 
 /// A borrowed read of a string's characters. Character `k` is unit `k` of
@@ -343,6 +352,15 @@ impl<'a> StringText<'a> {
             Units::Ascii(_) => true,
             Units::Bmp(units) => units.iter().all(|&unit| unit < 0x80),
             Units::Wide(chars) => chars.iter().all(char::is_ascii),
+        }
+    }
+
+    /// Appends the characters to `out`, in one copy when the text has held
+    /// only ASCII.
+    pub(crate) fn push_to(self, out: &mut String) {
+        match self.0 {
+            Units::Ascii(text) => out.push_str(text),
+            Units::Bmp(_) | Units::Wide(_) => out.extend(self.chars()),
         }
     }
 

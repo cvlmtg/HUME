@@ -26,6 +26,9 @@ pub(crate) struct Locations {
     /// The slots below this hold the standard environment's variables,
     /// which nothing assigns once [`Locations::close_standard`] ran.
     standard: u32,
+    /// One entry per slot during a collection: whether a reached
+    /// environment or unit names it.
+    marks: Vec<bool>,
     /// How many times the last collection marked a location, whether it
     /// was marked already or not.
     #[cfg(test)]
@@ -91,26 +94,38 @@ impl Locations {
     }
 
     /// How many slots there are, free or not.
+    #[cfg(test)]
     pub(crate) fn slots(&self) -> usize {
         self.names.len()
     }
 
-    /// Marks `slot` in `marks`, which has one entry per slot, and returns
-    /// its value the first time it is marked, when it has one.
-    pub(crate) fn mark(&self, marks: &mut [bool], slot: GlobalSlot) -> Option<Value> {
+    /// The bytes of the slots, free ones included, which a sweep visits.
+    pub(crate) fn slot_bytes(&self) -> usize {
+        self.names.len() * (mem::size_of::<Option<Value>>() + mem::size_of::<Option<Symbol>>())
+    }
+
+    /// Unmarks every slot, before marking starts.
+    pub(crate) fn clear_marks(&mut self) {
+        self.marks.clear();
+        self.marks.resize(self.names.len(), false);
+    }
+
+    /// Marks `slot` and returns its value the first time it is marked, when
+    /// it has one.
+    pub(crate) fn mark(&mut self, slot: GlobalSlot) -> Option<Value> {
         let index = slot.0 as usize;
         debug_assert!(self.is_live(slot), "a free location is marked");
         #[cfg(test)]
         self.mark_attempts.set(self.mark_attempts.get() + 1);
-        if mem::replace(&mut marks[index], true) {
+        if mem::replace(&mut self.marks[index], true) {
             return None;
         }
         self.values[index]
     }
 
-    /// Frees every live slot `marks` leaves unmarked, dropping its value.
-    pub(crate) fn sweep(&mut self, marks: &[bool]) {
-        for ((index, name), &marked) in (0u32..).zip(&mut self.names).zip(marks) {
+    /// Frees every live slot left unmarked, dropping its value.
+    pub(crate) fn sweep(&mut self) {
+        for ((index, name), &marked) in (0u32..).zip(&mut self.names).zip(&self.marks) {
             if !marked && name.take().is_some() {
                 self.values[index as usize] = None;
                 self.free.push(index);

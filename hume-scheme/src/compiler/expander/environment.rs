@@ -30,7 +30,6 @@
 //! An environment is a heap object, and keeps the locations it binds
 //! alive, which are not those of its imported bindings.
 
-use std::collections::hash_map;
 use std::mem;
 use std::rc::Rc;
 
@@ -404,27 +403,15 @@ impl Environment {
                 pending: None,
             };
             self.probe();
-            match self.entries.entry(name) {
-                hash_map::Entry::Occupied(entry) if kind == Kind::Open => {
-                    if entry.get().binding != import.binding {
-                        return Err(name);
-                    }
+            if kind == Kind::Open
+                && let Some(entry) = self.entries.get(&name)
+            {
+                if entry.binding != import.binding {
+                    return Err(name);
                 }
-                hash_map::Entry::Occupied(mut entry) => {
-                    entry.insert(import);
-                    #[cfg(test)]
-                    {
-                        self.insertions += 1;
-                    }
-                }
-                hash_map::Entry::Vacant(entry) => {
-                    entry.insert(import);
-                    #[cfg(test)]
-                    {
-                        self.insertions += 1;
-                    }
-                }
+                continue;
             }
+            self.insert(name, import);
         }
         Ok(())
     }

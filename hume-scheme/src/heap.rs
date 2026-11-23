@@ -19,8 +19,8 @@
 //! payload it owns, added when it is allocated, moved by what a write grows
 //! or shrinks the payload, and taken off when it is swept.
 //! [`Heap::needs_collection`] compares that count with a threshold
-//! the last collection set from the bytes it kept, and the VM asks it at
-//! its safe points.
+//! the last collection set from the bytes it kept and the slots it swept,
+//! and the VM asks it at its safe points.
 //!
 //! Marking keeps its pending objects in a `Vec` worklist, so its stack depth
 //! does not grow with the length of a list or a chain. Immediates never
@@ -45,9 +45,10 @@
 //! [`Heap::set_car`], [`Heap::set_cdr`], [`Heap::vector_set`],
 //! [`Heap::vector_fill`], [`Heap::vector_copy`], [`Heap::bytevector_set`],
 //! [`Heap::bytevector_write`], [`Heap::bytevector_copy`],
-//! [`Heap::record_set`], [`Heap::set_box`],
-//! [`Heap::string_write`], [`Heap::string_push`], [`Heap::set_promise_state`],
-//! [`Heap::promise_update`], [`Heap::port_mut`] and [`Heap::flush_ports`] are
+//! [`Heap::record_set`], [`Heap::set_box`], [`Heap::string_write`],
+//! [`Heap::string_copy`], [`Heap::string_push`], [`Heap::set_promise_state`],
+//! [`Heap::promise_update`], [`Heap::environment_mut`], [`Heap::port_mut`]
+//! and [`Heap::flush_ports`] are
 //! the only writes to a live object's contents, so a write barrier has one
 //! site per kind of write.
 //! [`Heap::string_shrink`] changes only a string's spare capacity.
@@ -62,7 +63,8 @@
 //! generation its object was allocated in, and every access compares it with
 //! the slot's. A handle kept past the collection that swept its object is a
 //! caller bug, and using it panics in every build, also after the slot holds
-//! a newer object. A handle also names the heap that allocated it, and
+//! a newer object, until the slot's generation wraps after 2³² reuses. A
+//! handle also names the heap that allocated it, and
 //! using it on any other heap panics in every build.
 
 use std::cell::RefCell;
@@ -80,7 +82,7 @@ use crate::globals::{GlobalSlot, Locations};
 use crate::owner::Owner;
 use crate::ports::{Direction, Port};
 use crate::symbol::{Symbol, SymbolTable};
-use crate::value::Value;
+use crate::value::{EqvKey, Value};
 use crate::vm::Continuation;
 
 mod text;
@@ -254,6 +256,11 @@ struct PairSlot {
 
 /// The code of a native procedure. It is given the heap and the symbol
 /// table, and nothing that runs code or collects.
+///
+/// The collector does not trace what the code captures. A captured `Value`
+/// may be swept, and using it then panics. A captured [`Rooted`] keeps its
+/// value alive as long as the native lives, so a value that reaches the
+/// native back is never freed.
 pub trait NativeFn:
     Fn(&mut Heap, &mut SymbolTable, &[Value]) -> Result<Value, Error> + 'static
 {
@@ -276,7 +283,8 @@ impl NativeSlot {
     /// parameter object lack.
     pub(crate) fn name(&self) -> Option<Symbol> {
         match &self.code {
-            NativeCode::Function { name, .. }
+            NativeCode::Builtin { name, .. }
+            | NativeCode::Function { name, .. }
             | NativeCode::Protocol { name, .. }
             | NativeCode::Record { name, .. }
             | NativeCode::Defaulting { name, .. }
@@ -289,6 +297,8 @@ impl NativeSlot {
 /// What a call of a native procedure runs, with the procedure's name where
 /// it has one.
 pub(crate) enum NativeCode {
+    /// A builtin written as a native function.
+    Builtin { name: Symbol, function: BuiltinFn },
     /// `function`, the builtin of `inline_op` when that is set.
     Function {
         name: Symbol,
@@ -457,27 +467,16 @@ pub(crate) enum HeapRef {
 impl HeapRef {
     /// The object `value` names, or `None` for an immediate.
     pub(crate) fn of(value: Value) -> Option<Self> {
-        match value {
-            Value::Pair(pair) => Some(pair.into()),
-            Value::Vector(vector) => Some(vector.into()),
-            Value::String(string) => Some(string.into()),
-            Value::Bytevector(bytevector) => Some(bytevector.into()),
-            Value::Native(native) => Some(native.into()),
-            Value::Closure(closure) => Some(closure.into()),
-            Value::Record(record) => Some(record.into()),
-            Value::RecordType(record_type) => Some(record_type.into()),
-            Value::ErrorObject(error_object) => Some(error_object.into()),
-            Value::Promise(promise) => Some(promise.into()),
-            Value::Environment(environment) => Some(environment.into()),
-            Value::Port(port) => Some(port.into()),
-            Value::Fixnum(_)
-            | Value::Flonum(_)
-            | Value::Char(_)
-            | Value::Bool(_)
-            | Value::EmptyList
-            | Value::Unspecified
-            | Value::Eof
-            | Value::Symbol(_) => None,
+        match EqvKey::of(value) {
+            EqvKey::Object(object) => Some(object),
+            EqvKey::Fixnum(_)
+            | EqvKey::Flonum(_)
+            | EqvKey::Char(_)
+            | EqvKey::Bool(_)
+            | EqvKey::EmptyList
+            | EqvKey::Unspecified
+            | EqvKey::Eof
+            | EqvKey::Symbol(_) => None,
         }
     }
 
@@ -612,7 +611,8 @@ impl Object for NativeSlot {
                     },
                 ..
             } => arguments.len() * mem::size_of::<usize>(),
-            NativeCode::Function { .. }
+            NativeCode::Builtin { .. }
+            | NativeCode::Function { .. }
             | NativeCode::Protocol { .. }
             | NativeCode::Record { .. }
             | NativeCode::Defaulting { .. }
@@ -681,6 +681,9 @@ struct Arena<T> {
     owner: Owner,
     slots: Vec<Slot<T>>,
     free: Vec<u32>,
+    /// One entry per slot during a collection: whether its object is
+    /// reached.
+    marks: Vec<bool>,
 }
 
 impl<T> Arena<T> {
@@ -689,6 +692,7 @@ impl<T> Arena<T> {
             owner,
             slots: Vec::new(),
             free: Vec::new(),
+            marks: Vec::new(),
         }
     }
 
@@ -725,11 +729,12 @@ impl<T> Arena<T> {
         slot.index as usize
     }
 
-    /// Marks the object of `slot` in `marks`, which has one entry per slot,
-    /// and returns it the first time it is marked. Panics as `live` does.
-    fn mark(&self, marks: &mut [bool], slot: SlotRef) -> Option<&T> {
-        let object = self.get(slot);
-        (!mem::replace(&mut marks[slot.index as usize], true)).then_some(object)
+    /// Marks the object of `slot` and returns it the first time it is
+    /// marked. Panics as `live` does.
+    fn mark(&mut self, slot: SlotRef) -> Option<&T> {
+        let index = self.owned_index(slot);
+        let live = self.slots[index].live(slot.generation);
+        (!mem::replace(&mut self.marks[index], true)).then_some(&live.object)
     }
 }
 
@@ -867,11 +872,29 @@ impl<T: Object> Arena<T> {
             generation,
         }
     }
+}
 
-    /// Frees every occupied slot `marks` leaves unmarked, taking its bytes
-    /// off `live_bytes`.
-    fn sweep(&mut self, marks: &[bool], live_bytes: &mut usize) {
-        for ((index, slot), &marked) in (0u32..).zip(&mut self.slots).zip(marks) {
+/// What a collection does alike to every arena, whatever its objects.
+trait Sweep {
+    /// Unmarks every slot, before marking starts.
+    fn clear_marks(&mut self);
+
+    /// Frees every occupied slot left unmarked, taking its bytes off
+    /// `live_bytes`.
+    fn sweep(&mut self, live_bytes: &mut usize);
+
+    /// The bytes of the slots, free ones included, which a sweep visits.
+    fn slot_bytes(&self) -> usize;
+}
+
+impl<T: Object> Sweep for Arena<T> {
+    fn clear_marks(&mut self) {
+        self.marks.clear();
+        self.marks.resize(self.slots.len(), false);
+    }
+
+    fn sweep(&mut self, live_bytes: &mut usize) {
+        for ((index, slot), &marked) in (0u32..).zip(&mut self.slots).zip(&self.marks) {
             if marked {
                 continue;
             }
@@ -884,15 +907,26 @@ impl<T: Object> Arena<T> {
             }
         }
     }
+
+    fn slot_bytes(&self) -> usize {
+        self.slots.len() * mem::size_of::<Slot<T>>()
+    }
 }
 
 /// The live bytes below which a heap does not collect, and the least it
 /// allocates between two collections. A collection runs once the bytes
-/// allocated since the last one reach the larger of this floor and the
-/// bytes that collection kept, so a pause grows with the live heap and the
-/// heap peaks near twice its live size, while a small heap does not collect
-/// on every burst of allocation, as during startup and plugin loading.
+/// allocated since the last one reach the largest of this floor, the bytes
+/// that collection kept, and the share [`SWEEP_SHARE`] of the slot bytes it
+/// swept. So a pause grows with the live heap and the heap peaks near twice
+/// its live size, while a small heap does not collect on every burst of
+/// allocation, as during startup.
 const COLLECTION_FLOOR: usize = 4 << 20;
+
+/// One over the share of the slot bytes a collection swept, free slots
+/// included, that the heap allocates before the next one. Arenas never
+/// shrink, so after a spike the sweep visits many more slots than the live
+/// objects hold, and this bounds its cost per byte allocated.
+const SWEEP_SHARE: usize = 8;
 
 /// The arenas, the root table and the collector.
 pub struct Heap {
@@ -1180,11 +1214,6 @@ impl Heap {
         self.strings.get(string.0).view()
     }
 
-    /// Whether every character of the string is ASCII.
-    pub fn string_is_ascii(&self, string: StringHandle) -> bool {
-        self.string(string).is_ascii()
-    }
-
     /// Replaces the characters of the string from `at` with those of
     /// `with`, whether or not the string is immutable, widening it first
     /// when `with` holds a character wider than it. Panics when `with` runs
@@ -1196,12 +1225,11 @@ impl Heap {
         with: impl ExactSizeIterator<Item = char> + Clone,
     ) {
         self.strings.change(string.0, &mut self.live_bytes, |text| {
-            text.write(
-                at,
-                with,
-                #[cfg(test)]
-                &self.widen_steps,
-            );
+            #[cfg(test)]
+            let before = text.shape();
+            text.write(at, with);
+            #[cfg(test)]
+            text.count_widening(before, &self.widen_steps);
         });
     }
 
@@ -1222,12 +1250,13 @@ impl Heap {
             from.0,
             &mut self.live_bytes,
             |target, source| match source {
-                Some(source) => target.write(
-                    at,
-                    source.view().slice(range).chars(),
+                Some(source) => {
                     #[cfg(test)]
-                    &self.widen_steps,
-                ),
+                    let before = target.shape();
+                    target.write(at, source.view().slice(range).chars());
+                    #[cfg(test)]
+                    target.count_widening(before, &self.widen_steps);
+                }
                 None => target.copy_within(range, at),
             },
         );
@@ -1236,11 +1265,11 @@ impl Heap {
     /// Appends `c` to the string, widening it first when `c` is wider.
     pub(crate) fn string_push(&mut self, string: StringHandle, c: char) {
         self.strings.change(string.0, &mut self.live_bytes, |text| {
-            text.push(
-                c,
-                #[cfg(test)]
-                &self.widen_steps,
-            );
+            #[cfg(test)]
+            let before = text.shape();
+            text.push(c);
+            #[cfg(test)]
+            text.count_widening(before, &self.widen_steps);
         });
     }
 
@@ -1307,6 +1336,15 @@ impl Heap {
             });
     }
 
+    /// Allocates a native procedure that accepts `arity` argument counts and
+    /// runs `code`.
+    pub(crate) fn alloc_native_slot(&mut self, arity: Arity, code: NativeCode) -> NativeHandle {
+        NativeHandle(
+            self.natives
+                .alloc(&mut self.live_bytes, NativeSlot { arity, code }),
+        )
+    }
+
     /// Allocates a native procedure called `name` that accepts `arity`
     /// argument counts and runs `function`, the builtin of `inline_op` when
     /// that is set.
@@ -1317,110 +1355,15 @@ impl Heap {
         inline_op: Option<InlineOp>,
         function: impl NativeFn,
     ) -> NativeHandle {
-        NativeHandle(self.natives.alloc(
-            &mut self.live_bytes,
-            NativeSlot {
-                arity,
-                code: NativeCode::Function {
-                    name,
-                    function: Rc::new(function),
-                    inline_op,
-                },
+        let function = Rc::new(function);
+        self.alloc_native_slot(
+            arity,
+            NativeCode::Function {
+                name,
+                function,
+                inline_op,
             },
-        ))
-    }
-
-    /// Allocates a native procedure called `name` that accepts `arity`
-    /// argument counts and whose calls the VM carries out as `protocol`.
-    pub(crate) fn alloc_protocol(
-        &mut self,
-        name: Symbol,
-        arity: Arity,
-        protocol: Protocol,
-    ) -> NativeHandle {
-        NativeHandle(self.natives.alloc(
-            &mut self.live_bytes,
-            NativeSlot {
-                arity,
-                code: NativeCode::Protocol { name, protocol },
-            },
-        ))
-    }
-
-    /// Allocates a native procedure called `name` that accepts `arity`
-    /// argument counts and runs `function`, with the value of the parameter
-    /// object `parameter` as argument `at` when a call passes `at`
-    /// arguments.
-    pub(crate) fn alloc_defaulting(
-        &mut self,
-        name: Symbol,
-        arity: Arity,
-        parameter: NativeHandle,
-        function: BuiltinFn,
-        at: usize,
-    ) -> NativeHandle {
-        NativeHandle(self.natives.alloc(
-            &mut self.live_bytes,
-            NativeSlot {
-                arity,
-                code: NativeCode::Defaulting {
-                    name,
-                    parameter,
-                    function,
-                    at,
-                },
-            },
-        ))
-    }
-
-    /// Allocates a native procedure called `name` that takes a file name and
-    /// a procedure, and calls the procedure with `parameter` bound to the
-    /// port of the file, which it opens in `direction`.
-    pub(crate) fn alloc_binding(
-        &mut self,
-        name: Symbol,
-        parameter: NativeHandle,
-        direction: Direction,
-    ) -> NativeHandle {
-        NativeHandle(self.natives.alloc(
-            &mut self.live_bytes,
-            NativeSlot {
-                arity: Arity::Exactly(2),
-                code: NativeCode::Binding {
-                    name,
-                    parameter,
-                    direction,
-                },
-            },
-        ))
-    }
-
-    /// Allocates a record procedure called `name` that runs `procedure`,
-    /// accepting the argument counts its op does.
-    pub(crate) fn alloc_record_procedure(
-        &mut self,
-        name: Symbol,
-        procedure: RecordProcedure,
-    ) -> NativeHandle {
-        NativeHandle(self.natives.alloc(
-            &mut self.live_bytes,
-            NativeSlot {
-                arity: procedure.op.arity(),
-                code: NativeCode::Record { name, procedure },
-            },
-        ))
-    }
-
-    /// Allocates an escape procedure that delivers its arguments, however
-    /// many, to `continuation`.
-    pub(crate) fn alloc_escape(&mut self, continuation: Continuation) -> NativeHandle {
-        NativeHandle(self.natives.alloc(
-            &mut self.live_bytes,
-            NativeSlot {
-                arity: Arity::AtLeast(0),
-                code: NativeCode::Escape(continuation),
-            },
-        ))
+        )
     }
 
     /// Allocates a parameter object whose value is `value`, and which
@@ -1431,13 +1374,10 @@ impl Heap {
         value: Value,
         converter: Option<Value>,
     ) -> NativeHandle {
-        NativeHandle(self.natives.alloc(
-            &mut self.live_bytes,
-            NativeSlot {
-                arity: Arity::Exactly(0),
-                code: NativeCode::Parameter { value, converter },
-            },
-        ))
+        self.alloc_native_slot(
+            Arity::Exactly(0),
+            NativeCode::Parameter { value, converter },
+        )
     }
 
     pub(crate) fn native(&self, native: NativeHandle) -> &NativeSlot {
@@ -1452,7 +1392,8 @@ impl Heap {
         match value {
             Value::Native(native) => match self.native(native).code {
                 NativeCode::Function { inline_op, .. } => inline_op,
-                NativeCode::Protocol { .. }
+                NativeCode::Builtin { .. }
+                | NativeCode::Protocol { .. }
                 | NativeCode::Record { .. }
                 | NativeCode::Defaulting { .. }
                 | NativeCode::Binding { .. }
@@ -1673,7 +1614,8 @@ impl Heap {
     }
 
     /// Whether the bytes allocated since the last collection have reached
-    /// the larger of [`COLLECTION_FLOOR`] and the bytes it kept.
+    /// the largest of [`COLLECTION_FLOOR`], the bytes it kept and the share
+    /// [`SWEEP_SHARE`] of the slot bytes it swept.
     pub(crate) fn needs_collection(&self) -> bool {
         self.live_bytes >= self.threshold
     }
@@ -1684,6 +1626,26 @@ impl Heap {
 
     pub(crate) fn locations_mut(&mut self) -> &mut Locations {
         &mut self.locations
+    }
+
+    /// Every arena, for what a collection does alike to each.
+    fn arenas(&mut self) -> [&mut dyn Sweep; 14] {
+        [
+            &mut self.pairs,
+            &mut self.vectors,
+            &mut self.strings,
+            &mut self.bytevectors,
+            &mut self.natives,
+            &mut self.closures,
+            &mut self.records,
+            &mut self.record_types,
+            &mut self.error_objects,
+            &mut self.promises,
+            &mut self.promise_states,
+            &mut self.environments,
+            &mut self.ports,
+            &mut self.boxes,
+        ]
     }
 
     /// Frees every object that no held root and none of `objects` reaches,
@@ -1707,49 +1669,37 @@ impl Heap {
         {
             self.mark_peak = pending.len();
         }
-        let mut pair_marks = vec![false; self.pairs.slots.len()];
-        let mut vector_marks = vec![false; self.vectors.slots.len()];
-        let mut string_marks = vec![false; self.strings.slots.len()];
-        let mut bytevector_marks = vec![false; self.bytevectors.slots.len()];
-        let mut native_marks = vec![false; self.natives.slots.len()];
-        let mut closure_marks = vec![false; self.closures.slots.len()];
-        let mut record_marks = vec![false; self.records.slots.len()];
-        let mut record_type_marks = vec![false; self.record_types.slots.len()];
-        let mut error_object_marks = vec![false; self.error_objects.slots.len()];
-        let mut promise_marks = vec![false; self.promises.slots.len()];
-        let mut promise_state_marks = vec![false; self.promise_states.slots.len()];
-        let mut environment_marks = vec![false; self.environments.slots.len()];
-        let mut port_marks = vec![false; self.ports.slots.len()];
-        let mut location_marks = vec![false; self.locations.slots()];
+        for arena in self.arenas() {
+            arena.clear_marks();
+        }
+        self.locations.clear_marks();
         #[cfg(test)]
         self.locations.mark_attempts.set(0);
-        let mut box_marks = vec![false; self.boxes.slots.len()];
         while let Some(object) = pending.pop() {
             match object {
                 HeapRef::Pair(slot) => {
-                    if let Some(pair) = self.pairs.mark(&mut pair_marks, slot) {
+                    if let Some(pair) = self.pairs.mark(slot) {
                         // The car goes on last, so it is traced first and
                         // walking a list's spine leaves no cars pending.
                         pending.extend([pair.cdr, pair.car].into_iter().filter_map(HeapRef::of));
                     }
                 }
                 HeapRef::Vector(slot) => {
-                    if let Some(elements) = self.vectors.mark(&mut vector_marks, slot) {
+                    if let Some(elements) = self.vectors.mark(slot) {
                         pending.extend(elements.iter().copied().filter_map(HeapRef::of));
                     }
                 }
                 HeapRef::String(slot) => {
-                    self.strings.mark(&mut string_marks, slot);
+                    self.strings.mark(slot);
                 }
                 HeapRef::Bytevector(slot) => {
-                    self.bytevectors.mark(&mut bytevector_marks, slot);
+                    self.bytevectors.mark(slot);
                 }
                 HeapRef::Native(slot) => {
-                    if let Some(native) = self.natives.mark(&mut native_marks, slot) {
+                    if let Some(native) = self.natives.mark(slot) {
                         match &native.code {
                             NativeCode::Record { procedure, .. } => {
-                                self.record_types
-                                    .mark(&mut record_type_marks, procedure.record_type.0);
+                                self.record_types.mark(procedure.record_type.0);
                             }
                             NativeCode::Parameter { value, converter } => {
                                 pending.extend(
@@ -1760,14 +1710,15 @@ impl Heap {
                             | NativeCode::Binding { parameter, .. } => {
                                 pending.push((*parameter).into());
                             }
-                            NativeCode::Function { .. }
+                            NativeCode::Builtin { .. }
+                            | NativeCode::Function { .. }
                             | NativeCode::Protocol { .. }
                             | NativeCode::Escape(_) => {}
                         }
                     }
                 }
                 HeapRef::Closure(slot) => {
-                    if let Some(closure) = self.closures.mark(&mut closure_marks, slot) {
+                    if let Some(closure) = self.closures.mark(slot) {
                         pending.extend(
                             closure
                                 .captures
@@ -1779,8 +1730,7 @@ impl Heap {
                         if seen.insert(Rc::as_ptr(unit)) {
                             pending.extend(unit.constants.iter().copied().filter_map(HeapRef::of));
                             mark_locations(
-                                &self.locations,
-                                &mut location_marks,
+                                &mut self.locations,
                                 unit.locations().iter().copied(),
                                 &mut pending,
                             );
@@ -1788,25 +1738,22 @@ impl Heap {
                     }
                 }
                 HeapRef::Record(slot) => {
-                    if let Some(record) = self.records.mark(&mut record_marks, slot) {
-                        self.record_types
-                            .mark(&mut record_type_marks, record.record_type.0);
+                    if let Some(record) = self.records.mark(slot) {
+                        self.record_types.mark(record.record_type.0);
                         pending.extend(record.fields.iter().copied().filter_map(HeapRef::of));
                     }
                 }
                 HeapRef::RecordType(slot) => {
-                    self.record_types.mark(&mut record_type_marks, slot);
+                    self.record_types.mark(slot);
                 }
                 HeapRef::ErrorObject(slot) => {
-                    if let Some(error_object) =
-                        self.error_objects.mark(&mut error_object_marks, slot)
-                    {
+                    if let Some(error_object) = self.error_objects.mark(slot) {
                         pending.push(error_object.message.into());
                         pending.extend(HeapRef::of(error_object.irritants));
                     }
                 }
                 HeapRef::Promise(slot) => {
-                    if let Some(promise) = self.promises.mark(&mut promise_marks, slot) {
+                    if let Some(promise) = self.promises.mark(slot) {
                         pending.push(promise.state.into());
                     }
                 }
@@ -1815,27 +1762,21 @@ impl Heap {
                         PromiseState::Delay(value)
                         | PromiseState::DelayForce(value)
                         | PromiseState::Forced(value),
-                    ) = self.promise_states.mark(&mut promise_state_marks, slot)
+                    ) = self.promise_states.mark(slot)
                     {
                         pending.extend(HeapRef::of(*value));
                     }
                 }
                 HeapRef::Environment(slot) => {
-                    if let Some(environment) = self.environments.mark(&mut environment_marks, slot)
-                    {
-                        mark_locations(
-                            &self.locations,
-                            &mut location_marks,
-                            environment.locations(),
-                            &mut pending,
-                        );
+                    if let Some(environment) = self.environments.mark(slot) {
+                        mark_locations(&mut self.locations, environment.locations(), &mut pending);
                     }
                 }
                 HeapRef::Port(slot) => {
-                    self.ports.mark(&mut port_marks, slot);
+                    self.ports.mark(slot);
                 }
                 HeapRef::Box(slot) => {
-                    if let Some(&Some(value)) = self.boxes.mark(&mut box_marks, slot) {
+                    if let Some(&Some(value)) = self.boxes.mark(slot) {
                         pending.extend(HeapRef::of(value));
                     }
                 }
@@ -1846,24 +1787,18 @@ impl Heap {
             }
         }
 
-        let live_bytes = &mut self.live_bytes;
-        self.pairs.sweep(&pair_marks, live_bytes);
-        self.vectors.sweep(&vector_marks, live_bytes);
-        self.strings.sweep(&string_marks, live_bytes);
-        self.bytevectors.sweep(&bytevector_marks, live_bytes);
-        self.natives.sweep(&native_marks, live_bytes);
-        self.closures.sweep(&closure_marks, live_bytes);
-        self.records.sweep(&record_marks, live_bytes);
-        self.record_types.sweep(&record_type_marks, live_bytes);
-        self.error_objects.sweep(&error_object_marks, live_bytes);
-        self.promises.sweep(&promise_marks, live_bytes);
-        self.promise_states.sweep(&promise_state_marks, live_bytes);
-        self.environments.sweep(&environment_marks, live_bytes);
-        self.ports.sweep(&port_marks, live_bytes);
-        self.boxes.sweep(&box_marks, live_bytes);
-        self.locations.sweep(&location_marks);
-
-        self.threshold = self.live_bytes + self.live_bytes.max(COLLECTION_FLOOR);
+        let mut live_bytes = self.live_bytes;
+        let mut slot_bytes = self.locations.slot_bytes();
+        for arena in self.arenas() {
+            arena.sweep(&mut live_bytes);
+            slot_bytes += arena.slot_bytes();
+        }
+        self.locations.sweep();
+        self.live_bytes = live_bytes;
+        self.threshold = live_bytes
+            + live_bytes
+                .max(COLLECTION_FLOOR)
+                .max(slot_bytes / SWEEP_SHARE);
         #[cfg(test)]
         {
             self.units_marked = seen.len();
@@ -1877,13 +1812,12 @@ impl Heap {
 /// Marks each of `slots` in `marks` and queues the value of each one marked
 /// for the first time.
 fn mark_locations(
-    locations: &Locations,
-    marks: &mut [bool],
+    locations: &mut Locations,
     slots: impl IntoIterator<Item = GlobalSlot>,
     pending: &mut Vec<HeapRef>,
 ) {
     for slot in slots {
-        pending.extend(locations.mark(marks, slot).and_then(HeapRef::of));
+        pending.extend(locations.mark(slot).and_then(HeapRef::of));
     }
 }
 

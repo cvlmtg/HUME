@@ -86,6 +86,30 @@ fn a_delayed_expression_runs_once() {
     );
 }
 
+/// The force of a `delay-force` promise chains its thunk's promise even
+/// when a force of the same promise inside the thunk changed the promise
+/// and was cut short, as R7RS §7.3's `force` does.
+#[test]
+fn a_force_settles_by_the_thunk_it_called() {
+    let mut interpreter = Interpreter::new();
+    assert_values(
+        &mut interpreter,
+        &[(
+            "(define count 0) \
+             (define r (delay 5)) \
+             (define q (delay (raise 'boom))) \
+             (define p \
+               (delay-force \
+                 (begin (set! count (+ count 1)) \
+                        (if (= count 1) \
+                            (begin (guard (e (#t #f)) (force p)) r) \
+                            q)))) \
+             (list (force p) (force q) (force r))",
+            "(5 5 5)",
+        )],
+    );
+}
+
 #[test]
 fn force_rejects_what_it_cannot_force() {
     let mut interpreter = Interpreter::new();
