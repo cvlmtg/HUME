@@ -1,6 +1,7 @@
-//! The cases the conformance run does not evaluate, each with its reason.
+//! The cases the conformance run expects to fail, each with its reason: the
+//! ones the report's excluded set or the twelve section 6.13 forms cover.
 
-/// A top-level form of a section file that the run skips.
+/// A top-level form of a section file that must fail when evaluated.
 pub struct Skip {
     /// The section file's number: `"4.1"` for `r7rs/4.1.scm`.
     pub section: &'static str,
@@ -10,7 +11,7 @@ pub struct Skip {
 }
 
 /// A top-level form of a section file that the reader rejects, so the run
-/// cuts its text out instead of evaluating it.
+/// cuts its text out of the file and checks that the reader rejects it.
 pub struct Unreadable {
     /// The section file's number, as in [`Skip::section`].
     pub section: &'static str,

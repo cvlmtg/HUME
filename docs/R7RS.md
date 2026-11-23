@@ -251,7 +251,9 @@ and the next import of that name loads from the source it gave.
   bignums, complex numbers), each with its reason. Twelve forms of section 6.13
   test an output or syntax of chibi-scheme that the report does not require: the
   text of a written symbol with a backslash or one that looks like `+NaN.0`, the
-  exponent markers `s`, `f`, `d` and `l`, and the `e+308` layout of a flonum.
+  exponent markers `s`, `f`, `d` and `l`, and the `e+308` layout of a flonum. A
+  form the file names must still fail, and a text it names as unreadable must still
+  be rejected by the reader, or the run fails.
 - Printer output that is appearance (how `write` renders a float, a character or a
   cycle) is tested with `insta` inline snapshots. Everything else asserts values.
 

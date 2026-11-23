@@ -9,10 +9,15 @@
 //! the values of its two expressions, and `test-error` notes a mismatch when
 //! its expression returns instead of raising; a form that raises an error is
 //! a failure too. The interpreter runs over a [`RunnerHost`] with a fixed
-//! clock, command line and environment. A form listed in [`SKIPS`] is not
-//! evaluated, and an entry that matches no form fails the run. A form the
-//! reader rejects cannot be named by its datum, so [`UNREADABLE`] names it
-//! by its source text, which the run cuts out before reading.
+//! clock, command line and environment.
+//!
+//! Every form is evaluated, including the ones [`SKIPS`] names. A skipped form
+//! must fail, by raising an error, exiting or noting a mismatch: one that
+//! passes fails the run, and so does an entry that matches no form. A form the
+//! reader rejects cannot be named by its datum, so [`UNREADABLE`] names it by
+//! its source text. The text must occur in the section file once, is cut out
+//! before the file is read, and must be rejected by the reader when read
+//! alone: a text that reads fails the run.
 
 mod skips;
 
@@ -215,10 +220,26 @@ const TEST_ERROR: &str = "(define-syntax test-error \
                   (lambda (x) (k #t)) \
                   (lambda () expression #f))))))))";
 
-/// Evaluates every form of `source` that `skips` does not name, and returns
-/// one line per failure and per skip entry of section `name` that matched no
-/// form. Each entry of `unreadable` for the section is cut out of `source`
-/// first, and is a failure when its text does not occur exactly once.
+/// Whether `text` reads to the end without a read error.
+fn text_reads(text: &str) -> bool {
+    let mut heap = Heap::default();
+    let mut symbols = SymbolTable::default();
+    let mut reader = Reader::new(text);
+    loop {
+        match reader.read(&mut heap, &mut symbols) {
+            Ok(Some(_)) => {}
+            Ok(None) => return true,
+            Err(_) => return false,
+        }
+    }
+}
+
+/// Evaluates every form of `source` and returns one line per failure, as the
+/// module doc defines them: a form no entry of `skips` names that fails, a
+/// skipped form that passes, a skip entry that matched no form, and an
+/// `unreadable` entry of the section whose text reads or does not occur
+/// exactly once. Every occurrence of such an entry's text is cut out of
+/// `source` first.
 fn section_failures(
     name: &str,
     source: &str,
@@ -230,14 +251,19 @@ fn section_failures(
     let mut source = source.to_owned();
     for entry in unreadable.iter().filter(|entry| entry.section == name) {
         let occurrences = source.matches(entry.source).count();
-        if occurrences == 1 {
-            source = source.replacen(entry.source, "", 1);
-        } else {
+        if occurrences != 1 {
             failures.push(format!(
                 "unreadable skip entry matches {occurrences} places of {file}, not one ({}): {}",
                 entry.reason, entry.source
             ));
         }
+        if text_reads(entry.source) {
+            failures.push(format!(
+                "unreadable skip entry text reads ({}): {}",
+                entry.reason, entry.source
+            ));
+        }
+        source = source.replace(entry.source, "");
     }
     let source = source.as_str();
     let mismatches = Rc::new(RefCell::new(Vec::new()));
@@ -260,21 +286,26 @@ fn section_failures(
             .unwrap_or_else(|| panic!("{file}: the top-level form {key} has no source span"));
         let text = &source[span];
 
-        let mut skipped = false;
+        let mut skip_reason = None;
         for (skip, matched) in skips.iter().zip(&mut matched) {
             if skip.form == key {
                 *matched = true;
-                skipped = true;
+                skip_reason.get_or_insert(skip.reason);
             }
         }
-        if skipped {
+
+        let halt = interpreter.eval(&file, text).err();
+        let noted: Vec<Mismatch> = mismatches.borrow_mut().drain(..).collect();
+        if let Some(reason) = skip_reason {
+            if halt.is_none() && noted.is_empty() {
+                failures.push(format!("{text}\n  skipped form passed ({reason})"));
+            }
             continue;
         }
-
-        match interpreter.eval(&file, text) {
-            Ok(_) => {}
-            Err(Halt::Exit(status)) => failures.push(format!("{text}\n  exit: {status:?}")),
-            Err(Halt::Error(error)) => {
+        match halt {
+            None => {}
+            Some(Halt::Exit(status)) => failures.push(format!("{text}\n  exit: {status:?}")),
+            Some(Halt::Error(error)) => {
                 let heap = interpreter.heap();
                 let symbols = interpreter.symbols();
                 let irritants: Vec<String> = error
@@ -289,7 +320,7 @@ fn section_failures(
                 ));
             }
         }
-        failures.extend(mismatches.borrow_mut().drain(..).map(|mismatch| {
+        failures.extend(noted.into_iter().map(|mismatch| {
             format!(
                 "{text}\n  expected: {}\n  actual:   {}",
                 mismatch.expected, mismatch.actual
@@ -459,22 +490,74 @@ fn an_unreadable_entry_must_match_once() {
     let unreadable = [
         Unreadable {
             section: "t",
-            source: "(absent)",
+            source: "(absent 99999999999999999999)",
             reason: "matches nothing",
         },
         Unreadable {
             section: "t",
-            source: "(test 1 1)",
+            source: "(test 1 99999999999999999999)",
             reason: "matches twice",
         },
     ];
-    let failures = section_failures("t", "(test 1 1) (test 1 1)", &[], &unreadable);
+    let source = "(test 1 99999999999999999999) (test 1 99999999999999999999)";
+    let failures = section_failures("t", source, &[], &unreadable);
     assert_eq!(failures.len(), 2, "{failures:?}");
     assert!(
-        failures[0].contains("0 places") && failures[0].contains("(absent)"),
+        failures[0].contains("0 places") && failures[0].contains("(absent 99999999999999999999)"),
         "{failures:?}"
     );
     assert!(failures[1].contains("2 places"), "{failures:?}");
+}
+
+#[test]
+fn an_unreadable_entry_whose_text_reads_fails_the_run() {
+    let unreadable = [
+        Unreadable {
+            section: "t",
+            source: "(test 1 1)",
+            reason: "reads",
+        },
+        Unreadable {
+            section: "t",
+            source: "(test 1 99999999999999999999)",
+            reason: "bignum",
+        },
+    ];
+    let source = "(test 1 1) (test 1 99999999999999999999)";
+    let failures = section_failures("t", source, &[], &unreadable);
+    assert_eq!(failures.len(), 1, "{failures:?}");
+    assert!(
+        failures[0].contains("(test 1 1)") && failures[0].contains("text reads"),
+        "{failures:?}"
+    );
+}
+
+#[test]
+fn a_skipped_form_that_passes_fails_the_run() {
+    let skip = |form| Skip {
+        section: "t",
+        form,
+        reason: "excluded",
+    };
+    let skips = [skip("(test 1 1)"), skip("(test 1 2)")];
+    let failures = section_failures("t", "(test 1 1) (test 1 2)", &skips, &[]);
+    assert_eq!(failures.len(), 1, "{failures:?}");
+    assert!(
+        failures[0].contains("(test 1 1)") && failures[0].contains("skipped form passed"),
+        "{failures:?}"
+    );
+}
+
+#[test]
+fn a_skipped_form_that_exits_or_raises_counts_as_failed() {
+    let skip = |form| Skip {
+        section: "t",
+        form,
+        reason: "excluded",
+    };
+    let skips = [skip("(exit 3)"), skip("(no-such-variable)")];
+    let failures = section_failures("t", "(exit 3) (no-such-variable)", &skips, &[]);
+    assert!(failures.is_empty(), "{failures:?}");
 }
 
 #[test]
