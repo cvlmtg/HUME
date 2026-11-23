@@ -8,6 +8,7 @@ use rustc_hash::FxHashSet;
 
 use crate::error::Span;
 use crate::globals::GlobalSlot;
+use crate::ports::Direction;
 use crate::symbol::Symbol;
 use crate::value::Value;
 
@@ -159,6 +160,25 @@ pub(crate) enum Protocol {
     /// `load`: a frame of its own reads the file its first argument names,
     /// and compiles and runs each of its forms in turn in its second.
     Load,
+    /// `call-with-port`: a frame of its own calls the procedure with the
+    /// port, then closes the port and delivers the procedure's values.
+    CallWithPort,
+    /// `call-with-input-file` or `call-with-output-file`: as
+    /// `call-with-port` on the port that opening the file a name gives, in
+    /// that direction, makes.
+    CallWithFile(Direction),
+    /// `exit` or `emergency-exit`: a frame of its own, which leaves the
+    /// winds `exit` leaves, flushes the output ports and ends the run.
+    Exit(Exit),
+}
+
+/// A procedure that ends the evaluation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Exit {
+    /// `exit`: calls the after thunk of every wind first.
+    Exit,
+    /// `emergency-exit`: calls none.
+    Emergency,
 }
 
 /// A procedure that raises an object.

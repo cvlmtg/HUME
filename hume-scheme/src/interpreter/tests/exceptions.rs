@@ -1,7 +1,9 @@
 use super::*;
+use crate::error::ErrorKind;
 use crate::heap::Census;
 use crate::testing::{
-    assert_inactive, assert_raises, call_growth, caught, recursion_at_depth, string_text,
+    assert_inactive, assert_raises, call_growth, caught, recursion_at_depth, serve_loads,
+    string_text,
 };
 
 /// The message of the error object in the global `caught`, and the
@@ -194,6 +196,27 @@ fn an_uncaught_raise_ends_the_run() {
         "uncaught exception",
         &["1"],
     );
+}
+
+#[test]
+fn an_error_keeps_its_kind_through_a_raise() {
+    let mut interpreter = Interpreter::new();
+    serve_loads(&mut interpreter, &[("broken", "(1")]);
+    assert_eq!(
+        eval_error(&mut interpreter, "(load \"broken\")").kind(),
+        ErrorKind::Read
+    );
+    assert_eq!(
+        eval_error(&mut interpreter, "(error \"x\")").kind(),
+        ErrorKind::Other
+    );
+    let source = "(guard (outer (#t (read-error? outer))) \
+                    (guard (inner (#f #f)) (load \"broken\")))";
+    let value = eval(&mut interpreter, source);
+    assert_eq!(written(&interpreter, value), "#t");
+    let error = eval_error(&mut interpreter, "(define x 1) (car");
+    assert_eq!(error.kind(), ErrorKind::Read);
+    assert_eq!(error.backtrace(), [at(Some(13..13))]);
 }
 
 #[test]

@@ -44,10 +44,12 @@
 //!
 //! [`Heap::set_car`], [`Heap::set_cdr`], [`Heap::vector_set`],
 //! [`Heap::vector_fill`], [`Heap::vector_copy`], [`Heap::bytevector_set`],
-//! [`Heap::bytevector_copy`], [`Heap::record_set`], [`Heap::set_box`],
-//! [`Heap::string_write`], [`Heap::string_push`], [`Heap::set_promise_state`]
-//! and [`Heap::promise_update`] are the only writes to a live object's
-//! contents, so a write barrier has one site per kind of write.
+//! [`Heap::bytevector_write`], [`Heap::bytevector_copy`],
+//! [`Heap::record_set`], [`Heap::set_box`],
+//! [`Heap::string_write`], [`Heap::string_push`], [`Heap::set_promise_state`],
+//! [`Heap::promise_update`], [`Heap::port_mut`] and [`Heap::flush_ports`] are
+//! the only writes to a live object's contents, so a write barrier has one
+//! site per kind of write.
 //! [`Heap::string_shrink`] changes only a string's spare capacity.
 //! None of them checks the immutable flag every slot carries, which
 //! [`Heap::freeze`] sets; [`Heap::check_writable`] does. A handle's number
@@ -70,11 +72,13 @@ use std::{fmt, iter, mem};
 
 use rustc_hash::FxHashSet;
 
+use crate::builtin::BuiltinFn;
 use crate::code::{Arity, CodeRef, InlineOp, Protocol, Unit};
 use crate::compiler::Environment;
-use crate::error::Error;
+use crate::error::{Error, ErrorKind};
 use crate::globals::{GlobalSlot, Locations};
 use crate::owner::Owner;
+use crate::ports::{Direction, Port};
 use crate::symbol::{Symbol, SymbolTable};
 use crate::value::Value;
 use crate::vm::Continuation;
@@ -157,6 +161,11 @@ pub struct PromiseHandle(SlotRef);
 /// environment.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EnvironmentHandle(SlotRef);
+
+/// A port, in a [`Heap`]: what the output and input procedures read and
+/// write. Two handles are equal when they name the same port.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PortHandle(SlotRef);
 
 /// The state a promise names, in a [`Heap`]: a promise `force` finishes
 /// takes the state of the promise it forced, so two promises may share one.
@@ -269,7 +278,9 @@ impl NativeSlot {
         match &self.code {
             NativeCode::Function { name, .. }
             | NativeCode::Protocol { name, .. }
-            | NativeCode::Record { name, .. } => Some(*name),
+            | NativeCode::Record { name, .. }
+            | NativeCode::Defaulting { name, .. }
+            | NativeCode::Binding { name, .. } => Some(*name),
             NativeCode::Parameter { .. } | NativeCode::Escape(_) => None,
         }
     }
@@ -290,6 +301,23 @@ pub(crate) enum NativeCode {
     Record {
         name: Symbol,
         procedure: RecordProcedure,
+    },
+    /// A builtin that takes a port as its argument `at`. A call that passes
+    /// `at` arguments is completed, where the VM resolves it, with the value
+    /// of the parameter object `parameter` as argument `at`.
+    Defaulting {
+        name: Symbol,
+        parameter: NativeHandle,
+        function: BuiltinFn,
+        at: usize,
+    },
+    /// A builtin that opens the file its first argument names and calls its
+    /// second argument with the parameter object `parameter` bound to the
+    /// port of that file, an input port or an output port by `direction`.
+    Binding {
+        name: Symbol,
+        parameter: NativeHandle,
+        direction: Direction,
     },
     /// A parameter object: `value` is what a call of it returns where no
     /// `parameterize` binds it, and `converter`, when it has one, is what a
@@ -344,8 +372,10 @@ pub(crate) struct RecordSlot {
     pub(crate) fields: Box<[Value]>,
 }
 
-/// An error object: its message and the list of its irritants.
+/// An error object: what made it, its message and the list of its
+/// irritants.
 pub(crate) struct ErrorObjectSlot {
+    pub(crate) kind: ErrorKind,
     pub(crate) message: StringHandle,
     pub(crate) irritants: Value,
 }
@@ -420,6 +450,7 @@ pub(crate) enum HeapRef {
     Promise(SlotRef),
     PromiseState(SlotRef),
     Environment(SlotRef),
+    Port(SlotRef),
     Box(SlotRef),
 }
 
@@ -438,6 +469,7 @@ impl HeapRef {
             Value::ErrorObject(error_object) => Some(error_object.into()),
             Value::Promise(promise) => Some(promise.into()),
             Value::Environment(environment) => Some(environment.into()),
+            Value::Port(port) => Some(port.into()),
             Value::Fixnum(_)
             | Value::Flonum(_)
             | Value::Char(_)
@@ -531,6 +563,12 @@ impl From<EnvironmentHandle> for HeapRef {
     }
 }
 
+impl From<PortHandle> for HeapRef {
+    fn from(PortHandle(slot): PortHandle) -> Self {
+        Self::Port(slot)
+    }
+}
+
 /// What an arena slot holds, and the bytes it owns beyond the slot.
 trait Object: Sized {
     fn payload_bytes(&self) -> usize {
@@ -577,6 +615,8 @@ impl Object for NativeSlot {
             NativeCode::Function { .. }
             | NativeCode::Protocol { .. }
             | NativeCode::Record { .. }
+            | NativeCode::Defaulting { .. }
+            | NativeCode::Binding { .. }
             | NativeCode::Parameter { .. }
             | NativeCode::Escape(_) => 0,
         }
@@ -604,6 +644,12 @@ impl Object for PromiseState {}
 impl Object for Environment {
     fn payload_bytes(&self) -> usize {
         self.owned_bytes()
+    }
+}
+
+impl Object for Port {
+    fn payload_bytes(&self) -> usize {
+        self.capacity_bytes()
     }
 }
 
@@ -738,9 +784,9 @@ fn copy_elements<E: Copy>(target: &mut [E], at: usize, source: Option<&[E]>, ran
 impl<T: Object> Arena<T> {
     /// Runs `change` on the object `slot` names and moves `live_bytes` by
     /// what it grew or shrank the object's payload. With
-    /// [`Arena::change_from`], the only mutable access to an arena's
-    /// objects, so `live_bytes` stays the sum of the occupied slots' bytes.
-    /// Panics as `live` does.
+    /// [`Arena::change_from`] and [`Arena::change_each`], the only mutable
+    /// access to an arena's objects, so `live_bytes` stays the sum of the
+    /// occupied slots' bytes. Panics as `live` does.
     fn change<R>(
         &mut self,
         slot: SlotRef,
@@ -775,6 +821,16 @@ impl<T: Object> Arena<T> {
             live_bytes,
             |object| change(object, Some(from)),
         )
+    }
+
+    /// Runs `change` on every occupied slot's object, moving `live_bytes`
+    /// as [`Arena::change`] does.
+    fn change_each(&mut self, live_bytes: &mut usize, mut change: impl FnMut(&mut T)) {
+        for slot in &mut self.slots {
+            if let Slot::Occupied(live) = slot {
+                accounted(&mut live.object, live_bytes, &mut change);
+            }
+        }
     }
 
     /// Stores `object` and adds its bytes to `live_bytes`.
@@ -852,14 +908,16 @@ pub struct Heap {
     promises: Arena<PromiseSlot>,
     promise_states: Arena<PromiseState>,
     environments: Arena<Environment>,
+    ports: Arena<Port>,
     boxes: Arena<Option<Value>>,
     /// The locations of the global variables, each kept while a reachable
     /// environment or unit names it.
     locations: Locations,
     roots: Rc<RefCell<RootTable>>,
     /// The bytes of every occupied slot, with the payloads they own. Every
-    /// write goes through [`Arena::change`] or [`Arena::change_from`], so
-    /// this is the sum of the occupied slots' [`Object::bytes`].
+    /// write goes through [`Arena::change`], [`Arena::change_from`] or
+    /// [`Arena::change_each`], so this is the sum of the occupied slots'
+    /// [`Object::bytes`].
     live_bytes: usize,
     /// The live bytes at which [`Heap::needs_collection`] turns true.
     threshold: usize,
@@ -908,6 +966,7 @@ impl Default for Heap {
             promises: Arena::new(owner),
             promise_states: Arena::new(owner),
             environments: Arena::new(owner),
+            ports: Arena::new(owner),
             boxes: Arena::new(owner),
             locations: Locations::default(),
             roots: Rc::default(),
@@ -997,6 +1056,7 @@ impl Heap {
             HeapRef::Promise(slot) => self.promises.live(slot).immutable,
             HeapRef::PromiseState(slot) => self.promise_states.live(slot).immutable,
             HeapRef::Environment(slot) => self.environments.live(slot).immutable,
+            HeapRef::Port(slot) => self.ports.live(slot).immutable,
             HeapRef::Box(slot) => self.boxes.live(slot).immutable,
         }
     }
@@ -1042,6 +1102,7 @@ impl Heap {
                 | HeapRef::Promise(_)
                 | HeapRef::PromiseState(_)
                 | HeapRef::Environment(_)
+                | HeapRef::Port(_)
                 | HeapRef::Box(_) => false,
             };
             if entered {
@@ -1215,6 +1276,20 @@ impl Heap {
             });
     }
 
+    /// Replaces the bytes of the bytevector from `at` with `with`, whether or
+    /// not it is immutable. Panics when `with` runs past the end.
+    pub(crate) fn bytevector_write(
+        &mut self,
+        bytevector: BytevectorHandle,
+        at: usize,
+        with: &[u8],
+    ) {
+        self.bytevectors
+            .change(bytevector.0, &mut self.live_bytes, |bytes| {
+                bytes[at..at + with.len()].copy_from_slice(with);
+            });
+    }
+
     /// Copies the bytes of `range` of `from` into `to` from `at`, whether or
     /// not `to` is immutable. When the two are one bytevector the source is
     /// copied as it was before the copy. Panics when either range runs past
@@ -1268,6 +1343,54 @@ impl Heap {
             NativeSlot {
                 arity,
                 code: NativeCode::Protocol { name, protocol },
+            },
+        ))
+    }
+
+    /// Allocates a native procedure called `name` that accepts `arity`
+    /// argument counts and runs `function`, with the value of the parameter
+    /// object `parameter` as argument `at` when a call passes `at`
+    /// arguments.
+    pub(crate) fn alloc_defaulting(
+        &mut self,
+        name: Symbol,
+        arity: Arity,
+        parameter: NativeHandle,
+        function: BuiltinFn,
+        at: usize,
+    ) -> NativeHandle {
+        NativeHandle(self.natives.alloc(
+            &mut self.live_bytes,
+            NativeSlot {
+                arity,
+                code: NativeCode::Defaulting {
+                    name,
+                    parameter,
+                    function,
+                    at,
+                },
+            },
+        ))
+    }
+
+    /// Allocates a native procedure called `name` that takes a file name and
+    /// a procedure, and calls the procedure with `parameter` bound to the
+    /// port of the file, which it opens in `direction`.
+    pub(crate) fn alloc_binding(
+        &mut self,
+        name: Symbol,
+        parameter: NativeHandle,
+        direction: Direction,
+    ) -> NativeHandle {
+        NativeHandle(self.natives.alloc(
+            &mut self.live_bytes,
+            NativeSlot {
+                arity: Arity::Exactly(2),
+                code: NativeCode::Binding {
+                    name,
+                    parameter,
+                    direction,
+                },
             },
         ))
     }
@@ -1331,6 +1454,8 @@ impl Heap {
                 NativeCode::Function { inline_op, .. } => inline_op,
                 NativeCode::Protocol { .. }
                 | NativeCode::Record { .. }
+                | NativeCode::Defaulting { .. }
+                | NativeCode::Binding { .. }
                 | NativeCode::Parameter { .. }
                 | NativeCode::Escape(_) => None,
             },
@@ -1398,17 +1523,22 @@ impl Heap {
             });
     }
 
-    /// Allocates an error object whose message is `message` and whose
-    /// irritants are the list `irritants`.
+    /// Allocates an error object of `kind` whose message is `message` and
+    /// whose irritants are the list `irritants`.
     pub(crate) fn alloc_error_object(
         &mut self,
+        kind: ErrorKind,
         message: StringHandle,
         irritants: Value,
     ) -> ErrorObjectHandle {
-        ErrorObjectHandle(
-            self.error_objects
-                .alloc(&mut self.live_bytes, ErrorObjectSlot { message, irritants }),
-        )
+        ErrorObjectHandle(self.error_objects.alloc(
+            &mut self.live_bytes,
+            ErrorObjectSlot {
+                kind,
+                message,
+                irritants,
+            },
+        ))
     }
 
     pub(crate) fn error_object(&self, error_object: ErrorObjectHandle) -> &ErrorObjectSlot {
@@ -1451,6 +1581,31 @@ impl Heap {
 
     pub(crate) fn alloc_environment(&mut self, environment: Environment) -> EnvironmentHandle {
         EnvironmentHandle(self.environments.alloc(&mut self.live_bytes, environment))
+    }
+
+    pub(crate) fn alloc_port(&mut self, port: Port) -> PortHandle {
+        PortHandle(self.ports.alloc(&mut self.live_bytes, port))
+    }
+
+    pub(crate) fn port(&self, port: PortHandle) -> &Port {
+        self.ports.get(port.0)
+    }
+
+    /// Runs `change` on `port` and moves the live bytes by what it grew or
+    /// shrank the port's buffer. The one write to a port.
+    pub(crate) fn port_mut<R>(
+        &mut self,
+        port: PortHandle,
+        change: impl FnOnce(&mut Port) -> R,
+    ) -> R {
+        self.ports.change(port.0, &mut self.live_bytes, change)
+    }
+
+    /// Flushes every open output port's stream, a failure dropped. Writes
+    /// through [`Arena::change_each`], so it is a write to every port.
+    pub(crate) fn flush_ports(&mut self) {
+        self.ports
+            .change_each(&mut self.live_bytes, Port::flush_for_exit);
     }
 
     pub(crate) fn environment(&self, environment: EnvironmentHandle) -> &Environment {
@@ -1564,6 +1719,7 @@ impl Heap {
         let mut promise_marks = vec![false; self.promises.slots.len()];
         let mut promise_state_marks = vec![false; self.promise_states.slots.len()];
         let mut environment_marks = vec![false; self.environments.slots.len()];
+        let mut port_marks = vec![false; self.ports.slots.len()];
         let mut location_marks = vec![false; self.locations.slots()];
         #[cfg(test)]
         self.locations.mark_attempts.set(0);
@@ -1599,6 +1755,10 @@ impl Heap {
                                 pending.extend(
                                     iter::once(*value).chain(*converter).filter_map(HeapRef::of),
                                 );
+                            }
+                            NativeCode::Defaulting { parameter, .. }
+                            | NativeCode::Binding { parameter, .. } => {
+                                pending.push((*parameter).into());
                             }
                             NativeCode::Function { .. }
                             | NativeCode::Protocol { .. }
@@ -1671,6 +1831,9 @@ impl Heap {
                         );
                     }
                 }
+                HeapRef::Port(slot) => {
+                    self.ports.mark(&mut port_marks, slot);
+                }
                 HeapRef::Box(slot) => {
                     if let Some(&Some(value)) = self.boxes.mark(&mut box_marks, slot) {
                         pending.extend(HeapRef::of(value));
@@ -1696,6 +1859,7 @@ impl Heap {
         self.promises.sweep(&promise_marks, live_bytes);
         self.promise_states.sweep(&promise_state_marks, live_bytes);
         self.environments.sweep(&environment_marks, live_bytes);
+        self.ports.sweep(&port_marks, live_bytes);
         self.boxes.sweep(&box_marks, live_bytes);
         self.locations.sweep(&location_marks);
 
@@ -1757,6 +1921,7 @@ pub(crate) struct Census {
     pub(crate) promises: Count,
     pub(crate) promise_states: Count,
     pub(crate) environments: Count,
+    pub(crate) ports: Count,
     pub(crate) boxes: Count,
 }
 
@@ -1777,6 +1942,7 @@ impl Census {
             promises: self.promises.since(&before.promises),
             promise_states: self.promise_states.since(&before.promise_states),
             environments: self.environments.since(&before.environments),
+            ports: self.ports.since(&before.ports),
             boxes: self.boxes.since(&before.boxes),
         }
     }
@@ -1786,6 +1952,10 @@ impl Census {
 impl Heap {
     /// [`COLLECTION_FLOOR`], for the tests of other modules.
     pub(crate) const FLOOR: usize = COLLECTION_FLOOR;
+    /// The bytes of every live object.
+    pub(crate) fn live_bytes(&self) -> usize {
+        self.live_bytes
+    }
     /// The bytes a pair counts for.
     pub(crate) const PAIR_BYTES: usize = mem::size_of::<Slot<PairSlot>>();
     /// The bytes a closure that captured nothing counts for.
@@ -1812,6 +1982,7 @@ impl Heap {
             promises: count(&self.promises),
             promise_states: count(&self.promise_states),
             environments: count(&self.environments),
+            ports: count(&self.ports),
             boxes: count(&self.boxes),
         }
     }

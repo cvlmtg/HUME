@@ -46,6 +46,8 @@ fn named_type(heap: &Heap, value: Value) -> RecordTypeHandle {
             NativeCode::Function { .. }
             | NativeCode::Protocol { .. }
             | NativeCode::Parameter { .. }
+            | NativeCode::Defaulting { .. }
+            | NativeCode::Binding { .. }
             | NativeCode::Escape(_) => None,
         },
         _ => None,

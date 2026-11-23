@@ -14,8 +14,8 @@ redistribution with its notice kept.
   file.
 - Not vendored: the `(import …)` header and comment, the outer
   `(test-begin "R7RS")` / `(test-end)` pair, and the comment lines between
-  blocks. The runner supplies `test`, `test-begin` and `test-end` as natives, so
-  no import is needed.
+  blocks. The runner supplies `test`, `test-assert`, `test-begin` and `test-end`
+  as natives, so no import is needed.
 
 To upgrade, download the new `r7rs-tests.scm`, split it the same way, and
 replace the files and the tag above.

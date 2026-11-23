@@ -96,15 +96,17 @@ yield to the library's binding, in place of what the name was bound to, and code
 compiled before keeps the binding it was compiled against. A `set!` of an imported
 binding is the error `immutable binding`; a definition of an imported name binds it
 to a new location, as a REPL permits (§5.2). The standard libraries importable are
-`(scheme base)` without its port, input and output procedures, `(scheme
-case-lambda)`, `(scheme char)`, `(scheme cxr)`, `(scheme eval)`, `(scheme
-inexact)`, `(scheme lazy)`, `(scheme load)`, `(scheme r5rs)` and `(scheme repl)`,
-each binding a standard identifier to the one binding it has in every library.
-`(scheme r5rs)` lacks the names of `(scheme complex)` and of the port procedures,
-and adds the R5RS keywords the report's list omits. The builtin procedures are the numeric
-procedures of `(scheme base)` and `(scheme inexact)`, the pair, list, symbol,
-boolean, equivalence, character, string, vector and bytevector procedures of
-`(scheme base)` and `(scheme char)`, the `(scheme cxr)` procedures, and
+`(scheme base)`, `(scheme case-lambda)`, `(scheme char)`, `(scheme cxr)`, `(scheme
+eval)`, `(scheme file)`, `(scheme inexact)`, `(scheme lazy)`, `(scheme load)`,
+`(scheme process-context)`, `(scheme r5rs)`, `(scheme read)`, `(scheme repl)`,
+`(scheme time)` and `(scheme write)`, each binding a standard identifier to the one
+binding it has in every library. `(scheme r5rs)` lacks the names of `(scheme
+complex)` and adds the R5RS keywords the report's list omits. The builtin procedures
+are the numeric procedures of `(scheme base)` and `(scheme inexact)`, the pair, list,
+symbol, boolean, equivalence, character, string, vector and bytevector procedures of
+`(scheme base)` and `(scheme char)`, the `(scheme cxr)` procedures, the port and I/O
+procedures of `(scheme base)`, `(scheme file)`, `(scheme read)` and `(scheme write)`,
+the procedures of `(scheme time)` and `(scheme process-context)`, and
 `procedure?`, `apply`, `map`, `for-each`, `string-map`, `string-for-each`,
 `vector-map`, `vector-for-each`, `values`, `call-with-values`,
 `call-with-current-continuation` and its abbreviation `call/cc`, `dynamic-wind`,
@@ -155,12 +157,17 @@ reachable from its constants. The mark is a flag of the object's heap slot and
 costs no memory. `set-car!`, `set-cdr!` and `list-set!` raise on a marked pair,
 `string-set!`, `string-fill!` and `string-copy!` on a marked string, and
 `vector-set!`, `vector-fill!` and `vector-copy!` on a marked vector, and
-`bytevector-u8-set!` and `bytevector-copy!` on a marked bytevector. The string
-`symbol->string` returns is marked too (§6.5).
+`bytevector-u8-set!`, `bytevector-copy!` and `read-bytevector!` on a marked
+bytevector. The string `symbol->string` returns is marked too (§6.5), and so are the
+strings of `command-line` (its list stays mutable), the string of
+`get-environment-variable` and the whole alist of `get-environment-variables`: its
+spine, entries and strings (§6.14).
 
 **No nested VM runs.** `apply`, `call/cc`, `call-with-values`, `dynamic-wind`,
 `with-exception-handler`, `raise`, `raise-continuable`, `error`, `make-parameter`,
-`force`, `eval`, `environment` and `load` are call protocols of the VM, and
+`force`, `eval`, `environment`, `load`, `call-with-port`, `call-with-input-file`,
+`call-with-output-file`, `with-input-from-file`, `with-output-to-file`, `exit` and
+`emergency-exit` are call protocols of the VM, and
 `parameterize` and `guard` expand to a call of one. `eval`, `environment`, `load`,
 an import declaration and the loading of a library are evaluation frames, which
 read, compile and import in rounds. A frame calls the code it compiled as a thunk
@@ -201,10 +208,18 @@ character k of each string in round k, as the text is when the round starts.
 **Host capabilities.** The crate reads no clock and does not read or change the
 process's arguments, environment, working directory, standard streams or exit status
 on its own. Its only process-wide state is the counter that gives each heap and
-symbol table a distinct id. The clock behind `(scheme time)`, the procedures of
-`(scheme process-context)` (`exit`, `command-line`, environment variables) and the
-initial current ports come from a host value the embedder supplies. Tests supply a
-clock they control. The library resolver is set on the interpreter, as the include
+symbol table a distinct id. The embedder supplies a `Host` to
+`Interpreter::with_host`: the streams behind the initial current input, output and
+error ports, the clock behind `(scheme time)`, and the command line and the
+environment behind `(scheme process-context)`. Each stream is asked for once, when
+the interpreter is built. An interpreter built with `Interpreter::new` has no host:
+its current ports are open and raise on any input or output, and a procedure that
+needs the clock, the command line or the environment raises an error that names the
+capability. Files are the one thing the crate reaches itself, through `std::fs`
+(`(scheme file)`). `exit` and `emergency-exit` end the evaluation with `Halt::Exit` of
+their status, beside `Halt::Error` for an error, after flushing the output ports;
+the crate never ends the process. Tests supply a host whose clock and streams
+they control. The library resolver is set on the interpreter, as the include
 resolver is.
 
 **Libraries.** `define-library` and `import`, with every kind of import set. The
@@ -233,7 +248,10 @@ and the next import of that name loads from the source it gave.
   Each sub-step enables its sections before it implements them, and sees them fail
   first.
 - One skip file names every excluded case (re-entrant continuations, rationals,
-  bignums, complex numbers), each with its reason.
+  bignums, complex numbers), each with its reason. Twelve forms of section 6.13
+  test an output or syntax of chibi-scheme that the report does not require: the
+  text of a written symbol with a backslash or one that looks like `+NaN.0`, the
+  exponent markers `s`, `f`, `d` and `l`, and the `e+308` layout of a flonum.
 - Printer output that is appearance (how `write` renders a float, a character or a
   cycle) is tested with `insta` inline snapshots. Everything else asserts values.
 
@@ -289,7 +307,7 @@ own.
     `null-environment` and `load`. The standard libraries `(scheme ...)`: `base`
     without its port and I/O procedures, `case-lambda`, `char`, `cxr`, `eval`,
     `inexact`, `lazy`, `load`, `repl` and `r5rs`.
-12. [ ] **Ports and I/O.** Textual and binary ports, string and bytevector ports,
+12. [x] **Ports and I/O.** Textual and binary ports, string and bytevector ports,
     `read`, `read-error?` and `file-error?`, the read and write procedure families,
     and the host's current ports, clock and process context. The standard libraries
     `(scheme file)`, `(scheme process-context)`, `(scheme read)`, `(scheme time)`

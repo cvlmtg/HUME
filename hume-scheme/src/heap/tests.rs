@@ -496,7 +496,7 @@ fn record_chain_mark_peak(length: usize) -> usize {
 fn error_object(heap: &mut Heap, message: &str, irritants: &[Value]) -> ErrorObjectHandle {
     let message = heap.alloc_string(message.to_owned());
     let irritants = lists::from_slice(heap, irritants);
-    heap.alloc_error_object(message, irritants)
+    heap.alloc_error_object(ErrorKind::Other, message, irritants)
 }
 
 #[test]

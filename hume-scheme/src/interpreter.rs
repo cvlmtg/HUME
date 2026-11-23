@@ -6,8 +6,9 @@ use std::rc::Rc;
 
 use crate::code::Arity;
 use crate::compiler::{Environment, Imports, Origin, TopLevelForm, top_level_form};
-use crate::error::Error;
+use crate::error::{Error, Halt};
 use crate::heap::{EnvironmentHandle, Heap, NativeFn, Rooted};
+use crate::host::Host;
 use crate::library::LibraryNamePart;
 use crate::reader::Reader;
 use crate::symbol::SymbolTable;
@@ -38,10 +39,25 @@ impl Interpreter {
     pub const RECURSION_HEADROOM: usize = OVERFLOW_HEADROOM;
 
     /// An interpreter whose interaction environment binds every standard
-    /// binding.
+    /// binding, with no host: its current ports are open and raise on any
+    /// input or output, and `current-second`, `current-jiffy`,
+    /// `command-line` and the environment procedures raise an error that
+    /// names the missing capability.
     pub fn new() -> Self {
+        Self::build(None)
+    }
+
+    /// An interpreter as [`Interpreter::new`] builds it, whose initial
+    /// current input port reads the input stream of `host`, whose initial
+    /// current output and error ports write through its streams, and whose
+    /// clock, command line and environment procedures answer from it.
+    pub fn with_host(host: impl Host) -> Self {
+        Self::build(Some(Box::new(host)))
+    }
+
+    fn build(host: Option<Box<dyn Host>>) -> Self {
         let (mut heap, mut symbols) = (Heap::default(), SymbolTable::default());
-        let top = TopLevel::new(&mut heap, &mut symbols);
+        let top = TopLevel::new(&mut heap, &mut symbols, host);
         Self {
             heap,
             symbols,
@@ -62,7 +78,13 @@ impl Interpreter {
     /// evaluation, and the effects of the forms before it stay. A backtrace
     /// entry the evaluation makes names `source_name`, or, for a form read
     /// from an included file, the name the include resolver returned for it.
-    pub fn eval(&mut self, source_name: &str, source: &str) -> Result<Value, Error> {
+    ///
+    /// An error ends the evaluation with [`Halt::Error`]. A call of `exit`
+    /// or `emergency-exit` ends it with [`Halt::Exit`] of its status, after
+    /// the outstanding `dynamic-wind` after thunks, which `emergency-exit`
+    /// skips, and the flush of the open output ports. The process goes on,
+    /// and the interpreter evaluates normally afterwards.
+    pub fn eval(&mut self, source_name: &str, source: &str) -> Result<Value, Halt> {
         let environment = self.top.interaction();
         self.run_forms(source_name, source, environment, Imports::Anywhere)
     }
@@ -77,8 +99,9 @@ impl Interpreter {
     /// definition of a name bound to an import is an error too, and so is
     /// importing one name with two different bindings. A program's
     /// definitions are not visible to the interaction environment or to
-    /// another program.
-    pub fn run_program(&mut self, source_name: &str, source: &str) -> Result<Value, Error> {
+    /// another program. A call of `exit` or `emergency-exit` ends it as it
+    /// ends [`Interpreter::eval`].
+    pub fn run_program(&mut self, source_name: &str, source: &str) -> Result<Value, Halt> {
         let environment = self.heap.alloc_environment(Environment::open());
         let _root = self.heap.root(Value::Environment(environment));
         let imports = Imports::Leading {
@@ -97,7 +120,7 @@ impl Interpreter {
         source: &str,
         environment: EnvironmentHandle,
         mut imports: Imports,
-    ) -> Result<Value, Error> {
+    ) -> Result<Value, Halt> {
         let source_name: Rc<str> = Rc::from(source_name);
         let mut reader = Reader::new(source);
         let mut value = Value::Unspecified;
@@ -138,8 +161,10 @@ impl Interpreter {
         Ok(value)
     }
 
-    /// Calls `procedure` with `arguments` and returns its value.
-    pub fn call(&mut self, procedure: Value, arguments: &[Value]) -> Result<Value, Error> {
+    /// Calls `procedure` with `arguments` and returns its value. An error,
+    /// or a call of `exit` or `emergency-exit`, ends it as it ends
+    /// [`Interpreter::eval`].
+    pub fn call(&mut self, procedure: Value, arguments: &[Value]) -> Result<Value, Halt> {
         self.vm.run(
             &mut self.heap,
             &mut self.symbols,

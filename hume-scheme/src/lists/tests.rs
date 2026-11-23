@@ -1,10 +1,10 @@
 use super::{Step, Walk, from_slice};
-use crate::error::Error;
+use crate::error::Halt;
 use crate::heap::Heap;
 use crate::interpreter::Interpreter;
 use crate::testing::{
     as_fixnum, as_pair, as_vector, assert_allocation_independent_of_count, assert_bound,
-    assert_values, call_growth, eval, eval_error, irritant_texts, new_pairs, written,
+    assert_values, call_growth, eval, eval_error, halt_error, irritant_texts, new_pairs, written,
 };
 use crate::value::Value;
 
@@ -396,7 +396,7 @@ fn list_walks_allocate_nothing() {
 
 /// What calling the global thunk `name` returns, and how many pairs list
 /// walks step over during the call.
-fn walk_steps(interpreter: &mut Interpreter, name: &str) -> (Result<Value, Error>, usize) {
+fn walk_steps(interpreter: &mut Interpreter, name: &str) -> (Result<Value, Halt>, usize) {
     let thunk = eval(interpreter, name);
     let before = interpreter.heap().walk_steps.get();
     let result = interpreter.call(thunk, &[]);
@@ -428,7 +428,7 @@ fn walks_step_over_no_more_pairs_than_needed() {
 
     for name in ["length-c", "memq-c"] {
         let (result, steps) = walk_steps(&mut interpreter, name);
-        let error = result.expect_err(name);
+        let error = halt_error(result, name);
         assert_eq!(error.message(), "circular list", "{name}");
         assert!(steps <= 3000, "{name}: {steps}");
     }

@@ -72,7 +72,7 @@ use super::{Activation, Frame, Site, Vm};
 use crate::compiler::{
     Environment, Imports, Origin, TopLevelForm, compile, select_declarations, top_level_form,
 };
-use crate::error::{Error, Location};
+use crate::error::{Error, Halt, Location};
 use crate::heap::{EnvironmentHandle, Heap, Rooted, Variable};
 use crate::library::{Found, ImportSet, Library, LibraryName, Loading, import_declaration};
 use crate::lists::elements;
@@ -264,7 +264,7 @@ impl Vm {
         top: &mut TopLevel,
         environment: EnvironmentHandle,
         sets: Vec<(Value, Location)>,
-    ) -> Result<Value, Error> {
+    ) -> Result<Value, Halt> {
         let frame = self.import_frame(environment, sets);
         let started = self.push_frame(frame);
         self.complete(heap, symbols, top, started)

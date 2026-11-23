@@ -1,5 +1,5 @@
 use crate::interpreter::Interpreter;
-use crate::testing::{assert_bound, assert_values, eval_error};
+use crate::testing::{assert_bound, assert_values, eval_error, serve_libraries, serve_loads};
 
 #[test]
 fn procedure_p_tells_procedures() {
@@ -70,6 +70,8 @@ fn exception_procedures_are_bound_with_their_arities() {
         "error-object?",
         "error-object-message",
         "error-object-irritants",
+        "read-error?",
+        "file-error?",
     ]);
     let mut interpreter = Interpreter::new();
     for source in [
@@ -86,8 +88,45 @@ fn exception_procedures_are_bound_with_their_arities() {
         "(error-object-message 1 2)",
         "(error-object-irritants)",
         "(error-object-irritants 1 2)",
+        "(read-error?)",
+        "(read-error? 1 2)",
+        "(file-error?)",
+        "(file-error? 1 2)",
     ] {
         let error = eval_error(&mut interpreter, source);
         assert_eq!(error.message(), "wrong number of arguments", "{source}");
     }
+}
+
+#[test]
+fn read_error_p_tells_the_errors_the_reader_reports() {
+    let mut interpreter = Interpreter::new();
+    serve_loads(&mut interpreter, &[("broken", "(1")]);
+    serve_libraries(
+        &mut interpreter,
+        &[("(broken lib)", "(define-library (broken lib)")],
+    );
+    assert_values(
+        &mut interpreter,
+        &[
+            ("(read-error? (guard (e (#t e)) (load \"broken\")))", "#t"),
+            (
+                "(read-error? (guard (e (#t e)) (eval '(include \"broken\") (interaction-environment))))",
+                "#t",
+            ),
+            (
+                "(read-error? (guard (e (#t e)) (environment '(broken lib))))",
+                "#t",
+            ),
+            (
+                "(let ((e (guard (e (#t e)) (load \"broken\")))) \
+                   (list (error-object? e) (string? (error-object-message e))))",
+                "(#t #t)",
+            ),
+            ("(read-error? (guard (e (#t e)) (error \"x\")))", "#f"),
+            ("(read-error? (guard (e (#t e)) (car 1)))", "#f"),
+            ("(read-error? 5)", "#f"),
+            ("(read-error? \"x\")", "#f"),
+        ],
+    );
 }

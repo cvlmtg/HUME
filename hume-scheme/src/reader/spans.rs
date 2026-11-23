@@ -17,6 +17,8 @@ use crate::value::Value;
 #[derive(Default)]
 pub struct SpanTable {
     spans: FxHashMap<HeapRef, Range<usize>>,
+    /// Whether [`SpanTable::record`] keeps what it is given.
+    unrecorded: bool,
     /// How many times [`SpanTable::record`] ran.
     #[cfg(test)]
     pub(super) records: usize,
@@ -26,6 +28,14 @@ pub struct SpanTable {
 }
 
 impl SpanTable {
+    /// A table that records nothing.
+    pub(super) fn unrecorded() -> Self {
+        Self {
+            unrecorded: true,
+            ..Self::default()
+        }
+    }
+
     /// The source range of the object `value` names, or `None` for an
     /// immediate and for an object the reader did not allocate.
     pub fn get(&self, value: Value) -> Option<Range<usize>> {
@@ -46,6 +56,9 @@ impl SpanTable {
 
     /// Records the source range of `object`.
     pub(super) fn record(&mut self, object: impl Into<HeapRef>, span: Range<usize>) {
+        if self.unrecorded {
+            return;
+        }
         self.spans.insert(object.into(), span);
         #[cfg(test)]
         {

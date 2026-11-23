@@ -49,7 +49,13 @@
 //! value of the innermost binding of that parameter in the dynamic
 //! environment, found by walking the bindings from the innermost, and the
 //! parameter's own value when none binds it. A parameterize frame converts
-//! its values before it links itself as the innermost bindings.
+//! its values before it links itself as the innermost bindings. A call of a
+//! port procedure that leaves its port out reads a parameter the same way:
+//! resolving the call pushes the value of the current port's parameter as
+//! the argument the call omitted, so the procedure always receives its port,
+//! whatever path made the call. `with-input-from-file` and
+//! `with-output-to-file` push their current port's parameter as a third
+//! argument the same way, for their port frame to bind.
 //!
 //! A continuation frame runs a call of `call/cc`. The escape procedure it
 //! makes names the frame by its index and by a number no later frame at
@@ -81,6 +87,12 @@
 //! so the handler or after thunk it calls has frames. A raise past those
 //! ends the run without a handler.
 //!
+//! A call of `exit` or `emergency-exit` starts an exit frame, a driver that
+//! leaves the winds a failing frame leaves, for `exit` alone, then flushes
+//! the open output ports and ends the run with the exit of the status, which
+//! is no error. No handler is called. It starts whatever the ceiling, as a
+//! failing frame does.
+//!
 //! The VM collects only at a safe point: before each instruction or round,
 //! and when a run ends with its value alone on the stack. No instruction or
 //! round keeps a value in a Rust local past its own end, so at a safe point
@@ -97,7 +109,7 @@ use crate::code::{
     Arity, CaptureSource, Clause, Clauses, CodeRef, InlineOp, Instr, Loop, Protocol, Raise,
     Receive, TwoValued,
 };
-use crate::error::{Error, Location};
+use crate::error::{Error, Halt, Location};
 use crate::heap::{
     ClosureHandle, Heap, HeapRef, NativeCode, NativeFn, NativeHandle, PromiseState, Variable,
 };
@@ -107,7 +119,7 @@ use crate::value::{Procedure, Value};
 use crate::{lists, numbers, records};
 use control::{
     CallWithValues, Capture, Control, Controlling, Forcing, Leaving, MakingParameter,
-    Parameterizing, Winding,
+    Parameterizing, PortCall, Porting, Winding,
 };
 pub(crate) use dynamic::Continuation;
 use dynamic::DynamicEnv;
@@ -260,7 +272,7 @@ struct ClosureCall {
 enum Stop {
     /// An error, which the VM raises where it occurred.
     Raise(Error),
-    /// The error that ends the run.
+    /// What ends the run.
     Fail(Failed),
 }
 
@@ -270,9 +282,11 @@ impl From<Error> for Stop {
     }
 }
 
-/// The error a run ends with, for a raise no handler took. Only
-/// [`Vm::fail`] makes one, and nothing raises it again.
-struct Failed(Error);
+/// How a run ends short of a value: the error of a raise no handler took,
+/// which only [`Vm::fail`] makes, or the exit an exit frame ends with.
+/// Nothing raises it again, and [`Vm::raise`] takes an [`Error`], so no
+/// error object is made of an exit.
+struct Failed(Halt);
 
 /// A driver frame that the ceiling leaves no room for.
 struct NoRoom;
@@ -388,7 +402,7 @@ impl Vm {
         top: &mut TopLevel,
         procedure: Value,
         arguments: &[Value],
-    ) -> Result<Value, Error> {
+    ) -> Result<Value, Halt> {
         self.stack.push(Variable::Value(procedure));
         self.stack
             .extend(arguments.iter().copied().map(Variable::Value));
@@ -405,7 +419,7 @@ impl Vm {
         symbols: &mut SymbolTable,
         top: &mut TopLevel,
         started: Result<(), Error>,
-    ) -> Result<Value, Error> {
+    ) -> Result<Value, Halt> {
         #[cfg(test)]
         {
             self.runs += 1;
@@ -421,12 +435,12 @@ impl Vm {
                 self.safe_point(heap);
                 Ok(pop(&mut self.stack).get(heap))
             }
-            Err(Failed(error)) => {
+            Err(Failed(halt)) => {
                 self.stack.clear();
                 self.frames.clear();
                 self.environment = DynamicEnv::default();
                 self.leaving = None;
-                Err(error)
+                Err(halt)
             }
         };
         self.lifted = None;
@@ -505,7 +519,9 @@ impl Vm {
     /// were active when the raise found no handler.
     fn failed(&self, heap: &Heap, object: Value, active: usize) -> Failed {
         let backtrace = self.backtrace(active);
-        Failed(crate::control::uncaught(heap, object).traced(backtrace))
+        Failed(Halt::Error(
+            crate::control::uncaught(heap, object).traced(backtrace),
+        ))
     }
 
     /// Runs the running frame's next instruction, or its next round.
@@ -967,6 +983,16 @@ impl Vm {
                             Protocol::Eval => Callee::Evaluation(Job::Eval),
                             Protocol::Environment => Callee::Evaluation(Job::Environment { at: 0 }),
                             Protocol::Load => Callee::Evaluation(Job::Load),
+                            Protocol::CallWithPort => {
+                                Callee::Control(Control::Port(PortCall::Given, Porting::Call))
+                            }
+                            Protocol::CallWithFile(direction) => Callee::Control(Control::Port(
+                                PortCall::Opened(direction),
+                                Porting::Call,
+                            )),
+                            Protocol::Exit(exit) => {
+                                Callee::Control(Control::Exit(exit, Leaving::Start))
+                            }
                             Protocol::Force => {
                                 let argument = self.stack[self.operator_at(argc) + 1].get(heap);
                                 match argument {
@@ -982,6 +1008,31 @@ impl Vm {
                                 }
                             }
                         },
+                        NativeCode::Defaulting {
+                            parameter,
+                            function,
+                            at,
+                            ..
+                        } => {
+                            if argc == *at {
+                                let port = self.read_parameter(heap, *parameter);
+                                self.stack.push(Variable::Value(port));
+                                argc += 1;
+                            }
+                            Callee::Native(Function::Builtin(*function))
+                        }
+                        NativeCode::Binding {
+                            parameter,
+                            direction,
+                            ..
+                        } => {
+                            self.stack.push(Variable::Value(Value::Native(*parameter)));
+                            argc += 1;
+                            Callee::Control(Control::Port(
+                                PortCall::Bound(*direction),
+                                Porting::Call,
+                            ))
+                        }
                         NativeCode::Parameter { .. } => {
                             Callee::Values(Delivering::Parameter(native))
                         }
@@ -1104,7 +1155,8 @@ impl Vm {
     /// this one lifts it, so a raise in the last frames under the limit
     /// reaches its handler with its own object and an escape there calls
     /// its afters. Starts nothing when they would pass the ceiling, except
-    /// a failing frame, which starts all the same since the run must end.
+    /// a failing frame or an exit frame, which start all the same since the
+    /// run must end.
     /// A driver that leaves winds becomes the innermost in `leaving`.
     fn start_driver(&mut self, frame: Frame, start: Start) -> Result<(), NoRoom> {
         let Activation::Control(Controlling { control, .. }) = &frame.activation else {
@@ -1122,7 +1174,9 @@ impl Vm {
                 "under the limit, the headroom has room for a driver"
             );
             self.lifted = Some(index);
-        } else if needed > self.ceiling() && !matches!(control, Control::Failing(_)) {
+        } else if needed > self.ceiling()
+            && !matches!(control, Control::Failing(_) | Control::Exit(..))
+        {
             return Err(NoRoom);
         }
         match start {

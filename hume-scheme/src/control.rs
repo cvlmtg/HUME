@@ -10,17 +10,17 @@
 
 use crate::builtin::Builtin;
 use crate::code::{Arity, Protocol};
-use crate::error::Error;
+use crate::error::{Error, ErrorKind};
 use crate::heap::{ErrorObjectHandle, Heap, PromiseState, StringHandle};
 use crate::lists::{self, Step, Walk};
 use crate::symbol::SymbolTable;
 use crate::value::Value;
 
-/// A new error object whose message is a new string of `error`'s message
-/// and whose irritants are a new list of its irritants.
+/// A new error object of `error`'s kind whose message is a new string of
+/// its message and whose irritants are a new list of its irritants.
 pub(crate) fn error_object(heap: &mut Heap, error: &Error) -> Value {
     let message = heap.alloc_string(error.message().to_owned());
-    new_error_object(heap, message, error.irritants())
+    new_error_object(heap, error.kind(), message, error.irritants())
 }
 
 /// The error object a call of `error` with `arguments` raises. §6.11:
@@ -33,21 +33,31 @@ pub(crate) fn error(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error
     let Value::String(message) = message else {
         return Err(Error::not_a_string(message));
     };
-    Ok(new_error_object(heap, message, &arguments[1..]))
+    Ok(new_error_object(
+        heap,
+        ErrorKind::Other,
+        message,
+        &arguments[1..],
+    ))
 }
 
-/// A new error object of `message` whose irritants are a new list of
-/// `irritants`.
-fn new_error_object(heap: &mut Heap, message: StringHandle, irritants: &[Value]) -> Value {
+/// A new error object of `kind` and `message` whose irritants are a new
+/// list of `irritants`.
+fn new_error_object(
+    heap: &mut Heap,
+    kind: ErrorKind,
+    message: StringHandle,
+    irritants: &[Value],
+) -> Value {
     let irritants = lists::from_slice(heap, irritants);
-    Value::ErrorObject(heap.alloc_error_object(message, irritants))
+    Value::ErrorObject(heap.alloc_error_object(kind, message, irritants))
 }
 
 /// The error a run ends with when no handler took the raise of `object`:
-/// an error object's message and irritants, or `uncaught exception` about
-/// any other object. The irritants are the elements of the error object's
-/// list up to its end, or up to where it stops being a list or turns
-/// circular, since a program can change that list.
+/// an error object's kind, message and irritants, or `uncaught exception`
+/// about any other object. The irritants are the elements of the error
+/// object's list up to its end, or up to where it stops being a list or
+/// turns circular, since a program can change that list.
 pub(crate) fn uncaught(heap: &Heap, object: Value) -> Error {
     let Value::ErrorObject(error_object) = object else {
         return Error::uncaught(object);
@@ -58,7 +68,7 @@ pub(crate) fn uncaught(heap: &Heap, object: Value) -> Error {
     while let Step::Pair(pair) = walk.next(heap) {
         irritants.push(heap.car(pair));
     }
-    Error::new(heap.string(slot.message).to_str(), irritants)
+    Error::new(heap.string(slot.message).to_str(), irritants).of_kind(slot.kind)
 }
 
 fn is_procedure(_: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
@@ -67,6 +77,27 @@ fn is_procedure(_: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Resul
 
 fn is_error_object(_: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
     Ok(Value::Bool(matches!(arguments[0], Value::ErrorObject(_))))
+}
+
+/// Whether `value` is an error object of `kind`.
+fn is_kind(value: Value, heap: &Heap, kind: ErrorKind) -> bool {
+    matches!(value, Value::ErrorObject(error_object) if heap.error_object(error_object).kind == kind)
+}
+
+fn is_read_error(
+    heap: &mut Heap,
+    _: &mut SymbolTable,
+    arguments: &[Value],
+) -> Result<Value, Error> {
+    Ok(Value::Bool(is_kind(arguments[0], heap, ErrorKind::Read)))
+}
+
+fn is_file_error(
+    heap: &mut Heap,
+    _: &mut SymbolTable,
+    arguments: &[Value],
+) -> Result<Value, Error> {
+    Ok(Value::Bool(is_kind(arguments[0], heap, ErrorKind::File)))
 }
 
 /// The error object `value` names, or `not an error object`.
@@ -154,6 +185,8 @@ pub(crate) const PROCEDURES: &[Builtin] = &[
         Arity::Exactly(1),
         error_object_irritants,
     ),
+    Builtin::native("read-error?", Arity::Exactly(1), is_read_error),
+    Builtin::native("file-error?", Arity::Exactly(1), is_file_error),
     Builtin::native("promise?", Arity::Exactly(1), is_promise),
     Builtin::native("make-promise", Arity::Exactly(1), make_promise),
     Builtin::protocol("force", Arity::Exactly(1), Protocol::Force),

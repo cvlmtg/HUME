@@ -255,6 +255,7 @@ fn leaf_text(heap: &Heap, symbols: &SymbolTable, leaf: Leaf, style: Style, out: 
         }
         Leaf::Promise => out.push_str("#<promise>"),
         Leaf::Environment => out.push_str("#<environment>"),
+        Leaf::Port => out.push_str("#<port>"),
     }
 }
 

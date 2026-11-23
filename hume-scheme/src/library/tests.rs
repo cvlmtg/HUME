@@ -3,51 +3,6 @@ use std::collections::BTreeSet;
 use super::*;
 use crate::testing::{library, read_sole, top_level};
 
-/// The names of `(scheme base)` that are port, input and output procedures,
-/// which this crate does not provide.
-const PORTS: &[&str] = &[
-    "binary-port?",
-    "call-with-port",
-    "char-ready?",
-    "close-input-port",
-    "close-output-port",
-    "close-port",
-    "current-error-port",
-    "current-input-port",
-    "current-output-port",
-    "eof-object",
-    "eof-object?",
-    "file-error?",
-    "flush-output-port",
-    "get-output-bytevector",
-    "get-output-string",
-    "input-port-open?",
-    "input-port?",
-    "newline",
-    "open-input-bytevector",
-    "open-input-string",
-    "open-output-bytevector",
-    "open-output-string",
-    "output-port-open?",
-    "output-port?",
-    "peek-char",
-    "peek-u8",
-    "port?",
-    "read-bytevector",
-    "read-bytevector!",
-    "read-char",
-    "read-error?",
-    "read-line",
-    "read-string",
-    "read-u8",
-    "textual-port?",
-    "u8-ready?",
-    "write-bytevector",
-    "write-char",
-    "write-string",
-    "write-u8",
-];
-
 /// The exports of `(scheme base)`, as R7RS Appendix A lists them, with the
 /// `_` the text of the report drops.
 const BASE: &[&str] = &[
@@ -346,6 +301,34 @@ const EVAL: &[&str] = &["environment", "eval"];
 const REPL: &[&str] = &["interaction-environment"];
 /// The exports of `(scheme load)`, as R7RS Appendix A lists them.
 const LOAD: &[&str] = &["load"];
+/// The exports of `(scheme file)`, as R7RS Appendix A lists them.
+const FILE: &[&str] = &[
+    "call-with-input-file",
+    "call-with-output-file",
+    "delete-file",
+    "file-exists?",
+    "open-binary-input-file",
+    "open-binary-output-file",
+    "open-input-file",
+    "open-output-file",
+    "with-input-from-file",
+    "with-output-to-file",
+];
+/// The exports of `(scheme process-context)`, as R7RS Appendix A lists
+/// them.
+const PROCESS_CONTEXT: &[&str] = &[
+    "command-line",
+    "emergency-exit",
+    "exit",
+    "get-environment-variable",
+    "get-environment-variables",
+];
+/// The exports of `(scheme read)`, as R7RS Appendix A lists them.
+const READ: &[&str] = &["read"];
+/// The exports of `(scheme time)`, as R7RS Appendix A lists them.
+const TIME: &[&str] = &["current-jiffy", "current-second", "jiffies-per-second"];
+/// The exports of `(scheme write)`, as R7RS Appendix A lists them.
+const WRITE: &[&str] = &["display", "write", "write-shared", "write-simple"];
 /// The identifiers of `(scheme r5rs)`, as R7RS Appendix A lists them.
 const R5RS: &[&str] = &[
     "*",
@@ -576,31 +559,6 @@ const R5RS_COMPLEX: &[&str] = &[
     "make-rectangular",
     "real-part",
 ];
-/// The names of `(scheme r5rs)` that are port and I/O procedures, which
-/// this crate does not provide.
-const R5RS_PORTS: &[&str] = &[
-    "call-with-input-file",
-    "call-with-output-file",
-    "char-ready?",
-    "close-input-port",
-    "close-output-port",
-    "current-input-port",
-    "current-output-port",
-    "display",
-    "eof-object?",
-    "input-port?",
-    "newline",
-    "open-input-file",
-    "open-output-file",
-    "output-port?",
-    "peek-char",
-    "read",
-    "read-char",
-    "with-input-from-file",
-    "with-output-to-file",
-    "write",
-    "write-char",
-];
 /// The R5RS syntactic keywords the Appendix A list of `(scheme r5rs)`
 /// omits.
 const R5RS_KEYWORDS: &[&str] = &[
@@ -623,22 +581,26 @@ fn exported(library: &Library, symbols: &SymbolTable) -> BTreeSet<String> {
 
 #[test]
 fn standard_libraries_export_the_report_lists() {
-    assert_eq!(PORTS.len(), 40);
-    assert_eq!(R5RS_PORTS.len(), 21);
+    assert_eq!(BASE.len(), 238);
     assert_eq!(R5RS.len(), 217);
     let (mut heap, mut symbols, mut top) = top_level();
     let nothing: &[&str] = &[];
     for (name, listed, left_out, added) in [
-        ("base", BASE, &[PORTS][..], nothing),
+        ("base", BASE, &[][..], nothing),
         ("case-lambda", CASE_LAMBDA, &[][..], nothing),
         ("char", CHAR, &[][..], nothing),
         ("cxr", CXR, &[][..], nothing),
         ("eval", EVAL, &[][..], nothing),
+        ("file", FILE, &[][..], nothing),
         ("inexact", INEXACT, &[][..], nothing),
         ("lazy", LAZY, &[][..], nothing),
         ("load", LOAD, &[][..], nothing),
+        ("process-context", PROCESS_CONTEXT, &[][..], nothing),
+        ("read", READ, &[][..], nothing),
         ("repl", REPL, &[][..], nothing),
-        ("r5rs", R5RS, &[R5RS_COMPLEX, R5RS_PORTS][..], R5RS_KEYWORDS),
+        ("time", TIME, &[][..], nothing),
+        ("write", WRITE, &[][..], nothing),
+        ("r5rs", R5RS, &[R5RS_COMPLEX][..], R5RS_KEYWORDS),
     ] {
         let expected: BTreeSet<String> = listed
             .iter()
@@ -666,11 +628,16 @@ fn standard_libraries_export_the_report_lists() {
             "char",
             "cxr",
             "eval",
+            "file",
             "inexact",
             "lazy",
             "load",
+            "process-context",
             "r5rs",
-            "repl"
+            "read",
+            "repl",
+            "time",
+            "write"
         ])
     );
 }

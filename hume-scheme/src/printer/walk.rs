@@ -55,6 +55,7 @@ pub(super) enum Leaf {
     ErrorObject(ErrorObjectHandle),
     Promise,
     Environment,
+    Port,
 }
 
 impl Datum {
@@ -79,6 +80,7 @@ impl Datum {
             Value::ErrorObject(error_object) => Self::Leaf(Leaf::ErrorObject(error_object)),
             Value::Promise(_) => Self::Leaf(Leaf::Promise),
             Value::Environment(_) => Self::Leaf(Leaf::Environment),
+            Value::Port(_) => Self::Leaf(Leaf::Port),
         }
     }
 }

@@ -20,9 +20,51 @@ use crate::value::Value;
 /// printing an irritant needs the heap it lives in.
 #[derive(Debug)]
 pub struct Error {
+    kind: ErrorKind,
     message: String,
     irritants: Vec<Value>,
     backtrace: Vec<Location>,
+}
+
+/// What made an error, which an error object keeps so `read-error?` and
+/// `file-error?` can tell it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ErrorKind {
+    Other,
+    /// The reader reported it.
+    Read,
+    /// A file could not be opened or deleted.
+    File,
+}
+
+/// How a run of [`Interpreter::eval`](crate::Interpreter::eval),
+/// [`Interpreter::run_program`](crate::Interpreter::run_program) or
+/// [`Interpreter::call`](crate::Interpreter::call) ended without a value.
+#[derive(Debug)]
+pub enum Halt {
+    /// A call of `exit` or `emergency-exit` ended it with this status.
+    Exit(ExitStatus),
+    /// An error stopped it.
+    Error(Error),
+}
+
+impl From<Error> for Halt {
+    fn from(error: Error) -> Self {
+        Self::Error(error)
+    }
+}
+
+/// How the program that called `exit` or `emergency-exit` asked its
+/// embedder to end the process. The crate never ends the process itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExitStatus {
+    /// The call had no argument or `#t`.
+    Success,
+    /// The argument was `#f`, or an object that is neither a boolean nor an
+    /// exact integer.
+    Failure,
+    /// The argument was an exact integer.
+    Code(i64),
 }
 
 /// One entry of a backtrace: the source name an evaluation was given, and
@@ -64,10 +106,21 @@ impl Error {
     /// leaves it.
     pub fn new(message: impl Into<String>, irritants: impl Into<Vec<Value>>) -> Self {
         Self {
+            kind: ErrorKind::Other,
             message: message.into(),
             irritants: irritants.into(),
             backtrace: Vec::new(),
         }
+    }
+
+    /// This error, made by `kind`.
+    pub(crate) fn of_kind(mut self, kind: ErrorKind) -> Self {
+        self.kind = kind;
+        self
+    }
+
+    pub(crate) fn kind(&self) -> ErrorKind {
+        self.kind
     }
 
     pub fn message(&self) -> &str {
@@ -99,12 +152,19 @@ impl Error {
         &self.backtrace
     }
 
+    /// `error` as the reader reports it, with no backtrace yet: the error of
+    /// a read that a procedure raises.
+    pub(crate) fn read_error(error: ReadError) -> Self {
+        Self::new(error.kind.to_string(), []).of_kind(ErrorKind::Read)
+    }
+
     /// `error` read from the source named `source`, located at its offset.
     pub(crate) fn read(error: ReadError, source: &Rc<str>) -> Self {
-        Self::new(error.kind.to_string(), []).traced(vec![Location {
+        let location = Location {
             source: Rc::clone(source),
             span: Some(error.offset..error.offset),
-        }])
+        };
+        Self::read_error(error).traced(vec![location])
     }
 
     /// `form`, at `location`, is not a well-formed use of `keyword`.
@@ -341,9 +401,45 @@ impl Error {
         Self::new("not a byte", [value])
     }
 
-    /// The bytes of `bytevector` that were to be decoded are no UTF-8.
-    pub(crate) fn invalid_utf8(bytevector: Value) -> Self {
-        Self::new("invalid UTF-8", [bytevector])
+    /// The bytes of `value` that were to be decoded are no UTF-8: a
+    /// bytevector, or a port whose stream delivered them.
+    pub(crate) fn invalid_utf8(value: Value) -> Self {
+        Self::new("invalid UTF-8", [value])
+    }
+
+    /// `value` was given where `what` is due: a port, or a port of one
+    /// direction, content and kind.
+    pub(crate) fn not_port(what: &'static str, value: Value) -> Self {
+        Self::new(format!("not {what}"), [value])
+    }
+
+    /// `port` is closed, and the call needs it open.
+    pub(crate) fn port_closed(port: Value) -> Self {
+        Self::new("port closed", [port])
+    }
+
+    /// The interpreter has no host `capability` to answer a call that needs
+    /// one: a stream, the clock, the command line or the environment.
+    pub(crate) fn no_host(capability: &'static str) -> Self {
+        Self::new(format!("no host {capability}"), [])
+    }
+
+    /// The stream behind `port` failed with `reason`, a string of the I/O
+    /// error's text.
+    pub(crate) fn stream_failed(port: Value, reason: Value) -> Self {
+        Self::new("stream failed", [port, reason])
+    }
+
+    /// The file `filename` could not be opened, for `reason`, a string of the
+    /// I/O error's text.
+    pub(crate) fn open_failed(filename: Value, reason: Value) -> Self {
+        Self::new("cannot open file", [filename, reason]).of_kind(ErrorKind::File)
+    }
+
+    /// The file `filename` could not be deleted, for `reason`, as
+    /// [`Error::open_failed`].
+    pub(crate) fn delete_failed(filename: Value, reason: Value) -> Self {
+        Self::new("cannot delete file", [filename, reason]).of_kind(ErrorKind::File)
     }
 
     /// The storage a procedure asked for cannot be had. `size` is the

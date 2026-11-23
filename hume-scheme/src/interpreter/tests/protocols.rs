@@ -1,8 +1,8 @@
 use super::*;
 use crate::heap::{Census, Count};
 use crate::testing::{
-    assert_allocation_independent_of_count, assert_bound, call_growth, new_objects, new_pairs,
-    string_text, wide_string_source,
+    assert_allocation_independent_of_count, assert_bound, call_growth, halt_error, new_objects,
+    new_pairs, string_text, wide_string_source,
 };
 
 #[test]
@@ -275,9 +275,7 @@ fn a_tail_called_loop_keeps_its_call_site() {
     );
 
     let [firsts, list] = ["firsts", "(list 5)"].map(|source| eval(&mut interpreter, source));
-    let error = interpreter
-        .call(firsts, &[list])
-        .expect_err("car raises on 5");
+    let error = halt_error(interpreter.call(firsts, &[list]), "car raises on 5");
     assert_eq!(error.backtrace(), [map_call]);
 
     let define = "(define (firsts l) (map (lambda (x) (car x)) l))";

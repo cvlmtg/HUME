@@ -1,6 +1,8 @@
 use super::*;
 use crate::heap::Census;
-use crate::testing::{assert_allocation_independent_of_count, assert_raises, call_growth};
+use crate::testing::{
+    assert_allocation_independent_of_count, assert_raises, call_growth, halt_error,
+};
 
 #[test]
 fn values_and_call_with_values_follow_section_6_10() {
@@ -75,9 +77,10 @@ fn a_single_value_continuation_rejects_other_counts() {
         assert_usable(&mut interpreter);
     }
     let procedure = eval(&mut interpreter, "(lambda () (values 1 2))");
-    let error = interpreter
-        .call(procedure, &[])
-        .expect_err("the call delivers two values");
+    let error = halt_error(
+        interpreter.call(procedure, &[]),
+        "the call delivers two values",
+    );
     assert_eq!(error.message(), "wrong number of values");
     assert_eq!(irritant_texts(&interpreter, &error), ["2"]);
     assert_usable(&mut interpreter);

@@ -23,11 +23,13 @@ mod features;
 mod flonum;
 mod globals;
 mod heap;
+mod host;
 mod interpreter;
 mod library;
 mod lists;
 mod numbers;
 mod owner;
+mod ports;
 mod printer;
 mod reader;
 mod records;
@@ -44,12 +46,13 @@ mod vectors;
 mod vm;
 
 pub use code::Arity;
-pub use error::{Error, Location};
+pub use error::{Error, ExitStatus, Halt, Location};
 pub use heap::{
     BytevectorHandle, ClosureHandle, EnvironmentHandle, ErrorObjectHandle, Heap, IndexOutOfRange,
-    NativeFn, NativeHandle, PairHandle, PromiseHandle, RecordHandle, RecordTypeHandle, Rooted,
-    StringChars, StringHandle, StringText, VectorHandle,
+    NativeFn, NativeHandle, PairHandle, PortHandle, PromiseHandle, RecordHandle, RecordTypeHandle,
+    Rooted, StringChars, StringHandle, StringText, VectorHandle,
 };
+pub use host::Host;
 pub use interpreter::Interpreter;
 pub use library::LibraryNamePart;
 pub use printer::{PrintMode, print};

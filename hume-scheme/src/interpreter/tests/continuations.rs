@@ -1,5 +1,7 @@
 use super::*;
-use crate::testing::{assert_bound, assert_inactive, assert_raises, recursion_at_depth};
+use crate::testing::{
+    assert_bound, assert_inactive, assert_raises, halt_error, recursion_at_depth,
+};
 
 #[test]
 fn continuation_procedures_are_bound_with_their_arities() {
@@ -80,9 +82,10 @@ fn an_escape_procedure_dies_with_its_call_cc() {
     }
 
     let saved = eval(&mut interpreter, "saved");
-    let error = interpreter
-        .call(saved, &[Value::Fixnum(4)])
-        .expect_err("the escape procedure is inactive");
+    let error = halt_error(
+        interpreter.call(saved, &[Value::Fixnum(4)]),
+        "the escape procedure is inactive",
+    );
     assert_inactive(&mut interpreter, &error, "a call");
 
     eval(&mut interpreter, "(call/cc (lambda (k) (set! saved k)))");

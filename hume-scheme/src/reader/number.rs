@@ -422,7 +422,7 @@ fn length(count: usize) -> i64 {
 }
 
 /// The leading ASCII digits of `text` and the text after them.
-pub(super) fn split_digits(text: &str) -> (&str, &str) {
+fn split_digits(text: &str) -> (&str, &str) {
     let end = text
         .bytes()
         .position(|byte| !byte.is_ascii_digit())

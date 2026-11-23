@@ -7,8 +7,8 @@ use crate::features::FEATURES;
 use crate::heap::EnvironmentHandle;
 use crate::library::LibraryNamePart;
 use crate::testing::{
-    SOURCE_NAME, assert_error, assert_raises, assert_values_of, compile_source_in,
-    recursion_at_depth, serve_libraries, serve_loads, span_of,
+    SOURCE_NAME, TestHost, assert_error, assert_raises, assert_values_of, compile_source_in,
+    halt_error, recursion_at_depth, serve_libraries, serve_loads, span_of,
 };
 
 const LIST: &str = "'(1 2 3 4)";
@@ -207,15 +207,7 @@ fn malformed_import_sets_are_refused() {
 #[test]
 fn unknown_libraries_are_refused() {
     let mut interpreter = Interpreter::new();
-    for name in [
-        "(scheme complex)",
-        "(scheme file)",
-        "(scheme process-context)",
-        "(scheme read)",
-        "(scheme time)",
-        "(scheme write)",
-        "(no such)",
-    ] {
+    for name in ["(scheme complex)", "(no such)"] {
         assert_raises_at(
             &mut interpreter,
             &format!("(import (scheme base) {name})"),
@@ -361,7 +353,8 @@ fn cond_expand_sees_the_standard_libraries() {
         &mut interpreter,
         &[
             ("(cond-expand ((library (scheme base)) 1) (else 2))", "1"),
-            ("(cond-expand ((library (scheme write)) 1) (else 2))", "2"),
+            ("(cond-expand ((library (scheme write)) 1) (else 2))", "1"),
+            ("(cond-expand ((library (scheme complex)) 1) (else 2))", "2"),
             ("(cond-expand ((library (no such)) 1) (else 2))", "2"),
         ],
     );
@@ -376,9 +369,7 @@ fn run(interpreter: &mut Interpreter, source: &str) -> Value {
 
 /// The error the program `source` raises.
 fn program_error(interpreter: &mut Interpreter, source: &str) -> Error {
-    interpreter
-        .run_program(SOURCE_NAME, source)
-        .expect_err(&format!("{source:?} runs"))
+    halt_error(interpreter.run_program(SOURCE_NAME, source), source)
 }
 
 /// Asserts that the program `source` raises `message` about the values whose
@@ -690,12 +681,11 @@ const EXAMPLE_GRID: &str = "(define-library (example grid)
             ((= k (cols grid)))
           (proc j k (ref grid j k)))))))";
 
-/// `(example life)` as R7RS §5.6.2 writes it, importing `(test out)` in
-/// place of `(scheme write)`.
+/// `(example life)` as R7RS §5.6.2 writes it.
 const EXAMPLE_LIFE: &str = r#"(define-library (example life)
   (export life)
   (import (except (scheme base) set!)
-          (test out)
+          (scheme write)
           (example grid))
   (begin
     (define (life-count grid i j)
@@ -733,25 +723,15 @@ const EXAMPLE_LIFE: &str = r#"(define-library (example life)
              (set! grid1 j k a))))
         (life-print grid1)))))"#;
 
-/// A `display` and a `newline` that keep what they are given in the list
-/// `written`, newest first.
-const TEST_OUT: &str = r#"(define-library (test out)
-  (export display newline written)
-  (import (scheme base))
-  (begin
-    (define written '())
-    (define (display object) (set! written (cons object written)))
-    (define (newline) (set! written (cons "\n" written)))))"#;
-
 #[test]
 fn the_report_example_runs() {
-    let mut interpreter = Interpreter::new();
+    let host = TestHost::default();
+    let mut interpreter = Interpreter::with_host(host.clone());
     serve_libraries(
         &mut interpreter,
         &[
             ("(example grid)", EXAMPLE_GRID),
             ("(example life)", EXAMPLE_LIFE),
-            ("(test out)", TEST_OUT),
         ],
     );
     let cells = run(
@@ -784,6 +764,50 @@ fn the_report_example_runs() {
         written(&interpreter, cells),
         "((2 2) (3 3) (4 1) (4 2) (4 3))"
     );
+    // Conway's rule on the start `(1 1) (2 2) (3 0) (3 1) (3 2)`, one cell
+    // list per generation, as (row column).
+    let generations: [&[(usize, usize)]; 4] = [
+        &[(2, 0), (2, 2), (3, 1), (3, 2), (4, 1)],
+        &[(2, 2), (3, 0), (3, 2), (4, 1), (4, 2)],
+        &[(2, 1), (3, 2), (3, 3), (4, 1), (4, 2)],
+        &[(2, 2), (3, 3), (4, 1), (4, 2), (4, 3)],
+    ];
+    let expected: String = generations
+        .iter()
+        .map(|live| {
+            let rows: String = (0..24)
+                .map(|row| {
+                    let line: String = (0..24)
+                        .map(|column| {
+                            if live.contains(&(row, column)) {
+                                '*'
+                            } else {
+                                ' '
+                            }
+                        })
+                        .collect();
+                    format!("{line}\n")
+                })
+                .collect();
+            format!("\x1B[1H\x1B[J{rows}")
+        })
+        .collect();
+    assert_eq!(host.output.text(), expected);
+}
+
+#[test]
+fn display_is_bound_by_scheme_write_only() {
+    let host = TestHost::default();
+    let mut interpreter = Interpreter::with_host(host.clone());
+    run(&mut interpreter, "(import (scheme write)) (display \"x\")");
+    assert_eq!(host.output.text(), "x");
+    assert_program_raises(
+        &mut interpreter,
+        "(import (scheme base)) (display \"x\")",
+        "unbound variable",
+        &["display"],
+    );
+    assert_eq!(host.output.text(), "x");
 }
 
 #[test]
@@ -1148,7 +1172,6 @@ fn unknown_and_mismatched_sources_are_refused() {
                 "(scheme complex)",
                 "(define-library (scheme complex) (export))",
             ),
-            ("(scheme write)", "(define-library (scheme write) (export))"),
             ("(two)", "(define-library (two) (export)) (define x 1)"),
             ("(other)", "(define-library (another) (export))"),
         ],
@@ -1160,7 +1183,7 @@ fn unknown_and_mismatched_sources_are_refused() {
         &["(L)", "\"no library (L)\""],
     );
     calls.borrow_mut().clear();
-    for name in ["(scheme foo)", "(scheme complex)", "(scheme write)"] {
+    for name in ["(scheme foo)", "(scheme complex)"] {
         assert_raises(
             &mut interpreter,
             &format!("(import {name})"),

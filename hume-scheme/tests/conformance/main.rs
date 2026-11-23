@@ -4,10 +4,12 @@
 //! A section file is read form by form. Each form is evaluated on its own,
 //! through an interpreter that has `test`, `test-begin` and `test-end` as
 //! natives and `test-values` and `test-error` as macros. `test` compares its
-//! last two arguments and notes a mismatch, `test-values` is `test` on the
-//! lists of the values of its two expressions, and `test-error` notes a
-//! mismatch when its expression returns instead of raising; a form that
-//! raises an error is a failure too. A form listed in [`SKIPS`] is not
+//! last two arguments and notes a mismatch, `test-assert` notes a mismatch
+//! when its last argument is `#f`, `test-values` is `test` on the lists of
+//! the values of its two expressions, and `test-error` notes a mismatch when
+//! its expression returns instead of raising; a form that raises an error is
+//! a failure too. The interpreter runs over a [`RunnerHost`] with a fixed
+//! clock, command line and environment. A form listed in [`SKIPS`] is not
 //! evaluated, and an entry that matches no form fails the run. A form the
 //! reader rejects cannot be named by its datum, so [`UNREADABLE`] names it
 //! by its source text, which the run cuts out before reading.
@@ -15,9 +17,13 @@
 mod skips;
 
 use std::cell::RefCell;
+use std::io::{self, Read, Write};
 use std::rc::Rc;
+use std::time::Duration;
 
-use hume_scheme::{Arity, Heap, Interpreter, PrintMode, Reader, SymbolTable, Value, print};
+use hume_scheme::{
+    Arity, Halt, Heap, Host, Interpreter, PrintMode, Reader, SymbolTable, Value, print,
+};
 use skips::{SKIPS, Skip, UNREADABLE, Unreadable};
 
 /// The two sides of a `test` whose values differ, as `write` prints them.
@@ -105,12 +111,48 @@ fn written(heap: &Heap, symbols: &SymbolTable, value: Value) -> String {
     text
 }
 
+/// The host of the runner's interpreter: a fixed clock, a one-element
+/// command line, an environment holding `PATH`, an empty input and an output
+/// that discards what it receives.
+struct RunnerHost;
+
+impl Host for RunnerHost {
+    fn output(&mut self) -> Box<dyn Write> {
+        Box::new(io::sink())
+    }
+
+    fn error(&mut self) -> Box<dyn Write> {
+        Box::new(io::sink())
+    }
+
+    fn input(&mut self) -> Box<dyn Read> {
+        Box::new(io::empty())
+    }
+
+    fn current_second(&self) -> f64 {
+        1_700_000_000.5
+    }
+
+    fn current_jiffy(&self) -> Duration {
+        Duration::from_nanos(1_700_000_000_500_000_000)
+    }
+
+    fn command_line(&self) -> Vec<String> {
+        vec!["scheme".to_owned()]
+    }
+
+    fn environment_variables(&self) -> Vec<(String, String)> {
+        vec![("PATH".to_owned(), "/usr/local/bin:/usr/bin".to_owned())]
+    }
+}
+
 /// Defines `test` (`(test expected actual)` or `(test name expected
-/// actual)`), `test-begin`, `test-end`, `test-values` and `test-error`.
+/// actual)`), `test-assert` (`(test-assert value)` or `(test-assert name
+/// value)`), `test-begin`, `test-end`, `test-values` and `test-error`.
 /// Each mismatch `test` finds goes into `mismatches` as text, since a value
 /// kept across a later evaluation could be freed by it.
 fn define_test_forms(interpreter: &mut Interpreter, mismatches: &Rc<RefCell<Vec<Mismatch>>>) {
-    let mismatches = Rc::clone(mismatches);
+    let noted = Rc::clone(mismatches);
     interpreter.define_native(
         "test",
         Arity::Between { min: 2, max: 3 },
@@ -119,9 +161,26 @@ fn define_test_forms(interpreter: &mut Interpreter, mismatches: &Rc<RefCell<Vec<
                 unreachable!("the arity admits two or three arguments");
             };
             if !test_equal(heap, *expected, *actual) {
-                mismatches.borrow_mut().push(Mismatch {
+                noted.borrow_mut().push(Mismatch {
                     expected: written(heap, symbols, *expected),
                     actual: written(heap, symbols, *actual),
+                });
+            }
+            Ok(Value::Unspecified)
+        },
+    );
+    let noted = Rc::clone(mismatches);
+    interpreter.define_native(
+        "test-assert",
+        Arity::Between { min: 1, max: 2 },
+        move |heap, symbols, arguments| {
+            let [.., value] = arguments else {
+                unreachable!("the arity admits one or two arguments");
+            };
+            if matches!(value, Value::Bool(false)) {
+                noted.borrow_mut().push(Mismatch {
+                    expected: "a true value".to_owned(),
+                    actual: written(heap, symbols, *value),
                 });
             }
             Ok(Value::Unspecified)
@@ -182,7 +241,7 @@ fn section_failures(
     }
     let source = source.as_str();
     let mismatches = Rc::new(RefCell::new(Vec::new()));
-    let mut interpreter = Interpreter::new();
+    let mut interpreter = Interpreter::with_host(RunnerHost);
     define_test_forms(&mut interpreter, &mismatches);
 
     let mut heap = Heap::default();
@@ -212,19 +271,23 @@ fn section_failures(
             continue;
         }
 
-        if let Err(error) = interpreter.eval(&file, text) {
-            let heap = interpreter.heap();
-            let symbols = interpreter.symbols();
-            let irritants: Vec<String> = error
-                .irritants()
-                .iter()
-                .map(|irritant| written(heap, symbols, *irritant))
-                .collect();
-            failures.push(format!(
-                "{text}\n  error: {} {}",
-                error.message(),
-                irritants.join(" ")
-            ));
+        match interpreter.eval(&file, text) {
+            Ok(_) => {}
+            Err(Halt::Exit(status)) => failures.push(format!("{text}\n  exit: {status:?}")),
+            Err(Halt::Error(error)) => {
+                let heap = interpreter.heap();
+                let symbols = interpreter.symbols();
+                let irritants: Vec<String> = error
+                    .irritants()
+                    .iter()
+                    .map(|irritant| written(heap, symbols, *irritant))
+                    .collect();
+                failures.push(format!(
+                    "{text}\n  error: {} {}",
+                    error.message(),
+                    irritants.join(" ")
+                ));
+            }
         }
         failures.extend(mismatches.borrow_mut().drain(..).map(|mismatch| {
             format!(
@@ -341,13 +404,11 @@ fn section_6_12() {
 }
 
 #[test]
-#[ignore = "needs step 12"]
 fn section_6_13() {
     run_section("6.13", include_str!("../r7rs/6.13.scm"), SKIPS);
 }
 
 #[test]
-#[ignore = "needs step 12"]
 fn section_6_14() {
     run_section("6.14", include_str!("../r7rs/6.14.scm"), SKIPS);
 }
@@ -440,6 +501,18 @@ fn errors_and_mismatches_are_reported_with_their_form() {
             && failures[1].contains("unbound variable no-such-variable"),
         "{failures:?}"
     );
+}
+
+#[test]
+fn test_assert_fails_on_false_only() {
+    let failures = section_failures("t", "(test-assert \"n\" #f)", &[], &[]);
+    assert_eq!(failures.len(), 1, "{failures:?}");
+    assert!(
+        failures[0].contains("expected: a true value") && failures[0].contains("actual:   #f"),
+        "{failures:?}"
+    );
+    let passed = section_failures("t", "(test-assert #t) (test-assert \"n\" 0)", &[], &[]);
+    assert!(passed.is_empty(), "{passed:?}");
 }
 
 #[test]

@@ -10,14 +10,18 @@ use crate::printer::PrintMode;
 use crate::reader::{Construct, ReadErrorKind};
 use crate::testing::{
     MILLION, SOURCE_NAME, add1, as_fixnum, as_pair, assert_values, at, compile_form, datum_text,
-    eval, eval_error, fill_to_the_floor, irritant_texts, printed, span_of, unit_of, written,
+    eval, eval_error, fill_to_the_floor, halt_error, irritant_texts, printed, span_of, unit_of,
+    written,
 };
 
 mod continuations;
 mod environments;
 mod exceptions;
+mod exit;
+mod host;
 mod libraries;
 mod parameters;
+mod ports;
 mod promises;
 mod protocols;
 mod values;
@@ -181,7 +185,7 @@ fn evaluation_stops_at_the_failing_form_and_keeps_earlier_effects() {
 #[test]
 fn backtrace_entries_carry_the_evaluations_source_name() {
     let mut interpreter = Interpreter::new();
-    let error = interpreter.eval("b", "h").expect_err("h is unbound");
+    let error = halt_error(interpreter.eval("b", "h"), "h is unbound");
     assert_eq!(
         error.backtrace(),
         [Location {
@@ -189,9 +193,7 @@ fn backtrace_entries_carry_the_evaluations_source_name() {
             span: None
         }]
     );
-    let error = interpreter
-        .eval("c", "(if #t h 1)")
-        .expect_err("h is unbound");
+    let error = halt_error(interpreter.eval("c", "(if #t h 1)"), "h is unbound");
     assert_eq!(
         error.backtrace(),
         [Location {
@@ -553,9 +555,7 @@ fn a_closure_from_one_evaluation_called_from_another_has_both_source_names() {
     interpreter
         .eval("a", "(define (f) (undefined))")
         .expect("the define runs");
-    let error = interpreter
-        .eval("b", "(f)")
-        .expect_err("undefined is unbound");
+    let error = halt_error(interpreter.eval("b", "(f)"), "undefined is unbound");
     assert_eq!(
         error.backtrace(),
         [
@@ -2870,10 +2870,11 @@ fn builtin_calls_compile_inline_by_operand_count() {
 fn outcome(interpreter: &mut Interpreter, source: &str) -> Result<String, (String, Vec<String>)> {
     match interpreter.eval(SOURCE_NAME, source) {
         Ok(value) => Ok(written(interpreter, value)),
-        Err(error) => Err((
+        Err(Halt::Error(error)) => Err((
             error.message().to_owned(),
             irritant_texts(interpreter, &error),
         )),
+        Err(Halt::Exit(status)) => panic!("{source}: exits with {status:?}"),
     }
 }
 

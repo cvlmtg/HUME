@@ -832,8 +832,8 @@ impl Expander<'_> {
             // constants, vector constants, bytevector constants, and boolean
             // constants evaluate to themselves". The reader reads no
             // unspecified, end-of-file, procedure, record, record-type,
-            // error-object, promise or environment datum, and each of them
-            // evaluates to itself too.
+            // error-object, promise, environment or port datum, and each of
+            // them evaluates to itself too.
             Stx::Datum(
                 datum @ (Value::Fixnum(_)
                 | Value::Flonum(_)
@@ -849,6 +849,7 @@ impl Expander<'_> {
                 | Value::ErrorObject(_)
                 | Value::Promise(_)
                 | Value::Environment(_)
+                | Value::Port(_)
                 | Value::Unspecified
                 | Value::Eof),
             ) => NodeKind::Constant(datum),

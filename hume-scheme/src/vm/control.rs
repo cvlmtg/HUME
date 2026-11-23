@@ -29,10 +29,10 @@
 //! "The before and after thunks are called in the same dynamic environment
 //! as the call to dynamic-wind."
 //!
-//! A driver that leaves winds, an escape frame, a failing frame or a raise
-//! frame on its way to a guard, keeps its leaving state in two slots: its
-//! floor if any, a frame such that every frame above it and below the
-//! driver lies in an extent already left, and the driver that was
+//! A driver that leaves winds, an escape frame, a failing frame, an exit
+//! frame or a raise frame on its way to a guard, keeps its leaving state in
+//! two slots: its floor if any, a frame such that every frame above it and
+//! below the driver lies in an extent already left, and the driver that was
 //! innermost when it joined the drivers. To leave a wind it makes the wind
 //! its floor, unlinks it and calls its after above itself. An escape
 //! frame's slots are the escape procedure's arguments, then that state. It
@@ -57,6 +57,34 @@
 //! "forcing the result of delay-force will in effect result in a tail call to
 //! (force expression)".
 //!
+//! An exit frame's slots are the status object, `#t` when the call has no
+//! argument, then its leaving state. For `exit`, each round leaves a wind as
+//! a failing frame does, so every after thunk runs innermost first in its
+//! wind's environment, with no handler called. When no wind is linked, or at
+//! once for `emergency-exit`, the frame flushes the open output ports and the
+//! run ends with the exit of the status. §6.14: `exit` "Runs all
+//! outstanding dynamic-wind after procedures, terminates the running
+//! program"; `emergency-exit` "Terminates the program without running any
+//! outstanding dynamic-wind after procedures".
+//!
+//! A port frame's slots are its call's two arguments, the port or the name of
+//! the file to open, then the procedure, and for `with-input-from-file` and
+//! `with-output-to-file` the current-port parameter to bind. Before any call
+//! it raises when the procedure is no procedure or the port no port, and opens
+//! the file when it has a name, so a failure to open raises with no frame
+//! started. A frame that opened a file holds the port in the slot that held
+//! the name. Its first round calls the procedure with the
+//! port, or starts a parameterize frame that binds the parameter to the port
+//! around a call of the procedure with no arguments. Its second runs only
+//! when that call returned: it closes the port and delivers the call's
+//! values. An escape or a raise out of the call leaves the frame without
+//! it, so the port stays open. §6.13.1: `call-with-port` "calls proc with
+//! port as an argument. If proc returns, then the port is closed
+//! automatically and the values yielded by proc are returned. If proc does
+//! not return, then the port must not be closed automatically unless it is
+//! possible to prove that the port will never again be used for a read or
+//! write operation."
+//!
 //! A parameterize frame's slots are the thunk, each parameter with its
 //! value, the dynamic environment of its call and the index of the binding
 //! its rounds have reached. Its rounds call the converter of each binding
@@ -73,10 +101,11 @@ use super::dynamic::{Continuation, DynamicEnv, restore_link, save_link};
 use super::exception::{
     FAILING_STATE, HANDLER_OUTER, Handler, Handling, RAISE_STATE, RAISED_IN, RaiseStage,
 };
-use super::{Activation, Frame, Site, Stop, Vm, pop};
-use crate::code::Raise;
-use crate::error::Error;
+use super::{Activation, Failed, Frame, Site, Stop, Vm, pop};
+use crate::code::{Exit, Raise};
+use crate::error::{Error, ExitStatus, Halt};
 use crate::heap::{Heap, NativeCode, NativeHandle, PromiseState, Variable};
+use crate::ports::{self, Content, Direction};
 use crate::symbol::SymbolTable;
 use crate::value::Value;
 
@@ -105,11 +134,15 @@ pub(super) enum Control {
     /// The end of a run for a raise no handler took, while a wind is
     /// linked.
     Failing(Leaving),
+    /// `exit` or `emergency-exit`.
+    Exit(Exit, Leaving),
     /// `make-parameter` with a converter.
     MakeParameter(MakingParameter),
     /// The call of a `parameterize` form's procedure, with that many
     /// bindings.
     Parameterize(Parameterizing, usize),
+    /// `call-with-port` and the procedures that call with a file.
+    Port(PortCall, Porting),
     /// `force` of a promise that is not yet forced.
     Force(Forcing),
 }
@@ -120,13 +153,16 @@ impl Control {
     /// [`Vm::start_driver`].
     pub(super) fn drives(self) -> bool {
         match self {
-            Control::Raise(..) | Control::Escape(..) | Control::Failing(_) => true,
+            Control::Raise(..) | Control::Escape(..) | Control::Failing(_) | Control::Exit(..) => {
+                true
+            }
             Control::CallWithValues(_)
             | Control::Handler(..)
             | Control::Continuation(_)
             | Control::Wind(_)
             | Control::MakeParameter(_)
             | Control::Parameterize(..)
+            | Control::Port(..)
             | Control::Force(_) => false,
         }
     }
@@ -136,7 +172,7 @@ impl Control {
     /// leaves winds for a guard.
     pub(super) fn leaves(self) -> bool {
         match self {
-            Control::Escape(..) | Control::Failing(_) => true,
+            Control::Escape(..) | Control::Failing(_) | Control::Exit(..) => true,
             Control::CallWithValues(_)
             | Control::Handler(..)
             | Control::Raise(..)
@@ -144,6 +180,7 @@ impl Control {
             | Control::Wind(_)
             | Control::MakeParameter(_)
             | Control::Parameterize(..)
+            | Control::Port(..)
             | Control::Force(_) => false,
         }
     }
@@ -226,6 +263,58 @@ pub(super) enum Parameterizing {
     /// and delivers them.
     Return,
 }
+
+/// Which builtin a port frame is the call of.
+#[derive(Clone, Copy)]
+pub(super) enum PortCall {
+    /// `call-with-port`: the first argument is the port.
+    Given,
+    /// `call-with-input-file` or `call-with-output-file`: the first
+    /// argument names the file whose port, opened in that direction, the
+    /// procedure is called with.
+    Opened(Direction),
+    /// `with-input-from-file` or `with-output-to-file`: as `Opened`, and
+    /// the procedure is called with no arguments while the frame's third
+    /// slot, a current-port parameter, is bound to the port.
+    Bound(Direction),
+}
+
+impl PortCall {
+    /// How many slots the frame has.
+    fn slots(self) -> usize {
+        match self {
+            Self::Given | Self::Opened(_) => PORT_SLOTS,
+            Self::Bound(_) => BOUND_SLOTS,
+        }
+    }
+}
+
+/// The stage of a port frame.
+#[derive(Clone, Copy)]
+pub(super) enum Porting {
+    /// The next round calls the procedure.
+    Call,
+    /// The procedure's call is running, or its values lie above the frame's
+    /// slots: the next round closes the port and delivers them.
+    Return,
+}
+
+/// The slot of a port frame's port, which holds the file name until the
+/// frame opens the file.
+const PORT: usize = 0;
+/// The slot of a port frame's procedure.
+const CALLED: usize = 1;
+/// How many slots a port frame that binds nothing has.
+const PORT_SLOTS: usize = 2;
+/// The slot of the current-port parameter a port frame binds.
+const BOUND: usize = 2;
+/// How many slots a port frame that binds a parameter has.
+const BOUND_SLOTS: usize = 3;
+
+/// The slot of an exit frame's status object.
+const STATUS: usize = 0;
+/// The first slot of an exit frame's leaving state.
+const EXIT_STATE: usize = STATUS + 1;
 
 /// The stage of a force frame.
 #[derive(Clone, Copy)]
@@ -311,14 +400,16 @@ impl Controlling {
             | Control::Raise(_, RaiseStage::Handled)
             | Control::Continuation(Capture::Return(_))
             | Control::Wind(Winding::Exit)
-            | Control::Parameterize(Parameterizing::Return, _) => true,
+            | Control::Parameterize(Parameterizing::Return, _)
+            | Control::Port(_, Porting::Return) => true,
             Control::Force(Forcing::Update) => false,
             Control::Wind(Winding::Enter | Winding::Return)
             | Control::Raise(_, RaiseStage::Leave | RaiseStage::Select | RaiseStage::Reenter)
             | Control::MakeParameter(MakingParameter::Make)
             | Control::Parameterize(Parameterizing::Converted, _)
             | Control::Escape(Leaving::After, _)
-            | Control::Failing(Leaving::After) => false,
+            | Control::Failing(Leaving::After)
+            | Control::Exit(_, Leaving::After) => false,
             Control::CallWithValues(CallWithValues::Produce)
             | Control::Handler(_, Handling::Call)
             | Control::Raise(_, RaiseStage::Dispatch)
@@ -326,8 +417,10 @@ impl Controlling {
             | Control::Wind(Winding::Before)
             | Control::Escape(Leaving::Start, _)
             | Control::Failing(Leaving::Start)
+            | Control::Exit(_, Leaving::Start)
             | Control::MakeParameter(MakingParameter::Call)
             | Control::Parameterize(Parameterizing::Convert, _)
+            | Control::Port(_, Porting::Call)
             | Control::Force(Forcing::Step) => {
                 unreachable!("a control frame awaits no call before a round that makes one")
             }
@@ -340,6 +433,7 @@ impl Controlling {
         match self.control {
             Control::Escape(_, argc) => argc,
             Control::Failing(_) => FAILING_STATE,
+            Control::Exit(..) => EXIT_STATE,
             Control::Raise(..) => RAISE_STATE,
             Control::CallWithValues(_)
             | Control::Handler(..)
@@ -347,6 +441,7 @@ impl Controlling {
             | Control::Wind(_)
             | Control::MakeParameter(_)
             | Control::Parameterize(..)
+            | Control::Port(..)
             | Control::Force(_) => {
                 unreachable!("only a driver that leaves winds keeps a state")
             }
@@ -365,7 +460,9 @@ impl Controlling {
             | Control::Continuation(_)
             | Control::Escape(..)
             | Control::Failing(_)
+            | Control::Exit(..)
             | Control::MakeParameter(_)
+            | Control::Port(..)
             | Control::Force(_) => {
                 unreachable!(
                     "only a wind, handler, parameterize or raise frame keeps an environment"
@@ -412,6 +509,13 @@ impl Vm {
                 self.check_parameters(heap, base, bindings)?;
                 self.save_environment();
                 self.stack.push(Variable::Value(Value::count(0)));
+            }
+            Control::Port(call, _) => self.prepare_port(heap, base, call)?,
+            Control::Exit(..) => {
+                if argc == 0 {
+                    self.stack.push(Variable::Value(Value::Bool(true)));
+                }
+                self.reserve_leaving_state();
             }
             Control::Failing(_) => unreachable!("a failing frame is made where a run fails"),
         }
@@ -470,14 +574,96 @@ impl Vm {
             }
             Control::Wind(stage) => Ok(self.wind_round(heap, symbols, base, stage)?),
             Control::Failing(stage) => self.failing_round(heap, symbols, base, stage),
+            Control::Exit(exit, stage) => self.exit_round(heap, symbols, base, exit, stage),
             Control::MakeParameter(stage) => {
                 Ok(self.make_parameter_round(heap, symbols, base, stage)?)
             }
             Control::Parameterize(stage, bindings) => {
                 Ok(self.parameterize_round(heap, symbols, base, stage, bindings)?)
             }
+            Control::Port(call, stage) => Ok(self.port_round(heap, symbols, base, call, stage)?),
             Control::Force(stage) => Ok(self.force_round(heap, symbols, base, stage)?),
         }
+    }
+
+    /// Checks the arguments of a port frame whose slots start at the stack
+    /// index `base`, and opens the file when `call` names one, leaving the
+    /// port in the slot of the name.
+    fn prepare_port(&mut self, heap: &mut Heap, base: usize, call: PortCall) -> Result<(), Error> {
+        self.check_procedures(heap, base, &[CALLED])?;
+        let direction = match call {
+            PortCall::Given => {
+                let port = self.stack[base + PORT].get(heap);
+                return ports::check_port(heap, port);
+            }
+            PortCall::Opened(direction) | PortCall::Bound(direction) => direction,
+        };
+        let name = self.stack[base + PORT].get(heap);
+        let port = ports::open_file(heap, name, direction, Content::Textual)?;
+        self.stack[base + PORT] = Variable::Value(port);
+        Ok(())
+    }
+
+    /// Runs one round of the running frame, a port frame of `call` at
+    /// `stage` whose slots start at the stack index `base`.
+    fn port_round(
+        &mut self,
+        heap: &mut Heap,
+        symbols: &mut SymbolTable,
+        base: usize,
+        call: PortCall,
+        stage: Porting,
+    ) -> Result<(), Error> {
+        let port = self.stack[base + PORT];
+        if let Porting::Return = stage {
+            let Value::Port(port) = port.get(heap) else {
+                unreachable!("a port frame holds a port");
+            };
+            let count = self.stack.len() - (base + call.slots());
+            ports::close(heap, port)?;
+            return self.finish(heap, count);
+        }
+        self.running_control().control = Control::Port(call, Porting::Return);
+        let called = self.stack[base + CALLED];
+        if let PortCall::Bound(_) = call {
+            // The parameterize frame's operator slot holds a placeholder,
+            // which its values replace when it ends.
+            let parameter = self.stack[base + BOUND];
+            self.stack.extend([port, called, parameter, port]);
+            let control = Control::Parameterize(Parameterizing::Convert, 1);
+            let frame = self.control_frame(heap, control, 3, None)?;
+            return self.push_frame(frame);
+        }
+        self.stack.extend([called, port]);
+        self.apply(heap, symbols, 1)
+    }
+
+    /// Runs one round of the running frame, an exit frame of `exit` at
+    /// `stage` whose slots start at the stack index `base`.
+    fn exit_round(
+        &mut self,
+        heap: &mut Heap,
+        symbols: &mut SymbolTable,
+        base: usize,
+        exit: Exit,
+        stage: Leaving,
+    ) -> Result<(), Stop> {
+        if let Leaving::After = stage {
+            pop(&mut self.stack);
+        }
+        if let Exit::Exit = exit {
+            let next = Control::Exit(exit, Leaving::After);
+            if self.leave_toward(heap, symbols, base + EXIT_STATE, None, next)? {
+                return Ok(());
+            }
+        }
+        let status = match self.stack[base + STATUS].get(heap) {
+            Value::Bool(true) => ExitStatus::Success,
+            Value::Fixnum(code) => ExitStatus::Code(code),
+            _ => ExitStatus::Failure,
+        };
+        heap.flush_ports();
+        Err(Stop::Fail(Failed(Halt::Exit(status))))
     }
 
     /// Runs one round of the running frame, a force frame at `stage` whose

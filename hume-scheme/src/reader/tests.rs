@@ -1,4 +1,5 @@
 use super::*;
+use crate::printer::{PrintMode, print};
 use crate::testing::{MILLION, as_pair, as_vector, nth, read_sole};
 
 /// A read value as a plain Rust tree, built without the reader.
@@ -89,7 +90,8 @@ fn mirror(heap: &Heap, symbols: &SymbolTable, value: Value) -> Tree {
         | Value::RecordType(_)
         | Value::ErrorObject(_)
         | Value::Promise(_)
-        | Value::Environment(_) => {
+        | Value::Environment(_)
+        | Value::Port(_) => {
             panic!("unexpected value {value:?}")
         }
     }
@@ -1082,4 +1084,284 @@ fn every_read_error_kind_has_a_message() {
     label references itself
     duplicate label
     ");
+}
+
+/// A source whose text arrives `step` bytes at a time, each arrival ending
+/// at a character boundary. It starts with no text.
+struct Pieces<'a> {
+    whole: &'a str,
+    step: usize,
+    arrived: usize,
+}
+
+impl<'a> Pieces<'a> {
+    fn new(whole: &'a str, step: usize) -> Self {
+        Self {
+            whole,
+            step,
+            arrived: 0,
+        }
+    }
+}
+
+impl Source for Pieces<'_> {
+    fn text(&self) -> &str {
+        &self.whole[..self.arrived]
+    }
+
+    fn more(&mut self) -> bool {
+        if self.arrived == self.whole.len() {
+            return false;
+        }
+        self.arrived = (self.arrived + self.step).min(self.whole.len());
+        while !self.whole.is_char_boundary(self.arrived) {
+            self.arrived += 1;
+        }
+        true
+    }
+}
+
+/// Reads from a reader made by `Reader::over` until it reports an error or
+/// the end of the text, and returns where it stopped.
+fn position_after_reading(text: &str) -> usize {
+    let (mut heap, mut symbols) = (Heap::default(), SymbolTable::default());
+    let mut source = Pieces::new(text, text.len());
+    let mut reader = Reader::over(&mut source, false);
+    while let Ok(Some(_)) = reader.read(&mut heap, &mut symbols) {}
+    reader.position()
+}
+
+#[test]
+fn a_reader_over_a_port_text_records_no_span() {
+    let source = "((a \"b\") #(c) #u8(1))";
+    let (mut heap, mut symbols) = (Heap::default(), SymbolTable::default());
+    let mut pieces = Pieces::new(source, source.len());
+    let mut reader = Reader::over(&mut pieces, false);
+    let value = reader.read(&mut heap, &mut symbols).expect("reads");
+    assert!(value.is_some());
+    assert_eq!(reader.spans().records, 0);
+    assert_eq!(reader.position(), source.len());
+}
+
+#[test]
+fn a_reader_over_a_port_text_starts_with_the_ports_fold_case() {
+    let (mut heap, mut symbols) = (Heap::default(), SymbolTable::default());
+    let mut pieces = Pieces::new("ABC #!no-fold-case", 18);
+    let mut reader = Reader::over(&mut pieces, true);
+    let Ok(Some(Value::Symbol(symbol))) = reader.read(&mut heap, &mut symbols) else {
+        panic!("a symbol");
+    };
+    assert_eq!(symbols.name(symbol), "abc");
+    assert_eq!((reader.position(), reader.folds_case()), (3, true));
+    assert!(matches!(reader.read(&mut heap, &mut symbols), Ok(None)));
+    assert!(!reader.folds_case());
+}
+
+#[test]
+fn a_failed_read_stops_past_the_token_it_rejected() {
+    let cases = [
+        ("[ y", 1),
+        ("#12x y", 4),
+        ("#ux y", 3),
+        (") y", 1),
+        (r#""a\qb" y"#, 6),
+        (r#""a\x4g;" y"#, 8),
+        (r"|a\qb| y", 6),
+        (r#""a\"#, 3),
+        (r#""abc"#, 4),
+        ("(1", 2),
+        ("#| open", 7),
+        ("#| a |# #| b", 12),
+        (r"x #\", 4),
+    ];
+    for (text, stops) in cases {
+        assert_eq!(position_after_reading(text), stops, "{text:?}");
+    }
+}
+
+/// Texts that between them hold every kind of token and every kind of read
+/// error, and the lookaheads a reader decides only with the next bytes.
+const PIECE_CORPUS: &[&str] = &[
+    "(a (b . c) d) #(1 2.5 \"x\") #u8(1 2 255)",
+    "#u8(1 #;2 3)",
+    "#u8(1 #;(2 3) 4)",
+    "\"a\\n\\t\\\\\\\"b\\a\\b\\r\" \"\\x3bb;\\X41;\"",
+    "\"a\rb\" \"c\r\nd\" \"e\nf\"",
+    "\"line \\\n    continued\" \"line \\   \t\n   x\" \"line \\\r\n   x\" \"a\\\rb\"",
+    "|a b| |c\\x41;d| |\\t\\|x|",
+    "#\\a #\\space #\\x41 #\\( #\\) #\\\u{3bb} #\\\u{1f600} #\\x",
+    "#;(1 2) 3 #;4 5",
+    "#| a #| nested |# b |# 6 ; line\n7 ;last",
+    "'a `b ,c ,@d (,x ,@x) ,x ,@x",
+    "#0=(1 . #0#) #1=(a #2=(b #1# #2#)) #3=#4=5 (#5=a #5#)",
+    "#!fold-case ABC #!no-fold-case ABC #!FOLD-CASE Def",
+    "1 -2 +3 1.5 .5 1e3 #x1F #e1.5 #i1/2 1/2 +inf.0 -nan.0 #b101 #o17 #d9",
+    "#t #true #f #false #T #FALSE (#t) (#true) (#f) (#false)",
+    "#t",
+    "#true",
+    "#f",
+    "#false",
+    "#x1F",
+    "#e1.5",
+    "(a . b) (a . .5) (...) (a b . c) . ",
+    "\"\u{3bb}\u{20ac}\u{1f600}\" \u{3bb}x (\u{1f600}) \u{e9}",
+    ")",
+    "(1 . )",
+    "(1 . 2 3)",
+    "(1 . 2 . 3)",
+    "'",
+    ",@",
+    ",",
+    "(",
+    "(1 (2",
+    "#(1",
+    "#u8(1",
+    "[",
+    "{a}",
+    "#",
+    "#\\",
+    "#z",
+    "#12",
+    "#12x",
+    "#u",
+    "#ux",
+    "#u8",
+    "#tru",
+    "1+",
+    "\"\\q\"",
+    "\"\\x\"",
+    "\"\\xg;\"",
+    "\"\\x41",
+    "\"\\xD800;\"",
+    "\"\\",
+    "\"abc",
+    "\"a\\ \tb\"",
+    "|abc",
+    "|a\\qb|",
+    "#\\foo",
+    "#u8(a)",
+    "#u8(256)",
+    "#!foo",
+    "#!",
+    "#1#",
+    "#1=#1#",
+    "(#1=1 #1=2)",
+    "#| open",
+    "#| a #| b |#",
+    "#;",
+    "(a #;)",
+    "x #\\",
+];
+
+/// What reading `reader` to its first error or its end gives: each datum as
+/// `write` prints it, then the error if one stopped the read.
+fn outcomes(reader: &mut Reader<'_>) -> Vec<Result<String, ReadError>> {
+    let (mut heap, mut symbols) = (Heap::default(), SymbolTable::default());
+    let mut outcomes = Vec::new();
+    loop {
+        match reader.read(&mut heap, &mut symbols) {
+            Ok(Some(datum)) => {
+                let mut text = String::new();
+                print(&heap, &symbols, datum, PrintMode::Write, &mut text);
+                outcomes.push(Ok(text));
+            }
+            Ok(None) => return outcomes,
+            Err(error) => {
+                outcomes.push(Err(error));
+                return outcomes;
+            }
+        }
+    }
+}
+
+#[test]
+fn text_that_arrives_in_pieces_reads_as_text_that_is_there() {
+    for &text in PIECE_CORPUS {
+        let expected = outcomes(&mut Reader::new(text));
+        for step in [1, 2, 3, 7] {
+            let mut pieces = Pieces::new(text, step);
+            let got = outcomes(&mut Reader::over(&mut pieces, false));
+            assert_eq!(got, expected, "{text:?} in pieces of {step}");
+        }
+    }
+}
+
+#[test]
+fn a_datum_in_pieces_of_one_byte_reads_as_its_text() {
+    let text = "(a \"b\\nc\" #u8(1 2) ,@x #\\x41 #0=(1 . #0#))";
+    let mut pieces = Pieces::new(text, 1);
+    let got = outcomes(&mut Reader::over(&mut pieces, false));
+    let expected = "(a \"b\\nc\" #u8(1 2) (unquote-splicing x) #\\A #0=(1 . #0#))";
+    assert_eq!(got, [Ok(expected.to_owned())]);
+}
+
+/// A source that holds its text from the start and panics when the reader
+/// asks for more.
+struct Complete<'a>(&'a str);
+
+impl Source for Complete<'_> {
+    fn text(&self) -> &str {
+        self.0
+    }
+
+    fn more(&mut self) -> bool {
+        panic!("the reader asked for input past {:?}", self.0);
+    }
+}
+
+#[test]
+fn a_datum_that_ends_at_a_closing_delimiter_is_read_without_looking_past_it() {
+    for text in [
+        "(a)",
+        "#(a)",
+        "#u8(1)",
+        "\"s\"",
+        "|s|",
+        "'(a)",
+        "#0=(a)",
+        "#;1 (a)",
+        "(#t)",
+        "#u8(1 #;2)",
+    ] {
+        let (mut heap, mut symbols) = (Heap::default(), SymbolTable::default());
+        let mut source = Complete(text);
+        let mut reader = Reader::over(&mut source, false);
+        let datum = reader.read(&mut heap, &mut symbols);
+        assert!(matches!(datum, Ok(Some(_))), "{text:?}");
+        assert_eq!(reader.position(), text.len(), "{text:?}");
+    }
+}
+
+#[test]
+fn a_scan_that_runs_out_of_text_goes_on_from_where_the_text_ended() {
+    let long = "x".repeat(100_000);
+    let texts = [
+        format!("\"{long}\""),
+        format!("|{long}|"),
+        format!("\"{long}\\x41;{long}\""),
+        format!("#| {long} #| {long} |# |# 1"),
+        format!("; {long}\n1"),
+        format!("#u8({})", "255 ".repeat(20_000)),
+        format!("({})", "(a . 1) ".repeat(20_000)),
+        long.clone(),
+        format!("#\\{long}"),
+        format!("#{}= 1", "7".repeat(100_000)),
+        format!("\"a \\ {long}\n{long}\""),
+    ];
+    for text in &texts {
+        let (mut heap, mut symbols) = (Heap::default(), SymbolTable::default());
+        let mut whole = Reader::new(text);
+        let whole_result = whole.read(&mut heap, &mut symbols);
+        let mut pieces = Pieces::new(text, 1);
+        let mut reader = Reader::over(&mut pieces, false);
+        let pieces_result = reader.read(&mut heap, &mut symbols);
+        assert_eq!(pieces_result.is_ok(), whole_result.is_ok(), "{:.20}", text);
+        assert!(
+            reader.examined() <= 2 * whole.examined(),
+            "{} of {} for {:.20}",
+            reader.examined(),
+            whole.examined(),
+            text
+        );
+    }
 }

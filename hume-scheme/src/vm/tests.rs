@@ -4,7 +4,8 @@ use crate::error::Span;
 use crate::heap::Heap;
 use crate::symbol::SymbolTable;
 use crate::testing::{
-    SOURCE_NAME, as_fixnum, as_pair, at, compile_form, fill_to_the_floor, form_unit, top_level,
+    SOURCE_NAME, as_fixnum, as_pair, at, compile_form, fill_to_the_floor, form_unit, halt_error,
+    top_level,
 };
 use crate::toplevel::TopLevel;
 
@@ -23,9 +24,10 @@ fn the_vm_stays_usable_after_an_error() {
     let (mut heap, mut symbols, mut top) = top_level();
     let mut vm = Vm::default();
     let failing = compiled_form("(1 2)", &mut heap, &mut symbols, &mut top);
-    let error = vm
-        .run(&mut heap, &mut symbols, &mut top, failing, &[])
-        .expect_err("1 is not a procedure");
+    let error = halt_error(
+        vm.run(&mut heap, &mut symbols, &mut top, failing, &[]),
+        "1 is not a procedure",
+    );
     assert_eq!(error.message(), "not a procedure");
     assert!(vm.stack.is_empty());
     assert!(vm.frames.is_empty());
@@ -113,9 +115,10 @@ fn a_native_error_gets_the_calling_frames_span() {
         )],
     );
     let unit = Value::Closure(heap.alloc_form(unit));
-    let error = vm
-        .run(&mut heap, &mut symbols, &mut top, unit, &[])
-        .expect_err("the native refuses");
+    let error = halt_error(
+        vm.run(&mut heap, &mut symbols, &mut top, unit, &[]),
+        "the native refuses",
+    );
     assert_eq!(error.message(), "refused");
     assert_eq!(error.backtrace(), [at(Some(5..12))]);
 }

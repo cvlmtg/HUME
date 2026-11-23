@@ -1,17 +1,22 @@
 //! Helpers the crate's test modules share.
 
-use std::cell::RefCell;
-use std::collections::HashMap;
+use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, VecDeque};
+use std::io::{self, Read, Write};
 use std::ops::Range;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::time::Duration;
+use std::{env, fs, process};
 
 use crate::code::{Arity, Clause, Clauses, Code, Instr, Unit};
 use crate::compiler::{Origin, compile};
-use crate::error::{Error, Location, Span};
+use crate::error::{Error, Halt, Location, Span};
 use crate::heap::{
     BytevectorHandle, Census, ClosureHandle, Count, EnvironmentHandle, Heap, PairHandle,
     VectorHandle,
 };
+use crate::host::Host;
 use crate::interpreter::Interpreter;
 use crate::library::{Found, Library, LibraryName, LibraryNamePart};
 use crate::printer::{PrintMode, print};
@@ -107,7 +112,7 @@ pub(crate) fn read_sole<'src>(
 /// A fresh heap and symbol table, with the top-level state built in them.
 pub(crate) fn top_level() -> (Heap, SymbolTable, TopLevel) {
     let (mut heap, mut symbols) = (Heap::default(), SymbolTable::default());
-    let top = TopLevel::new(&mut heap, &mut symbols);
+    let top = TopLevel::new(&mut heap, &mut symbols, None);
     (heap, symbols, top)
 }
 
@@ -379,6 +384,29 @@ pub(crate) fn assert_raises(
     assert_error(interpreter, &error, source, message, irritants);
 }
 
+/// Asserts that evaluating `source` raises `message` about a port, which
+/// `write` prints as `#<port>`, then the irritants whose `write` texts are
+/// `rest`.
+pub(crate) fn assert_port_raises(
+    interpreter: &mut Interpreter,
+    source: &str,
+    message: &str,
+    rest: &[&str],
+) {
+    let error = eval_error(interpreter, source);
+    assert_eq!(error.message(), message, "{source}");
+    let expected: Vec<&str> = ["#<port>"]
+        .into_iter()
+        .chain(rest.iter().copied())
+        .collect();
+    assert_eq!(irritant_texts(interpreter, &error), expected, "{source}");
+}
+
+/// `text` as the source of a Scheme string literal.
+pub(crate) fn string_literal(text: &str) -> String {
+    format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
 /// Asserts that `error`, which `source` raised, is `message` about the
 /// values whose `write` texts the data of `irritants` have.
 pub(crate) fn assert_error(
@@ -393,12 +421,19 @@ pub(crate) fn assert_error(
     assert_eq!(irritant_texts(interpreter, error), expected, "{source}");
 }
 
-/// The error evaluating `source` under [`SOURCE_NAME`] returns. Panics
-/// when it returns a value.
+/// The error evaluating `source` under [`SOURCE_NAME`] stops with. Panics
+/// when it returns a value or exits.
 pub(crate) fn eval_error(interpreter: &mut Interpreter, source: &str) -> Error {
-    interpreter
-        .eval(SOURCE_NAME, source)
-        .expect_err(&format!("{source:?} evaluates"))
+    halt_error(interpreter.eval(SOURCE_NAME, source), source)
+}
+
+/// The error `outcome` stopped with. Panics, naming `what`, when it is a
+/// value or an exit.
+pub(crate) fn halt_error(outcome: Result<Value, Halt>, what: &str) -> Error {
+    match outcome {
+        Err(Halt::Error(error)) => error,
+        outcome => panic!("{what}: no error: {outcome:?}"),
+    }
 }
 
 /// Asserts that `error` is `inactive continuation` about the escape
@@ -526,4 +561,220 @@ pub(crate) fn span_of(source: &str, part: &str) -> Range<usize> {
 pub(crate) fn nth(heap: &Heap, list: Value, index: usize) -> Value {
     let pair = (0..index).fold(as_pair(list), |pair, _| as_pair(heap.cdr(pair)));
     heap.car(pair)
+}
+
+/// A path in the temporary directory that names a test and the process. No
+/// file is there when the guard is made, and none is left when it is dropped.
+pub(crate) struct TempFile(PathBuf);
+
+impl TempFile {
+    pub(crate) fn new(test: &str) -> Self {
+        let path = env::temp_dir().join(format!("hume-scheme-{test}-{}", process::id()));
+        match fs::remove_file(&path) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => {
+                panic!("{}: {error}", path.display())
+            }
+            _ => Self(path),
+        }
+    }
+
+    pub(crate) fn path(&self) -> &Path {
+        &self.0
+    }
+
+    /// The path as text.
+    pub(crate) fn text(&self) -> &str {
+        self.0.to_str().expect("the temporary directory is UTF-8")
+    }
+
+    /// The path as a Scheme string literal.
+    pub(crate) fn literal(&self) -> String {
+        string_literal(self.text())
+    }
+}
+
+impl Drop for TempFile {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
+/// What a test stream received: the bytes, how many `write` and `flush`
+/// calls brought them, and whether the stream was dropped. While `fail` is
+/// set, every `write` and `flush` fails.
+#[derive(Default)]
+pub(crate) struct StreamLog {
+    bytes: RefCell<Vec<u8>>,
+    writes: Cell<usize>,
+    flushes: Cell<usize>,
+    dropped: Cell<bool>,
+    failing: Cell<bool>,
+}
+
+impl StreamLog {
+    /// A new stream that records into this log.
+    pub(crate) fn stream(self: &Rc<Self>) -> Box<dyn Write> {
+        Box::new(LoggedStream(Rc::clone(self)))
+    }
+
+    pub(crate) fn text(&self) -> String {
+        String::from_utf8(self.bytes.borrow().clone()).expect("the stream received UTF-8")
+    }
+
+    pub(crate) fn bytes(&self) -> Vec<u8> {
+        self.bytes.borrow().clone()
+    }
+
+    pub(crate) fn writes(&self) -> usize {
+        self.writes.get()
+    }
+
+    pub(crate) fn flushes(&self) -> usize {
+        self.flushes.get()
+    }
+
+    pub(crate) fn is_dropped(&self) -> bool {
+        self.dropped.get()
+    }
+
+    /// Makes every later `write` and `flush` of the stream fail, or succeed
+    /// again.
+    pub(crate) fn set_failing(&self, failing: bool) {
+        self.failing.set(failing);
+    }
+}
+
+/// The stream of a [`StreamLog`].
+struct LoggedStream(Rc<StreamLog>);
+
+impl Write for LoggedStream {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if self.0.failing.get() {
+            return Err(io::Error::other("disk full"));
+        }
+        self.0.writes.set(self.0.writes.get() + 1);
+        self.0.bytes.borrow_mut().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        if self.0.failing.get() {
+            return Err(io::Error::other("disk full"));
+        }
+        self.0.flushes.set(self.0.flushes.get() + 1);
+        Ok(())
+    }
+}
+
+impl Drop for LoggedStream {
+    fn drop(&mut self) {
+        self.0.dropped.set(true);
+    }
+}
+
+/// What a test input stream delivers: the bytes it was given, at most a
+/// given count of them per `read` call. It counts every `read` call, and
+/// records when it is dropped. While `failing` is set, every `read` fails.
+#[derive(Default)]
+pub(crate) struct InputLog {
+    pending: RefCell<VecDeque<u8>>,
+    per_read: Cell<usize>,
+    reads: Cell<usize>,
+    failing: Cell<bool>,
+    dropped: Cell<bool>,
+}
+
+impl InputLog {
+    /// Gives the stream `bytes` to deliver, `per_read` at most per `read`
+    /// call, after what it holds already.
+    pub(crate) fn provide(&self, bytes: &[u8], per_read: usize) {
+        self.pending.borrow_mut().extend(bytes);
+        self.per_read.set(per_read);
+    }
+
+    /// A new stream that delivers from this log.
+    pub(crate) fn stream(self: &Rc<Self>) -> Box<dyn Read> {
+        Box::new(LoggedInput(Rc::clone(self)))
+    }
+
+    pub(crate) fn reads(&self) -> usize {
+        self.reads.get()
+    }
+
+    pub(crate) fn is_dropped(&self) -> bool {
+        self.dropped.get()
+    }
+
+    /// Makes every later `read` of the stream fail, or succeed again.
+    pub(crate) fn set_failing(&self, failing: bool) {
+        self.failing.set(failing);
+    }
+}
+
+/// The stream of an [`InputLog`].
+struct LoggedInput(Rc<InputLog>);
+
+impl Read for LoggedInput {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        self.0.reads.set(self.0.reads.get() + 1);
+        if self.0.failing.get() {
+            return Err(io::Error::other("broken pipe"));
+        }
+        let mut pending = self.0.pending.borrow_mut();
+        let count = buffer.len().min(self.0.per_read.get()).min(pending.len());
+        for (slot, byte) in buffer.iter_mut().zip(pending.drain(..count)) {
+            *slot = byte;
+        }
+        Ok(count)
+    }
+}
+
+impl Drop for LoggedInput {
+    fn drop(&mut self) {
+        self.0.dropped.set(true);
+    }
+}
+
+/// A [`Host`] a test steers: it sets the clock, gives the input stream its
+/// bytes and reads what the output and error streams received through its
+/// own copy, which shares them with the one the interpreter owns.
+#[derive(Clone, Default)]
+pub(crate) struct TestHost {
+    pub(crate) second: Rc<Cell<f64>>,
+    pub(crate) jiffy: Rc<Cell<Duration>>,
+    pub(crate) input: Rc<InputLog>,
+    pub(crate) output: Rc<StreamLog>,
+    pub(crate) error: Rc<StreamLog>,
+}
+
+impl Host for TestHost {
+    fn input(&mut self) -> Box<dyn Read> {
+        self.input.stream()
+    }
+
+    fn output(&mut self) -> Box<dyn Write> {
+        self.output.stream()
+    }
+
+    fn error(&mut self) -> Box<dyn Write> {
+        self.error.stream()
+    }
+
+    fn current_second(&self) -> f64 {
+        self.second.get()
+    }
+
+    fn current_jiffy(&self) -> Duration {
+        self.jiffy.get()
+    }
+
+    fn command_line(&self) -> Vec<String> {
+        ["hume", "--flag", "x y"].map(str::to_owned).to_vec()
+    }
+
+    fn environment_variables(&self) -> Vec<(String, String)> {
+        [("HOME", "/home/test"), ("EDITOR", "hume")]
+            .map(|(name, value)| (name.to_owned(), value.to_owned()))
+            .to_vec()
+    }
 }

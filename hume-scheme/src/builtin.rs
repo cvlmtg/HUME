@@ -3,19 +3,22 @@
 
 use std::cmp::Ordering;
 use std::ops::Range;
+use std::rc::Rc;
 
 use crate::code::{
-    Arity, BinaryOp, IndexedLoop, InlineOp, ListLoop, Loop, NumericOp, Protocol, Raise, Relation,
-    Sequence, UnaryOp,
+    Arity, BinaryOp, Exit, IndexedLoop, InlineOp, ListLoop, Loop, NumericOp, Protocol, Raise,
+    Relation, Sequence, UnaryOp,
 };
 use crate::error::Error;
 use crate::globals::GlobalSlot;
 use crate::heap::{EnvironmentHandle, Heap, NativeHandle};
+use crate::host::Host;
+use crate::ports::{Direction, Streams};
 use crate::symbol::{Symbol, SymbolTable};
 use crate::value::{Value, eqv};
 use crate::{
-    booleans, bytevectors, chars, control, equivalence, features, lists, numbers, strings, symbols,
-    vectors,
+    booleans, bytevectors, chars, control, equivalence, features, host, lists, numbers, ports,
+    strings, symbols, vectors,
 };
 
 /// The code of a builtin written as a native function.
@@ -366,6 +369,27 @@ const PROTOCOLS: &[Builtin] = &[
     Builtin::protocol("eval", Arity::Exactly(2), Protocol::Eval),
     Builtin::protocol("environment", Arity::AtLeast(0), Protocol::Environment),
     Builtin::protocol("load", Arity::Between { min: 1, max: 2 }, Protocol::Load),
+    Builtin::protocol("call-with-port", Arity::Exactly(2), Protocol::CallWithPort),
+    Builtin::protocol(
+        "call-with-input-file",
+        Arity::Exactly(2),
+        Protocol::CallWithFile(Direction::Input),
+    ),
+    Builtin::protocol(
+        "call-with-output-file",
+        Arity::Exactly(2),
+        Protocol::CallWithFile(Direction::Output),
+    ),
+    Builtin::protocol(
+        "exit",
+        Arity::Between { min: 0, max: 1 },
+        Protocol::Exit(Exit::Exit),
+    ),
+    Builtin::protocol(
+        "emergency-exit",
+        Arity::Between { min: 0, max: 1 },
+        Protocol::Exit(Exit::Emergency),
+    ),
     Builtin::protocol(
         "make-parameter",
         Arity::Between { min: 1, max: 2 },
@@ -437,6 +461,8 @@ pub(crate) const TABLES: &[&[Builtin]] = &[
     vectors::PROCEDURES,
     bytevectors::PROCEDURES,
     features::PROCEDURES,
+    ports::PROCEDURES,
+    host::PROCEDURES,
 ];
 
 /// The one version `scheme-report-environment` and `null-environment`
@@ -456,12 +482,14 @@ pub(crate) struct Environments {
 
 /// Allocates each builtin, each in a location of its own that holds it,
 /// and a location for each alias that holds the procedure it aliases, and
-/// the locations of the procedures that return one of `environments`.
-/// Returns each name with its location.
+/// the locations of the procedures that return one of `environments`. The
+/// initial ports read and write the streams of `host`, and its other natives
+/// answer from it. Returns each name with its location.
 pub(crate) fn standard_variables(
     heap: &mut Heap,
     symbols: &mut SymbolTable,
     environments: Environments,
+    mut host: Option<Box<dyn Host>>,
 ) -> Vec<(Symbol, GlobalSlot)> {
     let mut variables = Vec::new();
     for builtin in TABLES.iter().copied().flatten() {
@@ -480,6 +508,18 @@ pub(crate) fn standard_variables(
             .get(named)
             .expect("a builtin's location holds it");
         variables.push(located(heap, symbols.intern(alias), procedure));
+    }
+    let streams = host.as_mut().map(|host| Streams {
+        input: host.input(),
+        output: host.output(),
+        error: host.error(),
+    });
+    let host: Option<Rc<dyn Host>> = host.map(Rc::from);
+    let natives = ports::natives(heap, symbols, streams)
+        .into_iter()
+        .chain(host::natives(heap, symbols, host));
+    for (name, native) in natives {
+        variables.push(located(heap, name, Value::Native(native)));
     }
     let name = symbols.intern("interaction-environment");
     let procedure = heap.alloc_native(name, Arity::Exactly(0), None, move |_, _, _| {

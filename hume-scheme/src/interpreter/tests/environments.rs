@@ -442,7 +442,7 @@ fn environment_inserts_only_what_it_yields() {
         .collect();
     names.sort_unstable();
     let exported = names.len();
-    assert_eq!(exported, 198);
+    assert_eq!(exported, 238);
     assert_eq!(interpreter.heap.environment(all).insertions, exported);
     let listed: Vec<String> = names[..150]
         .iter()

@@ -1,6 +1,7 @@
 use crate::heap::{
     BytevectorHandle, ClosureHandle, EnvironmentHandle, ErrorObjectHandle, HeapRef, NativeHandle,
-    PairHandle, PromiseHandle, RecordHandle, RecordTypeHandle, StringHandle, VectorHandle,
+    PairHandle, PortHandle, PromiseHandle, RecordHandle, RecordTypeHandle, StringHandle,
+    VectorHandle,
 };
 use crate::symbol::Symbol;
 
@@ -49,6 +50,8 @@ pub enum Value {
     /// An environment: what each top-level name means where code is
     /// compiled in it.
     Environment(EnvironmentHandle),
+    /// A port an `open-*` procedure made, or one of the current ports.
+    Port(PortHandle),
 }
 
 /// A value that is a procedure, by the kind of object it is.
@@ -132,6 +135,7 @@ impl EqvKey {
             Value::ErrorObject(error_object) => Self::Object(error_object.into()),
             Value::Promise(promise) => Self::Object(promise.into()),
             Value::Environment(environment) => Self::Object(environment.into()),
+            Value::Port(port) => Self::Object(port.into()),
         }
     }
 }

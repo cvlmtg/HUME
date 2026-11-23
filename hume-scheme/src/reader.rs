@@ -35,6 +35,17 @@
 //! Allocation never collects, so the values on the element stack and in
 //! frames need no rooting while a read runs.
 //!
+//! A reader reads a text that is all there, or a [`Source`] that supplies
+//! more when the text runs out. The lexer is one code path for both: a scan
+//! or a lookahead that reaches the end of the text undecided asks the source
+//! for more through `reach`, `byte`, `follows` or `find`, and takes the end
+//! of the text as the end of the input only once the source says it ended.
+//! `find` continues an unbounded scan from where the text ended, so each byte
+//! is scanned a bounded number of times whatever sizes the source delivers.
+//! Nothing a reader keeps between two tokens borrows the text, which a source
+//! may move when it grows: ranges are offsets, and label names are owned,
+//! each held once and shared by its entry and its map key.
+//!
 //! The tokens R7RS §7.1.1 requires to end at a delimiter (identifiers,
 //! numbers, booleans, characters, directives and `.`) are all scanned by
 //! `scan_atom`, which stops at the next delimiter. An atom is a lone `.`,
@@ -77,11 +88,13 @@ pub(crate) use number::{INF_NAME, NAN_NAME, read as read_number};
 pub use spans::SpanTable;
 
 use std::borrow::Cow;
+#[cfg(test)]
+use std::cell::Cell;
 use std::collections::hash_map;
 use std::fmt;
 use std::mem;
 use std::ops::Range;
-use std::str::Chars;
+use std::rc::Rc;
 
 use rustc_hash::FxHashMap;
 
@@ -223,17 +236,78 @@ pub(crate) struct Suspended {
     fold_case: bool,
 }
 
+/// Where a reader gets its text, when the text is not all there at the start.
+pub(crate) trait Source {
+    /// The input that has arrived, from where the read starts. It only
+    /// grows: after [`Source::more`], it starts with what it was before.
+    fn text(&self) -> &str;
+
+    /// Waits for more input and appends it. `true` means [`Source::text`]
+    /// grew. `false` means the input has ended, and every later call
+    /// returns `false` too.
+    fn more(&mut self) -> bool;
+
+    /// The offset of the first byte at or after `from`, a byte of the text
+    /// already, for which `stop` holds. When the input ends first, the end
+    /// of the text. A scan that runs out of text waits for more and goes on
+    /// from where the text ended, so it passes each byte once.
+    fn find(&mut self, mut from: usize, stop: impl Fn(u8) -> bool) -> usize
+    where
+        Self: Sized,
+    {
+        loop {
+            let text = self.text().as_bytes();
+            let found = text[from..].iter().position(|&byte| stop(byte));
+            let end = found.map_or(text.len(), |run| from + run);
+            if found.is_some() || !self.more() {
+                return end;
+            }
+            from = end;
+        }
+    }
+}
+
+/// What a reader reads: a text that is all there, or a [`Source`].
+enum Input<'src> {
+    Whole(&'src str),
+    Stream(&'src mut dyn Source),
+}
+
+impl Source for Input<'_> {
+    fn text(&self) -> &str {
+        match self {
+            Self::Whole(text) => text,
+            Self::Stream(source) => source.text(),
+        }
+    }
+
+    fn more(&mut self) -> bool {
+        match self {
+            Self::Whole(_) => false,
+            Self::Stream(source) => source.more(),
+        }
+    }
+}
+
+/// The text between the quotes of a string or `|...|` identifier: its range
+/// in the source when it holds no escape and no CR, or what its escapes and
+/// CRs decode to.
+enum Delimited {
+    Plain(Range<usize>),
+    Decoded(String),
+}
+
 /// Reads the datums of one source text in order.
 pub struct Reader<'src> {
-    source: &'src str,
+    input: Input<'src>,
     /// The byte offset reading continues from.
     position: usize,
     /// Whether identifiers and character names are case-folded.
     fold_case: bool,
-    frames: Vec<Frame<'src>>,
+    frames: Vec<Frame>,
     /// The pending elements of every open list and vector, innermost last.
     elements: Vec<Datum>,
-    labels: Labels<'src>,
+    labels: Labels,
     /// The openings of the block comments being skipped, innermost last.
     comment_opens: Vec<usize>,
     spans: SpanTable,
@@ -242,12 +316,15 @@ pub struct Reader<'src> {
     /// How many heap locations resolving labels has read or written.
     #[cfg(test)]
     label_accesses: usize,
+    /// How many bytes the scans have passed, a byte once per scan.
+    #[cfg(test)]
+    examined: Cell<usize>,
 }
 
 /// A construct whose datum is not complete yet. Each `start` is the offset
 /// of its first character, and each `base` the element stack length where
 /// its elements begin.
-enum Frame<'src> {
+enum Frame {
     List {
         start: usize,
         base: usize,
@@ -270,7 +347,6 @@ enum Frame<'src> {
     /// Defines the label `name`, whose entry is `entry`, as the next datum.
     Label {
         start: usize,
-        name: &'src str,
         entry: usize,
     },
     /// Drops the next datum and closes the scope of the labels opened in it.
@@ -292,7 +368,7 @@ enum ListEnd {
     Tail(Item),
 }
 
-impl Frame<'_> {
+impl Frame {
     /// The error for this frame's construct ending before it is complete.
     fn unfinished(&self) -> ReadError {
         let (kind, offset) = match *self {
@@ -341,17 +417,17 @@ impl Item {
 
 /// The labels in scope in the outermost datum being read.
 #[derive(Default)]
-struct Labels<'src> {
+struct Labels {
     /// Each open label's name and its entry.
-    names: FxHashMap<&'src str, usize>,
+    names: FxHashMap<Rc<str>, usize>,
     /// The labels in the order they opened.
-    entries: Vec<Opened<'src>>,
+    entries: Vec<Opened>,
 }
 
 /// A label opened in the datum being read.
-struct Opened<'src> {
+struct Opened {
     /// Its digits, with leading zeros stripped.
-    name: &'src str,
+    name: Rc<str>,
     state: Entry,
 }
 
@@ -375,13 +451,13 @@ enum Location {
 
 /// Allocates the objects of a read. Each one's span is recorded, and each
 /// slot filled from an [`Item`] that is a hole is registered with the labels.
-struct Objects<'a, 'src> {
+struct Objects<'a> {
     heap: &'a mut Heap,
     spans: &'a mut SpanTable,
-    labels: &'a mut Labels<'src>,
+    labels: &'a mut Labels,
 }
 
-impl Objects<'_, '_> {
+impl Objects<'_> {
     fn pair(&mut self, car: Item, cdr: Item, span: Range<usize>) -> PairHandle {
         let pair = self.heap.alloc_pair(car.stored_value(), cdr.stored_value());
         self.spans.record(pair, span);
@@ -414,11 +490,12 @@ impl Objects<'_, '_> {
     }
 }
 
-impl<'src> Labels<'src> {
+impl Labels {
     /// Opens the label `name`, whose `#` is at `start`, and returns its entry.
-    fn open(&mut self, name: &'src str, start: usize) -> Result<usize, ReadError> {
+    fn open(&mut self, name: &str, start: usize) -> Result<usize, ReadError> {
         let entry = self.entries.len();
-        match self.names.entry(name) {
+        let name: Rc<str> = Rc::from(name);
+        match self.names.entry(Rc::clone(&name)) {
             hash_map::Entry::Occupied(_) => Err(ReadErrorKind::DuplicateLabel.at(start)),
             hash_map::Entry::Vacant(vacant) => {
                 vacant.insert(entry);
@@ -456,11 +533,12 @@ impl<'src> Labels<'src> {
         }
     }
 
-    /// Makes the label `name`, of entry `entry`, another name for the open
-    /// label of entry `target`.
-    fn alias(&mut self, name: &'src str, entry: usize, target: usize) {
+    /// Makes the label of entry `entry` another name for the open label of
+    /// entry `target`.
+    fn alias(&mut self, entry: usize, target: usize) {
         let moved = mem::take(self.patches(entry));
         self.patches(target).extend(moved);
+        let name = Rc::clone(&self.entries[entry].name);
         self.names.insert(name, target);
     }
 
@@ -485,39 +563,44 @@ impl<'src> Labels<'src> {
     /// included, so removing those names leaves the labels opened before.
     fn close_scope(&mut self, mark: usize) {
         for opened in self.entries.drain(mark..) {
-            self.names.remove(opened.name);
+            self.names.remove(&opened.name);
         }
     }
 }
 
-enum Token<'src> {
+enum Token {
     /// `)`.
     Close,
     /// A lone `.`.
     Dot,
     /// `#;`.
     DatumComment,
-    Datum(DatumStart<'src>),
+    Datum(DatumStart),
 }
 
-/// A token that starts a datum, or is one. A label carries its digits with
-/// leading zeros stripped.
-enum DatumStart<'src> {
+/// A token that starts a datum, or is one. A label carries the range of its
+/// digits in the text, leading zeros stripped, which stays valid because the
+/// text only grows.
+enum DatumStart {
     List,
     Vector,
     Bytevector,
     Abbreviation(Symbol),
     /// `#n=`.
-    Label(&'src str),
+    Label(Range<usize>),
     /// `#n#`.
-    Reference(&'src str),
+    Reference(Range<usize>),
     Atom(Value),
 }
 
 impl<'src> Reader<'src> {
     pub fn new(source: &'src str) -> Self {
+        Self::reading(Input::Whole(source))
+    }
+
+    fn reading(input: Input<'src>) -> Self {
         Self {
-            source,
+            input,
             position: 0,
             fold_case: false,
             frames: Vec::new(),
@@ -528,7 +611,91 @@ impl<'src> Reader<'src> {
             error: None,
             #[cfg(test)]
             label_accesses: 0,
+            #[cfg(test)]
+            examined: Cell::new(0),
         }
+    }
+
+    /// The reader of one `read` call on a port: `source` is the port's
+    /// unread input, and the reader starts with the port's `fold_case`. It
+    /// records no spans, which only compilation reads.
+    pub(crate) fn over(source: &'src mut dyn Source, fold_case: bool) -> Self {
+        Self {
+            fold_case,
+            spans: SpanTable::unrecorded(),
+            ..Self::reading(Input::Stream(source))
+        }
+    }
+
+    /// The byte offset reading continues from. After a read that failed it
+    /// is past the token the error is about, or at the end of the text when
+    /// the text ends inside that token.
+    pub(crate) fn position(&self) -> usize {
+        self.position
+    }
+
+    /// Whether identifiers and character names are case-folded.
+    pub(crate) fn folds_case(&self) -> bool {
+        self.fold_case
+    }
+
+    /// The bytes the scans of this reader have passed, a byte once per scan
+    /// that passes it.
+    #[cfg(test)]
+    pub(crate) fn examined(&self) -> usize {
+        self.examined.get()
+    }
+
+    /// Counts `bytes` as passed by a scan. A no-op outside tests.
+    fn examine(&self, bytes: usize) {
+        #[cfg(test)]
+        self.examined.set(self.examined.get() + bytes);
+        #[cfg(not(test))]
+        let _ = bytes;
+    }
+
+    /// The text that has arrived.
+    fn text(&self) -> &str {
+        self.input.text()
+    }
+
+    /// The part of the text `range` names.
+    fn slice(&self, range: Range<usize>) -> &str {
+        &self.input.text()[range]
+    }
+
+    /// Waits for input until the text is `len` bytes long. `false` when the
+    /// input ended first.
+    fn reach(&mut self, len: usize) -> bool {
+        while self.input.text().len() < len {
+            if !self.input.more() {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// The byte at `at`, once it has arrived. `None` when the input ends
+    /// before it.
+    fn byte(&mut self, at: usize) -> Option<u8> {
+        self.reach(at + 1).then(|| self.input.text().as_bytes()[at])
+    }
+
+    /// Whether the text at `at` starts with `prefix`, ASCII case aside. It
+    /// waits for a byte only while the ones before it match.
+    fn follows(&mut self, at: usize, prefix: &[u8]) -> bool {
+        prefix.iter().enumerate().all(|(offset, want)| {
+            self.byte(at + offset)
+                .is_some_and(|b| b.eq_ignore_ascii_case(want))
+        })
+    }
+
+    /// [`Source::find`] over the reader's input, counting the bytes it
+    /// passes.
+    fn find(&mut self, from: usize, stop: impl Fn(u8) -> bool) -> usize {
+        let end = self.input.find(from, stop);
+        self.examine(end - from);
+        end
     }
 
     /// This reader, set to read as if its source began with `#!fold-case`.
@@ -597,8 +764,7 @@ impl<'src> Reader<'src> {
             let start = self.position;
             // A top-level datum starts here unless a datum comment does, which
             // is intertoken space and keeps the last datum's spans.
-            let rest = &self.source[start..];
-            if self.frames.is_empty() && !rest.is_empty() && !rest.starts_with("#;") {
+            if self.frames.is_empty() && self.byte(start).is_some() && !self.follows(start, b"#;") {
                 self.spans.clear();
             }
             let Some(token) = self.token(heap, symbols)? else {
@@ -637,11 +803,7 @@ impl<'src> Reader<'src> {
 
     /// Opens the frame `datum` starts, or returns `datum` when it is a whole
     /// atom or a label reference.
-    fn start_datum(
-        &mut self,
-        start: usize,
-        datum: DatumStart<'src>,
-    ) -> Result<Option<Datum>, ReadError> {
+    fn start_datum(&mut self, start: usize, datum: DatumStart) -> Result<Option<Datum>, ReadError> {
         if let Some(Frame::List {
             end: ListEnd::Tail(_),
             ..
@@ -664,12 +826,11 @@ impl<'src> Reader<'src> {
             DatumStart::Abbreviation(symbol) => Frame::Abbreviation { start, symbol },
             DatumStart::Label(name) => Frame::Label {
                 start,
-                name,
-                entry: self.labels.open(name, start)?,
+                entry: self.labels.open(&self.input.text()[name], start)?,
             },
             DatumStart::Reference(name) => {
                 return Ok(Some(Datum {
-                    item: self.labels.reference(name, start)?,
+                    item: self.labels.reference(&self.input.text()[name], start)?,
                     span: start..self.position,
                 }));
             }
@@ -742,8 +903,8 @@ impl<'src> Reader<'src> {
                         span,
                     };
                 }
-                Frame::Label { start, name, entry } => {
-                    let (start, name, entry) = (*start, *name, *entry);
+                Frame::Label { start, entry } => {
+                    let (start, entry) = (*start, *entry);
                     self.frames.pop();
                     match datum.item {
                         Item::Value(value) => self.define_label(heap, entry, value),
@@ -753,7 +914,7 @@ impl<'src> Reader<'src> {
                         } if target == entry => {
                             return Err(ReadErrorKind::LabelReferencesItself.at(offset));
                         }
-                        Item::Hole { entry: target, .. } => self.labels.alias(name, entry, target),
+                        Item::Hole { entry: target, .. } => self.labels.alias(entry, target),
                     }
                     datum.span = start..datum.span.end;
                 }
@@ -858,22 +1019,25 @@ impl<'src> Reader<'src> {
     /// Skips whitespace, line comments, block comments and the fold-case
     /// directives.
     fn skip_atmosphere(&mut self) -> Result<(), ReadError> {
-        let bytes = self.source.as_bytes();
-        loop {
-            match bytes.get(self.position..) {
-                Some([byte, ..]) if is_whitespace(*byte) => self.position += 1,
-                Some([b';', comment @ ..]) => {
-                    let length = comment
-                        .iter()
-                        .position(|&byte| byte == b'\n' || byte == b'\r')
-                        .unwrap_or(comment.len());
-                    self.position += 1 + length;
+        while let Some(byte) = self.byte(self.position) {
+            match byte {
+                byte if is_whitespace(byte) => {
+                    self.position = self.find(self.position, |byte| !is_whitespace(byte));
                 }
-                Some([b'#', b'|', ..]) => self.skip_block_comment()?,
-                Some([b'#', b'!', ..]) => self.read_directive()?,
+                b';' => {
+                    self.examine(1);
+                    self.position =
+                        self.find(self.position + 1, |byte| matches!(byte, b'\n' | b'\r'));
+                }
+                b'#' => match self.byte(self.position + 1) {
+                    Some(b'|') => self.skip_block_comment()?,
+                    Some(b'!') => self.read_directive()?,
+                    _ => return Ok(()),
+                },
                 _ => return Ok(()),
             }
         }
+        Ok(())
     }
 
     /// Reads the `#!fold-case` or `#!no-fold-case` directive at the reader's
@@ -882,6 +1046,7 @@ impl<'src> Reader<'src> {
     fn read_directive(&mut self) -> Result<(), ReadError> {
         let start = self.position;
         let name = self.scan_atom(start + 2);
+        let name = self.slice(name);
         self.fold_case = if name.eq_ignore_ascii_case("fold-case") {
             true
         } else if name.eq_ignore_ascii_case("no-fold-case") {
@@ -895,29 +1060,25 @@ impl<'src> Reader<'src> {
     /// Skips the block comment opening at the reader's position, with every
     /// comment nested in it.
     fn skip_block_comment(&mut self) -> Result<(), ReadError> {
-        let bytes = self.source.as_bytes();
-        self.comment_opens.push(self.position);
-        let mut position = self.position + 2;
+        let open = self.position;
+        self.comment_opens.push(open);
+        let mut position = open + 2;
         while let Some(&innermost) = self.comment_opens.last() {
-            match bytes.get(position..position + 2) {
-                Some(b"|#") => {
+            position = self.find(position, |byte| matches!(byte, b'|' | b'#'));
+            if !self.reach(position + 2) {
+                self.position = self.text().len();
+                return Err(ReadErrorKind::Unterminated(Construct::BlockComment).at(innermost));
+            }
+            match &self.text().as_bytes()[position..position + 2] {
+                b"|#" => {
                     self.comment_opens.pop();
                     position += 2;
                 }
-                Some(b"#|") => {
+                b"#|" => {
                     self.comment_opens.push(position);
                     position += 2;
                 }
-                Some(_) => {
-                    let after = position + 1;
-                    position = bytes[after..]
-                        .iter()
-                        .position(|&byte| matches!(byte, b'|' | b'#'))
-                        .map_or(bytes.len(), |skip| after + skip);
-                }
-                None => {
-                    return Err(ReadErrorKind::Unterminated(Construct::BlockComment).at(innermost));
-                }
+                _ => position += 1,
             }
         }
         self.position = position;
@@ -929,25 +1090,28 @@ impl<'src> Reader<'src> {
         &mut self,
         heap: &mut Heap,
         symbols: &mut SymbolTable,
-    ) -> Result<Option<Token<'src>>, ReadError> {
+    ) -> Result<Option<Token>, ReadError> {
         let start = self.position;
+        let Some(first) = self.byte(start) else {
+            return Ok(None);
+        };
         let in_bytevector = matches!(self.frames.last(), Some(Frame::Bytevector { .. }));
         let abbreviation = |symbol| Token::Datum(DatumStart::Abbreviation(symbol));
-        let (length, token) = match self.source.as_bytes()[start..] {
-            [] => return Ok(None),
-            [b')', ..] => (1, Token::Close),
+        let (length, token) = match first {
+            b')' => (1, Token::Close),
             _ if in_bytevector => return self.byte_token(start).map(Some),
-            [b'(', ..] => (1, Token::Datum(DatumStart::List)),
-            [b'\'', ..] => (1, abbreviation(Symbol::QUOTE)),
-            [b'`', ..] => (1, abbreviation(Symbol::QUASIQUOTE)),
-            [b',', b'@', ..] => (2, abbreviation(Symbol::UNQUOTE_SPLICING)),
-            [b',', ..] => (1, abbreviation(Symbol::UNQUOTE)),
-            [b'[' | b']' | b'{' | b'}', ..] => {
+            b'(' => (1, Token::Datum(DatumStart::List)),
+            b'\'' => (1, abbreviation(Symbol::QUOTE)),
+            b'`' => (1, abbreviation(Symbol::QUASIQUOTE)),
+            b',' if self.follows(start + 1, b"@") => (2, abbreviation(Symbol::UNQUOTE_SPLICING)),
+            b',' => (1, abbreviation(Symbol::UNQUOTE)),
+            b'[' | b']' | b'{' | b'}' => {
+                self.position = start + 1;
                 return Err(ReadErrorKind::ReservedCharacter.at(start));
             }
-            [b'"', ..] => return self.string_token(heap).map(Some),
-            [b'|', ..] => return self.symbol_token(symbols).map(Some),
-            [b'#', ..] => return self.hash_token().map(Some),
+            b'"' => return self.string_token(heap).map(Some),
+            b'|' => return self.symbol_token(symbols).map(Some),
+            b'#' => return self.hash_token().map(Some),
             _ => return self.atom_token(symbols).map(Some),
         };
         self.position += length;
@@ -955,18 +1119,21 @@ impl<'src> Reader<'src> {
     }
 
     /// Lexes the token at `start`, directly inside `#u8(` and not `)`.
-    fn byte_token(&mut self, start: usize) -> Result<Token<'src>, ReadError> {
-        if self.source[start..].starts_with("#;") {
+    fn byte_token(&mut self, start: usize) -> Result<Token, ReadError> {
+        if self.follows(start, b"#;") {
             return self.hash_token();
         }
         let atom = self.scan_atom(start);
-        number(atom, start).unwrap_or(Err(ReadErrorKind::NotAByte.at(start)))
+        number(self.slice(atom), start).unwrap_or(Err(ReadErrorKind::NotAByte.at(start)))
     }
 
     /// Lexes a string token and allocates the string.
-    fn string_token(&mut self, heap: &mut Heap) -> Result<Token<'src>, ReadError> {
+    fn string_token(&mut self, heap: &mut Heap) -> Result<Token, ReadError> {
         let start = self.position;
-        let text = self.delimited(b'"')?.into_owned();
+        let text = match self.delimited(b'"')? {
+            Delimited::Plain(range) => self.slice(range).to_owned(),
+            Delimited::Decoded(text) => text,
+        };
         let mut objects = Objects {
             heap,
             spans: &mut self.spans,
@@ -977,18 +1144,18 @@ impl<'src> Reader<'src> {
     }
 
     /// Lexes a `|...|` identifier.
-    fn symbol_token(&mut self, symbols: &mut SymbolTable) -> Result<Token<'src>, ReadError> {
-        let name = self.delimited(b'|')?;
-        let symbol = self.identifier(symbols, &name);
+    fn symbol_token(&mut self, symbols: &mut SymbolTable) -> Result<Token, ReadError> {
+        let symbol = match self.delimited(b'|')? {
+            Delimited::Plain(range) => self.identifier(symbols, self.slice(range)),
+            Delimited::Decoded(name) => self.identifier(symbols, &name),
+        };
         Ok(Token::Datum(DatumStart::Atom(Value::Symbol(symbol))))
     }
 
     /// Reads the text from the `quote` at the reader's position to the next
     /// `quote`, decoding escapes, and continues reading after it. `quote` is
-    /// `"` for a string and `|` for an identifier. Text with no escape and,
-    /// in a string, no CR is borrowed from the source.
-    fn delimited(&mut self, quote: u8) -> Result<Cow<'src, str>, ReadError> {
-        let source = self.source;
+    /// `"` for a string and `|` for an identifier.
+    fn delimited(&mut self, quote: u8) -> Result<Delimited, ReadError> {
         let open = self.position;
         let content = open + 1;
         let construct = if quote == b'"' {
@@ -1003,52 +1170,131 @@ impl<'src> Reader<'src> {
         let mut decoded: Option<String> = None;
         let mut at = content;
         loop {
-            let special = source.as_bytes()[at..]
-                .iter()
-                .position(|&byte| is_special(byte))
-                .map(|run| at + run)
-                .ok_or(ReadErrorKind::Unterminated(construct).at(open))?;
+            let special = self.find(at, is_special);
+            let Some(&byte) = self.text().as_bytes().get(special) else {
+                self.position = special;
+                return Err(ReadErrorKind::Unterminated(construct).at(open));
+            };
+            self.examine(1);
             if let Some(text) = &mut decoded {
-                text.push_str(&source[at..special]);
+                text.push_str(&self.input.text()[at..special]);
             }
-            let mut rest = source[special + 1..].chars();
-            let piece = match source.as_bytes()[special] {
+            let (piece, next) = match byte {
                 byte if byte == quote => {
                     self.position = special + 1;
-                    return Ok(decoded.map_or(Cow::Borrowed(&source[content..special]), Cow::Owned));
+                    return Ok(
+                        decoded.map_or(Delimited::Plain(content..special), Delimited::Decoded)
+                    );
                 }
-                b'\\' => decode_escape(&mut rest, construct).map_err(|kind| {
-                    let offset = if matches!(kind, ReadErrorKind::Unterminated(_)) {
-                        open
-                    } else {
-                        special
-                    };
-                    kind.at(offset)
-                })?,
+                b'\\' => match self.decode_escape(special + 1, construct) {
+                    Ok(decoded) => decoded,
+                    Err(kind) => {
+                        self.position = self.past_closing_quote(special, quote);
+                        let offset = if matches!(kind, ReadErrorKind::Unterminated(_)) {
+                            open
+                        } else {
+                            special
+                        };
+                        return Err(kind.at(offset));
+                    }
+                },
                 // A CR in a string.
-                _ => {
-                    skip_lf(&mut rest);
-                    Some('\n')
-                }
+                _ => (Some('\n'), self.skip_lf(special + 1)),
             };
             decoded
-                .get_or_insert_with(|| source[content..special].to_owned())
+                .get_or_insert_with(|| self.input.text()[content..special].to_owned())
                 .extend(piece);
-            at = source.len() - rest.as_str().len();
+            at = next;
+        }
+    }
+
+    /// Decodes the escape whose first byte after the backslash is at `at`,
+    /// and returns the character it stands for, or `None` for a line
+    /// continuation, with the offset where the text goes on. Reaching the
+    /// end of input inside the escape is `Unterminated(construct)`.
+    ///
+    /// A `|...|` identifier takes every escape a string does except the line
+    /// continuation, which stands for no character. §7.1.1's grammar admits
+    /// only the hex escapes, the mnemonic escapes and `\|` there, but §2.1
+    /// allows "the same escapes available in strings", and the reader accepts
+    /// both.
+    fn decode_escape(
+        &mut self,
+        at: usize,
+        construct: Construct,
+    ) -> Result<(Option<char>, usize), ReadErrorKind> {
+        let unterminated = ReadErrorKind::Unterminated(construct);
+        let c = self.byte(at).ok_or(unterminated)?;
+        if let Some(&(_, decoded)) = MNEMONIC_ESCAPES
+            .iter()
+            .find(|&&(letter, _)| letter == char::from(c))
+        {
+            return Ok((Some(decoded), at + 1));
+        }
+        let decoded = match c {
+            b'|' | b'"' | b'\\' => char::from(c),
+            b'x' | b'X' => {
+                let digits = at + 1..self.find(at + 1, |byte| !byte.is_ascii_hexdigit());
+                return match self.byte(digits.end) {
+                    None => Err(unterminated),
+                    Some(b';') if !digits.is_empty() => {
+                        let end = digits.end + 1;
+                        scalar_from_hex(self.slice(digits)).map(|c| (Some(c), end))
+                    }
+                    Some(_) => Err(ReadErrorKind::MalformedHexEscape),
+                };
+            }
+            b' ' | b'\t' | b'\r' | b'\n' if construct == Construct::String => {
+                let (mut blank, mut at) = (c, at);
+                while matches!(blank, b' ' | b'\t') {
+                    at += 1;
+                    blank = self.byte(at).ok_or(unterminated)?;
+                }
+                let after = match blank {
+                    b'\n' => at + 1,
+                    b'\r' => self.skip_lf(at + 1),
+                    _ => return Err(ReadErrorKind::UnknownEscape),
+                };
+                let next = self.find(after, |byte| !matches!(byte, b' ' | b'\t'));
+                return Ok((None, next));
+            }
+            _ => return Err(ReadErrorKind::UnknownEscape),
+        };
+        Ok((Some(decoded), at + 1))
+    }
+
+    /// The offset past the LF at `at`, or `at` when the byte there is none,
+    /// so that a CRLF line ending is one line ending.
+    fn skip_lf(&mut self, at: usize) -> usize {
+        if self.byte(at) == Some(b'\n') {
+            at + 1
+        } else {
+            at
+        }
+    }
+
+    /// The offset just past the `quote` that closes the delimited token
+    /// whose text continues at `from`, a backslash or any later offset. A
+    /// backslash escapes the byte after it. That is the end of the text when
+    /// none closes it.
+    fn past_closing_quote(&mut self, from: usize, quote: u8) -> usize {
+        let mut at = from;
+        loop {
+            at = self.find(at, |byte| byte == b'\\' || byte == quote);
+            match self.text().as_bytes().get(at).copied() {
+                Some(byte) if byte == quote => return at + 1,
+                Some(_) if self.reach(at + 2) => at += 2,
+                _ => return self.text().len(),
+            }
         }
     }
 
     /// Lexes a token starting with `#`, other than a block comment or a directive.
-    fn hash_token(&mut self) -> Result<Token<'src>, ReadError> {
+    fn hash_token(&mut self) -> Result<Token, ReadError> {
         let start = self.position;
         let unknown = ReadErrorKind::UnknownHashSyntax.at(start);
         let after = start + 1;
-        match self
-            .source
-            .as_bytes()
-            .get(after)
-            .map(u8::to_ascii_lowercase)
-        {
+        match self.byte(after).map(|byte| byte.to_ascii_lowercase()) {
             Some(b'(') => {
                 self.position = after + 1;
                 Ok(Token::Datum(DatumStart::Vector))
@@ -1059,27 +1305,35 @@ impl<'src> Reader<'src> {
             }
             Some(b'\\') => self.character_token(start),
             Some(b'0'..=b'9') => {
-                let (digits, rest) = number::split_digits(&self.source[after..]);
-                let name = digits.trim_start_matches('0');
-                let datum = match rest.as_bytes().first() {
+                let digits_end = self.find(after, |byte| !byte.is_ascii_digit());
+                let zeros = self.text().as_bytes()[after..digits_end]
+                    .iter()
+                    .take_while(|&&digit| digit == b'0')
+                    .count();
+                let name = after + zeros..digits_end;
+                let datum = match self.byte(digits_end) {
                     Some(b'=') => DatumStart::Label(name),
                     Some(b'#') => DatumStart::Reference(name),
-                    _ => return Err(unknown),
+                    _ => {
+                        self.scan_atom(start);
+                        return Err(unknown);
+                    }
                 };
-                self.position = after + digits.len() + 1;
+                self.position = digits_end + 1;
                 Ok(Token::Datum(datum))
             }
             Some(b'u') => {
-                let opening = self.source.as_bytes().get(after..after + 3);
-                if opening.is_some_and(|opening| opening.eq_ignore_ascii_case(b"u8(")) {
+                if self.follows(after, b"u8(") {
                     self.position = after + 3;
                     Ok(Token::Datum(DatumStart::Bytevector))
                 } else {
+                    self.scan_atom(start);
                     Err(unknown)
                 }
             }
             Some(b't' | b'f') => {
                 let atom = self.scan_atom(after);
+                let atom = self.slice(atom);
                 let is =
                     |names: [&str; 2]| names.iter().any(|name| atom.eq_ignore_ascii_case(name));
                 let value = if is(["t", "true"]) {
@@ -1093,19 +1347,21 @@ impl<'src> Reader<'src> {
             }
             _ => {
                 let atom = self.scan_atom(start);
-                number(atom, start).unwrap_or(Err(unknown))
+                number(self.slice(atom), start).unwrap_or(Err(unknown))
             }
         }
     }
 
     /// Lexes the `#\` token at `start`. The first character after it is the
     /// character, even when it is a delimiter.
-    fn character_token(&mut self, start: usize) -> Result<Token<'src>, ReadError> {
+    fn character_token(&mut self, start: usize) -> Result<Token, ReadError> {
         let first = start + 2;
-        if first >= self.source.len() {
+        if self.byte(first).is_none() {
+            self.position = self.text().len();
             return Err(ReadErrorKind::UnknownHashSyntax.at(start));
         }
         let token = self.scan_atom(first);
+        let token = self.slice(token);
         let mut chars = token.chars();
         let c = match (chars.next(), chars.next()) {
             (Some(c), None) => c,
@@ -1115,9 +1371,10 @@ impl<'src> Reader<'src> {
     }
 
     /// Lexes an atom that does not start with `#`.
-    fn atom_token(&mut self, symbols: &mut SymbolTable) -> Result<Token<'src>, ReadError> {
+    fn atom_token(&mut self, symbols: &mut SymbolTable) -> Result<Token, ReadError> {
         let start = self.position;
         let atom = self.scan_atom(start);
+        let atom = self.slice(atom);
         match classify_atom(atom) {
             Atom::Dot => Ok(Token::Dot),
             Atom::Number(read) => number_token(read, start),
@@ -1130,15 +1387,18 @@ impl<'src> Reader<'src> {
     }
 
     /// Scans from `start` to the next delimiter or end of input, always
-    /// taking the first character, and continues reading after it.
-    fn scan_atom(&mut self, start: usize) -> &'src str {
-        let mut chars = self.source[start..].chars();
-        chars.next();
-        let rest = chars.as_str();
-        let end = self.source.len() - rest.len()
-            + rest.bytes().position(is_delimiter).unwrap_or(rest.len());
+    /// taking the first character, and continues reading after it. Returns
+    /// the range of the atom.
+    fn scan_atom(&mut self, start: usize) -> Range<usize> {
+        self.reach(start + 1);
+        let first = self.text()[start..]
+            .chars()
+            .next()
+            .map_or(0, char::len_utf8);
+        self.examine(first);
+        let end = self.find(start + first, is_delimiter);
         self.position = end;
-        &self.source[start..end]
+        start..end
     }
 
     /// The symbol an identifier token names, folded while fold-case is on.
@@ -1167,65 +1427,6 @@ fn scalar_from_hex(digits: &str) -> Result<char, ReadErrorKind> {
         .ok_or(ReadErrorKind::NotAScalarValue)
 }
 
-/// Skips the LF that follows a CR, so that a CRLF line ending is one line
-/// ending.
-fn skip_lf(rest: &mut Chars<'_>) {
-    if let Some(after) = rest.as_str().strip_prefix('\n') {
-        *rest = after.chars();
-    }
-}
-
-/// Decodes the escape after a backslash that `rest` now follows, and returns
-/// the character it stands for, or `None` for a line continuation. Reaching
-/// the end of input inside the escape is `Unterminated(construct)`.
-///
-/// A `|...|` identifier takes every escape a string does except the line
-/// continuation, which stands for no character. §7.1.1's grammar admits only
-/// the hex escapes, the mnemonic escapes and `\|` there, but §2.1 allows
-/// "the same escapes available in strings", and the reader accepts both.
-fn decode_escape(
-    rest: &mut Chars<'_>,
-    construct: Construct,
-) -> Result<Option<char>, ReadErrorKind> {
-    let unterminated = ReadErrorKind::Unterminated(construct);
-    let c = rest.next().ok_or(unterminated)?;
-    if let Some(&(_, decoded)) = MNEMONIC_ESCAPES.iter().find(|&&(letter, _)| letter == c) {
-        return Ok(Some(decoded));
-    }
-    let decoded = match c {
-        '|' | '"' | '\\' => c,
-        'x' | 'X' => {
-            let after_marker = rest.as_str();
-            let count = after_marker
-                .bytes()
-                .take_while(u8::is_ascii_hexdigit)
-                .count();
-            let (digits, after_digits) = after_marker.split_at(count);
-            *rest = after_digits.chars();
-            match rest.next() {
-                None => return Err(unterminated),
-                Some(';') if !digits.is_empty() => scalar_from_hex(digits)?,
-                Some(_) => return Err(ReadErrorKind::MalformedHexEscape),
-            }
-        }
-        ' ' | '\t' | '\r' | '\n' if construct == Construct::String => {
-            let mut current = c;
-            while matches!(current, ' ' | '\t') {
-                current = rest.next().ok_or(unterminated)?;
-            }
-            match current {
-                '\n' => {}
-                '\r' => skip_lf(rest),
-                _ => return Err(ReadErrorKind::UnknownEscape),
-            }
-            *rest = rest.as_str().trim_start_matches([' ', '\t']).chars();
-            return Ok(None);
-        }
-        _ => return Err(ReadErrorKind::UnknownEscape),
-    };
-    Ok(Some(decoded))
-}
-
 /// The character a `#\` token longer than one character names: `x` and hex
 /// digits, or one of the standard names.
 fn named_character(token: &str) -> Result<char, ReadErrorKind> {
@@ -1243,15 +1444,12 @@ fn named_character(token: &str) -> Result<char, ReadErrorKind> {
 
 /// The number token for `atom`, which starts at `start`, or `None` when
 /// `atom` is not number syntax.
-fn number<'src>(atom: &str, start: usize) -> Option<Result<Token<'src>, ReadError>> {
+fn number(atom: &str, start: usize) -> Option<Result<Token, ReadError>> {
     number::read(atom, 10).map(|read| number_token(read, start))
 }
 
 /// The token for a number read from the atom that starts at `start`.
-fn number_token<'src>(
-    read: Result<Value, ReadErrorKind>,
-    start: usize,
-) -> Result<Token<'src>, ReadError> {
+fn number_token(read: Result<Value, ReadErrorKind>, start: usize) -> Result<Token, ReadError> {
     read.map(|value| Token::Datum(DatumStart::Atom(value)))
         .map_err(|kind| kind.at(start))
 }

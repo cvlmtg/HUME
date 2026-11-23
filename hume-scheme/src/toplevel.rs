@@ -8,6 +8,7 @@ use crate::builtin::{self, Environments};
 use crate::compiler::{Environment, IncludeResolver};
 use crate::error::Error;
 use crate::heap::{EnvironmentHandle, Heap, Rooted, StringHandle};
+use crate::host::Host;
 use crate::library::{self, Found, Libraries, LibraryName};
 use crate::symbol::{Symbol, SymbolTable};
 use crate::value::Value;
@@ -37,8 +38,13 @@ pub(crate) struct TopLevel {
 
 impl TopLevel {
     /// The standard and the interaction environment, with the builtins
-    /// allocated in `heap` and named in `symbols`.
-    pub(crate) fn new(heap: &mut Heap, symbols: &mut SymbolTable) -> Self {
+    /// allocated in `heap` and named in `symbols`, over `host` when there is
+    /// one.
+    pub(crate) fn new(
+        heap: &mut Heap,
+        symbols: &mut SymbolTable,
+        host: Option<Box<dyn Host>>,
+    ) -> Self {
         // A procedure that returns an environment names its handle, so the
         // environments exist before the builtins do and hold nothing until
         // they have.
@@ -47,8 +53,12 @@ impl TopLevel {
             report: heap.alloc_environment(Environment::open()),
             null: heap.alloc_environment(Environment::open()),
         };
-        let standard =
-            Environment::standard(builtin::standard_variables(heap, symbols, environments));
+        let standard = Environment::standard(builtin::standard_variables(
+            heap,
+            symbols,
+            environments,
+            host,
+        ));
         heap.locations_mut().close_standard();
         let interaction = Environment::interaction(&standard, heap.locations_mut());
         let standard = heap.alloc_environment(standard);

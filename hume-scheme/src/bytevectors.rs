@@ -25,7 +25,7 @@ fn bytevector(value: Value) -> Result<BytevectorHandle, Error> {
 
 /// `value` as a byte, for an argument whose template is byte: an exact
 /// integer in 0..=255.
-fn byte(value: Value) -> Result<u8, Error> {
+pub(crate) fn byte(value: Value) -> Result<u8, Error> {
     match value {
         Value::Fixnum(k) => u8::try_from(k).ok(),
         _ => None,
