@@ -439,21 +439,13 @@ pub(crate) enum Instr {
     /// Calls as [`Instr::Call`] does, in place of the running frame: the
     /// value of the call is the frame's value.
     TailCall(u32),
-    /// As [`Instr::Call`] with the op's operand count of arguments,
-    /// computing the op in place of the call when the operator is the op's
-    /// builtin.
-    Inline(InlineOp),
-    /// As [`Instr::TailCall`] with the op's operand count of arguments,
-    /// computing the op in place of the call when the operator is the op's
-    /// builtin.
-    TailInline(InlineOp),
     /// Computes the op on the op's operand count of values on top of the
     /// stack, and replaces them with its value. No operator is pushed: the
-    /// call's operator is a location nothing assigns.
-    InlineUnchecked(InlineOp),
-    /// As [`Instr::InlineUnchecked`], in place of the running frame: the
-    /// op's value is the frame's value.
-    TailInlineUnchecked(InlineOp),
+    /// call's operator is a standard location, which nothing assigns.
+    Inline(InlineOp),
+    /// As [`Instr::Inline`], in place of the running frame: the op's value
+    /// is the frame's value.
+    TailInline(InlineOp),
     /// Ends the frame with the value on top of the stack.
     Return,
 }
@@ -486,8 +478,6 @@ impl Instr {
             | Self::TailCall(_)
             | Self::Inline(_)
             | Self::TailInline(_)
-            | Self::InlineUnchecked(_)
-            | Self::TailInlineUnchecked(_)
             | Self::Return => None,
         }
     }

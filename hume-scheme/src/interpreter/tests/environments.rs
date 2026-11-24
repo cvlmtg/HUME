@@ -49,6 +49,67 @@ fn rewrites_reach_standard_procedures_whatever_the_repl_defines() {
 }
 
 #[test]
+fn the_interaction_environment_imports_the_builtins() {
+    let mut interpreter = Interpreter::new();
+    eval(&mut interpreter, "(define (old p) (car p))");
+    assert_raises(
+        &mut interpreter,
+        "(set! car cdr)",
+        "immutable binding",
+        &["car"],
+    );
+    eval(
+        &mut interpreter,
+        "(define (car p) 'mine) (define (new p) (car p))",
+    );
+    assert_values(
+        &mut interpreter,
+        &[
+            ("(old '(1 2))", "1"),
+            ("(new '(1 2))", "mine"),
+            ("(car '(1 2))", "mine"),
+        ],
+    );
+}
+
+#[test]
+fn a_definition_of_an_imported_variable_binds_before_its_expression_runs() {
+    let mut interpreter = Interpreter::new();
+    assert_values(
+        &mut interpreter,
+        &[
+            // A body that called the builtin `length` would give 12.
+            (
+                "(define (length l) (if (null? l) 0 (+ 10 (length (cdr l))))) \
+                 (length '(1 2 3))",
+                "30",
+            ),
+            ("(begin (define (car p) 'mine) (car '(1)))", "mine"),
+        ],
+    );
+    assert_raises(
+        &mut interpreter,
+        "(define cdr cdr)",
+        "unbound variable",
+        &["cdr"],
+    );
+    assert_raises(&mut interpreter, "(cdr '(1))", "unbound variable", &["cdr"]);
+}
+
+#[test]
+fn a_call_of_a_builtin_through_a_variable_of_the_repl_is_a_native_call() {
+    let mut interpreter = Interpreter::new();
+    eval(&mut interpreter, "(define add +)");
+    let before = interpreter.vm.native_calls;
+    let value = eval(
+        &mut interpreter,
+        "(do ((i 0 (+ i 1))) ((= i 1000) i) (add i 1))",
+    );
+    assert_eq!(as_fixnum(value), 1000);
+    assert_eq!(interpreter.vm.native_calls - before, 1000);
+}
+
+#[test]
 fn a_literal_matches_while_both_identifiers_share_a_binding() {
     let mut interpreter = Interpreter::new();
     eval(
@@ -158,7 +219,7 @@ fn eval_runs_in_the_environment_it_is_given() {
         &mut interpreter,
         &[("(eval '(* 7 3) (environment '(scheme base)))", "21")],
     );
-    eval(&mut interpreter, "(set! + -)");
+    eval(&mut interpreter, "(define + -)");
     assert_values(
         &mut interpreter,
         &[

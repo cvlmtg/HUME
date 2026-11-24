@@ -366,9 +366,9 @@ fn record_procedures_run_wherever_a_procedure_runs() {
     assert_eq!(as_fixnum(field), 7);
 
     let mut interpreter = defined(
-        "(define (f r) (car r))
-         (define (g r) (list (car r)))
-         (define-record-type p (mk x) p? (x car))",
+        "(define-record-type p (mk x) p? (x car))
+         (define (f r) (car r))
+         (define (g r) (list (car r)))",
     );
     assert_values(
         &mut interpreter,

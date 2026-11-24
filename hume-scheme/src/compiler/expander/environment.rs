@@ -20,9 +20,11 @@
 //! to an identifier before it is imported. However, a REPL should permit
 //! these actions." The interaction environment permits the import and the
 //! definition: a later import rebinds the name, and a definition binds it
-//! to a new location, as it does a name bound to syntax. An open
-//! environment, which a program's or a library's forms are compiled in,
-//! refuses both: an import of a name bound to a different binding stops
+//! to a new location. The name means that location at once, as a name no
+//! definition bound does, so the definition's own expression and the rest
+//! of its form refer to it, while code compiled before keeps the import.
+//! An open environment, which a program's or a library's forms are compiled
+//! in, refuses both: an import of a name bound to a different binding stops
 //! the import, and a definition of an imported name is refused. A sealed
 //! environment, which the standard environment and the ones `environment`
 //! returns are, refuses every definition and binds no new name.
@@ -100,8 +102,7 @@ struct Entry {
     /// An import bound the name.
     imported: bool,
     /// The location a definition of the name bound while it was bound to
-    /// syntax or to an import. It becomes the binding once it holds a
-    /// value.
+    /// syntax. It becomes the binding once it holds a value.
     pending: Option<GlobalSlot>,
 }
 
@@ -226,22 +227,20 @@ impl Environment {
         self.kind = Kind::Sealed;
     }
 
-    /// An environment that binds what `standard` binds as its own bindings,
-    /// each variable at a new location of its own that holds the same
-    /// value.
-    pub(crate) fn interaction(standard: &Self, locations: &mut Locations) -> Self {
+    /// The interaction environment, which imports every binding `standard`
+    /// has: a builtin is the standard location, which nothing assigns, and
+    /// a definition of its name binds a new location.
+    pub(crate) fn interaction(standard: &Self) -> Self {
         let entries = standard
             .entries
             .iter()
             .map(|(&name, entry)| {
-                let binding = match entry.binding {
-                    Binding::Variable(slot) => {
-                        let value = locations.get(slot).expect("a standard variable is bound");
-                        Binding::Variable(locations.bound(name, value))
-                    }
-                    ref syntax => syntax.clone(),
+                let import = Entry {
+                    binding: entry.binding.clone(),
+                    imported: true,
+                    pending: None,
                 };
-                (name, Entry::own(binding))
+                (name, import)
             })
             .collect();
         Self::with(Kind::Interaction, entries)
@@ -285,8 +284,8 @@ impl Environment {
     }
 
     /// The location a definition of `name` binds: the variable of its own
-    /// `name` is bound to, else a new location, which `name` means once it
-    /// holds a value.
+    /// `name` is bound to, else a new location, which an imported variable's
+    /// name means at once and a syntax name once it holds a value.
     pub(super) fn define_target(
         &mut self,
         name: Symbol,
@@ -312,7 +311,12 @@ impl Environment {
                 Some(refusal) => Err(refusal),
                 None => {
                     let slot = locations.mint(name);
-                    entry.pending = Some(slot);
+                    match entry.binding {
+                        Binding::Variable(_) => *entry = Entry::variable(slot),
+                        Binding::Macro(_) | Binding::Core(_) | Binding::Auxiliary(_) => {
+                            entry.pending = Some(slot);
+                        }
+                    }
                     Ok(slot)
                 }
             },

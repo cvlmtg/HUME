@@ -221,7 +221,10 @@ fn unknown_libraries_are_refused() {
 #[test]
 fn the_repl_rebinds_what_it_imports() {
     let mut interpreter = Interpreter::new();
-    eval(&mut interpreter, "(define (f) (car '(1 2))) (set! car cdr)");
+    eval(
+        &mut interpreter,
+        "(define car cdr) (define (f) (car '(1 2)))",
+    );
     eval(&mut interpreter, "(import (only (scheme base) car))");
     assert_values(&mut interpreter, &[("(car '(1 2))", "1"), ("(f)", "(2)")]);
     assert_raises(
@@ -1694,24 +1697,20 @@ fn inline_loop() -> String {
 }
 
 #[test]
-fn imported_standard_calls_run_unchecked() {
+fn only_a_call_through_a_standard_location_runs_inline() {
     let mut interpreter = Interpreter::new();
     let looped = inline_loop();
-    let checks = |interpreter: &Interpreter| interpreter.vm.inline_checks;
+    let calls = |interpreter: &Interpreter| interpreter.vm.native_calls;
 
-    let before = checks(&interpreter);
+    let before = calls(&interpreter);
     let value = run(
         &mut interpreter,
         &format!("(import (scheme base)) {looped}"),
     );
     assert_eq!(written(&interpreter, value), MILLION.to_string());
-    assert_eq!(checks(&interpreter), before);
-
-    let before = checks(&interpreter);
     let value = eval(&mut interpreter, &looped);
     assert_eq!(written(&interpreter, value), MILLION.to_string());
-    // `<`, `car` and `+` once per iteration, and the `<` that ends the loop.
-    assert_eq!(checks(&interpreter) - before, 3 * MILLION + 1);
+    assert_eq!(calls(&interpreter), before);
 
     serve_libraries(
         &mut interpreter,
@@ -1721,14 +1720,15 @@ fn imported_standard_calls_run_unchecked() {
                (begin (define plus +) (define (flip!) (set! plus -))))",
         )],
     );
-    let before = checks(&interpreter);
+    let before = calls(&interpreter);
     let value = run(
         &mut interpreter,
         "(import (scheme base) (plus)) \
          (define a (plus 5 3)) (flip!) (list a (plus 5 3))",
     );
     assert_eq!(written(&interpreter, value), "(8 2)");
-    assert_eq!(checks(&interpreter) - before, 2);
+    // `plus` twice, and `list`.
+    assert_eq!(calls(&interpreter) - before, 3);
 }
 
 #[test]
@@ -1878,7 +1878,7 @@ fn name_lookups_cost_the_same_in_every_environment() {
 }
 
 #[test]
-fn unchecked_calls_compile_and_run_in_every_position() {
+fn standard_calls_compile_inline_and_run_in_every_position() {
     let mut interpreter = Interpreter::new();
     let base = environment_of(&mut interpreter, "(environment '(scheme base))");
     let instructions = |interpreter: &mut Interpreter, source: &str| -> Vec<Instr> {
@@ -1911,17 +1911,16 @@ fn unchecked_calls_compile_and_run_in_every_position() {
             let code = instructions(&mut interpreter, &source);
             assert!(
                 code.iter().any(|&instr| match instr {
-                    Instr::TailInlineUnchecked(found) => tail && found == op,
-                    Instr::InlineUnchecked(found) => !tail && found == op,
+                    Instr::TailInline(found) => tail && found == op,
+                    Instr::Inline(found) => !tail && found == op,
                     _ => false,
                 }),
                 "{source}: {code:?}"
             );
             assert!(
-                !code.iter().any(|instr| matches!(
-                    instr,
-                    Instr::Call(_) | Instr::TailCall(_) | Instr::Inline(_) | Instr::TailInline(_)
-                )),
+                !code
+                    .iter()
+                    .any(|instr| matches!(instr, Instr::Call(_) | Instr::TailCall(_))),
                 "{source}: {code:?}"
             );
         }

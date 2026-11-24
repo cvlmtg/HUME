@@ -152,15 +152,16 @@ they hold, such as the environment, stays rooted for the collector.
 ## Names the compiler can inline
 
 The standard names of `car`, `+`, `eq?` and the like are bound at locations that
-no Scheme code assigns. When the compiler sees a call to one of those locations
-it emits a dedicated instruction instead of an ordinary call. The instruction
-runs the operation on its operands directly, with a fast path for fixnum
-arithmetic, and evaluates no operator.
+no Scheme code assigns, in a program, in a library and at the REPL alike. A
+REPL that defines `car` binds a new location, which the definition's own body
+and code compiled after it call, while code compiled before keeps the standard
+one. When the compiler sees a call to one of the standard locations it emits a
+dedicated instruction instead of an ordinary call. The instruction runs the
+operation on its operands directly, with a fast path for fixnum arithmetic, and
+evaluates no operator.
 
 Only calls with the common operand count run inline: two operands for `+`, `-`,
 `*`, `=`, `<`, `>`, `<=`, `>=`, `cons` and `eq?`, and one for `car`, `cdr`, `null?`,
-`pair?` and `not`. Any other count is an ordinary call. A call through a
-location that holds one of these primitives but could be reassigned, such as a
-variable at a REPL, compiles to an instruction that first checks that the operator
-is still the primitive and falls back to an ordinary call if it is not. A name
-shadowed by a local binding never inlines.
+`pair?` and `not`. Any other count is an ordinary call. So is a call through any
+other location that holds one of these primitives, such as `add` after
+`(define add +)`, and a call through a name shadowed by a local binding.

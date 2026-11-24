@@ -350,9 +350,6 @@ pub(crate) struct Vm {
     /// How many native calls ran.
     #[cfg(test)]
     pub(crate) native_calls: usize,
-    /// How many times a checked inline instruction read its operator.
-    #[cfg(test)]
-    pub(crate) inline_checks: usize,
     /// How many instructions closure frames dispatched.
     #[cfg(test)]
     pub(crate) dispatched: usize,
@@ -392,8 +389,6 @@ impl Default for Vm {
             run_peak: 0,
             #[cfg(test)]
             native_calls: 0,
-            #[cfg(test)]
-            inline_checks: 0,
             #[cfg(test)]
             dispatched: 0,
             #[cfg(test)]
@@ -662,37 +657,17 @@ impl Vm {
                             }
                             Ok(())
                         }
-                        Instr::Inline(op)
-                        | Instr::TailInline(op)
-                        | Instr::InlineUnchecked(op)
-                        | Instr::TailInlineUnchecked(op) => {
+                        Instr::Inline(op) | Instr::TailInline(op) => {
                             let first = stack.len() - op.operands() as usize;
-                            let checked = matches!(instr, Instr::Inline(_) | Instr::TailInline(_));
-                            let tail = matches!(
-                                instr,
-                                Instr::TailInline(_) | Instr::TailInlineUnchecked(_)
-                            );
-                            if checked {
-                                #[cfg(test)]
-                                {
-                                    self.inline_checks += 1;
-                                }
-                                if heap.inline_op(stack[first - 1].get(heap)) != Some(op) {
-                                    frame.pc = pc;
-                                    break Left::Calling {
-                                        argc: op.operands() as usize,
-                                        tail,
-                                    };
-                                }
-                            }
+                            let tail = matches!(instr, Instr::TailInline(_));
                             if op.allocates() {
                                 frame.pc = pc;
-                                break Left::Allocating { op, checked, tail };
+                                break Left::Allocating { op, tail };
                             }
                             match inline_value(heap, stack, first, op) {
                                 Err(error) => Err(error),
                                 Ok(value) => {
-                                    place(stack, first, checked, value);
+                                    place(stack, first, value);
                                     if tail {
                                         frame.pc = pc;
                                         break Left::Ending;
@@ -726,12 +701,12 @@ impl Vm {
             match left {
                 Left::At(instr) => break instr,
                 Left::Ending => self.end_frame(heap),
-                Left::Allocating { op, checked, tail } => {
+                Left::Allocating { op, tail } => {
                     let operands = op.operands() as usize;
                     self.take_arguments(heap, operands);
                     let value = op.call(heap, &self.arguments)?;
                     let first = self.stack.len() - operands;
-                    place(&mut self.stack, first, checked, value);
+                    place(&mut self.stack, first, value);
                     if tail {
                         self.end_frame(heap);
                     }
@@ -780,8 +755,6 @@ impl Vm {
             | Instr::JumpIfFalse(_)
             | Instr::Inline(_)
             | Instr::TailInline(_)
-            | Instr::InlineUnchecked(_)
-            | Instr::TailInlineUnchecked(_)
             | Instr::Call(_)
             | Instr::TailCall(_)
             | Instr::Return => unreachable!("the dispatch loop runs it"),
@@ -1465,18 +1438,12 @@ enum Left {
     At(Instr),
     /// With the frame's value on top of the stack, which ends the frame.
     Ending,
-    /// At a call with `argc` arguments, in place of the frame when `tail`:
-    /// a call instruction, or an inline op whose operator is not the op's
-    /// builtin.
+    /// At a call instruction with `argc` arguments, in place of the frame
+    /// when `tail`.
     Calling { argc: usize, tail: bool },
-    /// At an inline op that allocates, whose operator, when `checked`, is
-    /// the op's builtin. It runs outside the loop, which borrows the heap
-    /// for the running code.
-    Allocating {
-        op: InlineOp,
-        checked: bool,
-        tail: bool,
-    },
+    /// At an inline op that allocates. It runs outside the loop, which
+    /// borrows the heap for the running code.
+    Allocating { op: InlineOp, tail: bool },
 }
 
 /// The value of `op`, an op that does not allocate, on the op's operand
@@ -1511,11 +1478,10 @@ fn inline_value(
 }
 
 /// Replaces an inline op's operands, which lie on `stack` from the index
-/// `first` on, and its operator below them when the op was `checked`, with
-/// the op's value.
+/// `first` on, with the op's value.
 #[inline(always)]
-fn place(stack: &mut Vec<Variable>, first: usize, checked: bool, value: Value) {
-    stack.truncate(first - usize::from(checked));
+fn place(stack: &mut Vec<Variable>, first: usize, value: Value) {
+    stack.truncate(first);
     stack.push(Variable::Value(value));
 }
 

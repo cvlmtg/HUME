@@ -18,9 +18,8 @@ pub(crate) struct TopLevel {
     /// Each standard binding: the core forms, the auxiliary keywords and
     /// the builtins, whose locations nothing assigns.
     standard: EnvironmentHandle,
-    /// The REPL's environment: every standard binding, each variable at a
-    /// location of its own, and what the embedder and the evaluated forms
-    /// define.
+    /// The REPL's environment: every standard binding, imported, and what
+    /// the embedder and the evaluated forms define.
     interaction: EnvironmentHandle,
     /// Keeps the environments alive for the interpreter's life.
     _roots: [Rooted; 4],
@@ -60,7 +59,7 @@ impl TopLevel {
             host,
         ));
         heap.locations_mut().close_standard();
-        let interaction = Environment::interaction(&standard, heap.locations_mut());
+        let interaction = Environment::interaction(&standard);
         let standard = heap.alloc_environment(standard);
         let report = library::r5rs_exports(heap, symbols, standard);
         let null = report

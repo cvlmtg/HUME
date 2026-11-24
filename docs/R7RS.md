@@ -78,26 +78,27 @@ resolve at compile time to a location of an environment, a slot of one table the
 heap owns, which holds an unbound marker until the variable is defined.
 
 **Primitive inlining.** The standard environment's variables sit at locations no
-Scheme code assigns: an import or a name a derived form inserts reaches one, and
-the REPL's own variables are separate locations. A call whose operator resolves to
-a standard location of `car`, `+`, `eq?` or another primitive therefore compiles
-to an opcode that runs the op on its operands, with a fixnum fast path for
-arithmetic, and no operator is evaluated or checked. A call through any other
-location that holds a primitive when the call compiles, a REPL variable (§5.2) or a
-library's own variable, compiles to an opcode that checks that its operator is
-still the builtin and otherwise makes the ordinary call. A name shadowed by a local
-binding stays an ordinary call. The two-operand calls of `+`, `-`, `*`, `=`, `<`,
-`>`, `<=`, `>=`, `cons` and `eq?` and the one-operand calls of `car`, `cdr`,
-`null?`, `pair?` and `not` run inline; any other operand count is an ordinary call.
+Scheme code assigns: an import, the REPL's binding of a builtin and a name a
+derived form inserts all reach one. A call whose operator resolves to a standard
+location of `car`, `+`, `eq?` or another primitive therefore compiles to an opcode
+that runs the op on its operands, with a fixnum fast path for arithmetic, and no
+operator is evaluated. A call through any other location, a variable of the REPL
+or of a library that holds a primitive, is an ordinary call, and so is a call
+through a name a local binding shadows. The two-operand calls of `+`, `-`, `*`,
+`=`, `<`, `>`, `<=`, `>=`, `cons` and `eq?` and the one-operand calls of `car`,
+`cdr`, `null?`, `pair?` and `not` run inline; any other operand count is an
+ordinary call.
 
 **Top level.** `Interpreter::eval` evaluates as a REPL does (§5.7). Its
-environment starts with the core syntax and the builtin procedures bound, each
-variable at a location of its own, so it is no program (§5.1). It takes import
+environment starts with the core syntax and the builtin procedures imported from
+the standard environment, so it is no program (§5.1). It takes import
 declarations anywhere among its forms. An import binds each name its import sets
 yield to the library's binding, in place of what the name was bound to, and code
 compiled before keeps the binding it was compiled against. A `set!` of an imported
 binding is the error `immutable binding`; a definition of an imported name binds it
-to a new location, as a REPL permits (§5.2). The standard libraries importable are
+to a new location, as a REPL permits (§5.2). The name means that location before the
+definition's expression is evaluated, so a redefinition that calls itself recurses,
+and `(define car car)` raises `unbound variable`. The standard libraries importable are
 `(scheme base)`, `(scheme case-lambda)`, `(scheme char)`, `(scheme cxr)`, `(scheme
 eval)`, `(scheme file)`, `(scheme inexact)`, `(scheme lazy)`, `(scheme load)`,
 `(scheme process-context)`, `(scheme r5rs)`, `(scheme read)`, `(scheme repl)`,

@@ -2,16 +2,16 @@ use super::*;
 use crate::symbol::SymbolTable;
 use crate::testing::as_fixnum;
 
-/// An environment that binds the core forms and the auxiliary keywords and
-/// nothing else, with the locations it is given.
-fn syntax_only(locations: &mut Locations) -> Environment {
-    Environment::interaction(&Environment::standard([]), locations)
+/// An interaction environment that imports the core forms and the
+/// auxiliary keywords and nothing else.
+fn syntax_only() -> Environment {
+    Environment::interaction(&Environment::standard([]))
 }
 
 #[test]
 fn a_definition_of_syntax_takes_effect_when_its_location_holds_a_value() {
     let mut locations = Locations::default();
-    let mut environment = syntax_only(&mut locations);
+    let mut environment = syntax_only();
     let slot = environment
         .define_target(Symbol::IF, &mut locations)
         .unwrap_or_else(|_| panic!("an interaction environment binds any name"));
@@ -33,7 +33,7 @@ fn a_definition_of_syntax_takes_effect_when_its_location_holds_a_value() {
 #[test]
 fn a_referenced_name_stays_unbound_until_defined() {
     let mut locations = Locations::default();
-    let mut environment = syntax_only(&mut locations);
+    let mut environment = syntax_only();
     let name = SymbolTable::default().intern("x");
     let slot = environment.reference(name, &mut locations);
     assert!(matches!(
@@ -50,7 +50,7 @@ fn a_referenced_name_stays_unbound_until_defined() {
 #[test]
 fn an_embedder_binding_reuses_an_own_variable_and_replaces_syntax() {
     let mut locations = Locations::default();
-    let mut environment = syntax_only(&mut locations);
+    let mut environment = syntax_only();
     let name = SymbolTable::default().intern("x");
     environment.bind(name, Value::Fixnum(1), &mut locations);
     let Meaning::Bound(Bound {

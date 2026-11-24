@@ -2995,18 +2995,21 @@ fn collect_once(interpreter: &mut Interpreter) {
 }
 
 #[test]
-fn inlined_calls_follow_rebinding() {
+fn calls_compiled_after_an_op_is_rebound_follow_the_rebinding() {
     let mut interpreter = Interpreter::new();
     assert_values(
         &mut interpreter,
         &[
-            ("(define (f) (+ 1 2)) (set! + -) (f)", "-1"),
+            (
+                "(define (f) (+ 1 2)) (define + -) (list (f) (+ 1 2))",
+                "(3 -1)",
+            ),
             ("(let ((+ -)) (+ 1 2))", "-1"),
         ],
     );
 
     let mut interpreter = Interpreter::new();
-    eval(&mut interpreter, "(define (f) (+ 1 2)) (set! + -)");
+    eval(&mut interpreter, "(define + -) (define (f) (+ 1 2))");
     collect_once(&mut interpreter);
     interpreter.define_native("anything", Arity::Exactly(0), |_, _, _| {
         Ok(Value::Unspecified)
@@ -3014,7 +3017,7 @@ fn inlined_calls_follow_rebinding() {
     assert_values(&mut interpreter, &[("(f)", "-1"), ("(+ 1 2)", "-1")]);
 
     let mut interpreter = Interpreter::new();
-    eval(&mut interpreter, "(define (f) (+ 1 2)) (set! + -)");
+    eval(&mut interpreter, "(define + -) (define (f) (+ 1 2))");
     collect_once(&mut interpreter);
     interpreter.define_native("+", Arity::Exactly(2), |_, symbols, _| {
         Ok(Value::Symbol(symbols.intern("double")))
@@ -3025,7 +3028,7 @@ fn inlined_calls_follow_rebinding() {
     assert_values(
         &mut interpreter,
         &[(
-            "(define (h) (* 10 (+ 1 2))) (set! + (lambda (a b) (- a b))) (h)",
+            "(define (+ a b) (- a b)) (define (h) (* 10 (+ 1 2))) (h)",
             "-10",
         )],
     );
@@ -3034,7 +3037,7 @@ fn inlined_calls_follow_rebinding() {
     interpreter.set_recursion_limit(100);
     eval(
         &mut interpreter,
-        "(define (r n) (* 1 (+ n 1))) (set! + (lambda (a b) (r a)))",
+        "(define (+ a b) (r a)) (define (r n) (* 1 (+ n 1)))",
     );
     let error = eval_error(&mut interpreter, "(r 0)");
     assert_eq!(error.message(), "recursion limit exceeded");
@@ -3073,12 +3076,12 @@ fn inlined_errors_match_native_errors() {
 }
 
 #[test]
-fn inlined_call_to_a_rebound_closure_is_a_tail_call() {
+fn a_call_of_a_redefined_op_in_tail_position_is_a_tail_call() {
     let mut interpreter = Interpreter::new();
     eval(
         &mut interpreter,
-        "(define (f n) (+ n 1)) \
-         (set! + (lambda (a b) (if (= a 0) 'done (f (- a 1)))))",
+        "(define (+ a b) (if (= a 0) 'done (f (- a 1)))) \
+         (define (f n) (+ n 1))",
     );
     let value = eval(&mut interpreter, &format!("(f {MILLION})"));
     assert_eq!(written(&interpreter, value), "done");
@@ -3135,13 +3138,14 @@ fn fib_dispatches_what_its_code_lists() {
     // A call that returns `n` runs its test (two operands and the op),
     // `JumpIfFalse`, `Local`, `Jump` and `Return`. One that adds runs the
     // test and `JumpIfFalse`, then two calls, each a `Global`, a
-    // subtraction of three and `Call`, and the tail addition. In the
-    // interaction environment each op's operator is a `Global` of its own.
-    for (prelude, per_base, per_adding) in [("", 8, 19), ("(import (scheme base))", 7, 15)] {
+    // subtraction of three and `Call`, and the tail addition. The
+    // interaction environment imports the builtins, so its code is a
+    // program's.
+    for prelude in ["", "(import (scheme base))"] {
         let mut interpreter = counting_interpreter(prelude);
         assert_eq!(
             dispatch(&mut interpreter, "(fib 10)", "55"),
-            (CALL_FORM + base * per_base + adding * per_adding, 1),
+            (CALL_FORM + base * 7 + adding * 15, 1),
             "{prelude}"
         );
     }
@@ -3153,14 +3157,14 @@ fn a_named_let_loop_dispatches_what_its_code_lists() {
     // instructions. An iteration that loops runs the test (two operands
     // and the op), `JumpIfFalse`, the checked read of `loop`, two
     // additions of three and `TailCall`; the last one runs the test,
-    // `JumpIfFalse`, `Local`, `Jump` and `Return`. In the interaction
-    // environment each op's operator is a `Global` of its own. `BoxLocal`,
-    // `MakeClosure` and `SetLocal` each leave the loop.
-    for (prelude, per_iteration, last) in [("", 15, 8), ("(import (scheme base))", 12, 7)] {
+    // `JumpIfFalse`, `Local`, `Jump` and `Return`. The interaction
+    // environment imports the builtins, so its code is a program's.
+    // `BoxLocal`, `MakeClosure` and `SetLocal` each leave the loop.
+    for prelude in ["", "(import (scheme base))"] {
         let mut interpreter = counting_interpreter(prelude);
         assert_eq!(
             dispatch(&mut interpreter, "(sum-loop 100)", "4950"),
-            (CALL_FORM + 10 + 100 * per_iteration + last, 4),
+            (CALL_FORM + 10 + 100 * 12 + 7, 4),
             "{prelude}"
         );
     }
@@ -3182,12 +3186,10 @@ fn inlined_calls_make_no_native_call() {
 }
 
 #[test]
-fn a_rebound_inlined_call_calls_once() {
+fn code_compiled_after_an_op_is_rebound_calls_the_new_binding() {
     let mut interpreter = Interpreter::new();
-    eval(
-        &mut interpreter,
-        "(define (count-up) (do ((i 0 (+ i 1))) ((= i 1000) i)))",
-    );
+    let count_up = "(do ((i 0 (+ i 1))) ((= i 1000) i))";
+    eval(&mut interpreter, &format!("(define (before) {count_up})"));
     let calls = Rc::new(Cell::new(0));
     let counted = Rc::clone(&calls);
     interpreter.define_native("+", Arity::Exactly(2), move |_, _, arguments| {
@@ -3196,8 +3198,10 @@ fn a_rebound_inlined_call_calls_once() {
             as_fixnum(arguments[0]) + as_fixnum(arguments[1]),
         ))
     });
-    let value = eval(&mut interpreter, "(count-up)");
-    assert_eq!(as_fixnum(value), 1000);
+    eval(&mut interpreter, &format!("(define (after) {count_up})"));
+    assert_eq!(as_fixnum(eval(&mut interpreter, "(before)")), 1000);
+    assert_eq!(calls.get(), 0);
+    assert_eq!(as_fixnum(eval(&mut interpreter, "(after)")), 1000);
     assert_eq!(calls.get(), 1000);
 }
 
@@ -3223,16 +3227,14 @@ fn inlined_fixed_arity_calls_make_no_native_call() {
 }
 
 #[test]
-fn a_rebound_fixed_arity_opcode_calls_the_new_binding() {
+fn code_compiled_after_a_fixed_arity_op_is_rebound_calls_the_new_binding() {
     for (name, op) in FIXED_ARITY_OPS {
         let mut interpreter = Interpreter::new();
         let call = fixed_arity_call(name, op);
+        let run = format!("(do ((i 0 (+ i 1))) ((= i 1000) i) {call})");
         eval(
             &mut interpreter,
-            &format!(
-                "(define p (cons 1 2)) \
-                 (define (run) (do ((i 0 (+ i 1))) ((= i 1000) i) {call}))"
-            ),
+            &format!("(define p (cons 1 2)) (define (before) {run})"),
         );
         let calls = Rc::new(Cell::new(0));
         let counted = Rc::clone(&calls);
@@ -3241,8 +3243,14 @@ fn a_rebound_fixed_arity_opcode_calls_the_new_binding() {
             counted.set(counted.get() + 1);
             Ok(arguments[0])
         });
-        let value = eval(&mut interpreter, "(run)");
-        assert_eq!(as_fixnum(value), 1000, "{name}");
+        eval(&mut interpreter, &format!("(define (after) {run})"));
+        assert_eq!(
+            as_fixnum(eval(&mut interpreter, "(before)")),
+            1000,
+            "{name}"
+        );
+        assert_eq!(calls.get(), 0, "{name}");
+        assert_eq!(as_fixnum(eval(&mut interpreter, "(after)")), 1000, "{name}");
         assert_eq!(calls.get(), 1000, "{name}");
     }
     let mut interpreter = Interpreter::new();

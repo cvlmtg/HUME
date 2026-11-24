@@ -248,17 +248,6 @@ impl Task<'_> {
     }
 }
 
-/// How a call computes its op inline.
-#[derive(Clone, Copy)]
-enum InlineCall {
-    /// The operator is a variable nothing assigns: the op runs on the
-    /// operands, and the operator is not evaluated.
-    Unchecked(InlineOp),
-    /// The operator is evaluated and must still be the op's builtin when
-    /// the call runs.
-    Checked(InlineOp),
-}
-
 /// Emits the codes of one unit, one at a time.
 struct Emitter<'a> {
     ast: &'a Ast,
@@ -517,12 +506,10 @@ impl<'a> Emitter<'a> {
             }
             NodeKind::Call { operator, operands } => {
                 let argc = index(operands.len());
-                let inline = self.inline_call(*operator, argc);
+                let inline = self.inline_op(*operator, argc);
                 let call = match (inline, tail) {
-                    (Some(InlineCall::Unchecked(op)), true) => Instr::TailInlineUnchecked(op),
-                    (Some(InlineCall::Unchecked(op)), false) => Instr::InlineUnchecked(op),
-                    (Some(InlineCall::Checked(op)), true) => Instr::TailInline(op),
-                    (Some(InlineCall::Checked(op)), false) => Instr::Inline(op),
+                    (Some(op), true) => Instr::TailInline(op),
+                    (Some(op), false) => Instr::Inline(op),
                     (None, true) => Instr::TailCall(argc),
                     (None, false) => Instr::Call(argc),
                 };
@@ -533,33 +520,28 @@ impl<'a> Emitter<'a> {
                         .rev()
                         .map(|&operand| Task::non_tail(operand)),
                 );
-                if !matches!(inline, Some(InlineCall::Unchecked(_))) {
+                if inline.is_none() {
                     self.tasks.push(Task::non_tail(*operator));
                 }
             }
         }
     }
 
-    /// How a call of `operator` with `argc` operands runs an op inline, if
-    /// it does: `operator` is a global that holds the op's builtin now, and
-    /// the call has the op's operand count. A standard location is never
-    /// assigned, so a call through one needs no operator at run time. The
-    /// instruction of any other location checks the global again each time
-    /// it runs, since a REPL or a library can rebind it (§5.2).
-    fn inline_call(&self, operator: NodeId, argc: u32) -> Option<InlineCall> {
+    /// The op a call of `operator` with `argc` operands runs inline, if it
+    /// runs one: `operator` is a standard location that holds the op's
+    /// builtin, and the call has the op's operand count. Nothing assigns a
+    /// standard location, so the call needs no operator at run time.
+    fn inline_op(&self, operator: NodeId, argc: u32) -> Option<InlineOp> {
         let NodeKind::Variable(VarRef::Global(slot)) = self.ast.node(operator).kind else {
             return None;
         };
         let locations = self.heap.locations();
-        let op = self
-            .heap
+        if !locations.is_standard(slot) {
+            return None;
+        }
+        self.heap
             .inline_op(locations.get(slot)?)
-            .filter(|op| op.operands() == argc)?;
-        Some(if locations.is_standard(slot) {
-            InlineCall::Unchecked(op)
-        } else {
-            InlineCall::Checked(op)
-        })
+            .filter(|op| op.operands() == argc)
     }
 
     /// Queues `children` in order, each but the last followed by a `Pop`,
