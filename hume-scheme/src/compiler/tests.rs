@@ -80,15 +80,29 @@ fn a_unit_lists_every_location_its_code_names() {
         let name = symbols.intern(name);
         heap.locations_mut().mint(name)
     });
+    let r0 = Reg::new(0);
     let unit = form_unit(
         Vec::new(),
         vec![
-            Instr::Global(read),
-            Instr::SetGlobal(assigned),
-            Instr::DefineGlobal(defined),
-            Instr::Global(read),
-            Instr::Return,
+            Instr::Global {
+                dst: r0,
+                slot: read,
+            },
+            Instr::SetGlobal {
+                slot: assigned,
+                src: r0,
+            },
+            Instr::DefineGlobal {
+                slot: defined,
+                src: r0,
+            },
+            Instr::Global {
+                dst: r0,
+                slot: read,
+            },
+            Instr::Return { src: r0 },
         ],
+        1,
         Vec::new(),
     );
     let listed: FxHashSet<GlobalSlot> = unit.locations().iter().copied().collect();
@@ -200,7 +214,7 @@ fn captures_propagate_through_intermediate_lambdas() {
         [
             &[][..],
             &[],
-            &[CaptureSource::Local(0)],
+            &[CaptureSource::Local(Reg::new(0))],
             &[CaptureSource::Capture(0)],
         ]
     );
@@ -212,15 +226,15 @@ fn boxed_only_when_captured_and_assigned() {
         "(lambda (neither captured assigned both) \
            (lambda () captured both) (set! assigned 1) (set! both 2))",
     );
-    let boxed: Vec<u32> = unit.codes[1]
+    let boxed: Vec<Reg> = unit.codes[1]
         .instructions
         .iter()
         .filter_map(|&instr| match instr {
-            Instr::BoxLocal(slot) => Some(slot),
+            Instr::InitBox { src, .. } => Some(src),
             _ => None,
         })
         .collect();
-    assert_eq!(boxed, [3]);
+    assert_eq!(boxed, [Reg::new(3)]);
 }
 
 /// The calls and tail calls of each code of `unit`, in order, each with
@@ -232,8 +246,8 @@ fn calls(unit: &Unit) -> Vec<Vec<(&'static str, u32)>> {
             code.instructions
                 .iter()
                 .filter_map(|&instr| match instr {
-                    Instr::Call(argc) => Some(("call", argc)),
-                    Instr::TailCall(argc) => Some(("tail call", argc)),
+                    Instr::Call { argc, .. } => Some(("call", argc)),
+                    Instr::TailCall { argc, .. } => Some(("tail call", argc)),
                     _ => None,
                 })
                 .collect()
@@ -364,17 +378,18 @@ fn a_directly_applied_lambda_makes_no_closure() {
             .map(|code| {
                 code.instructions
                     .iter()
-                    .filter(|instr| matches!(instr, Instr::MakeClosure(_)))
+                    .filter(|instr| matches!(instr, Instr::MakeClosure { .. }))
                     .count()
             })
             .sum();
         assert_eq!(made, closures, "{source}");
     }
     // A parameter only a lambda inside the scope reaches is captured, and
-    // nothing the scope's own body reads is.
+    // nothing the scope's own body reads is. It is assigned, so it lives in
+    // a cell, the scope's first.
     let unit = compiled_unit("(lambda (a) (let ((x a)) (set! x 2) (lambda () x)))");
     assert_eq!(unit.codes[1].captures, []);
-    assert_eq!(unit.codes[2].captures, [CaptureSource::Local(1)]);
+    assert_eq!(unit.codes[2].captures, [CaptureSource::Cell(0)]);
 }
 
 #[test]
@@ -457,12 +472,7 @@ fn a_million_deep_macro_nest_compiles() {
     // Every `let` shares the top-level form's frame, which holds the outer
     // `x` and each level's `v` at once.
     assert_eq!(unit.codes.len(), 1);
-    let reserved = unit.codes[0]
-        .instructions
-        .iter()
-        .filter(|instr| matches!(instr, Instr::Unassigned))
-        .count();
-    assert_eq!(reserved, MILLION + 1);
+    assert_eq!(unit.codes[0].registers as usize, MILLION + 1);
 
     let spread = format!(
         "(begin \
@@ -524,29 +534,31 @@ fn the_unspecified_value_takes_no_constant() {
 }
 
 #[test]
-fn a_clause_opens_its_defined_slots_unassigned() {
+fn a_clause_boxes_a_captured_definition_before_any_init_runs() {
     let unit = compiled_unit("(lambda (p) (define a 1) (define b 2) (lambda () b))");
     let instructions = &unit.codes[1].instructions[..];
-    // `b` is captured, so its slot is boxed before any init runs.
+    // `a` and `b` take cells 0 and 1, and `b` is captured. `p` is in
+    // register 0, so each value is made in register 1.
+    let r1 = Reg::new(1);
     assert!(
         matches!(
             instructions,
             [
-                Instr::Unassigned,
-                Instr::Unassigned,
-                Instr::BoxLocal(2),
-                Instr::Constant(_),
-                Instr::SetLocal(1),
-                Instr::Pop,
-                Instr::Constant(_),
-                Instr::SetLocal(2),
-                Instr::Pop,
-                Instr::MakeClosure(2),
-                Instr::Return,
-            ]
+                Instr::BoxCell { cell: 1 },
+                Instr::Constant { dst: d1, .. },
+                Instr::SetCell { cell: 0, src: s1 },
+                Instr::Constant { dst: d2, .. },
+                Instr::SetCell { cell: 1, src: s2 },
+                Instr::MakeClosure { dst: d3, code: 2 },
+                Instr::Return { src: s3 },
+            ] if [*d1, *s1, *d2, *s2, *d3, *s3] == [r1; 6]
         ),
         "{instructions:?}"
     );
+    let Clauses::Lambda(clause) = unit.codes[1].clauses else {
+        panic!("a lambda has one clause");
+    };
+    assert_eq!(clause.cells, 2);
 }
 
 #[test]
@@ -560,34 +572,44 @@ fn only_a_defined_variable_is_read_and_assigned_checked() {
     );
     let unit = unit_of(&heap, form);
     let outer = &unit.codes[1].instructions[..];
+    // A read of `p` for its effect is no instruction, as a read of a
+    // capture that needs no check is.
     let [
-        Instr::Unassigned,
-        Instr::BoxLocal(1),
-        Instr::Constant(_),
-        Instr::SetLocal(1),
-        Instr::Pop,
-        Instr::Local(0),
-        Instr::Pop,
-        Instr::CheckedLocal(1, read),
-        Instr::Pop,
-        Instr::Constant(_),
-        Instr::CheckedSetLocal(1, assigned),
-        Instr::Pop,
-        Instr::MakeClosure(2),
-        Instr::Return,
+        Instr::BoxCell { cell: 0 },
+        Instr::Constant { .. },
+        Instr::SetCell { cell: 0, .. },
+        Instr::CheckedCell {
+            cell: 0,
+            name: read,
+            ..
+        },
+        Instr::Constant { .. },
+        Instr::CheckedSetCell {
+            cell: 0,
+            name: assigned,
+            ..
+        },
+        Instr::MakeClosure { code: 2, .. },
+        Instr::Return { .. },
     ] = *outer
     else {
         panic!("{outer:?}");
     };
     let inner = &unit.codes[2].instructions[..];
     let [
-        Instr::Capture(0),
-        Instr::Pop,
-        Instr::CheckedCapture(1, captured_read),
-        Instr::Pop,
-        Instr::Constant(_),
-        Instr::CheckedSetCapture(1, captured_assigned),
-        Instr::Return,
+        Instr::CheckedCapture {
+            capture: 1,
+            name: captured_read,
+            ..
+        },
+        Instr::Constant { .. },
+        Instr::CheckedSetCapture {
+            capture: 1,
+            name: captured_assigned,
+            ..
+        },
+        Instr::Unspecified { .. },
+        Instr::Return { .. },
     ] = *inner
     else {
         panic!("{inner:?}");

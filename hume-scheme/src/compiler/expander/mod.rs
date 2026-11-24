@@ -46,9 +46,9 @@
 //! definition to define an identifier its own meaning depends on, such as
 //! `(define define 3)`.
 //!
-//! A body's leading definitions are variables of its scope, in frame slots
-//! after the scope's parameters, bound before any of its inits or
-//! expressions is expanded. Code reads and assigns such a variable through
+//! A body's leading definitions are variables of its scope, after the
+//! scope's parameters, bound before any of its inits or expressions is
+//! expanded. Code reads and assigns such a variable through
 //! checked instructions, since it can be reached before its definition has
 //! run. A body definition binds in the body's own scope, so a keyword only
 //! an enclosing form depends on may be defined there, but not one the
@@ -64,16 +64,15 @@
 //!
 //! A lambda applied where it stands, to as many operands as its proper
 //! formals take, is no procedure: its formals and its body's definitions
-//! are bound in a scope that shares the frame it runs in, in slots past
-//! those of the scopes open around it, which a later sibling scope takes
-//! again. So are the keywords of a `let-syntax` or `letrec-syntax`, whose
-//! body is a body of its own.
+//! are bound in a scope that shares the frame it runs in. So are the
+//! keywords of a `let-syntax` or `letrec-syntax`, whose body is a body of
+//! its own.
 //!
 //! Each lambda lists the outer bindings its body reaches,
 //! directly or through a lambda inside it: a binding of lambda `O` that
 //! lambda `L` reaches is a capture of `L` and of every lambda between `L`
 //! and `O`. So the frame that makes a closure holds each of the closure's
-//! captures in a slot or a capture of its own. A binding that is captured
+//! captures in a variable or a capture of its own. A binding that is captured
 //! and assigned is boxed, so every closure and the frame share it; both
 //! facts are final only once the whole form is expanded.
 //!
@@ -223,13 +222,10 @@ impl Lambda {
 
 pub(crate) struct ClauseAst {
     pub(crate) arity: Arity,
-    /// In slot order.
+    /// In the order the call's arguments take them.
     pub(crate) parameters: Vec<BindingId>,
-    /// The variables the body defines, in slot order after the parameters.
+    /// The variables the body defines.
     pub(crate) defined: Vec<BindingId>,
-    /// How many slots its frame holds: the most the clause's variables and
-    /// those of the scopes that share its frame ever take at once.
-    pub(crate) high_water: u32,
     pub(crate) body: Vec<NodeId>,
 }
 
@@ -237,8 +233,6 @@ pub(crate) struct ClauseAst {
 /// of the clause or of a scope that shares its frame.
 pub(crate) struct Binding {
     pub(crate) lambda: LambdaId,
-    /// Its slot in the clause's frame.
-    pub(crate) slot: u32,
     pub(crate) name: Symbol,
     /// Whether the body defines it, so that code can reach it before its
     /// definition has run.
@@ -254,6 +248,11 @@ impl Binding {
     /// that capture it share.
     pub(crate) fn boxed(&self) -> bool {
         self.captured && self.assigned
+    }
+
+    /// Whether a `set!` or its definition assigns it.
+    pub(crate) fn assigned(&self) -> bool {
+        self.assigned
     }
 }
 
@@ -297,8 +296,8 @@ pub(crate) enum NodeKind {
         operands: Vec<NodeId>,
     },
     /// A direct application of a lambda, or a `let-syntax` or
-    /// `letrec-syntax`, which binds its variables in slots of the frame it
-    /// runs in: `parameters` take the values of `inits`, in order, and the
+    /// `letrec-syntax`, which binds its variables in the frame it runs in:
+    /// `parameters` take the values of `inits`, in order, and the
     /// variables `body` defines start unassigned.
     Scope {
         parameters: Vec<BindingId>,
@@ -585,10 +584,7 @@ struct Scope {
     /// The index among the open scopes of the first that shares its frame:
     /// the scope of its lambda's open clause, or the first at the top level.
     first: usize,
-    /// The frame slot of its first variable: past those of the scopes open
-    /// around it in the same frame.
-    base: u32,
-    /// The parameters, then the variables the body defines, in slot order.
+    /// The parameters, then the variables the body defines.
     names: Vec<Identifier>,
     /// The variables the body defines, for a scope that shares its frame,
     /// and `None` for a clause, whose [`ClauseAst::defined`] lists them.
@@ -788,7 +784,6 @@ impl<'a> Expander<'a> {
                 arity: Arity::Exactly(0),
                 parameters: Vec::new(),
                 defined: Vec::new(),
-                high_water: 0,
                 body: Vec::new(),
             });
         self.tasks.push(Task::Form {
@@ -1307,13 +1302,11 @@ impl Expander<'_> {
             arity,
             parameters: Vec::new(),
             defined: Vec::new(),
-            high_water: 0,
             body: Vec::new(),
         });
         self.scopes.push(Scope {
             lambda,
             first: self.scopes.len(),
-            base: 0,
             names: Vec::with_capacity(names.len()),
             shared: None,
             keywords: Vec::new(),
@@ -1327,24 +1320,17 @@ impl Expander<'_> {
         Ok(())
     }
 
-    /// Opens a scope that shares the frame of the clause it is in: its
-    /// variables take the slots past those of the scopes open around it in
-    /// that frame, which a sibling scope takes again once it closes.
+    /// Opens a scope that shares the frame of the clause it is in.
     fn open_scope(&mut self) {
-        let (lambda, first, base) =
-            self.scopes
-                .last()
-                .map_or((LambdaId::TOP_LEVEL, 0, 0), |scope| {
-                    (
-                        scope.lambda,
-                        scope.first,
-                        scope.base + index(scope.names.len()),
-                    )
-                });
+        let (lambda, first) = self
+            .scopes
+            .last()
+            .map_or((LambdaId::TOP_LEVEL, 0), |scope| {
+                (scope.lambda, scope.first)
+            });
         self.scopes.push(Scope {
             lambda,
             first,
-            base,
             names: Vec::new(),
             shared: Some(Vec::new()),
             keywords: Vec::new(),
@@ -1719,26 +1705,22 @@ impl Expander<'_> {
         binding
     }
 
-    /// Binds `name` in the innermost scope to a new variable of its clause,
-    /// in the scope's next slot of the clause's frame. A `defined` variable
+    /// Binds `name` in the innermost scope to a new variable of its clause.
+    /// A `defined` variable
     /// is a body's definition, which code can reach before it has run and
     /// which the definition assigns.
     fn bind_variable(&mut self, name: &Identifier, defined: bool) -> BindingId {
         let binding = BindingId(index(self.bindings.len()));
         let depth = self.scopes.len() - 1;
         let scope = &mut self.scopes[depth];
-        let slot = scope.base + index(scope.names.len());
         self.bindings.push(Binding {
             lambda: scope.lambda,
-            slot,
             name: name.plain(),
             defined,
             captured: false,
             assigned: defined,
         });
         scope.names.push(name.clone());
-        let clause = self.lambdas[scope.lambda.0 as usize].clause();
-        clause.high_water = clause.high_water.max(slot + 1);
         self.shadows
             .entry(name.clone())
             .or_default()
@@ -1746,7 +1728,7 @@ impl Expander<'_> {
         binding
     }
 
-    /// The shape and the variables, in slot order, of `formals`, the
+    /// The shape and the variables, in order, of `formals`, the
     /// formals of the form at `site`. §4.1.4: "(⟨variable1⟩ ...)",
     /// "⟨variable⟩" or "(⟨variable1⟩ ... ⟨variablen⟩ . ⟨variablen+1⟩)",
     /// where the last variable "is bound to a newly allocated list of the

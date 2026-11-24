@@ -71,9 +71,12 @@ Rust locals while it allocates. Every procedure that calls back into Scheme
 
 **VM.** Frames and values live on explicit stacks, so running Scheme never recurses
 on the Rust stack. Calls in tail position replace their frame. Non-tail recursion
-deeper than a configurable limit raises an error. Locals are addressed by frame
-slot. A closure holds a flat copy of the variables it captures, and a captured
-variable that is also assigned lives in a box both sides share. Global references
+deeper than a configurable limit raises an error. Instructions name registers of
+their frame: its arguments, the variables its scopes bind and the intermediate
+values of its expressions. A variable that is assigned and captured, or that a
+body defines, lives in a cell of the frame instead. A closure holds a flat copy of
+the variables it captures, and a captured variable that is also assigned lives in
+a box both sides share. Global references
 resolve at compile time to a location of an environment, a slot of one table the
 heap owns, which holds an unbound marker until the variable is defined.
 

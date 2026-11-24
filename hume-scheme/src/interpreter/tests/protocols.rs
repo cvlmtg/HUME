@@ -1,8 +1,8 @@
 use super::*;
 use crate::heap::{Census, Count};
 use crate::testing::{
-    assert_allocation_independent_of_count, assert_bound, call_growth, halt_error, new_objects,
-    new_pairs, string_text, wide_string_source,
+    assert_allocation_independent_of_count, assert_bound, call_growth, eval_rooted, halt_error,
+    new_objects, new_pairs, string_text, wide_string_source,
 };
 
 #[test]
@@ -224,8 +224,10 @@ fn loop_frames_count_against_the_recursion_limit() {
 fn loops_are_reachable_from_call() {
     let mut interpreter = Interpreter::new();
     let add1 = add1(&mut interpreter);
-    let [map, apply, list, lists] = ["map", "apply", "(list 1 2)", "(list (list 1 2))"]
-        .map(|source| eval(&mut interpreter, source));
+    let [map, apply] = ["map", "apply"].map(|source| eval(&mut interpreter, source));
+    let [(list, _list), (lists, _lists)] =
+        ["(list 1 2)", "(list (list 1 2))"].map(|source| eval_rooted(&mut interpreter, source));
+    collect_once(&mut interpreter);
     let value = interpreter
         .call(map, &[add1, list])
         .expect("map accepts a procedure and a list");
@@ -235,13 +237,12 @@ fn loops_are_reachable_from_call() {
         .expect("apply accepts map, its procedure and its lists");
     assert_eq!(written(&interpreter, value), "(2 3)");
 
-    let [string_map, char_upcase, string, strings] = [
-        "string-map",
-        "char-upcase",
-        "(string #\\a #\\b)",
-        "(list (string #\\a #\\b))",
-    ]
-    .map(|source| eval(&mut interpreter, source));
+    let [string_map, char_upcase] =
+        ["string-map", "char-upcase"].map(|source| eval(&mut interpreter, source));
+    let [(string, _string), (strings, _strings)] =
+        ["(string #\\a #\\b)", "(list (string #\\a #\\b))"]
+            .map(|source| eval_rooted(&mut interpreter, source));
+    collect_once(&mut interpreter);
     let value = interpreter
         .call(string_map, &[char_upcase, string])
         .expect("string-map accepts a procedure and a string");
@@ -1071,14 +1072,11 @@ fn vector_loop_frames_count_against_the_recursion_limit() {
 fn vector_loops_are_reachable_from_call() {
     let mut interpreter = Interpreter::new();
     let add1 = add1(&mut interpreter);
-    let [vector_map, vector_for_each, apply, vector, vectors] = [
-        "vector-map",
-        "vector-for-each",
-        "apply",
-        "(vector 1 2)",
-        "(list (vector 1 2))",
-    ]
-    .map(|source| eval(&mut interpreter, source));
+    let [vector_map, vector_for_each, apply] =
+        ["vector-map", "vector-for-each", "apply"].map(|source| eval(&mut interpreter, source));
+    let [(vector, _vector), (vectors, _vectors)] =
+        ["(vector 1 2)", "(list (vector 1 2))"].map(|source| eval_rooted(&mut interpreter, source));
+    collect_once(&mut interpreter);
     let value = interpreter
         .call(vector_map, &[add1, vector])
         .expect("vector-map accepts a procedure and a vector");

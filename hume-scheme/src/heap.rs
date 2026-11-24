@@ -83,6 +83,7 @@ use crate::code::{Arity, CodeRef, InlineOp, Protocol, Unit};
 use crate::compiler::Environment;
 use crate::error::{Error, ErrorKind};
 use crate::globals::{GlobalSlot, Locations};
+use crate::lists::Path;
 use crate::owner::Owner;
 use crate::ports::{Direction, Port};
 use crate::symbol::{Symbol, SymbolTable};
@@ -288,6 +289,8 @@ impl NativeSlot {
     pub(crate) fn name(&self) -> Option<Symbol> {
         match &self.code {
             NativeCode::Builtin { name, .. }
+            | NativeCode::Op { name, .. }
+            | NativeCode::Cxr { name, .. }
             | NativeCode::Function { name, .. }
             | NativeCode::Protocol { name, .. }
             | NativeCode::Record { name, .. }
@@ -303,11 +306,16 @@ impl NativeSlot {
 pub(crate) enum NativeCode {
     /// A builtin written as a native function.
     Builtin { name: Symbol, function: BuiltinFn },
-    /// `function`, the builtin of `inline_op` when that is set.
+    /// The builtin of `op`, which [`InlineOp::call`] runs. A call of it with
+    /// the op's operand count compiles to the op.
+    Op { name: Symbol, op: InlineOp },
+    /// A builtin composition of `car` and `cdr` steps.
+    Cxr { name: Symbol, path: Path },
+    /// A closure: an embedder's native, or a builtin that keeps what it
+    /// answers from.
     Function {
         name: Symbol,
         function: Rc<dyn NativeFn>,
-        inline_op: Option<InlineOp>,
     },
     /// The protocol the VM carries out in place of a function.
     Protocol { name: Symbol, protocol: Protocol },
@@ -416,14 +424,14 @@ pub(crate) struct ClosureSlot {
     pub(crate) captures: Box<[Variable]>,
 }
 
-/// What a frame slot or a closure capture holds: the variable's value, the
-/// box that holds it when a closure captures the variable and code assigns
-/// it, or no value yet. Copying a boxed variable shares its box.
+/// What a frame's cell or a closure capture holds: the variable's value,
+/// the box that holds it when a closure captures the variable and code
+/// assigns it, or no value yet. Copying a boxed variable shares its box.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Variable {
     Value(Value),
     Boxed(BoxHandle),
-    /// The slot of a variable a body defines, before its definition has
+    /// The cell of a variable a body defines, before its definition has
     /// run.
     Unassigned,
 }
@@ -618,6 +626,8 @@ impl Object for NativeSlot {
                 ..
             } => arguments.len() * mem::size_of::<usize>(),
             NativeCode::Builtin { .. }
+            | NativeCode::Op { .. }
+            | NativeCode::Cxr { .. }
             | NativeCode::Function { .. }
             | NativeCode::Protocol { .. }
             | NativeCode::Record { .. }
@@ -1053,6 +1063,9 @@ pub struct Heap {
     /// How many collections ran.
     #[cfg(test)]
     pub(crate) collections: usize,
+    /// Whether every safe point collects.
+    #[cfg(test)]
+    pub(crate) collect_always: bool,
     /// How many pairs list walks stepped over.
     #[cfg(test)]
     pub(crate) walk_steps: std::cell::Cell<usize>,
@@ -1103,6 +1116,8 @@ impl Default for Heap {
             threshold: COLLECTION_FLOOR,
             #[cfg(test)]
             collections: 0,
+            #[cfg(test)]
+            collect_always: false,
             #[cfg(test)]
             walk_steps: std::cell::Cell::new(0),
             #[cfg(test)]
@@ -1441,24 +1456,15 @@ impl Heap {
     }
 
     /// Allocates a native procedure called `name` that accepts `arity`
-    /// argument counts and runs `function`, the builtin of `inline_op` when
-    /// that is set.
+    /// argument counts and runs `function`.
     pub(crate) fn alloc_native(
         &mut self,
         name: Symbol,
         arity: Arity,
-        inline_op: Option<InlineOp>,
         function: impl NativeFn,
     ) -> NativeHandle {
         let function = Rc::new(function);
-        self.alloc_native_slot(
-            arity,
-            NativeCode::Function {
-                name,
-                function,
-                inline_op,
-            },
-        )
+        self.alloc_native_slot(arity, NativeCode::Function { name, function })
     }
 
     /// Allocates a parameter object whose value is `value`, and which
@@ -1488,8 +1494,10 @@ impl Heap {
     pub(crate) fn inline_op(&self, value: Value) -> Option<InlineOp> {
         match value {
             Value::Native(native) => match self.native(native).code {
-                NativeCode::Function { inline_op, .. } => inline_op,
+                NativeCode::Op { op, .. } => Some(op),
                 NativeCode::Builtin { .. }
+                | NativeCode::Cxr { .. }
+                | NativeCode::Function { .. }
                 | NativeCode::Protocol { .. }
                 | NativeCode::Record { .. }
                 | NativeCode::Defaulting { .. }
@@ -1716,6 +1724,10 @@ impl Heap {
     /// the largest of [`COLLECTION_FLOOR`], the bytes it kept and the share
     /// [`SWEEP_SHARE`] of the slot bytes it swept.
     pub(crate) fn needs_collection(&self) -> bool {
+        #[cfg(test)]
+        if self.collect_always {
+            return true;
+        }
         self.live_bytes >= self.threshold
     }
 
@@ -1810,6 +1822,8 @@ impl Heap {
                                 pending.push((*parameter).into());
                             }
                             NativeCode::Builtin { .. }
+                            | NativeCode::Op { .. }
+                            | NativeCode::Cxr { .. }
                             | NativeCode::Function { .. }
                             | NativeCode::Protocol { .. }
                             | NativeCode::Escape(_) => {}

@@ -52,11 +52,12 @@
 
 use super::control::{Control, Controlling, LEAVING_SLOTS, Leaving};
 use super::dynamic::{DynamicEnv, restore_link, save_link};
-use super::room::Start;
-use super::{Activation, Frame, Site, Stop, Vm, pop};
+use super::room::{Place, Start};
+use super::stacks::{Activation, Protocol, View};
+use super::{Site, Stop, Vm};
 use crate::code::Raise;
 use crate::error::Error;
-use crate::heap::{Heap, Variable};
+use crate::heap::Heap;
 use crate::symbol::SymbolTable;
 use crate::value::Value;
 
@@ -130,27 +131,23 @@ impl Vm {
     /// Pushes the current dynamic environment, which the control frame
     /// being installed keeps as the environment of its call.
     pub(super) fn save_environment(&mut self) {
-        self.stack
-            .extend(self.environment.save().map(Variable::Value));
+        self.stacks.extend(self.environment.save());
     }
 
     /// The environment that the control frame at the index `frame` keeps
     /// as the environment of its call, or of its raise.
-    pub(super) fn saved_environment(&self, heap: &Heap, frame: usize) -> DynamicEnv {
-        let Frame {
-            base,
-            activation: Activation::Control(controlling),
-        } = &self.frames[frame]
-        else {
+    pub(super) fn saved_environment(&self, frame: usize) -> DynamicEnv {
+        let frame = self.stacks.frame(frame);
+        let View::Control(controlling) = self.stacks.view(frame) else {
             unreachable!("a saved environment is kept by a control frame");
         };
-        DynamicEnv::restore(self.values(heap, base + controlling.environment_slot()))
+        DynamicEnv::restore(self.values(frame.base + controlling.environment_slot()))
     }
 
     /// Installs a handler frame whose arguments lie on the stack from
     /// `base` on. Raises when either is no procedure.
-    pub(super) fn install_handler(&mut self, heap: &Heap, base: usize) -> Result<(), Error> {
-        self.check_procedures(heap, base, &[HANDLER, THUNK])?;
+    pub(super) fn install_handler(&mut self, base: usize) -> Result<(), Error> {
+        self.check_procedures(base, &[HANDLER, THUNK])?;
         self.save_environment();
         Ok(())
     }
@@ -161,28 +158,28 @@ impl Vm {
     /// guard. `site` is the call, when the frame takes the place of the
     /// frame that made it.
     pub(super) fn raise_frame(&mut self, raise: Raise, site: Option<Site>, start: Start) {
-        let base = self.stack.len() - 1;
+        let base = self.stacks.height() - 1;
         self.save_environment();
         self.reserve_leaving_state();
-        self.stack.push(Variable::Value(save_link(None)));
-        let frame = Frame {
-            base,
-            activation: Activation::Control(Controlling {
-                control: Control::Raise(raise, RaiseStage::Dispatch),
-                site,
-            }),
+        self.stacks.push(save_link(None));
+        let raising = Controlling {
+            control: Control::Raise(raise, RaiseStage::Dispatch),
+            site,
         };
-        self.start(frame, start);
+        self.start(
+            base,
+            Activation::Protocol(Protocol::Control(raising)),
+            start,
+        );
     }
 
     /// Replaces the arguments of a call of `error`, which lie on the stack
     /// from `base` on, with the error object [`crate::control::error`] makes
     /// of them.
     pub(super) fn make_error_object(&mut self, heap: &mut Heap, base: usize) -> Result<(), Error> {
-        self.take_arguments(heap, self.stack.len() - base);
-        let error_object = crate::control::error(heap, &self.arguments)?;
-        self.stack.truncate(base);
-        self.stack.push(Variable::Value(error_object));
+        let error_object = crate::control::error(heap, &self.stacks.values()[base..])?;
+        self.stacks.cut_values(base);
+        self.stacks.push(error_object);
         Ok(())
     }
 
@@ -199,14 +196,14 @@ impl Vm {
         match stage {
             Handling::Call => {
                 self.running_control().control = Control::Handler(handler, Handling::Return);
-                self.environment.handlers = Some(self.frames.len() - 1);
-                let thunk = self.stack[base + THUNK];
-                self.stack.push(thunk);
-                self.apply(heap, symbols, 0)
+                self.environment.handlers = Some(self.stacks.frame_count() - 1);
+                let thunk = self.stacks[base + THUNK];
+                self.stacks.push(thunk);
+                self.call(heap, symbols, 0, Place::Above)
             }
             Handling::Return => {
-                let count = self.stack.len() - (base + HANDLER_SLOTS);
-                self.environment = self.saved_environment(heap, self.frames.len() - 1);
+                let count = self.stacks.height() - (base + HANDLER_SLOTS);
+                self.environment = self.saved_environment(self.stacks.frame_count() - 1);
                 self.finish(heap, count)
             }
         }
@@ -222,62 +219,64 @@ impl Vm {
         raise: Raise,
         stage: RaiseStage,
     ) -> Result<(), Stop> {
-        let object = self.stack[base + OBJECT].get(heap);
+        let object = self.stacks[base + OBJECT];
         match stage {
             RaiseStage::Dispatch => {
                 let Some(installer) = self.environment.handlers else {
                     return self.fail(heap, object).map_err(Stop::Fail);
                 };
-                let Activation::Control(Controlling {
+                let Some(View::Control(&Controlling {
                     control: Control::Handler(installed, _),
                     ..
-                }) = self.frames[installer].activation
+                })) = self.stacks.view_at(installer)
                 else {
                     unreachable!("the handlers are linked through handler frames");
                 };
                 if let Handler::Guard = installed {
-                    self.stack[base + GUARD] = Variable::Value(save_link(Some(installer)));
+                    self.stacks[base + GUARD] = save_link(Some(installer));
                     self.join_leaving(base + RAISE_STATE);
                     return Ok(self.toward_guard(heap, symbols, base, raise, object)?);
                 }
-                self.environment.handlers = self.saved_environment(heap, installer).handlers;
+                self.environment.handlers = self.saved_environment(installer).handlers;
                 self.running_control().control = Control::Raise(raise, RaiseStage::Handled);
-                let handler = self.stack[self.frames[installer].base + HANDLER];
-                self.stack.extend([handler, Variable::Value(object)]);
-                Ok(self.apply(heap, symbols, 1)?)
+                let handler = self.stacks[self.stacks.frame(installer).base + HANDLER];
+                self.stacks.extend([handler, object]);
+                Ok(self.call(heap, symbols, 1, Place::Above)?)
             }
             RaiseStage::Handled if raise.is_continuable() => {
-                let count = self.stack.len() - (base + RAISE_SLOTS);
-                self.environment = self.saved_environment(heap, self.frames.len() - 1);
+                let count = self.stacks.height() - (base + RAISE_SLOTS);
+                self.environment = self.saved_environment(self.stacks.frame_count() - 1);
                 self.end_driver();
                 Ok(self.finish(heap, count)?)
             }
             RaiseStage::Handled => Err(Error::handler_returned(object).into()),
             RaiseStage::Leave => {
-                pop(&mut self.stack);
+                self.stacks.pop();
                 Ok(self.toward_guard(heap, symbols, base, raise, object)?)
             }
             RaiseStage::Select => {
-                let selected = pop(&mut self.stack).get(heap);
-                let guard = self.raise_guard(heap, base);
+                let selected = self.stacks.pop();
+                let guard = self.raise_guard(base);
                 if selected.is_true() {
-                    self.drop_frames(heap, guard + 1);
-                    self.stack.truncate(self.frames[guard].base + HANDLER_SLOTS);
-                    self.stack.push(Variable::Value(selected));
-                    return Ok(self.tail_apply(heap, symbols, 0)?);
+                    let height = self.stacks.height();
+                    self.drop_frames(guard + 1, height..height);
+                    self.stacks
+                        .cut_values(self.stacks.frame(guard).base + HANDLER_SLOTS);
+                    self.stacks.push(selected);
+                    return Ok(self.call(heap, symbols, 0, Place::InPlace)?);
                 }
-                let raised_in = self.saved_environment(heap, self.frames.len() - 1);
-                let outer = self.saved_environment(heap, guard);
+                let raised_in = self.saved_environment(self.stacks.frame_count() - 1);
+                let outer = self.saved_environment(guard);
                 let mut wind = raised_in.winds;
                 while wind != outer.winds {
                     let index = wind.expect("the winds of a raise extend those of its guard");
-                    self.stack.push(Variable::Value(Value::count(index)));
-                    wind = self.saved_environment(heap, index).winds;
+                    self.stacks.push(Value::count(index));
+                    wind = self.saved_environment(index).winds;
                 }
                 Ok(self.reenter(heap, symbols, base, raise)?)
             }
             RaiseStage::Reenter => {
-                pop(&mut self.stack);
+                self.stacks.pop();
                 Ok(self.reenter(heap, symbols, base, raise)?)
             }
         }
@@ -285,8 +284,8 @@ impl Vm {
 
     /// The index of the guard frame the running frame, a raise frame whose
     /// slots start at the stack index `base`, dispatches to.
-    fn raise_guard(&self, heap: &Heap, base: usize) -> usize {
-        restore_link(self.stack[base + GUARD].get(heap))
+    fn raise_guard(&self, base: usize) -> usize {
+        restore_link(self.stacks[base + GUARD])
             .expect("a raise frame past its dispatch to a guard names the guard")
     }
 
@@ -303,8 +302,8 @@ impl Vm {
         raise: Raise,
         object: Value,
     ) -> Result<(), Error> {
-        let guard = self.raise_guard(heap, base);
-        let outer = self.saved_environment(heap, guard);
+        let guard = self.raise_guard(base);
+        let outer = self.saved_environment(guard);
         let next = Control::Raise(raise, RaiseStage::Leave);
         if self.leave_toward(heap, symbols, base + RAISE_STATE, outer.winds, next)? {
             return Ok(());
@@ -312,9 +311,9 @@ impl Vm {
         self.set_floor(base + RAISE_STATE, guard);
         self.environment = outer;
         self.running_control().control = Control::Raise(raise, RaiseStage::Select);
-        let selector = self.stack[self.frames[guard].base + HANDLER];
-        self.stack.extend([selector, Variable::Value(object)]);
-        self.apply(heap, symbols, 1)
+        let selector = self.stacks[self.stacks.frame(guard).base + HANDLER];
+        self.stacks.extend([selector, object]);
+        self.call(heap, symbols, 1, Place::Above)
     }
 
     /// Enters again the outermost wind whose index lies above the slots of
@@ -329,21 +328,21 @@ impl Vm {
         base: usize,
         raise: Raise,
     ) -> Result<(), Error> {
-        if self.stack.len() > base + RAISE_SLOTS {
-            let wind = pop(&mut self.stack).get(heap).as_count();
+        if self.stacks.height() > base + RAISE_SLOTS {
+            let wind = self.stacks.pop().as_count();
             self.running_control().control = Control::Raise(raise, RaiseStage::Reenter);
             return self.reenter_wind(heap, symbols, base + RAISE_STATE, wind);
         }
-        let raise_index = self.frames.len() - 1;
+        let raise_index = self.stacks.frame_count() - 1;
         debug_assert_eq!(
             self.leaving,
             Some(raise_index),
             "a raise that enters winds again is the innermost driver"
         );
-        self.leaving = self.leaving_state(heap, raise_index).previous;
-        let guard = self.raise_guard(heap, base);
-        let handlers = self.saved_environment(heap, guard).handlers;
-        let raised_in = self.saved_environment(heap, raise_index);
+        self.leaving = self.leaving_state(raise_index).previous;
+        let guard = self.raise_guard(base);
+        let handlers = self.saved_environment(guard).handlers;
+        let raised_in = self.saved_environment(raise_index);
         self.environment = DynamicEnv {
             handlers,
             ..raised_in
@@ -357,18 +356,19 @@ impl Vm {
     pub(super) fn failing_frame(&mut self, object: Value, start: Start) {
         // The failing frame's operator slot. Nothing reads it, since the
         // frame never ends.
-        self.stack.push(Variable::Value(Value::Unspecified));
-        let base = self.stack.len();
-        self.stack.push(Variable::Value(object));
+        self.stacks.push(Value::Unspecified);
+        let base = self.stacks.height();
+        self.stacks.push(object);
         self.reserve_leaving_state();
-        let frame = Frame {
-            base,
-            activation: Activation::Control(Controlling {
-                control: Control::Failing(Leaving::Start),
-                site: None,
-            }),
+        let failing = Controlling {
+            control: Control::Failing(Leaving::Start),
+            site: None,
         };
-        self.start(frame, start);
+        self.start(
+            base,
+            Activation::Protocol(Protocol::Control(failing)),
+            start,
+        );
     }
 
     /// Runs one round of the running frame, a failing frame at `stage`
@@ -381,13 +381,17 @@ impl Vm {
         stage: Leaving,
     ) -> Result<(), Stop> {
         if let Leaving::After = stage {
-            pop(&mut self.stack);
+            self.stacks.pop();
         }
         let next = Control::Failing(Leaving::After);
         if self.leave_toward(heap, symbols, base + FAILING_STATE, None, next)? {
             return Ok(());
         }
-        let object = self.stack[base + OBJECT].get(heap);
-        Err(Stop::Fail(self.failed(heap, object, self.frames.len() - 1)))
+        let object = self.stacks[base + OBJECT];
+        Err(Stop::Fail(self.failed(
+            heap,
+            object,
+            self.stacks.frame_count() - 1,
+        )))
     }
 }

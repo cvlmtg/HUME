@@ -44,6 +44,8 @@ fn named_type(heap: &Heap, value: Value) -> RecordTypeHandle {
         Value::Native(native) => match &heap.native(native).code {
             NativeCode::Record { procedure, .. } => Some(procedure.record_type),
             NativeCode::Builtin { .. }
+            | NativeCode::Op { .. }
+            | NativeCode::Cxr { .. }
             | NativeCode::Function { .. }
             | NativeCode::Protocol { .. }
             | NativeCode::Parameter { .. }
@@ -122,7 +124,6 @@ pub(crate) fn type_maker(heap: &mut Heap, name: Symbol) -> Value {
     Value::Native(heap.alloc_native(
         Symbol::DEFINE_RECORD_TYPE,
         Arity::Exactly(0),
-        None,
         move |heap, _, _| Ok(Value::RecordType(heap.alloc_record_type(name))),
     ))
 }
@@ -133,7 +134,6 @@ pub(crate) fn procedure_maker(heap: &mut Heap, name: Symbol, op: RecordOp) -> Va
     Value::Native(heap.alloc_native(
         Symbol::DEFINE_RECORD_TYPE,
         Arity::Exactly(1),
-        None,
         move |heap, _, arguments| {
             let record_type = named_type(heap, arguments[0]);
             let procedure = RecordProcedure {

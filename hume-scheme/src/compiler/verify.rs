@@ -1,0 +1,365 @@
+//! A check of what the VM relies on in a code the compiler emits, run on
+//! every code the tests compile: each jump lands ahead of it; no path runs
+//! off the end of a clause; every register, cell, capture, code and
+//! constant an instruction names is in range; every register an
+//! instruction reads, a closure's captures included, was written on every
+//! path that reaches it, where a call leaves its base register written and
+//! those past it not; and the values of every call for a `Receive` reach
+//! one, past jumps and the move of a single value.
+
+#[cfg(test)]
+mod tests;
+
+use rustc_hash::FxHashMap;
+
+use crate::code::{CaptureSource, Clauses, Code, Instr, Reg, Takes};
+
+/// The registers written on a path, one bit each, up to the highest
+/// written one's word.
+#[derive(Clone, Default)]
+struct Written(Vec<u64>);
+
+impl Written {
+    fn contains(&self, register: Reg) -> bool {
+        let index = register.index();
+        self.0
+            .get(index / 64)
+            .is_some_and(|word| word & (1 << (index % 64)) != 0)
+    }
+
+    fn insert(&mut self, register: Reg) {
+        let index = register.index();
+        if self.0.len() <= index / 64 {
+            self.0.resize(index / 64 + 1, 0);
+        }
+        self.0[index / 64] |= 1 << (index % 64);
+    }
+
+    /// Keeps the registers up to `last`, included, and drops the others.
+    fn keep_through(&mut self, last: Reg) {
+        let index = last.index() + 1;
+        self.0.truncate(index.div_ceil(64));
+        if let Some(word) = self.0.get_mut(index / 64)
+            && !index.is_multiple_of(64)
+        {
+            *word &= (1 << (index % 64)) - 1;
+        }
+    }
+
+    fn intersect(&mut self, other: &Self) {
+        self.0.truncate(other.0.len());
+        for (bits, other) in self.0.iter_mut().zip(&other.0) {
+            *bits &= other;
+        }
+    }
+}
+
+/// Checks every code of a unit of `codes` and `constants` constants.
+pub(super) fn verify(codes: &[Code], constants: usize) -> Result<(), String> {
+    codes.iter().enumerate().try_for_each(|(index, code)| {
+        verify_code(codes, code, constants).map_err(|problem| format!("code {index}: {problem}"))
+    })
+}
+
+fn verify_code(codes: &[Code], code: &Code, constants: usize) -> Result<(), String> {
+    let instructions = &code.instructions;
+    let mut entries = match &code.clauses {
+        Clauses::Lambda(clause) => vec![*clause],
+        Clauses::CaseLambda(clauses) => clauses.clone(),
+    };
+    entries.sort_unstable_by_key(|clause| clause.entry);
+    let mut pending: FxHashMap<usize, Written> = FxHashMap::default();
+    let mut ends = Vec::new();
+    for clause in &entries {
+        let parameters = match clause.arity {
+            crate::code::Arity::Exactly(count) => count,
+            crate::code::Arity::AtLeast(required) => required + 1,
+            crate::code::Arity::Between { .. } => {
+                return Err("a clause takes an exact count or a rest list".into());
+            }
+        };
+        let mut written = Written::default();
+        for register in 0..parameters {
+            written.insert(Reg::new(index(register)));
+        }
+        pending.insert(clause.entry as usize, written);
+        ends.push(clause.entry as usize);
+    }
+    ends.push(instructions.len());
+    ends.sort_unstable();
+    let mut current: Option<Written> = None;
+    let mut clause_cells = 0;
+    let mut next_clause = entries.iter().peekable();
+    for (pc, &instr) in instructions.iter().enumerate() {
+        while let Some(clause) = next_clause.next_if(|clause| clause.entry as usize <= pc) {
+            clause_cells = clause.cells;
+        }
+        if let Some(arrived) = pending.remove(&pc) {
+            match &mut current {
+                Some(written) => written.intersect(&arrived),
+                None => current = Some(arrived),
+            }
+        }
+        let Some(mut written) = current.take() else {
+            continue;
+        };
+        let in_frame = |register: Reg| {
+            if register.index() < code.registers as usize {
+                Ok(())
+            } else {
+                Err(format!("{instr:?} at {pc} names a register past the frame"))
+            }
+        };
+        let read = |written: &Written, register: Reg| {
+            in_frame(register)?;
+            if written.contains(register) {
+                Ok(())
+            } else {
+                Err(format!(
+                    "{instr:?} at {pc} reads {register:?} before it is written"
+                ))
+            }
+        };
+        let write = |written: &mut Written, register: Reg| {
+            in_frame(register)?;
+            written.insert(register);
+            Ok::<(), String>(())
+        };
+        let cell = |cell: u32| {
+            if cell < clause_cells {
+                Ok(())
+            } else {
+                Err(format!(
+                    "{instr:?} at {pc} names a cell past its clause's cells"
+                ))
+            }
+        };
+        let capture = |capture: u32| {
+            if (capture as usize) < code.captures.len() {
+                Ok(())
+            } else {
+                Err(format!(
+                    "{instr:?} at {pc} names a capture past the code's captures"
+                ))
+            }
+        };
+        let constant = |constant: u32| {
+            if (constant as usize) < constants {
+                Ok(())
+            } else {
+                Err(format!(
+                    "{instr:?} at {pc} names a constant past the unit's constants"
+                ))
+            }
+        };
+        let mut ends_path = false;
+        match instr {
+            Instr::Move { dst, src } => {
+                read(&written, src)?;
+                write(&mut written, dst)?;
+            }
+            Instr::Constant {
+                dst,
+                constant: index,
+            } => {
+                constant(index)?;
+                write(&mut written, dst)?;
+            }
+            Instr::Unspecified { dst } | Instr::Global { dst, .. } => write(&mut written, dst)?,
+            Instr::Cell { dst, cell: index } => {
+                cell(index)?;
+                write(&mut written, dst)?;
+            }
+            Instr::CheckedCell {
+                dst,
+                cell: index,
+                name,
+            } => {
+                cell(index)?;
+                constant(name)?;
+                write(&mut written, dst)?;
+            }
+            Instr::Capture {
+                dst,
+                capture: index,
+            } => {
+                capture(index)?;
+                write(&mut written, dst)?;
+            }
+            Instr::CheckedCapture {
+                dst,
+                capture: index,
+                name,
+            } => {
+                capture(index)?;
+                constant(name)?;
+                write(&mut written, dst)?;
+            }
+            Instr::MakeClosure { dst, code: index } => {
+                let made = codes.get(index as usize).ok_or_else(|| {
+                    format!("{instr:?} at {pc} names a code past the unit's codes")
+                })?;
+                for &source in &made.captures {
+                    match source {
+                        CaptureSource::Local(register) => read(&written, register)?,
+                        CaptureSource::Cell(index) => cell(index)?,
+                        CaptureSource::Capture(index) => capture(index)?,
+                    }
+                }
+                write(&mut written, dst)?;
+            }
+            Instr::SetGlobal { src, .. } | Instr::DefineGlobal { src, .. } => read(&written, src)?,
+            Instr::SetCell { cell: index, src } | Instr::InitBox { cell: index, src } => {
+                cell(index)?;
+                read(&written, src)?;
+            }
+            Instr::CheckedSetCell {
+                cell: index,
+                src,
+                name,
+            } => {
+                cell(index)?;
+                constant(name)?;
+                read(&written, src)?;
+            }
+            Instr::BoxCell { cell: index } => cell(index)?,
+            Instr::SetCapture {
+                capture: index,
+                src,
+            } => {
+                capture(index)?;
+                read(&written, src)?;
+            }
+            Instr::CheckedSetCapture {
+                capture: index,
+                src,
+                name,
+            } => {
+                capture(index)?;
+                constant(name)?;
+                read(&written, src)?;
+            }
+            Instr::Add { dst, a, b }
+            | Instr::Subtract { dst, a, b }
+            | Instr::Multiply { dst, a, b }
+            | Instr::Compare { dst, a, b, .. }
+            | Instr::Eq { dst, a, b }
+            | Instr::Cons { dst, a, b } => {
+                read(&written, a)?;
+                read(&written, b)?;
+                write(&mut written, dst)?;
+            }
+            Instr::AddI { dst, a, .. }
+            | Instr::SubtractI { dst, a, .. }
+            | Instr::CompareI { dst, a, .. }
+            | Instr::Car { dst, a }
+            | Instr::Cdr { dst, a }
+            | Instr::IsNull { dst, a }
+            | Instr::IsPair { dst, a }
+            | Instr::Not { dst, a } => {
+                read(&written, a)?;
+                write(&mut written, dst)?;
+            }
+            Instr::Jump { target } => {
+                jump(&mut pending, &written, pc, target)?;
+                ends_path = true;
+            }
+            Instr::JumpIfFalse { src, target } => {
+                read(&written, src)?;
+                jump(&mut pending, &written, pc, target)?;
+            }
+            Instr::JumpUnless { a, b, target, .. } => {
+                read(&written, a)?;
+                read(&written, b)?;
+                jump(&mut pending, &written, pc, target)?;
+            }
+            Instr::JumpUnlessI { a, target, .. } => {
+                read(&written, a)?;
+                jump(&mut pending, &written, pc, target)?;
+            }
+            Instr::Call { base, argc, takes } => {
+                for argument in 0..=argc {
+                    read(&written, base.plus(argument))?;
+                }
+                written.keep_through(base);
+                if let Takes::Formals = takes {
+                    reaches_receive(instructions, pc + 1, base)?;
+                }
+            }
+            Instr::TailCall { base, argc } => {
+                for argument in 0..=argc {
+                    read(&written, base.plus(argument))?;
+                }
+                ends_path = true;
+            }
+            Instr::Return { src } => {
+                read(&written, src)?;
+                ends_path = true;
+            }
+            Instr::Receive {
+                base,
+                required,
+                rest,
+                formals,
+            } => {
+                read(&written, base)?;
+                constant(formals)?;
+                for register in 0..required + u32::from(rest) {
+                    write(&mut written, base.plus(register))?;
+                }
+            }
+        }
+        if !ends_path {
+            if ends.binary_search(&(pc + 1)).is_ok() {
+                return Err(format!("{instr:?} at {pc} runs off the end of its clause"));
+            }
+            current = Some(written);
+        }
+    }
+    match pending.keys().next() {
+        Some(target) => Err(format!("a jump lands at {target}, past the code")),
+        None => Ok(()),
+    }
+}
+
+/// Carries `written`, the registers written at the jump at `pc`, to the
+/// jump's `target`, which lies ahead.
+fn jump(
+    pending: &mut FxHashMap<usize, Written>,
+    written: &Written,
+    pc: usize,
+    target: u32,
+) -> Result<(), String> {
+    let target = target as usize;
+    if target <= pc {
+        return Err(format!("the jump at {pc} lands back at {target}"));
+    }
+    match pending.get_mut(&target) {
+        Some(arrived) => arrived.intersect(written),
+        None => {
+            pending.insert(target, written.clone());
+        }
+    }
+    Ok(())
+}
+
+/// Checks that a `Receive` follows the call whose base is `call`, from the
+/// pc `pc` on, past jumps and the move of a single value from `call`.
+fn reaches_receive(instructions: &[Instr], mut pc: usize, call: Reg) -> Result<(), String> {
+    loop {
+        match instructions.get(pc) {
+            Some(Instr::Jump { target }) => pc = *target as usize,
+            Some(Instr::Move { src, .. }) if *src == call => pc += 1,
+            Some(Instr::Receive { .. }) => return Ok(()),
+            other => {
+                return Err(format!(
+                    "the values of a call for a receive reach {other:?}"
+                ));
+            }
+        }
+    }
+}
+
+fn index(count: usize) -> u32 {
+    u32::try_from(count).expect("a code counts its registers in a u32")
+}

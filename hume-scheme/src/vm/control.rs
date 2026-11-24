@@ -102,10 +102,11 @@ use super::exception::{
     FAILING_STATE, HANDLER_OUTER, Handler, Handling, RAISE_STATE, RAISED_IN, RaiseStage,
 };
 use super::room::{Place, Start};
-use super::{Activation, Failed, Frame, Site, Stop, Vm, pop};
+use super::stacks::{Activation, Protocol, View};
+use super::{Failed, Site, Stop, Vm};
 use crate::code::{Arity, Exit, Raise};
 use crate::error::{Error, ExitStatus, Halt};
-use crate::heap::{Heap, NativeCode, NativeHandle, PromiseState, Variable};
+use crate::heap::{Heap, NativeCode, NativeHandle, PromiseState};
 use crate::ports::{self, Content, Direction};
 use crate::symbol::SymbolTable;
 use crate::value::Value;
@@ -491,12 +492,10 @@ impl Vm {
         site: Option<Site>,
         start: Start,
     ) -> Result<(), Error> {
-        let base = self.stack.len() - argc;
+        let base = self.stacks.height() - argc;
         match control {
-            Control::CallWithValues(_) => {
-                self.check_procedures(heap, base, &[PRODUCER, CONSUMER])?
-            }
-            Control::Handler(..) => self.install_handler(heap, base)?,
+            Control::CallWithValues(_) => self.check_procedures(base, &[PRODUCER, CONSUMER])?,
+            Control::Handler(..) => self.install_handler(base)?,
             Control::Raise(raise, _) => {
                 if let Raise::Error = raise {
                     self.make_error_object(heap, base)?;
@@ -507,43 +506,35 @@ impl Vm {
             Control::Continuation(_) => {}
             Control::Escape(..) => self.reserve_leaving_state(),
             Control::Wind(_) => {
-                self.check_procedures(heap, base, &[BEFORE, THUNK, AFTER])?;
+                self.check_procedures(base, &[BEFORE, THUNK, AFTER])?;
                 self.save_environment();
             }
             Control::MakeParameter(_) | Control::Force(_) => {}
             Control::Parameterize(_, bindings) => {
                 self.check_parameters(heap, base, bindings)?;
                 self.save_environment();
-                self.stack.push(Variable::Value(Value::count(0)));
+                self.stacks.push(Value::count(0));
             }
             Control::Port(call, _) => self.prepare_port(heap, base, call)?,
             Control::Exit(..) => {
                 if argc == 0 {
-                    self.stack.push(Variable::Value(Value::Bool(true)));
+                    self.stacks.push(Value::Bool(true));
                 }
                 self.reserve_leaving_state();
             }
             Control::Failing(_) => unreachable!("a failing frame is made where a run fails"),
         }
-        let frame = Frame {
-            base,
-            activation: Activation::Control(Controlling { control, site }),
-        };
-        self.start(frame, start);
+        let activation = Activation::Protocol(Protocol::Control(Controlling { control, site }));
+        self.start(base, activation, start);
         Ok(())
     }
 
     /// Raises `not a procedure` about the value of the first of `slots`
     /// of the frame whose slots start at the stack index `base` that holds
     /// no procedure.
-    pub(super) fn check_procedures(
-        &self,
-        heap: &Heap,
-        base: usize,
-        slots: &[usize],
-    ) -> Result<(), Error> {
+    pub(super) fn check_procedures(&self, base: usize, slots: &[usize]) -> Result<(), Error> {
         for slot in slots {
-            let procedure = self.stack[base + slot].get(heap);
+            let procedure = self.stacks[base + slot];
             if procedure.procedure().is_none() {
                 return Err(Error::not_a_procedure(procedure));
             }
@@ -562,13 +553,13 @@ impl Vm {
         match self.running_control().control {
             Control::CallWithValues(CallWithValues::Produce) => {
                 self.running_control().control = Control::CallWithValues(CallWithValues::Consume);
-                let producer = self.stack[base + PRODUCER];
-                self.stack.push(producer);
-                Ok(self.apply(heap, symbols, 0)?)
+                let producer = self.stacks[base + PRODUCER];
+                self.stacks.push(producer);
+                Ok(self.call(heap, symbols, 0, Place::Above)?)
             }
             Control::CallWithValues(CallWithValues::Consume) => {
-                let count = self.stack.len() - (base + CALL_WITH_VALUES_SLOTS);
-                Ok(self.tail_apply(heap, symbols, count)?)
+                let count = self.stacks.height() - (base + CALL_WITH_VALUES_SLOTS);
+                Ok(self.call(heap, symbols, count, Place::InPlace)?)
             }
             Control::Handler(handler, stage) => {
                 Ok(self.handler_round(heap, symbols, base, handler, stage)?)
@@ -598,17 +589,17 @@ impl Vm {
     /// index `base`, and opens the file when `call` names one, leaving the
     /// port in the slot of the name.
     fn prepare_port(&mut self, heap: &mut Heap, base: usize, call: PortCall) -> Result<(), Error> {
-        self.check_procedures(heap, base, &[CALLED])?;
+        self.check_procedures(base, &[CALLED])?;
         let direction = match call {
             PortCall::Given => {
-                let port = self.stack[base + PORT].get(heap);
+                let port = self.stacks[base + PORT];
                 return ports::check_port(heap, port);
             }
             PortCall::Opened(direction) | PortCall::Bound(direction) => direction,
         };
-        let name = self.stack[base + PORT].get(heap);
+        let name = self.stacks[base + PORT];
         let port = ports::open_file(heap, name, direction, Content::Textual)?;
-        self.stack[base + PORT] = Variable::Value(port);
+        self.stacks[base + PORT] = port;
         Ok(())
     }
 
@@ -622,28 +613,28 @@ impl Vm {
         call: PortCall,
         stage: Porting,
     ) -> Result<(), Error> {
-        let port = self.stack[base + PORT];
+        let port = self.stacks[base + PORT];
         if let Porting::Return = stage {
-            let Value::Port(port) = port.get(heap) else {
+            let Value::Port(port) = port else {
                 unreachable!("a port frame holds a port");
             };
-            let count = self.stack.len() - (base + call.slots());
+            let count = self.stacks.height() - (base + call.slots());
             ports::close(heap, port)?;
             return self.finish(heap, count);
         }
         self.running_control().control = Control::Port(call, Porting::Return);
-        let called = self.stack[base + CALLED];
+        let called = self.stacks[base + CALLED];
         if let PortCall::Bound(_) = call {
             // The parameterize frame's operator slot holds a placeholder,
             // which its values replace when it ends.
-            let parameter = self.stack[base + BOUND];
-            self.stack.extend([port, called, parameter, port]);
+            let parameter = self.stacks[base + BOUND];
+            self.stacks.extend([port, called, parameter, port]);
             let control = Control::Parameterize(Parameterizing::Convert, 1);
             let start = self.admit(Place::Above)?;
             return self.control_frame(heap, control, 3, None, start);
         }
-        self.stack.extend([called, port]);
-        self.apply(heap, symbols, 1)
+        self.stacks.extend([called, port]);
+        self.call(heap, symbols, 1, Place::Above)
     }
 
     /// Runs one round of the running frame, an exit frame of `exit` at
@@ -657,7 +648,7 @@ impl Vm {
         stage: Leaving,
     ) -> Result<(), Stop> {
         if let Leaving::After = stage {
-            pop(&mut self.stack);
+            self.stacks.pop();
         }
         if let Exit::Exit = exit {
             let next = Control::Exit(exit, Leaving::After);
@@ -665,7 +656,7 @@ impl Vm {
                 return Ok(());
             }
         }
-        let status = match self.stack[base + STATUS].get(heap) {
+        let status = match self.stacks[base + STATUS] {
             Value::Bool(true) => ExitStatus::Success,
             Value::Fixnum(code) => ExitStatus::Code(code),
             _ => ExitStatus::Failure,
@@ -683,11 +674,11 @@ impl Vm {
         base: usize,
         stage: Forcing,
     ) -> Result<(), Error> {
-        let Value::Promise(promise) = self.stack[base + FORCED].get(heap) else {
+        let Value::Promise(promise) = self.stacks[base + FORCED] else {
             unreachable!("a force frame holds a promise");
         };
         if let Forcing::Update { chains } = stage {
-            let result = pop(&mut self.stack).get(heap);
+            let result = self.stacks.pop();
             if !matches!(heap.promise_state(promise), PromiseState::Forced(_)) {
                 match (chains, result) {
                     (true, Value::Promise(chained)) => heap.promise_update(promise, chained),
@@ -698,15 +689,15 @@ impl Vm {
         }
         let (thunk, chains) = match heap.promise_state(promise) {
             PromiseState::Forced(value) => {
-                self.stack.push(Variable::Value(value));
+                self.stacks.push(value);
                 return self.finish(heap, 1);
             }
             PromiseState::Delay(thunk) => (thunk, false),
             PromiseState::DelayForce(thunk) => (thunk, true),
         };
         self.running_control().control = Control::Force(Forcing::Update { chains });
-        self.stack.push(Variable::Value(thunk));
-        self.apply(heap, symbols, 0)
+        self.stacks.push(thunk);
+        self.call(heap, symbols, 0, Place::Above)
     }
 
     /// Runs one round of the running frame, a continuation frame at `stage`
@@ -723,20 +714,20 @@ impl Vm {
                 let id = self.continuations;
                 self.continuations += 1;
                 let continuation = Continuation {
-                    frame: self.frames.len() - 1,
+                    frame: self.stacks.frame_count() - 1,
                     id,
                     environment: self.environment,
                 };
                 let escape =
                     heap.alloc_native_slot(Arity::AtLeast(0), NativeCode::Escape(continuation));
                 self.running_control().control = Control::Continuation(Capture::Return(id));
-                let escape = Variable::Value(Value::Native(escape));
-                let procedure = self.stack[base + PROCEDURE];
-                self.stack.extend([escape, procedure, escape]);
-                self.apply(heap, symbols, 1)
+                let escape = Value::Native(escape);
+                let procedure = self.stacks[base + PROCEDURE];
+                self.stacks.extend([escape, procedure, escape]);
+                self.call(heap, symbols, 1, Place::Above)
             }
             Capture::Return(_) => {
-                let count = self.stack.len() - (base + CONTINUATION_SLOTS);
+                let count = self.stacks.height() - (base + CONTINUATION_SLOTS);
                 self.finish(heap, count)
             }
         }
@@ -745,13 +736,13 @@ impl Vm {
     /// The escape procedure of the frame directly below the running frame,
     /// when that frame is a continuation frame, which then awaits the
     /// running frame's values.
-    pub(super) fn escape_below(&self) -> Option<Variable> {
-        let below = &self.frames[self.frames.len().checked_sub(2)?];
-        match below.activation {
-            Activation::Control(Controlling {
+    pub(super) fn escape_below(&self) -> Option<Value> {
+        let below = self.stacks.get(self.stacks.frame_count().checked_sub(2)?)?;
+        match self.stacks.view(below) {
+            View::Control(Controlling {
                 control: Control::Continuation(Capture::Return(_)),
                 ..
-            }) => Some(self.stack[below.base + ESCAPE]),
+            }) => Some(self.stacks[below.base + ESCAPE]),
             _ => None,
         }
     }
@@ -767,9 +758,9 @@ impl Vm {
         argc: usize,
     ) -> Result<(), Error> {
         if let Leaving::After = stage {
-            pop(&mut self.stack);
+            self.stacks.pop();
         }
-        let Value::Native(escape) = self.stack[base - 1].get(heap) else {
+        let Value::Native(escape) = self.stacks[base - 1] else {
             unreachable!("an escape frame's operator is its escape procedure");
         };
         let NativeCode::Escape(continuation) = heap.native(escape).code else {
@@ -782,10 +773,7 @@ impl Vm {
         if self.leave_toward(heap, symbols, base + argc, target, next)? {
             return Ok(());
         }
-        let start = self.frames[continuation.frame].start();
-        self.drop_frames(heap, continuation.frame);
-        self.stack.truncate(base + argc);
-        self.stack.drain(start..base);
+        self.drop_frames(continuation.frame, base..base + argc);
         self.environment = continuation.environment;
         self.deliver(heap, argc)
     }
@@ -793,38 +781,37 @@ impl Vm {
     /// Pushes the slots of the leaving state of a driver being installed,
     /// which [`Vm::join_leaving`] fills when it joins the drivers.
     pub(super) fn reserve_leaving_state(&mut self) {
-        self.stack
-            .extend([save_link(None), save_link(None)].map(Variable::Value));
+        self.stacks.extend([save_link(None), save_link(None)]);
     }
 
     /// Makes the running frame, a driver whose leaving state starts at the
     /// stack index `state`, the innermost driver, with no floor yet.
     pub(super) fn join_leaving(&mut self, state: usize) {
-        self.stack[state + FLOOR] = Variable::Value(save_link(None));
-        self.stack[state + PREVIOUS] = Variable::Value(save_link(self.leaving));
-        self.leaving = Some(self.frames.len() - 1);
+        self.stacks[state + FLOOR] = save_link(None);
+        self.stacks[state + PREVIOUS] = save_link(self.leaving);
+        self.leaving = Some(self.stacks.frame_count() - 1);
     }
 
     /// Makes the frame at the index `floor` the floor of the driver whose
     /// leaving state starts at the stack index `state`.
     pub(super) fn set_floor(&mut self, state: usize, floor: usize) {
-        self.stack[state + FLOOR] = Variable::Value(save_link(Some(floor)));
+        self.stacks[state + FLOOR] = save_link(Some(floor));
     }
 
     /// The stack index where the leaving state of the driver frame at the
     /// index `driver` starts.
     pub(super) fn leaving_state_at(&self, driver: usize) -> usize {
-        let frame = &self.frames[driver];
-        let Activation::Control(controlling) = &frame.activation else {
+        let frame = self.stacks.frame(driver);
+        let View::Control(controlling) = self.stacks.view(frame) else {
             unreachable!("a driver is a control frame");
         };
         frame.base + controlling.leaving_state_slot()
     }
 
     /// The leaving state of the driver frame at the index `driver`.
-    pub(super) fn leaving_state(&self, heap: &Heap, driver: usize) -> LeavingState {
+    pub(super) fn leaving_state(&self, driver: usize) -> LeavingState {
         let state = self.leaving_state_at(driver);
-        let link = |slot: usize| restore_link(self.stack[state + slot].get(heap));
+        let link = |slot: usize| restore_link(self.stacks[state + slot]);
         LeavingState {
             floor: link(FLOOR),
             previous: link(PREVIOUS),
@@ -888,10 +875,10 @@ impl Vm {
         slot: usize,
     ) -> Result<(), Error> {
         self.set_floor(state, wind);
-        self.environment = self.saved_environment(heap, wind);
-        let thunk = self.stack[self.frames[wind].base + slot];
-        self.stack.push(thunk);
-        self.apply(heap, symbols, 0)
+        self.environment = self.saved_environment(wind);
+        let thunk = self.stacks[self.stacks.frame(wind).base + slot];
+        self.stacks.push(thunk);
+        self.call(heap, symbols, 0, Place::Above)
     }
 
     /// Runs one round of the running frame, a wind frame at `stage` whose
@@ -906,24 +893,24 @@ impl Vm {
         let (next, called) = match stage {
             Winding::Before => (Winding::Enter, BEFORE),
             Winding::Enter => {
-                pop(&mut self.stack);
-                self.environment.winds = Some(self.frames.len() - 1);
+                self.stacks.pop();
+                self.environment.winds = Some(self.stacks.frame_count() - 1);
                 (Winding::Exit, THUNK)
             }
             Winding::Exit => {
-                self.environment = self.saved_environment(heap, self.frames.len() - 1);
+                self.environment = self.saved_environment(self.stacks.frame_count() - 1);
                 (Winding::Return, AFTER)
             }
             Winding::Return => {
-                pop(&mut self.stack);
-                let count = self.stack.len() - (base + WIND_SLOTS);
+                self.stacks.pop();
+                let count = self.stacks.height() - (base + WIND_SLOTS);
                 return self.finish(heap, count);
             }
         };
         self.running_control().control = Control::Wind(next);
-        let procedure = self.stack[base + called];
-        self.stack.push(procedure);
-        self.apply(heap, symbols, 0)
+        let procedure = self.stacks[base + called];
+        self.stacks.push(procedure);
+        self.call(heap, symbols, 0, Place::Above)
     }
 
     /// Raises `not a parameter` about the first of the `bindings` parameters
@@ -931,7 +918,7 @@ impl Vm {
     /// that is no parameter object.
     fn check_parameters(&self, heap: &Heap, base: usize, bindings: usize) -> Result<(), Error> {
         for binding in 0..bindings {
-            let parameter = self.stack[base + parameter_slot(binding)].get(heap);
+            let parameter = self.stacks[base + parameter_slot(binding)];
             let is_parameter = matches!(
                 parameter,
                 Value::Native(native)
@@ -952,11 +939,11 @@ impl Vm {
     pub(super) fn read_parameter(&mut self, heap: &Heap, parameter: NativeHandle) -> Value {
         let mut link = self.environment.parameters;
         while let Some(index) = link {
-            let frame = &self.frames[index];
-            let Activation::Control(Controlling {
+            let frame = self.stacks.frame(index);
+            let View::Control(Controlling {
                 control: Control::Parameterize(_, bindings),
                 ..
-            }) = &frame.activation
+            }) = self.stacks.view(frame)
             else {
                 unreachable!("the parameter bindings are linked through parameterize frames");
             };
@@ -966,11 +953,11 @@ impl Vm {
                     self.parameter_steps += 1;
                 }
                 let at = frame.base + parameter_slot(binding);
-                if matches!(self.stack[at].get(heap), Value::Native(bound) if bound == parameter) {
-                    return self.stack[at + 1].get(heap);
+                if matches!(self.stacks[at], Value::Native(bound) if bound == parameter) {
+                    return self.stacks[at + 1];
                 }
             }
-            link = self.saved_environment(heap, index).parameters;
+            link = self.saved_environment(index).parameters;
         }
         let NativeCode::Parameter { value, .. } = heap.native(parameter).code else {
             unreachable!("a parameter read is of a parameter object");
@@ -990,15 +977,15 @@ impl Vm {
         match stage {
             MakingParameter::Call => {
                 self.running_control().control = Control::MakeParameter(MakingParameter::Make);
-                let (converter, init) = (self.stack[base + CONVERTER], self.stack[base + INIT]);
-                self.stack.extend([converter, init]);
-                self.apply(heap, symbols, 1)
+                let (converter, init) = (self.stacks[base + CONVERTER], self.stacks[base + INIT]);
+                self.stacks.extend([converter, init]);
+                self.call(heap, symbols, 1, Place::Above)
             }
             MakingParameter::Make => {
-                let value = pop(&mut self.stack).get(heap);
-                let converter = self.stack[base + CONVERTER].get(heap);
+                let value = self.stacks.pop();
+                let converter = self.stacks[base + CONVERTER];
                 let parameter = heap.alloc_parameter(value, Some(converter));
-                self.stack.push(Variable::Value(Value::Native(parameter)));
+                self.stacks.push(Value::Native(parameter));
                 self.finish(heap, 1)
             }
         }
@@ -1017,19 +1004,19 @@ impl Vm {
     ) -> Result<(), Error> {
         let reached_at = base + reached_slot(bindings);
         if let Parameterizing::Return = stage {
-            self.environment = self.saved_environment(heap, self.frames.len() - 1);
-            let count = self.stack.len() - (reached_at + 1);
+            self.environment = self.saved_environment(self.stacks.frame_count() - 1);
+            let count = self.stacks.height() - (reached_at + 1);
             return self.finish(heap, count);
         }
-        let mut next = self.stack[reached_at].get(heap).as_count();
+        let mut next = self.stacks[reached_at].as_count();
         if let Parameterizing::Converted = stage {
-            let converted = pop(&mut self.stack);
-            self.stack[base + parameter_slot(next) + 1] = converted;
+            let converted = self.stacks.pop();
+            self.stacks[base + parameter_slot(next) + 1] = converted;
             next += 1;
         }
         for binding in next..bindings {
             let at = base + parameter_slot(binding);
-            let Value::Native(parameter) = self.stack[at].get(heap) else {
+            let Value::Native(parameter) = self.stacks[at] else {
                 unreachable!("a parameterize frame binds parameter objects");
             };
             let NativeCode::Parameter {
@@ -1039,27 +1026,23 @@ impl Vm {
             else {
                 continue;
             };
-            self.stack[reached_at] = Variable::Value(Value::count(binding));
+            self.stacks[reached_at] = Value::count(binding);
             self.running_control().control =
                 Control::Parameterize(Parameterizing::Converted, bindings);
-            let value = self.stack[at + 1];
-            self.stack.extend([Variable::Value(converter), value]);
-            return self.apply(heap, symbols, 1);
+            let value = self.stacks[at + 1];
+            self.stacks.extend([converter, value]);
+            return self.call(heap, symbols, 1, Place::Above);
         }
         self.running_control().control = Control::Parameterize(Parameterizing::Return, bindings);
-        self.environment.parameters = Some(self.frames.len() - 1);
-        let thunk = self.stack[base + BODY];
-        self.stack.push(thunk);
-        self.apply(heap, symbols, 0)
+        self.environment.parameters = Some(self.stacks.frame_count() - 1);
+        let thunk = self.stacks[base + BODY];
+        self.stacks.push(thunk);
+        self.call(heap, symbols, 0, Place::Above)
     }
 
     /// The activation of the running frame, a control frame.
     pub(super) fn running_control(&mut self) -> &mut Controlling {
-        let Some(Frame {
-            activation: Activation::Control(controlling),
-            ..
-        }) = self.frames.last_mut()
-        else {
+        let Some(Protocol::Control(controlling)) = self.stacks.running_protocol() else {
             unreachable!("a control round runs in a control frame");
         };
         controlling

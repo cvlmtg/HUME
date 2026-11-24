@@ -319,21 +319,56 @@ pub(crate) fn cdr(heap: &Heap, value: Value) -> Result<Value, Error> {
     Ok(heap.cdr(pair(value)?))
 }
 
-/// The value of the composition `name` called with `value`: one `car` for
-/// each `a` and one `cdr` for each `d` between the name's `c` and `r`, the
-/// last letter first, so `(cadr x)` is `(car (cdr x))` (§6.4).
-pub(crate) fn compose(heap: &Heap, name: &str, value: Value) -> Result<Value, Error> {
-    let path = name
-        .strip_prefix('c')
-        .and_then(|rest| rest.strip_suffix('r'))
-        .expect("a composition's name is c, its steps, then r");
-    path.bytes()
-        .rev()
-        .try_fold(value, |value, step| match step {
-            b'a' => car(heap, value),
-            b'd' => cdr(heap, value),
-            _ => unreachable!("a composition's steps are a and d"),
+/// The steps of a composition of `car` and `cdr` that a name such as `cadr`
+/// spells: one `car` for each `a` and one `cdr` for each `d` between the
+/// name's `c` and `r`, the last letter first, so `(cadr x)` is
+/// `(car (cdr x))` (§6.4).
+#[derive(Clone, Copy)]
+pub(crate) struct Path {
+    steps: u8,
+    /// Bit `i` is set when step `i` is a `car`.
+    cars: u8,
+}
+
+impl Path {
+    /// The path `name` spells. Panics on a name that spells none.
+    pub(crate) const fn spelled(name: &str) -> Self {
+        let bytes = name.as_bytes();
+        assert!(
+            bytes.len() > 2 && bytes[0] == b'c' && bytes[bytes.len() - 1] == b'r',
+            "a composition's name is c, its steps, then r"
+        );
+        let steps = bytes.len() - 2;
+        assert!(
+            steps <= u8::BITS as usize,
+            "a composition has at most eight steps"
+        );
+        let mut cars = 0;
+        let mut step = 0;
+        while step < steps {
+            match bytes[bytes.len() - 2 - step] {
+                b'a' => cars |= 1 << step,
+                b'd' => {}
+                _ => panic!("a composition's steps are a and d"),
+            }
+            step += 1;
+        }
+        Self {
+            steps: steps as u8,
+            cars,
+        }
+    }
+
+    /// The value of the composition called with `value`.
+    pub(crate) fn follow(self, heap: &Heap, value: Value) -> Result<Value, Error> {
+        (0..self.steps).try_fold(value, |value, step| {
+            if self.cars & (1 << step) == 0 {
+                cdr(heap, value)
+            } else {
+                car(heap, value)
+            }
         })
+    }
 }
 
 fn set_car(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {

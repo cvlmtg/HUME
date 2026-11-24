@@ -9,11 +9,13 @@ use std::rc::Rc;
 use std::time::Duration;
 use std::{env, fs, process};
 
-use crate::code::{Arity, Clause, Clauses, Code, Instr, Unit};
+use crate::code::{
+    Arity, BinaryOp, Clause, Clauses, Code, InlineOp, Instr, NumericOp, UnaryOp, Unit,
+};
 use crate::compiler::{Origin, compile};
 use crate::error::{Error, Halt, Location, Span};
 use crate::heap::{
-    BytevectorHandle, Census, ClosureHandle, Count, EnvironmentHandle, Heap, PairHandle,
+    BytevectorHandle, Census, ClosureHandle, Count, EnvironmentHandle, Heap, PairHandle, Rooted,
     VectorHandle,
 };
 use crate::host::Host;
@@ -213,11 +215,35 @@ pub(crate) fn at(span: Option<Range<usize>>) -> Location {
     }
 }
 
+/// The op `instr` computes, when it computes one: in a register, or to
+/// choose where a jump goes.
+pub(crate) fn computed_op(instr: Instr) -> Option<InlineOp> {
+    let numeric = |op| InlineOp::Binary(BinaryOp::Numeric(op));
+    Some(match instr {
+        Instr::Add { .. } | Instr::AddI { .. } => numeric(NumericOp::Add),
+        Instr::Subtract { .. } | Instr::SubtractI { .. } => numeric(NumericOp::Subtract),
+        Instr::Multiply { .. } => numeric(NumericOp::Multiply),
+        Instr::Compare { relation, .. }
+        | Instr::CompareI { relation, .. }
+        | Instr::JumpUnless { relation, .. }
+        | Instr::JumpUnlessI { relation, .. } => numeric(NumericOp::Compare(relation)),
+        Instr::Eq { .. } => InlineOp::Binary(BinaryOp::Eq),
+        Instr::Cons { .. } => InlineOp::Binary(BinaryOp::Cons),
+        Instr::Car { .. } => InlineOp::Unary(UnaryOp::Car),
+        Instr::Cdr { .. } => InlineOp::Unary(UnaryOp::Cdr),
+        Instr::IsNull { .. } => InlineOp::Unary(UnaryOp::IsNull),
+        Instr::IsPair { .. } => InlineOp::Unary(UnaryOp::IsPair),
+        Instr::Not { .. } => InlineOp::Unary(UnaryOp::Not),
+        _ => return None,
+    })
+}
+
 /// A top-level form's unit: one code that takes no arguments and runs
-/// `instructions`.
+/// `instructions` in a frame of `registers` registers.
 pub(crate) fn form_unit(
     constants: Vec<Value>,
     instructions: Vec<Instr>,
+    registers: u32,
     spans: Vec<(u32, Span)>,
 ) -> Rc<Unit> {
     Rc::new(Unit::new(
@@ -227,10 +253,12 @@ pub(crate) fn form_unit(
             clauses: Clauses::Lambda(Clause {
                 arity: Arity::Exactly(0),
                 entry: 0,
+                cells: 0,
             }),
             captures: Vec::new(),
             name: None,
             instructions,
+            registers,
             spans,
         }],
     ))
@@ -308,6 +336,13 @@ pub(crate) fn eval(interpreter: &mut Interpreter, source: &str) -> Value {
     interpreter
         .eval(SOURCE_NAME, source)
         .unwrap_or_else(|error| panic!("{source:?} does not evaluate: {error:?}"))
+}
+
+/// [`eval`]'s value, and a holder that roots it until the holder drops, so
+/// the value stays live across later runs.
+pub(crate) fn eval_rooted(interpreter: &mut Interpreter, source: &str) -> (Value, Rooted) {
+    let value = eval(interpreter, source);
+    (value, interpreter.root(value))
 }
 
 /// The source of a new string of `n` characters, `λ` then `a`s.

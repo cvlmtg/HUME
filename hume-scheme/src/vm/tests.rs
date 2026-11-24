@@ -1,5 +1,5 @@
 use super::*;
-use crate::code::Arity;
+use crate::code::{Arity, Reg, Takes};
 use crate::error::Span;
 use crate::heap::Heap;
 use crate::symbol::SymbolTable;
@@ -29,8 +29,7 @@ fn the_vm_stays_usable_after_an_error() {
         "1 is not a procedure",
     );
     assert_eq!(error.message(), "not a procedure");
-    assert!(vm.stack.is_empty());
-    assert!(vm.frames.is_empty());
+    assert!(vm.stacks.is_empty());
 
     let succeeding = compiled_form("(if #t 1 2)", &mut heap, &mut symbols, &mut top);
     let value = vm
@@ -44,7 +43,6 @@ fn sum(heap: &mut Heap, symbols: &mut SymbolTable) -> Value {
     Value::Native(heap.alloc_native(
         symbols.intern("sum"),
         Arity::Exactly(3),
-        None,
         |_, _, arguments| Ok(Value::Fixnum(arguments.iter().map(|&n| as_fixnum(n)).sum())),
     ))
 }
@@ -58,8 +56,7 @@ fn run_leaves_the_stack_empty() {
         .run(&mut heap, &mut symbols, &mut top, form, &[])
         .expect("the form runs");
     assert_eq!(as_fixnum(value), 2);
-    assert_eq!(vm.stack.len(), 0);
-    assert!(vm.frames.is_empty());
+    assert!(vm.stacks.is_empty());
 
     let procedure = sum(&mut heap, &mut symbols);
     let arguments = [Value::Fixnum(1), Value::Fixnum(2), Value::Fixnum(4)];
@@ -67,8 +64,7 @@ fn run_leaves_the_stack_empty() {
         .run(&mut heap, &mut symbols, &mut top, procedure, &arguments)
         .expect("the native accepts three arguments");
     assert_eq!(as_fixnum(value), 7);
-    assert_eq!(vm.stack.len(), 0);
-    assert!(vm.frames.is_empty());
+    assert!(vm.stacks.is_empty());
 
     let form = compiled_form("(lambda (a b) b)", &mut heap, &mut symbols, &mut top);
     let procedure = vm
@@ -84,8 +80,7 @@ fn run_leaves_the_stack_empty() {
         )
         .expect("the closure accepts two arguments");
     assert_eq!(as_fixnum(value), 2);
-    assert_eq!(vm.stack.len(), 0);
-    assert!(vm.frames.is_empty());
+    assert!(vm.stacks.is_empty());
 }
 
 #[test]
@@ -95,17 +90,27 @@ fn a_native_error_gets_the_calling_frames_span() {
     let failing = Value::Native(heap.alloc_native(
         symbols.intern("fail"),
         Arity::Exactly(1),
-        None,
         |_, _, arguments| Err(Error::new("refused", [arguments[0]])),
     ));
     let unit = form_unit(
         vec![failing, Value::Fixnum(9)],
         vec![
-            Instr::Constant(0),
-            Instr::Constant(1),
-            Instr::Call(1),
-            Instr::Return,
+            Instr::Constant {
+                dst: Reg::new(0),
+                constant: 0,
+            },
+            Instr::Constant {
+                dst: Reg::new(1),
+                constant: 1,
+            },
+            Instr::Call {
+                base: Reg::new(0),
+                argc: 1,
+                takes: Takes::One,
+            },
+            Instr::Return { src: Reg::new(0) },
         ],
+        2,
         vec![(
             2,
             Span {
@@ -130,7 +135,6 @@ fn a_native_result_is_on_the_stack_before_the_safe_point() {
     let fresh_pair = Value::Native(heap.alloc_native(
         symbols.intern("fresh-pair"),
         Arity::Exactly(0),
-        None,
         |heap, _, _| {
             Ok(Value::Pair(
                 heap.alloc_pair(Value::Fixnum(1), Value::Fixnum(2)),
@@ -165,8 +169,8 @@ fn a_tail_call_raises_with_its_callers_slots() {
         vm.run(&mut heap, &mut symbols, &mut top, define, &[])
             .expect("the definition runs");
         let form = compile_form("(f 7 8)", &mut heap, &mut symbols, &mut top);
-        vm.stack.push(Variable::Value(Value::Closure(form)));
-        vm.apply(&mut heap, &mut symbols, 0)
+        vm.stacks.push(Value::Closure(form));
+        vm.call(&mut heap, &mut symbols, 0, Place::Above)
             .expect("the form starts");
         let stop = loop {
             if let Err(stop) = vm.step(&mut heap, &mut symbols, &mut top) {
@@ -174,8 +178,8 @@ fn a_tail_call_raises_with_its_callers_slots() {
             }
         };
         assert!(matches!(stop, Stop::Raise(_)), "{call}");
-        let base = vm.frames.last().expect("f's frame is running").base;
-        let slots: [Value; 2] = vm.values(&heap, base);
+        let base = vm.stacks.top().expect("f's frame is running").base;
+        let slots: [Value; 2] = vm.values(base);
         assert!(
             matches!(slots, [Value::Fixnum(7), Value::Fixnum(8)]),
             "{call}: f's slots are {slots:?}"

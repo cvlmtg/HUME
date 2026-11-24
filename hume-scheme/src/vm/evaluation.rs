@@ -69,12 +69,13 @@ use std::vec;
 use rustc_hash::FxHashMap;
 
 use super::room::{Place, Start};
-use super::{Activation, Frame, Site, Vm};
+use super::stacks::{Activation, Protocol, Stacks};
+use super::{Site, Vm};
 use crate::compiler::{
     Environment, Imports, Origin, TopLevelForm, compile, select_declarations, top_level_form,
 };
 use crate::error::{Error, Halt, Location};
-use crate::heap::{EnvironmentHandle, Heap, Rooted, Variable};
+use crate::heap::{EnvironmentHandle, Heap, Rooted};
 use crate::library::{Found, ImportSet, Library, LibraryName, Loading, import_declaration};
 use crate::lists::elements;
 use crate::reader::{Reader, SpanTable, Suspended};
@@ -305,7 +306,7 @@ impl Vm {
         let slots = sets.len() + 1;
         let (values, locations): (Vec<Value>, Vec<Location>) = sets.into_iter().unzip();
         let values = values.into_iter().chain([Value::Environment(environment)]);
-        self.stack.extend(values.map(Variable::Value));
+        self.stacks.extend(values);
         let job = Job::Import {
             sets: locations.into_boxed_slice(),
             at: 0,
@@ -316,23 +317,21 @@ impl Vm {
     /// Pushes the operator slot of a frame no call made, which the frame's
     /// value takes.
     fn push_operator_slot(&mut self) {
-        self.stack.push(Variable::Value(Value::Unspecified));
+        self.stacks.push(Value::Unspecified);
     }
 
     /// Starts the evaluation frame of `job`, whose `slots` are on top of the
     /// stack, as `start` admitted it. `site` is the call, when the frame
     /// takes the place of the frame that made it.
     fn evaluating_frame(&mut self, job: Job, slots: usize, site: Option<Site>, start: Start) {
-        let frame = Frame {
-            base: self.stack.len() - slots,
-            activation: Activation::Evaluating(Box::new(Evaluating {
-                job,
-                slots,
-                site,
-                raised: Vec::new(),
-            })),
+        let evaluating = Evaluating {
+            job,
+            slots,
+            site,
+            raised: Vec::new(),
         };
-        self.start(frame, start);
+        let activation = Activation::Protocol(Protocol::Evaluating(Box::new(evaluating)));
+        self.start(self.stacks.height() - slots, activation, start);
     }
 
     /// Runs one round of the running frame, an evaluation frame whose
@@ -346,10 +345,9 @@ impl Vm {
         top: &mut TopLevel,
         base: usize,
     ) -> Result<(), Error> {
-        let evaluating = running_evaluation(&mut self.frames);
-        let slots = evaluating.slots;
-        self.stack.truncate(base + slots);
-        let ran = match evaluating.job {
+        let slots = running_evaluation(&mut self.stacks).slots;
+        self.stacks.cut_values(base + slots);
+        let ran = match running_evaluation(&mut self.stacks).job {
             Job::Import { at, .. } | Job::Environment { at } => {
                 self.import_round(heap, symbols, top, base, slots, at)
             }
@@ -363,7 +361,7 @@ impl Vm {
             if !raised.is_empty() {
                 // A round reads and compiles before it starts a frame, so
                 // the frame that erred is the running one.
-                running_evaluation(&mut self.frames).raised = raised;
+                running_evaluation(&mut self.stacks).raised = raised;
             }
             error
         })
@@ -384,8 +382,7 @@ impl Vm {
         let (job, slots) = match call {
             EvaluationCall::Environment => {
                 let environment = heap.alloc_environment(Environment::open());
-                self.stack
-                    .push(Variable::Value(Value::Environment(environment)));
+                self.stacks.push(Value::Environment(environment));
                 (Job::Environment { at: 0 }, argc + 1)
             }
             EvaluationCall::Eval => (Job::Eval, argc),
@@ -406,17 +403,17 @@ impl Vm {
         first: usize,
     ) -> Result<(), Error> {
         let sets = slots - 1;
-        let Value::Environment(environment) = self.stack[base + sets].get(heap) else {
+        let Value::Environment(environment) = self.stacks[base + sets] else {
             unreachable!("an import frame's last slot is its environment");
         };
         for index in first..sets {
-            match &mut running_evaluation(&mut self.frames).job {
+            match &mut running_evaluation(&mut self.stacks).job {
                 Job::Import { at, .. } | Job::Environment { at } => *at = index,
                 Job::Eval | Job::Load | Job::Text(_) | Job::Library(_) => {
                     unreachable!("an import round runs in an import frame")
                 }
             }
-            let set = ImportSet::parse(heap, symbols, self.stack[base + index].get(heap))?;
+            let set = ImportSet::parse(heap, symbols, self.stacks[base + index])?;
             let library = match top.find_library(heap, symbols, &set.library)? {
                 Found::Library(library) => library,
                 Found::Source { source, text } => {
@@ -430,7 +427,7 @@ impl Vm {
             .map_err(Error::identifier_imported_twice)?;
         }
         let delivered = if matches!(
-            running_evaluation(&mut self.frames).job,
+            running_evaluation(&mut self.stacks).job,
             Job::Environment { .. }
         ) {
             heap.environment_mut(environment, |environment, _| environment.seal());
@@ -438,7 +435,7 @@ impl Vm {
         } else {
             Value::Unspecified
         };
-        self.stack.push(Variable::Value(delivered));
+        self.stacks.push(delivered);
         self.finish(heap, 1)
     }
 
@@ -454,22 +451,22 @@ impl Vm {
         top: &mut TopLevel,
         base: usize,
     ) -> Result<(), Error> {
-        let datum = self.stack[base].get(heap);
-        let environment = environment_argument(self.stack[base + 1].get(heap))?;
+        let datum = self.stacks[base];
+        let environment = environment_argument(self.stacks[base + 1])?;
         let mut imports = Imports::of(heap.environment(environment));
         let origin = Origin::Data;
         match top_level_form(heap, datum, origin, top, environment, symbols, &mut imports)? {
             TopLevelForm::Import(sets) => {
-                self.stack.truncate(base);
+                self.stacks.cut_values(base);
                 let (job, slots) = self.push_import_slots(environment, sets);
-                let evaluating = running_evaluation(&mut self.frames);
+                let evaluating = running_evaluation(&mut self.stacks);
                 evaluating.job = job;
                 evaluating.slots = slots;
                 self.import_round(heap, symbols, top, base, slots, 0)
             }
             TopLevelForm::Run(form) => {
-                self.stack.push(Variable::Value(Value::Closure(form)));
-                self.tail_apply(heap, symbols, 0)
+                self.stacks.push(Value::Closure(form));
+                self.call(heap, symbols, 0, Place::InPlace)
             }
         }
     }
@@ -488,12 +485,12 @@ impl Vm {
         base: usize,
         slots: usize,
     ) -> Result<(), Error> {
-        let filename = self.stack[base].get(heap);
+        let filename = self.stacks[base];
         let Value::String(name) = filename else {
             return Err(Error::not_a_string(filename));
         };
         let environment = if slots == 2 {
-            environment_argument(self.stack[base + 1].get(heap))?
+            environment_argument(self.stacks[base + 1])?
         } else {
             top.interaction()
         };
@@ -501,11 +498,10 @@ impl Vm {
         let (source, contents) = top.find_file(&name, None).map_err(|reason| {
             Error::load_failed(filename, Value::String(heap.alloc_string(reason)))
         })?;
-        self.stack.truncate(base);
-        self.stack
-            .push(Variable::Value(Value::Environment(environment)));
+        self.stacks.cut_values(base);
+        self.stacks.push(Value::Environment(environment));
         let imports = Imports::of(heap.environment(environment));
-        let evaluating = running_evaluation(&mut self.frames);
+        let evaluating = running_evaluation(&mut self.stacks);
         evaluating.slots = 1;
         evaluating.job = Job::Text(Text::new(source, contents, false, imports));
         self.text_round(heap, symbols, top, base)
@@ -523,10 +519,10 @@ impl Vm {
         top: &mut TopLevel,
         base: usize,
     ) -> Result<(), Error> {
-        let Value::Environment(environment) = self.stack[base].get(heap) else {
+        let Value::Environment(environment) = self.stacks[base] else {
             unreachable!("a text frame's slot is its environment");
         };
-        let Job::Text(text) = &mut running_evaluation(&mut self.frames).job else {
+        let Job::Text(text) = &mut running_evaluation(&mut self.stacks).job else {
             unreachable!("a text round runs in a text frame");
         };
         let mut reader = Reader::resume(&text.contents, text.suspended);
@@ -535,7 +531,7 @@ impl Vm {
             .map_err(|error| Error::read(error, &text.source))?
         else {
             text.imports.finish(&text.source)?;
-            self.stack.push(Variable::Value(Value::Unspecified));
+            self.stacks.push(Value::Unspecified);
             return self.finish(heap, 1);
         };
         let origin = Origin::Text {
@@ -552,8 +548,8 @@ impl Vm {
                 Ok(())
             }
             TopLevelForm::Run(form) => {
-                self.stack.push(Variable::Value(Value::Closure(form)));
-                self.apply(heap, symbols, 0)
+                self.stacks.push(Value::Closure(form));
+                self.call(heap, symbols, 0, Place::Above)
             }
         }
     }
@@ -619,8 +615,7 @@ impl Vm {
     /// `start` admitted it, once its operator slot and its slot are pushed.
     fn environment_frame(&mut self, job: Job, environment: EnvironmentHandle, start: Start) {
         self.push_operator_slot();
-        self.stack
-            .push(Variable::Value(Value::Environment(environment)));
+        self.stacks.push(Value::Environment(environment));
         self.evaluating_frame(job, 1, None, start);
     }
 
@@ -638,11 +633,11 @@ impl Vm {
         top: &mut TopLevel,
         base: usize,
     ) -> Result<(), Error> {
-        let Value::Environment(environment) = self.stack[base].get(heap) else {
+        let Value::Environment(environment) = self.stacks[base] else {
             unreachable!("a library frame's slot is its environment");
         };
         loop {
-            let load = running_library_load(&mut self.frames);
+            let load = running_library_load(&mut self.stacks);
             let Some(cursor) = load.cursors.last_mut() else {
                 return self.complete_library(heap, top, environment);
             };
@@ -680,8 +675,8 @@ impl Vm {
                 }
                 Items::Body => {
                     let form = compile(heap, item, origin, top, environment, symbols)?;
-                    self.stack.push(Variable::Value(Value::Closure(form)));
-                    return self.apply(heap, symbols, 0);
+                    self.stacks.push(Value::Closure(form));
+                    return self.call(heap, symbols, 0, Place::Above);
                 }
                 Items::Declarations => {
                     if let Some(sets) = import_declaration(heap, item, origin, top)? {
@@ -764,7 +759,7 @@ impl Vm {
         let Value::String(filename) = filename else {
             unreachable!("a filename cursor holds strings");
         };
-        let load = running_library_load(&mut self.frames);
+        let load = running_library_load(&mut self.stacks);
         top.find_include(heap, filename, Some(including), |resolved| {
             load.is_open(resolved)
         })
@@ -796,7 +791,7 @@ impl Vm {
                 _keeps: Some(heap.root(datum)),
             });
         }
-        let load = running_library_load(&mut self.frames);
+        let load = running_library_load(&mut self.stacks);
         for cursor in cursors.into_iter().rev() {
             load.push(cursor);
         }
@@ -819,7 +814,7 @@ impl Vm {
         top: &mut TopLevel,
         environment: EnvironmentHandle,
     ) -> Result<(), Error> {
-        let load = running_library_load(&mut self.frames);
+        let load = running_library_load(&mut self.stacks);
         let mut exports = FxHashMap::default();
         for exported in &load.exports {
             let found = heap
@@ -844,26 +839,22 @@ impl Vm {
         heap.environment_mut(environment, |environment, _| environment.seal());
         let library = Library::from_source(exports, heap.root(Value::Environment(environment)));
         top.libraries.register(&load.loading, library);
-        self.stack.push(Variable::Value(Value::Unspecified));
+        self.stacks.push(Value::Unspecified);
         self.finish(heap, 1)
     }
 }
 
 /// The activation of the running frame, an evaluation frame.
-fn running_evaluation(frames: &mut [Frame]) -> &mut Evaluating {
-    let Some(Frame {
-        activation: Activation::Evaluating(evaluating),
-        ..
-    }) = frames.last_mut()
-    else {
+fn running_evaluation(stacks: &mut Stacks) -> &mut Evaluating {
+    let Some(Protocol::Evaluating(evaluating)) = stacks.running_protocol() else {
         unreachable!("an evaluation round runs in an evaluation frame");
     };
     evaluating
 }
 
 /// The load the running frame, a library frame, does.
-fn running_library_load(frames: &mut [Frame]) -> &mut LibraryLoad {
-    let Job::Library(load) = &mut running_evaluation(frames).job else {
+fn running_library_load(stacks: &mut Stacks) -> &mut LibraryLoad {
+    let Job::Library(load) = &mut running_evaluation(stacks).job else {
         unreachable!("a library round runs in a library frame");
     };
     load

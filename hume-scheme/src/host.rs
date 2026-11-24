@@ -184,7 +184,7 @@ pub(crate) fn natives(
         .map(|row| {
             let name = symbols.intern(row.name);
             let host = host.clone();
-            let native = heap.alloc_native(name, row.arity, None, move |heap, _, arguments| {
+            let native = heap.alloc_native(name, row.arity, move |heap, _, arguments| {
                 let host = host
                     .as_deref()
                     .ok_or_else(|| Error::no_host(row.capability))?;

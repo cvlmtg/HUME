@@ -34,26 +34,23 @@ impl Arity {
     }
 }
 
-/// A relation between two ordered values that a comparison tests.
+/// A relation between two ordered values that a comparison tests. Each is
+/// the set of orderings it admits, a bit for each of less, equal and
+/// greater from the lowest.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
 pub(crate) enum Relation {
-    Equal,
-    Less,
-    Greater,
-    LessOrEqual,
-    GreaterOrEqual,
+    Equal = 0b010,
+    Less = 0b001,
+    Greater = 0b100,
+    LessOrEqual = 0b011,
+    GreaterOrEqual = 0b110,
 }
 
 impl Relation {
     /// Whether two values that compare as `ordering` stand in this relation.
     pub(crate) fn admits(self, ordering: Ordering) -> bool {
-        match self {
-            Self::Equal => ordering.is_eq(),
-            Self::Less => ordering.is_lt(),
-            Self::Greater => ordering.is_gt(),
-            Self::LessOrEqual => ordering.is_le(),
-            Self::GreaterOrEqual => ordering.is_ge(),
-        }
+        self as u8 & (1 << (ordering as i8 + 1)) != 0
     }
 }
 
@@ -71,18 +68,6 @@ impl InlineOp {
         match self {
             Self::Unary(_) => 1,
             Self::Binary(_) => 2,
-        }
-    }
-
-    /// Whether computing the op allocates, so the heap may ask for a
-    /// collection after it.
-    pub(crate) const fn allocates(self) -> bool {
-        match self {
-            Self::Binary(BinaryOp::Cons) => true,
-            Self::Unary(
-                UnaryOp::Car | UnaryOp::Cdr | UnaryOp::IsNull | UnaryOp::IsPair | UnaryOp::Not,
-            )
-            | Self::Binary(BinaryOp::Numeric(_) | BinaryOp::Eq) => false,
         }
     }
 }
@@ -275,7 +260,7 @@ pub(crate) enum IndexedLoop {
 pub(crate) struct Unit {
     /// The source name of the evaluation the form was read in.
     pub(crate) source: Rc<str>,
-    /// The values [`Instr::Constant`] pushes.
+    /// The values [`Instr::Constant`] sets registers to.
     pub(crate) constants: Vec<Value>,
     /// `codes[0]` is the form's own body.
     pub(crate) codes: Vec<Code>,
@@ -329,6 +314,9 @@ pub(crate) struct Code {
     /// The variable a `define` bound the procedure to, if any.
     pub(crate) name: Option<Symbol>,
     pub(crate) instructions: Vec<Instr>,
+    /// How many registers a frame running it takes, the most any of its
+    /// clauses uses.
+    pub(crate) registers: u32,
     /// The source range of each instruction that can raise and has one, by
     /// ascending pc.
     pub(crate) spans: Vec<(u32, Span)>,
@@ -354,131 +342,288 @@ pub(crate) enum Clauses {
     CaseLambda(Vec<Clause>),
 }
 
-/// One entry point. Its frame's slots are one per required parameter, then
-/// one for the rest list when it takes more, then one per variable its body
-/// defines.
+/// One entry point. Its frame's registers are one per required parameter,
+/// then one for the rest list when it takes more, then those its code
+/// uses. A variable that is boxed or that a body defines lives in a cell of
+/// the frame instead, which starts unassigned.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Clause {
     pub(crate) arity: Arity,
     /// The pc the clause starts at.
     pub(crate) entry: u32,
+    /// How many cells its frame takes.
+    pub(crate) cells: u32,
 }
 
 /// Where a new closure's capture comes from, in the frame that evaluates
 /// the `lambda`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CaptureSource {
-    /// That frame's slot.
-    Local(u32),
+    /// That frame's register.
+    Local(Reg),
+    /// That frame's cell.
+    Cell(u32),
     /// A capture of that frame's own closure.
     Capture(u32),
 }
 
-/// One VM instruction. Each works on the value stack of the frame running
-/// it.
+/// A register of a frame: the value its slot of that index holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub(crate) struct Reg(u32);
+
+impl Reg {
+    pub(crate) const fn new(index: u32) -> Self {
+        Self(index)
+    }
+
+    pub(crate) const fn index(self) -> usize {
+        self.0 as usize
+    }
+
+    /// The register `count` past this one.
+    pub(crate) const fn plus(self, count: u32) -> Self {
+        Self(self.0 + count)
+    }
+}
+
+/// What the continuation of a call takes of the values the call delivers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Takes {
+    /// One value, which lands in the call's base register.
+    One,
+    /// Any count, which it drops: the call runs for its effects.
+    Any,
+    /// Any count, which the [`Instr::Receive`] after the call takes, reached
+    /// past jumps and the [`Instr::Move`] of a single value from the call's
+    /// base to the receive's.
+    Formals,
+}
+
+/// One VM instruction. It reads and writes the registers of the frame
+/// running it, its cells and its closure's captures.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Instr {
-    /// Pushes the unit's constant at this index.
-    Constant(u32),
-    /// Pushes the unspecified value.
-    Unspecified,
-    /// Pushes [`Variable::Unassigned`](crate::heap::Variable::Unassigned):
-    /// a slot of the clause's frame past its parameters.
-    Unassigned,
-    /// Pushes the value of the frame's slot.
-    Local(u32),
-    /// Pushes the value of the frame's slot, which holds a variable a body
-    /// defines. Raises `unassigned variable` with the unit's constant at
-    /// the second index, the variable's name, while it is unassigned.
-    CheckedLocal(u32, u32),
-    /// Assigns the popped value to the frame's slot and pushes the
-    /// unspecified value.
-    SetLocal(u32),
-    /// As [`Instr::SetLocal`], raising as [`Instr::CheckedLocal`] does.
-    CheckedSetLocal(u32, u32),
-    /// Moves the value of the frame's slot into a fresh box that the slot
-    /// then holds. The box of an unassigned slot is unassigned.
-    BoxLocal(u32),
-    /// Pops a value into the frame's slot in place of what the slot held,
-    /// so a box an earlier variable of the slot left stays as it was.
-    InitLocal(u32),
-    /// Makes the frame's slot unassigned in place of what it held, as
-    /// [`Instr::InitLocal`] replaces it.
-    ClearLocal(u32),
-    /// Pushes the value of the running closure's capture.
-    Capture(u32),
-    /// As [`Instr::Capture`], raising as [`Instr::CheckedLocal`] does.
-    CheckedCapture(u32, u32),
-    /// Assigns the popped value to the running closure's capture, which is
-    /// boxed, and pushes the unspecified value.
-    SetCapture(u32),
-    /// As [`Instr::SetCapture`], raising as [`Instr::CheckedLocal`] does.
-    CheckedSetCapture(u32, u32),
-    /// Pushes the global's value. Raises `unbound variable` if it is
-    /// unbound.
-    Global(GlobalSlot),
-    /// Assigns the popped value to the global and pushes the unspecified
-    /// value. Raises `unbound variable` if it is unbound.
-    SetGlobal(GlobalSlot),
-    /// Binds the global to the popped value and pushes the unspecified
-    /// value.
-    DefineGlobal(GlobalSlot),
-    /// Takes the values delivered to it as the formals it names take them:
-    /// one when it runs, any count when a call's values reach it, directly
-    /// or past jumps.
-    Receive(Receive),
-    Pop,
+    Move {
+        dst: Reg,
+        src: Reg,
+    },
+    /// Sets `dst` to the unit's constant at the index `constant`.
+    Constant {
+        dst: Reg,
+        constant: u32,
+    },
+    Unspecified {
+        dst: Reg,
+    },
+    /// Raises `unbound variable` when the global is unbound.
+    Global {
+        dst: Reg,
+        slot: GlobalSlot,
+    },
+    /// Raises `unbound variable` when the global is unbound.
+    SetGlobal {
+        slot: GlobalSlot,
+        src: Reg,
+    },
+    DefineGlobal {
+        slot: GlobalSlot,
+        src: Reg,
+    },
+    /// Sets `dst` to the value of the frame's cell, which is assigned.
+    Cell {
+        dst: Reg,
+        cell: u32,
+    },
+    /// As [`Instr::Cell`] for a variable a body defines. Raises
+    /// `unassigned variable` with the unit's constant at the index `name`,
+    /// the variable's name, while it is unassigned.
+    CheckedCell {
+        dst: Reg,
+        cell: u32,
+        name: u32,
+    },
+    /// Assigns the frame's cell, through its box when it holds one.
+    SetCell {
+        cell: u32,
+        src: Reg,
+    },
+    /// As [`Instr::SetCell`], raising as [`Instr::CheckedCell`] does.
+    CheckedSetCell {
+        cell: u32,
+        src: Reg,
+        name: u32,
+    },
+    /// Puts a fresh box holding the value of `src` in the frame's cell.
+    InitBox {
+        cell: u32,
+        src: Reg,
+    },
+    /// Moves the value of the frame's cell into a fresh box that the cell
+    /// then holds. The box of an unassigned cell is unassigned.
+    BoxCell {
+        cell: u32,
+    },
+    /// Sets `dst` to the value of the running closure's capture.
+    Capture {
+        dst: Reg,
+        capture: u32,
+    },
+    /// As [`Instr::Capture`], raising as [`Instr::CheckedCell`] does.
+    CheckedCapture {
+        dst: Reg,
+        capture: u32,
+        name: u32,
+    },
+    /// Assigns the running closure's capture, which is boxed.
+    SetCapture {
+        capture: u32,
+        src: Reg,
+    },
+    /// As [`Instr::SetCapture`], raising as [`Instr::CheckedCell`] does.
+    CheckedSetCapture {
+        capture: u32,
+        src: Reg,
+        name: u32,
+    },
+    /// Sets `dst` to a new closure of the unit's code at the index `code`.
+    MakeClosure {
+        dst: Reg,
+        code: u32,
+    },
+    Add {
+        dst: Reg,
+        a: Reg,
+        b: Reg,
+    },
+    /// As [`Instr::Add`] with the fixnum `b`.
+    AddI {
+        dst: Reg,
+        a: Reg,
+        b: i32,
+    },
+    Subtract {
+        dst: Reg,
+        a: Reg,
+        b: Reg,
+    },
+    /// As [`Instr::Subtract`] with the fixnum `b`.
+    SubtractI {
+        dst: Reg,
+        a: Reg,
+        b: i32,
+    },
+    Multiply {
+        dst: Reg,
+        a: Reg,
+        b: Reg,
+    },
+    Compare {
+        relation: Relation,
+        dst: Reg,
+        a: Reg,
+        b: Reg,
+    },
+    /// As [`Instr::Compare`] with the fixnum `b`.
+    CompareI {
+        relation: Relation,
+        dst: Reg,
+        a: Reg,
+        b: i32,
+    },
+    Eq {
+        dst: Reg,
+        a: Reg,
+        b: Reg,
+    },
+    Cons {
+        dst: Reg,
+        a: Reg,
+        b: Reg,
+    },
+    Car {
+        dst: Reg,
+        a: Reg,
+    },
+    Cdr {
+        dst: Reg,
+        a: Reg,
+    },
+    IsNull {
+        dst: Reg,
+        a: Reg,
+    },
+    IsPair {
+        dst: Reg,
+        a: Reg,
+    },
+    Not {
+        dst: Reg,
+        a: Reg,
+    },
     /// Continues at this pc.
-    Jump(u32),
-    /// Pops a value and continues at this pc if it is `#f`.
-    JumpIfFalse(u32),
-    /// Pushes a new closure of the unit's code at this index.
-    MakeClosure(u32),
-    /// Calls the value below this many arguments with them.
-    Call(u32),
+    Jump {
+        target: u32,
+    },
+    /// Continues at `target` when `src` is `#f`.
+    JumpIfFalse {
+        src: Reg,
+        target: u32,
+    },
+    /// Continues at `target` unless `a` and `b` stand in `relation`, raising
+    /// as [`Instr::Compare`] does.
+    JumpUnless {
+        relation: Relation,
+        a: Reg,
+        b: Reg,
+        target: u32,
+    },
+    /// As [`Instr::JumpUnless`] with the fixnum `b`.
+    JumpUnlessI {
+        relation: Relation,
+        a: Reg,
+        b: i32,
+        target: u32,
+    },
+    /// Calls the value of `base` with the `argc` registers after it, and
+    /// takes the values the call delivers as `takes` says. The registers
+    /// past `base` are unassigned after it.
+    Call {
+        base: Reg,
+        argc: u32,
+        takes: Takes,
+    },
     /// Calls as [`Instr::Call`] does, in place of the running frame: the
-    /// value of the call is the frame's value.
-    TailCall(u32),
-    /// Computes the op on the op's operand count of values on top of the
-    /// stack, and replaces them with its value. No operator is pushed: the
-    /// call's operator is a standard location, which nothing assigns.
-    Inline(InlineOp),
-    /// As [`Instr::Inline`], in place of the running frame: the op's value
-    /// is the frame's value.
-    TailInline(InlineOp),
-    /// Ends the frame with the value on top of the stack.
-    Return,
+    /// values of the call are the frame's.
+    TailCall {
+        base: Reg,
+        argc: u32,
+    },
+    /// Ends the frame with the value of `src`.
+    Return {
+        src: Reg,
+    },
+    /// Takes the values delivered to it as formals of `required` variables,
+    /// then a list of the others when `rest`, take them: in the registers
+    /// from `base` on, one when it runs and any count when a call's values
+    /// reach it. Raises `wrong number of arguments` with the unit's constant
+    /// at the index `formals`, the formals as a datum, and the count when
+    /// the formals do not take that count.
+    Receive {
+        base: Reg,
+        required: u32,
+        rest: bool,
+        formals: u32,
+    },
 }
 
 impl Instr {
     /// The location the instruction names, if it names one.
     fn location(self) -> Option<GlobalSlot> {
         match self {
-            Self::Global(slot) | Self::SetGlobal(slot) | Self::DefineGlobal(slot) => Some(slot),
-            Self::Constant(_)
-            | Self::Unspecified
-            | Self::Unassigned
-            | Self::Local(_)
-            | Self::CheckedLocal(..)
-            | Self::SetLocal(_)
-            | Self::CheckedSetLocal(..)
-            | Self::BoxLocal(_)
-            | Self::InitLocal(_)
-            | Self::ClearLocal(_)
-            | Self::Capture(_)
-            | Self::CheckedCapture(..)
-            | Self::SetCapture(_)
-            | Self::CheckedSetCapture(..)
-            | Self::Receive(_)
-            | Self::Pop
-            | Self::Jump(_)
-            | Self::JumpIfFalse(_)
-            | Self::MakeClosure(_)
-            | Self::Call(_)
-            | Self::TailCall(_)
-            | Self::Inline(_)
-            | Self::TailInline(_)
-            | Self::Return => None,
+            Self::Global { slot, .. }
+            | Self::SetGlobal { slot, .. }
+            | Self::DefineGlobal { slot, .. } => Some(slot),
+            _ => None,
         }
     }
 }
@@ -503,43 +648,7 @@ impl FormalsShape {
     }
 }
 
-/// Formals that values delivered to a [`Instr::Receive`] are matched to,
-/// as a lambda's formals are matched to its arguments: it leaves one value
-/// per formal, a rest formal's list last, or raises `wrong number of
-/// arguments` with the formals and the count when they do not take that
-/// count.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct Receive {
-    /// How many formals take one value each.
-    required: u32,
-    /// Whether a last formal takes a list of the other values.
-    rest: bool,
-    /// The index of the unit's constant that holds the formals as a datum.
-    pub(crate) formals: u32,
-}
-
-impl Receive {
-    /// Formals of `shape`, held as a datum by the unit's constant at index
-    /// `formals`.
-    pub(crate) fn new(shape: FormalsShape, formals: u32) -> Self {
-        Self {
-            required: u32::try_from(shape.required).expect("formals count in a u32"),
-            rest: shape.rest,
-            formals,
-        }
-    }
-
-    /// How many values the formals take.
-    pub(crate) fn arity(self) -> Arity {
-        FormalsShape {
-            required: self.required as usize,
-            rest: self.rest,
-        }
-        .arity()
-    }
-}
-
 const _: () = assert!(
-    mem::size_of::<Instr>() == 12,
-    "an instruction keeps its size, so what one carries fits in two u32s and a byte"
+    mem::size_of::<Instr>() == 16,
+    "an instruction keeps its size, so what one carries fits in three u32s and two bytes"
 );

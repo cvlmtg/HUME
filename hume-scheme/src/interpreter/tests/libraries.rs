@@ -8,7 +8,7 @@ use crate::heap::EnvironmentHandle;
 use crate::library::LibraryNamePart;
 use crate::testing::{
     SOURCE_NAME, TestHost, assert_error, assert_raises, assert_values_of, compile_source_in,
-    halt_error, recursion_at_depth, serve_libraries, serve_loads, span_of,
+    computed_op, halt_error, recursion_at_depth, serve_libraries, serve_loads, span_of,
 };
 
 const LIST: &str = "'(1 2 3 4)";
@@ -1832,11 +1832,15 @@ fn name_lookups_cost_the_same_in_every_environment() {
     let standard = interpreter.top.standard();
     let interaction = interpreter.top.interaction();
     let base = environment_of(&mut interpreter, "(environment '(scheme base))");
+    let _base = interpreter.root(Value::Environment(base));
     let one = environment_of(&mut interpreter, "(environment '(scheme base) '(m))");
+    let _one = interpreter.root(Value::Environment(one));
     let six = environment_of(
         &mut interpreter,
         "(environment '(scheme base) '(scheme char) '(scheme cxr) '(a) '(b) '(m))",
     );
+    let _six = interpreter.root(Value::Environment(six));
+    collect_once(&mut interpreter);
     let parts = [LibraryNamePart::Identifier("m".into())];
     let library = interpreter
         .top
@@ -1901,26 +1905,19 @@ fn standard_calls_compile_inline_and_run_in_every_position() {
     let numeric = NUMERIC_OPS.map(|(name, op)| (name, InlineOp::Binary(BinaryOp::Numeric(op))));
     for (name, op) in numeric.into_iter().chain(FIXED_ARITY_OPS) {
         let operands = operands(op);
-        for (source, tail) in [
-            (format!("(lambda ({operands}) ({name} {operands}))"), true),
-            (
-                format!("(lambda ({operands}) (if ({name} {operands}) 1 2))"),
-                false,
-            ),
+        for source in [
+            format!("(lambda ({operands}) ({name} {operands}))"),
+            format!("(lambda ({operands}) (let ((v ({name} {operands}))) v))"),
         ] {
             let code = instructions(&mut interpreter, &source);
             assert!(
-                code.iter().any(|&instr| match instr {
-                    Instr::TailInline(found) => tail && found == op,
-                    Instr::Inline(found) => !tail && found == op,
-                    _ => false,
-                }),
+                code.iter().any(|&instr| computed_op(instr) == Some(op)),
                 "{source}: {code:?}"
             );
             assert!(
                 !code
                     .iter()
-                    .any(|instr| matches!(instr, Instr::Call(_) | Instr::TailCall(_))),
+                    .any(|instr| matches!(instr, Instr::Call { .. } | Instr::TailCall { .. })),
                 "{source}: {code:?}"
             );
         }

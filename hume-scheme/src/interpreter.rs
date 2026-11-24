@@ -184,7 +184,7 @@ impl Interpreter {
     /// code or collects. An `Err` it returns is raised at the call.
     pub fn define_native(&mut self, name: &str, arity: Arity, function: impl NativeFn) {
         let name = self.symbols.intern(name);
-        let native = self.heap.alloc_native(name, arity, None, function);
+        let native = self.heap.alloc_native(name, arity, function);
         self.top.bind(&mut self.heap, name, Value::Native(native));
     }
 

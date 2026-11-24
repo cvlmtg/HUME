@@ -49,23 +49,38 @@ The `equal?` stack has one more job: it must terminate on circular structures.
 That part is told with the other cycle-safe walks in
 [Scheme Data](scheme-data.md).
 
-## Frames and slots
+## Frames and registers
 
 The VM runs on two stacks. The value stack holds every local variable and every
 intermediate result. The frame stack holds one frame for each active call.
 
-A call pushes the procedure, then its arguments, and the frame starts at the
-procedure's own position. The frame's slots are its arguments, followed by the
-variables its body defines. A local variable is then just a slot number, with no
-name lookup at run time. When the call returns, its result goes into the place
-where the procedure sat, so the caller sees one value where the call was.
+A frame owns a window of the value stack, its registers, and every instruction
+names the registers it reads and writes. The first registers are the call's
+arguments. After them come the variables the frame's `let`s bind, each in the
+register its initial value was computed into, then the intermediate values of
+expressions. The compiler decides every register when it compiles the code, so
+a local variable is a number, with no name lookup at run time, and `(+ n 1)` is
+one instruction that reads `n` where it lives and writes the sum to its
+destination.
+
+To call, the compiler puts the procedure in a free register and the arguments
+in the registers after it. The callee's frame starts right there, so its
+arguments are already its first registers and nothing is copied. When the call
+returns, its result goes into the register where the procedure was.
 
 ```
 value stack
-  ... | proc | arg0 | arg1 | local | temp | temp |
-        ^
-        frame base: slots are arg0, arg1, local
+  ... | n | proc | arg0 | arg1 | temp |
+        ^   ^      ^
+        |   |      callee's frame: its registers start at arg0
+        |   the caller's register the result lands in
+        caller's frame
 ```
+
+A variable that is captured and assigned, or that a body defines, lives in a
+cell of the frame instead, beside the value stack: such a variable may need a
+box, or may be read before its definition has run, and a register holds only a
+plain value.
 
 A procedure that returns one value is the common case, and the VM does not look
 at where the value goes. A procedure that returns another count, through
@@ -83,7 +98,7 @@ enclosing scopes.
 Copying is wrong for a variable that is assigned, because the closure and the
 code around it would each change their own copy. The expander finds those
 variables, the ones that are both captured and assigned with `set!`, and the
-compiler puts each in a box, a small heap object. The variable's slot holds the
+compiler puts each in a box, a small heap object. The variable's cell holds the
 box, the closure copies the box, and both sides read and write through it.
 
 ```
@@ -103,8 +118,8 @@ in tail position. A tail call replaces the running frame with the callee's
 frame, of whatever kind, so a loop of tail calls runs in one frame.
 
 The VM builds the callee's frame and checks its arguments before it drops the
-caller's slots. If the check fails, for instance on a wrong argument count, the
-error is raised from a frame that still has all its slots.
+caller's registers. If the check fails, for instance on a wrong argument count,
+the error is raised from a frame that still has all its registers.
 
 Any call that is not a tail call starts a new frame, and starting one raises
 `recursion limit exceeded` while the active frames have reached a configurable

@@ -1,7 +1,7 @@
 use std::iter;
 
 use super::*;
-use crate::code::Instr;
+use crate::code::{Instr, Reg};
 use crate::globals::GlobalSlot;
 use crate::interpreter::Interpreter;
 use crate::lists;
@@ -301,7 +301,7 @@ fn collect_keeps_rooted_strings_and_bytevectors_and_sweeps_the_rest() {
 
 /// A native of `heap` called `name` that takes no arguments.
 fn native(heap: &mut Heap, symbols: &mut SymbolTable, name: &str) -> NativeHandle {
-    heap.alloc_native(symbols.intern(name), Arity::Exactly(0), None, |_, _, _| {
+    heap.alloc_native(symbols.intern(name), Arity::Exactly(0), |_, _, _| {
         Ok(Value::Unspecified)
     })
 }
@@ -838,7 +838,15 @@ fn reading_a_bytevector_from_another_heap_panics() {
 /// `constants`.
 fn code_with(constants: Vec<Value>) -> CodeRef {
     CodeRef {
-        unit: form_unit(constants, vec![Instr::Return], Vec::new()),
+        unit: form_unit(
+            constants,
+            vec![
+                Instr::Unspecified { dst: Reg::new(0) },
+                Instr::Return { src: Reg::new(0) },
+            ],
+            1,
+            Vec::new(),
+        ),
         index: 0,
     }
 }
@@ -1521,7 +1529,14 @@ fn a_location_lives_while_an_environment_or_a_unit_names_it() {
 
     let unit = form_unit(
         Vec::new(),
-        vec![Instr::Global(slot), Instr::Return],
+        vec![
+            Instr::Global {
+                dst: Reg::new(0),
+                slot,
+            },
+            Instr::Return { src: Reg::new(0) },
+        ],
+        1,
         Vec::new(),
     );
     let closure = heap.alloc_form(unit);

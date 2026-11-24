@@ -13,6 +13,7 @@ use crate::error::Error;
 use crate::globals::GlobalSlot;
 use crate::heap::{EnvironmentHandle, Heap, NativeCode, NativeHandle, OutOfMemory, concatenated};
 use crate::host::Host;
+use crate::lists::Path;
 use crate::ports::{Direction, Streams};
 use crate::symbol::{Symbol, SymbolTable};
 use crate::value::{Value, eqv};
@@ -31,9 +32,8 @@ pub(crate) enum Body {
     /// [`InlineOp::call`]. A call of the builtin with the op's operand count
     /// compiles to the op itself.
     Inline(InlineOp),
-    /// The composition of `car` and `cdr` steps the builtin's name spells,
-    /// [`lists::compose`].
-    Cxr,
+    /// The composition of `car` and `cdr` steps the builtin's name spells.
+    Cxr(Path),
     Protocol(Protocol),
 }
 
@@ -54,24 +54,14 @@ impl Builtin {
 
     /// A new native procedure that is this builtin.
     pub(crate) fn alloc(&self, heap: &mut Heap, symbols: &mut SymbolTable) -> NativeHandle {
-        let (spelled, arity) = (self.name, self.arity);
-        let name = symbols.intern(spelled);
-        match self.body {
-            Body::Native(function) => {
-                heap.alloc_native_slot(arity, NativeCode::Builtin { name, function })
-            }
-            Body::Inline(op) => {
-                heap.alloc_native(name, arity, Some(op), move |heap, _, arguments| {
-                    op.call(heap, arguments)
-                })
-            }
-            Body::Cxr => heap.alloc_native(name, arity, None, move |heap, _, arguments| {
-                lists::compose(heap, spelled, arguments[0])
-            }),
-            Body::Protocol(protocol) => {
-                heap.alloc_native_slot(arity, NativeCode::Protocol { name, protocol })
-            }
-        }
+        let name = symbols.intern(self.name);
+        let code = match self.body {
+            Body::Native(function) => NativeCode::Builtin { name, function },
+            Body::Inline(op) => NativeCode::Op { name, op },
+            Body::Cxr(path) => NativeCode::Cxr { name, path },
+            Body::Protocol(protocol) => NativeCode::Protocol { name, protocol },
+        };
+        heap.alloc_native_slot(self.arity, code)
     }
 
     pub(crate) const fn native(name: &'static str, arity: Arity, function: BuiltinFn) -> Self {
@@ -114,7 +104,7 @@ impl Builtin {
         Self {
             name,
             arity: Arity::Exactly(1),
-            body: Body::Cxr,
+            body: Body::Cxr(Path::spelled(name)),
         }
     }
 }
@@ -140,19 +130,9 @@ impl BinaryOp {
     #[inline]
     pub(crate) fn apply(self, heap: &mut Heap, a: Value, b: Value) -> Result<Value, Error> {
         match self {
-            Self::Cons => Ok(Value::Pair(heap.alloc_pair(a, b))),
-            Self::Numeric(_) | Self::Eq => self.compute(a, b),
-        }
-    }
-
-    /// [`BinaryOp::apply`] of an op that does not allocate, which needs no
-    /// heap.
-    #[inline]
-    pub(crate) fn compute(self, a: Value, b: Value) -> Result<Value, Error> {
-        match self {
             Self::Numeric(op) => op.apply(a, b),
             Self::Eq => Ok(Value::Bool(eqv(a, b))),
-            Self::Cons => unreachable!("cons allocates"),
+            Self::Cons => Ok(Value::Pair(heap.alloc_pair(a, b))),
         }
     }
 }
@@ -565,7 +545,7 @@ pub(crate) fn standard_variables(
         variables.push(located(heap, name, Value::Native(native)));
     }
     let name = symbols.intern("interaction-environment");
-    let procedure = heap.alloc_native(name, Arity::Exactly(0), None, move |_, _, _| {
+    let procedure = heap.alloc_native(name, Arity::Exactly(0), move |_, _, _| {
         Ok(Value::Environment(environments.interaction))
     });
     variables.push(located(heap, name, Value::Native(procedure)));
@@ -578,7 +558,6 @@ pub(crate) fn standard_variables(
             heap.alloc_native(
                 name,
                 Arity::Exactly(1),
-                None,
                 move |_, _, arguments| match arguments[0] {
                     Value::Fixnum(REPORT_VERSION) => Ok(Value::Environment(environment)),
                     version => Err(Error::unsupported_report_version(version)),

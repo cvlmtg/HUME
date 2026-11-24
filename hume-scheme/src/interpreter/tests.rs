@@ -10,8 +10,8 @@ use crate::printer::PrintMode;
 use crate::reader::{Construct, ReadErrorKind};
 use crate::testing::{
     MILLION, SOURCE_NAME, TempFile, add1, as_fixnum, as_pair, assert_values, at, compile_form,
-    datum_text, eval, eval_error, fill_to_the_floor, halt_error, irritant_texts, printed, span_of,
-    unit_of, written,
+    computed_op, datum_text, eval, eval_error, eval_rooted, fill_to_the_floor, halt_error,
+    irritant_texts, printed, span_of, unit_of, written,
 };
 
 mod continuations;
@@ -1166,8 +1166,9 @@ fn quasiquote_follows_section_4_2_8() {
     // R7RS §4.2.8: "Portions that do not need to be rebuilt are always
     // literal."
     eval(&mut interpreter, "(define (f a) `((1 2) ,a))");
-    let first = eval(&mut interpreter, "(f 1)");
-    let second = eval(&mut interpreter, "(f 2)");
+    let (first, _first) = eval_rooted(&mut interpreter, "(f 1)");
+    let (second, _second) = eval_rooted(&mut interpreter, "(f 2)");
+    collect_once(&mut interpreter);
     let heap = interpreter.heap();
     assert_eq!(
         as_pair(heap.car(as_pair(first))),
@@ -1740,10 +1741,10 @@ fn letrec_bound_loop_variables_cost_one_instruction_and_no_allocation() {
             .instructions
             .iter()
             .copied()
-            .filter(|instr| matches!(instr, Instr::CheckedCapture(..)))
+            .filter(|instr| matches!(instr, Instr::CheckedCapture { .. }))
             .collect();
         assert!(
-            matches!(reads[..], [Instr::CheckedCapture(0, _)]),
+            matches!(reads[..], [Instr::CheckedCapture { capture: 0, .. }]),
             "{reads:?}"
         );
 
@@ -2003,6 +2004,87 @@ fn the_recursion_limit_bounds_non_tail_depth() {
 }
 
 #[test]
+fn an_escape_a_guard_match_and_a_failed_run_leave_the_frames_consistent() {
+    let mut interpreter = Interpreter::new();
+    for (source, expected) in [
+        // The escape cuts the loop frame above the wind frame, whose after
+        // thunk then runs.
+        (
+            "(let ((log '())) \
+               (list (dynamic-wind (lambda () (set! log (cons 'in log))) \
+                                   (lambda () (call/cc (lambda (k) \
+                                     (map (lambda (x) (k (* x 10))) '(1 2))))) \
+                                   (lambda () (set! log (cons 'out log)))) \
+                     log))",
+            "(10 (out in))",
+        ),
+        (
+            "(guard (e (#t (vector-map (lambda (x) (+ x e)) #(1 2)))) \
+               (for-each (lambda (x) (raise x)) '(5)))",
+            "#(6 7)",
+        ),
+    ] {
+        let value = eval(&mut interpreter, source);
+        assert_eq!(written(&interpreter, value), expected, "{source}");
+        assert!(interpreter.vm.is_idle(), "{source}");
+    }
+    let error = eval_error(
+        &mut interpreter,
+        "(map (lambda (x) (vector-map (lambda (y) (vector-ref (vector) y)) #(0))) '(0))",
+    );
+    assert_eq!(error.message(), "index out of range");
+    assert!(interpreter.vm.is_idle());
+    let value = eval(&mut interpreter, "(map (lambda (x) (* x x)) '(1 2 3))");
+    assert_eq!(written(&interpreter, value), "(1 4 9)");
+}
+
+#[test]
+fn sibling_scopes_keep_boxes_of_their_own() {
+    let mut interpreter = Interpreter::new();
+    assert_values(
+        &mut interpreter,
+        &[
+            (
+                "(let ((fs (list (let ((a 1)) (set! a (+ a 10)) (lambda () a)) \
+                                 (let ((b 2)) (set! b (+ b 20)) (lambda () b))))) \
+                   (map (lambda (f) (f)) fs))",
+                "(11 22)",
+            ),
+            (
+                "(let ((fs (list (let () (define x 1) (lambda () x)) \
+                                 (let () (define y 2) (lambda () (set! y (* y 5)) y))))) \
+                   (map (lambda (f) (f)) fs))",
+                "(1 10)",
+            ),
+            (
+                "(define (f n) (list (let ((a n)) (lambda () a)) (let () (define b (* n 2)) b))) \
+                 (let ((r (f 3))) (list ((car r)) (cadr r)))",
+                "(3 6)",
+            ),
+        ],
+    );
+    assert!(interpreter.vm.is_idle());
+}
+
+#[test]
+fn an_assigned_variable_is_read_where_its_operand_is_evaluated() {
+    let mut interpreter = Interpreter::new();
+    assert_values(
+        &mut interpreter,
+        &[
+            ("(let ((x 1)) (+ x (begin (set! x 10) x)))", "11"),
+            ("(let ((x 1)) (list x (begin (set! x 2) x) x))", "(1 2 2)"),
+            (
+                "(let ((x 1)) (if (< x (begin (set! x 5) 3)) 'less 'not))",
+                "less",
+            ),
+            ("(let ((x 5)) (set! x (car (list x))) x)", "5"),
+            ("(let ((x 5)) (set! x (+ (car (list x)) x)) x)", "10"),
+        ],
+    );
+}
+
+#[test]
 fn the_top_level_form_takes_a_frame_under_the_recursion_limit() {
     let mut interpreter = Interpreter::new();
     interpreter.set_recursion_limit(0);
@@ -2166,7 +2248,7 @@ fn an_allocating_loop_keeps_the_census_bounded() {
     counting_natives(&mut interpreter);
     eval(
         &mut interpreter,
-        "(define (loop n) (if (zero? n) 'done (begin (lambda () n) (loop (sub1 n)))))",
+        "(define (loop n) (if (zero? n) 'done (let ((f (lambda () n))) (loop (sub1 n)))))",
     );
     let value = eval(&mut interpreter, &format!("(loop {MILLION})"));
     assert_eq!(written(&interpreter, value), "done");
@@ -2874,14 +2956,13 @@ fn builtin_calls_compile_inline_by_operand_count() {
         let source = format!("(lambda ({operands}) ({name} {operands}))");
         let code = instructions(&mut interpreter, &source);
         assert!(
-            code.iter()
-                .any(|&instr| matches!(instr, Instr::TailInline(p) if p == op)),
+            code.iter().any(|&instr| computed_op(instr) == Some(op)),
             "{source}: {code:?}"
         );
         assert!(
             !code
                 .iter()
-                .any(|instr| matches!(instr, Instr::Call(_) | Instr::TailCall(_))),
+                .any(|instr| matches!(instr, Instr::Call { .. } | Instr::TailCall { .. })),
             "{source}: {code:?}"
         );
     }
@@ -2900,13 +2981,11 @@ fn builtin_calls_compile_inline_by_operand_count() {
         let code = instructions(&mut interpreter, source);
         assert!(
             code.iter()
-                .any(|instr| matches!(instr, Instr::Call(_) | Instr::TailCall(_))),
+                .any(|instr| matches!(instr, Instr::Call { .. } | Instr::TailCall { .. })),
             "{source}: {code:?}"
         );
         assert!(
-            !code
-                .iter()
-                .any(|instr| matches!(instr, Instr::Inline(_) | Instr::TailInline(_))),
+            !code.iter().any(|&instr| computed_op(instr).is_some()),
             "{source}: {code:?}"
         );
     }
@@ -3135,17 +3214,16 @@ const CALL_FORM: usize = 4;
 #[test]
 fn fib_dispatches_what_its_code_lists() {
     let (base, adding) = fib_calls(10);
-    // A call that returns `n` runs its test (two operands and the op),
-    // `JumpIfFalse`, `Local`, `Jump` and `Return`. One that adds runs the
-    // test and `JumpIfFalse`, then two calls, each a `Global`, a
-    // subtraction of three and `Call`, and the tail addition. The
-    // interaction environment imports the builtins, so its code is a
-    // program's.
+    // A call that returns `n` runs its test, one jump that compares `n`
+    // with 2, and `Return`. One that adds runs the test, then two calls,
+    // each a `Global`, a subtraction of 1 or 2 from `n` and `Call`, then
+    // the addition and `Return`. The interaction environment imports the
+    // builtins, so its code is a program's.
     for prelude in ["", "(import (scheme base))"] {
         let mut interpreter = counting_interpreter(prelude);
         assert_eq!(
             dispatch(&mut interpreter, "(fib 10)", "55"),
-            (CALL_FORM + base * 7 + adding * 15, 1),
+            (CALL_FORM + base * 2 + adding * 9, 1),
             "{prelude}"
         );
     }
@@ -3153,21 +3231,40 @@ fn fib_dispatches_what_its_code_lists() {
 
 #[test]
 fn a_named_let_loop_dispatches_what_its_code_lists() {
-    // `sum-loop` binds `loop` in a slot it boxes, then tail calls it: ten
-    // instructions. An iteration that loops runs the test (two operands
-    // and the op), `JumpIfFalse`, the checked read of `loop`, two
-    // additions of three and `TailCall`; the last one runs the test,
-    // `JumpIfFalse`, `Local`, `Jump` and `Return`. The interaction
-    // environment imports the builtins, so its code is a program's.
-    // `BoxLocal`, `MakeClosure` and `SetLocal` each leave the loop.
+    // `sum-loop` boxes the cell of `loop`, makes the loop's closure and
+    // defines `loop` as it, then reads it and two constants and tail calls
+    // it: seven instructions. Each iteration reads the capture `n` and
+    // jumps on comparing it with `i`; one that loops then reads `loop`,
+    // makes the two sums and tail calls, and the last returns `acc`. The
+    // interaction environment imports the builtins, so its code is a
+    // program's.
     for prelude in ["", "(import (scheme base))"] {
         let mut interpreter = counting_interpreter(prelude);
         assert_eq!(
             dispatch(&mut interpreter, "(sum-loop 100)", "4950"),
-            (CALL_FORM + 10 + 100 * 12 + 7, 4),
+            (CALL_FORM + 7 + 100 * 6 + 3, 1),
             "{prelude}"
         );
     }
+}
+
+#[test]
+fn a_call_of_a_builtin_runs_no_registered_function() {
+    let mut interpreter = Interpreter::new();
+    let (native, registered) = (interpreter.vm.native_calls, interpreter.vm.registered_calls);
+    assert_values(
+        &mut interpreter,
+        &[
+            ("(+ 1 2 3)", "6"),
+            ("(map + '(1 2) '(3 4))", "(4 6)"),
+            ("(apply + '(1 2 3))", "6"),
+            ("(map cadr '((1 2) (3 4)))", "(2 4)"),
+            ("(apply cadr '((1 2)))", "2"),
+        ],
+    );
+    // `+` once, twice and once, then `cadr` twice and once.
+    assert_eq!(interpreter.vm.native_calls - native, 7);
+    assert_eq!(interpreter.vm.registered_calls, registered);
 }
 
 #[test]
@@ -3285,6 +3382,72 @@ fn inlined_pair_errors_match_native_errors() {
             Some(&at(Some(span_of(&native, call)))),
             "{native}"
         );
+    }
+}
+
+#[test]
+fn heap_changes_and_native_calls_stay_in_the_dispatch_loop() {
+    let mut interpreter = Interpreter::new();
+    eval(
+        &mut interpreter,
+        "(define (churn n) \
+           (let ((count 0)) \
+             (let loop ((i 0) (acc '())) \
+               (if (= i n) \
+                   (length acc) \
+                   (begin \
+                     (set! count (+ count (vector-ref (vector i) 0))) \
+                     (loop (+ i 1) (cons (lambda () i) acc)))))))",
+    );
+    let mut exits = |n: usize| {
+        let before = interpreter.vm.loop_exits;
+        let value = eval(&mut interpreter, &format!("(churn {n})"));
+        assert_eq!(as_fixnum(value), n as i64);
+        interpreter.vm.loop_exits - before
+    };
+    assert_eq!(exits(1000), exits(10));
+}
+
+/// Programs that allocate in every way the VM can, while their frames are
+/// active.
+const ALLOCATING_PROGRAMS: &[&str] = &[
+    "(define (fib n) (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2))))) (fib 12)",
+    "(let loop ((i 0) (acc '())) \
+       (if (= i 50) (map (lambda (f) (f)) acc) (loop (+ i 1) (cons (lambda () i) acc))))",
+    "(let ((n 0)) (do ((i 0 (+ i 1))) ((= i 50) n) (set! n (+ n (vector-ref (vector i) 0)))))",
+    "(define (rest . xs) xs) (list (rest) (apply rest 1 2 '(3 4)))",
+    "(map (lambda (x y) (cons x y)) '(1 2 3) '(4 5 6))",
+    "(vector-map (lambda (x) (list x x)) #(1 2 3))",
+    "(string-map char-upcase \"abc\")",
+    "(call/cc (lambda (k) \
+       (dynamic-wind (lambda () (list 1)) (lambda () (k (list 1 2))) (lambda () (list 3)))))",
+    "(guard (e (#t (list 'caught e))) (raise (vector 1 2)))",
+    "(define p (make-parameter (list 1))) (parameterize ((p (list 2))) (cons (p) (p)))",
+    "(call-with-values (lambda () (values (list 1) (list 2))) append)",
+    "(define-values (a b . c) (values (list 1) 2 3 4)) (list a b c)",
+    "(define pr (delay (list 1 2))) (cons (force pr) (force pr))",
+    "(define-record-type point (make-point x y) point? (x point-x) (y point-y)) \
+     (point-x (make-point (list 1) 2))",
+    "(eval '(let ((x (list 1 2))) (cons 0 x)) (interaction-environment))",
+    "(let ((port (open-output-string))) (write (list 1 \"a\") port) (get-output-string port))",
+    "(let loop ((i 0) (s \"\")) \
+       (if (= i 20) s (loop (+ i 1) (string-append s (number->string i)))))",
+];
+
+#[test]
+fn programs_give_their_values_with_a_collection_at_every_safe_point() {
+    for program in ALLOCATING_PROGRAMS {
+        let mut plain = Interpreter::new();
+        let expected = eval(&mut plain, program);
+        let mut collecting = Interpreter::new();
+        collecting.heap.collect_always = true;
+        let value = eval(&mut collecting, program);
+        assert_eq!(
+            written(&collecting, value),
+            written(&plain, expected),
+            "{program}"
+        );
+        assert!(collecting.heap.collections > 0, "{program}");
     }
 }
 

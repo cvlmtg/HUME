@@ -4,7 +4,8 @@
 //! the ceiling admitted cannot fail.
 
 use super::control::{Control, Controlling};
-use super::{Activation, Frame, NoRoom, OVERFLOW_HEADROOM, Vm};
+use super::stacks::{Activation, Protocol};
+use super::{NoRoom, OVERFLOW_HEADROOM, Vm};
 use crate::error::Error;
 
 /// Where a frame starts: above the running frame, or in its place.
@@ -29,7 +30,7 @@ impl Vm {
     #[inline(always)]
     pub(super) fn admit(&self, place: Place) -> Result<Start, Error> {
         if let Place::Above = place
-            && self.frames.len() >= self.ceiling()
+            && self.stacks.frame_count() >= self.ceiling()
         {
             return Err(Error::recursion_limit_exceeded(self.limit));
         }
@@ -76,21 +77,23 @@ impl Vm {
         self.admit(place)
     }
 
-    /// Starts `frame` as `start` admitted it. A driver that leaves winds
-    /// becomes the innermost in `leaving`.
+    /// Starts the frame of `activation` whose slot 0 is at `base` as
+    /// `start` admitted it. A driver that leaves winds becomes the
+    /// innermost in `leaving`.
     #[inline(always)]
-    pub(super) fn start(&mut self, frame: Frame, start: Start) {
+    pub(super) fn start(&mut self, base: usize, activation: Activation, start: Start) {
         let index = self.index_at(start.place);
         let leaves = matches!(
-            &frame.activation,
-            Activation::Control(Controlling { control, .. }) if control.leaves()
+            &activation,
+            Activation::Protocol(Protocol::Control(Controlling { control, .. }))
+                if control.leaves()
         );
         if let Some(driver) = start.lift {
             self.lifted = Some(driver);
         }
         match start.place {
-            Place::Above => self.start_frame(frame),
-            Place::InPlace => self.take_place(frame),
+            Place::Above => self.start_frame(base, activation),
+            Place::InPlace => self.stacks.replace_top(base, activation),
         }
         if leaves {
             self.join_leaving(self.leaving_state_at(index));
@@ -101,8 +104,8 @@ impl Vm {
     #[inline(always)]
     fn index_at(&self, place: Place) -> usize {
         match place {
-            Place::Above => self.frames.len(),
-            Place::InPlace => self.frames.len() - 1,
+            Place::Above => self.stacks.frame_count(),
+            Place::InPlace => self.stacks.frame_count() - 1,
         }
     }
 }

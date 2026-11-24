@@ -1,0 +1,179 @@
+use super::*;
+use crate::code::{Arity, CaptureSource, Clause};
+
+const R0: Reg = Reg::new(0);
+const R1: Reg = Reg::new(1);
+
+/// A one-clause code of no parameters.
+fn code(
+    instructions: Vec<Instr>,
+    registers: u32,
+    cells: u32,
+    captures: Vec<CaptureSource>,
+) -> Code {
+    Code {
+        clauses: Clauses::Lambda(Clause {
+            arity: Arity::Exactly(0),
+            entry: 0,
+            cells,
+        }),
+        captures,
+        name: None,
+        instructions,
+        registers,
+        spans: Vec::new(),
+    }
+}
+
+/// A code that makes a closure of code 1 into `R0` and returns it, with
+/// `registers` registers and `cells` cells, the second instruction writing
+/// `R1` when `writes_r1`.
+fn maker(registers: u32, cells: u32, writes_r1: bool) -> Code {
+    let mut instructions = Vec::new();
+    if writes_r1 {
+        instructions.push(Instr::Unspecified { dst: R1 });
+    }
+    instructions.extend([
+        Instr::MakeClosure { dst: R0, code: 1 },
+        Instr::Return { src: R0 },
+    ]);
+    code(instructions, registers, cells, Vec::new())
+}
+
+/// A code whose closure captures what `captures` names, and returns its
+/// first capture.
+fn made(captures: Vec<CaptureSource>) -> Code {
+    code(
+        vec![
+            Instr::Capture {
+                dst: R0,
+                capture: 0,
+            },
+            Instr::Return { src: R0 },
+        ],
+        1,
+        0,
+        captures,
+    )
+}
+
+#[test]
+fn a_well_formed_unit_passes() {
+    let codes = [maker(2, 1, true), made(vec![CaptureSource::Local(R1)])];
+    assert_eq!(verify(&codes, 0), Ok(()));
+    let codes = [code(
+        vec![
+            Instr::Constant {
+                dst: R0,
+                constant: 0,
+            },
+            Instr::Return { src: R0 },
+        ],
+        1,
+        0,
+        Vec::new(),
+    )];
+    assert_eq!(verify(&codes, 1), Ok(()));
+}
+
+#[test]
+fn every_index_an_instruction_names_is_in_range() {
+    let returns_r0 = Instr::Return { src: R0 };
+    let constant_r0 = Instr::Constant {
+        dst: R0,
+        constant: 0,
+    };
+    let cases: [(&str, Vec<Code>, usize, &str); 9] = [
+        (
+            "a write past the frame",
+            vec![code(
+                vec![
+                    Instr::Constant {
+                        dst: R1,
+                        constant: 0,
+                    },
+                    constant_r0,
+                    returns_r0,
+                ],
+                1,
+                0,
+                Vec::new(),
+            )],
+            1,
+            "past the frame",
+        ),
+        (
+            "a receive's variable past the frame",
+            vec![code(
+                vec![
+                    constant_r0,
+                    Instr::Receive {
+                        base: R0,
+                        required: 2,
+                        rest: false,
+                        formals: 0,
+                    },
+                    returns_r0,
+                ],
+                1,
+                0,
+                Vec::new(),
+            )],
+            1,
+            "past the frame",
+        ),
+        (
+            "a cell past the clause's",
+            vec![code(
+                vec![constant_r0, Instr::SetCell { cell: 0, src: R0 }, returns_r0],
+                1,
+                0,
+                Vec::new(),
+            )],
+            1,
+            "past its clause's cells",
+        ),
+        (
+            "a capture past the code's",
+            vec![made(Vec::new())],
+            0,
+            "past the code's captures",
+        ),
+        (
+            "a constant past the unit's",
+            vec![code(vec![constant_r0, returns_r0], 1, 0, Vec::new())],
+            0,
+            "past the unit's constants",
+        ),
+        (
+            "a closure of a code past the unit's",
+            vec![maker(1, 0, false)],
+            0,
+            "past the unit's codes",
+        ),
+        (
+            "a closure capturing a register never written",
+            vec![maker(2, 0, false), made(vec![CaptureSource::Local(R1)])],
+            0,
+            "before it is written",
+        ),
+        (
+            "a closure capturing a cell past the clause's",
+            vec![maker(1, 0, false), made(vec![CaptureSource::Cell(0)])],
+            0,
+            "past its clause's cells",
+        ),
+        (
+            "a closure capturing a capture past the code's",
+            vec![maker(1, 0, false), made(vec![CaptureSource::Capture(0)])],
+            0,
+            "past the code's captures",
+        ),
+    ];
+    for (case, codes, constants, problem) in cases {
+        match verify(&codes, constants) {
+            Err(found) => assert!(found.contains(problem), "{case}: {found}"),
+            Ok(()) => panic!("{case} passes"),
+        }
+    }
+}
