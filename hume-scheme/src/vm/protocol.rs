@@ -10,6 +10,7 @@
 //! them lie a call's operator and arguments while it runs, then its value.
 //! All of them are plain values on the stack, so a collection roots them.
 
+use super::room::Start;
 use super::{Activation, Frame, Looping, Site, Vm, pop};
 use crate::builtin::Indexed;
 use crate::chars::character;
@@ -98,19 +99,21 @@ impl Layout {
 }
 
 impl Vm {
-    /// The loop frame of a call of `kind` whose `argc` arguments lie on top
-    /// of the stack, after pushing the start of its list walks and of what
-    /// it keeps. `site` is the call, when the frame takes the place of
-    /// the frame that made it. Raises when the procedure the loop calls is
-    /// no procedure, or when a string or vector loop is passed something
-    /// other than a string or vector, before any call.
+    /// Starts the loop frame of a call of `kind` whose `argc` arguments lie
+    /// on top of the stack, as `start` admitted it, after pushing the start
+    /// of its list walks and of what it keeps. `site` is the call, when the
+    /// frame takes the place of the frame that made it. Raises when the
+    /// procedure the loop calls is no procedure, or when a string or vector
+    /// loop is passed something other than a string or vector, before any
+    /// call.
     pub(super) fn loop_frame(
         &mut self,
         heap: &mut Heap,
         kind: Loop,
         argc: usize,
         site: Option<Site>,
-    ) -> Result<Frame, Error> {
+        start: Start,
+    ) -> Result<(), Error> {
         let looping = Looping { kind, argc, site };
         let layout = Layout::new(self.stack.len() - argc, &looping);
         let procedure = self.stack[layout.procedure()].get(heap);
@@ -163,10 +166,12 @@ impl Vm {
                     .extend([Value::Fixnum(0), Value::Vector(result)].map(Variable::Value));
             }
         }
-        Ok(Frame {
+        let frame = Frame {
             base: layout.base,
             activation: Activation::Loop(looping),
-        })
+        };
+        self.start(frame, start);
+        Ok(())
     }
 
     /// Runs one round of the running frame, a loop frame laid out as

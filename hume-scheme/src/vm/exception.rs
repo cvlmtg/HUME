@@ -52,6 +52,7 @@
 
 use super::control::{Control, Controlling, LEAVING_SLOTS, Leaving};
 use super::dynamic::{DynamicEnv, restore_link, save_link};
+use super::room::Start;
 use super::{Activation, Frame, Site, Stop, Vm, pop};
 use crate::code::Raise;
 use crate::error::Error;
@@ -154,22 +155,24 @@ impl Vm {
         Ok(())
     }
 
-    /// The raise frame of `raise` for the object on top of the stack, whose
-    /// operator slot lies below it, after pushing the environment of the
-    /// raise, a leaving state and no guard. `site` is the call, when the
-    /// frame takes the place of the frame that made it.
-    pub(super) fn raise_frame(&mut self, raise: Raise, site: Option<Site>) -> Frame {
+    /// Starts the raise frame of `raise` for the object on top of the
+    /// stack, whose operator slot lies below it, as `start` admitted it,
+    /// after pushing the environment of the raise, a leaving state and no
+    /// guard. `site` is the call, when the frame takes the place of the
+    /// frame that made it.
+    pub(super) fn raise_frame(&mut self, raise: Raise, site: Option<Site>, start: Start) {
         let base = self.stack.len() - 1;
         self.save_environment();
         self.reserve_leaving_state();
         self.stack.push(Variable::Value(save_link(None)));
-        Frame {
+        let frame = Frame {
             base,
             activation: Activation::Control(Controlling {
                 control: Control::Raise(raise, RaiseStage::Dispatch),
                 site,
             }),
-        }
+        };
+        self.start(frame, start);
     }
 
     /// Replaces the arguments of a call of `error`, which lie on the stack
@@ -349,22 +352,23 @@ impl Vm {
         Ok(())
     }
 
-    /// The failing frame for `object`, which no handler took, above the
-    /// frames active at its raise.
-    pub(super) fn failing_frame(&mut self, object: Value) -> Frame {
+    /// Starts the failing frame for `object`, which no handler took, above
+    /// the frames active at its raise, as `start` admitted it.
+    pub(super) fn failing_frame(&mut self, object: Value, start: Start) {
         // The failing frame's operator slot. Nothing reads it, since the
         // frame never ends.
         self.stack.push(Variable::Value(Value::Unspecified));
         let base = self.stack.len();
         self.stack.push(Variable::Value(object));
         self.reserve_leaving_state();
-        Frame {
+        let frame = Frame {
             base,
             activation: Activation::Control(Controlling {
                 control: Control::Failing(Leaving::Start),
                 site: None,
             }),
-        }
+        };
+        self.start(frame, start);
     }
 
     /// Runs one round of the running frame, a failing frame at `stage`

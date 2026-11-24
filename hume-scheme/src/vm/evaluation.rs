@@ -68,6 +68,7 @@ use std::vec;
 
 use rustc_hash::FxHashMap;
 
+use super::room::{Place, Start};
 use super::{Activation, Frame, Site, Vm};
 use crate::compiler::{
     Environment, Imports, Origin, TopLevelForm, compile, select_declarations, top_level_form,
@@ -92,6 +93,15 @@ pub(super) struct Evaluating {
     /// round that reads or compiles source carries, innermost first; empty
     /// until a round errs, and a frame whose round erred never runs again.
     raised: Vec<Location>,
+}
+
+/// A call that runs in an evaluation frame: of `eval`, `environment` or
+/// `load`.
+#[derive(Clone, Copy)]
+pub(super) enum EvaluationCall {
+    Eval,
+    Environment,
+    Load,
 }
 
 /// What an evaluation frame does.
@@ -265,22 +275,24 @@ impl Vm {
         environment: EnvironmentHandle,
         sets: Vec<(Value, Location)>,
     ) -> Result<Value, Halt> {
-        let frame = self.import_frame(environment, sets);
-        let started = self.push_frame(frame);
+        let started = self
+            .admit(Place::Above)
+            .map(|start| self.import_frame(environment, sets, start));
         self.complete(heap, symbols, top, started)
     }
 
-    /// The frame that imports the import sets `sets`, each with where it
-    /// is, into `environment`, once its operator slot and its slots are
-    /// pushed.
+    /// Starts the frame that imports the import sets `sets`, each with
+    /// where it is, into `environment`, as `start` admitted it, once its
+    /// operator slot and its slots are pushed.
     fn import_frame(
         &mut self,
         environment: EnvironmentHandle,
         sets: Vec<(Value, Location)>,
-    ) -> Frame {
+        start: Start,
+    ) {
         self.push_operator_slot();
         let (job, slots) = self.push_import_slots(environment, sets);
-        self.evaluating_frame(job, slots, None)
+        self.evaluating_frame(job, slots, None, start);
     }
 
     /// Pushes the slots of an import frame, the import sets `sets` then
@@ -307,11 +319,11 @@ impl Vm {
         self.stack.push(Variable::Value(Value::Unspecified));
     }
 
-    /// The evaluation frame of `job`, whose `slots` are on top of the stack.
-    /// `site` is the call, when the frame takes the place of the frame that
-    /// made it.
-    fn evaluating_frame(&self, job: Job, slots: usize, site: Option<Site>) -> Frame {
-        Frame {
+    /// Starts the evaluation frame of `job`, whose `slots` are on top of the
+    /// stack, as `start` admitted it. `site` is the call, when the frame
+    /// takes the place of the frame that made it.
+    fn evaluating_frame(&mut self, job: Job, slots: usize, site: Option<Site>, start: Start) {
+        let frame = Frame {
             base: self.stack.len() - slots,
             activation: Activation::Evaluating(Box::new(Evaluating {
                 job,
@@ -319,7 +331,8 @@ impl Vm {
                 site,
                 raised: Vec::new(),
             })),
-        }
+        };
+        self.start(frame, start);
     }
 
     /// Runs one round of the running frame, an evaluation frame whose
@@ -356,27 +369,29 @@ impl Vm {
         })
     }
 
-    /// The frame of a call of `job`, an `environment`, `eval` or `load` call,
-    /// whose `argc` arguments lie on top of the stack. An `environment`
-    /// frame gets a new open environment as its last slot. `site` is the
-    /// call, when the frame takes the place of the frame that made it.
+    /// Starts the frame of `call`, whose `argc` arguments lie on top of the
+    /// stack, as `start` admitted it. An `environment` frame gets a new open
+    /// environment as its last slot. `site` is the call, when the frame
+    /// takes the place of the frame that made it.
     pub(super) fn evaluation_frame(
         &mut self,
         heap: &mut Heap,
-        job: Job,
+        call: EvaluationCall,
         argc: usize,
         site: Option<Site>,
-    ) -> Frame {
-        let slots = match job {
-            Job::Environment { .. } => {
+        start: Start,
+    ) {
+        let (job, slots) = match call {
+            EvaluationCall::Environment => {
                 let environment = heap.alloc_environment(Environment::open());
                 self.stack
                     .push(Variable::Value(Value::Environment(environment)));
-                argc + 1
+                (Job::Environment { at: 0 }, argc + 1)
             }
-            Job::Eval | Job::Load | Job::Text(_) | Job::Import { .. } | Job::Library(_) => argc,
+            EvaluationCall::Eval => (Job::Eval, argc),
+            EvaluationCall::Load => (Job::Load, argc),
         };
-        self.evaluating_frame(job, slots, site)
+        self.evaluating_frame(job, slots, site, start);
     }
 
     /// Runs the round of the running frame, an import frame whose `slots`
@@ -405,9 +420,7 @@ impl Vm {
             let library = match top.find_library(heap, symbols, &set.library)? {
                 Found::Library(library) => library,
                 Found::Source { source, text } => {
-                    let frame =
-                        self.library_frame(heap, symbols, top, &set.library, source, &text)?;
-                    return self.push_frame(frame);
+                    return self.library_frame(heap, symbols, top, &set.library, source, &text);
                 }
             };
             let imports = set.yielded(library, symbols)?;
@@ -534,8 +547,9 @@ impl Vm {
         text.suspended = reader.suspend();
         match form {
             TopLevelForm::Import(sets) => {
-                let frame = self.import_frame(environment, sets);
-                self.push_frame(frame)
+                let start = self.admit(Place::Above)?;
+                self.import_frame(environment, sets, start);
+                Ok(())
             }
             TopLevelForm::Run(form) => {
                 self.stack.push(Variable::Value(Value::Closure(form)));
@@ -546,8 +560,9 @@ impl Vm {
 }
 
 impl Vm {
-    /// The frame that loads the library `name` from `text`, the text of the
-    /// source `source` the resolver supplied for it, once its operator slot
+    /// Starts the frame that loads the library `name` from `text`, the text
+    /// of the source `source` the resolver supplied for it, above the
+    /// running frame once the ceiling admits it, and once its operator slot
     /// and its slot, a new open environment, are pushed. The text must hold
     /// one datum, a `define-library` of `name`.
     fn library_frame(
@@ -558,7 +573,8 @@ impl Vm {
         name: &LibraryName,
         source: String,
         text: &str,
-    ) -> Result<Frame, Error> {
+    ) -> Result<(), Error> {
+        let start = self.admit(Place::Above)?;
         let source: Rc<str> = Rc::from(source);
         let not_it = || Error::library_source_does_not_define(name.datum());
         let mut reader = Reader::new(text);
@@ -595,16 +611,17 @@ impl Vm {
             source,
             _keeps: None,
         });
-        Ok(self.environment_frame(Job::Library(load), environment))
+        self.environment_frame(Job::Library(load), environment, start);
+        Ok(())
     }
 
-    /// The frame of `job`, a job whose one slot is `environment`, once its
-    /// operator slot and its slot are pushed.
-    fn environment_frame(&mut self, job: Job, environment: EnvironmentHandle) -> Frame {
+    /// Starts the frame of `job`, a job whose one slot is `environment`, as
+    /// `start` admitted it, once its operator slot and its slot are pushed.
+    fn environment_frame(&mut self, job: Job, environment: EnvironmentHandle, start: Start) {
         self.push_operator_slot();
         self.stack
             .push(Variable::Value(Value::Environment(environment)));
-        self.evaluating_frame(job, 1, None)
+        self.evaluating_frame(job, 1, None, start);
     }
 
     /// Runs a round of the running frame, a library frame whose one slot,
@@ -651,9 +668,10 @@ impl Vm {
                     let (resolved, text) = self.find_include(heap, top, item, &source)?;
                     match included {
                         Included::Body { fold_case } => {
+                            let start = self.admit(Place::Above)?;
                             let text = Text::new(resolved, text, fold_case, Imports::Nowhere);
-                            let frame = self.environment_frame(Job::Text(text), environment);
-                            return self.push_frame(frame);
+                            self.environment_frame(Job::Text(text), environment, start);
+                            return Ok(());
                         }
                         Included::Declarations => {
                             self.push_declarations(heap, symbols, resolved, &text)?;
@@ -667,8 +685,9 @@ impl Vm {
                 }
                 Items::Declarations => {
                     if let Some(sets) = import_declaration(heap, item, origin, top)? {
-                        let frame = self.import_frame(environment, sets);
-                        return self.push_frame(frame);
+                        let start = self.admit(Place::Above)?;
+                        self.import_frame(environment, sets, start);
+                        return Ok(());
                     }
                     let malformed = || Error::malformed_define_library(item);
                     let mut parts = elements(heap, item).map_err(|_| malformed())?.into_iter();

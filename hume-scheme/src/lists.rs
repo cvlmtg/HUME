@@ -308,11 +308,13 @@ fn pair(value: Value) -> Result<PairHandle, Error> {
 }
 
 /// The car of the pair `value`.
+#[inline]
 pub(crate) fn car(heap: &Heap, value: Value) -> Result<Value, Error> {
     Ok(heap.car(pair(value)?))
 }
 
 /// The cdr of the pair `value`.
+#[inline]
 pub(crate) fn cdr(heap: &Heap, value: Value) -> Result<Value, Error> {
     Ok(heap.cdr(pair(value)?))
 }

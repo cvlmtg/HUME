@@ -101,6 +101,7 @@ use super::dynamic::{Continuation, DynamicEnv, restore_link, save_link};
 use super::exception::{
     FAILING_STATE, HANDLER_OUTER, Handler, Handling, RAISE_STATE, RAISED_IN, RaiseStage,
 };
+use super::room::{Place, Start};
 use super::{Activation, Failed, Frame, Site, Stop, Vm, pop};
 use crate::code::{Arity, Exit, Raise};
 use crate::error::{Error, ExitStatus, Halt};
@@ -149,8 +150,8 @@ pub(super) enum Control {
 
 impl Control {
     /// Whether the frame is a driver, which calls a handler or an after
-    /// thunk above frames it does not remove first and starts through
-    /// [`Vm::start_driver`].
+    /// thunk above frames it does not remove first and is admitted by
+    /// [`Vm::admit_driver`].
     pub(super) fn drives(self) -> bool {
         match self {
             Control::Raise(..) | Control::Escape(..) | Control::Failing(_) | Control::Exit(..) => {
@@ -477,18 +478,19 @@ impl Controlling {
 
 impl Vm {
     /// The control frame of a call of `control` whose `argc` arguments lie
-    /// on top of the stack, after pushing what it keeps. `site` is the call,
-    /// when the frame takes the place of the frame that made it. Raises
-    /// when an argument the builtin calls is no procedure, or `error`'s
-    /// message is no string, before any call. A failing frame is made by
-    /// [`Vm::failing_frame`] alone.
+    /// on top of the stack, after pushing what it keeps, as `start`
+    /// admitted it. `site` is the call, when the frame takes the place of
+    /// the frame that made it. Raises when an argument the builtin calls is
+    /// no procedure, or `error`'s message is no string, before any call. A
+    /// failing frame is made by [`Vm::failing_frame`] alone.
     pub(super) fn control_frame(
         &mut self,
         heap: &mut Heap,
         control: Control,
         argc: usize,
         site: Option<Site>,
-    ) -> Result<Frame, Error> {
+        start: Start,
+    ) -> Result<(), Error> {
         let base = self.stack.len() - argc;
         match control {
             Control::CallWithValues(_) => {
@@ -499,7 +501,8 @@ impl Vm {
                 if let Raise::Error = raise {
                     self.make_error_object(heap, base)?;
                 }
-                return Ok(self.raise_frame(raise, site));
+                self.raise_frame(raise, site, start);
+                return Ok(());
             }
             Control::Continuation(_) => {}
             Control::Escape(..) => self.reserve_leaving_state(),
@@ -522,10 +525,12 @@ impl Vm {
             }
             Control::Failing(_) => unreachable!("a failing frame is made where a run fails"),
         }
-        Ok(Frame {
+        let frame = Frame {
             base,
             activation: Activation::Control(Controlling { control, site }),
-        })
+        };
+        self.start(frame, start);
+        Ok(())
     }
 
     /// Raises `not a procedure` about the value of the first of `slots`
@@ -634,8 +639,8 @@ impl Vm {
             let parameter = self.stack[base + BOUND];
             self.stack.extend([port, called, parameter, port]);
             let control = Control::Parameterize(Parameterizing::Convert, 1);
-            let frame = self.control_frame(heap, control, 3, None)?;
-            return self.push_frame(frame);
+            let start = self.admit(Place::Above)?;
+            return self.control_frame(heap, control, 3, None, start);
         }
         self.stack.extend([called, port]);
         self.apply(heap, symbols, 1)

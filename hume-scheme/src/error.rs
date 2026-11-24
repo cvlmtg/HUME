@@ -19,12 +19,22 @@ use crate::value::Value;
 /// evaluation roots it first. The type has no text form of its own, since
 /// printing an irritant needs the heap it lives in.
 #[derive(Debug)]
-pub struct Error {
+pub struct Error(Box<Details>);
+
+/// What an [`Error`] holds. It is boxed so that the `Result` every builtin
+/// and op returns is no larger than the value it carries.
+#[derive(Debug)]
+struct Details {
     kind: ErrorKind,
     message: String,
     irritants: Vec<Value>,
     backtrace: Vec<Location>,
 }
+
+const _: () = assert!(
+    mem::size_of::<Result<Value, Error>>() == mem::size_of::<Value>(),
+    "a result keeps the size of its value"
+);
 
 /// What made an error, which an error object keeps so `read-error?` and
 /// `file-error?` can tell it.
@@ -105,30 +115,30 @@ impl Error {
     /// An error with no backtrace yet, which the VM fills when the error
     /// leaves it.
     pub fn new(message: impl Into<String>, irritants: impl Into<Vec<Value>>) -> Self {
-        Self {
+        Self(Box::new(Details {
             kind: ErrorKind::Other,
             message: message.into(),
             irritants: irritants.into(),
             backtrace: Vec::new(),
-        }
+        }))
     }
 
     /// This error, made by `kind`.
     pub(crate) fn of_kind(mut self, kind: ErrorKind) -> Self {
-        self.kind = kind;
+        self.0.kind = kind;
         self
     }
 
     pub(crate) fn kind(&self) -> ErrorKind {
-        self.kind
+        self.0.kind
     }
 
     pub fn message(&self) -> &str {
-        &self.message
+        &self.0.message
     }
 
     pub fn irritants(&self) -> &[Value] {
-        &self.irritants
+        &self.0.irritants
     }
 
     /// One entry per frame that was active when the raise of the error
@@ -149,7 +159,7 @@ impl Error {
     /// own first, at its offset in the text or at its form, ahead of the
     /// frames'.
     pub fn backtrace(&self) -> &[Location] {
-        &self.backtrace
+        &self.0.backtrace
     }
 
     /// `error` as the reader reports it, with no backtrace yet: the error of
@@ -562,13 +572,13 @@ impl Error {
 
     /// The error's locations, which it keeps no more.
     pub(crate) fn take_backtrace(&mut self) -> Vec<Location> {
-        mem::take(&mut self.backtrace)
+        mem::take(&mut self.0.backtrace)
     }
 
     /// This error, which has no backtrace yet, with `backtrace`.
     pub(crate) fn traced(mut self, backtrace: Vec<Location>) -> Self {
-        debug_assert!(self.backtrace.is_empty(), "an error is traced once");
-        self.backtrace = backtrace;
+        debug_assert!(self.0.backtrace.is_empty(), "an error is traced once");
+        self.0.backtrace = backtrace;
         self
     }
 }

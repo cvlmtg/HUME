@@ -93,12 +93,14 @@
 //! is no error. No handler is called. It starts whatever the ceiling, as a
 //! failing frame does.
 //!
-//! The VM collects only at a safe point: before each instruction or round,
-//! and when a run ends with its value alone on the stack. No instruction or
-//! round keeps a value in a Rust local past its own end, so at a safe point
-//! every value the run can still reach is on the value stack, in a frame or
-//! in a root, or in a location that an environment or the code of a closure
-//! among those names, and the stack, the frames and the roots are what it
+//! The VM collects only at a safe point: before each round, before each
+//! instruction but those the dispatch loop of closure frames runs, which
+//! change nothing in the heap until the last of them, and when a run ends
+//! with its value alone on the stack. No instruction or round keeps a
+//! value in a Rust local past its own end, so at a safe point every value
+//! the run can still reach is on the value stack, in a frame or in a root,
+//! or in a location that an environment or the code of a closure among
+//! those names, and the stack, the frames and the roots are what it
 //! collects with.
 
 use std::mem;
@@ -106,8 +108,8 @@ use std::rc::Rc;
 
 use crate::builtin::BuiltinFn;
 use crate::code::{
-    Arity, CaptureSource, Clause, Clauses, CodeRef, InlineOp, Instr, Loop, Protocol, Raise,
-    Receive, TwoValued,
+    Arity, BinaryOp, CaptureSource, Clause, Clauses, CodeRef, InlineOp, Instr, Loop, Protocol,
+    Raise, Receive, TwoValued,
 };
 use crate::error::{Error, Halt, Location};
 use crate::heap::{
@@ -123,9 +125,10 @@ use control::{
 };
 pub(crate) use dynamic::Continuation;
 use dynamic::DynamicEnv;
-use evaluation::{Evaluating, Job};
+use evaluation::{Evaluating, EvaluationCall};
 use exception::{Handler, Handling, RaiseStage};
 use protocol::Layout;
+use room::{Place, Start};
 
 /// One active call.
 struct Frame {
@@ -141,6 +144,17 @@ const _: () = assert!(
 );
 
 impl Frame {
+    /// Drops the frame. A closure frame holds nothing to give back, so its
+    /// drop, the one every return and tail call of a closure makes, is no
+    /// call at all.
+    #[inline(always)]
+    fn release(self) {
+        match self.activation {
+            Activation::Closure(_) => {}
+            other => drop(other),
+        }
+    }
+
     /// The stack height before the frame began: its operator's index.
     fn start(&self) -> usize {
         self.base - 1
@@ -149,10 +163,10 @@ impl Frame {
     /// The call a frame that takes this frame's place is at: a closure
     /// frame's instruction in progress, or the call a loop, control or
     /// evaluation frame took the place of, if any.
-    fn site(&self) -> Option<Site> {
+    fn site(&self, heap: &Heap) -> Option<Site> {
         match &self.activation {
             Activation::Closure(running) => Some(Site {
-                code: running.code.clone(),
+                code: running.code(heap).clone(),
                 pc: running.pc,
             }),
             Activation::Loop(Looping { site, .. })
@@ -164,8 +178,8 @@ impl Frame {
     /// The frame's backtrace entries: its place, at its site or, for an
     /// evaluation frame, at its work in progress, after the locations of
     /// the error an evaluation frame's round returned.
-    fn entries(&self) -> impl Iterator<Item = Location> + '_ {
-        let at_site = || self.site().map(|site| location(&site.code, site.pc));
+    fn entries<'a>(&'a self, heap: &'a Heap) -> impl Iterator<Item = Location> + 'a {
+        let at_site = || self.site(heap).map(|site| location(&site.code, site.pc));
         let (raised, place) = match &self.activation {
             Activation::Evaluating(evaluating) => {
                 (evaluating.raised(), evaluating.location().or_else(at_site))
@@ -186,16 +200,20 @@ enum Activation {
     Evaluating(Box<Evaluating>),
 }
 
-/// A closure's activation.
+/// A closure's activation. Its code is the closure's, which the closure
+/// keeps alive while the frame does.
 struct Running {
-    /// The running code, the closure's.
-    code: CodeRef,
     /// The next instruction's pc, so `pc - 1` is the one in progress.
     pc: usize,
     closure: ClosureHandle,
 }
 
 impl Running {
+    /// The running code.
+    fn code<'a>(&self, heap: &'a Heap) -> &'a CodeRef {
+        &heap.closure(self.closure).code
+    }
+
     /// The running closure's capture `index`.
     fn capture(&self, heap: &Heap, index: u32) -> Variable {
         heap.closure(self.closure).captures[index as usize]
@@ -239,9 +257,8 @@ enum Callee {
     Loop(Loop),
     /// A builtin that runs in a control frame, which starts as this.
     Control(Control),
-    /// `eval` or `environment`, which run in an evaluation frame that starts
-    /// as this job.
-    Evaluation(Job),
+    /// `eval`, `environment` or `load`, which run in an evaluation frame.
+    Evaluation(EvaluationCall),
 }
 
 /// A builtin that completes without a frame.
@@ -260,11 +277,9 @@ enum Delivering {
     Itself(Value),
 }
 
-/// A call to a closure: the clause that accepts it, and where the code
-/// holding that clause is.
+/// A call to a closure: the clause that accepts it.
 struct ClosureCall {
     closure: ClosureHandle,
-    code: CodeRef,
     clause: Clause,
 }
 
@@ -290,13 +305,6 @@ struct Failed(Halt);
 
 /// A driver frame that the ceiling leaves no room for.
 struct NoRoom;
-
-/// Where a frame starts: above the running frame, or in its place.
-#[derive(Clone, Copy)]
-enum Start {
-    Above,
-    InPlace,
-}
 
 /// The most frames that can be active at once until the embedder sets
 /// another limit.
@@ -345,6 +353,13 @@ pub(crate) struct Vm {
     /// How many times a checked inline instruction read its operator.
     #[cfg(test)]
     pub(crate) inline_checks: usize,
+    /// How many instructions closure frames dispatched.
+    #[cfg(test)]
+    pub(crate) dispatched: usize,
+    /// How many times the dispatch loop of closure frames gave control
+    /// back, counted where it starts: each start ends once.
+    #[cfg(test)]
+    pub(crate) loop_exits: usize,
     /// How many times a continuation was inspected to deliver other than
     /// one value to it.
     #[cfg(test)]
@@ -379,6 +394,10 @@ impl Default for Vm {
             native_calls: 0,
             #[cfg(test)]
             inline_checks: 0,
+            #[cfg(test)]
+            dispatched: 0,
+            #[cfg(test)]
+            loop_exits: 0,
             #[cfg(test)]
             deliveries: 0,
             #[cfg(test)]
@@ -489,15 +508,16 @@ impl Vm {
             "a located error is returned only by an evaluation round, which keeps its locations"
         );
         let object = crate::control::error_object(heap, &error);
+        let raise = Control::Raise(Raise::NonContinuable, RaiseStage::Dispatch);
+        let Ok(start) = self.admit_driver(Place::Above, raise) else {
+            return self.fail(heap, object);
+        };
         // The raise frame's operator slot. Nothing reads it, since a raise
         // that is not continuable never ends its frame.
         self.stack.push(Variable::Value(Value::Unspecified));
         self.stack.push(Variable::Value(object));
-        let frame = self.raise_frame(Raise::NonContinuable, None);
-        match self.start_driver(frame, Start::Above) {
-            Ok(()) => Ok(()),
-            Err(NoRoom) => self.fail(heap, object),
-        }
+        self.raise_frame(Raise::NonContinuable, None, start);
+        Ok(())
     }
 
     /// Ends the run for the raise of `object`, which no handler took: with
@@ -507,10 +527,11 @@ impl Vm {
         if self.environment.winds.is_none() {
             return Err(self.failed(heap, object, self.frames.len()));
         }
-        let frame = self.failing_frame(object);
-        let Ok(()) = self.start_driver(frame, Start::Above) else {
-            unreachable!("the driver start refuses no failing frame");
+        let failing = Control::Failing(Leaving::Start);
+        let Ok(start) = self.admit_driver(Place::Above, failing) else {
+            unreachable!("the ceiling refuses no failing frame");
         };
+        self.failing_frame(object, start);
         Ok(())
     }
 
@@ -518,13 +539,15 @@ impl Vm {
     /// handler took, traced with the outermost `active` frames, those that
     /// were active when the raise found no handler.
     fn failed(&self, heap: &Heap, object: Value, active: usize) -> Failed {
-        let backtrace = self.backtrace(active);
+        let backtrace = self.backtrace(heap, active);
         Failed(Halt::Error(
             crate::control::uncaught(heap, object).traced(backtrace),
         ))
     }
 
-    /// Runs the running frame's next instruction, or its next round.
+    /// Runs the running frame's next round, or its next instructions: those
+    /// the dispatch loop runs, in this frame and in the closure frames its
+    /// calls and returns reach, then the one it leaves off at, if any.
     fn step(
         &mut self,
         heap: &mut Heap,
@@ -533,8 +556,8 @@ impl Vm {
     ) -> Result<(), Stop> {
         let frame = self.frames.last_mut().expect("a running VM has a frame");
         let base = frame.base;
-        let frame = match &mut frame.activation {
-            Activation::Closure(running) => running,
+        match &mut frame.activation {
+            Activation::Closure(_) => {}
             Activation::Loop(looping) => {
                 let layout = Layout::new(base, looping);
                 return Ok(self.round(heap, symbols, layout)?);
@@ -543,55 +566,243 @@ impl Vm {
             Activation::Evaluating(_) => {
                 return Ok(self.evaluation_round(heap, symbols, top, base)?);
             }
+        }
+        #[cfg(test)]
+        {
+            self.loop_exits += 1;
+        }
+        // The loop runs the instructions that change nothing in the heap,
+        // with the frame's code, borrowed from the heap, and its pc in
+        // locals, and the inline ops, calls and returns, carrying on in the
+        // frame a call starts or a return goes back to while that is a
+        // closure frame. An inline op that allocates runs outside it, after
+        // which the step ends, and so does a call that gathers a rest list.
+        // Those are the only changes to the heap it makes, so no collection
+        // can be due between the instructions it runs.
+        let instr = loop {
+            let Some(Frame {
+                base,
+                activation: Activation::Closure(frame),
+            }) = self.frames.last_mut()
+            else {
+                return Ok(());
+            };
+            let base = *base;
+            let slot_at = |slot: u32| base + slot as usize;
+            let left = {
+                let code = frame.code(heap);
+                let instructions = &code.compiled().instructions;
+                let constants = &code.unit.constants;
+                let stack = &mut self.stack;
+                let mut pc = frame.pc;
+                loop {
+                    let instr = instructions[pc];
+                    pc += 1;
+                    #[cfg(test)]
+                    {
+                        self.dispatched += 1;
+                    }
+                    let ran = match instr {
+                        Instr::Constant(index) => {
+                            stack.push(Variable::Value(constants[index as usize]));
+                            Ok(())
+                        }
+                        Instr::Unspecified => {
+                            stack.push(Variable::Value(Value::Unspecified));
+                            Ok(())
+                        }
+                        Instr::Unassigned => {
+                            stack.push(Variable::Unassigned);
+                            Ok(())
+                        }
+                        Instr::Local(slot) => {
+                            let value = stack[slot_at(slot)].get(heap);
+                            stack.push(Variable::Value(value));
+                            Ok(())
+                        }
+                        Instr::CheckedLocal(slot, name) => {
+                            checked(code, heap, stack[slot_at(slot)], name)
+                                .map(|value| stack.push(Variable::Value(value)))
+                        }
+                        Instr::InitLocal(slot) => {
+                            stack[slot_at(slot)] = pop(stack);
+                            Ok(())
+                        }
+                        Instr::ClearLocal(slot) => {
+                            stack[slot_at(slot)] = Variable::Unassigned;
+                            Ok(())
+                        }
+                        Instr::Capture(index) => {
+                            let value = frame.capture(heap, index).get(heap);
+                            stack.push(Variable::Value(value));
+                            Ok(())
+                        }
+                        Instr::CheckedCapture(index, name) => {
+                            checked(code, heap, frame.capture(heap, index), name)
+                                .map(|value| stack.push(Variable::Value(value)))
+                        }
+                        Instr::Global(slot) => {
+                            let locations = heap.locations();
+                            locations
+                                .get(slot)
+                                .map(|value| stack.push(Variable::Value(value)))
+                                .ok_or_else(|| Error::unbound_variable(locations.name(slot)))
+                        }
+                        Instr::Pop => {
+                            pop(stack);
+                            Ok(())
+                        }
+                        Instr::Jump(target) => {
+                            pc = target as usize;
+                            Ok(())
+                        }
+                        Instr::JumpIfFalse(target) => {
+                            if !pop(stack).get(heap).is_true() {
+                                pc = target as usize;
+                            }
+                            Ok(())
+                        }
+                        Instr::Inline(op)
+                        | Instr::TailInline(op)
+                        | Instr::InlineUnchecked(op)
+                        | Instr::TailInlineUnchecked(op) => {
+                            let first = stack.len() - op.operands() as usize;
+                            let checked = matches!(instr, Instr::Inline(_) | Instr::TailInline(_));
+                            let tail = matches!(
+                                instr,
+                                Instr::TailInline(_) | Instr::TailInlineUnchecked(_)
+                            );
+                            if checked {
+                                #[cfg(test)]
+                                {
+                                    self.inline_checks += 1;
+                                }
+                                if heap.inline_op(stack[first - 1].get(heap)) != Some(op) {
+                                    frame.pc = pc;
+                                    break Left::Calling {
+                                        argc: op.operands() as usize,
+                                        tail,
+                                    };
+                                }
+                            }
+                            if op.allocates() {
+                                frame.pc = pc;
+                                break Left::Allocating { op, checked, tail };
+                            }
+                            match inline_value(heap, stack, first, op) {
+                                Err(error) => Err(error),
+                                Ok(value) => {
+                                    place(stack, first, checked, value);
+                                    if tail {
+                                        frame.pc = pc;
+                                        break Left::Ending;
+                                    }
+                                    Ok(())
+                                }
+                            }
+                        }
+                        Instr::Call(argc) | Instr::TailCall(argc) => {
+                            frame.pc = pc;
+                            break Left::Calling {
+                                argc: argc as usize,
+                                tail: matches!(instr, Instr::TailCall(_)),
+                            };
+                        }
+                        Instr::Return => {
+                            frame.pc = pc;
+                            break Left::Ending;
+                        }
+                        _ => {
+                            frame.pc = pc;
+                            break Left::At(instr);
+                        }
+                    };
+                    if let Err(error) = ran {
+                        frame.pc = pc;
+                        return Err(error.into());
+                    }
+                }
+            };
+            match left {
+                Left::At(instr) => break instr,
+                Left::Ending => self.end_frame(heap),
+                Left::Allocating { op, checked, tail } => {
+                    let operands = op.operands() as usize;
+                    self.take_arguments(heap, operands);
+                    let value = op.call(heap, &self.arguments)?;
+                    let first = self.stack.len() - operands;
+                    place(&mut self.stack, first, checked, value);
+                    if tail {
+                        self.end_frame(heap);
+                    }
+                    return Ok(());
+                }
+                Left::Calling { argc, tail } => {
+                    let Value::Closure(closure) = self.stack[self.operator_at(argc)].get(heap)
+                    else {
+                        if tail {
+                            self.tail_apply(heap, symbols, argc)?;
+                        } else {
+                            self.apply(heap, symbols, argc)?;
+                        }
+                        return Ok(());
+                    };
+                    let call = closure_call(heap, closure, argc)?;
+                    let gathers = matches!(call.clause.arity, Arity::AtLeast(_));
+                    let place = if tail { Place::InPlace } else { Place::Above };
+                    let start = self.admit(place)?;
+                    self.callee_frame(heap, call, argc, start);
+                    if gathers {
+                        return Ok(());
+                    }
+                }
+            }
+        };
+        let frame = self.frames.last_mut().expect("a running VM has a frame");
+        let base = frame.base;
+        let Activation::Closure(frame) = &mut frame.activation else {
+            unreachable!("the dispatch loop leaves off in a closure frame");
         };
         let slot_at = |slot: u32| base + slot as usize;
-        let instr = frame.code.compiled().instructions[frame.pc];
-        frame.pc += 1;
         match instr {
-            Instr::Constant(index) => self
-                .stack
-                .push(Variable::Value(frame.code.unit.constants[index as usize])),
-            Instr::Unspecified => self.stack.push(Variable::Value(Value::Unspecified)),
-            Instr::Unassigned => self.stack.push(Variable::Unassigned),
-            Instr::Local(slot) => {
-                let value = self.stack[slot_at(slot)].get(heap);
-                self.stack.push(Variable::Value(value));
-            }
-            Instr::CheckedLocal(slot, name) => {
-                let value = checked(frame, heap, self.stack[slot_at(slot)], name)?;
-                self.stack.push(Variable::Value(value));
-            }
+            Instr::Constant(_)
+            | Instr::Unspecified
+            | Instr::Unassigned
+            | Instr::Local(_)
+            | Instr::CheckedLocal(..)
+            | Instr::InitLocal(_)
+            | Instr::ClearLocal(_)
+            | Instr::Capture(_)
+            | Instr::CheckedCapture(..)
+            | Instr::Global(_)
+            | Instr::Pop
+            | Instr::Jump(_)
+            | Instr::JumpIfFalse(_)
+            | Instr::Inline(_)
+            | Instr::TailInline(_)
+            | Instr::InlineUnchecked(_)
+            | Instr::TailInlineUnchecked(_)
+            | Instr::Call(_)
+            | Instr::TailCall(_)
+            | Instr::Return => unreachable!("the dispatch loop runs it"),
             Instr::SetLocal(slot) => set_local(&mut self.stack, heap, slot_at(slot)),
             Instr::CheckedSetLocal(slot, name) => {
-                checked(frame, heap, self.stack[slot_at(slot)], name)?;
+                checked(frame.code(heap), heap, self.stack[slot_at(slot)], name)?;
                 set_local(&mut self.stack, heap, slot_at(slot));
             }
-            Instr::InitLocal(slot) => {
-                let value = pop(&mut self.stack);
-                self.stack[slot_at(slot)] = value;
-            }
-            Instr::ClearLocal(slot) => self.stack[slot_at(slot)] = Variable::Unassigned,
             Instr::BoxLocal(slot) => {
                 let local = &mut self.stack[slot_at(slot)];
                 let value = local.assigned(heap);
                 *local = Variable::Boxed(heap.alloc_box(value));
             }
-            Instr::Capture(index) => {
-                let value = frame.capture(heap, index).get(heap);
-                self.stack.push(Variable::Value(value));
-            }
-            Instr::CheckedCapture(index, name) => {
-                let value = checked(frame, heap, frame.capture(heap, index), name)?;
-                self.stack.push(Variable::Value(value));
-            }
             Instr::SetCapture(index) => set_capture(&mut self.stack, heap, frame, index),
             Instr::CheckedSetCapture(index, name) => {
-                checked(frame, heap, frame.capture(heap, index), name)?;
+                checked(frame.code(heap), heap, frame.capture(heap, index), name)?;
                 set_capture(&mut self.stack, heap, frame, index);
             }
             Instr::MakeClosure(code) => {
                 let code = CodeRef {
-                    unit: Rc::clone(&frame.code.unit),
+                    unit: Rc::clone(&frame.code(heap).unit),
                     index: code,
                 };
                 let captures = code
@@ -606,13 +817,6 @@ impl Vm {
                 let closure = heap.alloc_closure(code, captures);
                 self.stack.push(Variable::Value(Value::Closure(closure)));
             }
-            Instr::Global(slot) => {
-                let locations = heap.locations();
-                let value = locations
-                    .get(slot)
-                    .ok_or_else(|| Error::unbound_variable(locations.name(slot)))?;
-                self.stack.push(Variable::Value(value));
-            }
             Instr::SetGlobal(slot) => {
                 let locations = heap.locations();
                 if locations.get(slot).is_none() {
@@ -626,46 +830,19 @@ impl Vm {
                 heap.locations_mut().assign(slot, value);
             }
             Instr::Receive(receive) => self.receive(heap, receive, 1)?,
-            Instr::Pop => {
-                pop(&mut self.stack);
-            }
-            Instr::Jump(target) => frame.pc = target as usize,
-            Instr::JumpIfFalse(target) => {
-                if !pop(&mut self.stack).get(heap).is_true() {
-                    frame.pc = target as usize;
-                }
-            }
-            Instr::Call(argc) => self.apply(heap, symbols, argc as usize)?,
-            Instr::TailCall(argc) => self.tail_apply(heap, symbols, argc as usize)?,
-            Instr::Inline(op) => {
-                if !self.inline(heap, op)? {
-                    self.apply(heap, symbols, op.operands() as usize)?;
-                }
-            }
-            Instr::TailInline(op) => {
-                if self.inline(heap, op)? {
-                    self.end_frame(heap);
-                } else {
-                    self.tail_apply(heap, symbols, op.operands() as usize)?;
-                }
-            }
-            Instr::InlineUnchecked(op) => self.inline_unchecked(heap, op)?,
-            Instr::TailInlineUnchecked(op) => {
-                self.inline_unchecked(heap, op)?;
-                self.end_frame(heap);
-            }
-            Instr::Return => self.end_frame(heap),
         }
         Ok(())
     }
 
     /// Ends the running frame with the value on top of the stack, which
     /// takes the frame's operator slot.
+    #[inline(always)]
     fn end_frame(&mut self, heap: &Heap) {
         let frame = self.frames.pop().expect("a running VM has a frame");
         let value = pop(&mut self.stack).get(heap);
         self.stack.truncate(frame.start());
         self.stack.push(Variable::Value(value));
+        frame.release();
     }
 
     /// Ends the running frame with the top `count` values of the stack,
@@ -709,7 +886,7 @@ impl Vm {
         };
         match &mut frame.activation {
             Activation::Closure(running) => {
-                let instructions = &running.code.compiled().instructions;
+                let instructions = &running.code(heap).compiled().instructions;
                 let mut pc = running.pc;
                 let receive = loop {
                     match instructions[pc] {
@@ -756,7 +933,7 @@ impl Vm {
             else {
                 unreachable!("a receive runs in a closure frame");
             };
-            let formals = running.code.unit.constants[receive.formals as usize];
+            let formals = running.code(heap).unit.constants[receive.formals as usize];
             return Err(Error::wrong_number_of_arguments(formals, count));
         }
         if let Arity::AtLeast(required) = arity {
@@ -800,23 +977,31 @@ impl Vm {
         argc: usize,
     ) -> Result<(), Error> {
         let (callee, argc) = self.resolve(heap, argc)?;
-        let frame = match callee {
-            Callee::Native(function) => {
-                return self.apply_native(heap, symbols, &function, argc);
-            }
+        match callee {
+            Callee::Native(function) => self.apply_native(heap, symbols, &function, argc),
             Callee::Values(delivering) => {
                 let count = self.produce(heap, delivering, argc)?;
-                return self.deliver(heap, count);
+                self.deliver(heap, count)
             }
-            Callee::Closure(call) => self.callee_frame(heap, call, argc),
-            Callee::Loop(kind) => self.loop_frame(heap, kind, argc, None)?,
+            Callee::Closure(call) => {
+                let start = self.admit(Place::Above)?;
+                self.callee_frame(heap, call, argc, start);
+                Ok(())
+            }
+            Callee::Loop(kind) => {
+                let start = self.admit(Place::Above)?;
+                self.loop_frame(heap, kind, argc, None, start)
+            }
             Callee::Control(control) => {
-                let frame = self.control_frame(heap, control, argc, None)?;
-                return self.start_control(frame, control, Start::Above);
+                let start = self.admit_control(Place::Above, control)?;
+                self.control_frame(heap, control, argc, None, start)
             }
-            Callee::Evaluation(job) => self.evaluation_frame(heap, job, argc, None),
-        };
-        self.push_frame(frame)
+            Callee::Evaluation(call) => {
+                let start = self.admit(Place::Above)?;
+                self.evaluation_frame(heap, call, argc, None, start);
+                Ok(())
+            }
+        }
     }
 
     /// Calls the operator that lies below the top `argc` values of the
@@ -831,20 +1016,25 @@ impl Vm {
         argc: usize,
     ) -> Result<(), Error> {
         let (callee, argc) = self.resolve(heap, argc)?;
-        let frame = match callee {
+        match callee {
             Callee::Native(function) => {
                 self.apply_native(heap, symbols, &function, argc)?;
                 self.end_frame(heap);
-                return Ok(());
+                Ok(())
             }
             Callee::Values(delivering) => {
                 let count = self.produce(heap, delivering, argc)?;
-                return self.finish(heap, count);
+                self.finish(heap, count)
             }
-            Callee::Closure(call) => self.callee_frame(heap, call, argc),
+            Callee::Closure(call) => {
+                let start = self.admit(Place::InPlace)?;
+                self.callee_frame(heap, call, argc, start);
+                Ok(())
+            }
             Callee::Loop(kind) => {
-                let site = self.running_site();
-                self.loop_frame(heap, kind, argc, site)?
+                let site = self.running_site(heap);
+                let start = self.admit(Place::InPlace)?;
+                self.loop_frame(heap, kind, argc, site, start)
             }
             Callee::Control(control) => {
                 if let Control::Continuation(_) = control
@@ -859,32 +1049,14 @@ impl Vm {
                     self.stack[operator_at + 1] = escape;
                     return self.apply(heap, symbols, argc);
                 }
-                let site = self.running_site();
-                let frame = self.control_frame(heap, control, argc, site)?;
-                return self.start_control(frame, control, Start::InPlace);
+                let site = self.running_site(heap);
+                let start = self.admit_control(Place::InPlace, control)?;
+                self.control_frame(heap, control, argc, site, start)
             }
-            Callee::Evaluation(job) => {
-                let site = self.running_site();
-                self.evaluation_frame(heap, job, argc, site)
-            }
-        };
-        self.take_place(frame);
-        Ok(())
-    }
-
-    /// Starts `frame`, the control frame of a call of `control`, where
-    /// `start` says: through [`Vm::start_driver`] for a driver, which raises
-    /// `recursion limit exceeded` when the ceiling leaves it no room.
-    fn start_control(&mut self, frame: Frame, control: Control, start: Start) -> Result<(), Error> {
-        if control.drives() {
-            return self
-                .start_driver(frame, start)
-                .map_err(|NoRoom| Error::recursion_limit_exceeded(self.limit));
-        }
-        match start {
-            Start::Above => self.push_frame(frame),
-            Start::InPlace => {
-                self.take_place(frame);
+            Callee::Evaluation(call) => {
+                let site = self.running_site(heap);
+                let start = self.admit(Place::InPlace)?;
+                self.evaluation_frame(heap, call, argc, site, start);
                 Ok(())
             }
         }
@@ -893,18 +1065,22 @@ impl Vm {
     /// Puts `frame`, whose operator lies above the running frame's slots,
     /// in place of the running frame: drops those slots, which moves
     /// `frame`'s own slots down onto them.
+    #[inline(always)]
     fn take_place(&mut self, mut frame: Frame) {
         let running = self.frames.last_mut().expect("a running VM has a frame");
         let start = running.start();
         let dropped = frame.start() - start;
         self.stack.drain(start..frame.start());
         frame.base -= dropped;
-        *running = frame;
+        mem::replace(running, frame).release();
     }
 
     /// The site a frame that takes the running frame's place is at.
-    fn running_site(&self) -> Option<Site> {
-        self.frames.last().expect("a running VM has a frame").site()
+    fn running_site(&self, heap: &Heap) -> Option<Site> {
+        self.frames
+            .last()
+            .expect("a running VM has a frame")
+            .site(heap)
     }
 
     /// Drops the running frame's slots, which lie below the operator of the
@@ -924,9 +1100,7 @@ impl Vm {
     /// stack runs, and how many arguments it runs with, which lie on top of
     /// the stack then. A call of `apply` is first replaced by the call it
     /// makes. Raises when an operator is no procedure or does not accept
-    /// its arguments. §4.2.9: a `case-lambda` runs "the first ⟨clause⟩ for
-    /// which the arguments agree with ⟨formals⟩", and "It is an error for
-    /// the arguments not to agree with the ⟨formals⟩ of any ⟨clause⟩."
+    /// its arguments.
     fn resolve(&mut self, heap: &Heap, mut argc: usize) -> Result<(Callee, usize), Error> {
         loop {
             let operator = self.stack[self.operator_at(argc)].get(heap);
@@ -983,9 +1157,11 @@ impl Vm {
                                 Parameterizing::Convert,
                                 (argc - 1) / 2,
                             )),
-                            Protocol::Eval => Callee::Evaluation(Job::Eval),
-                            Protocol::Environment => Callee::Evaluation(Job::Environment { at: 0 }),
-                            Protocol::Load => Callee::Evaluation(Job::Load),
+                            Protocol::Eval => Callee::Evaluation(EvaluationCall::Eval),
+                            Protocol::Environment => {
+                                Callee::Evaluation(EvaluationCall::Environment)
+                            }
+                            Protocol::Load => Callee::Evaluation(EvaluationCall::Load),
                             Protocol::CallWithPort => {
                                 Callee::Control(Control::Port(PortCall::Given, Porting::Call))
                             }
@@ -1049,23 +1225,7 @@ impl Vm {
                     }
                 }
                 Some(Procedure::Closure(closure)) => {
-                    let slot = heap.closure(closure);
-                    let clause = match &slot.code.compiled().clauses {
-                        Clauses::Lambda(clause) if clause.arity.accepts(argc) => *clause,
-                        Clauses::Lambda(_) => {
-                            return Err(Error::wrong_number_of_arguments(operator, argc));
-                        }
-                        Clauses::CaseLambda(clauses) => clauses
-                            .iter()
-                            .find(|clause| clause.arity.accepts(argc))
-                            .copied()
-                            .ok_or_else(|| Error::no_matching_clause(operator, argc))?,
-                    };
-                    Callee::Closure(ClosureCall {
-                        closure,
-                        code: slot.code.clone(),
-                        clause,
-                    })
+                    Callee::Closure(closure_call(heap, closure, argc)?)
                 }
                 None => return Err(Error::not_a_procedure(operator)),
             };
@@ -1090,58 +1250,6 @@ impl Vm {
         Ok(self.stack.len() - operator_at - 1)
     }
 
-    /// Computes `op` on the op's operand count of values on top of the
-    /// stack and replaces them and the operator below them with its value,
-    /// when that operator is the op's builtin. Returns whether it was.
-    fn inline(&mut self, heap: &mut Heap, op: InlineOp) -> Result<bool, Error> {
-        #[cfg(test)]
-        {
-            self.inline_checks += 1;
-        }
-        let operator_at = self.operator_at(op.operands() as usize);
-        if heap.inline_op(self.stack[operator_at].get(heap)) != Some(op) {
-            return Ok(false);
-        }
-        let value = self.compute(heap, op)?;
-        self.stack.truncate(operator_at);
-        self.stack.push(Variable::Value(value));
-        Ok(true)
-    }
-
-    /// Computes `op` on the op's operand count of values on top of the
-    /// stack and replaces them with its value.
-    fn inline_unchecked(&mut self, heap: &mut Heap, op: InlineOp) -> Result<(), Error> {
-        let value = self.compute(heap, op)?;
-        self.stack
-            .truncate(self.stack.len() - op.operands() as usize);
-        self.stack.push(Variable::Value(value));
-        Ok(())
-    }
-
-    /// The value of `op` on the op's operand count of values on top of the
-    /// stack, which it leaves there.
-    fn compute(&self, heap: &mut Heap, op: InlineOp) -> Result<Value, Error> {
-        let first = self.stack.len() - op.operands() as usize;
-        let a = self.stack[first].get(heap);
-        match op {
-            InlineOp::Unary(op) => op.apply(heap, a),
-            InlineOp::Binary(op) => {
-                let b = self.stack[first + 1].get(heap);
-                op.apply(heap, a, b)
-            }
-        }
-    }
-
-    /// Starts `frame`, or raises `recursion limit exceeded` when the
-    /// ceiling's count of frames is active.
-    fn push_frame(&mut self, frame: Frame) -> Result<(), Error> {
-        if self.frames.len() >= self.ceiling() {
-            return Err(Error::recursion_limit_exceeded(self.limit));
-        }
-        self.start_frame(frame);
-        Ok(())
-    }
-
     /// The frame count at which no frame starts: `limit`, or `limit` plus
     /// [`OVERFLOW_HEADROOM`] while a driver has lifted it.
     fn ceiling(&self) -> usize {
@@ -1149,47 +1257,6 @@ impl Vm {
             None => self.limit,
             Some(_) => self.limit.saturating_add(OVERFLOW_HEADROOM),
         }
-    }
-
-    /// Starts the driver `frame`, a frame that calls a handler or an after
-    /// thunk above frames it does not remove first, where `start` says. It
-    /// needs its own frame and the frame of the call it makes next. When
-    /// those would pass the limit and no driver has lifted the ceiling,
-    /// this one lifts it, so a raise in the last frames under the limit
-    /// reaches its handler with its own object and an escape there calls
-    /// its afters. Starts nothing when they would pass the ceiling, except
-    /// a failing frame or an exit frame, which start all the same since the
-    /// run must end.
-    /// A driver that leaves winds becomes the innermost in `leaving`.
-    fn start_driver(&mut self, frame: Frame, start: Start) -> Result<(), NoRoom> {
-        let Activation::Control(Controlling { control, .. }) = &frame.activation else {
-            unreachable!("a driver is a control frame");
-        };
-        let control = *control;
-        let index = match start {
-            Start::Above => self.frames.len(),
-            Start::InPlace => self.frames.len() - 1,
-        };
-        let needed = index + 2;
-        if self.lifted.is_none() && needed > self.limit {
-            debug_assert!(
-                needed <= self.limit.saturating_add(OVERFLOW_HEADROOM),
-                "under the limit, the headroom has room for a driver"
-            );
-            self.lifted = Some(index);
-        } else if needed > self.ceiling()
-            && !matches!(control, Control::Failing(_) | Control::Exit(..))
-        {
-            return Err(NoRoom);
-        }
-        match start {
-            Start::Above => self.start_frame(frame),
-            Start::InPlace => self.take_place(frame),
-        }
-        if control.leaves() {
-            self.join_leaving(self.leaving_state_at(index));
-        }
-        Ok(())
     }
 
     /// Cuts the frame stack back to its outermost `len` frames, below the
@@ -1256,7 +1323,8 @@ impl Vm {
         }
     }
 
-    /// Starts `frame`, which the ceiling admits.
+    /// Starts `frame` above the running frame, which the ceiling admitted.
+    #[inline(always)]
     fn start_frame(&mut self, frame: Frame) {
         self.frames.push(frame);
         #[cfg(test)]
@@ -1271,21 +1339,22 @@ impl Vm {
         self.stack.len() - argc - 1
     }
 
-    /// The frame that runs `call` on the top `argc` values of the stack,
-    /// which become its slots.
-    fn callee_frame(&mut self, heap: &mut Heap, call: ClosureCall, argc: usize) -> Frame {
+    /// Starts the frame that runs `call` on the top `argc` values of the
+    /// stack, which become its slots, as `start` admitted it.
+    #[inline(always)]
+    fn callee_frame(&mut self, heap: &mut Heap, call: ClosureCall, argc: usize, start: Start) {
         let base = self.stack.len() - argc;
         if let Arity::AtLeast(required) = call.clause.arity {
             self.gather_rest(heap, base + required);
         }
-        Frame {
+        let frame = Frame {
             base,
             activation: Activation::Closure(Running {
-                code: call.code,
                 pc: call.clause.entry as usize,
                 closure: call.closure,
             }),
-        }
+        };
+        self.start(frame, start);
     }
 
     /// Replaces the values of the stack from the index `first` on with a
@@ -1381,13 +1450,94 @@ impl Vm {
     /// or control frame that took no frame's place has none: the instruction
     /// that made its call, if one did, is the calling frame's instruction in
     /// progress.
-    fn backtrace(&self, active: usize) -> Vec<Location> {
+    fn backtrace(&self, heap: &Heap, active: usize) -> Vec<Location> {
         self.frames[..active]
             .iter()
             .rev()
-            .flat_map(Frame::entries)
+            .flat_map(|frame| frame.entries(heap))
             .collect()
     }
+}
+
+/// Where a closure frame's dispatch loop leaves off.
+enum Left {
+    /// At this instruction, which the loop does not run.
+    At(Instr),
+    /// With the frame's value on top of the stack, which ends the frame.
+    Ending,
+    /// At a call with `argc` arguments, in place of the frame when `tail`:
+    /// a call instruction, or an inline op whose operator is not the op's
+    /// builtin.
+    Calling { argc: usize, tail: bool },
+    /// At an inline op that allocates, whose operator, when `checked`, is
+    /// the op's builtin. It runs outside the loop, which borrows the heap
+    /// for the running code.
+    Allocating {
+        op: InlineOp,
+        checked: bool,
+        tail: bool,
+    },
+}
+
+/// The value of `op`, an op that does not allocate, on the op's operand
+/// count of values of `stack` from the index `first` on: a numeric op's
+/// [`NumericOp::fixnums`](crate::code::NumericOp::fixnums) on two
+/// fixnums when they give one, and otherwise what the op's builtin returns
+/// or raises.
+#[inline(always)]
+fn inline_value(
+    heap: &Heap,
+    stack: &[Variable],
+    first: usize,
+    op: InlineOp,
+) -> Result<Value, Error> {
+    if let InlineOp::Binary(BinaryOp::Numeric(numeric)) = op
+        && let [
+            Variable::Value(Value::Fixnum(x)),
+            Variable::Value(Value::Fixnum(y)),
+        ] = stack[first..]
+        && let Some(value) = numeric.fixnums(x, y)
+    {
+        return Ok(value);
+    }
+    let a = stack[first].get(heap);
+    match op {
+        InlineOp::Unary(op) => op.apply(heap, a),
+        InlineOp::Binary(op) => {
+            let b = stack[first + 1].get(heap);
+            op.compute(a, b)
+        }
+    }
+}
+
+/// Replaces an inline op's operands, which lie on `stack` from the index
+/// `first` on, and its operator below them when the op was `checked`, with
+/// the op's value.
+#[inline(always)]
+fn place(stack: &mut Vec<Variable>, first: usize, checked: bool, value: Value) {
+    stack.truncate(first - usize::from(checked));
+    stack.push(Variable::Value(value));
+}
+
+/// The call of `closure` with `argc` arguments: the clause that accepts
+/// them. Raises when none does. §4.2.9: a `case-lambda` runs "the first
+/// ⟨clause⟩ for which the arguments agree with ⟨formals⟩", and "It is an
+/// error for the arguments not to agree with the ⟨formals⟩ of any
+/// ⟨clause⟩."
+#[inline(always)]
+fn closure_call(heap: &Heap, closure: ClosureHandle, argc: usize) -> Result<ClosureCall, Error> {
+    let operator = Value::Closure(closure);
+    let slot = heap.closure(closure);
+    let clause = match &slot.code.compiled().clauses {
+        Clauses::Lambda(clause) if clause.arity.accepts(argc) => *clause,
+        Clauses::Lambda(_) => return Err(Error::wrong_number_of_arguments(operator, argc)),
+        Clauses::CaseLambda(clauses) => clauses
+            .iter()
+            .find(|clause| clause.arity.accepts(argc))
+            .copied()
+            .ok_or_else(|| Error::no_matching_clause(operator, argc))?,
+    };
+    Ok(ClosureCall { closure, clause })
 }
 
 /// The location of the instruction before `pc` in `code`.
@@ -1395,15 +1545,16 @@ fn location(code: &CodeRef, pc: usize) -> Location {
     Location::within(&code.unit.source, code.compiled().span(pc - 1))
 }
 
-/// The value of `variable`, read by a checked instruction of `frame` whose
+/// The value of `variable`, read by a checked instruction of `code` whose
 /// name operand is `name`. R7RS §4.2.2 on `letrec*`: "If it is not possible
 /// to evaluate each ⟨init⟩ without assigning or referring to the value of
 /// the corresponding ⟨variable⟩ or the ⟨variable⟩ of any of the bindings
 /// that follow it in ⟨bindings⟩, it is an error"; §5.3.2 says the same of
 /// internal definitions.
-fn checked(frame: &Running, heap: &Heap, variable: Variable, name: u32) -> Result<Value, Error> {
+#[inline(always)]
+fn checked(code: &CodeRef, heap: &Heap, variable: Variable, name: u32) -> Result<Value, Error> {
     variable.assigned(heap).ok_or_else(|| {
-        let Value::Symbol(name) = frame.code.unit.constants[name as usize] else {
+        let Value::Symbol(name) = code.unit.constants[name as usize] else {
             unreachable!("a checked instruction names its variable by a symbol");
         };
         Error::unassigned_variable(name)
@@ -1447,6 +1598,7 @@ mod dynamic;
 mod evaluation;
 mod exception;
 mod protocol;
+mod room;
 
 #[cfg(test)]
 mod tests;

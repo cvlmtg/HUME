@@ -431,12 +431,14 @@ pub(crate) enum Variable {
 impl Variable {
     /// The variable's value. Only a defined variable can be unassigned, and
     /// code reads one only through a checked instruction.
+    #[inline]
     pub(crate) fn get(self, heap: &Heap) -> Value {
         self.assigned(heap)
             .expect("an unchecked read meets an assigned variable")
     }
 
     /// The variable's value, `None` while it is unassigned.
+    #[inline]
     pub(crate) fn assigned(self, heap: &Heap) -> Option<Value> {
         match self {
             Self::Value(value) => Some(value),
@@ -712,6 +714,7 @@ impl<T> Arena<T> {
 
     /// The live slot `slot` names. Panics if another heap made `slot` or its
     /// object has been swept.
+    #[inline]
     fn live(&self, slot: SlotRef) -> &Live<T> {
         at(&self.slots, self.owned_index(slot)).live(slot.generation)
     }
@@ -723,6 +726,7 @@ impl<T> Arena<T> {
     }
 
     /// The object `slot` names. Panics as `live` does.
+    #[inline]
     fn get(&self, slot: SlotRef) -> &T {
         &self.live(slot).object
     }
@@ -735,6 +739,7 @@ impl<T> Arena<T> {
     }
 
     /// The index of `slot`. Panics if another heap made `slot`.
+    #[inline]
     fn owned_index(&self, slot: SlotRef) -> usize {
         assert!(
             slot.owner == self.owner,
@@ -758,6 +763,7 @@ fn swept() -> ! {
 
 /// Slot `index` of `slots`. An index past the end names a slot a collection
 /// released, so it panics as a swept slot does.
+#[inline]
 fn at<S>(slots: &[S], index: usize) -> &S {
     slots.get(index).unwrap_or_else(|| swept())
 }
@@ -784,6 +790,7 @@ pub(crate) fn give_back_spare<T>(units: &mut Vec<T>, needed: usize) {
 impl<T> Slot<T> {
     /// The slot's object and what it keeps, when it holds the object
     /// allocated in `generation`. Panics otherwise.
+    #[inline]
     fn live(&self, generation: u32) -> &Live<T> {
         match self {
             Self::Occupied(live) if live.generation == generation => live,
@@ -1468,6 +1475,7 @@ impl Heap {
         )
     }
 
+    #[inline]
     pub(crate) fn native(&self, native: NativeHandle) -> &NativeSlot {
         self.natives.get(native.0)
     }
@@ -1476,6 +1484,7 @@ impl Heap {
     /// value. The tag belongs to the native, not to a location that holds
     /// it, so a variable assigned another procedure gives that procedure's
     /// own.
+    #[inline]
     pub(crate) fn inline_op(&self, value: Value) -> Option<InlineOp> {
         match value {
             Value::Native(native) => match self.native(native).code {
@@ -1510,6 +1519,7 @@ impl Heap {
         )
     }
 
+    #[inline]
     pub(crate) fn closure(&self, closure: ClosureHandle) -> &ClosureSlot {
         self.closures.get(closure.0)
     }
@@ -1661,6 +1671,7 @@ impl Heap {
     }
 
     /// The box's value, `None` while its variable is unassigned.
+    #[inline]
     pub(crate) fn box_value(&self, cell: BoxHandle) -> Option<Value> {
         *self.boxes.get(cell.0)
     }

@@ -122,6 +122,7 @@ impl Builtin {
 impl UnaryOp {
     /// The value of the op's builtin called with `a`, or the error that call
     /// raises.
+    #[inline]
     pub(crate) fn apply(self, heap: &Heap, a: Value) -> Result<Value, Error> {
         match self {
             Self::Car => lists::car(heap, a),
@@ -136,11 +137,22 @@ impl UnaryOp {
 impl BinaryOp {
     /// The value of the op's builtin called with `a` and `b`, or the error
     /// that call raises.
+    #[inline]
     pub(crate) fn apply(self, heap: &mut Heap, a: Value, b: Value) -> Result<Value, Error> {
         match self {
-            Self::Numeric(op) => op.apply(a, b),
             Self::Cons => Ok(Value::Pair(heap.alloc_pair(a, b))),
+            Self::Numeric(_) | Self::Eq => self.compute(a, b),
+        }
+    }
+
+    /// [`BinaryOp::apply`] of an op that does not allocate, which needs no
+    /// heap.
+    #[inline]
+    pub(crate) fn compute(self, a: Value, b: Value) -> Result<Value, Error> {
+        match self {
+            Self::Numeric(op) => op.apply(a, b),
             Self::Eq => Ok(Value::Bool(eqv(a, b))),
+            Self::Cons => unreachable!("cons allocates"),
         }
     }
 }

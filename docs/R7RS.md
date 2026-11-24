@@ -334,4 +334,3 @@ own.
   is far larger than the value it prints, can be interrupted between rounds.
 - `hume-scripting`, `runtime/` and the plugins moved onto `hume-scheme`, with the
   reader extensions and library procedures they use.
-- Benchmarks.

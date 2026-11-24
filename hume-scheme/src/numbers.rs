@@ -134,30 +134,30 @@ fn fixnum_of(x: f64) -> Option<i64> {
 }
 
 fn add(a: Value, b: Value) -> Result<Value, Error> {
-    arithmetic(a, b, i64::checked_add, |x, y| x + y)
+    arithmetic(NumericOp::Add, a, b, |x, y| x + y)
 }
 
 fn subtract(a: Value, b: Value) -> Result<Value, Error> {
-    arithmetic(a, b, i64::checked_sub, |x, y| x - y)
+    arithmetic(NumericOp::Subtract, a, b, |x, y| x - y)
 }
 
 fn multiply(a: Value, b: Value) -> Result<Value, Error> {
-    arithmetic(a, b, i64::checked_mul, |x, y| x * y)
+    arithmetic(NumericOp::Multiply, a, b, |x, y| x * y)
 }
 
-/// The result of one arithmetic operation on `a` and `b`: `exact` on two
-/// fixnums, which is `None` when the result does not fit one, and `inexact`
-/// on the two as flonums otherwise.
+/// The result of `op`, an arithmetic op, on `a` and `b`: its
+/// [`NumericOp::fixnums`] on two fixnums, and `inexact` on the two as
+/// flonums otherwise.
 fn arithmetic(
+    op: NumericOp,
     a: Value,
     b: Value,
-    exact: fn(i64, i64) -> Option<i64>,
     inexact: fn(f64, f64) -> f64,
 ) -> Result<Value, Error> {
     Ok(match (number(a)?, number(b)?) {
-        (Number::Exact(x), Number::Exact(y)) => {
-            Value::Fixnum(exact(x, y).ok_or_else(|| Error::exact_overflow(&[a, b]))?)
-        }
+        (Number::Exact(x), Number::Exact(y)) => op
+            .fixnums(x, y)
+            .ok_or_else(|| Error::exact_overflow(&[a, b]))?,
         (x, y) => Value::Flonum(inexact(x.to_f64(), y.to_f64())),
     })
 }
@@ -239,6 +239,19 @@ impl Relation {
 }
 
 impl NumericOp {
+    /// The value of the op's builtin called with the fixnums `a` and `b`,
+    /// or `None` when the exact result does not fit a fixnum, for which that
+    /// call raises.
+    #[inline]
+    pub(crate) fn fixnums(self, a: i64, b: i64) -> Option<Value> {
+        match self {
+            Self::Add => a.checked_add(b).map(Value::Fixnum),
+            Self::Subtract => a.checked_sub(b).map(Value::Fixnum),
+            Self::Multiply => a.checked_mul(b).map(Value::Fixnum),
+            Self::Compare(relation) => Some(Value::Bool(relation.admits(a.cmp(&b)))),
+        }
+    }
+
     /// The value of the op's builtin called with `a` and `b`, or the error
     /// that call raises.
     pub(crate) fn apply(self, a: Value, b: Value) -> Result<Value, Error> {

@@ -73,6 +73,18 @@ impl InlineOp {
             Self::Binary(_) => 2,
         }
     }
+
+    /// Whether computing the op allocates, so the heap may ask for a
+    /// collection after it.
+    pub(crate) const fn allocates(self) -> bool {
+        match self {
+            Self::Binary(BinaryOp::Cons) => true,
+            Self::Unary(
+                UnaryOp::Car | UnaryOp::Cdr | UnaryOp::IsNull | UnaryOp::IsPair | UnaryOp::Not,
+            )
+            | Self::Binary(BinaryOp::Numeric(_) | BinaryOp::Eq) => false,
+        }
+    }
 }
 
 /// An op of one operand.

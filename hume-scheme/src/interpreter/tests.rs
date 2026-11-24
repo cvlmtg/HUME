@@ -5,13 +5,13 @@ use std::mem;
 use super::*;
 use crate::code::{BinaryOp, InlineOp, Instr, NumericOp, Relation, UnaryOp};
 use crate::error::Location;
-use crate::heap::ClosureHandle;
+use crate::heap::{Census, ClosureHandle};
 use crate::printer::PrintMode;
 use crate::reader::{Construct, ReadErrorKind};
 use crate::testing::{
-    MILLION, SOURCE_NAME, add1, as_fixnum, as_pair, assert_values, at, compile_form, datum_text,
-    eval, eval_error, fill_to_the_floor, halt_error, irritant_texts, printed, span_of, unit_of,
-    written,
+    MILLION, SOURCE_NAME, TempFile, add1, as_fixnum, as_pair, assert_values, at, compile_form,
+    datum_text, eval, eval_error, fill_to_the_floor, halt_error, irritant_texts, printed, span_of,
+    unit_of, written,
 };
 
 mod continuations;
@@ -2021,6 +2021,53 @@ fn the_top_level_form_takes_a_frame_under_the_recursion_limit() {
     assert_eq!(error.message(), "recursion limit exceeded");
 }
 
+/// The growth of each heap arena while `source` raises `recursion limit
+/// exceeded` in `interpreter`, whose limit admits only the top-level form's
+/// frame.
+fn growth_refused_by_the_ceiling(interpreter: &mut Interpreter, source: &str) -> Census {
+    interpreter.set_recursion_limit(1);
+    let before = interpreter.heap().census();
+    let error = eval_error(interpreter, source);
+    assert_eq!(error.message(), "recursion limit exceeded", "{source}");
+    interpreter.heap().census().since(&before)
+}
+
+#[test]
+fn a_call_the_ceiling_refuses_opens_no_file() {
+    let file = TempFile::new("ceiling_refuses_a_file");
+    let mut interpreter = Interpreter::new();
+    let source = format!(
+        "(call-with-output-file {} (lambda (port) 1))",
+        file.literal()
+    );
+    growth_refused_by_the_ceiling(&mut interpreter, &source);
+    assert!(!file.path().exists(), "{}", file.text());
+}
+
+#[test]
+fn a_call_the_ceiling_refuses_allocates_nothing_for_its_frame() {
+    // Each call raises as its twin does, which allocates nothing before its
+    // frame would start.
+    for (definitions, call, twin) in [
+        (
+            "(define (rest . xs) xs) (define (fixed a b c) a)",
+            "(rest 1 2 3)",
+            "(fixed 1 2 3)",
+        ),
+        (
+            "(define (id x) x) (define v (vector 1 2 3))",
+            "(vector-map id v)",
+            "(vector-for-each id v)",
+        ),
+    ] {
+        let mut interpreter = Interpreter::new();
+        eval(&mut interpreter, definitions);
+        let refused = growth_refused_by_the_ceiling(&mut interpreter, call);
+        let twin = growth_refused_by_the_ceiling(&mut interpreter, twin);
+        assert_eq!(refused, twin, "{call}");
+    }
+}
+
 #[test]
 fn a_tail_call_moves_arguments_of_any_count_over_its_callers_frame() {
     let mut interpreter = Interpreter::new();
@@ -3037,6 +3084,86 @@ fn inlined_call_to_a_rebound_closure_is_a_tail_call() {
     assert_eq!(written(&interpreter, value), "done");
     // The top-level form's frame, and the one frame the loop runs in.
     assert_eq!(interpreter.vm.frame_peak, 2);
+}
+
+const FIB: &str = "(define (fib n) (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2)))))";
+
+const SUM_LOOP: &str = "(define (sum-loop n) \
+     (let loop ((i 0) (acc 0)) (if (= i n) acc (loop (+ i 1) (+ acc i)))))";
+
+/// How many calls `(fib n)` makes that return `n`, then how many that add.
+fn fib_calls(n: i64) -> (usize, usize) {
+    if n < 2 {
+        return (1, 0);
+    }
+    let (first_base, first_adding) = fib_calls(n - 1);
+    let (second_base, second_adding) = fib_calls(n - 2);
+    (first_base + second_base, first_adding + second_adding + 1)
+}
+
+/// An interpreter that evaluated `prelude`, then defined `fib` and
+/// `sum-loop`.
+fn counting_interpreter(prelude: &str) -> Interpreter {
+    let mut interpreter = Interpreter::new();
+    if !prelude.is_empty() {
+        eval(&mut interpreter, prelude);
+    }
+    eval(&mut interpreter, FIB);
+    eval(&mut interpreter, SUM_LOOP);
+    interpreter
+}
+
+/// How many instructions closure frames dispatched, then how many times
+/// their dispatch loop gave control back, while `interpreter` evaluated
+/// `source`, whose value is written as `expected`.
+fn dispatch(interpreter: &mut Interpreter, source: &str, expected: &str) -> (usize, usize) {
+    let (dispatched, exits) = (interpreter.vm.dispatched, interpreter.vm.loop_exits);
+    let value = eval(interpreter, source);
+    assert_eq!(written(interpreter, value), expected, "{source}");
+    (
+        interpreter.vm.dispatched - dispatched,
+        interpreter.vm.loop_exits - exits,
+    )
+}
+
+/// The form `(f k)` runs `Global`, `Constant`, `Call` and `Return`.
+const CALL_FORM: usize = 4;
+
+#[test]
+fn fib_dispatches_what_its_code_lists() {
+    let (base, adding) = fib_calls(10);
+    // A call that returns `n` runs its test (two operands and the op),
+    // `JumpIfFalse`, `Local`, `Jump` and `Return`. One that adds runs the
+    // test and `JumpIfFalse`, then two calls, each a `Global`, a
+    // subtraction of three and `Call`, and the tail addition. In the
+    // interaction environment each op's operator is a `Global` of its own.
+    for (prelude, per_base, per_adding) in [("", 8, 19), ("(import (scheme base))", 7, 15)] {
+        let mut interpreter = counting_interpreter(prelude);
+        assert_eq!(
+            dispatch(&mut interpreter, "(fib 10)", "55"),
+            (CALL_FORM + base * per_base + adding * per_adding, 1),
+            "{prelude}"
+        );
+    }
+}
+
+#[test]
+fn a_named_let_loop_dispatches_what_its_code_lists() {
+    // `sum-loop` binds `loop` in a slot it boxes, then tail calls it: ten
+    // instructions. An iteration that loops runs the test (two operands
+    // and the op), `JumpIfFalse`, the checked read of `loop`, two
+    // additions of three and `TailCall`; the last one runs the test,
+    // `JumpIfFalse`, `Local`, `Jump` and `Return`. In the interaction
+    // environment each op's operator is a `Global` of its own. `BoxLocal`,
+    // `MakeClosure` and `SetLocal` each leave the loop.
+    for (prelude, per_iteration, last) in [("", 15, 8), ("(import (scheme base))", 12, 7)] {
+        let mut interpreter = counting_interpreter(prelude);
+        assert_eq!(
+            dispatch(&mut interpreter, "(sum-loop 100)", "4950"),
+            (CALL_FORM + 10 + 100 * per_iteration + last, 4),
+            "{prelude}"
+        );
+    }
 }
 
 #[test]
