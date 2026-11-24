@@ -6,9 +6,12 @@
 //!
 //! The collector is a non-moving mark-sweep. A live object keeps its handle
 //! across collections. A swept slot goes on its arena's free list, and
-//! allocation reuses a free slot before it grows the arena. A caller gets a
-//! handle from an `alloc_*` function and nothing else: where the slot came
-//! from stays inside this module.
+//! allocation reuses the lowest free slot before it grows the arena, so the
+//! free slots gather at the end. A collection releases the free slots after
+//! an arena's last live one, and gives back the storage beyond what the
+//! arena's high-water mark needs. A caller gets a handle from an `alloc_*`
+//! function and nothing else: where the slot came from stays inside this
+//! module.
 //!
 //! Allocation never collects. [`Heap::collect`] is the only operation that
 //! frees anything, and it runs only when a caller invokes it. It is
@@ -64,8 +67,9 @@
 //! the slot's. A handle kept past the collection that swept its object is a
 //! caller bug, and using it panics in every build, also after the slot holds
 //! a newer object, until the slot's generation wraps after 2³² reuses. A
-//! handle also names the heap that allocated it, and
-//! using it on any other heap panics in every build.
+//! released slot that grows back starts above every generation it held, and
+//! a handle to it panics while it is released. A handle also names the heap
+//! that allocated it, and using it on any other heap panics in every build.
 
 use std::cell::RefCell;
 use std::ops::Range;
@@ -680,10 +684,18 @@ struct Arena<T> {
     /// The heap the arena belongs to.
     owner: Owner,
     slots: Vec<Slot<T>>,
+    /// The free slots' indices, highest first, so allocation takes the
+    /// lowest and the slots at the end stay free to be released.
     free: Vec<u32>,
     /// One entry per slot during a collection: whether its object is
     /// reached.
     marks: Vec<bool>,
+    /// The generation a slot appended past the end starts at: above every
+    /// generation a released slot held, so no handle to an object it held
+    /// matches the slot's next object.
+    fresh_generation: u32,
+    /// The decayed high-water mark of the slots: see [`PEAK_DECAY`].
+    peak: usize,
 }
 
 impl<T> Arena<T> {
@@ -693,19 +705,21 @@ impl<T> Arena<T> {
             slots: Vec::new(),
             free: Vec::new(),
             marks: Vec::new(),
+            fresh_generation: 0,
+            peak: 0,
         }
     }
 
     /// The live slot `slot` names. Panics if another heap made `slot` or its
     /// object has been swept.
     fn live(&self, slot: SlotRef) -> &Live<T> {
-        self.slots[self.owned_index(slot)].live(slot.generation)
+        at(&self.slots, self.owned_index(slot)).live(slot.generation)
     }
 
     /// The live slot `slot` names, to change. Panics as `live` does.
     fn live_mut(&mut self, slot: SlotRef) -> &mut Live<T> {
         let index = self.owned_index(slot);
-        self.slots[index].live_mut(slot.generation)
+        at_mut(&mut self.slots, index).live_mut(slot.generation)
     }
 
     /// The object `slot` names. Panics as `live` does.
@@ -733,13 +747,38 @@ impl<T> Arena<T> {
     /// marked. Panics as `live` does.
     fn mark(&mut self, slot: SlotRef) -> Option<&T> {
         let index = self.owned_index(slot);
-        let live = self.slots[index].live(slot.generation);
+        let live = at(&self.slots, index).live(slot.generation);
         (!mem::replace(&mut self.marks[index], true)).then_some(&live.object)
     }
 }
 
 fn swept() -> ! {
     panic!("access through a handle to a swept slot")
+}
+
+/// Slot `index` of `slots`. An index past the end names a slot a collection
+/// released, so it panics as a swept slot does.
+fn at<S>(slots: &[S], index: usize) -> &S {
+    slots.get(index).unwrap_or_else(|| swept())
+}
+
+/// As [`at`], to change.
+fn at_mut<S>(slots: &mut [S], index: usize) -> &mut S {
+    slots.get_mut(index).unwrap_or_else(|| swept())
+}
+
+/// The high-water mark of a collection that found `reached` slots, after
+/// one whose mark was `peak`.
+pub(crate) fn decayed_peak(peak: usize, reached: usize) -> usize {
+    reached.max(peak - peak / PEAK_DECAY)
+}
+
+/// Gives back the storage of `units` beyond `needed` units, once it holds
+/// more than [`SPARE_RATIO`] times that.
+pub(crate) fn give_back_spare<T>(units: &mut Vec<T>, needed: usize) {
+    if units.capacity() > SPARE_RATIO.saturating_mul(needed) {
+        units.shrink_to(needed);
+    }
 }
 
 impl<T> Slot<T> {
@@ -816,10 +855,10 @@ impl<T: Object> Arena<T> {
             self.live(source);
             return self.change(target, live_bytes, |object| change(object, None));
         }
-        let [to, from] = self
-            .slots
-            .get_disjoint_mut([target_index, source_index])
-            .expect("two owned indices that differ name two slots");
+        // Two indices that differ fail only past the end, at a released slot.
+        let Ok([to, from]) = self.slots.get_disjoint_mut([target_index, source_index]) else {
+            swept()
+        };
         let from = &from.live(source.generation).object;
         accounted(
             &mut to.live_mut(target.generation).object,
@@ -858,12 +897,13 @@ impl<T: Object> Arena<T> {
             None => {
                 let index =
                     u32::try_from(self.slots.len()).expect("an arena's slot indices fit a u32");
+                let generation = self.fresh_generation;
                 self.slots.push(Slot::Occupied(Live {
-                    generation: 0,
+                    generation,
                     immutable: false,
                     object,
                 }));
-                (index, 0)
+                (index, generation)
             }
         };
         SlotRef {
@@ -880,11 +920,17 @@ trait Sweep {
     fn clear_marks(&mut self);
 
     /// Frees every occupied slot left unmarked, taking its bytes off
-    /// `live_bytes`.
+    /// `live_bytes`. The free list takes every free slot but those after the
+    /// last live one, which [`Sweep::release`] releases.
     fn sweep(&mut self, live_bytes: &mut usize);
 
     /// The bytes of the slots, free ones included, which a sweep visits.
     fn slot_bytes(&self) -> usize;
+
+    /// Releases the free slots after the last live one, and gives back the
+    /// storage beyond the most of the decayed high-water mark of the slots
+    /// and what those left and `headroom` more bytes of them need.
+    fn release(&mut self, headroom: usize);
 }
 
 impl<T: Object> Sweep for Arena<T> {
@@ -894,15 +940,25 @@ impl<T: Object> Sweep for Arena<T> {
     }
 
     fn sweep(&mut self, live_bytes: &mut usize) {
-        for ((index, slot), &marked) in (0u32..).zip(&mut self.slots).zip(&self.marks) {
-            if marked {
-                continue;
+        let count = u32::try_from(self.slots.len()).expect("an arena's slot indices fit a u32");
+        // Whether a live slot is past the one the walk is at.
+        let mut below_live = false;
+        self.free.clear();
+        for ((index, slot), &marked) in (0..count).zip(&mut self.slots).zip(&self.marks).rev() {
+            match slot {
+                Slot::Occupied(_) if marked => {
+                    below_live = true;
+                    continue;
+                }
+                Slot::Occupied(live) => {
+                    *live_bytes -= live.object.bytes();
+                    *slot = Slot::Free {
+                        generation: live.generation,
+                    };
+                }
+                Slot::Free { .. } => {}
             }
-            if let Slot::Occupied(live) = slot {
-                *live_bytes -= live.object.bytes();
-                *slot = Slot::Free {
-                    generation: live.generation,
-                };
+            if below_live {
                 self.free.push(index);
             }
         }
@@ -910,6 +966,22 @@ impl<T: Object> Sweep for Arena<T> {
 
     fn slot_bytes(&self) -> usize {
         self.slots.len() * mem::size_of::<Slot<T>>()
+    }
+
+    fn release(&mut self, headroom: usize) {
+        let reached = self.slots.len();
+        while let Some(&Slot::Free { generation }) = self.slots.last() {
+            self.fresh_generation = self.fresh_generation.max(generation.wrapping_add(1));
+            self.slots.pop();
+        }
+        self.marks.truncate(self.slots.len());
+        self.peak = decayed_peak(self.peak, reached);
+        let needed = self
+            .peak
+            .max(self.slots.len() + headroom.div_ceil(mem::size_of::<Slot<T>>()));
+        give_back_spare(&mut self.slots, needed);
+        give_back_spare(&mut self.free, needed);
+        give_back_spare(&mut self.marks, needed);
     }
 }
 
@@ -923,10 +995,26 @@ impl<T: Object> Sweep for Arena<T> {
 const COLLECTION_FLOOR: usize = 4 << 20;
 
 /// One over the share of the slot bytes a collection swept, free slots
-/// included, that the heap allocates before the next one. Arenas never
-/// shrink, so after a spike the sweep visits many more slots than the live
-/// objects hold, and this bounds its cost per byte allocated.
+/// included, that the heap allocates before the next one. A collection
+/// releases only the free slots after an arena's last live one, so a sweep
+/// may visit many more slots than the live objects hold, and this bounds
+/// its cost per byte allocated.
 const SWEEP_SHARE: usize = 8;
+
+/// How many times what an arena or the location table may need their
+/// storage may hold before a collection gives the spare back. Each needs
+/// room for its high-water mark, and for the slots it keeps and those the
+/// allocation up to the next collection could add.
+const SPARE_RATIO: usize = 2;
+
+/// One over the share of its high-water mark an arena or the location
+/// table forgets at each collection that finds fewer slots. The mark is the
+/// most slots any collection found, decayed since, so storage goes back
+/// only after several collections have not needed it: a heap whose size
+/// swings between collections keeps what its swings reach and reallocates
+/// nothing, and the storage a spike took goes back once the mark has
+/// decayed below half of it.
+const PEAK_DECAY: usize = 8;
 
 /// The arenas, the root table and the collector.
 pub struct Heap {
@@ -1795,10 +1883,14 @@ impl Heap {
         }
         self.locations.sweep();
         self.live_bytes = live_bytes;
-        self.threshold = live_bytes
-            + live_bytes
-                .max(COLLECTION_FLOOR)
-                .max(slot_bytes / SWEEP_SHARE);
+        let headroom = live_bytes
+            .max(COLLECTION_FLOOR)
+            .max(slot_bytes / SWEEP_SHARE);
+        self.threshold = live_bytes + headroom;
+        for arena in self.arenas() {
+            arena.release(headroom);
+        }
+        self.locations.release(headroom);
         #[cfg(test)]
         {
             self.units_marked = seen.len();

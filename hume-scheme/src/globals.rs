@@ -4,6 +4,7 @@
 
 use std::mem;
 
+use crate::heap::{decayed_peak, give_back_spare};
 use crate::symbol::Symbol;
 use crate::value::Value;
 
@@ -22,6 +23,8 @@ pub(crate) struct Locations {
     values: Vec<Option<Value>>,
     /// `None` for a free slot.
     names: Vec<Option<Symbol>>,
+    /// The free slots' indices, highest first, so minting takes the lowest
+    /// and the slots at the end stay free to be released.
     free: Vec<u32>,
     /// The slots below this hold the standard environment's variables,
     /// which nothing assigns once [`Locations::close_standard`] ran.
@@ -29,6 +32,8 @@ pub(crate) struct Locations {
     /// One entry per slot during a collection: whether a reached
     /// environment or unit names it.
     marks: Vec<bool>,
+    /// The decayed high-water mark of the slots, as an arena keeps one.
+    peak: usize,
     /// How many times the last collection marked a location, whether it
     /// was marked already or not.
     #[cfg(test)]
@@ -99,9 +104,12 @@ impl Locations {
         self.names.len()
     }
 
+    /// The bytes one slot takes.
+    const SLOT_BYTES: usize = mem::size_of::<Option<Value>>() + mem::size_of::<Option<Symbol>>();
+
     /// The bytes of the slots, free ones included, which a sweep visits.
     pub(crate) fn slot_bytes(&self) -> usize {
-        self.names.len() * (mem::size_of::<Option<Value>>() + mem::size_of::<Option<Symbol>>())
+        self.names.len() * Self::SLOT_BYTES
     }
 
     /// Unmarks every slot, before marking starts.
@@ -123,14 +131,45 @@ impl Locations {
         self.values[index]
     }
 
-    /// Frees every live slot left unmarked, dropping its value.
+    /// Frees every live slot left unmarked, dropping its value. The free
+    /// list takes every free slot but those after the last live one, which
+    /// [`Locations::release`] releases.
     pub(crate) fn sweep(&mut self) {
-        for ((index, name), &marked) in (0u32..).zip(&mut self.names).zip(&self.marks) {
-            if !marked && name.take().is_some() {
+        let count = u32::try_from(self.names.len()).expect("there are at most u32::MAX globals");
+        // Whether a live slot is past the one the walk is at.
+        let mut below_live = false;
+        self.free.clear();
+        for (index, name) in (0..count).zip(&mut self.names).rev() {
+            if self.marks[index as usize] {
+                below_live = true;
+                continue;
+            }
+            if name.take().is_some() {
                 self.values[index as usize] = None;
+            }
+            if below_live {
                 self.free.push(index);
             }
         }
+    }
+
+    /// Releases the free slots after the last live one, and gives back the
+    /// storage beyond the most of the decayed high-water mark of the slots
+    /// and what those left and `headroom` more bytes of them need.
+    pub(crate) fn release(&mut self, headroom: usize) {
+        let reached = self.names.len();
+        while self.names.last().is_some_and(Option::is_none) {
+            self.names.pop();
+        }
+        let kept = self.names.len();
+        self.values.truncate(kept);
+        self.marks.truncate(kept);
+        self.peak = decayed_peak(self.peak, reached);
+        let needed = self.peak.max(kept + headroom.div_ceil(Self::SLOT_BYTES));
+        give_back_spare(&mut self.names, needed);
+        give_back_spare(&mut self.values, needed);
+        give_back_spare(&mut self.free, needed);
+        give_back_spare(&mut self.marks, needed);
     }
 
     /// How many locations are live.

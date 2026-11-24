@@ -51,7 +51,8 @@ swept when that is larger. The roots are the VM's value stack and frames,
 and the values an embedder or the interpreter roots, the interpreter's
 environments among them. A global variable's location lives while a reachable
 environment or the compiled code of a reachable procedure names it, and its slot
-is reused once neither does.
+is reused once neither does. Objects never move, and the free slots at the end of
+an arena are given back once collections have not needed them for a while.
 
 Collection runs only at VM safe points, never inside a native procedure, and a
 native procedure never re-enters the VM. A native can therefore hold `Value`s in

@@ -54,6 +54,11 @@ number in the handle catches the other mistake, a handle from one heap used on
 another. A handle has no order, and its debug form prints `..` instead of its
 number, so nothing can depend on the number.
 
+A slot the collector has given back, as the next section tells, takes the
+generations with it. So each arena remembers the highest generation a released
+slot held, and a slot that grows back at the end starts above it. No handle to
+an object a released slot held can match the slot's next object.
+
 Each slot keeps its generation beside its object: a free slot remembers the
 count of the object it last held, and an occupied slot stores the count with
 the object. That layout was measured against a vector of slots with a separate
@@ -77,6 +82,40 @@ constant Rust stack, where a recursive marker would overflow. Two details keep
 the worklist small. Immediate values never enter it, and a pair's car is traced
 before its cdr. Walking a list's spine then pops one pair and pushes at most
 the next one, so the worklist stays the same size however long the list is.
+
+## Giving memory back
+
+A program that builds a list of ten million pairs and drops it leaves ten
+million free slots behind. The collector moves nothing, so it cannot close the
+holes between live objects. It can only shorten an arena from its end. Two
+rules make the end free:
+
+- Allocation takes the lowest free slot. Objects that outlive a spike fill the
+  slots at the start of the arena, and the spike's slots end up at its end.
+- After each sweep, the free slots after an arena's last live one are
+  released, so the next sweep does not visit them.
+
+The storage behind released slots goes back to the allocator only after
+several collections have not needed it. Each arena keeps a high-water mark: the
+most slots any collection found, shrinking by an eighth at each collection that
+finds fewer. Storage beyond twice the larger of that mark and what the
+allocation before the next collection could add is given back. Giving it back
+at the first collection that needs less was measured first. A program whose
+live data rises and falls between collections then shrinks an arena and grows
+it straight back, and the copies cost more resident memory than the storage
+saved: a loop that builds and drops a million-element list ended 24 MB to 61 MB
+above the arena that never shrank. With the decayed mark, that loop ends 11 MB
+below it.
+
+An object allocated after a spike is dropped but before the next collection
+still lands above the dead spike, and keeps its slots until it dies. The
+memory comes back once the program's later allocations have filled the low
+slots and that object has gone: after a 10-million-pair spike, the loop above
+ran at 595 MB without these rules and settled at 192 MB with them, four rounds
+of the loop later. Timing was measured with alternating rounds in a release
+build: building and walking lists, a countdown loop, a recursive Fibonacci and
+a boxed counter all stayed within the run-to-run spread, between 2% faster and
+1% slower.
 
 ## Roots
 
@@ -107,12 +146,13 @@ often and each pause covers more, and the heap peaks near twice its live size.
 The floor stops a small heap from collecting after every burst of allocation, as
 happens while the interpreter starts up.
 
-An arena never shrinks, and a sweep visits every slot, free or not. After a
-program builds a large structure and drops it, the arenas keep its slots, and a
-threshold set from the live bytes alone would sweep all of them after every few
-megabytes of allocation. So the gap between two collections is also at least an
-eighth of the bytes of the slots the last one swept. Sweeping then costs a
-bounded amount per byte the program allocates.
+A sweep visits every slot, free or not, and an arena gives back only the free
+slots at its end, as the section on giving memory back tells. After a program
+builds a large structure and drops it, an object that outlives it can keep its
+slots in the arena, and a threshold set from the live bytes alone would sweep
+all of them after every few megabytes of allocation. So the gap between two
+collections is also at least an eighth of the bytes of the slots the last one
+swept. Sweeping then costs a bounded amount per byte the program allocates.
 
 ## Safe points
 

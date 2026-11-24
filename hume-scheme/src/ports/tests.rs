@@ -111,8 +111,9 @@ fn port_text_counts_in_live_bytes() {
 
     heap.collect(iter::empty());
     assert_eq!(heap.live_bytes(), 0);
+    // The port's slot was the arena's last, so the collection released it.
     let swept = heap.census().since(&before);
-    assert_eq!((swept.ports.live, swept.ports.slots), (0, 1));
+    assert_eq!((swept.ports.live, swept.ports.slots), (0, 0));
 }
 
 #[test]

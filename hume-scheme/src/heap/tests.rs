@@ -153,6 +153,9 @@ fn swept_pair_slots_are_reused_before_the_arena_grows() {
     for n in 0..N {
         heap.alloc_pair(Value::Fixnum(n), Value::EmptyList);
     }
+    // The pair above them keeps their slots in the arena.
+    let top = heap.alloc_pair(Value::Fixnum(N), Value::EmptyList);
+    let _top = heap.root(Value::Pair(top));
     heap.collect([]);
     let slots = heap.census().pairs.slots;
 
@@ -171,6 +174,9 @@ fn swept_vector_slots_are_reused_before_the_arena_grows() {
     for n in 0..N {
         fixnum_vector(&mut heap, &[n]);
     }
+    // The vector above them keeps their slots in the arena.
+    let top = fixnum_vector(&mut heap, &[N]);
+    let _top = heap.root(Value::Vector(top));
     heap.collect([]);
     let slots = heap.census().vectors.slots;
 
@@ -190,6 +196,13 @@ fn repeated_collections_free_each_slot_once() {
         heap.alloc_pair(Value::Fixnum(n), Value::Fixnum(n));
         fixnum_vector(&mut heap, &[n]);
     }
+    // The objects above them keep their slots in the arenas.
+    let top_pair = heap.alloc_pair(Value::Fixnum(N), Value::Fixnum(N));
+    let top_vector = fixnum_vector(&mut heap, &[N]);
+    let _tops = [
+        heap.root(Value::Pair(top_pair)),
+        heap.root(Value::Vector(top_vector)),
+    ];
     heap.collect([]);
     heap.census();
     heap.collect([]);
@@ -1132,11 +1145,14 @@ fn needs_collection_follows_the_floor_then_the_live_size() {
 fn a_collection_waits_in_proportion_to_the_slots_it_sweeps() {
     const SPIKE: usize = 2_000_000;
     let mut heap = Heap::default();
-    for _ in 0..SPIKE {
+    for _ in 1..SPIKE {
         heap.alloc_pair(Value::Fixnum(0), Value::EmptyList);
     }
+    // The last pair keeps every slot below it in the arena.
+    let top = heap.alloc_pair(Value::Fixnum(0), Value::EmptyList);
+    let _top = heap.root(Value::Pair(top));
     heap.collect([]);
-    assert_eq!(heap.live_bytes, 0);
+    assert_eq!(heap.live_bytes, Heap::PAIR_BYTES);
     let swept_bytes = SPIKE * Heap::PAIR_BYTES;
     assert!(swept_bytes / 8 > COLLECTION_FLOOR);
 
@@ -1149,6 +1165,81 @@ fn a_collection_waits_in_proportion_to_the_slots_it_sweeps() {
         allocated >= swept_bytes / 8,
         "{allocated} bytes allocated before a sweep of {swept_bytes}"
     );
+}
+
+#[test]
+fn a_spike_released_by_a_collection_leaves_its_tail_free() {
+    const SPIKE: usize = 1_000_000;
+    const KEPT: usize = 10;
+    const COLLECTIONS: usize = 20;
+    let mut heap = Heap::default();
+    for _ in 1..SPIKE {
+        heap.alloc_pair(Value::Fixnum(0), Value::EmptyList);
+    }
+    let top = heap.alloc_pair(Value::Fixnum(0), Value::EmptyList);
+    let top = heap.root(Value::Pair(top));
+    heap.collect([]);
+    // Allocated once the spike is swept, these take its lowest slots.
+    let kept: Vec<Rooted> = (0..KEPT)
+        .map(|_| {
+            let pair = heap.alloc_pair(Value::Fixnum(1), Value::EmptyList);
+            heap.root(Value::Pair(pair))
+        })
+        .collect();
+    drop(top);
+    heap.collect([]);
+    assert_eq!(heap.census().pairs.slots, KEPT);
+    // The storage goes back once collections that find few slots have
+    // decayed the arena's high-water mark.
+    let given_back = (0..COLLECTIONS).any(|_| {
+        heap.collect([]);
+        heap.pairs.slots.capacity() < SPIKE / 4
+    });
+    assert!(given_back, "{} slots kept", heap.pairs.slots.capacity());
+    drop(kept);
+}
+
+/// A collection keeps the storage an arena may need before the next one, so
+/// a heap whose size swings between collections does not regrow it.
+#[test]
+fn an_arena_keeps_the_storage_the_next_collection_allows() {
+    const SPIKE: usize = 1_000_000;
+    let mut heap = Heap::default();
+    let first = heap.alloc_pair(Value::Fixnum(0), Value::EmptyList);
+    let _first = heap.root(Value::Pair(first));
+    for _ in 1..SPIKE {
+        heap.alloc_pair(Value::Fixnum(0), Value::EmptyList);
+    }
+    heap.collect([]);
+    let capacity = heap.pairs.slots.capacity();
+    while !heap.needs_collection() {
+        heap.alloc_pair(Value::Fixnum(0), Value::EmptyList);
+    }
+    assert_eq!(heap.pairs.slots.capacity(), capacity);
+}
+
+/// A released slot that regrows starts above every generation it held, so
+/// a handle to any object it held still panics.
+#[test]
+#[should_panic(expected = "swept slot")]
+fn a_released_slot_regrows_above_every_generation_it_held() {
+    let mut heap = Heap::default();
+    let first = swept_pair(&mut heap);
+    swept_pair(&mut heap);
+    let fresh = heap.alloc_pair(Value::Fixnum(3), Value::Fixnum(4));
+    assert_ne!(first, fresh);
+    let _ = heap.car(first);
+}
+
+#[test]
+fn trailing_free_locations_are_released() {
+    let (mut heap, mut symbols) = (Heap::default(), SymbolTable::default());
+    let before = heap.locations().slots();
+    for n in 0..100 {
+        heap.locations_mut().mint(symbols.intern(&format!("x{n}")));
+    }
+    heap.collect([]);
+    assert_eq!(heap.locations().slots(), before);
 }
 
 #[test]
@@ -1452,6 +1543,10 @@ fn a_freed_location_slot_is_minted_again_unbound() {
     let (mut heap, mut symbols) = (Heap::default(), SymbolTable::default());
     let freed = heap.locations_mut().mint(symbols.intern("x"));
     heap.locations_mut().assign(freed, Value::Fixnum(1));
+    // An environment that names a location above it keeps its slot in the
+    // table.
+    let (environment, _) = environment_with_a_pair(&mut heap, symbols.intern("top"));
+    let _environment = heap.root(Value::Environment(environment));
     heap.collect([]);
     let slots = heap.locations().slots();
     let minted = heap.locations_mut().mint(symbols.intern("y"));
