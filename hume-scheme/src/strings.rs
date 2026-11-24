@@ -125,17 +125,22 @@ fn map_text(heap: &mut Heap, argument: Value, map: fn(&str) -> String) -> Result
 /// `string-copy` and `substring`, which are one procedure.
 fn copy(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
     let (handle, range) = range_of::<StringHandle>(heap, arguments[0], &arguments[1..])?;
-    let text = Text::concat(&[heap.string(handle).slice(range)])
+    let text = Text::concat(iter::once(heap.string(handle).slice(range)))
         .map_err(|OutOfMemory| Error::out_of_memory(None))?;
     Ok(Value::String(heap.alloc_text(text)))
 }
 
 fn append(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
-    let texts = arguments
-        .iter()
-        .map(|&argument| Ok(heap.string(string(argument)?)))
-        .collect::<Result<Vec<StringText<'_>>, Error>>()?;
-    let text = Text::concat(&texts).map_err(|OutOfMemory| Error::out_of_memory(None))?;
+    for &argument in arguments {
+        string(argument)?;
+    }
+    let texts = arguments.iter().map(|&argument| {
+        let Value::String(handle) = argument else {
+            unreachable!("every value was narrowed to a string");
+        };
+        heap.string(handle)
+    });
+    let text = Text::concat(texts).map_err(|OutOfMemory| Error::out_of_memory(None))?;
     Ok(Value::String(heap.alloc_text(text)))
 }
 

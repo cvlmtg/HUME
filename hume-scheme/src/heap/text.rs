@@ -126,20 +126,22 @@ impl Text {
     /// them, in storage of that exact size, or `OutOfMemory` when their count
     /// passes `usize` or that storage cannot be had. A part stored as ASCII
     /// needs no scan for its width.
-    pub(crate) fn concat(parts: &[StringText<'_>]) -> Result<Self, OutOfMemory> {
+    pub(crate) fn concat<'a>(
+        parts: impl Iterator<Item = StringText<'a>> + Clone,
+    ) -> Result<Self, OutOfMemory> {
         let count = parts
-            .iter()
+            .clone()
             .try_fold(0usize, |count, part| count.checked_add(part.char_count()))
             .ok_or(OutOfMemory)?;
         let width = parts
-            .iter()
+            .clone()
             .map(|part| match part.0 {
                 Units::Ascii(_) => Width::Ascii,
                 Units::Bmp(_) | Units::Wide(_) => Width::holding(part.chars()),
             })
             .max()
             .unwrap_or(Width::Ascii);
-        let chars = parts.iter().flat_map(|part| part.chars());
+        let chars = parts.clone().flat_map(StringText::chars);
         Ok(match width {
             Width::Ascii => {
                 let mut text = reserved_ascii(count)?;

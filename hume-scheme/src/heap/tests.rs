@@ -1396,18 +1396,20 @@ fn text_concatenation_takes_the_narrowest_width_of_its_characters() {
         handles.iter().map(|&handle| heap.string(handle)).collect()
     };
 
-    let narrow = Text::concat(&parts(&[ascii, bmp_held_ascii])).expect("three characters fit");
+    let narrow =
+        Text::concat(parts(&[ascii, bmp_held_ascii]).into_iter()).expect("three characters fit");
     assert!(matches!(narrow, Text::Ascii(_)));
     assert_eq!(narrow.view().to_str(), "abc");
     assert_eq!(narrow.capacity_bytes(), 3);
 
-    let widest = Text::concat(&parts(&[bmp_held_ascii, wide, ascii])).expect("four characters fit");
+    let widest = Text::concat(parts(&[bmp_held_ascii, wide, ascii]).into_iter())
+        .expect("four characters fit");
     assert!(matches!(widest, Text::Wide(_)));
     assert_eq!(widest.view().to_str(), "c𝔸ab");
     assert_eq!(widest.capacity_bytes(), 4 * 4);
 
     assert_eq!(
-        Text::concat(&[])
+        Text::concat(iter::empty())
             .expect("no characters fit")
             .view()
             .to_str(),

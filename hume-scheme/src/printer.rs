@@ -59,6 +59,7 @@ use std::fmt::{self, Write as _};
 use rustc_hash::FxHashMap;
 
 use crate::heap::{Heap, HeapRef};
+use crate::numbers::Digits;
 use crate::reader::{Atom, CHARACTER_NAMES, MNEMONIC_ESCAPES, classify_atom};
 use crate::symbol::{Symbol, SymbolTable};
 use crate::value::Value;
@@ -195,7 +196,7 @@ fn append(out: &mut String, args: fmt::Arguments<'_>) {
 
 fn leaf_text(heap: &Heap, symbols: &SymbolTable, leaf: Leaf, style: Style, out: &mut String) {
     match leaf {
-        Leaf::Fixnum(n) => append(out, format_args!("{n}")),
+        Leaf::Fixnum(n) => out.push_str(Digits::of(n, 10).as_str()),
         Leaf::Flonum(x) => flonum::flonum(x, out),
         Leaf::Char(c) => match style {
             Style::Raw => out.push(c),
