@@ -715,3 +715,91 @@ fn a_guard_body_and_its_object_survive_collection() {
     );
     assert!(interpreter.heap.collections > collections + 2);
 }
+
+#[test]
+fn a_handler_that_raises_reaches_the_enclosing_handler() {
+    let mut interpreter = Interpreter::new();
+    let cases = [
+        (
+            "(guard (e (#t (list 'outer e))) \
+               (with-exception-handler \
+                 (lambda (e) (raise (list 'wrapped e))) \
+                 (lambda () (raise 'x))))",
+            "(outer (wrapped x))",
+        ),
+        (
+            "(guard (e ((error-object? e) \
+                        (list (error-object-message e) (error-object-irritants e)))) \
+               (with-exception-handler \
+                 (lambda (e) (error \"wrapped\" e)) \
+                 (lambda () (raise 'x))))",
+            "(\"wrapped\" (x))",
+        ),
+        (
+            "(guard (e ((error-object? e) (error-object-message e))) \
+               (with-exception-handler (lambda (e) (raise e)) (lambda () (car 1))))",
+            "\"not a pair\"",
+        ),
+        (
+            "(call/cc (lambda (k) \
+               (with-exception-handler \
+                 (lambda (e) (k (list 'outer e))) \
+                 (lambda () \
+                   (with-exception-handler \
+                     (lambda (e) (raise (list 'inner e))) \
+                     (lambda () (raise 'x)))))))",
+            "(outer (inner x))",
+        ),
+        (
+            "(guard (e (#t (list 'outer e))) (guard (e (#t (raise e))) (raise 'x)))",
+            "(outer x)",
+        ),
+        (
+            "(guard (e (#t (list 'c e))) \
+               (guard (e (#t (raise (list 'b e)))) \
+                 (guard (e (#t (raise (list 'a e)))) (raise 'x))))",
+            "(c (b (a x)))",
+        ),
+    ];
+    for case in cases {
+        assert_values(&mut interpreter, &[case, case]);
+    }
+    assert_values(&mut interpreter, &[("(+ 1 2)", "3")]);
+}
+
+#[test]
+fn error_objects_keep_their_message_and_irritants_verbatim() {
+    let mut interpreter = Interpreter::new();
+    eval(
+        &mut interpreter,
+        r#"(define (catch thunk) (guard (e (#t e)) (thunk)))
+           (define (rewrap e) (catch (lambda () (error (error-object-message e)))))"#,
+    );
+    assert_values(
+        &mut interpreter,
+        &[
+            (
+                r#"(let ((m (error-object-message (catch (lambda () (error "a\"b\\c"))))))
+                     (list (string=? m "a\"b\\c") (string-length m) (string-ref m 0)))"#,
+                r"(#t 5 #\a)",
+            ),
+            (
+                r#"(let ((irritants (error-object-irritants
+                                     (catch (lambda () (error "m" "q\"x" 'sym))))))
+                     (list (string? (car irritants)) (string=? (car irritants) "q\"x")
+                           (cadr irritants)))"#,
+                "(#t #t sym)",
+            ),
+            (
+                r#"(let* ((s (string #\a)) (e (catch (lambda () (error "m" s)))))
+                     (eq? s (car (error-object-irritants e))))"#,
+                "#t",
+            ),
+            (
+                r#"(let ((e (catch (lambda () (error "a\"b\\c")))))
+                     (string=? (error-object-message (rewrap (rewrap e))) "a\"b\\c"))"#,
+                "#t",
+            ),
+        ],
+    );
+}

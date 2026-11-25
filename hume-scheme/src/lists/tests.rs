@@ -244,6 +244,31 @@ fn lists_follow_section_6_4() {
 }
 
 #[test]
+fn append_returns_its_last_argument_after_empty_lists() {
+    let mut interpreter = Interpreter::new();
+    let l = eval(&mut interpreter, "(define l (list 1 2)) l");
+    let appended = eval(&mut interpreter, "(append '() '() l)");
+    assert_eq!(as_pair(appended), as_pair(l));
+    assert_values(
+        &mut interpreter,
+        &[
+            (
+                "(let ((items (let loop ((i 2000) (acc '())) \
+                                (if (= i 0) acc (loop (- i 1) (cons i acc)))))) \
+                   (equal? (apply append (map list items)) items))",
+                "#t",
+            ),
+            (
+                "(let ((lists (let loop ((i 0) (acc (list l))) \
+                                (if (= i 2000) acc (loop (+ i 1) (cons (list i) acc)))))) \
+                   (eq? (list-tail (apply append lists) 2000) l))",
+                "#t",
+            ),
+        ],
+    );
+}
+
+#[test]
 fn append_shares_its_last_argument() {
     let mut interpreter = Interpreter::new();
     let t = eval(&mut interpreter, "(define t (list 3)) t");

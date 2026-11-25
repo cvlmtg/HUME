@@ -480,3 +480,76 @@ fn values_a_frame_keeps_between_rounds_survive_collection() {
     );
     assert!(interpreter.heap.collections > collections + 1);
 }
+
+/// `depth` nested `dynamic-wind`s around `body`, the one at level `n`
+/// recording `bn` on entry and `an` on exit.
+fn recorded_winds(depth: usize, body: &str) -> String {
+    (1..=depth).rev().fold(body.to_owned(), |inner, level| {
+        format!(
+            "(dynamic-wind (lambda () (record 'b{level})) (lambda () {inner}) \
+             (lambda () (record 'a{level})))"
+        )
+    })
+}
+
+#[test]
+fn nested_winds_are_left_innermost_first_for_an_outer_handler() {
+    let mut interpreter = Interpreter::new();
+    eval(
+        &mut interpreter,
+        "(define log '()) (define (record x) (set! log (cons x log)))",
+    );
+    for (depth, by_guard, by_handler) in [
+        (2, "(b1 b2 a2 a1 clause)", "(b1 b2 handler a2 a1)"),
+        (
+            3,
+            "(b1 b2 b3 a3 a2 a1 clause)",
+            "(b1 b2 b3 handler a3 a2 a1)",
+        ),
+    ] {
+        let winds = recorded_winds(depth, "(error \"boom\")");
+        let guarded = format!(
+            "(begin (set! log '()) (guard (e (#t (record 'clause))) {winds}) (reverse log))"
+        );
+        let handled = format!(
+            "(begin \
+               (set! log '()) \
+               (call/cc (lambda (k) \
+                 (with-exception-handler \
+                   (lambda (e) (record 'handler) (k #f)) \
+                   (lambda () {winds})))) \
+               (reverse log))"
+        );
+        assert_values(
+            &mut interpreter,
+            &[(&guarded, by_guard), (&handled, by_handler)],
+        );
+    }
+}
+
+#[test]
+fn an_inactive_continuation_is_a_catchable_error() {
+    let mut interpreter = Interpreter::new();
+    eval(
+        &mut interpreter,
+        "(define saved #f) \
+         (define (call-saved) \
+           (guard (e ((error-object? e) \
+                      (list (error-object-message e) \
+                            (eq? saved (car (error-object-irritants e)))))) \
+             (saved 1)))",
+    );
+    assert_values(
+        &mut interpreter,
+        &[
+            ("(call/cc (lambda (k) (set! saved k) 'set))", "set"),
+            ("(call-saved)", "(\"inactive continuation\" #t)"),
+            (
+                "(guard (e (#t 'caught)) (call/cc (lambda (k) (set! saved k) (raise 'x))))",
+                "caught",
+            ),
+            ("(call-saved)", "(\"inactive continuation\" #t)"),
+            ("(+ 1 2)", "3"),
+        ],
+    );
+}

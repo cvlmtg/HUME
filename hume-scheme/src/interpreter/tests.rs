@@ -24,6 +24,7 @@ mod parameters;
 mod ports;
 mod promises;
 mod protocols;
+mod ranges;
 mod values;
 
 /// An interpreter whose native `fill` makes the next safe point collect.
@@ -457,6 +458,29 @@ fn a_reference_compiled_before_its_define_reads_the_defined_value() {
     let mut interpreter = Interpreter::new();
     let value = eval(&mut interpreter, "(define (f) h) (define h 7) (f)");
     assert_eq!(as_fixnum(value), 7);
+}
+
+#[test]
+fn an_earlier_procedure_sees_a_later_definition_of_a_global() {
+    let mut interpreter = Interpreter::new();
+    assert_values(
+        &mut interpreter,
+        &[
+            ("(define k 1) (define (f) k) (define k 2) (f)", "2"),
+            ("(define k 3) (f)", "3"),
+            ("(define (g) (if flag 'yes 'no)) (define flag #f) (g)", "no"),
+            (
+                "(define (h) ((lambda () later))) (define later 'defined) (h)",
+                "defined",
+            ),
+            (
+                "(define n 0) \
+                 (define (unused) (let ((ignored (set! n (+ n 1)))) 'body)) \
+                 (let* ((first (unused)) (second (unused))) (list first second n))",
+                "(body body 2)",
+            ),
+        ],
+    );
 }
 
 #[test]
