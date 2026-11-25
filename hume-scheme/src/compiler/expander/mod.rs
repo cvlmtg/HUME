@@ -48,9 +48,9 @@
 //!
 //! A body's leading definitions are variables of its scope, after the
 //! scope's parameters, bound before any of its inits or expressions is
-//! expanded. Code reads and assigns such a variable through
-//! checked instructions, since it can be reached before its definition has
-//! run. A body definition binds in the body's own scope, so a keyword only
+//! expanded. Code reads and assigns such a variable through checked
+//! instructions when code can reach it before its definition has run, which
+//! the definitions pass decides once the form is expanded. A body definition binds in the body's own scope, so a keyword only
 //! an enclosing form depends on may be defined there, but not one the
 //! body's own scan read to find its definitions. A body's syntax definition
 //! binds a macro in that scope for the forms after it, and the init of a
@@ -104,9 +104,11 @@
 //! without a cycle is expanded once per occurrence.
 
 mod core;
+mod definitions;
 mod derived;
 mod environment;
 mod include;
+mod loops;
 mod open_files;
 mod stx;
 mod syntax_rules;
@@ -138,7 +140,7 @@ use syntax_rules::Macro;
 use super::{Origin, index};
 
 /// A node of an [`Ast`], by its index.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct NodeId(u32);
 
 /// A lambda of an [`Ast`], by its index.
@@ -148,11 +150,6 @@ pub(crate) struct LambdaId(u32);
 impl LambdaId {
     /// The top-level form's.
     pub(crate) const TOP_LEVEL: Self = Self(0);
-
-    /// The index of the lambda's code in its unit.
-    pub(crate) fn code(self) -> u32 {
-        self.0
-    }
 }
 
 /// A binding of an [`Ast`], by its index.
@@ -170,6 +167,30 @@ pub(crate) struct Ast {
     /// The index of each binding among the captures of each lambda that
     /// captures it.
     captures: FxHashMap<(LambdaId, BindingId), u32>,
+    /// Each variable a body defines as a loop: a lambda that runs in the
+    /// frame of the one call that enters it, and whose calls in its own
+    /// body jump back to its start.
+    loops: FxHashMap<BindingId, Loop>,
+    /// The variable each loop's entry enters, by the entry's call.
+    entries: FxHashMap<NodeId, BindingId>,
+    /// The index of each lambda's code in its unit, `None` for a loop's.
+    codes: Vec<Option<u32>>,
+    /// The captures of a body definition's variable that the closure of an
+    /// earlier definition of the same body, or of its own, holds: the
+    /// closure is made before the variable has a value, and a
+    /// [`Instr::PatchCapture`](crate::code::Instr::PatchCapture) gives it the value
+    /// once the definition has run.
+    pending: FxHashSet<(LambdaId, BindingId)>,
+    /// For each definition of a variable with pending captures, each
+    /// variable whose closure holds one, with that closure's lambda.
+    patches: FxHashMap<NodeId, Vec<(BindingId, LambdaId)>>,
+}
+
+/// A loop: its lambda, and the call that enters it.
+#[derive(Clone, Copy)]
+struct Loop {
+    lambda: LambdaId,
+    entry: NodeId,
 }
 
 impl Ast {
@@ -193,6 +214,39 @@ impl Ast {
     /// The index of `binding` among the captures of `lambda`, if it is one.
     pub(crate) fn capture(&self, lambda: LambdaId, binding: BindingId) -> Option<u32> {
         self.captures.get(&(lambda, binding)).copied()
+    }
+
+    /// Every lambda that has a code, in the order of their codes.
+    pub(crate) fn coded(&self) -> impl Iterator<Item = LambdaId> + '_ {
+        self.lambdas()
+            .map(|(id, _)| id)
+            .filter(|&id| self.codes[id.0 as usize].is_some())
+    }
+
+    /// The index of the code of `lambda`, which is no loop's, in its unit.
+    pub(crate) fn code(&self, lambda: LambdaId) -> u32 {
+        self.codes[lambda.0 as usize].expect("a lambda that makes a closure has a code")
+    }
+
+    /// The lambda of the loop `binding` names, if it names one.
+    pub(crate) fn loop_lambda(&self, binding: BindingId) -> Option<LambdaId> {
+        self.loops.get(&binding).map(|found| found.lambda)
+    }
+
+    /// The variable of the loop the call `call` enters, if it enters one.
+    pub(crate) fn loop_entry(&self, call: NodeId) -> Option<BindingId> {
+        self.entries.get(&call).copied()
+    }
+
+    /// Whether the capture of `binding` by `lambda`'s closure is pending.
+    pub(crate) fn is_pending(&self, lambda: LambdaId, binding: BindingId) -> bool {
+        self.pending.contains(&(lambda, binding))
+    }
+
+    /// The closures whose pending captures the definition `definition`
+    /// fills: the variable that holds each, with its lambda.
+    pub(crate) fn patches(&self, definition: NodeId) -> &[(BindingId, LambdaId)] {
+        self.patches.get(&definition).map_or(&[], Vec::as_slice)
     }
 }
 
@@ -234,25 +288,31 @@ pub(crate) struct ClauseAst {
 pub(crate) struct Binding {
     pub(crate) lambda: LambdaId,
     pub(crate) name: Symbol,
-    /// Whether the body defines it, so that code can reach it before its
-    /// definition has run.
-    pub(crate) defined: bool,
     /// Whether a lambda inside its own reaches it.
     captured: bool,
-    /// Whether a `set!` or its definition assigns it.
-    assigned: bool,
+    /// Whether a `set!` assigns it.
+    set: bool,
+    /// Whether code reads and assigns it through checked instructions: a
+    /// body defines it, and code can reach it before its definition has
+    /// run.
+    checked: bool,
 }
 
 impl Binding {
     /// Whether the variable lives in a box that its frame and the closures
     /// that capture it share.
     pub(crate) fn boxed(&self) -> bool {
-        self.captured && self.assigned
+        self.captured && self.assigned()
     }
 
-    /// Whether a `set!` or its definition assigns it.
+    /// Whether code assigns it once it may have been read: a `set!`, or the
+    /// definition of a variable that is checked.
     pub(crate) fn assigned(&self) -> bool {
-        self.assigned
+        self.set || self.checked
+    }
+
+    pub(crate) fn checked(&self) -> bool {
+        self.checked
     }
 }
 
@@ -832,12 +892,20 @@ impl<'a> Expander<'a> {
         let body = self.pop();
         debug_assert!(self.results.is_empty(), "the form leaves one node");
         self.lambdas[LambdaId::TOP_LEVEL.0 as usize].clauses[0].body = vec![body];
-        Ok(Ast {
+        let mut ast = Ast {
             nodes: self.nodes,
             lambdas: self.lambdas,
             bindings: self.bindings,
             captures: self.captures,
-        })
+            loops: FxHashMap::default(),
+            entries: FxHashMap::default(),
+            codes: Vec::new(),
+            pending: FxHashSet::default(),
+            patches: FxHashMap::default(),
+        };
+        loops::find(&mut ast);
+        definitions::classify(&mut ast);
+        Ok(ast)
     }
 }
 
@@ -962,7 +1030,7 @@ impl Expander<'_> {
                 }
                 let target = self.variable(&name, denotation, site.span.as_ref())?;
                 if let VarRef::Local(binding) = target {
-                    self.bindings[binding.0 as usize].assigned = true;
+                    self.bindings[binding.0 as usize].set = true;
                 }
                 let shape = Shape::Set {
                     target,
@@ -1706,9 +1774,9 @@ impl Expander<'_> {
     }
 
     /// Binds `name` in the innermost scope to a new variable of its clause.
-    /// A `defined` variable
-    /// is a body's definition, which code can reach before it has run and
-    /// which the definition assigns.
+    /// A `defined` variable is a body's definition, which is checked unless
+    /// the form turns out to hold no code that can reach it before it has
+    /// run.
     fn bind_variable(&mut self, name: &Identifier, defined: bool) -> BindingId {
         let binding = BindingId(index(self.bindings.len()));
         let depth = self.scopes.len() - 1;
@@ -1716,9 +1784,9 @@ impl Expander<'_> {
         self.bindings.push(Binding {
             lambda: scope.lambda,
             name: name.plain(),
-            defined,
             captured: false,
-            assigned: defined,
+            set: false,
+            checked: defined,
         });
         scope.names.push(name.clone());
         self.shadows

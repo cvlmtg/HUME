@@ -6,8 +6,8 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use crate::code::{
-    Arity, BinaryOp, Exit, IndexedLoop, InlineOp, ListLoop, Loop, NumericOp, Protocol, Raise,
-    Relation, Sequence, UnaryOp,
+    Arity, BinaryOp, Direct, Exit, IndexedLoop, InlineOp, ListLoop, Loop, NumericOp, Protocol,
+    Raise, Relation, Sequence, UnaryOp,
 };
 use crate::error::Error;
 use crate::globals::GlobalSlot;
@@ -147,6 +147,25 @@ impl InlineOp {
             (Self::Unary(op), &[a]) => op.apply(heap, a),
             (Self::Binary(op), &[a, b]) => op.apply(heap, a, b),
             _ => unreachable!("the builtin's arity admits the op's operand count alone"),
+        }
+    }
+}
+
+impl Direct {
+    /// The value of the call of this code with `arguments`, or the error it
+    /// raises.
+    #[inline(always)]
+    pub(crate) fn call(
+        &self,
+        heap: &mut Heap,
+        symbols: &mut SymbolTable,
+        arguments: &[Value],
+    ) -> Result<Value, Error> {
+        match self {
+            Self::Builtin(function) => function(heap, symbols, arguments),
+            Self::Op(op) => op.call(heap, arguments),
+            Self::Cxr(path) => path.follow(heap, arguments[0]),
+            Self::Registered(function) => function(heap, symbols, arguments),
         }
     }
 }

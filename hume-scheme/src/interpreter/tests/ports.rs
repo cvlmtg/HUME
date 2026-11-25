@@ -568,12 +568,15 @@ fn a_port_evaluates_to_itself_and_is_eqv_to_itself_only() {
     );
 }
 
-/// How many native calls and parameter reads evaluating `source` makes.
+/// How many native calls, direct or not, and parameter reads evaluating
+/// `source` makes.
 fn cost(interpreter: &mut Interpreter, source: &str) -> (usize, usize) {
-    let (calls, steps) = (interpreter.vm.native_calls, interpreter.vm.parameter_steps);
+    let calls =
+        |interpreter: &Interpreter| interpreter.vm.native_calls + interpreter.vm.direct_calls;
+    let (before, steps) = (calls(interpreter), interpreter.vm.parameter_steps);
     eval(interpreter, source);
     (
-        interpreter.vm.native_calls - calls,
+        calls(interpreter) - before,
         interpreter.vm.parameter_steps - steps,
     )
 }

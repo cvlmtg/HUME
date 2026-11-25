@@ -77,10 +77,14 @@ value stack
         caller's frame
 ```
 
-A variable that is captured and assigned, or that a body defines, lives in a
-cell of the frame instead, beside the value stack: such a variable may need a
-box, or may be read before its definition has run, and a register holds only a
-plain value.
+A variable that is captured and assigned lives in a cell of the frame instead,
+beside the value stack, since it needs a box and a register holds only a plain
+value. So does a body's definition that code may read before the definition has
+run, which every read checks. Most definitions cannot be read early: only the
+earlier definitions' values are computed before them, so a definition that none
+of those mentions, or that follows only definitions of procedures and constants,
+is a plain register. A procedure defined before a variable it uses gets that
+variable's value once the variable's definition has run.
 
 A procedure that returns one value is the common case, and the VM does not look
 at where the value goes. A procedure that returns another count, through
@@ -119,7 +123,17 @@ frame, of whatever kind, so a loop of tail calls runs in one frame.
 
 The VM builds the callee's frame and checks its arguments before it drops the
 caller's registers. If the check fails, for instance on a wrong argument count,
-the error is raised from a frame that still has all its registers.
+the error is raised from a frame that still has all its registers. A procedure
+that tail-calls itself keeps its frame: the new arguments take the place of the
+old ones and its code starts again.
+
+Most loops need no call at all. The procedure a named `let` or a `do` makes is
+called once to start, then only from tail positions of its own body. The
+compiler sees that and gives it no closure: the first call puts the arguments in
+the registers of the frame it runs in, and every call in the body puts the new
+arguments there and jumps back to the start of the body. Each iteration's
+variables are still new, as the report requires: one a closure captures and
+code assigns gets a fresh box every time round.
 
 Any call that is not a tail call starts a new frame, and starting one raises
 `recursion limit exceeded` while the active frames have reached a configurable
@@ -175,8 +189,13 @@ dedicated instruction instead of an ordinary call. The instruction runs the
 operation on its operands directly, with a fast path for fixnum arithmetic, and
 evaluates no operator.
 
-Only calls with the common operand count run inline: two operands for `+`, `-`,
-`*`, `=`, `<`, `>`, `<=`, `>=`, `cons` and `eq?`, and one for `car`, `cdr`, `null?`,
-`pair?` and `not`. Any other count is an ordinary call. So is a call through any
-other location that holds one of these primitives, such as `add` after
-`(define add +)`, and a call through a name shadowed by a local binding.
+Only calls with the common operand count get an instruction of their own: two
+operands for `+`, `-`, `*`, `=`, `<`, `>`, `<=`, `>=`, `cons` and `eq?`, and one for
+`car`, `cdr`, `null?`, `pair?` and `not`. A call of any other standard builtin that
+is a plain function, such as `vector-ref` or `cadr`, or of one of these with
+another operand count, such as `(+ a b c)`, is a direct call: the compiled code
+holds the function itself, so the call evaluates no operator, checks no arity
+while it runs and takes no frame. A builtin the VM carries out itself, such as
+`apply` or `call/cc`, is an ordinary call. So is a call through any other
+location that holds a builtin, such as `add` after `(define add +)`, and a call
+through a name shadowed by a local binding.

@@ -207,15 +207,15 @@ fn compiled_unit(source: &str) -> Rc<Unit> {
 #[test]
 fn captures_propagate_through_intermediate_lambdas() {
     let unit = compiled_unit("(lambda (a) (lambda () (lambda () a)))");
-    let captures: Vec<&[CaptureSource]> =
+    let captures: Vec<&[Option<CaptureSource>]> =
         unit.codes.iter().map(|code| &code.captures[..]).collect();
     assert_eq!(
         captures,
         [
             &[][..],
             &[],
-            &[CaptureSource::Local(Reg::new(0))],
-            &[CaptureSource::Capture(0)],
+            &[Some(CaptureSource::Local(Reg::new(0)))],
+            &[Some(CaptureSource::Capture(0))],
         ]
     );
 }
@@ -305,10 +305,11 @@ fn derived_forms_put_section_3_5_tails_in_tail_calls() {
             vec![vec![call, tail]],
         ),
         // `(((lambda () (define loop (lambda (i) (loop (b)))) loop)) (a))`:
-        // the loop is a procedure, called with the init.
+        // the loop runs in the frame of its entry, which calls `(a)`, and
+        // jumps back once its body has called `(b)`.
         (
             "(lambda () (let loop ((i (a))) (loop (b))))",
-            vec![vec![call, ("tail call", 1)], vec![call, ("tail call", 1)]],
+            vec![vec![call, call]],
         ),
         // `(if (a) (begin (b)) (begin (c)))`.
         (
@@ -320,23 +321,21 @@ fn derived_forms_put_section_3_5_tails_in_tail_calls() {
             "(lambda () (cond ((a) => f) (else (c))))",
             vec![vec![call, ("tail call", 1), tail]],
         ),
-        // `((lambda (x) (if (memv x '(1)) (begin (b)) (begin (c)))) (a))`.
+        // `((lambda (x) (if (memv x '(1)) (begin (b)) (begin (c)))) (a))`,
+        // where the standard `memv` runs without a call.
         (
             "(lambda () (case (a) ((1) (b)) (else (c))))",
-            vec![vec![call, ("call", 2), tail, tail]],
+            vec![vec![call, tail, tail]],
         ),
         // `((lambda (x) (if (memv x '(1)) (f x) (g x))) (a))`.
         (
             "(lambda () (case (a) ((1) => f) (else => g)))",
-            vec![vec![call, ("call", 2), ("tail call", 1), ("tail call", 1)]],
+            vec![vec![call, ("tail call", 1), ("tail call", 1)]],
         ),
         // `(let loop ((i (a))) (if (c) (begin (d)) (begin (loop (b)))))`.
         (
             "(lambda () (do ((i (a) (b))) ((c) (d))))",
-            vec![
-                vec![call, ("tail call", 1)],
-                vec![call, tail, call, ("tail call", 1)],
-            ],
+            vec![vec![call, call, tail, call]],
         ),
         // The scope that binds the keywords shares the frame too.
         (
@@ -350,6 +349,138 @@ fn derived_forms_put_section_3_5_tails_in_tail_calls() {
     ] {
         let unit = compiled_unit(source);
         assert_eq!(calls(&unit)[1..], expected, "{source}");
+    }
+}
+
+/// How many closures the codes of `unit` make.
+fn closures_made(unit: &Unit) -> usize {
+    unit.codes
+        .iter()
+        .flat_map(|code| &code.instructions)
+        .filter(|instr| matches!(instr, Instr::MakeClosure { .. }))
+        .count()
+}
+
+#[test]
+fn a_loop_makes_no_closure() {
+    // Each source with the closures its code makes, the top-level form's
+    // lambda among them.
+    for (source, closures) in [
+        (
+            "(lambda (n) (let loop ((i 0)) (if (= i n) i (loop (+ i 1)))))",
+            1,
+        ),
+        ("(lambda (n) (do ((i 0 (+ i 1))) ((= i n) i)))", 1),
+        (
+            "(lambda (n) (define (loop i) (if (= i n) i (loop (+ i 1)))) (loop 0))",
+            1,
+        ),
+        (
+            "(lambda (n) (let outer ((i 0)) (let inner ((j 0)) \
+               (cond ((= i n) i) ((= j n) (outer (+ i 1))) (else (inner (+ j 1)))))))",
+            1,
+        ),
+        (
+            "(lambda (n) (+ 1 (let loop ((i 0)) (if (= i n) i (loop (+ i 1))))))",
+            1,
+        ),
+        // The loop's variable is a value, a call's operand in no tail
+        // position, an operator inside another lambda, assigned, called
+        // twice from outside, called with another argument count, or
+        // called before its definition.
+        (
+            "(lambda (n) (let loop ((i 0)) (if (= i n) loop (loop (+ i 1)))))",
+            2,
+        ),
+        (
+            "(lambda (n) (let loop ((i 0)) (if (= i n) 0 (+ 1 (loop (+ i 1))))))",
+            2,
+        ),
+        (
+            "(lambda (n l) (let loop ((i 0)) (if (= i n) i (for-each (lambda (x) (loop x)) l))))",
+            3,
+        ),
+        ("(lambda (n) (let loop ((i 0)) (set! loop #f) i))", 2),
+        (
+            "(lambda (n) (define (loop i) (if (= i n) i (loop (+ i 1)))) (+ (loop 0) (loop 1)))",
+            2,
+        ),
+        (
+            "(lambda (n) (define (loop i) (if (= i n) i (loop (+ i 1) 2))) (loop 0))",
+            2,
+        ),
+        ("(lambda (n) (define x (loop 0)) (define (loop i) i) x)", 2),
+    ] {
+        assert_eq!(closures_made(&compiled_unit(source)), closures, "{source}");
+    }
+}
+
+#[test]
+fn a_definition_no_code_can_read_early_needs_no_check() {
+    // Each source with whether its codes read or assign a variable through
+    // a checked instruction, and how many boxes they make.
+    for (source, checked, boxes) in [
+        (
+            "(lambda (n) (define (down k) (if (= k 0) 'done (step k))) \
+               (define (step k) (down (- k 1))) (down n))",
+            false,
+            0,
+        ),
+        (
+            "(lambda (n) (define v (make-vector n 0)) (vector-fill! v 1) v)",
+            false,
+            0,
+        ),
+        (
+            "(lambda () (letrec ((ev? (lambda (k) (if (= k 0) #t (od? (- k 1))))) \
+                                 (od? (lambda (k) (if (= k 0) #f (ev? (- k 1)))))) \
+               (ev? 10)))",
+            false,
+            0,
+        ),
+        (
+            "(lambda () (define (inc!) (set! count (+ count 1)) count) (define count 0) \
+               (inc!) (inc!))",
+            false,
+            1,
+        ),
+        // `(h)` runs before `y` is defined: `h` is a loop, so `y` is a
+        // checked cell, and a box when `h` is a closure that holds it.
+        (
+            "(lambda () (define (h) y) (define z (h)) (define y 2) z)",
+            true,
+            0,
+        ),
+        (
+            "(lambda () (define (h) y) (define z (list (h) (h))) (define y 2) z)",
+            true,
+            1,
+        ),
+    ] {
+        let unit = compiled_unit(source);
+        let instructions: Vec<Instr> = unit
+            .codes
+            .iter()
+            .flat_map(|code| code.instructions.iter().copied())
+            .collect();
+        let checks = instructions.iter().any(|instr| {
+            matches!(
+                instr,
+                Instr::CheckedCell { .. }
+                    | Instr::CheckedSetCell { .. }
+                    | Instr::CheckedCapture { .. }
+                    | Instr::CheckedSetCapture { .. }
+            )
+        });
+        let made = instructions
+            .iter()
+            .filter(|instr| matches!(instr, Instr::InitBox { .. } | Instr::BoxCell { .. }))
+            .count();
+        assert_eq!(
+            (checks, made),
+            (checked, boxes),
+            "{source}: {instructions:?}"
+        );
     }
 }
 
@@ -389,7 +520,7 @@ fn a_directly_applied_lambda_makes_no_closure() {
     // a cell, the scope's first.
     let unit = compiled_unit("(lambda (a) (let ((x a)) (set! x 2) (lambda () x)))");
     assert_eq!(unit.codes[1].captures, []);
-    assert_eq!(unit.codes[2].captures, [CaptureSource::Cell(0)]);
+    assert_eq!(unit.codes[2].captures, [Some(CaptureSource::Cell(0))]);
 }
 
 #[test]
@@ -535,47 +666,56 @@ fn the_unspecified_value_takes_no_constant() {
 
 #[test]
 fn a_clause_boxes_a_captured_definition_before_any_init_runs() {
-    let unit = compiled_unit("(lambda (p) (define a 1) (define b 2) (lambda () b))");
+    let unit =
+        compiled_unit("(lambda (p) (define a (p (lambda () b))) (define b 2) (lambda () b))");
     let instructions = &unit.codes[1].instructions[..];
-    // `a` and `b` take cells 0 and 1, and `b` is captured. `p` is in
-    // register 0, so each value is made in register 1.
-    let r1 = Reg::new(1);
+    // `a`'s init passes `p` a closure that reads `b`, so `b` takes cell 0
+    // and is captured, and its box is made before that init runs. `a` is
+    // read only after its definition, in register 1, past `p`'s.
     assert!(
         matches!(
             instructions,
             [
-                Instr::BoxCell { cell: 1 },
-                Instr::Constant { dst: d1, .. },
-                Instr::SetCell { cell: 0, src: s1 },
-                Instr::Constant { dst: d2, .. },
-                Instr::SetCell { cell: 1, src: s2 },
-                Instr::MakeClosure { dst: d3, code: 2 },
-                Instr::Return { src: s3 },
-            ] if [*d1, *s1, *d2, *s2, *d3, *s3] == [r1; 6]
+                Instr::BoxCell { cell: 0 },
+                Instr::Move { .. },
+                Instr::MakeClosure { code: 2, .. },
+                Instr::Call { .. },
+                Instr::Move { dst, .. },
+                Instr::Constant { .. },
+                Instr::SetCell { cell: 0, .. },
+                Instr::MakeClosure { code: 3, .. },
+                Instr::Return { .. },
+            ] if *dst == Reg::new(1)
         ),
         "{instructions:?}"
     );
     let Clauses::Lambda(clause) = unit.codes[1].clauses else {
         panic!("a lambda has one clause");
     };
-    assert_eq!(clause.cells, 2);
+    assert_eq!(clause.cells, 1);
 }
 
 #[test]
 fn only_a_defined_variable_is_read_and_assigned_checked() {
     let (mut heap, mut symbols, mut top) = top_level();
     let form = compile_form(
-        "(lambda (p) (define d 1) p d (set! d 2) (lambda () p d (set! d 3)))",
+        "(lambda (p) (define e (p (lambda () d))) (define d 1) \
+           p d (set! d 2) (lambda () p d (set! d 3)))",
         &mut heap,
         &mut symbols,
         &mut top,
     );
     let unit = unit_of(&heap, form);
     let outer = &unit.codes[1].instructions[..];
-    // A read of `p` for its effect is no instruction, as a read of a
+    // `e`'s init passes `p` a closure that reads `d` before its definition
+    // runs. A read of `p` for its effect is no instruction, as a read of a
     // capture that needs no check is.
     let [
         Instr::BoxCell { cell: 0 },
+        Instr::Move { .. },
+        Instr::MakeClosure { code: 2, .. },
+        Instr::Call { .. },
+        Instr::Move { .. },
         Instr::Constant { .. },
         Instr::SetCell { cell: 0, .. },
         Instr::CheckedCell {
@@ -589,13 +729,13 @@ fn only_a_defined_variable_is_read_and_assigned_checked() {
             name: assigned,
             ..
         },
-        Instr::MakeClosure { code: 2, .. },
+        Instr::MakeClosure { code: 3, .. },
         Instr::Return { .. },
     ] = *outer
     else {
         panic!("{outer:?}");
     };
-    let inner = &unit.codes[2].instructions[..];
+    let inner = &unit.codes[3].instructions[..];
     let [
         Instr::CheckedCapture {
             capture: 1,

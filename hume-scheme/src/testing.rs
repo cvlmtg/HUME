@@ -227,12 +227,12 @@ pub(crate) fn computed_op(instr: Instr) -> Option<InlineOp> {
         | Instr::CompareI { relation, .. }
         | Instr::JumpUnless { relation, .. }
         | Instr::JumpUnlessI { relation, .. } => numeric(NumericOp::Compare(relation)),
-        Instr::Eq { .. } => InlineOp::Binary(BinaryOp::Eq),
+        Instr::Eq { .. } | Instr::JumpUnlessEq { .. } => InlineOp::Binary(BinaryOp::Eq),
         Instr::Cons { .. } => InlineOp::Binary(BinaryOp::Cons),
         Instr::Car { .. } => InlineOp::Unary(UnaryOp::Car),
         Instr::Cdr { .. } => InlineOp::Unary(UnaryOp::Cdr),
-        Instr::IsNull { .. } => InlineOp::Unary(UnaryOp::IsNull),
-        Instr::IsPair { .. } => InlineOp::Unary(UnaryOp::IsPair),
+        Instr::IsNull { .. } | Instr::JumpUnlessNull { .. } => InlineOp::Unary(UnaryOp::IsNull),
+        Instr::IsPair { .. } | Instr::JumpUnlessPair { .. } => InlineOp::Unary(UnaryOp::IsPair),
         Instr::Not { .. } => InlineOp::Unary(UnaryOp::Not),
         _ => return None,
     })
@@ -249,6 +249,7 @@ pub(crate) fn form_unit(
     Rc::new(Unit::new(
         SOURCE_NAME.into(),
         constants,
+        Vec::new(),
         vec![Code {
             clauses: Clauses::Lambda(Clause {
                 arity: Arity::Exactly(0),

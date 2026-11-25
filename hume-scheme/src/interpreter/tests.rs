@@ -1702,6 +1702,134 @@ fn circular_macro_input_is_bounded() {
     assert_eq!(as_pair(interpreter.heap.cdr(pair)), pair);
 }
 
+/// How many frames `interpreter` started while it evaluated `source`,
+/// whose value is written as `expected`.
+fn frames_started(interpreter: &mut Interpreter, source: &str, expected: &str) -> usize {
+    let started = interpreter.vm.frames_started;
+    let value = eval(interpreter, source);
+    assert_eq!(written(interpreter, value), expected, "{source}");
+    interpreter.vm.frames_started - started
+}
+
+#[test]
+fn a_tail_call_of_the_running_closure_starts_no_frame() {
+    let mut interpreter = Interpreter::new();
+    eval(
+        &mut interpreter,
+        "(define (count-down n) (if (= n 0) 'done (count-down (- n 1))))",
+    );
+    let none = frames_started(&mut interpreter, "(count-down 0)", "done");
+    assert_eq!(
+        frames_started(&mut interpreter, "(count-down 1000)", "done"),
+        none
+    );
+}
+
+#[test]
+fn a_closure_that_tail_calls_itself_binds_fresh_variables_each_call() {
+    let mut interpreter = Interpreter::new();
+    assert_values(
+        &mut interpreter,
+        &[
+            // Each call's closure assigns its own box of `n`.
+            (
+                "(define (bumpers n acc) \
+                   (if (= n 0) \
+                       (map (lambda (bump) (bump)) acc) \
+                       (bumpers (- n 1) (cons (lambda () (set! n (+ n 10)) n) acc)))) \
+                 (bumpers 3 '())",
+                "(11 12 13)",
+            ),
+            (
+                "(define sum (case-lambda \
+                   ((n) (sum n 0)) \
+                   ((n acc) (if (= n 0) acc (sum (- n 1) (+ acc n)))))) \
+                 (sum 10)",
+                "55",
+            ),
+            (
+                "(define (rest n . xs) (if (= n 0) (length xs) (rest (- n 1) 1 2 3))) \
+                 (rest 3)",
+                "3",
+            ),
+        ],
+    );
+    // The call that reads `y` early is the third: `y` holds the second
+    // call's value unless each call's definitions start unassigned.
+    let source = "(define (peek-early n) \
+                    (define (peek) y) \
+                    (define seen (if (> n 0) 'skip (peek))) \
+                    (define y n) \
+                    (if (> n 0) (peek-early (- n 1)) seen)) \
+                  (peek-early 2)";
+    error_about_form(&mut interpreter, source, "unassigned variable", "y");
+}
+
+#[test]
+fn body_definitions_keep_their_order() {
+    let mut interpreter = Interpreter::new();
+    assert_values(
+        &mut interpreter,
+        &[
+            (
+                "(define (parity n) \
+                   (define (ev? k) (if (= k 0) #t (od? (- k 1)))) \
+                   (define (od? k) (if (= k 0) #f (ev? (- k 1)))) \
+                   (list (ev? n) (od? n))) \
+                 (parity 7)",
+                "(#f #t)",
+            ),
+            (
+                "(letrec ((ev? (lambda (k) (if (= k 0) #t (od? (- k 1))))) \
+                          (od? (lambda (k) (if (= k 0) #f (ev? (- k 1)))))) \
+                   (ev? 4))",
+                "#t",
+            ),
+            (
+                "(let () (define-values (a b) (values 1 2)) (define (sum) (+ a b)) (sum))",
+                "3",
+            ),
+            (
+                "(let () (define-record-type point (make-point x) point? (x point-x)) \
+                   (point-x (make-point 5)))",
+                "5",
+            ),
+            (
+                "(let () (define (f) (g)) (define (g) 'g) (define h f) (h))",
+                "g",
+            ),
+            (
+                "(let () (define (inc!) (set! count (+ count 1)) count) (define count 10) \
+                   (inc!) (inc!))",
+                "12",
+            ),
+        ],
+    );
+    // Each reaches its variable before the definition has run.
+    for (source, variable) in [
+        ("(let () (define (h) y) (define z (h)) (define y 2) z)", "y"),
+        (
+            "(let () (define (h) y) (define z (list (h) (h))) (define y 2) z)",
+            "y",
+        ),
+        (
+            "(let () (define (s) (set! y 1)) (define z (s)) (define y 2) z)",
+            "y",
+        ),
+        (
+            "(let () (define (g) a) (define-values (a b) (values (g) 2)) a)",
+            "a",
+        ),
+        ("(let () (define x (list x)) x)", "x"),
+        (
+            "(let () (define (loop i) y) (define z (loop 0)) (define y 2) z)",
+            "y",
+        ),
+    ] {
+        error_about_form(&mut interpreter, source, "unassigned variable", variable);
+    }
+}
+
 #[test]
 fn a_named_let_or_do_loop_runs_in_constant_frames() {
     for loop_source in LOOP_SOURCES {
@@ -1710,8 +1838,8 @@ fn a_named_let_or_do_loop_runs_in_constant_frames() {
         let source = loop_source(MILLION);
         let value = eval(&mut interpreter, &source);
         assert_eq!(written(&interpreter, value), "done", "{source}");
-        // The top-level form's frame, and the one frame the loop runs in.
-        assert_eq!(interpreter.vm.frame_peak, 2, "{source}");
+        // The top-level form's frame, which the loop runs in.
+        assert_eq!(interpreter.vm.frame_peak, 1, "{source}");
     }
 }
 
@@ -1723,7 +1851,7 @@ const LOOP_SOURCES: [fn(usize) -> String; 2] = [
 ];
 
 #[test]
-fn letrec_bound_loop_variables_cost_one_instruction_and_no_allocation() {
+fn a_named_let_or_do_loop_reads_no_procedure_and_allocates_nothing() {
     for loop_source in LOOP_SOURCES {
         let mut interpreter = Interpreter::new();
         counting_natives(&mut interpreter);
@@ -1734,19 +1862,27 @@ fn letrec_bound_loop_variables_cost_one_instruction_and_no_allocation() {
             &mut interpreter.top,
         );
         let unit = unit_of(&interpreter.heap, form);
-        // The loop's own code reads the loop procedure once, through its
-        // capture.
-        let loop_code = unit.codes.last().expect("the unit has the loop's code");
-        let reads: Vec<Instr> = loop_code
+        // The loop runs in the top-level form's code, which makes no closure
+        // and reads no cell or capture.
+        let [code] = &unit.codes[..] else {
+            panic!("the loop has a code of its own");
+        };
+        let reads: Vec<Instr> = code
             .instructions
             .iter()
             .copied()
-            .filter(|instr| matches!(instr, Instr::CheckedCapture { .. }))
+            .filter(|instr| {
+                matches!(
+                    instr,
+                    Instr::MakeClosure { .. }
+                        | Instr::Cell { .. }
+                        | Instr::CheckedCell { .. }
+                        | Instr::Capture { .. }
+                        | Instr::CheckedCapture { .. }
+                )
+            })
             .collect();
-        assert!(
-            matches!(reads[..], [Instr::CheckedCapture { capture: 0, .. }]),
-            "{reads:?}"
-        );
+        assert_eq!(reads.len(), 0, "{reads:?}");
 
         let growth = |interpreter: &mut Interpreter, count: usize| {
             let before = interpreter.heap.census();
@@ -2966,22 +3102,29 @@ fn builtin_calls_compile_inline_by_operand_count() {
             "{source}: {code:?}"
         );
     }
-    for source in [
-        "(lambda (a) (+ a 1 2))",
-        "(lambda (a) (- a))",
-        "(lambda (a) (zero? a))",
-        "(lambda (+ a b) (+ a b))",
-        "(lambda () (car))",
-        "(lambda (a) (cons a))",
-        "(lambda (a b) (car a b))",
-        "(lambda (a) (eq? a))",
-        "(lambda (a b) (not a b))",
-        "(lambda (car p) (car p))",
+    // Another operand count calls the builtin directly when its arity
+    // accepts the count, and an operator a local binds is no builtin.
+    for (source, direct) in [
+        ("(lambda (a) (+ a 1 2))", true),
+        ("(lambda (a) (- a))", true),
+        ("(lambda (a) (zero? a))", true),
+        ("(lambda (+ a b) (+ a b))", false),
+        ("(lambda () (car))", false),
+        ("(lambda (a) (cons a))", false),
+        ("(lambda (a b) (car a b))", false),
+        ("(lambda (a) (eq? a))", false),
+        ("(lambda (a b) (not a b))", false),
+        ("(lambda (car p) (car p))", false),
     ] {
         let code = instructions(&mut interpreter, source);
-        assert!(
-            code.iter()
-                .any(|instr| matches!(instr, Instr::Call { .. } | Instr::TailCall { .. })),
+        let called = |instr: &Instr| match instr {
+            Instr::CallDirect { .. } => Some(true),
+            Instr::Call { .. } | Instr::TailCall { .. } => Some(false),
+            _ => None,
+        };
+        assert_eq!(
+            code.iter().filter_map(called).collect::<Vec<_>>(),
+            [direct],
             "{source}: {code:?}"
         );
         assert!(
@@ -3231,20 +3374,144 @@ fn fib_dispatches_what_its_code_lists() {
 
 #[test]
 fn a_named_let_loop_dispatches_what_its_code_lists() {
-    // `sum-loop` boxes the cell of `loop`, makes the loop's closure and
-    // defines `loop` as it, then reads it and two constants and tail calls
-    // it: seven instructions. Each iteration reads the capture `n` and
-    // jumps on comparing it with `i`; one that loops then reads `loop`,
-    // makes the two sums and tail calls, and the last returns `acc`. The
+    // `sum-loop` puts the two inits in the loop's registers. Each iteration
+    // jumps on comparing `i` with `n`; one that loops then makes `(+ i 1)`
+    // aside, since the sum after it reads `i`, makes the sum in `acc`'s
+    // register, moves `i` and jumps back, and the last returns `acc`. The
     // interaction environment imports the builtins, so its code is a
     // program's.
     for prelude in ["", "(import (scheme base))"] {
         let mut interpreter = counting_interpreter(prelude);
         assert_eq!(
             dispatch(&mut interpreter, "(sum-loop 100)", "4950"),
-            (CALL_FORM + 7 + 100 * 6 + 3, 1),
+            (CALL_FORM + 2 + 100 * 5 + 2, 1),
             "{prelude}"
         );
+    }
+}
+
+#[test]
+fn a_loop_runs_where_its_entry_is() {
+    let mut interpreter = Interpreter::new();
+    assert_values(
+        &mut interpreter,
+        &[
+            (
+                "(let outer ((i 0) (acc '())) \
+                   (if (= i 3) (reverse acc) \
+                       (let inner ((j 0) (acc acc)) \
+                         (if (= j 2) (outer (+ i 1) acc) (inner (+ j 1) (cons (list i j) acc))))))",
+                "((0 0) (0 1) (1 0) (1 1) (2 0) (2 1))",
+            ),
+            (
+                "(+ 1 (let loop ((i 0)) (if (= i 5) i (loop (+ i 1)))))",
+                "6",
+            ),
+            (
+                "(define steps 0) \
+                 (begin (do ((i 0 (+ i 1))) ((= i 4)) (set! steps (+ steps 1))) (list 'after steps))",
+                "(after 4)",
+            ),
+            (
+                "(define-values (a b) (let loop ((i 0)) (if (= i 3) (values i (* i 2)) (loop (+ i 1))))) \
+                 (list a b)",
+                "(3 6)",
+            ),
+            (
+                "(define (count-up n) (define (loop i acc) (if (= i n) acc (loop (+ i 1) (cons i acc)))) \
+                   (loop 0 '())) \
+                 (count-up 3)",
+                "(2 1 0)",
+            ),
+            (
+                "(let loop ((i 0) (acc '())) \
+                   (if (= i 3) (map (lambda (f) (f)) acc) (loop (+ i 1) (cons (lambda () i) acc))))",
+                "(2 1 0)",
+            ),
+            (
+                "(do ((i 0 (+ i 1)) (fs '() (cons (lambda () (set! i (+ i 10)) i) fs))) \
+                     ((= i 3) (map (lambda (f) (f)) fs)))",
+                "(12 11 10)",
+            ),
+            (
+                "(let loop ((i 0) (j 10)) (if (= i 3) (list i j) (loop (+ i 1) (- j i))))",
+                "(3 7)",
+            ),
+        ],
+    );
+    // The second iteration reads `y` before its definition: each iteration's
+    // definitions start unassigned, in the loop's own body and in a scope
+    // inside it.
+    for source in [
+        "(let loop ((i 0)) \
+           (define (peek) y) \
+           (define seen (if (= i 1) (peek) 'skip)) \
+           (define y i) \
+           (if (< i 1) (loop (+ i 1)) seen))",
+        "(let loop ((i 0)) \
+           (let () \
+             (define (peek) y) \
+             (define seen (if (= i 1) (peek) 'skip)) \
+             (define y i) \
+             (if (< i 1) (loop (+ i 1)) seen)))",
+    ] {
+        error_about_form(&mut interpreter, source, "unassigned variable", "y");
+    }
+}
+
+#[test]
+fn a_predicate_test_branches_in_one_instruction() {
+    // Each step runs the test's jump, then `Global`, `cdr`, the sum and
+    // the tail call; the `eq?` test reads `(car l)` and the constant first.
+    let mut interpreter = Interpreter::new();
+    eval(
+        &mut interpreter,
+        "(define (walk-null l n) (if (null? l) n (walk-null (cdr l) (+ n 1)))) \
+         (define (walk-pair l n) (if (pair? l) (walk-pair (cdr l) (+ n 1)) n)) \
+         (define (walk-not l n) (if (not (null? l)) (walk-not (cdr l) (+ n 1)) n)) \
+         (define (walk-eq l n) (if (eq? (car l) 'end) n (walk-eq (cdr l) (+ n 1))))",
+    );
+    let ten = "'(a a a a a a a a a a)";
+    let ten_then_end = "'(a a a a a a a a a a end)";
+    for (walk, empty, ten, per_step) in [
+        ("walk-null", "'()", ten, 5),
+        ("walk-pair", "'()", ten, 5),
+        ("walk-not", "'()", ten, 5),
+        ("walk-eq", "'(end)", ten_then_end, 7),
+    ] {
+        let none = dispatch(&mut interpreter, &format!("({walk} {empty} 0)"), "0");
+        let some = dispatch(&mut interpreter, &format!("({walk} {ten} 0)"), "10");
+        assert_eq!(some.0 - none.0, 10 * per_step, "{walk}");
+    }
+}
+
+#[test]
+fn a_fused_test_branches_as_its_value_does() {
+    let mut interpreter = Interpreter::new();
+    for test in ["null?", "pair?", "not"] {
+        for value in ["'()", "'(1)", "#f", "#t", "0", "\"\"", "#()"] {
+            let fused = format!("(if ({test} {value}) 'yes 'no)");
+            let valued = format!("(let ((t ({test} {value}))) (if t 'yes 'no))");
+            let expected = eval(&mut interpreter, &valued);
+            let expected = written(&interpreter, expected);
+            assert_values(&mut interpreter, &[(&fused, &expected)]);
+        }
+    }
+    for (a, b) in [
+        ("'a", "'a"),
+        ("'a", "'b"),
+        ("#\\x", "#\\x"),
+        ("2.0", "2.0"),
+        ("0.0", "-0.0"),
+        ("12", "12"),
+        ("'()", "'()"),
+        ("(list 1)", "(list 1)"),
+    ] {
+        let fused = format!("(if (eq? {a} {b}) 'yes 'no)");
+        let valued = format!("(let ((t (eq? {a} {b}))) (if t 'yes 'no))");
+        let expected = eval(&mut interpreter, &valued);
+        let expected = written(&interpreter, expected);
+        assert_values(&mut interpreter, &[(&fused, &expected)]);
     }
 }
 
@@ -3262,9 +3529,86 @@ fn a_call_of_a_builtin_runs_no_registered_function() {
             ("(apply cadr '((1 2)))", "2"),
         ],
     );
-    // `+` once, twice and once, then `cadr` twice and once.
-    assert_eq!(interpreter.vm.native_calls - native, 7);
+    // `+` twice and once, then `cadr` twice and once: `(+ 1 2 3)` names
+    // the standard `+`, which it calls without a native call.
+    assert_eq!(interpreter.vm.native_calls - native, 6);
     assert_eq!(interpreter.vm.registered_calls, registered);
+}
+
+#[test]
+fn a_call_of_a_standard_function_builtin_makes_no_native_call() {
+    let mut interpreter = Interpreter::new();
+    for (source, expected) in [
+        ("(vector-ref (vector 1 2) 1)", "2"),
+        (
+            "(let ((v (make-vector 3 0))) (vector-set! v 0 7) (vector-ref v 0))",
+            "7",
+        ),
+        ("(quotient 7 2)", "3"),
+        ("(cadr '(1 2))", "2"),
+        ("(+ 1 2 3)", "6"),
+        ("(assq 'b '((a 1) (b 2)))", "(b 2)"),
+        ("(member 2 '(1 2 3))", "(2 3)"),
+        (
+            "(let ((port (open-output-string))) (write-char #\\a port) (get-output-string port))",
+            "\"a\"",
+        ),
+    ] {
+        let before = interpreter.vm.native_calls;
+        let value = eval(&mut interpreter, source);
+        assert_eq!(written(&interpreter, value), expected, "{source}");
+        assert_eq!(interpreter.vm.native_calls, before, "{source}");
+    }
+}
+
+#[test]
+fn a_direct_call_raises_as_a_call_of_its_builtin_does() {
+    for (name, operands) in [
+        ("vector-ref", "(vector 1) 5"),
+        ("quotient", "7 0"),
+        ("cadr", "'(1)"),
+        ("+", "1 2 'a"),
+        ("vector-ref", "(vector 1)"),
+    ] {
+        let mut interpreter = Interpreter::new();
+        let direct = format!("({name} {operands})");
+        let call = format!("(p {operands})");
+        let native = format!("((lambda (p) {call}) {name})");
+        let direct_error = eval_error(&mut interpreter, &direct);
+        let native_error = eval_error(&mut interpreter, &native);
+        assert_eq!(direct_error.message(), native_error.message(), "{direct}");
+        assert_eq!(
+            irritant_texts(&interpreter, &direct_error),
+            irritant_texts(&interpreter, &native_error),
+            "{direct}"
+        );
+        assert_eq!(
+            direct_error.backtrace().first(),
+            Some(&at(Some(span_of(&direct, &direct)))),
+            "{direct}"
+        );
+    }
+}
+
+#[test]
+fn a_direct_call_follows_the_binding_its_operator_names() {
+    let mut interpreter = Interpreter::new();
+    assert_values(
+        &mut interpreter,
+        &[
+            (
+                "(let ((vector-ref (lambda (v k) 'local))) (vector-ref (vector 1) 0))",
+                "local",
+            ),
+            (
+                "(define (first v) (vector-ref v 0)) \
+                 (define (vector-ref v k) 'mine) \
+                 (define (again v) (vector-ref v 0)) \
+                 (list (first (vector 1)) (again (vector 1)))",
+                "(1 mine)",
+            ),
+        ],
+    );
 }
 
 #[test]
@@ -3432,6 +3776,17 @@ const ALLOCATING_PROGRAMS: &[&str] = &[
     "(let ((port (open-output-string))) (write (list 1 \"a\") port) (get-output-string port))",
     "(let loop ((i 0) (s \"\")) \
        (if (= i 20) s (loop (+ i 1) (string-append s (number->string i)))))",
+    "(let ((v (make-vector 20 '()))) \
+       (do ((i 0 (+ i 1))) ((= i 20) (vector->list v)) \
+         (vector-set! v i (list i (make-string 2 #\\a)))))",
+    "(let outer ((i 0) (acc '())) \
+       (if (= i 5) acc \
+           (let inner ((j 0) (acc acc)) \
+             (if (= j 5) (outer (+ i 1) acc) (inner (+ j 1) (cons (list i j) acc))))))",
+    "(let () \
+       (define (a n) (if (= n 0) (list 'end) (b (- n 1)))) \
+       (define (b n) (cons (list n) (a n))) \
+       (b 5))",
 ];
 
 #[test]

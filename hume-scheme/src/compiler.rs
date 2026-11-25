@@ -3,20 +3,30 @@
 //! the locations its code names.
 //!
 //! Emission walks the AST with an explicit task stack, so a form nested to
-//! any depth compiles in constant Rust stack. Each node's code leaves its
+//! any depth compiles in constant Rust stack. Every pass over a form, the
+//! expander's and the verifier's included, takes memory linear in the
+//! form's size: a form can be a million deep or wide, and its code then
+//! has as many instructions and registers, so state kept per node or per
+//! instruction is never a copy of something that grows with the form.
+//! Each node's code leaves its
 //! value in a register, runs for its effects or ends the frame, and uses
 //! only the registers from the first free one on as it goes. A parameter is
 //! the register of its argument, a variable a scope binds the register its
-//! init's value lands in, and a variable that is boxed or that a body
-//! defines a cell. An operand that is a variable nothing assigns is read
-//! in its own register, and any other operand is evaluated into the next
-//! free one, so operands are read as they were when evaluated. A jump is
+//! init's value lands in, a variable that a body defines and no code can
+//! reach before its definition has run a register too, and a variable that
+//! is boxed or checked a cell. An operand that is a variable nothing
+//! assigns is read in its own register, and any other operand is evaluated
+//! into the next free one, so operands are read as they were when
+//! evaluated. A jump is
 //! emitted with a placeholder target and patched once the pc it lands at
-//! is known, so every jump lands ahead of it. A lambda is emitted as the
-//! instruction that makes its closure in the code around it; its own body
-//! is the code of a later lambda, and the frame that makes the closure
-//! fills the closure's captures from where it holds each of them. A call in
-//! a tail context is emitted as a tail call.
+//! is known, so every jump lands ahead of it but a loop's jump back to its
+//! head. A lambda is emitted as the instruction that makes its closure in
+//! the code around it; its own body is the code of a later lambda, and the
+//! frame that makes the closure fills the closure's captures from where it
+//! holds each of them. A call in a tail context is emitted as a tail call.
+//! A loop's lambda has no code: its entry puts its arguments in the
+//! registers its parameters keep and runs its body in place, and each call
+//! of it in its body puts the new arguments there and jumps back.
 
 mod expander;
 #[cfg(test)]
@@ -28,8 +38,8 @@ use std::rc::Rc;
 use rustc_hash::FxHashMap;
 
 use crate::code::{
-    BinaryOp, CaptureSource, Clause, Clauses, Code, InlineOp, Instr, NumericOp, Reg, Takes,
-    UnaryOp, Unit,
+    BinaryOp, CaptureSource, Clause, Clauses, Code, Direct, DirectCall, InlineOp, Instr, NumericOp,
+    Reg, Takes, UnaryOp, Unit,
 };
 use crate::error::{Error, Location, Span};
 use crate::heap::{ClosureHandle, EnvironmentHandle, Heap};
@@ -212,6 +222,7 @@ pub(crate) fn compile(
         heap,
         lambda: LambdaId::TOP_LEVEL,
         constants: Vec::new(),
+        directs: Vec::new(),
         names: FxHashMap::default(),
         locals: FxHashMap::default(),
         cells: FxHashMap::default(),
@@ -219,17 +230,20 @@ pub(crate) fn compile(
         instructions: Vec::new(),
         spans: Vec::new(),
         tasks: Vec::new(),
+        heads: FxHashMap::default(),
+        open_loops: 0,
     };
-    let codes: Vec<Code> = ast.lambdas().map(|(id, _)| emitter.code(id)).collect();
+    let codes: Vec<Code> = ast.coded().map(|id| emitter.code(id)).collect();
     #[cfg(test)]
-    verify::verify(&codes, emitter.constants.len()).unwrap_or_else(|problem| panic!("{problem}"));
-    let constants = emitter.constants;
+    verify::verify(&codes, emitter.constants.len(), &emitter.directs)
+        .unwrap_or_else(|problem| panic!("{problem}"));
+    let (constants, directs) = (emitter.constants, emitter.directs);
     if matches!(origin, Origin::Text { .. }) {
         for &constant in &constants {
             heap.freeze(constant);
         }
     }
-    let unit = Rc::new(Unit::new(source, constants, codes));
+    let unit = Rc::new(Unit::new(source, constants, directs, codes));
     Ok(heap.alloc_form(unit))
 }
 
@@ -288,6 +302,24 @@ enum Task<'a> {
         dest: Dest,
         free: Reg,
     },
+    /// The start of the loop of `lambda`, whose arguments are in the
+    /// registers from `first` on, where the jumps back of its body land,
+    /// then its body, which leaves its value where `dest` says.
+    LoopHead {
+        lambda: LambdaId,
+        first: Reg,
+        dest: Dest,
+    },
+    /// The end of the code of a loop's body.
+    LoopEnd,
+}
+
+/// Where a loop's jumps back land, and the first register of its
+/// parameters.
+#[derive(Clone, Copy)]
+struct LoopHead {
+    pc: u32,
+    first: Reg,
 }
 
 /// Emits the codes of one unit, one at a time.
@@ -301,6 +333,8 @@ struct Emitter<'a> {
     lambda: LambdaId,
     /// The unit's.
     constants: Vec<Value>,
+    /// The unit's.
+    directs: Vec<DirectCall>,
     /// The constant that holds each variable name a checked instruction
     /// names.
     names: FxHashMap<Symbol, u32>,
@@ -317,6 +351,11 @@ struct Emitter<'a> {
     /// ascending pc.
     spans: Vec<(u32, Span)>,
     tasks: Vec<Task<'a>>,
+    /// The head of each loop whose code is emitted or being emitted.
+    heads: FxHashMap<LambdaId, LoopHead>,
+    /// How many loops' bodies are being emitted: their frame runs the
+    /// code of each again for each jump back.
+    open_loops: usize,
 }
 
 impl<'a> Emitter<'a> {
@@ -347,14 +386,12 @@ impl<'a> Emitter<'a> {
                         self.locals.insert(variable, register);
                     }
                 }
-                for &variable in &clause.defined {
-                    let cell = self.new_cell(variable);
-                    if ast.binding(variable).boxed() {
-                        self.push(Instr::BoxCell { cell }, None);
-                    }
+                let first = Reg::new(index(clause.parameters.len()));
+                let (free, starts) = self.bind_defined(&clause.defined, first, false);
+                for start in starts {
+                    self.push(start, None);
                 }
-                let free = Reg::new(index(clause.parameters.len()));
-                registers = registers.max(index(clause.parameters.len()));
+                registers = registers.max(index(free.index()));
                 // §3.5: "The last expression within the body of a lambda
                 // expression [...] occurs in a tail context. The same is true
                 // of all the bodies of case-lambda expressions." A top-level
@@ -390,13 +427,15 @@ impl<'a> Emitter<'a> {
             lambda
                 .captures
                 .iter()
-                .map(|&binding| self.source(parent, binding))
+                .map(|&binding| {
+                    (!ast.is_pending(id, binding)).then(|| self.source(parent, binding))
+                })
                 .collect()
         });
         let instructions = mem::take(&mut self.instructions);
         let registers = instructions
             .iter()
-            .map(|&instr| reach(instr))
+            .map(|&instr| reach(instr, &self.directs))
             .fold(registers, u32::max);
         Code {
             clauses,
@@ -463,6 +502,12 @@ impl<'a> Emitter<'a> {
                 dest,
                 free,
             } => self.sequence(children, dest, free),
+            Task::LoopHead {
+                lambda,
+                first,
+                dest,
+            } => self.loop_head(lambda, first, dest),
+            Task::LoopEnd => self.open_loops -= 1,
         }
     }
 
@@ -546,7 +591,7 @@ impl<'a> Emitter<'a> {
                                 }
                             }
                             (CaptureSource::Local(_), Some(_)) => {
-                                unreachable!("a variable a body defines lives in a cell")
+                                unreachable!("a checked variable lives in a cell")
                             }
                         };
                         self.tasks.push(Task::Instr(store, name.and(span)));
@@ -554,11 +599,41 @@ impl<'a> Emitter<'a> {
                     }
                 }
             }
+            // A loop's lambda runs where its entry is.
+            NodeKind::Define {
+                target: VarRef::Local(binding),
+                ..
+            } if self.ast.loop_lambda(*binding).is_some() => self.unspecified(dest, free),
             &NodeKind::Define { target, value } => {
                 self.unspecified_after(dest, free);
-                let store = self.definition(target, free);
-                self.tasks.push(Task::Instr(store, None));
-                self.value_into(value, free, free);
+                let register = match target {
+                    VarRef::Local(binding) => match self.source(self.lambda, binding) {
+                        CaptureSource::Local(register) => Some((binding, register)),
+                        _ => None,
+                    },
+                    VarRef::Global(_) => None,
+                };
+                let Some((binding, register)) = register else {
+                    let store = self.definition(target, free);
+                    self.tasks.push(Task::Instr(store, None));
+                    return self.value_into(value, free, free);
+                };
+                for &(holder, lambda) in self.ast.patches(id) {
+                    let CaptureSource::Local(closure) = self.source(self.lambda, holder) else {
+                        unreachable!("a closure with a pending capture is in a register");
+                    };
+                    let capture = self
+                        .ast
+                        .capture(lambda, binding)
+                        .expect("a pending capture is one of its closure's");
+                    let patch = Instr::PatchCapture {
+                        closure,
+                        capture,
+                        src: register,
+                    };
+                    self.tasks.push(Task::Instr(patch, None));
+                }
+                self.value_into(value, register, free);
             }
             // The values are received as the formals take them, one per
             // formal in the registers from `free` on, then stored.
@@ -590,7 +665,7 @@ impl<'a> Emitter<'a> {
             }
             &NodeKind::Lambda(child) => {
                 if !matches!(dest, Dest::Effect) {
-                    let code = child.code();
+                    let code = self.ast.code(child);
                     self.produce(dest, free, |dst| Instr::MakeClosure { dst, code }, None);
                 }
             }
@@ -598,24 +673,24 @@ impl<'a> Emitter<'a> {
             // The inits are evaluated in order, each into the register past
             // the ones before it, which a variable without a cell keeps; a
             // variable with one takes a fresh box of it. The cell of a
-            // variable the body defines starts unassigned with the frame.
+            // variable the body defines starts unassigned with the frame,
+            // and is made so again in a loop's body, which runs again in
+            // the same frame.
             NodeKind::Scope {
                 parameters,
                 defined,
                 inits,
                 body,
             } => {
-                let after = free.plus(index(parameters.len()));
+                let first = free.plus(index(parameters.len()));
+                let (after, starts) = self.bind_defined(defined, first, self.open_loops > 0);
                 self.tasks.push(Task::Body {
                     children: body,
                     dest,
                     free: after,
                 });
-                for &variable in defined.iter().rev() {
-                    let cell = self.new_cell(variable);
-                    if self.ast.binding(variable).boxed() {
-                        self.tasks.push(Task::Instr(Instr::BoxCell { cell }, None));
-                    }
+                for start in starts.into_iter().rev() {
+                    self.tasks.push(Task::Instr(start, None));
                 }
                 for (position, &variable) in parameters.iter().enumerate().rev() {
                     let register = free.plus(index(position));
@@ -641,10 +716,22 @@ impl<'a> Emitter<'a> {
                     });
                 }
             }
-            NodeKind::Call { operator, operands } => match self.inline_op(*operator, operands) {
-                Some(op) => self.op(op, operands, dest, free, span),
-                None => self.call(*operator, operands, dest, free, span),
-            },
+            NodeKind::Call { operator, operands } => {
+                if let Some(binding) = self.ast.loop_entry(id) {
+                    self.loop_entry(binding, operands, dest, free);
+                } else if let NodeKind::Variable(VarRef::Local(binding)) =
+                    self.ast.node(*operator).kind
+                    && let Some(lambda) = self.ast.loop_lambda(binding)
+                {
+                    self.loop_jump(lambda, operands, free);
+                } else if let Some(op) = self.inline_op(*operator, operands) {
+                    self.op(op, operands, dest, free, span);
+                } else if let Some(function) = self.direct(*operator, operands.len()) {
+                    self.direct_call(function, operands, dest, free, span);
+                } else {
+                    self.call(*operator, operands, dest, free, span);
+                }
+            }
         }
     }
 
@@ -722,6 +809,205 @@ impl<'a> Emitter<'a> {
         });
     }
 
+    /// Queues the code of the entry of the loop `binding` names, with
+    /// `operands` as its arguments: they go in the registers from `free` on,
+    /// which its parameters keep, then its body runs with `dest` as its
+    /// destination.
+    fn loop_entry(&mut self, binding: BindingId, operands: &'a [NodeId], dest: Dest, free: Reg) {
+        let ast = self.ast;
+        let lambda = ast.loop_lambda(binding).expect("an entry enters a loop");
+        self.tasks.push(Task::LoopEnd);
+        self.tasks.push(Task::LoopHead {
+            lambda,
+            first: free,
+            dest,
+        });
+        for (position, &operand) in operands.iter().enumerate().rev() {
+            let register = free.plus(index(position));
+            self.tasks.push(Task::Node {
+                node: operand,
+                dest: Dest::Reg(register),
+                free: register,
+            });
+        }
+    }
+
+    /// Emits the head of the loop of `lambda`, whose arguments are in the
+    /// registers from `first` on: a fresh box for each boxed parameter, and
+    /// each variable its body defines in a cell unassigned, boxed when it is
+    /// boxed. Then queues its body, which leaves its value where `dest` says.
+    fn loop_head(&mut self, lambda: LambdaId, first: Reg, dest: Dest) {
+        let ast = self.ast;
+        let clause = &ast.lambda(lambda).clauses[0];
+        let pc = index(self.instructions.len());
+        self.heads.insert(lambda, LoopHead { pc, first });
+        self.open_loops += 1;
+        for (position, &variable) in clause.parameters.iter().enumerate() {
+            let register = first.plus(index(position));
+            if ast.binding(variable).boxed() {
+                let cell = self.new_cell(variable);
+                let src = register;
+                self.push(Instr::InitBox { cell, src }, None);
+            } else {
+                self.locals.insert(variable, register);
+            }
+        }
+        let after = first.plus(index(clause.parameters.len()));
+        let (free, starts) = self.bind_defined(&clause.defined, after, true);
+        for start in starts {
+            self.push(start, None);
+        }
+        self.tasks.push(Task::Body {
+            children: &clause.body,
+            dest,
+            free,
+        });
+    }
+
+    /// Binds `defined`, the variables a body defines: each unchecked one
+    /// without a box to a register from `first` on, and each other to a new
+    /// cell. Returns the register past theirs, and what starts the cells
+    /// before the body runs: each unassigned again when `again`, since the
+    /// frame runs the body once more, and boxed when the variable is.
+    fn bind_defined(
+        &mut self,
+        defined: &[BindingId],
+        first: Reg,
+        again: bool,
+    ) -> (Reg, Vec<Instr>) {
+        let ast = self.ast;
+        let mut next = first;
+        let mut starts = Vec::new();
+        for &variable in defined {
+            let binding = ast.binding(variable);
+            if binding.boxed() || binding.checked() {
+                let cell = self.new_cell(variable);
+                if again {
+                    starts.push(Instr::ClearCell { cell });
+                }
+                if binding.boxed() {
+                    starts.push(Instr::BoxCell { cell });
+                }
+            } else {
+                self.locals.insert(variable, next);
+                next = next.plus(1);
+            }
+        }
+        (next, starts)
+    }
+
+    /// Queues the code of a call of the loop of `lambda` in its own body,
+    /// with `operands` as its arguments: they go in its parameters'
+    /// registers, each through one from `free` on when an operand after it
+    /// reads the parameter it replaces, then the code jumps to the loop's
+    /// head.
+    fn loop_jump(&mut self, lambda: LambdaId, operands: &'a [NodeId], free: Reg) {
+        let ast = self.ast;
+        let LoopHead { pc, first } = self.heads[&lambda];
+        let parameters = &ast.lambda(lambda).clauses[0].parameters;
+        self.tasks
+            .push(Task::Instr(Instr::Jump { target: pc }, None));
+        let targets: Vec<Reg> = (0..operands.len())
+            .map(|position| {
+                let parameter = parameters[position];
+                let read_later = operands[position + 1..]
+                    .iter()
+                    .any(|&operand| self.mentions(operand, parameter));
+                if read_later && !ast.binding(parameter).boxed() {
+                    free.plus(index(position))
+                } else {
+                    first.plus(index(position))
+                }
+            })
+            .collect();
+        for (position, &src) in targets.iter().enumerate() {
+            let dst = first.plus(index(position));
+            if src != dst {
+                self.tasks.push(Task::Instr(Instr::Move { dst, src }, None));
+            }
+        }
+        for (position, &operand) in operands.iter().enumerate().rev() {
+            self.tasks.push(Task::Node {
+                node: operand,
+                dest: Dest::Reg(targets[position]),
+                free: free.plus(index(position)),
+            });
+        }
+    }
+
+    /// Whether the code of `node` reads or assigns `binding`.
+    fn mentions(&self, node: NodeId, binding: BindingId) -> bool {
+        let ast = self.ast;
+        let mut nodes = vec![node];
+        while let Some(node) = nodes.pop() {
+            match &ast.node(node).kind {
+                NodeKind::Constant(_) | NodeKind::Variable(VarRef::Global(_)) => {}
+                NodeKind::Variable(VarRef::Local(found)) => {
+                    if *found == binding {
+                        return true;
+                    }
+                }
+                NodeKind::Set { target, value } => {
+                    if let VarRef::Local(found) = target
+                        && *found == binding
+                    {
+                        return true;
+                    }
+                    nodes.push(*value);
+                }
+                &NodeKind::If {
+                    test,
+                    consequent,
+                    alternate,
+                } => nodes.extend([test, consequent].into_iter().chain(alternate)),
+                NodeKind::Define { value, .. } | NodeKind::DefineValues { value, .. } => {
+                    nodes.push(*value);
+                }
+                &NodeKind::Lambda(child) => {
+                    for clause in &ast.lambda(child).clauses {
+                        nodes.extend(&clause.body);
+                    }
+                }
+                NodeKind::Begin(children) => nodes.extend(children),
+                NodeKind::Scope { inits, body, .. } => nodes.extend(inits.iter().chain(body)),
+                NodeKind::Call { operator, operands } => {
+                    nodes.push(*operator);
+                    nodes.extend(operands);
+                }
+            }
+        }
+        false
+    }
+
+    /// Queues the code of a call that runs `function` with `operands`: the
+    /// operands in the registers from `free` on, then the call.
+    fn direct_call(
+        &mut self,
+        function: Direct,
+        operands: &[NodeId],
+        dest: Dest,
+        free: Reg,
+        span: Option<&'a Span>,
+    ) {
+        let argc = index(operands.len());
+        let call = index(self.directs.len());
+        self.directs.push(DirectCall { function, argc });
+        let make = |dst| Instr::CallDirect {
+            dst,
+            first: free,
+            call,
+        };
+        self.produce(dest, free, make, span);
+        for (position, &operand) in operands.iter().enumerate().rev() {
+            let register = free.plus(index(position));
+            self.tasks.push(Task::Node {
+                node: operand,
+                dest: Dest::Reg(register),
+                free: register,
+            });
+        }
+    }
+
     /// Queues the code of a call of the builtin of `op` with `operands`,
     /// which computes the op on them.
     fn op(
@@ -774,6 +1060,24 @@ impl<'a> Emitter<'a> {
         let mut queued = Vec::new();
         let jump = match &self.ast.node(test).kind {
             NodeKind::Call { operator, operands } => match self.inline_op(*operator, operands) {
+                Some(InlineOp::Unary(op @ (UnaryOp::IsNull | UnaryOp::IsPair))) => {
+                    let Operand::Reg(a) = self.operand(operands[0], &mut next, false, &mut queued)
+                    else {
+                        unreachable!("a left operand is in a register");
+                    };
+                    Some(match op {
+                        UnaryOp::IsNull => Instr::JumpUnlessNull { a, target: 0 },
+                        _ => Instr::JumpUnlessPair { a, target: 0 },
+                    })
+                }
+                Some(InlineOp::Binary(BinaryOp::Eq)) => {
+                    let a = self.operand(operands[0], &mut next, false, &mut queued);
+                    let b = self.operand(operands[1], &mut next, false, &mut queued);
+                    let (Operand::Reg(a), Operand::Reg(b)) = (a, b) else {
+                        unreachable!("an operand without an immediate is in a register");
+                    };
+                    Some(Instr::JumpUnlessEq { a, b, target: 0 })
+                }
                 Some(InlineOp::Binary(BinaryOp::Numeric(NumericOp::Compare(relation)))) => {
                     let a = self.operand(operands[0], &mut next, false, &mut queued);
                     let b = self.operand(operands[1], &mut next, true, &mut queued);
@@ -927,11 +1231,10 @@ impl<'a> Emitter<'a> {
         });
     }
 
-    /// The op a call of `operator` with `operands` runs inline, if it runs
-    /// one: `operator` is a standard location that holds the op's builtin,
-    /// and the call has the op's operand count. Nothing assigns a standard
-    /// location, so the call needs no operator at run time.
-    fn inline_op(&self, operator: NodeId, operands: &[NodeId]) -> Option<InlineOp> {
+    /// The value of `operator` when it is a standard location. Nothing
+    /// assigns a standard location, so a call of it needs no operator at
+    /// run time.
+    fn standard_operator(&self, operator: NodeId) -> Option<Value> {
         let NodeKind::Variable(VarRef::Global(slot)) = self.ast.node(operator).kind else {
             return None;
         };
@@ -939,9 +1242,30 @@ impl<'a> Emitter<'a> {
         if !locations.is_standard(slot) {
             return None;
         }
+        locations.get(slot)
+    }
+
+    /// The op a call of `operator` with `operands` runs inline, if it runs
+    /// one: `operator` is a standard location that holds the op's builtin,
+    /// and the call has the op's operand count.
+    fn inline_op(&self, operator: NodeId, operands: &[NodeId]) -> Option<InlineOp> {
         self.heap
-            .inline_op(locations.get(slot)?)
+            .inline_op(self.standard_operator(operator)?)
             .filter(|op| op.operands() as usize == operands.len())
+    }
+
+    /// What a call of `operator` with `argc` operands runs without the VM,
+    /// if it runs that: `operator` is a standard location that holds a
+    /// native whose arity accepts the count.
+    fn direct(&self, operator: NodeId, argc: usize) -> Option<Direct> {
+        let Value::Native(native) = self.standard_operator(operator)? else {
+            return None;
+        };
+        let slot = self.heap.native(native);
+        if !slot.arity.accepts(argc) {
+            return None;
+        }
+        slot.code.direct(argc)
     }
 
     /// Queues `children` in order, the last with `dest` and the others for
@@ -969,11 +1293,11 @@ impl<'a> Emitter<'a> {
 
     /// The constant holding the name of `binding` when code reads and
     /// assigns it with checked instructions, which a variable a body
-    /// defines needs: it can be reached before its definition has run.
+    /// defines needs when code can reach it before its definition has run.
     /// The name joins the unit's constants once.
     fn checked_name(&mut self, binding: BindingId) -> Option<u32> {
         let binding = self.ast.binding(binding);
-        if !binding.defined {
+        if !binding.checked() {
             return None;
         }
         let constants = &mut self.constants;
@@ -996,17 +1320,18 @@ impl<'a> Emitter<'a> {
     fn definition(&self, target: VarRef, src: Reg) -> Instr {
         match target {
             VarRef::Global(slot) => Instr::DefineGlobal { slot, src },
-            VarRef::Local(binding) => {
-                let CaptureSource::Cell(cell) = self.source(self.lambda, binding) else {
-                    unreachable!("a body defines its variables in cells of its own frame");
-                };
-                Instr::SetCell { cell, src }
-            }
+            VarRef::Local(binding) => match self.source(self.lambda, binding) {
+                CaptureSource::Cell(cell) => Instr::SetCell { cell, src },
+                CaptureSource::Local(dst) => Instr::Move { dst, src },
+                CaptureSource::Capture(_) => {
+                    unreachable!("a body defines its variables in its own frame")
+                }
+            },
         }
     }
 
     /// Numbers a cell of the clause being emitted for `binding`, a variable
-    /// it binds that is boxed or that a body defines.
+    /// it binds that is boxed or checked.
     fn new_cell(&mut self, binding: BindingId) -> u32 {
         let cell = self.clause_cells;
         self.clause_cells += 1;
@@ -1028,7 +1353,7 @@ impl<'a> Emitter<'a> {
             );
         }
         let bound = "code reaches a variable only where it is bound";
-        if variable.boxed() || variable.defined {
+        if variable.boxed() || variable.checked() {
             return CaptureSource::Cell(*self.cells.get(&binding).expect(bound));
         }
         CaptureSource::Local(*self.locals.get(&binding).expect(bound))
@@ -1052,7 +1377,10 @@ impl<'a> Emitter<'a> {
             Instr::Jump { target }
             | Instr::JumpIfFalse { target, .. }
             | Instr::JumpUnless { target, .. }
-            | Instr::JumpUnlessI { target, .. } => *target = next,
+            | Instr::JumpUnlessI { target, .. }
+            | Instr::JumpUnlessNull { target, .. }
+            | Instr::JumpUnlessPair { target, .. }
+            | Instr::JumpUnlessEq { target, .. } => *target = next,
             instr => unreachable!("{instr:?} at {jump} is not a jump"),
         }
     }
@@ -1114,10 +1442,16 @@ fn op_instr(op: InlineOp, dst: Reg, a: Reg, b: Option<Operand>) -> Instr {
 
 /// One past the highest register `instr` names, with the arguments of a
 /// call and the formals of a receive.
-fn reach(instr: Instr) -> u32 {
+fn reach(instr: Instr, directs: &[DirectCall]) -> u32 {
     let past = |register: Reg| index(register.index()) + 1;
     match instr {
-        Instr::Move { dst, src } => past(dst).max(past(src)),
+        Instr::CallDirect { dst, first, call } => {
+            past(dst).max(index(first.index()) + directs[call as usize].argc)
+        }
+        Instr::Move { dst, src }
+        | Instr::PatchCapture {
+            closure: dst, src, ..
+        } => past(dst).max(past(src)),
         Instr::Constant { dst, .. }
         | Instr::Unspecified { dst }
         | Instr::Global { dst, .. }
@@ -1149,8 +1483,10 @@ fn reach(instr: Instr) -> u32 {
         | Instr::IsNull { dst, a }
         | Instr::IsPair { dst, a }
         | Instr::Not { dst, a } => past(dst).max(past(a)),
-        Instr::JumpUnless { a, b, .. } => past(a).max(past(b)),
-        Instr::JumpUnlessI { a, .. } => past(a),
+        Instr::JumpUnless { a, b, .. } | Instr::JumpUnlessEq { a, b, .. } => past(a).max(past(b)),
+        Instr::JumpUnlessI { a, .. }
+        | Instr::JumpUnlessNull { a, .. }
+        | Instr::JumpUnlessPair { a, .. } => past(a),
         Instr::Call { base, argc, .. } | Instr::TailCall { base, argc } => past(base) + argc,
         Instr::Receive {
             base,
@@ -1158,7 +1494,7 @@ fn reach(instr: Instr) -> u32 {
             rest,
             ..
         } => index(base.index()) + required + u32::from(rest),
-        Instr::BoxCell { .. } | Instr::Jump { .. } => 0,
+        Instr::BoxCell { .. } | Instr::ClearCell { .. } | Instr::Jump { .. } => 0,
     }
 }
 

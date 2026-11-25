@@ -6,8 +6,11 @@ use std::rc::Rc;
 
 use rustc_hash::FxHashSet;
 
+use crate::builtin::BuiltinFn;
 use crate::error::Span;
 use crate::globals::GlobalSlot;
+use crate::heap::NativeFn;
+use crate::lists::Path;
 use crate::ports::Direction;
 use crate::symbol::Symbol;
 use crate::value::Value;
@@ -255,6 +258,27 @@ pub(crate) enum IndexedLoop {
     ForEach,
 }
 
+/// The code of a native procedure that a call runs without the VM: it reads
+/// its arguments where they lie and returns one value.
+#[derive(Clone)]
+pub(crate) enum Direct {
+    /// A builtin written as a native function.
+    Builtin(BuiltinFn),
+    /// The builtin of an op, which [`InlineOp::call`] runs.
+    Op(InlineOp),
+    /// A composition of `car` and `cdr` steps.
+    Cxr(Path),
+    /// The function of a `NativeCode::Function` native.
+    Registered(Rc<dyn NativeFn>),
+}
+
+/// A call [`Instr::CallDirect`] makes: what it runs, with how many
+/// arguments.
+pub(crate) struct DirectCall {
+    pub(crate) function: Direct,
+    pub(crate) argc: u32,
+}
+
 /// The compiled output of one top-level form. Nothing in a unit refers to
 /// another unit.
 pub(crate) struct Unit {
@@ -262,6 +286,8 @@ pub(crate) struct Unit {
     pub(crate) source: Rc<str>,
     /// The values [`Instr::Constant`] sets registers to.
     pub(crate) constants: Vec<Value>,
+    /// The calls [`Instr::CallDirect`] makes.
+    pub(crate) directs: Vec<DirectCall>,
     /// `codes[0]` is the form's own body.
     pub(crate) codes: Vec<Code>,
     /// Every location an instruction of the codes names, once each, which
@@ -270,7 +296,12 @@ pub(crate) struct Unit {
 }
 
 impl Unit {
-    pub(crate) fn new(source: Rc<str>, constants: Vec<Value>, codes: Vec<Code>) -> Self {
+    pub(crate) fn new(
+        source: Rc<str>,
+        constants: Vec<Value>,
+        directs: Vec<DirectCall>,
+        codes: Vec<Code>,
+    ) -> Self {
         let mut seen = FxHashSet::default();
         let locations = codes
             .iter()
@@ -281,6 +312,7 @@ impl Unit {
         Self {
             source,
             constants,
+            directs,
             codes,
             locations,
         }
@@ -309,8 +341,10 @@ impl CodeRef {
 pub(crate) struct Code {
     pub(crate) clauses: Clauses,
     /// How the frame that makes a closure of this code fills each of its
-    /// captures, in capture order.
-    pub(crate) captures: Vec<CaptureSource>,
+    /// captures, in capture order: `None` leaves one unassigned, for a
+    /// variable defined after the closure is made, which an
+    /// [`Instr::PatchCapture`] fills once it is.
+    pub(crate) captures: Vec<Option<CaptureSource>>,
     /// The variable a `define` bound the procedure to, if any.
     pub(crate) name: Option<Symbol>,
     pub(crate) instructions: Vec<Instr>,
@@ -344,8 +378,9 @@ pub(crate) enum Clauses {
 
 /// One entry point. Its frame's registers are one per required parameter,
 /// then one for the rest list when it takes more, then those its code
-/// uses. A variable that is boxed or that a body defines lives in a cell of
-/// the frame instead, which starts unassigned.
+/// uses. A variable that is boxed, or that a body defines and code can
+/// reach before its definition has run, lives in a cell of the frame
+/// instead, which starts unassigned.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Clause {
     pub(crate) arity: Arity,
@@ -434,7 +469,8 @@ pub(crate) enum Instr {
         dst: Reg,
         cell: u32,
     },
-    /// As [`Instr::Cell`] for a variable a body defines. Raises
+    /// As [`Instr::Cell`] for a variable a body defines that code can reach
+    /// before its definition has run. Raises
     /// `unassigned variable` with the unit's constant at the index `name`,
     /// the variable's name, while it is unassigned.
     CheckedCell {
@@ -463,6 +499,10 @@ pub(crate) enum Instr {
     BoxCell {
         cell: u32,
     },
+    /// Makes the frame's cell unassigned, as it is when the frame starts.
+    ClearCell {
+        cell: u32,
+    },
     /// Sets `dst` to the value of the running closure's capture.
     Capture {
         dst: Reg,
@@ -484,6 +524,13 @@ pub(crate) enum Instr {
         capture: u32,
         src: Reg,
         name: u32,
+    },
+    /// Fills the pending capture `capture` of the closure in `closure` with
+    /// the value of `src`.
+    PatchCapture {
+        closure: Reg,
+        capture: u32,
+        src: Reg,
     },
     /// Sets `dst` to a new closure of the unit's code at the index `code`.
     MakeClosure {
@@ -583,6 +630,30 @@ pub(crate) enum Instr {
         a: Reg,
         b: i32,
         target: u32,
+    },
+    /// Continues at `target` unless `a` is the empty list.
+    JumpUnlessNull {
+        a: Reg,
+        target: u32,
+    },
+    /// Continues at `target` unless `a` is a pair.
+    JumpUnlessPair {
+        a: Reg,
+        target: u32,
+    },
+    /// Continues at `target` unless `a` and `b` are `eq?`.
+    JumpUnlessEq {
+        a: Reg,
+        b: Reg,
+        target: u32,
+    },
+    /// Sets `dst` to the value of the unit's direct call at the index
+    /// `call`, whose arguments are the registers from `first` on, or raises
+    /// what that call raises.
+    CallDirect {
+        dst: Reg,
+        first: Reg,
+        call: u32,
     },
     /// Calls the value of `base` with the `argc` registers after it, and
     /// takes the values the call delivers as `takes` says. The registers

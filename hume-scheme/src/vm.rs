@@ -9,8 +9,9 @@
 //! arguments of a closure of its code. A closure's frame starts above its
 //! operator, and its first registers are its arguments: the operator's slot
 //! is where its value goes when it returns. Its other registers follow
-//! them, and a variable that is boxed or that a body defines lives in a
-//! cell of the frame instead, beside the stack. Every stack entry is a
+//! them, and a variable that is boxed, or that a body defines and code can
+//! reach before its definition has run, lives in a cell of the frame
+//! instead, beside the stack. Every stack entry is a
 //! plain value. A cell or a capture holds a [`Variable`],
 //! read through [`Variable::get`], or [`Variable::assigned`] by a checked
 //! instruction, and written by its tag: a boxed variable's box, or the cell
@@ -107,16 +108,12 @@
 use std::ops::Range;
 use std::rc::Rc;
 
-use crate::builtin::BuiltinFn;
 use crate::code::{
-    Arity, CaptureSource, Clause, Clauses, CodeRef, FormalsShape, InlineOp, Instr, Loop, NumericOp,
+    Arity, CaptureSource, Clause, Clauses, CodeRef, Direct, FormalsShape, Instr, Loop, NumericOp,
     Protocol, Raise, Reg, Relation, Takes, TwoValued,
 };
 use crate::error::{Error, Halt, Location};
-use crate::heap::{
-    ClosureHandle, Heap, HeapRef, NativeCode, NativeFn, NativeHandle, PromiseState, Variable,
-};
-use crate::lists::Path;
+use crate::heap::{ClosureHandle, Heap, HeapRef, NativeCode, NativeHandle, PromiseState, Variable};
 use crate::symbol::SymbolTable;
 use crate::toplevel::TopLevel;
 use crate::value::{Procedure, Value, eqv};
@@ -167,14 +164,8 @@ struct Site {
 
 /// The code of a native call, held without allocating.
 enum Function {
-    /// The function of a `NativeCode::Function` native.
-    Registered(Rc<dyn NativeFn>),
-    /// A builtin written as a native function.
-    Builtin(BuiltinFn),
-    /// The builtin of an op, which [`InlineOp::call`] runs.
-    Op(InlineOp),
-    /// A composition of `car` and `cdr` steps.
-    Cxr(Path),
+    /// A native that runs without the VM.
+    Direct(Direct),
     /// A record procedure, which [`records::call`] runs.
     Record(NativeHandle),
 }
@@ -277,6 +268,9 @@ pub(crate) struct Vm {
     /// The most frames that were ever active at once.
     #[cfg(test)]
     pub(crate) frame_peak: usize,
+    /// How many frames started, in place or above the running frame.
+    #[cfg(test)]
+    pub(crate) frames_started: usize,
     /// How many runs are active.
     #[cfg(test)]
     runs: usize,
@@ -289,6 +283,9 @@ pub(crate) struct Vm {
     /// How many of those ran the closure of a `NativeCode::Function`.
     #[cfg(test)]
     pub(crate) registered_calls: usize,
+    /// How many direct calls ran.
+    #[cfg(test)]
+    pub(crate) direct_calls: usize,
     /// How many instructions closure frames dispatched.
     #[cfg(test)]
     pub(crate) dispatched: usize,
@@ -321,6 +318,8 @@ impl Default for Vm {
             #[cfg(test)]
             frame_peak: 0,
             #[cfg(test)]
+            frames_started: 0,
+            #[cfg(test)]
             runs: 0,
             #[cfg(test)]
             run_peak: 0,
@@ -328,6 +327,8 @@ impl Default for Vm {
             native_calls: 0,
             #[cfg(test)]
             registered_calls: 0,
+            #[cfg(test)]
+            direct_calls: 0,
             #[cfg(test)]
             dispatched: 0,
             #[cfg(test)]
@@ -628,6 +629,10 @@ impl Vm {
                         }
                         Ok(())
                     }
+                    Instr::ClearCell { cell } => {
+                        self.stacks.cells_mut()[cell_at(cell)] = Variable::Unassigned;
+                        Ok(())
+                    }
                     Instr::Capture {
                         dst,
                         capture: index,
@@ -654,16 +659,32 @@ impl Vm {
                         name,
                     } => checked(constants, heap, capture(heap, closure, index), name)
                         .map(|_| set_capture(heap, closure, index, self.stacks[at(src)])),
+                    Instr::PatchCapture {
+                        closure: holder,
+                        capture: index,
+                        src,
+                    } => {
+                        let Value::Closure(made) = self.stacks[at(holder)] else {
+                            unreachable!("a patch fills a capture of a closure");
+                        };
+                        heap.patch_capture(made, index, self.stacks[at(src)]);
+                        Ok(())
+                    }
                     Instr::MakeClosure { dst, code: index } => {
                         let captures = unit.codes[index as usize]
                             .captures
                             .iter()
                             .map(|&source| match source {
-                                CaptureSource::Local(register) => {
+                                Some(CaptureSource::Local(register)) => {
                                     Variable::Value(self.stacks[at(register)])
                                 }
-                                CaptureSource::Cell(cell) => self.stacks.cells()[cell_at(cell)],
-                                CaptureSource::Capture(index) => capture(heap, closure, index),
+                                Some(CaptureSource::Cell(cell)) => {
+                                    self.stacks.cells()[cell_at(cell)]
+                                }
+                                Some(CaptureSource::Capture(index)) => {
+                                    capture(heap, closure, index)
+                                }
+                                None => Variable::Unassigned,
                             })
                             .collect();
                         let code = CodeRef {
@@ -778,10 +799,59 @@ impl Vm {
                             }
                         })
                     }
+                    Instr::JumpUnlessNull { a, target } => {
+                        if !matches!(self.stacks[at(a)], Value::EmptyList) {
+                            pc = target as usize;
+                        }
+                        Ok(())
+                    }
+                    Instr::JumpUnlessPair { a, target } => {
+                        if !matches!(self.stacks[at(a)], Value::Pair(_)) {
+                            pc = target as usize;
+                        }
+                        Ok(())
+                    }
+                    Instr::JumpUnlessEq { a, b, target } => {
+                        if !eqv(self.stacks[at(a)], self.stacks[at(b)]) {
+                            pc = target as usize;
+                        }
+                        Ok(())
+                    }
+                    Instr::CallDirect { dst, first, call } => {
+                        #[cfg(test)]
+                        {
+                            self.direct_calls += 1;
+                        }
+                        let direct = &unit.directs[call as usize];
+                        let first = at(first);
+                        let arguments = &self.stacks.values()[first..first + direct.argc as usize];
+                        let ran = direct
+                            .function
+                            .call(heap, symbols, arguments)
+                            .map(|value| self.stacks[at(dst)] = value);
+                        if ran.is_ok() && heap.needs_collection() {
+                            self.save_pc(pc);
+                            return Ok(());
+                        }
+                        ran
+                    }
                     Instr::Call {
                         base: call, argc, ..
                     }
                     | Instr::TailCall { base: call, argc } => {
+                        // A tail call of the running closure by its own
+                        // clause starts the frame over in place.
+                        if let Instr::TailCall { .. } = instr
+                            && let Value::Closure(callee) = self.stacks[at(call)]
+                            && callee == closure
+                            && let Clauses::Lambda(clause) = compiled.clauses
+                            && clause.arity == Arity::Exactly(argc as usize)
+                        {
+                            let first = at(call) + 1;
+                            self.stacks.rerun(first..first + argc as usize);
+                            pc = clause.entry as usize;
+                            continue;
+                        }
                         self.save_pc(pc);
                         let place = match instr {
                             Instr::TailCall { .. } => Place::InPlace,
@@ -1123,23 +1193,22 @@ impl Vm {
         if !slot.arity.accepts(argc) {
             return Err(Error::wrong_number_of_arguments(operator, argc));
         }
+        if let Some(direct) = slot.code.direct(argc) {
+            let call = NativeCall::Function(Function::Direct(direct));
+            return Ok(NativeResolution::Call(call, argc));
+        }
         let call = match &slot.code {
-            NativeCode::Builtin { function, .. } => {
-                NativeCall::Function(Function::Builtin(*function))
-            }
-            NativeCode::Op { op, .. } => NativeCall::Function(Function::Op(*op)),
-            NativeCode::Cxr { path, .. } => NativeCall::Function(Function::Cxr(*path)),
-            NativeCode::Function { function, .. } => {
-                NativeCall::Function(Function::Registered(Rc::clone(function)))
+            NativeCode::Builtin { .. }
+            | NativeCode::Op { .. }
+            | NativeCode::Cxr { .. }
+            | NativeCode::Function { .. } => {
+                unreachable!("a call of a function native runs without the VM")
             }
             NativeCode::Protocol { protocol, .. } => match *protocol {
                 Protocol::Apply => {
                     return Ok(NativeResolution::Spread(self.spread(heap, argc)?));
                 }
-                Protocol::Loop(kind) => match kind.native(argc) {
-                    Some(function) => NativeCall::Function(Function::Builtin(function)),
-                    None => NativeCall::Loop(kind),
-                },
+                Protocol::Loop(kind) => NativeCall::Loop(kind),
                 Protocol::Values => NativeCall::Values(Delivering::Arguments),
                 Protocol::TwoValues(op) => NativeCall::Values(Delivering::Two(op)),
                 Protocol::CallWithValues => {
@@ -1193,18 +1262,16 @@ impl Vm {
                     }
                 }
             },
+            // A call that passes the port runs without the VM.
             NativeCode::Defaulting {
                 parameter,
                 function,
-                at,
                 ..
             } => {
-                if argc == *at {
-                    let port = self.read_parameter(heap, *parameter);
-                    self.stacks.push(port);
-                    argc += 1;
-                }
-                NativeCall::Function(Function::Builtin(*function))
+                let port = self.read_parameter(heap, *parameter);
+                self.stacks.push(port);
+                argc += 1;
+                NativeCall::Function(Function::Direct(Direct::Builtin(*function)))
             }
             NativeCode::Binding {
                 parameter,
@@ -1410,16 +1477,13 @@ impl Vm {
         }
         let arguments = &self.stacks.values()[operator_at + 1..];
         let value = match function {
-            Function::Registered(function) => {
+            Function::Direct(direct) => {
                 #[cfg(test)]
-                {
+                if let Direct::Registered(_) = direct {
                     self.registered_calls += 1;
                 }
-                function(heap, symbols, arguments)
+                direct.call(heap, symbols, arguments)
             }
-            Function::Builtin(function) => function(heap, symbols, arguments),
-            Function::Op(op) => op.call(heap, arguments),
-            Function::Cxr(path) => path.follow(heap, arguments[0]),
             Function::Record(procedure) => records::call(heap, *procedure, arguments),
         }?;
         self.stacks.cut_values(operator_at);

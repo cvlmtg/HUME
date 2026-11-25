@@ -70,27 +70,42 @@ Rust locals while it allocates. Every procedure that calls back into Scheme
 4. The VM runs it.
 
 **VM.** Frames and values live on explicit stacks, so running Scheme never recurses
-on the Rust stack. Calls in tail position replace their frame. Non-tail recursion
+on the Rust stack. Calls in tail position replace their frame, and a closure that
+tail-calls itself restarts its own. A procedure a body defines that is only
+called, once from that body and otherwise in tail positions of its own body, as
+the procedure of a named `let` or a `do` is, is a loop: it runs in the frame of
+the call that enters it, and each call in its body jumps back to its start, so it
+needs no closure and its iterations make no call. Non-tail recursion
 deeper than a configurable limit raises an error. Instructions name registers of
 their frame: its arguments, the variables its scopes bind and the intermediate
-values of its expressions. A variable that is assigned and captured, or that a
-body defines, lives in a cell of the frame instead. A closure holds a flat copy of
+values of its expressions. A variable that is assigned and captured lives in a
+cell of the frame instead. So does one a body defines that code can reach before
+its definition has run, which is read and assigned with a check that raises
+`unassigned variable`. A body definition no code can reach early needs no check:
+code that runs before it is the code of the earlier inits, and no continuation
+re-enters an init, so a variable that occurs in none of them, or follows only
+inits that run no code, is an ordinary variable. A closure holds a flat copy of
 the variables it captures, and a captured variable that is also assigned lives in
-a box both sides share. Global references
+a box both sides share. A closure made before a variable it captures is defined,
+the value of an earlier definition or of the variable's own, gets the value once
+the definition has run. Global references
 resolve at compile time to a location of an environment, a slot of one table the
 heap owns, which holds an unbound marker until the variable is defined.
 
 **Primitive inlining.** The standard environment's variables sit at locations no
 Scheme code assigns: an import, the REPL's binding of a builtin and a name a
 derived form inserts all reach one. A call whose operator resolves to a standard
-location of `car`, `+`, `eq?` or another primitive therefore compiles to an opcode
-that runs the op on its operands, with a fixnum fast path for arithmetic, and no
-operator is evaluated. A call through any other location, a variable of the REPL
-or of a library that holds a primitive, is an ordinary call, and so is a call
-through a name a local binding shadows. The two-operand calls of `+`, `-`, `*`,
+location therefore evaluates no operator. The two-operand calls of `+`, `-`, `*`,
 `=`, `<`, `>`, `<=`, `>=`, `cons` and `eq?` and the one-operand calls of `car`,
-`cdr`, `null?`, `pair?` and `not` run inline; any other operand count is an
-ordinary call.
+`cdr`, `null?`, `pair?` and `not` compile to an opcode that runs the op on its
+operands, with a fixnum fast path for arithmetic. A call of any other builtin that
+runs as a native function, with an operand count its arity accepts, compiles to a
+direct call of that function on its operands' registers, which takes no frame and
+needs no check of the operator or of its arity at run time. A builtin the VM
+carries out, such as `apply`, `values` or a port procedure whose port the call
+leaves out, is an ordinary call. So is a call through any other location, a
+variable of the REPL or of a library that holds a builtin, and a call through a
+name a local binding shadows.
 
 **Top level.** `Interpreter::eval` evaluates as a REPL does (§5.7). Its
 environment starts with the core syntax and the builtin procedures imported from

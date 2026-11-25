@@ -306,6 +306,21 @@ impl Stacks {
         self.push_frame(base - (operator_at - start), activation);
     }
 
+    /// Starts the running frame, a closure frame whose window is open, over
+    /// with the values in `arguments` as its arguments: they move down to
+    /// its base, the rest of its slots become unspecified and its cells
+    /// unassigned, as those of a frame that starts are.
+    pub(super) fn rerun(&mut self, arguments: Range<usize>) {
+        let frame = *self.frames.last().expect("a running VM has a frame");
+        debug_assert!(frame.base < arguments.start, "arguments move down");
+        let end = frame.base + arguments.len();
+        for (offset, index) in arguments.enumerate() {
+            self.values[frame.base + offset] = self.values[index];
+        }
+        self.values[end..].fill(Value::Unspecified);
+        self.cells[frame.cells..].fill(Variable::Unassigned);
+    }
+
     /// Cuts the stacks back to their outermost `len` frames, and moves the
     /// values in `kept`, which lie in the frames cut, down to where the
     /// first of them started. An empty `kept` keeps none.

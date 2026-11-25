@@ -1727,8 +1727,9 @@ fn only_a_call_through_a_standard_location_runs_inline() {
          (define a (plus 5 3)) (flip!) (list a (plus 5 3))",
     );
     assert_eq!(written(&interpreter, value), "(8 2)");
-    // `plus` twice, and `list`.
-    assert_eq!(calls(&interpreter) - before, 3);
+    // `plus` twice: the program's `list` is the standard one, which it
+    // calls directly.
+    assert_eq!(calls(&interpreter) - before, 2);
 }
 
 #[test]

@@ -79,7 +79,7 @@ use std::{fmt, iter, mem};
 use rustc_hash::FxHashSet;
 
 use crate::builtin::BuiltinFn;
-use crate::code::{Arity, CodeRef, InlineOp, Protocol, Unit};
+use crate::code::{Arity, CodeRef, Direct, InlineOp, Protocol, Unit};
 use crate::compiler::Environment;
 use crate::error::{Error, ErrorKind};
 use crate::globals::{GlobalSlot, Locations};
@@ -353,6 +353,34 @@ pub(crate) enum NativeCode {
     Escape(Continuation),
 }
 
+impl NativeCode {
+    /// What a call of the native with `argc` arguments runs without the VM,
+    /// or `None` when the VM carries the call out: a protocol, a port
+    /// argument the call leaves out, a record procedure, a parameter object
+    /// or an escape procedure.
+    pub(crate) fn direct(&self, argc: usize) -> Option<Direct> {
+        match self {
+            Self::Builtin { function, .. } => Some(Direct::Builtin(*function)),
+            Self::Op { op, .. } => Some(Direct::Op(*op)),
+            Self::Cxr { path, .. } => Some(Direct::Cxr(*path)),
+            Self::Function { function, .. } => Some(Direct::Registered(Rc::clone(function))),
+            Self::Protocol {
+                protocol: Protocol::Loop(kind),
+                ..
+            } => kind.native(argc).map(Direct::Builtin),
+            Self::Defaulting { function, at, .. } if argc != *at => {
+                Some(Direct::Builtin(*function))
+            }
+            Self::Protocol { .. }
+            | Self::Record { .. }
+            | Self::Defaulting { .. }
+            | Self::Binding { .. }
+            | Self::Parameter { .. }
+            | Self::Escape(_) => None,
+        }
+    }
+}
+
 /// A procedure a `define-record-type` evaluation made: its record type and
 /// what it does with records of that type.
 pub(crate) struct RecordProcedure {
@@ -432,7 +460,7 @@ pub(crate) enum Variable {
     Value(Value),
     Boxed(BoxHandle),
     /// The cell of a variable a body defines, before its definition has
-    /// run.
+    /// run, or a closure's capture of one that its definition fills.
     Unassigned,
 }
 
@@ -1530,6 +1558,14 @@ impl Heap {
     #[inline]
     pub(crate) fn closure(&self, closure: ClosureHandle) -> &ClosureSlot {
         self.closures.get(closure.0)
+    }
+
+    /// Fills the pending capture `index` of `closure` with `value`.
+    pub(crate) fn patch_capture(&mut self, closure: ClosureHandle, index: u32, value: Value) {
+        self.closures
+            .change(closure.0, &mut self.live_bytes, |slot| {
+                slot.captures[index as usize] = Variable::Value(value);
+            });
     }
 
     /// Allocates a record type called `name`.

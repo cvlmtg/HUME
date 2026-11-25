@@ -1,5 +1,6 @@
 //! A check of what the VM relies on in a code the compiler emits, run on
-//! every code the tests compile: each jump lands ahead of it; no path runs
+//! every code the tests compile: each jump lands ahead of it, but a loop's
+//! jump back to its head, which lands where a path already reached; no path runs
 //! off the end of a clause; every register, cell, capture, code and
 //! constant an instruction names is in range; every register an
 //! instruction reads, a closure's captures included, was written on every
@@ -10,9 +11,9 @@
 #[cfg(test)]
 mod tests;
 
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
-use crate::code::{CaptureSource, Clauses, Code, Instr, Reg, Takes};
+use crate::code::{CaptureSource, Clauses, Code, DirectCall, Instr, Reg, Takes};
 
 /// The registers written on a path, one bit each, up to the highest
 /// written one's word.
@@ -46,6 +47,15 @@ impl Written {
         }
     }
 
+    /// Whether every register `other` holds is written here too.
+    fn contains_all(&self, other: &Self) -> bool {
+        other
+            .0
+            .iter()
+            .enumerate()
+            .all(|(index, &word)| word & !self.0.get(index).copied().unwrap_or(0) == 0)
+    }
+
     fn intersect(&mut self, other: &Self) {
         self.0.truncate(other.0.len());
         for (bits, other) in self.0.iter_mut().zip(&other.0) {
@@ -55,14 +65,51 @@ impl Written {
 }
 
 /// Checks every code of a unit of `codes` and `constants` constants.
-pub(super) fn verify(codes: &[Code], constants: usize) -> Result<(), String> {
+pub(super) fn verify(
+    codes: &[Code],
+    constants: usize,
+    directs: &[DirectCall],
+) -> Result<(), String> {
     codes.iter().enumerate().try_for_each(|(index, code)| {
-        verify_code(codes, code, constants).map_err(|problem| format!("code {index}: {problem}"))
+        verify_code(codes, code, constants, directs)
+            .map_err(|problem| format!("code {index}: {problem}"))
     })
 }
 
-fn verify_code(codes: &[Code], code: &Code, constants: usize) -> Result<(), String> {
+fn verify_code(
+    codes: &[Code],
+    code: &Code,
+    constants: usize,
+    directs: &[DirectCall],
+) -> Result<(), String> {
+    let mut back = FxHashMap::default();
+    while pass(codes, code, constants, directs, &mut back)? {}
+    Ok(())
+}
+
+/// One pass over `code`, in which each pc a jump lands back at starts from
+/// what `back` holds for it. Returns whether a jump back brought fewer
+/// registers to its target than `back` held, which it then holds.
+fn pass(
+    codes: &[Code],
+    code: &Code,
+    constants: usize,
+    directs: &[DirectCall],
+    back: &mut FxHashMap<usize, Written>,
+) -> Result<bool, String> {
     let instructions = &code.instructions;
+    // Only a loop's head keeps the registers written where it is reached: a
+    // set per pc would take the code's instructions times its registers.
+    let heads: FxHashSet<usize> = instructions
+        .iter()
+        .enumerate()
+        .filter_map(|(pc, instr)| match *instr {
+            Instr::Jump { target } if target as usize <= pc => Some(target as usize),
+            _ => None,
+        })
+        .collect();
+    let mut reached: FxHashMap<usize, Written> = FxHashMap::default();
+    let mut narrowed = false;
     let mut entries = match &code.clauses {
         Clauses::Lambda(clause) => vec![*clause],
         Clauses::CaseLambda(clauses) => clauses.clone(),
@@ -103,6 +150,12 @@ fn verify_code(codes: &[Code], code: &Code, constants: usize) -> Result<(), Stri
         let Some(mut written) = current.take() else {
             continue;
         };
+        if let Some(arrived) = back.get(&pc) {
+            written.intersect(arrived);
+        }
+        if heads.contains(&pc) {
+            reached.insert(pc, written.clone());
+        }
         let in_frame = |register: Reg| {
             if register.index() < code.registers as usize {
                 Ok(())
@@ -199,7 +252,7 @@ fn verify_code(codes: &[Code], code: &Code, constants: usize) -> Result<(), Stri
                 let made = codes.get(index as usize).ok_or_else(|| {
                     format!("{instr:?} at {pc} names a code past the unit's codes")
                 })?;
-                for &source in &made.captures {
+                for &source in made.captures.iter().flatten() {
                     match source {
                         CaptureSource::Local(register) => read(&written, register)?,
                         CaptureSource::Cell(index) => cell(index)?,
@@ -209,6 +262,10 @@ fn verify_code(codes: &[Code], code: &Code, constants: usize) -> Result<(), Stri
                 write(&mut written, dst)?;
             }
             Instr::SetGlobal { src, .. } | Instr::DefineGlobal { src, .. } => read(&written, src)?,
+            Instr::PatchCapture { closure, src, .. } => {
+                read(&written, closure)?;
+                read(&written, src)?;
+            }
             Instr::SetCell { cell: index, src } | Instr::InitBox { cell: index, src } => {
                 cell(index)?;
                 read(&written, src)?;
@@ -222,7 +279,7 @@ fn verify_code(codes: &[Code], code: &Code, constants: usize) -> Result<(), Stri
                 constant(name)?;
                 read(&written, src)?;
             }
-            Instr::BoxCell { cell: index } => cell(index)?,
+            Instr::BoxCell { cell: index } | Instr::ClearCell { cell: index } => cell(index)?,
             Instr::SetCapture {
                 capture: index,
                 src,
@@ -260,6 +317,19 @@ fn verify_code(codes: &[Code], code: &Code, constants: usize) -> Result<(), Stri
                 read(&written, a)?;
                 write(&mut written, dst)?;
             }
+            Instr::Jump { target } if target as usize <= pc => {
+                let head = reached.get(&(target as usize)).ok_or_else(|| {
+                    format!("the jump at {pc} lands back at {target}, which no path reached")
+                })?;
+                if !written.contains_all(head) {
+                    let arrived = back
+                        .entry(target as usize)
+                        .or_insert_with(|| written.clone());
+                    arrived.intersect(&written);
+                    narrowed = true;
+                }
+                ends_path = true;
+            }
             Instr::Jump { target } => {
                 jump(&mut pending, &written, pc, target)?;
                 ends_path = true;
@@ -273,9 +343,25 @@ fn verify_code(codes: &[Code], code: &Code, constants: usize) -> Result<(), Stri
                 read(&written, b)?;
                 jump(&mut pending, &written, pc, target)?;
             }
-            Instr::JumpUnlessI { a, target, .. } => {
+            Instr::JumpUnlessEq { a, b, target } => {
+                read(&written, a)?;
+                read(&written, b)?;
+                jump(&mut pending, &written, pc, target)?;
+            }
+            Instr::JumpUnlessI { a, target, .. }
+            | Instr::JumpUnlessNull { a, target }
+            | Instr::JumpUnlessPair { a, target } => {
                 read(&written, a)?;
                 jump(&mut pending, &written, pc, target)?;
+            }
+            Instr::CallDirect { dst, first, call } => {
+                let direct = directs.get(call as usize).ok_or_else(|| {
+                    format!("{instr:?} at {pc} names a direct call past the unit's")
+                })?;
+                for argument in 0..direct.argc {
+                    read(&written, first.plus(argument))?;
+                }
+                write(&mut written, dst)?;
             }
             Instr::Call { base, argc, takes } => {
                 for argument in 0..=argc {
@@ -318,7 +404,7 @@ fn verify_code(codes: &[Code], code: &Code, constants: usize) -> Result<(), Stri
     }
     match pending.keys().next() {
         Some(target) => Err(format!("a jump lands at {target}, past the code")),
-        None => Ok(()),
+        None => Ok(narrowed),
     }
 }
 

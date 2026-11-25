@@ -116,6 +116,7 @@ pub(crate) enum EqvKey {
 }
 
 impl EqvKey {
+    #[inline]
     pub(crate) fn of(value: Value) -> Self {
         match value {
             Value::Fixnum(n) => Self::Fixnum(n),
@@ -143,6 +144,7 @@ impl EqvKey {
 }
 
 /// Whether `a` and `b` are `eqv?`.
+#[inline]
 pub(crate) fn eqv(a: Value, b: Value) -> bool {
     EqvKey::of(a) == EqvKey::of(b)
 }

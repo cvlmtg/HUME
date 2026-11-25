@@ -91,6 +91,10 @@ impl Vm {
         if let Some(driver) = start.lift {
             self.lifted = Some(driver);
         }
+        #[cfg(test)]
+        {
+            self.frames_started += 1;
+        }
         match start.place {
             Place::Above => self.start_frame(base, activation),
             Place::InPlace => self.stacks.replace_top(base, activation),

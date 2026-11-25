@@ -17,7 +17,7 @@ fn code(
             entry: 0,
             cells,
         }),
-        captures,
+        captures: captures.into_iter().map(Some).collect(),
         name: None,
         instructions,
         registers,
@@ -60,7 +60,7 @@ fn made(captures: Vec<CaptureSource>) -> Code {
 #[test]
 fn a_well_formed_unit_passes() {
     let codes = [maker(2, 1, true), made(vec![CaptureSource::Local(R1)])];
-    assert_eq!(verify(&codes, 0), Ok(()));
+    assert_eq!(verify(&codes, 0, &[]), Ok(()));
     let codes = [code(
         vec![
             Instr::Constant {
@@ -73,7 +73,7 @@ fn a_well_formed_unit_passes() {
         0,
         Vec::new(),
     )];
-    assert_eq!(verify(&codes, 1), Ok(()));
+    assert_eq!(verify(&codes, 1, &[]), Ok(()));
 }
 
 #[test]
@@ -171,9 +171,55 @@ fn every_index_an_instruction_names_is_in_range() {
         ),
     ];
     for (case, codes, constants, problem) in cases {
-        match verify(&codes, constants) {
+        match verify(&codes, constants, &[]) {
             Err(found) => assert!(found.contains(problem), "{case}: {found}"),
             Ok(()) => panic!("{case} passes"),
         }
     }
+}
+
+#[test]
+fn a_jump_back_brings_its_head_what_the_head_reads() {
+    let r2 = Reg::new(2);
+    let constant = |dst| Instr::Constant { dst, constant: 0 };
+    let loop_through = |body: Instr| {
+        code(
+            vec![
+                constant(R0),
+                constant(R1),
+                constant(r2),
+                Instr::JumpIfFalse { src: R0, target: 6 },
+                body,
+                Instr::Jump { target: 3 },
+                Instr::Return { src: r2 },
+            ],
+            3,
+            0,
+            Vec::new(),
+        )
+    };
+    let moving = loop_through(Instr::Move { dst: R1, src: R0 });
+    assert_eq!(verify(&[moving], 1, &[]), Ok(()));
+    // The call leaves the registers past its base unwritten, so `r2` is
+    // not written on every path that reaches the return.
+    let calling = loop_through(Instr::Call {
+        base: R1,
+        argc: 0,
+        takes: Takes::One,
+    });
+    let found = verify(&[calling], 1, &[]).expect_err("the return reads a dropped register");
+    assert!(found.contains("before it is written"), "{found}");
+    let unreached = code(
+        vec![
+            Instr::Jump { target: 2 },
+            Instr::Return { src: R0 },
+            constant(R0),
+            Instr::Jump { target: 1 },
+        ],
+        1,
+        0,
+        Vec::new(),
+    );
+    let found = verify(&[unreached], 1, &[]).expect_err("the jump back lands where no path went");
+    assert!(found.contains("no path reached"), "{found}");
 }
