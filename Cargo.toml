@@ -1,7 +1,5 @@
 [workspace]
 members = ["hume-engine", "hume-editor", "hume-platform", "hume-scripting", "hume-editing", "hume-treesitter", "hume-lsp", "test-fixtures", "hume-ops", "hume-rope", "hume-core", "hume-grid", "hume-ui", "hume-decorations", "hume-scheme", "arch-lints"]
-# Patched third-party crates (see vendor/README.md): dependencies, not members.
-exclude = ["vendor"]
 resolver = "2"
 
 [workspace.package]
@@ -62,7 +60,3 @@ insta = "1.47"
 # Engine::new already builds, instead of building a sandboxed second one.
 # Plugins are full-trust, so the sandbox restricts nothing they can't do.
 steel-core = { version = "0.8.3", features = ["custom-hash", "unsandboxed-kernel"] }
-
-[patch.crates-io]
-steel-core = { path = "vendor/steel-core" }
-steel-parser = { path = "vendor/steel-parser" }
