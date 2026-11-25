@@ -7,8 +7,8 @@ edition = "2024"
 rustc-hash.workspace = true
 
 [dev-dependencies]
-criterion = { version = "0.8.2", default-features = false, features = ["cargo_bench_support"] }
 insta.workspace = true
+steel-core.workspace = true
 
 [[bench]]
 name = "vm"

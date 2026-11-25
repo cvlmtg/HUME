@@ -4,6 +4,32 @@
 /// Definitions several workloads use.
 pub const COMMON: &str = "
 (define (iota1 n) (let loop ((i n) (l '())) (if (= i 0) l (loop (- i 1) (cons i l)))))
+(define markdown-lines
+  (let loop ((i 5000) (acc '()))
+    (if (= i 0) acc
+        (loop (- i 1)
+              (cons (string-append \"line \" (number->string i)
+                                   \" has some words, a `code` span and *emphasis*\")
+                    acc)))))
+(define markdown-text
+  (let ((out (open-output-string)))
+    (for-each (lambda (line) (write-string line out) (newline out)) markdown-lines)
+    (get-output-string out)))
+(define data-rows
+  (let loop ((i 2000) (acc '()))
+    (if (= i 0) acc
+        (loop (- i 1)
+              (cons (list (string->symbol (string-append \"lang\" (number->string i)))
+                          (string-append \"server-\" (number->string i))
+                          (list \"--stdio\" \"--log=info\")
+                          (list 'extensions \"rs\" \"toml\")
+                          (= 0 (remainder i 3))
+                          (* i 1.5))
+                    acc)))))
+(define (rows->text)
+  (let ((out (open-output-string)))
+    (for-each (lambda (row) (write row out) (newline out)) data-rows)
+    (get-output-string out)))
 ";
 
 /// How many times [`Run::RoundTrip`] calls `identity` from Rust.
@@ -11,6 +37,9 @@ pub const ROUND_TRIPS: i64 = 100_000;
 
 /// How many definitions [`compile_source`] holds.
 const COMPILED_DEFINITIONS: usize = 2_000;
+
+/// How many macro uses [`macro_source`] holds.
+const MACRO_USES: usize = 1_000;
 
 pub struct Workload {
     pub name: &'static str,
@@ -28,8 +57,8 @@ pub enum Run {
     Natives(&'static str),
     /// [`ROUND_TRIPS`] calls from Rust of `identity` with their index.
     RoundTrip,
-    /// Evaluating [`compile_source`].
-    Compile,
+    /// Evaluating the source the function builds.
+    Compile(fn() -> String),
 }
 
 /// Definitions to compile, each a procedure with a named `let`, a `cond`
@@ -46,6 +75,24 @@ pub fn compile_source() -> String {
         ));
     }
     source.push_str(&format!("(f{} 1)\n", COMPILED_DEFINITIONS - 1));
+    source
+}
+
+/// Uses of `define-editor-command`, each a procedure with a `let`, a `cond`
+/// and string building, then a call of the last one.
+pub fn macro_source() -> String {
+    let mut source = String::new();
+    for index in 0..MACRO_USES {
+        let case = index % 7;
+        source.push_str(&format!(
+            "(define-editor-command cmd{index} \"Runs command {index}.\" (pane count) \
+               (let ((label (string-append \"cmd\" (number->string count)))) \
+                 (cond ((< count 0) #f) \
+                       ((= count {case}) label) \
+                       (else (list pane label)))))\n"
+        ));
+    }
+    source.push_str(&format!("(cmd{} 'pane 1)\n", MACRO_USES - 1));
     source
 }
 
@@ -277,6 +324,228 @@ pub const WORKLOADS: &[Workload] = &[
         run: Run::Natives("(natives3 1000000)"),
     },
     Workload {
+        name: "apply append 2000 lists x300",
+        definitions: "
+(define append-lists (map list (iota1 2000)))
+(define (append-many reps)
+  (let loop ((i 0) (n 0))
+    (if (= i reps) n (loop (+ i 1) (+ n (length (apply append append-lists)))))))",
+        run: Run::Expression("(append-many 300)"),
+    },
+    Workload {
+        name: "merge sort 20k ordered + reversed",
+        definitions: "
+(define (reverse-onto acc tail)
+  (if (null? acc) tail (reverse-onto (cdr acc) (cons (car acc) tail))))
+(define (merge-lists a b less?)
+  (let loop ((a a) (b b) (acc '()))
+    (cond ((null? a) (reverse-onto acc b))
+          ((null? b) (reverse-onto acc a))
+          ((less? (car b) (car a)) (loop a (cdr b) (cons (car b) acc)))
+          (else (loop (cdr a) b (cons (car a) acc))))))
+(define (merge-sort l less?)
+  (let ((n (length l)))
+    (if (< n 2) l
+        (let split ((i (quotient n 2)) (front '()) (back l))
+          (if (= i 0)
+              (merge-lists (merge-sort (reverse front) less?) (merge-sort back less?) less?)
+              (split (- i 1) (cons (car back) front) (cdr back)))))))
+(define (span<? x y)
+  (or (< (car x) (car y)) (and (= (car x) (car y)) (< (cdr x) (cdr y)))))
+(define spans-ordered
+  (let loop ((i 20000) (acc '()))
+    (if (= i 0) acc (loop (- i 1) (cons (cons (quotient i 4) (remainder i 4)) acc)))))
+(define spans-reversed (reverse spans-ordered))
+(define (sort-spans)
+  (+ (caar (merge-sort spans-ordered span<?)) (caar (merge-sort spans-reversed span<?))))",
+        run: Run::Expression("(sort-spans)"),
+    },
+    Workload {
+        name: "split lines 5k x5",
+        definitions: "
+(define (split-lines text)
+  (let ((end (string-length text)))
+    (let loop ((i 0) (start 0) (lines '()))
+      (cond ((= i end)
+             (reverse (if (= start end) lines (cons (substring text start end) lines))))
+            ((char=? (string-ref text i) #\\newline)
+             (loop (+ i 1) (+ i 1) (cons (substring text start i) lines)))
+            (else (loop (+ i 1) start lines))))))
+(define (split-text reps)
+  (let loop ((r 0) (n 0))
+    (if (= r reps) n (loop (+ r 1) (+ n (length (split-lines markdown-text)))))))",
+        run: Run::Expression("(split-text 5)"),
+    },
+    Workload {
+        name: "words 5k lines x2",
+        definitions: "
+(define (word-char? c) (or (char-alphabetic? c) (char-numeric? c) (char=? c #\\_)))
+(define (words text)
+  (let ((end (string-length text)))
+    (let loop ((i 0) (start #f) (acc '()))
+      (cond ((= i end)
+             (if start (cons (string-downcase (substring text start end)) acc) acc))
+            ((word-char? (string-ref text i)) (loop (+ i 1) (or start i) acc))
+            (start (loop (+ i 1) #f (cons (string-downcase (substring text start i)) acc)))
+            (else (loop (+ i 1) #f acc))))))
+(define (count-words reps)
+  (let loop ((r 0) (n 0))
+    (if (= r reps) n (loop (+ r 1) (+ n (length (words markdown-text)))))))",
+        run: Run::Expression("(count-words 2)"),
+    },
+    Workload {
+        name: "string->list round trip 5k lines x4",
+        definitions: "
+(define (reverse-lines reps)
+  (let rep ((r 0) (n 0))
+    (if (= r reps) n
+        (rep (+ r 1)
+             (let loop ((l markdown-lines) (n n))
+               (if (null? l) n
+                   (loop (cdr l)
+                         (+ n (string-length
+                                (list->string (reverse (string->list (car l)))))))))))))",
+        run: Run::Expression("(reverse-lines 4)"),
+    },
+    Workload {
+        name: "string port table 3000 rows x10",
+        definitions: "
+(define (pad text width)
+  (string-append text (make-string (- width (string-length text)) #\\space)))
+(define (table-text rows)
+  (let ((out (open-output-string)))
+    (let loop ((i 0))
+      (when (< i rows)
+        (write-string \"| \" out)
+        (write-string (pad (number->string i) 8) out)
+        (write-string \" | \" out)
+        (write-string (pad (number->string (* i i) 16) 12) out)
+        (write-string \" | \" out)
+        (write-string (pad (if (even? i) \"even\" \"odd\") 6) out)
+        (write-string \" |\" out)
+        (newline out)
+        (loop (+ i 1))))
+    (string-length (get-output-string out))))
+(define (tables reps)
+  (let loop ((r 0) (n 0)) (if (= r reps) n (loop (+ r 1) (+ n (table-text 3000))))))",
+        run: Run::Expression("(tables 10)"),
+    },
+    Workload {
+        name: "records 500k",
+        definitions: "
+(define-record-type cursor
+  (make-cursor line column)
+  cursor?
+  (line cursor-line)
+  (column cursor-column set-cursor-column!))
+(define (cursors n)
+  (let loop ((i 0) (acc 0))
+    (if (= i n) acc
+        (let ((c (make-cursor i 0)))
+          (set-cursor-column! c (+ (cursor-line c) 1))
+          (loop (+ i 1) (+ acc (cursor-column c)))))))",
+        run: Run::Expression("(cursors 500000)"),
+    },
+    Workload {
+        name: "assoc string keys 148 x50k",
+        definitions: "
+(define (color-name i) (string-append \"color-\" (number->string i)))
+(define color-table
+  (let loop ((i 0) (acc '()))
+    (if (= i 148) acc (loop (+ i 1) (cons (cons (color-name i) i) acc)))))
+(define color-keys
+  (let ((keys (make-vector 148)))
+    (let loop ((i 0)) (when (< i 148) (vector-set! keys i (color-name i)) (loop (+ i 1))))
+    keys))
+(define (color-lookups n)
+  (let loop ((i 0) (acc 0))
+    (if (= i n) acc
+        (loop (+ i 1)
+              (+ acc (cdr (assoc (vector-ref color-keys (remainder i 148)) color-table)))))))",
+        run: Run::Expression("(color-lookups 50000)"),
+    },
+    Workload {
+        name: "hex numbers 200k",
+        definitions: "
+(define (hex-byte n)
+  (let ((digits (number->string n 16))) (if (< n 16) (string-append \"0\" digits) digits)))
+(define (hex-round-trips n)
+  (let loop ((i 0) (acc 0))
+    (if (= i n) acc
+        (loop (+ i 1)
+              (+ acc (string->number
+                       (string-append (hex-byte (remainder i 256))
+                                      (hex-byte (remainder (* i 7) 256)))
+                       16))))))",
+        run: Run::Expression("(hex-round-trips 200000)"),
+    },
+    Workload {
+        name: "hook fan-out 5 x100k",
+        definitions: "
+(define hooks
+  (list (lambda (pane start end) (- end start))
+        (lambda arguments (length arguments))
+        (lambda (pane . range) (apply + range))
+        (lambda (pane start end) (if (< start end) 1 0))
+        (lambda arguments (apply (lambda (pane start end) start) arguments))))
+(define (fire-hooks n)
+  (let loop ((i 0) (acc 0))
+    (if (= i n) acc
+        (loop (+ i 1)
+              (let fan ((remaining hooks) (acc acc))
+                (if (null? remaining) acc
+                    (fan (cdr remaining) (+ acc ((car remaining) 'pane i (+ i 10))))))))))",
+        run: Run::Expression("(fire-hooks 100000)"),
+    },
+    Workload {
+        name: "error objects 200k",
+        definitions: "
+(define (error-objects n)
+  (let loop ((i 0) (acc 0))
+    (if (= i n) acc
+        (loop (+ i 1)
+              (+ acc (guard (e ((error-object? e) (length (error-object-irritants e))))
+                       (error \"command failed\" i)))))))",
+        run: Run::Expression("(error-objects 200000)"),
+    },
+    Workload {
+        name: "equal? 500 hunks x250",
+        definitions: "
+(define (hunks n)
+  (let loop ((i n) (acc '()))
+    (if (= i 0) acc
+        (loop (- i 1)
+              (cons (list 'hunk i (vector i (+ i 3))
+                          (string-append \"old line \" (number->string i)))
+                    acc)))))
+(define hunks-a (hunks 500))
+(define hunks-b (hunks 500))
+(define (compare-hunks n)
+  (let loop ((i 0) (acc 0))
+    (if (= i n) acc (loop (+ i 1) (if (equal? hunks-a hunks-b) (+ acc 1) acc)))))",
+        run: Run::Expression("(compare-hunks 250)"),
+    },
+    Workload {
+        name: "read 2000 data rows x10",
+        definitions: "
+(define data-text (rows->text))
+(define (read-rows reps)
+  (let rep ((r 0) (n 0))
+    (if (= r reps) n
+        (rep (+ r 1)
+             (let ((in (open-input-string data-text)))
+               (let loop ((n n)) (if (eof-object? (read in)) n (loop (+ n 1)))))))))",
+        run: Run::Expression("(read-rows 10)"),
+    },
+    Workload {
+        name: "write 2000 data rows x10",
+        definitions: "
+(define (write-rows reps)
+  (let loop ((r 0) (n 0))
+    (if (= r reps) n (loop (+ r 1) (+ n (string-length (rows->text)))))))",
+        run: Run::Expression("(write-rows 10)"),
+    },
+    Workload {
         name: "call from Rust 100k",
         definitions: "(define (identity x) x)",
         run: Run::RoundTrip,
@@ -284,7 +553,17 @@ pub const WORKLOADS: &[Workload] = &[
     Workload {
         name: "compile 2000 definitions",
         definitions: "",
-        run: Run::Compile,
+        run: Run::Compile(compile_source),
+    },
+    Workload {
+        name: "compile 1000 macro uses",
+        definitions: "
+(define (register-command! name doc procedure) name)
+(define-syntax define-editor-command
+  (syntax-rules ()
+    ((_ name doc (argument ...) body ...)
+     (begin (define (name argument ...) body ...) (register-command! 'name doc name)))))",
+        run: Run::Compile(macro_source),
     },
     Workload {
         name: "1M live pairs, 3M churned",

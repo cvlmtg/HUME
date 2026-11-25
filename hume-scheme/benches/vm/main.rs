@@ -1,16 +1,259 @@
-use std::hint::black_box;
+//! Times the workloads in [`workloads`] on hume-scheme and on Steel 0.8.3,
+//! the interpreter HUME's scripting runs on.
+//!
+//! `cargo bench -p hume-scheme --bench vm` runs every workload on every
+//! engine, each in a process of its own under macOS's `/usr/bin/time -l`,
+//! and prints a Markdown table: per engine, the instructions retired per
+//! run net of a process that only sets up, and the fastest run's wall time.
+//! `RUNS` sets the runs per process (default 5). The engines:
+//!
+//! - `eval`: the workload's definitions evaluated in the REPL environment,
+//!   with the embedder natives defined.
+//! - `program`: the definitions as a library a program imports, where the
+//!   standard procedures' locations are immutable.
+//! - `steel`: the definitions run in a Steel engine.
+//!
+//! `run <engine> <workload> <runs>` and `startup <engine> <runs>` are the
+//! processes the table runs. Each prints the fastest run in nanoseconds and
+//! the value, or exits with status 2 when the engine cannot run the
+//! workload.
 
-use criterion::{Criterion, criterion_group, criterion_main};
-use hume_scheme::{Arity, Interpreter, Value};
+use std::env;
+use std::process::{Command, exit};
+use std::time::{Duration, Instant};
+
+use hume_scheme::{Arity, Interpreter, PrintMode, Value, print};
+use steel::SteelVal;
+use steel::steel_vm::engine::Engine;
+use steel::steel_vm::register_fn::RegisterFn;
 
 mod workloads;
 
-use workloads::{COMMON, ROUND_TRIPS, Run, WORKLOADS, compile_source};
+use workloads::{COMMON, ROUND_TRIPS, Run, WORKLOADS, Workload};
 
-/// An interpreter with the natives the workloads call, [`COMMON`] and every
-/// workload's definitions.
-fn interpreter() -> Interpreter {
+const ENGINES: [&str; 3] = ["eval", "program", "steel"];
+
+const DEFAULT_RUNS: usize = 5;
+
+/// What a process that cannot run its workload exits with.
+const UNSUPPORTED: i32 = 2;
+
+fn main() {
+    let args: Vec<String> = env::args().skip(1).filter(|arg| arg != "--bench").collect();
+    match args.as_slice() {
+        [] => table(),
+        [startup, engine, runs] if startup == "startup" => {
+            let runs = runs.parse().expect("a run count");
+            let fastest = start_ups(engine, runs);
+            println!("{} -", fastest.as_nanos());
+        }
+        [run, engine, workload, runs] if run == "run" => {
+            let workload = &WORKLOADS[workload.parse::<usize>().expect("a workload index")];
+            let runs = runs.parse().expect("a run count");
+            let outcome = match engine.as_str() {
+                "eval" => hume_eval(workload, runs),
+                "program" => hume_program(workload, runs),
+                "steel" => steel(workload, runs),
+                other => panic!("no engine {other}"),
+            };
+            match outcome {
+                Ok((fastest, value)) => println!("{} {value}", fastest.as_nanos()),
+                Err(reason) => {
+                    eprintln!("{reason}");
+                    exit(UNSUPPORTED);
+                }
+            }
+        }
+        _ => panic!("usage: vm [run <engine> <workload> <runs> | startup <engine> <runs>]"),
+    }
+}
+
+/// One engine's measurement of one workload.
+struct Measured {
+    instructions: f64,
+    fastest: Duration,
+    value: String,
+}
+
+impl Measured {
+    fn cells(&self) -> String {
+        format!(
+            "{:.1} | {:.2}",
+            self.instructions / 1e6,
+            self.fastest.as_secs_f64() * 1e3
+        )
+    }
+}
+
+fn table() {
+    if !cfg!(target_os = "macos") {
+        eprintln!("the table counts instructions with macOS's /usr/bin/time -l");
+        exit(1);
+    }
+    let runs: usize =
+        env::var("RUNS").map_or(DEFAULT_RUNS, |runs| runs.parse().expect("RUNS is a count"));
+    println!("Per run: instructions retired (Mi) and fastest wall time (ms), {runs} runs.\n");
+    print!("| workload |");
+    for engine in ENGINES {
+        print!(" {engine} Mi | {engine} ms |");
+    }
+    println!();
+    println!("|---|{}", "--:|".repeat(2 * ENGINES.len()));
+    print!("| startup |");
+    for engine in ENGINES {
+        let setup = counted(&["startup", engine, "0"]).expect("every engine starts");
+        let timed = counted(&["startup", engine, &runs.to_string()]).expect("every engine starts");
+        print!(" {} |", net(&timed, &setup, runs).cells());
+    }
+    println!();
+    let mut notes = Vec::new();
+    for (index, workload) in WORKLOADS.iter().enumerate() {
+        print!("| {} |", workload.name);
+        let mut hume_values = Vec::new();
+        let mut steel_value = None;
+        for engine in ENGINES {
+            match measure(engine, index, runs) {
+                Some(measured) => {
+                    print!(" {} |", measured.cells());
+                    match engine {
+                        "steel" => steel_value = Some(measured.value),
+                        _ => hume_values.push(measured.value),
+                    }
+                }
+                None => print!(" n/a | n/a |"),
+            }
+        }
+        println!();
+        let hume_value = hume_values
+            .first()
+            .expect("hume-scheme runs every workload");
+        assert!(
+            hume_values.iter().all(|value| value == hume_value),
+            "{}: eval and program return different values: {hume_values:?}",
+            workload.name
+        );
+        // Two implementations may print one value differently, so a Steel
+        // value that differs is a note, not a failure.
+        if let Some(steel_value) = steel_value.filter(|value| value != hume_value) {
+            notes.push(format!(
+                "- {}: hume-scheme returns `{hume_value}`, Steel `{steel_value}`.",
+                workload.name
+            ));
+        }
+    }
+    if !notes.is_empty() {
+        println!("\n{}", notes.join("\n"));
+    }
+}
+
+/// `timed`'s totals per run, net of `setup`'s.
+fn net(timed: &Measured, setup: &Measured, runs: usize) -> Measured {
+    Measured {
+        instructions: (timed.instructions - setup.instructions) / runs as f64,
+        fastest: timed.fastest,
+        value: timed.value.clone(),
+    }
+}
+
+/// `engine` on workload `index`: `runs` runs, net of a process that only
+/// sets up, or `None` when the engine cannot run it.
+fn measure(engine: &str, index: usize, runs: usize) -> Option<Measured> {
+    let index = index.to_string();
+    let setup = counted(&["run", engine, &index, "0"])?;
+    let timed = counted(&["run", engine, &index, &runs.to_string()])?;
+    Some(net(&timed, &setup, runs))
+}
+
+/// A process of the bench with `arguments`, under `/usr/bin/time -l`,
+/// with its totals.
+fn counted(arguments: &[&str]) -> Option<Measured> {
+    let program = env::current_exe().expect("the bench's own path");
+    let output = Command::new("/usr/bin/time")
+        .arg("-l")
+        .arg(program)
+        .args(arguments)
+        .output()
+        .expect("/usr/bin/time runs");
+    if output.status.code() == Some(UNSUPPORTED) {
+        return None;
+    }
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{arguments:?}: {stderr}");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let (fastest, value) = stdout
+        .trim()
+        .split_once(' ')
+        .expect("the fastest run and the value");
+    let instructions = stderr
+        .lines()
+        .find_map(|line| line.trim().strip_suffix("instructions retired"))
+        .and_then(|count| count.trim().parse().ok())
+        .unwrap_or_else(|| panic!("no instruction count in {stderr}"));
+    Some(Measured {
+        instructions,
+        fastest: Duration::from_nanos(fastest.parse().expect("nanoseconds")),
+        value: value.to_owned(),
+    })
+}
+
+/// The fastest of `runs` runs of `run`, and the value of the last.
+fn fastest_of(
+    runs: usize,
+    mut run: impl FnMut() -> Result<String, String>,
+) -> Result<(Duration, String), String> {
+    let mut fastest = Duration::ZERO;
+    let mut value = "-".to_owned();
+    for round in 0..runs {
+        let start = Instant::now();
+        value = run()?;
+        let elapsed = start.elapsed();
+        if round == 0 || elapsed < fastest {
+            fastest = elapsed;
+        }
+    }
+    Ok((fastest, value))
+}
+
+/// The fastest of `runs` start-ups of `engine`: a fresh interpreter
+/// ready to evaluate, and for a program the standard library imported.
+fn start_ups(engine: &str, runs: usize) -> Duration {
+    let started = fastest_of(runs, || {
+        match engine {
+            "eval" => drop(hume()),
+            "program" => {
+                let mut interpreter = hume();
+                interpreter
+                    .run_program("start", "(import (scheme base))")
+                    .map_err(|halt| format!("{halt:?}"))?;
+            }
+            "steel" => drop(Engine::new()),
+            other => panic!("no engine {other}"),
+        }
+        Ok("-".to_owned())
+    });
+    started.expect("every engine starts").0
+}
+
+fn written(interpreter: &Interpreter, value: Value) -> String {
+    let mut text = String::new();
+    print(
+        interpreter.heap(),
+        interpreter.symbols(),
+        value,
+        PrintMode::Write,
+        &mut text,
+    );
+    text
+}
+
+fn hume() -> Interpreter {
     let mut interpreter = Interpreter::new();
+    interpreter.set_recursion_limit(1_000_000);
+    interpreter
+}
+
+fn hume_eval(workload: &Workload, runs: usize) -> Result<(Duration, String), String> {
+    let mut interpreter = hume();
     interpreter.define_native("noop0", Arity::Exactly(0), |_, _, _| Ok(Value::Fixnum(1)));
     interpreter.define_native("noop1", Arity::Exactly(1), |_, _, arguments| {
         Ok(arguments[0])
@@ -18,48 +261,119 @@ fn interpreter() -> Interpreter {
     interpreter.define_native("noop3", Arity::Exactly(3), |_, _, arguments| {
         Ok(arguments[0])
     });
+    let definitions = format!("{COMMON}\n{}", workload.definitions);
     interpreter
-        .eval("common", COMMON)
-        .expect("the common definitions evaluate");
-    for workload in WORKLOADS {
-        interpreter
-            .eval(workload.name, workload.definitions)
-            .expect("a workload's definitions evaluate");
-    }
-    interpreter
+        .eval("definitions", &definitions)
+        .map_err(|halt| format!("{halt:?}"))?;
+    let source = match workload.run {
+        Run::Expression(source) | Run::Natives(source) => source.to_owned(),
+        Run::Compile(build) => build(),
+        Run::RoundTrip => {
+            let identity = interpreter
+                .eval("identity", "identity")
+                .map_err(|halt| format!("{halt:?}"))?;
+            return fastest_of(runs, || round_trips(&mut interpreter, identity));
+        }
+    };
+    fastest_of(runs, || {
+        let value = interpreter
+            .eval(workload.name, &source)
+            .map_err(|halt| format!("{halt:?}"))?;
+        Ok(written(&interpreter, value))
+    })
 }
 
-fn vm(c: &mut Criterion) {
-    let mut interpreter = interpreter();
-    let compiled = compile_source();
-    let identity = interpreter
-        .eval("identity", "identity")
-        .expect("identity is defined");
-    let mut group = c.benchmark_group("vm");
-    group.sample_size(10);
-    for workload in WORKLOADS {
-        group.bench_function(workload.name, |b| match workload.run {
-            Run::Expression(source) | Run::Natives(source) => b.iter(|| {
-                interpreter
-                    .eval(workload.name, black_box(source))
-                    .expect("a workload runs")
-            }),
-            Run::RoundTrip => b.iter(|| {
+fn round_trips(interpreter: &mut Interpreter, procedure: Value) -> Result<String, String> {
+    let mut value = Value::Unspecified;
+    for index in 0..ROUND_TRIPS {
+        value = interpreter
+            .call(procedure, &[Value::Fixnum(index)])
+            .map_err(|halt| format!("{halt:?}"))?;
+    }
+    Ok(written(interpreter, value))
+}
+
+/// The names `definitions` defines as procedures or macros at the start of
+/// a line, where every top-level definition in [`workloads`] begins.
+fn defined_names(definitions: &str) -> Vec<&str> {
+    definitions
+        .lines()
+        .filter_map(|line| {
+            line.strip_prefix("(define (")
+                .or_else(|| line.strip_prefix("(define-syntax "))
+        })
+        .filter_map(|rest| rest.split([' ', ')']).next())
+        .collect()
+}
+
+/// The standard libraries whose procedures the workloads' definitions call.
+const LIBRARY_IMPORTS: &str = "(scheme base) (scheme char) (scheme read) (scheme write)";
+
+/// The workload's definitions as a library a program imports.
+fn hume_program(workload: &Workload, runs: usize) -> Result<(Duration, String), String> {
+    let mut interpreter = hume();
+    let definitions = format!("{COMMON}\n{}", workload.definitions);
+    let exports = defined_names(&definitions).join(" ");
+    let library = format!(
+        "(define-library (bench) (export {exports}) (import {LIBRARY_IMPORTS}) (begin {definitions}))"
+    );
+    interpreter.set_library_resolver(move |_| Ok(("bench.sld".to_owned(), library.clone())));
+    interpreter
+        .run_program("warm", "(import (scheme base) (bench))")
+        .map_err(|halt| format!("{halt:?}"))?;
+    let source = match workload.run {
+        Run::Expression(source) => source.to_owned(),
+        Run::Compile(build) => build(),
+        Run::Natives(_) => {
+            return Err("a program cannot import natives the embedder defines".to_owned());
+        }
+        Run::RoundTrip => {
+            let identity = interpreter
+                .run_program("identity", "(import (bench)) identity")
+                .map_err(|halt| format!("{halt:?}"))?;
+            return fastest_of(runs, || round_trips(&mut interpreter, identity));
+        }
+    };
+    let program = format!("(import (scheme base) (bench))\n{source}");
+    fastest_of(runs, || {
+        let value = interpreter
+            .run_program(workload.name, &program)
+            .map_err(|halt| format!("{halt:?}"))?;
+        Ok(written(&interpreter, value))
+    })
+}
+
+fn steel(workload: &Workload, runs: usize) -> Result<(Duration, String), String> {
+    let mut steel = Engine::new();
+    steel.register_fn("noop0", || 1isize);
+    steel.register_fn("noop1", |x: isize| x);
+    steel.register_fn("noop3", |x: isize, _: isize, _: isize| x);
+    let definitions = format!("{COMMON}\n{}", workload.definitions);
+    steel
+        .compile_and_run_raw_program(definitions)
+        .map_err(|error| error.to_string())?;
+    let source = match workload.run {
+        Run::Expression(source) | Run::Natives(source) => source.to_owned(),
+        Run::Compile(build) => build(),
+        Run::RoundTrip => {
+            return fastest_of(runs, || {
+                let mut value = SteelVal::Void;
                 for index in 0..ROUND_TRIPS {
-                    interpreter
-                        .call(identity, &[Value::Fixnum(black_box(index))])
-                        .expect("identity returns");
+                    value = steel
+                        .call_function_by_name_with_args(
+                            "identity",
+                            vec![SteelVal::IntV(index as isize)],
+                        )
+                        .map_err(|error| error.to_string())?;
                 }
-            }),
-            Run::Compile => b.iter(|| {
-                interpreter
-                    .eval(workload.name, black_box(&compiled))
-                    .expect("the compiled source runs")
-            }),
-        });
-    }
-    group.finish();
+                Ok(value.to_string())
+            });
+        }
+    };
+    fastest_of(runs, || {
+        let values = steel
+            .compile_and_run_raw_program(source.clone())
+            .map_err(|error| error.to_string())?;
+        Ok(values.last().map_or("-".to_owned(), ToString::to_string))
+    })
 }
-
-criterion_group!(benches, vm);
-criterion_main!(benches);
