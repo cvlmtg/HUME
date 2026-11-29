@@ -17,6 +17,8 @@
 - After you move the cursor in the `:` or `|` prompt, `Up` keeps walking the same history matches, as in `/`, `?` and `s`.
 - A `/` or `?` pattern you confirm goes into the history even when it is invalid, so `Up` brings it back to fix.
 - `surround-add` takes a count.
+- Enter, `o` and `O` on a comment line start the new line with the same comment marker.
+- `J` drops the comment marker of the line it joins when both lines are comments.
 
 ### Panes & interface
 - Added a new theme: workbench

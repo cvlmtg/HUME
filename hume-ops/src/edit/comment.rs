@@ -8,7 +8,7 @@
 //! uncommented, whichever kind it holds; otherwise every unit is commented
 //! in its preferred kind.
 
-use hume_core::{BlockCommentPair, CommentTokens};
+use hume_core::{BlockCommentPair, CommentTokens, LineCommentTokens};
 use hume_editing::edit::{Edited, Landing, Landings, edit};
 use hume_editing::selection::EditView;
 use hume_editing::state::EditState;
@@ -342,15 +342,25 @@ fn line_token_deletion(
     line: ContentLine,
     tokens: CommentTokens<'_>,
 ) -> Option<ClusterRange> {
+    let token = line_comment_token(text, line, tokens.line()?)?;
+    let line_end = text.lines().newline(line).into();
+    let end = single_space_after(text, token.end(), line_end).unwrap_or(token.end());
+    ClusterRange::between(text.full_slice(), token.start(), end)
+}
+
+/// The longest of `tokens` that starts `line` after its indent: a line that
+/// has one is a comment line.
+pub(in crate::edit) fn line_comment_token(
+    text: &BufferText,
+    line: ContentLine,
+    tokens: &LineCommentTokens,
+) -> Option<ClusterRange> {
     let start = text.lines().indent_end(line);
     let token_end = tokens
-        .line()?
         .iter()
         .filter_map(|token| match_forward(text, start, token))
         .max_by_key(|end| end.offset())?;
-    let line_end = text.lines().newline(line).into();
-    let end = single_space_after(text, token_end, line_end).unwrap_or(token_end);
-    ClusterRange::between(text.full_slice(), start, end)
+    ClusterRange::between(text.full_slice(), start, token_end)
 }
 
 /// The end of the cluster at `at` when it is one U+0020 ending by `limit`.

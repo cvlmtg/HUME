@@ -320,6 +320,25 @@ fn line_comment_primary(ed: &Editor, name: &str) -> Option<String> {
 }
 
 #[test]
+fn comment_lines_in_a_fence_take_the_fence_languages_token() {
+    require_fixtures();
+    let (mut ed, bid) = markdown_editor_with("```rust\n// a\n// b\n```\n", &repo_runtime_dirs());
+    assert!(
+        has_layer_of(&ed, bid, "rust"),
+        "premise: the fence is a rust layer"
+    );
+
+    ed.feed_keys([key('j'), key('o')]);
+    assert_eq!(
+        ed.doc().text().to_string(),
+        "```rust\n// a\n// \n// b\n```\n"
+    );
+
+    ed.feed_keys([key_esc(), key('u'), key('J')]);
+    assert_eq!(ed.doc().text().to_string(), "```rust\n// a b\n```\n");
+}
+
+#[test]
 fn an_injected_layer_loads_its_languages_bundled_data() {
     require_fixtures();
     let (ed, bid) = markdown_editor_with("```rust\nfn f() {}\n```\n", &repo_runtime_dirs());

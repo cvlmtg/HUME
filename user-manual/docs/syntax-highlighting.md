@@ -153,7 +153,7 @@ If the language server you'll connect expects a different identifier than `"my-l
 
 A language with no roots uses the directory HUME was started in.
 
-`#:comment-tokens` and `#:block-comment-tokens` set what `G G` writes and recognises. `G G` writes the first entry of each list. Any entry counts as a comment when removing one:
+`#:comment-tokens` and `#:block-comment-tokens` set what `G G` writes and recognises. `G G` writes the first entry of each list. Any entry counts as a comment when removing one. Enter, `o` and `O` continue a line that starts with any `#:comment-tokens` entry, and `J` drops it from the joined line:
 
 ```scheme
 (configure-language! "my-lang"

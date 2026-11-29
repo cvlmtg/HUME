@@ -13,6 +13,7 @@ use hume_ops::edit::{
 use hume_rope::offset::{CharOffset, ExclusiveRange};
 use hume_treesitter::indent::{electric_indent, indent_for_new_line};
 
+use super::comment::line_comment_tokens_at;
 use super::{
     FocusedPane, apply_focused_edit_grouped, autoindent_armed, doc, effective_word_chars,
     pane_view, rearm_autoindent_lines, tab_format,
@@ -42,8 +43,10 @@ fn indent_tree(state: &mut EditorState, scopes: &mut ScopeRegistry, bid: BufferI
 /// With `indent-smart` off every new line starts at the left margin.
 /// Otherwise the tree is brought current and a new line gets the width it
 /// computes, or a copy of the current line's indent where it computes none
-/// (no grammar, no indents query). Every break is planned against the
-/// pre-edit text before the edit borrows the buffer mutably.
+/// (no grammar, no indents query). A break in a comment line continues the
+/// comment in the language of the layer at the line's text, so the tree is
+/// brought current for its injected languages too. Every break is planned
+/// against the pre-edit text before the edit borrows the buffer mutably.
 pub(super) fn break_line(
     state: &mut EditorState,
     view: &mut EngineView,
@@ -53,6 +56,7 @@ pub(super) fn break_line(
 ) {
     let bid = fp.bid(view);
     let smart = indent_tree(state, &mut view.registry, bid);
+    ensure_syntax_current(state, &mut view.registry, bid, SyntaxUse::InjectedLanguages);
     let buf = doc(state, view, fp.pane());
     let (style, tab_width) = tab_format(buf, &state.settings);
     let (pairs_enabled, pairs) = buf.overrides.auto_pairs_ref(&state.settings);
@@ -73,6 +77,7 @@ pub(super) fn break_line(
         style,
         tab_width,
         new_indent,
+        |at| line_comment_tokens_at(buf, &state.config.languages, at),
     );
     apply_focused_edit_grouped(state, view, fp, move |s| apply_line_break_plan(s, plan));
 }

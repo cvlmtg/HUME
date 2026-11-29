@@ -107,7 +107,7 @@ When no selection has anything to change, or a result doesn't fit (past the larg
 | `>` | Indent lines touched by a selection |
 | `<` | Unindent lines touched by a selection |
 
-`J` replaces each line break with one space and drops the next line's indentation, so joined code or prose has no gap in the middle. When the next line is empty or only whitespace, no space is added. Joining several lines at once leaves a cursor on each inserted space.
+`J` replaces each line break with one space and drops the next line's indentation, so joined code or prose has no gap in the middle. When the next line is empty or only whitespace, no space is added. Joining two comment lines also drops the second line's comment marker (see [Comments](#comments)). Joining several lines at once leaves a cursor on each inserted space.
 
 `&` lines up your selections in one column, using the primary selection's line as the starting point:
 
@@ -128,7 +128,7 @@ Which end of the selection is the anchor decides whether it aligns to the left o
 
 ## Indentation
 
-Enter, `o` and `O` start the new line at the indent the surrounding code calls for: one level deeper after a line that opens a block, level with the code around it otherwise. With `insert-auto-pairs` on, Enter between a pair of brackets opens a block. The cursor lands on an indented line and the closing bracket moves to the line below.
+Enter, `o` and `O` start the new line at the indent the surrounding code calls for: one level deeper after a line that opens a block, level with the code around it otherwise. On a comment line, the new line continues the comment at its indent instead (see [Comments](#comments)). With `insert-auto-pairs` on, Enter between a pair of brackets opens a block. The cursor lands on an indented line and the closing bracket moves to the line below.
 
 When the first thing you type on a new line closes a block, such as a closing bracket or keyword, the line moves back to the block's indent. A closing word moves back once it is finished: when you type a space or punctuation after it, or press Enter. A line whose indent you changed by hand is left alone.
 
@@ -155,6 +155,10 @@ Line comments on several lines all start at the same column, and blank lines are
 `G G` on a commented line removes the comment, whichever kind it is: a line comment with the space after it, or a block comment's start and end with the space inside each.
 
 With several selections, the primary selection decides, or the first selection with text when the primary's lines are all blank. If its lines are commented, `G G` uncomments every selection. Otherwise it comments every selection, including lines that already have a comment.
+
+Enter, `o` and `O` on a line that starts with a line comment start the new line with the same comment, at the same indent, along with the spaces after the comment marker. Enter before the marker breaks the line as usual. A comment after code on the same line isn't continued.
+
+`J` on two lines that start with the same line comment drops the second line's marker, so the comment reads as one line.
 
 Inside an embedded block, such as a fenced code block in Markdown, the block's own language decides the comment. To change a language's comments, see `configure-language!` in [Language settings](syntax-highlighting.md#language-settings).
 

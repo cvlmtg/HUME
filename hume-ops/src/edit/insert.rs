@@ -2,6 +2,7 @@
 
 use std::borrow::Cow;
 
+use hume_core::LineCommentTokens;
 use hume_editing::edit::Edited;
 use hume_editing::edit::Landing;
 use hume_editing::indent::BreakIndent;
@@ -15,8 +16,10 @@ use hume_rope::offset::{CharOffset, ExclusiveRange};
 use hume_rope::width::{indent_stop, str_width, tab_advance};
 
 use super::apply_edit;
+use super::comment::line_comment_token;
 use crate::auto_pairs::{Pair, pair_around};
 use crate::register::Placement;
+use crate::word_unit::next_nonblank;
 
 /// Insert `ch` at every selection.
 ///
@@ -198,6 +201,7 @@ pub enum NewLineIndent<F> {
     /// - a non-collapsed selection;
     /// - a cursor at or before the first non-blank character of a line with
     ///   content;
+    /// - a break that continues a comment (see [`plan_line_breaks`]);
     /// - the first line, for `AboveLine`.
     Smart(F),
 }
@@ -235,7 +239,15 @@ impl<F: FnMut(ClusterStart) -> Option<BreakIndent>> NewLineIndent<F> {
 /// earlier auto-indent recorded as its own; see `owned_indent`. A collapsed
 /// cursor on a blank line whose whitespace is owned vacates it. Empty (or an
 /// index with no entry) when nothing is owned yet.
-pub fn plan_line_breaks(
+///
+/// `line_comments` gives the line comment tokens of the language at a line's
+/// first non-blank cluster. A break at or past the end of the token that
+/// starts a comment line continues the comment: the new line starts with
+/// that line's indent, token and the blanks after the token, up to the
+/// break, in place of any other indent. A line opened above a comment line
+/// starts with its whole prefix.
+#[allow(clippy::too_many_arguments)]
+pub fn plan_line_breaks<'t>(
     view: EditView<'_>,
     place: LineBreak,
     allowed: &[ExclusiveRange<CharOffset>],
@@ -243,6 +255,7 @@ pub fn plan_line_breaks(
     style: TabStyle,
     tab_width: u8,
     mut new_indent: NewLineIndent<impl FnMut(ClusterStart) -> Option<BreakIndent>>,
+    mut line_comments: impl FnMut(ClusterStart) -> Option<&'t LineCommentTokens>,
 ) -> LineBreakPlan {
     let text = view.text();
     let breaks = view
@@ -250,37 +263,49 @@ pub fn plan_line_breaks(
         .map(|sel| {
             let indent = line_indent_range(text, sel.start().offset());
             match place {
-                LineBreak::AtCursor if !sel.is_cursor() => PlannedBreak {
-                    removed: Some(sel.covered()),
-                    at: sel.start(),
-                    lead: format!("\n{}", new_indent.fallback(text, indent)),
-                    tail: String::new(),
-                },
+                LineBreak::AtCursor if !sel.is_cursor() => {
+                    let prefix = comment_prefix(text, indent, sel.start(), &mut line_comments);
+                    PlannedBreak {
+                        removed: Some(sel.covered()),
+                        at: sel.start(),
+                        lead: format!(
+                            "\n{}",
+                            prefix.unwrap_or_else(|| new_indent.fallback(text, indent))
+                        ),
+                        tail: String::new(),
+                    }
+                }
                 LineBreak::AtCursor => {
                     let head = sel.head();
                     let before_content =
                         !indent.is_blank() && head.offset() <= indent.ws_end.offset();
-                    let computed = if before_content {
-                        None
+                    let (lead, tail) = if let Some(prefix) =
+                        comment_prefix(text, indent, head, &mut line_comments)
+                    {
+                        (format!("\n{prefix}"), String::new())
                     } else {
-                        new_indent.computed(head)
-                    };
-                    let (lead, tail) = match computed {
-                        None => (
-                            format!("\n{}", new_indent.fallback(text, indent)),
-                            String::new(),
-                        ),
-                        Some(BreakIndent { width, after_token }) => {
-                            let new_line =
-                                |width| format!("\n{}", style.render_indent(width, tab_width));
-                            let opens_block = after_token
-                                && pair_around(text, head, pairs)
-                                    .is_some_and(|p| !p.is_symmetric());
-                            if opens_block {
-                                let inner = width.advance_saturating(indent_stop(1, tab_width));
-                                (new_line(inner), new_line(width))
-                            } else {
-                                (new_line(width), String::new())
+                        let computed = if before_content {
+                            None
+                        } else {
+                            new_indent.computed(head)
+                        };
+                        match computed {
+                            None => (
+                                format!("\n{}", new_indent.fallback(text, indent)),
+                                String::new(),
+                            ),
+                            Some(BreakIndent { width, after_token }) => {
+                                let new_line =
+                                    |width| format!("\n{}", style.render_indent(width, tab_width));
+                                let opens_block = after_token
+                                    && pair_around(text, head, pairs)
+                                        .is_some_and(|p| !p.is_symmetric());
+                                if opens_block {
+                                    let inner = width.advance_saturating(indent_stop(1, tab_width));
+                                    (new_line(inner), new_line(width))
+                                } else {
+                                    (new_line(width), String::new())
+                                }
                             }
                         }
                     };
@@ -296,19 +321,28 @@ pub fn plan_line_breaks(
                         sel.is_cursor(),
                         "plan_line_breaks: a line break above needs collapsed selections"
                     );
-                    let line = text.char_to_line(sel.start().offset());
-                    let computed = (line != ContentLine::default())
-                        .then(|| {
-                            new_indent.computed(text.lines().newline(line.retreat_saturating(1)))
-                        })
-                        .flatten();
+                    let lead =
+                        match comment_prefix(text, indent, indent.line_break, &mut line_comments) {
+                            Some(prefix) => prefix,
+                            None => {
+                                let line = text.char_to_line(sel.start().offset());
+                                let computed = (line != ContentLine::default())
+                                    .then(|| {
+                                        new_indent.computed(
+                                            text.lines().newline(line.retreat_saturating(1)),
+                                        )
+                                    })
+                                    .flatten();
+                                computed.map_or_else(
+                                    || new_indent.fallback(text, indent),
+                                    |c| style.render_indent(c.width, tab_width),
+                                )
+                            }
+                        };
                     PlannedBreak {
                         removed: None,
                         at: indent.start,
-                        lead: computed.map_or_else(
-                            || new_indent.fallback(text, indent),
-                            |c| style.render_indent(c.width, tab_width),
-                        ),
+                        lead,
                         tail: "\n".to_owned(),
                     }
                 }
@@ -321,9 +355,35 @@ pub fn plan_line_breaks(
     }
 }
 
+/// What a line split at `split` starts its new line with when `indent`'s
+/// line is a comment line and `split` is not before the end of its token:
+/// the line's indent, its token and the blanks after the token, up to
+/// `split`.
+fn comment_prefix<'t>(
+    text: &BufferText,
+    indent: LineIndent,
+    split: ClusterStart,
+    line_comments: &mut impl FnMut(ClusterStart) -> Option<&'t LineCommentTokens>,
+) -> Option<String> {
+    if indent.is_blank() {
+        return None;
+    }
+    let line = text.char_to_line(indent.start.offset());
+    let token = line_comment_token(text, line, line_comments(indent.ws_end)?)?;
+    if split.offset() < token.end().offset() {
+        return None;
+    }
+    let end = next_nonblank(text, token.end(), split.into()).unwrap_or(split);
+    Some(
+        text.slice(ExclusiveRange::new(indent.start.offset(), end.offset()))
+            .to_string(),
+    )
+}
+
 /// Apply `plan` to `state`. Each cursor lands at the end of its break's
-/// leading part: on the first char after a copied or computed indent, or on
-/// the new blank line's `\n` for [`LineBreak::AboveLine`].
+/// leading part: on the first char after a copied or computed indent or a
+/// continued comment's prefix, or on the new blank line's `\n` for
+/// [`LineBreak::AboveLine`].
 ///
 /// # Panics
 /// Panics if `plan` was computed for another text or another number of

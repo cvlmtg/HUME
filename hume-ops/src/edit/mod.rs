@@ -38,7 +38,7 @@ pub use insert::{
     insert_char, insert_placement, insert_str, insert_tab, insert_values, owned_blank_indent,
     plan_line_breaks,
 };
-pub use join::join_lines_select_spaces;
+pub use join::{JoinPlan, apply_join_plan, plan_join_lines};
 pub use paste::{paste_after, paste_before, paste_placement, replaced_texts};
 pub use pipe::fit_pipe_output;
 pub use replace::{

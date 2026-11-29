@@ -1,6 +1,7 @@
 use super::super::*;
 use crate::auto_pairs::{DEFAULT_PAIRS, Pair};
 use crate::edit::insert::line_indent_range;
+use hume_core::LineCommentTokens;
 use hume_editing::indent::BreakIndent;
 use hume_editing::selection::{EditView, SelectionSet};
 use hume_editing::tab_style::TabStyle;
@@ -45,6 +46,33 @@ fn break_with(
     indent: Option<BreakIndent>,
     asked: &mut Vec<usize>,
 ) -> Edited {
+    break_in(text, sels, place, allowed, pairs, None, indent, asked)
+}
+
+/// [`break_with`] in a language whose line comment tokens are `//` and
+/// `///`, with nothing owned and no pairs.
+fn break_in_comments(
+    text: BufferText,
+    sels: SelectionSet,
+    place: LineBreak,
+    indent: Option<BreakIndent>,
+    asked: &mut Vec<usize>,
+) -> Edited {
+    let tokens = LineCommentTokens::from_strs(&["//", "///"]);
+    break_in(text, sels, place, &[], &[], Some(&tokens), indent, asked)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn break_in(
+    text: BufferText,
+    sels: SelectionSet,
+    place: LineBreak,
+    allowed: &[ExclusiveRange<CharOffset>],
+    pairs: &[Pair],
+    comments: Option<&LineCommentTokens>,
+    indent: Option<BreakIndent>,
+    asked: &mut Vec<usize>,
+) -> Edited {
     let plan = plan_line_breaks(
         EditView::bind(&text, &sels),
         place,
@@ -56,6 +84,7 @@ fn break_with(
             asked.push(split.offset().index());
             indent
         }),
+        |_| comments,
     );
     apply_line_break_plan(test_fixtures::testing::state(text, sels), plan)
 }
@@ -742,6 +771,146 @@ fn newline_indent_two_cursors_second_on_blank_line_newline() {
     );
 }
 
+// ── Comment continuation ──────────────────────────────────────────────
+
+fn comment_break(text: BufferText, sels: SelectionSet) -> Edited {
+    break_in_comments(text, sels, LineBreak::AtCursor, None, &mut Vec::new())
+}
+
+#[test]
+fn line_break_in_a_comment_continues_it() {
+    assert_state!(
+        "    // ab-[c]>d\n",
+        |(text, sels)| comment_break(text, sels),
+        "    // ab\n    // -[c]>d\n"
+    );
+}
+
+#[test]
+fn line_break_at_a_comment_lines_end_continues_it() {
+    assert_state!(
+        "// a-[\n]>",
+        |(text, sels)| comment_break(text, sels),
+        "// a\n// -[\n]>"
+    );
+}
+
+#[test]
+fn line_break_continues_the_longest_token() {
+    assert_state!(
+        "/// a-[b]>\n",
+        |(text, sels)| comment_break(text, sels),
+        "/// a\n/// -[b]>\n"
+    );
+}
+
+#[test]
+fn line_break_copies_the_blanks_after_the_token() {
+    assert_state!(
+        "//   x-[y]>\n",
+        |(text, sels)| comment_break(text, sels),
+        "//   x\n//   -[y]>\n"
+    );
+}
+
+#[test]
+fn line_break_copies_the_blanks_after_the_token_up_to_the_cursor() {
+    assert_state!(
+        "// -[ ]> x\n",
+        |(text, sels)| comment_break(text, sels),
+        "// \n// -[ ]> x\n"
+    );
+}
+
+#[test]
+fn line_break_right_after_the_token_continues_it_bare() {
+    assert_state!(
+        "//-[x]>y\n",
+        |(text, sels)| comment_break(text, sels),
+        "//\n//-[x]>y\n"
+    );
+}
+
+#[test]
+fn line_break_before_the_token_is_plain() {
+    assert_state!(
+        "  -[/]>/ a\n",
+        |(text, sels)| comment_break(text, sels),
+        "  \n  -[/]>/ a\n"
+    );
+}
+
+#[test]
+fn line_break_inside_the_token_is_plain() {
+    assert_state!(
+        "/-[/]> a\n",
+        |(text, sels)| comment_break(text, sels),
+        "/\n-[/]> a\n"
+    );
+}
+
+#[test]
+fn line_break_in_a_comment_after_code_is_plain() {
+    assert_state!(
+        "x; // a-[b]>\n",
+        |(text, sels)| comment_break(text, sels),
+        "x; // a\n-[b]>\n"
+    );
+}
+
+#[test]
+fn line_break_in_a_comment_keeps_its_indent_without_asking() {
+    let mut asked = Vec::new();
+    assert_state!(
+        "    // a-[b]>\n",
+        |(text, sels)| break_in_comments(
+            text,
+            sels,
+            LineBreak::AtCursor,
+            indent(8, true),
+            &mut asked
+        ),
+        "    // a\n    // -[b]>\n"
+    );
+    assert!(asked.is_empty(), "asked about {asked:?}");
+}
+
+#[test]
+fn line_break_over_a_selection_in_a_comment_continues_it() {
+    assert_state!(
+        "// a-[bc]>d\n",
+        |(text, sels)| comment_break(text, sels),
+        "// a\n// -[d]>\n"
+    );
+}
+
+#[test]
+fn line_break_continues_each_cursors_comment() {
+    assert_state!(
+        "// a-{b}>\n/// c-[d]>\n",
+        |(text, sels)| comment_break(text, sels),
+        "// a\n// -{b}>\n/// c\n/// -[d]>\n"
+    );
+}
+
+#[test]
+fn line_break_above_a_comment_line_copies_its_prefix() {
+    assert_state!(
+        "  //  -[a]>\n",
+        |(text, sels)| break_in_comments(text, sels, LineBreak::AboveLine, None, &mut Vec::new()),
+        "  //  -[\n]>  //  a\n"
+    );
+}
+
+#[test]
+fn line_break_above_a_code_line_copies_its_indent() {
+    assert_state!(
+        "  -[x]>; // a\n",
+        |(text, sels)| break_in_comments(text, sels, LineBreak::AboveLine, None, &mut Vec::new()),
+        "  -[\n]>  x; // a\n"
+    );
+}
+
 // ── Line break above the line (`O`) ──────────────────────────────────
 
 #[test]
@@ -851,6 +1020,7 @@ fn break_unindented(
         TabStyle::Soft,
         4,
         NewLineIndent::<fn(ClusterStart) -> Option<BreakIndent>>::LeftMargin,
+        |_| None,
     );
     apply_line_break_plan(test_fixtures::testing::state(text, sels), plan)
 }
@@ -1242,6 +1412,7 @@ fn line_break_renders_the_computed_width_in_the_tab_style() {
         TabStyle::Hard,
         4,
         NewLineIndent::Smart(|_| indent(6, false)),
+        |_| None,
     );
     let (text, sels) =
         apply_line_break_plan(test_fixtures::testing::state(text, sels), plan).into_test_result();
@@ -1545,6 +1716,7 @@ fn applying_a_line_break_plan_to_another_text_panics() {
         TabStyle::Soft,
         4,
         NewLineIndent::Smart(|_| None),
+        |_| None,
     );
     let (other_text, other_sels) = test_fixtures::testing::parse_state("-[b]>\n");
     apply_line_break_plan(test_fixtures::testing::state(other_text, other_sels), plan);
@@ -1562,6 +1734,7 @@ fn applying_a_line_break_plan_to_another_number_of_selections_panics() {
         TabStyle::Soft,
         4,
         NewLineIndent::Smart(|_| None),
+        |_| None,
     );
     let first = text.clusters().first();
     apply_line_break_plan(EditState::with_cursor(text, first), plan);

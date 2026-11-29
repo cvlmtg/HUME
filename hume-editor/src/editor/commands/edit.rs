@@ -5,22 +5,24 @@ use hume_engine::pipeline::EngineView;
 use hume_ops::MotionMode;
 use hume_ops::edit::yank_selections;
 use hume_ops::edit::{
-    IncrementRefusal, Stepping, align_selections, apply_increment_plan, delete_selection,
-    delete_selection_content, delete_word_backward, indent_lines, join_lines_select_spaces,
-    plan_increment, replace_selections, unindent_lines,
+    IncrementRefusal, Stepping, align_selections, apply_increment_plan, apply_join_plan,
+    delete_selection, delete_selection_content, delete_word_backward, indent_lines, plan_increment,
+    plan_join_lines, replace_selections, unindent_lines,
 };
 use hume_ops::register::{CLIPBOARD_REGISTER, KILL_RING_REGISTER, Piece};
 use hume_ops::surround::wrap_each_selection;
 
 use super::super::{EditorState, doc_ops};
+use super::comment::line_comment_tokens_at;
 use super::{
     CommandPane, ExitCursor, FocusedPane, apply_focused_edit_grouped, apply_pane_edit,
-    apply_pane_motion, begin_insert_session_preserving_register, begin_typed_run, doc,
+    apply_pane_motion, begin_insert_session_preserving_register, begin_typed_run, doc, pane_view,
     seek_pane_motion, tab_format, word_chars_owned,
 };
 use crate::editor::buffer::{Buffer, HistoryWalkResult};
 use crate::editor::error::CommandError;
 use crate::editor::position_stores::PositionStores;
+use crate::editor::syntax::{SyntaxUse, ensure_syntax_current};
 
 // ── Edit composites ───────────────────────────────────────────────────────────
 
@@ -283,7 +285,9 @@ pub(in crate::editor) fn cmd_replace(
     Ok(())
 }
 
-/// Join lines inside each selection and select the inserted spaces.
+/// Join lines inside each selection and select the inserted spaces. A
+/// joined comment line loses its comment token in the language of the layer
+/// at its text, so the tree is brought current for its injected languages.
 pub(in crate::editor) fn cmd_join_lines_select_spaces(
     state: &mut EditorState,
     view: &mut EngineView,
@@ -291,7 +295,13 @@ pub(in crate::editor) fn cmd_join_lines_select_spaces(
     _count: Count,
     _mode: MotionMode,
 ) -> Result<(), CommandError> {
-    apply_pane_edit(state, view, t, join_lines_select_spaces)?;
+    let bid = t.bid(view);
+    ensure_syntax_current(state, &mut view.registry, bid, SyntaxUse::InjectedLanguages);
+    let buf = state.buffers.get(bid);
+    let plan = plan_join_lines(pane_view(state, view, t), |at| {
+        line_comment_tokens_at(buf, &state.config.languages, at)
+    });
+    apply_pane_edit(state, view, t, move |s| apply_join_plan(s, plan))?;
     Ok(())
 }
 

@@ -1,5 +1,6 @@
-//! `toggle-comment` through the key path: `G G`, its refusals, and the
-//! language each selection resolves to.
+//! Comments through the key path: `G G`, its refusals, and the language
+//! each selection resolves to; Enter, `o` and `O` continuing a comment, and
+//! `J` joining comment lines.
 
 use super::*;
 
@@ -37,7 +38,7 @@ fn editor_in(src: &str, name: &str, line: &[&str], block: &[(&str, &str)]) -> Ed
 }
 
 fn rust_editor(src: &str) -> Editor {
-    editor_in(src, "rust", &["//"], &[("/*", "*/")])
+    editor_in(src, "rust", &["//", "///"], &[("/*", "*/")])
 }
 
 fn toggle(ed: &mut Editor) {
@@ -159,4 +160,63 @@ fn a_span_holding_the_block_end_refuses_the_toggle_without_line_comments() {
         ed.state.status_msg.text(),
         Some("Cannot comment: the text already holds the block comment end '-->'")
     );
+}
+
+#[test]
+fn enter_in_a_comment_continues_it() {
+    let mut ed = rust_editor("    // a-[b]>\n");
+
+    ed.feed_keys([key('i'), key_enter()]);
+
+    assert_eq!(state(&ed), "    // a\n    // -[b]>\n");
+}
+
+#[test]
+fn o_on_a_comment_line_continues_it() {
+    let mut ed = rust_editor("/// -[a]>\n");
+
+    ed.feed_key(key('o'));
+
+    assert_eq!(state(&ed), "/// a\n/// -[\n]>");
+}
+
+#[test]
+fn shift_o_on_a_comment_line_continues_it_above() {
+    let mut ed = rust_editor("  // -[a]>\n");
+
+    ed.feed_key(key('O'));
+
+    assert_eq!(state(&ed), "  // -[\n]>  // a\n");
+}
+
+#[test]
+fn j_drops_the_joined_comment_lines_token_in_one_undo_step() {
+    let mut ed = rust_editor("// -[a]>\n// b\n");
+
+    ed.feed_key(key('J'));
+    assert_eq!(state(&ed), "// a-[ ]>b\n");
+
+    ed.handle_key(key('u'));
+    assert_eq!(ed.doc().text().to_string(), "// a\n// b\n");
+    assert!(!ed.doc().can_undo());
+}
+
+#[test]
+fn without_a_language_j_keeps_the_comment_token_quietly() {
+    let mut ed = editor_from("// -[a]>\n// b\n");
+
+    ed.feed_key(key('J'));
+
+    assert_eq!(state(&ed), "// a-[ ]>// b\n");
+    assert_eq!(ed.state.status_msg.text(), None);
+}
+
+#[test]
+fn without_a_language_enter_is_a_plain_break_quietly() {
+    let mut ed = editor_from("// a-[b]>\n");
+
+    ed.feed_keys([key('i'), key_enter()]);
+
+    assert_eq!(state(&ed), "// a\n-[b]>\n");
+    assert_eq!(ed.state.status_msg.text(), None);
 }
