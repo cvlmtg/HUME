@@ -629,7 +629,7 @@ impl Vm {
             ControlCall::Handler(handler) => self.install_handler(base, handler)?,
             ControlCall::Raise(raise) => {
                 if let Raise::Error = raise {
-                    self.make_error_object(heap, base)?;
+                    self.make_error_object(heap, base);
                 }
                 self.raise_frame(raise, site, start);
                 return Ok(());

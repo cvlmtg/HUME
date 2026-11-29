@@ -507,7 +507,7 @@ fn record_chain_mark_peak(length: usize) -> usize {
 /// An error object whose message is a new string of `message` and whose
 /// irritants are a new list of `irritants`.
 fn error_object(heap: &mut Heap, message: &str, irritants: &[Value]) -> ErrorObjectHandle {
-    let message = heap.alloc_string(message.to_owned());
+    let message = Value::String(heap.alloc_string(message.to_owned()));
     let irritants = lists::from_slice(heap, irritants);
     heap.alloc_error_object(ErrorKind::Other, message, irritants)
 }
@@ -530,7 +530,10 @@ fn a_rooted_error_object_keeps_its_fields_and_an_unreachable_one_is_swept() {
     assert_eq!(census.strings.live, 2);
     assert_eq!(census.pairs.live, 2);
     let kept = heap.error_object(kept);
-    assert_eq!(heap.string(kept.message).to_str(), "kept");
+    let Value::String(message) = kept.message else {
+        panic!("the message is {:?}", kept.message);
+    };
+    assert_eq!(heap.string(message).to_str(), "kept");
     let first = as_pair(kept.irritants);
     assert_eq!(as_fixnum(heap.car(first)), 1);
     let second = as_pair(heap.cdr(first));

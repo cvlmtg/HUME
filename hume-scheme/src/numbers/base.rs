@@ -46,7 +46,19 @@ pub(super) fn is_integer(
     ))
 }
 
-/// `exact?`, and `exact-integer?`, since every exact number is an integer.
+/// `exact-integer?`, which is false for an object that is no number. Every
+/// exact number is an integer.
+pub(super) fn is_exact_integer(
+    _: &mut Heap,
+    _: &mut SymbolTable,
+    arguments: &[Value],
+) -> Result<Value, Error> {
+    Ok(Value::Bool(matches!(
+        Number::of(arguments[0]),
+        Some(Number::Exact(_))
+    )))
+}
+
 pub(super) fn is_exact(
     _: &mut Heap,
     _: &mut SymbolTable,
@@ -598,7 +610,14 @@ pub(super) fn rounded(value: Value, round: fn(f64) -> f64) -> Result<Value, Erro
     })
 }
 
-/// The simplest rational within the non-negative `y` of `x`.
+/// The simplest rational within the non-negative `y` of `x`: "The
+/// rationalize procedure returns the simplest rational number differing
+/// from x by no more than y" (§6.2.6). The result is a flonum, so a
+/// fraction counts as within `y` when its flonum is, and the result is the
+/// flonum of the simplest such fraction. The ends of the interval are
+/// rounded inward to flonums, which keeps `x` between them, and `x` is the
+/// result when the simplest fraction has a numerator or a denominator past
+/// 2^53.
 fn simplest_within(x: f64, y: f64) -> f64 {
     if x.is_nan() || y.is_nan() {
         f64::NAN
@@ -609,58 +628,124 @@ fn simplest_within(x: f64, y: f64) -> f64 {
     } else if x.is_infinite() || y == 0.0 {
         x
     } else {
-        let (low, high) = (x - y, x + y);
+        let (low, high) = inward_ends(x, y);
         if low > 0.0 {
             simplest_positive(low, high)
         } else if high < 0.0 {
-            -simplest_positive(-high, -low)
+            simplest_positive(-high, -low).map(|simplest| -simplest)
         } else {
-            0.0
+            Some(0.0)
         }
+        .unwrap_or(x)
     }
 }
 
-/// The simplest rational in `[start, end]`, `0 < start <= end`, by the
-/// continued fraction the two ends share: while no integer lies in the
-/// interval, the shared integer part becomes a term and the interval of the
-/// remaining fractional parts is replaced by its reciprocal. The first
-/// interval that holds an integer ends the fraction with the smallest one.
-///
-/// Each step more than doubles `high/low - 1` before rounding, and an
-/// interval above 1 that holds no integer has `high/low` below 2, so the
-/// loop ends. A step whose rounding makes the two ends meet ends it with
-/// that point.
-fn simplest_positive(start: f64, end: f64) -> f64 {
-    let (mut low, mut high) = (start, end);
-    // The result is `(h·t + h_prev) / (k·t + k_prev)` for the simplest
-    // rational `t` of the current interval.
-    let (mut h, mut h_prev, mut k, mut k_prev) = (1.0, 0.0, 0.0, 1.0);
-    let tail = loop {
-        // Whether the fraction ending in `t` lies in `[start, end]`. A
-        // reciprocal rounds, which can move `low` or `high` past an integer
-        // the exact one equals, so a tail is confirmed against the ends
-        // themselves: `start·q - p` and `end·q - p` rounded once keep their
-        // signs, which makes the test exact while `p` and `q` are.
-        let fits = |t: f64| {
-            let (p, q) = (h * t + h_prev, k * t + k_prev);
-            start.mul_add(q, -p) <= 0.0 && end.mul_add(q, -p) >= 0.0
-        };
-        let whole = low.ceil();
-        if fits(whole - 1.0) {
-            break whole - 1.0;
-        }
-        if whole <= high || fits(whole) {
-            break whole;
-        }
-        if low == high {
-            break low;
-        }
-        let term = low.floor();
-        (h, h_prev) = (h * term + h_prev, h);
-        (k, k_prev) = (k * term + k_prev, k);
-        (low, high) = ((high - term).recip(), (low - term).recip());
+/// The least flonum at least `x - y` and the greatest at most `x + y`, for
+/// a positive `y`. Knuth's TwoSum gives the rounding error of each end,
+/// whose sign tells whether the rounded end lies outside the exact one; an
+/// end that overflows lies outside it.
+fn inward_ends(x: f64, y: f64) -> (f64, f64) {
+    let error = |a: f64, b: f64, sum: f64| {
+        let a_virtual = sum - b;
+        let b_virtual = sum - a_virtual;
+        (a - a_virtual) + (b - b_virtual)
     };
-    (h * tail + h_prev) / (k * tail + k_prev)
+    let (low, high) = (x - y, x + y);
+    let low = if low.is_infinite() || error(x, -y, low) > 0.0 {
+        low.next_up()
+    } else {
+        low
+    };
+    let high = if high.is_infinite() || error(x, y, high) < 0.0 {
+        high.next_down()
+    } else {
+        high
+    };
+    (low, high)
+}
+
+/// The flonum of the simplest fraction whose flonum lies in `[start, end]`,
+/// `0 < start <= end`, by a descent of the Stern-Brocot tree: each node is
+/// the mediant of the nearest fractions found below and above the interval,
+/// and the first node inside it is the simplest. A node is placed by its
+/// flonum, which compares without rounding error: a numerator and a
+/// denominator of at most 2^53 are flonums, and their quotient rounds
+/// monotonically. A run of steps toward one side is measured by doubling,
+/// then halving, its length. `None` when the simplest fraction has a
+/// numerator or a denominator past 2^53.
+///
+/// Two ranges need no search. At or above 2^53 every flonum is an integer,
+/// so `start` is the simplest. At or below 2^-53 consecutive unit fractions
+/// lie closer together than consecutive flonums, so the largest unit
+/// fraction that rounds into the interval rounds to `end`, and it is the
+/// simplest.
+fn simplest_positive(start: f64, end: f64) -> Option<f64> {
+    // Every integer up to 2^53 is a flonum.
+    const LIMIT: u64 = 1 << 53;
+    if start >= LIMIT as f64 {
+        return Some(start);
+    }
+    if end <= 1.0 / LIMIT as f64 {
+        return Some(end);
+    }
+    let value = |(p, q): (u64, u64)| p as f64 / q as f64;
+    let place = |node| {
+        let value = value(node);
+        if value < start {
+            Ordering::Less
+        } else if value > end {
+            Ordering::Greater
+        } else {
+            Ordering::Equal
+        }
+    };
+    // The nearest fractions found below and above the interval, as
+    // `(numerator, denominator)`.
+    let (mut below, mut above): ((u64, u64), (u64, u64)) = ((0, 1), (1, 0));
+    loop {
+        for side in [Ordering::Less, Ordering::Greater] {
+            let (from, toward) = match side {
+                Ordering::Less => (below, above),
+                _ => (above, below),
+            };
+            // The node `steps` mediants from `from` toward `toward`, `None`
+            // past the limit.
+            let node = |steps: u64| {
+                let p = toward.0.checked_mul(steps)?.checked_add(from.0)?;
+                let q = toward.1.checked_mul(steps)?.checked_add(from.1)?;
+                (p <= LIMIT && q <= LIMIT).then_some((p, q))
+            };
+            // Whether the node `steps` away is no longer on `side`: inside
+            // the interval, past it, or past the limit. False up to some
+            // count and true from there on.
+            let leaves = |steps| node(steps).is_none_or(|node| place(node) != side);
+            let mut stays = 0;
+            let mut leaving = 1;
+            while !leaves(leaving) {
+                stays = leaving;
+                leaving *= 2;
+            }
+            while leaving - stays > 1 {
+                let middle = stays + (leaving - stays) / 2;
+                if leaves(middle) {
+                    leaving = middle;
+                } else {
+                    stays = middle;
+                }
+            }
+            let crossed = node(leaving)?;
+            if place(crossed) == Ordering::Equal {
+                return Some(value(crossed));
+            }
+            if stays > 0 {
+                let last = node(stays)?;
+                (below, above) = match side {
+                    Ordering::Less => (last, crossed),
+                    _ => (crossed, last),
+                };
+            }
+        }
+    }
 }
 
 /// `base` raised to the exact `exponent`, where `base` is not zero: a

@@ -492,7 +492,7 @@ pub(crate) struct RecordSlot {
 /// irritants.
 pub(crate) struct ErrorObjectSlot {
     pub(crate) kind: ErrorKind,
-    pub(crate) message: StringHandle,
+    pub(crate) message: Value,
     pub(crate) irritants: Value,
 }
 
@@ -1669,7 +1669,7 @@ impl Heap {
     pub(crate) fn alloc_error_object(
         &mut self,
         kind: ErrorKind,
-        message: StringHandle,
+        message: Value,
         irritants: Value,
     ) -> ErrorObjectHandle {
         ErrorObjectHandle(self.error_objects.alloc(
@@ -1978,7 +1978,7 @@ impl Heap {
                 }
                 HeapRef::ErrorObject(slot) => {
                     if let Some(error_object) = self.error_objects.mark(slot) {
-                        pending.push(error_object.message.into());
+                        pending.extend(HeapRef::of(error_object.message));
                         pending.extend(HeapRef::of(error_object.irritants));
                     }
                 }

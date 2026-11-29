@@ -158,7 +158,7 @@ fn a_tail_call_raises_with_its_callers_slots() {
         "(call-with-values 1 list)",
         "(dynamic-wind 1 2 3)",
         "(with-exception-handler 1 2)",
-        "(error 5)",
+        "(error)",
         "(map 1 '(2))",
         "(string-for-each char? 5)",
     ] {

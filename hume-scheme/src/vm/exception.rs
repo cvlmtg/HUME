@@ -195,11 +195,10 @@ impl Vm {
     /// Replaces the arguments of a call of `error`, which lie on the stack
     /// from `base` on, with the error object [`crate::control::error`] makes
     /// of them.
-    pub(super) fn make_error_object(&mut self, heap: &mut Heap, base: usize) -> Result<(), Error> {
-        let error_object = crate::control::error(heap, &self.stacks.values()[base..])?;
+    pub(super) fn make_error_object(&mut self, heap: &mut Heap, base: usize) {
+        let error_object = crate::control::error(heap, &self.stacks.values()[base..]);
         self.stacks.cut_values(base);
         self.stacks.push(error_object);
-        Ok(())
     }
 
     /// Runs one round of the running frame, a handler frame of `handler`
@@ -250,7 +249,7 @@ impl Vm {
         match stage {
             RaiseStage::Dispatch => {
                 let Some(installer) = self.environment.handlers else {
-                    return self.fail(heap, object).map_err(Stop::Fail);
+                    return self.fail(heap, symbols, object).map_err(Stop::Fail);
                 };
                 let Some(View::Control(&Controlling {
                     control:
@@ -420,6 +419,7 @@ impl Vm {
         let object = self.stacks[base + OBJECT];
         Err(Stop::Fail(self.failed(
             heap,
+            symbols,
             object,
             self.stacks.frame_count() - 1,
         )))

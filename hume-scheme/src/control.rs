@@ -11,34 +11,27 @@
 use crate::builtin::Builtin;
 use crate::code::{Arity, Protocol};
 use crate::error::{Error, ErrorKind};
-use crate::heap::{ErrorObjectHandle, Heap, PromiseState, StringHandle};
+use crate::heap::{ErrorObjectHandle, Heap, PromiseState};
 use crate::lists::{self, Step, Walk};
+use crate::printer::{PrintMode, print};
 use crate::symbol::SymbolTable;
 use crate::value::Value;
 
 /// A new error object of `error`'s kind whose message is a new string of
 /// its message and whose irritants are a new list of its irritants.
 pub(crate) fn error_object(heap: &mut Heap, error: &Error) -> Value {
-    let message = heap.alloc_string(error.message().to_owned());
+    let message = Value::String(heap.alloc_string(error.message().to_owned()));
     new_error_object(heap, error.kind(), message, error.irritants())
 }
 
 /// The error object a call of `error` with `arguments` raises. §6.11:
-/// `error` raises "a newly allocated implementation-defined object which
-/// encapsulates the information provided by message, as well as any objs,
-/// known as the irritants". Raises `not a string` when the message is no
-/// string.
-pub(crate) fn error(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
-    let message = arguments[0];
-    let Value::String(message) = message else {
-        return Err(Error::not_a_string(message));
-    };
-    Ok(new_error_object(
-        heap,
-        ErrorKind::Other,
-        message,
-        &arguments[1..],
-    ))
+/// "Message should be a string. Raises an exception as if by calling raise
+/// on a newly allocated implementation-defined object which encapsulates
+/// the information provided by message, as well as any objs, known as the
+/// irritants." The report does not make another message an error, so the
+/// object keeps whatever message it is given.
+pub(crate) fn error(heap: &mut Heap, arguments: &[Value]) -> Value {
+    new_error_object(heap, ErrorKind::Other, arguments[0], &arguments[1..])
 }
 
 /// A new error object of `kind` and `message` whose irritants are a new
@@ -46,7 +39,7 @@ pub(crate) fn error(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error
 fn new_error_object(
     heap: &mut Heap,
     kind: ErrorKind,
-    message: StringHandle,
+    message: Value,
     irritants: &[Value],
 ) -> Value {
     let irritants = lists::from_slice(heap, irritants);
@@ -55,10 +48,11 @@ fn new_error_object(
 
 /// The error a run ends with when no handler took the raise of `object`:
 /// an error object's kind, message and irritants, or `uncaught exception`
-/// about any other object. The irritants are the elements of the error
+/// about any other object. The message is the text `display` gives the
+/// error object's message. The irritants are the elements of the error
 /// object's list up to its end, or up to where it stops being a list or
 /// turns circular, since a program can change that list.
-pub(crate) fn uncaught(heap: &Heap, object: Value) -> Error {
+pub(crate) fn uncaught(heap: &Heap, symbols: &SymbolTable, object: Value) -> Error {
     let Value::ErrorObject(error_object) = object else {
         return Error::uncaught(object);
     };
@@ -68,7 +62,15 @@ pub(crate) fn uncaught(heap: &Heap, object: Value) -> Error {
     while let Step::Pair(pair) = walk.next(heap) {
         irritants.push(heap.car(pair));
     }
-    Error::new(heap.string(slot.message).to_str(), irritants).of_kind(slot.kind)
+    let mut message = String::new();
+    print(
+        heap,
+        symbols,
+        slot.message,
+        PrintMode::Display,
+        &mut message,
+    );
+    Error::new(message, irritants).of_kind(slot.kind)
 }
 
 fn is_procedure(_: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
@@ -114,7 +116,7 @@ fn error_object_message(
     arguments: &[Value],
 ) -> Result<Value, Error> {
     let error_object = narrow(arguments[0])?;
-    Ok(Value::String(heap.error_object(error_object).message))
+    Ok(heap.error_object(error_object).message)
 }
 
 fn error_object_irritants(

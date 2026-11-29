@@ -42,8 +42,9 @@ pub(crate) enum Body {
 
 /// A procedure every interpreter binds: its name, the argument counts it
 /// accepts, and what a call of it runs. The fields are private so that every
-/// row goes through a constructor, which keeps an inline op's arity to the
-/// op's operand count.
+/// row goes through a constructor: [`Builtin::op`] gives an op the arity of
+/// its operand count alone, and [`Builtin::inline`] gives a numeric op the
+/// arity of its variadic procedure.
 pub(crate) struct Builtin {
     name: &'static str,
     arity: Arity,
@@ -84,7 +85,9 @@ impl Builtin {
         }
     }
 
-    /// The variadic builtin of a numeric op.
+    /// The variadic builtin of a numeric op, which accepts the counts
+    /// `arity` admits. A call of it with two arguments compiles to the op,
+    /// so `arity` admits two.
     pub(crate) const fn inline(name: &'static str, arity: Arity, op: NumericOp) -> Self {
         Self {
             name,

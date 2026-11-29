@@ -275,7 +275,6 @@ fn comparisons_are_exact_and_transitive() {
             ("(< +nan.0 0)", "#f"),
             ("(= +nan.0 +nan.0)", "#f"),
             ("(= 0.0 -0.0)", "#t"),
-            ("(= 1)", "#t"),
             ("(< 9223372036854775807 9223372036854775808.0)", "#t"),
             ("(= -9223372036854775808 -9223372036854775808.0)", "#t"),
             ("(> 1 -inf.0)", "#t"),
@@ -300,8 +299,39 @@ fn comparisons_are_exact_and_transitive() {
         &mut interpreter,
         &[
             ("(< 2 1 'a)", "not a number", &["a"]),
-            ("(= 'a)", "not a number", &["a"]),
             ("(>= 1 \"s\")", "not a number", &["\"s\""]),
+        ],
+    );
+}
+
+#[test]
+fn numeric_comparisons_take_two_or_more_arguments() {
+    let mut interpreter = Interpreter::new();
+    eval(&mut interpreter, "(define less <)");
+    let calls: Vec<String> = ["=", "<", ">", "<=", ">="]
+        .into_iter()
+        .flat_map(|name| [format!("({name})"), format!("({name} 1)")])
+        .chain(
+            [
+                "(= 'a)",
+                "(apply < '(1))",
+                "(apply = '())",
+                "(less 1)",
+                "(let ((f >=)) (f 1))",
+                "((lambda (x) (< x)) 1)",
+            ]
+            .map(str::to_owned),
+        )
+        .collect();
+    let calls: Vec<&str> = calls.iter().map(String::as_str).collect();
+    assert_messages(&mut interpreter, "wrong number of arguments", &calls);
+    assert_values(
+        &mut interpreter,
+        &[
+            ("(apply < '(1 2))", "#t"),
+            ("(less 1 2 3)", "#t"),
+            ("(let ((f >=)) (f 2 1))", "#t"),
+            ("((lambda (x) (< x 2)) 1)", "#t"),
         ],
     );
 }
@@ -334,6 +364,13 @@ fn type_predicates_take_any_object_and_exactness_predicates_a_number() {
             ("(inexact? 3)", "#f"),
             ("(inexact? +nan.0)", "#t"),
             ("(exact-integer? -9223372036854775808)", "#t"),
+            ("(exact-integer? 5)", "#t"),
+            ("(exact-integer? 5.0)", "#f"),
+            ("(exact-integer? 1/2)", "#f"),
+            ("(exact-integer? 'a)", "#f"),
+            ("(exact-integer? \"1\")", "#f"),
+            ("(exact-integer? '())", "#f"),
+            ("(exact-integer? #f)", "#f"),
         ],
     );
     assert_errors(
@@ -341,7 +378,6 @@ fn type_predicates_take_any_object_and_exactness_predicates_a_number() {
         &[
             ("(exact? 'a)", "not a number", &["a"]),
             ("(inexact? \"1\")", "not a number", &["\"1\""]),
-            ("(exact-integer? #f)", "not a number", &["#f"]),
         ],
     );
 }
@@ -976,6 +1012,13 @@ fn rationalize_finds_the_simplest_rational_in_range() {
             ),
             ("(rationalize .3 .1)", "0.3333333333333333"),
             ("(rationalize -.3 .1)", "-0.3333333333333333"),
+            ("(rationalize .21 .01)", "0.2"),
+            ("(rationalize .85 .05)", "0.8"),
+            ("(rationalize .42 .02)", "0.4"),
+            ("(rationalize .105 .005)", "0.1"),
+            ("(rationalize 1.9 .1)", "1.8"),
+            ("(rationalize 1e-300 1e-301)", "1.1e-300"),
+            ("(rationalize 1e-17 1e-18)", "1.1e-17"),
             ("(rationalize 3 1.0)", "2.0"),
             ("(rationalize 3 0.0)", "3.0"),
             ("(rationalize 1.5 0)", "1.5"),
@@ -1055,6 +1098,98 @@ fn inexact_rationalize_stays_within_the_tolerance_of_narrow_ranges() {
                 "{source} is {result}"
             );
         }
+    }
+}
+
+/// Whether `|r - x| <= y`, compared as integers scaled by the smallest
+/// exponent among the nonzero operands.
+fn within_exact(x: f64, y: f64, r: f64) -> bool {
+    let parts = [x, y, r].map(decompose);
+    let Some(floor) = parts.iter().filter(|(m, _)| *m != 0).map(|(_, e)| *e).min() else {
+        return true;
+    };
+    let [x, y, r] = parts.map(|(m, e)| {
+        if m == 0 {
+            0
+        } else {
+            assert!(e - floor <= 72, "the exponents span more than i128 holds");
+            m << (e - floor)
+        }
+    });
+    (r - x).abs() <= y
+}
+
+/// The simplest rational whose flonum is within `y` of `x`, for an `x`
+/// that is the flonum of a fraction with a denominator of at most 1000:
+/// by denominator from 1, and for each the numerator nearest zero.
+fn simplest_by_denominator(x: f64, y: f64) -> f64 {
+    if within_exact(x, y, 0.0) {
+        return 0.0;
+    }
+    let magnitude = x.abs();
+    let simplest = (1..=1000_i64)
+        .find_map(|q| {
+            let least = ((magnitude - y) * q as f64).ceil() as i64;
+            (least - 1..=least + 1)
+                .filter(|&p| p > 0)
+                .map(|p| p as f64 / q as f64)
+                .find(|&r| within_exact(magnitude, y, r))
+        })
+        .expect("x itself has a denominator of at most 1000");
+    simplest.copysign(x)
+}
+
+#[test]
+fn inexact_rationalize_of_a_decimal_matches_a_search_by_denominator() {
+    let mut interpreter = Interpreter::new();
+    for k in -3000_i32..=3000 {
+        let x = f64::from(k) / 1000.0;
+        for y in [0.5, 0.1, 0.05, 0.01, 0.005, 0.001, 1e-4, 1e-5, 1e-6] {
+            let source = format!("(rationalize {x:?} {y:?})");
+            assert_eq!(
+                flonum(&mut interpreter, &source),
+                simplest_by_denominator(x, y),
+                "{source}"
+            );
+        }
+    }
+}
+
+#[test]
+fn inexact_rationalize_stays_within_the_exact_tolerance() {
+    let mut interpreter = Interpreter::new();
+    for (x, y) in [
+        (9_007_199_254_740_996.0, 1.5),
+        (2.077_074_480_155_078_8e16, 3.359_203_724_799_588),
+        (2.181_075_391_214_36e-88, 5.888_195_235_430_17e-104),
+        (-9_007_199_254_740_996.0, 1.5),
+        (-2.181_075_391_214_36e-88, 5.888_195_235_430_17e-104),
+        (9_007_199_254_740_992.0, 0.75),
+        (9_007_199_254_740_991.0, 0.5),
+        (4_503_599_627_370_497.5, 0.25),
+        (4_503_599_627_370_495.5, 0.3),
+        (1e-300, 1e-310),
+        (5e-324, 5e-324),
+        (1e-320, 3e-323),
+        (f64::MAX, 1e300),
+        (f64::MAX, 1e308),
+        (1e20, 1e5),
+        (1e20, 0.5),
+        (7.0, 0.5),
+        (-7.0, 0.25),
+        (0.1, 0.0),
+        (-3.5, 0.0),
+        (0.3, 0.1),
+        (-0.3, 0.1),
+        (std::f64::consts::PI, 1e-10),
+        (std::f64::consts::E, 1e-15),
+        (0.1, 1e-17),
+        (1.0 / 3.0, 1e-16),
+        (-1.0 / 7.0, 2e-17),
+    ] {
+        let source = format!("(rationalize {x:?} {y:?})");
+        let result = flonum(&mut interpreter, &source);
+        assert!(within_exact(x, y, result), "{source} is {result}");
     }
 }
 

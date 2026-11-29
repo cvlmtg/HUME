@@ -115,7 +115,22 @@ fn error_makes_an_error_object() {
             ("(error-object? 'a)", "#f"),
         ],
     );
-    assert_raises(&mut interpreter, "(error 'x)", "not a string", &["x"]);
+    assert_values(
+        &mut interpreter,
+        &[
+            (
+                "(error-object-message (guard (e (#t e)) (error 'oops 1 2)))",
+                "oops",
+            ),
+            (
+                "(let ((m (list 1 2))) \
+                   (eq? m (error-object-message (guard (e (#t e)) (error m)))))",
+                "#t",
+            ),
+        ],
+    );
+    assert_raises(&mut interpreter, "(error 'oops 1)", "oops", &["1"]);
+    assert_raises(&mut interpreter, "(error '(\"a\" b))", "(a b)", &[]);
     assert_raises(
         &mut interpreter,
         "(error-object-message 1)",
@@ -155,6 +170,17 @@ fn errors_from_rust_are_error_objects() {
             "{source}"
         );
     }
+}
+
+#[test]
+fn an_uncaught_error_with_a_cyclic_message_prints_it_with_labels() {
+    let mut interpreter = Interpreter::new();
+    let error = eval_error(
+        &mut interpreter,
+        "(error (let ((x (list 1 2))) (set-cdr! (cdr x) x) x))",
+    );
+    assert_eq!(error.message(), "#0=(1 2 . #0#)");
+    assert!(error.irritants().is_empty());
 }
 
 #[test]

@@ -915,18 +915,22 @@ fn error_objects_print_their_message() {
     let boom = caught(&mut interpreter, "(error \"BOOM!\" 1)");
     let _boom = interpreter.root(boom);
     let quoted = caught(&mut interpreter, r#"(error "say \"hi\"")"#);
+    let _quoted = interpreter.root(quoted);
+    let symbol = caught(&mut interpreter, "(error 'oops 1)");
     let lines: Vec<String> = [PrintMode::Write, PrintMode::Display]
         .into_iter()
         .flat_map(|mode| {
-            [boom, quoted]
+            [boom, quoted, symbol]
                 .map(|value| printed(interpreter.heap(), interpreter.symbols(), value, mode))
         })
         .collect();
     insta::assert_snapshot!(lines.join("\n"), @r#"
     #<error-object "BOOM!">
     #<error-object "say \"hi\"">
+    #<error-object>
     #<error-object "BOOM!">
     #<error-object "say \"hi\"">
+    #<error-object>
     "#);
 }
 

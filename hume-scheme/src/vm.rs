@@ -365,7 +365,7 @@ impl Vm {
         }
         let ran = match started {
             Ok(()) => Ok(()),
-            Err(error) => self.raise(heap, error),
+            Err(error) => self.raise(heap, symbols, error),
         }
         .and_then(|()| self.execute(heap, symbols, top));
         let result = match ran {
@@ -405,7 +405,7 @@ impl Vm {
             self.safe_point(heap);
             match self.step(heap, symbols, top) {
                 Ok(()) => {}
-                Err(Stop::Raise(error)) => self.raise(heap, error)?,
+                Err(Stop::Raise(error)) => self.raise(heap, symbols, error)?,
                 Err(Stop::Fail(failed)) => return Err(failed),
             }
         }
@@ -417,7 +417,12 @@ impl Vm {
     /// in progress with its slots and never runs again, and a raise frame
     /// above it calls the current handler. Fails when the ceiling leaves no
     /// room for the raise.
-    fn raise(&mut self, heap: &mut Heap, error: Error) -> Result<(), Failed> {
+    fn raise(
+        &mut self,
+        heap: &mut Heap,
+        symbols: &SymbolTable,
+        error: Error,
+    ) -> Result<(), Failed> {
         debug_assert!(
             error.backtrace().is_empty(),
             "a located error is returned only by an evaluation round, which keeps its locations"
@@ -425,7 +430,7 @@ impl Vm {
         let object = crate::control::error_object(heap, &error);
         let raise = ControlCall::Raise(Raise::NonContinuable);
         let Ok(start) = self.admit_driver(Place::Above, raise) else {
-            return self.fail(heap, object);
+            return self.fail(heap, symbols, object);
         };
         // The raise frame's operator slot. Nothing reads it, since a raise
         // that is not continuable never ends its frame.
@@ -438,9 +443,9 @@ impl Vm {
     /// Ends the run for the raise of `object`, which no handler took: with
     /// the error [`Vm::failed`] makes when no wind is linked, or else by
     /// starting a failing frame, which leaves every linked wind first.
-    fn fail(&mut self, heap: &Heap, object: Value) -> Result<(), Failed> {
+    fn fail(&mut self, heap: &Heap, symbols: &SymbolTable, object: Value) -> Result<(), Failed> {
         if self.environment.winds.is_none() {
-            return Err(self.failed(heap, object, self.stacks.frame_count()));
+            return Err(self.failed(heap, symbols, object, self.stacks.frame_count()));
         }
         let Ok(start) = self.admit_driver(Place::Above, ControlCall::Failing) else {
             unreachable!("the ceiling refuses no failing frame");
@@ -452,10 +457,10 @@ impl Vm {
     /// The error that ends the run for the raise of `object`, which no
     /// handler took, traced with the outermost `active` frames, those that
     /// were active when the raise found no handler.
-    fn failed(&self, heap: &Heap, object: Value, active: usize) -> Failed {
+    fn failed(&self, heap: &Heap, symbols: &SymbolTable, object: Value, active: usize) -> Failed {
         let backtrace = self.backtrace(heap, active);
         Failed(Halt::Error(
-            crate::control::uncaught(heap, object).traced(backtrace),
+            crate::control::uncaught(heap, symbols, object).traced(backtrace),
         ))
     }
 

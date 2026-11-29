@@ -35,7 +35,8 @@
 //!   `#<record-type name>`, with the ⟨name⟩ the type's `define-record-type`
 //!   gave it, written raw.
 //! - An error object prints as `#<error-object "message">`, with its
-//!   message written as `write` writes a string.
+//!   message written as `write` writes a string, and as `#<error-object>`
+//!   when its message is not a string.
 //! - A promise prints as `#<promise>`, whatever its state.
 //!
 //! `display` writes strings, characters and symbols raw. The report leaves
@@ -248,12 +249,14 @@ fn leaf_text(heap: &Heap, symbols: &SymbolTable, leaf: Leaf, style: Style, out: 
             let name = heap.record_type_name(record_type);
             append(out, format_args!("#<record-type {}>", symbols.name(name)));
         }
-        Leaf::ErrorObject(error_object) => {
-            let message = heap.string(heap.error_object(error_object).message);
-            out.push_str("#<error-object ");
-            delimited(message.chars(), Delimiter::Quote, out);
-            out.push('>');
-        }
+        Leaf::ErrorObject(error_object) => match heap.error_object(error_object).message {
+            Value::String(message) => {
+                out.push_str("#<error-object ");
+                delimited(heap.string(message).chars(), Delimiter::Quote, out);
+                out.push('>');
+            }
+            _ => out.push_str("#<error-object>"),
+        },
         Leaf::Promise => out.push_str("#<promise>"),
         Leaf::Environment => out.push_str("#<environment>"),
         Leaf::Port => out.push_str("#<port>"),

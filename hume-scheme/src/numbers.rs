@@ -298,22 +298,22 @@ pub(crate) const PROCEDURES: &[Builtin] = &[
     Builtin::native("integer?", Arity::Exactly(1), base::is_integer),
     Builtin::native("exact?", Arity::Exactly(1), base::is_exact),
     Builtin::native("inexact?", Arity::Exactly(1), base::is_inexact),
-    Builtin::native("exact-integer?", Arity::Exactly(1), base::is_exact),
-    Builtin::inline("=", Arity::AtLeast(1), NumericOp::Compare(Relation::Equal)),
-    Builtin::inline("<", Arity::AtLeast(1), NumericOp::Compare(Relation::Less)),
+    Builtin::native("exact-integer?", Arity::Exactly(1), base::is_exact_integer),
+    Builtin::inline("=", Arity::AtLeast(2), NumericOp::Compare(Relation::Equal)),
+    Builtin::inline("<", Arity::AtLeast(2), NumericOp::Compare(Relation::Less)),
     Builtin::inline(
         ">",
-        Arity::AtLeast(1),
+        Arity::AtLeast(2),
         NumericOp::Compare(Relation::Greater),
     ),
     Builtin::inline(
         "<=",
-        Arity::AtLeast(1),
+        Arity::AtLeast(2),
         NumericOp::Compare(Relation::LessOrEqual),
     ),
     Builtin::inline(
         ">=",
-        Arity::AtLeast(1),
+        Arity::AtLeast(2),
         NumericOp::Compare(Relation::GreaterOrEqual),
     ),
     Builtin::native("zero?", Arity::Exactly(1), |_, _, arguments| {
