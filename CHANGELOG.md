@@ -10,13 +10,13 @@
 ### Editing
 - `.` reuses the pattern `s` sifted with, and the character `f`, `t`, `=` or `-` found in Extend mode, when it builds the selection again.
 - `.` builds a selection made with `n` or `N` in Extend mode again with your current search.
-- `f`, `t`, `=`, `-`, `#`, `{`, `}`, the surround and text-object keys and the structural jumps show "no match" when they find nothing, and leave the selections as they were; `.` then stops instead of editing the selection.
+- `f`, `t`, `=`, `-`, `#`, `{`, `}`, the surround and text-object keys and the structural jumps show "no match" when they find nothing, and leave the selections as they were.
 - `Left` and `Right` move the cursor in a picker's query, so you can type or delete in the middle of it.
 - `Up` and `Down` recall earlier patterns in the `s` prompt.
-- `m s` followed by any character selects the pair of that character around the cursor, such as `m s *` in `*foo*`.
+- `m s` followed by any character selects the pair of that character around the cursor.
 - After you move the cursor in the `:` or `|` prompt, `Up` keeps walking the same history matches, as in `/`, `?` and `s`.
 - A `/` or `?` pattern you confirm goes into the history even when it is invalid, so `Up` brings it back to fix.
-- `surround-add` takes a count: a count adds that many delimiter pairs around each selection, so `2 m w` followed by a character wraps in two characters, as in `**`, in one edit.
+- `surround-add` takes a count.
 
 ### Panes & interface
 - Added a new theme: workbench
@@ -27,7 +27,7 @@
 
 ### Plugins & scripting
 - `core:markdown` turns a URL or a file's path pasted over selected text into a link, and `Ctrl-Space` in a link's destination lists the files next to the Markdown file.
-- `core:markdown` continues a list or quote when you press `Enter`, `o` or `O` on one, and keeps a numbered list in order as you add, renumber, delete, indent or outdent items.
+- `core:markdown` continues a list or quote when you press `Enter`, `o` or `O` on one, and keeps a numbered list in order as you edit it.
 - `core:markdown` checks or unchecks a list's task boxes with `G X`.
 - `core:markdown` toggles bold, italic, inline code and strikethrough with `M B`, `M I`, `M C` and `M S`.
 - `core:markdown` turns the lines your selections touch into a heading with `G H`, or back into body text; a count sets the level.
@@ -46,7 +46,7 @@
 - A letter held with Alt, Cmd or any modifier but Shift that no key binds types nothing in Insert mode, the `:`, `/` and other prompts, or pickers.
 - The Markdown preview draws a task box with nothing after it, as in `- [ ]`, as a checkbox.
 - The Markdown preview draws a heading underlined with `===` or `---`.
-- Adding a Markdown style whose marker is two characters (`**`, `~~`) is one edit, so undoing it takes one `u`.
+- Adding a Markdown style whose marker is two characters (`**`, `~~`) takes one `u` to undo.
 - `(` and `)` take a count.
 - A `:`, `/` or other prompt line wider than the statusline scrolls to keep the cursor in view.
 - A picker whose prompt is wider than its panel still shows the cursor.
