@@ -63,7 +63,8 @@ Checked against the pinned grammar fixtures (`tests/fixtures/grammars`):
   to the paragraph. A box with nothing after it, as in `- [ ] `, is text, so
   `md-preview/task-box` reads it from the line.
 - **Headings:** `atx_hN_marker` is the `#` run, and at the top level it also takes the
-  line's leading blanks. The text is an `inline` child, absent for an empty heading,
+  line's leading blanks, so the preview's glyph and `G H` start it at its first non-blank
+  (`md-preview/text-col`). The text is an `inline` child, absent for an empty heading,
   holding any closing `#` run. Every `atx_heading` is the first child of a `section`; a
   `setext_heading` is a child of the enclosing section. A top-level `setext_hN_underline`
   takes the line's leading blanks and trailing spaces; one in a quote or list starts at

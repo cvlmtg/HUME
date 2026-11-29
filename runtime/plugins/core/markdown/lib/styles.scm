@@ -2,6 +2,7 @@
 
 (require "queries.scm")
 (require "render.scm")
+(require "state.scm")
 
 (provide md-styles/toggler)
 
@@ -86,9 +87,10 @@
 
 (define (md-styles/toggler style marker)
   (lambda (pane)
-    (let ([removal (md-styles/removal pane style)])
-      (if removal
-          (begin
-            (edit-text! pane (map (lambda (m) (md-preview/edit (car m) (cdr m) "")) (car removal)))
-            (when (cdr removal) (call! "move-left" pane)))
-          (md-styles/wrap! pane marker)))))
+    (when (md-preview/tree-ready? pane "inline styles" '("markdown" "markdown.inline"))
+      (let ([removal (md-styles/removal pane style)])
+        (if removal
+            (begin
+              (edit-text! pane (map (lambda (m) (md-preview/edit (car m) (cdr m) "")) (car removal)))
+              (when (cdr removal) (call! "move-left" pane)))
+            (md-styles/wrap! pane marker))))))

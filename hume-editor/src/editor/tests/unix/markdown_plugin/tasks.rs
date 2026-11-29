@@ -124,3 +124,20 @@ fn g_x_in_another_language_runs_its_global_binding() {
     p.ed.feed_keys([key('G'), key('X')]);
     assert_eq!(state(&p.ed), "!- [ ] -[a]>\n");
 }
+
+#[test]
+fn without_the_markdown_grammar_nothing_changes_and_a_warning_names_the_install() {
+    let mut p = preview_with(None, Grammars::Neither);
+    p.open("a.md", "- [ ] a\n");
+    p.ed.settle();
+    select_marked(&mut p.ed, "- [ ] -[a]>\n");
+    p.ed.feed_keys([key('G'), key('X')]);
+    assert_eq!(state(&p.ed), "- [ ] -[a]>\n");
+    let warned = warnings(&p);
+    assert!(
+        warned
+            .iter()
+            .any(|w| w.contains("task boxes") && w.contains(":plum-install-grammar markdown")),
+        "got {warned:?}"
+    );
+}

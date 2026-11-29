@@ -82,15 +82,15 @@ A list numbered `1.`, `1.`, `1.`, or with any one number on every item, keeps it
 
 ## Task boxes
 
-`G X` checks the task boxes on the lines your selections touch, or unchecks them all when the first box on the main selection's lines is checked. When the main selection's lines have no box, the first box of all decides. Lines without a box don't change.
+`G X` checks the task boxes on the lines your selections touch, or unchecks them all when the first box on the main selection's lines is checked. When the main selection's lines have no box, the first box of all decides. Lines without a box don't change. `G X` needs the `markdown` grammar, and without it changes nothing and warns.
 
 ## Headings
 
-`G H` turns the lines your selections touch into headings, or back into body text. Bare, the primary selection decides for all of them, by the line its head is on: a heading there turns every line back into body text, and a plain line there makes every line `# `. With a count, every line becomes a `# ` heading of that level instead, so `3 G H` gives `### `, and a count above six gives `###### `. A heading closed with `#`s, as in `## Title ##`, loses them too when it turns back into body text.
+`G H` turns the lines your selections touch into headings, or back into body text. Bare, the primary selection decides for all of them: a heading on any line it touches turns every line back into body text, and otherwise every line becomes `# `. With a count, every line becomes a `# ` heading of that level instead, so `3 G H` gives `### `, and a count above six gives `###### `. A heading closed with `#`s, as in `## Title ##`, loses them too when it turns back into body text.
 
 A heading underlined with `===` or `---` is a heading too: a bare toggle removes its underline. A count of 1 or 2 keeps the underline, as `===` or `---`, and a higher count makes it a `# ` heading of that level on one line. In a quote or a list item, the marker goes after the `>` or the list marker.
 
-The marker follows the line's indentation. A blank line, or a line in a code block, a table, a block of HTML, front matter or a horizontal rule, is left alone. One `u` takes back the whole change. `G H` needs the `markdown` grammar, and without it changes nothing.
+The marker follows the line's indentation. A blank line, or a line in a code block, a table, a block of HTML, front matter or a horizontal rule, is left alone. One `u` takes back the whole change. `G H` needs the `markdown` grammar, and without it changes nothing and warns.
 
 ## Inline styles
 
@@ -98,7 +98,7 @@ The marker follows the line's indentation. A blank line, or a line in a code blo
 
 When the main selection is inside text with that style, the key removes the style around every selection inside it, and leaves the other selections alone. Otherwise it wraps each selection in `**`, `*`, a backtick or `~~`, leaving the blanks at its ends outside, so a word selected with its space gets the style without the space.
 
-With a bare cursor the character under it gets the style. In `***word***`, `M B` leaves `*word*` and `M I` leaves `**word**`. `.` toggles the style where you are. Adding bold or strikethrough takes one `u` to undo.
+With a bare cursor the character under it gets the style. In `***word***`, `M B` leaves `*word*` and `M I` leaves `**word**`. `.` toggles the style where you are. Adding bold or strikethrough takes one `u` to undo. The style keys need the `markdown` and `markdown.inline` grammars, and without them change nothing and warn.
 
 ## Tables
 

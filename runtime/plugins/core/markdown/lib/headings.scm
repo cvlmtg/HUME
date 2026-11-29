@@ -163,24 +163,19 @@
 
 ;;; Every line a selection touches becomes a level-`level` heading.
 (define (md-headings/set! pane level)
-  (cond
-    [(not (md-preview/markdown-buffer? pane))
-     (log! 'warning "markdown: not a Markdown buffer, so no heading was set")]
-    [(not (language-has-grammar? "markdown"))
-     (log! 'warning (string-append "markdown: headings need the markdown grammar;"
-                                   " run :plum-install-grammar markdown"))]
-    [else
-     (let* ([sels (buffer-selections pane)]
-            [primary (call! "stdlib/primary-selection" sels)]
-            [reader (md-preview/line-reader pane)]
-            [line-of (md-preview/lines-line-of reader)]
-            [line-info (md-preview/lines-info reader)]
-            [spans (map (lambda (sel) (md-preview/selection-span line-of sel)) sels)]
-            [lines (md-preview/span-lines spans)]
-            [facts (md-headings/tree-facts pane (map md-preview/span-range spans) lines line-of line-info)]
-            [at-primary (hash-contains? (md-headings/facts-by-line facts)
-                                        (line-of (selection-head primary)))]
-            [target (if (= level 0)
-                        (if at-primary 0 1)
-                        (min level md-headings/max-level))])
-       (edit-text! pane (md-headings/edits lines facts target line-info)))]))
+  (when (md-preview/tree-ready? pane "headings" '("markdown"))
+    (let* ([sels (buffer-selections pane)]
+           [primary (call! "stdlib/primary-selection" sels)]
+           [reader (md-preview/line-reader pane)]
+           [line-of (md-preview/lines-line-of reader)]
+           [line-info (md-preview/lines-info reader)]
+           [spans (map (lambda (sel) (md-preview/selection-span line-of sel)) sels)]
+           [lines (md-preview/span-lines spans)]
+           [facts (md-headings/tree-facts pane (map md-preview/span-range spans) lines line-of line-info)]
+           [primary-span (md-preview/selection-span line-of primary)]
+           [at-primary (findf (lambda (line) (hash-contains? (md-headings/facts-by-line facts) line))
+                              (range (car primary-span) (cdr primary-span)))]
+           [target (if (= level 0)
+                       (if at-primary 0 1)
+                       (min level md-headings/max-level))])
+      (edit-text! pane (md-headings/edits lines facts target line-info)))))

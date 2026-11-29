@@ -33,8 +33,15 @@
   line of a code block, a table, an HTML block, front matter or a thematic break takes no
   edit (`md-headings/skip-query`). No heading of the document shares a line with one of
   those blocks, so leaving out their lines also leaves out a heading an injected layer
-  found in one. Without the `markdown` grammar, or outside a Markdown buffer, `G H` warns and
-  edits nothing, since only the parse tells a heading from a fence line or a rule.
+  found in one.
+- **Edits that read the tree:** `G H`, `G X` and the inline style keys warn and edit nothing
+  outside a Markdown buffer or without the grammars they read (`md-preview/tree-ready?`):
+  `markdown` for `G H` and `G X`, and `markdown.inline` too for the style keys. Their edit
+  depends on what the parse says: only the parse tells a heading from a fence line or a
+  rule, and a style key that cannot see a span would wrap it again. Enter, `o`, `O`, `g d`
+  and renumbering run without the parse as plain line breaks, a miss or no change, so they
+  stay quiet. The preview toggle only flips a setting, and the missing grammar is warned
+  about when the buffer opens.
 - **Inline styles** toggle by the `markdown.inline` tree. When the primary selection is
   inside a span of the style (the innermost one that contains it), one `edit-text!`
   deletes the delimiters of the span around every selection inside one. The grammar can

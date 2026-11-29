@@ -119,8 +119,15 @@ fn a_primary_plain_line_makes_every_line_level_one() {
 }
 
 #[test]
-fn a_backward_selections_head_decides() {
+fn a_heading_on_a_line_the_primary_touches_decides() {
     let mut p = editing("<[## Title\nbody]-\n");
+    p.ed.feed_keys("GH".chars().map(key));
+    assert_eq!(text(&p.ed), "Title\nbody\n");
+}
+
+#[test]
+fn a_heading_above_the_primarys_head_decides() {
+    let mut p = editing("-[## Title\nbody]>\n");
     p.ed.feed_keys("GH".chars().map(key));
     assert_eq!(text(&p.ed), "Title\nbody\n");
 }
@@ -382,15 +389,6 @@ fn a_stars_rule_is_left_alone() {
 // ── Without a parse ───────────────────────────────────────────────────
 
 /// The text of every warning the editor logged.
-fn warnings(p: &Preview) -> Vec<String> {
-    p.ed.state
-        .message_log
-        .entries()
-        .filter(|e| e.severity == hume_core::Severity::Warning)
-        .map(|e| e.text.to_string())
-        .collect()
-}
-
 #[test]
 fn without_the_markdown_grammar_nothing_changes_and_a_warning_names_the_install() {
     let mut p = preview_with(None, Grammars::Neither);

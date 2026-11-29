@@ -177,3 +177,34 @@ fn one_undo_puts_a_removed_style_back() {
 fn m_m_still_selects_the_word() {
     assert_eq!(after("a-[b]>c d\n", "MM"), "-[abc ]>d\n");
 }
+
+#[test]
+fn without_the_inline_grammar_m_b_changes_nothing_and_warns() {
+    let mut p = preview_with(None, Grammars::BlockOnly);
+    p.open("a.md", "**bold**\n");
+    p.ed.settle();
+    select_marked(&mut p.ed, "**b-[o]>ld**\n");
+    p.ed.feed_keys("MB".chars().map(key));
+    assert_eq!(state(&p.ed), "**b-[o]>ld**\n");
+    let warned = warnings(&p);
+    assert!(
+        warned
+            .iter()
+            .any(|w| w.contains("inline styles")
+                && w.contains(":plum-install-grammar markdown.inline")),
+        "got {warned:?}"
+    );
+}
+
+#[test]
+fn outside_a_markdown_buffer_bold_changes_nothing_and_warns() {
+    let mut p = editing_plain("**b-[o]>ld**\n");
+    call_counted(&mut p.ed, "markdown/bold", Count::UNTYPED);
+    p.ed.settle();
+    assert_eq!(state(&p.ed), "**b-[o]>ld**\n");
+    let warned = warnings(&p);
+    assert!(
+        warned.iter().any(|w| w.contains("not a Markdown buffer")),
+        "got {warned:?}"
+    );
+}

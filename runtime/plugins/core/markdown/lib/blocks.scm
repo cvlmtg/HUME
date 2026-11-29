@@ -26,12 +26,13 @@
     (lambda (c) (emit! 'highlights (md-preview/highlight c (md-preview/heading-scope n ".text"))))
     (md-preview/captured groups name)))
 
-(define (md-preview/atx-headings! groups line-of emit!)
+(define (md-preview/atx-headings! groups line-of line-info emit!)
   (for-each
     (lambda (n)
       (for-each
         (lambda (c)
-          (let ([start (md-preview/capture-start c)])
+          (let* ([info (md-preview/capture-line c line-of line-info)]
+                 [start (+ (car info) (md-preview/text-col c (car info) (cdr info)))])
             (emit! 'conceals
                    (md-preview/conceal start (md-preview/capture-end c)
                                        (md-preview/heading-marker n)
@@ -144,7 +145,7 @@
   (let* ([found (box (hash 'conceals '() 'bands '() 'highlights '()))]
          [emit! (lambda (kind item)
                   (md-preview/box-insert! found kind (cons item (hash-ref (unbox found) kind))))])
-    (md-preview/atx-headings! groups line-of emit!)
+    (md-preview/atx-headings! groups line-of line-info emit!)
     (md-preview/setext-headings! groups line-of line-info emit!)
     (md-preview/lists! groups line-of line-info emit!)
     (md-preview/quotes! groups ranges line-of line-info emit!)

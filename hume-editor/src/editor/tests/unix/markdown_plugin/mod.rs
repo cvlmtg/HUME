@@ -387,6 +387,16 @@ fn highlight(start: usize, end: usize, scope: &str) -> (usize, usize, String) {
     (start, end, scope.to_owned())
 }
 
+/// The warnings `p`'s message log holds, oldest first.
+fn warnings(p: &Preview) -> Vec<String> {
+    p.ed.state
+        .message_log
+        .entries()
+        .filter(|e| e.severity == hume_core::Severity::Warning)
+        .map(|e| e.text.to_string())
+        .collect()
+}
+
 // ── Headings ──────────────────────────────────────────────────────────
 
 #[test]
@@ -471,6 +481,16 @@ fn an_indented_setext_heading_gets_its_glyph_and_rule_after_the_indent() {
             inserted(2, "⠈▌ ", "markup.heading.1.marker").revealing(0, 16),
             replaced(10, 15, "────────", Some("punctuation.special")).revealing(0, 16),
         ]
+    );
+}
+
+#[test]
+fn an_indented_atx_heading_gets_its_glyph_after_the_indent() {
+    // "  # a\n": the marker node takes the two leading blanks, 0..3.
+    let (p, bid) = rendered("  # a\n");
+    assert_eq!(
+        p.conceals(bid),
+        [replaced(2, 3, "⠈▌", Some("markup.heading.1.marker"))]
     );
 }
 
@@ -1865,17 +1885,11 @@ fn missing_grammar_warns_once_naming_the_install_command() {
     p.render();
     p.open("b.md", "# b\n");
     p.render();
-    let warnings: Vec<String> =
-        p.ed.state
-            .message_log
-            .entries()
-            .filter(|e| e.severity == hume_core::Severity::Warning)
-            .map(|e| e.text.to_string())
-            .collect();
-    assert_eq!(warnings.len(), 1, "got {warnings:?}");
+    let warned = warnings(&p);
+    assert_eq!(warned.len(), 1, "got {warned:?}");
     assert!(
-        warnings[0].contains(":plum-install-grammar markdown.inline"),
-        "got {warnings:?}"
+        warned[0].contains(":plum-install-grammar markdown.inline"),
+        "got {warned:?}"
     );
 }
 

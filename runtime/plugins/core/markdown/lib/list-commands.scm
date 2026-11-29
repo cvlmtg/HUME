@@ -3,6 +3,7 @@
 (require "lists.scm")
 (require "queries.scm")
 (require "render.scm")
+(require "state.scm")
 
 (provide md-lists/enter! md-lists/open! md-lists/renumber-edited! md-lists/toggle-tasks!)
 
@@ -96,16 +97,17 @@
             (set-box! md-lists/*renumbered* (buffer-generation pane))))))))
 
 (define (md-lists/toggle-tasks! pane)
-  (let* ([reader (md-preview/line-reader pane)]
-         [line-of (md-preview/lines-line-of reader)]
-         [line-info (md-preview/lines-info reader)]
-         [sels (buffer-selections pane)]
-         [spans (map (lambda (sel) (md-preview/selection-span line-of sel)) sels)]
-         [lines (md-preview/span-lines spans)]
-         [items (md-lists/items lines (md-lists/groups pane md-lists/query spans) line-info)]
-         [primary (md-preview/selection-span line-of (call! "stdlib/primary-selection" sels))]
-         [primary-items (map cdr (filter (lambda (line-item)
-                                           (and (>= (car line-item) (car primary))
-                                                (< (car line-item) (cdr primary))))
-                                         (map cons lines items)))])
-    (edit-text! pane (md-lists/task-edits items primary-items))))
+  (when (md-preview/tree-ready? pane "task boxes" '("markdown"))
+    (let* ([reader (md-preview/line-reader pane)]
+           [line-of (md-preview/lines-line-of reader)]
+           [line-info (md-preview/lines-info reader)]
+           [sels (buffer-selections pane)]
+           [spans (map (lambda (sel) (md-preview/selection-span line-of sel)) sels)]
+           [lines (md-preview/span-lines spans)]
+           [items (md-lists/items lines (md-lists/groups pane md-lists/query spans) line-info)]
+           [primary (md-preview/selection-span line-of (call! "stdlib/primary-selection" sels))]
+           [primary-items (map cdr (filter (lambda (line-item)
+                                             (and (>= (car line-item) (car primary))
+                                                  (< (car line-item) (cdr primary))))
+                                           (map cons lines items)))])
+      (edit-text! pane (md-lists/task-edits items primary-items)))))
