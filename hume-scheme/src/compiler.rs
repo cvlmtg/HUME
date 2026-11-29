@@ -38,8 +38,8 @@ use std::rc::Rc;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::code::{
-    BinaryOp, CaptureSource, Clause, Clauses, Code, Direct, DirectCall, InlineOp, Instr, NumericOp,
-    Reg, Takes, UnaryOp, Unit,
+    Arithmetic, BinaryOp, CaptureSource, Clause, Clauses, Code, Direct, DirectCall, InlineOp,
+    Instr, NumericOp, Reg, Takes, UnaryOp, Unit,
 };
 use crate::error::{Error, Location, Span};
 use crate::heap::{ClosureHandle, EnvironmentHandle, Heap};
@@ -1559,7 +1559,7 @@ fn immediate_right(op: InlineOp) -> bool {
     matches!(
         op,
         InlineOp::Binary(BinaryOp::Numeric(
-            NumericOp::Add | NumericOp::Subtract | NumericOp::Compare(_)
+            NumericOp::Arithmetic(Arithmetic::Add | Arithmetic::Subtract) | NumericOp::Compare(_)
         ))
     )
 }
@@ -1576,9 +1576,13 @@ fn op_instr(op: InlineOp, dst: Reg, a: Reg, b: Option<Operand>) -> Instr {
             UnaryOp::Not => Instr::Not { dst, a },
         },
         (InlineOp::Binary(op), Some(Operand::Reg(b))) => match op {
-            BinaryOp::Numeric(NumericOp::Add) => Instr::Add { dst, a, b },
-            BinaryOp::Numeric(NumericOp::Subtract) => Instr::Subtract { dst, a, b },
-            BinaryOp::Numeric(NumericOp::Multiply) => Instr::Multiply { dst, a, b },
+            BinaryOp::Numeric(NumericOp::Arithmetic(Arithmetic::Add)) => Instr::Add { dst, a, b },
+            BinaryOp::Numeric(NumericOp::Arithmetic(Arithmetic::Subtract)) => {
+                Instr::Subtract { dst, a, b }
+            }
+            BinaryOp::Numeric(NumericOp::Arithmetic(Arithmetic::Multiply)) => {
+                Instr::Multiply { dst, a, b }
+            }
             BinaryOp::Numeric(NumericOp::Compare(relation)) => Instr::Compare {
                 relation,
                 dst,
@@ -1589,15 +1593,19 @@ fn op_instr(op: InlineOp, dst: Reg, a: Reg, b: Option<Operand>) -> Instr {
             BinaryOp::Eq => Instr::Eq { dst, a, b },
         },
         (InlineOp::Binary(op), Some(Operand::Fixnum(b))) => match op {
-            BinaryOp::Numeric(NumericOp::Add) => Instr::AddI { dst, a, b },
-            BinaryOp::Numeric(NumericOp::Subtract) => Instr::SubtractI { dst, a, b },
+            BinaryOp::Numeric(NumericOp::Arithmetic(Arithmetic::Add)) => Instr::AddI { dst, a, b },
+            BinaryOp::Numeric(NumericOp::Arithmetic(Arithmetic::Subtract)) => {
+                Instr::SubtractI { dst, a, b }
+            }
             BinaryOp::Numeric(NumericOp::Compare(relation)) => Instr::CompareI {
                 relation,
                 dst,
                 a,
                 b,
             },
-            BinaryOp::Numeric(NumericOp::Multiply) | BinaryOp::Cons | BinaryOp::Eq => {
+            BinaryOp::Numeric(NumericOp::Arithmetic(Arithmetic::Multiply))
+            | BinaryOp::Cons
+            | BinaryOp::Eq => {
                 unreachable!("only addition, subtraction and comparison take a fixnum operand")
             }
         },

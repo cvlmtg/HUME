@@ -96,10 +96,16 @@ pub(crate) enum BinaryOp {
 /// A numeric op, whose builtin is variadic.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum NumericOp {
+    Arithmetic(Arithmetic),
+    Compare(Relation),
+}
+
+/// An arithmetic op on two numbers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Arithmetic {
     Add,
     Subtract,
     Multiply,
-    Compare(Relation),
 }
 
 /// A builtin the VM carries out itself where it resolves a call, since a

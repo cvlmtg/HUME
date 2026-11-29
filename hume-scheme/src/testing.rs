@@ -10,7 +10,8 @@ use std::time::Duration;
 use std::{env, fs, process};
 
 use crate::code::{
-    Arity, BinaryOp, Clause, Clauses, Code, FormalsShape, InlineOp, Instr, NumericOp, UnaryOp, Unit,
+    Arithmetic, Arity, BinaryOp, Clause, Clauses, Code, FormalsShape, InlineOp, Instr, NumericOp,
+    UnaryOp, Unit,
 };
 use crate::compiler::{Origin, compile};
 use crate::error::{Error, Halt, Location, Span};
@@ -220,9 +221,11 @@ pub(crate) fn at(span: Option<Range<usize>>) -> Location {
 pub(crate) fn computed_op(instr: Instr) -> Option<InlineOp> {
     let numeric = |op| InlineOp::Binary(BinaryOp::Numeric(op));
     Some(match instr {
-        Instr::Add { .. } | Instr::AddI { .. } => numeric(NumericOp::Add),
-        Instr::Subtract { .. } | Instr::SubtractI { .. } => numeric(NumericOp::Subtract),
-        Instr::Multiply { .. } => numeric(NumericOp::Multiply),
+        Instr::Add { .. } | Instr::AddI { .. } => numeric(NumericOp::Arithmetic(Arithmetic::Add)),
+        Instr::Subtract { .. } | Instr::SubtractI { .. } => {
+            numeric(NumericOp::Arithmetic(Arithmetic::Subtract))
+        }
+        Instr::Multiply { .. } => numeric(NumericOp::Arithmetic(Arithmetic::Multiply)),
         Instr::Compare { relation, .. }
         | Instr::CompareI { relation, .. }
         | Instr::JumpUnless { relation, .. }

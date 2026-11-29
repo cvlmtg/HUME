@@ -112,7 +112,7 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use crate::code::{
-    CaptureSource, Clause, Clauses, CodeRef, Direct, FormalsShape, Instr, Loop, NumericOp,
+    Arithmetic, CaptureSource, Clause, Clauses, CodeRef, Direct, FormalsShape, Instr, Loop,
     Protocol, Raise, Reg, Relation, Takes, TwoValued,
 };
 use crate::error::{Error, Halt, Location};
@@ -681,25 +681,25 @@ impl Vm {
                         Ok(())
                     }
                     Instr::Add { dst, a, b } => {
-                        numeric(NumericOp::Add, self.stacks[at(a)], self.stacks[at(b)])
+                        arithmetic(Arithmetic::Add, self.stacks[at(a)], self.stacks[at(b)])
                             .map(|value| self.stacks[at(dst)] = value)
                     }
                     Instr::AddI { dst, a, b } => {
-                        numeric(NumericOp::Add, self.stacks[at(a)], Value::Fixnum(b.into()))
+                        arithmetic(Arithmetic::Add, self.stacks[at(a)], Value::Fixnum(b.into()))
                             .map(|value| self.stacks[at(dst)] = value)
                     }
                     Instr::Subtract { dst, a, b } => {
-                        numeric(NumericOp::Subtract, self.stacks[at(a)], self.stacks[at(b)])
+                        arithmetic(Arithmetic::Subtract, self.stacks[at(a)], self.stacks[at(b)])
                             .map(|value| self.stacks[at(dst)] = value)
                     }
-                    Instr::SubtractI { dst, a, b } => numeric(
-                        NumericOp::Subtract,
+                    Instr::SubtractI { dst, a, b } => arithmetic(
+                        Arithmetic::Subtract,
                         self.stacks[at(a)],
                         Value::Fixnum(b.into()),
                     )
                     .map(|value| self.stacks[at(dst)] = value),
                     Instr::Multiply { dst, a, b } => {
-                        numeric(NumericOp::Multiply, self.stacks[at(a)], self.stacks[at(b)])
+                        arithmetic(Arithmetic::Multiply, self.stacks[at(a)], self.stacks[at(b)])
                             .map(|value| self.stacks[at(dst)] = value)
                     }
                     Instr::Compare {
@@ -1469,14 +1469,14 @@ impl Vm {
     }
 }
 
-/// The value of `op` on `a` and `b`: [`NumericOp::fixnums`] of two
+/// The value of `op` on `a` and `b`: [`Arithmetic::fixnums`] of two
 /// fixnums when it gives one, and otherwise what the op's builtin returns
 /// or raises.
-fn numeric(op: NumericOp, a: Value, b: Value) -> Result<Value, Error> {
+fn arithmetic(op: Arithmetic, a: Value, b: Value) -> Result<Value, Error> {
     if let (Value::Fixnum(x), Value::Fixnum(y)) = (a, b)
-        && let Some(value) = op.fixnums(x, y)
+        && let Some(n) = op.fixnums(x, y)
     {
-        return Ok(value);
+        return Ok(Value::Fixnum(n));
     }
     op.apply(a, b)
 }
@@ -1487,10 +1487,7 @@ fn holds(relation: Relation, a: Value, b: Value) -> Result<bool, Error> {
     if let (Value::Fixnum(x), Value::Fixnum(y)) = (a, b) {
         return Ok(relation.admits(x.cmp(&y)));
     }
-    match NumericOp::Compare(relation).apply(a, b)? {
-        Value::Bool(holds) => Ok(holds),
-        other => unreachable!("a comparison gives a boolean, not {other:?}"),
-    }
+    relation.holds(a, b)
 }
 
 /// The call of `closure` with `argc` arguments: the clause that accepts

@@ -4,7 +4,7 @@ use std::mem;
 use std::rc::Rc;
 
 use super::*;
-use crate::code::{BinaryOp, InlineOp, Instr, NumericOp, Relation, UnaryOp};
+use crate::code::{Arithmetic, BinaryOp, InlineOp, Instr, NumericOp, Relation, UnaryOp};
 use crate::error::{Error, Location};
 use crate::heap::{Census, ClosureHandle, EnvironmentHandle};
 use crate::printer::PrintMode;
@@ -3113,9 +3113,9 @@ fn an_included_file_is_named_as_the_resolver_resolved_it() {
 /// Each numeric builtin a two-operand call of which runs inline, with its
 /// op.
 const NUMERIC_OPS: [(&str, NumericOp); 8] = [
-    ("+", NumericOp::Add),
-    ("-", NumericOp::Subtract),
-    ("*", NumericOp::Multiply),
+    ("+", NumericOp::Arithmetic(Arithmetic::Add)),
+    ("-", NumericOp::Arithmetic(Arithmetic::Subtract)),
+    ("*", NumericOp::Arithmetic(Arithmetic::Multiply)),
     ("=", NumericOp::Compare(Relation::Equal)),
     ("<", NumericOp::Compare(Relation::Less)),
     (">", NumericOp::Compare(Relation::Greater)),

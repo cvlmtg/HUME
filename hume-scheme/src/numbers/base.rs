@@ -1,16 +1,15 @@
 //! The numeric procedures of `(scheme base)`. Each narrows every argument
-//! before it computes its result, so a non-number raises even where an
-//! earlier argument decides the result.
+//! once and raises for one outside its template before any other error, so
+//! a non-number raises even where an earlier argument decides the result.
 
 use std::cmp::Ordering;
 use std::ops::Rem;
 
 use super::{
-    Number, add, compare, divide, fixnum_of, integer, multiply, nearest_quotient, number, rational,
-    subtract,
+    Number, compare_numbers, divide, fixnum_of, integer, nearest_quotient, number, rational,
 };
 use crate::builtin::index;
-use crate::code::Relation;
+use crate::code::{Arithmetic, Relation};
 use crate::error::Error;
 use crate::flonum::{fraction, power_of_two};
 use crate::heap::Heap;
@@ -57,28 +56,28 @@ pub(super) fn min(_: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Res
 }
 
 pub(super) fn sum(arguments: &[Value]) -> Result<Value, Error> {
-    narrow_all(arguments)?;
     match arguments {
         [] => Ok(Value::Fixnum(0)),
-        _ => fold_from_first(arguments, add),
+        _ => fold_from_first(arguments, |a, b| Arithmetic::Add.numbers(a, b)),
     }
 }
 
 pub(super) fn product(arguments: &[Value]) -> Result<Value, Error> {
-    narrow_all(arguments)?;
     match arguments {
         [] => Ok(Value::Fixnum(1)),
-        _ => fold_from_first(arguments, multiply),
+        _ => fold_from_first(arguments, |a, b| Arithmetic::Multiply.numbers(a, b)),
     }
 }
 
 /// `-`. With one argument, the additive inverse: a flonum's IEEE negation,
 /// so `(- 0.0)` is `-0.0`, and `0` minus a fixnum.
 pub(super) fn difference(arguments: &[Value]) -> Result<Value, Error> {
-    narrow_all(arguments)?;
+    let subtract = |a, b| Arithmetic::Subtract.numbers(a, b);
     match *arguments {
-        [Value::Flonum(x)] => Ok(Value::Flonum(-x)),
-        [z] => subtract(Value::Fixnum(0), z),
+        [z] => match number(z)? {
+            Number::Inexact(x) => Ok(Value::Flonum(-x)),
+            n => subtract(Number::Exact(0), n).map(Number::value),
+        },
         _ => fold_from_first(arguments, subtract),
     }
 }
@@ -89,9 +88,8 @@ pub(super) fn ratio(
     _: &mut SymbolTable,
     arguments: &[Value],
 ) -> Result<Value, Error> {
-    narrow_all(arguments)?;
     match *arguments {
-        [z] => divide(Value::Fixnum(1), z),
+        [z] => divide(Number::Exact(1), number(z)?).map(Number::value),
         _ => fold_from_first(arguments, divide),
     }
 }
@@ -107,7 +105,8 @@ pub(super) fn abs(_: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, 
 }
 
 pub(super) fn square(_: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
-    multiply(a, a)
+    let z = number(a)?;
+    Arithmetic::Multiply.numbers(z, z).map(Number::value)
 }
 
 pub(super) fn inexact(_: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
@@ -187,7 +186,7 @@ pub(super) fn truncate_divide(arguments: &[Value]) -> Result<[Value; 2], Error> 
 
 /// The quotient of `n1` by `n2`.
 fn integer_quotient(n1: Value, n2: Value, rounding: Rounding) -> Result<Value, Error> {
-    Division::new(n1, n2, rounding)?.quotient(n1, n2)
+    Division::new(n1, n2, rounding)?.quotient()
 }
 
 /// The remainder of `n1` by `n2`.
@@ -199,7 +198,7 @@ fn integer_remainder(n1: Value, n2: Value, rounding: Rounding) -> Result<Value, 
 /// "(⟨operator⟩/ n1 n2) ⟹ nq nr".
 fn integer_division(n1: Value, n2: Value, rounding: Rounding) -> Result<[Value; 2], Error> {
     let division = Division::new(n1, n2, rounding)?;
-    Ok([division.quotient(n1, n2)?, division.remainder()])
+    Ok([division.quotient()?, division.remainder()])
 }
 
 /// `exact-integer-sqrt`. §6.2.6: "Returns two non-negative exact integers
@@ -224,11 +223,9 @@ pub(super) fn gcd(_: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Res
     }
     match inexact {
         Some(x) => Ok(Value::Flonum(euclid(x, exact as f64))),
-        // A fold from 0 first makes `2^63` at `gcd(0, i64::MIN)`, so that is
-        // the step that overflowed.
         None => i64::try_from(exact)
             .map(Value::Fixnum)
-            .map_err(|_| Error::exact_overflow(&[Value::Fixnum(0), Value::Fixnum(i64::MIN)])),
+            .map_err(|_| Error::exact_overflow(arguments)),
     }
 }
 
@@ -237,10 +234,14 @@ pub(super) fn gcd(_: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Res
 /// a step that overflows means the result does.
 pub(super) fn lcm(_: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
     let (mut zero, mut inexact) = (false, false);
+    let mut multiple = Ok(Number::Exact(1));
     for &argument in arguments {
         let n = integer(argument)?;
         zero |= n.to_f64() == 0.0;
         inexact |= matches!(n, Number::Inexact(_));
+        if !zero {
+            multiple = multiple.and_then(|multiple| least_common_multiple(multiple, n));
+        }
     }
     if zero {
         return Ok(if inexact {
@@ -249,9 +250,7 @@ pub(super) fn lcm(_: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Res
             Value::Fixnum(0)
         });
     }
-    arguments.iter().try_fold(Value::Fixnum(1), |result, &n| {
-        least_common_multiple(result, n)
-    })
+    multiple.map(Number::value)
 }
 
 /// `numerator`. A flonum's comes from its binary fraction, so it is
@@ -331,46 +330,49 @@ pub(super) fn expt(
     }
 }
 
-/// Raises for the first argument that is not a number.
-fn narrow_all(arguments: &[Value]) -> Result<(), Error> {
-    arguments
-        .iter()
-        .try_for_each(|&argument| number(argument).map(drop))
-}
-
 /// The first argument that no other compares `wanted` against; `+nan.0`
 /// when any argument is a NaN, and inexact when any argument is.
 fn extreme(arguments: &[Value], wanted: Ordering) -> Result<Value, Error> {
-    let mut inexact = false;
-    for &argument in arguments {
-        inexact |= matches!(number(argument)?, Number::Inexact(_));
-    }
-    let mut extreme = arguments[0];
+    let (&first, rest) = arguments
+        .split_first()
+        .expect("the arity requires an argument");
+    let mut extreme = number(first)?;
+    let mut inexact = matches!(extreme, Number::Inexact(_));
     let mut nan = false;
-    for &argument in &arguments[1..] {
-        match compare(argument, extreme)? {
-            Some(ordering) if ordering == wanted => extreme = argument,
+    for &argument in rest {
+        let n = number(argument)?;
+        inexact |= matches!(n, Number::Inexact(_));
+        match compare_numbers(n, extreme) {
+            Some(ordering) if ordering == wanted => extreme = n,
             Some(_) => {}
             None => nan = true,
         }
     }
-    Ok(match extreme {
-        _ if nan => Value::Flonum(f64::NAN),
-        Value::Fixnum(n) if inexact => Value::Flonum(Number::Exact(n).to_f64()),
-        extreme => extreme,
+    Ok(if nan {
+        Value::Flonum(f64::NAN)
+    } else if inexact {
+        Value::Flonum(extreme.to_f64())
+    } else {
+        extreme.value()
     })
 }
 
 /// `step` folded over the arguments from the first, left to right, so a
-/// single argument is the result as it is.
+/// single argument is the result as it is. A step's error is raised once
+/// every later argument is narrowed, and no step runs after it.
 fn fold_from_first(
     arguments: &[Value],
-    step: fn(Value, Value) -> Result<Value, Error>,
+    step: fn(Number, Number) -> Result<Number, Error>,
 ) -> Result<Value, Error> {
     let (&first, rest) = arguments
         .split_first()
         .expect("the arity requires an argument");
-    rest.iter().try_fold(first, |result, &z| step(result, z))
+    let mut result = Ok(number(first)?);
+    for &z in rest {
+        let z = number(z)?;
+        result = result.and_then(|result| step(result, z));
+    }
+    result.map(Number::value)
 }
 
 /// Whether the integer `n` is odd.
@@ -407,11 +409,13 @@ fn floor_differs(remainder: i64, divisor: i64) -> bool {
 }
 
 /// The integer division of two operands that [`division_operands`]
-/// checked, with its remainder. An inexact quotient is computed only when
-/// asked for.
+/// checked, `x` by `y`, with its remainder. An inexact quotient is computed
+/// only when asked for.
 enum Division {
     /// `quotient` is `None` when it is past the fixnums.
     Exact {
+        x: i64,
+        y: i64,
         quotient: Option<i64>,
         remainder: i64,
     },
@@ -436,10 +440,14 @@ impl Division {
                     // remainder, so `y` is not ±1 and the truncated quotient
                     // is above `i64::MIN`.
                     Rounding::Floor if floor_differs(remainder, y) => Division::Exact {
+                        x,
+                        y,
                         quotient: quotient.map(|quotient| quotient - 1),
                         remainder: remainder + y,
                     },
                     _ => Division::Exact {
+                        x,
+                        y,
                         quotient,
                         remainder,
                     },
@@ -456,13 +464,13 @@ impl Division {
         })
     }
 
-    /// The quotient of the division of `n1` by `n2`, the operands it was
-    /// made of.
-    fn quotient(&self, n1: Value, n2: Value) -> Result<Value, Error> {
+    /// The quotient, or `exact integer overflow` about the two operands
+    /// when it is past the fixnums.
+    fn quotient(&self) -> Result<Value, Error> {
         match *self {
-            Division::Exact { quotient, .. } => quotient
+            Division::Exact { x, y, quotient, .. } => quotient
                 .map(Value::Fixnum)
-                .ok_or_else(|| Error::exact_overflow(&[n1, n2])),
+                .ok_or_else(|| Error::exact_overflow(&[Value::Fixnum(x), Value::Fixnum(y)])),
             Division::Inexact { x, y, remainder } => {
                 Ok(Value::Flonum(inexact_quotient(x, y, remainder)))
             }
@@ -522,20 +530,20 @@ fn inexact_remainder(x: f64, y: f64, rounding: Rounding) -> f64 {
 }
 
 /// The least common multiple of two nonzero integers, positive.
-fn least_common_multiple(a: Value, b: Value) -> Result<Value, Error> {
-    Ok(match (integer(a)?, integer(b)?) {
+fn least_common_multiple(a: Number, b: Number) -> Result<Number, Error> {
+    Ok(match (a, b) {
         (Number::Exact(x), Number::Exact(y)) => {
             let (m, n) = (x.unsigned_abs(), y.unsigned_abs());
-            Value::Fixnum(
+            Number::Exact(
                 (m / euclid(m, n))
                     .checked_mul(n)
                     .and_then(|multiple| i64::try_from(multiple).ok())
-                    .ok_or_else(|| Error::exact_overflow(&[a, b]))?,
+                    .ok_or_else(|| Error::exact_overflow(&[a.value(), b.value()]))?,
             )
         }
         (x, y) => {
             let (m, n) = (x.to_f64().abs(), y.to_f64().abs());
-            Value::Flonum(m / euclid(m, n) * n)
+            Number::Inexact(m / euclid(m, n) * n)
         }
     })
 }

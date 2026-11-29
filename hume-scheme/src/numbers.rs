@@ -44,7 +44,7 @@
 use std::cmp::Ordering;
 
 use crate::builtin::Builtin;
-use crate::code::{Arity, NumericOp, Protocol, Relation, TwoValued};
+use crate::code::{Arithmetic, Arity, NumericOp, Protocol, Relation, TwoValued};
 use crate::error::Error;
 use crate::flonum;
 use crate::value::Value;
@@ -94,6 +94,14 @@ impl Number {
             Self::Inexact(x) => x,
         }
     }
+
+    /// The fixnum or the flonum that is the number.
+    fn value(self) -> Value {
+        match self {
+            Self::Exact(n) => Value::Fixnum(n),
+            Self::Inexact(x) => Value::Flonum(x),
+        }
+    }
 }
 
 /// `value` as a number, for an argument whose template is z or x.
@@ -135,53 +143,66 @@ fn fixnum_of(x: f64) -> Option<i64> {
     }
 }
 
-fn add(a: Value, b: Value) -> Result<Value, Error> {
-    arithmetic(NumericOp::Add, a, b, |x, y| x + y)
+impl Arithmetic {
+    /// The op on the fixnums `a` and `b`, or `None` when the exact result
+    /// does not fit a fixnum.
+    #[inline]
+    pub(crate) fn fixnums(self, a: i64, b: i64) -> Option<i64> {
+        match self {
+            Self::Add => a.checked_add(b),
+            Self::Subtract => a.checked_sub(b),
+            Self::Multiply => a.checked_mul(b),
+        }
+    }
+
+    /// The op on the flonums `x` and `y`.
+    fn flonums(self, x: f64, y: f64) -> f64 {
+        match self {
+            Self::Add => x + y,
+            Self::Subtract => x - y,
+            Self::Multiply => x * y,
+        }
+    }
+
+    /// The op on `a` and `b`: [`Arithmetic::fixnums`] on two exact
+    /// numbers, which raises `exact integer overflow` about the two when
+    /// the result does not fit, and [`Arithmetic::flonums`] on the two as
+    /// flonums otherwise.
+    fn numbers(self, a: Number, b: Number) -> Result<Number, Error> {
+        match (a, b) {
+            (Number::Exact(x), Number::Exact(y)) => self
+                .fixnums(x, y)
+                .map(Number::Exact)
+                .ok_or_else(|| Error::exact_overflow(&[a.value(), b.value()])),
+            (x, y) => Ok(Number::Inexact(self.flonums(x.to_f64(), y.to_f64()))),
+        }
+    }
+
+    /// The value of the op's builtin called with `a` and `b`, or the error
+    /// that call raises.
+    pub(crate) fn apply(self, a: Value, b: Value) -> Result<Value, Error> {
+        self.numbers(number(a)?, number(b)?).map(Number::value)
+    }
 }
 
-fn subtract(a: Value, b: Value) -> Result<Value, Error> {
-    arithmetic(NumericOp::Subtract, a, b, |x, y| x - y)
-}
-
-fn multiply(a: Value, b: Value) -> Result<Value, Error> {
-    arithmetic(NumericOp::Multiply, a, b, |x, y| x * y)
-}
-
-/// The result of `op`, an arithmetic op, on `a` and `b`: its
-/// [`NumericOp::fixnums`] on two fixnums, and `inexact` on the two as
-/// flonums otherwise.
-fn arithmetic(
-    op: NumericOp,
-    a: Value,
-    b: Value,
-    inexact: fn(f64, f64) -> f64,
-) -> Result<Value, Error> {
-    Ok(match (number(a)?, number(b)?) {
-        (Number::Exact(x), Number::Exact(y)) => op
-            .fixnums(x, y)
-            .ok_or_else(|| Error::exact_overflow(&[a, b]))?,
-        (x, y) => Value::Flonum(inexact(x.to_f64(), y.to_f64())),
-    })
-}
-
-/// `a / b`. An exact zero `b` raises whatever `a` is; two fixnums give a
-/// fixnum when `b` divides `a` and the flonum nearest the quotient
-/// otherwise.
-fn divide(a: Value, b: Value) -> Result<Value, Error> {
-    match (number(a)?, number(b)?) {
-        (_, Number::Exact(0)) => Err(Error::division_by_zero(a, b)),
+/// `a / b`. An exact zero `b` raises whatever `a` is; two exact numbers
+/// give an exact number when `b` divides `a` and the flonum nearest the
+/// quotient otherwise.
+fn divide(a: Number, b: Number) -> Result<Number, Error> {
+    match (a, b) {
+        (_, Number::Exact(0)) => Err(Error::division_by_zero(a.value(), b.value())),
         (Number::Exact(x), Number::Exact(y)) => {
             // `wrapping_rem` is 0 for `i64::MIN` by -1, whose quotient
             // `checked_div` then reports as not fitting.
             if x.wrapping_rem(y) == 0 {
                 x.checked_div(y)
-                    .map(Value::Fixnum)
-                    .ok_or_else(|| Error::exact_overflow(&[a, b]))
+                    .map(Number::Exact)
+                    .ok_or_else(|| Error::exact_overflow(&[a.value(), b.value()]))
             } else {
-                Ok(Value::Flonum(nearest_quotient(x, y)))
+                Ok(Number::Inexact(nearest_quotient(x, y)))
             }
         }
-        (x, y) => Ok(Value::Flonum(x.to_f64() / y.to_f64())),
+        (x, y) => Ok(Number::Inexact(x.to_f64() / y.to_f64())),
     }
 }
 
@@ -235,32 +256,17 @@ fn compare_exact_inexact(x: i64, y: f64) -> Option<Ordering> {
 impl Relation {
     /// Whether `a` stands in this relation to `b`. Nothing stands in a
     /// relation to a NaN.
-    fn holds(self, a: Value, b: Value) -> Result<bool, Error> {
+    pub(crate) fn holds(self, a: Value, b: Value) -> Result<bool, Error> {
         Ok(compare(a, b)?.is_some_and(|ordering| self.admits(ordering)))
     }
 }
 
 impl NumericOp {
-    /// The value of the op's builtin called with the fixnums `a` and `b`,
-    /// or `None` when the exact result does not fit a fixnum, for which that
-    /// call raises.
-    #[inline]
-    pub(crate) fn fixnums(self, a: i64, b: i64) -> Option<Value> {
-        match self {
-            Self::Add => a.checked_add(b).map(Value::Fixnum),
-            Self::Subtract => a.checked_sub(b).map(Value::Fixnum),
-            Self::Multiply => a.checked_mul(b).map(Value::Fixnum),
-            Self::Compare(relation) => Some(Value::Bool(relation.admits(a.cmp(&b)))),
-        }
-    }
-
     /// The value of the op's builtin called with `a` and `b`, or the error
     /// that call raises.
     pub(crate) fn apply(self, a: Value, b: Value) -> Result<Value, Error> {
         match self {
-            Self::Add => add(a, b),
-            Self::Subtract => subtract(a, b),
-            Self::Multiply => multiply(a, b),
+            Self::Arithmetic(op) => op.apply(a, b),
             Self::Compare(relation) => relation.holds(a, b).map(Value::Bool),
         }
     }
@@ -269,9 +275,9 @@ impl NumericOp {
     /// that call raises.
     pub(crate) fn call(self, arguments: &[Value]) -> Result<Value, Error> {
         match self {
-            Self::Add => base::sum(arguments),
-            Self::Subtract => base::difference(arguments),
-            Self::Multiply => base::product(arguments),
+            Self::Arithmetic(Arithmetic::Add) => base::sum(arguments),
+            Self::Arithmetic(Arithmetic::Subtract) => base::difference(arguments),
+            Self::Arithmetic(Arithmetic::Multiply) => base::product(arguments),
             Self::Compare(relation) => {
                 relation.chain(arguments, number, |n| n, |&a, &b| compare_numbers(a, b))
             }
@@ -327,9 +333,21 @@ pub(crate) const PROCEDURES: &[Builtin] = &[
     }),
     Builtin::variadic("max", Arity::AtLeast(1), base::max),
     Builtin::variadic("min", Arity::AtLeast(1), base::min),
-    Builtin::inline("+", Arity::AtLeast(0), NumericOp::Add),
-    Builtin::inline("*", Arity::AtLeast(0), NumericOp::Multiply),
-    Builtin::inline("-", Arity::AtLeast(1), NumericOp::Subtract),
+    Builtin::inline(
+        "+",
+        Arity::AtLeast(0),
+        NumericOp::Arithmetic(Arithmetic::Add),
+    ),
+    Builtin::inline(
+        "*",
+        Arity::AtLeast(0),
+        NumericOp::Arithmetic(Arithmetic::Multiply),
+    ),
+    Builtin::inline(
+        "-",
+        Arity::AtLeast(1),
+        NumericOp::Arithmetic(Arithmetic::Subtract),
+    ),
     Builtin::variadic("/", Arity::AtLeast(1), base::ratio),
     Builtin::unary("abs", base::abs),
     Builtin::unary("square", base::square),
