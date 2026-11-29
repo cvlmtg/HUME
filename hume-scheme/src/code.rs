@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use rustc_hash::FxHashSet;
 
-use crate::builtin::BuiltinFn;
+use crate::builtin::{BinaryFn, TernaryFn, UnaryFn, VariadicFn};
 use crate::error::Span;
 use crate::globals::GlobalSlot;
 use crate::heap::NativeFn;
@@ -262,8 +262,13 @@ pub(crate) enum IndexedLoop {
 /// its arguments where they lie and returns one value.
 #[derive(Clone)]
 pub(crate) enum Direct {
-    /// A builtin written as a native function.
-    Builtin(BuiltinFn),
+    /// A builtin written as a native function of its one, two or three
+    /// arguments.
+    Unary(UnaryFn),
+    Binary(BinaryFn),
+    Ternary(TernaryFn),
+    /// A builtin written as a native function of a slice of its arguments.
+    Variadic(VariadicFn),
     /// The builtin of an op, which [`InlineOp::call`] runs.
     Op(InlineOp),
     /// A composition of `car` and `cdr` steps.

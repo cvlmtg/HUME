@@ -19,7 +19,7 @@ use crate::value::Value;
 
 /// A new error object of `error`'s kind whose message is a new string of
 /// its message and whose irritants are a new list of its irritants.
-pub(crate) fn error_object(heap: &mut Heap, error: &Error) -> Value {
+pub(crate) fn error_object_of(heap: &mut Heap, error: &Error) -> Value {
     let message = Value::String(heap.alloc_string(error.message().to_owned()));
     new_error_object(heap, error.kind(), message, error.irritants())
 }
@@ -50,8 +50,10 @@ fn new_error_object(
 /// an error object's kind, message and irritants, or `uncaught exception`
 /// about any other object. The message is the text `display` gives the
 /// error object's message. The irritants are the elements of the error
-/// object's list up to its end, or up to where it stops being a list or
-/// turns circular, since a program can change that list.
+/// object's list up to its end, or up to where it stops being a list, since
+/// a program can change that list. A circular list gives each of its
+/// elements in order, then elements of its cycle again until the walk
+/// notices the cycle, at most twice as many irritants as it has pairs.
 pub(crate) fn uncaught(heap: &Heap, symbols: &SymbolTable, object: Value) -> Error {
     let Value::ErrorObject(error_object) = object else {
         return Error::uncaught(object);
@@ -73,12 +75,12 @@ pub(crate) fn uncaught(heap: &Heap, symbols: &SymbolTable, object: Value) -> Err
     Error::new(message, irritants).of_kind(slot.kind)
 }
 
-fn is_procedure(_: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
-    Ok(Value::Bool(arguments[0].procedure().is_some()))
+fn is_procedure(_: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+    Ok(Value::Bool(a.procedure().is_some()))
 }
 
-fn is_error_object(_: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
-    Ok(Value::Bool(matches!(arguments[0], Value::ErrorObject(_))))
+fn is_error_object(_: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+    Ok(Value::Bool(matches!(a, Value::ErrorObject(_))))
 }
 
 /// Whether `value` is an error object of `kind`.
@@ -86,68 +88,51 @@ fn is_kind(value: Value, heap: &Heap, kind: ErrorKind) -> bool {
     matches!(value, Value::ErrorObject(error_object) if heap.error_object(error_object).kind == kind)
 }
 
-fn is_read_error(
-    heap: &mut Heap,
-    _: &mut SymbolTable,
-    arguments: &[Value],
-) -> Result<Value, Error> {
-    Ok(Value::Bool(is_kind(arguments[0], heap, ErrorKind::Read)))
+fn is_read_error(heap: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+    Ok(Value::Bool(is_kind(a, heap, ErrorKind::Read)))
 }
 
-fn is_file_error(
-    heap: &mut Heap,
-    _: &mut SymbolTable,
-    arguments: &[Value],
-) -> Result<Value, Error> {
-    Ok(Value::Bool(is_kind(arguments[0], heap, ErrorKind::File)))
+fn is_file_error(heap: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+    Ok(Value::Bool(is_kind(a, heap, ErrorKind::File)))
 }
 
-/// The error object `value` names, or `not an error object`.
-fn narrow(value: Value) -> Result<ErrorObjectHandle, Error> {
+/// `value` as an error object, for an argument whose template is
+/// error-object.
+fn error_object(value: Value) -> Result<ErrorObjectHandle, Error> {
     match value {
         Value::ErrorObject(error_object) => Ok(error_object),
         _ => Err(Error::not_an_error_object(value)),
     }
 }
 
-fn error_object_message(
-    heap: &mut Heap,
-    _: &mut SymbolTable,
-    arguments: &[Value],
-) -> Result<Value, Error> {
-    let error_object = narrow(arguments[0])?;
+fn error_object_message(heap: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+    let error_object = error_object(a)?;
     Ok(heap.error_object(error_object).message)
 }
 
-fn error_object_irritants(
-    heap: &mut Heap,
-    _: &mut SymbolTable,
-    arguments: &[Value],
-) -> Result<Value, Error> {
-    let error_object = narrow(arguments[0])?;
+fn error_object_irritants(heap: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+    let error_object = error_object(a)?;
     Ok(heap.error_object(error_object).irritants)
 }
 
-fn is_promise(_: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
-    Ok(Value::Bool(matches!(arguments[0], Value::Promise(_))))
+fn is_promise(_: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+    Ok(Value::Bool(matches!(a, Value::Promise(_))))
 }
 
-fn make_promise(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
-    Ok(match arguments[0] {
+fn make_promise(heap: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+    Ok(match a {
         promise @ Value::Promise(_) => promise,
         value => Value::Promise(heap.alloc_promise(PromiseState::Forced(value))),
     })
 }
 
-fn delay(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
-    Ok(Value::Promise(
-        heap.alloc_promise(PromiseState::Delay(arguments[0])),
-    ))
+fn delay(heap: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+    Ok(Value::Promise(heap.alloc_promise(PromiseState::Delay(a))))
 }
 
-fn delay_force(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
+fn delay_force(heap: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
     Ok(Value::Promise(
-        heap.alloc_promise(PromiseState::DelayForce(arguments[0])),
+        heap.alloc_promise(PromiseState::DelayForce(a)),
     ))
 }
 
@@ -165,32 +150,23 @@ pub(crate) const GUARD: Builtin = Builtin::protocol("guard", Arity::Exactly(2), 
 
 /// The procedure a `delay` form calls with its thunk: a promise that
 /// forcing makes of the thunk's value.
-pub(crate) const DELAY: Builtin = Builtin::native("delay", Arity::Exactly(1), delay);
+pub(crate) const DELAY: Builtin = Builtin::unary("delay", delay);
 
 /// The procedure a `delay-force` form calls with its thunk: a promise that
 /// forcing makes of the promise the thunk returns.
-pub(crate) const DELAY_FORCE: Builtin =
-    Builtin::native("delay-force", Arity::Exactly(1), delay_force);
+pub(crate) const DELAY_FORCE: Builtin = Builtin::unary("delay-force", delay_force);
 
 /// The control procedures written as native functions, each under its
 /// report name.
 pub(crate) const PROCEDURES: &[Builtin] = &[
-    Builtin::native("procedure?", Arity::Exactly(1), is_procedure),
-    Builtin::native("error-object?", Arity::Exactly(1), is_error_object),
-    Builtin::native(
-        "error-object-message",
-        Arity::Exactly(1),
-        error_object_message,
-    ),
-    Builtin::native(
-        "error-object-irritants",
-        Arity::Exactly(1),
-        error_object_irritants,
-    ),
-    Builtin::native("read-error?", Arity::Exactly(1), is_read_error),
-    Builtin::native("file-error?", Arity::Exactly(1), is_file_error),
-    Builtin::native("promise?", Arity::Exactly(1), is_promise),
-    Builtin::native("make-promise", Arity::Exactly(1), make_promise),
+    Builtin::unary("procedure?", is_procedure),
+    Builtin::unary("error-object?", is_error_object),
+    Builtin::unary("error-object-message", error_object_message),
+    Builtin::unary("error-object-irritants", error_object_irritants),
+    Builtin::unary("read-error?", is_read_error),
+    Builtin::unary("file-error?", is_file_error),
+    Builtin::unary("promise?", is_promise),
+    Builtin::unary("make-promise", make_promise),
     Builtin::protocol("force", Arity::Exactly(1), Protocol::Force),
 ];
 

@@ -371,20 +371,20 @@ impl Path {
     }
 }
 
-fn set_car(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
-    let pair = heap.writable(pair(arguments[0])?)?;
-    heap.set_car(pair, arguments[1]);
+fn set_car(heap: &mut Heap, _: &mut SymbolTable, a: Value, b: Value) -> Result<Value, Error> {
+    let pair = heap.writable(pair(a)?)?;
+    heap.set_car(pair, b);
     Ok(Value::Unspecified)
 }
 
-fn set_cdr(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
-    let pair = heap.writable(pair(arguments[0])?)?;
-    heap.set_cdr(pair, arguments[1]);
+fn set_cdr(heap: &mut Heap, _: &mut SymbolTable, a: Value, b: Value) -> Result<Value, Error> {
+    let pair = heap.writable(pair(a)?)?;
+    heap.set_cdr(pair, b);
     Ok(Value::Unspecified)
 }
 
-fn is_list(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
-    let mut walk = Walk::new(arguments[0]);
+fn is_list(heap: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+    let mut walk = Walk::new(a);
     loop {
         match walk.next(heap) {
             Step::Pair(_) => {}
@@ -425,8 +425,8 @@ fn list(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Val
     Ok(from_slice(heap, arguments))
 }
 
-fn length(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
-    let mut pairs = pairs(arguments[0]);
+fn length(heap: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+    let mut pairs = pairs(a);
     let mut count: i64 = 0;
     while let Some(pair) = pairs.next(heap) {
         pair?;
@@ -452,8 +452,8 @@ fn append(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<V
     Ok(copy.finish(heap, last))
 }
 
-fn reverse(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
-    let mut pairs = pairs(arguments[0]);
+fn reverse(heap: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+    let mut pairs = pairs(a);
     let mut reversed = Value::EmptyList;
     while let Some(pair) = pairs.next(heap) {
         let item = heap.car(pair?);
@@ -462,28 +462,34 @@ fn reverse(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<
     Ok(reversed)
 }
 
-fn list_tail(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
-    tail(heap, arguments[0], arguments[1])
+fn list_tail(heap: &mut Heap, _: &mut SymbolTable, a: Value, b: Value) -> Result<Value, Error> {
+    tail(heap, a, b)
 }
 
-fn list_ref(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
-    Ok(heap.car(element(heap, arguments[0], arguments[1])?))
+fn list_ref(heap: &mut Heap, _: &mut SymbolTable, a: Value, b: Value) -> Result<Value, Error> {
+    Ok(heap.car(element(heap, a, b)?))
 }
 
-fn list_set(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
-    let pair = heap.writable(element(heap, arguments[0], arguments[1])?)?;
-    heap.set_car(pair, arguments[2]);
+fn list_set(
+    heap: &mut Heap,
+    _: &mut SymbolTable,
+    a: Value,
+    b: Value,
+    c: Value,
+) -> Result<Value, Error> {
+    let pair = heap.writable(element(heap, a, b)?)?;
+    heap.set_car(pair, c);
     Ok(Value::Unspecified)
 }
 
 /// `memq` and `memv`, which are one procedure since `eq?` is `eqv?`.
-fn memv(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
-    find_member(heap, arguments[1], |item| eqv(arguments[0], item))
+fn memv(heap: &mut Heap, _: &mut SymbolTable, a: Value, b: Value) -> Result<Value, Error> {
+    find_member(heap, b, |item| eqv(a, item))
 }
 
 /// `assq` and `assv`, which are one procedure since `eq?` is `eqv?`.
-fn assv(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
-    find_assoc(heap, arguments[1], |key| eqv(arguments[0], key))
+fn assv(heap: &mut Heap, _: &mut SymbolTable, a: Value, b: Value) -> Result<Value, Error> {
+    find_assoc(heap, b, |key| eqv(a, key))
 }
 
 /// `member` called without a `compare` argument.
@@ -510,8 +516,7 @@ pub(crate) fn assoc(
 
 /// A new list of the pairs of `obj`, ended by its tail; `obj` itself when it
 /// is no pair.
-fn list_copy(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
-    let list = arguments[0];
+fn list_copy(heap: &mut Heap, _: &mut SymbolTable, list: Value) -> Result<Value, Error> {
     let mut walk = Walk::new(list);
     let mut copy = Builder::default();
     loop {
@@ -532,8 +537,8 @@ pub(crate) const PROCEDURES: &[Builtin] = &[
     Builtin::op("cons", InlineOp::Binary(BinaryOp::Cons)),
     Builtin::op("car", InlineOp::Unary(UnaryOp::Car)),
     Builtin::op("cdr", InlineOp::Unary(UnaryOp::Cdr)),
-    Builtin::native("set-car!", Arity::Exactly(2), set_car),
-    Builtin::native("set-cdr!", Arity::Exactly(2), set_cdr),
+    Builtin::binary("set-car!", set_car),
+    Builtin::binary("set-cdr!", set_cdr),
     Builtin::composition("caar"),
     Builtin::composition("cadr"),
     Builtin::composition("cdar"),
@@ -563,20 +568,20 @@ pub(crate) const PROCEDURES: &[Builtin] = &[
     Builtin::composition("cdddar"),
     Builtin::composition("cddddr"),
     Builtin::op("null?", InlineOp::Unary(UnaryOp::IsNull)),
-    Builtin::native("list?", Arity::Exactly(1), is_list),
-    Builtin::native("make-list", Arity::Between { min: 1, max: 2 }, make_list),
-    Builtin::native("list", Arity::AtLeast(0), list),
-    Builtin::native("length", Arity::Exactly(1), length),
-    Builtin::native("append", Arity::AtLeast(0), append),
-    Builtin::native("reverse", Arity::Exactly(1), reverse),
-    Builtin::native("list-tail", Arity::Exactly(2), list_tail),
-    Builtin::native("list-ref", Arity::Exactly(2), list_ref),
-    Builtin::native("list-set!", Arity::Exactly(3), list_set),
-    Builtin::native("memq", Arity::Exactly(2), memv),
-    Builtin::native("memv", Arity::Exactly(2), memv),
-    Builtin::native("assq", Arity::Exactly(2), assv),
-    Builtin::native("assv", Arity::Exactly(2), assv),
-    Builtin::native("list-copy", Arity::Exactly(1), list_copy),
+    Builtin::unary("list?", is_list),
+    Builtin::variadic("make-list", Arity::Between { min: 1, max: 2 }, make_list),
+    Builtin::variadic("list", Arity::AtLeast(0), list),
+    Builtin::unary("length", length),
+    Builtin::variadic("append", Arity::AtLeast(0), append),
+    Builtin::unary("reverse", reverse),
+    Builtin::binary("list-tail", list_tail),
+    Builtin::binary("list-ref", list_ref),
+    Builtin::ternary("list-set!", list_set),
+    Builtin::binary("memq", memv),
+    Builtin::binary("memv", memv),
+    Builtin::binary("assq", assv),
+    Builtin::binary("assv", assv),
+    Builtin::unary("list-copy", list_copy),
 ];
 
 #[cfg(test)]

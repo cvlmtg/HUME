@@ -9,11 +9,12 @@ use std::io::{Read, Write};
 use std::rc::Rc;
 use std::time::Duration;
 
-use crate::builtin::{Builtin, Indexed};
+use crate::builtin::Builtin;
 use crate::code::Arity;
 use crate::error::Error;
 use crate::heap::{Heap, NativeHandle, StringHandle};
 use crate::lists;
+use crate::sequence::Indexed;
 use crate::symbol::{Symbol, SymbolTable};
 use crate::value::Value;
 
@@ -64,7 +65,7 @@ fn jiffies_per_second(_: &mut Heap, _: &mut SymbolTable, _: &[Value]) -> Result<
 }
 
 /// The host procedure that needs no host.
-pub(crate) const PROCEDURES: &[Builtin] = &[Builtin::native(
+pub(crate) const PROCEDURES: &[Builtin] = &[Builtin::variadic(
     "jiffies-per-second",
     Arity::Exactly(0),
     jiffies_per_second,

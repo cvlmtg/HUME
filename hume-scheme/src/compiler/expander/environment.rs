@@ -397,6 +397,12 @@ impl Environment {
         named.chain(hidden)
     }
 
+    /// Each name the environment binds, for a test that lists them.
+    #[cfg(test)]
+    pub(crate) fn names(&self) -> impl Iterator<Item = Symbol> + '_ {
+        self.entries.keys().copied()
+    }
+
     /// The environments the environment keeps alive: those its imported
     /// bindings come from.
     pub(crate) fn exporters(&self) -> &[EnvironmentHandle] {

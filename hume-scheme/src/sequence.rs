@@ -1,0 +1,271 @@
+//! What strings, vectors and bytevectors share: the procedures each kind
+//! names alike, written once for every [`Indexed`] kind, and the narrowing of
+//! an index or a range of one. Also [`pairwise`], which reads the arguments
+//! of a variadic predicate as a sequence of keys.
+
+use std::cmp::Ordering;
+use std::ops::Range;
+
+use crate::builtin::index;
+use crate::code::Relation;
+use crate::error::Error;
+use crate::heap::{Freezable, Heap, Writable};
+use crate::lists;
+use crate::symbol::SymbolTable;
+use crate::value::Value;
+
+/// A string, vector or bytevector: an object whose elements the indices
+/// below its length name.
+pub(crate) trait Indexed: Freezable {
+    /// What a write stores in one element.
+    type Element: Copy;
+
+    /// `value` as this kind of object, for an argument whose template names
+    /// the kind.
+    fn narrow(value: Value) -> Result<Self, Error>;
+
+    /// `value` as an element, for an argument whose template names the
+    /// kind's element.
+    fn narrow_element(value: Value) -> Result<Self::Element, Error>;
+
+    /// The number of elements.
+    fn length(self, heap: &Heap) -> usize;
+
+    /// Element `k`, or `None` when `k` is not below the length.
+    fn get(self, heap: &Heap, k: usize) -> Option<Value>;
+
+    /// Replaces element `k`. Panics when `k` is not below the length.
+    fn set(heap: &mut Heap, object: Writable<Self>, k: usize, element: Self::Element);
+
+    /// Copies the elements `range` of `from` to those of `to` from `at`, as
+    /// they were before the copy when the two are one object. Panics when
+    /// either range runs past its object's end.
+    fn copy(heap: &mut Heap, to: Writable<Self>, at: usize, from: Self, range: Range<usize>);
+
+    /// A new object of the elements of `parts` in order, as a value. Raises
+    /// the first part's error before any storage is asked for, then
+    /// out of memory when the elements' count passes `usize` or their
+    /// storage cannot be had.
+    fn concat(
+        heap: &mut Heap,
+        parts: impl Iterator<Item = Result<Self, Error>> + Clone,
+    ) -> Result<Value, Error>;
+}
+
+/// A string or a vector: an [`Indexed`] object a program can fill.
+pub(crate) trait Fillable: Indexed {
+    /// Stores `element` in the elements `range`. Panics when `range` runs
+    /// past the end.
+    fn fill(heap: &mut Heap, object: Writable<Self>, range: Range<usize>, element: Self::Element);
+}
+
+/// A vector or a bytevector: an [`Indexed`] object that stores its elements
+/// as a slice.
+pub(crate) trait Sliced: Indexed {
+    fn elements(self, heap: &Heap) -> &[Self::Element];
+
+    /// A new object of `elements`, as a value.
+    fn alloc(heap: &mut Heap, elements: Vec<Self::Element>) -> Value;
+}
+
+/// `string-length`, `vector-length` and `bytevector-length`.
+pub(crate) fn length<S: Indexed>(
+    heap: &mut Heap,
+    _: &mut SymbolTable,
+    a: Value,
+) -> Result<Value, Error> {
+    Ok(Value::count(S::narrow(a)?.length(heap)))
+}
+
+/// `string-ref`, `vector-ref` and `bytevector-u8-ref`.
+pub(crate) fn get<S: Indexed>(
+    heap: &mut Heap,
+    _: &mut SymbolTable,
+    a: Value,
+    k: Value,
+) -> Result<Value, Error> {
+    let object = S::narrow(a)?;
+    object
+        .get(heap, index(k)?)
+        .ok_or_else(|| Error::index_out_of_range(k, object.value()))
+}
+
+/// `string-set!`, `vector-set!` and `bytevector-u8-set!`. "(vector-set!
+/// '#(0 1 2) 1 "doe") ⟹ error ; constant vector": a literal constant raises
+/// once the index and the element are checked.
+pub(crate) fn set<S: Indexed>(
+    heap: &mut Heap,
+    _: &mut SymbolTable,
+    a: Value,
+    b: Value,
+    c: Value,
+) -> Result<Value, Error> {
+    let object = S::narrow(a)?;
+    let k = index(b)?;
+    if k >= object.length(heap) {
+        return Err(Error::index_out_of_range(b, object.value()));
+    }
+    let element = S::narrow_element(c)?;
+    let object = heap.writable(object)?;
+    S::set(heap, object, k, element);
+    Ok(Value::Unspecified)
+}
+
+/// `string-fill!` and `vector-fill!`.
+pub(crate) fn fill<S: Fillable>(
+    heap: &mut Heap,
+    _: &mut SymbolTable,
+    arguments: &[Value],
+) -> Result<Value, Error> {
+    let object = S::narrow(arguments[0])?;
+    let element = S::narrow_element(arguments[1])?;
+    let range = index_range(heap, object, &arguments[2..])?;
+    let object = heap.writable(object)?;
+    S::fill(heap, object, range, element);
+    Ok(Value::Unspecified)
+}
+
+/// `string->list` and `vector->list`.
+pub(crate) fn to_list<S: Indexed>(
+    heap: &mut Heap,
+    _: &mut SymbolTable,
+    arguments: &[Value],
+) -> Result<Value, Error> {
+    let (object, range) = range_of::<S>(heap, arguments[0], &arguments[1..])?;
+    Ok(lists::from_fn(heap, range, |heap, k| {
+        object
+            .get(heap, k)
+            .expect("a range of an object lies below its length")
+    }))
+}
+
+/// `string-copy!`, `vector-copy!` and `bytevector-copy!`. "It is an error if
+/// at is less than zero or greater than the length of to. It is also an
+/// error if (- (vector-length to) at) is less than (- end start)." An
+/// overlapping copy within one object takes place "as if the source is first
+/// copied into a temporary vector and then into the destination", which
+/// [`Indexed::copy`] does without one.
+pub(crate) fn copy_into<S: Indexed>(
+    heap: &mut Heap,
+    _: &mut SymbolTable,
+    arguments: &[Value],
+) -> Result<Value, Error> {
+    let to = S::narrow(arguments[0])?;
+    let out_of_range = || Error::index_out_of_range(arguments[1], arguments[0]);
+    // `at` may be the length itself. It is narrowed before the source
+    // arguments, so an `at` past the end is reported before them.
+    let at = index(arguments[1])?;
+    let room = to.length(heap).checked_sub(at).ok_or_else(out_of_range)?;
+    let (from, source) = range_of::<S>(heap, arguments[2], &arguments[3..])?;
+    if room < source.len() {
+        return Err(out_of_range());
+    }
+    let to = heap.writable(to)?;
+    S::copy(heap, to, at, from, source);
+    Ok(Value::Unspecified)
+}
+
+/// `vector-copy` and `bytevector-copy`: the elements of the range, in a new
+/// object.
+pub(crate) fn copy<S: Sliced>(
+    heap: &mut Heap,
+    _: &mut SymbolTable,
+    arguments: &[Value],
+) -> Result<Value, Error> {
+    let (object, range) = range_of::<S>(heap, arguments[0], &arguments[1..])?;
+    let elements = object.elements(heap)[range].to_vec();
+    Ok(S::alloc(heap, elements))
+}
+
+/// `string-append`, `vector-append` and `bytevector-append`: the elements of
+/// every argument in order, in a new object. The first argument outside the
+/// template raises, before any storage is asked for.
+pub(crate) fn append<S: Indexed>(
+    heap: &mut Heap,
+    _: &mut SymbolTable,
+    arguments: &[Value],
+) -> Result<Value, Error> {
+    S::concat(heap, arguments.iter().map(|&argument| S::narrow(argument)))
+}
+
+/// The elements of `object` that `arguments`, the trailing arguments of a
+/// procedure, name (§1.3.3): the optional `start` then `end`, which default
+/// to 0 and to the length. Each is narrowed in that order, then `end` is
+/// checked against the length and `start` against `end`.
+pub(crate) fn index_range(
+    heap: &Heap,
+    object: impl Indexed,
+    arguments: &[Value],
+) -> Result<Range<usize>, Error> {
+    let length = object.length(heap);
+    let narrow = |argument: Option<&Value>, default| match argument {
+        Some(&value) => Ok::<_, Error>((value, index(value)?)),
+        None => Ok(default),
+    };
+    let (start_value, start) = narrow(arguments.first(), (Value::Fixnum(0), 0))?;
+    let (end_value, end) = narrow(arguments.get(1), (Value::count(length), length))?;
+    let out_of_range = |value| Error::index_out_of_range(value, object.value());
+    if end > length {
+        return Err(out_of_range(end_value));
+    }
+    if start > end {
+        return Err(out_of_range(start_value));
+    }
+    Ok(start..end)
+}
+
+/// The object `argument` is, as an `S`, with the elements of it that
+/// `arguments`, the trailing arguments of a procedure, name by
+/// [`index_range`].
+pub(crate) fn range_of<S: Indexed>(
+    heap: &Heap,
+    argument: Value,
+    arguments: &[Value],
+) -> Result<(S, Range<usize>), Error> {
+    let object = S::narrow(argument)?;
+    Ok((object, index_range(heap, object, arguments)?))
+}
+
+/// Whether `holds` is true of the keys of each two adjacent arguments, which
+/// `narrow` takes to the template's type and `key` to what `holds` compares.
+/// Every argument is narrowed before the answer is known, so one outside the
+/// template raises even where an earlier pair decides the result. A key is
+/// computed once, and none after the first pair that fails.
+pub(crate) fn pairwise<T, K>(
+    arguments: &[Value],
+    narrow: impl Fn(Value) -> Result<T, Error>,
+    key: impl Fn(T) -> K,
+    holds: impl Fn(&K, &K) -> bool,
+) -> Result<Value, Error> {
+    let mut previous = None;
+    let mut all_hold = true;
+    for &argument in arguments {
+        let argument = narrow(argument)?;
+        if !all_hold {
+            continue;
+        }
+        let current = key(argument);
+        all_hold = previous
+            .as_ref()
+            .is_none_or(|previous| holds(previous, &current));
+        previous = Some(current);
+    }
+    Ok(Value::Bool(all_hold))
+}
+
+impl Relation {
+    /// Whether the keys of each two adjacent arguments stand in this
+    /// relation, as `order` orders them, by [`pairwise`]. Keys that `order`
+    /// leaves unordered stand in no relation.
+    pub(crate) fn chain<T, K>(
+        self,
+        arguments: &[Value],
+        narrow: impl Fn(Value) -> Result<T, Error>,
+        key: impl Fn(T) -> K,
+        order: impl Fn(&K, &K) -> Option<Ordering>,
+    ) -> Result<Value, Error> {
+        pairwise(arguments, narrow, key, |a, b| {
+            order(a, b).is_some_and(|ordering| self.admits(ordering))
+        })
+    }
+}

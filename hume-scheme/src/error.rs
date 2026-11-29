@@ -8,6 +8,7 @@ use std::mem;
 use std::ops::Range;
 use std::rc::Rc;
 
+use crate::heap::OutOfMemory;
 use crate::reader::ReadError;
 use crate::symbol::Symbol;
 use crate::value::Value;
@@ -56,6 +57,13 @@ pub enum Halt {
     Exit(ExitStatus),
     /// An error stopped it.
     Error(Error),
+}
+
+/// Storage of a size no single argument sets cannot be had.
+impl From<OutOfMemory> for Error {
+    fn from(OutOfMemory: OutOfMemory) -> Self {
+        Self::out_of_memory(None)
+    }
 }
 
 impl From<Error> for Halt {

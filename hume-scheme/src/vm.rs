@@ -427,7 +427,7 @@ impl Vm {
             error.backtrace().is_empty(),
             "a located error is returned only by an evaluation round, which keeps its locations"
         );
-        let object = crate::control::error_object(heap, &error);
+        let object = crate::control::error_object_of(heap, &error);
         let raise = ControlCall::Raise(Raise::NonContinuable);
         let Ok(start) = self.admit_driver(Place::Above, raise) else {
             return self.fail(heap, symbols, object);
@@ -1233,7 +1233,7 @@ impl Vm {
                 let port = self.read_parameter(heap, defaulting.parameter());
                 self.stacks.push(port);
                 argc += 1;
-                NativeCall::Function(Function::Direct(Direct::Builtin(defaulting.function())))
+                NativeCall::Function(Function::Direct(Direct::Variadic(defaulting.function())))
             }
             Carried::Binding {
                 parameter,

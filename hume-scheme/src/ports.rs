@@ -39,7 +39,7 @@ use std::io::{self, BufWriter, ErrorKind, Read, Write};
 use std::mem;
 use std::path::{Path, PathBuf};
 
-use crate::builtin::{Builtin, BuiltinFn, Indexed, index, range_of};
+use crate::builtin::{Builtin, VariadicFn, index};
 use crate::bytevectors;
 use crate::chars::character;
 use crate::code::Arity;
@@ -49,6 +49,7 @@ use crate::heap::{
 };
 use crate::printer::{PrintMode, print};
 use crate::reader::{Reader, Source};
+use crate::sequence::{Indexed, range_of};
 use crate::symbol::{Symbol, SymbolTable};
 use crate::value::Value;
 
@@ -864,8 +865,8 @@ fn close_wanted(heap: &mut Heap, argument: Value, wanted: Wanted) -> Result<Valu
     Ok(Value::Unspecified)
 }
 
-fn close_port(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
-    close_wanted(heap, arguments[0], Wanted::Port)
+fn close_port(heap: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+    close_wanted(heap, a, Wanted::Port)
 }
 
 fn open_output_string(heap: &mut Heap, _: &mut SymbolTable, _: &[Value]) -> Result<Value, Error> {
@@ -887,46 +888,30 @@ fn open_output_bytevector(
 /// §6.13.1: `get-output-string` "returns a string consisting of the
 /// characters that have been output to the port so far in the order they
 /// were output", a new string each time, also after the port is closed.
-fn get_output_string(
-    heap: &mut Heap,
-    _: &mut SymbolTable,
-    arguments: &[Value],
-) -> Result<Value, Error> {
-    let port = narrow(heap, arguments[0], Wanted::StringOutput)?;
+fn get_output_string(heap: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+    let port = narrow(heap, a, Wanted::StringOutput)?;
     let text = heap.port(port).buffer.as_text().to_owned();
     Ok(Value::String(heap.alloc_string(text)))
 }
 
 /// `get-output-bytevector`, as [`get_output_string`] for the bytes.
-fn get_output_bytevector(
-    heap: &mut Heap,
-    _: &mut SymbolTable,
-    arguments: &[Value],
-) -> Result<Value, Error> {
-    let port = narrow(heap, arguments[0], Wanted::BytevectorOutput)?;
+fn get_output_bytevector(heap: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+    let port = narrow(heap, a, Wanted::BytevectorOutput)?;
     let bytes = heap.port(port).buffer.as_binary().to_vec();
     Ok(Value::Bytevector(heap.alloc_bytevector(bytes)))
 }
 
 /// `open-input-string`: a textual input port over a copy of the string's
 /// text, so changing the string afterwards does not change what is read.
-fn open_input_string(
-    heap: &mut Heap,
-    _: &mut SymbolTable,
-    arguments: &[Value],
-) -> Result<Value, Error> {
-    let string = StringHandle::narrow(arguments[0])?;
+fn open_input_string(heap: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+    let string = StringHandle::narrow(a)?;
     let text = heap.string(string).to_str().into_owned();
     Ok(Value::Port(heap.alloc_port(Port::over(Buffer::Text(text)))))
 }
 
 /// `open-input-bytevector`, as [`open_input_string`] for the bytes.
-fn open_input_bytevector(
-    heap: &mut Heap,
-    _: &mut SymbolTable,
-    arguments: &[Value],
-) -> Result<Value, Error> {
-    let bytevector = BytevectorHandle::narrow(arguments[0])?;
+fn open_input_bytevector(heap: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+    let bytevector = BytevectorHandle::narrow(a)?;
     let bytes = heap.bytevector(bytevector).to_vec();
     Ok(Value::Port(
         heap.alloc_port(Port::over(Buffer::Bytes(bytes))),
@@ -970,13 +955,13 @@ pub(crate) fn open_file(
     Ok(Value::Port(heap.alloc_port(port)))
 }
 
-fn file_exists(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
-    Ok(Value::Bool(file_path(heap, arguments[0])?.exists()))
+fn file_exists(heap: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+    Ok(Value::Bool(file_path(heap, a)?.exists()))
 }
 
-fn delete_file(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
-    fs::remove_file(file_path(heap, arguments[0])?)
-        .map_err(|error| Error::delete_failed(arguments[0], reason(heap, &error)))?;
+fn delete_file(heap: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+    fs::remove_file(file_path(heap, a)?)
+        .map_err(|error| Error::delete_failed(a, reason(heap, &error)))?;
     Ok(Value::Unspecified)
 }
 
@@ -984,8 +969,8 @@ fn eof_object(_: &mut Heap, _: &mut SymbolTable, _: &[Value]) -> Result<Value, E
     Ok(Value::Eof)
 }
 
-fn is_eof_object(_: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
-    Ok(Value::Bool(matches!(arguments[0], Value::Eof)))
+fn is_eof_object(_: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+    Ok(Value::Bool(matches!(a, Value::Eof)))
 }
 
 /// `read port`: the next datum of the port's unread text, and the port left
@@ -1178,91 +1163,59 @@ fn flush_output_port(
 /// The port procedures that never default a port, each under its report
 /// name.
 pub(crate) const PROCEDURES: &[Builtin] = &[
-    Builtin::native("port?", Arity::Exactly(1), |heap, _, arguments| {
-        tells(heap, arguments[0], Wanted::Port)
+    Builtin::unary("port?", |heap, _, a| tells(heap, a, Wanted::Port)),
+    Builtin::unary("input-port?", |heap, _, a| tells(heap, a, Wanted::Input)),
+    Builtin::unary("output-port?", |heap, _, a| tells(heap, a, Wanted::Output)),
+    Builtin::unary("textual-port?", |heap, _, a| {
+        tells(heap, a, Wanted::Textual)
     }),
-    Builtin::native("input-port?", Arity::Exactly(1), |heap, _, arguments| {
-        tells(heap, arguments[0], Wanted::Input)
+    Builtin::unary("binary-port?", |heap, _, a| tells(heap, a, Wanted::Binary)),
+    Builtin::unary("input-port-open?", |heap, _, a| {
+        is_open(heap, a, Direction::Input)
     }),
-    Builtin::native("output-port?", Arity::Exactly(1), |heap, _, arguments| {
-        tells(heap, arguments[0], Wanted::Output)
+    Builtin::unary("output-port-open?", |heap, _, a| {
+        is_open(heap, a, Direction::Output)
     }),
-    Builtin::native("textual-port?", Arity::Exactly(1), |heap, _, arguments| {
-        tells(heap, arguments[0], Wanted::Textual)
+    Builtin::unary("close-port", close_port),
+    Builtin::unary("close-input-port", |heap, _, a| {
+        close_wanted(heap, a, Wanted::Input)
     }),
-    Builtin::native("binary-port?", Arity::Exactly(1), |heap, _, arguments| {
-        tells(heap, arguments[0], Wanted::Binary)
+    Builtin::unary("close-output-port", |heap, _, a| {
+        close_wanted(heap, a, Wanted::Output)
     }),
-    Builtin::native(
-        "input-port-open?",
-        Arity::Exactly(1),
-        |heap, _, arguments| is_open(heap, arguments[0], Direction::Input),
-    ),
-    Builtin::native(
-        "output-port-open?",
-        Arity::Exactly(1),
-        |heap, _, arguments| is_open(heap, arguments[0], Direction::Output),
-    ),
-    Builtin::native("close-port", Arity::Exactly(1), close_port),
-    Builtin::native(
-        "close-input-port",
-        Arity::Exactly(1),
-        |heap, _, arguments| close_wanted(heap, arguments[0], Wanted::Input),
-    ),
-    Builtin::native(
-        "close-output-port",
-        Arity::Exactly(1),
-        |heap, _, arguments| close_wanted(heap, arguments[0], Wanted::Output),
-    ),
-    Builtin::native("open-output-string", Arity::Exactly(0), open_output_string),
-    Builtin::native("get-output-string", Arity::Exactly(1), get_output_string),
-    Builtin::native(
+    Builtin::variadic("open-output-string", Arity::Exactly(0), open_output_string),
+    Builtin::unary("get-output-string", get_output_string),
+    Builtin::variadic(
         "open-output-bytevector",
         Arity::Exactly(0),
         open_output_bytevector,
     ),
-    Builtin::native(
-        "get-output-bytevector",
-        Arity::Exactly(1),
-        get_output_bytevector,
-    ),
-    Builtin::native("open-input-string", Arity::Exactly(1), open_input_string),
-    Builtin::native(
-        "open-input-bytevector",
-        Arity::Exactly(1),
-        open_input_bytevector,
-    ),
-    Builtin::native(
-        "open-input-file",
-        Arity::Exactly(1),
-        |heap, _, arguments| open_file(heap, arguments[0], Direction::Input, Content::Textual),
-    ),
-    Builtin::native(
-        "open-binary-input-file",
-        Arity::Exactly(1),
-        |heap, _, arguments| open_file(heap, arguments[0], Direction::Input, Content::Binary),
-    ),
-    Builtin::native(
-        "open-output-file",
-        Arity::Exactly(1),
-        |heap, _, arguments| open_file(heap, arguments[0], Direction::Output, Content::Textual),
-    ),
-    Builtin::native(
-        "open-binary-output-file",
-        Arity::Exactly(1),
-        |heap, _, arguments| open_file(heap, arguments[0], Direction::Output, Content::Binary),
-    ),
-    Builtin::native("file-exists?", Arity::Exactly(1), file_exists),
-    Builtin::native("delete-file", Arity::Exactly(1), delete_file),
-    Builtin::native("eof-object", Arity::Exactly(0), eof_object),
-    Builtin::native("eof-object?", Arity::Exactly(1), is_eof_object),
+    Builtin::unary("get-output-bytevector", get_output_bytevector),
+    Builtin::unary("open-input-string", open_input_string),
+    Builtin::unary("open-input-bytevector", open_input_bytevector),
+    Builtin::unary("open-input-file", |heap, _, a| {
+        open_file(heap, a, Direction::Input, Content::Textual)
+    }),
+    Builtin::unary("open-binary-input-file", |heap, _, a| {
+        open_file(heap, a, Direction::Input, Content::Binary)
+    }),
+    Builtin::unary("open-output-file", |heap, _, a| {
+        open_file(heap, a, Direction::Output, Content::Textual)
+    }),
+    Builtin::unary("open-binary-output-file", |heap, _, a| {
+        open_file(heap, a, Direction::Output, Content::Binary)
+    }),
+    Builtin::unary("file-exists?", file_exists),
+    Builtin::unary("delete-file", delete_file),
+    Builtin::variadic("eof-object", Arity::Exactly(0), eof_object),
+    Builtin::unary("eof-object?", is_eof_object),
 ];
 
 /// A builtin that takes the current port of `direction` as its argument
 /// `at` when a call leaves it out, and after it `optional` more arguments.
 struct Defaulting {
     name: &'static str,
-    function: BuiltinFn,
+    function: VariadicFn,
     direction: Direction,
     at: usize,
     optional: usize,
@@ -1270,7 +1223,7 @@ struct Defaulting {
 
 impl Defaulting {
     /// A builtin whose only argument is its port.
-    const fn only_port(name: &'static str, function: BuiltinFn, direction: Direction) -> Self {
+    const fn only_port(name: &'static str, function: VariadicFn, direction: Direction) -> Self {
         Self {
             name,
             function,
@@ -1286,7 +1239,7 @@ impl Defaulting {
     const fn after_operand(
         name: &'static str,
         optional: usize,
-        function: BuiltinFn,
+        function: VariadicFn,
         direction: Direction,
     ) -> Self {
         Self {

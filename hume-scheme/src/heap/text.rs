@@ -65,12 +65,21 @@ fn reserved_ascii(count: usize) -> Result<String, OutOfMemory> {
 }
 
 /// The characters of a string, owned by its heap slot.
-pub(crate) enum Text {
+pub(crate) struct Text(Storage);
+
+enum Storage {
     /// Every character is ASCII.
     Ascii(String),
     /// Every character is in the Basic Multilingual Plane.
     Bmp(Vec<u16>),
     Wide(Vec<char>),
+}
+
+/// The empty text.
+impl Default for Text {
+    fn default() -> Self {
+        Self(Storage::Ascii(String::new()))
+    }
 }
 
 impl Text {
@@ -79,7 +88,7 @@ impl Text {
     pub(crate) fn new(mut text: String) -> Self {
         if text.is_ascii() {
             text.shrink_to_fit();
-            return Self::Ascii(text);
+            return Self(Storage::Ascii(text));
         }
         Self::from_chars(text.chars())
     }
@@ -91,112 +100,114 @@ impl Text {
         let (width, count) = chars.clone().fold((Width::Ascii, 0), |(width, count), c| {
             (width.max(Width::of(c)), count + 1)
         });
-        match width {
+        Self(match width {
             Width::Ascii => {
                 let mut text = String::with_capacity(count);
                 text.extend(chars);
-                Self::Ascii(text)
+                Storage::Ascii(text)
             }
             Width::Bmp => {
                 let mut units = Vec::with_capacity(count);
                 units.extend(chars.map(bmp_unit));
-                Self::Bmp(units)
+                Storage::Bmp(units)
             }
             Width::Wide => {
                 let mut wide = Vec::with_capacity(count);
                 wide.extend(chars);
-                Self::Wide(wide)
+                Storage::Wide(wide)
             }
-        }
+        })
     }
 
     /// The text of `count` copies of `c`, at the width `c` needs, in storage
     /// of that exact size, or `OutOfMemory` when that storage cannot be had.
     pub(crate) fn repeat(c: char, count: usize) -> Result<Self, OutOfMemory> {
-        Ok(match Width::of(c) {
+        Ok(Self(match Width::of(c) {
             Width::Ascii => {
                 let mut text = reserved_ascii(count)?;
                 text.extend(iter::repeat_n(c, count));
-                Self::Ascii(text)
+                Storage::Ascii(text)
             }
-            Width::Bmp => Self::Bmp(repeated(bmp_unit(c), count)?),
-            Width::Wide => Self::Wide(repeated(c, count)?),
-        })
+            Width::Bmp => Storage::Bmp(repeated(bmp_unit(c), count)?),
+            Width::Wide => Storage::Wide(repeated(c, count)?),
+        }))
     }
 
     /// The characters of `parts` in order, at the narrowest width that holds
-    /// them, in storage of that exact size, or `OutOfMemory` when their count
+    /// them, in storage of that exact size. Raises the first part's error,
+    /// before any storage is asked for; then `OutOfMemory` when their count
     /// passes `usize` or that storage cannot be had. A part stored as ASCII
     /// needs no scan for its width.
-    pub(crate) fn concat<'a>(
-        parts: impl Iterator<Item = StringText<'a>> + Clone,
-    ) -> Result<Self, OutOfMemory> {
+    pub(crate) fn concat<'a, E: From<OutOfMemory>>(
+        parts: impl Iterator<Item = Result<StringText<'a>, E>> + Clone,
+    ) -> Result<Self, E> {
         let count = parts
             .clone()
-            .try_fold(0usize, |count, part| count.checked_add(part.char_count()))
+            .try_fold(Some(0usize), |count, part| {
+                let part = part?;
+                Ok::<_, E>(count.and_then(|count| count.checked_add(part.char_count())))
+            })?
             .ok_or(OutOfMemory)?;
-        let width = parts
-            .clone()
-            .map(|part| match part.0 {
-                Units::Ascii(_) => Width::Ascii,
-                Units::Bmp(_) | Units::Wide(_) => Width::holding(part.chars()),
-            })
-            .max()
-            .unwrap_or(Width::Ascii);
-        let chars = parts.clone().flat_map(StringText::chars);
-        Ok(match width {
+        let width = parts.clone().try_fold(Width::Ascii, |width, part| {
+            Ok::<_, E>(width.max(part?.width_held()))
+        })?;
+        Ok(Self(match width {
             Width::Ascii => {
                 let mut text = reserved_ascii(count)?;
                 for part in parts {
-                    part.push_to(&mut text);
+                    part?.push_to(&mut text);
                 }
-                Self::Ascii(text)
+                Storage::Ascii(text)
             }
             Width::Bmp => {
                 let mut units = reserved(count)?;
-                units.extend(chars.map(bmp_unit));
-                Self::Bmp(units)
+                for part in parts {
+                    units.extend(part?.chars().map(bmp_unit));
+                }
+                Storage::Bmp(units)
             }
             Width::Wide => {
                 let mut wide = reserved(count)?;
-                wide.extend(chars);
-                Self::Wide(wide)
+                for part in parts {
+                    wide.extend(part?.chars());
+                }
+                Storage::Wide(wide)
             }
-        })
+        }))
     }
 
     pub(crate) fn view(&self) -> StringText<'_> {
-        StringText(match self {
-            Self::Ascii(text) => Units::Ascii(text),
-            Self::Bmp(units) => Units::Bmp(units),
-            Self::Wide(chars) => Units::Wide(chars),
+        StringText(match &self.0 {
+            Storage::Ascii(text) => Units::Ascii(text),
+            Storage::Bmp(units) => Units::Bmp(units),
+            Storage::Wide(chars) => Units::Wide(chars),
         })
     }
 
     fn width(&self) -> Width {
-        match self {
-            Self::Ascii(_) => Width::Ascii,
-            Self::Bmp(_) => Width::Bmp,
-            Self::Wide(_) => Width::Wide,
+        match self.0 {
+            Storage::Ascii(_) => Width::Ascii,
+            Storage::Bmp(_) => Width::Bmp,
+            Storage::Wide(_) => Width::Wide,
         }
     }
 
     /// The bytes the text's storage takes, spare capacity included.
     pub(crate) fn capacity_bytes(&self) -> usize {
-        match self {
-            Self::Ascii(text) => text.capacity(),
-            Self::Bmp(units) => units.capacity() * size_of::<u16>(),
-            Self::Wide(chars) => chars.capacity() * size_of::<char>(),
+        match &self.0 {
+            Storage::Ascii(text) => text.capacity(),
+            Storage::Bmp(units) => units.capacity() * size_of::<u16>(),
+            Storage::Wide(chars) => chars.capacity() * size_of::<char>(),
         }
     }
 
     /// The bytes of the storage's capacity beyond its characters.
     #[cfg(test)]
     pub(crate) fn spare_bytes(&self) -> usize {
-        let used = match self {
-            Self::Ascii(text) => text.len(),
-            Self::Bmp(units) => units.len() * size_of::<u16>(),
-            Self::Wide(chars) => chars.len() * size_of::<char>(),
+        let used = match &self.0 {
+            Storage::Ascii(text) => text.len(),
+            Storage::Bmp(units) => units.len() * size_of::<u16>(),
+            Storage::Wide(chars) => chars.len() * size_of::<char>(),
         };
         self.capacity_bytes() - used
     }
@@ -210,9 +221,11 @@ impl Text {
         stats
             .widen_steps
             .set(stats.widen_steps.get() + self.view().char_count());
-        *self = match (&*self, width) {
-            (Self::Ascii(text), Width::Bmp) => Self::Bmp(text.bytes().map(u16::from).collect()),
-            (text, _) => Self::Wide(text.view().chars().collect()),
+        self.0 = match (&self.0, width) {
+            (Storage::Ascii(text), Width::Bmp) => {
+                Storage::Bmp(text.bytes().map(u16::from).collect())
+            }
+            _ => Storage::Wide(self.view().chars().collect()),
         };
     }
 
@@ -222,31 +235,60 @@ impl Text {
     pub(crate) fn write(
         &mut self,
         at: usize,
-        with: impl ExactSizeIterator<Item = char> + Clone,
+        with: StringText<'_>,
         #[cfg(test)] stats: &HeapStats,
     ) {
         self.widen(
-            Width::holding(with.clone()),
+            with.width_held(),
             #[cfg(test)]
             stats,
         );
-        match self {
-            Self::Ascii(text) => {
-                let with: String = with.collect();
-                text.replace_range(at..at + with.len(), &with);
-            }
-            Self::Bmp(units) => {
-                let range = at..at + with.len();
-                for (unit, c) in units[range].iter_mut().zip(with) {
+        let range = at..at + with.char_count();
+        match &mut self.0 {
+            Storage::Ascii(text) => text.replace_range(range, &with.to_str()),
+            Storage::Bmp(units) => {
+                for (unit, c) in units[range].iter_mut().zip(with.chars()) {
                     *unit = bmp_unit(c);
                 }
             }
-            Self::Wide(chars) => {
-                let range = at..at + with.len();
-                for (slot, c) in chars[range].iter_mut().zip(with) {
+            Storage::Wide(chars) => {
+                for (slot, c) in chars[range].iter_mut().zip(with.chars()) {
                     *slot = c;
                 }
             }
+        }
+    }
+
+    /// Replaces character `k` with `c`, widening the text first when `c` is
+    /// wider. Panics when `k` is not below the character count.
+    pub(crate) fn set(&mut self, k: usize, c: char, #[cfg(test)] stats: &HeapStats) {
+        self.widen(
+            Width::of(c),
+            #[cfg(test)]
+            stats,
+        );
+        match &mut self.0 {
+            Storage::Ascii(text) => text.replace_range(k..k + 1, c.encode_utf8(&mut [0; 4])),
+            Storage::Bmp(units) => units[k] = bmp_unit(c),
+            Storage::Wide(chars) => chars[k] = c,
+        }
+    }
+
+    /// Stores `c` in the characters of `range`, widening the text first
+    /// when `c` is wider. Panics when `range` runs past the text's end.
+    pub(crate) fn fill(&mut self, range: Range<usize>, c: char, #[cfg(test)] stats: &HeapStats) {
+        self.widen(
+            Width::of(c),
+            #[cfg(test)]
+            stats,
+        );
+        match &mut self.0 {
+            Storage::Ascii(text) => {
+                let run = c.encode_utf8(&mut [0; 4]).repeat(range.len());
+                text.replace_range(range, &run);
+            }
+            Storage::Bmp(units) => units[range].fill(bmp_unit(c)),
+            Storage::Wide(chars) => chars[range].fill(c),
         }
     }
 
@@ -254,14 +296,14 @@ impl Text {
     /// were before the copy. Panics when either range runs past the text's
     /// end.
     pub(crate) fn copy_within(&mut self, range: Range<usize>, at: usize) {
-        match self {
-            Self::Ascii(text) => {
+        match &mut self.0 {
+            Storage::Ascii(text) => {
                 // A `String` has no safe in-place move, so the range is copied out first.
                 let source = text[range].to_owned();
                 text.replace_range(at..at + source.len(), &source);
             }
-            Self::Bmp(units) => units.copy_within(range, at),
-            Self::Wide(chars) => chars.copy_within(range, at),
+            Storage::Bmp(units) => units.copy_within(range, at),
+            Storage::Wide(chars) => chars.copy_within(range, at),
         }
     }
 
@@ -272,20 +314,30 @@ impl Text {
             #[cfg(test)]
             stats,
         );
-        match self {
-            Self::Ascii(text) => text.push(c),
-            Self::Bmp(units) => units.push(bmp_unit(c)),
-            Self::Wide(chars) => chars.push(c),
+        match &mut self.0 {
+            Storage::Ascii(text) => text.push(c),
+            Storage::Bmp(units) => units.push(bmp_unit(c)),
+            Storage::Wide(chars) => chars.push(c),
         }
     }
 
     /// Drops the storage's spare capacity.
     pub(crate) fn shrink(&mut self) {
-        match self {
-            Self::Ascii(text) => text.shrink_to_fit(),
-            Self::Bmp(units) => units.shrink_to_fit(),
-            Self::Wide(chars) => chars.shrink_to_fit(),
+        match &mut self.0 {
+            Storage::Ascii(text) => text.shrink_to_fit(),
+            Storage::Bmp(units) => units.shrink_to_fit(),
+            Storage::Wide(chars) => chars.shrink_to_fit(),
         }
+    }
+}
+
+/// The text of `text` at the narrowest width that holds it, in one copy.
+impl From<&str> for Text {
+    fn from(text: &str) -> Self {
+        if text.is_ascii() {
+            return Self(Storage::Ascii(text.to_owned()));
+        }
+        Self::from_chars(text.chars())
     }
 }
 
@@ -293,11 +345,11 @@ impl Text {
 /// whichever width the string has. Only the heap makes one, so its units
 /// keep the invariants of the string's storage they borrow.
 #[derive(Clone, Copy, Debug)]
-pub struct StringText<'a>(pub(crate) Units<'a>);
+pub struct StringText<'a>(Units<'a>);
 
 /// The units of a [`StringText`], one per character.
 #[derive(Clone, Copy, Debug)]
-pub(crate) enum Units<'a> {
+enum Units<'a> {
     /// Every character is ASCII.
     Ascii(&'a str),
     /// Every character is in the Basic Multilingual Plane.
@@ -306,6 +358,25 @@ pub(crate) enum Units<'a> {
 }
 
 impl<'a> StringText<'a> {
+    /// The narrowest width that holds every character. A text stored as
+    /// ASCII needs no scan.
+    fn width_held(self) -> Width {
+        match self.0 {
+            Units::Ascii(_) => Width::Ascii,
+            Units::Bmp(_) | Units::Wide(_) => Width::holding(self.chars()),
+        }
+    }
+
+    /// The width the text is stored at.
+    #[cfg(test)]
+    pub(crate) fn storage_width(self) -> &'static str {
+        match self.0 {
+            Units::Ascii(_) => "ascii",
+            Units::Bmp(_) => "bmp",
+            Units::Wide(_) => "wide",
+        }
+    }
+
     /// The number of characters.
     pub fn char_count(self) -> usize {
         match self.0 {

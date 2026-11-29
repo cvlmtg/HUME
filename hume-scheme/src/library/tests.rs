@@ -705,3 +705,42 @@ fn a_rename_onto_a_kept_name_yields_both_bindings() {
         assert_eq!(distinct.len(), pairs - cdddrs.saturating_sub(1), "{source}");
     }
 }
+
+#[test]
+fn the_standard_libraries_export_the_standard_environment() {
+    let (heap, symbols, top) = top_level();
+    let exported: BTreeSet<&str> = standard::LIBRARIES
+        .iter()
+        .flat_map(|library| library.exports.iter().copied())
+        .collect();
+    let bound: BTreeSet<&str> = heap
+        .environment(top.standard())
+        .names()
+        .map(|name| symbols.name(name))
+        .collect();
+    let unexported: Vec<&str> = bound.difference(&exported).copied().collect();
+    let unbound: Vec<&str> = exported.difference(&bound).copied().collect();
+    assert_eq!(unexported, Vec::<&str>::new());
+    assert_eq!(unbound, Vec::<&str>::new());
+}
+
+#[test]
+fn the_standard_environment_binds_every_procedure_a_rewrite_inserts() {
+    let (heap, symbols, top) = top_level();
+    let standard = heap.environment(top.standard());
+    for name in [
+        Symbol::MEMV,
+        Symbol::CONS,
+        Symbol::APPEND,
+        Symbol::LIST_TO_VECTOR,
+        Symbol::APPLY,
+        Symbol::VALUES,
+    ] {
+        let export = standard.export(name, heap.locations());
+        assert!(
+            export.is_some_and(|export| export.is_variable()),
+            "{}",
+            symbols.name(name)
+        );
+    }
+}

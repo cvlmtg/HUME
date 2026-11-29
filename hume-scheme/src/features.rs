@@ -68,7 +68,7 @@ fn features(heap: &mut Heap, symbols: &mut SymbolTable, _: &[Value]) -> Result<V
 
 /// The procedures of the feature list, each under its report name.
 pub(crate) const PROCEDURES: &[Builtin] =
-    &[Builtin::native("features", Arity::Exactly(0), features)];
+    &[Builtin::variadic("features", Arity::Exactly(0), features)];
 
 #[cfg(test)]
 mod tests {

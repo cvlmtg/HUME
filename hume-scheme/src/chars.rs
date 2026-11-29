@@ -49,74 +49,62 @@ fn integer_to_char(argument: Value) -> Result<Value, Error> {
 
 /// The character procedures, each under its report name.
 pub(crate) const PROCEDURES: &[Builtin] = &[
-    Builtin::native("char?", Arity::Exactly(1), |_, _, arguments| {
-        Ok(Value::Bool(matches!(arguments[0], Value::Char(_))))
+    Builtin::unary("char?", |_, _, a| {
+        Ok(Value::Bool(matches!(a, Value::Char(_))))
     }),
-    Builtin::native("char=?", Arity::AtLeast(2), |_, _, arguments| {
+    Builtin::variadic("char=?", Arity::AtLeast(2), |_, _, arguments| {
         compare(arguments, Relation::Equal, |c| c)
     }),
-    Builtin::native("char<?", Arity::AtLeast(2), |_, _, arguments| {
+    Builtin::variadic("char<?", Arity::AtLeast(2), |_, _, arguments| {
         compare(arguments, Relation::Less, |c| c)
     }),
-    Builtin::native("char>?", Arity::AtLeast(2), |_, _, arguments| {
+    Builtin::variadic("char>?", Arity::AtLeast(2), |_, _, arguments| {
         compare(arguments, Relation::Greater, |c| c)
     }),
-    Builtin::native("char<=?", Arity::AtLeast(2), |_, _, arguments| {
+    Builtin::variadic("char<=?", Arity::AtLeast(2), |_, _, arguments| {
         compare(arguments, Relation::LessOrEqual, |c| c)
     }),
-    Builtin::native("char>=?", Arity::AtLeast(2), |_, _, arguments| {
+    Builtin::variadic("char>=?", Arity::AtLeast(2), |_, _, arguments| {
         compare(arguments, Relation::GreaterOrEqual, |c| c)
     }),
-    Builtin::native("char-ci=?", Arity::AtLeast(2), |_, _, arguments| {
+    Builtin::variadic("char-ci=?", Arity::AtLeast(2), |_, _, arguments| {
         compare(arguments, Relation::Equal, simple_fold)
     }),
-    Builtin::native("char-ci<?", Arity::AtLeast(2), |_, _, arguments| {
+    Builtin::variadic("char-ci<?", Arity::AtLeast(2), |_, _, arguments| {
         compare(arguments, Relation::Less, simple_fold)
     }),
-    Builtin::native("char-ci>?", Arity::AtLeast(2), |_, _, arguments| {
+    Builtin::variadic("char-ci>?", Arity::AtLeast(2), |_, _, arguments| {
         compare(arguments, Relation::Greater, simple_fold)
     }),
-    Builtin::native("char-ci<=?", Arity::AtLeast(2), |_, _, arguments| {
+    Builtin::variadic("char-ci<=?", Arity::AtLeast(2), |_, _, arguments| {
         compare(arguments, Relation::LessOrEqual, simple_fold)
     }),
-    Builtin::native("char-ci>=?", Arity::AtLeast(2), |_, _, arguments| {
+    Builtin::variadic("char-ci>=?", Arity::AtLeast(2), |_, _, arguments| {
         compare(arguments, Relation::GreaterOrEqual, simple_fold)
     }),
-    Builtin::native("char-alphabetic?", Arity::Exactly(1), |_, _, arguments| {
-        classify(arguments[0], char::is_alphabetic)
+    Builtin::unary("char-alphabetic?", |_, _, a| {
+        classify(a, char::is_alphabetic)
     }),
-    Builtin::native("char-numeric?", Arity::Exactly(1), |_, _, arguments| {
-        classify(arguments[0], |c| unicode::decimal_digit(c).is_some())
+    Builtin::unary("char-numeric?", |_, _, a| {
+        classify(a, |c| unicode::decimal_digit(c).is_some())
     }),
-    Builtin::native("char-whitespace?", Arity::Exactly(1), |_, _, arguments| {
-        classify(arguments[0], char::is_whitespace)
+    Builtin::unary("char-whitespace?", |_, _, a| {
+        classify(a, char::is_whitespace)
     }),
-    Builtin::native("char-upper-case?", Arity::Exactly(1), |_, _, arguments| {
-        classify(arguments[0], char::is_uppercase)
+    Builtin::unary("char-upper-case?", |_, _, a| {
+        classify(a, char::is_uppercase)
     }),
-    Builtin::native("char-lower-case?", Arity::Exactly(1), |_, _, arguments| {
-        classify(arguments[0], char::is_lowercase)
+    Builtin::unary("char-lower-case?", |_, _, a| {
+        classify(a, char::is_lowercase)
     }),
-    Builtin::native("digit-value", Arity::Exactly(1), |_, _, arguments| {
-        digit_value(arguments[0])
+    Builtin::unary("digit-value", |_, _, a| digit_value(a)),
+    Builtin::unary("char->integer", |_, _, a| {
+        Ok(Value::Fixnum(i64::from(u32::from(character(a)?))))
     }),
-    Builtin::native("char->integer", Arity::Exactly(1), |_, _, arguments| {
-        Ok(Value::Fixnum(i64::from(u32::from(character(
-            arguments[0],
-        )?))))
-    }),
-    Builtin::native("integer->char", Arity::Exactly(1), |_, _, arguments| {
-        integer_to_char(arguments[0])
-    }),
-    Builtin::native("char-upcase", Arity::Exactly(1), |_, _, arguments| {
-        map(arguments[0], upcase)
-    }),
-    Builtin::native("char-downcase", Arity::Exactly(1), |_, _, arguments| {
-        map(arguments[0], downcase)
-    }),
-    Builtin::native("char-foldcase", Arity::Exactly(1), |_, _, arguments| {
-        map(arguments[0], simple_fold)
-    }),
+    Builtin::unary("integer->char", |_, _, a| integer_to_char(a)),
+    Builtin::unary("char-upcase", |_, _, a| map(a, upcase)),
+    Builtin::unary("char-downcase", |_, _, a| map(a, downcase)),
+    Builtin::unary("char-foldcase", |_, _, a| map(a, simple_fold)),
 ];
 
 #[cfg(test)]

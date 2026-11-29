@@ -14,32 +14,20 @@ fn flonum(value: Value) -> Result<f64, Error> {
 }
 
 /// `finite?`: every exact number is finite.
-pub(super) fn is_finite(
-    _: &mut Heap,
-    _: &mut SymbolTable,
-    arguments: &[Value],
-) -> Result<Value, Error> {
-    Ok(Value::Bool(flonum(arguments[0])?.is_finite()))
+pub(super) fn is_finite(_: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+    Ok(Value::Bool(flonum(a)?.is_finite()))
 }
 
-pub(super) fn is_infinite(
-    _: &mut Heap,
-    _: &mut SymbolTable,
-    arguments: &[Value],
-) -> Result<Value, Error> {
-    Ok(Value::Bool(flonum(arguments[0])?.is_infinite()))
+pub(super) fn is_infinite(_: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+    Ok(Value::Bool(flonum(a)?.is_infinite()))
 }
 
-pub(super) fn is_nan(
-    _: &mut Heap,
-    _: &mut SymbolTable,
-    arguments: &[Value],
-) -> Result<Value, Error> {
-    Ok(Value::Bool(flonum(arguments[0])?.is_nan()))
+pub(super) fn is_nan(_: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+    Ok(Value::Bool(flonum(a)?.is_nan()))
 }
 
-pub(super) fn exp(_: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
-    Ok(Value::Flonum(flonum(arguments[0])?.exp()))
+pub(super) fn exp(_: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+    Ok(Value::Flonum(flonum(a)?.exp()))
 }
 
 /// `log`, the natural logarithm of `z1`, or with `z2` its logarithm to the
@@ -52,24 +40,24 @@ pub(super) fn log(_: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Res
     }))
 }
 
-pub(super) fn sin(_: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
-    Ok(Value::Flonum(flonum(arguments[0])?.sin()))
+pub(super) fn sin(_: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+    Ok(Value::Flonum(flonum(a)?.sin()))
 }
 
-pub(super) fn cos(_: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
-    Ok(Value::Flonum(flonum(arguments[0])?.cos()))
+pub(super) fn cos(_: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+    Ok(Value::Flonum(flonum(a)?.cos()))
 }
 
-pub(super) fn tan(_: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
-    Ok(Value::Flonum(flonum(arguments[0])?.tan()))
+pub(super) fn tan(_: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+    Ok(Value::Flonum(flonum(a)?.tan()))
 }
 
-pub(super) fn asin(_: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
-    Ok(Value::Flonum(flonum(arguments[0])?.asin()))
+pub(super) fn asin(_: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+    Ok(Value::Flonum(flonum(a)?.asin()))
 }
 
-pub(super) fn acos(_: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
-    Ok(Value::Flonum(flonum(arguments[0])?.acos()))
+pub(super) fn acos(_: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+    Ok(Value::Flonum(flonum(a)?.acos()))
 }
 
 /// `atan`, the arctangent of `y`, or with `x` the angle of the point
@@ -84,8 +72,8 @@ pub(super) fn atan(_: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Re
 
 /// `sqrt`: the exact root of an exact perfect square, else the flonum
 /// square root, which is `+nan.0` for a negative number.
-pub(super) fn sqrt(_: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
-    let z = number(arguments[0])?;
+pub(super) fn sqrt(_: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+    let z = number(a)?;
     if let Number::Exact(n) = z
         && n >= 0
     {

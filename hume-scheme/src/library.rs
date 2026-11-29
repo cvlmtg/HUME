@@ -30,6 +30,9 @@ use crate::value::Value;
 pub(crate) use import::{ImportSet, import_declaration};
 use standard::StandardLibrary;
 
+/// The first member of the name of every standard library.
+const SCHEME: &str = "scheme";
+
 /// One member of a library name. R7RS §5.6.1: "⟨library name⟩ is a list
 /// whose members are identifiers and exact non-negative integers."
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -203,6 +206,9 @@ enum Class {
     Standard(&'static StandardLibrary),
     /// A library whose loading is in progress.
     Loading,
+    /// A library whose source a `library` feature requirement had the
+    /// resolver supply, which the next import loads from.
+    Fetched,
     /// A library the resolver supplies: the name of its source, and the
     /// source's text.
     Source { source: String, text: String },
@@ -265,31 +271,30 @@ pub(crate) struct Libraries {
 #[cfg(test)]
 #[derive(Default)]
 pub(crate) struct LibrariesStats {
-    /// How many libraries entered `loaded`.
+    /// How many libraries from a source entered `loaded`.
     pub(crate) loads: usize,
 }
 
 impl Libraries {
-    /// What `name` names. The source of a library to load is taken from
-    /// those fetched before it asks the resolver.
-    fn classify(&mut self, name: &LibraryName) -> Class {
+    /// What `name` names. The resolver is asked only for a name that is
+    /// neither loaded, nor standard, nor being loaded, nor fetched.
+    fn classify(&self, name: &LibraryName) -> Class {
         if self.loaded.contains_key(&name.parts) {
             return Class::Loaded;
         }
-        match &*name.parts {
-            [LibraryNamePart::Identifier(scheme), rest @ ..] if &**scheme == "scheme" => {
-                return match standard::find(rest) {
-                    Some(table) => Class::Standard(table),
-                    None => Class::Unknown(None),
-                };
-            }
-            _ => {}
+        if let [LibraryNamePart::Identifier(first), rest @ ..] = &*name.parts
+            && &**first == SCHEME
+        {
+            return match standard::find(rest) {
+                Some(table) => Class::Standard(table),
+                None => Class::Unknown(None),
+            };
         }
         if self.loading.borrow().contains(&name.parts) {
             return Class::Loading;
         }
-        if let Some((source, text)) = self.fetched.remove(&name.parts) {
-            return Class::Source { source, text };
+        if self.fetched.contains_key(&name.parts) {
+            return Class::Fetched;
         }
         match self
             .resolver
@@ -321,6 +326,13 @@ impl Libraries {
                 Ok(Found::Library(self.enter(name.parts.clone(), library)))
             }
             Class::Loading => Err(Error::library_imports_itself(name.datum)),
+            Class::Fetched => {
+                let (source, text) = self
+                    .fetched
+                    .remove(&name.parts)
+                    .expect("a fetched source is kept until an import takes it");
+                Ok(Found::Source { source, text })
+            }
             Class::Source { source, text } => Ok(Found::Source { source, text }),
             Class::Unknown(reason) => {
                 let reason = reason.map(|reason| Value::String(heap.alloc_string(reason)));
@@ -343,16 +355,16 @@ impl Libraries {
     /// Enters `library`, whose loading `loading` is, among the libraries,
     /// so every later import of its name finds it.
     pub(crate) fn register(&mut self, loading: &Loading, library: Library) {
+        #[cfg(test)]
+        {
+            self.stats.loads += 1;
+        }
         self.enter(loading.name.clone(), library);
     }
 
     /// Enters `library` among the loaded libraries as `name`, which names
     /// none of them yet.
     fn enter(&mut self, name: Box<[LibraryNamePart]>, library: Library) -> &Library {
-        #[cfg(test)]
-        {
-            self.stats.loads += 1;
-        }
         let Entry::Vacant(vacant) = self.loaded.entry(name) else {
             unreachable!("a library is loaded once");
         };
@@ -368,15 +380,16 @@ impl Libraries {
 
     /// Whether `name` names a library, which a `library` feature
     /// requirement asks. It loads none, and asks the resolver for a name
-    /// that is neither loaded, nor being loaded, nor a standard name, nor
-    /// fetched already; the source it is given is kept for the next import.
+    /// that is neither loaded, nor being loaded, nor one whose first member
+    /// is `scheme`, nor fetched already; the source it is given is kept for
+    /// the next import.
     pub(crate) fn provides(&mut self, name: &LibraryName) -> bool {
         match self.classify(name) {
             Class::Source { source, text } => {
                 self.fetched.insert(name.parts.clone(), (source, text));
                 true
             }
-            Class::Loaded | Class::Standard(_) | Class::Loading => true,
+            Class::Loaded | Class::Standard(_) | Class::Loading | Class::Fetched => true,
             Class::Unknown(_) => false,
         }
     }

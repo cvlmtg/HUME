@@ -3,7 +3,7 @@
 use rustc_hash::FxHashMap;
 
 use crate::builtin::Builtin;
-use crate::code::{Arity, BinaryOp, InlineOp};
+use crate::code::{BinaryOp, InlineOp};
 use crate::error::Error;
 use crate::heap::{Heap, HeapRef, PairHandle, VectorHandle};
 use crate::symbol::SymbolTable;
@@ -214,19 +214,19 @@ impl Classes {
     }
 }
 
-fn is_eqv(_: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
-    Ok(Value::Bool(eqv(arguments[0], arguments[1])))
+fn is_eqv(_: &mut Heap, _: &mut SymbolTable, a: Value, b: Value) -> Result<Value, Error> {
+    Ok(Value::Bool(eqv(a, b)))
 }
 
-fn is_equal(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
-    Ok(Value::Bool(equal(heap, arguments[0], arguments[1])))
+fn is_equal(heap: &mut Heap, _: &mut SymbolTable, a: Value, b: Value) -> Result<Value, Error> {
+    Ok(Value::Bool(equal(heap, a, b)))
 }
 
 /// The equivalence predicates, each under its report name.
 pub(crate) const PROCEDURES: &[Builtin] = &[
     Builtin::op("eq?", InlineOp::Binary(BinaryOp::Eq)),
-    Builtin::native("eqv?", Arity::Exactly(2), is_eqv),
-    Builtin::native("equal?", Arity::Exactly(2), is_equal),
+    Builtin::binary("eqv?", is_eqv),
+    Builtin::binary("equal?", is_equal),
 ];
 
 #[cfg(test)]

@@ -1007,13 +1007,9 @@ fn allocation_counts_slot_and_payload_bytes() {
     assert_eq!(heap.live_bytes, 0);
 }
 
-/// The width a string is stored at, by the read view's variant.
+/// The width a string is stored at.
 fn width(heap: &Heap, string: StringHandle) -> &'static str {
-    match heap.string(string).0 {
-        Units::Ascii(_) => "ascii",
-        Units::Bmp(_) => "bmp",
-        Units::Wide(_) => "wide",
-    }
+    heap.string(string).storage_width()
 }
 
 /// Asserts that `live_bytes` is the string's slot and its storage's
@@ -1073,16 +1069,19 @@ fn string_writes_keep_length_ascii_and_live_bytes_exact() {
     assert_string_exact(&heap, string, "abc");
     let written = writable(&heap, string);
 
-    heap.string_write(written, 1, iter::once('λ'));
+    heap.string_set(written, 1, 'λ');
     assert_string_exact(&heap, string, "aλc");
     assert_eq!(width(&heap, string), "bmp");
-    heap.string_write(written, 1, iter::once('\u{1F700}'));
+    heap.string_set(written, 1, '\u{1F700}');
     assert_string_exact(&heap, string, "a\u{1F700}c");
     assert_eq!(width(&heap, string), "wide");
-    heap.string_write(written, 1, iter::once('a'));
+    heap.string_set(written, 1, 'a');
     assert_string_exact(&heap, string, "aac");
     assert_eq!(width(&heap, string), "wide", "a string never narrows");
-    heap.string_write(written, 0, ['x', 'y', 'z'].into_iter());
+    heap.string_fill(written, 0..3, 'x');
+    assert_string_exact(&heap, string, "xxx");
+    heap.string_set(written, 1, 'y');
+    heap.string_set(written, 2, 'z');
     assert_string_exact(&heap, string, "xyz");
 
     for c in "λ€\u{1F700}d".chars() {
@@ -1095,6 +1094,32 @@ fn string_writes_keep_length_ascii_and_live_bytes_exact() {
 
     heap.collect([]);
     assert_eq!(heap.live_bytes, 0);
+}
+
+#[test]
+fn ascii_writes_into_an_ascii_string_keep_its_storage() {
+    let mut heap = Heap::default();
+    let string = heap.alloc_string("abcdef".to_owned());
+    let ascii_source = heap.alloc_string("xyz".to_owned());
+    let bmp_held_ascii = heap.alloc_string("λ".to_owned());
+    heap.string_set(writable(&heap, bmp_held_ascii), 0, 'w');
+    let written = writable(&heap, string);
+    let assert_ascii = |heap: &Heap, expected: &str| {
+        assert_eq!(heap.string(string).to_str(), expected);
+        assert_eq!(width(heap, string), "ascii", "{expected}");
+        assert_eq!(heap.strings.get(string.0).capacity_bytes(), 6, "{expected}");
+    };
+
+    heap.string_set(written, 1, 'q');
+    assert_ascii(&heap, "aqcdef");
+    heap.string_fill(written, 2..5, 'r');
+    assert_ascii(&heap, "aqrrrf");
+    heap.string_fill(written, 3..3, 's');
+    assert_ascii(&heap, "aqrrrf");
+    heap.string_copy(written, 3, ascii_source, 0..3);
+    assert_ascii(&heap, "aqrxyz");
+    heap.string_copy(written, 0, bmp_held_ascii, 0..1);
+    assert_ascii(&heap, "wqrxyz");
 }
 
 #[test]
@@ -1122,7 +1147,7 @@ fn a_string_widens_once_per_width() {
     let string = writable(&heap, string);
     let widened = |heap: &mut Heap, at: usize, c: char| {
         let before = heap.stats.widen_steps.get();
-        heap.string_write(string, at, iter::once(c));
+        heap.string_set(string, at, c);
         heap.stats.widen_steps.get() - before
     };
     assert_eq!(widened(&mut heap, 0, 'b'), 0, "ASCII into ASCII");
@@ -1134,7 +1159,7 @@ fn a_string_widens_once_per_width() {
     assert_eq!(widened(&mut heap, 1, 'a'), 0, "ASCII into wide");
     let narrow = heap.alloc_string("a".repeat(n));
     let before = heap.stats.widen_steps.get();
-    heap.string_write(writable(&heap, narrow), 0, iter::once('\u{1F700}'));
+    heap.string_set(writable(&heap, narrow), 0, '\u{1F700}');
     assert_eq!(
         heap.stats.widen_steps.get() - before,
         n,
@@ -1402,12 +1427,37 @@ fn repeat_and_pair_reservation_refuse_storage_they_cannot_have() {
 fn concatenation_refuses_a_length_past_usize() {
     let longest = [(); usize::MAX];
     assert_eq!(
-        concatenated([&longest[..], &longest[..]].into_iter()),
+        concatenated([&longest[..], &longest[..]].into_iter().map(Ok)),
         Err(OutOfMemory)
     );
-    let joined = concatenated([&[1u8, 2][..], &[], &[3]].into_iter()).expect("three bytes fit");
+    let joined = concatenated(
+        [&[1u8, 2][..], &[], &[3]]
+            .into_iter()
+            .map(Ok::<_, OutOfMemory>),
+    )
+    .expect("three bytes fit");
     assert_eq!(joined, [1, 2, 3]);
     assert_eq!(joined.capacity(), 3);
+}
+
+/// Why a concatenation of parts that may fail stops.
+#[derive(Debug, Clone, PartialEq)]
+enum Refusal {
+    Part,
+    Length,
+}
+
+impl From<OutOfMemory> for Refusal {
+    fn from(OutOfMemory: OutOfMemory) -> Self {
+        Self::Length
+    }
+}
+
+#[test]
+fn a_part_error_after_a_length_past_usize_is_the_one_raised() {
+    let longest = [(); usize::MAX];
+    let parts = [Ok(&longest[..]), Ok(&longest[..]), Err(Refusal::Part)];
+    assert_eq!(concatenated(parts.into_iter()), Err(Refusal::Part));
 }
 
 #[test]
@@ -1415,26 +1465,34 @@ fn text_concatenation_takes_the_narrowest_width_of_its_characters() {
     let mut heap = Heap::default();
     let ascii = heap.alloc_string("ab".to_owned());
     let bmp_held_ascii = heap.alloc_string("λ".to_owned());
-    heap.string_write(writable(&heap, bmp_held_ascii), 0, iter::once('c'));
+    heap.string_set(writable(&heap, bmp_held_ascii), 0, 'c');
     let wide = heap.alloc_string("𝔸".to_owned());
     let parts = |handles: &[StringHandle]| -> Vec<StringText<'_>> {
         handles.iter().map(|&handle| heap.string(handle)).collect()
     };
 
-    let narrow =
-        Text::concat(parts(&[ascii, bmp_held_ascii]).into_iter()).expect("three characters fit");
-    assert!(matches!(narrow, Text::Ascii(_)));
+    let narrow = Text::concat(
+        parts(&[ascii, bmp_held_ascii])
+            .into_iter()
+            .map(Ok::<_, OutOfMemory>),
+    )
+    .expect("three characters fit");
+    assert_eq!(narrow.view().storage_width(), "ascii");
     assert_eq!(narrow.view().to_str(), "abc");
     assert_eq!(narrow.capacity_bytes(), 3);
 
-    let widest = Text::concat(parts(&[bmp_held_ascii, wide, ascii]).into_iter())
-        .expect("four characters fit");
-    assert!(matches!(widest, Text::Wide(_)));
+    let widest = Text::concat(
+        parts(&[bmp_held_ascii, wide, ascii])
+            .into_iter()
+            .map(Ok::<_, OutOfMemory>),
+    )
+    .expect("four characters fit");
+    assert_eq!(widest.view().storage_width(), "wide");
     assert_eq!(widest.view().to_str(), "c𝔸ab");
     assert_eq!(widest.capacity_bytes(), 4 * 4);
 
     assert_eq!(
-        Text::concat(iter::empty())
+        Text::concat(iter::empty::<Result<_, OutOfMemory>>())
             .expect("no characters fit")
             .view()
             .to_str(),

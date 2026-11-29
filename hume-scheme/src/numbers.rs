@@ -291,14 +291,14 @@ pub(crate) fn two_values(op: TwoValued, arguments: &[Value]) -> Result<[Value; 2
 
 /// The numeric procedures, each under its report name.
 pub(crate) const PROCEDURES: &[Builtin] = &[
-    Builtin::native("number?", Arity::Exactly(1), base::is_number),
-    Builtin::native("complex?", Arity::Exactly(1), base::is_number),
-    Builtin::native("real?", Arity::Exactly(1), base::is_number),
-    Builtin::native("rational?", Arity::Exactly(1), base::is_rational),
-    Builtin::native("integer?", Arity::Exactly(1), base::is_integer),
-    Builtin::native("exact?", Arity::Exactly(1), base::is_exact),
-    Builtin::native("inexact?", Arity::Exactly(1), base::is_inexact),
-    Builtin::native("exact-integer?", Arity::Exactly(1), base::is_exact_integer),
+    Builtin::unary("number?", base::is_number),
+    Builtin::unary("complex?", base::is_number),
+    Builtin::unary("real?", base::is_number),
+    Builtin::unary("rational?", base::is_rational),
+    Builtin::unary("integer?", base::is_integer),
+    Builtin::unary("exact?", base::is_exact),
+    Builtin::unary("inexact?", base::is_inexact),
+    Builtin::unary("exact-integer?", base::is_exact_integer),
     Builtin::inline("=", Arity::AtLeast(2), NumericOp::Compare(Relation::Equal)),
     Builtin::inline("<", Arity::AtLeast(2), NumericOp::Compare(Relation::Less)),
     Builtin::inline(
@@ -316,103 +316,81 @@ pub(crate) const PROCEDURES: &[Builtin] = &[
         Arity::AtLeast(2),
         NumericOp::Compare(Relation::GreaterOrEqual),
     ),
-    Builtin::native("zero?", Arity::Exactly(1), |_, _, arguments| {
-        Ok(Value::Bool(
-            Relation::Equal.holds(arguments[0], Value::Fixnum(0))?,
-        ))
+    Builtin::unary("zero?", |_, _, a| {
+        Ok(Value::Bool(Relation::Equal.holds(a, Value::Fixnum(0))?))
     }),
-    Builtin::native("positive?", Arity::Exactly(1), |_, _, arguments| {
-        Ok(Value::Bool(
-            Relation::Greater.holds(arguments[0], Value::Fixnum(0))?,
-        ))
+    Builtin::unary("positive?", |_, _, a| {
+        Ok(Value::Bool(Relation::Greater.holds(a, Value::Fixnum(0))?))
     }),
-    Builtin::native("negative?", Arity::Exactly(1), |_, _, arguments| {
-        Ok(Value::Bool(
-            Relation::Less.holds(arguments[0], Value::Fixnum(0))?,
-        ))
+    Builtin::unary("negative?", |_, _, a| {
+        Ok(Value::Bool(Relation::Less.holds(a, Value::Fixnum(0))?))
     }),
-    Builtin::native("max", Arity::AtLeast(1), base::max),
-    Builtin::native("min", Arity::AtLeast(1), base::min),
+    Builtin::variadic("max", Arity::AtLeast(1), base::max),
+    Builtin::variadic("min", Arity::AtLeast(1), base::min),
     Builtin::inline("+", Arity::AtLeast(0), NumericOp::Add),
     Builtin::inline("*", Arity::AtLeast(0), NumericOp::Multiply),
     Builtin::inline("-", Arity::AtLeast(1), NumericOp::Subtract),
-    Builtin::native("/", Arity::AtLeast(1), base::ratio),
-    Builtin::native("abs", Arity::Exactly(1), base::abs),
-    Builtin::native("square", Arity::Exactly(1), base::square),
-    Builtin::native("inexact", Arity::Exactly(1), base::inexact),
-    Builtin::native("exact", Arity::Exactly(1), base::exact),
-    Builtin::native("odd?", Arity::Exactly(1), base::is_odd),
-    Builtin::native("even?", Arity::Exactly(1), base::is_even),
-    Builtin::native("quotient", Arity::Exactly(2), base::truncate_quotient),
-    Builtin::native("remainder", Arity::Exactly(2), base::truncate_remainder),
-    Builtin::native("modulo", Arity::Exactly(2), base::floor_remainder),
+    Builtin::variadic("/", Arity::AtLeast(1), base::ratio),
+    Builtin::unary("abs", base::abs),
+    Builtin::unary("square", base::square),
+    Builtin::unary("inexact", base::inexact),
+    Builtin::unary("exact", base::exact),
+    Builtin::unary("odd?", base::is_odd),
+    Builtin::unary("even?", base::is_even),
+    Builtin::binary("quotient", base::truncate_quotient),
+    Builtin::binary("remainder", base::truncate_remainder),
+    Builtin::binary("modulo", base::floor_remainder),
     Builtin::protocol(
         "floor/",
         Arity::Exactly(2),
         Protocol::TwoValues(TwoValued::FloorDivide),
     ),
-    Builtin::native("floor-quotient", Arity::Exactly(2), base::floor_quotient),
-    Builtin::native("floor-remainder", Arity::Exactly(2), base::floor_remainder),
+    Builtin::binary("floor-quotient", base::floor_quotient),
+    Builtin::binary("floor-remainder", base::floor_remainder),
     Builtin::protocol(
         "truncate/",
         Arity::Exactly(2),
         Protocol::TwoValues(TwoValued::TruncateDivide),
     ),
-    Builtin::native(
-        "truncate-quotient",
-        Arity::Exactly(2),
-        base::truncate_quotient,
-    ),
-    Builtin::native(
-        "truncate-remainder",
-        Arity::Exactly(2),
-        base::truncate_remainder,
-    ),
-    Builtin::native("gcd", Arity::AtLeast(0), base::gcd),
-    Builtin::native("lcm", Arity::AtLeast(0), base::lcm),
-    Builtin::native("numerator", Arity::Exactly(1), base::numerator),
-    Builtin::native("denominator", Arity::Exactly(1), base::denominator),
-    Builtin::native("floor", Arity::Exactly(1), |_, _, arguments| {
-        base::rounded(arguments[0], f64::floor)
-    }),
-    Builtin::native("ceiling", Arity::Exactly(1), |_, _, arguments| {
-        base::rounded(arguments[0], f64::ceil)
-    }),
-    Builtin::native("truncate", Arity::Exactly(1), |_, _, arguments| {
-        base::rounded(arguments[0], f64::trunc)
-    }),
-    Builtin::native("round", Arity::Exactly(1), |_, _, arguments| {
-        base::rounded(arguments[0], f64::round_ties_even)
-    }),
-    Builtin::native("rationalize", Arity::Exactly(2), base::rationalize),
-    Builtin::native("expt", Arity::Exactly(2), base::expt),
+    Builtin::binary("truncate-quotient", base::truncate_quotient),
+    Builtin::binary("truncate-remainder", base::truncate_remainder),
+    Builtin::variadic("gcd", Arity::AtLeast(0), base::gcd),
+    Builtin::variadic("lcm", Arity::AtLeast(0), base::lcm),
+    Builtin::unary("numerator", base::numerator),
+    Builtin::unary("denominator", base::denominator),
+    Builtin::unary("floor", |_, _, a| base::rounded(a, f64::floor)),
+    Builtin::unary("ceiling", |_, _, a| base::rounded(a, f64::ceil)),
+    Builtin::unary("truncate", |_, _, a| base::rounded(a, f64::trunc)),
+    Builtin::unary("round", |_, _, a| base::rounded(a, f64::round_ties_even)),
+    Builtin::binary("rationalize", base::rationalize),
+    Builtin::binary("expt", base::expt),
     Builtin::protocol(
         "exact-integer-sqrt",
         Arity::Exactly(1),
         Protocol::TwoValues(TwoValued::ExactIntegerSqrt),
     ),
-    Builtin::native(
+    Builtin::variadic(
         "number->string",
         Arity::Between { min: 1, max: 2 },
         text::number_to_string,
     ),
-    Builtin::native(
+    Builtin::variadic(
         "string->number",
         Arity::Between { min: 1, max: 2 },
         text::string_to_number,
     ),
-    Builtin::native("finite?", Arity::Exactly(1), inexact::is_finite),
-    Builtin::native("infinite?", Arity::Exactly(1), inexact::is_infinite),
-    Builtin::native("nan?", Arity::Exactly(1), inexact::is_nan),
-    Builtin::native("exp", Arity::Exactly(1), inexact::exp),
-    Builtin::native("log", Arity::Between { min: 1, max: 2 }, inexact::log),
-    Builtin::native("sin", Arity::Exactly(1), inexact::sin),
-    Builtin::native("cos", Arity::Exactly(1), inexact::cos),
-    Builtin::native("tan", Arity::Exactly(1), inexact::tan),
-    Builtin::native("asin", Arity::Exactly(1), inexact::asin),
-    Builtin::native("acos", Arity::Exactly(1), inexact::acos),
-    Builtin::native("atan", Arity::Between { min: 1, max: 2 }, inexact::atan),
-    Builtin::native("sqrt", Arity::Exactly(1), inexact::sqrt),
+    Builtin::unary("finite?", inexact::is_finite),
+    Builtin::unary("infinite?", inexact::is_infinite),
+    Builtin::unary("nan?", inexact::is_nan),
+    Builtin::unary("exp", inexact::exp),
+    Builtin::variadic("log", Arity::Between { min: 1, max: 2 }, inexact::log),
+    Builtin::unary("sin", inexact::sin),
+    Builtin::unary("cos", inexact::cos),
+    Builtin::unary("tan", inexact::tan),
+    Builtin::unary("asin", inexact::asin),
+    Builtin::unary("acos", inexact::acos),
+    Builtin::variadic("atan", Arity::Between { min: 1, max: 2 }, inexact::atan),
+    Builtin::unary("sqrt", inexact::sqrt),
 ];
 
 #[cfg(test)]

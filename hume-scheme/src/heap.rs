@@ -50,7 +50,8 @@
 //! [`Heap::init_car`], [`Heap::init_cdr`], [`Heap::init_vector_set`],
 //! [`Heap::vector_fill`], [`Heap::vector_copy`], [`Heap::bytevector_set`],
 //! [`Heap::bytevector_write`], [`Heap::bytevector_copy`],
-//! [`Heap::record_set`], [`Heap::set_box`], [`Heap::string_write`],
+//! [`Heap::record_set`], [`Heap::set_box`], [`Heap::string_set`],
+//! [`Heap::string_fill`],
 //! [`Heap::string_copy`], [`Heap::init_string_push`],
 //! [`Heap::set_promise_state`], [`Heap::promise_update`],
 //! [`Heap::environment_mut`], [`Heap::port_mut`] and [`Heap::flush_ports`]
@@ -85,7 +86,7 @@ use std::{fmt, iter, mem};
 
 use rustc_hash::FxHashSet;
 
-use crate::builtin::BuiltinFn;
+use crate::builtin::VariadicFn;
 use crate::code::{Arity, CodeRef, Direct, InlineOp, Protocol, Unit};
 use crate::compiler::Environment;
 use crate::error::{Error, ErrorKind};
@@ -101,8 +102,6 @@ mod text;
 
 pub(crate) use reclaim::Reclaim;
 pub(crate) use text::Text;
-#[cfg(test)]
-pub(crate) use text::Units;
 pub use text::{StringChars, StringText};
 
 /// An arena slot, the heap that holds it, and the generation its object was
@@ -253,18 +252,24 @@ pub(crate) fn repeated<T: Clone>(unit: T, count: usize) -> Result<Vec<T>, OutOfM
     Ok(units)
 }
 
-/// The units of `parts` in order, in storage of their summed length, or
+/// The units of `parts` in order, in storage of their summed length. Raises
+/// the first part's error, before any storage is asked for; then
 /// `OutOfMemory` when that length passes `usize` or its storage cannot be
 /// had. One part may repeat, so the length is not bounded by what is held.
-pub(crate) fn concatenated<'a, T: Copy + 'a>(
-    parts: impl Iterator<Item = &'a [T]> + Clone,
-) -> Result<Vec<T>, OutOfMemory> {
+pub(crate) fn concatenated<'a, T: Copy + 'a, E: From<OutOfMemory>>(
+    parts: impl Iterator<Item = Result<&'a [T], E>> + Clone,
+) -> Result<Vec<T>, E> {
     let length = parts
         .clone()
-        .try_fold(0usize, |length, part| length.checked_add(part.len()))
+        .try_fold(Some(0usize), |length, part| {
+            let part = part?;
+            Ok::<_, E>(length.and_then(|length| length.checked_add(part.len())))
+        })?
         .ok_or(OutOfMemory)?;
     let mut units = reserved(length)?;
-    parts.for_each(|part| units.extend_from_slice(part));
+    for part in parts {
+        units.extend_from_slice(part?);
+    }
     Ok(units)
 }
 
@@ -409,9 +414,9 @@ impl Carried {
             Self::Protocol {
                 protocol: Protocol::Loop(kind),
                 ..
-            } => kind.native(argc).map(Direct::Builtin),
+            } => kind.native(argc).map(Direct::Variadic),
             Self::Defaulting(defaulting) if argc != defaulting.at => {
-                Some(Direct::Builtin(defaulting.function))
+                Some(Direct::Variadic(defaulting.function))
             }
             Self::Protocol { .. }
             | Self::Record { .. }
@@ -431,7 +436,7 @@ impl Carried {
 pub(crate) struct Defaulting {
     name: Symbol,
     parameter: NativeHandle,
-    function: BuiltinFn,
+    function: VariadicFn,
     at: usize,
 }
 
@@ -442,7 +447,7 @@ impl Defaulting {
         self.parameter
     }
 
-    pub(crate) fn function(&self) -> BuiltinFn {
+    pub(crate) fn function(&self) -> VariadicFn {
         self.function
     }
 }
@@ -1383,19 +1388,37 @@ impl Heap {
         self.strings.get(string.0).view()
     }
 
-    /// Replaces the characters of the string from `at` with those of
-    /// `with`, widening it first when `with` holds a character wider than
-    /// it. Panics when `with` runs past the string's end.
-    pub(crate) fn string_write(
+    /// Replaces character `k` of the string with `c`, widening it first
+    /// when `c` is wider than it. Panics when `k` is past the end.
+    pub(crate) fn string_set(
         &mut self,
         Writable(string): Writable<StringHandle>,
-        at: usize,
-        with: impl ExactSizeIterator<Item = char> + Clone,
+        k: usize,
+        c: char,
     ) {
         self.strings.change(string.0, &mut self.live_bytes, |text| {
-            text.write(
-                at,
-                with,
+            text.set(
+                k,
+                c,
+                #[cfg(test)]
+                &self.stats,
+            );
+        });
+    }
+
+    /// Stores `c` in the characters of `range` of the string, widening it
+    /// first when `c` is wider than it. Panics when `range` runs past the
+    /// string's end.
+    pub(crate) fn string_fill(
+        &mut self,
+        Writable(string): Writable<StringHandle>,
+        range: Range<usize>,
+        c: char,
+    ) {
+        self.strings.change(string.0, &mut self.live_bytes, |text| {
+            text.fill(
+                range,
+                c,
                 #[cfg(test)]
                 &self.stats,
             );
@@ -1420,7 +1443,7 @@ impl Heap {
             |target, source| match source {
                 Some(source) => target.write(
                     at,
-                    source.view().slice(range).chars(),
+                    source.view().slice(range),
                     #[cfg(test)]
                     &self.stats,
                 ),
@@ -1537,7 +1560,7 @@ impl Heap {
         &mut self,
         name: Symbol,
         parameter: NativeHandle,
-        function: BuiltinFn,
+        function: VariadicFn,
         at: usize,
         optional: usize,
     ) -> NativeHandle {
@@ -1586,7 +1609,13 @@ impl Heap {
                     ..
                 } => Some(*op),
                 NativeCode::Function {
-                    function: Direct::Builtin(_) | Direct::Cxr(_) | Direct::Registered(_),
+                    function:
+                        Direct::Unary(_)
+                        | Direct::Binary(_)
+                        | Direct::Ternary(_)
+                        | Direct::Variadic(_)
+                        | Direct::Cxr(_)
+                        | Direct::Registered(_),
                     ..
                 }
                 | NativeCode::Carried(_) => None,

@@ -13,12 +13,12 @@
 use super::room::{Place, Start};
 use super::stacks::{Activation, Protocol};
 use super::{Looping, Site, Vm};
-use crate::builtin::Indexed;
 use crate::chars::character;
 use crate::code::{IndexedLoop, ListLoop, Loop, Sequence};
 use crate::error::Error;
 use crate::heap::{Heap, StringHandle, VectorHandle};
 use crate::lists::{self, Builder, Step, Walk};
+use crate::sequence::Indexed;
 use crate::symbol::SymbolTable;
 use crate::value::Value;
 

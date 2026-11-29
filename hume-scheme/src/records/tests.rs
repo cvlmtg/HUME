@@ -1,4 +1,4 @@
-use crate::builtin::TABLES;
+use crate::builtin;
 use crate::code::Arity;
 use crate::error::Error;
 use crate::heap::Census;
@@ -272,8 +272,7 @@ fn record_procedures_check_their_arguments() {
 #[test]
 fn definitions_read_no_top_level_variable() {
     let mut interpreter = Interpreter::new();
-    for builtin in TABLES.iter().copied().flatten() {
-        let name = builtin.name();
+    for name in builtin::names() {
         eval(&mut interpreter, &format!("(define {name} #f)"));
     }
     eval(&mut interpreter, PARE);

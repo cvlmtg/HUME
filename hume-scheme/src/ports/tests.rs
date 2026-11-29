@@ -178,8 +178,12 @@ fn file_output_is_batched() {
         assert!(log.writes() <= writes_at_most, "{}", log.writes());
         assert!(log.bytes().len() < N, "the last bytes are still buffered");
 
-        let finish = if close { close_port } else { flush_output_port };
-        finish(&mut heap, &mut symbols, &[port]).expect("delivers the bytes");
+        if close {
+            close_port(&mut heap, &mut symbols, port)
+        } else {
+            flush_output_port(&mut heap, &mut symbols, &[port])
+        }
+        .expect("delivers the bytes");
         assert_eq!(log.bytes(), vec![b'x'; N]);
         assert!(log.writes() <= writes_at_most, "{}", log.writes());
         assert_eq!(log.is_dropped(), close);
@@ -207,10 +211,10 @@ fn a_buffered_port_reports_a_failing_stream_at_flush_and_close() {
     };
     stream_failed(flush_output_port(&mut heap, &mut symbols, &[port]));
     assert!(!log.is_dropped());
-    stream_failed(close_port(&mut heap, &mut symbols, &[port]));
+    stream_failed(close_port(&mut heap, &mut symbols, port));
     assert!(log.is_dropped());
     assert!(log.bytes().is_empty());
-    close_port(&mut heap, &mut symbols, &[port]).expect("closing a closed port does nothing");
+    close_port(&mut heap, &mut symbols, port).expect("closing a closed port does nothing");
 }
 
 #[test]

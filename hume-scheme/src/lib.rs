@@ -34,6 +34,7 @@ mod ports;
 mod printer;
 mod reader;
 mod records;
+mod sequence;
 mod strings;
 mod symbol;
 mod symbols;

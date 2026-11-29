@@ -1,6 +1,5 @@
 use std::iter;
 
-use crate::heap::Units;
 use crate::interpreter::Interpreter;
 use crate::testing::{
     as_fixnum, assert_allocation_independent_of_count, assert_bound, assert_values, eval,
@@ -133,11 +132,7 @@ fn equal_texts_compare_equal_at_any_width() {
         let Value::String(string) = eval(interpreter, source) else {
             panic!("{source} is a string");
         };
-        match interpreter.heap().string(string).0 {
-            Units::Ascii(_) => "ascii",
-            Units::Bmp(_) => "bmp",
-            Units::Wide(_) => "wide",
-        }
+        interpreter.heap().string(string).storage_width()
     };
     let mut cases = Vec::new();
     for (widened, narrower) in [

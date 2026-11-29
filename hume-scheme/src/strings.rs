@@ -9,15 +9,16 @@ use std::cmp::Ordering;
 use std::iter;
 use std::ops::Range;
 
-use crate::builtin::{
-    Builtin, Indexed, copy_into, element, element_index, index, index_range, range_of,
-};
+use crate::builtin::{Builtin, index};
 use crate::case::{fold_case, fold_chars};
 use crate::chars::character;
 use crate::code::{Arity, Relation};
 use crate::error::Error;
 use crate::heap::{Heap, OutOfMemory, StringHandle, StringText, Text, Writable};
 use crate::lists;
+use crate::sequence::{
+    Fillable, Indexed, append, copy_into, fill, get, length, range_of, set, to_list,
+};
 use crate::symbol::SymbolTable;
 use crate::value::Value;
 
@@ -30,8 +31,14 @@ pub(crate) fn string(value: Value) -> Result<StringHandle, Error> {
 }
 
 impl Indexed for StringHandle {
+    type Element = char;
+
     fn narrow(value: Value) -> Result<Self, Error> {
         string(value)
+    }
+
+    fn narrow_element(value: Value) -> Result<char, Error> {
+        character(value)
     }
 
     fn length(self, heap: &Heap) -> usize {
@@ -43,8 +50,26 @@ impl Indexed for StringHandle {
         (k < text.char_count()).then(|| Value::Char(text.char_at(k)))
     }
 
+    fn set(heap: &mut Heap, string: Writable<Self>, k: usize, c: char) {
+        heap.string_set(string, k, c);
+    }
+
     fn copy(heap: &mut Heap, to: Writable<Self>, at: usize, from: Self, range: Range<usize>) {
         heap.string_copy(to, at, from, range);
+    }
+
+    fn concat(
+        heap: &mut Heap,
+        parts: impl Iterator<Item = Result<Self, Error>> + Clone,
+    ) -> Result<Value, Error> {
+        let text = Text::concat(parts.map(|part| part.map(|string| heap.string(string))))?;
+        Ok(Value::String(heap.alloc_text(text)))
+    }
+}
+
+impl Fillable for StringHandle {
+    fn fill(heap: &mut Heap, string: Writable<Self>, range: Range<usize>, c: char) {
+        heap.string_fill(string, range, c);
     }
 }
 
@@ -79,16 +104,6 @@ fn from_characters(
     Ok(Value::String(heap.alloc_text(text)))
 }
 
-fn length(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
-    Ok(Value::count(
-        heap.string(string(arguments[0])?).char_count(),
-    ))
-}
-
-fn string_ref(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
-    element(heap, string(arguments[0])?, arguments[1])
-}
-
 /// Whether the strings of `arguments` stand in `relation` to the one after
 /// them, as `order` orders their texts.
 fn compare<'h>(
@@ -121,55 +136,17 @@ fn map_text(heap: &mut Heap, argument: Value, map: fn(&str) -> String) -> Result
 /// `string-copy` and `substring`, which are one procedure.
 fn copy(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
     let (handle, range) = range_of::<StringHandle>(heap, arguments[0], &arguments[1..])?;
-    let text = Text::concat(iter::once(heap.string(handle).slice(range)))
-        .map_err(|OutOfMemory| Error::out_of_memory(None))?;
+    let text = Text::concat(iter::once(Ok::<_, OutOfMemory>(
+        heap.string(handle).slice(range),
+    )))?;
     Ok(Value::String(heap.alloc_text(text)))
-}
-
-fn append(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
-    for &argument in arguments {
-        string(argument)?;
-    }
-    let texts = arguments.iter().map(|&argument| {
-        let Value::String(handle) = argument else {
-            unreachable!("every value was narrowed to a string");
-        };
-        heap.string(handle)
-    });
-    let text = Text::concat(texts).map_err(|OutOfMemory| Error::out_of_memory(None))?;
-    Ok(Value::String(heap.alloc_text(text)))
-}
-
-fn to_list(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
-    let (handle, range) = range_of::<StringHandle>(heap, arguments[0], &arguments[1..])?;
-    Ok(lists::from_fn(heap, range, |heap, k| {
-        Value::Char(heap.string(handle).char_at(k))
-    }))
-}
-
-fn string_set(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
-    let handle = string(arguments[0])?;
-    let k = element_index(heap, handle, arguments[1])?;
-    let c = character(arguments[2])?;
-    let handle = heap.writable(handle)?;
-    heap.string_write(handle, k, iter::once(c));
-    Ok(Value::Unspecified)
-}
-
-fn fill(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
-    let handle = string(arguments[0])?;
-    let fill = character(arguments[1])?;
-    let range = index_range(heap, handle, &arguments[2..])?;
-    let handle = heap.writable(handle)?;
-    heap.string_write(handle, range.start, iter::repeat_n(fill, range.len()));
-    Ok(Value::Unspecified)
 }
 
 /// `list->string`, in one walk of the list: each character goes straight
 /// into the text, which widens when a wider one arrives.
-fn from_list(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
-    let mut text = Text::Ascii(String::new());
-    let mut pairs = lists::pairs(arguments[0]);
+fn from_list(heap: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+    let mut text = Text::default();
+    let mut pairs = lists::pairs(a);
     while let Some(pair) = pairs.next(heap) {
         let c = character(heap.car(pair?))?;
         text.push(
@@ -184,68 +161,74 @@ fn from_list(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Resul
 
 /// The string procedures, each under its report name.
 pub(crate) const PROCEDURES: &[Builtin] = &[
-    Builtin::native("string?", Arity::Exactly(1), |_, _, arguments| {
-        Ok(Value::Bool(matches!(arguments[0], Value::String(_))))
+    Builtin::unary("string?", |_, _, a| {
+        Ok(Value::Bool(matches!(a, Value::String(_))))
     }),
-    Builtin::native(
+    Builtin::variadic(
         "make-string",
         Arity::Between { min: 1, max: 2 },
         make_string,
     ),
-    Builtin::native("string", Arity::AtLeast(0), from_characters),
-    Builtin::native("string-length", Arity::Exactly(1), length),
-    Builtin::native("string-ref", Arity::Exactly(2), string_ref),
-    Builtin::native("string=?", Arity::AtLeast(2), |heap, _, arguments| {
+    Builtin::variadic("string", Arity::AtLeast(0), from_characters),
+    Builtin::unary("string-length", length::<StringHandle>),
+    Builtin::binary("string-ref", get::<StringHandle>),
+    Builtin::variadic("string=?", Arity::AtLeast(2), |heap, _, arguments| {
         compare(heap, arguments, Relation::Equal, StringText::cmp)
     }),
-    Builtin::native("string<?", Arity::AtLeast(2), |heap, _, arguments| {
+    Builtin::variadic("string<?", Arity::AtLeast(2), |heap, _, arguments| {
         compare(heap, arguments, Relation::Less, StringText::cmp)
     }),
-    Builtin::native("string>?", Arity::AtLeast(2), |heap, _, arguments| {
+    Builtin::variadic("string>?", Arity::AtLeast(2), |heap, _, arguments| {
         compare(heap, arguments, Relation::Greater, StringText::cmp)
     }),
-    Builtin::native("string<=?", Arity::AtLeast(2), |heap, _, arguments| {
+    Builtin::variadic("string<=?", Arity::AtLeast(2), |heap, _, arguments| {
         compare(heap, arguments, Relation::LessOrEqual, StringText::cmp)
     }),
-    Builtin::native("string>=?", Arity::AtLeast(2), |heap, _, arguments| {
+    Builtin::variadic("string>=?", Arity::AtLeast(2), |heap, _, arguments| {
         compare(heap, arguments, Relation::GreaterOrEqual, StringText::cmp)
     }),
-    Builtin::native("string-ci=?", Arity::AtLeast(2), |heap, _, arguments| {
+    Builtin::variadic("string-ci=?", Arity::AtLeast(2), |heap, _, arguments| {
         compare(heap, arguments, Relation::Equal, folded_order)
     }),
-    Builtin::native("string-ci<?", Arity::AtLeast(2), |heap, _, arguments| {
+    Builtin::variadic("string-ci<?", Arity::AtLeast(2), |heap, _, arguments| {
         compare(heap, arguments, Relation::Less, folded_order)
     }),
-    Builtin::native("string-ci>?", Arity::AtLeast(2), |heap, _, arguments| {
+    Builtin::variadic("string-ci>?", Arity::AtLeast(2), |heap, _, arguments| {
         compare(heap, arguments, Relation::Greater, folded_order)
     }),
-    Builtin::native("string-ci<=?", Arity::AtLeast(2), |heap, _, arguments| {
+    Builtin::variadic("string-ci<=?", Arity::AtLeast(2), |heap, _, arguments| {
         compare(heap, arguments, Relation::LessOrEqual, folded_order)
     }),
-    Builtin::native("string-ci>=?", Arity::AtLeast(2), |heap, _, arguments| {
+    Builtin::variadic("string-ci>=?", Arity::AtLeast(2), |heap, _, arguments| {
         compare(heap, arguments, Relation::GreaterOrEqual, folded_order)
     }),
-    Builtin::native("string-upcase", Arity::Exactly(1), |heap, _, arguments| {
-        map_text(heap, arguments[0], str::to_uppercase)
+    Builtin::unary("string-upcase", |heap, _, a| {
+        map_text(heap, a, str::to_uppercase)
     }),
-    Builtin::native(
-        "string-downcase",
-        Arity::Exactly(1),
-        |heap, _, arguments| map_text(heap, arguments[0], str::to_lowercase),
+    Builtin::unary("string-downcase", |heap, _, a| {
+        map_text(heap, a, str::to_lowercase)
+    }),
+    Builtin::unary("string-foldcase", |heap, _, a| {
+        map_text(heap, a, |text| fold_case(text).into_owned())
+    }),
+    Builtin::variadic("string-copy", Arity::Between { min: 1, max: 3 }, copy),
+    Builtin::ternary("substring", |heap, symbols, a, b, c| {
+        copy(heap, symbols, &[a, b, c])
+    }),
+    Builtin::variadic("string-append", Arity::AtLeast(0), append::<StringHandle>),
+    Builtin::variadic(
+        "string->list",
+        Arity::Between { min: 1, max: 3 },
+        to_list::<StringHandle>,
     ),
-    Builtin::native(
-        "string-foldcase",
-        Arity::Exactly(1),
-        |heap, _, arguments| map_text(heap, arguments[0], |text| fold_case(text).into_owned()),
+    Builtin::unary("list->string", from_list),
+    Builtin::ternary("string-set!", set::<StringHandle>),
+    Builtin::variadic(
+        "string-fill!",
+        Arity::Between { min: 2, max: 4 },
+        fill::<StringHandle>,
     ),
-    Builtin::native("string-copy", Arity::Between { min: 1, max: 3 }, copy),
-    Builtin::native("substring", Arity::Exactly(3), copy),
-    Builtin::native("string-append", Arity::AtLeast(0), append),
-    Builtin::native("string->list", Arity::Between { min: 1, max: 3 }, to_list),
-    Builtin::native("list->string", Arity::Exactly(1), from_list),
-    Builtin::native("string-set!", Arity::Exactly(3), string_set),
-    Builtin::native("string-fill!", Arity::Between { min: 2, max: 4 }, fill),
-    Builtin::native(
+    Builtin::variadic(
         "string-copy!",
         Arity::Between { min: 3, max: 5 },
         copy_into::<StringHandle>,

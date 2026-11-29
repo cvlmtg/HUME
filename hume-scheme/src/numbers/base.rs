@@ -18,32 +18,16 @@ use crate::symbol::SymbolTable;
 use crate::value::Value;
 
 /// `number?`, and `complex?` and `real?`, since every number is real.
-pub(super) fn is_number(
-    _: &mut Heap,
-    _: &mut SymbolTable,
-    arguments: &[Value],
-) -> Result<Value, Error> {
-    Ok(Value::Bool(Number::of(arguments[0]).is_some()))
+pub(super) fn is_number(_: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+    Ok(Value::Bool(Number::of(a).is_some()))
 }
 
-pub(super) fn is_rational(
-    _: &mut Heap,
-    _: &mut SymbolTable,
-    arguments: &[Value],
-) -> Result<Value, Error> {
-    Ok(Value::Bool(
-        Number::of(arguments[0]).is_some_and(Number::is_rational),
-    ))
+pub(super) fn is_rational(_: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+    Ok(Value::Bool(Number::of(a).is_some_and(Number::is_rational)))
 }
 
-pub(super) fn is_integer(
-    _: &mut Heap,
-    _: &mut SymbolTable,
-    arguments: &[Value],
-) -> Result<Value, Error> {
-    Ok(Value::Bool(
-        Number::of(arguments[0]).is_some_and(Number::is_integer),
-    ))
+pub(super) fn is_integer(_: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+    Ok(Value::Bool(Number::of(a).is_some_and(Number::is_integer)))
 }
 
 /// `exact-integer?`, which is false for an object that is no number. Every
@@ -51,34 +35,17 @@ pub(super) fn is_integer(
 pub(super) fn is_exact_integer(
     _: &mut Heap,
     _: &mut SymbolTable,
-    arguments: &[Value],
+    a: Value,
 ) -> Result<Value, Error> {
-    Ok(Value::Bool(matches!(
-        Number::of(arguments[0]),
-        Some(Number::Exact(_))
-    )))
+    Ok(Value::Bool(matches!(Number::of(a), Some(Number::Exact(_)))))
 }
 
-pub(super) fn is_exact(
-    _: &mut Heap,
-    _: &mut SymbolTable,
-    arguments: &[Value],
-) -> Result<Value, Error> {
-    Ok(Value::Bool(matches!(
-        number(arguments[0])?,
-        Number::Exact(_)
-    )))
+pub(super) fn is_exact(_: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+    Ok(Value::Bool(matches!(number(a)?, Number::Exact(_))))
 }
 
-pub(super) fn is_inexact(
-    _: &mut Heap,
-    _: &mut SymbolTable,
-    arguments: &[Value],
-) -> Result<Value, Error> {
-    Ok(Value::Bool(matches!(
-        number(arguments[0])?,
-        Number::Inexact(_)
-    )))
+pub(super) fn is_inexact(_: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+    Ok(Value::Bool(matches!(number(a)?, Number::Inexact(_))))
 }
 
 pub(super) fn max(_: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
@@ -129,90 +96,72 @@ pub(super) fn ratio(
     }
 }
 
-pub(super) fn abs(_: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
-    match number(arguments[0])? {
+pub(super) fn abs(_: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+    match number(a)? {
         Number::Exact(n) => n
             .checked_abs()
             .map(Value::Fixnum)
-            .ok_or_else(|| Error::exact_overflow(arguments)),
+            .ok_or_else(|| Error::exact_overflow(&[a])),
         Number::Inexact(x) => Ok(Value::Flonum(x.abs())),
     }
 }
 
-pub(super) fn square(
-    _: &mut Heap,
-    _: &mut SymbolTable,
-    arguments: &[Value],
-) -> Result<Value, Error> {
-    multiply(arguments[0], arguments[0])
+pub(super) fn square(_: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+    multiply(a, a)
 }
 
-pub(super) fn inexact(
-    _: &mut Heap,
-    _: &mut SymbolTable,
-    arguments: &[Value],
-) -> Result<Value, Error> {
-    Ok(Value::Flonum(number(arguments[0])?.to_f64()))
+pub(super) fn inexact(_: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+    Ok(Value::Flonum(number(a)?.to_f64()))
 }
 
 /// `exact`. A flonum that is not an integer has no exact counterpart, and
 /// one past the fixnums has none that fits.
-pub(super) fn exact(
-    _: &mut Heap,
-    _: &mut SymbolTable,
-    arguments: &[Value],
-) -> Result<Value, Error> {
-    let z = arguments[0];
+pub(super) fn exact(_: &mut Heap, _: &mut SymbolTable, z: Value) -> Result<Value, Error> {
     match number(z)? {
         Number::Exact(_) => Ok(z),
         x if !x.is_integer() => Err(Error::no_exact_representation(z)),
         Number::Inexact(x) => fixnum_of(x)
             .map(Value::Fixnum)
-            .ok_or_else(|| Error::exact_overflow(arguments)),
+            .ok_or_else(|| Error::exact_overflow(&[z])),
     }
 }
 
-pub(super) fn is_odd(
-    _: &mut Heap,
-    _: &mut SymbolTable,
-    arguments: &[Value],
-) -> Result<Value, Error> {
-    Ok(Value::Bool(odd(integer(arguments[0])?)))
+pub(super) fn is_odd(_: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+    Ok(Value::Bool(odd(integer(a)?)))
 }
 
-pub(super) fn is_even(
-    _: &mut Heap,
-    _: &mut SymbolTable,
-    arguments: &[Value],
-) -> Result<Value, Error> {
-    Ok(Value::Bool(!odd(integer(arguments[0])?)))
+pub(super) fn is_even(_: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+    Ok(Value::Bool(!odd(integer(a)?)))
 }
 
 /// `floor-quotient`, the quotient rounded toward negative infinity.
 pub(super) fn floor_quotient(
     _: &mut Heap,
     _: &mut SymbolTable,
-    arguments: &[Value],
+    a: Value,
+    b: Value,
 ) -> Result<Value, Error> {
-    integer_quotient(arguments[0], arguments[1], Rounding::Floor)
+    integer_quotient(a, b, Rounding::Floor)
 }
 
 /// `floor-remainder`, and `modulo`: the remainder has the divisor's sign.
 pub(super) fn floor_remainder(
     _: &mut Heap,
     _: &mut SymbolTable,
-    arguments: &[Value],
+    a: Value,
+    b: Value,
 ) -> Result<Value, Error> {
-    integer_remainder(arguments[0], arguments[1], Rounding::Floor)
+    integer_remainder(a, b, Rounding::Floor)
 }
 
 /// `truncate-quotient`, and `quotient`: the quotient rounded toward zero.
 pub(super) fn truncate_quotient(
     _: &mut Heap,
     _: &mut SymbolTable,
-    arguments: &[Value],
+    a: Value,
+    b: Value,
 ) -> Result<Value, Error> {
-    integer_quotient(arguments[0], arguments[1], Rounding::Truncate)
+    integer_quotient(a, b, Rounding::Truncate)
 }
 
 /// `truncate-remainder`, and `remainder`: the remainder has the dividend's
@@ -220,9 +169,10 @@ pub(super) fn truncate_quotient(
 pub(super) fn truncate_remainder(
     _: &mut Heap,
     _: &mut SymbolTable,
-    arguments: &[Value],
+    a: Value,
+    b: Value,
 ) -> Result<Value, Error> {
-    integer_remainder(arguments[0], arguments[1], Rounding::Truncate)
+    integer_remainder(a, b, Rounding::Truncate)
 }
 
 /// `floor/`: the values of `floor-quotient` and `floor-remainder`.
@@ -306,12 +256,8 @@ pub(super) fn lcm(_: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Res
 
 /// `numerator`. A flonum's comes from its binary fraction, so it is
 /// inexact.
-pub(super) fn numerator(
-    _: &mut Heap,
-    _: &mut SymbolTable,
-    arguments: &[Value],
-) -> Result<Value, Error> {
-    Ok(match rational(arguments[0])? {
+pub(super) fn numerator(_: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+    Ok(match rational(a)? {
         Number::Exact(n) => Value::Fixnum(n),
         Number::Inexact(x) => Value::Flonum(match fraction(x) {
             (m, e) if e < 0 => m as f64,
@@ -323,16 +269,13 @@ pub(super) fn numerator(
 /// `denominator`. A flonum's is the power of two under its binary
 /// fraction, inexact. One below `2^-1023` has a denominator past
 /// `f64::MAX`, which no number here can hold, so it raises.
-pub(super) fn denominator(
-    _: &mut Heap,
-    _: &mut SymbolTable,
-    arguments: &[Value],
-) -> Result<Value, Error> {
-    Ok(match rational(arguments[0])? {
+pub(super) fn denominator(_: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+    Ok(match rational(a)? {
         Number::Exact(_) => Value::Fixnum(1),
         Number::Inexact(x) => Value::Flonum(match fraction(x) {
-            (_, e) if e < 0 => power_of_two(i64::from(-e))
-                .ok_or_else(|| Error::no_finite_denominator(arguments[0]))?,
+            (_, e) if e < 0 => {
+                power_of_two(i64::from(-e)).ok_or_else(|| Error::no_finite_denominator(a))?
+            }
             _ => 1.0,
         }),
     })
@@ -344,9 +287,10 @@ pub(super) fn denominator(
 pub(super) fn rationalize(
     _: &mut Heap,
     _: &mut SymbolTable,
-    arguments: &[Value],
+    a: Value,
+    b: Value,
 ) -> Result<Value, Error> {
-    Ok(match (number(arguments[0])?, number(arguments[1])?) {
+    Ok(match (number(a)?, number(b)?) {
         (Number::Exact(x), Number::Exact(y)) => {
             let (x, y) = (i128::from(x), i128::from(y).abs());
             let simplest = 0.clamp(x - y, x + y);
@@ -359,8 +303,12 @@ pub(super) fn rationalize(
 /// `expt`. "The value of 0^z is 1 if (zero? z), 0 if (real-part z) is
 /// positive, and an error otherwise. Similarly for 0.0^z, with inexact
 /// results" (§6.2.6).
-pub(super) fn expt(_: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
-    let (base, exponent) = (arguments[0], arguments[1]);
+pub(super) fn expt(
+    _: &mut Heap,
+    _: &mut SymbolTable,
+    base: Value,
+    exponent: Value,
+) -> Result<Value, Error> {
     let zero = Value::Fixnum(0);
     match (number(base)?, number(exponent)?) {
         (z1, z2) if Relation::Equal.holds(base, zero)? => {
@@ -377,7 +325,7 @@ pub(super) fn expt(_: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Re
             })
         }
         (Number::Exact(b), Number::Exact(e)) => {
-            exact_power(b, e).ok_or_else(|| Error::exact_overflow(arguments))
+            exact_power(b, e).ok_or_else(|| Error::exact_overflow(&[base, exponent]))
         }
         (z1, z2) => Ok(Value::Flonum(z1.to_f64().powf(z2.to_f64()))),
     }

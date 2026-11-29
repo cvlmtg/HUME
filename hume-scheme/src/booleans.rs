@@ -1,9 +1,10 @@
 //! The boolean procedures of §6.3: `not`, `boolean?` and `boolean=?`.
 
-use crate::builtin::{Builtin, pairwise};
+use crate::builtin::Builtin;
 use crate::code::{Arity, InlineOp, UnaryOp};
 use crate::error::Error;
 use crate::heap::Heap;
+use crate::sequence::pairwise;
 use crate::symbol::SymbolTable;
 use crate::value::Value;
 
@@ -15,8 +16,8 @@ fn boolean(value: Value) -> Result<bool, Error> {
     }
 }
 
-fn is_boolean(_: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
-    Ok(Value::Bool(matches!(arguments[0], Value::Bool(_))))
+fn is_boolean(_: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+    Ok(Value::Bool(matches!(a, Value::Bool(_))))
 }
 
 fn booleans_equal(_: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
@@ -26,8 +27,8 @@ fn booleans_equal(_: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Res
 /// The boolean procedures, each under its report name.
 pub(crate) const PROCEDURES: &[Builtin] = &[
     Builtin::op("not", InlineOp::Unary(UnaryOp::Not)),
-    Builtin::native("boolean?", Arity::Exactly(1), is_boolean),
-    Builtin::native("boolean=?", Arity::AtLeast(2), booleans_equal),
+    Builtin::unary("boolean?", is_boolean),
+    Builtin::variadic("boolean=?", Arity::AtLeast(2), booleans_equal),
 ];
 
 #[cfg(test)]

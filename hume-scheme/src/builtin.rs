@@ -1,20 +1,15 @@
 //! The builtin procedures: the standard environment's variables, and what
 //! each inline op computes.
 
-use std::cmp::Ordering;
-use std::ops::Range;
 use std::rc::Rc;
 
 use crate::code::{
     Arity, BinaryOp, Direct, Exit, IndexedLoop, InlineOp, ListLoop, Loop, NumericOp, Protocol,
-    Raise, Relation, Sequence, UnaryOp,
+    Raise, Sequence, UnaryOp,
 };
 use crate::error::Error;
 use crate::globals::GlobalSlot;
-use crate::heap::{
-    Carried, EnvironmentHandle, Freezable, Heap, NativeCode, NativeHandle, OutOfMemory, Writable,
-    concatenated,
-};
+use crate::heap::{Carried, EnvironmentHandle, Heap, NativeCode, NativeHandle};
 use crate::host::Host;
 use crate::lists::Path;
 use crate::ports::{Direction, Streams};
@@ -25,29 +20,68 @@ use crate::{
     strings, symbols, vectors,
 };
 
-/// The code of a builtin written as a native function.
-pub(crate) type BuiltinFn = fn(&mut Heap, &mut SymbolTable, &[Value]) -> Result<Value, Error>;
+/// The code of a builtin written as a native function of a slice of its
+/// arguments: a variadic builtin, or one with optional arguments.
+pub(crate) type VariadicFn = fn(&mut Heap, &mut SymbolTable, &[Value]) -> Result<Value, Error>;
 
-/// What a call of a builtin runs.
+/// The code of a builtin written as a native function of its one argument.
+pub(crate) type UnaryFn = fn(&mut Heap, &mut SymbolTable, Value) -> Result<Value, Error>;
+
+/// The code of a builtin written as a native function of its two arguments.
+pub(crate) type BinaryFn = fn(&mut Heap, &mut SymbolTable, Value, Value) -> Result<Value, Error>;
+
+/// The code of a builtin written as a native function of its three
+/// arguments.
+pub(crate) type TernaryFn =
+    fn(&mut Heap, &mut SymbolTable, Value, Value, Value) -> Result<Value, Error>;
+
+/// What a call of a builtin runs. A body whose argument count its code
+/// fixes carries no arity of its own.
 #[derive(Clone, Copy)]
-pub(crate) enum Body {
-    Native(BuiltinFn),
+enum Body {
+    Unary(UnaryFn),
+    Binary(BinaryFn),
+    Ternary(TernaryFn),
+    /// A function of the arguments of a call whose count `arity` accepts.
+    Variadic {
+        arity: Arity,
+        f: VariadicFn,
+    },
     /// [`InlineOp::call`]. A call of the builtin with the op's operand count
     /// compiles to the op itself.
-    Inline(InlineOp),
+    Inline {
+        arity: Arity,
+        op: InlineOp,
+    },
     /// The composition of `car` and `cdr` steps the builtin's name spells.
     Cxr(Path),
-    Protocol(Protocol),
+    Protocol {
+        arity: Arity,
+        protocol: Protocol,
+    },
 }
 
-/// A procedure every interpreter binds: its name, the argument counts it
-/// accepts, and what a call of it runs. The fields are private so that every
-/// row goes through a constructor: [`Builtin::op`] gives an op the arity of
-/// its operand count alone, and [`Builtin::inline`] gives a numeric op the
-/// arity of its variadic procedure.
+impl Body {
+    /// The argument counts a call of the builtin may pass.
+    const fn arity(self) -> Arity {
+        match self {
+            Self::Unary(_) | Self::Cxr(_) => Arity::Exactly(1),
+            Self::Binary(_) => Arity::Exactly(2),
+            Self::Ternary(_) => Arity::Exactly(3),
+            Self::Variadic { arity, .. }
+            | Self::Inline { arity, .. }
+            | Self::Protocol { arity, .. } => arity,
+        }
+    }
+}
+
+/// A procedure every interpreter binds: its name and what a call of it
+/// runs. The fields are private so that every row goes through a
+/// constructor: [`Builtin::op`] gives an op the arity of its operand count
+/// alone, and [`Builtin::inline`] gives a numeric op the arity of its
+/// variadic procedure.
 pub(crate) struct Builtin {
     name: &'static str,
-    arity: Arity,
     body: Body,
 }
 
@@ -59,29 +93,48 @@ impl Builtin {
     /// A new native procedure that is this builtin.
     pub(crate) fn alloc(&self, heap: &mut Heap, symbols: &mut SymbolTable) -> NativeHandle {
         let name = symbols.intern(self.name);
+        let function = |function| NativeCode::Function { name, function };
         let code = match self.body {
-            Body::Native(function) => NativeCode::Function {
-                name,
-                function: Direct::Builtin(function),
-            },
-            Body::Inline(op) => NativeCode::Function {
-                name,
-                function: Direct::Op(op),
-            },
-            Body::Cxr(path) => NativeCode::Function {
-                name,
-                function: Direct::Cxr(path),
-            },
-            Body::Protocol(protocol) => NativeCode::Carried(Carried::Protocol { name, protocol }),
+            Body::Unary(f) => function(Direct::Unary(f)),
+            Body::Binary(f) => function(Direct::Binary(f)),
+            Body::Ternary(f) => function(Direct::Ternary(f)),
+            Body::Variadic { f, .. } => function(Direct::Variadic(f)),
+            Body::Inline { op, .. } => function(Direct::Op(op)),
+            Body::Cxr(path) => function(Direct::Cxr(path)),
+            Body::Protocol { protocol, .. } => {
+                NativeCode::Carried(Carried::Protocol { name, protocol })
+            }
         };
-        heap.alloc_native_slot(self.arity, code)
+        heap.alloc_native_slot(self.body.arity(), code)
     }
 
-    pub(crate) const fn native(name: &'static str, arity: Arity, function: BuiltinFn) -> Self {
+    pub(crate) const fn unary(name: &'static str, f: UnaryFn) -> Self {
         Self {
             name,
-            arity,
-            body: Body::Native(function),
+            body: Body::Unary(f),
+        }
+    }
+
+    pub(crate) const fn binary(name: &'static str, f: BinaryFn) -> Self {
+        Self {
+            name,
+            body: Body::Binary(f),
+        }
+    }
+
+    pub(crate) const fn ternary(name: &'static str, f: TernaryFn) -> Self {
+        Self {
+            name,
+            body: Body::Ternary(f),
+        }
+    }
+
+    /// The builtin that runs `f` on a call whose argument count `arity`
+    /// accepts.
+    pub(crate) const fn variadic(name: &'static str, arity: Arity, f: VariadicFn) -> Self {
+        Self {
+            name,
+            body: Body::Variadic { arity, f },
         }
     }
 
@@ -91,8 +144,10 @@ impl Builtin {
     pub(crate) const fn inline(name: &'static str, arity: Arity, op: NumericOp) -> Self {
         Self {
             name,
-            arity,
-            body: Body::Inline(InlineOp::Binary(BinaryOp::Numeric(op))),
+            body: Body::Inline {
+                arity,
+                op: InlineOp::Binary(BinaryOp::Numeric(op)),
+            },
         }
     }
 
@@ -100,8 +155,10 @@ impl Builtin {
     pub(crate) const fn op(name: &'static str, op: InlineOp) -> Self {
         Self {
             name,
-            arity: Arity::Exactly(op.operands() as usize),
-            body: Body::Inline(op),
+            body: Body::Inline {
+                arity: Arity::Exactly(op.operands() as usize),
+                op,
+            },
         }
     }
 
@@ -109,8 +166,7 @@ impl Builtin {
     pub(crate) const fn protocol(name: &'static str, arity: Arity, protocol: Protocol) -> Self {
         Self {
             name,
-            arity,
-            body: Body::Protocol(protocol),
+            body: Body::Protocol { arity, protocol },
         }
     }
 
@@ -118,7 +174,6 @@ impl Builtin {
     pub(crate) const fn composition(name: &'static str) -> Self {
         Self {
             name,
-            arity: Arity::Exactly(1),
             body: Body::Cxr(Path::spelled(name)),
         }
     }
@@ -176,11 +231,17 @@ impl Direct {
         symbols: &mut SymbolTable,
         arguments: &[Value],
     ) -> Result<Value, Error> {
-        match self {
-            Self::Builtin(function) => function(heap, symbols, arguments),
-            Self::Op(op) => op.call(heap, arguments),
-            Self::Cxr(path) => path.follow(heap, arguments[0]),
-            Self::Registered(function) => function(heap, symbols, arguments),
+        match (self, arguments) {
+            (Self::Unary(f), &[a]) => f(heap, symbols, a),
+            (Self::Binary(f), &[a, b]) => f(heap, symbols, a, b),
+            (Self::Ternary(f), &[a, b, c]) => f(heap, symbols, a, b, c),
+            (Self::Variadic(f), _) => f(heap, symbols, arguments),
+            (Self::Op(op), _) => op.call(heap, arguments),
+            (Self::Cxr(path), &[a]) => path.follow(heap, a),
+            (Self::Registered(f), _) => f(heap, symbols, arguments),
+            (Self::Unary(_) | Self::Binary(_) | Self::Ternary(_) | Self::Cxr(_), _) => {
+                unreachable!("the native's arity admits its function's argument count alone")
+            }
         }
     }
 }
@@ -194,197 +255,20 @@ pub(crate) fn index(value: Value) -> Result<usize, Error> {
     k.ok_or_else(|| Error::not_an_exact_nonnegative_integer(value))
 }
 
-/// A string, vector or bytevector: an object whose elements the indices
-/// below its length name.
-pub(crate) trait Indexed: Freezable {
-    /// `value` as this kind of object, for an argument whose template names
-    /// the kind.
-    fn narrow(value: Value) -> Result<Self, Error>;
-
-    /// The number of elements.
-    fn length(self, heap: &Heap) -> usize;
-
-    /// Element `k`, or `None` when `k` is not below the length.
-    fn get(self, heap: &Heap, k: usize) -> Option<Value>;
-
-    /// Copies the elements `range` of `from` to those of `to` from `at`, as
-    /// they were before the copy when the two are one object. Panics when
-    /// either range runs past its object's end.
-    fn copy(heap: &mut Heap, to: Writable<Self>, at: usize, from: Self, range: Range<usize>);
-}
-
-/// A vector or a bytevector: an [`Indexed`] object that stores its elements
-/// as a slice.
-pub(crate) trait Sliced: Indexed {
-    type Element: Copy;
-
-    fn elements(self, heap: &Heap) -> &[Self::Element];
-
-    /// A new object of `elements`, as a value.
-    fn alloc(heap: &mut Heap, elements: Vec<Self::Element>) -> Value;
-}
-
-/// `string-copy!`, `vector-copy!` and `bytevector-copy!`. "It is an error if
-/// at is less than zero or greater than the length of to. It is also an
-/// error if (- (vector-length to) at) is less than (- end start)." An
-/// overlapping copy within one object takes place "as if the source is first
-/// copied into a temporary vector and then into the destination", which
-/// [`Indexed::copy`] does without one.
-pub(crate) fn copy_into<S: Indexed>(
-    heap: &mut Heap,
-    _: &mut SymbolTable,
-    arguments: &[Value],
-) -> Result<Value, Error> {
-    let to = S::narrow(arguments[0])?;
-    let out_of_range = || Error::index_out_of_range(arguments[1], arguments[0]);
-    // `at` may be the length itself. It is narrowed before the source
-    // arguments, so an `at` past the end is reported before them.
-    let at = index(arguments[1])?;
-    let room = to.length(heap).checked_sub(at).ok_or_else(out_of_range)?;
-    let (from, source) = range_of::<S>(heap, arguments[2], &arguments[3..])?;
-    if room < source.len() {
-        return Err(out_of_range());
-    }
-    let to = heap.writable(to)?;
-    S::copy(heap, to, at, from, source);
-    Ok(Value::Unspecified)
-}
-
-/// `vector-copy` and `bytevector-copy`: the elements of the range, in a new
-/// object.
-pub(crate) fn copy<S: Sliced>(
-    heap: &mut Heap,
-    _: &mut SymbolTable,
-    arguments: &[Value],
-) -> Result<Value, Error> {
-    let (object, range) = range_of::<S>(heap, arguments[0], &arguments[1..])?;
-    let elements = object.elements(heap)[range].to_vec();
-    Ok(S::alloc(heap, elements))
-}
-
-/// `vector-append` and `bytevector-append`: the elements of every argument in
-/// order, in a new object.
-pub(crate) fn append<S: Sliced>(
-    heap: &mut Heap,
-    _: &mut SymbolTable,
-    arguments: &[Value],
-) -> Result<Value, Error> {
-    let objects = arguments
-        .iter()
-        .map(|&argument| S::narrow(argument))
-        .collect::<Result<Vec<S>, _>>()?;
-    let elements = concatenated(objects.iter().map(|&object| object.elements(heap)))
-        .map_err(|OutOfMemory| Error::out_of_memory(None))?;
-    Ok(S::alloc(heap, elements))
-}
-
-/// The elements of `object` that `arguments`, the trailing arguments of a
-/// procedure, name (§1.3.3): the optional `start` then `end`, which default
-/// to 0 and to the length. Each is narrowed in that order, then `end` is
-/// checked against the length and `start` against `end`.
-pub(crate) fn index_range(
-    heap: &Heap,
-    object: impl Indexed,
-    arguments: &[Value],
-) -> Result<Range<usize>, Error> {
-    let length = object.length(heap);
-    let narrow = |argument: Option<&Value>, default| match argument {
-        Some(&value) => Ok((value, index(value)?)),
-        None => Ok(default),
-    };
-    let (start_value, start) = narrow(arguments.first(), (Value::Fixnum(0), 0))?;
-    let (end_value, end) = narrow(arguments.get(1), (Value::count(length), length))?;
-    let out_of_range = |value| Error::index_out_of_range(value, object.value());
-    if end > length {
-        return Err(out_of_range(end_value));
-    }
-    if start > end {
-        return Err(out_of_range(start_value));
-    }
-    Ok(start..end)
-}
-
-/// The object `argument` is, as an `S`, with the elements of it that
-/// `arguments`, the trailing arguments of a procedure, name by
-/// [`index_range`].
-pub(crate) fn range_of<S: Indexed>(
-    heap: &Heap,
-    argument: Value,
-    arguments: &[Value],
-) -> Result<(S, Range<usize>), Error> {
-    let object = S::narrow(argument)?;
-    Ok((object, index_range(heap, object, arguments)?))
-}
-
-/// The index of the element of `object` that `k`, an argument whose template
-/// is k, names.
-pub(crate) fn element_index(heap: &Heap, object: impl Indexed, k: Value) -> Result<usize, Error> {
-    let at = index(k)?;
-    if at >= object.length(heap) {
-        return Err(Error::index_out_of_range(k, object.value()));
-    }
-    Ok(at)
-}
-
-/// The element of `object` that `k`, an argument whose template is k, names.
-pub(crate) fn element(heap: &Heap, object: impl Indexed, k: Value) -> Result<Value, Error> {
-    object
-        .get(heap, index(k)?)
-        .ok_or_else(|| Error::index_out_of_range(k, object.value()))
-}
-
-/// Whether `holds` is true of the keys of each two adjacent arguments, which
-/// `narrow` takes to the template's type and `key` to what `holds` compares.
-/// Every argument is narrowed before the answer is known, so one outside the
-/// template raises even where an earlier pair decides the result. A key is
-/// computed once, and none after the first pair that fails.
-pub(crate) fn pairwise<T, K>(
-    arguments: &[Value],
-    narrow: impl Fn(Value) -> Result<T, Error>,
-    key: impl Fn(T) -> K,
-    holds: impl Fn(&K, &K) -> bool,
-) -> Result<Value, Error> {
-    let mut previous = None;
-    let mut all_hold = true;
-    for &argument in arguments {
-        let argument = narrow(argument)?;
-        if !all_hold {
-            continue;
-        }
-        let current = key(argument);
-        all_hold = previous
-            .as_ref()
-            .is_none_or(|previous| holds(previous, &current));
-        previous = Some(current);
-    }
-    Ok(Value::Bool(all_hold))
-}
-
-impl Relation {
-    /// Whether the keys of each two adjacent arguments stand in this
-    /// relation, as `order` orders them, by [`pairwise`]. Keys that `order`
-    /// leaves unordered stand in no relation.
-    pub(crate) fn chain<T, K>(
-        self,
-        arguments: &[Value],
-        narrow: impl Fn(Value) -> Result<T, Error>,
-        key: impl Fn(T) -> K,
-        order: impl Fn(&K, &K) -> Option<Ordering>,
-    ) -> Result<Value, Error> {
-        pairwise(arguments, narrow, key, |a, b| {
-            order(a, b).is_some_and(|ordering| self.admits(ordering))
-        })
-    }
-}
+/// The argument count of a call of `member` or `assoc` without its optional
+/// `compare` argument, which compares with `equal?` and calls nothing back.
+const WITHOUT_COMPARE: usize = 2;
 
 impl Loop {
-    /// The native a call of `argc` arguments runs in place of a loop frame:
-    /// `member` and `assoc` without a `compare` argument call nothing back.
-    pub(crate) fn native(self, argc: usize) -> Option<BuiltinFn> {
-        match (self, argc) {
-            (Self::List(ListLoop::Member), 2) => Some(lists::member),
-            (Self::List(ListLoop::Assoc), 2) => Some(lists::assoc),
-            _ => None,
+    /// The native a call of `argc` arguments runs in place of a loop frame.
+    pub(crate) fn native(self, argc: usize) -> Option<VariadicFn> {
+        if argc != WITHOUT_COMPARE {
+            return None;
+        }
+        match self {
+            Self::List(ListLoop::Member) => Some(lists::member),
+            Self::List(ListLoop::Assoc) => Some(lists::assoc),
+            Self::List(ListLoop::Map | ListLoop::ForEach) | Self::Indexed(..) => None,
         }
     }
 }
@@ -461,12 +345,18 @@ const PROTOCOLS: &[Builtin] = &[
     ),
     Builtin::protocol(
         "member",
-        Arity::Between { min: 2, max: 3 },
+        Arity::Between {
+            min: WITHOUT_COMPARE,
+            max: WITHOUT_COMPARE + 1,
+        },
         Protocol::Loop(Loop::List(ListLoop::Member)),
     ),
     Builtin::protocol(
         "assoc",
-        Arity::Between { min: 2, max: 3 },
+        Arity::Between {
+            min: WITHOUT_COMPARE,
+            max: WITHOUT_COMPARE + 1,
+        },
         Protocol::Loop(Loop::List(ListLoop::Assoc)),
     ),
     Builtin::protocol(
@@ -502,7 +392,7 @@ const ALIASES: &[(&str, &str)] = &[
 ];
 
 /// Every builtin, in one table per module that defines some.
-pub(crate) const TABLES: &[&[Builtin]] = &[
+const TABLES: &[&[Builtin]] = &[
     PROTOCOLS,
     control::PROCEDURES,
     numbers::PROCEDURES,
@@ -518,6 +408,12 @@ pub(crate) const TABLES: &[&[Builtin]] = &[
     ports::PROCEDURES,
     host::PROCEDURES,
 ];
+
+/// The report name of every builtin in [`TABLES`].
+#[cfg(test)]
+pub(crate) fn names() -> impl Iterator<Item = &'static str> {
+    TABLES.iter().copied().flatten().map(Builtin::name)
+}
 
 /// The one version `scheme-report-environment` and `null-environment`
 /// accept. R7RS §6.12: "If version is equal to 5, corresponding to R5RS".
