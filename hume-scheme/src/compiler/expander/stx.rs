@@ -15,6 +15,7 @@ use std::rc::Rc;
 use rustc_hash::FxHashSet;
 
 use super::Sight;
+use super::core::Core;
 use crate::heap::{Heap, HeapRef, PairHandle};
 use crate::lists::{Step, Walk};
 use crate::symbol::Symbol;
@@ -83,6 +84,8 @@ pub(super) enum AliasScope {
     /// As its name is in the standard environment, past every local
     /// binding.
     Primitive,
+    /// As the internal form `Core`, which no name binds.
+    Internal(Core),
 }
 
 /// One element of a form's spine, with the pair that holds it when the
@@ -128,6 +131,17 @@ impl Stx {
             return None;
         }
         spine.acyclic_rest()?.is_empty_list().then_some(elements)
+    }
+
+    /// The elements of the list or vector the form is, with what ends a
+    /// list's spine; `None` for a circular list.
+    pub(super) fn sequence(&self, heap: &Heap) -> Option<(Vec<Stx>, Option<Stx>)> {
+        if let Some(elements) = self.elements(heap) {
+            return Some((elements, None));
+        }
+        let mut spine = self.spine(heap);
+        let elements = spine.by_ref().map(|element| element.stx).collect();
+        Some((elements, Some(spine.acyclic_rest()?)))
     }
 
     /// The list of `items`, which is not empty, followed by `tail`.
@@ -381,6 +395,14 @@ impl Identifier {
         }))
     }
 
+    /// An identifier a rewrite inserts for the internal form `core`.
+    pub(super) fn internal(core: Core) -> Self {
+        Self::Alias(Rc::new(Alias {
+            name: Self::Symbol(core.keyword()),
+            scope: AliasScope::Internal(core),
+        }))
+    }
+
     /// A fresh identifier an expansion inserts for `name`, resolved as
     /// [`AliasScope::Lexical`] in `sight`.
     pub(super) fn lexical(name: Self, sight: Sight) -> Self {
@@ -473,16 +495,25 @@ impl Spine<'_> {
     }
 }
 
-/// The pairs and vectors a walk over forms has open. R7RS §2.4: "It is an
-/// error for a ⟨program⟩ or ⟨library⟩ to include circular references except
-/// in literals", so a walk that opens one already open has met a cycle.
+/// The lists and vectors a walk over forms has open, each by its first
+/// pair or by itself. R7RS §2.4: "It is an error for a ⟨program⟩ or
+/// ⟨library⟩ to include circular references except in literals". A walk
+/// that opens each list or vector it enters and walks a list's spine to an
+/// acyclic rest meets every cycle: a cycle no spine closes runs through an
+/// element that is a list or a vector the walk has open, and structure that
+/// is only shared is never open twice.
 #[derive(Default)]
 pub(super) struct OpenObjects(FxHashSet<HeapRef>);
 
 impl OpenObjects {
-    /// Opens `object`, if there is one, `false` when it is already open.
-    pub(super) fn enter(&mut self, object: Option<HeapRef>) -> bool {
-        object.is_none_or(|object| self.0.insert(object))
+    /// Opens the list or vector `stx` is, when the reader read it, and
+    /// returns its object, to close when the walk leaves it; `None` when it
+    /// is already open, so the walk has met a cycle.
+    pub(super) fn open(&mut self, stx: &Stx) -> Option<Option<HeapRef>> {
+        let object = stx.object();
+        object
+            .is_none_or(|object| self.0.insert(object))
+            .then_some(object)
     }
 
     /// Closes `object`, if there is one.

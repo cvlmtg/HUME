@@ -65,6 +65,7 @@ pub(super) fn rewrite(core: Core) -> Option<Rewrite> {
         Core::LetStarValues => Some(let_star_values),
         Core::Parameterize => Some(parameterize),
         Core::Guard => Some(guard),
+        Core::GuardClauses => Some(guard_clauses),
         Core::Delay => Some(delay),
         Core::DelayForce => Some(delay_force),
         Core::Quote
@@ -284,16 +285,12 @@ fn parameterize(expander: &mut Expander<'_>, site: &Site) -> Result<Stx, Error> 
 /// were the clauses of a cond expression", and "If every ⟨cond clause⟩'s
 /// ⟨test⟩ evaluates to #f and there is no else clause, then
 /// raise-continuable is invoked on the raised object". So it is
-/// `(G (lambda (⟨variable⟩) (cond ⟨clause′⟩ ... (else #f))) (lambda () ⟨body⟩))`,
-/// G being the procedure that calls the body with that selector as the
+/// `(G (lambda (⟨variable⟩) (C ⟨cond clause⟩ ...)) (lambda () ⟨body⟩))`, G
+/// being the procedure that calls the body with that selector as the
 /// guard's handler, embedded as a constant: the report names no such
-/// procedure. Each ⟨clause′⟩ yields a thunk of its clause's result, which is
-/// never `#f`, so G calls the thunk in the guard's place and the clause's
-/// expressions stay in a tail context: `(⟨test⟩ ⟨expression⟩ ...)` becomes
-/// `(⟨test⟩ (lambda () (cond (else ⟨expression⟩ ...))))`, `(⟨test⟩)` becomes
-/// `(⟨test⟩ => (lambda (t) (lambda () t)))`, and `(⟨test⟩ => ⟨receiver⟩)`
-/// becomes `(⟨test⟩ => (lambda (t) (lambda () (⟨receiver⟩ t))))` with a fresh
-/// `t`. An else clause yields its thunk in place of `(else #f)`.
+/// procedure. C is the internal form [`guard_clauses`] rewrites, which
+/// reads the clauses where ⟨variable⟩ is bound, so a variable named `else`
+/// or `=>` is no auxiliary keyword in them.
 fn guard(expander: &mut Expander<'_>, site: &Site) -> Result<Stx, Error> {
     let heap = &*expander.heap;
     let parts = first_and_rest(heap, site).and_then(|(spec, body)| {
@@ -301,46 +298,20 @@ fn guard(expander: &mut Expander<'_>, site: &Site) -> Result<Stx, Error> {
             return None;
         }
         let variable = spec.car(heap)?.identifier()?.clone();
-        let clauses = spec
-            .cdr(heap)?
-            .proper_list_of(heap, |clause| clause_parts(expander, &clause))?;
+        let clauses = spec.cdr(heap)?;
+        clauses.length_if_proper(heap).filter(|&count| count > 0)?;
         Some((variable, clauses, body))
     });
     let Some((variable, clauses, body)) = parts else {
         return Err(expander.malformed(site));
     };
-    let last = clauses.len().checked_sub(1);
-    let mut selected = vec![keyword(Symbol::COND)];
-    let mut otherwise = None;
-    for (index, (test, consequent)) in clauses.into_iter().enumerate() {
-        if expander.denotes(&test, Symbol::ELSE) {
-            match consequent {
-                Consequent::Sequence(body) if Some(index) == last && !body.is_empty_list() => {
-                    otherwise = Some(guard_result(body));
-                    continue;
-                }
-                Consequent::Sequence(_) | Consequent::Receiver(_) => {
-                    return Err(expander.malformed(site));
-                }
-            }
-        }
-        let clause = match consequent {
-            Consequent::Sequence(body) if body.is_empty_list() => {
-                guard_receiver(expander, test, |value| value.clone())
-            }
-            Consequent::Sequence(body) => list(vec![test, guard_result(body)]),
-            Consequent::Receiver(receiver) => {
-                guard_receiver(expander, test, |value| list(vec![receiver, value.clone()]))
-            }
-        };
-        selected.push(clause);
-    }
-    let otherwise = otherwise.unwrap_or_else(|| Stx::of(Value::Bool(false)));
-    selected.push(list(vec![keyword(Symbol::ELSE), otherwise]));
     let selector = list(vec![
         keyword(Symbol::LAMBDA),
         list(vec![Stx::Identifier(variable)]),
-        list(selected),
+        Stx::list(
+            vec![Stx::Identifier(Identifier::internal(Core::GuardClauses))],
+            clauses,
+        ),
     ]);
     let procedure = control::GUARD.alloc(expander.heap, expander.symbols);
     Ok(list(vec![
@@ -348,6 +319,46 @@ fn guard(expander: &mut Expander<'_>, site: &Site) -> Result<Stx, Error> {
         selector,
         thunk(body),
     ]))
+}
+
+/// The body of a `guard`'s selector, `(C ⟨cond clause⟩ ...)` as [`guard`]
+/// rewrites it: `(cond ⟨clause′⟩ ... (else #f))`. Each ⟨clause′⟩ yields a
+/// thunk of its clause's result, which is never `#f`, so the guard calls the
+/// thunk in its place and the clause's expressions stay in a tail context:
+/// `(⟨test⟩ ⟨expression⟩ ...)` becomes
+/// `(⟨test⟩ (lambda () (cond (else ⟨expression⟩ ...))))`, `(⟨test⟩)` becomes
+/// `(⟨test⟩ => (lambda (t) (lambda () t)))`, and `(⟨test⟩ => ⟨receiver⟩)`
+/// becomes `(⟨test⟩ => (lambda (t) (lambda () (⟨receiver⟩ t))))` with a fresh
+/// `t`. An else clause yields its thunk in place of `(else #f)`.
+fn guard_clauses(expander: &mut Expander<'_>, site: &Site) -> Result<Stx, Error> {
+    let heap = &*expander.heap;
+    let clauses = operands(heap, site);
+    let mut spine = clauses.spine(heap).peekable();
+    let mut selected = vec![keyword(Symbol::COND)];
+    let mut otherwise = Stx::of(Value::Bool(false));
+    while let Some(element) = spine.next() {
+        let clause = match classify(expander, &element.stx, spine.peek().is_none()) {
+            Some(Clause::Else(Consequent::Sequence(body))) => {
+                otherwise = guard_result(body);
+                continue;
+            }
+            Some(Clause::Test(test, Consequent::Sequence(body))) if body.is_empty_list() => {
+                guard_receiver(expander, test, |value| value.clone())
+            }
+            Some(Clause::Test(test, Consequent::Sequence(body))) => {
+                list(vec![test, guard_result(body)])
+            }
+            Some(Clause::Test(test, Consequent::Receiver(receiver))) => {
+                guard_receiver(expander, test, |value| list(vec![receiver, value.clone()]))
+            }
+            Some(Clause::Else(Consequent::Receiver(_))) | None => {
+                return Err(expander.malformed(site));
+            }
+        };
+        selected.push(clause);
+    }
+    selected.push(list(vec![keyword(Symbol::ELSE), otherwise]));
+    Ok(list(selected))
 }
 
 /// R7RS §4.2.5: "(delay ⟨expression⟩) returns an object called a promise
@@ -561,33 +572,31 @@ fn unless(expander: &mut Expander<'_>, site: &Site) -> Result<Stx, Error> {
 /// no ⟨expression⟩s, then the value of the ⟨test⟩ is returned", a `=>`
 /// clause's procedure "is then called on the value of the ⟨test⟩", and "If
 /// all ⟨test⟩s evaluate to #f, and there is no else clause, then the result
-/// of the conditional expression is unspecified". So `(cond)` is
-/// `(if #f #f)`, `(cond (else ⟨expression⟩ ...))` is
-/// `(begin ⟨expression⟩ ...)`, and for the first clause and the ⟨rest⟩:
-/// `(cond (⟨test⟩) . ⟨rest⟩)` is `(or ⟨test⟩ (cond . ⟨rest⟩))`,
-/// `(cond (⟨test⟩ => ⟨receiver⟩) . ⟨rest⟩)` is
-/// `((lambda (x) (if x (⟨receiver⟩ x) (cond . ⟨rest⟩))) ⟨test⟩)` with a
-/// fresh `x`, and `(cond (⟨test⟩ ⟨expression⟩ ...) . ⟨rest⟩)` is
-/// `(if ⟨test⟩ (begin ⟨expression⟩ ...) (cond . ⟨rest⟩))`. §3.5: when the
+/// of the conditional expression is unspecified". So
+/// `(cond (else ⟨expression⟩ ...))` is `(begin ⟨expression⟩ ...)`, and for
+/// the first clause and the ⟨rest⟩, with ⟨next⟩ `(cond . ⟨rest⟩)`, or
+/// `(if #f #f)` when no clause is left: `(cond (⟨test⟩) . ⟨rest⟩)` is
+/// `(or ⟨test⟩ ⟨next⟩)`, `(cond (⟨test⟩ => ⟨receiver⟩) . ⟨rest⟩)` is
+/// `((lambda (x) (if x (⟨receiver⟩ x) ⟨next⟩)) ⟨test⟩)` with a fresh `x`,
+/// and `(cond (⟨test⟩ ⟨expression⟩ ...) . ⟨rest⟩)` is
+/// `(if ⟨test⟩ (begin ⟨expression⟩ ...) ⟨next⟩)`. §3.5: when the
 /// `cond` is in a tail context, "the (implied) call to the procedure that
 /// results from the evaluation of ⟨expression2⟩ is in a tail context".
 fn cond(expander: &mut Expander<'_>, site: &Site) -> Result<Stx, Error> {
     let heap = &*expander.heap;
     let Some((clause, rest)) = first_and_rest(heap, site) else {
-        return Ok(unspecified());
-    };
-    let Some((test, consequent)) = clause_parts(expander, &clause) else {
         return Err(expander.malformed(site));
     };
-    if expander.denotes(&test, Symbol::ELSE) {
-        return match consequent {
-            Consequent::Sequence(body) if rest.is_empty_list() && !body.is_empty_list() => {
-                Ok(sequence(body))
-            }
-            Consequent::Sequence(_) | Consequent::Receiver(_) => Err(expander.malformed(site)),
-        };
-    }
-    let next = Stx::list(vec![keyword(Symbol::COND)], rest);
+    let (test, consequent) = match classify(expander, &clause, rest.is_empty_list()) {
+        Some(Clause::Test(test, consequent)) => (test, consequent),
+        Some(Clause::Else(Consequent::Sequence(body))) => return Ok(sequence(body)),
+        Some(Clause::Else(Consequent::Receiver(_))) | None => return Err(expander.malformed(site)),
+    };
+    let next = if rest.is_empty_list() {
+        unspecified()
+    } else {
+        Stx::list(vec![keyword(Symbol::COND)], rest)
+    };
     Ok(match consequent {
         Consequent::Sequence(body) if body.is_empty_list() => {
             list(vec![keyword(Symbol::OR), test, next])
@@ -623,7 +632,8 @@ fn cond(expander: &mut Expander<'_>, site: &Site) -> Result<Stx, Error> {
 fn case(expander: &mut Expander<'_>, site: &Site) -> Result<Stx, Error> {
     let heap = &*expander.heap;
     let parsed = first_and_rest(heap, site)
-        .and_then(|(key, clauses)| Some((key, case_clauses(expander, &clauses)?)));
+        .and_then(|(key, clauses)| Some((key, case_clauses(expander, &clauses)?)))
+        .filter(|(_, clauses)| !clauses.is_empty());
     let Some((key, clauses)) = parsed else {
         return Err(expander.malformed(site));
     };
@@ -642,25 +652,24 @@ fn case(expander: &mut Expander<'_>, site: &Site) -> Result<Stx, Error> {
         }
     }
     Ok(bind_fresh(expander, Symbol::CASE, key, |value| {
-        let dispatch = clauses
+        clauses
             .into_iter()
             .rev()
-            .fold(None, |next, (datums, consequent)| {
+            .fold(unspecified(), |next, (datums, consequent)| {
                 let chosen = match consequent {
                     Consequent::Sequence(body) => sequence(body),
                     Consequent::Receiver(receiver) => list(vec![receiver, value.clone()]),
                 };
-                Some(match datums {
+                match datums {
                     None => chosen,
                     Some(datums) => list(vec![
                         keyword(Symbol::IF),
                         list(vec![keyword(Symbol::MEMV), value.clone(), quoted(datums)]),
                         chosen,
-                        next.unwrap_or_else(unspecified),
+                        next,
                     ]),
-                })
-            });
-        dispatch.unwrap_or_else(unspecified)
+                }
+            })
     }))
 }
 
@@ -687,18 +696,46 @@ fn case_clause(
     clause: &Stx,
     last: bool,
 ) -> Option<(Option<Stx>, Consequent)> {
-    let (head, consequent) = clause_parts(expander, clause)?;
+    let (head, consequent) = match classify(expander, clause, last)? {
+        Clause::Else(consequent) => return Some((None, consequent)),
+        Clause::Test(head, consequent) => (head, consequent),
+    };
     if matches!(&consequent, Consequent::Sequence(body) if body.is_empty_list()) {
         return None;
-    }
-    if expander.denotes(&head, Symbol::ELSE) {
-        return last.then_some((None, consequent));
     }
     head.length_if_proper(expander.heap)?;
     Some((Some(head), consequent))
 }
 
-/// What a `cond` or `case` clause does once it is chosen.
+/// A clause of a `cond`, `case` or `guard`.
+enum Clause {
+    /// An else clause, whose consequent is no empty sequence.
+    Else(Consequent),
+    /// Any other clause: its first element, the test or the datums, with
+    /// its consequent.
+    Test(Stx, Consequent),
+}
+
+/// `clause` as a clause, the last of its form when `last`. `None` unless
+/// it is a proper list of an element and then either expressions or
+/// `=> ⟨expression⟩`, and an else clause is the last and has an expression
+/// or a receiver. R7RS §4.2.1: "The last ⟨clause⟩ can be an “else
+/// clause,” which has the form (else ⟨expression1⟩ ⟨expression2⟩ ...)", and
+/// a `case` else clause can also be "(else => ⟨expression⟩)", which the
+/// forms that have none reject.
+fn classify(expander: &Expander<'_>, clause: &Stx, last: bool) -> Option<Clause> {
+    let (head, consequent) = clause_parts(expander, clause)?;
+    if !expander.denotes(&head, Symbol::ELSE) {
+        return Some(Clause::Test(head, consequent));
+    }
+    let complete = match &consequent {
+        Consequent::Sequence(body) => !body.is_empty_list(),
+        Consequent::Receiver(_) => true,
+    };
+    (last && complete).then_some(Clause::Else(consequent))
+}
+
+/// What a `cond`, `case` or `guard` clause does once it is chosen.
 enum Consequent {
     /// Evaluates the expressions of this list, which may be empty, in
     /// order.
@@ -870,7 +907,7 @@ enum Step {
     /// Join the last parts, those of a sequence's elements and its tail.
     Join(Sequence),
     /// Take these pairs and vectors off the open path.
-    Leave(Vec<HeapRef>),
+    Leave(Option<HeapRef>),
 }
 
 /// The elements of a list or a vector template, and what follows them.
@@ -917,11 +954,7 @@ fn rebuild(expander: &Expander<'_>, template: Stx) -> Option<Stx> {
             } => rebuild.keyword(quasi, keyword, argument, level, element)?,
             Step::Wrap { keyword } => rebuild.wrap(keyword),
             Step::Join(sequence) => rebuild.join(&sequence),
-            Step::Leave(objects) => {
-                for object in objects {
-                    rebuild.open.leave(Some(object));
-                }
-            }
+            Step::Leave(object) => rebuild.open.leave(object),
         }
     }
     let [part] = <[Part; 1]>::try_from(rebuild.parts)
@@ -951,9 +984,8 @@ impl Rebuild<'_, '_> {
     fn visit(&mut self, template: Stx, level: usize, element: bool) -> Option<()> {
         let expander = self.expander;
         let heap = &*expander.heap;
-        let mut entered = Vec::new();
         if let Some(elements) = template.elements(heap) {
-            self.enter(template.object(), &mut entered)?;
+            let entered = self.open.open(&template)?;
             let elements = elements
                 .into_iter()
                 .map(|stx| Element { stx, holder: None })
@@ -979,11 +1011,11 @@ impl Rebuild<'_, '_> {
             self.parts.push(Part::Literal);
             return Some(());
         }
+        let entered = self.open.open(&template)?;
         let mut elements = Vec::new();
         let mut spine = template.spine(heap);
         let mut remainder = None;
         for next in spine.by_ref() {
-            self.enter(next.holder.map(HeapRef::from), &mut entered)?;
             if let Some(quasi) = expander.denoted(&next.stx, &QUASI) {
                 remainder = Some((quasi, next));
                 break;
@@ -995,7 +1027,6 @@ impl Rebuild<'_, '_> {
             // `(⟨element⟩ ... . (⟨keyword⟩ ⟨argument⟩))`.
             Some((quasi, keyword)) => {
                 let argument = spine.next()?;
-                self.enter(argument.holder.map(HeapRef::from), &mut entered)?;
                 if spine.next().is_some() || !spine.rest().is_empty_list() {
                     return None;
                 }
@@ -1041,17 +1072,10 @@ impl Rebuild<'_, '_> {
         Some(())
     }
 
-    /// Puts `object` on the open path, recording it in `entered`; `None`
-    /// when it is already there, so the template is circular.
-    fn enter(&mut self, object: Option<HeapRef>, entered: &mut Vec<HeapRef>) -> Option<()> {
-        entered.extend(object);
-        self.open.enter(object).then_some(())
-    }
-
     /// Queues the rebuild of the elements of `sequence` at `level`, in
     /// order, then `tail`, which rebuilds what follows them, then their
     /// join and the leave of `entered`.
-    fn sequence(&mut self, sequence: Sequence, level: usize, entered: Vec<HeapRef>, tail: Step) {
+    fn sequence(&mut self, sequence: Sequence, level: usize, entered: Option<HeapRef>, tail: Step) {
         let visits: Vec<Step> = sequence
             .elements
             .iter()

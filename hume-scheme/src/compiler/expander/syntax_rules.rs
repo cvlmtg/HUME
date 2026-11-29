@@ -743,8 +743,8 @@ impl<'e, 'a> Spec<'e, 'a> {
                         Stx::Datum(Value::Pair(_) | Value::Vector(_))
                         | Stx::List(_)
                         | Stx::Vector(_) => {
-                            let entered = enter(&mut open, &stx)?;
-                            let (elements, rest) = sequence(heap, &stx)?;
+                            let entered = open.open(&stx).ok_or(Fault::Malformed)?;
+                            let (elements, rest) = stx.sequence(heap).ok_or(Fault::Malformed)?;
                             let shape = self.shape(&elements, rest.as_ref())?;
                             steps.push(Step::Build {
                                 shape,
@@ -956,8 +956,8 @@ impl<'e, 'a> Spec<'e, 'a> {
                     Stx::Datum(Value::Pair(_) | Value::Vector(_))
                     | Stx::List(_)
                     | Stx::Vector(_) => {
-                        let entered = enter(&mut open, &stx)?;
-                        let (elements, rest) = sequence(heap, &stx)?;
+                        let entered = open.open(&stx).ok_or(Fault::Malformed)?;
+                        let (elements, rest) = stx.sequence(heap).ok_or(Fault::Malformed)?;
                         if !escaped
                             && elements
                                 .first()
@@ -1093,29 +1093,6 @@ fn repeated_over(found: &[(usize, usize)], level: usize) -> Result<Vec<usize>, F
         return Err(Fault::Malformed);
     }
     Ok(variables)
-}
-
-/// Opens the pair or vector `stx` is, if the reader read it, in `open`, the
-/// pairs and vectors of the sequences being compiled, and returns it. A
-/// spec in which it is already open is circular, and malformed.
-fn enter(open: &mut OpenObjects, stx: &Stx) -> Result<Option<HeapRef>, Fault> {
-    let object = stx.object();
-    if !open.enter(object) {
-        return Err(Fault::Malformed);
-    }
-    Ok(object)
-}
-
-/// The elements of the list or vector `stx`, and, for a list, what ends its
-/// spine. A circular list is malformed.
-fn sequence(heap: &Heap, stx: &Stx) -> Result<(Vec<Stx>, Option<Stx>), Fault> {
-    if let Some(elements) = stx.elements(heap) {
-        return Ok((elements, None));
-    }
-    let mut spine = stx.spine(heap);
-    let elements = spine.by_ref().map(|element| element.stx).collect();
-    let rest = spine.acyclic_rest().ok_or(Fault::Malformed)?;
-    Ok((elements, Some(rest)))
 }
 
 #[cfg(test)]

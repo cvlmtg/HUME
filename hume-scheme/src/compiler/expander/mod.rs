@@ -541,7 +541,8 @@ struct Link<'i> {
 /// identifier an insertion was named by, each looked up where its
 /// insertion was specified. It ends at a symbol or at an identifier a
 /// rewrite inserted, whose name means what it does in the standard
-/// environment. Each link strips one insertion, so the walk ends.
+/// environment, or which is an internal form. Each link strips one
+/// insertion, so the walk ends.
 fn links(identifier: &Identifier, sight: Sight) -> impl Iterator<Item = Link<'_>> {
     let first = Link { identifier, sight };
     iter::successors(Some(first), |link| match link.identifier {
@@ -550,7 +551,7 @@ fn links(identifier: &Identifier, sight: Sight) -> impl Iterator<Item = Link<'_>
                 identifier: alias.name(),
                 sight,
             }),
-            AliasScope::Primitive => None,
+            AliasScope::Primitive | AliasScope::Internal(_) => None,
         },
         Identifier::Symbol(_) => None,
     })
@@ -2056,13 +2057,21 @@ impl Expander<'_> {
                             environment,
                         };
                     }
-                    if let AliasScope::Primitive = alias.scope {
-                        return self.standard(alias.name().plain());
+                    match alias.scope {
+                        AliasScope::Primitive => return self.standard(alias.name().plain()),
+                        AliasScope::Internal(core) => {
+                            return Denotation::Top {
+                                binding: environment::Binding::Core(core),
+                                assignable: false,
+                                environment: self.top.standard(),
+                            };
+                        }
+                        AliasScope::Lexical(_) => {}
                     }
                 }
             }
         }
-        unreachable!("a walk ends at a symbol or at a primitive identifier")
+        unreachable!("a walk ends at a symbol or at an identifier a rewrite inserted")
     }
 
     /// Where an identifier of the form under expansion is looked up: among

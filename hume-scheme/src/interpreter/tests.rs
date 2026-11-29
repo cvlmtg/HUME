@@ -1145,6 +1145,22 @@ fn do_binds_fresh_locations_each_iteration() {
 }
 
 #[test]
+fn a_quasiquote_template_may_share_structure() {
+    // §2.4 makes only a circular reference an error: a list whose spine
+    // pair is also one of its elements is no cycle.
+    let mut interpreter = Interpreter::new();
+    assert_values(
+        &mut interpreter,
+        &[
+            ("`(#0=(a) . #0#)", "((a) a)"),
+            ("`(#0=(a ,(+ 1 2)) . #0#)", "((a 3) a 3)"),
+            ("`(#0=(a) #0#)", "((a) (a))"),
+            ("`#(#0=(a) #0#)", "#((a) (a))"),
+        ],
+    );
+}
+
+#[test]
 fn quasiquote_follows_section_4_2_8() {
     let mut interpreter = Interpreter::new();
     assert_values(

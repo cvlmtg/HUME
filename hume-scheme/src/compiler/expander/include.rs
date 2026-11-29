@@ -199,10 +199,7 @@ impl Expander<'_> {
                     if matches!(operator, Operator::Not) && count != 1 {
                         return None;
                     }
-                    let object = requirement.object();
-                    if !open.enter(object) {
-                        return None;
-                    }
+                    let object = open.open(&requirement)?;
                     steps.push(Step::Combine {
                         operator,
                         count,

@@ -394,8 +394,24 @@ fn guard_follows_section_4_2_7() {
             ("something-went-wrong", "#f"),
             ("(test-exception-handler-2 -1)", "caught-another-exception"),
             ("something-went-wrong", "#t"),
-            ("(guard (e (#t e)) (guard (e) (raise 1)))", "1"),
             ("(guard (e (#t 0)) (define x 1) (define y 2) (+ x y))", "3"),
+        ],
+    );
+}
+
+#[test]
+fn a_guards_clauses_are_in_the_scope_of_its_variable() {
+    // §4.2.7: the clauses are evaluated "within the scope of that binding",
+    // so a variable named `else` or `=>` is no auxiliary keyword in them.
+    let mut interpreter = Interpreter::new();
+    assert_values(
+        &mut interpreter,
+        &[
+            (
+                "(guard (outer (#t (list 'outer outer))) (guard (else (else 1)) (raise #f)))",
+                "(outer #f)",
+            ),
+            ("(eq? car (guard (=> (#t => car)) (raise '(1))))", "#t"),
         ],
     );
 }

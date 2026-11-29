@@ -6,22 +6,28 @@
 use crate::symbol::{PREDEFINED_COUNT, Symbol};
 
 /// Declares [`Core`] and [`KEYWORDS`] from one list of each core form with
-/// the keyword that names it.
+/// the keyword that names it, then one of each internal form with the
+/// keyword of the form a rewrite inserts it in, which names it in errors.
+/// No name binds an internal form: only a rewrite inserts it, through
+/// [`Identifier::internal`](super::stx::Identifier::internal).
 macro_rules! core_forms {
-    ($($core:ident => $keyword:ident,)*) => {
+    ($($core:ident => $keyword:ident,)* ; $($internal:ident => $named:ident,)*) => {
         #[derive(Clone, Copy, PartialEq, Eq)]
         pub(super) enum Core {
             $($core,)*
+            $($internal,)*
         }
 
         /// Each core form, with the keyword that names it.
         const KEYWORDS: &[(Core, Symbol)] = &[$((Core::$core, Symbol::$keyword),)*];
 
         impl Core {
-            /// The keyword that names the form.
-            fn keyword(self) -> Symbol {
+            /// The keyword that names the form, or the form an internal
+            /// form is inserted in.
+            pub(super) fn keyword(self) -> Symbol {
                 match self {
                     $(Self::$core => Symbol::$keyword,)*
+                    $(Self::$internal => Symbol::$named,)*
                 }
             }
         }
@@ -64,6 +70,8 @@ core_forms! {
     Guard => GUARD,
     Delay => DELAY,
     DelayForce => DELAY_FORCE,
+    ;
+    GuardClauses => GUARD,
 }
 
 /// The standard name of each auxiliary keyword: R7RS §4.2.1 uses `else`

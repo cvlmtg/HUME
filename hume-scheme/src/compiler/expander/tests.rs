@@ -214,7 +214,7 @@ fn derived_forms_rewrite_to_core_heads() {
         ("(unless a b)", 1),
         ("(let ((x (when a (or b c)))) (and x))", 5),
         ("(cond (a 1) (else 2))", 2),
-        ("(cond (a) (b => f))", 5),
+        ("(cond (a) (b => f))", 4),
         ("(case k ((1) a) (else b))", 1),
         ("(do ((i 0 (f i))) ((g i) i) (h))", 3),
         ("`(1 ,(and a b))", 3),
@@ -242,9 +242,12 @@ fn derived_forms_rewrite_to_core_heads() {
         ),
         ("(cond (a 1) (else 2))", "(if a (begin 1) (cond (else 2)))"),
         ("(cond (a) (b 1))", "(or a (cond (b 1)))"),
-        ("(cond (a => f))", "((lambda (=>) (if => (f =>) (cond))) a)"),
+        (
+            "(cond (a => f))",
+            "((lambda (=>) (if => (f =>) (if #f #f))) a)",
+        ),
+        ("(cond (a 1))", "(if a (begin 1) (if #f #f))"),
         ("(cond (else 1 2))", "(begin 1 2)"),
-        ("(cond)", "(if #f #f)"),
         (
             "(case k ((1 2) a) (else b))",
             "((lambda (case) (if (memv case (quote (1 2))) (begin a) (begin b))) k)",
@@ -444,6 +447,10 @@ fn delay_checks_its_syntax() {
 fn malformed_derived_forms_name_their_keyword() {
     for (source, message) in [
         ("(let ((x)) x)", "malformed let"),
+        // R7RS §4.2.1 and §4.2.7: one or more clauses.
+        ("(cond)", "malformed cond"),
+        ("(case 1)", "malformed case"),
+        ("(guard (e) 1)", "malformed guard"),
         ("(when)", "malformed when"),
         ("(when #t)", "malformed when"),
         ("(unless #t)", "malformed unless"),
