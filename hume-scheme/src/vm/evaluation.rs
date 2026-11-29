@@ -689,9 +689,10 @@ fn import_sets(
                 }));
             }
         };
+        let exporter = library.environment();
         let imports = set.yielded(library, symbols)?;
         heap.environment_mut(importing.environment, |environment, _| {
-            environment.import_all(imports)
+            environment.import_all(exporter, imports)
         })
         .map_err(|conflict| match conflict {
             ImportConflict::ImportedTwice(name) => Error::identifier_imported_twice(name),
@@ -944,7 +945,7 @@ impl LibraryLoad {
             return Err(refusal);
         }
         heap.environment_mut(environment, |environment, _| environment.seal());
-        let library = Library::from_source(exports, heap.root(Value::Environment(environment)));
+        let library = Library::new(exports, environment, heap);
         top.libraries.register(&self.loading, library);
         Ok(())
     }

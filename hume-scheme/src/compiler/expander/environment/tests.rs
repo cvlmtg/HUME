@@ -4,14 +4,15 @@ use crate::testing::as_fixnum;
 
 /// An interaction environment that imports the core forms and the
 /// auxiliary keywords and nothing else.
-fn syntax_only() -> Environment {
-    Environment::interaction(&Environment::standard([]))
+fn syntax_only(heap: &mut Heap) -> Environment {
+    let standard = heap.alloc_environment(Environment::standard([]));
+    Environment::interaction(standard, heap)
 }
 
 #[test]
 fn a_definition_of_syntax_takes_effect_when_its_location_holds_a_value() {
     let mut locations = Locations::default();
-    let mut environment = syntax_only();
+    let mut environment = syntax_only(&mut Heap::default());
     let mut effects = Effects::default();
     let slot = effects
         .define_target(&environment, Symbol::IF, &mut locations)
@@ -42,7 +43,7 @@ fn a_definition_of_syntax_takes_effect_when_its_location_holds_a_value() {
 #[test]
 fn a_referenced_name_stays_unbound_until_defined() {
     let mut locations = Locations::default();
-    let mut environment = syntax_only();
+    let mut environment = syntax_only(&mut Heap::default());
     let name = SymbolTable::default().intern("x");
     let slot = environment.reference(name, &mut locations);
     assert!(matches!(
@@ -59,7 +60,7 @@ fn a_referenced_name_stays_unbound_until_defined() {
 #[test]
 fn an_embedder_binding_reuses_an_own_variable_and_replaces_syntax() {
     let mut locations = Locations::default();
-    let mut environment = syntax_only();
+    let mut environment = syntax_only(&mut Heap::default());
     let name = SymbolTable::default().intern("x");
     environment.bind(name, Value::Fixnum(1), &mut locations);
     let Meaning::Bound(Bound {

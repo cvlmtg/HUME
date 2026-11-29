@@ -34,8 +34,10 @@
 //! [`Effects`], which the environment takes once the form has expanded, so
 //! a form that fails to expand leaves it as it was.
 //!
-//! An environment is a heap object, and keeps the locations it binds
-//! alive, which are not those of its imported bindings.
+//! An environment is a heap object, and keeps alive the locations it binds
+//! and the environments it imports from, which keep what its imported
+//! bindings name: their locations, and the environments their macros
+//! resolve in.
 
 use std::mem;
 use std::rc::Rc;
@@ -46,6 +48,7 @@ use super::core::{AUXILIARY, Core};
 use super::stx::Identifier;
 use super::syntax_rules::Macro;
 use crate::globals::{GlobalSlot, Locations};
+use crate::heap::{EnvironmentHandle, Heap};
 use crate::symbol::Symbol;
 use crate::value::Value;
 
@@ -186,6 +189,8 @@ pub(crate) struct Environment {
     /// only, which only the expansion that inserted each can name. Each is
     /// a variable or a macro.
     hidden: FxHashMap<Identifier, Binding>,
+    /// The environments its imported bindings come from, each once.
+    exporters: Vec<EnvironmentHandle>,
     /// How many entries were put in the map.
     #[cfg(test)]
     pub(crate) insertions: usize,
@@ -211,16 +216,21 @@ impl Environment {
             let previous = entries.insert(name, Entry::Own(binding));
             debug_assert!(previous.is_none(), "a standard name has one binding");
         }
-        Self::with(Kind::Sealed, entries)
+        Self::with(Kind::Sealed, entries, Vec::new())
     }
 
     /// An open environment that binds nothing.
     pub(crate) fn open() -> Self {
-        Self::with(Kind::Open, FxHashMap::default())
+        Self::with(Kind::Open, FxHashMap::default(), Vec::new())
     }
 
-    /// An environment of `kind` that binds what `entries` holds.
-    fn with(kind: Kind, entries: FxHashMap<Symbol, Entry>) -> Self {
+    /// An environment of `kind` that binds what `entries` holds, imported
+    /// from `exporters`.
+    fn with(
+        kind: Kind,
+        entries: FxHashMap<Symbol, Entry>,
+        exporters: Vec<EnvironmentHandle>,
+    ) -> Self {
         Self {
             kind,
             #[cfg(test)]
@@ -229,6 +239,7 @@ impl Environment {
             probes: std::cell::Cell::new(0),
             entries,
             hidden: FxHashMap::default(),
+            exporters,
         }
     }
 
@@ -249,16 +260,18 @@ impl Environment {
         self.kind = Kind::Sealed;
     }
 
-    /// The interaction environment, which imports every binding `standard`
-    /// has: a builtin is the standard location, which nothing assigns, and
-    /// a definition of its name binds a new location.
-    pub(crate) fn interaction(standard: &Self) -> Self {
-        let entries = standard
+    /// The interaction environment, which imports every binding the
+    /// standard environment `standard` of `heap` has: a builtin is the
+    /// standard location, which nothing assigns, and a definition of its
+    /// name binds a new location.
+    pub(crate) fn interaction(standard: EnvironmentHandle, heap: &Heap) -> Self {
+        let entries = heap
+            .environment(standard)
             .entries
             .iter()
             .map(|(&name, entry)| (name, Entry::Imported(entry.binding().clone())))
             .collect();
-        Self::with(Kind::Interaction, entries)
+        Self::with(Kind::Interaction, entries, vec![standard])
     }
 
     /// What `name` means here now.
@@ -318,18 +331,22 @@ impl Environment {
         }
     }
 
-    /// Binds each name of `imports` to what it is paired with, as an
-    /// import, in the order of the pairs. An interaction environment
-    /// rebinds a name, so a name paired more than once ends with its last
-    /// pair. An open environment keeps what a name is bound to when an
-    /// import bound it to the same binding, and otherwise stops the import
-    /// at the name.
+    /// Binds each name of `imports`, exports of the environment `exporter`,
+    /// to what it is paired with, as an import, in the order of the pairs.
+    /// An interaction environment rebinds a name, so a name paired more
+    /// than once ends with its last pair. An open environment keeps what a
+    /// name is bound to when an import bound it to the same binding, and
+    /// otherwise stops the import at the name.
     pub(crate) fn import_all(
         &mut self,
+        exporter: EnvironmentHandle,
         imports: impl IntoIterator<Item = (Symbol, Export)>,
     ) -> Result<(), ImportConflict> {
         let kind = self.kind;
         debug_assert!(kind != Kind::Sealed, "a sealed environment imports nothing");
+        if !self.exporters.contains(&exporter) {
+            self.exporters.push(exporter);
+        }
         let imports = imports.into_iter();
         self.entries.reserve(imports.size_hint().0);
         for (name, Export(binding)) in imports {
@@ -360,7 +377,8 @@ impl Environment {
 
     /// The locations the environment keeps alive: its own variables, its
     /// pending locations and its hidden variables. An imported variable's
-    /// location is kept by the environment it was imported from.
+    /// location is kept by the environment it was imported from, one of
+    /// [`Environment::exporters`].
     pub(crate) fn locations(&self) -> impl Iterator<Item = GlobalSlot> + '_ {
         let named = self.entries.values().filter_map(|entry| match *entry {
             Entry::Own(Binding::Variable(slot)) | Entry::Syntax { pending: slot, .. } => Some(slot),
@@ -371,6 +389,12 @@ impl Environment {
             Binding::Macro(_) | Binding::Core(_) | Binding::Auxiliary(_) => None,
         });
         named.chain(hidden)
+    }
+
+    /// The environments the environment keeps alive: those its imported
+    /// bindings come from.
+    pub(crate) fn exporters(&self) -> &[EnvironmentHandle] {
+        &self.exporters
     }
 
     /// Takes the bindings a form made in its expansion, `effects`.
@@ -385,6 +409,7 @@ impl Environment {
     pub(crate) fn owned_bytes(&self) -> usize {
         self.entries.capacity() * mem::size_of::<(Symbol, Entry)>()
             + self.hidden.capacity() * mem::size_of::<(Identifier, Binding)>()
+            + self.exporters.capacity() * mem::size_of::<EnvironmentHandle>()
     }
 }
 

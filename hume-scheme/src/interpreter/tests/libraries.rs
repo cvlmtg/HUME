@@ -1902,10 +1902,7 @@ fn name_lookups_cost_the_same_in_every_environment() {
         .libraries
         .loaded(&parts)
         .expect("(m) is loaded");
-    let macros = library.environment().expect("(m) has a source");
-    let Value::Environment(macros) = interpreter.heap.rooted(macros) else {
-        panic!("a library keeps an environment");
-    };
+    let macros = library.environment();
 
     let cost = |interpreter: &mut Interpreter, source: &str, environment: EnvironmentHandle| {
         compile_cost(

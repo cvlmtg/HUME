@@ -1594,6 +1594,33 @@ fn a_freed_location_slot_is_minted_again_unbound() {
 }
 
 #[test]
+fn an_environment_keeps_the_environments_it_imports_from_alive() {
+    let (mut heap, mut symbols) = (Heap::default(), SymbolTable::default());
+    let name = symbols.intern("x");
+    let census = heap.census();
+    let locations = heap.locations().live();
+    let mut exporter = Environment::open();
+    let pair = heap.alloc_pair(Value::Fixnum(1), Value::Fixnum(2));
+    exporter.bind(name, Value::Pair(pair), heap.locations_mut());
+    let export = exporter.export(name, heap.locations()).expect("x is bound");
+    let exporter = heap.alloc_environment(exporter);
+    let mut importer = Environment::open();
+    importer
+        .import_all(exporter, [(name, export)])
+        .expect("one import binds a name once");
+    let importer = heap.alloc_environment(importer);
+    let _importer = heap.root(Value::Environment(importer));
+    heap.collect([]);
+    assert_eq!(
+        heap.census().environments.live,
+        census.environments.live + 2
+    );
+    assert_eq!(heap.locations().live(), locations + 1);
+    assert_eq!(heap.census().pairs.live, census.pairs.live + 1);
+    assert_eq!(as_fixnum(heap.car(pair)), 1);
+}
+
+#[test]
 fn imported_locations_are_marked_through_their_exporter() {
     let (mut heap, mut symbols, mut top) = top_level();
     let minted = heap.locations().live();
@@ -1605,7 +1632,10 @@ fn imported_locations_are_marked_through_their_exporter() {
             .map(|_| {
                 let mut importer = Environment::open();
                 importer
-                    .import_all(base.exports().map(|(name, export)| (name, export.clone())))
+                    .import_all(
+                        base.environment(),
+                        base.exports().map(|(name, export)| (name, export.clone())),
+                    )
                     .expect("one library binds a name once");
                 let importer = heap.alloc_environment(importer);
                 heap.root(Value::Environment(importer))

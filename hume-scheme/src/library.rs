@@ -83,12 +83,13 @@ impl PartialEq for LibraryName {
 }
 
 /// What a library exports, by the name each export is imported under
-/// when no import set renames it.
+/// when no import set renames it, and the environment it exports from.
 pub(crate) struct Library {
     exports: FxHashMap<Symbol, Export>,
-    /// A library from a source keeps its environment alive, where the
-    /// macros it exports find what their templates insert.
-    _environment: Option<Rooted>,
+    environment: EnvironmentHandle,
+    /// Roots `environment`, whose bindings the exports are: a loaded
+    /// library stays loaded, and a later import hands its exports out.
+    _root: Rooted,
     /// How many exports import sets looked up or enumerated.
     #[cfg(test)]
     pub(crate) reads: Cell<usize>,
@@ -122,26 +123,25 @@ impl Library {
     /// `standard`.
     fn standard(
         table: &StandardLibrary,
-        heap: &Heap,
+        heap: &mut Heap,
         symbols: &mut SymbolTable,
         standard: EnvironmentHandle,
     ) -> Self {
-        Self::new(
-            standard_exports(table, heap, symbols, standard).collect(),
-            None,
-        )
+        let exports = standard_exports(table, heap, symbols, standard).collect();
+        Self::new(exports, standard, heap)
     }
 
-    /// A library from a source, which exports `exports` from its
-    /// environment, which `environment` roots.
-    pub(crate) fn from_source(exports: FxHashMap<Symbol, Export>, environment: Rooted) -> Self {
-        Self::new(exports, Some(environment))
-    }
-
-    fn new(exports: FxHashMap<Symbol, Export>, environment: Option<Rooted>) -> Self {
+    /// The library that exports `exports` from the environment
+    /// `environment` of `heap`.
+    pub(crate) fn new(
+        exports: FxHashMap<Symbol, Export>,
+        environment: EnvironmentHandle,
+        heap: &mut Heap,
+    ) -> Self {
         Self {
             exports,
-            _environment: environment,
+            environment,
+            _root: heap.root(Value::Environment(environment)),
             #[cfg(test)]
             reads: Cell::new(0),
             #[cfg(test)]
@@ -149,10 +149,9 @@ impl Library {
         }
     }
 
-    /// The environment of a library from a source, for a test.
-    #[cfg(test)]
-    pub(crate) fn environment(&self) -> Option<&Rooted> {
-        self._environment.as_ref()
+    /// The environment the library exports from.
+    pub(crate) fn environment(&self) -> EnvironmentHandle {
+        self.environment
     }
 
     /// Each name the library exports, for a test that lists some.

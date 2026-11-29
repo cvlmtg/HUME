@@ -133,8 +133,9 @@ pub(super) enum AliasScope {
     /// As its name is in sight of the scopes open where the expansion that
     /// inserted it was specified, and past them in the environment of the
     /// form that specified it. The identifier lives in a form compiled in
-    /// that environment, or in a macro or a hidden binding of it, so the
-    /// environment outlives it and the handle needs no root of its own.
+    /// that environment, or in a macro or a hidden binding of it, or of an
+    /// environment that imports from it, directly or through others, and
+    /// so keeps it alive. The handle needs no root of its own.
     Lexical(Sight),
     /// As its name is in the standard environment, past every local
     /// binding.

@@ -43,7 +43,9 @@
 //! so the quoted data of code that can still run survives. A global
 //! variable's location is marked, and its value with it, while a reachable
 //! environment or such a unit names it; the collector frees every other
-//! location, and [`Locations::mint`] takes its slot again.
+//! location, and [`Locations::mint`] takes its slot again. An environment
+//! marks the environments it imports from, which mark the locations of
+//! its imported bindings.
 //!
 //! [`Heap::init_car`], [`Heap::init_cdr`], [`Heap::init_vector_set`],
 //! [`Heap::vector_fill`], [`Heap::vector_copy`], [`Heap::bytevector_set`],
@@ -2023,6 +2025,7 @@ impl Heap {
                 }
                 HeapRef::Environment(slot) => {
                     if let Some(environment) = self.environments.mark(slot) {
+                        pending.extend(environment.exporters().iter().copied().map(HeapRef::from));
                         mark_locations(&mut self.locations, environment.locations(), &mut pending);
                     }
                 }

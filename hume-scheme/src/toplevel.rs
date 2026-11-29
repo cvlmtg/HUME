@@ -64,8 +64,8 @@ impl TopLevel {
             host,
         ));
         heap.locations_mut().close_standard();
-        let interaction = Environment::interaction(&standard);
         let standard = heap.alloc_environment(standard);
+        let interaction = Environment::interaction(standard, heap);
         let report = library::r5rs_exports(heap, symbols, standard);
         let null = report
             .iter()
@@ -75,7 +75,7 @@ impl TopLevel {
         for (handle, imports) in [(environments.report, report), (environments.null, null)] {
             heap.environment_mut(handle, |environment, _| {
                 environment
-                    .import_all(imports)
+                    .import_all(standard, imports)
                     .expect("the names of a library are distinct");
                 environment.seal();
             });
