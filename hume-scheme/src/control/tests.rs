@@ -99,6 +99,35 @@ fn exception_procedures_are_bound_with_their_arities() {
 }
 
 #[test]
+fn file_error_p_tells_the_files_an_include_or_a_load_cannot_open() {
+    let mut interpreter = Interpreter::new();
+    serve_loads(&mut interpreter, &[("self.scm", "(include \"self.scm\")")]);
+    assert_values(
+        &mut interpreter,
+        &[
+            (
+                "(guard (e (#t (list (file-error? e) (error-object-message e)))) \
+                   (eval '(include \"none.scm\") (interaction-environment)))",
+                "(#t \"cannot include\")",
+            ),
+            (
+                "(file-error? (guard (e (#t e)) (eval '(include-ci \"none.scm\") (interaction-environment))))",
+                "#t",
+            ),
+            (
+                "(file-error? (guard (e (#t e)) (load \"none.scm\")))",
+                "#t",
+            ),
+            (
+                "(guard (e (#t (list (file-error? e) (error-object-message e)))) \
+                   (eval '(include \"self.scm\") (interaction-environment)))",
+                "(#f \"cannot include\")",
+            ),
+        ],
+    );
+}
+
+#[test]
 fn read_error_p_tells_the_errors_the_reader_reports() {
     let mut interpreter = Interpreter::new();
     serve_loads(&mut interpreter, &[("broken", "(1")]);

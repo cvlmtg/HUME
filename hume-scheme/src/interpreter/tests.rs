@@ -5,6 +5,7 @@ use std::rc::Rc;
 
 use super::*;
 use crate::code::{Arithmetic, BinaryOp, InlineOp, Instr, NumericOp, Relation, UnaryOp};
+use crate::ErrorKind;
 use crate::error::{Error, Location};
 use crate::heap::{Census, ClosureHandle, EnvironmentHandle};
 use crate::printer::PrintMode;
@@ -2938,6 +2939,7 @@ fn include_failures_name_the_form_and_the_file() {
         ["\"a.scm\"", "\"no include resolver\""]
     );
     assert_eq!(error.backtrace(), [at(Some(0..source.len()))]);
+    assert_eq!(error.kind(), ErrorKind::File);
 
     serve(&mut interpreter, &[]);
     let error = eval_error(&mut interpreter, source);
@@ -2947,6 +2949,7 @@ fn include_failures_name_the_form_and_the_file() {
         ["\"a.scm\"", "\"no a.scm for test\""]
     );
     assert_eq!(error.backtrace(), [at(Some(0..source.len()))]);
+    assert_eq!(error.kind(), ErrorKind::File);
 
     for (form, keyword) in [
         ("(include)", "include"),
@@ -3037,6 +3040,7 @@ fn a_file_that_includes_itself_is_an_error() {
             "{source}"
         );
         assert_eq!(error.backtrace()[0].source.as_ref(), including, "{source}");
+        assert_eq!(error.kind(), ErrorKind::Other, "{source}");
     }
     assert_values(
         &mut interpreter,

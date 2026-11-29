@@ -83,17 +83,23 @@ fn is_error_object(_: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value,
     Ok(Value::Bool(matches!(a, Value::ErrorObject(_))))
 }
 
-/// Whether `value` is an error object of `kind`.
-fn is_kind(value: Value, heap: &Heap, kind: ErrorKind) -> bool {
-    matches!(value, Value::ErrorObject(error_object) if heap.error_object(error_object).kind == kind)
+/// The kind of `value` when it is an error object.
+fn kind_of(value: Value, heap: &Heap) -> Option<ErrorKind> {
+    match value {
+        Value::ErrorObject(error_object) => Some(heap.error_object(error_object).kind),
+        _ => None,
+    }
 }
 
 fn is_read_error(heap: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
-    Ok(Value::Bool(is_kind(a, heap, ErrorKind::Read)))
+    Ok(Value::Bool(matches!(
+        kind_of(a, heap),
+        Some(ErrorKind::Read(_))
+    )))
 }
 
 fn is_file_error(heap: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
-    Ok(Value::Bool(is_kind(a, heap, ErrorKind::File)))
+    Ok(Value::Bool(kind_of(a, heap) == Some(ErrorKind::File)))
 }
 
 /// `value` as an error object, for an argument whose template is

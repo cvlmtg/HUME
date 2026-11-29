@@ -48,7 +48,7 @@ mod vectors;
 mod vm;
 
 pub use code::Arity;
-pub use error::{Error, ExitStatus, Halt, Location};
+pub use error::{Error, ErrorKind, ExitStatus, Halt, Location};
 pub use heap::{
     BytevectorHandle, ClosureHandle, EnvironmentHandle, ErrorObjectHandle, Heap, NativeFn,
     NativeHandle, PairHandle, PortHandle, PromiseHandle, RecordHandle, RecordTypeHandle, Rooted,

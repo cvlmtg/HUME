@@ -1651,6 +1651,7 @@ fn a_library_includes_files() {
         error.backtrace()[0],
         located("(Missing).sld", span_of(missing, "\"none.scm\""))
     );
+    assert_eq!(error.kind(), ErrorKind::File);
     assert_raises(
         &mut interpreter,
         "(import (Self))",

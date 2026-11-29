@@ -1,8 +1,8 @@
 use super::*;
-use crate::error::ErrorKind;
+use crate::ErrorKind;
 use crate::heap::Census;
 use crate::testing::{
-    assert_inactive, assert_raises, call_growth, caught, recursion_at_depth, serve_loads,
+    TempFile, assert_inactive, assert_raises, call_growth, caught, recursion_at_depth, serve_loads,
     string_text,
 };
 
@@ -230,7 +230,7 @@ fn an_error_keeps_its_kind_through_a_raise() {
     serve_loads(&mut interpreter, &[("broken", "(1")]);
     assert_eq!(
         eval_error(&mut interpreter, "(load \"broken\")").kind(),
-        ErrorKind::Read
+        ErrorKind::Read(ReadErrorKind::Unterminated(Construct::List))
     );
     assert_eq!(
         eval_error(&mut interpreter, "(error \"x\")").kind(),
@@ -241,8 +241,39 @@ fn an_error_keeps_its_kind_through_a_raise() {
     let value = eval(&mut interpreter, source);
     assert_eq!(written(&interpreter, value), "#t");
     let error = eval_error(&mut interpreter, "(define x 1) (car");
-    assert_eq!(error.kind(), ErrorKind::Read);
+    assert_eq!(
+        error.kind(),
+        ErrorKind::Read(ReadErrorKind::Unterminated(Construct::List))
+    );
     assert_eq!(error.backtrace(), [at(Some(13..13))]);
+}
+
+#[test]
+fn an_error_tells_its_kind_to_the_embedder() {
+    let mut interpreter = Interpreter::new();
+    let missing = TempFile::new("kind_missing");
+    for (source, kind) in [
+        (
+            "(car".to_owned(),
+            ErrorKind::Read(ReadErrorKind::Unterminated(Construct::List)),
+        ),
+        (
+            "(read (open-input-string \")\"))".to_owned(),
+            ErrorKind::Read(ReadErrorKind::UnexpectedClose),
+        ),
+        (
+            format!("(open-input-file {})", missing.literal()),
+            ErrorKind::File,
+        ),
+        ("(error \"x\" 1)".to_owned(), ErrorKind::Other),
+        ("(car 1)".to_owned(), ErrorKind::Other),
+    ] {
+        assert_eq!(
+            eval_error(&mut interpreter, &source).kind(),
+            kind,
+            "{source}"
+        );
+    }
 }
 
 #[test]

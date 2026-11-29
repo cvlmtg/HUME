@@ -10,7 +10,7 @@ use std::rc::Rc;
 
 use crate::heap::OutOfMemory;
 use crate::host::Capability;
-use crate::reader::ReadError;
+use crate::reader::{ReadError, ReadErrorKind};
 use crate::symbol::Symbol;
 use crate::value::Value;
 
@@ -38,14 +38,22 @@ const _: () = assert!(
     "a result keeps the size of its value"
 );
 
-/// What made an error, which an error object keeps so `read-error?` and
-/// `file-error?` can tell it.
+/// What made an [`Error`], which tells the errors apart without their
+/// message. An error object a handler receives for the error keeps its
+/// kind, which `read-error?` and `file-error?` test, and an error object
+/// no handler takes ends the run with it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ErrorKind {
+pub enum ErrorKind {
+    /// Every error that is neither of the others: a call of `error`, a
+    /// wrong argument, an unbound variable, a malformed form, an unknown
+    /// library, and so on.
     Other,
-    /// The reader reported it.
-    Read,
-    /// A file could not be opened or deleted.
+    /// Text that was read is malformed in the way the kind tells: source
+    /// being evaluated, a file `load`, `include` or a library import reads,
+    /// or the input of a call of `read`.
+    Read(ReadErrorKind),
+    /// A file could not be opened or deleted, or the include resolver
+    /// could not supply the file a `load` or an `include` names.
     File,
 }
 
@@ -138,7 +146,7 @@ impl Error {
         self
     }
 
-    pub(crate) fn kind(&self) -> ErrorKind {
+    pub fn kind(&self) -> ErrorKind {
         self.0.kind
     }
 
@@ -174,7 +182,7 @@ impl Error {
     /// `error` as the reader reports it, with no backtrace yet: the error of
     /// a read that a procedure raises.
     pub(crate) fn read_error(error: ReadError) -> Self {
-        Self::new(error.kind.to_string(), []).of_kind(ErrorKind::Read)
+        Self::new(error.kind.to_string(), []).of_kind(ErrorKind::Read(error.kind))
     }
 
     /// `error` read from the source named `source`, located at its offset.
@@ -320,15 +328,25 @@ impl Error {
     }
 
     /// The file `filename`, which an `include` names, could not be
-    /// supplied, for the `reason` the include resolver gave.
+    /// supplied, for the `reason` the include resolver gave. An `include`
+    /// reads its files "as if by repeated applications of read" (R7RS
+    /// §4.1.7), and `file-error?` holds for an object raised "by the
+    /// inability to open an input or output port on a file" (§6.11).
     pub(crate) fn include_failed(filename: Value, reason: Value) -> Self {
+        Self::new("cannot include", [filename, reason]).of_kind(ErrorKind::File)
+    }
+
+    /// The file `filename`, which an `include` names, is one the include is
+    /// already reading, as `reason` says. That file opens, so this is no
+    /// file error.
+    pub(crate) fn include_of_itself(filename: Value, reason: Value) -> Self {
         Self::new("cannot include", [filename, reason])
     }
 
     /// The file `filename`, which `load` was given, could not be supplied,
     /// for the `reason` the include resolver gave.
     pub(crate) fn load_failed(filename: Value, reason: Value) -> Self {
-        Self::new("cannot load", [filename, reason])
+        Self::new("cannot load", [filename, reason]).of_kind(ErrorKind::File)
     }
 
     /// `version` is passed to `scheme-report-environment` or

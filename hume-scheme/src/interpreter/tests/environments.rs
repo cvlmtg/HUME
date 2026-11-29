@@ -1,4 +1,5 @@
 use super::*;
+use crate::ErrorKind;
 use crate::library::LibraryNamePart;
 use crate::testing::{assert_raises, recursion_at_depth, serve_libraries, serve_loads};
 
@@ -681,6 +682,25 @@ fn load_evaluates_a_file_form_by_form() {
         irritants_written(&bare, &error),
         ["\"a.scm\"", "\"no include resolver\""]
     );
+}
+
+#[test]
+fn a_load_of_a_file_not_supplied_is_a_file_error_naming_the_file() {
+    let mut interpreter = Interpreter::new();
+    serve_loads(&mut interpreter, &[]);
+    let mut bare = Interpreter::new();
+    let source = "(guard (e (#t (list (file-error? e) (read-error? e) \
+                                   (error-object-message e) \
+                                   (car (error-object-irritants e))))) \
+                    (load \"no-such-file.scm\"))";
+    for interpreter in [&mut interpreter, &mut bare] {
+        assert_values(
+            interpreter,
+            &[(source, "(#t #f \"cannot load\" \"no-such-file.scm\")")],
+        );
+        let error = eval_error(interpreter, "(load \"no-such-file.scm\")");
+        assert_eq!(error.kind(), ErrorKind::File);
+    }
 }
 
 #[test]

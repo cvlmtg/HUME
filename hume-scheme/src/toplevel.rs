@@ -159,18 +159,18 @@ impl TopLevel {
         including: Option<&Reading>,
     ) -> Result<(String, String), Error> {
         let name = heap.string(filename).to_str().into_owned();
-        let found = self
+        let (resolved, text) = self
             .find_file(&name, including.map(|reading| &**reading.name()))
-            .and_then(|(resolved, text)| {
-                if including.is_some_and(|reading| reading.includes(&resolved)) {
-                    return Err("the file includes itself".to_owned());
-                }
-                Ok((resolved, text))
-            });
-        found.map_err(|reason| {
+            .map_err(|reason| {
+                let reason = Value::String(heap.alloc_string(reason));
+                Error::include_failed(Value::String(filename), reason)
+            })?;
+        if including.is_some_and(|reading| reading.includes(&resolved)) {
+            let reason = "the file includes itself".to_owned();
             let reason = Value::String(heap.alloc_string(reason));
-            Error::include_failed(Value::String(filename), reason)
-        })
+            return Err(Error::include_of_itself(Value::String(filename), reason));
+        }
+        Ok((resolved, text))
     }
 
     /// Binds `name` to `value` in the interaction environment, as the

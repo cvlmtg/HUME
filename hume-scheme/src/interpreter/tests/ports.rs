@@ -1,7 +1,7 @@
 use std::fs;
 
 use super::*;
-use crate::error::ErrorKind;
+use crate::ErrorKind;
 use crate::testing::{
     TempFile, assert_port_raises, assert_raises, halt_error, string_literal, string_text,
 };
