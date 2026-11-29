@@ -280,7 +280,7 @@ impl Builder {
         let pair = heap.alloc_pair(item, Value::EmptyList);
         self.0 = Some(match self.0 {
             Some((first, last)) => {
-                heap.set_cdr(last, Value::Pair(pair));
+                heap.init_cdr(last, Value::Pair(pair));
                 (first, pair)
             }
             None => (pair, pair),
@@ -291,7 +291,7 @@ impl Builder {
     pub(crate) fn finish(self, heap: &mut Heap, tail: Value) -> Value {
         match self.0 {
             Some((first, last)) => {
-                heap.set_cdr(last, tail);
+                heap.init_cdr(last, tail);
                 Value::Pair(first)
             }
             None => tail,
@@ -372,15 +372,13 @@ impl Path {
 }
 
 fn set_car(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
-    let pair = pair(arguments[0])?;
-    heap.check_writable(arguments[0])?;
+    let pair = heap.writable(pair(arguments[0])?)?;
     heap.set_car(pair, arguments[1]);
     Ok(Value::Unspecified)
 }
 
 fn set_cdr(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
-    let pair = pair(arguments[0])?;
-    heap.check_writable(arguments[0])?;
+    let pair = heap.writable(pair(arguments[0])?)?;
     heap.set_cdr(pair, arguments[1]);
     Ok(Value::Unspecified)
 }
@@ -473,8 +471,7 @@ fn list_ref(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result
 }
 
 fn list_set(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
-    let pair = element(heap, arguments[0], arguments[1])?;
-    heap.check_writable(Value::Pair(pair))?;
+    let pair = heap.writable(element(heap, arguments[0], arguments[1])?)?;
     heap.set_car(pair, arguments[2]);
     Ok(Value::Unspecified)
 }

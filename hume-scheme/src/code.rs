@@ -268,7 +268,8 @@ pub(crate) enum Direct {
     Op(InlineOp),
     /// A composition of `car` and `cdr` steps.
     Cxr(Path),
-    /// The function of a `NativeCode::Function` native.
+    /// A closure: an embedder's native, or a builtin that keeps what it
+    /// answers from.
     Registered(Rc<dyn NativeFn>),
 }
 

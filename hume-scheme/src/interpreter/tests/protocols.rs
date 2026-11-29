@@ -120,8 +120,9 @@ fn a_tail_apply_runs_in_its_callers_frame() {
     );
     let value = eval(&mut interpreter, &format!("(loop {MILLION})"));
     assert_eq!(written(&interpreter, value), "done");
-    // The top-level form's frame, and the one frame the loop runs in.
-    assert_eq!(interpreter.vm.frame_peak, 2);
+    // The text's frame, the top-level form's, and the one frame the loop
+    // runs in.
+    assert_eq!(interpreter.vm.frame_peak, 3);
 }
 
 #[test]
@@ -402,8 +403,8 @@ fn loops_pass_elements_on_the_stack() {
 
 #[test]
 fn two_argument_member_and_assoc_take_no_frame_and_allocate_nothing() {
-    assert_eq!(frame_peak("(member 'c '(a b c))").0, 1);
-    assert_eq!(frame_peak("(assoc 'b '((a 1) (b 2)))").0, 1);
+    assert_eq!(frame_peak("(member 'c '(a b c))").0, 2);
+    assert_eq!(frame_peak("(assoc 'b '((a 1) (b 2)))").0, 2);
     for call in ["(member 'c l)", "(assoc 'c al)"] {
         let mut interpreter = Interpreter::new();
         eval(
@@ -416,9 +417,9 @@ fn two_argument_member_and_assoc_take_no_frame_and_allocate_nothing() {
 
 #[test]
 fn vector_element_procedures_take_no_frame() {
-    assert_eq!(frame_peak("(vector-ref '#(1 2 3) 1)").0, 1);
-    assert_eq!(frame_peak("(vector-set! (vector 1 2 3) 1 'a)").0, 1);
-    assert_eq!(frame_peak("(vector-length '#(1 2 3))").0, 1);
+    assert_eq!(frame_peak("(vector-ref '#(1 2 3) 1)").0, 2);
+    assert_eq!(frame_peak("(vector-set! (vector 1 2 3) 1 'a)").0, 2);
+    assert_eq!(frame_peak("(vector-length '#(1 2 3))").0, 2);
     let mut interpreter = Interpreter::new();
     eval(&mut interpreter, "(define v (vector 1 2 3))");
     for call in [
@@ -432,12 +433,12 @@ fn vector_element_procedures_take_no_frame() {
 
 #[test]
 fn bytevector_element_procedures_take_no_frame() {
-    assert_eq!(frame_peak("(bytevector-u8-ref #u8(1 2 3) 1)").0, 1);
+    assert_eq!(frame_peak("(bytevector-u8-ref #u8(1 2 3) 1)").0, 2);
     assert_eq!(
         frame_peak("(bytevector-u8-set! (bytevector 1 2 3) 1 7)").0,
-        1
+        2
     );
-    assert_eq!(frame_peak("(bytevector-length #u8(1 2 3))").0, 1);
+    assert_eq!(frame_peak("(bytevector-length #u8(1 2 3))").0, 2);
     let mut interpreter = Interpreter::new();
     eval(&mut interpreter, "(define b (bytevector 1 2 3))");
     for call in [
@@ -453,7 +454,7 @@ fn bytevector_element_procedures_take_no_frame() {
 fn record_procedures_take_no_frame() {
     let pare = "(define-record-type <pare> (kons x y) pare? (x kar set-kar!) (y kdr))";
     for call in ["(kar (kons 1 2))", "(set-kar! (kons 1 2) 3)", "(pare? 5)"] {
-        assert_eq!(frame_peak(&format!("{pare} {call}")).0, 1, "{call}");
+        assert_eq!(frame_peak(&format!("{pare} {call}")).0, 2, "{call}");
     }
     let mut interpreter = Interpreter::new();
     eval(&mut interpreter, &format!("{pare} (define k (kons 1 2))"));

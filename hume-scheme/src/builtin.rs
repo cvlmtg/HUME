@@ -11,7 +11,10 @@ use crate::code::{
 };
 use crate::error::Error;
 use crate::globals::GlobalSlot;
-use crate::heap::{EnvironmentHandle, Heap, NativeCode, NativeHandle, OutOfMemory, concatenated};
+use crate::heap::{
+    Carried, EnvironmentHandle, Freezable, Heap, NativeCode, NativeHandle, OutOfMemory, Writable,
+    concatenated,
+};
 use crate::host::Host;
 use crate::lists::Path;
 use crate::ports::{Direction, Streams};
@@ -56,10 +59,19 @@ impl Builtin {
     pub(crate) fn alloc(&self, heap: &mut Heap, symbols: &mut SymbolTable) -> NativeHandle {
         let name = symbols.intern(self.name);
         let code = match self.body {
-            Body::Native(function) => NativeCode::Builtin { name, function },
-            Body::Inline(op) => NativeCode::Op { name, op },
-            Body::Cxr(path) => NativeCode::Cxr { name, path },
-            Body::Protocol(protocol) => NativeCode::Protocol { name, protocol },
+            Body::Native(function) => NativeCode::Function {
+                name,
+                function: Direct::Builtin(function),
+            },
+            Body::Inline(op) => NativeCode::Function {
+                name,
+                function: Direct::Op(op),
+            },
+            Body::Cxr(path) => NativeCode::Function {
+                name,
+                function: Direct::Cxr(path),
+            },
+            Body::Protocol(protocol) => NativeCode::Carried(Carried::Protocol { name, protocol }),
         };
         heap.alloc_native_slot(self.arity, code)
     }
@@ -181,13 +193,10 @@ pub(crate) fn index(value: Value) -> Result<usize, Error> {
 
 /// A string, vector or bytevector: an object whose elements the indices
 /// below its length name.
-pub(crate) trait Indexed: Copy {
+pub(crate) trait Indexed: Freezable {
     /// `value` as this kind of object, for an argument whose template names
     /// the kind.
     fn narrow(value: Value) -> Result<Self, Error>;
-
-    /// The object as a value.
-    fn value(self) -> Value;
 
     /// The number of elements.
     fn length(self, heap: &Heap) -> usize;
@@ -198,7 +207,7 @@ pub(crate) trait Indexed: Copy {
     /// Copies the elements `range` of `from` to those of `to` from `at`, as
     /// they were before the copy when the two are one object. Panics when
     /// either range runs past its object's end.
-    fn copy(heap: &mut Heap, to: Self, at: usize, from: Self, range: Range<usize>);
+    fn copy(heap: &mut Heap, to: Writable<Self>, at: usize, from: Self, range: Range<usize>);
 }
 
 /// A vector or a bytevector: an [`Indexed`] object that stores its elements
@@ -233,7 +242,7 @@ pub(crate) fn copy_into<S: Indexed>(
     if room < source.len() {
         return Err(out_of_range());
     }
-    heap.check_writable(arguments[0])?;
+    let to = heap.writable(to)?;
     S::copy(heap, to, at, from, source);
     Ok(Value::Unspecified)
 }

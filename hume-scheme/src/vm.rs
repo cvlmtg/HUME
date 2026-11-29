@@ -5,7 +5,8 @@
 //! environment, and leaves them so, so nothing from one run is a root of
 //! the next or reaches it.
 //!
-//! A run calls a procedure, and a top-level form runs as a call with no
+//! A run calls a procedure, or evaluates the source an embedder gives it in
+//! a text frame, where each top-level form runs as a call with no
 //! arguments of a closure of its code. A closure's frame starts above its
 //! operator, and its first registers are its arguments: the operator's slot
 //! is where its value goes when it returns. Its other registers follow
@@ -25,9 +26,10 @@
 //! or ends the frame.
 //!
 //! A control frame runs a call of a builtin that calls procedures back,
-//! such as `call-with-values`, laid out as a loop frame is. A round makes
-//! at most one call, ordinary or in place of the frame, so no call nests
-//! inside another on the Rust stack.
+//! such as `call-with-values`. Its slots are the call's arguments, then the
+//! Scheme values it keeps, and its activation keeps the rest of its state.
+//! A round makes at most one call, ordinary or in place of the frame, so no
+//! call nests inside another on the Rust stack.
 //!
 //! A call delivers its values in place of its operator and arguments. One
 //! value is the common case and nothing inspects where it goes. Any other
@@ -42,10 +44,11 @@
 //! frame raises `recursion limit exceeded` while the limit's count of
 //! frames is active.
 //!
-//! An evaluation frame runs an import declaration, the loading of a library,
-//! and the calls of `eval`, `environment` and `load`. Its rounds reach the
-//! interpreter's top-level state, which no other frame does, so finding and
-//! loading a library, and evaluating a datum, run on the VM's stacks.
+//! An evaluation frame runs the source an embedder evaluates, an import
+//! declaration, the loading of a library, and the calls of `eval`,
+//! `environment` and `load`. Its rounds reach the interpreter's top-level
+//! state, which no other frame does, so finding and loading a library, and
+//! evaluating a datum, run on the VM's stacks.
 //!
 //! A call of a parameter object completes without a frame. It delivers the
 //! value of the innermost binding of that parameter in the dynamic
@@ -113,19 +116,19 @@ use crate::code::{
     Protocol, Raise, Reg, Relation, Takes, TwoValued,
 };
 use crate::error::{Error, Halt, Location};
-use crate::heap::{ClosureHandle, Heap, HeapRef, NativeCode, NativeHandle, PromiseState, Variable};
+use crate::heap::{
+    Carried, ClosureHandle, Heap, HeapRef, NativeCode, NativeHandle, PromiseState, Variable,
+};
 use crate::symbol::SymbolTable;
 use crate::toplevel::TopLevel;
 use crate::value::{Procedure, Value, eqv};
 use crate::{lists, numbers, records};
-use control::{
-    CallWithValues, Capture, Control, Controlling, Forcing, Leaving, MakingParameter,
-    Parameterizing, PortCall, Porting, Winding,
-};
+use control::{Capture, Control, ControlCall, Controlling, PortCall};
 pub(crate) use dynamic::Continuation;
 use dynamic::DynamicEnv;
 use evaluation::EvaluationCall;
-use exception::{Handler, Handling, RaiseStage};
+pub(crate) use evaluation::Text;
+use exception::Handler;
 use protocol::Layout;
 use room::{Place, Start};
 use stacks::{Activation, Frame, Kind, Stacks, View};
@@ -178,8 +181,8 @@ enum NativeCall {
     Values(Delivering),
     /// A loop builtin, which runs in a loop frame.
     Loop(Loop),
-    /// A builtin that runs in a control frame, which starts as this.
-    Control(Control),
+    /// A builtin that runs in a control frame.
+    Control(ControlCall),
     /// `eval`, `environment` or `load`, which run in an evaluation frame.
     Evaluation(EvaluationCall),
 }
@@ -280,7 +283,7 @@ pub(crate) struct Vm {
     /// How many native calls ran.
     #[cfg(test)]
     pub(crate) native_calls: usize,
-    /// How many of those ran the closure of a `NativeCode::Function`.
+    /// How many of those ran a [`Direct::Registered`] closure.
     #[cfg(test)]
     pub(crate) registered_calls: usize,
     /// How many direct calls ran.
@@ -446,7 +449,7 @@ impl Vm {
             "a located error is returned only by an evaluation round, which keeps its locations"
         );
         let object = crate::control::error_object(heap, &error);
-        let raise = Control::Raise(Raise::NonContinuable, RaiseStage::Dispatch);
+        let raise = ControlCall::Raise(Raise::NonContinuable);
         let Ok(start) = self.admit_driver(Place::Above, raise) else {
             return self.fail(heap, object);
         };
@@ -465,8 +468,7 @@ impl Vm {
         if self.environment.winds.is_none() {
             return Err(self.failed(heap, object, self.stacks.frame_count()));
         }
-        let failing = Control::Failing(Leaving::Start);
-        let Ok(start) = self.admit_driver(Place::Above, failing) else {
+        let Ok(start) = self.admit_driver(Place::Above, ControlCall::Failing) else {
             unreachable!("the ceiling refuses no failing frame");
         };
         self.failing_frame(object, start);
@@ -1144,9 +1146,9 @@ impl Vm {
                 let start = self.admit(place)?;
                 self.loop_frame(heap, kind, argc, site, start)
             }
-            NativeCall::Control(control) => {
+            NativeCall::Control(call) => {
                 if let Place::InPlace = place
-                    && let Control::Continuation(_) = control
+                    && let ControlCall::Continuation = call
                     && let Some(escape) = self.escape_below()
                 {
                     // The continuation of this call is the continuation
@@ -1158,8 +1160,8 @@ impl Vm {
                     return self.call_native(heap, symbols, argc, Place::Above);
                 }
                 let site = site(self, heap);
-                let start = self.admit_control(place, control)?;
-                self.control_frame(heap, control, argc, site, start)
+                let start = self.admit_control(place, call)?;
+                self.control_frame(heap, call, argc, site, start)
             }
             NativeCall::Evaluation(call) => {
                 let site = site(self, heap);
@@ -1190,60 +1192,48 @@ impl Vm {
         if !slot.arity.accepts(argc) {
             return Err(Error::wrong_number_of_arguments(operator, argc));
         }
-        if let Some(direct) = slot.code.direct(argc) {
+        let carried = match &slot.code {
+            NativeCode::Function { function, .. } => {
+                let call = NativeCall::Function(Function::Direct(function.clone()));
+                return Ok(NativeResolution::Call(call, argc));
+            }
+            NativeCode::Carried(carried) => carried,
+        };
+        if let Some(direct) = carried.direct(argc) {
             let call = NativeCall::Function(Function::Direct(direct));
             return Ok(NativeResolution::Call(call, argc));
         }
-        let call = match &slot.code {
-            NativeCode::Builtin { .. }
-            | NativeCode::Op { .. }
-            | NativeCode::Cxr { .. }
-            | NativeCode::Function { .. } => {
-                unreachable!("a call of a function native runs without the VM")
-            }
-            NativeCode::Protocol { protocol, .. } => match *protocol {
+        let call = match carried {
+            Carried::Protocol { protocol, .. } => match *protocol {
                 Protocol::Apply => {
                     return Ok(NativeResolution::Spread(self.spread(heap, argc)?));
                 }
                 Protocol::Loop(kind) => NativeCall::Loop(kind),
                 Protocol::Values => NativeCall::Values(Delivering::Arguments),
                 Protocol::TwoValues(op) => NativeCall::Values(Delivering::Two(op)),
-                Protocol::CallWithValues => {
-                    NativeCall::Control(Control::CallWithValues(CallWithValues::Produce))
-                }
+                Protocol::CallWithValues => NativeCall::Control(ControlCall::CallWithValues),
                 Protocol::WithExceptionHandler => {
-                    NativeCall::Control(Control::Handler(Handler::Procedure, Handling::Call))
+                    NativeCall::Control(ControlCall::Handler(Handler::Procedure))
                 }
-                Protocol::Guard => {
-                    NativeCall::Control(Control::Handler(Handler::Guard, Handling::Call))
-                }
-                Protocol::Raise(raise) => {
-                    NativeCall::Control(Control::Raise(raise, RaiseStage::Dispatch))
-                }
+                Protocol::Guard => NativeCall::Control(ControlCall::Handler(Handler::Guard)),
+                Protocol::Raise(raise) => NativeCall::Control(ControlCall::Raise(raise)),
                 Protocol::CallWithCurrentContinuation => {
-                    NativeCall::Control(Control::Continuation(Capture::Call))
+                    NativeCall::Control(ControlCall::Continuation)
                 }
-                Protocol::DynamicWind => NativeCall::Control(Control::Wind(Winding::Before)),
+                Protocol::DynamicWind => NativeCall::Control(ControlCall::Wind),
                 Protocol::MakeParameter if argc == 1 => {
                     NativeCall::Values(Delivering::NewParameter)
                 }
-                Protocol::MakeParameter => {
-                    NativeCall::Control(Control::MakeParameter(MakingParameter::Call))
-                }
-                Protocol::Parameterize => NativeCall::Control(Control::Parameterize(
-                    Parameterizing::Convert,
-                    (argc - 1) / 2,
-                )),
+                Protocol::MakeParameter => NativeCall::Control(ControlCall::MakeParameter),
+                Protocol::Parameterize => NativeCall::Control(ControlCall::Parameterize),
                 Protocol::Eval => NativeCall::Evaluation(EvaluationCall::Eval),
                 Protocol::Environment => NativeCall::Evaluation(EvaluationCall::Environment),
                 Protocol::Load => NativeCall::Evaluation(EvaluationCall::Load),
-                Protocol::CallWithPort => {
-                    NativeCall::Control(Control::Port(PortCall::Given, Porting::Call))
-                }
+                Protocol::CallWithPort => NativeCall::Control(ControlCall::Port(PortCall::Given)),
                 Protocol::CallWithFile(direction) => {
-                    NativeCall::Control(Control::Port(PortCall::Opened(direction), Porting::Call))
+                    NativeCall::Control(ControlCall::Port(PortCall::Opened(direction)))
                 }
-                Protocol::Exit(exit) => NativeCall::Control(Control::Exit(exit, Leaving::Start)),
+                Protocol::Exit(exit) => NativeCall::Control(ControlCall::Exit(exit)),
                 Protocol::Force => {
                     let argument = self.stacks[self.operator_at(argc) + 1];
                     match argument {
@@ -1252,7 +1242,7 @@ impl Vm {
                                 NativeCall::Values(Delivering::Itself(value))
                             }
                             PromiseState::Delay(_) | PromiseState::DelayForce(_) => {
-                                NativeCall::Control(Control::Force(Forcing::Step))
+                                NativeCall::Control(ControlCall::Force)
                             }
                         },
                         other => NativeCall::Values(Delivering::Itself(other)),
@@ -1260,32 +1250,28 @@ impl Vm {
                 }
             },
             // A call that passes the port runs without the VM.
-            NativeCode::Defaulting {
-                parameter,
-                function,
-                ..
-            } => {
-                let port = self.read_parameter(heap, *parameter);
+            Carried::Defaulting(defaulting) => {
+                let port = self.read_parameter(heap, defaulting.parameter());
                 self.stacks.push(port);
                 argc += 1;
-                NativeCall::Function(Function::Direct(Direct::Builtin(*function)))
+                NativeCall::Function(Function::Direct(Direct::Builtin(defaulting.function())))
             }
-            NativeCode::Binding {
+            Carried::Binding {
                 parameter,
                 direction,
                 ..
             } => {
                 self.stacks.push(Value::Native(*parameter));
                 argc += 1;
-                NativeCall::Control(Control::Port(PortCall::Bound(*direction), Porting::Call))
+                NativeCall::Control(ControlCall::Port(PortCall::Bound(*direction)))
             }
-            NativeCode::Parameter { .. } => NativeCall::Values(Delivering::Parameter(native)),
-            NativeCode::Record { .. } => NativeCall::Function(Function::Record(native)),
-            NativeCode::Escape(continuation) => {
+            Carried::Parameter { .. } => NativeCall::Values(Delivering::Parameter(native)),
+            Carried::Record { .. } => NativeCall::Function(Function::Record(native)),
+            Carried::Escape(continuation) => {
                 if !self.live(*continuation) {
                     return Err(Error::inactive_continuation(operator));
                 }
-                NativeCall::Control(Control::Escape(Leaving::Start, argc))
+                NativeCall::Control(ControlCall::Escape)
             }
         };
         Ok(NativeResolution::Call(call, argc))

@@ -122,12 +122,24 @@ pub(crate) enum Imports {
     /// §5.7.
     Anywhere,
     /// One or more first, and none after another form: a program's rule,
-    /// R7RS §7.1.6. `imported` once one was read, `started` once another
-    /// form was.
-    Leading { imported: bool, started: bool },
+    /// R7RS §7.1.6, at the stage the program's forms have reached.
+    Leading(Stage),
     /// In none of its forms: a datum headed by `import` is a form like any
     /// other.
     Nowhere,
+}
+
+/// How far the forms of a program read so far reach past its import
+/// declarations.
+#[derive(Clone, Copy)]
+pub(crate) enum Stage {
+    /// No form is read yet, and the first must be an import declaration.
+    Expecting,
+    /// Every form read is an import declaration.
+    Importing,
+    /// A form that is no import declaration is read, and the forms after it
+    /// are commands and definitions.
+    Started,
 }
 
 impl Imports {
@@ -145,13 +157,15 @@ impl Imports {
     /// declaration is an error.
     pub(crate) fn finish(self, source: &Rc<str>) -> Result<(), Error> {
         match self {
-            Self::Leading {
-                imported: false, ..
-            } => Err(Error::program_has_no_import_declaration(Location {
-                source: Rc::clone(source),
-                span: None,
-            })),
-            Self::Leading { .. } | Self::Anywhere | Self::Nowhere => Ok(()),
+            Self::Leading(Stage::Expecting) => {
+                Err(Error::program_has_no_import_declaration(Location {
+                    source: Rc::clone(source),
+                    span: None,
+                }))
+            }
+            Self::Leading(Stage::Importing | Stage::Started) | Self::Anywhere | Self::Nowhere => {
+                Ok(())
+            }
         }
     }
 }
@@ -183,8 +197,8 @@ pub(crate) fn top_level_form(
     imports: &mut Imports,
 ) -> Result<TopLevelForm, Error> {
     let may_import = match imports {
-        Imports::Nowhere | Imports::Leading { started: true, .. } => false,
-        Imports::Anywhere | Imports::Leading { started: false, .. } => true,
+        Imports::Nowhere | Imports::Leading(Stage::Started) => false,
+        Imports::Anywhere | Imports::Leading(Stage::Expecting | Stage::Importing) => true,
     };
     let declares = may_import
         && heap
@@ -196,13 +210,15 @@ pub(crate) fn top_level_form(
             .map_err(|error| error.traced(vec![origin.location(top, datum, datum)]))?,
         false => None,
     };
-    if let Imports::Leading { imported, started } = imports {
-        if declaration.is_none() && !*imported {
-            let at = origin.location(top, datum, datum);
-            return Err(Error::program_has_no_import_declaration(at));
-        }
-        *imported |= declaration.is_some();
-        *started |= declaration.is_none();
+    if let Imports::Leading(stage) = imports {
+        *stage = match (*stage, &declaration) {
+            (_, Some(_)) => Stage::Importing,
+            (Stage::Expecting, None) => {
+                let at = origin.location(top, datum, datum);
+                return Err(Error::program_has_no_import_declaration(at));
+            }
+            (Stage::Importing | Stage::Started, None) => Stage::Started,
+        };
     }
     match declaration {
         Some(sets) => Ok(TopLevelForm::Import(sets)),

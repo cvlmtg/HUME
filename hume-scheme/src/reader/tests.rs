@@ -952,7 +952,7 @@ fn label_resolution_writes_once_per_forward_reference() {
     }
     source.push(')');
     let (heap, _, reader, list) = read_value(&source);
-    assert_eq!(reader.label_accesses, references.len());
+    assert_eq!(reader.state.label_accesses, references.len());
 
     let mut found = Vec::new();
     let mut rest = list;

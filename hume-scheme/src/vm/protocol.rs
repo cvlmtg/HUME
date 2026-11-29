@@ -203,13 +203,12 @@ impl Vm {
                 Loop::Indexed(Sequence::String, IndexedLoop::Map) => {
                     let c = character(value)?;
                     let result = self.result_string(&layout);
-                    heap.string_push(result, c);
+                    heap.init_string_push(result, c);
                 }
                 Loop::Indexed(Sequence::Vector, IndexedLoop::Map) => {
                     let [round] = self.values(layout.kept());
                     let result = self.result_vector(&layout);
-                    heap.vector_set(result, round.as_count() - 1, value)
-                        .expect("a vector-map round writes within its result vector");
+                    heap.init_vector_set(result, round.as_count() - 1, value);
                 }
             }
         }

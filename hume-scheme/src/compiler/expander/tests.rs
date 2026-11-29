@@ -553,7 +553,7 @@ fn expansion_built_nodes_take_the_use_span() {
 
     // The call of the procedure the named `let` rewrites to is the one that
     // fails: its body names it as a value, so it is no loop.
-    interpreter.set_recursion_limit(1);
+    interpreter.set_recursion_limit(2);
     let source = "(add1 (let loop ((x 1)) loop x))";
     let error = eval_error(&mut interpreter, source);
     assert_eq!(error.message(), "recursion limit exceeded");

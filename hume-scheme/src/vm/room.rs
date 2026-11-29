@@ -3,8 +3,8 @@
 //! it opens no file and allocates nothing for its frame. Starting a frame
 //! the ceiling admitted cannot fail.
 
-use super::control::{Control, Controlling};
-use super::stacks::{Activation, Protocol};
+use super::control::ControlCall;
+use super::stacks::Activation;
 use super::{NoRoom, OVERFLOW_HEADROOM, Vm};
 use crate::error::Error;
 
@@ -37,7 +37,7 @@ impl Vm {
         Ok(Start { place, lift: None })
     }
 
-    /// Admits a driver frame of `control`, a frame that calls a handler or
+    /// Admits a driver frame of `call`, a frame that calls a handler or
     /// an after thunk above frames it does not remove first, where `place`
     /// says. It needs its own frame and the frame of the call it makes
     /// next. When those would pass the limit and no driver has lifted the
@@ -46,7 +46,7 @@ impl Vm {
     /// an escape there calls its afters. Refuses a driver that would pass
     /// the ceiling, except a failing frame or an exit frame, which start
     /// all the same since the run must end.
-    pub(super) fn admit_driver(&self, place: Place, control: Control) -> Result<Start, NoRoom> {
+    pub(super) fn admit_driver(&self, place: Place, call: ControlCall) -> Result<Start, NoRoom> {
         let index = self.index_at(place);
         let needed = index + 2;
         if self.lifted.is_none() && needed > self.limit {
@@ -59,35 +59,28 @@ impl Vm {
                 lift: Some(index),
             });
         }
-        if needed > self.ceiling() && !matches!(control, Control::Failing(_) | Control::Exit(..)) {
+        if needed > self.ceiling() && !matches!(call, ControlCall::Failing | ControlCall::Exit(_)) {
             return Err(NoRoom);
         }
         Ok(Start { place, lift: None })
     }
 
-    /// Admits a control frame of `control` where `place` says, as a driver
+    /// Admits a control frame of `call` where `place` says, as a driver
     /// when it is one, raising `recursion limit exceeded` when the ceiling
     /// refuses it.
-    pub(super) fn admit_control(&self, place: Place, control: Control) -> Result<Start, Error> {
-        if control.drives() {
+    pub(super) fn admit_control(&self, place: Place, call: ControlCall) -> Result<Start, Error> {
+        if call.drives() {
             return self
-                .admit_driver(place, control)
+                .admit_driver(place, call)
                 .map_err(|NoRoom| Error::recursion_limit_exceeded(self.limit));
         }
         self.admit(place)
     }
 
     /// Starts the frame of `activation` whose slot 0 is at `base` as
-    /// `start` admitted it. A driver that leaves winds becomes the
-    /// innermost in `leaving`.
+    /// `start` admitted it.
     #[inline(always)]
     pub(super) fn start(&mut self, base: usize, activation: Activation, start: Start) {
-        let index = self.index_at(start.place);
-        let leaves = matches!(
-            &activation,
-            Activation::Protocol(Protocol::Control(Controlling { control, .. }))
-                if control.leaves()
-        );
         if let Some(driver) = start.lift {
             self.lifted = Some(driver);
         }
@@ -99,9 +92,11 @@ impl Vm {
             Place::Above => self.start_frame(base, activation),
             Place::InPlace => self.stacks.replace_top(base, activation),
         }
-        if leaves {
-            self.join_leaving(self.leaving_state_at(index));
-        }
+    }
+
+    /// The index the frame that `start` admitted takes when it starts.
+    pub(super) fn index_of(&self, start: &Start) -> usize {
+        self.index_at(start.place)
     }
 
     /// The index a frame that starts where `place` says takes.

@@ -248,10 +248,10 @@ fn a_handler_runs_at_the_recursion_limit() {
 
 /// The source of a recursion that evaluates `at_bottom` with `depth`
 /// frames of its own active, under the thunk of a `with-exception-handler`
-/// at the top level. The top-level form, the handler frame and the thunk's
-/// frame, which the named `let`'s first call takes, are 3 frames, and each
-/// level below the first is one more, so `at_bottom` runs with `depth + 3`
-/// frames active.
+/// at the top level. The text's frame, the top-level form's, the handler
+/// frame and the thunk's frame, which the named `let`'s first call takes,
+/// are 4 frames, and each level below the first is one more, so
+/// `at_bottom` runs with `depth + 4` frames active.
 fn at_depth(depth: usize, at_bottom: &str) -> String {
     recursion_at_depth(0, depth, at_bottom)
 }
@@ -262,7 +262,7 @@ fn a_raise_in_the_last_frames_reaches_its_handler() {
     let mut interpreter = Interpreter::new();
     interpreter.set_recursion_limit(LIMIT);
     for active in [LIMIT, LIMIT - 1] {
-        let depth = active - 3;
+        let depth = active - 4;
         caught(&mut interpreter, &at_depth(depth, "(car 1)"));
         assert_eq!(
             caught_parts(&mut interpreter),
@@ -275,7 +275,7 @@ fn a_raise_in_the_last_frames_reaches_its_handler() {
         }
     }
 
-    let depth = LIMIT - 1 - 3;
+    let depth = LIMIT - 1 - 4;
     let returned = format!(
         "(with-exception-handler (lambda (e) 0) (lambda () {}))",
         at_depth(depth, "(+ 0 (raise-continuable 'x))")
@@ -625,14 +625,14 @@ fn guard_catches_errors_from_rust() {
         "(define (f n) (guard (e (#t n)) (f (+ n 1)))) \
          (define (h n) (guard (e (#t (let g () (+ 1 (g))))) (h (+ n 1))))",
     );
-    // Guard n is frame n + 1, so the guard at frame 49 is refused the call
+    // Guard n is frame n + 2, so the guard at frame 49 is refused the call
     // of its own body, and its match leaves `LIMIT` frames active.
     assert_values(
         &mut interpreter,
         &[
             (
                 "(list (f 0) (guard (e (#t 'again)) (let g () (+ 1 (g)))))",
-                "(48 again)",
+                "(47 again)",
             ),
             ("(guard (e (#t 'outer)) (h 0))", "outer"),
         ],
@@ -643,7 +643,7 @@ fn guard_catches_errors_from_rust() {
     for active in [SMALL_LIMIT, SMALL_LIMIT - 1] {
         let source = format!(
             "(guard (e (#t (error-object-message e))) {})",
-            at_depth(active - 3, "(car 1)")
+            at_depth(active - 4, "(car 1)")
         );
         assert_values(&mut interpreter, &[(&source, "\"not a pair\"")]);
     }

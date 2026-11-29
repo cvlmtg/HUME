@@ -16,7 +16,7 @@ use crate::case::{fold_case, fold_chars};
 use crate::chars::character;
 use crate::code::{Arity, Relation};
 use crate::error::Error;
-use crate::heap::{Heap, OutOfMemory, StringHandle, StringText, Text};
+use crate::heap::{Heap, OutOfMemory, StringHandle, StringText, Text, Writable};
 use crate::lists;
 use crate::symbol::SymbolTable;
 use crate::value::Value;
@@ -34,10 +34,6 @@ impl Indexed for StringHandle {
         string(value)
     }
 
-    fn value(self) -> Value {
-        Value::String(self)
-    }
-
     fn length(self, heap: &Heap) -> usize {
         heap.string(self).char_count()
     }
@@ -47,7 +43,7 @@ impl Indexed for StringHandle {
         (k < text.char_count()).then(|| Value::Char(text.char_at(k)))
     }
 
-    fn copy(heap: &mut Heap, to: Self, at: usize, from: Self, range: Range<usize>) {
+    fn copy(heap: &mut Heap, to: Writable<Self>, at: usize, from: Self, range: Range<usize>) {
         heap.string_copy(to, at, from, range);
     }
 }
@@ -155,7 +151,7 @@ fn string_set(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Resu
     let handle = string(arguments[0])?;
     let k = element_index(heap, handle, arguments[1])?;
     let c = character(arguments[2])?;
-    heap.check_writable(arguments[0])?;
+    let handle = heap.writable(handle)?;
     heap.string_write(handle, k, iter::once(c));
     Ok(Value::Unspecified)
 }
@@ -164,7 +160,7 @@ fn fill(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Val
     let handle = string(arguments[0])?;
     let fill = character(arguments[1])?;
     let range = index_range(heap, handle, &arguments[2..])?;
-    heap.check_writable(arguments[0])?;
+    let handle = heap.writable(handle)?;
     heap.string_write(handle, range.start, iter::repeat_n(fill, range.len()));
     Ok(Value::Unspecified)
 }

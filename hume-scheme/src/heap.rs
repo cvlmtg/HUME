@@ -45,21 +45,26 @@
 //! environment or such a unit names it; the collector frees every other
 //! location, and [`Locations::mint`] takes its slot again.
 //!
-//! [`Heap::set_car`], [`Heap::set_cdr`], [`Heap::vector_set`],
+//! [`Heap::init_car`], [`Heap::init_cdr`], [`Heap::init_vector_set`],
 //! [`Heap::vector_fill`], [`Heap::vector_copy`], [`Heap::bytevector_set`],
 //! [`Heap::bytevector_write`], [`Heap::bytevector_copy`],
 //! [`Heap::record_set`], [`Heap::set_box`], [`Heap::string_write`],
-//! [`Heap::string_copy`], [`Heap::string_push`], [`Heap::set_promise_state`],
-//! [`Heap::promise_update`], [`Heap::environment_mut`], [`Heap::port_mut`]
-//! and [`Heap::flush_ports`] are
-//! the only writes to a live object's contents, so a write barrier has one
-//! site per kind of write.
+//! [`Heap::string_copy`], [`Heap::init_string_push`],
+//! [`Heap::set_promise_state`], [`Heap::promise_update`],
+//! [`Heap::environment_mut`], [`Heap::port_mut`] and [`Heap::flush_ports`]
+//! are the only writes to a live object's contents, so a write barrier has
+//! one site per kind of write.
 //! [`Heap::string_shrink`] changes only a string's spare capacity.
-//! None of them checks the immutable flag every slot carries, which
-//! [`Heap::freeze`] sets; [`Heap::check_writable`] does. A handle's number
-//! never leaves this module: public handles compare for identity and cannot
-//! be hashed, ordered or printed. Inside the crate, [`HeapRef`] is an
-//! object's hashable identity.
+//!
+//! A write to a pair, vector, string or bytevector on behalf of a program
+//! takes a [`Writable`] handle, which only [`Heap::writable`] makes, once it
+//! finds clear the immutable flag [`Heap::freeze`] sets on a literal
+//! constant. An `init_` write takes a bare handle, for an object the runtime
+//! is building and no program holds yet.
+//!
+//! A handle's number never leaves this module: public handles compare for
+//! identity and cannot be hashed, ordered or printed. Inside the crate,
+//! [`HeapRef`] is an object's hashable identity.
 //!
 //! A free slot holds no object, so it owns nothing. Every slot holds a
 //! generation, which allocating into the slot advances. A handle carries the
@@ -83,7 +88,6 @@ use crate::code::{Arity, CodeRef, Direct, InlineOp, Protocol, Unit};
 use crate::compiler::Environment;
 use crate::error::{Error, ErrorKind};
 use crate::globals::{GlobalSlot, Locations};
-use crate::lists::Path;
 use crate::owner::Owner;
 use crate::ports::{Direction, Port};
 use crate::symbol::{Symbol, SymbolTable};
@@ -186,9 +190,44 @@ pub(crate) struct PromiseStateHandle(SlotRef);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct BoxHandle(SlotRef);
 
-/// A vector index at or past the vector's length.
+/// The handle of a pair, vector, string or bytevector: a kind of object
+/// [`Heap::freeze`] can make a literal constant, which [`Heap::writable`]
+/// checks for. The crate does not export it, so no other crate implements
+/// it.
+pub trait Freezable: Copy {
+    /// The object as a value.
+    fn value(self) -> Value;
+}
+
+impl Freezable for PairHandle {
+    fn value(self) -> Value {
+        Value::Pair(self)
+    }
+}
+
+impl Freezable for VectorHandle {
+    fn value(self) -> Value {
+        Value::Vector(self)
+    }
+}
+
+impl Freezable for StringHandle {
+    fn value(self) -> Value {
+        Value::String(self)
+    }
+}
+
+impl Freezable for BytevectorHandle {
+    fn value(self) -> Value {
+        Value::Bytevector(self)
+    }
+}
+
+/// A handle whose object [`Heap::writable`] found to be no literal
+/// constant, and the only one a write on behalf of a program takes, so no
+/// such write skips that check.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct IndexOutOfRange;
+pub struct Writable<H>(H);
 
 /// Storage the heap was asked to reserve and cannot have.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -288,15 +327,8 @@ impl NativeSlot {
     /// parameter object lack.
     pub(crate) fn name(&self) -> Option<Symbol> {
         match &self.code {
-            NativeCode::Builtin { name, .. }
-            | NativeCode::Op { name, .. }
-            | NativeCode::Cxr { name, .. }
-            | NativeCode::Function { name, .. }
-            | NativeCode::Protocol { name, .. }
-            | NativeCode::Record { name, .. }
-            | NativeCode::Defaulting { name, .. }
-            | NativeCode::Binding { name, .. } => Some(*name),
-            NativeCode::Parameter { .. } | NativeCode::Escape(_) => None,
+            NativeCode::Function { name, .. } => Some(*name),
+            NativeCode::Carried(carried) => carried.name(),
         }
     }
 }
@@ -304,19 +336,27 @@ impl NativeSlot {
 /// What a call of a native procedure runs, with the procedure's name where
 /// it has one.
 pub(crate) enum NativeCode {
-    /// A builtin written as a native function.
-    Builtin { name: Symbol, function: BuiltinFn },
-    /// The builtin of `op`, which [`InlineOp::call`] runs. A call of it with
-    /// the op's operand count compiles to the op.
-    Op { name: Symbol, op: InlineOp },
-    /// A builtin composition of `car` and `cdr` steps.
-    Cxr { name: Symbol, path: Path },
-    /// A closure: an embedder's native, or a builtin that keeps what it
-    /// answers from.
-    Function {
-        name: Symbol,
-        function: Rc<dyn NativeFn>,
-    },
+    /// A function every call runs without the VM. A call of a
+    /// [`Direct::Op`] with the op's operand count compiles to the op.
+    Function { name: Symbol, function: Direct },
+    /// A native whose calls the VM carries out, all of them or those of
+    /// some argument counts.
+    Carried(Carried),
+}
+
+impl NativeCode {
+    /// What a call of the native with `argc` arguments runs without the VM,
+    /// or `None` when the VM carries the call out.
+    pub(crate) fn direct(&self, argc: usize) -> Option<Direct> {
+        match self {
+            Self::Function { function, .. } => Some(function.clone()),
+            Self::Carried(carried) => carried.direct(argc),
+        }
+    }
+}
+
+/// A native the VM carries out calls of.
+pub(crate) enum Carried {
     /// The protocol the VM carries out in place of a function.
     Protocol { name: Symbol, protocol: Protocol },
     /// A procedure of a record type, whose type the collector traces.
@@ -324,15 +364,8 @@ pub(crate) enum NativeCode {
         name: Symbol,
         procedure: RecordProcedure,
     },
-    /// A builtin that takes a port as its argument `at`. A call that passes
-    /// `at` arguments is completed, where the VM resolves it, with the value
-    /// of the parameter object `parameter` as argument `at`.
-    Defaulting {
-        name: Symbol,
-        parameter: NativeHandle,
-        function: BuiltinFn,
-        at: usize,
-    },
+    /// A builtin whose port argument a call may leave out.
+    Defaulting(Defaulting),
     /// A builtin that opens the file its first argument names and calls its
     /// second argument with the parameter object `parameter` bound to the
     /// port of that file, an input port or an output port by `direction`.
@@ -353,31 +386,60 @@ pub(crate) enum NativeCode {
     Escape(Continuation),
 }
 
-impl NativeCode {
-    /// What a call of the native with `argc` arguments runs without the VM,
-    /// or `None` when the VM carries the call out: a protocol, a port
-    /// argument the call leaves out, a record procedure, a parameter object
-    /// or an escape procedure.
+impl Carried {
+    fn name(&self) -> Option<Symbol> {
+        match self {
+            Self::Protocol { name, .. }
+            | Self::Record { name, .. }
+            | Self::Defaulting(Defaulting { name, .. })
+            | Self::Binding { name, .. } => Some(*name),
+            Self::Parameter { .. } | Self::Escape(_) => None,
+        }
+    }
+
+    /// What a call with `argc` arguments runs without the VM, where one
+    /// does: a loop that calls nothing back, or a port procedure given its
+    /// port.
     pub(crate) fn direct(&self, argc: usize) -> Option<Direct> {
         match self {
-            Self::Builtin { function, .. } => Some(Direct::Builtin(*function)),
-            Self::Op { op, .. } => Some(Direct::Op(*op)),
-            Self::Cxr { path, .. } => Some(Direct::Cxr(*path)),
-            Self::Function { function, .. } => Some(Direct::Registered(Rc::clone(function))),
             Self::Protocol {
                 protocol: Protocol::Loop(kind),
                 ..
             } => kind.native(argc).map(Direct::Builtin),
-            Self::Defaulting { function, at, .. } if argc != *at => {
-                Some(Direct::Builtin(*function))
+            Self::Defaulting(defaulting) if argc != defaulting.at => {
+                Some(Direct::Builtin(defaulting.function))
             }
             Self::Protocol { .. }
             | Self::Record { .. }
-            | Self::Defaulting { .. }
+            | Self::Defaulting(_)
             | Self::Binding { .. }
             | Self::Parameter { .. }
             | Self::Escape(_) => None,
         }
+    }
+}
+
+/// A builtin that takes a port as its argument `at`. A call that passes
+/// `at` arguments is completed, where the VM resolves it, with the value of
+/// the parameter object `parameter` as argument `at`. Only
+/// [`Heap::alloc_defaulting`] makes one, together with the arity of its
+/// native, which accepts `at` arguments and the port after them.
+pub(crate) struct Defaulting {
+    name: Symbol,
+    parameter: NativeHandle,
+    function: BuiltinFn,
+    at: usize,
+}
+
+impl Defaulting {
+    /// The parameter object whose value a call that leaves the port out
+    /// passes.
+    pub(crate) fn parameter(&self) -> NativeHandle {
+        self.parameter
+    }
+
+    pub(crate) fn function(&self) -> BuiltinFn {
+        self.function
     }
 }
 
@@ -645,24 +707,23 @@ impl Object for Box<[u8]> {
 impl Object for NativeSlot {
     fn payload_bytes(&self) -> usize {
         match &self.code {
-            NativeCode::Record {
+            NativeCode::Carried(Carried::Record {
                 procedure:
                     RecordProcedure {
                         op: RecordOp::Construct { arguments, .. },
                         ..
                     },
                 ..
-            } => arguments.len() * mem::size_of::<usize>(),
-            NativeCode::Builtin { .. }
-            | NativeCode::Op { .. }
-            | NativeCode::Cxr { .. }
-            | NativeCode::Function { .. }
-            | NativeCode::Protocol { .. }
-            | NativeCode::Record { .. }
-            | NativeCode::Defaulting { .. }
-            | NativeCode::Binding { .. }
-            | NativeCode::Parameter { .. }
-            | NativeCode::Escape(_) => 0,
+            }) => arguments.len() * mem::size_of::<usize>(),
+            NativeCode::Function { .. }
+            | NativeCode::Carried(
+                Carried::Protocol { .. }
+                | Carried::Record { .. }
+                | Carried::Defaulting(_)
+                | Carried::Binding { .. }
+                | Carried::Parameter { .. }
+                | Carried::Escape(_),
+            ) => 0,
         }
     }
 }
@@ -1200,14 +1261,23 @@ impl Heap {
         self.pairs.get(pair.0).cdr
     }
 
-    /// Replaces the car of `pair`, whether or not it is immutable.
-    pub fn set_car(&mut self, pair: PairHandle, value: Value) {
+    pub fn set_car(&mut self, Writable(pair): Writable<PairHandle>, value: Value) {
+        self.init_car(pair, value);
+    }
+
+    pub fn set_cdr(&mut self, Writable(pair): Writable<PairHandle>, value: Value) {
+        self.init_cdr(pair, value);
+    }
+
+    /// Replaces the car of `pair`, a pair the runtime is building and no
+    /// program holds yet, without the check of [`Heap::writable`].
+    pub(crate) fn init_car(&mut self, pair: PairHandle, value: Value) {
         self.pairs
             .change(pair.0, &mut self.live_bytes, |pair| pair.car = value);
     }
 
-    /// Replaces the cdr of `pair`, whether or not it is immutable.
-    pub fn set_cdr(&mut self, pair: PairHandle, value: Value) {
+    /// As [`Heap::init_car`], for the cdr.
+    pub(crate) fn init_cdr(&mut self, pair: PairHandle, value: Value) {
         self.pairs
             .change(pair.0, &mut self.live_bytes, |pair| pair.cdr = value);
     }
@@ -1233,13 +1303,14 @@ impl Heap {
         }
     }
 
-    /// Raises `immutable object` when `value` is a literal constant. A native
-    /// that writes an object on behalf of a program checks it here first.
-    pub(crate) fn check_writable(&self, value: Value) -> Result<(), Error> {
-        match HeapRef::of(value) {
-            Some(object) if self.is_immutable(object) => Err(Error::immutable_object(value)),
-            _ => Ok(()),
+    /// `handle`, to write through on behalf of a program, or `immutable
+    /// object` when its object is a literal constant.
+    pub fn writable<H: Freezable>(&self, handle: H) -> Result<Writable<H>, Error> {
+        let value = handle.value();
+        if HeapRef::of(value).is_some_and(|object| self.is_immutable(object)) {
+            return Err(Error::immutable_object(value));
         }
+        Ok(Writable(handle))
     }
 
     /// Marks every pair, vector, string and bytevector `value` reaches
@@ -1298,37 +1369,45 @@ impl Heap {
         self.vectors.get(vector.0)
     }
 
-    /// Replaces element `index`, or returns `IndexOutOfRange` and changes
-    /// nothing when `index` is past the end.
+    /// Replaces element `index`. Panics when `index` is past the end.
     pub fn vector_set(
         &mut self,
-        vector: VectorHandle,
+        Writable(vector): Writable<VectorHandle>,
         index: usize,
         value: Value,
-    ) -> Result<(), IndexOutOfRange> {
-        self.vectors
-            .change(vector.0, &mut self.live_bytes, |elements| {
-                *elements.get_mut(index).ok_or(IndexOutOfRange)? = value;
-                Ok(())
-            })
+    ) {
+        self.init_vector_set(vector, index, value);
     }
 
-    /// Stores `value` in the elements of `range` of the vector, whether or
-    /// not it is immutable. Panics when `range` runs past the vector's end.
-    pub(crate) fn vector_fill(&mut self, vector: VectorHandle, range: Range<usize>, value: Value) {
+    /// As [`Heap::vector_set`], on a vector the runtime is building and no
+    /// program holds yet, without the check of [`Heap::writable`].
+    pub(crate) fn init_vector_set(&mut self, vector: VectorHandle, index: usize, value: Value) {
+        self.vectors
+            .change(vector.0, &mut self.live_bytes, |elements| {
+                elements[index] = value;
+            });
+    }
+
+    /// Stores `value` in the elements of `range` of the vector. Panics when
+    /// `range` runs past the vector's end.
+    pub(crate) fn vector_fill(
+        &mut self,
+        Writable(vector): Writable<VectorHandle>,
+        range: Range<usize>,
+        value: Value,
+    ) {
         self.vectors
             .change(vector.0, &mut self.live_bytes, |elements| {
                 elements[range].fill(value);
             });
     }
 
-    /// Copies the elements of `range` of `from` into `to` from `at`, whether
-    /// or not `to` is immutable. When the two are one vector the source is
-    /// copied as it was before the copy. Panics when either range runs past
-    /// its vector's end.
+    /// Copies the elements of `range` of `from` into `to` from `at`. When the
+    /// two are one vector the source is copied as it was before the copy.
+    /// Panics when either range runs past its vector's end.
     pub(crate) fn vector_copy(
         &mut self,
-        to: VectorHandle,
+        Writable(to): Writable<VectorHandle>,
         at: usize,
         from: VectorHandle,
         range: Range<usize>,
@@ -1353,12 +1432,11 @@ impl Heap {
     }
 
     /// Replaces the characters of the string from `at` with those of
-    /// `with`, whether or not the string is immutable, widening it first
-    /// when `with` holds a character wider than it. Panics when `with` runs
-    /// past the string's end.
+    /// `with`, widening it first when `with` holds a character wider than
+    /// it. Panics when `with` runs past the string's end.
     pub(crate) fn string_write(
         &mut self,
-        string: StringHandle,
+        Writable(string): Writable<StringHandle>,
         at: usize,
         with: impl ExactSizeIterator<Item = char> + Clone,
     ) {
@@ -1372,13 +1450,12 @@ impl Heap {
     }
 
     /// Copies the characters of `range` of `from` into `to` from `at`,
-    /// whether or not `to` is immutable, widening `to` first when they hold
-    /// a character wider than it. When the two are one string the source is
-    /// copied as it was before the copy. Panics when either range runs past
-    /// its string's end.
+    /// widening `to` first when they hold a character wider than it. When
+    /// the two are one string the source is copied as it was before the
+    /// copy. Panics when either range runs past its string's end.
     pub(crate) fn string_copy(
         &mut self,
-        to: StringHandle,
+        Writable(to): Writable<StringHandle>,
         at: usize,
         from: StringHandle,
         range: Range<usize>,
@@ -1400,8 +1477,9 @@ impl Heap {
         );
     }
 
-    /// Appends `c` to the string, widening it first when `c` is wider.
-    pub(crate) fn string_push(&mut self, string: StringHandle, c: char) {
+    /// Appends `c` to the string, a string the runtime is building and no
+    /// program holds yet, widening it first when `c` is wider.
+    pub(crate) fn init_string_push(&mut self, string: StringHandle, c: char) {
         self.strings.change(string.0, &mut self.live_bytes, |text| {
             #[cfg(test)]
             let before = text.shape();
@@ -1434,20 +1512,25 @@ impl Heap {
         self.bytevectors.get(bytevector.0)
     }
 
-    /// Replaces byte `index` of the bytevector, whether or not it is
-    /// immutable. Panics when `index` is past the end.
-    pub(crate) fn bytevector_set(&mut self, bytevector: BytevectorHandle, index: usize, byte: u8) {
+    /// Replaces byte `index` of the bytevector. Panics when `index` is past
+    /// the end.
+    pub(crate) fn bytevector_set(
+        &mut self,
+        Writable(bytevector): Writable<BytevectorHandle>,
+        index: usize,
+        byte: u8,
+    ) {
         self.bytevectors
             .change(bytevector.0, &mut self.live_bytes, |bytes| {
                 bytes[index] = byte;
             });
     }
 
-    /// Replaces the bytes of the bytevector from `at` with `with`, whether or
-    /// not it is immutable. Panics when `with` runs past the end.
+    /// Replaces the bytes of the bytevector from `at` with `with`. Panics
+    /// when `with` runs past the end.
     pub(crate) fn bytevector_write(
         &mut self,
-        bytevector: BytevectorHandle,
+        Writable(bytevector): Writable<BytevectorHandle>,
         at: usize,
         with: &[u8],
     ) {
@@ -1457,13 +1540,12 @@ impl Heap {
             });
     }
 
-    /// Copies the bytes of `range` of `from` into `to` from `at`, whether or
-    /// not `to` is immutable. When the two are one bytevector the source is
-    /// copied as it was before the copy. Panics when either range runs past
-    /// its bytevector's end.
+    /// Copies the bytes of `range` of `from` into `to` from `at`. When the
+    /// two are one bytevector the source is copied as it was before the
+    /// copy. Panics when either range runs past its bytevector's end.
     pub(crate) fn bytevector_copy(
         &mut self,
-        to: BytevectorHandle,
+        Writable(to): Writable<BytevectorHandle>,
         at: usize,
         from: BytevectorHandle,
         range: Range<usize>,
@@ -1491,8 +1573,33 @@ impl Heap {
         arity: Arity,
         function: impl NativeFn,
     ) -> NativeHandle {
-        let function = Rc::new(function);
+        let function = Direct::Registered(Rc::new(function));
         self.alloc_native_slot(arity, NativeCode::Function { name, function })
+    }
+
+    /// Allocates a builtin called `name` that runs `function` and takes a
+    /// port as its argument `at`, after which a call may pass `optional`
+    /// more arguments. A call that leaves the port out passes the value of
+    /// the parameter object `parameter` in its place.
+    pub(crate) fn alloc_defaulting(
+        &mut self,
+        name: Symbol,
+        parameter: NativeHandle,
+        function: BuiltinFn,
+        at: usize,
+        optional: usize,
+    ) -> NativeHandle {
+        let arity = Arity::Between {
+            min: at,
+            max: at + 1 + optional,
+        };
+        let defaulting = Defaulting {
+            name,
+            parameter,
+            function,
+            at,
+        };
+        self.alloc_native_slot(arity, NativeCode::Carried(Carried::Defaulting(defaulting)))
     }
 
     /// Allocates a parameter object whose value is `value`, and which
@@ -1505,7 +1612,7 @@ impl Heap {
     ) -> NativeHandle {
         self.alloc_native_slot(
             Arity::Exactly(0),
-            NativeCode::Parameter { value, converter },
+            NativeCode::Carried(Carried::Parameter { value, converter }),
         )
     }
 
@@ -1521,17 +1628,16 @@ impl Heap {
     #[inline]
     pub(crate) fn inline_op(&self, value: Value) -> Option<InlineOp> {
         match value {
-            Value::Native(native) => match self.native(native).code {
-                NativeCode::Op { op, .. } => Some(op),
-                NativeCode::Builtin { .. }
-                | NativeCode::Cxr { .. }
-                | NativeCode::Function { .. }
-                | NativeCode::Protocol { .. }
-                | NativeCode::Record { .. }
-                | NativeCode::Defaulting { .. }
-                | NativeCode::Binding { .. }
-                | NativeCode::Parameter { .. }
-                | NativeCode::Escape(_) => None,
+            Value::Native(native) => match &self.native(native).code {
+                NativeCode::Function {
+                    function: Direct::Op(op),
+                    ..
+                } => Some(*op),
+                NativeCode::Function {
+                    function: Direct::Builtin(_) | Direct::Cxr(_) | Direct::Registered(_),
+                    ..
+                }
+                | NativeCode::Carried(_) => None,
             },
             _ => None,
         }
@@ -1845,24 +1951,23 @@ impl Heap {
                 HeapRef::Native(slot) => {
                     if let Some(native) = self.natives.mark(slot) {
                         match &native.code {
-                            NativeCode::Record { procedure, .. } => {
+                            NativeCode::Carried(Carried::Record { procedure, .. }) => {
                                 self.record_types.mark(procedure.record_type.0);
                             }
-                            NativeCode::Parameter { value, converter } => {
+                            NativeCode::Carried(Carried::Parameter { value, converter }) => {
                                 pending.extend(
                                     iter::once(*value).chain(*converter).filter_map(HeapRef::of),
                                 );
                             }
-                            NativeCode::Defaulting { parameter, .. }
-                            | NativeCode::Binding { parameter, .. } => {
+                            NativeCode::Carried(
+                                Carried::Defaulting(Defaulting { parameter, .. })
+                                | Carried::Binding { parameter, .. },
+                            ) => {
                                 pending.push((*parameter).into());
                             }
-                            NativeCode::Builtin { .. }
-                            | NativeCode::Op { .. }
-                            | NativeCode::Cxr { .. }
-                            | NativeCode::Function { .. }
-                            | NativeCode::Protocol { .. }
-                            | NativeCode::Escape(_) => {}
+                            NativeCode::Function { .. }
+                            | NativeCode::Carried(Carried::Protocol { .. } | Carried::Escape(_)) => {
+                            }
                         }
                     }
                 }

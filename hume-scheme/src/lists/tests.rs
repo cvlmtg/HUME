@@ -512,7 +512,10 @@ fn walks_end_when_a_passed_pair_changes() {
             Step::End(tail) => break tail,
         }
         if returned.len() == 2 {
-            heap.set_cdr(expected[0], Value::EmptyList);
+            let first = heap
+                .writable(expected[0])
+                .expect("a built list is no literal constant");
+            heap.set_cdr(first, Value::EmptyList);
         }
     };
     assert_eq!(returned, expected);

@@ -44,7 +44,9 @@ use crate::bytevectors;
 use crate::chars::character;
 use crate::code::Arity;
 use crate::error::Error;
-use crate::heap::{BytevectorHandle, Heap, NativeCode, NativeHandle, PortHandle, StringHandle};
+use crate::heap::{
+    BytevectorHandle, Carried, Heap, NativeCode, NativeHandle, PortHandle, StringHandle,
+};
 use crate::printer::{PrintMode, print};
 use crate::reader::{Reader, Source};
 use crate::symbol::{Symbol, SymbolTable};
@@ -1091,7 +1093,7 @@ fn read_bytevector_into(
 ) -> Result<Value, Error> {
     let (bytevector, range) = range_of::<BytevectorHandle>(heap, arguments[0], &arguments[2..])?;
     let port = narrow_open(heap, arguments[1], Wanted::BinaryInput)?;
-    heap.check_writable(arguments[0])?;
+    let bytevector = heap.writable(bytevector)?;
     let Some(bytes) = operate(heap, port, |port| port.take_bytes(range.len()))? else {
         return Ok(Value::Eof);
     };
@@ -1250,14 +1252,13 @@ pub(crate) const PROCEDURES: &[Builtin] = &[
 ];
 
 /// A builtin that takes the current port of `direction` as its argument
-/// `at` when a call leaves it out, and accepts `arity` argument counts
-/// without it.
+/// `at` when a call leaves it out, and after it `optional` more arguments.
 struct Defaulting {
     name: &'static str,
-    arity: Arity,
     function: BuiltinFn,
     direction: Direction,
     at: usize,
+    optional: usize,
 }
 
 impl Defaulting {
@@ -1265,27 +1266,28 @@ impl Defaulting {
     const fn only_port(name: &'static str, function: BuiltinFn, direction: Direction) -> Self {
         Self {
             name,
-            arity: Arity::Between { min: 0, max: 1 },
             function,
             direction,
             at: 0,
+            optional: 0,
         }
     }
 
     /// A builtin whose argument 0 is what it writes, or the count or
-    /// bytevector it reads, and whose port is its argument 1.
+    /// bytevector it reads, and whose port is its argument 1, which
+    /// `optional` more arguments may follow.
     const fn after_operand(
         name: &'static str,
-        max: usize,
+        optional: usize,
         function: BuiltinFn,
         direction: Direction,
     ) -> Self {
         Self {
             name,
-            arity: Arity::Between { min: 1, max },
             function,
             direction,
             at: 1,
+            optional,
         }
     }
 }
@@ -1296,32 +1298,32 @@ const DEFAULTING: &[Defaulting] = &[
     Defaulting::only_port("flush-output-port", flush_output_port, Direction::Output),
     Defaulting::after_operand(
         "write",
-        2,
+        0,
         |heap, symbols, arguments| print_to(heap, symbols, arguments, PrintMode::Write),
         Direction::Output,
     ),
     Defaulting::after_operand(
         "write-shared",
-        2,
+        0,
         |heap, symbols, arguments| print_to(heap, symbols, arguments, PrintMode::WriteShared),
         Direction::Output,
     ),
     Defaulting::after_operand(
         "write-simple",
-        2,
+        0,
         |heap, symbols, arguments| print_to(heap, symbols, arguments, PrintMode::WriteSimple),
         Direction::Output,
     ),
     Defaulting::after_operand(
         "display",
-        2,
+        0,
         |heap, symbols, arguments| print_to(heap, symbols, arguments, PrintMode::Display),
         Direction::Output,
     ),
-    Defaulting::after_operand("write-char", 2, write_char, Direction::Output),
-    Defaulting::after_operand("write-u8", 2, write_u8, Direction::Output),
-    Defaulting::after_operand("write-string", 4, write_string, Direction::Output),
-    Defaulting::after_operand("write-bytevector", 4, write_bytevector, Direction::Output),
+    Defaulting::after_operand("write-char", 0, write_char, Direction::Output),
+    Defaulting::after_operand("write-u8", 0, write_u8, Direction::Output),
+    Defaulting::after_operand("write-string", 2, write_string, Direction::Output),
+    Defaulting::after_operand("write-bytevector", 2, write_bytevector, Direction::Output),
     Defaulting::only_port("read", read, Direction::Input),
     Defaulting::only_port("read-char", read_char, Direction::Input),
     Defaulting::only_port("peek-char", peek_char, Direction::Input),
@@ -1330,11 +1332,11 @@ const DEFAULTING: &[Defaulting] = &[
     Defaulting::only_port("read-u8", read_u8, Direction::Input),
     Defaulting::only_port("peek-u8", peek_u8, Direction::Input),
     Defaulting::only_port("u8-ready?", u8_ready, Direction::Input),
-    Defaulting::after_operand("read-string", 2, read_string, Direction::Input),
-    Defaulting::after_operand("read-bytevector", 2, read_bytevector, Direction::Input),
+    Defaulting::after_operand("read-string", 0, read_string, Direction::Input),
+    Defaulting::after_operand("read-bytevector", 0, read_bytevector, Direction::Input),
     Defaulting::after_operand(
         "read-bytevector!",
-        4,
+        2,
         read_bytevector_into,
         Direction::Input,
     ),
@@ -1394,22 +1396,16 @@ pub(crate) fn natives(
     for row in DEFAULTING {
         let name = symbols.intern(row.name);
         let parameter = current(row.direction);
-        let code = NativeCode::Defaulting {
-            name,
-            parameter,
-            function: row.function,
-            at: row.at,
-        };
-        let native = heap.alloc_native_slot(row.arity, code);
+        let native = heap.alloc_defaulting(name, parameter, row.function, row.at, row.optional);
         natives.push((name, native));
     }
     for &(name, arity, direction) in BINDING {
         let name = symbols.intern(name);
-        let code = NativeCode::Binding {
+        let code = NativeCode::Carried(Carried::Binding {
             name,
             parameter: current(direction),
             direction,
-        };
+        });
         natives.push((name, heap.alloc_native_slot(arity, code)));
     }
     natives

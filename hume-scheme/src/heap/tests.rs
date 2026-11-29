@@ -22,6 +22,12 @@ fn fixnum_vector(heap: &mut Heap, items: &[i64]) -> VectorHandle {
     heap.alloc_vector(items.iter().map(|&n| Value::Fixnum(n)).collect())
 }
 
+/// `handle`, to write through, for an object no freeze has reached.
+fn writable<H: Freezable>(heap: &Heap, handle: H) -> Writable<H> {
+    heap.writable(handle)
+        .expect("a new object is no literal constant")
+}
+
 fn assert_pairwise_distinct<T: PartialEq + std::fmt::Debug>(handles: &[T]) {
     for (at, handle) in handles.iter().enumerate() {
         for other in &handles[at + 1..] {
@@ -37,8 +43,9 @@ fn pair_fields_read_back_and_set_replaces_them() {
     assert_eq!(as_fixnum(heap.car(pair)), 1);
     assert_eq!(as_fixnum(heap.cdr(pair)), 2);
 
-    heap.set_car(pair, Value::Fixnum(3));
-    heap.set_cdr(pair, Value::Fixnum(4));
+    let written = writable(&heap, pair);
+    heap.set_car(written, Value::Fixnum(3));
+    heap.set_cdr(written, Value::Fixnum(4));
     assert_eq!(as_fixnum(heap.car(pair)), 3);
     assert_eq!(as_fixnum(heap.cdr(pair)), 4);
 }
@@ -49,20 +56,16 @@ fn vector_set_replaces_one_element() {
     let vector = fixnum_vector(&mut heap, &[10, 20, 30]);
     assert_eq!(fixnums(&heap, vector), [10, 20, 30]);
 
-    assert_eq!(heap.vector_set(vector, 1, Value::Fixnum(99)), Ok(()));
+    heap.vector_set(writable(&heap, vector), 1, Value::Fixnum(99));
     assert_eq!(fixnums(&heap, vector), [10, 99, 30]);
 }
 
 #[test]
-fn vector_set_past_the_end_is_an_error() {
+#[should_panic(expected = "index out of bounds")]
+fn vector_set_past_the_end_panics() {
     let mut heap = Heap::default();
     let vector = fixnum_vector(&mut heap, &[10, 20, 30]);
-
-    assert_eq!(
-        heap.vector_set(vector, 3, Value::Fixnum(99)),
-        Err(IndexOutOfRange)
-    );
-    assert_eq!(fixnums(&heap, vector), [10, 20, 30]);
+    heap.vector_set(writable(&heap, vector), 3, Value::Fixnum(99));
 }
 
 #[test]
@@ -243,14 +246,11 @@ fn collect_reclaims_unreachable_data_and_cycles() {
     heap.alloc_pair(Value::Fixnum(1), Value::Fixnum(2));
     heap.alloc_pair(Value::Fixnum(3), Value::EmptyList);
     let self_loop = heap.alloc_pair(Value::Fixnum(4), Value::EmptyList);
-    heap.set_cdr(self_loop, Value::Pair(self_loop));
+    heap.init_cdr(self_loop, Value::Pair(self_loop));
     fixnum_vector(&mut heap, &[5]);
     let cycle_vector = heap.alloc_vector(vec![Value::Unspecified]);
     let cycle_pair = heap.alloc_pair(Value::Vector(cycle_vector), Value::EmptyList);
-    assert_eq!(
-        heap.vector_set(cycle_vector, 0, Value::Pair(cycle_pair)),
-        Ok(())
-    );
+    heap.init_vector_set(cycle_vector, 0, Value::Pair(cycle_pair));
     let allocated = heap.census();
 
     heap.collect([]);
@@ -340,10 +340,10 @@ fn a_rooted_parameter_keeps_its_value_and_converter_and_an_unreachable_one_is_sw
     assert_eq!(census.natives.live, 2);
     assert_eq!(census.strings.live, 1);
     assert!(heap.native(kept).name().is_none());
-    let NativeCode::Parameter {
+    let NativeCode::Carried(Carried::Parameter {
         value: kept_value,
         converter: Some(Value::Native(kept_converter)),
-    } = heap.native(kept).code
+    }) = heap.native(kept).code
     else {
         panic!("the parameter keeps its value and converter");
     };
@@ -402,12 +402,12 @@ fn rooted_cycles_survive_repeated_collections() {
     let mut heap = Heap::default();
     let ring = [0, 1, 2].map(|n| heap.alloc_pair(Value::Fixnum(n), Value::EmptyList));
     for (at, &pair) in ring.iter().enumerate() {
-        heap.set_cdr(pair, Value::Pair(ring[(at + 1) % ring.len()]));
+        heap.init_cdr(pair, Value::Pair(ring[(at + 1) % ring.len()]));
     }
     let _ring_root = heap.root(Value::Pair(ring[0]));
     let vector = heap.alloc_vector(vec![Value::Unspecified, Value::Fixnum(7)]);
     let pair = heap.alloc_pair(Value::Vector(vector), Value::Fixnum(8));
-    assert_eq!(heap.vector_set(vector, 0, Value::Pair(pair)), Ok(()));
+    heap.init_vector_set(vector, 0, Value::Pair(pair));
     let _cycle_root = heap.root(Value::Pair(pair));
 
     heap.collect([]);
@@ -689,6 +689,22 @@ fn swept_vector(heap: &mut Heap) -> VectorHandle {
     vector
 }
 
+/// As [`swept_pair`], through a handle checked writable before the sweep.
+fn swept_writable_pair(heap: &mut Heap) -> Writable<PairHandle> {
+    let pair = heap.alloc_pair(Value::Fixnum(1), Value::Fixnum(2));
+    let pair = writable(heap, pair);
+    heap.collect([]);
+    pair
+}
+
+/// As [`swept_vector`], through a handle checked writable before the sweep.
+fn swept_writable_vector(heap: &mut Heap) -> Writable<VectorHandle> {
+    let vector = fixnum_vector(heap, &[1, 2]);
+    let vector = writable(heap, vector);
+    heap.collect([]);
+    vector
+}
+
 #[test]
 #[should_panic(expected = "swept slot")]
 fn car_of_a_swept_pair_panics() {
@@ -709,7 +725,7 @@ fn cdr_of_a_swept_pair_panics() {
 #[should_panic(expected = "swept slot")]
 fn set_car_of_a_swept_pair_panics() {
     let mut heap = Heap::default();
-    let pair = swept_pair(&mut heap);
+    let pair = swept_writable_pair(&mut heap);
     heap.set_car(pair, Value::Fixnum(3));
 }
 
@@ -717,7 +733,7 @@ fn set_car_of_a_swept_pair_panics() {
 #[should_panic(expected = "swept slot")]
 fn set_cdr_of_a_swept_pair_panics() {
     let mut heap = Heap::default();
-    let pair = swept_pair(&mut heap);
+    let pair = swept_writable_pair(&mut heap);
     heap.set_cdr(pair, Value::Fixnum(3));
 }
 
@@ -733,8 +749,8 @@ fn reading_a_swept_vector_panics() {
 #[should_panic(expected = "swept slot")]
 fn writing_a_swept_vector_panics() {
     let mut heap = Heap::default();
-    let vector = swept_vector(&mut heap);
-    let _ = heap.vector_set(vector, 0, Value::Fixnum(3));
+    let vector = swept_writable_vector(&mut heap);
+    heap.vector_set(vector, 0, Value::Fixnum(3));
 }
 
 #[test]
@@ -751,9 +767,9 @@ fn reading_a_stale_pair_handle_panics_after_its_slot_is_reused() {
 #[should_panic(expected = "swept slot")]
 fn writing_a_stale_pair_handle_panics_after_its_slot_is_reused() {
     let mut heap = Heap::default();
-    let stale = swept_pair(&mut heap);
+    let stale = swept_writable_pair(&mut heap);
     let fresh = heap.alloc_pair(Value::Fixnum(3), Value::Fixnum(4));
-    assert_ne!(stale, fresh);
+    assert_ne!(stale, writable(&heap, fresh));
     heap.set_car(stale, Value::Fixnum(5));
 }
 
@@ -771,10 +787,10 @@ fn reading_a_stale_vector_handle_panics_after_its_slot_is_reused() {
 #[should_panic(expected = "swept slot")]
 fn writing_a_stale_vector_handle_panics_after_its_slot_is_reused() {
     let mut heap = Heap::default();
-    let stale = swept_vector(&mut heap);
+    let stale = swept_writable_vector(&mut heap);
     let fresh = fixnum_vector(&mut heap, &[3, 4]);
-    assert_ne!(stale, fresh);
-    let _ = heap.vector_set(stale, 0, Value::Fixnum(5));
+    assert_ne!(stale, writable(&heap, fresh));
+    heap.vector_set(stale, 0, Value::Fixnum(5));
 }
 
 /// A heap whose first pair and first object sit in the same slots, with the
@@ -799,7 +815,7 @@ fn reading_a_pair_from_another_heap_panics() {
 fn writing_a_pair_from_another_heap_panics() {
     let mut first = Heap::default();
     let pair = first.alloc_pair(Value::Fixnum(1), Value::Fixnum(2));
-    heap_with_one_of_each().set_cdr(pair, Value::Fixnum(3));
+    heap_with_one_of_each().set_cdr(writable(&first, pair), Value::Fixnum(3));
 }
 
 #[test]
@@ -815,7 +831,7 @@ fn reading_a_vector_from_another_heap_panics() {
 fn writing_a_vector_from_another_heap_panics() {
     let mut first = Heap::default();
     let vector = fixnum_vector(&mut first, &[1]);
-    let _ = heap_with_one_of_each().vector_set(vector, 0, Value::Fixnum(3));
+    heap_with_one_of_each().vector_set(writable(&first, vector), 0, Value::Fixnum(3));
 }
 
 #[test]
@@ -968,7 +984,7 @@ fn allocation_counts_slot_and_payload_bytes() {
     assert_eq!(added(&heap), mem::size_of::<Slot<RecordSlot>>() + 2 * 16);
     heap.alloc_native_slot(
         Arity::Exactly(2),
-        NativeCode::Record {
+        NativeCode::Carried(Carried::Record {
             name: symbols.intern("make"),
             procedure: RecordProcedure {
                 record_type,
@@ -977,7 +993,7 @@ fn allocation_counts_slot_and_payload_bytes() {
                     arguments: Box::new([1, 0]),
                 },
             },
-        },
+        }),
     );
     assert_eq!(
         added(&heap),
@@ -1052,21 +1068,22 @@ fn string_writes_keep_length_ascii_and_live_bytes_exact() {
     let mut heap = Heap::default();
     let string = heap.alloc_string("abc".to_owned());
     assert_string_exact(&heap, string, "abc");
+    let written = writable(&heap, string);
 
-    heap.string_write(string, 1, iter::once('λ'));
+    heap.string_write(written, 1, iter::once('λ'));
     assert_string_exact(&heap, string, "aλc");
     assert_eq!(width(&heap, string), "bmp");
-    heap.string_write(string, 1, iter::once('\u{1F700}'));
+    heap.string_write(written, 1, iter::once('\u{1F700}'));
     assert_string_exact(&heap, string, "a\u{1F700}c");
     assert_eq!(width(&heap, string), "wide");
-    heap.string_write(string, 1, iter::once('a'));
+    heap.string_write(written, 1, iter::once('a'));
     assert_string_exact(&heap, string, "aac");
     assert_eq!(width(&heap, string), "wide", "a string never narrows");
-    heap.string_write(string, 0, ['x', 'y', 'z'].into_iter());
+    heap.string_write(written, 0, ['x', 'y', 'z'].into_iter());
     assert_string_exact(&heap, string, "xyz");
 
     for c in "λ€\u{1F700}d".chars() {
-        heap.string_push(string, c);
+        heap.init_string_push(string, c);
     }
     assert_string_exact(&heap, string, "xyzλ€\u{1F700}d");
     heap.string_shrink(string);
@@ -1088,7 +1105,7 @@ fn string_push_widens_and_appends() {
         ('\u{1F700}', "wide", "aλb\u{1F700}"),
         ('c', "wide", "aλb\u{1F700}c"),
     ] {
-        heap.string_push(string, c);
+        heap.init_string_push(string, c);
         assert_eq!(width(&heap, string), expected_width, "{c:?}");
         assert_string_exact(&heap, string, expected);
     }
@@ -1099,6 +1116,7 @@ fn a_string_widens_once_per_width() {
     let mut heap = Heap::default();
     let n = 100;
     let string = heap.alloc_string("a".repeat(n));
+    let string = writable(&heap, string);
     let widened = |heap: &mut Heap, at: usize, c: char| {
         let before = heap.widen_steps.get();
         heap.string_write(string, at, iter::once(c));
@@ -1113,7 +1131,7 @@ fn a_string_widens_once_per_width() {
     assert_eq!(widened(&mut heap, 1, 'a'), 0, "ASCII into wide");
     let narrow = heap.alloc_string("a".repeat(n));
     let before = heap.widen_steps.get();
-    heap.string_write(narrow, 0, iter::once('\u{1F700}'));
+    heap.string_write(writable(&heap, narrow), 0, iter::once('\u{1F700}'));
     assert_eq!(heap.widen_steps.get() - before, n, "ASCII to wide at once");
 }
 
@@ -1269,7 +1287,7 @@ fn freeze_marks_pairs_through_pairs_and_vectors() {
     let tail = singleton(&mut heap, Value::Vector(vector));
     let head = heap.alloc_pair(Value::Fixnum(0), Value::Pair(tail));
     let circular = heap.alloc_pair(Value::Fixnum(2), Value::EmptyList);
-    heap.set_cdr(circular, Value::Pair(circular));
+    heap.init_cdr(circular, Value::Pair(circular));
     let later = singleton(&mut heap, Value::Fixnum(3));
     assert!(
         ![inner, tail, head, circular, later]
@@ -1390,7 +1408,7 @@ fn text_concatenation_takes_the_narrowest_width_of_its_characters() {
     let mut heap = Heap::default();
     let ascii = heap.alloc_string("ab".to_owned());
     let bmp_held_ascii = heap.alloc_string("λ".to_owned());
-    heap.string_write(bmp_held_ascii, 0, iter::once('c'));
+    heap.string_write(writable(&heap, bmp_held_ascii), 0, iter::once('c'));
     let wide = heap.alloc_string("𝔸".to_owned());
     let parts = |handles: &[StringHandle]| -> Vec<StringText<'_>> {
         handles.iter().map(|&handle| heap.string(handle)).collect()
@@ -1422,8 +1440,9 @@ fn string_copy_keeps_characters_and_live_bytes_exact() {
     let mut heap = Heap::default();
     let to = heap.alloc_string("abcde".to_owned());
     let from = heap.alloc_string("xλ\u{1F700}".to_owned());
+    let target = writable(&heap, to);
     let mut assert_copy = |at, source, range, text: &str, expected_width| {
-        heap.string_copy(to, at, source, range);
+        heap.string_copy(target, at, source, range);
         assert_eq!(heap.string(to).to_str(), text);
         assert_eq!(width(&heap, to), expected_width, "{text}");
         assert_eq!(heap.string(from).to_str(), "xλ\u{1F700}", "{text}");
@@ -1451,22 +1470,23 @@ fn vector_copy_and_fill_keep_live_bytes() {
     let mut heap = Heap::default();
     let to = fixnum_vector(&mut heap, &[1, 2, 3, 4, 5]);
     let from = fixnum_vector(&mut heap, &[10, 20, 30]);
+    let target = writable(&heap, to);
     let live_bytes = heap.live_bytes;
 
-    heap.vector_copy(to, 1, from, 0..3);
+    heap.vector_copy(target, 1, from, 0..3);
     assert_eq!(fixnums(&heap, to), [1, 10, 20, 30, 5]);
     assert_eq!(fixnums(&heap, from), [10, 20, 30]);
-    heap.vector_copy(to, 1, to, 0..3);
+    heap.vector_copy(target, 1, to, 0..3);
     assert_eq!(fixnums(&heap, to), [1, 1, 10, 20, 5]);
-    heap.vector_copy(to, 0, to, 2..5);
+    heap.vector_copy(target, 0, to, 2..5);
     assert_eq!(fixnums(&heap, to), [10, 20, 5, 20, 5]);
-    heap.vector_copy(to, 4, from, 1..1);
+    heap.vector_copy(target, 4, from, 1..1);
     assert_eq!(fixnums(&heap, to), [10, 20, 5, 20, 5]);
     assert_eq!(heap.live_bytes, live_bytes);
 
-    heap.vector_fill(to, 1..3, Value::Fixnum(0));
+    heap.vector_fill(target, 1..3, Value::Fixnum(0));
     assert_eq!(fixnums(&heap, to), [10, 0, 0, 20, 5]);
-    heap.vector_fill(to, 5..5, Value::Fixnum(7));
+    heap.vector_fill(target, 5..5, Value::Fixnum(7));
     assert_eq!(fixnums(&heap, to), [10, 0, 0, 20, 5]);
     assert_eq!(heap.live_bytes, live_bytes);
 }
@@ -1476,18 +1496,19 @@ fn bytevector_writes_keep_live_bytes() {
     let mut heap = Heap::default();
     let to = heap.alloc_bytevector(vec![1, 2, 3, 4, 5]);
     let from = heap.alloc_bytevector(vec![10, 20, 30]);
+    let target = writable(&heap, to);
     let live_bytes = heap.live_bytes;
 
-    heap.bytevector_set(to, 4, 255);
+    heap.bytevector_set(target, 4, 255);
     assert_eq!(heap.bytevector(to), [1, 2, 3, 4, 255]);
-    heap.bytevector_copy(to, 1, from, 0..3);
+    heap.bytevector_copy(target, 1, from, 0..3);
     assert_eq!(heap.bytevector(to), [1, 10, 20, 30, 255]);
     assert_eq!(heap.bytevector(from), [10, 20, 30]);
-    heap.bytevector_copy(to, 1, to, 0..3);
+    heap.bytevector_copy(target, 1, to, 0..3);
     assert_eq!(heap.bytevector(to), [1, 1, 10, 20, 255]);
-    heap.bytevector_copy(to, 0, to, 2..5);
+    heap.bytevector_copy(target, 0, to, 2..5);
     assert_eq!(heap.bytevector(to), [10, 20, 255, 20, 255]);
-    heap.bytevector_copy(to, 5, from, 1..1);
+    heap.bytevector_copy(target, 5, from, 1..1);
     assert_eq!(heap.bytevector(to), [10, 20, 255, 20, 255]);
     assert_eq!(heap.live_bytes, live_bytes);
 }

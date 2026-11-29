@@ -12,7 +12,7 @@
 use crate::code::Arity;
 use crate::error::Error;
 use crate::heap::{
-    Heap, NativeCode, NativeHandle, RecordHandle, RecordOp, RecordProcedure, RecordSlot,
+    Carried, Heap, NativeCode, NativeHandle, RecordHandle, RecordOp, RecordProcedure, RecordSlot,
     RecordTypeHandle,
 };
 use crate::lists;
@@ -47,10 +47,10 @@ pub(crate) fn call(
     procedure: NativeHandle,
     arguments: &[Value],
 ) -> Result<Value, Error> {
-    let NativeCode::Record {
+    let NativeCode::Carried(Carried::Record {
         procedure: RecordProcedure { record_type, op },
         ..
-    } = &heap.native(procedure).code
+    }) = &heap.native(procedure).code
     else {
         unreachable!("the VM runs only a record procedure's code here");
     };
@@ -111,10 +111,10 @@ pub(crate) fn definer(heap: &mut Heap, name: Symbol, procedures: Vec<(Symbol, Re
                     op: op.clone(),
                 };
                 let arity = procedure.op.arity();
-                let code = NativeCode::Record {
+                let code = NativeCode::Carried(Carried::Record {
                     name: *name,
                     procedure,
-                };
+                });
                 let procedure = Value::Native(heap.alloc_native_slot(arity, code));
                 list.push(heap, procedure);
             }

@@ -1,8 +1,6 @@
-//! The run-time state that links frames: the dynamic environment, how a
-//! control frame keeps it in stack slots, and the continuation an escape
-//! procedure carries. Each link is a frame index into the VM's frames.
-
-use crate::value::Value;
+//! The run-time state that links frames: the dynamic environment and the
+//! continuation an escape procedure carries. Each link is a frame index
+//! into the VM's frames.
 
 /// The dynamic environment: the `dynamic-wind`s whose thunk is running, the
 /// exception handlers and the parameter bindings, each as a link to the
@@ -20,43 +18,6 @@ pub(super) struct DynamicEnv {
     /// The frame index of the innermost frame that bound parameters, `None`
     /// when none is bound.
     pub(super) parameters: Option<usize>,
-}
-
-impl DynamicEnv {
-    /// How many stack slots a saved environment takes.
-    pub(super) const SLOTS: usize = 3;
-
-    /// The environment as stack values, each link as [`save_link`] makes it.
-    pub(super) fn save(self) -> [Value; Self::SLOTS] {
-        [
-            save_link(self.winds),
-            save_link(self.handlers),
-            save_link(self.parameters),
-        ]
-    }
-
-    /// The environment [`DynamicEnv::save`] made `values` for.
-    pub(super) fn restore([winds, handlers, parameters]: [Value; Self::SLOTS]) -> Self {
-        Self {
-            winds: restore_link(winds),
-            handlers: restore_link(handlers),
-            parameters: restore_link(parameters),
-        }
-    }
-}
-
-/// A link to a frame as a stack value: its frame index as a fixnum, or `#f`
-/// for no frame.
-pub(super) fn save_link(link: Option<usize>) -> Value {
-    link.map_or(Value::Bool(false), Value::count)
-}
-
-/// The link [`save_link`] made `value` for.
-pub(super) fn restore_link(value: Value) -> Option<usize> {
-    match value {
-        Value::Bool(false) => None,
-        index => Some(index.as_count()),
-    }
 }
 
 /// Where an escape procedure returns to: the continuation of the

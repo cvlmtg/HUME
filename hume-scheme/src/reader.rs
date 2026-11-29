@@ -227,15 +227,6 @@ impl Construct {
     }
 }
 
-/// What a reader keeps between two datums: where it stopped, and whether it
-/// folds case. [`Reader::resume`] continues a text from it, so a caller can
-/// hold the text and this and no reader.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct Suspended {
-    position: usize,
-    fold_case: bool,
-}
-
 /// Where a reader gets its text, when the text is not all there at the start.
 pub(crate) trait Source {
     /// The input that has arrived, from where the read starts. It only
@@ -300,6 +291,12 @@ enum Delimited {
 /// Reads the datums of one source text in order.
 pub struct Reader<'src> {
     input: Input<'src>,
+    state: State,
+}
+
+/// What a reader keeps besides its input.
+#[derive(Default)]
+struct State {
     /// The byte offset reading continues from.
     position: usize,
     /// Whether identifiers and character names are case-folded.
@@ -593,6 +590,48 @@ enum DatumStart {
     Atom(Value),
 }
 
+/// A reader of a shared text between two of its datums, which a frame keeps
+/// to read the text one datum per round with one reader's buffers.
+pub(crate) struct Suspended {
+    text: Rc<str>,
+    state: State,
+}
+
+impl Suspended {
+    /// The reader of `text` from its start, as if it began with
+    /// `#!fold-case` when `fold_case` is set.
+    pub(crate) fn new(text: Rc<str>, fold_case: bool) -> Self {
+        Self {
+            text,
+            state: State {
+                fold_case,
+                ..State::default()
+            },
+        }
+    }
+
+    /// Reads the next datum of the text, from where the last read stopped,
+    /// as [`Reader::read`] does.
+    pub(crate) fn read_next(
+        &mut self,
+        heap: &mut Heap,
+        symbols: &mut SymbolTable,
+    ) -> Result<Option<Value>, ReadError> {
+        let mut reader = Reader {
+            input: Input::Whole(&self.text),
+            state: mem::take(&mut self.state),
+        };
+        let read = reader.read(heap, symbols);
+        self.state = reader.state;
+        read
+    }
+
+    /// The source ranges of the objects the last datum read allocated.
+    pub(crate) fn spans(&self) -> &SpanTable {
+        &self.state.spans
+    }
+}
+
 impl<'src> Reader<'src> {
     pub fn new(source: &'src str) -> Self {
         Self::reading(Input::Whole(source))
@@ -601,18 +640,7 @@ impl<'src> Reader<'src> {
     fn reading(input: Input<'src>) -> Self {
         Self {
             input,
-            position: 0,
-            fold_case: false,
-            frames: Vec::new(),
-            elements: Vec::new(),
-            labels: Labels::default(),
-            comment_opens: Vec::new(),
-            spans: SpanTable::default(),
-            error: None,
-            #[cfg(test)]
-            label_accesses: 0,
-            #[cfg(test)]
-            examined: Cell::new(0),
+            state: State::default(),
         }
     }
 
@@ -621,9 +649,12 @@ impl<'src> Reader<'src> {
     /// records no spans, which only compilation reads.
     pub(crate) fn over(source: &'src mut dyn Source, fold_case: bool) -> Self {
         Self {
-            fold_case,
-            spans: SpanTable::unrecorded(),
-            ..Self::reading(Input::Stream(source))
+            input: Input::Stream(source),
+            state: State {
+                fold_case,
+                spans: SpanTable::unrecorded(),
+                ..State::default()
+            },
         }
     }
 
@@ -631,25 +662,25 @@ impl<'src> Reader<'src> {
     /// is past the token the error is about, or at the end of the text when
     /// the text ends inside that token.
     pub(crate) fn position(&self) -> usize {
-        self.position
+        self.state.position
     }
 
     /// Whether identifiers and character names are case-folded.
     pub(crate) fn folds_case(&self) -> bool {
-        self.fold_case
+        self.state.fold_case
     }
 
     /// The bytes the scans of this reader have passed, a byte once per scan
     /// that passes it.
     #[cfg(test)]
     pub(crate) fn examined(&self) -> usize {
-        self.examined.get()
+        self.state.examined.get()
     }
 
     /// Counts `bytes` as passed by a scan. A no-op outside tests.
     fn examine(&self, bytes: usize) {
         #[cfg(test)]
-        self.examined.set(self.examined.get() + bytes);
+        self.state.examined.set(self.state.examined.get() + bytes);
         #[cfg(not(test))]
         let _ = bytes;
     }
@@ -700,42 +731,19 @@ impl<'src> Reader<'src> {
 
     /// This reader, set to read as if its source began with `#!fold-case`.
     pub fn fold_case(mut self) -> Self {
-        self.fold_case = true;
+        self.state.fold_case = true;
         self
-    }
-
-    /// The reader that reads `source` on from where `suspended`, which a
-    /// reader of the same text made after a datum, stopped.
-    pub(crate) fn resume(source: &'src str, suspended: Suspended) -> Self {
-        Self {
-            position: suspended.position,
-            fold_case: suspended.fold_case,
-            ..Self::new(source)
-        }
-    }
-
-    /// Where this reader stopped. A reader holds no other state between two
-    /// datums, so it is called only after one that read whole.
-    pub(crate) fn suspend(self) -> Suspended {
-        debug_assert!(
-            self.frames.is_empty() && self.elements.is_empty() && self.error.is_none(),
-            "a reader is suspended between two datums"
-        );
-        Suspended {
-            position: self.position,
-            fold_case: self.fold_case,
-        }
     }
 
     /// The source ranges of the objects the last datum read allocated.
     pub fn spans(&self) -> &SpanTable {
-        &self.spans
+        &self.state.spans
     }
 
     /// The source ranges of the objects the last datum read allocated,
     /// which the reader keeps no more.
     pub(crate) fn take_spans(&mut self) -> SpanTable {
-        mem::take(&mut self.spans)
+        mem::take(&mut self.state.spans)
     }
 
     /// Reads the next datum. `Ok(None)` means only intertoken space is left.
@@ -744,12 +752,12 @@ impl<'src> Reader<'src> {
         heap: &mut Heap,
         symbols: &mut SymbolTable,
     ) -> Result<Option<Value>, ReadError> {
-        if let Some(error) = self.error {
+        if let Some(error) = self.state.error {
             return Err(error);
         }
         let result = self.read_datum(heap, symbols);
         if let Err(error) = result {
-            self.error = Some(error);
+            self.state.error = Some(error);
         }
         result
     }
@@ -761,14 +769,18 @@ impl<'src> Reader<'src> {
     ) -> Result<Option<Value>, ReadError> {
         loop {
             self.skip_atmosphere()?;
-            let start = self.position;
+            let start = self.state.position;
             // A top-level datum starts here unless a datum comment does, which
             // is intertoken space and keeps the last datum's spans.
-            if self.frames.is_empty() && self.byte(start).is_some() && !self.follows(start, b"#;") {
-                self.spans.clear();
+            if self.state.frames.is_empty()
+                && self.byte(start).is_some()
+                && !self.follows(start, b"#;")
+            {
+                self.state.spans.clear();
             }
             let Some(token) = self.token(heap, symbols)? else {
                 return self
+                    .state
                     .frames
                     .last()
                     .map_or(Ok(None), |frame| Err(frame.unfinished()));
@@ -780,9 +792,9 @@ impl<'src> Reader<'src> {
                     None
                 }
                 Token::DatumComment => {
-                    self.frames.push(Frame::DatumComment {
+                    self.state.frames.push(Frame::DatumComment {
                         start,
-                        labels: self.labels.entries.len(),
+                        labels: self.state.labels.entries.len(),
                     });
                     None
                 }
@@ -792,8 +804,8 @@ impl<'src> Reader<'src> {
                 continue;
             };
             let value = self.deliver(heap, datum)?;
-            if self.frames.is_empty() {
-                self.labels.close_scope(0);
+            if self.state.frames.is_empty() {
+                self.state.labels.close_scope(0);
             }
             if value.is_some() {
                 return Ok(value);
@@ -807,11 +819,11 @@ impl<'src> Reader<'src> {
         if let Some(Frame::List {
             end: ListEnd::Tail(_),
             ..
-        }) = self.frames.last()
+        }) = self.state.frames.last()
         {
             return Err(ReadErrorKind::DatumAfterTail.at(start));
         }
-        let base = self.elements.len();
+        let base = self.state.elements.len();
         let frame = match datum {
             DatumStart::List => Frame::List {
                 start,
@@ -826,22 +838,25 @@ impl<'src> Reader<'src> {
             DatumStart::Abbreviation(symbol) => Frame::Abbreviation { start, symbol },
             DatumStart::Label(name) => Frame::Label {
                 start,
-                entry: self.labels.open(&self.input.text()[name], start)?,
+                entry: self.state.labels.open(&self.input.text()[name], start)?,
             },
             DatumStart::Reference(name) => {
                 return Ok(Some(Datum {
-                    item: self.labels.reference(&self.input.text()[name], start)?,
-                    span: start..self.position,
+                    item: self
+                        .state
+                        .labels
+                        .reference(&self.input.text()[name], start)?,
+                    span: start..self.state.position,
                 }));
             }
             DatumStart::Atom(value) => {
                 return Ok(Some(Datum {
                     item: Item::Value(value),
-                    span: start..self.position,
+                    span: start..self.state.position,
                 }));
             }
         };
-        self.frames.push(frame);
+        self.state.frames.push(frame);
         Ok(None)
     }
 
@@ -849,7 +864,7 @@ impl<'src> Reader<'src> {
     /// once no frame is left to take it.
     fn deliver(&mut self, heap: &mut Heap, mut datum: Datum) -> Result<Option<Value>, ReadError> {
         loop {
-            let Some(frame) = self.frames.last_mut() else {
+            let Some(frame) = self.state.frames.last_mut() else {
                 let Item::Value(value) = datum.item else {
                     unreachable!("a hole's label frame is below it");
                 };
@@ -871,7 +886,7 @@ impl<'src> Reader<'src> {
                     end: ListEnd::Open, ..
                 }
                 | Frame::Vector { .. } => {
-                    self.elements.push(datum);
+                    self.state.elements.push(datum);
                     return Ok(None);
                 }
                 Frame::Bytevector { bytes, .. } => {
@@ -884,12 +899,12 @@ impl<'src> Reader<'src> {
                 }
                 Frame::Abbreviation { start, symbol } => {
                     let (start, symbol) = (*start, Value::Symbol(*symbol));
-                    self.frames.pop();
+                    self.state.frames.pop();
                     let span = start..datum.span.end;
                     let mut objects = Objects {
                         heap: &mut *heap,
-                        spans: &mut self.spans,
-                        labels: &mut self.labels,
+                        spans: &mut self.state.spans,
+                        labels: &mut self.state.labels,
                     };
                     let operand =
                         objects.pair(datum.item, Item::Value(Value::EmptyList), datum.span);
@@ -905,7 +920,7 @@ impl<'src> Reader<'src> {
                 }
                 Frame::Label { start, entry } => {
                     let (start, entry) = (*start, *entry);
-                    self.frames.pop();
+                    self.state.frames.pop();
                     match datum.item {
                         Item::Value(value) => self.define_label(heap, entry, value),
                         Item::Hole {
@@ -914,14 +929,14 @@ impl<'src> Reader<'src> {
                         } if target == entry => {
                             return Err(ReadErrorKind::LabelReferencesItself.at(offset));
                         }
-                        Item::Hole { entry: target, .. } => self.labels.alias(entry, target),
+                        Item::Hole { entry: target, .. } => self.state.labels.alias(entry, target),
                     }
                     datum.span = start..datum.span.end;
                 }
                 Frame::DatumComment { labels, .. } => {
                     let labels = *labels;
-                    self.frames.pop();
-                    self.labels.close_scope(labels);
+                    self.state.frames.pop();
+                    self.state.labels.close_scope(labels);
                     return Ok(None);
                 }
             }
@@ -932,14 +947,15 @@ impl<'src> Reader<'src> {
     /// object.
     fn close(&mut self, heap: &mut Heap, offset: usize) -> Result<Datum, ReadError> {
         let frame = self
+            .state
             .frames
             .pop()
             .ok_or(ReadErrorKind::UnexpectedClose.at(offset))?;
         let close = offset + 1;
         let mut objects = Objects {
             heap,
-            spans: &mut self.spans,
-            labels: &mut self.labels,
+            spans: &mut self.state.spans,
+            labels: &mut self.state.labels,
         };
         let (start, item) = match frame {
             Frame::List { start, base, end } => {
@@ -950,7 +966,7 @@ impl<'src> Reader<'src> {
                         return Err(ReadErrorKind::MissingDatum.at(dot));
                     }
                 };
-                let list = self.elements.drain(base..).enumerate().rev().fold(
+                let list = self.state.elements.drain(base..).enumerate().rev().fold(
                     tail,
                     |rest, (index, element)| {
                         let pair_start = if index == 0 {
@@ -965,8 +981,8 @@ impl<'src> Reader<'src> {
                 (start, list)
             }
             Frame::Vector { start, base } => {
-                let vector = objects.vector(&self.elements[base..], start..close);
-                self.elements.truncate(base);
+                let vector = objects.vector(&self.state.elements[base..], start..close);
+                self.state.elements.truncate(base);
                 (start, Item::Value(Value::Vector(vector)))
             }
             Frame::Bytevector { start, bytes } => {
@@ -986,29 +1002,27 @@ impl<'src> Reader<'src> {
     /// Defines the label of entry `entry` as `value` and writes `value` into
     /// every slot that refers to it.
     fn define_label(&mut self, heap: &mut Heap, entry: usize, value: Value) {
-        for location in self.labels.define(entry, value) {
+        for location in self.state.labels.define(entry, value) {
             match location {
-                Location::Car(pair) => heap.set_car(pair, value),
-                Location::Cdr(pair) => heap.set_cdr(pair, value),
-                Location::Element(vector, index) => heap
-                    .vector_set(vector, index, value)
-                    .expect("a recorded element is in range"),
+                Location::Car(pair) => heap.init_car(pair, value),
+                Location::Cdr(pair) => heap.init_cdr(pair, value),
+                Location::Element(vector, index) => heap.init_vector_set(vector, index, value),
             }
             #[cfg(test)]
             {
-                self.label_accesses += 1;
+                self.state.label_accesses += 1;
             }
         }
     }
 
     /// Marks the dot at `offset` in the innermost list.
     fn dot(&mut self, offset: usize) -> Result<(), ReadError> {
-        match self.frames.last_mut() {
+        match self.state.frames.last_mut() {
             Some(Frame::List {
                 base,
                 end: end @ ListEnd::Open,
                 ..
-            }) if self.elements.len() > *base => {
+            }) if self.state.elements.len() > *base => {
                 *end = ListEnd::AfterDot { dot: offset };
                 Ok(())
             }
@@ -1019,17 +1033,19 @@ impl<'src> Reader<'src> {
     /// Skips whitespace, line comments, block comments and the fold-case
     /// directives.
     fn skip_atmosphere(&mut self) -> Result<(), ReadError> {
-        while let Some(byte) = self.byte(self.position) {
+        while let Some(byte) = self.byte(self.state.position) {
             match byte {
                 byte if is_whitespace(byte) => {
-                    self.position = self.find(self.position, |byte| !is_whitespace(byte));
+                    self.state.position =
+                        self.find(self.state.position, |byte| !is_whitespace(byte));
                 }
                 b';' => {
                     self.examine(1);
-                    self.position =
-                        self.find(self.position + 1, |byte| matches!(byte, b'\n' | b'\r'));
+                    self.state.position = self.find(self.state.position + 1, |byte| {
+                        matches!(byte, b'\n' | b'\r')
+                    });
                 }
-                b'#' => match self.byte(self.position + 1) {
+                b'#' => match self.byte(self.state.position + 1) {
                     Some(b'|') => self.skip_block_comment()?,
                     Some(b'!') => self.read_directive()?,
                     _ => return Ok(()),
@@ -1044,10 +1060,10 @@ impl<'src> Reader<'src> {
     /// position and sets the fold state. The name matches ASCII
     /// case-insensitively.
     fn read_directive(&mut self) -> Result<(), ReadError> {
-        let start = self.position;
+        let start = self.state.position;
         let name = self.scan_atom(start + 2);
         let name = self.slice(name);
-        self.fold_case = if name.eq_ignore_ascii_case("fold-case") {
+        self.state.fold_case = if name.eq_ignore_ascii_case("fold-case") {
             true
         } else if name.eq_ignore_ascii_case("no-fold-case") {
             false
@@ -1060,28 +1076,28 @@ impl<'src> Reader<'src> {
     /// Skips the block comment opening at the reader's position, with every
     /// comment nested in it.
     fn skip_block_comment(&mut self) -> Result<(), ReadError> {
-        let open = self.position;
-        self.comment_opens.push(open);
+        let open = self.state.position;
+        self.state.comment_opens.push(open);
         let mut position = open + 2;
-        while let Some(&innermost) = self.comment_opens.last() {
+        while let Some(&innermost) = self.state.comment_opens.last() {
             position = self.find(position, |byte| matches!(byte, b'|' | b'#'));
             if !self.reach(position + 2) {
-                self.position = self.text().len();
+                self.state.position = self.text().len();
                 return Err(ReadErrorKind::Unterminated(Construct::BlockComment).at(innermost));
             }
             match &self.text().as_bytes()[position..position + 2] {
                 b"|#" => {
-                    self.comment_opens.pop();
+                    self.state.comment_opens.pop();
                     position += 2;
                 }
                 b"#|" => {
-                    self.comment_opens.push(position);
+                    self.state.comment_opens.push(position);
                     position += 2;
                 }
                 _ => position += 1,
             }
         }
-        self.position = position;
+        self.state.position = position;
         Ok(())
     }
 
@@ -1091,11 +1107,11 @@ impl<'src> Reader<'src> {
         heap: &mut Heap,
         symbols: &mut SymbolTable,
     ) -> Result<Option<Token>, ReadError> {
-        let start = self.position;
+        let start = self.state.position;
         let Some(first) = self.byte(start) else {
             return Ok(None);
         };
-        let in_bytevector = matches!(self.frames.last(), Some(Frame::Bytevector { .. }));
+        let in_bytevector = matches!(self.state.frames.last(), Some(Frame::Bytevector { .. }));
         let abbreviation = |symbol| Token::Datum(DatumStart::Abbreviation(symbol));
         let (length, token) = match first {
             b')' => (1, Token::Close),
@@ -1106,7 +1122,7 @@ impl<'src> Reader<'src> {
             b',' if self.follows(start + 1, b"@") => (2, abbreviation(Symbol::UNQUOTE_SPLICING)),
             b',' => (1, abbreviation(Symbol::UNQUOTE)),
             b'[' | b']' | b'{' | b'}' => {
-                self.position = start + 1;
+                self.state.position = start + 1;
                 return Err(ReadErrorKind::ReservedCharacter.at(start));
             }
             b'"' => return self.string_token(heap).map(Some),
@@ -1114,7 +1130,7 @@ impl<'src> Reader<'src> {
             b'#' => return self.hash_token().map(Some),
             _ => return self.atom_token(symbols).map(Some),
         };
-        self.position += length;
+        self.state.position += length;
         Ok(Some(token))
     }
 
@@ -1129,17 +1145,17 @@ impl<'src> Reader<'src> {
 
     /// Lexes a string token and allocates the string.
     fn string_token(&mut self, heap: &mut Heap) -> Result<Token, ReadError> {
-        let start = self.position;
+        let start = self.state.position;
         let text = match self.delimited(b'"')? {
             Delimited::Plain(range) => self.slice(range).to_owned(),
             Delimited::Decoded(text) => text,
         };
         let mut objects = Objects {
             heap,
-            spans: &mut self.spans,
-            labels: &mut self.labels,
+            spans: &mut self.state.spans,
+            labels: &mut self.state.labels,
         };
-        let string = objects.string(text, start..self.position);
+        let string = objects.string(text, start..self.state.position);
         Ok(Token::Datum(DatumStart::Atom(Value::String(string))))
     }
 
@@ -1156,7 +1172,7 @@ impl<'src> Reader<'src> {
     /// `quote`, decoding escapes, and continues reading after it. `quote` is
     /// `"` for a string and `|` for an identifier.
     fn delimited(&mut self, quote: u8) -> Result<Delimited, ReadError> {
-        let open = self.position;
+        let open = self.state.position;
         let content = open + 1;
         let construct = if quote == b'"' {
             Construct::String
@@ -1172,7 +1188,7 @@ impl<'src> Reader<'src> {
         loop {
             let special = self.find(at, is_special);
             let Some(&byte) = self.text().as_bytes().get(special) else {
-                self.position = special;
+                self.state.position = special;
                 return Err(ReadErrorKind::Unterminated(construct).at(open));
             };
             self.examine(1);
@@ -1181,7 +1197,7 @@ impl<'src> Reader<'src> {
             }
             let (piece, next) = match byte {
                 byte if byte == quote => {
-                    self.position = special + 1;
+                    self.state.position = special + 1;
                     return Ok(
                         decoded.map_or(Delimited::Plain(content..special), Delimited::Decoded)
                     );
@@ -1189,7 +1205,7 @@ impl<'src> Reader<'src> {
                 b'\\' => match self.decode_escape(special + 1, construct) {
                     Ok(decoded) => decoded,
                     Err(kind) => {
-                        self.position = self.past_closing_quote(special, quote);
+                        self.state.position = self.past_closing_quote(special, quote);
                         let offset = if matches!(kind, ReadErrorKind::Unterminated(_)) {
                             open
                         } else {
@@ -1291,16 +1307,16 @@ impl<'src> Reader<'src> {
 
     /// Lexes a token starting with `#`, other than a block comment or a directive.
     fn hash_token(&mut self) -> Result<Token, ReadError> {
-        let start = self.position;
+        let start = self.state.position;
         let unknown = ReadErrorKind::UnknownHashSyntax.at(start);
         let after = start + 1;
         match self.byte(after).map(|byte| byte.to_ascii_lowercase()) {
             Some(b'(') => {
-                self.position = after + 1;
+                self.state.position = after + 1;
                 Ok(Token::Datum(DatumStart::Vector))
             }
             Some(b';') => {
-                self.position = after + 1;
+                self.state.position = after + 1;
                 Ok(Token::DatumComment)
             }
             Some(b'\\') => self.character_token(start),
@@ -1319,12 +1335,12 @@ impl<'src> Reader<'src> {
                         return Err(unknown);
                     }
                 };
-                self.position = digits_end + 1;
+                self.state.position = digits_end + 1;
                 Ok(Token::Datum(datum))
             }
             Some(b'u') => {
                 if self.follows(after, b"u8(") {
-                    self.position = after + 3;
+                    self.state.position = after + 3;
                     Ok(Token::Datum(DatumStart::Bytevector))
                 } else {
                     self.scan_atom(start);
@@ -1357,7 +1373,7 @@ impl<'src> Reader<'src> {
     fn character_token(&mut self, start: usize) -> Result<Token, ReadError> {
         let first = start + 2;
         if self.byte(first).is_none() {
-            self.position = self.text().len();
+            self.state.position = self.text().len();
             return Err(ReadErrorKind::UnknownHashSyntax.at(start));
         }
         let token = self.scan_atom(first);
@@ -1372,7 +1388,7 @@ impl<'src> Reader<'src> {
 
     /// Lexes an atom that does not start with `#`.
     fn atom_token(&mut self, symbols: &mut SymbolTable) -> Result<Token, ReadError> {
-        let start = self.position;
+        let start = self.state.position;
         let atom = self.scan_atom(start);
         let atom = self.slice(atom);
         match classify_atom(atom) {
@@ -1397,7 +1413,7 @@ impl<'src> Reader<'src> {
             .map_or(0, char::len_utf8);
         self.examine(first);
         let end = self.find(start + first, is_delimiter);
-        self.position = end;
+        self.state.position = end;
         start..end
     }
 
@@ -1409,7 +1425,7 @@ impl<'src> Reader<'src> {
 
     /// `text` as the fold state reads it: case-folded while fold-case is on.
     fn folded<'a>(&self, text: &'a str) -> Cow<'a, str> {
-        if self.fold_case {
+        if self.state.fold_case {
             fold_case(text)
         } else {
             Cow::Borrowed(text)

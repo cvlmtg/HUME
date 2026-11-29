@@ -1,13 +1,14 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::mem;
+use std::rc::Rc;
 
 use super::*;
 use crate::code::{BinaryOp, InlineOp, Instr, NumericOp, Relation, UnaryOp};
-use crate::error::Location;
-use crate::heap::{Census, ClosureHandle};
+use crate::error::{Error, Location};
+use crate::heap::{Census, ClosureHandle, EnvironmentHandle};
 use crate::printer::PrintMode;
-use crate::reader::{Construct, ReadErrorKind};
+use crate::reader::{Construct, ReadErrorKind, Reader};
 use crate::testing::{
     MILLION, SOURCE_NAME, TempFile, add1, as_fixnum, as_pair, assert_values, at, compile_form,
     computed_op, datum_text, eval, eval_error, eval_rooted, fill_to_the_floor, halt_error,
@@ -1878,8 +1879,9 @@ fn a_named_let_or_do_loop_runs_in_constant_frames() {
         let source = loop_source(MILLION);
         let value = eval(&mut interpreter, &source);
         assert_eq!(written(&interpreter, value), "done", "{source}");
-        // The top-level form's frame, which the loop runs in.
-        assert_eq!(interpreter.vm.frame_peak, 1, "{source}");
+        // The text's frame, and the top-level form's, which the loop runs
+        // in.
+        assert_eq!(interpreter.vm.frame_peak, 2, "{source}");
     }
 }
 
@@ -2118,8 +2120,9 @@ fn tail_calls_run_in_constant_frames() {
     assert!(matches!(value, Value::Bool(true)));
     let value = eval(&mut interpreter, &format!("(odd? {MILLION})"));
     assert!(matches!(value, Value::Bool(false)));
-    // The top-level form's frame, and the one frame each loop runs in.
-    assert_eq!(interpreter.vm.frame_peak, 2);
+    // The text's frame, the top-level form's, and the one frame each loop
+    // runs in.
+    assert_eq!(interpreter.vm.frame_peak, 3);
 }
 
 #[test]
@@ -2154,9 +2157,9 @@ fn global_references_cost_nothing_at_run_time() {
 
 #[test]
 fn the_recursion_limit_bounds_non_tail_depth() {
-    // (down k) runs in k + 2 frames: the top-level form's, and those of
-    // (down k) to (down 0).
-    for (limit, deepest) in [(Some(50), 48), (None, 99_998)] {
+    // (down k) runs in k + 3 frames: the text's, the top-level form's, and
+    // those of (down k) to (down 0).
+    for (limit, deepest) in [(Some(50), 47), (None, 99_997)] {
         let mut interpreter = Interpreter::new();
         counting_natives(&mut interpreter);
         add1(&mut interpreter);
@@ -2172,7 +2175,7 @@ fn the_recursion_limit_bounds_non_tail_depth() {
         let error = eval_error(&mut interpreter, &format!("(down {})", deepest + 1));
         assert_eq!(error.message(), "recursion limit exceeded");
         assert!(
-            matches!(error.irritants(), [Value::Fixnum(limit)] if *limit == deepest + 2),
+            matches!(error.irritants(), [Value::Fixnum(limit)] if *limit == deepest + 3),
             "{:?}",
             error.irritants()
         );
@@ -2272,7 +2275,7 @@ fn the_top_level_form_takes_a_frame_under_the_recursion_limit() {
         error.irritants()
     );
 
-    interpreter.set_recursion_limit(1);
+    interpreter.set_recursion_limit(2);
     assert_eq!(as_fixnum(eval(&mut interpreter, "1")), 1);
     eval(&mut interpreter, "(define (one) 1)");
     let error = eval_error(&mut interpreter, "(one)");
@@ -2280,10 +2283,10 @@ fn the_top_level_form_takes_a_frame_under_the_recursion_limit() {
 }
 
 /// The growth of each heap arena while `source` raises `recursion limit
-/// exceeded` in `interpreter`, whose limit admits only the top-level form's
-/// frame.
+/// exceeded` in `interpreter`, whose limit admits only the text's frame and
+/// the top-level form's.
 fn growth_refused_by_the_ceiling(interpreter: &mut Interpreter, source: &str) -> Census {
-    interpreter.set_recursion_limit(1);
+    interpreter.set_recursion_limit(2);
     let before = interpreter.heap().census();
     let error = eval_error(interpreter, source);
     assert_eq!(error.message(), "recursion limit exceeded", "{source}");
@@ -3371,8 +3374,9 @@ fn a_call_of_a_redefined_op_in_tail_position_is_a_tail_call() {
     );
     let value = eval(&mut interpreter, &format!("(f {MILLION})"));
     assert_eq!(written(&interpreter, value), "done");
-    // The top-level form's frame, and the one frame the loop runs in.
-    assert_eq!(interpreter.vm.frame_peak, 2);
+    // The text's frame, the top-level form's, and the one frame the loop
+    // runs in.
+    assert_eq!(interpreter.vm.frame_peak, 3);
 }
 
 const FIB: &str = "(define (fib n) (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2)))))";

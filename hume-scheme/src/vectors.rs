@@ -13,7 +13,7 @@ use crate::builtin::{
 };
 use crate::code::Arity;
 use crate::error::Error;
-use crate::heap::{Heap, OutOfMemory, StringHandle, VectorHandle, repeated};
+use crate::heap::{Heap, OutOfMemory, StringHandle, VectorHandle, Writable, repeated};
 use crate::symbol::SymbolTable;
 use crate::value::Value;
 use crate::{lists, strings};
@@ -36,10 +36,6 @@ impl Indexed for VectorHandle {
         vector(value)
     }
 
-    fn value(self) -> Value {
-        Value::Vector(self)
-    }
-
     fn length(self, heap: &Heap) -> usize {
         heap.vector(self).len()
     }
@@ -48,7 +44,7 @@ impl Indexed for VectorHandle {
         heap.vector(self).get(k).copied()
     }
 
-    fn copy(heap: &mut Heap, to: Self, at: usize, from: Self, range: Range<usize>) {
+    fn copy(heap: &mut Heap, to: Writable<Self>, at: usize, from: Self, range: Range<usize>) {
         heap.vector_copy(to, at, from, range);
     }
 }
@@ -89,9 +85,8 @@ fn vector_ref(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Resu
 fn vector_set(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
     let handle = vector(arguments[0])?;
     let k = element_index(heap, handle, arguments[1])?;
-    heap.check_writable(arguments[0])?;
-    heap.vector_set(handle, k, arguments[2])
-        .expect("the index was checked against the length");
+    let handle = heap.writable(handle)?;
+    heap.vector_set(handle, k, arguments[2]);
     Ok(Value::Unspecified)
 }
 
@@ -128,7 +123,7 @@ fn from_string(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Res
 
 fn fill(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
     let (handle, range) = range_of::<VectorHandle>(heap, arguments[0], &arguments[2..])?;
-    heap.check_writable(arguments[0])?;
+    let handle = heap.writable(handle)?;
     heap.vector_fill(handle, range, arguments[1]);
     Ok(Value::Unspecified)
 }

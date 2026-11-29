@@ -2,19 +2,16 @@
 //! environments and a VM, and evaluates source text in its interaction
 //! environment or as a program.
 
-use std::rc::Rc;
-
 use crate::code::Arity;
-use crate::compiler::{Environment, Imports, Origin, TopLevelForm, top_level_form};
-use crate::error::{Error, Halt};
-use crate::heap::{EnvironmentHandle, Heap, NativeFn, Rooted};
+use crate::compiler::{Environment, Imports, Stage};
+use crate::error::Halt;
+use crate::heap::{Heap, NativeFn, Rooted};
 use crate::host::Host;
 use crate::library::LibraryNamePart;
-use crate::reader::Reader;
 use crate::symbol::SymbolTable;
 use crate::toplevel::TopLevel;
 use crate::value::Value;
-use crate::vm::{DEFAULT_LIMIT, OVERFLOW_HEADROOM, Vm};
+use crate::vm::{DEFAULT_LIMIT, OVERFLOW_HEADROOM, Text, Vm};
 
 /// A Scheme interpreter.
 ///
@@ -86,7 +83,9 @@ impl Interpreter {
     /// and the interpreter evaluates normally afterwards.
     pub fn eval(&mut self, source_name: &str, source: &str) -> Result<Value, Halt> {
         let environment = self.top.interaction();
-        self.run_forms(source_name, source, environment, Imports::Anywhere)
+        let text = Text::forms(environment, source_name, source, Imports::Anywhere);
+        self.vm
+            .run_text(&mut self.heap, &mut self.symbols, &mut self.top, text)
     }
 
     /// Evaluates `source` as a program, R7RS §5.1: one or more import
@@ -103,62 +102,10 @@ impl Interpreter {
     /// ends [`Interpreter::eval`].
     pub fn run_program(&mut self, source_name: &str, source: &str) -> Result<Value, Halt> {
         let environment = self.heap.alloc_environment(Environment::open());
-        let _root = self.heap.root(Value::Environment(environment));
-        let imports = Imports::Leading {
-            imported: false,
-            started: false,
-        };
-        self.run_forms(source_name, source, environment, imports)
-    }
-
-    /// Evaluates the forms of `source` in `environment`, one at a time as
-    /// [`Interpreter::eval`] says, where `imports` says which import
-    /// declarations are allowed.
-    fn run_forms(
-        &mut self,
-        source_name: &str,
-        source: &str,
-        environment: EnvironmentHandle,
-        mut imports: Imports,
-    ) -> Result<Value, Halt> {
-        let source_name: Rc<str> = Rc::from(source_name);
-        let mut reader = Reader::new(source);
-        let mut value = Value::Unspecified;
-        while let Some(datum) = reader
-            .read(&mut self.heap, &mut self.symbols)
-            .map_err(|error| Error::read(error, &source_name))?
-        {
-            let form = top_level_form(
-                &mut self.heap,
-                datum,
-                Origin::Text {
-                    spans: reader.spans(),
-                    source: &source_name,
-                },
-                &mut self.top,
-                environment,
-                &mut self.symbols,
-                &mut imports,
-            )?;
-            value = match form {
-                TopLevelForm::Import(sets) => self.vm.run_import(
-                    &mut self.heap,
-                    &mut self.symbols,
-                    &mut self.top,
-                    environment,
-                    sets,
-                )?,
-                TopLevelForm::Run(form) => self.vm.run(
-                    &mut self.heap,
-                    &mut self.symbols,
-                    &mut self.top,
-                    Value::Closure(form),
-                    &[],
-                )?,
-            };
-        }
-        imports.finish(&source_name)?;
-        Ok(value)
+        let imports = Imports::Leading(Stage::Expecting);
+        let text = Text::forms(environment, source_name, source, imports);
+        self.vm
+            .run_text(&mut self.heap, &mut self.symbols, &mut self.top, text)
     }
 
     /// Calls `procedure` with `arguments` and returns its value. An error,
@@ -190,10 +137,11 @@ impl Interpreter {
 
     /// Sets how many frames can be active at once; the default is
     /// [`Interpreter::DEFAULT_RECURSION_LIMIT`].
-    /// The form being evaluated takes one, and so does each call to a
-    /// procedure written in Scheme, or to a builtin that calls procedures
-    /// back, such as `map`, `call-with-values` or `with-exception-handler`,
-    /// until it returns, each raise while it calls a handler, each call of
+    /// The source [`Interpreter::eval`] or [`Interpreter::run_program`]
+    /// evaluates takes one, and so does the form of it being evaluated, each
+    /// call to a procedure written in Scheme, or to a builtin that calls
+    /// procedures back, such as `map`, `call-with-values` or
+    /// `with-exception-handler`, until it returns, each raise while it calls a handler, each call of
     /// an escape procedure while it calls the after thunks of the
     /// `dynamic-wind`s it leaves, and an error no handler takes while it
     /// calls those of the `dynamic-wind`s still active. A call in a tail

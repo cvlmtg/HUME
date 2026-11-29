@@ -195,7 +195,7 @@ fn string(heap: &mut Heap, text: &str) -> Value {
 /// `#0=(1 . #0#)`.
 fn one_pair_cycle(heap: &mut Heap) -> Value {
     let pair = singleton(heap, Value::Fixnum(1));
-    heap.set_cdr(pair, Value::Pair(pair));
+    heap.init_cdr(pair, Value::Pair(pair));
     Value::Pair(pair)
 }
 
@@ -203,7 +203,7 @@ fn one_pair_cycle(heap: &mut Heap) -> Value {
 fn crossed_pair(heap: &mut Heap) -> Value {
     let x = singleton(heap, Value::EmptyList);
     let y = singleton(heap, Value::Pair(x));
-    heap.set_car(x, Value::Pair(y));
+    heap.init_car(x, Value::Pair(y));
     lists::from_slice(heap, &[Value::Pair(x), Value::Pair(y)])
 }
 
@@ -228,27 +228,26 @@ fn write_labels_cycles() {
     let pair_cycle = one_pair_cycle(&mut heap);
 
     let vector = heap.alloc_vector(vec![Value::EmptyList]);
-    heap.vector_set(vector, 0, Value::Vector(vector))
-        .expect("index 0 is in range");
+    heap.init_vector_set(vector, 0, Value::Vector(vector));
 
     let names = ["a", "b", "c"].map(|name| symbol(&mut symbols, name));
     let three = lists::from_slice(&mut heap, &names);
     let last = as_pair(heap.cdr(as_pair(heap.cdr(as_pair(three)))));
-    heap.set_cdr(last, three);
+    heap.init_cdr(last, three);
 
     let car_cycle = heap.alloc_pair(Value::EmptyList, Value::Fixnum(1));
-    heap.set_car(car_cycle, Value::Pair(car_cycle));
+    heap.init_car(car_cycle, Value::Pair(car_cycle));
 
     let b = symbol(&mut symbols, "b");
     let tail_cycle = singleton(&mut heap, b);
-    heap.set_cdr(tail_cycle, Value::Pair(tail_cycle));
+    heap.init_cdr(tail_cycle, Value::Pair(tail_cycle));
     let a = symbol(&mut symbols, "a");
     let labelled_tail = Value::Pair(heap.alloc_pair(a, Value::Pair(tail_cycle)));
 
     let inner = singleton(&mut heap, Value::EmptyList);
-    heap.set_car(inner, Value::Pair(inner));
+    heap.init_car(inner, Value::Pair(inner));
     let outer = heap.alloc_pair(Value::Pair(inner), Value::EmptyList);
-    heap.set_cdr(outer, Value::Pair(outer));
+    heap.init_cdr(outer, Value::Pair(outer));
 
     let crossed = crossed_pair(&mut heap);
 
@@ -842,8 +841,7 @@ fn write_and_write_shared_read_back() {
     let shared = lists::from_slice(&mut heap, &[Value::Fixnum(7), Value::Fixnum(8)]);
     let vector = heap.alloc_vector(vec![Value::EmptyList]);
     let through_vector = heap.alloc_pair(Value::Fixnum(1), Value::Vector(vector));
-    heap.vector_set(vector, 0, Value::Pair(through_vector))
-        .expect("index 0 is in range");
+    heap.init_vector_set(vector, 0, Value::Pair(through_vector));
     let name = symbol(&mut symbols, "odd sym");
     let text = string(&mut heap, "a \"b\"\n");
     let bytes = Value::Bytevector(heap.alloc_bytevector(vec![1, 2, 3]));

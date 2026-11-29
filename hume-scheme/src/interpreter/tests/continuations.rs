@@ -355,12 +355,13 @@ fn a_driver_in_the_last_frames_runs_its_afters() {
         );
         interpreter
     };
-    // The top-level form, the continuation frame, the wind frame, which
-    // takes the place of the procedure `call/cc` calls, and the thunk's
-    // frame, which the named `let`'s first level takes, are 4 frames.
+    // The text's frame, the top-level form's, the continuation frame, the
+    // wind frame, which takes the place of the procedure `call/cc` calls,
+    // and the thunk's frame, which the named `let`'s first level takes, are
+    // 5 frames.
     let escape_around = "(call/cc (lambda (k) {}))";
     for active in [LIMIT, LIMIT - 1] {
-        let depth = active - 3;
+        let depth = active - 4;
         for (at_bottom, escape_frames) in [("(k 'v)", 0), ("(+ 0 (k 'v))", 1)] {
             let mut interpreter = interpreter();
             let source = wound_at_depth(escape_around, depth, at_bottom);
@@ -379,13 +380,14 @@ fn a_driver_in_the_last_frames_runs_its_afters() {
         assert_eq!(error.message(), "recursion limit exceeded");
         as_fixnum(eval(&mut interpreter, "deepest"))
     };
-    let escape = wound_at_depth(escape_around, LIMIT - 3, "(+ 0 (k 'v))");
+    let escape = wound_at_depth(escape_around, LIMIT - 4, "(+ 0 (k 'v))");
     assert_eq!(deepest_after(&escape), deepest_after("0"));
 
-    // The top-level form, the wind frame and the thunk's frame are 3.
+    // The text's frame, the top-level form's, the wind frame and the
+    // thunk's frame are 4.
     for active in [LIMIT - 2, LIMIT - 1] {
         let mut interpreter = interpreter();
-        let source = wound_at_depth("{}", active - 2, "(raise 'x)");
+        let source = wound_at_depth("{}", active - 3, "(raise 'x)");
         assert_raises(&mut interpreter, &source, "uncaught exception", &["x"]);
         assert_values(&mut interpreter, &[("afters", "1")]);
         assert_eq!(interpreter.vm.frame_peak, active + 2, "{active} frames");

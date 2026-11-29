@@ -235,7 +235,13 @@ impl Stacks {
     /// The activation of the running frame when it is a protocol frame,
     /// the last of the protocol activations.
     pub(super) fn running_protocol(&mut self) -> Option<&mut Protocol> {
-        match self.frames.last() {
+        self.running_protocol_and_values().0
+    }
+
+    /// The activation [`Stacks::running_protocol`] gives, with the values,
+    /// which a round reads while it changes the activation.
+    pub(super) fn running_protocol_and_values(&mut self) -> (Option<&mut Protocol>, &[Value]) {
+        let protocol = match self.frames.last() {
             Some(Frame {
                 kind: Kind::Protocol(_),
                 ..
@@ -245,7 +251,8 @@ impl Stacks {
                 ..
             })
             | None => None,
-        }
+        };
+        (protocol, &self.values)
     }
 
     /// Starts a frame whose slot 0 is at the value index `base` above the

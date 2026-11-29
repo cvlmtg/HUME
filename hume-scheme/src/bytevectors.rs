@@ -13,7 +13,7 @@ use crate::builtin::{
 };
 use crate::code::Arity;
 use crate::error::Error;
-use crate::heap::{BytevectorHandle, Heap, OutOfMemory, StringHandle, Text, repeated};
+use crate::heap::{BytevectorHandle, Heap, OutOfMemory, StringHandle, Text, Writable, repeated};
 use crate::symbol::SymbolTable;
 use crate::value::Value;
 
@@ -45,10 +45,6 @@ impl Indexed for BytevectorHandle {
         bytevector(value)
     }
 
-    fn value(self) -> Value {
-        Value::Bytevector(self)
-    }
-
     fn length(self, heap: &Heap) -> usize {
         heap.bytevector(self).len()
     }
@@ -59,7 +55,7 @@ impl Indexed for BytevectorHandle {
             .map(|&byte| Value::Fixnum(i64::from(byte)))
     }
 
-    fn copy(heap: &mut Heap, to: Self, at: usize, from: Self, range: Range<usize>) {
+    fn copy(heap: &mut Heap, to: Writable<Self>, at: usize, from: Self, range: Range<usize>) {
         heap.bytevector_copy(to, at, from, range);
     }
 }
@@ -115,7 +111,7 @@ fn byte_set(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result
     let handle = bytevector(arguments[0])?;
     let k = element_index(heap, handle, arguments[1])?;
     let value = byte(arguments[2])?;
-    heap.check_writable(arguments[0])?;
+    let handle = heap.writable(handle)?;
     heap.bytevector_set(handle, k, value);
     Ok(Value::Unspecified)
 }
