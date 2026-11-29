@@ -2,7 +2,7 @@
 //! the innermost syntax layer that has any: each toggle unit takes those at
 //! its text, and a line break or join those at a line's text.
 
-use hume_core::{CommentTokens, Count, LineCommentTokens};
+use hume_core::{CommentTokens, Count};
 use hume_engine::pipeline::EngineView;
 use hume_ops::MotionMode;
 use hume_ops::edit::{
@@ -58,15 +58,18 @@ fn no_comment_tokens(buf: &Buffer, languages: &LanguageRegistry) -> CommandError
     }
 }
 
-/// The line comment tokens of the language at `at`, as
-/// [`comment_tokens_at`] resolves it for that one cluster.
-pub(super) fn line_comment_tokens_at<'a>(
+/// The comment tokens of the language at `at`, as [`comment_tokens_at`]
+/// resolves it for that one cluster.
+pub(super) fn comment_tokens_at_cluster<'a>(
     buf: &Buffer,
     languages: &'a LanguageRegistry,
     at: ClusterStart,
-) -> Option<&'a LineCommentTokens> {
-    let span = ClusterRange::of(buf.text().full_slice(), at);
-    comment_tokens_at(buf, languages, span)?.line()
+) -> Option<CommentTokens<'a>> {
+    comment_tokens_at(
+        buf,
+        languages,
+        ClusterRange::of(buf.text().full_slice(), at),
+    )
 }
 
 /// The tokens of the innermost layer holding `span` whose language has

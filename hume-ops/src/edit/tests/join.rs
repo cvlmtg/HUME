@@ -1,5 +1,5 @@
 use super::super::*;
-use hume_core::LineCommentTokens;
+use hume_core::{BlockCommentTokens, CommentTokens, LineCommentTokens};
 use hume_editing::selection::{EditView, SelectionSet};
 use hume_editing::text::BufferText;
 use test_fixtures::assert_state;
@@ -7,7 +7,7 @@ use test_fixtures::assert_state;
 // ── join_lines_select_spaces ───────────────────────────────────────────────
 
 /// Plan and apply one join, every line in a language with `comments`.
-fn join(text: BufferText, sels: SelectionSet, comments: Option<&LineCommentTokens>) -> Edited {
+fn join(text: BufferText, sels: SelectionSet, comments: Option<CommentTokens<'_>>) -> Edited {
     let plan = plan_join_lines(EditView::bind(&text, &sels), |_| comments);
     apply_join_plan(test_fixtures::testing::state(text, sels), plan)
 }
@@ -162,7 +162,7 @@ fn join_lines_on_an_empty_line_without_a_space_lands_on_that_lines_own_break() {
 /// Join in a language whose line comment tokens are `//` and `///`.
 fn join_in_comments(text: BufferText, sels: SelectionSet) -> Edited {
     let tokens = LineCommentTokens::from_strs(&["//", "///"]);
-    join(text, sels, Some(&tokens))
+    join(text, sels, Some(CommentTokens::Line(&tokens)))
 }
 
 #[test]
@@ -234,5 +234,37 @@ fn join_lines_drops_the_token_at_each_cursor() {
         "// -{a}>\n// b\n/// -[c]>\n/// d\n",
         |(text, sels)| join_in_comments(text, sels),
         "// a-{ }>b\n/// c-[ ]>d\n"
+    );
+}
+
+#[test]
+fn join_lines_keeps_a_block_comment_opener_that_starts_with_the_line_token() {
+    let line = LineCommentTokens::from_strs(&["#"]);
+    let block = BlockCommentTokens::from_pairs(&[("#[[", "]]")]);
+    assert_state!(
+        "# -[a]>\n#[[ b\n",
+        |(text, sels)| join(text, sels, Some(CommentTokens::Both(&line, &block))),
+        "# a-[ ]>#[[ b\n"
+    );
+}
+
+#[test]
+fn join_lines_keeps_a_julia_block_comment_opener() {
+    let line = LineCommentTokens::from_strs(&["#"]);
+    let block = BlockCommentTokens::from_pairs(&[("#=", "=#")]);
+    assert_state!(
+        "# -[a]>\n#= b\n",
+        |(text, sels)| join(text, sels, Some(CommentTokens::Both(&line, &block))),
+        "# a-[ ]>#= b\n"
+    );
+}
+
+#[test]
+fn join_lines_keeps_the_token_of_a_comment_after_a_shebang() {
+    let line = LineCommentTokens::from_strs(&["#"]);
+    assert_state!(
+        "-[#]>!/bin/sh\n# x\n",
+        |(text, sels)| join(text, sels, Some(CommentTokens::Line(&line))),
+        "#!/bin/sh-[ ]># x\n"
     );
 }

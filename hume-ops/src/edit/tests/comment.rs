@@ -136,6 +136,40 @@ fn a_line_already_commented_gets_a_second_token_when_another_line_is_not() {
     );
 }
 
+fn cmake() -> Lang {
+    Lang {
+        line: line(&["#"]),
+        block: block(&[("#[[", "]]")]),
+    }
+}
+
+#[test]
+fn a_block_comment_opener_is_not_a_line_comment() {
+    assert_state!(
+        "-[# a\n#[[ b]>\n",
+        toggle(&cmake(), MultiLineComments::Line),
+        "# -[# a\n# #[[ b]>\n"
+    );
+}
+
+#[test]
+fn a_shebang_is_commented_not_uncommented() {
+    assert_state!(
+        "-[#]>!/bin/sh\n",
+        toggle(&sh(), MultiLineComments::Line),
+        "# -[#]>!/bin/sh\n"
+    );
+}
+
+#[test]
+fn a_line_starting_with_a_bang_below_the_first_line_is_uncommented() {
+    assert_state!(
+        "x\n-[#]>!a\n",
+        toggle(&sh(), MultiLineComments::Line),
+        "x\n-[!]>a\n"
+    );
+}
+
 // ── Block comments ───────────────────────────────────────────────────────
 
 #[test]

@@ -1,7 +1,7 @@
 use super::super::*;
 use crate::auto_pairs::{DEFAULT_PAIRS, Pair};
 use crate::edit::insert::line_indent_range;
-use hume_core::LineCommentTokens;
+use hume_core::{BlockCommentTokens, CommentTokens, LineCommentTokens};
 use hume_editing::indent::BreakIndent;
 use hume_editing::selection::{EditView, SelectionSet};
 use hume_editing::tab_style::{IndentFormat, TabStyle};
@@ -83,7 +83,7 @@ fn break_in_comments(
         place,
         &[],
         &[],
-        Some(&tokens),
+        Some(CommentTokens::Line(&tokens)),
         logging(indent, asked),
     )
 }
@@ -106,7 +106,7 @@ fn break_in(
     place: LineBreak,
     allowed: &[ExclusiveRange<CharOffset>],
     pairs: &[Pair],
-    comments: Option<&LineCommentTokens>,
+    comments: Option<CommentTokens<'_>>,
     indent_at: impl FnMut(ClusterStart) -> Option<BreakIndent>,
 ) -> Edited {
     let plan = plan_line_breaks(
@@ -958,6 +958,94 @@ fn line_break_above_a_code_line_copies_its_indent() {
         "  -[x]>; // a\n",
         |(text, sels)| break_in_comments(text, sels, LineBreak::AboveLine, None, &mut Vec::new()),
         "  -[\n]>  x; // a\n"
+    );
+}
+
+/// [`break_in`] with `line` and `block` comment tokens, nothing owned and
+/// no pairs.
+fn break_with_tokens(
+    text: BufferText,
+    sels: SelectionSet,
+    place: LineBreak,
+    line: &[&str],
+    block: &[(&str, &str)],
+) -> Edited {
+    let line = LineCommentTokens::from_strs(line);
+    let block = BlockCommentTokens::from_pairs(block);
+    let tokens = CommentTokens::Both(&line, &block);
+    break_in(text, sels, place, &[], &[], Some(tokens), |_| None)
+}
+
+/// [`break_with_tokens`] in CMake, whose `#[[` block opener starts with its
+/// `#` line token.
+fn cmake_break(text: BufferText, sels: SelectionSet, place: LineBreak) -> Edited {
+    break_with_tokens(text, sels, place, &["#"], &[("#[[", "]]")])
+}
+
+/// [`break_in`] at the cursor in a language whose line comment token is `#`,
+/// with nothing owned and no pairs.
+fn sh_break(text: BufferText, sels: SelectionSet) -> Edited {
+    let line = LineCommentTokens::from_strs(&["#"]);
+    let tokens = CommentTokens::Line(&line);
+    break_in(
+        text,
+        sels,
+        LineBreak::AtCursor,
+        &[],
+        &[],
+        Some(tokens),
+        |_| None,
+    )
+}
+
+#[test]
+fn line_break_after_a_block_comment_opener_does_not_continue_it() {
+    assert_state!(
+        "  #[[ a-[\n]>",
+        |(text, sels)| cmake_break(text, sels, LineBreak::AtCursor),
+        "  #[[ a\n  -[\n]>"
+    );
+}
+
+#[test]
+fn line_break_above_a_block_comment_opener_does_not_continue_it() {
+    assert_state!(
+        "  #[[ -[a]>\n",
+        |(text, sels)| cmake_break(text, sels, LineBreak::AboveLine),
+        "  -[\n]>  #[[ a\n"
+    );
+}
+
+#[test]
+fn line_break_continues_a_line_token_longer_than_a_block_opener_prefix() {
+    assert_state!(
+        "--- a-[\n]>",
+        |(text, sels)| break_with_tokens(
+            text,
+            sels,
+            LineBreak::AtCursor,
+            &["--", "---"],
+            &[("--[[", "--]]")]
+        ),
+        "--- a\n--- -[\n]>"
+    );
+}
+
+#[test]
+fn line_break_at_the_end_of_a_shebang_does_not_continue_it() {
+    assert_state!(
+        "#!/bin/sh-[\n]>",
+        |(text, sels)| sh_break(text, sels),
+        "#!/bin/sh\n-[\n]>"
+    );
+}
+
+#[test]
+fn line_break_continues_a_comment_starting_with_a_bang_below_the_first_line() {
+    assert_state!(
+        "x\n#!a-[\n]>",
+        |(text, sels)| sh_break(text, sels),
+        "x\n#!a\n#-[\n]>"
     );
 }
 

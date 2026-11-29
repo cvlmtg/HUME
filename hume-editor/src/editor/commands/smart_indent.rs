@@ -13,7 +13,7 @@ use hume_ops::edit::{
 use hume_rope::offset::{CharOffset, ExclusiveRange};
 use hume_treesitter::indent::{electric_indent, indent_for_new_line};
 
-use super::comment::line_comment_tokens_at;
+use super::comment::comment_tokens_at_cluster;
 use super::{
     FocusedPane, apply_focused_edit_grouped, autoindent_armed, doc, effective_word_chars,
     indent_format, pane_view, rearm_autoindent_lines,
@@ -76,7 +76,7 @@ pub(super) fn break_line(
         pairs,
         format,
         new_indent,
-        |at| line_comment_tokens_at(buf, &state.config.languages, at),
+        |at| comment_tokens_at_cluster(buf, &state.config.languages, at),
     );
     apply_focused_edit_grouped(state, view, fp, move |s| apply_line_break_plan(s, plan));
 }

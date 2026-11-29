@@ -1,7 +1,7 @@
 //! `join-lines-select-spaces`: join lines inside each selection and select
 //! the inserted spaces.
 
-use hume_core::LineCommentTokens;
+use hume_core::CommentTokens;
 use hume_editing::edit::Edited;
 use hume_editing::edit::{Landing, Landings, edit};
 use hume_editing::selection::{EditView, Facing};
@@ -40,60 +40,63 @@ struct Join {
 /// whitespace of the next line) with a single space. Whitespace-only or empty
 /// next lines produce no separator; the newline is simply removed.
 ///
-/// `line_comments` gives the line comment tokens of the language at a line's
+/// `comment_tokens` gives the comment tokens of the language at a line's
 /// first non-blank cluster. When both lines of a pair start with the same
 /// token, the next line's token and the blanks after it go too, and a next
 /// line holding nothing else counts as blank.
 pub fn plan_join_lines<'t>(
     view: EditView<'_>,
-    mut line_comments: impl FnMut(ClusterStart) -> Option<&'t LineCommentTokens>,
+    mut comment_tokens: impl FnMut(ClusterStart) -> Option<CommentTokens<'t>>,
 ) -> JoinPlan {
     let text = view.text();
     let last_content_line = text.last_content_line();
     // The first line not yet joined: selections and the lines each spans
     // ascend, so a line an earlier selection joined is skipped.
     let mut next_unjoined = ContentLine::default();
-    let joins = view
-        .iter()
-        .map(|sel| {
-            let lines = sel.lines();
-            // A cursor on the last content line has no next line to join: the
-            // structural '\n' stays.
-            let end_line = if lines.start == lines.end {
-                lines.end.advance(1).min(last_content_line)
-            } else {
-                lines.end
-            };
-            let pairs = ExclusiveRange::new(lines.start.max(next_unjoined), end_line);
-            let joins = pairs
-                .iter()
-                .map(|line| {
-                    let next = line.advance(1);
-                    let next_break = text.lines().newline(next);
-                    let content_start =
-                        match shared_token_end(text, line, next, &mut line_comments) {
+    let joins =
+        view.iter()
+            .map(|sel| {
+                let lines = sel.lines();
+                // A cursor on the last content line has no next line to join: the
+                // structural '\n' stays.
+                let end_line = if lines.start == lines.end {
+                    lines.end.advance(1).min(last_content_line)
+                } else {
+                    lines.end
+                };
+                let first = lines.start.max(next_unjoined);
+                if first >= end_line {
+                    return Vec::new();
+                }
+                next_unjoined = end_line;
+                let mut token = comment_token(text, first, &mut comment_tokens);
+                ExclusiveRange::new(first, end_line)
+                    .iter()
+                    .map(|line| {
+                        let next = line.advance(1);
+                        let next_token = comment_token(text, next, &mut comment_tokens);
+                        let shared = shared_token_end(text, token, next_token);
+                        token = next_token;
+                        let next_break = text.lines().newline(next);
+                        let content_start = match shared {
                             Some(token_end) => next_nonblank(text, token_end, next_break.into())
                                 .unwrap_or(next_break),
                             None => text.lines().indent_end(next),
                         };
-                    let joined = ClusterRange::between(
-                        text.full_slice(),
-                        text.lines().newline(line),
-                        content_start.into(),
-                    )
-                    .expect("a line's break comes before the next line's content");
-                    Join {
-                        joined,
-                        separated: content_start < next_break,
-                    }
-                })
-                .collect::<Vec<_>>();
-            if !joins.is_empty() {
-                next_unjoined = end_line;
-            }
-            joins
-        })
-        .collect();
+                        let joined = ClusterRange::between(
+                            text.full_slice(),
+                            text.lines().newline(line),
+                            content_start.into(),
+                        )
+                        .expect("a line's break comes before the next line's content");
+                        Join {
+                            joined,
+                            separated: content_start < next_break,
+                        }
+                    })
+                    .collect()
+            })
+            .collect();
     JoinPlan {
         version: text.version(),
         joins,
@@ -158,19 +161,24 @@ pub fn apply_join_plan(state: EditState, plan: JoinPlan) -> Edited {
     })
 }
 
-/// The end of `next`'s line comment token when `line` starts with the same
-/// one.
-fn shared_token_end<'t>(
+/// The line comment token that starts `line`, in the language
+/// `comment_tokens` gives at its indent's end.
+fn comment_token<'t>(
     text: &BufferText,
     line: ContentLine,
-    next: ContentLine,
-    line_comments: &mut impl FnMut(ClusterStart) -> Option<&'t LineCommentTokens>,
+    comment_tokens: &mut impl FnMut(ClusterStart) -> Option<CommentTokens<'t>>,
+) -> Option<ClusterRange> {
+    let start = text.lines().indent_end(line);
+    line_comment_token(text, start, comment_tokens(start)?)
+}
+
+/// The end of `next`, the next line's token, when the line before starts
+/// with the same `token`.
+fn shared_token_end(
+    text: &BufferText,
+    token: Option<ClusterRange>,
+    next: Option<ClusterRange>,
 ) -> Option<ClusterBound> {
-    let mut token_of = |line| {
-        let tokens = line_comments(text.lines().indent_end(line))?;
-        line_comment_token(text, line, tokens)
-    };
-    let first = token_of(line)?;
-    let second = token_of(next)?;
-    (text.slice(first.chars()) == text.slice(second.chars())).then(|| second.end())
+    let (token, next) = (token?, next?);
+    (text.slice(token.chars()) == text.slice(next.chars())).then(|| next.end())
 }

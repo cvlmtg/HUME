@@ -13,7 +13,7 @@ use hume_ops::register::{CLIPBOARD_REGISTER, KILL_RING_REGISTER, Piece};
 use hume_ops::surround::wrap_each_selection;
 
 use super::super::{EditorState, doc_ops};
-use super::comment::line_comment_tokens_at;
+use super::comment::comment_tokens_at_cluster;
 use super::{
     CommandPane, ExitCursor, FocusedPane, apply_focused_edit_grouped, apply_pane_edit,
     apply_pane_motion, begin_insert_session_preserving_register, begin_typed_run, doc,
@@ -299,7 +299,7 @@ pub(in crate::editor) fn cmd_join_lines_select_spaces(
     ensure_syntax_current(state, &mut view.registry, bid, SyntaxUse::InjectedLanguages);
     let buf = state.buffers.get(bid);
     let plan = plan_join_lines(pane_view(state, view, t), |at| {
-        line_comment_tokens_at(buf, &state.config.languages, at)
+        comment_tokens_at_cluster(buf, &state.config.languages, at)
     });
     apply_pane_edit(state, view, t, move |s| apply_join_plan(s, plan))?;
     Ok(())

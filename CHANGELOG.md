@@ -56,6 +56,7 @@
 - After `Tab` completes a prompt line, `Up` recalls only history entries that start with the completed text.
 - A search a script runs while you walk a prompt's history keeps your place in it.
 - `:qa` with unsaved changes goes to the pane or tab already showing the unsaved buffer, instead of opening it in the current pane.
+- `G G` comments a shebang line, and a line that opens a block comment, such as CMake's `#[[`, instead of removing part of it.
 
 ## [0.22.2] - 2026-11-19
 

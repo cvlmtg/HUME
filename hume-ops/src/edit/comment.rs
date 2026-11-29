@@ -8,14 +8,14 @@
 //! uncommented, whichever kind it holds; otherwise every unit is commented
 //! in its preferred kind.
 
-use hume_core::{BlockCommentPair, CommentTokens, LineCommentTokens};
+use hume_core::{BlockCommentPair, CommentTokens};
 use hume_editing::edit::{Edited, Landing, Landings, edit};
 use hume_editing::selection::EditView;
 use hume_editing::state::EditState;
 use hume_editing::text::{BufferText, TextVersion};
 use hume_rope::cluster::{ClusterBound, ClusterRange, ClusterStart};
 use hume_rope::line::ContentLine;
-use hume_rope::offset::InclusiveRange;
+use hume_rope::offset::{CharOffset, InclusiveRange};
 
 use crate::word_unit::{next_nonblank, prev_nonblank};
 
@@ -342,24 +342,38 @@ fn line_token_deletion(
     line: ContentLine,
     tokens: CommentTokens<'_>,
 ) -> Option<ClusterRange> {
-    let token = line_comment_token(text, line, tokens.line()?)?;
+    let token = line_comment_token(text, text.lines().indent_end(line), tokens)?;
     let line_end = text.lines().newline(line).into();
     let end = single_space_after(text, token.end(), line_end).unwrap_or(token.end());
     ClusterRange::between(text.full_slice(), token.start(), end)
 }
 
-/// The longest of `tokens` that starts `line` after its indent: a line that
-/// has one is a comment line.
+/// The longest line token of `tokens` at `start`, a line's indent end: a
+/// line that has one is a comment line. It is not one when a block opener
+/// at least as long starts there (Lua's `--[[` after `--`), or when it is a
+/// shebang, `#!` at the start of the text.
 pub(in crate::edit) fn line_comment_token(
     text: &BufferText,
-    line: ContentLine,
-    tokens: &LineCommentTokens,
+    start: ClusterStart,
+    tokens: CommentTokens<'_>,
 ) -> Option<ClusterRange> {
-    let start = text.lines().indent_end(line);
+    if start.offset() == CharOffset::default() && match_forward(text, start, "#!").is_some() {
+        return None;
+    }
     let token_end = tokens
+        .line()?
         .iter()
         .filter_map(|token| match_forward(text, start, token))
         .max_by_key(|end| end.offset())?;
+    let opens_block = tokens.block().is_some_and(|block| {
+        block
+            .iter()
+            .filter_map(|pair| match_forward(text, start, pair.start()))
+            .any(|end| end.offset() >= token_end.offset())
+    });
+    if opens_block {
+        return None;
+    }
     ClusterRange::between(text.full_slice(), start, token_end)
 }
 
