@@ -132,7 +132,7 @@ Enter, `o` and `O` start the new line at the indent the surrounding code calls f
 
 When the first thing you type on a new line closes a block, such as a closing bracket or keyword, the line moves back to the block's indent. A closing word moves back once it is finished: when you type a space or punctuation after it, or press Enter. A line whose indent you changed by hand is left alone.
 
-This uses the language's grammar and its indentation rules, which [PLUM](syntax-highlighting.md) installs with `:plum-install-grammar <language>`. Without them, a new line copies the current line's indent, and nothing moves back as you type. Set `indent-smart` to `#f` to turn automatic indentation off: new lines then start at the left margin.
+This uses the language's grammar and its indentation rules, which [PLUM](syntax-highlighting.md) installs with `:plum-install-grammar <language>`. Without them, a new line copies the current line's indent, and nothing moves back as you type. Set `indent-smart` to `#f` to turn automatic indentation off: new lines then start at the left margin, except a line that continues a comment.
 
 New indentation follows the buffer's `indent-width` and `indent-style`, as `>` and `<` do. To indent with spaces in a language, set its `indent-style` to `soft` (see [Buffer options](settings.md#buffer-options)).
 
@@ -156,7 +156,9 @@ Line comments on several lines all start at the same column, and blank lines are
 
 With several selections, the primary selection decides, or the first selection with text when the primary's lines are all blank. If its lines are commented, `G G` uncomments every selection. Otherwise it comments every selection, including lines that already have a comment.
 
-Enter, `o` and `O` on a line that starts with a line comment start the new line with the same comment, at the same indent, along with the spaces after the comment marker. Enter before the marker breaks the line as usual. A comment after code on the same line isn't continued.
+Enter, `o` and `O` on a line that starts with a line comment start the new line with the same comment, at the same indent, along with the spaces after the comment marker. Enter before the marker breaks the line as usual. A comment after code on the same line isn't continued. If you leave a continued line without typing on it, Esc or Enter removes the space after its marker.
+
+A line that opens a block comment, such as Lua's `--[[`, isn't a line comment, and neither is a first line starting with `#!`.
 
 `J` on two lines that start with the same line comment drops the second line's marker, so the comment reads as one line.
 

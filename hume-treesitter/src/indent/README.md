@@ -9,7 +9,7 @@ The model `indent.rs`, `walk.rs` and `query.rs` implement: the width a line gets
   semantics from this document.
 - **Widths, never whitespace.** The model takes typed positions and returns display widths
   (`BufferLineCol`). `hume-ops` decides when a line break or a typed line consults it, and
-  `TabStyle::render_indent` turns a width into tabs and spaces.
+  `IndentFormat::render` turns a width into tabs and spaces.
 - **Typed coordinates.** Bytes, chars and lines convert only through `BufferText`. Lines after the
   planned break are a private `PlannedLine` type, so a pre-insertion line cannot be compared with
   one.

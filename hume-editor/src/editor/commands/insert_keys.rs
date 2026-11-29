@@ -125,7 +125,8 @@ pub(in crate::editor) fn insert_default_key(
         // its closing token. The new line gets the indent `break_line`
         // computes: the syntax tree's width, or a copy of the current
         // line's leading whitespace when there is none, or no indent with
-        // `indent-smart` off.
+        // `indent-smart` off. A break in a comment line continues the
+        // comment instead.
         //
         // `allowed` (vim autoindent parity): only vacate a blank line's
         // whitespace if it's owned by an earlier auto-indent this session

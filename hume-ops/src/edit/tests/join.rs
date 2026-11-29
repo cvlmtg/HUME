@@ -4,7 +4,7 @@ use hume_editing::selection::{EditView, SelectionSet};
 use hume_editing::text::BufferText;
 use test_fixtures::assert_state;
 
-// ── join_lines_select_spaces ───────────────────────────────────────────────
+// ── plan_join_lines ────────────────────────────────────────────────────────
 
 /// Plan and apply one join, every line in a language with `comments`.
 fn join(text: BufferText, sels: SelectionSet, comments: Option<CommentTokens<'_>>) -> Edited {

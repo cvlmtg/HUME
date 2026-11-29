@@ -40,7 +40,8 @@ fn indent_tree(state: &mut EditorState, scopes: &mut ScopeRegistry, bid: BufferI
 /// the single path Enter, `o` and `O` share. `allowed` is the session's
 /// autoindent ownership record (see `autoindent_owned`).
 ///
-/// With `indent-smart` off every new line starts at the left margin.
+/// With `indent-smart` off every new line starts at the left margin, except
+/// one that continues a comment.
 /// Otherwise the tree is brought current and a new line gets the width it
 /// computes, or a copy of the current line's indent where it computes none
 /// (no grammar, no indents query). A break in a comment line continues the

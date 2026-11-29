@@ -192,7 +192,8 @@ struct PlannedBreak {
 
 /// How [`plan_line_breaks`] indents a new line.
 pub enum NewLineIndent<F> {
-    /// Every new line starts at the left margin.
+    /// Every new line starts at the left margin, except one that continues
+    /// a comment (see [`plan_line_breaks`]).
     LeftMargin,
     /// A new line copies the leading whitespace of the line it breaks,
     /// unless the provider answers for the split point: the cursor for

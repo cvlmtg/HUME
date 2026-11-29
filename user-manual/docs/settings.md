@@ -92,7 +92,7 @@ A buffer option you set, with `:set buffer` or from a hook in your `init.scm`, b
 | `gutter-line-numbers` | `absolute` \| `relative` \| `hybrid` | `hybrid` | Line number display in the gutter |
 | `gutter-signs` | `always[:N]` \| `auto[:N]` | `always` | Gutter column for plugin-supplied signs (diagnostics, git changes, etc). Values are listed under this table |
 | `indent-guides` | bool | `true` | Draw vertical guides at each indentation level |
-| `indent-smart` | bool | `true` | Enter, `o` and `O` indent a new line from the language's syntax, or copy the current line's indent when the language has no grammar. A closing token such as `}` typed on that new line moves it back to its block's indent. `false`: new lines start at the left margin, and nothing moves back as you type |
+| `indent-smart` | bool | `true` | Enter, `o` and `O` indent a new line from the language's syntax, or copy the current line's indent when the language has no grammar. A closing token such as `}` typed on that new line moves it back to its block's indent. `false`: new lines start at the left margin, except a line that continues a comment, and nothing moves back as you type |
 | `indent-style` | `hard` \| `soft` | `hard` | What `Tab` inserts: `hard` = literal `\t`; `soft` = spaces to next tab stop |
 | `indent-width` | integer, 1–255 | `4` | Spaces per indent level, and how wide a tab character is drawn |
 | `insert-auto-pairs` | bool | `true` | Enable auto-pair insertion |
