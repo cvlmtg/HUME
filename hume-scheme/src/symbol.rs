@@ -93,6 +93,8 @@ predefined! {
     pub(crate) CONS = "cons",
     pub(crate) APPEND = "append",
     pub(crate) LIST_TO_VECTOR = "list->vector",
+    pub(crate) APPLY = "apply",
+    pub(crate) VALUES = "values",
     pub(crate) DEFINE_SYNTAX = "define-syntax",
     pub(crate) SYNTAX_RULES = "syntax-rules",
     pub(crate) SYNTAX_ERROR = "syntax-error",

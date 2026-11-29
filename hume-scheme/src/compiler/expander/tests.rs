@@ -156,7 +156,9 @@ fn rewrite_to_core_heads(expander: &mut Expander<'_>, form: Stx) -> usize {
                         ..
                     }
             )
-        ) || core.and_then(derived::rewrite).is_some()
+        ) || core
+            .and_then(|core| Expansion::of(core).rewrite())
+            .is_some()
         {
             let rewritten = expander
                 .expand_once(form)
@@ -204,8 +206,8 @@ fn rewrite_to_core_heads(expander: &mut Expander<'_>, form: Stx) -> usize {
 fn derived_forms_rewrite_to_core_heads() {
     for (source, rewrites) in [
         ("(let ((x 1) (y 2)) x y)", 1),
-        ("(let loop ((x 1)) (loop x))", 2),
-        ("(let* ((x 1) (y x)) y)", 3),
+        ("(let loop ((x 1)) (loop x))", 1),
+        ("(let* ((x 1) (y x)) y)", 1),
         ("(letrec ((x 1) (y 2)) y)", 2),
         ("(letrec* ((x 1)) x)", 1),
         ("(and a b c)", 3),
@@ -216,7 +218,7 @@ fn derived_forms_rewrite_to_core_heads() {
         ("(cond (a 1) (else 2))", 2),
         ("(cond (a) (b => f))", 4),
         ("(case k ((1) a) (else b))", 1),
-        ("(do ((i 0 (f i))) ((g i) i) (h))", 3),
+        ("(do ((i 0 (f i))) ((g i) i) (h))", 1),
         ("`(1 ,(and a b))", 3),
         ("(cond-expand (no-such-feature 1) (else (when a b)))", 2),
     ] {
@@ -230,11 +232,14 @@ fn derived_forms_rewrite_to_core_heads() {
         ("(unless t a)", "(if t (if #f #f) (begin a))"),
         ("(and a b)", "(if a (and b) #f)"),
         ("(let ((x 1) (y 2)) y)", "((lambda (x y) y) 1 2)"),
-        ("(let* ((x 1) (y 2)) y)", "(let ((x 1)) (let ((y 2)) y))"),
-        ("(let* () y)", "(let () y)"),
+        (
+            "(let* ((x 1) (y 2)) y)",
+            "((lambda (x) ((lambda (y) y) 2)) 1)",
+        ),
+        ("(let* () y)", "((lambda () y))"),
         (
             "(let loop ((x 1)) x)",
-            "((let () (define loop (lambda (x) x)) loop) 1)",
+            "(((lambda () (define loop (lambda (x) x)) loop)) 1)",
         ),
         (
             "(letrec* ((x 1)) x)",
@@ -254,11 +259,12 @@ fn derived_forms_rewrite_to_core_heads() {
         ),
         (
             "(do ((i 0 (f i)) (j 1)) ((g i) i) (h))",
-            "(let do ((i 0) (j 1)) (if (g i) (begin i) (begin (h) (do (f i) j))))",
+            "(((lambda () (define do (lambda (i j) (if (g i) (begin i) (begin (h) (do (f i) j))))) \
+               do)) 0 1)",
         ),
         (
             "(do ((i 0)) (#t))",
-            "(let do ((i 0)) (if #t (if #f #f) (begin (do i))))",
+            "(((lambda () (define do (lambda (i) (if #t (if #f #f) (begin (do i))))) do)) 0)",
         ),
         ("(cond-expand (r7rs 1 2) (else 3))", "(begin 1 2)"),
         (
@@ -1129,7 +1135,7 @@ fn errors_in_expansions_report_the_use_span() {
 }
 
 #[test]
-fn an_include_chain_costs_logarithmic_lookups() {
+fn a_long_include_chain_refuses_its_first_file_at_its_end() {
     const DEPTH: usize = 512;
     let chain = |cycle: bool| {
         move |filename: &str, _: Option<&str>| {
@@ -1146,23 +1152,6 @@ fn an_include_chain_costs_logarithmic_lookups() {
             Ok((filename.to_owned(), text))
         }
     };
-
-    let steps = with_expander(
-        &[],
-        "(include \"f0.scm\")",
-        Some(Box::new(chain(false))),
-        |mut expander, form| {
-            rewrite_to_core_heads(&mut expander, form);
-            expander.spans.open_steps
-        },
-    );
-    // An AVL tree of n keys is at most 1.4405 log2(n + 2) high, so a lookup
-    // visits at most that many keys plus one.
-    let height = (1.4405 * ((DEPTH + 2) as f64).log2()).floor() as usize;
-    assert!(
-        steps <= DEPTH * (height + 1),
-        "{steps} steps for {DEPTH} nested includes"
-    );
 
     let error = with_expander(
         &[],

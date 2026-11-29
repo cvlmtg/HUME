@@ -10,6 +10,7 @@ use crate::error::Error;
 use crate::heap::{EnvironmentHandle, Heap, Rooted, StringHandle};
 use crate::host::Host;
 use crate::library::{self, Found, Libraries, LibraryName};
+use crate::reader::{Reader, SpanTable};
 use crate::symbol::{Symbol, SymbolTable};
 use crate::value::Value;
 
@@ -143,21 +144,21 @@ impl TopLevel {
 
     /// The name that identifies the file `filename`, which an include in
     /// the source `including` names, with its text, as the include resolver
-    /// supplies it; `including` is `None` for a datum given to `eval`. A file
-    /// the resolver does not supply, or one that `is_open` says the include
-    /// is already reading, is `cannot include`, which the caller places.
+    /// supplies it; `including` is `None` for a datum given to `eval`, which
+    /// is read from no file. A file the resolver does not supply, or one the
+    /// include is already reading, is `cannot include`, which the caller
+    /// places.
     pub(crate) fn find_include(
         &self,
         heap: &mut Heap,
         filename: StringHandle,
-        including: Option<&str>,
-        is_open: impl FnOnce(&str) -> bool,
+        including: Option<&Reading>,
     ) -> Result<(String, String), Error> {
         let name = heap.string(filename).to_str().into_owned();
         let found = self
-            .find_file(&name, including)
+            .find_file(&name, including.map(|reading| &**reading.name()))
             .and_then(|(resolved, text)| {
-                if is_open(&resolved) {
+                if including.is_some_and(|reading| reading.includes(&resolved)) {
                     return Err("the file includes itself".to_owned());
                 }
                 Ok((resolved, text))
@@ -179,4 +180,86 @@ impl TopLevel {
             self.resolutions += 1;
         }
     }
+}
+
+/// A file a form is read from, with each file an include read it from,
+/// directly or not. An include of any of them would never end.
+#[derive(Clone)]
+pub(crate) struct Reading(Rc<Open>);
+
+struct Open {
+    name: Rc<str>,
+    outer: Option<Reading>,
+}
+
+impl Reading {
+    /// The file `name`, which no include read.
+    pub(crate) fn root(name: Rc<str>) -> Self {
+        Self(Rc::new(Open { name, outer: None }))
+    }
+
+    /// The file `name`, which an include read from this one.
+    pub(crate) fn enter(&self, name: Rc<str>) -> Self {
+        Self(Rc::new(Open {
+            name,
+            outer: Some(self.clone()),
+        }))
+    }
+
+    /// The name of the file.
+    pub(crate) fn name(&self) -> &Rc<str> {
+        &self.0.name
+    }
+
+    /// Whether the file `name` is this one or one it was included from.
+    pub(crate) fn includes(&self, name: &str) -> bool {
+        let mut reading = Some(self);
+        while let Some(Reading(open)) = reading {
+            if *open.name == *name {
+                return true;
+            }
+            reading = open.outer.as_ref();
+        }
+        false
+    }
+}
+
+/// The file names of an include of `items`, when there is one or more and
+/// each is a string. R7RS §4.1.7: "Both include and include-ci take one or
+/// more filenames expressed as string literals", as `include` and
+/// `include-library-declarations` library declarations do (§5.6.1).
+pub(crate) fn filenames(items: impl IntoIterator<Item = Value>) -> Option<Vec<StringHandle>> {
+    let filenames: Vec<StringHandle> = items
+        .into_iter()
+        .map(|item| match item {
+            Value::String(filename) => Some(filename),
+            _ => None,
+        })
+        .collect::<Option<_>>()?;
+    (!filenames.is_empty()).then_some(filenames)
+}
+
+/// Every datum of `text`, the text of the file `source`, each with the
+/// spans the reader recorded for it, read as if the text began with
+/// `#!fold-case` when `fold_case` is set. R7RS §4.1.7: an include reads
+/// its files "as if by repeated applications of read".
+pub(crate) fn read_data(
+    heap: &mut Heap,
+    symbols: &mut SymbolTable,
+    source: &Rc<str>,
+    text: &str,
+    fold_case: bool,
+) -> Result<Vec<(Value, SpanTable)>, Error> {
+    let mut reader = Reader::new(text);
+    if fold_case {
+        reader = reader.fold_case();
+    }
+    let mut data = Vec::new();
+    while let Some(datum) = reader
+        .read(heap, symbols)
+        .map_err(|error| Error::read(error, source))?
+    {
+        data.push((datum, reader.take_spans()));
+    }
+    Ok(data)
 }

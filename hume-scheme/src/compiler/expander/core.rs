@@ -112,15 +112,6 @@ impl Core {
         BY_INDEX[keyword.predefined_index()?]
     }
 
-    /// Whether the form stands for the forms it expands to, as `begin`
-    /// does, so a definition among them is a definition where the form is.
-    pub(super) fn splices(self) -> bool {
-        matches!(
-            self,
-            Self::CondExpand | Self::Include | Self::IncludeCi | Self::DefineRecordType
-        )
-    }
-
     /// The name of the form's keyword, as a syntax error about it names it.
     pub(super) fn name(self) -> &'static str {
         self.keyword().predefined_name()

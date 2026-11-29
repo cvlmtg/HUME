@@ -72,7 +72,8 @@ use super::room::{Place, Start};
 use super::stacks::{Activation, Protocol, Stacks};
 use super::{Site, Vm};
 use crate::compiler::{
-    Environment, Imports, Origin, TopLevelForm, compile, select_declarations, top_level_form,
+    CondExpandRefusal, Environment, Imports, Origin, TopLevelForm, compile, select_declarations,
+    top_level_form,
 };
 use crate::error::{Error, Halt, Location};
 use crate::heap::{EnvironmentHandle, Heap, Rooted};
@@ -80,7 +81,7 @@ use crate::library::{Found, ImportSet, Library, LibraryName, Loading, import_dec
 use crate::lists::elements;
 use crate::reader::{Reader, SpanTable, Suspended};
 use crate::symbol::{Symbol, SymbolTable};
-use crate::toplevel::TopLevel;
+use crate::toplevel::{Reading, TopLevel, filenames, read_data};
 use crate::value::Value;
 
 /// An evaluation frame's activation.
@@ -136,9 +137,6 @@ pub(super) struct LibraryLoad {
     exports: Vec<Exported>,
     /// What is left of each list of items being processed, innermost last.
     cursors: Vec<Cursor>,
-    /// How many of `cursors` each source they were read from has, so an
-    /// include of an open file is refused in constant time.
-    open: FxHashMap<Rc<str>, usize>,
     /// Where the item in progress is.
     at: Location,
 }
@@ -158,7 +156,8 @@ struct Cursor {
     kind: Items,
     items: vec::IntoIter<Value>,
     spans: Rc<SpanTable>,
-    source: Rc<str>,
+    /// The file the items were read from.
+    reading: Reading,
     /// Keeps `items` alive when they are no part of the library's form: a
     /// declaration read from a file.
     _keeps: Option<Rooted>,
@@ -214,31 +213,6 @@ impl Text {
             suspended,
             imports,
         }
-    }
-}
-
-impl LibraryLoad {
-    /// Processes the items of `cursor` before what is left of the others.
-    fn push(&mut self, cursor: Cursor) {
-        *self.open.entry(Rc::clone(&cursor.source)).or_insert(0) += 1;
-        self.cursors.push(cursor);
-    }
-
-    /// Drops the innermost list, which has no item left.
-    fn pop(&mut self) {
-        let cursor = self.cursors.pop().expect("a list is being processed");
-        let hash_map::Entry::Occupied(mut open) = self.open.entry(cursor.source) else {
-            unreachable!("a cursor's source is counted while it is open");
-        };
-        *open.get_mut() -= 1;
-        if *open.get() == 0 {
-            open.remove();
-        }
-    }
-
-    /// Whether `source` is the source of a list being processed.
-    fn is_open(&self, source: &str) -> bool {
-        self.open.contains_key(source)
     }
 }
 
@@ -598,13 +572,12 @@ impl Vm {
                 span: spans.get(form),
             },
             cursors: Vec::new(),
-            open: FxHashMap::default(),
         };
-        load.push(Cursor {
+        load.cursors.push(Cursor {
             kind: Items::Declarations,
             items: declarations,
             spans,
-            source,
+            reading: Reading::root(source),
             _keeps: None,
         });
         self.environment_frame(Job::Library(load), environment, start);
@@ -642,14 +615,15 @@ impl Vm {
                 return self.complete_library(heap, top, environment);
             };
             let Some(item) = cursor.items.next() else {
-                load.pop();
+                load.cursors.pop();
                 continue;
             };
-            let (kind, spans, source) = (
+            let (kind, spans, reading) = (
                 cursor.kind,
                 Rc::clone(&cursor.spans),
-                Rc::clone(&cursor.source),
+                cursor.reading.clone(),
             );
+            let source = Rc::clone(reading.name());
             load.at = Location {
                 source: Rc::clone(&source),
                 span: spans.get(item),
@@ -660,7 +634,10 @@ impl Vm {
             };
             match kind {
                 Items::Files(included) => {
-                    let (resolved, text) = self.find_include(heap, top, item, &source)?;
+                    let Value::String(filename) = item else {
+                        unreachable!("a filename cursor holds strings");
+                    };
+                    let (resolved, text) = top.find_include(heap, filename, Some(&reading))?;
                     match included {
                         Included::Body { fold_case } => {
                             let start = self.admit(Place::Above)?;
@@ -669,7 +646,7 @@ impl Vm {
                             return Ok(());
                         }
                         Included::Declarations => {
-                            self.push_declarations(heap, symbols, resolved, &text)?;
+                            self.push_declarations(heap, symbols, &reading, resolved, &text)?;
                         }
                     }
                 }
@@ -690,7 +667,7 @@ impl Vm {
                         kind,
                         items,
                         spans: Rc::clone(&spans),
-                        source: Rc::clone(&source),
+                        reading: reading.clone(),
                         _keeps: None,
                     };
                     let included = match parts.next() {
@@ -707,7 +684,7 @@ impl Vm {
                             continue;
                         }
                         Some(Value::Symbol(Symbol::BEGIN)) => {
-                            load.push(cursor(Items::Body, parts));
+                            load.cursors.push(cursor(Items::Body, parts));
                             continue;
                         }
                         Some(Value::Symbol(Symbol::COND_EXPAND)) => {
@@ -715,11 +692,17 @@ impl Vm {
                                 unreachable!("a declaration with a head is a pair");
                             };
                             let clauses = heap.cdr(pair);
-                            let selected = select_declarations(heap, symbols, top, origin, clauses)
-                                .ok_or_else(malformed)?
-                                .ok_or_else(|| Error::no_cond_expand_clause(item))?;
+                            let selected =
+                                select_declarations(heap, symbols, &mut top.libraries, clauses)
+                                    .map_err(|refusal| match refusal {
+                                        CondExpandRefusal::Malformed => malformed(),
+                                        CondExpandRefusal::NoClause => {
+                                            Error::no_cond_expand_clause(item)
+                                        }
+                                    })?;
                             let declarations = elements(heap, selected).map_err(|_| malformed())?;
-                            load.push(cursor(Items::Declarations, declarations.into_iter()));
+                            load.cursors
+                                .push(cursor(Items::Declarations, declarations.into_iter()));
                             continue;
                         }
                         Some(Value::Symbol(Symbol::INCLUDE)) => Included::Body { fold_case: false },
@@ -731,69 +714,40 @@ impl Vm {
                         }
                         _ => return Err(malformed()),
                     };
-                    let filenames: Vec<Value> = parts.collect();
-                    let strings = filenames
-                        .iter()
-                        .all(|filename| matches!(filename, Value::String(_)));
-                    if filenames.is_empty() || !strings {
-                        return Err(malformed());
-                    }
-                    load.push(cursor(Items::Files(included), filenames.into_iter()));
+                    let filenames = filenames(parts).ok_or_else(malformed)?;
+                    let filenames: Vec<Value> = filenames.into_iter().map(Value::String).collect();
+                    load.cursors
+                        .push(cursor(Items::Files(included), filenames.into_iter()));
                 }
             }
         }
     }
 
-    /// The name the include resolver gives the file `filename`, a string of
-    /// an include declaration of the running frame, a library frame, that
-    /// is in the source `including`, with its text. A file the resolver does
-    /// not supply, or that is the source of a list the frame is processing,
-    /// is `cannot include`.
-    fn find_include(
-        &mut self,
-        heap: &mut Heap,
-        top: &TopLevel,
-        filename: Value,
-        including: &str,
-    ) -> Result<(String, String), Error> {
-        let Value::String(filename) = filename else {
-            unreachable!("a filename cursor holds strings");
-        };
-        let load = running_library_load(&mut self.stacks);
-        top.find_include(heap, filename, Some(including), |resolved| {
-            load.is_open(resolved)
-        })
-    }
-
     /// Reads every datum of `text`, the text of the file `source`, which an
     /// `include-library-declarations` declaration of the running frame, a
-    /// library frame, includes, and makes each a list of one declaration for
-    /// the frame to process next, the first datum first.
+    /// library frame, includes from the file `reading`, and makes each a
+    /// list of one declaration for the frame to process next, the first
+    /// datum first.
     fn push_declarations(
         &mut self,
         heap: &mut Heap,
         symbols: &mut SymbolTable,
+        reading: &Reading,
         source: String,
         text: &str,
     ) -> Result<(), Error> {
         let source: Rc<str> = Rc::from(source);
-        let mut reader = Reader::new(text);
-        let mut cursors = Vec::new();
-        while let Some(datum) = reader
-            .read(heap, symbols)
-            .map_err(|error| Error::read(error, &source))?
-        {
-            cursors.push(Cursor {
+        let data = read_data(heap, symbols, &source, text, false)?;
+        let inside = reading.enter(source);
+        let load = running_library_load(&mut self.stacks);
+        for (datum, spans) in data.into_iter().rev() {
+            load.cursors.push(Cursor {
                 kind: Items::Declarations,
                 items: vec![datum].into_iter(),
-                spans: Rc::new(reader.take_spans()),
-                source: Rc::clone(&source),
+                spans: Rc::new(spans),
+                reading: inside.clone(),
                 _keeps: Some(heap.root(datum)),
             });
-        }
-        let load = running_library_load(&mut self.stacks);
-        for cursor in cursors.into_iter().rev() {
-            load.push(cursor);
         }
         Ok(())
     }

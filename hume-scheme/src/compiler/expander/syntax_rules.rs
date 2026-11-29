@@ -20,8 +20,7 @@ use std::ops::Range;
 
 use rustc_hash::FxHashMap;
 
-use super::derived::operands;
-use super::stx::{Element, Identifier, OpenObjects, Stx};
+use super::stx::{Identifier, OpenObjects, Stx};
 use super::{Denotation, Expander, Sight, Site};
 use crate::equivalence;
 use crate::error::Error;
@@ -63,17 +62,35 @@ enum Pattern {
     Literal(Identifier),
     /// Matches an equal datum.
     Constant(Value),
-    List(Box<Sequence>),
-    Vector(Box<Sequence>),
+    Fixed(Box<Fixed>),
+    Repeating(Box<Repeating>),
+    Vector(Box<VectorPattern>),
 }
 
-/// The elements of a list or a vector pattern.
-struct Sequence {
-    before: Vec<Pattern>,
-    repeated: Option<Repeated>,
+/// A list pattern with no ellipsis.
+struct Fixed {
+    elements: Vec<Pattern>,
     /// What the rest of a list after its elements matches, `None` when only
     /// the empty list does.
     tail: Option<Pattern>,
+}
+
+/// A list pattern with an ellipsis.
+struct Repeating {
+    /// The patterns before the one the ellipsis follows.
+    before: Vec<Pattern>,
+    repeated: Repeated,
+    /// What the rest of a list after its elements matches, `None` when only
+    /// the empty list does.
+    tail: Option<Pattern>,
+}
+
+/// A vector pattern.
+struct VectorPattern {
+    /// The patterns before the one an ellipsis follows, or all of them when
+    /// there is no ellipsis.
+    before: Vec<Pattern>,
+    repeated: Option<Repeated>,
 }
 
 /// A subpattern an ellipsis follows, and the patterns after the ellipsis.
@@ -105,38 +122,138 @@ struct Part {
     repeats: Vec<Vec<usize>>,
 }
 
-/// What a pattern variable is bound to: the form it matched, or, under an
-/// ellipsis, what it is bound to in each repetition.
-enum Match {
-    One(Stx),
-    Many(Vec<Match>),
+/// What a pattern variable under `depth` ellipses is bound to by a match:
+/// its one form, under no ellipsis, or else `depth` levels of sequences,
+/// one per repetition of the ellipsis at that level, the forms matched at
+/// the innermost. Each level is kept flat, in the order its items were
+/// matched.
+struct Binding {
+    /// For each level but the innermost, from the outermost, where each of
+    /// its sequences starts among the items of the level below.
+    starts: Vec<Vec<usize>>,
+    forms: Vec<Stx>,
 }
 
-impl Sequence {
-    /// Moves the sequence's patterns to `into`, leaving it empty.
-    fn take_patterns(&mut self, into: &mut Vec<Pattern>) {
-        into.append(&mut self.before);
-        if let Some(Repeated {
-            pattern, mut after, ..
-        }) = self.repeated.take()
-        {
-            into.push(pattern);
-            into.append(&mut after);
+/// The items of one level of a [`Binding`]: sequences, above the innermost
+/// level, or forms.
+#[derive(Clone)]
+struct Items<'m> {
+    binding: &'m Binding,
+    /// The level, counted from 1 at the outermost.
+    level: usize,
+    range: Range<usize>,
+}
+
+/// What a pattern variable is bound to in the repetitions being
+/// transcribed.
+#[derive(Clone)]
+enum View<'m> {
+    Form(&'m Stx),
+    /// The items one repetition each of an ellipsis takes in turn.
+    Items(Items<'m>),
+}
+
+impl Pattern {
+    /// Moves the patterns this one is built of to `into`, leaving it with
+    /// none.
+    fn take_nested(&mut self, into: &mut Vec<Pattern>) {
+        match self {
+            Self::Fixed(fixed) => {
+                into.append(&mut fixed.elements);
+                into.extend(fixed.tail.take());
+            }
+            Self::Repeating(repeating) => {
+                into.append(&mut repeating.before);
+                repeating.repeated.take_nested(into);
+                into.extend(repeating.tail.take());
+            }
+            Self::Vector(vector) => {
+                into.append(&mut vector.before);
+                if let Some(repeated) = &mut vector.repeated {
+                    repeated.take_nested(into);
+                }
+            }
+            Self::Variable(_) | Self::Underscore | Self::Literal(_) | Self::Constant(_) => {}
         }
-        into.extend(self.tail.take());
     }
 }
 
-impl Drop for Sequence {
-    /// Drops the sequences nested in this one from a stack, so a pattern
+impl Repeated {
+    /// Moves its patterns to `into`, leaving it with none.
+    fn take_nested(&mut self, into: &mut Vec<Pattern>) {
+        into.push(mem::replace(&mut self.pattern, Pattern::Underscore));
+        into.append(&mut self.after);
+    }
+}
+
+impl Drop for Pattern {
+    /// Drops the patterns nested in this one from a stack, so a pattern
     /// nested to any depth drops in constant Rust stack.
     fn drop(&mut self) {
         let mut pending = Vec::new();
-        self.take_patterns(&mut pending);
+        self.take_nested(&mut pending);
         while let Some(mut pattern) = pending.pop() {
-            if let Pattern::List(sequence) | Pattern::Vector(sequence) = &mut pattern {
-                sequence.take_patterns(&mut pending);
+            pattern.take_nested(&mut pending);
+        }
+    }
+}
+
+impl Binding {
+    fn new(depth: usize) -> Self {
+        Self {
+            starts: vec![Vec::new(); depth.saturating_sub(1)],
+            forms: Vec::new(),
+        }
+    }
+
+    /// Opens the next sequence of the level of the ellipsis at `level`,
+    /// counted from 1 at the outermost, when the variable is under more
+    /// ellipses than `level`.
+    fn open(&mut self, level: usize) {
+        let below = self.count(level + 1);
+        if let Some(starts) = self.starts.get_mut(level - 1) {
+            starts.push(below);
+        }
+    }
+
+    /// The number of items at `level`, one the variable is under.
+    fn count(&self, level: usize) -> usize {
+        self.starts
+            .get(level - 1)
+            .map_or(self.forms.len(), Vec::len)
+    }
+
+    /// The whole binding of a variable under `depth` ellipses, `None` for
+    /// one under none that the match did not reach.
+    fn view(&self, depth: usize) -> Option<View<'_>> {
+        Some(match depth {
+            0 => View::Form(self.forms.first()?),
+            _ => View::Items(Items {
+                binding: self,
+                level: 1,
+                range: 0..self.count(1),
+            }),
+        })
+    }
+}
+
+impl<'m> Items<'m> {
+    /// The `index`th of the items.
+    fn get(&self, index: usize) -> View<'m> {
+        let (binding, item) = (self.binding, self.range.start + index);
+        match binding.starts.get(self.level - 1) {
+            Some(starts) => {
+                let end = starts
+                    .get(item + 1)
+                    .copied()
+                    .unwrap_or_else(|| binding.count(self.level + 1));
+                View::Items(Items {
+                    binding,
+                    level: self.level + 1,
+                    range: starts[item]..end,
+                })
             }
+            None => View::Form(&binding.forms[item]),
         }
     }
 }
@@ -172,22 +289,6 @@ impl Drop for Template {
         self.take_nested(&mut pending);
         while let Some(mut template) = pending.pop() {
             template.take_nested(&mut pending);
-        }
-    }
-}
-
-impl Drop for Match {
-    /// Drops the bindings nested in this one from a stack, so a variable
-    /// under any number of ellipses drops in constant Rust stack.
-    fn drop(&mut self) {
-        let Self::Many(parts) = self else {
-            return;
-        };
-        let mut pending = mem::take(parts);
-        while let Some(mut binding) = pending.pop() {
-            if let Self::Many(parts) = &mut binding {
-                pending.append(parts);
-            }
         }
     }
 }
@@ -231,7 +332,7 @@ impl Macro {
     /// scope of its binding, in an expression that does not match any of
     /// the patterns", and so is a use whose output cannot be built.
     pub(super) fn expand(&self, expander: &mut Expander<'_>, site: &Site) -> Result<Stx, Error> {
-        let operands = operands(expander.heap, site);
+        let operands = site.operands(expander.heap);
         let matched = self.rules.iter().find_map(|rule| {
             let bindings = self.matches(expander, rule, operands.clone())?;
             Some((rule, bindings))
@@ -243,12 +344,12 @@ impl Macro {
     /// What the pattern variables of `rule` are bound to when `operands`,
     /// what follows a use's keyword, matches its pattern, `None` when it
     /// does not.
-    fn matches(&self, expander: &Expander<'_>, rule: &Rule, operands: Stx) -> Option<Vec<Match>> {
+    fn matches(&self, expander: &Expander<'_>, rule: &Rule, operands: Stx) -> Option<Vec<Binding>> {
         let heap = &*expander.heap;
-        let mut bindings: Vec<Match> = rule
+        let mut bindings: Vec<Binding> = rule
             .depths
             .iter()
-            .map(|_| Match::Many(Vec::new()))
+            .map(|&depth| Binding::new(depth))
             .collect();
         let mut work = vec![Matching::Match {
             pattern: &rule.pattern,
@@ -264,19 +365,13 @@ impl Macro {
                 } => (pattern, input, level),
                 Matching::Repetition { variables, level } => {
                     for variable in variables {
-                        if rule.depths[variable] > level {
-                            innermost(&mut bindings[variable], level - 1)
-                                .push(Match::Many(Vec::new()));
-                        }
+                        bindings[variable].open(level);
                     }
                     continue;
                 }
             };
             match pattern {
-                &Pattern::Variable(variable) => match rule.depths[variable] {
-                    0 => bindings[variable] = Match::One(input),
-                    depth => innermost(&mut bindings[variable], depth - 1).push(Match::One(input)),
-                },
+                &Pattern::Variable(variable) => bindings[variable].forms.push(input),
                 Pattern::Underscore => {}
                 // "An element in the input matches a literal identifier if
                 // and only if it is an identifier and either both its
@@ -301,9 +396,9 @@ impl Macro {
                 // Without an ellipsis, only the elements the pattern names
                 // are read, and the tail pattern matches the rest of the
                 // list as it is.
-                Pattern::List(sequence) if sequence.repeated.is_none() => {
+                Pattern::Fixed(fixed) => {
                     let mut rest = input;
-                    for pattern in &sequence.before {
+                    for pattern in &fixed.elements {
                         let element = rest.car(heap)?;
                         rest = rest.cdr(heap)?;
                         work.push(Matching::Match {
@@ -312,31 +407,21 @@ impl Macro {
                             level,
                         });
                     }
-                    match &sequence.tail {
-                        Some(pattern) => work.push(Matching::Match {
-                            pattern,
-                            input: rest,
-                            level,
-                        }),
-                        None if rest.is_empty_list() => {}
-                        None => return None,
-                    }
+                    queue_tail(fixed.tail.as_ref(), rest, level, &mut work)?;
                 }
                 // A circular list has no final cdr.
-                Pattern::List(sequence) => {
+                Pattern::Repeating(repeating) => {
                     let mut spine = input.spine(heap);
-                    let elements = spine.by_ref().collect();
+                    let elements = spine.by_ref().map(|element| element.stx).collect();
                     let rest = spine.acyclic_rest()?;
-                    queue_sequence(sequence, elements, rest, level, &mut work)?;
+                    queue_tail(repeating.tail.as_ref(), rest, level, &mut work)?;
+                    let repeated = Some(&repeating.repeated);
+                    queue_elements(&repeating.before, repeated, elements, level, &mut work)?;
                 }
-                Pattern::Vector(sequence) => {
-                    let elements = input
-                        .elements(heap)?
-                        .into_iter()
-                        .map(|stx| Element { stx, holder: None })
-                        .collect();
-                    let rest = Stx::of(Value::EmptyList);
-                    queue_sequence(sequence, elements, rest, level, &mut work)?;
+                Pattern::Vector(vector) => {
+                    let elements = input.elements(heap)?;
+                    let repeated = vector.repeated.as_ref();
+                    queue_elements(&vector.before, repeated, elements, level, &mut work)?;
                 }
             }
         }
@@ -355,7 +440,7 @@ impl Macro {
     /// reference to an identifier, the reference refers to the binding that
     /// was visible where the transformer was specified, regardless of any
     /// local bindings that surround the use of the macro."
-    fn transcribe(&self, rule: &Rule, bindings: &[Match]) -> Option<Stx> {
+    fn transcribe(&self, rule: &Rule, bindings: &[Binding]) -> Option<Stx> {
         let inserted: Vec<Stx> = rule
             .inserted
             .iter()
@@ -363,14 +448,18 @@ impl Macro {
             .collect();
         // What each pattern variable is bound to in the repetitions being
         // transcribed.
-        let mut current: Vec<&Match> = bindings.iter().collect();
+        let mut current: Vec<View<'_>> = bindings
+            .iter()
+            .zip(&rule.depths)
+            .map(|(binding, &depth)| binding.view(depth))
+            .collect::<Option<_>>()?;
         let mut work = vec![Building::Transcribe(&rule.template)];
         let mut results: Vec<Stx> = Vec::new();
         while let Some(next) = work.pop() {
             match next {
                 Building::Transcribe(template) => match template {
                     &Template::Variable(variable) => {
-                        let Match::One(stx) = current[variable] else {
+                        let &View::Form(stx) = &current[variable] else {
                             return None;
                         };
                         results.push(stx.clone());
@@ -393,16 +482,13 @@ impl Macro {
                 },
                 Building::Repeat(mut repeat) => {
                     if repeat.next == repeat.count {
-                        for &(variable, binding) in &repeat.drivers {
-                            current[variable] = binding;
+                        for (variable, items) in &repeat.drivers {
+                            current[*variable] = View::Items(items.clone());
                         }
                         continue;
                     }
-                    for &(variable, binding) in &repeat.drivers {
-                        let Match::Many(parts) = binding else {
-                            unreachable!("an ellipsis repeats over sequences");
-                        };
-                        current[variable] = &parts[repeat.next];
+                    for (variable, items) in &repeat.drivers {
+                        current[*variable] = items.get(repeat.next);
                     }
                     let (part, inner) = (repeat.part, repeat.level + 1);
                     repeat.next += 1;
@@ -415,11 +501,7 @@ impl Macro {
                 Building::List { start } => {
                     let mut items = results.split_off(start);
                     let tail = items.pop().expect("a list's tail is transcribed last");
-                    results.push(if items.is_empty() {
-                        tail
-                    } else {
-                        Stx::list(items, tail)
-                    });
+                    results.push(Stx::list(items, tail));
                 }
                 Building::Vector { start } => {
                     let items = results.split_off(start);
@@ -449,69 +531,51 @@ enum Matching<'p> {
     },
 }
 
-/// The sequence `levels` repetitions down `binding`, each the last one
-/// opened, which a pattern variable's next part joins.
-fn innermost(mut binding: &mut Match, levels: usize) -> &mut Vec<Match> {
-    for _ in 0..levels {
-        let Match::Many(parts) = binding else {
-            unreachable!("a variable under ellipses is bound to sequences");
-        };
-        binding = parts
-            .last_mut()
-            .expect("each level has its repetition opened");
-    }
-    let Match::Many(parts) = binding else {
-        unreachable!("a variable under ellipses is bound to sequences");
-    };
-    parts
-}
-
-/// Queues the matching of `elements`, those of a list or a vector, and of
-/// `rest`, what follows them in a list, against `sequence`, which has an
-/// ellipsis or is a vector's, under `level` ellipses. `None` when their
-/// number or `rest` rules a match out. R7RS §4.3.2: "P is of the form
-/// (P1 ... Pk Pe ⟨ellipsis⟩ Pm+1 ... Pn . Px) where E is a list or
-/// improper list of n elements, the first k of which
-/// match P1 through Pk, respectively, whose next m−k elements each match
-/// Pe, whose remaining n−m elements match Pm+1 through Pn, and whose nth and
-/// final cdr matches Px", and without an ellipsis "E is a list or improper
-/// list of n or more elements that match P1 through Pn, respectively, and
-/// whose nth tail matches Pn+1".
-fn queue_sequence<'p>(
-    sequence: &'p Sequence,
-    elements: Vec<Element>,
+/// Queues the matching of `rest`, what follows the elements of a list,
+/// against `tail`, its pattern's tail, under `level` ellipses. `None` when
+/// the pattern has none and `rest` is not `()`.
+fn queue_tail<'p>(
+    tail: Option<&'p Pattern>,
     rest: Stx,
     level: usize,
     work: &mut Vec<Matching<'p>>,
 ) -> Option<()> {
-    let before = sequence.before.len();
-    let repeated_end = match &sequence.repeated {
-        Some(repeated) => elements.len().checked_sub(repeated.after.len())?,
-        None => before,
-    };
-    if repeated_end < before || elements.len() < before {
+    match tail {
+        Some(pattern) => work.push(Matching::Match {
+            pattern,
+            input: rest,
+            level,
+        }),
+        None if rest.is_empty_list() => {}
+        None => return None,
+    }
+    Some(())
+}
+
+/// Queues the matching of `elements`, those of a list or a vector,
+/// against `before`, then, when the pattern has an ellipsis, `repeated`,
+/// under `level` ellipses. `None` when their number rules a match out.
+/// R7RS §4.3.2: "P is of the form (P1 ... Pk Pe ⟨ellipsis⟩ Pm+1 ... Pn .
+/// Px) where E is a list or improper list of n elements, the first k of
+/// which match P1 through Pk, respectively, whose next m−k elements each
+/// match Pe, whose remaining n−m elements match Pm+1 through Pn, and whose
+/// nth and final cdr matches Px".
+fn queue_elements<'p>(
+    before: &'p [Pattern],
+    repeated: Option<&'p Repeated>,
+    elements: Vec<Stx>,
+    level: usize,
+    work: &mut Vec<Matching<'p>>,
+) -> Option<()> {
+    let after = repeated.map_or(0, |repeated| repeated.after.len());
+    let repetitions = elements.len().checked_sub(before.len() + after)?;
+    if repeated.is_none() && repetitions > 0 {
         return None;
     }
-    let tail = match (&sequence.repeated, &sequence.tail) {
-        (None, Some(_)) => {
-            unreachable!("a list pattern with no ellipsis is matched element by element")
-        }
-        (None, None) if elements.len() > before => return None,
-        (_, None) if !rest.is_empty_list() => return None,
-        (_, None) => None,
-        (Some(_), Some(tail)) => Some((tail, rest)),
-    };
-    if let Some((pattern, input)) = tail {
-        work.push(Matching::Match {
-            pattern,
-            input,
-            level,
-        });
-    }
-    let mut inputs = elements.into_iter().map(|element| element.stx);
-    let leading: Vec<Stx> = inputs.by_ref().take(before).collect();
-    if let Some(repeated) = &sequence.repeated {
-        let repeats: Vec<Stx> = inputs.by_ref().take(repeated_end - before).collect();
+    let mut inputs = elements.into_iter();
+    let leading: Vec<Stx> = inputs.by_ref().take(before.len()).collect();
+    if let Some(repeated) = repeated {
+        let repeats: Vec<Stx> = inputs.by_ref().take(repetitions).collect();
         for (pattern, input) in repeated.after.iter().zip(inputs) {
             work.push(Matching::Match {
                 pattern,
@@ -532,7 +596,7 @@ fn queue_sequence<'p>(
             });
         }
     }
-    for (pattern, input) in sequence.before.iter().zip(leading) {
+    for (pattern, input) in before.iter().zip(leading) {
         work.push(Matching::Match {
             pattern,
             input,
@@ -571,9 +635,9 @@ enum Building<'t, 'm> {
 struct Repeat<'t, 'm> {
     part: &'t Part,
     level: usize,
-    /// Each pattern variable the ellipsis repeats over, with what it is
-    /// bound to outside the repetitions.
-    drivers: Vec<(usize, &'m Match)>,
+    /// Each pattern variable the ellipsis repeats over, with the items it
+    /// is bound to outside the repetitions, one per repetition.
+    drivers: Vec<(usize, Items<'m>)>,
     count: usize,
     /// The repetition transcribed next.
     next: usize,
@@ -584,17 +648,17 @@ impl<'t, 'm> Repeat<'t, 'm> {
     /// `part`, with the pattern variables bound as `current` has them,
     /// `None` when the variables it repeats over are bound to sequences of
     /// different lengths, or under fewer ellipses than repeat them.
-    fn start(part: &'t Part, level: usize, current: &[&'m Match]) -> Option<Self> {
-        let drivers: Vec<(usize, &Match)> = part.repeats[level]
+    fn start(part: &'t Part, level: usize, current: &[View<'m>]) -> Option<Self> {
+        let drivers: Vec<(usize, Items<'m>)> = part.repeats[level]
             .iter()
-            .map(|&variable| (variable, current[variable]))
-            .collect();
-        let mut lengths = drivers.iter().map(|&(_, binding)| match binding {
-            Match::Many(parts) => Some(parts.len()),
-            Match::One(_) => None,
-        });
-        let count = lengths.next().flatten()?;
-        lengths.all(|length| length == Some(count)).then_some(Self {
+            .map(|&variable| match &current[variable] {
+                View::Items(items) => Some((variable, items.clone())),
+                View::Form(_) => None,
+            })
+            .collect::<Option<_>>()?;
+        let count = drivers.first()?.1.range.len();
+        let lengths_agree = drivers.iter().all(|(_, items)| items.range.len() == count);
+        lengths_agree.then_some(Self {
             part,
             level,
             drivers,
@@ -609,7 +673,7 @@ impl<'t, 'm> Repeat<'t, 'm> {
 /// when an ellipsis among them cannot be repeated.
 fn queue_parts<'t, 'm>(
     parts: &'t [Part],
-    current: &[&'m Match],
+    current: &[View<'m>],
     work: &mut Vec<Building<'t, 'm>>,
 ) -> Option<()> {
     for part in parts.iter().rev() {
@@ -716,7 +780,7 @@ impl<'e, 'a> Spec<'e, 'a> {
                 stx: Stx,
                 depth: usize,
             },
-            /// Build a sequence from the last patterns built, which the
+            /// Build a list or vector pattern from the last patterns built, which the
             /// variables from the `start`th on are bound in.
             Build {
                 shape: Shape,
@@ -754,11 +818,12 @@ impl<'e, 'a> Spec<'e, 'a> {
                             if let Some(rest) = rest.filter(|rest| !rest.is_empty_list()) {
                                 steps.push(Step::Visit { stx: rest, depth });
                             }
-                            let ellipsis = shape.repeated.map(|repeated| repeated + 1);
+                            let repeated = shape.repeated();
+                            let ellipsis = repeated.map(|repeated| repeated + 1);
                             for (index, element) in elements.into_iter().enumerate().rev() {
                                 let depth = match index {
                                     index if Some(index) == ellipsis => continue,
-                                    index if Some(index) == shape.repeated => depth + 1,
+                                    index if Some(index) == repeated => depth + 1,
                                     _ => depth,
                                 };
                                 steps.push(Step::Visit {
@@ -786,39 +851,8 @@ impl<'e, 'a> Spec<'e, 'a> {
                     entered,
                 } => {
                     open.leave(entered);
-                    let count = shape.elements() + usize::from(shape.tail);
-                    let mut children = results.split_off(results.len() - count).into_iter();
-                    let before = shape.repeated.unwrap_or(shape.length);
-                    let leading = children
-                        .by_ref()
-                        .take(before)
-                        .map(|(pattern, _)| pattern)
-                        .collect();
-                    let repeated = shape.repeated.map(|repeated| {
-                        let (pattern, variables) =
-                            children.next().expect("the repeated pattern was built");
-                        let after = shape.length - repeated - 2;
-                        Repeated {
-                            pattern,
-                            variables,
-                            after: children
-                                .by_ref()
-                                .take(after)
-                                .map(|(pattern, _)| pattern)
-                                .collect(),
-                        }
-                    });
-                    let tail = children.next().map(|(pattern, _)| pattern);
-                    let sequence = Box::new(Sequence {
-                        before: leading,
-                        repeated,
-                        tail,
-                    });
-                    let pattern = if shape.vector {
-                        Pattern::Vector(sequence)
-                    } else {
-                        Pattern::List(sequence)
-                    };
+                    let built = results.split_off(results.len() - shape.patterns());
+                    let pattern = shape.build(built);
                     results.push((pattern, start..variables.depths.len()));
                 }
             }
@@ -870,16 +904,32 @@ impl<'e, 'a> Spec<'e, 'a> {
             .zip(elements)
             .filter(|(_, element)| self.is_ellipsis(element))
             .map(|(index, _)| index);
-        let repeated = match (ellipses.next(), ellipses.next()) {
+        // The number of elements before the one the ellipsis follows, and
+        // after the ellipsis.
+        let around = match (ellipses.next(), ellipses.next()) {
             (None, _) => None,
-            (Some(ellipsis), None) if ellipsis > 0 => Some(ellipsis - 1),
+            (Some(ellipsis), None) if ellipsis > 0 => {
+                Some((ellipsis - 1, elements.len() - ellipsis - 1))
+            }
             (Some(_), _) => return Err(Fault::Malformed),
         };
-        Ok(Shape {
-            vector: rest.is_none(),
-            length: elements.len(),
-            repeated,
-            tail: rest.is_some_and(|rest| !rest.is_empty_list()),
+        let Some(rest) = rest else {
+            return Ok(Shape::Vector {
+                before: around.map_or(elements.len(), |(before, _)| before),
+                after: around.map(|(_, after)| after),
+            });
+        };
+        let tail = !rest.is_empty_list();
+        Ok(match around {
+            None => Shape::Fixed {
+                elements: elements.len(),
+                tail,
+            },
+            Some((before, after)) => Shape::Repeating {
+                before,
+                after,
+                tail,
+            },
         })
     }
 
@@ -1056,22 +1106,86 @@ impl<'e, 'a> Spec<'e, 'a> {
     }
 }
 
-/// The shape of a list or vector pattern.
+/// The shape of a list or vector pattern: how many patterns of each role
+/// it is built of.
 #[derive(Clone, Copy)]
-struct Shape {
-    vector: bool,
-    /// The number of its elements, an ellipsis included.
-    length: usize,
-    /// The index of the element an ellipsis follows.
-    repeated: Option<usize>,
-    /// Whether a list ends in a pattern other than `()`.
-    tail: bool,
+enum Shape {
+    /// A list of `elements` patterns, then a tail pattern when `tail`
+    /// holds.
+    Fixed { elements: usize, tail: bool },
+    /// A list of `before` patterns, the one an ellipsis follows, then
+    /// `after` patterns and a tail pattern when `tail` holds.
+    Repeating {
+        before: usize,
+        after: usize,
+        tail: bool,
+    },
+    /// A vector of `before` patterns, then, when `after` is some, the one an
+    /// ellipsis follows and `after` patterns.
+    Vector { before: usize, after: Option<usize> },
 }
 
 impl Shape {
-    /// The number of its elements that are patterns.
-    fn elements(self) -> usize {
-        self.length - usize::from(self.repeated.is_some())
+    /// The index among the elements of the one the ellipsis follows.
+    fn repeated(self) -> Option<usize> {
+        match self {
+            Self::Fixed { .. } => None,
+            Self::Repeating { before, .. } => Some(before),
+            Self::Vector { before, after } => after.map(|_| before),
+        }
+    }
+
+    /// The number of patterns it is built of.
+    fn patterns(self) -> usize {
+        match self {
+            Self::Fixed { elements, tail } => elements + usize::from(tail),
+            Self::Repeating {
+                before,
+                after,
+                tail,
+            } => before + 1 + after + usize::from(tail),
+            Self::Vector { before, after } => before + after.map_or(0, |after| after + 1),
+        }
+    }
+
+    /// The pattern of this shape built of `built`, its patterns in order,
+    /// each with the pattern variables it binds.
+    fn build(self, built: Vec<(Pattern, Range<usize>)>) -> Pattern {
+        let mut built = built.into_iter();
+        match self {
+            Self::Fixed { elements, .. } => Pattern::Fixed(Box::new(Fixed {
+                elements: take(&mut built, elements),
+                tail: built.next().map(|(pattern, _)| pattern),
+            })),
+            Self::Repeating { before, after, .. } => Pattern::Repeating(Box::new(Repeating {
+                before: take(&mut built, before),
+                repeated: repeated(&mut built, after),
+                tail: built.next().map(|(pattern, _)| pattern),
+            })),
+            Self::Vector { before, after } => Pattern::Vector(Box::new(VectorPattern {
+                before: take(&mut built, before),
+                repeated: after.map(|after| repeated(&mut built, after)),
+            })),
+        }
+    }
+}
+
+/// The next `count` patterns of `built`.
+fn take(built: &mut impl Iterator<Item = (Pattern, Range<usize>)>, count: usize) -> Vec<Pattern> {
+    built
+        .by_ref()
+        .take(count)
+        .map(|(pattern, _)| pattern)
+        .collect()
+}
+
+/// The repeated pattern next in `built` and the `after` patterns after it.
+fn repeated(built: &mut impl Iterator<Item = (Pattern, Range<usize>)>, after: usize) -> Repeated {
+    let (pattern, variables) = built.next().expect("the repeated pattern was built");
+    Repeated {
+        pattern,
+        variables,
+        after: take(built, after),
     }
 }
 

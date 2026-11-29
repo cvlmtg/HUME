@@ -44,6 +44,8 @@ fn every_table_holds_the_predefined_symbols() {
         (Symbol::CONS, "cons"),
         (Symbol::APPEND, "append"),
         (Symbol::LIST_TO_VECTOR, "list->vector"),
+        (Symbol::APPLY, "apply"),
+        (Symbol::VALUES, "values"),
         (Symbol::DEFINE_SYNTAX, "define-syntax"),
         (Symbol::SYNTAX_RULES, "syntax-rules"),
         (Symbol::SYNTAX_ERROR, "syntax-error"),

@@ -2701,6 +2701,31 @@ fn cond_expand_selects_by_feature() {
 }
 
 #[test]
+fn cond_expand_reads_its_requirement_words_by_name() {
+    // R7RS §4.2.1 gives `else`, `and`, `or`, `not` and `library` as words
+    // of the requirement grammar, which a local binding does not hide and
+    // a program need not import.
+    let mut interpreter = Interpreter::new();
+    assert_values(
+        &mut interpreter,
+        &[
+            ("(let ((else #f)) (cond-expand (else 1)))", "1"),
+            (
+                "(let ((and #f) (not #f)) (cond-expand ((and r7rs (not nope)) 1) (else 2)))",
+                "1",
+            ),
+        ],
+    );
+    let value = interpreter
+        .run_program(
+            SOURCE_NAME,
+            "(import (only (scheme base) cond-expand)) (cond-expand (nope 1) (else 2))",
+        )
+        .unwrap_or_else(|halt| panic!("{halt:?}"));
+    assert_eq!(written(&interpreter, value), "2");
+}
+
+#[test]
 fn cond_expand_without_a_true_clause_raises_before_anything_runs() {
     let mut interpreter = Interpreter::new();
     let calls = Rc::new(Cell::new(0));
@@ -2721,12 +2746,6 @@ fn cond_expand_without_a_true_clause_raises_before_anything_runs() {
         .find("(cond-expand")
         .expect("the source has the form");
     assert_eq!(error.backtrace(), [at(Some(start..source.len() - 1))]);
-    error_about_form(
-        &mut interpreter,
-        "(let ((else #f)) (cond-expand (else 1)))",
-        "no matching cond-expand clause",
-        "(cond-expand (else 1))",
-    );
     error_about_form(
         &mut interpreter,
         "(cond-expand)",
@@ -2883,14 +2902,19 @@ fn include_reads_files_through_the_resolver() {
             Err(error) => break error,
         }
     };
-    let error = eval_error(&mut interpreter, "(include \"broken.scm\")");
+    // The error is located in the file, then at the form that includes it.
+    let include = "(include \"broken.scm\")";
+    let error = eval_error(&mut interpreter, include);
     assert_eq!(error.message(), read_error.kind.to_string());
     assert_eq!(
         error.backtrace(),
-        [Location {
-            source: "broken.scm".into(),
-            span: Some(read_error.offset..read_error.offset),
-        }]
+        [
+            Location {
+                source: "broken.scm".into(),
+                span: Some(read_error.offset..read_error.offset),
+            },
+            at(Some(0..include.len())),
+        ]
     );
 }
 

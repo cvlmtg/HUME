@@ -194,6 +194,11 @@ fn malformed_definitions_raise_at_expansion() {
         ("(define-record-type t (mk) t? (x a a))", "a"),
         ("(define-record-type t (mk) t? (x a s) (y b s))", "s"),
         ("(define-record-type t (mk) t? (x a b) (y b))", "b"),
+        ("(define-record-type t (mk) t? (x mk))", "mk"),
+        ("(define-record-type t (mk) t? (x a t?))", "t?"),
+        ("(define-record-type t (mk) mk)", "mk"),
+        ("(define-record-type t (t) t?)", "t"),
+        ("(define-record-type t (mk) t? (x t))", "t"),
     ] {
         let error = raises(&mut interpreter, form, "duplicate variable");
         assert_eq!(irritant_texts(&interpreter, &error)[0], duplicate, "{form}");
@@ -281,15 +286,6 @@ fn definitions_read_no_top_level_variable() {
             ("(kdr (kons 1 2))", "2"),
             ("(let ((k (kons 1 2))) (set-kar! k 3) (kar k))", "3"),
         ],
-    );
-}
-
-#[test]
-fn a_procedure_named_like_its_type_still_finds_the_type() {
-    let mut interpreter = defined("(define-record-type point (point x) point? (x point-x))");
-    assert_values(
-        &mut interpreter,
-        &[("(point-x (point 1))", "1"), ("(point? (point 1))", "#t")],
     );
 }
 

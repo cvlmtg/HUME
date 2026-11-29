@@ -48,6 +48,61 @@ pub(super) struct StxList {
     items: Vec<Stx>,
     /// The empty list for a proper list.
     tail: Stx,
+    /// The length of the list, when it is known proper and acyclic: a
+    /// list [`Stx::derived`] built.
+    length: Option<usize>,
+}
+
+/// What follows some elements of a list that is proper and acyclic, with
+/// how many elements it has. Only a walk that found the list so, the
+/// expander's when it opens a list form, and the constructors here make
+/// one.
+#[derive(Clone)]
+pub(super) struct ProperRest {
+    list: Stx,
+    length: usize,
+}
+
+impl ProperRest {
+    /// The operands of the list form `form`, which a walk found proper and
+    /// acyclic with `length` elements, its keyword the first.
+    pub(super) fn operands(form: &Stx, heap: &Heap, length: usize) -> Self {
+        Self {
+            list: form.cdr(heap).expect("a list form has a keyword"),
+            length: length - 1,
+        }
+    }
+
+    /// The proper list of `items`.
+    pub(super) fn of(items: Vec<Stx>) -> Self {
+        let length = items.len();
+        Self {
+            list: Stx::proper(items),
+            length,
+        }
+    }
+
+    pub(super) fn list(&self) -> &Stx {
+        &self.list
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.length == 0
+    }
+
+    /// How many elements there are.
+    pub(super) fn len(&self) -> usize {
+        self.length
+    }
+
+    /// The first element and what follows it, `None` when there are none.
+    pub(super) fn split_first(&self, heap: &Heap) -> Option<(Stx, Self)> {
+        let rest = Self {
+            list: self.list.cdr(heap)?,
+            length: self.length.checked_sub(1)?,
+        };
+        Some((self.list.car(heap)?, rest))
+    }
 }
 
 /// The elements of a built vector.
@@ -144,13 +199,60 @@ impl Stx {
         Some((elements, Some(spine.acyclic_rest()?)))
     }
 
-    /// The list of `items`, which is not empty, followed by `tail`.
+    /// The list of `items` followed by `tail`, which is `tail` itself when
+    /// there are no items. A built list holds an item.
     pub(super) fn list(items: Vec<Self>, tail: Self) -> Self {
-        assert!(!items.is_empty(), "a built list has an element");
+        if items.is_empty() {
+            return tail;
+        }
         Self::List(ListSuffix {
-            list: Rc::new(StxList { items, tail }),
+            list: Rc::new(StxList {
+                items,
+                tail,
+                length: None,
+            }),
             start: 0,
         })
+    }
+
+    /// The list of `items` followed by `rest`, which is proper, so the
+    /// whole list is: the expander opens it without walking it again.
+    pub(super) fn derived(items: Vec<Self>, rest: ProperRest) -> Self {
+        if items.is_empty() {
+            return rest.list;
+        }
+        let length = Some(items.len() + rest.length);
+        Self::List(ListSuffix {
+            list: Rc::new(StxList {
+                items,
+                tail: rest.list,
+                length,
+            }),
+            start: 0,
+        })
+    }
+
+    /// The form as a [`ProperRest`] of all its elements, `None` when it is
+    /// no proper list.
+    pub(super) fn proper_rest(&self, heap: &Heap) -> Option<ProperRest> {
+        let length = self.length_if_proper(heap)?;
+        Some(ProperRest {
+            list: self.clone(),
+            length,
+        })
+    }
+
+    /// The length of the list, when [`Stx::derived`] built it.
+    pub(super) fn known_length(&self) -> Option<usize> {
+        match self {
+            Self::List(suffix) => suffix.list.length.map(|length| length - suffix.start),
+            Self::Datum(_) | Self::Identifier(_) | Self::Vector(_) => None,
+        }
+    }
+
+    /// The proper list of `items`.
+    pub(super) fn proper(items: Vec<Self>) -> Self {
+        Self::list(items, Self::of(Value::EmptyList))
     }
 
     /// The vector of `items`.
@@ -315,9 +417,6 @@ pub(super) fn suffix(elements: &[Element], rest: &Stx) -> Stx {
         .get(built)
         .and_then(|element| element.holder)
         .map_or_else(|| rest.clone(), |pair| Stx::of(Value::Pair(pair)));
-    if built == 0 {
-        return rest;
-    }
     let items = elements[..built]
         .iter()
         .map(|element| element.stx.clone())
@@ -410,11 +509,6 @@ impl Identifier {
             name,
             scope: AliasScope::Lexical(sight),
         }))
-    }
-
-    /// Whether an expansion inserted it as [`AliasScope::Primitive`].
-    pub(super) fn is_primitive(&self) -> bool {
-        matches!(self, Self::Alias(alias) if matches!(alias.scope, AliasScope::Primitive))
     }
 
     /// The symbol the identifier is named by, through every insertion: the

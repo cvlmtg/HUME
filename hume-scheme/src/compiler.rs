@@ -49,7 +49,7 @@ use crate::symbol::{Symbol, SymbolTable};
 use crate::toplevel::TopLevel;
 use crate::value::Value;
 use expander::{Ast, BindingId, LambdaId, NodeId, NodeKind, Storage, VarRef};
-pub(crate) use expander::{Environment, Export, select_declarations};
+pub(crate) use expander::{CondExpandRefusal, Environment, Export, select_declarations};
 
 /// Finds a file for an `include` or a `load`: it takes the file's name as
 /// the form wrote it and the name of the source that includes it, `None`
