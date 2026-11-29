@@ -34,8 +34,8 @@ first line.
 
 ## Tables
 
-`table.scm` draws each `pipe_table` as a grid of `punctuation.special` text. Its conceals,
-and every inline conceal inside it, reveal over the whole table.
+`table.scm` draws each `pipe_table` as a grid of `punctuation.special` text. Every inline
+conceal inside it shares the table's reveal span.
 
 | Element | Source | Drawn as |
 |---|---|---|
@@ -79,12 +79,11 @@ Checked against the pinned grammar fixtures (`tests/fixtures/grammars`):
 - **Fences:** `fenced_code_block` spans its fence lines and their line breaks.
   `code_fence_content` runs from after the first content line's `block_continuation` to
   the closing delimiter, so it holds the continuations of later lines in a quote or list
-  item. An unclosed fence runs to the end of the document. A `markdown` info string
-  injects a Markdown layer.
+  item. An unclosed fence runs to the end of the document.
 - **Emphasis:** each `emphasis_delimiter` is one char: `**` is two, and `***a***` is an
   `emphasis` holding a `strong_emphasis`. `~~a~~` is a `strikethrough` holding a
-  `strikethrough`, one `~` per side each. A `code_span_delimiter` is the whole backtick
-  run.
+  `strikethrough`, one `~` per side each, and `_*a*_` is an `emphasis` holding an
+  `emphasis`. A `code_span_delimiter` is the whole backtick run.
 - **Links:** `link_text` and `image_description` sit between `[` and `]`. A
   `full_reference_link`'s label is a `link_label` with its own brackets. An escape or
   entity can sit inside a `link_destination` or `link_title`.
@@ -93,8 +92,8 @@ Checked against the pinned grammar fixtures (`tests/fixtures/grammars`):
   a `numeric_character_reference`, whatever its value.
 - **Tables:** a `pipe_table` holds a `pipe_table_header`, a `pipe_table_delimiter_row` and
   any `pipe_table_row`s, and runs to the start of the line after its last row. A
-  `pipe_table_cell` starts at its text and keeps the blanks after it; `||` holds an empty
-  cell. A `pipe_table_delimiter_cell` is the `:`/`-` run alone. An escaped `\|` stays in
+  `pipe_table_cell` starts at its text and keeps the blanks after it. A
+  `pipe_table_delimiter_cell` is the `:`/`-` run alone. An escaped `\|` stays in
   its cell as a `backslash_escape` of the `markdown.inline` layer.
 - **Nested tables:** in a list item or quote, each row after the first follows a
   `block_continuation`. A pipe-less line right after a table is one more row; a heading or

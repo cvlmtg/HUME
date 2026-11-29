@@ -114,11 +114,10 @@ which opens through `open-buffer!` and `goto-location!`, an image's other paths 
 A fragment names the first heading whose name equals it, ignoring case. The headings come
 from the file's syntax tree: ATX headings, their closing `#`s dropped, and setext headings,
 a heading in a quote or a list item included. A heading's text is what the preview shows of
-it: the conceals `inline.scm` makes for its `markdown.inline` captures applied, so a link
-gives its text and an entity its character, and the raw source without that grammar. Its
-slug is that text lowercased, with only letters, digits, `_`, `-` and spaces kept and each
-space made a `-`. Its name is the slug, with `-1`, `-2` and so on added to each later
-heading of the same slug, in the file's order, as GitHub names them.
+it, so a link gives its text and an entity its character, and the raw source without that
+grammar. Its slug is that text lowercased, with only letters, digits, `_`, `-` and spaces
+kept and each space made a `-`. Its name is the slug, with `-1`, `-2` and so on added to
+each later heading of the same slug, in the file's order, as GitHub names them.
 
 An empty fragment, a bare `#`, names the file's start, as in a browser.
 

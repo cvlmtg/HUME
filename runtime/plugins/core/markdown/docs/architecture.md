@@ -36,9 +36,9 @@
   edits nothing, since only the parse tells a heading from a fence line or a rule.
 - **Inline styles** toggle by the `markdown.inline` tree. When the primary selection is
   inside a span of the style (the innermost one that contains it), one `edit-text!`
-  deletes the delimiters of the span around every selection inside one. The grammar
-  parses `~~a~~` as a strikethrough inside a strikethrough, and `_*a*_` or `__**a**__` the
-  same way, so the span takes along each span of its style whose delimiters touch its own.
+  deletes the delimiters of the span around every selection inside one. The grammar can
+  nest a span of a style inside another of that style, so the span takes along each span
+  of its style whose delimiters touch its own.
   A head on a deleted closing delimiter lands on the character after the text, so when
   every head is on one (a delimiter in its span's second half), `move-left` follows the
   edit; it moves every selection, so it waits for all of them. Otherwise
@@ -124,8 +124,7 @@ edited text's generation.
 Each render replaces the three `"markdown-preview"` sources (conceals, line backgrounds,
 extra highlights) whole, for every pane on the buffer. It covers every range of
 `(buffer-viewport-ranges pane)` widened by one line on each side, and every header line as
-given. `syntax-captures` returns a match once however many ranges reach it. Lines outside
-every range draw raw until a render covers them.
+given. `syntax-captures` returns a match once however many ranges reach it.
 
 The widening keeps borders stable at the view's edges:
 
@@ -183,8 +182,7 @@ anyway.
 plugin needs a child with its parent, the pattern captures the parent too (a fence with
 its hidden parts, a table with its rows and cells, a setext heading with its underline, a
 span with its delimiters, a link with its text, a list with its ordered markers), and
-tree-sitter repeats the parent in each child's match. A list marker comes in one match
-with the task box after it.
+tree-sitter repeats the parent in each child's match.
 
 - `md-preview/runs` joins adjacent matches sharing a first capture into a run. Matches are
   sorted by their captures, so a parent's matches are adjacent.

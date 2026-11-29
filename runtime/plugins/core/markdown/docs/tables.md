@@ -15,7 +15,7 @@ every other `|` is a pipe. A line with no pipe is not a row.
 A pipe right after the prefix is the leading pipe, and the last pipe is a closing pipe
 when only blanks follow it. Every other pipe, and the leading one, opens a cell that runs
 to the next pipe or the line end. Without a leading pipe, the first cell starts at the end
-of the prefix. `||` holds an empty cell.
+of the prefix. The commands read `||` as an empty cell.
 
 `md-lists/container-of` and `md-cells/pipes` read a line this way, and the two sift
 patterns match the same pieces: `m i |`'s the prefix and each run of text between pipes,
