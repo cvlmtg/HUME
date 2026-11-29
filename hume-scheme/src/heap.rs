@@ -35,9 +35,11 @@
 //! The roots are the values the root table holds for live [`Rooted`]
 //! holders, and the objects the caller of [`Heap::collect`] passes. The
 //! table holds the value, so the collector lists the roots without reaching
-//! any holder, and a holder carries the index of its entry. The last clone
+//! any holder, and a holder carries the index of its entry and a copy of
+//! the value, which reads it without borrowing the table. The last clone
 //! of a holder to drop frees its entry, so the table grows only with the
-//! number of live holders.
+//! number of live holders. A holder of a value no heap or symbol table
+//! owns, such as a number, takes no entry.
 //!
 //! A unit's constants are marked while a closure of its code is reachable,
 //! so the quoted data of code that can still run survives. A global
@@ -277,10 +279,22 @@ pub(crate) fn concatenated<'a, T: Copy + 'a, E: From<OutOfMemory>>(
 /// the last clone of this holder drops. Read the value with [`Heap::rooted`]
 /// on the heap that made it.
 #[derive(Clone)]
-pub struct Rooted(Rc<RootToken>);
+pub struct Rooted(Held);
+
+/// What a [`Rooted`] holds its value by.
+#[derive(Clone)]
+enum Held {
+    /// A number, a character, a boolean, the empty list, the unspecified
+    /// value or the end-of-file object: a value no heap or symbol table
+    /// owns, which no collection frees, so it takes no root table entry.
+    Unowned(Value),
+    Entry(Rc<RootToken>),
+}
 
 /// The root table entry a [`Rooted`] and its clones share.
 struct RootToken {
+    /// The value the entry holds. Neither changes while the token lives.
+    value: Value,
     index: u32,
     table: Rc<RefCell<RootTable>>,
 }
@@ -1813,7 +1827,33 @@ impl Heap {
     }
 
     /// Roots `value` until the last clone of the returned holder drops.
-    pub fn root(&mut self, value: Value) -> Rooted {
+    /// Panics if `value` is an object of another heap or one a collection
+    /// has swept.
+    ///
+    /// A shared borrow suffices: the root table is the only state this
+    /// changes, it sits behind its own `RefCell`, and no heap method holds
+    /// a borrow of it past its own return.
+    #[inline]
+    pub fn root(&self, value: Value) -> Rooted {
+        match value {
+            Value::Fixnum(_)
+            | Value::Flonum(_)
+            | Value::Char(_)
+            | Value::Bool(_)
+            | Value::EmptyList
+            | Value::Unspecified
+            | Value::Eof => Rooted(Held::Unowned(value)),
+            _ => self.root_entry(value),
+        }
+    }
+
+    /// Roots `value` in an entry of the root table.
+    fn root_entry(&self, value: Value) -> Rooted {
+        // Reading the slot is what panics for a foreign or swept object;
+        // left in the table, it would panic in the next collection instead.
+        if let Some(object) = HeapRef::of(value) {
+            let _ = self.is_immutable(object);
+        }
         let table = &mut *self.roots.borrow_mut();
         let index = match table.free.pop() {
             Some(index) => {
@@ -1827,20 +1867,34 @@ impl Heap {
                 index
             }
         };
-        Rooted(Rc::new(RootToken {
+        Rooted(Held::Entry(Rc::new(RootToken {
+            value,
             index,
             table: Rc::clone(&self.roots),
-        }))
+        })))
     }
 
-    /// The value `root` holds. Panics if another heap made `root`.
+    /// The value `root` holds. Panics if another heap made `root` for a
+    /// value that heap or its symbol table owns.
     pub fn rooted(&self, root: &Rooted) -> Value {
-        assert!(
-            Rc::ptr_eq(&root.0.table, &self.roots),
-            "root read on another heap than the one that made it"
-        );
-        self.roots.borrow().entries[root.0.index as usize]
-            .expect("a live holder's entry holds its value")
+        match &root.0 {
+            Held::Unowned(value) => *value,
+            Held::Entry(token) => {
+                self.assert_holds(root);
+                token.value
+            }
+        }
+    }
+
+    /// Panics if another heap made `root` for a value that heap or its
+    /// symbol table owns.
+    pub(crate) fn assert_holds(&self, root: &Rooted) {
+        if let Held::Entry(token) = &root.0 {
+            assert!(
+                Rc::ptr_eq(&token.table, &self.roots),
+                "root read on another heap than the one that made it"
+            );
+        }
     }
 
     /// Whether the bytes allocated since the last collection have reached

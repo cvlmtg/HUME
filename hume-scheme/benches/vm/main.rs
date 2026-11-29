@@ -22,7 +22,7 @@ use std::env;
 use std::process::{Command, exit};
 use std::time::{Duration, Instant};
 
-use hume_scheme::{Arity, Interpreter, PrintMode, Value, print};
+use hume_scheme::{Arity, Fresh, Interpreter, PrintMode, Rooted, Value, print};
 use steel::SteelVal;
 use steel::steel_vm::engine::Engine;
 use steel::steel_vm::register_fn::RegisterFn;
@@ -234,12 +234,12 @@ fn start_ups(engine: &str, runs: usize) -> Duration {
     started.expect("every engine starts").0
 }
 
-fn written(interpreter: &Interpreter, value: Value) -> String {
+fn written(value: &Fresh<'_, Value>) -> String {
     let mut text = String::new();
     print(
-        interpreter.heap(),
-        interpreter.symbols(),
-        value,
+        value.heap(),
+        value.symbols(),
+        *value.get(),
         PrintMode::Write,
         &mut text,
     );
@@ -271,26 +271,33 @@ fn hume_eval(workload: &Workload, runs: usize) -> Result<(Duration, String), Str
         Run::RoundTrip => {
             let identity = interpreter
                 .eval("identity", "identity")
+                .map(|identity| identity.root(*identity.get()))
                 .map_err(|halt| format!("{halt:?}"))?;
-            return fastest_of(runs, || round_trips(&mut interpreter, identity));
+            return fastest_of(runs, || round_trips(&mut interpreter, &identity));
         }
     };
     fastest_of(runs, || {
         let value = interpreter
             .eval(workload.name, &source)
             .map_err(|halt| format!("{halt:?}"))?;
-        Ok(written(&interpreter, value))
+        Ok(written(&value))
     })
 }
 
-fn round_trips(interpreter: &mut Interpreter, procedure: Value) -> Result<String, String> {
-    let mut value = Value::Unspecified;
+/// [`ROUND_TRIPS`] calls of `procedure`, each with its index, and the
+/// `write` text of the last one's value.
+fn round_trips(interpreter: &mut Interpreter, procedure: &Rooted) -> Result<String, String> {
+    let mut text = String::new();
     for index in 0..ROUND_TRIPS {
-        value = interpreter
-            .call(procedure, &[Value::Fixnum(index)])
+        let argument = interpreter.root(Value::Fixnum(index));
+        let value = interpreter
+            .call(procedure, &[&argument])
             .map_err(|halt| format!("{halt:?}"))?;
+        if index + 1 == ROUND_TRIPS {
+            text = written(&value);
+        }
     }
-    Ok(written(interpreter, value))
+    Ok(text)
 }
 
 /// The names `definitions` defines as procedures or macros at the start of
@@ -330,8 +337,9 @@ fn hume_program(workload: &Workload, runs: usize) -> Result<(Duration, String), 
         Run::RoundTrip => {
             let identity = interpreter
                 .run_program("identity", "(import (bench)) identity")
+                .map(|identity| identity.root(*identity.get()))
                 .map_err(|halt| format!("{halt:?}"))?;
-            return fastest_of(runs, || round_trips(&mut interpreter, identity));
+            return fastest_of(runs, || round_trips(&mut interpreter, &identity));
         }
     };
     let program = format!("(import (scheme base) (bench))\n{source}");
@@ -339,7 +347,7 @@ fn hume_program(workload: &Workload, runs: usize) -> Result<(Duration, String), 
         let value = interpreter
             .run_program(workload.name, &program)
             .map_err(|halt| format!("{halt:?}"))?;
-        Ok(written(&interpreter, value))
+        Ok(written(&value))
     })
 }
 

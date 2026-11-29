@@ -24,16 +24,18 @@ fn the_vm_stays_usable_after_an_error() {
     let (mut heap, mut symbols, mut top) = top_level();
     let mut vm = Vm::default();
     let failing = compiled_form("(1 2)", &mut heap, &mut symbols, &mut top);
+    let failing = heap.root(failing);
     let error = halt_error(
-        vm.run(&mut heap, &mut symbols, &mut top, failing, &[]),
+        vm.run(&mut heap, &mut symbols, &mut top, &failing, &[]),
         "1 is not a procedure",
     );
     assert_eq!(error.message(), "not a procedure");
     assert!(vm.stacks.is_empty());
 
     let succeeding = compiled_form("(if #t 1 2)", &mut heap, &mut symbols, &mut top);
+    let succeeding = heap.root(succeeding);
     let value = vm
-        .run(&mut heap, &mut symbols, &mut top, succeeding, &[])
+        .run(&mut heap, &mut symbols, &mut top, &succeeding, &[])
         .expect("the form runs");
     assert_eq!(as_fixnum(value), 1);
 }
@@ -52,31 +54,42 @@ fn run_leaves_the_stack_empty() {
     let (mut heap, mut symbols, mut top) = top_level();
     let mut vm = Vm::default();
     let form = compiled_form("(if #t (begin 1 2) 3)", &mut heap, &mut symbols, &mut top);
+    let form = heap.root(form);
     let value = vm
-        .run(&mut heap, &mut symbols, &mut top, form, &[])
+        .run(&mut heap, &mut symbols, &mut top, &form, &[])
         .expect("the form runs");
     assert_eq!(as_fixnum(value), 2);
     assert!(vm.stacks.is_empty());
 
     let procedure = sum(&mut heap, &mut symbols);
-    let arguments = [Value::Fixnum(1), Value::Fixnum(2), Value::Fixnum(4)];
-    let value = vm
-        .run(&mut heap, &mut symbols, &mut top, procedure, &arguments)
-        .expect("the native accepts three arguments");
-    assert_eq!(as_fixnum(value), 7);
-    assert!(vm.stacks.is_empty());
-
-    let form = compiled_form("(lambda (a b) b)", &mut heap, &mut symbols, &mut top);
-    let procedure = vm
-        .run(&mut heap, &mut symbols, &mut top, form, &[])
-        .expect("the form runs");
+    let procedure = heap.root(procedure);
+    let arguments = [1, 2, 4].map(|n| heap.root(Value::Fixnum(n)));
     let value = vm
         .run(
             &mut heap,
             &mut symbols,
             &mut top,
-            procedure,
-            &[Value::Fixnum(1), Value::Fixnum(2)],
+            &procedure,
+            &arguments.each_ref(),
+        )
+        .expect("the native accepts three arguments");
+    assert_eq!(as_fixnum(value), 7);
+    assert!(vm.stacks.is_empty());
+
+    let form = compiled_form("(lambda (a b) b)", &mut heap, &mut symbols, &mut top);
+    let form = heap.root(form);
+    let procedure = vm
+        .run(&mut heap, &mut symbols, &mut top, &form, &[])
+        .expect("the form runs");
+    let procedure = heap.root(procedure);
+    let arguments = [1, 2].map(|n| heap.root(Value::Fixnum(n)));
+    let value = vm
+        .run(
+            &mut heap,
+            &mut symbols,
+            &mut top,
+            &procedure,
+            &arguments.each_ref(),
         )
         .expect("the closure accepts two arguments");
     assert_eq!(as_fixnum(value), 2);
@@ -120,8 +133,9 @@ fn a_native_error_gets_the_calling_frames_span() {
         )],
     );
     let unit = Value::Closure(heap.alloc_form(unit));
+    let unit = heap.root(unit);
     let error = halt_error(
-        vm.run(&mut heap, &mut symbols, &mut top, unit, &[]),
+        vm.run(&mut heap, &mut symbols, &mut top, &unit, &[]),
         "the native refuses",
     );
     assert_eq!(error.message(), "refused");
@@ -141,10 +155,11 @@ fn a_native_result_is_on_the_stack_before_the_safe_point() {
             ))
         },
     ));
+    let fresh_pair = heap.root(fresh_pair);
     fill_to_the_floor(&mut heap);
 
     let value = vm
-        .run(&mut heap, &mut symbols, &mut top, fresh_pair, &[])
+        .run(&mut heap, &mut symbols, &mut top, &fresh_pair, &[])
         .expect("the native takes no arguments");
     assert_eq!(heap.stats.collections, 1);
     let pair = as_pair(value);
@@ -166,7 +181,8 @@ fn a_tail_call_raises_with_its_callers_slots() {
         let mut vm = Vm::default();
         let define = format!("(define (f a b) {call})");
         let define = Value::Closure(compile_form(&define, &mut heap, &mut symbols, &mut top));
-        vm.run(&mut heap, &mut symbols, &mut top, define, &[])
+        let define = heap.root(define);
+        vm.run(&mut heap, &mut symbols, &mut top, &define, &[])
             .expect("the definition runs");
         let form = compile_form("(f 7 8)", &mut heap, &mut symbols, &mut top);
         vm.stacks.push(Value::Closure(form));

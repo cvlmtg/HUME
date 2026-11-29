@@ -117,7 +117,7 @@ use crate::code::{
 };
 use crate::error::{Error, Halt, Location};
 use crate::heap::{
-    Carried, ClosureHandle, Heap, HeapRef, NativeCode, NativeHandle, PromiseState, Variable,
+    Carried, ClosureHandle, Heap, HeapRef, NativeCode, NativeHandle, PromiseState, Rooted, Variable,
 };
 use crate::symbol::SymbolTable;
 use crate::toplevel::TopLevel;
@@ -333,17 +333,24 @@ impl Vm {
         self.limit = limit;
     }
 
-    /// Calls `procedure` with `arguments`.
+    /// Calls the procedure `procedure` holds with the values `arguments`
+    /// hold. Panics before the stacks change if one of them fails
+    /// [`Heap::assert_holds`].
     pub(crate) fn run(
         &mut self,
         heap: &mut Heap,
         symbols: &mut SymbolTable,
         top: &mut TopLevel,
-        procedure: Value,
-        arguments: &[Value],
+        procedure: &Rooted,
+        arguments: &[&Rooted],
     ) -> Result<Value, Halt> {
+        let procedure = heap.rooted(procedure);
+        for argument in arguments {
+            heap.assert_holds(argument);
+        }
         self.stacks.push(procedure);
-        self.stacks.extend(arguments.iter().copied());
+        self.stacks
+            .extend(arguments.iter().map(|argument| heap.rooted(argument)));
         let started = self.call(heap, symbols, arguments.len(), Place::Above);
         self.complete(heap, symbols, top, started)
     }

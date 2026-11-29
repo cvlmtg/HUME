@@ -18,7 +18,7 @@ use crate::value::Value;
 /// where it was raised.
 ///
 /// The irritants are not rooted. An embedder that keeps one across a later
-/// evaluation roots it first. The type has no text form of its own, since
+/// evaluation roots it first, with [`Fresh::root`](crate::Fresh::root). The type has no text form of its own, since
 /// printing an irritant needs the heap it lives in.
 #[derive(Debug)]
 pub struct Error(Box<Details>);

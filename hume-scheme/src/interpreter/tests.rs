@@ -1,6 +1,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::mem;
+use std::panic::{self, AssertUnwindSafe};
 use std::rc::Rc;
 
 use super::*;
@@ -11,9 +12,9 @@ use crate::heap::{Census, ClosureHandle, EnvironmentHandle};
 use crate::printer::PrintMode;
 use crate::reader::{Construct, ReadErrorKind, Reader};
 use crate::testing::{
-    MILLION, SOURCE_NAME, TempFile, add1, as_fixnum, as_pair, assert_values, at, compile_form,
-    computed_op, datum_text, eval, eval_error, eval_rooted, fill_to_the_floor, halt_error,
-    irritant_texts, printed, span_of, unit_of, written,
+    MILLION, SOURCE_NAME, TempFile, add1, as_fixnum, as_pair, assert_values, at, call_outcome,
+    compile_form, computed_op, datum_text, detached, eval, eval_error, eval_rooted,
+    fill_to_the_floor, halt_error, irritant_texts, printed, span_of, unit_of, written,
 };
 
 mod continuations;
@@ -191,7 +192,7 @@ fn evaluation_stops_at_the_failing_form_and_keeps_earlier_effects() {
 #[test]
 fn backtrace_entries_carry_the_evaluations_source_name() {
     let mut interpreter = Interpreter::new();
-    let error = halt_error(interpreter.eval("b", "h"), "h is unbound");
+    let error = halt_error(detached(interpreter.eval("b", "h")), "h is unbound");
     assert_eq!(
         error.backtrace(),
         [Location {
@@ -199,7 +200,10 @@ fn backtrace_entries_carry_the_evaluations_source_name() {
             span: None
         }]
     );
-    let error = halt_error(interpreter.eval("c", "(if #t h 1)"), "h is unbound");
+    let error = halt_error(
+        detached(interpreter.eval("c", "(if #t h 1)")),
+        "h is unbound",
+    );
     assert_eq!(
         error.backtrace(),
         [Location {
@@ -252,14 +256,37 @@ fn a_native_is_callable_from_scheme_and_from_call() {
     let mut interpreter = Interpreter::new();
     let add1 = add1(&mut interpreter);
     assert_eq!(as_fixnum(eval(&mut interpreter, "(add1 41)")), 42);
-    let value = interpreter
-        .call(add1, &[Value::Fixnum(41)])
-        .expect("add1 accepts a fixnum");
+    let value =
+        call_outcome(&mut interpreter, add1, &[Value::Fixnum(41)]).expect("add1 accepts a fixnum");
     assert_eq!(as_fixnum(value), 42);
 
     let source = "(define x 1) (add1 'a)";
     let error = error_about_form(&mut interpreter, source, "not a fixnum", "a");
     assert_eq!(error.backtrace(), [at(Some(span_of(source, "(add1 'a)")))]);
+}
+
+#[test]
+fn a_call_with_a_holder_of_another_interpreter_panics_and_leaves_the_vm_usable() {
+    let mut other = Interpreter::new();
+    let (_, foreign) = eval_rooted(&mut other, "(lambda (x) x)");
+    let mut interpreter = Interpreter::new();
+    let (_, own) = eval_rooted(&mut interpreter, "(lambda (x) x)");
+    let argument = interpreter.root(Value::Fixnum(1));
+    for (procedure, argument) in [(&foreign, &argument), (&own, &foreign)] {
+        let payload = panic::catch_unwind(AssertUnwindSafe(|| {
+            let _ = interpreter.call(procedure, &[argument]);
+        }))
+        .expect_err("the call panics");
+        let message = payload
+            .downcast_ref::<&str>()
+            .copied()
+            .or_else(|| payload.downcast_ref::<String>().map(String::as_str));
+        assert_eq!(
+            message,
+            Some("root read on another heap than the one that made it")
+        );
+        assert_values(&mut interpreter, &[("(+ 1 2)", "3")]);
+    }
 }
 
 /// Defines natives `f` and `g`, which return 1 and 2, and `log`, which
@@ -338,9 +365,7 @@ fn a_native_call_allocates_nothing() {
     let mut interpreter = Interpreter::new();
     let add1 = add1(&mut interpreter);
     let before = interpreter.heap().census();
-    interpreter
-        .call(add1, &[Value::Fixnum(1)])
-        .expect("add1 accepts a fixnum");
+    call_outcome(&mut interpreter, add1, &[Value::Fixnum(1)]).expect("add1 accepts a fixnum");
     assert_eq!(interpreter.heap().census(), before);
 }
 
@@ -558,20 +583,18 @@ fn variadic_calls_allocate_one_pair_per_extra_argument() {
     let [v, fx, make] = ["v", "fx", "make"].map(|name| eval(&mut interpreter, name));
 
     let before = interpreter.heap().census();
-    interpreter.call(v, &[]).expect("v takes no arguments");
+    call_outcome(&mut interpreter, v, &[]).expect("v takes no arguments");
     let mut expected = before;
     expected.pairs.live += 3;
     expected.pairs.slots += 3;
     assert_eq!(interpreter.heap().census(), expected);
 
     let before = interpreter.heap().census();
-    interpreter.call(fx, &[]).expect("fx takes no arguments");
+    call_outcome(&mut interpreter, fx, &[]).expect("fx takes no arguments");
     assert_eq!(interpreter.heap().census(), before);
 
     let before = interpreter.heap().census();
-    interpreter
-        .call(make, &[])
-        .expect("make takes no arguments");
+    call_outcome(&mut interpreter, make, &[]).expect("make takes no arguments");
     let mut expected = before;
     expected.closures.live += 1;
     expected.closures.slots += 1;
@@ -584,7 +607,10 @@ fn a_closure_from_one_evaluation_called_from_another_has_both_source_names() {
     interpreter
         .eval("a", "(define (f) (undefined))")
         .expect("the define runs");
-    let error = halt_error(interpreter.eval("b", "(f)"), "undefined is unbound");
+    let error = halt_error(
+        detached(interpreter.eval("b", "(f)")),
+        "undefined is unbound",
+    );
     assert_eq!(
         error.backtrace(),
         [
@@ -2090,9 +2116,8 @@ fn call_enters_a_closure() {
     let mut interpreter = Interpreter::new();
     add1(&mut interpreter);
     let f = eval(&mut interpreter, "(define (f x) (add1 x)) f");
-    let value = interpreter
-        .call(f, &[Value::Fixnum(1)])
-        .expect("f takes one argument");
+    let value =
+        call_outcome(&mut interpreter, f, &[Value::Fixnum(1)]).expect("f takes one argument");
     assert_eq!(as_fixnum(value), 2);
 }
 
@@ -2145,13 +2170,14 @@ fn global_references_cost_nothing_at_run_time() {
     // zero? and sub1 by their natives; loop, zero?, loop and sub1 in the
     // define; loop in the call.
     assert_eq!(interpreter.top.stats.resolutions - at_construction, 7);
+    let form = interpreter.root(Value::Closure(form));
     let value = interpreter
         .vm
         .run(
             &mut interpreter.heap,
             &mut interpreter.symbols,
             &mut interpreter.top,
-            Value::Closure(form),
+            &form,
             &[],
         )
         .expect("the loop runs");
@@ -2611,8 +2637,7 @@ fn a_made_closure_is_on_the_stack_before_its_safe_point() {
 
     let identity = eval(&mut interpreter, "(keep (lambda (x) x))");
     assert_eq!(seen.get(), Some(1));
-    let value = interpreter
-        .call(identity, &[Value::Fixnum(3)])
+    let value = call_outcome(&mut interpreter, identity, &[Value::Fixnum(3)])
         .expect("the closure takes one argument");
     assert_eq!(as_fixnum(value), 3);
 }
@@ -2726,12 +2751,13 @@ fn cond_expand_reads_its_requirement_words_by_name() {
             ),
         ],
     );
-    let value = interpreter
+    let value = *interpreter
         .run_program(
             SOURCE_NAME,
             "(import (only (scheme base) cond-expand)) (cond-expand (nope 1) (else 2))",
         )
-        .unwrap_or_else(|halt| panic!("{halt:?}"));
+        .unwrap_or_else(|halt| panic!("{halt:?}"))
+        .get();
     assert_eq!(written(&interpreter, value), "2");
 }
 
@@ -3214,7 +3240,7 @@ fn builtin_calls_compile_inline_by_operand_count() {
 /// The `write` text of what evaluating `source` returns, or the message
 /// and the irritants' `write` texts of the error it raises.
 fn outcome(interpreter: &mut Interpreter, source: &str) -> Result<String, (String, Vec<String>)> {
-    match interpreter.eval(SOURCE_NAME, source) {
+    match detached(interpreter.eval(SOURCE_NAME, source)) {
         Ok(value) => Ok(written(interpreter, value)),
         Err(Halt::Error(error)) => Err((
             error.message().to_owned(),

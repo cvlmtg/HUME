@@ -14,7 +14,7 @@ fn exited(outcome: Result<Value, Halt>, what: &str) -> ExitStatus {
 
 /// The status the evaluation of `source` ends with.
 fn exit_status(interpreter: &mut Interpreter, source: &str) -> ExitStatus {
-    exited(interpreter.eval(SOURCE_NAME, source), source)
+    exited(detached(interpreter.eval(SOURCE_NAME, source)), source)
 }
 
 /// The text of the string port `p`.
@@ -60,7 +60,7 @@ fn an_error_that_is_no_exit_halts_with_the_error() {
         ("(raise 'x)", "uncaught exception"),
         ("(error \"e\" 1)", "e"),
     ] {
-        match interpreter.eval(SOURCE_NAME, source) {
+        match detached(interpreter.eval(SOURCE_NAME, source)) {
             Err(Halt::Error(error)) => assert_eq!(error.message(), message, "{source}"),
             outcome => panic!("{source}: no error: {outcome:?}"),
         }
@@ -269,7 +269,10 @@ fn exit_ends_every_way_of_running_code() {
 
     let exit = eval(&mut interpreter, "exit");
     assert_eq!(
-        exited(interpreter.call(exit, &[Value::Fixnum(5)]), "call"),
+        exited(
+            call_outcome(&mut interpreter, exit, &[Value::Fixnum(5)]),
+            "call"
+        ),
         ExitStatus::Code(5)
     );
     assert_values(&mut interpreter, &[("(+ 1 2)", "3")]);
@@ -280,7 +283,10 @@ fn exit_ends_every_way_of_running_code() {
         "(import (scheme base) (scheme process-context)) (exit 5)",
     ] {
         assert_eq!(
-            exited(interpreter.run_program(SOURCE_NAME, program), program),
+            exited(
+                detached(interpreter.run_program(SOURCE_NAME, program)),
+                program
+            ),
             ExitStatus::Code(5)
         );
     }

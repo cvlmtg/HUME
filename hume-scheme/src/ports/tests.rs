@@ -6,7 +6,7 @@ use crate::error::Halt;
 use crate::heap::{Heap, HeapRef};
 use crate::interpreter::Interpreter;
 use crate::symbol::SymbolTable;
-use crate::testing::{InputLog, StreamLog, assert_bound, assert_values, eval_error};
+use crate::testing::{InputLog, StreamLog, assert_bound, assert_values, detached, eval_error};
 use crate::value::Value;
 
 /// Each port procedure of the report, with the fewest and the most
@@ -80,7 +80,7 @@ fn the_port_procedures_are_bound_with_the_arities_of_the_report() {
         }
         for count in fewest..=most {
             let source = call_with(name, count);
-            if let Err(Halt::Error(error)) = interpreter.eval("test", &source) {
+            if let Err(Halt::Error(error)) = detached(interpreter.eval("test", &source)) {
                 assert_ne!(error.message(), "wrong number of arguments", "{source}");
             }
         }

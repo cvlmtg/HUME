@@ -83,7 +83,7 @@ fn an_escape_procedure_dies_with_its_call_cc() {
 
     let saved = eval(&mut interpreter, "saved");
     let error = halt_error(
-        interpreter.call(saved, &[Value::Fixnum(4)]),
+        call_outcome(&mut interpreter, saved, &[Value::Fixnum(4)]),
         "the escape procedure is inactive",
     );
     assert_inactive(&mut interpreter, &error, "a call");

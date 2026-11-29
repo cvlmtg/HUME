@@ -216,6 +216,18 @@ error object, so `guard` and `with-exception-handler` catch errors from Rust as
 they catch errors from Scheme. An error no handler catches reaches the embedder
 with its message, its irritants and a backtrace of source spans.
 
+**Results.** `eval`, `run_program` and `call` return their value or halt as a
+`Fresh`, which holds a shared borrow of the interpreter beside it and reads it
+through the interpreter's heap and symbol table. While one lives no later
+evaluation compiles, so no collection can sweep the value or an irritant of the
+halt's error before it is read; one kept longer is rooted through the `Fresh`.
+`call` takes the procedure and each argument as a `Rooted` and reads every one
+before it pushes anything, so a holder of another interpreter's object panics
+with the VM untouched. Rooting an object of another heap, or one a collection swept,
+panics at once rather than in the next collection. A value no heap owns, such as
+a number, is rooted without a root table entry, so rooting one to pass to `call`
+costs no allocation.
+
 **Strings.** Stored one unit per character, at the width of the widest character the
 string has held: one byte for ASCII text, two for text within the Basic Multilingual
 Plane, four otherwise. A new string starts at the narrowest width that holds its

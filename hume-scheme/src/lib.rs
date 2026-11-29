@@ -55,7 +55,7 @@ pub use heap::{
     StringChars, StringHandle, StringText, VectorHandle, Writable,
 };
 pub use host::Host;
-pub use interpreter::Interpreter;
+pub use interpreter::{Fresh, Interpreter};
 pub use library::LibraryNamePart;
 pub use printer::{PrintMode, print};
 pub use reader::{Construct, ReadError, ReadErrorKind, Reader, SpanTable};

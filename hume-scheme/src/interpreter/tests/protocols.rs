@@ -105,8 +105,7 @@ fn apply_is_reachable_from_call() {
     let mut interpreter = Interpreter::new();
     let [apply, add, list] =
         ["apply", "+", "(list 1 2)"].map(|source| eval(&mut interpreter, source));
-    let value = interpreter
-        .call(apply, &[add, list])
+    let value = call_outcome(&mut interpreter, apply, &[add, list])
         .expect("apply accepts a procedure and a list");
     assert_eq!(as_fixnum(value), 3);
 }
@@ -229,12 +228,10 @@ fn loops_are_reachable_from_call() {
     let [(list, _list), (lists, _lists)] =
         ["(list 1 2)", "(list (list 1 2))"].map(|source| eval_rooted(&mut interpreter, source));
     collect_once(&mut interpreter);
-    let value = interpreter
-        .call(map, &[add1, list])
+    let value = call_outcome(&mut interpreter, map, &[add1, list])
         .expect("map accepts a procedure and a list");
     assert_eq!(written(&interpreter, value), "(2 3)");
-    let value = interpreter
-        .call(apply, &[map, add1, lists])
+    let value = call_outcome(&mut interpreter, apply, &[map, add1, lists])
         .expect("apply accepts map, its procedure and its lists");
     assert_eq!(written(&interpreter, value), "(2 3)");
 
@@ -244,12 +241,10 @@ fn loops_are_reachable_from_call() {
         ["(string #\\a #\\b)", "(list (string #\\a #\\b))"]
             .map(|source| eval_rooted(&mut interpreter, source));
     collect_once(&mut interpreter);
-    let value = interpreter
-        .call(string_map, &[char_upcase, string])
+    let value = call_outcome(&mut interpreter, string_map, &[char_upcase, string])
         .expect("string-map accepts a procedure and a string");
     assert_eq!(written(&interpreter, value), "\"AB\"");
-    let value = interpreter
-        .call(apply, &[string_map, char_upcase, strings])
+    let value = call_outcome(&mut interpreter, apply, &[string_map, char_upcase, strings])
         .expect("apply accepts string-map, its procedure and its strings");
     assert_eq!(written(&interpreter, value), "\"AB\"");
 }
@@ -277,7 +272,10 @@ fn a_tail_called_loop_keeps_its_call_site() {
     );
 
     let [firsts, list] = ["firsts", "(list 5)"].map(|source| eval(&mut interpreter, source));
-    let error = halt_error(interpreter.call(firsts, &[list]), "car raises on 5");
+    let error = halt_error(
+        call_outcome(&mut interpreter, firsts, &[list]),
+        "car raises on 5",
+    );
     assert_eq!(error.backtrace(), [map_call]);
 
     let define = "(define (firsts l) (map (lambda (x) (car x)) l))";
@@ -1078,19 +1076,15 @@ fn vector_loops_are_reachable_from_call() {
     let [(vector, _vector), (vectors, _vectors)] =
         ["(vector 1 2)", "(list (vector 1 2))"].map(|source| eval_rooted(&mut interpreter, source));
     collect_once(&mut interpreter);
-    let value = interpreter
-        .call(vector_map, &[add1, vector])
+    let value = call_outcome(&mut interpreter, vector_map, &[add1, vector])
         .expect("vector-map accepts a procedure and a vector");
     assert_eq!(written(&interpreter, value), "#(2 3)");
-    let value = interpreter
-        .call(apply, &[vector_map, add1, vectors])
+    let value = call_outcome(&mut interpreter, apply, &[vector_map, add1, vectors])
         .expect("apply accepts vector-map, its procedure and its vectors");
     assert_eq!(written(&interpreter, value), "#(2 3)");
-    interpreter
-        .call(vector_for_each, &[add1, vector])
+    call_outcome(&mut interpreter, vector_for_each, &[add1, vector])
         .expect("vector-for-each accepts a procedure and a vector");
-    interpreter
-        .call(apply, &[vector_for_each, add1, vectors])
+    call_outcome(&mut interpreter, apply, &[vector_for_each, add1, vectors])
         .expect("apply accepts vector-for-each, its procedure and its vectors");
 }
 

@@ -78,7 +78,7 @@ fn a_single_value_continuation_rejects_other_counts() {
     }
     let procedure = eval(&mut interpreter, "(lambda () (values 1 2))");
     let error = halt_error(
-        interpreter.call(procedure, &[]),
+        call_outcome(&mut interpreter, procedure, &[]),
         "the call delivers two values",
     );
     assert_eq!(error.message(), "wrong number of values");

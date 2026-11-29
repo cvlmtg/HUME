@@ -1,6 +1,9 @@
 //! The embedding API: an [`Interpreter`] owns a heap, a symbol table, its
 //! environments and a VM, and evaluates source text in its interaction
-//! environment or as a program.
+//! environment or as a program. What an evaluation ends with comes back as a
+//! [`Fresh`].
+
+use std::fmt;
 
 use crate::code::Arity;
 use crate::compiler::{Environment, Imports, Stage};
@@ -15,9 +18,11 @@ use crate::vm::{DEFAULT_LIMIT, OVERFLOW_HEADROOM, Text, Vm};
 
 /// A Scheme interpreter.
 ///
-/// The values [`Interpreter::eval`] returns and an error's irritants are
-/// not rooted: one kept across a later evaluation must be rooted with
-/// [`Interpreter::root`] first.
+/// [`Interpreter::eval`], [`Interpreter::run_program`] and
+/// [`Interpreter::call`] return their value or [`Halt`] as a [`Fresh`],
+/// which borrows the interpreter, so no later evaluation runs while it
+/// lives. A value kept past it, the value itself or one an error is about,
+/// is rooted with [`Fresh::root`] first.
 pub struct Interpreter {
     heap: Heap,
     symbols: SymbolTable,
@@ -81,11 +86,17 @@ impl Interpreter {
     /// the outstanding `dynamic-wind` after thunks, which `emergency-exit`
     /// skips, and the flush of the open output ports. The process goes on,
     /// and the interpreter evaluates normally afterwards.
-    pub fn eval(&mut self, source_name: &str, source: &str) -> Result<Value, Halt> {
+    pub fn eval(
+        &mut self,
+        source_name: &str,
+        source: &str,
+    ) -> Result<Fresh<'_, Value>, Fresh<'_, Halt>> {
         let environment = self.top.interaction();
         let text = Text::forms(environment, source_name, source, Imports::Anywhere);
-        self.vm
-            .run_text(&mut self.heap, &mut self.symbols, &mut self.top, text)
+        let outcome = self
+            .vm
+            .run_text(&mut self.heap, &mut self.symbols, &mut self.top, text);
+        self.fresh(outcome)
     }
 
     /// Evaluates `source` as a program, R7RS §5.1: one or more import
@@ -100,25 +111,55 @@ impl Interpreter {
     /// definitions are not visible to the interaction environment or to
     /// another program. A call of `exit` or `emergency-exit` ends it as it
     /// ends [`Interpreter::eval`].
-    pub fn run_program(&mut self, source_name: &str, source: &str) -> Result<Value, Halt> {
+    pub fn run_program(
+        &mut self,
+        source_name: &str,
+        source: &str,
+    ) -> Result<Fresh<'_, Value>, Fresh<'_, Halt>> {
         let environment = self.heap.alloc_environment(Environment::open());
         let imports = Imports::Leading(Stage::Expecting);
         let text = Text::forms(environment, source_name, source, imports);
-        self.vm
-            .run_text(&mut self.heap, &mut self.symbols, &mut self.top, text)
+        let outcome = self
+            .vm
+            .run_text(&mut self.heap, &mut self.symbols, &mut self.top, text);
+        self.fresh(outcome)
     }
 
-    /// Calls `procedure` with `arguments` and returns its value. An error,
-    /// or a call of `exit` or `emergency-exit`, ends it as it ends
-    /// [`Interpreter::eval`].
-    pub fn call(&mut self, procedure: Value, arguments: &[Value]) -> Result<Value, Halt> {
-        self.vm.run(
+    /// Calls the procedure `procedure` holds with the values `arguments`
+    /// hold, in order, and returns its value. An error, or a call of `exit`
+    /// or `emergency-exit`, ends it as it ends [`Interpreter::eval`].
+    ///
+    /// Panics if another interpreter made one of the holders, unless it
+    /// holds a value no interpreter owns, such as a number. Every holder is
+    /// read before the call starts, so the interpreter evaluates normally
+    /// after such a panic.
+    pub fn call(
+        &mut self,
+        procedure: &Rooted,
+        arguments: &[&Rooted],
+    ) -> Result<Fresh<'_, Value>, Fresh<'_, Halt>> {
+        let outcome = self.vm.run(
             &mut self.heap,
             &mut self.symbols,
             &mut self.top,
             procedure,
             arguments,
-        )
+        );
+        self.fresh(outcome)
+    }
+
+    /// `outcome`'s value or halt, each with a borrow of the interpreter.
+    fn fresh(&self, outcome: Result<Value, Halt>) -> Result<Fresh<'_, Value>, Fresh<'_, Halt>> {
+        match outcome {
+            Ok(value) => Ok(Fresh {
+                interpreter: self,
+                item: value,
+            }),
+            Err(halt) => Err(Fresh {
+                interpreter: self,
+                item: halt,
+            }),
+        }
     }
 
     /// Binds `name` in the interaction environment to a native procedure
@@ -200,17 +241,67 @@ impl Interpreter {
     }
 
     /// Keeps `value` alive across collections until the last clone of the
-    /// returned holder drops.
-    pub fn root(&mut self, value: Value) -> Rooted {
+    /// returned holder drops. Panics if `value` is an object of another
+    /// interpreter or one a collection has swept.
+    pub fn root(&self, value: Value) -> Rooted {
         self.heap.root(value)
     }
 
+    /// The heap the interpreter's objects live in, which reads a value a
+    /// [`Rooted`] holds.
     pub fn heap(&self) -> &Heap {
         &self.heap
     }
 
+    /// The table the interpreter's symbols are named in.
     pub fn symbols(&self) -> &SymbolTable {
         &self.symbols
+    }
+}
+
+/// What an evaluation of an [`Interpreter`] ended with, a [`Value`] or a
+/// [`Halt`], with a shared borrow of the interpreter that keeps every later
+/// evaluation from starting while it lives. No collection runs in that
+/// time, so the value, and the irritants of the halt's error, stay readable
+/// through [`Fresh::heap`] and [`Fresh::symbols`]. One kept past it is
+/// rooted with [`Fresh::root`].
+pub struct Fresh<'i, T> {
+    interpreter: &'i Interpreter,
+    item: T,
+}
+
+impl<T> Fresh<'_, T> {
+    /// The value or the halt.
+    pub fn get(&self) -> &T {
+        &self.item
+    }
+
+    /// The heap the item's objects live in.
+    pub fn heap(&self) -> &Heap {
+        &self.interpreter.heap
+    }
+
+    /// The table the item's symbols are named in.
+    pub fn symbols(&self) -> &SymbolTable {
+        &self.interpreter.symbols
+    }
+
+    /// Keeps `value` alive across later evaluations until the last clone of
+    /// the returned holder drops. Panics as [`Interpreter::root`] does.
+    pub fn root(&self, value: Value) -> Rooted {
+        self.interpreter.heap.root(value)
+    }
+
+    /// The item, apart from the borrow that keeps its objects live.
+    #[cfg(test)]
+    pub(crate) fn into_inner(self) -> T {
+        self.item
+    }
+}
+
+impl<T: fmt::Debug> fmt::Debug for Fresh<'_, T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("Fresh").field(&self.item).finish()
     }
 }
 

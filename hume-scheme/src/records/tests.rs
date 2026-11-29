@@ -4,8 +4,8 @@ use crate::error::Error;
 use crate::heap::Census;
 use crate::interpreter::Interpreter;
 use crate::testing::{
-    as_fixnum, assert_values, call_growth, eval, eval_error, fill_to_the_floor, irritant_texts,
-    new_objects,
+    as_fixnum, assert_values, call_growth, call_outcome, eval, eval_error, fill_to_the_floor,
+    irritant_texts, new_objects,
 };
 use crate::value::Value;
 
@@ -352,12 +352,14 @@ fn record_procedures_run_wherever_a_procedure_runs() {
 
     let kons = eval(&mut interpreter, "kons");
     let kar = eval(&mut interpreter, "kar");
-    let record = interpreter
-        .call(kons, &[Value::Fixnum(7), Value::Fixnum(8)])
-        .unwrap_or_else(|error| panic!("{error:?}"));
-    let field = interpreter
-        .call(kar, &[record])
-        .unwrap_or_else(|error| panic!("{error:?}"));
+    let record = call_outcome(
+        &mut interpreter,
+        kons,
+        &[Value::Fixnum(7), Value::Fixnum(8)],
+    )
+    .unwrap_or_else(|error| panic!("{error:?}"));
+    let field =
+        call_outcome(&mut interpreter, kar, &[record]).unwrap_or_else(|error| panic!("{error:?}"));
     assert_eq!(as_fixnum(field), 7);
 
     let mut interpreter = defined(

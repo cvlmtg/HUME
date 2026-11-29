@@ -20,7 +20,7 @@ use crate::heap::{
     VectorHandle,
 };
 use crate::host::Host;
-use crate::interpreter::Interpreter;
+use crate::interpreter::{Fresh, Interpreter};
 use crate::library::{Found, Library, LibraryName, LibraryNamePart};
 use crate::printer::{PrintMode, print};
 use crate::reader::Reader;
@@ -337,9 +337,10 @@ pub(crate) fn serve_loads(
 /// The value of evaluating `source` under [`SOURCE_NAME`]. Panics with the
 /// error when evaluation fails.
 pub(crate) fn eval(interpreter: &mut Interpreter, source: &str) -> Value {
-    interpreter
+    *interpreter
         .eval(SOURCE_NAME, source)
         .unwrap_or_else(|error| panic!("{source:?} does not evaluate: {error:?}"))
+        .get()
 }
 
 /// [`eval`]'s value, and a holder that roots it until the holder drops, so
@@ -347,6 +348,27 @@ pub(crate) fn eval(interpreter: &mut Interpreter, source: &str) -> Value {
 pub(crate) fn eval_rooted(interpreter: &mut Interpreter, source: &str) -> (Value, Rooted) {
     let value = eval(interpreter, source);
     (value, interpreter.root(value))
+}
+
+/// `outcome`'s value or halt, apart from the interpreter it borrows.
+pub(crate) fn detached(outcome: Result<Fresh<'_, Value>, Fresh<'_, Halt>>) -> Result<Value, Halt> {
+    outcome.map(Fresh::into_inner).map_err(Fresh::into_inner)
+}
+
+/// The outcome of calling `procedure` with `arguments`, each rooted for the
+/// call.
+pub(crate) fn call_outcome(
+    interpreter: &mut Interpreter,
+    procedure: Value,
+    arguments: &[Value],
+) -> Result<Value, Halt> {
+    let procedure = interpreter.root(procedure);
+    let arguments: Vec<Rooted> = arguments
+        .iter()
+        .map(|&argument| interpreter.root(argument))
+        .collect();
+    let arguments: Vec<&Rooted> = arguments.iter().collect();
+    detached(interpreter.call(&procedure, &arguments))
 }
 
 /// The source of a new string of `n` characters, `λ` then `a`s.
@@ -463,7 +485,7 @@ pub(crate) fn assert_error(
 /// The error evaluating `source` under [`SOURCE_NAME`] stops with. Panics
 /// when it returns a value or exits.
 pub(crate) fn eval_error(interpreter: &mut Interpreter, source: &str) -> Error {
-    halt_error(interpreter.eval(SOURCE_NAME, source), source)
+    halt_error(detached(interpreter.eval(SOURCE_NAME, source)), source)
 }
 
 /// The error `outcome` stopped with. Panics, naming `what`, when it is a
@@ -542,9 +564,8 @@ pub(crate) fn call_growth(
     arguments: &[Value],
 ) -> (Value, Census) {
     let before = interpreter.heap().census();
-    let value = interpreter
-        .call(procedure, arguments)
-        .unwrap_or_else(|error| panic!("{error:?}"));
+    let value =
+        call_outcome(interpreter, procedure, arguments).unwrap_or_else(|error| panic!("{error:?}"));
     (value, interpreter.heap().census().since(&before))
 }
 

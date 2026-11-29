@@ -4,7 +4,8 @@ use crate::heap::Heap;
 use crate::interpreter::Interpreter;
 use crate::testing::{
     as_fixnum, as_pair, as_vector, assert_allocation_independent_of_count, assert_bound,
-    assert_values, call_growth, eval, eval_error, halt_error, irritant_texts, new_pairs, written,
+    assert_values, call_growth, call_outcome, eval, eval_error, halt_error, irritant_texts,
+    new_pairs, written,
 };
 use crate::value::Value;
 
@@ -424,7 +425,7 @@ fn list_walks_allocate_nothing() {
 fn walk_steps(interpreter: &mut Interpreter, name: &str) -> (Result<Value, Halt>, usize) {
     let thunk = eval(interpreter, name);
     let before = interpreter.heap().stats.walk_steps.get();
-    let result = interpreter.call(thunk, &[]);
+    let result = call_outcome(interpreter, thunk, &[]);
     (result, interpreter.heap().stats.walk_steps.get() - before)
 }
 

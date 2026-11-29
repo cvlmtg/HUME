@@ -365,14 +365,18 @@ fn cond_expand_sees_the_standard_libraries() {
 
 /// The value of the program `source`. Panics with the error when it fails.
 fn run(interpreter: &mut Interpreter, source: &str) -> Value {
-    interpreter
+    *interpreter
         .run_program(SOURCE_NAME, source)
         .unwrap_or_else(|error| panic!("{source:?} does not run: {error:?}"))
+        .get()
 }
 
 /// The error the program `source` raises.
 fn program_error(interpreter: &mut Interpreter, source: &str) -> Error {
-    halt_error(interpreter.run_program(SOURCE_NAME, source), source)
+    halt_error(
+        detached(interpreter.run_program(SOURCE_NAME, source)),
+        source,
+    )
 }
 
 /// Asserts that the program `source` raises `message` about the values whose
@@ -682,9 +686,10 @@ fn a_program_leaves_nothing_behind() {
     let escaping = interpreter.root(escaping);
     let held = live_counts(&mut interpreter);
     assert!(held > baseline);
-    let value = interpreter
-        .call(interpreter.heap.rooted(&escaping), &[])
-        .expect("the procedure reads its variable");
+    let value = *interpreter
+        .call(&escaping, &[])
+        .expect("the procedure reads its variable")
+        .get();
     assert_eq!(written(&interpreter, value), "41");
     drop(escaping);
     assert_eq!(live_counts(&mut interpreter), baseline);

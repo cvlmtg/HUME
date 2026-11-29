@@ -480,7 +480,7 @@ fn an_omitted_port_is_the_current_output_port_on_every_call_path() {
     let display = eval(&mut interpreter, "display");
     let text = eval(&mut interpreter, "\"x\"");
     let error = halt_error(
-        interpreter.call(display, &[text]),
+        call_outcome(&mut interpreter, display, &[text]),
         "display with no host stream",
     );
     assert_eq!(error.message(), "no host output stream");
@@ -1088,7 +1088,7 @@ fn an_omitted_port_is_the_current_input_port_on_every_call_path() {
     }
     let read_char = eval(&mut interpreter, "read-char");
     let error = halt_error(
-        interpreter.call(read_char, &[]),
+        call_outcome(&mut interpreter, read_char, &[]),
         "read-char with no host stream",
     );
     assert_eq!(error.message(), "no host input stream");

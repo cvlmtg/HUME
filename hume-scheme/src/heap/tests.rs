@@ -10,6 +10,7 @@ use crate::testing::{
     MILLION, as_fixnum, as_pair, as_vector, car_chain, eval, form_unit, library, singleton,
     top_level, vector_chain,
 };
+use crate::value::eqv;
 
 fn fixnums(heap: &Heap, vector: VectorHandle) -> Vec<i64> {
     heap.vector(vector)
@@ -86,20 +87,65 @@ fn rooted_reads_its_value_through_the_root_table() {
 fn rooted_from_another_heap_panics() {
     let mut first = Heap::default();
     let mut second = Heap::default();
-    let foreign = first.root(Value::Fixnum(1));
-    let _own = second.root(Value::Fixnum(2));
+    let pair = first.alloc_pair(Value::Fixnum(1), Value::EmptyList);
+    let foreign = first.root(Value::Pair(pair));
+    let pair = second.alloc_pair(Value::Fixnum(2), Value::EmptyList);
+    let _own = second.root(Value::Pair(pair));
     let _ = second.rooted(&foreign);
+}
+
+#[test]
+fn a_value_no_heap_owns_is_rooted_without_an_entry() {
+    let heap = Heap::default();
+    let other = Heap::default();
+    for value in [
+        Value::Fixnum(1),
+        Value::Flonum(0.5),
+        Value::Char('λ'),
+        Value::Bool(false),
+        Value::EmptyList,
+        Value::Unspecified,
+        Value::Eof,
+    ] {
+        let root = heap.root(value);
+        assert_eq!(root_entries(&heap), 0, "{value:?}");
+        assert!(eqv(other.rooted(&root), value), "{value:?}");
+    }
+    let symbol = SymbolTable::default().intern("s");
+    let _root = heap.root(Value::Symbol(symbol));
+    assert_eq!(root_entries(&heap), 1);
+}
+
+#[test]
+#[should_panic(expected = "from another heap")]
+fn rooting_an_object_of_another_heap_panics() {
+    let mut first = Heap::default();
+    let pair = first.alloc_pair(Value::Fixnum(1), Value::EmptyList);
+    let _ = Heap::default().root(Value::Pair(pair));
+}
+
+#[test]
+#[should_panic(expected = "swept slot")]
+fn rooting_a_swept_object_panics() {
+    let mut heap = Heap::default();
+    let kept = heap.alloc_pair(Value::Fixnum(1), Value::EmptyList);
+    let _kept = heap.root(Value::Pair(kept));
+    let swept = heap.alloc_pair(Value::Fixnum(2), Value::EmptyList);
+    heap.collect([]);
+    let _ = heap.root(Value::Pair(swept));
 }
 
 #[test]
 fn freed_root_entries_are_reused() {
     let mut heap = Heap::default();
-    drop(heap.root(Value::Fixnum(1)));
+    let pair = heap.alloc_pair(Value::Fixnum(1), Value::EmptyList);
+    drop(heap.root(Value::Pair(pair)));
     heap.collect([]);
     heap.census();
     let entries = root_entries(&heap);
 
-    let _root = heap.root(Value::Fixnum(2));
+    let pair = heap.alloc_pair(Value::Fixnum(2), Value::EmptyList);
+    let _root = heap.root(Value::Pair(pair));
     assert_eq!(root_entries(&heap), entries);
 }
 
@@ -111,8 +157,9 @@ fn root_entries(heap: &Heap) -> usize {
 #[test]
 fn dropping_a_root_frees_its_entry_without_a_collection() {
     let mut heap = Heap::default();
-    for value in 0..1_000 {
-        drop(heap.root(Value::Fixnum(value)));
+    let pair = heap.alloc_pair(Value::Fixnum(1), Value::EmptyList);
+    for _ in 0..1_000 {
+        drop(heap.root(Value::Pair(pair)));
     }
     assert_eq!(root_entries(&heap), 1);
 }

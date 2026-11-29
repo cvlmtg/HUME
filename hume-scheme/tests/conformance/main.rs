@@ -290,7 +290,20 @@ fn section_failures(
             }
         }
 
-        let halt = interpreter.eval(&file, text).err();
+        let halt = interpreter
+            .eval(&file, text)
+            .err()
+            .map(|halt| match halt.get() {
+                Halt::Exit(status) => format!("exit: {status:?}"),
+                Halt::Error(error) => {
+                    let irritants: Vec<String> = error
+                        .irritants()
+                        .iter()
+                        .map(|irritant| written(halt.heap(), halt.symbols(), *irritant))
+                        .collect();
+                    format!("error: {} {}", error.message(), irritants.join(" "))
+                }
+            });
         let noted: Vec<Mismatch> = mismatches.borrow_mut().drain(..).collect();
         if let Some(reason) = skip_reason {
             if halt.is_none() && noted.is_empty() {
@@ -298,23 +311,8 @@ fn section_failures(
             }
             continue;
         }
-        match halt {
-            None => {}
-            Some(Halt::Exit(status)) => failures.push(format!("{text}\n  exit: {status:?}")),
-            Some(Halt::Error(error)) => {
-                let heap = interpreter.heap();
-                let symbols = interpreter.symbols();
-                let irritants: Vec<String> = error
-                    .irritants()
-                    .iter()
-                    .map(|irritant| written(heap, symbols, *irritant))
-                    .collect();
-                failures.push(format!(
-                    "{text}\n  error: {} {}",
-                    error.message(),
-                    irritants.join(" ")
-                ));
-            }
+        if let Some(halt) = halt {
+            failures.push(format!("{text}\n  {halt}"));
         }
         failures.extend(noted.into_iter().map(|mismatch| {
             format!(

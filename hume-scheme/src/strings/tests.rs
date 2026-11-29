@@ -2,8 +2,8 @@ use std::iter;
 
 use crate::interpreter::Interpreter;
 use crate::testing::{
-    as_fixnum, assert_allocation_independent_of_count, assert_bound, assert_values, eval,
-    eval_error, irritant_texts, string_text, wide_string_source,
+    as_fixnum, assert_allocation_independent_of_count, assert_bound, assert_values, call_outcome,
+    eval, eval_error, irritant_texts, string_text, wide_string_source,
 };
 use crate::value::Value;
 
@@ -366,9 +366,8 @@ fn the_first_offending_argument_is_the_one_reported() {
 fn widen_steps(interpreter: &mut Interpreter, name: &str) -> (Value, usize) {
     let thunk = eval(interpreter, name);
     let before = interpreter.heap().stats.widen_steps.get();
-    let result = interpreter
-        .call(thunk, &[])
-        .unwrap_or_else(|error| panic!("{name}: {error:?}"));
+    let result =
+        call_outcome(interpreter, thunk, &[]).unwrap_or_else(|error| panic!("{name}: {error:?}"));
     (result, interpreter.heap().stats.widen_steps.get() - before)
 }
 
@@ -458,7 +457,7 @@ fn list_to_string_walks_its_list_once() {
         );
         let thunk = eval(&mut interpreter, &format!("from-list{n}"));
         let before = interpreter.heap().stats.walk_steps.get();
-        interpreter.call(thunk, &[]).expect("list->string returns");
+        call_outcome(&mut interpreter, thunk, &[]).expect("list->string returns");
         walks.push(interpreter.heap().stats.walk_steps.get() - before);
     }
     assert!(walks[1] <= 10 * walks[0] + 10, "{walks:?}");
