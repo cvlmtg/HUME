@@ -49,7 +49,9 @@ use crate::symbol::{Symbol, SymbolTable};
 use crate::toplevel::TopLevel;
 use crate::value::Value;
 use expander::{Ast, BindingId, LambdaId, NodeId, NodeKind, Storage, VarRef};
-pub(crate) use expander::{CondExpandRefusal, Environment, Export, select_declarations};
+pub(crate) use expander::{
+    CondExpandRefusal, Environment, Export, ImportConflict, select_declarations,
+};
 
 /// Finds a file for an `include` or a `load`: it takes the file's name as
 /// the form wrote it and the name of the source that includes it, `None`
@@ -164,9 +166,13 @@ pub(crate) enum TopLevelForm {
 
 /// What `datum`, the next top-level form of `origin`, is where `imports`
 /// says where import declarations may be: an import declaration, or the
-/// procedure that runs it as [`compile`] compiles it. An import declaration
-/// a program has after another form, and a form a program has before any
-/// import declaration, are errors.
+/// procedure that runs it as [`compile`] compiles it. A form headed by
+/// `import` is a declaration only where one may be and while `environment`
+/// binds no `import`, since `import` is no reserved identifier: R7RS
+/// §7.1.6 has "⟨program⟩ −→ ⟨import declaration⟩+ ⟨command or
+/// definition⟩+", so a program's forms after its first other one are
+/// commands and definitions. A form a program has before any import
+/// declaration is an error.
 pub(crate) fn top_level_form(
     heap: &mut Heap,
     datum: Value,
@@ -176,22 +182,24 @@ pub(crate) fn top_level_form(
     symbols: &mut SymbolTable,
     imports: &mut Imports,
 ) -> Result<TopLevelForm, Error> {
-    let declaration = match imports {
-        Imports::Nowhere => None,
-        Imports::Anywhere | Imports::Leading { .. } => import_declaration(heap, datum, origin, top)
+    let may_import = match imports {
+        Imports::Nowhere | Imports::Leading { started: true, .. } => false,
+        Imports::Anywhere | Imports::Leading { started: false, .. } => true,
+    };
+    let declares = may_import
+        && heap
+            .environment(environment)
+            .export(Symbol::IMPORT, heap.locations())
+            .is_none();
+    let declaration = match declares {
+        true => import_declaration(heap, datum, origin, top)
             .map_err(|error| error.traced(vec![origin.location(top, datum, datum)]))?,
+        false => None,
     };
     if let Imports::Leading { imported, started } = imports {
-        match (&declaration, *imported, *started) {
-            (Some(_), _, true) => {
-                let at = origin.location(top, datum, datum);
-                return Err(Error::import_declaration_after_start(datum, at));
-            }
-            (None, false, _) => {
-                let at = origin.location(top, datum, datum);
-                return Err(Error::program_has_no_import_declaration(at));
-            }
-            _ => {}
+        if declaration.is_none() && !*imported {
+            let at = origin.location(top, datum, datum);
+            return Err(Error::program_has_no_import_declaration(at));
         }
         *imported |= declaration.is_some();
         *started |= declaration.is_none();

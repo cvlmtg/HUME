@@ -12,10 +12,19 @@ fn syntax_only() -> Environment {
 fn a_definition_of_syntax_takes_effect_when_its_location_holds_a_value() {
     let mut locations = Locations::default();
     let mut environment = syntax_only();
-    let slot = environment
-        .define_target(Symbol::IF, &mut locations)
+    let mut effects = Effects::default();
+    let slot = effects
+        .define_target(&environment, Symbol::IF, &mut locations)
         .unwrap_or_else(|_| panic!("an interaction environment binds any name"));
     assert_eq!(locations.live(), 1);
+    assert!(matches!(
+        environment.get(Symbol::IF, &locations),
+        Meaning::Bound(Bound {
+            binding: Binding::Core(Core::If),
+            ..
+        })
+    ));
+    environment.commit(effects);
     assert!(matches!(
         environment.get(Symbol::IF, &locations),
         Meaning::Bound(Bound {

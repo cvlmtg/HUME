@@ -238,16 +238,16 @@ impl Error {
         Self::new("identifier imported twice", [Value::Symbol(name)])
     }
 
+    /// An import binds `name`, which a definition or a reference of the
+    /// environment bound before it.
+    pub(crate) fn identifier_used_before_import(name: Symbol) -> Self {
+        Self::new("identifier used before its import", [Value::Symbol(name)])
+    }
+
     /// The form at `location`, the first that is no import declaration, is
     /// in a program that has none before it.
     pub(crate) fn program_has_no_import_declaration(location: Location) -> Self {
         Self::new("program has no import declaration", []).traced(vec![location])
-    }
-
-    /// The import declaration `form`, at `location`, follows a form of its
-    /// program that is none.
-    pub(crate) fn import_declaration_after_start(form: Value, location: Location) -> Self {
-        Self::new("import declaration after the start of a program", [form]).traced(vec![location])
     }
 
     /// No library is named `name`, for `reason` when the library resolver

@@ -190,6 +190,30 @@ fn an_inserted_definition_assigns_the_variable_an_earlier_definition_of_its_form
     assert_values(&mut interpreter, &[("(get)", "2")]);
 }
 
+/// A top-level form changes its environment only once it has expanded:
+/// one that raises during expansion leaves every binding, and every
+/// location, as it found them.
+#[test]
+fn a_form_that_fails_to_expand_leaves_the_environment_as_it_was() {
+    let mut interpreter = Interpreter::new();
+    eval(&mut interpreter, "(define x 1)");
+    let live = live_locations(&mut interpreter);
+    for form in [
+        "(begin (define-syntax x (syntax-rules () ((_) 2))) (if))",
+        "(begin (define-syntax car (syntax-rules () ((_ p) 'mine))) (if))",
+        "(begin (define-syntax m (syntax-rules () ((_) 3))) (if))",
+        "(begin (define y 4) (if))",
+        "(begin (define (f) never-bound) (if))",
+        "(begin (define-syntax d (syntax-rules () ((_) (define hidden 5)))) (d) (if))",
+    ] {
+        let error = eval_error(&mut interpreter, form);
+        assert_eq!(error.message(), "malformed if", "{form}");
+    }
+    assert_eq!(live_locations(&mut interpreter), live);
+    assert_values(&mut interpreter, &[("x", "1"), ("(car '(1 2))", "1")]);
+    assert_raises(&mut interpreter, "(m)", "unbound variable", &["m"]);
+}
+
 /// How many locations are live after a collection.
 fn live_locations(interpreter: &mut Interpreter) -> usize {
     interpreter.heap.collect([]);

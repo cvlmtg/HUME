@@ -464,6 +464,38 @@ fn imports_are_immutable_in_a_program() {
     }
 }
 
+/// R7RS §5.2: "it is an error ... to redefine or mutate an imported
+/// binding with a definition or with set!, or to refer to an identifier
+/// before it is imported". An import of a name a library already defined
+/// or referenced raises an error of its own.
+#[test]
+fn an_import_of_a_name_used_before_it_raises() {
+    let mut interpreter = Interpreter::new();
+    serve_libraries(
+        &mut interpreter,
+        &[
+            (
+                "(defined)",
+                "(define-library (defined) (export) (import (only (scheme base) define)) \
+                 (begin (define car 1)) (import (only (scheme base) car)))",
+            ),
+            (
+                "(referenced)",
+                "(define-library (referenced) (export) (import (only (scheme base) define)) \
+                 (begin (define (f) car)) (import (only (scheme base) car)))",
+            ),
+        ],
+    );
+    for library in ["(defined)", "(referenced)"] {
+        assert_program_raises(
+            &mut interpreter,
+            &format!("(import {library})"),
+            "identifier used before its import",
+            &["car"],
+        );
+    }
+}
+
 #[test]
 fn an_identifier_is_imported_once() {
     let mut interpreter = Interpreter::new();
@@ -557,11 +589,13 @@ fn a_program_has_its_shape() {
             &[],
         );
     }
+    // A program's forms after its first other one are commands, so an
+    // import there is a call of whatever `import` is.
     assert_program_raises(
         &mut interpreter,
         "(import (scheme base)) (define x 1) (import (scheme cxr))",
-        "import declaration after the start of a program",
-        &["(import (scheme cxr))"],
+        "unbound variable",
+        &["import"],
     );
     assert_programs(
         &mut interpreter,
@@ -578,6 +612,26 @@ fn a_program_has_its_shape() {
         "(import (scheme base)) (import (scheme cxr))",
     );
     assert!(matches!(value, Value::Unspecified));
+}
+
+/// A form headed by `import` is an import declaration only where one may
+/// be and while its environment binds no `import`. R7RS §7.1.6: "⟨program⟩
+/// −→ ⟨import declaration⟩+ ⟨command or definition⟩+", and `import` is no
+/// reserved identifier, so a program may call a procedure it names so.
+#[test]
+fn a_procedure_named_import_is_called() {
+    const DEFINE: &str = "(define (import x) (list 'called x))";
+    let mut interpreter = Interpreter::new();
+    eval(&mut interpreter, DEFINE);
+    assert_values(&mut interpreter, &[("(import 5)", "(called 5)")]);
+    let mut interpreter = Interpreter::new();
+    assert_programs(
+        &mut interpreter,
+        &[(
+            &format!("(import (scheme base)) {DEFINE} (import 5)"),
+            "(called 5)",
+        )],
+    );
 }
 
 #[test]
@@ -1864,9 +1918,8 @@ fn name_lookups_cost_the_same_in_every_environment() {
     let (at_repl, repl_resolutions, _) = cost(&mut interpreter, "(loop n)", interaction);
     assert_eq!(repl_resolutions, 2);
     // The combination's head is denoted once to see whether it is syntax,
-    // and each reference is denoted once to be resolved and once more to
-    // find its variable, one map search each.
-    assert_eq!(at_repl, 2 * repl_resolutions + 1);
+    // and each reference once to be resolved, one map search each.
+    assert_eq!(at_repl, repl_resolutions + 1);
     for environment in [base, six] {
         let (probes, resolutions, insertions) = cost(&mut interpreter, "(loop n)", environment);
         assert_eq!(probes, at_repl);
@@ -1877,7 +1930,7 @@ fn name_lookups_cost_the_same_in_every_environment() {
     let (probes_one, resolutions_one, _) = cost(&mut interpreter, "(inc n)", one);
     let (probes_six, resolutions_six, _) = cost(&mut interpreter, "(inc n)", six);
     // The inserted `+` also searches the hidden bindings of each link.
-    assert!(probes_one > 2 * resolutions_one + 1);
+    assert!(probes_one > resolutions_one + 1);
     assert_eq!(probes_six, probes_one);
     assert_eq!(resolutions_six, resolutions_one);
 }

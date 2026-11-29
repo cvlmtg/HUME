@@ -24,10 +24,15 @@
 //! definition bound does, so the definition's own expression and the rest
 //! of its form refer to it, while code compiled before keeps the import.
 //! An open environment, which a program's or a library's forms are compiled
-//! in, refuses both: an import of a name bound to a different binding stops
-//! the import, and a definition of an imported name is refused. A sealed
+//! in, refuses both: an import of a name that another import bound
+//! differently, or that a definition or a reference bound first, stops the
+//! import, and a definition of an imported name is refused. A sealed
 //! environment, which the standard environment and the ones `environment`
 //! returns are, refuses every definition and binds no new name.
+//!
+//! A top-level form's expansion binds names in its environment through
+//! [`Effects`], which the environment takes once the form has expanded, so
+//! a form that fails to expand leaves it as it was.
 //!
 //! An environment is a heap object, and keeps the locations it binds
 //! alive, which are not those of its imported bindings.
@@ -97,26 +102,26 @@ pub(super) struct Bound {
 }
 
 /// The binding of one name.
-struct Entry {
-    binding: Binding,
-    /// An import bound the name.
-    imported: bool,
-    /// The location a definition of the name bound while it was bound to
-    /// syntax. It becomes the binding once it holds a value.
-    pending: Option<GlobalSlot>,
+#[derive(Clone)]
+enum Entry {
+    /// A binding of the environment's own.
+    Own(Binding),
+    /// The binding of the library an import brought it from.
+    Imported(Binding),
+    /// The syntax binding `binding`, the environment's own or imported, of
+    /// a name that a definition bound to the location `pending` while it
+    /// was syntax. The location becomes the binding once it holds a value.
+    Syntax {
+        binding: Binding,
+        pending: GlobalSlot,
+    },
 }
 
 impl Entry {
-    fn own(binding: Binding) -> Self {
-        Self {
-            binding,
-            imported: false,
-            pending: None,
+    fn binding(&self) -> &Binding {
+        match self {
+            Self::Own(binding) | Self::Imported(binding) | Self::Syntax { binding, .. } => binding,
         }
-    }
-
-    fn variable(slot: GlobalSlot) -> Self {
-        Self::own(Binding::Variable(slot))
     }
 }
 
@@ -135,17 +140,34 @@ enum Kind {
 }
 
 impl Kind {
-    /// Whether a definition of the name `entry` binds, or of a name that
-    /// has no entry, is refused, and why.
-    fn refusal(self, entry: Option<&Entry>) -> Option<Refusal> {
+    /// `Ok` when the environment accepts definitions, as all but a sealed
+    /// one do.
+    fn accepts_definitions(self) -> Result<(), Refusal> {
         match self {
-            Self::Interaction => None,
-            Self::Open => entry
-                .is_some_and(|entry| entry.imported)
-                .then_some(Refusal::Imported),
-            Self::Sealed => Some(Refusal::Sealed),
+            Self::Interaction | Self::Open => Ok(()),
+            Self::Sealed => Err(Refusal::Sealed),
         }
     }
+
+    /// `Ok` when a definition may bind the name `entry` binds, in an
+    /// environment that accepts definitions: an open one refuses to replace
+    /// an import.
+    fn admits(self, entry: &Entry) -> Result<(), Refusal> {
+        match (self, entry) {
+            (Self::Open, Entry::Imported(_)) => Err(Refusal::Imported),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// Why an import into an open environment stops, with the name it stops
+/// at.
+#[derive(Debug)]
+pub(crate) enum ImportConflict {
+    /// An import bound the name to another binding.
+    ImportedTwice(Symbol),
+    /// A definition or a reference bound the name before the import.
+    BoundBeforeImport(Symbol),
 }
 
 /// Why an environment refuses to bind a name.
@@ -186,7 +208,7 @@ impl Environment {
             .map(|(name, slot)| (name, Binding::Variable(slot)));
         let mut entries = FxHashMap::default();
         for (name, binding) in syntax.chain(variables) {
-            let previous = entries.insert(name, Entry::own(binding));
+            let previous = entries.insert(name, Entry::Own(binding));
             debug_assert!(previous.is_none(), "a standard name has one binding");
         }
         Self::with(Kind::Sealed, entries)
@@ -234,14 +256,7 @@ impl Environment {
         let entries = standard
             .entries
             .iter()
-            .map(|(&name, entry)| {
-                let import = Entry {
-                    binding: entry.binding.clone(),
-                    imported: true,
-                    pending: None,
-                };
-                (name, import)
-            })
+            .map(|(&name, entry)| (name, Entry::Imported(entry.binding().clone())))
             .collect();
         Self::with(Kind::Interaction, entries)
     }
@@ -249,25 +264,7 @@ impl Environment {
     /// What `name` means here now.
     pub(super) fn get(&self, name: Symbol, locations: &Locations) -> Meaning {
         self.probe();
-        let Some(entry) = self.entries.get(&name) else {
-            return Meaning::Unbound(None);
-        };
-        match (entry.pending, &entry.binding) {
-            (Some(slot), _) if locations.get(slot).is_some() => Meaning::Bound(Bound {
-                binding: Binding::Variable(slot),
-                assignable: true,
-            }),
-            (_, &Binding::Variable(slot)) if !entry.imported && locations.get(slot).is_none() => {
-                Meaning::Unbound(Some(slot))
-            }
-            (_, binding) => Meaning::Bound(Bound {
-                binding: binding.clone(),
-                assignable: matches!(
-                    binding,
-                    &Binding::Variable(slot) if !entry.imported && !locations.is_standard(slot)
-                ),
-            }),
-        }
+        meaning(self.entries.get(&name), locations)
     }
 
     /// The entry of `name`, whose pending location is its binding once it
@@ -275,67 +272,8 @@ impl Environment {
     fn settled(&mut self, name: Symbol, locations: &Locations) -> Option<&mut Entry> {
         self.probe();
         let entry = self.entries.get_mut(&name)?;
-        if let Some(slot) = entry.pending
-            && locations.get(slot).is_some()
-        {
-            *entry = Entry::variable(slot);
-        }
+        *entry = settle(entry, locations);
         Some(entry)
-    }
-
-    /// The location a definition of `name` binds: the variable of its own
-    /// `name` is bound to, else a new location, which an imported variable's
-    /// name means at once and a syntax name once it holds a value.
-    pub(super) fn define_target(
-        &mut self,
-        name: Symbol,
-        locations: &mut Locations,
-    ) -> Result<GlobalSlot, Refusal> {
-        let kind = self.kind;
-        if let Some(refusal) = kind.refusal(None) {
-            return Err(refusal);
-        }
-        match self.settled(name, locations) {
-            Some(
-                &mut (Entry {
-                    binding: Binding::Variable(slot),
-                    imported: false,
-                    ..
-                }
-                | Entry {
-                    pending: Some(slot),
-                    ..
-                }),
-            ) => Ok(slot),
-            Some(entry) => match kind.refusal(Some(entry)) {
-                Some(refusal) => Err(refusal),
-                None => {
-                    let slot = locations.mint(name);
-                    match entry.binding {
-                        Binding::Variable(_) => *entry = Entry::variable(slot),
-                        Binding::Macro(_) | Binding::Core(_) | Binding::Auxiliary(_) => {
-                            entry.pending = Some(slot);
-                        }
-                    }
-                    Ok(slot)
-                }
-            },
-            None => Ok(self.reference(name, locations)),
-        }
-    }
-
-    /// Binds `name` to `transformer`, in place of what it was bound to.
-    pub(super) fn define_keyword(
-        &mut self,
-        name: Symbol,
-        transformer: Rc<Macro>,
-    ) -> Result<(), Refusal> {
-        self.probe();
-        if let Some(refusal) = self.kind.refusal(self.entries.get(&name)) {
-            return Err(refusal);
-        }
-        self.insert(name, Entry::own(Binding::Macro(transformer)));
-        Ok(())
     }
 
     /// Puts `entry` in the map as the binding of `name`.
@@ -348,13 +286,11 @@ impl Environment {
     }
 
     /// The location of `name`, which nothing binds here, for code that
-    /// references it: a new one, unbound until a definition of `name`
-    /// fills it. A sealed environment binds no name, so the location is
-    /// the referencing code's alone.
+    /// references it, as [`referenced`] gives it.
     pub(super) fn reference(&mut self, name: Symbol, locations: &mut Locations) -> GlobalSlot {
-        let slot = locations.mint(name);
-        if self.kind != Kind::Sealed {
-            let previous = self.insert(name, Entry::variable(slot));
+        let (slot, entry) = referenced(self.kind, name, locations);
+        if let Some(entry) = entry {
+            let previous = self.insert(name, entry);
             debug_assert!(previous.is_none(), "a referenced name had no binding");
         }
         slot
@@ -365,14 +301,10 @@ impl Environment {
     /// the syntax or the import it was bound to.
     pub(crate) fn bind(&mut self, name: Symbol, value: Value, locations: &mut Locations) {
         match self.settled(name, locations) {
-            Some(&mut Entry {
-                binding: Binding::Variable(slot),
-                imported: false,
-                ..
-            }) => locations.assign(slot, value),
+            Some(&mut Entry::Own(Binding::Variable(slot))) => locations.assign(slot, value),
             Some(_) | None => {
                 let slot = locations.bound(name, value);
-                self.insert(name, Entry::variable(slot));
+                self.insert(name, Entry::Own(Binding::Variable(slot)));
             }
         }
     }
@@ -389,33 +321,31 @@ impl Environment {
     /// Binds each name of `imports` to what it is paired with, as an
     /// import, in the order of the pairs. An interaction environment
     /// rebinds a name, so a name paired more than once ends with its last
-    /// pair. An open environment keeps what a name is bound to when the pair
-    /// has the same binding, and otherwise stops the import with the name
-    /// that has two bindings.
+    /// pair. An open environment keeps what a name is bound to when an
+    /// import bound it to the same binding, and otherwise stops the import
+    /// at the name.
     pub(crate) fn import_all(
         &mut self,
         imports: impl IntoIterator<Item = (Symbol, Export)>,
-    ) -> Result<(), Symbol> {
+    ) -> Result<(), ImportConflict> {
         let kind = self.kind;
         debug_assert!(kind != Kind::Sealed, "a sealed environment imports nothing");
         let imports = imports.into_iter();
         self.entries.reserve(imports.size_hint().0);
         for (name, Export(binding)) in imports {
-            let import = Entry {
-                binding,
-                imported: true,
-                pending: None,
-            };
             self.probe();
             if kind == Kind::Open
                 && let Some(entry) = self.entries.get(&name)
             {
-                if entry.binding != import.binding {
-                    return Err(name);
+                match entry {
+                    Entry::Imported(imported) if *imported == binding => continue,
+                    Entry::Imported(_) => return Err(ImportConflict::ImportedTwice(name)),
+                    Entry::Own(_) | Entry::Syntax { .. } => {
+                        return Err(ImportConflict::BoundBeforeImport(name));
+                    }
                 }
-                continue;
             }
-            self.insert(name, import);
+            self.insert(name, Entry::Imported(binding));
         }
         Ok(())
     }
@@ -425,56 +355,17 @@ impl Environment {
     /// environment's own, or a macro.
     pub(super) fn hidden(&self, identifier: &Identifier) -> Option<Bound> {
         self.probe();
-        let binding = self.hidden.get(identifier)?;
-        Some(Bound {
-            binding: binding.clone(),
-            assignable: matches!(binding, Binding::Variable(_)),
-        })
-    }
-
-    /// Binds the inserted identifier `identifier` to a new location, in
-    /// place of what it was bound to.
-    pub(super) fn define_hidden_variable(
-        &mut self,
-        identifier: Identifier,
-        locations: &mut Locations,
-    ) -> Result<GlobalSlot, Refusal> {
-        if let Some(refusal) = self.kind.refusal(None) {
-            return Err(refusal);
-        }
-        let slot = locations.mint(identifier.plain());
-        self.hidden.insert(identifier, Binding::Variable(slot));
-        Ok(slot)
-    }
-
-    /// Binds the inserted identifier `identifier` to `transformer`, in
-    /// place of what it was bound to.
-    pub(super) fn define_hidden_keyword(
-        &mut self,
-        identifier: Identifier,
-        transformer: Rc<Macro>,
-    ) -> Result<(), Refusal> {
-        if let Some(refusal) = self.kind.refusal(None) {
-            return Err(refusal);
-        }
-        self.hidden.insert(identifier, Binding::Macro(transformer));
-        Ok(())
+        self.hidden.get(identifier).map(hidden_meaning)
     }
 
     /// The locations the environment keeps alive: its own variables, its
     /// pending locations and its hidden variables. An imported variable's
     /// location is kept by the environment it was imported from.
     pub(crate) fn locations(&self) -> impl Iterator<Item = GlobalSlot> + '_ {
-        let named = self
-            .entries
-            .values()
-            .filter_map(|entry| match entry.binding {
-                Binding::Variable(slot) if !entry.imported => Some(slot),
-                Binding::Variable(_)
-                | Binding::Macro(_)
-                | Binding::Core(_)
-                | Binding::Auxiliary(_) => entry.pending,
-            });
+        let named = self.entries.values().filter_map(|entry| match *entry {
+            Entry::Own(Binding::Variable(slot)) | Entry::Syntax { pending: slot, .. } => Some(slot),
+            Entry::Own(_) | Entry::Imported(_) => None,
+        });
         let hidden = self.hidden.values().filter_map(|binding| match *binding {
             Binding::Variable(slot) => Some(slot),
             Binding::Macro(_) | Binding::Core(_) | Binding::Auxiliary(_) => None,
@@ -482,11 +373,213 @@ impl Environment {
         named.chain(hidden)
     }
 
+    /// Takes the bindings a form made in its expansion, `effects`.
+    pub(super) fn commit(&mut self, effects: Effects) {
+        for (name, entry) in effects.entries {
+            self.insert(name, entry);
+        }
+        self.hidden.extend(effects.hidden);
+    }
+
     /// The bytes the environment's tables own.
     pub(crate) fn owned_bytes(&self) -> usize {
         self.entries.capacity() * mem::size_of::<(Symbol, Entry)>()
             + self.hidden.capacity() * mem::size_of::<(Identifier, Binding)>()
     }
+}
+
+/// What the expansion of a top-level form binds in the environment it is
+/// expanded in. The form sees these bindings over the environment's own,
+/// and the environment takes them through [`Environment::commit`] once the
+/// form has expanded, so a form that fails to expand changes nothing.
+#[derive(Default)]
+pub(super) struct Effects {
+    entries: FxHashMap<Symbol, Entry>,
+    hidden: FxHashMap<Identifier, Binding>,
+}
+
+impl Effects {
+    /// The entry of `name` as the form sees it in `environment`.
+    fn entry<'e>(&'e self, environment: &'e Environment, name: Symbol) -> Option<&'e Entry> {
+        environment.probe();
+        self.entries
+            .get(&name)
+            .or_else(|| environment.entries.get(&name))
+    }
+
+    /// What `name` means in `environment` to the form.
+    pub(super) fn get(
+        &self,
+        environment: &Environment,
+        name: Symbol,
+        locations: &Locations,
+    ) -> Meaning {
+        meaning(self.entry(environment, name), locations)
+    }
+
+    /// What the inserted identifier `identifier` means in `environment` to
+    /// the form, if a top-level definition of a form of the environment
+    /// bound it: a variable of the environment's own, or a macro.
+    pub(super) fn hidden(
+        &self,
+        environment: &Environment,
+        identifier: &Identifier,
+    ) -> Option<Bound> {
+        environment.probe();
+        self.hidden
+            .get(identifier)
+            .or_else(|| environment.hidden.get(identifier))
+            .map(hidden_meaning)
+    }
+
+    /// The location a definition of `name` in `environment` binds: the
+    /// variable of its own `name` is bound to, else a new location, which
+    /// an imported variable's name means at once and a syntax name once it
+    /// holds a value.
+    pub(super) fn define_target(
+        &mut self,
+        environment: &Environment,
+        name: Symbol,
+        locations: &mut Locations,
+    ) -> Result<GlobalSlot, Refusal> {
+        let kind = environment.kind;
+        kind.accepts_definitions()?;
+        let Some(entry) = self.entry(environment, name) else {
+            return Ok(self.reference(environment, name, locations));
+        };
+        let entry = settle(entry, locations);
+        if let Entry::Own(Binding::Variable(slot)) | Entry::Syntax { pending: slot, .. } = entry {
+            return Ok(slot);
+        }
+        kind.admits(&entry)?;
+        let slot = locations.mint(name);
+        let defined = match entry.binding() {
+            Binding::Variable(_) => Entry::Own(Binding::Variable(slot)),
+            syntax @ (Binding::Macro(_) | Binding::Core(_) | Binding::Auxiliary(_)) => {
+                Entry::Syntax {
+                    binding: syntax.clone(),
+                    pending: slot,
+                }
+            }
+        };
+        self.entries.insert(name, defined);
+        Ok(slot)
+    }
+
+    /// Binds `name` in `environment` to `transformer`, in place of what it
+    /// was bound to.
+    pub(super) fn define_keyword(
+        &mut self,
+        environment: &Environment,
+        name: Symbol,
+        transformer: Rc<Macro>,
+    ) -> Result<(), Refusal> {
+        let kind = environment.kind;
+        kind.accepts_definitions()?;
+        if let Some(entry) = self.entry(environment, name) {
+            kind.admits(entry)?;
+        }
+        self.entries
+            .insert(name, Entry::Own(Binding::Macro(transformer)));
+        Ok(())
+    }
+
+    /// Binds the inserted identifier `identifier` in `environment` to a new
+    /// location, in place of what it was bound to.
+    pub(super) fn define_hidden_variable(
+        &mut self,
+        environment: &Environment,
+        identifier: Identifier,
+        locations: &mut Locations,
+    ) -> Result<GlobalSlot, Refusal> {
+        environment.kind.accepts_definitions()?;
+        let slot = locations.mint(identifier.plain());
+        self.hidden.insert(identifier, Binding::Variable(slot));
+        Ok(slot)
+    }
+
+    /// Binds the inserted identifier `identifier` in `environment` to
+    /// `transformer`, in place of what it was bound to.
+    pub(super) fn define_hidden_keyword(
+        &mut self,
+        environment: &Environment,
+        identifier: Identifier,
+        transformer: Rc<Macro>,
+    ) -> Result<(), Refusal> {
+        environment.kind.accepts_definitions()?;
+        self.hidden.insert(identifier, Binding::Macro(transformer));
+        Ok(())
+    }
+
+    /// The location of `name`, which nothing binds in `environment`, for
+    /// code that references it, as [`referenced`] gives it.
+    pub(super) fn reference(
+        &mut self,
+        environment: &Environment,
+        name: Symbol,
+        locations: &mut Locations,
+    ) -> GlobalSlot {
+        let (slot, entry) = referenced(environment.kind, name, locations);
+        if let Some(entry) = entry {
+            let previous = self.entries.insert(name, entry);
+            debug_assert!(previous.is_none(), "a referenced name had no binding");
+        }
+        slot
+    }
+}
+
+/// What a name whose entry is `entry` means.
+fn meaning(entry: Option<&Entry>, locations: &Locations) -> Meaning {
+    let Some(entry) = entry else {
+        return Meaning::Unbound(None);
+    };
+    match settle(entry, locations) {
+        Entry::Own(Binding::Variable(slot)) if locations.get(slot).is_none() => {
+            Meaning::Unbound(Some(slot))
+        }
+        Entry::Own(binding) => Meaning::Bound(Bound {
+            assignable: matches!(
+                binding,
+                Binding::Variable(slot) if !locations.is_standard(slot)
+            ),
+            binding,
+        }),
+        Entry::Imported(binding) | Entry::Syntax { binding, .. } => Meaning::Bound(Bound {
+            binding,
+            assignable: false,
+        }),
+    }
+}
+
+/// `entry`, with a pending location that holds a value as the variable it
+/// is from then on.
+fn settle(entry: &Entry, locations: &Locations) -> Entry {
+    match *entry {
+        Entry::Syntax { pending, .. } if locations.get(pending).is_some() => {
+            Entry::Own(Binding::Variable(pending))
+        }
+        _ => entry.clone(),
+    }
+}
+
+/// What an inserted identifier a top-level definition bound to `binding`
+/// means.
+fn hidden_meaning(binding: &Binding) -> Bound {
+    Bound {
+        binding: binding.clone(),
+        assignable: matches!(binding, Binding::Variable(_)),
+    }
+}
+
+/// The location of `name`, which nothing binds in an environment of
+/// `kind`, for code that references it, with the entry that binds `name`
+/// to it there: a new location, unbound until a definition of `name` fills
+/// it. A sealed environment binds no name, so the location is the
+/// referencing code's alone.
+fn referenced(kind: Kind, name: Symbol, locations: &mut Locations) -> (GlobalSlot, Option<Entry>) {
+    let slot = locations.mint(name);
+    let entry = (kind != Kind::Sealed).then_some(Entry::Own(Binding::Variable(slot)));
+    (slot, entry)
 }
 
 #[cfg(test)]

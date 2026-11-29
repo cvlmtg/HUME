@@ -72,8 +72,8 @@ use super::room::{Place, Start};
 use super::stacks::{Activation, Protocol, Stacks};
 use super::{Site, Vm};
 use crate::compiler::{
-    CondExpandRefusal, Environment, Imports, Origin, TopLevelForm, compile, select_declarations,
-    top_level_form,
+    CondExpandRefusal, Environment, ImportConflict, Imports, Origin, TopLevelForm, compile,
+    select_declarations, top_level_form,
 };
 use crate::error::{Error, Halt, Location};
 use crate::heap::{EnvironmentHandle, Heap, Rooted};
@@ -398,7 +398,12 @@ impl Vm {
             heap.environment_mut(environment, |environment, _| {
                 environment.import_all(imports)
             })
-            .map_err(Error::identifier_imported_twice)?;
+            .map_err(|conflict| match conflict {
+                ImportConflict::ImportedTwice(name) => Error::identifier_imported_twice(name),
+                ImportConflict::BoundBeforeImport(name) => {
+                    Error::identifier_used_before_import(name)
+                }
+            })?;
         }
         let delivered = if matches!(
             running_evaluation(&mut self.stacks).job,

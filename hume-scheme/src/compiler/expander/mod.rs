@@ -115,13 +115,13 @@ mod syntax_rules;
 use std::collections::VecDeque;
 use std::collections::hash_map::Entry;
 use std::rc::Rc;
-use std::{iter, slice};
+use std::{iter, mem, slice};
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use self::core::{AUXILIARY, Core};
 use self::derived::Expansion;
-use self::environment::{Bound, Meaning, Refusal};
+use self::environment::{Bound, Effects, Meaning, Refusal};
 use self::include::SourceRead;
 use crate::code::FormalsShape;
 use crate::error::{Error, Location, Span};
@@ -130,7 +130,7 @@ use crate::heap::{EnvironmentHandle, Heap, HeapRef, PairHandle, StringHandle};
 use crate::symbol::{Symbol, SymbolTable};
 use crate::toplevel::{Reading, TopLevel};
 use crate::value::Value;
-pub(crate) use environment::{Environment, Export};
+pub(crate) use environment::{Environment, Export, ImportConflict};
 pub(crate) use include::{Refusal as CondExpandRefusal, select_declarations};
 use stx::Identifier;
 use stx::{AliasScope, Element, ProperRest, Stx};
@@ -1034,6 +1034,9 @@ struct Expander<'a> {
     /// The names a top-level definition earlier in the form defines, each
     /// the variable at its location for the rest of the form.
     rebound: FxHashMap<Symbol, GlobalSlot>,
+    /// What the form binds in its environment, which the environment takes
+    /// once the form has expanded.
+    effects: Effects,
     /// The nodes that read or assign an inserted identifier as a top-level
     /// variable, each with that identifier, by each inserted identifier on
     /// the way to that variable, so a later definition in the form that
@@ -1070,6 +1073,7 @@ impl<'a> Expander<'a> {
             open_keywords: Vec::new(),
             defining: Vec::new(),
             rebound: FxHashMap::default(),
+            effects: Effects::default(),
             forward: FxHashMap::default(),
         }
     }
@@ -1127,6 +1131,11 @@ impl<'a> Expander<'a> {
                 Task::Leave(entered) => self.leave(&entered),
             }
         }
+        let effects = mem::take(&mut self.effects);
+        self.heap
+            .environment_mut(self.environment, |environment, _| {
+                environment.commit(effects)
+            });
         let body = self.pop();
         debug_assert!(self.results.is_empty(), "the form leaves one node");
         self.lambdas[LambdaId::TOP_LEVEL.0 as usize].clauses[0].body = vec![body];
@@ -2151,7 +2160,7 @@ impl Expander<'_> {
                     return self.top_level(name, environment);
                 }
                 Identifier::Alias(alias) => {
-                    let hidden = self.heap.environment(environment).hidden(link.identifier);
+                    let hidden = self.hidden_in(environment, link.identifier);
                     if let Some(Bound {
                         binding,
                         assignable,
@@ -2223,11 +2232,14 @@ impl Expander<'_> {
 
     /// What the name `name` means in `environment` now.
     fn top_level(&self, name: Symbol, environment: EnvironmentHandle) -> Denotation {
-        match self
-            .heap
-            .environment(environment)
-            .get(name, self.heap.locations())
-        {
+        let bindings = self.heap.environment(environment);
+        let locations = self.heap.locations();
+        let meaning = if environment == self.environment {
+            self.effects.get(bindings, name, locations)
+        } else {
+            bindings.get(name, locations)
+        };
+        match meaning {
             Meaning::Bound(Bound {
                 binding,
                 assignable,
@@ -2241,6 +2253,18 @@ impl Expander<'_> {
                 environment,
                 location,
             },
+        }
+    }
+
+    /// What the inserted identifier `identifier` means in `environment`, if
+    /// a top-level definition of a form of that environment bound it, this
+    /// form's own definitions included.
+    fn hidden_in(&self, environment: EnvironmentHandle, identifier: &Identifier) -> Option<Bound> {
+        let bindings = self.heap.environment(environment);
+        if environment == self.environment {
+            self.effects.hidden(bindings, identifier)
+        } else {
+            bindings.hidden(identifier)
         }
     }
 
@@ -2316,28 +2340,21 @@ impl Expander<'_> {
             | Denotation::Unbound {
                 location: Some(slot),
                 ..
-            } => {
-                #[cfg(test)]
-                {
-                    self.top.resolutions += 1;
-                }
-                return Ok(VarRef::Global(slot));
-            }
+            } => return Ok(VarRef::Global(self.global(slot))),
             Denotation::Unbound {
                 name,
                 environment,
                 location: None,
             } => {
-                let slot = self
-                    .heap
-                    .environment_mut(environment, |environment, locations| {
-                        environment.reference(name, locations)
-                    });
-                #[cfg(test)]
-                {
-                    self.top.resolutions += 1;
-                }
-                return Ok(VarRef::Global(slot));
+                let own = environment == self.environment;
+                let effects = &mut self.effects;
+                let slot =
+                    self.heap
+                        .environment_mut(environment, |environment, locations| match own {
+                            true => effects.reference(environment, name, locations),
+                            false => environment.reference(name, locations),
+                        });
+                return Ok(VarRef::Global(self.global(slot)));
             }
             Denotation::Top {
                 binding:
@@ -2444,21 +2461,28 @@ impl Expander<'_> {
             self.defining.push((target.clone(), site.clone()));
         }
         let slot = match target {
-            &Identifier::Symbol(name) => self
-                .heap
-                .environment_mut(self.environment, |environment, locations| {
-                    environment.define_target(name, locations)
-                })
-                .map_err(|refusal| self.refused(refusal, name, site))?,
+            &Identifier::Symbol(name) => {
+                let effects = &mut self.effects;
+                self.heap
+                    .environment_mut(self.environment, |environment, locations| {
+                        effects.define_target(environment, name, locations)
+                    })
+                    .map_err(|refusal| self.refused(refusal, name, site))?
+            }
             Identifier::Alias(_) => self
                 .hidden_target(target)
                 .map_err(|refusal| self.refused(refusal, target.plain(), site))?,
         };
+        Ok(self.global(slot))
+    }
+
+    /// The global at `slot`, which a reference or a definition resolved to.
+    fn global(&mut self, slot: GlobalSlot) -> GlobalSlot {
         #[cfg(test)]
         {
             self.top.resolutions += 1;
         }
-        Ok(slot)
+        slot
     }
 
     /// The error for the definition at `site` of `name`, which the
@@ -2514,7 +2538,7 @@ impl Expander<'_> {
         if let Some(Bound {
             binding: environment::Binding::Variable(slot),
             ..
-        }) = self.heap.environment(here).hidden(target)
+        }) = self.hidden_in(here, target)
         {
             return Ok(slot);
         }
@@ -2531,8 +2555,9 @@ impl Expander<'_> {
         {
             return Ok(slot);
         }
+        let effects = &mut self.effects;
         let slot = self.heap.environment_mut(here, |environment, locations| {
-            environment.define_hidden_variable(target.clone(), locations)
+            effects.define_hidden_variable(environment, target.clone(), locations)
         })?;
         for (node, written) in self.forward.remove(target).unwrap_or_default() {
             // An identifier nearer the reference on its chain may already
@@ -2560,9 +2585,7 @@ impl Expander<'_> {
     fn hidden_variable(&self, identifier: &Identifier) -> Option<GlobalSlot> {
         let last = self.hidden_chain(identifier).last()?;
         match self
-            .heap
-            .environment(last.sight.environment)
-            .hidden(last.identifier)?
+            .hidden_in(last.sight.environment, last.identifier)?
             .binding
         {
             environment::Binding::Variable(slot) => Some(slot),
@@ -2581,9 +2604,7 @@ impl Expander<'_> {
         links(identifier, self.here()).take_while(move |link| {
             let reached = open && matches!(link.identifier, Identifier::Alias(_));
             open = self
-                .heap
-                .environment(link.sight.environment)
-                .hidden(link.identifier)
+                .hidden_in(link.sight.environment, link.identifier)
                 .is_none();
             reached
         })
@@ -2597,7 +2618,7 @@ impl Expander<'_> {
     /// looked up in the form's environment is recorded, as only a binding
     /// there can be made later in the form.
     fn note_forward(&mut self, identifier: &Identifier, target: VarRef, node: NodeId) {
-        if let VarRef::Local(_) = target {
+        if matches!(target, VarRef::Local(_)) || matches!(identifier, Identifier::Symbol(_)) {
             return;
         }
         let here = self.environment;
@@ -2628,22 +2649,16 @@ impl Expander<'_> {
         if let Identifier::Symbol(name) = keyword {
             self.rebound.remove(&name);
         }
-        match keyword {
-            Identifier::Symbol(name) => self
-                .heap
-                .environment_mut(self.environment, |environment, _| {
-                    environment.define_keyword(name, transformer)
-                })
-                .map_err(|refusal| self.refused(refusal, name, site))?,
+        let name = keyword.plain();
+        let bindings = self.heap.environment(self.environment);
+        let defined = match keyword {
+            Identifier::Symbol(name) => self.effects.define_keyword(bindings, name, transformer),
             Identifier::Alias(_) => {
-                let name = keyword.plain();
-                self.heap
-                    .environment_mut(self.environment, |environment, _| {
-                        environment.define_hidden_keyword(keyword, transformer)
-                    })
-                    .map_err(|refusal| self.refused(refusal, name, site))?;
+                self.effects
+                    .define_hidden_keyword(bindings, keyword, transformer)
             }
-        }
+        };
+        defined.map_err(|refusal| self.refused(refusal, name, site))?;
         self.push(NodeKind::Begin(Vec::new()), site.span.clone());
         Ok(())
     }
