@@ -10,7 +10,7 @@ use std::time::Duration;
 use std::{env, fs, process};
 
 use crate::code::{
-    Arity, BinaryOp, Clause, Clauses, Code, InlineOp, Instr, NumericOp, UnaryOp, Unit,
+    Arity, BinaryOp, Clause, Clauses, Code, FormalsShape, InlineOp, Instr, NumericOp, UnaryOp, Unit,
 };
 use crate::compiler::{Origin, compile};
 use crate::error::{Error, Halt, Location, Span};
@@ -252,7 +252,7 @@ pub(crate) fn form_unit(
         Vec::new(),
         vec![Code {
             clauses: Clauses::Lambda(Clause {
-                arity: Arity::Exactly(0),
+                shape: FormalsShape::NONE,
                 entry: 0,
                 cells: 0,
             }),

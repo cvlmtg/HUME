@@ -361,6 +361,87 @@ fn closures_made(unit: &Unit) -> usize {
         .count()
 }
 
+/// The steps the analyses after expansion take on the form `source`.
+fn analysis_steps(source: &str) -> usize {
+    let (mut heap, mut symbols, mut top) = top_level();
+    compile_form(source, &mut heap, &mut symbols, &mut top);
+    top.analysis_steps
+}
+
+/// A lambda of `n + 1` named `let`s, each in the body of the one before,
+/// the innermost looping on itself. The body of each but the outermost
+/// jumps to the `let` of the level `exit` gives for its own when `i`
+/// reaches `n`, and else enters the next.
+fn nested_lets(n: usize, exit: fn(usize) -> usize) -> String {
+    let mut form = String::from("(lambda (n) (let a0 ((i 0)) (if (= i n) i (let a1 ((i 0)) ");
+    for level in 1..n {
+        form.push_str(&format!(
+            "(if (= i n) (a{} (+ i 1)) (let a{} ((i 0)) ",
+            exit(level),
+            level + 1
+        ));
+    }
+    form.push_str(&format!(
+        "(if (= i n) (a{} (+ i 1)) (a{n} (+ i 1)))",
+        exit(n)
+    ));
+    form.push_str(&"))".repeat(n - 1));
+    form.push_str("))))");
+    form
+}
+
+/// A shape of form, by its name and the form of it that has a given
+/// number of parts.
+type Shape = (&'static str, fn(usize) -> String);
+
+#[test]
+fn the_passes_after_expansion_cost_in_proportion() {
+    // Each shape, with the form of it that has `n` parts. Four times the
+    // parts take less than six times the steps.
+    const N: usize = 500;
+    let shapes: &[Shape] = &[
+        ("a body of one definition and calls", |n| {
+            format!("(lambda (f) (define x 0) {} x)", "(f) ".repeat(n))
+        }),
+        ("a body of definitions", |n| {
+            let definitions: String = (0..n).map(|i| format!("(define x{i} {i}) ")).collect();
+            format!("(lambda () {definitions} x0)")
+        }),
+        ("a body of procedure definitions", |n| {
+            let definitions: String = (0..n).map(|i| format!("(define (g{i}) {i}) ")).collect();
+            format!("(lambda () {definitions} g0)")
+        }),
+        ("a loop whose jump rotates its parameters", |n| {
+            let parameters: String = (0..n).map(|i| format!("(a{i} {i}) ")).collect();
+            let rotated: String = (1..n).chain([0]).map(|i| format!("a{i} ")).collect();
+            format!(
+                "(lambda () (let loop ({parameters} (k 0)) (if (= k 1) a0 (loop {rotated} (+ k 1)))))"
+            )
+        }),
+        ("sibling named lets", |n| {
+            let loops: String = (0..n)
+                .map(|i| format!("(let l{i} ((i 0)) (if (= i n) i (l{i} (+ i 1)))) "))
+                .collect();
+            format!("(lambda (n) {loops})")
+        }),
+        (
+            "named lets nested, each jumping to the one around it",
+            |n| nested_lets(n, |level| level - 1),
+        ),
+        ("named lets nested, each jumping to the outermost", |n| {
+            nested_lets(n, |_| 0)
+        }),
+    ];
+    for &(shape, form) in shapes {
+        let (small, large) = (analysis_steps(&form(N)), analysis_steps(&form(4 * N)));
+        assert!(
+            large < 6 * small,
+            "{shape}: {small} steps for {N} parts, {large} for {}",
+            4 * N
+        );
+    }
+}
+
 #[test]
 fn a_loop_makes_no_closure() {
     // Each source with the closures its code makes, the top-level form's
@@ -410,8 +491,50 @@ fn a_loop_makes_no_closure() {
             2,
         ),
         ("(lambda (n) (define x (loop 0)) (define (loop i) i) x)", 2),
+        // A procedure called once, from a loop that runs in the frame,
+        // runs there too, in whichever order the two are defined and
+        // however deep they nest.
+        ("(lambda (n) (define (a) (b)) (define (b) n) (a))", 1),
+        ("(lambda (n) (define (b) n) (define (a) (b)) (a))", 1),
+        (
+            "(lambda (n) (define (x) (define (m) (define (c) n) (c)) (m)) (x))",
+            1,
+        ),
+        (
+            "(lambda (n) (let loop ((i 0)) (define (next) (loop (+ i 1))) \
+               (if (= i n) i (next))))",
+            1,
+        ),
+        (
+            "(lambda (n) (let a ((i 0)) (let b ((j 0)) (let c ((k 0)) \
+               (cond ((= i n) i) ((= j n) (a (+ i 1))) ((= k n) (b (+ j 1))) \
+                     (else (c (+ k 1))))))))",
+            1,
+        ),
+        // Two procedures that call each other are each called from the
+        // other's frame. A procedure entered from a loop that runs before
+        // its definition, and a loop whose body calls it from no tail
+        // position, are closures.
+        (
+            "(lambda (n) (define (step i) (lp (+ i 1))) \
+               (define (lp i) (if (= i n) i (step i))) (lp 0))",
+            3,
+        ),
+        (
+            "(lambda (n) (define (a) (b)) (define z (a)) (define (b) n) z)",
+            2,
+        ),
+        (
+            "(lambda (n) (let loop ((i 0)) (define (h) (loop (+ i 1))) \
+               (if (= i n) i (+ 1 (h)))))",
+            2,
+        ),
     ] {
         assert_eq!(closures_made(&compiled_unit(source)), closures, "{source}");
+    }
+    for exit in [|level| level - 1, |_| 0] {
+        let source = nested_lets(20, exit);
+        assert_eq!(closures_made(&compiled_unit(&source)), 1, "{source}");
     }
 }
 
@@ -455,6 +578,13 @@ fn a_definition_no_code_can_read_early_needs_no_check() {
             "(lambda () (define (h) y) (define z (list (h) (h))) (define y 2) z)",
             true,
             1,
+        ),
+        // `h` runs where it is entered, after `y` is defined, so `(f)`
+        // running code before that definition reaches no read of `y`.
+        (
+            "(lambda (f) (define (h) y) (define w (f)) (define y 2) (h))",
+            false,
+            0,
         ),
     ] {
         let unit = compiled_unit(source);

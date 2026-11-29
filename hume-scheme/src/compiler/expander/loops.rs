@@ -14,19 +14,22 @@
 //! scope that defines the tag and ends with it, which enters the loop as a
 //! call of the tag does.
 //!
-//! Finding a loop can let another qualify, since the calls in its body
-//! then run in the frame of its entry, so the search repeats while a loop
-//! it found holds the definition or a reference of a candidate it has not.
-//! A loop's bindings and the lambdas inside it then belong to the lambda
-//! that runs its entry, its own captures go, and a variable only a loop
-//! captured is captured no more.
+//! A loop's code runs in the frame of the lambda its definition is in, so
+//! a reference in it is in that lambda's frame, and in a tail position of
+//! that lambda's body when the entry is. Whether a variable is a loop
+//! therefore depends on the variables the lambdas inside its lambda define,
+//! and on the one variable of its own body whose lambda holds its entry,
+//! if any: the search decides the variables of the innermost lambdas
+//! first. A loop's bindings and the lambdas inside it then belong to the
+//! lambda that runs its entry, its own captures go, and a variable only a
+//! loop captured is captured no more.
 
-use std::rc::Rc;
+use std::mem;
 
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashMap;
 
-use super::{Ast, BindingId, LambdaId, Loop, NodeId, NodeKind, VarRef};
-use crate::code::Arity;
+use super::{Ast, BindingId, LambdaId, NodeId, NodeKind, VarRef, Variable};
+use crate::code::FormalsShape;
 
 /// A variable that may be a loop, by the lambda its definition binds it to
 /// and the count of arguments that lambda takes.
@@ -35,123 +38,375 @@ struct Candidate {
     argc: usize,
 }
 
-/// The loop lambdas whose bodies a node is in a tail position of, the
-/// innermost first. Nodes share the links, so a loop adds one link for its
-/// whole body, however deep loops nest.
-#[derive(Clone, Default)]
-struct Tails(Option<Rc<TailLink>>);
-
-struct TailLink {
+/// A variable the search found to be a loop.
+struct Loop {
+    binding: BindingId,
     lambda: LambdaId,
-    outer: Tails,
+    /// The `define` of the variable.
+    definition: NodeId,
+    /// The call that enters the loop.
+    entry: NodeId,
+    /// The calls in tail positions of its body.
+    jumps: Vec<NodeId>,
 }
 
-impl Tails {
-    /// These, in a tail position of the body of `lambda` too.
-    fn within(&self, lambda: LambdaId) -> Self {
-        Self(Some(Rc::new(TailLink {
-            lambda,
-            outer: self.clone(),
-        })))
-    }
-
-    fn contains(&self, lambda: LambdaId) -> bool {
-        let mut tails = self;
-        while let Some(link) = &tails.0 {
-            if link.lambda == lambda {
-                return true;
-            }
-            tails = &link.outer;
-        }
-        false
-    }
+/// Finds the form's loops and puts each one's code where it runs: its
+/// entry becomes a [`NodeKind::Loop`] and its other calls
+/// [`NodeKind::Jump`]s to it.
+pub(super) fn find(ast: &mut Ast<Variable>) {
+    let candidates = candidates(ast);
+    let loops = decide(ast, &candidates);
+    rewrite(ast, loops);
 }
 
-/// A reference to a candidate.
+/// A reference to a candidate, where the lambda its code is in has it.
 struct Reference {
     /// The call whose operator it is, with that call's operand count.
     call: Option<(NodeId, usize)>,
-    /// The lambda whose frame runs it.
-    frame: LambdaId,
-    tails: Tails,
-    /// Whether the candidate's definition runs before it.
-    after_definition: bool,
+    /// The innermost lambda whose code holds it.
+    lambda: LambdaId,
+    /// Whether it is in a tail position of that lambda's body.
+    tail: bool,
+    /// The lambda the candidate's definition is in holds the reference
+    /// inside this child of its own, or in its own code when `None`.
+    via: Option<LambdaId>,
 }
 
-/// What the walk of the whole form found: each candidate's references, and
-/// the lambda whose frame runs its definition.
+/// What one walk of the form finds: each candidate's references and the
+/// node of its definition.
 #[derive(Default)]
 struct Found {
     references: FxHashMap<BindingId, Vec<Reference>>,
-    hosts: FxHashMap<BindingId, LambdaId>,
+    definitions: FxHashMap<BindingId, NodeId>,
 }
 
-/// Finds the form's loops and gives the lambda that runs each one's entry
-/// its bindings and the lambdas inside it.
-pub(super) fn find(ast: &mut Ast) {
-    let candidates = candidates(ast);
-    let mut loops: FxHashMap<BindingId, Loop> = FxHashMap::default();
-    while !candidates.is_empty() {
-        let found = walk(ast, &candidates, &loops);
-        let new: Vec<(BindingId, Loop)> = candidates
-            .iter()
-            .filter(|(binding, _)| !loops.contains_key(binding))
-            .filter_map(|(&binding, candidate)| {
-                let host = *found.hosts.get(&binding)?;
-                let references = found.references.get(&binding)?;
-                let entry = entry(candidate, host, references)?;
-                Some((
-                    binding,
-                    Loop {
-                        lambda: candidate.lambda,
-                        entry,
-                    },
-                ))
-            })
-            .collect();
-        let entered: FxHashSet<LambdaId> = new.iter().map(|(_, found)| found.lambda).collect();
-        loops.extend(new);
-        // Only a candidate whose definition or references a new loop's
-        // body holds sees other frames in the next walk.
-        let changed = candidates
-            .keys()
-            .filter(|binding| !loops.contains_key(binding))
-            .any(|binding| {
-                found
-                    .hosts
-                    .get(binding)
-                    .is_some_and(|host| entered.contains(host))
-                    || found.references.get(binding).is_some_and(|references| {
-                        references
-                            .iter()
-                            .any(|reference| entered.contains(&reference.frame))
-                    })
+/// One step of the walk of [`references`].
+enum Step {
+    Visit {
+        node: NodeId,
+        lambda: LambdaId,
+        tail: bool,
+    },
+    /// The end of a lambda's code.
+    Leave,
+}
+
+/// Walks the form once and finds where each of `candidates` is referenced
+/// and defined.
+fn references(ast: &Ast<Variable>, candidates: &FxHashMap<BindingId, Candidate>) -> Found {
+    let mut found = Found::default();
+    // The lambdas whose code holds the node the walk is at, outermost
+    // first, and the depth of each lambda the walk has entered.
+    let mut path = vec![LambdaId::TOP_LEVEL];
+    let mut depth = vec![0; ast.lambdas.len()];
+    let mut steps: Vec<Step> = Vec::new();
+    push_code(
+        &mut steps,
+        &ast.lambda(LambdaId::TOP_LEVEL).clauses[0].body,
+        LambdaId::TOP_LEVEL,
+    );
+    while let Some(step) = steps.pop() {
+        let Step::Visit { node, lambda, tail } = step else {
+            path.pop();
+            continue;
+        };
+        let mut record = |binding: BindingId, call| {
+            let Some(candidate) = candidates.get(&binding) else {
+                return;
+            };
+            let host = ast
+                .lambda(candidate.lambda)
+                .parent
+                .expect("a candidate is inside a lambda");
+            let via = path.get(depth[host.0 as usize] + 1).copied();
+            found
+                .references
+                .entry(binding)
+                .or_default()
+                .push(Reference {
+                    call,
+                    lambda,
+                    tail,
+                    via,
+                });
+        };
+        let visit = |node| Step::Visit {
+            node,
+            lambda,
+            tail: false,
+        };
+        match &ast.node(node).kind {
+            &NodeKind::Variable(VarRef::Local(binding)) => record(binding, None),
+            &NodeKind::Define {
+                target: VarRef::Local(binding),
+                ..
+            } if candidates.contains_key(&binding) => {
+                found.definitions.insert(binding, node);
+            }
+            &NodeKind::Lambda(child) => {
+                depth[child.0 as usize] = path.len();
+                path.push(child);
+                steps.push(Step::Leave);
+                for clause in &ast.lambda(child).clauses {
+                    push_code(&mut steps, &clause.body, child);
+                }
+                continue;
+            }
+            NodeKind::Call { operator, operands } => {
+                if let Some((binding, definition)) =
+                    called(ast, *operator).filter(|(binding, _)| candidates.contains_key(binding))
+                {
+                    record(binding, Some((node, operands.len())));
+                    steps.extend(operands.iter().rev().map(|&operand| visit(operand)));
+                    steps.extend(definition.map(visit));
+                    continue;
+                }
+            }
+            _ => {}
+        }
+        // The children the node's value comes from are in a tail position
+        // when the node is.
+        let tail_children = match &ast.node(node).kind {
+            NodeKind::If { alternate, .. } => 1 + usize::from(alternate.is_some()),
+            NodeKind::Begin(children) => usize::from(!children.is_empty()),
+            NodeKind::Scope { body, .. } => usize::from(!body.is_empty()),
+            _ => 0,
+        };
+        for (from_end, child) in ast.children(node).rev().enumerate() {
+            steps.push(Step::Visit {
+                node: child,
+                lambda,
+                tail: tail && from_end < tail_children,
             });
-        if !changed {
-            break;
         }
     }
-    rehome(ast, &loops);
-    ast.entries = loops
+    found
+}
+
+/// Queues the nodes of `body`, the code of a clause of `lambda`, the last
+/// in a tail position.
+fn push_code(steps: &mut Vec<Step>, body: &[NodeId], lambda: LambdaId) {
+    let last = body.len().wrapping_sub(1);
+    steps.extend(
+        body.iter()
+            .enumerate()
+            .rev()
+            .map(|(index, &node)| Step::Visit {
+                node,
+                lambda,
+                tail: index == last,
+            }),
+    );
+}
+
+/// A forest over the form's lambdas, each tree a chain of lambdas linked
+/// to the one above them.
+struct Forest(Vec<LambdaId>);
+
+impl Forest {
+    fn new(lambdas: usize) -> Self {
+        Self(
+            (0..lambdas)
+                .map(|index| LambdaId(super::index(index)))
+                .collect(),
+        )
+    }
+
+    /// The root of the tree `lambda` is in.
+    fn find(&mut self, mut lambda: LambdaId) -> LambdaId {
+        while self.0[lambda.0 as usize] != lambda {
+            let parent = self.0[lambda.0 as usize];
+            self.0[lambda.0 as usize] = self.0[parent.0 as usize];
+            lambda = parent;
+        }
+        lambda
+    }
+
+    /// Links `root`, a root, below `above`.
+    fn link(&mut self, root: LambdaId, above: LambdaId) {
+        self.0[root.0 as usize] = above;
+    }
+}
+
+/// The candidate's state while the candidates of one lambda are decided.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Decision {
+    /// It waits for the candidate whose lambda holds its entry.
+    Waiting,
+    Loop,
+    NotLoop,
+}
+
+/// What deciding the candidates finds so far.
+struct Deciding {
+    /// The lambda whose frame runs each lambda's code: a loop's is the one
+    /// its definition is in.
+    frames: Forest,
+    /// The lambda each lambda's tail positions are tail positions of: a
+    /// loop's whose entry is in a tail position are those of the lambda
+    /// the entry is in.
+    tails: Forest,
+    /// Where each loop's code runs: the node of the code of the lambda its
+    /// definition is in that runs it.
+    at: FxHashMap<LambdaId, NodeId>,
+    decisions: FxHashMap<BindingId, Decision>,
+    loops: Vec<Loop>,
+}
+
+/// The form's loops, decided from the candidates of the innermost lambdas
+/// out. A candidate depends only on the lambdas inside the one its
+/// definition is in, and on the child of that lambda that holds its entry,
+/// which is decided first; a candidate that depends on itself through such
+/// children is no loop.
+fn decide(ast: &Ast<Variable>, candidates: &FxHashMap<BindingId, Candidate>) -> Vec<Loop> {
+    let found = references(ast, candidates);
+    let mut by_lambda: FxHashMap<LambdaId, BindingId> = FxHashMap::default();
+    let mut hosts: FxHashMap<LambdaId, Vec<BindingId>> = FxHashMap::default();
+    for (&binding, candidate) in candidates {
+        by_lambda.insert(candidate.lambda, binding);
+        let host = ast
+            .lambda(candidate.lambda)
+            .parent
+            .expect("a candidate is inside a lambda");
+        hosts.entry(host).or_default().push(binding);
+    }
+    let mut order: Vec<(LambdaId, Vec<BindingId>)> = hosts.into_iter().collect();
+    order.sort_unstable_by_key(|&(host, _)| std::cmp::Reverse(host.0));
+    let mut deciding = Deciding {
+        frames: Forest::new(ast.lambdas.len()),
+        tails: Forest::new(ast.lambdas.len()),
+        at: FxHashMap::default(),
+        decisions: FxHashMap::default(),
+        loops: Vec::new(),
+    };
+    for (_, batch) in order {
+        for first in batch {
+            let mut pending = vec![first];
+            while let Some(&binding) = pending.last() {
+                match deciding.decisions.get(&binding) {
+                    Some(Decision::Loop | Decision::NotLoop) => {
+                        pending.pop();
+                        continue;
+                    }
+                    Some(Decision::Waiting) | None => {}
+                }
+                let waits_for = entry_holder(&found, candidates, &by_lambda, binding);
+                match waits_for.map(|holder| (holder, deciding.decisions.get(&holder).copied())) {
+                    Some((holder, None)) => {
+                        deciding.decisions.insert(binding, Decision::Waiting);
+                        pending.push(holder);
+                    }
+                    Some((_, Some(Decision::Waiting))) => {
+                        deciding.decisions.insert(binding, Decision::NotLoop);
+                        pending.pop();
+                    }
+                    Some((_, Some(Decision::Loop | Decision::NotLoop))) | None => {
+                        let decision = deciding.decide(ast, &found, candidates, binding);
+                        deciding.decisions.insert(binding, decision);
+                        pending.pop();
+                    }
+                }
+            }
+        }
+    }
+    deciding.loops
+}
+
+/// The candidate whose lambda holds the one reference to `binding` outside
+/// its own lambda, when there is one such reference and such a candidate
+/// holds it.
+fn entry_holder(
+    found: &Found,
+    candidates: &FxHashMap<BindingId, Candidate>,
+    by_lambda: &FxHashMap<LambdaId, BindingId>,
+    binding: BindingId,
+) -> Option<BindingId> {
+    let lambda = candidates[&binding].lambda;
+    let mut outside = found
+        .references
+        .get(&binding)?
         .iter()
-        .map(|(&binding, found)| (found.entry, binding))
-        .collect();
-    let is_loop: FxHashSet<LambdaId> = loops.values().map(|found| found.lambda).collect();
-    let mut next = 0;
-    ast.codes = (0..ast.lambdas.len())
-        .map(|index| {
-            (!is_loop.contains(&LambdaId(super::index(index)))).then(|| {
-                next += 1;
-                next - 1
-            })
-        })
-        .collect();
-    ast.loops = loops;
+        .filter(|reference| reference.via != Some(lambda));
+    let entry = outside.next()?;
+    if outside.next().is_some() {
+        return None;
+    }
+    by_lambda.get(&entry.via?).copied()
+}
+
+impl Deciding {
+    /// Whether `binding` is a loop, given the decisions on every lambda
+    /// inside its lambda and on the lambda that holds its entry, and
+    /// records it as one when it is.
+    fn decide(
+        &mut self,
+        ast: &Ast<Variable>,
+        found: &Found,
+        candidates: &FxHashMap<BindingId, Candidate>,
+        binding: BindingId,
+    ) -> Decision {
+        let candidate = &candidates[&binding];
+        let lambda = candidate.lambda;
+        let host = ast
+            .lambda(lambda)
+            .parent
+            .expect("a candidate is inside a lambda");
+        let Some(references) = found.references.get(&binding) else {
+            return Decision::NotLoop;
+        };
+        let mut entry = None;
+        let mut jumps = Vec::new();
+        for reference in references {
+            #[cfg(test)]
+            ast.step(1);
+            let Some((call, argc)) = reference.call else {
+                return Decision::NotLoop;
+            };
+            if argc != candidate.argc {
+                return Decision::NotLoop;
+            }
+            if reference.via == Some(lambda) {
+                if !(reference.tail && self.tails.find(reference.lambda) == lambda) {
+                    return Decision::NotLoop;
+                }
+                jumps.push(call);
+            } else if entry.replace((call, reference)).is_some() {
+                return Decision::NotLoop;
+            }
+        }
+        let Some((call, entry)) = entry else {
+            return Decision::NotLoop;
+        };
+        if self.frames.find(entry.lambda) != host {
+            return Decision::NotLoop;
+        }
+        let anchor = match entry.via {
+            None => call,
+            Some(holder) => self.at[&holder],
+        };
+        let definition = found.definitions[&binding];
+        if anchor.0 <= definition.0 {
+            return Decision::NotLoop;
+        }
+        self.frames.link(lambda, host);
+        if entry.tail {
+            self.tails.link(lambda, entry.lambda);
+        }
+        self.at.insert(lambda, anchor);
+        self.loops.push(Loop {
+            binding,
+            lambda,
+            definition,
+            entry: call,
+            jumps,
+        });
+        Decision::Loop
+    }
 }
 
 /// Each variable a body defines as a lambda of one clause that takes an
 /// exact count, which no `set!` assigns.
-fn candidates(ast: &Ast) -> FxHashMap<BindingId, Candidate> {
+fn candidates(ast: &Ast<Variable>) -> FxHashMap<BindingId, Candidate> {
     ast.nodes
         .iter()
         .filter_map(|node| {
@@ -172,7 +427,11 @@ fn candidates(ast: &Ast) -> FxHashMap<BindingId, Candidate> {
             let [clause] = &found.clauses[..] else {
                 return None;
             };
-            let Arity::Exactly(argc) = clause.arity else {
+            let FormalsShape {
+                required: argc,
+                rest: false,
+            } = clause.shape
+            else {
                 return None;
             };
             (!ast.binding(binding).set).then_some((binding, Candidate { lambda, argc }))
@@ -180,160 +439,11 @@ fn candidates(ast: &Ast) -> FxHashMap<BindingId, Candidate> {
         .collect()
 }
 
-/// The entry of `candidate`, whose definition `host` runs, if its
-/// `references` make it a loop.
-fn entry(candidate: &Candidate, host: LambdaId, references: &[Reference]) -> Option<NodeId> {
-    let mut entry = None;
-    for reference in references {
-        let (call, argc) = reference.call?;
-        if argc != candidate.argc {
-            return None;
-        }
-        if reference.tails.contains(candidate.lambda) {
-            continue;
-        }
-        if reference.frame != host || !reference.after_definition || entry.replace(call).is_some() {
-            return None;
-        }
-    }
-    entry
-}
-
-/// One node to visit: the lambda whose frame runs it, and the loop lambdas
-/// whose bodies it is in a tail position of.
-struct Visit {
-    node: NodeId,
-    frame: LambdaId,
-    tails: Tails,
-}
-
-/// Walks the whole form in evaluation order, with each of `loops`' bodies
-/// at its entry, and finds each candidate's references and host.
-fn walk(
-    ast: &Ast,
-    candidates: &FxHashMap<BindingId, Candidate>,
-    loops: &FxHashMap<BindingId, Loop>,
-) -> Found {
-    let mut found = Found::default();
-    let mut defined: FxHashSet<BindingId> = FxHashSet::default();
-    let mut stack = Vec::new();
-    let top = LambdaId::TOP_LEVEL;
-    push_body(
-        &mut stack,
-        &ast.lambda(top).clauses[0].body,
-        top,
-        &Tails::default().within(top),
-    );
-    while let Some(Visit { node, frame, tails }) = stack.pop() {
-        let visit = |node: NodeId| Visit {
-            node,
-            frame,
-            tails: Tails::default(),
-        };
-        let mut record = |binding: BindingId, call, after_definition| {
-            if candidates.contains_key(&binding) {
-                found
-                    .references
-                    .entry(binding)
-                    .or_default()
-                    .push(Reference {
-                        call,
-                        frame,
-                        tails: tails.clone(),
-                        after_definition,
-                    });
-            }
-        };
-        match &ast.node(node).kind {
-            NodeKind::Constant(_) | NodeKind::Variable(VarRef::Global(_)) => {}
-            &NodeKind::Variable(VarRef::Local(binding)) => record(binding, None, true),
-            &NodeKind::If {
-                test,
-                consequent,
-                alternate,
-            } => {
-                for branch in [Some(consequent), alternate].into_iter().flatten() {
-                    stack.push(Visit {
-                        node: branch,
-                        frame,
-                        tails: tails.clone(),
-                    });
-                }
-                stack.push(visit(test));
-            }
-            NodeKind::Set { value, .. } | NodeKind::DefineValues { value, .. } => {
-                stack.push(visit(*value));
-            }
-            &NodeKind::Define { target, value } => {
-                if let VarRef::Local(binding) = target {
-                    if candidates.contains_key(&binding) {
-                        found.hosts.insert(binding, frame);
-                    }
-                    defined.insert(binding);
-                    if loops.contains_key(&binding) {
-                        continue;
-                    }
-                }
-                stack.push(visit(value));
-            }
-            &NodeKind::Lambda(child) => {
-                let own = Tails::default().within(child);
-                for clause in &ast.lambda(child).clauses {
-                    push_body(&mut stack, &clause.body, child, &own);
-                }
-            }
-            NodeKind::Begin(children) => push_body(&mut stack, children, frame, &tails),
-            NodeKind::Scope { inits, body, .. } => {
-                push_body(&mut stack, body, frame, &tails);
-                stack.extend(inits.iter().rev().map(|&init| visit(init)));
-            }
-            NodeKind::Call { operator, operands } => {
-                let called =
-                    called(ast, *operator).filter(|(binding, _)| candidates.contains_key(binding));
-                let Some((binding, definition)) = called else {
-                    stack.extend(operands.iter().rev().map(|&operand| visit(operand)));
-                    stack.push(visit(*operator));
-                    continue;
-                };
-                let after_definition = definition.is_some() || defined.contains(&binding);
-                record(binding, Some((node, operands.len())), after_definition);
-                if let Some(entered) = loops.get(&binding).filter(|found| found.entry == node) {
-                    let body = &ast.lambda(entered.lambda).clauses[0].body;
-                    push_body(&mut stack, body, frame, &tails.within(entered.lambda));
-                }
-                stack.extend(operands.iter().rev().map(|&operand| visit(operand)));
-                if let Some(definition) = definition {
-                    stack.push(visit(definition));
-                }
-            }
-        }
-    }
-    found
-}
-
-/// Queues `body`'s nodes to visit in order, the last in a tail position of
-/// `tails`' bodies and the others in none.
-fn push_body(stack: &mut Vec<Visit>, body: &[NodeId], frame: LambdaId, tails: &Tails) {
-    let Some((&last, rest)) = body.split_last() else {
-        return;
-    };
-    stack.push(Visit {
-        node: last,
-        frame,
-        tails: tails.clone(),
-    });
-    stack.extend(rest.iter().rev().map(|&node| Visit {
-        node,
-        frame,
-        tails: Tails::default(),
-    }));
-}
-
 /// The variable a call of `operator` calls when `operator` names it, with
 /// the definition of the scope that binds it when `operator` is a named
 /// `let`'s: a scope with no parameters whose body defines the variable and
 /// ends with it.
-fn called(ast: &Ast, operator: NodeId) -> Option<(BindingId, Option<NodeId>)> {
+fn called(ast: &Ast<Variable>, operator: NodeId) -> Option<(BindingId, Option<NodeId>)> {
     match &ast.node(operator).kind {
         &NodeKind::Variable(VarRef::Local(binding)) => Some((binding, None)),
         NodeKind::Scope {
@@ -361,49 +471,274 @@ fn called(ast: &Ast, operator: NodeId) -> Option<(BindingId, Option<NodeId>)> {
     }
 }
 
-/// Gives each loop's bindings and the lambdas inside it to the lambda its
-/// own is in, the innermost loop first, drops the loops' captures and
-/// their variables from the bodies that define them.
-fn rehome(ast: &mut Ast, loops: &FxHashMap<BindingId, Loop>) {
+/// Puts each of `loops`' code where it runs, and removes what the loop
+/// needs no more: its `define` and lambda, its variable, the operators of
+/// its calls and, for a named `let`, the scope that binds its tag. A loop's
+/// bindings and the lambdas inside it go to the lambda that runs it, the
+/// nearest one around it that is no loop, and its captures go with its
+/// lambda, so a variable only loops captured is captured no more.
+fn rewrite(ast: &mut Ast<Variable>, loops: Vec<Loop>) {
     if loops.is_empty() {
         return;
     }
-    let mut lambdas: Vec<LambdaId> = loops.values().map(|found| found.lambda).collect();
-    lambdas.sort_unstable_by_key(|lambda| std::cmp::Reverse(lambda.0));
-    for &lambda in &lambdas {
-        let parent = ast.lambdas[lambda.0 as usize]
-            .parent
-            .expect("a loop is inside a lambda");
-        for binding in &mut ast.bindings {
-            if binding.lambda == lambda {
-                binding.lambda = parent;
+    let mut dead_nodes = vec![false; ast.nodes.len()];
+    let mut is_loop = vec![false; ast.lambdas.len()];
+    let mut dead_bindings = vec![false; ast.bindings.len()];
+    for found in loops {
+        is_loop[found.lambda.0 as usize] = true;
+        dead_bindings[found.binding.0 as usize] = true;
+        dead_nodes[found.definition.0 as usize] = true;
+        let NodeKind::Define { value, .. } = ast.node(found.definition).kind else {
+            unreachable!("a loop's definition is a `define`");
+        };
+        dead_nodes[value.0 as usize] = true;
+        let (operator, inits) = take_call(ast, found.entry);
+        dead_nodes[operator.0 as usize] = true;
+        if let NodeKind::Scope { body, .. } = &ast.node(operator).kind {
+            for &node in body {
+                dead_nodes[node.0 as usize] = true;
             }
         }
-        for inner in &mut ast.lambdas {
-            if inner.parent == Some(lambda) {
-                inner.parent = Some(parent);
+        let clause = &mut ast.lambdas[found.lambda.0 as usize].clauses[0];
+        ast.nodes[found.entry.0 as usize].kind = NodeKind::Loop {
+            parameters: mem::take(&mut clause.parameters),
+            defined: mem::take(&mut clause.defined),
+            inits,
+            body: mem::take(&mut clause.body),
+        };
+        for jump in found.jumps {
+            let (operator, operands) = take_call(ast, jump);
+            dead_nodes[operator.0 as usize] = true;
+            ast.nodes[jump.0 as usize].kind = NodeKind::Jump {
+                target: found.entry,
+                operands,
+            };
+        }
+    }
+    #[cfg(test)]
+    ast.step(ast.nodes.len() + ast.lambdas.len() + ast.bindings.len());
+    let nodes = Renumbering::of(&dead_nodes);
+    let bindings = Renumbering::of(&dead_bindings);
+    // A lambda comes after the lambda it is in, so a loop's parent has its
+    // home when the loop is reached.
+    let mut homes: Vec<LambdaId> = Vec::with_capacity(ast.lambdas.len());
+    let mut next = 0;
+    for (index, lambda) in ast.lambdas.iter().enumerate() {
+        homes.push(match lambda.parent {
+            Some(parent) if is_loop[index] => homes[parent.0 as usize],
+            _ => {
+                next += 1;
+                LambdaId(next - 1)
             }
+        });
+    }
+    let maps = Maps {
+        nodes,
+        bindings,
+        lambdas: homes,
+    };
+    let old_nodes = mem::take(&mut ast.nodes);
+    ast.nodes = old_nodes
+        .into_iter()
+        .zip(dead_nodes)
+        .filter(|(_, dead)| !dead)
+        .map(|(mut node, _)| {
+            maps.renumber(&mut node.kind);
+            node
+        })
+        .collect();
+    let old_lambdas = mem::take(&mut ast.lambdas);
+    ast.lambdas = old_lambdas
+        .into_iter()
+        .zip(is_loop)
+        .filter(|(_, is_loop)| !is_loop)
+        .map(|(mut lambda, _)| {
+            lambda.parent = lambda.parent.map(|parent| maps.lambda(parent));
+            for clause in &mut lambda.clauses {
+                maps.bindings(&mut clause.parameters);
+                maps.bindings(&mut clause.defined);
+                maps.nodes(&mut clause.body);
+            }
+            lambda.captures = mem::take(&mut lambda.captures)
+                .into_iter()
+                .map(|(binding, capture)| {
+                    let binding = maps
+                        .bindings
+                        .get(binding.0)
+                        .expect("only a loop captures a loop's variable");
+                    (BindingId(binding), capture)
+                })
+                .collect();
+            lambda
+        })
+        .collect();
+    let old_bindings = mem::take(&mut ast.bindings);
+    ast.bindings = old_bindings
+        .into_iter()
+        .zip(dead_bindings)
+        .filter(|(_, dead)| !dead)
+        .map(|(mut variable, _)| {
+            variable.lambda = maps.lambda(variable.lambda);
+            variable
+        })
+        .collect();
+}
+
+/// The operator and the operands of the call `call`, which it leaves an
+/// empty `begin`.
+fn take_call(ast: &mut Ast<Variable>, call: NodeId) -> (NodeId, Vec<NodeId>) {
+    let kind = mem::replace(
+        &mut ast.nodes[call.0 as usize].kind,
+        NodeKind::Begin(Vec::new()),
+    );
+    let NodeKind::Call { operator, operands } = kind else {
+        unreachable!("a loop's entry and jumps are calls");
+    };
+    (operator, operands)
+}
+
+/// The new index of each entry of an arena some of whose entries go, `None`
+/// for one that goes.
+struct Renumbering(Vec<Option<u32>>);
+
+impl Renumbering {
+    fn of(dead: &[bool]) -> Self {
+        let mut next = 0;
+        Self(
+            dead.iter()
+                .map(|&dead| {
+                    (!dead).then(|| {
+                        next += 1;
+                        next - 1
+                    })
+                })
+                .collect(),
+        )
+    }
+
+    /// The new index of the entry `index`, `None` when it goes.
+    fn get(&self, index: u32) -> Option<u32> {
+        self.0[index as usize]
+    }
+}
+
+/// The new ids of the nodes and bindings that stay, and the new id of the
+/// lambda each lambda's code goes to.
+struct Maps {
+    nodes: Renumbering,
+    bindings: Renumbering,
+    lambdas: Vec<LambdaId>,
+}
+
+impl Maps {
+    fn node(&self, node: NodeId) -> NodeId {
+        NodeId(
+            self.nodes
+                .get(node.0)
+                .expect("a node that stays names nodes that stay"),
+        )
+    }
+
+    fn binding(&self, binding: BindingId) -> BindingId {
+        BindingId(
+            self.bindings
+                .get(binding.0)
+                .expect("a node that stays names variables that stay"),
+        )
+    }
+
+    fn lambda(&self, lambda: LambdaId) -> LambdaId {
+        self.lambdas[lambda.0 as usize]
+    }
+
+    /// Renumbers `nodes`, a list of a body's nodes, dropping those that go.
+    fn nodes(&self, nodes: &mut Vec<NodeId>) {
+        nodes.retain_mut(|node| match self.nodes.get(node.0) {
+            Some(index) => {
+                *node = NodeId(index);
+                true
+            }
+            None => false,
+        });
+    }
+
+    /// Renumbers `bindings`, the variables a scope binds or defines,
+    /// dropping those that go.
+    fn bindings(&self, bindings: &mut Vec<BindingId>) {
+        bindings.retain_mut(|binding| match self.bindings.get(binding.0) {
+            Some(index) => {
+                *binding = BindingId(index);
+                true
+            }
+            None => false,
+        });
+    }
+
+    fn var(&self, var: &mut VarRef) {
+        if let VarRef::Local(binding) = var {
+            *binding = self.binding(*binding);
         }
     }
-    let is_loop: FxHashSet<LambdaId> = lambdas.into_iter().collect();
-    ast.captures
-        .retain(|(lambda, _), _| !is_loop.contains(lambda));
-    for binding in &mut ast.bindings {
-        binding.captured = false;
-    }
-    for &(_, binding) in ast.captures.keys() {
-        ast.bindings[binding.0 as usize].captured = true;
-    }
-    for lambda in &mut ast.lambdas {
-        for clause in &mut lambda.clauses {
-            clause
-                .defined
-                .retain(|binding| !loops.contains_key(binding));
-        }
-    }
-    for node in &mut ast.nodes {
-        if let NodeKind::Scope { defined, .. } = &mut node.kind {
-            defined.retain(|binding| !loops.contains_key(binding));
+
+    /// Renumbers every id `kind` holds.
+    fn renumber(&self, kind: &mut NodeKind) {
+        match kind {
+            NodeKind::Constant(_) | NodeKind::Variable(VarRef::Global(_)) => {}
+            NodeKind::Variable(var) => self.var(var),
+            NodeKind::If {
+                test,
+                consequent,
+                alternate,
+            } => {
+                *test = self.node(*test);
+                *consequent = self.node(*consequent);
+                if let Some(alternate) = alternate {
+                    *alternate = self.node(*alternate);
+                }
+            }
+            NodeKind::Set { target, value } | NodeKind::Define { target, value } => {
+                self.var(target);
+                *value = self.node(*value);
+            }
+            NodeKind::DefineValues { targets, value, .. } => {
+                for target in targets {
+                    self.var(target);
+                }
+                *value = self.node(*value);
+            }
+            NodeKind::Lambda(lambda) => *lambda = self.lambda(*lambda),
+            NodeKind::Begin(children) => self.nodes(children),
+            NodeKind::Call { operator, operands } => {
+                *operator = self.node(*operator);
+                for operand in operands {
+                    *operand = self.node(*operand);
+                }
+            }
+            NodeKind::Scope {
+                parameters,
+                defined,
+                inits,
+                body,
+            }
+            | NodeKind::Loop {
+                parameters,
+                defined,
+                inits,
+                body,
+            } => {
+                self.bindings(parameters);
+                self.bindings(defined);
+                for init in inits {
+                    *init = self.node(*init);
+                }
+                self.nodes(body);
+            }
+            NodeKind::Jump { target, operands } => {
+                *target = self.node(*target);
+                for operand in operands {
+                    *operand = self.node(*operand);
+                }
+            }
         }
     }
 }

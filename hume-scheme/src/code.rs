@@ -383,7 +383,8 @@ pub(crate) enum Clauses {
 /// instead, which starts unassigned.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Clause {
-    pub(crate) arity: Arity,
+    /// The formals of the clause, which say the argument counts it accepts.
+    pub(crate) shape: FormalsShape,
     /// The pc the clause starts at.
     pub(crate) entry: u32,
     /// How many cells its frame takes.
@@ -428,10 +429,6 @@ pub(crate) enum Takes {
     One,
     /// Any count, which it drops: the call runs for its effects.
     Any,
-    /// Any count, which the [`Instr::Receive`] after the call takes, reached
-    /// past jumps and the [`Instr::Move`] of a single value from the call's
-    /// base to the receive's.
-    Formals,
 }
 
 /// One VM instruction. It reads and writes the registers of the frame
@@ -663,6 +660,15 @@ pub(crate) enum Instr {
         argc: u32,
         takes: Takes,
     },
+    /// Calls as [`Instr::Call`] does, for the [`Instr::Receive`] at the pc
+    /// `receive`, which takes any count of values. Past jumps and the
+    /// [`Instr::Move`] of a single value from `base` to the receive's base,
+    /// the code after the call reaches that receive.
+    CallForValues {
+        base: Reg,
+        argc: u32,
+        receive: u32,
+    },
     /// Calls as [`Instr::Call`] does, in place of the running frame: the
     /// values of the call are the frame's.
     TailCall {
@@ -694,7 +700,49 @@ impl Instr {
             Self::Global { slot, .. }
             | Self::SetGlobal { slot, .. }
             | Self::DefineGlobal { slot, .. } => Some(slot),
-            _ => None,
+            Self::Move { .. }
+            | Self::Constant { .. }
+            | Self::Unspecified { .. }
+            | Self::Cell { .. }
+            | Self::CheckedCell { .. }
+            | Self::SetCell { .. }
+            | Self::CheckedSetCell { .. }
+            | Self::InitBox { .. }
+            | Self::BoxCell { .. }
+            | Self::ClearCell { .. }
+            | Self::Capture { .. }
+            | Self::CheckedCapture { .. }
+            | Self::SetCapture { .. }
+            | Self::CheckedSetCapture { .. }
+            | Self::PatchCapture { .. }
+            | Self::MakeClosure { .. }
+            | Self::Add { .. }
+            | Self::AddI { .. }
+            | Self::Subtract { .. }
+            | Self::SubtractI { .. }
+            | Self::Multiply { .. }
+            | Self::Compare { .. }
+            | Self::CompareI { .. }
+            | Self::Eq { .. }
+            | Self::Cons { .. }
+            | Self::Car { .. }
+            | Self::Cdr { .. }
+            | Self::IsNull { .. }
+            | Self::IsPair { .. }
+            | Self::Not { .. }
+            | Self::Jump { .. }
+            | Self::JumpIfFalse { .. }
+            | Self::JumpUnless { .. }
+            | Self::JumpUnlessI { .. }
+            | Self::JumpUnlessNull { .. }
+            | Self::JumpUnlessPair { .. }
+            | Self::JumpUnlessEq { .. }
+            | Self::CallDirect { .. }
+            | Self::Call { .. }
+            | Self::CallForValues { .. }
+            | Self::TailCall { .. }
+            | Self::Return { .. }
+            | Self::Receive { .. } => None,
         }
     }
 }
@@ -709,12 +757,18 @@ pub(crate) struct FormalsShape {
 }
 
 impl FormalsShape {
-    /// How many values the formals take.
-    pub(crate) fn arity(self) -> Arity {
+    /// Formals that take no value.
+    pub(crate) const NONE: Self = Self {
+        required: 0,
+        rest: false,
+    };
+
+    /// Whether the formals take `count` values.
+    pub(crate) fn accepts(self, count: usize) -> bool {
         if self.rest {
-            Arity::AtLeast(self.required)
+            count >= self.required
         } else {
-            Arity::Exactly(self.required)
+            count == self.required
         }
     }
 }

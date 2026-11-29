@@ -33,6 +33,10 @@ pub(crate) struct TopLevel {
     /// [`TopLevel::bind`] resolved.
     #[cfg(test)]
     pub(crate) resolutions: usize,
+    /// How many steps the analyses after expansion and emission took,
+    /// over every form.
+    #[cfg(test)]
+    pub(crate) analysis_steps: usize,
 }
 
 impl TopLevel {
@@ -94,6 +98,8 @@ impl TopLevel {
             eval_source: Rc::from("eval"),
             #[cfg(test)]
             resolutions: 0,
+            #[cfg(test)]
+            analysis_steps: 0,
         }
     }
 

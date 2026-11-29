@@ -5,15 +5,15 @@
 //! constant an instruction names is in range; every register an
 //! instruction reads, a closure's captures included, was written on every
 //! path that reaches it, where a call leaves its base register written and
-//! those past it not; and the values of every call for a `Receive` reach
-//! one, past jumps and the move of a single value.
+//! those past it not; and the code after every call for a `Receive`
+//! reaches the one it names, past jumps and the move of a single value.
 
 #[cfg(test)]
 mod tests;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use crate::code::{CaptureSource, Clauses, Code, DirectCall, Instr, Reg, Takes};
+use crate::code::{CaptureSource, Clauses, Code, DirectCall, Instr, Reg};
 
 /// The registers written on a path, one bit each, up to the highest
 /// written one's word.
@@ -118,13 +118,7 @@ fn pass(
     let mut pending: FxHashMap<usize, Written> = FxHashMap::default();
     let mut ends = Vec::new();
     for clause in &entries {
-        let parameters = match clause.arity {
-            crate::code::Arity::Exactly(count) => count,
-            crate::code::Arity::AtLeast(required) => required + 1,
-            crate::code::Arity::Between { .. } => {
-                return Err("a clause takes an exact count or a rest list".into());
-            }
-        };
+        let parameters = clause.shape.required + usize::from(clause.shape.rest);
         let mut written = Written::default();
         for register in 0..parameters {
             written.insert(Reg::new(index(register)));
@@ -363,13 +357,26 @@ fn pass(
                 }
                 write(&mut written, dst)?;
             }
-            Instr::Call { base, argc, takes } => {
+            Instr::Call { base, argc, .. } => {
                 for argument in 0..=argc {
                     read(&written, base.plus(argument))?;
                 }
                 written.keep_through(base);
-                if let Takes::Formals = takes {
-                    reaches_receive(instructions, pc + 1, base)?;
+            }
+            Instr::CallForValues {
+                base,
+                argc,
+                receive,
+            } => {
+                for argument in 0..=argc {
+                    read(&written, base.plus(argument))?;
+                }
+                written.keep_through(base);
+                let reached = reaches_receive(instructions, pc + 1, base)?;
+                if reached != receive as usize {
+                    return Err(format!(
+                        "{instr:?} at {pc} names the receive at {receive}, and reaches {reached}"
+                    ));
                 }
             }
             Instr::TailCall { base, argc } => {
@@ -429,14 +436,14 @@ fn jump(
     Ok(())
 }
 
-/// Checks that a `Receive` follows the call whose base is `call`, from the
-/// pc `pc` on, past jumps and the move of a single value from `call`.
-fn reaches_receive(instructions: &[Instr], mut pc: usize, call: Reg) -> Result<(), String> {
+/// The pc of the `Receive` that follows the call whose base is `call`, from
+/// the pc `pc` on, past jumps and the move of a single value from `call`.
+fn reaches_receive(instructions: &[Instr], mut pc: usize, call: Reg) -> Result<usize, String> {
     loop {
         match instructions.get(pc) {
             Some(Instr::Jump { target }) => pc = *target as usize,
             Some(Instr::Move { src, .. }) if *src == call => pc += 1,
-            Some(Instr::Receive { .. }) => return Ok(()),
+            Some(Instr::Receive { .. }) => return Ok(pc),
             other => {
                 return Err(format!(
                     "the values of a call for a receive reach {other:?}"

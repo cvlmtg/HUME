@@ -109,7 +109,7 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use crate::code::{
-    Arity, CaptureSource, Clause, Clauses, CodeRef, Direct, FormalsShape, Instr, Loop, NumericOp,
+    CaptureSource, Clause, Clauses, CodeRef, Direct, FormalsShape, Instr, Loop, NumericOp,
     Protocol, Raise, Reg, Relation, Takes, TwoValued,
 };
 use crate::error::{Error, Halt, Location};
@@ -838,6 +838,9 @@ impl Vm {
                     Instr::Call {
                         base: call, argc, ..
                     }
+                    | Instr::CallForValues {
+                        base: call, argc, ..
+                    }
                     | Instr::TailCall { base: call, argc } => {
                         // A tail call of the running closure by its own
                         // clause starts the frame over in place.
@@ -845,7 +848,8 @@ impl Vm {
                             && let Value::Closure(callee) = self.stacks[at(call)]
                             && callee == closure
                             && let Clauses::Lambda(clause) = compiled.clauses
-                            && clause.arity == Arity::Exactly(argc as usize)
+                            && !clause.shape.rest
+                            && clause.shape.required == argc as usize
                         {
                             let first = at(call) + 1;
                             self.stacks.rerun(first..first + argc as usize);
@@ -939,43 +943,37 @@ impl Vm {
         match self.stacks.view(frame) {
             View::Closure(running) => {
                 let instructions = &running.code(heap).compiled().instructions;
-                let Instr::Call {
-                    base: call, takes, ..
-                } = instructions[running.pc - 1]
-                else {
-                    unreachable!("a closure frame awaits values at a call");
+                let receive = match instructions[running.pc - 1] {
+                    Instr::Call {
+                        takes: Takes::One, ..
+                    } => return wrong(),
+                    Instr::Call {
+                        takes: Takes::Any, ..
+                    } => return Ok(()),
+                    Instr::CallForValues { receive, .. } => receive as usize,
+                    instr => unreachable!("a closure frame awaits values at a call: {instr:?}"),
                 };
-                match takes {
-                    Takes::One => wrong(),
-                    Takes::Any => Ok(()),
-                    Takes::Formals => {
-                        let mut pc = running.pc;
-                        let (first, shape, formals) = loop {
-                            match instructions[pc] {
-                                Instr::Jump { target } => pc = target as usize,
-                                Instr::Move { src, .. } if src == call => pc += 1,
-                                Instr::Receive {
-                                    base,
-                                    required,
-                                    rest,
-                                    formals,
-                                } => {
-                                    let required = required as usize;
-                                    break (base, FormalsShape { required, rest }, formals);
-                                }
-                                instr => unreachable!("a receive takes these values: {instr:?}"),
-                            }
-                        };
-                        let values_at = self.stacks.height() - count;
-                        let receive_at = frame.base + first.index();
-                        self.stacks
-                            .values_mut()
-                            .copy_within(values_at.., receive_at);
-                        self.stacks.cut_values(receive_at + count);
-                        self.save_pc(pc + 1);
-                        self.receive(heap, shape, formals, count)
-                    }
-                }
+                let Instr::Receive {
+                    base: first,
+                    required,
+                    rest,
+                    formals,
+                } = instructions[receive]
+                else {
+                    unreachable!("a call for values names its receive");
+                };
+                let shape = FormalsShape {
+                    required: required as usize,
+                    rest,
+                };
+                let values_at = self.stacks.height() - count;
+                let receive_at = frame.base + first.index();
+                self.stacks
+                    .values_mut()
+                    .copy_within(values_at.., receive_at);
+                self.stacks.cut_values(receive_at + count);
+                self.save_pc(receive + 1);
+                self.receive(heap, shape, formals, count)
             }
             View::Loop(_) => wrong(),
             View::Control(controlling) => {
@@ -1002,8 +1000,7 @@ impl Vm {
         formals: u32,
         count: usize,
     ) -> Result<(), Error> {
-        let arity = shape.arity();
-        if !arity.accepts(count) {
+        if !shape.accepts(count) {
             let Some(Frame {
                 kind: Kind::Closure(running),
                 ..
@@ -1014,9 +1011,9 @@ impl Vm {
             let formals = running.code(heap).unit.constants[formals as usize];
             return Err(Error::wrong_number_of_arguments(formals, count));
         }
-        if let Arity::AtLeast(required) = arity {
+        if shape.rest {
             let first = self.stacks.height() - count;
-            self.gather_rest(heap, first + required);
+            self.gather_rest(heap, first + shape.required);
         }
         Ok(())
     }
@@ -1402,8 +1399,8 @@ impl Vm {
     #[inline(always)]
     fn callee_frame(&mut self, heap: &mut Heap, call: ClosureCall, argc: usize, start: Start) {
         let base = self.stacks.height() - argc;
-        if let Arity::AtLeast(required) = call.clause.arity {
-            self.gather_rest(heap, base + required);
+        if call.clause.shape.rest {
+            self.gather_rest(heap, base + call.clause.shape.required);
         }
         let running = Running {
             pc: call.clause.entry as usize,
@@ -1541,11 +1538,11 @@ fn closure_call(heap: &Heap, closure: ClosureHandle, argc: usize) -> Result<Clos
     let operator = Value::Closure(closure);
     let slot = heap.closure(closure);
     let clause = match &slot.code.compiled().clauses {
-        Clauses::Lambda(clause) if clause.arity.accepts(argc) => *clause,
+        Clauses::Lambda(clause) if clause.shape.accepts(argc) => *clause,
         Clauses::Lambda(_) => return Err(Error::wrong_number_of_arguments(operator, argc)),
         Clauses::CaseLambda(clauses) => clauses
             .iter()
-            .find(|clause| clause.arity.accepts(argc))
+            .find(|clause| clause.shape.accepts(argc))
             .copied()
             .ok_or_else(|| Error::no_matching_clause(operator, argc))?,
     };

@@ -3484,6 +3484,133 @@ fn a_loop_runs_where_its_entry_is() {
 }
 
 #[test]
+fn a_helper_reaches_a_definition_where_it_is_entered() {
+    // A procedure called once runs at its call, so it reads or assigns a
+    // later definition early when an init before that definition calls it,
+    // directly, through another such procedure or through a closure it
+    // returns, and in time when the call comes after.
+    let mut interpreter = Interpreter::new();
+    assert_values(
+        &mut interpreter,
+        &[
+            (
+                "(let () (define (h) y) (define y 2) (define z (h)) (list y z))",
+                "(2 2)",
+            ),
+            (
+                "(let ((f (lambda () 0))) (define (h) y) (define w (f)) (define y 2) (h))",
+                "2",
+            ),
+            (
+                "(let () (define (mk) (lambda () y)) (define f (mk)) (define y 2) (f))",
+                "2",
+            ),
+            (
+                "(let () (define (mk) (lambda () (set! y (+ y 1)) y)) (define f (mk)) \
+                   (define y 2) (list (f) (f) y))",
+                "(3 4 4)",
+            ),
+            (
+                "(let () (define (s) (set! y 5) y) (define y 2) (define z (s)) (list y z))",
+                "(5 5)",
+            ),
+            (
+                "(let () (define n 10) (define (bump) (set! n (+ n 1)) (lambda () n)) \
+                   (define f (bump)) (set! n 50) (list (f) n))",
+                "(50 50)",
+            ),
+        ],
+    );
+    for (source, name) in [
+        ("(let () (define (h) y) (define z (h)) (define y 2) z)", "y"),
+        (
+            "(let () (define z (let () (define (h) y) (h))) (define y 2) z)",
+            "y",
+        ),
+        (
+            "(let () (define (h) (g)) (define (g) y) (define z (h)) (define y 2) z)",
+            "y",
+        ),
+        (
+            "(let () (define (mk) (lambda () y)) (define f (mk)) (define g (f)) \
+               (define y 2) g)",
+            "y",
+        ),
+        (
+            "(let () (define (s) (set! y 1)) (define z (s)) (define y 2) y)",
+            "y",
+        ),
+        (
+            "(let outer ((i 0) (acc '())) (define (peek) y) \
+               (define seen (if (= i 1) (let inner ((k 0)) (if (< k 2) (inner (+ k 1)) (peek))) 'skip)) \
+               (define y i) \
+               (if (< i 1) (outer (+ i 1) (cons seen acc)) (cons seen acc)))",
+            "y",
+        ),
+        (
+            "(let outer ((i 0)) (let inner ((j 0)) (define (get) v) \
+               (define u (if (= j 1) (get) 0)) (define v j) \
+               (cond ((< j 1) (inner (+ j 1))) ((< i 1) (outer (+ i 1))) (else (list i j u v)))))",
+            "v",
+        ),
+    ] {
+        error_about_form(&mut interpreter, source, "unassigned variable", name);
+    }
+}
+
+#[test]
+fn a_jump_keeps_a_parameter_a_later_operand_reads_in_a_helper() {
+    // Each helper is called once, so it runs at its call in the loop's
+    // frame and reads the loop's parameters there. Its call is the second
+    // operand of the jump, which reads `i` as the iteration bound it.
+    let mut interpreter = Interpreter::new();
+    assert_values(
+        &mut interpreter,
+        &[
+            (
+                "(let loop ((i 0) (j 10)) (define (step) (+ i j)) \
+                   (if (< i 2) (loop (+ i 1) (step)) (list i j)))",
+                "(2 11)",
+            ),
+            (
+                "(let loop ((i 0) (j 10)) (define (step) (set! i (+ i 100)) j) \
+                   (if (< i 2) (loop (+ i 1) (step)) (list i j)))",
+                "(2 10)",
+            ),
+            (
+                "(let loop ((i 0) (acc '())) (define (peek) (lambda () i)) \
+                   (if (< i 3) (loop (+ i 1) (cons (peek) acc)) (map (lambda (f) (f)) acc)))",
+                "(2 1 0)",
+            ),
+            (
+                "(let loop ((i 0) (j 10)) \
+                   (define (inner) (define (deep) (* i 2)) (+ (deep) j)) \
+                   (if (< i 2) (loop (+ i 1) (inner)) (list i j)))",
+                "(2 12)",
+            ),
+            (
+                "(let loop ((i 0) (j 10)) \
+                   (define (walk k) (if (= k 0) (+ i j) (walk (- k 1)))) \
+                   (if (< i 2) (loop (+ i 1) (walk 3)) (list i j)))",
+                "(2 11)",
+            ),
+            (
+                "(let loop ((i 0) (j 10) (k 2)) (define (a) i) (define (b) (+ (a) j)) \
+                   (if (< i 2) (loop (+ i 1) (b) k) (list i j k)))",
+                "(2 11 2)",
+            ),
+            (
+                "(let outer ((i 0) (j 10)) (define (step) (+ i j)) \
+                   (let inner ((n 0)) \
+                     (if (< n 1) (inner (+ n 1)) \
+                         (if (< i 2) (outer (+ i 1) (step)) (list i j)))))",
+                "(2 11)",
+            ),
+        ],
+    );
+}
+
+#[test]
 fn a_predicate_test_branches_in_one_instruction() {
     // Each step runs the test's jump, then `Global`, `cdr`, the sum and
     // the tail call; the `eq?` test reads `(car l)` and the constant first.

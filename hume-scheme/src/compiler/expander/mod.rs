@@ -115,8 +115,8 @@ mod syntax_rules;
 
 use std::collections::VecDeque;
 use std::collections::hash_map::Entry;
-use std::iter;
 use std::rc::Rc;
+use std::{array, iter, slice};
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -124,7 +124,7 @@ use self::core::{AUXILIARY, Core};
 use self::environment::{Bound, Meaning, Refusal};
 use self::include::SourceRead;
 use self::open_files::{FileId, OpenFiles};
-use crate::code::{Arity, FormalsShape};
+use crate::code::FormalsShape;
 use crate::error::{Error, Location, Span};
 use crate::globals::GlobalSlot;
 use crate::heap::{EnvironmentHandle, Heap, HeapRef, PairHandle, StringHandle};
@@ -156,44 +156,21 @@ impl LambdaId {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct BindingId(u32);
 
-/// One expanded top-level form.
-pub(crate) struct Ast {
-    /// Every node, each after its children.
+/// One expanded top-level form, whose variables are `B`s: [`Variable`]s
+/// while the analyses after expansion run, then [`Binding`]s.
+pub(crate) struct Ast<B = Binding> {
+    /// Every node of the form.
     nodes: Vec<Node>,
     /// The first is the top-level form itself, and each lambda comes after
     /// the lambda it is in.
     lambdas: Vec<Lambda>,
-    bindings: Vec<Binding>,
-    /// The index of each binding among the captures of each lambda that
-    /// captures it.
-    captures: FxHashMap<(LambdaId, BindingId), u32>,
-    /// Each variable a body defines as a loop: a lambda that runs in the
-    /// frame of the one call that enters it, and whose calls in its own
-    /// body jump back to its start.
-    loops: FxHashMap<BindingId, Loop>,
-    /// The variable each loop's entry enters, by the entry's call.
-    entries: FxHashMap<NodeId, BindingId>,
-    /// The index of each lambda's code in its unit, `None` for a loop's.
-    codes: Vec<Option<u32>>,
-    /// The captures of a body definition's variable that the closure of an
-    /// earlier definition of the same body, or of its own, holds: the
-    /// closure is made before the variable has a value, and a
-    /// [`Instr::PatchCapture`](crate::code::Instr::PatchCapture) gives it the value
-    /// once the definition has run.
-    pending: FxHashSet<(LambdaId, BindingId)>,
-    /// For each definition of a variable with pending captures, each
-    /// variable whose closure holds one, with that closure's lambda.
-    patches: FxHashMap<NodeId, Vec<(BindingId, LambdaId)>>,
+    bindings: Vec<B>,
+    /// How many steps the analyses after expansion and emission took.
+    #[cfg(test)]
+    pub(crate) steps: std::cell::Cell<usize>,
 }
 
-/// A loop: its lambda, and the call that enters it.
-#[derive(Clone, Copy)]
-struct Loop {
-    lambda: LambdaId,
-    entry: NodeId,
-}
-
-impl Ast {
+impl<B> Ast<B> {
     pub(crate) fn node(&self, id: NodeId) -> &Node {
         &self.nodes[id.0 as usize]
     }
@@ -202,7 +179,7 @@ impl Ast {
         &self.lambdas[id.0 as usize]
     }
 
-    pub(crate) fn binding(&self, id: BindingId) -> &Binding {
+    pub(crate) fn binding(&self, id: BindingId) -> &B {
         &self.bindings[id.0 as usize]
     }
 
@@ -213,40 +190,176 @@ impl Ast {
 
     /// The index of `binding` among the captures of `lambda`, if it is one.
     pub(crate) fn capture(&self, lambda: LambdaId, binding: BindingId) -> Option<u32> {
-        self.captures.get(&(lambda, binding)).copied()
+        self.lambda(lambda)
+            .captures
+            .get(&binding)
+            .map(|capture| capture.index)
     }
 
-    /// Every lambda that has a code, in the order of their codes.
-    pub(crate) fn coded(&self) -> impl Iterator<Item = LambdaId> + '_ {
-        self.lambdas()
-            .map(|(id, _)| id)
-            .filter(|&id| self.codes[id.0 as usize].is_some())
-    }
-
-    /// The index of the code of `lambda`, which is no loop's, in its unit.
+    /// The index of the code of `lambda` in its unit: every lambda has one,
+    /// in order.
     pub(crate) fn code(&self, lambda: LambdaId) -> u32 {
-        self.codes[lambda.0 as usize].expect("a lambda that makes a closure has a code")
+        lambda.0
     }
 
-    /// The lambda of the loop `binding` names, if it names one.
-    pub(crate) fn loop_lambda(&self, binding: BindingId) -> Option<LambdaId> {
-        self.loops.get(&binding).map(|found| found.lambda)
+    /// The nodes whose code the code of `node` contains, in the order it
+    /// runs them. A lambda's are its clauses' bodies, which run when it is
+    /// called.
+    pub(crate) fn children(&self, node: NodeId) -> Children<'_> {
+        #[cfg(test)]
+        self.step(1);
+        match &self.node(node).kind {
+            NodeKind::Constant(_) | NodeKind::Variable(_) => Children::fixed([None; 3], [&[]; 2]),
+            &NodeKind::If {
+                test,
+                consequent,
+                alternate,
+            } => Children::fixed([Some(test), Some(consequent), alternate], [&[]; 2]),
+            NodeKind::Set { value, .. }
+            | NodeKind::Define { value, .. }
+            | NodeKind::DefineValues { value, .. } => {
+                Children::fixed([Some(*value), None, None], [&[]; 2])
+            }
+            &NodeKind::Lambda(lambda) => Children::Clauses(
+                self.lambda(lambda)
+                    .clauses
+                    .iter()
+                    .flat_map(clause_body as fn(&ClauseAst) -> &[NodeId])
+                    .copied(),
+            ),
+            NodeKind::Begin(children) => Children::fixed([None; 3], [children, &[]]),
+            NodeKind::Call { operator, operands } => {
+                Children::fixed([Some(*operator), None, None], [operands, &[]])
+            }
+            NodeKind::Scope { inits, body, .. } | NodeKind::Loop { inits, body, .. } => {
+                Children::fixed([None; 3], [inits, body])
+            }
+            NodeKind::Jump { operands, .. } => Children::fixed([None; 3], [operands, &[]]),
+        }
     }
 
-    /// The variable of the loop the call `call` enters, if it enters one.
-    pub(crate) fn loop_entry(&self, call: NodeId) -> Option<BindingId> {
-        self.entries.get(&call).copied()
+    /// Counts `count` steps of an analysis.
+    #[cfg(test)]
+    pub(crate) fn step(&self, count: usize) {
+        self.steps.set(self.steps.get() + count);
     }
 
-    /// Whether the capture of `binding` by `lambda`'s closure is pending.
-    pub(crate) fn is_pending(&self, lambda: LambdaId, binding: BindingId) -> bool {
-        self.pending.contains(&(lambda, binding))
+    /// The local variable `node` reads or assigns, when it is a reference
+    /// or a `set!` of one.
+    pub(crate) fn names(&self, node: NodeId) -> Option<BindingId> {
+        match self.node(node).kind {
+            NodeKind::Variable(VarRef::Local(binding))
+            | NodeKind::Set {
+                target: VarRef::Local(binding),
+                ..
+            } => Some(binding),
+            NodeKind::Constant(_)
+            | NodeKind::Variable(VarRef::Global(_))
+            | NodeKind::If { .. }
+            | NodeKind::Set {
+                target: VarRef::Global(_),
+                ..
+            }
+            | NodeKind::Define { .. }
+            | NodeKind::DefineValues { .. }
+            | NodeKind::Lambda(_)
+            | NodeKind::Begin(_)
+            | NodeKind::Call { .. }
+            | NodeKind::Scope { .. }
+            | NodeKind::Loop { .. }
+            | NodeKind::Jump { .. } => None,
+        }
     }
+}
 
-    /// The closures whose pending captures the definition `definition`
-    /// fills: the variable that holds each, with its lambda.
-    pub(crate) fn patches(&self, definition: NodeId) -> &[(BindingId, LambdaId)] {
-        self.patches.get(&definition).map_or(&[], Vec::as_slice)
+impl Ast<Variable> {
+    /// The form, with the storage of each variable the definitions it is
+    /// checked in, `checked` by binding, choose.
+    fn with_storage(self, checked: &[bool]) -> Ast {
+        let mut captured = vec![false; self.bindings.len()];
+        for lambda in &self.lambdas {
+            for &binding in lambda.captures.keys() {
+                captured[binding.0 as usize] = true;
+            }
+        }
+        let bindings = self
+            .bindings
+            .into_iter()
+            .zip(checked.iter().zip(captured))
+            .map(|(variable, (&checked, captured))| Binding {
+                lambda: variable.lambda,
+                name: variable.name,
+                storage: match (checked, captured) {
+                    (false, true) if variable.set => Storage::Box { checked: false },
+                    (false, _) => Storage::Register {
+                        assigned: variable.set,
+                    },
+                    (true, false) => Storage::Cell,
+                    (true, true) => Storage::Box { checked: true },
+                },
+            })
+            .collect();
+        Ast {
+            nodes: self.nodes,
+            lambdas: self.lambdas,
+            bindings,
+            #[cfg(test)]
+            steps: self.steps,
+        }
+    }
+}
+
+/// The body of `clause`.
+fn clause_body(clause: &ClauseAst) -> &[NodeId] {
+    &clause.body
+}
+
+/// Up to three nodes, then two lists of them.
+type FixedChildren<'a> = iter::Chain<
+    iter::Flatten<array::IntoIter<Option<NodeId>, 3>>,
+    iter::Copied<iter::Flatten<array::IntoIter<&'a [NodeId], 2>>>,
+>;
+
+/// The bodies of a lambda's clauses, in order.
+type ClauseBodies<'a> = iter::Copied<
+    iter::FlatMap<slice::Iter<'a, ClauseAst>, &'a [NodeId], fn(&ClauseAst) -> &[NodeId]>,
+>;
+
+/// The children of a node, as [`Ast::children`] gives them.
+pub(crate) enum Children<'a> {
+    Fixed(FixedChildren<'a>),
+    Clauses(ClauseBodies<'a>),
+}
+
+impl<'a> Children<'a> {
+    /// The nodes of `singles` that are some, then those of `slices`.
+    fn fixed(singles: [Option<NodeId>; 3], slices: [&'a [NodeId]; 2]) -> Self {
+        Self::Fixed(
+            singles
+                .into_iter()
+                .flatten()
+                .chain(slices.into_iter().flatten().copied()),
+        )
+    }
+}
+
+impl Iterator for Children<'_> {
+    type Item = NodeId;
+
+    fn next(&mut self) -> Option<NodeId> {
+        match self {
+            Self::Fixed(children) => children.next(),
+            Self::Clauses(children) => children.next(),
+        }
+    }
+}
+
+impl DoubleEndedIterator for Children<'_> {
+    fn next_back(&mut self) -> Option<NodeId> {
+        match self {
+            Self::Fixed(children) => children.next_back(),
+            Self::Clauses(children) => children.next_back(),
+        }
     }
 }
 
@@ -258,8 +371,9 @@ pub(crate) struct Lambda {
     pub(crate) parent: Option<LambdaId>,
     /// One, unless `case_lambda`.
     pub(crate) clauses: Vec<ClauseAst>,
-    /// The bindings of outer lambdas the body reaches, in capture order.
-    pub(crate) captures: Vec<BindingId>,
+    /// The bindings of outer lambdas the body reaches, each with its place
+    /// among the closure's captures.
+    pub(crate) captures: FxHashMap<BindingId, Capture>,
     /// The variable a `define` binds the lambda to.
     pub(crate) name: Option<Symbol>,
     pub(crate) case_lambda: bool,
@@ -275,7 +389,7 @@ impl Lambda {
 }
 
 pub(crate) struct ClauseAst {
-    pub(crate) arity: Arity,
+    pub(crate) shape: FormalsShape,
     /// In the order the call's arguments take them.
     pub(crate) parameters: Vec<BindingId>,
     /// The variables the body defines.
@@ -283,37 +397,48 @@ pub(crate) struct ClauseAst {
     pub(crate) body: Vec<NodeId>,
 }
 
-/// One variable of one clause's frame: a parameter or a body's definition,
-/// of the clause or of a scope that shares its frame.
+/// A binding of an outer lambda that a lambda's closure holds.
+#[derive(Clone, Copy)]
+pub(crate) struct Capture {
+    /// Its index among the closure's captures.
+    pub(crate) index: u32,
+    /// Whether the closure is made before the variable has a value: it is
+    /// the value of an earlier definition of the variable's body, or of its
+    /// own, and the variable's definition fills the capture once it has
+    /// run.
+    pub(crate) pending: bool,
+}
+
+/// One variable of one clause's frame, a parameter or a body's definition,
+/// of the clause or of a scope that shares its frame, as expansion finds
+/// it.
+pub(crate) struct Variable {
+    pub(crate) lambda: LambdaId,
+    pub(crate) name: Symbol,
+    /// Whether a `set!` assigns it.
+    set: bool,
+}
+
+/// A variable of a compiled form: where its frame keeps it.
 pub(crate) struct Binding {
     pub(crate) lambda: LambdaId,
     pub(crate) name: Symbol,
-    /// Whether a lambda inside its own reaches it.
-    captured: bool,
-    /// Whether a `set!` assigns it.
-    set: bool,
-    /// Whether code reads and assigns it through checked instructions: a
-    /// body defines it, and code can reach it before its definition has
-    /// run.
-    checked: bool,
+    pub(crate) storage: Storage,
 }
 
-impl Binding {
-    /// Whether the variable lives in a box that its frame and the closures
-    /// that capture it share.
-    pub(crate) fn boxed(&self) -> bool {
-        self.captured && self.assigned()
-    }
-
-    /// Whether code assigns it once it may have been read: a `set!`, or the
-    /// definition of a variable that is checked.
-    pub(crate) fn assigned(&self) -> bool {
-        self.set || self.checked
-    }
-
-    pub(crate) fn checked(&self) -> bool {
-        self.checked
-    }
+/// Where a frame keeps a variable, and how its code reads and assigns it.
+/// A checked variable is a body's definition that code can reach before
+/// the definition has run, which its reads and assignments check.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Storage {
+    /// A register, which a `set!` assigns when `assigned`.
+    Register { assigned: bool },
+    /// A cell of a checked variable no closure captures.
+    Cell,
+    /// A box in a cell, which the frame shares with the closures that
+    /// capture the variable: one that code assigns once it may have been
+    /// read.
+    Box { checked: bool },
 }
 
 pub(crate) struct Node {
@@ -364,6 +489,25 @@ pub(crate) enum NodeKind {
         defined: Vec<BindingId>,
         inits: Vec<NodeId>,
         body: Vec<NodeId>,
+    },
+    /// A loop, which runs in the frame it is in: `parameters` take the
+    /// values of `inits`, in order, then `body` runs, and each [`Jump`] to
+    /// the node gives them new values and runs `body` again. The variables
+    /// `body` defines start unassigned each time it runs.
+    ///
+    /// [`Jump`]: NodeKind::Jump
+    Loop {
+        parameters: Vec<BindingId>,
+        defined: Vec<BindingId>,
+        inits: Vec<NodeId>,
+        body: Vec<NodeId>,
+    },
+    /// In a tail position of the body of the loop `target`: gives its
+    /// parameters the values of `operands`, in order, and runs its body
+    /// again.
+    Jump {
+        target: NodeId,
+        operands: Vec<NodeId>,
     },
 }
 
@@ -773,7 +917,7 @@ struct Expander<'a> {
     /// The open path.
     path: FxHashSet<HeapRef>,
     lambdas: Vec<Lambda>,
-    bindings: Vec<Binding>,
+    bindings: Vec<Variable>,
     /// The open scopes, innermost last: one per open clause, and one per
     /// open scope that shares a clause's frame.
     scopes: Vec<Scope>,
@@ -783,7 +927,6 @@ struct Expander<'a> {
     /// shadows. An identifier no open scope binds has no entry or an empty
     /// one.
     shadows: FxHashMap<Identifier, Vec<(usize, LocalBinding)>>,
-    captures: FxHashMap<(LambdaId, BindingId), u32>,
     /// The keywords of the open core forms, innermost last.
     open_keywords: Vec<Identifier>,
     /// Each keyword the open top-level definition rebinds, with that
@@ -828,7 +971,6 @@ impl<'a> Expander<'a> {
             bindings: Vec::new(),
             scopes: Vec::new(),
             shadows: FxHashMap::default(),
-            captures: FxHashMap::default(),
             open_keywords: Vec::new(),
             defining: Vec::new(),
             rebound: FxHashMap::default(),
@@ -841,7 +983,7 @@ impl<'a> Expander<'a> {
         self.lambdas[LambdaId::TOP_LEVEL.0 as usize]
             .clauses
             .push(ClauseAst {
-                arity: Arity::Exactly(0),
+                shape: FormalsShape::NONE,
                 parameters: Vec::new(),
                 defined: Vec::new(),
                 body: Vec::new(),
@@ -896,16 +1038,12 @@ impl<'a> Expander<'a> {
             nodes: self.nodes,
             lambdas: self.lambdas,
             bindings: self.bindings,
-            captures: self.captures,
-            loops: FxHashMap::default(),
-            entries: FxHashMap::default(),
-            codes: Vec::new(),
-            pending: FxHashSet::default(),
-            patches: FxHashMap::default(),
+            #[cfg(test)]
+            steps: std::cell::Cell::new(0),
         };
         loops::find(&mut ast);
-        definitions::classify(&mut ast);
-        Ok(ast)
+        let checked = definitions::classify(&mut ast);
+        Ok(ast.with_storage(&checked))
     }
 }
 
@@ -1350,7 +1488,7 @@ impl Expander<'_> {
     fn clause(&mut self, site: &Site, lambda: LambdaId, clause: &Stx) -> Result<(), Error> {
         let formals = clause.car(self.heap).expect("a clause has formals");
         let (shape, names) = self.formals(site, &formals)?;
-        self.open_clause(site, lambda, shape.arity(), names)?;
+        self.open_clause(site, lambda, shape, names)?;
         let body = clause.cdr(self.heap).expect("a clause has a body");
         let forms = self.body_forms(site, &body);
         self.body(site, forms)
@@ -1363,11 +1501,11 @@ impl Expander<'_> {
         &mut self,
         site: &Site,
         lambda: LambdaId,
-        arity: Arity,
+        shape: FormalsShape,
         names: Vec<Identifier>,
     ) -> Result<(), Error> {
         self.lambdas[lambda.0 as usize].clauses.push(ClauseAst {
-            arity,
+            shape,
             parameters: Vec::new(),
             defined: Vec::new(),
             body: Vec::new(),
@@ -1422,7 +1560,7 @@ impl Expander<'_> {
             if innermost.is_some_and(|&(scope, _)| scope == depth) {
                 return Err(self.duplicate_variable(name, site));
             }
-            parameters.push(self.bind_variable(name, false));
+            parameters.push(self.bind_variable(name));
         }
         Ok(parameters)
     }
@@ -1763,7 +1901,7 @@ impl Expander<'_> {
     /// rather than assigned, and the region of the binding is the entire
     /// ⟨body⟩".
     fn define_local(&mut self, variable: &Identifier) -> BindingId {
-        let binding = self.bind_variable(variable, true);
+        let binding = self.bind_variable(variable);
         let scope = self.scopes.last_mut().expect("a body is in an open scope");
         let defined = match &mut scope.shared {
             Some(defined) => defined,
@@ -1774,19 +1912,14 @@ impl Expander<'_> {
     }
 
     /// Binds `name` in the innermost scope to a new variable of its clause.
-    /// A `defined` variable is a body's definition, which is checked unless
-    /// the form turns out to hold no code that can reach it before it has
-    /// run.
-    fn bind_variable(&mut self, name: &Identifier, defined: bool) -> BindingId {
+    fn bind_variable(&mut self, name: &Identifier) -> BindingId {
         let binding = BindingId(index(self.bindings.len()));
         let depth = self.scopes.len() - 1;
         let scope = &mut self.scopes[depth];
-        self.bindings.push(Binding {
+        self.bindings.push(Variable {
             lambda: scope.lambda,
             name: name.plain(),
-            captured: false,
             set: false,
-            checked: defined,
         });
         scope.names.push(name.clone());
         self.shadows
@@ -2115,15 +2248,17 @@ impl Expander<'_> {
             if lambda == own {
                 break;
             }
-            self.bindings[binding.0 as usize].captured = true;
             // A lambda that already captures the binding has every lambda
             // between it and the binding's own capturing it too.
-            let Entry::Vacant(entry) = self.captures.entry((lambda, binding)) else {
+            let captures = &mut self.lambdas[lambda.0 as usize].captures;
+            let next = index(captures.len());
+            let Entry::Vacant(entry) = captures.entry(binding) else {
                 break;
             };
-            let captures = &mut self.lambdas[lambda.0 as usize].captures;
-            entry.insert(index(captures.len()));
-            captures.push(binding);
+            entry.insert(Capture {
+                index: next,
+                pending: false,
+            });
             end = first;
         }
         Ok(VarRef::Local(binding))

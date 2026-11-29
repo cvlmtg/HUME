@@ -1,5 +1,5 @@
 use super::*;
-use crate::code::{Arity, CaptureSource, Clause};
+use crate::code::{CaptureSource, Clause, FormalsShape, Takes};
 
 const R0: Reg = Reg::new(0);
 const R1: Reg = Reg::new(1);
@@ -13,7 +13,7 @@ fn code(
 ) -> Code {
     Code {
         clauses: Clauses::Lambda(Clause {
-            arity: Arity::Exactly(0),
+            shape: FormalsShape::NONE,
             entry: 0,
             cells,
         }),
@@ -222,4 +222,44 @@ fn a_jump_back_brings_its_head_what_the_head_reads() {
     );
     let found = verify(&[unreached], 1, &[]).expect_err("the jump back lands where no path went");
     assert!(found.contains("no path reached"), "{found}");
+}
+
+/// A code that calls `R0` for the values a receive takes, naming the
+/// receive at `receive`, with `between` after the call.
+fn call_for_values(receive: u32, between: Option<Instr>) -> Code {
+    let mut instructions = vec![
+        Instr::Unspecified { dst: R0 },
+        Instr::CallForValues {
+            base: R0,
+            argc: 0,
+            receive,
+        },
+    ];
+    instructions.extend(between);
+    instructions.extend([
+        Instr::Receive {
+            base: R0,
+            required: 0,
+            rest: false,
+            formals: 0,
+        },
+        Instr::Return { src: R0 },
+    ]);
+    code(instructions, 2, 0, Vec::new())
+}
+
+#[test]
+fn a_call_for_values_reaches_the_receive_it_names() {
+    assert_eq!(verify(&[call_for_values(2, None)], 1, &[]), Ok(()));
+    let found = verify(&[call_for_values(3, None)], 1, &[]).expect_err("the receive is at 2");
+    assert!(
+        found.contains("names the receive at 3, and reaches 2"),
+        "{found}"
+    );
+    let between = Some(Instr::Unspecified { dst: R1 });
+    let found = verify(&[call_for_values(3, between)], 1, &[]).expect_err("R1 is written between");
+    assert!(
+        found.contains("the values of a call for a receive reach"),
+        "{found}"
+    );
 }
