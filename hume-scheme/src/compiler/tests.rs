@@ -53,7 +53,7 @@ fn global_references_resolve_once_at_compile_time() {
     // a b a c a f a b d
     let compiled = compile_sole("(begin (define a b) (set! a c) (if a (f a b) d))");
     assert!(compiled.result.is_ok());
-    assert_eq!(compiled.top.resolutions, 9);
+    assert_eq!(compiled.top.stats.resolutions, 9);
 }
 
 #[test]
@@ -365,7 +365,7 @@ fn closures_made(unit: &Unit) -> usize {
 fn analysis_steps(source: &str) -> usize {
     let (mut heap, mut symbols, mut top) = top_level();
     compile_form(source, &mut heap, &mut symbols, &mut top);
-    top.analysis_steps
+    top.stats.analysis_steps
 }
 
 /// A lambda of `n + 1` named `let`s, each in the body of the one before,

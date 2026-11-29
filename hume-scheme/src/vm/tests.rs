@@ -146,7 +146,7 @@ fn a_native_result_is_on_the_stack_before_the_safe_point() {
     let value = vm
         .run(&mut heap, &mut symbols, &mut top, fresh_pair, &[])
         .expect("the native takes no arguments");
-    assert_eq!(heap.collections, 1);
+    assert_eq!(heap.stats.collections, 1);
     let pair = as_pair(value);
     assert_eq!(as_fixnum(heap.car(pair)), 1);
     assert_eq!(as_fixnum(heap.cdr(pair)), 2);

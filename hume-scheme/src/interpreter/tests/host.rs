@@ -275,7 +275,7 @@ fn a_stream_port_decodes_split_characters_and_keeps_one_chunk() {
         eval(&mut interpreter, "(read-char)");
         assert!(interpreter.heap().port(port).buffered() <= size);
     }
-    assert_eq!(interpreter.heap().port(port).examined(), 5 * size);
+    assert_eq!(interpreter.heap().port(port).stats().examined, 5 * size);
 }
 
 #[test]
@@ -447,8 +447,8 @@ fn reading_a_datum_from_a_stream_is_linear() {
             panic!("p is a port");
         };
         let (stream, string) = (
-            interpreter.heap().port(stream).examined(),
-            interpreter.heap().port(string).examined(),
+            interpreter.heap().port(stream).stats().examined,
+            interpreter.heap().port(string).stats().examined,
         );
         assert!(string > 0);
         assert!(stream <= 2 * string, "{stream} of {string}");

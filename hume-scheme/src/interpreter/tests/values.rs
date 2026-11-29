@@ -208,9 +208,9 @@ fn new_callees_run_through_apply_and_loops() {
 fn only_other_than_one_value_inspects_a_continuation() {
     let mut interpreter = Interpreter::new();
     let mut deliveries = |source: &str| {
-        let before = interpreter.vm.deliveries;
+        let before = interpreter.vm.stats.deliveries;
         eval(&mut interpreter, source);
-        interpreter.vm.deliveries - before
+        interpreter.vm.stats.deliveries - before
     };
     deliveries(
         "(define (two) (values 1 2)) \
@@ -419,10 +419,10 @@ fn let_values_and_let_star_values_follow_section_4_2_2() {
 fn binding_values_makes_no_native_call_per_formal() {
     let mut interpreter = Interpreter::new();
     let mut native_calls = |source: &str, last: usize| {
-        let before = interpreter.vm.native_calls;
+        let before = interpreter.vm.stats.native_calls;
         let value = eval(&mut interpreter, source);
         assert_eq!(written(&interpreter, value), last.to_string(), "{source}");
-        interpreter.vm.native_calls - before
+        interpreter.vm.stats.native_calls - before
     };
     let mut calls = |count: usize| {
         let variables: Vec<String> = (0..count).map(|i| format!("v{i}")).collect();

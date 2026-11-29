@@ -2480,7 +2480,7 @@ impl Expander<'_> {
     fn global(&mut self, slot: GlobalSlot) -> GlobalSlot {
         #[cfg(test)]
         {
-            self.top.resolutions += 1;
+            self.top.stats.resolutions += 1;
         }
         slot
     }

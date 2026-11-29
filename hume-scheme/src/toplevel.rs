@@ -30,13 +30,19 @@ pub(crate) struct TopLevel {
     pub(crate) include_resolver: Option<Box<IncludeResolver>>,
     /// The name of the source of every unit `eval` compiles.
     eval_source: Rc<str>,
+    #[cfg(test)]
+    pub(crate) stats: TopLevelStats,
+}
+
+/// The work compiling at the top level did, which tests bound.
+#[cfg(test)]
+#[derive(Default)]
+pub(crate) struct TopLevelStats {
     /// How many top-level variables a reference, a definition or
     /// [`TopLevel::bind`] resolved.
-    #[cfg(test)]
     pub(crate) resolutions: usize,
     /// How many steps the analyses after expansion and emission took,
     /// over every form.
-    #[cfg(test)]
     pub(crate) analysis_steps: usize,
 }
 
@@ -98,9 +104,7 @@ impl TopLevel {
             include_resolver: None,
             eval_source: Rc::from("eval"),
             #[cfg(test)]
-            resolutions: 0,
-            #[cfg(test)]
-            analysis_steps: 0,
+            stats: TopLevelStats::default(),
         }
     }
 
@@ -177,7 +181,7 @@ impl TopLevel {
         });
         #[cfg(test)]
         {
-            self.resolutions += 1;
+            self.stats.resolutions += 1;
         }
     }
 }

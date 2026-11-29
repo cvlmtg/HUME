@@ -43,7 +43,10 @@ fn filling_interpreter() -> Interpreter {
 fn frame_peak(source: &str) -> (usize, String) {
     let mut interpreter = Interpreter::new();
     let value = eval(&mut interpreter, source);
-    (interpreter.vm.frame_peak, written(&interpreter, value))
+    (
+        interpreter.vm.stats.frame_peak,
+        written(&interpreter, value),
+    )
 }
 
 /// The error evaluating `source` raises, after asserting it is `message`
@@ -1746,10 +1749,10 @@ fn circular_macro_input_is_bounded() {
 /// How many frames `interpreter` started while it evaluated `source`,
 /// whose value is written as `expected`.
 fn frames_started(interpreter: &mut Interpreter, source: &str, expected: &str) -> usize {
-    let started = interpreter.vm.frames_started;
+    let started = interpreter.vm.stats.frames_started;
     let value = eval(interpreter, source);
     assert_eq!(written(interpreter, value), expected, "{source}");
-    interpreter.vm.frames_started - started
+    interpreter.vm.stats.frames_started - started
 }
 
 #[test]
@@ -1881,7 +1884,7 @@ fn a_named_let_or_do_loop_runs_in_constant_frames() {
         assert_eq!(written(&interpreter, value), "done", "{source}");
         // The text's frame, and the top-level form's, which the loop runs
         // in.
-        assert_eq!(interpreter.vm.frame_peak, 2, "{source}");
+        assert_eq!(interpreter.vm.stats.frame_peak, 2, "{source}");
     }
 }
 
@@ -2122,13 +2125,13 @@ fn tail_calls_run_in_constant_frames() {
     assert!(matches!(value, Value::Bool(false)));
     // The text's frame, the top-level form's, and the one frame each loop
     // runs in.
-    assert_eq!(interpreter.vm.frame_peak, 3);
+    assert_eq!(interpreter.vm.stats.frame_peak, 3);
 }
 
 #[test]
 fn global_references_cost_nothing_at_run_time() {
     let mut interpreter = Interpreter::new();
-    let at_construction = interpreter.top.resolutions;
+    let at_construction = interpreter.top.stats.resolutions;
     counting_natives(&mut interpreter);
     eval(&mut interpreter, COUNTDOWN);
     let source = format!("(loop {MILLION})");
@@ -2140,7 +2143,7 @@ fn global_references_cost_nothing_at_run_time() {
     );
     // zero? and sub1 by their natives; loop, zero?, loop and sub1 in the
     // define; loop in the call.
-    assert_eq!(interpreter.top.resolutions - at_construction, 7);
+    assert_eq!(interpreter.top.stats.resolutions - at_construction, 7);
     let value = interpreter
         .vm
         .run(
@@ -2152,7 +2155,7 @@ fn global_references_cost_nothing_at_run_time() {
         )
         .expect("the loop runs");
     assert_eq!(written(&interpreter, value), "done");
-    assert_eq!(interpreter.top.resolutions - at_construction, 7);
+    assert_eq!(interpreter.top.stats.resolutions - at_construction, 7);
 }
 
 #[test]
@@ -2431,7 +2434,7 @@ fn an_allocating_loop_keeps_the_census_bounded() {
     );
     let value = eval(&mut interpreter, &format!("(loop {MILLION})"));
     assert_eq!(written(&interpreter, value), "done");
-    assert!(interpreter.heap.collections >= 1);
+    assert!(interpreter.heap.stats.collections >= 1);
 
     // A closure of one capture. The floor's bytes admit this many closures
     // between two collections, beside `loop` itself, the running form's
@@ -2457,9 +2460,12 @@ fn collecting_natives(interpreter: &mut Interpreter) {
 
 /// The value of `source`, which must run at least one collection.
 fn eval_collecting(interpreter: &mut Interpreter, source: &str) -> Value {
-    let before = interpreter.heap.collections;
+    let before = interpreter.heap.stats.collections;
     let value = eval(interpreter, source);
-    assert!(interpreter.heap.collections > before, "{source} collects");
+    assert!(
+        interpreter.heap.stats.collections > before,
+        "{source} collects"
+    );
     value
 }
 
@@ -2519,12 +2525,12 @@ fn collections_over_garbage(live: usize) -> (usize, usize, usize) {
     if live > 0 {
         eval(&mut interpreter, "(define big (make-big))");
     }
-    let before = interpreter.heap.collections;
+    let before = interpreter.heap.stats.collections;
     eval(&mut interpreter, &format!("(loop {GARBAGE_CALLS})"));
     let per_call = mem::size_of::<Box<[u8]>>() + GARBAGE_LENGTH;
     (
-        interpreter.heap.collections - before,
-        interpreter.heap.kept,
+        interpreter.heap.stats.collections - before,
+        interpreter.heap.stats.kept,
         GARBAGE_CALLS * per_call,
     )
 }
@@ -2574,7 +2580,7 @@ fn a_form_allocating_only_through_the_reader_still_collects() {
     for _ in 0..FORMS {
         eval(&mut interpreter, &source);
     }
-    assert!(interpreter.heap.collections >= 1);
+    assert!(interpreter.heap.stats.collections >= 1);
     // The floor's bytes of pairs, one form's past it before the next run
     // starts, and the two lists a collection there keeps: the one `x` holds
     // and the one the running form binds it to.
@@ -2590,7 +2596,7 @@ fn keep(interpreter: &mut Interpreter) -> Rc<Cell<Option<usize>>> {
     let seen = Rc::new(Cell::new(None));
     let record = Rc::clone(&seen);
     interpreter.define_native("keep", Arity::Exactly(1), move |heap, _, arguments| {
-        record.set(Some(heap.collections));
+        record.set(Some(heap.stats.collections));
         Ok(arguments[0])
     });
     seen
@@ -2645,7 +2651,7 @@ fn a_run_collects_with_its_value_still_on_the_stack() {
     fill_to_the_floor(&mut interpreter.heap);
 
     let value = eval(&mut interpreter, "'(1 2)");
-    assert_eq!(interpreter.heap.collections, 1);
+    assert_eq!(interpreter.heap.stats.collections, 1);
     assert_eq!(written(&interpreter, value), "(1 2)");
 }
 
@@ -3376,7 +3382,7 @@ fn a_call_of_a_redefined_op_in_tail_position_is_a_tail_call() {
     assert_eq!(written(&interpreter, value), "done");
     // The text's frame, the top-level form's, and the one frame the loop
     // runs in.
-    assert_eq!(interpreter.vm.frame_peak, 3);
+    assert_eq!(interpreter.vm.stats.frame_peak, 3);
 }
 
 const FIB: &str = "(define (fib n) (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2)))))";
@@ -3410,12 +3416,15 @@ fn counting_interpreter(prelude: &str) -> Interpreter {
 /// their dispatch loop gave control back, while `interpreter` evaluated
 /// `source`, whose value is written as `expected`.
 fn dispatch(interpreter: &mut Interpreter, source: &str, expected: &str) -> (usize, usize) {
-    let (dispatched, exits) = (interpreter.vm.dispatched, interpreter.vm.loop_exits);
+    let (dispatched, exits) = (
+        interpreter.vm.stats.dispatched,
+        interpreter.vm.stats.loop_exits,
+    );
     let value = eval(interpreter, source);
     assert_eq!(written(interpreter, value), expected, "{source}");
     (
-        interpreter.vm.dispatched - dispatched,
-        interpreter.vm.loop_exits - exits,
+        interpreter.vm.stats.dispatched - dispatched,
+        interpreter.vm.stats.loop_exits - exits,
     )
 }
 
@@ -3713,7 +3722,10 @@ fn a_fused_test_branches_as_its_value_does() {
 #[test]
 fn a_call_of_a_builtin_runs_no_registered_function() {
     let mut interpreter = Interpreter::new();
-    let (native, registered) = (interpreter.vm.native_calls, interpreter.vm.registered_calls);
+    let (native, registered) = (
+        interpreter.vm.stats.native_calls,
+        interpreter.vm.stats.registered_calls,
+    );
     assert_values(
         &mut interpreter,
         &[
@@ -3726,8 +3738,8 @@ fn a_call_of_a_builtin_runs_no_registered_function() {
     );
     // `+` twice and once, then `cadr` twice and once: `(+ 1 2 3)` names
     // the standard `+`, which it calls without a native call.
-    assert_eq!(interpreter.vm.native_calls - native, 6);
-    assert_eq!(interpreter.vm.registered_calls, registered);
+    assert_eq!(interpreter.vm.stats.native_calls - native, 6);
+    assert_eq!(interpreter.vm.stats.registered_calls, registered);
 }
 
 #[test]
@@ -3749,10 +3761,10 @@ fn a_call_of_a_standard_function_builtin_makes_no_native_call() {
             "\"a\"",
         ),
     ] {
-        let before = interpreter.vm.native_calls;
+        let before = interpreter.vm.stats.native_calls;
         let value = eval(&mut interpreter, source);
         assert_eq!(written(&interpreter, value), expected, "{source}");
-        assert_eq!(interpreter.vm.native_calls, before, "{source}");
+        assert_eq!(interpreter.vm.stats.native_calls, before, "{source}");
     }
 }
 
@@ -3814,10 +3826,10 @@ fn inlined_calls_make_no_native_call() {
         ("(do ((i 0.0 (+ i 1.0))) ((= i 1000.0) i))", "1000.0"),
         ("(do ((i 0 (+ i 1.0))) ((= i 1000) i))", "1000.0"),
     ] {
-        let before = interpreter.vm.native_calls;
+        let before = interpreter.vm.stats.native_calls;
         let value = eval(&mut interpreter, source);
         assert_eq!(written(&interpreter, value), expected, "{source}");
-        assert_eq!(interpreter.vm.native_calls, before, "{source}");
+        assert_eq!(interpreter.vm.stats.native_calls, before, "{source}");
     }
 }
 
@@ -3855,10 +3867,10 @@ fn inlined_fixed_arity_calls_make_no_native_call() {
         eval(&mut interpreter, "(define p (cons 1 2))");
         let call = fixed_arity_call(name, op);
         let source = format!("(do ((i 0 (+ i 1))) ((= i 1000) i) {call})");
-        let before = interpreter.vm.native_calls;
+        let before = interpreter.vm.stats.native_calls;
         let value = eval(&mut interpreter, &source);
         assert_eq!(as_fixnum(value), 1000, "{source}");
-        assert_eq!(interpreter.vm.native_calls, before, "{source}");
+        assert_eq!(interpreter.vm.stats.native_calls, before, "{source}");
     }
 }
 
@@ -3939,10 +3951,10 @@ fn heap_changes_and_native_calls_stay_in_the_dispatch_loop() {
                      (loop (+ i 1) (cons (lambda () i) acc)))))))",
     );
     let mut exits = |n: usize| {
-        let before = interpreter.vm.loop_exits;
+        let before = interpreter.vm.stats.loop_exits;
         let value = eval(&mut interpreter, &format!("(churn {n})"));
         assert_eq!(as_fixnum(value), n as i64);
-        interpreter.vm.loop_exits - before
+        interpreter.vm.stats.loop_exits - before
     };
     assert_eq!(exits(1000), exits(10));
 }
@@ -3997,7 +4009,7 @@ fn programs_give_their_values_with_a_collection_at_every_safe_point() {
             written(&plain, expected),
             "{program}"
         );
-        assert!(collecting.heap.collections > 0, "{program}");
+        assert!(collecting.heap.stats.collections > 0, "{program}");
     }
 }
 

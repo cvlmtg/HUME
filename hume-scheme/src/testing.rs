@@ -178,7 +178,7 @@ pub(crate) fn compile_source_in(
     Compilation {
         datum,
         result,
-        lookups: reader.spans().lookups.get(),
+        lookups: reader.spans().stats.lookups.get(),
     }
 }
 

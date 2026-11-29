@@ -571,13 +571,14 @@ fn a_port_evaluates_to_itself_and_is_eqv_to_itself_only() {
 /// How many native calls, direct or not, and parameter reads evaluating
 /// `source` makes.
 fn cost(interpreter: &mut Interpreter, source: &str) -> (usize, usize) {
-    let calls =
-        |interpreter: &Interpreter| interpreter.vm.native_calls + interpreter.vm.direct_calls;
-    let (before, steps) = (calls(interpreter), interpreter.vm.parameter_steps);
+    let calls = |interpreter: &Interpreter| {
+        interpreter.vm.stats.native_calls + interpreter.vm.stats.direct_calls
+    };
+    let (before, steps) = (calls(interpreter), interpreter.vm.stats.parameter_steps);
     eval(interpreter, source);
     (
         calls(interpreter) - before,
-        interpreter.vm.parameter_steps - steps,
+        interpreter.vm.stats.parameter_steps - steps,
     )
 }
 
@@ -619,12 +620,12 @@ fn an_omitted_port_costs_one_parameter_read() {
 /// The native calls and the most frames active at once while `call` runs
 /// `n` times in a loop.
 fn looped(interpreter: &mut Interpreter, n: usize, call: &str) -> (usize, usize) {
-    interpreter.vm.frame_peak = 0;
+    interpreter.vm.stats.frame_peak = 0;
     let (calls, _) = cost(
         interpreter,
         &format!("(do ((i 0 (+ i 1))) ((= i {n})) {call})"),
     );
-    (calls, interpreter.vm.frame_peak)
+    (calls, interpreter.vm.stats.frame_peak)
 }
 
 #[test]
@@ -1112,7 +1113,7 @@ fn port_input_is_one_native_call_per_operation() {
         panic!("p is a port");
     };
     assert_eq!(
-        interpreter.heap().port(text).examined(),
+        interpreter.heap().port(text).stats().examined,
         100 * '\u{1F600}'.len_utf8()
     );
 }
@@ -1134,7 +1135,7 @@ fn successive_reads_do_not_rescan_the_port() {
     let Value::Port(port) = eval(&mut interpreter, "p") else {
         panic!("p is a port");
     };
-    let examined = interpreter.heap().port(port).examined();
+    let examined = interpreter.heap().port(port).stats().examined;
     assert!(examined <= 2 * text.len(), "{examined} of {}", text.len());
 }
 
@@ -1434,9 +1435,9 @@ fn an_unreachable_port_is_swept_and_flushed() {
     assert_eq!(interpreter.heap().census().since(&before).ports.live, 1);
     assert_eq!(fs::read(file.path()).expect("the file exists"), b"");
 
-    let collections = interpreter.heap.collections;
+    let collections = interpreter.heap.stats.collections;
     eval(&mut interpreter, "(fill)");
-    assert!(interpreter.heap.collections > collections);
+    assert!(interpreter.heap.stats.collections > collections);
     assert_eq!(interpreter.heap().census().since(&before).ports.live, 0);
     assert_eq!(
         fs::read(file.path()).expect("reads the file"),

@@ -86,7 +86,7 @@ impl Vm {
         }
         #[cfg(test)]
         {
-            self.frames_started += 1;
+            self.stats.frames_started += 1;
         }
         match start.place {
             Place::Above => self.start_frame(base, activation),

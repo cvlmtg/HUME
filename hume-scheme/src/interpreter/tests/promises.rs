@@ -131,9 +131,9 @@ fn chain_peaks(links: usize) -> (usize, usize, usize) {
     let value = eval(&mut interpreter, &format!("(force (loop {links}))"));
     assert_eq!(written(&interpreter, value), "done");
     (
-        interpreter.vm.frame_peak,
-        interpreter.heap.kept_peak,
-        interpreter.heap.collections,
+        interpreter.vm.stats.frame_peak,
+        interpreter.heap.stats.kept_peak,
+        interpreter.heap.stats.collections,
     )
 }
 
@@ -161,7 +161,7 @@ fn promises_survive_collection() {
          (define q (make-promise (list 3))) \
          (define r (delay (list 4)))",
     );
-    let collections = interpreter.heap.collections;
+    let collections = interpreter.heap.stats.collections;
     assert_values(
         &mut interpreter,
         &[
@@ -173,5 +173,5 @@ fn promises_survive_collection() {
             ("(begin (fill) (force r))", "(4)"),
         ],
     );
-    assert!(interpreter.heap.collections > collections + 3);
+    assert!(interpreter.heap.stats.collections > collections + 3);
 }

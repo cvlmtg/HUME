@@ -1100,7 +1100,7 @@ impl Vm {
             for binding in (0..bindings).rev() {
                 #[cfg(test)]
                 {
-                    self.parameter_steps += 1;
+                    self.stats.parameter_steps += 1;
                 }
                 let at = frame.base + parameter_slot(binding);
                 if matches!(self.stacks[at], Value::Native(bound) if bound == parameter) {

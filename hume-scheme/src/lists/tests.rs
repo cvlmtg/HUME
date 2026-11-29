@@ -423,9 +423,9 @@ fn list_walks_allocate_nothing() {
 /// walks step over during the call.
 fn walk_steps(interpreter: &mut Interpreter, name: &str) -> (Result<Value, Halt>, usize) {
     let thunk = eval(interpreter, name);
-    let before = interpreter.heap().walk_steps.get();
+    let before = interpreter.heap().stats.walk_steps.get();
     let result = interpreter.call(thunk, &[]);
-    (result, interpreter.heap().walk_steps.get() - before)
+    (result, interpreter.heap().stats.walk_steps.get() - before)
 }
 
 /// `c` is `a b` and then a cycle of `c d e`, and index `i64::MAX` lands on
@@ -604,9 +604,9 @@ fn list_set_checks_the_pair_it_writes() {
 
 /// How many objects `freeze` entered while `source` evaluated.
 fn freeze_delta(interpreter: &mut Interpreter, source: &str) -> usize {
-    let before = interpreter.heap().freeze_steps;
+    let before = interpreter.heap().stats.freeze_steps;
     eval(interpreter, source);
-    interpreter.heap().freeze_steps - before
+    interpreter.heap().stats.freeze_steps - before
 }
 
 #[test]

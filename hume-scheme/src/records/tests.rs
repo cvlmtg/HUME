@@ -418,9 +418,12 @@ fn churning() -> Interpreter {
 
 /// Runs a collection.
 fn collect(interpreter: &mut Interpreter) {
-    let before = interpreter.heap().collections;
+    let before = interpreter.heap().stats.collections;
     eval(interpreter, "(churn)");
-    assert!(interpreter.heap().collections > before, "a collection runs");
+    assert!(
+        interpreter.heap().stats.collections > before,
+        "a collection runs"
+    );
 }
 
 #[test]

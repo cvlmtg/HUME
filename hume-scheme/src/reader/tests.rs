@@ -858,7 +858,7 @@ fn every_pair_of_a_million_element_list_has_its_span() {
         value = heap.cdr(pair);
     }
     assert_eq!(index, MILLION);
-    assert_eq!(spans.records, MILLION);
+    assert_eq!(spans.stats.records, MILLION);
 }
 
 #[test]
@@ -952,7 +952,7 @@ fn label_resolution_writes_once_per_forward_reference() {
     }
     source.push(')');
     let (heap, _, reader, list) = read_value(&source);
-    assert_eq!(reader.state.label_accesses, references.len());
+    assert_eq!(reader.state.stats.label_accesses, references.len());
 
     let mut found = Vec::new();
     let mut rest = list;
@@ -1157,7 +1157,7 @@ fn a_reader_over_a_port_text_records_no_span() {
     let mut reader = Reader::over(&mut pieces, false);
     let value = reader.read(&mut heap, &mut symbols).expect("reads");
     assert!(value.is_some());
-    assert_eq!(reader.spans().records, 0);
+    assert_eq!(reader.spans().stats.records, 0);
     assert_eq!(reader.position(), source.len());
 }
 
@@ -1375,10 +1375,10 @@ fn a_scan_that_runs_out_of_text_goes_on_from_where_the_text_ended() {
         let pieces_result = reader.read(&mut heap, &mut symbols);
         assert_eq!(pieces_result.is_ok(), whole_result.is_ok(), "{:.20}", text);
         assert!(
-            reader.examined() <= 2 * whole.examined(),
+            reader.stats().examined <= 2 * whole.stats().examined,
             "{} of {} for {:.20}",
-            reader.examined(),
-            whole.examined(),
+            reader.stats().examined,
+            whole.stats().examined,
             text
         );
     }

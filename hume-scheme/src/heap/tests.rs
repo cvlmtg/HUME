@@ -462,7 +462,7 @@ fn collect_marks_a_million_pair_list() {
 
     heap.collect([]);
     assert_eq!(heap.census().pairs.live, MILLION);
-    assert_eq!(heap.mark_peak, 1);
+    assert_eq!(heap.stats.mark_peak, 1);
 }
 
 #[test]
@@ -473,7 +473,7 @@ fn collect_marks_a_million_pair_car_chain() {
 
     heap.collect([]);
     assert_eq!(heap.census().pairs.live, MILLION);
-    assert_eq!(heap.mark_peak, 1);
+    assert_eq!(heap.stats.mark_peak, 1);
 }
 
 #[test]
@@ -484,7 +484,7 @@ fn collect_marks_a_million_vector_chain() {
 
     heap.collect([]);
     assert_eq!(heap.census().vectors.live, MILLION);
-    assert_eq!(heap.mark_peak, 1);
+    assert_eq!(heap.stats.mark_peak, 1);
 }
 
 /// The longest the marking worklist gets while a collection keeps a rooted
@@ -501,7 +501,7 @@ fn record_chain_mark_peak(length: usize) -> usize {
     let census = heap.census();
     assert_eq!(census.records.live, length);
     assert_eq!(census.record_types.live, 1);
-    heap.mark_peak
+    heap.stats.mark_peak
 }
 
 /// An error object whose message is a new string of `message` and whose
@@ -631,7 +631,7 @@ fn collect_keeps_the_worklist_constant_on_a_list_of_vectors() {
     let census = heap.census();
     assert_eq!(census.pairs.live, MILLION);
     assert_eq!(census.vectors.live, MILLION);
-    assert_eq!(heap.mark_peak, 2);
+    assert_eq!(heap.stats.mark_peak, 2);
 }
 
 #[test]
@@ -913,7 +913,7 @@ fn two_closures_of_one_unit_mark_its_constants_once() {
     let _roots = closures.map(|closure| heap.root(Value::Closure(closure)));
 
     heap.collect([]);
-    assert_eq!(heap.units_marked, 2);
+    assert_eq!(heap.stats.units_marked, 2);
     assert_eq!(heap.census().closures.live, 3);
 }
 
@@ -1118,9 +1118,9 @@ fn a_string_widens_once_per_width() {
     let string = heap.alloc_string("a".repeat(n));
     let string = writable(&heap, string);
     let widened = |heap: &mut Heap, at: usize, c: char| {
-        let before = heap.widen_steps.get();
+        let before = heap.stats.widen_steps.get();
         heap.string_write(string, at, iter::once(c));
-        heap.widen_steps.get() - before
+        heap.stats.widen_steps.get() - before
     };
     assert_eq!(widened(&mut heap, 0, 'b'), 0, "ASCII into ASCII");
     assert_eq!(widened(&mut heap, 1, 'λ'), n, "ASCII to BMP");
@@ -1130,9 +1130,13 @@ fn a_string_widens_once_per_width() {
     assert_eq!(widened(&mut heap, 5, 'λ'), 0, "BMP into wide");
     assert_eq!(widened(&mut heap, 1, 'a'), 0, "ASCII into wide");
     let narrow = heap.alloc_string("a".repeat(n));
-    let before = heap.widen_steps.get();
+    let before = heap.stats.widen_steps.get();
     heap.string_write(writable(&heap, narrow), 0, iter::once('\u{1F700}'));
-    assert_eq!(heap.widen_steps.get() - before, n, "ASCII to wide at once");
+    assert_eq!(
+        heap.stats.widen_steps.get() - before,
+        n,
+        "ASCII to wide at once"
+    );
 }
 
 /// Allocates a string whose slot and text together take `bytes`.
@@ -1156,11 +1160,11 @@ fn needs_collection_follows_the_floor_then_the_live_size() {
         let _root = heap.root(Value::String(live));
         string_of_bytes(&mut heap, 100);
         heap.collect([]);
-        assert_eq!(heap.kept, LIVE);
+        assert_eq!(heap.stats.kept, LIVE);
         assert!(!heap.needs_collection());
 
         string_of_bytes(&mut heap, since);
-        assert_eq!(heap.live_bytes - heap.kept, since);
+        assert_eq!(heap.live_bytes - heap.stats.kept, since);
         assert_eq!(heap.needs_collection(), needed, "{since} bytes since");
     }
 }
@@ -1370,9 +1374,9 @@ fn freeze_enters_an_object_once() {
     let list = lists::from_slice(&mut heap, &items);
 
     heap.freeze(list);
-    assert_eq!(heap.freeze_steps, 1000);
+    assert_eq!(heap.stats.freeze_steps, 1000);
     heap.freeze(list);
-    assert_eq!(heap.freeze_steps, 1000);
+    assert_eq!(heap.stats.freeze_steps, 1000);
 }
 
 #[test]
@@ -1642,7 +1646,7 @@ fn imported_locations_are_marked_through_their_exporter() {
             })
             .collect();
         heap.collect([]);
-        let marked = heap.locations().mark_attempts.get();
+        let marked = heap.locations().stats.mark_attempts;
         assert_eq!(marked, heap.locations().live(), "{importers} importers");
         attempts.push(marked);
         drop(roots);

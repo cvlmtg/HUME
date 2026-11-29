@@ -402,10 +402,14 @@ fn bytevector_procedures_allocate_what_they_return() {
         ("(utf8->string u)", &one_string),
     ] {
         let thunk = eval(&mut interpreter, &format!("(lambda () {call})"));
-        let widen_before = interpreter.heap().widen_steps.get();
+        let widen_before = interpreter.heap().stats.widen_steps.get();
         let (_, growth) = call_growth(&mut interpreter, thunk, &[]);
         assert_eq!(&growth, expected, "{call}");
-        assert_eq!(interpreter.heap().widen_steps.get(), widen_before, "{call}");
+        assert_eq!(
+            interpreter.heap().stats.widen_steps.get(),
+            widen_before,
+            "{call}"
+        );
     }
     let text = eval(&mut interpreter, "(utf8->string u)");
     assert_eq!(string_text(&interpreter, text), "aλ𝔸");

@@ -270,9 +270,9 @@ fn equal_steps_are_linear_in_the_containers() {
         ),
     ];
     for (index, (x, y, budget)) in cases.into_iter().enumerate() {
-        let before = heap.equal_steps.get();
+        let before = heap.stats.equal_steps.get();
         assert!(equal(&heap, x, y), "case {index}");
-        let steps = heap.equal_steps.get() - before;
+        let steps = heap.stats.equal_steps.get() - before;
         assert!(steps <= budget, "case {index}: {steps} > {budget}");
     }
 }

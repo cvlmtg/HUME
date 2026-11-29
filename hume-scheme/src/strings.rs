@@ -172,11 +172,11 @@ fn from_list(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Resul
     let mut pairs = lists::pairs(arguments[0]);
     while let Some(pair) = pairs.next(heap) {
         let c = character(heap.car(pair?))?;
-        #[cfg(test)]
-        let before = text.shape();
-        text.push(c);
-        #[cfg(test)]
-        text.count_widening(before, &heap.widen_steps);
+        text.push(
+            c,
+            #[cfg(test)]
+            &heap.stats,
+        );
     }
     text.shrink();
     Ok(Value::String(heap.alloc_text(text)))

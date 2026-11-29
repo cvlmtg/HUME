@@ -224,9 +224,9 @@ fn a_read_walks_only_active_bindings() {
                (parameterize (((make-parameter n) n)) (nest (- n 1)))))",
     );
     let mut steps = |source: &str| {
-        let before = interpreter.vm.parameter_steps;
+        let before = interpreter.vm.stats.parameter_steps;
         eval(&mut interpreter, source);
-        interpreter.vm.parameter_steps - before
+        interpreter.vm.stats.parameter_steps - before
     };
     assert_eq!(steps("(p)"), 0);
     assert_eq!(steps("(deep 1000)"), 0);
@@ -245,7 +245,7 @@ fn a_parameter_and_its_converter_survive_collection() {
         "(define p (make-parameter 1 (lambda (x) (fill) (list x)))) \
          (define q (make-parameter 'q))",
     );
-    let collections = interpreter.heap.collections;
+    let collections = interpreter.heap.stats.collections;
     assert_values(
         &mut interpreter,
         &[
@@ -262,5 +262,5 @@ fn a_parameter_and_its_converter_survive_collection() {
             ("(q)", "q"),
         ],
     );
-    assert!(interpreter.heap.collections > collections + 3);
+    assert!(interpreter.heap.stats.collections > collections + 3);
 }

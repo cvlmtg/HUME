@@ -16,6 +16,7 @@ mod standard;
 #[cfg(test)]
 use std::cell::Cell;
 use std::cell::RefCell;
+use std::collections::hash_map::Entry;
 use std::rc::Rc;
 
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -90,12 +91,18 @@ pub(crate) struct Library {
     /// Roots `environment`, whose bindings the exports are: a loaded
     /// library stays loaded, and a later import hands its exports out.
     _root: Rooted,
-    /// How many exports import sets looked up or enumerated.
     #[cfg(test)]
+    pub(crate) stats: LibraryStats,
+}
+
+/// The reads import sets made of a library, which tests bound.
+#[cfg(test)]
+#[derive(Default)]
+pub(crate) struct LibraryStats {
+    /// How many exports import sets looked up or enumerated.
     pub(crate) reads: Cell<usize>,
     /// How many times a name passed through a modifier of an import set of
     /// the library.
-    #[cfg(test)]
     pub(crate) steps: Cell<usize>,
 }
 
@@ -143,9 +150,7 @@ impl Library {
             environment,
             _root: heap.root(Value::Environment(environment)),
             #[cfg(test)]
-            reads: Cell::new(0),
-            #[cfg(test)]
-            steps: Cell::new(0),
+            stats: LibraryStats::default(),
         }
     }
 
@@ -163,7 +168,7 @@ impl Library {
     /// What the library exports as `name`, if it exports it.
     pub(crate) fn export(&self, name: Symbol) -> Option<&Export> {
         #[cfg(test)]
-        self.reads.set(self.reads.get() + 1);
+        self.stats.reads.set(self.stats.reads.get() + 1);
         self.exports.get(&name)
     }
 
@@ -171,7 +176,7 @@ impl Library {
     pub(crate) fn exports(&self) -> impl Iterator<Item = (Symbol, &Export)> {
         self.exports.iter().map(|(&name, export)| {
             #[cfg(test)]
-            self.reads.set(self.reads.get() + 1);
+            self.stats.reads.set(self.stats.reads.get() + 1);
             (name, export)
         })
     }
@@ -252,8 +257,15 @@ pub(crate) struct Libraries {
     /// Supplies the source of a library that is neither loaded nor a
     /// standard library.
     pub(crate) resolver: Option<Box<LibraryResolver>>,
-    /// How many libraries entered `loaded`.
     #[cfg(test)]
+    pub(crate) stats: LibrariesStats,
+}
+
+/// The loading the libraries did, which tests bound.
+#[cfg(test)]
+#[derive(Default)]
+pub(crate) struct LibrariesStats {
+    /// How many libraries entered `loaded`.
     pub(crate) loads: usize,
 }
 
@@ -306,13 +318,7 @@ impl Libraries {
             Class::Loaded => Ok(Found::Library(&self.loaded[&name.parts])),
             Class::Standard(table) => {
                 let library = Library::standard(table, heap, symbols, standard);
-                #[cfg(test)]
-                {
-                    self.loads += 1;
-                }
-                Ok(Found::Library(
-                    self.loaded.entry(name.parts.clone()).or_insert(library),
-                ))
+                Ok(Found::Library(self.enter(name.parts.clone(), library)))
             }
             Class::Loading => Err(Error::library_imports_itself(name.datum)),
             Class::Source { source, text } => Ok(Found::Source { source, text }),
@@ -337,11 +343,20 @@ impl Libraries {
     /// Enters `library`, whose loading `loading` is, among the libraries,
     /// so every later import of its name finds it.
     pub(crate) fn register(&mut self, loading: &Loading, library: Library) {
-        self.loaded.insert(loading.name.clone(), library);
+        self.enter(loading.name.clone(), library);
+    }
+
+    /// Enters `library` among the loaded libraries as `name`, which names
+    /// none of them yet.
+    fn enter(&mut self, name: Box<[LibraryNamePart]>, library: Library) -> &Library {
         #[cfg(test)]
         {
-            self.loads += 1;
+            self.stats.loads += 1;
         }
+        let Entry::Vacant(vacant) = self.loaded.entry(name) else {
+            unreachable!("a library is loaded once");
+        };
+        vacant.insert(library)
     }
 
     /// The library `parts` names, if it is loaded, for a test that reads its

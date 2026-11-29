@@ -122,7 +122,7 @@ fn a_tail_apply_runs_in_its_callers_frame() {
     assert_eq!(written(&interpreter, value), "done");
     // The text's frame, the top-level form's, and the one frame the loop
     // runs in.
-    assert_eq!(interpreter.vm.frame_peak, 3);
+    assert_eq!(interpreter.vm.stats.frame_peak, 3);
 }
 
 #[test]

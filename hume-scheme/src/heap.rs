@@ -96,8 +96,10 @@ use crate::symbol::{Symbol, SymbolTable};
 use crate::value::{EqvKey, Value};
 use crate::vm::Continuation;
 
+mod reclaim;
 mod text;
 
+pub(crate) use reclaim::Reclaim;
 pub(crate) use text::Text;
 #[cfg(test)]
 pub(crate) use text::Units;
@@ -787,18 +789,11 @@ struct Arena<T> {
     /// The heap the arena belongs to.
     owner: Owner,
     slots: Vec<Slot<T>>,
-    /// The free slots' indices, highest first, so allocation takes the
-    /// lowest and the slots at the end stay free to be released.
-    free: Vec<u32>,
-    /// One entry per slot during a collection: whether its object is
-    /// reached.
-    marks: Vec<bool>,
+    reclaim: Reclaim,
     /// The generation a slot appended past the end starts at: above every
     /// generation a released slot held, so no handle to an object it held
     /// matches the slot's next object.
     fresh_generation: u32,
-    /// The decayed high-water mark of the slots: see [`PEAK_DECAY`].
-    peak: usize,
 }
 
 impl<T> Arena<T> {
@@ -806,10 +801,8 @@ impl<T> Arena<T> {
         Self {
             owner,
             slots: Vec::new(),
-            free: Vec::new(),
-            marks: Vec::new(),
+            reclaim: Reclaim::default(),
             fresh_generation: 0,
-            peak: 0,
         }
     }
 
@@ -854,7 +847,7 @@ impl<T> Arena<T> {
     fn mark(&mut self, slot: SlotRef) -> Option<&T> {
         let index = self.owned_index(slot);
         let live = at(&self.slots, index).live(slot.generation);
-        (!mem::replace(&mut self.marks[index], true)).then_some(&live.object)
+        self.reclaim.mark(index).then_some(&live.object)
     }
 }
 
@@ -872,12 +865,6 @@ fn at<S>(slots: &[S], index: usize) -> &S {
 /// As [`at`], to change.
 fn at_mut<S>(slots: &mut [S], index: usize) -> &mut S {
     slots.get_mut(index).unwrap_or_else(|| swept())
-}
-
-/// The high-water mark of a collection that found `reached` slots, after
-/// one whose mark was `peak`.
-pub(crate) fn decayed_peak(peak: usize, reached: usize) -> usize {
-    reached.max(peak - peak / PEAK_DECAY)
 }
 
 /// Gives back the storage of `units` beyond `needed` units, once it holds
@@ -988,7 +975,7 @@ impl<T: Object> Arena<T> {
     /// Stores `object` and adds its bytes to `live_bytes`.
     fn alloc(&mut self, live_bytes: &mut usize, object: T) -> SlotRef {
         *live_bytes += object.bytes();
-        let (index, generation) = match self.free.pop() {
+        let (index, generation) = match self.reclaim.take_free() {
             Some(index) => {
                 let slot = &mut self.slots[index as usize];
                 let Slot::Free { generation } = *slot else {
@@ -1043,33 +1030,18 @@ trait Sweep {
 
 impl<T: Object> Sweep for Arena<T> {
     fn clear_marks(&mut self) {
-        self.marks.clear();
-        self.marks.resize(self.slots.len(), false);
+        self.reclaim.clear_marks(self.slots.len());
     }
 
     fn sweep(&mut self, live_bytes: &mut usize) {
-        let count = u32::try_from(self.slots.len()).expect("an arena's slot indices fit a u32");
-        // Whether a live slot is past the one the walk is at.
-        let mut below_live = false;
-        self.free.clear();
-        for ((index, slot), &marked) in (0..count).zip(&mut self.slots).zip(&self.marks).rev() {
-            match slot {
-                Slot::Occupied(_) if marked => {
-                    below_live = true;
-                    continue;
-                }
-                Slot::Occupied(live) => {
-                    *live_bytes -= live.object.bytes();
-                    *slot = Slot::Free {
-                        generation: live.generation,
-                    };
-                }
-                Slot::Free { .. } => {}
+        self.reclaim.sweep(self.slots.iter_mut(), |slot| {
+            if let Slot::Occupied(live) = slot {
+                *live_bytes -= live.object.bytes();
+                *slot = Slot::Free {
+                    generation: live.generation,
+                };
             }
-            if below_live {
-                self.free.push(index);
-            }
-        }
+        });
     }
 
     fn slot_bytes(&self) -> usize {
@@ -1077,19 +1049,14 @@ impl<T: Object> Sweep for Arena<T> {
     }
 
     fn release(&mut self, headroom: usize) {
-        let reached = self.slots.len();
-        while let Some(&Slot::Free { generation }) = self.slots.last() {
+        let kept = self.reclaim.release(mem::size_of::<Slot<T>>(), headroom);
+        for slot in self.slots.drain(kept.slots..) {
+            let Slot::Free { generation } = slot else {
+                unreachable!("a slot after the last live one is free");
+            };
             self.fresh_generation = self.fresh_generation.max(generation.wrapping_add(1));
-            self.slots.pop();
         }
-        self.marks.truncate(self.slots.len());
-        self.peak = decayed_peak(self.peak, reached);
-        let needed = self
-            .peak
-            .max(self.slots.len() + headroom.div_ceil(mem::size_of::<Slot<T>>()));
-        give_back_spare(&mut self.slots, needed);
-        give_back_spare(&mut self.free, needed);
-        give_back_spare(&mut self.marks, needed);
+        give_back_spare(&mut self.slots, kept.room);
     }
 }
 
@@ -1151,35 +1118,34 @@ pub struct Heap {
     live_bytes: usize,
     /// The live bytes at which [`Heap::needs_collection`] turns true.
     threshold: usize,
-    /// How many collections ran.
-    #[cfg(test)]
-    pub(crate) collections: usize,
     /// Whether every safe point collects.
     #[cfg(test)]
     pub(crate) collect_always: bool,
-    /// How many pairs list walks stepped over.
     #[cfg(test)]
+    pub(crate) stats: HeapStats,
+}
+
+/// The work a heap and the walks over its objects did, which tests bound.
+#[cfg(test)]
+#[derive(Default)]
+pub(crate) struct HeapStats {
+    /// How many collections ran.
+    pub(crate) collections: usize,
+    /// How many pairs list walks stepped over.
     pub(crate) walk_steps: std::cell::Cell<usize>,
     /// How many characters widening a string converted.
-    #[cfg(test)]
     pub(crate) widen_steps: std::cell::Cell<usize>,
     /// How many pairs of values `equal?` compared.
-    #[cfg(test)]
     pub(crate) equal_steps: std::cell::Cell<usize>,
     /// How many objects [`Heap::freeze`] entered.
-    #[cfg(test)]
     pub(crate) freeze_steps: usize,
     /// The live bytes the last collection left.
-    #[cfg(test)]
     pub(crate) kept: usize,
     /// The most live bytes any collection left.
-    #[cfg(test)]
     pub(crate) kept_peak: usize,
     /// The longest the marking worklist got during the last collection.
-    #[cfg(test)]
     mark_peak: usize,
     /// How many units' constants the last collection walked.
-    #[cfg(test)]
     pub(crate) units_marked: usize,
 }
 
@@ -1206,25 +1172,9 @@ impl Default for Heap {
             live_bytes: 0,
             threshold: COLLECTION_FLOOR,
             #[cfg(test)]
-            collections: 0,
-            #[cfg(test)]
             collect_always: false,
             #[cfg(test)]
-            walk_steps: std::cell::Cell::new(0),
-            #[cfg(test)]
-            widen_steps: std::cell::Cell::new(0),
-            #[cfg(test)]
-            equal_steps: std::cell::Cell::new(0),
-            #[cfg(test)]
-            freeze_steps: 0,
-            #[cfg(test)]
-            kept: 0,
-            #[cfg(test)]
-            kept_peak: 0,
-            #[cfg(test)]
-            mark_peak: 0,
-            #[cfg(test)]
-            units_marked: 0,
+            stats: HeapStats::default(),
         }
     }
 }
@@ -1235,7 +1185,7 @@ impl Heap {
     /// Fails when a new slot's index would not fit a `u32` or the storage
     /// cannot be had. Changes no slot and no byte count.
     pub(crate) fn try_reserve_pairs(&mut self, count: usize) -> Result<(), OutOfMemory> {
-        let added = count.saturating_sub(self.pairs.free.len());
+        let added = count.saturating_sub(self.pairs.reclaim.free_slots());
         if let Some(last_added) = added.checked_sub(1) {
             let last_index = self
                 .pairs
@@ -1353,7 +1303,7 @@ impl Heap {
             if entered {
                 #[cfg(test)]
                 {
-                    self.freeze_steps += 1;
+                    self.stats.freeze_steps += 1;
                 }
             }
         }
@@ -1443,11 +1393,12 @@ impl Heap {
         with: impl ExactSizeIterator<Item = char> + Clone,
     ) {
         self.strings.change(string.0, &mut self.live_bytes, |text| {
-            #[cfg(test)]
-            let before = text.shape();
-            text.write(at, with);
-            #[cfg(test)]
-            text.count_widening(before, &self.widen_steps);
+            text.write(
+                at,
+                with,
+                #[cfg(test)]
+                &self.stats,
+            );
         });
     }
 
@@ -1467,13 +1418,12 @@ impl Heap {
             from.0,
             &mut self.live_bytes,
             |target, source| match source {
-                Some(source) => {
+                Some(source) => target.write(
+                    at,
+                    source.view().slice(range).chars(),
                     #[cfg(test)]
-                    let before = target.shape();
-                    target.write(at, source.view().slice(range).chars());
-                    #[cfg(test)]
-                    target.count_widening(before, &self.widen_steps);
-                }
+                    &self.stats,
+                ),
                 None => target.copy_within(range, at),
             },
         );
@@ -1483,11 +1433,11 @@ impl Heap {
     /// program holds yet, widening it first when `c` is wider.
     pub(crate) fn init_string_push(&mut self, string: StringHandle, c: char) {
         self.strings.change(string.0, &mut self.live_bytes, |text| {
-            #[cfg(test)]
-            let before = text.shape();
-            text.push(c);
-            #[cfg(test)]
-            text.count_widening(before, &self.widen_steps);
+            text.push(
+                c,
+                #[cfg(test)]
+                &self.stats,
+            );
         });
     }
 
@@ -1883,23 +1833,49 @@ impl Heap {
         &mut self.locations
     }
 
-    /// Every arena, for what a collection does alike to each.
+    /// Every arena, for what a collection does alike to each. The pattern
+    /// names every field, so a new field does not compile until it is
+    /// listed here as an arena or bound to `_`.
     fn arenas(&mut self) -> [&mut dyn Sweep; 14] {
+        let Self {
+            pairs,
+            vectors,
+            strings,
+            bytevectors,
+            natives,
+            closures,
+            records,
+            record_types,
+            error_objects,
+            promises,
+            promise_states,
+            environments,
+            ports,
+            boxes,
+            locations: _,
+            roots: _,
+            live_bytes: _,
+            threshold: _,
+            #[cfg(test)]
+                collect_always: _,
+            #[cfg(test)]
+                stats: _,
+        } = self;
         [
-            &mut self.pairs,
-            &mut self.vectors,
-            &mut self.strings,
-            &mut self.bytevectors,
-            &mut self.natives,
-            &mut self.closures,
-            &mut self.records,
-            &mut self.record_types,
-            &mut self.error_objects,
-            &mut self.promises,
-            &mut self.promise_states,
-            &mut self.environments,
-            &mut self.ports,
-            &mut self.boxes,
+            pairs,
+            vectors,
+            strings,
+            bytevectors,
+            natives,
+            closures,
+            records,
+            record_types,
+            error_objects,
+            promises,
+            promise_states,
+            environments,
+            ports,
+            boxes,
         ]
     }
 
@@ -1922,14 +1898,12 @@ impl Heap {
 
         #[cfg(test)]
         {
-            self.mark_peak = pending.len();
+            self.stats.mark_peak = pending.len();
         }
         for arena in self.arenas() {
             arena.clear_marks();
         }
         self.locations.clear_marks();
-        #[cfg(test)]
-        self.locations.mark_attempts.set(0);
         while let Some(object) = pending.pop() {
             match object {
                 HeapRef::Pair(slot) => {
@@ -2040,7 +2014,7 @@ impl Heap {
             }
             #[cfg(test)]
             {
-                self.mark_peak = self.mark_peak.max(pending.len());
+                self.stats.mark_peak = self.stats.mark_peak.max(pending.len());
             }
         }
 
@@ -2062,10 +2036,10 @@ impl Heap {
         self.locations.release(headroom);
         #[cfg(test)]
         {
-            self.units_marked = seen.len();
-            self.collections += 1;
-            self.kept = self.live_bytes;
-            self.kept_peak = self.kept_peak.max(self.live_bytes);
+            self.stats.units_marked = seen.len();
+            self.stats.collections += 1;
+            self.stats.kept = self.live_bytes;
+            self.stats.kept_peak = self.stats.kept_peak.max(self.live_bytes);
         }
     }
 }
@@ -2192,7 +2166,7 @@ fn count<T>(arena: &Arena<T>) -> Count {
         .iter()
         .map(|slot| matches!(slot, Slot::Free { .. }))
         .collect();
-    assert_free_list(&arena.free, free.iter().copied());
+    assert_free_list(arena.reclaim.free_list(), free.iter().copied());
     Count {
         live: free.iter().filter(|&&free| !free).count(),
         slots: free.len(),

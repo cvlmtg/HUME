@@ -367,7 +367,7 @@ fn a_driver_in_the_last_frames_runs_its_afters() {
             let source = wound_at_depth(escape_around, depth, at_bottom);
             assert_values(&mut interpreter, &[(&source, "v"), ("afters", "1")]);
             assert_eq!(
-                interpreter.vm.frame_peak,
+                interpreter.vm.stats.frame_peak,
                 active + escape_frames + 1,
                 "{active} frames, {at_bottom}"
             );
@@ -390,7 +390,11 @@ fn a_driver_in_the_last_frames_runs_its_afters() {
         let source = wound_at_depth("{}", active - 3, "(raise 'x)");
         assert_raises(&mut interpreter, &source, "uncaught exception", &["x"]);
         assert_values(&mut interpreter, &[("afters", "1")]);
-        assert_eq!(interpreter.vm.frame_peak, active + 2, "{active} frames");
+        assert_eq!(
+            interpreter.vm.stats.frame_peak,
+            active + 2,
+            "{active} frames"
+        );
     }
 }
 
@@ -408,13 +412,13 @@ fn liveness_reads_the_same_frames_at_any_depth() {
         "(call/cc (lambda (k) (guard (e (#t (k 'out))) (deep-raise {}))))",
     ] {
         let mut steps = |depth: usize| {
-            let before = interpreter.vm.liveness_steps;
+            let before = interpreter.vm.stats.liveness_steps;
             let value = eval(
                 &mut interpreter,
                 &escape.replacen("{}", &depth.to_string(), 1),
             );
             assert_eq!(written(&interpreter, value), "out", "{escape}");
-            interpreter.vm.liveness_steps - before
+            interpreter.vm.stats.liveness_steps - before
         };
         let shallow = steps(10);
         assert!(shallow > 0, "{escape}");
@@ -442,7 +446,7 @@ fn a_loop_through_call_cc_keeps_the_frame_count() {
 fn a_wind_and_an_escape_procedure_survive_collection() {
     let mut interpreter = filling_interpreter();
     eval(&mut interpreter, "(define log #f) (define saved #f)");
-    let collections = interpreter.heap.collections;
+    let collections = interpreter.heap.stats.collections;
     assert_values(
         &mut interpreter,
         &[
@@ -458,13 +462,13 @@ fn a_wind_and_an_escape_procedure_survive_collection() {
             ),
         ],
     );
-    assert!(interpreter.heap.collections > collections + 1);
+    assert!(interpreter.heap.stats.collections > collections + 1);
 }
 
 #[test]
 fn values_a_frame_keeps_between_rounds_survive_collection() {
     let mut interpreter = filling_interpreter();
-    let collections = interpreter.heap.collections;
+    let collections = interpreter.heap.stats.collections;
     assert_values(
         &mut interpreter,
         &[
@@ -480,7 +484,7 @@ fn values_a_frame_keeps_between_rounds_survive_collection() {
             ),
         ],
     );
-    assert!(interpreter.heap.collections > collections + 1);
+    assert!(interpreter.heap.stats.collections > collections + 1);
 }
 
 /// `depth` nested `dynamic-wind`s around `body`, the one at level `n`

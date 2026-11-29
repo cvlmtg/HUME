@@ -308,7 +308,7 @@ fn an_error_object_and_a_handler_survive_collection() {
         fill_to_the_floor(heap);
         Ok(Value::Unspecified)
     });
-    let collections = interpreter.heap.collections;
+    let collections = interpreter.heap.stats.collections;
     assert_values(
         &mut interpreter,
         &[(
@@ -318,7 +318,7 @@ fn an_error_object_and_a_handler_survive_collection() {
             "41",
         )],
     );
-    assert!(interpreter.heap.collections > collections);
+    assert!(interpreter.heap.stats.collections > collections);
 
     eval(&mut interpreter, "(define parts #f)");
     eval_error(
@@ -335,7 +335,7 @@ fn an_error_object_and_a_handler_survive_collection() {
     );
 
     caught(&mut interpreter, "(vector-ref (vector 1 2) 5)");
-    let collections = interpreter.heap.collections;
+    let collections = interpreter.heap.stats.collections;
     assert_values(
         &mut interpreter,
         &[(
@@ -343,7 +343,7 @@ fn an_error_object_and_a_handler_survive_collection() {
             "(\"index out of range\" (5 #(1 2)))",
         )],
     );
-    assert!(interpreter.heap.collections > collections);
+    assert!(interpreter.heap.stats.collections > collections);
 }
 
 #[test]
@@ -713,7 +713,7 @@ fn entering_costs_the_same_at_any_depth() {
 fn a_guard_body_and_its_object_survive_collection() {
     let mut interpreter = filling_interpreter();
     eval(&mut interpreter, "(define (after) (fill)) (define (b) #f)");
-    let collections = interpreter.heap.collections;
+    let collections = interpreter.heap.stats.collections;
     assert_values(
         &mut interpreter,
         &[
@@ -729,7 +729,7 @@ fn a_guard_body_and_its_object_survive_collection() {
             ),
         ],
     );
-    assert!(interpreter.heap.collections > collections + 2);
+    assert!(interpreter.heap.stats.collections > collections + 2);
 }
 
 #[test]

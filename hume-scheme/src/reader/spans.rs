@@ -19,11 +19,17 @@ pub struct SpanTable {
     spans: FxHashMap<HeapRef, Range<usize>>,
     /// Whether [`SpanTable::record`] keeps what it is given.
     unrecorded: bool,
-    /// How many times [`SpanTable::record`] ran.
     #[cfg(test)]
+    pub(crate) stats: SpanTableStats,
+}
+
+/// The work a span table did, which tests bound.
+#[cfg(test)]
+#[derive(Default)]
+pub(crate) struct SpanTableStats {
+    /// How many times [`SpanTable::record`] ran.
     pub(super) records: usize,
     /// How many times [`SpanTable::get`] ran.
-    #[cfg(test)]
     pub(crate) lookups: Cell<usize>,
 }
 
@@ -40,7 +46,7 @@ impl SpanTable {
     /// immediate and for an object the reader did not allocate.
     pub fn get(&self, value: Value) -> Option<Range<usize>> {
         #[cfg(test)]
-        self.lookups.set(self.lookups.get() + 1);
+        self.stats.lookups.set(self.stats.lookups.get() + 1);
         self.spans.get(&HeapRef::of(value)?).cloned()
     }
 
@@ -74,7 +80,7 @@ impl SpanTable {
         self.spans.insert(object.into(), span);
         #[cfg(test)]
         {
-            self.records += 1;
+            self.stats.records += 1;
         }
     }
 }

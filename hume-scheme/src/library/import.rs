@@ -63,10 +63,6 @@ pub(crate) fn import_declaration(
 pub(crate) struct ImportSet {
     pub(crate) library: LibraryName,
     modifiers: Vec<Modified>,
-    /// How many modifiers translating names outward passed, which
-    /// [`ImportSet::yielded`] adds to the library's steps.
-    #[cfg(test)]
-    steps: std::cell::Cell<usize>,
 }
 
 /// One modifier of an import set, with the import set it modifies.
@@ -144,12 +140,7 @@ impl ImportSet {
         }
         let library = LibraryName::parse(heap, symbols, set).ok_or_else(malformed)?;
         modifiers.reverse();
-        Ok(Self {
-            library,
-            modifiers,
-            #[cfg(test)]
-            steps: std::cell::Cell::new(0),
-        })
+        Ok(Self { library, modifiers })
     }
 
     /// Each name the set yields from `library`, the library it names, with
@@ -169,8 +160,9 @@ impl ImportSet {
         library: &Library,
         symbols: &mut SymbolTable,
     ) -> Result<Vec<(Symbol, Export)>, Error> {
+        let reads = Reads { set: self, library };
         for (depth, modified) in self.modifiers.iter().enumerate() {
-            let found = |&name: &Symbol| match self.lookup(library, symbols, name, depth) {
+            let found = |&name: &Symbol| match reads.lookup(symbols, name, depth) {
                 Some(_) => Ok(()),
                 None => Err(Error::identifier_not_in_import_set(name, modified.inner)),
             };
@@ -188,11 +180,11 @@ impl ImportSet {
                 continue;
             };
             for &name in inward.keys().filter(|name| !outward.contains_key(name)) {
-                let Some(export) = self.lookup(library, symbols, name, depth) else {
+                let Some(export) = reads.lookup(symbols, name, depth) else {
                     continue;
                 };
                 let export = export.clone();
-                if let Some(name) = self.outward(symbols, name, depth + 1, Pair::Displaced) {
+                if let Some(name) = reads.outward(symbols, name, depth + 1, Pair::Displaced) {
                     yielded.push((name, export));
                 }
             }
@@ -209,41 +201,52 @@ impl ImportSet {
         match outermost_only {
             Some((depth, names)) => {
                 for &name in names {
-                    let export = self
-                        .lookup(library, symbols, name, depth)
+                    let export = reads
+                        .lookup(symbols, name, depth)
                         .expect("an only's identifiers are names of its set")
                         .clone();
-                    if let Some(name) = self.outward(symbols, name, depth + 1, Pair::Enumerated) {
+                    if let Some(name) = reads.outward(symbols, name, depth + 1, Pair::Enumerated) {
                         yielded.push((name, export));
                     }
                 }
             }
             None => {
                 for (name, export) in library.exports() {
-                    if let Some(name) = self.outward(symbols, name, 0, Pair::Enumerated) {
+                    if let Some(name) = reads.outward(symbols, name, 0, Pair::Enumerated) {
                         yielded.push((name, export.clone()));
                     }
                 }
             }
         }
-        #[cfg(test)]
-        library.steps.set(library.steps.get() + self.steps.take());
         Ok(yielded)
     }
+}
 
-    /// What `library` exports under the name that is `name` in the set
-    /// the modifier at `depth` modifies, if any.
-    fn lookup<'l>(
-        &self,
-        library: &'l Library,
-        symbols: &SymbolTable,
-        mut name: Symbol,
-        depth: usize,
-    ) -> Option<&'l Export> {
-        for modified in self.modifiers[..depth].iter().rev() {
+/// An import set's reads of the library it names.
+#[derive(Clone, Copy)]
+struct Reads<'a> {
+    set: &'a ImportSet,
+    library: &'a Library,
+}
+
+impl<'a> Reads<'a> {
+    /// The modifiers of `modified` in order, each counted as a step of the
+    /// library as a name passes it.
+    fn passes(self, modified: &'a [Modified]) -> impl DoubleEndedIterator<Item = &'a Modifier> {
+        #[cfg(test)]
+        let steps = &self.library.stats.steps;
+        modified.iter().map(move |modified| {
             #[cfg(test)]
-            library.steps.set(library.steps.get() + 1);
-            name = match &modified.modifier {
+            steps.set(steps.get() + 1);
+            &modified.modifier
+        })
+    }
+
+    /// What the library exports under the name that is `name` in the set
+    /// the modifier at `depth` modifies, if any.
+    fn lookup(self, symbols: &SymbolTable, mut name: Symbol, depth: usize) -> Option<&'a Export> {
+        for modifier in self.passes(&self.set.modifiers[..depth]).rev() {
+            name = match modifier {
                 Modifier::Only(names) => names.contains(&name).then_some(name)?,
                 Modifier::Except(names) => (!names.contains(&name)).then_some(name)?,
                 Modifier::Prefix(prefix) => {
@@ -256,23 +259,21 @@ impl ImportSet {
                 },
             };
         }
-        library.export(name)
+        self.library.export(name)
     }
 
     /// What `name`, a name of the set the modifier at `depth` modifies, is
     /// named in the whole set, `None` when a modifier from there on drops
     /// it or, for `pair` [`Pair::Enumerated`], displaces it.
     fn outward(
-        &self,
+        self,
         symbols: &mut SymbolTable,
         mut name: Symbol,
         depth: usize,
         pair: Pair,
     ) -> Option<Symbol> {
-        for modified in &self.modifiers[depth..] {
-            #[cfg(test)]
-            self.steps.set(self.steps.get() + 1);
-            name = match &modified.modifier {
+        for modifier in self.passes(&self.set.modifiers[depth..]) {
+            name = match modifier {
                 Modifier::Only(names) => names.contains(&name).then_some(name)?,
                 Modifier::Except(names) => (!names.contains(&name)).then_some(name)?,
                 Modifier::Prefix(prefix) => {

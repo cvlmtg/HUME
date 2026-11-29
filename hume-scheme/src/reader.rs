@@ -88,8 +88,6 @@ pub(crate) use number::{INF_NAME, NAN_NAME, read as read_number};
 pub use spans::SpanTable;
 
 use std::borrow::Cow;
-#[cfg(test)]
-use std::cell::Cell;
 use std::collections::hash_map;
 use std::fmt;
 use std::mem;
@@ -310,12 +308,18 @@ struct State {
     spans: SpanTable,
     /// The error that stopped the reader.
     error: Option<ReadError>,
+    #[cfg(test)]
+    stats: ReaderStats,
+}
+
+/// The work a reader did, which tests bound.
+#[cfg(test)]
+#[derive(Default)]
+pub(crate) struct ReaderStats {
     /// How many heap locations resolving labels has read or written.
-    #[cfg(test)]
-    label_accesses: usize,
+    pub(crate) label_accesses: usize,
     /// How many bytes the scans have passed, a byte once per scan.
-    #[cfg(test)]
-    examined: Cell<usize>,
+    pub(crate) examined: usize,
 }
 
 /// A construct whose datum is not complete yet. Each `start` is the offset
@@ -670,19 +674,10 @@ impl<'src> Reader<'src> {
         self.state.fold_case
     }
 
-    /// The bytes the scans of this reader have passed, a byte once per scan
-    /// that passes it.
+    /// What this reader did.
     #[cfg(test)]
-    pub(crate) fn examined(&self) -> usize {
-        self.state.examined.get()
-    }
-
-    /// Counts `bytes` as passed by a scan. A no-op outside tests.
-    fn examine(&self, bytes: usize) {
-        #[cfg(test)]
-        self.state.examined.set(self.state.examined.get() + bytes);
-        #[cfg(not(test))]
-        let _ = bytes;
+    pub(crate) fn stats(&self) -> &ReaderStats {
+        &self.state.stats
     }
 
     /// The text that has arrived.
@@ -725,7 +720,10 @@ impl<'src> Reader<'src> {
     /// passes.
     fn find(&mut self, from: usize, stop: impl Fn(u8) -> bool) -> usize {
         let end = self.input.find(from, stop);
-        self.examine(end - from);
+        #[cfg(test)]
+        {
+            self.state.stats.examined += end - from;
+        }
         end
     }
 
@@ -1010,7 +1008,7 @@ impl<'src> Reader<'src> {
             }
             #[cfg(test)]
             {
-                self.state.label_accesses += 1;
+                self.state.stats.label_accesses += 1;
             }
         }
     }
@@ -1040,10 +1038,8 @@ impl<'src> Reader<'src> {
                         self.find(self.state.position, |byte| !is_whitespace(byte));
                 }
                 b';' => {
-                    self.examine(1);
-                    self.state.position = self.find(self.state.position + 1, |byte| {
-                        matches!(byte, b'\n' | b'\r')
-                    });
+                    self.state.position =
+                        self.find(self.state.position, |byte| matches!(byte, b'\n' | b'\r'));
                 }
                 b'#' => match self.byte(self.state.position + 1) {
                     Some(b'|') => self.skip_block_comment()?,
@@ -1191,7 +1187,6 @@ impl<'src> Reader<'src> {
                 self.state.position = special;
                 return Err(ReadErrorKind::Unterminated(construct).at(open));
             };
-            self.examine(1);
             if let Some(text) = &mut decoded {
                 text.push_str(&self.input.text()[at..special]);
             }
@@ -1411,7 +1406,6 @@ impl<'src> Reader<'src> {
             .chars()
             .next()
             .map_or(0, char::len_utf8);
-        self.examine(first);
         let end = self.find(start + first, is_delimiter);
         self.state.position = end;
         start..end

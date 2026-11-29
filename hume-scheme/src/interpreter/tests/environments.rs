@@ -100,13 +100,13 @@ fn a_definition_of_an_imported_variable_binds_before_its_expression_runs() {
 fn a_call_of_a_builtin_through_a_variable_of_the_repl_is_a_native_call() {
     let mut interpreter = Interpreter::new();
     eval(&mut interpreter, "(define add +)");
-    let before = interpreter.vm.native_calls;
+    let before = interpreter.vm.stats.native_calls;
     let value = eval(
         &mut interpreter,
         "(do ((i 0 (+ i 1))) ((= i 1000) i) (add i 1))",
     );
     assert_eq!(as_fixnum(value), 1000);
-    assert_eq!(interpreter.vm.native_calls - before, 1000);
+    assert_eq!(interpreter.vm.stats.native_calls - before, 1000);
 }
 
 #[test]
@@ -233,7 +233,10 @@ pub(super) fn environment_of(interpreter: &mut Interpreter, source: &str) -> Env
 fn peaks(source: &str) -> (usize, usize) {
     let mut interpreter = Interpreter::new();
     eval(&mut interpreter, source);
-    (interpreter.vm.frame_peak, interpreter.vm.run_peak)
+    (
+        interpreter.vm.stats.frame_peak,
+        interpreter.vm.stats.run_peak,
+    )
 }
 
 #[test]
@@ -483,9 +486,9 @@ fn eval_compiles_only_its_datum() {
     let interaction = interpreter.top.interaction();
     let state = |interpreter: &Interpreter| {
         (
-            interpreter.top.libraries.loads,
-            interpreter.heap.environment(sealed).insertions,
-            interpreter.heap.environment(interaction).insertions,
+            interpreter.top.libraries.stats.loads,
+            interpreter.heap.environment(sealed).stats.insertions,
+            interpreter.heap.environment(interaction).stats.insertions,
             interpreter.heap.locations().live(),
         )
     };
@@ -528,7 +531,7 @@ fn environment_inserts_only_what_it_yields() {
     names.sort_unstable();
     let exported = names.len();
     assert_eq!(exported, 238);
-    assert_eq!(interpreter.heap.environment(all).insertions, exported);
+    assert_eq!(interpreter.heap.environment(all).stats.insertions, exported);
     let listed: Vec<String> = names[..150]
         .iter()
         .map(|name| format!("s:{name}"))
@@ -540,13 +543,16 @@ fn environment_inserts_only_what_it_yields() {
 
     let steps = |interpreter: &Interpreter| {
         let library = interpreter.top.libraries.loaded(&base).expect("loaded");
-        (library.steps.get(), interpreter.top.libraries.loads)
+        (
+            library.stats.steps.get(),
+            interpreter.top.libraries.stats.loads,
+        )
     };
     let (steps_before, loads_before) = steps(&interpreter);
     let modified = environment_of(&mut interpreter, &except);
     let (steps_after, loads_after) = steps(&interpreter);
     let yielded = exported - listed.len();
-    let insertions = interpreter.heap.environment(modified).insertions;
+    let insertions = interpreter.heap.environment(modified).stats.insertions;
     assert_eq!(insertions, yielded);
     // A listed identifier passes the modifiers once to be found and once
     // more where the enumeration meets it.
@@ -558,7 +564,10 @@ fn environment_inserts_only_what_it_yields() {
     assert_eq!(loads_after, loads_before);
 
     let again = environment_of(&mut interpreter, "(environment '(scheme base))");
-    assert_eq!(interpreter.heap.environment(again).insertions, exported);
+    assert_eq!(
+        interpreter.heap.environment(again).stats.insertions,
+        exported
+    );
     assert_eq!(steps(&interpreter).1, loads_before);
     assert!(resolved.borrow().is_empty(), "{:?}", resolved.borrow());
 }
@@ -709,7 +718,10 @@ fn load_runs_as_frames_of_the_running_vm() {
         let mut interpreter = Interpreter::new();
         serve_loads(&mut interpreter, files);
         eval(&mut interpreter, source);
-        (interpreter.vm.frame_peak, interpreter.vm.run_peak)
+        (
+            interpreter.vm.stats.frame_peak,
+            interpreter.vm.stats.run_peak,
+        )
     };
     let one = [("one.scm", "1")];
     let load_at_bottom = |depth: usize| {

@@ -656,14 +656,18 @@ fn an_only_does_not_walk_the_library() {
         .collect();
     assert_eq!(names, ["car"]);
     let listed = 1;
-    assert!(library.reads.get() <= 2 * listed, "{}", library.reads.get());
+    assert!(
+        library.stats.reads.get() <= 2 * listed,
+        "{}",
+        library.stats.reads.get()
+    );
 
     let (_, datum) = read_sole("(scheme base)", &mut heap, &mut symbols);
     let set = ImportSet::parse(&heap, &symbols, datum).expect("an import set");
-    let before = library.reads.get();
+    let before = library.stats.reads.get();
     let yielded = set.yielded(library, &mut symbols).expect("a library name");
     assert_eq!(yielded.len(), library.exports.len());
-    assert_eq!(library.reads.get() - before, library.exports.len());
+    assert_eq!(library.stats.reads.get() - before, library.exports.len());
 }
 
 #[test]

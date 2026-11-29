@@ -65,7 +65,7 @@ impl Walk {
             return Step::End(self.rest);
         };
         #[cfg(test)]
-        heap.walk_steps.set(heap.walk_steps.get() + 1);
+        heap.stats.walk_steps.set(heap.stats.walk_steps.get() + 1);
         self.rest = heap.cdr(pair);
         match &mut self.trail {
             Trail::Start => {

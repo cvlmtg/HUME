@@ -191,11 +191,16 @@ pub(crate) struct Environment {
     hidden: FxHashMap<Identifier, Binding>,
     /// The environments its imported bindings come from, each once.
     exporters: Vec<EnvironmentHandle>,
-    /// How many entries were put in the map.
     #[cfg(test)]
+    pub(crate) stats: EnvironmentStats,
+}
+
+/// The work an environment's maps did, which tests bound.
+#[cfg(test)]
+pub(crate) struct EnvironmentStats {
+    /// How many entries were put in the map.
     pub(crate) insertions: usize,
     /// How many times the maps were searched for a name or an identifier.
-    #[cfg(test)]
     pub(crate) probes: std::cell::Cell<usize>,
 }
 
@@ -234,9 +239,10 @@ impl Environment {
         Self {
             kind,
             #[cfg(test)]
-            insertions: entries.len(),
-            #[cfg(test)]
-            probes: std::cell::Cell::new(0),
+            stats: EnvironmentStats {
+                insertions: entries.len(),
+                probes: std::cell::Cell::new(0),
+            },
             entries,
             hidden: FxHashMap::default(),
             exporters,
@@ -246,7 +252,7 @@ impl Environment {
     /// Counts a search of a map, for a test.
     fn probe(&self) {
         #[cfg(test)]
-        self.probes.set(self.probes.get() + 1);
+        self.stats.probes.set(self.stats.probes.get() + 1);
     }
 
     /// Whether this is the interaction environment, which takes import
@@ -293,7 +299,7 @@ impl Environment {
     fn insert(&mut self, name: Symbol, entry: Entry) -> Option<Entry> {
         #[cfg(test)]
         {
-            self.insertions += 1;
+            self.stats.insertions += 1;
         }
         self.entries.insert(name, entry)
     }

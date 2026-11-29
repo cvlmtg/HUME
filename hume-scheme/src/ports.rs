@@ -311,9 +311,16 @@ pub(crate) struct Port {
     /// Whether `read` folds the case of identifiers, which `#!fold-case`
     /// and `#!no-fold-case` set for the reads that follow.
     fold_case: bool,
-    /// How many bytes the input operations have passed over.
     #[cfg(test)]
-    examined: usize,
+    stats: PortStats,
+}
+
+/// The input a port's operations went through, which tests bound.
+#[cfg(test)]
+#[derive(Default)]
+pub(crate) struct PortStats {
+    /// How many bytes the input operations have passed over.
+    pub(crate) examined: usize,
 }
 
 impl Port {
@@ -326,7 +333,7 @@ impl Port {
             position: 0,
             fold_case: false,
             #[cfg(test)]
-            examined: 0,
+            stats: PortStats::default(),
         }
     }
 
@@ -379,10 +386,10 @@ impl Port {
         )
     }
 
-    /// The bytes the port's input operations have passed over.
+    /// What the port's operations did.
     #[cfg(test)]
-    pub(crate) fn examined(&self) -> usize {
-        self.examined
+    pub(crate) fn stats(&self) -> &PortStats {
+        &self.stats
     }
 
     /// [`BUFFER_SIZE`], for the tests of other modules.
@@ -508,7 +515,7 @@ impl Port {
         self.position += bytes;
         #[cfg(test)]
         {
-            self.examined += bytes;
+            self.stats.examined += bytes;
         }
     }
 
@@ -996,13 +1003,13 @@ fn read(heap: &mut Heap, symbols: &mut SymbolTable, arguments: &[Value]) -> Resu
     let result = reader.read(heap, symbols);
     let (stop, folds_case) = (reader.position(), reader.folds_case());
     #[cfg(test)]
-    let examined = reader.examined();
+    let examined = reader.stats().examined;
     let failure = source.failure;
     port.position += stop;
     port.fold_case = folds_case;
     #[cfg(test)]
     {
-        port.examined += examined;
+        port.stats.examined += examined;
     }
     heap.port_mut(handle, |slot| *slot = port);
     if let Some(fault) = failure {

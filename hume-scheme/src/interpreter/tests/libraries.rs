@@ -693,7 +693,7 @@ fn a_program_leaves_nothing_behind() {
 #[test]
 fn a_program_macro_survives_a_collection() {
     let mut interpreter = Interpreter::new();
-    let collections = interpreter.heap.collections;
+    let collections = interpreter.heap.stats.collections;
     let value = run(
         &mut interpreter,
         "(import (scheme base)) \
@@ -703,7 +703,7 @@ fn a_program_macro_survives_a_collection() {
          (spin 500) \
          (twice v)",
     );
-    assert!(interpreter.heap.collections > collections);
+    assert!(interpreter.heap.stats.collections > collections);
     assert_eq!(written(&interpreter, value), "(5 5)");
 }
 
@@ -1411,7 +1411,10 @@ fn loading_runs_as_frames_of_the_running_vm() {
             &mut interpreter,
             &recursion_at_depth(0, depth, "(begin (environment '(L)) 0)"),
         );
-        (interpreter.vm.frame_peak, interpreter.vm.run_peak)
+        (
+            interpreter.vm.stats.frame_peak,
+            interpreter.vm.stats.run_peak,
+        )
     };
     let (shallow, deep) = (peaks(10), peaks(30));
     assert_eq!(deep.0 - shallow.0, 20);
@@ -1509,7 +1512,7 @@ fn cond_expand_asks_for_libraries() {
     ];
     assert_values(&mut interpreter, &requirements);
     assert_eq!(*calls.borrow(), ["(L)", "(no such)"]);
-    assert_eq!(interpreter.top.libraries.loads, 0);
+    assert_eq!(interpreter.top.libraries.stats.loads, 0);
 
     eval(&mut interpreter, "(import (L))");
     assert_eq!(*calls.borrow(), ["(L)", "(no such)"]);
@@ -1754,7 +1757,7 @@ fn inline_loop() -> String {
 fn only_a_call_through_a_standard_location_runs_inline() {
     let mut interpreter = Interpreter::new();
     let looped = inline_loop();
-    let calls = |interpreter: &Interpreter| interpreter.vm.native_calls;
+    let calls = |interpreter: &Interpreter| interpreter.vm.stats.native_calls;
 
     let before = calls(&interpreter);
     let value = run(
@@ -1810,10 +1813,10 @@ fn global_references_cost_nothing_at_run_time_in_programs_and_libraries() {
         ],
     );
     let resolved = |interpreter: &mut Interpreter, source: &str| {
-        let before = interpreter.top.resolutions;
+        let before = interpreter.top.stats.resolutions;
         let value = run(interpreter, source);
         assert_eq!(written(interpreter, value), "done");
-        interpreter.top.resolutions - before
+        interpreter.top.stats.resolutions - before
     };
     let program = |n: usize| format!("(import (scheme base)) {} result", countdown(n));
     assert_eq!(
@@ -1839,11 +1842,12 @@ fn compile_cost(
     let probes = |interpreter: &Interpreter| -> usize {
         touched
             .iter()
-            .map(|&handle| interpreter.heap.environment(handle).probes.get())
+            .map(|&handle| interpreter.heap.environment(handle).stats.probes.get())
             .sum()
     };
-    let (probes_before, resolutions_before) = (probes(interpreter), interpreter.top.resolutions);
-    let insertions_before = interpreter.heap.environment(environment).insertions;
+    let (probes_before, resolutions_before) =
+        (probes(interpreter), interpreter.top.stats.resolutions);
+    let insertions_before = interpreter.heap.environment(environment).stats.insertions;
     let compilation = compile_source_in(
         source,
         &mut interpreter.heap,
@@ -1854,8 +1858,8 @@ fn compile_cost(
     assert!(compilation.result.is_ok(), "{source}");
     (
         probes(interpreter) - probes_before,
-        interpreter.top.resolutions - resolutions_before,
-        interpreter.heap.environment(environment).insertions - insertions_before,
+        interpreter.top.stats.resolutions - resolutions_before,
+        interpreter.heap.environment(environment).stats.insertions - insertions_before,
     )
 }
 

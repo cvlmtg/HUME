@@ -262,7 +262,7 @@ pub(crate) fn compile(
     let codes: Vec<Code> = ast.lambdas().map(|(id, _)| emitter.code(id)).collect();
     #[cfg(test)]
     {
-        top.analysis_steps += ast.steps.get();
+        top.stats.analysis_steps += ast.steps.get();
     }
     #[cfg(test)]
     verify::verify(&codes, emitter.constants.len(), &emitter.directs)

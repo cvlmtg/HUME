@@ -268,44 +268,40 @@ pub(crate) struct Vm {
     /// How many continuation frames made an escape procedure, in every
     /// run: the number of the next one.
     continuations: u64,
-    /// The most frames that were ever active at once.
     #[cfg(test)]
+    pub(crate) stats: VmStats,
+}
+
+/// The work a VM did, which tests bound.
+#[cfg(test)]
+#[derive(Default)]
+pub(crate) struct VmStats {
+    /// The most frames that were ever active at once.
     pub(crate) frame_peak: usize,
     /// How many frames started, in place or above the running frame.
-    #[cfg(test)]
     pub(crate) frames_started: usize,
     /// How many runs are active.
-    #[cfg(test)]
     runs: usize,
     /// The most runs that were ever active at once.
-    #[cfg(test)]
     pub(crate) run_peak: usize,
     /// How many native calls ran.
-    #[cfg(test)]
     pub(crate) native_calls: usize,
     /// How many of those ran a [`Direct::Registered`] closure.
-    #[cfg(test)]
     pub(crate) registered_calls: usize,
     /// How many direct calls ran.
-    #[cfg(test)]
     pub(crate) direct_calls: usize,
     /// How many instructions closure frames dispatched.
-    #[cfg(test)]
     pub(crate) dispatched: usize,
     /// How many times the dispatch loop of closure frames gave control
     /// back, counted where it starts: each start ends once.
-    #[cfg(test)]
     pub(crate) loop_exits: usize,
     /// How many times a continuation was inspected to deliver other than
     /// one value to it.
-    #[cfg(test)]
     pub(crate) deliveries: usize,
     /// How many frames were read to tell whether an escape procedure is
     /// live.
-    #[cfg(test)]
     pub(crate) liveness_steps: usize,
     /// How many parameter bindings reads of a parameter compared.
-    #[cfg(test)]
     pub(crate) parameter_steps: usize,
 }
 
@@ -319,29 +315,7 @@ impl Default for Vm {
             leaving: None,
             continuations: 0,
             #[cfg(test)]
-            frame_peak: 0,
-            #[cfg(test)]
-            frames_started: 0,
-            #[cfg(test)]
-            runs: 0,
-            #[cfg(test)]
-            run_peak: 0,
-            #[cfg(test)]
-            native_calls: 0,
-            #[cfg(test)]
-            registered_calls: 0,
-            #[cfg(test)]
-            direct_calls: 0,
-            #[cfg(test)]
-            dispatched: 0,
-            #[cfg(test)]
-            loop_exits: 0,
-            #[cfg(test)]
-            deliveries: 0,
-            #[cfg(test)]
-            liveness_steps: 0,
-            #[cfg(test)]
-            parameter_steps: 0,
+            stats: VmStats::default(),
         }
     }
 }
@@ -386,8 +360,8 @@ impl Vm {
     ) -> Result<Value, Halt> {
         #[cfg(test)]
         {
-            self.runs += 1;
-            self.run_peak = self.run_peak.max(self.runs);
+            self.stats.runs += 1;
+            self.stats.run_peak = self.stats.run_peak.max(self.stats.runs);
         }
         let ran = match started {
             Ok(()) => Ok(()),
@@ -409,7 +383,7 @@ impl Vm {
         self.lifted = None;
         #[cfg(test)]
         {
-            self.runs -= 1;
+            self.stats.runs -= 1;
         }
         debug_assert!(
             self.is_idle(),
@@ -508,7 +482,7 @@ impl Vm {
         }
         #[cfg(test)]
         {
-            self.loop_exits += 1;
+            self.stats.loop_exits += 1;
         }
         Ok(self.dispatch(heap, symbols)?)
     }
@@ -555,7 +529,7 @@ impl Vm {
                 pc += 1;
                 #[cfg(test)]
                 {
-                    self.dispatched += 1;
+                    self.stats.dispatched += 1;
                 }
                 let ran = match instr {
                     Instr::Move { dst, src } => {
@@ -822,7 +796,7 @@ impl Vm {
                     Instr::CallDirect { dst, first, call } => {
                         #[cfg(test)]
                         {
-                            self.direct_calls += 1;
+                            self.stats.direct_calls += 1;
                         }
                         let direct = &unit.directs[call as usize];
                         let first = at(first);
@@ -936,7 +910,7 @@ impl Vm {
         }
         #[cfg(test)]
         {
-            self.deliveries += 1;
+            self.stats.deliveries += 1;
         }
         let wrong = || Err(Error::wrong_number_of_values(count));
         let Some(frame) = self.stacks.top() else {
@@ -1325,7 +1299,7 @@ impl Vm {
     fn live(&mut self, continuation: Continuation) -> bool {
         #[cfg(test)]
         {
-            self.liveness_steps += 1;
+            self.stats.liveness_steps += 1;
         }
         let Some(View::Control(Controlling {
             control: Control::Continuation(Capture::Return(id)),
@@ -1344,7 +1318,7 @@ impl Vm {
             }
             #[cfg(test)]
             {
-                self.liveness_steps += 1;
+                self.stats.liveness_steps += 1;
             }
             let state = self.leaving_state(index);
             if state.floor.is_some_and(|floor| continuation.frame > floor) {
@@ -1370,7 +1344,7 @@ impl Vm {
         self.stacks.push_frame(base, activation);
         #[cfg(test)]
         {
-            self.frame_peak = self.frame_peak.max(self.stacks.frame_count());
+            self.stats.frame_peak = self.stats.frame_peak.max(self.stacks.frame_count());
         }
     }
 
@@ -1456,14 +1430,14 @@ impl Vm {
         let operator_at = self.operator_at(argc);
         #[cfg(test)]
         {
-            self.native_calls += 1;
+            self.stats.native_calls += 1;
         }
         let arguments = &self.stacks.values()[operator_at + 1..];
         let value = match function {
             Function::Direct(direct) => {
                 #[cfg(test)]
                 if let Direct::Registered(_) = direct {
-                    self.registered_calls += 1;
+                    self.stats.registered_calls += 1;
                 }
                 direct.call(heap, symbols, arguments)
             }

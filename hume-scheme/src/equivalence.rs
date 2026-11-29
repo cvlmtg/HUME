@@ -109,7 +109,7 @@ enum Comparison {
 /// Compares `a` and `b` without looking at their elements.
 fn compare(heap: &Heap, a: Value, b: Value) -> Comparison {
     #[cfg(test)]
-    heap.equal_steps.set(heap.equal_steps.get() + 1);
+    heap.stats.equal_steps.set(heap.stats.equal_steps.get() + 1);
     if eqv(a, b) {
         return Comparison::Equal;
     }
