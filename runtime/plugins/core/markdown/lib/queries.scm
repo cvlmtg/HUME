@@ -3,7 +3,8 @@
 (provide md-preview/block-query md-preview/inline-query md-preview/atx-levels md-preview/setext-levels
          md-preview/capture-start md-preview/capture-end md-preview/capture-before? md-preview/lines-of
          md-preview/range-span md-preview/line-span md-preview/inside? md-preview/innermost md-preview/line-slice
-         md-preview/blank? md-preview/all? md-preview/skip-while md-preview/skip-blanks md-preview/blank-from?
+         md-preview/blank? md-preview/all? md-preview/distinct md-preview/selection-lines
+         md-preview/skip-while md-preview/skip-blanks md-preview/blank-from?
          md-preview/edit md-preview/insert md-preview/char-start
          md-preview/quote-cols md-preview/bucket md-preview/extent
          md-preview/conceal md-preview/hidden-revealing
@@ -13,6 +14,7 @@
          md-preview/start-col md-preview/end-col md-preview/capture-line md-preview/line-end
          md-preview/task-box md-preview/marker md-preview/line-slicer md-preview/level-capture
          md-preview/heading-text-start md-preview/setext-underline-char md-preview/underline-run
+         md-headings/atx-query md-headings/setext-query md-headings/skip-query
          md-lists/query md-lists/numbered-query)
 
 (define md-preview/atx-levels '(1 2 3 4 5 6))
@@ -27,6 +29,21 @@
 ;;; The lines chars `[start, end)` lie on, as `(first . end)` with `end` exclusive.
 (define (md-preview/lines-of line-of start end)
   (cons (line-of start) (+ (line-of (- end 1)) 1)))
+
+;;; `lines` with each run of equal neighbours kept once.
+(define (md-preview/distinct lines)
+  (reverse (foldl (lambda (line kept) (if (and (pair? kept) (equal? (car kept) line)) kept (cons line kept)))
+                  '()
+                  lines)))
+
+;;; The lines `sels` touch, each once, ascending.
+(define (md-preview/selection-lines line-of sels)
+  (md-preview/distinct
+    (call! "stdlib/concat"
+      (map (lambda (sel)
+             (let ([span (md-preview/lines-of line-of (selection-start-char sel) (selection-end-char sel))])
+               (range (car span) (cdr span))))
+           sels))))
 
 ;;; The lines chars `[start, end)` lie on, as a range of `'start-line` and exclusive `'end-line`.
 (define (md-preview/range-span line-of start end)
@@ -177,18 +194,44 @@
 
 (define (md-preview/level-capture kind n) (string-append kind "." (number->string n)))
 
+;;; The grammar node of a level-`n` ATX heading's marker, and of a level-`n` setext heading's
+;;; underline.
+(define (md-preview/atx-marker-node n) (string-append "(atx_h" (number->string n) "_marker)"))
+(define (md-preview/setext-underline-node n) (string-append "(setext_h" (number->string n) "_underline)"))
+
 (define (md-preview/atx-patterns n)
-  (let ([marker (string-append "(atx_h" (number->string n) "_marker)")])
+  (let ([marker (md-preview/atx-marker-node n)])
     (string-append
       "(atx_heading " marker " @" (md-preview/level-capture "heading" n) ")\n"
       "(atx_heading " marker " (inline) @" (md-preview/level-capture "heading-text" n) ")\n")))
 
 (define (md-preview/setext-patterns n)
-  (let ([underline (string-append "(setext_h" (number->string n) "_underline)")])
+  (let ([underline (md-preview/setext-underline-node n)])
     (string-append
       "(setext_heading " underline " @underline) @"
       (md-preview/level-capture "setext" n) "\n"
       "(setext_heading (paragraph (inline) @" (md-preview/level-capture "setext-text" n) ") " underline ")\n")))
+
+;;; One query line matching a level-`n` ATX heading with its marker, or a setext heading with its underline.
+(define (md-headings/atx-pattern n)
+  (string-append "(atx_heading " (md-preview/atx-marker-node n) " @marker) @heading\n"))
+
+(define (md-headings/setext-pattern n)
+  (string-append "(setext_heading " (md-preview/setext-underline-node n) " @underline) @heading\n"))
+
+;;; Those query lines for every level, the setext one also matching each continuation line's prefix.
+(define md-headings/atx-query
+  (apply string-append (map md-headings/atx-pattern md-preview/atx-levels)))
+
+(define md-headings/setext-query
+  (string-append
+    (apply string-append (map md-headings/setext-pattern md-preview/setext-levels))
+    "(setext_heading (paragraph (inline (block_continuation) @continuation))) @heading\n"))
+
+;;; The blocks whose lines `G H` leaves alone. See docs/architecture.md's "Headings" decision.
+(define md-headings/skip-query
+  "[(fenced_code_block) (indented_code_block) (pipe_table) (html_block)
+    (minus_metadata) (plus_metadata) (thematic_break)] @skip")
 
 ;;; The `=` or `-` an underline of level `n` holds.
 (define (md-preview/setext-underline-char n) (if (= n 1) #\= #\-))

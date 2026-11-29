@@ -6,6 +6,7 @@
 (require "lib/links.scm")
 (require "lib/paths.scm")
 (require "lib/list-commands.scm")
+(require "lib/headings.scm")
 (require "lib/table-commands.scm")
 (require "lib/styles.scm")
 
@@ -103,6 +104,15 @@
   #:repeatable #t)
 
 (bind-key! 'normal "G X" "markdown/toggle-task" #:keymap md-preview/keymap)
+
+;; ── Headings ─────────────────────────────────────────────────────────────────
+
+(define-command! "markdown/heading"
+  "Toggle the lines a selection touches between plain text and a heading, a `# ` heading or one underlined with `===` or `---`: when the line at the primary selection's head is a heading, every line loses its marker or underline, and otherwise every line becomes a level-one heading; with a count, every line becomes a heading of that level (up to 6), a `# ` heading on one line except that an underlined heading keeps its underline for level 1 or 2. A heading inside a quote or list item counts, and a plain line there gets its marker after the quote or list marker. Blank lines, and lines in a code block, a table, a block of HTML, front matter or a horizontal rule, are left alone."
+  md-headings/set!
+  #:repeatable #t)
+
+(bind-key! 'normal "G H" "markdown/heading" #:keymap md-preview/keymap)
 
 ;; ── Inline styles ─────────────────────────────────────────────────────────────
 

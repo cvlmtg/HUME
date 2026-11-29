@@ -143,7 +143,7 @@
          [sels (buffer-selections pane)]
          [located (map (lambda (sel) (md-tables/locate reader tables (selection-head sel))) sels)]
          [selectable (filter (lambda (f) (and f (not (md-tables/empty-cell? reader (cadr f))))) located)]
-         [targets (md-lists/distinct
+         [targets (md-preview/distinct
                     (sort (if around? (md-tables/with-whole-columns reader selectable) (map cadr selectable))
                           md-tables/by-position))]
          [from (md-tables/index-where selection-primary? sels)]

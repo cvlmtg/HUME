@@ -43,9 +43,16 @@ fn markdown_queries() -> QueryFiles {
         })
 }
 
-/// `config` is the Steel source of the plugin's `#:config`; `inline` gives
-/// `markdown.inline` its grammar.
-fn preview_with(config: Option<&str>, inline: bool) -> Preview {
+/// The Markdown grammars an editor from [`preview_with`] has.
+#[derive(Clone, Copy, PartialEq)]
+enum Grammars {
+    Both,
+    BlockOnly,
+    Neither,
+}
+
+/// `config` is the Steel source of the plugin's `#:config`.
+fn preview_with(config: Option<&str>, grammars: Grammars) -> Preview {
     require_grammars(&["markdown", "markdown.inline"]);
     let dirs = RealRuntimeDirs::new();
     let tmp = tempfile::tempdir().unwrap();
@@ -62,13 +69,15 @@ fn preview_with(config: Option<&str>, inline: bool) -> Preview {
         .languages
         .register_identity("markdown", &["md"], &[], &[])
         .unwrap();
-    attach_fixture_grammar_with(
-        &mut ed,
-        "markdown",
-        "tree_sitter_markdown",
-        &markdown_queries(),
-    );
-    if inline {
+    if grammars != Grammars::Neither {
+        attach_fixture_grammar_with(
+            &mut ed,
+            "markdown",
+            "tree_sitter_markdown",
+            &markdown_queries(),
+        );
+    }
+    if grammars == Grammars::Both {
         ed.state
             .config
             .languages
@@ -96,7 +105,7 @@ fn preview_with(config: Option<&str>, inline: bool) -> Preview {
 }
 
 fn preview() -> Preview {
-    preview_with(None, true)
+    preview_with(None, Grammars::Both)
 }
 
 /// The plugin's editor on `a.md` holding `text`, rendered.
@@ -129,7 +138,7 @@ fn after(marked: &str, keys: &str) -> String {
 
 /// [`editing`] with `'continue-lists` off.
 fn editing_without_lists(marked: &str) -> Preview {
-    let mut p = preview_with(Some("(hash 'continue-lists #f)"), true);
+    let mut p = preview_with(Some("(hash 'continue-lists #f)"), Grammars::Both);
     p.open_marked("a.md", marked);
     p
 }
@@ -648,7 +657,7 @@ fn lazy_line_of_a_nested_quote_gets_one_bar() {
 
 #[test]
 fn horizontal_rule_is_rule_width_dashes() {
-    let mut p = preview_with(Some("(hash 'rule-width 10)"), true);
+    let mut p = preview_with(Some("(hash 'rule-width 10)"), Grammars::Both);
     // "a\n" 0..2, "\n" 2, "___\n" 3..7, "\n" 7, "***\n" 8..12: each rule
     // up to its line's end, never its line break.
     let bid = p.open("a.md", "a\n\n___\n\n***\n");
@@ -1838,7 +1847,7 @@ fn language_change_away_from_markdown_clears_the_sources() {
 
 #[test]
 fn missing_inline_grammar_draws_the_block_elements_alone() {
-    let mut p = preview_with(None, false);
+    let mut p = preview_with(None, Grammars::BlockOnly);
     // "# a *b*\n": the marker 0..1; the emphasis delimiters
     // at 4 and 6 stay raw.
     let bid = p.open("a.md", "# a *b*\n");
@@ -1851,7 +1860,7 @@ fn missing_inline_grammar_draws_the_block_elements_alone() {
 
 #[test]
 fn missing_grammar_warns_once_naming_the_install_command() {
-    let mut p = preview_with(None, false);
+    let mut p = preview_with(None, Grammars::BlockOnly);
     p.open("a.md", "# a\n");
     p.render();
     p.open("b.md", "# b\n");
@@ -1872,7 +1881,7 @@ fn missing_grammar_warns_once_naming_the_install_command() {
 
 #[test]
 fn enabled_false_renders_nothing_until_toggled() {
-    let mut p = preview_with(Some("(hash 'preview #f)"), true);
+    let mut p = preview_with(Some("(hash 'preview #f)"), Grammars::Both);
     let bid = p.open("a.md", ELEMENTS);
     p.render();
     assert!(p.is_blank(bid));
@@ -2321,6 +2330,7 @@ fn the_completion_documentation_box_draws_markdown_without_its_syntax() {
 }
 
 mod follow_link;
+mod headings;
 mod link_paste;
 mod link_paths;
 mod lists;

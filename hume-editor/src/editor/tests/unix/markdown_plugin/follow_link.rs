@@ -528,7 +528,7 @@ fn a_reference_link_without_a_language_server_does_nothing() {
 
 #[test]
 fn without_the_inline_grammar_nothing_happens() {
-    let mut p = preview_with(None, false);
+    let mut p = preview_with(None, Grammars::BlockOnly);
     std::fs::write(p.tmp.path().join("b.md"), "# B\n").unwrap();
     p.open_marked("a.md", "see [-[b]>](b.md)\n");
     stub_server(&mut p);

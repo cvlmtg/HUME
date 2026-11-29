@@ -60,7 +60,7 @@
   (let* ([reader (md-preview/line-reader pane)]
          [line-of (md-preview/lines-line-of reader)]
          [line-info (md-preview/lines-info reader)]
-         [sources (md-lists/distinct
+         [sources (md-preview/distinct
                     (map (lambda (sel)
                            (line-of (if below? (- (selection-end-char sel) 1) (selection-start-char sel))))
                          (buffer-selections pane)))]
@@ -102,8 +102,7 @@
          [sels (buffer-selections pane)]
          [span-of (lambda (sel) (md-preview/lines-of line-of (selection-start-char sel) (selection-end-char sel)))]
          [spans (map span-of sels)]
-         [lines (md-lists/distinct
-                  (call! "stdlib/concat" (map (lambda (span) (range (car span) (cdr span))) spans)))]
+         [lines (md-preview/selection-lines line-of sels)]
          [items (md-lists/items lines (md-lists/groups pane md-lists/query spans) line-info)]
          [primary (span-of (call! "stdlib/primary-selection" sels))]
          [primary-items (map cdr (filter (lambda (line-item)

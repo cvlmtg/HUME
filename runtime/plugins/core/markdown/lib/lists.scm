@@ -3,16 +3,11 @@
 (require "queries.scm")
 (require "state.scm")
 
-(provide md-lists/distinct md-lists/may-start-prefix? md-lists/items md-lists/past-prefix? md-lists/empty?
+(provide md-lists/may-start-prefix? md-lists/items md-lists/past-prefix? md-lists/empty?
          md-lists/ended-edit
          md-lists/numbered-lists md-lists/renumber md-lists/next-prefixes
          md-lists/edited-hunks md-lists/edited-spans md-lists/edited-events md-lists/task-edits
          md-lists/container-of md-lists/container-end)
-
-(define (md-lists/distinct lines)
-  (reverse (foldl (lambda (line kept) (if (and (pair? kept) (equal? (car kept) line)) kept (cons line kept)))
-                  '()
-                  lines)))
 
 (define (md-lists/past-bars bars text)
   (md-preview/skip-blanks text (+ (apply max bars) 1)))
@@ -45,7 +40,7 @@
 
 ;;; Per line of `lines`, ascending with repeats allowed, its item or `#f`.
 (define (md-lists/items lines groups line-info)
-  (let* ([unique (md-lists/distinct lines)]
+  (let* ([unique (md-preview/distinct lines)]
          [infos (map line-info unique)]
          [spans (map (lambda (info) (cons (car info) (md-preview/line-end info))) infos)]
          [marked (sort (map (lambda (run) (cons (car run) (md-preview/child run)))
@@ -284,7 +279,7 @@
 ;;; The columns at which `old` and `new`, the ordered markers of two runs of lines, hold different numbers.
 (define (md-lists/changed-cols old new)
   (filter (lambda (col) (not (equal? (md-lists/numbers-at old col) (md-lists/numbers-at new col))))
-          (md-lists/distinct (sort (map md-lists/line-marker-col (append old new)) <))))
+          (md-preview/distinct (sort (map md-lists/line-marker-col (append old new)) <))))
 
 ;;; A change to ordered markers: its new lines `[start, end)`, the markers of its old lines, the
 ;;; columns whose numbers it changed, and whether it only changed the blanks in its lines' prefixes.

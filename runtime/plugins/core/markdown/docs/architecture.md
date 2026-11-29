@@ -19,6 +19,21 @@
   `on-syntax-changed`, and for popups `format-text/<lang>` and `parsed-text-captures`.
   There is no query handle. Link paste rests on `on-paste`, which sees a paste before it
   lands, and renumbering after an edit on `on-text-changed`'s hunks.
+- **Headings** come from the grammar: an `atx_heading` or a `setext_heading`, inside a
+  quote or list item too. `G H` asks the parse for the heading each selected line belongs to,
+  so an underline and a `---` break are told apart by the grammar. A plain line's new
+  marker goes after its container prefix (`md-lists/container-of`), not at column zero.
+  The grammar keeps an ATX heading's closing `#` run in its `inline`, so `G H` reads the
+  run from the line: the `#`s before the trailing blanks, with a blank or the marker
+  before them. Removing a heading removes the run, and a new level keeps it. A count of
+  1 or 2 rewrites a setext underline's run as `=` or `-`; a higher count joins the
+  heading's lines into one ATX line, each later line's prefix (its `block_continuation`,
+  then its blanks) and the trailing blanks above it becoming one space. A
+  line of a code block, a table, an HTML block, front matter or a thematic break takes no
+  edit (`md-headings/skip-query`). No heading of the document shares a line with one of
+  those blocks, so leaving out their lines also leaves out a heading an injected layer
+  found in one. Without the `markdown` grammar, or outside a Markdown buffer, `G H` warns and
+  edits nothing, since only the parse tells a heading from a fence line or a rule.
 - **Inline styles** toggle by the `markdown.inline` tree. When the primary selection is
   inside a span of the style (the innermost one that contains it), one `edit-text!`
   deletes the delimiters of the span around every selection inside one. The grammar
@@ -60,7 +75,7 @@
 | `manifest.scm` | Lazy activation on the language and the commands |
 | `plugin.scm` | Config, hooks, command definitions, keymap and the `markdown:paths` completion source |
 | `lib/state.scm` | Per-buffer state (preview on or off, the generation of the last parsed tree), the grammars warned about, `md-preview/box-insert!` and `md-preview/memo` |
-| `lib/queries.scm` | The block, inline and list queries, capture accessors, [match grouping](#matches), the task-box rule, conceal order |
+| `lib/queries.scm` | The block, inline, list and heading queries, capture accessors, [match grouping](#matches), the task-box rule, conceal order |
 | `lib/blocks.scm`, `lib/inline.scm` | Block and inline captures to conceals, line backgrounds and highlights |
 | `lib/table.scm` | Table captures to conceals |
 | `lib/entities.scm` | The named entities replaced and the numeric references accepted |
@@ -69,6 +84,7 @@
 | `lib/destinations.scm`, `lib/links.scm`, `lib/paths.scm` | Link destinations, link paste, link-path completion and following links: [`links.md`](links.md) |
 | `lib/lists.scm` | List prefixes, ending a list, renumbering, task boxes: [`lists.md`](lists.md) |
 | `lib/list-commands.scm` | Enter, `o`, `O`, task toggles and the renumbering pass, applied to a buffer |
+| `lib/headings.scm` | The heading each line belongs to, from the parse, and the edits that set or remove it |
 | `lib/styles.scm` | The inline-style query, the delimiters a toggle deletes, and the toggle |
 | `lib/cells.scm`, `lib/moves.scm` | Reading table rows, and the edits that move rows and columns: [`tables.md`](tables.md) |
 | `lib/table-commands.scm` | Selecting cells and columns, and moving rows and columns, applied to a buffer |

@@ -67,7 +67,9 @@ Checked against the pinned grammar fixtures (`tests/fixtures/grammars`):
   holding any closing `#` run. Every `atx_heading` is the first child of a `section`; a
   `setext_heading` is a child of the enclosing section. A top-level `setext_hN_underline`
   takes the line's leading blanks and trailing spaces; one in a quote or list starts at
-  its `=`/`-` run. The heading node starts at the line's start, indentation included, at
+  its `=`/`-` run. In a quote or list, each later line of the heading's paragraph has a
+  `block_continuation` inside the `inline`, and the underline line's is a child of the
+  `paragraph`. The heading node starts at the line's start, indentation included, at
   the top level, and after the container prefix otherwise; `md-preview/heading-text-start`
   turns that into the first text char.
 - **Quotes:** `block_quote_marker` is `> ` or `>`. Later lines carry a
