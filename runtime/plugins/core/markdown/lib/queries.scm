@@ -12,6 +12,7 @@
          md-preview/group-by md-preview/unchecked-box md-preview/checked-box
          md-preview/start-col md-preview/end-col md-preview/capture-line md-preview/line-end
          md-preview/task-box md-preview/marker md-preview/line-slicer md-preview/level-capture
+         md-preview/heading-text-start md-preview/setext-underline-char md-preview/underline-run
          md-lists/query md-lists/numbered-query)
 
 (define md-preview/atx-levels '(1 2 3 4 5 6))
@@ -185,8 +186,24 @@
 (define (md-preview/setext-patterns n)
   (let ([underline (string-append "(setext_h" (number->string n) "_underline)")])
     (string-append
-      "(setext_heading " underline ") @" (md-preview/level-capture "setext" n) "\n"
+      "(setext_heading " underline " @underline) @"
+      (md-preview/level-capture "setext" n) "\n"
       "(setext_heading (paragraph (inline) @" (md-preview/level-capture "setext-text" n) ") " underline ")\n")))
+
+;;; The `=` or `-` an underline of level `n` holds.
+(define (md-preview/setext-underline-char n) (if (= n 1) #\= #\-))
+
+;;; The columns `(from . to)` of the `=` or `-` run of `underline`, a capture on `info`'s line.
+(define (md-preview/underline-run underline info)
+  (let* ([text (cdr info)]
+         [from (md-preview/skip-blanks text (md-preview/start-col underline (car info)))])
+    (cons from (md-preview/skip-while text from (lambda (c) (or (char=? c #\=) (char=? c #\-)))))))
+
+;;; The char where a heading whose node starts at `start` begins its text. See docs/elements.md's "Node shapes".
+(define (md-preview/heading-text-start start line-of line-info)
+  (let* ([info (line-info (line-of start))]
+         [first (+ (car info) (md-preview/skip-blanks (cdr info) 0))])
+    (if (= start (car info)) first start)))
 
 (define md-preview/unchecked-box "task-unchecked")
 (define md-preview/checked-box "task-checked")

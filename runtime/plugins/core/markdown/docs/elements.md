@@ -6,8 +6,8 @@ What each element is drawn from and as, and the node shapes the queries rely on.
 
 | Element | Node | Drawn as |
 |---|---|---|
-| ATX heading | `atx_hN_marker` | A Braille glyph of N dots and `▌` (`⠈▌`, `⠘▌`, `⠸▌`, `⠹▌`, `⠻▌`, `⠿▌`), scope `markup.heading.N.marker`. The `inline` gets `markup.heading.N.text`, the line `markup.heading.N.line` |
-| Setext heading | `setext_heading` | No conceal; the same `.text` scope, and `.line` on every line |
+| ATX heading | `atx_hN_marker` | A Braille glyph of N dots and `▌` (`⠈▌`, `⠘▌`, `⠸▌`, `⠹▌`, `⠻▌`, `⠿▌`) replaces the marker; the blank after it stays. Scope `markup.heading.N.marker`. The `inline` gets `markup.heading.N.text`, the line `markup.heading.N.line` |
+| Setext heading | `setext_heading` | The same glyph and a blank are inserted at the text's start, and the underline's `=`/`-` run becomes `─` of the run's length plus the three columns the glyph and its blank take. Scope `punctuation.special`. The text keeps `.text`, every line `.line` |
 | Bullet | `list_marker_minus`, `_plus`, `_star` | Its first char becomes `•`, unscoped. Ordered markers stay raw |
 | Task | `task_list_marker_unchecked`, `_checked` after a bullet, or a box read from the line | Bullet and box become `☐` or `☑`, scope `markup.list.unchecked` or `markup.list.checked`. An ordered item's box stays raw |
 | Quote marker | `block_quote_marker`, and each `>` in a `block_continuation` | `┃`, scope `markup.quote` |
@@ -62,9 +62,14 @@ Checked against the pinned grammar fixtures (`tests/fixtures/grammars`):
   `task_list_marker_unchecked` follows the marker directly, and the space after it belongs
   to the paragraph. A box with nothing after it, as in `- [ ] `, is text, so
   `md-preview/task-box` reads it from the line.
-- **Headings:** `atx_hN_marker` is the `#` run alone. The text is an `inline` child,
-  absent for an empty heading, holding any closing `#` run. Every `atx_heading` is the
-  first child of a `section`; a `setext_heading` is a child of the enclosing section.
+- **Headings:** `atx_hN_marker` is the `#` run, and at the top level it also takes the
+  line's leading blanks. The text is an `inline` child, absent for an empty heading,
+  holding any closing `#` run. Every `atx_heading` is the first child of a `section`; a
+  `setext_heading` is a child of the enclosing section. A top-level `setext_hN_underline`
+  takes the line's leading blanks and trailing spaces; one in a quote or list starts at
+  its `=`/`-` run. The heading node starts at the line's start, indentation included, at
+  the top level, and after the container prefix otherwise; `md-preview/heading-text-start`
+  turns that into the first text char.
 - **Quotes:** `block_quote_marker` is `> ` or `>`. Later lines carry a
   `block_continuation` holding every marker of the line (`> > `) and a list item's
   indentation. A lazy line has none.

@@ -3,10 +3,11 @@
 ## Decisions
 
 - **Reveal by line:** every line a selection touches shows its source, in every mode, and
-  a table or fenced block reveals whole. A revealed heading keeps its bold and band; on
-  the primary cursor's line the cursorline background wins over the band.
+  a setext heading, a table or a fenced block reveals whole. A revealed heading keeps its
+  bold and band; on the primary cursor's line the cursorline background wins over the band.
 - **Inserts** (conceals with an empty range) follow the reveal rule: table borders, the
-  outer bars of a table without outer pipes, and the bar of a quote line with no `>`.
+  outer bars of a table without outer pipes, the setext heading's glyph, and the bar of a
+  quote line with no `>`.
 - **Borders** go on the empty lines around a table, so the table keeps its height when it
   reveals.
 - **Vertical motion:** `j` and `k` aim at the target line's revealed layout, since landing
@@ -164,9 +165,10 @@ anyway.
 
 `syntax-captures` returns one match per pattern match, enclosing node first. Where the
 plugin needs a child with its parent, the pattern captures the parent too (a fence with
-its hidden parts, a table with its rows and cells, a span with its delimiters, a link with
-its text, a list with its ordered markers), and tree-sitter repeats the parent in each
-child's match. A list marker comes in one match with the task box after it.
+its hidden parts, a table with its rows and cells, a setext heading with its underline, a
+span with its delimiters, a link with its text, a list with its ordered markers), and
+tree-sitter repeats the parent in each child's match. A list marker comes in one match
+with the task box after it.
 
 - `md-preview/runs` joins adjacent matches sharing a first capture into a run. Matches are
   sorted by their captures, so a parent's matches are adjacent.

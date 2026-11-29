@@ -42,14 +42,31 @@
       (md-preview/heading-texts! groups (md-preview/level-capture "heading-text" n) n emit!))
     md-preview/atx-levels))
 
-(define (md-preview/setext-headings! groups line-of emit!)
+(define (md-preview/setext-headings! groups line-of line-info emit!)
   (for-each
     (lambda (n)
       (for-each
-        (lambda (c)
-          (emit! 'bands (md-preview/band (md-preview/line-span line-of c)
-                                         (md-preview/heading-scope n ".line"))))
-        (md-preview/captured groups (md-preview/level-capture "setext" n)))
+        (lambda (run)
+          (let* ([heading (car run)]
+                 [underline (md-preview/child run)]
+                 [span (md-preview/line-span line-of heading)]
+                 [start (md-preview/heading-text-start (md-preview/capture-start heading)
+                                                       line-of line-info)]
+                 [marker (string-append (md-preview/heading-marker n) " ")]
+                 [info (md-preview/capture-line underline line-of line-info)]
+                 [run (md-preview/underline-run underline info)]
+                 [from (car run)]
+                 [to (cdr run)])
+            (emit! 'bands (md-preview/band span (md-preview/heading-scope n ".line")))
+            (emit! 'conceals
+                   (md-preview/conceal start start marker
+                                       (md-preview/heading-scope n ".marker") span))
+            (when (< from to)
+              (emit! 'conceals
+                     (md-preview/conceal (+ (car info) from) (+ (car info) to)
+                                         (make-string (+ (string-width marker) (- to from)) #\─)
+                                         "punctuation.special" span)))))
+        (md-preview/runs-of groups (md-preview/level-capture "setext" n)))
       (md-preview/heading-texts! groups (md-preview/level-capture "setext-text" n) n emit!))
     md-preview/setext-levels))
 
@@ -128,7 +145,7 @@
          [emit! (lambda (kind item)
                   (md-preview/box-insert! found kind (cons item (hash-ref (unbox found) kind))))])
     (md-preview/atx-headings! groups line-of emit!)
-    (md-preview/setext-headings! groups line-of emit!)
+    (md-preview/setext-headings! groups line-of line-info emit!)
     (md-preview/lists! groups line-of line-info emit!)
     (md-preview/quotes! groups ranges line-of line-info emit!)
     (md-preview/rules! groups rule-width emit!)

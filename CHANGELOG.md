@@ -44,6 +44,7 @@
 - Deleting a `/` or `s` pattern with `Ctrl-w`, or going back down to an empty line in the search history, restores the selections, as Backspace does.
 - A letter held with Alt, Cmd or any modifier but Shift that no key binds types nothing in Insert mode, the `:`, `/` and other prompts, or pickers.
 - The Markdown preview draws a task box with nothing after it, as in `- [ ]`, as a checkbox.
+- The Markdown preview draws a heading underlined with `===` or `---`.
 - Adding a Markdown style whose marker is two characters (`**`, `~~`) is one edit, so undoing it takes one `u`.
 - `(` and `)` take a count.
 - A `:`, `/` or other prompt line wider than the statusline scrolls to keep the cursor in view.

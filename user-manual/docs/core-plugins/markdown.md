@@ -15,7 +15,7 @@ It needs the `markdown` and `markdown.inline` grammars: install them with `:plum
 
 ## Preview
 
-- A heading's `#` becomes its level as a glyph of one to six dots and a bar (`⠘▌` for a second-level heading) over a tinted band.
+- A heading's `#` becomes its level as a glyph of one to six dots and a bar (`⠘▌` for a second-level heading) over a tinted band. A heading underlined with `===` or `---` gets the same glyph, and its underline becomes a line.
 - Bullets become dots, task boxes become checkboxes, quotes get a bar, and horizontal rules become a line.
 - Code fences give way to a background band, and tables are drawn as box grids.
 - Emphasis, strikethrough and code spans lose their markers, and links show only their text.

@@ -422,10 +422,18 @@ fn atx_heading_marker_becomes_its_level_with_band_and_text_highlight() {
 }
 
 #[test]
-fn setext_heading_gets_band_and_bold_only() {
+fn setext_heading_gets_its_glyph_and_underline_rule() {
     // "Title\n" 0..6, "=====\n" 6..12, "\n" 12, "Sub\n" 13..17, "---\n" 17..21.
     let (p, bid) = rendered("Title\n=====\n\nSub\n---\n");
-    assert_eq!(p.conceals(bid), []);
+    assert_eq!(
+        p.conceals(bid),
+        [
+            inserted(0, "⠈▌ ", "markup.heading.1.marker").revealing(0, 12),
+            replaced(6, 11, "────────", Some("punctuation.special")).revealing(0, 12),
+            inserted(13, "⠘▌ ", "markup.heading.2.marker").revealing(13, 21),
+            replaced(17, 20, "──────", Some("punctuation.special")).revealing(13, 21),
+        ]
+    );
     assert_eq!(
         p.bands(bid),
         [
@@ -441,6 +449,78 @@ fn setext_heading_gets_band_and_bold_only() {
             highlight(0, 5, "markup.heading.1.text"),
             highlight(13, 16, "markup.heading.2.text"),
         ]
+    );
+}
+
+#[test]
+fn an_indented_setext_heading_gets_its_glyph_and_rule_after_the_indent() {
+    // "  Title\n" 0..8, "  =====\n" 8..16.
+    let (p, bid) = rendered("  Title\n  =====\n");
+    assert_eq!(
+        p.conceals(bid),
+        [
+            inserted(2, "⠈▌ ", "markup.heading.1.marker").revealing(0, 16),
+            replaced(10, 15, "────────", Some("punctuation.special")).revealing(0, 16),
+        ]
+    );
+}
+
+#[test]
+fn a_setext_heading_draws_its_glyph_and_underline_rule() {
+    let mut p = preview();
+    p.open_marked("a.md", "Title\n=====\n\n-[Body]>\n");
+    p.render();
+    insta::assert_snapshot!(p.snapshot());
+}
+
+#[test]
+fn a_setext_heading_in_a_quote_gets_its_glyph_and_rule() {
+    // "> Title\n" 0..8, "> ===\n" 8..14.
+    let (p, bid) = rendered("> Title\n> ===\n");
+    assert_eq!(
+        p.conceals(bid),
+        [
+            replaced(0, 1, "┃", Some("markup.quote")),
+            inserted(2, "⠈▌ ", "markup.heading.1.marker").revealing(0, 14),
+            replaced(8, 9, "┃", Some("markup.quote")),
+            replaced(10, 13, "──────", Some("punctuation.special")).revealing(0, 14),
+        ]
+    );
+    assert_eq!(
+        p.bands(bid),
+        [
+            band(0, "markup.heading.1.line"),
+            band(1, "markup.heading.1.line"),
+        ]
+    );
+    assert_eq!(
+        p.highlights(bid),
+        [highlight(2, 7, "markup.heading.1.text")]
+    );
+}
+
+#[test]
+fn a_setext_heading_in_a_list_gets_its_glyph_and_rule() {
+    // "- Title\n" 0..8, "  ---\n" 8..14.
+    let (p, bid) = rendered("- Title\n  ---\n");
+    assert_eq!(
+        p.conceals(bid),
+        [
+            replaced(0, 1, "•", None),
+            inserted(2, "⠘▌ ", "markup.heading.2.marker").revealing(0, 14),
+            replaced(10, 13, "──────", Some("punctuation.special")).revealing(0, 14),
+        ]
+    );
+    assert_eq!(
+        p.bands(bid),
+        [
+            band(0, "markup.heading.2.line"),
+            band(1, "markup.heading.2.line"),
+        ]
+    );
+    assert_eq!(
+        p.highlights(bid),
+        [highlight(2, 7, "markup.heading.2.text")]
     );
 }
 
