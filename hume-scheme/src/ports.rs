@@ -1,10 +1,12 @@
 //! Ports (§6.13).
 //!
-//! One [`Port`] type covers every port: a direction, whether it carries
-//! characters or bytes, whether it is open, a buffer, and what the buffer
-//! goes to or comes from. A port procedure narrows its port argument with
-//! [`narrow`] or [`narrow_open`], and every write to a port goes through
-//! [`Heap::port_mut`], so the heap's live bytes follow the buffer.
+//! A [`Port`] is a textual input port, a binary input port, a textual output
+//! port or a binary output port, and each kind holds its buffer, whether it
+//! is open, and what the buffer comes from or goes to. A port procedure
+//! reaches the kind it needs through [`operate`], which raises `not` and the
+//! noun phrase of that kind for a port of another kind and `port closed` for
+//! a closed one, and every write to a port goes through [`Heap::port_mut`],
+//! so the heap's live bytes follow the buffer.
 //!
 //! An output call that reads the heap, such as `display`, takes the buffer
 //! out of the port, appends to it straight from the heap, and puts it back,
@@ -24,7 +26,11 @@
 //!
 //! An input port holds its unread input in its buffer, and a position in it
 //! that every input procedure moves, `read` included, so they share one
-//! place in the input. A port over a stream gets more input from it when
+//! place in the input. An input operation returns what it read with how many
+//! bytes that consumed, and [`Input::consume`] moves the position by them
+//! only when the operation succeeded: a call that a fault stops, such as a
+//! failed read of the stream, consumes nothing, and the next call starts
+//! where it did. A port over a stream gets more input from it when
 //! an operation runs out of what is buffered: one `Read::read` of at most
 //! [`BUFFER_SIZE`] bytes, of which only whole UTF-8 characters join the
 //! text. An operation that scans for its end, such as `read-line`, goes on
@@ -47,6 +53,7 @@ use crate::error::Error;
 use crate::heap::{
     BytevectorHandle, Carried, Heap, NativeCode, NativeHandle, PortHandle, StringHandle,
 };
+use crate::host::Capability;
 use crate::printer::{PrintMode, print};
 use crate::reader::{Reader, Source};
 use crate::sequence::{Indexed, range_of};
@@ -67,125 +74,128 @@ pub(crate) enum Content {
     Binary,
 }
 
-/// What a port holds: its text, or its bytes. Textual output is UTF-8.
-enum Buffer {
-    Text(String),
-    Bytes(Vec<u8>),
-}
-
-impl Buffer {
-    fn empty(content: Content) -> Self {
-        match content {
-            Content::Textual => Self::Text(String::new()),
-            Content::Binary => Self::Bytes(Vec::new()),
-        }
-    }
-
-    fn content(&self) -> Content {
-        match self {
-            Self::Text(_) => Content::Textual,
-            Self::Bytes(_) => Content::Binary,
-        }
-    }
-
-    fn as_bytes(&self) -> &[u8] {
-        match self {
-            Self::Text(text) => text.as_bytes(),
-            Self::Bytes(bytes) => bytes,
-        }
-    }
+/// What a port's buffer holds: the text of a textual port, which is UTF-8,
+/// or the bytes of a binary one.
+trait Buffer: Default {
+    fn as_bytes(&self) -> &[u8];
 
     /// Drops the first `count` bytes, which are all consumed.
-    fn drain_front(&mut self, count: usize) {
-        match self {
-            Self::Text(text) => drop(text.drain(..count)),
-            Self::Bytes(bytes) => drop(bytes.drain(..count)),
-        }
-    }
+    fn drain_front(&mut self, count: usize);
 
     /// Empties the buffer and keeps its capacity.
-    fn clear(&mut self) {
-        match self {
-            Self::Text(text) => text.clear(),
-            Self::Bytes(bytes) => bytes.clear(),
-        }
-    }
+    fn clear(&mut self);
 
     /// Lowers the capacity to `min` bytes, or to the length when that is
     /// more.
-    fn shrink_to(&mut self, min: usize) {
-        match self {
-            Self::Text(text) => text.shrink_to(min),
-            Self::Bytes(bytes) => bytes.shrink_to(min),
-        }
-    }
+    fn shrink_to(&mut self, min: usize);
 
     /// The bytes of storage the buffer holds.
+    fn capacity(&self) -> usize;
+
+    /// Appends what one read of the stream of `feed` put in the first
+    /// `filled` bytes of its chunk: the bytes, or the whole characters they
+    /// and the carried bytes make.
+    fn receive(&mut self, feed: &mut Feed, filled: usize);
+}
+
+impl Buffer for String {
+    fn as_bytes(&self) -> &[u8] {
+        str::as_bytes(self)
+    }
+
+    fn drain_front(&mut self, count: usize) {
+        drop(self.drain(..count));
+    }
+
+    fn clear(&mut self) {
+        String::clear(self);
+    }
+
+    fn shrink_to(&mut self, min: usize) {
+        String::shrink_to(self, min);
+    }
+
     fn capacity(&self) -> usize {
-        match self {
-            Self::Text(text) => text.capacity(),
-            Self::Bytes(bytes) => bytes.capacity(),
-        }
+        String::capacity(self)
     }
 
-    /// The text of a textual port's buffer. A textual procedure calls it
-    /// after narrowing its port to a textual one.
-    fn as_text(&self) -> &str {
-        match self {
-            Self::Text(text) => text,
-            Self::Bytes(_) => {
-                unreachable!("a textual procedure narrowed its port to a textual one")
-            }
-        }
-    }
-
-    /// As [`Buffer::as_text`], to change.
-    fn text(&mut self) -> &mut String {
-        match self {
-            Self::Text(text) => text,
-            Self::Bytes(_) => {
-                unreachable!("a textual procedure narrowed its port to a textual one")
-            }
-        }
-    }
-
-    /// The bytes of a binary port's buffer. A binary procedure calls it
-    /// after narrowing its port to a binary one.
-    fn as_binary(&self) -> &[u8] {
-        match self {
-            Self::Bytes(bytes) => bytes,
-            Self::Text(_) => unreachable!("a binary procedure narrowed its port to a binary one"),
-        }
-    }
-
-    /// As [`Buffer::as_binary`], to change.
-    fn bytes(&mut self) -> &mut Vec<u8> {
-        match self {
-            Self::Bytes(bytes) => bytes,
-            Self::Text(_) => unreachable!("a binary procedure narrowed its port to a binary one"),
-        }
+    fn receive(&mut self, feed: &mut Feed, filled: usize) {
+        feed.decode(filled, self);
     }
 }
 
-/// What a port's buffer goes to, or comes from.
-enum Backing {
-    /// Nothing: the buffer is all the port has. Output stays there, which
-    /// `get-output-string` and `get-output-bytevector` read back, and input
-    /// ends with it.
+impl Buffer for Vec<u8> {
+    fn as_bytes(&self) -> &[u8] {
+        self
+    }
+
+    fn drain_front(&mut self, count: usize) {
+        drop(self.drain(..count));
+    }
+
+    fn clear(&mut self) {
+        Vec::clear(self);
+    }
+
+    fn shrink_to(&mut self, min: usize) {
+        Vec::shrink_to(self, min);
+    }
+
+    fn capacity(&self) -> usize {
+        Vec::capacity(self)
+    }
+
+    fn receive(&mut self, feed: &mut Feed, filled: usize) {
+        self.extend_from_slice(&feed.chunk[..filled]);
+    }
+}
+
+/// Where an input port's buffer is refilled from.
+enum Supplier {
+    /// Nothing: the input ends with the buffer.
     Memory,
-    /// No host supplied the stream, so any input or output raises `no host`
-    /// of the capability named.
-    Absent(&'static str),
-    /// An output port whose every output call writes its buffer to the
-    /// stream.
-    Stream(Box<dyn Write>),
-    /// An output port whose output calls write their buffer into a buffered
-    /// writer over the stream.
-    Buffered(BufWriter<Box<dyn Write>>),
-    /// An input port whose buffer is refilled from a stream.
+    /// No host supplied the stream, so any input raises `no host` of the
+    /// capability named.
+    Absent(Capability),
+    /// A stream.
     Feed(Feed),
-    /// A closed port whose stream was flushed and dropped.
+    /// A closed port's stream, which was dropped.
     Released,
+}
+
+/// What an output port's buffer goes to.
+enum Sink {
+    /// Nothing: output stays in the buffer, which `get-output-string` and
+    /// `get-output-bytevector` read back.
+    Memory,
+    /// No host supplied the stream, so any output raises `no host` of the
+    /// capability named.
+    Absent(Capability),
+    /// A stream that every output call writes its buffer to.
+    Stream(Box<dyn Write>),
+    /// A buffered writer over a stream, which every output call writes its
+    /// buffer into.
+    Buffered(BufWriter<Box<dyn Write>>),
+    /// A closed port's stream, which was flushed and dropped.
+    Released,
+}
+
+impl Sink {
+    /// What an output call's buffer is written to: the stream, or the
+    /// buffered writer over it. An accumulating port has none, and neither
+    /// has a port with no stream.
+    fn writer(&mut self) -> Option<&mut dyn Write> {
+        match self {
+            Self::Stream(stream) => Some(stream),
+            Self::Buffered(writer) => Some(writer),
+            Self::Memory | Self::Absent(_) | Self::Released => None,
+        }
+    }
+
+    /// Flushes the writer, and the stream behind it.
+    fn flush(&mut self) -> Result<(), Fault> {
+        Ok(self.writer().map_or(Ok(()), |writer| writer.flush())?)
+    }
 }
 
 /// The capacity in bytes of one read of a stream, and of the buffered writer
@@ -232,9 +242,8 @@ impl Feed {
     }
 
     /// Makes one read of the stream, and appends what it delivers to
-    /// `buffer`: the bytes of a binary port, the whole characters it and the
-    /// carried bytes make for a textual one.
-    fn fetch(&mut self, buffer: &mut Buffer) -> io::Result<()> {
+    /// `buffer`.
+    fn fetch(&mut self, buffer: &mut impl Buffer) -> io::Result<()> {
         let read = loop {
             match self.stream.read(&mut self.chunk[self.carried..]) {
                 Err(error) if error.kind() == ErrorKind::Interrupted => {}
@@ -250,10 +259,7 @@ impl Feed {
             return Ok(());
         }
         let filled = mem::take(&mut self.carried) + read;
-        match buffer {
-            Buffer::Bytes(unread) => unread.extend_from_slice(&self.chunk[..filled]),
-            Buffer::Text(text) => self.decode(filled, text),
-        }
+        buffer.receive(self, filled);
         Ok(())
     }
 
@@ -288,7 +294,7 @@ impl Feed {
 /// build its error.
 enum Fault {
     /// The host supplied no stream for the port.
-    NoHost(&'static str),
+    NoHost(Capability),
     /// The stream failed.
     Stream(io::Error),
     /// The stream delivered bytes that are no UTF-8.
@@ -301,19 +307,60 @@ impl From<io::Error> for Fault {
     }
 }
 
+/// How many unread bytes an input operation that succeeded read, and, for
+/// the tests, how many bytes it passed over to find them.
+struct Consumed {
+    bytes: usize,
+    #[cfg(test)]
+    examined: usize,
+}
+
+impl Consumed {
+    /// `bytes` bytes, each passed over once.
+    fn of(bytes: usize) -> Self {
+        Self {
+            bytes,
+            #[cfg(test)]
+            examined: bytes,
+        }
+    }
+}
+
 /// A port: what its procedures read or write, and where that goes.
-pub(crate) struct Port {
-    direction: Direction,
-    open: bool,
-    buffer: Buffer,
-    backing: Backing,
-    /// An input port's offset in `buffer` of the first unread byte.
+pub(crate) struct Port(Kind);
+
+/// The four kinds of port, each with what only its kind has.
+enum Kind {
+    TextInput(TextInput),
+    BinaryInput(Input<Vec<u8>>),
+    TextOutput(Output<String>),
+    BinaryOutput(Output<Vec<u8>>),
+}
+
+/// An input port over a buffer of `T`.
+struct Input<T> {
+    buffer: T,
+    /// The offset in `buffer` of the first unread byte.
     position: usize,
+    supplier: Supplier,
+    open: bool,
+    #[cfg(test)]
+    stats: PortStats,
+}
+
+/// A textual input port.
+struct TextInput {
+    input: Input<String>,
     /// Whether `read` folds the case of identifiers, which `#!fold-case`
     /// and `#!no-fold-case` set for the reads that follow.
     fold_case: bool,
-    #[cfg(test)]
-    stats: PortStats,
+}
+
+/// An output port over a buffer of `T`.
+struct Output<T> {
+    buffer: T,
+    sink: Sink,
+    open: bool,
 }
 
 /// The input a port's operations went through, which tests bound.
@@ -325,202 +372,215 @@ pub(crate) struct PortStats {
 }
 
 impl Port {
-    fn new(direction: Direction, buffer: Buffer, backing: Backing) -> Self {
-        Self {
-            direction,
-            open: true,
-            buffer,
-            backing,
-            position: 0,
-            fold_case: false,
-            #[cfg(test)]
-            stats: PortStats::default(),
-        }
-    }
-
     /// An open output port of `content` that accumulates what is written.
     fn accumulating(content: Content) -> Self {
-        Self::new(Direction::Output, Buffer::empty(content), Backing::Memory)
-    }
-
-    /// An open input port that reads all of `buffer` and no more.
-    fn over(buffer: Buffer) -> Self {
-        Self::new(Direction::Input, buffer, Backing::Memory)
+        Self(match content {
+            Content::Textual => Kind::TextOutput(Output::new(Sink::Memory)),
+            Content::Binary => Kind::BinaryOutput(Output::new(Sink::Memory)),
+        })
     }
 
     /// An open textual port of `direction` over a stream no host supplied:
     /// each input or output on it raises `no host` of `capability`.
-    fn absent(direction: Direction, capability: &'static str) -> Self {
-        Self::new(
-            direction,
-            Buffer::empty(Content::Textual),
-            Backing::Absent(capability),
-        )
+    fn absent(direction: Direction, capability: Capability) -> Self {
+        Self(match direction {
+            Direction::Input => Kind::TextInput(TextInput::new(Input::new(
+                String::new(),
+                Supplier::Absent(capability),
+            ))),
+            Direction::Output => Kind::TextOutput(Output::new(Sink::Absent(capability))),
+        })
     }
 
     /// An open textual output port that writes through to `stream`.
     fn written_through(stream: Box<dyn Write>) -> Self {
-        Self::new(
-            Direction::Output,
-            Buffer::empty(Content::Textual),
-            Backing::Stream(stream),
-        )
+        Self(Kind::TextOutput(Output::new(Sink::Stream(stream))))
     }
 
     /// An open output port of `content` that buffers what is written, and
     /// writes it to `stream` when the buffer is full, on flush and on close.
     fn buffering(stream: Box<dyn Write>, content: Content) -> Self {
-        Self::new(
-            Direction::Output,
-            Buffer::empty(content),
-            Backing::Buffered(BufWriter::with_capacity(BUFFER_SIZE, stream)),
-        )
+        let sink = Sink::Buffered(BufWriter::with_capacity(BUFFER_SIZE, stream));
+        Self(match content {
+            Content::Textual => Kind::TextOutput(Output::new(sink)),
+            Content::Binary => Kind::BinaryOutput(Output::new(sink)),
+        })
     }
 
     /// An open input port of `content` that reads `stream`, which may wait
     /// for input when `waits` is set.
     fn reading(stream: Box<dyn Read>, content: Content, waits: bool) -> Self {
-        Self::new(
-            Direction::Input,
-            Buffer::empty(content),
-            Backing::Feed(Feed::new(stream, waits)),
-        )
+        Self(match content {
+            Content::Textual => Kind::TextInput(TextInput::new(Input::reading(stream, waits))),
+            Content::Binary => Kind::BinaryInput(Input::reading(stream, waits)),
+        })
     }
 
-    /// What the port's operations did.
+    fn direction(&self) -> Direction {
+        match &self.0 {
+            Kind::TextInput(_) | Kind::BinaryInput(_) => Direction::Input,
+            Kind::TextOutput(_) | Kind::BinaryOutput(_) => Direction::Output,
+        }
+    }
+
+    fn content(&self) -> Content {
+        match &self.0 {
+            Kind::TextInput(_) | Kind::TextOutput(_) => Content::Textual,
+            Kind::BinaryInput(_) | Kind::BinaryOutput(_) => Content::Binary,
+        }
+    }
+
+    fn is_open(&self) -> bool {
+        match &self.0 {
+            Kind::TextInput(port) => port.input.open,
+            Kind::BinaryInput(port) => port.open,
+            Kind::TextOutput(port) => port.open,
+            Kind::BinaryOutput(port) => port.open,
+        }
+    }
+
+    /// The input of a textual input port, for the tests that bound what its
+    /// operations do.
+    #[cfg(test)]
+    fn as_text_input(&self) -> &Input<String> {
+        match &self.0 {
+            Kind::TextInput(port) => &port.input,
+            Kind::BinaryInput(_) | Kind::TextOutput(_) | Kind::BinaryOutput(_) => {
+                panic!("the port is a textual input port")
+            }
+        }
+    }
+
+    /// What the operations of a textual input port did.
     #[cfg(test)]
     pub(crate) fn stats(&self) -> &PortStats {
-        &self.stats
+        &self.as_text_input().stats
     }
 
     /// [`BUFFER_SIZE`], for the tests of other modules.
     #[cfg(test)]
     pub(crate) const BUFFER_SIZE: usize = BUFFER_SIZE;
 
-    /// The input bytes the port holds: its whole buffer, the text already
-    /// read included, and the start of a character its stream is yet to
-    /// finish.
+    /// The input bytes a textual input port holds, as [`Input::buffered`].
     #[cfg(test)]
     pub(crate) fn buffered(&self) -> usize {
-        let carried = match &self.backing {
-            Backing::Feed(feed) => feed.carried,
-            _ => 0,
-        };
-        self.buffer.as_bytes().len() + carried
+        self.as_text_input().buffered()
     }
 
     /// The bytes of storage the port's buffers hold.
     pub(crate) fn capacity_bytes(&self) -> usize {
-        let backing = match &self.backing {
-            Backing::Buffered(writer) => writer.capacity(),
-            Backing::Feed(feed) => feed.chunk.len(),
-            _ => 0,
-        };
-        self.buffer.capacity() + backing
-    }
-
-    /// Takes the buffer out for an output call to append to, or fails when
-    /// the port has no stream to write to.
-    fn begin_output(&mut self) -> Result<Buffer, Fault> {
-        match self.backing {
-            Backing::Memory | Backing::Stream(_) | Backing::Buffered(_) => {
-                let empty = Buffer::empty(self.buffer.content());
-                Ok(mem::replace(&mut self.buffer, empty))
-            }
-            Backing::Absent(capability) => Err(Fault::NoHost(capability)),
-            Backing::Feed(_) | Backing::Released => {
-                unreachable!("an output call narrowed its port to an open output port")
-            }
+        match &self.0 {
+            Kind::TextInput(port) => port.input.capacity_bytes(),
+            Kind::BinaryInput(port) => port.capacity_bytes(),
+            Kind::TextOutput(port) => port.capacity_bytes(),
+            Kind::BinaryOutput(port) => port.capacity_bytes(),
         }
-    }
-
-    /// What an output call's buffer is written to: the stream, or the
-    /// buffered writer over it. An accumulating port has none.
-    fn sink(&mut self) -> Option<&mut dyn Write> {
-        match &mut self.backing {
-            Backing::Stream(stream) => Some(stream),
-            Backing::Buffered(writer) => Some(writer),
-            _ => None,
-        }
-    }
-
-    /// Puts back the buffer [`Port::begin_output`] took, with what the call
-    /// appended to it. A stream port writes the buffer to its sink and
-    /// empties it, whatever the outcome of the write, keeping at most
-    /// [`BUFFER_SIZE`] bytes of its capacity.
-    fn end_output(&mut self, mut buffer: Buffer) -> Result<(), Fault> {
-        let written = self.sink().map_or(Ok(()), |sink| {
-            let written = sink.write_all(buffer.as_bytes());
-            buffer.clear();
-            buffer.shrink_to(BUFFER_SIZE);
-            written
-        });
-        self.buffer = buffer;
-        Ok(written?)
-    }
-
-    /// Flushes the sink of a stream output port, and the stream behind it.
-    fn flush(&mut self) -> Result<(), Fault> {
-        Ok(self.sink().map_or(Ok(()), |sink| sink.flush())?)
     }
 
     /// Flushes the stream of a stream output port, for the end of an
-    /// evaluation, where a failure has nowhere to go. A closed port has no
-    /// stream.
+    /// evaluation, where a failure has nowhere to go. An input port, an
+    /// accumulating port and a closed port have no stream to flush.
     pub(crate) fn flush_for_exit(&mut self) {
-        let _ = self.flush();
+        let _ = match &mut self.0 {
+            Kind::TextOutput(port) => port.sink.flush(),
+            Kind::BinaryOutput(port) => port.sink.flush(),
+            Kind::TextInput(_) | Kind::BinaryInput(_) => Ok(()),
+        };
     }
 
     /// Closes the port. A stream port flushes, if it writes, and drops its
     /// stream, even when the flush fails. A closed port stays closed.
     fn close(&mut self) -> Result<(), Fault> {
-        if !mem::replace(&mut self.open, false) {
-            return Ok(());
+        match &mut self.0 {
+            Kind::TextInput(port) => {
+                port.input.close();
+                Ok(())
+            }
+            Kind::BinaryInput(port) => {
+                port.close();
+                Ok(())
+            }
+            Kind::TextOutput(port) => port.close(),
+            Kind::BinaryOutput(port) => port.close(),
         }
-        let flushed = self.flush();
-        if matches!(
-            self.backing,
-            Backing::Stream(_) | Backing::Buffered(_) | Backing::Feed(_)
-        ) {
-            self.backing = Backing::Released;
+    }
+}
+
+impl<T: Buffer> Input<T> {
+    fn new(buffer: T, supplier: Supplier) -> Self {
+        Self {
+            buffer,
+            position: 0,
+            supplier,
+            open: true,
+            #[cfg(test)]
+            stats: PortStats::default(),
         }
-        flushed
+    }
+
+    /// An open input port that reads all of `buffer` and no more.
+    fn over(buffer: T) -> Self {
+        Self::new(buffer, Supplier::Memory)
+    }
+
+    /// An open input port that reads `stream`, which may wait for input
+    /// when `waits` is set.
+    fn reading(stream: Box<dyn Read>, waits: bool) -> Self {
+        Self::new(T::default(), Supplier::Feed(Feed::new(stream, waits)))
+    }
+
+    /// The input bytes the port holds: its whole buffer, the input already
+    /// read included, and the start of a character its stream is yet to
+    /// finish.
+    #[cfg(test)]
+    fn buffered(&self) -> usize {
+        let carried = match &self.supplier {
+            Supplier::Feed(feed) => feed.carried,
+            Supplier::Memory | Supplier::Absent(_) | Supplier::Released => 0,
+        };
+        self.buffer.as_bytes().len() + carried
+    }
+
+    /// The bytes of storage the buffer and the chunk of the stream hold.
+    fn capacity_bytes(&self) -> usize {
+        let chunk = match &self.supplier {
+            Supplier::Feed(feed) => feed.chunk.len(),
+            Supplier::Memory | Supplier::Absent(_) | Supplier::Released => 0,
+        };
+        self.buffer.capacity() + chunk
+    }
+
+    /// Closes the port, dropping its stream. A closed port stays closed.
+    fn close(&mut self) {
+        if mem::replace(&mut self.open, false) && matches!(self.supplier, Supplier::Feed(_)) {
+            self.supplier = Supplier::Released;
+        }
     }
 
     /// Fails when the host supplied no stream for this port.
     fn check_supplied(&self) -> Result<(), Fault> {
-        match self.backing {
-            Backing::Absent(capability) => Err(Fault::NoHost(capability)),
-            Backing::Memory
-            | Backing::Stream(_)
-            | Backing::Buffered(_)
-            | Backing::Feed(_)
-            | Backing::Released => Ok(()),
+        match self.supplier {
+            Supplier::Absent(capability) => Err(Fault::NoHost(capability)),
+            Supplier::Memory | Supplier::Feed(_) | Supplier::Released => Ok(()),
         }
     }
 
-    /// The text a textual input port has not read yet. A port with no
-    /// stream has none.
-    fn unread_text(&self) -> &str {
-        &self.buffer.as_text()[self.position..]
-    }
-
-    /// The bytes a binary input port has not read yet. A port with no stream
-    /// has none.
-    fn unread_bytes(&self) -> &[u8] {
-        &self.buffer.as_binary()[self.position..]
-    }
-
-    /// Moves the position past `bytes` unread bytes.
-    fn advance(&mut self, bytes: usize) {
-        self.position += bytes;
+    /// Runs the input operation `operation`, and moves the position past
+    /// the bytes it consumed when it succeeds, so a fault consumes nothing.
+    fn consume<R>(
+        &mut self,
+        operation: impl FnOnce(&mut Self) -> Result<(R, Consumed), Fault>,
+    ) -> Result<R, Fault> {
+        let (result, consumed) = operation(self)?;
+        self.position += consumed.bytes;
         #[cfg(test)]
         {
-            self.stats.examined += bytes;
+            self.stats.examined += consumed.examined;
         }
+        Ok(result)
     }
 
-    /// Gets more input from the stream of an input port, after dropping the
+    /// Gets more input from the stream of the port, after dropping the
     /// input already read. Returns `true` when the unread input grew, and
     /// `false` when the input has ended: a port with no stream to ask, such
     /// as a string port, has. Bytes that are no UTF-8 end the text of a
@@ -531,10 +591,10 @@ impl Port {
     /// unread input and one more read need. Growth leaves at most twice the
     /// length, so the buffer never shrinks while one operation's input grows.
     fn refill(&mut self) -> Result<bool, Fault> {
-        let feed = match &mut self.backing {
-            Backing::Feed(feed) => feed,
-            Backing::Absent(capability) => return Err(Fault::NoHost(capability)),
-            _ => return Ok(false),
+        let feed = match &mut self.supplier {
+            Supplier::Feed(feed) => feed,
+            Supplier::Absent(capability) => return Err(Fault::NoHost(*capability)),
+            Supplier::Memory | Supplier::Released => return Ok(false),
         };
         self.buffer.drain_front(mem::take(&mut self.position));
         let before = self.buffer.as_bytes().len();
@@ -554,44 +614,49 @@ impl Port {
         }
     }
 
-    /// The next character, which is not read.
-    fn peek_char(&mut self) -> Result<Option<char>, Fault> {
-        if self.unread_text().is_empty() && !self.refill()? {
-            return Ok(None);
-        }
-        Ok(self.unread_text().chars().next())
-    }
-
-    /// The next byte, which is not read.
-    fn peek_u8(&mut self) -> Result<Option<u8>, Fault> {
-        if self.unread_bytes().is_empty() && !self.refill()? {
-            return Ok(None);
-        }
-        Ok(self.unread_bytes().first().copied())
-    }
-
     /// Whether the next character or byte, or the end of the input, is there
     /// to be read without waiting: the port holds input, its stream has
     /// ended, or a read of its stream never waits. It asks no stream, so it
     /// fails only for a port with no stream.
     fn ready(&self) -> Result<bool, Fault> {
         self.check_supplied()?;
-        Ok(match &self.backing {
-            Backing::Feed(feed) => {
+        Ok(match &self.supplier {
+            Supplier::Feed(feed) => {
                 !feed.waits
                     || feed.supply != Supply::Open
                     || self.position < self.buffer.as_bytes().len()
             }
-            _ => true,
+            Supplier::Memory | Supplier::Absent(_) | Supplier::Released => true,
         })
+    }
+}
+
+impl Input<String> {
+    /// The text the port has not read yet.
+    fn unread(&self) -> &str {
+        &self.buffer[self.position..]
+    }
+
+    /// The next character, which is not read.
+    fn peek_char(&mut self) -> Result<Option<char>, Fault> {
+        if self.unread().is_empty() && !self.refill()? {
+            return Ok(None);
+        }
+        Ok(self.unread().chars().next())
+    }
+
+    /// The next character, which is read.
+    fn read_char(&mut self) -> Result<(Option<char>, Consumed), Fault> {
+        let c = self.peek_char()?;
+        Ok((c, Consumed::of(c.map_or(0, char::len_utf8))))
     }
 
     /// The next line, or `None` at the end of the input. A line ends at LF,
     /// CR or CR LF, which is read and not part of the line.
-    fn take_line(&mut self) -> Result<Option<String>, Fault> {
+    fn take_line(&mut self) -> Result<(Option<String>, Consumed), Fault> {
         self.check_supplied()?;
         let mut source = PortSource {
-            port: self,
+            input: self,
             failure: None,
         };
         let end = source.find(0, |byte| matches!(byte, b'\n' | b'\r'));
@@ -599,14 +664,18 @@ impl Port {
             return Err(fault);
         }
         // A CR that ends the text may be followed by an LF the stream has yet
-        // to deliver. A refill that fails here leaves the line ended by the
-        // CR, and the next refill meets the failure again.
+        // to deliver. Bytes that are no UTF-8 hold no LF, so the CR before
+        // them ends the line, and the next read meets them.
         if source.text().as_bytes()[end..] == *b"\r" {
             source.more();
+            match source.failure {
+                None | Some(Fault::InvalidUtf8) => {}
+                Some(fault) => return Err(fault),
+            }
         }
-        let unread = self.unread_text();
+        let unread = self.unread();
         if unread.is_empty() {
-            return Ok(None);
+            return Ok((None, Consumed::of(0)));
         }
         let ending = match &unread.as_bytes()[end..] {
             [b'\r', b'\n', ..] => 2,
@@ -614,19 +683,17 @@ impl Port {
             [] => 0,
         };
         let line = unread[..end].to_owned();
-        self.advance(end + ending);
-        Ok(Some(line))
+        Ok((Some(line), Consumed::of(end + ending)))
     }
 
     /// The next `count` characters, or as many as there are, or `None` when
     /// none are left and `count` is not 0.
-    fn take_text(&mut self, count: usize) -> Result<Option<String>, Fault> {
+    fn take_text(&mut self, count: usize) -> Result<(Option<String>, Consumed), Fault> {
         self.check_supplied()?;
         // The first `scanned` unread bytes hold `counted` characters.
         let (mut counted, mut scanned) = (0, 0);
         while counted < count {
-            let unread = &self.buffer.as_text()[self.position..];
-            for c in unread[scanned..].chars().take(count - counted) {
+            for c in self.unread()[scanned..].chars().take(count - counted) {
                 counted += 1;
                 scanned += c.len_utf8();
             }
@@ -635,52 +702,133 @@ impl Port {
             }
         }
         if count == 0 {
-            return Ok(Some(String::new()));
+            return Ok((Some(String::new()), Consumed::of(0)));
         }
         if scanned == 0 {
+            return Ok((None, Consumed::of(0)));
+        }
+        let taken = self.unread()[..scanned].to_owned();
+        Ok((Some(taken), Consumed::of(scanned)))
+    }
+}
+
+impl Input<Vec<u8>> {
+    /// The bytes the port has not read yet.
+    fn unread(&self) -> &[u8] {
+        &self.buffer[self.position..]
+    }
+
+    /// The next byte, which is not read.
+    fn peek_u8(&mut self) -> Result<Option<u8>, Fault> {
+        if self.unread().is_empty() && !self.refill()? {
             return Ok(None);
         }
-        let taken = self.unread_text()[..scanned].to_owned();
-        self.advance(scanned);
-        Ok(Some(taken))
+        Ok(self.unread().first().copied())
+    }
+
+    /// The next byte, which is read.
+    fn read_u8(&mut self) -> Result<(Option<u8>, Consumed), Fault> {
+        let byte = self.peek_u8()?;
+        Ok((byte, Consumed::of(usize::from(byte.is_some()))))
     }
 
     /// The next `count` bytes, or as many as there are, or `None` when none
     /// are left and `count` is not 0.
-    fn take_bytes(&mut self, count: usize) -> Result<Option<Vec<u8>>, Fault> {
+    fn take_bytes(&mut self, count: usize) -> Result<(Option<Vec<u8>>, Consumed), Fault> {
         self.check_supplied()?;
         if count == 0 {
-            return Ok(Some(Vec::new()));
+            return Ok((Some(Vec::new()), Consumed::of(0)));
         }
-        while self.unread_bytes().len() < count && self.refill()? {}
-        let bytes = self.unread_bytes();
+        while self.unread().len() < count && self.refill()? {}
+        let bytes = self.unread();
         if bytes.is_empty() {
-            return Ok(None);
+            return Ok((None, Consumed::of(0)));
         }
         let taken = bytes[..count.min(bytes.len())].to_vec();
-        self.advance(taken.len());
-        Ok(Some(taken))
+        let consumed = Consumed::of(taken.len());
+        Ok((Some(taken), consumed))
+    }
+}
+
+impl TextInput {
+    fn new(input: Input<String>) -> Self {
+        Self {
+            input,
+            fold_case: false,
+        }
     }
 
     /// Takes the whole port out of its heap slot for a reader to parse, or
     /// fails when the port has no stream to read. The slot holds an empty
     /// placeholder until `read` puts the port back.
     fn take_for_read(&mut self) -> Result<Self, Fault> {
-        self.check_supplied()?;
-        let placeholder = Self::new(
-            Direction::Input,
-            Buffer::empty(Content::Textual),
-            Backing::Released,
-        );
+        self.input.check_supplied()?;
+        let placeholder = Self::new(Input::new(String::new(), Supplier::Released));
         Ok(mem::replace(self, placeholder))
     }
 }
 
+impl<T: Buffer> Output<T> {
+    fn new(sink: Sink) -> Self {
+        Self {
+            buffer: T::default(),
+            sink,
+            open: true,
+        }
+    }
+
+    /// The bytes of storage the buffer and the buffered writer hold.
+    fn capacity_bytes(&self) -> usize {
+        let writer = match &self.sink {
+            Sink::Buffered(writer) => writer.capacity(),
+            Sink::Memory | Sink::Absent(_) | Sink::Stream(_) | Sink::Released => 0,
+        };
+        self.buffer.capacity() + writer
+    }
+
+    /// Takes the buffer out for an output call to append to, or fails when
+    /// the port has no stream to write to.
+    fn begin(&mut self) -> Result<T, Fault> {
+        if let Sink::Absent(capability) = self.sink {
+            return Err(Fault::NoHost(capability));
+        }
+        Ok(mem::take(&mut self.buffer))
+    }
+
+    /// Puts back the buffer [`Output::begin`] took, with what the call
+    /// appended to it. A stream port writes the buffer to its writer and
+    /// empties it, whatever the outcome of the write, keeping at most
+    /// [`BUFFER_SIZE`] bytes of its capacity.
+    fn end(&mut self, mut buffer: T) -> Result<(), Fault> {
+        let written = self.sink.writer().map_or(Ok(()), |writer| {
+            let written = writer.write_all(buffer.as_bytes());
+            buffer.clear();
+            buffer.shrink_to(BUFFER_SIZE);
+            written
+        });
+        self.buffer = buffer;
+        Ok(written?)
+    }
+
+    /// Closes the port. A stream port flushes and drops its stream, even
+    /// when the flush fails. A closed port stays closed.
+    fn close(&mut self) -> Result<(), Fault> {
+        if !mem::replace(&mut self.open, false) {
+            return Ok(());
+        }
+        let flushed = self.sink.flush();
+        if matches!(self.sink, Sink::Stream(_) | Sink::Buffered(_)) {
+            self.sink = Sink::Released;
+        }
+        flushed
+    }
+}
+
 /// A textual input port as a [`Source`]: its unread text, refilled through
-/// the port's own [`Port::refill`]. The reader of `read` parses it, and
+/// the port's own [`Input::refill`]. The reader of `read` parses it, and
 /// `read-line` scans it.
 struct PortSource<'a> {
-    port: &'a mut Port,
+    input: &'a mut Input<String>,
     /// What stopped a refill. The scan sees the input end there, and the
     /// operation raises the fault whatever the scan found.
     failure: Option<Fault>,
@@ -688,14 +836,14 @@ struct PortSource<'a> {
 
 impl Source for PortSource<'_> {
     fn text(&self) -> &str {
-        self.port.unread_text()
+        self.input.unread()
     }
 
     fn more(&mut self) -> bool {
         if self.failure.is_some() {
             return false;
         }
-        match self.port.refill() {
+        match self.input.refill() {
             Ok(grew) => grew,
             Err(fault) => {
                 self.failure = Some(fault);
@@ -705,22 +853,17 @@ impl Source for PortSource<'_> {
     }
 }
 
-/// What a procedure requires of its port argument, or what a port predicate
-/// tests. A port of another kind raises `not` and the noun phrase of what
-/// the procedure wants, and makes a predicate return `#f`.
+/// What a port predicate tests, or what a procedure that takes a port of
+/// either content requires of it. A port of another kind makes a predicate
+/// return `#f`, and the procedure raise `not` and the noun phrase of what it
+/// wants.
 #[derive(Clone, Copy)]
 enum Wanted {
     Port,
     Input,
+    Output,
     Textual,
     Binary,
-    TextualInput,
-    BinaryInput,
-    Output,
-    TextualOutput,
-    BinaryOutput,
-    StringOutput,
-    BytevectorOutput,
 }
 
 impl Wanted {
@@ -729,37 +872,28 @@ impl Wanted {
         match self {
             Self::Port => "a port",
             Self::Input => "an input port",
+            Self::Output => "an output port",
             Self::Textual => "a textual port",
             Self::Binary => "a binary port",
-            Self::TextualInput => "a textual input port",
-            Self::BinaryInput => "a binary input port",
-            Self::Output => "an output port",
-            Self::TextualOutput => "a textual output port",
-            Self::BinaryOutput => "a binary output port",
-            Self::StringOutput => "a string output port",
-            Self::BytevectorOutput => "a bytevector output port",
         }
     }
 
     fn admits(self, port: &Port) -> bool {
-        let input = port.direction == Direction::Input;
-        let output = port.direction == Direction::Output;
-        let textual = port.buffer.content() == Content::Textual;
-        let binary = port.buffer.content() == Content::Binary;
-        let memory = matches!(port.backing, Backing::Memory);
         match self {
             Self::Port => true,
-            Self::Input => input,
-            Self::Textual => textual,
-            Self::Binary => binary,
-            Self::TextualInput => input && textual,
-            Self::BinaryInput => input && binary,
-            Self::Output => output,
-            Self::TextualOutput => output && textual,
-            Self::BinaryOutput => output && binary,
-            Self::StringOutput => output && textual && memory,
-            Self::BytevectorOutput => output && binary && memory,
+            Self::Input => port.direction() == Direction::Input,
+            Self::Output => port.direction() == Direction::Output,
+            Self::Textual => port.content() == Content::Textual,
+            Self::Binary => port.content() == Content::Binary,
         }
+    }
+}
+
+/// The port `value` is. Raises `not a port` for any other value.
+fn handle_of(value: Value) -> Result<PortHandle, Error> {
+    match value {
+        Value::Port(port) => Ok(port),
+        _ => Err(Error::not_port(Wanted::Port.name(), value)),
     }
 }
 
@@ -767,9 +901,7 @@ impl Wanted {
 /// for any other value, and the error `wanted` names for a port of another
 /// kind.
 fn narrow(heap: &Heap, value: Value, wanted: Wanted) -> Result<PortHandle, Error> {
-    let Value::Port(port) = value else {
-        return Err(Error::not_port(Wanted::Port.name(), value));
-    };
+    let port = handle_of(value)?;
     if wanted.admits(heap.port(port)) {
         Ok(port)
     } else {
@@ -782,13 +914,62 @@ pub(crate) fn check_port(heap: &Heap, value: Value) -> Result<(), Error> {
     narrow(heap, value, Wanted::Port).map(|_| ())
 }
 
-/// As [`narrow`], and raises `port closed` for a closed port.
-fn narrow_open(heap: &Heap, value: Value, wanted: Wanted) -> Result<PortHandle, Error> {
-    let port = narrow(heap, value, wanted)?;
-    if heap.port(port).open {
-        Ok(port)
-    } else {
-        Err(Error::port_closed(value))
+/// The textual input port `port` is, when it is one and open. Raises `not a
+/// textual input port` or `port closed` about `value`, which names `port`.
+fn text_input(port: &mut Port, value: Value) -> Result<&mut TextInput, Error> {
+    match &mut port.0 {
+        Kind::TextInput(port) if port.input.open => Ok(port),
+        Kind::TextInput(_) => Err(Error::port_closed(value)),
+        Kind::BinaryInput(_) | Kind::TextOutput(_) | Kind::BinaryOutput(_) => {
+            Err(Error::not_port("a textual input port", value))
+        }
+    }
+}
+
+/// As [`text_input`] for an open binary input port.
+fn binary_input(port: &mut Port, value: Value) -> Result<&mut Input<Vec<u8>>, Error> {
+    match &mut port.0 {
+        Kind::BinaryInput(port) if port.open => Ok(port),
+        Kind::BinaryInput(_) => Err(Error::port_closed(value)),
+        Kind::TextInput(_) | Kind::TextOutput(_) | Kind::BinaryOutput(_) => {
+            Err(Error::not_port("a binary input port", value))
+        }
+    }
+}
+
+/// As [`text_input`] for an open textual output port.
+fn text_output(port: &mut Port, value: Value) -> Result<&mut Output<String>, Error> {
+    match &mut port.0 {
+        Kind::TextOutput(port) if port.open => Ok(port),
+        Kind::TextOutput(_) => Err(Error::port_closed(value)),
+        Kind::TextInput(_) | Kind::BinaryInput(_) | Kind::BinaryOutput(_) => {
+            Err(Error::not_port("a textual output port", value))
+        }
+    }
+}
+
+/// As [`text_input`] for an open binary output port.
+fn binary_output(port: &mut Port, value: Value) -> Result<&mut Output<Vec<u8>>, Error> {
+    match &mut port.0 {
+        Kind::BinaryOutput(port) if port.open => Ok(port),
+        Kind::BinaryOutput(_) => Err(Error::port_closed(value)),
+        Kind::TextInput(_) | Kind::BinaryInput(_) | Kind::TextOutput(_) => {
+            Err(Error::not_port("a binary output port", value))
+        }
+    }
+}
+
+/// As [`text_input`] for the sink of an open output port of either content.
+fn output_sink(port: &mut Port, value: Value) -> Result<&mut Sink, Error> {
+    match &mut port.0 {
+        Kind::TextOutput(Output {
+            open: true, sink, ..
+        })
+        | Kind::BinaryOutput(Output {
+            open: true, sink, ..
+        }) => Ok(sink),
+        Kind::TextOutput(_) | Kind::BinaryOutput(_) => Err(Error::port_closed(value)),
+        Kind::TextInput(_) | Kind::BinaryInput(_) => Err(Error::not_port("an output port", value)),
     }
 }
 
@@ -812,13 +993,17 @@ fn raise(heap: &mut Heap, port: PortHandle, fault: Fault) -> Error {
     }
 }
 
-/// Runs `operation` on `port`, and raises the error of the fault it ends in.
-fn operate<R>(
+/// Runs `operation` on what `access` reaches of the port `value`, and raises
+/// the error of the fault it ends in. Raises `not a port` for a value that
+/// is no port, and what `access` raises for a port it does not reach.
+fn operate<P: ?Sized, R>(
     heap: &mut Heap,
-    port: PortHandle,
-    operation: impl FnOnce(&mut Port) -> Result<R, Fault>,
+    value: Value,
+    access: impl FnOnce(&mut Port, Value) -> Result<&mut P, Error>,
+    operation: impl FnOnce(&mut P) -> Result<R, Fault>,
 ) -> Result<R, Error> {
-    heap.port_mut(port, operation)
+    let port = handle_of(value)?;
+    heap.port_mut(port, |slot| access(slot, value).map(operation))?
         .map_err(|fault| raise(heap, port, fault))
 }
 
@@ -826,19 +1011,24 @@ fn operate<R>(
 /// effect. What an accumulating port holds is kept, and a stream port
 /// flushes its stream and releases it.
 pub(crate) fn close(heap: &mut Heap, port: PortHandle) -> Result<(), Error> {
-    operate(heap, port, Port::close)
+    heap.port_mut(port, Port::close)
+        .map_err(|fault| raise(heap, port, fault))
 }
 
-/// Appends to the buffer of `port`, a port `begin_output` accepts, with
-/// `append`, which reads the heap, and ends the call.
-fn output(
+/// Appends to the buffer of the port `value`, an open output port that
+/// `access` reaches, with `append`, which reads the heap, and ends the call.
+fn output<T: Buffer, A>(
     heap: &mut Heap,
-    port: PortHandle,
-    append: impl FnOnce(&Heap, &mut Buffer),
-) -> Result<Value, Error> {
-    let mut buffer = operate(heap, port, Port::begin_output)?;
+    value: Value,
+    access: A,
+    append: impl FnOnce(&Heap, &mut T),
+) -> Result<Value, Error>
+where
+    A: Fn(&mut Port, Value) -> Result<&mut Output<T>, Error> + Copy,
+{
+    let mut buffer = operate(heap, value, access, Output::begin)?;
     append(heap, &mut buffer);
-    operate(heap, port, |port| port.end_output(buffer))?;
+    operate(heap, value, access, |port| port.end(buffer))?;
     Ok(Value::Unspecified)
 }
 
@@ -854,7 +1044,7 @@ fn tells(heap: &Heap, value: Value, wanted: Wanted) -> Result<Value, Error> {
 /// flows `direction`.
 fn is_open(heap: &Heap, argument: Value, direction: Direction) -> Result<Value, Error> {
     let port = heap.port(narrow(heap, argument, Wanted::Port)?);
-    Ok(Value::Bool(port.open && port.direction == direction))
+    Ok(Value::Bool(port.is_open() && port.direction() == direction))
 }
 
 /// `close-port`, `close-input-port` and `close-output-port`: closes the
@@ -889,15 +1079,29 @@ fn open_output_bytevector(
 /// characters that have been output to the port so far in the order they
 /// were output", a new string each time, also after the port is closed.
 fn get_output_string(heap: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
-    let port = narrow(heap, a, Wanted::StringOutput)?;
-    let text = heap.port(port).buffer.as_text().to_owned();
+    let Port(Kind::TextOutput(Output {
+        buffer,
+        sink: Sink::Memory,
+        ..
+    })) = heap.port(handle_of(a)?)
+    else {
+        return Err(Error::not_port("a string output port", a));
+    };
+    let text = buffer.clone();
     Ok(Value::String(heap.alloc_string(text)))
 }
 
 /// `get-output-bytevector`, as [`get_output_string`] for the bytes.
 fn get_output_bytevector(heap: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
-    let port = narrow(heap, a, Wanted::BytevectorOutput)?;
-    let bytes = heap.port(port).buffer.as_binary().to_vec();
+    let Port(Kind::BinaryOutput(Output {
+        buffer,
+        sink: Sink::Memory,
+        ..
+    })) = heap.port(handle_of(a)?)
+    else {
+        return Err(Error::not_port("a bytevector output port", a));
+    };
+    let bytes = buffer.clone();
     Ok(Value::Bytevector(heap.alloc_bytevector(bytes)))
 }
 
@@ -906,7 +1110,8 @@ fn get_output_bytevector(heap: &mut Heap, _: &mut SymbolTable, a: Value) -> Resu
 fn open_input_string(heap: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
     let string = StringHandle::narrow(a)?;
     let text = heap.string(string).to_str().into_owned();
-    Ok(Value::Port(heap.alloc_port(Port::over(Buffer::Text(text)))))
+    let port = Port(Kind::TextInput(TextInput::new(Input::over(text))));
+    Ok(Value::Port(heap.alloc_port(port)))
 }
 
 /// `open-input-bytevector`, as [`open_input_string`] for the bytes.
@@ -914,7 +1119,7 @@ fn open_input_bytevector(heap: &mut Heap, _: &mut SymbolTable, a: Value) -> Resu
     let bytevector = BytevectorHandle::narrow(a)?;
     let bytes = heap.bytevector(bytevector).to_vec();
     Ok(Value::Port(
-        heap.alloc_port(Port::over(Buffer::Bytes(bytes))),
+        heap.alloc_port(Port(Kind::BinaryInput(Input::over(bytes)))),
     ))
 }
 
@@ -975,90 +1180,88 @@ fn is_eof_object(_: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, E
 
 /// `read port`: the next datum of the port's unread text, and the port left
 /// just past it. The port is out of the heap while the reader runs, and is
-/// put back where the reader stopped whatever the outcome.
+/// put back past what the reader read, a datum or the text a read error is
+/// about, or where it was when a fault stopped the reader.
 fn read(heap: &mut Heap, symbols: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
-    let handle = narrow_open(heap, arguments[0], Wanted::TextualInput)?;
-    let mut port = operate(heap, handle, Port::take_for_read)?;
+    let handle = handle_of(arguments[0])?;
+    let mut port = operate(heap, arguments[0], text_input, TextInput::take_for_read)?;
     let fold_case = port.fold_case;
-    let mut source = PortSource {
-        port: &mut port,
-        failure: None,
-    };
-    let mut reader = Reader::over(&mut source, fold_case);
-    let result = reader.read(heap, symbols);
-    let (stop, folds_case) = (reader.position(), reader.folds_case());
-    #[cfg(test)]
-    let examined = reader.stats().examined;
-    let failure = source.failure;
-    port.position += stop;
-    port.fold_case = folds_case;
-    #[cfg(test)]
-    {
-        port.stats.examined += examined;
-    }
-    heap.port_mut(handle, |slot| *slot = port);
-    if let Some(fault) = failure {
-        return Err(raise(heap, handle, fault));
-    }
-    match result {
+    let outcome = port.input.consume(|input| {
+        let mut source = PortSource {
+            input,
+            failure: None,
+        };
+        let mut reader = Reader::over(&mut source, fold_case);
+        let result = reader.read(heap, symbols);
+        let folds_case = reader.folds_case();
+        let consumed = Consumed {
+            bytes: reader.position(),
+            #[cfg(test)]
+            examined: reader.stats().examined,
+        };
+        match source.failure {
+            Some(fault) => Err(fault),
+            None => Ok(((result, folds_case), consumed)),
+        }
+    });
+    let outcome = outcome.map(|(result, folds_case)| {
+        port.fold_case = folds_case;
+        result
+    });
+    heap.port_mut(handle, |slot| *slot = Port(Kind::TextInput(port)));
+    match outcome.map_err(|fault| raise(heap, handle, fault))? {
         Ok(datum) => Ok(datum.unwrap_or(Value::Eof)),
         Err(error) => Err(Error::read_error(error)),
     }
 }
 
 fn read_char(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
-    let port = narrow_open(heap, arguments[0], Wanted::TextualInput)?;
-    operate(heap, port, |port| {
-        Ok(port.peek_char()?.map_or(Value::Eof, |c| {
-            port.advance(c.len_utf8());
-            Value::Char(c)
-        }))
-    })
+    let c = operate(heap, arguments[0], text_input, |port| {
+        port.input.consume(Input::read_char)
+    })?;
+    Ok(c.map_or(Value::Eof, Value::Char))
 }
 
 fn peek_char(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
-    let port = narrow_open(heap, arguments[0], Wanted::TextualInput)?;
-    let c = operate(heap, port, Port::peek_char)?;
+    let c = operate(heap, arguments[0], text_input, |port| {
+        port.input.peek_char()
+    })?;
     Ok(c.map_or(Value::Eof, Value::Char))
 }
 
 fn read_u8(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
-    let port = narrow_open(heap, arguments[0], Wanted::BinaryInput)?;
-    operate(heap, port, |port| {
-        Ok(port.peek_u8()?.map_or(Value::Eof, |byte| {
-            port.advance(1);
-            Value::Fixnum(i64::from(byte))
-        }))
-    })
+    let byte = operate(heap, arguments[0], binary_input, |input| {
+        input.consume(Input::read_u8)
+    })?;
+    Ok(byte.map_or(Value::Eof, |byte| Value::Fixnum(i64::from(byte))))
 }
 
 fn peek_u8(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
-    let port = narrow_open(heap, arguments[0], Wanted::BinaryInput)?;
-    let byte = operate(heap, port, |port| port.peek_u8())?;
+    let byte = operate(heap, arguments[0], binary_input, Input::peek_u8)?;
     Ok(byte.map_or(Value::Eof, |byte| Value::Fixnum(i64::from(byte))))
 }
 
 fn char_ready(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
-    let port = narrow_open(heap, arguments[0], Wanted::TextualInput)?;
-    operate(heap, port, |port| port.ready()).map(Value::Bool)
+    operate(heap, arguments[0], text_input, |port| port.input.ready()).map(Value::Bool)
 }
 
 fn u8_ready(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
-    let port = narrow_open(heap, arguments[0], Wanted::BinaryInput)?;
-    operate(heap, port, |port| port.ready()).map(Value::Bool)
+    operate(heap, arguments[0], binary_input, |input| input.ready()).map(Value::Bool)
 }
 
 fn read_line(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
-    let port = narrow_open(heap, arguments[0], Wanted::TextualInput)?;
-    let line = operate(heap, port, Port::take_line)?;
+    let line = operate(heap, arguments[0], text_input, |port| {
+        port.input.consume(Input::take_line)
+    })?;
     Ok(line.map_or(Value::Eof, |line| Value::String(heap.alloc_string(line))))
 }
 
 /// `read-string k port`.
 fn read_string(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
     let count = index(arguments[0])?;
-    let port = narrow_open(heap, arguments[1], Wanted::TextualInput)?;
-    let text = operate(heap, port, |port| port.take_text(count))?;
+    let text = operate(heap, arguments[1], text_input, |port| {
+        port.input.consume(|input| input.take_text(count))
+    })?;
     Ok(text.map_or(Value::Eof, |text| Value::String(heap.alloc_string(text))))
 }
 
@@ -1069,24 +1272,29 @@ fn read_bytevector(
     arguments: &[Value],
 ) -> Result<Value, Error> {
     let count = index(arguments[0])?;
-    let port = narrow_open(heap, arguments[1], Wanted::BinaryInput)?;
-    let bytes = operate(heap, port, |port| port.take_bytes(count))?;
+    let bytes = operate(heap, arguments[1], binary_input, |input| {
+        input.consume(|input| input.take_bytes(count))
+    })?;
     Ok(bytes.map_or(Value::Eof, |bytes| {
         Value::Bytevector(heap.alloc_bytevector(bytes))
     }))
 }
 
 /// `read-bytevector! bytevector port [start [end]]`: reads into the range,
-/// and returns the count of bytes read.
+/// and returns the count of bytes read. The port is checked before the
+/// bytevector is, and both before any input is read.
 fn read_bytevector_into(
     heap: &mut Heap,
     _: &mut SymbolTable,
     arguments: &[Value],
 ) -> Result<Value, Error> {
     let (bytevector, range) = range_of::<BytevectorHandle>(heap, arguments[0], &arguments[2..])?;
-    let port = narrow_open(heap, arguments[1], Wanted::BinaryInput)?;
+    operate(heap, arguments[1], binary_input, |_| Ok(()))?;
     let bytevector = heap.writable(bytevector)?;
-    let Some(bytes) = operate(heap, port, |port| port.take_bytes(range.len()))? else {
+    let Some(bytes) = operate(heap, arguments[1], binary_input, |input| {
+        input.consume(|input| input.take_bytes(range.len()))
+    })?
+    else {
         return Ok(Value::Eof);
     };
     heap.bytevector_write(bytevector, range.start, &bytes);
@@ -1101,35 +1309,32 @@ fn print_to(
     arguments: &[Value],
     mode: PrintMode,
 ) -> Result<Value, Error> {
-    let port = narrow_open(heap, arguments[1], Wanted::TextualOutput)?;
-    output(heap, port, |heap, buffer| {
-        print(heap, symbols, arguments[0], mode, buffer.text());
+    output(heap, arguments[1], text_output, |heap, text| {
+        print(heap, symbols, arguments[0], mode, text);
     })
 }
 
 fn newline(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
-    let port = narrow_open(heap, arguments[0], Wanted::TextualOutput)?;
-    output(heap, port, |_, buffer| buffer.text().push('\n'))
+    output(heap, arguments[0], text_output, |_, text| text.push('\n'))
 }
 
 fn write_char(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
     let c = character(arguments[0])?;
-    let port = narrow_open(heap, arguments[1], Wanted::TextualOutput)?;
-    output(heap, port, |_, buffer| buffer.text().push(c))
+    output(heap, arguments[1], text_output, |_, text| text.push(c))
 }
 
 fn write_u8(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
     let byte = bytevectors::byte(arguments[0])?;
-    let port = narrow_open(heap, arguments[1], Wanted::BinaryOutput)?;
-    output(heap, port, |_, buffer| buffer.bytes().push(byte))
+    output(heap, arguments[1], binary_output, |_, bytes| {
+        bytes.push(byte)
+    })
 }
 
 /// `write-string string port [start [end]]`: the characters of the range.
 fn write_string(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
     let (string, range) = range_of::<StringHandle>(heap, arguments[0], &arguments[2..])?;
-    let port = narrow_open(heap, arguments[1], Wanted::TextualOutput)?;
-    output(heap, port, |heap, buffer| {
-        heap.string(string).slice(range).push_to(buffer.text());
+    output(heap, arguments[1], text_output, |heap, text| {
+        heap.string(string).slice(range).push_to(text);
     })
 }
 
@@ -1140,11 +1345,8 @@ fn write_bytevector(
     arguments: &[Value],
 ) -> Result<Value, Error> {
     let (bytevector, range) = range_of::<BytevectorHandle>(heap, arguments[0], &arguments[2..])?;
-    let port = narrow_open(heap, arguments[1], Wanted::BinaryOutput)?;
-    output(heap, port, |heap, buffer| {
-        buffer
-            .bytes()
-            .extend_from_slice(&heap.bytevector(bytevector)[range]);
+    output(heap, arguments[1], binary_output, |heap, bytes| {
+        bytes.extend_from_slice(&heap.bytevector(bytevector)[range]);
     })
 }
 
@@ -1155,8 +1357,7 @@ fn flush_output_port(
     _: &mut SymbolTable,
     arguments: &[Value],
 ) -> Result<Value, Error> {
-    let port = narrow_open(heap, arguments[0], Wanted::Output)?;
-    operate(heap, port, Port::flush)?;
+    operate(heap, arguments[0], output_sink, Sink::flush)?;
     Ok(Value::Unspecified)
 }
 
@@ -1333,9 +1534,9 @@ pub(crate) fn natives(
             Port::written_through(streams.error),
         ],
         None => [
-            Port::absent(Direction::Input, "input stream"),
-            Port::absent(Direction::Output, "output stream"),
-            Port::absent(Direction::Output, "error stream"),
+            Port::absent(Direction::Input, Capability::InputStream),
+            Port::absent(Direction::Output, Capability::OutputStream),
+            Port::absent(Direction::Output, Capability::ErrorStream),
         ],
     };
     let [input, output, error] = [

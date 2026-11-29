@@ -5,6 +5,7 @@
 //! raises `no host` of the capability a call needs, except for
 //! `jiffies-per-second`, which is a constant.
 
+use std::fmt;
 use std::io::{Read, Write};
 use std::rc::Rc;
 use std::time::Duration;
@@ -57,6 +58,31 @@ pub trait Host: 'static {
     fn environment_variables(&self) -> Vec<(String, String)>;
 }
 
+/// What a call can need of the host, which an interpreter built without one
+/// raises `no host` of.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Capability {
+    InputStream,
+    OutputStream,
+    ErrorStream,
+    Clock,
+    CommandLine,
+    EnvironmentVariables,
+}
+
+impl fmt::Display for Capability {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::InputStream => "input stream",
+            Self::OutputStream => "output stream",
+            Self::ErrorStream => "error stream",
+            Self::Clock => "clock",
+            Self::CommandLine => "command line",
+            Self::EnvironmentVariables => "environment variables",
+        })
+    }
+}
+
 /// The jiffy clock counts nanoseconds.
 const JIFFIES_PER_SECOND: i64 = 1_000_000_000;
 
@@ -79,7 +105,7 @@ type HostCall = fn(&dyn Host, &mut Heap, &[Value]) -> Result<Value, Error>;
 struct HostNative {
     name: &'static str,
     arity: Arity,
-    capability: &'static str,
+    capability: Capability,
     call: HostCall,
 }
 
@@ -144,31 +170,31 @@ const NATIVES: &[HostNative] = &[
     HostNative {
         name: "current-second",
         arity: Arity::Exactly(0),
-        capability: "clock",
+        capability: Capability::Clock,
         call: current_second,
     },
     HostNative {
         name: "current-jiffy",
         arity: Arity::Exactly(0),
-        capability: "clock",
+        capability: Capability::Clock,
         call: current_jiffy,
     },
     HostNative {
         name: "command-line",
         arity: Arity::Exactly(0),
-        capability: "command line",
+        capability: Capability::CommandLine,
         call: command_line,
     },
     HostNative {
         name: "get-environment-variable",
         arity: Arity::Exactly(1),
-        capability: "environment variables",
+        capability: Capability::EnvironmentVariables,
         call: get_environment_variable,
     },
     HostNative {
         name: "get-environment-variables",
         arity: Arity::Exactly(0),
-        capability: "environment variables",
+        capability: Capability::EnvironmentVariables,
         call: get_environment_variables,
     },
 ];

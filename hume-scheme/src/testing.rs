@@ -713,13 +713,16 @@ impl Drop for LoggedStream {
 
 /// What a test input stream delivers: the bytes it was given, at most a
 /// given count of them per `read` call. It counts every `read` call, and
-/// records when it is dropped. While `failing` is set, every `read` fails.
+/// records when it is dropped. While `failing` is set, every `read` fails,
+/// and while `fails_when_drained` is set, the next `read` with no bytes to
+/// deliver fails and clears it.
 #[derive(Default)]
 pub(crate) struct InputLog {
     pending: RefCell<VecDeque<u8>>,
     per_read: Cell<usize>,
     reads: Cell<usize>,
     failing: Cell<bool>,
+    fails_when_drained: Cell<bool>,
     dropped: Cell<bool>,
 }
 
@@ -748,6 +751,11 @@ impl InputLog {
     pub(crate) fn set_failing(&self, failing: bool) {
         self.failing.set(failing);
     }
+
+    /// Makes the next `read` that finds no bytes to deliver fail, once.
+    pub(crate) fn fail_once_when_drained(&self) {
+        self.fails_when_drained.set(true);
+    }
 }
 
 /// The stream of an [`InputLog`].
@@ -760,6 +768,9 @@ impl Read for LoggedInput {
             return Err(io::Error::other("broken pipe"));
         }
         let mut pending = self.0.pending.borrow_mut();
+        if pending.is_empty() && self.0.fails_when_drained.replace(false) {
+            return Err(io::Error::other("broken pipe"));
+        }
         let count = buffer.len().min(self.0.per_read.get()).min(pending.len());
         for (slot, byte) in buffer.iter_mut().zip(pending.drain(..count)) {
             *slot = byte;

@@ -9,6 +9,7 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use crate::heap::OutOfMemory;
+use crate::host::Capability;
 use crate::reader::ReadError;
 use crate::symbol::Symbol;
 use crate::value::Value;
@@ -443,7 +444,7 @@ impl Error {
 
     /// The interpreter has no host `capability` to answer a call that needs
     /// one: a stream, the clock, the command line or the environment.
-    pub(crate) fn no_host(capability: &'static str) -> Self {
+    pub(crate) fn no_host(capability: Capability) -> Self {
         Self::new(format!("no host {capability}"), [])
     }
 

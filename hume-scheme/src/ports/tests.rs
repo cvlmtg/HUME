@@ -139,13 +139,15 @@ fn a_refill_makes_one_read_of_one_chunk_and_carries_a_split_character() {
     let mut bytes = vec![b'x'; BUFFER_SIZE - 1];
     bytes.extend("\u{3bb}".as_bytes());
     log.provide(&bytes, usize::MAX);
-    let mut port = Port::reading(log.stream(), Content::Textual, true);
+    let mut port = Input::<String>::reading(log.stream(), true);
 
     assert!(matches!(port.peek_char(), Ok(Some('x'))));
     assert_eq!(log.reads(), 1);
     assert_eq!(port.buffered(), BUFFER_SIZE);
 
-    port.advance(BUFFER_SIZE - 1);
+    let skipped = port.consume(|port| port.take_text(BUFFER_SIZE - 1));
+    assert!(matches!(skipped, Ok(Some(text)) if text.len() == BUFFER_SIZE - 1));
+    assert_eq!(log.reads(), 1);
     assert!(matches!(port.peek_char(), Ok(Some('\u{3bb}'))));
     assert_eq!(log.reads(), 2);
     assert_eq!(port.buffered(), '\u{3bb}'.len_utf8());
@@ -155,11 +157,14 @@ fn a_refill_makes_one_read_of_one_chunk_and_carries_a_split_character() {
 fn text_before_invalid_bytes_in_one_read_is_delivered_first() {
     let log = Rc::new(InputLog::default());
     log.provide(b"ab\xffcd", usize::MAX);
-    let mut port = Port::reading(log.stream(), Content::Textual, true);
+    let mut port = Input::<String>::reading(log.stream(), true);
 
-    assert!(matches!(port.take_text(2), Ok(Some(text)) if text == "ab"));
+    assert!(matches!(port.consume(|port| port.take_text(2)), Ok(Some(text)) if text == "ab"));
     for _ in 0..2 {
-        assert!(matches!(port.take_text(1), Err(Fault::InvalidUtf8)));
+        assert!(matches!(
+            port.consume(|port| port.take_text(1)),
+            Err(Fault::InvalidUtf8)
+        ));
     }
     assert_eq!(log.reads(), 1);
 }
@@ -249,45 +254,50 @@ fn a_stream_input_port_counts_its_read_chunk_in_live_bytes() {
 fn a_binary_stream_port_refills_until_the_count_is_read() {
     let log = Rc::new(InputLog::default());
     log.provide(&(0..10).collect::<Vec<u8>>(), 3);
-    let mut port = Port::reading(log.stream(), Content::Binary, true);
+    let mut port = Input::<Vec<u8>>::reading(log.stream(), true);
 
     assert!(matches!(port.peek_u8(), Ok(Some(0))));
     assert_eq!(log.reads(), 1);
-    assert!(matches!(port.take_bytes(8), Ok(Some(bytes)) if bytes == (0..8).collect::<Vec<u8>>()));
+    assert!(
+        matches!(port.consume(|port| port.take_bytes(8)), Ok(Some(bytes)) if bytes == (0..8).collect::<Vec<u8>>())
+    );
     assert_eq!(log.reads(), 3);
-    assert!(matches!(port.take_bytes(8), Ok(Some(bytes)) if bytes == [8, 9]));
-    assert!(matches!(port.take_bytes(8), Ok(None)));
+    assert!(matches!(port.consume(|port| port.take_bytes(8)), Ok(Some(bytes)) if bytes == [8, 9]));
+    assert!(matches!(port.consume(|port| port.take_bytes(8)), Ok(None)));
     assert!(matches!(port.peek_u8(), Ok(None)));
+}
+
+/// Asserts that a stream input port over a buffer of `T`, whose next
+/// character or byte `peek` returns as a code, is ready when it holds input,
+/// when its stream has ended and when its stream cannot wait.
+fn assert_ready_when_input_is_there<T: Buffer>(
+    peek: fn(&mut Input<T>) -> Result<Option<u32>, Fault>,
+) {
+    let log = Rc::new(InputLog::default());
+    log.provide(b"ab", usize::MAX);
+    let mut waits = Input::<T>::reading(log.stream(), true);
+    assert!(matches!(waits.ready(), Ok(false)));
+    assert!(matches!(peek(&mut waits), Ok(Some(97))));
+    assert!(matches!(waits.ready(), Ok(true)));
+
+    let log = Rc::new(InputLog::default());
+    let mut ended = Input::<T>::reading(log.stream(), true);
+    assert!(matches!(ended.ready(), Ok(false)));
+    assert!(matches!(peek(&mut ended), Ok(None)));
+    assert!(matches!(ended.ready(), Ok(true)));
+
+    let log = Rc::new(InputLog::default());
+    let never_waits = Input::<T>::reading(log.stream(), false);
+    assert!(matches!(never_waits.ready(), Ok(true)));
+    assert_eq!(log.reads(), 0);
 }
 
 #[test]
 fn a_stream_port_is_ready_when_it_holds_input_has_ended_or_cannot_wait() {
-    for content in [Content::Textual, Content::Binary] {
-        let log = Rc::new(InputLog::default());
-        log.provide(b"ab", usize::MAX);
-        let mut waits = Port::reading(log.stream(), content, true);
-        assert!(matches!(waits.ready(), Ok(false)));
-        let peeked = match content {
-            Content::Textual => waits.peek_char().map(|c| c.map(u32::from)),
-            Content::Binary => waits.peek_u8().map(|byte| byte.map(u32::from)),
-        };
-        assert!(matches!(peeked, Ok(Some(97))));
-        assert!(matches!(waits.ready(), Ok(true)));
-
-        let log = Rc::new(InputLog::default());
-        let mut ended = Port::reading(log.stream(), content, true);
-        assert!(matches!(ended.ready(), Ok(false)));
-        match content {
-            Content::Textual => assert!(matches!(ended.peek_char(), Ok(None))),
-            Content::Binary => assert!(matches!(ended.peek_u8(), Ok(None))),
-        }
-        assert!(matches!(ended.ready(), Ok(true)));
-
-        let log = Rc::new(InputLog::default());
-        let never_waits = Port::reading(log.stream(), content, false);
-        assert!(matches!(never_waits.ready(), Ok(true)));
-        assert_eq!(log.reads(), 0);
-    }
+    assert_ready_when_input_is_there::<String>(|port| port.peek_char().map(|c| c.map(u32::from)));
+    assert_ready_when_input_is_there::<Vec<u8>>(|port| {
+        port.peek_u8().map(|byte| byte.map(u32::from))
+    });
 }
 
 #[cfg(unix)]

@@ -389,6 +389,37 @@ fn a_failed_stream_is_asked_again_by_the_next_read() {
 }
 
 #[test]
+fn a_read_whose_stream_fails_inside_a_datum_consumes_nothing() {
+    let (mut interpreter, host) = input_interpreter(b"(a b", usize::MAX);
+    host.input.fail_once_when_drained();
+    assert_port_raises(
+        &mut interpreter,
+        "(read)",
+        "stream failed",
+        &["\"broken pipe\""],
+    );
+    host.input.provide(b" c)", usize::MAX);
+    assert_values(&mut interpreter, &[("(read)", "(a b c)")]);
+}
+
+#[test]
+fn a_read_line_whose_stream_fails_after_a_cr_consumes_nothing() {
+    let (mut interpreter, host) = input_interpreter(b"ab\r", usize::MAX);
+    host.input.fail_once_when_drained();
+    assert_port_raises(
+        &mut interpreter,
+        "(read-line)",
+        "stream failed",
+        &["\"broken pipe\""],
+    );
+    host.input.provide(b"\ncd\n", usize::MAX);
+    assert_values(
+        &mut interpreter,
+        &[("(list (read-line) (read-line))", "(\"ab\" \"cd\")")],
+    );
+}
+
+#[test]
 fn a_read_that_needs_input_past_invalid_text_raises_after_the_text_before_it() {
     let (mut interpreter, _) = input_interpreter(b"(a b) (c \xff", 3);
     assert_values(&mut interpreter, &[("(read)", "(a b)")]);
