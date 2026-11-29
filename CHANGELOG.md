@@ -52,6 +52,7 @@
 - A picker whose prompt is wider than its panel still shows the cursor.
 - After `Tab` completes a prompt line, `Up` recalls only history entries that start with the completed text.
 - A search a script runs while you walk a prompt's history keeps your place in it.
+- `:qa` with unsaved changes goes to the pane or tab already showing the unsaved buffer, instead of opening it in the current pane.
 
 ## [0.22.2] - 2026-11-19
 

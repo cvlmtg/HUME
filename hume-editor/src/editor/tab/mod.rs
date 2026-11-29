@@ -15,6 +15,7 @@ pub(crate) mod store;
 pub(crate) use store::TabId;
 pub(in crate::editor) use store::{SingleTab, TabStore};
 
+use hume_core::BufferId;
 use hume_engine::pipeline::{DetachedPane, EngineView, FocusedLayout};
 
 use crate::editor::EditorState;
@@ -32,6 +33,40 @@ pub(in crate::editor) fn switch_to_tab(
     }
     let outgoing = enter(state, view, target);
     state.tabs.switch(outgoing, target);
+}
+
+/// Focus a pane showing `target`, switching tab when it is in another one.
+/// Searches the active tab, then the others in display order; within a tab,
+/// its focused pane wins, else its first pane showing `target`. Returns
+/// whether one was found; nothing changes when none was.
+pub(in crate::editor) fn focus_pane_showing(
+    state: &mut EditorState,
+    view: &mut EngineView,
+    target: BufferId,
+) -> bool {
+    let current = state.tabs.current();
+    let found = state
+        .tabs
+        .layouts(view.focused_layout())
+        .filter(|&(id, _)| id == current)
+        .chain(
+            state
+                .tabs
+                .layouts(view.focused_layout())
+                .filter(|&(id, _)| id != current),
+        )
+        .find_map(|(id, layout)| {
+            std::iter::once(layout.focused())
+                .chain(layout.tree().leaves())
+                .find(|&pid| view.panes[pid].buffer_id() == target)
+                .map(|pid| (id, pid))
+        });
+    let Some((tab, pid)) = found else {
+        return false;
+    };
+    switch_to_tab(state, view, tab);
+    super::focus::focus_pane(state, view, pid);
+    true
 }
 
 /// Make `layout` the live layout of a new tab inserted right after the

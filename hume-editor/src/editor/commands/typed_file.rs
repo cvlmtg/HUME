@@ -8,6 +8,7 @@ use super::{CloseRefused, FocusedPane};
 use crate::editor::buffer::lifecycle::{self, CloseBufferRefused};
 use crate::editor::buffer::{Buffer, BufferFile, TextRefusal};
 use crate::editor::error::CommandError;
+use crate::editor::tab;
 
 const STALE_WRITE_MSG: &str = "file has changed on disk (add ! to override)";
 
@@ -100,10 +101,14 @@ pub(in crate::editor) fn typed_quit_all(
         .quit(fp.bid(&ed.view), force)
         .map_err(|refused| match refused {
             CloseBufferRefused::Unsaved(unsaved) => {
-                // The focused buffer is named first, so this jumps only when it
+                // The focused buffer is named first, so this moves only when it
                 // is clean: a user already on an unsaved buffer stays there, and
                 // a save + :qa cycle walks through dirty buffers one at a time.
-                ed.enter_buffer(fp, unsaved.0);
+                // A pane already showing the named buffer, in any tab, takes
+                // focus; the focused pane switches to it only when none does.
+                if !tab::focus_pane_showing(&mut ed.state, &mut ed.view, unsaved.0) {
+                    ed.enter_buffer(fp, unsaved.0);
+                }
                 // Stays Error, not transient: `EditorState::message_logged_this_input`
                 // (input.rs) keys off `message_log.totals()` moving, and
                 // `Editor::confirm_permit` (input_stack/confirm.rs) reads that flag to refuse a
