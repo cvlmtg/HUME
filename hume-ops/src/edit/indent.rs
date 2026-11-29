@@ -4,21 +4,22 @@ use hume_editing::changeset::Assoc;
 use hume_editing::edit::Edited;
 use hume_editing::edit::{Landing, Landings, edit};
 use hume_editing::state::EditState;
-use hume_editing::tab_style::TabStyle;
+use hume_editing::tab_style::IndentFormat;
 use hume_rope::cluster::ClusterRange;
 use hume_rope::line::ContentLine;
 use hume_rope::width::indent_stop;
 
 /// Indent every line touched by a selection by `levels` indent levels (`>`).
-pub fn indent_lines(state: EditState, style: TabStyle, tab_width: u8, levels: usize) -> Edited {
-    let delta_display_col = indent_stop(clamp_levels(levels, tab_width), tab_width) as isize;
-    shift_indent(state, style, tab_width, delta_display_col)
+pub fn indent_lines(state: EditState, format: IndentFormat, levels: usize) -> Edited {
+    let delta_display_col = indent_stop(clamp_levels(levels, format.width), format.width) as isize;
+    shift_indent(state, format, delta_display_col)
 }
 
 /// Unindent every line touched by a selection by `levels` indent levels (`<`).
-pub fn unindent_lines(state: EditState, style: TabStyle, tab_width: u8, levels: usize) -> Edited {
-    let delta_display_col = -(indent_stop(clamp_levels(levels, tab_width), tab_width) as isize);
-    shift_indent(state, style, tab_width, delta_display_col)
+pub fn unindent_lines(state: EditState, format: IndentFormat, levels: usize) -> Edited {
+    let delta_display_col =
+        -(indent_stop(clamp_levels(levels, format.width), format.width) as isize);
+    shift_indent(state, format, delta_display_col)
 }
 
 /// The widest indent an indent command writes: a terminal is at most
@@ -42,26 +43,21 @@ fn clamp_levels(levels: usize, tab_width: u8) -> u32 {
 ///
 /// **Width-preserving, not level-snapping**: each touched line's indent
 /// display-width shifts by `delta_display_col`, then that exact width is
-/// re-rendered in `style`. An indent that isn't already a whole number of
+/// re-rendered in `format`. An indent that isn't already a whole number of
 /// levels (e.g. a continuation line hand-aligned to an open paren) shifts by
 /// the requested amount without being rounded onto a tab stop first. This
 /// also makes a `<` immediately after a `>` restore the exact prior width
 /// (Vim's default, no `shiftround`); snapping to levels first would make
 /// that round trip lossy. Not a full inverse in general, though: `new_width`
 /// saturates at 0 (see below), so `<` on an indent narrower than one level
-/// flattens it rather than going negative, and re-rendering in `style` means
+/// flattens it rather than going negative, and re-rendering in `format` means
 /// a mixed tabs-and-spaces indent normalizes rather than surviving
 /// byte-for-byte.
 ///
 /// Iterates lines directly rather than going through [`super::apply_edit`]
 /// (built for one edit per *selection*, not per *line*), the same reason
 /// `sort_lines` drives its builder by hand.
-fn shift_indent(
-    state: EditState,
-    style: TabStyle,
-    tab_width: u8,
-    delta_display_col: isize,
-) -> Edited {
+fn shift_indent(state: EditState, format: IndentFormat, delta_display_col: isize) -> Edited {
     let view = state.view();
     // Every distinct line touched by any selection, ascending: selections
     // are in document order and non-overlapping, so a consecutive dedup is
@@ -76,7 +72,7 @@ fn shift_indent(
 
     for line in lines {
         let line_start = text.lines().start(line);
-        let (ws_end, old_width) = text.columns().indent(line, tab_width);
+        let (ws_end, old_width) = text.columns().indent(line, format.width);
         // Blank line (empty, or whitespace-only): skipped untouched, matching
         // Vim's `>>`, so a blank separator line never collects trailing
         // whitespace.
@@ -91,7 +87,7 @@ fn shift_indent(
             // an already-flush line past width 0.
             continue;
         }
-        let new_indent = style.render_indent(new_width, tab_width);
+        let new_indent = format.render(new_width);
         let old_indent = ClusterRange::between(text.full_slice(), line_start, ws_end.into());
         rewrites.push((line_start, old_indent, new_indent));
     }

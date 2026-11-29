@@ -16,7 +16,7 @@ use hume_treesitter::indent::{electric_indent, indent_for_new_line};
 use super::comment::line_comment_tokens_at;
 use super::{
     FocusedPane, apply_focused_edit_grouped, autoindent_armed, doc, effective_word_chars,
-    pane_view, rearm_autoindent_lines, tab_format,
+    indent_format, pane_view, rearm_autoindent_lines,
 };
 use crate::editor::EditorState;
 use crate::editor::input_stack::InsertEntry;
@@ -58,13 +58,13 @@ pub(super) fn break_line(
     let smart = indent_tree(state, &mut view.registry, bid);
     ensure_syntax_current(state, &mut view.registry, bid, SyntaxUse::InjectedLanguages);
     let buf = doc(state, view, fp.pane());
-    let (style, tab_width) = tab_format(buf, &state.settings);
+    let format = indent_format(buf, &state.settings);
     let (pairs_enabled, pairs) = buf.overrides.auto_pairs_ref(&state.settings);
     let pairs = if pairs_enabled { pairs } else { &[] };
     let new_indent = if smart {
         let layers = buf.current_layers();
         NewLineIndent::Smart(move |split| {
-            layers.and_then(|l| indent_for_new_line(l, buf.text(), split, tab_width))
+            layers.and_then(|l| indent_for_new_line(l, buf.text(), split, format.width))
         })
     } else {
         NewLineIndent::LeftMargin
@@ -74,8 +74,7 @@ pub(super) fn break_line(
         place,
         allowed,
         pairs,
-        style,
-        tab_width,
+        format,
         new_indent,
         |at| line_comment_tokens_at(buf, &state.config.languages, at),
     );
@@ -110,20 +109,22 @@ pub(super) fn electric_dedent(
         return;
     }
     let buf = doc(state, view, fp.pane());
-    let (style, tab_width) = tab_format(buf, &state.settings);
+    let format = indent_format(buf, &state.settings);
     let word_chars = effective_word_chars(buf, &state.settings);
     let layers = buf.current_layers();
-    let plan = plan_electric_dedent(
-        buf.text(),
-        candidates,
-        style,
-        tab_width,
-        |line, cursor, trigger| {
-            layers.and_then(|l| {
-                electric_indent(l, buf.text(), line, cursor, trigger, word_chars, tab_width)
-            })
-        },
-    );
+    let plan = plan_electric_dedent(buf.text(), candidates, format, |line, cursor, trigger| {
+        layers.and_then(|l| {
+            electric_indent(
+                l,
+                buf.text(),
+                line,
+                cursor,
+                trigger,
+                word_chars,
+                format.width,
+            )
+        })
+    });
     let rewritten = plan.rewritten().to_vec();
     if rewritten.is_empty() {
         return;

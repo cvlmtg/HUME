@@ -16,8 +16,8 @@ use super::super::{EditorState, doc_ops};
 use super::comment::line_comment_tokens_at;
 use super::{
     CommandPane, ExitCursor, FocusedPane, apply_focused_edit_grouped, apply_pane_edit,
-    apply_pane_motion, begin_insert_session_preserving_register, begin_typed_run, doc, pane_view,
-    seek_pane_motion, tab_format, word_chars_owned,
+    apply_pane_motion, begin_insert_session_preserving_register, begin_typed_run, doc,
+    indent_format, pane_view, seek_pane_motion, word_chars_owned,
 };
 use crate::editor::buffer::{Buffer, HistoryWalkResult};
 use crate::editor::error::CommandError;
@@ -334,9 +334,9 @@ pub(in crate::editor) fn cmd_indent(
     _mode: MotionMode,
 ) -> Result<(), CommandError> {
     let buf_id = t.bid(view);
-    let (style, tab_width) = tab_format(state.buffers.get(buf_id), &state.settings);
+    let format = indent_format(state.buffers.get(buf_id), &state.settings);
     apply_pane_edit(state, view, t, move |sels| {
-        indent_lines(sels, style, tab_width, count.get())
+        indent_lines(sels, format, count.get())
     })?;
     Ok(())
 }
@@ -350,9 +350,9 @@ pub(in crate::editor) fn cmd_unindent(
     _mode: MotionMode,
 ) -> Result<(), CommandError> {
     let buf_id = t.bid(view);
-    let (style, tab_width) = tab_format(state.buffers.get(buf_id), &state.settings);
+    let format = indent_format(state.buffers.get(buf_id), &state.settings);
     apply_pane_edit(state, view, t, move |sels| {
-        unindent_lines(sels, style, tab_width, count.get())
+        unindent_lines(sels, format, count.get())
     })?;
     Ok(())
 }

@@ -4,13 +4,23 @@ use crate::edit::insert::line_indent_range;
 use hume_core::LineCommentTokens;
 use hume_editing::indent::BreakIndent;
 use hume_editing::selection::{EditView, SelectionSet};
-use hume_editing::tab_style::TabStyle;
+use hume_editing::tab_style::{IndentFormat, TabStyle};
 use hume_editing::text::BufferText;
 use hume_rope::cluster::ClusterStart;
 use hume_rope::column::BufferLineCol;
 use hume_rope::offset::{CharOffset, ExclusiveRange};
 use test_fixtures::assert_state;
 use test_fixtures::testing::IntoTestResult;
+
+const HARD_4: IndentFormat = IndentFormat {
+    style: TabStyle::Hard,
+    width: 4,
+};
+
+const SOFT_4: IndentFormat = IndentFormat {
+    style: TabStyle::Soft,
+    width: 4,
+};
 
 /// Test-only stand-in for `arm_autoindent`: treats every current selection's
 /// line as owned, as a session that has copied indent onto every cursor's
@@ -46,7 +56,15 @@ fn break_with(
     indent: Option<BreakIndent>,
     asked: &mut Vec<usize>,
 ) -> Edited {
-    break_in(text, sels, place, allowed, pairs, None, indent, asked)
+    break_in(
+        text,
+        sels,
+        place,
+        allowed,
+        pairs,
+        None,
+        logging(indent, asked),
+    )
 }
 
 /// [`break_with`] in a language whose line comment tokens are `//` and
@@ -59,10 +77,29 @@ fn break_in_comments(
     asked: &mut Vec<usize>,
 ) -> Edited {
     let tokens = LineCommentTokens::from_strs(&["//", "///"]);
-    break_in(text, sels, place, &[], &[], Some(&tokens), indent, asked)
+    break_in(
+        text,
+        sels,
+        place,
+        &[],
+        &[],
+        Some(&tokens),
+        logging(indent, asked),
+    )
 }
 
-#[allow(clippy::too_many_arguments)]
+/// An indent provider that logs the offset of every split it is asked for
+/// and answers `indent`.
+fn logging(
+    indent: Option<BreakIndent>,
+    asked: &mut Vec<usize>,
+) -> impl FnMut(ClusterStart) -> Option<BreakIndent> + '_ {
+    move |split| {
+        asked.push(split.offset().index());
+        indent
+    }
+}
+
 fn break_in(
     text: BufferText,
     sels: SelectionSet,
@@ -70,20 +107,15 @@ fn break_in(
     allowed: &[ExclusiveRange<CharOffset>],
     pairs: &[Pair],
     comments: Option<&LineCommentTokens>,
-    indent: Option<BreakIndent>,
-    asked: &mut Vec<usize>,
+    indent_at: impl FnMut(ClusterStart) -> Option<BreakIndent>,
 ) -> Edited {
     let plan = plan_line_breaks(
         EditView::bind(&text, &sels),
         place,
         allowed,
         pairs,
-        TabStyle::Soft,
-        4,
-        NewLineIndent::Smart(|split: ClusterStart| {
-            asked.push(split.offset().index());
-            indent
-        }),
+        SOFT_4,
+        NewLineIndent::Smart(indent_at),
         |_| comments,
     );
     apply_line_break_plan(test_fixtures::testing::state(text, sels), plan)
@@ -384,7 +416,7 @@ fn insert_tab_hard_at_cursor() {
     // Hard tab at col 0 → inserts '\t', cursor stays on the original char.
     assert_state!(
         "-[h]>ello\n",
-        |(text, sels)| insert_tab(test_fixtures::testing::state(text, sels), TabStyle::Hard, 4),
+        |(text, sels)| insert_tab(test_fixtures::testing::state(text, sels), HARD_4),
         "\t-[h]>ello\n"
     );
 }
@@ -393,7 +425,7 @@ fn insert_tab_hard_at_cursor() {
 fn insert_tab_hard_mid_line() {
     assert_state!(
         "hel-[l]>o\n",
-        |(text, sels)| insert_tab(test_fixtures::testing::state(text, sels), TabStyle::Hard, 4),
+        |(text, sels)| insert_tab(test_fixtures::testing::state(text, sels), HARD_4),
         "hel\t-[l]>o\n"
     );
 }
@@ -403,7 +435,7 @@ fn insert_tab_hard_replaces_selection() {
     // Tab over a selection replaces it, same as typing any char.
     assert_state!(
         "-[hell]>o\n",
-        |(text, sels)| insert_tab(test_fixtures::testing::state(text, sels), TabStyle::Hard, 4),
+        |(text, sels)| insert_tab(test_fixtures::testing::state(text, sels), HARD_4),
         "\t-[o]>\n"
     );
 }
@@ -412,7 +444,7 @@ fn insert_tab_hard_replaces_selection() {
 fn insert_tab_hard_two_cursors() {
     assert_state!(
         "-{f}>oo-[ ]>bar\n",
-        |(text, sels)| insert_tab(test_fixtures::testing::state(text, sels), TabStyle::Hard, 4),
+        |(text, sels)| insert_tab(test_fixtures::testing::state(text, sels), HARD_4),
         "\t-{f}>oo\t-[ ]>bar\n"
     );
 }
@@ -422,7 +454,7 @@ fn insert_tab_soft_at_display_col0_inserts_full_width() {
     // Soft tab at col 0, tw=4 → 4 spaces.
     assert_state!(
         "-[h]>ello\n",
-        |(text, sels)| insert_tab(test_fixtures::testing::state(text, sels), TabStyle::Soft, 4),
+        |(text, sels)| insert_tab(test_fixtures::testing::state(text, sels), SOFT_4),
         "    -[h]>ello\n"
     );
 }
@@ -432,7 +464,7 @@ fn insert_tab_soft_at_display_col2_inserts_two_spaces() {
     // Soft tab at col 2, tw=4 → 2 spaces (to reach next stop at col 4).
     assert_state!(
         "he-[l]>lo\n",
-        |(text, sels)| insert_tab(test_fixtures::testing::state(text, sels), TabStyle::Soft, 4),
+        |(text, sels)| insert_tab(test_fixtures::testing::state(text, sels), SOFT_4),
         "he  -[l]>lo\n"
     );
 }
@@ -442,7 +474,7 @@ fn insert_tab_soft_at_display_col4_inserts_full_width() {
     // Already on a tab stop (col 4) → full tab-width of spaces.
     assert_state!(
         "abcd-[e]>\n",
-        |(text, sels)| insert_tab(test_fixtures::testing::state(text, sels), TabStyle::Soft, 4),
+        |(text, sels)| insert_tab(test_fixtures::testing::state(text, sels), SOFT_4),
         "abcd    -[e]>\n"
     );
 }
@@ -452,7 +484,7 @@ fn insert_tab_soft_after_tab_uses_current_display_col() {
     // "\tx" → cursor after 'x' is at display col 5, tw=4 → 3 spaces to col 8.
     assert_state!(
         "\tx-[y]>\n",
-        |(text, sels)| insert_tab(test_fixtures::testing::state(text, sels), TabStyle::Soft, 4),
+        |(text, sels)| insert_tab(test_fixtures::testing::state(text, sels), SOFT_4),
         "\tx   -[y]>\n"
     );
 }
@@ -464,7 +496,7 @@ fn insert_tab_soft_measures_a_later_cursor_against_the_line_the_deletion_left() 
     // though "e" is at col 2 of its own line in the original text.
     assert_state!(
         "x-{ab\nc}>d-[e]>\n",
-        |(text, sels)| insert_tab(test_fixtures::testing::state(text, sels), TabStyle::Soft, 4),
+        |(text, sels)| insert_tab(test_fixtures::testing::state(text, sels), SOFT_4),
         "x   -{d}>   -[e]>\n"
     );
 }
@@ -474,7 +506,13 @@ fn insert_tab_soft_tab_width_8() {
     // tw=8 at col 0 → 8 spaces.
     assert_state!(
         "-[h]>i\n",
-        |(text, sels)| insert_tab(test_fixtures::testing::state(text, sels), TabStyle::Soft, 8),
+        |(text, sels)| insert_tab(
+            test_fixtures::testing::state(text, sels),
+            IndentFormat {
+                style: TabStyle::Soft,
+                width: 8
+            }
+        ),
         "        -[h]>i\n"
     );
 }
@@ -485,7 +523,7 @@ fn insert_tab_soft_replaces_selection() {
     // cursor's column (which is the selection start).
     assert_state!(
         "-[hell]>o\n",
-        |(text, sels)| insert_tab(test_fixtures::testing::state(text, sels), TabStyle::Soft, 4),
+        |(text, sels)| insert_tab(test_fixtures::testing::state(text, sels), SOFT_4),
         "    -[o]>\n"
     );
 }
@@ -497,7 +535,7 @@ fn insert_tab_soft_two_cursors_different_lines() {
     // Line 1: cursor on 'z' (col 2) → 2 spaces to reach col 4.
     assert_state!(
         "ab-{c}>\nxy-[z]>\n",
-        |(text, sels)| insert_tab(test_fixtures::testing::state(text, sels), TabStyle::Soft, 4),
+        |(text, sels)| insert_tab(test_fixtures::testing::state(text, sels), SOFT_4),
         "ab  -{c}>\nxy  -[z]>\n"
     );
 }
@@ -515,7 +553,7 @@ fn insert_tab_soft_two_cursors_same_line() {
     // spaces needed = 4.
     assert_state!(
         "ab-{c}> xy-[z]>\n",
-        |(text, sels)| insert_tab(test_fixtures::testing::state(text, sels), TabStyle::Soft, 4),
+        |(text, sels)| insert_tab(test_fixtures::testing::state(text, sels), SOFT_4),
         "ab  -{c}> xy    -[z]>\n"
     );
 }
@@ -533,7 +571,7 @@ fn insert_tab_soft_two_cursors_same_line_not_on_stop() {
     // spaces needed = 3.
     assert_state!(
         "abc-{d}>e fg-[h]>\n",
-        |(text, sels)| insert_tab(test_fixtures::testing::state(text, sels), TabStyle::Soft, 4),
+        |(text, sels)| insert_tab(test_fixtures::testing::state(text, sels), SOFT_4),
         "abc -{d}>e fg   -[h]>\n"
     );
 }
@@ -545,7 +583,7 @@ fn insert_tab_soft_expands_a_tab_between_cursors_from_the_stop_the_first_left() 
     // full 4. Measured against the original text the tab would end at col 4.
     assert_state!(
         "a-{\t}>-[x]>\n",
-        |(text, sels)| insert_tab(test_fixtures::testing::state(text, sels), TabStyle::Soft, 4),
+        |(text, sels)| insert_tab(test_fixtures::testing::state(text, sels), SOFT_4),
         "a   -{\t}>    -[x]>\n"
     );
 }
@@ -556,12 +594,24 @@ fn insert_tab_soft_tab_width_1() {
     // inserted regardless of the cursor's column.
     assert_state!(
         "-[h]>i\n",
-        |(text, sels)| insert_tab(test_fixtures::testing::state(text, sels), TabStyle::Soft, 1),
+        |(text, sels)| insert_tab(
+            test_fixtures::testing::state(text, sels),
+            IndentFormat {
+                style: TabStyle::Soft,
+                width: 1
+            }
+        ),
         " -[h]>i\n"
     );
     assert_state!(
         "he-[l]>lo\n",
-        |(text, sels)| insert_tab(test_fixtures::testing::state(text, sels), TabStyle::Soft, 1),
+        |(text, sels)| insert_tab(
+            test_fixtures::testing::state(text, sels),
+            IndentFormat {
+                style: TabStyle::Soft,
+                width: 1
+            }
+        ),
         "he -[l]>lo\n"
     );
 }
@@ -1017,8 +1067,7 @@ fn break_unindented(
         place,
         allowed,
         DEFAULT_PAIRS,
-        TabStyle::Soft,
-        4,
+        SOFT_4,
         NewLineIndent::<fn(ClusterStart) -> Option<BreakIndent>>::LeftMargin,
         |_| None,
     );
@@ -1332,7 +1381,7 @@ fn insert_tab_soft_counts_a_wide_char_as_two_columns() {
     // Cursor after one 2-cell CJK char sits at display col 2: two spaces to col 4.
     assert_state!(
         "\u{6f22}-[x]>\n",
-        |(text, sels)| insert_tab(test_fixtures::testing::state(text, sels), TabStyle::Soft, 4),
+        |(text, sels)| insert_tab(test_fixtures::testing::state(text, sels), SOFT_4),
         "\u{6f22}  -[x]>\n"
     );
 }
@@ -1341,7 +1390,7 @@ fn insert_tab_soft_counts_a_wide_char_as_two_columns() {
 fn insert_tab_soft_counts_a_combining_cluster_as_one_column() {
     assert_state!(
         "e\u{301}-[x]>\n",
-        |(text, sels)| insert_tab(test_fixtures::testing::state(text, sels), TabStyle::Soft, 4),
+        |(text, sels)| insert_tab(test_fixtures::testing::state(text, sels), SOFT_4),
         "e\u{301}   -[x]>\n"
     );
 }
@@ -1409,8 +1458,7 @@ fn line_break_renders_the_computed_width_in_the_tab_style() {
         LineBreak::AtCursor,
         &[],
         &[],
-        TabStyle::Hard,
-        4,
+        HARD_4,
         NewLineIndent::Smart(|_| indent(6, false)),
         |_| None,
     );
@@ -1713,8 +1761,7 @@ fn applying_a_line_break_plan_to_another_text_panics() {
         LineBreak::AtCursor,
         &[],
         &[],
-        TabStyle::Soft,
-        4,
+        SOFT_4,
         NewLineIndent::Smart(|_| None),
         |_| None,
     );
@@ -1731,8 +1778,7 @@ fn applying_a_line_break_plan_to_another_number_of_selections_panics() {
         LineBreak::AtCursor,
         &[],
         &[],
-        TabStyle::Soft,
-        4,
+        SOFT_4,
         NewLineIndent::Smart(|_| None),
         |_| None,
     );

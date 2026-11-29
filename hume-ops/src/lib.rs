@@ -69,11 +69,12 @@ pub enum LineEnd {
 ///
 /// This family needs more than the shared `(EditState, count, MotionMode)`
 /// shape: `hume-ops` cannot depend on `hume-editor`'s settings, so the
-/// caller resolves `whitespace`/`chars` and passes them in, the same way
-/// `tab_width`/`TabStyle` are resolved and passed to `align_selections`/
-/// `insert_tab`. Keeping this as its own struct (rather than widening every
-/// `hume-ops` selection command's signature) means the large majority of
-/// registrations (the word-unrelated ones) never carry data they ignore.
+/// caller resolves `whitespace`/`chars` and passes them in, the same way an
+/// `IndentFormat` or a tab width is resolved and passed to
+/// `insert_tab`/`align_selections`. Keeping this as its own struct (rather
+/// than widening every `hume-ops` selection command's signature) means the
+/// large majority of registrations (the word-unrelated ones) never carry
+/// data they ignore.
 #[derive(Debug, Clone, Copy)]
 pub struct WordCtx<'a> {
     pub mode: MotionMode,

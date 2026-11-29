@@ -17,15 +17,23 @@ pub enum TabStyle {
     Soft,
 }
 
-impl TabStyle {
-    /// `width` columns of leading whitespace: tabs then spaces for `Hard`
+/// How a buffer writes indentation: its `indent-style` and `indent-width`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct IndentFormat {
+    pub style: TabStyle,
+    /// Columns per indent level and per tab stop.
+    pub width: u8,
+}
+
+impl IndentFormat {
+    /// `cols` columns of leading whitespace: tabs then spaces for `Hard`
     /// (a tab is one indent stop wide), spaces for `Soft`.
-    pub fn render_indent(self, width: BufferLineCol, tab_width: u8) -> String {
-        let width = width.get() as usize;
-        match self {
-            Self::Soft => " ".repeat(width),
-            Self::Hard => {
-                let tw = indent_stop(1, tab_width) as usize;
+    pub fn render(self, cols: BufferLineCol) -> String {
+        let width = cols.get() as usize;
+        match self.style {
+            TabStyle::Soft => " ".repeat(width),
+            TabStyle::Hard => {
+                let tw = indent_stop(1, self.width) as usize;
                 std::iter::repeat_n('\t', width / tw)
                     .chain(std::iter::repeat_n(' ', width % tw))
                     .collect()

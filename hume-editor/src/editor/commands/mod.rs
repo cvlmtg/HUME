@@ -18,7 +18,7 @@ pub(in crate::editor::commands) const FALLBACK_THEME_LABEL: &str = "fallback (bu
 
 use hume_core::{BufferId, PaneId, Severity};
 use hume_editing::selection::SelectionSet;
-use hume_editing::tab_style::TabStyle;
+use hume_editing::tab_style::IndentFormat;
 use hume_engine::display_lines::DisplayColTarget;
 use hume_engine::pane::Pane;
 use hume_engine::pipeline::EngineView;
@@ -237,18 +237,16 @@ pub(in crate::editor) fn pane_view<'a>(
     t.state(&state.panes.entries, view).view(text)
 }
 
-/// `doc`'s effective `indent-style`/`indent-width` pair: buffer override → global
-/// default for each. The one place a caller needing *both* settings together
-/// (Tab dispatch, `>`/`<` indent/unindent) reads them, rather than repeating
-/// the two `overrides.tab_style(...)`/`overrides.tab_width(...)` calls at
-/// each site. A caller needing only `tab_width` (e.g. `cmd_align_selections`,
-/// dedent-on-Backspace) has no use for the other half and reads
-/// `overrides.tab_width` directly instead.
-pub(super) fn tab_format(doc: &Buffer, settings: &EditorSettings) -> (TabStyle, u8) {
-    (
-        doc.overrides.indent_style(settings),
-        doc.overrides.indent_width(settings),
-    )
+/// `doc`'s effective `indent-style` and `indent-width`: buffer override →
+/// global default for each. The one place a caller that writes indentation
+/// (Tab, `>`/`<`, a line break, electric dedent) reads them. A caller
+/// needing only the width (`cmd_align_selections`, dedent on Backspace)
+/// reads `overrides.indent_width` directly.
+pub(super) fn indent_format(doc: &Buffer, settings: &EditorSettings) -> IndentFormat {
+    IndentFormat {
+        style: doc.overrides.indent_style(settings),
+        width: doc.overrides.indent_width(settings),
+    }
 }
 
 /// `doc`'s effective `word-chars`: buffer override → global default, as

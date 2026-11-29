@@ -5,7 +5,7 @@ use hume_editing::edit::{Edited, Landing, Landings, edit};
 use hume_editing::indent::ElectricTrigger;
 use hume_editing::selection::EditView;
 use hume_editing::state::EditState;
-use hume_editing::tab_style::TabStyle;
+use hume_editing::tab_style::IndentFormat;
 use hume_editing::text::{BufferText, TextVersion};
 use hume_rope::cluster::{ClusterRange, ClusterStart};
 use hume_rope::column::BufferLineCol;
@@ -106,15 +106,14 @@ struct Rewrite {
 /// it, asked once per line with where the trigger lands for its first
 /// candidate, and the trigger. A line is rewritten only when that width is
 /// smaller than its current indent, so typing on after a dedent changes
-/// nothing. The new indent is rendered in `style`.
+/// nothing. The new indent is rendered in `format`.
 ///
 /// # Panics
 /// Panics if `candidates` were read from another text.
 pub fn plan_electric_dedent(
     text: &BufferText,
     candidates: ElectricCandidates,
-    style: TabStyle,
-    tab_width: u8,
+    format: IndentFormat,
     mut width_of: impl FnMut(ContentLine, ClusterStart, ElectricTrigger) -> Option<BufferLineCol>,
 ) -> ElectricPlan {
     assert!(
@@ -130,7 +129,7 @@ pub fn plan_electric_dedent(
             Some((previous_line, changed)) if previous_line == line => changed,
             _ => {
                 let rewrite = width_of(line, at, candidates.trigger)
-                    .and_then(|width| rewrite(text, line, width, style, tab_width));
+                    .and_then(|width| rewrite(text, line, width, format));
                 let changed = rewrite.is_some();
                 rewrites.extend(rewrite);
                 previous = Some((line, changed));
@@ -156,14 +155,13 @@ fn rewrite(
     text: &BufferText,
     line: ContentLine,
     width: BufferLineCol,
-    style: TabStyle,
-    tab_width: u8,
+    format: IndentFormat,
 ) -> Option<Rewrite> {
-    let (ws_end, current) = text.columns().indent(line, tab_width);
+    let (ws_end, current) = text.columns().indent(line, format.width);
     if width >= current {
         return None;
     }
-    let rendered = style.render_indent(width, tab_width);
+    let rendered = format.render(width);
     let start = text.lines().start(line);
     let mut new_indent = rendered.chars();
     let removed_start = text

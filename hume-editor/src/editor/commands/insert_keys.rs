@@ -30,7 +30,7 @@ use crate::editor::input_stack::InsertEntry;
 
 use super::{
     FocusedPane, apply_focused_edit_grouped, apply_pane_motion, arm_autoindent, autoindent_owned,
-    break_line, doc, effective_word_chars, electric_dedent, pane_view, tab_format,
+    break_line, doc, effective_word_chars, electric_dedent, indent_format, pane_view,
 };
 
 /// Runs `key`'s Insert-mode default behaviour against `fp`'s (pane,
@@ -115,8 +115,8 @@ pub(in crate::editor) fn insert_default_key(
         // Governed by the `indent-style` setting: Hard inserts a literal `\t`,
         // Soft inserts spaces to the next tab stop (width from `indent-width`).
         KeyCode::Tab => {
-            let (style, tw) = tab_format(doc(state, view, fp.pane()), &state.settings);
-            apply_focused_edit_grouped(state, view, fp, move |s| insert_tab(s, style, tw));
+            let format = indent_format(doc(state, view, fp.pane()), &state.settings);
+            apply_focused_edit_grouped(state, view, fp, move |s| insert_tab(s, format));
             true
         }
 

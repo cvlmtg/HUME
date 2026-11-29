@@ -2,13 +2,23 @@ use super::super::*;
 use hume_editing::changeset::Assoc;
 use hume_editing::indent::ElectricTrigger;
 use hume_editing::selection::{EditView, SelectionSet};
-use hume_editing::tab_style::TabStyle;
+use hume_editing::tab_style::{IndentFormat, TabStyle};
 use hume_editing::text::BufferText;
 use hume_rope::column::BufferLineCol;
 use hume_rope::line::ContentLine;
 use hume_rope::offset::{CharOffset, ExclusiveRange};
 use pretty_assertions::assert_eq;
 use test_fixtures::testing::{IntoTestResult, parse_state, serialize_state, state};
+
+const HARD_4: IndentFormat = IndentFormat {
+    style: TabStyle::Hard,
+    width: 4,
+};
+
+const SOFT_4: IndentFormat = IndentFormat {
+    style: TabStyle::Soft,
+    width: 4,
+};
 
 /// Each selection's record: its line's start, the line's whitespace up to
 /// `ws_len` chars, and `armed` as the text that whitespace was armed with.
@@ -47,10 +57,15 @@ fn dedent(
         &records,
         ElectricTrigger::Typed,
     );
-    let plan = plan_electric_dedent(&text, candidates, style, 4, |line, cursor, _| {
-        asked.push((line.index(), cursor.offset().index()));
-        width.map(BufferLineCol::new)
-    });
+    let plan = plan_electric_dedent(
+        &text,
+        candidates,
+        IndentFormat { style, width: 4 },
+        |line, cursor, _| {
+            asked.push((line.index(), cursor.offset().index()));
+            width.map(BufferLineCol::new)
+        },
+    );
     let rewritten = plan
         .rewritten()
         .iter()
@@ -228,7 +243,7 @@ fn the_old_indent_end_maps_to_the_new_indent_end() {
         &records,
         ElectricTrigger::Typed,
     );
-    let plan = plan_electric_dedent(&text, candidates, TabStyle::Hard, 4, |_, _, _| {
+    let plan = plan_electric_dedent(&text, candidates, HARD_4, |_, _, _| {
         Some(BufferLineCol::new(6))
     });
     let edited = apply_electric_plan(state(text, sels), plan);
@@ -249,7 +264,7 @@ fn applying_an_electric_plan_to_another_text_panics() {
         &records,
         ElectricTrigger::Typed,
     );
-    let plan = plan_electric_dedent(&text, candidates, TabStyle::Soft, 4, |_, _, _| {
+    let plan = plan_electric_dedent(&text, candidates, SOFT_4, |_, _, _| {
         Some(BufferLineCol::new(0))
     });
     let (other_text, other_sels) = parse_state("    ]-[\n]>");
@@ -267,7 +282,7 @@ fn planning_with_candidates_of_another_text_panics() {
         ElectricTrigger::Typed,
     );
     let (other_text, _) = parse_state("    ]-[\n]>");
-    plan_electric_dedent(&other_text, candidates, TabStyle::Soft, 4, |_, _, _| None);
+    plan_electric_dedent(&other_text, candidates, SOFT_4, |_, _, _| None);
 }
 
 /// U+3000 is one char 2 columns wide, and `é` is `e` plus a combining
@@ -329,7 +344,7 @@ fn a_line_break_is_asked_about_a_selections_start() {
         ElectricTrigger::LineBreak,
     );
     let mut asked = Vec::new();
-    plan_electric_dedent(&text, candidates, TabStyle::Soft, 4, |line, at, trigger| {
+    plan_electric_dedent(&text, candidates, SOFT_4, |line, at, trigger| {
         asked.push((line.index(), at.offset().index(), trigger));
         None
     });
@@ -350,7 +365,7 @@ fn a_line_break_rewrites_the_line_of_a_selections_start() {
         &records,
         ElectricTrigger::LineBreak,
     );
-    let plan = plan_electric_dedent(&text, candidates, TabStyle::Soft, 4, |_, _, _| {
+    let plan = plan_electric_dedent(&text, candidates, SOFT_4, |_, _, _| {
         Some(BufferLineCol::new(0))
     });
     assert_eq!(plan.rewritten(), [(0, ContentLine::new(1))]);

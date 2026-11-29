@@ -8,7 +8,7 @@ use hume_editing::edit::Landing;
 use hume_editing::indent::BreakIndent;
 use hume_editing::selection::EditView;
 use hume_editing::state::EditState;
-use hume_editing::tab_style::TabStyle;
+use hume_editing::tab_style::{IndentFormat, TabStyle};
 use hume_editing::text::{BufferText, TextVersion};
 use hume_rope::cluster::{ClusterRange, ClusterStart};
 use hume_rope::line::ContentLine;
@@ -229,7 +229,7 @@ impl<F: FnMut(ClusterStart) -> Option<BreakIndent>> NewLineIndent<F> {
 /// Plan a line break for each selection of `view`, each new line indented
 /// as `new_indent` says.
 ///
-/// A computed width is rendered in `style`. With `after_token` set and a
+/// A computed width is rendered in `format`. With `after_token` set and a
 /// cursor between the halves of an asymmetric pair of `pairs`, the break
 /// opens a block: an inner line one level deeper, then the closer on a line
 /// of its own. A pair that is text inside a string is no token of the tree,
@@ -246,14 +246,12 @@ impl<F: FnMut(ClusterStart) -> Option<BreakIndent>> NewLineIndent<F> {
 /// that line's indent, token and the blanks after the token, up to the
 /// break, in place of any other indent. A line opened above a comment line
 /// starts with its whole prefix.
-#[allow(clippy::too_many_arguments)]
 pub fn plan_line_breaks<'t>(
     view: EditView<'_>,
     place: LineBreak,
     allowed: &[ExclusiveRange<CharOffset>],
     pairs: &[Pair],
-    style: TabStyle,
-    tab_width: u8,
+    format: IndentFormat,
     mut new_indent: NewLineIndent<impl FnMut(ClusterStart) -> Option<BreakIndent>>,
     mut line_comments: impl FnMut(ClusterStart) -> Option<&'t LineCommentTokens>,
 ) -> LineBreakPlan {
@@ -295,13 +293,13 @@ pub fn plan_line_breaks<'t>(
                                 String::new(),
                             ),
                             Some(BreakIndent { width, after_token }) => {
-                                let new_line =
-                                    |width| format!("\n{}", style.render_indent(width, tab_width));
+                                let new_line = |width| format!("\n{}", format.render(width));
                                 let opens_block = after_token
                                     && pair_around(text, head, pairs)
                                         .is_some_and(|p| !p.is_symmetric());
                                 if opens_block {
-                                    let inner = width.advance_saturating(indent_stop(1, tab_width));
+                                    let inner =
+                                        width.advance_saturating(indent_stop(1, format.width));
                                     (new_line(inner), new_line(width))
                                 } else {
                                     (new_line(width), String::new())
@@ -335,7 +333,7 @@ pub fn plan_line_breaks<'t>(
                                     .flatten();
                                 computed.map_or_else(
                                     || new_indent.fallback(text, indent),
-                                    |c| style.render_indent(c.width, tab_width),
+                                    |c| format.render(c.width),
                                 )
                             }
                         };
@@ -437,25 +435,25 @@ pub fn clear_blank_line_indent(state: EditState, allowed: &[ExclusiveRange<CharO
     })
 }
 
-/// Insert a tab at every selection, governed by `style` and `tab_width`.
+/// Insert a tab at every selection, governed by `format`.
 ///
 /// - **`TabStyle::Hard`**: delegates to `insert_char(.., '\t')`, same as
 ///   typing any other character.
 /// - **`TabStyle::Soft`**: inserts enough spaces to reach the next tab stop.
 ///   The display column of the cursor is computed with tab expansion (see
-///   [`hume_editing::text::ColumnView::display_col`]); `spaces = tab_width -
-///   (display_col % tab_width)`, so a cursor already on a stop gets a full
-///   tab-width of spaces.
+///   [`hume_editing::text::ColumnView::display_col`]); `spaces = width -
+///   (display_col % width)`, so a cursor already on a stop gets a full
+///   `width` of spaces.
 ///
 /// Non-collapsed selections are deleted first, same as `insert_char`: Tab
 /// over a selection replaces it, just like typing any other key.
-pub fn insert_tab(state: EditState, style: TabStyle, tab_width: u8) -> Edited {
-    if style == TabStyle::Hard {
+pub fn insert_tab(state: EditState, format: IndentFormat) -> Edited {
+    if format.style == TabStyle::Hard {
         return insert_char(state, '\t');
     }
     // A selection's deletion can join lines, so tab stops are read from the
     // text left once every selection is cleared.
-    insert_str(state, "").then(|state| spaces_to_stops(state, tab_width))
+    insert_str(state, "").then(|state| spaces_to_stops(state, format.width))
 }
 
 /// Spaces to the next tab stop at every cursor. An earlier cursor on the same
