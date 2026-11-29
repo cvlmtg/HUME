@@ -190,6 +190,33 @@ fn shift_o_on_a_comment_line_continues_it_above() {
 }
 
 #[test]
+fn esc_on_an_untouched_continued_comment_drops_the_blank_after_its_token() {
+    let mut ed = rust_editor("    // a-[\n]>");
+
+    ed.feed_keys([key('i'), key_enter(), key_esc()]);
+
+    assert_eq!(ed.doc().text().to_string(), "    // a\n    //\n");
+}
+
+#[test]
+fn enter_on_an_untouched_continued_comment_drops_the_blank_after_its_token() {
+    let mut ed = rust_editor("// a-[\n]>");
+
+    ed.feed_keys([key('i'), key_enter(), key_enter()]);
+
+    assert_eq!(state(&ed), "// a\n//\n// -[\n]>");
+}
+
+#[test]
+fn esc_keeps_a_continued_comment_with_typed_text() {
+    let mut ed = rust_editor("// a-[\n]>");
+
+    ed.feed_keys([key('i'), key_enter(), key('b'), key(' '), key_esc()]);
+
+    assert_eq!(ed.doc().text().to_string(), "// a\n// b \n");
+}
+
+#[test]
 fn j_drops_the_joined_comment_lines_token_in_one_undo_step() {
     let mut ed = rust_editor("// -[a]>\n// b\n");
 

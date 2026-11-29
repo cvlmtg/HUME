@@ -34,8 +34,8 @@ pub use increment::{
 };
 pub use indent::{indent_lines, unindent_lines};
 pub use insert::{
-    LineBreak, LineBreakPlan, NewLineIndent, apply_line_break_plan, clear_blank_line_indent,
-    insert_char, insert_placement, insert_str, insert_tab, insert_values, owned_blank_indent,
+    LineBreak, LineBreakPlan, NewLineIndent, apply_line_break_plan, clear_owned_trailing_blanks,
+    insert_char, insert_placement, insert_str, insert_tab, insert_values, owned_trailing_blanks_at,
     plan_line_breaks,
 };
 pub use join::{JoinPlan, apply_join_plan, plan_join_lines};

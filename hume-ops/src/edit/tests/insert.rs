@@ -121,9 +121,9 @@ fn break_in(
     apply_line_break_plan(test_fixtures::testing::state(text, sels), plan)
 }
 
-fn clear_blank_line_indent_owning(text: BufferText, sels: SelectionSet) -> Edited {
+fn clear_trailing_blanks_owning(text: BufferText, sels: SelectionSet) -> Edited {
     let allowed = owns_every_line(&text, &sels);
-    clear_blank_line_indent(test_fixtures::testing::state(text, sels), &allowed)
+    clear_owned_trailing_blanks(test_fixtures::testing::state(text, sels), &allowed)
 }
 
 // ── insert_char ───────────────────────────────────────────────────────────
@@ -1273,14 +1273,14 @@ fn unindented_above_line_at_cursors_on_several_lines() {
     );
 }
 
-// ── owned_blank_indent (autoindent ownership containment) ────────────────
+// ── owned_trailing_blanks_at (autoindent ownership containment) ──────────
 //
-// `line_break_owning`/`clear_blank_line_indent_owning` above cover
+// `line_break_owning`/`clear_trailing_blanks_owning` above cover
 // the common case: a session that owns exactly its cursor's current line. These exercise the containment check itself: what
 // changes ownership once a session's record and the buffer diverge.
 
 #[test]
-fn owned_blank_indent_rejects_whitespace_typed_past_owned_end() {
+fn owned_trailing_blanks_rejects_whitespace_typed_past_owned_end() {
     // Buffer "x\n  \n": line 1 is "  " (chars 2..4) + '\n' at 4. `allowed`
     // records an *empty* range at the line's start (as if nothing was
     // copied there, an unindented `o`/`O`), but the line now reads as blank
@@ -1292,11 +1292,11 @@ fn owned_blank_indent_rejects_whitespace_typed_past_owned_end() {
         .offset();
     let line_start = text.line_to_char(text.char_to_line(head).into());
     let allowed = ExclusiveRange::new(line_start, line_start);
-    assert_eq!(owned_blank_indent(&text, head, Some(allowed)), None);
+    assert_eq!(owned_trailing_blanks_at(&text, head, Some(allowed)), None);
 }
 
 #[test]
-fn owned_blank_indent_accepts_backspaced_indent_within_owned_range() {
+fn owned_trailing_blanks_accepts_backspaced_indent_within_owned_range() {
     // Same buffer, but `allowed` records a range wider than the line's
     // *current* whitespace, as if more was typed and then backspaced away.
     // The remaining whitespace is a subset of what the session owns, so
@@ -1308,11 +1308,11 @@ fn owned_blank_indent_accepts_backspaced_indent_within_owned_range() {
         .offset();
     let line_start = text.line_to_char(text.char_to_line(head).into());
     let allowed = ExclusiveRange::new(line_start, line_start.shift(10));
-    assert!(owned_blank_indent(&text, head, Some(allowed)).is_some());
+    assert!(owned_trailing_blanks_at(&text, head, Some(allowed)).is_some());
 }
 
 #[test]
-fn owned_blank_indent_rejects_a_different_blank_line() {
+fn owned_trailing_blanks_rejects_a_different_blank_line() {
     // Buffer "  \n  \n": two identical blank lines. `allowed` records
     // ownership of line 0's indent, but the cursor sits on line 1: blank in
     // its own right, but not the line this session armed. This is the
@@ -1325,68 +1325,68 @@ fn owned_blank_indent_rejects_a_different_blank_line() {
         .head()
         .offset();
     let allowed = ExclusiveRange::new(CharOffset::new(0), CharOffset::new(2));
-    assert_eq!(owned_blank_indent(&text, head, Some(allowed)), None);
+    assert_eq!(owned_trailing_blanks_at(&text, head, Some(allowed)), None);
 }
 
-// ── clear_blank_line_indent (vim autoindent parity on Insert-mode exit) ───
+// ── clear_owned_trailing_blanks (vim autoindent parity on Insert-mode exit)
 
 #[test]
-fn clear_blank_line_indent_clears_whitespace_only_line() {
+fn clear_owned_trailing_blanks_clears_whitespace_only_line() {
     // Cursor on a blank, auto-indented line: its whitespace is cleared,
     // cursor lands on the resulting (now truly empty) line's '\n'.
     assert_state!(
         "-[ ]> \n",
-        |(text, sels)| clear_blank_line_indent_owning(text, sels),
+        |(text, sels)| clear_trailing_blanks_owning(text, sels),
         "-[\n]>"
     );
 }
 
 #[test]
-fn clear_blank_line_indent_no_op_on_content_line() {
+fn clear_owned_trailing_blanks_no_op_on_content_line() {
     // Cursor on a line with real content: identity edit, nothing cleared.
     assert_state!(
         "-[f]>oo\n",
-        |(text, sels)| clear_blank_line_indent_owning(text, sels),
+        |(text, sels)| clear_trailing_blanks_owning(text, sels),
         "-[f]>oo\n"
     );
 }
 
 #[test]
-fn clear_blank_line_indent_multi_cursor_only_clears_blank_line() {
+fn clear_owned_trailing_blanks_multi_cursor_only_clears_blank_line() {
     // One cursor on a content line, one on a blank auto-indented line: only
     // the blank line's whitespace is cleared; the content-line cursor is an
     // identity edit.
     assert_state!(
         "-{f}>oo\n -[ ]>\n",
-        |(text, sels)| clear_blank_line_indent_owning(text, sels),
+        |(text, sels)| clear_trailing_blanks_owning(text, sels),
         "-{f}>oo\n-[\n]>"
     );
 }
 
 #[test]
-fn clear_blank_line_indent_two_cursors_same_line_merge() {
+fn clear_owned_trailing_blanks_two_cursors_same_line_merge() {
     // Two cursors on the same blank line: both clear it and land on the same
     // spot, so the selections merge into one.
     assert_state!(
         "-{ }> -[ ]>\n",
-        |(text, sels)| clear_blank_line_indent_owning(text, sels),
+        |(text, sels)| clear_trailing_blanks_owning(text, sels),
         "-[\n]>"
     );
 }
 
 #[test]
-fn clear_blank_line_indent_second_cursor_on_blank_line_newline() {
+fn clear_owned_trailing_blanks_second_cursor_on_blank_line_newline() {
     // The second cursor sits on the blank line's structural '\n'. Both
     // cursors clear the line and land on the same spot, so they merge.
     assert_state!(
         "-{ }> -[\n]>",
-        |(text, sels)| clear_blank_line_indent_owning(text, sels),
+        |(text, sels)| clear_trailing_blanks_owning(text, sels),
         "-[\n]>"
     );
 }
 
 #[test]
-fn clear_blank_line_indent_preserves_non_collapsed_selection() {
+fn clear_owned_trailing_blanks_preserves_non_collapsed_selection() {
     // One collapsed cursor on a blank indented line, plus a non-collapsed
     // selection elsewhere: the blank line is trimmed as usual, but the
     // other selection's anchor and head must both survive, not collapse to
@@ -1394,7 +1394,7 @@ fn clear_blank_line_indent_preserves_non_collapsed_selection() {
     // selection B covers "ar" in "bar" on line2.
     assert_state!(
         "foo\n-{ }>\nb-[ar]>\n",
-        |(text, sels)| clear_blank_line_indent_owning(text, sels),
+        |(text, sels)| clear_trailing_blanks_owning(text, sels),
         "foo\n-{\n}>b-[ar]>\n"
     );
 }
@@ -1408,6 +1408,65 @@ fn insert_char_combining_codepoint() {
         "-[h]>ello\n",
         |(text, sels)| insert_char(test_fixtures::testing::state(text, sels), '\u{0301}'),
         "\u{0301}-[h]>ello\n"
+    );
+}
+
+// ── Trailing blanks of a line the session wrote whole ─────────────────
+
+/// Each selection's `[line start, head)`, as `arm_autoindent` records it.
+fn owns_to_head(text: &BufferText, sels: &SelectionSet) -> Vec<ExclusiveRange<CharOffset>> {
+    hume_editing::selection::EditView::bind(text, sels)
+        .iter()
+        .map(|sel| {
+            let head = sel.head().offset();
+            ExclusiveRange::new(line_indent_range(text, head).chars().start, head)
+        })
+        .collect()
+}
+
+#[test]
+fn clearing_an_untouched_continued_comment_drops_the_blank_after_its_token() {
+    assert_state!(
+        "    // -[\n]>",
+        |(text, sels)| {
+            let allowed = owns_to_head(&text, &sels);
+            clear_owned_trailing_blanks(test_fixtures::testing::state(text, sels), &allowed)
+        },
+        "    //-[\n]>"
+    );
+}
+
+#[test]
+fn a_break_on_an_untouched_continued_comment_drops_the_blank_after_its_token() {
+    let tokens = LineCommentTokens::from_strs(&["//"]);
+    assert_state!(
+        "    // -[\n]>",
+        |(text, sels)| {
+            let allowed = owns_to_head(&text, &sels);
+            break_in(
+                text,
+                sels,
+                LineBreak::AtCursor,
+                &allowed,
+                &[],
+                Some(CommentTokens::Line(&tokens)),
+                |_| None,
+            )
+        },
+        "    //\n    // -[\n]>"
+    );
+}
+
+#[test]
+fn clearing_keeps_a_line_with_text_past_the_owned_range() {
+    // The session wrote "// " (chars 0..3); "x " was typed after it.
+    assert_state!(
+        "// x -[\n]>",
+        |(text, sels)| {
+            let allowed = [ExclusiveRange::new(CharOffset::new(0), CharOffset::new(3))];
+            clear_owned_trailing_blanks(test_fixtures::testing::state(text, sels), &allowed)
+        },
+        "// x -[\n]>"
     );
 }
 

@@ -19,7 +19,7 @@ use super::apply_edit;
 use super::comment::line_comment_token;
 use crate::auto_pairs::{Pair, pair_around};
 use crate::register::Placement;
-use crate::word_unit::next_nonblank;
+use crate::word_unit::{next_nonblank, prev_nonblank};
 
 /// Insert `ch` at every selection.
 ///
@@ -72,12 +72,6 @@ fn insert_with<'t>(state: EditState, text_of: impl Fn(usize) -> &'t str) -> Edit
     })
 }
 
-/// Returns `true` if `line` has leading whitespace and nothing else before its
-/// `\n`: a blank, auto-indented line with no real content.
-fn is_blank_indented_line(indent: LineIndent) -> bool {
-    indent.ws_end > indent.start && indent.is_blank()
-}
-
 /// Where a line starts, where its leading whitespace ends, and its `\n`.
 #[derive(Clone, Copy)]
 pub(in crate::edit) struct LineIndent {
@@ -101,11 +95,11 @@ impl LineIndent {
 
 /// The indent of the line containing `pos`. Single source of truth for that
 /// computation: every caller that needs a line's indent bounds (the
-/// blank-line ownership check below, the indent a line break copies and
-/// the line start a break above goes in at, electric dedent's check that a
-/// line still holds its armed indent, and the sibling test module's
-/// `owns_every_line` stand-in for `arm_autoindent`) goes through this
-/// instead of re-deriving it.
+/// ownership check below, the indent a line break copies and the line start
+/// a break above goes in at, electric dedent's check that a line still holds
+/// its armed indent, and the sibling test module's `owns_every_line` and
+/// `owns_to_head` stand-ins for `arm_autoindent`) goes through this instead
+/// of re-deriving it.
 pub(in crate::edit) fn line_indent_range(text: &BufferText, pos: CharOffset) -> LineIndent {
     let line_idx = text.char_to_line(pos);
     LineIndent {
@@ -115,50 +109,57 @@ pub(in crate::edit) fn line_indent_range(text: &BufferText, pos: CharOffset) -> 
     }
 }
 
-/// The indent `[line_start, ws_end)` when it is a blank, auto-indented line (see
-/// [`is_blank_indented_line`]) AND that whitespace lies entirely within
-/// `allowed`, the range some insert session recorded as its own
-/// auto-inserted indent, in `pos`'s coordinate space.
+/// The blanks that end `indent`'s line when the whole line before its `\n`
+/// lies within `allowed`, the range some insert session recorded as its own
+/// auto-inserted text, in `indent`'s coordinate space. On a blank line they
+/// are its indent; on a continued comment line the user left as it was,
+/// the blanks after the comment token. `None` when the line ends in no
+/// blank.
 ///
 /// Containment, not equality of the whole range: `line_start == allowed.start`
 /// pins this to the *same* line the record was armed for: a cursor motion
 /// off that line leaves `allowed` pointing at a now-unrelated offset, so the
 /// check fails without anything having to invalidate the record. Meanwhile
-/// `ws_end <= allowed.end` lets the whitespace *shrink* (a Backspace back
+/// `line_break <= allowed.end` lets the line *shrink* (a Backspace back
 /// toward `line_start`) without losing ownership, but never lets it exceed
 /// what the session itself inserted (typed content stays outside `allowed`
 /// once `ChangeSet::map_ranges`' `Assoc::Before` end-mapping pins the record
 /// short of it; see `apply_doc_edit_grouped`'s own comment).
 ///
 /// Single source of truth for "is this whitespace the session's own to
-/// vacate": [`owned_blank_indent`] (the editor's exit pre-flight check),
-/// [`plan_line_breaks`] (a break vacating it) and [`clear_blank_line_indent`]
-/// (the trim itself) all read this, so gate, break and trim can never drift
-/// on what counts as owned.
-fn owned_indent(
+/// vacate": [`owned_trailing_blanks_at`] (the editor's exit pre-flight
+/// check), [`plan_line_breaks`] (a break vacating it) and
+/// [`clear_owned_trailing_blanks`] (the trim itself) all read this, so gate,
+/// break and trim can never drift on what counts as owned.
+fn owned_trailing_blanks(
     text: &BufferText,
     indent: LineIndent,
     allowed: Option<ExclusiveRange<CharOffset>>,
 ) -> Option<ClusterRange> {
     let allowed = allowed?;
-    let owned = is_blank_indented_line(indent)
-        && indent.start.offset() == allowed.start
-        && indent.ws_end.offset() <= allowed.end;
+    let owned = indent.start.offset() == allowed.start && indent.line_break.offset() <= allowed.end;
     if !owned {
         return None;
     }
-    ClusterRange::between(text.full_slice(), indent.start, indent.ws_end.into())
+    let blanks_start = match prev_nonblank(text, indent.line_break.into(), indent.start.into()) {
+        Some(last) => text
+            .clusters()
+            .next(last)
+            .expect("a cluster before a line's break has one after it"),
+        None => indent.start,
+    };
+    ClusterRange::between(text.full_slice(), blanks_start, indent.line_break.into())
 }
 
-/// `Some(range)` (`[line_start, ws_end)`) if `pos` sits on a blank line
-/// whose whitespace is owned by `allowed` (see `owned_indent`, this
+/// `Some(range)` (the blanks that end the line) if `pos` sits on a line
+/// whose text `allowed` owns whole (see `owned_trailing_blanks`, this
 /// module), `None` otherwise.
-pub fn owned_blank_indent(
+pub fn owned_trailing_blanks_at(
     text: &BufferText,
     pos: CharOffset,
     allowed: Option<ExclusiveRange<CharOffset>>,
 ) -> Option<ExclusiveRange<CharOffset>> {
-    owned_indent(text, line_indent_range(text, pos), allowed).map(ClusterRange::chars)
+    owned_trailing_blanks(text, line_indent_range(text, pos), allowed).map(ClusterRange::chars)
 }
 
 /// Where a line break goes.
@@ -236,8 +237,9 @@ impl<F: FnMut(ClusterStart) -> Option<BreakIndent>> NewLineIndent<F> {
 /// so the break between its halves is plain.
 ///
 /// `allowed`: per-selection (by sorted index) range of whitespace some
-/// earlier auto-indent recorded as its own; see `owned_indent`. A collapsed
-/// cursor on a blank line whose whitespace is owned vacates it. Empty (or an
+/// earlier auto-indent recorded as its own; see `owned_trailing_blanks`. A
+/// collapsed cursor on a line the session owns whole drops the blanks that
+/// end it. Empty (or an
 /// index with no entry) when nothing is owned yet.
 ///
 /// `comment_tokens` gives the comment tokens of the language at a line's
@@ -308,7 +310,11 @@ pub fn plan_line_breaks<'t>(
                         }
                     };
                     PlannedBreak {
-                        removed: owned_indent(text, indent, allowed.get(sel.index()).copied()),
+                        removed: owned_trailing_blanks(
+                            text,
+                            indent,
+                            allowed.get(sel.index()).copied(),
+                        ),
                         at: sel.start(),
                         lead,
                         tail,
@@ -413,24 +419,30 @@ pub fn apply_line_break_plan(state: EditState, plan: LineBreakPlan) -> Edited {
     })
 }
 
-/// Clear a blank, auto-indented line's leading whitespace at every collapsed
-/// selection sitting on one. Leaves the cursor on the line's structural `\n`.
+/// Clear the blanks that end a line the session owns whole (see
+/// `owned_trailing_blanks`) at every collapsed selection sitting on one: a
+/// blank auto-indented line's indent, or the blanks after the token of a
+/// continued comment line the user left as it was. Leaves the cursor on the
+/// line's structural `\n`.
 ///
 /// The Esc/Ctrl-c half of vim autoindent parity: [`plan_line_breaks`]
 /// handles trimming on Enter, this handles trimming when Insert mode exits
-/// with the cursor still on a blank auto-indented line (`:help autoindent`:
-/// "type `<Esc>` ... the indent is deleted again"). Selections not on a blank
-/// line are left untouched (identity edit).
+/// with the cursor still on such a line (`:help autoindent`: "type `<Esc>`
+/// ... the indent is deleted again"). Selections on any other line are left
+/// untouched (identity edit).
 ///
 /// `allowed`: the per-selection ownership record [`plan_line_breaks`]
 /// reads, read here too.
-pub fn clear_blank_line_indent(state: EditState, allowed: &[ExclusiveRange<CharOffset>]) -> Edited {
+pub fn clear_owned_trailing_blanks(
+    state: EditState,
+    allowed: &[ExclusiveRange<CharOffset>],
+) -> Edited {
     apply_edit(state, |b, sel| {
         if !sel.is_cursor() {
             return Landing::kept(sel.selection());
         }
         let indent = line_indent_range(b.text(), sel.head().offset());
-        match owned_indent(b.text(), indent, allowed.get(sel.index()).copied()) {
+        match owned_trailing_blanks(b.text(), indent, allowed.get(sel.index()).copied()) {
             Some(owned) => Landing::cursor(b.delete(owned)),
             None => Landing::kept(sel.selection()),
         }

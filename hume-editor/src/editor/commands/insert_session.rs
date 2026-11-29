@@ -16,24 +16,24 @@ use crate::editor::doc_ops;
 use crate::editor::edit_session::{self, AutoIndent, InsertSession, TypedRun};
 use crate::editor::error::CommandError;
 use crate::editor::input_stack::InsertEntry;
-use hume_ops::edit::{ArmedIndent, clear_blank_line_indent};
+use hume_ops::edit::{ArmedIndent, clear_owned_trailing_blanks};
 
 use super::{FocusedPane, doc, ensure_writable, pane_view};
 
-/// `true` if any current selection is a collapsed cursor sitting on a blank
-/// line whose whitespace this session itself auto-inserted: the condition
-/// under which [`clear_blank_line_indent`] would actually change the buffer.
-/// Checked before calling it so the common case (exiting Insert mode away
-/// from a blank line, or a blank line whose indent isn't this session's own)
-/// skips the edit entirely instead of running an identity one (see
-/// [`hume_ops::edit::owned_blank_indent`]'s doc comment). Takes `allowed` from
-/// the caller rather than re-deriving it via `autoindent_owned` itself, so
-/// [`tear_down_insert`] computes that `Vec` once and reuses it for both the
-/// gate check and the edit closure.
-fn has_blank_line_cursor(sels: EditView<'_>, allowed: &[ExclusiveRange<CharOffset>]) -> bool {
+/// `true` if any current selection is a collapsed cursor sitting on a line
+/// this session wrote whole and that ends in blanks: the condition under
+/// which [`clear_owned_trailing_blanks`] would actually change the buffer.
+/// Checked before calling it so the common case (exiting Insert mode on a
+/// line the user typed on, or one this session didn't write) skips the
+/// edit entirely instead of running an identity one (see
+/// [`hume_ops::edit::owned_trailing_blanks_at`]'s doc comment). Takes
+/// `allowed` from the caller rather than re-deriving it via
+/// `autoindent_owned` itself, so [`tear_down_insert`] computes that `Vec`
+/// once and reuses it for both the gate check and the edit closure.
+fn has_owned_trailing_blanks(sels: EditView<'_>, allowed: &[ExclusiveRange<CharOffset>]) -> bool {
     sels.iter().enumerate().any(|(i, sel)| {
         sel.is_cursor()
-            && hume_ops::edit::owned_blank_indent(
+            && hume_ops::edit::owned_trailing_blanks_at(
                 sels.text(),
                 sel.head().offset(),
                 allowed.get(i).copied(),
@@ -96,8 +96,8 @@ pub(super) fn autoindent_armed<'s>(
 /// line (`o`, `O`, Enter), into the session `entry` proves open. The record
 /// ends at the head, not the line's indent end: whitespace the break
 /// carried down from the line it split stays the user's. On a line that
-/// continues a comment it also holds the comment token, so the line is not
-/// blank and nothing on it is vacated until that token is deleted.
+/// continues a comment it also holds the comment token and the blanks after
+/// it, so leaving the line as it was drops only those blanks.
 pub(in crate::editor) fn arm_autoindent(
     state: &mut EditorState,
     view: &EngineView,
@@ -340,12 +340,13 @@ pub(in crate::editor) fn tear_down_insert(state: &mut EditorState, mut session: 
     // exit paths (Esc/Enter inside the session's own handler, Ctrl-c, a
     // mouse click, a Steel-triggered mode change) triggered it. Nothing
     // completion-related belongs in this function.
-    // Vim autoindent parity: trim a blank auto-indented line's whitespace
-    // before committing, so leaving Insert mode on one vacates it the way a
-    // second Enter does. Joins the still-open session group, not a separate
+    // Vim autoindent parity: trim the blanks that end a line this session
+    // wrote whole (a blank auto-indented line, a continued comment left as
+    // it was) before committing, so leaving Insert mode on one vacates them
+    // the way a second Enter does. Joins the still-open session group, not a separate
     // undo step. `allowed` re-derives ownership from the buffer (via
     // `autoindent_owned`) rather than trusting a flag, and
-    // `has_blank_line_cursor` also skips the edit in the common case
+    // `has_owned_trailing_blanks` also skips the edit in the common case
     // (cursor not on a line this session owns) rather than running an
     // identity one on every Insert-mode exit.
     let sels = state
@@ -354,10 +355,10 @@ pub(in crate::editor) fn tear_down_insert(state: &mut EditorState, mut session: 
         .seeded(pid, bid)
         .view(state.buffers.get(bid).text());
     let allowed = autoindent_owned(&session, &sels);
-    if has_blank_line_cursor(sels, &allowed) {
+    if has_owned_trailing_blanks(sels, &allowed) {
         let (buffers, mut stores) = state.closing_insert_parts(&mut session);
         if let Err(e) = doc_ops::apply_doc_edit_grouped(buffers, &mut stores, pid, bid, move |s| {
-            clear_blank_line_indent(s, &allowed)
+            clear_owned_trailing_blanks(s, &allowed)
         }) {
             state.report_error(&e);
         }

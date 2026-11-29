@@ -148,7 +148,7 @@ pub(in crate::editor) fn insert_default_key(
         // Backspace needs no special handling to preserve autoindent
         // ownership: deleting *inside* the owned range only shrinks the
         // line's current whitespace, which stays within the recorded
-        // `allowed.end` (see `owned_indent`'s containment check),
+        // `allowed.end` (see `owned_trailing_blanks`' containment check),
         // matching `:help autoindent`'s own carve-out naming `<BS>` as the
         // one key that doesn't cancel a pending auto-indent trim.
         KeyCode::Backspace => {

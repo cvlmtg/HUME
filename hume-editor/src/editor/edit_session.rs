@@ -363,18 +363,19 @@ pub(in crate::editor) struct InsertSession {
     /// `tear_down_insert` consumes it on exit, for every insert entry
     /// (`i`/`a`/`o`/`O`/`A`/`I`/`c`/…).
     pub(in crate::editor) typed_run: Option<Tracked<TypedRun>>,
-    /// Per-selection leading whitespace *this* session auto-inserted
-    /// (`o`/`O`/Enter's auto-indent), its ranges carried the same way
+    /// Per-selection text *this* session auto-inserted at a new line's start
+    /// (`o`/`O`/Enter's auto-indent, and a continued comment's token and the
+    /// blanks after it), its ranges carried the same way
     /// `typed_run` is. `None` when nothing has armed a record yet (`i`/`I`/`c`
     /// entry, or before the first Enter/`o`/`O`).
     ///
     /// The armed text is what electric dedent compares a line's whitespace
     /// with: a line still holding it is one the user has not re-indented.
     ///
-    /// The ranges are read on exit (`hume_ops::edit::owned_blank_indent`)
-    /// to decide whether the cursor's current blank line is whitespace *this
-    /// session itself* inserted, rather than pre-existing or hand-typed
-    /// whitespace. The vacate-on-exit trim must never touch the latter. A
+    /// The ranges are read on exit (`hume_ops::edit::owned_trailing_blanks_at`)
+    /// to decide whether the blanks ending the cursor's current line are
+    /// whitespace *this session itself* inserted, rather than pre-existing or
+    /// hand-typed whitespace. The vacate-on-exit trim must never touch the latter. A
     /// positional record rather than a bool ("is some trim pending") so
     /// ownership is re-derived from the buffer at exit instead of relying on
     /// every cursor-motion key handler remembering to invalidate a flag: a
