@@ -116,7 +116,7 @@ mod syntax_rules;
 use std::collections::VecDeque;
 use std::collections::hash_map::Entry;
 use std::rc::Rc;
-use std::{array, iter, slice};
+use std::{iter, slice};
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -209,17 +209,20 @@ impl<B> Ast<B> {
         #[cfg(test)]
         self.step(1);
         match &self.node(node).kind {
-            NodeKind::Constant(_) | NodeKind::Variable(_) => Children::fixed([None; 3], [&[]; 2]),
+            NodeKind::Constant(_) | NodeKind::Variable(_) => Children::fixed(&[], &[], &[]),
             &NodeKind::If {
                 test,
                 consequent,
-                alternate,
-            } => Children::fixed([Some(test), Some(consequent), alternate], [&[]; 2]),
+                alternate: Some(alternate),
+            } => Children::fixed(&[test, consequent, alternate], &[], &[]),
+            &NodeKind::If {
+                test,
+                consequent,
+                alternate: None,
+            } => Children::fixed(&[test, consequent], &[], &[]),
             NodeKind::Set { value, .. }
             | NodeKind::Define { value, .. }
-            | NodeKind::DefineValues { value, .. } => {
-                Children::fixed([Some(*value), None, None], [&[]; 2])
-            }
+            | NodeKind::DefineValues { value, .. } => Children::fixed(&[*value], &[], &[]),
             &NodeKind::Lambda(lambda) => Children::Clauses(
                 self.lambda(lambda)
                     .clauses
@@ -227,14 +230,12 @@ impl<B> Ast<B> {
                     .flat_map(clause_body as fn(&ClauseAst) -> &[NodeId])
                     .copied(),
             ),
-            NodeKind::Begin(children) => Children::fixed([None; 3], [children, &[]]),
-            NodeKind::Call { operator, operands } => {
-                Children::fixed([Some(*operator), None, None], [operands, &[]])
-            }
+            NodeKind::Begin(children) => Children::fixed(&[], children, &[]),
+            NodeKind::Call { operator, operands } => Children::fixed(&[*operator], operands, &[]),
             NodeKind::Scope { inits, body, .. } | NodeKind::Loop { inits, body, .. } => {
-                Children::fixed([None; 3], [inits, body])
+                Children::fixed(&[], inits, body)
             }
-            NodeKind::Jump { operands, .. } => Children::fixed([None; 3], [operands, &[]]),
+            NodeKind::Jump { operands, .. } => Children::fixed(&[], operands, &[]),
         }
     }
 
@@ -314,12 +315,6 @@ fn clause_body(clause: &ClauseAst) -> &[NodeId] {
     &clause.body
 }
 
-/// Up to three nodes, then two lists of them.
-type FixedChildren<'a> = iter::Chain<
-    iter::Flatten<array::IntoIter<Option<NodeId>, 3>>,
-    iter::Copied<iter::Flatten<array::IntoIter<&'a [NodeId], 2>>>,
->;
-
 /// The bodies of a lambda's clauses, in order.
 type ClauseBodies<'a> = iter::Copied<
     iter::FlatMap<slice::Iter<'a, ClauseAst>, &'a [NodeId], fn(&ClauseAst) -> &[NodeId]>,
@@ -331,15 +326,63 @@ pub(crate) enum Children<'a> {
     Clauses(ClauseBodies<'a>),
 }
 
+/// Up to three nodes, then the nodes of two lists.
+pub(crate) struct FixedChildren<'a> {
+    singles: [NodeId; 3],
+    /// The range of `singles` still to give.
+    front: usize,
+    back: usize,
+    first: &'a [NodeId],
+    second: &'a [NodeId],
+}
+
 impl<'a> Children<'a> {
-    /// The nodes of `singles` that are some, then those of `slices`.
-    fn fixed(singles: [Option<NodeId>; 3], slices: [&'a [NodeId]; 2]) -> Self {
-        Self::Fixed(
-            singles
-                .into_iter()
-                .flatten()
-                .chain(slices.into_iter().flatten().copied()),
-        )
+    /// The nodes of `singles`, at most three, then those of `first` and
+    /// `second`.
+    fn fixed(singles: &[NodeId], first: &'a [NodeId], second: &'a [NodeId]) -> Self {
+        let mut held = [NodeId(0); 3];
+        held[..singles.len()].copy_from_slice(singles);
+        Self::Fixed(FixedChildren {
+            singles: held,
+            front: 0,
+            back: singles.len(),
+            first,
+            second,
+        })
+    }
+}
+
+impl Iterator for FixedChildren<'_> {
+    type Item = NodeId;
+
+    fn next(&mut self) -> Option<NodeId> {
+        if self.front < self.back {
+            self.front += 1;
+            return Some(self.singles[self.front - 1]);
+        }
+        for list in [&mut self.first, &mut self.second] {
+            if let Some((&node, rest)) = list.split_first() {
+                *list = rest;
+                return Some(node);
+            }
+        }
+        None
+    }
+}
+
+impl DoubleEndedIterator for FixedChildren<'_> {
+    fn next_back(&mut self) -> Option<NodeId> {
+        for list in [&mut self.second, &mut self.first] {
+            if let Some((&node, rest)) = list.split_last() {
+                *list = rest;
+                return Some(node);
+            }
+        }
+        if self.back > self.front {
+            self.back -= 1;
+            return Some(self.singles[self.back]);
+        }
+        None
     }
 }
 

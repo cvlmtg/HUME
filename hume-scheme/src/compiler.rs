@@ -232,7 +232,7 @@ pub(crate) fn compile(
         tasks: Vec::new(),
         awaiting: FxHashMap::default(),
         heads: FxHashMap::default(),
-        staged: staged(&ast),
+        staged: FxHashSet::default(),
         receives: Vec::new(),
     };
     let codes: Vec<Code> = ast.lambdas().map(|(id, _)| emitter.code(id)).collect();
@@ -387,8 +387,8 @@ struct Emitter<'a> {
     /// The head of each loop whose body is being emitted, which its jumps
     /// land on: the frame runs the code of the body again for each.
     heads: FxHashMap<NodeId, LoopHead>,
-    /// The arguments of jumps that go through a temporary, as [`staged`]
-    /// finds them.
+    /// The arguments of jumps that go through a temporary, as [`stage`]
+    /// finds them for each loop no other loop's body holds.
     staged: FxHashSet<(NodeId, usize)>,
     /// The pcs of the calls each receive of the code being emitted takes
     /// the values of, by the receive's id, until the receive is emitted.
@@ -888,6 +888,9 @@ impl<'a> Emitter<'a> {
     /// arguments: they go in the registers from `free` on, which its
     /// parameters keep, then its body runs with `dest` as its destination.
     fn loop_entry(&mut self, node: LoopNode<'a>, inits: &'a [NodeId], dest: Dest, free: Reg) {
+        if self.heads.is_empty() {
+            stage(self.ast, node, &mut self.staged);
+        }
         self.tasks.push(Task::LoopEnd(node.id));
         self.tasks.push(Task::LoopHead {
             node,
@@ -977,7 +980,7 @@ impl<'a> Emitter<'a> {
 
     /// Queues the code of the jump `jump` to the loop `target` in its own
     /// body, with `operands` as its arguments: they go in its parameters'
-    /// registers, each through one from `free` on when [`staged`] says so,
+    /// registers, each through one from `free` on when [`stage`] says so,
     /// then the code jumps to the loop's head.
     fn loop_jump(&mut self, jump: NodeId, target: NodeId, operands: &'a [NodeId], free: Reg) {
         let LoopHead { pc, first } = self.heads[&target];
@@ -1438,7 +1441,7 @@ impl<'a> Emitter<'a> {
     }
 }
 
-/// One step of the walk of [`staged`].
+/// One step of the walk of [`stage`].
 enum StagingStep {
     Visit(NodeId),
     /// The operand at `position` of the jump `jump` to the loop `target`
@@ -1452,19 +1455,27 @@ enum StagingStep {
     Close(NodeId),
 }
 
-/// The arguments of the jumps of `ast` that go through a temporary: each
+/// Adds to `staged` the arguments of the jumps in the body of the loop
+/// `root`, and of the loops inside it, that go through a temporary: each
 /// jump with each position whose parameter, kept in a register, an operand
 /// after it reads or assigns. Each other argument goes straight to its
 /// parameter's register, which no operand then reads. One walk finds them
 /// all: a jump is in a tail position of its loop's body and its operands
 /// are not, so the walk is in at most one operand of the jumps to a loop.
-fn staged(ast: &Ast) -> FxHashSet<(NodeId, usize)> {
-    let mut staged = FxHashSet::default();
+fn stage(ast: &Ast, root: LoopNode<'_>, staged: &mut FxHashSet<(NodeId, usize)>) {
     // The loop and the position of each parameter kept in a register.
     let mut parameters: FxHashMap<BindingId, (NodeId, usize)> = FxHashMap::default();
     // The operand of a jump each loop is in, with the jump.
     let mut open: FxHashMap<NodeId, (NodeId, usize)> = FxHashMap::default();
-    let mut steps: Vec<StagingStep> = ast.lambda(LambdaId::TOP_LEVEL).clauses[0]
+    let register = |parameters: &mut FxHashMap<_, _>, node, bound: &[BindingId]| {
+        for (position, &binding) in bound.iter().enumerate() {
+            if let Storage::Register { .. } = ast.binding(binding).storage {
+                parameters.insert(binding, (node, position));
+            }
+        }
+    };
+    register(&mut parameters, root.id, root.parameters);
+    let mut steps: Vec<StagingStep> = root
         .body
         .iter()
         .rev()
@@ -1496,13 +1507,7 @@ fn staged(ast: &Ast) -> FxHashSet<(NodeId, usize)> {
         match &ast.node(node).kind {
             NodeKind::Loop {
                 parameters: bound, ..
-            } => {
-                for (position, &binding) in bound.iter().enumerate() {
-                    if let Storage::Register { .. } = ast.binding(binding).storage {
-                        parameters.insert(binding, (node, position));
-                    }
-                }
-            }
+            } => register(&mut parameters, node, bound),
             &NodeKind::Jump {
                 target,
                 ref operands,
@@ -1522,7 +1527,6 @@ fn staged(ast: &Ast) -> FxHashSet<(NodeId, usize)> {
         }
         steps.extend(ast.children(node).rev().map(StagingStep::Visit));
     }
-    staged
 }
 
 /// Whether `op` takes a small fixnum constant as its right operand in the

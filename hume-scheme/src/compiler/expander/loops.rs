@@ -55,6 +55,9 @@ struct Loop {
 /// [`NodeKind::Jump`]s to it.
 pub(super) fn find(ast: &mut Ast<Variable>) {
     let candidates = candidates(ast);
+    if candidates.is_empty() {
+        return;
+    }
     let loops = decide(ast, &candidates);
     rewrite(ast, loops);
 }
@@ -537,51 +540,43 @@ fn rewrite(ast: &mut Ast<Variable>, loops: Vec<Loop>) {
         bindings,
         lambdas: homes,
     };
-    let old_nodes = mem::take(&mut ast.nodes);
-    ast.nodes = old_nodes
-        .into_iter()
-        .zip(dead_nodes)
-        .filter(|(_, dead)| !dead)
-        .map(|(mut node, _)| {
+    let mut dead_nodes = dead_nodes.into_iter();
+    ast.nodes.retain_mut(|node| {
+        let stays = !dead_nodes.next().expect("one flag per node");
+        if stays {
             maps.renumber(&mut node.kind);
-            node
-        })
-        .collect();
-    let old_lambdas = mem::take(&mut ast.lambdas);
-    ast.lambdas = old_lambdas
-        .into_iter()
-        .zip(is_loop)
-        .filter(|(_, is_loop)| !is_loop)
-        .map(|(mut lambda, _)| {
-            lambda.parent = lambda.parent.map(|parent| maps.lambda(parent));
-            for clause in &mut lambda.clauses {
-                maps.bindings(&mut clause.parameters);
-                maps.bindings(&mut clause.defined);
-                maps.nodes(&mut clause.body);
-            }
-            lambda.captures = mem::take(&mut lambda.captures)
-                .into_iter()
-                .map(|(binding, capture)| {
-                    let binding = maps
-                        .bindings
-                        .get(binding.0)
-                        .expect("only a loop captures a loop's variable");
-                    (BindingId(binding), capture)
-                })
-                .collect();
-            lambda
-        })
-        .collect();
-    let old_bindings = mem::take(&mut ast.bindings);
-    ast.bindings = old_bindings
-        .into_iter()
-        .zip(dead_bindings)
-        .filter(|(_, dead)| !dead)
-        .map(|(mut variable, _)| {
-            variable.lambda = maps.lambda(variable.lambda);
-            variable
-        })
-        .collect();
+        }
+        stays
+    });
+    let mut is_loop = is_loop.into_iter();
+    ast.lambdas.retain_mut(|lambda| {
+        if is_loop.next().expect("one flag per lambda") {
+            return false;
+        }
+        lambda.parent = lambda.parent.map(|parent| maps.lambda(parent));
+        for clause in &mut lambda.clauses {
+            maps.bindings(&mut clause.parameters);
+            maps.bindings(&mut clause.defined);
+            maps.nodes(&mut clause.body);
+        }
+        lambda.captures = mem::take(&mut lambda.captures)
+            .into_iter()
+            .map(|(binding, capture)| {
+                let binding = maps
+                    .bindings
+                    .get(binding.0)
+                    .expect("only a loop captures a loop's variable");
+                (BindingId(binding), capture)
+            })
+            .collect();
+        true
+    });
+    let mut dead_bindings = dead_bindings.into_iter();
+    ast.bindings.retain_mut(|variable| {
+        let stays = !dead_bindings.next().expect("one flag per binding");
+        variable.lambda = maps.lambda(variable.lambda);
+        stays
+    });
 }
 
 /// The operator and the operands of the call `call`, which it leaves an
