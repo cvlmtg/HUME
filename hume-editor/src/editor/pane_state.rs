@@ -24,6 +24,7 @@ use super::geometry::LayoutKey;
 use super::jump_list::JumpList;
 use super::search::SearchCursor;
 use super::selection_history::{PaneSelections, Placement, Record, TreeRefused, Walk};
+use super::tab::TabId;
 use crate::editor::buffer::store::BufferStore;
 use crate::editor::buffer::{Buffer, SavedSelections};
 use hume_editing::edit::TextChange;
@@ -660,35 +661,36 @@ fn build_pane(
 }
 
 impl super::EditorState {
-    /// Every pane currently showing `bid`, in the order `(buffer-panes
-    /// pane)` hands back to Steel: the focused pane first (if it shows
-    /// `bid`), then the rest of the active tab (`view.active_pane_ids`'s own
-    /// leaf order), then every other tab
-    /// (`view.panes.every_pane_across_all_tabs`'s order). Explicit
-    /// enumeration, not a single-pane guess. A caller wanting just one
-    /// picks via `.first()` at its own call site. Pane counts are small, so
-    /// the final dedup is a linear `out.contains` rather than a `HashSet`.
-    pub(in crate::editor) fn buffer_panes(&self, view: &EngineView, bid: BufferId) -> Vec<PaneId> {
-        let focused = view.focused_pane();
-        let active = view.active_pane_ids();
-        let mut out = Vec::new();
-        if view.panes[focused].buffer_id() == bid {
-            out.push(focused);
-        }
-        out.extend(
-            active
-                .iter()
-                .copied()
-                .filter(|&pid| pid != focused && view.panes[pid].buffer_id() == bid),
-        );
-        let rest: Vec<PaneId> = view
-            .panes
-            .every_pane_across_all_tabs()
-            .filter(|&(pid, p)| p.buffer_id() == bid && !out.contains(&pid))
-            .map(|(pid, _)| pid)
-            .collect();
-        out.extend(rest);
-        out
+    /// Every pane showing `bid`, with its tab, in the order `(buffer-panes
+    /// pane)` hands back to Steel: the active tab, then the others in display
+    /// order; within a tab, its focused pane, then its other panes in leaf
+    /// order. The first entry is the pane that best shows `bid` to the user.
+    pub(in crate::editor) fn buffer_panes<'a>(
+        &'a self,
+        view: &'a EngineView,
+        bid: BufferId,
+    ) -> impl Iterator<Item = (TabId, PaneId)> + 'a {
+        let current = self.tabs.current();
+        let live = view.focused_layout();
+        std::iter::once((current, live))
+            .chain(
+                self.tabs
+                    .layouts(live)
+                    .filter(move |&(id, _)| id != current),
+            )
+            .flat_map(|(id, layout)| {
+                let focused = layout.focused();
+                std::iter::once(focused)
+                    .chain(
+                        layout
+                            .tree()
+                            .leaves()
+                            .into_iter()
+                            .filter(move |&pid| pid != focused),
+                    )
+                    .map(move |pid| (id, pid))
+            })
+            .filter(move |&(_, pid)| view.panes[pid].buffer_id() == bid)
     }
 }
 

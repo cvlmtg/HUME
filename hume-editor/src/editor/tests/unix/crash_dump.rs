@@ -1,6 +1,5 @@
 use std::os::unix::fs::PermissionsExt;
 
-use super::super::file_io::dirty_focused;
 use super::*;
 use pretty_assertions::assert_eq;
 

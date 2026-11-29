@@ -54,6 +54,31 @@ fn tabnew_with_no_arg_views_the_same_buffer_as_the_source_pane() {
     );
 }
 
+#[test]
+fn buffer_panes_lists_other_tabs_in_tab_order_each_focused_pane_first() {
+    let mut ed = editor_from("-[h]>ello\n");
+    let bid = ed.focused_buffer_id();
+    let home = ed.view.focused_pane();
+    ed.execute_typed("tabnew", None).unwrap();
+    let last = ed.view.focused_pane();
+    ed.execute_typed("tabprev", None).unwrap();
+    ed.execute_typed("tabnew", None).unwrap();
+    let middle = ed.view.focused_pane();
+    ed.execute_typed("vsplit", None).unwrap();
+    let middle_focused = ed.view.focused_pane();
+    ed.execute_typed("tabprev", None).unwrap();
+    assert_eq!(ed.view.focused_pane(), home, "setup: back on the first tab");
+
+    assert_eq!(
+        ed.state
+            .buffer_panes(&ed.view, bid)
+            .map(|(_, pid)| pid)
+            .collect::<Vec<_>>(),
+        vec![home, middle_focused, middle, last],
+        "tabs in display order, each tab's focused pane before its others"
+    );
+}
+
 /// `tab-new`: the mappable sibling of `:tabnew` with no path argument, for
 /// `bind-key!`/`call!` callers that have no typed-command dispatch path.
 /// Same assertions as `tabnew_opens_a_fresh_pane_in_a_new_tab_and_focuses_it`

@@ -34,8 +34,7 @@ impl<'a> BufferHost for EditorHostImpl<'a> {
     fn buffer_panes(&self, id: BufferId) -> Vec<PaneHandle> {
         self.state
             .buffer_panes(self.view, id)
-            .into_iter()
-            .map(|pid| PaneHandle::with_pane(id, pid))
+            .map(|(_, pid)| PaneHandle::with_pane(id, pid))
             .collect()
     }
 
@@ -218,9 +217,12 @@ impl<'a> BufferHost for EditorHostImpl<'a> {
     }
 
     fn buffer_viewport_ranges(&mut self, id: BufferId) -> ViewportLines {
-        let shown: Vec<_> = self
+        let pids: Vec<_> = self
             .state
             .buffer_panes(self.view, id)
+            .map(|(_, pid)| pid)
+            .collect();
+        let shown: Vec<_> = pids
             .into_iter()
             .map(|pid| crate::editor::geometry::shown_lines(self.state, self.view, pid))
             .collect();

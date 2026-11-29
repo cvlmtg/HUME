@@ -35,33 +35,15 @@ pub(in crate::editor) fn switch_to_tab(
     state.tabs.switch(outgoing, target);
 }
 
-/// Focus a pane showing `target`, switching tab when it is in another one.
-/// Searches the active tab, then the others in display order; within a tab,
-/// its focused pane wins, else its first pane showing `target`. Returns
-/// whether one was found; nothing changes when none was.
+/// Focus the first pane `EditorState::buffer_panes` lists for `target`,
+/// switching tab when it is in another one. Returns whether one was found;
+/// nothing changes when none was.
 pub(in crate::editor) fn focus_pane_showing(
     state: &mut EditorState,
     view: &mut EngineView,
     target: BufferId,
 ) -> bool {
-    let current = state.tabs.current();
-    let found = state
-        .tabs
-        .layouts(view.focused_layout())
-        .filter(|&(id, _)| id == current)
-        .chain(
-            state
-                .tabs
-                .layouts(view.focused_layout())
-                .filter(|&(id, _)| id != current),
-        )
-        .find_map(|(id, layout)| {
-            std::iter::once(layout.focused())
-                .chain(layout.tree().leaves())
-                .find(|&pid| view.panes[pid].buffer_id() == target)
-                .map(|pid| (id, pid))
-        });
-    let Some((tab, pid)) = found else {
+    let Some((tab, pid)) = state.buffer_panes(view, target).next() else {
         return false;
     };
     switch_to_tab(state, view, tab);

@@ -1573,6 +1573,14 @@ pub(crate) fn focused_unsaved(ed: &Editor) -> bool {
     ed.state.has_unsaved_changes(ed.focused_buffer_id())
 }
 
+/// Insert one char in the focused buffer, leaving it unsaved.
+pub(crate) fn dirty_focused(ed: &mut Editor) {
+    ed.handle_key(key('i'));
+    ed.handle_key(key('x'));
+    ed.handle_key(key_esc());
+    assert!(focused_unsaved(ed), "setup: focused buffer is dirty");
+}
+
 /// A temp dir holding `foo.txt` (`disk`) and its crash dump (`dump`), each
 /// only when given. Returns the dir and the path of `foo.txt`.
 pub(crate) fn file_with_dump(

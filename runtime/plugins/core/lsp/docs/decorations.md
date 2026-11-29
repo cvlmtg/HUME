@@ -132,7 +132,7 @@ refresh. When the debounce fires, the refresh:
    instead. `lsp/resolve-pane` is `(car (buffer-panes pane))`, or `#f` when no pane shows
    the buffer or the buffer has closed, so it never raises. `buffer-panes` answers the
    given pane when it still shows its buffer, otherwise the focused pane, then the rest of
-   the active tab, then other tabs (see the
+   the active tab, then the other tabs in tab order (see the
    [core plugins index](../../README.md#pane-values-vs-pane-less-values)).
 2. Sends nothing when the buffer's hints are off or no pane shows the buffer.
 3. Otherwise takes the `'ranges` of `buffer-viewport-ranges`, so two panes showing the

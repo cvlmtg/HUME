@@ -85,7 +85,8 @@ pub(crate) fn panes(ctx: &mut SteelCtx) -> SteelResult {
 }
 
 /// `(buffer-panes pane)` → list of every pane showing `pane`'s buffer,
-/// focused pane first, then the rest of the active tab, then other tabs.
+/// focused pane first, then the rest of the active tab, then the other tabs
+/// in tab order, each tab's focused pane first.
 /// `(car (buffer-panes pane))` is the caller's own choice of a pane on the
 /// buffer.
 pub(crate) fn buffer_panes(ctx: &mut SteelCtx, bid: BufferId) -> SteelResult {

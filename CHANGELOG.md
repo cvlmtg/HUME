@@ -37,6 +37,7 @@
 - The `on-paste` hook lets a plugin change the text a paste puts in a buffer.
 - `fold-start?` tells a script whether a fold starts on a line.
 - A search or sift a script runs with `call!` stays out of the prompt history. It still sets the search register and the jump list.
+- `buffer-panes` lists other tabs' panes in tab order, each tab's focused pane first.
 
 ### Fixes
 - `:theme-debug` now lists the theme keys behind the highlight under the cursor and stops at the one that applies, in one short statusline line.

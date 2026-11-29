@@ -448,12 +448,12 @@ fn colon_qa_walk_through_dirty_buffers() {
     let _ = tmp1;
 }
 
-/// Insert one char in the focused buffer, leaving it unsaved.
-fn dirty_focused(ed: &mut Editor) {
-    ed.handle_key(key('i'));
-    ed.handle_key(key('x'));
-    ed.handle_key(key_esc());
-    assert!(focused_unsaved(ed), "setup: focused buffer is dirty");
+/// Open a second file in the focused pane and leave it unsaved.
+fn open_dirty_second_file(ed: &mut Editor) -> BufferId {
+    let bid = open_second_file_buffer(ed);
+    ed.enter_buffer(FocusedPane::current(&ed.view), bid);
+    dirty_focused(ed);
+    bid
 }
 
 #[test]
@@ -465,10 +465,8 @@ fn colon_qa_switches_to_the_tab_showing_the_dirty_buffer() {
 
     ed.execute_typed("tabnew", None).unwrap();
     let second_tab = ed.state.tabs.current();
-    let dirty_buf = open_second_file_buffer(&mut ed);
-    ed.enter_buffer(FocusedPane::current(&ed.view), dirty_buf);
+    let dirty_buf = open_dirty_second_file(&mut ed);
     let dirty_pane = ed.view.focused_pane();
-    dirty_focused(&mut ed);
     ed.execute_typed("tabprev", None).unwrap();
     assert_eq!(ed.state.tabs.current(), first_tab, "setup: back on tab 1");
 
@@ -499,9 +497,7 @@ fn colon_qa_focuses_the_split_pane_showing_the_dirty_buffer() {
     ed.execute_typed("vsplit", None).unwrap();
     let dirty_pane = ed.view.focused_pane();
     assert_ne!(dirty_pane, clean_pane, "setup: the split pane is focused");
-    let dirty_buf = open_second_file_buffer(&mut ed);
-    ed.enter_buffer(FocusedPane::current(&ed.view), dirty_buf);
-    dirty_focused(&mut ed);
+    open_dirty_second_file(&mut ed);
     crate::editor::focus::focus_pane(&mut ed.state, &mut ed.view, clean_pane);
 
     type_cmd(&mut ed, ":qa");
@@ -526,10 +522,8 @@ fn colon_qa_in_another_tab_focuses_the_pane_showing_the_buffer() {
 
     ed.execute_typed("tabnew", None).unwrap();
     let second_tab = ed.state.tabs.current();
-    let dirty_buf = open_second_file_buffer(&mut ed);
-    ed.enter_buffer(FocusedPane::current(&ed.view), dirty_buf);
+    open_dirty_second_file(&mut ed);
     let dirty_pane = ed.view.focused_pane();
-    dirty_focused(&mut ed);
     ed.execute_typed("vsplit", None).unwrap();
     ed.enter_buffer(FocusedPane::current(&ed.view), clean_buf);
     assert_ne!(

@@ -5,12 +5,6 @@ use pretty_assertions::assert_eq;
 use std::io;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-fn dirty_focused(ed: &mut Editor) {
-    ed.handle_key(key('i'));
-    ed.handle_key(key('x'));
-    ed.handle_key(key_esc());
-}
-
 fn dirty_file_editor(dir: &tempfile::TempDir, content: &str) -> Editor {
     let mut ed = editor_with_path(content, &dir.path().join("foo.txt"));
     dirty_focused(&mut ed);

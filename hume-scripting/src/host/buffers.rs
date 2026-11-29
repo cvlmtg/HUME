@@ -66,7 +66,8 @@ pub trait BufferHost {
     fn focused_pane(&self) -> PaneHandle;
 
     /// Every pane showing buffer `id`: the focused pane first if it shows
-    /// it, then the rest of the active tab, then other tabs. Backs
+    /// it, then the rest of the active tab, then the other tabs in tab
+    /// order, each tab's focused pane first. Backs
     /// `(buffer-panes pane)`, so the caller, not a builtin, picks a pane on
     /// the buffer.
     fn buffer_panes(&self, id: BufferId) -> Vec<PaneHandle>;

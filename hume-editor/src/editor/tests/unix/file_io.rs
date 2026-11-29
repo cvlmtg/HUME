@@ -1,4 +1,4 @@
-use super::super::file_io::{dirty_focused, open_file_buffer};
+use super::super::file_io::open_file_buffer;
 use super::*;
 use pretty_assertions::assert_eq;
 
