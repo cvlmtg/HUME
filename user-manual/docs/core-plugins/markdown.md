@@ -23,11 +23,21 @@ It needs the `markdown` and `markdown.inline` grammars: install them with `:plum
 
 Every line the cursor or a selection touches shows its source, in every mode. While a selection is inside a code block or a table, the whole block shows its source.
 
-It also draws Markdown popups, such as a language server's hover, and Markdown documentation in the completion menu's documentation box. A popup shows no source, since no selection is in it, and a table wider than the popup breaks its grid.
+It also draws Markdown popups, such as a language server's hover, and Markdown documentation in the completion menu's documentation box. A popup shows no source, since no selection is in it.
 
-The preview draws ordered list markers (`1.`), bracketed text such as `[TODO]` or `[!NOTE]`, entity names other than common ones such as `&amp;` and `&copy;`, references to control characters, and Markdown inside a fenced code block as written.
+These stay as written:
 
-A table wider than the pane draws a broken grid when soft wrap is on. A table's top and bottom border appear only on an empty line next to it. A tab inside a table cell throws its column out of line.
+- ordered list markers (`1.`)
+- bracketed text such as `[TODO]` or `[!NOTE]`
+- entity names other than common ones such as `&amp;` and `&copy;`
+- references to control characters
+- Markdown inside a fenced code block
+
+Tables have a few limits:
+
+- A table wider than the pane draws a broken grid when soft wrap is on, and one wider than a popup always does.
+- A table's top and bottom border appear only on an empty line next to it.
+- A tab inside a table cell throws its column out of line.
 
 The colors and bands come from the [theme](../themes.md#scopes-hume-adds); to change them without editing it, [style the scopes from your config](../themes.md#styling-scopes-from-your-config).
 
@@ -39,9 +49,20 @@ Only the lines on screen are drawn. After you scroll, the lines that came into v
 
 Pasting a URL over selected text makes a link: select `foo`, paste `https://example.com`, and get `[foo](https://example.com)`. It works with `p`, `P` and your terminal's paste shortcut, and one `u` brings the selected text back.
 
-Pasting the path of a file or folder does the same: over `foo`, `notes/todo.md` gives `[foo](notes/todo.md)`. It makes a link when the file or folder exists, a relative path being read from the Markdown file's folder. A path to a heading works too: `notes/todo.md#today` makes a link when `notes/todo.md` exists. A URL or a path with a space, or with a parenthesis that has no partner, goes between `<` and `>`, as Markdown needs. In a buffer not yet saved to a file, only a URL makes a link.
+Pasting the path of a file or folder does the same: over `foo`, `notes/todo.md` gives `[foo](notes/todo.md)`.
 
-Pasting a URL or a path over a URL or a link replaces it, as does pasting at a cursor, over text that spans lines, or over text that holds a `[` or `]` or ends with `\`.
+- A path makes a link only when the file or folder exists. A relative path is read from the Markdown file's folder.
+- A path to a heading works too: `notes/todo.md#today` makes a link when `notes/todo.md` exists.
+- In a buffer not yet saved to a file, only a URL makes a link.
+
+A URL or a path with a space, or with a parenthesis that has no partner, goes between `<` and `>`, as Markdown needs.
+
+A URL or a path pastes as plain text, making no link, when you paste it:
+
+- over a URL or a link, which it replaces
+- at a cursor
+- over text that spans lines
+- over text that holds a `[` or `]`, or ends with `\`
 
 ## Completing a link's path
 
@@ -57,7 +78,11 @@ In a link's destination, right after `](` or `](<`, `Ctrl-Space` lists the files
 `g d` follows the link under the cursor:
 
 - A link to a file, such as `[notes](notes/todo.md)`, opens the file. A relative path is read from the Markdown file's folder, and `%20` in it stands for a space. A path to a missing file or to a folder shows an error.
-- A link to a heading, such as `[today](notes/todo.md#today)` or `[intro](#intro)`, also moves to that heading. The part after `#` is the heading's text as the preview shows it, written in lowercase, with spaces as `-` and punctuation dropped: `## [API](api.md) & more` is `#api--more`. A second heading with the same text adds `-1`, a third `-2`, and so on. When no heading matches, the file opens at its start and a warning says so. For a file that has just opened, the warning can take up to a second, and the cursor still moves to the heading if it turns up after that. A `#` alone, as in `[top](#)`, goes to the start.
+- A link to a heading, such as `[today](notes/todo.md#today)` or `[intro](#intro)`, also moves to that heading.
+  - The part after `#` is the heading's text as the preview shows it, written in lowercase, with spaces as `-` and punctuation dropped: `## [API](api.md) & more` is `#api--more`.
+  - A second heading with the same text adds `-1`, a third `-2`, and so on.
+  - A `#` alone, as in `[top](#)`, goes to the start.
+  - When no heading matches, the file opens at its start and a warning says so. For a file that has just opened, the warning can take up to a second, and the cursor still moves to the heading if it turns up after that.
 - A web address or a mail link, such as `[site](https://example.com)`, `<https://example.com>`, `[me](mailto:me@example.com)` or `<me@example.com>`, opens in the app your system uses for it: your browser, or your mail app. A link with any other scheme, such as `file:` or `ftp:`, shows an error.
 - An image, such as `![logo](logo.png)`, opens in your system's image viewer. An image link to a file that isn't an image opens that file in HUME.
 - A wiki link, such as `[[todo]]`, and a reference link, such as `[docs][1]`, or `[docs]` with a `[docs]: …` line, go to the Markdown [language server](../lsp.md#install-a-server). marksman follows them only when the project's folder is a git repository or holds a `.marksman.toml` file. Any text in square brackets counts as a reference link.
@@ -74,9 +99,14 @@ In a list, `Enter` starts the next item: a bullet gets the same bullet, a number
 
 ### Renumbering
 
-Adding an item to a numbered list renumbers the items after it, so a new item after `2.` turns the `3.` below it into `4.`.
+Changes to a numbered list renumber the items after them:
 
-Changing the number of a numbered item renumbers the items after it, so turning `3.` into `1.` makes the `4.` below it `2.`. Deleting an item, as `x d` does, renumbers the items after it to close the gap, and deleting the first item numbers the rest from its number. Indenting or outdenting an item numbers it in the list it moves to, `1.` as that list's first item, and closes the gap it leaves in the same way. A change typed in Insert mode undoes together with its renumbering; after a Normal-mode change such as `r`, or a `.`, the first `u` undoes the renumbering and the second the change.
+- Adding an item: a new item after `2.` turns the `3.` below it into `4.`.
+- Changing an item's number: turning `3.` into `1.` makes the `4.` below it `2.`.
+- Deleting an item, as `x d` does, closes the gap. Deleting the first item numbers the rest from its number.
+- Indenting or outdenting an item numbers it in the list it moves to, `1.` as that list's first item, and closes the gap it leaves.
+
+A change typed in Insert mode undoes together with its renumbering. After a Normal-mode change such as `r`, or a `.`, the first `u` undoes the renumbering and the second the change.
 
 A list numbered `1.`, `1.`, `1.`, or with any one number on every item, keeps its numbers: Markdown numbers it in order when it is shown. `Enter`, `o` and `O` give a new item in it the same number, and so does indenting or outdenting an item into it. Changing or deleting an item renumbers nothing.
 
@@ -86,19 +116,36 @@ A list numbered `1.`, `1.`, `1.`, or with any one number on every item, keeps it
 
 ## Headings
 
-`G H` turns the lines your selections touch into headings, or back into body text. Bare, the primary selection decides for all of them: a heading on any line it touches turns every line back into body text, and otherwise every line becomes `# `. With a count, every line becomes a `# ` heading of that level instead, so `3 G H` gives `### `, and a count above six gives `###### `. A heading closed with `#`s, as in `## Title ##`, loses them too when it turns back into body text.
+`G H` turns the lines your selections touch into headings, or back into body text.
 
-A heading underlined with `===` or `---` is a heading too: a bare toggle removes its underline. A count of 1 or 2 keeps the underline, as `===` or `---`, and a higher count makes it a `# ` heading of that level on one line. In a quote or a list item, the marker goes after the `>` or the list marker.
+- Bare, the primary selection decides for all of them: a heading on any line it touches turns every line back into body text, and otherwise every line becomes `# `.
+- With a count, every line becomes a `# ` heading of that level instead, so `3 G H` gives `### `, and a count above six gives `###### `.
 
-The marker follows the line's indentation. A blank line, or a line in a code block, a table, a block of HTML, front matter or a horizontal rule, is left alone. One `u` takes back the whole change. `G H` needs the `markdown` grammar, and without it changes nothing and warns.
+How each kind of line changes:
+
+- A heading closed with `#`s, as in `## Title ##`, loses them too when it turns back into body text.
+- A heading underlined with `===` or `---` is a heading too: a bare toggle removes its underline. A count of 1 or 2 keeps the underline, as `===` or `---`, and a higher count makes it a `# ` heading of that level on one line.
+- In a quote or a list item, the marker goes after the `>` or the list marker.
+- The marker follows the line's indentation.
+- A blank line, or a line in a code block, a table, a block of HTML, front matter or a horizontal rule, is left alone.
+
+One `u` takes back the whole change. `G H` needs the `markdown` grammar, and without it changes nothing and warns.
 
 ## Inline styles
 
-`M B` toggles bold, `M I` italic, `M C` inline code and `M S` strikethrough.
+| Key | Toggles | Marker |
+|-----|---------|--------|
+| `M B` | bold | `**` |
+| `M I` | italic | `*` |
+| `M C` | inline code | a backtick |
+| `M S` | strikethrough | `~~` |
 
-When the main selection is inside text with that style, the key removes the style around every selection inside it, and leaves the other selections alone. Otherwise it wraps each selection in `**`, `*`, a backtick or `~~`, leaving the blanks at its ends outside, so a word selected with its space gets the style without the space.
+- When the main selection is inside text with that style, the key removes the style around every selection inside it, and leaves the other selections alone.
+- Otherwise it wraps each selection in the style's marker, leaving the blanks at its ends outside, so a word selected with its space gets the style without the space.
+- With a bare cursor the character under it gets the style.
+- In `***word***`, `M B` leaves `*word*` and `M I` leaves `**word**`.
 
-With a bare cursor the character under it gets the style. In `***word***`, `M B` leaves `*word*` and `M I` leaves `**word**`. `.` toggles the style where you are. Adding bold or strikethrough takes one `u` to undo. The style keys need the `markdown` and `markdown.inline` grammars, and without them change nothing and warn.
+`.` toggles the style where you are. Adding bold or strikethrough takes one `u` to undo. The style keys need the `markdown` and `markdown.inline` grammars, and without them change nothing and warn.
 
 ## Tables
 
@@ -110,7 +157,11 @@ Lines count as a table only below a header with a `---` row. Cells follow the te
 
 ### Selecting a column
 
-`m |` selects the cells of the main selection's column, one per row, the header included. A blank cell gets a cursor instead. `m a |` on the whole column `m |` selects takes the column's `---` too, so `m |`, `m a |`, `d` deletes the column. `m |` leaves out a row with no cell in that column, or an empty one, and tells you how many it left out.
+`m |` selects the cells of the main selection's column, one per row, the header included.
+
+- A blank cell gets a cursor instead.
+- It leaves out a row with no cell in that column, or an empty one, and tells you how many it left out.
+- `m a |` on the whole column `m |` selects takes the column's `---` too, so `m |`, `m a |`, `d` deletes the column.
 
 `m |` keeps the cell you were in as the main selection, so with the cursor in a header cell, `m |` then `Ctrl-,` (kitty only) selects the column in every row below the header; `x` then grows each selection to its whole row.
 
@@ -120,9 +171,21 @@ To sort a table's rows by a column, select the column with `m |` and run [`:sort
 
 ### Moving rows and columns
 
-`G T` followed by a direction moves the rows or columns of a table that your selections touch, and your selections move with them. `G T j` and `G T k`, or `G T` and the down or up arrow, move rows down or up. `G T h` and `G T l`, or `G T` and the left or right arrow, move columns left or right, the `---` row included.
+`G T` followed by a direction moves the rows or columns of a table that your selections touch, and your selections move with them.
 
-A cell moves with the blanks around it. `G T j` and `G T k` never move the header row or the `---` row, and do nothing when a selection is on either. Nothing moves when a row or column would pass the edge of the table either. A column moves only when every row has the cells it swaps; if one doesn't, HUME tells you how many rows are short. `.` moves again.
+| Keys | Moves |
+|------|-------|
+| `G T j` or `G T Down` | rows down |
+| `G T k` or `G T Up` | rows up |
+| `G T h` or `G T Left` | columns left, the `---` row included |
+| `G T l` or `G T Right` | columns right, the `---` row included |
+
+- A cell moves with the blanks around it.
+- `G T j` and `G T k` never move the header row or the `---` row, and do nothing when a selection is on either.
+- Nothing moves when a row or column would pass the edge of the table.
+- A column moves only when every row has the cells it swaps; if one doesn't, HUME tells you how many rows are short.
+
+`.` moves again.
 
 After an edit on cells `m |`, `m i |` or `m a |` selected, `.` selects the cells in the same places again rather than the ones at the cursor. So after `m |` and `G T l`, `.` moves back the column that took the moved column's place.
 
@@ -142,12 +205,14 @@ With a Markdown [language server](../lsp.md#install-a-server) installed (`:lsp-i
 | `markdown/heading` | What `G H` does in a Markdown buffer |
 | `markdown/bold`, `markdown/italic` | What `M B` and `M I` do in a Markdown buffer |
 | `markdown/code`, `markdown/strikethrough` | What `M C` and `M S` do in a Markdown buffer |
-| `markdown/follow-link` | What `g d` does in a Markdown buffer. Called with `call!`, it returns `#f`, doing nothing, when the cursor is on no link, or on a wiki or reference link with no `lsp/goto-definition` command, so a key can run another command after it |
+| `markdown/follow-link` | What `g d` does in a Markdown buffer |
 | `markdown/select-cell` | What `m i \|` does in a Markdown buffer |
 | `markdown/select-around-cell` | What `m a \|` does in a Markdown buffer |
 | `markdown/select-column` | What `m \|` does in a Markdown buffer |
 | `markdown/move-row-up`, `markdown/move-row-down` | What `G T k` and `G T j` do in a Markdown buffer |
 | `markdown/move-column-left`, `markdown/move-column-right` | What `G T h` and `G T l` do in a Markdown buffer |
+
+Called with `call!`, `markdown/follow-link` returns `#f`, doing nothing, when the cursor is on no link, or on a wiki or reference link with no `lsp/goto-definition` command, so a key can run another command after it.
 
 ## Configuration
 
