@@ -24,11 +24,9 @@
                  (hash-ref shown 'ranges))
             (hash-ref shown 'headers))))
 
-;;; A procedure giving the line of `pane`'s text a char offset lies on.
 (define (md-preview/line-of pane) (lambda (char) (char-offset->line pane char)))
 
-;;; A reader of the lines of a text: `(line-of char)` is the line a char lies on, and `(info line)` the line's
-;;; `(start-char . text)`.
+;;; `(line-of char)` gives a char's line, and `(info line)` a line's `(start-char . text)`.
 (struct md-preview/lines (line-of info))
 
 (define (md-preview/line-reader pane)
@@ -81,13 +79,16 @@
     (if (null? cs)
         (reverse out)
         (let* ([c (car cs)]
-               [start (hash-ref c 'start-char)]
+               [start (md-preview/conceal-start c)]
                [line-end (if (<= start line-end)
                              line-end
                              (md-preview/line-end (line-info (line-of start))))])
           (loop (cdr cs)
                 line-end
-                (cons (if (<= (hash-ref c 'end-char) line-end) c (hash-insert c 'end-char line-end))
+                (cons (if (<= (md-preview/conceal-end c) line-end)
+                          c
+                          (md-preview/conceal start line-end (md-preview/conceal-text c) (md-preview/conceal-scope c)
+                                              (md-preview/conceal-reveal c)))
                       out))))))
 
 ;;; `conceals` as the preview draws them: in `md-preview/conceal-before?` order, clamped.
@@ -118,12 +119,13 @@
                            md-preview/conceal-before?)
                      '())]
          [tables (md-preview/table-elements table-runs inline ranges line-of line-info line-count)])
-    (hash 'conceals (md-preview/clamped line-of line-info
-                                        (md-preview/merged
-                                          (md-preview/merged
-                                            (sort (hash-ref elements 'conceals) md-preview/conceal-before?)
-                                            (hash-ref tables 'conceals))
-                                          (hash-ref tables 'inline)))
+    (hash 'conceals (map md-preview/conceal->hash
+                         (md-preview/clamped line-of line-info
+                                             (md-preview/merged
+                                               (md-preview/merged
+                                                 (sort (hash-ref elements 'conceals) md-preview/conceal-before?)
+                                                 (hash-ref tables 'conceals))
+                                               (hash-ref tables 'inline))))
           'bands (hash-ref elements 'bands)
           'highlights (hash-ref elements 'highlights))))
 

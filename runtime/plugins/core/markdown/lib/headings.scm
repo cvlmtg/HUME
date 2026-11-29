@@ -7,26 +7,19 @@
 
 (provide md-headings/set!)
 
-;;; The deepest heading level Markdown has.
 (define md-headings/max-level (apply max md-preview/atx-levels))
 
-;;; The marker a level-`level` heading starts with.
 (define (md-headings/marker level)
   (string-append (make-string level #\#) " "))
 
-;;; An ATX heading whose marker, with the blanks after it, spans chars `[start, end)`, and whose
-;;; closing `#` run, with the blanks around it, spans the char pair `closing`, or #f without one.
+;;; `[start, end)` is the marker with the blanks after it, and `closing` the closing run's char pair, or #f.
 (struct md-headings/atx (start end closing))
 
-;;; A level-`level` setext heading whose text starts at char `insert-at`, whose underline is on line
-;;; `underline-line` with its `=` or `-` run on chars `underline-run`, and whose lines join where the
-;;; char pairs `joins` are replaced with a space.
+;;; `joins` are the char pairs that become one space when the heading's lines join into one.
 (struct md-headings/setext (insert-at level underline-line underline-run joins))
 
-;;; Each selected line's heading in `by-line`, and in `skip-lines` the lines `G H` leaves alone.
 (struct md-headings/facts (by-line skip-lines))
 
-;;; The ATX heading whose marker is the capture `marker`, on `info`'s line.
 (define (md-headings/atx-of marker info)
   (let* ([start (car info)]
          [text (cdr info)]
@@ -36,15 +29,13 @@
                      (+ start open-end)
                      (and closing (cons (+ start (car closing)) (+ start (cdr closing)))))))
 
-;;; The char where `info`'s line's text starts, past its container prefix, or #f on a blank line.
-;;; See docs/tables.md's "The text of a row".
+;;; The char past `info`'s container prefix, or #f on a blank line.
 (define (md-headings/content-start info)
   (let* ([text (cdr info)]
          [col (md-lists/prefix-end text)])
     (and (not (md-preview/blank-from? text col)) (+ (car info) col))))
 
-;;; The setext heading a `md-headings/setext-query` match of a heading and its underline names,
-;;; `prefix-ends` mapping each continuation line to the char its `block_continuation` ends at.
+;;; `prefix-ends` maps each continuation line to the char its `block_continuation` ends at.
 (define (md-headings/setext-of match prefix-ends line-of line-info)
   (let* ([start (md-preview/capture-start (car match))]
          [underline (cadr match)]
@@ -135,8 +126,7 @@
                               (md-headings/setext-joins heading))
                          (list underline)))]))))
 
-;;; The edits that make each of `lines` a level-`target` heading, or body text at 0. A setext
-;;; heading spanning several of them is edited once.
+;;; The edits that make each of `lines` a level-`target` heading, or body text at 0.
 (define (md-headings/edits lines facts target line-info)
   (let ([by-line (md-headings/facts-by-line facts)]
         [skip-lines (md-headings/facts-skip-lines facts)])
@@ -161,7 +151,6 @@
                  (loop (cdr lines) done-underlines
                        (if start (cons (md-preview/insert start (md-headings/marker target)) edits) edits)))]))))))
 
-;;; Every line a selection touches becomes a level-`level` heading.
 (define (md-headings/set! pane level)
   (when (md-preview/tree-ready? pane "headings" '("markdown"))
     (let* ([sels (buffer-selections pane)]

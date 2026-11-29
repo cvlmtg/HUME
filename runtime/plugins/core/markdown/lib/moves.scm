@@ -18,8 +18,7 @@
 (define (md-moves/neighbor block forward?)
   (if forward? (+ (cdr block) 1) (- (car block) 1)))
 
-;;; The edits that move each `(first . last)` block of lines one line down, or up, by moving the line next to it
-;;; across. `(info line)` is `(start-char . text)`. See docs/tables.md's "Moving rows and columns".
+;;; The edits moving each `(first . last)` block of lines one line. See docs/tables.md's "Moving rows and columns".
 (define (md-moves/row-edits blocks down? info)
   (foldr (lambda (block out)
            (let* ([first (car block)]
@@ -34,8 +33,7 @@
          '()
          blocks))
 
-;;; The edits that move each `(first . last)` block of cell indices of the row `at`, `(start-char . text)` with
-;;; `cells` its cells, one cell right, or left, by moving the cell next to it across.
+;;; The edits moving each `(first . last)` block of `cells`, the cells of the row `at`, one cell over.
 (define (md-moves/cell-edits at cells blocks right?)
   (let* ([char (lambda (col) (+ (car at) col))]
          [cell (lambda (index) (list-ref cells index))]

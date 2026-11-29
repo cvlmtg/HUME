@@ -6,9 +6,10 @@
          md-preview/blank? md-preview/all? md-preview/distinct
          md-preview/selection-span md-preview/span-lines md-preview/span-range
          md-preview/skip-while md-preview/skip-blanks md-preview/blank-from?
-         md-preview/edit md-preview/insert md-preview/char-start
+         md-preview/edit md-preview/insert
          md-preview/quote-cols md-preview/bucket md-preview/extent
-         md-preview/conceal md-preview/hidden-revealing
+         md-preview/conceal md-preview/conceal-start md-preview/conceal-end md-preview/conceal-text
+         md-preview/conceal-scope md-preview/conceal-reveal md-preview/conceal->hash md-preview/hidden-revealing
          md-preview/conceal-before? md-preview/shown-text md-preview/group md-preview/runs-of md-preview/runs md-preview/children
          md-preview/child md-preview/captured
          md-preview/group-by md-preview/unchecked-box md-preview/checked-box
@@ -82,16 +83,12 @@
 (define (md-preview/skip-blanks text col)
   (md-preview/skip-while text col md-preview/blank?))
 
-;;; Whether `text` holds only blanks from `col` on.
 (define (md-preview/blank-from? text col)
   (= (md-preview/skip-blanks text col) (string-length text)))
 
-;;; An edit replacing chars `[start, end)` with `text`.
 (define (md-preview/edit start end text) (hash 'start-char start 'end-char end 'text text))
 
 (define (md-preview/insert at text) (md-preview/edit at at text))
-
-(define (md-preview/char-start conceal) (hash-ref conceal 'start-char))
 
 ;;; The column of each `>` in `capture`, which lies on the line `text` starting at `start`, in order, before `tail`.
 (define (md-preview/quote-cols capture start text tail)
@@ -125,40 +122,54 @@
 (define (md-preview/line-end info)
   (+ (car info) (string-length (cdr info))))
 
-;;; The line `capture` starts on, as `line-info` reads it.
 (define (md-preview/capture-line capture line-of line-info)
   (line-info (line-of (md-preview/capture-start capture))))
 
 (define (md-preview/line-slice start end line-of line-info)
   ((md-preview/line-slicer (line-info (line-of start))) start end))
 
-(define (md-preview/conceal start end text scope reveal)
-  (let* ([c (hash 'start-char start 'end-char end)]
-         [c (if text (hash-insert c 'text text) c)]
-         [c (if scope (hash-insert c 'scope scope) c)])
-    (if reveal (hash-insert c 'reveal reveal) c)))
+;;; A conceal, `text`, `scope` and `reveal` being the `set-conceals!` keys, each `#f` when absent.
+(struct md-preview/conceal (start end text scope reveal))
+
+;;; `c` as the hash `set-conceals!` takes, its absent keys left out.
+(define (md-preview/conceal->hash c)
+  (let ([start (md-preview/conceal-start c)]
+        [end (md-preview/conceal-end c)]
+        [text (md-preview/conceal-text c)]
+        [scope (md-preview/conceal-scope c)]
+        [reveal (md-preview/conceal-reveal c)])
+    (cond
+      [(not text)
+       (if reveal
+           (hash 'start-char start 'end-char end 'reveal reveal)
+           (hash 'start-char start 'end-char end))]
+      [(not scope)
+       (if reveal
+           (hash 'start-char start 'end-char end 'text text 'reveal reveal)
+           (hash 'start-char start 'end-char end 'text text))]
+      [reveal (hash 'start-char start 'end-char end 'text text 'scope scope 'reveal reveal)]
+      [else (hash 'start-char start 'end-char end 'text text 'scope scope)])))
 
 (define (md-preview/hidden-revealing captures reveal)
   (map (lambda (c) (md-preview/conceal (md-preview/capture-start c) (md-preview/capture-end c) #f #f reveal))
        captures))
 
 (define (md-preview/conceal-before? a b)
-  (let ([a-start (hash-ref a 'start-char)] [b-start (hash-ref b 'start-char)])
+  (let ([a-start (md-preview/conceal-start a)] [b-start (md-preview/conceal-start b)])
     (or (< a-start b-start)
-        (and (= a-start b-start) (> (hash-ref a 'end-char) (hash-ref b 'end-char))))))
+        (and (= a-start b-start) (> (md-preview/conceal-end a) (md-preview/conceal-end b))))))
 
-;;; The chars `span`, `(start . end)`, as the preview shows them once `conceals`, sorted by
-;;; `md-preview/conceal-before?`, apply. `slice` reads the text between two offsets.
+;;; The chars `span`, `(start . end)`, as shown once the sorted `conceals` apply; `slice` reads text.
 (define (md-preview/shown-text span conceals slice)
   (let ([end (cdr span)])
     (let loop ([cs conceals] [at (car span)] [out '()])
-      (let ([from (and (pair? cs) (hash-ref (car cs) 'start-char))])
+      (let ([from (and (pair? cs) (md-preview/conceal-start (car cs)))])
         (cond
           [(or (not from) (>= from end)) (apply string-append (reverse (cons (slice at end) out)))]
           [(< from at) (loop (cdr cs) at out)]
           [else (loop (cdr cs)
-                      (min end (hash-ref (car cs) 'end-char))
-                      (cons (or (hash-try-get (car cs) 'text) "") (cons (slice at from) out)))])))))
+                      (min end (md-preview/conceal-end (car cs)))
+                      (cons (or (md-preview/conceal-text (car cs)) "") (cons (slice at from) out)))])))))
 
 ;;; `items` in a hash by `(key item)`, each key's items in order.
 (define (md-preview/group-by key items)
@@ -195,8 +206,6 @@
 
 (define (md-preview/level-capture kind n) (string-append kind "." (number->string n)))
 
-;;; The grammar node of a level-`n` ATX heading's marker, and of a level-`n` setext heading's
-;;; underline.
 (define (md-preview/atx-marker-node n) (string-append "(atx_h" (number->string n) "_marker)"))
 (define (md-preview/setext-underline-node n) (string-append "(setext_h" (number->string n) "_underline)"))
 
@@ -213,14 +222,13 @@
       (md-preview/level-capture "setext" n) "\n"
       "(setext_heading (paragraph (inline) @" (md-preview/level-capture "setext-text" n) ") " underline ")\n")))
 
-;;; One query line matching a level-`n` ATX heading with its marker, or a setext heading with its underline.
 (define (md-headings/atx-pattern n)
   (string-append "(atx_heading " (md-preview/atx-marker-node n) " @marker) @heading\n"))
 
 (define (md-headings/setext-pattern n)
   (string-append "(setext_heading " (md-preview/setext-underline-node n) " @underline) @heading\n"))
 
-;;; Those query lines for every level, the setext one also matching each continuation line's prefix.
+;;; The setext query also matches each continuation line's prefix.
 (define md-headings/atx-query
   (apply string-append (map md-headings/atx-pattern md-preview/atx-levels)))
 
@@ -234,7 +242,6 @@
   "[(fenced_code_block) (indented_code_block) (pipe_table) (html_block)
     (minus_metadata) (plus_metadata) (thematic_break)] @skip")
 
-;;; The `=` or `-` an underline of level `n` holds.
 (define (md-preview/setext-underline-char n) (if (= n 1) #\= #\-))
 
 ;;; The columns `(from . to)` of the `=` or `-` run of `underline`, a capture on `info`'s line.
@@ -266,7 +273,6 @@
 (define md-preview/unchecked-box "task-unchecked")
 (define md-preview/checked-box "task-checked")
 
-;;; The column where `capture` starts on a line starting at `start`.
 (define (md-preview/start-col capture start)
   (- (md-preview/capture-start capture) start))
 
@@ -274,8 +280,7 @@
 (define (md-preview/end-col capture start text)
   (min (string-length text) (- (md-preview/capture-end capture) start)))
 
-;;; The column of the first non-blank at or past where `capture` starts, on the line `text` starting at
-;;; `start`. See docs/elements.md's "Node shapes".
+;;; The column of the first non-blank at or past `capture`'s start. See docs/elements.md's "Node shapes".
 (define (md-preview/text-col capture start text)
   (md-preview/skip-blanks text (md-preview/start-col capture start)))
 
@@ -283,8 +288,7 @@
 (define (md-preview/marker marker start text)
   (cons (car marker) (cons (+ start (md-preview/text-col marker start text)) (cddr marker))))
 
-;;; The task box after `marker` on the line `text` starting at `start`: `parsed`, the parser's,
-;;; or else one read from the line. See docs/elements.md's "Node shapes".
+;;; The task box after `marker`: `parsed`, or one read from the line. See docs/elements.md's "Node shapes".
 (define (md-preview/task-box marker parsed start text)
   (or parsed
       (let* ([from (md-preview/skip-blanks text (md-preview/end-col marker start text))]

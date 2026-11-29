@@ -8,9 +8,7 @@
 
 (provide md-tables/select-cells! md-tables/select-column! md-tables/move-rows! md-tables/move-columns!)
 
-;;; A reader of the rows of a text: `lines` is its `md-preview/lines`, `(row-at line)` the line's row, `#f` for a
-;;; line with no row or past the text, and `tables` a box of the tables found so far, so that the lines of one table
-;;; look it up once.
+;;; `(row-at line)` is `#f` for a line with no row or past the text; `tables` caches the tables found.
 (struct md-tables/rows (lines row-at tables))
 
 (define (md-tables/reader pane)
@@ -19,11 +17,9 @@
          [row-of (md-preview/memo (lambda (line) (md-cells/parse-row (cdr ((md-preview/lines-info lines) line)))))])
     (md-tables/rows lines (lambda (line) (and (<= 0 line) (< line count) (row-of line))) (box '()))))
 
-;;; `reader`'s `(info line)`, `(start-char . text)`.
 (define (md-tables/info reader) (md-preview/lines-info (md-tables/rows-lines reader)))
 (define (md-tables/line-of reader) (md-preview/lines-line-of (md-tables/rows-lines reader)))
 
-;;; The table that holds `line`, or `#f`.
 (define (md-tables/table-of reader line)
   (let ([tables (md-tables/rows-tables reader)])
     (or (findf (lambda (t) (<= (md-cells/table-header t) line (md-cells/table-last t))) (unbox tables))
@@ -42,8 +38,7 @@
 (define (md-tables/cell reader target)
   (list-ref (md-cells/row-cells ((md-tables/rows-row-at reader) (car target))) (cdr target)))
 
-;;; The `(start . end)` chars of `target`, a `(line . index)` cell, as the `m a |` pattern finds it when
-;;; `around?`, else as the `m i |` one does.
+;;; The `(start . end)` chars of the cell `target`, as `m a |` finds it when `around?`, else as `m i |` does.
 (define (md-tables/range reader target around?)
   (let ([start (car ((md-tables/info reader) (car target)))]
         [cell (md-tables/cell reader target)])
@@ -64,8 +59,7 @@
       [(pred? (car items)) i]
       [else (loop (cdr items) (+ i 1))])))
 
-;;; Drops the selections whose `flags` entry is `#f`, `primary` being the primary's index. See docs/tables.md's
-;;; "Selecting".
+;;; Drops the selections whose `flags` entry is `#f`. See docs/tables.md's "Selecting".
 (define (md-tables/keep! pane flags primary)
   (let loop ([flags (append (list-tail flags primary) (take flags primary))])
     (when (pair? flags)
@@ -73,9 +67,7 @@
         (call! (if (car flags) "cycle-primary-forward" "remove-primary-selection") pane n)
         (loop (list-tail flags n))))))
 
-;;; Turns the selections into one per cell of `targets`, `(line . index)` cells sorted by position, with
-;;; `primary`'s cell primary, or the first target when `primary` is not one. `line-command` selects the lines to
-;;; sift. See docs/tables.md's "Selecting".
+;;; One selection per cell of the sorted `targets`, `primary`'s cell primary. See docs/tables.md's "Selecting".
 (define (md-tables/select! pane reader line-command targets primary around?)
   (let ([wanted (list->hashset (map (lambda (target) (md-tables/range reader target around?)) targets))]
         [primary (if (member primary targets) primary (car targets))]
@@ -105,9 +97,7 @@
   (map (lambda (line) (cons line index))
        (filter (lambda (line) (md-tables/has-cell? reader line index)) (md-cells/table-rows table))))
 
-;;; For `m a |`, the `(line . index)` cells of `found`, `(table cell)` pairs, with the delimiter cell and the
-;;; empty cells of each column whose header and body cells with text `found` all holds. See docs/tables.md's
-;;; "Whole columns".
+;;; For `m a |`, `found`'s cells with the whole columns they hold. See docs/tables.md's "Whole columns".
 (define (md-tables/with-whole-columns reader found)
   (let* ([cells (map cadr found)]
          [held (list->hashset cells)]
@@ -170,8 +160,7 @@
                                         (if (= skipped 1) " row" " rows")
                                         " with no selectable cell in this column")))))))
 
-;;; The blocks of rows or columns the selections touch in each table, as `(table . blocks)`. `(touched line from to)`
-;;; lists the rows or columns a selection touches on table line `line` when it covers columns `[from, to)` of it.
+;;; Per table, the blocks of the rows or columns `(touched line from to)` finds under the selections.
 (define (md-tables/moves pane reader touched)
   (let ([info (md-tables/info reader)]
         [line-of (md-tables/line-of reader)])
@@ -216,8 +205,7 @@
       (edit-text! pane (call! "stdlib/concat"
                          (map (lambda (move) (md-moves/row-edits (cdr move) down? (md-tables/info reader))) moves))))))
 
-;;; The cells of table line `line` whose text overlaps columns `[from, to)`, or else the cell under `from`. See
-;;; docs/tables.md's "Moving rows and columns".
+;;; The cells of `line` whose text overlaps columns `[from, to)`, or else the cell under `from`.
 (define (md-tables/covered-cells reader line from to)
   (let* ([row ((md-tables/rows-row-at reader) line)]
          [cells (md-cells/row-cells row)]

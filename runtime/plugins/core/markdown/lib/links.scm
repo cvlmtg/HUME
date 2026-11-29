@@ -51,9 +51,7 @@
 
 (define md-links/slug-chars (regex "[\\p{L}\\p{N}_ -]+"))
 
-;;; The follow waiting for its buffer's tree, or `#f`: a hash of `'pane`, showing that buffer at
-;;; its start when its text was `'generation`, the `'fragment` it names, and the `'timer` that
-;;; warns, `#f` once it has. See docs/links.md's "Following links".
+;;; The follow waiting for its buffer's tree, or `#f`. See docs/links.md's "Following links".
 (define md-links/*waiting* (box #f))
 (define md-links/parse-wait-ms 1000)
 
@@ -61,8 +59,7 @@
   (buffer-text pane #:range (hash 'start-char (md-preview/capture-start capture)
                                   'end-char (md-preview/capture-end capture))))
 
-;;; The inline conceals the preview draws on the lines `captures` lie on, in drawing order, or
-;;; none without the `markdown.inline` grammar.
+;;; The inline conceals drawn on the lines `captures` lie on, in drawing order.
 (define (md-links/conceals target captures)
   (let* ([reader (md-preview/line-reader target)]
          [line-of (md-preview/lines-line-of reader)]
@@ -78,8 +75,7 @@
   (md-preview/shown-text (cons start (+ start (string-length text))) conceals
                          (md-preview/line-slicer (cons start text))))
 
-;;; The match of the innermost link holding `head`, or `#f`. Its first entry
-;;; is the link, named by its kind, and its last the text it targets.
+;;; The match of the innermost link holding `head`, or `#f`: its kind first, the text it targets last.
 (define (md-links/link-at pane head)
   (let ([line (char-offset->line pane head)])
     (md-preview/innermost
@@ -91,8 +87,7 @@
       (+ head 1)
       car)))
 
-;;; The reference link `capture`, widened over one more pair of brackets around it. See docs/links.md's
-;;; "Following links".
+;;; `capture` widened over one more pair of brackets around it. See docs/links.md's "Following links".
 (define (md-links/bracketed pane capture)
   (let ([start (md-preview/capture-start capture)]
         [end (md-preview/capture-end capture)])
@@ -102,8 +97,7 @@
         (list (car capture) (- start 1) (+ end 1))
         capture)))
 
-;;; What the link `match` targets, as the preview shows it, an angle destination's `<` `>`
-;;; dropped. See docs/links.md's "Following links".
+;;; What the link `match` targets, as shown, an angle destination's `<` `>` dropped.
 (define (md-links/target pane match)
   (let* ([capture (last match)]
          [text (md-links/shown-text (md-links/text pane capture) (md-preview/capture-start capture)
@@ -123,8 +117,7 @@
          (md-links/matches? (car parts) md-links/scheme-pattern)
          (string-downcase (car parts)))))
 
-;;; Opens `target`, a URL or an image's path, in the system's app, raising for any other. See
-;;; docs/links.md's "Following links".
+;;; Opens a URL or an image's path in the system's app. See docs/links.md's "Following links".
 (define (md-links/open-externally! target)
   (let ([scheme (md-links/scheme target)])
     (cond
@@ -166,7 +159,7 @@
          [texts (map cadr matches)]
          [owned (md-preview/bucket (map md-preview/extent texts)
                                    (md-links/conceals target texts)
-                                   md-preview/char-start)]
+                                   md-preview/conceal-start)]
          [counts (box (hash))])
     (map (lambda (match conceals)
            (let* ([slug (md-links/slug (md-links/heading-text target match conceals))]
@@ -203,16 +196,14 @@
     (md-links/warn-missed (hash-ref waiting 'fragment))
     (set-box! md-links/*waiting* (hash-insert waiting 'timer #f))))
 
-;;; Whether a heading of `target` may come with a parse still to land. See docs/links.md's
-;;; "Following links".
+;;; Whether a parse of `target` may still bring the heading. See docs/links.md's "Following links".
 (define (md-links/may-parse? target)
   (let ([entry (md-preview/entry target)])
     (and (language-has-grammar? "markdown")
          (member (get-buffer-option target 'language) '("markdown" ""))
          (not (and entry (equal? (hash-ref entry 'generation) (buffer-generation target)))))))
 
-;;; Show `target`'s buffer in `pane`'s pane, at the heading the percent-encoded `fragment`
-;;; names, or at its start. See docs/links.md's "Following links".
+;;; Shows `target` at the heading `encoded` names, or at its start. See docs/links.md's "Following links".
 (define (md-links/show! pane target encoded)
   (let* ([fragment (and encoded (not (equal? encoded "")) (md-destinations/decode encoded))]
          [offset (and fragment (md-links/heading-at target fragment))])

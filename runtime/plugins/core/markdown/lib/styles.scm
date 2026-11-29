@@ -44,7 +44,6 @@
     (let ([inner (findf (lambda (i) (just-inside? i s)) spans)])
       (cons s (if inner (collect inner) '())))))
 
-;;; Whether `head` is on one of `spans`' closing delimiters.
 (define (md-styles/on-closer? spans head)
   (findf (lambda (span)
            (findf (lambda (d)
@@ -54,10 +53,7 @@
                   (cdr span)))
          spans))
 
-;;; `#f` when the primary selection is inside no `style` span. Otherwise
-;;; `(marks . step-left?)`: the delimiters to delete, as `(start . end)` pairs,
-;;; of the span around every selection inside one, and whether every selection's
-;;; head is on a closing delimiter.
+;;; `#f` when the primary is in no `style` span, else `(marks . step-left?)`. See docs/architecture.md.
 (define (md-styles/removal pane style)
   (let* ([sels (buffer-selections pane)]
          [spans (md-styles/spans pane style sels)]

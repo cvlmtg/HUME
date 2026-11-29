@@ -20,7 +20,7 @@
          [spans (map (lambda (c) (md-preview/cell-span c slice)) cells)]
          [owned (md-preview/bucket (map (lambda (s) (cons (car s) (- (cdr s) 1))) spans)
                                    conceals
-                                   md-preview/char-start)])
+                                   md-preview/conceal-start)])
     (cons row
           (map (lambda (s cs) (md-preview/measured (car s) (cdr s) (string-width (md-preview/shown-text s cs slice))))
                spans
@@ -93,7 +93,7 @@
                         rows
                         (md-preview/bucket (map (lambda (r) (md-preview/extent (car r))) rows)
                                            conceals
-                                           md-preview/char-start))]
+                                           md-preview/conceal-start))]
          [alignments (call! "stdlib/concat"
                        (map (lambda (d)
                               (map (lambda (c) (md-preview/alignment c line-of line-info)) (cdr d)))
@@ -119,7 +119,7 @@
                       (cond
                         [(and (pair? rules)
                               (or (null? rows)
-                                  (< (md-preview/char-start (car rules)) (md-preview/capture-start (car (car rows))))))
+                                  (< (md-preview/conceal-start (car rules)) (md-preview/capture-start (car (car rows))))))
                          (loop rows (cdr rules) (cons (car rules) out))]
                         [(pair? rows)
                          (loop (cdr rows)
@@ -167,10 +167,14 @@
   (let loop ([spans spans] [reveals reveals] [cs conceals] [out '()])
     (cond
       [(null? cs) (reverse out)]
-      [(and (pair? spans) (> (md-preview/char-start (car cs)) (cdr (car spans))))
+      [(and (pair? spans) (> (md-preview/conceal-start (car cs)) (cdr (car spans))))
        (loop (cdr spans) (cdr reveals) cs out)]
-      [(and (pair? spans) (>= (md-preview/char-start (car cs)) (car (car spans))))
-       (loop spans reveals (cdr cs) (cons (hash-insert (car cs) 'reveal (car reveals)) out))]
+      [(and (pair? spans) (>= (md-preview/conceal-start (car cs)) (car (car spans))))
+       (let ([c (car cs)])
+         (loop spans reveals (cdr cs)
+               (cons (md-preview/conceal (md-preview/conceal-start c) (md-preview/conceal-end c) (md-preview/conceal-text c)
+                                         (md-preview/conceal-scope c) (car reveals))
+                     out)))]
       [else (loop spans reveals (cdr cs) (cons (car cs) out))])))
 
 (define (md-preview/table-elements runs inline ranges line-of line-info line-count)
@@ -185,6 +189,6 @@
                                (md-preview/layout (car run) (rows "table-row") (rows "table-delimiter-row")
                                                   conceals line-of line-info)))
                            runs
-                           (md-preview/bucket spans inline md-preview/char-start))])
+                           (md-preview/bucket spans inline md-preview/conceal-start))])
         (hash 'conceals (md-preview/framed layouts ranges line-info line-count)
               'inline (md-preview/within-tables spans (map (lambda (t) (hash-ref t 'reveal)) layouts) inline)))))

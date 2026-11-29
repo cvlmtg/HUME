@@ -13,7 +13,6 @@
     (set-box! table-box #f)
     (set-box! table-box (hash-insert table key value))))
 
-;;; `compute`, remembering the value it gives for each argument.
 (define (md-preview/memo compute)
   (let ([seen (box (hash))])
     (lambda (key)
@@ -26,8 +25,7 @@
 (define (md-preview/markdown-buffer? pane)
   (equal? (get-buffer-option pane 'language) "markdown"))
 
-;;; Whether `pane`'s buffer is Markdown with every grammar of `grammars`, warning that `what` are left alone
-;;; when it is not. See docs/architecture.md's "Edits that read the tree" decision.
+;;; Whether `pane` is Markdown with `grammars`, else warns. See docs/architecture.md's "Edits that read the tree".
 (define (md-preview/tree-ready? pane what grammars)
   (let ([missing (findf (lambda (g) (not (language-has-grammar? g))) grammars)])
     (cond

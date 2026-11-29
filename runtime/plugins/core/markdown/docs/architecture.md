@@ -153,6 +153,14 @@ box before its `hash-insert`. Steel changes a hash in place only when nothing el
 it; one still held by its box is copied, and dropping the old version walks every entry,
 so each insert would cost the table's size.
 
+### Conceals
+
+The render's steps build each conceal as an `md-preview/conceal` struct, and
+`md-preview/elements` turns them into the hashes `set-conceals!` takes, once each, at the
+end. The sorts, merges and buckets read a conceal's start and end many times, and a struct
+field is read without hashing its key. Building one is a single allocation, not a hash grown
+key by key.
+
 ## Popups
 
 The editor calls `format-text/markdown` once per popup text. `text.scm` queries the whole

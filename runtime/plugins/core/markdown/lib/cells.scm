@@ -8,8 +8,7 @@
          md-cells/index-at md-cells/table-at md-cells/table-header md-cells/table-delimiter md-cells/table-last
          md-cells/table-lines md-cells/table-rows)
 
-;;; `md-lists/container-of` and `md-cells/pipes` read a row as these patterns split it. See docs/tables.md's
-;;; "The text of a row".
+;;; Split a row as `md-lists/container-of` and `md-cells/pipes` read it. See docs/tables.md's "The text of a row".
 (define md-cells/prefix-pattern "^(?:[ \\t]|>|[-+*][ \\t]|[0-9]{1,9}[.)][ \\t])+")
 (define md-cells/run-pattern "(?:\\\\.|[^|\\n])+")
 (define md-cells/inner-pattern (string-append md-cells/prefix-pattern "|" md-cells/run-pattern))
@@ -27,7 +26,6 @@
 
 (struct md-cells/cell (pipe-before text-start text-end))
 
-;;; Where `m a |` starts the cell: the pipe before it, or its text when it has none.
 (define (md-cells/around-start cell) (or (md-cells/cell-pipe-before cell) (md-cells/cell-text-start cell)))
 
 (define (md-cells/empty? cell) (= (md-cells/cell-text-start cell) (md-cells/cell-text-end cell)))
@@ -39,7 +37,7 @@
          [after (if (and (< dashes (string-length text)) (char=? (string-ref text dashes) #\:)) (+ dashes 1) dashes)])
     (and (> dashes from) (md-preview/blank-from? text after))))
 
-;;; A table row: its cells, whose fields are columns, and whether it is a delimiter row.
+;;; A table row, its cells' fields being columns of its line.
 (struct md-cells/row (cells delimiter?))
 
 ;;; The row `text` holds, or `#f` for a line with no unescaped pipe.
@@ -64,8 +62,7 @@
                                                               (md-cells/cell-text-end cell))))
                                                cells)))))))
 
-;;; The index of the cell of `row` that holds column `col`, or `#f` for a row with no cell. See docs/tables.md's
-;;; "The cell under an offset".
+;;; The index of `row`'s cell at column `col`, or `#f`. See docs/tables.md's "The cell under an offset".
 (define (md-cells/index-at row col)
   (let loop ([cells (md-cells/row-cells row)] [i 0])
     (cond
@@ -82,8 +79,7 @@
 (define (md-cells/table-rows table)
   (filter (lambda (line) (not (= line (md-cells/table-delimiter table)))) (md-cells/table-lines table)))
 
-;;; The table that holds `line`, or `#f`. `(row-at line)` gives a line's row, `#f` for a line with no row or
-;;; past the text. See docs/tables.md's "Tables".
+;;; The table that holds `line`, or `#f`. See docs/tables.md's "Tables".
 (define (md-cells/table-at row-at line)
   (and (row-at line)
        (let* ([top (let up ([l line]) (if (row-at (- l 1)) (up (- l 1)) l))]

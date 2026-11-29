@@ -12,7 +12,7 @@
 (define (md-lists/past-bars bars text)
   (md-preview/skip-blanks text (+ (apply max bars) 1)))
 
-;;; Whether `text`'s container prefix holds more than blanks: every line with a list or quote prefix's does.
+;;; Whether `text`'s container prefix holds more than blanks.
 (define (md-lists/may-start-prefix? text)
   (> (md-lists/prefix-end text) (md-preview/skip-blanks text 0)))
 
@@ -117,12 +117,10 @@
 ;;; `start` is the number a `'start` event gives its marker, `#f` for any other kind.
 (struct md-lists/event (marker kind start))
 
-;;; An ordered marker of a list: its capture, the line it is on, its column there and the column
-;;; its item's text starts at, its number, how many digits that number has, and its delimiter.
+;;; An ordered marker of a list, `width` being its number's digit count.
 (struct md-lists/numbered (capture line col text-col number width delimiter))
 
-;;; An ordered list: the column its parent item's text starts at, 0 with no parent item, and its
-;;; ordered markers in order.
+;;; An ordered list, `base` being its parent item's text column, 0 with none.
 (struct md-lists/numbered-list (base items))
 
 ;;; The column where the text of `marker`'s item starts, on the line `text` starting at `start`.
@@ -131,8 +129,7 @@
 
 (define (md-lists/numbered-start n) (md-preview/capture-start (md-lists/numbered-capture n)))
 
-;;; Per list in `groups`, its `md-lists/numbered-list`. `(read-lines start end)` gives lines
-;;; `[start, end)` as `(start-char . texts)`. See docs/lists.md's "Renumbering".
+;;; `(read-lines start end)` gives lines `[start, end)` as `(start-char . texts)`. See docs/lists.md's "Renumbering".
 (define (md-lists/numbered-lists groups line-of read-lines)
   (define parents
     (foldl (lambda (run parents)
@@ -240,8 +237,7 @@
 ;;; An ordered marker a line's text holds, `delimiter` being `#\.` or `#\)`.
 (struct md-lists/line-marker (col number delimiter))
 
-;;; A line's container prefix: `end` is the column past its blanks, `>` quote markers and list markers, and
-;;; `markers` the ordered markers among them.
+;;; A line's container prefix: the column it ends at, and the ordered markers in it.
 (struct md-lists/container (end markers))
 
 ;;; `text`'s container prefix. See docs/tables.md's "The text of a row".
@@ -266,7 +262,6 @@
                              out))]
                 [else (done)])))))))
 
-;;; The column where `text`'s container prefix ends.
 (define (md-lists/prefix-end text)
   (md-lists/container-end (md-lists/container-of text)))
 
@@ -285,8 +280,7 @@
   (filter (lambda (col) (not (equal? (md-lists/numbers-at old col) (md-lists/numbers-at new col))))
           (md-preview/distinct (sort (map md-lists/line-marker-col (append old new)) <))))
 
-;;; A change to ordered markers: its new lines `[start, end)`, the markers of its old lines, the
-;;; columns whose numbers it changed, and whether it only changed the blanks in its lines' prefixes.
+;;; `old` holds the markers of the old lines; `reindented?` is true when only prefix blanks changed.
 (struct md-lists/edited (start end old cols reindented?))
 
 ;;; `text` without the blanks in its container prefix.
@@ -295,8 +289,7 @@
     (string-append (list->string (filter (lambda (c) (not (md-preview/blank? c))) (string->list (substring text 0 end))))
                    (substring text end))))
 
-;;; The changes `hunks` made to the numbers their lines' ordered markers hold, each hunk split into
-;;; the lines it changed. See docs/lists.md's "Renumbering after an edit".
+;;; The changes `hunks` made to ordered markers' numbers. See docs/lists.md's "Renumbering after an edit".
 (define (md-lists/edited-hunks hunks)
   (define (side-text lines) (string-append (string-join lines "\n") "\n"))
   (define (edited hunk)
@@ -336,8 +329,7 @@
                  (map part-edit (hash-ref (diff-lines (side-text old-lines) (side-text new-lines)) 'hunks)))])))
   (call! "stdlib/concat" (map edited hunks)))
 
-;;; The line ranges the lists `edited` renumbers lie on, as `(start . end)`, in a text of `line-count` lines:
-;;; each hunk's new lines, from the last non-blank line before them through the first one after them.
+;;; The `(start . end)` line ranges the lists `edited` renumbers lie on. See docs/lists.md's "Which lists".
 (define (md-lists/edited-spans edited line-count line-info)
   (define (blank? line) (md-preview/blank-from? (cdr (line-info line)) 0))
   (map (lambda (e)
@@ -388,8 +380,7 @@
 (define (md-lists/edited-events lists edited)
   (call! "stdlib/concat" (map (lambda (numbered) (md-lists/list-events numbered edited)) lists)))
 
-;;; Per item, the prefix of a new line `kind` (`'after` or `'before`) the item's line, numbered in `lists`
-;;; from `md-lists/numbered-lists`, or `#f` for a line with no prefix.
+;;; Per item, the prefix of a new line `kind` (`'after` or `'before`) its line, or `#f`.
 (define (md-lists/next-prefixes items lists kind)
   (let ([numbers (cdr (md-lists/renumber
                         lists
