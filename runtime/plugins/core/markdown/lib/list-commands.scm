@@ -9,7 +9,7 @@
 (define (md-lists/groups pane query spans)
   (md-preview/group
     (md-preview/captures pane "markdown" query
-                         (map (lambda (span) (hash 'start-line (car span) 'end-line (cdr span))) spans))))
+                         (map md-preview/span-range spans))))
 
 (define (md-lists/line-groups pane lines)
   (md-lists/groups pane md-lists/query (map (lambda (line) (cons line (+ line 1))) lines)))
@@ -100,11 +100,10 @@
          [line-of (md-preview/lines-line-of reader)]
          [line-info (md-preview/lines-info reader)]
          [sels (buffer-selections pane)]
-         [span-of (lambda (sel) (md-preview/lines-of line-of (selection-start-char sel) (selection-end-char sel)))]
-         [spans (map span-of sels)]
-         [lines (md-preview/selection-lines line-of sels)]
+         [spans (map (lambda (sel) (md-preview/selection-span line-of sel)) sels)]
+         [lines (md-preview/span-lines spans)]
          [items (md-lists/items lines (md-lists/groups pane md-lists/query spans) line-info)]
-         [primary (span-of (call! "stdlib/primary-selection" sels))]
+         [primary (md-preview/selection-span line-of (call! "stdlib/primary-selection" sels))]
          [primary-items (map cdr (filter (lambda (line-item)
                                            (and (>= (car line-item) (car primary))
                                                 (< (car line-item) (cdr primary))))

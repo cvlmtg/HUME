@@ -2,7 +2,7 @@
 
 (provide md-preview/entry md-preview/track-buffer! md-preview/remove-buffer!
          md-preview/note-tree! md-preview/toggle-enabled! md-preview/warn-once!
-         md-preview/box-insert! md-preview/memo)
+         md-preview/box-insert! md-preview/memo md-preview/markdown-buffer?)
 
 (define md-preview/*buffers* (box (hash)))
 
@@ -22,6 +22,9 @@
           (let ([value (compute key)])
             (md-preview/box-insert! seen key value)
             value)))))
+
+(define (md-preview/markdown-buffer? pane)
+  (equal? (get-buffer-option pane 'language) "markdown"))
 
 (define (md-preview/entry pane)
   (hash-try-get (unbox md-preview/*buffers*) (buffer-key pane)))

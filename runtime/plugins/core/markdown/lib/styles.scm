@@ -15,11 +15,10 @@
 ;;; The `style` spans on the lines `sels` touch, each `(span . delimiters)`.
 (define (md-styles/spans pane style sels)
   (let* ([line-of (md-preview/line-of pane)]
-         [ranges (map (lambda (sel) (md-preview/range-span line-of (selection-start-char sel) (selection-end-char sel)))
-                      sels)])
-    (map (lambda (run) (cons (car run) (call! "stdlib/concat" (cdr run))))
-         (filter (lambda (run) (equal? (car (car run)) style))
-                 (md-preview/runs (md-preview/captures pane "markdown.inline" md-styles/query ranges))))))
+         [ranges (map (lambda (sel) (md-preview/span-range (md-preview/selection-span line-of sel))) sels)])
+    (map (lambda (run) (cons (car run) (md-preview/children run)))
+         (md-preview/runs-of (md-preview/group (md-preview/captures pane "markdown.inline" md-styles/query ranges))
+                             style))))
 
 ;;; Whether delimiter `d` is in the second half of `node`, the span it belongs to.
 (define (md-styles/closer? node d)
@@ -82,8 +81,8 @@
                         (call! "stdlib/all-single-char?" sels))
                   "move-left"
                   "undo-selection-change")])
-  (call! "surround-add" pane (string-length marker) (string-ref marker 0))
-  (call! back pane)))
+    (call! "surround-add" pane (string-length marker) (string-ref marker 0))
+    (call! back pane)))
 
 (define (md-styles/toggler style marker)
   (lambda (pane)

@@ -3,7 +3,8 @@
 (provide md-preview/block-query md-preview/inline-query md-preview/atx-levels md-preview/setext-levels
          md-preview/capture-start md-preview/capture-end md-preview/capture-before? md-preview/lines-of
          md-preview/range-span md-preview/line-span md-preview/inside? md-preview/innermost md-preview/line-slice
-         md-preview/blank? md-preview/all? md-preview/distinct md-preview/selection-lines
+         md-preview/blank? md-preview/all? md-preview/distinct
+         md-preview/selection-span md-preview/span-lines md-preview/span-range
          md-preview/skip-while md-preview/skip-blanks md-preview/blank-from?
          md-preview/edit md-preview/insert md-preview/char-start
          md-preview/quote-cols md-preview/bucket md-preview/extent
@@ -12,9 +13,9 @@
          md-preview/child md-preview/captured
          md-preview/group-by md-preview/unchecked-box md-preview/checked-box
          md-preview/start-col md-preview/end-col md-preview/capture-line md-preview/line-end
-         md-preview/task-box md-preview/marker md-preview/line-slicer md-preview/level-capture
+         md-preview/task-box md-preview/marker md-preview/text-col md-preview/line-slicer md-preview/level-capture
          md-preview/heading-text-start md-preview/setext-underline-char md-preview/underline-run
-         md-headings/atx-query md-headings/setext-query md-headings/skip-query
+         md-headings/closing-cols md-headings/atx-query md-headings/setext-query md-headings/skip-query
          md-lists/query md-lists/numbered-query)
 
 (define md-preview/atx-levels '(1 2 3 4 5 6))
@@ -36,19 +37,19 @@
                   '()
                   lines)))
 
-;;; The lines `sels` touch, each once, ascending.
-(define (md-preview/selection-lines line-of sels)
-  (md-preview/distinct
-    (call! "stdlib/concat"
-      (map (lambda (sel)
-             (let ([span (md-preview/lines-of line-of (selection-start-char sel) (selection-end-char sel))])
-               (range (car span) (cdr span))))
-           sels))))
+;;; The lines `sel` touches, as `md-preview/lines-of` gives them.
+(define (md-preview/selection-span line-of sel)
+  (md-preview/lines-of line-of (selection-start-char sel) (selection-end-char sel)))
 
-;;; The lines chars `[start, end)` lie on, as a range of `'start-line` and exclusive `'end-line`.
+;;; The lines the ascending `spans`, `md-preview/lines-of` pairs, cover, each once, ascending.
+(define (md-preview/span-lines spans)
+  (md-preview/distinct (call! "stdlib/concat" (map (lambda (span) (range (car span) (cdr span))) spans))))
+
+;;; `span`, a `md-preview/lines-of` pair, as a range of `'start-line` and exclusive `'end-line`.
+(define (md-preview/span-range span) (hash 'start-line (car span) 'end-line (cdr span)))
+
 (define (md-preview/range-span line-of start end)
-  (let ([lines (md-preview/lines-of line-of start end)])
-    (hash 'start-line (car lines) 'end-line (cdr lines))))
+  (md-preview/span-range (md-preview/lines-of line-of start end)))
 
 (define (md-preview/line-span line-of capture)
   (md-preview/range-span line-of (md-preview/capture-start capture) (md-preview/capture-end capture)))
@@ -239,8 +240,22 @@
 ;;; The columns `(from . to)` of the `=` or `-` run of `underline`, a capture on `info`'s line.
 (define (md-preview/underline-run underline info)
   (let* ([text (cdr info)]
-         [from (md-preview/skip-blanks text (md-preview/start-col underline (car info)))])
+         [from (md-preview/text-col underline (car info) text)])
     (cons from (md-preview/skip-while text from (lambda (c) (or (char=? c #\=) (char=? c #\-)))))))
+
+;;; Column `col` of `text` moved back over the chars that pass `keep?`, stopping at `floor`.
+(define (md-headings/skip-back text col floor keep?)
+  (if (and (> col floor) (keep? (string-ref text (- col 1))))
+      (md-headings/skip-back text (- col 1) floor keep?)
+      col))
+
+;;; The columns of `text`'s closing `#` run with the blanks around it, past column `open-end`, or #f.
+(define (md-headings/closing-cols text open-end)
+  (let* ([end (string-length (trim-end text))]
+         [run (md-headings/skip-back text end open-end (lambda (c) (char=? c #\#)))])
+    (and (< run end)
+         (or (= run open-end) (md-preview/blank? (string-ref text (- run 1))))
+         (cons (md-headings/skip-back text run open-end md-preview/blank?) (string-length text)))))
 
 ;;; The char where a heading whose node starts at `start` begins its text. See docs/elements.md's "Node shapes".
 (define (md-preview/heading-text-start start line-of line-info)
@@ -259,11 +274,14 @@
 (define (md-preview/end-col capture start text)
   (min (string-length text) (- (md-preview/capture-end capture) start)))
 
+;;; The column of the first non-blank at or past where `capture` starts, on the line `text` starting at
+;;; `start`. See docs/elements.md's "Node shapes".
+(define (md-preview/text-col capture start text)
+  (md-preview/skip-blanks text (md-preview/start-col capture start)))
+
 ;;; The list marker capture `marker`, on the line `text` starting at `start`, from its first non-blank.
-;;; See docs/elements.md's "Node shapes".
 (define (md-preview/marker marker start text)
-  (cons (car marker)
-        (cons (+ start (md-preview/skip-blanks text (md-preview/start-col marker start))) (cddr marker))))
+  (cons (car marker) (cons (+ start (md-preview/text-col marker start text)) (cddr marker))))
 
 ;;; The task box after `marker` on the line `text` starting at `start`: `parsed`, the parser's,
 ;;; or else one read from the line. See docs/elements.md's "Node shapes".

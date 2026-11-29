@@ -7,14 +7,14 @@
          md-lists/ended-edit
          md-lists/numbered-lists md-lists/renumber md-lists/next-prefixes
          md-lists/edited-hunks md-lists/edited-spans md-lists/edited-events md-lists/task-edits
-         md-lists/container-of md-lists/container-end)
+         md-lists/prefix-end)
 
 (define (md-lists/past-bars bars text)
   (md-preview/skip-blanks text (+ (apply max bars) 1)))
 
 ;;; Whether `text`'s container prefix holds more than blanks: every line with a list or quote prefix's does.
 (define (md-lists/may-start-prefix? text)
-  (> (md-lists/container-end (md-lists/container-of text)) (md-preview/skip-blanks text 0)))
+  (> (md-lists/prefix-end text) (md-preview/skip-blanks text 0)))
 
 ;;; See docs/lists.md's "Prefixes".
 (define (md-lists/item info marked quote-prefixes)
@@ -266,6 +266,10 @@
                              out))]
                 [else (done)])))))))
 
+;;; The column where `text`'s container prefix ends.
+(define (md-lists/prefix-end text)
+  (md-lists/container-end (md-lists/container-of text)))
+
 (define (md-lists/line-markers text)
   (md-lists/container-markers (md-lists/container-of text)))
 
@@ -287,7 +291,7 @@
 
 ;;; `text` without the blanks in its container prefix.
 (define (md-lists/unindented text)
-  (let ([end (md-lists/container-end (md-lists/container-of text))])
+  (let ([end (md-lists/prefix-end text)])
     (string-append (list->string (filter (lambda (c) (not (md-preview/blank? c))) (string->list (substring text 0 end))))
                    (substring text end))))
 

@@ -198,7 +198,7 @@
 ;; ── Commands ──────────────────────────────────────────────────────────────────
 
 (define (md-preview/toggle! pane)
-  (unless (member (buffer-key pane) (map buffer-key (buffers)))
+  (unless (md-preview/markdown-buffer? pane)
     (error "markdown: the current buffer is not a Markdown buffer"))
   (md-preview/track! pane)
   (let ([on? (md-preview/toggle-enabled! pane)])

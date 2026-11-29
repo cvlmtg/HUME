@@ -46,7 +46,7 @@ Enter, `o` and `O` are bound only with `'continue-lists` on.
 | Normal | `o`, `O` | `markdown/open-below`, `markdown/open-above` | Open a line continuing the list or quote |
 | Normal | `g d` | `markdown/follow-link` | Follow the link under the primary cursor; a wiki or reference link runs `lsp/goto-definition` |
 | Normal | `G X` | `markdown/toggle-task` | Check or uncheck task boxes |
-| Normal | `G H` | `markdown/heading` | Toggle every line between body text and `# `, or set their level with a count; a heading underlined with `===` or `---` counts, in a quote or list item too; code blocks, tables, HTML, front matter and horizontal rules are left alone |
+| Normal | `G H` | `markdown/heading` | Toggle the lines between body text and a heading, or set their level with a count |
 | Normal | `M B`, `M I` | `markdown/bold`, `markdown/italic` | Toggle bold or italic |
 | Normal | `M C`, `M S` | `markdown/code`, `markdown/strikethrough` | Toggle inline code or strikethrough |
 | Normal | `m i \|`, `m a \|` | `markdown/select-cell`, `markdown/select-around-cell` | Select the cell's text, or the cell with its pipe |

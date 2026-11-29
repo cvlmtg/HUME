@@ -50,14 +50,15 @@ A deletion, unlike a replacement, leaves the cursor at the end of what is kept.
 | `'resume` | an edit | The items after the marker count on from it, past removed items |
 | `'start n` | an edit | The marker takes `n`, the number of the removed first item before it |
 
-`md-lists/numbered-lists` reads each list once, with one `buffer-lines` call from its parent
-item's line, or its first marker's with none, through its last marker's. A list's base is
-the column its parent item's text starts at, `0` with no parent item, from a match of
-`md-lists/numbered-query` that pairs a `list` with the item it is nested in. The walk reads these records, not the buffer. Only ordered markers
-count. The walk starts at a list's first event: earlier items keep their numbers, and each
-later slot, new items included and removed ones skipped, takes the next number. So a new
-item after `n.` is `n+1`, before `n.` is `n`, and a removed `n.` hands `n` to the item
-after it. A wider number does not move the text after the marker.
+`md-lists/numbered-lists` reads each list once, with one `buffer-lines` call from its
+parent item's line, or its first marker's with none, through its last marker's. A list's
+base is the column its parent item's text starts at, `0` with no parent item, from a match
+of `md-lists/numbered-query` that pairs a `list` with the item it is nested in. The walk
+reads these records, not the buffer. Only ordered markers count. The walk starts at a
+list's first event: earlier items keep their numbers, and each later slot, new items
+included and removed ones skipped, takes the next number. So a new item after `n.` is
+`n+1`, before `n.` is `n`, and a removed `n.` hands `n` to the item after it. A wider
+number does not move the text after the marker.
 
 A list whose items share one number, as in `1.`, `1.`, `1.`, keeps it, since Markdown
 counts on from the first item anyway. That holds when at least two of its items have no
@@ -80,8 +81,8 @@ reader the table commands use, so a line it misreads counts the same on both. Ed
 adjacent lines arrive as one hunk, as Enter at two adjacent items gives, so a kept hunk is
 split by `diff-lines` into the lines it changed, and the item between two new ones counts
 on instead of anchoring. A part whose old and new lines differ only in the blanks of their
-prefixes, as `>` and `<` give, is a reindent. A pure insertion or deletion stays whole, since `diff-lines`
-reads an empty text as one empty line.
+prefixes, as `>` and `<` give, is a reindent. A pure insertion or deletion stays whole,
+since `diff-lines` reads an empty text as one empty line.
 
 **Which lists.** `md-lists/numbered-query`, the list patterns alone, runs over each kept
 hunk's new lines, reaching back to the last non-blank line before them and on to the first

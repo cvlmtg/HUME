@@ -23,9 +23,10 @@
   quote or list item too. `G H` asks the parse for the heading each selected line belongs to,
   so an underline and a `---` break are told apart by the grammar. A plain line's new
   marker goes after its container prefix (`md-lists/container-of`), not at column zero.
-  The grammar keeps an ATX heading's closing `#` run in its `inline`, so `G H` reads the
-  run from the line: the `#`s before the trailing blanks, with a blank or the marker
-  before them. Removing a heading removes the run, and a new level keeps it. A count of
+  An ATX heading's closing `#` run is in its text ([Node shapes](elements.md#node-shapes)),
+  so `md-headings/closing-cols` reads it from the line, for `G H` and for a heading's link
+  slug: the `#`s before the trailing blanks, with a blank or the marker before them.
+  Removing a heading removes the run, and a new level keeps it. A count of
   1 or 2 rewrites a setext underline's run as `=` or `-`; a higher count joins the
   heading's lines into one ATX line, each later line's prefix (its `block_continuation`,
   then its blanks) and the trailing blanks above it becoming one space. A

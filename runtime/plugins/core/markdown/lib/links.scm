@@ -49,7 +49,6 @@
     "(atx_heading (inline) @text) @atx\n"
     "(setext_heading (paragraph (inline) @text)) @setext\n"))
 
-(define md-links/closing-hashes (regex "([ \\t]+#+)?[ \\t]*$"))
 (define md-links/slug-chars (regex "[\\p{L}\\p{N}_ -]+"))
 
 ;;; The follow waiting for its buffer's tree, or `#f`: a hash of `'pane`, showing that buffer at
@@ -92,8 +91,8 @@
       (+ head 1)
       car)))
 
-;;; The reference link `capture`, widened over the brackets around it when one more pair
-;;; wraps it: the grammar reads a wiki link `[[b]]` as a shortcut link `[b]` between them.
+;;; The reference link `capture`, widened over one more pair of brackets around it. See docs/links.md's
+;;; "Following links".
 (define (md-links/bracketed pane capture)
   (let ([start (md-preview/capture-start capture)]
         [end (md-preview/capture-end capture)])
@@ -157,8 +156,8 @@
 (define (md-links/heading-text target match conceals)
   (let* ([capture (cadr match)]
          [raw (md-links/text target capture)]
-         [closing (and (equal? (car (car match)) "atx") (string-matches raw md-links/closing-hashes))]
-         [kept (if (pair? closing) (substring raw 0 (car (car closing))) raw)])
+         [closing (and (equal? (car (car match)) "atx") (md-headings/closing-cols raw 0))]
+         [kept (if closing (substring raw 0 (car closing)) raw)])
     (trim (md-links/shown-text kept (md-preview/capture-start capture) conceals))))
 
 ;;; Each heading of `target` in order, as `(name . start)`. See docs/links.md's "Following links".
@@ -182,7 +181,7 @@
 (define (md-links/heading-at target fragment)
   (let ([wanted (string-downcase fragment)])
     (and (language-has-grammar? "markdown")
-         (equal? (get-buffer-option target 'language) "markdown")
+         (md-preview/markdown-buffer? target)
          (let ([named (assoc wanted (md-links/named-headings target))])
            (and named (cdr named))))))
 

@@ -1,7 +1,6 @@
 ;;; core:markdown — table-commands.scm. See docs/tables.md.
 
 (require "cells.scm")
-(require "lists.scm")
 (require "moves.scm")
 (require "queries.scm")
 (require "render.scm")
@@ -9,32 +8,33 @@
 
 (provide md-tables/select-cells! md-tables/select-column! md-tables/move-rows! md-tables/move-columns!)
 
-;;; A reader of the rows of a text: `lines` is its `md-preview/lines`, and `(row-at line)` the line's row, `#f` for
-;;; a line with no row or past the text.
-(struct md-tables/rows (lines row-at))
+;;; A reader of the rows of a text: `lines` is its `md-preview/lines`, `(row-at line)` the line's row, `#f` for a
+;;; line with no row or past the text, and `tables` a box of the tables found so far, so that the lines of one table
+;;; look it up once.
+(struct md-tables/rows (lines row-at tables))
 
 (define (md-tables/reader pane)
   (let* ([lines (md-preview/line-reader pane)]
          [count (buffer-line-count pane)]
          [row-of (md-preview/memo (lambda (line) (md-cells/parse-row (cdr ((md-preview/lines-info lines) line)))))])
-    (md-tables/rows lines (lambda (line) (and (<= 0 line) (< line count) (row-of line))))))
+    (md-tables/rows lines (lambda (line) (and (<= 0 line) (< line count) (row-of line))) (box '()))))
 
 ;;; `reader`'s `(info line)`, `(start-char . text)`.
 (define (md-tables/info reader) (md-preview/lines-info (md-tables/rows-lines reader)))
 (define (md-tables/line-of reader) (md-preview/lines-line-of (md-tables/rows-lines reader)))
 
-;;; The table that holds `line`, or `#f`. `tables` is a box of the tables found so far, so that lines of one table
-;;; look it up once.
-(define (md-tables/table-of reader tables line)
-  (or (findf (lambda (t) (<= (md-cells/table-header t) line (md-cells/table-last t))) (unbox tables))
-      (let ([found (md-cells/table-at (md-tables/rows-row-at reader) line)])
-        (when found (set-box! tables (cons found (unbox tables))))
-        found)))
+;;; The table that holds `line`, or `#f`.
+(define (md-tables/table-of reader line)
+  (let ([tables (md-tables/rows-tables reader)])
+    (or (findf (lambda (t) (<= (md-cells/table-header t) line (md-cells/table-last t))) (unbox tables))
+        (let ([found (md-cells/table-at (md-tables/rows-row-at reader) line)])
+          (when found (set-box! tables (cons found (unbox tables))))
+          found))))
 
 ;;; The cell of a table under offset `head` as `(table (line . index))`, or `#f`.
-(define (md-tables/locate reader tables head)
+(define (md-tables/locate reader head)
   (let* ([line ((md-tables/line-of reader) head)]
-         [table (md-tables/table-of reader tables line)]
+         [table (md-tables/table-of reader line)]
          [index (and table (md-cells/index-at ((md-tables/rows-row-at reader) line)
                                               (- head (car ((md-tables/info reader) line)))))])
     (and index (list table (cons line index)))))
@@ -139,9 +139,8 @@
 
 (define (md-tables/select-cells! pane around?)
   (let* ([reader (md-tables/reader pane)]
-         [tables (box '())]
          [sels (buffer-selections pane)]
-         [located (map (lambda (sel) (md-tables/locate reader tables (selection-head sel))) sels)]
+         [located (map (lambda (sel) (md-tables/locate reader (selection-head sel))) sels)]
          [selectable (filter (lambda (f) (and f (not (md-tables/empty-cell? reader (cadr f))))) located)]
          [targets (md-preview/distinct
                     (sort (if around? (md-tables/with-whole-columns reader selectable) (map cadr selectable))
@@ -157,8 +156,7 @@
 
 (define (md-tables/select-column! pane)
   (let* ([reader (md-tables/reader pane)]
-         [found (md-tables/locate reader (box '())
-                                  (call! "stdlib/cursor-char-offset" (buffer-selections pane)))])
+         [found (md-tables/locate reader (call! "stdlib/cursor-char-offset" (buffer-selections pane)))])
     (when found
       (let* ([own (cadr found)]
              [targets (filter (lambda (cell) (not (md-tables/empty-cell? reader cell)))
@@ -176,8 +174,7 @@
 ;;; lists the rows or columns a selection touches on table line `line` when it covers columns `[from, to)` of it.
 (define (md-tables/moves pane reader touched)
   (let ([info (md-tables/info reader)]
-        [line-of (md-tables/line-of reader)]
-        [tables (box '())])
+        [line-of (md-tables/line-of reader)])
     (map (lambda (touches) (cons (car (car touches)) (md-moves/blocks (sort (map cdr touches) <))))
          (hash-values->list
            (md-preview/group-by
@@ -188,7 +185,7 @@
                              [lines (md-preview/lines-of line-of start end)]
                              [bottom (- (cdr lines) 1)])
                         (foldr (lambda (line out)
-                                 (let ([table (md-tables/table-of reader tables line)]
+                                 (let ([table (md-tables/table-of reader line)]
                                        [at (info line)])
                                    (if table
                                        (foldr (lambda (n out) (cons (cons table n) out))

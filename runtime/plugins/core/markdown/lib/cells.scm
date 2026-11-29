@@ -44,7 +44,7 @@
 
 ;;; The row `text` holds, or `#f` for a line with no unescaped pipe.
 (define (md-cells/parse-row text)
-  (let* ([prefix (md-lists/container-end (md-lists/container-of text))]
+  (let* ([prefix (md-lists/prefix-end text)]
          [pipes (md-cells/pipes text prefix)])
     (and (pair? pipes)
          (let* ([closer? (md-preview/blank-from? text (+ (last pipes) 1))]
@@ -73,10 +73,7 @@
       [(or (null? (cdr cells)) (<= col (md-cells/cell-text-end (car cells)))) i]
       [else (loop (cdr cells) (+ i 1))])))
 
-(define (md-cells/table header delimiter last) (list header delimiter last))
-(define (md-cells/table-header table) (list-ref table 0))
-(define (md-cells/table-delimiter table) (list-ref table 1))
-(define (md-cells/table-last table) (list-ref table 2))
+(struct md-cells/table (header delimiter last))
 
 (define (md-cells/table-lines table)
   (range (md-cells/table-header table) (+ (md-cells/table-last table) 1)))
