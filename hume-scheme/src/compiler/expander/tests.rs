@@ -206,7 +206,7 @@ fn derived_forms_rewrite_to_core_heads() {
         ("(let ((x 1) (y 2)) x y)", 1),
         ("(let loop ((x 1)) (loop x))", 1),
         ("(let* ((x 1) (y x)) y)", 1),
-        ("(letrec ((x 1) (y 2)) y)", 2),
+        ("(letrec ((x 1) (y 2)) y)", 1),
         ("(letrec* ((x 1)) x)", 1),
         ("(and a b c)", 3),
         ("(or a b (and c d))", 5),

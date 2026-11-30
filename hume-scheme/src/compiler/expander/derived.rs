@@ -6,7 +6,10 @@
 //!
 //! A rewrite inserts every keyword it uses as a primitive identifier, which
 //! no local binding of the program shadows: the core or derived form it
-//! names. It reaches a procedure in one of two ways. One the report names,
+//! names. The one exception is the internal keyword [`Core::GuardClauses`]
+//! that `guard` inserts as the head of its clause list: a core form no
+//! environment binds, which no identifier the program wrote can name. A
+//! rewrite reaches a procedure in one of two ways. One the report names,
 //! such as `cons`, `memv` or `list->vector`, is inserted as a primitive
 //! identifier too: the standard environment's variable of that name,
 //! whatever the form's environment binds the name to. One the report does
@@ -26,7 +29,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::core::Core;
 use super::include;
-use super::stx::{self, Element, Identifier, OpenObjects, ProperRest, Stx};
+use super::stx::{self, Element, Identifier, InsertedKeyword, OpenObjects, ProperRest, Stx};
 use super::{Expander, Site};
 use crate::builtin::Builtin;
 use crate::code::FormalsShape;
@@ -135,7 +138,11 @@ fn let_(expander: &mut Expander<'_>, site: &Site, operands: ProperRest) -> Resul
 fn let_of(tag: Option<Identifier>, bindings: Vec<(Identifier, Stx)>, body: ProperRest) -> Stx {
     let (variables, inits): (Vec<Identifier>, Vec<Stx>) = bindings.into_iter().unzip();
     let formals = Stx::proper(variables.into_iter().map(Stx::Identifier).collect());
-    let procedure = Stx::derived(vec![keyword(Symbol::LAMBDA), formals], body);
+    let procedure = Stx::derived(
+        InsertedKeyword::Primitive(Symbol::LAMBDA),
+        vec![formals],
+        body,
+    );
     let operator = match tag {
         None => procedure,
         Some(tag) => {
@@ -202,28 +209,13 @@ fn letrec(expander: &mut Expander<'_>, site: &Site, operands: ProperRest) -> Res
         .iter()
         .map(|(variable, _)| fresh(expander, variable.clone()))
         .collect();
-    let inits = bindings
-        .iter()
-        .zip(&temporaries)
-        .map(|((_, init), temporary)| {
-            Stx::proper(vec![Stx::Identifier(temporary.clone()), init.clone()])
-        });
-    let assignments = bindings
-        .iter()
-        .zip(&temporaries)
-        .map(|((variable, _), temporary)| {
-            Stx::proper(vec![
-                Stx::Identifier(variable.clone()),
-                Stx::Identifier(temporary.clone()),
-            ])
-        });
-    Ok(Stx::derived(
-        vec![
-            keyword(Symbol::LETREC_STAR),
-            Stx::proper(inits.chain(assignments).collect()),
-        ],
-        body,
-    ))
+    let (variables, inits): (Vec<Identifier>, Vec<Stx>) = bindings.into_iter().unzip();
+    let assigned: Vec<(Identifier, Stx)> = variables
+        .into_iter()
+        .zip(temporaries.iter().cloned().map(Stx::Identifier))
+        .collect();
+    let initialized = temporaries.into_iter().zip(inits);
+    Ok(letrec_star_of(initialized.chain(assigned).collect(), body))
 }
 
 /// R7RS §4.2.2: "(letrec* ⟨bindings⟩ ⟨body⟩)": "each ⟨variable⟩ is assigned
@@ -239,13 +231,20 @@ fn letrec_star(
     operands: ProperRest,
 ) -> Result<Stx, Error> {
     let (bindings, body) = letrec_parts(expander, site, &operands)?;
+    Ok(letrec_star_of(bindings, body))
+}
+
+/// What `(letrec* ((⟨variable⟩ ⟨init⟩) ...) . ⟨body⟩)` rewrites to, of
+/// `bindings` already read. `letrec` ends here too, so the bindings it
+/// builds are not read again.
+fn letrec_star_of(bindings: Vec<(Identifier, Stx)>, body: ProperRest) -> Stx {
     let definitions = bindings
         .into_iter()
         .map(|(variable, init)| definition(variable, init));
     let outer = definitions
         .chain(iter::once(Stx::proper(vec![thunk(body)])))
         .collect();
-    Ok(Stx::proper(vec![thunk(ProperRest::of(outer))]))
+    Stx::proper(vec![thunk(ProperRest::of(outer))])
 }
 
 /// R7RS §4.2.2: "(let-values ⟨mv binding spec⟩ ⟨body⟩)", where "It is an
@@ -347,8 +346,10 @@ fn guard(expander: &mut Expander<'_>, site: &Site, operands: ProperRest) -> Resu
             return None;
         }
         let variable = spec.car(heap)?.identifier()?.clone();
-        let clauses = spec.cdr(heap)?;
-        clauses.length_if_proper(heap).filter(|&count| count > 0)?;
+        let clauses = spec.cdr(heap)?.proper_rest(heap)?;
+        if clauses.is_empty() {
+            return None;
+        }
         Some((variable, clauses, body))
     });
     let Some((variable, clauses, body)) = parts else {
@@ -357,8 +358,9 @@ fn guard(expander: &mut Expander<'_>, site: &Site, operands: ProperRest) -> Resu
     let selector = Stx::proper(vec![
         keyword(Symbol::LAMBDA),
         Stx::proper(vec![Stx::Identifier(variable)]),
-        Stx::list(
-            vec![Stx::Identifier(Identifier::internal(Core::GuardClauses))],
+        Stx::derived(
+            InsertedKeyword::Internal(Core::GuardClauses),
+            Vec::new(),
             clauses,
         ),
     ]);
@@ -458,7 +460,7 @@ fn promise_of_thunk(
 /// clause whose expressions are `body`. A `begin` in the lambda's body
 /// would take definitions, which a clause does not.
 fn guard_result(body: ProperRest) -> Stx {
-    let otherwise = Stx::derived(vec![keyword(Symbol::ELSE)], body);
+    let otherwise = Stx::derived(InsertedKeyword::Primitive(Symbol::ELSE), Vec::new(), body);
     thunk(ProperRest::of(vec![Stx::proper(vec![
         keyword(Symbol::COND),
         otherwise,
@@ -566,7 +568,7 @@ fn and(expander: &mut Expander<'_>, _: &Site, operands: ProperRest) -> Result<St
     Ok(Stx::proper(vec![
         keyword(Symbol::IF),
         test,
-        Stx::derived(vec![keyword(Symbol::AND)], rest),
+        Stx::derived(InsertedKeyword::Primitive(Symbol::AND), Vec::new(), rest),
         Stx::of(Value::Bool(false)),
     ]))
 }
@@ -590,7 +592,7 @@ fn or(expander: &mut Expander<'_>, _: &Site, operands: ProperRest) -> Result<Stx
             keyword(Symbol::IF),
             value.clone(),
             value.clone(),
-            Stx::derived(vec![keyword(Symbol::OR)], rest),
+            Stx::derived(InsertedKeyword::Primitive(Symbol::OR), Vec::new(), rest),
         ])
     }))
 }
@@ -661,7 +663,7 @@ fn cond(expander: &mut Expander<'_>, site: &Site, operands: ProperRest) -> Resul
     let next = if rest.is_empty() {
         unspecified()
     } else {
-        Stx::derived(vec![keyword(Symbol::COND)], rest)
+        Stx::derived(InsertedKeyword::Primitive(Symbol::COND), Vec::new(), rest)
     };
     Ok(match consequent {
         Consequent::Sequence(body) if body.is_empty() => {
@@ -978,7 +980,7 @@ enum Step {
     Wrap { keyword: Stx },
     /// Join the last parts, those of a sequence's elements and its tail.
     Join(Sequence),
-    /// Take these pairs and vectors off the open path.
+    /// Take this list or vector off the open path.
     Leave(Option<HeapRef>),
 }
 
@@ -1042,7 +1044,8 @@ fn rebuild(expander: &Expander<'_>, template: Stx) -> Option<Stx> {
 /// A quasiquote template's rebuild in progress.
 struct Rebuild<'e, 'a> {
     expander: &'e Expander<'a>,
-    /// The pairs and vectors of the templates being rebuilt.
+    /// The lists and vectors of the templates being rebuilt that the walk
+    /// has open.
     open: OpenObjects,
     steps: Vec<Step>,
     /// The parts rebuilt so far, in template order.
@@ -1419,7 +1422,7 @@ fn call(procedure: Symbol, first: Stx, second: Stx) -> Stx {
 
 /// `(begin . ⟨body⟩)`.
 pub(super) fn sequence(body: ProperRest) -> Stx {
-    Stx::derived(vec![keyword(Symbol::BEGIN)], body)
+    Stx::derived(InsertedKeyword::Primitive(Symbol::BEGIN), Vec::new(), body)
 }
 
 /// `(if #f #f)`, whose value is unspecified.
@@ -1434,7 +1437,8 @@ fn unspecified() -> Stx {
 /// `(lambda () . ⟨body⟩)`, a thunk of `body`, a list of forms.
 fn thunk(body: ProperRest) -> Stx {
     Stx::derived(
-        vec![keyword(Symbol::LAMBDA), Stx::of(Value::EmptyList)],
+        InsertedKeyword::Primitive(Symbol::LAMBDA),
+        vec![Stx::of(Value::EmptyList)],
         body,
     )
 }

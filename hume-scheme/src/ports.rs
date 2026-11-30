@@ -1,8 +1,8 @@
 //! Ports (§6.13).
 //!
 //! A [`Port`] is a textual input port, a binary input port, a textual output
-//! port or a binary output port, and each kind holds its buffer, whether it
-//! is open, and what the buffer comes from or goes to. A port procedure
+//! port or a binary output port, and each kind holds its buffer and what the
+//! buffer comes from or goes to, which is closed once the port is. A port procedure
 //! reaches the kind it needs through [`operate`], which raises `not` and the
 //! noun phrase of that kind for a port of another kind and `port closed` for
 //! a closed one, and every write to a port goes through [`Heap::port_mut`],
@@ -159,8 +159,8 @@ enum Supplier {
     Absent(Capability),
     /// A stream.
     Feed(Feed),
-    /// A closed port's stream, which was dropped.
-    Released,
+    /// Nothing: the port is closed, and its stream, if it had one, dropped.
+    Closed,
 }
 
 /// What an output port's buffer goes to.
@@ -176,8 +176,18 @@ enum Sink {
     /// A buffered writer over a stream, which every output call writes its
     /// buffer into.
     Buffered(BufWriter<Box<dyn Write>>),
-    /// A closed port's stream, which was flushed and dropped.
-    Released,
+    /// Nothing: the port is closed, and its stream, if it had one, flushed
+    /// and dropped.
+    Closed(Kept),
+}
+
+/// What a closed output port keeps.
+#[derive(Clone, Copy)]
+enum Kept {
+    /// What was written to it, which `get-output-string` and
+    /// `get-output-bytevector` read back.
+    Output,
+    Nothing,
 }
 
 impl Sink {
@@ -188,7 +198,7 @@ impl Sink {
         match self {
             Self::Stream(stream) => Some(stream),
             Self::Buffered(writer) => Some(writer),
-            Self::Memory | Self::Absent(_) | Self::Released => None,
+            Self::Memory | Self::Absent(_) | Self::Closed(_) => None,
         }
     }
 
@@ -343,7 +353,6 @@ struct Input<T> {
     /// The offset in `buffer` of the first unread byte.
     position: usize,
     supplier: Supplier,
-    open: bool,
     #[cfg(test)]
     stats: PortStats,
 }
@@ -360,7 +369,6 @@ struct TextInput {
 struct Output<T> {
     buffer: T,
     sink: Sink,
-    open: bool,
 }
 
 /// The input a port's operations went through, which tests bound.
@@ -432,10 +440,10 @@ impl Port {
 
     fn is_open(&self) -> bool {
         match &self.0 {
-            Kind::TextInput(port) => port.input.open,
-            Kind::BinaryInput(port) => port.open,
-            Kind::TextOutput(port) => port.open,
-            Kind::BinaryOutput(port) => port.open,
+            Kind::TextInput(port) => port.input.is_open(),
+            Kind::BinaryInput(port) => port.is_open(),
+            Kind::TextOutput(port) => port.is_open(),
+            Kind::BinaryOutput(port) => port.is_open(),
         }
     }
 
@@ -512,7 +520,6 @@ impl<T: Buffer> Input<T> {
             buffer,
             position: 0,
             supplier,
-            open: true,
             #[cfg(test)]
             stats: PortStats::default(),
         }
@@ -536,7 +543,7 @@ impl<T: Buffer> Input<T> {
     fn buffered(&self) -> usize {
         let carried = match &self.supplier {
             Supplier::Feed(feed) => feed.carried,
-            Supplier::Memory | Supplier::Absent(_) | Supplier::Released => 0,
+            Supplier::Memory | Supplier::Absent(_) | Supplier::Closed => 0,
         };
         self.buffer.as_bytes().len() + carried
     }
@@ -545,23 +552,25 @@ impl<T: Buffer> Input<T> {
     fn capacity_bytes(&self) -> usize {
         let chunk = match &self.supplier {
             Supplier::Feed(feed) => feed.chunk.len(),
-            Supplier::Memory | Supplier::Absent(_) | Supplier::Released => 0,
+            Supplier::Memory | Supplier::Absent(_) | Supplier::Closed => 0,
         };
         self.buffer.capacity() + chunk
     }
 
+    fn is_open(&self) -> bool {
+        !matches!(self.supplier, Supplier::Closed)
+    }
+
     /// Closes the port, dropping its stream. A closed port stays closed.
     fn close(&mut self) {
-        if mem::replace(&mut self.open, false) && matches!(self.supplier, Supplier::Feed(_)) {
-            self.supplier = Supplier::Released;
-        }
+        self.supplier = Supplier::Closed;
     }
 
     /// Fails when the host supplied no stream for this port.
     fn check_supplied(&self) -> Result<(), Fault> {
         match self.supplier {
             Supplier::Absent(capability) => Err(Fault::NoHost(capability)),
-            Supplier::Memory | Supplier::Feed(_) | Supplier::Released => Ok(()),
+            Supplier::Memory | Supplier::Feed(_) | Supplier::Closed => Ok(()),
         }
     }
 
@@ -594,7 +603,7 @@ impl<T: Buffer> Input<T> {
         let feed = match &mut self.supplier {
             Supplier::Feed(feed) => feed,
             Supplier::Absent(capability) => return Err(Fault::NoHost(*capability)),
-            Supplier::Memory | Supplier::Released => return Ok(false),
+            Supplier::Memory | Supplier::Closed => return Ok(false),
         };
         self.buffer.drain_front(mem::take(&mut self.position));
         let before = self.buffer.as_bytes().len();
@@ -626,7 +635,7 @@ impl<T: Buffer> Input<T> {
                     || feed.supply != Supply::Open
                     || self.position < self.buffer.as_bytes().len()
             }
-            Supplier::Memory | Supplier::Absent(_) | Supplier::Released => true,
+            Supplier::Memory | Supplier::Absent(_) | Supplier::Closed => true,
         })
     }
 }
@@ -763,7 +772,7 @@ impl TextInput {
     /// placeholder until `read` puts the port back.
     fn take_for_read(&mut self) -> Result<Self, Fault> {
         self.input.check_supplied()?;
-        let placeholder = Self::new(Input::new(String::new(), Supplier::Released));
+        let placeholder = Self::new(Input::new(String::new(), Supplier::Closed));
         Ok(mem::replace(self, placeholder))
     }
 }
@@ -773,7 +782,6 @@ impl<T: Buffer> Output<T> {
         Self {
             buffer: T::default(),
             sink,
-            open: true,
         }
     }
 
@@ -781,7 +789,7 @@ impl<T: Buffer> Output<T> {
     fn capacity_bytes(&self) -> usize {
         let writer = match &self.sink {
             Sink::Buffered(writer) => writer.capacity(),
-            Sink::Memory | Sink::Absent(_) | Sink::Stream(_) | Sink::Released => 0,
+            Sink::Memory | Sink::Absent(_) | Sink::Stream(_) | Sink::Closed(_) => 0,
         };
         self.buffer.capacity() + writer
     }
@@ -810,16 +818,21 @@ impl<T: Buffer> Output<T> {
         Ok(written?)
     }
 
+    fn is_open(&self) -> bool {
+        !matches!(self.sink, Sink::Closed(_))
+    }
+
     /// Closes the port. A stream port flushes and drops its stream, even
-    /// when the flush fails. A closed port stays closed.
+    /// when the flush fails, and an accumulating port keeps its output. A
+    /// closed port stays closed.
     fn close(&mut self) -> Result<(), Fault> {
-        if !mem::replace(&mut self.open, false) {
-            return Ok(());
-        }
+        let kept = match self.sink {
+            Sink::Closed(_) => return Ok(()),
+            Sink::Memory => Kept::Output,
+            Sink::Absent(_) | Sink::Stream(_) | Sink::Buffered(_) => Kept::Nothing,
+        };
         let flushed = self.sink.flush();
-        if matches!(self.sink, Sink::Stream(_) | Sink::Buffered(_)) {
-            self.sink = Sink::Released;
-        }
+        self.sink = Sink::Closed(kept);
         flushed
     }
 }
@@ -918,7 +931,7 @@ pub(crate) fn check_port(heap: &Heap, value: Value) -> Result<(), Error> {
 /// textual input port` or `port closed` about `value`, which names `port`.
 fn text_input(port: &mut Port, value: Value) -> Result<&mut TextInput, Error> {
     match &mut port.0 {
-        Kind::TextInput(port) if port.input.open => Ok(port),
+        Kind::TextInput(port) if port.input.is_open() => Ok(port),
         Kind::TextInput(_) => Err(Error::port_closed(value)),
         Kind::BinaryInput(_) | Kind::TextOutput(_) | Kind::BinaryOutput(_) => {
             Err(Error::not_port("a textual input port", value))
@@ -929,7 +942,7 @@ fn text_input(port: &mut Port, value: Value) -> Result<&mut TextInput, Error> {
 /// As [`text_input`] for an open binary input port.
 fn binary_input(port: &mut Port, value: Value) -> Result<&mut Input<Vec<u8>>, Error> {
     match &mut port.0 {
-        Kind::BinaryInput(port) if port.open => Ok(port),
+        Kind::BinaryInput(port) if port.is_open() => Ok(port),
         Kind::BinaryInput(_) => Err(Error::port_closed(value)),
         Kind::TextInput(_) | Kind::TextOutput(_) | Kind::BinaryOutput(_) => {
             Err(Error::not_port("a binary input port", value))
@@ -940,7 +953,7 @@ fn binary_input(port: &mut Port, value: Value) -> Result<&mut Input<Vec<u8>>, Er
 /// As [`text_input`] for an open textual output port.
 fn text_output(port: &mut Port, value: Value) -> Result<&mut Output<String>, Error> {
     match &mut port.0 {
-        Kind::TextOutput(port) if port.open => Ok(port),
+        Kind::TextOutput(port) if port.is_open() => Ok(port),
         Kind::TextOutput(_) => Err(Error::port_closed(value)),
         Kind::TextInput(_) | Kind::BinaryInput(_) | Kind::BinaryOutput(_) => {
             Err(Error::not_port("a textual output port", value))
@@ -951,7 +964,7 @@ fn text_output(port: &mut Port, value: Value) -> Result<&mut Output<String>, Err
 /// As [`text_input`] for an open binary output port.
 fn binary_output(port: &mut Port, value: Value) -> Result<&mut Output<Vec<u8>>, Error> {
     match &mut port.0 {
-        Kind::BinaryOutput(port) if port.open => Ok(port),
+        Kind::BinaryOutput(port) if port.is_open() => Ok(port),
         Kind::BinaryOutput(_) => Err(Error::port_closed(value)),
         Kind::TextInput(_) | Kind::BinaryInput(_) | Kind::TextOutput(_) => {
             Err(Error::not_port("a binary output port", value))
@@ -962,12 +975,11 @@ fn binary_output(port: &mut Port, value: Value) -> Result<&mut Output<Vec<u8>>, 
 /// As [`text_input`] for the sink of an open output port of either content.
 fn output_sink(port: &mut Port, value: Value) -> Result<&mut Sink, Error> {
     match &mut port.0 {
-        Kind::TextOutput(Output {
-            open: true, sink, ..
-        })
-        | Kind::BinaryOutput(Output {
-            open: true, sink, ..
-        }) => Ok(sink),
+        Kind::TextOutput(Output { sink, .. }) | Kind::BinaryOutput(Output { sink, .. })
+            if !matches!(sink, Sink::Closed(_)) =>
+        {
+            Ok(sink)
+        }
         Kind::TextOutput(_) | Kind::BinaryOutput(_) => Err(Error::port_closed(value)),
         Kind::TextInput(_) | Kind::BinaryInput(_) => Err(Error::not_port("an output port", value)),
     }
@@ -1077,8 +1089,7 @@ fn open_output_bytevector(heap: &mut Heap, _: &[Value]) -> Result<Value, Error> 
 fn get_output_string(heap: &mut Heap, a: Value) -> Result<Value, Error> {
     let Port(Kind::TextOutput(Output {
         buffer,
-        sink: Sink::Memory,
-        ..
+        sink: Sink::Memory | Sink::Closed(Kept::Output),
     })) = heap.port(handle_of(a)?)
     else {
         return Err(Error::not_port("a string output port", a));
@@ -1091,8 +1102,7 @@ fn get_output_string(heap: &mut Heap, a: Value) -> Result<Value, Error> {
 fn get_output_bytevector(heap: &mut Heap, a: Value) -> Result<Value, Error> {
     let Port(Kind::BinaryOutput(Output {
         buffer,
-        sink: Sink::Memory,
-        ..
+        sink: Sink::Memory | Sink::Closed(Kept::Output),
     })) = heap.port(handle_of(a)?)
     else {
         return Err(Error::not_port("a bytevector output port", a));

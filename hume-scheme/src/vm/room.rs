@@ -39,30 +39,47 @@ impl Vm {
 
     /// Admits a driver frame of `call`, a frame that calls a handler or
     /// an after thunk above frames it does not remove first, where `place`
-    /// says. It needs its own frame and the frame of the call it makes
-    /// next. When those would pass the limit and no driver has lifted the
-    /// ceiling, this one lifts it as it starts, so a raise in the last
-    /// frames under the limit reaches its handler with its own object and
-    /// an escape there calls its afters. Refuses a driver that would pass
-    /// the ceiling, except a failing frame or an exit frame, which start
-    /// all the same since the run must end.
+    /// says. Refuses one that would pass the ceiling, unless it lifts it,
+    /// except an exit frame, which starts all the same since the run must
+    /// end.
     pub(super) fn admit_driver(&self, place: Place, call: ControlCall) -> Result<Start, NoRoom> {
-        let index = self.index_at(place);
-        let needed = index + 2;
-        if self.lifted.is_none() && needed > self.limit {
-            debug_assert!(
-                needed <= self.limit.saturating_add(OVERFLOW_HEADROOM),
-                "under the limit, the headroom has room for a driver"
-            );
-            return Ok(Start {
-                place,
-                lift: Some(index),
-            });
+        if let Some(start) = self.lifting(place) {
+            return Ok(start);
         }
-        if needed > self.ceiling() && !matches!(call, ControlCall::Failing | ControlCall::Exit(_)) {
+        if self.index_at(place) + 2 > self.ceiling() && !matches!(call, ControlCall::Exit(_)) {
             return Err(NoRoom);
         }
         Ok(Start { place, lift: None })
+    }
+
+    /// Admits the failing frame, the driver that ends a run for a raise no
+    /// handler took, above the running frame, which starts whatever room
+    /// is left since the run must end.
+    pub(super) fn admit_failing(&self) -> Start {
+        let place = Place::Above;
+        self.lifting(place).unwrap_or(Start { place, lift: None })
+    }
+
+    /// A driver needs its own frame where `place` says and the frame of
+    /// the call it makes next. When those would pass the limit and no
+    /// driver has lifted the ceiling, the driver lifts it as it starts, so
+    /// a raise in the last frames under the limit reaches its handler with
+    /// its own object and an escape there calls its afters: the start that
+    /// lifts it, `None` when the driver lifts nothing.
+    fn lifting(&self, place: Place) -> Option<Start> {
+        let index = self.index_at(place);
+        let needed = index + 2;
+        if self.lifted.is_some() || needed <= self.limit {
+            return None;
+        }
+        debug_assert!(
+            needed <= self.limit.saturating_add(OVERFLOW_HEADROOM),
+            "under the limit, the headroom has room for a driver"
+        );
+        Some(Start {
+            place,
+            lift: Some(index),
+        })
     }
 
     /// Admits a control frame of `call` where `place` says, as a driver

@@ -411,10 +411,15 @@ impl Environment {
 
     /// Takes the bindings a form made in its expansion, `effects`.
     pub(super) fn commit(&mut self, effects: Effects) {
-        for (name, entry) in effects.entries {
+        let Effects {
+            entries,
+            hidden,
+            rebound: _,
+        } = effects;
+        for (name, entry) in entries {
             self.insert(name, entry);
         }
-        self.hidden.extend(effects.hidden);
+        self.hidden.extend(hidden);
     }
 
     /// The bytes the environment's tables own.
@@ -433,6 +438,10 @@ impl Environment {
 pub(super) struct Effects {
     entries: FxHashMap<Symbol, Entry>,
     hidden: FxHashMap<Identifier, Binding>,
+    /// The names a definition earlier in the form defines, each the
+    /// variable at its location for the rest of the form. The environment
+    /// does not take these: its own entries say what the names are bound to.
+    rebound: FxHashMap<Symbol, GlobalSlot>,
 }
 
 impl Effects {
@@ -451,7 +460,19 @@ impl Effects {
         name: Symbol,
         locations: &Locations,
     ) -> Meaning {
+        if let Some(&slot) = self.rebound.get(&name) {
+            return Meaning::Bound(Bound {
+                binding: Binding::Variable(slot),
+                assignable: true,
+            });
+        }
         meaning(self.entry(environment, name), locations)
+    }
+
+    /// Notes that a definition of the form defines `name` as the variable
+    /// at `slot` for the rest of the form.
+    pub(super) fn rebind(&mut self, name: Symbol, slot: GlobalSlot) {
+        self.rebound.insert(name, slot);
     }
 
     /// What the inserted identifier `identifier` means in `environment` to
@@ -516,6 +537,7 @@ impl Effects {
         if let Some(entry) = self.entry(environment, name) {
             kind.admits(entry)?;
         }
+        self.rebound.remove(&name);
         self.entries
             .insert(name, Entry::Own(Binding::Macro(transformer)));
         Ok(())

@@ -39,7 +39,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::code::{
     Arithmetic, BinaryOp, CaptureSource, Clause, Clauses, Code, Direct, DirectCall, InlineOp,
-    Instr, NumericOp, Reg, Takes, UnaryOp, Unit,
+    Instr, NumericOp, Reg, Relation, Takes, UnaryOp, Unit,
 };
 use crate::error::{Error, Location, Span};
 use crate::heap::{ClosureHandle, EnvironmentHandle, Heap};
@@ -48,7 +48,9 @@ use crate::reader::SpanTable;
 use crate::symbol::Symbol;
 use crate::toplevel::TopLevel;
 use crate::value::Value;
-use expander::{Ast, BindingId, LambdaId, NodeId, NodeKind, Storage, VarRef};
+use expander::{
+    Ast, BindingId, ClauseAst, LambdaClauses, LambdaId, NodeId, NodeKind, Storage, VarRef,
+};
 pub(crate) use expander::{
     CondExpandRefusal, Environment, Export, ImportConflict, select_declarations,
 };
@@ -260,7 +262,7 @@ pub(crate) fn compile(
     let codes: Vec<Code> = ast.lambdas().map(|(id, _)| emitter.code(id)).collect();
     #[cfg(test)]
     {
-        top.stats.analysis_steps += ast.steps.get();
+        top.stats.analysis_steps += ast.stats.steps.get();
     }
     #[cfg(test)]
     verify::verify(&codes, emitter.constants.len(), &emitter.directs)
@@ -295,6 +297,13 @@ enum Dest {
 enum Operand {
     Reg(Reg),
     Fixnum(i32),
+}
+
+/// A call of the builtin of an op with as many operands as the op takes.
+#[derive(Clone, Copy)]
+enum InlineCall {
+    Unary(UnaryOp, NodeId),
+    Binary(BinaryOp, NodeId, NodeId),
 }
 
 enum Task<'a> {
@@ -424,63 +433,47 @@ impl<'a> Emitter<'a> {
         let lambda = ast.lambda(id);
         self.lambda = id;
         let mut registers = 0;
-        let clauses: Vec<Clause> = lambda
-            .clauses
-            .iter()
-            .map(|clause| {
-                let entry = index(self.instructions.len());
-                self.clause_cells = 0;
-                for (position, &variable) in clause.parameters.iter().enumerate() {
-                    let register = Reg::new(index(position));
-                    if let Storage::Cell | Storage::Box { .. } = ast.binding(variable).storage {
-                        let cell = self.new_cell(variable);
-                        self.push(
-                            Instr::InitBox {
-                                cell,
-                                src: register,
-                            },
-                            None,
-                        );
-                    } else {
-                        self.locals.insert(variable, register);
-                    }
-                }
-                let first = Reg::new(index(clause.parameters.len()));
-                let (free, starts) = self.bind_defined(&clause.defined, first, false);
-                for start in starts {
-                    self.push(start, None);
-                }
-                registers = registers.max(index(free.index()));
-                // §3.5: "The last expression within the body of a lambda
-                // expression [...] occurs in a tail context. The same is true
-                // of all the bodies of case-lambda expressions." A top-level
-                // form is no lambda body, so its frame stays for the
-                // backtrace. The datum `eval` runs has no source to show, so
-                // its last expression is in a tail context, and an `eval` in
-                // a tail context takes no frame.
-                let tail = lambda.parent.is_some() || self.tail;
-                let dest = if tail { Dest::Tail } else { Dest::Reg(free) };
-                self.sequence(&clause.body, dest, free);
-                while let Some(task) = self.tasks.pop() {
-                    self.run(task);
-                }
-                if !tail {
-                    self.push(Instr::Return { src: free }, None);
-                }
-                Clause {
-                    shape: clause.shape,
-                    entry,
-                    cells: self.clause_cells,
-                }
-            })
-            .collect();
-        let clauses = if lambda.case_lambda {
-            Clauses::CaseLambda(clauses)
-        } else {
-            let [clause] = clauses[..] else {
-                unreachable!("a lambda has one clause");
-            };
-            Clauses::Lambda(clause)
+        let mut emit = |clause: &'a ClauseAst| {
+            let entry = index(self.instructions.len());
+            self.clause_cells = 0;
+            let parameters = clause.parameters.iter().enumerate();
+            let starts = self.bind_parameters(
+                parameters.map(|(position, &variable)| (variable, Reg::new(index(position)))),
+            );
+            for start in starts {
+                self.push(start, None);
+            }
+            let first = Reg::new(index(clause.parameters.len()));
+            let (free, starts) = self.bind_defined(&clause.defined, first, false);
+            for start in starts {
+                self.push(start, None);
+            }
+            registers = registers.max(index(free.index()));
+            // §3.5: "The last expression within the body of a lambda
+            // expression [...] occurs in a tail context. The same is true
+            // of all the bodies of case-lambda expressions." A top-level
+            // form is no lambda body, so its frame stays for the
+            // backtrace. The datum `eval` runs has no source to show, so
+            // its last expression is in a tail context, and an `eval` in
+            // a tail context takes no frame.
+            let tail = lambda.parent.is_some() || self.tail;
+            let dest = if tail { Dest::Tail } else { Dest::Reg(free) };
+            self.sequence(&clause.body, dest, free);
+            while let Some(task) = self.tasks.pop() {
+                self.run(task);
+            }
+            if !tail {
+                self.push(Instr::Return { src: free }, None);
+            }
+            Clause {
+                shape: clause.shape,
+                entry,
+                cells: self.clause_cells,
+            }
+        };
+        let clauses = match &lambda.clauses {
+            LambdaClauses::One(clause) => Clauses::Lambda(emit(clause)),
+            LambdaClauses::Case(clauses) => Clauses::CaseLambda(clauses.iter().map(emit).collect()),
         };
         let captures = lambda.parent.map_or_else(Vec::new, |parent| {
             let mut captures = vec![None; lambda.captures.len()];
@@ -745,7 +738,7 @@ impl<'a> Emitter<'a> {
             }
             &NodeKind::Lambda(child) => {
                 if !matches!(dest, Dest::Effect) {
-                    let code = self.ast.code(child);
+                    let code = child.code();
                     self.produce(dest, free, |dst| Instr::MakeClosure { dst, code }, None);
                 }
             }
@@ -772,21 +765,15 @@ impl<'a> Emitter<'a> {
                 for start in starts.into_iter().rev() {
                     self.tasks.push(Task::Instr(start, None));
                 }
-                for (position, &variable) in parameters.iter().enumerate().rev() {
-                    let register = free.plus(index(position));
-                    if let Storage::Cell | Storage::Box { .. } = self.ast.binding(variable).storage
-                    {
-                        let cell = self.new_cell(variable);
-                        self.tasks.push(Task::Instr(
-                            Instr::InitBox {
-                                cell,
-                                src: register,
-                            },
-                            None,
-                        ));
-                    } else {
-                        self.locals.insert(variable, register);
-                    }
+                let starts = self.bind_parameters(
+                    parameters
+                        .iter()
+                        .enumerate()
+                        .rev()
+                        .map(|(position, &variable)| (variable, free.plus(index(position)))),
+                );
+                for start in starts {
+                    self.tasks.push(Task::Instr(start, None));
                 }
                 for (position, &init) in inits.iter().enumerate().rev() {
                     let register = free.plus(index(position));
@@ -816,8 +803,8 @@ impl<'a> Emitter<'a> {
                 ref operands,
             } => self.loop_jump(id, target, operands, free),
             NodeKind::Call { operator, operands } => {
-                if let Some(op) = self.inline_op(*operator, operands) {
-                    self.op(op, operands, dest, free, span);
+                if let Some(call) = self.inline_call(*operator, operands) {
+                    self.op(call, dest, free, span);
                 } else if let Some(function) = self.direct(*operator, operands.len()) {
                     self.direct_call(function, operands, dest, free, span);
                 } else {
@@ -932,7 +919,6 @@ impl<'a> Emitter<'a> {
     /// boxed. Then queues its body, which leaves its value where `dest`
     /// says.
     fn loop_head(&mut self, node: LoopNode<'a>, first: Reg, dest: Dest) {
-        let ast = self.ast;
         let LoopNode {
             id,
             parameters,
@@ -941,15 +927,14 @@ impl<'a> Emitter<'a> {
         } = node;
         let pc = index(self.instructions.len());
         self.heads.insert(id, LoopHead { pc, first });
-        for (position, &variable) in parameters.iter().enumerate() {
-            let register = first.plus(index(position));
-            if let Storage::Cell | Storage::Box { .. } = ast.binding(variable).storage {
-                let cell = self.new_cell(variable);
-                let src = register;
-                self.push(Instr::InitBox { cell, src }, None);
-            } else {
-                self.locals.insert(variable, register);
-            }
+        let starts = self.bind_parameters(
+            parameters
+                .iter()
+                .enumerate()
+                .map(|(position, &variable)| (variable, first.plus(index(position)))),
+        );
+        for start in starts {
+            self.push(start, None);
         }
         let after = first.plus(index(parameters.len()));
         let (free, starts) = self.bind_defined(defined, after, true);
@@ -961,6 +946,32 @@ impl<'a> Emitter<'a> {
             dest,
             free,
         });
+    }
+
+    /// Binds each of `parameters` to the register its argument is in, or,
+    /// when it has a cell, to a new cell, in the order given. Returns what
+    /// starts those cells with their arguments, in the same order.
+    fn bind_parameters(
+        &mut self,
+        parameters: impl Iterator<Item = (BindingId, Reg)>,
+    ) -> Vec<Instr> {
+        let ast = self.ast;
+        let mut starts = Vec::new();
+        for (variable, register) in parameters {
+            match ast.binding(variable).storage {
+                Storage::Register { .. } => {
+                    self.locals.insert(variable, register);
+                }
+                Storage::Cell | Storage::Box { .. } => {
+                    let cell = self.new_cell(variable);
+                    starts.push(Instr::InitBox {
+                        cell,
+                        src: register,
+                    });
+                }
+            }
+        }
+        starts
     }
 
     /// Binds `defined`, the variables a body defines: each unchecked one
@@ -1060,27 +1071,29 @@ impl<'a> Emitter<'a> {
         }
     }
 
-    /// Queues the code of a call of the builtin of `op` with `operands`,
-    /// which computes the op on them.
-    fn op(
-        &mut self,
-        op: InlineOp,
-        operands: &[NodeId],
-        dest: Dest,
-        free: Reg,
-        span: Option<&'a Span>,
-    ) {
+    /// Queues the code of `call`, a call of the builtin of an op, which
+    /// computes the op on its operands.
+    fn op(&mut self, call: InlineCall, dest: Dest, free: Reg, span: Option<&'a Span>) {
         let mut next = free;
         let mut queued = Vec::new();
-        let a = self.operand(operands[0], &mut next, false, &mut queued);
-        let b = operands
-            .get(1)
-            .map(|&operand| self.operand(operand, &mut next, immediate_right(op), &mut queued));
-        let Operand::Reg(a) = a else {
-            unreachable!("a left operand is in a register");
+        let operation = match call {
+            InlineCall::Unary(op, a) => {
+                Operation::Unary(op, self.register_operand(a, &mut next, &mut queued))
+            }
+            InlineCall::Binary(op, a, b) => {
+                let a = self.register_operand(a, &mut next, &mut queued);
+                match immediate_op(op) {
+                    Some(immediate) => match self.operand(b, &mut next, &mut queued) {
+                        Operand::Fixnum(b) => Operation::Immediate(immediate, a, b),
+                        Operand::Reg(b) => Operation::Binary(op, a, b),
+                    },
+                    None => {
+                        Operation::Binary(op, a, self.register_operand(b, &mut next, &mut queued))
+                    }
+                }
+            }
         };
-        let make = move |dst| op_instr(op, dst, a, b);
-        self.produce(dest, free, make, span);
+        self.produce(dest, free, move |dst| operation.instr(dst), span);
         for (node, register) in queued.into_iter().rev() {
             self.tasks.push(Task::Node {
                 node,
@@ -1102,40 +1115,32 @@ impl<'a> Emitter<'a> {
         // `(if (not x) a b)` is `(if x b a)`.
         while let Some(alternate_node) = alternate
             && let NodeKind::Call { operator, operands } = &self.ast.node(test).kind
-            && self.inline_op(*operator, operands) == Some(InlineOp::Unary(UnaryOp::Not))
+            && let Some(InlineCall::Unary(UnaryOp::Not, operand)) =
+                self.inline_call(*operator, operands)
         {
-            test = operands[0];
+            test = operand;
             (consequent, alternate) = (alternate_node, Some(consequent));
         }
         let span = self.ast.node(test).span.as_ref();
         let mut next = free;
         let mut queued = Vec::new();
         let jump = match &self.ast.node(test).kind {
-            NodeKind::Call { operator, operands } => match self.inline_op(*operator, operands) {
-                Some(InlineOp::Unary(op @ (UnaryOp::IsNull | UnaryOp::IsPair))) => {
-                    let Operand::Reg(a) = self.operand(operands[0], &mut next, false, &mut queued)
-                    else {
-                        unreachable!("a left operand is in a register");
-                    };
+            NodeKind::Call { operator, operands } => match self.inline_call(*operator, operands) {
+                Some(InlineCall::Unary(op @ (UnaryOp::IsNull | UnaryOp::IsPair), a)) => {
+                    let a = self.register_operand(a, &mut next, &mut queued);
                     Some(match op {
                         UnaryOp::IsNull => Instr::JumpUnlessNull { a, target: 0 },
                         _ => Instr::JumpUnlessPair { a, target: 0 },
                     })
                 }
-                Some(InlineOp::Binary(BinaryOp::Eq)) => {
-                    let a = self.operand(operands[0], &mut next, false, &mut queued);
-                    let b = self.operand(operands[1], &mut next, false, &mut queued);
-                    let (Operand::Reg(a), Operand::Reg(b)) = (a, b) else {
-                        unreachable!("an operand without an immediate is in a register");
-                    };
+                Some(InlineCall::Binary(BinaryOp::Eq, a, b)) => {
+                    let a = self.register_operand(a, &mut next, &mut queued);
+                    let b = self.register_operand(b, &mut next, &mut queued);
                     Some(Instr::JumpUnlessEq { a, b, target: 0 })
                 }
-                Some(InlineOp::Binary(BinaryOp::Numeric(NumericOp::Compare(relation)))) => {
-                    let a = self.operand(operands[0], &mut next, false, &mut queued);
-                    let b = self.operand(operands[1], &mut next, true, &mut queued);
-                    let Operand::Reg(a) = a else {
-                        unreachable!("a left operand is in a register");
-                    };
+                Some(InlineCall::Binary(BinaryOp::Numeric(NumericOp::Compare(relation)), a, b)) => {
+                    let a = self.register_operand(a, &mut next, &mut queued);
+                    let b = self.operand(b, &mut next, &mut queued);
                     Some(match b {
                         Operand::Reg(b) => Instr::JumpUnless {
                             relation,
@@ -1156,9 +1161,7 @@ impl<'a> Emitter<'a> {
             _ => None,
         };
         let jump = jump.unwrap_or_else(|| {
-            let Operand::Reg(src) = self.operand(test, &mut next, false, &mut queued) else {
-                unreachable!("a test without an op is in a register");
-            };
+            let src = self.register_operand(test, &mut next, &mut queued);
             Instr::JumpIfFalse { src, target: 0 }
         });
         self.tasks.push(Task::Branch {
@@ -1178,35 +1181,39 @@ impl<'a> Emitter<'a> {
         }
     }
 
-    /// Where an instruction reads the value of `node`, an operand evaluated
-    /// after those before it: a variable without a cell that nothing
-    /// assigns in its own register, a small fixnum constant in the
-    /// instruction when `immediate`, and any other value in the register
-    /// `next`, which `node`'s code, queued in `queued`, leaves it in.
-    fn operand(
+    /// The register an instruction reads the value of `node` from, an
+    /// operand evaluated after those before it: a variable without a cell
+    /// that nothing assigns in its own register, and any other value in the
+    /// register `next`, which `node`'s code, queued in `queued`, leaves it
+    /// in.
+    fn register_operand(
         &self,
         node: NodeId,
         next: &mut Reg,
-        immediate: bool,
         queued: &mut Vec<(NodeId, Reg)>,
-    ) -> Operand {
-        match self.ast.node(node).kind {
-            NodeKind::Variable(VarRef::Local(binding))
-                if let Storage::Register { assigned: false } =
-                    self.ast.binding(binding).storage
-                    && let CaptureSource::Local(register) = self.source(self.lambda, binding) =>
-            {
-                return Operand::Reg(register);
-            }
-            NodeKind::Constant(Value::Fixnum(n)) if immediate && let Ok(n) = i32::try_from(n) => {
-                return Operand::Fixnum(n);
-            }
-            _ => {}
+    ) -> Reg {
+        if let NodeKind::Variable(VarRef::Local(binding)) = self.ast.node(node).kind
+            && let Storage::Register { assigned: false } = self.ast.binding(binding).storage
+            && let CaptureSource::Local(register) = self.source(self.lambda, binding)
+        {
+            return register;
         }
         let register = *next;
         *next = next.plus(1);
         queued.push((node, register));
-        Operand::Reg(register)
+        register
+    }
+
+    /// Where an instruction that also takes a small fixnum constant reads
+    /// the value of `node`: such a constant in the instruction itself, and
+    /// any other value where [`Emitter::register_operand`] reads it.
+    fn operand(&self, node: NodeId, next: &mut Reg, queued: &mut Vec<(NodeId, Reg)>) -> Operand {
+        if let NodeKind::Constant(Value::Fixnum(n)) = self.ast.node(node).kind
+            && let Ok(n) = i32::try_from(n)
+        {
+            return Operand::Fixnum(n);
+        }
+        Operand::Reg(self.register_operand(node, next, queued))
     }
 
     /// Queues `make` of the register where the value goes, then what takes
@@ -1298,13 +1305,16 @@ impl<'a> Emitter<'a> {
         locations.get(slot)
     }
 
-    /// The op a call of `operator` with `operands` runs inline, if it runs
-    /// one: `operator` is a standard location that holds the op's builtin,
-    /// and the call has the op's operand count.
-    fn inline_op(&self, operator: NodeId, operands: &[NodeId]) -> Option<InlineOp> {
-        self.heap
-            .inline_op(self.standard_operator(operator)?)
-            .filter(|op| op.operands() as usize == operands.len())
+    /// The op a call of `operator` with `operands` runs inline, with its
+    /// operands, if it runs one: `operator` is a standard location that
+    /// holds the op's builtin, and the call has the op's operand count.
+    fn inline_call(&self, operator: NodeId, operands: &[NodeId]) -> Option<InlineCall> {
+        let op = self.heap.inline_op(self.standard_operator(operator)?)?;
+        match (op, operands) {
+            (InlineOp::Unary(op), &[a]) => Some(InlineCall::Unary(op, a)),
+            (InlineOp::Binary(op), &[a, b]) => Some(InlineCall::Binary(op, a, b)),
+            _ => None,
+        }
     }
 
     /// What a call of `operator` with `argc` operands runs without the VM,
@@ -1489,9 +1499,12 @@ fn staged(ast: &Ast) -> FxHashSet<(NodeId, usize)> {
     let mut parameters: FxHashMap<BindingId, (NodeId, usize)> = FxHashMap::default();
     // The operand of a jump each loop is in, with the jump.
     let mut open: FxHashMap<NodeId, (NodeId, usize)> = FxHashMap::default();
-    let mut steps: Vec<StagingStep> = ast.lambda(LambdaId::TOP_LEVEL).clauses[0]
-        .body
+    let mut steps: Vec<StagingStep> = ast
+        .lambda(LambdaId::TOP_LEVEL)
+        .clauses
+        .as_slice()
         .iter()
+        .flat_map(|clause| &clause.body)
         .rev()
         .map(|&node| StagingStep::Visit(node))
         .collect();
@@ -1550,64 +1563,78 @@ fn staged(ast: &Ast) -> FxHashSet<(NodeId, usize)> {
     staged
 }
 
-/// Whether `op` takes a small fixnum constant as its right operand in the
-/// instruction itself.
-fn immediate_right(op: InlineOp) -> bool {
-    matches!(
-        op,
-        InlineOp::Binary(BinaryOp::Numeric(
-            NumericOp::Arithmetic(Arithmetic::Add | Arithmetic::Subtract) | NumericOp::Compare(_)
-        ))
-    )
+/// A binary op whose instruction can take a small fixnum constant as its
+/// right operand.
+#[derive(Clone, Copy)]
+enum ImmediateOp {
+    Add,
+    Subtract,
+    Compare(Relation),
 }
 
-/// The instruction that computes `op` on `a` and `b`, the second operand of
-/// a binary op, into `dst`.
-fn op_instr(op: InlineOp, dst: Reg, a: Reg, b: Option<Operand>) -> Instr {
-    match (op, b) {
-        (InlineOp::Unary(op), None) => match op {
-            UnaryOp::Car => Instr::Car { dst, a },
-            UnaryOp::Cdr => Instr::Cdr { dst, a },
-            UnaryOp::IsNull => Instr::IsNull { dst, a },
-            UnaryOp::IsPair => Instr::IsPair { dst, a },
-            UnaryOp::Not => Instr::Not { dst, a },
-        },
-        (InlineOp::Binary(op), Some(Operand::Reg(b))) => match op {
-            BinaryOp::Numeric(NumericOp::Arithmetic(Arithmetic::Add)) => Instr::Add { dst, a, b },
-            BinaryOp::Numeric(NumericOp::Arithmetic(Arithmetic::Subtract)) => {
-                Instr::Subtract { dst, a, b }
-            }
-            BinaryOp::Numeric(NumericOp::Arithmetic(Arithmetic::Multiply)) => {
-                Instr::Multiply { dst, a, b }
-            }
-            BinaryOp::Numeric(NumericOp::Compare(relation)) => Instr::Compare {
-                relation,
-                dst,
-                a,
-                b,
+/// The form of `op` that takes a small fixnum constant as its right
+/// operand, if it has one.
+fn immediate_op(op: BinaryOp) -> Option<ImmediateOp> {
+    match op {
+        BinaryOp::Numeric(NumericOp::Arithmetic(Arithmetic::Add)) => Some(ImmediateOp::Add),
+        BinaryOp::Numeric(NumericOp::Arithmetic(Arithmetic::Subtract)) => {
+            Some(ImmediateOp::Subtract)
+        }
+        BinaryOp::Numeric(NumericOp::Compare(relation)) => Some(ImmediateOp::Compare(relation)),
+        BinaryOp::Numeric(NumericOp::Arithmetic(Arithmetic::Multiply))
+        | BinaryOp::Cons
+        | BinaryOp::Eq => None,
+    }
+}
+
+/// An op on the registers and the constant its instruction reads.
+#[derive(Clone, Copy)]
+enum Operation {
+    Unary(UnaryOp, Reg),
+    Binary(BinaryOp, Reg, Reg),
+    Immediate(ImmediateOp, Reg, i32),
+}
+
+impl Operation {
+    /// The instruction that computes the op into `dst`.
+    fn instr(self, dst: Reg) -> Instr {
+        match self {
+            Self::Unary(op, a) => match op {
+                UnaryOp::Car => Instr::Car { dst, a },
+                UnaryOp::Cdr => Instr::Cdr { dst, a },
+                UnaryOp::IsNull => Instr::IsNull { dst, a },
+                UnaryOp::IsPair => Instr::IsPair { dst, a },
+                UnaryOp::Not => Instr::Not { dst, a },
             },
-            BinaryOp::Cons => Instr::Cons { dst, a, b },
-            BinaryOp::Eq => Instr::Eq { dst, a, b },
-        },
-        (InlineOp::Binary(op), Some(Operand::Fixnum(b))) => match op {
-            BinaryOp::Numeric(NumericOp::Arithmetic(Arithmetic::Add)) => Instr::AddI { dst, a, b },
-            BinaryOp::Numeric(NumericOp::Arithmetic(Arithmetic::Subtract)) => {
-                Instr::SubtractI { dst, a, b }
-            }
-            BinaryOp::Numeric(NumericOp::Compare(relation)) => Instr::CompareI {
-                relation,
-                dst,
-                a,
-                b,
+            Self::Binary(op, a, b) => match op {
+                BinaryOp::Numeric(NumericOp::Arithmetic(Arithmetic::Add)) => {
+                    Instr::Add { dst, a, b }
+                }
+                BinaryOp::Numeric(NumericOp::Arithmetic(Arithmetic::Subtract)) => {
+                    Instr::Subtract { dst, a, b }
+                }
+                BinaryOp::Numeric(NumericOp::Arithmetic(Arithmetic::Multiply)) => {
+                    Instr::Multiply { dst, a, b }
+                }
+                BinaryOp::Numeric(NumericOp::Compare(relation)) => Instr::Compare {
+                    relation,
+                    dst,
+                    a,
+                    b,
+                },
+                BinaryOp::Cons => Instr::Cons { dst, a, b },
+                BinaryOp::Eq => Instr::Eq { dst, a, b },
             },
-            BinaryOp::Numeric(NumericOp::Arithmetic(Arithmetic::Multiply))
-            | BinaryOp::Cons
-            | BinaryOp::Eq => {
-                unreachable!("only addition, subtraction and comparison take a fixnum operand")
-            }
-        },
-        (InlineOp::Unary(_), Some(_)) | (InlineOp::Binary(_), None) => {
-            unreachable!("an op takes its operand count")
+            Self::Immediate(op, a, b) => match op {
+                ImmediateOp::Add => Instr::AddI { dst, a, b },
+                ImmediateOp::Subtract => Instr::SubtractI { dst, a, b },
+                ImmediateOp::Compare(relation) => Instr::CompareI {
+                    relation,
+                    dst,
+                    a,
+                    b,
+                },
+            },
         }
     }
 }

@@ -34,7 +34,7 @@ use std::mem;
 
 use rustc_hash::FxHashMap;
 
-use super::{Ast, BindingId, LambdaId, NodeId, NodeKind, VarRef, Variable};
+use super::{Ast, BindingId, LambdaClauses, LambdaId, NodeId, NodeKind, VarRef, Variable};
 use crate::code::FormalsShape;
 
 /// A variable that may be a loop, by the lambda its definition binds it to
@@ -42,6 +42,12 @@ use crate::code::FormalsShape;
 struct Candidate {
     lambda: LambdaId,
     argc: usize,
+    /// The lambda the definition is in.
+    host: LambdaId,
+    /// The `define` of the variable.
+    definition: NodeId,
+    /// The `lambda` node the definition binds the variable to.
+    value: NodeId,
 }
 
 /// A variable the search found to be a loop.
@@ -50,6 +56,8 @@ struct Loop {
     lambda: LambdaId,
     /// The `define` of the variable.
     definition: NodeId,
+    /// The `lambda` node the definition binds the variable to.
+    value: NodeId,
     /// The call that enters the loop.
     entry: NodeId,
     /// The calls in tail positions of its body.
@@ -81,12 +89,10 @@ struct Reference {
     via: Option<LambdaId>,
 }
 
-/// What one walk of the form finds: each candidate's references and the
-/// node of its definition.
+/// What one walk of the form finds: each candidate's references.
 #[derive(Default)]
 struct Found {
     references: FxHashMap<BindingId, Vec<Reference>>,
-    definitions: FxHashMap<BindingId, NodeId>,
 }
 
 /// One step of the walk of [`references`].
@@ -109,11 +115,9 @@ fn references(ast: &Ast<Variable>, candidates: &FxHashMap<BindingId, Candidate>)
     let mut path = vec![LambdaId::TOP_LEVEL];
     let mut depth = vec![0; ast.lambdas.len()];
     let mut steps: Vec<Step> = Vec::new();
-    push_code(
-        &mut steps,
-        &ast.lambda(LambdaId::TOP_LEVEL).clauses[0].body,
-        LambdaId::TOP_LEVEL,
-    );
+    for clause in ast.lambda(LambdaId::TOP_LEVEL).clauses.as_slice() {
+        push_code(&mut steps, &clause.body, LambdaId::TOP_LEVEL);
+    }
     while let Some(step) = steps.pop() {
         let Step::Visit { node, lambda, tail } = step else {
             path.pop();
@@ -123,11 +127,7 @@ fn references(ast: &Ast<Variable>, candidates: &FxHashMap<BindingId, Candidate>)
             let Some(candidate) = candidates.get(&binding) else {
                 return;
             };
-            let host = ast
-                .lambda(candidate.lambda)
-                .parent
-                .expect("a candidate is inside a lambda");
-            let via = path.get(depth[host.0 as usize] + 1).copied();
+            let via = path.get(depth[candidate.host.0 as usize] + 1).copied();
             found
                 .references
                 .entry(binding)
@@ -146,17 +146,11 @@ fn references(ast: &Ast<Variable>, candidates: &FxHashMap<BindingId, Candidate>)
         };
         match &ast.node(node).kind {
             &NodeKind::Variable(VarRef::Local(binding)) => record(binding, None),
-            &NodeKind::Define {
-                target: VarRef::Local(binding),
-                ..
-            } if candidates.contains_key(&binding) => {
-                found.definitions.insert(binding, node);
-            }
             &NodeKind::Lambda(child) => {
                 depth[child.0 as usize] = path.len();
                 path.push(child);
                 steps.push(Step::Leave);
-                for clause in &ast.lambda(child).clauses {
+                for clause in ast.lambda(child).clauses.as_slice() {
                     push_code(&mut steps, &clause.body, child);
                 }
                 continue;
@@ -272,6 +266,9 @@ struct Deciding {
     at: FxHashMap<LambdaId, NodeId>,
     decisions: FxHashMap<BindingId, Decision>,
     loops: Vec<Loop>,
+    /// How many references the decisions read.
+    #[cfg(test)]
+    steps: usize,
 }
 
 /// The form's loops, decided from the candidates of the innermost lambdas
@@ -285,11 +282,7 @@ fn decide(ast: &Ast<Variable>, candidates: &FxHashMap<BindingId, Candidate>) -> 
     let mut hosts: FxHashMap<LambdaId, Vec<BindingId>> = FxHashMap::default();
     for (&binding, candidate) in candidates {
         by_lambda.insert(candidate.lambda, binding);
-        let host = ast
-            .lambda(candidate.lambda)
-            .parent
-            .expect("a candidate is inside a lambda");
-        hosts.entry(host).or_default().push(binding);
+        hosts.entry(candidate.host).or_default().push(binding);
     }
     let mut order: Vec<(LambdaId, Vec<BindingId>)> = hosts.into_iter().collect();
     order.sort_unstable_by_key(|&(host, _)| std::cmp::Reverse(host.0));
@@ -299,6 +292,8 @@ fn decide(ast: &Ast<Variable>, candidates: &FxHashMap<BindingId, Candidate>) -> 
         at: FxHashMap::default(),
         decisions: FxHashMap::default(),
         loops: Vec::new(),
+        #[cfg(test)]
+        steps: 0,
     };
     for (_, batch) in order {
         for first in batch {
@@ -322,7 +317,7 @@ fn decide(ast: &Ast<Variable>, candidates: &FxHashMap<BindingId, Candidate>) -> 
                         pending.pop();
                     }
                     Some((_, Some(Decision::Loop | Decision::NotLoop))) | None => {
-                        let decision = deciding.decide(ast, &found, candidates, binding);
+                        let decision = deciding.decide(&found, candidates, binding);
                         deciding.decisions.insert(binding, decision);
                         pending.pop();
                     }
@@ -331,7 +326,7 @@ fn decide(ast: &Ast<Variable>, candidates: &FxHashMap<BindingId, Candidate>) -> 
         }
     }
     #[cfg(test)]
-    ast.step(deciding.frames.hops + deciding.tails.hops);
+    ast.step(deciding.steps + deciding.frames.hops + deciding.tails.hops);
     deciding.loops
 }
 
@@ -363,17 +358,18 @@ impl Deciding {
     /// records it as one when it is.
     fn decide(
         &mut self,
-        ast: &Ast<Variable>,
         found: &Found,
         candidates: &FxHashMap<BindingId, Candidate>,
         binding: BindingId,
     ) -> Decision {
         let candidate = &candidates[&binding];
-        let lambda = candidate.lambda;
-        let host = ast
-            .lambda(lambda)
-            .parent
-            .expect("a candidate is inside a lambda");
+        let Candidate {
+            lambda,
+            host,
+            definition,
+            value,
+            ..
+        } = *candidate;
         let Some(references) = found.references.get(&binding) else {
             return Decision::NotLoop;
         };
@@ -381,7 +377,9 @@ impl Deciding {
         let mut jumps = Vec::new();
         for reference in references {
             #[cfg(test)]
-            ast.step(1);
+            {
+                self.steps += 1;
+            }
             let Some((call, argc)) = reference.call else {
                 return Decision::NotLoop;
             };
@@ -407,7 +405,6 @@ impl Deciding {
             None => call,
             Some(holder) => self.at[&holder],
         };
-        let definition = found.definitions[&binding];
         // The expander numbers a node after its subforms and after the
         // forms before it, so an anchor numbered after the definition runs
         // after it.
@@ -423,6 +420,7 @@ impl Deciding {
             binding,
             lambda,
             definition,
+            value,
             entry: call,
             jumps,
         });
@@ -435,7 +433,8 @@ impl Deciding {
 fn candidates(ast: &Ast<Variable>) -> FxHashMap<BindingId, Candidate> {
     ast.nodes
         .iter()
-        .filter_map(|node| {
+        .enumerate()
+        .filter_map(|(index, node)| {
             let NodeKind::Define {
                 target: VarRef::Local(binding),
                 value,
@@ -447,10 +446,8 @@ fn candidates(ast: &Ast<Variable>) -> FxHashMap<BindingId, Candidate> {
                 return None;
             };
             let found = ast.lambda(lambda);
-            if found.case_lambda {
-                return None;
-            }
-            let [clause] = &found.clauses[..] else {
+            let host = found.parent?;
+            let LambdaClauses::One(clause) = &found.clauses else {
                 return None;
             };
             let FormalsShape {
@@ -460,7 +457,14 @@ fn candidates(ast: &Ast<Variable>) -> FxHashMap<BindingId, Candidate> {
             else {
                 return None;
             };
-            (!ast.binding(binding).set).then_some((binding, Candidate { lambda, argc }))
+            let candidate = Candidate {
+                lambda,
+                argc,
+                host,
+                definition: NodeId(super::index(index)),
+                value,
+            };
+            (!ast.binding(binding).set).then_some((binding, candidate))
         })
         .collect()
 }
@@ -514,10 +518,7 @@ fn rewrite(ast: &mut Ast<Variable>, loops: Vec<Loop>) {
         is_loop[found.lambda.0 as usize] = true;
         dead_bindings[found.binding.0 as usize] = true;
         dead_nodes[found.definition.0 as usize] = true;
-        let NodeKind::Define { value, .. } = ast.node(found.definition).kind else {
-            unreachable!("a loop's definition is a `define`");
-        };
-        dead_nodes[value.0 as usize] = true;
+        dead_nodes[found.value.0 as usize] = true;
         let (operator, inits) = take_call(ast, found.entry);
         dead_nodes[operator.0 as usize] = true;
         if let NodeKind::Scope { body, .. } = &ast.node(operator).kind {
@@ -525,7 +526,7 @@ fn rewrite(ast: &mut Ast<Variable>, loops: Vec<Loop>) {
                 dead_nodes[node.0 as usize] = true;
             }
         }
-        let clause = &mut ast.lambdas[found.lambda.0 as usize].clauses[0];
+        let clause = ast.lambdas[found.lambda.0 as usize].clause();
         ast.nodes[found.entry.0 as usize].kind = NodeKind::Loop {
             parameters: mem::take(&mut clause.parameters),
             defined: mem::take(&mut clause.defined),
@@ -577,7 +578,7 @@ fn rewrite(ast: &mut Ast<Variable>, loops: Vec<Loop>) {
             return false;
         }
         lambda.parent = lambda.parent.map(|parent| maps.lambda(parent));
-        for clause in &mut lambda.clauses {
+        for clause in lambda.clauses.as_mut_slice() {
             maps.bindings(&mut clause.parameters);
             maps.bindings(&mut clause.defined);
             maps.nodes(&mut clause.body);

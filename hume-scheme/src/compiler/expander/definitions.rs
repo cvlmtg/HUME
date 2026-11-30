@@ -69,7 +69,7 @@ fn body_lists(ast: &Ast<Variable>) -> impl Iterator<Item = (&[BindingId], &[Node
     let clauses = ast
         .lambdas
         .iter()
-        .flat_map(|lambda| &lambda.clauses)
+        .flat_map(|lambda| lambda.clauses.as_slice())
         .map(|clause| (&clause.defined[..], &clause.body[..]));
     let scopes = ast.nodes.iter().filter_map(|node| match &node.kind {
         NodeKind::Scope { defined, body, .. } | NodeKind::Loop { defined, body, .. } => {
@@ -184,9 +184,11 @@ fn early(
     // that init's own lambda.
     let mut current: Vec<Option<(usize, bool)>> = vec![None; bodies.len()];
     let mut early = FxHashSet::default();
-    let mut steps: Vec<Step> = ast.lambdas[0].clauses[0]
-        .body
+    let mut steps: Vec<Step> = ast.lambdas[0]
+        .clauses
+        .as_slice()
         .iter()
+        .flat_map(|clause| &clause.body)
         .rev()
         .map(|&node| Step::Visit(node))
         .collect();

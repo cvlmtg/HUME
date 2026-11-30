@@ -119,7 +119,7 @@ pub(crate) enum Refusal {
 /// `library` as words of the requirement grammar, so they are read by
 /// name, as a feature identifier is, whatever binds them where the
 /// `cond-expand` is.
-pub(crate) fn select_clause(
+fn select_clause(
     heap: &mut Heap,
     libraries: &mut Libraries,
     clauses: &Stx,
@@ -169,9 +169,6 @@ fn requirement_holds(
                 let head = requirement.car(heap)?;
                 let operands = requirement.cdr(heap)?;
                 let count = operands.length_if_proper(heap)?;
-                // R7RS §4.2.1 gives `and`, `or`, `not` and `library`
-                // as tokens of the requirement grammar, so they are
-                // read by name, as a feature identifier is.
                 let operator = head.identifier()?.plain();
                 if operator == Symbol::LIBRARY {
                     (count == 1).then_some(())?;

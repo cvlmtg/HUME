@@ -123,7 +123,7 @@ use std::{iter, mem, slice};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use self::core::{AUXILIARY, Core};
-use self::derived::Expansion;
+use self::derived::{Expansion, Rewrite};
 use self::environment::{Bound, Effects, Meaning, Refusal};
 use self::include::SourceRead;
 use crate::code::FormalsShape;
@@ -152,6 +152,12 @@ pub(crate) struct LambdaId(u32);
 impl LambdaId {
     /// The top-level form's.
     pub(crate) const TOP_LEVEL: Self = Self(0);
+
+    /// The index of the lambda's code in its unit: every lambda has one,
+    /// in order.
+    pub(crate) fn code(self) -> u32 {
+        self.0
+    }
 }
 
 /// A binding of an [`Ast`], by its index.
@@ -167,8 +173,16 @@ pub(crate) struct Ast<B = Binding> {
     /// the lambda it is in.
     lambdas: Vec<Lambda>,
     bindings: Vec<B>,
-    /// How many steps the analyses after expansion and emission took.
     #[cfg(test)]
+    pub(crate) stats: AstStats,
+}
+
+/// The work the analyses after expansion and emission did on a form,
+/// which tests bound.
+#[cfg(test)]
+#[derive(Default)]
+pub(crate) struct AstStats {
+    /// How many steps they took.
     pub(crate) steps: std::cell::Cell<usize>,
 }
 
@@ -198,12 +212,6 @@ impl<B> Ast<B> {
             .map(|capture| capture.index)
     }
 
-    /// The index of the code of `lambda` in its unit: every lambda has one,
-    /// in order.
-    pub(crate) fn code(&self, lambda: LambdaId) -> u32 {
-        lambda.0
-    }
-
     /// The nodes whose code the code of `node` contains, in the order it
     /// runs them. A lambda's are its clauses' bodies, which run when it is
     /// called.
@@ -228,6 +236,7 @@ impl<B> Ast<B> {
             &NodeKind::Lambda(lambda) => Children::Clauses(
                 self.lambda(lambda)
                     .clauses
+                    .as_slice()
                     .iter()
                     .flat_map(clause_body as fn(&ClauseAst) -> &[NodeId])
                     .copied(),
@@ -244,7 +253,7 @@ impl<B> Ast<B> {
     /// Counts `count` steps of an analysis.
     #[cfg(test)]
     pub(crate) fn step(&self, count: usize) {
-        self.steps.set(self.steps.get() + count);
+        self.stats.steps.set(self.stats.steps.get() + count);
     }
 
     /// The local variable `node` reads or assigns, when it is a reference
@@ -307,7 +316,7 @@ impl Ast<Variable> {
             lambdas: self.lambdas,
             bindings,
             #[cfg(test)]
-            steps: self.steps,
+            stats: self.stats,
         }
     }
 }
@@ -414,22 +423,68 @@ impl DoubleEndedIterator for Children<'_> {
 pub(crate) struct Lambda {
     /// The lambda this one is in, `None` for the top-level form.
     pub(crate) parent: Option<LambdaId>,
-    /// One, unless `case_lambda`.
-    pub(crate) clauses: Vec<ClauseAst>,
+    pub(crate) clauses: LambdaClauses,
     /// The bindings of outer lambdas the body reaches, each with its place
     /// among the closure's captures.
     pub(crate) captures: FxHashMap<BindingId, Capture>,
     /// The variable a `define` binds the lambda to.
     pub(crate) name: Option<Symbol>,
-    pub(crate) case_lambda: bool,
 }
 
 impl Lambda {
-    /// The clause being expanded, the last added.
+    /// The clause being expanded: a `lambda`'s one, or the last a
+    /// `case-lambda` added.
     fn clause(&mut self) -> &mut ClauseAst {
-        self.clauses
-            .last_mut()
-            .expect("a lambda being expanded has a clause")
+        match &mut self.clauses {
+            LambdaClauses::One(clause) => clause,
+            LambdaClauses::Case(clauses) => clauses
+                .last_mut()
+                .expect("a case-lambda being expanded has a clause"),
+        }
+    }
+}
+
+/// The clauses of a lambda, as the form gives them.
+pub(crate) enum LambdaClauses {
+    /// A `lambda`'s clause, or the top-level form's.
+    One(ClauseAst),
+    /// A `case-lambda`'s clauses, in order.
+    Case(Vec<ClauseAst>),
+}
+
+impl LambdaClauses {
+    pub(crate) fn as_slice(&self) -> &[ClauseAst] {
+        match self {
+            Self::One(clause) => slice::from_ref(clause),
+            Self::Case(clauses) => clauses,
+        }
+    }
+
+    pub(crate) fn as_mut_slice(&mut self) -> &mut [ClauseAst] {
+        match self {
+            Self::One(clause) => slice::from_mut(clause),
+            Self::Case(clauses) => clauses,
+        }
+    }
+
+    /// Adds `clause`: a `lambda`'s one, or a `case-lambda`'s next.
+    fn add(&mut self, clause: ClauseAst) {
+        match self {
+            Self::One(one) => *one = clause,
+            Self::Case(clauses) => clauses.push(clause),
+        }
+    }
+}
+
+/// A clause that takes no arguments and has no body yet.
+impl Default for LambdaClauses {
+    fn default() -> Self {
+        Self::One(ClauseAst {
+            shape: FormalsShape::NONE,
+            parameters: Vec::new(),
+            defined: Vec::new(),
+            body: Vec::new(),
+        })
     }
 }
 
@@ -683,39 +738,13 @@ struct Entered {
     keyword: Option<Identifier>,
 }
 
-/// A list form [`Expander::open`] opened.
-enum Opened {
-    /// A use of the macro `transformer`, which may be an improper list.
-    MacroUse {
-        site: Site,
-        entered: Entered,
-        transformer: Rc<Macro>,
-    },
-    /// Any other list form, whose `operands` are proper.
-    Form {
-        site: Site,
-        /// `None` for a form a rewrite built, which is not entered.
-        entered: Option<Entered>,
-        operands: ProperRest,
-    },
-}
-
-/// What [`Expander::step`] makes of a form.
-enum Stepped {
-    /// What a macro use or a derived form expands to.
-    Expanded(Stx),
-    /// The operands of a core form or an application.
-    Node(ProperRest),
-}
-
-impl Opened {
-    /// The site of the form, with its entry on the open path if it has one.
-    fn into_parts(self) -> (Site, Option<Entered>) {
-        match self {
-            Self::MacroUse { site, entered, .. } => (site, Some(entered)),
-            Self::Form { site, entered, .. } => (site, entered),
-        }
-    }
+/// What makes a form that expands expand: the macro it uses, which takes
+/// the form as written, or the rewrite of the derived form it is, which
+/// takes its operands.
+#[derive(Clone)]
+enum Expanding {
+    Macro(Rc<Macro>),
+    Rewrite(Rewrite),
 }
 
 /// What a body's scan reads next: a form, or the end of the forms that
@@ -808,6 +837,16 @@ impl Head {
         }
     }
 
+    /// What makes the form expand, `None` for a core form whose node the
+    /// expander builds and for an application.
+    fn expanding(&self) -> Option<Expanding> {
+        match self {
+            Self::Macro(transformer, _) => Some(Expanding::Macro(Rc::clone(transformer))),
+            &Self::Core(core) => Expansion::of(core).rewrite().map(Expanding::Rewrite),
+            Self::Application => None,
+        }
+    }
+
     /// Whether the form stands for the forms it expands to, so a definition
     /// among them is a definition where the form is: a macro use, or a core
     /// form that splices.
@@ -828,17 +867,39 @@ struct DirectLambda {
     body: Stx,
 }
 
-/// What the scan of a body does with a form that it consumes.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum BodyRole {
+/// What the scan of a body does with a form that it consumes: read it as
+/// a definition, or put the form it stands for, `S`, in its place. Before
+/// the form is opened `S` is how it expands, after it is what it expanded
+/// to.
+enum BodyRole<S> {
+    Definition(Definition),
+    /// A macro use or a derived form that splices.
+    Splice(S),
+}
+
+/// A form the scan of a body reads as a definition.
+#[derive(Clone, Copy)]
+enum Definition {
     Define,
     DefineValues,
     DefineSyntax,
     /// A `begin`, whose forms take its place.
     Begin,
-    /// A macro use or a derived form that splices, whose expansion takes its
-    /// place.
-    Splice,
+}
+
+/// What the body scan does with a form headed by a keyword that is
+/// `head`, when it is a form the scan consumes: a definition, a `begin`, a
+/// macro use, or a derived form that splices.
+fn body_role(head: &Head) -> Option<BodyRole<Expanding>> {
+    let definition = match head {
+        Head::Core(Core::Define) => Definition::Define,
+        Head::Core(Core::DefineValues) => Definition::DefineValues,
+        Head::Core(Core::DefineSyntax) => Definition::DefineSyntax,
+        Head::Core(Core::Begin) => Definition::Begin,
+        head if head.splices() => return head.expanding().map(BodyRole::Splice),
+        Head::Core(_) | Head::Macro(..) | Head::Application => return None,
+    };
+    Some(BodyRole::Definition(definition))
 }
 
 /// A list form under expansion.
@@ -1031,9 +1092,6 @@ struct Expander<'a> {
     /// Each keyword the open top-level definition rebinds, with that
     /// definition.
     defining: Vec<(Identifier, Site)>,
-    /// The names a top-level definition earlier in the form defines, each
-    /// the variable at its location for the rest of the form.
-    rebound: FxHashMap<Symbol, GlobalSlot>,
     /// What the form binds in its environment, which the environment takes
     /// once the form has expanded.
     effects: Effects,
@@ -1070,7 +1128,6 @@ impl<'a> Expander<'a> {
             shadows: FxHashMap::default(),
             open_keywords: Vec::new(),
             defining: Vec::new(),
-            rebound: FxHashMap::default(),
             effects: Effects::default(),
             forward: FxHashMap::default(),
         }
@@ -1078,14 +1135,6 @@ impl<'a> Expander<'a> {
 
     /// Expands `form`, a top-level form.
     fn run(mut self, form: Stx) -> Result<Ast, Error> {
-        self.lambdas[LambdaId::TOP_LEVEL.0 as usize]
-            .clauses
-            .push(ClauseAst {
-                shape: FormalsShape::NONE,
-                parameters: Vec::new(),
-                defined: Vec::new(),
-                body: Vec::new(),
-            });
         self.tasks.push(Task::Form {
             stx: form,
             span: None,
@@ -1136,13 +1185,13 @@ impl<'a> Expander<'a> {
             });
         let body = self.pop();
         debug_assert!(self.results.is_empty(), "the form leaves one node");
-        self.lambdas[LambdaId::TOP_LEVEL.0 as usize].clauses[0].body = vec![body];
+        self.lambdas[LambdaId::TOP_LEVEL.0 as usize].clause().body = vec![body];
         let mut ast = Ast {
             nodes: self.nodes,
             lambdas: self.lambdas,
             bindings: self.bindings,
             #[cfg(test)]
-            steps: std::cell::Cell::new(0),
+            stats: AstStats::default(),
         };
         loops::find(&mut ast);
         let checked = definitions::classify(&mut ast);
@@ -1218,28 +1267,26 @@ impl Expander<'_> {
         definitions: bool,
         origin: Option<Rc<Site>>,
     ) -> Result<(), Error> {
-        let opened = self.open(form, enclosing, origin)?;
-        let stepped = self.step(&opened)?;
-        let (site, entered) = opened.into_parts();
+        let (site, keyword) = self.site(form, enclosing, origin)?;
+        if let Some(expanding) = site.head.expanding() {
+            let (site, entered, expanded) = self.expand(expanding, site, keyword)?;
+            self.tasks.extend(entered.map(Task::Leave));
+            // What the form expands to is expanded under the form's span, in
+            // its place, and before the form leaves the open path, so an
+            // entered form's keyword stays open until then. A macro use or a
+            // form that splices may expand to definitions where it is one.
+            self.tasks.push(Task::Form {
+                stx: expanded,
+                span: site.span.clone(),
+                definitions: definitions && site.head.splices(),
+                holder: None,
+                origin: site.expansion_origin(),
+            });
+            return Ok(());
+        }
+        let (site, entered, operands) = self.enter_form(site, keyword)?;
         self.tasks.extend(entered.map(Task::Leave));
-        let operands = match stepped {
-            Stepped::Node(operands) => operands.len(),
-            Stepped::Expanded(expanded) => {
-                // What the form expands to is expanded under the form's span,
-                // in its place, and before the form leaves the open path, so
-                // an entered form's keyword stays open until then. A macro
-                // use or a form that splices may expand to definitions where
-                // it is one.
-                self.tasks.push(Task::Form {
-                    stx: expanded,
-                    span: site.span.clone(),
-                    definitions: definitions && site.head.splices(),
-                    holder: None,
-                    origin: site.expansion_origin(),
-                });
-                return Ok(());
-            }
-        };
+        let operands = operands.len();
         let first = site.form.spine(self.heap).nth(1).map(|element| element.stx);
         match (site.head.core(), operands, first) {
             // §4.1.2: "(quote ⟨datum⟩) evaluates to ⟨datum⟩."
@@ -1313,14 +1360,14 @@ impl Expander<'_> {
             }
             // §4.1.4: "(lambda ⟨formals⟩ ⟨body⟩)".
             (Some(Core::Lambda), 2.., _) => {
-                let lambda = self.lambda(&site, false);
+                let lambda = self.lambda(&site, LambdaClauses::default());
                 let clause = site.form.cdr(self.heap).expect("a lambda has formals");
                 self.clause(&site, lambda, &clause)?;
             }
             // §4.2.9: "(case-lambda ⟨clause⟩ ...)", where "Each ⟨clause⟩
             // is of the form (⟨formals⟩ ⟨body⟩)".
             (Some(Core::CaseLambda), ..) => {
-                let lambda = self.lambda(&site, true);
+                let lambda = self.lambda(&site, LambdaClauses::Case(Vec::new()));
                 let start = self.tasks.len();
                 let heap = &*self.heap;
                 self.tasks
@@ -1373,27 +1420,60 @@ impl Expander<'_> {
         Ok(())
     }
 
-    /// Opens the list form `form`, inside a form whose span is `enclosing`:
-    /// the site it is expanded at, from its span and what its head denotes,
-    /// and, unless it is a macro use, which may be an improper list, its
-    /// operands. The form then joins the open path as [`Expander::enter`]
-    /// has it, unless a rewrite built it over a proper rest, and the caller
-    /// takes it off again. The one way a list form is opened.
+    /// Opens the list form `form`, inside a form whose span is `enclosing`,
+    /// as [`Expander::site`] and then [`Expander::enter_use`] or
+    /// [`Expander::enter_form`] open it, and returns its site with its
+    /// entry on the open path, which the caller takes off again.
     fn open(
         &mut self,
         form: Stx,
         enclosing: Option<Span>,
         origin: Option<Rc<Site>>,
-    ) -> Result<Opened, Error> {
-        let span = self.spans.get(&form, enclosing);
+    ) -> Result<(Site, Option<Entered>), Error> {
+        let (site, keyword) = self.site(form, enclosing, origin)?;
+        if let Head::Macro(..) = site.head {
+            let (site, entered) = self.enter_use(site, keyword)?;
+            return Ok((site, Some(entered)));
+        }
+        let (site, entered, _) = self.enter_form(site, keyword)?;
+        Ok((site, entered))
+    }
+
+    /// The site the list form `form` is expanded at, inside a form whose
+    /// span is `enclosing`: its span and what its head denotes, with the
+    /// keyword that heads it when one does.
+    fn site(
+        &mut self,
+        form: Stx,
+        enclosing: Option<Span>,
+        origin: Option<Rc<Site>>,
+    ) -> Result<(Site, Option<Identifier>), Error> {
         let head = form.car(self.heap).expect("a list form has a head");
-        let denoted = head.identifier().map(|head| (head, self.denote_here(head)));
-        let keyword = match denoted {
-            Some((head, denotation)) => self
-                .head(head, denotation)?
-                .map(|kind| (head.clone(), kind)),
-            None => None,
+        let keyword = self.keyword(&head)?;
+        self.site_headed(form, keyword, enclosing, origin)
+    }
+
+    /// The keyword `head`, the head of a list form, is, with what the form
+    /// it heads is, `None` when it is no keyword.
+    fn keyword(&mut self, head: &Stx) -> Result<Option<(Identifier, Head)>, Error> {
+        let Some(identifier) = head.identifier() else {
+            return Ok(None);
         };
+        let denotation = self.denote_here(identifier);
+        Ok(self
+            .head(identifier, denotation)?
+            .map(|kind| (identifier.clone(), kind)))
+    }
+
+    /// As [`Expander::site`], for a form whose head is `keyword`.
+    fn site_headed(
+        &mut self,
+        form: Stx,
+        keyword: Option<(Identifier, Head)>,
+        enclosing: Option<Span>,
+        origin: Option<Rc<Site>>,
+    ) -> Result<(Site, Option<Identifier>), Error> {
+        let span = self.spans.get(&form, enclosing);
         if let Some((head, _)) = &keyword
             && let Some((defined, definition)) =
                 self.defining.iter().find(|(defined, _)| defined == head)
@@ -1410,35 +1490,65 @@ impl Expander<'_> {
             span,
             origin,
         };
+        Ok((site, keyword))
+    }
+
+    /// Enters the macro use at `site`, which may be an improper list, on the
+    /// open path as [`Expander::enter`] has it.
+    fn enter_use(
+        &mut self,
+        site: Site,
+        keyword: Option<Identifier>,
+    ) -> Result<(Site, Entered), Error> {
+        match self.enter(&site.form, keyword) {
+            Some((_, entered)) => Ok((site, entered)),
+            None => Err(self.malformed(&site)),
+        }
+    }
+
+    /// Enters the form at `site`, any list form but a macro use, on the open
+    /// path as [`Expander::enter`] has it, unless a rewrite built it over a
+    /// proper rest, and gives its operands, which are proper.
+    fn enter_form(
+        &mut self,
+        site: Site,
+        keyword: Option<Identifier>,
+    ) -> Result<(Site, Option<Entered>, ProperRest), Error> {
         // A list a rewrite built from a proper rest is proper and acyclic,
         // and its keyword is never a definition's variable, so it is opened
         // without being entered.
         if let Some(length) = site.form.known_length() {
             let operands = ProperRest::operands(&site.form, self.heap, length);
-            return Ok(Opened::Form {
-                site,
-                entered: None,
-                operands,
-            });
+            return Ok((site, None, operands));
         }
-        match (self.enter(&site.form, keyword), &site.head) {
-            (Some((_, entered)), Head::Macro(transformer, _)) => {
-                let transformer = Rc::clone(transformer);
-                Ok(Opened::MacroUse {
-                    site,
-                    entered,
-                    transformer,
-                })
-            }
-            (Some((Some(length), entered)), _) => {
+        match self.enter(&site.form, keyword) {
+            Some((Some(length), entered)) => {
                 let operands = ProperRest::operands(&site.form, self.heap, length);
-                Ok(Opened::Form {
-                    site,
-                    entered: Some(entered),
-                    operands,
-                })
+                Ok((site, Some(entered), operands))
             }
-            (Some((None, _)) | None, _) => Err(self.malformed(&site)),
+            Some((None, _)) | None => Err(self.malformed(&site)),
+        }
+    }
+
+    /// Opens the form at `site` and expands it one step by `expanding`:
+    /// its site, its entry on the open path, and what it expands to.
+    fn expand(
+        &mut self,
+        expanding: Expanding,
+        site: Site,
+        keyword: Option<Identifier>,
+    ) -> Result<(Site, Option<Entered>, Stx), Error> {
+        match expanding {
+            Expanding::Macro(transformer) => {
+                let (site, entered) = self.enter_use(site, keyword)?;
+                let expanded = transformer.expand(self, &site)?;
+                Ok((site, Some(entered), expanded))
+            }
+            Expanding::Rewrite(rewrite) => {
+                let (site, entered, operands) = self.enter_form(site, keyword)?;
+                let expanded = rewrite(self, &site, operands)?;
+                Ok((site, entered, expanded))
+            }
         }
     }
 
@@ -1485,29 +1595,6 @@ impl Expander<'_> {
             | Denotation::Unbound { .. }
             | Denotation::Local { .. } => None,
         })
-    }
-
-    /// What the macro use or the derived form `opened` expands to in one
-    /// step, or the operands of a form whose node the expander builds
-    /// itself.
-    fn step(&mut self, opened: &Opened) -> Result<Stepped, Error> {
-        match opened {
-            Opened::MacroUse {
-                site, transformer, ..
-            } => Rc::clone(transformer)
-                .expand(self, site)
-                .map(Stepped::Expanded),
-            Opened::Form { site, operands, .. } => {
-                match site
-                    .head
-                    .core()
-                    .and_then(|core| Expansion::of(core).rewrite())
-                {
-                    Some(rewrite) => rewrite(self, site, operands.clone()).map(Stepped::Expanded),
-                    None => Ok(Stepped::Node(operands.clone())),
-                }
-            }
-        }
     }
 
     /// Queues the expansion of the elements of the list form at `site`
@@ -1561,9 +1648,10 @@ impl Expander<'_> {
         ]
     }
 
-    /// Adds a lambda with no clause yet and queues the build of its node,
-    /// for the form at `site`.
-    fn lambda(&mut self, site: &Site, case_lambda: bool) -> LambdaId {
+    /// Adds a lambda whose clauses start as `clauses`, which expanding its
+    /// clauses fills, and queues the build of its node, for the form at
+    /// `site`.
+    fn lambda(&mut self, site: &Site, clauses: LambdaClauses) -> LambdaId {
         let id = LambdaId(index(self.lambdas.len()));
         let parent = self
             .scopes
@@ -1571,7 +1659,7 @@ impl Expander<'_> {
             .map_or(LambdaId::TOP_LEVEL, |scope| scope.lambda);
         self.lambdas.push(Lambda {
             parent: Some(parent),
-            case_lambda,
+            clauses,
             ..Lambda::default()
         });
         self.tasks.push(Task::Build {
@@ -1615,7 +1703,7 @@ impl Expander<'_> {
         shape: FormalsShape,
         names: Vec<Identifier>,
     ) -> Result<(), Error> {
-        self.lambdas[lambda.0 as usize].clauses.push(ClauseAst {
+        self.lambdas[lambda.0 as usize].clauses.add(ClauseAst {
             shape,
             parameters: Vec::new(),
             defined: Vec::new(),
@@ -1717,9 +1805,7 @@ impl Expander<'_> {
         if let Some(holder) = operator.holder {
             self.path.insert(holder.into());
         }
-        let (lambda, entered) = self
-            .open(operator.stx, site.span.clone(), site.origin.clone())?
-            .into_parts();
+        let (lambda, entered) = self.open(operator.stx, site.span.clone(), site.origin.clone())?;
         self.tasks.extend(entered.map(Task::Leave));
         debug_assert!(
             matches!(lambda.head, Head::Core(Core::Lambda)),
@@ -1840,8 +1926,13 @@ impl Expander<'_> {
                     continue;
                 }
             };
-            let consumed = scanning.then(|| self.body_role(&form)).flatten();
-            let Some((keyword, role)) = consumed else {
+            let consumed = match form.element.stx.car(self.heap) {
+                Some(head) if scanning => self
+                    .keyword(&head)?
+                    .and_then(|(keyword, head)| Some((body_role(&head)?, keyword, head))),
+                _ => None,
+            };
+            let Some((role, keyword, head)) = consumed else {
                 scanning = false;
                 expressions.push(Task::Form {
                     stx: form.element.stx,
@@ -1856,15 +1947,19 @@ impl Expander<'_> {
             if let Some(holder) = holder {
                 self.path.insert(holder.into());
             }
-            let opened = self.open(form.element.stx, form.span, form.origin)?;
-            let stepped = match role {
-                BodyRole::Splice => Some(self.step(&opened)?),
-                BodyRole::Define
-                | BodyRole::DefineValues
-                | BodyRole::DefineSyntax
-                | BodyRole::Begin => None,
+            let headed = Some((keyword.clone(), head));
+            let (site, opened) =
+                self.site_headed(form.element.stx, headed, form.span, form.origin)?;
+            let (definition, entered, role) = match role {
+                BodyRole::Splice(expanding) => {
+                    let (site, entered, expanded) = self.expand(expanding, site, opened)?;
+                    (site, entered, BodyRole::Splice(expanded))
+                }
+                BodyRole::Definition(kind) => {
+                    let (site, entered, _) = self.enter_form(site, opened)?;
+                    (site, entered, BodyRole::Definition(kind))
+                }
             };
-            let (definition, entered) = opened.into_parts();
             // The form leaves the open path once the scan has read the forms
             // that stand for it, which the arms below put before its close.
             if let Some(entered) = entered {
@@ -1881,10 +1976,7 @@ impl Expander<'_> {
                 // What a macro use, `include`, `include-ci`, `cond-expand` or
                 // `define-record-type` expands to, which may be definitions,
                 // takes its place in the body.
-                BodyRole::Splice => {
-                    let Some(Stepped::Expanded(expanded)) = stepped else {
-                        unreachable!("a form that splices expands");
-                    };
+                BodyRole::Splice(expanded) => {
                     pending.push_front(Pending::Form(BodyForm {
                         element: Element {
                             stx: expanded,
@@ -1896,7 +1988,7 @@ impl Expander<'_> {
                 }
                 // §5.3.2: "(begin ⟨definition1⟩ ...) is equivalent to the
                 // sequence of definitions that form the body of the begin".
-                BodyRole::Begin => {
+                BodyRole::Definition(Definition::Begin) => {
                     let spliced: Vec<Element> = definition.form.spine(self.heap).skip(1).collect();
                     for element in spliced.into_iter().rev() {
                         pending.push_front(Pending::Form(BodyForm {
@@ -1906,7 +1998,7 @@ impl Expander<'_> {
                         }));
                     }
                 }
-                BodyRole::Define => {
+                BodyRole::Definition(Definition::Define) => {
                     let (variable, init) = self.define_parts(&definition)?;
                     self.admit(&mut group, &variable, &definition)?;
                     let shape = Shape::DefineLocal(self.define_local(&variable));
@@ -1916,7 +2008,7 @@ impl Expander<'_> {
                 // §5.3.3: define-values "creates multiple definitions from a
                 // single expression", so its variables are bound as one
                 // definition with one init.
-                BodyRole::DefineValues => {
+                BodyRole::Definition(Definition::DefineValues) => {
                     let parts = self.define_values_parts(&definition)?;
                     let mut defined = Vec::with_capacity(parts.variables.len());
                     for variable in &parts.variables {
@@ -1934,7 +2026,7 @@ impl Expander<'_> {
                 // §5.4: syntax definitions "can appear at the outermost
                 // level or nested within a body". A keyword applies to the
                 // forms after its definition.
-                BodyRole::DefineSyntax => {
+                BodyRole::Definition(Definition::DefineSyntax) => {
                     let (keyword, spec) = self.define_syntax_parts(&definition)?;
                     self.admit(&mut group, &keyword, &definition)?;
                     let transformer = Rc::new(self.transformer(&definition, spec)?);
@@ -1973,40 +2065,6 @@ impl Expander<'_> {
             return Err(self.duplicate_variable(identifier, site));
         }
         Ok(())
-    }
-
-    /// The keyword heading `form` and what the body scan does with it, when
-    /// it is a form the scan consumes: a definition, a `begin`, a macro use,
-    /// or a derived form that splices.
-    fn body_role(&self, form: &BodyForm) -> Option<(Identifier, BodyRole)> {
-        let head = form.element.stx.car(self.heap)?;
-        let keyword = head.identifier()?;
-        let role = match self.denote_here(keyword) {
-            Denotation::Top {
-                binding: environment::Binding::Core(core),
-                ..
-            } => match core {
-                Core::Define => Some(BodyRole::Define),
-                Core::DefineValues => Some(BodyRole::DefineValues),
-                Core::DefineSyntax => Some(BodyRole::DefineSyntax),
-                Core::Begin => Some(BodyRole::Begin),
-                core => {
-                    matches!(Expansion::of(core), Expansion::Splice(_)).then_some(BodyRole::Splice)
-                }
-            },
-            Denotation::Top {
-                binding: environment::Binding::Macro(_),
-                ..
-            }
-            | Denotation::Keyword { .. } => Some(BodyRole::Splice),
-            Denotation::Top {
-                binding: environment::Binding::Variable(_) | environment::Binding::Auxiliary(_),
-                ..
-            }
-            | Denotation::Local { .. }
-            | Denotation::Unbound { .. } => None,
-        };
-        role.map(|role| (keyword.clone(), role))
     }
 
     /// Binds `variable`, which a body defines, as a new variable of the
@@ -2145,18 +2203,7 @@ impl Expander<'_> {
                 return local;
             }
             match link.identifier {
-                &Identifier::Symbol(name) => {
-                    if environment == self.environment
-                        && let Some(&slot) = self.rebound.get(&name)
-                    {
-                        return Denotation::Top {
-                            binding: environment::Binding::Variable(slot),
-                            assignable: true,
-                            environment,
-                        };
-                    }
-                    return self.top_level(name, environment);
-                }
+                &Identifier::Symbol(name) => return self.top_level(name, environment),
                 Identifier::Alias(alias) => {
                     let hidden = self.hidden_in(environment, link.identifier);
                     if let Some(Bound {
@@ -2644,9 +2691,6 @@ impl Expander<'_> {
     fn define_syntax(&mut self, site: &Site, keyword: Identifier, spec: Stx) -> Result<(), Error> {
         self.rebinds_keyword(&keyword, site)?;
         let transformer = Rc::new(self.transformer(site, spec)?);
-        if let Identifier::Symbol(name) = keyword {
-            self.rebound.remove(&name);
-        }
         let name = keyword.plain();
         let bindings = self.heap.environment(self.environment);
         let defined = match keyword {
@@ -2678,7 +2722,7 @@ impl Expander<'_> {
         if !matches!(spec, Stx::Datum(Value::Pair(_)) | Stx::List(_)) {
             return Err(self.malformed(site));
         }
-        let (spec, entered) = self.open(spec, site.span.clone(), None)?.into_parts();
+        let (spec, entered) = self.open(spec, site.span.clone(), None)?;
         if !matches!(spec.head, Head::Core(Core::SyntaxRules)) {
             return Err(self.malformed(site));
         }
@@ -2806,7 +2850,7 @@ impl Expander<'_> {
     fn defined_global(&mut self, defined: &[(GlobalSlot, Identifier)]) {
         for (slot, variable) in defined {
             if let &Identifier::Symbol(name) = variable {
-                self.rebound.insert(name, *slot);
+                self.effects.rebind(name, *slot);
             }
         }
         debug_assert!(
@@ -2973,14 +3017,15 @@ impl Expander<'_> {
 impl Expander<'_> {
     /// What the derived form or macro use `form` rewrites to in one step.
     fn expand_once(&mut self, form: Stx) -> Result<Stx, Error> {
-        let opened = self.open(form, None, None)?;
-        let stepped = self.step(&opened)?;
-        if let (_, Some(entered)) = opened.into_parts() {
+        let (site, keyword) = self.site(form, None, None)?;
+        let expanding = site
+            .head
+            .expanding()
+            .expect("the form is a derived form or a macro use");
+        let (_, entered, expanded) = self.expand(expanding, site, keyword)?;
+        if let Some(entered) = entered {
             self.leave(&entered);
         }
-        let Stepped::Expanded(expanded) = stepped else {
-            panic!("the form is a derived form or a macro use");
-        };
         Ok(expanded)
     }
 }

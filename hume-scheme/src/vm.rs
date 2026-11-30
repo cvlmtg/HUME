@@ -441,9 +441,7 @@ impl Vm {
         if self.environment.winds.is_none() {
             return Err(self.failed(heap, object, self.stacks.frame_count()));
         }
-        let Ok(start) = self.admit_driver(Place::Above, ControlCall::Failing) else {
-            unreachable!("the ceiling refuses no failing frame");
-        };
+        let start = self.admit_failing();
         self.failing_frame(object, start);
         Ok(())
     }

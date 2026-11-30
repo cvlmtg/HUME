@@ -736,13 +736,8 @@ impl<'e, 'a> Spec<'e, 'a> {
     /// neither a pattern variable nor a literal identifier."
     fn rule(&self, rule: &Stx) -> Result<Rule, Fault> {
         let heap = &*self.expander.heap;
-        if rule.length_if_proper(heap) != Some(2) {
-            return Err(Fault::Malformed);
-        }
-        let mut parts = rule.spine(heap).map(|element| element.stx);
-        let (Some(pattern), Some(template)) = (parts.next(), parts.next()) else {
-            unreachable!("a rule has two elements");
-        };
+        let (pattern, template) = rule.two_elements(heap).ok_or(Fault::Malformed)?;
+        let (pattern, template) = (pattern.stx, template.stx);
         let keyword = pattern.car(heap);
         if keyword.as_ref().and_then(Stx::identifier).is_none() {
             return Err(Fault::Malformed);
@@ -791,7 +786,8 @@ impl<'e, 'a> Spec<'e, 'a> {
             },
         }
         let heap = &*self.expander.heap;
-        // The pairs and vectors of the sequences being compiled.
+        // The lists and vectors of the sequences being compiled that the
+        // walk has open.
         let mut open = OpenObjects::default();
         let mut steps = vec![Step::Visit {
             stx: pattern,

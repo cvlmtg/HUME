@@ -128,9 +128,6 @@ pub(super) enum ControlCall {
     Escape,
     /// `dynamic-wind`.
     Wind,
-    /// The end of a run for a raise no handler took, while a wind is
-    /// linked, which [`Vm::failing_frame`] alone starts.
-    Failing,
     /// `exit` or `emergency-exit`.
     Exit(Exit),
     /// `make-parameter` with a converter.
@@ -149,7 +146,7 @@ impl ControlCall {
     /// [`Vm::admit_driver`].
     pub(super) fn drives(self) -> bool {
         match self {
-            Self::Raise(_) | Self::Escape | Self::Failing | Self::Exit(_) => true,
+            Self::Raise(_) | Self::Escape | Self::Exit(_) => true,
             Self::CallWithValues
             | Self::Handler(_)
             | Self::Continuation
@@ -609,8 +606,8 @@ impl Vm {
     /// the stack, after pushing the values it keeps, as `start` admitted
     /// it. `site` is the call, when the frame takes the place of the frame
     /// that made it. Raises when an argument the builtin calls is no
-    /// procedure, or `error`'s message is no string, before any call. A
-    /// driver that leaves winds joins the drivers as it starts.
+    /// procedure, before any call. A driver that leaves winds joins the
+    /// drivers as it starts.
     pub(super) fn control_frame(
         &mut self,
         heap: &mut Heap,
@@ -671,7 +668,6 @@ impl Vm {
                     leaving: self.join_leaving(self.index_of(&start)),
                 }
             }
-            ControlCall::Failing => unreachable!("a failing frame is made where a run fails"),
         };
         let activation = Activation::Protocol(Protocol::Control(Controlling { control, site }));
         self.start(base, activation, start);

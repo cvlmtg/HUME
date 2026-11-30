@@ -9,8 +9,8 @@
 //! form only through [`Stx::to_datum`].
 
 use std::hash::{Hash, Hasher};
-use std::mem;
 use std::rc::Rc;
+use std::{iter, mem};
 
 use rustc_hash::FxHashSet;
 
@@ -216,12 +216,13 @@ impl Stx {
         })
     }
 
-    /// The list of `items` followed by `rest`, which is proper, so the
-    /// whole list is: the expander opens it without walking it again.
-    pub(super) fn derived(items: Vec<Self>, rest: ProperRest) -> Self {
-        if items.is_empty() {
-            return rest.list;
-        }
+    /// The list of `keyword`, `items` and `rest`, which is proper, so the
+    /// whole list is: the expander opens it without walking it again, and
+    /// its head is a keyword no binding of the program shadows.
+    pub(super) fn derived(keyword: InsertedKeyword, items: Vec<Self>, rest: ProperRest) -> Self {
+        let items: Vec<Self> = iter::once(Self::Identifier(keyword.identifier()))
+            .chain(items)
+            .collect();
         let length = Some(items.len() + rest.length);
         Self::List(ListSuffix {
             list: Rc::new(StxList {
@@ -648,6 +649,24 @@ impl Iterator for Spine<'_> {
                 }
             },
             Cursor::End(_) => None,
+        }
+    }
+}
+
+/// The keyword a rewrite puts at the head of a list it builds with
+/// [`Stx::derived`]: a name as the standard environment binds it, or an
+/// internal form no name binds.
+#[derive(Clone, Copy)]
+pub(super) enum InsertedKeyword {
+    Primitive(Symbol),
+    Internal(Core),
+}
+
+impl InsertedKeyword {
+    fn identifier(self) -> Identifier {
+        match self {
+            Self::Primitive(name) => Identifier::primitive(name),
+            Self::Internal(core) => Identifier::internal(core),
         }
     }
 }

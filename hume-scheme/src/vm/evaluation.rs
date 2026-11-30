@@ -84,7 +84,7 @@ use crate::compiler::{
     select_declarations, top_level_form,
 };
 use crate::error::{Error, Halt, Location};
-use crate::heap::{ClosureHandle, EnvironmentHandle, Heap, Rooted};
+use crate::heap::{ClosureHandle, EnvironmentHandle, Heap, Rooted, StringHandle};
 use crate::library::{Found, ImportSet, Library, LibraryName, Loading, import_declaration};
 use crate::lists::elements;
 use crate::reader::{Reader, SpanTable, Suspended};
@@ -217,8 +217,7 @@ struct Exported {
 /// What is left of one list of a library's items, with the source they
 /// were read from and the spans the reader recorded for them.
 struct Cursor {
-    kind: Items,
-    items: vec::IntoIter<Value>,
+    items: Items,
     spans: Rc<SpanTable>,
     /// The file the items were read from.
     reading: Reading,
@@ -227,14 +226,42 @@ struct Cursor {
     _keeps: Option<Rooted>,
 }
 
-#[derive(Clone, Copy)]
 enum Items {
     /// Library declarations.
-    Declarations,
+    Declarations(vec::IntoIter<Value>),
     /// The forms of a `begin` declaration: the library's body.
-    Body,
+    Body(vec::IntoIter<Value>),
     /// The file names of an include declaration.
-    Files(Included),
+    Files(Included, vec::IntoIter<StringHandle>),
+}
+
+/// The next item of a [`Cursor`].
+enum Item {
+    Declaration(Value),
+    Body(Value),
+    File(Included, StringHandle),
+}
+
+impl Items {
+    fn next(&mut self) -> Option<Item> {
+        match self {
+            Self::Declarations(items) => items.next().map(Item::Declaration),
+            Self::Body(items) => items.next().map(Item::Body),
+            &mut Self::Files(included, ref mut files) => {
+                files.next().map(|file| Item::File(included, file))
+            }
+        }
+    }
+}
+
+impl Item {
+    /// The datum the item is, which the reader's spans locate.
+    fn datum(&self) -> Value {
+        match *self {
+            Self::Declaration(datum) | Self::Body(datum) => datum,
+            Self::File(_, file) => Value::String(file),
+        }
+    }
 }
 
 /// What an include declaration stands for.
@@ -732,8 +759,7 @@ impl Vm {
             cursors: Vec::new(),
         };
         load.cursors.push(Cursor {
-            kind: Items::Declarations,
-            items: declarations,
+            items: Items::Declarations(declarations),
             spans,
             reading: Reading::root(source),
             _keeps: None,
@@ -762,25 +788,18 @@ impl LibraryLoad {
                 self.cursors.pop();
                 continue;
             };
-            let (kind, spans, reading) = (
-                cursor.kind,
-                Rc::clone(&cursor.spans),
-                cursor.reading.clone(),
-            );
+            let (spans, reading) = (Rc::clone(&cursor.spans), cursor.reading.clone());
             let source = Rc::clone(reading.name());
             self.at = Location {
                 source: Rc::clone(&source),
-                span: spans.get(item),
+                span: spans.get(item.datum()),
             };
             let origin = Origin::Text {
                 spans: &spans,
                 source: &source,
             };
-            match kind {
-                Items::Files(included) => {
-                    let Value::String(filename) = item else {
-                        unreachable!("a filename cursor holds strings");
-                    };
+            match item {
+                Item::File(included, filename) => {
                     let (resolved, text) = top.find_include(heap, filename, Some(&reading))?;
                     match included {
                         Included::Body { fold_case } => {
@@ -795,18 +814,17 @@ impl LibraryLoad {
                         }
                     }
                 }
-                Items::Body => {
+                Item::Body(item) => {
                     let form = compile(heap, item, origin, top, self.environment)?;
                     return Ok(Step::Run(form));
                 }
-                Items::Declarations => {
+                Item::Declaration(item) => {
                     if let Some(sets) = import_declaration(heap, item, origin, top)? {
                         return Ok(Step::Import(sets));
                     }
                     let malformed = || Error::malformed_define_library(item);
                     let mut parts = elements(heap, item).map_err(|_| malformed())?.into_iter();
-                    let cursor = |kind, items| Cursor {
-                        kind,
+                    let cursor = |items| Cursor {
                         items,
                         spans: Rc::clone(&spans),
                         reading: reading.clone(),
@@ -826,7 +844,7 @@ impl LibraryLoad {
                             continue;
                         }
                         Some(Value::Symbol(Symbol::BEGIN)) => {
-                            self.cursors.push(cursor(Items::Body, parts));
+                            self.cursors.push(cursor(Items::Body(parts)));
                             continue;
                         }
                         Some(Value::Symbol(Symbol::COND_EXPAND)) => {
@@ -841,7 +859,7 @@ impl LibraryLoad {
                             })?;
                             let declarations = elements(heap, selected).map_err(|_| malformed())?;
                             self.cursors
-                                .push(cursor(Items::Declarations, declarations.into_iter()));
+                                .push(cursor(Items::Declarations(declarations.into_iter())));
                             continue;
                         }
                         Some(Value::Symbol(Symbol::INCLUDE)) => Included::Body { fold_case: false },
@@ -854,9 +872,8 @@ impl LibraryLoad {
                         _ => return Err(malformed()),
                     };
                     let filenames = filenames(parts).ok_or_else(malformed)?;
-                    let filenames: Vec<Value> = filenames.into_iter().map(Value::String).collect();
                     self.cursors
-                        .push(cursor(Items::Files(included), filenames.into_iter()));
+                        .push(cursor(Items::Files(included, filenames.into_iter())));
                 }
             }
         }
@@ -878,8 +895,7 @@ impl LibraryLoad {
         let inside = reading.enter(source);
         for (datum, spans) in data.into_iter().rev() {
             self.cursors.push(Cursor {
-                kind: Items::Declarations,
-                items: vec![datum].into_iter(),
+                items: Items::Declarations(vec![datum].into_iter()),
                 spans: Rc::new(spans),
                 reading: inside.clone(),
                 _keeps: Some(heap.root(datum)),
