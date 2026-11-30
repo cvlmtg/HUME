@@ -1273,8 +1273,9 @@ fn read_bytevector(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error>
 }
 
 /// `read-bytevector! bytevector port [start [end]]`: reads into the range,
-/// and returns the count of bytes read. The port is checked before the
-/// bytevector is, and both before any input is read.
+/// and returns the count of bytes read. The bytevector and its range are
+/// checked first, then the port, then that the bytevector is writable, all
+/// before any input is read.
 fn read_bytevector_into(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
     let (bytevector, range) = range_of::<BytevectorHandle>(heap, arguments[0], &arguments[2..])?;
     operate(heap, arguments[1], binary_input, |_| Ok(()))?;

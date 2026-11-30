@@ -58,9 +58,9 @@
 //! before it may not use it. A `define-values` is one definition of all its
 //! variables, with one init.
 //!
-//! `cond-expand`, `include`, `include-ci` and `define-record-type` rewrite
-//! to a `begin`, which a body splices in as it does a macro use's
-//! expansion. A form read from an included file keeps its own span, under
+//! `cond-expand`, `include` and `include-ci` rewrite to a `begin`, and
+//! `define-record-type` to a `define-values`, which a body splices in as it
+//! does a macro use's expansion. A form read from an included file keeps its own span, under
 //! the name the include resolver gave that file.
 //!
 //! A lambda applied where it stands, to as many operands as its proper
@@ -73,9 +73,10 @@
 //! directly or through a lambda inside it: a binding of lambda `O` that
 //! lambda `L` reaches is a capture of `L` and of every lambda between `L`
 //! and `O`. So the frame that makes a closure holds each of the closure's
-//! captures in a variable or a capture of its own. A binding that is captured
-//! and assigned is boxed, so every closure and the frame share it; both
-//! facts are final only once the whole form is expanded.
+//! captures in a variable or a capture of its own. A captured binding that
+//! a `set!` assigns, or that code can read before its definition runs, is
+//! boxed, so every closure and the frame share it; both facts are final
+//! only once the whole form is expanded.
 //!
 //! R7RS §2.4: "It is an error for a ⟨program⟩ or ⟨library⟩ to include
 //! circular references except in literals." The expander keeps the open
@@ -100,8 +101,9 @@
 //! expands.
 //! A list an expansion built holds no pair and is never circular, though
 //! its tail may be reader pairs, which join the path as any spine's do. One
-//! a rewrite builds under a derived form's keyword is not entered: its tail
-//! is the rest of a spine already found proper and acyclic. A form shared
+//! a rewrite builds with `Stx::derived`, whatever its keyword, is not
+//! entered: its tail is the rest of a spine already found proper and
+//! acyclic. A form shared
 //! without a cycle is expanded once per occurrence.
 
 mod core;

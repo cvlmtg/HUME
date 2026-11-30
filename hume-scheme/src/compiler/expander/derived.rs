@@ -455,7 +455,8 @@ fn promise_of_thunk(
 }
 
 /// `(lambda () (cond (else ⟨expression⟩ ...)))`, the thunk of a `guard`
-/// clause whose expressions are `body`.
+/// clause whose expressions are `body`. A `begin` in the lambda's body
+/// would take definitions, which a clause does not.
 fn guard_result(body: ProperRest) -> Stx {
     let otherwise = Stx::derived(vec![keyword(Symbol::ELSE)], body);
     thunk(ProperRest::of(vec![Stx::proper(vec![

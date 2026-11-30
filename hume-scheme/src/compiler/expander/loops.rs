@@ -9,10 +9,10 @@
 //! every other one is in a tail position of the lambda's own body. A tail
 //! position of a loop's body that its entry reaches from a tail position of
 //! an outer loop's body is one of the outer loop's too, so nested loops
-//! jump to each other. A named `let` is R7RS's
-//! `((letrec ((tag lambda)) tag) init ...)`, a call whose operator is a
-//! scope that defines the tag and ends with it, which enters the loop as a
-//! call of the tag does.
+//! jump to each other. A named `let` rewrites to
+//! `((let () (define tag lambda) tag) init ...)`, a call whose operator is
+//! a scope that defines the tag and ends with it, which enters the loop as
+//! a call of the tag does.
 //!
 //! A loop's code runs in the frame of the lambda its definition is in, so
 //! a reference in it is in that lambda's frame, and in a tail position of
@@ -23,6 +23,12 @@
 //! first. A loop's bindings and the lambdas inside it then belong to the
 //! lambda that runs its entry, its own captures go, and a variable only a
 //! loop captured is captured no more.
+//!
+//! The search then rewrites the form: each entry becomes a `Loop` node that
+//! holds the loop's parameters, body and inits, each call in the body a
+//! `Jump` to it, and the definition, its lambda and its variable leave the
+//! form, whose arenas are renumbered once. Every pass after it meets a
+//! loop's code where it runs.
 
 use std::mem;
 
@@ -402,6 +408,9 @@ impl Deciding {
             Some(holder) => self.at[&holder],
         };
         let definition = found.definitions[&binding];
+        // The expander numbers a node after its subforms and after the
+        // forms before it, so an anchor numbered after the definition runs
+        // after it.
         if anchor.0 <= definition.0 {
             return Decision::NotLoop;
         }

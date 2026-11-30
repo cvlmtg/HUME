@@ -1,5 +1,5 @@
 //! Body definitions that no code can reach before they have run, which need
-//! no check and, unless a `set!` assigns them, no cell.
+//! no check and, unless a closure captures one a `set!` assigns, no cell.
 //!
 //! A body's definitions run in order. An init is inert when it is a lambda,
 //! a constant or a reference to a variable that is no definition of the
@@ -11,7 +11,8 @@
 //! and no continuation re-enters an init. A loop's code is code of the
 //! init or the expression that holds the loop, and runs nowhere else.
 //!
-//! An unchecked variable no `set!` assigns lives in a register. A closure
+//! An unchecked variable lives in a register, unless a closure captures it
+//! and a `set!` assigns it, which boxes it. A closure
 //! made before its definition that holds it is the value of an earlier
 //! definition's lambda, or of its own: that capture starts pending and the
 //! definition fills it, which needs the closure's variable to be one such

@@ -172,9 +172,9 @@ are syntax. Only the version 5 is accepted.
 `load` asks the include resolver for the file, with no including source, and its
 frame reads one datum at a time: it compiles each form after the one before it
 has run, in the environment it was given, the interaction environment by default,
-where an import declaration imports as a REPL form does. A reader that stops
-between two datums keeps no state but its position and its case folding, so the
-frame holds the text and that position and no reader.
+where an import declaration imports as a REPL form does. Between two datums the
+frame keeps the text with the state of the reader that reads it, its position, its
+case folding and its buffers, so one reader's buffers serve every datum.
 
 **Literal constants.** The data of a `quote` and of a self-evaluating literal are
 immutable (§3.4). Compiling a form marks every pair, vector, string and bytevector
@@ -298,9 +298,10 @@ and the next import of that name loads from the source it gave.
   bignums, complex numbers), each with its reason. Twelve forms of section 6.13
   test an output or syntax of chibi-scheme that the report does not require: the
   text of a written symbol with a backslash or one that looks like `+NaN.0`, the
-  exponent markers `s`, `f`, `d` and `l`, and the `e+308` layout of a flonum. A
-  form the file names must still fail, and a text it names as unreadable must still
-  be rejected by the reader, or the run fails.
+  exponent markers `s`, `f`, `d` and `l`, and the `e+308` layout of a flonum. Each
+  skipped form states how it fails, by raising an error with a given message or by
+  giving another value, and must fail that way; a text the file names as unreadable
+  must still be rejected by the reader. Otherwise the run fails.
 - Printer output that is appearance (how `write` renders a float, a character or a
   cycle) is tested with `insta` inline snapshots. Everything else asserts values.
 
