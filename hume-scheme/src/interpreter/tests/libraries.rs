@@ -593,13 +593,17 @@ fn a_program_has_its_shape() {
             &[],
         );
     }
-    // A program's forms after its first other one are commands, so an
-    // import there is a call of whatever `import` is.
     assert_program_raises(
         &mut interpreter,
         "(import (scheme base)) (define x 1) (import (scheme cxr))",
-        "unbound variable",
-        &["import"],
+        "import declaration after the start of a program",
+        &["(import (scheme cxr))"],
+    );
+    assert_program_raises(
+        &mut interpreter,
+        "(import (scheme base)) 1 (import)",
+        "malformed import",
+        &["(import)"],
     );
     assert_programs(
         &mut interpreter,

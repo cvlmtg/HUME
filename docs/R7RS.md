@@ -110,7 +110,9 @@ name a local binding shadows.
 **Top level.** `Interpreter::eval` evaluates as a REPL does (§5.7). Its
 environment starts with the core syntax and the builtin procedures imported from
 the standard environment, so it is no program (§5.1). It takes import
-declarations anywhere among its forms. An import binds each name its import sets
+declarations anywhere among its forms. `import` is no reserved identifier, so a form
+headed by it is a declaration only while the environment binds no `import`, and a
+call of what the environment binds otherwise. An import binds each name its import sets
 yield to the library's binding, in place of what the name was bound to, and code
 compiled before keeps the binding it was compiled against. A `set!` of an imported
 binding is the error `immutable binding`; a definition of an imported name binds it
@@ -144,10 +146,12 @@ binds a new location everywhere.
 `Interpreter::run_program` evaluates a program (§5.1) in a new environment that
 binds nothing, so a core form is recognized only where an import binds its name to
 it. Its form loop is `eval`'s, with one rule more: one or more import declarations
-come first, and none after another form. An open environment, which a program's
-forms are compiled in, keeps every imported binding. Importing a name twice with
-different bindings is `identifier imported twice`, and a `set!`, a definition or a
-`define-syntax` of an imported name is `immutable binding`. The environment is a
+come first. A first form that is none is `program has no import declaration`, and a
+declaration after another form is `import declaration after the start of a
+program`. An open environment, which a program's forms are compiled in, keeps every
+imported binding. Importing a name twice with different bindings is `identifier
+imported twice`, and a `set!`, a definition or a `define-syntax` of an imported name
+is `immutable binding`. The environment is a
 heap object rooted for the run, and its variables are freed with it unless a
 closure the program returned still names them.
 
@@ -268,7 +272,9 @@ name. A library's declarations are `export`, with `rename` specs, `import`,
 frames of the running VM; one whose loading fails is not registered and loads
 afresh at the next import. A library that imports itself, directly or through
 another, is `library imports itself`, and exporting two different bindings under
-one name is `identifier exported twice`. A standard library is an export list over the standard
+one name is `identifier exported twice`. A library's declarations may come in any
+order, so an `import` of a name a definition or a reference of its body bound first
+is `identifier used before its import`. A standard library is an export list over the standard
 environment, so a standard identifier has the one binding in every library that
 exports it. A name that starts with `scheme` and is none of those this crate
 provides is an unknown library, and the resolver is not asked for it. A `(library

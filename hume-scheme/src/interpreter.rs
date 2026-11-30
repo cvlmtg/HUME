@@ -71,9 +71,10 @@ impl Interpreter {
     /// Evaluates the forms of `source` in the interaction environment, in
     /// order, reading, compiling and running one before reading the next,
     /// and returns the last one's value, or the unspecified value when there
-    /// is none or the last one is an import declaration. A form headed by
-    /// the symbol `import` is an import declaration, `(import ⟨import
-    /// set⟩ ...)`, which binds each name its import sets yield in the
+    /// is none or the last one is an import declaration. While the
+    /// interaction environment binds no `import`, a form headed by the
+    /// symbol `import` is an import declaration, `(import ⟨import set⟩
+    /// ...)`, which binds each name its import sets yield in the
     /// interaction environment for the forms after it, in place of what the
     /// name was bound to. A `set!` of an imported name is an error, and a
     /// definition of one binds the name anew. The first error stops
@@ -105,7 +106,9 @@ impl Interpreter {
     /// evaluated as [`Interpreter::eval`] evaluates its, and the value is
     /// the last form's, or the unspecified value when the program has
     /// imports alone. A program with no import declaration, or with one
-    /// after a command or a definition, is an error. A `set!` or a
+    /// after a command or a definition, is an error; a form headed by
+    /// `import` is a declaration only while the program binds no `import`,
+    /// and a call of what it binds otherwise. A `set!` or a
     /// definition of a name bound to an import is an error too, and so is
     /// importing one name with two different bindings. A program's
     /// definitions are not visible to the interaction environment or to
