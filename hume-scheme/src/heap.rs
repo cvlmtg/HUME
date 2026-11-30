@@ -590,6 +590,26 @@ pub(crate) enum HeapRef {
 }
 
 impl HeapRef {
+    /// The slot of the object.
+    fn slot(self) -> SlotRef {
+        match self {
+            Self::Pair(slot)
+            | Self::Vector(slot)
+            | Self::String(slot)
+            | Self::Bytevector(slot)
+            | Self::Native(slot)
+            | Self::Closure(slot)
+            | Self::Record(slot)
+            | Self::RecordType(slot)
+            | Self::ErrorObject(slot)
+            | Self::Promise(slot)
+            | Self::PromiseState(slot)
+            | Self::Environment(slot)
+            | Self::Port(slot)
+            | Self::Box(slot) => slot,
+        }
+    }
+
     /// The object `value` names, or `None` for an immediate.
     pub(crate) fn of(value: Value) -> Option<Self> {
         match EqvKey::of(value) {
@@ -1294,19 +1314,26 @@ impl Heap {
         self.init_cdr(pair, value);
     }
 
-    /// Panics if `value` is a symbol another heap interned. The public
-    /// writes and [`Heap::root`] check each value they
-    /// take, and so does a call of an embedder's native for what it
+    /// Panics if `value` is a symbol another heap interned or an object of
+    /// another heap. The public writes and [`Heap::root`] check each value
+    /// they take, and so does a call of an embedder's native for what it
     /// returns, so every value the interpreter holds has passed it and the
-    /// crate's own writes skip it. A handle of another heap needs no check
-    /// here: every read through one panics.
+    /// crate's own writes skip it.
     #[inline]
     pub(crate) fn admit(&self, value: Value) {
-        if let Value::Symbol(symbol) = value {
-            assert!(
+        match value {
+            Value::Symbol(symbol) => assert!(
                 symbol.belongs_to(self.owner),
                 "symbol given to a heap whose symbol table did not intern it"
-            );
+            ),
+            value => {
+                if let Some(object) = HeapRef::of(value) {
+                    assert!(
+                        object.slot().owner == self.owner,
+                        "access through a handle from another heap"
+                    );
+                }
+            }
         }
     }
 

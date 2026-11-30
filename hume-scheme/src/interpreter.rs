@@ -160,9 +160,10 @@ impl Interpreter {
     /// names the variable `name` calls the native from then on, unless an
     /// import binds `name`, whose binding that code keeps.
     ///
-    /// A native reaches the heap and nothing that runs code or collects. An `Err` it returns is raised at the call. A call
-    /// panics if the native returns or raises with a symbol another
-    /// interpreter interned, and so does a heap write that stores one.
+    /// A native reaches the heap and nothing that runs code or collects. An
+    /// `Err` it returns is raised at the call. A call panics if the native
+    /// returns or raises with a symbol or an object of another interpreter,
+    /// and so does a heap write that stores one.
     pub fn define_native(&mut self, name: &str, arity: Arity, function: impl NativeFn) {
         let name = self.heap.intern(name);
         let native = self.heap.alloc_native(name, arity, function);

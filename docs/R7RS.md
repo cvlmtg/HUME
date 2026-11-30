@@ -234,9 +234,10 @@ panics at once rather than in the next collection. A heap interns the symbols
 its values name, so a symbol belongs to the interpreter whose heap interned it,
 and a predefined one to every interpreter. A read, a print or a native gets the
 heap alone, so none can pair one interpreter's objects with another's symbols.
-Rooting a symbol of another interpreter panics, and so does storing
-one through a public heap write or returning or raising one from a native, so
-none reaches a comparison where it would read as a different symbol. A value no
+Rooting a symbol or an object of another interpreter panics, and so does storing
+one through a public heap write or returning or raising one from a native, so a
+symbol never reaches a comparison where it would read as a different symbol, and
+an object never reaches a read far from where it entered. A value no
 heap owns, such as a number, is rooted without a root table entry, so rooting one
 to pass to `call` costs no allocation.
 

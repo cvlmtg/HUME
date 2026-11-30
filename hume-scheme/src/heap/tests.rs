@@ -156,6 +156,45 @@ fn a_heap_takes_the_symbols_of_its_own_table_alone() {
 }
 
 #[test]
+fn a_heap_takes_the_objects_of_its_own_alone() {
+    let mut other = Heap::default();
+    let foreign = Value::Pair(other.alloc_pair(Value::Fixnum(1), Value::EmptyList));
+    let writes: [fn(&mut Heap, Value); 6] = [
+        |heap, value| {
+            heap.alloc_pair(value, Value::EmptyList);
+        },
+        |heap, value| {
+            heap.alloc_pair(Value::EmptyList, value);
+        },
+        |heap, value| {
+            let pair = heap.alloc_pair(Value::EmptyList, Value::EmptyList);
+            heap.set_car(writable(heap, pair), value);
+        },
+        |heap, value| {
+            let pair = heap.alloc_pair(Value::EmptyList, Value::EmptyList);
+            heap.set_cdr(writable(heap, pair), value);
+        },
+        |heap, value| {
+            heap.alloc_vector(vec![Value::Fixnum(1), value]);
+        },
+        |heap, value| {
+            let vector = heap.alloc_vector(vec![Value::Fixnum(1)]);
+            heap.vector_set(writable(heap, vector), 0, value);
+        },
+    ];
+    for (at, write) in writes.into_iter().enumerate() {
+        let mut heap = Heap::default();
+        assert_eq!(
+            panic_message(|| write(&mut heap, foreign)),
+            "access through a handle from another heap",
+            "write {at}"
+        );
+        let own = Value::Pair(heap.alloc_pair(Value::Fixnum(1), Value::EmptyList));
+        write(&mut heap, own);
+    }
+}
+
+#[test]
 #[should_panic(expected = "from another heap")]
 fn rooting_an_object_of_another_heap_panics() {
     let mut first = Heap::default();

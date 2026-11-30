@@ -304,6 +304,26 @@ fn a_native_that_returns_a_symbol_of_another_interpreter_panics() {
     }
 }
 
+#[test]
+fn a_native_that_returns_an_object_of_another_interpreter_panics() {
+    let mut other = Interpreter::new();
+    let (foreign, _kept) = eval_rooted(&mut other, "(list 1)");
+    let mut interpreter = Interpreter::new();
+    interpreter.define_native("value", Arity::Exactly(0), move |_, _| Ok(foreign));
+    interpreter.define_native("irritant", Arity::Exactly(0), move |_, _| {
+        Err(Error::new("failed", [foreign]))
+    });
+    for source in ["(value)", "(irritant)"] {
+        let message = panic_message(|| {
+            let _ = interpreter.eval(SOURCE_NAME, source);
+        });
+        assert_eq!(
+            message, "access through a handle from another heap",
+            "{source}"
+        );
+    }
+}
+
 /// Defines natives `f` and `g`, which return 1 and 2, and `log`, which
 /// records its argument and returns it. Returns what `log` recorded.
 fn order_natives(interpreter: &mut Interpreter) -> Rc<RefCell<Vec<Value>>> {
