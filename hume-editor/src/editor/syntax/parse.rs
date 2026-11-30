@@ -10,23 +10,6 @@ use super::GrammarLoads;
 use crate::editor::{Editor, EditorState};
 
 impl EditorState {
-    /// Install the worker's results as they arrive, every buffer's, until
-    /// `bid` has no request for `generation` in flight, or no result can come.
-    fn await_parse(&mut self, scopes: &mut ScopeRegistry, bid: BufferId, generation: u64) {
-        while self
-            .buffers
-            .get(bid)
-            .syntax
-            .as_ref()
-            .is_some_and(|syn| syn.is_in_flight_at(generation))
-        {
-            let Some(done) = self.parse_worker.wait_done() else {
-                return;
-            };
-            self.install_parse_done(scopes, done);
-        }
-    }
-
     /// Whether `bid` is small enough to carry a syntax tree, per
     /// `syntax-highlight-max-bytes`.
     ///
@@ -37,6 +20,16 @@ impl EditorState {
     /// reach only some of them.
     pub(in crate::editor::syntax::parse) fn syntax_size_ok(&self, bid: BufferId) -> bool {
         self.buffers.get(bid).text().len_bytes() <= self.settings.syntax_highlight_max_bytes
+    }
+
+    fn surface_parse_worker_disconnect(&mut self) {
+        if !self.parse_worker_disconnect_logged {
+            self.message_log.push(
+                Severity::Error,
+                "parse worker disconnected: syntax highlighting suspended".to_owned(),
+            );
+            self.parse_worker_disconnect_logged = true;
+        }
     }
 
     /// Install a `ParseDone` result into `bid`'s `Syntax`, if it still has one.
@@ -143,7 +136,7 @@ impl Editor {
             self.state.install_parse_done(&mut self.view.registry, done);
         }
         if self.state.parse_worker.is_disconnected() {
-            self.surface_parse_worker_disconnect();
+            self.state.surface_parse_worker_disconnect();
         }
         self.load_grammar_languages();
         // Before the key `Editor::run` dispatches next, so a grammar these
@@ -343,7 +336,7 @@ pub(in crate::editor) enum SyntaxUse<'a> {
 /// - for [`SyntaxUse::Captures`]`(id)`, the root is not `id` and has no
 ///   injections query, so no layer of `id` exists or can appear.
 ///
-/// The last six do not apply while injections await resolving again with
+/// None of these applies while injections await resolving again with
 /// a grammar loaded since: the layer that grammar injects can have the
 /// query.
 pub(in crate::editor) fn ensure_syntax_current(
@@ -384,12 +377,10 @@ pub(in crate::editor) fn ensure_syntax_current(
             SyntaxUse::InjectedLanguages => syn.bundle().injections.is_some(),
             SyntaxUse::LineComments(sites) => {
                 syn.bundle().injections.is_some()
-                    && sites.iter().any(|&site| {
-                        state
-                            .config
-                            .languages
-                            .all_comment_tokens()
-                            .any(|tokens| starts_line_comment(buf.text(), site, tokens))
+                    && state.config.languages.all_comment_tokens().any(|tokens| {
+                        sites
+                            .iter()
+                            .any(|&site| starts_line_comment(buf.text(), site, tokens))
                     })
             }
             SyntaxUse::Captures(id) => {
@@ -400,17 +391,21 @@ pub(in crate::editor) fn ensure_syntax_current(
     if !can_change {
         return;
     }
-    if syn.is_in_flight_at(generation) {
-        state.await_parse(scopes, bid, generation);
-        if state
-            .buffers
-            .get(bid)
-            .syntax
-            .as_ref()
-            .is_none_or(|syn| syn.is_current(generation))
-        {
+    // Results arrive in any buffer's order, and each one is installed.
+    loop {
+        let Some(syn) = state.buffers.get(bid).syntax.as_ref() else {
+            return;
+        };
+        if syn.is_current(generation) {
             return;
         }
+        if !syn.is_in_flight_at(generation) {
+            break;
+        }
+        let Some(done) = state.parse_worker.wait_done() else {
+            break;
+        };
+        state.install_parse_done(scopes, done);
     }
 
     let loads = GrammarLoads::new(&mut state.config.languages, scopes);
@@ -426,16 +421,6 @@ pub(in crate::editor) fn ensure_syntax_current(
 }
 
 impl Editor {
-    fn surface_parse_worker_disconnect(&mut self) {
-        if !self.parse_worker_disconnect_logged {
-            self.state.message_log.push(
-                Severity::Error,
-                "parse worker disconnected: syntax highlighting suspended".to_owned(),
-            );
-            self.parse_worker_disconnect_logged = true;
-        }
-    }
-
     /// Called when one or more grammars are registered or attached. Re-runs
     /// `setup_buffer_syntax` on every open buffer whose language is in
     /// `ids`, as its own grammar changed. Every other open buffer whose root

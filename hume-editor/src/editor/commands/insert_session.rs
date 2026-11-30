@@ -20,16 +20,8 @@ use hume_ops::edit::{ArmedIndent, clear_owned_trailing_blanks};
 
 use super::{FocusedPane, doc, ensure_writable, pane_view};
 
-/// `true` if any current selection is a collapsed cursor sitting on a line
-/// this session wrote whole and that ends in blanks: the condition under
-/// which [`clear_owned_trailing_blanks`] would actually change the buffer.
-/// Checked before calling it so the common case (exiting Insert mode on a
-/// line the user typed on, or one this session didn't write) skips the
-/// edit entirely instead of running an identity one (see
-/// [`hume_ops::edit::owned_trailing_blanks_at`]'s doc comment). Takes
-/// `allowed` from the caller rather than re-deriving it via
-/// `autoindent_owned` itself, so [`tear_down_insert`] computes that `Vec`
-/// once and reuses it for both the gate check and the edit closure.
+/// Whether [`clear_owned_trailing_blanks`] would change the buffer: some
+/// selection is a cursor on a line `allowed` owns whole that ends in blanks.
 fn has_owned_trailing_blanks(sels: EditView<'_>, allowed: &[ExclusiveRange<CharOffset>]) -> bool {
     sels.iter().enumerate().any(|(i, sel)| {
         sel.is_cursor()
@@ -343,8 +335,8 @@ pub(in crate::editor) fn tear_down_insert(state: &mut EditorState, mut session: 
     // Vim autoindent parity: trim the blanks that end a line this session
     // wrote whole (a blank auto-indented line, a continued comment left as
     // it was) before committing, so leaving Insert mode on one vacates them
-    // the way a second Enter does. Joins the still-open session group, not a separate
-    // undo step. `allowed` re-derives ownership from the buffer (via
+    // the way a second Enter does. Joins the still-open session group, not a
+    // separate undo step. `allowed` re-derives ownership from the buffer (via
     // `autoindent_owned`) rather than trusting a flag, and
     // `has_owned_trailing_blanks` also skips the edit in the common case
     // (cursor not on a line this session owns) rather than running an

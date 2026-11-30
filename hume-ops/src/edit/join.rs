@@ -51,9 +51,9 @@ pub fn plan_join_lines<'t>(
     let text = view.text();
     let joins = joined_runs(&view)
         .map(|run| {
-            if run.is_empty() {
+            let Some(run) = run else {
                 return Vec::new();
-            }
+            };
             let mut token = comment_token(text, run.start, &mut comment_tokens);
             run.iter()
                 .map(|line| {
@@ -89,10 +89,10 @@ pub fn plan_join_lines<'t>(
 }
 
 /// For each selection of `view`, the lines it joins to the line after
-/// each: empty for a selection that joins nothing.
+/// each: `None` for a selection that joins nothing.
 fn joined_runs<'v>(
     view: &'v EditView<'_>,
-) -> impl Iterator<Item = ExclusiveRange<ContentLine>> + 'v {
+) -> impl Iterator<Item = Option<ExclusiveRange<ContentLine>>> + 'v {
     let last_content_line = view.text().last_content_line();
     // The first line not yet joined: selections and the lines each spans
     // ascend, so a line an earlier selection joined is skipped.
@@ -107,11 +107,10 @@ fn joined_runs<'v>(
             lines.end
         };
         let first = lines.start.max(next_unjoined);
-        if first >= end_line {
-            return ExclusiveRange::new(first, first);
-        }
-        next_unjoined = end_line;
-        ExclusiveRange::new(first, end_line)
+        (first < end_line).then(|| {
+            next_unjoined = end_line;
+            ExclusiveRange::new(first, end_line)
+        })
     })
 }
 
@@ -120,9 +119,9 @@ fn joined_runs<'v>(
 pub fn join_comment_sites(view: EditView<'_>) -> Vec<ClusterStart> {
     let text = view.text();
     joined_runs(&view)
-        .filter(|run| !run.is_empty())
+        .flatten()
         .flat_map(|run| InclusiveRange::new(run.start, run.end).iter())
-        .map(|line| line_comment_site(text, line))
+        .map(|line| text.lines().indent_end(line))
         .collect()
 }
 
@@ -191,13 +190,8 @@ fn comment_token<'t>(
     line: ContentLine,
     comment_tokens: &mut impl FnMut(ClusterStart) -> Option<CommentTokens<'t>>,
 ) -> Option<ClusterRange> {
-    let start = line_comment_site(text, line);
+    let start = text.lines().indent_end(line);
     line_comment_token(text, start, comment_tokens(start)?)
-}
-
-/// Where `line`'s comment token starts, if it has one: its indent end.
-fn line_comment_site(text: &BufferText, line: ContentLine) -> ClusterStart {
-    text.lines().indent_end(line)
 }
 
 /// The end of `next`, the next line's token, when the line before starts

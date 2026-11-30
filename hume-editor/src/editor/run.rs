@@ -199,7 +199,6 @@ impl Editor {
             kitty_enabled: false,
             scripting: None,
             config_source: ConfigSource::Default,
-            parse_worker_disconnect_logged: false,
             timers: super::timer_bridge::Timers::new(),
             viewport_debounce: rustc_hash::FxHashMap::default(),
             diagnostic_pull_debounce: rustc_hash::FxHashMap::default(),

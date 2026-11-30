@@ -226,6 +226,8 @@ pub(crate) struct EditorState {
     pub(crate) buffers: BufferStore,
     /// Parse backend: threaded in production, synchronous-inline in tests.
     pub(in crate::editor) parse_worker: Box<dyn ParseBackend>,
+    /// Whether the one-shot "parse worker disconnected" message has been logged.
+    parse_worker_disconnect_logged: bool,
     /// The time every deadline, grace and age in the editor is measured on.
     /// `buffers` holds a clone of it.
     pub(crate) clock: clock::Clock,
@@ -434,6 +436,7 @@ impl EditorState {
             dirs: hume_platform::dirs::Dirs::none(),
             buffers: BufferStore::new(clock.clone()),
             parse_worker,
+            parse_worker_disconnect_logged: false,
             clock,
             buffer_positions: position_stores::BufferPositions::default(),
             lsp: lsp::LspState::new_threaded(Arc::new(|| {})),
@@ -571,8 +574,6 @@ pub(crate) struct Editor {
     /// `--no-config`, or the default `<config_dir>/init.scm`. Set before the
     /// first `init_scripting` and kept so a reload re-runs the same source.
     pub(super) config_source: crate::cli::ConfigSource,
-    /// Whether the one-shot "parse worker disconnected" message has been logged.
-    parse_worker_disconnect_logged: bool,
     /// Every scheduled timer and what firing it does; Steel-visible via the
     /// `after!`/`debounce` builtins.
     timers: timer_bridge::Timers,

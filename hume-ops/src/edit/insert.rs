@@ -93,13 +93,7 @@ impl LineIndent {
     }
 }
 
-/// The indent of the line containing `pos`. Single source of truth for that
-/// computation: every caller that needs a line's indent bounds (the
-/// ownership check below, the indent a line break copies and the line start
-/// a break above goes in at, electric dedent's check that a line still holds
-/// its armed indent, and the sibling test module's `owns_every_line` and
-/// `owns_to_head` stand-ins for `arm_autoindent`) goes through this instead
-/// of re-deriving it.
+/// The indent of the line containing `pos`.
 pub(in crate::edit) fn line_indent_range(text: &BufferText, pos: CharOffset) -> LineIndent {
     let line_idx = text.char_to_line(pos);
     LineIndent {

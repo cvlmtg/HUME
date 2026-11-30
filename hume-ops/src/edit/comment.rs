@@ -349,8 +349,7 @@ fn line_token_deletion(
 }
 
 /// Whether `tokens` make the line whose indent ends at `start` a comment
-/// line: a line token starts there, no block opener at least as long does,
-/// and the line is not a shebang.
+/// line, as `line_comment_token` decides it.
 pub fn starts_line_comment(
     text: &BufferText,
     start: ClusterStart,

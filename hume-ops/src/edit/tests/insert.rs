@@ -961,9 +961,18 @@ fn line_break_above_a_code_line_copies_its_indent() {
     );
 }
 
-/// [`break_in`] with `line` and `block` comment tokens, nothing owned and
-/// no pairs.
+/// [`break_in`] with `tokens`, nothing owned and no pairs.
 fn break_with_tokens(
+    text: BufferText,
+    sels: SelectionSet,
+    place: LineBreak,
+    tokens: CommentTokens<'_>,
+) -> Edited {
+    break_in(text, sels, place, &[], &[], Some(tokens), |_| None)
+}
+
+/// [`break_with_tokens`] with `line` and `block` comment tokens.
+fn break_with_both(
     text: BufferText,
     sels: SelectionSet,
     place: LineBreak,
@@ -972,30 +981,20 @@ fn break_with_tokens(
 ) -> Edited {
     let line = LineCommentTokens::from_strs(line);
     let block = BlockCommentTokens::from_pairs(block);
-    let tokens = CommentTokens::Both(&line, &block);
-    break_in(text, sels, place, &[], &[], Some(tokens), |_| None)
+    break_with_tokens(text, sels, place, CommentTokens::Both(&line, &block))
 }
 
-/// [`break_with_tokens`] in CMake, whose `#[[` block opener starts with its
+/// [`break_with_both`] in CMake, whose `#[[` block opener starts with its
 /// `#` line token.
 fn cmake_break(text: BufferText, sels: SelectionSet, place: LineBreak) -> Edited {
-    break_with_tokens(text, sels, place, &["#"], &[("#[[", "]]")])
+    break_with_both(text, sels, place, &["#"], &[("#[[", "]]")])
 }
 
-/// [`break_in`] at the cursor in a language whose line comment token is `#`,
-/// with nothing owned and no pairs.
+/// [`break_with_tokens`] at the cursor in a language whose line comment
+/// token is `#`.
 fn sh_break(text: BufferText, sels: SelectionSet) -> Edited {
     let line = LineCommentTokens::from_strs(&["#"]);
-    let tokens = CommentTokens::Line(&line);
-    break_in(
-        text,
-        sels,
-        LineBreak::AtCursor,
-        &[],
-        &[],
-        Some(tokens),
-        |_| None,
-    )
+    break_with_tokens(text, sels, LineBreak::AtCursor, CommentTokens::Line(&line))
 }
 
 #[test]
@@ -1020,7 +1019,7 @@ fn line_break_above_a_block_comment_opener_does_not_continue_it() {
 fn line_break_continues_a_line_token_longer_than_a_block_opener_prefix() {
     assert_state!(
         "--- a-[\n]>",
-        |(text, sels)| break_with_tokens(
+        |(text, sels)| break_with_both(
             text,
             sels,
             LineBreak::AtCursor,
@@ -1427,7 +1426,7 @@ fn insert_char_combining_codepoint() {
 
 /// Each selection's `[line start, head)`, as `arm_autoindent` records it.
 fn owns_to_head(text: &BufferText, sels: &SelectionSet) -> Vec<ExclusiveRange<CharOffset>> {
-    hume_editing::selection::EditView::bind(text, sels)
+    EditView::bind(text, sels)
         .iter()
         .map(|sel| {
             let head = sel.head().offset();

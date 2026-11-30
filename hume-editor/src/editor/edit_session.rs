@@ -375,12 +375,13 @@ pub(in crate::editor) struct InsertSession {
     /// The ranges are read on exit (`hume_ops::edit::owned_trailing_blanks_at`)
     /// to decide whether the blanks ending the cursor's current line are
     /// whitespace *this session itself* inserted, rather than pre-existing or
-    /// hand-typed whitespace. The vacate-on-exit trim must never touch the latter. A
-    /// positional record rather than a bool ("is some trim pending") so
-    /// ownership is re-derived from the buffer at exit instead of relying on
-    /// every cursor-motion key handler remembering to invalidate a flag: a
-    /// motion off this line leaves the record pointing at a line the cursor
-    /// has left, which the containment check rejects on its own.
+    /// hand-typed whitespace. The vacate-on-exit trim must never touch the
+    /// latter. A positional record rather than a bool ("is some trim
+    /// pending") so ownership is re-derived from the buffer at exit instead
+    /// of relying on every cursor-motion key handler remembering to
+    /// invalidate a flag: a motion off this line leaves the record pointing
+    /// at a line the cursor has left, which the containment check rejects on
+    /// its own.
     pub(in crate::editor) autoindent: Option<Tracked<AutoIndent>>,
     /// Set by `begin_typed_run` from its `ExitCursor` parameter for `a`/`A`/
     /// `o`/`O` entry (never for `i`/`I`/`c`). Decides where an *empty* typed
