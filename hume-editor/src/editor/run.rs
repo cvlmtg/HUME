@@ -185,17 +185,20 @@ impl Editor {
                 views,
                 tabline_view,
                 wake: Arc::clone(&wake),
-                ..super::EditorState::base(focus, startup_cwd)
+                ..super::EditorState::base(
+                    focus,
+                    startup_cwd,
+                    Box::new(
+                        hume_treesitter::parse_worker::ThreadedParseBackend::with_waker(
+                            std::sync::Arc::clone(&wake),
+                        ),
+                    ),
+                )
             },
             view: engine_view,
             kitty_enabled: false,
             scripting: None,
             config_source: ConfigSource::Default,
-            parse_worker: Box::new(
-                hume_treesitter::parse_worker::ThreadedParseBackend::with_waker(
-                    std::sync::Arc::clone(&wake),
-                ),
-            ),
             parse_worker_disconnect_logged: false,
             timers: super::timer_bridge::Timers::new(),
             viewport_debounce: rustc_hash::FxHashMap::default(),
@@ -538,9 +541,9 @@ impl Editor {
             // A parse that finished while `poll` was blocked has its result
             // waiting in the worker's channel, and the wake that would have
             // carried the loop back to `settle()` was consumed by this input
-            // event. Install it here so a structural command in this
-            // dispatch reads a current tree instead of rebuilding one
-            // `ensure_syntax_current` would parse inline.
+            // event. Install it here so every reader in this dispatch finds
+            // a current tree, not only a command that waits for it through
+            // `ensure_syntax_current`.
             self.install_parse_results();
             self.detect_syntax_changed();
             match event {

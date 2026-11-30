@@ -575,6 +575,11 @@ impl Syntax {
         self.committed.as_ref().map(|committed| committed.stamp)
     }
 
+    /// Whether a request posted for `generation` has not been answered yet.
+    pub fn is_in_flight_at(&self, generation: u64) -> bool {
+        self.in_flight == Some(generation)
+    }
+
     pub fn parsed_gen(&self) -> Option<u64> {
         self.parsed_gen
     }

@@ -34,6 +34,7 @@ fn editor_state_fields_are_classified() {
             // language + overrides; content, undo history, and
             // everything else survive
             buffers: _,
+            parse_worker: _,     // preserved
             clock: _,            // preserved
             buffer_positions: _, // preserved
             // config: LspState::reset_config clears registrations and
@@ -146,7 +147,6 @@ fn editor_fields_are_classified() {
             // preserved: :reload-config must re-evaluate the source
             // the session booted from, not the default init.scm
             config_source: _,
-            parse_worker: _,                   // preserved
             parse_worker_disconnect_logged: _, // preserved
             // config: reset_config_state cancels only the Steel-thunk
             // timers; native debounce and before-save timers survive

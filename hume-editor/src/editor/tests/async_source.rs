@@ -13,17 +13,18 @@ use crate::editor::timer_bridge::TimerPayload;
 use hume_treesitter::parse_worker::{ParseBackend, ParseDone, ParseRequest};
 
 /// A `ParseBackend` double that never completes a request, without spinning
-/// a real thread. The parse worker does not contribute an `AsyncSource` (see
-/// `in_flight_parse_no_longer_forces_a_wake` below); `ParseBackend` has no
-/// in-flight query at all (that state lives on `Syntax` now), so this double
-/// exists purely to prove `wake_timeout` stays unaffected by a backend that
-/// never drains anything, arrival being wake-driven instead.
-struct AlwaysPendingBackend;
+/// a real thread: `wake_timeout` stays unaffected by a backend that never
+/// drains anything (see `in_flight_parse_no_longer_forces_a_wake` below),
+/// and a command waiting on a result that never comes parses inline.
+pub(super) struct AlwaysPendingBackend;
 
 impl ParseBackend for AlwaysPendingBackend {
     fn post(&mut self, _req: ParseRequest) {}
     fn drain_done(&mut self) -> Vec<ParseDone> {
         Vec::new()
+    }
+    fn wait_done(&mut self) -> Option<ParseDone> {
+        None
     }
     fn is_disconnected(&self) -> bool {
         false
@@ -46,7 +47,7 @@ fn in_flight_parse_no_longer_forces_a_wake() {
     // waker, not a deadline), so this must stay `None` even against a
     // backend that never drains anything.
     let mut ed = editor_from("-[w]>ord\n");
-    ed.parse_worker = Box::new(AlwaysPendingBackend);
+    ed.state.parse_worker = Box::new(AlwaysPendingBackend);
     assert_eq!(ed.wake_timeout(), None);
 }
 

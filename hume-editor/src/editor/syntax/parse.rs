@@ -10,6 +10,23 @@ use super::GrammarLoads;
 use crate::editor::{Editor, EditorState};
 
 impl EditorState {
+    /// Install the worker's results as they arrive, every buffer's, until
+    /// `bid` has no request for `generation` in flight, or no result can come.
+    fn await_parse(&mut self, scopes: &mut ScopeRegistry, bid: BufferId, generation: u64) {
+        while self
+            .buffers
+            .get(bid)
+            .syntax
+            .as_ref()
+            .is_some_and(|syn| syn.is_in_flight_at(generation))
+        {
+            let Some(done) = self.parse_worker.wait_done() else {
+                return;
+            };
+            self.install_parse_done(scopes, done);
+        }
+    }
+
     /// Whether `bid` is small enough to carry a syntax tree, per
     /// `syntax-highlight-max-bytes`.
     ///
@@ -20,6 +37,34 @@ impl EditorState {
     /// reach only some of them.
     pub(in crate::editor::syntax::parse) fn syntax_size_ok(&self, bid: BufferId) -> bool {
         self.buffers.get(bid).text().len_bytes() <= self.settings.syntax_highlight_max_bytes
+    }
+
+    /// Install a `ParseDone` result into `bid`'s `Syntax`, if it still has one.
+    ///
+    /// Discards silently (via `Syntax::install`'s own guards) when the grammar
+    /// was swapped or the text moved on since the request was submitted.
+    /// Discards here, before reaching `Syntax::install`, when the buffer was
+    /// closed while the request was in flight (also covers slot reuse:
+    /// `BufferId` is a generational slotmap key, so a closed-then-reopened
+    /// slot has a bumped version and the stale bid fails `try_get_mut`) or
+    /// when syntax was detached (language cleared) while in flight.
+    ///
+    /// Loads the grammars of the injections the parse could not resolve, and
+    /// has the buffer resolve them again when any loads: the worker has no
+    /// access to the registry it would load them into.
+    fn install_parse_done(&mut self, scopes: &mut ScopeRegistry, done: ParseDone) {
+        let Some(buf) = self.buffers.try_get_mut(done.bid) else {
+            return;
+        };
+        let generation = buf.text().generation();
+        let Some(syn) = buf.syntax.as_mut() else {
+            return;
+        };
+        syn.install(
+            done,
+            generation,
+            GrammarLoads::new(&mut self.config.languages, scopes),
+        );
     }
 }
 
@@ -68,49 +113,22 @@ impl Editor {
         let (syn, req) = Syntax::attach(bundle, bid, text, &langs);
         self.state.buffers.get_mut(bid).syntax = Some(syn);
         if let Some(req) = req {
-            self.parse_worker.post(req);
+            self.state.parse_worker.post(req);
         }
-    }
-
-    /// Install a `ParseDone` result into `bid`'s `Syntax`, if it still has one.
-    ///
-    /// Discards silently (via `Syntax::install`'s own guards) when the grammar
-    /// was swapped or the text moved on since the request was submitted.
-    /// Discards here, before reaching `Syntax::install`, when the buffer was
-    /// closed while the request was in flight (also covers slot reuse:
-    /// `BufferId` is a generational slotmap key, so a closed-then-reopened
-    /// slot has a bumped version and the stale bid fails `try_get_mut`) or
-    /// when syntax was detached (language cleared) while in flight.
-    ///
-    /// Loads the grammars of the injections the parse could not resolve, and
-    /// has the buffer resolve them again when any loads: the worker has no
-    /// access to the registry it would load them into.
-    fn install_parse_done(&mut self, done: ParseDone) {
-        let Some(buf) = self.state.buffers.try_get_mut(done.bid) else {
-            return;
-        };
-        let generation = buf.text().generation();
-        let Some(syn) = buf.syntax.as_mut() else {
-            return;
-        };
-        syn.install(
-            done,
-            generation,
-            GrammarLoads::new(&mut self.state.config.languages, &mut self.view.registry),
-        );
     }
 
     /// Install every parse result the worker has finished.
     ///
-    /// Two callers, both on `Editor` because `parse_worker` is: the per-frame
+    /// Two callers, both on `Editor` because loading a grammar's bundled
+    /// data needs the Steel engine: the per-frame
     /// [`Self::reparse_stale_buffers`] below, and `Editor::run`'s loop
     /// immediately before it dispatches a terminal event. The second exists
     /// because a key already buffered when a parse completes consumes the
     /// worker's wake: `poll` returns that key rather than the `Ok(false)`
     /// interrupt that would have sent the loop back to `settle()`, so
-    /// without this the dispatch would run `ensure_syntax_current`'s inline
-    /// reparse over a tree the worker already built, paying a full parse of
-    /// every injected layer for it.
+    /// without this the result would sit in the channel through the
+    /// dispatch: a command waiting in `ensure_syntax_current` would take it,
+    /// but any other reader of the layers would find no current tree.
     ///
     /// Drains even when the worker is disconnected: results buffered before
     /// it exited are still valid and should land.
@@ -120,11 +138,11 @@ impl Editor {
     /// racing a completion vs. a completion with no key pending) and neither
     /// makes the other's call here redundant.
     pub(in crate::editor) fn install_parse_results(&mut self) {
-        let dones = self.parse_worker.drain_done();
+        let dones = self.state.parse_worker.drain_done();
         for done in dones {
-            self.install_parse_done(done);
+            self.state.install_parse_done(&mut self.view.registry, done);
         }
-        if self.parse_worker.is_disconnected() {
+        if self.state.parse_worker.is_disconnected() {
             self.surface_parse_worker_disconnect();
         }
         self.load_grammar_languages();
@@ -175,7 +193,7 @@ impl Editor {
         // Suspend further request submission for this session once the
         // worker has exited; the warning itself is one-shot, raised by the
         // drain above.
-        if !self.parse_worker.is_disconnected() {
+        if !self.state.parse_worker.is_disconnected() {
             self.post_stale_requests();
         }
         self.state.report_grammar_loads();
@@ -259,7 +277,7 @@ impl Editor {
                 report_chain_break(&mut self.state, bid, &brk);
             }
             if let Some(req) = outcome.request {
-                self.parse_worker.post(req);
+                self.state.parse_worker.post(req);
             }
         }
     }
@@ -294,12 +312,14 @@ pub(in crate::editor) enum SyntaxUse<'a> {
 ///
 /// The on-demand twin of [`Editor::reparse_stale_buffers`]: it shares that
 /// function's byte cap ([`EditorState::syntax_size_ok`]) and chain-break
-/// report. It takes `&mut EditorState` and parses inline because its caller,
-/// the command dispatch funnel, never holds an `Editor` or its worker.
+/// report.
 ///
-/// The async reparse posted for the previous edit may still be running (most
-/// often during macro replay), so the committed tree can be a generation
-/// behind. `Syntax::ensure_current` closes that window.
+/// The async reparse posted for the current text may still be running (most
+/// often during macro replay, which settles between keys but dispatches the
+/// next one sooner than the worker finishes). It waits for that result rather
+/// than parse the same text again. Otherwise, or when the result leaves the
+/// tree behind (a failed parse, a grammar its install loaded, a worker that
+/// is gone), `Syntax::ensure_current` parses inline.
 ///
 /// A site whose language's grammar is registered but not loaded loads it
 /// here and gets its layer, so the command reading the layers sees it.
@@ -379,6 +399,18 @@ pub(in crate::editor) fn ensure_syntax_current(
         };
     if !can_change {
         return;
+    }
+    if syn.is_in_flight_at(generation) {
+        state.await_parse(scopes, bid, generation);
+        if state
+            .buffers
+            .get(bid)
+            .syntax
+            .as_ref()
+            .is_none_or(|syn| syn.is_current(generation))
+        {
+            return;
+        }
     }
 
     let loads = GrammarLoads::new(&mut state.config.languages, scopes);

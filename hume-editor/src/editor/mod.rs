@@ -224,6 +224,8 @@ pub(crate) struct EditorState {
     pub(crate) library_wait: hume_core::OsWait,
     /// All open buffers. SSOT for buffer content, history, and file metadata.
     pub(crate) buffers: BufferStore,
+    /// Parse backend: threaded in production, synchronous-inline in tests.
+    pub(in crate::editor) parse_worker: Box<dyn ParseBackend>,
     /// The time every deadline, grace and age in the editor is measured on.
     /// `buffers` holds a clone of it.
     pub(crate) clock: clock::Clock,
@@ -419,7 +421,11 @@ impl EditorState {
     /// no-op waker. A field whose production value differs is set here to an
     /// inert form and named explicitly by `Editor::bootstrap`; a new such field
     /// needs the same treatment, which the compiler does not ask for.
-    pub(in crate::editor) fn base(focus: focus::Focus, cwd: AbsolutePath) -> Self {
+    pub(in crate::editor) fn base(
+        focus: focus::Focus,
+        cwd: AbsolutePath,
+        parse_worker: Box<dyn ParseBackend>,
+    ) -> Self {
         let settings = EditorSettings::new(&cwd);
         let history_capacity = settings.prompt_history_levels;
         let library_wait = hume_core::OsWait::default();
@@ -427,6 +433,7 @@ impl EditorState {
         Self {
             dirs: hume_platform::dirs::Dirs::none(),
             buffers: BufferStore::new(clock.clone()),
+            parse_worker,
             clock,
             buffer_positions: position_stores::BufferPositions::default(),
             lsp: lsp::LspState::new_threaded(Arc::new(|| {})),
@@ -564,8 +571,6 @@ pub(crate) struct Editor {
     /// `--no-config`, or the default `<config_dir>/init.scm`. Set before the
     /// first `init_scripting` and kept so a reload re-runs the same source.
     pub(super) config_source: crate::cli::ConfigSource,
-    /// Parse backend: threaded in production, synchronous-inline in tests.
-    parse_worker: Box<dyn ParseBackend>,
     /// Whether the one-shot "parse worker disconnected" message has been logged.
     parse_worker_disconnect_logged: bool,
     /// Every scheduled timer and what firing it does; Steel-visible via the

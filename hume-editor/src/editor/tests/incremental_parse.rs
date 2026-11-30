@@ -8,6 +8,8 @@
 
 use super::*;
 
+use super::async_source::AlwaysPendingBackend;
+use crate::editor::syntax::{SyntaxUse, ensure_syntax_current};
 use hume_treesitter::grammar::LoadedGrammar;
 use test_fixtures::{grammar_parser_path, require_grammars};
 
@@ -447,4 +449,59 @@ fn an_edit_from_a_queued_steel_call_is_carried_into_the_tree_before_the_frame() 
         Some(buf.text().generation()),
         "the committed tree is carried to the text the frame will draw"
     );
+}
+
+/// An edit whose reparse request is posted, so it is in flight when a
+/// command asks for a current tree.
+fn edit_in_flight(ed: &mut Editor, bid: hume_core::BufferId) -> u64 {
+    ed.feed_keys([key('i'), key(' '), key_esc()]);
+    ed.reparse_stale_buffers();
+    let buf = ed.state.buffers.get(bid);
+    assert!(
+        buf.syntax
+            .as_ref()
+            .expect("a json buffer has syntax")
+            .is_in_flight(),
+        "premise: the edit's reparse is in flight"
+    );
+    buf.text().generation()
+}
+
+#[test]
+fn a_command_takes_the_in_flight_parse_instead_of_parsing_again() {
+    require_grammars(&["json"]);
+    let (mut ed, bid) = json_editor("{}\n");
+    let generation = edit_in_flight(&mut ed, bid);
+
+    ensure_syntax_current(
+        &mut ed.state,
+        &mut ed.view.registry,
+        bid,
+        SyntaxUse::Highlights,
+    );
+
+    let syn = ed.state.buffers.get(bid).syntax.as_ref().unwrap();
+    assert!(syn.is_current(generation));
+    assert!(
+        ed.state.parse_worker.drain_done().is_empty(),
+        "the in-flight result was installed, not left for the next frame"
+    );
+}
+
+#[test]
+fn a_command_parses_inline_when_the_in_flight_parse_never_arrives() {
+    require_grammars(&["json"]);
+    let (mut ed, bid) = json_editor("{}\n");
+    ed.state.parse_worker = Box::new(AlwaysPendingBackend);
+    let generation = edit_in_flight(&mut ed, bid);
+
+    ensure_syntax_current(
+        &mut ed.state,
+        &mut ed.view.registry,
+        bid,
+        SyntaxUse::Highlights,
+    );
+
+    let syn = ed.state.buffers.get(bid).syntax.as_ref().unwrap();
+    assert!(syn.is_current(generation));
 }

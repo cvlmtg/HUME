@@ -632,8 +632,7 @@ pub(in crate::editor) enum TypedBody {
     ///
     /// It takes `&mut Editor` rather than an `EditorCmd`'s split borrows: it
     /// never runs while the Steel engine is borrowed, and `:e` and
-    /// `:set buffer language=` need shell-level fields (`scripting`,
-    /// `parse_worker`).
+    /// `:set buffer language=` need the shell-level `scripting` field.
     Native {
         native: NativeTyped,
         /// The jump this command declares, which the `:` dispatcher records

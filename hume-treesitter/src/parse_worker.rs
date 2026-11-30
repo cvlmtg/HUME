@@ -281,6 +281,10 @@ pub trait ParseBackend {
     /// Drain all available parse results.
     fn drain_done(&mut self) -> Vec<ParseDone>;
 
+    /// The next parse result, blocking until it arrives. `None` when none
+    /// can: the worker is gone, or a backend with nothing queued.
+    fn wait_done(&mut self) -> Option<ParseDone>;
+
     fn is_disconnected(&self) -> bool;
 }
 
@@ -351,6 +355,14 @@ impl ParseBackend for ThreadedParseBackend {
         out
     }
 
+    fn wait_done(&mut self) -> Option<ParseDone> {
+        let done = self.rx_done.recv().ok();
+        if done.is_none() {
+            self.disconnected = true;
+        }
+        done
+    }
+
     fn is_disconnected(&self) -> bool {
         self.disconnected
     }
@@ -413,6 +425,10 @@ impl ParseBackend for InlineParseBackend {
 
     fn drain_done(&mut self) -> Vec<ParseDone> {
         self.done.drain(..).collect()
+    }
+
+    fn wait_done(&mut self) -> Option<ParseDone> {
+        self.done.pop_front()
     }
 
     fn is_disconnected(&self) -> bool {

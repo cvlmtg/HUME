@@ -1501,13 +1501,16 @@ impl Editor {
                 views,
                 tabline_view,
                 dirs: process_dirs(),
-                ..EditorState::base(focus, AbsolutePath::rooted(std::env::temp_dir()))
+                ..EditorState::base(
+                    focus,
+                    AbsolutePath::rooted(std::env::temp_dir()),
+                    Box::new(InlineParseBackend::new()),
+                )
             },
             view: engine_view,
             kitty_enabled: false,
             scripting: None,
             config_source: crate::cli::ConfigSource::Default,
-            parse_worker: Box::new(InlineParseBackend::new()),
             parse_worker_disconnect_logged: false,
             timers: super::timer_bridge::Timers::new(),
             viewport_debounce: rustc_hash::FxHashMap::default(),
