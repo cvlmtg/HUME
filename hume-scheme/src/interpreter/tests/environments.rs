@@ -650,7 +650,7 @@ fn load_evaluates_a_file_form_by_form() {
     let error = eval_error(&mut interpreter, "(load \"nope.scm\")");
     assert_eq!(error.message(), "cannot load");
     assert_eq!(
-        irritants_written(&interpreter, &error),
+        irritant_texts(&interpreter, &error),
         ["\"nope.scm\"", "\"no nope.scm\""]
     );
     assert_values(
@@ -679,7 +679,7 @@ fn load_evaluates_a_file_form_by_form() {
     let error = eval_error(&mut bare, "(load \"a.scm\")");
     assert_eq!(error.message(), "cannot load");
     assert_eq!(
-        irritants_written(&bare, &error),
+        irritant_texts(&bare, &error),
         ["\"a.scm\"", "\"no include resolver\""]
     );
 }

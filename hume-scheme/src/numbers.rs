@@ -44,7 +44,7 @@
 use std::cmp::Ordering;
 
 use crate::builtin::Builtin;
-use crate::code::{Arithmetic, NumericOp, Protocol, Relation, TwoValued};
+use crate::code::{Arithmetic, NumericOp, Protocol, Relation, TwoValues};
 use crate::error::Error;
 use crate::flonum;
 use crate::value::Value;
@@ -53,9 +53,7 @@ mod base;
 mod inexact;
 mod text;
 
-pub(crate) use base::{
-    difference, exact_integer_sqrt, floor_divide, product, sum, truncate_divide,
-};
+pub(crate) use base::{difference, product, sum};
 
 /// A number a value can be.
 #[derive(Clone, Copy)]
@@ -319,10 +317,16 @@ pub(crate) const PROCEDURES: &[Builtin] = &[
     Builtin::binary("quotient", base::truncate_quotient),
     Builtin::binary("remainder", base::truncate_remainder),
     Builtin::binary("modulo", base::floor_remainder),
-    Builtin::protocol("floor/", Protocol::TwoValues(TwoValued::FloorDivide)),
+    Builtin::protocol(
+        "floor/",
+        Protocol::TwoValues(TwoValues::Binary(base::floor_divide)),
+    ),
     Builtin::binary("floor-quotient", base::floor_quotient),
     Builtin::binary("floor-remainder", base::floor_remainder),
-    Builtin::protocol("truncate/", Protocol::TwoValues(TwoValued::TruncateDivide)),
+    Builtin::protocol(
+        "truncate/",
+        Protocol::TwoValues(TwoValues::Binary(base::truncate_divide)),
+    ),
     Builtin::binary("truncate-quotient", base::truncate_quotient),
     Builtin::binary("truncate-remainder", base::truncate_remainder),
     Builtin::rest("gcd", base::gcd),
@@ -337,7 +341,7 @@ pub(crate) const PROCEDURES: &[Builtin] = &[
     Builtin::binary("expt", base::expt),
     Builtin::protocol(
         "exact-integer-sqrt",
-        Protocol::TwoValues(TwoValued::ExactIntegerSqrt),
+        Protocol::TwoValues(TwoValues::Unary(base::exact_integer_sqrt)),
     ),
     Builtin::unary_optional("number->string", text::number_to_string),
     Builtin::unary_optional("string->number", text::string_to_number),

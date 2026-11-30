@@ -13,6 +13,7 @@ mod tests;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
+use super::index;
 use crate::code::{CaptureSource, Clauses, Code, DirectCall, Instr, Reg};
 
 /// The registers written on a path, one bit each, up to the highest
@@ -451,8 +452,4 @@ fn reaches_receive(instructions: &[Instr], mut pc: usize, call: Reg) -> Result<u
             }
         }
     }
-}
-
-fn index(count: usize) -> u32 {
-    u32::try_from(count).expect("a code counts its registers in a u32")
 }

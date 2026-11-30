@@ -95,7 +95,7 @@ use std::{fmt, iter, mem};
 use rustc_hash::FxHashSet;
 
 use crate::builtin::{BinaryFn, Ranged2Fn, UnaryFn};
-use crate::code::{Arity, Closed, CodeRef, Direct, InlineOp, Protocol, Signature, Unit};
+use crate::code::{Arity, Closed, CodeRef, Direct, InlineOp, Protocol, Unit};
 use crate::compiler::Environment;
 use crate::error::{Error, ErrorKind};
 use crate::globals::{GlobalSlot, Locations};
@@ -345,41 +345,38 @@ pub trait NativeFn: Fn(&mut Heap, &[Value]) -> Result<Value, Error> + 'static {}
 
 impl<F> NativeFn for F where F: Fn(&mut Heap, &[Value]) -> Result<Value, Error> + 'static {}
 
-/// A native procedure: what a call of it runs, which raises the
-/// wrong-number error on a call of a count it takes none of.
-pub(crate) struct NativeSlot {
-    pub(crate) code: NativeCode,
-}
-
-impl NativeSlot {
-    /// The name the procedure prints with, which an escape procedure and a
-    /// parameter object lack.
-    pub(crate) fn name(&self) -> Option<Symbol> {
-        match &self.code {
-            NativeCode::Function { name, .. } => Some(*name),
-            NativeCode::Carried(carried) => carried.name(),
-        }
-    }
-}
-
-/// What a call of a native procedure runs, with the procedure's name where
-/// it has one.
+/// A native procedure: what a call of it runs, with the procedure's name
+/// where it has one. A call of a count it takes none of raises the
+/// wrong-number error.
 pub(crate) enum NativeCode {
     /// A function every call runs without the VM. A call of the builtin of
-    /// an op, [`Signature::Op`], with the op's operand count compiles to
+    /// an op, [`Direct::Op`], with the op's operand count compiles to
     /// the op.
     Function { name: Symbol, function: Direct },
+    /// A closure every call runs without the VM, which a call reaches
+    /// through the native, never as a compiled direct call.
+    Closed { name: Symbol, closed: Rc<Closed> },
     /// A native whose calls the VM carries out, all of them or those of
     /// some argument counts.
     Carried(Carried),
 }
 
 impl NativeCode {
+    /// The name the procedure prints with, which an escape procedure and a
+    /// parameter object lack.
+    pub(crate) fn name(&self) -> Option<Symbol> {
+        match self {
+            Self::Function { name, .. } | Self::Closed { name, .. } => Some(*name),
+            Self::Carried(carried) => carried.name(),
+        }
+    }
+
     /// What a call of the native with `argc` arguments runs without the VM,
     /// or `None` when the VM carries the call out.
     pub(crate) fn direct(&self, argc: usize) -> Option<Direct> {
         match self {
-            Self::Function { function, .. } => Some(function.clone()),
+            Self::Function { function, .. } => Some(*function),
+            Self::Closed { .. } => None,
             Self::Carried(carried) => carried.direct(argc),
         }
     }
@@ -435,9 +432,7 @@ impl Carried {
             Self::Protocol {
                 protocol: Protocol::Loop(kind),
                 ..
-            } => kind
-                .native(argc)
-                .map(|f| Direct::Builtin(Signature::Binary(f))),
+            } => kind.native(argc).map(Direct::Binary),
             Self::Defaulting(defaulting) if argc != defaulting.function.at() => {
                 Some(defaulting.function.direct())
             }
@@ -496,11 +491,11 @@ impl PortFn {
 
     /// What a call that passes the port runs.
     pub(crate) fn direct(self) -> Direct {
-        Direct::Builtin(match self {
-            Self::Port(f) => Signature::Unary(f),
-            Self::OperandPort(f) => Signature::Binary(f),
-            Self::OperandPortRanged(f) => Signature::Ranged2(f),
-        })
+        match self {
+            Self::Port(f) => Direct::Unary(f),
+            Self::OperandPort(f) => Direct::Binary(f),
+            Self::OperandPortRanged(f) => Direct::Ranged2(f),
+        }
     }
 }
 
@@ -774,9 +769,9 @@ impl Object for Box<[u8]> {
     }
 }
 
-impl Object for NativeSlot {
+impl Object for NativeCode {
     fn payload_bytes(&self) -> usize {
-        match &self.code {
+        match self {
             NativeCode::Carried(Carried::Record {
                 procedure:
                     RecordProcedure {
@@ -786,6 +781,7 @@ impl Object for NativeSlot {
                 ..
             }) => arguments.len() * mem::size_of::<usize>(),
             NativeCode::Function { .. }
+            | NativeCode::Closed { .. }
             | NativeCode::Carried(
                 Carried::Protocol { .. }
                 | Carried::Record { .. }
@@ -1167,7 +1163,7 @@ pub struct Heap {
     vectors: Arena<Box<[Value]>>,
     strings: Arena<Text>,
     bytevectors: Arena<Box<[u8]>>,
-    natives: Arena<NativeSlot>,
+    natives: Arena<NativeCode>,
     closures: Arena<ClosureSlot>,
     records: Arena<RecordSlot>,
     record_types: Arena<Symbol>,
@@ -1686,16 +1682,13 @@ impl Heap {
 
     /// Allocates a native procedure that runs `code`.
     pub(crate) fn alloc_native_slot(&mut self, code: NativeCode) -> NativeHandle {
-        NativeHandle(
-            self.natives
-                .alloc(&mut self.live_bytes, NativeSlot { code }),
-        )
+        NativeHandle(self.natives.alloc(&mut self.live_bytes, code))
     }
 
     /// Allocates a builtin called `name` that runs `closed`.
     pub(crate) fn alloc_closed(&mut self, name: Symbol, closed: Closed) -> NativeHandle {
-        let function = Direct::Closed(Rc::new(closed));
-        self.alloc_native_slot(NativeCode::Function { name, function })
+        let closed = Rc::new(closed);
+        self.alloc_native_slot(NativeCode::Closed { name, closed })
     }
 
     /// Allocates an embedder's native procedure called `name` that accepts
@@ -1706,11 +1699,11 @@ impl Heap {
         arity: Arity,
         function: impl NativeFn,
     ) -> NativeHandle {
-        let function = Direct::Closed(Rc::new(Closed::Registered {
+        let closed = Rc::new(Closed::Registered {
             arity,
             function: Box::new(function),
-        }));
-        self.alloc_native_slot(NativeCode::Function { name, function })
+        });
+        self.alloc_native_slot(NativeCode::Closed { name, closed })
     }
 
     /// Allocates a builtin called `name` that runs `function`, which takes
@@ -1742,7 +1735,7 @@ impl Heap {
     }
 
     #[inline]
-    pub(crate) fn native(&self, native: NativeHandle) -> &NativeSlot {
+    pub(crate) fn native(&self, native: NativeHandle) -> &NativeCode {
         self.natives.get(native.0)
     }
 
@@ -1753,12 +1746,14 @@ impl Heap {
     #[inline]
     pub(crate) fn inline_op(&self, value: Value) -> Option<InlineOp> {
         match value {
-            Value::Native(native) => match &self.native(native).code {
+            Value::Native(native) => match self.native(native) {
                 NativeCode::Function {
-                    function: Direct::Builtin(Signature::Op(op)),
+                    function: Direct::Op(op),
                     ..
                 } => Some(*op),
-                NativeCode::Function { .. } | NativeCode::Carried(_) => None,
+                NativeCode::Function { .. }
+                | NativeCode::Closed { .. }
+                | NativeCode::Carried(_) => None,
             },
             _ => None,
         }
@@ -2138,7 +2133,7 @@ impl Heap {
                 }
                 HeapRef::Native(slot) => {
                     if let Some(native) = self.natives.mark(slot) {
-                        match &native.code {
+                        match native {
                             NativeCode::Carried(Carried::Record { procedure, .. }) => {
                                 self.record_types.mark(procedure.record_type.0);
                             }
@@ -2153,10 +2148,7 @@ impl Heap {
                             ) => {
                                 pending.push((*parameter).into());
                             }
-                            NativeCode::Function {
-                                function: Direct::Closed(closed),
-                                ..
-                            } => match **closed {
+                            NativeCode::Closed { closed, .. } => match **closed {
                                 Closed::Environment(function) => {
                                     pending.push(function.environment().into());
                                 }
@@ -2164,10 +2156,7 @@ impl Heap {
                                 | Closed::Nullary(_)
                                 | Closed::Unary(_) => {}
                             },
-                            NativeCode::Function {
-                                function: Direct::Builtin(_),
-                                ..
-                            }
+                            NativeCode::Function { .. }
                             | NativeCode::Carried(Carried::Protocol { .. } | Carried::Escape(_)) => {
                             }
                         }
@@ -2277,7 +2266,7 @@ impl Heap {
     }
 }
 
-/// Marks each of `slots` in `marks` and queues the value of each one marked
+/// Marks each of `slots` in `locations` and queues the value of each one marked
 /// for the first time.
 fn mark_locations(
     locations: &mut Locations,

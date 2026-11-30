@@ -50,7 +50,7 @@ pub(crate) fn call(
     let NativeCode::Carried(Carried::Record {
         procedure: RecordProcedure { record_type, op },
         ..
-    }) = &heap.native(procedure).code
+    }) = heap.native(procedure)
     else {
         unreachable!("the VM runs only a record procedure's code here");
     };

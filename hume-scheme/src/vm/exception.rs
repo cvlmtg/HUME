@@ -52,10 +52,10 @@
 //! is caught there or starts a failing frame of its own for the winds still
 //! linked. §6.10: after "is called whenever it exits that dynamic extent".
 
-use super::control::{Control, Controlling, Leaving, LeavingState};
+use super::control::{Control, Controlling, Leave, Leaving, LeavingState};
 use super::dynamic::DynamicEnv;
 use super::room::{Place, Start};
-use super::stacks::{Activation, Protocol, View};
+use super::stacks::{Activation, ControlIndex, View};
 use super::{Site, Stop, Vm};
 use crate::code::Raise;
 use crate::error::Error;
@@ -184,11 +184,7 @@ impl Vm {
             }),
             site,
         };
-        self.start(
-            base,
-            Activation::Protocol(Protocol::Control(raising)),
-            start,
-        );
+        self.start(base, Activation::Control(raising), start);
     }
 
     /// Runs one round of the running frame, a handler frame of `handler`
@@ -197,6 +193,7 @@ impl Vm {
     pub(super) fn handler_round(
         &mut self,
         heap: &mut Heap,
+        control: ControlIndex,
         base: usize,
         handler: Handler,
         stage: Handling,
@@ -204,7 +201,7 @@ impl Vm {
     ) -> Result<(), Error> {
         match stage {
             Handling::Call => {
-                self.running_control().control = Control::Handler {
+                self.stacks.controlling(control).control = Control::Handler {
                     handler,
                     stage: Handling::Return,
                     outer,
@@ -228,6 +225,7 @@ impl Vm {
     pub(super) fn raise_round(
         &mut self,
         heap: &mut Heap,
+        control: ControlIndex,
         base: usize,
         raise: Raise,
         stage: RaiseStage,
@@ -253,14 +251,14 @@ impl Vm {
                 };
                 if let Handler::Guard = installed {
                     let leaving = self.join_leaving(self.stacks.frame_count() - 1);
-                    self.running_raise().stage = RaiseStage::Leave(Toward {
+                    self.running_raise(control).stage = RaiseStage::Leave(Toward {
                         guard: installer,
                         leaving,
                     });
-                    return Ok(self.toward_guard(heap, object)?);
+                    return Ok(self.toward_guard(heap, control, object)?);
                 }
                 self.environment.handlers = outer.handlers;
-                self.running_raise().stage = RaiseStage::Handled;
+                self.running_raise(control).stage = RaiseStage::Handled;
                 let handler = self.stacks[self.stacks.frame(installer).base + HANDLER];
                 self.stacks.extend([handler, object]);
                 Ok(self.call(heap, 1, Place::Above)?)
@@ -274,7 +272,7 @@ impl Vm {
             RaiseStage::Handled => Err(Error::handler_returned(object).into()),
             RaiseStage::Leave(_) => {
                 self.stacks.pop();
-                Ok(self.toward_guard(heap, object)?)
+                Ok(self.toward_guard(heap, control, object)?)
             }
             RaiseStage::Select(Toward { guard, .. }) => {
                 let selected = self.stacks.pop();
@@ -294,43 +292,54 @@ impl Vm {
                     reentering.push(index);
                     wind = self.saved_environment(index).winds;
                 }
-                self.running_raise().reentering = reentering;
-                Ok(self.reenter(heap, raised_in)?)
+                self.running_raise(control).reentering = reentering;
+                Ok(self.reenter(heap, control, raised_in)?)
             }
             RaiseStage::Reenter(_) => {
                 self.stacks.pop();
-                Ok(self.reenter(heap, raised_in)?)
+                Ok(self.reenter(heap, control, raised_in)?)
             }
         }
     }
 
-    /// Goes on toward the guard of the running frame, a raise of `object`:
+    /// Goes on toward the guard of the running frame, the raise of `object`
+    /// whose kind names `control`:
     /// leaves the innermost wind linked since the guard's call, or, when
     /// none is left, hides the frames between the guard and the raise and
     /// calls the guard's selector with `object` in the guard's environment.
-    fn toward_guard(&mut self, heap: &mut Heap, object: Value) -> Result<(), Error> {
-        let guard = self.running_raise().toward().guard;
+    fn toward_guard(
+        &mut self,
+        heap: &mut Heap,
+        control: ControlIndex,
+        object: Value,
+    ) -> Result<(), Error> {
+        let guard = self.running_raise(control).toward().guard;
         let outer = self.saved_environment(guard);
-        if self.leave_toward(heap, outer.winds)? {
+        if self.leave_toward(heap, control, outer.winds)? {
             return Ok(());
         }
-        self.set_floor(guard);
+        self.set_floor(control, guard);
         self.environment = outer;
-        self.running_raise().advance(RaiseStage::Select);
+        self.running_raise(control).advance(RaiseStage::Select);
         let selector = self.stacks[self.stacks.frame(guard).base + HANDLER];
         self.stacks.extend([selector, object]);
         self.call(heap, 1, Place::Above)
     }
 
-    /// Enters again the outermost wind the running frame, a raise whose
-    /// raise happened in `raised_in`, has still to enter, or, when none is
+    /// Enters again the outermost wind the running frame, the raise whose
+    /// kind names `control` and whose raise happened in `raised_in`, has still to enter, or, when none is
     /// left, stops leaving and dispatches again in `raised_in`, with the
     /// handler the guard was installed over as the current one.
-    fn reenter(&mut self, heap: &mut Heap, raised_in: DynamicEnv) -> Result<(), Error> {
-        let raising = self.running_raise();
+    fn reenter(
+        &mut self,
+        heap: &mut Heap,
+        control: ControlIndex,
+        raised_in: DynamicEnv,
+    ) -> Result<(), Error> {
+        let raising = self.running_raise(control);
         if let Some(wind) = raising.reentering.pop() {
             raising.advance(RaiseStage::Reenter);
-            return self.reenter_wind(heap, wind);
+            return self.reenter_wind(heap, control, wind);
         }
         let Toward { guard, leaving } = raising.toward();
         debug_assert_eq!(
@@ -344,13 +353,14 @@ impl Vm {
             handlers,
             ..raised_in
         };
-        self.running_raise().stage = RaiseStage::Dispatch;
+        self.running_raise(control).stage = RaiseStage::Dispatch;
         Ok(())
     }
 
-    /// The state of the running frame, a raise frame.
-    fn running_raise(&mut self) -> &mut Raising {
-        let Control::Raise(raising) = &mut self.running_control().control else {
+    /// The state of the running frame, the raise frame whose kind names
+    /// `control`.
+    fn running_raise(&mut self, control: ControlIndex) -> &mut Raising {
+        let Control::Raise(raising) = &mut self.stacks.controlling(control).control else {
             unreachable!("a raise round runs in a raise frame");
         };
         raising
@@ -366,17 +376,14 @@ impl Vm {
         let base = self.stacks.height();
         self.stacks.push(object);
         let failing = Controlling {
-            control: Control::Failing {
+            control: Control::Leave {
+                kind: Leave::Failing,
                 stage: Leaving::Start,
                 leaving: self.join_leaving(self.index_of(&start)),
             },
             site: None,
         };
-        self.start(
-            base,
-            Activation::Protocol(Protocol::Control(failing)),
-            start,
-        );
+        self.start(base, Activation::Control(failing), start);
     }
 
     /// Runs one round of the running frame, a failing frame at `stage`
@@ -384,13 +391,14 @@ impl Vm {
     pub(super) fn failing_round(
         &mut self,
         heap: &mut Heap,
+        control: ControlIndex,
         base: usize,
         stage: Leaving,
     ) -> Result<(), Stop> {
         if let Leaving::After = stage {
             self.stacks.pop();
         }
-        if self.leave_toward(heap, None)? {
+        if self.leave_toward(heap, control, None)? {
             return Ok(());
         }
         let object = self.stacks[base + OBJECT];

@@ -6,26 +6,13 @@ use crate::globals::GlobalSlot;
 use crate::interpreter::Interpreter;
 use crate::lists;
 use crate::testing::{
-    MILLION, as_fixnum, as_pair, as_vector, car_chain, eval, form_unit, library, panic_message,
-    singleton, top_level, vector_chain,
+    MILLION, as_fixnum, as_pair, as_vector, car_chain, cycle, eval, fixnums, form_unit, library,
+    panic_message, singleton, top_level, vector_chain, writable,
 };
 use crate::value::eqv;
 
-fn fixnums(heap: &Heap, vector: VectorHandle) -> Vec<i64> {
-    heap.vector(vector)
-        .iter()
-        .map(|&value| as_fixnum(value))
-        .collect()
-}
-
 fn fixnum_vector(heap: &mut Heap, items: &[i64]) -> VectorHandle {
     heap.alloc_vector(items.iter().map(|&n| Value::Fixnum(n)).collect())
-}
-
-/// `handle`, to write through, for an object no freeze has reached.
-fn writable<H: Freezable>(heap: &Heap, handle: H) -> Writable<H> {
-    heap.writable(handle)
-        .expect("a new object is no literal constant")
 }
 
 fn assert_pairwise_distinct<T: PartialEq + std::fmt::Debug>(handles: &[T]) {
@@ -370,19 +357,11 @@ fn collect_reclaims_unreachable_data_and_cycles() {
 
     heap.alloc_pair(Value::Fixnum(1), Value::Fixnum(2));
     heap.alloc_pair(Value::Fixnum(3), Value::EmptyList);
-    let self_loop = heap.alloc_pair(Value::Fixnum(4), Value::EmptyList);
-    heap.store_cdr(
-        heap.writable(self_loop).expect("a fresh pair"),
-        Value::Pair(self_loop),
-    );
+    cycle(&mut heap, &[Value::Fixnum(4)]);
     fixnum_vector(&mut heap, &[5]);
     let cycle_vector = heap.alloc_vector(vec![Value::Unspecified]);
     let cycle_pair = heap.alloc_pair(Value::Vector(cycle_vector), Value::EmptyList);
-    heap.store_element(
-        heap.writable(cycle_vector).expect("a fresh vector"),
-        0,
-        Value::Pair(cycle_pair),
-    );
+    heap.store_element(writable(&heap, cycle_vector), 0, Value::Pair(cycle_pair));
     let allocated = heap.census();
 
     heap.collect([]);
@@ -472,7 +451,7 @@ fn a_rooted_parameter_keeps_its_value_and_converter_and_an_unreachable_one_is_sw
     let NativeCode::Carried(Carried::Parameter {
         value: kept_value,
         converter: Some(Value::Native(kept_converter)),
-    }) = heap.native(kept).code
+    }) = *heap.native(kept)
     else {
         panic!("the parameter keeps its value and converter");
     };
@@ -532,18 +511,14 @@ fn rooted_cycles_survive_repeated_collections() {
     let ring = [0, 1, 2].map(|n| heap.alloc_pair(Value::Fixnum(n), Value::EmptyList));
     for (at, &pair) in ring.iter().enumerate() {
         heap.store_cdr(
-            heap.writable(pair).expect("a fresh pair"),
+            writable(&heap, pair),
             Value::Pair(ring[(at + 1) % ring.len()]),
         );
     }
     let _ring_root = heap.root(Value::Pair(ring[0]));
     let vector = heap.alloc_vector(vec![Value::Unspecified, Value::Fixnum(7)]);
     let pair = heap.alloc_pair(Value::Vector(vector), Value::Fixnum(8));
-    heap.store_element(
-        heap.writable(vector).expect("a fresh vector"),
-        0,
-        Value::Pair(pair),
-    );
+    heap.store_element(writable(&heap, vector), 0, Value::Pair(pair));
     let _cycle_root = heap.root(Value::Pair(pair));
 
     heap.collect([]);
@@ -1115,7 +1090,7 @@ fn allocation_counts_slot_and_payload_bytes() {
     heap.alloc_box(Some(Value::Fixnum(1)));
     assert_eq!(added(&heap), mem::size_of::<Slot<Option<Value>>>());
     native(&mut heap, "f");
-    assert_eq!(added(&heap), mem::size_of::<Slot<NativeSlot>>());
+    assert_eq!(added(&heap), mem::size_of::<Slot<NativeCode>>());
     let name = heap.intern("t");
     let record_type = heap.alloc_record_type(name);
     assert_eq!(added(&heap), mem::size_of::<Slot<Symbol>>());
@@ -1134,7 +1109,7 @@ fn allocation_counts_slot_and_payload_bytes() {
     }));
     assert_eq!(
         added(&heap),
-        mem::size_of::<Slot<NativeSlot>>() + 2 * mem::size_of::<usize>()
+        mem::size_of::<Slot<NativeCode>>() + 2 * mem::size_of::<usize>()
     );
 
     heap.collect([]);
@@ -1219,10 +1194,10 @@ fn string_writes_keep_length_ascii_and_live_bytes_exact() {
     assert_string_exact(&heap, string, "xyz");
 
     for c in "λ€\u{1F700}d".chars() {
-        heap.string_push(heap.writable(string).expect("a fresh string"), c);
+        heap.string_push(writable(&heap, string), c);
     }
     assert_string_exact(&heap, string, "xyzλ€\u{1F700}d");
-    heap.string_shrink(heap.writable(string).expect("a fresh string"));
+    heap.string_shrink(writable(&heap, string));
     assert_string_exact(&heap, string, "xyzλ€\u{1F700}d");
     assert_eq!(heap.strings.get(string.0).capacity_bytes(), 7 * 4);
 
@@ -1267,7 +1242,7 @@ fn string_push_widens_and_appends() {
         ('\u{1F700}', "wide", "aλb\u{1F700}"),
         ('c', "wide", "aλb\u{1F700}c"),
     ] {
-        heap.string_push(heap.writable(string).expect("a fresh string"), c);
+        heap.string_push(writable(&heap, string), c);
         assert_eq!(width(&heap, string), expected_width, "{c:?}");
         assert_string_exact(&heap, string, expected);
     }
@@ -1453,11 +1428,7 @@ fn freeze_marks_pairs_through_pairs_and_vectors() {
     let vector = heap.alloc_vector(vec![Value::Pair(inner)]);
     let tail = singleton(&mut heap, Value::Vector(vector));
     let head = heap.alloc_pair(Value::Fixnum(0), Value::Pair(tail));
-    let circular = heap.alloc_pair(Value::Fixnum(2), Value::EmptyList);
-    heap.store_cdr(
-        heap.writable(circular).expect("a fresh pair"),
-        Value::Pair(circular),
-    );
+    let circular = as_pair(cycle(&mut heap, &[Value::Fixnum(2)]));
     let later = singleton(&mut heap, Value::Fixnum(3));
     assert!(
         ![inner, tail, head, circular, later]

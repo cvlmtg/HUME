@@ -3,7 +3,7 @@ use std::fs;
 use super::*;
 use crate::ErrorKind;
 use crate::testing::{
-    TempFile, assert_port_raises, assert_raises, halt_error, string_literal, string_text,
+    TempFile, as_port, assert_port_raises, assert_raises, halt_error, string_literal, string_text,
 };
 
 /// The text a new string port named `out` holds once `body` has run.
@@ -1109,9 +1109,7 @@ fn port_input_is_one_native_call_per_operation() {
         assert_eq!(calls - baseline, 100, "{call}");
         assert_eq!(peak, baseline_peak, "{call}");
     }
-    let Value::Port(text) = eval(&mut interpreter, "p") else {
-        panic!("p is a port");
-    };
+    let text = as_port(eval(&mut interpreter, "p"));
     assert_eq!(
         interpreter.heap().port(text).stats().examined,
         100 * '\u{1F600}'.len_utf8()
@@ -1132,9 +1130,7 @@ fn successive_reads_do_not_rescan_the_port() {
         &format!("(do ((i 0 (+ i 1))) ((= i {DATUMS})) (read p))"),
     );
     assert_values(&mut interpreter, &[("(rd (read p))", "eof")]);
-    let Value::Port(port) = eval(&mut interpreter, "p") else {
-        panic!("p is a port");
-    };
+    let port = as_port(eval(&mut interpreter, "p"));
     let examined = interpreter.heap().port(port).stats().examined;
     assert!(examined <= 2 * text.len(), "{examined} of {}", text.len());
 }

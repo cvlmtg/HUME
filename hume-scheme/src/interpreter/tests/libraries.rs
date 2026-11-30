@@ -36,8 +36,8 @@ fn assert_raises_at(
     irritants: &[&str],
     located: &str,
 ) {
-    assert_raises(interpreter, source, message, irritants);
     let error = eval_error(interpreter, source);
+    assert_error(interpreter, &error, source, message, irritants);
     assert_eq!(
         error.backtrace(),
         [at(Some(span_of(source, located)))],
@@ -1949,18 +1949,6 @@ fn name_lookups_cost_the_same_in_every_environment() {
 fn standard_calls_compile_inline_and_run_in_every_position() {
     let mut interpreter = Interpreter::new();
     let base = environment_of(&mut interpreter, "(environment '(scheme base))");
-    let instructions = |interpreter: &mut Interpreter, source: &str| -> Vec<Instr> {
-        let compilation =
-            compile_source_in(source, &mut interpreter.heap, &mut interpreter.top, base);
-        let form = compilation
-            .result
-            .unwrap_or_else(|error| panic!("{source}: {error:?}"));
-        unit_of(&interpreter.heap, form)
-            .codes
-            .iter()
-            .flat_map(|code| code.instructions.iter().copied())
-            .collect()
-    };
     let numeric = NUMERIC_OPS.map(|(name, op)| (name, InlineOp::Binary(BinaryOp::Numeric(op))));
     for (name, op) in numeric.into_iter().chain(FIXED_ARITY_OPS) {
         let operands = operands(op);
@@ -1968,7 +1956,7 @@ fn standard_calls_compile_inline_and_run_in_every_position() {
             format!("(lambda ({operands}) ({name} {operands}))"),
             format!("(lambda ({operands}) (let ((v ({name} {operands}))) v))"),
         ] {
-            let code = instructions(&mut interpreter, &source);
+            let code = instructions(&mut interpreter, base, &source);
             assert!(
                 code.iter().any(|&instr| computed_op(instr) == Some(op)),
                 "{source}: {code:?}"

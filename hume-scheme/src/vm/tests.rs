@@ -166,7 +166,8 @@ fn a_tail_call_raises_with_its_callers_slots() {
         vm.call(&mut heap, 0, Place::Above)
             .expect("the form starts");
         let stop = loop {
-            if let Err(stop) = vm.step(&mut heap, &mut top) {
+            let frame = vm.stacks.top().expect("a frame runs until the raise");
+            if let Err(stop) = vm.step(&mut heap, &mut top, frame) {
                 break stop;
             }
         };

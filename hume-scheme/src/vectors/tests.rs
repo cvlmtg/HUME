@@ -1,8 +1,8 @@
 use crate::heap::Census;
 use crate::interpreter::Interpreter;
 use crate::testing::{
-    as_fixnum, as_vector, assert_bound, assert_raises, assert_values, call_growth, eval,
-    eval_error, new_objects, string_text,
+    as_vector, assert_bound, assert_raises, assert_values, call_growth, eval, eval_error, fixnums,
+    new_objects, string_text,
 };
 use crate::value::Value;
 
@@ -374,13 +374,7 @@ fn vector_copy_within_one_vector_copies_through_a_temporary() {
         eval(&mut interpreter, ascending);
         eval(&mut interpreter, copy);
         let vector = as_vector(eval(&mut interpreter, "v"));
-        let elements: Vec<i64> = interpreter
-            .heap()
-            .vector(vector)
-            .iter()
-            .map(|&element| as_fixnum(element))
-            .collect();
-        assert_eq!(elements, expected, "{copy}");
+        assert_eq!(fixnums(interpreter.heap(), vector), expected, "{copy}");
     }
 }
 

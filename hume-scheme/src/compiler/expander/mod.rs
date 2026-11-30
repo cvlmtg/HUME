@@ -1312,10 +1312,7 @@ impl Expander<'_> {
                     ..
                 } = denotation
                 {
-                    return Err(Error::immutable_binding(
-                        name.plain(),
-                        self.at(site.span.as_ref()),
-                    ));
+                    return Err(Error::immutable_binding(name.plain(), self.location(&site)));
                 }
                 let target = self.variable(&name, denotation, site.span.as_ref())?;
                 if let VarRef::Local(binding) = target {
@@ -1689,8 +1686,7 @@ impl Expander<'_> {
         let (shape, names) = self.formals(site, &formals)?;
         self.open_clause(site, lambda, shape, names)?;
         let body = clause.cdr(self.heap).expect("a clause has a body");
-        let forms = self.body_forms(site, &body);
-        self.body(site, forms)
+        self.body(site, &body)
     }
 
     /// Adds a clause to `lambda`, the form at `site`, that takes `arity`
@@ -1819,19 +1815,7 @@ impl Expander<'_> {
             operands,
             parameters,
         });
-        let forms = self.body_forms(&lambda, &body);
-        self.body(&lambda, forms)
-    }
-
-    /// The forms of `body`, the body of the form at `site`.
-    fn body_forms(&self, site: &Site, body: &Stx) -> VecDeque<BodyForm> {
-        body.spine(self.heap)
-            .map(|element| BodyForm {
-                element,
-                span: site.span.clone(),
-                origin: site.origin.clone(),
-            })
-            .collect()
+        self.body(&lambda, &body)
     }
 
     /// Expands the `let-syntax` or `letrec-syntax` at `site`, whose
@@ -1873,8 +1857,7 @@ impl Expander<'_> {
             .cdr(self.heap)
             .and_then(|operands| operands.cdr(self.heap))
             .expect("the form has a body");
-        let forms = self.body_forms(site, &body);
-        self.body(site, forms)
+        self.body(site, &body)
     }
 
     /// Binds `keyword` to `transformer` in the innermost scope, for the
@@ -1898,7 +1881,7 @@ impl Expander<'_> {
         self.scopes[depth].keywords.push((keyword, site.clone()));
     }
 
-    /// Scans `forms`, the body of the lambda, `let-syntax` or
+    /// Scans `body`, the body of the lambda, `let-syntax` or
     /// `letrec-syntax` at `site`, whose scope is the innermost: its leading
     /// definitions bind variables and macros of that scope, and the
     /// expansion of the variables' inits, then of the expressions after
@@ -1907,8 +1890,17 @@ impl Expander<'_> {
     /// be apparent until after expansion of other syntax", and "the region
     /// of the binding is the entire ⟨body⟩", so every definition is bound
     /// before any init or expression is expanded.
-    fn body(&mut self, site: &Site, forms: VecDeque<BodyForm>) -> Result<(), Error> {
-        let mut pending: VecDeque<Pending> = forms.into_iter().map(Pending::Form).collect();
+    fn body(&mut self, site: &Site, body: &Stx) -> Result<(), Error> {
+        let mut pending: VecDeque<Pending> = body
+            .spine(self.heap)
+            .map(|element| {
+                Pending::Form(BodyForm {
+                    element,
+                    span: site.span.clone(),
+                    origin: site.origin.clone(),
+                })
+            })
+            .collect();
         // The tasks of the inits, then those of the expressions, each in the
         // order they run. A form the scan consumed is on the open path while
         // each init and expression that stands for it expands.
@@ -2393,12 +2385,15 @@ impl Expander<'_> {
             } => {
                 let own = environment == self.environment;
                 let effects = &mut self.effects;
-                let slot =
-                    self.heap
-                        .environment_mut(environment, |environment, locations| match own {
-                            true => effects.reference(environment, name, locations),
-                            false => environment.reference(name, locations),
-                        });
+                let slot = self
+                    .heap
+                    .environment_mut(environment, |environment, locations| {
+                        if own {
+                            effects.reference(environment, name, locations)
+                        } else {
+                            environment.reference(name, locations)
+                        }
+                    });
                 return Ok(VarRef::Global(self.global(slot)));
             }
             Denotation::Top {

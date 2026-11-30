@@ -36,7 +36,7 @@ pub(super) fn cond_expand(
         Err(Refusal::Malformed) => Err(expander.malformed(site)),
         Err(Refusal::NoClause) => {
             let (form, location) = expander.report(site);
-            Err(Error::no_cond_expand_clause(form).traced(vec![location]))
+            Err(Error::no_cond_expand_clause(form).at(location))
         }
         Ok(body) => Ok(sequence(body)),
     }
@@ -277,13 +277,10 @@ impl Expander<'_> {
         };
         let reading = including.map(|source| self.spans.reading(source));
         let found = self.top.find_include(self.heap, filename, reading.as_ref());
-        let (resolved, text) = found.map_err(|error| error.traced(vec![self.location(site)]))?;
+        let (resolved, text) = found.map_err(|error| error.at(self.location(site)))?;
         let source: Rc<str> = Rc::from(resolved);
-        let data = read_data(self.heap, &source, &text, fold_case).map_err(|mut error| {
-            let mut backtrace = error.take_backtrace();
-            backtrace.push(self.location(site));
-            error.traced(backtrace)
-        })?;
+        let data = read_data(self.heap, &source, &text, fold_case)
+            .map_err(|error| error.at(self.location(site)))?;
         let inside = match &reading {
             Some(reading) => reading.enter(Rc::clone(&source)),
             None => Reading::root(Rc::clone(&source)),

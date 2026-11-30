@@ -3,8 +3,8 @@ use crate::heap::Heap;
 use crate::interpreter::Interpreter;
 use crate::lists;
 use crate::testing::{
-    MILLION, assert_allocation_independent_of_count, assert_bound, assert_values, car_chain, eval,
-    eval_error, written,
+    MILLION, assert_allocation_independent_of_count, assert_bound, assert_values, car_chain, cycle,
+    eval, eval_error, written,
 };
 use crate::value::Value;
 
@@ -198,20 +198,6 @@ fn dag(heap: &mut Heap, levels: usize) -> Value {
     (0..levels).fold(Value::EmptyList, |below, _| {
         Value::Pair(heap.alloc_pair(below, below))
     })
-}
-
-/// The circular list of `items`, its last pair's cdr its first pair.
-fn cycle(heap: &mut Heap, items: &[Value]) -> Value {
-    let list = lists::from_slice(heap, items);
-    let Value::Pair(first) = list else {
-        panic!("a cycle has an element");
-    };
-    let mut last = first;
-    while let Value::Pair(next) = heap.cdr(last) {
-        last = next;
-    }
-    heap.store_cdr(heap.writable(last).expect("a fresh pair"), list);
-    list
 }
 
 #[test]

@@ -10,6 +10,7 @@
 //! so a loading that fails leaves nothing behind, and the next import
 //! loads it afresh.
 
+mod declaration;
 mod import;
 mod standard;
 
@@ -27,6 +28,7 @@ use crate::heap::{EnvironmentHandle, Heap};
 use crate::lists::{Step, Walk};
 use crate::symbol::Symbol;
 use crate::value::Value;
+pub(crate) use declaration::{Declaration, Included, define_library};
 pub(crate) use import::{ImportSet, import_declaration};
 use standard::StandardLibrary;
 

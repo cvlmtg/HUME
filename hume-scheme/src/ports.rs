@@ -51,6 +51,7 @@ use crate::chars::character;
 use crate::error::Error;
 use crate::heap::{
     BytevectorHandle, Carried, Heap, NativeCode, NativeHandle, PortFn, PortHandle, StringHandle,
+    Text,
 };
 use crate::host::Capability;
 use crate::printer::{PrintMode, print};
@@ -661,7 +662,7 @@ impl Input<String> {
 
     /// The next line, or `None` at the end of the input. A line ends at LF,
     /// CR or CR LF, which is read and not part of the line.
-    fn take_line(&mut self) -> Result<(Option<String>, Consumed), Fault> {
+    fn take_line(&mut self) -> Result<(Option<Text>, Consumed), Fault> {
         self.check_supplied()?;
         let mut source = PortSource {
             input: self,
@@ -690,13 +691,13 @@ impl Input<String> {
             [_, ..] => 1,
             [] => 0,
         };
-        let line = unread[..end].to_owned();
+        let line = Text::from(&unread[..end]);
         Ok((Some(line), Consumed::of(end + ending)))
     }
 
     /// The next `count` characters, or as many as there are, or `None` when
     /// none are left and `count` is not 0.
-    fn take_text(&mut self, count: usize) -> Result<(Option<String>, Consumed), Fault> {
+    fn take_text(&mut self, count: usize) -> Result<(Option<Text>, Consumed), Fault> {
         self.check_supplied()?;
         // The first `scanned` unread bytes hold `counted` characters.
         let (mut counted, mut scanned) = (0, 0);
@@ -710,12 +711,12 @@ impl Input<String> {
             }
         }
         if count == 0 {
-            return Ok((Some(String::new()), Consumed::of(0)));
+            return Ok((Some(Text::default()), Consumed::of(0)));
         }
         if scanned == 0 {
             return Ok((None, Consumed::of(0)));
         }
-        let taken = self.unread()[..scanned].to_owned();
+        let taken = Text::from(&self.unread()[..scanned]);
         Ok((Some(taken), Consumed::of(scanned)))
     }
 }
@@ -980,7 +981,9 @@ fn output_sink(port: &mut Port, value: Value) -> Result<&mut Sink, Error> {
             Ok(sink)
         }
         Kind::TextOutput(_) | Kind::BinaryOutput(_) => Err(Error::port_closed(value)),
-        Kind::TextInput(_) | Kind::BinaryInput(_) => Err(Error::not_port("an output port", value)),
+        Kind::TextInput(_) | Kind::BinaryInput(_) => {
+            Err(Error::not_port(Wanted::Output.name(), value))
+        }
     }
 }
 
@@ -1256,7 +1259,7 @@ fn read_line(heap: &mut Heap, port: Value) -> Result<Value, Error> {
     let line = operate(heap, port, text_input, |port| {
         port.input.consume(Input::take_line)
     })?;
-    Ok(line.map_or(Value::Eof, |line| Value::String(heap.alloc_string(line))))
+    Ok(line.map_or(Value::Eof, |line| Value::String(heap.alloc_text(line))))
 }
 
 /// `read-string k port`.
@@ -1265,7 +1268,7 @@ fn read_string(heap: &mut Heap, count: Value, port: Value) -> Result<Value, Erro
     let text = operate(heap, port, text_input, |port| {
         port.input.consume(|input| input.take_text(count))
     })?;
-    Ok(text.map_or(Value::Eof, |text| Value::String(heap.alloc_string(text))))
+    Ok(text.map_or(Value::Eof, |text| Value::String(heap.alloc_text(text))))
 }
 
 /// `read-bytevector k port`.

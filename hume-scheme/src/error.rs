@@ -191,12 +191,12 @@ impl Error {
             source: Rc::clone(source),
             span: Some(error.offset..error.offset),
         };
-        Self::read_error(error).traced(vec![location])
+        Self::read_error(error).at(location)
     }
 
     /// `form`, at `location`, is not a well-formed use of `keyword`.
     pub(crate) fn malformed(keyword: &str, form: Value, location: Location) -> Self {
-        Self::malformed_use(keyword, form).traced(vec![location])
+        Self::malformed_use(keyword, form).at(location)
     }
 
     /// `form` is not a well-formed use of `keyword`.
@@ -206,29 +206,29 @@ impl Error {
 
     /// The definition `form`, at `location`, is not at the top level.
     pub(crate) fn definition_not_allowed(form: Value, location: Location) -> Self {
-        Self::new("definition not allowed here", [form]).traced(vec![location])
+        Self::new("definition not allowed here", [form]).at(location)
     }
 
     /// `variable` is bound twice by `form`, at `location`.
     pub(crate) fn duplicate_variable(variable: Symbol, form: Value, location: Location) -> Self {
-        Self::new("duplicate variable", [Value::Symbol(variable), form]).traced(vec![location])
+        Self::new("duplicate variable", [Value::Symbol(variable), form]).at(location)
     }
 
     /// `keyword`, at `location`, stands where a variable is expected.
     pub(crate) fn keyword_as_variable(keyword: Symbol, location: Location) -> Self {
-        Self::new("keyword used as a variable", [Value::Symbol(keyword)]).traced(vec![location])
+        Self::new("keyword used as a variable", [Value::Symbol(keyword)]).at(location)
     }
 
     /// The `set!` or the definition at `location` of `identifier`, which is
     /// bound to an import.
     pub(crate) fn immutable_binding(identifier: Symbol, location: Location) -> Self {
-        Self::new("immutable binding", [Value::Symbol(identifier)]).traced(vec![location])
+        Self::new("immutable binding", [Value::Symbol(identifier)]).at(location)
     }
 
     /// The definition at `location` of `identifier`, in an environment that
     /// accepts none.
     pub(crate) fn immutable_environment(identifier: Symbol, location: Location) -> Self {
-        Self::new("immutable environment", [Value::Symbol(identifier)]).traced(vec![location])
+        Self::new("immutable environment", [Value::Symbol(identifier)]).at(location)
     }
 
     /// `value` is passed where an environment is expected.
@@ -264,13 +264,13 @@ impl Error {
     /// The import declaration `form`, at `location`, follows a form of its
     /// program that is none.
     pub(crate) fn import_declaration_after_start(form: Value, location: Location) -> Self {
-        Self::new("import declaration after the start of a program", [form]).traced(vec![location])
+        Self::new("import declaration after the start of a program", [form]).at(location)
     }
 
     /// The form at `location`, the first that is no import declaration, is
     /// in a program that has none before it.
     pub(crate) fn program_has_no_import_declaration(location: Location) -> Self {
-        Self::new("program has no import declaration", []).traced(vec![location])
+        Self::new("program has no import declaration", []).at(location)
     }
 
     /// No library is named `name`, for `reason` when the library resolver
@@ -319,13 +319,13 @@ impl Error {
             "keyword defined where it is in use",
             [Value::Symbol(keyword), form],
         )
-        .traced(vec![location])
+        .at(location)
     }
 
     /// A `syntax-error` form, at `location`, was expanded with `message`
     /// and the data `irritants`.
     pub(crate) fn syntax_error(message: &str, irritants: Vec<Value>, location: Location) -> Self {
-        Self::new(message, irritants).traced(vec![location])
+        Self::new(message, irritants).at(location)
     }
 
     /// No clause of the `cond-expand` `form` holds.
@@ -608,10 +608,9 @@ impl Error {
         mem::take(&mut self.0.backtrace)
     }
 
-    /// This error, which has no backtrace yet, with `backtrace`.
-    pub(crate) fn traced(mut self, backtrace: Vec<Location>) -> Self {
-        debug_assert!(self.0.backtrace.is_empty(), "an error is traced once");
-        self.0.backtrace = backtrace;
+    /// This error with `location` as its outermost entry, past those it has.
+    pub(crate) fn at(mut self, location: Location) -> Self {
+        self.0.backtrace.push(location);
         self
     }
 }

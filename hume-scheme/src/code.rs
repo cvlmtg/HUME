@@ -7,8 +7,8 @@ use std::rc::Rc;
 use rustc_hash::FxHashSet;
 
 use crate::builtin::{
-    BinaryFn, LeadingFn, NullaryFn, Ranged1Fn, Ranged2Fn, Ranged3Fn, TernaryFn, UnaryFn,
-    UnaryOptionalFn, VariadicFn,
+    BinaryFn, BinaryTwoValuesFn, LeadingFn, NullaryFn, Ranged1Fn, Ranged2Fn, Ranged3Fn, TernaryFn,
+    UnaryFn, UnaryOptionalFn, UnaryTwoValuesFn, VariadicFn,
 };
 use crate::error::{Error, Span};
 use crate::globals::GlobalSlot;
@@ -103,7 +103,7 @@ pub(crate) enum Arithmetic {
 
 /// A builtin the VM carries out itself where it resolves a call, since a
 /// native cannot run code and returns one value.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy)]
 pub(crate) enum Protocol {
     /// `apply`: its last argument's elements take the place of that argument
     /// on the stack, and the call of its first argument takes the place of
@@ -116,7 +116,7 @@ pub(crate) enum Protocol {
     /// the call delivers.
     Values,
     /// A procedure that delivers two values it computes from its arguments.
-    TwoValues(TwoValued),
+    TwoValues(TwoValues),
     /// `call-with-values`: a frame of its own calls the producer, then calls
     /// the consumer in its place with the values the producer delivers.
     CallWithValues,
@@ -203,17 +203,12 @@ impl Raise {
     }
 }
 
-/// A procedure that delivers two values.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum TwoValued {
-    /// `floor/`: `floor-quotient` then `floor-remainder` of its operands.
-    FloorDivide,
-    /// `truncate/`: `truncate-quotient` then `truncate-remainder` of its
-    /// operands.
-    TruncateDivide,
-    /// `exact-integer-sqrt`: the integer square root of k, then k minus its
-    /// square.
-    ExactIntegerSqrt,
+/// The function of a builtin that delivers two values, by its shape, which
+/// says the argument count it takes.
+#[derive(Clone, Copy)]
+pub(crate) enum TwoValues {
+    Unary(UnaryTwoValuesFn),
+    Binary(BinaryTwoValuesFn),
 }
 
 /// A builtin that walks its lists, strings or vectors and calls a procedure
@@ -257,16 +252,42 @@ pub(crate) enum IndexedLoop {
     ForEach,
 }
 
-/// The code of a native procedure that a call runs without the VM: it reads
-/// its arguments where they lie and returns one value.
-#[derive(Clone)]
+/// The function of a builtin that a call runs without the VM, by its shape,
+/// which says the argument counts it takes: it reads its arguments where
+/// they lie and returns one value.
+#[derive(Clone, Copy)]
 pub(crate) enum Direct {
-    Builtin(Signature),
-    /// A closure, which keeps what it answers from.
-    Closed(Rc<Closed>),
+    Nullary(NullaryFn),
+    Unary(UnaryFn),
+    Binary(BinaryFn),
+    Ternary(TernaryFn),
+    /// One argument and an optional second.
+    UnaryOptional(UnaryOptionalFn),
+    /// One, two or three arguments, then the optional `start` and `end` of
+    /// a range of the elements of one of them.
+    Ranged1(Ranged1Fn),
+    Ranged2(Ranged2Fn),
+    Ranged3(Ranged3Fn),
+    /// One or more arguments: the first, and the rest.
+    Leading(LeadingFn),
+    /// Two or more arguments, which the function compares in turn.
+    Chained(VariadicFn),
+    /// Any number of arguments.
+    Rest(VariadicFn),
+    /// The builtin of an op: of a numeric op, any count the op admits, and
+    /// of any other op its operand count.
+    Op(InlineOp),
+    /// A composition of `car` and `cdr` steps.
+    Cxr(Path),
 }
 
-/// A closure a native runs, by the arguments it takes.
+const _: () = assert!(
+    mem::size_of::<Direct>() == 16,
+    "a builtin's function is a function pointer or a small op"
+);
+
+/// A closure a native runs, which keeps what it answers from, by the
+/// arguments it takes.
 pub(crate) enum Closed {
     /// An embedder's native, with the argument counts it takes, which a
     /// closure cannot state by its type. The closure is boxed so that a
@@ -306,34 +327,6 @@ impl EnvironmentFn {
             Self::Interaction(environment) | Self::Report(environment) => environment,
         }
     }
-}
-
-/// A builtin's function, by the arguments it takes, which are the counts a
-/// call of it may pass.
-#[derive(Clone, Copy)]
-pub(crate) enum Signature {
-    Nullary(NullaryFn),
-    Unary(UnaryFn),
-    Binary(BinaryFn),
-    Ternary(TernaryFn),
-    /// One argument and an optional second.
-    UnaryOptional(UnaryOptionalFn),
-    /// One, two or three arguments, then the optional `start` and `end` of
-    /// a range of the elements of one of them.
-    Ranged1(Ranged1Fn),
-    Ranged2(Ranged2Fn),
-    Ranged3(Ranged3Fn),
-    /// One or more arguments: the first, and the rest.
-    Leading(LeadingFn),
-    /// Two or more arguments, which the function compares in turn.
-    Chained(VariadicFn),
-    /// Any number of arguments.
-    Rest(VariadicFn),
-    /// The builtin of an op: of a numeric op, any count the op admits, and
-    /// of any other op its operand count.
-    Op(InlineOp),
-    /// A composition of `car` and `cdr` steps.
-    Cxr(Path),
 }
 
 /// A call [`Instr::CallDirect`] makes: what it runs, with how many

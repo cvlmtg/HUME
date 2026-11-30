@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use super::*;
 use crate::ports::Port;
-use crate::testing::{TestHost, assert_port_raises, assert_raises, string_literal};
+use crate::testing::{TestHost, as_port, assert_port_raises, assert_raises, string_literal};
 
 fn host_interpreter() -> (Interpreter, TestHost) {
     let host = TestHost::default();
@@ -242,10 +242,7 @@ fn input_interpreter(bytes: &[u8], per_read: usize) -> (Interpreter, TestHost) {
 
 /// The initial current input port of `interpreter`.
 fn input_port(interpreter: &mut Interpreter) -> crate::heap::PortHandle {
-    let Value::Port(port) = eval(interpreter, "(current-input-port)") else {
-        panic!("the current input port is a port");
-    };
-    port
+    as_port(eval(interpreter, "(current-input-port)"))
 }
 
 #[test]
@@ -302,9 +299,7 @@ fn a_stream_output_port_keeps_at_most_one_read_of_capacity_after_a_large_write()
     let size = Port::BUFFER_SIZE;
     let long = 20 * size;
     let (mut interpreter, host) = host_interpreter();
-    let Value::Port(output) = eval(&mut interpreter, "(current-output-port)") else {
-        panic!("the current output port is a port");
-    };
+    let output = as_port(eval(&mut interpreter, "(current-output-port)"));
     eval(
         &mut interpreter,
         &format!("(display (make-string {long} #\\x))"),
@@ -474,9 +469,7 @@ fn reading_a_datum_from_a_stream_is_linear() {
         );
         assert_values(&mut interpreter, &[("(equal? (read) (read p))", "#t")]);
         let stream = input_port(&mut interpreter);
-        let Value::Port(string) = eval(&mut interpreter, "p") else {
-            panic!("p is a port");
-        };
+        let string = as_port(eval(&mut interpreter, "p"));
         let (stream, string) = (
             interpreter.heap().port(stream).stats().examined,
             interpreter.heap().port(string).stats().examined,

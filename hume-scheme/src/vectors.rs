@@ -20,14 +20,6 @@ use crate::sequence::{
 use crate::value::Value;
 use crate::{lists, strings};
 
-/// `value` as a vector, for an argument whose template is vector.
-fn vector(value: Value) -> Result<VectorHandle, Error> {
-    match value {
-        Value::Vector(vector) => Ok(vector),
-        _ => Err(Error::not_a_vector(value)),
-    }
-}
-
 /// A new vector of `elements`.
 fn new_vector(heap: &mut Heap, elements: Vec<Value>) -> Value {
     Value::Vector(heap.vector_of(elements))
@@ -37,7 +29,10 @@ impl Indexed for VectorHandle {
     type Element = Value;
 
     fn narrow(value: Value) -> Result<Self, Error> {
-        vector(value)
+        match value {
+            Value::Vector(vector) => Ok(vector),
+            _ => Err(Error::not_a_vector(value)),
+        }
     }
 
     fn narrow_element(value: Value) -> Result<Value, Error> {

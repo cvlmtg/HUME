@@ -5,7 +5,7 @@ use crate::interpreter::Interpreter;
 use crate::testing::{
     as_fixnum, as_pair, as_vector, assert_allocation_independent_of_count, assert_bound,
     assert_values, call_growth, call_outcome, eval, eval_error, halt_error, irritant_texts,
-    new_pairs, written,
+    new_pairs, serve_loads, writable, written,
 };
 use crate::value::Value;
 
@@ -513,9 +513,7 @@ fn walks_end_when_a_passed_pair_changes() {
             Step::End(tail) => break tail,
         }
         if returned.len() == 2 {
-            let first = heap
-                .writable(expected[0])
-                .expect("a built list is no literal constant");
+            let first = writable(&heap, expected[0]);
             heap.set_cdr(first, Value::EmptyList);
         }
     };
@@ -572,8 +570,7 @@ fn literal_pairs_are_immutable() {
     assert_eq!(error.message(), "immutable object");
     assert!(matches!(error.irritants(), [Value::Pair(_)]));
 
-    interpreter
-        .set_include_resolver(|name, _| Ok((name.to_owned(), "(define lit '(1 2))".to_owned())));
+    serve_loads(&mut interpreter, &[("lit.scm", "(define lit '(1 2))")]);
     eval(&mut interpreter, "(include \"lit.scm\")");
     let error = eval_error(&mut interpreter, "(set-car! lit 0)");
     assert_eq!(error.message(), "immutable object");

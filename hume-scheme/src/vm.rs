@@ -112,9 +112,10 @@
 use std::ops::Range;
 use std::rc::Rc;
 
+use crate::builtin::call_closed;
 use crate::code::{
-    Arithmetic, CaptureSource, Clause, Clauses, CodeRef, Direct, FormalsShape, Instr, ListLoop,
-    Loop, Protocol, Raise, Reg, Relation, Takes, TwoValued,
+    Arithmetic, CaptureSource, Clause, Clauses, Closed, CodeRef, Direct, FormalsShape, IndexedLoop,
+    Instr, ListLoop, Loop, Protocol, Raise, Reg, Relation, Sequence, Takes,
 };
 use crate::error::{Error, Halt, Location};
 use crate::heap::{
@@ -124,7 +125,7 @@ use crate::heap::{
 use crate::lists::Builder;
 use crate::toplevel::TopLevel;
 use crate::value::{Procedure, Value, eqv};
-use crate::{lists, numbers, records};
+use crate::{lists, records};
 use control::{Capture, Control, ControlCall, Controlling, PortCall};
 pub(crate) use dynamic::Continuation;
 use dynamic::DynamicEnv;
@@ -151,33 +152,53 @@ impl Running {
     }
 }
 
-/// The activation of a loop builtin: which loop it is, how many arguments
-/// its call passed, when its frame took the place of the frame that made
-/// the call, where that call is, and what it has built so far.
+/// The activation of a loop builtin: how many arguments its call passed,
+/// when its frame took the place of the frame that made the call, where
+/// that call is, and which loop it is with what it has built so far.
 struct Looping {
-    kind: Loop,
     argc: usize,
     site: Option<Site>,
-    kept: Kept,
+    state: LoopState,
 }
 
-/// The result `map`, `string-map` or `vector-map` builds, which a
-/// collection roots with its frame.
-enum Kept {
-    List(Builder),
-    String(Writable<StringHandle>),
-    Vector(Writable<VectorHandle>),
-    Nothing,
+/// Which loop a frame runs, with the result `map`, `string-map` or
+/// `vector-map` has built so far, which a collection roots with its frame.
+enum LoopState {
+    Map(Builder),
+    ForEach,
+    Member,
+    Assoc,
+    StringMap(Writable<StringHandle>),
+    StringForEach,
+    VectorMap(Writable<VectorHandle>),
+    VectorForEach,
 }
 
-impl Kept {
+impl LoopState {
+    fn kind(&self) -> Loop {
+        match self {
+            Self::Map(_) => Loop::List(ListLoop::Map),
+            Self::ForEach => Loop::List(ListLoop::ForEach),
+            Self::Member => Loop::List(ListLoop::Member),
+            Self::Assoc => Loop::List(ListLoop::Assoc),
+            Self::StringMap(_) => Loop::Indexed(Sequence::String, IndexedLoop::Map),
+            Self::StringForEach => Loop::Indexed(Sequence::String, IndexedLoop::ForEach),
+            Self::VectorMap(_) => Loop::Indexed(Sequence::Vector, IndexedLoop::Map),
+            Self::VectorForEach => Loop::Indexed(Sequence::Vector, IndexedLoop::ForEach),
+        }
+    }
+
     /// The object a collection reaches the result through.
     fn root(&self) -> Option<HeapRef> {
         match self {
-            Self::List(list) => list.first().map(HeapRef::from),
-            Self::String(string) => Some(HeapRef::from(string.handle())),
-            Self::Vector(vector) => Some(HeapRef::from(vector.handle())),
-            Self::Nothing => None,
+            Self::Map(list) => list.first().map(HeapRef::from),
+            Self::StringMap(string) => Some(HeapRef::from(string.handle())),
+            Self::VectorMap(vector) => Some(HeapRef::from(vector.handle())),
+            Self::ForEach
+            | Self::Member
+            | Self::Assoc
+            | Self::StringForEach
+            | Self::VectorForEach => None,
         }
     }
 }
@@ -189,10 +210,14 @@ struct Site {
     pc: usize,
 }
 
-/// The code of a native call, held without allocating.
+/// The code of a native call, held without allocating. Its own tag byte
+/// keeps a call from decoding the variant out of `Direct`'s tag.
+#[repr(u8)]
 enum Function {
-    /// A native that runs without the VM.
+    /// A builtin's function, which runs without the VM.
     Direct(Direct),
+    /// A closure, which runs without the VM.
+    Closed(Rc<Closed>),
     /// A record procedure, which [`records::call`] runs.
     Record(NativeHandle),
 }
@@ -310,7 +335,7 @@ pub(crate) struct VmStats {
     /// How many native calls ran.
     pub(crate) native_calls: usize,
     /// How many of those ran an embedder's native, a
-    /// [`crate::code::Closed::Registered`].
+    /// [`Closed::Registered`].
     pub(crate) registered_calls: usize,
     /// How many direct calls ran.
     pub(crate) direct_calls: usize,
@@ -425,9 +450,9 @@ impl Vm {
     /// outermost frame's value in its operator slot, and raises each error
     /// one of them returns.
     fn execute(&mut self, heap: &mut Heap, top: &mut TopLevel) -> Result<(), Failed> {
-        while self.stacks.frame_count() > 0 {
+        while let Some(frame) = self.stacks.top() {
             self.safe_point(heap, top);
-            match self.step(heap, top) {
+            match self.step(heap, top, frame) {
                 Ok(()) => {}
                 Err(Stop::Raise(error)) => self.raise(heap, error)?,
                 Err(Stop::Fail(failed)) => return Err(failed),
@@ -472,40 +497,41 @@ impl Vm {
     }
 
     /// The error that ends the run for the raise of `object`, which no
-    /// handler took, traced with the outermost `active` frames, those that
+    /// handler took, located at the outermost `active` frames, those that
     /// were active when the raise found no handler.
     fn failed(&self, heap: &Heap, object: Value, active: usize) -> Failed {
-        let backtrace = self.backtrace(heap, active);
+        let uncaught = crate::control::uncaught(heap, object);
         Failed(Halt::Error(
-            crate::control::uncaught(heap, object).traced(backtrace),
+            self.backtrace(heap, active).fold(uncaught, Error::at),
         ))
     }
 
-    /// Runs the running frame's next round, or, for a closure frame, its
-    /// instructions in the dispatch loop.
-    fn step(&mut self, heap: &mut Heap, top: &mut TopLevel) -> Result<(), Stop> {
-        let frame = self.stacks.top().expect("a running VM has a frame");
+    /// Runs the next round of `frame`, the running frame, or, for a closure
+    /// frame, its instructions in the dispatch loop.
+    fn step(&mut self, heap: &mut Heap, top: &mut TopLevel, frame: Frame) -> Result<(), Stop> {
         let base = frame.base;
-        match self.stacks.view(frame) {
-            View::Closure(_) => {}
-            View::Loop(looping) => {
-                let layout = Layout::new(base, looping);
-                return Ok(self.round(heap, layout)?);
+        let running = match frame.kind {
+            Kind::Closure(running) => running,
+            Kind::Loop(index) => {
+                let looping = self.stacks.looping(index);
+                let layout = Layout::new(base, looping.state.kind(), looping.argc);
+                return Ok(self.round(heap, index, layout)?);
             }
-            View::Control(_) => return self.control_round(heap, base),
-            View::Evaluating(_) => {
-                return Ok(self.evaluation_round(heap, top, base)?);
+            Kind::Control(index) => return self.control_round(heap, index, base),
+            Kind::Evaluating(index) => {
+                return Ok(self.evaluation_round(heap, top, index, base)?);
             }
-        }
+        };
         #[cfg(test)]
         {
             self.stats.loop_exits += 1;
         }
-        Ok(self.dispatch(heap)?)
+        Ok(self.dispatch(heap, running)?)
     }
 
-    /// Runs the instructions of the running frame, a closure frame, and of
-    /// the closure frames its calls and returns reach, until the running
+    /// Runs the instructions of the running frame, the closure frame whose
+    /// activation is `running`, and of the closure frames its calls and
+    /// returns reach, until the running
     /// frame is of another kind or no frame is left, or the heap asks for a
     /// collection after an instruction that may have allocated. The loop
     /// holds the running code's unit, so its instructions can change the
@@ -513,14 +539,7 @@ impl Vm {
     /// While a frame's instructions run, the stack ends at its last
     /// register: each start of a frame's run sets it so, and a call cuts it
     /// back to the call's last argument first.
-    fn dispatch(&mut self, heap: &mut Heap) -> Result<(), Error> {
-        let Some(Frame {
-            kind: Kind::Closure(running),
-            ..
-        }) = self.stacks.top()
-        else {
-            unreachable!("the dispatch loop starts in a closure frame");
-        };
+    fn dispatch(&mut self, heap: &mut Heap, running: Running) -> Result<(), Error> {
         let mut unit = Rc::clone(&running.code(heap).unit);
         'frames: loop {
             let Some(Frame {
@@ -878,6 +897,7 @@ impl Vm {
                             required: required as usize,
                             rest,
                         };
+                        let formals = unit.constants[formals as usize];
                         self.receive(heap, shape, formals, 1)?;
                         if heap.needs_collection() {
                             return Ok(());
@@ -966,6 +986,7 @@ impl Vm {
                     .copy_within(values_at.., receive_at);
                 self.stacks.cut_values(receive_at + count);
                 self.save_pc(receive + 1);
+                let formals = running.code(heap).unit.constants[formals as usize];
                 self.receive(heap, shape, formals, count)
             }
             View::Loop(_) => wrong(),
@@ -981,8 +1002,8 @@ impl Vm {
     }
 
     /// Takes the top `count` values of the stack as formals of `shape` take
-    /// them, the formals a `Receive` of the running frame's code holds as
-    /// its constant `formals`. R7RS §5.3.3 on `define-values`: "the
+    /// them, the formals `formals` a `Receive` of the running frame's code
+    /// holds as a datum. R7RS §5.3.3 on `define-values`: "the
     /// ⟨formals⟩ are bound to the return values in the same way that the
     /// ⟨formals⟩ in a lambda expression are matched to the arguments in a
     /// procedure call".
@@ -990,18 +1011,10 @@ impl Vm {
         &mut self,
         heap: &mut Heap,
         shape: FormalsShape,
-        formals: u32,
+        formals: Value,
         count: usize,
     ) -> Result<(), Error> {
         if !shape.accepts(count) {
-            let Some(Frame {
-                kind: Kind::Closure(running),
-                ..
-            }) = self.stacks.top()
-            else {
-                unreachable!("a receive runs in a closure frame");
-            };
-            let formals = running.code(heap).unit.constants[formals as usize];
             return Err(Error::wrong_number_of_arguments(formals, count));
         }
         if shape.rest {
@@ -1037,16 +1050,13 @@ impl Vm {
             )
             .chain(self.stacks.iter().filter_map(|frame| match frame.kind {
                 Kind::Closure(running) => Some(HeapRef::from(running.closure)),
-                Kind::Protocol(_) => None,
+                Kind::Loop(_) | Kind::Control(_) | Kind::Evaluating(_) => None,
             }))
             .chain(
                 self.stacks
-                    .protocols()
+                    .loops()
                     .iter()
-                    .filter_map(|protocol| match protocol {
-                        stacks::Protocol::Loop(looping) => looping.kept.root(),
-                        stacks::Protocol::Control(_) | stacks::Protocol::Evaluating(_) => None,
-                    }),
+                    .filter_map(|looping| looping.state.root()),
             )
             .chain(top.roots());
         heap.collect(objects);
@@ -1185,9 +1195,13 @@ impl Vm {
         native: NativeHandle,
         mut argc: usize,
     ) -> Result<NativeResolution, Error> {
-        let carried = match &heap.native(native).code {
-            NativeCode::Function { function, .. } => {
-                let call = NativeCall::Function(Function::Direct(function.clone()));
+        let carried = match heap.native(native) {
+            &NativeCode::Function { function, .. } => {
+                let call = NativeCall::Function(Function::Direct(function));
+                return Ok(NativeResolution::Call(call, argc));
+            }
+            NativeCode::Closed { closed, .. } => {
+                let call = NativeCall::Function(Function::Closed(Rc::clone(closed)));
                 return Ok(NativeResolution::Call(call, argc));
             }
             NativeCode::Carried(carried) => carried,
@@ -1216,15 +1230,8 @@ impl Vm {
                         [_, _, _],
                     ) => NativeCall::Loop(kind),
                     (Protocol::Values, _) => NativeCall::Values(Delivering::Arguments),
-                    (Protocol::TwoValues(op), arguments) => {
-                        let values = match (op, arguments) {
-                            (TwoValued::FloorDivide, &[n1, n2]) => numbers::floor_divide(n1, n2)?,
-                            (TwoValued::TruncateDivide, &[n1, n2]) => {
-                                numbers::truncate_divide(n1, n2)?
-                            }
-                            (TwoValued::ExactIntegerSqrt, &[k]) => numbers::exact_integer_sqrt(k)?,
-                            _ => return Err(Error::wrong_number_of_arguments(operator, argc)),
-                        };
+                    (Protocol::TwoValues(function), arguments) => {
+                        let values = function.call(arguments, &operator)?;
                         self.stacks.cut_values(operator_at + 1);
                         self.stacks.extend(values);
                         argc = values.len();
@@ -1448,12 +1455,7 @@ impl Vm {
     /// list of them. §4.1.4: the last variable of a formals with a rest "is
     /// bound to a newly allocated list of the remaining arguments".
     fn gather_rest(&mut self, heap: &mut Heap, first: usize) {
-        let rest = self.stacks.values()[first..]
-            .iter()
-            .rev()
-            .fold(Value::EmptyList, |tail, &argument| {
-                Value::Pair(heap.cons(argument, tail))
-            });
+        let rest = lists::from_slice(heap, &self.stacks.values()[first..]);
         self.stacks.cut_values(first);
         self.stacks.push(rest);
     }
@@ -1498,14 +1500,13 @@ impl Vm {
         }
         let arguments = &self.stacks.values()[operator_at + 1..];
         let value = match function {
-            Function::Direct(direct) => {
+            &Function::Direct(direct) => direct.call(heap, arguments, &self.stacks[operator_at]),
+            Function::Closed(closed) => {
                 #[cfg(test)]
-                if let Direct::Closed(closed) = direct
-                    && let crate::code::Closed::Registered { .. } = **closed
-                {
+                if let Closed::Registered { .. } = **closed {
                     self.stats.registered_calls += 1;
                 }
-                direct.call(heap, arguments, &self.stacks[operator_at])
+                call_closed(closed, heap, arguments, &self.stacks[operator_at])
             }
             Function::Record(procedure) => records::call(heap, *procedure, arguments),
         }?;
@@ -1521,12 +1522,15 @@ impl Vm {
     /// or control frame that took no frame's place has none: the instruction
     /// that made its call, if one did, is the calling frame's instruction in
     /// progress.
-    fn backtrace(&self, heap: &Heap, active: usize) -> Vec<Location> {
+    fn backtrace<'a>(
+        &'a self,
+        heap: &'a Heap,
+        active: usize,
+    ) -> impl Iterator<Item = Location> + 'a {
         (0..active)
             .rev()
             .filter_map(|index| self.stacks.get(index))
             .flat_map(|frame| self.stacks.entries(frame, heap))
-            .collect()
     }
 }
 

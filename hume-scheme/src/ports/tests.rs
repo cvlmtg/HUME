@@ -4,16 +4,14 @@ use std::rc::Rc;
 use super::*;
 use crate::heap::{Heap, HeapRef};
 use crate::interpreter::Interpreter;
-use crate::testing::{InputLog, StreamLog, assert_values};
+use crate::testing::{InputLog, StreamLog, as_port, assert_values};
 use crate::value::Value;
 
 #[test]
 fn port_text_counts_in_live_bytes() {
     let mut heap = Heap::default();
     let before = heap.census();
-    let Value::Port(port) = open_output_string(&mut heap).expect("opens") else {
-        panic!("open-output-string returns a port");
-    };
+    let port = as_port(open_output_string(&mut heap).expect("opens"));
     let empty = heap.live_bytes();
     let empty_capacity = heap.port(port).capacity_bytes();
 
@@ -66,7 +64,7 @@ fn a_refill_makes_one_read_of_one_chunk_and_carries_a_split_character() {
     assert_eq!(port.buffered(), BUFFER_SIZE);
 
     let skipped = port.consume(|port| port.take_text(BUFFER_SIZE - 1));
-    assert!(matches!(skipped, Ok(Some(text)) if text.len() == BUFFER_SIZE - 1));
+    assert!(matches!(skipped, Ok(Some(text)) if text.view().char_count() == BUFFER_SIZE - 1));
     assert_eq!(log.reads(), 1);
     assert!(matches!(port.peek_char(), Ok(Some('\u{3bb}'))));
     assert_eq!(log.reads(), 2);
@@ -79,7 +77,10 @@ fn text_before_invalid_bytes_in_one_read_is_delivered_first() {
     log.provide(b"ab\xffcd", usize::MAX);
     let mut port = Input::<String>::reading(log.stream(), true);
 
-    assert!(matches!(port.consume(|port| port.take_text(2)), Ok(Some(text)) if text == "ab"));
+    assert!(matches!(
+        port.consume(|port| port.take_text(2)),
+        Ok(Some(text)) if text.view().to_str() == "ab"
+    ));
     for _ in 0..2 {
         assert!(matches!(
             port.consume(|port| port.take_text(1)),

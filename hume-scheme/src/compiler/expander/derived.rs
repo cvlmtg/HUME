@@ -123,7 +123,7 @@ fn let_(expander: &mut Expander<'_>, site: &Site, operands: ProperRest) -> Resul
         Some((Stx::Identifier(tag), rest)) => (Some(tag), rest),
         _ => (None, operands),
     };
-    let parts = bindings_and_body(heap, &rest);
+    let parts = head_and_body(heap, &rest);
     let Some((bindings, body)) = parts else {
         return Err(expander.malformed(site));
     };
@@ -162,7 +162,7 @@ fn let_of(tag: Option<Identifier>, bindings: Vec<(Identifier, Stx)>, body: Prope
 /// same name for the whole ⟨body⟩, as it would in an inner `(let () ⟨body⟩)`.
 fn let_star(expander: &mut Expander<'_>, site: &Site, operands: ProperRest) -> Result<Stx, Error> {
     let heap = &*expander.heap;
-    let parts = bindings_and_body(heap, &operands).and_then(|(list, body)| {
+    let parts = head_and_body(heap, &operands).and_then(|(list, body)| {
         let bindings = list.proper_list_of(heap, |stx| binding(heap, &stx))?;
         Some((bindings, body))
     });
@@ -341,10 +341,7 @@ fn parameterize(
 /// or `=>` is no auxiliary keyword in them.
 fn guard(expander: &mut Expander<'_>, site: &Site, operands: ProperRest) -> Result<Stx, Error> {
     let heap = &*expander.heap;
-    let parts = operands.split_first(heap).and_then(|(spec, body)| {
-        if body.is_empty() {
-            return None;
-        }
+    let parts = head_and_body(heap, &operands).and_then(|(spec, body)| {
         let variable = spec.car(heap)?.identifier()?.clone();
         let clauses = spec.cdr(heap)?.proper_rest(heap)?;
         if clauses.is_empty() {
@@ -603,10 +600,7 @@ fn or(expander: &mut Expander<'_>, _: &Site, operands: ProperRest) -> Result<Stx
 /// `(if ⟨test⟩ (begin ⟨expression1⟩ ⟨expression2⟩ ...))`.
 fn when(expander: &mut Expander<'_>, site: &Site, operands: ProperRest) -> Result<Stx, Error> {
     let heap = &*expander.heap;
-    let Some((test, body)) = operands
-        .split_first(heap)
-        .filter(|(_, body)| !body.is_empty())
-    else {
+    let Some((test, body)) = head_and_body(heap, &operands) else {
         return Err(expander.malformed(site));
     };
     Ok(Stx::proper(vec![keyword(Symbol::IF), test, sequence(body)]))
@@ -618,10 +612,7 @@ fn when(expander: &mut Expander<'_>, site: &Site, operands: ProperRest) -> Resul
 /// `(if ⟨test⟩ (if #f #f) (begin ⟨expression1⟩ ⟨expression2⟩ ...))`.
 fn unless(expander: &mut Expander<'_>, site: &Site, operands: ProperRest) -> Result<Stx, Error> {
     let heap = &*expander.heap;
-    let Some((test, body)) = operands
-        .split_first(heap)
-        .filter(|(_, body)| !body.is_empty())
-    else {
+    let Some((test, body)) = head_and_body(heap, &operands) else {
         return Err(expander.malformed(site));
     };
     Ok(Stx::proper(vec![
@@ -1478,9 +1469,9 @@ fn keyword(name: Symbol) -> Stx {
     Stx::Identifier(Identifier::primitive(name))
 }
 
-/// The ⟨bindings⟩ and the ⟨body⟩ of `operands`, `None` when the body is
-/// missing.
-fn bindings_and_body(heap: &Heap, operands: &ProperRest) -> Option<(Stx, ProperRest)> {
+/// The first of `operands` and the ⟨body⟩ after it, `None` when the body
+/// is missing.
+fn head_and_body(heap: &Heap, operands: &ProperRest) -> Option<(Stx, ProperRest)> {
     operands
         .split_first(heap)
         .filter(|(_, body)| !body.is_empty())
@@ -1492,7 +1483,7 @@ fn paired_bindings_and_body(
     heap: &Heap,
     operands: &ProperRest,
 ) -> Option<(Vec<(Stx, Stx)>, ProperRest)> {
-    let (bindings, body) = bindings_and_body(heap, operands)?;
+    let (bindings, body) = head_and_body(heap, operands)?;
     let bindings = bindings.proper_list_of(heap, |binding| {
         let (variable, init) = binding.two_elements(heap)?;
         Some((variable.stx, init.stx))
@@ -1537,7 +1528,7 @@ fn letrec_parts(
     operands: &ProperRest,
 ) -> Result<(Vec<(Identifier, Stx)>, ProperRest), Error> {
     let heap = &*expander.heap;
-    let Some((bindings, body)) = bindings_and_body(heap, operands) else {
+    let Some((bindings, body)) = head_and_body(heap, operands) else {
         return Err(expander.malformed(site));
     };
     Ok((distinct_bindings(expander, site, &bindings)?, body))

@@ -1,8 +1,8 @@
 use super::*;
 use crate::heap::{Census, Count};
 use crate::testing::{
-    assert_allocation_independent_of_count, assert_bound, call_growth, eval_rooted, halt_error,
-    new_objects, new_pairs, string_text, wide_string_source,
+    as_vector, assert_allocation_independent_of_count, assert_bound, call_growth, eval_rooted,
+    halt_error, new_objects, new_pairs, string_text, wide_string_source,
 };
 
 #[test]
@@ -1002,9 +1002,7 @@ fn a_vector_loop_keeps_its_values_across_collections() {
         &mut interpreter,
         "(vector-map (lambda (x) (churn) (pair x x)) v)",
     );
-    let Value::Vector(result) = result else {
-        panic!("vector-map returns a vector");
-    };
+    let result = as_vector(result);
     assert_eq!(interpreter.heap.vector(result).len(), 1000);
     for (i, &item) in interpreter.heap.vector(result).iter().enumerate() {
         assert_eq!(written(&interpreter, item), format!("({i} . {i})"));

@@ -7,7 +7,8 @@ use crate::interpreter::Interpreter;
 use crate::lists;
 use crate::symbol::Symbol;
 use crate::testing::{
-    MILLION, as_pair, car_chain, caught, eval, printed, read_sole, singleton, vector_chain,
+    MILLION, as_pair, car_chain, caught, cycle, eval, printed, read_sole, singleton, vector_chain,
+    writable, written,
 };
 
 const MODES: [PrintMode; 4] = [
@@ -189,19 +190,14 @@ fn string(heap: &mut Heap, text: &str) -> Value {
 
 /// `#0=(1 . #0#)`.
 fn one_pair_cycle(heap: &mut Heap) -> Value {
-    let pair = singleton(heap, Value::Fixnum(1));
-    heap.store_cdr(
-        heap.writable(pair).expect("a fresh pair"),
-        Value::Pair(pair),
-    );
-    Value::Pair(pair)
+    cycle(heap, &[Value::Fixnum(1)])
 }
 
 /// `(X Y)` where X is `(Y)` and Y is `(X)`.
 fn crossed_pair(heap: &mut Heap) -> Value {
     let x = singleton(heap, Value::EmptyList);
     let y = singleton(heap, Value::Pair(x));
-    heap.store_car(heap.writable(x).expect("a fresh pair"), Value::Pair(y));
+    heap.store_car(writable(heap, x), Value::Pair(y));
     lists::from_slice(heap, &[Value::Pair(x), Value::Pair(y)])
 }
 
@@ -225,42 +221,22 @@ fn write_labels_cycles() {
     let pair_cycle = one_pair_cycle(&mut heap);
 
     let vector = heap.alloc_vector(vec![Value::EmptyList]);
-    heap.store_element(
-        heap.writable(vector).expect("a fresh vector"),
-        0,
-        Value::Vector(vector),
-    );
+    heap.store_element(writable(&heap, vector), 0, Value::Vector(vector));
 
     let names = ["a", "b", "c"].map(|name| symbol(&mut heap, name));
-    let three = lists::from_slice(&mut heap, &names);
-    let last = as_pair(heap.cdr(as_pair(heap.cdr(as_pair(three)))));
-    heap.store_cdr(heap.writable(last).expect("a fresh pair"), three);
+    let three = cycle(&mut heap, &names);
 
     let car_cycle = heap.alloc_pair(Value::EmptyList, Value::Fixnum(1));
-    heap.store_car(
-        heap.writable(car_cycle).expect("a fresh pair"),
-        Value::Pair(car_cycle),
-    );
+    heap.store_car(writable(&heap, car_cycle), Value::Pair(car_cycle));
 
     let b = symbol(&mut heap, "b");
-    let tail_cycle = singleton(&mut heap, b);
-    heap.store_cdr(
-        heap.writable(tail_cycle).expect("a fresh pair"),
-        Value::Pair(tail_cycle),
-    );
+    let tail_cycle = cycle(&mut heap, &[b]);
     let a = symbol(&mut heap, "a");
-    let labelled_tail = Value::Pair(heap.alloc_pair(a, Value::Pair(tail_cycle)));
+    let labelled_tail = Value::Pair(heap.alloc_pair(a, tail_cycle));
 
     let inner = singleton(&mut heap, Value::EmptyList);
-    heap.store_car(
-        heap.writable(inner).expect("a fresh pair"),
-        Value::Pair(inner),
-    );
-    let outer = heap.alloc_pair(Value::Pair(inner), Value::EmptyList);
-    heap.store_cdr(
-        heap.writable(outer).expect("a fresh pair"),
-        Value::Pair(outer),
-    );
+    heap.store_car(writable(&heap, inner), Value::Pair(inner));
+    let outer = cycle(&mut heap, &[Value::Pair(inner)]);
 
     let crossed = crossed_pair(&mut heap);
 
@@ -270,7 +246,7 @@ fn write_labels_cycles() {
         three,
         Value::Pair(car_cycle),
         labelled_tail,
-        Value::Pair(outer),
+        outer,
         crossed,
     ];
     let lines: Vec<String> = values
@@ -841,11 +817,7 @@ fn write_and_write_shared_read_back() {
     let shared = lists::from_slice(&mut heap, &[Value::Fixnum(7), Value::Fixnum(8)]);
     let vector = heap.alloc_vector(vec![Value::EmptyList]);
     let through_vector = heap.alloc_pair(Value::Fixnum(1), Value::Vector(vector));
-    heap.store_element(
-        heap.writable(vector).expect("a fresh vector"),
-        0,
-        Value::Pair(through_vector),
-    );
+    heap.store_element(writable(&heap, vector), 0, Value::Pair(through_vector));
     let name = symbol(&mut heap, "odd sym");
     let text = string(&mut heap, "a \"b\"\n");
     let bytes = Value::Bytevector(heap.alloc_bytevector(vec![1, 2, 3]));
@@ -964,7 +936,7 @@ fn an_environment_prints_as_an_opaque_object() {
 fn a_parameter_prints_without_a_name() {
     let mut interpreter = Interpreter::new();
     let parameter = eval(&mut interpreter, "(make-parameter 1)");
-    let text = printed(interpreter.heap(), parameter, PrintMode::Write);
+    let text = written(&interpreter, parameter);
     insta::assert_snapshot!(text, @"#<procedure>");
 }
 
@@ -972,6 +944,6 @@ fn a_parameter_prints_without_a_name() {
 fn an_escape_procedure_prints_without_a_name() {
     let mut interpreter = Interpreter::new();
     let escape = eval(&mut interpreter, "(call/cc (lambda (k) k))");
-    let text = printed(interpreter.heap(), escape, PrintMode::Write);
+    let text = written(&interpreter, escape);
     insta::assert_snapshot!(text, @"#<procedure>");
 }

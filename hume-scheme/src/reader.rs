@@ -591,17 +591,17 @@ enum DatumStart {
     Atom(Value),
 }
 
-/// A reader of a shared text between two of its datums, which a frame keeps
+/// A reader of a text between two of its datums, which a frame keeps
 /// to read the text one datum per round with one reader's buffers.
 pub(crate) struct Suspended {
-    text: Rc<str>,
+    text: Box<str>,
     state: State,
 }
 
 impl Suspended {
     /// The reader of `text` from its start, as if it began with
     /// `#!fold-case` when `fold_case` is set.
-    pub(crate) fn new(text: Rc<str>, fold_case: bool) -> Self {
+    pub(crate) fn new(text: Box<str>, fold_case: bool) -> Self {
         Self {
             text,
             state: State {

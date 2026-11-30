@@ -18,12 +18,13 @@ use crate::code::{
 use crate::compiler::{Origin, compile};
 use crate::error::{Error, Halt, Location, Span};
 use crate::heap::{
-    BytevectorHandle, Census, ClosureHandle, Count, EnvironmentHandle, Heap, PairHandle, Rooted,
-    VectorHandle,
+    BytevectorHandle, Census, ClosureHandle, Count, EnvironmentHandle, Freezable, Heap, PairHandle,
+    PortHandle, Rooted, VectorHandle, Writable,
 };
 use crate::host::Host;
 use crate::interpreter::{Fresh, Interpreter};
 use crate::library::{Found, Library, LibraryName, LibraryNamePart};
+use crate::lists;
 use crate::printer::{PrintMode, print};
 use crate::reader::{Reader, SpanTable};
 use crate::toplevel::TopLevel;
@@ -56,12 +57,34 @@ pub(crate) fn as_bytevector(value: Value) -> BytevectorHandle {
     bytevector
 }
 
+/// The port `value` names. Panics when `value` is not a port.
+pub(crate) fn as_port(value: Value) -> PortHandle {
+    let Value::Port(port) = value else {
+        panic!("expected a port, got {value:?}");
+    };
+    port
+}
+
 /// The integer `value` holds. Panics when `value` is not a fixnum.
 pub(crate) fn as_fixnum(value: Value) -> i64 {
     let Value::Fixnum(n) = value else {
         panic!("expected a fixnum, got {value:?}");
     };
     n
+}
+
+/// The integers `vector` holds. Panics on an element that is not a fixnum.
+pub(crate) fn fixnums(heap: &Heap, vector: VectorHandle) -> Vec<i64> {
+    heap.vector(vector)
+        .iter()
+        .map(|&value| as_fixnum(value))
+        .collect()
+}
+
+/// `handle`, to write through, for an object no freeze has reached.
+pub(crate) fn writable<H: Freezable>(heap: &Heap, handle: H) -> Writable<H> {
+    heap.writable(handle)
+        .expect("a new object is no literal constant")
 }
 
 /// The depth and length the crate's tests build to show a walk keeps its
@@ -76,6 +99,20 @@ pub(crate) fn scalar_values() -> impl Iterator<Item = char> {
 /// The pair `(car)`, the head of a one-element list.
 pub(crate) fn singleton(heap: &mut Heap, car: Value) -> PairHandle {
     heap.alloc_pair(car, Value::EmptyList)
+}
+
+/// The circular list of `items`, its last pair's cdr its first pair.
+pub(crate) fn cycle(heap: &mut Heap, items: &[Value]) -> Value {
+    let list = lists::from_slice(heap, items);
+    let Value::Pair(first) = list else {
+        panic!("a cycle has an element");
+    };
+    let mut last = first;
+    while let Value::Pair(next) = heap.cdr(last) {
+        last = next;
+    }
+    heap.store_cdr(writable(heap, last), list);
+    list
 }
 
 /// `depth` pairs, each the car of the one before it, the last holding `()`:

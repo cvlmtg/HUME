@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use crate::code::{
     Arithmetic, BinaryOp, Closed, Direct, EnvironmentFn, Exit, IndexedLoop, InlineOp, ListLoop,
-    Loop, NumericOp, Protocol, Raise, Sequence, Signature, UnaryOp,
+    Loop, NumericOp, Protocol, Raise, Sequence, TwoValues, UnaryOp,
 };
 use crate::error::Error;
 use crate::globals::GlobalSlot;
@@ -53,12 +53,20 @@ pub(crate) type Ranged3Fn = fn(&mut Heap, Value, Value, Value, Bounds) -> Result
 /// and the rest.
 pub(crate) type LeadingFn = fn(&mut Heap, Value, &[Value]) -> Result<Value, Error>;
 
-/// What a call of a builtin runs: a function, whose signature is the
-/// argument counts it takes, or a protocol the VM carries out, which
-/// matches its own.
+/// The code of a builtin that delivers two values, written as a function of
+/// its one argument.
+pub(crate) type UnaryTwoValuesFn = fn(Value) -> Result<[Value; 2], Error>;
+
+/// The code of a builtin that delivers two values, written as a function of
+/// its two arguments.
+pub(crate) type BinaryTwoValuesFn = fn(Value, Value) -> Result<[Value; 2], Error>;
+
+/// What a call of a builtin runs: a function, whose shape is the argument
+/// counts it takes, or a protocol the VM carries out, which matches its
+/// own.
 #[derive(Clone, Copy)]
 enum Body {
-    Function(Signature),
+    Function(Direct),
     Protocol(Protocol),
 }
 
@@ -80,70 +88,67 @@ impl Builtin {
     pub(crate) fn alloc(&self, heap: &mut Heap) -> NativeHandle {
         let name = heap.intern(self.name);
         let code = match self.body {
-            Body::Function(signature) => NativeCode::Function {
-                name,
-                function: Direct::Builtin(signature),
-            },
+            Body::Function(function) => NativeCode::Function { name, function },
             Body::Protocol(protocol) => NativeCode::Carried(Carried::Protocol { name, protocol }),
         };
         heap.alloc_native_slot(code)
     }
 
-    const fn function(name: &'static str, signature: Signature) -> Self {
+    const fn function(name: &'static str, function: Direct) -> Self {
         Self {
             name,
-            body: Body::Function(signature),
+            body: Body::Function(function),
         }
     }
 
     pub(crate) const fn nullary(name: &'static str, f: NullaryFn) -> Self {
-        Self::function(name, Signature::Nullary(f))
+        Self::function(name, Direct::Nullary(f))
     }
 
     pub(crate) const fn unary(name: &'static str, f: UnaryFn) -> Self {
-        Self::function(name, Signature::Unary(f))
+        Self::function(name, Direct::Unary(f))
     }
 
     pub(crate) const fn binary(name: &'static str, f: BinaryFn) -> Self {
-        Self::function(name, Signature::Binary(f))
+        Self::function(name, Direct::Binary(f))
     }
 
     pub(crate) const fn ternary(name: &'static str, f: TernaryFn) -> Self {
-        Self::function(name, Signature::Ternary(f))
+        Self::function(name, Direct::Ternary(f))
     }
 
     pub(crate) const fn unary_optional(name: &'static str, f: UnaryOptionalFn) -> Self {
-        Self::function(name, Signature::UnaryOptional(f))
+        Self::function(name, Direct::UnaryOptional(f))
     }
 
     pub(crate) const fn ranged1(name: &'static str, f: Ranged1Fn) -> Self {
-        Self::function(name, Signature::Ranged1(f))
+        Self::function(name, Direct::Ranged1(f))
     }
 
     pub(crate) const fn ranged2(name: &'static str, f: Ranged2Fn) -> Self {
-        Self::function(name, Signature::Ranged2(f))
+        Self::function(name, Direct::Ranged2(f))
     }
 
     pub(crate) const fn ranged3(name: &'static str, f: Ranged3Fn) -> Self {
-        Self::function(name, Signature::Ranged3(f))
+        Self::function(name, Direct::Ranged3(f))
     }
 
     pub(crate) const fn leading(name: &'static str, f: LeadingFn) -> Self {
-        Self::function(name, Signature::Leading(f))
+        Self::function(name, Direct::Leading(f))
     }
 
     pub(crate) const fn chained(name: &'static str, f: VariadicFn) -> Self {
-        Self::function(name, Signature::Chained(f))
+        Self::function(name, Direct::Chained(f))
     }
 
     pub(crate) const fn rest(name: &'static str, f: VariadicFn) -> Self {
-        Self::function(name, Signature::Rest(f))
+        Self::function(name, Direct::Rest(f))
     }
 
     /// The builtin of `op`. A call of it with the op's operand count
     /// compiles to the op itself.
     pub(crate) const fn op(name: &'static str, op: InlineOp) -> Self {
-        Self::function(name, Signature::Op(op))
+        Self::function(name, Direct::Op(op))
     }
 
     /// The builtin of the numeric op `op`, which is variadic.
@@ -161,7 +166,7 @@ impl Builtin {
 
     /// The composition of one argument that `name` spells.
     pub(crate) const fn composition(name: &'static str) -> Self {
-        Self::function(name, Signature::Cxr(Path::spelled(name)))
+        Self::function(name, Direct::Cxr(Path::spelled(name)))
     }
 }
 
@@ -193,10 +198,10 @@ impl BinaryOp {
     }
 }
 
-impl Signature {
-    /// The value of the call of the function, the code of the procedure
+impl Direct {
+    /// The value of the call of this code, the code of the procedure
     /// `operator`, with `arguments`, or the error it raises: the
-    /// wrong-number error when the function takes no call of that many.
+    /// wrong-number error when the code takes no call of that many.
     #[inline(always)]
     pub(crate) fn call(
         self,
@@ -262,6 +267,19 @@ impl Signature {
     }
 }
 
+impl TwoValues {
+    /// The two values of the call of this code, the code of the procedure
+    /// `operator`, with `arguments`, or the error it raises: the
+    /// wrong-number error when the code takes no call of that many.
+    pub(crate) fn call(self, arguments: &[Value], operator: &Value) -> Result<[Value; 2], Error> {
+        match (self, arguments) {
+            (Self::Unary(f), &[a]) => f(a),
+            (Self::Binary(f), &[a, b]) => f(a, b),
+            _ => wrong_number(operator, arguments),
+        }
+    }
+}
+
 impl InlineOp {
     /// The value of the op's builtin called with `arguments`, or the error
     /// that call raises.
@@ -296,26 +314,8 @@ impl InlineOp {
 /// its code takes no call of.
 #[cold]
 #[inline(never)]
-fn wrong_number(operator: &Value, arguments: &[Value]) -> Result<Value, Error> {
+fn wrong_number<T>(operator: &Value, arguments: &[Value]) -> Result<T, Error> {
     Err(Error::wrong_number_of_arguments(*operator, arguments.len()))
-}
-
-impl Direct {
-    /// The value of the call of this code, the code of the procedure
-    /// `operator`, with `arguments`, or the error it raises: the
-    /// wrong-number error when the code takes no call of that many.
-    #[inline(always)]
-    pub(crate) fn call(
-        &self,
-        heap: &mut Heap,
-        arguments: &[Value],
-        operator: &Value,
-    ) -> Result<Value, Error> {
-        match self {
-            Self::Builtin(signature) => signature.call(heap, arguments, operator),
-            Self::Closed(closed) => call_closed(closed, heap, arguments, operator),
-        }
-    }
 }
 
 /// The value of the call of `closed`, the code of the procedure `operator`,
@@ -323,7 +323,7 @@ impl Direct {
 /// does, if an embedder's native returns or raises with a symbol another
 /// heap interned.
 #[inline(always)]
-fn call_closed(
+pub(crate) fn call_closed(
     closed: &Closed,
     heap: &mut Heap,
     arguments: &[Value],

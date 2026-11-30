@@ -79,14 +79,6 @@ pub(crate) enum Origin<'a> {
 }
 
 impl<'a> Origin<'a> {
-    /// The reader's spans of the datum, none for a datum given to `eval`.
-    pub(crate) fn spans(self) -> Option<&'a SpanTable> {
-        match self {
-            Self::Text { spans, .. } => Some(spans),
-            Self::Data => None,
-        }
-    }
-
     /// The source the datum was read from, which an include in it is
     /// included from; none for a datum given to `eval`.
     pub(crate) fn source(self) -> Option<&'a Rc<str>> {
@@ -108,7 +100,10 @@ impl<'a> Origin<'a> {
     /// Where `value`, a part of the datum, is: at its own span, or at
     /// `enclosing`'s when the reader gave it none.
     pub(crate) fn location(self, top: &TopLevel, value: Value, enclosing: Value) -> Location {
-        let spans = self.spans();
+        let spans = match self {
+            Self::Text { spans, .. } => Some(spans),
+            Self::Data => None,
+        };
         Location {
             source: Rc::clone(self.name(top)),
             span: spans.and_then(|table| table.get(value).or_else(|| table.get(enclosing))),
@@ -202,10 +197,11 @@ pub(crate) fn top_level_form(
             .environment(environment)
             .export(Symbol::IMPORT, heap.locations())
             .is_none();
-    let declaration = match declares {
-        true => import_declaration(heap, datum, origin, top)
-            .map_err(|error| error.traced(vec![origin.location(top, datum, datum)]))?,
-        false => None,
+    let declaration = if declares {
+        import_declaration(heap, datum, origin, top)
+            .map_err(|error| error.at(origin.location(top, datum, datum)))?
+    } else {
+        None
     };
     if let Imports::Leading(stage) = imports {
         *stage = match (*stage, &declaration) {
@@ -436,18 +432,7 @@ impl<'a> Emitter<'a> {
         let mut emit = |clause: &'a ClauseAst| {
             let entry = index(self.instructions.len());
             self.clause_cells = 0;
-            let parameters = clause.parameters.iter().enumerate();
-            let starts = self.bind_parameters(
-                parameters.map(|(position, &variable)| (variable, Reg::new(index(position)))),
-            );
-            for start in starts {
-                self.push(start, None);
-            }
-            let first = Reg::new(index(clause.parameters.len()));
-            let (free, starts) = self.bind_defined(&clause.defined, first, false);
-            for start in starts {
-                self.push(start, None);
-            }
+            let free = self.open_frame(&clause.parameters, &clause.defined, Reg::new(0), false);
             registers = registers.max(index(free.index()));
             // §3.5: "The last expression within the body of a lambda
             // expression [...] occurs in a tail context. The same is true
@@ -631,7 +616,7 @@ impl<'a> Emitter<'a> {
                 alternate,
             } => self.branch(test, consequent, alternate, dest, free),
             NodeKind::Set { target, value } => {
-                self.unspecified_after(dest, free);
+                self.unspecified(dest, free);
                 match *target {
                     VarRef::Global(slot) => {
                         self.tasks
@@ -668,7 +653,7 @@ impl<'a> Emitter<'a> {
                 }
             }
             &NodeKind::Define { target, value } => {
-                self.unspecified_after(dest, free);
+                self.unspecified(dest, free);
                 let register = match target {
                     VarRef::Local(binding) => match self.source(self.lambda, binding) {
                         CaptureSource::Local(register) => Some((binding, register)),
@@ -709,7 +694,7 @@ impl<'a> Emitter<'a> {
             } => {
                 let formals = self.add_constant(*formals);
                 let after = free.plus(index(targets.len()));
-                self.unspecified_after(dest, after);
+                self.unspecified(dest, after);
                 for (position, &target) in targets.iter().enumerate().rev() {
                     let store = self.definition(target, free.plus(index(position)));
                     self.tasks.push(Task::Instr(store, None));
@@ -765,24 +750,11 @@ impl<'a> Emitter<'a> {
                 for start in starts.into_iter().rev() {
                     self.tasks.push(Task::Instr(start, None));
                 }
-                let starts = self.bind_parameters(
-                    parameters
-                        .iter()
-                        .enumerate()
-                        .rev()
-                        .map(|(position, &variable)| (variable, free.plus(index(position)))),
-                );
-                for start in starts {
+                let starts = self.bind_parameters(parameters, free);
+                for start in starts.into_iter().rev() {
                     self.tasks.push(Task::Instr(start, None));
                 }
-                for (position, &init) in inits.iter().enumerate().rev() {
-                    let register = free.plus(index(position));
-                    self.tasks.push(Task::Node {
-                        node: init,
-                        dest: Dest::Reg(register),
-                        free: register,
-                    });
-                }
+                self.values_from(inits, free);
             }
             NodeKind::Loop {
                 parameters,
@@ -878,19 +850,8 @@ impl<'a> Emitter<'a> {
                 });
             }
         }
-        for (position, &operand) in operands.iter().enumerate().rev() {
-            let register = base.plus(index(position) + 1);
-            self.tasks.push(Task::Node {
-                node: operand,
-                dest: Dest::Reg(register),
-                free: register,
-            });
-        }
-        self.tasks.push(Task::Node {
-            node: operator,
-            dest: Dest::Reg(base),
-            free: base,
-        });
+        self.values_from(operands, base.plus(1));
+        self.value_into(operator, base, base);
     }
 
     /// Queues the code of the loop `node`, with the values of `inits` as its
@@ -903,14 +864,7 @@ impl<'a> Emitter<'a> {
             first: free,
             dest,
         });
-        for (position, &operand) in inits.iter().enumerate().rev() {
-            let register = free.plus(index(position));
-            self.tasks.push(Task::Node {
-                node: operand,
-                dest: Dest::Reg(register),
-                free: register,
-            });
-        }
+        self.values_from(inits, free);
     }
 
     /// Emits the head of the loop `node`, whose arguments are in the
@@ -927,20 +881,7 @@ impl<'a> Emitter<'a> {
         } = node;
         let pc = index(self.instructions.len());
         self.heads.insert(id, LoopHead { pc, first });
-        let starts = self.bind_parameters(
-            parameters
-                .iter()
-                .enumerate()
-                .map(|(position, &variable)| (variable, first.plus(index(position)))),
-        );
-        for start in starts {
-            self.push(start, None);
-        }
-        let after = first.plus(index(parameters.len()));
-        let (free, starts) = self.bind_defined(defined, after, true);
-        for start in starts {
-            self.push(start, None);
-        }
+        let free = self.open_frame(parameters, defined, first, true);
         self.tasks.push(Task::Body {
             children: body,
             dest,
@@ -948,16 +889,40 @@ impl<'a> Emitter<'a> {
         });
     }
 
-    /// Binds each of `parameters` to the register its argument is in, or,
-    /// when it has a cell, to a new cell, in the order given. Returns what
-    /// starts those cells with their arguments, in the same order.
-    fn bind_parameters(
+    /// Binds `parameters`, whose arguments are in the registers from
+    /// `first` on, and `defined`, the variables the body defines, as
+    /// [`bind_parameters`] and [`bind_defined`] do, and emits what starts
+    /// their cells. Returns the register past theirs.
+    ///
+    /// [`bind_parameters`]: Self::bind_parameters
+    /// [`bind_defined`]: Self::bind_defined
+    fn open_frame(
         &mut self,
-        parameters: impl Iterator<Item = (BindingId, Reg)>,
-    ) -> Vec<Instr> {
+        parameters: &[BindingId],
+        defined: &[BindingId],
+        first: Reg,
+        again: bool,
+    ) -> Reg {
+        for start in self.bind_parameters(parameters, first) {
+            self.push(start, None);
+        }
+        let after = first.plus(index(parameters.len()));
+        let (free, starts) = self.bind_defined(defined, after, again);
+        for start in starts {
+            self.push(start, None);
+        }
+        free
+    }
+
+    /// Binds each of `parameters`, whose arguments are in the registers
+    /// from `first` on, to its argument's register, or, when it has a cell,
+    /// to a new cell. Returns what starts those cells with their arguments,
+    /// in the order of `parameters`.
+    fn bind_parameters(&mut self, parameters: &[BindingId], first: Reg) -> Vec<Instr> {
         let ast = self.ast;
         let mut starts = Vec::new();
-        for (variable, register) in parameters {
+        for (position, &variable) in parameters.iter().enumerate() {
+            let register = first.plus(index(position));
             match ast.binding(variable).storage {
                 Storage::Register { .. } => {
                     self.locals.insert(variable, register);
@@ -1067,14 +1032,7 @@ impl<'a> Emitter<'a> {
             call,
         };
         self.produce(dest, free, make, span);
-        for (position, &operand) in operands.iter().enumerate().rev() {
-            let register = free.plus(index(position));
-            self.tasks.push(Task::Node {
-                node: operand,
-                dest: Dest::Reg(register),
-                free: register,
-            });
-        }
+        self.values_from(operands, free);
     }
 
     /// Queues the code of `call`, a call of the builtin of an op, which
@@ -1101,11 +1059,7 @@ impl<'a> Emitter<'a> {
         };
         self.produce(dest, free, move |dst| operation.instr(dst), span);
         for (node, register) in queued.into_iter().rev() {
-            self.tasks.push(Task::Node {
-                node,
-                dest: Dest::Reg(register),
-                free: register,
-            });
+            self.value_into(node, register, register);
         }
     }
 
@@ -1179,11 +1133,7 @@ impl<'a> Emitter<'a> {
             free,
         });
         for (node, register) in queued.into_iter().rev() {
-            self.tasks.push(Task::Node {
-                node,
-                dest: Dest::Reg(register),
-                free: register,
-            });
+            self.value_into(node, register, register);
         }
     }
 
@@ -1255,23 +1205,8 @@ impl<'a> Emitter<'a> {
         }
     }
 
-    /// Emits the unspecified value where `dest` says, with `free` to use.
+    /// Queues the unspecified value where `dest` says, with `free` to use.
     fn unspecified(&mut self, dest: Dest, free: Reg) {
-        match dest {
-            Dest::Reg(dst) | Dest::Values { base: dst, .. } => {
-                self.push(Instr::Unspecified { dst }, None);
-            }
-            Dest::Tail => {
-                self.push(Instr::Unspecified { dst: free }, None);
-                self.push(Instr::Return { src: free }, None);
-            }
-            Dest::Effect => {}
-        }
-    }
-
-    /// Queues the unspecified value where `dest` says, as the value of a
-    /// node whose code is queued after this.
-    fn unspecified_after(&mut self, dest: Dest, free: Reg) {
         match dest {
             Dest::Reg(dst) | Dest::Values { base: dst, .. } => {
                 self.tasks
@@ -1295,6 +1230,16 @@ impl<'a> Emitter<'a> {
             dest: Dest::Reg(register),
             free,
         });
+    }
+
+    /// Queues the code of each of `nodes`, in order, that leaves its value
+    /// in its own register from `first` on, with the registers past that
+    /// one to use.
+    fn values_from(&mut self, nodes: &[NodeId], first: Reg) {
+        for (position, &node) in nodes.iter().enumerate().rev() {
+            let register = first.plus(index(position));
+            self.value_into(node, register, register);
+        }
     }
 
     /// The value of `operator` when it is a standard location. Nothing
@@ -1330,11 +1275,11 @@ impl<'a> Emitter<'a> {
         let Value::Native(native) = self.standard_operator(operator)? else {
             return None;
         };
-        Some((native, self.heap.native(native).code.direct(argc)?))
+        Some((native, self.heap.native(native).direct(argc)?))
     }
 
     /// Queues `children` in order, the last with `dest` and the others for
-    /// their effects, or emits the unspecified value when there are none.
+    /// their effects, or queues the unspecified value when there are none.
     /// The last is in a tail context when `dest` is.
     fn sequence(&mut self, children: &'a [NodeId], dest: Dest, free: Reg) {
         match children.split_last() {

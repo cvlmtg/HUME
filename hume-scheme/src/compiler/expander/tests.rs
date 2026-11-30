@@ -3,8 +3,8 @@ use crate::compiler::IncludeResolver;
 use crate::interpreter::Interpreter;
 use crate::printer::PrintMode;
 use crate::testing::{
-    SOURCE_NAME, add1, as_pair, assert_values, at, compile_source, eval, eval_error, nth, printed,
-    read_sole, span_of, top_level,
+    SOURCE_NAME, add1, as_pair, assert_values, at, compile_source, eval, eval_error,
+    irritant_texts, nth, printed, read_sole, span_of, top_level,
 };
 
 /// The plain symbol of each element `stx`'s spine walk yields. Panics on an
@@ -366,7 +366,7 @@ fn multiple_value_forms_check_their_syntax() {
     ] {
         let error = eval_error(&mut interpreter, source);
         assert_eq!(error.message(), "duplicate variable", "{source}");
-        let variable = printed(interpreter.heap(), error.irritants()[0], PrintMode::Write);
+        let variable = crate::testing::written(&interpreter, error.irritants()[0]);
         assert_eq!(variable, "a", "{source}");
     }
 }
@@ -787,12 +787,7 @@ fn let_syntax_and_letrec_syntax_scope_their_keywords() {
     let source = "(let-syntax ((k (syntax-rules () ((_) 1))) (k (syntax-rules () ((_) 2)))) 1)";
     let error = eval_error(&mut interpreter, source);
     assert_eq!(error.message(), "duplicate variable");
-    let irritants: Vec<String> = error
-        .irritants()
-        .iter()
-        .map(|&irritant| printed(interpreter.heap(), irritant, PrintMode::Write))
-        .collect();
-    assert_eq!(irritants, ["k", source]);
+    assert_eq!(irritant_texts(&interpreter, &error), ["k", source]);
 }
 
 #[test]
@@ -856,14 +851,9 @@ fn malformed_local_keyword_forms_name_the_form() {
         let mut interpreter = Interpreter::new();
         let error = eval_error(&mut interpreter, source);
         assert_eq!(error.message(), message, "{source}");
-        let written: Vec<String> = error
-            .irritants()
-            .iter()
-            .map(|&irritant| printed(interpreter.heap(), irritant, PrintMode::Write))
-            .collect();
         let form = part.unwrap_or(source);
         let expected: Vec<&str> = irritants.into_iter().chain([form]).collect();
-        assert_eq!(written, expected, "{source}");
+        assert_eq!(irritant_texts(&interpreter, &error), expected, "{source}");
         assert_eq!(
             error.backtrace(),
             [at(Some(span_of(source, form)))],

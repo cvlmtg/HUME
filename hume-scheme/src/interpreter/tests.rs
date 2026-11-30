@@ -12,9 +12,9 @@ use crate::printer::PrintMode;
 use crate::reader::{Construct, ReadErrorKind, Reader};
 use crate::testing::{
     MILLION, SOURCE_NAME, TempFile, add1, as_fixnum, as_pair, assert_values, at, call_outcome,
-    compile_form, computed_op, datum_text, detached, eval, eval_error, eval_rooted,
-    fill_to_the_floor, halt_error, irritant_texts, panic_message, printed, serve_loads, span_of,
-    unit_of, written,
+    compile_form, compile_source_in, computed_op, datum_text, detached, eval, eval_error,
+    eval_rooted, fill_to_the_floor, halt_error, irritant_texts, panic_message, printed,
+    serve_loads, span_of, unit_of, written,
 };
 
 mod arities;
@@ -925,12 +925,11 @@ fn a_body_may_define_a_keyword_its_scan_did_not_consult() {
             "keyword defined where it is in use",
             "{source}"
         );
-        let irritants: Vec<String> = error
-            .irritants()
-            .iter()
-            .map(|&irritant| written(&interpreter, irritant))
-            .collect();
-        assert_eq!(irritants, [keyword, definition], "{source}");
+        assert_eq!(
+            irritant_texts(&interpreter, &error),
+            [keyword, definition],
+            "{source}"
+        );
     }
 }
 
@@ -1064,7 +1063,7 @@ fn a_reused_slot_leaves_an_earlier_closures_box_intact() {
         "((lambda () (let ((x 1)) x) (let () (define y y) y)))",
     );
     assert_eq!(error.message(), "unassigned variable");
-    assert_eq!(irritants_written(&interpreter, &error), ["y"]);
+    assert_eq!(irritant_texts(&interpreter, &error), ["y"]);
 }
 
 #[test]
@@ -1326,12 +1325,7 @@ fn keyword_definition_rules_generalize_to_derived_keywords() {
     let source = "(define let (let ((a 1)) a))";
     let error = eval_error(&mut interpreter, source);
     assert_eq!(error.message(), "keyword defined where it is in use");
-    let irritants: Vec<String> = error
-        .irritants()
-        .iter()
-        .map(|&irritant| written(&interpreter, irritant))
-        .collect();
-    assert_eq!(irritants, ["let", source]);
+    assert_eq!(irritant_texts(&interpreter, &error), ["let", source]);
 
     let value = eval(&mut interpreter, "((lambda (when) (when 1 2)) +)");
     assert_eq!(as_fixnum(value), 3);
@@ -1366,15 +1360,6 @@ fn derived_forms_mean_what_the_report_says_whatever_binds_their_keywords() {
     }
 }
 
-/// The `write` text of each irritant of `error`.
-fn irritants_written(interpreter: &Interpreter, error: &Error) -> Vec<String> {
-    error
-        .irritants()
-        .iter()
-        .map(|&irritant| written(interpreter, irritant))
-        .collect()
-}
-
 #[test]
 fn syntax_error_raises_when_expanded() {
     let mut interpreter = Interpreter::new();
@@ -1389,7 +1374,7 @@ fn syntax_error_raises_when_expanded() {
         "(begin (side-effect) (syntax-error \"bad\" 1 x))",
     );
     assert_eq!(error.message(), "bad");
-    assert_eq!(irritants_written(&interpreter, &error), ["1", "x"]);
+    assert_eq!(irritant_texts(&interpreter, &error), ["1", "x"]);
     let x = interpreter.heap.intern("x");
     assert!(matches!(error.irritants()[1], Value::Symbol(symbol) if symbol == x));
     assert_eq!(calls.get(), 0);
@@ -1403,7 +1388,7 @@ fn syntax_error_raises_when_expanded() {
     let source = "(one 1 2)";
     let error = eval_error(&mut interpreter, source);
     assert_eq!(error.message(), "one operand");
-    assert_eq!(irritants_written(&interpreter, &error), ["(1 2)"]);
+    assert_eq!(irritant_texts(&interpreter, &error), ["(1 2)"]);
     assert_eq!(error.backtrace(), [at(Some(0..source.len()))]);
 
     error_about_form(
@@ -1621,7 +1606,7 @@ fn keywords_generalise_to_macros() {
             "{source}"
         );
         assert_eq!(
-            irritants_written(&interpreter, &error),
+            irritant_texts(&interpreter, &error),
             ["def", "(define def 1)"],
             "{source}"
         );
@@ -1655,7 +1640,7 @@ fn keywords_generalise_to_macros() {
     );
     assert_eq!(error.message(), "keyword defined where it is in use");
     assert_eq!(
-        irritants_written(&interpreter, &error),
+        irritant_texts(&interpreter, &error),
         ["foo", "(define foo x)"]
     );
 
@@ -1671,7 +1656,7 @@ fn keywords_generalise_to_macros() {
             "{source}"
         );
         assert_eq!(
-            irritants_written(&interpreter, &error),
+            irritant_texts(&interpreter, &error),
             ["later", later],
             "{source}"
         );
@@ -2151,12 +2136,11 @@ fn a_definition_cannot_rebind_a_keyword_its_own_meaning_depends_on() {
             "keyword defined where it is in use",
             "{source}"
         );
-        let irritants: Vec<String> = error
-            .irritants()
-            .iter()
-            .map(|&irritant| written(&interpreter, irritant))
-            .collect();
-        assert_eq!(irritants, [keyword, definition], "{source}");
+        assert_eq!(
+            irritant_texts(&interpreter, &error),
+            [keyword, definition],
+            "{source}"
+        );
     }
     let value = eval(&mut interpreter, "(define x (if #t 1 2)) (begin x)");
     assert_eq!(as_fixnum(value), 1);
@@ -2479,12 +2463,7 @@ fn an_error_in_a_tail_call_keeps_the_callers_frame() {
             .expect("the definitions run");
         let error = eval_error(&mut interpreter, call);
         assert_eq!(error.message(), message, "{call}");
-        let written_irritants: Vec<String> = error
-            .irritants()
-            .iter()
-            .map(|&irritant| written(&interpreter, irritant))
-            .collect();
-        assert_eq!(written_irritants, irritants, "{call}");
+        assert_eq!(irritant_texts(&interpreter, &error), irritants, "{call}");
         assert_eq!(
             error.backtrace(),
             [
@@ -3033,7 +3012,7 @@ fn include_failures_name_the_form_and_the_file() {
     let error = eval_error(&mut interpreter, source);
     assert_eq!(error.message(), "cannot include");
     assert_eq!(
-        irritants_written(&interpreter, &error),
+        irritant_texts(&interpreter, &error),
         ["\"a.scm\"", "\"no include resolver\""]
     );
     assert_eq!(error.backtrace(), [at(Some(0..source.len()))]);
@@ -3043,7 +3022,7 @@ fn include_failures_name_the_form_and_the_file() {
     let error = eval_error(&mut interpreter, source);
     assert_eq!(error.message(), "cannot include");
     assert_eq!(
-        irritants_written(&interpreter, &error),
+        irritant_texts(&interpreter, &error),
         ["\"a.scm\"", "\"no a.scm for test\""]
     );
     assert_eq!(error.backtrace(), [at(Some(0..source.len()))]);
@@ -3130,7 +3109,7 @@ fn a_file_that_includes_itself_is_an_error() {
         assert_eq!(*calls.borrow(), asked, "{source}");
         assert_eq!(error.message(), "cannot include", "{source}");
         assert_eq!(
-            irritants_written(&interpreter, &error),
+            irritant_texts(&interpreter, &error),
             [
                 format!("{file:?}"),
                 "\"the file includes itself\"".to_owned()
@@ -3251,9 +3230,20 @@ fn operands(op: InlineOp) -> String {
 }
 
 /// The instructions of every code `source`'s one datum compiles to in
-/// `interpreter`'s environment.
-fn instructions(interpreter: &mut Interpreter, source: &str) -> Vec<Instr> {
-    let form = compile_form(source, &mut interpreter.heap, &mut interpreter.top);
+/// `environment`.
+fn instructions(
+    interpreter: &mut Interpreter,
+    environment: EnvironmentHandle,
+    source: &str,
+) -> Vec<Instr> {
+    let form = compile_source_in(
+        source,
+        &mut interpreter.heap,
+        &mut interpreter.top,
+        environment,
+    )
+    .result
+    .unwrap_or_else(|error| panic!("{source:?} does not compile: {error:?}"));
     unit_of(&interpreter.heap, form)
         .codes
         .iter()
@@ -3264,11 +3254,12 @@ fn instructions(interpreter: &mut Interpreter, source: &str) -> Vec<Instr> {
 #[test]
 fn builtin_calls_compile_inline_by_operand_count() {
     let mut interpreter = Interpreter::new();
+    let interaction = interpreter.top.interaction();
     let numeric = NUMERIC_OPS.map(|(name, op)| (name, InlineOp::Binary(BinaryOp::Numeric(op))));
     for (name, op) in numeric.into_iter().chain(FIXED_ARITY_OPS) {
         let operands = operands(op);
         let source = format!("(lambda ({operands}) ({name} {operands}))");
-        let code = instructions(&mut interpreter, &source);
+        let code = instructions(&mut interpreter, interaction, &source);
         assert!(
             code.iter().any(|&instr| computed_op(instr) == Some(op)),
             "{source}: {code:?}"
@@ -3295,7 +3286,7 @@ fn builtin_calls_compile_inline_by_operand_count() {
         ("(lambda (a b) (not a b))", true),
         ("(lambda (car p) (car p))", false),
     ] {
-        let code = instructions(&mut interpreter, source);
+        let code = instructions(&mut interpreter, interaction, source);
         let called = |instr: &Instr| match instr {
             Instr::CallDirect { .. } => Some(true),
             Instr::Call { .. } | Instr::TailCall { .. } => Some(false),

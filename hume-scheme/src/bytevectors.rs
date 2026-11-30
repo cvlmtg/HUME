@@ -18,14 +18,6 @@ use crate::sequence::{
 };
 use crate::value::Value;
 
-/// `value` as a bytevector, for an argument whose template is bytevector.
-fn bytevector(value: Value) -> Result<BytevectorHandle, Error> {
-    match value {
-        Value::Bytevector(bytevector) => Ok(bytevector),
-        _ => Err(Error::not_a_bytevector(value)),
-    }
-}
-
 /// `value` as a byte, for an argument whose template is byte: an exact
 /// integer in 0..=255.
 pub(crate) fn byte(value: Value) -> Result<u8, Error> {
@@ -45,7 +37,10 @@ impl Indexed for BytevectorHandle {
     type Element = u8;
 
     fn narrow(value: Value) -> Result<Self, Error> {
-        bytevector(value)
+        match value {
+            Value::Bytevector(bytevector) => Ok(bytevector),
+            _ => Err(Error::not_a_bytevector(value)),
+        }
     }
 
     fn narrow_element(value: Value) -> Result<u8, Error> {

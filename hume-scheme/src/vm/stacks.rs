@@ -1,15 +1,15 @@
-//! The VM's four stacks: the values, which hold each frame's slots from its
-//! base on with its operator just below; the frames, one record per active
-//! call, which a copy reads whole; and beside them, in frame order, the
-//! cells of each closure frame and the activation of each frame that is no
-//! closure frame. Only [`Stacks`] changes their lengths, so the four stay
-//! in step: the values above a frame's start are its own and those of the
-//! frames above it, the protocol activations are those of the protocol
-//! frames, the one of a frame is at the index the frame names, and a
-//! frame's cells start at the index it names and end where the next
-//! frame's start. Ending or cutting frames cuts the other three with them,
-//! and a change of the values' length inside the running frame stays at or
-//! above its base.
+//! The VM's stacks: the values, which hold each frame's slots from its base
+//! on with its operator just below; the frames, one record per active call,
+//! which a copy reads whole; and beside them, in frame order, the cells of
+//! each closure frame and the activations of the loop, control and
+//! evaluation frames, one stack for each kind. Only [`Stacks`] changes
+//! their lengths, so they stay in step: the values above a frame's start
+//! are its own and those of the frames above it, the activations of a kind
+//! are those of the frames of that kind, the one of a frame is at the index
+//! its [`Kind`] names, and a frame's cells start at the index it names and
+//! end where the next frame's start. Ending or cutting frames cuts the
+//! others with them, and a change of the values' length inside the running
+//! frame stays at or above its base.
 
 use std::ops::{Index, IndexMut, Range};
 
@@ -60,29 +60,37 @@ impl IndexMut<usize> for Stacks {
     }
 }
 
-/// What a frame runs, as the frames keep it.
+/// What a frame runs, as the frames keep it: a closure frame's activation,
+/// or the index of a loop, control or evaluation frame's activation among
+/// those of its kind, which the stacks keep beside the frames.
 #[derive(Clone, Copy)]
 pub(super) enum Kind {
     Closure(Running),
-    /// A loop, control or evaluation frame, whose activation the stacks
-    /// keep beside it.
-    Protocol(ProtocolIndex),
+    Loop(LoopIndex),
+    Control(ControlIndex),
+    Evaluating(EvaluationIndex),
 }
 
-/// The index of a protocol frame's activation among the protocol
+/// The index of a loop frame's activation among the loop activations,
+/// which only [`Stacks`] gives out.
+#[derive(Clone, Copy)]
+pub(super) struct LoopIndex(usize);
+
+/// The index of a control frame's activation among the control
 /// activations, which only [`Stacks`] gives out.
 #[derive(Clone, Copy)]
-pub(super) struct ProtocolIndex(usize);
+pub(super) struct ControlIndex(usize);
+
+/// The index of an evaluation frame's activation among the evaluation
+/// activations, which only [`Stacks`] gives out.
+#[derive(Clone, Copy)]
+pub(super) struct EvaluationIndex(usize);
 
 /// What a frame runs, as it starts: a closure frame with its count of
-/// cells, or a protocol frame, which has none.
+/// cells, or the activation of a loop, control or evaluation frame, which
+/// has none.
 pub(super) enum Activation {
     Closure(Running, usize),
-    Protocol(Protocol),
-}
-
-/// The activation of a frame that is no closure frame.
-pub(super) enum Protocol {
     Loop(Looping),
     Control(Controlling),
     Evaluating(Box<Evaluating>),
@@ -101,13 +109,35 @@ pub(super) struct Stacks {
     values: Vec<Value>,
     frames: Vec<Frame>,
     cells: Vec<Variable>,
-    protocols: Vec<Protocol>,
+    loops: Vec<Looping>,
+    controls: Vec<Controlling>,
+    evaluations: Vec<Evaluating>,
 }
 
 impl Stacks {
-    /// The activations of the protocol frames, from the outermost.
-    pub(super) fn protocols(&self) -> &[Protocol] {
-        &self.protocols
+    /// The activations of the loop frames, from the outermost.
+    pub(super) fn loops(&self) -> &[Looping] {
+        &self.loops
+    }
+
+    /// The activation of the loop frame whose kind names `index`.
+    pub(super) fn looping(&mut self, index: LoopIndex) -> &mut Looping {
+        &mut self.loops[index.0]
+    }
+
+    /// The activation of the control frame whose kind names `index`.
+    pub(super) fn controlling(&mut self, index: ControlIndex) -> &mut Controlling {
+        &mut self.controls[index.0]
+    }
+
+    /// The activation of the evaluation frame whose kind names `index`,
+    /// with the values, which a round reads while it changes the
+    /// activation.
+    pub(super) fn evaluating_and_values(
+        &mut self,
+        index: EvaluationIndex,
+    ) -> (&mut Evaluating, &[Value]) {
+        (&mut self.evaluations[index.0], &self.values)
     }
 
     /// How many frames are active.
@@ -119,7 +149,9 @@ impl Stacks {
         self.values.is_empty()
             && self.frames.is_empty()
             && self.cells.is_empty()
-            && self.protocols.is_empty()
+            && self.loops.is_empty()
+            && self.controls.is_empty()
+            && self.evaluations.is_empty()
     }
 
     /// The values, from the outermost frame's.
@@ -208,11 +240,9 @@ impl Stacks {
     pub(super) fn view(&self, frame: Frame) -> View<'_> {
         match frame.kind {
             Kind::Closure(running) => View::Closure(running),
-            Kind::Protocol(ProtocolIndex(index)) => match &self.protocols[index] {
-                Protocol::Loop(looping) => View::Loop(looping),
-                Protocol::Control(controlling) => View::Control(controlling),
-                Protocol::Evaluating(evaluating) => View::Evaluating(evaluating),
-            },
+            Kind::Loop(index) => View::Loop(&self.loops[index.0]),
+            Kind::Control(index) => View::Control(&self.controls[index.0]),
+            Kind::Evaluating(index) => View::Evaluating(&self.evaluations[index.0]),
         }
     }
 
@@ -230,34 +260,11 @@ impl Stacks {
                 ..
             }) => Some(running),
             Some(Frame {
-                kind: Kind::Protocol(_),
+                kind: Kind::Loop(_) | Kind::Control(_) | Kind::Evaluating(_),
                 ..
             })
             | None => None,
         }
-    }
-
-    /// The activation of the running frame when it is a protocol frame,
-    /// the last of the protocol activations.
-    pub(super) fn running_protocol(&mut self) -> Option<&mut Protocol> {
-        self.running_protocol_and_values().0
-    }
-
-    /// The activation [`Stacks::running_protocol`] gives, with the values,
-    /// which a round reads while it changes the activation.
-    pub(super) fn running_protocol_and_values(&mut self) -> (Option<&mut Protocol>, &[Value]) {
-        let protocol = match self.frames.last() {
-            Some(Frame {
-                kind: Kind::Protocol(_),
-                ..
-            }) => self.protocols.last_mut(),
-            Some(Frame {
-                kind: Kind::Closure(_),
-                ..
-            })
-            | None => None,
-        };
-        (protocol, &self.values)
     }
 
     /// Starts a frame whose slot 0 is at the value index `base` above the
@@ -270,9 +277,17 @@ impl Stacks {
                 self.cells.resize(cells + count, Variable::Unassigned);
                 Kind::Closure(running)
             }
-            Activation::Protocol(protocol) => {
-                self.protocols.push(protocol);
-                Kind::Protocol(ProtocolIndex(self.protocols.len() - 1))
+            Activation::Loop(looping) => {
+                self.loops.push(looping);
+                Kind::Loop(LoopIndex(self.loops.len() - 1))
+            }
+            Activation::Control(controlling) => {
+                self.controls.push(controlling);
+                Kind::Control(ControlIndex(self.controls.len() - 1))
+            }
+            Activation::Evaluating(evaluating) => {
+                self.evaluations.push(*evaluating);
+                Kind::Evaluating(EvaluationIndex(self.evaluations.len() - 1))
             }
         };
         self.frames.push(Frame { base, cells, kind });
@@ -284,8 +299,20 @@ impl Stacks {
     fn pop_frame(&mut self) -> Frame {
         let frame = self.frames.pop().expect("a running VM has a frame");
         self.cells.truncate(frame.cells);
-        if let Kind::Protocol(_) = frame.kind {
-            self.protocols.pop();
+        match frame.kind {
+            Kind::Closure(_) => {}
+            Kind::Loop(index) => {
+                debug_assert_eq!(index.0 + 1, self.loops.len(), "frames end in order");
+                self.loops.pop();
+            }
+            Kind::Control(index) => {
+                debug_assert_eq!(index.0 + 1, self.controls.len(), "frames end in order");
+                self.controls.pop();
+            }
+            Kind::Evaluating(index) => {
+                debug_assert_eq!(index.0 + 1, self.evaluations.len(), "frames end in order");
+                self.evaluations.pop();
+            }
         }
         frame
     }
@@ -341,17 +368,9 @@ impl Stacks {
             return;
         };
         self.move_down(kept, first_cut.start());
-        self.cells.truncate(first_cut.cells);
-        let protocol = self.frames[len..]
-            .iter()
-            .find_map(|frame| match frame.kind {
-                Kind::Protocol(ProtocolIndex(index)) => Some(index),
-                Kind::Closure(_) => None,
-            });
-        if let Some(index) = protocol {
-            self.protocols.truncate(index);
+        while self.frames.len() > len {
+            self.pop_frame();
         }
-        self.frames.truncate(len);
     }
 
     /// Moves the values in `kept` down to the stack index `to` on, and
@@ -371,7 +390,9 @@ impl Stacks {
         self.values.clear();
         self.frames.clear();
         self.cells.clear();
-        self.protocols.clear();
+        self.loops.clear();
+        self.controls.clear();
+        self.evaluations.clear();
     }
 
     /// Every frame, from the outermost.

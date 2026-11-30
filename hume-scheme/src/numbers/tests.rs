@@ -1,8 +1,7 @@
 use crate::interpreter::Interpreter;
-use crate::printer::PrintMode;
 use crate::testing::{
     assert_allocation_independent_of_count, assert_raises, assert_values, datum_text, eval,
-    eval_error, irritant_texts, printed, string_text,
+    eval_error, irritant_texts, string_text, written,
 };
 use crate::value::Value;
 
@@ -158,10 +157,7 @@ fn arithmetic_matches_the_report() {
             ("(even? 4.0)", "#t"),
         ],
     );
-    let value = eval(&mut interpreter, "(rationalize .3 (/ 1 10))");
-    let Value::Flonum(third) = value else {
-        panic!("(rationalize .3 (/ 1 10)) is {value:?}");
-    };
+    let third = flonum(&mut interpreter, "(rationalize .3 (/ 1 10))");
     assert!((third - 1.0 / 3.0).abs() < 1e-15, "{third}");
 }
 
@@ -577,10 +573,7 @@ fn division_rounds_an_inexact_quotient_to_the_nearest_flonum() {
         (2_681_770_801_958_898_423, 429),
         (-6_018_891_635_052_843_105, 874_709_080_445_262_125),
     ] {
-        let value = eval(&mut interpreter, &format!("(/ {a} {b})"));
-        let Value::Flonum(quotient) = value else {
-            panic!("(/ {a} {b}) is {value:?}");
-        };
+        let quotient = flonum(&mut interpreter, &format!("(/ {a} {b})"));
         let neighbours = [quotient.next_up(), quotient.next_down()];
         let floor = neighbours
             .iter()
@@ -820,10 +813,7 @@ fn inexact_quotients_past_two_to_the_53_match_fixnum_division() {
             let (truncated, floored) = integer_quotients(x, y);
             for (procedure, expected) in [("quotient", truncated), ("floor-quotient", floored)] {
                 let source = format!("({procedure} {:?} {y})", x as f64);
-                let value = eval(&mut interpreter, &source);
-                let Value::Flonum(quotient) = value else {
-                    panic!("{source} is {value:?}");
-                };
+                let quotient = flonum(&mut interpreter, &source);
                 assert_eq!(quotient, expected as f64, "{source}");
             }
         }
@@ -1076,10 +1066,7 @@ fn inexact_rationalize_matches_a_search_by_denominator() {
                 -simplest_sixty_fourths(-high, -low)
             };
             let source = format!("(rationalize {x:?} {y:?})");
-            let value = eval(&mut interpreter, &source);
-            let Value::Flonum(result) = value else {
-                panic!("{source} is {value:?}");
-            };
+            let result = flonum(&mut interpreter, &source);
             assert_eq!(result, expected, "{source}");
         }
     }
@@ -1099,10 +1086,7 @@ fn inexact_rationalize_stays_within_the_tolerance_of_narrow_ranges() {
         for factor in [1e-17, 2.2e-16, 4.4e-16, 1e-15, 1e-12, 1e-8] {
             let y = x * factor;
             let source = format!("(rationalize {x:?} {y:?})");
-            let value = eval(&mut interpreter, &source);
-            let Value::Flonum(result) = value else {
-                panic!("{source} is {value:?}");
-            };
+            let result = flonum(&mut interpreter, &source);
             assert!(
                 (result - x).abs() <= y + x * 4.0 * f64::EPSILON,
                 "{source} is {result}"
@@ -1369,15 +1353,13 @@ fn number_to_string_writes_each_radix() {
         assert_eq!(string_text(&interpreter, value), expected, "{source}");
     }
     let value = eval(&mut interpreter, "1e21");
-    let written = printed(interpreter.heap(), value, PrintMode::Write);
+    let expected = written(&interpreter, value);
     let value = eval(&mut interpreter, "(number->string 1e21)");
-    assert_eq!(string_text(&interpreter, value), written);
+    assert_eq!(string_text(&interpreter, value), expected);
     for x in [
         "0.5", "-2.0", "1e300", "+inf.0", "+nan.0", "-0.0", "1e-300", "1e-308", "5e-324",
     ] {
-        let Value::Flonum(expected) = eval(&mut interpreter, x) else {
-            panic!("{x} reads as a flonum");
-        };
+        let expected = flonum(&mut interpreter, x);
         for radix in [2, 8, 16] {
             let value = eval(&mut interpreter, &format!("(number->string {x} {radix})"));
             let text = string_text(&interpreter, value);
@@ -1524,7 +1506,7 @@ fn delivered(interpreter: &mut Interpreter, call: &str) -> String {
         interpreter,
         &format!("(call-with-values (lambda () {call}) list)"),
     );
-    printed(interpreter.heap(), value, PrintMode::Write)
+    written(interpreter, value)
 }
 
 #[test]
@@ -1567,7 +1549,7 @@ fn floor_and_truncate_division_deliver_quotient_then_remainder() {
                             "(list ({rounding}-quotient {a} {b}) ({rounding}-remainder {a} {b}))"
                         ),
                     );
-                    let expected = printed(interpreter.heap(), pair, PrintMode::Write);
+                    let expected = written(&interpreter, pair);
                     assert_eq!(delivered(&mut interpreter, &call), expected, "{call}");
                 }
             }

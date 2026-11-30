@@ -77,19 +77,20 @@ use std::vec;
 use rustc_hash::FxHashMap;
 
 use super::room::{Place, Start};
-use super::stacks::{Activation, Protocol, Stacks};
+use super::stacks::{Activation, EvaluationIndex};
 use super::{Site, Vm};
 use crate::compiler::{
-    CondExpandRefusal, Environment, ImportConflict, Imports, Origin, TopLevelForm, compile,
-    select_declarations, top_level_form,
+    Environment, ImportConflict, Imports, Origin, TopLevelForm, compile, top_level_form,
 };
 use crate::error::{Error, Halt, Location};
-use crate::heap::{ClosureHandle, EnvironmentHandle, Heap, Rooted, StringHandle};
-use crate::library::{Found, ImportSet, Library, LibraryName, Loading, import_declaration};
-use crate::lists::elements;
+use crate::heap::{EnvironmentHandle, Heap, Rooted, StringHandle};
+use crate::library::{
+    Declaration, Found, ImportSet, Included, Library, LibraryName, Loading, define_library,
+};
 use crate::reader::{Reader, SpanTable, Suspended};
+use crate::strings;
 use crate::symbol::Symbol;
-use crate::toplevel::{Reading, TopLevel, filenames, read_data};
+use crate::toplevel::{Reading, TopLevel, read_data};
 use crate::value::Value;
 
 /// An evaluation frame's activation.
@@ -199,10 +200,8 @@ enum Step {
         contents: String,
         fold_case: bool,
     },
-    /// The import sets of an import declaration, each with where it is.
-    Import(Vec<(Value, Location)>),
-    /// The procedure that runs a body form.
-    Run(ClosureHandle),
+    /// An import declaration, or the procedure that runs a body form.
+    Form(TopLevelForm),
 }
 
 /// What one export spec exports: the binding `internal` names in the
@@ -264,15 +263,6 @@ impl Item {
     }
 }
 
-/// What an include declaration stands for.
-#[derive(Clone, Copy)]
-enum Included {
-    /// `include` and `include-ci`: body forms, read folded when `fold_case`.
-    Body { fold_case: bool },
-    /// `include-library-declarations`: declarations.
-    Declarations,
-}
-
 /// A text of top-level forms and how far it has been read: a source an
 /// embedder evaluates, or the file a `load` or a library's `include` does.
 pub(crate) struct Text {
@@ -313,7 +303,7 @@ impl Text {
         Self {
             environment,
             source: Rc::from(name),
-            reader: Suspended::new(Rc::from(source), false),
+            reader: Suspended::new(Box::from(source), false),
             imports,
             delivered: Delivered::Last,
         }
@@ -333,7 +323,7 @@ impl Text {
         Self {
             environment,
             source: Rc::from(source),
-            reader: Suspended::new(Rc::from(contents), fold_case),
+            reader: Suspended::new(contents.into_boxed_str(), fold_case),
             imports,
             delivered: Delivered::Unspecified,
         }
@@ -372,6 +362,16 @@ impl Text {
 }
 
 impl Evaluating {
+    /// The activation of an `eval` frame that took no frame's place.
+    #[cfg(test)]
+    pub(super) fn eval() -> Self {
+        Self {
+            job: Job::Eval,
+            site: None,
+            raised: Vec::new(),
+        }
+    }
+
     /// The call the frame took the place of, if any.
     pub(super) fn site(&self) -> Option<Site> {
         self.site.clone()
@@ -470,41 +470,49 @@ impl Vm {
             site,
             raised: Vec::new(),
         };
-        let activation = Activation::Protocol(Protocol::Evaluating(Box::new(evaluating)));
+        let activation = Activation::Evaluating(Box::new(evaluating));
         self.start(base, activation, start);
     }
 
-    /// Runs one round of the running frame, an evaluation frame whose
-    /// slots start at the stack index `base`. The locations of an error the
-    /// round returns move to the frame, which a backtrace lists ahead of
-    /// the frame's place.
+    /// Runs one round of the running frame, the evaluation frame whose kind
+    /// names `index` and whose slots start at the stack index `base`. The
+    /// locations of an error the round returns move to the frame, which a
+    /// backtrace lists ahead of the frame's place.
     pub(super) fn evaluation_round(
         &mut self,
         heap: &mut Heap,
         top: &mut TopLevel,
+        index: EvaluationIndex,
         base: usize,
     ) -> Result<(), Error> {
-        self.job_round(heap, top, base).map_err(|mut error| {
+        self.job_round(heap, top, index, base).map_err(|mut error| {
             let raised = error.take_backtrace();
             if !raised.is_empty() {
                 // A round reads and compiles before it starts a frame, so
                 // the frame that erred is the running one.
-                running_evaluation(&mut self.stacks).raised = raised;
+                self.stacks.evaluating_and_values(index).0.raised = raised;
             }
             error
         })
     }
 
-    /// Runs one round of the job of the running frame, an evaluation frame
-    /// whose slots start at the stack index `base`.
-    fn job_round(&mut self, heap: &mut Heap, top: &mut TopLevel, base: usize) -> Result<(), Error> {
-        let job = &running_evaluation(&mut self.stacks).job;
+    /// Runs one round of the job of the running frame, the evaluation frame
+    /// whose kind names `index` and whose slots start at the stack index
+    /// `base`.
+    fn job_round(
+        &mut self,
+        heap: &mut Heap,
+        top: &mut TopLevel,
+        index: EvaluationIndex,
+        base: usize,
+    ) -> Result<(), Error> {
+        let job = &self.stacks.evaluating_and_values(index).0.job;
         let (slots, text) = (job.slots(), matches!(job, Job::Text(_)));
         if text && self.stacks.height() > base + slots {
             self.stacks[base + Text::VALUE] = self.stacks[base + slots];
         }
         self.stacks.cut_values(base + slots);
-        let (evaluating, values) = running_evaluation_and_values(&mut self.stacks);
+        let (evaluating, values) = self.stacks.evaluating_and_values(index);
         let slots = &values[base..];
         match &mut evaluating.job {
             Job::Import { sets, importing } => {
@@ -527,10 +535,10 @@ impl Vm {
                     }
                 }
             }
-            Job::Eval => self.eval_round(heap, top, base),
+            Job::Eval => self.eval_round(heap, top, index, base),
             Job::Load { environment_given } => {
                 let environment_given = *environment_given;
-                self.load_round(heap, top, base, environment_given)
+                self.load_round(heap, top, index, base, environment_given)
             }
             Job::Text(text) => {
                 let environment = text.environment;
@@ -543,15 +551,7 @@ impl Vm {
                         self.stacks.push(value);
                         self.finish(heap, 1)
                     }
-                    Some(TopLevelForm::Import(sets)) => {
-                        let start = self.admit(Place::Above)?;
-                        self.import_frame(environment, sets, start);
-                        Ok(())
-                    }
-                    Some(TopLevelForm::Run(form)) => {
-                        self.stacks.push(Value::Closure(form));
-                        self.call(heap, 0, Place::Above)
-                    }
+                    Some(form) => self.form_round(heap, environment, form),
                 }
             }
             Job::Library(load) => {
@@ -572,16 +572,31 @@ impl Vm {
                         self.text_frame(text, start);
                         Ok(())
                     }
-                    Step::Import(sets) => {
-                        let start = self.admit(Place::Above)?;
-                        self.import_frame(environment, sets, start);
-                        Ok(())
-                    }
-                    Step::Run(form) => {
-                        self.stacks.push(Value::Closure(form));
-                        self.call(heap, 0, Place::Above)
-                    }
+                    Step::Form(form) => self.form_round(heap, environment, form),
                 }
+            }
+        }
+    }
+
+    /// Goes on with `form`, a top-level form of a text or a library whose
+    /// environment is `environment`, in a frame above the running one: an
+    /// import frame of an import declaration's sets, or a call of the
+    /// procedure that runs any other form.
+    fn form_round(
+        &mut self,
+        heap: &mut Heap,
+        environment: EnvironmentHandle,
+        form: TopLevelForm,
+    ) -> Result<(), Error> {
+        match form {
+            TopLevelForm::Import(sets) => {
+                let start = self.admit(Place::Above)?;
+                self.import_frame(environment, sets, start);
+                Ok(())
+            }
+            TopLevelForm::Run(form) => {
+                self.stacks.push(Value::Closure(form));
+                self.call(heap, 0, Place::Above)
             }
         }
     }
@@ -624,6 +639,7 @@ impl Vm {
         &mut self,
         heap: &mut Heap,
         top: &mut TopLevel,
+        index: EvaluationIndex,
         base: usize,
     ) -> Result<(), Error> {
         let datum = self.stacks[base];
@@ -634,8 +650,8 @@ impl Vm {
             TopLevelForm::Import(sets) => {
                 self.stacks.cut_values(base);
                 let job = self.push_import_slots(environment, sets);
-                running_evaluation(&mut self.stacks).job = job;
-                self.job_round(heap, top, base)
+                self.stacks.evaluating_and_values(index).0.job = job;
+                self.job_round(heap, top, index, base)
             }
             TopLevelForm::Run(form) => {
                 self.stacks.push(Value::Closure(form));
@@ -652,13 +668,12 @@ impl Vm {
         &mut self,
         heap: &mut Heap,
         top: &mut TopLevel,
+        index: EvaluationIndex,
         base: usize,
         environment_given: bool,
     ) -> Result<(), Error> {
         let filename = self.stacks[base];
-        let Value::String(name) = filename else {
-            return Err(Error::not_a_string(filename));
-        };
+        let name = strings::string(filename)?;
         let environment = if environment_given {
             environment_argument(self.stacks[base + 1])?
         } else {
@@ -672,8 +687,8 @@ impl Vm {
         let text = Text::file(environment, source, contents, false, imports);
         self.stacks.cut_values(base);
         self.push_text_slots(&text);
-        running_evaluation(&mut self.stacks).job = Job::Text(text);
-        self.job_round(heap, top, base)
+        self.stacks.evaluating_and_values(index).0.job = Job::Text(text);
+        self.job_round(heap, top, index, base)
     }
 }
 
@@ -744,7 +759,7 @@ impl Vm {
         {
             return Err(not_it());
         }
-        let (declared, declarations) = library_form(heap, form, &name)?;
+        let (declared, declarations) = define_library(heap, form, &name)?;
         let environment = heap.alloc_environment(Environment::open());
         let mut load = LibraryLoad {
             name: declared,
@@ -816,64 +831,35 @@ impl LibraryLoad {
                 }
                 Item::Body(item) => {
                     let form = compile(heap, item, origin, top, self.environment)?;
-                    return Ok(Step::Run(form));
+                    return Ok(Step::Form(TopLevelForm::Run(form)));
                 }
                 Item::Declaration(item) => {
-                    if let Some(sets) = import_declaration(heap, item, origin, top)? {
-                        return Ok(Step::Import(sets));
-                    }
-                    let malformed = || Error::malformed_define_library(item);
-                    let mut parts = elements(heap, item).map_err(|_| malformed())?.into_iter();
-                    let cursor = |items| Cursor {
-                        items,
-                        spans: Rc::clone(&spans),
-                        reading: reading.clone(),
-                        _keeps: None,
-                    };
-                    let included = match parts.next() {
-                        Some(Value::Symbol(Symbol::EXPORT)) => {
-                            for spec in parts {
-                                let (internal, external) =
-                                    export_spec(heap, spec).ok_or_else(malformed)?;
-                                self.exports.push(Exported {
+                    let items = match Declaration::parse(heap, item, origin, top)? {
+                        Declaration::Import(sets) => {
+                            return Ok(Step::Form(TopLevelForm::Import(sets)));
+                        }
+                        Declaration::Export(specs) => {
+                            let at = &self.at;
+                            self.exports
+                                .extend(specs.into_iter().map(|(internal, external)| Exported {
                                     internal,
                                     external,
-                                    at: self.at.clone(),
-                                });
-                            }
+                                    at: at.clone(),
+                                }));
                             continue;
                         }
-                        Some(Value::Symbol(Symbol::BEGIN)) => {
-                            self.cursors.push(cursor(Items::Body(parts)));
-                            continue;
+                        Declaration::Body(forms) => Items::Body(forms),
+                        Declaration::Declarations(declarations) => {
+                            Items::Declarations(declarations)
                         }
-                        Some(Value::Symbol(Symbol::COND_EXPAND)) => {
-                            let Value::Pair(pair) = item else {
-                                unreachable!("a declaration with a head is a pair");
-                            };
-                            let clauses = heap.cdr(pair);
-                            let selected = select_declarations(heap, &mut top.libraries, clauses)
-                                .map_err(|refusal| match refusal {
-                                CondExpandRefusal::Malformed => malformed(),
-                                CondExpandRefusal::NoClause => Error::no_cond_expand_clause(item),
-                            })?;
-                            let declarations = elements(heap, selected).map_err(|_| malformed())?;
-                            self.cursors
-                                .push(cursor(Items::Declarations(declarations.into_iter())));
-                            continue;
-                        }
-                        Some(Value::Symbol(Symbol::INCLUDE)) => Included::Body { fold_case: false },
-                        Some(Value::Symbol(Symbol::INCLUDE_CI)) => {
-                            Included::Body { fold_case: true }
-                        }
-                        Some(Value::Symbol(Symbol::INCLUDE_LIBRARY_DECLARATIONS)) => {
-                            Included::Declarations
-                        }
-                        _ => return Err(malformed()),
+                        Declaration::Include(included, files) => Items::Files(included, files),
                     };
-                    let filenames = filenames(parts).ok_or_else(malformed)?;
-                    self.cursors
-                        .push(cursor(Items::Files(included, filenames.into_iter())));
+                    self.cursors.push(Cursor {
+                        items,
+                        spans,
+                        reading,
+                        _keeps: None,
+                    });
                 }
             }
         }
@@ -943,71 +929,11 @@ impl LibraryLoad {
     }
 }
 
-/// The activation of the running frame, an evaluation frame.
-fn running_evaluation(stacks: &mut Stacks) -> &mut Evaluating {
-    running_evaluation_and_values(stacks).0
-}
-
-/// The activation of the running frame, an evaluation frame, with the
-/// values.
-fn running_evaluation_and_values(stacks: &mut Stacks) -> (&mut Evaluating, &[Value]) {
-    let (Some(Protocol::Evaluating(evaluating)), values) = stacks.running_protocol_and_values()
-    else {
-        unreachable!("an evaluation round runs in an evaluation frame");
-    };
-    (evaluating, values)
-}
-
 /// The environment `value`, an argument of `eval` or `load`, is; a value
 /// that is no environment is `not an environment`.
 fn environment_argument(value: Value) -> Result<EnvironmentHandle, Error> {
     match value {
         Value::Environment(environment) => Ok(environment),
         other => Err(Error::not_an_environment(other)),
-    }
-}
-
-/// The name, as it is written, and the declarations of `form`, the datum
-/// of the source of the library `name`. A datum that is no `define-library`
-/// of `name` is `library source does not define it`, and a `define-library`
-/// whose name or declarations are not well formed is `malformed
-/// define-library`.
-fn library_form(
-    heap: &Heap,
-    form: Value,
-    name: &LibraryName,
-) -> Result<(Value, vec::IntoIter<Value>), Error> {
-    let not_it = || Error::library_source_does_not_define(name.datum());
-    let Value::Pair(pair) = form else {
-        return Err(not_it());
-    };
-    let Value::Symbol(Symbol::DEFINE_LIBRARY) = heap.car(pair) else {
-        return Err(not_it());
-    };
-    let malformed = || Error::malformed_define_library(form);
-    let mut parts = elements(heap, form).map_err(|_| malformed())?.into_iter();
-    parts.next();
-    let declared = parts.next().ok_or_else(malformed)?;
-    let parsed = LibraryName::parse(heap, declared).ok_or_else(malformed)?;
-    if parsed != *name {
-        return Err(not_it());
-    }
-    Ok((declared, parts))
-}
-
-/// The binding an export spec exports, by the identifier that names it in
-/// the library, and the name it exports it under; `None` when `spec` is no
-/// export spec.
-fn export_spec(heap: &Heap, spec: Value) -> Option<(Symbol, Symbol)> {
-    if let Value::Symbol(name) = spec {
-        return Some((name, name));
-    }
-    match elements(heap, spec).ok()?.as_slice() {
-        &[
-            Value::Symbol(Symbol::RENAME),
-            Value::Symbol(internal),
-            Value::Symbol(external),
-        ] => Some((internal, external)),
-        _ => None,
     }
 }
