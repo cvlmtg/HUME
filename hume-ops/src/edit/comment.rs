@@ -348,6 +348,17 @@ fn line_token_deletion(
     ClusterRange::between(text.full_slice(), token.start(), end)
 }
 
+/// Whether `tokens` make the line whose indent ends at `start` a comment
+/// line: a line token starts there, no block opener at least as long does,
+/// and the line is not a shebang.
+pub fn starts_line_comment(
+    text: &BufferText,
+    start: ClusterStart,
+    tokens: CommentTokens<'_>,
+) -> bool {
+    line_comment_token(text, start, tokens).is_some()
+}
+
 /// The longest line token of `tokens` at `start`, a line's indent end: a
 /// line that has one is a comment line. It is not one when a block opener
 /// at least as long starts there (Lua's `--[[` after `--`), or when it is a

@@ -20,6 +20,7 @@ pub use align::align_selections;
 pub use case::{make_text_capitalized, make_text_lowercase, make_text_uppercase};
 pub use comment::{
     CommentPlan, CommentPlanError, MultiLineComments, apply_comment_plan, plan_comment_toggle,
+    starts_line_comment,
 };
 pub use delete::{
     Removal, dedent_tab_backward, delete_char_backward, delete_char_forward, delete_selection,
@@ -35,10 +36,10 @@ pub use increment::{
 pub use indent::{indent_lines, unindent_lines};
 pub use insert::{
     LineBreak, LineBreakPlan, NewLineIndent, apply_line_break_plan, clear_owned_trailing_blanks,
-    insert_char, insert_placement, insert_str, insert_tab, insert_values, owned_trailing_blanks_at,
-    plan_line_breaks,
+    insert_char, insert_placement, insert_str, insert_tab, insert_values, line_break_comment_sites,
+    owned_trailing_blanks_at, plan_line_breaks,
 };
-pub use join::{JoinPlan, apply_join_plan, plan_join_lines};
+pub use join::{JoinPlan, apply_join_plan, join_comment_sites, plan_join_lines};
 pub use paste::{paste_after, paste_before, paste_placement, replaced_texts};
 pub use pipe::fit_pipe_output;
 pub use replace::{

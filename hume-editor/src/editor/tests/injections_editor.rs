@@ -338,6 +338,48 @@ fn comment_lines_in_a_fence_take_the_fence_languages_token() {
     assert_eq!(ed.doc().text().to_string(), "```rust\n// a b\n```\n");
 }
 
+/// A markdown editor over `source` with `indent-smart` off, so no indent
+/// parse brings the tree current, and `y` typed at its start, so the tree is
+/// a generation behind the text.
+fn edited_since_parse(source: &str) -> (Editor, hume_core::BufferId) {
+    let (mut ed, bid) = markdown_editor_with(source, &repo_runtime_dirs());
+    ed.doc_mut().overrides.indent_smart = Some(false);
+    ed.feed_keys([key('i'), key('y'), key_esc()]);
+    let buf = ed.state.buffers.get(bid);
+    let syn = buf.syntax.as_ref().expect("a markdown buffer has syntax");
+    assert!(
+        !syn.is_current(buf.text().generation()),
+        "premise: the tree is behind the text"
+    );
+    (ed, bid)
+}
+
+#[test]
+fn o_continues_a_comment_in_a_fence_edited_since_the_last_parse() {
+    require_fixtures();
+    let (mut ed, bid) = edited_since_parse("x\n```rust\n// a\n```\n");
+
+    ed.feed_keys([key('j'), key('j'), key('o')]);
+
+    assert_eq!(
+        ed.state.buffers.get(bid).text().to_string(),
+        "yx\n```rust\n// a\n// \n```\n"
+    );
+}
+
+#[test]
+fn j_drops_the_token_of_a_comment_in_a_fence_edited_since_the_last_parse() {
+    require_fixtures();
+    let (mut ed, bid) = edited_since_parse("x\n```rust\n// a\n// b\n```\n");
+
+    ed.feed_keys([key('j'), key('j'), key('J')]);
+
+    assert_eq!(
+        ed.state.buffers.get(bid).text().to_string(),
+        "yx\n```rust\n// a b\n```\n"
+    );
+}
+
 #[test]
 fn an_injected_layer_loads_its_languages_bundled_data() {
     require_fixtures();

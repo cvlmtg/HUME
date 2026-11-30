@@ -6,8 +6,8 @@ use hume_ops::MotionMode;
 use hume_ops::edit::yank_selections;
 use hume_ops::edit::{
     IncrementRefusal, Stepping, align_selections, apply_increment_plan, apply_join_plan,
-    delete_selection, delete_selection_content, delete_word_backward, indent_lines, plan_increment,
-    plan_join_lines, replace_selections, unindent_lines,
+    delete_selection, delete_selection_content, delete_word_backward, indent_lines,
+    join_comment_sites, plan_increment, plan_join_lines, replace_selections, unindent_lines,
 };
 use hume_ops::register::{CLIPBOARD_REGISTER, KILL_RING_REGISTER, Piece};
 use hume_ops::surround::wrap_each_selection;
@@ -287,7 +287,8 @@ pub(in crate::editor) fn cmd_replace(
 
 /// Join lines inside each selection and select the inserted spaces. A
 /// joined comment line loses its comment token in the language of the layer
-/// at its text, so the tree is brought current for its injected languages.
+/// at its text, so the tree is brought current when a line it reads could be
+/// a comment line in some language.
 pub(in crate::editor) fn cmd_join_lines_select_spaces(
     state: &mut EditorState,
     view: &mut EngineView,
@@ -296,7 +297,13 @@ pub(in crate::editor) fn cmd_join_lines_select_spaces(
     _mode: MotionMode,
 ) -> Result<(), CommandError> {
     let bid = t.bid(view);
-    ensure_syntax_current(state, &mut view.registry, bid, SyntaxUse::InjectedLanguages);
+    let sites = join_comment_sites(pane_view(state, view, t));
+    ensure_syntax_current(
+        state,
+        &mut view.registry,
+        bid,
+        SyntaxUse::LineComments(&sites),
+    );
     let buf = state.buffers.get(bid);
     let plan = plan_join_lines(pane_view(state, view, t), |at| {
         comment_tokens_at_cluster(buf, &state.config.languages, at)

@@ -268,3 +268,34 @@ fn join_lines_keeps_the_token_of_a_comment_after_a_shebang() {
         "#!/bin/sh-[ ]># x\n"
     );
 }
+
+// ── join_comment_sites ─────────────────────────────────────────────────────
+
+/// The char offsets of the sites `marked`'s selections read a token at.
+fn join_sites(marked: &str) -> Vec<usize> {
+    let (text, sels) = test_fixtures::testing::parse_state(marked);
+    join_comment_sites(EditView::bind(&text, &sels))
+        .iter()
+        .map(|site| site.offset().index())
+        .collect()
+}
+
+#[test]
+fn a_cursor_reads_its_line_and_the_next_at_their_indent_ends() {
+    assert_eq!(join_sites("a\n  -[b]>\n c\n"), [4, 7]);
+}
+
+#[test]
+fn a_selection_over_two_lines_reads_both() {
+    assert_eq!(join_sites("-[a\n  b]>\nc\n"), [0, 4]);
+}
+
+#[test]
+fn a_cursor_on_the_last_line_reads_none() {
+    assert_eq!(join_sites("a\n-[b]>\n"), [] as [usize; 0]);
+}
+
+#[test]
+fn a_cursor_on_the_line_a_selection_ends_on_reads_on_from_it() {
+    assert_eq!(join_sites("-{a\nb}>c-[d]>\ne\n"), [0, 2, 2, 6]);
+}

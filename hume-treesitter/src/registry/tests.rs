@@ -858,6 +858,30 @@ fn a_language_without_comment_tokens_has_none() {
 }
 
 #[test]
+fn all_comment_tokens_lists_every_language_that_has_some() {
+    let (mut reg, tsx) = tsx();
+    let (lua, _) =
+        reg.register_identity_no_rebuild("lua", LanguageIdentity::default(), ConfigOrigin::User);
+    let (_, plain) =
+        reg.register_identity_no_rebuild("plain", LanguageIdentity::default(), ConfigOrigin::User);
+    assert_eq!(plain, WriteOutcome::Applied);
+    for (id, token) in [(tsx, "//"), (lua, "--")] {
+        assert_eq!(
+            set_line(&mut reg, id, &[token], ConfigOrigin::User),
+            WriteOutcome::Applied
+        );
+    }
+
+    let mut lines: Vec<String> = reg
+        .all_comment_tokens()
+        .filter_map(|tokens| tokens.line().map(|line| line.primary().to_owned()))
+        .collect();
+    lines.sort();
+
+    assert_eq!(lines, ["--", "//"]);
+}
+
+#[test]
 fn bundled_comment_tokens_fill_both_kinds() {
     let (mut reg, id) = tsx();
 

@@ -9,7 +9,7 @@ use hume_editing::state::EditState;
 use hume_editing::text::{BufferText, TextVersion};
 use hume_rope::cluster::{ClusterBound, ClusterRange, ClusterStart};
 use hume_rope::line::ContentLine;
-use hume_rope::offset::ExclusiveRange;
+use hume_rope::offset::{ExclusiveRange, InclusiveRange};
 
 use super::comment::line_comment_token;
 use crate::word_unit::next_nonblank;
@@ -49,58 +49,81 @@ pub fn plan_join_lines<'t>(
     mut comment_tokens: impl FnMut(ClusterStart) -> Option<CommentTokens<'t>>,
 ) -> JoinPlan {
     let text = view.text();
-    let last_content_line = text.last_content_line();
-    // The first line not yet joined: selections and the lines each spans
-    // ascend, so a line an earlier selection joined is skipped.
-    let mut next_unjoined = ContentLine::default();
-    let joins =
-        view.iter()
-            .map(|sel| {
-                let lines = sel.lines();
-                // A cursor on the last content line has no next line to join: the
-                // structural '\n' stays.
-                let end_line = if lines.start == lines.end {
-                    lines.end.advance(1).min(last_content_line)
-                } else {
-                    lines.end
-                };
-                let first = lines.start.max(next_unjoined);
-                if first >= end_line {
-                    return Vec::new();
-                }
-                next_unjoined = end_line;
-                let mut token = comment_token(text, first, &mut comment_tokens);
-                ExclusiveRange::new(first, end_line)
-                    .iter()
-                    .map(|line| {
-                        let next = line.advance(1);
-                        let next_token = comment_token(text, next, &mut comment_tokens);
-                        let shared = shared_token_end(text, token, next_token);
-                        token = next_token;
-                        let next_break = text.lines().newline(next);
-                        let content_start = match shared {
-                            Some(token_end) => next_nonblank(text, token_end, next_break.into())
-                                .unwrap_or(next_break),
-                            None => text.lines().indent_end(next),
-                        };
-                        let joined = ClusterRange::between(
-                            text.full_slice(),
-                            text.lines().newline(line),
-                            content_start.into(),
-                        )
-                        .expect("a line's break comes before the next line's content");
-                        Join {
-                            joined,
-                            separated: content_start < next_break,
+    let joins = joined_runs(&view)
+        .map(|run| {
+            if run.is_empty() {
+                return Vec::new();
+            }
+            let mut token = comment_token(text, run.start, &mut comment_tokens);
+            run.iter()
+                .map(|line| {
+                    let next = line.advance(1);
+                    let next_token = comment_token(text, next, &mut comment_tokens);
+                    let shared = shared_token_end(text, token, next_token);
+                    token = next_token;
+                    let next_break = text.lines().newline(next);
+                    let content_start = match shared {
+                        Some(token_end) => {
+                            next_nonblank(text, token_end, next_break.into()).unwrap_or(next_break)
                         }
-                    })
-                    .collect()
-            })
-            .collect();
+                        None => text.lines().indent_end(next),
+                    };
+                    let joined = ClusterRange::between(
+                        text.full_slice(),
+                        text.lines().newline(line),
+                        content_start.into(),
+                    )
+                    .expect("a line's break comes before the next line's content");
+                    Join {
+                        joined,
+                        separated: content_start < next_break,
+                    }
+                })
+                .collect()
+        })
+        .collect();
     JoinPlan {
         version: text.version(),
         joins,
     }
+}
+
+/// For each selection of `view`, the lines it joins to the line after
+/// each: empty for a selection that joins nothing.
+fn joined_runs<'v>(
+    view: &'v EditView<'_>,
+) -> impl Iterator<Item = ExclusiveRange<ContentLine>> + 'v {
+    let last_content_line = view.text().last_content_line();
+    // The first line not yet joined: selections and the lines each spans
+    // ascend, so a line an earlier selection joined is skipped.
+    let mut next_unjoined = ContentLine::default();
+    view.iter().map(move |sel| {
+        let lines = sel.lines();
+        // A cursor on the last content line has no next line to join: the
+        // structural '\n' stays.
+        let end_line = if lines.start == lines.end {
+            lines.end.advance(1).min(last_content_line)
+        } else {
+            lines.end
+        };
+        let first = lines.start.max(next_unjoined);
+        if first >= end_line {
+            return ExclusiveRange::new(first, first);
+        }
+        next_unjoined = end_line;
+        ExclusiveRange::new(first, end_line)
+    })
+}
+
+/// Where [`plan_join_lines`] reads a comment token for the selections of
+/// `view`: every line it joins, and the line each is joined to.
+pub fn join_comment_sites(view: EditView<'_>) -> Vec<ClusterStart> {
+    let text = view.text();
+    joined_runs(&view)
+        .filter(|run| !run.is_empty())
+        .flat_map(|run| InclusiveRange::new(run.start, run.end).iter())
+        .map(|line| line_comment_site(text, line))
+        .collect()
 }
 
 /// Apply `plan` to `state` and select the inserted spaces: every inserted
@@ -168,8 +191,13 @@ fn comment_token<'t>(
     line: ContentLine,
     comment_tokens: &mut impl FnMut(ClusterStart) -> Option<CommentTokens<'t>>,
 ) -> Option<ClusterRange> {
-    let start = text.lines().indent_end(line);
+    let start = line_comment_site(text, line);
     line_comment_token(text, start, comment_tokens(start)?)
+}
+
+/// Where `line`'s comment token starts, if it has one: its indent end.
+fn line_comment_site(text: &BufferText, line: ContentLine) -> ClusterStart {
+    text.lines().indent_end(line)
 }
 
 /// The end of `next`, the next line's token, when the line before starts

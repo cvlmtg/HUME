@@ -1,5 +1,7 @@
 use hume_core::{BufferId, Severity};
 use hume_engine::theme::ScopeRegistry;
+use hume_ops::edit::starts_line_comment;
+use hume_rope::cluster::ClusterStart;
 use hume_treesitter::parse_worker::ParseDone;
 use hume_treesitter::registry::LanguageId;
 use hume_treesitter::syntax::{ChainBreak, Syntax};
@@ -266,11 +268,14 @@ impl Editor {
 /// What a caller of [`ensure_syntax_current`] reads from the layers, which
 /// decides whether a blocking parse can change its answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::editor) enum SyntaxUse {
+pub(in crate::editor) enum SyntaxUse<'a> {
     /// Structural text objects and navigation.
     TextObjects,
     /// The language of each injected layer.
     InjectedLanguages,
+    /// The language of the layer at each of these line indent ends, read
+    /// for its line comment tokens.
+    LineComments(&'a [ClusterStart]),
     /// The indent of a new line.
     Indent,
     /// The regions a pane can fold.
@@ -312,17 +317,20 @@ pub(in crate::editor) enum SyntaxUse {
 /// - for [`SyntaxUse::Folds`], no layer has a fold query;
 /// - for [`SyntaxUse::InjectedLanguages`], the root grammar has no
 ///   injections query, so there is no layer but the root;
+/// - for [`SyntaxUse::LineComments`], the root grammar has no injections
+///   query, or no line comment token of any language starts at a site: no
+///   layer's language can make that line a comment line;
 /// - for [`SyntaxUse::Captures`]`(id)`, the root is not `id` and has no
 ///   injections query, so no layer of `id` exists or can appear.
 ///
-/// The last five do not apply while injections await resolving again with
+/// The last six do not apply while injections await resolving again with
 /// a grammar loaded since: the layer that grammar injects can have the
 /// query.
 pub(in crate::editor) fn ensure_syntax_current(
     state: &mut EditorState,
     scopes: &mut ScopeRegistry,
     bid: BufferId,
-    use_: SyntaxUse,
+    use_: SyntaxUse<'_>,
 ) {
     let size_ok = state.syntax_size_ok(bid);
     let buf = state.buffers.get(bid);
@@ -354,6 +362,16 @@ pub(in crate::editor) fn ensure_syntax_current(
                 .any(|layer| layer.bundle.indents.is_some()),
             SyntaxUse::Folds => layers.can_fold(),
             SyntaxUse::InjectedLanguages => syn.bundle().injections.is_some(),
+            SyntaxUse::LineComments(sites) => {
+                syn.bundle().injections.is_some()
+                    && sites.iter().any(|&site| {
+                        state
+                            .config
+                            .languages
+                            .all_comment_tokens()
+                            .any(|tokens| starts_line_comment(buf.text(), site, tokens))
+                    })
+            }
             SyntaxUse::Captures(id) => {
                 syn.bundle().language == id || syn.bundle().injections.is_some()
             }

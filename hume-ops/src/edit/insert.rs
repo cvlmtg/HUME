@@ -6,7 +6,7 @@ use hume_core::CommentTokens;
 use hume_editing::edit::Edited;
 use hume_editing::edit::Landing;
 use hume_editing::indent::BreakIndent;
-use hume_editing::selection::EditView;
+use hume_editing::selection::{EditView, SelectionView};
 use hume_editing::state::EditState;
 use hume_editing::tab_style::{IndentFormat, TabStyle};
 use hume_editing::text::{BufferText, TextVersion};
@@ -262,7 +262,7 @@ pub fn plan_line_breaks<'t>(
     let breaks = view
         .iter()
         .map(|sel| {
-            let indent = line_indent_range(text, sel.start().offset());
+            let indent = broken_line_indent(text, sel);
             match place {
                 LineBreak::AtCursor if !sel.is_cursor() => {
                     let prefix = comment_prefix(text, indent, sel.start(), &mut comment_tokens);
@@ -363,6 +363,27 @@ pub fn plan_line_breaks<'t>(
     }
 }
 
+/// The indent of the line [`plan_line_breaks`] breaks or opens a line
+/// beside for `sel`.
+fn broken_line_indent(text: &BufferText, sel: SelectionView<'_>) -> LineIndent {
+    line_indent_range(text, sel.start().offset())
+}
+
+/// Where [`plan_line_breaks`] reads `indent`'s line's comment token: its
+/// indent end, unless the line is blank.
+fn comment_site(indent: LineIndent) -> Option<ClusterStart> {
+    (!indent.is_blank()).then_some(indent.ws_end)
+}
+
+/// Where [`plan_line_breaks`] reads a comment token for the selections of
+/// `view`.
+pub fn line_break_comment_sites(view: EditView<'_>) -> Vec<ClusterStart> {
+    let text = view.text();
+    view.iter()
+        .filter_map(|sel| comment_site(broken_line_indent(text, sel)))
+        .collect()
+}
+
 /// What a line split at `split` starts its new line with when `indent`'s
 /// line is a comment line and `split` is not before the end of its token:
 /// the line's indent, its token and the blanks after the token, up to
@@ -373,10 +394,8 @@ fn comment_prefix<'t>(
     split: ClusterStart,
     comment_tokens: &mut impl FnMut(ClusterStart) -> Option<CommentTokens<'t>>,
 ) -> Option<String> {
-    if indent.is_blank() {
-        return None;
-    }
-    let token = line_comment_token(text, indent.ws_end, comment_tokens(indent.ws_end)?)?;
+    let site = comment_site(indent)?;
+    let token = line_comment_token(text, site, comment_tokens(site)?)?;
     if split.offset() < token.end().offset() {
         return None;
     }

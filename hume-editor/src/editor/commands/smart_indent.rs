@@ -8,7 +8,7 @@ use hume_engine::pipeline::EngineView;
 use hume_engine::theme::ScopeRegistry;
 use hume_ops::edit::{
     LineBreak, NewLineIndent, apply_electric_plan, apply_line_break_plan, electric_candidates,
-    plan_electric_dedent, plan_line_breaks,
+    line_break_comment_sites, plan_electric_dedent, plan_line_breaks,
 };
 use hume_rope::offset::{CharOffset, ExclusiveRange};
 use hume_treesitter::indent::{electric_indent, indent_for_new_line};
@@ -46,8 +46,9 @@ fn indent_tree(state: &mut EditorState, scopes: &mut ScopeRegistry, bid: BufferI
 /// computes, or a copy of the current line's indent where it computes none
 /// (no grammar, no indents query). A break in a comment line continues the
 /// comment in the language of the layer at the line's text, so the tree is
-/// brought current for its injected languages too. Every break is planned
-/// against the pre-edit text before the edit borrows the buffer mutably.
+/// brought current too when a broken line could be a comment line in some
+/// language. Every break is planned against the pre-edit text before the
+/// edit borrows the buffer mutably.
 pub(super) fn break_line(
     state: &mut EditorState,
     view: &mut EngineView,
@@ -57,7 +58,13 @@ pub(super) fn break_line(
 ) {
     let bid = fp.bid(view);
     let smart = indent_tree(state, &mut view.registry, bid);
-    ensure_syntax_current(state, &mut view.registry, bid, SyntaxUse::InjectedLanguages);
+    let sites = line_break_comment_sites(pane_view(state, view, fp.pane()));
+    ensure_syntax_current(
+        state,
+        &mut view.registry,
+        bid,
+        SyntaxUse::LineComments(&sites),
+    );
     let buf = doc(state, view, fp.pane());
     let format = indent_format(buf, &state.settings);
     let (pairs_enabled, pairs) = buf.overrides.auto_pairs_ref(&state.settings);

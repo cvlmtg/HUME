@@ -1049,6 +1049,18 @@ fn line_break_continues_a_comment_starting_with_a_bang_below_the_first_line() {
     );
 }
 
+// ── line_break_comment_sites ───────────────────────────────────────────
+
+#[test]
+fn line_break_sites_are_the_indent_ends_of_non_blank_lines() {
+    let (text, sels) = test_fixtures::testing::parse_state("  a-{b}>\n-[\n]>x\n");
+    let sites: Vec<usize> = line_break_comment_sites(EditView::bind(&text, &sels))
+        .iter()
+        .map(|site| site.offset().index())
+        .collect();
+    assert_eq!(sites, [2]);
+}
+
 // ── Line break above the line (`O`) ──────────────────────────────────
 
 #[test]

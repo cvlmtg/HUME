@@ -67,6 +67,15 @@ struct LanguageConfig {
     bundled_loaded: bool,
 }
 
+impl LanguageConfig {
+    fn comment_tokens(&self) -> Option<CommentTokens<'_>> {
+        CommentTokens::new(
+            self.line_comment_tokens.get(),
+            self.block_comment_tokens.get(),
+        )
+    }
+}
+
 /// Tree-sitter grammar + precompiled highlight query, shared across all buffers
 /// of a given language.
 pub struct GrammarBundle {
@@ -748,11 +757,14 @@ impl LanguageRegistry {
 
     /// The comment tokens configured or bundled for `id`.
     pub fn comment_tokens_of(&self, id: LanguageId) -> Option<CommentTokens<'_>> {
-        let config = &self.entry(id).config;
-        CommentTokens::new(
-            config.line_comment_tokens.get(),
-            config.block_comment_tokens.get(),
-        )
+        self.entry(id).config.comment_tokens()
+    }
+
+    /// The comment tokens of every language that has any, defined or not.
+    pub fn all_comment_tokens(&self) -> impl Iterator<Item = CommentTokens<'_>> {
+        self.entries
+            .iter()
+            .filter_map(|entry| entry.config.comment_tokens())
     }
 
     /// The workspace root markers configured or bundled for `id`; empty when
