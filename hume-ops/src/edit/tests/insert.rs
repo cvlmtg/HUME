@@ -109,6 +109,8 @@ fn break_in(
     comments: Option<CommentTokens<'_>>,
     indent_at: impl FnMut(ClusterStart) -> Option<BreakIndent>,
 ) -> Edited {
+    let comments =
+        line_break_comment_sites(EditView::bind(&text, &sels)).resolve(&text, |_| comments);
     let plan = plan_line_breaks(
         EditView::bind(&text, &sels),
         place,
@@ -116,9 +118,15 @@ fn break_in(
         pairs,
         SOFT_4,
         NewLineIndent::Smart(indent_at),
-        |_| comments,
+        &comments,
     );
     apply_line_break_plan(test_fixtures::testing::state(text, sels), plan)
+}
+
+/// The comment sites a line break reads for `sels`, in a language with no
+/// comment tokens.
+fn no_comments(text: &BufferText, sels: &SelectionSet) -> SiteComments {
+    line_break_comment_sites(EditView::bind(text, sels)).resolve(text, |_| None)
 }
 
 fn clear_trailing_blanks_owning(text: BufferText, sels: SelectionSet) -> Edited {
@@ -1054,6 +1062,7 @@ fn line_break_continues_a_comment_starting_with_a_bang_below_the_first_line() {
 fn line_break_sites_are_the_indent_ends_of_non_blank_lines() {
     let (text, sels) = test_fixtures::testing::parse_state("  a-{b}>\n-[\n]>x\n");
     let sites: Vec<usize> = line_break_comment_sites(EditView::bind(&text, &sels))
+        .positions()
         .iter()
         .map(|site| site.offset().index())
         .collect();
@@ -1168,7 +1177,7 @@ fn break_unindented(
         DEFAULT_PAIRS,
         SOFT_4,
         NewLineIndent::<fn(ClusterStart) -> Option<BreakIndent>>::LeftMargin,
-        |_| None,
+        &no_comments(&text, &sels),
     );
     apply_line_break_plan(test_fixtures::testing::state(text, sels), plan)
 }
@@ -1618,7 +1627,7 @@ fn line_break_renders_the_computed_width_in_the_tab_style() {
         &[],
         HARD_4,
         NewLineIndent::Smart(|_| indent(6, false)),
-        |_| None,
+        &no_comments(&text, &sels),
     );
     let (text, sels) =
         apply_line_break_plan(test_fixtures::testing::state(text, sels), plan).into_test_result();
@@ -1921,7 +1930,7 @@ fn applying_a_line_break_plan_to_another_text_panics() {
         &[],
         SOFT_4,
         NewLineIndent::Smart(|_| None),
-        |_| None,
+        &no_comments(&text, &sels),
     );
     let (other_text, other_sels) = test_fixtures::testing::parse_state("-[b]>\n");
     apply_line_break_plan(test_fixtures::testing::state(other_text, other_sels), plan);
@@ -1938,7 +1947,7 @@ fn applying_a_line_break_plan_to_another_number_of_selections_panics() {
         &[],
         SOFT_4,
         NewLineIndent::Smart(|_| None),
-        |_| None,
+        &no_comments(&text, &sels),
     );
     let first = text.clusters().first();
     apply_line_break_plan(EditState::with_cursor(text, first), plan);

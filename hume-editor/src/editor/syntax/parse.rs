@@ -1,7 +1,6 @@
 use hume_core::{BufferId, Severity};
 use hume_engine::theme::ScopeRegistry;
-use hume_ops::edit::starts_line_comment;
-use hume_rope::cluster::ClusterStart;
+use hume_ops::edit::CommentSites;
 use hume_treesitter::parse_worker::ParseDone;
 use hume_treesitter::registry::LanguageId;
 use hume_treesitter::syntax::{ChainBreak, Syntax};
@@ -278,15 +277,15 @@ impl Editor {
 
 /// What a caller of [`ensure_syntax_current`] reads from the layers, which
 /// decides whether a blocking parse can change its answer.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug)]
 pub(in crate::editor) enum SyntaxUse<'a> {
     /// Structural text objects and navigation.
     TextObjects,
     /// The language of each injected layer.
     InjectedLanguages,
-    /// The language of the layer at each of these line indent ends, read
-    /// for its line comment tokens.
-    LineComments(&'a [ClusterStart]),
+    /// The language of the layer at each of these sites, read for its line
+    /// comment tokens.
+    LineComments(&'a CommentSites),
     /// The indent of a new line.
     Indent,
     /// The regions a pane can fold.
@@ -377,11 +376,11 @@ pub(in crate::editor) fn ensure_syntax_current(
             SyntaxUse::InjectedLanguages => syn.bundle().injections.is_some(),
             SyntaxUse::LineComments(sites) => {
                 syn.bundle().injections.is_some()
-                    && state.config.languages.all_comment_tokens().any(|tokens| {
-                        sites
-                            .iter()
-                            .any(|&site| starts_line_comment(buf.text(), site, tokens))
-                    })
+                    && state
+                        .config
+                        .languages
+                        .all_comment_tokens()
+                        .any(|tokens| sites.any_comment_line(buf.text(), tokens))
             }
             SyntaxUse::Captures(id) => {
                 syn.bundle().language == id || syn.bundle().injections.is_some()

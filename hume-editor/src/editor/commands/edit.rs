@@ -305,9 +305,10 @@ pub(in crate::editor) fn cmd_join_lines_select_spaces(
         SyntaxUse::LineComments(&sites),
     );
     let buf = state.buffers.get(bid);
-    let plan = plan_join_lines(pane_view(state, view, t), |at| {
+    let comments = sites.resolve(buf.text(), |at| {
         comment_tokens_at_cluster(buf, &state.config.languages, at)
     });
+    let plan = plan_join_lines(pane_view(state, view, t), &comments);
     apply_pane_edit(state, view, t, move |s| apply_join_plan(s, plan))?;
     Ok(())
 }

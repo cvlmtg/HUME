@@ -66,6 +66,9 @@ pub(super) fn break_line(
         SyntaxUse::LineComments(&sites),
     );
     let buf = doc(state, view, fp.pane());
+    let comments = sites.resolve(buf.text(), |at| {
+        comment_tokens_at_cluster(buf, &state.config.languages, at)
+    });
     let format = indent_format(buf, &state.settings);
     let (pairs_enabled, pairs) = buf.overrides.auto_pairs_ref(&state.settings);
     let pairs = if pairs_enabled { pairs } else { &[] };
@@ -84,7 +87,7 @@ pub(super) fn break_line(
         pairs,
         format,
         new_indent,
-        |at| comment_tokens_at_cluster(buf, &state.config.languages, at),
+        &comments,
     );
     apply_focused_edit_grouped(state, view, fp, move |s| apply_line_break_plan(s, plan));
 }

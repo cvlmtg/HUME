@@ -8,7 +8,8 @@ use test_fixtures::assert_state;
 
 /// Plan and apply one join, every line in a language with `comments`.
 fn join(text: BufferText, sels: SelectionSet, comments: Option<CommentTokens<'_>>) -> Edited {
-    let plan = plan_join_lines(EditView::bind(&text, &sels), |_| comments);
+    let comments = join_comment_sites(EditView::bind(&text, &sels)).resolve(&text, |_| comments);
+    let plan = plan_join_lines(EditView::bind(&text, &sels), &comments);
     apply_join_plan(test_fixtures::testing::state(text, sels), plan)
 }
 
@@ -275,6 +276,7 @@ fn join_lines_keeps_the_token_of_a_comment_after_a_shebang() {
 fn join_sites(marked: &str) -> Vec<usize> {
     let (text, sels) = test_fixtures::testing::parse_state(marked);
     join_comment_sites(EditView::bind(&text, &sels))
+        .positions()
         .iter()
         .map(|site| site.offset().index())
         .collect()
@@ -297,5 +299,22 @@ fn a_cursor_on_the_last_line_reads_none() {
 
 #[test]
 fn a_cursor_on_the_line_a_selection_ends_on_reads_on_from_it() {
-    assert_eq!(join_sites("-{a\nb}>c-[d]>\ne\n"), [0, 2, 2, 6]);
+    assert_eq!(join_sites("-{a\nb}>c-[d]>\ne\n"), [0, 2, 6]);
+}
+
+#[test]
+#[should_panic(expected = "no comment site was resolved at 2")]
+fn a_join_planned_with_a_line_breaks_comments_panics_at_the_line_it_adds() {
+    let (text, sels) = test_fixtures::testing::parse_state("-[a]>\nb\n");
+    let comments = line_break_comment_sites(EditView::bind(&text, &sels)).resolve(&text, |_| None);
+    plan_join_lines(EditView::bind(&text, &sels), &comments);
+}
+
+#[test]
+#[should_panic(expected = "the sites were computed for another text")]
+fn resolving_comment_sites_against_another_text_panics() {
+    let (text, sels) = test_fixtures::testing::parse_state("-[a]>\nb\n");
+    let sites = join_comment_sites(EditView::bind(&text, &sels));
+    let (other, _) = test_fixtures::testing::parse_state("-[c]>\nd\n");
+    sites.resolve(&other, |_| None);
 }

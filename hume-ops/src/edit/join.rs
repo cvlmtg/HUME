@@ -1,17 +1,16 @@
 //! `join-lines-select-spaces`: join lines inside each selection and select
 //! the inserted spaces.
 
-use hume_core::CommentTokens;
 use hume_editing::edit::Edited;
 use hume_editing::edit::{Landing, Landings, edit};
 use hume_editing::selection::{EditView, Facing};
 use hume_editing::state::EditState;
 use hume_editing::text::{BufferText, TextVersion};
-use hume_rope::cluster::{ClusterBound, ClusterRange, ClusterStart};
+use hume_rope::cluster::{ClusterBound, ClusterRange};
 use hume_rope::line::ContentLine;
 use hume_rope::offset::{ExclusiveRange, InclusiveRange};
 
-use super::comment::line_comment_token;
+use super::comment::{CommentSites, SiteComments};
 use crate::word_unit::next_nonblank;
 
 /// The joins [`plan_join_lines`] computed, for the text it read: for each
@@ -40,25 +39,27 @@ struct Join {
 /// whitespace of the next line) with a single space. Whitespace-only or empty
 /// next lines produce no separator; the newline is simply removed.
 ///
-/// `comment_tokens` gives the comment tokens of the language at a line's
-/// first non-blank cluster. When both lines of a pair start with the same
-/// token, the next line's token and the blanks after it go too, and a next
-/// line holding nothing else counts as blank.
-pub fn plan_join_lines<'t>(
-    view: EditView<'_>,
-    mut comment_tokens: impl FnMut(ClusterStart) -> Option<CommentTokens<'t>>,
-) -> JoinPlan {
+/// `comments` gives the line comment token at each site
+/// [`join_comment_sites`] lists for `view`. When both lines of a pair start
+/// with the same token, the next line's token and the blanks after it go
+/// too, and a next line holding nothing else counts as blank.
+///
+/// # Panics
+/// Panics if `comments` were resolved for another text, or lack a site
+/// this reads.
+pub fn plan_join_lines(view: EditView<'_>, comments: &SiteComments) -> JoinPlan {
     let text = view.text();
+    comments.check_version(text.version(), "plan_join_lines");
     let joins = joined_runs(&view)
         .map(|run| {
             let Some(run) = run else {
                 return Vec::new();
             };
-            let mut token = comment_token(text, run.start, &mut comment_tokens);
+            let mut token = comment_token(text, run.start, comments);
             run.iter()
                 .map(|line| {
                     let next = line.advance(1);
-                    let next_token = comment_token(text, next, &mut comment_tokens);
+                    let next_token = comment_token(text, next, comments);
                     let shared = shared_token_end(text, token, next_token);
                     token = next_token;
                     let next_break = text.lines().newline(next);
@@ -116,13 +117,16 @@ fn joined_runs<'v>(
 
 /// Where [`plan_join_lines`] reads a comment token for the selections of
 /// `view`: every line it joins, and the line each is joined to.
-pub fn join_comment_sites(view: EditView<'_>) -> Vec<ClusterStart> {
+pub fn join_comment_sites(view: EditView<'_>) -> CommentSites {
     let text = view.text();
-    joined_runs(&view)
-        .flatten()
-        .flat_map(|run| InclusiveRange::new(run.start, run.end).iter())
-        .map(|line| text.lines().indent_end(line))
-        .collect()
+    CommentSites::new(
+        text,
+        joined_runs(&view)
+            .flatten()
+            .flat_map(|run| InclusiveRange::new(run.start, run.end).iter())
+            .map(|line| text.lines().indent_end(line))
+            .collect(),
+    )
 }
 
 /// Apply `plan` to `state` and select the inserted spaces: every inserted
@@ -183,15 +187,13 @@ pub fn apply_join_plan(state: EditState, plan: JoinPlan) -> Edited {
     })
 }
 
-/// The line comment token that starts `line`, in the language
-/// `comment_tokens` gives at its indent's end.
-fn comment_token<'t>(
+/// The line comment token that starts `line`.
+fn comment_token(
     text: &BufferText,
     line: ContentLine,
-    comment_tokens: &mut impl FnMut(ClusterStart) -> Option<CommentTokens<'t>>,
+    comments: &SiteComments,
 ) -> Option<ClusterRange> {
-    let start = text.lines().indent_end(line);
-    line_comment_token(text, start, comment_tokens(start)?)
+    comments.token_at(text.lines().indent_end(line))
 }
 
 /// The end of `next`, the next line's token, when the line before starts

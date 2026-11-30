@@ -348,14 +348,104 @@ fn line_token_deletion(
     ClusterRange::between(text.full_slice(), token.start(), end)
 }
 
-/// Whether `tokens` make the line whose indent ends at `start` a comment
-/// line, as `line_comment_token` decides it.
-pub fn starts_line_comment(
-    text: &BufferText,
-    start: ClusterStart,
-    tokens: CommentTokens<'_>,
-) -> bool {
-    line_comment_token(text, start, tokens).is_some()
+/// The line indent ends a line break or join planner reads a comment token
+/// at, for one text, sorted and without repeats. A planner reads its tokens
+/// only from the [`SiteComments`] these resolve to, so a caller that checks
+/// these sites before resolving them has checked every token it reads.
+#[derive(Debug)]
+pub struct CommentSites {
+    version: TextVersion,
+    sites: Vec<ClusterStart>,
+}
+
+impl CommentSites {
+    pub(in crate::edit) fn new(text: &BufferText, mut sites: Vec<ClusterStart>) -> Self {
+        sites.sort_unstable_by_key(|site| site.offset());
+        sites.dedup();
+        Self {
+            version: text.version(),
+            sites,
+        }
+    }
+
+    /// Whether `tokens` make the line of any site a comment line.
+    ///
+    /// # Panics
+    /// Panics if the sites were computed for another text.
+    pub fn any_comment_line(&self, text: &BufferText, tokens: CommentTokens<'_>) -> bool {
+        self.check_text(text);
+        self.sites
+            .iter()
+            .any(|&site| line_comment_token(text, site, tokens).is_some())
+    }
+
+    /// The line comment token at each site, in the language whose tokens
+    /// `tokens_at` gives there.
+    ///
+    /// # Panics
+    /// Panics if the sites were computed for another text.
+    pub fn resolve<'t>(
+        self,
+        text: &BufferText,
+        mut tokens_at: impl FnMut(ClusterStart) -> Option<CommentTokens<'t>>,
+    ) -> SiteComments {
+        self.check_text(text);
+        SiteComments {
+            version: self.version,
+            tokens: self
+                .sites
+                .into_iter()
+                .map(|site| {
+                    let token =
+                        tokens_at(site).and_then(|tokens| line_comment_token(text, site, tokens));
+                    (site, token)
+                })
+                .collect(),
+        }
+    }
+
+    #[cfg(test)]
+    pub(in crate::edit) fn positions(&self) -> &[ClusterStart] {
+        &self.sites
+    }
+
+    fn check_text(&self, text: &BufferText) {
+        assert!(
+            text.version() == self.version,
+            "CommentSites: the sites were computed for another text"
+        );
+    }
+}
+
+/// The line comment token at each of a planner's [`CommentSites`].
+pub struct SiteComments {
+    version: TextVersion,
+    tokens: Vec<(ClusterStart, Option<ClusterRange>)>,
+}
+
+impl SiteComments {
+    /// # Panics
+    /// Panics if the sites were computed for a text other than `version`.
+    pub(in crate::edit) fn check_version(&self, version: TextVersion, planner: &str) {
+        assert!(
+            version == self.version,
+            "{planner}: the comment sites were computed for another text"
+        );
+    }
+
+    /// The line comment token at `site`.
+    ///
+    /// # Panics
+    /// Panics if `site` is not one of the sites these were resolved from.
+    pub(in crate::edit) fn token_at(&self, site: ClusterStart) -> Option<ClusterRange> {
+        let index = self
+            .tokens
+            .binary_search_by_key(&site.offset(), |(at, _)| at.offset())
+            .unwrap_or_else(|_| {
+                panic!("no comment site was resolved at {}", site.offset().index())
+            });
+        self.tokens[index].1
+    }
 }
 
 /// The longest line token of `tokens` at `start`, a line's indent end: a
