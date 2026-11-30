@@ -2,7 +2,6 @@ use super::*;
 use crate::compiler::IncludeResolver;
 use crate::interpreter::Interpreter;
 use crate::printer::PrintMode;
-use crate::symbol::SymbolTable;
 use crate::testing::{
     SOURCE_NAME, add1, as_pair, assert_values, at, compile_source, eval, eval_error, nth, printed,
     read_sole, span_of, top_level,
@@ -24,7 +23,7 @@ fn element_names(stx: &Stx, heap: &Heap) -> Vec<Symbol> {
 
 #[test]
 fn stx_traversal_spans_both_shapes() {
-    let (mut heap, mut symbols) = (Heap::default(), SymbolTable::default());
+    let (mut heap, mut symbols) = Heap::with_symbols();
     let (tail, _) = read_sole("(b c)", &mut heap, &mut symbols);
     let [a, b, c] = ["a", "b", "c"].map(|name| symbols.intern(name));
     let list = Stx::list(vec![Stx::of(Value::Symbol(a))], Stx::of(tail));
@@ -62,7 +61,7 @@ fn a_million_long_alias_chain_drops() {
 
 #[test]
 fn to_datum_reuses_reader_data_and_plains_aliases() {
-    let (mut heap, mut symbols) = (Heap::default(), SymbolTable::default());
+    let (mut heap, mut symbols) = Heap::with_symbols();
     let (datum, _) = read_sole("(a (b) c)", &mut heap, &mut symbols);
     assert_eq!(as_pair(Stx::of(datum).to_datum(&mut heap)), as_pair(datum));
 

@@ -5,7 +5,6 @@ use super::*;
 use crate::error::Halt;
 use crate::heap::{Heap, HeapRef};
 use crate::interpreter::Interpreter;
-use crate::symbol::SymbolTable;
 use crate::testing::{InputLog, StreamLog, assert_bound, assert_values, detached, eval_error};
 use crate::value::Value;
 
@@ -89,7 +88,7 @@ fn the_port_procedures_are_bound_with_the_arities_of_the_report() {
 
 #[test]
 fn port_text_counts_in_live_bytes() {
-    let (mut heap, mut symbols) = (Heap::default(), SymbolTable::default());
+    let (mut heap, mut symbols) = Heap::with_symbols();
     let before = heap.census();
     let Value::Port(port) = open_output_string(&mut heap, &mut symbols, &[]).expect("opens") else {
         panic!("open-output-string returns a port");
@@ -118,7 +117,7 @@ fn port_text_counts_in_live_bytes() {
 
 #[test]
 fn a_written_through_port_writes_once_per_call_and_keeps_its_capacity() {
-    let (mut heap, mut symbols) = (Heap::default(), SymbolTable::default());
+    let (mut heap, mut symbols) = Heap::with_symbols();
     let log = Rc::new(StreamLog::default());
     let port = heap.alloc_port(Port::written_through(log.stream()));
     let text = Value::String(heap.alloc_string("x".repeat(1000)));
@@ -174,7 +173,7 @@ fn file_output_is_batched() {
     const N: usize = 3 * BUFFER_SIZE + 5;
     let writes_at_most = N.div_ceil(BUFFER_SIZE) + 1;
     for close in [false, true] {
-        let (mut heap, mut symbols) = (Heap::default(), SymbolTable::default());
+        let (mut heap, mut symbols) = Heap::with_symbols();
         let log = Rc::new(StreamLog::default());
         let port = Value::Port(heap.alloc_port(Port::buffering(log.stream(), Content::Textual)));
         for _ in 0..N {
@@ -197,7 +196,7 @@ fn file_output_is_batched() {
 
 #[test]
 fn a_buffered_port_reports_a_failing_stream_at_flush_and_close() {
-    let (mut heap, mut symbols) = (Heap::default(), SymbolTable::default());
+    let (mut heap, mut symbols) = Heap::with_symbols();
     let log = Rc::new(StreamLog::default());
     let handle = heap.alloc_port(Port::buffering(log.stream(), Content::Textual));
     let port = Value::Port(handle);

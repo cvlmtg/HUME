@@ -277,7 +277,7 @@ impl Builder {
     }
 
     pub(crate) fn push(&mut self, heap: &mut Heap, item: Value) {
-        let pair = heap.alloc_pair(item, Value::EmptyList);
+        let pair = heap.cons(item, Value::EmptyList);
         self.0 = Some(match self.0 {
             Some((first, last)) => {
                 heap.init_cdr(last, Value::Pair(pair));
@@ -373,13 +373,13 @@ impl Path {
 
 fn set_car(heap: &mut Heap, _: &mut SymbolTable, a: Value, b: Value) -> Result<Value, Error> {
     let pair = heap.writable(pair(a)?)?;
-    heap.set_car(pair, b);
+    heap.store_car(pair, b);
     Ok(Value::Unspecified)
 }
 
 fn set_cdr(heap: &mut Heap, _: &mut SymbolTable, a: Value, b: Value) -> Result<Value, Error> {
     let pair = heap.writable(pair(a)?)?;
-    heap.set_cdr(pair, b);
+    heap.store_cdr(pair, b);
     Ok(Value::Unspecified)
 }
 
@@ -404,7 +404,7 @@ pub(crate) fn from_fn(
 ) -> Value {
     indices.rev().fold(Value::EmptyList, |tail, k| {
         let item = item(heap, k);
-        Value::Pair(heap.alloc_pair(item, tail))
+        Value::Pair(heap.cons(item, tail))
     })
 }
 
@@ -457,7 +457,7 @@ fn reverse(heap: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Erro
     let mut reversed = Value::EmptyList;
     while let Some(pair) = pairs.next(heap) {
         let item = heap.car(pair?);
-        reversed = Value::Pair(heap.alloc_pair(item, reversed));
+        reversed = Value::Pair(heap.cons(item, reversed));
     }
     Ok(reversed)
 }
@@ -478,7 +478,7 @@ fn list_set(
     c: Value,
 ) -> Result<Value, Error> {
     let pair = heap.writable(element(heap, a, b)?)?;
-    heap.set_car(pair, c);
+    heap.store_car(pair, c);
     Ok(Value::Unspecified)
 }
 

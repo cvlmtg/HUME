@@ -9,7 +9,7 @@ use crate::code::{
 };
 use crate::error::Error;
 use crate::globals::GlobalSlot;
-use crate::heap::{Carried, EnvironmentHandle, Heap, NativeCode, NativeHandle};
+use crate::heap::{Carried, EnvironmentHandle, Heap, NativeCode, NativeFn, NativeHandle};
 use crate::host::Host;
 use crate::lists::Path;
 use crate::ports::{Direction, Streams};
@@ -202,7 +202,7 @@ impl BinaryOp {
         match self {
             Self::Numeric(op) => op.apply(a, b),
             Self::Eq => Ok(Value::Bool(eqv(a, b))),
-            Self::Cons => Ok(Value::Pair(heap.alloc_pair(a, b))),
+            Self::Cons => Ok(Value::Pair(heap.cons(a, b))),
         }
     }
 }
@@ -238,11 +238,40 @@ impl Direct {
             (Self::Variadic(f), _) => f(heap, symbols, arguments),
             (Self::Op(op), _) => op.call(heap, arguments),
             (Self::Cxr(path), &[a]) => path.follow(heap, a),
-            (Self::Registered(f), _) => f(heap, symbols, arguments),
+            (Self::Registered(f), _) => registered(f.as_ref(), heap, symbols, arguments),
             (Self::Unary(_) | Self::Binary(_) | Self::Ternary(_) | Self::Cxr(_), _) => {
                 unreachable!("the native's arity admits its function's argument count alone")
             }
         }
+    }
+}
+
+/// The value of the call of the embedder's native `f` with `arguments`, or
+/// the error it raises. Panics, as [`Heap::admit`] does, if the value or an
+/// irritant of the error is a symbol another symbol table interned.
+#[inline]
+fn registered(
+    f: &dyn NativeFn,
+    heap: &mut Heap,
+    symbols: &mut SymbolTable,
+    arguments: &[Value],
+) -> Result<Value, Error> {
+    match f(heap, symbols, arguments) {
+        Ok(value) => {
+            heap.admit(value);
+            Ok(value)
+        }
+        Err(error) => {
+            admit_irritants(heap, &error);
+            Err(error)
+        }
+    }
+}
+
+#[cold]
+fn admit_irritants(heap: &Heap, error: &Error) {
+    for &irritant in error.irritants() {
+        heap.admit(irritant);
     }
 }
 

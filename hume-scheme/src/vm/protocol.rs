@@ -156,7 +156,7 @@ impl Vm {
                 else {
                     unreachable!("a loop is passed at least one vector");
                 };
-                let result = heap.alloc_vector(vec![Value::Unspecified; length]);
+                let result = heap.vector_of(vec![Value::Unspecified; length]);
                 self.stacks
                     .extend([Value::Fixnum(0), Value::Vector(result)]);
             }

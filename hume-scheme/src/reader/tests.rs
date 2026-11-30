@@ -99,8 +99,7 @@ fn mirror(heap: &Heap, symbols: &SymbolTable, value: Value) -> Tree {
 
 /// Every datum `source` holds, in order. Panics on a read error.
 fn read_all(source: &str) -> Vec<Tree> {
-    let mut heap = Heap::default();
-    let mut symbols = SymbolTable::default();
+    let (mut heap, mut symbols) = Heap::with_symbols();
     let mut reader = Reader::new(source);
     let mut trees = Vec::new();
     while let Some((value, _)) = reader
@@ -121,8 +120,7 @@ fn read_one(source: &str) -> Tree {
 
 /// The first error reading `source` meets.
 fn read_error(source: &str) -> ReadError {
-    let mut heap = Heap::default();
-    let mut symbols = SymbolTable::default();
+    let (mut heap, mut symbols) = Heap::with_symbols();
     let mut reader = Reader::new(source);
     loop {
         match reader.read(&mut heap, &mut symbols) {
@@ -142,8 +140,7 @@ fn assert_errors(cases: &[(&str, ReadErrorKind, usize)]) {
 /// Reads the only datum of `source` and returns it with its heap, symbol
 /// table and reader.
 fn read_value(source: &str) -> (Heap, SymbolTable, SpanTable, Value) {
-    let mut heap = Heap::default();
-    let mut symbols = SymbolTable::default();
+    let (mut heap, mut symbols) = Heap::with_symbols();
     let (value, spans) = read_sole(source, &mut heap, &mut symbols);
     (heap, symbols, spans, value)
 }
@@ -533,8 +530,7 @@ fn number_errors_and_exact_limits() {
 
 #[test]
 fn an_error_stops_the_reader() {
-    let mut heap = Heap::default();
-    let mut symbols = SymbolTable::default();
+    let (mut heap, mut symbols) = Heap::with_symbols();
     let mut reader = Reader::new(") 1");
     let expected = ReadErrorKind::UnexpectedClose.at(0);
     assert_eq!(reader.read(&mut heap, &mut symbols).err(), Some(expected));
@@ -740,7 +736,7 @@ fn car_of(heap: &Heap, value: Value) -> Value {
 /// largest datum before it.
 #[test]
 fn a_small_datum_after_a_large_one_has_a_small_span_table() {
-    let (mut heap, mut symbols) = (Heap::default(), SymbolTable::default());
+    let (mut heap, mut symbols) = Heap::with_symbols();
     let source = format!("({}) (a) (b)", "x ".repeat(MILLION));
     let mut reader = Reader::new(&source);
     let (_, large) = next_datum(&mut reader, &mut heap, &mut symbols);
@@ -760,7 +756,7 @@ fn spans_are_half_open_byte_ranges() {
     let inner = car_of(&heap, cdr_of(&heap, tail));
     assert_eq!(spans.get(inner), Some(7..12));
 
-    let (mut heap, mut symbols) = (Heap::default(), SymbolTable::default());
+    let (mut heap, mut symbols) = Heap::with_symbols();
     let mut reader = Reader::new("\"\u{3bb}\" (a)");
     let (string, spans) = next_datum(&mut reader, &mut heap, &mut symbols);
     assert_eq!(spans.get(string), Some(0..4));
@@ -811,7 +807,7 @@ fn next_datum(
 
 #[test]
 fn a_span_table_holds_its_own_datums_spans() {
-    let (mut heap, mut symbols) = (Heap::default(), SymbolTable::default());
+    let (mut heap, mut symbols) = Heap::with_symbols();
     let mut reader = Reader::new("(a) (b) #;(c) ");
     let (first, _) = next_datum(&mut reader, &mut heap, &mut symbols);
     let (second, spans) = next_datum(&mut reader, &mut heap, &mut symbols);
@@ -905,7 +901,7 @@ fn label_errors() {
         ("#12x", ReadErrorKind::UnknownHashSyntax, 0),
     ]);
 
-    let (mut heap, mut symbols) = (Heap::default(), SymbolTable::default());
+    let (mut heap, mut symbols) = Heap::with_symbols();
     let mut reader = Reader::new("#0=1 #0#");
     let first = reader
         .read(&mut heap, &mut symbols)
@@ -941,7 +937,7 @@ fn label_resolution_writes_once_per_forward_reference() {
         };
     }
     source.push(')');
-    let (mut heap, mut symbols) = (Heap::default(), SymbolTable::default());
+    let (mut heap, mut symbols) = Heap::with_symbols();
     let mut reader = Reader::new(&source);
     let (list, _) = next_datum(&mut reader, &mut heap, &mut symbols);
     assert_eq!(reader.state.stats.label_accesses, references.len());
@@ -1024,8 +1020,7 @@ fn fold_case_leaves_an_identifier_in_vertical_lines_as_written() {
 
 #[test]
 fn a_fold_case_reader_folds_from_its_first_token() {
-    let mut heap = Heap::default();
-    let mut symbols = SymbolTable::default();
+    let (mut heap, mut symbols) = Heap::with_symbols();
     let mut reader = Reader::new("ABC #!no-fold-case ABC").folding_case();
     let mut trees = Vec::new();
     while let Some((value, _)) = reader
@@ -1148,7 +1143,7 @@ impl Source for Pieces<'_> {
 /// Reads from a reader made by `Reader::over` until it reports an error or
 /// the end of the text, and returns where it stopped.
 fn position_after_reading(text: &str) -> usize {
-    let (mut heap, mut symbols) = (Heap::default(), SymbolTable::default());
+    let (mut heap, mut symbols) = Heap::with_symbols();
     let mut source = Pieces::new(text, text.len());
     let mut reader = Reader::over(&mut source, false);
     while let Ok(Some(_)) = reader.read(&mut heap, &mut symbols) {}
@@ -1158,7 +1153,7 @@ fn position_after_reading(text: &str) -> usize {
 #[test]
 fn a_reader_over_a_port_text_records_no_span() {
     let source = "((a \"b\") #(c) #u8(1))";
-    let (mut heap, mut symbols) = (Heap::default(), SymbolTable::default());
+    let (mut heap, mut symbols) = Heap::with_symbols();
     let mut pieces = Pieces::new(source, source.len());
     let mut reader = Reader::over(&mut pieces, false);
     let (_, spans) = reader
@@ -1171,7 +1166,7 @@ fn a_reader_over_a_port_text_records_no_span() {
 
 #[test]
 fn a_reader_over_a_port_text_starts_with_the_ports_fold_case() {
-    let (mut heap, mut symbols) = (Heap::default(), SymbolTable::default());
+    let (mut heap, mut symbols) = Heap::with_symbols();
     let mut pieces = Pieces::new("ABC #!no-fold-case", 18);
     let mut reader = Reader::over(&mut pieces, true);
     let Ok(Some((Value::Symbol(symbol), _))) = reader.read(&mut heap, &mut symbols) else {
@@ -1282,7 +1277,7 @@ const PIECE_CORPUS: &[&str] = &[
 /// What reading `reader` to its first error or its end gives: each datum as
 /// `write` prints it, then the error if one stopped the read.
 fn outcomes(reader: &mut Reader<'_>) -> Vec<Result<String, ReadError>> {
-    let (mut heap, mut symbols) = (Heap::default(), SymbolTable::default());
+    let (mut heap, mut symbols) = Heap::with_symbols();
     let mut outcomes = Vec::new();
     loop {
         match reader.read(&mut heap, &mut symbols) {
@@ -1349,7 +1344,7 @@ fn a_datum_that_ends_at_a_closing_delimiter_is_read_without_looking_past_it() {
         "(#t)",
         "#u8(1 #;2)",
     ] {
-        let (mut heap, mut symbols) = (Heap::default(), SymbolTable::default());
+        let (mut heap, mut symbols) = Heap::with_symbols();
         let mut source = Complete(text);
         let mut reader = Reader::over(&mut source, false);
         let datum = reader.read(&mut heap, &mut symbols);
@@ -1375,7 +1370,7 @@ fn a_scan_that_runs_out_of_text_goes_on_from_where_the_text_ended() {
         format!("\"a \\ {long}\n{long}\""),
     ];
     for text in &texts {
-        let (mut heap, mut symbols) = (Heap::default(), SymbolTable::default());
+        let (mut heap, mut symbols) = Heap::with_symbols();
         let mut whole = Reader::new(text);
         let whole_result = whole.read(&mut heap, &mut symbols);
         let mut pieces = Pieces::new(text, 1);

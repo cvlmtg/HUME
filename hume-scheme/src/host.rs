@@ -158,7 +158,7 @@ fn get_environment_variables(
         .map(|(name, value)| {
             let name = Value::String(heap.alloc_string(name));
             let value = Value::String(heap.alloc_string(value));
-            Value::Pair(heap.alloc_pair(name, value))
+            Value::Pair(heap.cons(name, value))
         })
         .collect();
     let alist = lists::from_slice(heap, &entries);

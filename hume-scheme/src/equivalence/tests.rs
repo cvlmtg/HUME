@@ -2,7 +2,6 @@ use super::{PRECHECK_STEPS, equal};
 use crate::heap::Heap;
 use crate::interpreter::Interpreter;
 use crate::lists;
-use crate::symbol::SymbolTable;
 use crate::testing::{
     MILLION, assert_allocation_independent_of_count, assert_bound, assert_values, car_chain, eval,
     eval_error, written,
@@ -239,8 +238,8 @@ fn equal_decides_past_the_precheck() {
 
 #[test]
 fn equal_steps_are_linear_in_the_containers() {
-    let mut heap = Heap::default();
-    let a = SymbolTable::default().intern("a");
+    let (mut heap, mut symbols) = Heap::with_symbols();
+    let a = symbols.intern("a");
     let a = Value::Symbol(a);
     let numbers: Vec<Value> = (0..1000).map(Value::Fixnum).collect();
     // Walked in step, cycles of coprime lengths p and q repeat a pair of

@@ -223,8 +223,7 @@ const TEST_ERROR: &str = "(define-syntax test-error \
 
 /// Whether `text` reads to the end without a read error.
 fn text_reads(text: &str) -> bool {
-    let mut heap = Heap::default();
-    let mut symbols = SymbolTable::default();
+    let (mut heap, mut symbols) = Heap::with_symbols();
     let mut reader = Reader::new(text);
     loop {
         match reader.read(&mut heap, &mut symbols) {
@@ -267,8 +266,7 @@ fn section_failures(
     let mut interpreter = Interpreter::with_host(RunnerHost);
     define_test_forms(&mut interpreter, &mismatches);
 
-    let mut heap = Heap::default();
-    let mut symbols = SymbolTable::default();
+    let (mut heap, mut symbols) = Heap::with_symbols();
     let mut reader = Reader::new(source);
     let skips: Vec<&Skip> = skips.iter().filter(|skip| skip.section == name).collect();
     let mut matched = vec![false; skips.len()];
@@ -693,8 +691,7 @@ fn test_error_passes_when_its_expression_raises() {
 
 #[test]
 fn test_compares_structurally() {
-    let mut heap = Heap::default();
-    let mut symbols = SymbolTable::default();
+    let (mut heap, mut symbols) = Heap::with_symbols();
     let mut nested = |last: i64, text: &str| {
         let text = heap.alloc_string(text.to_owned());
         let vector = heap.alloc_vector(vec![Value::Fixnum(last), Value::String(text)]);

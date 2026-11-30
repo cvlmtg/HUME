@@ -1112,6 +1112,9 @@ const PEAK_DECAY: usize = 8;
 
 /// The arenas, the root table and the collector.
 pub struct Heap {
+    /// The owner of the heap's objects and of the symbols of its symbol
+    /// table, if it has one.
+    owner: Owner,
     pairs: Arena<PairSlot>,
     vectors: Arena<Box<[Value]>>,
     strings: Arena<Text>,
@@ -1168,10 +1171,24 @@ pub(crate) struct HeapStats {
     pub(crate) units_marked: usize,
 }
 
+/// A heap with no symbol table: a value stored on it can name a predefined
+/// symbol alone.
 impl Default for Heap {
     fn default() -> Self {
+        Self::owned_by(Owner::fresh())
+    }
+}
+
+impl Heap {
+    /// A heap and the symbol table that interns the symbols its values name.
+    pub fn with_symbols() -> (Self, SymbolTable) {
         let owner = Owner::fresh();
+        (Self::owned_by(owner), SymbolTable::owned_by(owner))
+    }
+
+    fn owned_by(owner: Owner) -> Self {
         Self {
+            owner,
             pairs: Arena::new(owner),
             vectors: Arena::new(owner),
             strings: Arena::new(owner),
@@ -1196,9 +1213,7 @@ impl Default for Heap {
             stats: HeapStats::default(),
         }
     }
-}
 
-impl Heap {
     /// Reserves storage for the new slots `count` pairs need beyond the pair
     /// arena's free slots, so allocating them cannot fail for want of it.
     /// Fails when a new slot's index would not fit a `u32` or the storage
@@ -1217,7 +1232,16 @@ impl Heap {
         self.pairs.slots.try_reserve(added).map_err(|_| OutOfMemory)
     }
 
+    /// Panics if `car` or `cdr` is a symbol another table interned, as
+    /// every public write of a value does.
     pub fn alloc_pair(&mut self, car: Value, cdr: Value) -> PairHandle {
+        self.admit(car);
+        self.admit(cdr);
+        self.cons(car, cdr)
+    }
+
+    /// As [`Heap::alloc_pair`], for values the interpreter holds.
+    pub(crate) fn cons(&mut self, car: Value, cdr: Value) -> PairHandle {
         PairHandle(
             self.pairs
                 .alloc(&mut self.live_bytes, PairSlot { car, cdr }),
@@ -1232,12 +1256,40 @@ impl Heap {
         self.pairs.get(pair.0).cdr
     }
 
-    pub fn set_car(&mut self, Writable(pair): Writable<PairHandle>, value: Value) {
+    pub fn set_car(&mut self, pair: Writable<PairHandle>, value: Value) {
+        self.admit(value);
+        self.store_car(pair, value);
+    }
+
+    pub fn set_cdr(&mut self, pair: Writable<PairHandle>, value: Value) {
+        self.admit(value);
+        self.store_cdr(pair, value);
+    }
+
+    /// As [`Heap::set_car`], for a value the interpreter holds.
+    pub(crate) fn store_car(&mut self, Writable(pair): Writable<PairHandle>, value: Value) {
         self.init_car(pair, value);
     }
 
-    pub fn set_cdr(&mut self, Writable(pair): Writable<PairHandle>, value: Value) {
+    /// As [`Heap::set_cdr`], for a value the interpreter holds.
+    pub(crate) fn store_cdr(&mut self, Writable(pair): Writable<PairHandle>, value: Value) {
         self.init_cdr(pair, value);
+    }
+
+    /// Panics if `value` is a symbol this heap's symbol table did not
+    /// intern. The public writes and [`Heap::root`] check each value they
+    /// take, and so does a call of an embedder's native for what it
+    /// returns, so every value the interpreter holds has passed it and the
+    /// crate's own writes skip it. A handle of another heap needs no check
+    /// here: every read through one panics.
+    #[inline]
+    pub(crate) fn admit(&self, value: Value) {
+        if let Value::Symbol(symbol) = value {
+            assert!(
+                symbol.belongs_to(self.owner),
+                "symbol given to a heap whose symbol table did not intern it"
+            );
+        }
     }
 
     /// Replaces the car of `pair`, a pair the runtime is building and no
@@ -1329,6 +1381,14 @@ impl Heap {
     }
 
     pub fn alloc_vector(&mut self, elements: Vec<Value>) -> VectorHandle {
+        for &element in &elements {
+            self.admit(element);
+        }
+        self.vector_of(elements)
+    }
+
+    /// As [`Heap::alloc_vector`], for values the interpreter holds.
+    pub(crate) fn vector_of(&mut self, elements: Vec<Value>) -> VectorHandle {
         VectorHandle(
             self.vectors
                 .alloc(&mut self.live_bytes, elements.into_boxed_slice()),
@@ -1341,7 +1401,13 @@ impl Heap {
     }
 
     /// Replaces element `index`. Panics when `index` is past the end.
-    pub fn vector_set(
+    pub fn vector_set(&mut self, vector: Writable<VectorHandle>, index: usize, value: Value) {
+        self.admit(value);
+        self.store_element(vector, index, value);
+    }
+
+    /// As [`Heap::vector_set`], for a value the interpreter holds.
+    pub(crate) fn store_element(
         &mut self,
         Writable(vector): Writable<VectorHandle>,
         index: usize,
@@ -1828,7 +1894,7 @@ impl Heap {
 
     /// Roots `value` until the last clone of the returned holder drops.
     /// Panics if `value` is an object of another heap or one a collection
-    /// has swept.
+    /// has swept, or a symbol of another symbol table.
     ///
     /// A shared borrow suffices: the root table is the only state this
     /// changes, it sits behind its own `RefCell`, and no heap method holds
@@ -1849,6 +1915,7 @@ impl Heap {
 
     /// Roots `value` in an entry of the root table.
     fn root_entry(&self, value: Value) -> Rooted {
+        self.admit(value);
         // Reading the slot is what panics for a foreign or swept object;
         // left in the table, it would panic in the next collection instead.
         if let Some(object) = HeapRef::of(value) {
@@ -1921,6 +1988,7 @@ impl Heap {
     /// listed here as an arena or bound to `_`.
     fn arenas(&mut self) -> [&mut dyn Sweep; 14] {
         let Self {
+            owner: _,
             pairs,
             vectors,
             strings,

@@ -58,7 +58,7 @@ impl Interpreter {
     }
 
     fn build(host: Option<Box<dyn Host>>) -> Self {
-        let (mut heap, mut symbols) = (Heap::default(), SymbolTable::default());
+        let (mut heap, mut symbols) = Heap::with_symbols();
         let top = TopLevel::new(&mut heap, &mut symbols, host);
         Self {
             heap,
@@ -169,7 +169,9 @@ impl Interpreter {
     /// import binds `name`, whose binding that code keeps.
     ///
     /// A native reaches the heap and the symbol table and nothing that runs
-    /// code or collects. An `Err` it returns is raised at the call.
+    /// code or collects. An `Err` it returns is raised at the call. A call
+    /// panics if the native returns or raises with a symbol another
+    /// interpreter interned, and so does a heap write that stores one.
     pub fn define_native(&mut self, name: &str, arity: Arity, function: impl NativeFn) {
         let name = self.symbols.intern(name);
         let native = self.heap.alloc_native(name, arity, function);
@@ -241,8 +243,8 @@ impl Interpreter {
     }
 
     /// Keeps `value` alive across collections until the last clone of the
-    /// returned holder drops. Panics if `value` is an object of another
-    /// interpreter or one a collection has swept.
+    /// returned holder drops. Panics if `value` is an object or a symbol of
+    /// another interpreter, or an object a collection has swept.
     pub fn root(&self, value: Value) -> Rooted {
         self.heap.root(value)
     }

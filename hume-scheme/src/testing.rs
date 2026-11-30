@@ -1,9 +1,11 @@
 //! Helpers the crate's test modules share.
 
+use std::any::Any;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
 use std::io::{self, Read, Write};
 use std::ops::Range;
+use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
@@ -114,7 +116,7 @@ pub(crate) fn read_sole(
 
 /// A fresh heap and symbol table, with the top-level state built in them.
 pub(crate) fn top_level() -> (Heap, SymbolTable, TopLevel) {
-    let (mut heap, mut symbols) = (Heap::default(), SymbolTable::default());
+    let (mut heap, mut symbols) = Heap::with_symbols();
     let top = TopLevel::new(&mut heap, &mut symbols, None);
     (heap, symbols, top)
 }
@@ -386,7 +388,7 @@ pub(crate) fn string_text(interpreter: &Interpreter, value: Value) -> String {
 
 /// The `write` text of the datum `source` holds, read on a heap of its own.
 pub(crate) fn datum_text(source: &str) -> String {
-    let (mut heap, mut symbols) = (Heap::default(), SymbolTable::default());
+    let (mut heap, mut symbols) = Heap::with_symbols();
     let (datum, _) = read_sole(source, &mut heap, &mut symbols);
     printed(&heap, &symbols, datum, PrintMode::Write)
 }
@@ -847,5 +849,18 @@ impl Host for TestHost {
         [("HOME", "/home/test"), ("EDITOR", "hume")]
             .map(|(name, value)| (name.to_owned(), value.to_owned()))
             .to_vec()
+    }
+}
+
+/// The message `run` panics with. Fails if it returns.
+pub(crate) fn panic_message(run: impl FnOnce()) -> String {
+    let payload: Box<dyn Any + Send> =
+        panic::catch_unwind(AssertUnwindSafe(run)).expect_err("the run panics");
+    match payload.downcast::<String>() {
+        Ok(message) => *message,
+        Err(payload) => payload
+            .downcast_ref::<&str>()
+            .map(|message| (*message).to_owned())
+            .expect("the panic carries a message"),
     }
 }

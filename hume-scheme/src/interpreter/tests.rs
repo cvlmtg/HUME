@@ -1,7 +1,6 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::mem;
-use std::panic::{self, AssertUnwindSafe};
 use std::rc::Rc;
 
 use super::*;
@@ -14,7 +13,8 @@ use crate::reader::{Construct, ReadErrorKind, Reader};
 use crate::testing::{
     MILLION, SOURCE_NAME, TempFile, add1, as_fixnum, as_pair, assert_values, at, call_outcome,
     compile_form, computed_op, datum_text, detached, eval, eval_error, eval_rooted,
-    fill_to_the_floor, halt_error, irritant_texts, printed, serve_loads, span_of, unit_of, written,
+    fill_to_the_floor, halt_error, irritant_texts, panic_message, printed, serve_loads, span_of,
+    unit_of, written,
 };
 
 mod continuations;
@@ -273,19 +273,33 @@ fn a_call_with_a_holder_of_another_interpreter_panics_and_leaves_the_vm_usable()
     let (_, own) = eval_rooted(&mut interpreter, "(lambda (x) x)");
     let argument = interpreter.root(Value::Fixnum(1));
     for (procedure, argument) in [(&foreign, &argument), (&own, &foreign)] {
-        let payload = panic::catch_unwind(AssertUnwindSafe(|| {
+        let message = panic_message(|| {
             let _ = interpreter.call(procedure, &[argument]);
-        }))
-        .expect_err("the call panics");
-        let message = payload
-            .downcast_ref::<&str>()
-            .copied()
-            .or_else(|| payload.downcast_ref::<String>().map(String::as_str));
+        });
         assert_eq!(
             message,
-            Some("root read on another heap than the one that made it")
+            "root read on another heap than the one that made it"
         );
         assert_values(&mut interpreter, &[("(+ 1 2)", "3")]);
+    }
+}
+
+#[test]
+fn a_native_that_returns_a_symbol_of_another_interpreter_panics() {
+    let foreign = eval(&mut Interpreter::new(), "'s");
+    let mut interpreter = Interpreter::new();
+    interpreter.define_native("value", Arity::Exactly(0), move |_, _, _| Ok(foreign));
+    interpreter.define_native("irritant", Arity::Exactly(0), move |_, _, _| {
+        Err(Error::new("failed", [foreign]))
+    });
+    for source in ["(value)", "(irritant)"] {
+        let message = panic_message(|| {
+            let _ = interpreter.eval(SOURCE_NAME, source);
+        });
+        assert_eq!(
+            message, "symbol given to a heap whose symbol table did not intern it",
+            "{source}"
+        );
     }
 }
 
@@ -2929,7 +2943,7 @@ fn include_reads_files_through_the_resolver() {
         }]
     );
 
-    let (mut heap, mut symbols) = (Heap::default(), SymbolTable::default());
+    let (mut heap, mut symbols) = Heap::with_symbols();
     let mut reader = Reader::new(broken);
     let read_error = loop {
         match reader.read(&mut heap, &mut symbols) {

@@ -7,8 +7,8 @@ use crate::interpreter::Interpreter;
 use crate::lists;
 use crate::symbol::SymbolTable;
 use crate::testing::{
-    MILLION, as_fixnum, as_pair, as_vector, car_chain, eval, form_unit, library, singleton,
-    top_level, vector_chain,
+    MILLION, as_fixnum, as_pair, as_vector, car_chain, eval, form_unit, library, panic_message,
+    singleton, top_level, vector_chain,
 };
 use crate::value::eqv;
 
@@ -96,7 +96,7 @@ fn rooted_from_another_heap_panics() {
 
 #[test]
 fn a_value_no_heap_owns_is_rooted_without_an_entry() {
-    let heap = Heap::default();
+    let (heap, mut symbols) = Heap::with_symbols();
     let other = Heap::default();
     for value in [
         Value::Fixnum(1),
@@ -111,9 +111,48 @@ fn a_value_no_heap_owns_is_rooted_without_an_entry() {
         assert_eq!(root_entries(&heap), 0, "{value:?}");
         assert!(eqv(other.rooted(&root), value), "{value:?}");
     }
-    let symbol = SymbolTable::default().intern("s");
+    let symbol = symbols.intern("s");
     let _root = heap.root(Value::Symbol(symbol));
     assert_eq!(root_entries(&heap), 1);
+}
+
+#[test]
+fn a_heap_takes_the_symbols_of_its_own_table_alone() {
+    let foreign = Value::Symbol(Heap::with_symbols().1.intern("s"));
+    let writes: [fn(&mut Heap, Value); 7] = [
+        |heap, value| drop(heap.root(value)),
+        |heap, value| {
+            heap.alloc_pair(value, Value::EmptyList);
+        },
+        |heap, value| {
+            heap.alloc_pair(Value::EmptyList, value);
+        },
+        |heap, value| {
+            let pair = heap.alloc_pair(Value::EmptyList, Value::EmptyList);
+            heap.set_car(writable(heap, pair), value);
+        },
+        |heap, value| {
+            let pair = heap.alloc_pair(Value::EmptyList, Value::EmptyList);
+            heap.set_cdr(writable(heap, pair), value);
+        },
+        |heap, value| {
+            heap.alloc_vector(vec![Value::Fixnum(1), value]);
+        },
+        |heap, value| {
+            let vector = heap.alloc_vector(vec![Value::Fixnum(1)]);
+            heap.vector_set(writable(heap, vector), 0, value);
+        },
+    ];
+    for (at, write) in writes.into_iter().enumerate() {
+        let (mut heap, mut symbols) = Heap::with_symbols();
+        assert_eq!(
+            panic_message(|| write(&mut heap, foreign)),
+            "symbol given to a heap whose symbol table did not intern it",
+            "write {at}"
+        );
+        write(&mut heap, Value::Symbol(symbols.intern("s")));
+        write(&mut heap, Value::Symbol(Symbol::QUOTE));
+    }
 }
 
 #[test]
@@ -355,8 +394,7 @@ fn native(heap: &mut Heap, symbols: &mut SymbolTable, name: &str) -> NativeHandl
 
 #[test]
 fn natives_are_marked_from_roots_and_swept_otherwise() {
-    let mut heap = Heap::default();
-    let mut symbols = SymbolTable::default();
+    let (mut heap, mut symbols) = Heap::with_symbols();
     let kept = native(&mut heap, &mut symbols, "kept");
     native(&mut heap, &mut symbols, "dropped");
     let _root = heap.root(Value::Native(kept));
@@ -372,8 +410,7 @@ fn natives_are_marked_from_roots_and_swept_otherwise() {
 
 #[test]
 fn a_rooted_parameter_keeps_its_value_and_converter_and_an_unreachable_one_is_swept() {
-    let mut heap = Heap::default();
-    let mut symbols = SymbolTable::default();
+    let (mut heap, mut symbols) = Heap::with_symbols();
     let value = heap.alloc_string("value".to_owned());
     let converter = native(&mut heap, &mut symbols, "converter");
     let kept = heap.alloc_parameter(Value::String(value), Some(Value::Native(converter)));
@@ -402,8 +439,8 @@ fn a_rooted_parameter_keeps_its_value_and_converter_and_an_unreachable_one_is_sw
 #[test]
 #[should_panic(expected = "swept slot")]
 fn a_swept_native_panics() {
-    let mut heap = Heap::default();
-    let dropped = native(&mut heap, &mut SymbolTable::default(), "dropped");
+    let (mut heap, mut symbols) = Heap::with_symbols();
+    let dropped = native(&mut heap, &mut symbols, "dropped");
     heap.collect([]);
     heap.native(dropped);
 }
@@ -537,8 +574,8 @@ fn collect_marks_a_million_vector_chain() {
 /// The longest the marking worklist gets while a collection keeps a rooted
 /// chain of `length` records, each the one field of the record before it.
 fn record_chain_mark_peak(length: usize) -> usize {
-    let mut heap = Heap::default();
-    let record_type = heap.alloc_record_type(SymbolTable::default().intern("link"));
+    let (mut heap, mut symbols) = Heap::with_symbols();
+    let record_type = heap.alloc_record_type(symbols.intern("link"));
     let chain = (0..length).fold(Value::EmptyList, |next, _| {
         Value::Record(heap.alloc_record(record_type, vec![next]))
     });
@@ -645,8 +682,7 @@ fn an_updated_promise_shares_its_state_with_the_promise_it_took_it_from() {
 
 #[test]
 fn a_rooted_record_type_survives_alone() {
-    let mut heap = Heap::default();
-    let mut symbols = SymbolTable::default();
+    let (mut heap, mut symbols) = Heap::with_symbols();
     let name = symbols.intern("<pare>");
     let record_type = heap.alloc_record_type(name);
     let root = heap.root(Value::RecordType(record_type));
@@ -998,7 +1034,7 @@ fn variable_is_sixteen_bytes() {
 
 #[test]
 fn allocation_counts_slot_and_payload_bytes() {
-    let mut heap = Heap::default();
+    let (mut heap, mut symbols) = Heap::with_symbols();
     let mut counted = 0;
     // The bytes allocated since the last call.
     let mut added = |heap: &Heap| {
@@ -1025,7 +1061,6 @@ fn allocation_counts_slot_and_payload_bytes() {
     assert_eq!(added(&heap), mem::size_of::<Slot<ClosureSlot>>() + 2 * 16);
     heap.alloc_box(Some(Value::Fixnum(1)));
     assert_eq!(added(&heap), mem::size_of::<Slot<Option<Value>>>());
-    let mut symbols = SymbolTable::default();
     native(&mut heap, &mut symbols, "f");
     assert_eq!(added(&heap), mem::size_of::<Slot<NativeSlot>>());
     let record_type = heap.alloc_record_type(symbols.intern("t"));
@@ -1338,7 +1373,7 @@ fn a_released_slot_regrows_above_every_generation_it_held() {
 
 #[test]
 fn trailing_free_locations_are_released() {
-    let (mut heap, mut symbols) = (Heap::default(), SymbolTable::default());
+    let (mut heap, mut symbols) = Heap::with_symbols();
     let before = heap.locations().slots();
     for n in 0..100 {
         heap.locations_mut().mint(symbols.intern(&format!("x{n}")));
@@ -1647,7 +1682,7 @@ fn environment_with_a_pair(heap: &mut Heap, name: Symbol) -> (EnvironmentHandle,
 
 #[test]
 fn a_location_lives_while_an_environment_or_a_unit_names_it() {
-    let (mut heap, mut symbols) = (Heap::default(), SymbolTable::default());
+    let (mut heap, mut symbols) = Heap::with_symbols();
     let name = symbols.intern("x");
     let (locations, pairs) = (heap.locations().live(), heap.census().pairs.live);
 
@@ -1690,7 +1725,7 @@ fn a_location_lives_while_an_environment_or_a_unit_names_it() {
 
 #[test]
 fn a_freed_location_slot_is_minted_again_unbound() {
-    let (mut heap, mut symbols) = (Heap::default(), SymbolTable::default());
+    let (mut heap, mut symbols) = Heap::with_symbols();
     let freed = heap.locations_mut().mint(symbols.intern("x"));
     heap.locations_mut().assign(freed, Value::Fixnum(1));
     // An environment that names a location above it keeps its slot in the
@@ -1707,7 +1742,7 @@ fn a_freed_location_slot_is_minted_again_unbound() {
 
 #[test]
 fn an_environment_keeps_the_environments_it_imports_from_alive() {
-    let (mut heap, mut symbols) = (Heap::default(), SymbolTable::default());
+    let (mut heap, mut symbols) = Heap::with_symbols();
     let name = symbols.intern("x");
     let census = heap.census();
     let locations = heap.locations().live();

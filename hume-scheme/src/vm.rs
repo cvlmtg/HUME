@@ -729,7 +729,7 @@ impl Vm {
                         Ok(())
                     }
                     Instr::Cons { dst, a, b } => {
-                        let pair = heap.alloc_pair(self.stacks[at(a)], self.stacks[at(b)]);
+                        let pair = heap.cons(self.stacks[at(a)], self.stacks[at(b)]);
                         self.stacks[at(dst)] = Value::Pair(pair);
                         if heap.needs_collection() {
                             self.save_pc(pc);
@@ -1390,7 +1390,7 @@ impl Vm {
             .iter()
             .rev()
             .fold(Value::EmptyList, |tail, &argument| {
-                Value::Pair(heap.alloc_pair(argument, tail))
+                Value::Pair(heap.cons(argument, tail))
             });
         self.stacks.cut_values(first);
         self.stacks.push(rest);

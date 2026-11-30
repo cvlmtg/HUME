@@ -95,8 +95,7 @@ enum Style {
 /// ```
 /// use hume_scheme::{Heap, PrintMode, Reader, SymbolTable, Value, print};
 ///
-/// let mut heap = Heap::default();
-/// let mut symbols = SymbolTable::default();
+/// let (mut heap, mut symbols) = Heap::with_symbols();
 /// let (pair, _) = Reader::new("(1 . 2)")
 ///     .read(&mut heap, &mut symbols)
 ///     .expect("the source reads")

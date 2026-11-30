@@ -224,9 +224,13 @@ halt's error before it is read; one kept longer is rooted through the `Fresh`.
 `call` takes the procedure and each argument as a `Rooted` and reads every one
 before it pushes anything, so a holder of another interpreter's object panics
 with the VM untouched. Rooting an object of another heap, or one a collection swept,
-panics at once rather than in the next collection. A value no heap owns, such as
-a number, is rooted without a root table entry, so rooting one to pass to `call`
-costs no allocation.
+panics at once rather than in the next collection. A symbol belongs to the
+interpreter whose symbol table interned it, and a predefined one to every
+interpreter. Rooting a symbol of another interpreter panics, and so does storing
+one through a public heap write or returning or raising one from a native, so
+none reaches a comparison where it would read as a different symbol. A value no
+heap owns, such as a number, is rooted without a root table entry, so rooting one
+to pass to `call` costs no allocation.
 
 **Strings.** Stored one unit per character, at the width of the widest character the
 string has held: one byte for ASCII text, two for text within the Basic Multilingual
@@ -241,7 +245,7 @@ character k of each string in round k, as the text is when the round starts.
 **Host capabilities.** The crate reads no clock and does not read or change the
 process's arguments, environment, working directory, standard streams or exit status
 on its own. Its only process-wide state is the counter that gives each heap and
-symbol table a distinct id. The embedder supplies a `Host` to
+its symbol table a distinct id. The embedder supplies a `Host` to
 `Interpreter::with_host`: the streams behind the initial current input, output and
 error ports, the clock behind `(scheme time)`, and the command line and the
 environment behind `(scheme process-context)`. Each stream is asked for once, when

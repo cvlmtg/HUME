@@ -1,7 +1,6 @@
 use super::*;
 use crate::compiler::Environment;
 use crate::heap::Heap;
-use crate::symbol::SymbolTable;
 
 #[test]
 fn value_is_sixteen_bytes() {
@@ -10,7 +9,7 @@ fn value_is_sixteen_bytes() {
 
 #[test]
 fn eqv_key_follows_section_6_1() {
-    let (mut heap, mut symbols) = (Heap::default(), SymbolTable::default());
+    let (mut heap, mut symbols) = Heap::with_symbols();
     let same = |a: Value, b: Value| EqvKey::of(a) == EqvKey::of(b);
     assert!(same(Value::Fixnum(1), Value::Fixnum(1)));
     assert!(!same(Value::Fixnum(1), Value::Fixnum(2)));

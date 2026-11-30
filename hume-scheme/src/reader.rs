@@ -450,7 +450,7 @@ impl Objects {
     }
 
     fn pair(&mut self, heap: &mut Heap, car: Item, cdr: Item, span: Range<usize>) -> PairHandle {
-        let pair = heap.alloc_pair(car.stored_value(), cdr.stored_value());
+        let pair = heap.cons(car.stored_value(), cdr.stored_value());
         self.record(pair, span);
         self.labels.register(car, Location::Car(pair));
         self.labels.register(cdr, Location::Cdr(pair));
@@ -459,7 +459,7 @@ impl Objects {
 
     fn vector(&mut self, heap: &mut Heap, elements: &[Datum], span: Range<usize>) -> VectorHandle {
         let values = elements.iter().map(|element| element.item.stored_value());
-        let vector = heap.alloc_vector(values.collect());
+        let vector = heap.vector_of(values.collect());
         self.record(vector, span);
         for (index, element) in elements.iter().enumerate() {
             self.labels

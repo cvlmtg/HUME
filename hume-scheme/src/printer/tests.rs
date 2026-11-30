@@ -222,8 +222,7 @@ fn shared_list(heap: &mut Heap) -> Value {
 
 #[test]
 fn write_labels_cycles() {
-    let mut heap = Heap::default();
-    let mut symbols = SymbolTable::default();
+    let (mut heap, mut symbols) = Heap::with_symbols();
 
     let pair_cycle = one_pair_cycle(&mut heap);
 
@@ -280,8 +279,7 @@ fn write_labels_cycles() {
 
 #[test]
 fn write_repeats_shared_acyclic_structure() {
-    let mut heap = Heap::default();
-    let symbols = SymbolTable::default();
+    let (mut heap, symbols) = Heap::with_symbols();
     let value = shared_list(&mut heap);
     let two = lists::from_slice(&mut heap, &[Value::Fixnum(1), Value::Fixnum(2)]);
     let shared_two = lists::from_slice(&mut heap, &[two, two]);
@@ -299,8 +297,7 @@ fn write_repeats_shared_acyclic_structure() {
 
 #[test]
 fn write_references_a_cycle_after_its_label() {
-    let mut heap = Heap::default();
-    let mut symbols = SymbolTable::default();
+    let (mut heap, mut symbols) = Heap::with_symbols();
     let cycle = one_pair_cycle(&mut heap);
     let value = lists::from_slice(&mut heap, &[cycle, cycle]);
 
@@ -316,8 +313,7 @@ fn write_references_a_cycle_after_its_label() {
 
 #[test]
 fn display_prints_text_raw() {
-    let mut heap = Heap::default();
-    let mut symbols = SymbolTable::default();
+    let (mut heap, mut symbols) = Heap::with_symbols();
     let text = string(&mut heap, "a b");
     let names = ["abc", "odd sym", "λ"].map(|name| symbol(&mut symbols, name));
     let x = symbol(&mut symbols, "x");
@@ -346,8 +342,7 @@ fn display_prints_text_raw() {
 
 #[test]
 fn write_shared_labels_repeated_pairs_and_vectors() {
-    let mut heap = Heap::default();
-    let mut symbols = SymbolTable::default();
+    let (mut heap, mut symbols) = Heap::with_symbols();
 
     let list_and_string = shared_list_and_string(&mut heap);
 
@@ -379,8 +374,7 @@ fn write_shared_labels_repeated_pairs_and_vectors() {
 
 #[test]
 fn write_simple_never_labels() {
-    let mut heap = Heap::default();
-    let symbols = SymbolTable::default();
+    let (mut heap, symbols) = Heap::with_symbols();
     let values = [shared_list(&mut heap), shared_list_and_string(&mut heap)];
 
     let lines = values.map(|value| printed(&heap, &symbols, value, PrintMode::WriteSimple));
@@ -422,8 +416,7 @@ fn named_flonums() -> [(&'static str, f64); 24] {
 
 #[test]
 fn flonum_layout() {
-    let heap = Heap::default();
-    let symbols = SymbolTable::default();
+    let (heap, symbols) = Heap::with_symbols();
     let lines: Vec<String> = named_flonums()
         .iter()
         .map(|&(name, x)| {
@@ -548,8 +541,7 @@ fn assert_reads_back(heap: &mut Heap, symbols: &mut SymbolTable, x: f64) {
 
 #[test]
 fn flonums_are_shortest_and_read_back() {
-    let mut heap = Heap::default();
-    let mut symbols = SymbolTable::default();
+    let (mut heap, mut symbols) = Heap::with_symbols();
     for (_, x) in named_flonums() {
         assert_reads_back(&mut heap, &mut symbols, x);
     }
@@ -571,8 +563,7 @@ fn flonums_are_shortest_and_read_back() {
 
 #[test]
 fn fixnums() {
-    let mut heap = Heap::default();
-    let mut symbols = SymbolTable::default();
+    let (mut heap, mut symbols) = Heap::with_symbols();
     let cases = [
         ("i64::MIN", i64::MIN),
         ("i64::MAX", i64::MAX),
@@ -596,8 +587,7 @@ fn fixnums() {
 
 #[test]
 fn symbols() {
-    let mut heap = Heap::default();
-    let mut symbols = SymbolTable::default();
+    let (mut heap, mut symbols) = Heap::with_symbols();
     let names = [
         "abc",
         "+",
@@ -653,8 +643,7 @@ fn symbols() {
 
 #[test]
 fn strings() {
-    let mut heap = Heap::default();
-    let mut symbols = SymbolTable::default();
+    let (mut heap, mut symbols) = Heap::with_symbols();
     let cases = [
         ("quote", "\""),
         ("backslash", "\\"),
@@ -715,8 +704,7 @@ fn strings() {
 
 #[test]
 fn characters() {
-    let mut heap = Heap::default();
-    let mut symbols = SymbolTable::default();
+    let (mut heap, mut symbols) = Heap::with_symbols();
     let cases = [
         ("U+0007", '\u{7}'),
         ("U+0008", '\u{8}'),
@@ -778,8 +766,7 @@ fn characters() {
 
 #[test]
 fn layout() {
-    let mut heap = Heap::default();
-    let mut symbols = SymbolTable::default();
+    let (mut heap, mut symbols) = Heap::with_symbols();
     let dotted = Value::Pair(heap.alloc_pair(Value::Fixnum(1), Value::Fixnum(2)));
     let two = Value::Pair(heap.alloc_pair(Value::Fixnum(2), Value::Fixnum(3)));
     let improper = Value::Pair(heap.alloc_pair(Value::Fixnum(1), two));
@@ -836,8 +823,7 @@ fn layout() {
 
 #[test]
 fn write_and_write_shared_read_back() {
-    let mut heap = Heap::default();
-    let mut symbols = SymbolTable::default();
+    let (mut heap, mut symbols) = Heap::with_symbols();
     let shared = lists::from_slice(&mut heap, &[Value::Fixnum(7), Value::Fixnum(8)]);
     let vector = heap.alloc_vector(vec![Value::EmptyList]);
     let through_vector = heap.alloc_pair(Value::Fixnum(1), Value::Vector(vector));
@@ -870,8 +856,7 @@ fn write_and_write_shared_read_back() {
 
 #[test]
 fn deep_values_print_in_constant_stack() {
-    let mut heap = Heap::default();
-    let mut symbols = SymbolTable::default();
+    let (mut heap, mut symbols) = Heap::with_symbols();
     let in_car = car_chain(&mut heap, MILLION);
     let long = lists::from_slice(&mut heap, &vec![Value::Fixnum(0); MILLION]);
     let in_vector = vector_chain(&mut heap, MILLION);
@@ -949,8 +934,7 @@ fn a_promise_prints_as_a_promise() {
 
 #[test]
 fn an_environment_prints_as_an_opaque_object() {
-    let mut heap = Heap::default();
-    let symbols = SymbolTable::default();
+    let (mut heap, symbols) = Heap::with_symbols();
     let environment = Value::Environment(heap.alloc_environment(Environment::standard([])));
     let lines: Vec<String> = [PrintMode::Write, PrintMode::Display]
         .map(|mode| printed(&heap, &symbols, environment, mode))

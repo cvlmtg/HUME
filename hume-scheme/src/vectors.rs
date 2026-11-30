@@ -31,7 +31,7 @@ fn vector(value: Value) -> Result<VectorHandle, Error> {
 
 /// A new vector of `elements`.
 fn new_vector(heap: &mut Heap, elements: Vec<Value>) -> Value {
-    Value::Vector(heap.alloc_vector(elements))
+    Value::Vector(heap.vector_of(elements))
 }
 
 impl Indexed for VectorHandle {
@@ -54,7 +54,7 @@ impl Indexed for VectorHandle {
     }
 
     fn set(heap: &mut Heap, vector: Writable<Self>, k: usize, element: Value) {
-        heap.vector_set(vector, k, element);
+        heap.store_element(vector, k, element);
     }
 
     fn copy(heap: &mut Heap, to: Writable<Self>, at: usize, from: Self, range: Range<usize>) {

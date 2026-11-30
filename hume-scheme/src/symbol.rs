@@ -32,6 +32,13 @@ impl Symbol {
         }
     }
 
+    /// Whether the symbol table `owner` owns holds this symbol. Every table
+    /// holds a predefined one.
+    #[inline]
+    pub(crate) fn belongs_to(self, owner: Owner) -> bool {
+        self.owner == owner || self.owner == Owner::SHARED
+    }
+
     /// The name every table gives this symbol, one of the associated
     /// constants. Panics for any other symbol.
     pub(crate) fn predefined_name(self) -> &'static str {
@@ -126,7 +133,8 @@ predefined! {
 }
 
 /// Every symbol interned so far. Entries are never removed, so a symbol stays
-/// valid for the table's whole life.
+/// valid for the table's whole life. Made with its heap by
+/// [`Heap::with_symbols`](crate::Heap::with_symbols).
 pub struct SymbolTable {
     owner: Owner,
     /// Indexed by a symbol's id.
@@ -134,10 +142,12 @@ pub struct SymbolTable {
     ids: FxHashMap<Rc<str>, Symbol>,
 }
 
-impl Default for SymbolTable {
-    fn default() -> Self {
+impl SymbolTable {
+    /// An empty table but for the predefined symbols, whose symbols
+    /// `owner` owns.
+    pub(crate) fn owned_by(owner: Owner) -> Self {
         let mut table = Self {
-            owner: Owner::fresh(),
+            owner,
             names: Vec::new(),
             ids: FxHashMap::default(),
         };
@@ -150,9 +160,7 @@ impl Default for SymbolTable {
         }
         table
     }
-}
 
-impl SymbolTable {
     /// The symbol named `name`, minting it on first use.
     pub fn intern(&mut self, name: &str) -> Symbol {
         if let Some(&symbol) = self.ids.get(name) {
@@ -181,7 +189,7 @@ impl SymbolTable {
     /// `symbol`.
     pub fn name(&self, symbol: Symbol) -> &str {
         assert!(
-            symbol.owner == self.owner || symbol.owner == Owner::SHARED,
+            symbol.belongs_to(self.owner),
             "symbol read on another symbol table than the one that interned it"
         );
         &self.names[symbol.id as usize]

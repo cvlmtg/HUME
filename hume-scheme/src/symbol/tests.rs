@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn interning_returns_one_symbol_per_name() {
-    let mut symbols = SymbolTable::default();
+    let mut symbols = SymbolTable::owned_by(Owner::fresh());
     let car = symbols.intern("car");
     let unicode = symbols.intern("λ→ü");
 
@@ -15,7 +15,7 @@ fn interning_returns_one_symbol_per_name() {
 
 #[test]
 fn every_table_holds_the_predefined_symbols() {
-    let mut symbols = SymbolTable::default();
+    let mut symbols = SymbolTable::owned_by(Owner::fresh());
     let predefined = [
         (Symbol::QUOTE, "quote"),
         (Symbol::QUASIQUOTE, "quasiquote"),
@@ -88,8 +88,8 @@ fn every_table_holds_the_predefined_symbols() {
 
 #[test]
 fn every_table_reads_the_predefined_symbols() {
-    let first = SymbolTable::default();
-    let second = SymbolTable::default();
+    let first = SymbolTable::owned_by(Owner::fresh());
+    let second = SymbolTable::owned_by(Owner::fresh());
     for table in [&first, &second] {
         assert_eq!(table.name(Symbol::QUOTE), "quote");
     }
@@ -98,8 +98,8 @@ fn every_table_reads_the_predefined_symbols() {
 #[test]
 #[should_panic(expected = "another symbol table")]
 fn reading_a_symbol_from_another_table_panics() {
-    let mut first = SymbolTable::default();
-    let mut second = SymbolTable::default();
+    let mut first = SymbolTable::owned_by(Owner::fresh());
+    let mut second = SymbolTable::owned_by(Owner::fresh());
     let symbol = first.intern("car");
     second.intern("define-record-type");
     let _ = second.name(symbol);
