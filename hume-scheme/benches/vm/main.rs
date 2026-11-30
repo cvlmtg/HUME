@@ -16,7 +16,9 @@
 //! `run <engine> <workload> <runs>` and `startup <engine> <runs>` are the
 //! processes the table runs. Each prints the fastest run in nanoseconds and
 //! the value, or exits with status 2 when the engine cannot run the
-//! workload.
+//! workload. A hume-scheme engine that raises an error fails the process
+//! with a message naming the workload and the error, and that fails the
+//! table.
 
 use std::env;
 use std::process::{Command, exit};
@@ -51,21 +53,42 @@ fn main() {
             let workload = &WORKLOADS[workload.parse::<usize>().expect("a workload index")];
             let runs = runs.parse().expect("a run count");
             let outcome = match engine.as_str() {
-                "eval" => hume_eval(workload, runs),
+                "eval" => hume_eval(workload, runs).map(Outcome::Ran),
                 "program" => hume_program(workload, runs),
-                "steel" => steel(workload, runs),
+                // Steel lacks features some workloads use, so an error from
+                // Steel means it cannot run the workload.
+                "steel" => {
+                    Ok(steel(workload, runs).map_or_else(Outcome::Unsupported, Outcome::Ran))
+                }
                 other => panic!("no engine {other}"),
             };
             match outcome {
-                Ok((fastest, value)) => println!("{} {value}", fastest.as_nanos()),
-                Err(reason) => {
+                Ok(Outcome::Ran(timed)) => println!("{} {}", timed.fastest.as_nanos(), timed.value),
+                Ok(Outcome::Unsupported(reason)) => {
                     eprintln!("{reason}");
                     exit(UNSUPPORTED);
+                }
+                Err(error) => {
+                    eprintln!("{}: the {engine} engine raised {error}", workload.name);
+                    exit(1);
                 }
             }
         }
         _ => panic!("usage: vm [run <engine> <workload> <runs> | startup <engine> <runs>]"),
     }
+}
+
+/// The fastest of an engine's runs of a workload, and the last run's value.
+struct Timed {
+    fastest: Duration,
+    value: String,
+}
+
+/// How an engine's runs of a workload went.
+enum Outcome {
+    Ran(Timed),
+    /// The engine cannot run the workload, for this reason.
+    Unsupported(String),
 }
 
 /// One engine's measurement of one workload.
@@ -200,7 +223,7 @@ fn counted(arguments: &[&str]) -> Option<Measured> {
 fn fastest_of(
     runs: usize,
     mut run: impl FnMut() -> Result<String, String>,
-) -> Result<(Duration, String), String> {
+) -> Result<Timed, String> {
     let mut fastest = Duration::ZERO;
     let mut value = "-".to_owned();
     for round in 0..runs {
@@ -211,7 +234,7 @@ fn fastest_of(
             fastest = elapsed;
         }
     }
-    Ok((fastest, value))
+    Ok(Timed { fastest, value })
 }
 
 /// The fastest of `runs` start-ups of `engine`: a fresh interpreter
@@ -231,7 +254,7 @@ fn start_ups(engine: &str, runs: usize) -> Duration {
         }
         Ok("-".to_owned())
     });
-    started.expect("every engine starts").0
+    started.expect("every engine starts").fastest
 }
 
 fn written(value: &Fresh<'_, Value>) -> String {
@@ -252,7 +275,7 @@ fn hume() -> Interpreter {
     interpreter
 }
 
-fn hume_eval(workload: &Workload, runs: usize) -> Result<(Duration, String), String> {
+fn hume_eval(workload: &Workload, runs: usize) -> Result<Timed, String> {
     let mut interpreter = hume();
     interpreter.define_native("noop0", Arity::Exactly(0), |_, _, _| Ok(Value::Fixnum(1)));
     interpreter.define_native("noop1", Arity::Exactly(1), |_, _, arguments| {
@@ -317,7 +340,7 @@ fn defined_names(definitions: &str) -> Vec<&str> {
 const LIBRARY_IMPORTS: &str = "(scheme base) (scheme char) (scheme read) (scheme write)";
 
 /// The workload's definitions as a library a program imports.
-fn hume_program(workload: &Workload, runs: usize) -> Result<(Duration, String), String> {
+fn hume_program(workload: &Workload, runs: usize) -> Result<Outcome, String> {
     let mut interpreter = hume();
     let definitions = format!("{COMMON}\n{}", workload.definitions);
     let exports = defined_names(&definitions).join(" ");
@@ -332,14 +355,16 @@ fn hume_program(workload: &Workload, runs: usize) -> Result<(Duration, String), 
         Run::Expression(source) => source.to_owned(),
         Run::Compile(build) => build(),
         Run::Natives(_) => {
-            return Err("a program cannot import natives the embedder defines".to_owned());
+            return Ok(Outcome::Unsupported(
+                "a program cannot import natives the embedder defines".to_owned(),
+            ));
         }
         Run::RoundTrip => {
             let identity = interpreter
                 .run_program("identity", "(import (bench)) identity")
                 .map(|identity| identity.root(*identity.get()))
                 .map_err(|halt| format!("{halt:?}"))?;
-            return fastest_of(runs, || round_trips(&mut interpreter, &identity));
+            return fastest_of(runs, || round_trips(&mut interpreter, &identity)).map(Outcome::Ran);
         }
     };
     let program = format!("(import (scheme base) (bench))\n{source}");
@@ -349,9 +374,10 @@ fn hume_program(workload: &Workload, runs: usize) -> Result<(Duration, String), 
             .map_err(|halt| format!("{halt:?}"))?;
         Ok(written(&value))
     })
+    .map(Outcome::Ran)
 }
 
-fn steel(workload: &Workload, runs: usize) -> Result<(Duration, String), String> {
+fn steel(workload: &Workload, runs: usize) -> Result<Timed, String> {
     let mut steel = Engine::new();
     steel.register_fn("noop0", || 1isize);
     steel.register_fn("noop1", |x: isize| x);

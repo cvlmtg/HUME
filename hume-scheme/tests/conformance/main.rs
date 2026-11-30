@@ -12,12 +12,13 @@
 //! clock, command line and environment.
 //!
 //! Every form is evaluated, including the ones [`SKIPS`] names. A skipped form
-//! must fail, by raising an error, exiting or noting a mismatch: one that
-//! passes fails the run, and so does an entry that matches no form. A form the
-//! reader rejects cannot be named by its datum, so [`UNREADABLE`] names it by
-//! its source text. The text must occur in the section file once, is cut out
-//! before the file is read, and must be rejected by the reader when read
-//! alone: a text that reads fails the run.
+//! must fail the way its entry states, by raising an error with the stated
+//! message or by noting a mismatch without raising: one that passes or fails
+//! another way fails the run, and so does an entry that matches no form. A
+//! form the reader rejects cannot be named by its datum, so [`UNREADABLE`]
+//! names it by its source text. The text must occur in the section file once,
+//! is cut out before the file is read, and must be rejected by the reader
+//! when read alone: a text that reads fails the run.
 
 mod skips;
 
@@ -29,7 +30,7 @@ use std::time::Duration;
 use hume_scheme::{
     Arity, Halt, Heap, Host, Interpreter, PrintMode, Reader, SymbolTable, Value, print,
 };
-use skips::{SKIPS, Skip, UNREADABLE, Unreadable};
+use skips::{Failure, SKIPS, Skip, UNREADABLE, Unreadable};
 
 /// The two sides of a `test` whose values differ, as `write` prints them.
 struct Mismatch {
@@ -281,32 +282,55 @@ fn section_failures(
             .unwrap_or_else(|| panic!("{file}: the top-level form {key} has no source span"));
         let text = &source[span];
 
-        let mut skip_reason = None;
+        let mut form_skip = None;
         for (skip, matched) in skips.iter().zip(&mut matched) {
             if skip.form == key {
                 *matched = true;
-                skip_reason.get_or_insert(skip.reason);
+                form_skip.get_or_insert(*skip);
             }
         }
 
-        let halt = interpreter
-            .eval(&file, text)
-            .err()
-            .map(|halt| match halt.get() {
-                Halt::Exit(status) => format!("exit: {status:?}"),
+        let (halt, raised) = match interpreter.eval(&file, text) {
+            Ok(_) => (None, None),
+            Err(halt) => match halt.get() {
+                Halt::Exit(status) => (Some(format!("exit: {status:?}")), None),
                 Halt::Error(error) => {
                     let irritants: Vec<String> = error
                         .irritants()
                         .iter()
                         .map(|irritant| written(halt.heap(), halt.symbols(), *irritant))
                         .collect();
-                    format!("error: {} {}", error.message(), irritants.join(" "))
+                    let text = format!("error: {} {}", error.message(), irritants.join(" "));
+                    (Some(text), Some(error.message().to_owned()))
                 }
-            });
+            },
+        };
         let noted: Vec<Mismatch> = mismatches.borrow_mut().drain(..).collect();
-        if let Some(reason) = skip_reason {
+        if let Some(skip) = form_skip {
+            let fails_as_stated = match skip.failure {
+                Failure::Raises(message) => raised.as_deref() == Some(message),
+                Failure::Mismatch => halt.is_none() && !noted.is_empty(),
+            };
             if halt.is_none() && noted.is_empty() {
-                failures.push(format!("{text}\n  skipped form passed ({reason})"));
+                failures.push(format!("{text}\n  skipped form passed ({})", skip.reason));
+            } else if !fails_as_stated {
+                let actual = halt.unwrap_or_else(|| {
+                    let noted: Vec<String> = noted
+                        .iter()
+                        .map(|mismatch| {
+                            format!(
+                                "mismatch, expected {} and got {}",
+                                mismatch.expected, mismatch.actual
+                            )
+                        })
+                        .collect();
+                    noted.join("; ")
+                });
+                failures.push(format!(
+                    "{text}\n  skipped form fails another way than its entry states ({})\n  \
+                     stated failure: {:?}\n  actual failure: {actual}",
+                    skip.reason, skip.failure
+                ));
             }
             continue;
         }
@@ -443,16 +467,19 @@ fn skip_entries_match_a_form() {
         Skip {
             section: "t",
             form: "(test 1 3)",
+            failure: Failure::Mismatch,
             reason: "matches",
         },
         Skip {
             section: "t",
             form: "(no-such-form)",
+            failure: Failure::Mismatch,
             reason: "stale",
         },
         Skip {
             section: "other",
             form: "(not-this-section)",
+            failure: Failure::Mismatch,
             reason: "another section's entry",
         },
     ];
@@ -530,6 +557,7 @@ fn a_skipped_form_that_passes_fails_the_run() {
     let skip = |form| Skip {
         section: "t",
         form,
+        failure: Failure::Mismatch,
         reason: "excluded",
     };
     let skips = [skip("(test 1 1)"), skip("(test 1 2)")];
@@ -542,15 +570,62 @@ fn a_skipped_form_that_passes_fails_the_run() {
 }
 
 #[test]
-fn a_skipped_form_that_exits_or_raises_counts_as_failed() {
-    let skip = |form| Skip {
+fn a_skipped_form_that_fails_as_stated_counts_as_failed() {
+    let skip = |form, failure| Skip {
         section: "t",
         form,
+        failure,
         reason: "excluded",
     };
-    let skips = [skip("(exit 3)"), skip("(no-such-variable)")];
-    let failures = section_failures("t", "(exit 3) (no-such-variable)", &skips, &[]);
+    let skips = [
+        skip("(no-such-variable)", Failure::Raises("unbound variable")),
+        skip("(test 1 2)", Failure::Mismatch),
+    ];
+    let failures = section_failures("t", "(no-such-variable) (test 1 2)", &skips, &[]);
     assert!(failures.is_empty(), "{failures:?}");
+}
+
+#[test]
+fn a_skipped_form_that_fails_another_way_fails_the_run() {
+    let skip = |form, failure| Skip {
+        section: "t",
+        form,
+        failure,
+        reason: "excluded",
+    };
+    let skips = [
+        skip("(no-such-variable)", Failure::Raises("not a pair")),
+        skip("(test 1 2)", Failure::Raises("unbound variable")),
+        skip("(car 1)", Failure::Mismatch),
+        skip("(exit 3)", Failure::Mismatch),
+    ];
+    let source = "(no-such-variable) (test 1 2) (car 1) (exit 3)";
+    let failures = section_failures("t", source, &skips, &[]);
+    assert_eq!(failures.len(), 4, "{failures:?}");
+    let [unbound, mismatch, raised, exited] = &failures[..] else {
+        unreachable!("the length is four");
+    };
+    for failure in &failures {
+        assert!(failure.contains("fails another way"), "{failure}");
+    }
+    assert!(
+        unbound.contains("stated failure: Raises(\"not a pair\")")
+            && unbound.contains("actual failure: error: unbound variable no-such-variable"),
+        "{unbound}"
+    );
+    assert!(
+        mismatch.contains("stated failure: Raises(\"unbound variable\")")
+            && mismatch.contains("actual failure: mismatch, expected 1 and got 2"),
+        "{mismatch}"
+    );
+    assert!(
+        raised.contains("stated failure: Mismatch") && raised.contains("actual failure: error: "),
+        "{raised}"
+    );
+    assert!(
+        exited.contains("stated failure: Mismatch") && exited.contains("actual failure: exit: "),
+        "{exited}"
+    );
 }
 
 #[test]
@@ -559,6 +634,7 @@ fn a_section_with_a_stale_skip_entry_panics() {
     let skips = [Skip {
         section: "t",
         form: "(no-such-form)",
+        failure: Failure::Mismatch,
         reason: "stale",
     }];
     run_section("t", "(test 1 1)", &skips);
