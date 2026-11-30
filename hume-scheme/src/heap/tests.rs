@@ -371,11 +371,18 @@ fn collect_reclaims_unreachable_data_and_cycles() {
     heap.alloc_pair(Value::Fixnum(1), Value::Fixnum(2));
     heap.alloc_pair(Value::Fixnum(3), Value::EmptyList);
     let self_loop = heap.alloc_pair(Value::Fixnum(4), Value::EmptyList);
-    heap.init_cdr(self_loop, Value::Pair(self_loop));
+    heap.store_cdr(
+        heap.writable(self_loop).expect("a fresh pair"),
+        Value::Pair(self_loop),
+    );
     fixnum_vector(&mut heap, &[5]);
     let cycle_vector = heap.alloc_vector(vec![Value::Unspecified]);
     let cycle_pair = heap.alloc_pair(Value::Vector(cycle_vector), Value::EmptyList);
-    heap.init_vector_set(cycle_vector, 0, Value::Pair(cycle_pair));
+    heap.store_element(
+        heap.writable(cycle_vector).expect("a fresh vector"),
+        0,
+        Value::Pair(cycle_pair),
+    );
     let allocated = heap.census();
 
     heap.collect([]);
@@ -524,12 +531,19 @@ fn rooted_cycles_survive_repeated_collections() {
     let mut heap = Heap::default();
     let ring = [0, 1, 2].map(|n| heap.alloc_pair(Value::Fixnum(n), Value::EmptyList));
     for (at, &pair) in ring.iter().enumerate() {
-        heap.init_cdr(pair, Value::Pair(ring[(at + 1) % ring.len()]));
+        heap.store_cdr(
+            heap.writable(pair).expect("a fresh pair"),
+            Value::Pair(ring[(at + 1) % ring.len()]),
+        );
     }
     let _ring_root = heap.root(Value::Pair(ring[0]));
     let vector = heap.alloc_vector(vec![Value::Unspecified, Value::Fixnum(7)]);
     let pair = heap.alloc_pair(Value::Vector(vector), Value::Fixnum(8));
-    heap.init_vector_set(vector, 0, Value::Pair(pair));
+    heap.store_element(
+        heap.writable(vector).expect("a fresh vector"),
+        0,
+        Value::Pair(pair),
+    );
     let _cycle_root = heap.root(Value::Pair(pair));
 
     heap.collect([]);
@@ -1108,19 +1122,16 @@ fn allocation_counts_slot_and_payload_bytes() {
     heap.alloc_record(record_type, vec![Value::Fixnum(1), Value::Fixnum(2)]);
     assert_eq!(added(&heap), mem::size_of::<Slot<RecordSlot>>() + 2 * 16);
     let name = heap.intern("make");
-    heap.alloc_native_slot(
-        Arity::Exactly(2),
-        NativeCode::Carried(Carried::Record {
-            name,
-            procedure: RecordProcedure {
-                record_type,
-                op: RecordOp::Construct {
-                    fields: 2,
-                    arguments: Box::new([1, 0]),
-                },
+    heap.alloc_native_slot(NativeCode::Carried(Carried::Record {
+        name,
+        procedure: RecordProcedure {
+            record_type,
+            op: RecordOp::Construct {
+                fields: 2,
+                arguments: Box::new([1, 0]),
             },
-        }),
-    );
+        },
+    }));
     assert_eq!(
         added(&heap),
         mem::size_of::<Slot<NativeSlot>>() + 2 * mem::size_of::<usize>()
@@ -1208,10 +1219,10 @@ fn string_writes_keep_length_ascii_and_live_bytes_exact() {
     assert_string_exact(&heap, string, "xyz");
 
     for c in "λ€\u{1F700}d".chars() {
-        heap.init_string_push(string, c);
+        heap.string_push(heap.writable(string).expect("a fresh string"), c);
     }
     assert_string_exact(&heap, string, "xyzλ€\u{1F700}d");
-    heap.string_shrink(string);
+    heap.string_shrink(heap.writable(string).expect("a fresh string"));
     assert_string_exact(&heap, string, "xyzλ€\u{1F700}d");
     assert_eq!(heap.strings.get(string.0).capacity_bytes(), 7 * 4);
 
@@ -1256,7 +1267,7 @@ fn string_push_widens_and_appends() {
         ('\u{1F700}', "wide", "aλb\u{1F700}"),
         ('c', "wide", "aλb\u{1F700}c"),
     ] {
-        heap.init_string_push(string, c);
+        heap.string_push(heap.writable(string).expect("a fresh string"), c);
         assert_eq!(width(&heap, string), expected_width, "{c:?}");
         assert_string_exact(&heap, string, expected);
     }
@@ -1443,7 +1454,10 @@ fn freeze_marks_pairs_through_pairs_and_vectors() {
     let tail = singleton(&mut heap, Value::Vector(vector));
     let head = heap.alloc_pair(Value::Fixnum(0), Value::Pair(tail));
     let circular = heap.alloc_pair(Value::Fixnum(2), Value::EmptyList);
-    heap.init_cdr(circular, Value::Pair(circular));
+    heap.store_cdr(
+        heap.writable(circular).expect("a fresh pair"),
+        Value::Pair(circular),
+    );
     let later = singleton(&mut heap, Value::Fixnum(3));
     assert!(
         ![inner, tail, head, circular, later]
@@ -1818,22 +1832,24 @@ fn imported_locations_are_marked_through_their_exporter() {
     let minted = heap.locations().live();
     let standard = top.standard();
     let base = library(&mut heap, &mut top, "(scheme base)");
+    let exporter = base.environment();
+    let exports: Vec<_> = base
+        .exports()
+        .map(|(name, export)| (name, export.clone()))
+        .collect();
     let mut attempts = Vec::new();
     for importers in [1, 20] {
         let roots: Vec<Rooted> = (0..importers)
             .map(|_| {
                 let mut importer = Environment::open();
                 importer
-                    .import_all(
-                        base.environment(),
-                        base.exports().map(|(name, export)| (name, export.clone())),
-                    )
+                    .import_all(exporter, exports.iter().cloned())
                     .expect("one library binds a name once");
                 let importer = heap.alloc_environment(importer);
                 heap.root(Value::Environment(importer))
             })
             .collect();
-        heap.collect([]);
+        heap.collect(top.roots().collect::<Vec<_>>());
         let marked = heap.locations().stats.mark_attempts;
         assert_eq!(marked, heap.locations().live(), "{importers} importers");
         attempts.push(marked);
@@ -1841,7 +1857,7 @@ fn imported_locations_are_marked_through_their_exporter() {
     }
     assert_eq!(attempts[0], attempts[1]);
 
-    heap.collect([]);
+    heap.collect(top.roots().collect::<Vec<_>>());
     assert_eq!(heap.locations().live(), minted);
     let mut held = heap.environment(standard).locations().peekable();
     assert!(held.peek().is_some());

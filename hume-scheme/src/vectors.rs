@@ -9,13 +9,13 @@
 use std::ops::Range;
 
 use crate::builtin::{Builtin, index};
-use crate::code::Arity;
 use crate::error::Error;
 use crate::heap::{
     Heap, OutOfMemory, StringHandle, VectorHandle, Writable, concatenated, repeated,
 };
 use crate::sequence::{
-    Fillable, Indexed, Sliced, append, copy, copy_into, fill, get, length, range_of, set, to_list,
+    Bounds, Fillable, Indexed, Sliced, append, copy, copy_into, fill, get, length, range_of, set,
+    to_list,
 };
 use crate::value::Value;
 use crate::{lists, strings};
@@ -88,11 +88,10 @@ impl Sliced for VectorHandle {
 /// `make-vector`. "If a second argument is given, then each element is
 /// initialized to fill. Otherwise the initial contents of each element is
 /// unspecified": each holds the unspecified value.
-fn make_vector(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
-    let k = index(arguments[0])?;
-    let fill = arguments.get(1).copied().unwrap_or(Value::Unspecified);
-    let elements =
-        repeated(fill, k).map_err(|OutOfMemory| Error::out_of_memory(Some(arguments[0])))?;
+fn make_vector(heap: &mut Heap, count: Value, fill: Option<Value>) -> Result<Value, Error> {
+    let k = index(count)?;
+    let fill = fill.unwrap_or(Value::Unspecified);
+    let elements = repeated(fill, k).map_err(|OutOfMemory| Error::out_of_memory(Some(count)))?;
     Ok(new_vector(heap, elements))
 }
 
@@ -103,14 +102,14 @@ fn from_list(heap: &mut Heap, a: Value) -> Result<Value, Error> {
 
 /// `vector->string`. "It is an error if any element of vector between
 /// start and end is not a character": the first that is none raises.
-fn to_string(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
-    let (handle, range) = range_of::<VectorHandle>(heap, arguments[0], &arguments[1..])?;
+fn to_string(heap: &mut Heap, vector: Value, bounds: Bounds) -> Result<Value, Error> {
+    let (handle, range) = range_of::<VectorHandle>(heap, vector, bounds)?;
     let text = strings::text_of(&heap.vector(handle)[range])?;
     Ok(Value::String(heap.alloc_text(text)))
 }
 
-fn from_string(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
-    let (handle, range) = range_of::<StringHandle>(heap, arguments[0], &arguments[1..])?;
+fn from_string(heap: &mut Heap, string: Value, bounds: Bounds) -> Result<Value, Error> {
+    let (handle, range) = range_of::<StringHandle>(heap, string, bounds)?;
     let characters = heap
         .string(handle)
         .slice(range)
@@ -125,49 +124,21 @@ pub(crate) const PROCEDURES: &[Builtin] = &[
     Builtin::unary("vector?", |_, a| {
         Ok(Value::Bool(matches!(a, Value::Vector(_))))
     }),
-    Builtin::variadic(
-        "make-vector",
-        Arity::Between { min: 1, max: 2 },
-        make_vector,
-    ),
-    Builtin::variadic("vector", Arity::AtLeast(0), |heap, arguments| {
+    Builtin::unary_optional("make-vector", make_vector),
+    Builtin::rest("vector", |heap, arguments| {
         Ok(new_vector(heap, arguments.to_vec()))
     }),
     Builtin::unary("vector-length", length::<VectorHandle>),
     Builtin::binary("vector-ref", get::<VectorHandle>),
     Builtin::ternary("vector-set!", set::<VectorHandle>),
-    Builtin::variadic(
-        "vector->list",
-        Arity::Between { min: 1, max: 3 },
-        to_list::<VectorHandle>,
-    ),
+    Builtin::ranged1("vector->list", to_list::<VectorHandle>),
     Builtin::unary("list->vector", from_list),
-    Builtin::variadic(
-        "vector->string",
-        Arity::Between { min: 1, max: 3 },
-        to_string,
-    ),
-    Builtin::variadic(
-        "string->vector",
-        Arity::Between { min: 1, max: 3 },
-        from_string,
-    ),
-    Builtin::variadic(
-        "vector-copy",
-        Arity::Between { min: 1, max: 3 },
-        copy::<VectorHandle>,
-    ),
-    Builtin::variadic(
-        "vector-copy!",
-        Arity::Between { min: 3, max: 5 },
-        copy_into::<VectorHandle>,
-    ),
-    Builtin::variadic("vector-append", Arity::AtLeast(0), append::<VectorHandle>),
-    Builtin::variadic(
-        "vector-fill!",
-        Arity::Between { min: 2, max: 4 },
-        fill::<VectorHandle>,
-    ),
+    Builtin::ranged1("vector->string", to_string),
+    Builtin::ranged1("string->vector", from_string),
+    Builtin::ranged1("vector-copy", copy::<VectorHandle>),
+    Builtin::ranged3("vector-copy!", copy_into::<VectorHandle>),
+    Builtin::rest("vector-append", append::<VectorHandle>),
+    Builtin::ranged2("vector-fill!", fill::<VectorHandle>),
 ];
 
 #[cfg(test)]

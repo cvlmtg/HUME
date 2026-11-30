@@ -1,8 +1,9 @@
 use super::*;
 use crate::code::{ListLoop, Loop};
 use crate::heap::ClosureHandle;
+use crate::lists::Builder;
 use crate::testing::{as_fixnum, compile_form, top_level};
-use crate::vm::{Looping, Running};
+use crate::vm::{Kept, Looping, Running};
 
 /// A closure to run frames of.
 fn closure() -> ClosureHandle {
@@ -19,6 +20,7 @@ fn loop_frame() -> Activation {
         kind: Loop::List(ListLoop::Map),
         argc: 1,
         site: None,
+        kept: Kept::List(Builder::default()),
     }))
 }
 

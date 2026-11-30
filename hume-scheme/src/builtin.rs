@@ -4,15 +4,16 @@
 use std::rc::Rc;
 
 use crate::code::{
-    Arity, BinaryOp, Direct, Exit, IndexedLoop, InlineOp, ListLoop, Loop, NumericOp, Protocol,
-    Raise, Sequence, UnaryOp,
+    Arithmetic, BinaryOp, Closed, Direct, EnvironmentFn, Exit, IndexedLoop, InlineOp, ListLoop,
+    Loop, NumericOp, Protocol, Raise, Sequence, Signature, UnaryOp,
 };
 use crate::error::Error;
 use crate::globals::GlobalSlot;
-use crate::heap::{Carried, EnvironmentHandle, Heap, NativeCode, NativeFn, NativeHandle};
+use crate::heap::{Carried, EnvironmentHandle, Heap, NativeCode, NativeHandle};
 use crate::host::Host;
 use crate::lists::Path;
 use crate::ports::{Direction, Streams};
+use crate::sequence::Bounds;
 use crate::symbol::Symbol;
 use crate::value::{Value, eqv};
 use crate::{
@@ -21,8 +22,11 @@ use crate::{
 };
 
 /// The code of a builtin written as a native function of a slice of its
-/// arguments: a variadic builtin, or one with optional arguments.
+/// arguments: one that takes any count, or two or more compared in turn.
 pub(crate) type VariadicFn = fn(&mut Heap, &[Value]) -> Result<Value, Error>;
+
+/// The code of a builtin written as a native function of no arguments.
+pub(crate) type NullaryFn = fn(&mut Heap) -> Result<Value, Error>;
 
 /// The code of a builtin written as a native function of its one argument.
 pub(crate) type UnaryFn = fn(&mut Heap, Value) -> Result<Value, Error>;
@@ -34,51 +38,34 @@ pub(crate) type BinaryFn = fn(&mut Heap, Value, Value) -> Result<Value, Error>;
 /// arguments.
 pub(crate) type TernaryFn = fn(&mut Heap, Value, Value, Value) -> Result<Value, Error>;
 
-/// What a call of a builtin runs. A body whose argument count its code
-/// fixes carries no arity of its own.
+/// The code of a builtin written as a native function of its one argument
+/// and an optional second.
+pub(crate) type UnaryOptionalFn = fn(&mut Heap, Value, Option<Value>) -> Result<Value, Error>;
+
+/// The code of a builtin written as a native function of one, two or three
+/// arguments and the range of elements the optional `start` and `end` after
+/// them name.
+pub(crate) type Ranged1Fn = fn(&mut Heap, Value, Bounds) -> Result<Value, Error>;
+pub(crate) type Ranged2Fn = fn(&mut Heap, Value, Value, Bounds) -> Result<Value, Error>;
+pub(crate) type Ranged3Fn = fn(&mut Heap, Value, Value, Value, Bounds) -> Result<Value, Error>;
+
+/// The code of a builtin written as a native function of its first argument
+/// and the rest.
+pub(crate) type LeadingFn = fn(&mut Heap, Value, &[Value]) -> Result<Value, Error>;
+
+/// What a call of a builtin runs: a function, whose signature is the
+/// argument counts it takes, or a protocol the VM carries out, which
+/// matches its own.
 #[derive(Clone, Copy)]
 enum Body {
-    Unary(UnaryFn),
-    Binary(BinaryFn),
-    Ternary(TernaryFn),
-    /// A function of the arguments of a call whose count `arity` accepts.
-    Variadic {
-        arity: Arity,
-        f: VariadicFn,
-    },
-    /// [`InlineOp::call`]. A call of the builtin with the op's operand count
-    /// compiles to the op itself.
-    Inline {
-        arity: Arity,
-        op: InlineOp,
-    },
-    /// The composition of `car` and `cdr` steps the builtin's name spells.
-    Cxr(Path),
-    Protocol {
-        arity: Arity,
-        protocol: Protocol,
-    },
-}
-
-impl Body {
-    /// The argument counts a call of the builtin may pass.
-    const fn arity(self) -> Arity {
-        match self {
-            Self::Unary(_) | Self::Cxr(_) => Arity::Exactly(1),
-            Self::Binary(_) => Arity::Exactly(2),
-            Self::Ternary(_) => Arity::Exactly(3),
-            Self::Variadic { arity, .. }
-            | Self::Inline { arity, .. }
-            | Self::Protocol { arity, .. } => arity,
-        }
-    }
+    Function(Signature),
+    Protocol(Protocol),
 }
 
 /// A procedure every interpreter binds: its name and what a call of it
 /// runs. The fields are private so that every row goes through a
-/// constructor: [`Builtin::op`] gives an op the arity of its operand count
-/// alone, and [`Builtin::inline`] gives a numeric op the arity of its
-/// variadic procedure.
+/// constructor, which states the argument counts the builtin takes by the
+/// signature of its function.
 pub(crate) struct Builtin {
     name: &'static str,
     body: Body,
@@ -92,89 +79,89 @@ impl Builtin {
     /// A new native procedure that is this builtin.
     pub(crate) fn alloc(&self, heap: &mut Heap) -> NativeHandle {
         let name = heap.intern(self.name);
-        let function = |function| NativeCode::Function { name, function };
         let code = match self.body {
-            Body::Unary(f) => function(Direct::Unary(f)),
-            Body::Binary(f) => function(Direct::Binary(f)),
-            Body::Ternary(f) => function(Direct::Ternary(f)),
-            Body::Variadic { f, .. } => function(Direct::Variadic(f)),
-            Body::Inline { op, .. } => function(Direct::Op(op)),
-            Body::Cxr(path) => function(Direct::Cxr(path)),
-            Body::Protocol { protocol, .. } => {
-                NativeCode::Carried(Carried::Protocol { name, protocol })
-            }
+            Body::Function(signature) => NativeCode::Function {
+                name,
+                function: Direct::Builtin(signature),
+            },
+            Body::Protocol(protocol) => NativeCode::Carried(Carried::Protocol { name, protocol }),
         };
-        heap.alloc_native_slot(self.body.arity(), code)
+        heap.alloc_native_slot(code)
+    }
+
+    const fn function(name: &'static str, signature: Signature) -> Self {
+        Self {
+            name,
+            body: Body::Function(signature),
+        }
+    }
+
+    pub(crate) const fn nullary(name: &'static str, f: NullaryFn) -> Self {
+        Self::function(name, Signature::Nullary(f))
     }
 
     pub(crate) const fn unary(name: &'static str, f: UnaryFn) -> Self {
-        Self {
-            name,
-            body: Body::Unary(f),
-        }
+        Self::function(name, Signature::Unary(f))
     }
 
     pub(crate) const fn binary(name: &'static str, f: BinaryFn) -> Self {
-        Self {
-            name,
-            body: Body::Binary(f),
-        }
+        Self::function(name, Signature::Binary(f))
     }
 
     pub(crate) const fn ternary(name: &'static str, f: TernaryFn) -> Self {
-        Self {
-            name,
-            body: Body::Ternary(f),
-        }
+        Self::function(name, Signature::Ternary(f))
     }
 
-    /// The builtin that runs `f` on a call whose argument count `arity`
-    /// accepts.
-    pub(crate) const fn variadic(name: &'static str, arity: Arity, f: VariadicFn) -> Self {
-        Self {
-            name,
-            body: Body::Variadic { arity, f },
-        }
+    pub(crate) const fn unary_optional(name: &'static str, f: UnaryOptionalFn) -> Self {
+        Self::function(name, Signature::UnaryOptional(f))
     }
 
-    /// The variadic builtin of a numeric op, which accepts the counts
-    /// `arity` admits. A call of it with two arguments compiles to the op,
-    /// so `arity` admits two.
-    pub(crate) const fn inline(name: &'static str, arity: Arity, op: NumericOp) -> Self {
-        Self {
-            name,
-            body: Body::Inline {
-                arity,
-                op: InlineOp::Binary(BinaryOp::Numeric(op)),
-            },
-        }
+    pub(crate) const fn ranged1(name: &'static str, f: Ranged1Fn) -> Self {
+        Self::function(name, Signature::Ranged1(f))
     }
 
-    /// The builtin of `op`, which accepts the op's operand count alone.
+    pub(crate) const fn ranged2(name: &'static str, f: Ranged2Fn) -> Self {
+        Self::function(name, Signature::Ranged2(f))
+    }
+
+    pub(crate) const fn ranged3(name: &'static str, f: Ranged3Fn) -> Self {
+        Self::function(name, Signature::Ranged3(f))
+    }
+
+    pub(crate) const fn leading(name: &'static str, f: LeadingFn) -> Self {
+        Self::function(name, Signature::Leading(f))
+    }
+
+    pub(crate) const fn chained(name: &'static str, f: VariadicFn) -> Self {
+        Self::function(name, Signature::Chained(f))
+    }
+
+    pub(crate) const fn rest(name: &'static str, f: VariadicFn) -> Self {
+        Self::function(name, Signature::Rest(f))
+    }
+
+    /// The builtin of `op`. A call of it with the op's operand count
+    /// compiles to the op itself.
     pub(crate) const fn op(name: &'static str, op: InlineOp) -> Self {
-        Self {
-            name,
-            body: Body::Inline {
-                arity: Arity::Exactly(op.operands() as usize),
-                op,
-            },
-        }
+        Self::function(name, Signature::Op(op))
+    }
+
+    /// The builtin of the numeric op `op`, which is variadic.
+    pub(crate) const fn inline(name: &'static str, op: NumericOp) -> Self {
+        Self::op(name, InlineOp::Binary(BinaryOp::Numeric(op)))
     }
 
     /// The builtin the VM carries out as `protocol`.
-    pub(crate) const fn protocol(name: &'static str, arity: Arity, protocol: Protocol) -> Self {
+    pub(crate) const fn protocol(name: &'static str, protocol: Protocol) -> Self {
         Self {
             name,
-            body: Body::Protocol { arity, protocol },
+            body: Body::Protocol(protocol),
         }
     }
 
     /// The composition of one argument that `name` spells.
     pub(crate) const fn composition(name: &'static str) -> Self {
-        Self {
-            name,
-            body: Body::Cxr(Path::spelled(name)),
-        }
+        Self::function(name, Signature::Cxr(Path::spelled(name)))
     }
 }
 
@@ -206,54 +193,165 @@ impl BinaryOp {
     }
 }
 
-impl InlineOp {
-    /// The value of the op's builtin called with `arguments`, or the error
-    /// that call raises. A numeric op's builtin is variadic; any other op's
-    /// accepts the op's operand count alone.
-    pub(crate) fn call(self, heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
-        match (self, arguments) {
-            (Self::Binary(BinaryOp::Numeric(op)), _) => op.call(arguments),
-            (Self::Unary(op), &[a]) => op.apply(heap, a),
-            (Self::Binary(op), &[a, b]) => op.apply(heap, a, b),
-            _ => unreachable!("the builtin's arity admits the op's operand count alone"),
+impl Signature {
+    /// The value of the call of the function, the code of the procedure
+    /// `operator`, with `arguments`, or the error it raises: the
+    /// wrong-number error when the function takes no call of that many.
+    #[inline(always)]
+    pub(crate) fn call(
+        self,
+        heap: &mut Heap,
+        arguments: &[Value],
+        operator: &Value,
+    ) -> Result<Value, Error> {
+        match self {
+            Self::Nullary(f) => match arguments {
+                [] => f(heap),
+                _ => wrong_number(operator, arguments),
+            },
+            Self::Unary(f) => match *arguments {
+                [a] => f(heap, a),
+                _ => wrong_number(operator, arguments),
+            },
+            Self::Binary(f) => match *arguments {
+                [a, b] => f(heap, a, b),
+                _ => wrong_number(operator, arguments),
+            },
+            Self::Ternary(f) => match *arguments {
+                [a, b, c] => f(heap, a, b, c),
+                _ => wrong_number(operator, arguments),
+            },
+            Self::UnaryOptional(f) => match *arguments {
+                [a] => f(heap, a, None),
+                [a, b] => f(heap, a, Some(b)),
+                _ => wrong_number(operator, arguments),
+            },
+            Self::Ranged1(f) => match *arguments {
+                [a] => f(heap, a, Bounds::Whole),
+                [a, start] => f(heap, a, Bounds::From(start)),
+                [a, start, end] => f(heap, a, Bounds::Within(start, end)),
+                _ => wrong_number(operator, arguments),
+            },
+            Self::Ranged2(f) => match *arguments {
+                [a, b] => f(heap, a, b, Bounds::Whole),
+                [a, b, start] => f(heap, a, b, Bounds::From(start)),
+                [a, b, start, end] => f(heap, a, b, Bounds::Within(start, end)),
+                _ => wrong_number(operator, arguments),
+            },
+            Self::Ranged3(f) => match *arguments {
+                [a, b, c] => f(heap, a, b, c, Bounds::Whole),
+                [a, b, c, start] => f(heap, a, b, c, Bounds::From(start)),
+                [a, b, c, start, end] => f(heap, a, b, c, Bounds::Within(start, end)),
+                _ => wrong_number(operator, arguments),
+            },
+            Self::Leading(f) => match *arguments {
+                [first, ref rest @ ..] => f(heap, first, rest),
+                [] => wrong_number(operator, arguments),
+            },
+            Self::Chained(f) => match arguments {
+                [_, _, ..] => f(heap, arguments),
+                _ => wrong_number(operator, arguments),
+            },
+            Self::Rest(f) => f(heap, arguments),
+            Self::Op(op) => op.call(heap, arguments, operator),
+            Self::Cxr(path) => match *arguments {
+                [a] => path.follow(heap, a),
+                _ => wrong_number(operator, arguments),
+            },
         }
     }
+}
+
+impl InlineOp {
+    /// The value of the op's builtin called with `arguments`, or the error
+    /// that call raises.
+    fn call(self, heap: &mut Heap, arguments: &[Value], operator: &Value) -> Result<Value, Error> {
+        use Arithmetic::{Add, Multiply, Subtract};
+        match self {
+            Self::Unary(op) => match *arguments {
+                [a] => op.apply(heap, a),
+                _ => wrong_number(operator, arguments),
+            },
+            Self::Binary(BinaryOp::Numeric(NumericOp::Arithmetic(Add))) => numbers::sum(arguments),
+            Self::Binary(BinaryOp::Numeric(NumericOp::Arithmetic(Multiply))) => {
+                numbers::product(arguments)
+            }
+            Self::Binary(BinaryOp::Numeric(NumericOp::Arithmetic(Subtract))) => match *arguments {
+                [first, ref rest @ ..] => numbers::difference(first, rest),
+                [] => wrong_number(operator, arguments),
+            },
+            Self::Binary(BinaryOp::Numeric(NumericOp::Compare(relation))) => match arguments {
+                [_, _, ..] => numbers::chain(relation, arguments),
+                _ => wrong_number(operator, arguments),
+            },
+            Self::Binary(op @ (BinaryOp::Cons | BinaryOp::Eq)) => match *arguments {
+                [a, b] => op.apply(heap, a, b),
+                _ => wrong_number(operator, arguments),
+            },
+        }
+    }
+}
+
+/// The wrong-number error of a call of `operator` with `arguments`, a count
+/// its code takes no call of.
+#[cold]
+#[inline(never)]
+fn wrong_number(operator: &Value, arguments: &[Value]) -> Result<Value, Error> {
+    Err(Error::wrong_number_of_arguments(*operator, arguments.len()))
 }
 
 impl Direct {
-    /// The value of the call of this code with `arguments`, or the error it
-    /// raises.
+    /// The value of the call of this code, the code of the procedure
+    /// `operator`, with `arguments`, or the error it raises: the
+    /// wrong-number error when the code takes no call of that many.
     #[inline(always)]
-    pub(crate) fn call(&self, heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
-        match (self, arguments) {
-            (Self::Unary(f), &[a]) => f(heap, a),
-            (Self::Binary(f), &[a, b]) => f(heap, a, b),
-            (Self::Ternary(f), &[a, b, c]) => f(heap, a, b, c),
-            (Self::Variadic(f), _) => f(heap, arguments),
-            (Self::Op(op), _) => op.call(heap, arguments),
-            (Self::Cxr(path), &[a]) => path.follow(heap, a),
-            (Self::Registered(f), _) => registered(f.as_ref(), heap, arguments),
-            (Self::Unary(_) | Self::Binary(_) | Self::Ternary(_) | Self::Cxr(_), _) => {
-                unreachable!("the native's arity admits its function's argument count alone")
-            }
+    pub(crate) fn call(
+        &self,
+        heap: &mut Heap,
+        arguments: &[Value],
+        operator: &Value,
+    ) -> Result<Value, Error> {
+        match self {
+            Self::Builtin(signature) => signature.call(heap, arguments, operator),
+            Self::Closed(closed) => call_closed(closed, heap, arguments, operator),
         }
     }
 }
 
-/// The value of the call of the embedder's native `f` with `arguments`, or
-/// the error it raises. Panics, as [`Heap::admit`] does, if the value or an
-/// irritant of the error is a symbol another heap interned.
-#[inline]
-fn registered(f: &dyn NativeFn, heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
-    match f(heap, arguments) {
-        Ok(value) => {
-            heap.admit(value);
-            Ok(value)
+/// The value of the call of `closed`, the code of the procedure `operator`,
+/// with `arguments`, or the error it raises. Panics, as [`Heap::admit`]
+/// does, if an embedder's native returns or raises with a symbol another
+/// heap interned.
+#[inline(always)]
+fn call_closed(
+    closed: &Closed,
+    heap: &mut Heap,
+    arguments: &[Value],
+    operator: &Value,
+) -> Result<Value, Error> {
+    match (closed, arguments) {
+        (Closed::Registered { arity, function }, _) if arity.accepts(arguments.len()) => {
+            match function(heap, arguments) {
+                Ok(value) => {
+                    heap.admit(value);
+                    Ok(value)
+                }
+                Err(error) => {
+                    admit_irritants(heap, &error);
+                    Err(error)
+                }
+            }
         }
-        Err(error) => {
-            admit_irritants(heap, &error);
-            Err(error)
+        (Closed::Nullary(f), []) => f(heap),
+        (Closed::Unary(f), &[a]) => f(heap, a),
+        (Closed::Environment(EnvironmentFn::Interaction(environment)), []) => {
+            Ok(Value::Environment(*environment))
         }
+        (Closed::Environment(EnvironmentFn::Report(environment)), &[version]) => match version {
+            Value::Fixnum(REPORT_VERSION) => Ok(Value::Environment(*environment)),
+            _ => Err(Error::unsupported_report_version(version)),
+        },
+        _ => wrong_number(operator, arguments),
     }
 }
 
@@ -279,7 +377,7 @@ const WITHOUT_COMPARE: usize = 2;
 
 impl Loop {
     /// The native a call of `argc` arguments runs in place of a loop frame.
-    pub(crate) fn native(self, argc: usize) -> Option<VariadicFn> {
+    pub(crate) fn native(self, argc: usize) -> Option<BinaryFn> {
         if argc != WITHOUT_COMPARE {
             return None;
         }
@@ -293,108 +391,51 @@ impl Loop {
 
 /// The builtins the VM carries out, each under its report name.
 const PROTOCOLS: &[Builtin] = &[
-    Builtin::protocol("apply", Arity::AtLeast(2), Protocol::Apply),
-    Builtin::protocol("values", Arity::AtLeast(0), Protocol::Values),
-    Builtin::protocol(
-        "call-with-values",
-        Arity::Exactly(2),
-        Protocol::CallWithValues,
-    ),
-    Builtin::protocol(
-        "with-exception-handler",
-        Arity::Exactly(2),
-        Protocol::WithExceptionHandler,
-    ),
-    Builtin::protocol(
-        "raise",
-        Arity::Exactly(1),
-        Protocol::Raise(Raise::NonContinuable),
-    ),
-    Builtin::protocol(
-        "raise-continuable",
-        Arity::Exactly(1),
-        Protocol::Raise(Raise::Continuable),
-    ),
-    Builtin::protocol("error", Arity::AtLeast(1), Protocol::Raise(Raise::Error)),
+    Builtin::protocol("apply", Protocol::Apply),
+    Builtin::protocol("values", Protocol::Values),
+    Builtin::protocol("call-with-values", Protocol::CallWithValues),
+    Builtin::protocol("with-exception-handler", Protocol::WithExceptionHandler),
+    Builtin::protocol("raise", Protocol::Raise(Raise::NonContinuable)),
+    Builtin::protocol("raise-continuable", Protocol::Raise(Raise::Continuable)),
+    Builtin::protocol("error", Protocol::Error),
     Builtin::protocol(
         "call-with-current-continuation",
-        Arity::Exactly(1),
         Protocol::CallWithCurrentContinuation,
     ),
-    Builtin::protocol("dynamic-wind", Arity::Exactly(3), Protocol::DynamicWind),
-    Builtin::protocol("eval", Arity::Exactly(2), Protocol::Eval),
-    Builtin::protocol("environment", Arity::AtLeast(0), Protocol::Environment),
-    Builtin::protocol("load", Arity::Between { min: 1, max: 2 }, Protocol::Load),
-    Builtin::protocol("call-with-port", Arity::Exactly(2), Protocol::CallWithPort),
+    Builtin::protocol("dynamic-wind", Protocol::DynamicWind),
+    Builtin::protocol("eval", Protocol::Eval),
+    Builtin::protocol("environment", Protocol::Environment),
+    Builtin::protocol("load", Protocol::Load),
+    Builtin::protocol("call-with-port", Protocol::CallWithPort),
     Builtin::protocol(
         "call-with-input-file",
-        Arity::Exactly(2),
         Protocol::CallWithFile(Direction::Input),
     ),
     Builtin::protocol(
         "call-with-output-file",
-        Arity::Exactly(2),
         Protocol::CallWithFile(Direction::Output),
     ),
-    Builtin::protocol(
-        "exit",
-        Arity::Between { min: 0, max: 1 },
-        Protocol::Exit(Exit::Exit),
-    ),
-    Builtin::protocol(
-        "emergency-exit",
-        Arity::Between { min: 0, max: 1 },
-        Protocol::Exit(Exit::Emergency),
-    ),
-    Builtin::protocol(
-        "make-parameter",
-        Arity::Between { min: 1, max: 2 },
-        Protocol::MakeParameter,
-    ),
-    Builtin::protocol(
-        "map",
-        Arity::AtLeast(2),
-        Protocol::Loop(Loop::List(ListLoop::Map)),
-    ),
-    Builtin::protocol(
-        "for-each",
-        Arity::AtLeast(2),
-        Protocol::Loop(Loop::List(ListLoop::ForEach)),
-    ),
-    Builtin::protocol(
-        "member",
-        Arity::Between {
-            min: WITHOUT_COMPARE,
-            max: WITHOUT_COMPARE + 1,
-        },
-        Protocol::Loop(Loop::List(ListLoop::Member)),
-    ),
-    Builtin::protocol(
-        "assoc",
-        Arity::Between {
-            min: WITHOUT_COMPARE,
-            max: WITHOUT_COMPARE + 1,
-        },
-        Protocol::Loop(Loop::List(ListLoop::Assoc)),
-    ),
+    Builtin::protocol("exit", Protocol::Exit(Exit::Exit)),
+    Builtin::protocol("emergency-exit", Protocol::Exit(Exit::Emergency)),
+    Builtin::protocol("make-parameter", Protocol::MakeParameter),
+    Builtin::protocol("map", Protocol::Loop(Loop::List(ListLoop::Map))),
+    Builtin::protocol("for-each", Protocol::Loop(Loop::List(ListLoop::ForEach))),
+    Builtin::protocol("member", Protocol::Loop(Loop::List(ListLoop::Member))),
+    Builtin::protocol("assoc", Protocol::Loop(Loop::List(ListLoop::Assoc))),
     Builtin::protocol(
         "string-map",
-        Arity::AtLeast(2),
         Protocol::Loop(Loop::Indexed(Sequence::String, IndexedLoop::Map)),
     ),
     Builtin::protocol(
         "string-for-each",
-        Arity::AtLeast(2),
         Protocol::Loop(Loop::Indexed(Sequence::String, IndexedLoop::ForEach)),
     ),
     Builtin::protocol(
         "vector-map",
-        Arity::AtLeast(2),
         Protocol::Loop(Loop::Indexed(Sequence::Vector, IndexedLoop::Map)),
     ),
     Builtin::protocol(
         "vector-for-each",
-        Arity::AtLeast(2),
         Protocol::Loop(Loop::Indexed(Sequence::Vector, IndexedLoop::ForEach)),
     ),
 ];
@@ -489,25 +530,19 @@ pub(crate) fn standard_variables(
     for (name, native) in natives {
         variables.push(located(heap, name, Value::Native(native)));
     }
-    let name = heap.intern("interaction-environment");
-    let procedure = heap.alloc_native(name, Arity::Exactly(0), move |_, _| {
-        Ok(Value::Environment(environments.interaction))
-    });
-    variables.push(located(heap, name, Value::Native(procedure)));
-    for (name, environment) in [
-        ("scheme-report-environment", environments.report),
-        ("null-environment", environments.null),
+    for (name, function) in [
+        (
+            "interaction-environment",
+            EnvironmentFn::Interaction(environments.interaction),
+        ),
+        (
+            "scheme-report-environment",
+            EnvironmentFn::Report(environments.report),
+        ),
+        ("null-environment", EnvironmentFn::Report(environments.null)),
     ] {
         let name = heap.intern(name);
-        let procedure =
-            heap.alloc_native(
-                name,
-                Arity::Exactly(1),
-                move |_, arguments| match arguments[0] {
-                    Value::Fixnum(REPORT_VERSION) => Ok(Value::Environment(environment)),
-                    version => Err(Error::unsupported_report_version(version)),
-                },
-            );
+        let procedure = heap.alloc_closed(name, Closed::Environment(function));
         variables.push(located(heap, name, Value::Native(procedure)));
     }
     variables

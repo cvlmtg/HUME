@@ -6,10 +6,10 @@
 use std::ops::Range;
 
 use crate::builtin::{Builtin, index};
-use crate::code::{Arity, BinaryOp, InlineOp, UnaryOp};
+use crate::code::{BinaryOp, InlineOp, UnaryOp};
 use crate::equivalence;
 use crate::error::Error;
-use crate::heap::{Heap, OutOfMemory, PairHandle};
+use crate::heap::{Heap, OutOfMemory, PairHandle, Writable};
 use crate::value::{Value, eqv};
 
 /// A walk along the cdrs of a list that notices when the list is circular.
@@ -251,35 +251,19 @@ fn find_assoc(heap: &Heap, alist: Value, matches: impl Fn(Value) -> bool) -> Res
 
 /// A list built front to back: its first and last pair, once it has one.
 #[derive(Default)]
-pub(crate) struct Builder(Option<(PairHandle, PairHandle)>);
+pub(crate) struct Builder(Option<(Writable<PairHandle>, Writable<PairHandle>)>);
 
 impl Builder {
-    /// How many values [`Builder::save`] gives.
-    pub(crate) const SLOTS: usize = 2;
-
-    /// The list built so far as values, which root its pairs where they are
-    /// kept: its first and last pair, or `()` twice while it has none.
-    pub(crate) fn save(self) -> [Value; Self::SLOTS] {
-        match self.0 {
-            Some((first, last)) => [Value::Pair(first), Value::Pair(last)],
-            None => [Value::EmptyList; Self::SLOTS],
-        }
-    }
-
-    /// The list that [`Builder::save`] gave these values for.
-    pub(crate) fn restore(values: [Value; Self::SLOTS]) -> Self {
-        Self(match values {
-            [Value::Pair(first), Value::Pair(last)] => Some((first, last)),
-            [Value::EmptyList, Value::EmptyList] => None,
-            _ => unreachable!("a saved list's values come from Builder::save"),
-        })
+    /// The first pair, through which a collection reaches every pair built.
+    pub(crate) fn first(&self) -> Option<PairHandle> {
+        self.0.map(|(first, _)| first.handle())
     }
 
     pub(crate) fn push(&mut self, heap: &mut Heap, item: Value) {
-        let pair = heap.cons(item, Value::EmptyList);
+        let pair = heap.fresh_pair(item, Value::EmptyList);
         self.0 = Some(match self.0 {
             Some((first, last)) => {
-                heap.init_cdr(last, Value::Pair(pair));
+                heap.store_cdr(last, Value::Pair(pair.handle()));
                 (first, pair)
             }
             None => (pair, pair),
@@ -290,8 +274,8 @@ impl Builder {
     pub(crate) fn finish(self, heap: &mut Heap, tail: Value) -> Value {
         match self.0 {
             Some((first, last)) => {
-                heap.init_cdr(last, tail);
-                Value::Pair(first)
+                heap.store_cdr(last, tail);
+                Value::Pair(first.handle())
             }
             None => tail,
         }
@@ -412,11 +396,11 @@ pub(crate) fn from_slice(heap: &mut Heap, items: &[Value]) -> Value {
     from_fn(heap, 0..items.len(), |_, k| items[k])
 }
 
-fn make_list(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
-    let k = index(arguments[0])?;
-    let fill = arguments.get(1).copied().unwrap_or(Value::Unspecified);
+fn make_list(heap: &mut Heap, count: Value, fill: Option<Value>) -> Result<Value, Error> {
+    let k = index(count)?;
+    let fill = fill.unwrap_or(Value::Unspecified);
     heap.try_reserve_pairs(k)
-        .map_err(|OutOfMemory| Error::out_of_memory(Some(arguments[0])))?;
+        .map_err(|OutOfMemory| Error::out_of_memory(Some(count)))?;
     Ok(from_fn(heap, 0..k, |_, _| fill))
 }
 
@@ -486,17 +470,13 @@ fn assv(heap: &mut Heap, a: Value, b: Value) -> Result<Value, Error> {
 }
 
 /// `member` called without a `compare` argument.
-pub(crate) fn member(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
-    find_member(heap, arguments[1], |item| {
-        equivalence::equal(heap, arguments[0], item)
-    })
+pub(crate) fn member(heap: &mut Heap, obj: Value, list: Value) -> Result<Value, Error> {
+    find_member(heap, list, |item| equivalence::equal(heap, obj, item))
 }
 
 /// `assoc` called without a `compare` argument.
-pub(crate) fn assoc(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
-    find_assoc(heap, arguments[1], |key| {
-        equivalence::equal(heap, arguments[0], key)
-    })
+pub(crate) fn assoc(heap: &mut Heap, obj: Value, alist: Value) -> Result<Value, Error> {
+    find_assoc(heap, alist, |key| equivalence::equal(heap, obj, key))
 }
 
 /// A new list of the pairs of `obj`, ended by its tail; `obj` itself when it
@@ -554,10 +534,10 @@ pub(crate) const PROCEDURES: &[Builtin] = &[
     Builtin::composition("cddddr"),
     Builtin::op("null?", InlineOp::Unary(UnaryOp::IsNull)),
     Builtin::unary("list?", is_list),
-    Builtin::variadic("make-list", Arity::Between { min: 1, max: 2 }, make_list),
-    Builtin::variadic("list", Arity::AtLeast(0), list),
+    Builtin::unary_optional("make-list", make_list),
+    Builtin::rest("list", list),
     Builtin::unary("length", length),
-    Builtin::variadic("append", Arity::AtLeast(0), append),
+    Builtin::rest("append", append),
     Builtin::unary("reverse", reverse),
     Builtin::binary("list-tail", list_tail),
     Builtin::binary("list-ref", list_ref),

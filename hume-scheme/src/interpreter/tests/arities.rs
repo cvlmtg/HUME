@@ -1,0 +1,384 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+use super::*;
+use crate::heap::NativeHandle;
+
+/// The argument counts R7RS gives each procedure the standard environment
+/// binds: the fewest, and the most or `None` for any number more.
+const ARITIES: &[(&str, usize, Option<usize>)] = &[
+    // 4.2.7, 6.10: control
+    ("apply", 2, None),
+    ("values", 0, None),
+    ("call-with-values", 2, Some(2)),
+    ("with-exception-handler", 2, Some(2)),
+    ("raise", 1, Some(1)),
+    ("raise-continuable", 1, Some(1)),
+    ("error", 1, None),
+    ("call-with-current-continuation", 1, Some(1)),
+    ("call/cc", 1, Some(1)),
+    ("dynamic-wind", 3, Some(3)),
+    ("map", 2, None),
+    ("for-each", 2, None),
+    ("string-map", 2, None),
+    ("string-for-each", 2, None),
+    ("vector-map", 2, None),
+    ("vector-for-each", 2, None),
+    ("procedure?", 1, Some(1)),
+    ("error-object?", 1, Some(1)),
+    ("error-object-message", 1, Some(1)),
+    ("error-object-irritants", 1, Some(1)),
+    ("read-error?", 1, Some(1)),
+    ("file-error?", 1, Some(1)),
+    ("make-parameter", 1, Some(2)),
+    ("promise?", 1, Some(1)),
+    ("make-promise", 1, Some(1)),
+    ("force", 1, Some(1)),
+    // 6.12, 6.14: environments and system interface
+    ("eval", 2, Some(2)),
+    ("environment", 0, None),
+    ("interaction-environment", 0, Some(0)),
+    ("scheme-report-environment", 1, Some(1)),
+    ("null-environment", 1, Some(1)),
+    ("load", 1, Some(2)),
+    ("exit", 0, Some(1)),
+    ("emergency-exit", 0, Some(1)),
+    ("features", 0, Some(0)),
+    ("command-line", 0, Some(0)),
+    ("get-environment-variable", 1, Some(1)),
+    ("get-environment-variables", 0, Some(0)),
+    ("current-second", 0, Some(0)),
+    ("current-jiffy", 0, Some(0)),
+    ("jiffies-per-second", 0, Some(0)),
+    ("file-exists?", 1, Some(1)),
+    ("delete-file", 1, Some(1)),
+    // 6.2: numbers
+    ("number?", 1, Some(1)),
+    ("complex?", 1, Some(1)),
+    ("real?", 1, Some(1)),
+    ("rational?", 1, Some(1)),
+    ("integer?", 1, Some(1)),
+    ("exact?", 1, Some(1)),
+    ("inexact?", 1, Some(1)),
+    ("exact-integer?", 1, Some(1)),
+    ("finite?", 1, Some(1)),
+    ("infinite?", 1, Some(1)),
+    ("nan?", 1, Some(1)),
+    ("=", 2, None),
+    ("<", 2, None),
+    (">", 2, None),
+    ("<=", 2, None),
+    (">=", 2, None),
+    ("zero?", 1, Some(1)),
+    ("positive?", 1, Some(1)),
+    ("negative?", 1, Some(1)),
+    ("odd?", 1, Some(1)),
+    ("even?", 1, Some(1)),
+    ("max", 1, None),
+    ("min", 1, None),
+    ("+", 0, None),
+    ("*", 0, None),
+    ("-", 1, None),
+    ("/", 1, None),
+    ("abs", 1, Some(1)),
+    ("floor/", 2, Some(2)),
+    ("floor-quotient", 2, Some(2)),
+    ("floor-remainder", 2, Some(2)),
+    ("truncate/", 2, Some(2)),
+    ("truncate-quotient", 2, Some(2)),
+    ("truncate-remainder", 2, Some(2)),
+    ("quotient", 2, Some(2)),
+    ("remainder", 2, Some(2)),
+    ("modulo", 2, Some(2)),
+    ("gcd", 0, None),
+    ("lcm", 0, None),
+    ("numerator", 1, Some(1)),
+    ("denominator", 1, Some(1)),
+    ("floor", 1, Some(1)),
+    ("ceiling", 1, Some(1)),
+    ("truncate", 1, Some(1)),
+    ("round", 1, Some(1)),
+    ("rationalize", 2, Some(2)),
+    ("exp", 1, Some(1)),
+    ("log", 1, Some(2)),
+    ("sin", 1, Some(1)),
+    ("cos", 1, Some(1)),
+    ("tan", 1, Some(1)),
+    ("asin", 1, Some(1)),
+    ("acos", 1, Some(1)),
+    ("atan", 1, Some(2)),
+    ("square", 1, Some(1)),
+    ("sqrt", 1, Some(1)),
+    ("exact-integer-sqrt", 1, Some(1)),
+    ("expt", 2, Some(2)),
+    ("inexact", 1, Some(1)),
+    ("exact", 1, Some(1)),
+    ("exact->inexact", 1, Some(1)),
+    ("inexact->exact", 1, Some(1)),
+    ("number->string", 1, Some(2)),
+    ("string->number", 1, Some(2)),
+    // 6.1, 6.3, 6.5: equivalence, booleans, symbols
+    ("eq?", 2, Some(2)),
+    ("eqv?", 2, Some(2)),
+    ("equal?", 2, Some(2)),
+    ("not", 1, Some(1)),
+    ("boolean?", 1, Some(1)),
+    ("boolean=?", 2, None),
+    ("symbol?", 1, Some(1)),
+    ("symbol=?", 2, None),
+    ("symbol->string", 1, Some(1)),
+    ("string->symbol", 1, Some(1)),
+    // 6.4: pairs and lists
+    ("pair?", 1, Some(1)),
+    ("cons", 2, Some(2)),
+    ("car", 1, Some(1)),
+    ("cdr", 1, Some(1)),
+    ("set-car!", 2, Some(2)),
+    ("set-cdr!", 2, Some(2)),
+    ("caar", 1, Some(1)),
+    ("cadr", 1, Some(1)),
+    ("cdar", 1, Some(1)),
+    ("cddr", 1, Some(1)),
+    ("caaar", 1, Some(1)),
+    ("caadr", 1, Some(1)),
+    ("cadar", 1, Some(1)),
+    ("caddr", 1, Some(1)),
+    ("cdaar", 1, Some(1)),
+    ("cdadr", 1, Some(1)),
+    ("cddar", 1, Some(1)),
+    ("cdddr", 1, Some(1)),
+    ("caaaar", 1, Some(1)),
+    ("caaadr", 1, Some(1)),
+    ("caadar", 1, Some(1)),
+    ("caaddr", 1, Some(1)),
+    ("cadaar", 1, Some(1)),
+    ("cadadr", 1, Some(1)),
+    ("caddar", 1, Some(1)),
+    ("cadddr", 1, Some(1)),
+    ("cdaaar", 1, Some(1)),
+    ("cdaadr", 1, Some(1)),
+    ("cdadar", 1, Some(1)),
+    ("cdaddr", 1, Some(1)),
+    ("cddaar", 1, Some(1)),
+    ("cddadr", 1, Some(1)),
+    ("cdddar", 1, Some(1)),
+    ("cddddr", 1, Some(1)),
+    ("null?", 1, Some(1)),
+    ("list?", 1, Some(1)),
+    ("make-list", 1, Some(2)),
+    ("list", 0, None),
+    ("length", 1, Some(1)),
+    ("append", 0, None),
+    ("reverse", 1, Some(1)),
+    ("list-tail", 2, Some(2)),
+    ("list-ref", 2, Some(2)),
+    ("list-set!", 3, Some(3)),
+    ("memq", 2, Some(2)),
+    ("memv", 2, Some(2)),
+    ("member", 2, Some(3)),
+    ("assq", 2, Some(2)),
+    ("assv", 2, Some(2)),
+    ("assoc", 2, Some(3)),
+    ("list-copy", 1, Some(1)),
+    // 6.6: characters
+    ("char?", 1, Some(1)),
+    ("char=?", 2, None),
+    ("char<?", 2, None),
+    ("char>?", 2, None),
+    ("char<=?", 2, None),
+    ("char>=?", 2, None),
+    ("char-ci=?", 2, None),
+    ("char-ci<?", 2, None),
+    ("char-ci>?", 2, None),
+    ("char-ci<=?", 2, None),
+    ("char-ci>=?", 2, None),
+    ("char-alphabetic?", 1, Some(1)),
+    ("char-numeric?", 1, Some(1)),
+    ("char-whitespace?", 1, Some(1)),
+    ("char-upper-case?", 1, Some(1)),
+    ("char-lower-case?", 1, Some(1)),
+    ("digit-value", 1, Some(1)),
+    ("char->integer", 1, Some(1)),
+    ("integer->char", 1, Some(1)),
+    ("char-upcase", 1, Some(1)),
+    ("char-downcase", 1, Some(1)),
+    ("char-foldcase", 1, Some(1)),
+    // 6.7: strings
+    ("string?", 1, Some(1)),
+    ("make-string", 1, Some(2)),
+    ("string", 0, None),
+    ("string-length", 1, Some(1)),
+    ("string-ref", 2, Some(2)),
+    ("string-set!", 3, Some(3)),
+    ("string=?", 2, None),
+    ("string<?", 2, None),
+    ("string>?", 2, None),
+    ("string<=?", 2, None),
+    ("string>=?", 2, None),
+    ("string-ci=?", 2, None),
+    ("string-ci<?", 2, None),
+    ("string-ci>?", 2, None),
+    ("string-ci<=?", 2, None),
+    ("string-ci>=?", 2, None),
+    ("string-upcase", 1, Some(1)),
+    ("string-downcase", 1, Some(1)),
+    ("string-foldcase", 1, Some(1)),
+    ("substring", 3, Some(3)),
+    ("string-append", 0, None),
+    ("string->list", 1, Some(3)),
+    ("list->string", 1, Some(1)),
+    ("string-copy", 1, Some(3)),
+    ("string-copy!", 3, Some(5)),
+    ("string-fill!", 2, Some(4)),
+    // 6.8: vectors
+    ("vector?", 1, Some(1)),
+    ("make-vector", 1, Some(2)),
+    ("vector", 0, None),
+    ("vector-length", 1, Some(1)),
+    ("vector-ref", 2, Some(2)),
+    ("vector-set!", 3, Some(3)),
+    ("vector->list", 1, Some(3)),
+    ("list->vector", 1, Some(1)),
+    ("vector->string", 1, Some(3)),
+    ("string->vector", 1, Some(3)),
+    ("vector-copy", 1, Some(3)),
+    ("vector-copy!", 3, Some(5)),
+    ("vector-append", 0, None),
+    ("vector-fill!", 2, Some(4)),
+    // 6.9: bytevectors
+    ("bytevector?", 1, Some(1)),
+    ("make-bytevector", 1, Some(2)),
+    ("bytevector", 0, None),
+    ("bytevector-u8-ref", 2, Some(2)),
+    ("bytevector-u8-set!", 3, Some(3)),
+    ("bytevector-length", 1, Some(1)),
+    ("bytevector-copy", 1, Some(3)),
+    ("bytevector-copy!", 3, Some(5)),
+    ("bytevector-append", 0, None),
+    ("utf8->string", 1, Some(3)),
+    ("string->utf8", 1, Some(3)),
+    // 6.13: input and output
+    ("call-with-port", 2, Some(2)),
+    ("call-with-input-file", 2, Some(2)),
+    ("call-with-output-file", 2, Some(2)),
+    ("input-port?", 1, Some(1)),
+    ("output-port?", 1, Some(1)),
+    ("textual-port?", 1, Some(1)),
+    ("binary-port?", 1, Some(1)),
+    ("port?", 1, Some(1)),
+    ("input-port-open?", 1, Some(1)),
+    ("output-port-open?", 1, Some(1)),
+    ("current-input-port", 0, Some(0)),
+    ("current-output-port", 0, Some(0)),
+    ("current-error-port", 0, Some(0)),
+    ("with-input-from-file", 2, Some(2)),
+    ("with-output-to-file", 2, Some(2)),
+    ("open-input-file", 1, Some(1)),
+    ("open-binary-input-file", 1, Some(1)),
+    ("open-output-file", 1, Some(1)),
+    ("open-binary-output-file", 1, Some(1)),
+    ("close-port", 1, Some(1)),
+    ("close-input-port", 1, Some(1)),
+    ("close-output-port", 1, Some(1)),
+    ("open-input-string", 1, Some(1)),
+    ("open-output-string", 0, Some(0)),
+    ("get-output-string", 1, Some(1)),
+    ("open-input-bytevector", 1, Some(1)),
+    ("open-output-bytevector", 0, Some(0)),
+    ("get-output-bytevector", 1, Some(1)),
+    ("read", 0, Some(1)),
+    ("read-char", 0, Some(1)),
+    ("peek-char", 0, Some(1)),
+    ("read-line", 0, Some(1)),
+    ("eof-object?", 1, Some(1)),
+    ("eof-object", 0, Some(0)),
+    ("char-ready?", 0, Some(1)),
+    ("read-string", 1, Some(2)),
+    ("read-u8", 0, Some(1)),
+    ("peek-u8", 0, Some(1)),
+    ("u8-ready?", 0, Some(1)),
+    ("read-bytevector", 1, Some(2)),
+    ("read-bytevector!", 1, Some(4)),
+    ("write", 1, Some(2)),
+    ("write-shared", 1, Some(2)),
+    ("write-simple", 1, Some(2)),
+    ("display", 1, Some(2)),
+    ("newline", 0, Some(1)),
+    ("write-char", 1, Some(2)),
+    ("write-string", 1, Some(4)),
+    ("write-u8", 1, Some(2)),
+    ("write-bytevector", 1, Some(4)),
+    ("flush-output-port", 0, Some(1)),
+];
+
+/// Each name the standard environment binds to a native, with the native.
+fn standard_natives(interpreter: &Interpreter) -> BTreeMap<String, NativeHandle> {
+    let heap = &interpreter.heap;
+    heap.environment(interpreter.top.standard())
+        .locations()
+        .filter_map(|slot| {
+            let Some(Value::Native(native)) = heap.locations().get(slot) else {
+                return None;
+            };
+            let name = heap.symbol_name(heap.locations().name(slot)).to_owned();
+            Some((name, native))
+        })
+        .collect()
+}
+
+/// What a call of `native`, under `name`, with `count` arguments of `#f`
+/// did wrong, if anything, reached as `call` builds it: a count outside
+/// `fewest..=most` must raise `wrong number of arguments` about the native
+/// and the count, and a count inside must raise no such error about it.
+fn mismatch(
+    interpreter: &mut Interpreter,
+    call: &str,
+    native: NativeHandle,
+    count: usize,
+    accepted: bool,
+) -> Option<String> {
+    let outcome = detached(interpreter.eval(SOURCE_NAME, call));
+    let refused = match &outcome {
+        Err(Halt::Error(error)) if error.message() == "wrong number of arguments" => {
+            matches!(
+                *error.irritants(),
+                [Value::Native(reported), Value::Fixnum(reported_count)]
+                    if reported == native && usize::try_from(reported_count) == Ok(count)
+            )
+        }
+        _ => false,
+    };
+    match (accepted, refused) {
+        (true, true) => Some(format!("{call}: refused a count R7RS accepts")),
+        (false, false) => Some(format!(
+            "{call}: accepted a count R7RS refuses: {outcome:?}"
+        )),
+        (true, false) | (false, true) => None,
+    }
+}
+
+#[test]
+fn every_standard_procedure_takes_the_counts_of_the_report() {
+    let mut interpreter = Interpreter::new();
+    let natives = standard_natives(&interpreter);
+
+    let named: BTreeSet<&str> = ARITIES.iter().map(|&(name, ..)| name).collect();
+    assert_eq!(named.len(), ARITIES.len(), "a name is listed twice");
+    let bound: BTreeSet<&str> = natives.keys().map(String::as_str).collect();
+    assert_eq!(named, bound);
+
+    let mut mismatches = Vec::new();
+    for &(name, fewest, most) in ARITIES {
+        let native = natives[name];
+        let highest = most.map_or(fewest + 3, |most| most + 2);
+        for count in 0..=highest {
+            let accepted = count >= fewest && most.is_none_or(|most| count <= most);
+            let arguments = " #f".repeat(count);
+            let direct = format!("({name}{arguments})");
+            let applied = format!("(apply {name} (list{arguments}))");
+            for call in [direct, applied] {
+                mismatches.extend(mismatch(&mut interpreter, &call, native, count, accepted));
+            }
+        }
+    }
+    assert!(mismatches.is_empty(), "{}", mismatches.join("\n"));
+}

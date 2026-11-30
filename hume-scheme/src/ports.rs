@@ -45,18 +45,17 @@ use std::io::{self, BufWriter, ErrorKind, Read, Write};
 use std::mem;
 use std::path::{Path, PathBuf};
 
-use crate::builtin::{Builtin, VariadicFn, index};
+use crate::builtin::{BinaryFn, Builtin, Ranged2Fn, UnaryFn, index};
 use crate::bytevectors;
 use crate::chars::character;
-use crate::code::Arity;
 use crate::error::Error;
 use crate::heap::{
-    BytevectorHandle, Carried, Heap, NativeCode, NativeHandle, PortHandle, StringHandle,
+    BytevectorHandle, Carried, Heap, NativeCode, NativeHandle, PortFn, PortHandle, StringHandle,
 };
 use crate::host::Capability;
 use crate::printer::{PrintMode, print};
 use crate::reader::{Reader, Source};
-use crate::sequence::{Indexed, range_of};
+use crate::sequence::{Bounds, Indexed, range_of};
 use crate::symbol::Symbol;
 use crate::value::Value;
 
@@ -1071,13 +1070,13 @@ fn close_port(heap: &mut Heap, a: Value) -> Result<Value, Error> {
     close_wanted(heap, a, Wanted::Port)
 }
 
-fn open_output_string(heap: &mut Heap, _: &[Value]) -> Result<Value, Error> {
+fn open_output_string(heap: &mut Heap) -> Result<Value, Error> {
     Ok(Value::Port(
         heap.alloc_port(Port::accumulating(Content::Textual)),
     ))
 }
 
-fn open_output_bytevector(heap: &mut Heap, _: &[Value]) -> Result<Value, Error> {
+fn open_output_bytevector(heap: &mut Heap) -> Result<Value, Error> {
     Ok(Value::Port(
         heap.alloc_port(Port::accumulating(Content::Binary)),
     ))
@@ -1176,7 +1175,7 @@ fn delete_file(heap: &mut Heap, a: Value) -> Result<Value, Error> {
     Ok(Value::Unspecified)
 }
 
-fn eof_object(_: &mut Heap, _: &[Value]) -> Result<Value, Error> {
+fn eof_object(_: &mut Heap) -> Result<Value, Error> {
     Ok(Value::Eof)
 }
 
@@ -1188,9 +1187,9 @@ fn is_eof_object(_: &mut Heap, a: Value) -> Result<Value, Error> {
 /// just past it. The port is out of the heap while the reader runs, and is
 /// put back past what the reader read, a datum or the text a read error is
 /// about, or where it was when a fault stopped the reader.
-fn read(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
-    let handle = handle_of(arguments[0])?;
-    let mut port = operate(heap, arguments[0], text_input, TextInput::take_for_read)?;
+fn read(heap: &mut Heap, port: Value) -> Result<Value, Error> {
+    let handle = handle_of(port)?;
+    let mut port = operate(heap, port, text_input, TextInput::take_for_read)?;
     let fold_case = port.fold_case;
     let outcome = port.input.consume(|input| {
         let mut source = PortSource {
@@ -1221,60 +1220,58 @@ fn read(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
     }
 }
 
-fn read_char(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
-    let c = operate(heap, arguments[0], text_input, |port| {
+fn read_char(heap: &mut Heap, port: Value) -> Result<Value, Error> {
+    let c = operate(heap, port, text_input, |port| {
         port.input.consume(Input::read_char)
     })?;
     Ok(c.map_or(Value::Eof, Value::Char))
 }
 
-fn peek_char(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
-    let c = operate(heap, arguments[0], text_input, |port| {
-        port.input.peek_char()
-    })?;
+fn peek_char(heap: &mut Heap, port: Value) -> Result<Value, Error> {
+    let c = operate(heap, port, text_input, |port| port.input.peek_char())?;
     Ok(c.map_or(Value::Eof, Value::Char))
 }
 
-fn read_u8(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
-    let byte = operate(heap, arguments[0], binary_input, |input| {
+fn read_u8(heap: &mut Heap, port: Value) -> Result<Value, Error> {
+    let byte = operate(heap, port, binary_input, |input| {
         input.consume(Input::read_u8)
     })?;
     Ok(byte.map_or(Value::Eof, |byte| Value::Fixnum(i64::from(byte))))
 }
 
-fn peek_u8(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
-    let byte = operate(heap, arguments[0], binary_input, Input::peek_u8)?;
+fn peek_u8(heap: &mut Heap, port: Value) -> Result<Value, Error> {
+    let byte = operate(heap, port, binary_input, Input::peek_u8)?;
     Ok(byte.map_or(Value::Eof, |byte| Value::Fixnum(i64::from(byte))))
 }
 
-fn char_ready(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
-    operate(heap, arguments[0], text_input, |port| port.input.ready()).map(Value::Bool)
+fn char_ready(heap: &mut Heap, port: Value) -> Result<Value, Error> {
+    operate(heap, port, text_input, |port| port.input.ready()).map(Value::Bool)
 }
 
-fn u8_ready(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
-    operate(heap, arguments[0], binary_input, |input| input.ready()).map(Value::Bool)
+fn u8_ready(heap: &mut Heap, port: Value) -> Result<Value, Error> {
+    operate(heap, port, binary_input, |input| input.ready()).map(Value::Bool)
 }
 
-fn read_line(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
-    let line = operate(heap, arguments[0], text_input, |port| {
+fn read_line(heap: &mut Heap, port: Value) -> Result<Value, Error> {
+    let line = operate(heap, port, text_input, |port| {
         port.input.consume(Input::take_line)
     })?;
     Ok(line.map_or(Value::Eof, |line| Value::String(heap.alloc_string(line))))
 }
 
 /// `read-string k port`.
-fn read_string(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
-    let count = index(arguments[0])?;
-    let text = operate(heap, arguments[1], text_input, |port| {
+fn read_string(heap: &mut Heap, count: Value, port: Value) -> Result<Value, Error> {
+    let count = index(count)?;
+    let text = operate(heap, port, text_input, |port| {
         port.input.consume(|input| input.take_text(count))
     })?;
     Ok(text.map_or(Value::Eof, |text| Value::String(heap.alloc_string(text))))
 }
 
 /// `read-bytevector k port`.
-fn read_bytevector(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
-    let count = index(arguments[0])?;
-    let bytes = operate(heap, arguments[1], binary_input, |input| {
+fn read_bytevector(heap: &mut Heap, count: Value, port: Value) -> Result<Value, Error> {
+    let count = index(count)?;
+    let bytes = operate(heap, port, binary_input, |input| {
         input.consume(|input| input.take_bytes(count))
     })?;
     Ok(bytes.map_or(Value::Eof, |bytes| {
@@ -1286,11 +1283,16 @@ fn read_bytevector(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error>
 /// and returns the count of bytes read. The bytevector and its range are
 /// checked first, then the port, then that the bytevector is writable, all
 /// before any input is read.
-fn read_bytevector_into(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
-    let (bytevector, range) = range_of::<BytevectorHandle>(heap, arguments[0], &arguments[2..])?;
-    operate(heap, arguments[1], binary_input, |_| Ok(()))?;
+fn read_bytevector_into(
+    heap: &mut Heap,
+    target: Value,
+    port: Value,
+    bounds: Bounds,
+) -> Result<Value, Error> {
+    let (bytevector, range) = range_of::<BytevectorHandle>(heap, target, bounds)?;
+    operate(heap, port, binary_input, |_| Ok(()))?;
     let bytevector = heap.writable(bytevector)?;
-    let Some(bytes) = operate(heap, arguments[1], binary_input, |input| {
+    let Some(bytes) = operate(heap, port, binary_input, |input| {
         input.consume(|input| input.take_bytes(range.len()))
     })?
     else {
@@ -1300,50 +1302,58 @@ fn read_bytevector_into(heap: &mut Heap, arguments: &[Value]) -> Result<Value, E
     Ok(Value::count(bytes.len()))
 }
 
-/// `display`, `write`, `write-shared` and `write-simple` of `arguments[0]`
-/// to the port `arguments[1]`, in `mode`.
-fn print_to(heap: &mut Heap, arguments: &[Value], mode: PrintMode) -> Result<Value, Error> {
-    output(heap, arguments[1], text_output, |heap, text| {
-        print(heap, arguments[0], mode, text);
+/// `display`, `write`, `write-shared` and `write-simple` of `value` to
+/// `port`, in `mode`.
+fn print_to(heap: &mut Heap, value: Value, port: Value, mode: PrintMode) -> Result<Value, Error> {
+    output(heap, port, text_output, |heap, text| {
+        print(heap, value, mode, text);
     })
 }
 
-fn newline(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
-    output(heap, arguments[0], text_output, |_, text| text.push('\n'))
+fn newline(heap: &mut Heap, port: Value) -> Result<Value, Error> {
+    output(heap, port, text_output, |_, text| text.push('\n'))
 }
 
-fn write_char(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
-    let c = character(arguments[0])?;
-    output(heap, arguments[1], text_output, |_, text| text.push(c))
+fn write_char(heap: &mut Heap, c: Value, port: Value) -> Result<Value, Error> {
+    let c = character(c)?;
+    output(heap, port, text_output, |_, text| text.push(c))
 }
 
-fn write_u8(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
-    let byte = bytevectors::byte(arguments[0])?;
-    output(heap, arguments[1], binary_output, |_, bytes| {
-        bytes.push(byte)
-    })
+fn write_u8(heap: &mut Heap, byte: Value, port: Value) -> Result<Value, Error> {
+    let byte = bytevectors::byte(byte)?;
+    output(heap, port, binary_output, |_, bytes| bytes.push(byte))
 }
 
 /// `write-string string port [start [end]]`: the characters of the range.
-fn write_string(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
-    let (string, range) = range_of::<StringHandle>(heap, arguments[0], &arguments[2..])?;
-    output(heap, arguments[1], text_output, |heap, text| {
+fn write_string(
+    heap: &mut Heap,
+    string: Value,
+    port: Value,
+    bounds: Bounds,
+) -> Result<Value, Error> {
+    let (string, range) = range_of::<StringHandle>(heap, string, bounds)?;
+    output(heap, port, text_output, |heap, text| {
         heap.string(string).slice(range).push_to(text);
     })
 }
 
 /// `write-bytevector bytevector port [start [end]]`: the bytes of the range.
-fn write_bytevector(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
-    let (bytevector, range) = range_of::<BytevectorHandle>(heap, arguments[0], &arguments[2..])?;
-    output(heap, arguments[1], binary_output, |heap, bytes| {
+fn write_bytevector(
+    heap: &mut Heap,
+    bytevector: Value,
+    port: Value,
+    bounds: Bounds,
+) -> Result<Value, Error> {
+    let (bytevector, range) = range_of::<BytevectorHandle>(heap, bytevector, bounds)?;
+    output(heap, port, binary_output, |heap, bytes| {
         bytes.extend_from_slice(&heap.bytevector(bytevector)[range]);
     })
 }
 
 /// `flush-output-port`. Output reaches an accumulating port's buffer as it
 /// is written, so only a stream port has anything to flush.
-fn flush_output_port(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
-    operate(heap, arguments[0], output_sink, Sink::flush)?;
+fn flush_output_port(heap: &mut Heap, port: Value) -> Result<Value, Error> {
+    operate(heap, port, output_sink, Sink::flush)?;
     Ok(Value::Unspecified)
 }
 
@@ -1368,13 +1378,9 @@ pub(crate) const PROCEDURES: &[Builtin] = &[
     Builtin::unary("close-output-port", |heap, a| {
         close_wanted(heap, a, Wanted::Output)
     }),
-    Builtin::variadic("open-output-string", Arity::Exactly(0), open_output_string),
+    Builtin::nullary("open-output-string", open_output_string),
     Builtin::unary("get-output-string", get_output_string),
-    Builtin::variadic(
-        "open-output-bytevector",
-        Arity::Exactly(0),
-        open_output_bytevector,
-    ),
+    Builtin::nullary("open-output-bytevector", open_output_bytevector),
     Builtin::unary("get-output-bytevector", get_output_bytevector),
     Builtin::unary("open-input-string", open_input_string),
     Builtin::unary("open-input-bytevector", open_input_bytevector),
@@ -1392,47 +1398,50 @@ pub(crate) const PROCEDURES: &[Builtin] = &[
     }),
     Builtin::unary("file-exists?", file_exists),
     Builtin::unary("delete-file", delete_file),
-    Builtin::variadic("eof-object", Arity::Exactly(0), eof_object),
+    Builtin::nullary("eof-object", eof_object),
     Builtin::unary("eof-object?", is_eof_object),
 ];
 
-/// A builtin that takes the current port of `direction` as its argument
-/// `at` when a call leaves it out, and after it `optional` more arguments.
+/// A builtin whose function takes a port, which is the current port of
+/// `direction` when a call leaves it out.
 struct Defaulting {
     name: &'static str,
-    function: VariadicFn,
+    function: PortFn,
     direction: Direction,
-    at: usize,
-    optional: usize,
 }
 
 impl Defaulting {
     /// A builtin whose only argument is its port.
-    const fn only_port(name: &'static str, function: VariadicFn, direction: Direction) -> Self {
+    const fn only_port(name: &'static str, function: UnaryFn, direction: Direction) -> Self {
         Self {
             name,
-            function,
+            function: PortFn::Port(function),
             direction,
-            at: 0,
-            optional: 0,
         }
     }
 
-    /// A builtin whose argument 0 is what it writes, or the count or
-    /// bytevector it reads, and whose port is its argument 1, which
-    /// `optional` more arguments may follow.
-    const fn after_operand(
+    /// A builtin whose argument 0 is what it writes, or the count it reads,
+    /// and whose argument 1 is its port.
+    const fn after_operand(name: &'static str, function: BinaryFn, direction: Direction) -> Self {
+        Self {
+            name,
+            function: PortFn::OperandPort(function),
+            direction,
+        }
+    }
+
+    /// A builtin whose argument 0 is what it writes, or the bytevector it
+    /// reads into, whose argument 1 is its port, and whose `start` and `end`
+    /// of a range of argument 0 may follow.
+    const fn after_operand_ranged(
         name: &'static str,
-        optional: usize,
-        function: VariadicFn,
+        function: Ranged2Fn,
         direction: Direction,
     ) -> Self {
         Self {
             name,
-            function,
+            function: PortFn::OperandPortRanged(function),
             direction,
-            at: 1,
-            optional,
         }
     }
 }
@@ -1443,32 +1452,28 @@ const DEFAULTING: &[Defaulting] = &[
     Defaulting::only_port("flush-output-port", flush_output_port, Direction::Output),
     Defaulting::after_operand(
         "write",
-        0,
-        |heap, arguments| print_to(heap, arguments, PrintMode::Write),
+        |heap, value, port| print_to(heap, value, port, PrintMode::Write),
         Direction::Output,
     ),
     Defaulting::after_operand(
         "write-shared",
-        0,
-        |heap, arguments| print_to(heap, arguments, PrintMode::WriteShared),
+        |heap, value, port| print_to(heap, value, port, PrintMode::WriteShared),
         Direction::Output,
     ),
     Defaulting::after_operand(
         "write-simple",
-        0,
-        |heap, arguments| print_to(heap, arguments, PrintMode::WriteSimple),
+        |heap, value, port| print_to(heap, value, port, PrintMode::WriteSimple),
         Direction::Output,
     ),
     Defaulting::after_operand(
         "display",
-        0,
-        |heap, arguments| print_to(heap, arguments, PrintMode::Display),
+        |heap, value, port| print_to(heap, value, port, PrintMode::Display),
         Direction::Output,
     ),
-    Defaulting::after_operand("write-char", 0, write_char, Direction::Output),
-    Defaulting::after_operand("write-u8", 0, write_u8, Direction::Output),
-    Defaulting::after_operand("write-string", 2, write_string, Direction::Output),
-    Defaulting::after_operand("write-bytevector", 2, write_bytevector, Direction::Output),
+    Defaulting::after_operand("write-char", write_char, Direction::Output),
+    Defaulting::after_operand("write-u8", write_u8, Direction::Output),
+    Defaulting::after_operand_ranged("write-string", write_string, Direction::Output),
+    Defaulting::after_operand_ranged("write-bytevector", write_bytevector, Direction::Output),
     Defaulting::only_port("read", read, Direction::Input),
     Defaulting::only_port("read-char", read_char, Direction::Input),
     Defaulting::only_port("peek-char", peek_char, Direction::Input),
@@ -1477,22 +1482,17 @@ const DEFAULTING: &[Defaulting] = &[
     Defaulting::only_port("read-u8", read_u8, Direction::Input),
     Defaulting::only_port("peek-u8", peek_u8, Direction::Input),
     Defaulting::only_port("u8-ready?", u8_ready, Direction::Input),
-    Defaulting::after_operand("read-string", 0, read_string, Direction::Input),
-    Defaulting::after_operand("read-bytevector", 0, read_bytevector, Direction::Input),
-    Defaulting::after_operand(
-        "read-bytevector!",
-        2,
-        read_bytevector_into,
-        Direction::Input,
-    ),
+    Defaulting::after_operand("read-string", read_string, Direction::Input),
+    Defaulting::after_operand("read-bytevector", read_bytevector, Direction::Input),
+    Defaulting::after_operand_ranged("read-bytevector!", read_bytevector_into, Direction::Input),
 ];
 
 /// The procedures that call a procedure with a current port bound to the
 /// port of a file they open, each with its name, the argument counts it
 /// accepts and the direction of the port.
-const BINDING: &[(&str, Arity, Direction)] = &[
-    ("with-input-from-file", Arity::Exactly(2), Direction::Input),
-    ("with-output-to-file", Arity::Exactly(2), Direction::Output),
+const BINDING: &[(&str, Direction)] = &[
+    ("with-input-from-file", Direction::Input),
+    ("with-output-to-file", Direction::Output),
 ];
 
 /// The streams a host supplies behind the initial current ports.
@@ -1537,17 +1537,17 @@ pub(crate) fn natives(heap: &mut Heap, streams: Option<Streams>) -> Vec<(Symbol,
     for row in DEFAULTING {
         let name = heap.intern(row.name);
         let parameter = current(row.direction);
-        let native = heap.alloc_defaulting(name, parameter, row.function, row.at, row.optional);
+        let native = heap.alloc_defaulting(name, parameter, row.function);
         natives.push((name, native));
     }
-    for &(name, arity, direction) in BINDING {
+    for &(name, direction) in BINDING {
         let name = heap.intern(name);
         let code = NativeCode::Carried(Carried::Binding {
             name,
             parameter: current(direction),
             direction,
         });
-        natives.push((name, heap.alloc_native_slot(arity, code)));
+        natives.push((name, heap.alloc_native_slot(code)));
     }
     natives
 }

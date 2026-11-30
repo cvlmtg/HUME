@@ -42,46 +42,52 @@ pub(super) fn is_inexact(_: &mut Heap, a: Value) -> Result<Value, Error> {
     Ok(Value::Bool(matches!(number(a)?, Number::Inexact(_))))
 }
 
-pub(super) fn max(_: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
-    extreme(arguments, Ordering::Greater)
+pub(super) fn max(_: &mut Heap, first: Value, rest: &[Value]) -> Result<Value, Error> {
+    extreme(first, rest, Ordering::Greater)
 }
 
-pub(super) fn min(_: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
-    extreme(arguments, Ordering::Less)
+pub(super) fn min(_: &mut Heap, first: Value, rest: &[Value]) -> Result<Value, Error> {
+    extreme(first, rest, Ordering::Less)
 }
 
-pub(super) fn sum(arguments: &[Value]) -> Result<Value, Error> {
-    match arguments {
+/// `+`.
+pub(crate) fn sum(arguments: &[Value]) -> Result<Value, Error> {
+    match *arguments {
         [] => Ok(Value::Fixnum(0)),
-        _ => fold_from_first(arguments, |a, b| Arithmetic::Add.numbers(a, b)),
+        [first, ref rest @ ..] => {
+            fold_from_first(first, rest, |a, b| Arithmetic::Add.numbers(a, b))
+        }
     }
 }
 
-pub(super) fn product(arguments: &[Value]) -> Result<Value, Error> {
-    match arguments {
+/// `*`.
+pub(crate) fn product(arguments: &[Value]) -> Result<Value, Error> {
+    match *arguments {
         [] => Ok(Value::Fixnum(1)),
-        _ => fold_from_first(arguments, |a, b| Arithmetic::Multiply.numbers(a, b)),
+        [first, ref rest @ ..] => {
+            fold_from_first(first, rest, |a, b| Arithmetic::Multiply.numbers(a, b))
+        }
     }
 }
 
 /// `-`. With one argument, the additive inverse: a flonum's IEEE negation,
 /// so `(- 0.0)` is `-0.0`, and `0` minus a fixnum.
-pub(super) fn difference(arguments: &[Value]) -> Result<Value, Error> {
+pub(crate) fn difference(first: Value, rest: &[Value]) -> Result<Value, Error> {
     let subtract = |a, b| Arithmetic::Subtract.numbers(a, b);
-    match *arguments {
-        [z] => match number(z)? {
+    match rest {
+        [] => match number(first)? {
             Number::Inexact(x) => Ok(Value::Flonum(-x)),
             n => subtract(Number::Exact(0), n).map(Number::value),
         },
-        _ => fold_from_first(arguments, subtract),
+        _ => fold_from_first(first, rest, subtract),
     }
 }
 
 /// `/`. With one argument, `1` divided by it.
-pub(super) fn ratio(_: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
-    match *arguments {
-        [z] => divide(Number::Exact(1), number(z)?).map(Number::value),
-        _ => fold_from_first(arguments, divide),
+pub(super) fn ratio(_: &mut Heap, first: Value, rest: &[Value]) -> Result<Value, Error> {
+    match rest {
+        [] => divide(Number::Exact(1), number(first)?).map(Number::value),
+        _ => fold_from_first(first, rest, divide),
     }
 }
 
@@ -146,13 +152,13 @@ pub(super) fn truncate_remainder(_: &mut Heap, a: Value, b: Value) -> Result<Val
 }
 
 /// `floor/`: the values of `floor-quotient` and `floor-remainder`.
-pub(super) fn floor_divide(arguments: &[Value]) -> Result<[Value; 2], Error> {
-    integer_division(arguments[0], arguments[1], Rounding::Floor)
+pub(crate) fn floor_divide(n1: Value, n2: Value) -> Result<[Value; 2], Error> {
+    integer_division(n1, n2, Rounding::Floor)
 }
 
 /// `truncate/`: the values of `truncate-quotient` and `truncate-remainder`.
-pub(super) fn truncate_divide(arguments: &[Value]) -> Result<[Value; 2], Error> {
-    integer_division(arguments[0], arguments[1], Rounding::Truncate)
+pub(crate) fn truncate_divide(n1: Value, n2: Value) -> Result<[Value; 2], Error> {
+    integer_division(n1, n2, Rounding::Truncate)
 }
 
 /// The quotient of `n1` by `n2`.
@@ -174,8 +180,8 @@ fn integer_division(n1: Value, n2: Value, rounding: Rounding) -> Result<[Value; 
 
 /// `exact-integer-sqrt`. §6.2.6: "Returns two non-negative exact integers
 /// s and r where k = s² + r and k < (s + 1)²".
-pub(super) fn exact_integer_sqrt(arguments: &[Value]) -> Result<[Value; 2], Error> {
-    let k = index(arguments[0])?;
+pub(crate) fn exact_integer_sqrt(k: Value) -> Result<[Value; 2], Error> {
+    let k = index(k)?;
     let root = k.isqrt();
     Ok([Value::count(root), Value::count(k - root * root)])
 }
@@ -291,12 +297,10 @@ pub(super) fn expt(_: &mut Heap, base: Value, exponent: Value) -> Result<Value, 
     }
 }
 
-/// The first argument that no other compares `wanted` against; `+nan.0`
-/// when any argument is a NaN, and inexact when any argument is.
-fn extreme(arguments: &[Value], wanted: Ordering) -> Result<Value, Error> {
-    let (&first, rest) = arguments
-        .split_first()
-        .expect("the arity requires an argument");
+/// The argument, `first` or one of `rest`, that no other compares `wanted`
+/// against; `+nan.0` when any argument is a NaN, and inexact when any
+/// argument is.
+fn extreme(first: Value, rest: &[Value], wanted: Ordering) -> Result<Value, Error> {
     let mut extreme = number(first)?;
     let mut inexact = matches!(extreme, Number::Inexact(_));
     let mut nan = false;
@@ -318,16 +322,14 @@ fn extreme(arguments: &[Value], wanted: Ordering) -> Result<Value, Error> {
     })
 }
 
-/// `step` folded over the arguments from the first, left to right, so a
-/// single argument is the result as it is. A step's error is raised once
-/// every later argument is narrowed, and no step runs after it.
+/// `step` folded over `first` and then `rest`, left to right, so a single
+/// argument is the result as it is. A step's error is raised once every
+/// later argument is narrowed, and no step runs after it.
 fn fold_from_first(
-    arguments: &[Value],
+    first: Value,
+    rest: &[Value],
     step: fn(Number, Number) -> Result<Number, Error>,
 ) -> Result<Value, Error> {
-    let (&first, rest) = arguments
-        .split_first()
-        .expect("the arity requires an argument");
     let mut result = Ok(number(first)?);
     for &z in rest {
         let z = number(z)?;

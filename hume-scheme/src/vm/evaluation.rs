@@ -937,7 +937,7 @@ impl LibraryLoad {
             return Err(refusal);
         }
         heap.environment_mut(environment, |environment, _| environment.seal());
-        let library = Library::new(exports, environment, heap);
+        let library = Library::new(exports, environment);
         top.libraries.register(&self.loading, library);
         Ok(())
     }

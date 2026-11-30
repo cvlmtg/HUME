@@ -881,6 +881,20 @@ fn labels_share_and_close_cycles() {
 }
 
 #[test]
+fn a_cycle_through_a_vector_and_a_pair_reads_back_as_written() {
+    for source in ["#0=#(1 (2 . #0#))", "#0=(1 #(2 #0#))"] {
+        let (heap, _, value) = read_value(source);
+        let mut written = String::new();
+        print(&heap, value, PrintMode::Write, &mut written);
+        assert_eq!(written, source);
+    }
+    let (heap, _, value) = read_value("#0=#(1 (2 . #0#))");
+    let vector = as_vector(value);
+    let pair = heap.vector(vector)[1];
+    assert_eq!(as_vector(cdr_of(&heap, pair)), vector);
+}
+
+#[test]
 fn label_errors() {
     assert_errors(&[
         ("#0#", ReadErrorKind::UndefinedLabel, 0),

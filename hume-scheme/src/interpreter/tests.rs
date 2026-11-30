@@ -17,6 +17,7 @@ use crate::testing::{
     unit_of, written,
 };
 
+mod arities;
 mod continuations;
 mod environments;
 mod exceptions;
@@ -511,6 +512,48 @@ fn a_lambda_called_with_the_wrong_count_is_an_error() {
     }
     let error = eval_error(&mut interpreter, "((lambda (x) x))");
     assert_eq!(error.message(), "wrong number of arguments");
+}
+
+#[test]
+fn a_native_called_with_the_wrong_count_names_itself() {
+    for (definitions, call, procedure, count) in [
+        ("(define (f v) (vector-ref v))", "(f 1)", "vector-ref", 1),
+        ("", "(vector->list (vector 1 2 3) 0 1 2)", "vector->list", 4),
+        ("", "(newline 1 2)", "newline", 2),
+        ("", "(error)", "error", 0),
+        ("", "(floor/ 1)", "floor/", 1),
+        ("", "(exact-integer-sqrt)", "exact-integer-sqrt", 0),
+        ("", "(max)", "max", 0),
+        ("", "(apply - '())", "-", 0),
+        (
+            "(define-record-type point (make-point x) point? (x point-x))",
+            "(point-x)",
+            "point-x",
+            0,
+        ),
+    ] {
+        let mut interpreter = Interpreter::new();
+        eval(&mut interpreter, definitions);
+        let Value::Native(native) = eval(&mut interpreter, procedure) else {
+            panic!("{procedure} is a native");
+        };
+        let error = eval_error(&mut interpreter, call);
+        assert_eq!(error.message(), "wrong number of arguments", "{call}");
+        let [Value::Native(reported), Value::Fixnum(reported_count)] = *error.irritants() else {
+            panic!("{call}: irritants {:?}", error.irritants());
+        };
+        assert_eq!((reported, reported_count), (native, count), "{call}");
+    }
+}
+
+#[test]
+fn a_compiled_direct_call_with_the_wrong_count_raises_at_the_call() {
+    let mut interpreter = Interpreter::new();
+    eval(&mut interpreter, "(define (f v) (vector-ref v))");
+    let before = interpreter.vm.stats.direct_calls;
+    let error = eval_error(&mut interpreter, "(f 1)");
+    assert_eq!(error.message(), "wrong number of arguments");
+    assert_eq!(interpreter.vm.stats.direct_calls, before + 1);
 }
 
 #[test]
@@ -3194,9 +3237,17 @@ const FIXED_ARITY_OPS: [(&str, InlineOp); 7] = [
     ("eq?", InlineOp::Binary(BinaryOp::Eq)),
 ];
 
+/// How many operands `op` takes.
+fn operand_count(op: InlineOp) -> usize {
+    match op {
+        InlineOp::Unary(_) => 1,
+        InlineOp::Binary(_) => 2,
+    }
+}
+
 /// The operands `a`, `b`, ... of a call of `op`, space-separated.
 fn operands(op: InlineOp) -> String {
-    ["a", "b"][..op.operands() as usize].join(" ")
+    ["a", "b"][..operand_count(op)].join(" ")
 }
 
 /// The instructions of every code `source`'s one datum compiles to in
@@ -3229,18 +3280,19 @@ fn builtin_calls_compile_inline_by_operand_count() {
             "{source}: {code:?}"
         );
     }
-    // Another operand count calls the builtin directly when its arity
-    // accepts the count, and an operator a local binds is no builtin.
+    // Another operand count calls the builtin directly, whose function
+    // raises on a count it takes none of, and an operator a local binds is
+    // no builtin.
     for (source, direct) in [
         ("(lambda (a) (+ a 1 2))", true),
         ("(lambda (a) (- a))", true),
         ("(lambda (a) (zero? a))", true),
         ("(lambda (+ a b) (+ a b))", false),
-        ("(lambda () (car))", false),
-        ("(lambda (a) (cons a))", false),
-        ("(lambda (a b) (car a b))", false),
-        ("(lambda (a) (eq? a))", false),
-        ("(lambda (a b) (not a b))", false),
+        ("(lambda () (car))", true),
+        ("(lambda (a) (cons a))", true),
+        ("(lambda (a b) (car a b))", true),
+        ("(lambda (a) (eq? a))", true),
+        ("(lambda (a b) (not a b))", true),
         ("(lambda (car p) (car p))", false),
     ] {
         let code = instructions(&mut interpreter, source);
@@ -3908,7 +3960,7 @@ fn code_compiled_after_an_op_is_rebound_calls_the_new_binding() {
 /// A call of `name`, the builtin of `op`, with `p` as each operand: a pair
 /// the caller's interpreter defines.
 fn fixed_arity_call(name: &str, op: InlineOp) -> String {
-    let operands = vec!["p"; op.operands() as usize].join(" ");
+    let operands = vec!["p"; operand_count(op)].join(" ");
     format!("({name} {operands})")
 }
 
@@ -3938,7 +3990,7 @@ fn code_compiled_after_a_fixed_arity_op_is_rebound_calls_the_new_binding() {
         );
         let calls = Rc::new(Cell::new(0));
         let counted = Rc::clone(&calls);
-        let arity = Arity::Exactly(op.operands() as usize);
+        let arity = Arity::Exactly(operand_count(op));
         interpreter.define_native(name, arity, move |_, arguments| {
             counted.set(counted.get() + 1);
             Ok(arguments[0])
@@ -4022,6 +4074,7 @@ const ALLOCATING_PROGRAMS: &[&str] = &[
     "(map (lambda (x y) (cons x y)) '(1 2 3) '(4 5 6))",
     "(vector-map (lambda (x) (list x x)) #(1 2 3))",
     "(string-map char-upcase \"abc\")",
+    "(string-map (lambda (c) (car (list (char-upcase c)))) \"abcdefghijklmnop\")",
     "(call/cc (lambda (k) \
        (dynamic-wind (lambda () (list 1)) (lambda () (k (list 1 2))) (lambda () (list 3)))))",
     "(guard (e (#t (list 'caught e))) (raise (vector 1 2)))",

@@ -1,7 +1,7 @@
 //! The boolean procedures of §6.3: `not`, `boolean?` and `boolean=?`.
 
 use crate::builtin::Builtin;
-use crate::code::{Arity, InlineOp, UnaryOp};
+use crate::code::{InlineOp, UnaryOp};
 use crate::error::Error;
 use crate::heap::Heap;
 use crate::sequence::pairwise;
@@ -27,7 +27,7 @@ fn booleans_equal(_: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
 pub(crate) const PROCEDURES: &[Builtin] = &[
     Builtin::op("not", InlineOp::Unary(UnaryOp::Not)),
     Builtin::unary("boolean?", is_boolean),
-    Builtin::variadic("boolean=?", Arity::AtLeast(2), booleans_equal),
+    Builtin::chained("boolean=?", booleans_equal),
 ];
 
 #[cfg(test)]

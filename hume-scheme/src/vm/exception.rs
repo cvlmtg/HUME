@@ -191,15 +191,6 @@ impl Vm {
         );
     }
 
-    /// Replaces the arguments of a call of `error`, which lie on the stack
-    /// from `base` on, with the error object [`crate::control::error`] makes
-    /// of them.
-    pub(super) fn make_error_object(&mut self, heap: &mut Heap, base: usize) {
-        let error_object = crate::control::error(heap, &self.stacks.values()[base..]);
-        self.stacks.cut_values(base);
-        self.stacks.push(error_object);
-    }
-
     /// Runs one round of the running frame, a handler frame of `handler`
     /// at `stage` whose slots start at the stack index `base` and whose
     /// call's environment is `outer`.

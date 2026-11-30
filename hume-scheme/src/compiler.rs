@@ -42,7 +42,7 @@ use crate::code::{
     Instr, NumericOp, Reg, Relation, Takes, UnaryOp, Unit,
 };
 use crate::error::{Error, Location, Span};
-use crate::heap::{ClosureHandle, EnvironmentHandle, Heap};
+use crate::heap::{ClosureHandle, EnvironmentHandle, Heap, NativeHandle};
 use crate::library::import_declaration;
 use crate::reader::SpanTable;
 use crate::symbol::Symbol;
@@ -805,8 +805,8 @@ impl<'a> Emitter<'a> {
             NodeKind::Call { operator, operands } => {
                 if let Some(call) = self.inline_call(*operator, operands) {
                     self.op(call, dest, free, span);
-                } else if let Some(function) = self.direct(*operator, operands.len()) {
-                    self.direct_call(function, operands, dest, free, span);
+                } else if let Some((native, function)) = self.direct(*operator, operands.len()) {
+                    self.direct_call(native, function, operands, dest, free, span);
                 } else {
                     self.call(*operator, operands, dest, free, span);
                 }
@@ -1042,10 +1042,12 @@ impl<'a> Emitter<'a> {
         }
     }
 
-    /// Queues the code of a call that runs `function` with `operands`: the
-    /// operands in the registers from `free` on, then the call.
+    /// Queues the code of a call of `native` that runs `function` with
+    /// `operands`: the operands in the registers from `free` on, then the
+    /// call.
     fn direct_call(
         &mut self,
+        native: NativeHandle,
         function: Direct,
         operands: &[NodeId],
         dest: Dest,
@@ -1054,7 +1056,11 @@ impl<'a> Emitter<'a> {
     ) {
         let argc = index(operands.len());
         let call = index(self.directs.len());
-        self.directs.push(DirectCall { function, argc });
+        self.directs.push(DirectCall {
+            function,
+            argc,
+            operator: Value::Native(native),
+        });
         let make = |dst| Instr::CallDirect {
             dst,
             first: free,
@@ -1317,18 +1323,14 @@ impl<'a> Emitter<'a> {
         }
     }
 
-    /// What a call of `operator` with `argc` operands runs without the VM,
-    /// if it runs that: `operator` is a standard location that holds a
-    /// native whose arity accepts the count.
-    fn direct(&self, operator: NodeId, argc: usize) -> Option<Direct> {
+    /// The native a call of `operator` with `argc` operands calls, with
+    /// what that call runs without the VM, if it runs that: `operator` is a
+    /// standard location that holds a native whose code runs such a call.
+    fn direct(&self, operator: NodeId, argc: usize) -> Option<(NativeHandle, Direct)> {
         let Value::Native(native) = self.standard_operator(operator)? else {
             return None;
         };
-        let slot = self.heap.native(native);
-        if !slot.arity.accepts(argc) {
-            return None;
-        }
-        slot.code.direct(argc)
+        Some((native, self.heap.native(native).code.direct(argc)?))
     }
 
     /// Queues `children` in order, the last with `dest` and the others for

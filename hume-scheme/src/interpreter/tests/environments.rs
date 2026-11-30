@@ -217,7 +217,7 @@ fn a_form_that_fails_to_expand_leaves_the_environment_as_it_was() {
 
 /// How many locations are live after a collection.
 fn live_locations(interpreter: &mut Interpreter) -> usize {
-    interpreter.heap.collect([]);
+    interpreter.collect();
     interpreter.heap.locations().live()
 }
 
@@ -357,13 +357,13 @@ fn environments_are_objects() {
             ),
         ],
     );
-    interpreter.heap.collect([]);
+    interpreter.collect();
     let before = interpreter.heap.census().environments.live;
     eval(
         &mut interpreter,
         "(do ((i 0 (+ i 1))) ((= i 10)) (environment '(scheme base)) (environment))",
     );
-    interpreter.heap.collect([]);
+    interpreter.collect();
     assert_eq!(interpreter.heap.census().environments.live, before);
 }
 

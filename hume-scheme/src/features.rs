@@ -8,7 +8,6 @@
 //! values contain no `_`, so none needs rewriting.
 
 use crate::builtin::Builtin;
-use crate::code::Arity;
 use crate::error::Error;
 use crate::heap::Heap;
 use crate::lists;
@@ -57,7 +56,7 @@ pub(crate) const FEATURES: &[&str] = &[
 
 /// R7RS §6.14: "Returns a list of the feature identifiers which
 /// cond-expand treats as true."
-fn features(heap: &mut Heap, _: &[Value]) -> Result<Value, Error> {
+fn features(heap: &mut Heap) -> Result<Value, Error> {
     let names: Vec<Value> = FEATURES
         .iter()
         .map(|name| Value::Symbol(heap.intern(name)))
@@ -66,8 +65,7 @@ fn features(heap: &mut Heap, _: &[Value]) -> Result<Value, Error> {
 }
 
 /// The procedures of the feature list, each under its report name.
-pub(crate) const PROCEDURES: &[Builtin] =
-    &[Builtin::variadic("features", Arity::Exactly(0), features)];
+pub(crate) const PROCEDURES: &[Builtin] = &[Builtin::nullary("features", features)];
 
 #[cfg(test)]
 mod tests {

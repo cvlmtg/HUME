@@ -69,7 +69,9 @@ use std::rc::Rc;
 use rustc_hash::FxHashMap;
 
 use crate::case::fold_text;
-use crate::heap::{BytevectorHandle, Heap, HeapRef, PairHandle, StringHandle, VectorHandle};
+use crate::heap::{
+    BytevectorHandle, Heap, HeapRef, PairHandle, StringHandle, VectorHandle, Writable,
+};
 use crate::number_text::{self, Radix};
 use crate::symbol::Symbol;
 use crate::value::Value;
@@ -418,9 +420,9 @@ enum Entry {
 /// A slot of a heap object.
 #[derive(Clone, Copy)]
 enum Location {
-    Car(PairHandle),
-    Cdr(PairHandle),
-    Element(VectorHandle, usize),
+    Car(Writable<PairHandle>),
+    Cdr(Writable<PairHandle>),
+    Element(Writable<VectorHandle>, usize),
 }
 
 /// Allocates the objects of a read. Each one's span is recorded when the
@@ -450,22 +452,22 @@ impl Objects {
     }
 
     fn pair(&mut self, heap: &mut Heap, car: Item, cdr: Item, span: Range<usize>) -> PairHandle {
-        let pair = heap.cons(car.stored_value(), cdr.stored_value());
-        self.record(pair, span);
+        let pair = heap.fresh_pair(car.stored_value(), cdr.stored_value());
+        self.record(pair.handle(), span);
         self.labels.register(car, Location::Car(pair));
         self.labels.register(cdr, Location::Cdr(pair));
-        pair
+        pair.handle()
     }
 
     fn vector(&mut self, heap: &mut Heap, elements: &[Datum], span: Range<usize>) -> VectorHandle {
         let values = elements.iter().map(|element| element.item.stored_value());
-        let vector = heap.vector_of(values.collect());
-        self.record(vector, span);
+        let vector = heap.fresh_vector(values.collect());
+        self.record(vector.handle(), span);
         for (index, element) in elements.iter().enumerate() {
             self.labels
                 .register(element.item, Location::Element(vector, index));
         }
-        vector
+        vector.handle()
     }
 
     fn string(&mut self, heap: &mut Heap, text: String, span: Range<usize>) -> StringHandle {
@@ -976,9 +978,9 @@ impl<'src> Reader<'src> {
     fn define_label(&mut self, heap: &mut Heap, entry: usize, value: Value) {
         for location in self.state.objects.labels.define(entry, value) {
             match location {
-                Location::Car(pair) => heap.init_car(pair, value),
-                Location::Cdr(pair) => heap.init_cdr(pair, value),
-                Location::Element(vector, index) => heap.init_vector_set(vector, index, value),
+                Location::Car(pair) => heap.store_car(pair, value),
+                Location::Cdr(pair) => heap.store_cdr(pair, value),
+                Location::Element(vector, index) => heap.store_element(vector, index, value),
             }
             #[cfg(test)]
             {

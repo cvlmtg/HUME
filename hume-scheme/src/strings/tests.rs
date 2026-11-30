@@ -2,8 +2,8 @@ use std::iter;
 
 use crate::interpreter::Interpreter;
 use crate::testing::{
-    as_fixnum, assert_allocation_independent_of_count, assert_bound, assert_values, call_outcome,
-    eval, eval_error, irritant_texts, string_text, wide_string_source,
+    as_fixnum, assert_allocation_independent_of_count, assert_values, call_outcome, eval,
+    eval_error, irritant_texts, string_text, wide_string_source,
 };
 use crate::value::Value;
 
@@ -19,46 +19,6 @@ const COMPARISONS: &[&str] = &[
     "string-ci<=?",
     "string-ci>=?",
 ];
-
-/// Each procedure with the fewest and the most arguments it accepts.
-const ARITIES: &[(&str, usize, Option<usize>)] = &[
-    ("string?", 1, Some(1)),
-    ("make-string", 1, Some(2)),
-    ("string", 0, None),
-    ("string-length", 1, Some(1)),
-    ("string-ref", 2, Some(2)),
-    ("string-upcase", 1, Some(1)),
-    ("string-downcase", 1, Some(1)),
-    ("string-foldcase", 1, Some(1)),
-    ("string-copy", 1, Some(3)),
-    ("substring", 3, Some(3)),
-    ("string-append", 0, None),
-    ("string->list", 1, Some(3)),
-    ("list->string", 1, Some(1)),
-    ("string-set!", 3, Some(3)),
-    ("string-fill!", 2, Some(4)),
-    ("string-copy!", 3, Some(5)),
-];
-
-#[test]
-fn string_procedures_are_bound() {
-    let comparisons = COMPARISONS.iter().map(|&name| (name, 2, None));
-    let procedures: Vec<_> = ARITIES.iter().copied().chain(comparisons).collect();
-    let names: Vec<&str> = procedures.iter().map(|&(name, ..)| name).collect();
-    assert_eq!(names.len(), 26);
-    assert_bound(&names);
-    for mut interpreter in [Interpreter::new(), Interpreter::default()] {
-        for &(name, min, max) in &procedures {
-            let too_few = min.checked_sub(1);
-            let too_many = max.map(|max| max + 1);
-            for count in too_few.into_iter().chain(too_many) {
-                let source = format!("({name}{})", " \"a\"".repeat(count));
-                let error = eval_error(&mut interpreter, &source);
-                assert_eq!(error.message(), "wrong number of arguments", "{source}");
-            }
-        }
-    }
-}
 
 #[test]
 fn strings_follow_section_6_7() {

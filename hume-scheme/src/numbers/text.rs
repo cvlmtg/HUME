@@ -11,9 +11,13 @@ use crate::value::Value;
 /// `number->string`. An exact integer is its digits in the radix, which in
 /// radix 10 is the text `write` prints, and a flonum is the text
 /// [`write_flonum`] gives it in the radix.
-pub(super) fn number_to_string(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
-    let z = number(arguments[0])?;
-    let radix = radix(arguments.get(1).copied())?;
+pub(super) fn number_to_string(
+    heap: &mut Heap,
+    z: Value,
+    radix_argument: Option<Value>,
+) -> Result<Value, Error> {
+    let z = number(z)?;
+    let radix = radix(radix_argument)?;
     let text = match z {
         Number::Exact(n) => String::from(Digits::of(n, radix).as_str()),
         Number::Inexact(x) => {
@@ -27,9 +31,13 @@ pub(super) fn number_to_string(heap: &mut Heap, arguments: &[Value]) -> Result<V
 
 /// `string->number`: the number the reader reads the text as, or `#f` when
 /// the text is no number syntax or names no supported number.
-pub(super) fn string_to_number(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
-    let string = strings::string(arguments[0])?;
-    let radix = radix(arguments.get(1).copied())?;
+pub(super) fn string_to_number(
+    heap: &mut Heap,
+    string: Value,
+    radix_argument: Option<Value>,
+) -> Result<Value, Error> {
+    let string = strings::string(string)?;
+    let radix = radix(radix_argument)?;
     Ok(
         match number_text::read(&heap.string(string).to_str(), radix) {
             Some(Ok(number)) => number,

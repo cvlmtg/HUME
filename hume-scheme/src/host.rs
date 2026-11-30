@@ -11,7 +11,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use crate::builtin::Builtin;
-use crate::code::Arity;
+use crate::code::Closed;
 use crate::error::Error;
 use crate::heap::{Heap, NativeHandle, StringHandle};
 use crate::lists;
@@ -86,34 +86,35 @@ impl fmt::Display for Capability {
 /// The jiffy clock counts nanoseconds.
 const JIFFIES_PER_SECOND: i64 = 1_000_000_000;
 
-fn jiffies_per_second(_: &mut Heap, _: &[Value]) -> Result<Value, Error> {
+fn jiffies_per_second(_: &mut Heap) -> Result<Value, Error> {
     Ok(Value::Fixnum(JIFFIES_PER_SECOND))
 }
 
 /// The host procedure that needs no host.
-pub(crate) const PROCEDURES: &[Builtin] = &[Builtin::variadic(
-    "jiffies-per-second",
-    Arity::Exactly(0),
-    jiffies_per_second,
-)];
+pub(crate) const PROCEDURES: &[Builtin] =
+    &[Builtin::nullary("jiffies-per-second", jiffies_per_second)];
 
-/// What a host native computes from the host and its arguments.
-type HostCall = fn(&dyn Host, &mut Heap, &[Value]) -> Result<Value, Error>;
+/// What a host native computes from the host and its arguments, by the
+/// arguments it takes.
+#[derive(Clone, Copy)]
+enum HostCall {
+    Nullary(fn(&dyn Host, &mut Heap) -> Result<Value, Error>),
+    Unary(fn(&dyn Host, &mut Heap, Value) -> Result<Value, Error>),
+}
 
 /// A procedure that asks the host. Called without one, it raises `no host`
 /// of `capability`.
 struct HostNative {
     name: &'static str,
-    arity: Arity,
     capability: Capability,
     call: HostCall,
 }
 
-fn current_second(host: &dyn Host, _: &mut Heap, _: &[Value]) -> Result<Value, Error> {
+fn current_second(host: &dyn Host, _: &mut Heap) -> Result<Value, Error> {
     Ok(Value::Flonum(host.current_second()))
 }
 
-fn current_jiffy(host: &dyn Host, _: &mut Heap, _: &[Value]) -> Result<Value, Error> {
+fn current_jiffy(host: &dyn Host, _: &mut Heap) -> Result<Value, Error> {
     i64::try_from(host.current_jiffy().as_nanos())
         .map(Value::Fixnum)
         .map_err(|_| Error::exact_overflow(&[]))
@@ -127,7 +128,7 @@ fn frozen_string(heap: &mut Heap, text: String) -> Value {
 }
 
 /// `command-line`: a new list, whose strings are immutable.
-fn command_line(host: &dyn Host, heap: &mut Heap, _: &[Value]) -> Result<Value, Error> {
+fn command_line(host: &dyn Host, heap: &mut Heap) -> Result<Value, Error> {
     let arguments: Vec<Value> = host
         .command_line()
         .into_iter()
@@ -136,22 +137,14 @@ fn command_line(host: &dyn Host, heap: &mut Heap, _: &[Value]) -> Result<Value, 
     Ok(lists::from_slice(heap, &arguments))
 }
 
-fn get_environment_variable(
-    host: &dyn Host,
-    heap: &mut Heap,
-    arguments: &[Value],
-) -> Result<Value, Error> {
-    let name = StringHandle::narrow(arguments[0])?;
+fn get_environment_variable(host: &dyn Host, heap: &mut Heap, name: Value) -> Result<Value, Error> {
+    let name = StringHandle::narrow(name)?;
     let value = host.environment_variable(&heap.string(name).to_str());
     Ok(value.map_or(Value::Bool(false), |value| frozen_string(heap, value)))
 }
 
 /// `get-environment-variables`: a new alist, immutable throughout.
-fn get_environment_variables(
-    host: &dyn Host,
-    heap: &mut Heap,
-    _: &[Value],
-) -> Result<Value, Error> {
+fn get_environment_variables(host: &dyn Host, heap: &mut Heap) -> Result<Value, Error> {
     let entries: Vec<Value> = host
         .environment_variables()
         .into_iter()
@@ -169,35 +162,35 @@ fn get_environment_variables(
 const NATIVES: &[HostNative] = &[
     HostNative {
         name: "current-second",
-        arity: Arity::Exactly(0),
         capability: Capability::Clock,
-        call: current_second,
+        call: HostCall::Nullary(current_second),
     },
     HostNative {
         name: "current-jiffy",
-        arity: Arity::Exactly(0),
         capability: Capability::Clock,
-        call: current_jiffy,
+        call: HostCall::Nullary(current_jiffy),
     },
     HostNative {
         name: "command-line",
-        arity: Arity::Exactly(0),
         capability: Capability::CommandLine,
-        call: command_line,
+        call: HostCall::Nullary(command_line),
     },
     HostNative {
         name: "get-environment-variable",
-        arity: Arity::Exactly(1),
         capability: Capability::EnvironmentVariables,
-        call: get_environment_variable,
+        call: HostCall::Unary(get_environment_variable),
     },
     HostNative {
         name: "get-environment-variables",
-        arity: Arity::Exactly(0),
         capability: Capability::EnvironmentVariables,
-        call: get_environment_variables,
+        call: HostCall::Nullary(get_environment_variables),
     },
 ];
+
+/// The host, or `no host` of `capability` when there is none.
+fn present(host: &Option<Rc<dyn Host>>, capability: Capability) -> Result<&dyn Host, Error> {
+    host.as_deref().ok_or_else(|| Error::no_host(capability))
+}
 
 /// Allocates a native for each of [`NATIVES`] over `host`, and returns each
 /// with its name.
@@ -207,12 +200,16 @@ pub(crate) fn natives(heap: &mut Heap, host: Option<Rc<dyn Host>>) -> Vec<(Symbo
         .map(|row| {
             let name = heap.intern(row.name);
             let host = host.clone();
-            let native = heap.alloc_native(name, row.arity, move |heap, arguments| {
-                let host = host
-                    .as_deref()
-                    .ok_or_else(|| Error::no_host(row.capability))?;
-                (row.call)(host, heap, arguments)
-            });
+            let capability = row.capability;
+            let closed = match row.call {
+                HostCall::Nullary(call) => Closed::Nullary(Box::new(move |heap| {
+                    call(present(&host, capability)?, heap)
+                })),
+                HostCall::Unary(call) => Closed::Unary(Box::new(move |heap, a| {
+                    call(present(&host, capability)?, heap, a)
+                })),
+            };
+            let native = heap.alloc_closed(name, closed);
             (name, native)
         })
         .collect()

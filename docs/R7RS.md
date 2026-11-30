@@ -48,8 +48,9 @@ site.
 **Collection.** The heap is collected when allocation since the last collection
 exceeds a share of the live heap, or a share of the slots the last collection
 swept when that is larger. The roots are the VM's value stack and frames,
-and the values an embedder or the interpreter roots, the interpreter's
-environments among them. A global variable's location lives while a reachable
+what the interpreter's top level holds (its standard and interaction
+environments and the environment of each loaded library), and the values an
+embedder or the interpreter roots. A global variable's location lives while a reachable
 environment or the compiled code of a reachable procedure names it, and its slot
 is reused once neither does. Objects never move, and the free slots at the end of
 an arena are given back once collections have not needed them for a while.
@@ -99,9 +100,10 @@ location therefore evaluates no operator. The two-operand calls of `+`, `-`, `*`
 `=`, `<`, `>`, `<=`, `>=`, `cons` and `eq?` and the one-operand calls of `car`,
 `cdr`, `null?`, `pair?` and `not` compile to an opcode that runs the op on its
 operands, with a fixnum fast path for arithmetic. A call of any other builtin that
-runs as a native function, with an operand count its arity accepts, compiles to a
-direct call of that function on its operands' registers, which takes no frame and
-needs no check of the operator or of its arity at run time. A builtin the VM
+runs as a native function compiles to a direct call of that function on its
+operands' registers, which takes no frame and needs no check of the operator at
+run time. The function matches its operand count, and a count it takes none of
+raises the wrong-number error at the call. A builtin the VM
 carries out, such as `apply`, `values` or a port procedure whose port the call
 leaves out, is an ordinary call. So is a call through any other location, a
 variable of the REPL or of a library that holds a builtin, and a call through a

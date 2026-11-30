@@ -4,7 +4,7 @@ pub(crate) mod unicode;
 
 use crate::builtin::Builtin;
 use crate::case::{downcase, simple_fold, upcase};
-use crate::code::{Arity, Relation};
+use crate::code::Relation;
 use crate::error::Error;
 use crate::value::Value;
 
@@ -50,34 +50,34 @@ fn integer_to_char(argument: Value) -> Result<Value, Error> {
 /// The character procedures, each under its report name.
 pub(crate) const PROCEDURES: &[Builtin] = &[
     Builtin::unary("char?", |_, a| Ok(Value::Bool(matches!(a, Value::Char(_))))),
-    Builtin::variadic("char=?", Arity::AtLeast(2), |_, arguments| {
+    Builtin::chained("char=?", |_, arguments| {
         compare(arguments, Relation::Equal, |c| c)
     }),
-    Builtin::variadic("char<?", Arity::AtLeast(2), |_, arguments| {
+    Builtin::chained("char<?", |_, arguments| {
         compare(arguments, Relation::Less, |c| c)
     }),
-    Builtin::variadic("char>?", Arity::AtLeast(2), |_, arguments| {
+    Builtin::chained("char>?", |_, arguments| {
         compare(arguments, Relation::Greater, |c| c)
     }),
-    Builtin::variadic("char<=?", Arity::AtLeast(2), |_, arguments| {
+    Builtin::chained("char<=?", |_, arguments| {
         compare(arguments, Relation::LessOrEqual, |c| c)
     }),
-    Builtin::variadic("char>=?", Arity::AtLeast(2), |_, arguments| {
+    Builtin::chained("char>=?", |_, arguments| {
         compare(arguments, Relation::GreaterOrEqual, |c| c)
     }),
-    Builtin::variadic("char-ci=?", Arity::AtLeast(2), |_, arguments| {
+    Builtin::chained("char-ci=?", |_, arguments| {
         compare(arguments, Relation::Equal, simple_fold)
     }),
-    Builtin::variadic("char-ci<?", Arity::AtLeast(2), |_, arguments| {
+    Builtin::chained("char-ci<?", |_, arguments| {
         compare(arguments, Relation::Less, simple_fold)
     }),
-    Builtin::variadic("char-ci>?", Arity::AtLeast(2), |_, arguments| {
+    Builtin::chained("char-ci>?", |_, arguments| {
         compare(arguments, Relation::Greater, simple_fold)
     }),
-    Builtin::variadic("char-ci<=?", Arity::AtLeast(2), |_, arguments| {
+    Builtin::chained("char-ci<=?", |_, arguments| {
         compare(arguments, Relation::LessOrEqual, simple_fold)
     }),
-    Builtin::variadic("char-ci>=?", Arity::AtLeast(2), |_, arguments| {
+    Builtin::chained("char-ci>=?", |_, arguments| {
         compare(arguments, Relation::GreaterOrEqual, simple_fold)
     }),
     Builtin::unary("char-alphabetic?", |_, a| classify(a, char::is_alphabetic)),

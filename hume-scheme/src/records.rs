@@ -9,7 +9,7 @@
 //! which makes a new type and its procedures each time it runs, so the
 //! form is generative wherever it is evaluated.
 
-use crate::code::Arity;
+use crate::code::Closed;
 use crate::error::Error;
 use crate::heap::{
     Carried, Heap, NativeCode, NativeHandle, RecordHandle, RecordOp, RecordProcedure, RecordSlot,
@@ -33,8 +33,8 @@ fn instance(
     (slot.record_type == record_type).then_some((record, slot))
 }
 
-/// Runs the record procedure `procedure` on `arguments`, which its arity
-/// accepts. R7RS §5.5: the constructor "returns a new record", whose fields
+/// Runs the record procedure `procedure` on `arguments`, or raises the
+/// wrong-number error when its op takes no call of that many. R7RS §5.5: the constructor "returns a new record", whose fields
 /// not named in the constructor have unspecified initial values; the
 /// predicate "returns #t when given a value returned by the procedure bound
 /// to ⟨constructor name⟩ and #f for everything else"; an accessor "returns
@@ -55,29 +55,36 @@ pub(crate) fn call(
         unreachable!("the VM runs only a record procedure's code here");
     };
     let record_type = *record_type;
-    match op {
-        RecordOp::Construct {
-            fields,
-            arguments: slots,
-        } => {
+    match (op, arguments) {
+        (
+            RecordOp::Construct {
+                fields,
+                arguments: slots,
+            },
+            _,
+        ) if slots.len() == arguments.len() => {
             let mut fields = vec![Value::Unspecified; *fields];
             for (&slot, &argument) in slots.iter().zip(arguments) {
                 fields[slot] = argument;
             }
             Ok(Value::Record(heap.alloc_record(record_type, fields)))
         }
-        RecordOp::Predicate => Ok(Value::Bool(
-            instance(heap, arguments[0], record_type).is_some(),
-        )),
-        &RecordOp::Access(index) => {
-            let (_, slot) = record_of(heap, arguments[0], record_type)?;
+        (RecordOp::Predicate, &[value]) => {
+            Ok(Value::Bool(instance(heap, value, record_type).is_some()))
+        }
+        (&RecordOp::Access(index), &[record]) => {
+            let (_, slot) = record_of(heap, record, record_type)?;
             Ok(slot.fields[index])
         }
-        &RecordOp::Modify(index) => {
-            let (record, _) = record_of(heap, arguments[0], record_type)?;
-            heap.record_set(record, index, arguments[1]);
+        (&RecordOp::Modify(index), &[record, value]) => {
+            let (record, _) = record_of(heap, record, record_type)?;
+            heap.record_set(record, index, value);
             Ok(Value::Unspecified)
         }
+        _ => Err(Error::wrong_number_of_arguments(
+            Value::Native(procedure),
+            arguments.len(),
+        )),
     }
 }
 
@@ -98,29 +105,25 @@ fn record_of(
 /// procedures, in order. R7RS §5.5: "each use creates a new record type
 /// that is distinct from all existing types".
 pub(crate) fn definer(heap: &mut Heap, name: Symbol, procedures: Vec<(Symbol, RecordOp)>) -> Value {
-    Value::Native(heap.alloc_native(
-        Symbol::DEFINE_RECORD_TYPE,
-        Arity::Exactly(0),
-        move |heap, _| {
-            let record_type = heap.alloc_record_type(name);
-            let mut list = lists::Builder::default();
-            list.push(heap, Value::RecordType(record_type));
-            for (name, op) in &procedures {
-                let procedure = RecordProcedure {
-                    record_type,
-                    op: op.clone(),
-                };
-                let arity = procedure.op.arity();
-                let code = NativeCode::Carried(Carried::Record {
-                    name: *name,
-                    procedure,
-                });
-                let procedure = Value::Native(heap.alloc_native_slot(arity, code));
-                list.push(heap, procedure);
-            }
-            Ok(list.finish(heap, Value::EmptyList))
-        },
-    ))
+    let define = Closed::Nullary(Box::new(move |heap| {
+        let record_type = heap.alloc_record_type(name);
+        let mut list = lists::Builder::default();
+        list.push(heap, Value::RecordType(record_type));
+        for (name, op) in &procedures {
+            let procedure = RecordProcedure {
+                record_type,
+                op: op.clone(),
+            };
+            let code = NativeCode::Carried(Carried::Record {
+                name: *name,
+                procedure,
+            });
+            let procedure = Value::Native(heap.alloc_native_slot(code));
+            list.push(heap, procedure);
+        }
+        Ok(list.finish(heap, Value::EmptyList))
+    }));
+    Value::Native(heap.alloc_closed(Symbol::DEFINE_RECORD_TYPE, define))
 }
 
 #[cfg(test)]

@@ -35,9 +35,9 @@ pub(crate) struct Macro {
     /// resolved: the scopes open where the spec was, then the environment of
     /// the form the spec is in. The macro lives in that environment, among
     /// its hidden bindings, in the scopes of a compile in it, in the exports
-    /// of its library, which roots it, or in an environment that imports
-    /// the macro from it, directly or through others, and so keeps it
-    /// alive. The handle needs no root of its own.
+    /// of its library, whose environment the top level holds, or in an
+    /// environment that imports the macro from it, directly or through
+    /// others, and so keeps it alive. The handle needs no root of its own.
     sight: Sight,
     /// The spec as data, which holds every constant of the rules, so they
     /// live as long as the macro.

@@ -45,31 +45,33 @@
 //! through the heap that interned it, so a heap and its symbols travel
 //! together.
 //!
-//! A unit's constants are marked while a closure of its code is reachable,
-//! so the quoted data of code that can still run survives. A global
+//! A unit's constants, and the procedures its direct calls call, are marked
+//! while a closure of its code is reachable, so the quoted data of code
+//! that can still run survives. A global
 //! variable's location is marked, and its value with it, while a reachable
 //! environment or such a unit names it; the collector frees every other
 //! location, and [`Locations::mint`] takes its slot again. An environment
 //! marks the environments it imports from, which mark the locations of
 //! its imported bindings.
 //!
-//! [`Heap::init_car`], [`Heap::init_cdr`], [`Heap::init_vector_set`],
+//! [`Heap::store_car`], [`Heap::store_cdr`], [`Heap::store_element`],
 //! [`Heap::vector_fill`], [`Heap::vector_copy`], [`Heap::bytevector_set`],
 //! [`Heap::bytevector_write`], [`Heap::bytevector_copy`],
 //! [`Heap::record_set`], [`Heap::set_box`], [`Heap::string_set`],
 //! [`Heap::string_fill`],
-//! [`Heap::string_copy`], [`Heap::init_string_push`],
+//! [`Heap::string_copy`], [`Heap::string_push`],
 //! [`Heap::set_promise_state`], [`Heap::promise_update`],
 //! [`Heap::environment_mut`], [`Heap::port_mut`] and [`Heap::flush_ports`]
 //! are the only writes to a live object's contents, so a write barrier has
 //! one site per kind of write.
 //! [`Heap::string_shrink`] changes only a string's spare capacity.
 //!
-//! A write to a pair, vector, string or bytevector on behalf of a program
-//! takes a [`Writable`] handle, which only [`Heap::writable`] makes, once it
-//! finds clear the immutable flag [`Heap::freeze`] sets on a literal
-//! constant. An `init_` write takes a bare handle, for an object the runtime
-//! is building and no program holds yet.
+//! Every write to the contents of a pair, vector or string, and a program's
+//! write to a bytevector, takes a [`Writable`] handle. Two places make one:
+//! [`Heap::writable`], once it finds clear the immutable flag
+//! [`Heap::freeze`] sets on a literal constant, and [`Heap::fresh_pair`],
+//! [`Heap::fresh_vector`] and [`Heap::fresh_text`], for the object they
+//! allocate, which is no literal constant.
 //!
 //! A handle's number never leaves this module: public handles compare for
 //! identity and cannot be hashed, ordered or printed. Inside the crate,
@@ -92,8 +94,8 @@ use std::{fmt, iter, mem};
 
 use rustc_hash::FxHashSet;
 
-use crate::builtin::VariadicFn;
-use crate::code::{Arity, CodeRef, Direct, InlineOp, Protocol, Unit};
+use crate::builtin::{BinaryFn, Ranged2Fn, UnaryFn};
+use crate::code::{Arity, Closed, CodeRef, Direct, InlineOp, Protocol, Signature, Unit};
 use crate::compiler::Environment;
 use crate::error::{Error, ErrorKind};
 use crate::globals::{GlobalSlot, Locations};
@@ -232,11 +234,18 @@ impl Freezable for BytevectorHandle {
     }
 }
 
-/// A handle whose object [`Heap::writable`] found to be no literal
-/// constant, and the only one a write on behalf of a program takes, so no
-/// such write skips that check.
+/// A handle whose object is no literal constant: [`Heap::writable`]
+/// checked it, or a fresh allocation made it. It is the only handle a write
+/// to an object's contents takes, so no such write skips that check.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Writable<H>(H);
+
+impl<H: Copy> Writable<H> {
+    /// The handle, to read through or to give a program.
+    pub(crate) fn handle(self) -> H {
+        self.0
+    }
+}
 
 /// Storage the heap was asked to reserve and cannot have.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -336,10 +345,9 @@ pub trait NativeFn: Fn(&mut Heap, &[Value]) -> Result<Value, Error> + 'static {}
 
 impl<F> NativeFn for F where F: Fn(&mut Heap, &[Value]) -> Result<Value, Error> + 'static {}
 
-/// A native procedure: the argument counts it accepts, and what a call of
-/// it runs.
+/// A native procedure: what a call of it runs, which raises the
+/// wrong-number error on a call of a count it takes none of.
 pub(crate) struct NativeSlot {
-    pub(crate) arity: Arity,
     pub(crate) code: NativeCode,
 }
 
@@ -357,8 +365,9 @@ impl NativeSlot {
 /// What a call of a native procedure runs, with the procedure's name where
 /// it has one.
 pub(crate) enum NativeCode {
-    /// A function every call runs without the VM. A call of a
-    /// [`Direct::Op`] with the op's operand count compiles to the op.
+    /// A function every call runs without the VM. A call of the builtin of
+    /// an op, [`Signature::Op`], with the op's operand count compiles to
+    /// the op.
     Function { name: Symbol, function: Direct },
     /// A native whose calls the VM carries out, all of them or those of
     /// some argument counts.
@@ -426,9 +435,11 @@ impl Carried {
             Self::Protocol {
                 protocol: Protocol::Loop(kind),
                 ..
-            } => kind.native(argc).map(Direct::Variadic),
-            Self::Defaulting(defaulting) if argc != defaulting.at => {
-                Some(Direct::Variadic(defaulting.function))
+            } => kind
+                .native(argc)
+                .map(|f| Direct::Builtin(Signature::Binary(f))),
+            Self::Defaulting(defaulting) if argc != defaulting.function.at() => {
+                Some(defaulting.function.direct())
             }
             Self::Protocol { .. }
             | Self::Record { .. }
@@ -440,16 +451,13 @@ impl Carried {
     }
 }
 
-/// A builtin that takes a port as its argument `at`. A call that passes
-/// `at` arguments is completed, where the VM resolves it, with the value of
-/// the parameter object `parameter` as argument `at`. Only
-/// [`Heap::alloc_defaulting`] makes one, together with the arity of its
-/// native, which accepts `at` arguments and the port after them.
+/// A builtin that takes a port, which a call may leave out. A call that
+/// passes the arguments before the port alone is completed, where the VM
+/// resolves it, with the value of the parameter object `parameter`.
 pub(crate) struct Defaulting {
     name: Symbol,
     parameter: NativeHandle,
-    function: VariadicFn,
-    at: usize,
+    function: PortFn,
 }
 
 impl Defaulting {
@@ -459,8 +467,40 @@ impl Defaulting {
         self.parameter
     }
 
-    pub(crate) fn function(&self) -> VariadicFn {
+    pub(crate) fn function(&self) -> PortFn {
         self.function
+    }
+}
+
+/// The function of a builtin that takes a port, by where the port is
+/// among its arguments.
+#[derive(Clone, Copy)]
+pub(crate) enum PortFn {
+    /// The port alone.
+    Port(UnaryFn),
+    /// What it writes, or the count it reads, then the port.
+    OperandPort(BinaryFn),
+    /// What it writes or reads into, then the port, then the optional
+    /// `start` and `end` of a range of the first.
+    OperandPortRanged(Ranged2Fn),
+}
+
+impl PortFn {
+    /// The index of the port among the arguments.
+    pub(crate) fn at(self) -> usize {
+        match self {
+            Self::Port(_) => 0,
+            Self::OperandPort(_) | Self::OperandPortRanged(_) => 1,
+        }
+    }
+
+    /// What a call that passes the port runs.
+    pub(crate) fn direct(self) -> Direct {
+        Direct::Builtin(match self {
+            Self::Port(f) => Signature::Unary(f),
+            Self::OperandPort(f) => Signature::Binary(f),
+            Self::OperandPortRanged(f) => Signature::Ranged2(f),
+        })
     }
 }
 
@@ -486,17 +526,6 @@ pub(crate) enum RecordOp {
     Access(usize),
     /// Stores its second argument in the field of this index.
     Modify(usize),
-}
-
-impl RecordOp {
-    /// The argument counts a procedure running the op accepts.
-    pub(crate) fn arity(&self) -> Arity {
-        match self {
-            Self::Construct { arguments, .. } => Arity::Exactly(arguments.len()),
-            Self::Predicate | Self::Access(_) => Arity::Exactly(1),
-            Self::Modify(_) => Arity::Exactly(2),
-        }
-    }
 }
 
 /// A record: its type and the values of its fields.
@@ -1280,10 +1309,15 @@ impl Heap {
 
     /// As [`Heap::alloc_pair`], for values the interpreter holds.
     pub(crate) fn cons(&mut self, car: Value, cdr: Value) -> PairHandle {
-        PairHandle(
+        self.fresh_pair(car, cdr).handle()
+    }
+
+    /// As [`Heap::cons`], writable, for a pair the runtime goes on to fill.
+    pub(crate) fn fresh_pair(&mut self, car: Value, cdr: Value) -> Writable<PairHandle> {
+        Writable(PairHandle(
             self.pairs
                 .alloc(&mut self.live_bytes, PairSlot { car, cdr }),
-        )
+        ))
     }
 
     pub fn car(&self, pair: PairHandle) -> Value {
@@ -1306,12 +1340,14 @@ impl Heap {
 
     /// As [`Heap::set_car`], for a value the interpreter holds.
     pub(crate) fn store_car(&mut self, Writable(pair): Writable<PairHandle>, value: Value) {
-        self.init_car(pair, value);
+        self.pairs
+            .change(pair.0, &mut self.live_bytes, |pair| pair.car = value);
     }
 
     /// As [`Heap::set_cdr`], for a value the interpreter holds.
     pub(crate) fn store_cdr(&mut self, Writable(pair): Writable<PairHandle>, value: Value) {
-        self.init_cdr(pair, value);
+        self.pairs
+            .change(pair.0, &mut self.live_bytes, |pair| pair.cdr = value);
     }
 
     /// Panics if `value` is a symbol another heap interned or an object of
@@ -1335,19 +1371,6 @@ impl Heap {
                 }
             }
         }
-    }
-
-    /// Replaces the car of `pair`, a pair the runtime is building and no
-    /// program holds yet, without the check of [`Heap::writable`].
-    pub(crate) fn init_car(&mut self, pair: PairHandle, value: Value) {
-        self.pairs
-            .change(pair.0, &mut self.live_bytes, |pair| pair.car = value);
-    }
-
-    /// As [`Heap::init_car`], for the cdr.
-    pub(crate) fn init_cdr(&mut self, pair: PairHandle, value: Value) {
-        self.pairs
-            .change(pair.0, &mut self.live_bytes, |pair| pair.cdr = value);
     }
 
     /// Whether `object` is a literal constant, which [`Heap::freeze`]
@@ -1434,10 +1457,16 @@ impl Heap {
 
     /// As [`Heap::alloc_vector`], for values the interpreter holds.
     pub(crate) fn vector_of(&mut self, elements: Vec<Value>) -> VectorHandle {
-        VectorHandle(
+        self.fresh_vector(elements).handle()
+    }
+
+    /// As [`Heap::vector_of`], writable, for a vector the runtime goes on
+    /// to fill.
+    pub(crate) fn fresh_vector(&mut self, elements: Vec<Value>) -> Writable<VectorHandle> {
+        Writable(VectorHandle(
             self.vectors
                 .alloc(&mut self.live_bytes, elements.into_boxed_slice()),
-        )
+        ))
     }
 
     /// The vector's elements, in order.
@@ -1458,12 +1487,6 @@ impl Heap {
         index: usize,
         value: Value,
     ) {
-        self.init_vector_set(vector, index, value);
-    }
-
-    /// As [`Heap::vector_set`], on a vector the runtime is building and no
-    /// program holds yet, without the check of [`Heap::writable`].
-    pub(crate) fn init_vector_set(&mut self, vector: VectorHandle, index: usize, value: Value) {
         self.vectors
             .change(vector.0, &mut self.live_bytes, |elements| {
                 elements[index] = value;
@@ -1506,7 +1529,13 @@ impl Heap {
 
     /// Allocates a string of `text`.
     pub(crate) fn alloc_text(&mut self, text: Text) -> StringHandle {
-        StringHandle(self.strings.alloc(&mut self.live_bytes, text))
+        self.fresh_text(text).handle()
+    }
+
+    /// As [`Heap::alloc_text`], writable, for a string the runtime goes on
+    /// to fill.
+    pub(crate) fn fresh_text(&mut self, text: Text) -> Writable<StringHandle> {
+        Writable(StringHandle(self.strings.alloc(&mut self.live_bytes, text)))
     }
 
     pub fn string(&self, string: StringHandle) -> StringText<'_> {
@@ -1577,9 +1606,8 @@ impl Heap {
         );
     }
 
-    /// Appends `c` to the string, a string the runtime is building and no
-    /// program holds yet, widening it first when `c` is wider.
-    pub(crate) fn init_string_push(&mut self, string: StringHandle, c: char) {
+    /// Appends `c` to the string, widening it first when `c` is wider.
+    pub(crate) fn string_push(&mut self, Writable(string): Writable<StringHandle>, c: char) {
         self.strings.change(string.0, &mut self.live_bytes, |text| {
             text.push(
                 c,
@@ -1596,7 +1624,7 @@ impl Heap {
     }
 
     /// Drops the string's spare capacity.
-    pub(crate) fn string_shrink(&mut self, string: StringHandle) {
+    pub(crate) fn string_shrink(&mut self, Writable(string): Writable<StringHandle>) {
         self.strings
             .change(string.0, &mut self.live_bytes, Text::shrink);
     }
@@ -1656,50 +1684,50 @@ impl Heap {
             });
     }
 
-    /// Allocates a native procedure that accepts `arity` argument counts and
-    /// runs `code`.
-    pub(crate) fn alloc_native_slot(&mut self, arity: Arity, code: NativeCode) -> NativeHandle {
+    /// Allocates a native procedure that runs `code`.
+    pub(crate) fn alloc_native_slot(&mut self, code: NativeCode) -> NativeHandle {
         NativeHandle(
             self.natives
-                .alloc(&mut self.live_bytes, NativeSlot { arity, code }),
+                .alloc(&mut self.live_bytes, NativeSlot { code }),
         )
     }
 
-    /// Allocates a native procedure called `name` that accepts `arity`
-    /// argument counts and runs `function`.
+    /// Allocates a builtin called `name` that runs `closed`.
+    pub(crate) fn alloc_closed(&mut self, name: Symbol, closed: Closed) -> NativeHandle {
+        let function = Direct::Closed(Rc::new(closed));
+        self.alloc_native_slot(NativeCode::Function { name, function })
+    }
+
+    /// Allocates an embedder's native procedure called `name` that accepts
+    /// `arity` argument counts and runs `function`.
     pub(crate) fn alloc_native(
         &mut self,
         name: Symbol,
         arity: Arity,
         function: impl NativeFn,
     ) -> NativeHandle {
-        let function = Direct::Registered(Rc::new(function));
-        self.alloc_native_slot(arity, NativeCode::Function { name, function })
+        let function = Direct::Closed(Rc::new(Closed::Registered {
+            arity,
+            function: Box::new(function),
+        }));
+        self.alloc_native_slot(NativeCode::Function { name, function })
     }
 
-    /// Allocates a builtin called `name` that runs `function` and takes a
-    /// port as its argument `at`, after which a call may pass `optional`
-    /// more arguments. A call that leaves the port out passes the value of
-    /// the parameter object `parameter` in its place.
+    /// Allocates a builtin called `name` that runs `function`, which takes
+    /// a port. A call that leaves the port out passes the value of the
+    /// parameter object `parameter` in its place.
     pub(crate) fn alloc_defaulting(
         &mut self,
         name: Symbol,
         parameter: NativeHandle,
-        function: VariadicFn,
-        at: usize,
-        optional: usize,
+        function: PortFn,
     ) -> NativeHandle {
-        let arity = Arity::Between {
-            min: at,
-            max: at + 1 + optional,
-        };
         let defaulting = Defaulting {
             name,
             parameter,
             function,
-            at,
         };
-        self.alloc_native_slot(arity, NativeCode::Carried(Carried::Defaulting(defaulting)))
+        self.alloc_native_slot(NativeCode::Carried(Carried::Defaulting(defaulting)))
     }
 
     /// Allocates a parameter object whose value is `value`, and which
@@ -1710,10 +1738,7 @@ impl Heap {
         value: Value,
         converter: Option<Value>,
     ) -> NativeHandle {
-        self.alloc_native_slot(
-            Arity::Exactly(0),
-            NativeCode::Carried(Carried::Parameter { value, converter }),
-        )
+        self.alloc_native_slot(NativeCode::Carried(Carried::Parameter { value, converter }))
     }
 
     #[inline]
@@ -1730,20 +1755,10 @@ impl Heap {
         match value {
             Value::Native(native) => match &self.native(native).code {
                 NativeCode::Function {
-                    function: Direct::Op(op),
+                    function: Direct::Builtin(Signature::Op(op)),
                     ..
                 } => Some(*op),
-                NativeCode::Function {
-                    function:
-                        Direct::Unary(_)
-                        | Direct::Binary(_)
-                        | Direct::Ternary(_)
-                        | Direct::Variadic(_)
-                        | Direct::Cxr(_)
-                        | Direct::Registered(_),
-                    ..
-                }
-                | NativeCode::Carried(_) => None,
+                NativeCode::Function { .. } | NativeCode::Carried(_) => None,
             },
             _ => None,
         }
@@ -2138,7 +2153,21 @@ impl Heap {
                             ) => {
                                 pending.push((*parameter).into());
                             }
-                            NativeCode::Function { .. }
+                            NativeCode::Function {
+                                function: Direct::Closed(closed),
+                                ..
+                            } => match **closed {
+                                Closed::Environment(function) => {
+                                    pending.push(function.environment().into());
+                                }
+                                Closed::Registered { .. }
+                                | Closed::Nullary(_)
+                                | Closed::Unary(_) => {}
+                            },
+                            NativeCode::Function {
+                                function: Direct::Builtin(_),
+                                ..
+                            }
                             | NativeCode::Carried(Carried::Protocol { .. } | Carried::Escape(_)) => {
                             }
                         }
@@ -2155,7 +2184,14 @@ impl Heap {
                         );
                         let unit = &closure.code.unit;
                         if seen.insert(Rc::as_ptr(unit)) {
-                            pending.extend(unit.constants.iter().copied().filter_map(HeapRef::of));
+                            let operators = unit.directs.iter().map(|direct| &direct.operator);
+                            pending.extend(
+                                unit.constants
+                                    .iter()
+                                    .chain(operators)
+                                    .copied()
+                                    .filter_map(HeapRef::of),
+                            );
                             mark_locations(
                                 &mut self.locations,
                                 unit.locations().iter().copied(),

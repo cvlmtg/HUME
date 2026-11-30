@@ -103,22 +103,25 @@
 //! for a collection after an instruction that may have allocated, and when
 //! a run ends with its value alone on the stack. No instruction or round
 //! keeps a value in a Rust local past its own end, so at a safe point
-//! every value the run can still reach is on the value stack, in a frame or
-//! in a root, or in a location that an environment or the code of a closure
-//! among those names, and the stack, the frames and the roots are what it
-//! collects with.
+//! every value the run can still reach is on the value stack, in a frame,
+//! in a root, in an environment the top level holds, or in a location that
+//! an environment or the code of a closure among those names, and the
+//! stack, the frames, the roots and the top level's environments are what
+//! [`Vm::collect`] collects with.
 
 use std::ops::Range;
 use std::rc::Rc;
 
 use crate::code::{
-    Arithmetic, CaptureSource, Clause, Clauses, CodeRef, Direct, FormalsShape, Instr, Loop,
-    Protocol, Raise, Reg, Relation, Takes, TwoValued,
+    Arithmetic, CaptureSource, Clause, Clauses, CodeRef, Direct, FormalsShape, Instr, ListLoop,
+    Loop, Protocol, Raise, Reg, Relation, Takes, TwoValued,
 };
 use crate::error::{Error, Halt, Location};
 use crate::heap::{
-    Carried, ClosureHandle, Heap, HeapRef, NativeCode, NativeHandle, PromiseState, Rooted, Variable,
+    Carried, ClosureHandle, Heap, HeapRef, NativeCode, NativeHandle, PromiseState, Rooted,
+    StringHandle, Variable, VectorHandle, Writable,
 };
+use crate::lists::Builder;
 use crate::toplevel::TopLevel;
 use crate::value::{Procedure, Value, eqv};
 use crate::{lists, numbers, records};
@@ -149,12 +152,34 @@ impl Running {
 }
 
 /// The activation of a loop builtin: which loop it is, how many arguments
-/// its call passed, and, when its frame took the place of the frame that
-/// made the call, where that call is.
+/// its call passed, when its frame took the place of the frame that made
+/// the call, where that call is, and what it has built so far.
 struct Looping {
     kind: Loop,
     argc: usize,
     site: Option<Site>,
+    kept: Kept,
+}
+
+/// The result `map`, `string-map` or `vector-map` builds, which a
+/// collection roots with its frame.
+enum Kept {
+    List(Builder),
+    String(Writable<StringHandle>),
+    Vector(Writable<VectorHandle>),
+    Nothing,
+}
+
+impl Kept {
+    /// The object a collection reaches the result through.
+    fn root(&self) -> Option<HeapRef> {
+        match self {
+            Self::List(list) => list.first().map(HeapRef::from),
+            Self::String(string) => Some(HeapRef::from(string.handle())),
+            Self::Vector(vector) => Some(HeapRef::from(vector.handle())),
+            Self::Nothing => None,
+        }
+    }
 }
 
 /// A call instruction: the one before `pc` in `code`.
@@ -197,15 +222,14 @@ enum NativeResolution {
 
 /// A builtin that completes without a frame.
 enum Delivering {
-    /// `values`, whose arguments are its values.
+    /// `values`, whose arguments are its values, or a procedure of two
+    /// values, which replaced its arguments with them.
     Arguments,
-    /// A procedure of two values.
-    Two(TwoValued),
     /// A call of a parameter object, which delivers its value.
     Parameter(NativeHandle),
     /// `make-parameter` with no converter, which delivers a new parameter
-    /// object.
-    NewParameter,
+    /// object whose value is this.
+    NewParameter(Value),
     /// `force` of a value that needs no forcing: that value, or the value of
     /// a promise already forced.
     Itself(Value),
@@ -285,7 +309,8 @@ pub(crate) struct VmStats {
     pub(crate) run_peak: usize,
     /// How many native calls ran.
     pub(crate) native_calls: usize,
-    /// How many of those ran a [`Direct::Registered`] closure.
+    /// How many of those ran an embedder's native, a
+    /// [`crate::code::Closed::Registered`].
     pub(crate) registered_calls: usize,
     /// How many direct calls ran.
     pub(crate) direct_calls: usize,
@@ -374,7 +399,7 @@ impl Vm {
         .and_then(|()| self.execute(heap, top));
         let result = match ran {
             Ok(()) => {
-                self.safe_point(heap);
+                self.safe_point(heap, top);
                 Ok(self.stacks.pop())
             }
             Err(Failed(halt)) => {
@@ -401,7 +426,7 @@ impl Vm {
     /// one of them returns.
     fn execute(&mut self, heap: &mut Heap, top: &mut TopLevel) -> Result<(), Failed> {
         while self.stacks.frame_count() > 0 {
-            self.safe_point(heap);
+            self.safe_point(heap, top);
             match self.step(heap, top) {
                 Ok(()) => {}
                 Err(Stop::Raise(error)) => self.raise(heap, error)?,
@@ -795,7 +820,7 @@ impl Vm {
                         let arguments = &self.stacks.values()[first..first + direct.argc as usize];
                         let ran = direct
                             .function
-                            .call(heap, arguments)
+                            .call(heap, arguments, &direct.operator)
                             .map(|value| self.stacks[at(dst)] = value);
                         if ran.is_ok() && heap.needs_collection() {
                             self.save_pc(pc);
@@ -986,12 +1011,17 @@ impl Vm {
         Ok(())
     }
 
-    /// Collects if the heap asks for it, with every value on the stack,
-    /// every cell and each closure frame's closure as roots.
-    fn safe_point(&self, heap: &mut Heap) {
-        if !heap.needs_collection() {
-            return;
+    /// Collects if the heap asks for it.
+    fn safe_point(&self, heap: &mut Heap, top: &TopLevel) {
+        if heap.needs_collection() {
+            self.collect(heap, top);
         }
+    }
+
+    /// Collects with every value on the stack, every cell, each closure
+    /// frame's closure, what each loop frame has built and what the top
+    /// level `top` holds as roots.
+    pub(crate) fn collect(&self, heap: &mut Heap, top: &TopLevel) {
         let objects = self
             .stacks
             .values()
@@ -1008,7 +1038,17 @@ impl Vm {
             .chain(self.stacks.iter().filter_map(|frame| match frame.kind {
                 Kind::Closure(running) => Some(HeapRef::from(running.closure)),
                 Kind::Protocol(_) => None,
-            }));
+            }))
+            .chain(
+                self.stacks
+                    .protocols()
+                    .iter()
+                    .filter_map(|protocol| match protocol {
+                        stacks::Protocol::Loop(looping) => looping.kept.root(),
+                        stacks::Protocol::Control(_) | stacks::Protocol::Evaluating(_) => None,
+                    }),
+            )
+            .chain(top.roots());
         heap.collect(objects);
     }
 
@@ -1133,19 +1173,19 @@ impl Vm {
 
     /// What the call of `native`, the operator below the top `argc` values
     /// of the stack, runs, and with how many arguments: a call of a port
-    /// procedure that leaves its port out gains it as an argument.
+    /// procedure that leaves its port out gains it as an argument, a call
+    /// of `exit` without one gains `#t`, and a call of `error` has its
+    /// arguments replaced with the error object it raises. Raises the
+    /// wrong-number error when the native takes no call of `argc`
+    /// arguments.
     fn native_call(
         &mut self,
-        heap: &Heap,
+        heap: &mut Heap,
         operator: Value,
         native: NativeHandle,
         mut argc: usize,
     ) -> Result<NativeResolution, Error> {
-        let slot = heap.native(native);
-        if !slot.arity.accepts(argc) {
-            return Err(Error::wrong_number_of_arguments(operator, argc));
-        }
-        let carried = match &slot.code {
+        let carried = match &heap.native(native).code {
             NativeCode::Function { function, .. } => {
                 let call = NativeCall::Function(Function::Direct(function.clone()));
                 return Ok(NativeResolution::Call(call, argc));
@@ -1156,40 +1196,88 @@ impl Vm {
             let call = NativeCall::Function(Function::Direct(direct));
             return Ok(NativeResolution::Call(call, argc));
         }
-        let call = match carried {
-            Carried::Protocol { protocol, .. } => match *protocol {
-                Protocol::Apply => {
-                    return Ok(NativeResolution::Spread(self.spread(heap, argc)?));
-                }
-                Protocol::Loop(kind) => NativeCall::Loop(kind),
-                Protocol::Values => NativeCall::Values(Delivering::Arguments),
-                Protocol::TwoValues(op) => NativeCall::Values(Delivering::Two(op)),
-                Protocol::CallWithValues => NativeCall::Control(ControlCall::CallWithValues),
-                Protocol::WithExceptionHandler => {
-                    NativeCall::Control(ControlCall::Handler(Handler::Procedure))
-                }
-                Protocol::Guard => NativeCall::Control(ControlCall::Handler(Handler::Guard)),
-                Protocol::Raise(raise) => NativeCall::Control(ControlCall::Raise(raise)),
-                Protocol::CallWithCurrentContinuation => {
-                    NativeCall::Control(ControlCall::Continuation)
-                }
-                Protocol::DynamicWind => NativeCall::Control(ControlCall::Wind),
-                Protocol::MakeParameter if argc == 1 => {
-                    NativeCall::Values(Delivering::NewParameter)
-                }
-                Protocol::MakeParameter => NativeCall::Control(ControlCall::MakeParameter),
-                Protocol::Parameterize => NativeCall::Control(ControlCall::Parameterize),
-                Protocol::Eval => NativeCall::Evaluation(EvaluationCall::Eval),
-                Protocol::Environment => NativeCall::Evaluation(EvaluationCall::Environment),
-                Protocol::Load => NativeCall::Evaluation(EvaluationCall::Load),
-                Protocol::CallWithPort => NativeCall::Control(ControlCall::Port(PortCall::Given)),
-                Protocol::CallWithFile(direction) => {
-                    NativeCall::Control(ControlCall::Port(PortCall::Opened(direction)))
-                }
-                Protocol::Exit(exit) => NativeCall::Control(ControlCall::Exit(exit)),
-                Protocol::Force => {
-                    let argument = self.stacks[self.operator_at(argc) + 1];
-                    match argument {
+        let call = match (carried, argc) {
+            (Carried::Protocol { protocol, .. }, _) => {
+                let operator_at = self.operator_at(argc);
+                let arguments = &self.stacks.values()[operator_at + 1..];
+                match (*protocol, arguments) {
+                    (Protocol::Apply, [_, _, ..]) => {
+                        return Ok(NativeResolution::Spread(self.spread(heap, argc)?));
+                    }
+                    (
+                        Protocol::Loop(
+                            kind @ (Loop::List(ListLoop::Map | ListLoop::ForEach)
+                            | Loop::Indexed(..)),
+                        ),
+                        [_, _, ..],
+                    )
+                    | (
+                        Protocol::Loop(kind @ Loop::List(ListLoop::Member | ListLoop::Assoc)),
+                        [_, _, _],
+                    ) => NativeCall::Loop(kind),
+                    (Protocol::Values, _) => NativeCall::Values(Delivering::Arguments),
+                    (Protocol::TwoValues(op), arguments) => {
+                        let values = match (op, arguments) {
+                            (TwoValued::FloorDivide, &[n1, n2]) => numbers::floor_divide(n1, n2)?,
+                            (TwoValued::TruncateDivide, &[n1, n2]) => {
+                                numbers::truncate_divide(n1, n2)?
+                            }
+                            (TwoValued::ExactIntegerSqrt, &[k]) => numbers::exact_integer_sqrt(k)?,
+                            _ => return Err(Error::wrong_number_of_arguments(operator, argc)),
+                        };
+                        self.stacks.cut_values(operator_at + 1);
+                        self.stacks.extend(values);
+                        argc = values.len();
+                        NativeCall::Values(Delivering::Arguments)
+                    }
+                    (Protocol::CallWithValues, [_, _]) => {
+                        NativeCall::Control(ControlCall::CallWithValues)
+                    }
+                    (Protocol::WithExceptionHandler, [_, _]) => {
+                        NativeCall::Control(ControlCall::Handler(Handler::Procedure))
+                    }
+                    (Protocol::Guard, [_, _]) => {
+                        NativeCall::Control(ControlCall::Handler(Handler::Guard))
+                    }
+                    (Protocol::Raise(raise), [_]) => NativeCall::Control(ControlCall::Raise(raise)),
+                    (Protocol::Error, &[message, ref irritants @ ..]) => {
+                        let error_object = crate::control::error(heap, message, irritants);
+                        self.stacks.cut_values(operator_at + 1);
+                        self.stacks.push(error_object);
+                        argc = 1;
+                        NativeCall::Control(ControlCall::Raise(Raise::NonContinuable))
+                    }
+                    (Protocol::CallWithCurrentContinuation, [_]) => {
+                        NativeCall::Control(ControlCall::Continuation)
+                    }
+                    (Protocol::DynamicWind, [_, _, _]) => NativeCall::Control(ControlCall::Wind),
+                    (Protocol::MakeParameter, &[value]) => {
+                        NativeCall::Values(Delivering::NewParameter(value))
+                    }
+                    (Protocol::MakeParameter, [_, _]) => {
+                        NativeCall::Control(ControlCall::MakeParameter)
+                    }
+                    (Protocol::Parameterize, [_, ..]) => {
+                        NativeCall::Control(ControlCall::Parameterize)
+                    }
+                    (Protocol::Eval, [_, _]) => NativeCall::Evaluation(EvaluationCall::Eval),
+                    (Protocol::Environment, _) => {
+                        NativeCall::Evaluation(EvaluationCall::Environment)
+                    }
+                    (Protocol::Load, [_] | [_, _]) => NativeCall::Evaluation(EvaluationCall::Load),
+                    (Protocol::CallWithPort, [_, _]) => {
+                        NativeCall::Control(ControlCall::Port(PortCall::Given))
+                    }
+                    (Protocol::CallWithFile(direction), [_, _]) => {
+                        NativeCall::Control(ControlCall::Port(PortCall::Opened(direction)))
+                    }
+                    (Protocol::Exit(exit), []) => {
+                        self.stacks.push(Value::Bool(true));
+                        argc = 1;
+                        NativeCall::Control(ControlCall::Exit(exit))
+                    }
+                    (Protocol::Exit(exit), [_]) => NativeCall::Control(ControlCall::Exit(exit)),
+                    (Protocol::Force, &[argument]) => match argument {
                         Value::Promise(promise) => match heap.promise_state(promise) {
                             PromiseState::Forced(value) => {
                                 NativeCall::Values(Delivering::Itself(value))
@@ -1199,32 +1287,39 @@ impl Vm {
                             }
                         },
                         other => NativeCall::Values(Delivering::Itself(other)),
-                    }
+                    },
+                    _ => return Err(Error::wrong_number_of_arguments(operator, argc)),
                 }
-            },
+            }
             // A call that passes the port runs without the VM.
-            Carried::Defaulting(defaulting) => {
+            (Carried::Defaulting(defaulting), _) => {
                 let port = self.read_parameter(heap, defaulting.parameter());
                 self.stacks.push(port);
                 argc += 1;
-                NativeCall::Function(Function::Direct(Direct::Variadic(defaulting.function())))
+                NativeCall::Function(Function::Direct(defaulting.function().direct()))
             }
-            Carried::Binding {
-                parameter,
-                direction,
-                ..
-            } => {
+            (
+                Carried::Binding {
+                    parameter,
+                    direction,
+                    ..
+                },
+                2,
+            ) => {
                 self.stacks.push(Value::Native(*parameter));
                 argc += 1;
                 NativeCall::Control(ControlCall::Port(PortCall::Bound(*direction)))
             }
-            Carried::Parameter { .. } => NativeCall::Values(Delivering::Parameter(native)),
-            Carried::Record { .. } => NativeCall::Function(Function::Record(native)),
-            Carried::Escape(continuation) => {
+            (Carried::Parameter { .. }, 0) => NativeCall::Values(Delivering::Parameter(native)),
+            (Carried::Record { .. }, _) => NativeCall::Function(Function::Record(native)),
+            (Carried::Escape(continuation), _) => {
                 if !self.live(*continuation) {
                     return Err(Error::inactive_continuation(operator));
                 }
                 NativeCall::Control(ControlCall::Escape)
+            }
+            (Carried::Binding { .. } | Carried::Parameter { .. }, _) => {
+                return Err(Error::wrong_number_of_arguments(operator, argc));
             }
         };
         Ok(NativeResolution::Call(call, argc))
@@ -1378,17 +1473,8 @@ impl Vm {
                 self.stacks.remove(operator_at);
                 return Ok(argc);
             }
-            Delivering::Two(op) => {
-                let values = numbers::two_values(op, &self.stacks.values()[operator_at + 1..])?;
-                self.stacks.cut_values(operator_at);
-                self.stacks.extend(values);
-                return Ok(values.len());
-            }
             Delivering::Parameter(parameter) => self.read_parameter(heap, parameter),
-            Delivering::NewParameter => {
-                let value = self.stacks[operator_at + 1];
-                Value::Native(heap.alloc_parameter(value, None))
-            }
+            Delivering::NewParameter(value) => Value::Native(heap.alloc_parameter(value, None)),
             Delivering::Itself(value) => value,
         };
         self.stacks.cut_values(operator_at);
@@ -1414,10 +1500,12 @@ impl Vm {
         let value = match function {
             Function::Direct(direct) => {
                 #[cfg(test)]
-                if let Direct::Registered(_) = direct {
+                if let Direct::Closed(closed) = direct
+                    && let crate::code::Closed::Registered { .. } = **closed
+                {
                     self.stats.registered_calls += 1;
                 }
-                direct.call(heap, arguments)
+                direct.call(heap, arguments, &self.stacks[operator_at])
             }
             Function::Record(procedure) => records::call(heap, *procedure, arguments),
         }?;

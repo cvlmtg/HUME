@@ -31,11 +31,11 @@ pub(super) fn exp(_: &mut Heap, a: Value) -> Result<Value, Error> {
 
 /// `log`, the natural logarithm of `z1`, or with `z2` its logarithm to the
 /// base `z2`.
-pub(super) fn log(_: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
-    let z1 = flonum(arguments[0])?;
-    Ok(Value::Flonum(match arguments.get(1) {
+pub(super) fn log(_: &mut Heap, z1: Value, z2: Option<Value>) -> Result<Value, Error> {
+    let z1 = flonum(z1)?;
+    Ok(Value::Flonum(match z2 {
         None => z1.ln(),
-        Some(&z2) => z1.ln() / flonum(z2)?.ln(),
+        Some(z2) => z1.ln() / flonum(z2)?.ln(),
     }))
 }
 
@@ -61,11 +61,11 @@ pub(super) fn acos(_: &mut Heap, a: Value) -> Result<Value, Error> {
 
 /// `atan`, the arctangent of `y`, or with `x` the angle of the point
 /// `(x, y)`, which takes the sign of a zero `y` (§6.2.6).
-pub(super) fn atan(_: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
-    let y = flonum(arguments[0])?;
-    Ok(Value::Flonum(match arguments.get(1) {
+pub(super) fn atan(_: &mut Heap, y: Value, x: Option<Value>) -> Result<Value, Error> {
+    let y = flonum(y)?;
+    Ok(Value::Flonum(match x {
         None => y.atan(),
-        Some(&x) => y.atan2(flonum(x)?),
+        Some(x) => y.atan2(flonum(x)?),
     }))
 }
 

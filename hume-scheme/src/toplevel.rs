@@ -6,14 +6,15 @@ use std::rc::Rc;
 use crate::builtin::{self, Environments};
 use crate::compiler::{Environment, IncludeResolver};
 use crate::error::Error;
-use crate::heap::{EnvironmentHandle, Heap, Rooted, StringHandle};
+use crate::heap::{EnvironmentHandle, Heap, HeapRef, StringHandle};
 use crate::host::Host;
 use crate::library::{self, Found, Libraries, LibraryName};
 use crate::reader::{Reader, SpanTable};
 use crate::symbol::Symbol;
 use crate::value::Value;
 
-/// The interpreter's top-level state.
+/// The interpreter's top-level state. What it holds is what a collection
+/// roots besides the running VM: [`TopLevel::roots`].
 pub(crate) struct TopLevel {
     /// Each standard binding: the core forms, the auxiliary keywords and
     /// the builtins, whose locations nothing assigns.
@@ -21,8 +22,6 @@ pub(crate) struct TopLevel {
     /// The REPL's environment: every standard binding, imported, and what
     /// the embedder and the evaluated forms define.
     interaction: EnvironmentHandle,
-    /// Keeps the environments alive for the interpreter's life.
-    _roots: [Rooted; 4],
     /// The libraries imports find.
     pub(crate) libraries: Libraries,
     /// Finds the files of an `include`.
@@ -82,13 +81,6 @@ impl TopLevel {
         Self {
             standard,
             interaction,
-            _roots: [
-                standard,
-                interaction,
-                environments.report,
-                environments.null,
-            ]
-            .map(|environment| heap.root(Value::Environment(environment))),
             libraries: Libraries::default(),
             include_resolver: None,
             eval_source: Rc::from("eval"),
@@ -99,6 +91,18 @@ impl TopLevel {
 
     pub(crate) fn standard(&self) -> EnvironmentHandle {
         self.standard
+    }
+
+    /// The objects the top level holds: the standard and the interaction
+    /// environment and the environment of each loaded library. The
+    /// environments `scheme-report-environment` and `null-environment`
+    /// return are reached through those natives, which the standard
+    /// environment binds.
+    pub(crate) fn roots(&self) -> impl Iterator<Item = HeapRef> + '_ {
+        [self.standard, self.interaction]
+            .into_iter()
+            .chain(self.libraries.environments())
+            .map(HeapRef::from)
     }
 
     /// The library `name` names, a standard one instantiated on its first

@@ -101,18 +101,27 @@ pub(crate) fn set<S: Indexed>(
 }
 
 /// `string-fill!` and `vector-fill!`.
-pub(crate) fn fill<S: Fillable>(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
-    let object = S::narrow(arguments[0])?;
-    let element = S::narrow_element(arguments[1])?;
-    let range = index_range(heap, object, &arguments[2..])?;
+pub(crate) fn fill<S: Fillable>(
+    heap: &mut Heap,
+    a: Value,
+    fill: Value,
+    bounds: Bounds,
+) -> Result<Value, Error> {
+    let object = S::narrow(a)?;
+    let element = S::narrow_element(fill)?;
+    let range = index_range(heap, object, bounds)?;
     let object = heap.writable(object)?;
     S::fill(heap, object, range, element);
     Ok(Value::Unspecified)
 }
 
 /// `string->list` and `vector->list`.
-pub(crate) fn to_list<S: Indexed>(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
-    let (object, range) = range_of::<S>(heap, arguments[0], &arguments[1..])?;
+pub(crate) fn to_list<S: Indexed>(
+    heap: &mut Heap,
+    a: Value,
+    bounds: Bounds,
+) -> Result<Value, Error> {
+    let (object, range) = range_of::<S>(heap, a, bounds)?;
     Ok(lists::from_fn(heap, range, |heap, k| {
         object
             .get(heap, k)
@@ -126,14 +135,20 @@ pub(crate) fn to_list<S: Indexed>(heap: &mut Heap, arguments: &[Value]) -> Resul
 /// overlapping copy within one object takes place "as if the source is first
 /// copied into a temporary vector and then into the destination", which
 /// [`Indexed::copy`] does without one.
-pub(crate) fn copy_into<S: Indexed>(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
-    let to = S::narrow(arguments[0])?;
-    let out_of_range = || Error::index_out_of_range(arguments[1], arguments[0]);
+pub(crate) fn copy_into<S: Indexed>(
+    heap: &mut Heap,
+    to_value: Value,
+    at_value: Value,
+    from: Value,
+    bounds: Bounds,
+) -> Result<Value, Error> {
+    let to = S::narrow(to_value)?;
+    let out_of_range = || Error::index_out_of_range(at_value, to_value);
     // `at` may be the length itself. It is narrowed before the source
     // arguments, so an `at` past the end is reported before them.
-    let at = index(arguments[1])?;
+    let at = index(at_value)?;
     let room = to.length(heap).checked_sub(at).ok_or_else(out_of_range)?;
-    let (from, source) = range_of::<S>(heap, arguments[2], &arguments[3..])?;
+    let (from, source) = range_of::<S>(heap, from, bounds)?;
     if room < source.len() {
         return Err(out_of_range());
     }
@@ -144,8 +159,8 @@ pub(crate) fn copy_into<S: Indexed>(heap: &mut Heap, arguments: &[Value]) -> Res
 
 /// `vector-copy` and `bytevector-copy`: the elements of the range, in a new
 /// object.
-pub(crate) fn copy<S: Sliced>(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
-    let (object, range) = range_of::<S>(heap, arguments[0], &arguments[1..])?;
+pub(crate) fn copy<S: Sliced>(heap: &mut Heap, a: Value, bounds: Bounds) -> Result<Value, Error> {
+    let (object, range) = range_of::<S>(heap, a, bounds)?;
     let elements = object.elements(heap)[range].to_vec();
     Ok(S::alloc(heap, elements))
 }
@@ -157,22 +172,46 @@ pub(crate) fn append<S: Indexed>(heap: &mut Heap, arguments: &[Value]) -> Result
     S::concat(heap, arguments.iter().map(|&argument| S::narrow(argument)))
 }
 
-/// The elements of `object` that `arguments`, the trailing arguments of a
-/// procedure, name (§1.3.3): the optional `start` then `end`, which default
-/// to 0 and to the length. Each is narrowed in that order, then `end` is
-/// checked against the length and `start` against `end`.
+/// The optional `start` and `end` a procedure takes after the object whose
+/// elements they name (§1.3.3), as a call passed them.
+#[derive(Clone, Copy)]
+pub(crate) enum Bounds {
+    Whole,
+    From(Value),
+    Within(Value, Value),
+}
+
+impl Bounds {
+    fn start(self) -> Option<Value> {
+        match self {
+            Self::Whole => None,
+            Self::From(start) | Self::Within(start, _) => Some(start),
+        }
+    }
+
+    fn end(self) -> Option<Value> {
+        match self {
+            Self::Whole | Self::From(_) => None,
+            Self::Within(_, end) => Some(end),
+        }
+    }
+}
+
+/// The elements of `object` that `bounds` name: `start` then `end`, which
+/// default to 0 and to the length. Each is narrowed in that order, then
+/// `end` is checked against the length and `start` against `end`.
 pub(crate) fn index_range(
     heap: &Heap,
     object: impl Indexed,
-    arguments: &[Value],
+    bounds: Bounds,
 ) -> Result<Range<usize>, Error> {
     let length = object.length(heap);
-    let narrow = |argument: Option<&Value>, default| match argument {
-        Some(&value) => Ok::<_, Error>((value, index(value)?)),
+    let narrow = |argument: Option<Value>, default| match argument {
+        Some(value) => Ok::<_, Error>((value, index(value)?)),
         None => Ok(default),
     };
-    let (start_value, start) = narrow(arguments.first(), (Value::Fixnum(0), 0))?;
-    let (end_value, end) = narrow(arguments.get(1), (Value::count(length), length))?;
+    let (start_value, start) = narrow(bounds.start(), (Value::Fixnum(0), 0))?;
+    let (end_value, end) = narrow(bounds.end(), (Value::count(length), length))?;
     let out_of_range = |value| Error::index_out_of_range(value, object.value());
     if end > length {
         return Err(out_of_range(end_value));
@@ -184,15 +223,14 @@ pub(crate) fn index_range(
 }
 
 /// The object `argument` is, as an `S`, with the elements of it that
-/// `arguments`, the trailing arguments of a procedure, name by
-/// [`index_range`].
+/// `bounds` name by [`index_range`].
 pub(crate) fn range_of<S: Indexed>(
     heap: &Heap,
     argument: Value,
-    arguments: &[Value],
+    bounds: Bounds,
 ) -> Result<(S, Range<usize>), Error> {
     let object = S::narrow(argument)?;
-    Ok((object, index_range(heap, object, arguments)?))
+    Ok((object, index_range(heap, object, bounds)?))
 }
 
 /// Whether `holds` is true of the keys of each two adjacent arguments, which

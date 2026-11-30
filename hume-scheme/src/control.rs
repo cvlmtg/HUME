@@ -9,7 +9,7 @@
 //! `error` and `force`, where it resolves their calls.
 
 use crate::builtin::Builtin;
-use crate::code::{Arity, Protocol};
+use crate::code::Protocol;
 use crate::error::{Error, ErrorKind};
 use crate::heap::{ErrorObjectHandle, Heap, PromiseState};
 use crate::lists::{self, Step, Walk};
@@ -23,14 +23,15 @@ pub(crate) fn error_object_of(heap: &mut Heap, error: &Error) -> Value {
     new_error_object(heap, error.kind(), message, error.irritants())
 }
 
-/// The error object a call of `error` with `arguments` raises. §6.11:
+/// The error object a call of `error` with `message` and `irritants`
+/// raises. §6.11:
 /// "Message should be a string. Raises an exception as if by calling raise
 /// on a newly allocated implementation-defined object which encapsulates
 /// the information provided by message, as well as any objs, known as the
 /// irritants." The report does not make another message an error, so the
 /// object keeps whatever message it is given.
-pub(crate) fn error(heap: &mut Heap, arguments: &[Value]) -> Value {
-    new_error_object(heap, ErrorKind::Other, arguments[0], &arguments[1..])
+pub(crate) fn error(heap: &mut Heap, message: Value, irritants: &[Value]) -> Value {
+    new_error_object(heap, ErrorKind::Other, message, irritants)
 }
 
 /// A new error object of `kind` and `message` whose irritants are a new
@@ -139,13 +140,12 @@ fn delay_force(heap: &mut Heap, a: Value) -> Result<Value, Error> {
 /// each parameter with its value: it makes the bindings and calls the thunk
 /// with them in effect. The form embeds it as a constant, since the report
 /// names no such procedure, and so do the three below.
-pub(crate) const PARAMETERIZE: Builtin =
-    Builtin::protocol("parameterize", Arity::AtLeast(1), Protocol::Parameterize);
+pub(crate) const PARAMETERIZE: Builtin = Builtin::protocol("parameterize", Protocol::Parameterize);
 
 /// The procedure a `guard` form calls with the selector of its clauses and
 /// a thunk of its body: it calls the body with that selector as the
 /// guard's handler.
-pub(crate) const GUARD: Builtin = Builtin::protocol("guard", Arity::Exactly(2), Protocol::Guard);
+pub(crate) const GUARD: Builtin = Builtin::protocol("guard", Protocol::Guard);
 
 /// The procedure a `delay` form calls with its thunk: a promise that
 /// forcing makes of the thunk's value.
@@ -166,7 +166,7 @@ pub(crate) const PROCEDURES: &[Builtin] = &[
     Builtin::unary("file-error?", is_file_error),
     Builtin::unary("promise?", is_promise),
     Builtin::unary("make-promise", make_promise),
-    Builtin::protocol("force", Arity::Exactly(1), Protocol::Force),
+    Builtin::protocol("force", Protocol::Force),
 ];
 
 #[cfg(test)]

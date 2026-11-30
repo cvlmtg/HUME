@@ -44,7 +44,7 @@
 use std::cmp::Ordering;
 
 use crate::builtin::Builtin;
-use crate::code::{Arithmetic, Arity, NumericOp, Protocol, Relation, TwoValued};
+use crate::code::{Arithmetic, NumericOp, Protocol, Relation, TwoValued};
 use crate::error::Error;
 use crate::flonum;
 use crate::value::Value;
@@ -52,6 +52,10 @@ use crate::value::Value;
 mod base;
 mod inexact;
 mod text;
+
+pub(crate) use base::{
+    difference, exact_integer_sqrt, floor_divide, product, sum, truncate_divide,
+};
 
 /// A number a value can be.
 #[derive(Clone, Copy)]
@@ -268,29 +272,12 @@ impl NumericOp {
             Self::Compare(relation) => relation.holds(a, b).map(Value::Bool),
         }
     }
-
-    /// The value of the op's builtin called with `arguments`, or the error
-    /// that call raises.
-    pub(crate) fn call(self, arguments: &[Value]) -> Result<Value, Error> {
-        match self {
-            Self::Arithmetic(Arithmetic::Add) => base::sum(arguments),
-            Self::Arithmetic(Arithmetic::Subtract) => base::difference(arguments),
-            Self::Arithmetic(Arithmetic::Multiply) => base::product(arguments),
-            Self::Compare(relation) => {
-                relation.chain(arguments, number, |n| n, |&a, &b| compare_numbers(a, b))
-            }
-        }
-    }
 }
 
-/// The two values the procedure `op` delivers when called with `arguments`,
-/// or the error that call raises.
-pub(crate) fn two_values(op: TwoValued, arguments: &[Value]) -> Result<[Value; 2], Error> {
-    match op {
-        TwoValued::FloorDivide => base::floor_divide(arguments),
-        TwoValued::TruncateDivide => base::truncate_divide(arguments),
-        TwoValued::ExactIntegerSqrt => base::exact_integer_sqrt(arguments),
-    }
+/// Whether the numbers of `arguments`, two or more, stand in `relation`
+/// each to the one after it.
+pub(crate) fn chain(relation: Relation, arguments: &[Value]) -> Result<Value, Error> {
+    relation.chain(arguments, number, |n| n, |&a, &b| compare_numbers(a, b))
 }
 
 /// The numeric procedures, each under its report name.
@@ -303,23 +290,11 @@ pub(crate) const PROCEDURES: &[Builtin] = &[
     Builtin::unary("exact?", base::is_exact),
     Builtin::unary("inexact?", base::is_inexact),
     Builtin::unary("exact-integer?", base::is_exact_integer),
-    Builtin::inline("=", Arity::AtLeast(2), NumericOp::Compare(Relation::Equal)),
-    Builtin::inline("<", Arity::AtLeast(2), NumericOp::Compare(Relation::Less)),
-    Builtin::inline(
-        ">",
-        Arity::AtLeast(2),
-        NumericOp::Compare(Relation::Greater),
-    ),
-    Builtin::inline(
-        "<=",
-        Arity::AtLeast(2),
-        NumericOp::Compare(Relation::LessOrEqual),
-    ),
-    Builtin::inline(
-        ">=",
-        Arity::AtLeast(2),
-        NumericOp::Compare(Relation::GreaterOrEqual),
-    ),
+    Builtin::inline("=", NumericOp::Compare(Relation::Equal)),
+    Builtin::inline("<", NumericOp::Compare(Relation::Less)),
+    Builtin::inline(">", NumericOp::Compare(Relation::Greater)),
+    Builtin::inline("<=", NumericOp::Compare(Relation::LessOrEqual)),
+    Builtin::inline(">=", NumericOp::Compare(Relation::GreaterOrEqual)),
     Builtin::unary("zero?", |_, a| {
         Ok(Value::Bool(Relation::Equal.holds(a, Value::Fixnum(0))?))
     }),
@@ -329,24 +304,12 @@ pub(crate) const PROCEDURES: &[Builtin] = &[
     Builtin::unary("negative?", |_, a| {
         Ok(Value::Bool(Relation::Less.holds(a, Value::Fixnum(0))?))
     }),
-    Builtin::variadic("max", Arity::AtLeast(1), base::max),
-    Builtin::variadic("min", Arity::AtLeast(1), base::min),
-    Builtin::inline(
-        "+",
-        Arity::AtLeast(0),
-        NumericOp::Arithmetic(Arithmetic::Add),
-    ),
-    Builtin::inline(
-        "*",
-        Arity::AtLeast(0),
-        NumericOp::Arithmetic(Arithmetic::Multiply),
-    ),
-    Builtin::inline(
-        "-",
-        Arity::AtLeast(1),
-        NumericOp::Arithmetic(Arithmetic::Subtract),
-    ),
-    Builtin::variadic("/", Arity::AtLeast(1), base::ratio),
+    Builtin::leading("max", base::max),
+    Builtin::leading("min", base::min),
+    Builtin::inline("+", NumericOp::Arithmetic(Arithmetic::Add)),
+    Builtin::inline("*", NumericOp::Arithmetic(Arithmetic::Multiply)),
+    Builtin::inline("-", NumericOp::Arithmetic(Arithmetic::Subtract)),
+    Builtin::leading("/", base::ratio),
     Builtin::unary("abs", base::abs),
     Builtin::unary("square", base::square),
     Builtin::unary("inexact", base::inexact),
@@ -356,22 +319,14 @@ pub(crate) const PROCEDURES: &[Builtin] = &[
     Builtin::binary("quotient", base::truncate_quotient),
     Builtin::binary("remainder", base::truncate_remainder),
     Builtin::binary("modulo", base::floor_remainder),
-    Builtin::protocol(
-        "floor/",
-        Arity::Exactly(2),
-        Protocol::TwoValues(TwoValued::FloorDivide),
-    ),
+    Builtin::protocol("floor/", Protocol::TwoValues(TwoValued::FloorDivide)),
     Builtin::binary("floor-quotient", base::floor_quotient),
     Builtin::binary("floor-remainder", base::floor_remainder),
-    Builtin::protocol(
-        "truncate/",
-        Arity::Exactly(2),
-        Protocol::TwoValues(TwoValued::TruncateDivide),
-    ),
+    Builtin::protocol("truncate/", Protocol::TwoValues(TwoValued::TruncateDivide)),
     Builtin::binary("truncate-quotient", base::truncate_quotient),
     Builtin::binary("truncate-remainder", base::truncate_remainder),
-    Builtin::variadic("gcd", Arity::AtLeast(0), base::gcd),
-    Builtin::variadic("lcm", Arity::AtLeast(0), base::lcm),
+    Builtin::rest("gcd", base::gcd),
+    Builtin::rest("lcm", base::lcm),
     Builtin::unary("numerator", base::numerator),
     Builtin::unary("denominator", base::denominator),
     Builtin::unary("floor", |_, a| base::rounded(a, f64::floor)),
@@ -382,30 +337,21 @@ pub(crate) const PROCEDURES: &[Builtin] = &[
     Builtin::binary("expt", base::expt),
     Builtin::protocol(
         "exact-integer-sqrt",
-        Arity::Exactly(1),
         Protocol::TwoValues(TwoValued::ExactIntegerSqrt),
     ),
-    Builtin::variadic(
-        "number->string",
-        Arity::Between { min: 1, max: 2 },
-        text::number_to_string,
-    ),
-    Builtin::variadic(
-        "string->number",
-        Arity::Between { min: 1, max: 2 },
-        text::string_to_number,
-    ),
+    Builtin::unary_optional("number->string", text::number_to_string),
+    Builtin::unary_optional("string->number", text::string_to_number),
     Builtin::unary("finite?", inexact::is_finite),
     Builtin::unary("infinite?", inexact::is_infinite),
     Builtin::unary("nan?", inexact::is_nan),
     Builtin::unary("exp", inexact::exp),
-    Builtin::variadic("log", Arity::Between { min: 1, max: 2 }, inexact::log),
+    Builtin::unary_optional("log", inexact::log),
     Builtin::unary("sin", inexact::sin),
     Builtin::unary("cos", inexact::cos),
     Builtin::unary("tan", inexact::tan),
     Builtin::unary("asin", inexact::asin),
     Builtin::unary("acos", inexact::acos),
-    Builtin::variadic("atan", Arity::Between { min: 1, max: 2 }, inexact::atan),
+    Builtin::unary_optional("atan", inexact::atan),
     Builtin::unary("sqrt", inexact::sqrt),
 ];
 

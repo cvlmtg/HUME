@@ -106,7 +106,7 @@ use super::exception::{Handler, Handling, RaiseStage, Raising, Toward};
 use super::room::{Place, Start};
 use super::stacks::{Activation, Protocol, View};
 use super::{Failed, Site, Stop, Vm};
-use crate::code::{Arity, Exit, Raise};
+use crate::code::{Exit, Raise};
 use crate::error::{Error, ExitStatus, Halt};
 use crate::heap::{Carried, Heap, NativeCode, NativeHandle, PromiseState};
 use crate::ports::{self, Content, Direction};
@@ -624,9 +624,6 @@ impl Vm {
             }
             ControlCall::Handler(handler) => self.install_handler(base, handler)?,
             ControlCall::Raise(raise) => {
-                if let Raise::Error = raise {
-                    self.make_error_object(heap, base);
-                }
                 self.raise_frame(raise, site, start);
                 return Ok(());
             }
@@ -658,16 +655,11 @@ impl Vm {
                 self.prepare_port(heap, base, call)?;
                 Control::Port(call, Porting::Call)
             }
-            ControlCall::Exit(exit) => {
-                if argc == 0 {
-                    self.stacks.push(Value::Bool(true));
-                }
-                Control::Exit {
-                    exit,
-                    stage: Leaving::Start,
-                    leaving: self.join_leaving(self.index_of(&start)),
-                }
-            }
+            ControlCall::Exit(exit) => Control::Exit {
+                exit,
+                stage: Leaving::Start,
+                leaving: self.join_leaving(self.index_of(&start)),
+            },
         };
         let activation = Activation::Protocol(Protocol::Control(Controlling { control, site }));
         self.start(base, activation, start);
@@ -850,10 +842,8 @@ impl Vm {
                     id,
                     environment: self.environment,
                 };
-                let escape = heap.alloc_native_slot(
-                    Arity::AtLeast(0),
-                    NativeCode::Carried(Carried::Escape(continuation)),
-                );
+                let escape =
+                    heap.alloc_native_slot(NativeCode::Carried(Carried::Escape(continuation)));
                 self.running_control().control = Control::Continuation(Capture::Return(id));
                 let escape = Value::Native(escape);
                 let procedure = self.stacks[base + PROCEDURE];

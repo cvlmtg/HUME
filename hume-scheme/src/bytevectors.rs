@@ -9,12 +9,13 @@
 use std::ops::Range;
 
 use crate::builtin::{Builtin, index};
-use crate::code::Arity;
 use crate::error::Error;
 use crate::heap::{
     BytevectorHandle, Heap, OutOfMemory, StringHandle, Text, Writable, concatenated, repeated,
 };
-use crate::sequence::{Indexed, Sliced, append, copy, copy_into, get, length, range_of, set};
+use crate::sequence::{
+    Bounds, Indexed, Sliced, append, copy, copy_into, get, length, range_of, set,
+};
 use crate::value::Value;
 
 /// `value` as a bytevector, for an argument whose template is bytevector.
@@ -92,11 +93,10 @@ impl Sliced for BytevectorHandle {
 /// `make-bytevector`. "If a second argument is given, then all the elements
 /// of the bytevector are initialized to byte, otherwise the contents of each
 /// element are unspecified": each is 0.
-fn make_bytevector(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
-    let k = index(arguments[0])?;
-    let fill = arguments.get(1).map_or(Ok(0), |&fill| byte(fill))?;
-    let bytes =
-        repeated(fill, k).map_err(|OutOfMemory| Error::out_of_memory(Some(arguments[0])))?;
+fn make_bytevector(heap: &mut Heap, count: Value, fill: Option<Value>) -> Result<Value, Error> {
+    let k = index(count)?;
+    let fill = fill.map_or(Ok(0), byte)?;
+    let bytes = repeated(fill, k).map_err(|OutOfMemory| Error::out_of_memory(Some(count)))?;
     Ok(new_bytevector(heap, bytes))
 }
 
@@ -110,16 +110,16 @@ fn from_bytes(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
 
 /// `utf8->string`. "It is an error for bytevector to contain invalid UTF-8
 /// byte sequences": a range that cuts a multi-byte sequence holds one.
-fn to_string(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
-    let (handle, range) = range_of::<BytevectorHandle>(heap, arguments[0], &arguments[1..])?;
+fn to_string(heap: &mut Heap, bytevector: Value, bounds: Bounds) -> Result<Value, Error> {
+    let (handle, range) = range_of::<BytevectorHandle>(heap, bytevector, bounds)?;
     let text = std::str::from_utf8(&heap.bytevector(handle)[range])
         .map(Text::from)
-        .map_err(|_| Error::invalid_utf8(arguments[0]))?;
+        .map_err(|_| Error::invalid_utf8(bytevector))?;
     Ok(Value::String(heap.alloc_text(text)))
 }
 
-fn from_string(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
-    let (handle, range) = range_of::<StringHandle>(heap, arguments[0], &arguments[1..])?;
+fn from_string(heap: &mut Heap, string: Value, bounds: Bounds) -> Result<Value, Error> {
+    let (handle, range) = range_of::<StringHandle>(heap, string, bounds)?;
     let bytes = heap
         .string(handle)
         .slice(range)
@@ -134,36 +134,16 @@ pub(crate) const PROCEDURES: &[Builtin] = &[
     Builtin::unary("bytevector?", |_, a| {
         Ok(Value::Bool(matches!(a, Value::Bytevector(_))))
     }),
-    Builtin::variadic(
-        "make-bytevector",
-        Arity::Between { min: 1, max: 2 },
-        make_bytevector,
-    ),
-    Builtin::variadic("bytevector", Arity::AtLeast(0), from_bytes),
+    Builtin::unary_optional("make-bytevector", make_bytevector),
+    Builtin::rest("bytevector", from_bytes),
     Builtin::unary("bytevector-length", length::<BytevectorHandle>),
     Builtin::binary("bytevector-u8-ref", get::<BytevectorHandle>),
     Builtin::ternary("bytevector-u8-set!", set::<BytevectorHandle>),
-    Builtin::variadic(
-        "bytevector-copy",
-        Arity::Between { min: 1, max: 3 },
-        copy::<BytevectorHandle>,
-    ),
-    Builtin::variadic(
-        "bytevector-copy!",
-        Arity::Between { min: 3, max: 5 },
-        copy_into::<BytevectorHandle>,
-    ),
-    Builtin::variadic(
-        "bytevector-append",
-        Arity::AtLeast(0),
-        append::<BytevectorHandle>,
-    ),
-    Builtin::variadic("utf8->string", Arity::Between { min: 1, max: 3 }, to_string),
-    Builtin::variadic(
-        "string->utf8",
-        Arity::Between { min: 1, max: 3 },
-        from_string,
-    ),
+    Builtin::ranged1("bytevector-copy", copy::<BytevectorHandle>),
+    Builtin::ranged3("bytevector-copy!", copy_into::<BytevectorHandle>),
+    Builtin::rest("bytevector-append", append::<BytevectorHandle>),
+    Builtin::ranged1("utf8->string", to_string),
+    Builtin::ranged1("string->utf8", from_string),
 ];
 
 #[cfg(test)]

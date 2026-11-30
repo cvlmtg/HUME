@@ -6,10 +6,13 @@ use std::rc::Rc;
 
 use rustc_hash::FxHashSet;
 
-use crate::builtin::{BinaryFn, TernaryFn, UnaryFn, VariadicFn};
-use crate::error::Span;
+use crate::builtin::{
+    BinaryFn, LeadingFn, NullaryFn, Ranged1Fn, Ranged2Fn, Ranged3Fn, TernaryFn, UnaryFn,
+    UnaryOptionalFn, VariadicFn,
+};
+use crate::error::{Error, Span};
 use crate::globals::GlobalSlot;
-use crate::heap::NativeFn;
+use crate::heap::{EnvironmentHandle, Heap, NativeFn};
 use crate::lists::Path;
 use crate::ports::Direction;
 use crate::symbol::Symbol;
@@ -63,16 +66,6 @@ impl Relation {
 pub(crate) enum InlineOp {
     Unary(UnaryOp),
     Binary(BinaryOp),
-}
-
-impl InlineOp {
-    /// How many operands the op takes.
-    pub(crate) const fn operands(self) -> u32 {
-        match self {
-            Self::Unary(_) => 1,
-            Self::Binary(_) => 2,
-        }
-    }
 }
 
 /// An op of one operand.
@@ -133,6 +126,9 @@ pub(crate) enum Protocol {
     /// A procedure that raises an object: a frame of its own calls the
     /// current exception handler with it.
     Raise(Raise),
+    /// `error`: raises, as `raise` does, an error object made of its
+    /// message and irritants.
+    Error,
     /// `call-with-current-continuation`: a frame of its own makes an escape
     /// procedure to itself and calls its argument with it.
     CallWithCurrentContinuation,
@@ -194,9 +190,6 @@ pub(crate) enum Raise {
     NonContinuable,
     /// `raise-continuable`: the values a handler returns are the call's.
     Continuable,
-    /// `error`: raises, as `raise` does, an error object made of its
-    /// message and irritants.
-    Error,
 }
 
 impl Raise {
@@ -205,7 +198,7 @@ impl Raise {
     pub(crate) fn is_continuable(self) -> bool {
         match self {
             Self::Continuable => true,
-            Self::NonContinuable | Self::Error => false,
+            Self::NonContinuable => false,
         }
     }
 }
@@ -268,20 +261,79 @@ pub(crate) enum IndexedLoop {
 /// its arguments where they lie and returns one value.
 #[derive(Clone)]
 pub(crate) enum Direct {
-    /// A builtin written as a native function of its one, two or three
-    /// arguments.
+    Builtin(Signature),
+    /// A closure, which keeps what it answers from.
+    Closed(Rc<Closed>),
+}
+
+/// A closure a native runs, by the arguments it takes.
+pub(crate) enum Closed {
+    /// An embedder's native, with the argument counts it takes, which a
+    /// closure cannot state by its type. The closure is boxed so that a
+    /// call finds both fields at fixed offsets.
+    Registered {
+        arity: Arity,
+        function: Box<dyn NativeFn>,
+    },
+    /// A builtin of no arguments.
+    Nullary(NullaryClosure),
+    /// A builtin of one argument.
+    Unary(UnaryClosure),
+    /// A builtin that returns an environment the interpreter made, which
+    /// the collector marks with the native.
+    Environment(EnvironmentFn),
+}
+
+/// The closure of a builtin of no arguments.
+pub(crate) type NullaryClosure = Box<dyn Fn(&mut Heap) -> Result<Value, Error>>;
+
+/// The closure of a builtin of one argument.
+pub(crate) type UnaryClosure = Box<dyn Fn(&mut Heap, Value) -> Result<Value, Error>>;
+
+/// A builtin that returns an environment.
+#[derive(Clone, Copy)]
+pub(crate) enum EnvironmentFn {
+    /// `interaction-environment`, of no arguments.
+    Interaction(EnvironmentHandle),
+    /// `scheme-report-environment` or `null-environment`, of the version of
+    /// the report, which must be the one it supports.
+    Report(EnvironmentHandle),
+}
+
+impl EnvironmentFn {
+    pub(crate) fn environment(self) -> EnvironmentHandle {
+        match self {
+            Self::Interaction(environment) | Self::Report(environment) => environment,
+        }
+    }
+}
+
+/// A builtin's function, by the arguments it takes, which are the counts a
+/// call of it may pass.
+#[derive(Clone, Copy)]
+pub(crate) enum Signature {
+    Nullary(NullaryFn),
     Unary(UnaryFn),
     Binary(BinaryFn),
     Ternary(TernaryFn),
-    /// A builtin written as a native function of a slice of its arguments.
-    Variadic(VariadicFn),
-    /// The builtin of an op, which [`InlineOp::call`] runs.
+    /// One argument and an optional second.
+    UnaryOptional(UnaryOptionalFn),
+    /// One, two or three arguments, then the optional `start` and `end` of
+    /// a range of the elements of one of them.
+    Ranged1(Ranged1Fn),
+    Ranged2(Ranged2Fn),
+    Ranged3(Ranged3Fn),
+    /// One or more arguments: the first, and the rest.
+    Leading(LeadingFn),
+    /// Two or more arguments, which the function compares in turn.
+    Chained(VariadicFn),
+    /// Any number of arguments.
+    Rest(VariadicFn),
+    /// The builtin of an op: of a numeric op, any count the op admits, and
+    /// of any other op its operand count.
     Op(InlineOp),
     /// A composition of `car` and `cdr` steps.
     Cxr(Path),
-    /// A closure: an embedder's native, or a builtin that keeps what it
-    /// answers from.
-    Registered(Rc<dyn NativeFn>),
 }
 
 /// A call [`Instr::CallDirect`] makes: what it runs, with how many
@@ -289,6 +341,9 @@ pub(crate) enum Direct {
 pub(crate) struct DirectCall {
     pub(crate) function: Direct,
     pub(crate) argc: u32,
+    /// The procedure whose code `function` is, which a wrong-number error
+    /// names. The collector marks it with the unit's constants.
+    pub(crate) operator: Value,
 }
 
 /// The compiled output of one top-level form. Nothing in a unit refers to

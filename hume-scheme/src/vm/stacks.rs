@@ -105,6 +105,11 @@ pub(super) struct Stacks {
 }
 
 impl Stacks {
+    /// The activations of the protocol frames, from the outermost.
+    pub(super) fn protocols(&self) -> &[Protocol] {
+        &self.protocols
+    }
+
     /// How many frames are active.
     pub(super) fn frame_count(&self) -> usize {
         self.frames.len()

@@ -2,7 +2,6 @@
 //! and `string->symbol`.
 
 use crate::builtin::Builtin;
-use crate::code::Arity;
 use crate::error::Error;
 use crate::heap::Heap;
 use crate::sequence::pairwise;
@@ -44,7 +43,7 @@ fn string_to_symbol(heap: &mut Heap, a: Value) -> Result<Value, Error> {
 /// The symbol procedures, each under its report name.
 pub(crate) const PROCEDURES: &[Builtin] = &[
     Builtin::unary("symbol?", is_symbol),
-    Builtin::variadic("symbol=?", Arity::AtLeast(2), symbols_equal),
+    Builtin::chained("symbol=?", symbols_equal),
     Builtin::unary("symbol->string", symbol_to_string),
     Builtin::unary("string->symbol", string_to_symbol),
 ];

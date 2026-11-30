@@ -14,6 +14,7 @@
 
 use std::borrow::Cow;
 use std::cmp::Ordering;
+use std::convert::Infallible;
 use std::ops::Range;
 use std::{iter, slice, str};
 
@@ -93,30 +94,48 @@ impl Text {
         Self::from_chars(text.chars())
     }
 
-    /// The text of `chars` at the narrowest width that holds them: one pass
-    /// counts them and chooses the width, and one stores them in storage of
-    /// that exact size.
+    /// The text of `chars` at the narrowest width that holds them, as
+    /// [`Text::try_from_chars`] builds it.
     pub(crate) fn from_chars(chars: impl Iterator<Item = char> + Clone) -> Self {
-        let (width, count) = chars.clone().fold((Width::Ascii, 0), |(width, count), c| {
-            (width.max(Width::of(c)), count + 1)
-        });
-        Self(match width {
+        let Ok(text) = Self::try_from_chars(chars.map(Ok::<char, Infallible>));
+        text
+    }
+
+    /// The text of the characters `chars` yields, at the narrowest width
+    /// that holds them, or the first error it yields, before any storage is
+    /// asked for: one pass counts them and chooses the width, and one
+    /// stores them in storage of that exact size.
+    pub(crate) fn try_from_chars<E>(
+        chars: impl Iterator<Item = Result<char, E>> + Clone,
+    ) -> Result<Self, E> {
+        let (width, count) = chars
+            .clone()
+            .try_fold((Width::Ascii, 0), |(width, count), c| {
+                Ok::<_, E>((width.max(Width::of(c?)), count + 1))
+            })?;
+        Ok(Self(match width {
             Width::Ascii => {
                 let mut text = String::with_capacity(count);
-                text.extend(chars);
+                for c in chars {
+                    text.push(c?);
+                }
                 Storage::Ascii(text)
             }
             Width::Bmp => {
                 let mut units = Vec::with_capacity(count);
-                units.extend(chars.map(bmp_unit));
+                for c in chars {
+                    units.push(bmp_unit(c?));
+                }
                 Storage::Bmp(units)
             }
             Width::Wide => {
                 let mut wide = Vec::with_capacity(count);
-                wide.extend(chars);
+                for c in chars {
+                    wide.push(c?);
+                }
                 Storage::Wide(wide)
             }
-        })
+        }))
     }
 
     /// The text of `count` copies of `c`, at the width `c` needs, in storage

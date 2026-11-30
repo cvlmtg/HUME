@@ -2,95 +2,16 @@ use std::iter;
 use std::rc::Rc;
 
 use super::*;
-use crate::error::Halt;
 use crate::heap::{Heap, HeapRef};
 use crate::interpreter::Interpreter;
-use crate::testing::{InputLog, StreamLog, assert_bound, assert_values, detached, eval_error};
+use crate::testing::{InputLog, StreamLog, assert_values};
 use crate::value::Value;
-
-/// Each port procedure of the report, with the fewest and the most
-/// arguments a call of it accepts.
-const ARITIES: &[(&str, usize, usize)] = &[
-    ("port?", 1, 1),
-    ("input-port?", 1, 1),
-    ("output-port?", 1, 1),
-    ("textual-port?", 1, 1),
-    ("binary-port?", 1, 1),
-    ("input-port-open?", 1, 1),
-    ("output-port-open?", 1, 1),
-    ("close-port", 1, 1),
-    ("close-input-port", 1, 1),
-    ("close-output-port", 1, 1),
-    ("open-output-string", 0, 0),
-    ("get-output-string", 1, 1),
-    ("open-output-bytevector", 0, 0),
-    ("get-output-bytevector", 1, 1),
-    ("newline", 0, 1),
-    ("flush-output-port", 0, 1),
-    ("write", 1, 2),
-    ("write-shared", 1, 2),
-    ("write-simple", 1, 2),
-    ("display", 1, 2),
-    ("write-char", 1, 2),
-    ("write-u8", 1, 2),
-    ("write-string", 1, 4),
-    ("write-bytevector", 1, 4),
-    ("open-input-string", 1, 1),
-    ("open-input-bytevector", 1, 1),
-    ("eof-object", 0, 0),
-    ("eof-object?", 1, 1),
-    ("read", 0, 1),
-    ("read-char", 0, 1),
-    ("peek-char", 0, 1),
-    ("read-line", 0, 1),
-    ("char-ready?", 0, 1),
-    ("read-u8", 0, 1),
-    ("peek-u8", 0, 1),
-    ("u8-ready?", 0, 1),
-    ("read-string", 1, 2),
-    ("read-bytevector", 1, 2),
-    ("read-bytevector!", 1, 4),
-    ("open-input-file", 1, 1),
-    ("open-binary-input-file", 1, 1),
-    ("open-output-file", 1, 1),
-    ("open-binary-output-file", 1, 1),
-    ("file-exists?", 1, 1),
-    ("delete-file", 1, 1),
-];
-
-/// The source of a call of `name` with `count` arguments of `1`.
-fn call_with(name: &str, count: usize) -> String {
-    format!("({name}{})", " 1".repeat(count))
-}
-
-#[test]
-fn the_port_procedures_are_bound_with_the_arities_of_the_report() {
-    let names: Vec<&str> = ARITIES.iter().map(|&(name, ..)| name).collect();
-    assert_bound(&names);
-    let mut interpreter = Interpreter::new();
-    for &(name, fewest, most) in ARITIES {
-        let too_many = call_with(name, most + 1);
-        let error = eval_error(&mut interpreter, &too_many);
-        assert_eq!(error.message(), "wrong number of arguments", "{too_many}");
-        if let Some(too_few) = fewest.checked_sub(1) {
-            let source = call_with(name, too_few);
-            let error = eval_error(&mut interpreter, &source);
-            assert_eq!(error.message(), "wrong number of arguments", "{source}");
-        }
-        for count in fewest..=most {
-            let source = call_with(name, count);
-            if let Err(Halt::Error(error)) = detached(interpreter.eval("test", &source)) {
-                assert_ne!(error.message(), "wrong number of arguments", "{source}");
-            }
-        }
-    }
-}
 
 #[test]
 fn port_text_counts_in_live_bytes() {
     let mut heap = Heap::default();
     let before = heap.census();
-    let Value::Port(port) = open_output_string(&mut heap, &[]).expect("opens") else {
+    let Value::Port(port) = open_output_string(&mut heap).expect("opens") else {
         panic!("open-output-string returns a port");
     };
     let empty = heap.live_bytes();
@@ -98,7 +19,7 @@ fn port_text_counts_in_live_bytes() {
 
     let text = Value::String(heap.alloc_string("x".repeat(1000)));
     let unwritten = heap.live_bytes();
-    write_string(&mut heap, &[text, Value::Port(port)]).expect("writes");
+    write_string(&mut heap, text, Value::Port(port), Bounds::Whole).expect("writes");
     let capacity = heap.port(port).capacity_bytes();
     assert!(capacity >= 1000, "{capacity}");
     assert_eq!(heap.live_bytes() - unwritten, capacity - empty_capacity);
@@ -122,12 +43,12 @@ fn a_written_through_port_writes_once_per_call_and_keeps_its_capacity() {
     let port = heap.alloc_port(Port::written_through(log.stream()));
     let text = Value::String(heap.alloc_string("x".repeat(1000)));
 
-    write_string(&mut heap, &[text, Value::Port(port)]).expect("writes");
+    write_string(&mut heap, text, Value::Port(port), Bounds::Whole).expect("writes");
     assert_eq!((log.writes(), log.bytes().len()), (1, 1000));
     let capacity = heap.port(port).capacity_bytes();
     assert!(capacity >= 1000, "{capacity}");
 
-    write_string(&mut heap, &[text, Value::Port(port)]).expect("writes");
+    write_string(&mut heap, text, Value::Port(port), Bounds::Whole).expect("writes");
     assert_eq!((log.writes(), log.bytes().len()), (2, 2000));
     assert_eq!(heap.port(port).capacity_bytes(), capacity);
 }
@@ -177,7 +98,7 @@ fn file_output_is_batched() {
         let log = Rc::new(StreamLog::default());
         let port = Value::Port(heap.alloc_port(Port::buffering(log.stream(), Content::Textual)));
         for _ in 0..N {
-            write_char(&mut heap, &[Value::Char('x'), port]).expect("writes");
+            write_char(&mut heap, Value::Char('x'), port).expect("writes");
         }
         assert!(log.writes() <= writes_at_most, "{}", log.writes());
         assert!(log.bytes().len() < N, "the last bytes are still buffered");
@@ -185,7 +106,7 @@ fn file_output_is_batched() {
         if close {
             close_port(&mut heap, port)
         } else {
-            flush_output_port(&mut heap, &[port])
+            flush_output_port(&mut heap, port)
         }
         .expect("delivers the bytes");
         assert_eq!(log.bytes(), vec![b'x'; N]);
@@ -202,7 +123,7 @@ fn a_buffered_port_reports_a_failing_stream_at_flush_and_close() {
     let port = Value::Port(handle);
     log.set_failing(true);
     for _ in 0..3 {
-        write_char(&mut heap, &[Value::Char('x'), port]).expect("buffers");
+        write_char(&mut heap, Value::Char('x'), port).expect("buffers");
     }
 
     let stream_failed = |result: Result<Value, Error>| {
@@ -213,7 +134,7 @@ fn a_buffered_port_reports_a_failing_stream_at_flush_and_close() {
             [Value::Port(failed), Value::String(_)] if *failed == handle
         ));
     };
-    stream_failed(flush_output_port(&mut heap, &[port]));
+    stream_failed(flush_output_port(&mut heap, port));
     assert!(!log.is_dropped());
     stream_failed(close_port(&mut heap, port));
     assert!(log.is_dropped());

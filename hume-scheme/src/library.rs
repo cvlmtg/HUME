@@ -23,7 +23,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::compiler::Export;
 use crate::error::Error;
-use crate::heap::{EnvironmentHandle, Heap, Rooted};
+use crate::heap::{EnvironmentHandle, Heap};
 use crate::lists::{Step, Walk};
 use crate::symbol::Symbol;
 use crate::value::Value;
@@ -92,10 +92,10 @@ impl PartialEq for LibraryName {
 /// when no import set renames it, and the environment it exports from.
 pub(crate) struct Library {
     exports: FxHashMap<Symbol, Export>,
+    /// The environment whose bindings the exports are, which the top level
+    /// roots, so a loaded library stays loaded and a later import hands its
+    /// exports out.
     environment: EnvironmentHandle,
-    /// Roots `environment`, whose bindings the exports are: a loaded
-    /// library stays loaded, and a later import hands its exports out.
-    _root: Rooted,
     #[cfg(test)]
     pub(crate) stats: LibraryStats,
 }
@@ -134,20 +134,15 @@ impl Library {
     /// `standard`.
     fn standard(table: &StandardLibrary, heap: &mut Heap, standard: EnvironmentHandle) -> Self {
         let exports = standard_exports(table, heap, standard).collect();
-        Self::new(exports, standard, heap)
+        Self::new(exports, standard)
     }
 
     /// The library that exports `exports` from the environment
-    /// `environment` of `heap`.
-    pub(crate) fn new(
-        exports: FxHashMap<Symbol, Export>,
-        environment: EnvironmentHandle,
-        heap: &mut Heap,
-    ) -> Self {
+    /// `environment`.
+    pub(crate) fn new(exports: FxHashMap<Symbol, Export>, environment: EnvironmentHandle) -> Self {
         Self {
             exports,
             environment,
-            _root: heap.root(Value::Environment(environment)),
             #[cfg(test)]
             stats: LibraryStats::default(),
         }
@@ -268,6 +263,11 @@ pub(crate) struct LibrariesStats {
 }
 
 impl Libraries {
+    /// The environment of each loaded library.
+    pub(crate) fn environments(&self) -> impl Iterator<Item = EnvironmentHandle> + '_ {
+        self.loaded.values().map(Library::environment)
+    }
+
     /// What `name` names. The resolver is asked only for a name that is
     /// neither loaded, nor standard, nor being loaded, nor fetched.
     fn classify(&self, name: &LibraryName) -> Class {

@@ -662,7 +662,7 @@ fn a_program_keeps_its_definitions_to_itself() {
 
 /// How many locations, closures and pairs are live after a collection.
 fn live_counts(interpreter: &mut Interpreter) -> (usize, usize, usize) {
-    interpreter.heap.collect([]);
+    interpreter.collect();
     let census = interpreter.heap.census();
     (
         interpreter.heap.locations().live(),
@@ -1995,4 +1995,29 @@ fn standard_calls_compile_inline_and_run_in_every_position() {
             ),
         ],
     );
+}
+
+#[test]
+fn a_loaded_library_survives_a_collection_when_nothing_else_holds_it() {
+    let mut interpreter = Interpreter::new();
+    serve_libraries(
+        &mut interpreter,
+        &[(
+            "(kept)",
+            "(define-library (kept) (export value) (import (scheme base)) \
+             (begin (define value (list 1 2))))",
+        )],
+    );
+    eval(&mut interpreter, "(eval 'value (environment '(kept)))");
+    assert_eq!(interpreter.top.libraries.stats.loads, 1);
+    let loaded: Vec<EnvironmentHandle> = interpreter.top.libraries.environments().collect();
+
+    interpreter.collect();
+    assert_values(
+        &mut interpreter,
+        &[("(eval 'value (environment '(kept)))", "(1 2)")],
+    );
+    assert_eq!(interpreter.top.libraries.stats.loads, 1);
+    let again: Vec<EnvironmentHandle> = interpreter.top.libraries.environments().collect();
+    assert_eq!(again, loaded);
 }

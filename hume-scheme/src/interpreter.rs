@@ -170,6 +170,12 @@ impl Interpreter {
         self.top.bind(&mut self.heap, name, Value::Native(native));
     }
 
+    /// Collects with the roots a run's safe point has.
+    #[cfg(test)]
+    pub(crate) fn collect(&mut self) {
+        self.vm.collect(&mut self.heap, &self.top);
+    }
+
     /// Sets how many frames can be active at once; the default is
     /// [`Interpreter::DEFAULT_RECURSION_LIMIT`].
     /// The source [`Interpreter::eval`] or [`Interpreter::run_program`]

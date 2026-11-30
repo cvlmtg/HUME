@@ -210,7 +210,7 @@ fn cycle(heap: &mut Heap, items: &[Value]) -> Value {
     while let Value::Pair(next) = heap.cdr(last) {
         last = next;
     }
-    heap.init_cdr(last, list);
+    heap.store_cdr(heap.writable(last).expect("a fresh pair"), list);
     list
 }
 
