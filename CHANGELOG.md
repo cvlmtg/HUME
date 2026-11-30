@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## [0.23.0] - 2026-11-30
+
 ### Breaking changes
 - The `"MiniBuf"` statusline element is gone: remove it from `configure-statusline!`.
 - `surround-double-quote`, `surround-single-quote` and `surround-backtick` are gone: use `surround-select` with the character, as in `(call! "surround-select" pane #\")`.
