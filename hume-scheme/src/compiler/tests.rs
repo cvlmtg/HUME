@@ -390,6 +390,21 @@ fn nested_lets(n: usize, exit: fn(usize) -> usize) -> String {
     form
 }
 
+/// A lambda of `n` named `let`s, each but the first in a lambda the one
+/// before returns when `i` reaches `n`.
+fn alternating_loops_and_lambdas(n: usize) -> String {
+    let mut form = String::from("(lambda (n) ");
+    for level in 0..n {
+        form.push_str(&format!("(let l{level} ((i 0)) (if (= i n) (lambda () "));
+    }
+    form.push('n');
+    for level in (0..n).rev() {
+        form.push_str(&format!(") (l{level} (+ i 1))))"));
+    }
+    form.push(')');
+    form
+}
+
 /// A shape of form, by its name and the form of it that has a given
 /// number of parts.
 type Shape = (&'static str, fn(usize) -> String);
@@ -431,6 +446,10 @@ fn the_passes_after_expansion_cost_in_proportion() {
         ("named lets nested, each jumping to the outermost", |n| {
             nested_lets(n, |_| 0)
         }),
+        (
+            "named lets and lambdas nested alternately",
+            alternating_loops_and_lambdas,
+        ),
     ];
     for &(shape, form) in shapes {
         let (small, large) = (analysis_steps(&form(N)), analysis_steps(&form(4 * N)));

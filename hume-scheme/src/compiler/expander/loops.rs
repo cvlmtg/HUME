@@ -204,22 +204,34 @@ fn push_code(steps: &mut Vec<Step>, body: &[NodeId], lambda: LambdaId) {
 
 /// A forest over the form's lambdas, each tree a chain of lambdas linked
 /// to the one above them.
-struct Forest(Vec<LambdaId>);
+struct Forest {
+    /// The lambda above each lambda, itself for a root.
+    above: Vec<LambdaId>,
+    /// How many links [`Forest::find`] has followed.
+    #[cfg(test)]
+    hops: usize,
+}
 
 impl Forest {
     fn new(lambdas: usize) -> Self {
-        Self(
-            (0..lambdas)
+        Self {
+            above: (0..lambdas)
                 .map(|index| LambdaId(super::index(index)))
                 .collect(),
-        )
+            #[cfg(test)]
+            hops: 0,
+        }
     }
 
     /// The root of the tree `lambda` is in.
     fn find(&mut self, mut lambda: LambdaId) -> LambdaId {
-        while self.0[lambda.0 as usize] != lambda {
-            let parent = self.0[lambda.0 as usize];
-            self.0[lambda.0 as usize] = self.0[parent.0 as usize];
+        while self.above[lambda.0 as usize] != lambda {
+            #[cfg(test)]
+            {
+                self.hops += 1;
+            }
+            let parent = self.above[lambda.0 as usize];
+            self.above[lambda.0 as usize] = self.above[parent.0 as usize];
             lambda = parent;
         }
         lambda
@@ -227,7 +239,7 @@ impl Forest {
 
     /// Links `root`, a root, below `above`.
     fn link(&mut self, root: LambdaId, above: LambdaId) {
-        self.0[root.0 as usize] = above;
+        self.above[root.0 as usize] = above;
     }
 }
 
@@ -312,6 +324,8 @@ fn decide(ast: &Ast<Variable>, candidates: &FxHashMap<BindingId, Candidate>) -> 
             }
         }
     }
+    #[cfg(test)]
+    ast.step(deciding.frames.hops + deciding.tails.hops);
     deciding.loops
 }
 
