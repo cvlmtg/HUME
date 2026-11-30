@@ -33,6 +33,7 @@ mod numbers;
 mod owner;
 mod ports;
 mod printer;
+mod range_table;
 mod reader;
 mod records;
 mod sequence;

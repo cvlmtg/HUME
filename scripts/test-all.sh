@@ -41,6 +41,11 @@ cargo doc --workspace --no-deps --document-private-items
 # those run on demand with `cargo bench`. Clippy above still compiles them.
 cargo test
 
+# tools/unicode-tables is a workspace of its own. Its test regenerates
+# hume-scheme's Unicode tables from the pinned data and fails when a
+# checked-in table differs.
+cargo test --manifest-path tools/unicode-tables/Cargo.toml
+
 # Every golf solution must still produce its expected output. Unix only, as
 # in CI: a solution is not guaranteed to replay the same way on Windows.
 case "$(uname -s)" in

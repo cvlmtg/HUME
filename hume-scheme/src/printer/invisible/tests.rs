@@ -45,20 +45,3 @@ fn agrees_with_the_standard_library_properties() {
         }
     }
 }
-
-#[test]
-fn table_is_sorted_and_minimal() {
-    for &(start, end) in INVISIBLE {
-        assert!(!start.is_ascii(), "{start:?} is ASCII");
-        assert!(start <= end, "{start:?} is past {end:?}");
-    }
-    for pair in INVISIBLE.windows(2) {
-        let [(_, end), (start, _)] = pair else {
-            unreachable!("windows of two");
-        };
-        assert!(
-            u32::from(*end) + 1 < u32::from(*start),
-            "{end:?} and {start:?} overlap or could be one range"
-        );
-    }
-}

@@ -56,21 +56,3 @@ fn agrees_with_the_standard_library_properties() {
         }
     }
 }
-
-#[test]
-fn table_is_sorted_and_minimal() {
-    for &(start, end, _) in EXTENDED {
-        assert!(!start.is_ascii(), "{start:?} is ASCII");
-        assert!(start <= end, "{start:?} is past {end:?}");
-    }
-    for pair in EXTENDED.windows(2) {
-        let [(_, end, role), (start, _, next_role)] = pair else {
-            unreachable!("windows of two");
-        };
-        assert!(end < start, "{end:?} overlaps {start:?}");
-        assert!(
-            role != next_role || u32::from(*end) + 1 != u32::from(*start),
-            "{end:?} and {start:?} could be one range"
-        );
-    }
-}

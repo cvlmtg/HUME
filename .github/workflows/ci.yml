@@ -152,6 +152,12 @@ jobs:
       - name: Test
         run: cargo test
 
+      # tools/unicode-tables is a workspace of its own. Its test regenerates
+      # hume-scheme's Unicode tables from the pinned data and fails when a
+      # checked-in table differs.
+      - name: Test (Unicode tables)
+        run: cargo test --manifest-path tools/unicode-tables/Cargo.toml
+
       # tools/theme-editor is a separate npm package with its own test
       # runner. No dependency install: the tests import the tool's own pure
       # modules only, and `node --test` expands `tests/*.test.js` itself on
