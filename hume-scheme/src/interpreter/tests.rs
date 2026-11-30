@@ -280,6 +280,7 @@ fn a_call_with_a_holder_of_another_interpreter_panics_and_leaves_the_vm_usable()
             message,
             "root read on another heap than the one that made it"
         );
+        assert!(interpreter.vm.is_idle());
         assert_values(&mut interpreter, &[("(+ 1 2)", "3")]);
     }
 }

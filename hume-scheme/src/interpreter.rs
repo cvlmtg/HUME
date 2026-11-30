@@ -248,11 +248,34 @@ impl Interpreter {
 }
 
 /// What an evaluation of an [`Interpreter`] ended with, a [`Value`] or a
-/// [`Halt`], with a shared borrow of the interpreter that keeps every later
+/// [`Halt`], with a borrow of the interpreter that keeps every later
 /// evaluation from starting while it lives. No collection runs in that
 /// time, so the value, and the irritants of the halt's error, stay readable
 /// through [`Fresh::heap`]. One kept past it is rooted with
-/// [`Fresh::root`].
+/// [`Fresh::root`]. A [`Value`] is a plain copy, so one taken out of a
+/// `Fresh` is not kept: once a later collection sweeps its object, reading
+/// it through the heap panics, as a read through any handle to a swept
+/// object does.
+///
+/// A result is read before the next evaluation starts:
+///
+/// ```
+/// let mut interpreter = hume_scheme::Interpreter::new();
+/// let first = interpreter.eval("first", "(list 1 2)");
+/// assert!(first.is_ok());
+/// drop(first);
+/// let second = interpreter.eval("second", "(list 3 4)");
+/// assert!(second.is_ok());
+/// ```
+///
+/// and no evaluation starts while one lives:
+///
+/// ```compile_fail,E0499
+/// let mut interpreter = hume_scheme::Interpreter::new();
+/// let first = interpreter.eval("first", "(list 1 2)");
+/// let second = interpreter.eval("second", "(list 3 4)");
+/// drop(first);
+/// ```
 pub struct Fresh<'i, T> {
     interpreter: &'i Interpreter,
     item: T,

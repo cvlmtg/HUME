@@ -224,7 +224,9 @@ with its message, its irritants and a backtrace of source spans.
 `Fresh`, which holds a shared borrow of the interpreter beside it and reads it
 through the interpreter's heap. While one lives no later
 evaluation compiles, so no collection can sweep the value or an irritant of the
-halt's error before it is read; one kept longer is rooted through the `Fresh`.
+halt's error before it is read; one kept longer is rooted through the `Fresh`. A
+`Value` copied out of a `Fresh` is not kept: once a later collection sweeps its
+object, reading it panics, as a read through any handle to a swept object does.
 `call` takes the procedure and each argument as a `Rooted` and reads every one
 before it pushes anything, so a holder of another interpreter's object panics
 with the VM untouched. Rooting an object of another heap, or one a collection swept,
