@@ -4,8 +4,11 @@
 //! `cargo bench -p hume-scheme --bench vm` runs every workload on every
 //! engine, each in a process of its own under macOS's `/usr/bin/time -l`,
 //! and prints a Markdown table: per engine, the instructions retired per
-//! run net of a process that only sets up, and the fastest run's wall time.
-//! `RUNS` sets the runs per process (default 5). The engines:
+//! run net of a process that only sets up, and the fastest run's wall time,
+//! then Steel's wall time divided by the program engine's. The startup row
+//! gives the instructions of one start, net of a process that starts half
+//! as many times, and the fastest start. `RUNS` sets the runs per process
+//! (default 5). The engines:
 //!
 //! - `eval`: the workload's definitions evaluated in the REPL environment,
 //!   with the embedder natives defined.
@@ -33,7 +36,10 @@ mod workloads;
 
 use workloads::{COMMON, ROUND_TRIPS, Run, WORKLOADS, Workload};
 
-const ENGINES: [&str; 3] = ["eval", "program", "steel"];
+/// Each engine, with how many starts the startup row compares with twice as
+/// many: enough that one start stands out from the cost of the process,
+/// and few for Steel, whose start takes tens of milliseconds.
+const ENGINES: [(&str, usize); 3] = [("eval", 200), ("program", 200), ("steel", 5)];
 
 const DEFAULT_RUNS: usize = 5;
 
@@ -115,29 +121,38 @@ fn table() {
     }
     let runs: usize =
         env::var("RUNS").map_or(DEFAULT_RUNS, |runs| runs.parse().expect("RUNS is a count"));
-    println!("Per run: instructions retired (Mi) and fastest wall time (ms), {runs} runs.\n");
+    println!(
+        "Instructions retired (Mi) and fastest wall time (ms), per run of {runs} runs, \
+         and per start for startup.\n"
+    );
     print!("| workload |");
-    for engine in ENGINES {
+    for (engine, _) in ENGINES {
         print!(" {engine} Mi | {engine} ms |");
     }
-    println!();
-    println!("|---|{}", "--:|".repeat(2 * ENGINES.len()));
+    println!(" steel ÷ program ms |");
+    println!("|---|{}", "--:|".repeat(2 * ENGINES.len() + 1));
     print!("| startup |");
-    for engine in ENGINES {
-        let setup = counted(&["startup", engine, "0"]).expect("every engine starts");
-        let timed = counted(&["startup", engine, &runs.to_string()]).expect("every engine starts");
-        print!(" {} |", net(&timed, &setup, runs).cells());
+    let mut times = Times::default();
+    for (engine, starts) in ENGINES {
+        let once = counted(&["startup", engine, &starts.to_string()]).expect("every engine starts");
+        let twice =
+            counted(&["startup", engine, &(2 * starts).to_string()]).expect("every engine starts");
+        let measured = net(&twice, &once, starts);
+        print!(" {} |", measured.cells());
+        times.note(engine, &measured);
     }
-    println!();
+    println!(" {} |", times.ratio());
     let mut notes = Vec::new();
     for (index, workload) in WORKLOADS.iter().enumerate() {
         print!("| {} |", workload.name);
         let mut hume_values = Vec::new();
         let mut steel_value = None;
-        for engine in ENGINES {
+        let mut times = Times::default();
+        for (engine, _) in ENGINES {
             match measure(engine, index, runs) {
                 Some(measured) => {
                     print!(" {} |", measured.cells());
+                    times.note(engine, &measured);
                     match engine {
                         "steel" => steel_value = Some(measured.value),
                         _ => hume_values.push(measured.value),
@@ -146,7 +161,7 @@ fn table() {
                 None => print!(" n/a | n/a |"),
             }
         }
-        println!();
+        println!(" {} |", times.ratio());
         let hume_value = hume_values
             .first()
             .expect("hume-scheme runs every workload");
@@ -166,6 +181,34 @@ fn table() {
     }
     if !notes.is_empty() {
         println!("\n{}", notes.join("\n"));
+    }
+}
+
+/// The fastest wall times of Steel and of the program engine in one row.
+#[derive(Default)]
+struct Times {
+    steel: Option<Duration>,
+    program: Option<Duration>,
+}
+
+impl Times {
+    fn note(&mut self, engine: &str, measured: &Measured) {
+        match engine {
+            "steel" => self.steel = Some(measured.fastest),
+            "program" => self.program = Some(measured.fastest),
+            _ => {}
+        }
+    }
+
+    /// Steel's time divided by the program engine's, which stays
+    /// comparable across machine states that slow both alike.
+    fn ratio(&self) -> String {
+        match (self.steel, self.program) {
+            (Some(steel), Some(program)) => {
+                format!("{:.1}", steel.as_secs_f64() / program.as_secs_f64())
+            }
+            _ => "n/a".to_owned(),
+        }
     }
 }
 
