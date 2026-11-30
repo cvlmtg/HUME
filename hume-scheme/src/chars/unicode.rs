@@ -1,17 +1,18 @@
 //! The Unicode data `char-numeric?` and `digit-value` need beyond what `std`
 //! gives.
 //!
-//! [`decimal_digit`] reads [`DECIMAL_ZEROS`]: the characters of General_Category
-//! Nd are 77 runs of ten digits, each starting at its zero, so a character's
-//! digit is its distance above the greatest zero at or below it, when that is
-//! under ten. The table is sorted and matches Unicode 18.0.0, the version of the
+//! [`decimal_digit`] reads [`DECIMAL_ZEROS`] for a non-ASCII character: the
+//! characters of General_Category Nd are 77 runs of ten digits, each starting
+//! at its zero, so a character's digit is its distance above the greatest zero
+//! at or below it, when that is under ten. The table holds the zeros of the 76
+//! runs past ASCII. It is sorted and matches Unicode 18.0.0, the version of the
 //! toolchain that `generated_tables_match_the_toolchain_unicode_version` pins.
 //!
 //! # Regenerating the table
 //!
 //! Create a scratch binary crate outside the repository that depends on
 //! `icu_properties = "=2.4.0"`, whose data is Unicode 18.0.0, and run it with
-//! `cargo run --offline`. Walk `(0..=0x10FFFF).filter_map(char::from_u32)` in
+//! `cargo run --offline`. Walk `(0x80..=0x10FFFF).filter_map(char::from_u32)` in
 //! code point order. A `c` whose
 //! `CodePointMapData::<GeneralCategory>::new().get(c)` is `DecimalNumber` is a
 //! zero when its distance from the first character of its run of consecutive
@@ -19,9 +20,8 @@
 //! with uppercase hex digits. For a newer Unicode version, use the release whose
 //! data carries it and update the version above.
 
-/// The zero of each run of ten General_Category Nd characters.
+/// The zero of each run of ten General_Category Nd characters past ASCII.
 const DECIMAL_ZEROS: &[char] = &[
-    '\u{30}',
     '\u{660}',
     '\u{6F0}',
     '\u{7C0}',

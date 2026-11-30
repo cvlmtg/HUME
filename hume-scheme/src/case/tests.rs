@@ -27,7 +27,7 @@ fn folds_with_case_folding_not_lowercase() {
         ("Straße", "strasse"),
     ];
     for (text, expected) in cases {
-        assert_eq!(fold_case(text), expected, "folding {text:?}");
+        assert_eq!(fold_text(text), expected, "folding {text:?}");
     }
 }
 
@@ -35,12 +35,12 @@ fn folds_with_case_folding_not_lowercase() {
 fn borrows_text_that_folds_to_itself() {
     for text in ["", "abc", "set-car!", "x->y"] {
         assert!(
-            matches!(fold_case(text), Cow::Borrowed(borrowed) if borrowed == text),
+            matches!(fold_text(text), Cow::Borrowed(borrowed) if borrowed == text),
             "folding {text:?}"
         );
     }
-    assert_eq!(fold_case("abcDEF"), "abcdef");
-    assert_eq!(fold_case("abc\u{3A3}"), "abc\u{3C3}");
+    assert_eq!(fold_text("abcDEF"), "abcdef");
+    assert_eq!(fold_text("abc\u{3A3}"), "abc\u{3C3}");
 }
 
 #[test]
@@ -61,12 +61,12 @@ fn simple_fold_matches_unicode_for_every_scalar_value() {
     let mut changed = 0;
     for c in scalar_values() {
         let folded = simple_fold(c);
-        let full = fold_case(&c.to_string()).into_owned();
+        let full = fold_text(&c.to_string()).into_owned();
         if full.chars().count() == 1 {
             assert_eq!(folded.to_string(), full, "folding {c:?}");
         } else if folded != c {
             changed += 1;
-            assert_eq!(fold_case(&folded.to_string()), full, "folding {c:?}");
+            assert_eq!(fold_text(&folded.to_string()), full, "folding {c:?}");
         }
     }
     assert_eq!(changed, 32);
@@ -101,7 +101,7 @@ fn simple_fold_exceptions_are_sorted_and_minimal() {
     );
     for &(key, folded) in SIMPLE_FOLD_EXCEPTIONS {
         assert!(
-            fold_case(&key.to_string()).chars().count() > 1,
+            fold_text(&key.to_string()).chars().count() > 1,
             "{key:?} folds to one character"
         );
         assert_ne!(key, folded, "{key:?} folds to itself");

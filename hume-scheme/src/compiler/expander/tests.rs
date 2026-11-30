@@ -25,7 +25,7 @@ fn element_names(stx: &Stx, heap: &Heap) -> Vec<Symbol> {
 #[test]
 fn stx_traversal_spans_both_shapes() {
     let (mut heap, mut symbols) = (Heap::default(), SymbolTable::default());
-    let (_, tail) = read_sole("(b c)", &mut heap, &mut symbols);
+    let (tail, _) = read_sole("(b c)", &mut heap, &mut symbols);
     let [a, b, c] = ["a", "b", "c"].map(|name| symbols.intern(name));
     let list = Stx::list(vec![Stx::of(Value::Symbol(a))], Stx::of(tail));
     assert_eq!(element_names(&list, &heap), [a, b, c]);
@@ -36,7 +36,7 @@ fn stx_traversal_spans_both_shapes() {
     assert_eq!(holders, [None, Some(as_pair(tail)), Some(second)]);
 
     for source in ["#0=(b . #0#)", "(b c . #0=(d e . #0#))", "(b . c)"] {
-        let (_, tail) = read_sole(source, &mut heap, &mut symbols);
+        let (tail, _) = read_sole(source, &mut heap, &mut symbols);
         let list = Stx::list(vec![Stx::of(Value::Symbol(a))], Stx::of(tail));
         assert_eq!(list.length_if_proper(&heap), None, "{source}");
         assert_eq!(Stx::of(tail).length_if_proper(&heap), None, "{source}");
@@ -63,7 +63,7 @@ fn a_million_long_alias_chain_drops() {
 #[test]
 fn to_datum_reuses_reader_data_and_plains_aliases() {
     let (mut heap, mut symbols) = (Heap::default(), SymbolTable::default());
-    let (_, datum) = read_sole("(a (b) c)", &mut heap, &mut symbols);
+    let (datum, _) = read_sole("(a (b) c)", &mut heap, &mut symbols);
     assert_eq!(as_pair(Stx::of(datum).to_datum(&mut heap)), as_pair(datum));
 
     let x = symbols.intern("x");
@@ -93,14 +93,14 @@ fn with_expander<T>(
         let compilation = compile_source(definition, &mut heap, &mut symbols, &mut top);
         assert!(compilation.result.is_ok(), "{definition} does not compile");
     }
-    let (reader, datum) = read_sole(source, &mut heap, &mut symbols);
+    let (datum, spans) = read_sole(source, &mut heap, &mut symbols);
     let name: Rc<str> = Rc::from(SOURCE_NAME);
     top.include_resolver = resolver;
     let environment = top.interaction();
     let expander = Expander::new(
         &mut heap,
         Origin::Text {
-            spans: reader.spans(),
+            spans: &spans,
             source: &name,
         },
         &mut top,

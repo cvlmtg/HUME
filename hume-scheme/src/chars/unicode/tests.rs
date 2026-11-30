@@ -4,7 +4,7 @@ use crate::testing::scalar_values;
 #[test]
 fn decimal_digits_are_general_category_nd() {
     assert!(DECIMAL_ZEROS.windows(2).all(|pair| pair[0] < pair[1]));
-    assert_eq!(DECIMAL_ZEROS.len(), 77);
+    assert_eq!(DECIMAL_ZEROS.len(), 76);
     let mut count = 0;
     for c in scalar_values() {
         let Some(digit) = decimal_digit(c) else {

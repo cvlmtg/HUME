@@ -646,7 +646,7 @@ fn standard_libraries_export_the_report_lists() {
 fn an_only_does_not_walk_the_library() {
     let (mut heap, mut symbols, mut top) = top_level();
     let source = "(only (scheme base) car)";
-    let (_, datum) = read_sole(source, &mut heap, &mut symbols);
+    let (datum, _) = read_sole(source, &mut heap, &mut symbols);
     let set = ImportSet::parse(&heap, &symbols, datum).expect("an import set");
     let library = library(&mut heap, &mut symbols, &mut top, "(scheme base)");
     let yielded = set.yielded(library, &mut symbols).expect("car is exported");
@@ -662,7 +662,7 @@ fn an_only_does_not_walk_the_library() {
         library.stats.reads.get()
     );
 
-    let (_, datum) = read_sole("(scheme base)", &mut heap, &mut symbols);
+    let (datum, _) = read_sole("(scheme base)", &mut heap, &mut symbols);
     let set = ImportSet::parse(&heap, &symbols, datum).expect("an import set");
     let before = library.stats.reads.get();
     let yielded = set.yielded(library, &mut symbols).expect("a library name");
@@ -689,7 +689,7 @@ fn a_rename_onto_a_kept_name_yields_both_bindings() {
             1,
         ),
     ] {
-        let (_, datum) = read_sole(source, &mut heap, &mut symbols);
+        let (datum, _) = read_sole(source, &mut heap, &mut symbols);
         let set = ImportSet::parse(&heap, &symbols, datum).expect("an import set");
         let library = library(&mut heap, &mut symbols, &mut top, "(scheme cxr)");
         let yielded = set.yielded(library, &mut symbols).expect("the set applies");

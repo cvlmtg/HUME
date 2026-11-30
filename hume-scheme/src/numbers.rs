@@ -53,8 +53,6 @@ mod base;
 mod inexact;
 mod text;
 
-pub(crate) use text::Digits;
-
 /// A number a value can be.
 #[derive(Clone, Copy)]
 enum Number {

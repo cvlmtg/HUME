@@ -14,7 +14,7 @@ use crate::reader::{Construct, ReadErrorKind, Reader};
 use crate::testing::{
     MILLION, SOURCE_NAME, TempFile, add1, as_fixnum, as_pair, assert_values, at, call_outcome,
     compile_form, computed_op, datum_text, detached, eval, eval_error, eval_rooted,
-    fill_to_the_floor, halt_error, irritant_texts, printed, span_of, unit_of, written,
+    fill_to_the_floor, halt_error, irritant_texts, printed, serve_loads, span_of, unit_of, written,
 };
 
 mod continuations;
@@ -2951,6 +2951,30 @@ fn include_reads_files_through_the_resolver() {
             },
             at(Some(0..include.len())),
         ]
+    );
+}
+
+#[test]
+fn fold_case_keeps_the_case_of_an_identifier_in_vertical_lines() {
+    let mut interpreter = Interpreter::new();
+    serve_loads(
+        &mut interpreter,
+        &[("ci.scm", "(define |Kept| 1) (define FOLDED 2)")],
+    );
+    eval(&mut interpreter, "(include-ci \"ci.scm\")");
+    assert_values(
+        &mut interpreter,
+        &[
+            ("(list Kept folded)", "(1 2)"),
+            ("#!fold-case (list '|ABC| 'ABC)", "(ABC abc)"),
+            ("#!fold-case (symbol->string '|Ab C|)", "\"Ab C\""),
+            (
+                "#!fold-case (list (eq? (string->symbol \"ABC\") '|ABC|) \
+                                   (eq? (string->symbol \"ABC\") 'ABC) \
+                                   (symbol->string (string->symbol \"ABC\")))",
+                "(#t #f \"ABC\")",
+            ),
+        ],
     );
 }
 

@@ -23,7 +23,7 @@ use crate::host::Host;
 use crate::interpreter::{Fresh, Interpreter};
 use crate::library::{Found, Library, LibraryName, LibraryNamePart};
 use crate::printer::{PrintMode, print};
-use crate::reader::Reader;
+use crate::reader::{Reader, SpanTable};
 use crate::symbol::SymbolTable;
 use crate::toplevel::TopLevel;
 use crate::value::{Value, eqv};
@@ -94,14 +94,14 @@ pub(crate) fn vector_chain(heap: &mut Heap, depth: usize) -> Value {
 }
 
 /// Reads `source`, which must hold one datum and nothing after it, into
-/// `heap` and `symbols`, and returns the reader with the datum.
-pub(crate) fn read_sole<'src>(
-    source: &'src str,
+/// `heap` and `symbols`, and returns the datum with its spans.
+pub(crate) fn read_sole(
+    source: &str,
     heap: &mut Heap,
     symbols: &mut SymbolTable,
-) -> (Reader<'src>, Value) {
+) -> (Value, SpanTable) {
     let mut reader = Reader::new(source);
-    let value = reader
+    let read = reader
         .read(heap, symbols)
         .unwrap_or_else(|error| panic!("{source:?} does not read: {error:?}"))
         .unwrap_or_else(|| panic!("{source:?} holds no datum"));
@@ -109,7 +109,7 @@ pub(crate) fn read_sole<'src>(
         matches!(reader.read(heap, symbols), Ok(None)),
         "{source:?} holds more than one datum"
     );
-    (reader, value)
+    read
 }
 
 /// A fresh heap and symbol table, with the top-level state built in them.
@@ -126,7 +126,7 @@ pub(crate) fn library<'t>(
     top: &'t mut TopLevel,
     source: &str,
 ) -> &'t Library {
-    let (_, datum) = read_sole(source, heap, symbols);
+    let (datum, _) = read_sole(source, heap, symbols);
     let name = LibraryName::parse(heap, symbols, datum).expect("a library name");
     match top.find_library(heap, symbols, &name) {
         Ok(Found::Library(library)) => library,
@@ -164,12 +164,12 @@ pub(crate) fn compile_source_in(
     top: &mut TopLevel,
     environment: EnvironmentHandle,
 ) -> Compilation {
-    let (reader, datum) = read_sole(source, heap, symbols);
+    let (datum, spans) = read_sole(source, heap, symbols);
     let result = compile(
         heap,
         datum,
         Origin::Text {
-            spans: reader.spans(),
+            spans: &spans,
             source: &Rc::from(SOURCE_NAME),
         },
         top,
@@ -179,7 +179,7 @@ pub(crate) fn compile_source_in(
     Compilation {
         datum,
         result,
-        lookups: reader.spans().stats.lookups.get(),
+        lookups: spans.stats.lookups.get(),
     }
 }
 
@@ -387,7 +387,7 @@ pub(crate) fn string_text(interpreter: &Interpreter, value: Value) -> String {
 /// The `write` text of the datum `source` holds, read on a heap of its own.
 pub(crate) fn datum_text(source: &str) -> String {
     let (mut heap, mut symbols) = (Heap::default(), SymbolTable::default());
-    let (_, datum) = read_sole(source, &mut heap, &mut symbols);
+    let (datum, _) = read_sole(source, &mut heap, &mut symbols);
     printed(&heap, &symbols, datum, PrintMode::Write)
 }
 

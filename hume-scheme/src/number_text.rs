@@ -1,5 +1,13 @@
-use super::ReadErrorKind;
-use crate::flonum::{nearest_quotient, times_power_of_two};
+//! Number syntax: the number a numeric token names, the digits of an
+//! integer in a radix, and the text of a flonum. The reader, the printer,
+//! `string->number` and `number->string` read and write numbers only
+//! through this module.
+
+use std::fmt::{self, Write as _};
+use std::{iter, str};
+
+use crate::flonum::{fraction, nearest_quotient, times_power_of_two};
+use crate::reader::ReadErrorKind;
 use crate::value::Value;
 
 #[derive(Clone, Copy)]
@@ -10,8 +18,40 @@ enum Exactness {
 
 /// What a `#` and a letter before a number set.
 enum Prefix {
-    Radix(u32),
+    Radix(Radix),
     Exactness(Exactness),
+}
+
+/// The radix of a number's digits. A `#b`, `#o`, `#d` or `#x` prefix and
+/// the radix argument of `string->number` and `number->string` choose it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Radix {
+    Binary,
+    Octal,
+    Decimal,
+    Hexadecimal,
+}
+
+impl Radix {
+    fn value(self) -> u32 {
+        match self {
+            Self::Binary => 2,
+            Self::Octal => 8,
+            Self::Decimal => 10,
+            Self::Hexadecimal => 16,
+        }
+    }
+
+    /// The bits a digit holds, or `None` in radix 10, which is no power of
+    /// two.
+    fn digit_bits(self) -> Option<u32> {
+        match self {
+            Self::Binary => Some(1),
+            Self::Octal => Some(3),
+            Self::Decimal => None,
+            Self::Hexadecimal => Some(4),
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -20,11 +60,11 @@ enum Sign {
     Minus,
 }
 
-/// The text after the sign of an infinity, which the printer writes too.
-pub(crate) const INF_NAME: &str = "inf.0";
+/// The text after the sign of an infinity.
+const INF_NAME: &str = "inf.0";
 
-/// The text after the sign of a NaN, which the printer writes too.
-pub(crate) const NAN_NAME: &str = "nan.0";
+/// The text after the sign of a NaN.
+const NAN_NAME: &str = "nan.0";
 
 /// The names of the infinity and the NaN after their sign, with their
 /// values up to sign.
@@ -64,7 +104,7 @@ const INFNANS: [(&str, f64); 2] = [(INF_NAME, f64::INFINITY), (NAN_NAME, f64::NA
 /// more: such a ratio reads finite and within a few ulps of its value.
 ///
 /// `radix` is the radix of a number with no `#b`, `#o`, `#d` or `#x` prefix.
-pub(crate) fn read(atom: &str, radix: u32) -> Option<Result<Value, ReadErrorKind>> {
+pub(crate) fn read(atom: &str, radix: Radix) -> Option<Result<Value, ReadErrorKind>> {
     match Number::parse(atom, radix) {
         Some(number) => Some(number.value()),
         None => starts_numerically(atom).then_some(Err(ReadErrorKind::InvalidNumber)),
@@ -88,10 +128,10 @@ fn starts_numerically(atom: &str) -> bool {
 /// The prefix `#` followed by `letter` writes, ASCII case-insensitively.
 fn prefix(letter: u8) -> Option<Prefix> {
     Some(match letter.to_ascii_lowercase() {
-        b'b' => Prefix::Radix(2),
-        b'o' => Prefix::Radix(8),
-        b'd' => Prefix::Radix(10),
-        b'x' => Prefix::Radix(16),
+        b'b' => Prefix::Radix(Radix::Binary),
+        b'o' => Prefix::Radix(Radix::Octal),
+        b'd' => Prefix::Radix(Radix::Decimal),
+        b'x' => Prefix::Radix(Radix::Hexadecimal),
         b'e' => Prefix::Exactness(Exactness::Exact),
         b'i' => Prefix::Exactness(Exactness::Inexact),
         _ => return None,
@@ -100,7 +140,7 @@ fn prefix(letter: u8) -> Option<Prefix> {
 
 /// A `<number>`: its prefixes and the `<complex R>` after them.
 struct Number<'a> {
-    radix: u32,
+    radix: Radix,
     exactness: Option<Exactness>,
     body: Body<'a>,
 }
@@ -123,7 +163,7 @@ enum Real<'a> {
 }
 
 impl<'a> Number<'a> {
-    fn parse(atom: &'a str, default_radix: u32) -> Option<Self> {
+    fn parse(atom: &'a str, default_radix: Radix) -> Option<Self> {
         let mut radix = None;
         let mut exactness = None;
         let mut body = atom;
@@ -189,7 +229,7 @@ impl<'a> Number<'a> {
 }
 
 impl<'a> Body<'a> {
-    fn parse(text: &'a str, radix: u32) -> Option<Self> {
+    fn parse(text: &'a str, radix: Radix) -> Option<Self> {
         if let Some(real) = Real::parse(text, radix) {
             return Some(Self::Real(real));
         }
@@ -198,7 +238,7 @@ impl<'a> Body<'a> {
 }
 
 impl<'a> Real<'a> {
-    fn parse(text: &'a str, radix: u32) -> Option<Self> {
+    fn parse(text: &'a str, radix: Radix) -> Option<Self> {
         if let Some(value) = infnan(text) {
             return Some(Self::Infnan(value));
         }
@@ -212,7 +252,7 @@ impl<'a> Real<'a> {
 
 /// Whether `text` is a `<complex R>` that is not a real: two reals around an
 /// `@`, or an optional real and an imaginary part before a final `i`.
-fn is_complex(text: &str, radix: u32) -> bool {
+fn is_complex(text: &str, radix: Radix) -> bool {
     if let Some((magnitude, angle)) = text.split_once('@') {
         return Real::parse(magnitude, radix).is_some() && Real::parse(angle, radix).is_some();
     }
@@ -230,7 +270,7 @@ fn is_complex(text: &str, radix: u32) -> bool {
 /// Whether `text`, which starts with a sign, is the imaginary part of a
 /// rectangular `<complex R>` without its `i`: the sign, then nothing, a
 /// `<ureal R>`, or `inf.0` or `nan.0`.
-fn is_imaginary(text: &str, radix: u32) -> bool {
+fn is_imaginary(text: &str, radix: Radix) -> bool {
     let unsigned = split_sign(text).1;
     unsigned.is_empty() || infnan(text).is_some() || Ureal::parse(unsigned, radix).is_some()
 }
@@ -277,7 +317,7 @@ struct Decimal<'a> {
 }
 
 impl<'a> Ureal<'a> {
-    fn parse(text: &'a str, radix: u32) -> Option<Self> {
+    fn parse(text: &'a str, radix: Radix) -> Option<Self> {
         if let Some((numerator, denominator)) = text.split_once('/') {
             return (is_digits(numerator, radix) && is_digits(denominator, radix))
                 .then_some(Self::Ratio(numerator, denominator));
@@ -285,7 +325,7 @@ impl<'a> Ureal<'a> {
         if is_digits(text, radix) {
             return Some(Self::Integer(text));
         }
-        if radix == 10 {
+        if radix == Radix::Decimal {
             return Decimal::parse(text).map(Self::Decimal);
         }
         None
@@ -294,9 +334,10 @@ impl<'a> Ureal<'a> {
     /// The magnitude as an exact integer, or `None` when it is not an
     /// integer. Its digits are validated, so parsing them fails only past
     /// `u64`.
-    fn exact_magnitude(&self, radix: u32) -> Result<Option<u64>, ReadErrorKind> {
+    fn exact_magnitude(&self, radix: Radix) -> Result<Option<u64>, ReadErrorKind> {
         let magnitude = |digits| {
-            u64::from_str_radix(digits, radix).map_err(|_| ReadErrorKind::UnrepresentableExact)
+            u64::from_str_radix(digits, radix.value())
+                .map_err(|_| ReadErrorKind::UnrepresentableExact)
         };
         match self {
             Self::Integer(digits) => magnitude(digits).map(Some),
@@ -310,9 +351,9 @@ impl<'a> Ureal<'a> {
     }
 
     /// The magnitude as a flonum.
-    fn inexact_magnitude(&self, radix: u32) -> f64 {
+    fn inexact_magnitude(&self, radix: Radix) -> f64 {
         match self {
-            Self::Integer(digits) if radix == 10 => digits
+            Self::Integer(digits) if radix == Radix::Decimal => digits
                 .parse()
                 .expect("radix-10 digits are Rust float syntax"),
             Self::Integer(digits) => {
@@ -320,7 +361,7 @@ impl<'a> Ureal<'a> {
                 scale(part.significand, radix, part.exponent)
             }
             Self::Ratio(numerator, denominator) => {
-                let fixed = |digits| u64::from_str_radix(digits, radix);
+                let fixed = |digits| u64::from_str_radix(digits, radix.value());
                 if let (Ok(numerator), Ok(denominator)) = (fixed(numerator), fixed(denominator)) {
                     return nearest_quotient(numerator, denominator);
                 }
@@ -356,7 +397,7 @@ impl<'a> Decimal<'a> {
         let exponent = match rest.strip_prefix(['e', 'E']) {
             Some(exponent) => {
                 let (sign, digits) = split_sign(exponent);
-                if !is_digits(digits, 10) {
+                if !is_digits(digits, Radix::Decimal) {
                     return None;
                 }
                 let value = digits.bytes().fold(0i64, |value, digit| {
@@ -432,7 +473,8 @@ fn split_digits(text: &str) -> (&str, &str) {
 
 /// Whether `text` is one or more digits of `radix`. A byte of a non-ASCII
 /// character converts to a char past ASCII, which is no digit.
-fn is_digits(text: &str, radix: u32) -> bool {
+fn is_digits(text: &str, radix: Radix) -> bool {
+    let radix = radix.value();
     !text.is_empty() && text.bytes().all(|byte| char::from(byte).is_digit(radix))
 }
 
@@ -451,8 +493,8 @@ struct Part {
 /// `u64`, which leaves at least 61 bits once one is dropped. The dropped
 /// digits then decide the rounding to 53 bits only by whether any is
 /// nonzero, which the lowest kept bit records.
-fn part(digits: &str, radix: u32) -> Part {
-    if radix == 10 {
+fn part(digits: &str, radix: Radix) -> Part {
+    let Some(digit_bits) = radix.digit_bits() else {
         let significand: f64 = digits
             .parse()
             .expect("radix-10 digits are Rust float syntax");
@@ -472,14 +514,13 @@ fn part(digits: &str, radix: u32) -> Part {
                 .expect("digits and an exponent are Rust float syntax"),
             exponent,
         };
-    }
-    let digit_bits = radix.trailing_zeros();
+    };
     let mut kept = 0u64;
     let mut dropped = 0;
     let mut sticky = false;
     for byte in digits.bytes() {
         let digit = char::from(byte)
-            .to_digit(radix)
+            .to_digit(radix.value())
             .expect("number syntax is validated before its value is read");
         if kept >> (u64::BITS - digit_bits) == 0 {
             kept = kept << digit_bits | u64::from(digit);
@@ -496,11 +537,11 @@ fn part(digits: &str, radix: u32) -> Part {
 
 /// `x · radix^exponent`, where `x` is a [`Part`] significand or the
 /// quotient of two.
-fn scale(x: f64, radix: u32, exponent: i64) -> f64 {
+fn scale(x: f64, radix: Radix, exponent: i64) -> f64 {
     if exponent == 0 {
         return x;
     }
-    if radix == 10 {
+    let Some(digit_bits) = radix.digit_bits() else {
         // An f64's decimal expansion has at most 767 significant digits, so
         // this text is its value, and the parse rounds the product once.
         let text = format!("{x:.766e}");
@@ -511,6 +552,178 @@ fn scale(x: f64, radix: u32, exponent: i64) -> f64 {
         return format!("{digits}e{}", power + exponent)
             .parse()
             .expect("digits and an exponent are Rust float syntax");
+    };
+    times_power_of_two(x, exponent * i64::from(digit_bits))
+}
+
+/// The text of an integer in a [`Radix`], lowercase digits after
+/// a `-` when it is negative, held on the stack.
+pub(crate) struct Digits {
+    /// The text is `bytes[start..]`. 65 bytes hold a sign and the 64 digits
+    /// of the largest magnitude in radix 2.
+    bytes: [u8; 65],
+    start: usize,
+}
+
+impl Digits {
+    pub(crate) fn of(n: i64, radix: Radix) -> Self {
+        let mut digits = Self::of_magnitude(n.unsigned_abs(), radix);
+        if n < 0 {
+            digits.start -= 1;
+            digits.bytes[digits.start] = b'-';
+        }
+        digits
     }
-    times_power_of_two(x, exponent * i64::from(radix.trailing_zeros()))
+
+    /// The digits of `value`, with no sign.
+    fn of_magnitude(mut value: u64, radix: Radix) -> Self {
+        let radix = u64::from(radix.value());
+        let mut digits = Self {
+            bytes: [0; 65],
+            start: 65,
+        };
+        loop {
+            digits.start -= 1;
+            digits.bytes[digits.start] = b"0123456789abcdef"[(value % radix) as usize];
+            value /= radix;
+            if value == 0 {
+                return digits;
+            }
+        }
+    }
+
+    pub(crate) fn as_str(&self) -> &str {
+        str::from_utf8(&self.bytes[self.start..]).expect("digits and a sign are ASCII")
+    }
+}
+
+/// Appends the text of `x` in `radix` to `out`, text that [`read`] reads
+/// back as `x` in that radix.
+///
+/// R7RS §6.2.7 asks for "a decimal point" and "the minimum number of digits
+/// (exclusive of exponent and trailing zeroes)" that read back to the same
+/// number, and leaves the layout to the implementation. In radix 10 a finite
+/// flonum is written with the shortest digits that read back to its bits,
+/// positional when it is zero or `1e-4 <= |x| < 1e16`, in exponent form
+/// otherwise, and with at least one digit on each side of the point:
+/// `100.0`, `0.0001`, `1.0e16`, `1.0e-5`. The sign is written only when the
+/// sign bit is set, so negative zero is `-0.0`.
+///
+/// In radix 2, 8 or 16 a finite flonum `m · 2^e` is `#i` and that exact
+/// value as an integer or as `m` over `2^-e`. [`read`] values each of those
+/// parts, and so their quotient, without rounding, so the text reads back as
+/// the same flonum.
+///
+/// An infinity is written with its sign and its name in every radix, where
+/// it reads. Every NaN is written `+nan.0`, whatever its sign bit, which the
+/// hardware sets differently for the same operation: §6.2.4 says "The use of
+/// signs in the written representation does not necessarily reflect the
+/// underlying sign of the NaN value".
+pub(crate) fn write_flonum(x: f64, radix: Radix, out: &mut String) {
+    if x.is_nan() {
+        out.push('+');
+        out.push_str(NAN_NAME);
+        return;
+    }
+    if x.is_infinite() {
+        out.push(if x.is_sign_negative() { '-' } else { '+' });
+        out.push_str(INF_NAME);
+        return;
+    }
+    if let Some(digit_bits) = radix.digit_bits() {
+        // Pushes the digits of `value · 2^power`, where `value` shifted by
+        // less than a digit fits a `u64`.
+        let push_digits = |out: &mut String, value: u64, power: u32| {
+            let value = value << (power % digit_bits);
+            out.push_str(Digits::of_magnitude(value, radix).as_str());
+            out.extend(iter::repeat_n('0', (power / digit_bits) as usize));
+        };
+        let (m, e) = fraction(x);
+        out.push_str("#i");
+        if x.is_sign_negative() {
+            out.push('-');
+        }
+        if e >= 0 {
+            push_digits(out, m.unsigned_abs(), e.unsigned_abs());
+        } else {
+            push_digits(out, m.unsigned_abs(), 0);
+            out.push('/');
+            push_digits(out, 1, e.unsigned_abs());
+        }
+        return;
+    }
+    if x.is_sign_negative() {
+        out.push('-');
+    }
+    // `{:e}` without a precision writes the shortest digits that read back
+    // to the same value, as `d` or `d.ddd`, then `e` and the exponent, with a
+    // `-` only when it is negative.
+    let mut scientific = Scientific::default();
+    write!(scientific, "{:e}", x.abs()).expect("`{:e}` of an f64 fits in a `Scientific`");
+    let (mantissa, exponent_text) = scientific
+        .as_str()
+        .split_once('e')
+        .expect("`{:e}` writes an exponent");
+    let exponent: i32 = exponent_text
+        .parse()
+        .expect("`{:e}` writes a decimal exponent");
+    let (lead, rest) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    match exponent {
+        0..=15 => {
+            // The point goes after digit `exponent + 1` of `lead` and `rest`.
+            let whole_from_rest = exponent.unsigned_abs() as usize;
+            out.push_str(lead);
+            if whole_from_rest < rest.len() {
+                let (whole, fraction) = rest.split_at(whole_from_rest);
+                out.push_str(whole);
+                out.push('.');
+                out.push_str(fraction);
+            } else {
+                out.push_str(rest);
+                out.extend(iter::repeat_n('0', whole_from_rest - rest.len()));
+                out.push_str(".0");
+            }
+        }
+        -4..=-1 => {
+            out.push_str("0.");
+            out.extend(iter::repeat_n('0', exponent.unsigned_abs() as usize - 1));
+            out.push_str(lead);
+            out.push_str(rest);
+        }
+        _ => {
+            out.push_str(lead);
+            out.push('.');
+            out.push_str(if rest.is_empty() { "0" } else { rest });
+            out.push('e');
+            out.push_str(exponent_text);
+        }
+    }
+}
+
+/// The `{:e}` text of an f64, held on the stack. The longest is 23 bytes,
+/// `2.2250738585072014e-308`: 17 digits, the point, `e`, `-` and 3 exponent
+/// digits.
+#[derive(Default)]
+struct Scientific {
+    bytes: [u8; 23],
+    len: usize,
+}
+
+impl Scientific {
+    fn as_str(&self) -> &str {
+        str::from_utf8(&self.bytes[..self.len]).expect("`{:e}` writes ASCII")
+    }
+}
+
+impl fmt::Write for Scientific {
+    /// Appends `s`, or fails when it does not fit.
+    fn write_str(&mut self, s: &str) -> fmt::Result {
+        let end = self.len + s.len();
+        self.bytes
+            .get_mut(self.len..end)
+            .ok_or(fmt::Error)?
+            .copy_from_slice(s.as_bytes());
+        self.len = end;
+        Ok(())
+    }
 }

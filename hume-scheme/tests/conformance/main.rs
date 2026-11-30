@@ -271,13 +271,12 @@ fn section_failures(
     let mut reader = Reader::new(source);
     let skips: Vec<&Skip> = skips.iter().filter(|skip| skip.section == name).collect();
     let mut matched = vec![false; skips.len()];
-    while let Some(form) = reader
+    while let Some((form, spans)) = reader
         .read(&mut heap, &mut symbols)
         .unwrap_or_else(|error| panic!("{file} does not read: {error:?}"))
     {
         let key = written(&heap, &symbols, form);
-        let span = reader
-            .spans()
+        let span = spans
             .get(form)
             .unwrap_or_else(|| panic!("{file}: the top-level form {key} has no source span"));
         let text = &source[span];

@@ -180,7 +180,7 @@ fn round_trip(
     mode: PrintMode,
 ) -> Correspondence {
     let text = printed(heap, symbols, value, mode);
-    let (_, read) = read_sole(&text, heap, symbols);
+    let (read, _) = read_sole(&text, heap, symbols);
     same_datum(heap, value, read)
 }
 
@@ -307,7 +307,7 @@ fn write_references_a_cycle_after_its_label() {
     let text = printed(&heap, &symbols, value, PrintMode::Write);
     insta::assert_snapshot!(text, @"(#0=(1 . #0#) #0#)");
 
-    let read = as_pair(read_sole(&text, &mut heap, &mut symbols).1);
+    let read = as_pair(read_sole(&text, &mut heap, &mut symbols).0);
     let first = as_pair(heap.car(read));
     let second = as_pair(heap.car(as_pair(heap.cdr(read))));
     assert_eq!(first, second);
@@ -524,7 +524,7 @@ fn assert_shortest(heap: &mut Heap, symbols: &mut SymbolTable, x: f64) {
 /// The text `x` writes as, and the flonum that text reads back as.
 fn written_flonum(heap: &mut Heap, symbols: &mut SymbolTable, x: f64) -> (String, f64) {
     let text = printed(heap, symbols, Value::Flonum(x), PrintMode::Write);
-    let Value::Flonum(read) = read_sole(&text, heap, symbols).1 else {
+    let Value::Flonum(read) = read_sole(&text, heap, symbols).0 else {
         panic!("{text} reads back as another kind")
     };
     (text, read)

@@ -27,7 +27,7 @@
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use super::walk::{Container, Datum, Left, Position, Step, Walk};
+use super::walk::{Left, Step, Walk};
 use crate::heap::{Heap, HeapRef};
 use crate::value::Value;
 
@@ -50,21 +50,17 @@ pub(super) fn labels(heap: &Heap, root: Value, rule: Rule) -> FxHashMap<HeapRef,
     let mut walk = Walk::new(root);
     while let Some(step) = walk.next(heap) {
         match step {
-            Step::Datum(Datum::Container(container), position) => {
-                let object = HeapRef::from(container);
-                if labelled.contains_key(&object) {
-                    continue;
-                }
-                if !reached.insert(object) {
-                    labelled.insert(object, None);
-                    continue;
-                }
-                match (container, position) {
-                    (Container::Pair(_), Position::Tail) => walk.continue_list(heap),
-                    _ => walk.enter(container),
+            Step::Container(enter, _) => {
+                if enters(&mut labelled, &mut reached, enter.container().into()) {
+                    enter.enter();
                 }
             }
-            Step::Datum(Datum::Leaf(_), _) => {}
+            Step::Tail(tail) => {
+                if enters(&mut labelled, &mut reached, tail.pair().into()) {
+                    tail.continue_list();
+                }
+            }
+            Step::Leaf(..) => {}
             Step::Leave(left) => {
                 if rule == Rule::Cycles {
                     match left {
@@ -82,4 +78,22 @@ pub(super) fn labels(heap: &Heap, root: Value, rule: Rule) -> FxHashMap<HeapRef,
         }
     }
     labelled
+}
+
+/// Whether the walk enters `object`, a container it has just reached: not
+/// when `object` is labelled, and not when it is in `reached`, which labels
+/// it. An object entered joins `reached`.
+fn enters(
+    labelled: &mut FxHashMap<HeapRef, Option<usize>>,
+    reached: &mut FxHashSet<HeapRef>,
+    object: HeapRef,
+) -> bool {
+    if labelled.contains_key(&object) {
+        return false;
+    }
+    if !reached.insert(object) {
+        labelled.insert(object, None);
+        return false;
+    }
+    true
 }

@@ -10,7 +10,7 @@ use std::iter;
 use std::ops::Range;
 
 use crate::builtin::{Builtin, index};
-use crate::case::{fold_case, fold_chars};
+use crate::case::{fold_chars, fold_text};
 use crate::chars::character;
 use crate::code::{Arity, Relation};
 use crate::error::Error;
@@ -209,7 +209,7 @@ pub(crate) const PROCEDURES: &[Builtin] = &[
         map_text(heap, a, str::to_lowercase)
     }),
     Builtin::unary("string-foldcase", |heap, _, a| {
-        map_text(heap, a, |text| fold_case(text).into_owned())
+        map_text(heap, a, |text| fold_text(text).into_owned())
     }),
     Builtin::variadic("string-copy", Arity::Between { min: 1, max: 3 }, copy),
     Builtin::ternary("substring", |heap, symbols, a, b, c| {

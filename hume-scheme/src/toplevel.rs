@@ -256,14 +256,14 @@ pub(crate) fn read_data(
 ) -> Result<Vec<(Value, SpanTable)>, Error> {
     let mut reader = Reader::new(text);
     if fold_case {
-        reader = reader.fold_case();
+        reader = reader.folding_case();
     }
     let mut data = Vec::new();
-    while let Some(datum) = reader
+    while let Some(read) = reader
         .read(heap, symbols)
         .map_err(|error| Error::read(error, source))?
     {
-        data.push((datum, reader.take_spans()));
+        data.push(read);
     }
     Ok(data)
 }

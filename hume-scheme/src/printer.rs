@@ -1,19 +1,16 @@
 //! The printer: writes a value as text, as R7RS §6.13.3's `display`,
 //! `write`, `write-shared` and `write-simple` do.
 //!
-//! A print makes two passes over the value, and both follow one traversal,
-//! `walk::Walk`, which alone decides the order the parts of a value are
-//! visited in. The label pass (`labels`) finds the pairs and vectors that
-//! print with a datum label, and the print pass writes the text, numbering
-//! the labels from 0 in the order they appear. Both passes visit the same
-//! datums in the same order and skip a labelled object at the same places,
-//! so every `#n#` follows its `#n=`. `write-simple` makes no label pass. The
-//! walk keeps its nesting on a frame stack, so a value nested to any depth
+//! Datum labels are numbered from 0 in the order they appear, and every
+//! `#n#` follows its `#n=`: the pass that finds the labelled objects and the
+//! pass that writes the text visit the same datums in the same order and
+//! skip a labelled object at the same places. A value nested to any depth
 //! prints in constant Rust stack.
 //!
 //! The printer writes the reader's syntax back with the reader's own tables:
-//! its character names, mnemonic escapes and infnan names, and its
-//! classification of an atom.
+//! its character names, mnemonic escapes and delimiters, and its
+//! classification of an atom. It writes numbers with `number_text`, which
+//! the reader reads them with.
 //!
 //! The report leaves the following to the implementation; all four modes
 //! share them:
@@ -50,7 +47,6 @@
 //! as that symbol; a symbol prints bare only when its name is all ASCII and
 //! classifies as an identifier.
 
-mod flonum;
 mod invisible;
 mod labels;
 mod walk;
@@ -60,12 +56,12 @@ use std::fmt::{self, Write as _};
 use rustc_hash::FxHashMap;
 
 use crate::heap::{Heap, HeapRef};
-use crate::numbers::Digits;
-use crate::reader::{Atom, CHARACTER_NAMES, MNEMONIC_ESCAPES, classify_atom};
+use crate::number_text::{Digits, Radix, write_flonum};
+use crate::reader::{Atom, CHARACTER_NAMES, Delimiter, MNEMONIC_ESCAPES, classify_atom};
 use crate::symbol::{Symbol, SymbolTable};
 use crate::value::Value;
 use labels::{Rule, labels};
-use walk::{Container, Datum, Leaf, Position, Step, Walk};
+use walk::{Container, Leaf, Position, Step, Walk};
 
 /// How [`print()`] writes a value: one mode per R7RS output procedure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -101,7 +97,7 @@ enum Style {
 ///
 /// let mut heap = Heap::default();
 /// let mut symbols = SymbolTable::default();
-/// let pair = Reader::new("(1 . 2)")
+/// let (pair, _) = Reader::new("(1 . 2)")
 ///     .read(&mut heap, &mut symbols)
 ///     .expect("the source reads")
 ///     .expect("the source holds a datum");
@@ -116,7 +112,7 @@ enum Style {
 ///     let read = Reader::new(&text)
 ///         .read(&mut heap, &mut symbols)
 ///         .expect("the text reads");
-///     let Some(Value::Pair(read)) = read else {
+///     let Some((Value::Pair(read), _)) = read else {
 ///         panic!("{text} reads back as another kind");
 ///     };
 ///     let (Value::Fixnum(1), Value::Fixnum(2)) = (heap.car(read), heap.cdr(read)) else {
@@ -131,61 +127,83 @@ pub fn print(heap: &Heap, symbols: &SymbolTable, value: Value, mode: PrintMode, 
         PrintMode::WriteShared => (Some(Rule::Shared), Style::Written),
         PrintMode::WriteSimple => (None, Style::Written),
     };
-    // Each labelled object, with the number its `#n=` got once it is printed.
-    let mut numbers: FxHashMap<HeapRef, Option<usize>> = rule
-        .map(|rule| labels(heap, value, rule))
-        .unwrap_or_default();
-    let mut next_number = 0;
+    let mut numbering = Numbering {
+        numbers: rule
+            .map(|rule| labels(heap, value, rule))
+            .unwrap_or_default(),
+        next: 0,
+    };
     let mut walk = Walk::new(value);
     while let Some(step) = walk.next(heap) {
-        let (datum, position) = match step {
-            Step::Datum(datum, position) => (datum, position),
-            Step::Leave(_) => {
-                out.push(')');
-                continue;
+        match step {
+            Step::Leave(_) => out.push(')'),
+            Step::Leaf(Leaf::EmptyList, Position::Tail) => {}
+            Step::Leaf(leaf, position) => {
+                separate(position, out);
+                leaf_text(heap, symbols, leaf, style, out);
             }
-        };
-        let number = match datum {
-            Datum::Container(container) => numbers.get_mut(&HeapRef::from(container)),
-            Datum::Leaf(_) => None,
-        };
-        match position {
-            Position::First => {}
-            Position::Later => out.push(' '),
-            Position::Tail => match (datum, &number) {
-                (Datum::Leaf(Leaf::EmptyList), _) => continue,
-                (Datum::Container(Container::Pair(_)), None) => {
-                    walk.continue_list(heap);
-                    continue;
+            Step::Container(enter, position) => {
+                separate(position, out);
+                if numbering.opens(enter.container(), out) {
+                    enter.enter();
                 }
-                (Datum::Leaf(_), _)
-                | (Datum::Container(Container::Pair(_)), Some(_))
-                | (Datum::Container(Container::Vector(_)), _) => out.push_str(" . "),
-            },
-        }
-        match datum {
-            Datum::Leaf(leaf) => leaf_text(heap, symbols, leaf, style, out),
-            Datum::Container(container) => {
-                if let Some(number) = number {
-                    match *number {
-                        Some(printed) => {
-                            append(out, format_args!("#{printed}#"));
-                            continue;
-                        }
-                        None => {
-                            *number = Some(next_number);
-                            append(out, format_args!("#{next_number}="));
-                            next_number += 1;
-                        }
+            }
+            Step::Tail(tail) => {
+                let container = Container::Pair(tail.pair());
+                if numbering.numbers.contains_key(&HeapRef::from(container)) {
+                    separate(Position::Tail, out);
+                    if numbering.opens(container, out) {
+                        tail.enter();
                     }
+                } else {
+                    tail.continue_list();
                 }
-                out.push_str(match container {
-                    Container::Pair(_) => "(",
-                    Container::Vector(_) => "#(",
-                });
-                walk.enter(container);
             }
         }
+    }
+}
+
+/// Appends what comes before a datum at `position`.
+fn separate(position: Position, out: &mut String) {
+    match position {
+        Position::First => {}
+        Position::Later => out.push(' '),
+        Position::Tail => out.push_str(" . "),
+    }
+}
+
+/// The datum labels a print writes.
+struct Numbering {
+    /// Each labelled object, with the number its `#n=` got once it is
+    /// printed.
+    numbers: FxHashMap<HeapRef, Option<usize>>,
+    /// The number the next `#n=` gets.
+    next: usize,
+}
+
+impl Numbering {
+    /// Appends the text that opens `container`, and whether the walk enters
+    /// it: its `#n=` label and its opening parenthesis, or its `#n#`
+    /// reference when its label is printed already.
+    fn opens(&mut self, container: Container, out: &mut String) -> bool {
+        if let Some(number) = self.numbers.get_mut(&HeapRef::from(container)) {
+            match *number {
+                Some(printed) => {
+                    append(out, format_args!("#{printed}#"));
+                    return false;
+                }
+                None => {
+                    *number = Some(self.next);
+                    append(out, format_args!("#{}=", self.next));
+                    self.next += 1;
+                }
+            }
+        }
+        out.push_str(match container {
+            Container::Pair(_) => "(",
+            Container::Vector(_) => "#(",
+        });
+        true
     }
 }
 
@@ -197,8 +215,8 @@ fn append(out: &mut String, args: fmt::Arguments<'_>) {
 
 fn leaf_text(heap: &Heap, symbols: &SymbolTable, leaf: Leaf, style: Style, out: &mut String) {
     match leaf {
-        Leaf::Fixnum(n) => out.push_str(Digits::of(n, 10).as_str()),
-        Leaf::Flonum(x) => flonum::flonum(x, out),
+        Leaf::Fixnum(n) => out.push_str(Digits::of(n, Radix::Decimal).as_str()),
+        Leaf::Flonum(x) => write_flonum(x, Radix::Decimal, out),
         Leaf::Char(c) => match style {
             Style::Raw => out.push(c),
             Style::Written => written_char(c, out),
@@ -285,15 +303,6 @@ fn written_char(c: char, out: &mut String) {
     }
 }
 
-/// The text a string or a `|...|` symbol is enclosed in.
-#[derive(Clone, Copy)]
-enum Delimiter {
-    /// `"`, a string.
-    Quote,
-    /// `|`, a symbol.
-    Bar,
-}
-
 /// Appends `text` enclosed in `delimiter`, escaped so the reader reads it
 /// back as `text`.
 ///
@@ -307,10 +316,7 @@ enum Delimiter {
 /// grammar has no `\\` in a symbol. A return is always escaped, since the
 /// reader reads a raw one in a string as a linefeed.
 fn delimited(text: impl Iterator<Item = char>, delimiter: Delimiter, out: &mut String) {
-    let quote = match delimiter {
-        Delimiter::Quote => '"',
-        Delimiter::Bar => '|',
-    };
+    let quote = char::from(delimiter.byte());
     out.push(quote);
     for c in text {
         if c == quote {

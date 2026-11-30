@@ -50,12 +50,13 @@
 //! scope's parameters, bound before any of its inits or expressions is
 //! expanded. Code reads and assigns such a variable through checked
 //! instructions when code can reach it before its definition has run, which
-//! the definitions pass decides once the form is expanded. A body definition binds in the body's own scope, so a keyword only
-//! an enclosing form depends on may be defined there, but not one the
-//! body's own scan read to find its definitions. A body's syntax definition
-//! binds a macro in that scope for the forms after it, and the init of a
-//! definition before it may not use it. A `define-values` is one
-//! definition of all its variables, with one init.
+//! the definitions pass decides once the form is expanded. A body
+//! definition binds in the body's own scope, so a keyword only an enclosing
+//! form depends on may be defined there, but not one the body's own scan
+//! read to find its definitions. A body's syntax definition binds a macro
+//! in that scope for the forms after it, and the init of a definition
+//! before it may not use it. A `define-values` is one definition of all its
+//! variables, with one init.
 //!
 //! `cond-expand`, `include`, `include-ci` and `define-record-type` rewrite
 //! to a `begin`, which a body splices in as it does a macro use's

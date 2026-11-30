@@ -10,7 +10,7 @@
 //! one-to-one folding (statuses C and S of `CaseFolding.txt`) by the same rule,
 //! over the full folding and [`SIMPLE_FOLD_EXCEPTIONS`].
 //!
-//! [`fold_case`] folds each character on its own: the character's entry in
+//! [`fold_text`] folds each character on its own: the character's entry in
 //! [`FOLD_EXCEPTIONS`] if it has one, else `char::to_lowercase`. Folding one
 //! character at a time skips `str::to_lowercase`'s final-sigma rule, so `ΣΑΣ`
 //! folds to `σασ`. A fold can be longer than one character (`ß` folds to
@@ -494,7 +494,7 @@ pub(crate) fn fold_chars(chars: impl Iterator<Item = char>) -> impl Iterator<Ite
 
 /// The case folding of `text` as text. Text with no uppercase ASCII and no
 /// non-ASCII character is its own folding and is borrowed.
-pub(crate) fn fold_case(text: &str) -> Cow<'_, str> {
+pub(crate) fn fold_text(text: &str) -> Cow<'_, str> {
     let Some(first) = text
         .bytes()
         .position(|byte| byte.is_ascii_uppercase() || !byte.is_ascii())

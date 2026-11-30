@@ -1210,7 +1210,7 @@ fn read(heap: &mut Heap, symbols: &mut SymbolTable, arguments: &[Value]) -> Resu
     });
     heap.port_mut(handle, |slot| *slot = Port(Kind::TextInput(port)));
     match outcome.map_err(|fault| raise(heap, handle, fault))? {
-        Ok(datum) => Ok(datum.unwrap_or(Value::Eof)),
+        Ok(read) => Ok(read.map_or(Value::Eof, |(datum, _)| datum)),
         Err(error) => Err(Error::read_error(error)),
     }
 }

@@ -321,7 +321,7 @@ impl Text {
         symbols: &mut SymbolTable,
         top: &mut TopLevel,
     ) -> Result<Option<TopLevelForm>, Error> {
-        let Some(datum) = self
+        let Some((datum, spans)) = self
             .reader
             .read_next(heap, symbols)
             .map_err(|error| Error::read(error, &self.source))?
@@ -330,7 +330,7 @@ impl Text {
             return Ok(None);
         };
         let origin = Origin::Text {
-            spans: self.reader.spans(),
+            spans: &spans,
             source: &self.source,
         };
         top_level_form(
@@ -720,11 +720,11 @@ impl Vm {
         let source: Rc<str> = Rc::from(source);
         let not_it = || Error::library_source_does_not_define(name.datum());
         let mut reader = Reader::new(&text);
-        let form = reader
+        let (form, spans) = reader
             .read(heap, symbols)
             .map_err(|error| Error::read(error, &source))?
             .ok_or_else(not_it)?;
-        let spans = Rc::new(reader.take_spans());
+        let spans = Rc::new(spans);
         if reader
             .read(heap, symbols)
             .map_err(|error| Error::read(error, &source))?

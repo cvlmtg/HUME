@@ -23,7 +23,7 @@ use crate::value::Value;
 
 /// A value as the walk sees it: a container it can enter, or a leaf.
 #[derive(Clone, Copy)]
-pub(super) enum Datum {
+enum Datum {
     Container(Container),
     Leaf(Leaf),
 }
@@ -102,15 +102,80 @@ pub(super) enum Position {
     First,
     /// An element after the first.
     Later,
-    /// The cdr of the pair a list frame is at, `()` included.
+    /// The cdr of the pair a list frame is at, `()` included, when it is not
+    /// a pair.
     Tail,
 }
 
-/// What the walk visits next.
-pub(super) enum Step {
-    Datum(Datum, Position),
+/// What the walk visits next. A container comes with the guard that enters
+/// it, and dropping the guard skips the container.
+pub(super) enum Step<'w> {
+    Leaf(Leaf, Position),
+    Container(Enter<'w>, Position),
+    /// The cdr of the pair a list frame is at, when it is a pair.
+    Tail(Tail<'w>),
     /// An entered container has no datum left.
     Leave(Left),
+}
+
+/// A container the walk has just yielded.
+pub(super) struct Enter<'w> {
+    frames: &'w mut Vec<Frame>,
+    container: Container,
+}
+
+impl Enter<'_> {
+    pub(super) fn container(&self) -> Container {
+        self.container
+    }
+
+    /// Opens a frame for the container: its contents come next, then its
+    /// leave.
+    pub(super) fn enter(self) {
+        self.frames.push(match self.container {
+            Container::Pair(pair) => Frame::List {
+                opened: pair,
+                at: pair,
+                next: Slot::Car { first: true },
+            },
+            Container::Vector(vector) => Frame::Vector { vector, next: 0 },
+        });
+    }
+}
+
+/// A pair the walk has just yielded as the tail of a list. The list's frame
+/// is the top one of `frames`.
+pub(super) struct Tail<'w> {
+    frames: &'w mut Vec<Frame>,
+    /// The pair the list's frame was opened for.
+    opened: PairHandle,
+    pair: PairHandle,
+}
+
+impl Tail<'_> {
+    pub(super) fn pair(&self) -> PairHandle {
+        self.pair
+    }
+
+    /// Opens a frame for the pair, as for any container.
+    pub(super) fn enter(self) {
+        Enter {
+            frames: self.frames,
+            container: Container::Pair(self.pair),
+        }
+        .enter();
+    }
+
+    /// Moves the list's frame to the pair, so its car comes next as a later
+    /// element of the same list and no leave is owed for it.
+    pub(super) fn continue_list(self) {
+        self.frames.pop();
+        self.frames.push(Frame::List {
+            opened: self.opened,
+            at: self.pair,
+            next: Slot::Car { first: false },
+        });
+    }
 }
 
 /// The container a frame was opened for, as its frame leaves.
@@ -180,83 +245,71 @@ impl Walk {
         }
     }
 
-    pub(super) fn next(&mut self, heap: &Heap) -> Option<Step> {
-        if let Some(root) = self.root.take() {
-            return Some(Step::Datum(Datum::of(root), Position::First));
-        }
-        let (datum, position) = match self.frames.last_mut()? {
-            Frame::List { opened, at, next } => match *next {
-                Slot::Car { first } => {
-                    *next = Slot::Cdr;
-                    let position = if first {
-                        Position::First
-                    } else {
-                        Position::Later
-                    };
-                    (heap.car(*at), position)
-                }
-                Slot::Cdr => {
-                    *next = Slot::Done;
-                    (heap.cdr(*at), Position::Tail)
-                }
-                Slot::Done => {
-                    let spine = Spine {
-                        first: *opened,
-                        last: *at,
-                    };
-                    self.frames.pop();
-                    return Some(Step::Leave(Left::List(spine)));
-                }
-            },
-            Frame::Vector { vector, next } => match heap.vector(*vector).get(*next) {
-                Some(&element) => {
-                    let position = if *next == 0 {
-                        Position::First
-                    } else {
-                        Position::Later
-                    };
-                    *next += 1;
-                    (element, position)
-                }
-                None => {
-                    let vector = *vector;
-                    self.frames.pop();
-                    return Some(Step::Leave(Left::Vector(vector)));
-                }
-            },
+    pub(super) fn next(&mut self, heap: &Heap) -> Option<Step<'_>> {
+        let (datum, position) = if let Some(root) = self.root.take() {
+            (Datum::of(root), Position::First)
+        } else {
+            match self.frames.last_mut()? {
+                Frame::List { opened, at, next } => match *next {
+                    Slot::Car { first } => {
+                        *next = Slot::Cdr;
+                        let position = if first {
+                            Position::First
+                        } else {
+                            Position::Later
+                        };
+                        (Datum::of(heap.car(*at)), position)
+                    }
+                    Slot::Cdr => {
+                        *next = Slot::Done;
+                        let opened = *opened;
+                        match Datum::of(heap.cdr(*at)) {
+                            Datum::Container(Container::Pair(pair)) => {
+                                return Some(Step::Tail(Tail {
+                                    frames: &mut self.frames,
+                                    opened,
+                                    pair,
+                                }));
+                            }
+                            datum => (datum, Position::Tail),
+                        }
+                    }
+                    Slot::Done => {
+                        let spine = Spine {
+                            first: *opened,
+                            last: *at,
+                        };
+                        self.frames.pop();
+                        return Some(Step::Leave(Left::List(spine)));
+                    }
+                },
+                Frame::Vector { vector, next } => match heap.vector(*vector).get(*next) {
+                    Some(&element) => {
+                        let position = if *next == 0 {
+                            Position::First
+                        } else {
+                            Position::Later
+                        };
+                        *next += 1;
+                        (Datum::of(element), position)
+                    }
+                    None => {
+                        let vector = *vector;
+                        self.frames.pop();
+                        return Some(Step::Leave(Left::Vector(vector)));
+                    }
+                },
+            }
         };
-        Some(Step::Datum(Datum::of(datum), position))
-    }
-
-    /// Opens a frame for `container`, which the walk has just yielded: its
-    /// contents come next, then its leave.
-    pub(super) fn enter(&mut self, container: Container) {
-        self.frames.push(match container {
-            Container::Pair(pair) => Frame::List {
-                opened: pair,
-                at: pair,
-                next: Slot::Car { first: true },
-            },
-            Container::Vector(vector) => Frame::Vector { vector, next: 0 },
-        });
-    }
-
-    /// Moves the current list frame to the tail the walk has just yielded,
-    /// so its car comes next as a later element of the same list and no
-    /// leave is owed for it. Panics unless the current frame is a list frame
-    /// that has yielded its tail and that tail is a pair.
-    pub(super) fn continue_list(&mut self, heap: &Heap) {
-        let Some(Frame::List { at, next, .. }) = self.frames.last_mut() else {
-            panic!("a list continues only from a tail");
-        };
-        assert!(
-            matches!(next, Slot::Done),
-            "a list continues only from a tail"
-        );
-        let Value::Pair(tail) = heap.cdr(*at) else {
-            panic!("a list continues only to a pair");
-        };
-        *at = tail;
-        *next = Slot::Car { first: false };
+        Some(match datum {
+            Datum::Container(container) => Step::Container(
+                Enter {
+                    frames: &mut self.frames,
+                    container,
+                },
+                position,
+            ),
+            Datum::Leaf(leaf) => Step::Leaf(leaf, position),
+        })
     }
 }
