@@ -128,7 +128,7 @@ use crate::code::FormalsShape;
 use crate::error::{Error, Location, Span};
 use crate::globals::GlobalSlot;
 use crate::heap::{EnvironmentHandle, Heap, HeapRef, PairHandle, StringHandle};
-use crate::symbol::{Symbol, SymbolTable};
+use crate::symbol::Symbol;
 use crate::toplevel::{Reading, TopLevel};
 use crate::value::Value;
 pub(crate) use environment::{Environment, Export, ImportConflict};
@@ -600,18 +600,17 @@ fn links(identifier: &Identifier, sight: Sight) -> impl Iterator<Item = Link<'_>
     })
 }
 
-/// Expands `datum`, a top-level form of `origin`, whose symbols `symbols`
-/// names, resolving its top-level names in `environment` and finding the
-/// files of an `include` in `top`.
+/// Expands `datum`, a top-level form of `origin` whose values and symbols
+/// `heap` holds, resolving its top-level names in `environment` and finding
+/// the files of an `include` in `top`.
 pub(crate) fn expand(
     heap: &mut Heap,
     datum: Value,
     origin: Origin,
     top: &mut TopLevel,
     environment: EnvironmentHandle,
-    symbols: &mut SymbolTable,
 ) -> Result<Ast, Error> {
-    Expander::new(heap, origin, top, environment, symbols).run(Stx::of(datum))
+    Expander::new(heap, origin, top, environment).run(Stx::of(datum))
 }
 
 enum Task {
@@ -1009,8 +1008,6 @@ struct Expander<'a> {
     top: &'a mut TopLevel,
     /// The environment of the form under expansion.
     environment: EnvironmentHandle,
-    /// Mutable for the reader that reads an included file.
-    symbols: &'a mut SymbolTable,
     nodes: Vec<Node>,
     tasks: Vec<Task>,
     results: Vec<NodeId>,
@@ -1051,7 +1048,6 @@ impl<'a> Expander<'a> {
         origin: Origin<'a>,
         top: &'a mut TopLevel,
         environment: EnvironmentHandle,
-        symbols: &'a mut SymbolTable,
     ) -> Self {
         Self {
             heap,
@@ -1062,7 +1058,6 @@ impl<'a> Expander<'a> {
             },
             top,
             environment,
-            symbols,
             nodes: Vec::new(),
             tasks: Vec::new(),
             results: Vec::new(),
@@ -2965,7 +2960,7 @@ impl Expander<'_> {
         let (form, location) = self.report(site);
         let keyword = match &site.reported().head {
             &Head::Core(core) => core.name(),
-            &Head::Macro(_, keyword) => self.symbols.name(keyword),
+            &Head::Macro(_, keyword) => self.heap.symbol_name(keyword),
             Head::Application => APPLICATION,
         };
         Error::malformed(keyword, form, location)

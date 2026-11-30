@@ -49,62 +49,52 @@ fn integer_to_char(argument: Value) -> Result<Value, Error> {
 
 /// The character procedures, each under its report name.
 pub(crate) const PROCEDURES: &[Builtin] = &[
-    Builtin::unary("char?", |_, _, a| {
-        Ok(Value::Bool(matches!(a, Value::Char(_))))
-    }),
-    Builtin::variadic("char=?", Arity::AtLeast(2), |_, _, arguments| {
+    Builtin::unary("char?", |_, a| Ok(Value::Bool(matches!(a, Value::Char(_))))),
+    Builtin::variadic("char=?", Arity::AtLeast(2), |_, arguments| {
         compare(arguments, Relation::Equal, |c| c)
     }),
-    Builtin::variadic("char<?", Arity::AtLeast(2), |_, _, arguments| {
+    Builtin::variadic("char<?", Arity::AtLeast(2), |_, arguments| {
         compare(arguments, Relation::Less, |c| c)
     }),
-    Builtin::variadic("char>?", Arity::AtLeast(2), |_, _, arguments| {
+    Builtin::variadic("char>?", Arity::AtLeast(2), |_, arguments| {
         compare(arguments, Relation::Greater, |c| c)
     }),
-    Builtin::variadic("char<=?", Arity::AtLeast(2), |_, _, arguments| {
+    Builtin::variadic("char<=?", Arity::AtLeast(2), |_, arguments| {
         compare(arguments, Relation::LessOrEqual, |c| c)
     }),
-    Builtin::variadic("char>=?", Arity::AtLeast(2), |_, _, arguments| {
+    Builtin::variadic("char>=?", Arity::AtLeast(2), |_, arguments| {
         compare(arguments, Relation::GreaterOrEqual, |c| c)
     }),
-    Builtin::variadic("char-ci=?", Arity::AtLeast(2), |_, _, arguments| {
+    Builtin::variadic("char-ci=?", Arity::AtLeast(2), |_, arguments| {
         compare(arguments, Relation::Equal, simple_fold)
     }),
-    Builtin::variadic("char-ci<?", Arity::AtLeast(2), |_, _, arguments| {
+    Builtin::variadic("char-ci<?", Arity::AtLeast(2), |_, arguments| {
         compare(arguments, Relation::Less, simple_fold)
     }),
-    Builtin::variadic("char-ci>?", Arity::AtLeast(2), |_, _, arguments| {
+    Builtin::variadic("char-ci>?", Arity::AtLeast(2), |_, arguments| {
         compare(arguments, Relation::Greater, simple_fold)
     }),
-    Builtin::variadic("char-ci<=?", Arity::AtLeast(2), |_, _, arguments| {
+    Builtin::variadic("char-ci<=?", Arity::AtLeast(2), |_, arguments| {
         compare(arguments, Relation::LessOrEqual, simple_fold)
     }),
-    Builtin::variadic("char-ci>=?", Arity::AtLeast(2), |_, _, arguments| {
+    Builtin::variadic("char-ci>=?", Arity::AtLeast(2), |_, arguments| {
         compare(arguments, Relation::GreaterOrEqual, simple_fold)
     }),
-    Builtin::unary("char-alphabetic?", |_, _, a| {
-        classify(a, char::is_alphabetic)
-    }),
-    Builtin::unary("char-numeric?", |_, _, a| {
+    Builtin::unary("char-alphabetic?", |_, a| classify(a, char::is_alphabetic)),
+    Builtin::unary("char-numeric?", |_, a| {
         classify(a, |c| unicode::decimal_digit(c).is_some())
     }),
-    Builtin::unary("char-whitespace?", |_, _, a| {
-        classify(a, char::is_whitespace)
-    }),
-    Builtin::unary("char-upper-case?", |_, _, a| {
-        classify(a, char::is_uppercase)
-    }),
-    Builtin::unary("char-lower-case?", |_, _, a| {
-        classify(a, char::is_lowercase)
-    }),
-    Builtin::unary("digit-value", |_, _, a| digit_value(a)),
-    Builtin::unary("char->integer", |_, _, a| {
+    Builtin::unary("char-whitespace?", |_, a| classify(a, char::is_whitespace)),
+    Builtin::unary("char-upper-case?", |_, a| classify(a, char::is_uppercase)),
+    Builtin::unary("char-lower-case?", |_, a| classify(a, char::is_lowercase)),
+    Builtin::unary("digit-value", |_, a| digit_value(a)),
+    Builtin::unary("char->integer", |_, a| {
         Ok(Value::Fixnum(i64::from(u32::from(character(a)?))))
     }),
-    Builtin::unary("integer->char", |_, _, a| integer_to_char(a)),
-    Builtin::unary("char-upcase", |_, _, a| map(a, upcase)),
-    Builtin::unary("char-downcase", |_, _, a| map(a, downcase)),
-    Builtin::unary("char-foldcase", |_, _, a| map(a, simple_fold)),
+    Builtin::unary("integer->char", |_, a| integer_to_char(a)),
+    Builtin::unary("char-upcase", |_, a| map(a, upcase)),
+    Builtin::unary("char-downcase", |_, a| map(a, downcase)),
+    Builtin::unary("char-foldcase", |_, a| map(a, simple_fold)),
 ];
 
 #[cfg(test)]

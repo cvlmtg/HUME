@@ -6,7 +6,6 @@ use crate::builtin::Builtin;
 use crate::code::{BinaryOp, InlineOp};
 use crate::error::Error;
 use crate::heap::{Heap, HeapRef, PairHandle, VectorHandle};
-use crate::symbol::SymbolTable;
 use crate::value::{Value, eqv};
 
 /// The comparisons `equal` makes with no memory before it tracks the
@@ -214,11 +213,11 @@ impl Classes {
     }
 }
 
-fn is_eqv(_: &mut Heap, _: &mut SymbolTable, a: Value, b: Value) -> Result<Value, Error> {
+fn is_eqv(_: &mut Heap, a: Value, b: Value) -> Result<Value, Error> {
     Ok(Value::Bool(eqv(a, b)))
 }
 
-fn is_equal(heap: &mut Heap, _: &mut SymbolTable, a: Value, b: Value) -> Result<Value, Error> {
+fn is_equal(heap: &mut Heap, a: Value, b: Value) -> Result<Value, Error> {
     Ok(Value::Bool(equal(heap, a, b)))
 }
 

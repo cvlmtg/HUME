@@ -10,7 +10,6 @@ use crate::code::{Arity, BinaryOp, InlineOp, UnaryOp};
 use crate::equivalence;
 use crate::error::Error;
 use crate::heap::{Heap, OutOfMemory, PairHandle};
-use crate::symbol::SymbolTable;
 use crate::value::{Value, eqv};
 
 /// A walk along the cdrs of a list that notices when the list is circular.
@@ -371,19 +370,19 @@ impl Path {
     }
 }
 
-fn set_car(heap: &mut Heap, _: &mut SymbolTable, a: Value, b: Value) -> Result<Value, Error> {
+fn set_car(heap: &mut Heap, a: Value, b: Value) -> Result<Value, Error> {
     let pair = heap.writable(pair(a)?)?;
     heap.store_car(pair, b);
     Ok(Value::Unspecified)
 }
 
-fn set_cdr(heap: &mut Heap, _: &mut SymbolTable, a: Value, b: Value) -> Result<Value, Error> {
+fn set_cdr(heap: &mut Heap, a: Value, b: Value) -> Result<Value, Error> {
     let pair = heap.writable(pair(a)?)?;
     heap.store_cdr(pair, b);
     Ok(Value::Unspecified)
 }
 
-fn is_list(heap: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+fn is_list(heap: &mut Heap, a: Value) -> Result<Value, Error> {
     let mut walk = Walk::new(a);
     loop {
         match walk.next(heap) {
@@ -413,7 +412,7 @@ pub(crate) fn from_slice(heap: &mut Heap, items: &[Value]) -> Value {
     from_fn(heap, 0..items.len(), |_, k| items[k])
 }
 
-fn make_list(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
+fn make_list(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
     let k = index(arguments[0])?;
     let fill = arguments.get(1).copied().unwrap_or(Value::Unspecified);
     heap.try_reserve_pairs(k)
@@ -421,11 +420,11 @@ fn make_list(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Resul
     Ok(from_fn(heap, 0..k, |_, _| fill))
 }
 
-fn list(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
+fn list(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
     Ok(from_slice(heap, arguments))
 }
 
-fn length(heap: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+fn length(heap: &mut Heap, a: Value) -> Result<Value, Error> {
     let mut pairs = pairs(a);
     let mut count: i64 = 0;
     while let Some(pair) = pairs.next(heap) {
@@ -437,7 +436,7 @@ fn length(heap: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error
 
 /// A new list of the elements of every argument but the last, ended by the
 /// last, which is shared; the last argument itself when it is the only one.
-fn append(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
+fn append(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
     let Some((&last, lists)) = arguments.split_last() else {
         return Ok(Value::EmptyList);
     };
@@ -452,7 +451,7 @@ fn append(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<V
     Ok(copy.finish(heap, last))
 }
 
-fn reverse(heap: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+fn reverse(heap: &mut Heap, a: Value) -> Result<Value, Error> {
     let mut pairs = pairs(a);
     let mut reversed = Value::EmptyList;
     while let Some(pair) = pairs.next(heap) {
@@ -462,53 +461,39 @@ fn reverse(heap: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Erro
     Ok(reversed)
 }
 
-fn list_tail(heap: &mut Heap, _: &mut SymbolTable, a: Value, b: Value) -> Result<Value, Error> {
+fn list_tail(heap: &mut Heap, a: Value, b: Value) -> Result<Value, Error> {
     tail(heap, a, b)
 }
 
-fn list_ref(heap: &mut Heap, _: &mut SymbolTable, a: Value, b: Value) -> Result<Value, Error> {
+fn list_ref(heap: &mut Heap, a: Value, b: Value) -> Result<Value, Error> {
     Ok(heap.car(element(heap, a, b)?))
 }
 
-fn list_set(
-    heap: &mut Heap,
-    _: &mut SymbolTable,
-    a: Value,
-    b: Value,
-    c: Value,
-) -> Result<Value, Error> {
+fn list_set(heap: &mut Heap, a: Value, b: Value, c: Value) -> Result<Value, Error> {
     let pair = heap.writable(element(heap, a, b)?)?;
     heap.store_car(pair, c);
     Ok(Value::Unspecified)
 }
 
 /// `memq` and `memv`, which are one procedure since `eq?` is `eqv?`.
-fn memv(heap: &mut Heap, _: &mut SymbolTable, a: Value, b: Value) -> Result<Value, Error> {
+fn memv(heap: &mut Heap, a: Value, b: Value) -> Result<Value, Error> {
     find_member(heap, b, |item| eqv(a, item))
 }
 
 /// `assq` and `assv`, which are one procedure since `eq?` is `eqv?`.
-fn assv(heap: &mut Heap, _: &mut SymbolTable, a: Value, b: Value) -> Result<Value, Error> {
+fn assv(heap: &mut Heap, a: Value, b: Value) -> Result<Value, Error> {
     find_assoc(heap, b, |key| eqv(a, key))
 }
 
 /// `member` called without a `compare` argument.
-pub(crate) fn member(
-    heap: &mut Heap,
-    _: &mut SymbolTable,
-    arguments: &[Value],
-) -> Result<Value, Error> {
+pub(crate) fn member(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
     find_member(heap, arguments[1], |item| {
         equivalence::equal(heap, arguments[0], item)
     })
 }
 
 /// `assoc` called without a `compare` argument.
-pub(crate) fn assoc(
-    heap: &mut Heap,
-    _: &mut SymbolTable,
-    arguments: &[Value],
-) -> Result<Value, Error> {
+pub(crate) fn assoc(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
     find_assoc(heap, arguments[1], |key| {
         equivalence::equal(heap, arguments[0], key)
     })
@@ -516,7 +501,7 @@ pub(crate) fn assoc(
 
 /// A new list of the pairs of `obj`, ended by its tail; `obj` itself when it
 /// is no pair.
-fn list_copy(heap: &mut Heap, _: &mut SymbolTable, list: Value) -> Result<Value, Error> {
+fn list_copy(heap: &mut Heap, list: Value) -> Result<Value, Error> {
     let mut walk = Walk::new(list);
     let mut copy = Builder::default();
     loop {

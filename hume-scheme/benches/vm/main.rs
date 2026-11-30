@@ -259,13 +259,7 @@ fn start_ups(engine: &str, runs: usize) -> Duration {
 
 fn written(value: &Fresh<'_, Value>) -> String {
     let mut text = String::new();
-    print(
-        value.heap(),
-        value.symbols(),
-        *value.get(),
-        PrintMode::Write,
-        &mut text,
-    );
+    print(value.heap(), *value.get(), PrintMode::Write, &mut text);
     text
 }
 
@@ -277,13 +271,9 @@ fn hume() -> Interpreter {
 
 fn hume_eval(workload: &Workload, runs: usize) -> Result<Timed, String> {
     let mut interpreter = hume();
-    interpreter.define_native("noop0", Arity::Exactly(0), |_, _, _| Ok(Value::Fixnum(1)));
-    interpreter.define_native("noop1", Arity::Exactly(1), |_, _, arguments| {
-        Ok(arguments[0])
-    });
-    interpreter.define_native("noop3", Arity::Exactly(3), |_, _, arguments| {
-        Ok(arguments[0])
-    });
+    interpreter.define_native("noop0", Arity::Exactly(0), |_, _| Ok(Value::Fixnum(1)));
+    interpreter.define_native("noop1", Arity::Exactly(1), |_, arguments| Ok(arguments[0]));
+    interpreter.define_native("noop3", Arity::Exactly(3), |_, arguments| Ok(arguments[0]));
     let definitions = format!("{COMMON}\n{}", workload.definitions);
     interpreter
         .eval("definitions", &definitions)

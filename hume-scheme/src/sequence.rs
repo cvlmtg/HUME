@@ -11,7 +11,6 @@ use crate::code::Relation;
 use crate::error::Error;
 use crate::heap::{Freezable, Heap, Writable};
 use crate::lists;
-use crate::symbol::SymbolTable;
 use crate::value::Value;
 
 /// A string, vector or bytevector: an object whose elements the indices
@@ -69,21 +68,12 @@ pub(crate) trait Sliced: Indexed {
 }
 
 /// `string-length`, `vector-length` and `bytevector-length`.
-pub(crate) fn length<S: Indexed>(
-    heap: &mut Heap,
-    _: &mut SymbolTable,
-    a: Value,
-) -> Result<Value, Error> {
+pub(crate) fn length<S: Indexed>(heap: &mut Heap, a: Value) -> Result<Value, Error> {
     Ok(Value::count(S::narrow(a)?.length(heap)))
 }
 
 /// `string-ref`, `vector-ref` and `bytevector-u8-ref`.
-pub(crate) fn get<S: Indexed>(
-    heap: &mut Heap,
-    _: &mut SymbolTable,
-    a: Value,
-    k: Value,
-) -> Result<Value, Error> {
+pub(crate) fn get<S: Indexed>(heap: &mut Heap, a: Value, k: Value) -> Result<Value, Error> {
     let object = S::narrow(a)?;
     object
         .get(heap, index(k)?)
@@ -95,7 +85,6 @@ pub(crate) fn get<S: Indexed>(
 /// once the index and the element are checked.
 pub(crate) fn set<S: Indexed>(
     heap: &mut Heap,
-    _: &mut SymbolTable,
     a: Value,
     b: Value,
     c: Value,
@@ -112,11 +101,7 @@ pub(crate) fn set<S: Indexed>(
 }
 
 /// `string-fill!` and `vector-fill!`.
-pub(crate) fn fill<S: Fillable>(
-    heap: &mut Heap,
-    _: &mut SymbolTable,
-    arguments: &[Value],
-) -> Result<Value, Error> {
+pub(crate) fn fill<S: Fillable>(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
     let object = S::narrow(arguments[0])?;
     let element = S::narrow_element(arguments[1])?;
     let range = index_range(heap, object, &arguments[2..])?;
@@ -126,11 +111,7 @@ pub(crate) fn fill<S: Fillable>(
 }
 
 /// `string->list` and `vector->list`.
-pub(crate) fn to_list<S: Indexed>(
-    heap: &mut Heap,
-    _: &mut SymbolTable,
-    arguments: &[Value],
-) -> Result<Value, Error> {
+pub(crate) fn to_list<S: Indexed>(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
     let (object, range) = range_of::<S>(heap, arguments[0], &arguments[1..])?;
     Ok(lists::from_fn(heap, range, |heap, k| {
         object
@@ -145,11 +126,7 @@ pub(crate) fn to_list<S: Indexed>(
 /// overlapping copy within one object takes place "as if the source is first
 /// copied into a temporary vector and then into the destination", which
 /// [`Indexed::copy`] does without one.
-pub(crate) fn copy_into<S: Indexed>(
-    heap: &mut Heap,
-    _: &mut SymbolTable,
-    arguments: &[Value],
-) -> Result<Value, Error> {
+pub(crate) fn copy_into<S: Indexed>(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
     let to = S::narrow(arguments[0])?;
     let out_of_range = || Error::index_out_of_range(arguments[1], arguments[0]);
     // `at` may be the length itself. It is narrowed before the source
@@ -167,11 +144,7 @@ pub(crate) fn copy_into<S: Indexed>(
 
 /// `vector-copy` and `bytevector-copy`: the elements of the range, in a new
 /// object.
-pub(crate) fn copy<S: Sliced>(
-    heap: &mut Heap,
-    _: &mut SymbolTable,
-    arguments: &[Value],
-) -> Result<Value, Error> {
+pub(crate) fn copy<S: Sliced>(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
     let (object, range) = range_of::<S>(heap, arguments[0], &arguments[1..])?;
     let elements = object.elements(heap)[range].to_vec();
     Ok(S::alloc(heap, elements))
@@ -180,11 +153,7 @@ pub(crate) fn copy<S: Sliced>(
 /// `string-append`, `vector-append` and `bytevector-append`: the elements of
 /// every argument in order, in a new object. The first argument outside the
 /// template raises, before any storage is asked for.
-pub(crate) fn append<S: Indexed>(
-    heap: &mut Heap,
-    _: &mut SymbolTable,
-    arguments: &[Value],
-) -> Result<Value, Error> {
+pub(crate) fn append<S: Indexed>(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
     S::concat(heap, arguments.iter().map(|&argument| S::narrow(argument)))
 }
 

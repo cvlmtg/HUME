@@ -38,8 +38,12 @@
 //! any holder, and a holder carries the index of its entry and a copy of
 //! the value, which reads it without borrowing the table. The last clone
 //! of a holder to drop frees its entry, so the table grows only with the
-//! number of live holders. A holder of a value no heap or symbol table
-//! owns, such as a number, takes no entry.
+//! number of live holders. A holder of a value no heap owns, such as a
+//! number, takes no entry.
+//!
+//! A heap interns the symbols its values name, and a symbol is read back
+//! through the heap that interned it, so a heap and its symbols travel
+//! together.
 //!
 //! A unit's constants are marked while a closure of its code is reachable,
 //! so the quoted data of code that can still run survives. A global
@@ -285,8 +289,8 @@ pub struct Rooted(Held);
 #[derive(Clone)]
 enum Held {
     /// A number, a character, a boolean, the empty list, the unspecified
-    /// value or the end-of-file object: a value no heap or symbol table
-    /// owns, which no collection frees, so it takes no root table entry.
+    /// value or the end-of-file object: a value no heap owns, which no
+    /// collection frees, so it takes no root table entry.
     Unowned(Value),
     Entry(Rc<RootToken>),
 }
@@ -321,22 +325,16 @@ struct PairSlot {
     cdr: Value,
 }
 
-/// The code of a native procedure. It is given the heap and the symbol
-/// table, and nothing that runs code or collects.
+/// The code of a native procedure. It is given the heap, and nothing that
+/// runs code or collects.
 ///
 /// The collector does not trace what the code captures. A captured `Value`
 /// may be swept, and using it then panics. A captured [`Rooted`] keeps its
 /// value alive as long as the native lives, so a value that reaches the
 /// native back is never freed.
-pub trait NativeFn:
-    Fn(&mut Heap, &mut SymbolTable, &[Value]) -> Result<Value, Error> + 'static
-{
-}
+pub trait NativeFn: Fn(&mut Heap, &[Value]) -> Result<Value, Error> + 'static {}
 
-impl<F> NativeFn for F where
-    F: Fn(&mut Heap, &mut SymbolTable, &[Value]) -> Result<Value, Error> + 'static
-{
-}
+impl<F> NativeFn for F where F: Fn(&mut Heap, &[Value]) -> Result<Value, Error> + 'static {}
 
 /// A native procedure: the argument counts it accepts, and what a call of
 /// it runs.
@@ -1110,11 +1108,12 @@ const SPARE_RATIO: usize = 2;
 /// decayed below half of it.
 const PEAK_DECAY: usize = 8;
 
-/// The arenas, the root table and the collector.
+/// The arenas, the symbol table, the root table and the collector.
 pub struct Heap {
-    /// The owner of the heap's objects and of the symbols of its symbol
-    /// table, if it has one.
+    /// The owner of the heap's objects and of the symbols it interns.
     owner: Owner,
+    /// The symbols the heap's values name.
+    symbols: SymbolTable,
     pairs: Arena<PairSlot>,
     vectors: Arena<Box<[Value]>>,
     strings: Arena<Text>,
@@ -1171,24 +1170,13 @@ pub(crate) struct HeapStats {
     pub(crate) units_marked: usize,
 }
 
-/// A heap with no symbol table: a value stored on it can name a predefined
-/// symbol alone.
+/// An empty heap, whose symbols are the predefined ones.
 impl Default for Heap {
     fn default() -> Self {
-        Self::owned_by(Owner::fresh())
-    }
-}
-
-impl Heap {
-    /// A heap and the symbol table that interns the symbols its values name.
-    pub fn with_symbols() -> (Self, SymbolTable) {
         let owner = Owner::fresh();
-        (Self::owned_by(owner), SymbolTable::owned_by(owner))
-    }
-
-    fn owned_by(owner: Owner) -> Self {
         Self {
             owner,
+            symbols: SymbolTable::owned_by(owner),
             pairs: Arena::new(owner),
             vectors: Arena::new(owner),
             strings: Arena::new(owner),
@@ -1212,6 +1200,36 @@ impl Heap {
             #[cfg(test)]
             stats: HeapStats::default(),
         }
+    }
+}
+
+impl Heap {
+    /// The symbol named `name`, minting it on first use.
+    pub fn intern(&mut self, name: &str) -> Symbol {
+        self.symbols.intern(name)
+    }
+
+    /// The symbol named by the text of `string`.
+    pub(crate) fn intern_string(&mut self, string: StringHandle) -> Symbol {
+        let text = self.strings.get(string.0).view().to_str();
+        self.symbols.intern(&text)
+    }
+
+    /// The symbol named `name`, if the heap has interned one.
+    pub(crate) fn find_symbol(&self, name: &str) -> Option<Symbol> {
+        self.symbols.find(name)
+    }
+
+    /// The name `symbol` was interned with. Panics if another heap interned
+    /// `symbol`.
+    pub fn symbol_name(&self, symbol: Symbol) -> &str {
+        self.symbols.name(symbol)
+    }
+
+    /// How many symbols the heap has interned, the predefined ones included.
+    #[cfg(test)]
+    pub(crate) fn symbol_count(&self) -> usize {
+        self.symbols.len()
     }
 
     /// Reserves storage for the new slots `count` pairs need beyond the pair
@@ -1276,8 +1294,8 @@ impl Heap {
         self.init_cdr(pair, value);
     }
 
-    /// Panics if `value` is a symbol this heap's symbol table did not
-    /// intern. The public writes and [`Heap::root`] check each value they
+    /// Panics if `value` is a symbol another heap interned. The public
+    /// writes and [`Heap::root`] check each value they
     /// take, and so does a call of an embedder's native for what it
     /// returns, so every value the interpreter holds has passed it and the
     /// crate's own writes skip it. A handle of another heap needs no check
@@ -1989,6 +2007,7 @@ impl Heap {
     fn arenas(&mut self) -> [&mut dyn Sweep; 14] {
         let Self {
             owner: _,
+            symbols: _,
             pairs,
             vectors,
             strings,

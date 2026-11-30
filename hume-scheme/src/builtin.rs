@@ -13,7 +13,7 @@ use crate::heap::{Carried, EnvironmentHandle, Heap, NativeCode, NativeFn, Native
 use crate::host::Host;
 use crate::lists::Path;
 use crate::ports::{Direction, Streams};
-use crate::symbol::{Symbol, SymbolTable};
+use crate::symbol::Symbol;
 use crate::value::{Value, eqv};
 use crate::{
     booleans, bytevectors, chars, control, equivalence, features, host, lists, numbers, ports,
@@ -22,18 +22,17 @@ use crate::{
 
 /// The code of a builtin written as a native function of a slice of its
 /// arguments: a variadic builtin, or one with optional arguments.
-pub(crate) type VariadicFn = fn(&mut Heap, &mut SymbolTable, &[Value]) -> Result<Value, Error>;
+pub(crate) type VariadicFn = fn(&mut Heap, &[Value]) -> Result<Value, Error>;
 
 /// The code of a builtin written as a native function of its one argument.
-pub(crate) type UnaryFn = fn(&mut Heap, &mut SymbolTable, Value) -> Result<Value, Error>;
+pub(crate) type UnaryFn = fn(&mut Heap, Value) -> Result<Value, Error>;
 
 /// The code of a builtin written as a native function of its two arguments.
-pub(crate) type BinaryFn = fn(&mut Heap, &mut SymbolTable, Value, Value) -> Result<Value, Error>;
+pub(crate) type BinaryFn = fn(&mut Heap, Value, Value) -> Result<Value, Error>;
 
 /// The code of a builtin written as a native function of its three
 /// arguments.
-pub(crate) type TernaryFn =
-    fn(&mut Heap, &mut SymbolTable, Value, Value, Value) -> Result<Value, Error>;
+pub(crate) type TernaryFn = fn(&mut Heap, Value, Value, Value) -> Result<Value, Error>;
 
 /// What a call of a builtin runs. A body whose argument count its code
 /// fixes carries no arity of its own.
@@ -91,8 +90,8 @@ impl Builtin {
     }
 
     /// A new native procedure that is this builtin.
-    pub(crate) fn alloc(&self, heap: &mut Heap, symbols: &mut SymbolTable) -> NativeHandle {
-        let name = symbols.intern(self.name);
+    pub(crate) fn alloc(&self, heap: &mut Heap) -> NativeHandle {
+        let name = heap.intern(self.name);
         let function = |function| NativeCode::Function { name, function };
         let code = match self.body {
             Body::Unary(f) => function(Direct::Unary(f)),
@@ -225,20 +224,15 @@ impl Direct {
     /// The value of the call of this code with `arguments`, or the error it
     /// raises.
     #[inline(always)]
-    pub(crate) fn call(
-        &self,
-        heap: &mut Heap,
-        symbols: &mut SymbolTable,
-        arguments: &[Value],
-    ) -> Result<Value, Error> {
+    pub(crate) fn call(&self, heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
         match (self, arguments) {
-            (Self::Unary(f), &[a]) => f(heap, symbols, a),
-            (Self::Binary(f), &[a, b]) => f(heap, symbols, a, b),
-            (Self::Ternary(f), &[a, b, c]) => f(heap, symbols, a, b, c),
-            (Self::Variadic(f), _) => f(heap, symbols, arguments),
+            (Self::Unary(f), &[a]) => f(heap, a),
+            (Self::Binary(f), &[a, b]) => f(heap, a, b),
+            (Self::Ternary(f), &[a, b, c]) => f(heap, a, b, c),
+            (Self::Variadic(f), _) => f(heap, arguments),
             (Self::Op(op), _) => op.call(heap, arguments),
             (Self::Cxr(path), &[a]) => path.follow(heap, a),
-            (Self::Registered(f), _) => registered(f.as_ref(), heap, symbols, arguments),
+            (Self::Registered(f), _) => registered(f.as_ref(), heap, arguments),
             (Self::Unary(_) | Self::Binary(_) | Self::Ternary(_) | Self::Cxr(_), _) => {
                 unreachable!("the native's arity admits its function's argument count alone")
             }
@@ -248,15 +242,10 @@ impl Direct {
 
 /// The value of the call of the embedder's native `f` with `arguments`, or
 /// the error it raises. Panics, as [`Heap::admit`] does, if the value or an
-/// irritant of the error is a symbol another symbol table interned.
+/// irritant of the error is a symbol another heap interned.
 #[inline]
-fn registered(
-    f: &dyn NativeFn,
-    heap: &mut Heap,
-    symbols: &mut SymbolTable,
-    arguments: &[Value],
-) -> Result<Value, Error> {
-    match f(heap, symbols, arguments) {
+fn registered(f: &dyn NativeFn, heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
+    match f(heap, arguments) {
         Ok(value) => {
             heap.admit(value);
             Ok(value)
@@ -466,18 +455,17 @@ pub(crate) struct Environments {
 /// answer from it. Returns each name with its location.
 pub(crate) fn standard_variables(
     heap: &mut Heap,
-    symbols: &mut SymbolTable,
     environments: Environments,
     mut host: Option<Box<dyn Host>>,
 ) -> Vec<(Symbol, GlobalSlot)> {
     let mut variables = Vec::new();
     for builtin in TABLES.iter().copied().flatten() {
-        let native = builtin.alloc(heap, symbols);
-        let name = builtin.name();
-        variables.push(located(heap, symbols.intern(name), Value::Native(native)));
+        let native = builtin.alloc(heap);
+        let name = heap.intern(builtin.name());
+        variables.push(located(heap, name, Value::Native(native)));
     }
     for &(alias, name) in ALIASES {
-        let name = symbols.intern(name);
+        let name = heap.intern(name);
         let &(_, named) = variables
             .iter()
             .find(|&&(builtin, _)| builtin == name)
@@ -486,7 +474,8 @@ pub(crate) fn standard_variables(
             .locations()
             .get(named)
             .expect("a builtin's location holds it");
-        variables.push(located(heap, symbols.intern(alias), procedure));
+        let alias = heap.intern(alias);
+        variables.push(located(heap, alias, procedure));
     }
     let streams = host.as_mut().map(|host| Streams {
         input: host.input(),
@@ -494,14 +483,14 @@ pub(crate) fn standard_variables(
         error: host.error(),
     });
     let host: Option<Rc<dyn Host>> = host.map(Rc::from);
-    let natives = ports::natives(heap, symbols, streams)
+    let natives = ports::natives(heap, streams)
         .into_iter()
-        .chain(host::natives(heap, symbols, host));
+        .chain(host::natives(heap, host));
     for (name, native) in natives {
         variables.push(located(heap, name, Value::Native(native)));
     }
-    let name = symbols.intern("interaction-environment");
-    let procedure = heap.alloc_native(name, Arity::Exactly(0), move |_, _, _| {
+    let name = heap.intern("interaction-environment");
+    let procedure = heap.alloc_native(name, Arity::Exactly(0), move |_, _| {
         Ok(Value::Environment(environments.interaction))
     });
     variables.push(located(heap, name, Value::Native(procedure)));
@@ -509,12 +498,12 @@ pub(crate) fn standard_variables(
         ("scheme-report-environment", environments.report),
         ("null-environment", environments.null),
     ] {
-        let name = symbols.intern(name);
+        let name = heap.intern(name);
         let procedure =
             heap.alloc_native(
                 name,
                 Arity::Exactly(1),
-                move |_, _, arguments| match arguments[0] {
+                move |_, arguments| match arguments[0] {
                     Value::Fixnum(REPORT_VERSION) => Ok(Value::Environment(environment)),
                     version => Err(Error::unsupported_report_version(version)),
                 },

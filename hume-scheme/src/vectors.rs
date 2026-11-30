@@ -17,7 +17,6 @@ use crate::heap::{
 use crate::sequence::{
     Fillable, Indexed, Sliced, append, copy, copy_into, fill, get, length, range_of, set, to_list,
 };
-use crate::symbol::SymbolTable;
 use crate::value::Value;
 use crate::{lists, strings};
 
@@ -89,7 +88,7 @@ impl Sliced for VectorHandle {
 /// `make-vector`. "If a second argument is given, then each element is
 /// initialized to fill. Otherwise the initial contents of each element is
 /// unspecified": each holds the unspecified value.
-fn make_vector(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
+fn make_vector(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
     let k = index(arguments[0])?;
     let fill = arguments.get(1).copied().unwrap_or(Value::Unspecified);
     let elements =
@@ -97,20 +96,20 @@ fn make_vector(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Res
     Ok(new_vector(heap, elements))
 }
 
-fn from_list(heap: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+fn from_list(heap: &mut Heap, a: Value) -> Result<Value, Error> {
     let elements = lists::elements(heap, a)?;
     Ok(new_vector(heap, elements))
 }
 
 /// `vector->string`. "It is an error if any element of vector between
 /// start and end is not a character": the first that is none raises.
-fn to_string(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
+fn to_string(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
     let (handle, range) = range_of::<VectorHandle>(heap, arguments[0], &arguments[1..])?;
     let text = strings::text_of(&heap.vector(handle)[range])?;
     Ok(Value::String(heap.alloc_text(text)))
 }
 
-fn from_string(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
+fn from_string(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
     let (handle, range) = range_of::<StringHandle>(heap, arguments[0], &arguments[1..])?;
     let characters = heap
         .string(handle)
@@ -123,7 +122,7 @@ fn from_string(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Res
 
 /// The vector procedures, each under its report name.
 pub(crate) const PROCEDURES: &[Builtin] = &[
-    Builtin::unary("vector?", |_, _, a| {
+    Builtin::unary("vector?", |_, a| {
         Ok(Value::Bool(matches!(a, Value::Vector(_))))
     }),
     Builtin::variadic(
@@ -131,7 +130,7 @@ pub(crate) const PROCEDURES: &[Builtin] = &[
         Arity::Between { min: 1, max: 2 },
         make_vector,
     ),
-    Builtin::variadic("vector", Arity::AtLeast(0), |heap, _, arguments| {
+    Builtin::variadic("vector", Arity::AtLeast(0), |heap, arguments| {
         Ok(new_vector(heap, arguments.to_vec()))
     }),
     Builtin::unary("vector-length", length::<VectorHandle>),

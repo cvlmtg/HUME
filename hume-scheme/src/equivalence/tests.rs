@@ -238,8 +238,8 @@ fn equal_decides_past_the_precheck() {
 
 #[test]
 fn equal_steps_are_linear_in_the_containers() {
-    let (mut heap, mut symbols) = Heap::with_symbols();
-    let a = symbols.intern("a");
+    let mut heap = Heap::default();
+    let a = heap.intern("a");
     let a = Value::Symbol(a);
     let numbers: Vec<Value> = (0..1000).map(Value::Fixnum).collect();
     // Walked in step, cycles of coprime lengths p and q repeat a pair of

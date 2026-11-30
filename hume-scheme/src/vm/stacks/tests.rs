@@ -6,8 +6,8 @@ use crate::vm::{Looping, Running};
 
 /// A closure to run frames of.
 fn closure() -> ClosureHandle {
-    let (mut heap, mut symbols, mut top) = top_level();
-    compile_form("0", &mut heap, &mut symbols, &mut top)
+    let (mut heap, mut top) = top_level();
+    compile_form("0", &mut heap, &mut top)
 }
 
 fn closure_frame(closure: ClosureHandle, cells: usize) -> Activation {

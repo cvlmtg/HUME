@@ -45,7 +45,7 @@ use crate::error::{Error, Location, Span};
 use crate::heap::{ClosureHandle, EnvironmentHandle, Heap};
 use crate::library::import_declaration;
 use crate::reader::SpanTable;
-use crate::symbol::{Symbol, SymbolTable};
+use crate::symbol::Symbol;
 use crate::toplevel::TopLevel;
 use crate::value::Value;
 use expander::{Ast, BindingId, LambdaId, NodeId, NodeKind, Storage, VarRef};
@@ -193,7 +193,6 @@ pub(crate) fn top_level_form(
     origin: Origin,
     top: &mut TopLevel,
     environment: EnvironmentHandle,
-    symbols: &mut SymbolTable,
     imports: &mut Imports,
 ) -> Result<TopLevelForm, Error> {
     let declares = !matches!(imports, Imports::Nowhere)
@@ -222,23 +221,22 @@ pub(crate) fn top_level_form(
     }
     match declaration {
         Some(sets) => Ok(TopLevelForm::Import(sets)),
-        None => compile(heap, datum, origin, top, environment, symbols).map(TopLevelForm::Run),
+        None => compile(heap, datum, origin, top, environment).map(TopLevelForm::Run),
     }
 }
 
-/// Compiles `datum`, a top-level form of `origin`, whose symbols `symbols`
-/// names and to which an included file's reader adds, resolving its
-/// top-level names in `environment` and finding the files it includes in
-/// `top`. Returns the procedure that runs the form.
+/// Compiles `datum`, a top-level form of `origin` whose values and symbols
+/// `heap` holds, resolving its top-level names in `environment` and
+/// finding the files it includes in `top`. Returns the procedure that runs
+/// the form.
 pub(crate) fn compile(
     heap: &mut Heap,
     datum: Value,
     origin: Origin,
     top: &mut TopLevel,
     environment: EnvironmentHandle,
-    symbols: &mut SymbolTable,
 ) -> Result<ClosureHandle, Error> {
-    let ast = expander::expand(heap, datum, origin, top, environment, symbols)?;
+    let ast = expander::expand(heap, datum, origin, top, environment)?;
     let source = Rc::clone(origin.name(top));
     let mut emitter = Emitter {
         ast: &ast,

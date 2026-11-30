@@ -9,7 +9,7 @@ fn value_is_sixteen_bytes() {
 
 #[test]
 fn eqv_key_follows_section_6_1() {
-    let (mut heap, mut symbols) = Heap::with_symbols();
+    let mut heap = Heap::default();
     let same = |a: Value, b: Value| EqvKey::of(a) == EqvKey::of(b);
     assert!(same(Value::Fixnum(1), Value::Fixnum(1)));
     assert!(!same(Value::Fixnum(1), Value::Fixnum(2)));
@@ -20,7 +20,7 @@ fn eqv_key_follows_section_6_1() {
     assert!(!same(Value::Char('a'), Value::Char('b')));
     assert!(same(Value::Bool(true), Value::Bool(true)));
     assert!(!same(Value::Bool(true), Value::Bool(false)));
-    let (a, b) = (symbols.intern("a"), symbols.intern("b"));
+    let (a, b) = (heap.intern("a"), heap.intern("b"));
     assert!(same(Value::Symbol(a), Value::Symbol(a)));
     assert!(!same(Value::Symbol(a), Value::Symbol(b)));
     assert!(same(Value::EmptyList, Value::EmptyList));

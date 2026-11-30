@@ -410,7 +410,7 @@ fn record_type_definitions_splice_like_other_definitions() {
 /// drops them, so the next safe point collects.
 fn churning() -> Interpreter {
     let mut interpreter = Interpreter::new();
-    interpreter.define_native("churn", Arity::Exactly(0), |heap, _, _| {
+    interpreter.define_native("churn", Arity::Exactly(0), |heap, _| {
         fill_to_the_floor(heap);
         Ok(Value::Unspecified)
     });

@@ -571,11 +571,11 @@ const R5RS_KEYWORDS: &[&str] = &[
 ];
 
 /// The names `library` exports.
-fn exported(library: &Library, symbols: &SymbolTable) -> BTreeSet<String> {
+fn exported(heap: &Heap, library: &Library) -> BTreeSet<String> {
     library
         .exports
         .keys()
-        .map(|&name| symbols.name(name).to_owned())
+        .map(|&name| heap.symbol_name(name).to_owned())
         .collect()
 }
 
@@ -583,7 +583,7 @@ fn exported(library: &Library, symbols: &SymbolTable) -> BTreeSet<String> {
 fn standard_libraries_export_the_report_lists() {
     assert_eq!(BASE.len(), 238);
     assert_eq!(R5RS.len(), 217);
-    let (mut heap, mut symbols, mut top) = top_level();
+    let (mut heap, mut top) = top_level();
     let nothing: &[&str] = &[];
     for (name, listed, left_out, added) in [
         ("base", BASE, &[][..], nothing),
@@ -608,13 +608,8 @@ fn standard_libraries_export_the_report_lists() {
             .chain(added)
             .map(|&name| name.to_owned())
             .collect();
-        let library = library(
-            &mut heap,
-            &mut symbols,
-            &mut top,
-            &format!("(scheme {name})"),
-        );
-        assert_eq!(exported(library, &symbols), expected, "(scheme {name})");
+        let library = library(&mut heap, &mut top, &format!("(scheme {name})"));
+        assert_eq!(exported(&heap, library), expected, "(scheme {name})");
     }
     let names: BTreeSet<&str> = standard::LIBRARIES
         .iter()
@@ -644,15 +639,15 @@ fn standard_libraries_export_the_report_lists() {
 
 #[test]
 fn an_only_does_not_walk_the_library() {
-    let (mut heap, mut symbols, mut top) = top_level();
+    let (mut heap, mut top) = top_level();
     let source = "(only (scheme base) car)";
-    let (datum, _) = read_sole(source, &mut heap, &mut symbols);
-    let set = ImportSet::parse(&heap, &symbols, datum).expect("an import set");
-    let library = library(&mut heap, &mut symbols, &mut top, "(scheme base)");
-    let yielded = set.yielded(library, &mut symbols).expect("car is exported");
+    let (datum, _) = read_sole(source, &mut heap);
+    let set = ImportSet::parse(&heap, datum).expect("an import set");
+    let library = library(&mut heap, &mut top, "(scheme base)");
+    let yielded = set.yielded(library, &mut heap).expect("car is exported");
     let names: Vec<&str> = yielded
         .iter()
-        .map(|&(name, _)| symbols.name(name))
+        .map(|&(name, _)| heap.symbol_name(name))
         .collect();
     assert_eq!(names, ["car"]);
     let listed = 1;
@@ -662,17 +657,17 @@ fn an_only_does_not_walk_the_library() {
         library.stats.reads.get()
     );
 
-    let (datum, _) = read_sole("(scheme base)", &mut heap, &mut symbols);
-    let set = ImportSet::parse(&heap, &symbols, datum).expect("an import set");
+    let (datum, _) = read_sole("(scheme base)", &mut heap);
+    let set = ImportSet::parse(&heap, datum).expect("an import set");
     let before = library.stats.reads.get();
-    let yielded = set.yielded(library, &mut symbols).expect("a library name");
+    let yielded = set.yielded(library, &mut heap).expect("a library name");
     assert_eq!(yielded.len(), library.exports.len());
     assert_eq!(library.stats.reads.get() - before, library.exports.len());
 }
 
 #[test]
 fn a_rename_onto_a_kept_name_yields_both_bindings() {
-    let (mut heap, mut symbols, mut top) = top_level();
+    let (mut heap, mut top) = top_level();
     for (source, pairs, cdddrs, caddrs) in [
         ("(only (rename (scheme cxr) (caddr cdddr)) cdddr)", 2, 2, 0),
         ("(rename (scheme cxr) (caddr cdddr))", 24, 2, 0),
@@ -689,13 +684,13 @@ fn a_rename_onto_a_kept_name_yields_both_bindings() {
             1,
         ),
     ] {
-        let (datum, _) = read_sole(source, &mut heap, &mut symbols);
-        let set = ImportSet::parse(&heap, &symbols, datum).expect("an import set");
-        let library = library(&mut heap, &mut symbols, &mut top, "(scheme cxr)");
-        let yielded = set.yielded(library, &mut symbols).expect("the set applies");
+        let (datum, _) = read_sole(source, &mut heap);
+        let set = ImportSet::parse(&heap, datum).expect("an import set");
+        let library = library(&mut heap, &mut top, "(scheme cxr)");
+        let yielded = set.yielded(library, &mut heap).expect("the set applies");
         let names: Vec<&str> = yielded
             .iter()
-            .map(|&(name, _)| symbols.name(name))
+            .map(|&(name, _)| heap.symbol_name(name))
             .collect();
         let count = |wanted: &str| names.iter().filter(|&&name| name == wanted).count();
         assert_eq!(names.len(), pairs, "{source}: {names:?}");
@@ -708,7 +703,7 @@ fn a_rename_onto_a_kept_name_yields_both_bindings() {
 
 #[test]
 fn the_standard_libraries_export_the_standard_environment() {
-    let (heap, symbols, top) = top_level();
+    let (heap, top) = top_level();
     let exported: BTreeSet<&str> = standard::LIBRARIES
         .iter()
         .flat_map(|library| library.exports.iter().copied())
@@ -716,7 +711,7 @@ fn the_standard_libraries_export_the_standard_environment() {
     let bound: BTreeSet<&str> = heap
         .environment(top.standard())
         .names()
-        .map(|name| symbols.name(name))
+        .map(|name| heap.symbol_name(name))
         .collect();
     let unexported: Vec<&str> = bound.difference(&exported).copied().collect();
     let unbound: Vec<&str> = exported.difference(&bound).copied().collect();
@@ -726,7 +721,7 @@ fn the_standard_libraries_export_the_standard_environment() {
 
 #[test]
 fn the_standard_environment_binds_every_procedure_a_rewrite_inserts() {
-    let (heap, symbols, top) = top_level();
+    let (heap, top) = top_level();
     let standard = heap.environment(top.standard());
     for name in [
         Symbol::MEMV,
@@ -740,7 +735,7 @@ fn the_standard_environment_binds_every_procedure_a_rewrite_inserts() {
         assert!(
             export.is_some_and(|export| export.is_variable()),
             "{}",
-            symbols.name(name)
+            heap.symbol_name(name)
         );
     }
 }

@@ -61,5 +61,5 @@ pub use interpreter::{Fresh, Interpreter};
 pub use library::LibraryNamePart;
 pub use printer::{PrintMode, print};
 pub use reader::{Construct, ReadError, ReadErrorKind, Reader, SpanTable};
-pub use symbol::{Symbol, SymbolTable};
+pub use symbol::Symbol;
 pub use value::Value;

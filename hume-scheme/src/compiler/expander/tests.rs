@@ -23,9 +23,9 @@ fn element_names(stx: &Stx, heap: &Heap) -> Vec<Symbol> {
 
 #[test]
 fn stx_traversal_spans_both_shapes() {
-    let (mut heap, mut symbols) = Heap::with_symbols();
-    let (tail, _) = read_sole("(b c)", &mut heap, &mut symbols);
-    let [a, b, c] = ["a", "b", "c"].map(|name| symbols.intern(name));
+    let mut heap = Heap::default();
+    let (tail, _) = read_sole("(b c)", &mut heap);
+    let [a, b, c] = ["a", "b", "c"].map(|name| heap.intern(name));
     let list = Stx::list(vec![Stx::of(Value::Symbol(a))], Stx::of(tail));
     assert_eq!(element_names(&list, &heap), [a, b, c]);
     assert_eq!(list.length_if_proper(&heap), Some(3));
@@ -35,7 +35,7 @@ fn stx_traversal_spans_both_shapes() {
     assert_eq!(holders, [None, Some(as_pair(tail)), Some(second)]);
 
     for source in ["#0=(b . #0#)", "(b c . #0=(d e . #0#))", "(b . c)"] {
-        let (tail, _) = read_sole(source, &mut heap, &mut symbols);
+        let (tail, _) = read_sole(source, &mut heap);
         let list = Stx::list(vec![Stx::of(Value::Symbol(a))], Stx::of(tail));
         assert_eq!(list.length_if_proper(&heap), None, "{source}");
         assert_eq!(Stx::of(tail).length_if_proper(&heap), None, "{source}");
@@ -61,11 +61,11 @@ fn a_million_long_alias_chain_drops() {
 
 #[test]
 fn to_datum_reuses_reader_data_and_plains_aliases() {
-    let (mut heap, mut symbols) = Heap::with_symbols();
-    let (datum, _) = read_sole("(a (b) c)", &mut heap, &mut symbols);
+    let mut heap = Heap::default();
+    let (datum, _) = read_sole("(a (b) c)", &mut heap);
     assert_eq!(as_pair(Stx::of(datum).to_datum(&mut heap)), as_pair(datum));
 
-    let x = symbols.intern("x");
+    let x = heap.intern("x");
     let alias = Stx::Identifier(Identifier::primitive(x));
     let inner = Stx::list(vec![alias.clone()], Stx::of(Value::EmptyList));
     let outer = Stx::list(vec![alias, inner], Stx::of(datum));
@@ -87,12 +87,12 @@ fn with_expander<T>(
     resolver: Option<Box<IncludeResolver>>,
     test: impl FnOnce(Expander<'_>, Stx) -> T,
 ) -> T {
-    let (mut heap, mut symbols, mut top) = top_level();
+    let (mut heap, mut top) = top_level();
     for definition in definitions {
-        let compilation = compile_source(definition, &mut heap, &mut symbols, &mut top);
+        let compilation = compile_source(definition, &mut heap, &mut top);
         assert!(compilation.result.is_ok(), "{definition} does not compile");
     }
-    let (datum, spans) = read_sole(source, &mut heap, &mut symbols);
+    let (datum, spans) = read_sole(source, &mut heap);
     let name: Rc<str> = Rc::from(SOURCE_NAME);
     top.include_resolver = resolver;
     let environment = top.interaction();
@@ -104,7 +104,6 @@ fn with_expander<T>(
         },
         &mut top,
         environment,
-        &mut symbols,
     );
     test(expander, Stx::of(datum))
 }
@@ -112,7 +111,7 @@ fn with_expander<T>(
 /// The `write` text of the data `stx` stands for.
 fn written(expander: &mut Expander<'_>, stx: &Stx) -> String {
     let datum = stx.to_datum(expander.heap);
-    printed(expander.heap, expander.symbols, datum, PrintMode::Write)
+    printed(expander.heap, datum, PrintMode::Write)
 }
 
 /// Rewrites every derived form and macro use in `form`, one step at a
@@ -367,12 +366,7 @@ fn multiple_value_forms_check_their_syntax() {
     ] {
         let error = eval_error(&mut interpreter, source);
         assert_eq!(error.message(), "duplicate variable", "{source}");
-        let variable = printed(
-            interpreter.heap(),
-            interpreter.symbols(),
-            error.irritants()[0],
-            PrintMode::Write,
-        );
+        let variable = printed(interpreter.heap(), error.irritants()[0], PrintMode::Write);
         assert_eq!(variable, "a", "{source}");
     }
 }
@@ -527,8 +521,8 @@ fn malformed_derived_forms_name_their_keyword() {
         ("`#0=(1 #0#)", "malformed quasiquote"),
         ("`#0=#(1 #0#)", "malformed quasiquote"),
     ] {
-        let (mut heap, mut symbols, mut top) = top_level();
-        let compilation = compile_source(source, &mut heap, &mut symbols, &mut top);
+        let (mut heap, mut top) = top_level();
+        let compilation = compile_source(source, &mut heap, &mut top);
         let Err(error) = compilation.result else {
             panic!("{source} compiles");
         };
@@ -796,14 +790,7 @@ fn let_syntax_and_letrec_syntax_scope_their_keywords() {
     let irritants: Vec<String> = error
         .irritants()
         .iter()
-        .map(|&irritant| {
-            printed(
-                interpreter.heap(),
-                interpreter.symbols(),
-                irritant,
-                PrintMode::Write,
-            )
-        })
+        .map(|&irritant| printed(interpreter.heap(), irritant, PrintMode::Write))
         .collect();
     assert_eq!(irritants, ["k", source]);
 }
@@ -872,14 +859,7 @@ fn malformed_local_keyword_forms_name_the_form() {
         let written: Vec<String> = error
             .irritants()
             .iter()
-            .map(|&irritant| {
-                printed(
-                    interpreter.heap(),
-                    interpreter.symbols(),
-                    irritant,
-                    PrintMode::Write,
-                )
-            })
+            .map(|&irritant| printed(interpreter.heap(), irritant, PrintMode::Write))
             .collect();
         let form = part.unwrap_or(source);
         let expected: Vec<&str> = irritants.into_iter().chain([form]).collect();
@@ -1044,8 +1024,8 @@ fn ill_formed_syntax_rules_and_unmatched_uses_are_malformed() {
         ("(syntax-rules () ((_ a a) 1))", "duplicate variable"),
     ] {
         let source = format!("(define-syntax m {spec})");
-        let (mut heap, mut symbols, mut top) = top_level();
-        let compilation = compile_source(&source, &mut heap, &mut symbols, &mut top);
+        let (mut heap, mut top) = top_level();
+        let compilation = compile_source(&source, &mut heap, &mut top);
         let Err(error) = compilation.result else {
             panic!("{source} compiles");
         };
@@ -1074,8 +1054,8 @@ fn ill_formed_syntax_rules_and_unmatched_uses_are_malformed() {
             "(z (1 2) (3))",
         ),
     ] {
-        let (mut heap, mut symbols, mut top) = top_level();
-        let compilation = compile_source(source, &mut heap, &mut symbols, &mut top);
+        let (mut heap, mut top) = top_level();
+        let compilation = compile_source(source, &mut heap, &mut top);
         let Err(error) = compilation.result else {
             panic!("{source} compiles");
         };
@@ -1098,8 +1078,8 @@ fn ill_formed_syntax_rules_and_unmatched_uses_are_malformed() {
 
     for spec in ["1", "(lambda (x) x)"] {
         let source = format!("(define-syntax m {spec})");
-        let (mut heap, mut symbols, mut top) = top_level();
-        let compilation = compile_source(&source, &mut heap, &mut symbols, &mut top);
+        let (mut heap, mut top) = top_level();
+        let compilation = compile_source(&source, &mut heap, &mut top);
         let Err(error) = compilation.result else {
             panic!("{source} compiles");
         };
@@ -1171,9 +1151,7 @@ fn a_long_include_chain_refuses_its_first_file_at_its_end() {
                         let irritants = error
                             .irritants()
                             .iter()
-                            .map(|&irritant| {
-                                printed(expander.heap, expander.symbols, irritant, PrintMode::Write)
-                            })
+                            .map(|&irritant| printed(expander.heap, irritant, PrintMode::Write))
                             .collect::<Vec<_>>();
                         break (error.message().to_owned(), irritants);
                     }

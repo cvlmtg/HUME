@@ -110,7 +110,6 @@ use crate::code::{Arity, Exit, Raise};
 use crate::error::{Error, ExitStatus, Halt};
 use crate::heap::{Carried, Heap, NativeCode, NativeHandle, PromiseState};
 use crate::ports::{self, Content, Direction};
-use crate::symbol::SymbolTable;
 use crate::value::Value;
 
 /// A call of a builtin that runs in a control frame, as
@@ -694,55 +693,42 @@ impl Vm {
 
     /// Runs one round of the running frame, a control frame whose slots
     /// start at the stack index `base`.
-    pub(super) fn control_round(
-        &mut self,
-        heap: &mut Heap,
-        symbols: &mut SymbolTable,
-        base: usize,
-    ) -> Result<(), Stop> {
+    pub(super) fn control_round(&mut self, heap: &mut Heap, base: usize) -> Result<(), Stop> {
         match self.running_control().control {
             Control::CallWithValues(CallWithValues::Produce) => {
                 self.running_control().control = Control::CallWithValues(CallWithValues::Consume);
                 let producer = self.stacks[base + PRODUCER];
                 self.stacks.push(producer);
-                Ok(self.call(heap, symbols, 0, Place::Above)?)
+                Ok(self.call(heap, 0, Place::Above)?)
             }
             Control::CallWithValues(CallWithValues::Consume) => {
                 let count = self.stacks.height() - (base + CALL_WITH_VALUES_SLOTS);
-                Ok(self.call(heap, symbols, count, Place::InPlace)?)
+                Ok(self.call(heap, count, Place::InPlace)?)
             }
             Control::Handler {
                 handler,
                 stage,
                 outer,
-            } => Ok(self.handler_round(heap, symbols, base, handler, stage, outer)?),
+            } => Ok(self.handler_round(heap, base, handler, stage, outer)?),
             Control::Raise(Raising {
                 raise,
                 stage,
                 raised_in,
                 ..
-            }) => self.raise_round(heap, symbols, base, raise, stage, raised_in),
-            Control::Continuation(stage) => {
-                Ok(self.continuation_round(heap, symbols, base, stage)?)
-            }
-            Control::Escape { stage, argc, .. } => {
-                Ok(self.escape_round(heap, symbols, base, stage, argc)?)
-            }
-            Control::Wind { stage, outer } => {
-                Ok(self.wind_round(heap, symbols, base, stage, outer)?)
-            }
-            Control::Failing { stage, .. } => self.failing_round(heap, symbols, base, stage),
-            Control::Exit { exit, stage, .. } => self.exit_round(heap, symbols, base, exit, stage),
-            Control::MakeParameter(stage) => {
-                Ok(self.make_parameter_round(heap, symbols, base, stage)?)
-            }
+            }) => self.raise_round(heap, base, raise, stage, raised_in),
+            Control::Continuation(stage) => Ok(self.continuation_round(heap, base, stage)?),
+            Control::Escape { stage, argc, .. } => Ok(self.escape_round(heap, base, stage, argc)?),
+            Control::Wind { stage, outer } => Ok(self.wind_round(heap, base, stage, outer)?),
+            Control::Failing { stage, .. } => self.failing_round(heap, base, stage),
+            Control::Exit { exit, stage, .. } => self.exit_round(heap, base, exit, stage),
+            Control::MakeParameter(stage) => Ok(self.make_parameter_round(heap, base, stage)?),
             Control::Parameterize {
                 stage,
                 bindings,
                 outer,
-            } => Ok(self.parameterize_round(heap, symbols, base, stage, bindings, outer)?),
-            Control::Port(call, stage) => Ok(self.port_round(heap, symbols, base, call, stage)?),
-            Control::Force(stage) => Ok(self.force_round(heap, symbols, base, stage)?),
+            } => Ok(self.parameterize_round(heap, base, stage, bindings, outer)?),
+            Control::Port(call, stage) => Ok(self.port_round(heap, base, call, stage)?),
+            Control::Force(stage) => Ok(self.force_round(heap, base, stage)?),
         }
     }
 
@@ -769,7 +755,6 @@ impl Vm {
     fn port_round(
         &mut self,
         heap: &mut Heap,
-        symbols: &mut SymbolTable,
         base: usize,
         call: PortCall,
         stage: Porting,
@@ -794,7 +779,7 @@ impl Vm {
             return self.control_frame(heap, ControlCall::Parameterize, 3, None, start);
         }
         self.stacks.extend([called, port]);
-        self.call(heap, symbols, 1, Place::Above)
+        self.call(heap, 1, Place::Above)
     }
 
     /// Runs one round of the running frame, an exit frame of `exit` at
@@ -802,7 +787,6 @@ impl Vm {
     fn exit_round(
         &mut self,
         heap: &mut Heap,
-        symbols: &mut SymbolTable,
         base: usize,
         exit: Exit,
         stage: Leaving,
@@ -811,7 +795,7 @@ impl Vm {
             self.stacks.pop();
         }
         if let Exit::Exit = exit
-            && self.leave_toward(heap, symbols, None)?
+            && self.leave_toward(heap, None)?
         {
             return Ok(());
         }
@@ -826,13 +810,7 @@ impl Vm {
 
     /// Runs one round of the running frame, a force frame at `stage` whose
     /// one slot, at the stack index `base`, is the promise being forced.
-    fn force_round(
-        &mut self,
-        heap: &mut Heap,
-        symbols: &mut SymbolTable,
-        base: usize,
-        stage: Forcing,
-    ) -> Result<(), Error> {
+    fn force_round(&mut self, heap: &mut Heap, base: usize, stage: Forcing) -> Result<(), Error> {
         let Value::Promise(promise) = self.stacks[base + FORCED] else {
             unreachable!("a force frame holds a promise");
         };
@@ -856,7 +834,7 @@ impl Vm {
         };
         self.running_control().control = Control::Force(Forcing::Update { chains });
         self.stacks.push(thunk);
-        self.call(heap, symbols, 0, Place::Above)
+        self.call(heap, 0, Place::Above)
     }
 
     /// Runs one round of the running frame, a continuation frame at `stage`
@@ -864,7 +842,6 @@ impl Vm {
     fn continuation_round(
         &mut self,
         heap: &mut Heap,
-        symbols: &mut SymbolTable,
         base: usize,
         stage: Capture,
     ) -> Result<(), Error> {
@@ -885,7 +862,7 @@ impl Vm {
                 let escape = Value::Native(escape);
                 let procedure = self.stacks[base + PROCEDURE];
                 self.stacks.extend([escape, procedure, escape]);
-                self.call(heap, symbols, 1, Place::Above)
+                self.call(heap, 1, Place::Above)
             }
             Capture::Return(_) => {
                 let count = self.stacks.height() - (base + CONTINUATION_SLOTS);
@@ -913,7 +890,6 @@ impl Vm {
     fn escape_round(
         &mut self,
         heap: &mut Heap,
-        symbols: &mut SymbolTable,
         base: usize,
         stage: Leaving,
         argc: usize,
@@ -927,7 +903,7 @@ impl Vm {
         let NativeCode::Carried(Carried::Escape(continuation)) = heap.native(escape).code else {
             unreachable!("an escape frame's operator is its escape procedure");
         };
-        if self.leave_toward(heap, symbols, continuation.environment.winds)? {
+        if self.leave_toward(heap, continuation.environment.winds)? {
             return Ok(());
         }
         self.drop_frames(continuation.frame, base..base + argc);
@@ -971,7 +947,6 @@ impl Vm {
     pub(super) fn leave_toward(
         &mut self,
         heap: &mut Heap,
-        symbols: &mut SymbolTable,
         target: Option<usize>,
     ) -> Result<bool, Error> {
         if self.environment.winds == target {
@@ -982,7 +957,7 @@ impl Vm {
             .winds
             .expect("a driver leaves a wind only while one is linked");
         self.running_control().control.await_after();
-        self.call_wind_thunk(heap, symbols, wind, AFTER)?;
+        self.call_wind_thunk(heap, wind, AFTER)?;
         Ok(true)
     }
 
@@ -991,30 +966,19 @@ impl Vm {
     /// calls its before above the driver in the environment of the wind's
     /// call. §6.10: before "is called whenever execution enters the dynamic
     /// extent of the call to thunk".
-    pub(super) fn reenter_wind(
-        &mut self,
-        heap: &mut Heap,
-        symbols: &mut SymbolTable,
-        wind: usize,
-    ) -> Result<(), Error> {
-        self.call_wind_thunk(heap, symbols, wind, BEFORE)
+    pub(super) fn reenter_wind(&mut self, heap: &mut Heap, wind: usize) -> Result<(), Error> {
+        self.call_wind_thunk(heap, wind, BEFORE)
     }
 
     /// Makes the wind frame at the index `wind` the floor of the running
     /// driver and calls the wind's procedure in `slot` above the driver, in
     /// the environment of the wind's call.
-    fn call_wind_thunk(
-        &mut self,
-        heap: &mut Heap,
-        symbols: &mut SymbolTable,
-        wind: usize,
-        slot: usize,
-    ) -> Result<(), Error> {
+    fn call_wind_thunk(&mut self, heap: &mut Heap, wind: usize, slot: usize) -> Result<(), Error> {
         self.set_floor(wind);
         self.environment = self.saved_environment(wind);
         let thunk = self.stacks[self.stacks.frame(wind).base + slot];
         self.stacks.push(thunk);
-        self.call(heap, symbols, 0, Place::Above)
+        self.call(heap, 0, Place::Above)
     }
 
     /// The environment of the call of the wind, handler or parameterize
@@ -1032,7 +996,6 @@ impl Vm {
     fn wind_round(
         &mut self,
         heap: &mut Heap,
-        symbols: &mut SymbolTable,
         base: usize,
         stage: Winding,
         outer: DynamicEnv,
@@ -1057,7 +1020,7 @@ impl Vm {
         self.running_control().control = Control::Wind { stage: next, outer };
         let procedure = self.stacks[base + called];
         self.stacks.push(procedure);
-        self.call(heap, symbols, 0, Place::Above)
+        self.call(heap, 0, Place::Above)
     }
 
     /// Raises `not a parameter` about the first of the `bindings` parameters
@@ -1121,7 +1084,6 @@ impl Vm {
     fn make_parameter_round(
         &mut self,
         heap: &mut Heap,
-        symbols: &mut SymbolTable,
         base: usize,
         stage: MakingParameter,
     ) -> Result<(), Error> {
@@ -1130,7 +1092,7 @@ impl Vm {
                 self.running_control().control = Control::MakeParameter(MakingParameter::Make);
                 let (converter, init) = (self.stacks[base + CONVERTER], self.stacks[base + INIT]);
                 self.stacks.extend([converter, init]);
-                self.call(heap, symbols, 1, Place::Above)
+                self.call(heap, 1, Place::Above)
             }
             MakingParameter::Make => {
                 let value = self.stacks.pop();
@@ -1148,7 +1110,6 @@ impl Vm {
     fn parameterize_round(
         &mut self,
         heap: &mut Heap,
-        symbols: &mut SymbolTable,
         base: usize,
         stage: Parameterizing,
         bindings: usize,
@@ -1186,7 +1147,7 @@ impl Vm {
             };
             let value = self.stacks[at + 1];
             self.stacks.extend([converter, value]);
-            return self.call(heap, symbols, 1, Place::Above);
+            return self.call(heap, 1, Place::Above);
         }
         self.running_control().control = Control::Parameterize {
             stage: Parameterizing::Return,
@@ -1196,7 +1157,7 @@ impl Vm {
         self.environment.parameters = Some(self.stacks.frame_count() - 1);
         let thunk = self.stacks[base + BODY];
         self.stacks.push(thunk);
-        self.call(heap, symbols, 0, Place::Above)
+        self.call(heap, 0, Place::Above)
     }
 
     /// The activation of the running frame, a control frame.

@@ -27,9 +27,7 @@ use std::io::{self, Read, Write};
 use std::rc::Rc;
 use std::time::Duration;
 
-use hume_scheme::{
-    Arity, Halt, Heap, Host, Interpreter, PrintMode, Reader, SymbolTable, Value, print,
-};
+use hume_scheme::{Arity, Halt, Heap, Host, Interpreter, PrintMode, Reader, Value, print};
 use skips::{Failure, SKIPS, Skip, UNREADABLE, Unreadable};
 
 /// The two sides of a `test` whose values differ, as `write` prints them.
@@ -111,9 +109,9 @@ fn same_structure(heap: &Heap, a: Value, b: Value) -> bool {
     }
 }
 
-fn written(heap: &Heap, symbols: &SymbolTable, value: Value) -> String {
+fn written(heap: &Heap, value: Value) -> String {
     let mut text = String::new();
-    print(heap, symbols, value, PrintMode::Write, &mut text);
+    print(heap, value, PrintMode::Write, &mut text);
     text
 }
 
@@ -162,14 +160,14 @@ fn define_test_forms(interpreter: &mut Interpreter, mismatches: &Rc<RefCell<Vec<
     interpreter.define_native(
         "test",
         Arity::Between { min: 2, max: 3 },
-        move |heap, symbols, arguments| {
+        move |heap, arguments| {
             let [.., expected, actual] = arguments else {
                 unreachable!("the arity admits two or three arguments");
             };
             if !test_equal(heap, *expected, *actual) {
                 noted.borrow_mut().push(Mismatch {
-                    expected: written(heap, symbols, *expected),
-                    actual: written(heap, symbols, *actual),
+                    expected: written(heap, *expected),
+                    actual: written(heap, *actual),
                 });
             }
             Ok(Value::Unspecified)
@@ -179,21 +177,21 @@ fn define_test_forms(interpreter: &mut Interpreter, mismatches: &Rc<RefCell<Vec<
     interpreter.define_native(
         "test-assert",
         Arity::Between { min: 1, max: 2 },
-        move |heap, symbols, arguments| {
+        move |heap, arguments| {
             let [.., value] = arguments else {
                 unreachable!("the arity admits one or two arguments");
             };
             if matches!(value, Value::Bool(false)) {
                 noted.borrow_mut().push(Mismatch {
                     expected: "a true value".to_owned(),
-                    actual: written(heap, symbols, *value),
+                    actual: written(heap, *value),
                 });
             }
             Ok(Value::Unspecified)
         },
     );
     for name in ["test-begin", "test-end"] {
-        interpreter.define_native(name, Arity::AtLeast(0), |_, _, _| Ok(Value::Unspecified));
+        interpreter.define_native(name, Arity::AtLeast(0), |_, _| Ok(Value::Unspecified));
     }
     for source in [TEST_VALUES, TEST_ERROR] {
         interpreter
@@ -223,10 +221,10 @@ const TEST_ERROR: &str = "(define-syntax test-error \
 
 /// Whether `text` reads to the end without a read error.
 fn text_reads(text: &str) -> bool {
-    let (mut heap, mut symbols) = Heap::with_symbols();
+    let mut heap = Heap::default();
     let mut reader = Reader::new(text);
     loop {
-        match reader.read(&mut heap, &mut symbols) {
+        match reader.read(&mut heap) {
             Ok(Some(_)) => {}
             Ok(None) => return true,
             Err(_) => return false,
@@ -266,15 +264,15 @@ fn section_failures(
     let mut interpreter = Interpreter::with_host(RunnerHost);
     define_test_forms(&mut interpreter, &mismatches);
 
-    let (mut heap, mut symbols) = Heap::with_symbols();
+    let mut heap = Heap::default();
     let mut reader = Reader::new(source);
     let skips: Vec<&Skip> = skips.iter().filter(|skip| skip.section == name).collect();
     let mut matched = vec![false; skips.len()];
     while let Some((form, spans)) = reader
-        .read(&mut heap, &mut symbols)
+        .read(&mut heap)
         .unwrap_or_else(|error| panic!("{file} does not read: {error:?}"))
     {
-        let key = written(&heap, &symbols, form);
+        let key = written(&heap, form);
         let span = spans
             .get(form)
             .unwrap_or_else(|| panic!("{file}: the top-level form {key} has no source span"));
@@ -296,7 +294,7 @@ fn section_failures(
                     let irritants: Vec<String> = error
                         .irritants()
                         .iter()
-                        .map(|irritant| written(halt.heap(), halt.symbols(), *irritant))
+                        .map(|irritant| written(halt.heap(), *irritant))
                         .collect();
                     let text = format!("error: {} {}", error.message(), irritants.join(" "));
                     (Some(text), Some(error.message().to_owned()))
@@ -691,7 +689,7 @@ fn test_error_passes_when_its_expression_raises() {
 
 #[test]
 fn test_compares_structurally() {
-    let (mut heap, mut symbols) = Heap::with_symbols();
+    let mut heap = Heap::default();
     let mut nested = |last: i64, text: &str| {
         let text = heap.alloc_string(text.to_owned());
         let vector = heap.alloc_vector(vec![Value::Fixnum(last), Value::String(text)]);
@@ -706,8 +704,9 @@ fn test_compares_structurally() {
     assert!(!same_structure(&heap, expected, other_number));
     assert!(!same_structure(&heap, expected, other_text));
     assert!(!same_structure(&heap, Value::Fixnum(1), Value::Flonum(1.0)));
-    let a = Value::Symbol(symbols.intern("a"));
-    assert!(same_structure(&heap, a, Value::Symbol(symbols.intern("a"))));
+    let a = Value::Symbol(heap.intern("a"));
+    let again = Value::Symbol(heap.intern("a"));
+    assert!(same_structure(&heap, a, again));
     assert!(!same_structure(
         &heap,
         Value::Flonum(0.0),

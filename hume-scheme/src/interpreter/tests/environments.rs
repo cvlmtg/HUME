@@ -527,7 +527,7 @@ fn environment_inserts_only_what_it_yields() {
         .expect("(scheme base) is loaded by its first import");
     let mut names: Vec<&str> = library
         .names()
-        .map(|name| interpreter.symbols.name(name))
+        .map(|name| interpreter.heap.symbol_name(name))
         .collect();
     names.sort_unstable();
     let exported = names.len();

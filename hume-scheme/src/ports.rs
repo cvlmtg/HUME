@@ -57,7 +57,7 @@ use crate::host::Capability;
 use crate::printer::{PrintMode, print};
 use crate::reader::{Reader, Source};
 use crate::sequence::{Indexed, range_of};
-use crate::symbol::{Symbol, SymbolTable};
+use crate::symbol::Symbol;
 use crate::value::Value;
 
 /// Which way a port's data flows.
@@ -1055,21 +1055,17 @@ fn close_wanted(heap: &mut Heap, argument: Value, wanted: Wanted) -> Result<Valu
     Ok(Value::Unspecified)
 }
 
-fn close_port(heap: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+fn close_port(heap: &mut Heap, a: Value) -> Result<Value, Error> {
     close_wanted(heap, a, Wanted::Port)
 }
 
-fn open_output_string(heap: &mut Heap, _: &mut SymbolTable, _: &[Value]) -> Result<Value, Error> {
+fn open_output_string(heap: &mut Heap, _: &[Value]) -> Result<Value, Error> {
     Ok(Value::Port(
         heap.alloc_port(Port::accumulating(Content::Textual)),
     ))
 }
 
-fn open_output_bytevector(
-    heap: &mut Heap,
-    _: &mut SymbolTable,
-    _: &[Value],
-) -> Result<Value, Error> {
+fn open_output_bytevector(heap: &mut Heap, _: &[Value]) -> Result<Value, Error> {
     Ok(Value::Port(
         heap.alloc_port(Port::accumulating(Content::Binary)),
     ))
@@ -1078,7 +1074,7 @@ fn open_output_bytevector(
 /// §6.13.1: `get-output-string` "returns a string consisting of the
 /// characters that have been output to the port so far in the order they
 /// were output", a new string each time, also after the port is closed.
-fn get_output_string(heap: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+fn get_output_string(heap: &mut Heap, a: Value) -> Result<Value, Error> {
     let Port(Kind::TextOutput(Output {
         buffer,
         sink: Sink::Memory,
@@ -1092,7 +1088,7 @@ fn get_output_string(heap: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<V
 }
 
 /// `get-output-bytevector`, as [`get_output_string`] for the bytes.
-fn get_output_bytevector(heap: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+fn get_output_bytevector(heap: &mut Heap, a: Value) -> Result<Value, Error> {
     let Port(Kind::BinaryOutput(Output {
         buffer,
         sink: Sink::Memory,
@@ -1107,7 +1103,7 @@ fn get_output_bytevector(heap: &mut Heap, _: &mut SymbolTable, a: Value) -> Resu
 
 /// `open-input-string`: a textual input port over a copy of the string's
 /// text, so changing the string afterwards does not change what is read.
-fn open_input_string(heap: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+fn open_input_string(heap: &mut Heap, a: Value) -> Result<Value, Error> {
     let string = StringHandle::narrow(a)?;
     let text = heap.string(string).to_str().into_owned();
     let port = Port(Kind::TextInput(TextInput::new(Input::over(text))));
@@ -1115,7 +1111,7 @@ fn open_input_string(heap: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<V
 }
 
 /// `open-input-bytevector`, as [`open_input_string`] for the bytes.
-fn open_input_bytevector(heap: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+fn open_input_bytevector(heap: &mut Heap, a: Value) -> Result<Value, Error> {
     let bytevector = BytevectorHandle::narrow(a)?;
     let bytes = heap.bytevector(bytevector).to_vec();
     Ok(Value::Port(
@@ -1160,21 +1156,21 @@ pub(crate) fn open_file(
     Ok(Value::Port(heap.alloc_port(port)))
 }
 
-fn file_exists(heap: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+fn file_exists(heap: &mut Heap, a: Value) -> Result<Value, Error> {
     Ok(Value::Bool(file_path(heap, a)?.exists()))
 }
 
-fn delete_file(heap: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+fn delete_file(heap: &mut Heap, a: Value) -> Result<Value, Error> {
     fs::remove_file(file_path(heap, a)?)
         .map_err(|error| Error::delete_failed(a, reason(heap, &error)))?;
     Ok(Value::Unspecified)
 }
 
-fn eof_object(_: &mut Heap, _: &mut SymbolTable, _: &[Value]) -> Result<Value, Error> {
+fn eof_object(_: &mut Heap, _: &[Value]) -> Result<Value, Error> {
     Ok(Value::Eof)
 }
 
-fn is_eof_object(_: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+fn is_eof_object(_: &mut Heap, a: Value) -> Result<Value, Error> {
     Ok(Value::Bool(matches!(a, Value::Eof)))
 }
 
@@ -1182,7 +1178,7 @@ fn is_eof_object(_: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, E
 /// just past it. The port is out of the heap while the reader runs, and is
 /// put back past what the reader read, a datum or the text a read error is
 /// about, or where it was when a fault stopped the reader.
-fn read(heap: &mut Heap, symbols: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
+fn read(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
     let handle = handle_of(arguments[0])?;
     let mut port = operate(heap, arguments[0], text_input, TextInput::take_for_read)?;
     let fold_case = port.fold_case;
@@ -1192,7 +1188,7 @@ fn read(heap: &mut Heap, symbols: &mut SymbolTable, arguments: &[Value]) -> Resu
             failure: None,
         };
         let mut reader = Reader::over(&mut source, fold_case);
-        let result = reader.read(heap, symbols);
+        let result = reader.read(heap);
         let folds_case = reader.folds_case();
         let consumed = Consumed {
             bytes: reader.position(),
@@ -1215,41 +1211,41 @@ fn read(heap: &mut Heap, symbols: &mut SymbolTable, arguments: &[Value]) -> Resu
     }
 }
 
-fn read_char(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
+fn read_char(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
     let c = operate(heap, arguments[0], text_input, |port| {
         port.input.consume(Input::read_char)
     })?;
     Ok(c.map_or(Value::Eof, Value::Char))
 }
 
-fn peek_char(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
+fn peek_char(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
     let c = operate(heap, arguments[0], text_input, |port| {
         port.input.peek_char()
     })?;
     Ok(c.map_or(Value::Eof, Value::Char))
 }
 
-fn read_u8(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
+fn read_u8(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
     let byte = operate(heap, arguments[0], binary_input, |input| {
         input.consume(Input::read_u8)
     })?;
     Ok(byte.map_or(Value::Eof, |byte| Value::Fixnum(i64::from(byte))))
 }
 
-fn peek_u8(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
+fn peek_u8(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
     let byte = operate(heap, arguments[0], binary_input, Input::peek_u8)?;
     Ok(byte.map_or(Value::Eof, |byte| Value::Fixnum(i64::from(byte))))
 }
 
-fn char_ready(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
+fn char_ready(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
     operate(heap, arguments[0], text_input, |port| port.input.ready()).map(Value::Bool)
 }
 
-fn u8_ready(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
+fn u8_ready(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
     operate(heap, arguments[0], binary_input, |input| input.ready()).map(Value::Bool)
 }
 
-fn read_line(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
+fn read_line(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
     let line = operate(heap, arguments[0], text_input, |port| {
         port.input.consume(Input::take_line)
     })?;
@@ -1257,7 +1253,7 @@ fn read_line(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Resul
 }
 
 /// `read-string k port`.
-fn read_string(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
+fn read_string(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
     let count = index(arguments[0])?;
     let text = operate(heap, arguments[1], text_input, |port| {
         port.input.consume(|input| input.take_text(count))
@@ -1266,11 +1262,7 @@ fn read_string(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Res
 }
 
 /// `read-bytevector k port`.
-fn read_bytevector(
-    heap: &mut Heap,
-    _: &mut SymbolTable,
-    arguments: &[Value],
-) -> Result<Value, Error> {
+fn read_bytevector(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
     let count = index(arguments[0])?;
     let bytes = operate(heap, arguments[1], binary_input, |input| {
         input.consume(|input| input.take_bytes(count))
@@ -1283,11 +1275,7 @@ fn read_bytevector(
 /// `read-bytevector! bytevector port [start [end]]`: reads into the range,
 /// and returns the count of bytes read. The port is checked before the
 /// bytevector is, and both before any input is read.
-fn read_bytevector_into(
-    heap: &mut Heap,
-    _: &mut SymbolTable,
-    arguments: &[Value],
-) -> Result<Value, Error> {
+fn read_bytevector_into(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
     let (bytevector, range) = range_of::<BytevectorHandle>(heap, arguments[0], &arguments[2..])?;
     operate(heap, arguments[1], binary_input, |_| Ok(()))?;
     let bytevector = heap.writable(bytevector)?;
@@ -1303,27 +1291,22 @@ fn read_bytevector_into(
 
 /// `display`, `write`, `write-shared` and `write-simple` of `arguments[0]`
 /// to the port `arguments[1]`, in `mode`.
-fn print_to(
-    heap: &mut Heap,
-    symbols: &SymbolTable,
-    arguments: &[Value],
-    mode: PrintMode,
-) -> Result<Value, Error> {
+fn print_to(heap: &mut Heap, arguments: &[Value], mode: PrintMode) -> Result<Value, Error> {
     output(heap, arguments[1], text_output, |heap, text| {
-        print(heap, symbols, arguments[0], mode, text);
+        print(heap, arguments[0], mode, text);
     })
 }
 
-fn newline(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
+fn newline(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
     output(heap, arguments[0], text_output, |_, text| text.push('\n'))
 }
 
-fn write_char(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
+fn write_char(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
     let c = character(arguments[0])?;
     output(heap, arguments[1], text_output, |_, text| text.push(c))
 }
 
-fn write_u8(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
+fn write_u8(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
     let byte = bytevectors::byte(arguments[0])?;
     output(heap, arguments[1], binary_output, |_, bytes| {
         bytes.push(byte)
@@ -1331,7 +1314,7 @@ fn write_u8(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result
 }
 
 /// `write-string string port [start [end]]`: the characters of the range.
-fn write_string(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
+fn write_string(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
     let (string, range) = range_of::<StringHandle>(heap, arguments[0], &arguments[2..])?;
     output(heap, arguments[1], text_output, |heap, text| {
         heap.string(string).slice(range).push_to(text);
@@ -1339,11 +1322,7 @@ fn write_string(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Re
 }
 
 /// `write-bytevector bytevector port [start [end]]`: the bytes of the range.
-fn write_bytevector(
-    heap: &mut Heap,
-    _: &mut SymbolTable,
-    arguments: &[Value],
-) -> Result<Value, Error> {
+fn write_bytevector(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
     let (bytevector, range) = range_of::<BytevectorHandle>(heap, arguments[0], &arguments[2..])?;
     output(heap, arguments[1], binary_output, |heap, bytes| {
         bytes.extend_from_slice(&heap.bytevector(bytevector)[range]);
@@ -1352,11 +1331,7 @@ fn write_bytevector(
 
 /// `flush-output-port`. Output reaches an accumulating port's buffer as it
 /// is written, so only a stream port has anything to flush.
-fn flush_output_port(
-    heap: &mut Heap,
-    _: &mut SymbolTable,
-    arguments: &[Value],
-) -> Result<Value, Error> {
+fn flush_output_port(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
     operate(heap, arguments[0], output_sink, Sink::flush)?;
     Ok(Value::Unspecified)
 }
@@ -1364,24 +1339,22 @@ fn flush_output_port(
 /// The port procedures that never default a port, each under its report
 /// name.
 pub(crate) const PROCEDURES: &[Builtin] = &[
-    Builtin::unary("port?", |heap, _, a| tells(heap, a, Wanted::Port)),
-    Builtin::unary("input-port?", |heap, _, a| tells(heap, a, Wanted::Input)),
-    Builtin::unary("output-port?", |heap, _, a| tells(heap, a, Wanted::Output)),
-    Builtin::unary("textual-port?", |heap, _, a| {
-        tells(heap, a, Wanted::Textual)
-    }),
-    Builtin::unary("binary-port?", |heap, _, a| tells(heap, a, Wanted::Binary)),
-    Builtin::unary("input-port-open?", |heap, _, a| {
+    Builtin::unary("port?", |heap, a| tells(heap, a, Wanted::Port)),
+    Builtin::unary("input-port?", |heap, a| tells(heap, a, Wanted::Input)),
+    Builtin::unary("output-port?", |heap, a| tells(heap, a, Wanted::Output)),
+    Builtin::unary("textual-port?", |heap, a| tells(heap, a, Wanted::Textual)),
+    Builtin::unary("binary-port?", |heap, a| tells(heap, a, Wanted::Binary)),
+    Builtin::unary("input-port-open?", |heap, a| {
         is_open(heap, a, Direction::Input)
     }),
-    Builtin::unary("output-port-open?", |heap, _, a| {
+    Builtin::unary("output-port-open?", |heap, a| {
         is_open(heap, a, Direction::Output)
     }),
     Builtin::unary("close-port", close_port),
-    Builtin::unary("close-input-port", |heap, _, a| {
+    Builtin::unary("close-input-port", |heap, a| {
         close_wanted(heap, a, Wanted::Input)
     }),
-    Builtin::unary("close-output-port", |heap, _, a| {
+    Builtin::unary("close-output-port", |heap, a| {
         close_wanted(heap, a, Wanted::Output)
     }),
     Builtin::variadic("open-output-string", Arity::Exactly(0), open_output_string),
@@ -1394,16 +1367,16 @@ pub(crate) const PROCEDURES: &[Builtin] = &[
     Builtin::unary("get-output-bytevector", get_output_bytevector),
     Builtin::unary("open-input-string", open_input_string),
     Builtin::unary("open-input-bytevector", open_input_bytevector),
-    Builtin::unary("open-input-file", |heap, _, a| {
+    Builtin::unary("open-input-file", |heap, a| {
         open_file(heap, a, Direction::Input, Content::Textual)
     }),
-    Builtin::unary("open-binary-input-file", |heap, _, a| {
+    Builtin::unary("open-binary-input-file", |heap, a| {
         open_file(heap, a, Direction::Input, Content::Binary)
     }),
-    Builtin::unary("open-output-file", |heap, _, a| {
+    Builtin::unary("open-output-file", |heap, a| {
         open_file(heap, a, Direction::Output, Content::Textual)
     }),
-    Builtin::unary("open-binary-output-file", |heap, _, a| {
+    Builtin::unary("open-binary-output-file", |heap, a| {
         open_file(heap, a, Direction::Output, Content::Binary)
     }),
     Builtin::unary("file-exists?", file_exists),
@@ -1460,25 +1433,25 @@ const DEFAULTING: &[Defaulting] = &[
     Defaulting::after_operand(
         "write",
         0,
-        |heap, symbols, arguments| print_to(heap, symbols, arguments, PrintMode::Write),
+        |heap, arguments| print_to(heap, arguments, PrintMode::Write),
         Direction::Output,
     ),
     Defaulting::after_operand(
         "write-shared",
         0,
-        |heap, symbols, arguments| print_to(heap, symbols, arguments, PrintMode::WriteShared),
+        |heap, arguments| print_to(heap, arguments, PrintMode::WriteShared),
         Direction::Output,
     ),
     Defaulting::after_operand(
         "write-simple",
         0,
-        |heap, symbols, arguments| print_to(heap, symbols, arguments, PrintMode::WriteSimple),
+        |heap, arguments| print_to(heap, arguments, PrintMode::WriteSimple),
         Direction::Output,
     ),
     Defaulting::after_operand(
         "display",
         0,
-        |heap, symbols, arguments| print_to(heap, symbols, arguments, PrintMode::Display),
+        |heap, arguments| print_to(heap, arguments, PrintMode::Display),
         Direction::Output,
     ),
     Defaulting::after_operand("write-char", 0, write_char, Direction::Output),
@@ -1522,11 +1495,7 @@ pub(crate) struct Streams {
 /// in `streams`, or raising `no host` on any input or output when there are
 /// none, then a native for each [`DEFAULTING`] row and each [`BINDING`] row,
 /// and returns each with its name.
-pub(crate) fn natives(
-    heap: &mut Heap,
-    symbols: &mut SymbolTable,
-    streams: Option<Streams>,
-) -> Vec<(Symbol, NativeHandle)> {
+pub(crate) fn natives(heap: &mut Heap, streams: Option<Streams>) -> Vec<(Symbol, NativeHandle)> {
     let [input, output, error] = match streams {
         Some(streams) => [
             Port::reading(streams.input, Content::Textual, true),
@@ -1547,7 +1516,7 @@ pub(crate) fn natives(
     .map(|(name, port)| {
         let port = heap.alloc_port(port);
         let parameter = heap.alloc_parameter(Value::Port(port), None);
-        (symbols.intern(name), parameter)
+        (heap.intern(name), parameter)
     });
     let current = |direction| match direction {
         Direction::Input => input.1,
@@ -1555,13 +1524,13 @@ pub(crate) fn natives(
     };
     let mut natives = vec![input, output, error];
     for row in DEFAULTING {
-        let name = symbols.intern(row.name);
+        let name = heap.intern(row.name);
         let parameter = current(row.direction);
         let native = heap.alloc_defaulting(name, parameter, row.function, row.at, row.optional);
         natives.push((name, native));
     }
     for &(name, arity, direction) in BINDING {
-        let name = symbols.intern(name);
+        let name = heap.intern(name);
         let code = NativeCode::Carried(Carried::Binding {
             name,
             parameter: current(direction),

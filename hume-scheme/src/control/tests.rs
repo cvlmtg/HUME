@@ -114,10 +114,7 @@ fn file_error_p_tells_the_files_an_include_or_a_load_cannot_open() {
                 "(file-error? (guard (e (#t e)) (eval '(include-ci \"none.scm\") (interaction-environment))))",
                 "#t",
             ),
-            (
-                "(file-error? (guard (e (#t e)) (load \"none.scm\")))",
-                "#t",
-            ),
+            ("(file-error? (guard (e (#t e)) (load \"none.scm\")))", "#t"),
             (
                 "(guard (e (#t (list (file-error? e) (error-object-message e)))) \
                    (eval '(include \"self.scm\") (interaction-environment)))",

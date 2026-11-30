@@ -19,7 +19,6 @@ use crate::lists;
 use crate::sequence::{
     Fillable, Indexed, append, copy_into, fill, get, length, range_of, set, to_list,
 };
-use crate::symbol::SymbolTable;
 use crate::value::Value;
 
 /// `value` as a string, for an argument whose template is string.
@@ -87,7 +86,7 @@ pub(crate) fn text_of(values: &[Value]) -> Result<Text, Error> {
     })))
 }
 
-fn make_string(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
+fn make_string(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
     let k = index(arguments[0])?;
     let fill = arguments.get(1).map_or(Ok(' '), |&fill| character(fill))?;
     let text =
@@ -95,11 +94,7 @@ fn make_string(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Res
     Ok(Value::String(heap.alloc_text(text)))
 }
 
-fn from_characters(
-    heap: &mut Heap,
-    _: &mut SymbolTable,
-    arguments: &[Value],
-) -> Result<Value, Error> {
+fn from_characters(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
     let text = text_of(arguments)?;
     Ok(Value::String(heap.alloc_text(text)))
 }
@@ -134,7 +129,7 @@ fn map_text(heap: &mut Heap, argument: Value, map: fn(&str) -> String) -> Result
 }
 
 /// `string-copy` and `substring`, which are one procedure.
-fn copy(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
+fn copy(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
     let (handle, range) = range_of::<StringHandle>(heap, arguments[0], &arguments[1..])?;
     let text = Text::concat(iter::once(Ok::<_, OutOfMemory>(
         heap.string(handle).slice(range),
@@ -144,7 +139,7 @@ fn copy(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Val
 
 /// `list->string`, in one walk of the list: each character goes straight
 /// into the text, which widens when a wider one arrives.
-fn from_list(heap: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+fn from_list(heap: &mut Heap, a: Value) -> Result<Value, Error> {
     let mut text = Text::default();
     let mut pairs = lists::pairs(a);
     while let Some(pair) = pairs.next(heap) {
@@ -161,7 +156,7 @@ fn from_list(heap: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Er
 
 /// The string procedures, each under its report name.
 pub(crate) const PROCEDURES: &[Builtin] = &[
-    Builtin::unary("string?", |_, _, a| {
+    Builtin::unary("string?", |_, a| {
         Ok(Value::Bool(matches!(a, Value::String(_))))
     }),
     Builtin::variadic(
@@ -172,49 +167,47 @@ pub(crate) const PROCEDURES: &[Builtin] = &[
     Builtin::variadic("string", Arity::AtLeast(0), from_characters),
     Builtin::unary("string-length", length::<StringHandle>),
     Builtin::binary("string-ref", get::<StringHandle>),
-    Builtin::variadic("string=?", Arity::AtLeast(2), |heap, _, arguments| {
+    Builtin::variadic("string=?", Arity::AtLeast(2), |heap, arguments| {
         compare(heap, arguments, Relation::Equal, StringText::cmp)
     }),
-    Builtin::variadic("string<?", Arity::AtLeast(2), |heap, _, arguments| {
+    Builtin::variadic("string<?", Arity::AtLeast(2), |heap, arguments| {
         compare(heap, arguments, Relation::Less, StringText::cmp)
     }),
-    Builtin::variadic("string>?", Arity::AtLeast(2), |heap, _, arguments| {
+    Builtin::variadic("string>?", Arity::AtLeast(2), |heap, arguments| {
         compare(heap, arguments, Relation::Greater, StringText::cmp)
     }),
-    Builtin::variadic("string<=?", Arity::AtLeast(2), |heap, _, arguments| {
+    Builtin::variadic("string<=?", Arity::AtLeast(2), |heap, arguments| {
         compare(heap, arguments, Relation::LessOrEqual, StringText::cmp)
     }),
-    Builtin::variadic("string>=?", Arity::AtLeast(2), |heap, _, arguments| {
+    Builtin::variadic("string>=?", Arity::AtLeast(2), |heap, arguments| {
         compare(heap, arguments, Relation::GreaterOrEqual, StringText::cmp)
     }),
-    Builtin::variadic("string-ci=?", Arity::AtLeast(2), |heap, _, arguments| {
+    Builtin::variadic("string-ci=?", Arity::AtLeast(2), |heap, arguments| {
         compare(heap, arguments, Relation::Equal, folded_order)
     }),
-    Builtin::variadic("string-ci<?", Arity::AtLeast(2), |heap, _, arguments| {
+    Builtin::variadic("string-ci<?", Arity::AtLeast(2), |heap, arguments| {
         compare(heap, arguments, Relation::Less, folded_order)
     }),
-    Builtin::variadic("string-ci>?", Arity::AtLeast(2), |heap, _, arguments| {
+    Builtin::variadic("string-ci>?", Arity::AtLeast(2), |heap, arguments| {
         compare(heap, arguments, Relation::Greater, folded_order)
     }),
-    Builtin::variadic("string-ci<=?", Arity::AtLeast(2), |heap, _, arguments| {
+    Builtin::variadic("string-ci<=?", Arity::AtLeast(2), |heap, arguments| {
         compare(heap, arguments, Relation::LessOrEqual, folded_order)
     }),
-    Builtin::variadic("string-ci>=?", Arity::AtLeast(2), |heap, _, arguments| {
+    Builtin::variadic("string-ci>=?", Arity::AtLeast(2), |heap, arguments| {
         compare(heap, arguments, Relation::GreaterOrEqual, folded_order)
     }),
-    Builtin::unary("string-upcase", |heap, _, a| {
+    Builtin::unary("string-upcase", |heap, a| {
         map_text(heap, a, str::to_uppercase)
     }),
-    Builtin::unary("string-downcase", |heap, _, a| {
+    Builtin::unary("string-downcase", |heap, a| {
         map_text(heap, a, str::to_lowercase)
     }),
-    Builtin::unary("string-foldcase", |heap, _, a| {
+    Builtin::unary("string-foldcase", |heap, a| {
         map_text(heap, a, |text| fold_text(text).into_owned())
     }),
     Builtin::variadic("string-copy", Arity::Between { min: 1, max: 3 }, copy),
-    Builtin::ternary("substring", |heap, symbols, a, b, c| {
-        copy(heap, symbols, &[a, b, c])
-    }),
+    Builtin::ternary("substring", |heap, a, b, c| copy(heap, &[a, b, c])),
     Builtin::variadic("string-append", Arity::AtLeast(0), append::<StringHandle>),
     Builtin::variadic(
         "string->list",

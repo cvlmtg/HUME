@@ -20,12 +20,12 @@ struct Compiled {
 }
 
 fn compile_sole(source: &str) -> Compiled {
-    let (mut heap, mut symbols, mut top) = top_level();
+    let (mut heap, mut top) = top_level();
     let Compilation {
         datum,
         result,
         lookups,
-    } = compile_source(source, &mut heap, &mut symbols, &mut top);
+    } = compile_source(source, &mut heap, &mut top);
     Compiled {
         result,
         heap,
@@ -58,11 +58,10 @@ fn global_references_resolve_once_at_compile_time() {
 
 #[test]
 fn a_unit_lists_every_location_its_code_names() {
-    let (mut heap, mut symbols, mut top) = top_level();
+    let (mut heap, mut top) = top_level();
     let form = compile_form(
         "(begin (define a b) (set! a c) (lambda () d))",
         &mut heap,
-        &mut symbols,
         &mut top,
     );
     let unit = unit_of(&heap, form);
@@ -71,13 +70,13 @@ fn a_unit_lists_every_location_its_code_names() {
     let mut names: Vec<&str> = unit
         .locations()
         .iter()
-        .map(|&slot| symbols.name(heap.locations().name(slot)))
+        .map(|&slot| heap.symbol_name(heap.locations().name(slot)))
         .collect();
     names.sort_unstable();
     assert_eq!(names, ["a", "b", "c", "d"]);
 
     let [read, assigned, defined] = ["r", "s", "t"].map(|name| {
-        let name = symbols.intern(name);
+        let name = heap.intern(name);
         heap.locations_mut().mint(name)
     });
     let r0 = Reg::new(0);
@@ -199,8 +198,8 @@ fn shared_forms_compile() {
 /// The unit `source`'s one datum compiles to in a fresh interaction
 /// environment. Panics when it does not compile.
 fn compiled_unit(source: &str) -> Rc<Unit> {
-    let (mut heap, mut symbols, mut top) = top_level();
-    let form = compile_form(source, &mut heap, &mut symbols, &mut top);
+    let (mut heap, mut top) = top_level();
+    let form = compile_form(source, &mut heap, &mut top);
     unit_of(&heap, form)
 }
 
@@ -363,8 +362,8 @@ fn closures_made(unit: &Unit) -> usize {
 
 /// The steps the analyses after expansion take on the form `source`.
 fn analysis_steps(source: &str) -> usize {
-    let (mut heap, mut symbols, mut top) = top_level();
-    compile_form(source, &mut heap, &mut symbols, &mut top);
+    let (mut heap, mut top) = top_level();
+    compile_form(source, &mut heap, &mut top);
     top.stats.analysis_steps
 }
 
@@ -846,12 +845,11 @@ fn a_clause_boxes_a_captured_definition_before_any_init_runs() {
 
 #[test]
 fn only_a_defined_variable_is_read_and_assigned_checked() {
-    let (mut heap, mut symbols, mut top) = top_level();
+    let (mut heap, mut top) = top_level();
     let form = compile_form(
         "(lambda (p) (define e (p (lambda () d))) (define d 1) \
            p d (set! d 2) (lambda () p d (set! d 3)))",
         &mut heap,
-        &mut symbols,
         &mut top,
     );
     let unit = unit_of(&heap, form);
@@ -908,5 +906,5 @@ fn only_a_defined_variable_is_read_and_assigned_checked() {
     let Value::Symbol(name) = unit.constants[read as usize] else {
         panic!("constant {read} is {:?}", unit.constants[read as usize]);
     };
-    assert_eq!(symbols.name(name), "d");
+    assert_eq!(heap.symbol_name(name), "d");
 }

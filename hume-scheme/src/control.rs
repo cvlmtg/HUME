@@ -14,7 +14,6 @@ use crate::error::{Error, ErrorKind};
 use crate::heap::{ErrorObjectHandle, Heap, PromiseState};
 use crate::lists::{self, Step, Walk};
 use crate::printer::{PrintMode, print};
-use crate::symbol::SymbolTable;
 use crate::value::Value;
 
 /// A new error object of `error`'s kind whose message is a new string of
@@ -54,7 +53,7 @@ fn new_error_object(
 /// a program can change that list. A circular list gives each of its
 /// elements in order, then elements of its cycle again until the walk
 /// notices the cycle, at most twice as many irritants as it has pairs.
-pub(crate) fn uncaught(heap: &Heap, symbols: &SymbolTable, object: Value) -> Error {
+pub(crate) fn uncaught(heap: &Heap, object: Value) -> Error {
     let Value::ErrorObject(error_object) = object else {
         return Error::uncaught(object);
     };
@@ -65,21 +64,15 @@ pub(crate) fn uncaught(heap: &Heap, symbols: &SymbolTable, object: Value) -> Err
         irritants.push(heap.car(pair));
     }
     let mut message = String::new();
-    print(
-        heap,
-        symbols,
-        slot.message,
-        PrintMode::Display,
-        &mut message,
-    );
+    print(heap, slot.message, PrintMode::Display, &mut message);
     Error::new(message, irritants).of_kind(slot.kind)
 }
 
-fn is_procedure(_: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+fn is_procedure(_: &mut Heap, a: Value) -> Result<Value, Error> {
     Ok(Value::Bool(a.procedure().is_some()))
 }
 
-fn is_error_object(_: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+fn is_error_object(_: &mut Heap, a: Value) -> Result<Value, Error> {
     Ok(Value::Bool(matches!(a, Value::ErrorObject(_))))
 }
 
@@ -91,14 +84,14 @@ fn kind_of(value: Value, heap: &Heap) -> Option<ErrorKind> {
     }
 }
 
-fn is_read_error(heap: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+fn is_read_error(heap: &mut Heap, a: Value) -> Result<Value, Error> {
     Ok(Value::Bool(matches!(
         kind_of(a, heap),
         Some(ErrorKind::Read(_))
     )))
 }
 
-fn is_file_error(heap: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+fn is_file_error(heap: &mut Heap, a: Value) -> Result<Value, Error> {
     Ok(Value::Bool(kind_of(a, heap) == Some(ErrorKind::File)))
 }
 
@@ -111,32 +104,32 @@ fn error_object(value: Value) -> Result<ErrorObjectHandle, Error> {
     }
 }
 
-fn error_object_message(heap: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+fn error_object_message(heap: &mut Heap, a: Value) -> Result<Value, Error> {
     let error_object = error_object(a)?;
     Ok(heap.error_object(error_object).message)
 }
 
-fn error_object_irritants(heap: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+fn error_object_irritants(heap: &mut Heap, a: Value) -> Result<Value, Error> {
     let error_object = error_object(a)?;
     Ok(heap.error_object(error_object).irritants)
 }
 
-fn is_promise(_: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+fn is_promise(_: &mut Heap, a: Value) -> Result<Value, Error> {
     Ok(Value::Bool(matches!(a, Value::Promise(_))))
 }
 
-fn make_promise(heap: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+fn make_promise(heap: &mut Heap, a: Value) -> Result<Value, Error> {
     Ok(match a {
         promise @ Value::Promise(_) => promise,
         value => Value::Promise(heap.alloc_promise(PromiseState::Forced(value))),
     })
 }
 
-fn delay(heap: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+fn delay(heap: &mut Heap, a: Value) -> Result<Value, Error> {
     Ok(Value::Promise(heap.alloc_promise(PromiseState::Delay(a))))
 }
 
-fn delay_force(heap: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+fn delay_force(heap: &mut Heap, a: Value) -> Result<Value, Error> {
     Ok(Value::Promise(
         heap.alloc_promise(PromiseState::DelayForce(a)),
     ))

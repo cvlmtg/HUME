@@ -7,7 +7,7 @@ use crate::error::Error;
 use crate::heap::Heap;
 use crate::sequence::pairwise;
 use crate::strings;
-use crate::symbol::{Symbol, SymbolTable};
+use crate::symbol::Symbol;
 use crate::value::Value;
 
 /// `value` as a symbol, for an argument whose template is symbol.
@@ -18,27 +18,27 @@ fn symbol(value: Value) -> Result<Symbol, Error> {
     }
 }
 
-fn is_symbol(_: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+fn is_symbol(_: &mut Heap, a: Value) -> Result<Value, Error> {
     Ok(Value::Bool(matches!(a, Value::Symbol(_))))
 }
 
-fn symbols_equal(_: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
+fn symbols_equal(_: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
     pairwise(arguments, symbol, |s| s, |a, b| a == b)
 }
 
 /// A new immutable string of the symbol's name, without the escapes `write`
 /// adds. The report makes changing it an error (§6.5).
-fn symbol_to_string(heap: &mut Heap, symbols: &mut SymbolTable, a: Value) -> Result<Value, Error> {
-    let name = symbols.name(symbol(a)?).to_owned();
+fn symbol_to_string(heap: &mut Heap, a: Value) -> Result<Value, Error> {
+    let name = heap.symbol_name(symbol(a)?).to_owned();
     let string = Value::String(heap.alloc_string(name));
     heap.freeze(string);
     Ok(string)
 }
 
 /// The interned symbol whose name is the string's text.
-fn string_to_symbol(heap: &mut Heap, symbols: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+fn string_to_symbol(heap: &mut Heap, a: Value) -> Result<Value, Error> {
     let string = strings::string(a)?;
-    Ok(Value::Symbol(symbols.intern(&heap.string(string).to_str())))
+    Ok(Value::Symbol(heap.intern_string(string)))
 }
 
 /// The symbol procedures, each under its report name.

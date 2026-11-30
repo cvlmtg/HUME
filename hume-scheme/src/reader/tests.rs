@@ -62,7 +62,7 @@ fn vector<const N: usize>(elements: [Tree; N]) -> Tree {
     Tree::Vector(elements.into())
 }
 
-fn mirror(heap: &Heap, symbols: &SymbolTable, value: Value) -> Tree {
+fn mirror(heap: &Heap, value: Value) -> Tree {
     match value {
         Value::Fixnum(value) => Tree::Exact(value),
         Value::Flonum(value) => Tree::Inexact(Bits(value)),
@@ -70,16 +70,16 @@ fn mirror(heap: &Heap, symbols: &SymbolTable, value: Value) -> Tree {
         Value::Char(value) => Tree::Char(value),
         Value::String(string) => Tree::String(heap.string(string).to_str().into_owned()),
         Value::Bytevector(bytes) => Tree::Bytevector(heap.bytevector(bytes).to_vec()),
-        Value::Symbol(symbol) => Tree::Symbol(symbols.name(symbol).to_owned()),
+        Value::Symbol(symbol) => Tree::Symbol(heap.symbol_name(symbol).to_owned()),
         Value::EmptyList => Tree::Nil,
         Value::Pair(pair) => Tree::Pair(
-            Box::new(mirror(heap, symbols, heap.car(pair))),
-            Box::new(mirror(heap, symbols, heap.cdr(pair))),
+            Box::new(mirror(heap, heap.car(pair))),
+            Box::new(mirror(heap, heap.cdr(pair))),
         ),
         Value::Vector(vector) => Tree::Vector(
             heap.vector(vector)
                 .iter()
-                .map(|&element| mirror(heap, symbols, element))
+                .map(|&element| mirror(heap, element))
                 .collect(),
         ),
         Value::Unspecified
@@ -99,14 +99,14 @@ fn mirror(heap: &Heap, symbols: &SymbolTable, value: Value) -> Tree {
 
 /// Every datum `source` holds, in order. Panics on a read error.
 fn read_all(source: &str) -> Vec<Tree> {
-    let (mut heap, mut symbols) = Heap::with_symbols();
+    let mut heap = Heap::default();
     let mut reader = Reader::new(source);
     let mut trees = Vec::new();
     while let Some((value, _)) = reader
-        .read(&mut heap, &mut symbols)
+        .read(&mut heap)
         .unwrap_or_else(|error| panic!("{source:?}: {error:?}"))
     {
-        trees.push(mirror(&heap, &symbols, value));
+        trees.push(mirror(&heap, value));
     }
     trees
 }
@@ -120,10 +120,10 @@ fn read_one(source: &str) -> Tree {
 
 /// The first error reading `source` meets.
 fn read_error(source: &str) -> ReadError {
-    let (mut heap, mut symbols) = Heap::with_symbols();
+    let mut heap = Heap::default();
     let mut reader = Reader::new(source);
     loop {
-        match reader.read(&mut heap, &mut symbols) {
+        match reader.read(&mut heap) {
             Ok(Some(_)) => {}
             Ok(None) => panic!("{source:?} read without an error"),
             Err(error) => return error,
@@ -139,10 +139,10 @@ fn assert_errors(cases: &[(&str, ReadErrorKind, usize)]) {
 
 /// Reads the only datum of `source` and returns it with its heap, symbol
 /// table and reader.
-fn read_value(source: &str) -> (Heap, SymbolTable, SpanTable, Value) {
-    let (mut heap, mut symbols) = Heap::with_symbols();
-    let (value, spans) = read_sole(source, &mut heap, &mut symbols);
-    (heap, symbols, spans, value)
+fn read_value(source: &str) -> (Heap, SpanTable, Value) {
+    let mut heap = Heap::default();
+    let (value, spans) = read_sole(source, &mut heap);
+    (heap, spans, value)
 }
 
 #[test]
@@ -530,11 +530,11 @@ fn number_errors_and_exact_limits() {
 
 #[test]
 fn an_error_stops_the_reader() {
-    let (mut heap, mut symbols) = Heap::with_symbols();
+    let mut heap = Heap::default();
     let mut reader = Reader::new(") 1");
     let expected = ReadErrorKind::UnexpectedClose.at(0);
-    assert_eq!(reader.read(&mut heap, &mut symbols).err(), Some(expected));
-    assert_eq!(reader.read(&mut heap, &mut symbols).err(), Some(expected));
+    assert_eq!(reader.read(&mut heap).err(), Some(expected));
+    assert_eq!(reader.read(&mut heap).err(), Some(expected));
 }
 
 /// Walks `depth` levels of one-element containers down from `value`,
@@ -563,12 +563,12 @@ fn only_list_element(heap: &Heap, value: Value) -> Option<Value> {
 #[test]
 fn reads_a_million_deep_nest_and_a_million_element_list() {
     let lists = "(".repeat(MILLION) + &")".repeat(MILLION);
-    let (heap, _, _, value) = read_value(&lists);
+    let (heap, _, value) = read_value(&lists);
     let innermost = descend(&heap, value, MILLION - 1, only_list_element);
     assert!(matches!(innermost, Value::EmptyList));
 
     let vectors = "#(".repeat(MILLION) + &")".repeat(MILLION);
-    let (heap, _, _, value) = read_value(&vectors);
+    let (heap, _, value) = read_value(&vectors);
     let innermost = descend(&heap, value, MILLION - 1, |heap, value| match value {
         Value::Vector(vector) => match heap.vector(vector) {
             &[element] => Some(element),
@@ -579,7 +579,7 @@ fn reads_a_million_deep_nest_and_a_million_element_list() {
     assert!(heap.vector(as_vector(innermost)).is_empty());
 
     let quotes = "'".repeat(MILLION) + "x";
-    let (heap, symbols, _, value) = read_value(&quotes);
+    let (heap, _, value) = read_value(&quotes);
     let innermost = descend(&heap, value, MILLION, |heap, value| {
         let Value::Pair(pair) = value else {
             return None;
@@ -587,15 +587,15 @@ fn reads_a_million_deep_nest_and_a_million_element_list() {
         let Value::Symbol(head) = heap.car(pair) else {
             return None;
         };
-        if symbols.name(head) != "quote" {
+        if heap.symbol_name(head) != "quote" {
             return None;
         }
         only_list_element(heap, heap.cdr(pair))
     });
-    assert_eq!(mirror(&heap, &symbols, innermost), sym("x"));
+    assert_eq!(mirror(&heap, innermost), sym("x"));
 
     let long = "(".to_owned() + &"0 ".repeat(MILLION) + ")";
-    let (heap, _, _, mut value) = read_value(&long);
+    let (heap, _, mut value) = read_value(&long);
     let mut length = 0;
     while let Value::Pair(pair) = value {
         assert!(matches!(heap.car(pair), Value::Fixnum(0)));
@@ -736,57 +736,57 @@ fn car_of(heap: &Heap, value: Value) -> Value {
 /// largest datum before it.
 #[test]
 fn a_small_datum_after_a_large_one_has_a_small_span_table() {
-    let (mut heap, mut symbols) = Heap::with_symbols();
+    let mut heap = Heap::default();
     let source = format!("({}) (a) (b)", "x ".repeat(MILLION));
     let mut reader = Reader::new(&source);
-    let (_, large) = next_datum(&mut reader, &mut heap, &mut symbols);
+    let (_, large) = next_datum(&mut reader, &mut heap);
     assert!(large.capacity() >= MILLION);
-    next_datum(&mut reader, &mut heap, &mut symbols);
-    let (_, small) = next_datum(&mut reader, &mut heap, &mut symbols);
+    next_datum(&mut reader, &mut heap);
+    let (_, small) = next_datum(&mut reader, &mut heap);
     assert!(small.capacity() < 64, "{}", small.capacity());
 }
 
 #[test]
 fn spans_are_half_open_byte_ranges() {
     let source = "(f x\n  (g y))";
-    let (heap, _, spans, list) = read_value(source);
+    let (heap, spans, list) = read_value(source);
     assert_eq!(spans.get(list), Some(0..13));
     let tail = cdr_of(&heap, list);
     assert_eq!(spans.get(tail), Some(3..13));
     let inner = car_of(&heap, cdr_of(&heap, tail));
     assert_eq!(spans.get(inner), Some(7..12));
 
-    let (mut heap, mut symbols) = Heap::with_symbols();
+    let mut heap = Heap::default();
     let mut reader = Reader::new("\"\u{3bb}\" (a)");
-    let (string, spans) = next_datum(&mut reader, &mut heap, &mut symbols);
+    let (string, spans) = next_datum(&mut reader, &mut heap);
     assert_eq!(spans.get(string), Some(0..4));
-    let (list, spans) = next_datum(&mut reader, &mut heap, &mut symbols);
+    let (list, spans) = next_datum(&mut reader, &mut heap);
     assert_eq!(spans.get(list), Some(5..8));
 
-    let (heap, _, spans, quoted) = read_value("'z");
+    let (heap, spans, quoted) = read_value("'z");
     assert_eq!(spans.get(quoted), Some(0..2));
     assert_eq!(spans.get(cdr_of(&heap, quoted)), Some(1..2));
 
-    let (_, _, spans, vector) = read_value("#(1)");
+    let (_, spans, vector) = read_value("#(1)");
     assert_eq!(spans.get(vector), Some(0..4));
 
-    let (_, _, spans, bytevector) = read_value("#u8(1)");
+    let (_, spans, bytevector) = read_value("#u8(1)");
     assert_eq!(spans.get(bytevector), Some(0..6));
 
-    let (heap, _, spans, list) = read_value("(a #;b c)");
+    let (heap, spans, list) = read_value("(a #;b c)");
     assert_eq!(spans.get(cdr_of(&heap, list)), Some(7..9));
 
-    let (heap, _, spans, list) = read_value("(a b . c)");
+    let (heap, spans, list) = read_value("(a b . c)");
     assert_eq!(spans.get(list), Some(0..9));
     assert_eq!(spans.get(cdr_of(&heap, list)), Some(3..9));
 
-    let (heap, _, spans, list) = read_value("(1)");
+    let (heap, spans, list) = read_value("(1)");
     assert_eq!(spans.get(car_of(&heap, list)), None);
 }
 
 #[test]
 fn an_abbreviation_inside_a_list_starts_its_pair_at_the_prefix() {
-    let (heap, _, spans, list) = read_value("(a 'b)");
+    let (heap, spans, list) = read_value("(a 'b)");
     let tail = cdr_of(&heap, list);
     assert_eq!(spans.get(tail), Some(3..6));
     let quoted = car_of(&heap, tail);
@@ -794,33 +794,29 @@ fn an_abbreviation_inside_a_list_starts_its_pair_at_the_prefix() {
 }
 
 /// The next datum `reader` reads, with its spans. Panics when there is none.
-fn next_datum(
-    reader: &mut Reader,
-    heap: &mut Heap,
-    symbols: &mut SymbolTable,
-) -> (Value, SpanTable) {
+fn next_datum(reader: &mut Reader, heap: &mut Heap) -> (Value, SpanTable) {
     reader
-        .read(heap, symbols)
+        .read(heap)
         .expect("source reads")
         .expect("source holds a datum")
 }
 
 #[test]
 fn a_span_table_holds_its_own_datums_spans() {
-    let (mut heap, mut symbols) = Heap::with_symbols();
+    let mut heap = Heap::default();
     let mut reader = Reader::new("(a) (b) #;(c) ");
-    let (first, _) = next_datum(&mut reader, &mut heap, &mut symbols);
-    let (second, spans) = next_datum(&mut reader, &mut heap, &mut symbols);
+    let (first, _) = next_datum(&mut reader, &mut heap);
+    let (second, spans) = next_datum(&mut reader, &mut heap);
     assert_eq!(spans.get(first), None);
     assert_eq!(spans.get(second), Some(4..7));
 
-    assert!(matches!(reader.read(&mut heap, &mut symbols), Ok(None)));
+    assert!(matches!(reader.read(&mut heap), Ok(None)));
     assert_eq!(spans.get(second), Some(4..7));
 }
 
 #[test]
 fn a_reused_slot_reports_no_span() {
-    let (mut heap, _, spans, list) = read_value("(a b)");
+    let (mut heap, spans, list) = read_value("(a b)");
     assert_eq!(spans.get(list), Some(0..5));
     heap.collect([]);
     let fresh = Value::Pair(heap.alloc_pair(Value::EmptyList, Value::EmptyList));
@@ -830,7 +826,7 @@ fn a_reused_slot_reports_no_span() {
 #[test]
 fn every_pair_of_a_million_element_list_has_its_span() {
     let source = "(".to_owned() + &"0 ".repeat(MILLION) + ")";
-    let (heap, _, spans, mut value) = read_value(&source);
+    let (heap, spans, mut value) = read_value(&source);
     let end = source.len();
     let mut index = 0;
     while let Value::Pair(pair) = value {
@@ -853,14 +849,14 @@ fn labels_share_and_close_cycles() {
     assert_eq!(read_one("(#;#0=a #0=b)"), list([sym("b")]));
     assert_eq!(read_one("(#;(#0=a) #;#0=b c)"), list([sym("c")]));
 
-    let (heap, _, _, list) = read_value("#0=(a . #0#)");
+    let (heap, _, list) = read_value("#0=(a . #0#)");
     assert_eq!(as_pair(cdr_of(&heap, list)), as_pair(list));
 
-    let (heap, _, _, value) = read_value("#0=#(a #0#)");
+    let (heap, _, value) = read_value("#0=#(a #0#)");
     let vector = as_vector(value);
     assert_eq!(as_vector(heap.vector(vector)[1]), vector);
 
-    let (heap, _, _, list) = read_value("(#0=\"s\" #0#)");
+    let (heap, _, list) = read_value("(#0=\"s\" #0#)");
     let (Value::String(first), Value::String(second)) = (nth(&heap, list, 0), nth(&heap, list, 1))
     else {
         panic!("the elements are not strings");
@@ -868,18 +864,18 @@ fn labels_share_and_close_cycles() {
     assert_eq!(first, second);
     assert_eq!(heap.string(first).to_str(), "s");
 
-    let (heap, _, _, list) = read_value("(#1=(x) #1#)");
+    let (heap, _, list) = read_value("(#1=(x) #1#)");
     assert_eq!(as_pair(nth(&heap, list, 0)), as_pair(nth(&heap, list, 1)));
 
-    let (heap, _, _, list) = read_value("#0=(a '#0#)");
+    let (heap, _, list) = read_value("#0=(a '#0#)");
     let quoted = nth(&heap, list, 1);
     assert_eq!(as_pair(nth(&heap, quoted, 1)), as_pair(list));
 
-    let (heap, _, _, list) = read_value("#1=(a #0=#1# #0#)");
+    let (heap, _, list) = read_value("#1=(a #0=#1# #0#)");
     assert_eq!(as_pair(nth(&heap, list, 1)), as_pair(list));
     assert_eq!(as_pair(nth(&heap, list, 2)), as_pair(list));
 
-    let (heap, _, _, list) = read_value("#1=(#0=#;(#0#) #1#)");
+    let (heap, _, list) = read_value("#1=(#0=#;(#0#) #1#)");
     assert_eq!(as_pair(nth(&heap, list, 0)), as_pair(list));
     assert!(matches!(cdr_of(&heap, list), Value::EmptyList));
 }
@@ -901,22 +897,22 @@ fn label_errors() {
         ("#12x", ReadErrorKind::UnknownHashSyntax, 0),
     ]);
 
-    let (mut heap, mut symbols) = Heap::with_symbols();
+    let mut heap = Heap::default();
     let mut reader = Reader::new("#0=1 #0#");
     let first = reader
-        .read(&mut heap, &mut symbols)
+        .read(&mut heap)
         .expect("first datum reads")
         .map(|(datum, _)| datum);
     assert!(matches!(first, Some(Value::Fixnum(1))), "{first:?}");
     assert_eq!(
-        reader.read(&mut heap, &mut symbols).err(),
+        reader.read(&mut heap).err(),
         Some(ReadErrorKind::UndefinedLabel.at(5))
     );
 }
 
 #[test]
 fn labelled_object_spans() {
-    let (heap, _, spans, list) = read_value("(a #0=(x) #0#)");
+    let (heap, spans, list) = read_value("(a #0=(x) #0#)");
     let tail = cdr_of(&heap, list);
     assert_eq!(spans.get(tail), Some(3..14));
     assert_eq!(spans.get(car_of(&heap, tail)), Some(6..9));
@@ -937,9 +933,9 @@ fn label_resolution_writes_once_per_forward_reference() {
         };
     }
     source.push(')');
-    let (mut heap, mut symbols) = Heap::with_symbols();
+    let mut heap = Heap::default();
     let mut reader = Reader::new(&source);
-    let (list, _) = next_datum(&mut reader, &mut heap, &mut symbols);
+    let (list, _) = next_datum(&mut reader, &mut heap);
     assert_eq!(reader.state.stats.label_accesses, references.len());
 
     let mut found = Vec::new();
@@ -1020,14 +1016,14 @@ fn fold_case_leaves_an_identifier_in_vertical_lines_as_written() {
 
 #[test]
 fn a_fold_case_reader_folds_from_its_first_token() {
-    let (mut heap, mut symbols) = Heap::with_symbols();
+    let mut heap = Heap::default();
     let mut reader = Reader::new("ABC #!no-fold-case ABC").folding_case();
     let mut trees = Vec::new();
     while let Some((value, _)) = reader
-        .read(&mut heap, &mut symbols)
+        .read(&mut heap)
         .unwrap_or_else(|error| panic!("{error:?}"))
     {
-        trees.push(mirror(&heap, &symbols, value));
+        trees.push(mirror(&heap, value));
     }
     assert_eq!(trees, [sym("abc"), sym("ABC")]);
 }
@@ -1143,21 +1139,21 @@ impl Source for Pieces<'_> {
 /// Reads from a reader made by `Reader::over` until it reports an error or
 /// the end of the text, and returns where it stopped.
 fn position_after_reading(text: &str) -> usize {
-    let (mut heap, mut symbols) = Heap::with_symbols();
+    let mut heap = Heap::default();
     let mut source = Pieces::new(text, text.len());
     let mut reader = Reader::over(&mut source, false);
-    while let Ok(Some(_)) = reader.read(&mut heap, &mut symbols) {}
+    while let Ok(Some(_)) = reader.read(&mut heap) {}
     reader.position()
 }
 
 #[test]
 fn a_reader_over_a_port_text_records_no_span() {
     let source = "((a \"b\") #(c) #u8(1))";
-    let (mut heap, mut symbols) = Heap::with_symbols();
+    let mut heap = Heap::default();
     let mut pieces = Pieces::new(source, source.len());
     let mut reader = Reader::over(&mut pieces, false);
     let (_, spans) = reader
-        .read(&mut heap, &mut symbols)
+        .read(&mut heap)
         .expect("reads")
         .expect("holds a datum");
     assert_eq!(spans.stats.records, 0);
@@ -1166,15 +1162,15 @@ fn a_reader_over_a_port_text_records_no_span() {
 
 #[test]
 fn a_reader_over_a_port_text_starts_with_the_ports_fold_case() {
-    let (mut heap, mut symbols) = Heap::with_symbols();
+    let mut heap = Heap::default();
     let mut pieces = Pieces::new("ABC #!no-fold-case", 18);
     let mut reader = Reader::over(&mut pieces, true);
-    let Ok(Some((Value::Symbol(symbol), _))) = reader.read(&mut heap, &mut symbols) else {
+    let Ok(Some((Value::Symbol(symbol), _))) = reader.read(&mut heap) else {
         panic!("a symbol");
     };
-    assert_eq!(symbols.name(symbol), "abc");
+    assert_eq!(heap.symbol_name(symbol), "abc");
     assert_eq!((reader.position(), reader.folds_case()), (3, true));
-    assert!(matches!(reader.read(&mut heap, &mut symbols), Ok(None)));
+    assert!(matches!(reader.read(&mut heap), Ok(None)));
     assert!(!reader.folds_case());
 }
 
@@ -1277,13 +1273,13 @@ const PIECE_CORPUS: &[&str] = &[
 /// What reading `reader` to its first error or its end gives: each datum as
 /// `write` prints it, then the error if one stopped the read.
 fn outcomes(reader: &mut Reader<'_>) -> Vec<Result<String, ReadError>> {
-    let (mut heap, mut symbols) = Heap::with_symbols();
+    let mut heap = Heap::default();
     let mut outcomes = Vec::new();
     loop {
-        match reader.read(&mut heap, &mut symbols) {
+        match reader.read(&mut heap) {
             Ok(Some((datum, _))) => {
                 let mut text = String::new();
-                print(&heap, &symbols, datum, PrintMode::Write, &mut text);
+                print(&heap, datum, PrintMode::Write, &mut text);
                 outcomes.push(Ok(text));
             }
             Ok(None) => return outcomes,
@@ -1344,10 +1340,10 @@ fn a_datum_that_ends_at_a_closing_delimiter_is_read_without_looking_past_it() {
         "(#t)",
         "#u8(1 #;2)",
     ] {
-        let (mut heap, mut symbols) = Heap::with_symbols();
+        let mut heap = Heap::default();
         let mut source = Complete(text);
         let mut reader = Reader::over(&mut source, false);
-        let datum = reader.read(&mut heap, &mut symbols);
+        let datum = reader.read(&mut heap);
         assert!(matches!(datum, Ok(Some(_))), "{text:?}");
         assert_eq!(reader.position(), text.len(), "{text:?}");
     }
@@ -1370,12 +1366,12 @@ fn a_scan_that_runs_out_of_text_goes_on_from_where_the_text_ended() {
         format!("\"a \\ {long}\n{long}\""),
     ];
     for text in &texts {
-        let (mut heap, mut symbols) = Heap::with_symbols();
+        let mut heap = Heap::default();
         let mut whole = Reader::new(text);
-        let whole_result = whole.read(&mut heap, &mut symbols);
+        let whole_result = whole.read(&mut heap);
         let mut pieces = Pieces::new(text, 1);
         let mut reader = Reader::over(&mut pieces, false);
-        let pieces_result = reader.read(&mut heap, &mut symbols);
+        let pieces_result = reader.read(&mut heap);
         assert_eq!(pieces_result.is_ok(), whole_result.is_ok(), "{:.20}", text);
         assert!(
             reader.stats().examined <= 2 * whole.stats().examined,

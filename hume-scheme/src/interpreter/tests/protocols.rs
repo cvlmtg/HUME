@@ -368,7 +368,7 @@ fn a_loop_calls_its_procedure_once_per_element() {
     let mut interpreter = Interpreter::new();
     let calls = Rc::new(Cell::new(0));
     let counted = Rc::clone(&calls);
-    interpreter.define_native("count", Arity::Exactly(1), move |_, _, arguments| {
+    interpreter.define_native("count", Arity::Exactly(1), move |_, arguments| {
         counted.set(counted.get() + 1);
         Ok(arguments[0])
     });
@@ -949,7 +949,7 @@ fn a_vector_loop_calls_its_procedure_once_per_element() {
     let mut interpreter = Interpreter::new();
     let calls = Rc::new(Cell::new(0));
     let counted = Rc::clone(&calls);
-    interpreter.define_native("count", Arity::Exactly(1), move |_, _, arguments| {
+    interpreter.define_native("count", Arity::Exactly(1), move |_, arguments| {
         counted.set(counted.get() + 1);
         Ok(arguments[0])
     });

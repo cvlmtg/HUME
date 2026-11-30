@@ -148,7 +148,7 @@ fn error_makes_an_error_object() {
 #[test]
 fn errors_from_rust_are_error_objects() {
     let mut interpreter = Interpreter::new();
-    interpreter.define_native("boom", Arity::Exactly(0), |_, _, _| {
+    interpreter.define_native("boom", Arity::Exactly(0), |_, _| {
         Err(Error::new("boom", [Value::Fixnum(7)]))
     });
     eval(&mut interpreter, "(define (f x) x)");
@@ -361,7 +361,7 @@ fn a_raise_in_the_last_frames_reaches_its_handler() {
 #[test]
 fn an_error_object_and_a_handler_survive_collection() {
     let mut interpreter = Interpreter::new();
-    interpreter.define_native("fill", Arity::Exactly(0), |heap, _, _| {
+    interpreter.define_native("fill", Arity::Exactly(0), |heap, _| {
         fill_to_the_floor(heap);
         Ok(Value::Unspecified)
     });
@@ -612,7 +612,7 @@ fn escape_procedures_of_the_body_are_inactive_in_clauses() {
 #[test]
 fn guard_catches_errors_from_rust() {
     let mut interpreter = Interpreter::new();
-    interpreter.define_native("boom", Arity::Exactly(0), |_, _, _| {
+    interpreter.define_native("boom", Arity::Exactly(0), |_, _| {
         Err(Error::new("boom", [Value::Fixnum(7)]))
     });
     eval(&mut interpreter, "(define (f x) x)");

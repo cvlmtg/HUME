@@ -58,7 +58,7 @@ use rustc_hash::FxHashMap;
 use crate::heap::{Heap, HeapRef};
 use crate::number_text::{Digits, Radix, write_flonum};
 use crate::reader::{Atom, CHARACTER_NAMES, Delimiter, MNEMONIC_ESCAPES, classify_atom};
-use crate::symbol::{Symbol, SymbolTable};
+use crate::symbol::Symbol;
 use crate::value::Value;
 use labels::{Rule, labels};
 use walk::{Container, Leaf, Position, Step, Walk};
@@ -93,11 +93,11 @@ enum Style {
 /// or a symbol from another table.
 ///
 /// ```
-/// use hume_scheme::{Heap, PrintMode, Reader, SymbolTable, Value, print};
+/// use hume_scheme::{Heap, PrintMode, Reader, Value, print};
 ///
-/// let (mut heap, mut symbols) = Heap::with_symbols();
+/// let mut heap = Heap::default();
 /// let (pair, _) = Reader::new("(1 . 2)")
-///     .read(&mut heap, &mut symbols)
+///     .read(&mut heap)
 ///     .expect("the source reads")
 ///     .expect("the source holds a datum");
 /// for mode in [
@@ -107,9 +107,9 @@ enum Style {
 ///     PrintMode::WriteSimple,
 /// ] {
 ///     let mut text = String::new();
-///     print(&heap, &symbols, pair, mode, &mut text);
+///     print(&heap, pair, mode, &mut text);
 ///     let read = Reader::new(&text)
-///         .read(&mut heap, &mut symbols)
+///         .read(&mut heap)
 ///         .expect("the text reads");
 ///     let Some((Value::Pair(read), _)) = read else {
 ///         panic!("{text} reads back as another kind");
@@ -119,7 +119,7 @@ enum Style {
 ///     };
 /// }
 /// ```
-pub fn print(heap: &Heap, symbols: &SymbolTable, value: Value, mode: PrintMode, out: &mut String) {
+pub fn print(heap: &Heap, value: Value, mode: PrintMode, out: &mut String) {
     let (rule, style) = match mode {
         PrintMode::Display => (Some(Rule::Cycles), Style::Raw),
         PrintMode::Write => (Some(Rule::Cycles), Style::Written),
@@ -139,7 +139,7 @@ pub fn print(heap: &Heap, symbols: &SymbolTable, value: Value, mode: PrintMode, 
             Step::Leaf(Leaf::EmptyList, Position::Tail) => {}
             Step::Leaf(leaf, position) => {
                 separate(position, out);
-                leaf_text(heap, symbols, leaf, style, out);
+                leaf_text(heap, leaf, style, out);
             }
             Step::Container(enter, position) => {
                 separate(position, out);
@@ -212,7 +212,7 @@ fn append(out: &mut String, args: fmt::Arguments<'_>) {
         .expect("writing to a String cannot fail");
 }
 
-fn leaf_text(heap: &Heap, symbols: &SymbolTable, leaf: Leaf, style: Style, out: &mut String) {
+fn leaf_text(heap: &Heap, leaf: Leaf, style: Style, out: &mut String) {
     match leaf {
         Leaf::Fixnum(n) => out.push_str(Digits::of(n, Radix::Decimal).as_str()),
         Leaf::Flonum(x) => write_flonum(x, Radix::Decimal, out),
@@ -225,7 +225,7 @@ fn leaf_text(heap: &Heap, symbols: &SymbolTable, leaf: Leaf, style: Style, out: 
         Leaf::Unspecified => out.push_str("#<unspecified>"),
         Leaf::Eof => out.push_str("#<eof>"),
         Leaf::Symbol(symbol) => {
-            let name = symbols.name(symbol);
+            let name = heap.symbol_name(symbol);
             match style {
                 Style::Raw => out.push_str(name),
                 Style::Written => {
@@ -254,17 +254,20 @@ fn leaf_text(heap: &Heap, symbols: &SymbolTable, leaf: Leaf, style: Style, out: 
             }
             out.push(')');
         }
-        Leaf::Native(native) => procedure_text(symbols, heap.native(native).name(), out),
+        Leaf::Native(native) => procedure_text(heap, heap.native(native).name(), out),
         Leaf::Closure(closure) => {
-            procedure_text(symbols, heap.closure(closure).code.compiled().name, out);
+            procedure_text(heap, heap.closure(closure).code.compiled().name, out);
         }
         Leaf::Record(record) => {
             let name = heap.record_type_name(heap.record(record).record_type);
-            append(out, format_args!("#<record {}>", symbols.name(name)));
+            append(out, format_args!("#<record {}>", heap.symbol_name(name)));
         }
         Leaf::RecordType(record_type) => {
             let name = heap.record_type_name(record_type);
-            append(out, format_args!("#<record-type {}>", symbols.name(name)));
+            append(
+                out,
+                format_args!("#<record-type {}>", heap.symbol_name(name)),
+            );
         }
         Leaf::ErrorObject(error_object) => match heap.error_object(error_object).message {
             Value::String(message) => {
@@ -280,9 +283,9 @@ fn leaf_text(heap: &Heap, symbols: &SymbolTable, leaf: Leaf, style: Style, out: 
     }
 }
 
-fn procedure_text(symbols: &SymbolTable, name: Option<Symbol>, out: &mut String) {
+fn procedure_text(heap: &Heap, name: Option<Symbol>, out: &mut String) {
     match name {
-        Some(name) => append(out, format_args!("#<procedure {}>", symbols.name(name))),
+        Some(name) => append(out, format_args!("#<procedure {}>", heap.symbol_name(name))),
         None => out.push_str("#<procedure>"),
     }
 }

@@ -320,13 +320,13 @@ pub(crate) const PROCEDURES: &[Builtin] = &[
         Arity::AtLeast(2),
         NumericOp::Compare(Relation::GreaterOrEqual),
     ),
-    Builtin::unary("zero?", |_, _, a| {
+    Builtin::unary("zero?", |_, a| {
         Ok(Value::Bool(Relation::Equal.holds(a, Value::Fixnum(0))?))
     }),
-    Builtin::unary("positive?", |_, _, a| {
+    Builtin::unary("positive?", |_, a| {
         Ok(Value::Bool(Relation::Greater.holds(a, Value::Fixnum(0))?))
     }),
-    Builtin::unary("negative?", |_, _, a| {
+    Builtin::unary("negative?", |_, a| {
         Ok(Value::Bool(Relation::Less.holds(a, Value::Fixnum(0))?))
     }),
     Builtin::variadic("max", Arity::AtLeast(1), base::max),
@@ -374,10 +374,10 @@ pub(crate) const PROCEDURES: &[Builtin] = &[
     Builtin::variadic("lcm", Arity::AtLeast(0), base::lcm),
     Builtin::unary("numerator", base::numerator),
     Builtin::unary("denominator", base::denominator),
-    Builtin::unary("floor", |_, _, a| base::rounded(a, f64::floor)),
-    Builtin::unary("ceiling", |_, _, a| base::rounded(a, f64::ceil)),
-    Builtin::unary("truncate", |_, _, a| base::rounded(a, f64::trunc)),
-    Builtin::unary("round", |_, _, a| base::rounded(a, f64::round_ties_even)),
+    Builtin::unary("floor", |_, a| base::rounded(a, f64::floor)),
+    Builtin::unary("ceiling", |_, a| base::rounded(a, f64::ceil)),
+    Builtin::unary("truncate", |_, a| base::rounded(a, f64::trunc)),
+    Builtin::unary("round", |_, a| base::rounded(a, f64::round_ties_even)),
     Builtin::binary("rationalize", base::rationalize),
     Builtin::binary("expt", base::expt),
     Builtin::protocol(

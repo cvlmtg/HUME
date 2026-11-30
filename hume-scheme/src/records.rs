@@ -101,7 +101,7 @@ pub(crate) fn definer(heap: &mut Heap, name: Symbol, procedures: Vec<(Symbol, Re
     Value::Native(heap.alloc_native(
         Symbol::DEFINE_RECORD_TYPE,
         Arity::Exactly(0),
-        move |heap, _, _| {
+        move |heap, _| {
             let record_type = heap.alloc_record_type(name);
             let mut list = lists::Builder::default();
             list.push(heap, Value::RecordType(record_type));

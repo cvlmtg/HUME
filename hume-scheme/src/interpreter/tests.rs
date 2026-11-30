@@ -4,8 +4,8 @@ use std::mem;
 use std::rc::Rc;
 
 use super::*;
-use crate::code::{Arithmetic, BinaryOp, InlineOp, Instr, NumericOp, Relation, UnaryOp};
 use crate::ErrorKind;
+use crate::code::{Arithmetic, BinaryOp, InlineOp, Instr, NumericOp, Relation, UnaryOp};
 use crate::error::{Error, Location};
 use crate::heap::{Census, ClosureHandle, EnvironmentHandle};
 use crate::printer::PrintMode;
@@ -33,7 +33,7 @@ mod values;
 /// An interpreter whose native `fill` makes the next safe point collect.
 fn filling_interpreter() -> Interpreter {
     let mut interpreter = Interpreter::new();
-    interpreter.define_native("fill", Arity::Exactly(0), |heap, _, _| {
+    interpreter.define_native("fill", Arity::Exactly(0), |heap, _| {
         fill_to_the_floor(heap);
         Ok(Value::Unspecified)
     });
@@ -159,7 +159,7 @@ fn unbound_reference_and_set_are_errors() {
         let [Value::Symbol(name)] = *error.irritants() else {
             panic!("{source}: irritants {:?}", error.irritants());
         };
-        assert_eq!(interpreter.symbols().name(name), "h");
+        assert_eq!(interpreter.heap().symbol_name(name), "h");
         assert_eq!(error.backtrace(), [at(Some(span))], "{source}");
     }
     eval(&mut interpreter, "(define h 7)");
@@ -288,8 +288,8 @@ fn a_call_with_a_holder_of_another_interpreter_panics_and_leaves_the_vm_usable()
 fn a_native_that_returns_a_symbol_of_another_interpreter_panics() {
     let foreign = eval(&mut Interpreter::new(), "'s");
     let mut interpreter = Interpreter::new();
-    interpreter.define_native("value", Arity::Exactly(0), move |_, _, _| Ok(foreign));
-    interpreter.define_native("irritant", Arity::Exactly(0), move |_, _, _| {
+    interpreter.define_native("value", Arity::Exactly(0), move |_, _| Ok(foreign));
+    interpreter.define_native("irritant", Arity::Exactly(0), move |_, _| {
         Err(Error::new("failed", [foreign]))
     });
     for source in ["(value)", "(irritant)"] {
@@ -308,12 +308,12 @@ fn a_native_that_returns_a_symbol_of_another_interpreter_panics() {
 fn order_natives(interpreter: &mut Interpreter) -> Rc<RefCell<Vec<Value>>> {
     let log = Rc::new(RefCell::new(Vec::new()));
     let recorded = Rc::clone(&log);
-    interpreter.define_native("log", Arity::Exactly(1), move |_, _, arguments| {
+    interpreter.define_native("log", Arity::Exactly(1), move |_, arguments| {
         recorded.borrow_mut().push(arguments[0]);
         Ok(arguments[0])
     });
-    interpreter.define_native("f", Arity::AtLeast(0), |_, _, _| Ok(Value::Fixnum(1)));
-    interpreter.define_native("g", Arity::AtLeast(0), |_, _, _| Ok(Value::Fixnum(2)));
+    interpreter.define_native("f", Arity::AtLeast(0), |_, _| Ok(Value::Fixnum(1)));
+    interpreter.define_native("g", Arity::AtLeast(0), |_, _| Ok(Value::Fixnum(2)));
     log
 }
 
@@ -352,7 +352,7 @@ fn a_native_with_a_bounded_arity_rejects_counts_outside_it() {
     interpreter.define_native(
         "count",
         Arity::Between { min: 2, max: 3 },
-        |_, _, arguments| {
+        |_, arguments| {
             Ok(Value::Fixnum(
                 arguments.len().try_into().expect("a small count"),
             ))
@@ -389,12 +389,7 @@ fn a_native_prints_as_a_named_procedure() {
     let add1 = add1(&mut interpreter);
     let mut text = Vec::new();
     for mode in [PrintMode::Write, PrintMode::Display] {
-        text.push(printed(
-            interpreter.heap(),
-            interpreter.symbols(),
-            add1,
-            mode,
-        ));
+        text.push(printed(interpreter.heap(), add1, mode));
     }
     insta::assert_snapshot!(text.join("\n"), @r"
     #<procedure add1>
@@ -434,7 +429,7 @@ fn symbol_names<'a>(interpreter: &'a Interpreter, values: &[Value]) -> Vec<&'a s
             let Value::Symbol(name) = value else {
                 panic!("expected a symbol, got {value:?}");
             };
-            interpreter.symbols().name(name)
+            interpreter.heap().symbol_name(name)
         })
         .collect()
 }
@@ -671,12 +666,7 @@ fn procedures_print_by_name() {
     for source in ["f", "g", "(lambda () 1)"] {
         let procedure = eval(&mut interpreter, source);
         for mode in [PrintMode::Write, PrintMode::Display] {
-            text.push(printed(
-                interpreter.heap(),
-                interpreter.symbols(),
-                procedure,
-                mode,
-            ));
+            text.push(printed(interpreter.heap(), procedure, mode));
         }
     }
     insta::assert_snapshot!(text.join("\n"), @r"
@@ -703,7 +693,7 @@ fn formals_and_bodies_are_checked() {
         let [Value::Symbol(variable), form] = *error.irritants() else {
             panic!("{source}: irritants {:?}", error.irritants());
         };
-        assert_eq!(interpreter.symbols().name(variable), "x", "{source}");
+        assert_eq!(interpreter.heap().symbol_name(variable), "x", "{source}");
         assert_eq!(written(&interpreter, form), lambda, "{source}");
         assert_eq!(error.backtrace(), [at(Some(0..source.len()))], "{source}");
     }
@@ -1326,7 +1316,7 @@ fn syntax_error_raises_when_expanded() {
     let mut interpreter = Interpreter::new();
     let calls = Rc::new(Cell::new(0));
     let counted = Rc::clone(&calls);
-    interpreter.define_native("side-effect", Arity::Exactly(0), move |_, _, _| {
+    interpreter.define_native("side-effect", Arity::Exactly(0), move |_, _| {
         counted.set(counted.get() + 1);
         Ok(Value::Unspecified)
     });
@@ -1336,7 +1326,7 @@ fn syntax_error_raises_when_expanded() {
     );
     assert_eq!(error.message(), "bad");
     assert_eq!(irritants_written(&interpreter, &error), ["1", "x"]);
-    let x = interpreter.symbols.intern("x");
+    let x = interpreter.heap.intern("x");
     assert!(matches!(error.irritants()[1], Value::Symbol(symbol) if symbol == x));
     assert_eq!(calls.get(), 0);
 
@@ -1533,12 +1523,8 @@ fn the_latest_top_level_definition_wins() {
         ],
     );
     // A native bound under a keyword's name makes the name a variable.
-    interpreter.define_native(
-        "when",
-        Arity::Exactly(1),
-        |_, _, arguments| Ok(arguments[0]),
-    );
-    interpreter.define_native("k", Arity::Exactly(1), |_, _, arguments| Ok(arguments[0]));
+    interpreter.define_native("when", Arity::Exactly(1), |_, arguments| Ok(arguments[0]));
+    interpreter.define_native("k", Arity::Exactly(1), |_, arguments| Ok(arguments[0]));
     assert_values(&mut interpreter, &[("(when 1)", "1"), ("(k 2)", "2")]);
 }
 
@@ -1636,7 +1622,7 @@ fn keywords_generalise_to_macros() {
 fn expansion_is_hygienic() {
     let mut interpreter = Interpreter::new();
     for (name, remainder) in [("odd?", 1), ("even?", 0)] {
-        interpreter.define_native(name, Arity::Exactly(1), move |_, _, arguments| {
+        interpreter.define_native(name, Arity::Exactly(1), move |_, arguments| {
             Ok(Value::Bool(
                 as_fixnum(arguments[0]).rem_euclid(2) == remainder,
             ))
@@ -1729,11 +1715,11 @@ fn expansion_leaves_the_symbol_table_alone() {
         "(define-syntax bind (syntax-rules () ((_ v) (let ((tmp v)) tmp))))",
     );
     eval(&mut interpreter, "(bind 1)");
-    let size = interpreter.symbols.len();
+    let size = interpreter.heap.symbol_count();
     for _ in 0..1000 {
         eval(&mut interpreter, "(bind 1)");
     }
-    assert_eq!(interpreter.symbols.len(), size);
+    assert_eq!(interpreter.heap.symbol_count(), size);
 }
 
 #[test]
@@ -1744,8 +1730,8 @@ fn no_expander_identifier_reaches_a_value() {
         "(define-syntax ellipsis (syntax-rules () ((_) '(... ...)))) \
          (define-syntax quoted (syntax-rules () ((_) 'name)))",
     );
-    let ellipsis = interpreter.symbols.intern("...");
-    let name = interpreter.symbols.intern("name");
+    let ellipsis = interpreter.heap.intern("...");
+    let name = interpreter.heap.intern("name");
     let value = eval(&mut interpreter, "(ellipsis)");
     assert!(matches!(value, Value::Symbol(symbol) if symbol == ellipsis));
     let value = eval(&mut interpreter, "(quoted)");
@@ -1941,12 +1927,7 @@ fn a_named_let_or_do_loop_reads_no_procedure_and_allocates_nothing() {
     for loop_source in LOOP_SOURCES {
         let mut interpreter = Interpreter::new();
         counting_natives(&mut interpreter);
-        let form = compile_form(
-            &loop_source(1),
-            &mut interpreter.heap,
-            &mut interpreter.symbols,
-            &mut interpreter.top,
-        );
+        let form = compile_form(&loop_source(1), &mut interpreter.heap, &mut interpreter.top);
         let unit = unit_of(&interpreter.heap, form);
         // The loop runs in the top-level form's code, which makes no closure
         // and reads no cell or capture.
@@ -2137,10 +2118,10 @@ fn call_enters_a_closure() {
 
 /// Binds the globals `zero?` and `sub1` to natives on a fixnum.
 fn counting_natives(interpreter: &mut Interpreter) {
-    interpreter.define_native("zero?", Arity::Exactly(1), |_, _, arguments| {
+    interpreter.define_native("zero?", Arity::Exactly(1), |_, arguments| {
         Ok(Value::Bool(as_fixnum(arguments[0]) == 0))
     });
-    interpreter.define_native("sub1", Arity::Exactly(1), |_, _, arguments| {
+    interpreter.define_native("sub1", Arity::Exactly(1), |_, arguments| {
         Ok(Value::Fixnum(as_fixnum(arguments[0]) - 1))
     });
 }
@@ -2175,25 +2156,14 @@ fn global_references_cost_nothing_at_run_time() {
     counting_natives(&mut interpreter);
     eval(&mut interpreter, COUNTDOWN);
     let source = format!("(loop {MILLION})");
-    let form = compile_form(
-        &source,
-        &mut interpreter.heap,
-        &mut interpreter.symbols,
-        &mut interpreter.top,
-    );
+    let form = compile_form(&source, &mut interpreter.heap, &mut interpreter.top);
     // zero? and sub1 by their natives; loop, zero?, loop and sub1 in the
     // define; loop in the call.
     assert_eq!(interpreter.top.stats.resolutions - at_construction, 7);
     let form = interpreter.root(Value::Closure(form));
     let value = interpreter
         .vm
-        .run(
-            &mut interpreter.heap,
-            &mut interpreter.symbols,
-            &mut interpreter.top,
-            &form,
-            &[],
-        )
+        .run(&mut interpreter.heap, &mut interpreter.top, &form, &[])
         .expect("the loop runs");
     assert_eq!(written(&interpreter, value), "done");
     assert_eq!(interpreter.top.stats.resolutions - at_construction, 7);
@@ -2490,10 +2460,10 @@ fn an_allocating_loop_keeps_the_census_bounded() {
 /// one that allocates the floor's bytes and drops them, so the next safe
 /// point collects.
 fn collecting_natives(interpreter: &mut Interpreter) {
-    interpreter.define_native("pair", Arity::Exactly(2), |heap, _, arguments| {
+    interpreter.define_native("pair", Arity::Exactly(2), |heap, arguments| {
         Ok(Value::Pair(heap.alloc_pair(arguments[0], arguments[1])))
     });
-    interpreter.define_native("churn", Arity::Exactly(0), |heap, _, _| {
+    interpreter.define_native("churn", Arity::Exactly(0), |heap, _| {
         fill_to_the_floor(heap);
         Ok(Value::Unspecified)
     });
@@ -2552,11 +2522,11 @@ const GARBAGE_LENGTH: usize = 1_000;
 fn collections_over_garbage(live: usize) -> (usize, usize, usize) {
     let mut interpreter = Interpreter::new();
     counting_natives(&mut interpreter);
-    interpreter.define_native("garbage", Arity::Exactly(0), |heap, _, _| {
+    interpreter.define_native("garbage", Arity::Exactly(0), |heap, _| {
         heap.alloc_bytevector(vec![0; GARBAGE_LENGTH]);
         Ok(Value::Unspecified)
     });
-    interpreter.define_native("make-big", Arity::Exactly(0), move |heap, _, _| {
+    interpreter.define_native("make-big", Arity::Exactly(0), move |heap, _| {
         Ok(Value::Bytevector(heap.alloc_bytevector(vec![0; live])))
     });
     eval(
@@ -2636,7 +2606,7 @@ fn a_form_allocating_only_through_the_reader_still_collects() {
 fn keep(interpreter: &mut Interpreter) -> Rc<Cell<Option<usize>>> {
     let seen = Rc::new(Cell::new(None));
     let record = Rc::clone(&seen);
-    interpreter.define_native("keep", Arity::Exactly(1), move |heap, _, arguments| {
+    interpreter.define_native("keep", Arity::Exactly(1), move |heap, arguments| {
         record.set(Some(heap.stats.collections));
         Ok(arguments[0])
     });
@@ -2780,7 +2750,7 @@ fn cond_expand_without_a_true_clause_raises_before_anything_runs() {
     let mut interpreter = Interpreter::new();
     let calls = Rc::new(Cell::new(0));
     let counted = Rc::clone(&calls);
-    interpreter.define_native("side-effect", Arity::Exactly(0), move |_, _, _| {
+    interpreter.define_native("side-effect", Arity::Exactly(0), move |_, _| {
         counted.set(counted.get() + 1);
         Ok(Value::Unspecified)
     });
@@ -2943,10 +2913,10 @@ fn include_reads_files_through_the_resolver() {
         }]
     );
 
-    let (mut heap, mut symbols) = Heap::with_symbols();
+    let mut heap = Heap::default();
     let mut reader = Reader::new(broken);
     let read_error = loop {
-        match reader.read(&mut heap, &mut symbols) {
+        match reader.read(&mut heap) {
             Ok(Some(_)) => {}
             Ok(None) => panic!("the file reads"),
             Err(error) => break error,
@@ -3211,12 +3181,7 @@ fn operands(op: InlineOp) -> String {
 /// The instructions of every code `source`'s one datum compiles to in
 /// `interpreter`'s environment.
 fn instructions(interpreter: &mut Interpreter, source: &str) -> Vec<Instr> {
-    let form = compile_form(
-        source,
-        &mut interpreter.heap,
-        &mut interpreter.symbols,
-        &mut interpreter.top,
-    );
+    let form = compile_form(source, &mut interpreter.heap, &mut interpreter.top);
     unit_of(&interpreter.heap, form)
         .codes
         .iter()
@@ -3374,16 +3339,14 @@ fn calls_compiled_after_an_op_is_rebound_follow_the_rebinding() {
     let mut interpreter = Interpreter::new();
     eval(&mut interpreter, "(define + -) (define (f) (+ 1 2))");
     collect_once(&mut interpreter);
-    interpreter.define_native("anything", Arity::Exactly(0), |_, _, _| {
-        Ok(Value::Unspecified)
-    });
+    interpreter.define_native("anything", Arity::Exactly(0), |_, _| Ok(Value::Unspecified));
     assert_values(&mut interpreter, &[("(f)", "-1"), ("(+ 1 2)", "-1")]);
 
     let mut interpreter = Interpreter::new();
     eval(&mut interpreter, "(define + -) (define (f) (+ 1 2))");
     collect_once(&mut interpreter);
-    interpreter.define_native("+", Arity::Exactly(2), |_, symbols, _| {
-        Ok(Value::Symbol(symbols.intern("double")))
+    interpreter.define_native("+", Arity::Exactly(2), |heap, _| {
+        Ok(Value::Symbol(heap.intern("double")))
     });
     assert_values(&mut interpreter, &[("(f)", "double")]);
 
@@ -3908,7 +3871,7 @@ fn code_compiled_after_an_op_is_rebound_calls_the_new_binding() {
     eval(&mut interpreter, &format!("(define (before) {count_up})"));
     let calls = Rc::new(Cell::new(0));
     let counted = Rc::clone(&calls);
-    interpreter.define_native("+", Arity::Exactly(2), move |_, _, arguments| {
+    interpreter.define_native("+", Arity::Exactly(2), move |_, arguments| {
         counted.set(counted.get() + 1);
         Ok(Value::Fixnum(
             as_fixnum(arguments[0]) + as_fixnum(arguments[1]),
@@ -3955,7 +3918,7 @@ fn code_compiled_after_a_fixed_arity_op_is_rebound_calls_the_new_binding() {
         let calls = Rc::new(Cell::new(0));
         let counted = Rc::clone(&calls);
         let arity = Arity::Exactly(op.operands() as usize);
-        interpreter.define_native(name, arity, move |_, _, arguments| {
+        interpreter.define_native(name, arity, move |_, arguments| {
             counted.set(counted.get() + 1);
             Ok(arguments[0])
         });

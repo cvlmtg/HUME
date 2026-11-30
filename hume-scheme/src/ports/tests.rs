@@ -88,9 +88,9 @@ fn the_port_procedures_are_bound_with_the_arities_of_the_report() {
 
 #[test]
 fn port_text_counts_in_live_bytes() {
-    let (mut heap, mut symbols) = Heap::with_symbols();
+    let mut heap = Heap::default();
     let before = heap.census();
-    let Value::Port(port) = open_output_string(&mut heap, &mut symbols, &[]).expect("opens") else {
+    let Value::Port(port) = open_output_string(&mut heap, &[]).expect("opens") else {
         panic!("open-output-string returns a port");
     };
     let empty = heap.live_bytes();
@@ -98,7 +98,7 @@ fn port_text_counts_in_live_bytes() {
 
     let text = Value::String(heap.alloc_string("x".repeat(1000)));
     let unwritten = heap.live_bytes();
-    write_string(&mut heap, &mut symbols, &[text, Value::Port(port)]).expect("writes");
+    write_string(&mut heap, &[text, Value::Port(port)]).expect("writes");
     let capacity = heap.port(port).capacity_bytes();
     assert!(capacity >= 1000, "{capacity}");
     assert_eq!(heap.live_bytes() - unwritten, capacity - empty_capacity);
@@ -117,17 +117,17 @@ fn port_text_counts_in_live_bytes() {
 
 #[test]
 fn a_written_through_port_writes_once_per_call_and_keeps_its_capacity() {
-    let (mut heap, mut symbols) = Heap::with_symbols();
+    let mut heap = Heap::default();
     let log = Rc::new(StreamLog::default());
     let port = heap.alloc_port(Port::written_through(log.stream()));
     let text = Value::String(heap.alloc_string("x".repeat(1000)));
 
-    write_string(&mut heap, &mut symbols, &[text, Value::Port(port)]).expect("writes");
+    write_string(&mut heap, &[text, Value::Port(port)]).expect("writes");
     assert_eq!((log.writes(), log.bytes().len()), (1, 1000));
     let capacity = heap.port(port).capacity_bytes();
     assert!(capacity >= 1000, "{capacity}");
 
-    write_string(&mut heap, &mut symbols, &[text, Value::Port(port)]).expect("writes");
+    write_string(&mut heap, &[text, Value::Port(port)]).expect("writes");
     assert_eq!((log.writes(), log.bytes().len()), (2, 2000));
     assert_eq!(heap.port(port).capacity_bytes(), capacity);
 }
@@ -173,19 +173,19 @@ fn file_output_is_batched() {
     const N: usize = 3 * BUFFER_SIZE + 5;
     let writes_at_most = N.div_ceil(BUFFER_SIZE) + 1;
     for close in [false, true] {
-        let (mut heap, mut symbols) = Heap::with_symbols();
+        let mut heap = Heap::default();
         let log = Rc::new(StreamLog::default());
         let port = Value::Port(heap.alloc_port(Port::buffering(log.stream(), Content::Textual)));
         for _ in 0..N {
-            write_char(&mut heap, &mut symbols, &[Value::Char('x'), port]).expect("writes");
+            write_char(&mut heap, &[Value::Char('x'), port]).expect("writes");
         }
         assert!(log.writes() <= writes_at_most, "{}", log.writes());
         assert!(log.bytes().len() < N, "the last bytes are still buffered");
 
         if close {
-            close_port(&mut heap, &mut symbols, port)
+            close_port(&mut heap, port)
         } else {
-            flush_output_port(&mut heap, &mut symbols, &[port])
+            flush_output_port(&mut heap, &[port])
         }
         .expect("delivers the bytes");
         assert_eq!(log.bytes(), vec![b'x'; N]);
@@ -196,13 +196,13 @@ fn file_output_is_batched() {
 
 #[test]
 fn a_buffered_port_reports_a_failing_stream_at_flush_and_close() {
-    let (mut heap, mut symbols) = Heap::with_symbols();
+    let mut heap = Heap::default();
     let log = Rc::new(StreamLog::default());
     let handle = heap.alloc_port(Port::buffering(log.stream(), Content::Textual));
     let port = Value::Port(handle);
     log.set_failing(true);
     for _ in 0..3 {
-        write_char(&mut heap, &mut symbols, &[Value::Char('x'), port]).expect("buffers");
+        write_char(&mut heap, &[Value::Char('x'), port]).expect("buffers");
     }
 
     let stream_failed = |result: Result<Value, Error>| {
@@ -213,12 +213,12 @@ fn a_buffered_port_reports_a_failing_stream_at_flush_and_close() {
             [Value::Port(failed), Value::String(_)] if *failed == handle
         ));
     };
-    stream_failed(flush_output_port(&mut heap, &mut symbols, &[port]));
+    stream_failed(flush_output_port(&mut heap, &[port]));
     assert!(!log.is_dropped());
-    stream_failed(close_port(&mut heap, &mut symbols, port));
+    stream_failed(close_port(&mut heap, port));
     assert!(log.is_dropped());
     assert!(log.bytes().is_empty());
-    close_port(&mut heap, &mut symbols, port).expect("closing a closed port does nothing");
+    close_port(&mut heap, port).expect("closing a closed port does nothing");
 }
 
 #[test]

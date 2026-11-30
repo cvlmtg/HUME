@@ -264,8 +264,7 @@ impl Error {
     /// The import declaration `form`, at `location`, follows a form of its
     /// program that is none.
     pub(crate) fn import_declaration_after_start(form: Value, location: Location) -> Self {
-        Self::new("import declaration after the start of a program", [form])
-            .traced(vec![location])
+        Self::new("import declaration after the start of a program", [form]).traced(vec![location])
     }
 
     /// The form at `location`, the first that is no import declaration, is

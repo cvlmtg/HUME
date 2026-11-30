@@ -1369,12 +1369,7 @@ fn number_to_string_writes_each_radix() {
         assert_eq!(string_text(&interpreter, value), expected, "{source}");
     }
     let value = eval(&mut interpreter, "1e21");
-    let written = printed(
-        interpreter.heap(),
-        interpreter.symbols(),
-        value,
-        PrintMode::Write,
-    );
+    let written = printed(interpreter.heap(), value, PrintMode::Write);
     let value = eval(&mut interpreter, "(number->string 1e21)");
     assert_eq!(string_text(&interpreter, value), written);
     for x in [
@@ -1529,12 +1524,7 @@ fn delivered(interpreter: &mut Interpreter, call: &str) -> String {
         interpreter,
         &format!("(call-with-values (lambda () {call}) list)"),
     );
-    printed(
-        interpreter.heap(),
-        interpreter.symbols(),
-        value,
-        PrintMode::Write,
-    )
+    printed(interpreter.heap(), value, PrintMode::Write)
 }
 
 #[test]
@@ -1577,12 +1567,7 @@ fn floor_and_truncate_division_deliver_quotient_then_remainder() {
                             "(list ({rounding}-quotient {a} {b}) ({rounding}-remainder {a} {b}))"
                         ),
                     );
-                    let expected = printed(
-                        interpreter.heap(),
-                        interpreter.symbols(),
-                        pair,
-                        PrintMode::Write,
-                    );
+                    let expected = printed(interpreter.heap(), pair, PrintMode::Write);
                     assert_eq!(delivered(&mut interpreter, &call), expected, "{call}");
                 }
             }

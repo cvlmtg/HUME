@@ -119,7 +119,6 @@ use crate::error::{Error, Halt, Location};
 use crate::heap::{
     Carried, ClosureHandle, Heap, HeapRef, NativeCode, NativeHandle, PromiseState, Rooted, Variable,
 };
-use crate::symbol::SymbolTable;
 use crate::toplevel::TopLevel;
 use crate::value::{Procedure, Value, eqv};
 use crate::{lists, numbers, records};
@@ -339,7 +338,6 @@ impl Vm {
     pub(crate) fn run(
         &mut self,
         heap: &mut Heap,
-        symbols: &mut SymbolTable,
         top: &mut TopLevel,
         procedure: &Rooted,
         arguments: &[&Rooted],
@@ -351,8 +349,8 @@ impl Vm {
         self.stacks.push(procedure);
         self.stacks
             .extend(arguments.iter().map(|argument| heap.rooted(argument)));
-        let started = self.call(heap, symbols, arguments.len(), Place::Above);
-        self.complete(heap, symbols, top, started)
+        let started = self.call(heap, arguments.len(), Place::Above);
+        self.complete(heap, top, started)
     }
 
     /// Runs the run whose outermost frame `started` started, or raises the
@@ -361,7 +359,6 @@ impl Vm {
     fn complete(
         &mut self,
         heap: &mut Heap,
-        symbols: &mut SymbolTable,
         top: &mut TopLevel,
         started: Result<(), Error>,
     ) -> Result<Value, Halt> {
@@ -372,9 +369,9 @@ impl Vm {
         }
         let ran = match started {
             Ok(()) => Ok(()),
-            Err(error) => self.raise(heap, symbols, error),
+            Err(error) => self.raise(heap, error),
         }
-        .and_then(|()| self.execute(heap, symbols, top));
+        .and_then(|()| self.execute(heap, top));
         let result = match ran {
             Ok(()) => {
                 self.safe_point(heap);
@@ -402,17 +399,12 @@ impl Vm {
     /// Runs instructions and rounds until no frame is left, leaving the
     /// outermost frame's value in its operator slot, and raises each error
     /// one of them returns.
-    fn execute(
-        &mut self,
-        heap: &mut Heap,
-        symbols: &mut SymbolTable,
-        top: &mut TopLevel,
-    ) -> Result<(), Failed> {
+    fn execute(&mut self, heap: &mut Heap, top: &mut TopLevel) -> Result<(), Failed> {
         while self.stacks.frame_count() > 0 {
             self.safe_point(heap);
-            match self.step(heap, symbols, top) {
+            match self.step(heap, top) {
                 Ok(()) => {}
-                Err(Stop::Raise(error)) => self.raise(heap, symbols, error)?,
+                Err(Stop::Raise(error)) => self.raise(heap, error)?,
                 Err(Stop::Fail(failed)) => return Err(failed),
             }
         }
@@ -424,12 +416,7 @@ impl Vm {
     /// in progress with its slots and never runs again, and a raise frame
     /// above it calls the current handler. Fails when the ceiling leaves no
     /// room for the raise.
-    fn raise(
-        &mut self,
-        heap: &mut Heap,
-        symbols: &SymbolTable,
-        error: Error,
-    ) -> Result<(), Failed> {
+    fn raise(&mut self, heap: &mut Heap, error: Error) -> Result<(), Failed> {
         debug_assert!(
             error.backtrace().is_empty(),
             "a located error is returned only by an evaluation round, which keeps its locations"
@@ -437,7 +424,7 @@ impl Vm {
         let object = crate::control::error_object_of(heap, &error);
         let raise = ControlCall::Raise(Raise::NonContinuable);
         let Ok(start) = self.admit_driver(Place::Above, raise) else {
-            return self.fail(heap, symbols, object);
+            return self.fail(heap, object);
         };
         // The raise frame's operator slot. Nothing reads it, since a raise
         // that is not continuable never ends its frame.
@@ -450,9 +437,9 @@ impl Vm {
     /// Ends the run for the raise of `object`, which no handler took: with
     /// the error [`Vm::failed`] makes when no wind is linked, or else by
     /// starting a failing frame, which leaves every linked wind first.
-    fn fail(&mut self, heap: &Heap, symbols: &SymbolTable, object: Value) -> Result<(), Failed> {
+    fn fail(&mut self, heap: &Heap, object: Value) -> Result<(), Failed> {
         if self.environment.winds.is_none() {
-            return Err(self.failed(heap, symbols, object, self.stacks.frame_count()));
+            return Err(self.failed(heap, object, self.stacks.frame_count()));
         }
         let Ok(start) = self.admit_driver(Place::Above, ControlCall::Failing) else {
             unreachable!("the ceiling refuses no failing frame");
@@ -464,39 +451,34 @@ impl Vm {
     /// The error that ends the run for the raise of `object`, which no
     /// handler took, traced with the outermost `active` frames, those that
     /// were active when the raise found no handler.
-    fn failed(&self, heap: &Heap, symbols: &SymbolTable, object: Value, active: usize) -> Failed {
+    fn failed(&self, heap: &Heap, object: Value, active: usize) -> Failed {
         let backtrace = self.backtrace(heap, active);
         Failed(Halt::Error(
-            crate::control::uncaught(heap, symbols, object).traced(backtrace),
+            crate::control::uncaught(heap, object).traced(backtrace),
         ))
     }
 
     /// Runs the running frame's next round, or, for a closure frame, its
     /// instructions in the dispatch loop.
-    fn step(
-        &mut self,
-        heap: &mut Heap,
-        symbols: &mut SymbolTable,
-        top: &mut TopLevel,
-    ) -> Result<(), Stop> {
+    fn step(&mut self, heap: &mut Heap, top: &mut TopLevel) -> Result<(), Stop> {
         let frame = self.stacks.top().expect("a running VM has a frame");
         let base = frame.base;
         match self.stacks.view(frame) {
             View::Closure(_) => {}
             View::Loop(looping) => {
                 let layout = Layout::new(base, looping);
-                return Ok(self.round(heap, symbols, layout)?);
+                return Ok(self.round(heap, layout)?);
             }
-            View::Control(_) => return self.control_round(heap, symbols, base),
+            View::Control(_) => return self.control_round(heap, base),
             View::Evaluating(_) => {
-                return Ok(self.evaluation_round(heap, symbols, top, base)?);
+                return Ok(self.evaluation_round(heap, top, base)?);
             }
         }
         #[cfg(test)]
         {
             self.stats.loop_exits += 1;
         }
-        Ok(self.dispatch(heap, symbols)?)
+        Ok(self.dispatch(heap)?)
     }
 
     /// Runs the instructions of the running frame, a closure frame, and of
@@ -508,7 +490,7 @@ impl Vm {
     /// While a frame's instructions run, the stack ends at its last
     /// register: each start of a frame's run sets it so, and a call cuts it
     /// back to the call's last argument first.
-    fn dispatch(&mut self, heap: &mut Heap, symbols: &mut SymbolTable) -> Result<(), Error> {
+    fn dispatch(&mut self, heap: &mut Heap) -> Result<(), Error> {
         let Some(Frame {
             kind: Kind::Closure(running),
             ..
@@ -815,7 +797,7 @@ impl Vm {
                         let arguments = &self.stacks.values()[first..first + direct.argc as usize];
                         let ran = direct
                             .function
-                            .call(heap, symbols, arguments)
+                            .call(heap, arguments)
                             .map(|value| self.stacks[at(dst)] = value);
                         if ran.is_ok() && heap.needs_collection() {
                             self.save_pc(pc);
@@ -850,7 +832,7 @@ impl Vm {
                             _ => Place::Above,
                         };
                         self.stacks.cut_values(at(call) + 1 + argc as usize);
-                        self.call(heap, symbols, argc as usize, place)?;
+                        self.call(heap, argc as usize, place)?;
                         if heap.needs_collection() {
                             return Ok(());
                         }
@@ -1039,17 +1021,11 @@ impl Vm {
     /// made, and its arguments checked, before the running frame's slots
     /// are dropped, so an error raises with the running frame whole.
     #[inline(always)]
-    fn call(
-        &mut self,
-        heap: &mut Heap,
-        symbols: &mut SymbolTable,
-        argc: usize,
-        place: Place,
-    ) -> Result<(), Error> {
+    fn call(&mut self, heap: &mut Heap, argc: usize, place: Place) -> Result<(), Error> {
         if let Value::Closure(closure) = self.stacks[self.operator_at(argc)] {
             return self.call_closure(heap, closure, argc, place);
         }
-        self.call_native(heap, symbols, argc, place)
+        self.call_native(heap, argc, place)
     }
 
     /// Calls `closure`, the operator below the top `argc` values of the
@@ -1073,13 +1049,7 @@ impl Vm {
     /// operator but a closure. A call of `apply` is first replaced by the
     /// call it makes. Raises when the operator is no procedure or does not
     /// accept its arguments.
-    fn call_native(
-        &mut self,
-        heap: &mut Heap,
-        symbols: &mut SymbolTable,
-        mut argc: usize,
-        place: Place,
-    ) -> Result<(), Error> {
+    fn call_native(&mut self, heap: &mut Heap, mut argc: usize, place: Place) -> Result<(), Error> {
         loop {
             let operator = self.stacks[self.operator_at(argc)];
             let native = match operator.procedure() {
@@ -1091,7 +1061,7 @@ impl Vm {
             };
             match self.native_call(heap, operator, native, argc)? {
                 NativeResolution::Call(call, argc) => {
-                    return self.start_native(heap, symbols, call, argc, place);
+                    return self.start_native(heap, call, argc, place);
                 }
                 NativeResolution::Spread(spread) => argc = spread,
             }
@@ -1103,7 +1073,6 @@ impl Vm {
     fn start_native(
         &mut self,
         heap: &mut Heap,
-        symbols: &mut SymbolTable,
         call: NativeCall,
         argc: usize,
         place: Place,
@@ -1114,7 +1083,7 @@ impl Vm {
         };
         match call {
             NativeCall::Function(function) => {
-                self.apply_native(heap, symbols, &function, argc)?;
+                self.apply_native(heap, &function, argc)?;
                 if let Place::InPlace = place {
                     self.stacks.end_keeping(1);
                 }
@@ -1143,7 +1112,7 @@ impl Vm {
                     let operator_at = self.operator_at(argc);
                     self.stacks[operator_at] = self.stacks[operator_at + 1];
                     self.stacks[operator_at + 1] = escape;
-                    return self.call_native(heap, symbols, argc, Place::Above);
+                    return self.call_native(heap, argc, Place::Above);
                 }
                 let site = site(self, heap);
                 let start = self.admit_control(place, call)?;
@@ -1435,7 +1404,6 @@ impl Vm {
     fn apply_native(
         &mut self,
         heap: &mut Heap,
-        symbols: &mut SymbolTable,
         function: &Function,
         argc: usize,
     ) -> Result<(), Error> {
@@ -1451,7 +1419,7 @@ impl Vm {
                 if let Direct::Registered(_) = direct {
                     self.stats.registered_calls += 1;
                 }
-                direct.call(heap, symbols, arguments)
+                direct.call(heap, arguments)
             }
             Function::Record(procedure) => records::call(heap, *procedure, arguments),
         }?;

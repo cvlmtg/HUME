@@ -71,7 +71,7 @@ use rustc_hash::FxHashMap;
 use crate::case::fold_text;
 use crate::heap::{BytevectorHandle, Heap, HeapRef, PairHandle, StringHandle, VectorHandle};
 use crate::number_text::{self, Radix};
-use crate::symbol::{Symbol, SymbolTable};
+use crate::symbol::Symbol;
 use crate::value::Value;
 use repertoire::Role;
 
@@ -615,13 +615,12 @@ impl Suspended {
     pub(crate) fn read_next(
         &mut self,
         heap: &mut Heap,
-        symbols: &mut SymbolTable,
     ) -> Result<Option<(Value, SpanTable)>, ReadError> {
         let mut reader = Reader {
             input: Input::Whole(&self.text),
             state: mem::take(&mut self.state),
         };
-        let read = reader.read(heap, symbols);
+        let read = reader.read(heap);
         self.state = reader.state;
         read
     }
@@ -726,15 +725,11 @@ impl<'src> Reader<'src> {
 
     /// Reads the next datum, with the source range of each object the read
     /// allocated. `Ok(None)` means only intertoken space is left.
-    pub fn read(
-        &mut self,
-        heap: &mut Heap,
-        symbols: &mut SymbolTable,
-    ) -> Result<Option<(Value, SpanTable)>, ReadError> {
+    pub fn read(&mut self, heap: &mut Heap) -> Result<Option<(Value, SpanTable)>, ReadError> {
         if let Some(error) = self.state.error {
             return Err(error);
         }
-        let result = self.read_datum(heap, symbols);
+        let result = self.read_datum(heap);
         let spans = self
             .state
             .objects
@@ -751,15 +746,11 @@ impl<'src> Reader<'src> {
         }
     }
 
-    fn read_datum(
-        &mut self,
-        heap: &mut Heap,
-        symbols: &mut SymbolTable,
-    ) -> Result<Option<Value>, ReadError> {
+    fn read_datum(&mut self, heap: &mut Heap) -> Result<Option<Value>, ReadError> {
         loop {
             self.skip_atmosphere()?;
             let start = self.state.position;
-            let Some(token) = self.token(heap, symbols)? else {
+            let Some(token) = self.token(heap)? else {
                 return self
                     .state
                     .frames
@@ -1081,11 +1072,7 @@ impl<'src> Reader<'src> {
     }
 
     /// Lexes the token at the reader's position, or `None` at end of input.
-    fn token(
-        &mut self,
-        heap: &mut Heap,
-        symbols: &mut SymbolTable,
-    ) -> Result<Option<Token>, ReadError> {
+    fn token(&mut self, heap: &mut Heap) -> Result<Option<Token>, ReadError> {
         let start = self.state.position;
         let Some(first) = self.byte(start) else {
             return Ok(None);
@@ -1105,9 +1092,9 @@ impl<'src> Reader<'src> {
                 return Err(ReadErrorKind::ReservedCharacter.at(start));
             }
             b'"' => return self.string_token(heap).map(Some),
-            b'|' => return self.symbol_token(symbols).map(Some),
+            b'|' => return self.symbol_token(heap).map(Some),
             b'#' => return self.hash_token().map(Some),
-            _ => return self.atom_token(symbols).map(Some),
+            _ => return self.atom_token(heap).map(Some),
         };
         self.state.position += length;
         Ok(Some(token))
@@ -1139,10 +1126,10 @@ impl<'src> Reader<'src> {
     /// character names", and writes this form of identifier as "a sequence
     /// of zero or more characters enclosed within vertical lines (|),
     /// analogous to string literals", whose characters are not folded.
-    fn symbol_token(&mut self, symbols: &mut SymbolTable) -> Result<Token, ReadError> {
+    fn symbol_token(&mut self, heap: &mut Heap) -> Result<Token, ReadError> {
         let symbol = match self.delimited(Delimiter::Bar)? {
-            Delimited::Plain(range) => symbols.intern(self.slice(range)),
-            Delimited::Decoded(name) => symbols.intern(&name),
+            Delimited::Plain(range) => heap.intern(self.slice(range)),
+            Delimited::Decoded(name) => heap.intern(&name),
         };
         Ok(Token::Datum(DatumStart::Atom(Value::Symbol(symbol))))
     }
@@ -1365,7 +1352,7 @@ impl<'src> Reader<'src> {
     }
 
     /// Lexes an atom that does not start with `#`.
-    fn atom_token(&mut self, symbols: &mut SymbolTable) -> Result<Token, ReadError> {
+    fn atom_token(&mut self, heap: &mut Heap) -> Result<Token, ReadError> {
         let start = self.state.position;
         let atom = self.scan_atom(start);
         let atom = self.slice(atom);
@@ -1374,7 +1361,7 @@ impl<'src> Reader<'src> {
             Atom::Number(read) => number_token(read, start),
             Atom::Invalid => Err(ReadErrorKind::InvalidIdentifier.at(start)),
             Atom::Identifier => {
-                let symbol = symbols.intern(&self.folded(atom));
+                let symbol = heap.intern(&self.folded(atom));
                 Ok(Token::Datum(DatumStart::Atom(Value::Symbol(symbol))))
             }
         }

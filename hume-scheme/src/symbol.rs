@@ -4,10 +4,11 @@ use rustc_hash::FxHashMap;
 
 use crate::owner::Owner;
 
-/// An interned symbol: equal names interned in one table are equal symbols.
+/// An interned symbol: equal names interned in one heap are equal symbols.
 ///
-/// Minted by [`SymbolTable::intern`], whose table its name is read back
-/// from, or one of the associated constants, which every table holds.
+/// Minted by [`Heap::intern`](crate::Heap::intern), whose heap its name is
+/// read back from, or one of the associated constants, which every heap
+/// holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Symbol {
     owner: Owner,
@@ -132,10 +133,10 @@ predefined! {
     pub(crate) INCLUDE_LIBRARY_DECLARATIONS = "include-library-declarations",
 }
 
-/// Every symbol interned so far. Entries are never removed, so a symbol stays
-/// valid for the table's whole life. Made with its heap by
-/// [`Heap::with_symbols`](crate::Heap::with_symbols).
-pub struct SymbolTable {
+/// Every symbol a heap has interned so far. Entries are never removed, so a
+/// symbol stays valid for the table's whole life. Each heap owns one, made
+/// with it under its owner.
+pub(crate) struct SymbolTable {
     owner: Owner,
     /// Indexed by a symbol's id.
     names: Vec<Rc<str>>,
@@ -162,7 +163,7 @@ impl SymbolTable {
     }
 
     /// The symbol named `name`, minting it on first use.
-    pub fn intern(&mut self, name: &str) -> Symbol {
+    pub(crate) fn intern(&mut self, name: &str) -> Symbol {
         if let Some(&symbol) = self.ids.get(name) {
             return symbol;
         }
@@ -187,7 +188,7 @@ impl SymbolTable {
 
     /// The name `symbol` was interned with. Panics if another table interned
     /// `symbol`.
-    pub fn name(&self, symbol: Symbol) -> &str {
+    pub(crate) fn name(&self, symbol: Symbol) -> &str {
         assert!(
             symbol.belongs_to(self.owner),
             "symbol read on another symbol table than the one that interned it"

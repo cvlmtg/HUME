@@ -26,7 +26,6 @@ use crate::interpreter::{Fresh, Interpreter};
 use crate::library::{Found, Library, LibraryName, LibraryNamePart};
 use crate::printer::{PrintMode, print};
 use crate::reader::{Reader, SpanTable};
-use crate::symbol::SymbolTable;
 use crate::toplevel::TopLevel;
 use crate::value::{Value, eqv};
 
@@ -96,41 +95,32 @@ pub(crate) fn vector_chain(heap: &mut Heap, depth: usize) -> Value {
 }
 
 /// Reads `source`, which must hold one datum and nothing after it, into
-/// `heap` and `symbols`, and returns the datum with its spans.
-pub(crate) fn read_sole(
-    source: &str,
-    heap: &mut Heap,
-    symbols: &mut SymbolTable,
-) -> (Value, SpanTable) {
+/// `heap`, and returns the datum with its spans.
+pub(crate) fn read_sole(source: &str, heap: &mut Heap) -> (Value, SpanTable) {
     let mut reader = Reader::new(source);
     let read = reader
-        .read(heap, symbols)
+        .read(heap)
         .unwrap_or_else(|error| panic!("{source:?} does not read: {error:?}"))
         .unwrap_or_else(|| panic!("{source:?} holds no datum"));
     assert!(
-        matches!(reader.read(heap, symbols), Ok(None)),
+        matches!(reader.read(heap), Ok(None)),
         "{source:?} holds more than one datum"
     );
     read
 }
 
-/// A fresh heap and symbol table, with the top-level state built in them.
-pub(crate) fn top_level() -> (Heap, SymbolTable, TopLevel) {
-    let (mut heap, mut symbols) = Heap::with_symbols();
-    let top = TopLevel::new(&mut heap, &mut symbols, None);
-    (heap, symbols, top)
+/// A fresh heap, with the top-level state built in it.
+pub(crate) fn top_level() -> (Heap, TopLevel) {
+    let mut heap = Heap::default();
+    let top = TopLevel::new(&mut heap, None);
+    (heap, top)
 }
 
 /// The standard library `source` names, found in `top`.
-pub(crate) fn library<'t>(
-    heap: &mut Heap,
-    symbols: &mut SymbolTable,
-    top: &'t mut TopLevel,
-    source: &str,
-) -> &'t Library {
-    let (datum, _) = read_sole(source, heap, symbols);
-    let name = LibraryName::parse(heap, symbols, datum).expect("a library name");
-    match top.find_library(heap, symbols, &name) {
+pub(crate) fn library<'t>(heap: &mut Heap, top: &'t mut TopLevel, source: &str) -> &'t Library {
+    let (datum, _) = read_sole(source, heap);
+    let name = LibraryName::parse(heap, datum).expect("a library name");
+    match top.find_library(heap, &name) {
         Ok(Found::Library(library)) => library,
         Ok(Found::Source { .. }) => panic!("{source} is no standard library"),
         Err(error) => panic!("{source}: {error:?}"),
@@ -146,27 +136,21 @@ pub(crate) struct Compilation {
 }
 
 /// Reads `source`, which must hold one datum and nothing after it, into
-/// `heap` and `symbols`, and compiles the datum under [`SOURCE_NAME`] in
+/// `heap`, and compiles the datum under [`SOURCE_NAME`] in
 /// `top`'s interaction environment.
-pub(crate) fn compile_source(
-    source: &str,
-    heap: &mut Heap,
-    symbols: &mut SymbolTable,
-    top: &mut TopLevel,
-) -> Compilation {
+pub(crate) fn compile_source(source: &str, heap: &mut Heap, top: &mut TopLevel) -> Compilation {
     let environment = top.interaction();
-    compile_source_in(source, heap, symbols, top, environment)
+    compile_source_in(source, heap, top, environment)
 }
 
 /// As [`compile_source`], in `environment`.
 pub(crate) fn compile_source_in(
     source: &str,
     heap: &mut Heap,
-    symbols: &mut SymbolTable,
     top: &mut TopLevel,
     environment: EnvironmentHandle,
 ) -> Compilation {
-    let (datum, spans) = read_sole(source, heap, symbols);
+    let (datum, spans) = read_sole(source, heap);
     let result = compile(
         heap,
         datum,
@@ -176,7 +160,6 @@ pub(crate) fn compile_source_in(
         },
         top,
         environment,
-        symbols,
     );
     Compilation {
         datum,
@@ -187,13 +170,8 @@ pub(crate) fn compile_source_in(
 
 /// The procedure `source`'s one datum compiles to, as [`compile_source`]
 /// compiles it. Panics when it does not compile.
-pub(crate) fn compile_form(
-    source: &str,
-    heap: &mut Heap,
-    symbols: &mut SymbolTable,
-    top: &mut TopLevel,
-) -> ClosureHandle {
-    compile_source(source, heap, symbols, top)
+pub(crate) fn compile_form(source: &str, heap: &mut Heap, top: &mut TopLevel) -> ClosureHandle {
+    compile_source(source, heap, top)
         .result
         .unwrap_or_else(|error| panic!("{source:?} does not compile: {error:?}"))
 }
@@ -204,9 +182,9 @@ pub(crate) fn unit_of(heap: &Heap, form: ClosureHandle) -> Rc<Unit> {
 }
 
 /// The text `print` gives `value` in `mode`.
-pub(crate) fn printed(heap: &Heap, symbols: &SymbolTable, value: Value, mode: PrintMode) -> String {
+pub(crate) fn printed(heap: &Heap, value: Value, mode: PrintMode) -> String {
     let mut text = String::new();
-    print(heap, symbols, value, mode, &mut text);
+    print(heap, value, mode, &mut text);
     text
 }
 
@@ -388,9 +366,9 @@ pub(crate) fn string_text(interpreter: &Interpreter, value: Value) -> String {
 
 /// The `write` text of the datum `source` holds, read on a heap of its own.
 pub(crate) fn datum_text(source: &str) -> String {
-    let (mut heap, mut symbols) = Heap::with_symbols();
-    let (datum, _) = read_sole(source, &mut heap, &mut symbols);
-    printed(&heap, &symbols, datum, PrintMode::Write)
+    let mut heap = Heap::default();
+    let (datum, _) = read_sole(source, &mut heap);
+    printed(&heap, datum, PrintMode::Write)
 }
 
 /// Asserts that each source evaluates to the value whose `write` text the
@@ -418,12 +396,7 @@ pub(crate) fn assert_values_of(
 
 /// The `write` text of `value`.
 pub(crate) fn written(interpreter: &Interpreter, value: Value) -> String {
-    printed(
-        interpreter.heap(),
-        interpreter.symbols(),
-        value,
-        PrintMode::Write,
-    )
+    printed(interpreter.heap(), value, PrintMode::Write)
 }
 
 /// The `write` text of each irritant of `error`.
@@ -540,14 +513,12 @@ pub(crate) fn caught(interpreter: &mut Interpreter, source: &str) -> Value {
 /// Binds the global `add1` to a native that adds one to its fixnum argument
 /// and returns the procedure.
 pub(crate) fn add1(interpreter: &mut Interpreter) -> Value {
-    interpreter.define_native(
-        "add1",
-        Arity::Exactly(1),
-        |_, _, arguments| match arguments[0] {
+    interpreter.define_native("add1", Arity::Exactly(1), |_, arguments| {
+        match arguments[0] {
             Value::Fixnum(n) => Ok(Value::Fixnum(n + 1)),
             other => Err(Error::new("not a fixnum", [other])),
-        },
-    );
+        }
+    });
     eval(interpreter, "add1")
 }
 

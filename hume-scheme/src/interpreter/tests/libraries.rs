@@ -271,8 +271,8 @@ fn an_embedder_binding_rebinds_an_imported_name() {
         &mut interpreter,
         "(import (only (scheme base) car)) (define (g) (car '(1 2)))",
     );
-    interpreter.define_native("car", Arity::Exactly(1), |_, symbols, _| {
-        Ok(Value::Symbol(symbols.intern("native")))
+    interpreter.define_native("car", Arity::Exactly(1), |heap, _| {
+        Ok(Value::Symbol(heap.intern("native")))
     });
     assert_values(
         &mut interpreter,
@@ -333,7 +333,7 @@ fn features_lists_the_feature_identifiers() {
         let Value::Symbol(name) = heap.car(pair.expect("a proper list")) else {
             panic!("a feature is a symbol");
         };
-        names.insert(interpreter.symbols().name(name).to_owned());
+        names.insert(interpreter.heap().symbol_name(name).to_owned());
     }
     let expected: BTreeSet<String> = FEATURES.iter().map(|&name| name.to_owned()).collect();
     assert_eq!(names, expected);
@@ -1125,7 +1125,7 @@ fn a_library_loads_once_per_interpreter() {
     let mut interpreter = Interpreter::new();
     let ticks = Rc::new(Cell::new(0));
     let counted = Rc::clone(&ticks);
-    interpreter.define_native("tick!", Arity::Exactly(0), move |_, _, _| {
+    interpreter.define_native("tick!", Arity::Exactly(0), move |_, _| {
         counted.set(counted.get() + 1);
         Ok(Value::Unspecified)
     });
@@ -1861,7 +1861,6 @@ fn compile_cost(
     let compilation = compile_source_in(
         source,
         &mut interpreter.heap,
-        &mut interpreter.symbols,
         &mut interpreter.top,
         environment,
     );
@@ -1951,13 +1950,8 @@ fn standard_calls_compile_inline_and_run_in_every_position() {
     let mut interpreter = Interpreter::new();
     let base = environment_of(&mut interpreter, "(environment '(scheme base))");
     let instructions = |interpreter: &mut Interpreter, source: &str| -> Vec<Instr> {
-        let compilation = compile_source_in(
-            source,
-            &mut interpreter.heap,
-            &mut interpreter.symbols,
-            &mut interpreter.top,
-            base,
-        );
+        let compilation =
+            compile_source_in(source, &mut interpreter.heap, &mut interpreter.top, base);
         let form = compilation
             .result
             .unwrap_or_else(|error| panic!("{source}: {error:?}"));

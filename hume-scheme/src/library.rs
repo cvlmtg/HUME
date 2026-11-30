@@ -25,7 +25,7 @@ use crate::compiler::Export;
 use crate::error::Error;
 use crate::heap::{EnvironmentHandle, Heap, Rooted};
 use crate::lists::{Step, Walk};
-use crate::symbol::{Symbol, SymbolTable};
+use crate::symbol::Symbol;
 use crate::value::Value;
 pub(crate) use import::{ImportSet, import_declaration};
 use standard::StandardLibrary;
@@ -52,13 +52,15 @@ pub(crate) struct LibraryName {
 impl LibraryName {
     /// The library name `datum` stands for, `None` when it is no non-empty
     /// proper list of symbols and exact non-negative integers.
-    pub(crate) fn parse(heap: &Heap, symbols: &SymbolTable, datum: Value) -> Option<Self> {
+    pub(crate) fn parse(heap: &Heap, datum: Value) -> Option<Self> {
         let mut walk = Walk::new(datum);
         let mut parts = Vec::new();
         loop {
             match walk.next(heap) {
                 Step::Pair(pair) => parts.push(match heap.car(pair) {
-                    Value::Symbol(name) => LibraryNamePart::Identifier(symbols.name(name).into()),
+                    Value::Symbol(name) => {
+                        LibraryNamePart::Identifier(heap.symbol_name(name).into())
+                    }
                     Value::Fixnum(integer) => {
                         LibraryNamePart::Integer(u64::try_from(integer).ok()?)
                     }
@@ -114,14 +116,13 @@ pub(crate) struct LibraryStats {
 /// environment does not bind.
 fn standard_exports<'a>(
     table: &'a StandardLibrary,
-    heap: &'a Heap,
-    symbols: &'a mut SymbolTable,
+    heap: &'a mut Heap,
     standard: EnvironmentHandle,
 ) -> impl Iterator<Item = (Symbol, Export)> + 'a {
-    let environment = heap.environment(standard);
     table.exports.iter().map(move |&spelled| {
-        let name = symbols.intern(spelled);
-        let export = environment
+        let name = heap.intern(spelled);
+        let export = heap
+            .environment(standard)
             .export(name, heap.locations())
             .unwrap_or_else(|| panic!("the standard environment binds {spelled}"));
         (name, export)
@@ -131,13 +132,8 @@ fn standard_exports<'a>(
 impl Library {
     /// The standard library `table` describes, read from the environment
     /// `standard`.
-    fn standard(
-        table: &StandardLibrary,
-        heap: &mut Heap,
-        symbols: &mut SymbolTable,
-        standard: EnvironmentHandle,
-    ) -> Self {
-        let exports = standard_exports(table, heap, symbols, standard).collect();
+    fn standard(table: &StandardLibrary, heap: &mut Heap, standard: EnvironmentHandle) -> Self {
+        let exports = standard_exports(table, heap, standard).collect();
         Self::new(exports, standard, heap)
     }
 
@@ -187,14 +183,10 @@ impl Library {
 
 /// What `(scheme r5rs)` exports, read from the environment `standard`:
 /// what the report environments bind.
-pub(crate) fn r5rs_exports(
-    heap: &Heap,
-    symbols: &mut SymbolTable,
-    standard: EnvironmentHandle,
-) -> Vec<(Symbol, Export)> {
+pub(crate) fn r5rs_exports(heap: &mut Heap, standard: EnvironmentHandle) -> Vec<(Symbol, Export)> {
     let table = standard::find(&[LibraryNamePart::Identifier("r5rs".into())])
         .expect("the standard libraries include (scheme r5rs)");
-    standard_exports(table, heap, symbols, standard).collect()
+    standard_exports(table, heap, standard).collect()
 }
 
 /// What a library name names, the one place the order of the cases is
@@ -315,14 +307,13 @@ impl Libraries {
     pub(crate) fn find(
         &mut self,
         heap: &mut Heap,
-        symbols: &mut SymbolTable,
         standard: EnvironmentHandle,
         name: &LibraryName,
     ) -> Result<Found<'_>, Error> {
         match self.classify(name) {
             Class::Loaded => Ok(Found::Library(&self.loaded[&name.parts])),
             Class::Standard(table) => {
-                let library = Library::standard(table, heap, symbols, standard);
+                let library = Library::standard(table, heap, standard);
                 Ok(Found::Library(self.enter(name.parts.clone(), library)))
             }
             Class::Loading => Err(Error::library_imports_itself(name.datum)),

@@ -42,9 +42,9 @@ fn a_definition_of_syntax_takes_effect_when_its_location_holds_a_value() {
 #[test]
 fn a_referenced_name_stays_unbound_until_defined() {
     let mut locations = Locations::default();
-    let (mut heap, mut symbols) = Heap::with_symbols();
+    let mut heap = Heap::default();
     let mut environment = syntax_only(&mut heap);
-    let name = symbols.intern("x");
+    let name = heap.intern("x");
     let slot = environment.reference(name, &mut locations);
     assert!(matches!(
         environment.get(name, &locations),
@@ -60,9 +60,9 @@ fn a_referenced_name_stays_unbound_until_defined() {
 #[test]
 fn an_embedder_binding_reuses_an_own_variable_and_replaces_syntax() {
     let mut locations = Locations::default();
-    let (mut heap, mut symbols) = Heap::with_symbols();
+    let mut heap = Heap::default();
     let mut environment = syntax_only(&mut heap);
-    let name = symbols.intern("x");
+    let name = heap.intern("x");
     environment.bind(name, Value::Fixnum(1), &mut locations);
     let Meaning::Bound(Bound {
         binding: Binding::Variable(first),
@@ -92,7 +92,7 @@ fn an_embedder_binding_reuses_an_own_variable_and_replaces_syntax() {
 #[test]
 fn a_standard_variable_is_not_assignable() {
     let mut locations = Locations::default();
-    let name = Heap::with_symbols().1.intern("x");
+    let name = Heap::default().intern("x");
     let slot = locations.mint(name);
     locations.assign(slot, Value::Fixnum(1));
     locations.close_standard();

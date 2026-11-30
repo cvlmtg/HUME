@@ -12,7 +12,6 @@ use crate::code::Arity;
 use crate::error::Error;
 use crate::heap::Heap;
 use crate::lists;
-use crate::symbol::SymbolTable;
 use crate::value::Value;
 
 /// The identifier for the Rust architecture name `arch`.
@@ -58,10 +57,10 @@ pub(crate) const FEATURES: &[&str] = &[
 
 /// R7RS §6.14: "Returns a list of the feature identifiers which
 /// cond-expand treats as true."
-fn features(heap: &mut Heap, symbols: &mut SymbolTable, _: &[Value]) -> Result<Value, Error> {
+fn features(heap: &mut Heap, _: &[Value]) -> Result<Value, Error> {
     let names: Vec<Value> = FEATURES
         .iter()
-        .map(|name| Value::Symbol(symbols.intern(name)))
+        .map(|name| Value::Symbol(heap.intern(name)))
         .collect();
     Ok(lists::from_slice(heap, &names))
 }

@@ -15,7 +15,6 @@ use crate::heap::{
     BytevectorHandle, Heap, OutOfMemory, StringHandle, Text, Writable, concatenated, repeated,
 };
 use crate::sequence::{Indexed, Sliced, append, copy, copy_into, get, length, range_of, set};
-use crate::symbol::SymbolTable;
 use crate::value::Value;
 
 /// `value` as a bytevector, for an argument whose template is bytevector.
@@ -93,11 +92,7 @@ impl Sliced for BytevectorHandle {
 /// `make-bytevector`. "If a second argument is given, then all the elements
 /// of the bytevector are initialized to byte, otherwise the contents of each
 /// element are unspecified": each is 0.
-fn make_bytevector(
-    heap: &mut Heap,
-    _: &mut SymbolTable,
-    arguments: &[Value],
-) -> Result<Value, Error> {
+fn make_bytevector(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
     let k = index(arguments[0])?;
     let fill = arguments.get(1).map_or(Ok(0), |&fill| byte(fill))?;
     let bytes =
@@ -105,7 +100,7 @@ fn make_bytevector(
     Ok(new_bytevector(heap, bytes))
 }
 
-fn from_bytes(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
+fn from_bytes(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
     let bytes = arguments
         .iter()
         .map(|&argument| byte(argument))
@@ -115,7 +110,7 @@ fn from_bytes(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Resu
 
 /// `utf8->string`. "It is an error for bytevector to contain invalid UTF-8
 /// byte sequences": a range that cuts a multi-byte sequence holds one.
-fn to_string(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
+fn to_string(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
     let (handle, range) = range_of::<BytevectorHandle>(heap, arguments[0], &arguments[1..])?;
     let text = std::str::from_utf8(&heap.bytevector(handle)[range])
         .map(Text::from)
@@ -123,7 +118,7 @@ fn to_string(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Resul
     Ok(Value::String(heap.alloc_text(text)))
 }
 
-fn from_string(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
+fn from_string(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
     let (handle, range) = range_of::<StringHandle>(heap, arguments[0], &arguments[1..])?;
     let bytes = heap
         .string(handle)
@@ -136,7 +131,7 @@ fn from_string(heap: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Res
 
 /// The bytevector procedures, each under its report name.
 pub(crate) const PROCEDURES: &[Builtin] = &[
-    Builtin::unary("bytevector?", |_, _, a| {
+    Builtin::unary("bytevector?", |_, a| {
         Ok(Value::Bool(matches!(a, Value::Bytevector(_))))
     }),
     Builtin::variadic(

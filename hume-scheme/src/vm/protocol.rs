@@ -19,7 +19,6 @@ use crate::error::Error;
 use crate::heap::{Heap, StringHandle, VectorHandle};
 use crate::lists::{self, Builder, Step, Walk};
 use crate::sequence::Indexed;
-use crate::symbol::SymbolTable;
 use crate::value::Value;
 
 /// Where the slots of a loop frame lie on the stack.
@@ -177,12 +176,7 @@ impl Vm {
     /// and `vector-for-each` stop "when the shortest vector runs out". §6.4:
     /// `member` and `assoc` return the first sublist or entry for which
     /// `compare` returns true.
-    pub(super) fn round(
-        &mut self,
-        heap: &mut Heap,
-        symbols: &mut SymbolTable,
-        layout: Layout,
-    ) -> Result<(), Error> {
+    pub(super) fn round(&mut self, heap: &mut Heap, layout: Layout) -> Result<(), Error> {
         if self.stacks.height() > layout.end() {
             let value = self.stacks.pop();
             match layout.kind {
@@ -227,7 +221,7 @@ impl Vm {
             return Ok(());
         }
         let argc = self.stacks.height() - callee - 1;
-        self.call(heap, symbols, argc, Place::Above)
+        self.call(heap, argc, Place::Above)
     }
 
     /// Pushes the arguments of a list loop's next call after its procedure:

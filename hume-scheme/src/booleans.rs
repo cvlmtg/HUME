@@ -5,7 +5,6 @@ use crate::code::{Arity, InlineOp, UnaryOp};
 use crate::error::Error;
 use crate::heap::Heap;
 use crate::sequence::pairwise;
-use crate::symbol::SymbolTable;
 use crate::value::Value;
 
 /// `value` as a boolean, for an argument whose template is boolean.
@@ -16,11 +15,11 @@ fn boolean(value: Value) -> Result<bool, Error> {
     }
 }
 
-fn is_boolean(_: &mut Heap, _: &mut SymbolTable, a: Value) -> Result<Value, Error> {
+fn is_boolean(_: &mut Heap, a: Value) -> Result<Value, Error> {
     Ok(Value::Bool(matches!(a, Value::Bool(_))))
 }
 
-fn booleans_equal(_: &mut Heap, _: &mut SymbolTable, arguments: &[Value]) -> Result<Value, Error> {
+fn booleans_equal(_: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
     pairwise(arguments, boolean, |b| b, |a, b| a == b)
 }
 

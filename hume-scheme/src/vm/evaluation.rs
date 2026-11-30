@@ -88,7 +88,7 @@ use crate::heap::{ClosureHandle, EnvironmentHandle, Heap, Rooted};
 use crate::library::{Found, ImportSet, Library, LibraryName, Loading, import_declaration};
 use crate::lists::elements;
 use crate::reader::{Reader, SpanTable, Suspended};
-use crate::symbol::{Symbol, SymbolTable};
+use crate::symbol::Symbol;
 use crate::toplevel::{Reading, TopLevel, filenames, read_data};
 use crate::value::Value;
 
@@ -318,12 +318,11 @@ impl Text {
     fn next_form(
         &mut self,
         heap: &mut Heap,
-        symbols: &mut SymbolTable,
         top: &mut TopLevel,
     ) -> Result<Option<TopLevelForm>, Error> {
         let Some((datum, spans)) = self
             .reader
-            .read_next(heap, symbols)
+            .read_next(heap)
             .map_err(|error| Error::read(error, &self.source))?
         else {
             self.imports.finish(&self.source)?;
@@ -339,7 +338,6 @@ impl Text {
             origin,
             top,
             self.environment,
-            symbols,
             &mut self.imports,
         )
         .map(Some)
@@ -375,14 +373,13 @@ impl Vm {
     pub(crate) fn run_text(
         &mut self,
         heap: &mut Heap,
-        symbols: &mut SymbolTable,
         top: &mut TopLevel,
         text: Text,
     ) -> Result<Value, Halt> {
         let started = self
             .admit(Place::Above)
             .map(|start| self.text_frame(text, start));
-        self.complete(heap, symbols, top, started)
+        self.complete(heap, top, started)
     }
 
     /// Starts the frame of `text`, as `start` admitted it, once its operator
@@ -457,31 +454,23 @@ impl Vm {
     pub(super) fn evaluation_round(
         &mut self,
         heap: &mut Heap,
-        symbols: &mut SymbolTable,
         top: &mut TopLevel,
         base: usize,
     ) -> Result<(), Error> {
-        self.job_round(heap, symbols, top, base)
-            .map_err(|mut error| {
-                let raised = error.take_backtrace();
-                if !raised.is_empty() {
-                    // A round reads and compiles before it starts a frame, so
-                    // the frame that erred is the running one.
-                    running_evaluation(&mut self.stacks).raised = raised;
-                }
-                error
-            })
+        self.job_round(heap, top, base).map_err(|mut error| {
+            let raised = error.take_backtrace();
+            if !raised.is_empty() {
+                // A round reads and compiles before it starts a frame, so
+                // the frame that erred is the running one.
+                running_evaluation(&mut self.stacks).raised = raised;
+            }
+            error
+        })
     }
 
     /// Runs one round of the job of the running frame, an evaluation frame
     /// whose slots start at the stack index `base`.
-    fn job_round(
-        &mut self,
-        heap: &mut Heap,
-        symbols: &mut SymbolTable,
-        top: &mut TopLevel,
-        base: usize,
-    ) -> Result<(), Error> {
+    fn job_round(&mut self, heap: &mut Heap, top: &mut TopLevel, base: usize) -> Result<(), Error> {
         let job = &running_evaluation(&mut self.stacks).job;
         let (slots, text) = (job.slots(), matches!(job, Job::Text(_)));
         if text && self.stacks.height() > base + slots {
@@ -492,8 +481,8 @@ impl Vm {
         let slots = &values[base..];
         match &mut evaluating.job {
             Job::Import { sets, importing } => {
-                match import_sets(heap, symbols, top, &slots[..sets.len()], importing)? {
-                    Some(unloaded) => self.library_frame(heap, symbols, top, unloaded),
+                match import_sets(heap, top, &slots[..sets.len()], importing)? {
+                    Some(unloaded) => self.library_frame(heap, top, unloaded),
                     None => {
                         self.stacks.push(Value::Unspecified);
                         self.finish(heap, 1)
@@ -502,8 +491,8 @@ impl Vm {
             }
             Job::Environment { sets, importing } => {
                 let environment = importing.environment;
-                match import_sets(heap, symbols, top, &slots[..*sets], importing)? {
-                    Some(unloaded) => self.library_frame(heap, symbols, top, unloaded),
+                match import_sets(heap, top, &slots[..*sets], importing)? {
+                    Some(unloaded) => self.library_frame(heap, top, unloaded),
                     None => {
                         heap.environment_mut(environment, |environment, _| environment.seal());
                         self.stacks.push(Value::Environment(environment));
@@ -511,14 +500,14 @@ impl Vm {
                     }
                 }
             }
-            Job::Eval => self.eval_round(heap, symbols, top, base),
+            Job::Eval => self.eval_round(heap, top, base),
             Job::Load { environment_given } => {
                 let environment_given = *environment_given;
-                self.load_round(heap, symbols, top, base, environment_given)
+                self.load_round(heap, top, base, environment_given)
             }
             Job::Text(text) => {
                 let environment = text.environment;
-                match text.next_form(heap, symbols, top)? {
+                match text.next_form(heap, top)? {
                     None => {
                         let value = match text.delivered {
                             Delivered::Last => slots[Text::VALUE],
@@ -534,13 +523,13 @@ impl Vm {
                     }
                     Some(TopLevelForm::Run(form)) => {
                         self.stacks.push(Value::Closure(form));
-                        self.call(heap, symbols, 0, Place::Above)
+                        self.call(heap, 0, Place::Above)
                     }
                 }
             }
             Job::Library(load) => {
                 let environment = load.environment;
-                match load.next_step(heap, symbols, top)? {
+                match load.next_step(heap, top)? {
                     Step::Loaded => {
                         self.stacks.push(Value::Unspecified);
                         self.finish(heap, 1)
@@ -563,7 +552,7 @@ impl Vm {
                     }
                     Step::Run(form) => {
                         self.stacks.push(Value::Closure(form));
-                        self.call(heap, symbols, 0, Place::Above)
+                        self.call(heap, 0, Place::Above)
                     }
                 }
             }
@@ -607,7 +596,6 @@ impl Vm {
     fn eval_round(
         &mut self,
         heap: &mut Heap,
-        symbols: &mut SymbolTable,
         top: &mut TopLevel,
         base: usize,
     ) -> Result<(), Error> {
@@ -615,16 +603,16 @@ impl Vm {
         let environment = environment_argument(self.stacks[base + 1])?;
         let mut imports = Imports::of(heap.environment(environment));
         let origin = Origin::Data;
-        match top_level_form(heap, datum, origin, top, environment, symbols, &mut imports)? {
+        match top_level_form(heap, datum, origin, top, environment, &mut imports)? {
             TopLevelForm::Import(sets) => {
                 self.stacks.cut_values(base);
                 let job = self.push_import_slots(environment, sets);
                 running_evaluation(&mut self.stacks).job = job;
-                self.job_round(heap, symbols, top, base)
+                self.job_round(heap, top, base)
             }
             TopLevelForm::Run(form) => {
                 self.stacks.push(Value::Closure(form));
-                self.call(heap, symbols, 0, Place::InPlace)
+                self.call(heap, 0, Place::InPlace)
             }
         }
     }
@@ -636,7 +624,6 @@ impl Vm {
     fn load_round(
         &mut self,
         heap: &mut Heap,
-        symbols: &mut SymbolTable,
         top: &mut TopLevel,
         base: usize,
         environment_given: bool,
@@ -659,7 +646,7 @@ impl Vm {
         self.stacks.cut_values(base);
         self.push_text_slots(&text);
         running_evaluation(&mut self.stacks).job = Job::Text(text);
-        self.job_round(heap, symbols, top, base)
+        self.job_round(heap, top, base)
     }
 }
 
@@ -671,15 +658,14 @@ impl Vm {
 /// every set is imported.
 fn import_sets(
     heap: &mut Heap,
-    symbols: &mut SymbolTable,
     top: &mut TopLevel,
     sets: &[Value],
     importing: &mut Importing,
 ) -> Result<Option<Unloaded>, Error> {
     for (index, &set) in sets.iter().enumerate().skip(importing.at) {
         importing.at = index;
-        let set = ImportSet::parse(heap, symbols, set)?;
-        let library = match top.find_library(heap, symbols, &set.library)? {
+        let set = ImportSet::parse(heap, set)?;
+        let library = match top.find_library(heap, &set.library)? {
             Found::Library(library) => library,
             Found::Source { source, text } => {
                 return Ok(Some(Unloaded {
@@ -690,7 +676,7 @@ fn import_sets(
             }
         };
         let exporter = library.environment();
-        let imports = set.yielded(library, symbols)?;
+        let imports = set.yielded(library, heap)?;
         heap.environment_mut(importing.environment, |environment, _| {
             environment.import_all(exporter, imports)
         })
@@ -711,7 +697,6 @@ impl Vm {
     fn library_frame(
         &mut self,
         heap: &mut Heap,
-        symbols: &mut SymbolTable,
         top: &TopLevel,
         unloaded: Unloaded,
     ) -> Result<(), Error> {
@@ -721,18 +706,18 @@ impl Vm {
         let not_it = || Error::library_source_does_not_define(name.datum());
         let mut reader = Reader::new(&text);
         let (form, spans) = reader
-            .read(heap, symbols)
+            .read(heap)
             .map_err(|error| Error::read(error, &source))?
             .ok_or_else(not_it)?;
         let spans = Rc::new(spans);
         if reader
-            .read(heap, symbols)
+            .read(heap)
             .map_err(|error| Error::read(error, &source))?
             .is_some()
         {
             return Err(not_it());
         }
-        let (declared, declarations) = library_form(heap, symbols, form, &name)?;
+        let (declared, declarations) = library_form(heap, form, &name)?;
         let environment = heap.alloc_environment(Environment::open());
         let mut load = LibraryLoad {
             name: declared,
@@ -767,12 +752,7 @@ impl LibraryLoad {
     /// §5.6.1: "The begin, include, and include-ci declarations are used to
     /// specify the body of the library", and the library's own forms are
     /// evaluated in order.
-    fn next_step(
-        &mut self,
-        heap: &mut Heap,
-        symbols: &mut SymbolTable,
-        top: &mut TopLevel,
-    ) -> Result<Step, Error> {
+    fn next_step(&mut self, heap: &mut Heap, top: &mut TopLevel) -> Result<Step, Error> {
         loop {
             let Some(cursor) = self.cursors.last_mut() else {
                 self.complete(heap, top)?;
@@ -811,12 +791,12 @@ impl LibraryLoad {
                             });
                         }
                         Included::Declarations => {
-                            self.push_declarations(heap, symbols, &reading, resolved, &text)?;
+                            self.push_declarations(heap, &reading, resolved, &text)?;
                         }
                     }
                 }
                 Items::Body => {
-                    let form = compile(heap, item, origin, top, self.environment, symbols)?;
+                    let form = compile(heap, item, origin, top, self.environment)?;
                     return Ok(Step::Run(form));
                 }
                 Items::Declarations => {
@@ -854,14 +834,11 @@ impl LibraryLoad {
                                 unreachable!("a declaration with a head is a pair");
                             };
                             let clauses = heap.cdr(pair);
-                            let selected =
-                                select_declarations(heap, symbols, &mut top.libraries, clauses)
-                                    .map_err(|refusal| match refusal {
-                                        CondExpandRefusal::Malformed => malformed(),
-                                        CondExpandRefusal::NoClause => {
-                                            Error::no_cond_expand_clause(item)
-                                        }
-                                    })?;
+                            let selected = select_declarations(heap, &mut top.libraries, clauses)
+                                .map_err(|refusal| match refusal {
+                                CondExpandRefusal::Malformed => malformed(),
+                                CondExpandRefusal::NoClause => Error::no_cond_expand_clause(item),
+                            })?;
                             let declarations = elements(heap, selected).map_err(|_| malformed())?;
                             self.cursors
                                 .push(cursor(Items::Declarations, declarations.into_iter()));
@@ -892,13 +869,12 @@ impl LibraryLoad {
     fn push_declarations(
         &mut self,
         heap: &mut Heap,
-        symbols: &mut SymbolTable,
         reading: &Reading,
         source: String,
         text: &str,
     ) -> Result<(), Error> {
         let source: Rc<str> = Rc::from(source);
-        let data = read_data(heap, symbols, &source, text, false)?;
+        let data = read_data(heap, &source, text, false)?;
         let inside = reading.enter(source);
         for (datum, spans) in data.into_iter().rev() {
             self.cursors.push(Cursor {
@@ -982,7 +958,6 @@ fn environment_argument(value: Value) -> Result<EnvironmentHandle, Error> {
 /// define-library`.
 fn library_form(
     heap: &Heap,
-    symbols: &SymbolTable,
     form: Value,
     name: &LibraryName,
 ) -> Result<(Value, vec::IntoIter<Value>), Error> {
@@ -997,7 +972,7 @@ fn library_form(
     let mut parts = elements(heap, form).map_err(|_| malformed())?.into_iter();
     parts.next();
     let declared = parts.next().ok_or_else(malformed)?;
-    let parsed = LibraryName::parse(heap, symbols, declared).ok_or_else(malformed)?;
+    let parsed = LibraryName::parse(heap, declared).ok_or_else(malformed)?;
     if parsed != *name {
         return Err(not_it());
     }

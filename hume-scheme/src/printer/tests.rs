@@ -5,7 +5,7 @@ use crate::compiler::Environment;
 use crate::heap::{Heap, HeapRef};
 use crate::interpreter::Interpreter;
 use crate::lists;
-use crate::symbol::{Symbol, SymbolTable};
+use crate::symbol::Symbol;
 use crate::testing::{
     MILLION, as_pair, car_chain, caught, eval, printed, read_sole, singleton, vector_chain,
 };
@@ -173,19 +173,14 @@ fn assert_one_to_one(correspondence: &Correspondence) {
 }
 
 /// Prints `value` in `mode`, reads the text back and compares the two.
-fn round_trip(
-    heap: &mut Heap,
-    symbols: &mut SymbolTable,
-    value: Value,
-    mode: PrintMode,
-) -> Correspondence {
-    let text = printed(heap, symbols, value, mode);
-    let (read, _) = read_sole(&text, heap, symbols);
+fn round_trip(heap: &mut Heap, value: Value, mode: PrintMode) -> Correspondence {
+    let text = printed(heap, value, mode);
+    let (read, _) = read_sole(&text, heap);
     same_datum(heap, value, read)
 }
 
-fn symbol(symbols: &mut SymbolTable, name: &str) -> Value {
-    Value::Symbol(symbols.intern(name))
+fn symbol(heap: &mut Heap, name: &str) -> Value {
+    Value::Symbol(heap.intern(name))
 }
 
 fn string(heap: &mut Heap, text: &str) -> Value {
@@ -222,14 +217,14 @@ fn shared_list(heap: &mut Heap) -> Value {
 
 #[test]
 fn write_labels_cycles() {
-    let (mut heap, mut symbols) = Heap::with_symbols();
+    let mut heap = Heap::default();
 
     let pair_cycle = one_pair_cycle(&mut heap);
 
     let vector = heap.alloc_vector(vec![Value::EmptyList]);
     heap.init_vector_set(vector, 0, Value::Vector(vector));
 
-    let names = ["a", "b", "c"].map(|name| symbol(&mut symbols, name));
+    let names = ["a", "b", "c"].map(|name| symbol(&mut heap, name));
     let three = lists::from_slice(&mut heap, &names);
     let last = as_pair(heap.cdr(as_pair(heap.cdr(as_pair(three)))));
     heap.init_cdr(last, three);
@@ -237,10 +232,10 @@ fn write_labels_cycles() {
     let car_cycle = heap.alloc_pair(Value::EmptyList, Value::Fixnum(1));
     heap.init_car(car_cycle, Value::Pair(car_cycle));
 
-    let b = symbol(&mut symbols, "b");
+    let b = symbol(&mut heap, "b");
     let tail_cycle = singleton(&mut heap, b);
     heap.init_cdr(tail_cycle, Value::Pair(tail_cycle));
-    let a = symbol(&mut symbols, "a");
+    let a = symbol(&mut heap, "a");
     let labelled_tail = Value::Pair(heap.alloc_pair(a, Value::Pair(tail_cycle)));
 
     let inner = singleton(&mut heap, Value::EmptyList);
@@ -261,7 +256,7 @@ fn write_labels_cycles() {
     ];
     let lines: Vec<String> = values
         .iter()
-        .map(|&value| printed(&heap, &symbols, value, PrintMode::Write))
+        .map(|&value| printed(&heap, value, PrintMode::Write))
         .collect();
     insta::assert_snapshot!(lines.join("\n"), @r"
     #0=(1 . #0#)
@@ -273,21 +268,21 @@ fn write_labels_cycles() {
     (#0=((#0#)) (#0#))
     ");
     for value in values {
-        round_trip(&mut heap, &mut symbols, value, PrintMode::Write);
+        round_trip(&mut heap, value, PrintMode::Write);
     }
 }
 
 #[test]
 fn write_repeats_shared_acyclic_structure() {
-    let (mut heap, symbols) = Heap::with_symbols();
+    let mut heap = Heap::default();
     let value = shared_list(&mut heap);
     let two = lists::from_slice(&mut heap, &[Value::Fixnum(1), Value::Fixnum(2)]);
     let shared_two = lists::from_slice(&mut heap, &[two, two]);
     let with_tail = Value::Pair(heap.alloc_pair(Value::Fixnum(0), two));
     let shared_tail = lists::from_slice(&mut heap, &[with_tail, two]);
 
-    let lines = [value, shared_two, shared_tail]
-        .map(|value| printed(&heap, &symbols, value, PrintMode::Write));
+    let lines =
+        [value, shared_two, shared_tail].map(|value| printed(&heap, value, PrintMode::Write));
     insta::assert_snapshot!(lines.join("\n"), @r"
     ((1) (1))
     ((1 2) (1 2))
@@ -297,14 +292,14 @@ fn write_repeats_shared_acyclic_structure() {
 
 #[test]
 fn write_references_a_cycle_after_its_label() {
-    let (mut heap, mut symbols) = Heap::with_symbols();
+    let mut heap = Heap::default();
     let cycle = one_pair_cycle(&mut heap);
     let value = lists::from_slice(&mut heap, &[cycle, cycle]);
 
-    let text = printed(&heap, &symbols, value, PrintMode::Write);
+    let text = printed(&heap, value, PrintMode::Write);
     insta::assert_snapshot!(text, @"(#0=(1 . #0#) #0#)");
 
-    let read = as_pair(read_sole(&text, &mut heap, &mut symbols).0);
+    let read = as_pair(read_sole(&text, &mut heap).0);
     let first = as_pair(heap.car(read));
     let second = as_pair(heap.car(as_pair(heap.cdr(read))));
     assert_eq!(first, second);
@@ -313,10 +308,10 @@ fn write_references_a_cycle_after_its_label() {
 
 #[test]
 fn display_prints_text_raw() {
-    let (mut heap, mut symbols) = Heap::with_symbols();
+    let mut heap = Heap::default();
     let text = string(&mut heap, "a b");
-    let names = ["abc", "odd sym", "λ"].map(|name| symbol(&mut symbols, name));
-    let x = symbol(&mut symbols, "x");
+    let names = ["abc", "odd sym", "λ"].map(|name| symbol(&mut heap, name));
+    let x = symbol(&mut heap, "x");
     let quoted = lists::from_slice(&mut heap, &[Value::Symbol(Symbol::QUOTE), x]);
     let value = lists::from_slice(
         &mut heap,
@@ -333,7 +328,7 @@ fn display_prints_text_raw() {
     );
     let cycle = one_pair_cycle(&mut heap);
 
-    let lines = [value, cycle].map(|value| printed(&heap, &symbols, value, PrintMode::Display));
+    let lines = [value, cycle].map(|value| printed(&heap, value, PrintMode::Display));
     insta::assert_snapshot!(lines.join("\n"), @r"
     (a b c abc odd sym λ 1.5 #t (quote x))
     #0=(1 . #0#)
@@ -342,7 +337,7 @@ fn display_prints_text_raw() {
 
 #[test]
 fn write_shared_labels_repeated_pairs_and_vectors() {
-    let (mut heap, mut symbols) = Heap::with_symbols();
+    let mut heap = Heap::default();
 
     let list_and_string = shared_list_and_string(&mut heap);
 
@@ -358,7 +353,7 @@ fn write_shared_labels_repeated_pairs_and_vectors() {
     let values = [list_and_string, shared_vector, abba, crossed];
     let lines: Vec<String> = values
         .iter()
-        .map(|&value| printed(&heap, &symbols, value, PrintMode::WriteShared))
+        .map(|&value| printed(&heap, value, PrintMode::WriteShared))
         .collect();
     insta::assert_snapshot!(lines.join("\n"), @r#"
     (#0=(1) #0# "s" "s")
@@ -367,17 +362,17 @@ fn write_shared_labels_repeated_pairs_and_vectors() {
     (#0=(#1=(#0#)) #1#)
     "#);
     for value in values {
-        let correspondence = round_trip(&mut heap, &mut symbols, value, PrintMode::WriteShared);
+        let correspondence = round_trip(&mut heap, value, PrintMode::WriteShared);
         assert_one_to_one(&correspondence);
     }
 }
 
 #[test]
 fn write_simple_never_labels() {
-    let (mut heap, symbols) = Heap::with_symbols();
+    let mut heap = Heap::default();
     let values = [shared_list(&mut heap), shared_list_and_string(&mut heap)];
 
-    let lines = values.map(|value| printed(&heap, &symbols, value, PrintMode::WriteSimple));
+    let lines = values.map(|value| printed(&heap, value, PrintMode::WriteSimple));
     insta::assert_snapshot!(lines.join("\n"), @r#"
     ((1) (1))
     ((1) (1) "s" "s")
@@ -416,11 +411,11 @@ fn named_flonums() -> [(&'static str, f64); 24] {
 
 #[test]
 fn flonum_layout() {
-    let (heap, symbols) = Heap::with_symbols();
+    let heap = Heap::default();
     let lines: Vec<String> = named_flonums()
         .iter()
         .map(|&(name, x)| {
-            let text = printed(&heap, &symbols, Value::Flonum(x), PrintMode::Write);
+            let text = printed(&heap, Value::Flonum(x), PrintMode::Write);
             format!("{name} => {text}")
         })
         .collect();
@@ -490,8 +485,8 @@ fn increment(digits: &str) -> String {
 /// back to the same bits, and has no digit to spare: neither decimal with
 /// one fewer significant digit that is nearest `x` from below or above
 /// parses to `x`.
-fn assert_shortest(heap: &mut Heap, symbols: &mut SymbolTable, x: f64) {
-    let (text, read) = written_flonum(heap, symbols, x);
+fn assert_shortest(heap: &mut Heap, x: f64) {
+    let (text, read) = written_flonum(heap, x);
     assert!(text.contains('.'), "{text} has no point");
     let positional = x == 0.0 || (1e-4..1e16).contains(&x.abs());
     assert_eq!(text.contains('e'), !positional, "{text} for {x:e}");
@@ -515,9 +510,9 @@ fn assert_shortest(heap: &mut Heap, symbols: &mut SymbolTable, x: f64) {
 }
 
 /// The text `x` writes as, and the flonum that text reads back as.
-fn written_flonum(heap: &mut Heap, symbols: &mut SymbolTable, x: f64) -> (String, f64) {
-    let text = printed(heap, symbols, Value::Flonum(x), PrintMode::Write);
-    let Value::Flonum(read) = read_sole(&text, heap, symbols).0 else {
+fn written_flonum(heap: &mut Heap, x: f64) -> (String, f64) {
+    let text = printed(heap, Value::Flonum(x), PrintMode::Write);
+    let Value::Flonum(read) = read_sole(&text, heap).0 else {
         panic!("{text} reads back as another kind")
     };
     (text, read)
@@ -526,12 +521,12 @@ fn written_flonum(heap: &mut Heap, symbols: &mut SymbolTable, x: f64) -> (String
 /// Asserts that `x` reads back from its written form: a finite `x` as
 /// [`assert_shortest`] checks, an infinity to the same bits, a NaN as a NaN
 /// with the same sign.
-fn assert_reads_back(heap: &mut Heap, symbols: &mut SymbolTable, x: f64) {
+fn assert_reads_back(heap: &mut Heap, x: f64) {
     if x.is_finite() {
-        assert_shortest(heap, symbols, x);
+        assert_shortest(heap, x);
         return;
     }
-    let (text, read) = written_flonum(heap, symbols, x);
+    let (text, read) = written_flonum(heap, x);
     if x.is_nan() {
         assert!(read.is_nan(), "{text}");
     } else {
@@ -541,9 +536,9 @@ fn assert_reads_back(heap: &mut Heap, symbols: &mut SymbolTable, x: f64) {
 
 #[test]
 fn flonums_are_shortest_and_read_back() {
-    let (mut heap, mut symbols) = Heap::with_symbols();
+    let mut heap = Heap::default();
     for (_, x) in named_flonums() {
-        assert_reads_back(&mut heap, &mut symbols, x);
+        assert_reads_back(&mut heap, x);
     }
 
     // xorshift64 from a fixed seed.
@@ -555,7 +550,7 @@ fn flonums_are_shortest_and_read_back() {
         state ^= state << 17;
         let x = f64::from_bits(state);
         if !x.is_nan() {
-            assert_reads_back(&mut heap, &mut symbols, x);
+            assert_reads_back(&mut heap, x);
             checked += 1;
         }
     }
@@ -563,7 +558,7 @@ fn flonums_are_shortest_and_read_back() {
 
 #[test]
 fn fixnums() {
-    let (mut heap, mut symbols) = Heap::with_symbols();
+    let mut heap = Heap::default();
     let cases = [
         ("i64::MIN", i64::MIN),
         ("i64::MAX", i64::MAX),
@@ -571,7 +566,7 @@ fn fixnums() {
         ("-1", -1),
     ];
     let lines = cases.map(|(name, n)| {
-        let text = printed(&heap, &symbols, Value::Fixnum(n), PrintMode::Write);
+        let text = printed(&heap, Value::Fixnum(n), PrintMode::Write);
         format!("{name} => {text}")
     });
     insta::assert_snapshot!(lines.join("\n"), @r"
@@ -581,13 +576,13 @@ fn fixnums() {
     -1 => -1
     ");
     for (_, n) in cases {
-        round_trip(&mut heap, &mut symbols, Value::Fixnum(n), PrintMode::Write);
+        round_trip(&mut heap, Value::Fixnum(n), PrintMode::Write);
     }
 }
 
 #[test]
 fn symbols() {
-    let (mut heap, mut symbols) = Heap::with_symbols();
+    let mut heap = Heap::default();
     let names = [
         "abc",
         "+",
@@ -611,8 +606,8 @@ fn symbols() {
         "a\u{200B}b",
         "a\u{3000}b",
     ];
-    let values = names.map(|name| symbol(&mut symbols, name));
-    let lines = values.map(|value| printed(&heap, &symbols, value, PrintMode::Write));
+    let values = names.map(|name| symbol(&mut heap, name));
+    let lines = values.map(|value| printed(&heap, value, PrintMode::Write));
     insta::assert_snapshot!(lines.join("\n"), @r#"
     abc
     +
@@ -637,13 +632,13 @@ fn symbols() {
     |a\x3000;b|
     "#);
     for value in values {
-        round_trip(&mut heap, &mut symbols, value, PrintMode::Write);
+        round_trip(&mut heap, value, PrintMode::Write);
     }
 }
 
 #[test]
 fn strings() {
-    let (mut heap, mut symbols) = Heap::with_symbols();
+    let mut heap = Heap::default();
     let cases = [
         ("quote", "\""),
         ("backslash", "\\"),
@@ -671,7 +666,7 @@ fn strings() {
         .iter()
         .zip(values)
         .map(|(&(name, _), value)| {
-            let text = printed(&heap, &symbols, value, PrintMode::Write);
+            let text = printed(&heap, value, PrintMode::Write);
             format!("{name} => {text}")
         })
         .collect();
@@ -698,13 +693,13 @@ fn strings() {
     guillemet => "«a»"
     "#);
     for value in values {
-        round_trip(&mut heap, &mut symbols, value, PrintMode::Write);
+        round_trip(&mut heap, value, PrintMode::Write);
     }
 }
 
 #[test]
 fn characters() {
-    let (mut heap, mut symbols) = Heap::with_symbols();
+    let mut heap = Heap::default();
     let cases = [
         ("U+0007", '\u{7}'),
         ("U+0008", '\u{8}'),
@@ -731,7 +726,7 @@ fn characters() {
         ("«", '\u{AB}'),
     ];
     let lines = cases.map(|(name, c)| {
-        let text = printed(&heap, &symbols, Value::Char(c), PrintMode::Write);
+        let text = printed(&heap, Value::Char(c), PrintMode::Write);
         format!("{name} => {text}")
     });
     insta::assert_snapshot!(lines.join("\n"), @r"
@@ -760,13 +755,13 @@ fn characters() {
     « => #\«
     ");
     for (_, c) in cases {
-        round_trip(&mut heap, &mut symbols, Value::Char(c), PrintMode::Write);
+        round_trip(&mut heap, Value::Char(c), PrintMode::Write);
     }
 }
 
 #[test]
 fn layout() {
-    let (mut heap, mut symbols) = Heap::with_symbols();
+    let mut heap = Heap::default();
     let dotted = Value::Pair(heap.alloc_pair(Value::Fixnum(1), Value::Fixnum(2)));
     let two = Value::Pair(heap.alloc_pair(Value::Fixnum(2), Value::Fixnum(3)));
     let improper = Value::Pair(heap.alloc_pair(Value::Fixnum(1), two));
@@ -775,7 +770,7 @@ fn layout() {
     let nested_vector = Value::Vector(heap.alloc_vector(vec![Value::Fixnum(1), inner_vector]));
     let empty_bytes = Value::Bytevector(heap.alloc_bytevector(Vec::new()));
     let bytes = Value::Bytevector(heap.alloc_bytevector(vec![0, 255]));
-    let x = symbol(&mut symbols, "x");
+    let x = symbol(&mut heap, "x");
     let quote_forms = [
         Symbol::QUOTE,
         Symbol::QUASIQUOTE,
@@ -800,7 +795,7 @@ fn layout() {
 
     let lines: Vec<String> = values
         .iter()
-        .map(|&value| printed(&heap, &symbols, value, PrintMode::Write))
+        .map(|&value| printed(&heap, value, PrintMode::Write))
         .collect();
     insta::assert_snapshot!(lines.join("\n"), @r"
     ()
@@ -823,12 +818,12 @@ fn layout() {
 
 #[test]
 fn write_and_write_shared_read_back() {
-    let (mut heap, mut symbols) = Heap::with_symbols();
+    let mut heap = Heap::default();
     let shared = lists::from_slice(&mut heap, &[Value::Fixnum(7), Value::Fixnum(8)]);
     let vector = heap.alloc_vector(vec![Value::EmptyList]);
     let through_vector = heap.alloc_pair(Value::Fixnum(1), Value::Vector(vector));
     heap.init_vector_set(vector, 0, Value::Pair(through_vector));
-    let name = symbol(&mut symbols, "odd sym");
+    let name = symbol(&mut heap, "odd sym");
     let text = string(&mut heap, "a \"b\"\n");
     let bytes = Value::Bytevector(heap.alloc_bytevector(vec![1, 2, 3]));
     let value = lists::from_slice(
@@ -849,24 +844,24 @@ fn write_and_write_shared_read_back() {
         ],
     );
 
-    round_trip(&mut heap, &mut symbols, value, PrintMode::Write);
-    let correspondence = round_trip(&mut heap, &mut symbols, value, PrintMode::WriteShared);
+    round_trip(&mut heap, value, PrintMode::Write);
+    let correspondence = round_trip(&mut heap, value, PrintMode::WriteShared);
     assert_one_to_one(&correspondence);
 }
 
 #[test]
 fn deep_values_print_in_constant_stack() {
-    let (mut heap, mut symbols) = Heap::with_symbols();
+    let mut heap = Heap::default();
     let in_car = car_chain(&mut heap, MILLION);
     let long = lists::from_slice(&mut heap, &vec![Value::Fixnum(0); MILLION]);
     let in_vector = vector_chain(&mut heap, MILLION);
 
     for value in [in_car, long, in_vector] {
-        let written = printed(&heap, &symbols, value, PrintMode::Write);
+        let written = printed(&heap, value, PrintMode::Write);
         for mode in MODES {
-            assert!(printed(&heap, &symbols, value, mode) == written, "{mode:?}");
+            assert!(printed(&heap, value, mode) == written, "{mode:?}");
         }
-        round_trip(&mut heap, &mut symbols, value, PrintMode::Write);
+        round_trip(&mut heap, value, PrintMode::Write);
     }
 }
 
@@ -880,9 +875,7 @@ fn records_print_with_their_type_name() {
     let values = ["(kons 1 2)", "<pare>", "kar"].map(|source| eval(&mut interpreter, source));
     let lines: Vec<String> = [PrintMode::Write, PrintMode::Display]
         .into_iter()
-        .flat_map(|mode| {
-            values.map(|value| printed(interpreter.heap(), interpreter.symbols(), value, mode))
-        })
+        .flat_map(|mode| values.map(|value| printed(interpreter.heap(), value, mode)))
         .collect();
     insta::assert_snapshot!(lines.join("\n"), @r"
     #<record <pare>>
@@ -905,8 +898,7 @@ fn error_objects_print_their_message() {
     let lines: Vec<String> = [PrintMode::Write, PrintMode::Display]
         .into_iter()
         .flat_map(|mode| {
-            [boom, quoted, symbol]
-                .map(|value| printed(interpreter.heap(), interpreter.symbols(), value, mode))
+            [boom, quoted, symbol].map(|value| printed(interpreter.heap(), value, mode))
         })
         .collect();
     insta::assert_snapshot!(lines.join("\n"), @r#"
@@ -924,7 +916,7 @@ fn a_promise_prints_as_a_promise() {
     let mut interpreter = Interpreter::new();
     let promises = eval(&mut interpreter, "(list (delay 1) (make-promise 1))");
     let lines: Vec<String> = [PrintMode::Write, PrintMode::Display]
-        .map(|mode| printed(interpreter.heap(), interpreter.symbols(), promises, mode))
+        .map(|mode| printed(interpreter.heap(), promises, mode))
         .into();
     insta::assert_snapshot!(lines.join("\n"), @r"
     (#<promise> #<promise>)
@@ -934,10 +926,10 @@ fn a_promise_prints_as_a_promise() {
 
 #[test]
 fn an_environment_prints_as_an_opaque_object() {
-    let (mut heap, symbols) = Heap::with_symbols();
+    let mut heap = Heap::default();
     let environment = Value::Environment(heap.alloc_environment(Environment::standard([])));
     let lines: Vec<String> = [PrintMode::Write, PrintMode::Display]
-        .map(|mode| printed(&heap, &symbols, environment, mode))
+        .map(|mode| printed(&heap, environment, mode))
         .into();
     insta::assert_snapshot!(lines.join("\n"), @r"
     #<environment>
@@ -949,12 +941,7 @@ fn an_environment_prints_as_an_opaque_object() {
 fn a_parameter_prints_without_a_name() {
     let mut interpreter = Interpreter::new();
     let parameter = eval(&mut interpreter, "(make-parameter 1)");
-    let text = printed(
-        interpreter.heap(),
-        interpreter.symbols(),
-        parameter,
-        PrintMode::Write,
-    );
+    let text = printed(interpreter.heap(), parameter, PrintMode::Write);
     insta::assert_snapshot!(text, @"#<procedure>");
 }
 
@@ -962,11 +949,6 @@ fn a_parameter_prints_without_a_name() {
 fn an_escape_procedure_prints_without_a_name() {
     let mut interpreter = Interpreter::new();
     let escape = eval(&mut interpreter, "(call/cc (lambda (k) k))");
-    let text = printed(
-        interpreter.heap(),
-        interpreter.symbols(),
-        escape,
-        PrintMode::Write,
-    );
+    let text = printed(interpreter.heap(), escape, PrintMode::Write);
     insta::assert_snapshot!(text, @"#<procedure>");
 }

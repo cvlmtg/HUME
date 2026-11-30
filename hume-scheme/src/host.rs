@@ -16,7 +16,7 @@ use crate::error::Error;
 use crate::heap::{Heap, NativeHandle, StringHandle};
 use crate::lists;
 use crate::sequence::Indexed;
-use crate::symbol::{Symbol, SymbolTable};
+use crate::symbol::Symbol;
 use crate::value::Value;
 
 /// What an embedder supplies to an interpreter built with
@@ -86,7 +86,7 @@ impl fmt::Display for Capability {
 /// The jiffy clock counts nanoseconds.
 const JIFFIES_PER_SECOND: i64 = 1_000_000_000;
 
-fn jiffies_per_second(_: &mut Heap, _: &mut SymbolTable, _: &[Value]) -> Result<Value, Error> {
+fn jiffies_per_second(_: &mut Heap, _: &[Value]) -> Result<Value, Error> {
     Ok(Value::Fixnum(JIFFIES_PER_SECOND))
 }
 
@@ -201,17 +201,13 @@ const NATIVES: &[HostNative] = &[
 
 /// Allocates a native for each of [`NATIVES`] over `host`, and returns each
 /// with its name.
-pub(crate) fn natives(
-    heap: &mut Heap,
-    symbols: &mut SymbolTable,
-    host: Option<Rc<dyn Host>>,
-) -> Vec<(Symbol, NativeHandle)> {
+pub(crate) fn natives(heap: &mut Heap, host: Option<Rc<dyn Host>>) -> Vec<(Symbol, NativeHandle)> {
     NATIVES
         .iter()
         .map(|row| {
-            let name = symbols.intern(row.name);
+            let name = heap.intern(row.name);
             let host = host.clone();
-            let native = heap.alloc_native(name, row.arity, move |heap, _, arguments| {
+            let native = heap.alloc_native(name, row.arity, move |heap, arguments| {
                 let host = host
                     .as_deref()
                     .ok_or_else(|| Error::no_host(row.capability))?;

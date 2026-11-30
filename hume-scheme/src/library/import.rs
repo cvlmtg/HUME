@@ -26,7 +26,7 @@ use crate::compiler::{Export, Origin};
 use crate::error::{Error, Location};
 use crate::heap::{Heap, HeapRef};
 use crate::lists::elements;
-use crate::symbol::{Symbol, SymbolTable};
+use crate::symbol::Symbol;
 use crate::toplevel::TopLevel;
 use crate::value::Value;
 
@@ -107,7 +107,7 @@ impl ImportSet {
     /// or `rename` is that modifier. A set that is not well formed, or
     /// that holds itself, is `malformed import`. The walk inward keeps no
     /// Rust stack per level.
-    pub(crate) fn parse(heap: &Heap, symbols: &SymbolTable, datum: Value) -> Result<Self, Error> {
+    pub(crate) fn parse(heap: &Heap, datum: Value) -> Result<Self, Error> {
         let malformed = || Error::malformed_import(datum);
         let mut modifiers = Vec::new();
         let mut entered = FxHashSet::default();
@@ -130,7 +130,7 @@ impl ImportSet {
                 Symbol::ONLY => Modifier::Only(identifiers(listed).ok_or_else(malformed)?),
                 Symbol::EXCEPT => Modifier::Except(identifiers(listed).ok_or_else(malformed)?),
                 Symbol::PREFIX => match *listed {
-                    [Value::Symbol(prefix)] => Modifier::Prefix(symbols.name(prefix).into()),
+                    [Value::Symbol(prefix)] => Modifier::Prefix(heap.symbol_name(prefix).into()),
                     _ => return Err(malformed()),
                 },
                 _ => renames(heap, listed).ok_or_else(malformed)?,
@@ -138,7 +138,7 @@ impl ImportSet {
             modifiers.push(Modified { modifier, inner });
             set = inner;
         }
-        let library = LibraryName::parse(heap, symbols, set).ok_or_else(malformed)?;
+        let library = LibraryName::parse(heap, set).ok_or_else(malformed)?;
         modifiers.reverse();
         Ok(Self { library, modifiers })
     }
@@ -158,11 +158,11 @@ impl ImportSet {
     pub(crate) fn yielded(
         &self,
         library: &Library,
-        symbols: &mut SymbolTable,
+        heap: &mut Heap,
     ) -> Result<Vec<(Symbol, Export)>, Error> {
         let reads = Reads { set: self, library };
         for (depth, modified) in self.modifiers.iter().enumerate() {
-            let found = |&name: &Symbol| match reads.lookup(symbols, name, depth) {
+            let found = |&name: &Symbol| match reads.lookup(heap, name, depth) {
                 Some(_) => Ok(()),
                 None => Err(Error::identifier_not_in_import_set(name, modified.inner)),
             };
@@ -180,11 +180,11 @@ impl ImportSet {
                 continue;
             };
             for &name in inward.keys().filter(|name| !outward.contains_key(name)) {
-                let Some(export) = reads.lookup(symbols, name, depth) else {
+                let Some(export) = reads.lookup(heap, name, depth) else {
                     continue;
                 };
                 let export = export.clone();
-                if let Some(name) = reads.outward(symbols, name, depth + 1, Pair::Displaced) {
+                if let Some(name) = reads.outward(heap, name, depth + 1, Pair::Displaced) {
                     yielded.push((name, export));
                 }
             }
@@ -202,17 +202,17 @@ impl ImportSet {
             Some((depth, names)) => {
                 for &name in names {
                     let export = reads
-                        .lookup(symbols, name, depth)
+                        .lookup(heap, name, depth)
                         .expect("an only's identifiers are names of its set")
                         .clone();
-                    if let Some(name) = reads.outward(symbols, name, depth + 1, Pair::Enumerated) {
+                    if let Some(name) = reads.outward(heap, name, depth + 1, Pair::Enumerated) {
                         yielded.push((name, export));
                     }
                 }
             }
             None => {
                 for (name, export) in library.exports() {
-                    if let Some(name) = reads.outward(symbols, name, 0, Pair::Enumerated) {
+                    if let Some(name) = reads.outward(heap, name, 0, Pair::Enumerated) {
                         yielded.push((name, export.clone()));
                     }
                 }
@@ -244,13 +244,13 @@ impl<'a> Reads<'a> {
 
     /// What the library exports under the name that is `name` in the set
     /// the modifier at `depth` modifies, if any.
-    fn lookup(self, symbols: &SymbolTable, mut name: Symbol, depth: usize) -> Option<&'a Export> {
+    fn lookup(self, heap: &Heap, mut name: Symbol, depth: usize) -> Option<&'a Export> {
         for modifier in self.passes(&self.set.modifiers[..depth]).rev() {
             name = match modifier {
                 Modifier::Only(names) => names.contains(&name).then_some(name)?,
                 Modifier::Except(names) => (!names.contains(&name)).then_some(name)?,
                 Modifier::Prefix(prefix) => {
-                    symbols.find(symbols.name(name).strip_prefix(&**prefix)?)?
+                    heap.find_symbol(heap.symbol_name(name).strip_prefix(&**prefix)?)?
                 }
                 Modifier::Rename { outward, inward } => match inward.get(&name) {
                     Some(&original) => original,
@@ -267,7 +267,7 @@ impl<'a> Reads<'a> {
     /// it or, for `pair` [`Pair::Enumerated`], displaces it.
     fn outward(
         self,
-        symbols: &mut SymbolTable,
+        heap: &mut Heap,
         mut name: Symbol,
         depth: usize,
         pair: Pair,
@@ -277,8 +277,8 @@ impl<'a> Reads<'a> {
                 Modifier::Only(names) => names.contains(&name).then_some(name)?,
                 Modifier::Except(names) => (!names.contains(&name)).then_some(name)?,
                 Modifier::Prefix(prefix) => {
-                    let prefixed = format!("{prefix}{}", symbols.name(name));
-                    symbols.intern(&prefixed)
+                    let prefixed = format!("{prefix}{}", heap.symbol_name(name));
+                    heap.intern(&prefixed)
                 }
                 Modifier::Rename { outward, inward } => match outward.get(&name) {
                     Some(&renamed) => renamed,

@@ -1,5 +1,5 @@
-//! The embedding API: an [`Interpreter`] owns a heap, a symbol table, its
-//! environments and a VM, and evaluates source text in its interaction
+//! The embedding API: an [`Interpreter`] owns a heap, which holds its
+//! objects and symbols, its environments and a VM, and evaluates source text in its interaction
 //! environment or as a program. What an evaluation ends with comes back as a
 //! [`Fresh`].
 
@@ -11,7 +11,6 @@ use crate::error::Halt;
 use crate::heap::{Heap, NativeFn, Rooted};
 use crate::host::Host;
 use crate::library::LibraryNamePart;
-use crate::symbol::SymbolTable;
 use crate::toplevel::TopLevel;
 use crate::value::Value;
 use crate::vm::{DEFAULT_LIMIT, OVERFLOW_HEADROOM, Text, Vm};
@@ -25,7 +24,6 @@ use crate::vm::{DEFAULT_LIMIT, OVERFLOW_HEADROOM, Text, Vm};
 /// is rooted with [`Fresh::root`] first.
 pub struct Interpreter {
     heap: Heap,
-    symbols: SymbolTable,
     top: TopLevel,
     vm: Vm,
 }
@@ -58,11 +56,10 @@ impl Interpreter {
     }
 
     fn build(host: Option<Box<dyn Host>>) -> Self {
-        let (mut heap, mut symbols) = Heap::with_symbols();
-        let top = TopLevel::new(&mut heap, &mut symbols, host);
+        let mut heap = Heap::default();
+        let top = TopLevel::new(&mut heap, host);
         Self {
             heap,
-            symbols,
             top,
             vm: Vm::default(),
         }
@@ -94,9 +91,7 @@ impl Interpreter {
     ) -> Result<Fresh<'_, Value>, Fresh<'_, Halt>> {
         let environment = self.top.interaction();
         let text = Text::forms(environment, source_name, source, Imports::Anywhere);
-        let outcome = self
-            .vm
-            .run_text(&mut self.heap, &mut self.symbols, &mut self.top, text);
+        let outcome = self.vm.run_text(&mut self.heap, &mut self.top, text);
         self.fresh(outcome)
     }
 
@@ -122,9 +117,7 @@ impl Interpreter {
         let environment = self.heap.alloc_environment(Environment::open());
         let imports = Imports::Leading(Stage::Expecting);
         let text = Text::forms(environment, source_name, source, imports);
-        let outcome = self
-            .vm
-            .run_text(&mut self.heap, &mut self.symbols, &mut self.top, text);
+        let outcome = self.vm.run_text(&mut self.heap, &mut self.top, text);
         self.fresh(outcome)
     }
 
@@ -141,13 +134,9 @@ impl Interpreter {
         procedure: &Rooted,
         arguments: &[&Rooted],
     ) -> Result<Fresh<'_, Value>, Fresh<'_, Halt>> {
-        let outcome = self.vm.run(
-            &mut self.heap,
-            &mut self.symbols,
-            &mut self.top,
-            procedure,
-            arguments,
-        );
+        let outcome = self
+            .vm
+            .run(&mut self.heap, &mut self.top, procedure, arguments);
         self.fresh(outcome)
     }
 
@@ -171,12 +160,11 @@ impl Interpreter {
     /// names the variable `name` calls the native from then on, unless an
     /// import binds `name`, whose binding that code keeps.
     ///
-    /// A native reaches the heap and the symbol table and nothing that runs
-    /// code or collects. An `Err` it returns is raised at the call. A call
+    /// A native reaches the heap and nothing that runs code or collects. An `Err` it returns is raised at the call. A call
     /// panics if the native returns or raises with a symbol another
     /// interpreter interned, and so does a heap write that stores one.
     pub fn define_native(&mut self, name: &str, arity: Arity, function: impl NativeFn) {
-        let name = self.symbols.intern(name);
+        let name = self.heap.intern(name);
         let native = self.heap.alloc_native(name, arity, function);
         self.top.bind(&mut self.heap, name, Value::Native(native));
     }
@@ -252,15 +240,10 @@ impl Interpreter {
         self.heap.root(value)
     }
 
-    /// The heap the interpreter's objects live in, which reads a value a
-    /// [`Rooted`] holds.
+    /// The heap the interpreter's objects and symbols live in, which reads
+    /// a value a [`Rooted`] holds.
     pub fn heap(&self) -> &Heap {
         &self.heap
-    }
-
-    /// The table the interpreter's symbols are named in.
-    pub fn symbols(&self) -> &SymbolTable {
-        &self.symbols
     }
 }
 
@@ -268,8 +251,8 @@ impl Interpreter {
 /// [`Halt`], with a shared borrow of the interpreter that keeps every later
 /// evaluation from starting while it lives. No collection runs in that
 /// time, so the value, and the irritants of the halt's error, stay readable
-/// through [`Fresh::heap`] and [`Fresh::symbols`]. One kept past it is
-/// rooted with [`Fresh::root`].
+/// through [`Fresh::heap`]. One kept past it is rooted with
+/// [`Fresh::root`].
 pub struct Fresh<'i, T> {
     interpreter: &'i Interpreter,
     item: T,
@@ -281,14 +264,9 @@ impl<T> Fresh<'_, T> {
         &self.item
     }
 
-    /// The heap the item's objects live in.
+    /// The heap the item's objects and symbols live in.
     pub fn heap(&self) -> &Heap {
         &self.interpreter.heap
-    }
-
-    /// The table the item's symbols are named in.
-    pub fn symbols(&self) -> &SymbolTable {
-        &self.interpreter.symbols
     }
 
     /// Keeps `value` alive across later evaluations until the last clone of

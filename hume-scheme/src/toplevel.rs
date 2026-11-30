@@ -1,5 +1,4 @@
-//! What the compiler and the VM share besides the heap and the symbol
-//! table: the environments every interpreter has, its libraries, the
+//! What the compiler and the VM share besides the heap: the environments every interpreter has, its libraries, the
 //! include resolver, and the source name of the data `eval` runs.
 
 use std::rc::Rc;
@@ -11,7 +10,7 @@ use crate::heap::{EnvironmentHandle, Heap, Rooted, StringHandle};
 use crate::host::Host;
 use crate::library::{self, Found, Libraries, LibraryName};
 use crate::reader::{Reader, SpanTable};
-use crate::symbol::{Symbol, SymbolTable};
+use crate::symbol::Symbol;
 use crate::value::Value;
 
 /// The interpreter's top-level state.
@@ -48,13 +47,8 @@ pub(crate) struct TopLevelStats {
 
 impl TopLevel {
     /// The standard and the interaction environment, with the builtins
-    /// allocated in `heap` and named in `symbols`, over `host` when there is
-    /// one.
-    pub(crate) fn new(
-        heap: &mut Heap,
-        symbols: &mut SymbolTable,
-        host: Option<Box<dyn Host>>,
-    ) -> Self {
+    /// allocated and named in `heap`, over `host` when there is one.
+    pub(crate) fn new(heap: &mut Heap, host: Option<Box<dyn Host>>) -> Self {
         // A procedure that returns an environment names its handle, so the
         // environments exist before the builtins do and hold nothing until
         // they have.
@@ -63,16 +57,11 @@ impl TopLevel {
             report: heap.alloc_environment(Environment::open()),
             null: heap.alloc_environment(Environment::open()),
         };
-        let standard = Environment::standard(builtin::standard_variables(
-            heap,
-            symbols,
-            environments,
-            host,
-        ));
+        let standard = Environment::standard(builtin::standard_variables(heap, environments, host));
         heap.locations_mut().close_standard();
         let standard = heap.alloc_environment(standard);
         let interaction = Environment::interaction(standard, heap);
-        let report = library::r5rs_exports(heap, symbols, standard);
+        let report = library::r5rs_exports(heap, standard);
         let null = report
             .iter()
             .filter(|(_, export)| !export.is_variable())
@@ -118,10 +107,9 @@ impl TopLevel {
     pub(crate) fn find_library(
         &mut self,
         heap: &mut Heap,
-        symbols: &mut SymbolTable,
         name: &LibraryName,
     ) -> Result<Found<'_>, Error> {
-        self.libraries.find(heap, symbols, self.standard, name)
+        self.libraries.find(heap, self.standard, name)
     }
 
     pub(crate) fn interaction(&self) -> EnvironmentHandle {
@@ -249,7 +237,6 @@ pub(crate) fn filenames(items: impl IntoIterator<Item = Value>) -> Option<Vec<St
 /// its files "as if by repeated applications of read".
 pub(crate) fn read_data(
     heap: &mut Heap,
-    symbols: &mut SymbolTable,
     source: &Rc<str>,
     text: &str,
     fold_case: bool,
@@ -260,7 +247,7 @@ pub(crate) fn read_data(
     }
     let mut data = Vec::new();
     while let Some(read) = reader
-        .read(heap, symbols)
+        .read(heap)
         .map_err(|error| Error::read(error, source))?
     {
         data.push(read);

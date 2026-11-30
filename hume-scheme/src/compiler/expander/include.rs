@@ -14,7 +14,7 @@ use crate::error::{Error, Span};
 use crate::features::FEATURES;
 use crate::heap::{Heap, HeapRef, StringHandle};
 use crate::library::{Libraries, LibraryName};
-use crate::symbol::{Symbol, SymbolTable};
+use crate::symbol::Symbol;
 use crate::toplevel::{Reading, filenames, read_data};
 use crate::value::Value;
 
@@ -32,7 +32,7 @@ pub(super) fn cond_expand(
     operands: ProperRest,
 ) -> Result<Stx, Error> {
     let libraries = &mut expander.top.libraries;
-    match select_clause(expander.heap, expander.symbols, libraries, operands.list()) {
+    match select_clause(expander.heap, libraries, operands.list()) {
         Err(Refusal::Malformed) => Err(expander.malformed(site)),
         Err(Refusal::NoClause) => {
             let (form, location) = expander.report(site);
@@ -98,11 +98,10 @@ fn include_files(
 /// [`select_clause`] selects it.
 pub(crate) fn select_declarations(
     heap: &mut Heap,
-    symbols: &SymbolTable,
     libraries: &mut Libraries,
     clauses: Value,
 ) -> Result<Value, Refusal> {
-    let body = select_clause(heap, symbols, libraries, &Stx::of(clauses))?;
+    let body = select_clause(heap, libraries, &Stx::of(clauses))?;
     Ok(body.list().to_datum(heap))
 }
 
@@ -122,7 +121,6 @@ pub(crate) enum Refusal {
 /// `cond-expand` is.
 pub(crate) fn select_clause(
     heap: &mut Heap,
-    symbols: &SymbolTable,
     libraries: &mut Libraries,
     clauses: &Stx,
 ) -> Result<ProperRest, Refusal> {
@@ -135,10 +133,7 @@ pub(crate) fn select_clause(
         let is_else = requirement
             .identifier()
             .is_some_and(|identifier| identifier.plain() == Symbol::ELSE);
-        if is_else
-            || requirement_holds(heap, symbols, libraries, &requirement)
-                .ok_or(Refusal::Malformed)?
-        {
+        if is_else || requirement_holds(heap, libraries, &requirement).ok_or(Refusal::Malformed)? {
             return Ok(body);
         }
     }
@@ -155,7 +150,6 @@ pub(crate) fn select_clause(
 /// on the list when an import of its name finds it.
 fn requirement_holds(
     heap: &mut Heap,
-    symbols: &SymbolTable,
     libraries: &mut Libraries,
     requirement: &Stx,
 ) -> Option<bool> {
@@ -168,7 +162,7 @@ fn requirement_holds(
         match step {
             Step::Evaluate(requirement) => {
                 if let Some(identifier) = requirement.identifier() {
-                    let name = symbols.name(identifier.plain());
+                    let name = heap.symbol_name(identifier.plain());
                     values.push(FEATURES.contains(&name));
                     continue;
                 }
@@ -182,7 +176,7 @@ fn requirement_holds(
                 if operator == Symbol::LIBRARY {
                     (count == 1).then_some(())?;
                     let name = operands.car(heap)?.to_datum(heap);
-                    let name = LibraryName::parse(heap, symbols, name)?;
+                    let name = LibraryName::parse(heap, name)?;
                     values.push(libraries.provides(&name));
                     continue;
                 }
@@ -288,13 +282,11 @@ impl Expander<'_> {
         let found = self.top.find_include(self.heap, filename, reading.as_ref());
         let (resolved, text) = found.map_err(|error| error.traced(vec![self.location(site)]))?;
         let source: Rc<str> = Rc::from(resolved);
-        let data = read_data(self.heap, self.symbols, &source, &text, fold_case).map_err(
-            |mut error| {
-                let mut backtrace = error.take_backtrace();
-                backtrace.push(self.location(site));
-                error.traced(backtrace)
-            },
-        )?;
+        let data = read_data(self.heap, &source, &text, fold_case).map_err(|mut error| {
+            let mut backtrace = error.take_backtrace();
+            backtrace.push(self.location(site));
+            error.traced(backtrace)
+        })?;
         let inside = match &reading {
             Some(reading) => reading.enter(Rc::clone(&source)),
             None => Reading::root(Rc::clone(&source)),

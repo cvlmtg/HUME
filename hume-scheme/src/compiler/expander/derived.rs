@@ -316,7 +316,7 @@ fn parameterize(
     let Some((bindings, body)) = paired_bindings_and_body(expander.heap, &operands) else {
         return Err(expander.malformed(site));
     };
-    let procedure = control::PARAMETERIZE.alloc(expander.heap, expander.symbols);
+    let procedure = control::PARAMETERIZE.alloc(expander.heap);
     let operands = bindings
         .into_iter()
         .flat_map(|(parameter, value)| [parameter, value]);
@@ -362,7 +362,7 @@ fn guard(expander: &mut Expander<'_>, site: &Site, operands: ProperRest) -> Resu
             clauses,
         ),
     ]);
-    let procedure = control::GUARD.alloc(expander.heap, expander.symbols);
+    let procedure = control::GUARD.alloc(expander.heap);
     Ok(Stx::proper(vec![
         Stx::of(Value::Native(procedure)),
         selector,
@@ -447,7 +447,7 @@ fn promise_of_thunk(
     if operands.len() != 1 {
         return Err(expander.malformed(site));
     }
-    let maker = maker.alloc(expander.heap, expander.symbols);
+    let maker = maker.alloc(expander.heap);
     Ok(Stx::proper(vec![
         Stx::of(Value::Native(maker)),
         thunk(operands),
