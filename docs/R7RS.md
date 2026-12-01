@@ -55,6 +55,15 @@ environment or the compiled code of a reachable procedure names it, and its slot
 is reused once neither does. Objects never move, and the free slots at the end of
 an arena are given back once collections have not needed them for a while.
 
+Collections are generational. An object that survived a collection is old. Most
+collections are young: they take every old object as live, trace what a write
+stored in an old object since the last collection and every global variable's
+value, and free only the objects allocated since. A full collection, which also
+frees old objects and locations, runs once a collection keeps twice what the last
+full one kept, or twice the floor of the collection schedule when that is more.
+So a young collection's work follows what was allocated, not the size of the live
+heap, and an old object the program lets go stays until the heap has doubled.
+
 Collection runs only at VM safe points, never inside a native procedure, and a
 native procedure never re-enters the VM. A native can therefore hold `Value`s in
 Rust locals while it allocates. Every procedure that calls back into Scheme

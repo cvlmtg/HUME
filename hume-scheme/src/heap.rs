@@ -4,17 +4,26 @@
 //! so reading an object never matches on a kind: a handle's type names the
 //! arena its object is in.
 //!
-//! The collector is a non-moving mark-sweep. A live object keeps its handle
-//! across collections. A swept slot goes on its arena's free list, and
-//! allocation reuses the lowest free slot before it grows the arena, so the
-//! free slots gather at the end. A collection releases the free slots after
-//! an arena's last live one, and gives back the storage beyond what the
-//! arena's high-water mark needs. A caller gets a handle from an `alloc_*`
-//! function and nothing else: where the slot came from stays inside this
-//! module.
+//! The collector is a non-moving mark-sweep of two generations. An object
+//! is young until a collection reaches it, and old after. A full collection
+//! frees every object and location nothing reaches. A young collection
+//! takes every old object as reached, and marks from the roots, from what
+//! the old objects a write changed since the last collection hold, and from
+//! every location's value, so it frees only young objects, and its work
+//! follows what was allocated since the last collection rather than the
+//! whole heap. An old object a program lets go waits for the next full
+//! collection.
 //!
-//! Allocation never collects. [`Heap::collect`] is the only operation that
-//! frees anything, and it runs only when a caller invokes it. It is
+//! A live object keeps its handle across collections. A swept slot goes on
+//! its arena's free list, and after a full collection allocation reuses the
+//! lowest free slot before it grows the arena, so the free slots gather at
+//! the end. A full collection releases the free slots after an arena's last
+//! live one, and gives back the storage beyond what the arena's high-water
+//! mark needs. A caller gets a handle from an `alloc_*` function and
+//! nothing else: where the slot came from stays inside this module.
+//!
+//! Allocation never collects. [`Heap::collect_as`] is the only operation
+//! that frees anything, and it runs only when a caller invokes it. It is
 //! crate-private: a native procedure holds a `&mut Heap` but not the VM's
 //! roots, so a collection it ran would free live values.
 //!
@@ -23,7 +32,7 @@
 //! or shrinks the payload, and taken off when it is swept.
 //! [`Heap::needs_collection`] compares that count with a threshold
 //! the last collection set from the bytes it kept and the slots it swept,
-//! and the VM asks it at its safe points.
+//! and the VM asks [`Heap::due`] at its safe points which collection runs.
 //!
 //! Marking keeps its pending objects in a `Vec` worklist, so its stack depth
 //! does not grow with the length of a list or a chain. Immediates never
@@ -33,7 +42,7 @@
 //! a record procedure marks its type where it is met, outside the worklist.
 //!
 //! The roots are the values the root table holds for live [`Rooted`]
-//! holders, and the objects the caller of [`Heap::collect`] passes. The
+//! holders, and the objects the caller of [`Heap::collect_as`] passes. The
 //! table holds the value, so the collector lists the roots without reaching
 //! any holder, and a holder carries the index of its entry and a copy of
 //! the value, which reads it without borrowing the table. The last clone
@@ -62,8 +71,9 @@
 //! [`Heap::string_copy`], [`Heap::string_push`],
 //! [`Heap::set_promise_state`], [`Heap::promise_update`],
 //! [`Heap::environment_mut`], [`Heap::port_mut`] and [`Heap::flush_ports`]
-//! are the only writes to a live object's contents, so a write barrier has
-//! one site per kind of write.
+//! are the only writes to a live object's contents. Each goes through
+//! [`Arena::change`], [`Arena::change_from`] or [`Arena::change_each`],
+//! which note a write to an old object for the next young collection.
 //! [`Heap::string_shrink`] changes only a string's spare capacity.
 //!
 //! Every write to the contents of a pair, vector or string, and a program's
@@ -740,6 +750,10 @@ impl From<PortHandle> for HeapRef {
 
 /// What an arena slot holds, and the bytes it owns beyond the slot.
 trait Object: Sized {
+    /// Whether the object holds values or handles a collection traces, so
+    /// a write to an old one is noted for the next young collection.
+    const REFERS: bool = true;
+
     fn payload_bytes(&self) -> usize {
         0
     }
@@ -759,12 +773,16 @@ impl Object for Box<[Value]> {
 }
 
 impl Object for Text {
+    const REFERS: bool = false;
+
     fn payload_bytes(&self) -> usize {
         self.capacity_bytes()
     }
 }
 
 impl Object for Box<[u8]> {
+    const REFERS: bool = false;
+
     fn payload_bytes(&self) -> usize {
         self.len()
     }
@@ -820,13 +838,17 @@ impl Object for Environment {
 }
 
 impl Object for Port {
+    const REFERS: bool = false;
+
     fn payload_bytes(&self) -> usize {
         self.capacity_bytes()
     }
 }
 
 /// A record type's slot is its name.
-impl Object for Symbol {}
+impl Object for Symbol {
+    const REFERS: bool = false;
+}
 
 /// A box's slot is its value, `None` while its variable is unassigned.
 impl Object for Option<Value> {}
@@ -912,6 +934,51 @@ impl<T> Arena<T> {
         let live = at(&self.slots, index).live(slot.generation);
         self.reclaim.mark(index).then_some(&live.object)
     }
+
+    /// The object of `slot` when `reach` marks it the first time or enters
+    /// it. Panics as `live` does.
+    fn reach(&mut self, slot: SlotRef, reach: Reach) -> Option<&T> {
+        match reach {
+            Reach::Mark => self.mark(slot),
+            Reach::Enter => Some(self.get(slot)),
+        }
+    }
+
+    /// The slots of the old objects a write changed since the last
+    /// collection, which are old and unwritten again.
+    fn take_written(&mut self) -> impl Iterator<Item = SlotRef> + '_ {
+        let owner = self.owner;
+        self.reclaim.take_written().into_iter().map(move |index| {
+            let Slot::Occupied(live) = &self.slots[index as usize] else {
+                unreachable!("a written slot holds the object written");
+            };
+            SlotRef {
+                owner,
+                index,
+                generation: live.generation,
+            }
+        })
+    }
+}
+
+/// How a collection meets an object it traces.
+#[derive(Clone, Copy)]
+enum Reach {
+    /// It marks the object, and traces what it holds the first time.
+    Mark,
+    /// It traces what the object holds, whatever its mark: an old object a
+    /// write changed, which a young collection does not mark again.
+    Enter,
+}
+
+/// What a collection frees.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Collection {
+    /// Every object and location nothing reaches.
+    Full,
+    /// The objects allocated since the last collection that nothing
+    /// reaches. An object that survived a collection waits for a full one.
+    Young,
 }
 
 fn swept() -> ! {
@@ -988,14 +1055,21 @@ impl<T: Object> Arena<T> {
     /// what it grew or shrank the object's payload. With
     /// [`Arena::change_from`] and [`Arena::change_each`], the only mutable
     /// access to an arena's objects, so `live_bytes` stays the sum of the
-    /// occupied slots' bytes. Panics as `live` does.
+    /// occupied slots' bytes, and every write to an old object that
+    /// [`Object::REFERS`] is noted for the next young collection. Panics as
+    /// `live` does.
     fn change<R>(
         &mut self,
         slot: SlotRef,
         live_bytes: &mut usize,
         change: impl FnOnce(&mut T) -> R,
     ) -> R {
-        accounted(&mut self.live_mut(slot).object, live_bytes, change)
+        let index = self.owned_index(slot);
+        let live = at_mut(&mut self.slots, index).live_mut(slot.generation);
+        if T::REFERS {
+            self.reclaim.remember(index);
+        }
+        accounted(&mut live.object, live_bytes, change)
     }
 
     /// As [`Arena::change`] on the object `target` names, with the object
@@ -1018,6 +1092,9 @@ impl<T: Object> Arena<T> {
             swept()
         };
         let from = &from.live(source.generation).object;
+        if T::REFERS {
+            self.reclaim.remember(target_index);
+        }
         accounted(
             &mut to.live_mut(target.generation).object,
             live_bytes,
@@ -1028,8 +1105,11 @@ impl<T: Object> Arena<T> {
     /// Runs `change` on every occupied slot's object, moving `live_bytes`
     /// as [`Arena::change`] does.
     fn change_each(&mut self, live_bytes: &mut usize, mut change: impl FnMut(&mut T)) {
-        for slot in &mut self.slots {
+        for (index, slot) in self.slots.iter_mut().enumerate() {
             if let Slot::Occupied(live) = slot {
+                if T::REFERS {
+                    self.reclaim.remember(index);
+                }
                 accounted(&mut live.object, live_bytes, &mut change);
             }
         }
@@ -1074,13 +1154,21 @@ impl<T: Object> Arena<T> {
 
 /// What a collection does alike to every arena, whatever its objects.
 trait Sweep {
-    /// Unmarks every slot, before marking starts.
+    /// Unmarks every slot, before a full collection marks.
     fn clear_marks(&mut self);
+
+    /// Gives the slots filled past the last collection their age, before a
+    /// young collection marks.
+    fn begin_young(&mut self);
 
     /// Frees every occupied slot left unmarked, taking its bytes off
     /// `live_bytes`. The free list takes every free slot but those after the
     /// last live one, which [`Sweep::release`] releases.
     fn sweep(&mut self, live_bytes: &mut usize);
+
+    /// As [`Sweep::sweep`], of the slots filled since the last collection
+    /// alone.
+    fn sweep_young(&mut self, live_bytes: &mut usize);
 
     /// The bytes of the slots, free ones included, which a sweep visits.
     fn slot_bytes(&self) -> usize;
@@ -1096,8 +1184,23 @@ impl<T: Object> Sweep for Arena<T> {
         self.reclaim.clear_marks(self.slots.len());
     }
 
+    fn begin_young(&mut self) {
+        self.reclaim.begin_young(self.slots.len());
+    }
+
     fn sweep(&mut self, live_bytes: &mut usize) {
         self.reclaim.sweep(self.slots.iter_mut(), |slot| {
+            if let Slot::Occupied(live) = slot {
+                *live_bytes -= live.object.bytes();
+                *slot = Slot::Free {
+                    generation: live.generation,
+                };
+            }
+        });
+    }
+
+    fn sweep_young(&mut self, live_bytes: &mut usize) {
+        self.reclaim.sweep_young(&mut self.slots, |slot| {
             if let Slot::Occupied(live) = slot {
                 *live_bytes -= live.object.bytes();
                 *slot = Slot::Free {
@@ -1185,9 +1288,13 @@ pub struct Heap {
     live_bytes: usize,
     /// The live bytes at which [`Heap::needs_collection`] turns true.
     threshold: usize,
-    /// Whether every safe point collects.
+    /// The live bytes the last collection kept.
+    kept: usize,
+    /// The live bytes the last full collection kept.
+    full_kept: usize,
+    /// The collection every safe point runs, if one does.
     #[cfg(test)]
-    pub(crate) collect_always: bool,
+    pub(crate) collect_always: Option<Collection>,
     #[cfg(test)]
     pub(crate) stats: HeapStats,
 }
@@ -1243,8 +1350,10 @@ impl Default for Heap {
             roots: Rc::default(),
             live_bytes: 0,
             threshold: COLLECTION_FLOOR,
+            kept: 0,
+            full_kept: 0,
             #[cfg(test)]
-            collect_always: false,
+            collect_always: None,
             #[cfg(test)]
             stats: HeapStats::default(),
         }
@@ -2028,10 +2137,30 @@ impl Heap {
     /// [`SWEEP_SHARE`] of the slot bytes it swept.
     pub(crate) fn needs_collection(&self) -> bool {
         #[cfg(test)]
-        if self.collect_always {
+        if self.collect_always.is_some() {
             return true;
         }
         self.live_bytes >= self.threshold
+    }
+
+    /// The collection a safe point runs, if [`Heap::needs_collection`]: a
+    /// full one once the bytes the last collection kept reach twice what
+    /// the last full one kept, or twice [`COLLECTION_FLOOR`] when that is
+    /// more, and a young one otherwise. So the old objects a program drops
+    /// wait at most until the heap has doubled.
+    pub(crate) fn due(&self) -> Option<Collection> {
+        #[cfg(test)]
+        if let Some(collection) = self.collect_always {
+            return Some(collection);
+        }
+        if !self.needs_collection() {
+            return None;
+        }
+        Some(if self.kept >= 2 * self.full_kept.max(COLLECTION_FLOOR) {
+            Collection::Full
+        } else {
+            Collection::Young
+        })
     }
 
     pub(crate) fn locations(&self) -> &Locations {
@@ -2067,6 +2196,8 @@ impl Heap {
             roots: _,
             live_bytes: _,
             threshold: _,
+            kept: _,
+            full_kept: _,
             #[cfg(test)]
                 collect_always: _,
             #[cfg(test)]
@@ -2092,7 +2223,20 @@ impl Heap {
 
     /// Frees every object that no held root and none of `objects` reaches,
     /// and every location no environment or unit they reach names.
+    #[cfg(test)]
     pub(crate) fn collect(&mut self, objects: impl IntoIterator<Item = HeapRef>) {
+        self.collect_as(Collection::Full, objects);
+    }
+
+    /// Runs `collection` with the held roots and `objects` as roots. A young
+    /// collection takes every old object as reached, and the objects a write
+    /// to an old one stored and every location's value as roots too, so it
+    /// frees only young objects nothing reaches and no location.
+    pub(crate) fn collect_as(
+        &mut self,
+        collection: Collection,
+        objects: impl IntoIterator<Item = HeapRef>,
+    ) {
         let mut pending: Vec<HeapRef> = self
             .roots
             .borrow()
@@ -2111,133 +2255,25 @@ impl Heap {
         {
             self.stats.mark_peak = pending.len();
         }
-        for arena in self.arenas() {
-            arena.clear_marks();
-        }
-        self.locations.clear_marks();
-        while let Some(object) = pending.pop() {
-            match object {
-                HeapRef::Pair(slot) => {
-                    if let Some(pair) = self.pairs.mark(slot) {
-                        // The car goes on last, so it is traced first and
-                        // walking a list's spine leaves no cars pending.
-                        pending.extend([pair.cdr, pair.car].into_iter().filter_map(HeapRef::of));
-                    }
+        match collection {
+            Collection::Full => {
+                for arena in self.arenas() {
+                    arena.clear_marks();
                 }
-                HeapRef::Vector(slot) => {
-                    if let Some(elements) = self.vectors.mark(slot) {
-                        pending.extend(elements.iter().copied().filter_map(HeapRef::of));
-                    }
+                self.locations.clear_marks();
+            }
+            Collection::Young => {
+                for arena in self.arenas() {
+                    arena.begin_young();
                 }
-                HeapRef::String(slot) => {
-                    self.strings.mark(slot);
-                }
-                HeapRef::Bytevector(slot) => {
-                    self.bytevectors.mark(slot);
-                }
-                HeapRef::Native(slot) => {
-                    if let Some(native) = self.natives.mark(slot) {
-                        match native {
-                            NativeCode::Record { procedure, .. } => {
-                                self.record_types.mark(procedure.record_type.0);
-                            }
-                            NativeCode::Carried(Carried::Parameter { value, converter }) => {
-                                pending.extend(
-                                    iter::once(*value).chain(*converter).filter_map(HeapRef::of),
-                                );
-                            }
-                            NativeCode::Carried(
-                                Carried::Defaulting(Defaulting { parameter, .. })
-                                | Carried::Binding { parameter, .. },
-                            ) => {
-                                pending.push((*parameter).into());
-                            }
-                            NativeCode::Closed { closed, .. } => match **closed {
-                                Closed::Environment(function) => {
-                                    pending.push(function.environment().into());
-                                }
-                                Closed::Registered { .. }
-                                | Closed::Nullary(_)
-                                | Closed::Unary(_) => {}
-                            },
-                            NativeCode::Function { .. }
-                            | NativeCode::Carried(Carried::Protocol { .. } | Carried::Escape(_)) => {
-                            }
-                        }
-                    }
-                }
-                HeapRef::Closure(slot) => {
-                    if let Some(closure) = self.closures.mark(slot) {
-                        pending.extend(
-                            closure
-                                .captures
-                                .iter()
-                                .copied()
-                                .filter_map(HeapRef::of_variable),
-                        );
-                        let unit = &closure.code.unit;
-                        if seen.insert(Rc::as_ptr(unit)) {
-                            let operators = unit.directs.iter().map(|direct| &direct.operator);
-                            pending.extend(
-                                unit.constants
-                                    .iter()
-                                    .chain(operators)
-                                    .copied()
-                                    .filter_map(HeapRef::of),
-                            );
-                            mark_locations(
-                                &mut self.locations,
-                                unit.locations().iter().copied(),
-                                &mut pending,
-                            );
-                        }
-                    }
-                }
-                HeapRef::Record(slot) => {
-                    if let Some(record) = self.records.mark(slot) {
-                        self.record_types.mark(record.record_type.0);
-                        pending.extend(record.fields.iter().copied().filter_map(HeapRef::of));
-                    }
-                }
-                HeapRef::RecordType(slot) => {
-                    self.record_types.mark(slot);
-                }
-                HeapRef::ErrorObject(slot) => {
-                    if let Some(error_object) = self.error_objects.mark(slot) {
-                        pending.extend(HeapRef::of(error_object.message));
-                        pending.extend(HeapRef::of(error_object.irritants));
-                    }
-                }
-                HeapRef::Promise(slot) => {
-                    if let Some(promise) = self.promises.mark(slot) {
-                        pending.push(promise.state.into());
-                    }
-                }
-                HeapRef::PromiseState(slot) => {
-                    if let Some(
-                        PromiseState::Delay(value)
-                        | PromiseState::DelayForce(value)
-                        | PromiseState::Forced(value),
-                    ) = self.promise_states.mark(slot)
-                    {
-                        pending.extend(HeapRef::of(*value));
-                    }
-                }
-                HeapRef::Environment(slot) => {
-                    if let Some(environment) = self.environments.mark(slot) {
-                        pending.extend(environment.exporters().iter().copied().map(HeapRef::from));
-                        mark_locations(&mut self.locations, environment.locations(), &mut pending);
-                    }
-                }
-                HeapRef::Port(slot) => {
-                    self.ports.mark(slot);
-                }
-                HeapRef::Box(slot) => {
-                    if let Some(&Some(value)) = self.boxes.mark(slot) {
-                        pending.extend(HeapRef::of(value));
-                    }
+                pending.extend(self.locations.values().filter_map(HeapRef::of));
+                for object in self.written() {
+                    self.trace(object, Reach::Enter, collection, &mut pending, &mut seen);
                 }
             }
+        }
+        while let Some(object) = pending.pop() {
+            self.trace(object, Reach::Mark, collection, &mut pending, &mut seen);
             #[cfg(test)]
             {
                 self.stats.mark_peak = self.stats.mark_peak.max(pending.len());
@@ -2247,25 +2283,199 @@ impl Heap {
         let mut live_bytes = self.live_bytes;
         let mut slot_bytes = self.locations.slot_bytes();
         for arena in self.arenas() {
-            arena.sweep(&mut live_bytes);
+            match collection {
+                Collection::Full => arena.sweep(&mut live_bytes),
+                Collection::Young => arena.sweep_young(&mut live_bytes),
+            }
             slot_bytes += arena.slot_bytes();
         }
-        self.locations.sweep();
         self.live_bytes = live_bytes;
         let headroom = live_bytes
             .max(COLLECTION_FLOOR)
             .max(slot_bytes / SWEEP_SHARE);
         self.threshold = live_bytes + headroom;
-        for arena in self.arenas() {
-            arena.release(headroom);
+        self.kept = live_bytes;
+        if let Collection::Full = collection {
+            self.locations.sweep();
+            for arena in self.arenas() {
+                arena.release(headroom);
+            }
+            self.locations.release(headroom);
+            self.full_kept = live_bytes;
         }
-        self.locations.release(headroom);
         #[cfg(test)]
         {
             self.stats.units_marked = seen.len();
             self.stats.collections += 1;
             self.stats.kept = self.live_bytes;
             self.stats.kept_peak = self.stats.kept_peak.max(self.live_bytes);
+        }
+    }
+
+    /// The old objects a write changed since the last collection.
+    fn written(&mut self) -> Vec<HeapRef> {
+        let Self {
+            pairs,
+            vectors,
+            natives,
+            closures,
+            records,
+            error_objects,
+            promises,
+            promise_states,
+            environments,
+            boxes,
+            ..
+        } = self;
+        pairs
+            .take_written()
+            .map(HeapRef::Pair)
+            .chain(vectors.take_written().map(HeapRef::Vector))
+            .chain(natives.take_written().map(HeapRef::Native))
+            .chain(closures.take_written().map(HeapRef::Closure))
+            .chain(records.take_written().map(HeapRef::Record))
+            .chain(error_objects.take_written().map(HeapRef::ErrorObject))
+            .chain(promises.take_written().map(HeapRef::Promise))
+            .chain(promise_states.take_written().map(HeapRef::PromiseState))
+            .chain(environments.take_written().map(HeapRef::Environment))
+            .chain(boxes.take_written().map(HeapRef::Box))
+            .collect()
+    }
+
+    /// Queues the objects `object` holds: when `reach` marks it, only if it
+    /// was not reached yet, and when `reach` enters it, whatever its mark.
+    /// A unit's locations are marked in a full collection, since a young
+    /// one takes every location's value as a root.
+    fn trace(
+        &mut self,
+        object: HeapRef,
+        reach: Reach,
+        collection: Collection,
+        pending: &mut Vec<HeapRef>,
+        seen: &mut FxHashSet<*const Unit>,
+    ) {
+        match object {
+            HeapRef::Pair(slot) => {
+                if let Some(pair) = self.pairs.reach(slot, reach) {
+                    // The car goes on last, so it is traced first and
+                    // walking a list's spine leaves no cars pending.
+                    pending.extend([pair.cdr, pair.car].into_iter().filter_map(HeapRef::of));
+                }
+            }
+            HeapRef::Vector(slot) => {
+                if let Some(elements) = self.vectors.reach(slot, reach) {
+                    pending.extend(elements.iter().copied().filter_map(HeapRef::of));
+                }
+            }
+            HeapRef::String(slot) => {
+                self.strings.reach(slot, reach);
+            }
+            HeapRef::Bytevector(slot) => {
+                self.bytevectors.reach(slot, reach);
+            }
+            HeapRef::Native(slot) => {
+                if let Some(native) = self.natives.reach(slot, reach) {
+                    match native {
+                        NativeCode::Record { procedure, .. } => {
+                            self.record_types.mark(procedure.record_type.0);
+                        }
+                        NativeCode::Carried(Carried::Parameter { value, converter }) => {
+                            pending.extend(
+                                iter::once(*value).chain(*converter).filter_map(HeapRef::of),
+                            );
+                        }
+                        NativeCode::Carried(
+                            Carried::Defaulting(Defaulting { parameter, .. })
+                            | Carried::Binding { parameter, .. },
+                        ) => {
+                            pending.push((*parameter).into());
+                        }
+                        NativeCode::Closed { closed, .. } => match **closed {
+                            Closed::Environment(function) => {
+                                pending.push(function.environment().into());
+                            }
+                            Closed::Registered { .. } | Closed::Nullary(_) | Closed::Unary(_) => {}
+                        },
+                        NativeCode::Function { .. }
+                        | NativeCode::Carried(Carried::Protocol { .. } | Carried::Escape(_)) => {}
+                    }
+                }
+            }
+            HeapRef::Closure(slot) => {
+                if let Some(closure) = self.closures.reach(slot, reach) {
+                    pending.extend(
+                        closure
+                            .captures
+                            .iter()
+                            .copied()
+                            .filter_map(HeapRef::of_variable),
+                    );
+                    let unit = &closure.code.unit;
+                    if seen.insert(Rc::as_ptr(unit)) {
+                        let operators = unit.directs.iter().map(|direct| &direct.operator);
+                        pending.extend(
+                            unit.constants
+                                .iter()
+                                .chain(operators)
+                                .copied()
+                                .filter_map(HeapRef::of),
+                        );
+                        if let Collection::Full = collection {
+                            mark_locations(
+                                &mut self.locations,
+                                unit.locations().iter().copied(),
+                                pending,
+                            );
+                        }
+                    }
+                }
+            }
+            HeapRef::Record(slot) => {
+                if let Some(record) = self.records.reach(slot, reach) {
+                    self.record_types.mark(record.record_type.0);
+                    pending.extend(record.fields.iter().copied().filter_map(HeapRef::of));
+                }
+            }
+            HeapRef::RecordType(slot) => {
+                self.record_types.reach(slot, reach);
+            }
+            HeapRef::ErrorObject(slot) => {
+                if let Some(error_object) = self.error_objects.reach(slot, reach) {
+                    pending.extend(HeapRef::of(error_object.message));
+                    pending.extend(HeapRef::of(error_object.irritants));
+                }
+            }
+            HeapRef::Promise(slot) => {
+                if let Some(promise) = self.promises.reach(slot, reach) {
+                    pending.push(promise.state.into());
+                }
+            }
+            HeapRef::PromiseState(slot) => {
+                if let Some(
+                    PromiseState::Delay(value)
+                    | PromiseState::DelayForce(value)
+                    | PromiseState::Forced(value),
+                ) = self.promise_states.reach(slot, reach)
+                {
+                    pending.extend(HeapRef::of(*value));
+                }
+            }
+            HeapRef::Environment(slot) => {
+                if let Some(environment) = self.environments.reach(slot, reach) {
+                    pending.extend(environment.exporters().iter().copied().map(HeapRef::from));
+                    if let Collection::Full = collection {
+                        mark_locations(&mut self.locations, environment.locations(), pending);
+                    }
+                }
+            }
+            HeapRef::Port(slot) => {
+                self.ports.reach(slot, reach);
+            }
+            HeapRef::Box(slot) => {
+                if let Some(&Some(value)) = self.boxes.reach(slot, reach) {
+                    pending.extend(HeapRef::of(value));
+                }
+            }
         }
     }
 }

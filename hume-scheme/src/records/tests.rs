@@ -417,14 +417,9 @@ fn churning() -> Interpreter {
     interpreter
 }
 
-/// Runs a collection.
+/// Runs a full collection, which frees every object nothing reaches.
 fn collect(interpreter: &mut Interpreter) {
-    let before = interpreter.heap().stats.collections;
-    eval(interpreter, "(churn)");
-    assert!(
-        interpreter.heap().stats.collections > before,
-        "a collection runs"
-    );
+    interpreter.collect();
 }
 
 #[test]

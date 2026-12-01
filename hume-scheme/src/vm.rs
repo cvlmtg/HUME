@@ -119,8 +119,8 @@ use crate::code::{
 };
 use crate::error::{Error, Halt, Location};
 use crate::heap::{
-    Carried, ClosureHandle, Heap, HeapRef, NativeCode, NativeHandle, PromiseState, Rooted,
-    StringHandle, Variable, VectorHandle, Writable,
+    Carried, ClosureHandle, Collection, Heap, HeapRef, NativeCode, NativeHandle, PromiseState,
+    Rooted, StringHandle, Variable, VectorHandle, Writable,
 };
 use crate::lists::Builder;
 use crate::toplevel::TopLevel;
@@ -1120,15 +1120,15 @@ impl Vm {
 
     /// Collects if the heap asks for it.
     fn safe_point(&self, heap: &mut Heap, top: &TopLevel) {
-        if heap.needs_collection() {
-            self.collect(heap, top);
+        if let Some(collection) = heap.due() {
+            self.collect(heap, top, collection);
         }
     }
 
-    /// Collects with every value on the stack, every cell, each closure
-    /// frame's closure, what each loop frame has built and what the top
-    /// level `top` holds as roots.
-    pub(crate) fn collect(&self, heap: &mut Heap, top: &TopLevel) {
+    /// Runs `collection` with every value on the stack, every cell, each
+    /// closure frame's closure, what each loop frame has built and what the
+    /// top level `top` holds as roots.
+    pub(crate) fn collect(&self, heap: &mut Heap, top: &TopLevel, collection: Collection) {
         let objects = self
             .stacks
             .values()
@@ -1153,7 +1153,7 @@ impl Vm {
                     .filter_map(|looping| looping.state.root()),
             )
             .chain(top.roots());
-        heap.collect(objects);
+        heap.collect_as(collection, objects);
     }
 
     /// Calls the operator that lies below the top `argc` values of the

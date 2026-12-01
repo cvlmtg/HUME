@@ -173,7 +173,15 @@ impl Interpreter {
     /// Collects with the roots a run's safe point has.
     #[cfg(test)]
     pub(crate) fn collect(&mut self) {
-        self.vm.collect(&mut self.heap, &self.top);
+        self.vm
+            .collect(&mut self.heap, &self.top, crate::heap::Collection::Full);
+    }
+
+    /// As [`Interpreter::collect`], a young collection.
+    #[cfg(test)]
+    pub(crate) fn collect_young(&mut self) {
+        self.vm
+            .collect(&mut self.heap, &self.top, crate::heap::Collection::Young);
     }
 
     /// Sets how many frames can be active at once; the default is

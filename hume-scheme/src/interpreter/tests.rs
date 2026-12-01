@@ -9,7 +9,7 @@ use crate::code::{
     Arithmetic, BinaryOp, CharClass, InlineOp, Instr, NumericOp, Relation, TernaryOp, UnaryOp,
 };
 use crate::error::{Error, Location};
-use crate::heap::{Census, ClosureHandle, EnvironmentHandle};
+use crate::heap::{Census, ClosureHandle, Collection, EnvironmentHandle};
 use crate::printer::PrintMode;
 use crate::reader::{Construct, ReadErrorKind, Reader};
 use crate::testing::{
@@ -1746,12 +1746,13 @@ fn top_level_macros_survive_collection_and_release_old_definitions() {
         &[("(literals)", "(#(1 \"in a vector\") \"text\")")],
     );
 
-    eval_collecting(&mut interpreter, "(churn)");
+    // A full collection frees the old definitions' literals.
+    interpreter.collect();
     let once = interpreter.heap.census();
     for _ in 0..1000 {
         eval(&mut interpreter, definition);
     }
-    eval_collecting(&mut interpreter, "(churn)");
+    interpreter.collect();
     let after = interpreter.heap.census();
     assert_eq!(after.pairs.live, once.pairs.live);
     assert_eq!(after.vectors.live, once.vectors.live);
@@ -2488,15 +2489,22 @@ fn an_allocating_loop_keeps_the_census_bounded() {
         &mut interpreter,
         "(define (loop n) (if (zero? n) 'done (let ((f (lambda () n))) (loop (sub1 n)))))",
     );
+    let (before, collections) = (
+        interpreter.heap.census().closures.slots,
+        interpreter.heap.stats.collections,
+    );
     let value = eval(&mut interpreter, &format!("(loop {MILLION})"));
     assert_eq!(written(&interpreter, value), "done");
     assert!(interpreter.heap.stats.collections >= 1);
 
     // A closure of one capture. The floor's bytes admit this many closures
     // between two collections, beside `loop` itself, the running form's
-    // closure and the closure a collection finds on the stack.
+    // closure and the closure a collection finds on the stack. A young
+    // collection makes that closure old, so it stays until a full
+    // collection, as do the slots the heap had before.
     let closure_bytes = Heap::CLOSURE_BYTES + 16;
-    let bound = Heap::FLOOR.div_ceil(closure_bytes) + 3;
+    let collections = interpreter.heap.stats.collections - collections;
+    let bound = before + Heap::FLOOR.div_ceil(closure_bytes) + 3 + collections;
     let slots = interpreter.heap.census().closures.slots;
     assert!(slots <= bound, "{slots} closure slots, bound {bound}");
 }
@@ -2637,10 +2645,13 @@ fn a_form_allocating_only_through_the_reader_still_collects() {
         eval(&mut interpreter, &source);
     }
     assert!(interpreter.heap.stats.collections >= 1);
-    // The floor's bytes of pairs, one form's past it before the next run
+    // Each list `x` let go is old, and waits for a full collection, which
+    // runs once a collection keeps twice the floor's bytes. So a collection
+    // keeps less than that, and runs again within as many bytes more: four
+    // floors' bytes of pairs, one form's past them before the next run
     // starts, and the two lists a collection there keeps: the one `x` holds
     // and the one the running form binds it to.
-    let bound = Heap::FLOOR / Heap::PAIR_BYTES + 3 * form_pairs;
+    let bound = 4 * Heap::FLOOR / Heap::PAIR_BYTES + 3 * form_pairs;
     let slots = interpreter.heap.census().pairs.slots;
     assert!(slots <= bound, "{slots} pair slots, bound {bound}");
 }
@@ -4284,16 +4295,84 @@ fn programs_give_their_values_with_a_collection_at_every_safe_point() {
     for program in ALLOCATING_PROGRAMS {
         let mut plain = Interpreter::new();
         let expected = eval(&mut plain, program);
-        let mut collecting = Interpreter::new();
-        collecting.heap.collect_always = true;
-        let value = eval(&mut collecting, program);
-        assert_eq!(
-            written(&collecting, value),
-            written(&plain, expected),
-            "{program}"
-        );
-        assert!(collecting.heap.stats.collections > 0, "{program}");
+        for collection in [Collection::Full, Collection::Young] {
+            let mut collecting = Interpreter::new();
+            collecting.heap.collect_always = Some(collection);
+            let value = eval(&mut collecting, program);
+            assert_eq!(
+                written(&collecting, value),
+                written(&plain, expected),
+                "{collection:?}: {program}"
+            );
+            assert!(
+                collecting.heap.stats.collections > 0,
+                "{collection:?}: {program}"
+            );
+        }
     }
+}
+
+#[test]
+fn a_young_object_only_an_old_one_holds_survives_a_young_collection() {
+    let setup = "(define old-pair (cons 1 2)) \
+         (define old-vector (vector 1 2)) \
+         (define-record-type cell (make-cell v) cell? (v cell-v set-cell-v!)) \
+         (define old-cell (make-cell 0)) \
+         (define old-box (let ((n 0)) (cons (lambda () n) (lambda (v) (set! n v))))) \
+         (define old-promise (delay (list 'fresh))) \
+         (define old-global #f)";
+    for (write, read) in [
+        ("(set-car! old-pair (list 'fresh))", "(car old-pair)"),
+        ("(set-cdr! old-pair (list 'fresh))", "(cdr old-pair)"),
+        (
+            "(vector-set! old-vector 0 (list 'fresh))",
+            "(vector-ref old-vector 0)",
+        ),
+        (
+            "(vector-fill! old-vector (list 'fresh))",
+            "(vector-ref old-vector 1)",
+        ),
+        (
+            "(vector-copy! old-vector 0 (vector (list 'fresh)))",
+            "(vector-ref old-vector 0)",
+        ),
+        ("(set-cell-v! old-cell (list 'fresh))", "(cell-v old-cell)"),
+        ("((cdr old-box) (list 'fresh))", "((car old-box))"),
+        ("(force old-promise)", "(force old-promise)"),
+        ("(set! old-global (list 'fresh))", "old-global"),
+    ] {
+        let mut interpreter = Interpreter::new();
+        eval(&mut interpreter, setup);
+        interpreter.collect();
+        eval(&mut interpreter, write);
+        interpreter.collect_young();
+        // A swept object would panic on its read.
+        let value = eval(&mut interpreter, read);
+        assert_eq!(written(&interpreter, value), "(fresh)", "{write}");
+    }
+}
+
+#[test]
+fn a_young_collection_frees_young_garbage_and_leaves_old_garbage() {
+    let mut interpreter = Interpreter::new();
+    eval(
+        &mut interpreter,
+        "(define kept (list 1 2 3)) (define dropped (list 4 5 6))",
+    );
+    interpreter.collect();
+    let pairs = |interpreter: &Interpreter| interpreter.heap.census().pairs.live;
+    let settled = pairs(&interpreter);
+    eval(
+        &mut interpreter,
+        "(set! dropped #f) (length (list 7 8 9 10))",
+    );
+    interpreter.collect_young();
+    // The young list is freed; the old one `dropped` held waits.
+    assert_eq!(pairs(&interpreter), settled);
+    interpreter.collect();
+    assert_eq!(pairs(&interpreter), settled - 3);
+    let kept = eval(&mut interpreter, "kept");
+    assert_eq!(written(&interpreter, kept), "(1 2 3)");
 }
 
 #[test]

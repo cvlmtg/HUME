@@ -72,6 +72,11 @@ impl Locations {
         self.columns.assign(slot.0 as usize, value);
     }
 
+    /// The value of every location that holds one.
+    pub(crate) fn values(&self) -> impl Iterator<Item = Value> + '_ {
+        self.columns.values()
+    }
+
     pub(crate) fn name(&self, slot: GlobalSlot) -> Symbol {
         self.columns
             .name(slot.0 as usize)
@@ -203,6 +208,10 @@ mod columns {
         #[inline]
         pub(super) fn value(&self, index: usize) -> Option<Value> {
             self.values[index]
+        }
+
+        pub(super) fn values(&self) -> impl Iterator<Item = Value> + '_ {
+            self.values.iter().flatten().copied()
         }
 
         #[inline]
