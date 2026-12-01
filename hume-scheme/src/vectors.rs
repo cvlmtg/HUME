@@ -9,13 +9,13 @@
 use std::ops::Range;
 
 use crate::builtin::{Builtin, index};
+use crate::code::{BinaryOp, InlineOp, TernaryOp, UnaryOp};
 use crate::error::Error;
 use crate::heap::{
     Heap, OutOfMemory, StringHandle, VectorHandle, Writable, concatenated, repeated,
 };
 use crate::sequence::{
-    Bounds, Fillable, Indexed, Sliced, append, copy, copy_into, fill, get, length, range_of, set,
-    to_list,
+    Bounds, Fillable, Indexed, Sliced, append, copy, copy_into, fill, range_of, to_list,
 };
 use crate::value::Value;
 use crate::{lists, strings};
@@ -123,9 +123,9 @@ pub(crate) const PROCEDURES: &[Builtin] = &[
     Builtin::rest("vector", |heap, arguments| {
         Ok(new_vector(heap, arguments.to_vec()))
     }),
-    Builtin::unary("vector-length", length::<VectorHandle>),
-    Builtin::binary("vector-ref", get::<VectorHandle>),
-    Builtin::ternary("vector-set!", set::<VectorHandle>),
+    Builtin::op("vector-length", InlineOp::Unary(UnaryOp::VectorLength)),
+    Builtin::op("vector-ref", InlineOp::Binary(BinaryOp::VectorRef)),
+    Builtin::op("vector-set!", InlineOp::Ternary(TernaryOp::VectorSet)),
     Builtin::ranged1("vector->list", to_list::<VectorHandle>),
     Builtin::unary("list->vector", from_list),
     Builtin::ranged1("vector->string", to_string),

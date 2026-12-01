@@ -5,11 +5,13 @@ use std::rc::Rc;
 
 use crate::code::{
     Arithmetic, BinaryOp, Closed, Direct, EnvironmentFn, Exit, IndexedLoop, InlineOp, ListLoop,
-    Loop, NumericOp, Protocol, Raise, Sequence, TwoValues, UnaryOp,
+    Loop, NumericOp, Protocol, Raise, Sequence, TernaryOp, TwoValues, UnaryOp,
 };
 use crate::error::Error;
 use crate::globals::GlobalSlot;
-use crate::heap::{Carried, EnvironmentHandle, Heap, NativeCode, NativeHandle};
+use crate::heap::{
+    Carried, EnvironmentHandle, Heap, NativeCode, NativeHandle, StringHandle, VectorHandle,
+};
 use crate::host::Host;
 use crate::lists::Path;
 use crate::ports::{Direction, Streams};
@@ -18,7 +20,7 @@ use crate::symbol::Symbol;
 use crate::value::{Value, eqv};
 use crate::{
     booleans, bytevectors, chars, control, equivalence, features, host, lists, numbers, ports,
-    strings, symbols, vectors,
+    sequence, strings, symbols, vectors,
 };
 
 /// The code of a builtin written as a native function of a slice of its
@@ -174,13 +176,33 @@ impl UnaryOp {
     /// The value of the op's builtin called with `a`, or the error that call
     /// raises.
     #[inline]
-    pub(crate) fn apply(self, heap: &Heap, a: Value) -> Result<Value, Error> {
+    pub(crate) fn apply(self, heap: &mut Heap, a: Value) -> Result<Value, Error> {
         match self {
             Self::Car => lists::car(heap, a),
             Self::Cdr => lists::cdr(heap, a),
             Self::IsNull => Ok(Value::Bool(matches!(a, Value::EmptyList))),
             Self::IsPair => Ok(Value::Bool(matches!(a, Value::Pair(_)))),
             Self::Not => Ok(Value::Bool(!a.is_true())),
+            Self::VectorLength => sequence::length::<VectorHandle>(heap, a),
+            Self::StringLength => sequence::length::<StringHandle>(heap, a),
+            Self::CharIs(class) => chars::is(class, a),
+        }
+    }
+}
+
+impl TernaryOp {
+    /// The value of the op's builtin called with `a`, `b` and `c`, or the
+    /// error that call raises.
+    #[inline]
+    pub(crate) fn apply(
+        self,
+        heap: &mut Heap,
+        a: Value,
+        b: Value,
+        c: Value,
+    ) -> Result<Value, Error> {
+        match self {
+            Self::VectorSet => sequence::set::<VectorHandle>(heap, a, b, c),
         }
     }
 }
@@ -194,6 +216,9 @@ impl BinaryOp {
             Self::Numeric(op) => op.apply(a, b),
             Self::Eq => Ok(Value::Bool(eqv(a, b))),
             Self::Cons => Ok(Value::Pair(heap.cons(a, b))),
+            Self::VectorRef => sequence::get::<VectorHandle>(heap, a, b),
+            Self::StringRef => sequence::get::<StringHandle>(heap, a, b),
+            Self::CompareChars(relation) => chars::holds(relation, a, b).map(Value::Bool),
         }
     }
 }
@@ -290,6 +315,10 @@ impl InlineOp {
                 [a] => op.apply(heap, a),
                 _ => wrong_number(operator, arguments),
             },
+            Self::Ternary(op) => match *arguments {
+                [a, b, c] => op.apply(heap, a, b, c),
+                _ => wrong_number(operator, arguments),
+            },
             Self::Binary(BinaryOp::Numeric(NumericOp::Arithmetic(Add))) => numbers::sum(arguments),
             Self::Binary(BinaryOp::Numeric(NumericOp::Arithmetic(Multiply))) => {
                 numbers::product(arguments)
@@ -302,7 +331,13 @@ impl InlineOp {
                 [_, _, ..] => numbers::chain(relation, arguments),
                 _ => wrong_number(operator, arguments),
             },
-            Self::Binary(op @ (BinaryOp::Cons | BinaryOp::Eq)) => match *arguments {
+            Self::Binary(BinaryOp::CompareChars(relation)) => match arguments {
+                [_, _, ..] => chars::chain(relation, arguments),
+                _ => wrong_number(operator, arguments),
+            },
+            Self::Binary(
+                op @ (BinaryOp::Cons | BinaryOp::Eq | BinaryOp::VectorRef | BinaryOp::StringRef),
+            ) => match *arguments {
                 [a, b] => op.apply(heap, a, b),
                 _ => wrong_number(operator, arguments),
             },

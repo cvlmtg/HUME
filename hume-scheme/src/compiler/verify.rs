@@ -296,7 +296,10 @@ fn pass(
             | Instr::Multiply { dst, a, b }
             | Instr::Compare { dst, a, b, .. }
             | Instr::Eq { dst, a, b }
-            | Instr::Cons { dst, a, b } => {
+            | Instr::Cons { dst, a, b }
+            | Instr::VectorRef { dst, a, b }
+            | Instr::StringRef { dst, a, b }
+            | Instr::CompareChars { dst, a, b, .. } => {
                 read(&written, a)?;
                 read(&written, b)?;
                 write(&mut written, dst)?;
@@ -308,9 +311,17 @@ fn pass(
             | Instr::Cdr { dst, a }
             | Instr::IsNull { dst, a }
             | Instr::IsPair { dst, a }
-            | Instr::Not { dst, a } => {
+            | Instr::Not { dst, a }
+            | Instr::VectorLength { dst, a }
+            | Instr::StringLength { dst, a }
+            | Instr::CharIs { dst, a, .. } => {
                 read(&written, a)?;
                 write(&mut written, dst)?;
+            }
+            Instr::VectorSet { a, b, c } => {
+                read(&written, a)?;
+                read(&written, b)?;
+                read(&written, c)?;
             }
             Instr::Jump { target } if target as usize <= pc => {
                 let head = reached.get(&(target as usize)).ok_or_else(|| {
@@ -338,12 +349,13 @@ fn pass(
                 read(&written, b)?;
                 jump(&mut pending, &written, pc, target)?;
             }
-            Instr::JumpUnlessEq { a, b, target } => {
+            Instr::JumpUnlessEq { a, b, target } | Instr::JumpUnlessChars { a, b, target, .. } => {
                 read(&written, a)?;
                 read(&written, b)?;
                 jump(&mut pending, &written, pc, target)?;
             }
             Instr::JumpUnlessI { a, target, .. }
+            | Instr::JumpUnlessCharsI { a, target, .. }
             | Instr::JumpUnlessNull { a, target }
             | Instr::JumpUnlessPair { a, target } => {
                 read(&written, a)?;

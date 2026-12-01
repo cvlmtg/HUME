@@ -13,7 +13,7 @@ use std::{env, fs, process};
 
 use crate::code::{
     Arithmetic, Arity, BinaryOp, Clause, Clauses, Code, FormalsShape, InlineOp, Instr, NumericOp,
-    UnaryOp, Unit,
+    TernaryOp, UnaryOp, Unit,
 };
 use crate::compiler::{Origin, compile};
 use crate::error::{Error, Halt, Location, Span};
@@ -254,6 +254,17 @@ pub(crate) fn computed_op(instr: Instr) -> Option<InlineOp> {
         Instr::IsNull { .. } | Instr::JumpUnlessNull { .. } => InlineOp::Unary(UnaryOp::IsNull),
         Instr::IsPair { .. } | Instr::JumpUnlessPair { .. } => InlineOp::Unary(UnaryOp::IsPair),
         Instr::Not { .. } => InlineOp::Unary(UnaryOp::Not),
+        Instr::VectorLength { .. } => InlineOp::Unary(UnaryOp::VectorLength),
+        Instr::StringLength { .. } => InlineOp::Unary(UnaryOp::StringLength),
+        Instr::VectorRef { .. } => InlineOp::Binary(BinaryOp::VectorRef),
+        Instr::StringRef { .. } => InlineOp::Binary(BinaryOp::StringRef),
+        Instr::VectorSet { .. } => InlineOp::Ternary(TernaryOp::VectorSet),
+        Instr::CharIs { class, .. } => InlineOp::Unary(UnaryOp::CharIs(class)),
+        Instr::CompareChars { relation, .. }
+        | Instr::JumpUnlessChars { relation, .. }
+        | Instr::JumpUnlessCharsI { relation, .. } => {
+            InlineOp::Binary(BinaryOp::CompareChars(relation))
+        }
         _ => return None,
     })
 }

@@ -356,6 +356,12 @@ pub(crate) enum NativeCode {
     /// A closure every call runs without the VM, which a call reaches
     /// through the native, never as a compiled direct call.
     Closed { name: Symbol, closed: Rc<Closed> },
+    /// A procedure of a record type, whose type the collector traces. A
+    /// call runs it without the VM.
+    Record {
+        name: Symbol,
+        procedure: RecordProcedure,
+    },
     /// A native whose calls the VM carries out, all of them or those of
     /// some argument counts.
     Carried(Carried),
@@ -366,7 +372,9 @@ impl NativeCode {
     /// parameter object lack.
     pub(crate) fn name(&self) -> Option<Symbol> {
         match self {
-            Self::Function { name, .. } | Self::Closed { name, .. } => Some(*name),
+            Self::Function { name, .. } | Self::Closed { name, .. } | Self::Record { name, .. } => {
+                Some(*name)
+            }
             Self::Carried(carried) => carried.name(),
         }
     }
@@ -376,7 +384,7 @@ impl NativeCode {
     pub(crate) fn direct(&self, argc: usize) -> Option<Direct> {
         match self {
             Self::Function { function, .. } => Some(*function),
-            Self::Closed { .. } => None,
+            Self::Closed { .. } | Self::Record { .. } => None,
             Self::Carried(carried) => carried.direct(argc),
         }
     }
@@ -386,11 +394,6 @@ impl NativeCode {
 pub(crate) enum Carried {
     /// The protocol the VM carries out in place of a function.
     Protocol { name: Symbol, protocol: Protocol },
-    /// A procedure of a record type, whose type the collector traces.
-    Record {
-        name: Symbol,
-        procedure: RecordProcedure,
-    },
     /// A builtin whose port argument a call may leave out.
     Defaulting(Defaulting),
     /// A builtin that opens the file its first argument names and calls its
@@ -417,7 +420,6 @@ impl Carried {
     fn name(&self) -> Option<Symbol> {
         match self {
             Self::Protocol { name, .. }
-            | Self::Record { name, .. }
             | Self::Defaulting(Defaulting { name, .. })
             | Self::Binding { name, .. } => Some(*name),
             Self::Parameter { .. } | Self::Escape(_) => None,
@@ -437,7 +439,6 @@ impl Carried {
                 Some(defaulting.function.direct())
             }
             Self::Protocol { .. }
-            | Self::Record { .. }
             | Self::Defaulting(_)
             | Self::Binding { .. }
             | Self::Parameter { .. }
@@ -772,19 +773,19 @@ impl Object for Box<[u8]> {
 impl Object for NativeCode {
     fn payload_bytes(&self) -> usize {
         match self {
-            NativeCode::Carried(Carried::Record {
+            NativeCode::Record {
                 procedure:
                     RecordProcedure {
                         op: RecordOp::Construct { arguments, .. },
                         ..
                     },
                 ..
-            }) => arguments.len() * mem::size_of::<usize>(),
+            } => arguments.len() * mem::size_of::<usize>(),
             NativeCode::Function { .. }
             | NativeCode::Closed { .. }
+            | NativeCode::Record { .. }
             | NativeCode::Carried(
                 Carried::Protocol { .. }
-                | Carried::Record { .. }
                 | Carried::Defaulting(_)
                 | Carried::Binding { .. }
                 | Carried::Parameter { .. }
@@ -1755,6 +1756,7 @@ impl Heap {
                 } => Some(*op),
                 NativeCode::Function { .. }
                 | NativeCode::Closed { .. }
+                | NativeCode::Record { .. }
                 | NativeCode::Carried(_) => None,
             },
             _ => None,
@@ -2136,7 +2138,7 @@ impl Heap {
                 HeapRef::Native(slot) => {
                     if let Some(native) = self.natives.mark(slot) {
                         match native {
-                            NativeCode::Carried(Carried::Record { procedure, .. }) => {
+                            NativeCode::Record { procedure, .. } => {
                                 self.record_types.mark(procedure.record_type.0);
                             }
                             NativeCode::Carried(Carried::Parameter { value, converter }) => {

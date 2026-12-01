@@ -39,7 +39,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::code::{
     Arithmetic, BinaryOp, CaptureSource, Clause, Clauses, Code, Direct, DirectCall, InlineOp,
-    Instr, NumericOp, Reg, Relation, Takes, UnaryOp, Unit,
+    Instr, NumericOp, Reg, Relation, Takes, TernaryOp, UnaryOp, Unit,
 };
 use crate::error::{Error, Location, Span};
 use crate::heap::{ClosureHandle, EnvironmentHandle, Heap, NativeHandle};
@@ -300,6 +300,7 @@ enum Operand {
 enum InlineCall {
     Unary(UnaryOp, NodeId),
     Binary(BinaryOp, NodeId, NodeId),
+    Ternary(TernaryOp, NodeId, NodeId, NodeId),
 }
 
 enum Task<'a> {
@@ -1056,6 +1057,21 @@ impl<'a> Emitter<'a> {
                     }
                 }
             }
+            InlineCall::Ternary(op, a, b, c) => {
+                let a = self.register_operand(a, &mut next, &mut queued);
+                let b = self.register_operand(b, &mut next, &mut queued);
+                let c = self.register_operand(c, &mut next, &mut queued);
+                // The op leaves no value, and its builtin's is unspecified.
+                self.unspecified(dest, free);
+                let instr = match op {
+                    TernaryOp::VectorSet => Instr::VectorSet { a, b, c },
+                };
+                self.tasks.push(Task::Instr(instr, span));
+                for (node, register) in queued.into_iter().rev() {
+                    self.value_into(node, register, register);
+                }
+                return;
+            }
         };
         self.produce(dest, free, move |dst| operation.instr(dst), span);
         for (node, register) in queued.into_iter().rev() {
@@ -1112,6 +1128,23 @@ impl<'a> Emitter<'a> {
                             relation,
                             a,
                             b,
+                            target: 0,
+                        },
+                    })
+                }
+                Some(InlineCall::Binary(BinaryOp::CompareChars(relation), a, b)) => {
+                    let a = self.register_operand(a, &mut next, &mut queued);
+                    Some(match self.ast.node(b).kind {
+                        NodeKind::Constant(Value::Char(b)) => Instr::JumpUnlessCharsI {
+                            relation,
+                            a,
+                            b,
+                            target: 0,
+                        },
+                        _ => Instr::JumpUnlessChars {
+                            relation,
+                            a,
+                            b: self.register_operand(b, &mut next, &mut queued),
                             target: 0,
                         },
                     })
@@ -1264,6 +1297,7 @@ impl<'a> Emitter<'a> {
         match (op, operands) {
             (InlineOp::Unary(op), &[a]) => Some(InlineCall::Unary(op, a)),
             (InlineOp::Binary(op), &[a, b]) => Some(InlineCall::Binary(op, a, b)),
+            (InlineOp::Ternary(op), &[a, b, c]) => Some(InlineCall::Ternary(op, a, b, c)),
             _ => None,
         }
     }
@@ -1413,7 +1447,9 @@ impl<'a> Emitter<'a> {
             | Instr::JumpUnlessI { target, .. }
             | Instr::JumpUnlessNull { target, .. }
             | Instr::JumpUnlessPair { target, .. }
-            | Instr::JumpUnlessEq { target, .. } => *target = next,
+            | Instr::JumpUnlessEq { target, .. }
+            | Instr::JumpUnlessChars { target, .. }
+            | Instr::JumpUnlessCharsI { target, .. } => *target = next,
             instr => unreachable!("{instr:?} at {jump} is not a jump"),
         }
     }
@@ -1530,7 +1566,10 @@ fn immediate_op(op: BinaryOp) -> Option<ImmediateOp> {
         BinaryOp::Numeric(NumericOp::Compare(relation)) => Some(ImmediateOp::Compare(relation)),
         BinaryOp::Numeric(NumericOp::Arithmetic(Arithmetic::Multiply))
         | BinaryOp::Cons
-        | BinaryOp::Eq => None,
+        | BinaryOp::Eq
+        | BinaryOp::VectorRef
+        | BinaryOp::StringRef
+        | BinaryOp::CompareChars(_) => None,
     }
 }
 
@@ -1552,6 +1591,9 @@ impl Operation {
                 UnaryOp::IsNull => Instr::IsNull { dst, a },
                 UnaryOp::IsPair => Instr::IsPair { dst, a },
                 UnaryOp::Not => Instr::Not { dst, a },
+                UnaryOp::VectorLength => Instr::VectorLength { dst, a },
+                UnaryOp::StringLength => Instr::StringLength { dst, a },
+                UnaryOp::CharIs(class) => Instr::CharIs { class, dst, a },
             },
             Self::Binary(op, a, b) => match op {
                 BinaryOp::Numeric(NumericOp::Arithmetic(Arithmetic::Add)) => {
@@ -1571,6 +1613,14 @@ impl Operation {
                 },
                 BinaryOp::Cons => Instr::Cons { dst, a, b },
                 BinaryOp::Eq => Instr::Eq { dst, a, b },
+                BinaryOp::VectorRef => Instr::VectorRef { dst, a, b },
+                BinaryOp::StringRef => Instr::StringRef { dst, a, b },
+                BinaryOp::CompareChars(relation) => Instr::CompareChars {
+                    relation,
+                    dst,
+                    a,
+                    b,
+                },
             },
             Self::Immediate(op, a, b) => match op {
                 ImmediateOp::Add => Instr::AddI { dst, a, b },
@@ -1620,7 +1670,10 @@ fn reach(instr: Instr, directs: &[DirectCall]) -> u32 {
         | Instr::Multiply { dst, a, b }
         | Instr::Compare { dst, a, b, .. }
         | Instr::Eq { dst, a, b }
-        | Instr::Cons { dst, a, b } => past(dst).max(past(a)).max(past(b)),
+        | Instr::Cons { dst, a, b }
+        | Instr::VectorRef { dst, a, b }
+        | Instr::StringRef { dst, a, b }
+        | Instr::CompareChars { dst, a, b, .. } => past(dst).max(past(a)).max(past(b)),
         Instr::AddI { dst, a, .. }
         | Instr::SubtractI { dst, a, .. }
         | Instr::CompareI { dst, a, .. }
@@ -1628,9 +1681,16 @@ fn reach(instr: Instr, directs: &[DirectCall]) -> u32 {
         | Instr::Cdr { dst, a }
         | Instr::IsNull { dst, a }
         | Instr::IsPair { dst, a }
-        | Instr::Not { dst, a } => past(dst).max(past(a)),
-        Instr::JumpUnless { a, b, .. } | Instr::JumpUnlessEq { a, b, .. } => past(a).max(past(b)),
+        | Instr::Not { dst, a }
+        | Instr::VectorLength { dst, a }
+        | Instr::StringLength { dst, a }
+        | Instr::CharIs { dst, a, .. } => past(dst).max(past(a)),
+        Instr::JumpUnless { a, b, .. }
+        | Instr::JumpUnlessEq { a, b, .. }
+        | Instr::JumpUnlessChars { a, b, .. } => past(a).max(past(b)),
+        Instr::VectorSet { a, b, c } => past(a).max(past(b)).max(past(c)),
         Instr::JumpUnlessI { a, .. }
+        | Instr::JumpUnlessCharsI { a, .. }
         | Instr::JumpUnlessNull { a, .. }
         | Instr::JumpUnlessPair { a, .. } => past(a),
         Instr::Call { base, argc, .. }

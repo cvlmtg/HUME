@@ -5,7 +5,9 @@ use std::rc::Rc;
 
 use super::*;
 use crate::ErrorKind;
-use crate::code::{Arithmetic, BinaryOp, InlineOp, Instr, NumericOp, Relation, UnaryOp};
+use crate::code::{
+    Arithmetic, BinaryOp, CharClass, InlineOp, Instr, NumericOp, Relation, TernaryOp, UnaryOp,
+};
 use crate::error::{Error, Location};
 use crate::heap::{Census, ClosureHandle, EnvironmentHandle};
 use crate::printer::PrintMode;
@@ -3204,29 +3206,83 @@ const NUMERIC_OPS: [(&str, NumericOp); 8] = [
     (">=", NumericOp::Compare(Relation::GreaterOrEqual)),
 ];
 
-/// Each builtin that accepts its op's operand count alone, a call of which
-/// with that count runs inline, with its op.
-const FIXED_ARITY_OPS: [(&str, InlineOp); 7] = [
-    ("car", InlineOp::Unary(UnaryOp::Car)),
-    ("cdr", InlineOp::Unary(UnaryOp::Cdr)),
-    ("null?", InlineOp::Unary(UnaryOp::IsNull)),
-    ("pair?", InlineOp::Unary(UnaryOp::IsPair)),
-    ("not", InlineOp::Unary(UnaryOp::Not)),
-    ("cons", InlineOp::Binary(BinaryOp::Cons)),
-    ("eq?", InlineOp::Binary(BinaryOp::Eq)),
+/// Each char comparison a two-operand call of which runs inline, with its
+/// relation.
+const CHAR_COMPARE_OPS: [(&str, Relation); 5] = [
+    ("char=?", Relation::Equal),
+    ("char<?", Relation::Less),
+    ("char>?", Relation::Greater),
+    ("char<=?", Relation::LessOrEqual),
+    ("char>=?", Relation::GreaterOrEqual),
 ];
+
+/// Each variadic builtin a two-operand call of which runs inline, with its
+/// op.
+fn variadic_ops() -> impl Iterator<Item = (&'static str, InlineOp)> {
+    let numeric = NUMERIC_OPS.map(|(name, op)| (name, InlineOp::Binary(BinaryOp::Numeric(op))));
+    let chars = CHAR_COMPARE_OPS
+        .map(|(name, relation)| (name, InlineOp::Binary(BinaryOp::CompareChars(relation))));
+    numeric.into_iter().chain(chars)
+}
+
+/// Each builtin that accepts its op's operand count alone, a call of which
+/// with that count runs inline, with its op and the operands of a call that
+/// raises nothing where [`FIXED_ARITY_OPERANDS`] is defined.
+const FIXED_ARITY_OPS: [(&str, InlineOp, &str); 15] = [
+    ("car", InlineOp::Unary(UnaryOp::Car), "p"),
+    ("cdr", InlineOp::Unary(UnaryOp::Cdr), "p"),
+    ("null?", InlineOp::Unary(UnaryOp::IsNull), "p"),
+    ("pair?", InlineOp::Unary(UnaryOp::IsPair), "p"),
+    ("not", InlineOp::Unary(UnaryOp::Not), "p"),
+    ("vector-length", InlineOp::Unary(UnaryOp::VectorLength), "v"),
+    ("string-length", InlineOp::Unary(UnaryOp::StringLength), "s"),
+    (
+        "char-alphabetic?",
+        InlineOp::Unary(UnaryOp::CharIs(CharClass::Alphabetic)),
+        "c",
+    ),
+    (
+        "char-numeric?",
+        InlineOp::Unary(UnaryOp::CharIs(CharClass::Numeric)),
+        "c",
+    ),
+    (
+        "char-whitespace?",
+        InlineOp::Unary(UnaryOp::CharIs(CharClass::Whitespace)),
+        "c",
+    ),
+    ("cons", InlineOp::Binary(BinaryOp::Cons), "p p"),
+    ("eq?", InlineOp::Binary(BinaryOp::Eq), "p p"),
+    ("vector-ref", InlineOp::Binary(BinaryOp::VectorRef), "v 1"),
+    ("string-ref", InlineOp::Binary(BinaryOp::StringRef), "s 1"),
+    (
+        "vector-set!",
+        InlineOp::Ternary(TernaryOp::VectorSet),
+        "v 1 p",
+    ),
+];
+
+/// The definitions the operands of [`FIXED_ARITY_OPS`] name.
+const FIXED_ARITY_OPERANDS: &str =
+    "(define p (cons 1 2)) (define v (vector 1 2)) (define s (string #\\a #\\b)) (define c #\\a)";
+
+/// [`FIXED_ARITY_OPS`] without their operands.
+fn fixed_arity_ops() -> impl Iterator<Item = (&'static str, InlineOp)> {
+    FIXED_ARITY_OPS.into_iter().map(|(name, op, _)| (name, op))
+}
 
 /// How many operands `op` takes.
 fn operand_count(op: InlineOp) -> usize {
     match op {
         InlineOp::Unary(_) => 1,
         InlineOp::Binary(_) => 2,
+        InlineOp::Ternary(_) => 3,
     }
 }
 
 /// The operands `a`, `b`, ... of a call of `op`, space-separated.
 fn operands(op: InlineOp) -> String {
-    ["a", "b"][..operand_count(op)].join(" ")
+    ["a", "b", "c"][..operand_count(op)].join(" ")
 }
 
 /// The instructions of every code `source`'s one datum compiles to in
@@ -3255,8 +3311,7 @@ fn instructions(
 fn builtin_calls_compile_inline_by_operand_count() {
     let mut interpreter = Interpreter::new();
     let interaction = interpreter.top.interaction();
-    let numeric = NUMERIC_OPS.map(|(name, op)| (name, InlineOp::Binary(BinaryOp::Numeric(op))));
-    for (name, op) in numeric.into_iter().chain(FIXED_ARITY_OPS) {
+    for (name, op) in variadic_ops().chain(fixed_arity_ops()) {
         let operands = operands(op);
         let source = format!("(lambda ({operands}) ({name} {operands}))");
         let code = instructions(&mut interpreter, interaction, &source);
@@ -3285,6 +3340,9 @@ fn builtin_calls_compile_inline_by_operand_count() {
         ("(lambda (a) (eq? a))", true),
         ("(lambda (a b) (not a b))", true),
         ("(lambda (car p) (car p))", false),
+        ("(lambda (v) (vector-ref v))", true),
+        ("(lambda (s) (string-length s s))", true),
+        ("(lambda (vector-ref v) (vector-ref v 0))", false),
     ] {
         let code = instructions(&mut interpreter, interaction, source);
         let called = |instr: &Instr| match instr {
@@ -3314,6 +3372,73 @@ fn outcome(interpreter: &mut Interpreter, source: &str) -> Result<String, (Strin
             irritant_texts(interpreter, &error),
         )),
         Err(Halt::Exit(status)) => panic!("{source}: exits with {status:?}"),
+    }
+}
+
+#[test]
+fn inlined_char_tests_agree_with_the_native_in_every_position() {
+    const OPERANDS: [&str; 6] = [
+        "#\\a #\\b",
+        "#\\b #\\a",
+        "#\\a #\\a",
+        "'a #\\b",
+        "#\\a 'b",
+        "#\\x3bb #\\a",
+    ];
+    let mut interpreter = Interpreter::new();
+    eval(
+        &mut interpreter,
+        "(define (g p a b) (p a b)) (define (g-if p a b) (if (p a b) 'yes 'no))",
+    );
+    for (name, _) in CHAR_COMPARE_OPS {
+        eval(
+            &mut interpreter,
+            &format!(
+                "(define (f a b) ({name} a b)) (define (f-if a b) (if ({name} a b) 'yes 'no)) \
+                 (define (f-a a) (if ({name} a #\\a) 'yes 'no))"
+            ),
+        );
+        for operands in OPERANDS {
+            for (inline, native) in [("f", "g"), ("f-if", "g-if")] {
+                assert_eq!(
+                    outcome(&mut interpreter, &format!("({inline} {operands})")),
+                    outcome(&mut interpreter, &format!("({native} {name} {operands})")),
+                    "({inline} {name} {operands})"
+                );
+            }
+            let first = operands.split(' ').next().expect("two operands");
+            assert_eq!(
+                outcome(&mut interpreter, &format!("(f-a {first})")),
+                outcome(&mut interpreter, &format!("(g-if {name} {first} #\\a)")),
+                "({name} {first} #\\a)"
+            );
+        }
+    }
+    for name in ["char-alphabetic?", "char-numeric?", "char-whitespace?"] {
+        eval(
+            &mut interpreter,
+            &format!("(define (f a) ({name} a)) (define (f-if a) (if ({name} a) 'yes 'no))"),
+        );
+        for operand in [
+            "#\\a", "#\\x3bb", "#\\7", "#\\x664", "#\\space", "#\\x3000", "'a",
+        ] {
+            assert_eq!(
+                outcome(&mut interpreter, &format!("(f {operand})")),
+                outcome(
+                    &mut interpreter,
+                    &format!("((lambda (p) (p {operand})) {name})")
+                ),
+                "({name} {operand})"
+            );
+            assert_eq!(
+                outcome(&mut interpreter, &format!("(f-if {operand})")),
+                outcome(
+                    &mut interpreter,
+                    &format!("((lambda (p) (if (p {operand}) 'yes 'no)) {name})")
+                ),
+                "(if ({name} {operand}) ...)"
+            );
+        }
     }
 }
 
@@ -3435,14 +3560,33 @@ fn calls_compiled_after_an_op_is_rebound_follow_the_rebinding() {
 
 #[test]
 fn inlined_errors_match_native_errors() {
-    for (name, a, b) in [
-        ("+", "'a", "1"),
-        ("<", "'a", "1"),
-        ("*", "4294967296", "4294967296"),
+    for (name, operands) in [
+        ("+", "'a 1"),
+        ("<", "'a 1"),
+        ("*", "4294967296 4294967296"),
+        ("car", "5"),
+        ("cdr", "5"),
+        ("vector-length", "\"v\""),
+        ("string-length", "#(1)"),
+        ("vector-ref", "\"v\" 0"),
+        ("vector-ref", "#(1) 1"),
+        ("vector-ref", "#(1) -1"),
+        ("vector-ref", "#(1) 1.0"),
+        ("string-ref", "#(1) 0"),
+        ("string-ref", "\"a\" 1"),
+        ("string-ref", "\"a\" 'x"),
+        ("vector-set!", "'v 0 1"),
+        ("vector-set!", "(vector 1) 1 2"),
+        ("vector-set!", "#(1) 0 2"),
+        ("char=?", "'a #\\b"),
+        ("char<?", "#\\a 1"),
+        ("char-alphabetic?", "1"),
+        ("char-numeric?", "\"1\""),
+        ("char-whitespace?", "'x"),
     ] {
         let mut interpreter = Interpreter::new();
-        let inline = format!("({name} {a} {b})");
-        let call = format!("(p {a} {b})");
+        let inline = format!("({name} {operands})");
+        let call = format!("(p {operands})");
         let native = format!("((lambda (p) {call}) {name})");
         let inline_error = eval_error(&mut interpreter, &inline);
         let native_error = eval_error(&mut interpreter, &native);
@@ -3815,6 +3959,66 @@ fn a_fused_test_branches_as_its_value_does() {
 }
 
 #[test]
+fn a_native_gives_its_value_or_raises_alike_on_every_call_path() {
+    let mut interpreter = Interpreter::new();
+    interpreter.define_native("twice", Arity::Exactly(1), |_, arguments| match arguments {
+        [Value::Fixnum(n)] => Ok(Value::Fixnum(2 * n)),
+        _ => Err(Error::new("not a fixnum", arguments)),
+    });
+    eval(
+        &mut interpreter,
+        "(define-record-type cell (make-cell v) cell? (v cell-v set-cell-v!)) \
+         (define (tail x) (twice x)) \
+         (define (effect x) (twice x) 'done) \
+         (define (record x) (let ((c (make-cell x))) (set-cell-v! c (twice (cell-v c))) (cell-v c)))",
+    );
+    let (native, registered) = (
+        interpreter.vm.stats.native_calls,
+        interpreter.vm.stats.registered_calls,
+    );
+    assert_values(
+        &mut interpreter,
+        &[
+            ("(twice 2)", "4"),
+            ("(tail 3)", "6"),
+            ("(effect 3)", "done"),
+            ("(record 5)", "10"),
+            ("(call-with-values (lambda () (twice 4)) list)", "(8)"),
+            ("(let-values (((a) (twice 6))) a)", "12"),
+            (
+                "(call-with-values (lambda () (cell-v (make-cell 7))) list)",
+                "(7)",
+            ),
+        ],
+    );
+    // `twice` six times, the record procedures `make-cell` twice, `cell-v`
+    // three times and `set-cell-v!` once, and `list` twice as a consumer.
+    assert_eq!(interpreter.vm.stats.native_calls - native, 14);
+    assert_eq!(interpreter.vm.stats.registered_calls - registered, 6);
+
+    // A tail call of a native raises with the calling frame whole.
+    let tail = "(define (tail-again x) (twice x))";
+    let outer = "(define (outer x) (+ 1 (twice x)))";
+    eval(&mut interpreter, tail);
+    eval(&mut interpreter, outer);
+    for (call, inner) in [
+        ("(twice 'a)", None),
+        ("(tail-again 'a)", Some(tail)),
+        ("(outer 'a)", Some(outer)),
+    ] {
+        let error = eval_error(&mut interpreter, call);
+        assert_eq!(error.message(), "not a fixnum", "{call}");
+        assert_eq!(irritant_texts(&interpreter, &error), ["a"], "{call}");
+        let expected: Vec<Location> = inner
+            .map(|define| at(Some(span_of(define, "(twice x)"))))
+            .into_iter()
+            .chain([at(Some(span_of(call, call)))])
+            .collect();
+        assert_eq!(error.backtrace(), expected, "{call}");
+    }
+}
+
+#[test]
 fn a_call_of_a_builtin_runs_no_registered_function() {
     let mut interpreter = Interpreter::new();
     let (native, registered) = (
@@ -3948,19 +4152,31 @@ fn code_compiled_after_an_op_is_rebound_calls_the_new_binding() {
     assert_eq!(calls.get(), 1000);
 }
 
-/// A call of `name`, the builtin of `op`, with `p` as each operand: a pair
-/// the caller's interpreter defines.
-fn fixed_arity_call(name: &str, op: InlineOp) -> String {
-    let operands = vec!["p"; operand_count(op)].join(" ");
-    format!("({name} {operands})")
+#[test]
+fn an_inlined_vector_set_gives_the_builtin_value_in_every_position() {
+    let mut interpreter = Interpreter::new();
+    let positions = |f: &str| {
+        format!(
+            "(let ((v (vector 1 2))) \
+               (define (tail) ({f} v 0 'a)) \
+               (list ({f} v 1 'b) (tail) (begin ({f} v 0 'c) v)))"
+        )
+    };
+    let inline = eval(&mut interpreter, &positions("vector-set!"));
+    let inline = written(&interpreter, inline);
+    let native = eval(
+        &mut interpreter,
+        &format!("((lambda (f) {}) vector-set!)", positions("f")),
+    );
+    assert_eq!(inline, written(&interpreter, native));
 }
 
 #[test]
 fn inlined_fixed_arity_calls_make_no_native_call() {
-    for (name, op) in FIXED_ARITY_OPS {
+    for (name, _, operands) in FIXED_ARITY_OPS {
         let mut interpreter = Interpreter::new();
-        eval(&mut interpreter, "(define p (cons 1 2))");
-        let call = fixed_arity_call(name, op);
+        eval(&mut interpreter, FIXED_ARITY_OPERANDS);
+        let call = format!("({name} {operands})");
         let source = format!("(do ((i 0 (+ i 1))) ((= i 1000) i) {call})");
         let before = interpreter.vm.stats.native_calls;
         let value = eval(&mut interpreter, &source);
@@ -3971,13 +4187,12 @@ fn inlined_fixed_arity_calls_make_no_native_call() {
 
 #[test]
 fn code_compiled_after_a_fixed_arity_op_is_rebound_calls_the_new_binding() {
-    for (name, op) in FIXED_ARITY_OPS {
+    for (name, op, operands) in FIXED_ARITY_OPS {
         let mut interpreter = Interpreter::new();
-        let call = fixed_arity_call(name, op);
-        let run = format!("(do ((i 0 (+ i 1))) ((= i 1000) i) {call})");
+        let run = format!("(do ((i 0 (+ i 1))) ((= i 1000) i) ({name} {operands}))");
         eval(
             &mut interpreter,
-            &format!("(define p (cons 1 2)) (define (before) {run})"),
+            &format!("{FIXED_ARITY_OPERANDS} (define (before) {run})"),
         );
         let calls = Rc::new(Cell::new(0));
         let counted = Rc::clone(&calls);
@@ -4001,34 +4216,6 @@ fn code_compiled_after_a_fixed_arity_op_is_rebound_calls_the_new_binding() {
         &mut interpreter,
         &[("(let ((car cdr)) (car '(1 2)))", "(2)")],
     );
-}
-
-#[test]
-fn inlined_pair_errors_match_native_errors() {
-    for name in ["car", "cdr"] {
-        let mut interpreter = Interpreter::new();
-        let inline = format!("({name} 5)");
-        let call = "(f 5)";
-        let native = format!("((lambda (f) {call}) {name})");
-        let inline_error = eval_error(&mut interpreter, &inline);
-        let native_error = eval_error(&mut interpreter, &native);
-        assert_eq!(inline_error.message(), native_error.message(), "{inline}");
-        assert_eq!(
-            irritant_texts(&interpreter, &inline_error),
-            irritant_texts(&interpreter, &native_error),
-            "{inline}"
-        );
-        assert_eq!(
-            inline_error.backtrace().first(),
-            Some(&at(Some(span_of(&inline, &inline)))),
-            "{inline}"
-        );
-        assert_eq!(
-            native_error.backtrace().first(),
-            Some(&at(Some(span_of(&native, call)))),
-            "{native}"
-        );
-    }
 }
 
 #[test]

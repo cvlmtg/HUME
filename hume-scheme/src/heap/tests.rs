@@ -1097,7 +1097,7 @@ fn allocation_counts_slot_and_payload_bytes() {
     heap.alloc_record(record_type, vec![Value::Fixnum(1), Value::Fixnum(2)]);
     assert_eq!(added(&heap), mem::size_of::<Slot<RecordSlot>>() + 2 * 16);
     let name = heap.intern("make");
-    heap.alloc_native_slot(NativeCode::Carried(Carried::Record {
+    heap.alloc_native_slot(NativeCode::Record {
         name,
         procedure: RecordProcedure {
             record_type,
@@ -1106,7 +1106,7 @@ fn allocation_counts_slot_and_payload_bytes() {
                 arguments: Box::new([1, 0]),
             },
         },
-    }));
+    });
     assert_eq!(
         added(&heap),
         mem::size_of::<Slot<NativeCode>>() + 2 * mem::size_of::<usize>()

@@ -12,13 +12,11 @@ use std::ops::Range;
 use crate::builtin::{Builtin, index};
 use crate::case::{fold_chars, fold_text};
 use crate::chars::character;
-use crate::code::Relation;
+use crate::code::{BinaryOp, InlineOp, Relation, UnaryOp};
 use crate::error::Error;
 use crate::heap::{Heap, OutOfMemory, StringHandle, StringText, Text, Writable};
 use crate::lists;
-use crate::sequence::{
-    Bounds, Fillable, Indexed, append, copy_into, fill, get, length, range_of, set, to_list,
-};
+use crate::sequence::{Bounds, Fillable, Indexed, append, copy_into, fill, range_of, set, to_list};
 use crate::value::Value;
 
 /// `value` as a string, for an argument whose template is string.
@@ -152,8 +150,8 @@ pub(crate) const PROCEDURES: &[Builtin] = &[
     }),
     Builtin::unary_optional("make-string", make_string),
     Builtin::rest("string", from_characters),
-    Builtin::unary("string-length", length::<StringHandle>),
-    Builtin::binary("string-ref", get::<StringHandle>),
+    Builtin::op("string-length", InlineOp::Unary(UnaryOp::StringLength)),
+    Builtin::op("string-ref", InlineOp::Binary(BinaryOp::StringRef)),
     Builtin::chained("string=?", |heap, arguments| {
         compare(heap, arguments, Relation::Equal, StringText::cmp)
     }),

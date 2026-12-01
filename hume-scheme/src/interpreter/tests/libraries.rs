@@ -1948,15 +1948,17 @@ fn name_lookups_cost_the_same_in_every_environment() {
 #[test]
 fn standard_calls_compile_inline_and_run_in_every_position() {
     let mut interpreter = Interpreter::new();
-    let base = environment_of(&mut interpreter, "(environment '(scheme base))");
-    let numeric = NUMERIC_OPS.map(|(name, op)| (name, InlineOp::Binary(BinaryOp::Numeric(op))));
-    for (name, op) in numeric.into_iter().chain(FIXED_ARITY_OPS) {
+    let standard = environment_of(
+        &mut interpreter,
+        "(environment '(scheme base) '(scheme char))",
+    );
+    for (name, op) in variadic_ops().chain(fixed_arity_ops()) {
         let operands = operands(op);
         for source in [
             format!("(lambda ({operands}) ({name} {operands}))"),
             format!("(lambda ({operands}) (let ((v ({name} {operands}))) v))"),
         ] {
-            let code = instructions(&mut interpreter, base, &source);
+            let code = instructions(&mut interpreter, standard, &source);
             assert!(
                 code.iter().any(|&instr| computed_op(instr) == Some(op)),
                 "{source}: {code:?}"

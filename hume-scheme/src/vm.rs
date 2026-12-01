@@ -125,7 +125,7 @@ use crate::heap::{
 use crate::lists::Builder;
 use crate::toplevel::TopLevel;
 use crate::value::{Procedure, Value, eqv};
-use crate::{lists, records};
+use crate::{chars, lists, records, sequence};
 use control::{Capture, Control, ControlCall, Controlling, PortCall};
 pub(crate) use dynamic::Continuation;
 use dynamic::DynamicEnv;
@@ -220,6 +220,31 @@ enum Function {
     Closed(Rc<Closed>),
     /// A record procedure, which [`records::call`] runs.
     Record(NativeHandle),
+}
+
+impl Function {
+    /// The value of the call of this code, the code of the procedure
+    /// `operator`, with `arguments`, or the error it raises.
+    #[inline(always)]
+    fn run(&self, heap: &mut Heap, arguments: &[Value], operator: &Value) -> Result<Value, Error> {
+        match self {
+            &Self::Direct(direct) => direct.call(heap, arguments, operator),
+            Self::Closed(closed) => call_closed(closed, heap, arguments, operator),
+            Self::Record(procedure) => records::call(heap, *procedure, arguments),
+        }
+    }
+}
+
+/// What a call of `native`, whose code is `code`, with `argc` arguments
+/// runs without the VM, or the code the VM carries such a call out by.
+#[inline(always)]
+fn function(code: &NativeCode, native: NativeHandle, argc: usize) -> Result<Function, &Carried> {
+    match code {
+        &NativeCode::Function { function, .. } => Ok(Function::Direct(function)),
+        NativeCode::Closed { closed, .. } => Ok(Function::Closed(Rc::clone(closed))),
+        NativeCode::Record { .. } => Ok(Function::Record(native)),
+        NativeCode::Carried(carried) => carried.direct(argc).map(Function::Direct).ok_or(carried),
+    }
 }
 
 /// What a call of a native procedure runs.
@@ -779,6 +804,60 @@ impl Vm {
                         self.stacks[at(dst)] = Value::Bool(!self.stacks[at(a)].is_true());
                         Ok(())
                     }
+                    Instr::VectorLength { dst, a } => {
+                        sequence::length::<VectorHandle>(heap, self.stacks[at(a)])
+                            .map(|value| self.stacks[at(dst)] = value)
+                    }
+                    Instr::StringLength { dst, a } => {
+                        sequence::length::<StringHandle>(heap, self.stacks[at(a)])
+                            .map(|value| self.stacks[at(dst)] = value)
+                    }
+                    Instr::VectorRef { dst, a, b } => {
+                        sequence::get::<VectorHandle>(heap, self.stacks[at(a)], self.stacks[at(b)])
+                            .map(|value| self.stacks[at(dst)] = value)
+                    }
+                    Instr::CharIs { class, dst, a } => chars::is(class, self.stacks[at(a)])
+                        .map(|value| self.stacks[at(dst)] = value),
+                    Instr::CompareChars {
+                        relation,
+                        dst,
+                        a,
+                        b,
+                    } => chars::holds(relation, self.stacks[at(a)], self.stacks[at(b)])
+                        .map(|holds| self.stacks[at(dst)] = Value::Bool(holds)),
+                    Instr::JumpUnlessChars {
+                        relation,
+                        a,
+                        b,
+                        target,
+                    } => chars::holds(relation, self.stacks[at(a)], self.stacks[at(b)]).map(
+                        |holds| {
+                            if !holds {
+                                pc = target as usize;
+                            }
+                        },
+                    ),
+                    Instr::JumpUnlessCharsI {
+                        relation,
+                        a,
+                        b,
+                        target,
+                    } => chars::holds(relation, self.stacks[at(a)], Value::Char(b)).map(|holds| {
+                        if !holds {
+                            pc = target as usize;
+                        }
+                    }),
+                    Instr::VectorSet { a, b, c } => sequence::set::<VectorHandle>(
+                        heap,
+                        self.stacks[at(a)],
+                        self.stacks[at(b)],
+                        self.stacks[at(c)],
+                    )
+                    .map(|_| ()),
+                    Instr::StringRef { dst, a, b } => {
+                        sequence::get::<StringHandle>(heap, self.stacks[at(a)], self.stacks[at(b)])
+                            .map(|value| self.stacks[at(dst)] = value)
+                    }
                     Instr::Jump { target } => {
                         pc = target as usize;
                         Ok(())
@@ -873,8 +952,23 @@ impl Vm {
                             Instr::TailCall { .. } => Place::InPlace,
                             _ => Place::Above,
                         };
-                        self.stacks.cut_values(at(call) + 1 + argc as usize);
-                        self.call(heap, argc as usize, place)?;
+                        // As `call` does, but a native that runs without
+                        // the VM runs on the registers, as a direct call
+                        // does, and the running frame goes on.
+                        if let Value::Closure(closure) = self.stacks[at(call)] {
+                            self.stacks.cut_values(at(call) + 1 + argc as usize);
+                            self.call_closure(heap, closure, argc as usize, place)?;
+                        } else if let Place::Above = place
+                            && self.run_function(heap, at(call), argc as usize)?
+                        {
+                            if heap.needs_collection() {
+                                return Ok(());
+                            }
+                            continue;
+                        } else {
+                            self.stacks.cut_values(at(call) + 1 + argc as usize);
+                            self.call_native(heap, argc as usize, place)?;
+                        }
                         if heap.needs_collection() {
                             return Ok(());
                         }
@@ -1116,6 +1210,32 @@ impl Vm {
         }
     }
 
+    /// Runs the call whose operator is at the stack index `operator_at`
+    /// with the `argc` values after it, when the operator is a native that
+    /// runs without the VM, and puts its value in the operator's place.
+    /// Returns whether the operator was such a native.
+    #[inline(never)]
+    fn run_function(
+        &mut self,
+        heap: &mut Heap,
+        operator_at: usize,
+        argc: usize,
+    ) -> Result<bool, Error> {
+        let Value::Native(native) = self.stacks[operator_at] else {
+            return Ok(false);
+        };
+        let Ok(function) = function(heap.native(native), native, argc) else {
+            return Ok(false);
+        };
+        #[cfg(test)]
+        self.count_native(&function);
+        let first = operator_at + 1;
+        let arguments = &self.stacks.values()[first..first + argc];
+        let value = function.run(heap, arguments, &self.stacks[operator_at])?;
+        self.stacks[operator_at] = value;
+        Ok(true)
+    }
+
     /// Starts `call`, a call of a native procedure whose `argc` arguments lie
     /// on top of the stack, where `place` says, as [`Vm::call`] does.
     fn start_native(
@@ -1195,21 +1315,12 @@ impl Vm {
         native: NativeHandle,
         mut argc: usize,
     ) -> Result<NativeResolution, Error> {
-        let carried = match heap.native(native) {
-            &NativeCode::Function { function, .. } => {
-                let call = NativeCall::Function(Function::Direct(function));
-                return Ok(NativeResolution::Call(call, argc));
+        let carried = match function(heap.native(native), native, argc) {
+            Ok(function) => {
+                return Ok(NativeResolution::Call(NativeCall::Function(function), argc));
             }
-            NativeCode::Closed { closed, .. } => {
-                let call = NativeCall::Function(Function::Closed(Rc::clone(closed)));
-                return Ok(NativeResolution::Call(call, argc));
-            }
-            NativeCode::Carried(carried) => carried,
+            Err(carried) => carried,
         };
-        if let Some(direct) = carried.direct(argc) {
-            let call = NativeCall::Function(Function::Direct(direct));
-            return Ok(NativeResolution::Call(call, argc));
-        }
         let call = match (carried, argc) {
             (Carried::Protocol { protocol, .. }, _) => {
                 let operator_at = self.operator_at(argc);
@@ -1318,7 +1429,6 @@ impl Vm {
                 NativeCall::Control(ControlCall::Port(PortCall::Bound(*direction)))
             }
             (Carried::Parameter { .. }, 0) => NativeCall::Values(Delivering::Parameter(native)),
-            (Carried::Record { .. }, _) => NativeCall::Function(Function::Record(native)),
             (Carried::Escape(continuation), _) => {
                 if !self.live(*continuation) {
                     return Err(Error::inactive_continuation(operator));
@@ -1495,24 +1605,23 @@ impl Vm {
     ) -> Result<(), Error> {
         let operator_at = self.operator_at(argc);
         #[cfg(test)]
-        {
-            self.stats.native_calls += 1;
-        }
+        self.count_native(function);
         let arguments = &self.stacks.values()[operator_at + 1..];
-        let value = match function {
-            &Function::Direct(direct) => direct.call(heap, arguments, &self.stacks[operator_at]),
-            Function::Closed(closed) => {
-                #[cfg(test)]
-                if let Closed::Registered { .. } = **closed {
-                    self.stats.registered_calls += 1;
-                }
-                call_closed(closed, heap, arguments, &self.stacks[operator_at])
-            }
-            Function::Record(procedure) => records::call(heap, *procedure, arguments),
-        }?;
+        let value = function.run(heap, arguments, &self.stacks[operator_at])?;
         self.stacks.cut_values(operator_at);
         self.stacks.push(value);
         Ok(())
+    }
+
+    /// Counts a call of a native that runs `function`.
+    #[cfg(test)]
+    fn count_native(&mut self, function: &Function) {
+        self.stats.native_calls += 1;
+        if let Function::Closed(closed) = function
+            && let Closed::Registered { .. } = **closed
+        {
+            self.stats.registered_calls += 1;
+        }
     }
 
     /// The entries of the outermost `active` frames, innermost first: a

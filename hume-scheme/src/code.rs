@@ -66,6 +66,7 @@ impl Relation {
 pub(crate) enum InlineOp {
     Unary(UnaryOp),
     Binary(BinaryOp),
+    Ternary(TernaryOp),
 }
 
 /// An op of one operand.
@@ -76,6 +77,18 @@ pub(crate) enum UnaryOp {
     IsNull,
     IsPair,
     Not,
+    VectorLength,
+    StringLength,
+    /// Whether a character is of the class.
+    CharIs(CharClass),
+}
+
+/// A class of characters a builtin tests for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CharClass {
+    Alphabetic,
+    Numeric,
+    Whitespace,
 }
 
 /// An op of two operands.
@@ -84,6 +97,16 @@ pub(crate) enum BinaryOp {
     Numeric(NumericOp),
     Cons,
     Eq,
+    VectorRef,
+    StringRef,
+    /// A comparison of two characters, whose builtin is variadic.
+    CompareChars(Relation),
+}
+
+/// An op of three operands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TernaryOp {
+    VectorSet,
 }
 
 /// A numeric op, whose builtin is variadic.
@@ -664,6 +687,43 @@ pub(crate) enum Instr {
         dst: Reg,
         a: Reg,
     },
+    VectorLength {
+        dst: Reg,
+        a: Reg,
+    },
+    StringLength {
+        dst: Reg,
+        a: Reg,
+    },
+    CharIs {
+        class: CharClass,
+        dst: Reg,
+        a: Reg,
+    },
+    CompareChars {
+        relation: Relation,
+        dst: Reg,
+        a: Reg,
+        b: Reg,
+    },
+    VectorRef {
+        dst: Reg,
+        a: Reg,
+        b: Reg,
+    },
+    StringRef {
+        dst: Reg,
+        a: Reg,
+        b: Reg,
+    },
+    /// Stores `c` at the index `b` of the vector `a`. It has no `dst`: what
+    /// takes its value takes the unspecified value from the next
+    /// instruction.
+    VectorSet {
+        a: Reg,
+        b: Reg,
+        c: Reg,
+    },
     /// Continues at this pc.
     Jump {
         target: u32,
@@ -686,6 +746,21 @@ pub(crate) enum Instr {
         relation: Relation,
         a: Reg,
         b: i32,
+        target: u32,
+    },
+    /// Continues at `target` unless the characters `a` and `b` stand in
+    /// `relation`, raising as [`Instr::CompareChars`] does.
+    JumpUnlessChars {
+        relation: Relation,
+        a: Reg,
+        b: Reg,
+        target: u32,
+    },
+    /// As [`Instr::JumpUnlessChars`] with the character `b`.
+    JumpUnlessCharsI {
+        relation: Relation,
+        a: Reg,
+        b: char,
         target: u32,
     },
     /// Continues at `target` unless `a` is the empty list.
@@ -790,6 +865,15 @@ impl Instr {
             | Self::IsNull { .. }
             | Self::IsPair { .. }
             | Self::Not { .. }
+            | Self::VectorLength { .. }
+            | Self::StringLength { .. }
+            | Self::VectorRef { .. }
+            | Self::StringRef { .. }
+            | Self::VectorSet { .. }
+            | Self::CharIs { .. }
+            | Self::CompareChars { .. }
+            | Self::JumpUnlessChars { .. }
+            | Self::JumpUnlessCharsI { .. }
             | Self::Jump { .. }
             | Self::JumpIfFalse { .. }
             | Self::JumpUnless { .. }

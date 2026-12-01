@@ -4,7 +4,7 @@ pub(crate) mod unicode;
 
 use crate::builtin::Builtin;
 use crate::case::{downcase, simple_fold, upcase};
-use crate::code::Relation;
+use crate::code::{BinaryOp, CharClass, InlineOp, Relation, UnaryOp};
 use crate::error::Error;
 use crate::value::Value;
 
@@ -18,12 +18,38 @@ pub(crate) fn character(value: Value) -> Result<char, Error> {
 
 /// Whether the characters of `arguments`, each mapped by `key`, stand in
 /// `relation` to the one after them.
+/// Whether the characters `a` and `b` stand in `relation`: what a call of
+/// that relation's comparison with them returns, or raises.
+pub(crate) fn holds(relation: Relation, a: Value, b: Value) -> Result<bool, Error> {
+    Ok(relation.admits(character(a)?.cmp(&character(b)?)))
+}
+
+/// `char=?`, `char<?`, `char>?`, `char<=?` and `char>=?`, by `relation`.
+pub(crate) fn chain(relation: Relation, arguments: &[Value]) -> Result<Value, Error> {
+    compare(arguments, relation, |c| c)
+}
+
+/// `char-alphabetic?`, `char-numeric?` and `char-whitespace?`, by `class`.
+pub(crate) fn is(class: CharClass, argument: Value) -> Result<Value, Error> {
+    classify(argument, |c| class.admits(c))
+}
+
+impl CharClass {
+    fn admits(self, c: char) -> bool {
+        match self {
+            Self::Alphabetic => c.is_alphabetic(),
+            Self::Numeric => unicode::decimal_digit(c).is_some(),
+            Self::Whitespace => c.is_whitespace(),
+        }
+    }
+}
+
 fn compare(arguments: &[Value], relation: Relation, key: fn(char) -> char) -> Result<Value, Error> {
     relation.chain(arguments, character, key, |a, b| Some(a.cmp(b)))
 }
 
 /// `test` of the character `argument`.
-fn classify(argument: Value, test: fn(char) -> bool) -> Result<Value, Error> {
+fn classify(argument: Value, test: impl Fn(char) -> bool) -> Result<Value, Error> {
     Ok(Value::Bool(test(character(argument)?)))
 }
 
@@ -48,23 +74,21 @@ fn integer_to_char(argument: Value) -> Result<Value, Error> {
 }
 
 /// The character procedures, each under its report name.
+const fn compare_chars(relation: Relation) -> InlineOp {
+    InlineOp::Binary(BinaryOp::CompareChars(relation))
+}
+
+const fn char_is(class: CharClass) -> InlineOp {
+    InlineOp::Unary(UnaryOp::CharIs(class))
+}
+
 pub(crate) const PROCEDURES: &[Builtin] = &[
     Builtin::unary("char?", |_, a| Ok(Value::Bool(matches!(a, Value::Char(_))))),
-    Builtin::chained("char=?", |_, arguments| {
-        compare(arguments, Relation::Equal, |c| c)
-    }),
-    Builtin::chained("char<?", |_, arguments| {
-        compare(arguments, Relation::Less, |c| c)
-    }),
-    Builtin::chained("char>?", |_, arguments| {
-        compare(arguments, Relation::Greater, |c| c)
-    }),
-    Builtin::chained("char<=?", |_, arguments| {
-        compare(arguments, Relation::LessOrEqual, |c| c)
-    }),
-    Builtin::chained("char>=?", |_, arguments| {
-        compare(arguments, Relation::GreaterOrEqual, |c| c)
-    }),
+    Builtin::op("char=?", compare_chars(Relation::Equal)),
+    Builtin::op("char<?", compare_chars(Relation::Less)),
+    Builtin::op("char>?", compare_chars(Relation::Greater)),
+    Builtin::op("char<=?", compare_chars(Relation::LessOrEqual)),
+    Builtin::op("char>=?", compare_chars(Relation::GreaterOrEqual)),
     Builtin::chained("char-ci=?", |_, arguments| {
         compare(arguments, Relation::Equal, simple_fold)
     }),
@@ -80,11 +104,9 @@ pub(crate) const PROCEDURES: &[Builtin] = &[
     Builtin::chained("char-ci>=?", |_, arguments| {
         compare(arguments, Relation::GreaterOrEqual, simple_fold)
     }),
-    Builtin::unary("char-alphabetic?", |_, a| classify(a, char::is_alphabetic)),
-    Builtin::unary("char-numeric?", |_, a| {
-        classify(a, |c| unicode::decimal_digit(c).is_some())
-    }),
-    Builtin::unary("char-whitespace?", |_, a| classify(a, char::is_whitespace)),
+    Builtin::op("char-alphabetic?", char_is(CharClass::Alphabetic)),
+    Builtin::op("char-numeric?", char_is(CharClass::Numeric)),
+    Builtin::op("char-whitespace?", char_is(CharClass::Whitespace)),
     Builtin::unary("char-upper-case?", |_, a| classify(a, char::is_uppercase)),
     Builtin::unary("char-lower-case?", |_, a| classify(a, char::is_lowercase)),
     Builtin::unary("digit-value", |_, a| digit_value(a)),
