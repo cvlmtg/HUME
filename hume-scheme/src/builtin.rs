@@ -14,6 +14,7 @@ use crate::heap::{
 };
 use crate::host::Host;
 use crate::lists::Path;
+use crate::operation::Operation;
 use crate::ports::{Direction, Streams};
 use crate::sequence::Bounds;
 use crate::symbol::Symbol;
@@ -43,6 +44,15 @@ pub(crate) type TernaryFn = fn(&mut Heap, Value, Value, Value) -> Result<Value, 
 /// The code of a builtin written as a native function of its one argument
 /// and an optional second.
 pub(crate) type UnaryOptionalFn = fn(&mut Heap, Value, Option<Value>) -> Result<Value, Error>;
+
+/// The code of a builtin written as a native function of its four
+/// arguments.
+pub(crate) type QuaternaryFn = fn(&mut Heap, Value, Value, Value, Value) -> Result<Value, Error>;
+
+/// The code of a builtin written as a native function of its five
+/// arguments.
+pub(crate) type QuinaryFn =
+    fn(&mut Heap, Value, Value, Value, Value, Value) -> Result<Value, Error>;
 
 /// The code of a builtin written as a native function of one, two or three
 /// arguments and the range of elements the optional `start` and `end` after
@@ -82,6 +92,11 @@ pub(crate) struct Builtin {
 }
 
 impl Builtin {
+    /// The name the builtin is bound under.
+    pub(crate) const fn name(&self) -> &'static str {
+        self.name
+    }
+
     /// A new native procedure that is this builtin, with its name.
     pub(crate) fn alloc(&self, heap: &mut Heap) -> (Symbol, NativeHandle) {
         let name = heap.intern(self.name);
@@ -113,6 +128,14 @@ impl Builtin {
 
     pub(crate) const fn ternary(name: &'static str, f: TernaryFn) -> Self {
         Self::function(name, Direct::Ternary(f))
+    }
+
+    pub(crate) const fn quaternary(name: &'static str, f: QuaternaryFn) -> Self {
+        Self::function(name, Direct::Quaternary(f))
+    }
+
+    pub(crate) const fn quinary(name: &'static str, f: QuinaryFn) -> Self {
+        Self::function(name, Direct::Quinary(f))
     }
 
     pub(crate) const fn unary_optional(name: &'static str, f: UnaryOptionalFn) -> Self {
@@ -152,6 +175,11 @@ impl Builtin {
     /// The builtin of the numeric op `op`, which is variadic.
     pub(crate) const fn inline(name: &'static str, op: NumericOp) -> Self {
         Self::op(name, InlineOp::Binary(BinaryOp::Numeric(op)))
+    }
+
+    /// The builtin the VM carries out as `operation`, which names it.
+    pub(crate) const fn operation(operation: Operation) -> Self {
+        Self::protocol(operation.name(), Protocol::Operation(operation))
     }
 
     /// The builtin the VM carries out as `protocol`.
@@ -245,6 +273,14 @@ impl Direct {
             },
             Self::Ternary(f) => match *arguments {
                 [a, b, c] => f(heap, a, b, c),
+                _ => wrong_number(operator, arguments),
+            },
+            Self::Quaternary(f) => match *arguments {
+                [a, b, c, d] => f(heap, a, b, c, d),
+                _ => wrong_number(operator, arguments),
+            },
+            Self::Quinary(f) => match *arguments {
+                [a, b, c, d, e] => f(heap, a, b, c, d, e),
                 _ => wrong_number(operator, arguments),
             },
             Self::UnaryOptional(f) => match *arguments {

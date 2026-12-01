@@ -77,6 +77,9 @@ fn every_table_holds_the_predefined_symbols() {
             Symbol::INCLUDE_LIBRARY_DECLARATIONS,
             "include-library-declarations",
         ),
+        (Symbol::HASH_BOUND, "hash-bound"),
+        (Symbol::HASH_SALT, "hash-salt"),
+        (Symbol::COMPARATOR_IF, "comparator-if<=>"),
     ];
     assert_eq!(PREDEFINED, predefined);
     for (id, (symbol, name)) in (0..).zip(predefined) {

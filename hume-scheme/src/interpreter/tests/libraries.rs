@@ -7,8 +7,9 @@ use crate::features::FEATURES;
 use crate::heap::EnvironmentHandle;
 use crate::library::LibraryNamePart;
 use crate::testing::{
-    SOURCE_NAME, TestHost, assert_error, assert_raises, assert_values_of, compile_source_in,
-    computed_op, halt_error, recursion_at_depth, serve_libraries, serve_loads, span_of,
+    SOURCE_NAME, SRFI_128_NAMES, TestHost, assert_error, assert_raises, assert_values_of,
+    compile_source_in, computed_op, halt_error, recursion_at_depth, serve_libraries, serve_loads,
+    span_of,
 };
 
 const LIST: &str = "'(1 2 3 4)";
@@ -338,9 +339,12 @@ fn features_lists_the_feature_identifiers() {
     let expected: BTreeSet<String> = FEATURES.iter().map(|&name| name.to_owned()).collect();
     assert_eq!(names, expected);
     assert!(names.contains("r7rs"));
+    assert!(names.contains("srfi-128"));
     assert_values(
         &mut interpreter,
         &[
+            ("(cond-expand (srfi-128 'y) (else 'n))", "y"),
+            ("(cond-expand (srfi-129 'y) (else 'n))", "n"),
             ("(exact->inexact 1)", "1.0"),
             ("(inexact->exact 2.0)", "2"),
             ("(eq? exact->inexact inexact)", "#t"),
@@ -2010,4 +2014,148 @@ fn a_loaded_library_survives_a_collection_when_nothing_else_holds_it() {
     assert_eq!(interpreter.top.libraries.stats.loads, 1);
     let again: Vec<EnvironmentHandle> = interpreter.top.libraries.environments().collect();
     assert_eq!(again, loaded);
+}
+
+#[test]
+fn a_provided_library_never_reaches_the_resolver() {
+    let mut interpreter = Interpreter::new();
+    let calls = serve_libraries(&mut interpreter, &[]);
+    assert_values(
+        &mut interpreter,
+        &[
+            ("(import (srfi 128)) (comparator? 1)", "#f"),
+            ("(cond-expand ((library (srfi 128)) 'y) (else 'n))", "y"),
+            ("(cond-expand ((library (srfi 129)) 'y) (else 'n))", "n"),
+        ],
+    );
+    assert_eq!(*calls.borrow(), ["(srfi 129)"]);
+    assert_program_raises(
+        &mut interpreter,
+        "(import (srfi 1))",
+        "unknown library",
+        &["(srfi 1)", "\"no library (srfi 1)\""],
+    );
+    assert_eq!(*calls.borrow(), ["(srfi 129)", "(srfi 1)"]);
+    run(&mut interpreter, "(import (srfi 128))");
+    assert_eq!(calls.borrow().len(), 2);
+}
+
+#[test]
+fn a_provided_library_is_found_with_no_resolver() {
+    let mut interpreter = Interpreter::new();
+    assert_values(
+        &mut interpreter,
+        &[("(cond-expand ((library (srfi 128)) 'y) (else 'n))", "y")],
+    );
+    run(&mut interpreter, "(import (srfi 128))");
+}
+
+#[test]
+fn provided_names_are_bound_only_by_importing_their_library() {
+    let mut interpreter = Interpreter::new();
+    let procedures: Vec<&str> = SRFI_128_NAMES
+        .iter()
+        .copied()
+        .filter(|name| !["hash-bound", "hash-salt", "comparator-if<=>"].contains(name))
+        .collect();
+    for name in SRFI_128_NAMES {
+        assert_raises(&mut interpreter, name, "unbound variable", &[name]);
+        assert_program_raises(
+            &mut interpreter,
+            &format!("(import (scheme base)) {name}"),
+            "unbound variable",
+            &[name],
+        );
+    }
+    for name in &procedures {
+        let source = format!("(import (scheme base) (srfi 128)) (procedure? {name})");
+        assert_programs(&mut interpreter, &[(&source, "#t")]);
+    }
+    let only = format!("(only (srfi 128) {})", SRFI_128_NAMES.join(" "));
+    assert_programs(
+        &mut interpreter,
+        &[(
+            &format!("(import (scheme base) {only}) (list (hash-bound) (comparator? =?))"),
+            "(4294967296 #f)",
+        )],
+    );
+    eval(&mut interpreter, &format!("(import {only})"));
+    for name in &procedures {
+        assert_values(&mut interpreter, &[(&format!("(procedure? {name})"), "#t")]);
+    }
+}
+
+#[test]
+fn the_syntax_of_a_provided_library_imports_like_its_procedures() {
+    let mut interpreter = Interpreter::new();
+    assert_programs(
+        &mut interpreter,
+        &[
+            (
+                "(import (scheme base) (srfi 128)) (hash-bound)",
+                "4294967296",
+            ),
+            (
+                "(import (scheme base) (only (srfi 128) hash-salt)) (hash-salt)",
+                "0",
+            ),
+            (
+                "(import (scheme base) (prefix (srfi 128) s:)) (list (s:hash-bound) (s:hash-salt))",
+                "(4294967296 0)",
+            ),
+            (
+                "(import (scheme base) (rename (srfi 128) (hash-bound bound))) (bound)",
+                "4294967296",
+            ),
+            (
+                "(import (scheme base) (prefix (only (srfi 128) comparator-if<=>) s:)) \
+                 (s:comparator-if<=> 1 2 'lt 'eq 'gt)",
+                "lt",
+            ),
+        ],
+    );
+    assert_program_raises(
+        &mut interpreter,
+        "(import (scheme base) (only (srfi 128) hash-salt)) (hash-bound)",
+        "unbound variable",
+        &["hash-bound"],
+    );
+    assert_program_raises(
+        &mut interpreter,
+        "(import (scheme base) (except (srfi 128) hash-bound)) (hash-bound)",
+        "unbound variable",
+        &["hash-bound"],
+    );
+}
+
+#[test]
+fn a_provided_library_imports_like_any_other() {
+    let mut interpreter = Interpreter::new();
+    assert_programs(
+        &mut interpreter,
+        &[(
+            "(import (scheme base) (srfi 128) (srfi 128)) (comparator? 1)",
+            "#f",
+        )],
+    );
+    assert_program_raises(
+        &mut interpreter,
+        "(import (scheme base) (only (srfi 128) make-comparator)) (comparator? 1)",
+        "unbound variable",
+        &["comparator?"],
+    );
+    assert_programs(
+        &mut interpreter,
+        &[(
+            "(import (scheme base) (rename (only (srfi 128) comparator?) (comparator? c?))) \
+             (c? 1)",
+            "#f",
+        )],
+    );
+    assert_program_raises(
+        &mut interpreter,
+        "(import (scheme base) (only (srfi 128) no-such-name))",
+        "identifier not in import set",
+        &["no-such-name", "(srfi 128)"],
+    );
 }

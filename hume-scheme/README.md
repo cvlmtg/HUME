@@ -29,7 +29,8 @@ cargo test -p hume-scheme
 
 Each module has unit tests next to it. `tests/r7rs/` holds chibi-scheme's R7RS test
 suite, split one file per report section, and `tests/conformance/` runs every form of
-it. Its skip list names each excluded case and the reason.
+it. Its skip list names each excluded case and the reason. `tests/srfi/` holds
+chibi-scheme's tests of the SRFI libraries, which the same runner evaluates.
 
 ## Benchmarks
 

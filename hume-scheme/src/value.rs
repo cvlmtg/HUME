@@ -1,7 +1,7 @@
 use crate::heap::{
-    BytevectorHandle, ClosureHandle, EnvironmentHandle, ErrorObjectHandle, HeapRef, NativeHandle,
-    PairHandle, PortHandle, PromiseHandle, RecordHandle, RecordTypeHandle, StringHandle,
-    VectorHandle,
+    BytevectorHandle, ClosureHandle, ComparatorHandle, EnvironmentHandle, ErrorObjectHandle,
+    HeapRef, NativeHandle, PairHandle, PortHandle, PromiseHandle, RecordHandle, RecordTypeHandle,
+    StringHandle, VectorHandle,
 };
 use crate::symbol::Symbol;
 
@@ -50,6 +50,8 @@ pub enum Value {
     ErrorObject(ErrorObjectHandle),
     /// A promise `delay`, `delay-force` or `make-promise` made.
     Promise(PromiseHandle),
+    /// A comparator: a type test, an equality, an ordering and a hash.
+    Comparator(ComparatorHandle),
     /// An environment: what each top-level name means where code is
     /// compiled in it.
     Environment(EnvironmentHandle),
@@ -142,6 +144,7 @@ impl EqvKey {
             | Value::RecordType(_)
             | Value::ErrorObject(_)
             | Value::Promise(_)
+            | Value::Comparator(_)
             | Value::Environment(_)
             | Value::Port(_) => {
                 Self::Object(HeapRef::of(value).expect("the value names a heap object"))

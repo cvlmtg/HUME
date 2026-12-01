@@ -5,21 +5,30 @@
 
 use crate::symbol::{PREDEFINED_COUNT, Symbol};
 
-/// Declares [`Core`] and [`KEYWORDS`] from one list of each core form with
-/// the keyword that names it, then one of each internal form with the
-/// keyword of the form a rewrite inserts it in, which names it in errors.
-/// No name binds an internal form: only a rewrite inserts it, through
-/// [`Identifier::internal`](super::stx::Identifier::internal).
+/// Declares [`Core`], [`KEYWORDS`] and [`PROVIDED`] from one list of each
+/// core form with the keyword that names it, then one of each internal form
+/// with the keyword of the form a rewrite inserts it in, which names it in
+/// errors, then one of each form a provided library exports under its
+/// keyword. No name binds an internal form: only a rewrite inserts it,
+/// through [`Identifier::internal`](super::stx::Identifier::internal).
 macro_rules! core_forms {
-    ($($core:ident => $keyword:ident,)* ; $($internal:ident => $named:ident,)*) => {
+    (
+        $($core:ident => $keyword:ident,)* ;
+        $($internal:ident => $named:ident,)* ;
+        $($provided:ident => $exported:ident,)*
+    ) => {
         #[derive(Clone, Copy, PartialEq, Eq)]
         pub(super) enum Core {
             $($core,)*
             $($internal,)*
+            $($provided,)*
         }
 
         /// Each core form, with the keyword that names it.
         const KEYWORDS: &[(Core, Symbol)] = &[$((Core::$core, Symbol::$keyword),)*];
+
+        /// Each form a provided library exports, with its keyword.
+        const PROVIDED: &[(Core, Symbol)] = &[$((Core::$provided, Symbol::$exported),)*];
 
         impl Core {
             /// The keyword that names the form, or the form an internal
@@ -28,6 +37,7 @@ macro_rules! core_forms {
                 match self {
                     $(Self::$core => Symbol::$keyword,)*
                     $(Self::$internal => Symbol::$named,)*
+                    $(Self::$provided => Symbol::$exported,)*
                 }
             }
         }
@@ -72,6 +82,10 @@ core_forms! {
     DelayForce => DELAY_FORCE,
     ;
     GuardClauses => GUARD,
+    ;
+    HashBound => HASH_BOUND,
+    HashSalt => HASH_SALT,
+    ComparatorIf => COMPARATOR_IF,
 }
 
 /// The standard name of each auxiliary keyword: R7RS §4.2.1 uses `else`
@@ -105,6 +119,14 @@ impl Core {
     /// Every core form, with the keyword that names it.
     pub(super) fn all() -> impl Iterator<Item = (Self, Symbol)> {
         KEYWORDS.iter().copied()
+    }
+
+    /// The form a provided library exports under `keyword`, `None` for any
+    /// other symbol. No standard or interaction environment binds one.
+    pub(super) fn provided(keyword: Symbol) -> Option<Self> {
+        PROVIDED
+            .iter()
+            .find_map(|&(core, exported)| (exported == keyword).then_some(core))
     }
 
     /// The core form `keyword` names, `None` for any other symbol.

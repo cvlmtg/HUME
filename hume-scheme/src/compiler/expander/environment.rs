@@ -204,6 +204,15 @@ pub(crate) struct EnvironmentStats {
     pub(crate) probes: std::cell::Cell<usize>,
 }
 
+/// Each name of `variables` with the binding that is its location.
+fn variables_bound(
+    variables: impl IntoIterator<Item = (Symbol, GlobalSlot)>,
+) -> impl Iterator<Item = (Symbol, Binding)> {
+    variables
+        .into_iter()
+        .map(|(name, slot)| (name, Binding::Variable(slot)))
+}
+
 impl Environment {
     /// The sealed environment that binds each core form's keyword, each
     /// auxiliary keyword, and each name of `variables` to its location. No
@@ -213,13 +222,31 @@ impl Environment {
         let syntax = Core::all()
             .map(|(core, name)| (name, Binding::Core(core)))
             .chain(AUXILIARY.map(|name| (name, Binding::Auxiliary(name))));
-        let variables = variables
-            .into_iter()
-            .map(|(name, slot)| (name, Binding::Variable(slot)));
+        Self::sealed(syntax.chain(variables_bound(variables)))
+    }
+
+    /// The sealed environment that binds each name of `variables` to its
+    /// location and each keyword of `syntax` to its form, which the
+    /// provided libraries export. Panics for a keyword no provided library
+    /// form has.
+    pub(crate) fn provided(
+        variables: impl IntoIterator<Item = (Symbol, GlobalSlot)>,
+        syntax: impl IntoIterator<Item = Symbol>,
+    ) -> Self {
+        let syntax = syntax.into_iter().map(|keyword| {
+            let core = Core::provided(keyword).expect("a provided keyword names a form");
+            (keyword, Binding::Core(core))
+        });
+        Self::sealed(syntax.chain(variables_bound(variables)))
+    }
+
+    /// The sealed environment that binds each name of `bindings` to its own
+    /// binding.
+    fn sealed(bindings: impl Iterator<Item = (Symbol, Binding)>) -> Self {
         let mut entries = FxHashMap::default();
-        for (name, binding) in syntax.chain(variables) {
+        for (name, binding) in bindings {
             let previous = entries.insert(name, Entry::Own(binding));
-            debug_assert!(previous.is_none(), "a standard name has one binding");
+            debug_assert!(previous.is_none(), "a sealed name has one binding");
         }
         Self::with(Kind::Sealed, entries, Vec::new())
     }

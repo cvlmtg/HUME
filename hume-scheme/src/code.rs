@@ -7,13 +7,14 @@ use std::rc::Rc;
 use rustc_hash::FxHashSet;
 
 use crate::builtin::{
-    BinaryFn, BinaryTwoValuesFn, LeadingFn, NullaryFn, Ranged1Fn, Ranged2Fn, Ranged3Fn, TernaryFn,
-    UnaryFn, UnaryOptionalFn, UnaryTwoValuesFn, VariadicFn,
+    BinaryFn, BinaryTwoValuesFn, LeadingFn, NullaryFn, QuaternaryFn, QuinaryFn, Ranged1Fn,
+    Ranged2Fn, Ranged3Fn, TernaryFn, UnaryFn, UnaryOptionalFn, UnaryTwoValuesFn, VariadicFn,
 };
 use crate::error::{Error, Span};
 use crate::globals::GlobalSlot;
 use crate::heap::{EnvironmentHandle, Heap, NativeFn};
 use crate::lists::Path;
+use crate::operation::Operation;
 use crate::ports::Direction;
 use crate::symbol::Symbol;
 use crate::value::Value;
@@ -195,6 +196,13 @@ pub(crate) enum Protocol {
     /// `exit` or `emergency-exit`: a frame of its own, which leaves the
     /// winds `exit` leaves, flushes the output ports and ends the run.
     Exit(Exit),
+    /// A builtin of a provided library that may call a procedure back: it
+    /// runs without a frame while its calls run without the VM, and in an
+    /// operation frame from its first call that needs the VM.
+    Operation(Operation),
+    /// An operation whose first argument is the value bound here, so a call
+    /// passes the others.
+    Bound(Operation, Value),
 }
 
 /// A procedure that ends the evaluation.
@@ -284,6 +292,8 @@ pub(crate) enum Direct {
     Unary(UnaryFn),
     Binary(BinaryFn),
     Ternary(TernaryFn),
+    Quaternary(QuaternaryFn),
+    Quinary(QuinaryFn),
     /// One argument and an optional second.
     UnaryOptional(UnaryOptionalFn),
     /// One, two or three arguments, then the optional `start` and `end` of

@@ -32,10 +32,12 @@ use super::include;
 use super::stx::{self, Element, Identifier, InsertedKeyword, OpenObjects, ProperRest, Stx};
 use super::{Expander, Site};
 use crate::builtin::Builtin;
-use crate::code::{ExtendedFormals, FormalsShape, NamedFormal};
+use crate::code::{ExtendedFormals, FormalsShape, NamedFormal, Relation};
+use crate::comparators::{Invoker, hash};
 use crate::control;
 use crate::error::Error;
 use crate::heap::{Heap, HeapRef, RecordOp};
+use crate::operation::Operation;
 use crate::records;
 use crate::symbol::Symbol;
 use crate::value::{EqvKey, Value};
@@ -83,6 +85,9 @@ impl Expansion {
             Core::GuardClauses => Self::Rewrite(guard_clauses),
             Core::Delay => Self::Rewrite(delay),
             Core::DelayForce => Self::Rewrite(delay_force),
+            Core::HashBound => Self::Rewrite(hash_bound),
+            Core::HashSalt => Self::Rewrite(hash_salt),
+            Core::ComparatorIf => Self::Rewrite(comparator_if),
             Core::Quote
             | Core::If
             | Core::Define
@@ -424,6 +429,83 @@ fn guard_clauses(
 /// procedure.
 fn delay(expander: &mut Expander<'_>, site: &Site, operands: ProperRest) -> Result<Stx, Error> {
     promise_of_thunk(expander, site, operands, &control::DELAY)
+}
+
+/// SRFI 128: "(hash-bound)" is "the current bound as a positive exact
+/// integer", which is the constant [`hash::BOUND`].
+fn hash_bound(
+    expander: &mut Expander<'_>,
+    site: &Site,
+    operands: ProperRest,
+) -> Result<Stx, Error> {
+    constant(expander, site, &operands, hash::BOUND)
+}
+
+/// SRFI 128: "(hash-salt)" is a non-negative exact integer below the bound,
+/// which is the constant [`hash::SALT`].
+fn hash_salt(expander: &mut Expander<'_>, site: &Site, operands: ProperRest) -> Result<Stx, Error> {
+    constant(expander, site, &operands, hash::SALT)
+}
+
+/// SRFI 128: "(comparator-if<=> [⟨comparator⟩] ⟨object1⟩ ⟨object2⟩ ⟨less-than⟩
+/// ⟨equal-to⟩ ⟨greater-than⟩)": "It is an error unless ⟨comparator⟩ evaluates
+/// to a comparator and ⟨object1⟩ and ⟨object2⟩ evaluate to objects that the
+/// comparator can handle", and "If ⟨comparator⟩ is omitted, a default
+/// comparator is used." So it is `((lambda (c a b) (T c a) (T c b) (if (L c a b)
+/// ⟨less-than⟩ (if (E c a b) ⟨equal-to⟩ ⟨greater-than⟩))) ⟨comparator⟩ ⟨object1⟩
+/// ⟨object2⟩)`, T being `comparator-check-type`, L `<?` and E `=?`, embedded
+/// as constants, so each operand is evaluated once and only one branch is.
+fn comparator_if(
+    expander: &mut Expander<'_>,
+    site: &Site,
+    operands: ProperRest,
+) -> Result<Stx, Error> {
+    let Some(mut items) = operands.list().proper_list_of(expander.heap, Some) else {
+        return Err(expander.malformed(site));
+    };
+    let comparator = match items.len() {
+        5 => Stx::of(Value::Comparator(expander.heap.default_comparator())),
+        6 => items.remove(0),
+        _ => return Err(expander.malformed(site)),
+    };
+    let Ok([first, second, less, equal, greater]) = <[Stx; 5]>::try_from(items) else {
+        unreachable!("five operands follow the comparator");
+    };
+    let mut embed = |builtin: Builtin| Stx::of(Value::Native(builtin.alloc(expander.heap).1));
+    let check = embed(Builtin::operation(Operation::Invoke(Invoker::CheckType)));
+    let precedes = embed(Builtin::operation(Operation::Compare(Relation::Less)));
+    let equals = embed(Builtin::operation(Operation::Compare(Relation::Equal)));
+    let variables = [(); 3].map(|()| fresh(expander, Identifier::Symbol(Symbol::COMPARATOR_IF)));
+    let [c, a, b] = variables.clone().map(Stx::Identifier);
+    let ask = |procedure: Stx| Stx::proper(vec![procedure, c.clone(), a.clone(), b.clone()]);
+    let body = Stx::proper(vec![
+        keyword(Symbol::IF),
+        ask(precedes),
+        less,
+        Stx::proper(vec![keyword(Symbol::IF), ask(equals), equal, greater]),
+    ]);
+    let checked = |object: &Stx| Stx::proper(vec![check.clone(), c.clone(), object.clone()]);
+    let procedure = Stx::proper(vec![
+        keyword(Symbol::LAMBDA),
+        Stx::proper(variables.map(Stx::Identifier).to_vec()),
+        checked(&a),
+        checked(&b),
+        body,
+    ]);
+    Ok(Stx::proper(vec![procedure, comparator, first, second]))
+}
+
+/// The rewrite of a form with no operand to the exact integer `value`.
+fn constant(
+    expander: &mut Expander<'_>,
+    site: &Site,
+    operands: &ProperRest,
+    value: i64,
+) -> Result<Stx, Error> {
+    if !operands.is_empty() {
+        return Err(expander.malformed(site));
+    }
+    Ok(Stx::of(Value::Fixnum(value)))
 }
 
 /// `delay-force`: see [`delay`].

@@ -1,6 +1,8 @@
 //! The ceiling's admission of frames. A frame is built only once the
 //! ceiling has admitted it, so a call the ceiling refuses changes nothing:
-//! it opens no file and allocates nothing for its frame. Starting a frame
+//! it opens no file and allocates nothing for its frame. An operation's call
+//! is the exception: its frame is admitted at its first call that needs the
+//! VM, so a refusal comes after the calls it ran in place. Starting a frame
 //! the ceiling admitted cannot fail.
 
 use super::control::ControlCall;

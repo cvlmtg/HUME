@@ -43,6 +43,10 @@ silent, calls the behaviour unspecified or implementation-dependent, or offers a
 choice with "may". The answer is recorded under **Design** or at its implementing
 site.
 
+A SRFI that `hume-scheme` implements is followed the same way: its text, read from
+its copy at <https://srfi.schemers.org/> with its post-finalization notes, decides
+the behaviour it specifies.
+
 ## Design
 
 **Collection.** The heap is collected when allocation since the last collection
@@ -345,6 +349,27 @@ Native procedures and syntactic forms take no keyword options, so the options th
 plugin code passes to `open-output-file` (`#:exists`) and to `struct` (`#:mutable`)
 come with the plugin move.
 
+**Maps and sets.** `hume-scheme` implements three SRFIs in full: SRFI 128
+comparators, SRFI 146 mappings, and SRFI 113 sets and bags. SRFI 146 comes in both
+of its libraries, `(srfi 146)`, whose keys are ordered by the comparator, and
+`(srfi 146 hash)`, whose keys are hashed. `cond-expand` recognizes `srfi-113`,
+`srfi-128` and `srfi-146`. Mappings, sets and bags are persistent: no procedure
+changes one, an update of one entry returns a new collection that shares all but
+O(log n) of its structure with its argument, and a linear-update procedure, whose
+name ends in `!`, returns a new collection too, as the SRFIs allow. The SRFIs leave
+`equal?` on these types unspecified. Here it compares by content: two mappings as
+`mapping=?` does with the values compared by `equal?`, and two sets or two bags as
+`set=?` and `bag=?` do.
+
+`set-map` and `set-unfold` take SRFI 125's argument order, `(set-map proc comparator
+set)` and `(set-unfold stop? mapper successor seed comparator)`, which SRFI 146's
+`mapping-map` and `mapping-unfold` use and SRFI 113's post-finalization note 2
+encourages, in place of the order SRFI 113's text gives. The SRFIs give these types
+no printed form. `write` and `display` print the kind and the contents, as
+`#<mapping (a . 1) (b . 2)>`, `#<hashmap ...>`, `#<set 1 2 3>` and `#<bag 1 1 2>`,
+with elements printed as a pair's are, cycle labels included. An ordered mapping
+prints in key order, the others in the order of their hashes.
+
 ## Testing
 
 - Each module has in-crate unit tests: heap, reader, printer, compiler, VM,
@@ -429,10 +454,13 @@ own.
 14. [x] **Keyword arguments with defaults.** Keyword objects, and `lambda` and `define`
     formals with optional positional and named parameters, rest parameters and
     defaults, bound by SRFI 89's procedure. The bench table gains the keyword calls row.
+15. [ ] **Maps and sets.** SRFI 128 comparators, SRFI 146 mappings, ordered and
+    hashed, and SRFI 113 sets and bags, all persistent, with `equal?` comparing them
+    by content, `write` printing their contents, and SRFI 125's argument order for
+    `set-map` and `set-unfold`.
 
 ## Later steps
 
-- Persistent maps and sets.
 - Embedding for `hume-scripting`: natives that reach the editor, opaque host types
   with their own printing, equality and hashing, values rooted across evaluations,
   an interrupt another thread can raise and no handler can catch, and error spans
@@ -441,4 +469,5 @@ own.
   whose text has no end, such as `write-simple` of a circular list, or whose text
   is far larger than the value it prints, can be interrupted between rounds.
 - `hume-scripting`, `runtime/` and the plugins moved onto `hume-scheme`, with the
-  reader extensions and library procedures they use.
+  reader extensions and library procedures they use. Their Steel hash maps and sets
+  are rewritten as SRFI 146 mappings and SRFI 113 sets.

@@ -2,6 +2,7 @@ use std::iter;
 
 use super::*;
 use crate::code::{Instr, Reg};
+use crate::comparators::Procedures;
 use crate::globals::GlobalSlot;
 use crate::interpreter::Interpreter;
 use crate::lists;
@@ -654,6 +655,63 @@ fn a_rooted_error_object_keeps_its_fields_and_an_unreachable_one_is_swept() {
     assert!(matches!(heap.car(second), Value::String(string) if string == element));
     assert_eq!(heap.string(element).to_str(), "element");
     assert!(matches!(heap.cdr(second), Value::EmptyList));
+}
+
+/// A comparator whose four procedures are new strings, standing in for
+/// procedures the heap does not call.
+fn comparator(heap: &mut Heap, ordered: bool) -> ComparatorHandle {
+    let [type_test, equality, ordering, hash] = ["type-test", "equality", "ordering", "hash"]
+        .map(|name| Value::String(heap.alloc_string(name.to_owned())));
+    heap.alloc_comparator(ComparatorSlot {
+        kind: ComparatorKind::Made(Procedures {
+            type_test,
+            equality,
+            ordering,
+            hash,
+        }),
+        ordered,
+        hashable: false,
+    })
+}
+
+#[test]
+fn a_rooted_comparator_keeps_its_procedures_and_an_unreachable_one_is_swept() {
+    for collection in [Collection::Full, Collection::Young] {
+        let mut heap = Heap::default();
+        let old = comparator(&mut heap, true);
+        let _old = heap.root(Value::Comparator(old));
+        heap.collect([]);
+        let young = comparator(&mut heap, false);
+        let _young = heap.root(Value::Comparator(young));
+        comparator(&mut heap, false);
+        assert_eq!(heap.census().comparators.live, 3);
+        assert_eq!(heap.census().strings.live, 12);
+
+        heap.collect_as(collection, []);
+        let census = heap.census();
+        assert_eq!(census.comparators.live, 2, "{collection:?}");
+        assert_eq!(census.strings.live, 8, "{collection:?}");
+        for (comparator, ordered) in [(old, true), (young, false)] {
+            let slot = heap.comparator(comparator);
+            assert_eq!(slot.ordered, ordered);
+            let ComparatorKind::Made(procedures) = slot.kind else {
+                panic!("a made comparator");
+            };
+            let texts = [
+                procedures.type_test,
+                procedures.equality,
+                procedures.ordering,
+                procedures.hash,
+            ]
+            .map(|value| {
+                let Value::String(string) = value else {
+                    panic!("a procedure stand-in is {value:?}");
+                };
+                heap.string(string).to_str().into_owned()
+            });
+            assert_eq!(texts, ["type-test", "equality", "ordering", "hash"]);
+        }
+    }
 }
 
 #[test]

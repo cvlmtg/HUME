@@ -1,23 +1,29 @@
 //! The VM's stacks: the values, which hold each frame's slots from its base
 //! on with its operator just below; the frames, one record per active call,
 //! which a copy reads whole; and beside them, in frame order, the cells of
-//! each closure frame and the activations of the loop, control and
-//! evaluation frames, one stack for each kind. Only [`Stacks`] changes
-//! their lengths, so they stay in step: the values above a frame's start
-//! are its own and those of the frames above it, the activations of a kind
-//! are those of the frames of that kind, the one of a frame is at the index
-//! its [`Kind`] names, and a frame's cells start at the index it names and
-//! end where the next frame's start. Ending or cutting frames cuts the
-//! others with them, and a change of the values' length inside the running
-//! frame stays at or above its base.
+//! each closure frame, the activations of the loop, control, evaluation and
+//! operation frames, one stack for each kind, and the pending entries of
+//! the operations. Only [`Stacks`] changes their lengths, so they stay in
+//! step: the values above a frame's start are its own and those of the
+//! frames above it, the activations of a kind are those of the frames of
+//! that kind, the one of a frame is at the index its [`Kind`] names, and a
+//! frame's cells start at the index it names and end where the next
+//! frame's start. An operation frame's entries start at the index its
+//! activation names and end where the next operation frame's start; an
+//! operation that runs without a frame keeps its entries above all of
+//! them. Ending or cutting frames cuts the others with them, cutting an
+//! operation frame cuts its entries, and a change of the values' length
+//! inside the running frame stays at or above its base.
 
 use std::ops::{Index, IndexMut, Range};
 
 use super::control::Controlling;
 use super::evaluation::Evaluating;
+use super::operation::Operating;
 use super::{Looping, Running, Site, location};
 use crate::error::Location;
 use crate::heap::{Heap, Variable};
+use crate::operation::{Machine, Pending};
 use crate::value::Value;
 
 #[cfg(test)]
@@ -61,14 +67,16 @@ impl IndexMut<usize> for Stacks {
 }
 
 /// What a frame runs, as the frames keep it: a closure frame's activation,
-/// or the index of a loop, control or evaluation frame's activation among
-/// those of its kind, which the stacks keep beside the frames.
+/// or the index of a loop, control, evaluation or operation frame's
+/// activation among those of its kind, which the stacks keep beside the
+/// frames.
 #[derive(Clone, Copy)]
 pub(super) enum Kind {
     Closure(Running),
     Loop(LoopIndex),
     Control(ControlIndex),
     Evaluating(EvaluationIndex),
+    Operation(OperationIndex),
 }
 
 /// The index of a loop frame's activation among the loop activations,
@@ -86,14 +94,20 @@ pub(super) struct ControlIndex(usize);
 #[derive(Clone, Copy)]
 pub(super) struct EvaluationIndex(usize);
 
+/// The index of an operation frame's activation among the operation
+/// activations, which only [`Stacks`] gives out.
+#[derive(Clone, Copy)]
+pub(super) struct OperationIndex(usize);
+
 /// What a frame runs, as it starts: a closure frame with its count of
-/// cells, or the activation of a loop, control or evaluation frame, which
-/// has none.
+/// cells, or the activation of a loop, control, evaluation or operation
+/// frame, which has none.
 pub(super) enum Activation {
     Closure(Running, usize),
     Loop(Looping),
     Control(Controlling),
     Evaluating(Box<Evaluating>),
+    Operation(Operating),
 }
 
 /// A frame and its activation, borrowed from the stacks.
@@ -102,6 +116,7 @@ pub(super) enum View<'a> {
     Loop(&'a Looping),
     Control(&'a Controlling),
     Evaluating(&'a Evaluating),
+    Operation(&'a Operating),
 }
 
 #[derive(Default)]
@@ -112,6 +127,8 @@ pub(super) struct Stacks {
     loops: Vec<Looping>,
     controls: Vec<Controlling>,
     evaluations: Vec<Evaluating>,
+    operations: Vec<Operating>,
+    pending: Vec<Pending>,
 }
 
 impl Stacks {
@@ -140,6 +157,33 @@ impl Stacks {
         (&mut self.evaluations[index.0], &self.values)
     }
 
+    /// The activation of the operation frame whose kind names `index`.
+    pub(super) fn operating(&mut self, index: OperationIndex) -> &mut Operating {
+        &mut self.operations[index.0]
+    }
+
+    /// How many pending entries the operations keep.
+    pub(super) fn pending(&self) -> usize {
+        self.pending.len()
+    }
+
+    /// Drops the pending entries from the index `floor` on.
+    pub(super) fn cut_entries(&mut self, floor: usize) {
+        self.pending.truncate(floor);
+    }
+
+    /// The machine of an operation whose slots are the values at `slots`
+    /// and whose entries start at the index `floor`.
+    pub(super) fn machine<'a>(
+        &'a mut self,
+        heap: &'a mut Heap,
+        slots: Range<usize>,
+        floor: usize,
+    ) -> Machine<'a> {
+        self.debug_assert_above_floor(slots.start);
+        Machine::new(heap, &mut self.values, slots, &mut self.pending, floor)
+    }
+
     /// How many frames are active.
     pub(super) fn frame_count(&self) -> usize {
         self.frames.len()
@@ -152,6 +196,8 @@ impl Stacks {
             && self.loops.is_empty()
             && self.controls.is_empty()
             && self.evaluations.is_empty()
+            && self.operations.is_empty()
+            && self.pending.is_empty()
     }
 
     /// The values, from the outermost frame's.
@@ -187,6 +233,20 @@ impl Stacks {
     pub(super) fn remove(&mut self, index: usize) -> Value {
         self.debug_assert_above_floor(index);
         self.values.remove(index)
+    }
+
+    /// Puts `value` at `index`, which moves those from there up.
+    pub(super) fn insert(&mut self, index: usize, value: Value) {
+        self.debug_assert_above_floor(index);
+        self.values.insert(index, value);
+    }
+
+    /// Moves the top `count` values down to the stack index `to` on, and
+    /// drops the values between.
+    pub(super) fn lower(&mut self, count: usize, to: usize) {
+        self.debug_assert_above_floor(to);
+        let height = self.values.len();
+        self.move_down(height - count..height, to);
     }
 
     /// Drops the values from `height` on.
@@ -243,6 +303,7 @@ impl Stacks {
             Kind::Loop(index) => View::Loop(&self.loops[index.0]),
             Kind::Control(index) => View::Control(&self.controls[index.0]),
             Kind::Evaluating(index) => View::Evaluating(&self.evaluations[index.0]),
+            Kind::Operation(index) => View::Operation(&self.operations[index.0]),
         }
     }
 
@@ -260,7 +321,7 @@ impl Stacks {
                 ..
             }) => Some(running),
             Some(Frame {
-                kind: Kind::Loop(_) | Kind::Control(_) | Kind::Evaluating(_),
+                kind: Kind::Loop(_) | Kind::Control(_) | Kind::Evaluating(_) | Kind::Operation(_),
                 ..
             })
             | None => None,
@@ -292,12 +353,19 @@ impl Stacks {
                 self.evaluations.push(*evaluating);
                 Kind::Evaluating(EvaluationIndex(self.evaluations.len() - 1))
             }
+            Activation::Operation(operating) => {
+                self.operations.push(operating);
+                Kind::Operation(OperationIndex(self.operations.len() - 1))
+            }
         };
         self.frames.push(Frame { base, cells, kind });
     }
 
     /// Takes the running frame off the frames, its cells and its
-    /// activation, and returns it. Its values stay.
+    /// activation, and returns it. Its values stay, and so do the pending
+    /// entries: an operation frame that ends or is replaced has none left,
+    /// and those above it are the entries of the operation that replaces
+    /// it.
     #[inline(always)]
     fn pop_frame(&mut self) -> Frame {
         let frame = self.frames.pop().expect("a running VM has a frame");
@@ -315,6 +383,10 @@ impl Stacks {
             Kind::Evaluating(index) => {
                 debug_assert_eq!(index.0 + 1, self.evaluations.len(), "frames end in order");
                 self.evaluations.pop();
+            }
+            Kind::Operation(index) => {
+                debug_assert_eq!(index.0 + 1, self.operations.len(), "frames end in order");
+                self.operations.pop();
             }
         }
         frame
@@ -363,15 +435,23 @@ impl Stacks {
         self.cells[frame.cells..].fill(Variable::Unassigned);
     }
 
-    /// Cuts the stacks back to their outermost `len` frames, and moves the
-    /// values in `kept`, which lie in the frames cut, down to where the
-    /// first of them started. An empty `kept` keeps none.
+    /// Cuts the stacks back to their outermost `len` frames, with the
+    /// pending entries of the operation frames cut, and moves the values in
+    /// `kept`, which lie in the frames cut, down to where the first of them
+    /// started. An empty `kept` keeps none.
     pub(super) fn cut_keeping(&mut self, len: usize, kept: Range<usize>) {
         let Some(&first_cut) = self.frames.get(len) else {
             return;
         };
         self.move_down(kept, first_cut.start());
         while self.frames.len() > len {
+            if let Some(Frame {
+                kind: Kind::Operation(index),
+                ..
+            }) = self.frames.last()
+            {
+                self.pending.truncate(self.operations[index.0].entries);
+            }
             self.pop_frame();
         }
     }
@@ -396,6 +476,8 @@ impl Stacks {
         self.loops.clear();
         self.controls.clear();
         self.evaluations.clear();
+        self.operations.clear();
+        self.pending.clear();
     }
 
     /// Every frame, from the outermost.
@@ -412,9 +494,9 @@ impl Stacks {
                 code: running.code(heap).clone(),
                 pc: running.pc,
             }),
-            View::Loop(Looping { site, .. }) | View::Control(Controlling { site, .. }) => {
-                site.clone()
-            }
+            View::Loop(Looping { site, .. })
+            | View::Control(Controlling { site, .. })
+            | View::Operation(Operating { site, .. }) => site.clone(),
             View::Evaluating(evaluating) => evaluating.site(),
         }
     }
@@ -435,7 +517,9 @@ impl Stacks {
             View::Evaluating(evaluating) => {
                 (evaluating.raised(), evaluating.location().or_else(at_site))
             }
-            View::Closure(_) | View::Loop(_) | View::Control(_) => (&[][..], at_site()),
+            View::Closure(_) | View::Loop(_) | View::Control(_) | View::Operation(_) => {
+                (&[][..], at_site())
+            }
         };
         raised.iter().cloned().chain(place)
     }

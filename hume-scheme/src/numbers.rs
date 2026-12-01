@@ -134,7 +134,7 @@ fn rational(value: Value) -> Result<Number, Error> {
 /// This is the one conversion of a flonum to an `i64`: `as` saturates, so a
 /// cast would turn a flonum out of that range into a fixnum it is not equal
 /// to.
-fn fixnum_of(x: f64) -> Option<i64> {
+pub(crate) fn fixnum_of(x: f64) -> Option<i64> {
     const TWO_TO_THE_63: f64 = 9_223_372_036_854_775_808.0;
     if x.fract() == 0.0 && (-TWO_TO_THE_63..TWO_TO_THE_63).contains(&x) {
         Some(x as i64)
@@ -218,7 +218,7 @@ fn nearest_quotient(a: i64, b: i64) -> f64 {
 
 /// How `a` orders against `b` by their exact values, or `None` when either
 /// is a NaN, with `-0.0` equal to `0.0`.
-fn compare(a: Value, b: Value) -> Result<Option<Ordering>, Error> {
+pub(crate) fn compare(a: Value, b: Value) -> Result<Option<Ordering>, Error> {
     Ok(compare_numbers(number(a)?, number(b)?))
 }
 

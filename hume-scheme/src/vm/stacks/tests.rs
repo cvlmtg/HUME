@@ -1,8 +1,10 @@
 use super::*;
 use crate::heap::ClosureHandle;
 use crate::lists::Builder;
+use crate::operation::Pending;
 use crate::testing::{as_fixnum, compile_form, top_level};
 use crate::vm::control::{Capture, Control};
+use crate::vm::operation::Operating;
 use crate::vm::{LoopState, Looping, Running};
 
 /// A closure to run frames of.
@@ -34,12 +36,18 @@ fn evaluation_frame() -> Activation {
     Activation::Evaluating(Box::new(Evaluating::eval()))
 }
 
-/// How many loop, control and evaluation activations `stacks` keeps.
-fn activations(stacks: &Stacks) -> (usize, usize, usize) {
+fn operation_frame(entries: usize) -> Activation {
+    Activation::Operation(Operating::awaiting_call(entries))
+}
+
+/// How many loop, control, evaluation and operation activations `stacks`
+/// keeps.
+fn activations(stacks: &Stacks) -> (usize, usize, usize, usize) {
     (
         stacks.loops.len(),
         stacks.controls.len(),
         stacks.evaluations.len(),
+        stacks.operations.len(),
     )
 }
 
@@ -105,7 +113,7 @@ fn a_cut_drops_the_frames_above_with_their_values_cells_and_activations() {
     assert_eq!(fixnums(&stacks), [10, 11, 15, 16]);
     assert_eq!(stacks.frame_count(), 1);
     assert_eq!(stacks.cells().len(), 1);
-    assert_eq!(activations(&stacks), (0, 0, 0));
+    assert_eq!(activations(&stacks), (0, 0, 0, 0));
 
     stacks.push_frame(3, closure_frame(closure, 1));
     stacks.cut_keeping(1, 4..4);
@@ -122,22 +130,29 @@ fn a_cut_drops_the_activations_of_each_kind_it_cuts() {
     let mut stacks = holding(&[10]);
     stacks.push_frame(1, loop_frame());
     stacks.push_frame(1, control_frame());
+    stacks.push_frame(1, operation_frame(0));
+    stacks.pending.extend([Pending::Check, Pending::Truth]);
     stacks.push_frame(1, closure_frame(closure, 1));
     stacks.push_frame(1, evaluation_frame());
     stacks.push_frame(1, loop_frame());
+    stacks.push_frame(1, operation_frame(2));
+    stacks.pending.push(Pending::Truth);
     stacks.push_frame(1, control_frame());
-    assert_eq!(activations(&stacks), (2, 2, 1));
+    assert_eq!(activations(&stacks), (2, 2, 1, 2));
+    assert_eq!(stacks.pending(), 3);
 
-    stacks.cut_keeping(3, 1..1);
-    assert_eq!(activations(&stacks), (1, 1, 0));
-    assert_eq!((stacks.frame_count(), stacks.cells().len()), (3, 1));
+    stacks.cut_keeping(4, 1..1);
+    assert_eq!(activations(&stacks), (1, 1, 0, 1));
+    assert_eq!(stacks.pending(), 2);
+    assert_eq!((stacks.frame_count(), stacks.cells().len()), (4, 1));
     stacks.push_frame(1, evaluation_frame());
     let frame = stacks.top().expect("the evaluation frame runs");
     assert!(matches!(stacks.view(frame), View::Evaluating(_)));
-    assert_eq!(activations(&stacks), (1, 1, 1));
+    assert_eq!(activations(&stacks), (1, 1, 1, 1));
 
     stacks.cut_keeping(0, 1..1);
-    assert_eq!(activations(&stacks), (0, 0, 0));
+    assert_eq!(activations(&stacks), (0, 0, 0, 0));
+    assert_eq!(stacks.pending(), 0);
     assert_eq!((stacks.frame_count(), stacks.cells().len()), (0, 0));
 }
 
@@ -146,9 +161,9 @@ fn a_frame_in_place_of_another_kind_keeps_only_its_own_activation() {
     let mut stacks = holding(&[10]);
     stacks.push_frame(1, control_frame());
     stacks.replace_top(1, evaluation_frame());
-    assert_eq!(activations(&stacks), (0, 0, 1));
+    assert_eq!(activations(&stacks), (0, 0, 1, 0));
     stacks.replace_top(1, loop_frame());
-    assert_eq!(activations(&stacks), (1, 0, 0));
+    assert_eq!(activations(&stacks), (1, 0, 0, 0));
     let frame = stacks.top().expect("the loop frame runs");
     assert!(matches!(stacks.view(frame), View::Loop(_)));
 }

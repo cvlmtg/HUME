@@ -131,6 +131,9 @@ predefined! {
     pub(crate) DEFINE_LIBRARY = "define-library",
     pub(crate) EXPORT = "export",
     pub(crate) INCLUDE_LIBRARY_DECLARATIONS = "include-library-declarations",
+    pub(crate) HASH_BOUND = "hash-bound",
+    pub(crate) HASH_SALT = "hash-salt",
+    pub(crate) COMPARATOR_IF = "comparator-if<=>",
 }
 
 /// Every symbol a heap has interned so far. Entries are never removed, so a

@@ -30,8 +30,93 @@ use crate::reader::{Reader, SpanTable};
 use crate::toplevel::TopLevel;
 use crate::value::{Value, eqv};
 
+/// The names SRFI 128 lists under "Specification" and "Implementation"
+/// (srfi-128.txt:49-56): the exports of `(srfi 128)`.
+pub(crate) const SRFI_128_NAMES: &[&str] = &[
+    "comparator?",
+    "comparator-ordered?",
+    "comparator-hashable?",
+    "make-comparator",
+    "make-pair-comparator",
+    "make-list-comparator",
+    "make-vector-comparator",
+    "make-eq-comparator",
+    "make-eqv-comparator",
+    "make-equal-comparator",
+    "boolean-hash",
+    "char-hash",
+    "char-ci-hash",
+    "string-hash",
+    "string-ci-hash",
+    "symbol-hash",
+    "number-hash",
+    "hash-bound",
+    "hash-salt",
+    "make-default-comparator",
+    "default-hash",
+    "comparator-register-default!",
+    "comparator-type-test-predicate",
+    "comparator-equality-predicate",
+    "comparator-ordering-predicate",
+    "comparator-hash-function",
+    "comparator-test-type",
+    "comparator-check-type",
+    "comparator-hash",
+    "=?",
+    "<?",
+    ">?",
+    "<=?",
+    ">=?",
+    "comparator-if<=>",
+];
+
 /// The source name the tests evaluate and compile under.
 pub(crate) const SOURCE_NAME: &str = "test";
+
+/// An interpreter that has imported `(srfi 128)` and defined two comparators
+/// of real numbers: `natives`, whose procedures are natives, and `closures`,
+/// whose procedures are closures that call the same natives.
+pub(crate) fn real_comparators() -> Interpreter {
+    let mut interpreter = Interpreter::new();
+    eval(
+        &mut interpreter,
+        "(import (srfi 128))
+         (define natives (make-comparator real? = < abs))
+         (define closures
+           (make-comparator (lambda (x) (real? x)) (lambda (a b) (= a b))
+                            (lambda (a b) (< a b)) (lambda (x) (abs x))))",
+    );
+    interpreter
+}
+
+/// Defines the comparators of lib_srfi_128_test.sld over a comparator of
+/// real numbers, `real`, and one of booleans, `bools`, and the vector
+/// procedures that test uses.
+pub(crate) const CONSTRUCTED: &str = "
+    (define real (make-comparator real? = < abs))
+    (define bools (make-comparator boolean? eq? (lambda (x y) (and (not x) y))
+                                   (lambda (x) (if x 1 0))))
+    (define degenerate (make-comparator (lambda (x) #t) equal? #f #f))
+    (define bool-pair (make-pair-comparator bools bools))
+    (define num-list (make-list-comparator real list? null? car cdr))
+    (define num-vector (make-vector-comparator real vector? vector-length vector-ref))
+    (define (vector-cdr vec)
+      (let* ((len (vector-length vec)) (result (make-vector (- len 1))))
+        (let loop ((n 1))
+          (cond ((= n len) result)
+                (else (vector-set! result (- n 1) (vector-ref vec n)) (loop (+ n 1)))))))
+    (define vector-as-list
+      (make-list-comparator real vector? (lambda (vec) (= 0 (vector-length vec)))
+                            (lambda (vec) (vector-ref vec 0)) vector-cdr))
+    (define list-as-vector (make-vector-comparator real list? length list-ref))";
+
+/// An interpreter that has imported `(srfi 128)` and defined [`CONSTRUCTED`].
+pub(crate) fn constructed_comparators() -> Interpreter {
+    let mut interpreter = Interpreter::new();
+    eval(&mut interpreter, "(import (srfi 128))");
+    eval(&mut interpreter, CONSTRUCTED);
+    interpreter
+}
 
 /// The pair `value` names. Panics when `value` is not a pair.
 pub(crate) fn as_pair(value: Value) -> PairHandle {

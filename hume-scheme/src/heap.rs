@@ -106,10 +106,12 @@ use rustc_hash::FxHashSet;
 
 use crate::builtin::{BinaryFn, Ranged2Fn, UnaryFn};
 use crate::code::{Arity, Closed, CodeRef, Direct, InlineOp, Protocol, Unit};
+use crate::comparators::{ComparatorKind, Equivalence};
 use crate::compiler::Environment;
 use crate::equivalence::Classes;
 use crate::error::{Error, ErrorKind};
 use crate::globals::{GlobalSlot, Locations};
+use crate::operation::Operation;
 use crate::owner::Owner;
 use crate::ports::{Direction, Port};
 use crate::symbol::{Symbol, SymbolTable};
@@ -188,6 +190,11 @@ pub struct ErrorObjectHandle(SlotRef);
 /// the two share a state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PromiseHandle(SlotRef);
+
+/// A comparator `make-comparator` or another SRFI 128 constructor made, in a
+/// [`Heap`]. Two handles are equal when they name the same comparator.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ComparatorHandle(SlotRef);
 
 /// An environment, in a [`Heap`]: what each top-level name means where
 /// code is compiled in it. Two handles are equal when they name the same
@@ -550,6 +557,15 @@ pub(crate) struct ErrorObjectSlot {
     pub(crate) irritants: Value,
 }
 
+/// A comparator: how it answers its four questions, with whether the
+/// ordering and the hash are ones its maker supplied. An unsupplied one is
+/// a procedure that raises, or a walk that reaches one.
+pub(crate) struct ComparatorSlot {
+    pub(crate) kind: ComparatorKind,
+    pub(crate) ordered: bool,
+    pub(crate) hashable: bool,
+}
+
 /// A promise: the state it names.
 pub(crate) struct PromiseSlot {
     pub(crate) state: PromiseStateHandle,
@@ -621,6 +637,7 @@ pub(crate) enum HeapRef {
     ErrorObject(SlotRef),
     Promise(SlotRef),
     PromiseState(SlotRef),
+    Comparator(SlotRef),
     Environment(SlotRef),
     Port(SlotRef),
     Box(SlotRef),
@@ -641,10 +658,23 @@ impl HeapRef {
             | Self::ErrorObject(slot)
             | Self::Promise(slot)
             | Self::PromiseState(slot)
+            | Self::Comparator(slot)
             | Self::Environment(slot)
             | Self::Port(slot)
             | Self::Box(slot) => slot,
         }
+    }
+
+    /// A number that tells the object from every other live object of its
+    /// kind, and is the same in every heap that allocates the same objects
+    /// in the same order: the slot's index and generation, never the heap's
+    /// own id. Objects of two kinds can share one, as each kind has its own
+    /// arena.
+    pub(crate) fn identity(self) -> u64 {
+        let SlotRef {
+            index, generation, ..
+        } = self.slot();
+        u64::from(index) << 32 | u64::from(generation)
     }
 
     /// The object `value` names, or `None` for an immediate. It matches on
@@ -663,6 +693,7 @@ impl HeapRef {
             Value::RecordType(h) => Some(h.into()),
             Value::ErrorObject(h) => Some(h.into()),
             Value::Promise(h) => Some(h.into()),
+            Value::Comparator(h) => Some(h.into()),
             Value::Environment(h) => Some(h.into()),
             Value::Port(h) => Some(h.into()),
             Value::Fixnum(_)
@@ -750,6 +781,12 @@ impl From<PromiseHandle> for HeapRef {
 impl From<PromiseStateHandle> for HeapRef {
     fn from(PromiseStateHandle(slot): PromiseStateHandle) -> Self {
         Self::PromiseState(slot)
+    }
+}
+
+impl From<ComparatorHandle> for HeapRef {
+    fn from(ComparatorHandle(slot): ComparatorHandle) -> Self {
+        Self::Comparator(slot)
     }
 }
 
@@ -847,6 +884,8 @@ impl Object for ErrorObjectSlot {}
 impl Object for PromiseSlot {}
 
 impl Object for PromiseState {}
+
+impl Object for ComparatorSlot {}
 
 impl Object for Environment {
     fn payload_bytes(&self) -> usize {
@@ -1304,6 +1343,7 @@ pub struct Heap {
     error_objects: Arena<ErrorObjectSlot>,
     promises: Arena<PromiseSlot>,
     promise_states: Arena<PromiseState>,
+    comparators: Arena<ComparatorSlot>,
     environments: Arena<Environment>,
     ports: Arena<Port>,
     boxes: Arena<Option<Value>>,
@@ -1311,6 +1351,15 @@ pub struct Heap {
     /// environment or unit names it.
     locations: Locations,
     roots: Rc<RefCell<RootTable>>,
+    /// The eq, eqv and equal comparators, each made on its first request
+    /// and kept for the heap's life.
+    equivalences: [Option<ComparatorHandle>; Equivalence::COUNT],
+    /// The default comparator, made on its first request and kept for the
+    /// heap's life.
+    default_comparator: Option<ComparatorHandle>,
+    /// The comparators `comparator-register-default!` registered, in
+    /// registration order.
+    registered: Vec<ComparatorHandle>,
     /// The table `equal?` tracks containers in past its precheck, kept
     /// between comparisons so one does not grow it again.
     equal_classes: RefCell<Classes>,
@@ -1376,11 +1425,15 @@ impl Default for Heap {
             error_objects: Arena::new(owner),
             promises: Arena::new(owner),
             promise_states: Arena::new(owner),
+            comparators: Arena::new(owner),
             environments: Arena::new(owner),
             ports: Arena::new(owner),
             boxes: Arena::new(owner),
             locations: Locations::default(),
             roots: Rc::default(),
+            equivalences: [None; Equivalence::COUNT],
+            default_comparator: None,
+            registered: Vec::new(),
             equal_classes: RefCell::default(),
             live_bytes: 0,
             threshold: COLLECTION_FLOOR,
@@ -1554,6 +1607,7 @@ impl Heap {
             HeapRef::ErrorObject(slot) => self.error_objects.live(slot).immutable,
             HeapRef::Promise(slot) => self.promises.live(slot).immutable,
             HeapRef::PromiseState(slot) => self.promise_states.live(slot).immutable,
+            HeapRef::Comparator(slot) => self.comparators.live(slot).immutable,
             HeapRef::Environment(slot) => self.environments.live(slot).immutable,
             HeapRef::Port(slot) => self.ports.live(slot).immutable,
             HeapRef::Box(slot) => self.boxes.live(slot).immutable,
@@ -1601,6 +1655,7 @@ impl Heap {
                 | HeapRef::ErrorObject(_)
                 | HeapRef::Promise(_)
                 | HeapRef::PromiseState(_)
+                | HeapRef::Comparator(_)
                 | HeapRef::Environment(_)
                 | HeapRef::Port(_)
                 | HeapRef::Box(_) => false,
@@ -1904,6 +1959,16 @@ impl Heap {
         self.alloc_native_slot(NativeCode::Carried(Carried::Parameter { value, converter }))
     }
 
+    /// Allocates a native named for `operation` that carries it out with
+    /// `bound` as its first argument.
+    pub(crate) fn alloc_bound(&mut self, operation: Operation, bound: Value) -> NativeHandle {
+        let name = self.intern(operation.name());
+        self.alloc_native_slot(NativeCode::Carried(Carried::Protocol {
+            name,
+            protocol: Protocol::Bound(operation, bound),
+        }))
+    }
+
     #[inline]
     pub(crate) fn native(&self, native: NativeHandle) -> &NativeCode {
         self.natives.get(native.0)
@@ -2053,6 +2118,57 @@ impl Heap {
             .change(state.0, &mut self.live_bytes, |slot| *slot = content);
         self.promises
             .change(forced.0, &mut self.live_bytes, |slot| slot.state = state);
+    }
+
+    /// Allocates a comparator that holds `comparator`.
+    pub(crate) fn alloc_comparator(&mut self, comparator: ComparatorSlot) -> ComparatorHandle {
+        ComparatorHandle(self.comparators.alloc(&mut self.live_bytes, comparator))
+    }
+
+    /// The comparator of `equivalence`, which the first request makes.
+    pub(crate) fn equivalence_comparator(&mut self, equivalence: Equivalence) -> ComparatorHandle {
+        let index = equivalence.index();
+        if let Some(comparator) = self.equivalences[index] {
+            return comparator;
+        }
+        let comparator = self.alloc_comparator(ComparatorSlot {
+            kind: ComparatorKind::Equivalence(equivalence),
+            ordered: false,
+            hashable: true,
+        });
+        self.equivalences[index] = Some(comparator);
+        comparator
+    }
+
+    /// The default comparator, which the first request makes.
+    pub(crate) fn default_comparator(&mut self) -> ComparatorHandle {
+        if let Some(comparator) = self.default_comparator {
+            return comparator;
+        }
+        let comparator = self.alloc_comparator(ComparatorSlot {
+            kind: ComparatorKind::Default,
+            ordered: true,
+            hashable: true,
+        });
+        self.default_comparator = Some(comparator);
+        comparator
+    }
+
+    /// Registers `comparator` for the default comparator, after those
+    /// registered before. Registering one twice changes nothing.
+    pub(crate) fn register_default(&mut self, comparator: ComparatorHandle) {
+        if !self.registered.contains(&comparator) {
+            self.registered.push(comparator);
+        }
+    }
+
+    /// The comparator registered `index`th, `None` past the last.
+    pub(crate) fn registered(&self, index: usize) -> Option<ComparatorHandle> {
+        self.registered.get(index).copied()
+    }
+
+    pub(crate) fn comparator(&self, comparator: ComparatorHandle) -> &ComparatorSlot {
+        self.comparators.get(comparator.0)
     }
 
     pub(crate) fn alloc_environment(&mut self, environment: Environment) -> EnvironmentHandle {
@@ -2244,7 +2360,7 @@ impl Heap {
     /// Every arena, for what a collection does alike to each. The pattern
     /// names every field, so a new field does not compile until it is
     /// listed here as an arena or bound to `_`.
-    fn arenas(&mut self) -> [&mut dyn Sweep; 14] {
+    fn arenas(&mut self) -> [&mut dyn Sweep; 15] {
         let Self {
             owner: _,
             symbols: _,
@@ -2259,11 +2375,15 @@ impl Heap {
             error_objects,
             promises,
             promise_states,
+            comparators,
             environments,
             ports,
             boxes,
             locations: _,
             roots: _,
+            equivalences: _,
+            default_comparator: _,
+            registered: _,
             equal_classes: _,
             live_bytes: _,
             threshold: _,
@@ -2286,6 +2406,7 @@ impl Heap {
             error_objects,
             promises,
             promise_states,
+            comparators,
             environments,
             ports,
             boxes,
@@ -2316,6 +2437,14 @@ impl Heap {
             .flatten()
             .copied()
             .filter_map(HeapRef::of)
+            .chain(
+                self.equivalences
+                    .iter()
+                    .flatten()
+                    .chain(&self.default_comparator)
+                    .chain(&self.registered)
+                    .map(|&c| HeapRef::from(c)),
+            )
             .chain(objects)
             .collect();
         // Every closure of a unit shares its constants, so they are walked
@@ -2455,6 +2584,12 @@ impl Heap {
                                 iter::once(*value).chain(*converter).filter_map(HeapRef::of),
                             );
                         }
+                        NativeCode::Carried(Carried::Protocol {
+                            protocol: Protocol::Bound(_, bound),
+                            ..
+                        }) => {
+                            pending.extend(HeapRef::of(*bound));
+                        }
                         NativeCode::Carried(
                             Carried::Defaulting(Defaulting { parameter, .. })
                             | Carried::Binding { parameter, .. },
@@ -2531,6 +2666,11 @@ impl Heap {
                     pending.extend(HeapRef::of(*value));
                 }
             }
+            HeapRef::Comparator(slot) => {
+                if let Some(comparator) = self.comparators.reach(slot, reach) {
+                    comparator.kind.trace(pending);
+                }
+            }
             HeapRef::Environment(slot) => {
                 if let Some(environment) = self.environments.reach(slot, reach) {
                     pending.extend(environment.exporters().iter().copied().map(HeapRef::from));
@@ -2596,6 +2736,7 @@ pub(crate) struct Census {
     pub(crate) error_objects: Count,
     pub(crate) promises: Count,
     pub(crate) promise_states: Count,
+    pub(crate) comparators: Count,
     pub(crate) environments: Count,
     pub(crate) ports: Count,
     pub(crate) boxes: Count,
@@ -2617,6 +2758,7 @@ impl Census {
             error_objects: self.error_objects.since(&before.error_objects),
             promises: self.promises.since(&before.promises),
             promise_states: self.promise_states.since(&before.promise_states),
+            comparators: self.comparators.since(&before.comparators),
             environments: self.environments.since(&before.environments),
             ports: self.ports.since(&before.ports),
             boxes: self.boxes.since(&before.boxes),
@@ -2657,6 +2799,7 @@ impl Heap {
             error_objects: count(&self.error_objects),
             promises: count(&self.promises),
             promise_states: count(&self.promise_states),
+            comparators: count(&self.comparators),
             environments: count(&self.environments),
             ports: count(&self.ports),
             boxes: count(&self.boxes),

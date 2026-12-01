@@ -3,15 +3,18 @@
 //!
 //! A standard library exports bindings of the standard environment, so a
 //! standard identifier has one binding whichever standard library it is
-//! imported from. Any other library comes from the embedder's resolver,
-//! as the source of a `define-library`. A library is instantiated on its
-//! first import, and every later import of it uses that one instance: a
+//! imported from. A provided library exports bindings of an environment the
+//! crate builds on the first import of any of them, which the interaction
+//! environment does not import. Any other library comes from the embedder's
+//! resolver, as the source of a `define-library`. A library is instantiated
+//! on its first import, and every later import of it uses that one instance: a
 //! library from a source enters the libraries once its loading completes,
 //! so a loading that fails leaves nothing behind, and the next import
 //! loads it afresh.
 
 mod declaration;
 mod import;
+mod provided;
 mod standard;
 
 #[cfg(test)]
@@ -30,6 +33,7 @@ use crate::symbol::Symbol;
 use crate::value::Value;
 pub(crate) use declaration::{Declaration, Included, define_library};
 pub(crate) use import::{ImportSet, import_declaration};
+use provided::ProvidedLibrary;
 use standard::StandardLibrary;
 
 /// The first member of the name of every standard library.
@@ -113,22 +117,31 @@ pub(crate) struct LibraryStats {
     pub(crate) steps: Cell<usize>,
 }
 
+/// What `names` export: what each means in `environment`. Panics for a name
+/// the environment does not bind.
+fn exports_of<'a>(
+    names: impl IntoIterator<Item = &'static str> + 'a,
+    heap: &'a mut Heap,
+    environment: EnvironmentHandle,
+) -> impl Iterator<Item = (Symbol, Export)> + 'a {
+    names.into_iter().map(move |spelled| {
+        let name = heap.intern(spelled);
+        let export = heap
+            .environment(environment)
+            .export(name, heap.locations())
+            .unwrap_or_else(|| panic!("the environment binds {spelled}"));
+        (name, export)
+    })
+}
+
 /// What the standard library `table` describes exports: what its names
-/// mean in the environment `standard`. Panics for a name the standard
-/// environment does not bind.
+/// mean in the environment `standard`.
 fn standard_exports<'a>(
     table: &'a StandardLibrary,
     heap: &'a mut Heap,
     standard: EnvironmentHandle,
 ) -> impl Iterator<Item = (Symbol, Export)> + 'a {
-    table.exports.iter().map(move |&spelled| {
-        let name = heap.intern(spelled);
-        let export = heap
-            .environment(standard)
-            .export(name, heap.locations())
-            .unwrap_or_else(|| panic!("the standard environment binds {spelled}"));
-        (name, export)
-    })
+    exports_of(table.exports.iter().copied(), heap, standard)
 }
 
 impl Library {
@@ -137,6 +150,17 @@ impl Library {
     fn standard(table: &StandardLibrary, heap: &mut Heap, standard: EnvironmentHandle) -> Self {
         let exports = standard_exports(table, heap, standard).collect();
         Self::new(exports, standard)
+    }
+
+    /// The provided library `table` describes, read from the environment
+    /// `provided`.
+    fn provided(
+        table: &'static ProvidedLibrary,
+        heap: &mut Heap,
+        provided: EnvironmentHandle,
+    ) -> Self {
+        let exports = exports_of(table.exports(), heap, provided).collect();
+        Self::new(exports, provided)
     }
 
     /// The library that exports `exports` from the environment
@@ -193,6 +217,8 @@ enum Class {
     Loaded,
     /// A standard library this crate provides.
     Standard(&'static StandardLibrary),
+    /// A library this crate provides that is not a standard one.
+    Provided(&'static ProvidedLibrary),
     /// A library whose loading is in progress.
     Loading,
     /// A library whose source a `library` feature requirement had the
@@ -249,8 +275,11 @@ pub(crate) struct Libraries {
     /// The names of the libraries being loaded: an import of one of them
     /// while it loads is a library that imports itself.
     loading: Names,
+    /// The environment the provided libraries export from, once the first
+    /// of them is imported.
+    provided: Option<EnvironmentHandle>,
     /// Supplies the source of a library that is neither loaded nor a
-    /// standard library.
+    /// standard or provided library.
     pub(crate) resolver: Option<Box<LibraryResolver>>,
     #[cfg(test)]
     pub(crate) stats: LibrariesStats,
@@ -265,13 +294,18 @@ pub(crate) struct LibrariesStats {
 }
 
 impl Libraries {
-    /// The environment of each loaded library.
+    /// The environment of each loaded library, and the one the provided
+    /// libraries export from.
     pub(crate) fn environments(&self) -> impl Iterator<Item = EnvironmentHandle> + '_ {
-        self.loaded.values().map(Library::environment)
+        self.loaded
+            .values()
+            .map(Library::environment)
+            .chain(self.provided)
     }
 
     /// What `name` names. The resolver is asked only for a name that is
-    /// neither loaded, nor standard, nor being loaded, nor fetched.
+    /// neither loaded, nor standard, nor provided, nor being loaded, nor
+    /// fetched.
     fn classify(&self, name: &LibraryName) -> Class {
         if self.loaded.contains_key(&name.parts) {
             return Class::Loaded;
@@ -283,6 +317,9 @@ impl Libraries {
                 Some(table) => Class::Standard(table),
                 None => Class::Unknown(None),
             };
+        }
+        if let Some(table) = provided::find(&name.parts) {
+            return Class::Provided(table);
         }
         if self.loading.borrow().contains(&name.parts) {
             return Class::Loading;
@@ -302,8 +339,9 @@ impl Libraries {
     }
 
     /// The library `name` names, a standard one instantiated on its first
-    /// use from the bindings of the environment `standard`, or the source of
-    /// one to load. A name that names no library is `unknown library`, with
+    /// use from the bindings of the environment `standard`, a provided one
+    /// from the environment the crate builds for them, or the source of one
+    /// to load. A name that names no library is `unknown library`, with
     /// the resolver's reason when it gave one, and a library being loaded
     /// imports itself.
     pub(crate) fn find(
@@ -316,6 +354,13 @@ impl Libraries {
             Class::Loaded => Ok(Found::Library(&self.loaded[&name.parts])),
             Class::Standard(table) => {
                 let library = Library::standard(table, heap, standard);
+                Ok(Found::Library(self.enter(name.parts.clone(), library)))
+            }
+            Class::Provided(table) => {
+                let provided = *self
+                    .provided
+                    .get_or_insert_with(|| provided::environment(heap));
+                let library = Library::provided(table, heap, provided);
                 Ok(Found::Library(self.enter(name.parts.clone(), library)))
             }
             Class::Loading => Err(Error::library_imports_itself(name.datum)),
@@ -374,7 +419,7 @@ impl Libraries {
     /// Whether `name` names a library, which a `library` feature
     /// requirement asks. It loads none, and asks the resolver for a name
     /// that is neither loaded, nor being loaded, nor one whose first member
-    /// is `scheme`, nor fetched already; the source it is given is kept for
+    /// is `scheme`, nor provided, nor fetched already; the source it is given is kept for
     /// the next import.
     pub(crate) fn provides(&mut self, name: &LibraryName) -> bool {
         match self.classify(name) {
@@ -382,7 +427,11 @@ impl Libraries {
                 self.fetched.insert(name.parts.clone(), (source, text));
                 true
             }
-            Class::Loaded | Class::Standard(_) | Class::Loading | Class::Fetched => true,
+            Class::Loaded
+            | Class::Standard(_)
+            | Class::Provided(_)
+            | Class::Loading
+            | Class::Fetched => true,
             Class::Unknown(_) => false,
         }
     }

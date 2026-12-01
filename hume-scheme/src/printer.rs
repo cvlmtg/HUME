@@ -285,6 +285,7 @@ fn leaf_text(heap: &Heap, leaf: Leaf, style: Style, out: &mut String) {
             _ => out.push_str("#<error-object>"),
         },
         Leaf::Promise => out.push_str("#<promise>"),
+        Leaf::Comparator => out.push_str("#<comparator>"),
         Leaf::Environment => out.push_str("#<environment>"),
         Leaf::Port => out.push_str("#<port>"),
     }

@@ -615,6 +615,55 @@ impl Error {
         Self::new("not an error object", [value])
     }
 
+    /// `value` was given where a comparator is due.
+    pub(crate) fn not_a_comparator(value: Value) -> Self {
+        Self::new("not a comparator", [value])
+    }
+
+    /// A NaN, `object`, was given where a comparator compares objects.
+    pub(crate) fn comparator_given_nan(object: Value) -> Self {
+        Self::new("comparator given a NaN", [object])
+    }
+
+    /// The type test of the comparator `comparator-check-type` was given
+    /// rejects `object`.
+    pub(crate) fn comparator_type_check_failed(object: Value) -> Self {
+        Self::new("comparator type check failed", [object])
+    }
+
+    /// The ordering procedure of a comparator its maker gave none was called.
+    pub(crate) fn comparator_not_ordered() -> Self {
+        Self::new("comparator has no ordering procedure", [])
+    }
+
+    /// The hash function of a comparator its maker gave none was called.
+    pub(crate) fn comparator_not_hashable() -> Self {
+        Self::new("comparator has no hash function", [])
+    }
+
+    /// A comparator's hash function returned `value`, which is no exact
+    /// non-negative integer.
+    pub(crate) fn comparator_bad_hash(value: Value) -> Self {
+        Self::new(
+            "comparator hash is not an exact non-negative integer",
+            [value],
+        )
+    }
+
+    /// The length procedure of a vector comparator returned `value`, which
+    /// is no exact non-negative integer.
+    pub(crate) fn comparator_bad_length(value: Value) -> Self {
+        Self::new(
+            "comparator length is not an exact non-negative integer",
+            [value],
+        )
+    }
+
+    /// A comparator's walk met `object` again inside itself.
+    pub(crate) fn circular_structure(object: Value) -> Self {
+        Self::new("circular structure", [object])
+    }
+
     /// A `delay-force` expression's value, `value`, is no promise.
     pub(crate) fn not_a_promise(value: Value) -> Self {
         Self::new("not a promise", [value])

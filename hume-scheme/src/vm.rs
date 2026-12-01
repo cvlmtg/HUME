@@ -31,13 +31,22 @@
 //! A round makes at most one call, ordinary or in place of the frame, so no
 //! call nests inside another on the Rust stack.
 //!
+//! An operation frame runs a call of an [`Operation`], a builtin of a
+//! provided library that calls procedures back, such as a comparator's.
+//! An operation starts without a frame and runs each call of a native that
+//! needs no VM in place; its first other call starts its frame in the
+//! place of its own call, and each round of the frame takes the value that
+//! call delivered. What an operation awaits is kept in pending entries, a
+//! stack beside the frames that holds no Scheme value.
+//!
 //! A call delivers its values in place of its operator and arguments. One
 //! value is the common case and nothing inspects where it goes. Any other
 //! count is checked against the continuation, the running frame: a closure
 //! frame whose call is for its effects drops them all, one whose call is
 //! for a receive takes them as its formals, a control frame awaiting any
-//! count and an evaluation frame keep them, and every other continuation
-//! raises `wrong number of values`.
+//! count, an evaluation frame and an operation frame keep them, an
+//! operation frame's round raising when it awaited one, and every other
+//! continuation raises `wrong number of values`.
 //!
 //! A tail call replaces the running frame, of whatever kind, with its
 //! callee's, so a loop of tail calls runs in one frame. Starting any other
@@ -124,6 +133,7 @@ use crate::heap::{
     Rooted, StringHandle, Variable, VectorHandle, Writable,
 };
 use crate::lists::Builder;
+use crate::operation::Operation;
 use crate::toplevel::TopLevel;
 use crate::value::{Procedure, Value, eqv};
 use crate::{chars, lists, records, sequence};
@@ -260,6 +270,8 @@ enum NativeCall {
     Control(ControlCall),
     /// `eval`, `environment` or `load`, which run in an evaluation frame.
     Evaluation(EvaluationCall),
+    /// An operation, which runs in an operation frame once it needs one.
+    Operation(Operation),
 }
 
 /// What resolving the call of a native procedure finds.
@@ -643,6 +655,7 @@ impl Vm {
             Kind::Evaluating(index) => {
                 return Ok(self.evaluation_round(heap, top, index, base)?);
             }
+            Kind::Operation(index) => return Ok(self.operation_round(heap, index, base)?),
         };
         #[cfg(test)]
         {
@@ -1126,7 +1139,8 @@ impl Vm {
     /// a closure frame whose call takes any count drops them, and one whose
     /// call is for a `Receive` continues past it once it has taken them.
     /// A control frame keeps them when it awaits any count, and an
-    /// evaluation frame always does. Every other continuation raises. R7RS
+    /// evaluation frame and an operation frame always do; an operation
+    /// frame's round checks the count. Every other continuation raises. R7RS
     /// §6.10: "Most continuations take only one value"; those of non-final
     /// expressions of a sequence "take an arbitrary number of values because
     /// they discard the values passed to them in any event", and "The effect
@@ -1188,7 +1202,7 @@ impl Vm {
                     wrong()
                 }
             }
-            View::Evaluating(_) => Ok(()),
+            View::Evaluating(_) | View::Operation(_) => Ok(()),
         }
     }
 
@@ -1241,7 +1255,7 @@ impl Vm {
             )
             .chain(self.stacks.iter().filter_map(|frame| match frame.kind {
                 Kind::Closure(running) => Some(HeapRef::from(running.closure)),
-                Kind::Loop(_) | Kind::Control(_) | Kind::Evaluating(_) => None,
+                Kind::Loop(_) | Kind::Control(_) | Kind::Evaluating(_) | Kind::Operation(_) => None,
             }))
             .chain(
                 self.stacks
@@ -1473,6 +1487,7 @@ impl Vm {
                 self.evaluation_frame(heap, call, argc, site, start);
                 Ok(())
             }
+            NativeCall::Operation(operation) => self.operate(heap, operation, argc, place),
         }
     }
 
@@ -1485,8 +1500,10 @@ impl Vm {
     /// What the call of `native`, the operator below the top `argc` values
     /// of the stack, runs, and with how many arguments: a call of a port
     /// procedure that leaves its port out gains it as an argument, a call
-    /// of `exit` without one gains `#t`, and a call of `error` has its
-    /// arguments replaced with the error object it raises. Raises the
+    /// of `exit` without one gains `#t`, a call of a procedure that carries
+    /// out an operation on a bound value gains it as the first argument,
+    /// and a call of `error` has its arguments replaced with the error
+    /// object it raises. Raises the
     /// wrong-number error when the native takes no call of `argc`
     /// arguments.
     fn native_call(
@@ -1587,6 +1604,18 @@ impl Vm {
                         },
                         other => NativeCall::Values(Delivering::Itself(other)),
                     },
+                    (Protocol::Bound(operation, bound), arguments)
+                        if operation.accepts_bound(arguments.len()) =>
+                    {
+                        self.stacks.insert(operator_at + 1, bound);
+                        argc += 1;
+                        NativeCall::Operation(operation)
+                    }
+                    (Protocol::Operation(operation), arguments)
+                        if operation.accepts(arguments.len()) =>
+                    {
+                        NativeCall::Operation(operation)
+                    }
                     _ => return Err(Error::wrong_number_of_arguments(operator, argc)),
                 }
             }
@@ -1897,6 +1926,7 @@ mod control;
 mod dynamic;
 mod evaluation;
 mod exception;
+mod operation;
 mod protocol;
 mod room;
 mod stacks;

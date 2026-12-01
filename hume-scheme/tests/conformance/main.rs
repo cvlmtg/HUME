@@ -11,6 +11,10 @@
 //! a failure too. The interpreter runs over a [`RunnerHost`] with a fixed
 //! clock, command line and environment.
 //!
+//! The SRFI test files of `../srfi/` run through [`srfi`], which flattens
+//! each library's `test-group` forms into top-level forms and gives each test
+//! its own outcome. Both kinds of source are judged by one [`Judgement`].
+//!
 //! Every form is evaluated, including the ones [`SKIPS`] names. A skipped form
 //! must fail the way its entry states, by raising an error with the stated
 //! message or by noting a mismatch without raising: one that passes or fails
@@ -21,6 +25,7 @@
 //! when read alone: a text that reads fails the run.
 
 mod skips;
+mod srfi;
 
 use std::cell::RefCell;
 use std::io::{self, Read, Write};
@@ -35,6 +40,30 @@ struct Mismatch {
     expected: String,
     actual: String,
 }
+
+/// What a test form reports about one test.
+enum Report {
+    Passed,
+    Mismatch(Mismatch),
+    /// The test's evaluation raised. `message` is the message of the error
+    /// object raised, and `text` describes the raise as a halt is described.
+    Raised {
+        message: Option<String>,
+        text: String,
+    },
+}
+
+/// A [`Report`] and the test it is about. A test form of the SRFI files
+/// names its test by its datum as `write` prints it; the R7RS forms have no
+/// datum, and their reports belong to the top-level form being evaluated.
+struct Note {
+    datum: Option<String>,
+    report: Report,
+}
+
+/// The reports of the evaluation in progress, text only, since a value kept
+/// across a later evaluation could be freed by it.
+type Notes = Rc<RefCell<Vec<Note>>>;
 
 /// The relative difference below which `test` takes an inexact result for
 /// the inexact value it expects, chibi's `current-test-epsilon`.
@@ -72,7 +101,8 @@ fn approx_equal(a: f64, b: f64) -> bool {
 /// Whether `a` and `b` have the same kind and the same contents: fixnums,
 /// characters, booleans and symbols by value, flonums by their bits as
 /// `eqv?` compares them, strings and bytevectors by text, pairs and vectors
-/// element by element, procedures, records and record types by identity.
+/// element by element, procedures, records, record types and comparators by
+/// identity.
 fn same_structure(heap: &Heap, a: Value, b: Value) -> bool {
     match (a, b) {
         (Value::Fixnum(a), Value::Fixnum(b)) => a == b,
@@ -105,6 +135,7 @@ fn same_structure(heap: &Heap, a: Value, b: Value) -> bool {
         (Value::Closure(a), Value::Closure(b)) => a == b,
         (Value::Record(a), Value::Record(b)) => a == b,
         (Value::RecordType(a), Value::RecordType(b)) => a == b,
+        (Value::Comparator(a), Value::Comparator(b)) => a == b,
         _ => false,
     }
 }
@@ -153,10 +184,9 @@ impl Host for RunnerHost {
 /// Defines `test` (`(test expected actual)` or `(test name expected
 /// actual)`), `test-assert` (`(test-assert value)` or `(test-assert name
 /// value)`), `test-begin`, `test-end`, `test-values` and `test-error`.
-/// Each mismatch `test` finds goes into `mismatches` as text, since a value
-/// kept across a later evaluation could be freed by it.
-fn define_test_forms(interpreter: &mut Interpreter, mismatches: &Rc<RefCell<Vec<Mismatch>>>) {
-    let noted = Rc::clone(mismatches);
+/// Each mismatch `test` finds goes into `notes`.
+fn define_test_forms(interpreter: &mut Interpreter, notes: &Notes) {
+    let noted = Rc::clone(notes);
     interpreter.define_native(
         "test",
         Arity::Between { min: 2, max: 3 },
@@ -165,15 +195,18 @@ fn define_test_forms(interpreter: &mut Interpreter, mismatches: &Rc<RefCell<Vec<
                 unreachable!("the arity admits two or three arguments");
             };
             if !test_equal(heap, *expected, *actual) {
-                noted.borrow_mut().push(Mismatch {
-                    expected: written(heap, *expected),
-                    actual: written(heap, *actual),
+                noted.borrow_mut().push(Note {
+                    datum: None,
+                    report: Report::Mismatch(Mismatch {
+                        expected: written(heap, *expected),
+                        actual: written(heap, *actual),
+                    }),
                 });
             }
             Ok(Value::Unspecified)
         },
     );
-    let noted = Rc::clone(mismatches);
+    let noted = Rc::clone(notes);
     interpreter.define_native(
         "test-assert",
         Arity::Between { min: 1, max: 2 },
@@ -182,21 +215,29 @@ fn define_test_forms(interpreter: &mut Interpreter, mismatches: &Rc<RefCell<Vec<
                 unreachable!("the arity admits one or two arguments");
             };
             if matches!(value, Value::Bool(false)) {
-                noted.borrow_mut().push(Mismatch {
-                    expected: "a true value".to_owned(),
-                    actual: written(heap, *value),
+                noted.borrow_mut().push(Note {
+                    datum: None,
+                    report: Report::Mismatch(Mismatch {
+                        expected: "a true value".to_owned(),
+                        actual: written(heap, *value),
+                    }),
                 });
             }
             Ok(Value::Unspecified)
         },
     );
-    for name in ["test-begin", "test-end"] {
-        interpreter.define_native(name, Arity::AtLeast(0), |_, _| Ok(Value::Unspecified));
-    }
+    define_test_delimiters(interpreter);
     for source in [TEST_VALUES, TEST_ERROR] {
         interpreter
             .eval("harness", source)
             .unwrap_or_else(|error| panic!("{source} does not evaluate: {error:?}"));
+    }
+}
+
+/// Defines `test-begin` and `test-end`, which do nothing.
+fn define_test_delimiters(interpreter: &mut Interpreter) {
+    for name in ["test-begin", "test-end"] {
+        interpreter.define_native(name, Arity::AtLeast(0), |_, _| Ok(Value::Unspecified));
     }
 }
 
@@ -232,6 +273,205 @@ fn text_reads(text: &str) -> bool {
     }
 }
 
+/// The text of an error: its message, then its irritants.
+fn error_text(message: &str, irritants: &[String]) -> String {
+    format!("error: {message} {}", irritants.join(" "))
+}
+
+/// How an evaluation that did not return ended.
+struct Halted {
+    /// The halt as a failure report shows it.
+    text: String,
+    /// The message of the error, when an error ended it.
+    raised: Option<String>,
+}
+
+/// Evaluates `text` and returns how it ended, or `None` when it returned.
+fn evaluate(interpreter: &mut Interpreter, file: &str, text: &str) -> Option<Halted> {
+    match interpreter.eval(file, text) {
+        Ok(_) => None,
+        Err(halt) => Some(match halt.get() {
+            Halt::Exit(status) => Halted {
+                text: format!("exit: {status:?}"),
+                raised: None,
+            },
+            Halt::Error(error) => {
+                let irritants: Vec<String> = error
+                    .irritants()
+                    .iter()
+                    .map(|irritant| written(halt.heap(), *irritant))
+                    .collect();
+                Halted {
+                    text: error_text(error.message(), &irritants),
+                    raised: Some(error.message().to_owned()),
+                }
+            }
+        }),
+    }
+}
+
+/// What happened to one form, or to one test a form ran: what a skip entry
+/// states and judges.
+struct Outcome {
+    /// The form or test as `write` prints it, which a skip entry names.
+    key: String,
+    /// What a failure report shows of it.
+    text: String,
+    halt: Option<String>,
+    raised: Option<String>,
+    mismatches: Vec<Mismatch>,
+}
+
+impl Outcome {
+    fn new(key: &str, text: &str) -> Self {
+        Self {
+            key: key.to_owned(),
+            text: text.to_owned(),
+            halt: None,
+            raised: None,
+            mismatches: Vec::new(),
+        }
+    }
+
+    fn halt(&mut self, text: String, raised: Option<String>) {
+        if self.halt.is_none() {
+            self.halt = Some(text);
+            self.raised = raised;
+        }
+    }
+}
+
+/// The outcomes of evaluating the top-level form `key`, whose failures
+/// report as `text`: one for each test the notes name, one for each form the
+/// notes belong to, and one for the form itself when it halted or made no
+/// note. A note with no datum belongs to the form.
+fn outcomes(key: &str, text: &str, halted: Option<Halted>, notes: Vec<Note>) -> Vec<Outcome> {
+    fn outcome_of<'a>(outcomes: &'a mut Vec<Outcome>, key: &str, text: &str) -> &'a mut Outcome {
+        let index = outcomes
+            .iter()
+            .position(|outcome| outcome.key == key)
+            .unwrap_or_else(|| {
+                outcomes.push(Outcome::new(key, text));
+                outcomes.len() - 1
+            });
+        &mut outcomes[index]
+    }
+
+    let mut outcomes = Vec::new();
+    for note in notes {
+        let outcome = match &note.datum {
+            Some(datum) => outcome_of(&mut outcomes, datum, datum),
+            None => outcome_of(&mut outcomes, key, text),
+        };
+        match note.report {
+            Report::Passed => {}
+            Report::Mismatch(mismatch) => outcome.mismatches.push(mismatch),
+            Report::Raised { message, text } => outcome.halt(text, message),
+        }
+    }
+    match halted {
+        Some(halted) => outcome_of(&mut outcomes, key, text).halt(halted.text, halted.raised),
+        None if outcomes.is_empty() => outcomes.push(Outcome::new(key, text)),
+        None => {}
+    }
+    outcomes
+}
+
+/// Judges outcomes against the skip entries of one source and collects its
+/// failures.
+struct Judgement<'a> {
+    skips: Vec<&'a Skip>,
+    matched: Vec<bool>,
+    failures: Vec<String>,
+}
+
+impl<'a> Judgement<'a> {
+    /// A judgement under `skips`, the entries of the source.
+    fn new(skips: Vec<&'a Skip>) -> Self {
+        Self {
+            matched: vec![false; skips.len()],
+            skips,
+            failures: Vec::new(),
+        }
+    }
+
+    /// Judges `outcome` of the part of the source named `section`: a skip
+    /// entry for it needs the failure it states, and anything else needs
+    /// none.
+    fn judge(&mut self, section: &str, outcome: Outcome) {
+        let mut skip = None;
+        for (candidate, matched) in self.skips.iter().zip(&mut self.matched) {
+            if candidate.section == section && candidate.form == outcome.key {
+                *matched = true;
+                skip.get_or_insert(*candidate);
+            }
+        }
+        let Outcome {
+            text,
+            halt,
+            raised,
+            mismatches,
+            ..
+        } = outcome;
+        if let Some(skip) = skip {
+            let fails_as_stated = match skip.failure {
+                Failure::Raises(message) => raised.as_deref() == Some(message),
+                Failure::Mismatch => halt.is_none() && !mismatches.is_empty(),
+            };
+            if halt.is_none() && mismatches.is_empty() {
+                self.failures
+                    .push(format!("{text}\n  skipped form passed ({})", skip.reason));
+            } else if !fails_as_stated {
+                let actual = halt.unwrap_or_else(|| {
+                    let noted: Vec<String> = mismatches
+                        .iter()
+                        .map(|mismatch| {
+                            format!(
+                                "mismatch, expected {} and got {}",
+                                mismatch.expected, mismatch.actual
+                            )
+                        })
+                        .collect();
+                    noted.join("; ")
+                });
+                self.failures.push(format!(
+                    "{text}\n  skipped form fails another way than its entry states ({})\n  \
+                     stated failure: {:?}\n  actual failure: {actual}",
+                    skip.reason, skip.failure
+                ));
+            }
+            return;
+        }
+        if let Some(halt) = halt {
+            self.failures.push(format!("{text}\n  {halt}"));
+        }
+        self.failures.extend(mismatches.into_iter().map(|mismatch| {
+            format!(
+                "{text}\n  expected: {}\n  actual:   {}",
+                mismatch.expected, mismatch.actual
+            )
+        }));
+    }
+
+    /// The failures, and one for each entry no outcome matched, which names a
+    /// form or test the file named `file` does not have.
+    fn finish(mut self, file: &str) -> Vec<String> {
+        self.failures.extend(
+            self.skips
+                .iter()
+                .zip(&self.matched)
+                .filter(|(_, matched)| !**matched)
+                .map(|(skip, _)| {
+                    format!(
+                        "stale skip entry, no form of {file} prints as {} ({})",
+                        skip.form, skip.reason
+                    )
+                }),
+        );
+        self.failures
+    }
+}
+
 /// Evaluates every form of `source` and returns one entry per failure of
 /// section `name`, as the module doc defines a failure.
 fn section_failures(
@@ -260,14 +500,13 @@ fn section_failures(
         source = source.replace(entry.source, "");
     }
     let source = source.as_str();
-    let mismatches = Rc::new(RefCell::new(Vec::new()));
+    let notes = Notes::default();
     let mut interpreter = Interpreter::with_host(RunnerHost);
-    define_test_forms(&mut interpreter, &mismatches);
+    define_test_forms(&mut interpreter, &notes);
 
     let mut heap = Heap::default();
     let mut reader = Reader::new(source);
-    let skips: Vec<&Skip> = skips.iter().filter(|skip| skip.section == name).collect();
-    let mut matched = vec![false; skips.len()];
+    let mut judgement = Judgement::new(skips.iter().filter(|skip| skip.section == name).collect());
     while let Some((form, spans)) = reader
         .read(&mut heap)
         .unwrap_or_else(|error| panic!("{file} does not read: {error:?}"))
@@ -277,81 +516,13 @@ fn section_failures(
             .get(form)
             .unwrap_or_else(|| panic!("{file}: the top-level form {key} has no source span"));
         let text = &source[span];
-
-        let mut form_skip = None;
-        for (skip, matched) in skips.iter().zip(&mut matched) {
-            if skip.form == key {
-                *matched = true;
-                form_skip.get_or_insert(*skip);
-            }
+        let halted = evaluate(&mut interpreter, &file, text);
+        let noted = notes.take();
+        for outcome in outcomes(&key, text, halted, noted) {
+            judgement.judge(name, outcome);
         }
-
-        let (halt, raised) = match interpreter.eval(&file, text) {
-            Ok(_) => (None, None),
-            Err(halt) => match halt.get() {
-                Halt::Exit(status) => (Some(format!("exit: {status:?}")), None),
-                Halt::Error(error) => {
-                    let irritants: Vec<String> = error
-                        .irritants()
-                        .iter()
-                        .map(|irritant| written(halt.heap(), *irritant))
-                        .collect();
-                    let text = format!("error: {} {}", error.message(), irritants.join(" "));
-                    (Some(text), Some(error.message().to_owned()))
-                }
-            },
-        };
-        let noted: Vec<Mismatch> = mismatches.borrow_mut().drain(..).collect();
-        if let Some(skip) = form_skip {
-            let fails_as_stated = match skip.failure {
-                Failure::Raises(message) => raised.as_deref() == Some(message),
-                Failure::Mismatch => halt.is_none() && !noted.is_empty(),
-            };
-            if halt.is_none() && noted.is_empty() {
-                failures.push(format!("{text}\n  skipped form passed ({})", skip.reason));
-            } else if !fails_as_stated {
-                let actual = halt.unwrap_or_else(|| {
-                    let noted: Vec<String> = noted
-                        .iter()
-                        .map(|mismatch| {
-                            format!(
-                                "mismatch, expected {} and got {}",
-                                mismatch.expected, mismatch.actual
-                            )
-                        })
-                        .collect();
-                    noted.join("; ")
-                });
-                failures.push(format!(
-                    "{text}\n  skipped form fails another way than its entry states ({})\n  \
-                     stated failure: {:?}\n  actual failure: {actual}",
-                    skip.reason, skip.failure
-                ));
-            }
-            continue;
-        }
-        if let Some(halt) = halt {
-            failures.push(format!("{text}\n  {halt}"));
-        }
-        failures.extend(noted.into_iter().map(|mismatch| {
-            format!(
-                "{text}\n  expected: {}\n  actual:   {}",
-                mismatch.expected, mismatch.actual
-            )
-        }));
     }
-    failures.extend(
-        skips
-            .iter()
-            .zip(&matched)
-            .filter(|(_, matched)| !**matched)
-            .map(|(skip, _)| {
-                format!(
-                    "stale skip entry, no form of {file} prints as {} ({})",
-                    skip.form, skip.reason
-                )
-            }),
-    );
+    failures.extend(judgement.finish(&file));
     failures
 }
 

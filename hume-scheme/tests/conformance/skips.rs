@@ -1,13 +1,18 @@
 //! The cases the conformance run expects to fail, each with the failure it
 //! expects and its reason: the cases the interpreter's target excludes
-//! (re-entrant continuations, rationals, bignums, complex numbers) and the
-//! twelve section 6.13 forms.
+//! (re-entrant continuations, rationals, bignums, complex numbers), the
+//! twelve section 6.13 forms, and the tests of the SRFI files that name what
+//! this crate does not define.
 
-/// A top-level form of a section file that the run expects to fail.
+/// A top-level form of a section file, or a test of an SRFI file, that the
+/// run expects to fail.
 pub struct Skip {
-    /// The section file's number: `"4.1"` for `r7rs/4.1.scm`.
+    /// The section file's number, `"4.1"` for `r7rs/4.1.scm`; or, for an SRFI
+    /// file, its path under `srfi/` followed by the names of the groups
+    /// that enclose the test, outermost first, each after `" > "`:
+    /// `"128/test.sld > srfi-128: comparators"`.
     pub section: &'static str,
-    /// The form as `write` prints it, on one line.
+    /// The form or test as `write` prints it, on one line.
     pub form: &'static str,
     pub failure: Failure,
     pub reason: &'static str,
@@ -498,5 +503,29 @@ pub const SKIPS: &[Skip] = &[
         form: "(test-precision \"1.7976931348623157e+308\" \"+inf.0\")",
         failure: Failure::Mismatch,
         reason: "flonum text layout: the report leaves it open, and this crate writes 1.7976931348623157e308",
+    },
+    Skip {
+        section: "128/test.sld > srfi-128: comparators > comparators/min-max",
+        form: "(test 5 (comparator-max real-comparator 1 5 3 2 -2))",
+        failure: Failure::Raises("unbound variable"),
+        reason: "`comparator-max` is not one of SRFI 128's names: the SRFI's text does not define it",
+    },
+    Skip {
+        section: "128/test.sld > srfi-128: comparators > comparators/min-max",
+        form: "(test -2 (comparator-min real-comparator 1 5 3 2 -2))",
+        failure: Failure::Raises("unbound variable"),
+        reason: "`comparator-min` is not one of SRFI 128's names: the SRFI's text does not define it",
+    },
+    Skip {
+        section: "128/test.sld > srfi-128: comparators > comparators/min-max",
+        form: "(test 5 (comparator-max-in-list real-comparator (quote (1 5 3 2 -2))))",
+        failure: Failure::Raises("unbound variable"),
+        reason: "`comparator-max-in-list` is not one of SRFI 128's names: the SRFI's text does not define it",
+    },
+    Skip {
+        section: "128/test.sld > srfi-128: comparators > comparators/min-max",
+        form: "(test -2 (comparator-min-in-list real-comparator (quote (1 5 3 2 -2))))",
+        failure: Failure::Raises("unbound variable"),
+        reason: "`comparator-min-in-list` is not one of SRFI 128's names: the SRFI's text does not define it",
     },
 ];

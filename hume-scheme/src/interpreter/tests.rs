@@ -28,6 +28,7 @@ mod exit;
 mod extended_formals;
 mod host;
 mod libraries;
+mod operations;
 mod parameters;
 mod ports;
 mod promises;
@@ -327,6 +328,29 @@ fn a_native_that_returns_a_keyword_object_of_another_interpreter_panics() {
 fn a_native_that_returns_an_object_of_another_interpreter_panics() {
     let mut other = Interpreter::new();
     let (foreign, _kept) = eval_rooted(&mut other, "(list 1)");
+    let mut interpreter = Interpreter::new();
+    interpreter.define_native("value", Arity::Exactly(0), move |_, _| Ok(foreign));
+    interpreter.define_native("irritant", Arity::Exactly(0), move |_, _| {
+        Err(Error::new("failed", [foreign]))
+    });
+    for source in ["(value)", "(irritant)"] {
+        let message = panic_message(|| {
+            let _ = interpreter.eval(SOURCE_NAME, source);
+        });
+        assert_eq!(
+            message, "access through a handle from another heap",
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn a_native_that_returns_a_comparator_of_another_interpreter_panics() {
+    let mut other = Interpreter::new();
+    let (foreign, _kept) = eval_rooted(
+        &mut other,
+        "(import (srfi 128)) (make-comparator string? string=? #f #f)",
+    );
     let mut interpreter = Interpreter::new();
     interpreter.define_native("value", Arity::Exactly(0), move |_, _| Ok(foreign));
     interpreter.define_native("irritant", Arity::Exactly(0), move |_, _| {
@@ -4307,6 +4331,11 @@ const ALLOCATING_PROGRAMS: &[&str] = &[
        (define (a n) (if (= n 0) (list 'end) (b (- n 1)))) \
        (define (b n) (cons (list n) (a n))) \
        (b 5))",
+    "(import (srfi 128)) \
+     (let ((c (make-comparator (lambda (x) (pair? x)) (lambda (a b) (list a b)) #f #f))) \
+       (list ((comparator-type-test-predicate c) (list 1)) \
+             ((comparator-equality-predicate c) (list 2) (list 3)) \
+             (comparator-ordered? c)))",
 ];
 
 #[test]

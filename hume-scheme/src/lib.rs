@@ -16,6 +16,7 @@ mod bytevectors;
 mod case;
 mod chars;
 mod code;
+mod comparators;
 mod compiler;
 mod control;
 mod equivalence;
@@ -31,6 +32,7 @@ mod library;
 mod lists;
 mod number_text;
 mod numbers;
+mod operation;
 mod owner;
 mod ports;
 mod printer;
@@ -53,9 +55,9 @@ mod vm;
 pub use code::Arity;
 pub use error::{Error, ErrorKind, ExitStatus, Halt, Location};
 pub use heap::{
-    BytevectorHandle, ClosureHandle, EnvironmentHandle, ErrorObjectHandle, Heap, NativeFn,
-    NativeHandle, PairHandle, PortHandle, PromiseHandle, RecordHandle, RecordTypeHandle, Rooted,
-    StringChars, StringHandle, StringText, VectorHandle, Writable,
+    BytevectorHandle, ClosureHandle, ComparatorHandle, EnvironmentHandle, ErrorObjectHandle, Heap,
+    NativeFn, NativeHandle, PairHandle, PortHandle, PromiseHandle, RecordHandle, RecordTypeHandle,
+    Rooted, StringChars, StringHandle, StringText, VectorHandle, Writable,
 };
 pub use host::Host;
 pub use interpreter::{Fresh, Interpreter};
