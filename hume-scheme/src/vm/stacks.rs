@@ -274,7 +274,10 @@ impl Stacks {
         let cells = self.cells.len();
         let kind = match activation {
             Activation::Closure(running, count) => {
-                self.cells.resize(cells + count, Variable::Unassigned);
+                // `resize` is an out-of-line call, and most clauses have no cells.
+                if count != 0 {
+                    self.cells.resize(cells + count, Variable::Unassigned);
+                }
                 Kind::Closure(running)
             }
             Activation::Loop(looping) => {

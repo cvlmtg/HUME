@@ -1203,6 +1203,8 @@ pub(crate) struct HeapStats {
     pub(crate) widen_steps: std::cell::Cell<usize>,
     /// How many pairs of values `equal?` compared.
     pub(crate) equal_steps: std::cell::Cell<usize>,
+    /// How many pairs of containers `equal?` merged into one class.
+    pub(crate) equal_merges: std::cell::Cell<usize>,
     /// How many objects [`Heap::freeze`] entered.
     pub(crate) freeze_steps: usize,
     /// The live bytes the last collection left.

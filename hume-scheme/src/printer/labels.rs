@@ -24,12 +24,23 @@
 //! does, so a long list keeps one frame. The walk is inside every pair of a
 //! list until the list ends, so under `Cycles` the whole spine leaves at
 //! once.
+//!
+//! Under `Cycles` a walk that remembers nothing goes first: one that visits
+//! every container of the value's unfolding within [`PRECHECK_STEPS`]
+//! containers has shown the unfolding finite, which a cycle would make
+//! infinite, so no object is labelled and the pass allocates nothing.
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::walk::{Left, Step, Walk};
 use crate::heap::{Heap, HeapRef};
 use crate::value::Value;
+
+/// The containers the walk that remembers nothing visits at most.
+const PRECHECK_STEPS: usize = 256;
+
+/// The values that walk holds pending at most.
+const PRECHECK_DEPTH: usize = 32;
 
 /// Which objects a label marks.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -44,6 +55,9 @@ pub(super) enum Rule {
 /// mapped to `None` for the print pass to set to the number of its `#n=`.
 pub(super) fn labels(heap: &Heap, root: Value, rule: Rule) -> FxHashMap<HeapRef, Option<usize>> {
     let mut labelled = FxHashMap::default();
+    if rule == Rule::Cycles && finite(heap, root) {
+        return labelled;
+    }
     // Under `Cycles` the entered objects not yet left; under `Shared` every
     // object entered.
     let mut reached = FxHashSet::default();
@@ -94,6 +108,31 @@ fn enters(
     if !reached.insert(object) {
         labelled.insert(object, None);
         return false;
+    }
+    true
+}
+
+/// Whether a walk that remembers nothing visits every container of the
+/// unfolding of `root` within [`PRECHECK_STEPS`] containers, holding at
+/// most [`PRECHECK_DEPTH`] values pending. `false` says only that it gave up.
+fn finite(heap: &Heap, root: Value) -> bool {
+    let mut pending = [Value::EmptyList; PRECHECK_DEPTH];
+    pending[0] = root;
+    let mut len = 1;
+    let mut steps = 0;
+    while len > 0 {
+        len -= 1;
+        let elements: &[Value] = match pending[len] {
+            Value::Pair(pair) => &[heap.cdr(pair), heap.car(pair)],
+            Value::Vector(vector) => heap.vector(vector),
+            _ => continue,
+        };
+        steps += 1;
+        if steps > PRECHECK_STEPS || len + elements.len() > PRECHECK_DEPTH {
+            return false;
+        }
+        pending[len..len + elements.len()].copy_from_slice(elements);
+        len += elements.len();
     }
     true
 }

@@ -7,10 +7,10 @@ use std::ops::Range;
 
 use crate::builtin::{Builtin, index};
 use crate::code::{BinaryOp, InlineOp, UnaryOp};
-use crate::equivalence;
+use crate::equivalence::Prepared;
 use crate::error::Error;
 use crate::heap::{Heap, OutOfMemory, PairHandle, Writable};
-use crate::value::{Value, eqv};
+use crate::value::{EqvKey, Value};
 
 /// A walk along the cdrs of a list that notices when the list is circular.
 ///
@@ -461,22 +461,42 @@ fn list_set(heap: &mut Heap, a: Value, b: Value, c: Value) -> Result<Value, Erro
 
 /// `memq` and `memv`, which are one procedure since `eq?` is `eqv?`.
 fn memv(heap: &mut Heap, a: Value, b: Value) -> Result<Value, Error> {
-    find_member(heap, b, |item| eqv(a, item))
+    member_by_key(heap, EqvKey::of(a), b)
 }
 
 /// `assq` and `assv`, which are one procedure since `eq?` is `eqv?`.
 fn assv(heap: &mut Heap, a: Value, b: Value) -> Result<Value, Error> {
-    find_assoc(heap, b, |key| eqv(a, key))
+    assoc_by_key(heap, EqvKey::of(a), b)
 }
 
-/// `member` called without a `compare` argument.
+/// The first sublist of `list` whose car is `eqv?` to the value whose key
+/// is `sought`, or `#f`.
+fn member_by_key(heap: &Heap, sought: EqvKey, list: Value) -> Result<Value, Error> {
+    find_member(heap, list, |item| EqvKey::of(item) == sought)
+}
+
+/// The first entry of `alist` whose car is `eqv?` to the value whose key is
+/// `sought`, or `#f`.
+fn assoc_by_key(heap: &Heap, sought: EqvKey, alist: Value) -> Result<Value, Error> {
+    find_assoc(heap, alist, |key| EqvKey::of(key) == sought)
+}
+
+/// `member` called without a `compare` argument. `equal?` compares a value
+/// that is no container as `eqv?` does, so that search is `memv`'s.
 pub(crate) fn member(heap: &mut Heap, obj: Value, list: Value) -> Result<Value, Error> {
-    find_member(heap, list, |item| equivalence::equal(heap, obj, item))
+    match Prepared::of(heap, obj) {
+        Prepared::Key(sought) => member_by_key(heap, sought, list),
+        obj => find_member(heap, list, |item| obj.equal(heap, item)),
+    }
 }
 
-/// `assoc` called without a `compare` argument.
+/// `assoc` called without a `compare` argument, which searches as `assv`
+/// does for a value that is no container.
 pub(crate) fn assoc(heap: &mut Heap, obj: Value, alist: Value) -> Result<Value, Error> {
-    find_assoc(heap, alist, |key| equivalence::equal(heap, obj, key))
+    match Prepared::of(heap, obj) {
+        Prepared::Key(sought) => assoc_by_key(heap, sought, alist),
+        obj => find_assoc(heap, alist, |key| obj.equal(heap, key)),
+    }
 }
 
 /// A new list of the pairs of `obj`, ended by its tail; `obj` itself when it

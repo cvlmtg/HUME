@@ -1,4 +1,4 @@
-use super::{PRECHECK_STEPS, equal};
+use super::{MERGE_STRETCH, PRECHECK_STEPS, equal};
 use crate::heap::Heap;
 use crate::interpreter::Interpreter;
 use crate::lists;
@@ -222,6 +222,44 @@ fn equal_decides_past_the_precheck() {
     assert!(!equal(&heap, wide, wide_last_differs));
 }
 
+/// `count` entries shaped as the git diff plugin's hunks: `(hunk i #(i
+/// i+3) "line i")`, every container its own.
+fn hunks(heap: &mut Heap, count: i64) -> Value {
+    let hunk = heap.intern("hunk");
+    let entries: Vec<Value> = (0..count)
+        .map(|i| {
+            let range =
+                Value::Vector(heap.alloc_vector(vec![Value::Fixnum(i), Value::Fixnum(i + 3)]));
+            let line = Value::String(heap.alloc_string(format!("line {i}")));
+            lists::from_slice(heap, &[Value::Symbol(hunk), Value::Fixnum(i), range, line])
+        })
+        .collect();
+    lists::from_slice(heap, &entries)
+}
+
+#[test]
+fn equal_on_unshared_trees_merges_few_of_their_containers() {
+    let mut heap = Heap::default();
+    let (a, b) = (hunks(&mut heap, 500), hunks(&mut heap, 500));
+    // A spine pair, four list pairs and a vector per entry.
+    let containers = 500 * 6;
+    let before = heap.stats.equal_merges.get();
+    assert!(equal(&heap, a, b));
+    let merges = heap.stats.equal_merges.get() - before;
+    assert!(
+        merges <= containers / 4,
+        "{merges} merges of {containers} containers"
+    );
+}
+
+/// The compare steps `equal?` may take on two arguments that make it merge
+/// classes at most `merges` times: four for each merge, and a stretch that
+/// remembers nothing before the first merge and after each
+/// [`MERGE_STRETCH`] of them.
+fn step_budget(merges: usize) -> usize {
+    4 * merges + PRECHECK_STEPS * (1 + merges / MERGE_STRETCH)
+}
+
 #[test]
 fn equal_steps_are_linear_in_the_containers() {
     let mut heap = Heap::default();
@@ -231,27 +269,35 @@ fn equal_steps_are_linear_in_the_containers() {
     // Walked in step, cycles of coprime lengths p and q repeat a pair of
     // positions only after p × q expansions, more than this case's budget.
     let (p, q) = (31, 37);
-    assert!(p * q > 4 * (p + q) + PRECHECK_STEPS);
+    assert!(p * q > step_budget(p + q));
+    let (long_p, long_q) = (257, 263);
+    assert!(long_p > PRECHECK_STEPS && long_p * long_q > step_budget(long_p + long_q));
     let cases = [
-        (
-            dag(&mut heap, 40),
-            dag(&mut heap, 40),
-            4 * 41 + PRECHECK_STEPS,
-        ),
+        (dag(&mut heap, 40), dag(&mut heap, 40), step_budget(41)),
         (
             lists::from_slice(&mut heap, &numbers),
             lists::from_slice(&mut heap, &numbers),
-            4 * 1000 + PRECHECK_STEPS,
+            step_budget(1000),
         ),
         (
             cycle(&mut heap, &[a]),
             cycle(&mut heap, &[a, a]),
-            4 * 2 + PRECHECK_STEPS,
+            step_budget(2),
         ),
         (
             cycle(&mut heap, &vec![a; p]),
             cycle(&mut heap, &vec![a; q]),
-            4 * (p + q) + PRECHECK_STEPS,
+            step_budget(p + q),
+        ),
+        (
+            cycle(&mut heap, &vec![a; 300]),
+            cycle(&mut heap, &vec![a; 600]),
+            step_budget(900),
+        ),
+        (
+            cycle(&mut heap, &vec![a; long_p]),
+            cycle(&mut heap, &vec![a; long_q]),
+            step_budget(long_p + long_q),
         ),
     ];
     for (index, (x, y, budget)) in cases.into_iter().enumerate() {

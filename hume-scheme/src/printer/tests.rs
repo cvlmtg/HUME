@@ -302,6 +302,23 @@ fn write_references_a_cycle_after_its_label() {
 }
 
 #[test]
+fn a_cycle_through_many_or_wide_containers_is_labelled() {
+    let mut heap = Heap::default();
+    let elements: Vec<Value> = (0..10_000).map(Value::Fixnum).collect();
+    let long = cycle(&mut heap, &elements);
+    let wide = heap.alloc_vector(vec![Value::EmptyList; 1_000]);
+    heap.store_element(writable(&heap, wide), 999, Value::Vector(wide));
+
+    for (value, object) in [
+        (long, HeapRef::from(as_pair(long))),
+        (Value::Vector(wide), HeapRef::from(wide)),
+    ] {
+        let labelled: Vec<HeapRef> = labels(&heap, value, Rule::Cycles).into_keys().collect();
+        assert!(labelled == [object], "{} labels", labelled.len());
+    }
+}
+
+#[test]
 fn display_prints_text_raw() {
     let mut heap = Heap::default();
     let text = string(&mut heap, "a b");

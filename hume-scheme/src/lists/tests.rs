@@ -801,6 +801,64 @@ fn member_and_assoc_call_compare_key_first() {
 }
 
 #[test]
+fn searches_match_each_kind_of_key_by_its_equivalence() {
+    let mut interpreter = Interpreter::new();
+    eval(
+        &mut interpreter,
+        "(define keys (list 1 1.0 -0.0 0.0 #\\a 'ab \"ab\" (string #\\a #\\x3bb) (list 1 2) \
+           (vector 1 2) (bytevector 1 2) '())) \
+         (define (fresh k) \
+           (cond ((string? k) (string-copy k)) ((pair? k) (list-copy k)) \
+                 ((vector? k) (vector-copy k)) ((bytevector? k) (bytevector-copy k)) (else k))) \
+         (define (indices l) (let loop ((l l) (i 0)) (if (null? l) '() (cons i (loop (cdr l) (+ i 1)))))) \
+         (define alist (map cons keys (indices keys))) \
+         (define (found-by search key alist) (let ((entry (search key alist))) (and entry (cdr entry)))) \
+         (define (position search key list) \
+           (let ((tail (search key list))) (and tail (- (length list) (length tail)))))",
+    );
+    let all = "(0 1 2 3 4 5 6 7 8 9 10 11)";
+    // A fresh copy of a string, a list, a vector or a bytevector is not
+    // eqv? to the key it copies.
+    let immediates = "(0 1 2 3 4 5 #f #f #f #f #f 11)";
+    assert_values(
+        &mut interpreter,
+        &[
+            (
+                "(map (lambda (k) (found-by assoc (fresh k) alist)) keys)",
+                all,
+            ),
+            (
+                "(map (lambda (k) (found-by assoc (fresh k) (reverse alist))) keys)",
+                all,
+            ),
+            (
+                "(map (lambda (k) (position member (fresh k) keys)) keys)",
+                all,
+            ),
+            (
+                "(map (lambda (k) (found-by assv (fresh k) alist)) keys)",
+                immediates,
+            ),
+            (
+                "(map (lambda (k) (found-by assv (fresh k) (reverse alist))) keys)",
+                immediates,
+            ),
+            (
+                "(map (lambda (k) (position memv (fresh k) keys)) keys)",
+                immediates,
+            ),
+            ("(map (lambda (k) (found-by assq k alist)) keys)", all),
+            ("(map (lambda (k) (position memq k keys)) keys)", all),
+            (
+                "(map (lambda (k) (found-by assoc k alist)) \
+                   (list 2 1.5 #\\b 'abc \"abc\" (list 1 3) (vector 1 2 3) (bytevector 2)))",
+                "(#f #f #f #f #f #f #f #f)",
+            ),
+        ],
+    );
+}
+
+#[test]
 fn member_and_assoc_errors() {
     let mut interpreter = Interpreter::new();
     let [c, c2] = [

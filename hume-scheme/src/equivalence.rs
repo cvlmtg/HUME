@@ -5,8 +5,10 @@ use rustc_hash::FxHashMap;
 use crate::builtin::Builtin;
 use crate::code::{BinaryOp, InlineOp};
 use crate::error::Error;
-use crate::heap::{Heap, HeapRef, PairHandle, VectorHandle};
-use crate::value::{Value, eqv};
+use crate::heap::{
+    BytevectorHandle, Heap, HeapRef, PairHandle, StringHandle, StringText, VectorHandle,
+};
+use crate::value::{EqvKey, Value, eqv};
 
 /// The comparisons `equal` makes with no memory before it tracks the
 /// containers it has expanded.
@@ -14,6 +16,10 @@ const PRECHECK_STEPS: usize = 256;
 
 /// The value pairs the precheck holds pending at most.
 const PRECHECK_DEPTH: usize = 32;
+
+/// The merges in a row, none of them meeting two containers already in one
+/// class, after which the comparison stops remembering for a stretch.
+const MERGE_STRETCH: usize = 40;
 
 /// Whether `a` and `b` are `equal?`: whether their unfoldings into possibly
 /// infinite trees are equal, pairs and vectors compared element by element,
@@ -29,14 +35,83 @@ const PRECHECK_DEPTH: usize = 32;
 /// two containers merges their classes, and two containers already in one
 /// class are taken as equal. That is sound because the largest relation
 /// under which the unfoldings agree is an equivalence, and any mismatch
-/// beneath ends the comparison with `false`. In the union-find, every
-/// expansion merges two classes, so those expansions are fewer than the
-/// containers both arguments reach, circular or shared.
+/// beneath ends the comparison with `false`. As in that paper, the
+/// comparison goes back to remembering nothing for a stretch after a run of
+/// merges that met no class twice, which is what trees give. Every merge
+/// joins two classes, so merges are fewer than the containers both
+/// arguments reach, circular or shared, and the stretches are fewer than
+/// the merges over [`MERGE_STRETCH`], plus one.
 pub(crate) fn equal(heap: &Heap, a: Value, b: Value) -> bool {
-    match compare(heap, a, b) {
-        Comparison::Equal => true,
-        Comparison::Unequal => false,
-        Comparison::Expand(containers) => precheck(heap, containers),
+    Prepared::of(heap, a).equal(heap, b)
+}
+
+/// A value `equal?` compares with others, read from the heap once, for a
+/// search that compares it with many: what [`compare`] needs of it.
+#[derive(Clone, Copy)]
+pub(crate) enum Prepared<'h> {
+    /// A value that `equal?` compares as `eqv?` does: no pair, vector,
+    /// string or bytevector.
+    Key(EqvKey),
+    Pair(PairHandle),
+    /// A vector and its length.
+    Vector(VectorHandle, usize),
+    String(StringHandle, StringText<'h>),
+    Bytevector(BytevectorHandle, &'h [u8]),
+}
+
+impl<'h> Prepared<'h> {
+    pub(crate) fn of(heap: &'h Heap, a: Value) -> Self {
+        match a {
+            Value::Pair(pair) => Self::Pair(pair),
+            Value::Vector(vector) => Self::Vector(vector, heap.vector(vector).len()),
+            Value::String(string) => Self::String(string, heap.string(string)),
+            Value::Bytevector(bytevector) => {
+                Self::Bytevector(bytevector, heap.bytevector(bytevector))
+            }
+            other => Self::Key(EqvKey::of(other)),
+        }
+    }
+
+    /// Whether the value is `equal?` to `b`.
+    #[inline]
+    pub(crate) fn equal(self, heap: &Heap, b: Value) -> bool {
+        match self.compare(heap, b) {
+            Comparison::Equal => true,
+            Comparison::Unequal => false,
+            Comparison::Expand(containers) => precheck(heap, containers),
+        }
+    }
+
+    /// Compares the value with `b` without looking at their elements: as
+    /// `eqv?` does, then two pairs, two vectors of one length, two strings
+    /// or two bytevectors by their contents.
+    #[inline]
+    fn compare(self, heap: &Heap, b: Value) -> Comparison {
+        #[cfg(test)]
+        heap.stats.equal_steps.set(heap.stats.equal_steps.get() + 1);
+        let equal_if = |holds: bool| {
+            if holds {
+                Comparison::Equal
+            } else {
+                Comparison::Unequal
+            }
+        };
+        match (self, b) {
+            (Self::Key(key), b) => equal_if(key == EqvKey::of(b)),
+            (Self::Pair(x), Value::Pair(y)) if x == y => Comparison::Equal,
+            (Self::Pair(x), Value::Pair(y)) => Comparison::Expand(Containers::Pairs(x, y)),
+            (Self::Vector(x, _), Value::Vector(y)) if x == y => Comparison::Equal,
+            (Self::Vector(x, length), Value::Vector(y)) if heap.vector(y).len() == length => {
+                Comparison::Expand(Containers::Vectors(x, y))
+            }
+            (Self::String(x, text), Value::String(y)) => equal_if(x == y || text == heap.string(y)),
+            (Self::Bytevector(x, bytes), Value::Bytevector(y)) => {
+                equal_if(x == y || bytes == heap.bytevector(y))
+            }
+            (Self::Pair(_) | Self::Vector(..) | Self::String(..) | Self::Bytevector(..), _) => {
+                Comparison::Unequal
+            }
+        }
     }
 }
 
@@ -79,22 +154,72 @@ fn precheck(heap: &Heap, containers: Containers) -> bool {
 /// `pending` and the containers `held` it compared and did not expand.
 fn memoized(heap: &Heap, mut pending: Vec<(Value, Value)>, held: Option<Containers>) -> bool {
     let mut classes = Classes::default();
-    let mut expand = |containers: Containers, pending: &mut Vec<(Value, Value)>| {
-        if classes.merge(containers.refs()) {
-            containers.expand(heap, |elements| pending.push(elements));
+    let mut walk = Walk::Remembering { merges: 0 };
+    let mut expanding = held;
+    loop {
+        if let Some(containers) = expanding.take() {
+            walk.expand(heap, &mut classes, containers, &mut pending);
         }
-    };
-    if let Some(containers) = held {
-        expand(containers, &mut pending);
-    }
-    while let Some((a, b)) = pending.pop() {
+        let Some((a, b)) = pending.pop() else {
+            return true;
+        };
         match compare(heap, a, b) {
             Comparison::Equal => {}
             Comparison::Unequal => return false,
-            Comparison::Expand(containers) => expand(containers, &mut pending),
+            Comparison::Expand(containers) => expanding = Some(containers),
         }
     }
-    true
+}
+
+/// How the comparison past the precheck expands containers. It alternates
+/// between remembering, which costs two table probes per expansion and
+/// pays off where the arguments share or cycle, and a stretch that
+/// remembers nothing, which costs none and pays off on trees. Each stretch
+/// queues at most [`PRECHECK_STEPS`] value pairs, and starts only after
+/// [`MERGE_STRETCH`] merges in a row, so the stretches are fewer than the
+/// merges over that count, plus one.
+enum Walk {
+    /// Merging classes, the last `merges` of them in a row.
+    Remembering { merges: usize },
+    /// Remembering nothing, having queued `queued` value pairs.
+    Plain { queued: usize },
+}
+
+impl Walk {
+    fn expand(
+        &mut self,
+        heap: &Heap,
+        classes: &mut Classes,
+        containers: Containers,
+        pending: &mut Vec<(Value, Value)>,
+    ) {
+        let merges = match self {
+            Self::Plain { queued } => {
+                let width = containers.width(heap);
+                if *queued + width <= PRECHECK_STEPS {
+                    *queued += width;
+                    containers.expand(heap, |elements| pending.push(elements));
+                    return;
+                }
+                0
+            }
+            Self::Remembering { merges } => *merges,
+        };
+        if !classes.merge(containers.refs()) {
+            *self = Self::Remembering { merges: 0 };
+            return;
+        }
+        #[cfg(test)]
+        heap.stats
+            .equal_merges
+            .set(heap.stats.equal_merges.get() + 1);
+        containers.expand(heap, |elements| pending.push(elements));
+        *self = if merges + 1 == MERGE_STRETCH {
+            Self::Plain { queued: 0 }
+        } else {
+            Self::Remembering { merges: merges + 1 }
+        };
+    }
 }
 
 /// What comparing two values alone tells.
@@ -107,26 +232,7 @@ enum Comparison {
 
 /// Compares `a` and `b` without looking at their elements.
 fn compare(heap: &Heap, a: Value, b: Value) -> Comparison {
-    #[cfg(test)]
-    heap.stats.equal_steps.set(heap.stats.equal_steps.get() + 1);
-    if eqv(a, b) {
-        return Comparison::Equal;
-    }
-    match (a, b) {
-        (Value::Pair(x), Value::Pair(y)) => Comparison::Expand(Containers::Pairs(x, y)),
-        (Value::Vector(x), Value::Vector(y)) if heap.vector(x).len() == heap.vector(y).len() => {
-            Comparison::Expand(Containers::Vectors(x, y))
-        }
-        (Value::String(x), Value::String(y)) if heap.string(x) == heap.string(y) => {
-            Comparison::Equal
-        }
-        (Value::Bytevector(x), Value::Bytevector(y))
-            if heap.bytevector(x) == heap.bytevector(y) =>
-        {
-            Comparison::Equal
-        }
-        _ => Comparison::Unequal,
-    }
+    Prepared::of(heap, a).compare(heap, b)
 }
 
 /// Two pairs, or two vectors of one length, to compare element by element.
