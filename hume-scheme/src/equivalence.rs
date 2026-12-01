@@ -53,8 +53,8 @@ pub(crate) enum Prepared<'h> {
     /// string or bytevector.
     Key(EqvKey),
     Pair(PairHandle),
-    /// A vector and its length.
-    Vector(VectorHandle, usize),
+    /// A vector and its elements.
+    Vector(VectorHandle, &'h [Value]),
     String(StringHandle, StringText<'h>),
     Bytevector(BytevectorHandle, &'h [u8]),
 }
@@ -63,7 +63,7 @@ impl<'h> Prepared<'h> {
     pub(crate) fn of(heap: &'h Heap, a: Value) -> Self {
         match a {
             Value::Pair(pair) => Self::Pair(pair),
-            Value::Vector(vector) => Self::Vector(vector, heap.vector(vector).len()),
+            Value::Vector(vector) => Self::Vector(vector, heap.vector(vector)),
             Value::String(string) => Self::String(string, heap.string(string)),
             Value::Bytevector(bytevector) => {
                 Self::Bytevector(bytevector, heap.bytevector(bytevector))
@@ -74,7 +74,7 @@ impl<'h> Prepared<'h> {
 
     /// Whether the value is `equal?` to `b`.
     #[inline]
-    pub(crate) fn equal(self, heap: &Heap, b: Value) -> bool {
+    pub(crate) fn equal(self, heap: &'h Heap, b: Value) -> bool {
         match self.compare(heap, b) {
             Comparison::Equal => true,
             Comparison::Unequal => false,
@@ -86,7 +86,7 @@ impl<'h> Prepared<'h> {
     /// `eqv?` does, then two pairs, two vectors of one length, two strings
     /// or two bytevectors by their contents.
     #[inline]
-    fn compare(self, heap: &Heap, b: Value) -> Comparison {
+    fn compare(self, heap: &'h Heap, b: Value) -> Comparison<'h> {
         #[cfg(test)]
         heap.stats.equal_steps.set(heap.stats.equal_steps.get() + 1);
         let equal_if = |holds: bool| {
@@ -101,8 +101,13 @@ impl<'h> Prepared<'h> {
             (Self::Pair(x), Value::Pair(y)) if x == y => Comparison::Equal,
             (Self::Pair(x), Value::Pair(y)) => Comparison::Expand(Containers::Pairs(x, y)),
             (Self::Vector(x, _), Value::Vector(y)) if x == y => Comparison::Equal,
-            (Self::Vector(x, length), Value::Vector(y)) if heap.vector(y).len() == length => {
-                Comparison::Expand(Containers::Vectors(x, y))
+            (Self::Vector(x, xs), Value::Vector(y)) => {
+                let ys = heap.vector(y);
+                if ys.len() == xs.len() {
+                    Comparison::Expand(Containers::Vectors(x, y, xs, ys))
+                } else {
+                    Comparison::Unequal
+                }
             }
             (Self::String(x, text), Value::String(y)) => equal_if(x == y || text == heap.string(y)),
             (Self::Bytevector(x, bytes), Value::Bytevector(y)) => {
@@ -118,14 +123,14 @@ impl<'h> Prepared<'h> {
 /// Goes on with the comparison `equal` started, from the containers it
 /// compared first, remembering nothing for up to [`PRECHECK_STEPS`]
 /// comparisons in all.
-fn precheck(heap: &Heap, containers: Containers) -> bool {
+fn precheck<'h>(heap: &'h Heap, containers: Containers<'h>) -> bool {
     let mut pending = [(Value::EmptyList, Value::EmptyList); PRECHECK_DEPTH];
     let mut len = 0;
     let mut steps = 1;
     let mut expanding = Some(containers);
     loop {
         if let Some(containers) = expanding.take() {
-            if len + containers.width(heap) > PRECHECK_DEPTH {
+            if len + containers.width() > PRECHECK_DEPTH {
                 return memoized(heap, pending[..len].to_vec(), Some(containers));
             }
             containers.expand(heap, |elements| {
@@ -152,13 +157,29 @@ fn precheck(heap: &Heap, containers: Containers) -> bool {
 
 /// Goes on with the comparison `equal` started, from the value pairs
 /// `pending` and the containers `held` it compared and did not expand.
-fn memoized(heap: &Heap, mut pending: Vec<(Value, Value)>, held: Option<Containers>) -> bool {
-    let mut classes = Classes::default();
+fn memoized<'h>(
+    heap: &'h Heap,
+    pending: Vec<(Value, Value)>,
+    held: Option<Containers<'h>>,
+) -> bool {
+    let classes = &mut *heap.equal_classes().borrow_mut();
+    let equal = remembering(heap, classes, pending, held);
+    classes.release();
+    equal
+}
+
+/// As [`memoized`], with `classes` to track containers in.
+fn remembering<'h>(
+    heap: &'h Heap,
+    classes: &mut Classes,
+    mut pending: Vec<(Value, Value)>,
+    held: Option<Containers<'h>>,
+) -> bool {
     let mut walk = Walk::Remembering { merges: 0 };
     let mut expanding = held;
     loop {
         if let Some(containers) = expanding.take() {
-            walk.expand(heap, &mut classes, containers, &mut pending);
+            walk.expand(heap, classes, containers, &mut pending);
         }
         let Some((a, b)) = pending.pop() else {
             return true;
@@ -190,12 +211,12 @@ impl Walk {
         &mut self,
         heap: &Heap,
         classes: &mut Classes,
-        containers: Containers,
+        containers: Containers<'_>,
         pending: &mut Vec<(Value, Value)>,
     ) {
         let merges = match self {
             Self::Plain { queued } => {
-                let width = containers.width(heap);
+                let width = containers.width();
                 if *queued + width <= PRECHECK_STEPS {
                     *queued += width;
                     containers.expand(heap, |elements| pending.push(elements));
@@ -223,45 +244,46 @@ impl Walk {
 }
 
 /// What comparing two values alone tells.
-enum Comparison {
+enum Comparison<'h> {
     Equal,
     Unequal,
     /// The two are equal when their elements are.
-    Expand(Containers),
+    Expand(Containers<'h>),
 }
 
 /// Compares `a` and `b` without looking at their elements.
-fn compare(heap: &Heap, a: Value, b: Value) -> Comparison {
+fn compare(heap: &Heap, a: Value, b: Value) -> Comparison<'_> {
     Prepared::of(heap, a).compare(heap, b)
 }
 
-/// Two pairs, or two vectors of one length, to compare element by element.
+/// Two pairs, or two vectors of one length with their elements, read when
+/// they were compared, to compare element by element.
 #[derive(Clone, Copy)]
-enum Containers {
+enum Containers<'h> {
     Pairs(PairHandle, PairHandle),
-    Vectors(VectorHandle, VectorHandle),
+    Vectors(VectorHandle, VectorHandle, &'h [Value], &'h [Value]),
 }
 
-impl Containers {
+impl Containers<'_> {
     /// How many value pairs [`Containers::expand`] pushes.
-    fn width(self, heap: &Heap) -> usize {
+    fn width(self) -> usize {
         match self {
             Self::Pairs(..) => 2,
-            Self::Vectors(x, _) => heap.vector(x).len(),
+            Self::Vectors(_, _, xs, _) => xs.len(),
         }
     }
 
     /// Pushes the value pairs of the two containers' elements, the first
-    /// elements last so that they are compared first.
+    /// elements last so that they are compared first. Reads each pair once.
     fn expand(self, heap: &Heap, mut push: impl FnMut((Value, Value))) {
         match self {
             Self::Pairs(x, y) => {
-                push((heap.cdr(x), heap.cdr(y)));
-                push((heap.car(x), heap.car(y)));
+                let ((x_car, x_cdr), (y_car, y_cdr)) = (heap.pair(x), heap.pair(y));
+                push((x_cdr, y_cdr));
+                push((x_car, y_car));
             }
-            Self::Vectors(x, y) => {
-                let elements = heap.vector(x).iter().zip(heap.vector(y));
-                elements.rev().for_each(|(&a, &b)| push((a, b)));
+            Self::Vectors(_, _, xs, ys) => {
+                xs.iter().zip(ys).rev().for_each(|(&a, &b)| push((a, b)));
             }
         }
     }
@@ -269,15 +291,19 @@ impl Containers {
     fn refs(self) -> (HeapRef, HeapRef) {
         match self {
             Self::Pairs(x, y) => (x.into(), y.into()),
-            Self::Vectors(x, y) => (x.into(), y.into()),
+            Self::Vectors(x, y, ..) => (x.into(), y.into()),
         }
     }
 }
 
+/// The most objects the table [`Heap::equal_classes`] keeps its storage
+/// for between comparisons, a few hundred kilobytes.
+const CLASSES_KEPT: usize = 1 << 12;
+
 /// A union-find over containers: each class is a tree of indices whose root
 /// names it.
 #[derive(Default)]
-struct Classes {
+pub(crate) struct Classes {
     index: FxHashMap<HeapRef, usize>,
     /// The parent of each index, the index itself at a root.
     parents: Vec<usize>,
@@ -286,6 +312,25 @@ struct Classes {
 }
 
 impl Classes {
+    /// Empties the table after a comparison, and gives back its storage
+    /// when it tracked more than [`CLASSES_KEPT`] objects, so one large
+    /// comparison does not keep its table for the heap's life.
+    fn release(&mut self) {
+        if self.parents.len() > CLASSES_KEPT {
+            *self = Self::default();
+        } else {
+            self.index.clear();
+            self.parents.clear();
+            self.sizes.clear();
+        }
+    }
+
+    /// How many objects the table has room for without growing.
+    #[cfg(test)]
+    pub(crate) fn capacity(&self) -> usize {
+        self.index.capacity()
+    }
+
     /// Merges the classes of `a` and `b`. Returns whether they were two.
     fn merge(&mut self, (a, b): (HeapRef, HeapRef)) -> bool {
         let (a, b) = (self.root(a), self.root(b));

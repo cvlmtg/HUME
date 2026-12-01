@@ -10,7 +10,6 @@ use crate::builtin::index;
 use crate::code::Relation;
 use crate::error::Error;
 use crate::heap::{Freezable, Heap, Writable};
-use crate::lists;
 use crate::value::Value;
 
 /// A string, vector or bytevector: an object whose elements the indices
@@ -113,20 +112,6 @@ pub(crate) fn fill<S: Fillable>(
     let object = heap.writable(object)?;
     S::fill(heap, object, range, element);
     Ok(Value::Unspecified)
-}
-
-/// `string->list` and `vector->list`.
-pub(crate) fn to_list<S: Indexed>(
-    heap: &mut Heap,
-    a: Value,
-    bounds: Bounds,
-) -> Result<Value, Error> {
-    let (object, range) = range_of::<S>(heap, a, bounds)?;
-    Ok(lists::from_fn(heap, range, |heap, k| {
-        object
-            .get(heap, k)
-            .expect("a range of an object lies below its length")
-    }))
 }
 
 /// `string-copy!`, `vector-copy!` and `bytevector-copy!`. "It is an error if

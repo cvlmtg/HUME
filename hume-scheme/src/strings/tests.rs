@@ -62,6 +62,10 @@ fn strings_follow_section_6_7() {
             ("(string->list \"aλ€c\" 1)", "(#\\λ #\\x20AC #\\c)"),
             ("(string->list \"aλ€c\" 1 3)", "(#\\λ #\\x20AC)"),
             ("(string->list \"abc\" 3)", "()"),
+            (
+                "(equal? (string->list \"a😀λb\" 1 3) (list #\\x1F600 #\\λ))",
+                "#t",
+            ),
             ("(list->string '())", "\"\""),
             ("(list->string (list #\\a #\\λ #\\b))", "\"aλb\""),
             ("(string-copy \"abc\")", "\"abc\""),

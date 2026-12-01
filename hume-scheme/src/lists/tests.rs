@@ -1,6 +1,6 @@
 use super::{Step, Walk, from_slice};
 use crate::error::Halt;
-use crate::heap::Heap;
+use crate::heap::{Heap, PairHandle};
 use crate::interpreter::Interpreter;
 use crate::testing::{
     as_fixnum, as_pair, as_vector, assert_allocation_independent_of_count, assert_bound,
@@ -490,6 +490,65 @@ fn walks_step_over_no_more_pairs_than_needed() {
     let is_list = is_list.expect("list? returns on a cycle");
     assert!(matches!(is_list, Value::Bool(false)), "{is_list:?}");
     assert!(steps <= 3000, "list?-c: {steps}");
+}
+
+/// A list of `tail` pairs, then a cycle of `cycle` pairs, none when
+/// `cycle` is 0, with its pairs in walk order.
+fn lasso(heap: &mut Heap, tail: usize, cycle: usize) -> (Value, Vec<PairHandle>) {
+    let items: Vec<Value> = (0..tail + cycle).map(|n| Value::count(n)).collect();
+    let list = from_slice(heap, &items);
+    let mut pairs = Vec::new();
+    let mut rest = list;
+    while let Value::Pair(pair) = rest {
+        pairs.push(pair);
+        rest = heap.cdr(pair);
+    }
+    if cycle > 0 {
+        let last = writable(heap, pairs[tail + cycle - 1]);
+        heap.set_cdr(last, Value::Pair(pairs[tail]));
+    }
+    (list, pairs)
+}
+
+#[test]
+fn a_walk_returns_every_pair_then_finds_a_cycle_within_its_bound() {
+    let mut heap = Heap::default();
+    for tail in [0, 1, 2, 3, 5, 8, 100] {
+        for cycle in [0, 1, 2, 3, 4, 5, 7, 8, 9, 64, 1000] {
+            let (list, pairs) = lasso(&mut heap, tail, cycle);
+            let mut walk = Walk::new(list);
+            let mut returned = Vec::new();
+            let again = loop {
+                match walk.next(&heap) {
+                    Step::Pair(pair) => returned.push(pair),
+                    Step::Again(pair) => break Some(pair),
+                    Step::End(rest) => {
+                        assert!(matches!(rest, Value::EmptyList), "{tail} {cycle}");
+                        break None;
+                    }
+                }
+            };
+            let case = format!("tail {tail}, cycle {cycle}");
+            if cycle == 0 {
+                assert_eq!(returned, pairs, "{case}");
+                continue;
+            }
+            assert!(again.is_some(), "{case}");
+            // The pairs in walk order, repeating round the cycle.
+            let expected = (0..returned.len()).map(|n| {
+                pairs[if n < tail {
+                    n
+                } else {
+                    tail + (n - tail) % cycle
+                }]
+            });
+            assert!(returned.iter().copied().eq(expected), "{case}");
+            assert!(returned.len() >= tail + cycle, "{case}");
+            let bound = 2 * (tail + 1).max(cycle) + cycle;
+            assert!(returned.len() < bound, "{case}: {} steps", returned.len());
+            assert!(matches!(walk.next(&heap), Step::Again(_)), "{case}");
+        }
+    }
 }
 
 #[test]

@@ -14,9 +14,7 @@ use crate::error::Error;
 use crate::heap::{
     Heap, OutOfMemory, StringHandle, VectorHandle, Writable, concatenated, repeated,
 };
-use crate::sequence::{
-    Bounds, Fillable, Indexed, Sliced, append, copy, copy_into, fill, range_of, to_list,
-};
+use crate::sequence::{Bounds, Fillable, Indexed, Sliced, append, copy, copy_into, fill, range_of};
 use crate::value::Value;
 use crate::{lists, strings};
 
@@ -90,6 +88,12 @@ fn make_vector(heap: &mut Heap, count: Value, fill: Option<Value>) -> Result<Val
     Ok(new_vector(heap, elements))
 }
 
+/// `vector->list`.
+fn to_list(heap: &mut Heap, a: Value, bounds: Bounds) -> Result<Value, Error> {
+    let (vector, range) = range_of::<VectorHandle>(heap, a, bounds)?;
+    Ok(heap.vector_to_list(vector, range))
+}
+
 fn from_list(heap: &mut Heap, a: Value) -> Result<Value, Error> {
     let elements = lists::elements(heap, a)?;
     Ok(new_vector(heap, elements))
@@ -126,7 +130,7 @@ pub(crate) const PROCEDURES: &[Builtin] = &[
     Builtin::op("vector-length", InlineOp::Unary(UnaryOp::VectorLength)),
     Builtin::op("vector-ref", InlineOp::Binary(BinaryOp::VectorRef)),
     Builtin::op("vector-set!", InlineOp::Ternary(TernaryOp::VectorSet)),
-    Builtin::ranged1("vector->list", to_list::<VectorHandle>),
+    Builtin::ranged1("vector->list", to_list),
     Builtin::unary("list->vector", from_list),
     Builtin::ranged1("vector->string", to_string),
     Builtin::ranged1("string->vector", from_string),

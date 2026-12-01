@@ -231,11 +231,23 @@ impl Text {
         self.capacity_bytes() - used
     }
 
-    /// Converts the text to `width` when that is wider.
+    /// Converts the text to `width` when that is wider. The test runs
+    /// where it is called, and the conversion, which runs at most twice in a
+    /// text's life, out of line.
+    #[inline]
     fn widen(&mut self, width: Width, #[cfg(test)] stats: &HeapStats) {
-        if width <= self.width() {
-            return;
+        if width > self.width() {
+            self.convert(
+                width,
+                #[cfg(test)]
+                stats,
+            );
         }
+    }
+
+    /// Converts the text to `width`, which is wider.
+    #[inline(never)]
+    fn convert(&mut self, width: Width, #[cfg(test)] stats: &HeapStats) {
         #[cfg(test)]
         stats
             .widen_steps

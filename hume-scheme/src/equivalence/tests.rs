@@ -1,10 +1,10 @@
 use super::{MERGE_STRETCH, PRECHECK_STEPS, equal};
-use crate::heap::Heap;
+use crate::heap::{Heap, PairHandle};
 use crate::interpreter::Interpreter;
 use crate::lists;
 use crate::testing::{
-    MILLION, assert_allocation_independent_of_count, assert_bound, assert_values, car_chain, cycle,
-    eval, eval_error, written,
+    MILLION, as_pair, assert_allocation_independent_of_count, assert_bound, assert_values,
+    car_chain, cycle, eval, eval_error, writable, written,
 };
 use crate::value::Value;
 
@@ -306,4 +306,43 @@ fn equal_steps_are_linear_in_the_containers() {
         let steps = heap.stats.equal_steps.get() - before;
         assert!(steps <= budget, "case {index}: {steps} > {budget}");
     }
+}
+
+/// The pair `k` cdrs into `list`.
+fn nth_pair(heap: &Heap, list: Value, k: usize) -> PairHandle {
+    let pair = (0..k).fold(list, |rest, _| heap.cdr(as_pair(rest)));
+    as_pair(pair)
+}
+
+#[test]
+fn a_comparison_past_the_precheck_remembers_nothing_of_the_one_before() {
+    let mut heap = Heap::default();
+    let (a, b) = (hunks(&mut heap, 500), hunks(&mut heap, 500));
+    assert!(equal(&heap, a, b));
+    // The last hunk's line, deep in `b`: a table kept from the comparison
+    // before would hold that hunk's pairs in one class with `a`'s.
+    let last = nth_pair(&heap, b, 499);
+    let line = nth_pair(&heap, heap.car(last), 3);
+    let other = Value::String(heap.alloc_string("line 0".to_owned()));
+    heap.store_car(writable(&heap, line), other);
+    assert!(!equal(&heap, a, b));
+}
+
+#[test]
+fn equal_keeps_its_table_between_comparisons_until_it_grows_past_its_cap() {
+    let mut heap = Heap::default();
+    let (a, b) = (hunks(&mut heap, 500), hunks(&mut heap, 500));
+    assert!(equal(&heap, a, b));
+    let kept = heap.equal_classes_capacity();
+    assert!(kept > 0);
+    assert!(equal(&heap, a, b));
+    assert_eq!(heap.equal_classes_capacity(), kept);
+
+    let numbers: Vec<Value> = (0..100_000).map(Value::Fixnum).collect();
+    let (long, long_again) = (
+        lists::from_slice(&mut heap, &numbers),
+        lists::from_slice(&mut heap, &numbers),
+    );
+    assert!(equal(&heap, long, long_again));
+    assert_eq!(heap.equal_classes_capacity(), 0);
 }

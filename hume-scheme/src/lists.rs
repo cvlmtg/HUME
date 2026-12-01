@@ -14,12 +14,15 @@ use crate::value::{EqvKey, Value};
 
 /// A walk along the cdrs of a list that notices when the list is circular.
 ///
-/// A tortoise trails the walk, one pair for every two steps, and is compared
-/// by handle with the pair the walk is at. A list with a tail of μ pairs and
-/// a cycle of λ is found circular within 2(μ+λ) + 1 steps, after every pair
-/// of it was returned once. The heap may change between two steps: a
-/// tortoise whose cdr is no pair restarts at the pair the walk is at, and
-/// the bound then counts from there.
+/// A tortoise waits at a pair the walk returned and is compared by handle
+/// with each pair the walk is at; it jumps to the walk's pair each time the
+/// step count reaches a power of two (Brent, "An improved Monte Carlo
+/// factorization algorithm", 1980). The walk never reads the tortoise, so
+/// each step reads one pair, and a change to the heap between two steps
+/// cannot mislead the check: it finds a cycle only when the walk comes back
+/// to a pair. A list with a tail of μ pairs and a cycle of λ is found
+/// circular within 2·max(μ+1, λ) + λ steps, after every pair of it was
+/// returned.
 #[derive(Clone, Copy)]
 pub(crate) struct Walk {
     /// What is left of the list.
@@ -31,8 +34,8 @@ pub(crate) struct Walk {
 enum Trail {
     /// No pair was returned yet.
     Start,
-    /// The walk took `steps` steps. `tortoise`, a pair it returned, starts
-    /// at the head of the list and moves one pair for every two of them.
+    /// The walk took `steps` steps. `tortoise` is the pair it returned at
+    /// the last of them that was a power of two.
     Tortoise { tortoise: PairHandle, steps: usize },
     /// The tortoise met the walk: the list is circular.
     Circular,
@@ -75,17 +78,14 @@ impl Walk {
                 Step::Pair(pair)
             }
             Trail::Tortoise { tortoise, steps } => {
-                if *steps % 2 == 0 {
-                    match heap.cdr(*tortoise) {
-                        Value::Pair(met) if met == pair => {
-                            self.trail = Trail::Circular;
-                            return Step::Again(pair);
-                        }
-                        Value::Pair(next) => *tortoise = next,
-                        _ => *tortoise = pair,
-                    }
+                if pair == *tortoise {
+                    self.trail = Trail::Circular;
+                    return Step::Again(pair);
                 }
                 *steps += 1;
+                if steps.is_power_of_two() {
+                    *tortoise = pair;
+                }
                 Step::Pair(pair)
             }
             Trail::Circular => Step::Again(pair),

@@ -16,7 +16,7 @@ use crate::code::{BinaryOp, InlineOp, Relation, UnaryOp};
 use crate::error::Error;
 use crate::heap::{Heap, OutOfMemory, StringHandle, StringText, Text, Writable};
 use crate::lists;
-use crate::sequence::{Bounds, Fillable, Indexed, append, copy_into, fill, range_of, set, to_list};
+use crate::sequence::{Bounds, Fillable, Indexed, append, copy_into, fill, range_of, set};
 use crate::value::Value;
 
 /// `value` as a string, for an argument whose template is string.
@@ -126,6 +126,12 @@ fn copy(heap: &mut Heap, string: Value, bounds: Bounds) -> Result<Value, Error> 
     Ok(Value::String(heap.alloc_text(text)))
 }
 
+/// `string->list`.
+fn to_list(heap: &mut Heap, a: Value, bounds: Bounds) -> Result<Value, Error> {
+    let (string, range) = range_of::<StringHandle>(heap, a, bounds)?;
+    Ok(heap.string_to_list(string, range))
+}
+
 /// `list->string`, in one walk of the list: each character goes straight
 /// into the text, which widens when a wider one arrives.
 fn from_list(heap: &mut Heap, a: Value) -> Result<Value, Error> {
@@ -196,7 +202,7 @@ pub(crate) const PROCEDURES: &[Builtin] = &[
         copy(heap, a, Bounds::Within(b, c))
     }),
     Builtin::rest("string-append", append::<StringHandle>),
-    Builtin::ranged1("string->list", to_list::<StringHandle>),
+    Builtin::ranged1("string->list", to_list),
     Builtin::unary("list->string", from_list),
     Builtin::ternary("string-set!", set::<StringHandle>),
     Builtin::ranged2("string-fill!", fill::<StringHandle>),

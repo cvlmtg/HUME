@@ -107,6 +107,7 @@ use rustc_hash::FxHashSet;
 use crate::builtin::{BinaryFn, Ranged2Fn, UnaryFn};
 use crate::code::{Arity, Closed, CodeRef, Direct, InlineOp, Protocol, Unit};
 use crate::compiler::Environment;
+use crate::equivalence::Classes;
 use crate::error::{Error, ErrorKind};
 use crate::globals::{GlobalSlot, Locations};
 use crate::owner::Owner;
@@ -339,6 +340,7 @@ struct RootTable {
     free: Vec<u32>,
 }
 
+#[derive(Clone, Copy)]
 struct PairSlot {
     car: Value,
     cdr: Value,
@@ -1025,6 +1027,19 @@ impl<T> Slot<T> {
     }
 }
 
+/// The proper list of `items`, in order, in new pairs of `pairs`. Builds
+/// it from its end, so each pair is allocated once with its cdr. Takes the
+/// pair arena alone, so `items` may borrow another arena of the heap.
+fn list_of(
+    pairs: &mut Arena<PairSlot>,
+    live_bytes: &mut usize,
+    items: impl DoubleEndedIterator<Item = Value>,
+) -> Value {
+    items.rev().fold(Value::EmptyList, |cdr, car| {
+        Value::Pair(PairHandle(pairs.alloc(live_bytes, PairSlot { car, cdr })))
+    })
+}
+
 /// Runs `change` on `object` and moves `live_bytes` by what it grew or
 /// shrank the object's payload.
 fn accounted<T: Object, R>(
@@ -1281,6 +1296,9 @@ pub struct Heap {
     /// environment or unit names it.
     locations: Locations,
     roots: Rc<RefCell<RootTable>>,
+    /// The table `equal?` tracks containers in past its precheck, kept
+    /// between comparisons so one does not grow it again.
+    equal_classes: RefCell<Classes>,
     /// The bytes of every occupied slot, with the payloads they own. Every
     /// write goes through [`Arena::change`], [`Arena::change_from`] or
     /// [`Arena::change_each`], so this is the sum of the occupied slots'
@@ -1348,6 +1366,7 @@ impl Default for Heap {
             boxes: Arena::new(owner),
             locations: Locations::default(),
             roots: Rc::default(),
+            equal_classes: RefCell::default(),
             live_bytes: 0,
             threshold: COLLECTION_FLOOR,
             kept: 0,
@@ -1428,12 +1447,36 @@ impl Heap {
         ))
     }
 
+    /// The proper list of the characters `range` of the string, in order.
+    /// Panics when `range` runs past the string's end.
+    pub(crate) fn string_to_list(&mut self, string: StringHandle, range: Range<usize>) -> Value {
+        let chars = self.strings.get(string.0).view().slice(range).chars();
+        list_of(
+            &mut self.pairs,
+            &mut self.live_bytes,
+            chars.map(Value::Char),
+        )
+    }
+
+    /// The proper list of the elements `range` of the vector, in order.
+    /// Panics when `range` runs past the vector's end.
+    pub(crate) fn vector_to_list(&mut self, vector: VectorHandle, range: Range<usize>) -> Value {
+        let elements = self.vectors.get(vector.0)[range].iter().copied();
+        list_of(&mut self.pairs, &mut self.live_bytes, elements)
+    }
+
     pub fn car(&self, pair: PairHandle) -> Value {
         self.pairs.get(pair.0).car
     }
 
     pub fn cdr(&self, pair: PairHandle) -> Value {
         self.pairs.get(pair.0).cdr
+    }
+
+    /// The car and the cdr of `pair`, in one read of its slot.
+    pub(crate) fn pair(&self, pair: PairHandle) -> (Value, Value) {
+        let PairSlot { car, cdr } = *self.pairs.get(pair.0);
+        (car, cdr)
     }
 
     pub fn set_car(&mut self, pair: Writable<PairHandle>, value: Value) {
@@ -2163,6 +2206,18 @@ impl Heap {
         })
     }
 
+    /// The table `equal?` tracks containers in, which it empties after each
+    /// comparison.
+    pub(crate) fn equal_classes(&self) -> &RefCell<Classes> {
+        &self.equal_classes
+    }
+
+    /// How many objects the table `equal?` keeps has room for.
+    #[cfg(test)]
+    pub(crate) fn equal_classes_capacity(&self) -> usize {
+        self.equal_classes.borrow().capacity()
+    }
+
     pub(crate) fn locations(&self) -> &Locations {
         &self.locations
     }
@@ -2194,6 +2249,7 @@ impl Heap {
             boxes,
             locations: _,
             roots: _,
+            equal_classes: _,
             live_bytes: _,
             threshold: _,
             kept: _,
