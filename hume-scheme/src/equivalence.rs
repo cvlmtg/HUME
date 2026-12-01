@@ -6,8 +6,10 @@ use crate::builtin::Builtin;
 use crate::code::{BinaryOp, InlineOp};
 use crate::error::Error;
 use crate::heap::{
-    BytevectorHandle, Heap, HeapRef, PairHandle, StringHandle, StringText, VectorHandle,
+    BytevectorHandle, Heap, HeapRef, MappingHandle, PairHandle, StringHandle, StringText,
+    VectorHandle,
 };
+use crate::maps::tree;
 use crate::value::{EqvKey, Value, eqv};
 
 /// The comparisons `equal` makes with no memory before it tracks the
@@ -23,19 +25,20 @@ const MERGE_STRETCH: usize = 40;
 
 /// Whether `a` and `b` are `equal?`: whether their unfoldings into possibly
 /// infinite trees are equal, pairs and vectors compared element by element,
-/// strings by text, bytevectors by bytes, and every other value by `eqv?`.
+/// strings by text, bytevectors by bytes, mappings by their comparator and
+/// their entries in key order, and every other value by `eqv?`.
 ///
 /// The value pairs still to compare wait on a stack, so a deep structure
 /// costs no Rust stack. The first [`PRECHECK_STEPS`] comparisons keep that
 /// stack in an array and remember nothing, so comparing small trees
-/// allocates nothing. Past them, or once an expansion would overflow the
-/// array, the comparison goes on from the same pending pairs and tracks the
-/// containers it expands in a union-find (Adams and Dybvig, "Efficient
-/// nondestructive equality checking for trees and graphs", 2008): expanding
-/// two containers merges their classes, and two containers already in one
-/// class are taken as equal. That is sound because the largest relation
-/// under which the unfoldings agree is an equivalence, and any mismatch
-/// beneath ends the comparison with `false`. As in that paper, the
+/// allocates nothing. Past them, once an expansion would overflow the
+/// array, or when two mappings meet, the comparison goes on from the same
+/// pending pairs and tracks the containers it expands in a union-find
+/// (Adams and Dybvig, "Efficient nondestructive equality checking for trees
+/// and graphs", 2008): expanding two containers merges their classes, and
+/// two containers already in one class are taken as equal. That is sound
+/// because the largest relation under which the unfoldings agree is an
+/// equivalence, and any mismatch beneath ends the comparison with `false`. As in that paper, the
 /// comparison goes back to remembering nothing for a stretch after a run of
 /// merges that met no class twice, which is what trees give. Every merge
 /// joins two classes, so merges are fewer than the containers both
@@ -50,13 +53,14 @@ pub(crate) fn equal(heap: &Heap, a: Value, b: Value) -> bool {
 #[derive(Clone, Copy)]
 pub(crate) enum Prepared<'h> {
     /// A value that `equal?` compares as `eqv?` does: no pair, vector,
-    /// string or bytevector.
+    /// string, bytevector or mapping.
     Key(EqvKey),
     Pair(PairHandle),
     /// A vector and its elements.
     Vector(VectorHandle, &'h [Value]),
     String(StringHandle, StringText<'h>),
     Bytevector(BytevectorHandle, &'h [u8]),
+    Mapping(MappingHandle),
 }
 
 impl<'h> Prepared<'h> {
@@ -68,6 +72,7 @@ impl<'h> Prepared<'h> {
             Value::Bytevector(bytevector) => {
                 Self::Bytevector(bytevector, heap.bytevector(bytevector))
             }
+            Value::Mapping(mapping) => Self::Mapping(mapping),
             other => Self::Key(EqvKey::of(other)),
         }
     }
@@ -78,13 +83,14 @@ impl<'h> Prepared<'h> {
         match self.compare(heap, b) {
             Comparison::Equal => true,
             Comparison::Unequal => false,
-            Comparison::Expand(containers) => precheck(heap, containers),
+            undecided => decide(heap, undecided),
         }
     }
 
     /// Compares the value with `b` without looking at their elements: as
     /// `eqv?` does, then two pairs, two vectors of one length, two strings
-    /// or two bytevectors by their contents.
+    /// or two bytevectors by their contents, and two mappings of one
+    /// comparator and one size.
     #[inline]
     fn compare(self, heap: &'h Heap, b: Value) -> Comparison<'h> {
         #[cfg(test)]
@@ -113,11 +119,71 @@ impl<'h> Prepared<'h> {
             (Self::Bytevector(x, bytes), Value::Bytevector(y)) => {
                 equal_if(x == y || bytes == heap.bytevector(y))
             }
-            (Self::Pair(_) | Self::Vector(..) | Self::String(..) | Self::Bytevector(..), _) => {
-                Comparison::Unequal
-            }
+            (Self::Mapping(x), Value::Mapping(y)) => same_mapping_shape(heap, x, y),
+            (
+                Self::Pair(_)
+                | Self::Vector(..)
+                | Self::String(..)
+                | Self::Bytevector(..)
+                | Self::Mapping(_),
+                _,
+            ) => Comparison::Unequal,
         }
     }
+}
+
+/// Compares the mappings `x` and `y` without looking at their entries: one
+/// mapping is equal to itself, two are equal only under one comparator and
+/// with one size.
+#[inline(never)]
+fn same_mapping_shape<'h>(heap: &Heap, x: MappingHandle, y: MappingHandle) -> Comparison<'h> {
+    if x == y {
+        return Comparison::Equal;
+    }
+    let (xs, ys) = (heap.mapping(x), heap.mapping(y));
+    if xs.comparator == ys.comparator && tree::len(heap, xs.root) == tree::len(heap, ys.root) {
+        Comparison::Mappings(x, y)
+    } else {
+        Comparison::Unequal
+    }
+}
+
+/// The value pairs of the entries of the mappings `x` and `y`, the last
+/// entries first, so that a stack pops the first entries first.
+#[inline(never)]
+fn mapping_pairs(heap: &Heap, x: MappingHandle, y: MappingHandle) -> Vec<(Value, Value)> {
+    let (xs, ys) = (heap.mapping(x).root, heap.mapping(y).root);
+    tree::entries(heap, xs)
+        .zip(tree::entries(heap, ys))
+        .rev()
+        .flat_map(|((x_key, x_value), (y_key, y_value))| [(x_value, y_value), (x_key, y_key)])
+        .collect()
+}
+
+/// Whether the two values `compare` told about are `equal?`. `equal` takes
+/// the two cases that need no more work inline, which keeps its inlined body
+/// small where it sits in a search.
+#[inline(never)]
+fn decide<'h>(heap: &'h Heap, undecided: Comparison<'h>) -> bool {
+    match undecided {
+        Comparison::Equal => true,
+        Comparison::Unequal => false,
+        Comparison::Expand(containers) => precheck(heap, containers),
+        Comparison::Mappings(x, y) => memoize_mappings(heap, Vec::new(), x, y),
+    }
+}
+
+/// Goes on with the comparison `equal` started, from the value pairs
+/// `pending` and the mappings `x` and `y` it compared and did not expand.
+#[inline(never)]
+fn memoize_mappings(
+    heap: &Heap,
+    mut pending: Vec<(Value, Value)>,
+    x: MappingHandle,
+    y: MappingHandle,
+) -> bool {
+    pending.push((Value::Mapping(x), Value::Mapping(y)));
+    memoized(heap, pending, None)
 }
 
 /// Goes on with the comparison `equal` started, from the containers it
@@ -151,6 +217,9 @@ fn precheck<'h>(heap: &'h Heap, containers: Containers<'h>) -> bool {
             Comparison::Equal => {}
             Comparison::Unequal => return false,
             Comparison::Expand(containers) => expanding = Some(containers),
+            Comparison::Mappings(x, y) => {
+                return memoize_mappings(heap, pending[..len].to_vec(), x, y);
+            }
         }
     }
 }
@@ -188,6 +257,11 @@ fn remembering<'h>(
             Comparison::Equal => {}
             Comparison::Unequal => return false,
             Comparison::Expand(containers) => expanding = Some(containers),
+            Comparison::Mappings(x, y) => {
+                if classes.merge((x.into(), y.into())) {
+                    pending.extend(mapping_pairs(heap, x, y));
+                }
+            }
         }
     }
 }
@@ -249,6 +323,11 @@ enum Comparison<'h> {
     Unequal,
     /// The two are equal when their elements are.
     Expand(Containers<'h>),
+    /// The two mappings, distinct, of one comparator and one size, are equal
+    /// when their entries are. A mapping's entries are not a slice, so
+    /// only the comparison that remembers expands them: the precheck and
+    /// [`Prepared::equal`] hand the mappings over to it.
+    Mappings(MappingHandle, MappingHandle),
 }
 
 /// Compares `a` and `b` without looking at their elements.

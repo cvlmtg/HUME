@@ -43,6 +43,9 @@ const MACRO_USES: usize = 1_000;
 
 pub struct Workload {
     pub name: &'static str,
+    /// The provided libraries the workload's definitions need, as the
+    /// library names an `import` lists.
+    pub imports: &'static str,
     /// What the workload's run needs defined, after [`COMMON`].
     pub definitions: &'static str,
     pub run: Run,
@@ -99,11 +102,13 @@ pub fn macro_source() -> String {
 pub const WORKLOADS: &[Workload] = &[
     Workload {
         name: "fib 27",
+        imports: "",
         definitions: "(define (fib n) (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2)))))",
         run: Run::Expression("(fib 27)"),
     },
     Workload {
         name: "tak 18 12 6 x10",
+        imports: "",
         definitions: "
 (define (tak x y z)
   (if (not (< y x)) z
@@ -114,6 +119,7 @@ pub const WORKLOADS: &[Workload] = &[
     },
     Workload {
         name: "sum-loop 5M",
+        imports: "",
         definitions: "
 (define (sum-loop n)
   (let loop ((i 0) (acc 0))
@@ -122,6 +128,7 @@ pub const WORKLOADS: &[Workload] = &[
     },
     Workload {
         name: "queens 8 x5",
+        imports: "",
         definitions: "
 (define (ok? row dist placed)
   (if (null? placed) #t
@@ -139,6 +146,7 @@ pub const WORKLOADS: &[Workload] = &[
     },
     Workload {
         name: "list map/reverse 300k",
+        imports: "",
         definitions: "
 (define (list-work n)
   (let* ((l (iota1 n))
@@ -150,6 +158,7 @@ pub const WORKLOADS: &[Workload] = &[
     },
     Workload {
         name: "closures 1M",
+        imports: "",
         definitions: "
 (define (make-adder k) (lambda (x) (+ x k)))
 (define (closures n)
@@ -159,6 +168,7 @@ pub const WORKLOADS: &[Workload] = &[
     },
     Workload {
         name: "strings 100k",
+        imports: "",
         definitions: "
 (define (strings n)
   (let loop ((i 0) (parts '()))
@@ -169,6 +179,7 @@ pub const WORKLOADS: &[Workload] = &[
     },
     Workload {
         name: "vectors 100k x20",
+        imports: "",
         definitions: "
 (define (vectors n reps)
   (let ((v (make-vector n 0)))
@@ -183,6 +194,7 @@ pub const WORKLOADS: &[Workload] = &[
     },
     Workload {
         name: "quicksort 100k",
+        imports: "",
         definitions: "
 (define (sort-list l)
   (if (null? l) '()
@@ -203,6 +215,7 @@ pub const WORKLOADS: &[Workload] = &[
     },
     Workload {
         name: "deep recursion 10k x100",
+        imports: "",
         definitions: "
 (define (count-down n) (if (= n 0) 0 (+ 1 (count-down (- n 1)))))
 (define (deep reps)
@@ -211,6 +224,7 @@ pub const WORKLOADS: &[Workload] = &[
     },
     Workload {
         name: "set! loop 2M",
+        imports: "",
         definitions: "
 (define (set-loop n)
   (let ((i 0) (acc 0))
@@ -222,6 +236,7 @@ pub const WORKLOADS: &[Workload] = &[
     },
     Workload {
         name: "variadic + 1M",
+        imports: "",
         definitions: "
 (define (variadic n)
   (let loop ((i 0) (acc 0)) (if (= i n) acc (loop (+ i 1) (+ acc i 1)))))",
@@ -229,6 +244,7 @@ pub const WORKLOADS: &[Workload] = &[
     },
     Workload {
         name: "keyword calls 100k x3",
+        imports: "",
         definitions: "
 (define (request pane method params callback #:feature (feature 0)
                                              #:to (to 0)
@@ -253,6 +269,7 @@ pub const WORKLOADS: &[Workload] = &[
     },
     Workload {
         name: "cadr 1M",
+        imports: "",
         definitions: "
 (define (cadrs n)
   (let ((l (list 1 2 3)))
@@ -261,6 +278,7 @@ pub const WORKLOADS: &[Workload] = &[
     },
     Workload {
         name: "assoc 100 x200k",
+        imports: "",
         definitions: "
 (define (alist n)
   (let loop ((i n) (l '())) (if (= i 0) l (loop (- i 1) (cons (cons i (* i i)) l)))))
@@ -273,6 +291,7 @@ pub const WORKLOADS: &[Workload] = &[
     },
     Workload {
         name: "vector-for-each 100k x20",
+        imports: "",
         definitions: "
 (define (vector-walks n reps)
   (let ((v (make-vector n 1)) (acc 0))
@@ -284,6 +303,7 @@ pub const WORKLOADS: &[Workload] = &[
     },
     Workload {
         name: "map two lists 100k x10",
+        imports: "",
         definitions: "
 (define (map-pairs n reps)
   (let ((l (iota1 n)))
@@ -294,6 +314,7 @@ pub const WORKLOADS: &[Workload] = &[
     },
     Workload {
         name: "apply 500k",
+        imports: "",
         definitions: "
 (define (applies n)
   (let ((l (list 1 2 3 4 5)))
@@ -302,6 +323,7 @@ pub const WORKLOADS: &[Workload] = &[
     },
     Workload {
         name: "dynamic-wind 200k",
+        imports: "",
         definitions: "
 (define (winds n)
   (let loop ((i 0) (acc 0))
@@ -311,6 +333,7 @@ pub const WORKLOADS: &[Workload] = &[
     },
     Workload {
         name: "parameterize 200k",
+        imports: "",
         definitions: "
 (define param (make-parameter 0))
 (define (params n)
@@ -320,6 +343,7 @@ pub const WORKLOADS: &[Workload] = &[
     },
     Workload {
         name: "guard 200k",
+        imports: "",
         definitions: "
 (define (guards n)
   (let loop ((i 0) (acc 0))
@@ -328,6 +352,7 @@ pub const WORKLOADS: &[Workload] = &[
     },
     Workload {
         name: "native, 0 args 1M",
+        imports: "",
         definitions: "
 (define (natives0 n)
   (let loop ((i 0) (acc 0)) (if (= i n) acc (loop (+ i 1) (+ acc (noop0))))))",
@@ -335,6 +360,7 @@ pub const WORKLOADS: &[Workload] = &[
     },
     Workload {
         name: "native, 1 arg 1M",
+        imports: "",
         definitions: "
 (define (natives1 n)
   (let loop ((i 0) (acc 0)) (if (= i n) acc (loop (+ i 1) (+ acc (noop1 i))))))",
@@ -342,6 +368,7 @@ pub const WORKLOADS: &[Workload] = &[
     },
     Workload {
         name: "native, 3 args 1M",
+        imports: "",
         definitions: "
 (define (natives3 n)
   (let loop ((i 0) (acc 0)) (if (= i n) acc (loop (+ i 1) (+ acc (noop3 i 1 2))))))",
@@ -349,6 +376,7 @@ pub const WORKLOADS: &[Workload] = &[
     },
     Workload {
         name: "apply append 2000 lists x300",
+        imports: "",
         definitions: "
 (define append-lists (map list (iota1 2000)))
 (define (append-many reps)
@@ -358,6 +386,7 @@ pub const WORKLOADS: &[Workload] = &[
     },
     Workload {
         name: "merge sort 20k ordered + reversed",
+        imports: "",
         definitions: "
 (define (reverse-onto acc tail)
   (if (null? acc) tail (reverse-onto (cdr acc) (cons (car acc) tail))))
@@ -386,6 +415,7 @@ pub const WORKLOADS: &[Workload] = &[
     },
     Workload {
         name: "split lines 5k x5",
+        imports: "",
         definitions: "
 (define (split-lines text)
   (let ((end (string-length text)))
@@ -402,6 +432,7 @@ pub const WORKLOADS: &[Workload] = &[
     },
     Workload {
         name: "words 5k lines x2",
+        imports: "",
         definitions: "
 (define (word-char? c) (or (char-alphabetic? c) (char-numeric? c) (char=? c #\\_)))
 (define (words text)
@@ -419,6 +450,7 @@ pub const WORKLOADS: &[Workload] = &[
     },
     Workload {
         name: "string->list round trip 5k lines x4",
+        imports: "",
         definitions: "
 (define (reverse-lines reps)
   (let rep ((r 0) (n 0))
@@ -433,6 +465,7 @@ pub const WORKLOADS: &[Workload] = &[
     },
     Workload {
         name: "string port table 3000 rows x10",
+        imports: "",
         definitions: "
 (define (pad text width)
   (string-append text (make-string (- width (string-length text)) #\\space)))
@@ -456,6 +489,7 @@ pub const WORKLOADS: &[Workload] = &[
     },
     Workload {
         name: "records 500k",
+        imports: "",
         definitions: "
 (define-record-type cursor
   (make-cursor line column)
@@ -472,6 +506,7 @@ pub const WORKLOADS: &[Workload] = &[
     },
     Workload {
         name: "assoc string keys 148 x50k",
+        imports: "",
         definitions: "
 (define (color-name i) (string-append \"color-\" (number->string i)))
 (define color-table
@@ -490,6 +525,7 @@ pub const WORKLOADS: &[Workload] = &[
     },
     Workload {
         name: "hex numbers 200k",
+        imports: "",
         definitions: "
 (define (hex-byte n)
   (let ((digits (number->string n 16))) (if (< n 16) (string-append \"0\" digits) digits)))
@@ -505,6 +541,7 @@ pub const WORKLOADS: &[Workload] = &[
     },
     Workload {
         name: "hook fan-out 5 x100k",
+        imports: "",
         definitions: "
 (define hooks
   (list (lambda (pane start end) (- end start))
@@ -523,6 +560,7 @@ pub const WORKLOADS: &[Workload] = &[
     },
     Workload {
         name: "error objects 200k",
+        imports: "",
         definitions: "
 (define (error-objects n)
   (let loop ((i 0) (acc 0))
@@ -534,6 +572,7 @@ pub const WORKLOADS: &[Workload] = &[
     },
     Workload {
         name: "equal? 500 hunks x250",
+        imports: "",
         definitions: "
 (define (hunks n)
   (let loop ((i n) (acc '()))
@@ -551,6 +590,7 @@ pub const WORKLOADS: &[Workload] = &[
     },
     Workload {
         name: "read 2000 data rows x10",
+        imports: "",
         definitions: "
 (define data-text (rows->text))
 (define (read-rows reps)
@@ -563,6 +603,7 @@ pub const WORKLOADS: &[Workload] = &[
     },
     Workload {
         name: "write 2000 data rows x10",
+        imports: "",
         definitions: "
 (define (write-rows reps)
   (let loop ((r 0) (n 0))
@@ -571,16 +612,19 @@ pub const WORKLOADS: &[Workload] = &[
     },
     Workload {
         name: "call from Rust 100k",
+        imports: "",
         definitions: "(define (identity x) x)",
         run: Run::RoundTrip,
     },
     Workload {
         name: "compile 2000 definitions",
+        imports: "",
         definitions: "",
         run: Run::Compile(compile_source),
     },
     Workload {
         name: "compile 1000 macro uses",
+        imports: "",
         definitions: "
 (define (register-command! name doc procedure) name)
 (define-syntax define-editor-command
@@ -591,6 +635,7 @@ pub const WORKLOADS: &[Workload] = &[
     },
     Workload {
         name: "1M live pairs, 3M churned",
+        imports: "",
         definitions: "
 (define (churn n)
   (let loop ((i 0)) (if (< i n) (begin (cons i i) (loop (+ i 1))))))
@@ -599,5 +644,22 @@ pub const WORKLOADS: &[Workload] = &[
     (churn 3000000)
     (length keep)))",
         run: Run::Expression("(live-set)"),
+    },
+    Workload {
+        name: "mapping, string keys",
+        imports: "(srfi 128) (srfi 146)",
+        definitions: "
+(define mapping-keys-text
+  (let loop ((i 999) (acc '()))
+    (if (< i 0) acc (loop (- i 1) (cons (string-append \"key-\" (number->string i)) acc)))))
+(define (mapping-round)
+  (let* ((comparator (make-default-comparator))
+         (built (let insert ((keys mapping-keys-text) (m (mapping comparator)) (i 0))
+                  (if (null? keys) m (insert (cdr keys) (mapping-set m (car keys) i) (+ i 1))))))
+    (let look ((keys mapping-keys-text) (sum 0))
+      (if (null? keys) sum (look (cdr keys) (+ sum (mapping-ref built (car keys))))))))
+(define (mapping-rounds n)
+  (let loop ((i 0) (acc 0)) (if (= i n) acc (loop (+ i 1) (+ acc (mapping-round))))))",
+        run: Run::Expression("(mapping-rounds 20)"),
     },
 ];

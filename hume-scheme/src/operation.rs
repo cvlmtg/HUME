@@ -1,5 +1,5 @@
 //! Operations: the builtins of the provided libraries that may call a
-//! procedure back, which the VM carries out.
+//! procedure back or deliver two values, which the VM carries out.
 //!
 //! Operation code runs on a [`Machine`]: the heap, the operation's slots,
 //! which hold its arguments, and a stack of [`Pending`] entries, each saying
@@ -18,6 +18,16 @@ use crate::comparators::walk::{self, PairWalk, Walk};
 use crate::comparators::{self, Invoker, default};
 use crate::error::Error;
 use crate::heap::Heap;
+use crate::maps::catenate::{self, Checking};
+use crate::maps::comparator::{self as mapping_comparator, Lexical};
+use crate::maps::iterate::{self, Visit, Visiting};
+use crate::maps::modify::{self, Modify, Modifying};
+use crate::maps::relate::{self, Probing, Relate};
+use crate::maps::search::{self, Continuation};
+use crate::maps::sink::Sink;
+use crate::maps::unfold::{self, Unfolding};
+use crate::maps::update::{self, Locating, Lookup, Update};
+use crate::maps::{self, Appending, End, Source, Twin};
 use crate::value::Value;
 
 /// A builtin the VM carries out as an operation, with what tells its
@@ -29,6 +39,40 @@ pub(crate) enum Operation {
     /// `=?`, `<?`, `>?`, `<=?` or `>=?`: whether each object stands in the
     /// relation to the next.
     Compare(Relation),
+    /// `mapping/ordered` or `alist->mapping/ordered`.
+    Ordered(Source),
+    /// `mapping-entries`: the keys and the values, as two values.
+    Entries,
+    /// `mapping-contains?` or `mapping-ref/default`.
+    Lookup(Lookup),
+    /// `mapping`, `alist->mapping`, or an updater of a mapping, pure or
+    /// linear.
+    Update(&'static Update),
+    /// `mapping-min-entry` or `mapping-max-entry`: the key and the value,
+    /// as two values.
+    Extreme(End),
+    /// `mapping-intern`, `mapping-update` or `mapping-update/default`, or
+    /// a linear twin: a change at a key that calls a procedure back.
+    Modify(Modify),
+    /// `mapping-pop` or `mapping-pop!`: the mapping without its least
+    /// entry, and that entry's key and value, as three values.
+    Pop(Twin),
+    /// `mapping-catenate` or `mapping-catenate!`.
+    Catenate(Twin),
+    /// A procedure that calls a procedure back on each entry of a mapping.
+    Iterate(Visit),
+    /// `mapping-unfold` or `mapping-unfold/ordered`, by how the pairs it
+    /// makes are stored.
+    Unfold(Sink),
+    /// `mapping-search` or `mapping-search!`.
+    Search(Twin),
+    /// `mapping-disjoint?`, a relation between mappings, or a selection of
+    /// the entries of one that others have or lack.
+    Relate(Relate),
+    /// A continuation a search gave its `failure` or `success` procedure,
+    /// which is called with the search's record bound as its first
+    /// argument.
+    Continue(Continuation),
 }
 
 impl Operation {
@@ -43,17 +87,49 @@ impl Operation {
             Self::Compare(Relation::Greater) => ">?",
             Self::Compare(Relation::LessOrEqual) => "<=?",
             Self::Compare(Relation::GreaterOrEqual) => ">=?",
+            Self::Ordered(Source::Arguments) => "mapping/ordered",
+            Self::Ordered(Source::Alist) => "alist->mapping/ordered",
+            Self::Entries => "mapping-entries",
+            Self::Lookup(lookup) => lookup.name(),
+            Self::Update(update) => update.name(),
+            Self::Extreme(End::Min) => "mapping-min-entry",
+            Self::Extreme(End::Max) => "mapping-max-entry",
+            Self::Modify(modify) => modify.name(),
+            Self::Pop(Twin::Pure) => "mapping-pop",
+            Self::Pop(Twin::Linear) => "mapping-pop!",
+            Self::Catenate(twin) => catenate::name(twin),
+            Self::Iterate(visit) => visit.name(),
+            Self::Unfold(sink) => unfold::name(sink),
+            Self::Search(twin) => search::name(twin),
+            Self::Relate(relate) => relate.name(),
+            Self::Continue(continuation) => continuation.name(),
         }
     }
 
     /// Whether the operation takes a call of `argc` arguments: an invoker
     /// takes a comparator and an object, a comparison a comparator and two
     /// objects or more. SRFI 128: `(comparator-test-type comparator obj)`,
-    /// `(=? comparator object1 object2 object3 ...)`.
+    /// `(=? comparator object1 object2 object3 ...)`. SRFI 146:
+    /// `(mapping/ordered comparator arg ...)`,
+    /// `(alist->mapping/ordered comparator alist)`, `(mapping-entries
+    /// mapping)`, `(mapping-pop mapping [failure])`.
     pub(crate) fn accepts(self, argc: usize) -> bool {
         match self {
             Self::Invoke(_) => argc == 2,
             Self::Compare(_) => argc >= 3,
+            Self::Ordered(Source::Arguments) => argc >= 1,
+            Self::Ordered(Source::Alist) => argc == 2,
+            Self::Entries | Self::Extreme(_) => argc == 1,
+            Self::Lookup(lookup) => lookup.accepts(argc),
+            Self::Update(update) => update.accepts(argc),
+            Self::Modify(modify) => modify.accepts(argc),
+            Self::Pop(_) => (1..=2).contains(&argc),
+            Self::Catenate(twin) => catenate::accepts(twin, argc),
+            Self::Iterate(visit) => visit.accepts(argc),
+            Self::Unfold(_) => argc == unfold::ARITY,
+            Self::Search(_) => argc == search::ARITY,
+            Self::Relate(relate) => relate.accepts(argc),
+            Self::Continue(_) => false,
         }
     }
 
@@ -63,6 +139,19 @@ impl Operation {
         match self {
             Self::Invoke(_) => argc == 1,
             Self::Compare(_) => argc == 2,
+            Self::Ordered(_)
+            | Self::Entries
+            | Self::Extreme(_)
+            | Self::Lookup(_)
+            | Self::Update(_)
+            | Self::Modify(_)
+            | Self::Pop(_)
+            | Self::Catenate(_)
+            | Self::Iterate(_)
+            | Self::Unfold(_)
+            | Self::Search(_)
+            | Self::Relate(_) => false,
+            Self::Continue(continuation) => continuation.accepts_bound(argc),
         }
     }
 
@@ -71,6 +160,19 @@ impl Operation {
         match self {
             Self::Invoke(invoker) => comparators::invoke(machine, invoker),
             Self::Compare(relation) => comparators::compare(machine, relation),
+            Self::Ordered(source) => maps::ordered(machine, source),
+            Self::Entries => maps::entries_of(machine),
+            Self::Extreme(end) => maps::extreme(machine, end),
+            Self::Lookup(lookup) => update::lookup(machine, lookup),
+            Self::Update(operation) => update::start(machine, operation),
+            Self::Modify(modify) => modify::start(machine, modify),
+            Self::Pop(twin) => modify::pop(machine, twin),
+            Self::Catenate(twin) => catenate::start(machine, twin),
+            Self::Iterate(visit) => iterate::start(machine, visit),
+            Self::Unfold(sink) => unfold::start(machine, sink),
+            Self::Search(twin) => search::start(machine, twin),
+            Self::Relate(relate) => relate::start(machine, relate),
+            Self::Continue(continuation) => search::invoke(machine, continuation),
         }
     }
 }
@@ -86,7 +188,8 @@ pub(crate) enum Pending {
     /// `comparator-check-type` awaits its type test's answer.
     Check,
     /// `comparator-test-type` of a comparator that is not a made one awaits
-    /// its type test's answer.
+    /// its type test's answer, and `mapping-disjoint?` awaits the answer of
+    /// its walk.
     Verdict,
     /// `comparator-hash` of a comparator that is not a made one awaits its
     /// hash.
@@ -100,6 +203,36 @@ pub(crate) enum Pending {
     Walk(Walk),
     /// The default comparator's walk awaits an answer.
     Default(default::Entry),
+    /// An ordered construction of a mapping awaits an answer about one of
+    /// its keys.
+    Ordered(Appending),
+    /// A key's descent through a mapping awaits an answer.
+    Locate(Locating),
+    /// A change at a key awaits the value of a procedure it called.
+    Modify(Modifying),
+    /// The check of the new key of a catenation awaits an answer.
+    Catenate(Checking),
+    /// An iteration over a mapping awaits the value of a call it made, or
+    /// the storing of the pair that call made.
+    Visit(Visiting),
+    /// An unfold awaits the value of a call it made, or the storing of a
+    /// pair.
+    Unfold(Unfolding),
+    /// A walk of the entries of one mapping through another awaits the
+    /// answer about the values of a key it found in both.
+    Probe(Probing),
+    /// A chain of relations between mappings awaits the answer about the
+    /// pair that ends at slot `right`.
+    Subset { relation: Relation, right: usize },
+    /// An ordering of two mappings awaits the answer about the entry it is
+    /// at.
+    Lexical(Lexical),
+    /// A search awaits the values its `failure` or `success` procedure
+    /// returned.
+    Search,
+    /// A search's `update` continuation awaits the mapping its new key was
+    /// stored in.
+    Continuation,
 }
 
 /// What resumes an operation's top entry.
@@ -115,13 +248,32 @@ pub(crate) enum Answer {
     Values(usize),
 }
 
+/// How many values a call an operation made delivers to it.
+#[derive(Clone, Copy)]
+pub(crate) enum Awaits {
+    /// Exactly this many: any other count raises `wrong number of values`.
+    Count(usize),
+    /// Any count, which the entry that resumes takes off the stack.
+    Any,
+}
+
+impl Awaits {
+    pub(crate) fn admits(self, count: usize) -> bool {
+        match self {
+            Self::Count(awaited) => awaited == count,
+            Self::Any => true,
+        }
+    }
+}
+
 /// What starting an operation or resuming an entry comes to.
 pub(crate) enum Next {
     Answer(Answer),
     /// A call whose procedure and `argc` arguments lie on top of the stack,
-    /// which awaits one value.
+    /// which awaits the values `awaits` says.
     Call {
         argc: usize,
+        awaits: Awaits,
     },
     /// A call whose procedure and `argc` arguments lie on top of the stack,
     /// in place of the operation, whose entries are all resumed.
@@ -166,8 +318,19 @@ impl<'a> Machine<'a> {
         &self.values[self.slots.clone()]
     }
 
+    /// The heap and the slots, for a procedure that changes the objects its
+    /// arguments name.
+    pub(crate) fn heap_and_slots(&mut self) -> (&mut Heap, &[Value]) {
+        (self.heap, &self.values[self.slots.clone()])
+    }
+
     pub(crate) fn slot(&self, index: usize) -> Value {
         self.slots()[index]
+    }
+
+    /// The values above the slots.
+    pub(crate) fn held(&self) -> &[Value] {
+        &self.values[self.slots.end..]
     }
 
     /// The value `depth` below the top: 0 is the top.
@@ -193,6 +356,65 @@ impl<'a> Machine<'a> {
     pub(crate) fn give(&mut self, value: Value) -> Next {
         self.push(value);
         Next::Answer(Answer::Values(1))
+    }
+
+    /// Answers with `values`, which it pushes.
+    pub(crate) fn give_values(&mut self, values: &[Value]) -> Next {
+        self.values.extend_from_slice(values);
+        Next::Answer(Answer::Values(values.len()))
+    }
+
+    /// A call of `procedure` with `arguments`, pushed, that awaits one
+    /// value, which lies on top of the stack when the next entry resumes.
+    pub(crate) fn call(&mut self, procedure: Value, arguments: &[Value]) -> Next {
+        self.call_awaiting(procedure, arguments, Awaits::Count(1))
+    }
+
+    /// A call of `procedure` with `arguments`, pushed, whose values `awaits`
+    /// says. They lie on top of the stack when the next entry resumes, with
+    /// their count as its answer.
+    pub(crate) fn call_awaiting(
+        &mut self,
+        procedure: Value,
+        arguments: &[Value],
+        awaits: Awaits,
+    ) -> Next {
+        Next::Call {
+            argc: self.push_call(procedure, arguments),
+            awaits,
+        }
+    }
+
+    /// A call of `procedure` with `arguments`, pushed, in place of the
+    /// operation, whose entries are all resumed.
+    pub(crate) fn tail_call(&mut self, procedure: Value, arguments: &[Value]) -> Next {
+        Next::TailCall {
+            argc: self.push_call(procedure, arguments),
+        }
+    }
+
+    /// Pushes `procedure` and `arguments`, and returns how many arguments.
+    fn push_call(&mut self, procedure: Value, arguments: &[Value]) -> usize {
+        self.values.push(procedure);
+        self.values.extend_from_slice(arguments);
+        arguments.len()
+    }
+
+    /// Replaces slot `index`, an argument the operation goes on to change.
+    pub(crate) fn set_slot(&mut self, index: usize, value: Value) {
+        debug_assert!(index < self.slots.len(), "a slot is an argument");
+        self.values[self.slots.start + index] = value;
+    }
+
+    /// Takes the top `count` values off.
+    pub(crate) fn discard(&mut self, count: usize) {
+        debug_assert!(self.values.len() >= self.slots.end + count, "slots stay");
+        self.values.truncate(self.values.len() - count);
+    }
+
+    /// Replaces the value `index` above the slots.
+    pub(crate) fn set_held(&mut self, index: usize, value: Value) {
+        self.values[self.slots.end + index] = value;
     }
 
     pub(crate) fn push_entry(&mut self, entry: Pending) {
@@ -223,6 +445,13 @@ impl<'a> Machine<'a> {
             self.entries.len() > self.floor,
             "an answer resumes an entry"
         );
+        // Every step of a key's descent resumes this entry. Matching it
+        // before the copy of the entry keeps the other entries' payload loads
+        // off the path of each mapping lookup.
+        if let Some(&Pending::Locate(locating)) = self.entries.last() {
+            self.entries.pop();
+            return update::located(self, locating, answer);
+        }
         let entry = self.entries.pop().expect("an answer resumes an entry");
         match entry {
             Pending::Truth => Ok(Next::Answer(comparators::truth(self, answer))),
@@ -236,6 +465,17 @@ impl<'a> Machine<'a> {
             Pending::Pair(walk) => walk::pair(self, walk, answer),
             Pending::Walk(walk) => walk::resume(self, walk, answer),
             Pending::Default(entry) => default::resume(self, entry, answer),
+            Pending::Ordered(appending) => maps::appended(self, appending, answer),
+            Pending::Locate(_) => unreachable!("a descent is resumed before the match"),
+            Pending::Modify(modifying) => modify::resumed(self, modifying, answer),
+            Pending::Catenate(checking) => catenate::checked(self, checking, answer),
+            Pending::Visit(visiting) => iterate::visited(self, visiting, answer),
+            Pending::Unfold(unfolding) => unfold::unfolded(self, unfolding, answer),
+            Pending::Probe(probing) => relate::compared(self, probing, answer),
+            Pending::Subset { relation, right } => relate::chained(self, answer, relation, right),
+            Pending::Lexical(lexical) => mapping_comparator::ordered(self, lexical, answer),
+            Pending::Search => search::searched(self, answer),
+            Pending::Continuation => search::continued(self, answer),
         }
     }
 }

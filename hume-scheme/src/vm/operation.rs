@@ -21,7 +21,7 @@ use super::stacks::{Activation, Frame, Kind, OperationIndex};
 use super::{Site, Vm};
 use crate::error::Error;
 use crate::heap::Heap;
-use crate::operation::{Answer, Machine, Next, Operation};
+use crate::operation::{Answer, Awaits, Machine, Next, Operation};
 
 /// An operation frame's activation.
 pub(super) struct Operating {
@@ -44,7 +44,10 @@ impl Operating {
             entries,
             slots: 0,
             site: None,
-            resume: Resume::Call { at: 0 },
+            resume: Resume::Call {
+                at: 0,
+                awaits: Awaits::Count(1),
+            },
         }
     }
 }
@@ -53,8 +56,8 @@ impl Operating {
 #[derive(Clone, Copy)]
 enum Resume {
     /// The values the call whose operator was `at` slots past the base
-    /// delivered there. The call awaits one.
-    Call { at: usize },
+    /// delivered there. The call awaits the count `awaits` says.
+    Call { at: usize, awaits: Awaits },
     /// An answer that waited for a collection.
     Answer(Answer),
 }
@@ -100,8 +103,8 @@ impl Vm {
 
     /// Runs one round of the running frame, the operation frame whose kind
     /// names `index` and whose slot 0 is at `base`: resumes the operation
-    /// with what it awaited. A call that delivered other than one value
-    /// raises.
+    /// with what it awaited. A call that delivered a count other than the
+    /// one it awaited raises.
     pub(super) fn operation_round(
         &mut self,
         heap: &mut Heap,
@@ -116,12 +119,12 @@ impl Vm {
             frame: Framing::In(index),
         };
         let answer = match operating.resume {
-            Resume::Call { at } => {
+            Resume::Call { at, awaits } => {
                 let count = self.stacks.height() - (base + at);
-                if count != 1 {
+                if !awaits.admits(count) {
                     return Err(Error::wrong_number_of_values(count));
                 }
-                Answer::Values(1)
+                Answer::Values(count)
             }
             Resume::Answer(answer) => answer,
         };
@@ -159,12 +162,15 @@ impl Vm {
         loop {
             let answer = match next? {
                 Next::Answer(answer) => answer,
-                Next::Call { argc } => {
+                Next::Call { argc, awaits } => {
                     let operator_at = self.operator_at(argc);
                     if !self.run_function(heap, operator_at, argc)? {
                         let at = operator_at - driving.base;
-                        self.frame(heap, driving, Resume::Call { at })?;
+                        self.frame(heap, driving, Resume::Call { at, awaits })?;
                         return self.call(heap, argc, Place::Above);
+                    }
+                    if !awaits.admits(1) {
+                        return Err(Error::wrong_number_of_values(1));
                     }
                     self.stacks.cut_values(operator_at + 1);
                     Answer::Values(1)

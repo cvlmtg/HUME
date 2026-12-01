@@ -1,0 +1,554 @@
+use super::*;
+use crate::testing::real_comparators;
+
+/// An interpreter that has imported `(srfi 128)` and `(srfi 146)`, with `c`
+/// a comparator of integers.
+fn importing() -> Interpreter {
+    let mut interpreter = Interpreter::new();
+    eval(
+        &mut interpreter,
+        "(import (srfi 128) (srfi 146))
+         (define c (make-comparator integer? = < number-hash))",
+    );
+    interpreter
+}
+
+#[test]
+fn a_mapping_held_only_by_another_mappings_value_survives_collections_and_reads_back() {
+    for collection in [Collection::Full, Collection::Young] {
+        let mut interpreter = importing();
+        eval(
+            &mut interpreter,
+            "(define outer
+               (mapping/ordered c 1 (mapping/ordered c 10 (list 'a \"s\") 20 (vector 1))))",
+        );
+        match collection {
+            Collection::Full => interpreter.collect(),
+            Collection::Young => interpreter.collect_young(),
+        }
+        assert_values(
+            &mut interpreter,
+            &[
+                (
+                    "(mapping->alist (car (mapping-values outer)))",
+                    "((10 a \"s\") (20 . #(1)))",
+                ),
+                ("(mapping-size outer)", "1"),
+            ],
+        );
+    }
+}
+
+#[test]
+fn an_unreachable_mapping_is_reclaimed_with_its_nodes() {
+    let mut interpreter = importing();
+    eval(
+        &mut interpreter,
+        "(define keep (mapping/ordered c 1 'a 2 'b))",
+    );
+    interpreter.collect();
+    let before = interpreter.heap().census();
+    eval(
+        &mut interpreter,
+        "(mapping/ordered c 1 'a 2 'b 3 'c 4 'd 5 'e)",
+    );
+    let grown = interpreter.heap().census().since(&before);
+    assert_eq!(grown.mappings.live, 1);
+    assert_eq!(grown.tree_nodes.live, 5);
+    interpreter.collect();
+    assert_eq!(interpreter.heap().census().since(&before).mappings.live, 0);
+    assert_eq!(
+        interpreter.heap().census().since(&before).tree_nodes.live,
+        0
+    );
+    assert_values(&mut interpreter, &[("(mapping-keys keep)", "(1 2)")]);
+}
+
+#[test]
+fn a_construction_over_closure_comparators_reads_back_whole_under_every_collection() {
+    for collection in [Collection::Full, Collection::Young] {
+        let mut interpreter = real_comparators();
+        eval(
+            &mut interpreter,
+            "(import (srfi 146))
+             (define lc (make-list-comparator closures list? null? car cdr))
+             (define keys (do ((i 49 (- i 1)) (acc '() (cons (list i) acc))) ((< i 0) acc)))",
+        );
+        interpreter.heap.collect_always = Some(collection);
+        let before = interpreter.heap.stats.collections;
+        let value = eval(
+            &mut interpreter,
+            "(mapping-keys
+               (alist->mapping/ordered
+                 lc (map (lambda (k) (cons (list (car k)) (list (* 2 (car k))))) keys)))",
+        );
+        assert!(
+            interpreter.heap.stats.collections - before >= 50,
+            "{collection:?}: collections between the asks"
+        );
+        let expected = (0..50)
+            .map(|i| format!("({i})"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert_eq!(written(&interpreter, value), format!("({expected})"));
+        interpreter.heap.collect_always = None;
+        assert_values(&mut interpreter, &[("(length keys)", "50")]);
+    }
+}
+
+#[test]
+fn a_key_already_frozen_costs_no_freeze_step_when_stored() {
+    let mut interpreter = importing();
+    eval(
+        &mut interpreter,
+        "(define lc (make-list-comparator c list? null? car cdr))
+         (define frozen '(1 2))
+         (define fresh (list 1 2))",
+    );
+    let before = interpreter.heap.stats.freeze_steps;
+    eval(&mut interpreter, "(mapping/ordered lc frozen 'v)");
+    assert_eq!(interpreter.heap.stats.freeze_steps, before);
+    eval(&mut interpreter, "(mapping/ordered lc fresh 'v)");
+    assert_eq!(interpreter.heap.stats.freeze_steps, before + 2);
+    eval(&mut interpreter, "(mapping/ordered lc fresh 'v)");
+    assert_eq!(interpreter.heap.stats.freeze_steps, before + 2);
+}
+
+#[test]
+fn a_native_that_returns_a_mapping_of_another_interpreter_panics() {
+    let mut other = importing();
+    let (foreign, _kept) = eval_rooted(&mut other, "(mapping/ordered c 1 'a)");
+    let mut interpreter = Interpreter::new();
+    interpreter.define_native("value", Arity::Exactly(0), move |_, _| Ok(foreign));
+    interpreter.define_native("irritant", Arity::Exactly(0), move |_, _| {
+        Err(Error::new("failed", [foreign]))
+    });
+    for source in ["(value)", "(irritant)"] {
+        let message = panic_message(|| {
+            let _ = interpreter.eval(SOURCE_NAME, source);
+        });
+        assert_eq!(
+            message, "access through a handle from another heap",
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn a_lookup_over_natives_starts_no_frame_and_a_batch_of_natives_collects_as_it_goes() {
+    let mut interpreter = importing();
+    eval(
+        &mut interpreter,
+        "(define m (mapping c 1 'a 2 'b))
+         (define big (let loop ((i 99999) (acc '()))
+                       (if (< i 0) acc (loop (- i 1) (cons (cons i (- i)) acc)))))",
+    );
+    let none = frames_started(&mut interpreter, "(list 1 2 3 4)", "(1 2 3 4)");
+    for (source, expected) in [
+        ("(mapping-contains? m 2)", "#t"),
+        ("(mapping-ref/default m 3 'no)", "no"),
+        ("(mapping-size (mapping-set m 5 'x))", "3"),
+    ] {
+        assert_eq!(
+            frames_started(&mut interpreter, source, expected),
+            none,
+            "{source}"
+        );
+    }
+    let collections = interpreter.heap.stats.collections;
+    assert_values(
+        &mut interpreter,
+        &[
+            ("(mapping-size (alist->mapping c big))", "100000"),
+            ("(mapping-min-key (alist->mapping c big))", "0"),
+            (
+                "(mapping-ref/default (alist->mapping c big) 99999 #f)",
+                "-99999",
+            ),
+        ],
+    );
+    assert!(
+        interpreter.heap.stats.collections > collections,
+        "the batch collected"
+    );
+}
+
+#[test]
+fn updates_over_closure_comparators_read_back_whole_under_every_collection() {
+    for collection in [Collection::Full, Collection::Young] {
+        let mut interpreter = real_comparators();
+        eval(
+            &mut interpreter,
+            "(import (srfi 146))
+             (define lc (make-list-comparator closures list? null? car cdr))
+             (define (keys n) (do ((i (- n 1) (- i 1)) (acc '() (cons (list i) acc))) ((< i 0) acc)))
+             (define base (mapping lc))",
+        );
+        interpreter.heap.collect_always = Some(collection);
+        let before = interpreter.heap.stats.collections;
+        let expected = (0..20)
+            .map(|i| format!("({i})"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let value = eval(
+            &mut interpreter,
+            "(mapping-keys
+               (let loop ((ks (keys 20)) (acc base))
+                 (if (null? ks) acc
+                     (loop (cdr ks) (mapping-set acc (list (car (car ks))) (car ks))))))",
+        );
+        assert_eq!(written(&interpreter, value), format!("({expected})"));
+        let alist = eval(
+            &mut interpreter,
+            "(mapping-keys
+               (alist->mapping lc (map (lambda (k) (cons (list (car k)) k)) (keys 20))))",
+        );
+        assert_eq!(written(&interpreter, alist), format!("({expected})"));
+        assert!(
+            interpreter.heap.stats.collections - before >= 40,
+            "{collection:?}: collections between the asks"
+        );
+        interpreter.heap.collect_always = None;
+    }
+}
+
+#[test]
+fn lookups_that_call_back_read_back_whole_under_every_collection() {
+    for collection in [Collection::Full, Collection::Young] {
+        let mut interpreter = real_comparators();
+        eval(
+            &mut interpreter,
+            "(import (srfi 146))
+             (define lc (make-list-comparator closures list? null? car cdr))
+             (define lc2 (make-list-comparator closures list? null? car cdr))
+             (define (keys from to)
+               (do ((i (- to 1) (- i 1)) (acc '() (cons (list i) acc))) ((< i from) acc)))
+             (define (build from to)
+               (alist->mapping/ordered
+                 lc (map (lambda (k) (cons (list (car k)) (list (* 2 (car k))))) (keys from to))))
+             (define low (build 0 12))
+             (define high (build 20 30))",
+        );
+        interpreter.heap.collect_always = Some(collection);
+        let before = interpreter.heap.stats.collections;
+        let expected = |range: std::ops::Range<usize>| {
+            let keys = range
+                .map(|i| format!("({i})"))
+                .collect::<Vec<_>>()
+                .join(" ");
+            format!("({keys})")
+        };
+        for (source, text) in [
+            (
+                "(mapping-ref low (list 7) (lambda () (list 'none)) (lambda (v) (cons 'got (list v))))",
+                "(got (14))",
+            ),
+            (
+                "(mapping-ref low (list 99) (lambda () (list 'none)))",
+                "(none)",
+            ),
+            (
+                "(mapping-ref low (list 7) (lambda () (list 'none)) (lambda (v) (list v v)))",
+                "((14) (14))",
+            ),
+            (
+                "(mapping-ref (mapping-update low (list 99) (lambda (v) (list v v)) (lambda () (list 'none))) (list 99))",
+                "((none) (none))",
+            ),
+            (
+                "(call-with-values
+                   (lambda () (mapping-intern low (list 50) (lambda () (list 'fresh 50))))
+                   (lambda (m v) (list (mapping-ref m (list 50)) v (mapping-size m))))",
+                "((fresh 50) (fresh 50) 13)",
+            ),
+            (
+                "(mapping-ref (mapping-update/default low (list 3) (lambda (v) (list v)) (list 0)) (list 3))",
+                "((6))",
+            ),
+        ] {
+            let value = eval(&mut interpreter, source);
+            assert_eq!(
+                written(&interpreter, value),
+                text,
+                "{collection:?}: {source}"
+            );
+        }
+        let joined = eval(
+            &mut interpreter,
+            "(mapping-keys (mapping-catenate lc2 low (list 15) (list 'mid) high))",
+        );
+        let all: Vec<String> = (0..12)
+            .chain([15])
+            .chain(20..30)
+            .map(|i| format!("({i})"))
+            .collect();
+        assert_eq!(
+            written(&interpreter, joined),
+            format!("({})", all.join(" ")),
+            "{collection:?}: catenate under another comparator"
+        );
+        let same = eval(
+            &mut interpreter,
+            "(mapping-keys (mapping-catenate lc low (list 15) (list 'mid) high))",
+        );
+        assert_eq!(
+            written(&interpreter, same),
+            format!("({})", all.join(" ")),
+            "{collection:?}: catenate under the mappings' comparator"
+        );
+        let ranged = eval(
+            &mut interpreter,
+            "(mapping-keys (mapping-range< low (list 5)))",
+        );
+        assert_eq!(
+            written(&interpreter, ranged),
+            expected(0..5),
+            "{collection:?}"
+        );
+        assert!(
+            interpreter.heap.stats.collections - before >= 20,
+            "{collection:?}: collections between the asks"
+        );
+        interpreter.heap.collect_always = None;
+    }
+}
+
+#[test]
+fn an_iteration_over_natives_starts_no_frame_and_collects_as_it_goes() {
+    let mut interpreter = importing();
+    eval(
+        &mut interpreter,
+        "(define big (alist->mapping/ordered
+                       c (let loop ((i 9999) (acc '()))
+                           (if (< i 0) acc (loop (- i 1) (cons (cons i (if (even? i) i -1)) acc))))))",
+    );
+    let none = frames_started(&mut interpreter, "(list 1 2 3 4)", "(1 2 3 4)");
+    for (source, expected) in [
+        ("(mapping-size (mapping-filter eqv? big))", "5000"),
+        ("(mapping-size (mapping-remove eqv? big))", "5000"),
+        ("(mapping-count eqv? big)", "5000"),
+        ("(mapping-any? eqv? big)", "#t"),
+        ("(mapping-every? eqv? big)", "#f"),
+    ] {
+        assert_eq!(
+            frames_started(&mut interpreter, source, expected),
+            none,
+            "{source}"
+        );
+    }
+    let collections = interpreter.heap.stats.collections;
+    assert_values(
+        &mut interpreter,
+        &[
+            ("(length (mapping-map->list cons big))", "10000"),
+            (
+                "(mapping-size (mapping-map (lambda (k v) (values k (list v))) c big))",
+                "10000",
+            ),
+        ],
+    );
+    assert!(
+        interpreter.heap.stats.collections > collections,
+        "the iteration collected"
+    );
+}
+
+/// The text of the list whose elements are the texts `entry` gives for 0 up to
+/// `count`.
+fn written_entries(count: usize, entry: impl Fn(usize) -> String) -> String {
+    let entries: Vec<String> = (0..count).map(entry).collect();
+    format!("({})", entries.join(" "))
+}
+
+#[test]
+fn iterations_and_searches_over_closures_read_back_whole_under_every_collection() {
+    for collection in [Collection::Full, Collection::Young] {
+        let mut interpreter = real_comparators();
+        eval(
+            &mut interpreter,
+            "(import (srfi 146))
+             (define m (alist->mapping/ordered
+                         closures
+                         (do ((i 49 (- i 1)) (acc '() (cons (cons i (list i)) acc)))
+                             ((< i 0) acc))))
+             (define wide (alist->mapping/ordered
+                            natives
+                            (do ((i 99 (- i 1)) (acc '() (cons (cons i (list i)) acc)))
+                                ((< i 0) acc))))",
+        );
+        interpreter.heap.collect_always = Some(collection);
+        let before = interpreter.heap.stats.collections;
+        let cases: Vec<(&str, String)> = vec![
+            (
+                "(mapping-map->list cons wide)",
+                written_entries(100, |i| format!("({i} {i})")),
+            ),
+            (
+                "(mapping->alist (mapping-map (lambda (k v) (values (* 2 k) (list k v))) closures m))",
+                written_entries(50, |i| format!("({} {i} ({i}))", 2 * i)),
+            ),
+            (
+                "(mapping->alist (mapping-map/monotone (lambda (k v) (values (+ k 100) (list k))) closures m))",
+                written_entries(50, |i| format!("({} {i})", i + 100)),
+            ),
+            (
+                "(mapping->alist (mapping-unfold (lambda (s) (>= s 50)) (lambda (s) (values s (list s)))
+                                                (lambda (s) (+ s 1)) 0 closures))",
+                written_entries(50, |i| format!("({i} {i})")),
+            ),
+            (
+                "(mapping->alist (mapping-unfold/ordered (lambda (s) (>= s 50)) (lambda (s) (values s (list s)))
+                                                         (lambda (s) (+ s 1)) 0 closures))",
+                written_entries(50, |i| format!("({i} {i})")),
+            ),
+            (
+                "(mapping-fold (lambda (k v acc) (cons (list k) acc)) '() m)",
+                format!(
+                    "({})",
+                    (0..50)
+                        .rev()
+                        .map(|i| format!("({i})"))
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                ),
+            ),
+            (
+                "(mapping-keys (mapping-filter (lambda (k v) (list (even? k)) (even? k)) m))",
+                written_entries(25, |i| format!("{}", 2 * i)),
+            ),
+            (
+                "(call-with-values
+                   (lambda () (mapping-partition (lambda (k v) (list k) (even? k)) m))
+                   (lambda (yes no) (list (mapping-size yes) (mapping-size no) (mapping-min-key no))))",
+                "(25 25 1)".to_string(),
+            ),
+        ];
+        for (source, expected) in &cases {
+            let value = eval(&mut interpreter, source);
+            assert_eq!(
+                written(&interpreter, value),
+                *expected,
+                "{collection:?}: {source}"
+            );
+        }
+        let searches = [
+            (
+                "(mapping-search m 70 (lambda (insert ignore) (insert (list 70) (list 'o)))
+                                 (lambda (k v update remove) 'unused))",
+                "(51 (o))",
+            ),
+            (
+                "(mapping-search m 70 (lambda (insert ignore) (ignore (list 'o)))
+                                 (lambda (k v update remove) 'unused))",
+                "(50 (o))",
+            ),
+            (
+                "(mapping-search m 7 (lambda (insert ignore) 'unused)
+                                (lambda (k v update remove) (update 70 (list k v) (list 'o))))",
+                "(50 (o))",
+            ),
+            (
+                "(mapping-search m 7 (lambda (insert ignore) 'unused)
+                                (lambda (k v update remove) (remove (list 'o))))",
+                "(49 (o))",
+            ),
+        ];
+        for (source, expected) in searches {
+            let wrapped = format!(
+                "(call-with-values (lambda () {source})
+                   (lambda (r o) (list (mapping-size r) o)))"
+            );
+            let value = eval(&mut interpreter, &wrapped);
+            assert_eq!(
+                written(&interpreter, value),
+                expected,
+                "{collection:?}: {source}"
+            );
+        }
+        let value = eval(
+            &mut interpreter,
+            "(call-with-values
+               (lambda ()
+                 (mapping-search m 7 (lambda (insert ignore) 'unused)
+                                 (lambda (k v update remove) (update 70 (list k v) 'o))))
+               (lambda (r o) (mapping-ref r 70)))",
+        );
+        assert_eq!(written(&interpreter, value), "(7 (7))", "{collection:?}");
+        assert!(
+            interpreter.heap.stats.collections - before >= 100,
+            "{collection:?}: collections between the answers"
+        );
+        interpreter.heap.collect_always = None;
+    }
+}
+
+#[test]
+fn relations_and_set_theory_over_closures_read_back_whole_under_every_collection() {
+    for collection in [Collection::Full, Collection::Young] {
+        let mut interpreter = real_comparators();
+        eval(
+            &mut interpreter,
+            "(import (srfi 146))
+             (define (build comparator to step shift)
+               (alist->mapping/ordered
+                 comparator
+                 (do ((i 0 (+ i step)) (acc '() (cons (cons i (list (+ i shift))) acc)))
+                     ((> i to) (reverse acc)))))
+             (define evens (build closures 98 2 0))
+             (define evens-again (build closures 98 2 0))
+             (define evens-up (build closures 98 2 1))
+             (define threes (build closures 99 3 0))
+             (define sixes (build closures 96 6 0))
+             (define odds (alist->mapping/ordered
+                            closures
+                            (do ((i 99 (- i 2)) (acc '() (cons (cons i (list i)) acc)))
+                                ((< i 1) acc))))
+             (define values-by-car
+               (make-comparator (lambda (x) #t) (lambda (a b) (equal? a b))
+                                (lambda (a b) (< (car a) (car b))) #f))
+             (define of-mappings (make-mapping-comparator values-by-car))",
+        );
+        interpreter.heap.collect_always = Some(collection);
+        let before = interpreter.heap.stats.collections;
+        let cases = [
+            ("(mapping-size (mapping-union evens threes))", "67"),
+            ("(mapping-size (mapping-intersection evens threes))", "17"),
+            ("(mapping-size (mapping-difference evens threes))", "33"),
+            ("(mapping-size (mapping-xor evens threes))", "50"),
+            (
+                "(mapping-keys (mapping-intersection sixes evens threes))",
+                "(0 6 12 18 24 30 36 42 48 54 60 66 72 78 84 90 96)",
+            ),
+            ("(mapping-disjoint? evens odds)", "#t"),
+            ("(mapping-disjoint? evens threes)", "#f"),
+            ("(mapping=? values-by-car evens evens-again)", "#t"),
+            ("(mapping=? values-by-car evens evens-up)", "#f"),
+            ("(mapping<=? values-by-car sixes evens)", "#t"),
+            ("(mapping<? values-by-car sixes evens)", "#t"),
+            ("(mapping>? values-by-car evens sixes)", "#t"),
+            ("(mapping<=? values-by-car threes evens)", "#f"),
+            ("(=? of-mappings evens evens-again)", "#t"),
+            ("(<? of-mappings evens evens-up)", "#t"),
+            ("(<? of-mappings evens-up evens)", "#f"),
+            ("(<? of-mappings evens sixes)", "#t"),
+            ("(<? of-mappings sixes evens)", "#f"),
+            ("(<? of-mappings sixes evens threes)", "#f"),
+            ("(=? mapping-comparator evens evens-again)", "#t"),
+            ("(=? mapping-comparator evens evens-up)", "#f"),
+            ("(comparator-test-type mapping-comparator evens)", "#t"),
+        ];
+        for (source, expected) in cases {
+            let value = eval(&mut interpreter, source);
+            assert_eq!(
+                written(&interpreter, value),
+                expected,
+                "{collection:?}: {source}"
+            );
+        }
+        assert!(
+            interpreter.heap.stats.collections - before >= 100,
+            "{collection:?}: collections between the answers"
+        );
+        interpreter.heap.collect_always = None;
+    }
+}

@@ -210,6 +210,7 @@ fn rank(value: Value) -> Result<u8, Error> {
         | Value::ErrorObject(_)
         | Value::Promise(_)
         | Value::Comparator(_)
+        | Value::Mapping(_)
         | Value::Environment(_)
         | Value::Port(_) => UNNAMED,
     })
@@ -274,20 +275,24 @@ fn of_one_kind(heap: &Heap, inquiry: Inquiry, x: Value, y: Value) -> Result<Orde
             three_way(inquiry, (a.len(), a), (b.len(), b))
         }
         (Value::EmptyList, _) => Ordering::Equal,
-        _ => unnamed(heap, inquiry, x, y),
+        _ => unnamed(heap, inquiry, x, y)?,
     })
 }
 
 /// How the values `x` and `y`, no registered comparator accepts and no
 /// named kind covers, stand: equal when `equal?` says so, and ordered by
-/// what kind of object each is, then by identity.
-fn unnamed(heap: &Heap, inquiry: Inquiry, x: Value, y: Value) -> Ordering {
+/// what kind of object each is, then by identity. Two mappings have no
+/// order.
+fn unnamed(heap: &Heap, inquiry: Inquiry, x: Value, y: Value) -> Result<Ordering, Error> {
     if inquiry != Inquiry::Ordering {
-        return if equal(heap, x, y) {
+        return Ok(if equal(heap, x, y) {
             Ordering::Equal
         } else {
             Ordering::Less
-        };
+        });
+    }
+    if let (Value::Mapping(_), Value::Mapping(_)) = (x, y) {
+        return Err(Error::not_orderable(x, y));
     }
     let key = |value: Value| {
         let kind = match value {
@@ -300,12 +305,13 @@ fn unnamed(heap: &Heap, inquiry: Inquiry, x: Value, y: Value) -> Ordering {
             Value::ErrorObject(_) => 6,
             Value::Promise(_) => 7,
             Value::Comparator(_) => 8,
-            Value::Environment(_) => 9,
-            _ => 10,
+            Value::Mapping(_) => 9,
+            Value::Environment(_) => 10,
+            _ => 11,
         };
         (kind, HeapRef::of(value).map_or(0, HeapRef::identity))
     };
-    key(x).cmp(&key(y))
+    Ok(key(x).cmp(&key(y)))
 }
 
 fn order(ordering: Ordering) -> Next {
@@ -594,7 +600,7 @@ fn typed(machine: &mut Machine<'_>, typing: Typing, found: Option<usize>) -> Res
         (None, Some(_)) => Ordering::Greater,
         (None, None) => {
             let (x, y) = (machine.peek(1), machine.peek(0));
-            unnamed(machine.heap, typing.inquiry, x, y)
+            unnamed(machine.heap, typing.inquiry, x, y)?
         }
     };
     machine.pop();

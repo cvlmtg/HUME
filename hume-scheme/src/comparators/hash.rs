@@ -10,6 +10,7 @@ use crate::builtin::Builtin;
 use crate::case::{fold_chars, simple_fold};
 use crate::error::Error;
 use crate::heap::{Heap, HeapRef};
+use crate::maps::tree;
 use crate::numbers::fixnum_of;
 use crate::value::Value;
 
@@ -26,10 +27,11 @@ pub(super) const SEED: u32 = 0x811C_9DC5;
 /// How many values `default-hash` examines of its argument.
 const EXAMINED: usize = 64;
 
-/// What `default-hash` mixes in at a pair and at a vector, so structures of
-/// the same elements and other shapes hash apart.
+/// What `default-hash` mixes in at a pair, a vector and a mapping, so
+/// structures of the same elements and other shapes hash apart.
 const PAIR: u32 = 0x5041_4952;
 const VECTOR: u32 = 0x5645_4354;
+const MAPPING: u32 = 0x4D41_5050;
 
 /// Combines the hash `seed` with the hash `hash` of what comes next, in an
 /// order-sensitive way.
@@ -165,10 +167,11 @@ pub(crate) fn identity_hash(heap: &Heap, value: Value) -> u32 {
 
 /// `default-hash`: the hash of `value` by its content, of the first
 /// [`EXAMINED`] values of it in print order, so it returns on a circular
-/// value and gives `equal?` values one hash. It raises on nothing: a NaN
+/// value and gives `equal?` values one hash. A mapping's content is its
+/// size, then its keys and values in key order. It raises on nothing: a NaN
 /// hashes by its bits.
 pub(crate) fn default_hash(heap: &Heap, value: Value) -> u32 {
-    if !matches!(value, Value::Pair(_) | Value::Vector(_)) {
+    if !matches!(value, Value::Pair(_) | Value::Vector(_) | Value::Mapping(_)) {
         return atom_hash(heap, value);
     }
     let mut hash = SEED;
@@ -191,13 +194,22 @@ pub(crate) fn default_hash(heap: &Heap, value: Value) -> u32 {
                 hash = combine(hash, VECTOR ^ elements.len() as u32);
                 pending.extend(elements.iter().take(EXAMINED - examined).rev());
             }
+            Value::Mapping(mapping) => {
+                let root = heap.mapping(mapping).root;
+                hash = combine(hash, MAPPING ^ tree::len(heap, root) as u32);
+                let held: Vec<Value> = tree::entries(heap, root)
+                    .flat_map(|(key, value)| [key, value])
+                    .take(EXAMINED - examined)
+                    .collect();
+                pending.extend(held.into_iter().rev());
+            }
             atom => hash = combine(hash, atom_hash(heap, atom)),
         }
     }
     finish(hash)
 }
 
-/// The hash of `value`, which is no pair and no vector, as `default-hash`
+/// The hash of `value`, which is no pair, vector or mapping, as `default-hash`
 /// gives it: the standard hash of its type, and the identity hash of any
 /// other kind.
 fn atom_hash(heap: &Heap, value: Value) -> u32 {

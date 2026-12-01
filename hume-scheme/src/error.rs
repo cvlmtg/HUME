@@ -400,7 +400,8 @@ impl Error {
         Self::new("index out of range", [index, object])
     }
 
-    /// `value` is a literal constant, which a program must not change.
+    /// `value` is a literal constant or a key a collection stores, which a
+    /// program must not change.
     pub(crate) fn immutable_object(value: Value) -> Self {
         Self::new("immutable object", [value])
     }
@@ -657,6 +658,72 @@ impl Error {
             "comparator length is not an exact non-negative integer",
             [value],
         )
+    }
+
+    /// `x` and `y` are of a kind with no ordering.
+    pub(crate) fn not_orderable(x: Value, y: Value) -> Self {
+        Self::new("values have no ordering", [x, y])
+    }
+
+    /// The comparator `comparator`, which a mapping needs to order its
+    /// keys, has no ordering.
+    pub(crate) fn comparator_unordered(comparator: Value) -> Self {
+        Self::new("comparator is not ordered", [comparator])
+    }
+
+    /// `value` was given where a mapping is due.
+    pub(crate) fn not_a_mapping(value: Value) -> Self {
+        Self::new("not a mapping", [value])
+    }
+
+    /// `mapping` was taken by a linear update, so no procedure may read it.
+    pub(crate) fn mapping_spent(mapping: Value) -> Self {
+        Self::new("mapping used after a linear update", [mapping])
+    }
+
+    /// `mapping`, which a read of its least or greatest entry was given,
+    /// has none.
+    pub(crate) fn mapping_empty(mapping: Value) -> Self {
+        Self::new("mapping is empty", [mapping])
+    }
+
+    /// A mapping holds no association for `key`, and the call has no
+    /// failure procedure to call.
+    pub(crate) fn mapping_key_missing(key: Value) -> Self {
+        Self::new("key not in mapping", [key])
+    }
+
+    /// A procedure that takes two mappings was given ones of the distinct
+    /// comparators `first` and `second`.
+    pub(crate) fn mapping_comparators_distinct(first: Value, second: Value) -> Self {
+        Self::new("mappings have distinct comparators", [first, second])
+    }
+
+    /// The arguments that alternate keys and values end with `key`, which
+    /// has no value.
+    pub(crate) fn key_without_value(key: Value) -> Self {
+        Self::new("key without a value", [key])
+    }
+
+    /// `key` does not come after `previous` in the order of the keys of a
+    /// mapping being built from keys given in order.
+    pub(crate) fn keys_out_of_order(previous: Value, key: Value) -> Self {
+        Self::new("keys out of order", [previous, key])
+    }
+
+    /// The `failure` or `success` procedure of a search returned other
+    /// values than the ones its continuation computed: it invoked none, or
+    /// invoked one outside tail position.
+    pub(crate) fn mapping_search_unfinished() -> Self {
+        Self::new(
+            "search procedure did not return a continuation's values",
+            [],
+        )
+    }
+
+    /// A second continuation of one search was invoked.
+    pub(crate) fn search_continuation_reused() -> Self {
+        Self::new("search continuation already invoked", [])
     }
 
     /// A comparator's walk met `object` again inside itself.

@@ -196,6 +196,30 @@ impl Builtin {
     }
 }
 
+/// A value a provided library exports as a variable: its name and the
+/// function that makes it.
+pub(crate) struct Variable {
+    name: &'static str,
+    make: fn(&mut Heap) -> Value,
+}
+
+impl Variable {
+    pub(crate) const fn new(name: &'static str, make: fn(&mut Heap) -> Value) -> Self {
+        Self { name, make }
+    }
+
+    /// The name the variable is bound under.
+    pub(crate) const fn name(&self) -> &'static str {
+        self.name
+    }
+
+    /// The variable's name, and a new value of it.
+    pub(crate) fn alloc(&self, heap: &mut Heap) -> (Symbol, Value) {
+        let name = heap.intern(self.name);
+        (name, (self.make)(heap))
+    }
+}
+
 impl UnaryOp {
     /// The value of the op's builtin called with `a`, or the error that call
     /// raises.

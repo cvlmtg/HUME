@@ -1268,8 +1268,8 @@ impl Expander<'_> {
             // constants evaluate to themselves". A keyword object does
             // too. The reader reads no unspecified, end-of-file,
             // procedure, record, record-type, error-object, promise,
-            // comparator, environment or port datum, and each of them
-            // evaluates to itself too.
+            // comparator, mapping, environment or port datum, and each of
+            // them evaluates to itself too.
             Stx::Datum(
                 datum @ (Value::Fixnum(_)
                 | Value::Flonum(_)
@@ -1286,6 +1286,7 @@ impl Expander<'_> {
                 | Value::ErrorObject(_)
                 | Value::Promise(_)
                 | Value::Comparator(_)
+                | Value::Mapping(_)
                 | Value::Environment(_)
                 | Value::Port(_)
                 | Value::Unspecified

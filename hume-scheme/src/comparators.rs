@@ -4,7 +4,9 @@
 //! A comparator of a pair, a list or a vector answers its four questions
 //! by a walk over the object, which [`walk`] carries out as entries of the
 //! operation that asked, and the default comparator by a walk of its own,
-//! [`default`]. Every question any operation asks goes through [`ask`].
+//! [`default`]. A comparator of mappings answers by the walks of
+//! [`crate::maps::comparator`]. Every question any operation asks goes
+//! through [`ask`].
 
 pub(crate) mod default;
 pub(crate) mod hash;
@@ -45,6 +47,9 @@ pub(crate) enum ComparatorKind {
     /// Every value, ordered by its kind and compared by the rules of
     /// [`default`], and hashed by `default-hash`.
     Default,
+    /// A mapping, equal and ordered as the entries of mappings of one key
+    /// comparator are, whose values the comparator `values` compares.
+    Mapping { values: ComparatorHandle },
 }
 
 /// The equivalence predicate a comparator of everything uses for its
@@ -108,6 +113,7 @@ impl ComparatorKind {
             ),
             Self::Pair { car, cdr } => pending.extend([HeapRef::from(car), HeapRef::from(cdr)]),
             Self::Equivalence(_) | Self::Default => {}
+            Self::Mapping { values } => pending.push(values.into()),
             Self::Sequence(Sequence {
                 element,
                 type_test,
@@ -178,7 +184,7 @@ const NO_HASH: Builtin = Builtin::unary("comparator-hash", |_, _| {
 });
 
 /// `value` as a comparator, for an argument whose template is comparator.
-fn comparator(value: Value) -> Result<ComparatorHandle, Error> {
+pub(crate) fn comparator(value: Value) -> Result<ComparatorHandle, Error> {
     match value {
         Value::Comparator(comparator) => Ok(comparator),
         _ => Err(Error::not_a_comparator(value)),
@@ -186,7 +192,7 @@ fn comparator(value: Value) -> Result<ComparatorHandle, Error> {
 }
 
 /// `value`, which must be a procedure.
-fn procedure(value: Value) -> Result<Value, Error> {
+pub(crate) fn procedure(value: Value) -> Result<Value, Error> {
     match value.procedure() {
         Some(_) => Ok(value),
         None => Err(Error::not_a_procedure(value)),
@@ -336,7 +342,8 @@ fn predicate(
         ComparatorKind::Pair { .. }
         | ComparatorKind::Sequence(_)
         | ComparatorKind::Equivalence(_)
-        | ComparatorKind::Default => Ok(Value::Native(heap.alloc_bound(asking, comparator))),
+        | ComparatorKind::Default
+        | ComparatorKind::Mapping { .. } => Ok(Value::Native(heap.alloc_bound(asking, comparator))),
     }
 }
 
@@ -439,34 +446,14 @@ fn ask_made(machine: &mut Machine<'_>, procedures: Procedures, question: Questio
     };
     machine.push_entry(entry);
     let count = question.inquiry().arity();
-    Next::Call {
-        argc: push_call(machine, procedure, &objects[..count]),
-    }
-}
-
-/// Pushes the call of `procedure` with `arguments`, and returns how many
-/// arguments it passes.
-fn push_call(machine: &mut Machine<'_>, procedure: Value, arguments: &[Value]) -> usize {
-    machine.push(procedure);
-    for &argument in arguments {
-        machine.push(argument);
-    }
-    arguments.len()
+    machine.call(procedure, &objects[..count])
 }
 
 /// A call of `procedure` with `arguments` whose value answers as a truth
 /// value.
 fn call_truth(machine: &mut Machine<'_>, procedure: Value, arguments: &[Value]) -> Next {
     machine.push_entry(Pending::Truth);
-    call_value(machine, procedure, arguments)
-}
-
-/// A call of `procedure` with `arguments` whose value, one, lies on top of
-/// the stack when the next entry resumes.
-fn call_value(machine: &mut Machine<'_>, procedure: Value, arguments: &[Value]) -> Next {
-    Next::Call {
-        argc: push_call(machine, procedure, arguments),
-    }
+    machine.call(procedure, arguments)
 }
 
 /// The truth value the one value a comparator's procedure returned, which
@@ -512,7 +499,11 @@ pub(crate) fn hash_of(answer: Answer) -> u32 {
 /// this SRFI are not applicable to circular structure or to NaNs", and
 /// passing one "to any procedure defined here ... is an error", but the eq,
 /// eqv and equal comparators "accept circular structure ... and NaNs".
-fn reject_nan(heap: &Heap, comparator: ComparatorHandle, object: Value) -> Result<(), Error> {
+pub(crate) fn reject_nan(
+    heap: &Heap,
+    comparator: ComparatorHandle,
+    object: Value,
+) -> Result<(), Error> {
     match object {
         Value::Flonum(x)
             if x.is_nan()
@@ -528,7 +519,7 @@ fn reject_nan(heap: &Heap, comparator: ComparatorHandle, object: Value) -> Resul
 }
 
 /// The comparator in slot 0 of an operation that checked it as it started.
-fn held(machine: &Machine<'_>) -> ComparatorHandle {
+pub(crate) fn held(machine: &Machine<'_>) -> ComparatorHandle {
     comparator(machine.slot(0)).expect("the operation checked its comparator")
 }
 
@@ -544,12 +535,10 @@ pub(crate) fn invoke(machine: &mut Machine<'_>, invoker: Invoker) -> Result<Next
     let kind = machine.heap.comparator(comparator).kind;
     let (entry, question) = match (invoker, kind) {
         (Invoker::TestType, ComparatorKind::Made(procedures)) => {
-            let argc = push_call(machine, procedures.type_test, &[object]);
-            return Ok(Next::TailCall { argc });
+            return Ok(machine.tail_call(procedures.type_test, &[object]));
         }
         (Invoker::Hash, ComparatorKind::Made(procedures)) => {
-            let argc = push_call(machine, procedures.hash, &[object]);
-            return Ok(Next::TailCall { argc });
+            return Ok(machine.tail_call(procedures.hash, &[object]));
         }
         (Invoker::CheckType, _) => (Pending::Check, Question::TypeTest(object)),
         (Invoker::TestType, _) => (Pending::Verdict, Question::TypeTest(object)),

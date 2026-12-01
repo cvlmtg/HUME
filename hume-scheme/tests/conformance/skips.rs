@@ -528,4 +528,34 @@ pub const SKIPS: &[Skip] = &[
         failure: Failure::Raises("unbound variable"),
         reason: "`comparator-min-in-list` is not one of SRFI 128's names: the SRFI's text does not define it",
     },
+    Skip {
+        section: "146/test.sld > Mapping and folding > Comparators",
+        form: r#"(define mapping0 (mapping comparator mapping1 "a" mapping2 "b" mapping3 "c" mapping4 "d" mapping5 "e"))"#,
+        failure: Failure::Raises("values have no ordering"),
+        reason: "the default comparator orders no two mappings, and `mapping-comparator` is not registered with it: the SRFI's HTML strikes out that registration",
+    },
+    Skip {
+        section: "146/test.sld > Mapping and folding > Comparators",
+        form: r#"(test "mapping-keyed mapping" (list "a" "a" "c" "d" "e") (list (mapping-ref mapping0 mapping1) (mapping-ref mapping0 mapping2) (mapping-ref mapping0 mapping3) (mapping-ref mapping0 mapping4) (mapping-ref mapping0 mapping5)))"#,
+        failure: Failure::Raises("key not in mapping"),
+        reason: "its definition of `mapping0` raised, so it reads the empty `mapping0` an earlier group left bound",
+    },
+    Skip {
+        section: "146/test.sld > Mapping and folding > Comparators > Ordering comparators",
+        form: r#"(test-assert "<?: case 1" (<? comparator mapping3 mapping4))"#,
+        failure: Failure::Raises("values have no ordering"),
+        reason: "`comparator` is the default comparator, which orders no two mappings",
+    },
+    Skip {
+        section: "146/test.sld > Mapping and folding > Comparators > Ordering comparators",
+        form: r#"(test-assert "<?: case 2" (<? comparator mapping1 mapping4))"#,
+        failure: Failure::Raises("values have no ordering"),
+        reason: "`comparator` is the default comparator, which orders no two mappings",
+    },
+    Skip {
+        section: "146/test.sld > Mapping and folding > Comparators > Ordering comparators",
+        form: r#"(test-assert "<?: case 3" (<? comparator mapping1 mapping5))"#,
+        failure: Failure::Raises("values have no ordering"),
+        reason: "`comparator` is the default comparator, which orders no two mappings",
+    },
 ];

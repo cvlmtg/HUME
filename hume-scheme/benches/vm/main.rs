@@ -317,7 +317,11 @@ fn hume_eval(workload: &Workload, runs: usize) -> Result<Timed, String> {
     interpreter.define_native("noop0", Arity::Exactly(0), |_, _| Ok(Value::Fixnum(1)));
     interpreter.define_native("noop1", Arity::Exactly(1), |_, arguments| Ok(arguments[0]));
     interpreter.define_native("noop3", Arity::Exactly(3), |_, arguments| Ok(arguments[0]));
-    let definitions = format!("{COMMON}\n{}", workload.definitions);
+    let definitions = format!(
+        "{}\n{COMMON}\n{}",
+        import_form(workload),
+        workload.definitions
+    );
     interpreter
         .eval("definitions", &definitions)
         .map_err(|halt| format!("{halt:?}"))?;
@@ -372,13 +376,23 @@ fn defined_names(definitions: &str) -> Vec<&str> {
 /// The standard libraries whose procedures the workloads' definitions call.
 const LIBRARY_IMPORTS: &str = "(scheme base) (scheme char) (scheme read) (scheme write)";
 
+/// The form that imports the provided libraries `workload` needs into the
+/// environment its definitions are evaluated in, if it needs any.
+fn import_form(workload: &Workload) -> String {
+    match workload.imports {
+        "" => String::new(),
+        imports => format!("(import {imports})"),
+    }
+}
+
 /// The workload's definitions as a library a program imports.
 fn hume_program(workload: &Workload, runs: usize) -> Result<Outcome, String> {
     let mut interpreter = hume();
     let definitions = format!("{COMMON}\n{}", workload.definitions);
     let exports = defined_names(&definitions).join(" ");
     let library = format!(
-        "(define-library (bench) (export {exports}) (import {LIBRARY_IMPORTS}) (begin {definitions}))"
+        "(define-library (bench) (export {exports}) (import {LIBRARY_IMPORTS} {}) (begin {definitions}))",
+        workload.imports
     );
     interpreter.set_library_resolver(move |_| Ok(("bench.sld".to_owned(), library.clone())));
     interpreter

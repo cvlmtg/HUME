@@ -28,6 +28,7 @@ mod exit;
 mod extended_formals;
 mod host;
 mod libraries;
+mod maps;
 mod operations;
 mod parameters;
 mod ports;

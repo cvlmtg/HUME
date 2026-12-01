@@ -523,6 +523,12 @@ mod tests {
     }
 
     #[test]
+    fn the_mapping_test_file_runs_to_its_end() {
+        let failures = file_failures("146/test.sld", include_str!("../srfi/146/test.sld"), SKIPS);
+        assert!(failures.is_empty(), "{failures:#?}");
+    }
+
+    #[test]
     fn an_interpreter_that_imports_srfi_128_lacks_the_runners_variables() {
         let mut interpreter = Interpreter::new();
         interpreter
@@ -538,6 +544,28 @@ mod tests {
             };
             assert_eq!(message, "unbound variable", "{name}");
         }
+    }
+
+    #[test]
+    fn test_compares_mappings_by_identity() {
+        let mut interpreter = Interpreter::new();
+        let result = interpreter
+            .eval(
+                "t",
+                "(import (srfi 128) (srfi 146)) \
+                 (let* ((c (make-default-comparator)) (m (mapping c 'a 1))) \
+                   (list m m (mapping c 'a 1)))",
+            )
+            .unwrap_or_else(|halt| panic!("{:?}", halt.get()));
+        let heap = result.heap();
+        let mut items = Vec::new();
+        let mut rest = *result.get();
+        while let Value::Pair(pair) = rest {
+            items.push(heap.car(pair));
+            rest = heap.cdr(pair);
+        }
+        assert!(test_equal(heap, items[0], items[1]));
+        assert!(!test_equal(heap, items[0], items[2]));
     }
 
     #[test]

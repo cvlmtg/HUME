@@ -1,0 +1,192 @@
+use super::super::tests::{importing, raises};
+use crate::testing::{assert_values, eval, eval_error};
+
+#[test]
+fn unfold_builds_the_mapping_of_the_seeds_the_mapper_names() {
+    let mut interpreter = importing();
+    assert_values(
+        &mut interpreter,
+        &[
+            (
+                "(mapping->alist
+                   (mapping-unfold (lambda (s) (> s 3)) (lambda (s) (values s (* s s)))
+                                   (lambda (s) (+ s 1)) 1 c))",
+                "((1 . 1) (2 . 4) (3 . 9))",
+            ),
+            (
+                "(mapping->alist
+                   (mapping-unfold/ordered (lambda (s) (> s 3)) (lambda (s) (values s (* s s)))
+                                           (lambda (s) (+ s 1)) 1 c))",
+                "((1 . 1) (2 . 4) (3 . 9))",
+            ),
+            (
+                "(mapping-size (mapping-unfold (lambda (s) #t) values values 0 c))",
+                "0",
+            ),
+            (
+                "(mapping-size (mapping-unfold/ordered (lambda (s) #t) values values 0 c))",
+                "0",
+            ),
+            (
+                "(eq? (mapping-key-comparator
+                       (mapping-unfold (lambda (s) #t) values values 0 c))
+                     c)",
+                "#t",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn unfold_keeps_the_earlier_of_two_keys_that_come_out_equal() {
+    let mut interpreter = importing();
+    assert_values(
+        &mut interpreter,
+        &[(
+            "(mapping->alist
+               (mapping-unfold (lambda (s) (> s 4)) (lambda (s) (values (quotient s 2) s))
+                               (lambda (s) (+ s 1)) 1 c))",
+            "((0 . 1) (1 . 2) (2 . 4))",
+        )],
+    );
+}
+
+#[test]
+fn unfold_ordered_raises_on_descending_and_on_equal_keys() {
+    let mut interpreter = importing();
+    for source in [
+        "(mapping-unfold/ordered (lambda (s) (> s 3)) (lambda (s) (values (- s) s))
+                                (lambda (s) (+ s 1)) 1 c)",
+        "(mapping-unfold/ordered (lambda (s) (> s 3)) (lambda (s) (values 1 s))
+                                (lambda (s) (+ s 1)) 1 c)",
+    ] {
+        let error = eval_error(&mut interpreter, source);
+        assert_eq!(error.message(), "keys out of order", "{source}");
+    }
+}
+
+#[test]
+fn a_key_is_checked_as_it_arrives_so_an_endless_unfold_of_bad_keys_raises() {
+    let mut interpreter = importing();
+    raises(
+        &mut interpreter,
+        "(mapping-unfold/ordered (lambda (s) #f) (lambda (s) (values (- s) s))
+                                (lambda (s) (+ s 1)) 0 c)",
+        "keys out of order",
+        &["0", "-1"],
+    );
+    raises(
+        &mut interpreter,
+        "(mapping-unfold/ordered (lambda (s) #f) (lambda (s) (values 'x s))
+                                (lambda (s) (+ s 1)) 0 c)",
+        "comparator type check failed",
+        &["x"],
+    );
+    raises(
+        &mut interpreter,
+        "(mapping-unfold (lambda (s) #f) (lambda (s) (values 'x s))
+                        (lambda (s) (+ s 1)) 0 c)",
+        "comparator type check failed",
+        &["x"],
+    );
+}
+
+#[test]
+fn unfold_calls_stop_mapper_and_successor_in_turn() {
+    let mut interpreter = importing();
+    assert_values(
+        &mut interpreter,
+        &[
+            (
+                "(let ((log '()))
+                   (mapping-unfold
+                     (lambda (s) (set! log (cons (list 'stop s) log)) (> s 2))
+                     (lambda (s) (set! log (cons (list 'map s) log)) (values s s))
+                     (lambda (s) (set! log (cons (list 'next s) log)) (+ s 1))
+                     1 c)
+                   (reverse log))",
+                "((stop 1) (map 1) (next 1) (stop 2) (map 2) (next 2) (stop 3))",
+            ),
+            (
+                "(let ((log '()))
+                   (mapping-unfold/ordered
+                     (lambda (s) (set! log (cons (list 'stop s) log)) (> s 2))
+                     (lambda (s) (set! log (cons (list 'map s) log)) (values s s))
+                     (lambda (s) (set! log (cons (list 'next s) log)) (+ s 1))
+                     1 c)
+                   (reverse log))",
+                "((stop 1) (map 1) (next 1) (stop 2) (map 2) (next 2) (stop 3))",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn unfold_checks_its_arguments_before_any_call() {
+    let mut interpreter = importing();
+    eval(
+        &mut interpreter,
+        "(define calls 0)
+         (define (spy . args) (set! calls (+ calls 1)) #t)",
+    );
+    for name in ["mapping-unfold", "mapping-unfold/ordered"] {
+        for call in [
+            format!("({name} 5 spy spy 0 c)"),
+            format!("({name} spy 5 spy 0 c)"),
+            format!("({name} spy spy 5 0 c)"),
+        ] {
+            raises(&mut interpreter, &call, "not a procedure", &["5"]);
+        }
+        raises(
+            &mut interpreter,
+            &format!("({name} spy spy spy 0 5)"),
+            "not a comparator",
+            &["5"],
+        );
+        let error = eval_error(
+            &mut interpreter,
+            &format!("({name} spy spy spy 0 (make-comparator integer? = #f number-hash))"),
+        );
+        assert_eq!(error.message(), "comparator is not ordered");
+        let error = eval_error(&mut interpreter, &format!("({name} spy spy spy 0)"));
+        assert_eq!(error.message(), "wrong number of arguments");
+    }
+    assert_values(&mut interpreter, &[("calls", "0")]);
+}
+
+#[test]
+fn a_mapper_that_returns_one_value_raises() {
+    let mut interpreter = importing();
+    for call in [
+        "(mapping-unfold (lambda (s) #f) (lambda (s) s) values 0 c)",
+        "(mapping-unfold (lambda (s) #f) list values 0 c)",
+        "(mapping-unfold/ordered (lambda (s) #f) (lambda (s) s) values 0 c)",
+        "(mapping-unfold (lambda (s) #f) (lambda (s) (values 1 2 3)) values 0 c)",
+    ] {
+        let error = eval_error(&mut interpreter, call);
+        assert_eq!(error.message(), "wrong number of values", "{call}");
+    }
+}
+
+#[test]
+fn a_larger_unfold_reads_back_in_key_order() {
+    let mut interpreter = importing();
+    assert_values(
+        &mut interpreter,
+        &[
+            (
+                "(let ((m (mapping-unfold (lambda (s) (>= s 2000))
+                                          (lambda (s) (values (modulo (* s 7) 2000) s))
+                                          (lambda (s) (+ s 1)) 0 c)))
+                   (list (mapping-size m) (mapping-min-key m) (mapping-max-key m)))",
+                "(2000 0 1999)",
+            ),
+            (
+                "(mapping-size (mapping-unfold/ordered (lambda (s) (>= s 2000))
+                                                       (lambda (s) (values s s))
+                                                       (lambda (s) (+ s 1)) 0 c))",
+                "2000",
+            ),
+        ],
+    );
+}

@@ -23,6 +23,8 @@
 //! - A quote form prints as the list it is, `(quote x)`, never as `'x`.
 //! - A vector prints as `#(1 2)`, a bytevector as `#u8(0 255)` and a fixnum
 //!   in decimal, with a `-` only when it is negative.
+//! - A mapping prints as `#<mapping (a . 1) (b . 2)>`: each entry as the
+//!   pair of its key and value, in the order of the keys.
 //! - A procedure prints as `#<procedure name>`, with the name a native was
 //!   registered under or the variable a `define` bound a closure to, and
 //!   as `#<procedure>` when it has no name, as an escape procedure or a
@@ -61,7 +63,7 @@ use crate::reader::{Atom, CHARACTER_NAMES, Delimiter, MNEMONIC_ESCAPES, classify
 use crate::symbol::Symbol;
 use crate::value::Value;
 use labels::{Rule, labels};
-use walk::{Container, Leaf, Position, Step, Walk};
+use walk::{Container, Leaf, Left, Position, Step, Walk};
 
 /// How [`print()`] writes a value: one mode per R7RS output procedure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -135,7 +137,9 @@ pub fn print(heap: &Heap, value: Value, mode: PrintMode, out: &mut String) {
     let mut walk = Walk::new(value);
     while let Some(step) = walk.next(heap) {
         match step {
+            Step::Leave(Left::Mapping(_)) => out.push('>'),
             Step::Leave(_) => out.push(')'),
+            Step::Entry => out.push_str(" ("),
             Step::Leaf(Leaf::EmptyList, Position::Tail) => {}
             Step::Leaf(leaf, position) => {
                 separate(position, out);
@@ -201,6 +205,7 @@ impl Numbering {
         out.push_str(match container {
             Container::Pair(_) => "(",
             Container::Vector(_) => "#(",
+            Container::Mapping(_) => "#<mapping",
         });
         true
     }

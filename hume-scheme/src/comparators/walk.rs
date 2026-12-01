@@ -12,13 +12,13 @@
 use super::default;
 use super::hash::{SEED as HASH_SEED, combine, default_hash, identity_hash};
 use super::{
-    ComparatorKind, Equivalence, Question, Sequence, Shape, ask, call_truth, call_value, hash_of,
-    holds,
+    ComparatorKind, Equivalence, Question, Sequence, Shape, ask, call_truth, hash_of, holds,
 };
 use crate::equivalence::equal;
 use crate::error::Error;
 use crate::heap::{ComparatorHandle, Heap};
 use crate::lists;
+use crate::maps;
 use crate::operation::{Answer, Machine, Next, Pending};
 use crate::value::{EqvKey, Value, eqv};
 
@@ -81,6 +81,9 @@ pub(super) fn start(
             answer_equivalence(machine.heap, equivalence, question),
         ))),
         ComparatorKind::Default => default::start(machine, question).map(Started::Answered),
+        ComparatorKind::Mapping { values } => {
+            maps::comparator::start(machine, values, question).map(Started::Answered)
+        }
         ComparatorKind::Pair { car, .. } => start_pair(machine, comparator, car, question),
         ComparatorKind::Sequence(sequence) => {
             start_sequence(machine, comparator, sequence, question).map(Started::Answered)
@@ -472,7 +475,7 @@ fn request_length(
     };
     let object = walk.object(machine, which, 0);
     Ok(wait(machine, walk, Step::Length(which), |machine| {
-        call_value(machine, length, &[object])
+        machine.call(length, &[object])
     }))
 }
 
@@ -492,10 +495,10 @@ fn fetch(
         walk,
         Step::Fetched(which),
         |machine| match sequence.shape {
-            Shape::List { head, .. } => call_value(machine, head, &[object]),
+            Shape::List { head, .. } => machine.call(head, &[object]),
             Shape::Vector { at, .. } => {
                 let index = i64::try_from(index).expect("an index is below a fixnum length");
-                call_value(machine, at, &[object, Value::Fixnum(index)])
+                machine.call(at, &[object, Value::Fixnum(index)])
             }
         },
     ))
@@ -515,7 +518,7 @@ fn step_tail(
     };
     let object = walk.object(machine, which, above);
     Ok(wait(machine, walk, Step::Advanced(which), |machine| {
-        call_value(machine, tail, &[object])
+        machine.call(tail, &[object])
     }))
 }
 

@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use super::*;
-use crate::testing::{SRFI_128_NAMES, library, read_sole, top_level};
+use crate::testing::{SRFI_128_NAMES, SRFI_146_NAMES, library, read_sole, top_level};
 
 /// The exports of `(scheme base)`, as R7RS Appendix A lists them, with the
 /// `_` the text of the report drops.
@@ -751,5 +751,19 @@ fn srfi_128_exports_exactly_the_names_of_the_srfi() {
     let distinct: BTreeSet<&str> = exported.iter().copied().collect();
     assert_eq!(exported.len(), distinct.len(), "a name is listed twice");
     let listed: BTreeSet<&str> = SRFI_128_NAMES.iter().copied().collect();
+    assert_eq!(distinct, listed);
+}
+
+#[test]
+fn srfi_146_exports_exactly_the_names_of_the_srfi() {
+    let library = provided::find(&[
+        LibraryNamePart::Identifier("srfi".into()),
+        LibraryNamePart::Integer(146),
+    ])
+    .expect("(srfi 146) is provided");
+    let exported: Vec<&str> = library.exports().collect();
+    let distinct: BTreeSet<&str> = exported.iter().copied().collect();
+    assert_eq!(exported.len(), distinct.len(), "a name is listed twice");
+    let listed: BTreeSet<&str> = SRFI_146_NAMES.iter().copied().collect();
     assert_eq!(distinct, listed);
 }

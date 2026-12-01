@@ -6,10 +6,11 @@
 use rustc_hash::FxHashSet;
 
 use super::LibraryNamePart;
-use crate::builtin::Builtin;
+use crate::builtin::{Builtin, Variable};
 use crate::comparators;
 use crate::compiler::Environment;
 use crate::heap::{EnvironmentHandle, Heap};
+use crate::maps;
 use crate::symbol::Symbol;
 use crate::value::Value;
 
@@ -29,12 +30,14 @@ impl Member {
     }
 }
 
-/// A provided library: its name, the tables of procedures it exports and
-/// the keywords of the syntax it exports. A procedure two libraries export
-/// is a row of a table both list, so both export one binding.
+/// A provided library: its name, the tables of procedures it exports, the
+/// variables it exports and the keywords of the syntax it exports. A
+/// procedure two libraries export is a row of a table both list, so both
+/// export one binding.
 pub(super) struct ProvidedLibrary {
     name: &'static [Member],
     tables: &'static [&'static [Builtin]],
+    variables: &'static [Variable],
     syntax: &'static [Symbol],
 }
 
@@ -46,21 +49,45 @@ impl ProvidedLibrary {
             .tables
             .iter()
             .flat_map(|table| table.iter().map(Builtin::name));
-        procedures.chain(self.syntax.iter().map(|keyword| keyword.predefined_name()))
+        let variables = self.variables.iter().map(Variable::name);
+        procedures
+            .chain(variables)
+            .chain(self.syntax.iter().map(|keyword| keyword.predefined_name()))
     }
 }
 
 const SRFI: Member = Member::Identifier("srfi");
 
-const LIBRARIES: &[ProvidedLibrary] = &[ProvidedLibrary {
-    name: &[SRFI, Member::Integer(128)],
-    tables: &[
-        comparators::IS_COMPARATOR,
-        comparators::PROCEDURES,
-        comparators::hash::PROCEDURES,
-    ],
-    syntax: &[Symbol::HASH_BOUND, Symbol::HASH_SALT, Symbol::COMPARATOR_IF],
-}];
+const LIBRARIES: &[ProvidedLibrary] = &[
+    ProvidedLibrary {
+        name: &[SRFI, Member::Integer(128)],
+        tables: &[
+            comparators::IS_COMPARATOR,
+            comparators::PROCEDURES,
+            comparators::hash::PROCEDURES,
+        ],
+        variables: &[],
+        syntax: &[Symbol::HASH_BOUND, Symbol::HASH_SALT, Symbol::COMPARATOR_IF],
+    },
+    ProvidedLibrary {
+        name: &[SRFI, Member::Integer(146)],
+        tables: &[
+            comparators::IS_COMPARATOR,
+            maps::PROCEDURES,
+            maps::update::PROCEDURES,
+            maps::update::RANGES,
+            maps::modify::PROCEDURES,
+            maps::catenate::PROCEDURES,
+            maps::iterate::PROCEDURES,
+            maps::unfold::PROCEDURES,
+            maps::search::PROCEDURES,
+            maps::relate::PROCEDURES,
+            maps::comparator::PROCEDURES,
+        ],
+        variables: maps::comparator::VARIABLES,
+        syntax: &[],
+    },
+];
 
 /// The provided library named `name`, if there is one.
 pub(super) fn find(name: &[LibraryNamePart]) -> Option<&'static ProvidedLibrary> {
@@ -74,10 +101,10 @@ pub(super) fn find(name: &[LibraryNamePart]) -> Option<&'static ProvidedLibrary>
     })
 }
 
-/// A new sealed environment that binds every procedure of every provided
-/// library, each in a location of its own, minted after the standard
-/// environment's, so a call through one is an ordinary call, and every
-/// syntax keyword. A name that several libraries list is bound once.
+/// A new sealed environment that binds every procedure and variable of every
+/// provided library, each in a location of its own, minted after the
+/// standard environment's, so a call through one is an ordinary call, and
+/// every syntax keyword. A name that several libraries list is bound once.
 pub(super) fn environment(heap: &mut Heap) -> EnvironmentHandle {
     let mut bound = FxHashSet::default();
     let mut variables = Vec::new();
@@ -91,6 +118,14 @@ pub(super) fn environment(heap: &mut Heap) -> EnvironmentHandle {
         }
         let (name, native) = builtin.alloc(heap);
         let slot = heap.locations_mut().bound(name, Value::Native(native));
+        variables.push((name, slot));
+    }
+    for variable in LIBRARIES.iter().flat_map(|library| library.variables) {
+        if !bound.insert(variable.name()) {
+            continue;
+        }
+        let (name, value) = variable.alloc(heap);
+        let slot = heap.locations_mut().bound(name, value);
         variables.push((name, slot));
     }
     let mut keywords = FxHashSet::default();

@@ -30,6 +30,7 @@ mod interpreter;
 mod keywords;
 mod library;
 mod lists;
+mod maps;
 mod number_text;
 mod numbers;
 mod operation;
@@ -56,8 +57,8 @@ pub use code::Arity;
 pub use error::{Error, ErrorKind, ExitStatus, Halt, Location};
 pub use heap::{
     BytevectorHandle, ClosureHandle, ComparatorHandle, EnvironmentHandle, ErrorObjectHandle, Heap,
-    NativeFn, NativeHandle, PairHandle, PortHandle, PromiseHandle, RecordHandle, RecordTypeHandle,
-    Rooted, StringChars, StringHandle, StringText, VectorHandle, Writable,
+    MappingHandle, NativeFn, NativeHandle, PairHandle, PortHandle, PromiseHandle, RecordHandle,
+    RecordTypeHandle, Rooted, StringChars, StringHandle, StringText, VectorHandle, Writable,
 };
 pub use host::Host;
 pub use interpreter::{Fresh, Interpreter};

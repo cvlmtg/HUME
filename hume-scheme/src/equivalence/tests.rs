@@ -346,3 +346,145 @@ fn equal_keeps_its_table_between_comparisons_until_it_grows_past_its_cap() {
     assert!(equal(&heap, long, long_again));
     assert_eq!(heap.equal_classes_capacity(), 0);
 }
+
+/// An interpreter that has imported `(srfi 128)` and `(srfi 146)`, with `c`
+/// and `d` two comparators of integers.
+fn importing_mappings() -> Interpreter {
+    let mut interpreter = Interpreter::new();
+    eval(
+        &mut interpreter,
+        "(import (srfi 128) (srfi 146))
+         (define c (make-comparator integer? = < number-hash))
+         (define d (make-comparator integer? = < number-hash))",
+    );
+    interpreter
+}
+
+#[test]
+fn equal_compares_two_mappings_by_their_comparator_and_entries() {
+    let mut interpreter = importing_mappings();
+    assert_values(
+        &mut interpreter,
+        &[
+            (
+                "(equal? (mapping/ordered c 1 'a 2 '(b)) (mapping/ordered c 1 'a 2 (list 'b)))",
+                "#t",
+            ),
+            ("(equal? (mapping/ordered c) (mapping/ordered c))", "#t"),
+            ("(let ((m (mapping/ordered c 1 'a))) (equal? m m))", "#t"),
+            (
+                "(equal? (mapping/ordered c 1 'a 2 'b) (mapping/ordered c 1 'a 2 'x))",
+                "#f",
+            ),
+            (
+                "(equal? (mapping/ordered c 1 'a 2 'b) (mapping/ordered c 1 'a 3 'b))",
+                "#f",
+            ),
+            (
+                "(equal? (mapping/ordered c 1 'a 2 'b) (mapping/ordered c 1 'a))",
+                "#f",
+            ),
+            (
+                "(equal? (mapping/ordered c) (mapping/ordered c 1 'a))",
+                "#f",
+            ),
+            (
+                "(equal? (mapping/ordered c 1 'a) (mapping/ordered d 1 'a))",
+                "#f",
+            ),
+            ("(equal? (mapping/ordered c 1 'a) '((1 . a)))", "#f"),
+            ("(equal? (mapping/ordered c) '())", "#f"),
+            (
+                "(length (member (mapping/ordered c 1 'a) (list 1 (mapping/ordered c 1 'a) 2)))",
+                "2",
+            ),
+            (
+                "(member (mapping/ordered c 1 'a) (list (mapping/ordered c 1 'b)))",
+                "#f",
+            ),
+            (
+                "(cdr (assoc (mapping/ordered c 1 'a) (list (cons (mapping/ordered c 1 'a) 'found))))",
+                "found",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn equal_goes_on_with_the_elements_left_after_a_mapping_met_inside_a_container() {
+    let mut interpreter = importing_mappings();
+    assert_values(
+        &mut interpreter,
+        &[
+            (
+                "(equal? (list 1 (mapping/ordered c 1 'a) 2) (list 1 (mapping/ordered c 1 'a) 2))",
+                "#t",
+            ),
+            (
+                "(equal? (list 1 (mapping/ordered c 1 'a) 2) (list 1 (mapping/ordered c 1 'a) 3))",
+                "#f",
+            ),
+            (
+                "(equal? (list 1 (mapping/ordered c 1 'a) 2) (list 0 (mapping/ordered c 1 'a) 2))",
+                "#f",
+            ),
+            (
+                "(equal? (vector 1 (mapping/ordered c 1 'a) 2) (vector 1 (mapping/ordered c 1 'a) 2))",
+                "#t",
+            ),
+            (
+                "(equal? (vector 1 (mapping/ordered c 1 'a) 2) (vector 1 (mapping/ordered c 1 'a) 3))",
+                "#f",
+            ),
+            (
+                "(equal? (vector 1 (mapping/ordered c 1 'a) 2) (vector 0 (mapping/ordered c 1 'a) 2))",
+                "#f",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn equal_returns_on_mappings_whose_values_hold_the_mappings() {
+    let mut interpreter = importing_mappings();
+    eval(
+        &mut interpreter,
+        "(define (self-holding comparator)
+           (let* ((v (vector #f)) (m (mapping/ordered comparator 1 v)))
+             (vector-set! v 0 m)
+             m))",
+    );
+    assert_values(
+        &mut interpreter,
+        &[
+            ("(equal? (self-holding c) (self-holding c))", "#t"),
+            ("(equal? (self-holding c) (self-holding d))", "#f"),
+        ],
+    );
+}
+
+#[test]
+fn equal_steps_on_two_mappings_are_linear_in_their_entries() {
+    let mut interpreter = importing_mappings();
+    eval(
+        &mut interpreter,
+        "(define (alist n)
+           (let loop ((i (- n 1)) (acc '()))
+             (if (< i 0) acc (loop (- i 1) (cons (cons i (* 2 i)) acc)))))",
+    );
+    let mut steps = |entries: usize| {
+        eval(
+            &mut interpreter,
+            &format!(
+                "(define x (alist->mapping/ordered c (alist {entries})))
+                 (define y (alist->mapping/ordered c (alist {entries})))"
+            ),
+        );
+        let before = interpreter.heap().stats.equal_steps.get();
+        assert_values(&mut interpreter, &[("(equal? x y)", "#t")]);
+        interpreter.heap().stats.equal_steps.get() - before
+    };
+    let (n, twice) = (steps(1000), steps(2000));
+    assert!(n >= 2000, "{n}");
+    assert!(twice <= 2 * n + PRECHECK_STEPS, "{twice} > 2 * {n}");
+}

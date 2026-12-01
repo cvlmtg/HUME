@@ -1282,3 +1282,44 @@ fn the_comparators_of_equivalences_survive_a_collection_nothing_else_holds() {
         );
     }
 }
+
+#[test]
+fn default_hash_gives_equal_mappings_one_hash_and_returns_on_a_mapping_holding_itself() {
+    let mut interpreter = importing();
+    eval(
+        &mut interpreter,
+        "(import (srfi 146))
+         (define c (make-comparator integer? = < number-hash))
+         (define (self-holding comparator)
+           (let* ((v (vector #f)) (m (mapping/ordered comparator 1 v)))
+             (vector-set! v 0 m)
+             m))",
+    );
+    assert_values(
+        &mut interpreter,
+        &[
+            (
+                "(= (default-hash (mapping/ordered c 1 'a 2 (list \"x\")))
+                    (default-hash (mapping/ordered c 1 'a 2 (list \"x\"))))",
+                "#t",
+            ),
+            (
+                "(= (default-hash (mapping/ordered c 1 'a)) (default-hash (mapping/ordered c 1 'b)))",
+                "#f",
+            ),
+            (
+                "(= (default-hash (mapping/ordered c 1 'a)) (default-hash (mapping/ordered c 2 'a)))",
+                "#f",
+            ),
+            (
+                "(= (default-hash (mapping/ordered c 1 'a)) (default-hash (mapping/ordered c)))",
+                "#f",
+            ),
+            (
+                "(= (default-hash (self-holding c)) (default-hash (self-holding c)))",
+                "#t",
+            ),
+            ("(< (default-hash (self-holding c)) (hash-bound))", "#t"),
+        ],
+    );
+}

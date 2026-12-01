@@ -1,6 +1,8 @@
 //! The order a print visits the parts of a value in: the value itself; then
 //! for an entered pair its car, then its cdr; for an entered vector its
-//! elements in index order. Both passes of a print follow this one walk.
+//! elements in index order; for an entered mapping its entries in key
+//! order, each as the pair of its key and value would be, so a value that
+//! is a list continues it. Both passes of a print follow this one walk.
 //!
 //! The walk keeps its open containers on a frame stack, so a value nested
 //! to any depth walks in constant Rust stack. It knows nothing about labels
@@ -15,9 +17,10 @@
 use std::iter;
 
 use crate::heap::{
-    BytevectorHandle, ClosureHandle, ErrorObjectHandle, Heap, HeapRef, NativeHandle, PairHandle,
-    RecordHandle, RecordTypeHandle, StringHandle, VectorHandle,
+    BytevectorHandle, ClosureHandle, ErrorObjectHandle, Heap, HeapRef, MappingHandle, NativeHandle,
+    PairHandle, RecordHandle, RecordTypeHandle, StringHandle, VectorHandle,
 };
+use crate::maps::tree;
 use crate::symbol::Symbol;
 use crate::value::Value;
 
@@ -33,6 +36,7 @@ enum Datum {
 pub(super) enum Container {
     Pair(PairHandle),
     Vector(VectorHandle),
+    Mapping(MappingHandle),
 }
 
 /// A value the walk never enters.
@@ -65,6 +69,7 @@ impl Datum {
         match value {
             Value::Pair(pair) => Self::Container(Container::Pair(pair)),
             Value::Vector(vector) => Self::Container(Container::Vector(vector)),
+            Value::Mapping(mapping) => Self::Container(Container::Mapping(mapping)),
             Value::Fixnum(n) => Self::Leaf(Leaf::Fixnum(n)),
             Value::Flonum(x) => Self::Leaf(Leaf::Flonum(x)),
             Value::Char(c) => Self::Leaf(Leaf::Char(c)),
@@ -94,6 +99,7 @@ impl From<Container> for HeapRef {
         match container {
             Container::Pair(pair) => pair.into(),
             Container::Vector(vector) => vector.into(),
+            Container::Mapping(mapping) => mapping.into(),
         }
     }
 }
@@ -118,6 +124,9 @@ pub(super) enum Step<'w> {
     Container(Enter<'w>, Position),
     /// The cdr of the pair a list frame is at, when it is a pair.
     Tail(Tail<'w>),
+    /// A mapping's entry, entered: its key comes next, then its value as
+    /// the cdr of a pair.
+    Entry,
     /// An entered container has no datum left.
     Leave(Left),
 }
@@ -143,6 +152,7 @@ impl Enter<'_> {
                 next: Slot::Car { first: true },
             },
             Container::Vector(vector) => Frame::Vector { vector, next: 0 },
+            Container::Mapping(mapping) => Frame::Mapping { mapping, next: 0 },
         });
     }
 }
@@ -187,6 +197,9 @@ pub(super) enum Left {
     /// A list, with every pair its frame continued to.
     List(Spine),
     Vector(VectorHandle),
+    Mapping(MappingHandle),
+    /// An entry of a mapping.
+    Entry,
 }
 
 /// The pairs whose cars a list frame yielded: the pair it was opened for,
@@ -233,6 +246,18 @@ enum Frame {
         vector: VectorHandle,
         next: usize,
     },
+    Mapping {
+        mapping: MappingHandle,
+        /// The rank of the entry that comes next.
+        next: usize,
+    },
+    /// An entry of a mapping, which no object holds: the pair of its key
+    /// and its value.
+    Entry {
+        key: Value,
+        value: Value,
+        next: Slot,
+    },
 }
 
 pub(super) struct Walk {
@@ -250,8 +275,8 @@ impl Walk {
     }
 
     pub(super) fn next(&mut self, heap: &Heap) -> Option<Step<'_>> {
-        let (datum, position) = if let Some(root) = self.root.take() {
-            (Datum::of(root), Position::First)
+        let (value, position) = if let Some(root) = self.root.take() {
+            (root, Position::First)
         } else {
             match self.frames.last_mut()? {
                 Frame::List { opened, at, next } => match *next {
@@ -262,20 +287,20 @@ impl Walk {
                         } else {
                             Position::Later
                         };
-                        (Datum::of(heap.car(*at)), position)
+                        (heap.car(*at), position)
                     }
                     Slot::Cdr => {
                         *next = Slot::Done;
                         let opened = *opened;
-                        match Datum::of(heap.cdr(*at)) {
-                            Datum::Container(Container::Pair(pair)) => {
+                        match heap.cdr(*at) {
+                            Value::Pair(pair) => {
                                 return Some(Step::Tail(Tail {
                                     frames: &mut self.frames,
                                     opened,
                                     pair,
                                 }));
                             }
-                            datum => (datum, Position::Tail),
+                            value => (value, Position::Tail),
                         }
                     }
                     Slot::Done => {
@@ -287,6 +312,44 @@ impl Walk {
                         return Some(Step::Leave(Left::List(spine)));
                     }
                 },
+                Frame::Mapping { mapping, next } => {
+                    let root = heap.mapping(*mapping).root;
+                    let Some((key, value)) = tree::entry_at(heap, root, *next) else {
+                        let mapping = *mapping;
+                        self.frames.pop();
+                        return Some(Step::Leave(Left::Mapping(mapping)));
+                    };
+                    *next += 1;
+                    self.frames.push(Frame::Entry {
+                        key,
+                        value,
+                        next: Slot::Car { first: true },
+                    });
+                    return Some(Step::Entry);
+                }
+                Frame::Entry { key, value, next } => match *next {
+                    Slot::Car { .. } => {
+                        *next = Slot::Cdr;
+                        (*key, Position::First)
+                    }
+                    Slot::Cdr => {
+                        *next = Slot::Done;
+                        match *value {
+                            Value::Pair(pair) => {
+                                return Some(Step::Tail(Tail {
+                                    frames: &mut self.frames,
+                                    opened: pair,
+                                    pair,
+                                }));
+                            }
+                            value => (value, Position::Tail),
+                        }
+                    }
+                    Slot::Done => {
+                        self.frames.pop();
+                        return Some(Step::Leave(Left::Entry));
+                    }
+                },
                 Frame::Vector { vector, next } => match heap.vector(*vector).get(*next) {
                     Some(&element) => {
                         let position = if *next == 0 {
@@ -295,7 +358,7 @@ impl Walk {
                             Position::Later
                         };
                         *next += 1;
-                        (Datum::of(element), position)
+                        (element, position)
                     }
                     None => {
                         let vector = *vector;
@@ -305,7 +368,7 @@ impl Walk {
                 },
             }
         };
-        Some(match datum {
+        Some(match Datum::of(value) {
             Datum::Container(container) => Step::Container(
                 Enter {
                     frames: &mut self.frames,

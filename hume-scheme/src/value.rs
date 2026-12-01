@@ -1,7 +1,7 @@
 use crate::heap::{
     BytevectorHandle, ClosureHandle, ComparatorHandle, EnvironmentHandle, ErrorObjectHandle,
-    HeapRef, NativeHandle, PairHandle, PortHandle, PromiseHandle, RecordHandle, RecordTypeHandle,
-    StringHandle, VectorHandle,
+    HeapRef, MappingHandle, NativeHandle, PairHandle, PortHandle, PromiseHandle, RecordHandle,
+    RecordTypeHandle, StringHandle, VectorHandle,
 };
 use crate::symbol::Symbol;
 
@@ -52,6 +52,9 @@ pub enum Value {
     Promise(PromiseHandle),
     /// A comparator: a type test, an equality, an ordering and a hash.
     Comparator(ComparatorHandle),
+    /// A mapping: keys in the order their comparator gives, each with a
+    /// value.
+    Mapping(MappingHandle),
     /// An environment: what each top-level name means where code is
     /// compiled in it.
     Environment(EnvironmentHandle),
@@ -145,6 +148,7 @@ impl EqvKey {
             | Value::ErrorObject(_)
             | Value::Promise(_)
             | Value::Comparator(_)
+            | Value::Mapping(_)
             | Value::Environment(_)
             | Value::Port(_) => {
                 Self::Object(HeapRef::of(value).expect("the value names a heap object"))

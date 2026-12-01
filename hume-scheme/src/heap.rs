@@ -79,9 +79,9 @@
 //! Every write to the contents of a pair, vector or string, and a program's
 //! write to a bytevector, takes a [`Writable`] handle. Two places make one:
 //! [`Heap::writable`], once it finds clear the immutable flag
-//! [`Heap::freeze`] sets on a literal constant, and [`Heap::fresh_pair`],
-//! [`Heap::fresh_vector`] and [`Heap::fresh_text`], for the object they
-//! allocate, which is no literal constant.
+//! [`Heap::freeze`] sets on a literal constant or a stored key, and
+//! [`Heap::fresh_pair`], [`Heap::fresh_vector`] and [`Heap::fresh_text`],
+//! for the object they allocate, which is neither.
 //!
 //! A handle's number never leaves this module: public handles compare for
 //! identity and cannot be hashed, ordered or printed. Inside the crate,
@@ -196,6 +196,11 @@ pub struct PromiseHandle(SlotRef);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ComparatorHandle(SlotRef);
 
+/// A mapping `mapping/ordered` or another SRFI 146 constructor made, in a
+/// [`Heap`]. Two handles are equal when they name the same mapping.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MappingHandle(SlotRef);
+
 /// An environment, in a [`Heap`]: what each top-level name means where
 /// code is compiled in it. Two handles are equal when they name the same
 /// environment.
@@ -213,6 +218,11 @@ pub struct PortHandle(SlotRef);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct PromiseStateHandle(SlotRef);
 
+/// A node of the tree a mapping holds, in a [`Heap`]. No value names a
+/// node, so only a mapping or another node reaches one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct TreeNodeHandle(SlotRef);
+
 /// A box in a [`Heap`]: the one location of a variable that a closure
 /// captures and code assigns. No value names a box, so only compiled code
 /// reaches one.
@@ -220,9 +230,9 @@ pub(crate) struct PromiseStateHandle(SlotRef);
 pub(crate) struct BoxHandle(SlotRef);
 
 /// The handle of a pair, vector, string or bytevector: a kind of object
-/// [`Heap::freeze`] can make a literal constant, which [`Heap::writable`]
-/// checks for. The crate does not export it, so no other crate implements
-/// it.
+/// [`Heap::freeze`] can make a literal constant or a stored key, which
+/// [`Heap::writable`] checks for. The crate does not export it, so no other
+/// crate implements it.
 pub trait Freezable: Copy {
     /// The object as a value.
     fn value(self) -> Value;
@@ -252,9 +262,10 @@ impl Freezable for BytevectorHandle {
     }
 }
 
-/// A handle whose object is no literal constant: [`Heap::writable`]
-/// checked it, or a fresh allocation made it. It is the only handle a write
-/// to an object's contents takes, so no such write skips that check.
+/// A handle whose object is no literal constant or stored key:
+/// [`Heap::writable`] checked it, or a fresh allocation made it. It is the
+/// only handle a write to an object's contents takes, so no such write skips
+/// that check.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Writable<H>(H);
 
@@ -566,6 +577,29 @@ pub(crate) struct ComparatorSlot {
     pub(crate) hashable: bool,
 }
 
+/// A mapping: the comparator that orders its keys, the root of the tree
+/// that holds its entries, `None` when it has none, and whether a linear
+/// update has taken it, after which a procedure that narrows its argument
+/// to a mapping raises on it.
+#[derive(Clone, Copy)]
+pub(crate) struct MappingSlot {
+    pub(crate) comparator: ComparatorHandle,
+    pub(crate) root: Option<TreeNodeHandle>,
+    pub(crate) spent: bool,
+}
+
+/// A node of a mapping's tree: one entry, its subtrees, and the count of
+/// entries under it, itself included. A node is never written after it is
+/// allocated.
+#[derive(Clone, Copy)]
+pub(crate) struct TreeNode {
+    pub(crate) key: Value,
+    pub(crate) value: Value,
+    pub(crate) left: Option<TreeNodeHandle>,
+    pub(crate) right: Option<TreeNodeHandle>,
+    pub(crate) size: usize,
+}
+
 /// A promise: the state it names.
 pub(crate) struct PromiseSlot {
     pub(crate) state: PromiseStateHandle,
@@ -638,6 +672,8 @@ pub(crate) enum HeapRef {
     Promise(SlotRef),
     PromiseState(SlotRef),
     Comparator(SlotRef),
+    Mapping(SlotRef),
+    TreeNode(SlotRef),
     Environment(SlotRef),
     Port(SlotRef),
     Box(SlotRef),
@@ -659,6 +695,8 @@ impl HeapRef {
             | Self::Promise(slot)
             | Self::PromiseState(slot)
             | Self::Comparator(slot)
+            | Self::Mapping(slot)
+            | Self::TreeNode(slot)
             | Self::Environment(slot)
             | Self::Port(slot)
             | Self::Box(slot) => slot,
@@ -694,6 +732,7 @@ impl HeapRef {
             Value::ErrorObject(h) => Some(h.into()),
             Value::Promise(h) => Some(h.into()),
             Value::Comparator(h) => Some(h.into()),
+            Value::Mapping(h) => Some(h.into()),
             Value::Environment(h) => Some(h.into()),
             Value::Port(h) => Some(h.into()),
             Value::Fixnum(_)
@@ -787,6 +826,18 @@ impl From<PromiseStateHandle> for HeapRef {
 impl From<ComparatorHandle> for HeapRef {
     fn from(ComparatorHandle(slot): ComparatorHandle) -> Self {
         Self::Comparator(slot)
+    }
+}
+
+impl From<MappingHandle> for HeapRef {
+    fn from(MappingHandle(slot): MappingHandle) -> Self {
+        Self::Mapping(slot)
+    }
+}
+
+impl From<TreeNodeHandle> for HeapRef {
+    fn from(TreeNodeHandle(slot): TreeNodeHandle) -> Self {
+        Self::TreeNode(slot)
     }
 }
 
@@ -887,6 +938,10 @@ impl Object for PromiseState {}
 
 impl Object for ComparatorSlot {}
 
+impl Object for MappingSlot {}
+
+impl Object for TreeNode {}
+
 impl Object for Environment {
     fn payload_bytes(&self) -> usize {
         self.owned_bytes()
@@ -919,8 +974,9 @@ enum Slot<T> {
 /// An occupied slot's object and what the slot keeps beside it.
 struct Live<T> {
     generation: u32,
-    /// Whether the object is a literal constant, which a program must not
-    /// change. Set by [`Heap::freeze`], never cleared.
+    /// Whether the object is a literal constant or a key a collection
+    /// stores, which a program must not change. Set by [`Heap::freeze`],
+    /// never cleared.
     immutable: bool,
     object: T,
 }
@@ -949,7 +1005,7 @@ impl<T> Arena<T> {
 
     /// The live slot `slot` names. Panics if another heap made `slot` or its
     /// object has been swept.
-    #[inline]
+    #[inline(always)]
     fn live(&self, slot: SlotRef) -> &Live<T> {
         at(&self.slots, self.owned_index(slot)).live(slot.generation)
     }
@@ -1344,6 +1400,8 @@ pub struct Heap {
     promises: Arena<PromiseSlot>,
     promise_states: Arena<PromiseState>,
     comparators: Arena<ComparatorSlot>,
+    mappings: Arena<MappingSlot>,
+    tree_nodes: Arena<TreeNode>,
     environments: Arena<Environment>,
     ports: Arena<Port>,
     boxes: Arena<Option<Value>>,
@@ -1426,6 +1484,8 @@ impl Default for Heap {
             promises: Arena::new(owner),
             promise_states: Arena::new(owner),
             comparators: Arena::new(owner),
+            mappings: Arena::new(owner),
+            tree_nodes: Arena::new(owner),
             environments: Arena::new(owner),
             ports: Arena::new(owner),
             boxes: Arena::new(owner),
@@ -1533,10 +1593,12 @@ impl Heap {
         list_of(&mut self.pairs, &mut self.live_bytes, elements)
     }
 
+    #[inline]
     pub fn car(&self, pair: PairHandle) -> Value {
         self.pairs.get(pair.0).car
     }
 
+    #[inline]
     pub fn cdr(&self, pair: PairHandle) -> Value {
         self.pairs.get(pair.0).cdr
     }
@@ -1592,8 +1654,8 @@ impl Heap {
         }
     }
 
-    /// Whether `object` is a literal constant, which [`Heap::freeze`]
-    /// marked.
+    /// Whether `object` is a literal constant or a stored key, which
+    /// [`Heap::freeze`] marked.
     pub(crate) fn is_immutable(&self, object: HeapRef) -> bool {
         match object {
             HeapRef::Pair(slot) => self.pairs.live(slot).immutable,
@@ -1608,6 +1670,8 @@ impl Heap {
             HeapRef::Promise(slot) => self.promises.live(slot).immutable,
             HeapRef::PromiseState(slot) => self.promise_states.live(slot).immutable,
             HeapRef::Comparator(slot) => self.comparators.live(slot).immutable,
+            HeapRef::Mapping(slot) => self.mappings.live(slot).immutable,
+            HeapRef::TreeNode(slot) => self.tree_nodes.live(slot).immutable,
             HeapRef::Environment(slot) => self.environments.live(slot).immutable,
             HeapRef::Port(slot) => self.ports.live(slot).immutable,
             HeapRef::Box(slot) => self.boxes.live(slot).immutable,
@@ -1615,7 +1679,7 @@ impl Heap {
     }
 
     /// `handle`, to write through on behalf of a program, or `immutable
-    /// object` when its object is a literal constant.
+    /// object` when its object is a literal constant or a stored key.
     pub fn writable<H: Freezable>(&self, handle: H) -> Result<Writable<H>, Error> {
         let value = handle.value();
         if HeapRef::of(value).is_some_and(|object| self.is_immutable(object)) {
@@ -1656,6 +1720,8 @@ impl Heap {
                 | HeapRef::Promise(_)
                 | HeapRef::PromiseState(_)
                 | HeapRef::Comparator(_)
+                | HeapRef::Mapping(_)
+                | HeapRef::TreeNode(_)
                 | HeapRef::Environment(_)
                 | HeapRef::Port(_)
                 | HeapRef::Box(_) => false,
@@ -2171,6 +2237,30 @@ impl Heap {
         self.comparators.get(comparator.0)
     }
 
+    /// Allocates a mapping that holds `mapping`.
+    pub(crate) fn alloc_mapping(&mut self, mapping: MappingSlot) -> MappingHandle {
+        MappingHandle(self.mappings.alloc(&mut self.live_bytes, mapping))
+    }
+
+    pub(crate) fn mapping(&self, mapping: MappingHandle) -> &MappingSlot {
+        self.mappings.get(mapping.0)
+    }
+
+    /// Marks `mapping` spent, as a linear update does the mapping it takes.
+    pub(crate) fn spend_mapping(&mut self, mapping: MappingHandle) {
+        self.mappings
+            .change(mapping.0, &mut self.live_bytes, |slot| slot.spent = true);
+    }
+
+    /// Allocates a tree node that holds `node`.
+    pub(crate) fn alloc_tree_node(&mut self, node: TreeNode) -> TreeNodeHandle {
+        TreeNodeHandle(self.tree_nodes.alloc(&mut self.live_bytes, node))
+    }
+
+    pub(crate) fn tree_node(&self, node: TreeNodeHandle) -> &TreeNode {
+        self.tree_nodes.get(node.0)
+    }
+
     pub(crate) fn alloc_environment(&mut self, environment: Environment) -> EnvironmentHandle {
         EnvironmentHandle(self.environments.alloc(&mut self.live_bytes, environment))
     }
@@ -2360,7 +2450,7 @@ impl Heap {
     /// Every arena, for what a collection does alike to each. The pattern
     /// names every field, so a new field does not compile until it is
     /// listed here as an arena or bound to `_`.
-    fn arenas(&mut self) -> [&mut dyn Sweep; 15] {
+    fn arenas(&mut self) -> [&mut dyn Sweep; 17] {
         let Self {
             owner: _,
             symbols: _,
@@ -2376,6 +2466,8 @@ impl Heap {
             promises,
             promise_states,
             comparators,
+            mappings,
+            tree_nodes,
             environments,
             ports,
             boxes,
@@ -2407,6 +2499,8 @@ impl Heap {
             promises,
             promise_states,
             comparators,
+            mappings,
+            tree_nodes,
             environments,
             ports,
             boxes,
@@ -2525,6 +2619,7 @@ impl Heap {
             promise_states,
             environments,
             boxes,
+            mappings,
             ..
         } = self;
         pairs
@@ -2539,6 +2634,7 @@ impl Heap {
             .chain(promise_states.take_written().map(HeapRef::PromiseState))
             .chain(environments.take_written().map(HeapRef::Environment))
             .chain(boxes.take_written().map(HeapRef::Box))
+            .chain(mappings.take_written().map(HeapRef::Mapping))
             .collect()
     }
 
@@ -2671,6 +2767,23 @@ impl Heap {
                     comparator.kind.trace(pending);
                 }
             }
+            HeapRef::Mapping(slot) => {
+                if let Some(mapping) = self.mappings.reach(slot, reach) {
+                    pending.push(mapping.comparator.into());
+                    pending.extend(mapping.root.map(HeapRef::from));
+                }
+            }
+            HeapRef::TreeNode(slot) => {
+                if let Some(node) = self.tree_nodes.reach(slot, reach) {
+                    pending.extend([node.value, node.key].into_iter().filter_map(HeapRef::of));
+                    pending.extend(
+                        [node.right, node.left]
+                            .into_iter()
+                            .flatten()
+                            .map(HeapRef::from),
+                    );
+                }
+            }
             HeapRef::Environment(slot) => {
                 if let Some(environment) = self.environments.reach(slot, reach) {
                     pending.extend(environment.exporters().iter().copied().map(HeapRef::from));
@@ -2737,6 +2850,8 @@ pub(crate) struct Census {
     pub(crate) promises: Count,
     pub(crate) promise_states: Count,
     pub(crate) comparators: Count,
+    pub(crate) mappings: Count,
+    pub(crate) tree_nodes: Count,
     pub(crate) environments: Count,
     pub(crate) ports: Count,
     pub(crate) boxes: Count,
@@ -2759,6 +2874,8 @@ impl Census {
             promises: self.promises.since(&before.promises),
             promise_states: self.promise_states.since(&before.promise_states),
             comparators: self.comparators.since(&before.comparators),
+            mappings: self.mappings.since(&before.mappings),
+            tree_nodes: self.tree_nodes.since(&before.tree_nodes),
             environments: self.environments.since(&before.environments),
             ports: self.ports.since(&before.ports),
             boxes: self.boxes.since(&before.boxes),
@@ -2800,6 +2917,8 @@ impl Heap {
             promises: count(&self.promises),
             promise_states: count(&self.promise_states),
             comparators: count(&self.comparators),
+            mappings: count(&self.mappings),
+            tree_nodes: count(&self.tree_nodes),
             environments: count(&self.environments),
             ports: count(&self.ports),
             boxes: count(&self.boxes),
