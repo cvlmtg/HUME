@@ -20,10 +20,12 @@ use crate::testing::{
 };
 
 mod arities;
+mod compat_matrix;
 mod continuations;
 mod environments;
 mod exceptions;
 mod exit;
+mod extended_formals;
 mod host;
 mod libraries;
 mod parameters;
@@ -305,6 +307,20 @@ fn a_native_that_returns_a_symbol_of_another_interpreter_panics() {
             "{source}"
         );
     }
+}
+
+#[test]
+fn a_native_that_returns_a_keyword_object_of_another_interpreter_panics() {
+    let foreign = eval(&mut Interpreter::new(), "#:s");
+    let mut interpreter = Interpreter::new();
+    interpreter.define_native("value", Arity::Exactly(0), move |_, _| Ok(foreign));
+    let message = panic_message(|| {
+        let _ = interpreter.eval(SOURCE_NAME, "(value)");
+    });
+    assert_eq!(
+        message,
+        "symbol given to a heap whose symbol table did not intern it"
+    );
 }
 
 #[test]
@@ -4260,6 +4276,9 @@ const ALLOCATING_PROGRAMS: &[&str] = &[
        (if (= i 50) (map (lambda (f) (f)) acc) (loop (+ i 1) (cons (lambda () i) acc))))",
     "(let ((n 0)) (do ((i 0 (+ i 1))) ((= i 50) n) (set! n (+ n (vector-ref (vector i) 0)))))",
     "(define (rest . xs) xs) (list (rest) (apply rest 1 2 '(3 4)))",
+    "(define (p a (b (list a)) #:c (c (list b)) . r) (list a b c r)) \
+     (define (k #:d d #:c (c (list d)) a (b (list a)) . r) (list a b c d r)) \
+     (list (p 1) (p 1 (list 2) #:c (list 3) 4 5) (k #:d 2 1) (k #:c 3 #:d (list 4) 1 2 6 7))",
     "(map (lambda (x y) (cons x y)) '(1 2 3) '(4 5 6))",
     "(vector-map (lambda (x) (list x x)) #(1 2 3))",
     "(string-map char-upcase \"abc\")",

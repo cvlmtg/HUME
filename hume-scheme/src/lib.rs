@@ -26,6 +26,7 @@ mod globals;
 mod heap;
 mod host;
 mod interpreter;
+mod keywords;
 mod library;
 mod lists;
 mod number_text;

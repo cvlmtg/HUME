@@ -25,13 +25,17 @@ fn symbols_equal(_: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
     pairwise(arguments, symbol, |s| s, |a, b| a == b)
 }
 
-/// A new immutable string of the symbol's name, without the escapes `write`
-/// adds. The report makes changing it an error (§6.5).
-fn symbol_to_string(heap: &mut Heap, a: Value) -> Result<Value, Error> {
-    let name = heap.symbol_name(symbol(a)?).to_owned();
+/// A new immutable string of `name`, without the escapes `write` adds. The
+/// report makes changing it an error (§6.5).
+pub(crate) fn name_string(heap: &mut Heap, name: Symbol) -> Value {
+    let name = heap.symbol_name(name).to_owned();
     let string = Value::String(heap.alloc_string(name));
     heap.freeze(string);
-    Ok(string)
+    string
+}
+
+fn symbol_to_string(heap: &mut Heap, a: Value) -> Result<Value, Error> {
+    Ok(name_string(heap, symbol(a)?))
 }
 
 /// The interned symbol whose name is the string's text.

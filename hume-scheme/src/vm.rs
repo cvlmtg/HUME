@@ -114,8 +114,9 @@ use std::rc::Rc;
 
 use crate::builtin::call_closed;
 use crate::code::{
-    Arithmetic, CaptureSource, Clause, Clauses, Closed, CodeRef, Direct, FormalsShape, IndexedLoop,
-    Instr, ListLoop, Loop, Protocol, Raise, Reg, Relation, Sequence, Takes,
+    Arithmetic, CaptureSource, Clause, Clauses, Closed, CodeRef, Direct, ExtendedFormals,
+    FormalsShape, IndexedLoop, Instr, ListLoop, Loop, Protocol, Raise, Reg, Relation, Sequence,
+    Takes,
 };
 use crate::error::{Error, Halt, Location};
 use crate::heap::{
@@ -291,6 +292,98 @@ struct ClosureCall {
     clause: Clause,
 }
 
+/// The binding of the arguments of a call of `operator` into the slots of
+/// its extended formals, by SRFI 89's procedure. Each section takes the
+/// arguments from where the one before it stopped.
+struct Binding<'a> {
+    formals: &'a ExtendedFormals,
+    operator: Value,
+    arguments: &'a [Value],
+    /// Every slot but the rest list.
+    slots: &'a mut [Value],
+}
+
+impl Binding<'_> {
+    /// Binds the positional section to the arguments from the index `next`
+    /// on: each required parameter takes one, and each optional one the
+    /// next if there is one. Returns the index of the first it leaves.
+    fn positional(&mut self, mut next: usize) -> Result<usize, Error> {
+        let formals = self.formals;
+        let Some(required) = self.arguments.get(next..next + formals.required) else {
+            return Err(Error::wrong_number_of_arguments(
+                self.operator,
+                self.arguments.len(),
+            ));
+        };
+        for (index, &value) in required.iter().enumerate() {
+            self.slots[formals.required_slot(index)] = value;
+        }
+        next += formals.required;
+        for index in 0..formals.optional {
+            let slots = formals.optional_slots(index);
+            let supplied = self.arguments.get(next).copied();
+            if let Some(value) = supplied {
+                self.slots[slots.value] = value;
+                next += 1;
+            }
+            self.slots[slots.supplied] = Value::Bool(supplied.is_some());
+        }
+        Ok(next)
+    }
+
+    /// Binds the named section to the arguments from the index `next` on:
+    /// while one is a keyword object, it and the argument after it supply
+    /// the named formal of its name. Returns the index of the first
+    /// argument it leaves. Formals without named formals have no named
+    /// section, so it takes no argument and a keyword object stays an
+    /// ordinary one.
+    fn named(&mut self, mut next: usize) -> Result<usize, Error> {
+        let formals = self.formals;
+        if formals.named.is_empty() {
+            return Ok(next);
+        }
+        let mut required_supplied = 0;
+        while let Some(&keyword @ Value::Keyword(name)) = self.arguments.get(next) {
+            let Some(&value) = self.arguments.get(next + 1) else {
+                return Err(Error::keyword_argument_without_value(
+                    self.operator,
+                    keyword,
+                ));
+            };
+            let Some(index) = formals.named.iter().position(|formal| formal.name == name) else {
+                return Err(Error::unknown_keyword_argument(self.operator, keyword));
+            };
+            let slots = formals.named_slots(index);
+            if let Value::Bool(true) = self.slots[slots.supplied] {
+                return Err(Error::keyword_argument_given_twice(self.operator, keyword));
+            }
+            self.slots[slots.value] = value;
+            self.slots[slots.supplied] = Value::Bool(true);
+            required_supplied += usize::from(formals.named[index].required);
+            next += 2;
+        }
+        if required_supplied < formals.required_named() {
+            let (_, formal) = formals
+                .named
+                .iter()
+                .enumerate()
+                .find(|&(index, formal)| {
+                    formal.required
+                        && matches!(
+                            self.slots[formals.named_slots(index).supplied],
+                            Value::Bool(false)
+                        )
+                })
+                .expect("a required named formal was left out");
+            return Err(Error::missing_keyword_argument(
+                self.operator,
+                Value::Keyword(formal.name),
+            ));
+        }
+        Ok(next)
+    }
+}
+
 /// How an instruction or a round stops short.
 enum Stop {
     /// An error, which the VM raises where it occurred.
@@ -341,6 +434,9 @@ pub(crate) struct Vm {
     /// How many continuation frames made an escape procedure, in every
     /// run: the number of the next one.
     continuations: u64,
+    /// The slots, but the rest list, of the call with extended formals
+    /// being made, from its binding until its frame starts.
+    bound: Vec<Value>,
     #[cfg(test)]
     pub(crate) stats: VmStats,
 }
@@ -388,6 +484,7 @@ impl Default for Vm {
             environment: DynamicEnv::default(),
             leaving: None,
             continuations: 0,
+            bound: Vec::new(),
             #[cfg(test)]
             stats: VmStats::default(),
         }
@@ -1171,7 +1268,11 @@ impl Vm {
     }
 
     /// Calls `closure`, the operator below the top `argc` values of the
-    /// stack, as [`Vm::call`] does.
+    /// stack, as [`Vm::call`] does, by the clause that accepts them.
+    /// Raises when none does. §4.2.9: a `case-lambda` runs "the first
+    /// ⟨clause⟩ for which the arguments agree with ⟨formals⟩", and "It is
+    /// an error for the arguments not to agree with the ⟨formals⟩ of any
+    /// ⟨clause⟩."
     #[inline(always)]
     fn call_closure(
         &mut self,
@@ -1180,10 +1281,90 @@ impl Vm {
         argc: usize,
         place: Place,
     ) -> Result<(), Error> {
-        let call = closure_call(heap, closure, argc)?;
+        let operator = Value::Closure(closure);
+        let clause = match &heap.closure(closure).code.compiled().clauses {
+            Clauses::Lambda(clause) if clause.shape.accepts(argc) => *clause,
+            Clauses::Lambda(_) => return Err(Error::wrong_number_of_arguments(operator, argc)),
+            Clauses::CaseLambda(clauses) => clauses
+                .iter()
+                .find(|clause| clause.shape.accepts(argc))
+                .copied()
+                .ok_or_else(|| Error::no_matching_clause(operator, argc))?,
+            Clauses::Extended(_) => return self.call_extended(heap, argc, place),
+        };
         let start = self.admit(place)?;
-        self.callee_frame(heap, call, argc, start);
+        self.callee_frame(heap, ClosureCall { closure, clause }, argc, start);
         Ok(())
+    }
+
+    /// Calls `closure`, whose code has extended formals, as
+    /// [`Vm::call_closure`] does: binds its arguments, then, once the
+    /// ceiling admits its frame, replaces them with the slots they were bound
+    /// into, those of [`Vm::bound`] and then the rest list. Out of the
+    /// dispatch loop's line, so the call of any other closure keeps the
+    /// operator in registers.
+    #[inline(never)]
+    fn call_extended(&mut self, heap: &mut Heap, argc: usize, place: Place) -> Result<(), Error> {
+        let Value::Closure(closure) = self.stacks[self.operator_at(argc)] else {
+            unreachable!("the operator is a closure");
+        };
+        let Clauses::Extended(extended) = &heap.closure(closure).code.compiled().clauses else {
+            unreachable!("the closure's code has extended formals");
+        };
+        let rest = self.bind(&extended.formals, Value::Closure(closure), argc)?;
+        let clause = extended.clause;
+        let start = self.admit(place)?;
+        let base = self.stacks.height() - argc;
+        let rest = rest.map(|first| lists::from_slice(heap, &self.stacks.values()[base + first..]));
+        self.stacks.cut_values(base);
+        self.stacks.extend(self.bound.drain(..));
+        if let Some(rest) = rest {
+            self.stacks.push(rest);
+        }
+        let slots = self.stacks.height() - base;
+        self.callee_frame(heap, ClosureCall { closure, clause }, slots, start);
+        Ok(())
+    }
+
+    /// Binds the top `argc` values of the stack, the arguments of a call of
+    /// `operator`, into the slots of `formals` but the rest list, in
+    /// [`Vm::bound`]. SRFI 89: the sections bind in formals order, then "If
+    /// the formal parameter list contains a rest parameter", it takes what
+    /// is left; otherwise what is left is an error. Returns the index of the
+    /// first argument the rest list takes, `None` without a rest parameter.
+    /// Writes nothing to the stack or the heap, so a call that raises here
+    /// changes nothing.
+    fn bind(
+        &mut self,
+        formals: &ExtendedFormals,
+        operator: Value,
+        argc: usize,
+    ) -> Result<Option<usize>, Error> {
+        self.bound.clear();
+        // A slot no argument fills is a supplied flag, which says false, or
+        // the value of a parameter the call left out, which the body reads
+        // only under its flag.
+        self.bound.resize(formals.bound_slots(), Value::Bool(false));
+        let mut binding = Binding {
+            formals,
+            operator,
+            arguments: &self.stacks.values()[self.stacks.height() - argc..],
+            slots: &mut self.bound,
+        };
+        let taken = if formals.named_first {
+            let next = binding.named(0)?;
+            binding.positional(next)?
+        } else {
+            let next = binding.positional(0)?;
+            binding.named(next)?
+        };
+        if formals.rest {
+            Ok(Some(taken))
+        } else if taken < argc {
+            Err(Error::wrong_number_of_arguments(operator, argc))
+        } else {
+            Ok(None)
+        }
     }
 
     /// Calls the operator below the top `argc` values of the stack as
@@ -1662,27 +1843,6 @@ fn holds(relation: Relation, a: Value, b: Value) -> Result<bool, Error> {
         return Ok(relation.admits(x.cmp(&y)));
     }
     relation.holds(a, b)
-}
-
-/// The call of `closure` with `argc` arguments: the clause that accepts
-/// them. Raises when none does. §4.2.9: a `case-lambda` runs "the first
-/// ⟨clause⟩ for which the arguments agree with ⟨formals⟩", and "It is an
-/// error for the arguments not to agree with the ⟨formals⟩ of any
-/// ⟨clause⟩."
-#[inline(always)]
-fn closure_call(heap: &Heap, closure: ClosureHandle, argc: usize) -> Result<ClosureCall, Error> {
-    let operator = Value::Closure(closure);
-    let slot = heap.closure(closure);
-    let clause = match &slot.code.compiled().clauses {
-        Clauses::Lambda(clause) if clause.shape.accepts(argc) => *clause,
-        Clauses::Lambda(_) => return Err(Error::wrong_number_of_arguments(operator, argc)),
-        Clauses::CaseLambda(clauses) => clauses
-            .iter()
-            .find(|clause| clause.shape.accepts(argc))
-            .copied()
-            .ok_or_else(|| Error::no_matching_clause(operator, argc))?,
-    };
-    Ok(ClosureCall { closure, clause })
 }
 
 /// The location of the instruction before `pc` in `code`.

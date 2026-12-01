@@ -12,6 +12,7 @@ enum Tree {
     String(String),
     Bytevector(Vec<u8>),
     Symbol(String),
+    Keyword(String),
     Nil,
     Pair(Box<Tree>, Box<Tree>),
     Vector(Vec<Tree>),
@@ -48,6 +49,10 @@ fn sym(name: &str) -> Tree {
     Tree::Symbol(name.to_owned())
 }
 
+fn keyword(name: &str) -> Tree {
+    Tree::Keyword(name.to_owned())
+}
+
 fn list<const N: usize>(elements: [Tree; N]) -> Tree {
     dotted(elements, Tree::Nil)
 }
@@ -71,6 +76,7 @@ fn mirror(heap: &Heap, value: Value) -> Tree {
         Value::String(string) => Tree::String(heap.string(string).to_str().into_owned()),
         Value::Bytevector(bytes) => Tree::Bytevector(heap.bytevector(bytes).to_vec()),
         Value::Symbol(symbol) => Tree::Symbol(heap.symbol_name(symbol).to_owned()),
+        Value::Keyword(symbol) => Tree::Keyword(heap.symbol_name(symbol).to_owned()),
         Value::EmptyList => Tree::Nil,
         Value::Pair(pair) => Tree::Pair(
             Box::new(mirror(heap, heap.car(pair))),
@@ -965,6 +971,59 @@ fn label_resolution_writes_once_per_forward_reference() {
     }
     assert_eq!(index, LENGTH);
     assert_eq!(found, references);
+}
+
+#[test]
+fn keyword_objects_are_named_by_an_identifier() {
+    assert_eq!(
+        read_all("#:in-scope #:resolved? #:ok-exit-codes"),
+        [
+            keyword("in-scope"),
+            keyword("resolved?"),
+            keyword("ok-exit-codes")
+        ]
+    );
+    assert_eq!(
+        read_all("#:|a b| #:|ABC| #:|a\\x42;c| #:||"),
+        [keyword("a b"), keyword("ABC"), keyword("aBc"), keyword("")]
+    );
+    assert_eq!(
+        read_all("(#:a #:b)'#:c"),
+        [
+            list([keyword("a"), keyword("b")]),
+            list([sym("quote"), keyword("c")])
+        ]
+    );
+    assert_eq!(
+        read_all("name: #:+ #:..."),
+        [sym("name:"), keyword("+"), keyword("...")]
+    );
+}
+
+#[test]
+fn keyword_objects_fold_case_as_identifiers_do() {
+    assert_eq!(
+        read_all("#!fold-case #:ABC #:|ABC| #!no-fold-case #:ABC"),
+        [keyword("abc"), keyword("ABC"), keyword("ABC")]
+    );
+}
+
+#[test]
+fn a_keyword_mark_without_an_identifier_is_an_error() {
+    assert_errors(&[
+        ("#:", ReadErrorKind::UnknownHashSyntax, 0),
+        ("#:1", ReadErrorKind::UnknownHashSyntax, 0),
+        ("#:(", ReadErrorKind::UnknownHashSyntax, 0),
+        ("#: a", ReadErrorKind::UnknownHashSyntax, 0),
+        ("#:.", ReadErrorKind::UnknownHashSyntax, 0),
+        ("(a #:\"b\")", ReadErrorKind::UnknownHashSyntax, 3),
+        (
+            "#:|a",
+            ReadErrorKind::Unterminated(Construct::Identifier),
+            2,
+        ),
+        ("#u8(#:a)", ReadErrorKind::NotAByte, 4),
+    ]);
 }
 
 #[test]

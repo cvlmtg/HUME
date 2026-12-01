@@ -82,18 +82,14 @@ pub(crate) struct Builtin {
 }
 
 impl Builtin {
-    pub(crate) const fn name(&self) -> &'static str {
-        self.name
-    }
-
-    /// A new native procedure that is this builtin.
-    pub(crate) fn alloc(&self, heap: &mut Heap) -> NativeHandle {
+    /// A new native procedure that is this builtin, with its name.
+    pub(crate) fn alloc(&self, heap: &mut Heap) -> (Symbol, NativeHandle) {
         let name = heap.intern(self.name);
         let code = match self.body {
             Body::Function(function) => NativeCode::Function { name, function },
             Body::Protocol(protocol) => NativeCode::Carried(Carried::Protocol { name, protocol }),
         };
-        heap.alloc_native_slot(code)
+        (name, heap.alloc_native_slot(code))
     }
 
     const fn function(name: &'static str, function: Direct) -> Self {
@@ -506,7 +502,7 @@ const TABLES: &[&[Builtin]] = &[
 /// The report name of every builtin in [`TABLES`].
 #[cfg(test)]
 pub(crate) fn names() -> impl Iterator<Item = &'static str> {
-    TABLES.iter().copied().flatten().map(Builtin::name)
+    TABLES.iter().copied().flatten().map(|builtin| builtin.name)
 }
 
 /// The one version `scheme-report-environment` and `null-environment`
@@ -536,8 +532,7 @@ pub(crate) fn standard_variables(
 ) -> Vec<(Symbol, GlobalSlot)> {
     let mut variables = Vec::new();
     for builtin in TABLES.iter().copied().flatten() {
-        let native = builtin.alloc(heap);
-        let name = heap.intern(builtin.name());
+        let (name, native) = builtin.alloc(heap);
         variables.push(located(heap, name, Value::Native(native)));
     }
     for &(alias, name) in ALIASES {

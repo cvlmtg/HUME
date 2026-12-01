@@ -63,60 +63,61 @@ some of the procedures or syntax it uses, and the program engine has no embedder
 two hume-scheme engines must return the same value, or the bench fails. A Steel value
 that differs is listed under the table.
 
-Apple M4 Pro, macOS, rustc 1.100.0, HUME's ship profile (LTO, one codegen unit);
-`src/` at 7ed3b613e, 2026-11-30, on mains power.
+Apple M4 Pro, macOS, rustc 1.100.1, HUME's ship profile (LTO, one codegen unit);
+`src/` at 1215fc7fe, 2026-12-01, on mains power.
 
 | workload | eval Mi | eval ms | program Mi | program ms | steel Mi | steel ms | steel ÷ program ms |
 |---|--:|--:|--:|--:|--:|--:|--:|
-| startup | 1.0 | 0.06 | 1.0 | 0.07 | 1022.5 | 57.14 | 816.3 |
-| fib 27 | 320.6 | 13.00 | 320.8 | 12.87 | 556.0 | 25.88 | 2.0 |
-| tak 18 12 6 x10 | 309.3 | 11.53 | 309.4 | 11.82 | 651.0 | 31.43 | 2.7 |
-| sum-loop 5M | 910.1 | 54.99 | 910.5 | 54.49 | 6699.9 | 247.53 | 4.5 |
-| queens 8 x5 | 113.9 | 7.54 | 114.0 | 7.65 | 525.8 | 23.83 | 3.1 |
-| list map/reverse 300k | 602.2 | 21.02 | 602.5 | 20.01 | 1655.2 | 73.96 | 3.7 |
-| closures 1M | 1604.1 | 77.90 | 1603.9 | 75.63 | 2510.1 | 110.69 | 1.5 |
-| strings 100k | 140.5 | 4.05 | 140.2 | 4.00 | 283.5 | 11.40 | 2.9 |
-| vectors 100k x20 | 1509.8 | 63.17 | 1509.6 | 63.70 | 7048.7 | 272.29 | 4.3 |
-| quicksort 100k | 1675.3 | 96.50 | 1685.3 | 87.91 | 9374.7 | 430.24 | 4.9 |
-| deep recursion 10k x100 | 550.2 | 22.20 | 550.3 | 22.25 | 972.7 | 35.39 | 1.6 |
-| set! loop 2M | 544.1 | 31.38 | 544.5 | 30.23 | 5040.9 | 188.67 | 6.2 |
-| variadic + 1M | 342.0 | 12.96 | 342.1 | 12.44 | 1501.2 | 57.05 | 4.6 |
-| cadr 1M | 365.0 | 14.34 | 365.4 | 14.57 | 2615.2 | 127.34 | 8.7 |
-| assoc 100 x200k | 2095.8 | 81.99 | 2095.6 | 82.20 | 11009.3 | 526.73 | 6.4 |
-| vector-for-each 100k x20 | 1567.6 | 54.72 | 1568.0 | 56.88 | n/a | n/a | n/a |
-| map two lists 100k x10 | 1344.5 | 57.41 | 1345.7 | 57.53 | 19733.6 | 1033.68 | 18.0 |
-| apply 500k | 597.6 | 22.22 | 597.6 | 22.44 | 1773.7 | 72.65 | 3.2 |
-| dynamic-wind 200k | 681.1 | 27.44 | 680.9 | 26.20 | 2270.7 | 108.41 | 4.1 |
-| parameterize 200k | 514.9 | 18.67 | 514.6 | 20.78 | 4142.7 | 195.98 | 9.4 |
-| guard 200k | 888.1 | 39.17 | 888.2 | 38.27 | n/a | n/a | n/a |
-| native, 0 args 1M | 464.0 | 17.91 | n/a | n/a | 1443.4 | 52.02 | n/a |
-| native, 1 arg 1M | 535.0 | 21.82 | n/a | n/a | 1522.3 | 56.50 | n/a |
-| native, 3 args 1M | 619.4 | 24.05 | n/a | n/a | 1667.6 | 63.34 | n/a |
-| apply append 2000 lists x300 | 259.4 | 12.33 | 259.5 | 12.35 | 66915.4 | 2485.80 | 201.3 |
-| merge sort 20k ordered + reversed | 933.9 | 45.86 | 933.5 | 45.53 | 3679.8 | 171.16 | 3.8 |
-| split lines 5k x5 | 670.9 | 36.74 | 670.9 | 33.41 | 113240.1 | 4627.09 | 138.5 |
-| words 5k lines x2 | 810.4 | 43.88 | 810.3 | 43.45 | n/a | n/a | n/a |
-| string->list round trip 5k lines x4 | 600.5 | 25.33 | 601.1 | 25.18 | 412.1 | 17.54 | 0.7 |
-| string port table 3000 rows x10 | 363.1 | 14.44 | 363.2 | 14.64 | 1533.5 | 72.59 | 5.0 |
-| records 500k | 1182.2 | 41.24 | 1182.4 | 40.89 | n/a | n/a | n/a |
-| assoc string keys 148 x50k | 1141.9 | 37.39 | 1141.6 | 37.80 | 4106.1 | 204.59 | 5.4 |
-| hex numbers 200k | 909.2 | 34.50 | 909.4 | 34.58 | 1672.3 | 66.29 | 1.9 |
-| hook fan-out 5 x100k | 726.2 | 33.87 | 726.3 | 33.91 | 2903.6 | 141.75 | 4.2 |
-| error objects 200k | 994.3 | 42.95 | 994.8 | 43.08 | n/a | n/a | n/a |
-| equal? 500 hunks x250 | 506.1 | 27.55 | 505.8 | 27.57 | 212.1 | 10.15 | 0.4 |
-| read 2000 data rows x10 | 284.1 | 12.12 | 284.2 | 12.33 | 1376.6 | 72.29 | 5.9 |
-| write 2000 data rows x10 | 290.8 | 15.57 | 290.8 | 15.33 | 513.7 | 23.08 | 1.5 |
-| call from Rust 100k | 42.0 | 1.52 | 42.0 | 1.50 | 145.3 | 5.77 | 3.8 |
-| compile 2000 definitions | 469.8 | 24.90 | 470.7 | 24.97 | 8955.9 | 509.80 | 20.4 |
-| compile 1000 macro uses | 204.1 | 10.61 | 204.3 | 10.92 | 1366.4 | 64.66 | 5.9 |
-| 1M live pairs, 3M churned | 1408.2 | 75.84 | 1398.1 | 76.70 | 6523.9 | 247.69 | 3.2 |
+| startup | 0.5 | 0.02 | 0.7 | 0.03 | 959.1 | 52.32 | 1699.2 |
+| fib 27 | 311.5 | 12.26 | 311.5 | 11.92 | 555.9 | 23.31 | 2.0 |
+| tak 18 12 6 x10 | 301.6 | 10.62 | 301.9 | 10.69 | 652.8 | 29.26 | 2.7 |
+| sum-loop 5M | 930.3 | 51.48 | 930.7 | 52.03 | 6702.4 | 235.78 | 4.5 |
+| queens 8 x5 | 110.6 | 6.92 | 111.0 | 7.01 | 527.0 | 22.38 | 3.2 |
+| list map/reverse 300k | 484.8 | 16.82 | 485.0 | 17.12 | 1653.8 | 68.81 | 4.0 |
+| closures 1M | 1521.0 | 60.99 | 1521.1 | 59.45 | 2508.5 | 102.51 | 1.7 |
+| strings 100k | 135.1 | 4.10 | 134.8 | 3.90 | 285.4 | 10.69 | 2.7 |
+| vectors 100k x20 | 1259.9 | 47.57 | 1260.0 | 47.91 | 7048.3 | 257.33 | 5.4 |
+| quicksort 100k | 1455.7 | 69.26 | 1447.2 | 70.16 | 9372.7 | 403.25 | 5.7 |
+| deep recursion 10k x100 | 537.1 | 21.11 | 537.2 | 19.71 | 973.7 | 33.09 | 1.7 |
+| set! loop 2M | 552.0 | 27.43 | 552.2 | 28.05 | 5040.4 | 179.10 | 6.4 |
+| variadic + 1M | 378.0 | 12.36 | 378.1 | 12.31 | 1501.6 | 53.70 | 4.4 |
+| keyword calls 100k x3 | 827.5 | 34.37 | 827.6 | 34.07 | 3615.9 | 150.08 | 4.4 |
+| cadr 1M | 373.0 | 14.29 | 373.2 | 14.00 | 2617.0 | 118.49 | 8.5 |
+| assoc 100 x200k | 837.0 | 29.10 | 837.2 | 32.50 | 11009.1 | 496.36 | 15.3 |
+| vector-for-each 100k x20 | 1510.2 | 52.01 | 1510.3 | 51.34 | n/a | n/a | n/a |
+| map two lists 100k x10 | 1049.1 | 41.69 | 1053.8 | 39.23 | 19731.6 | 969.86 | 24.7 |
+| apply 500k | 521.5 | 17.19 | 521.6 | 16.91 | 1771.8 | 68.69 | 4.1 |
+| dynamic-wind 200k | 611.6 | 24.24 | 611.6 | 23.85 | 2186.4 | 97.27 | 4.1 |
+| parameterize 200k | 493.0 | 18.45 | 493.0 | 18.59 | 4141.2 | 186.28 | 10.0 |
+| guard 200k | 828.3 | 33.98 | 828.5 | 34.14 | n/a | n/a | n/a |
+| native, 0 args 1M | 367.0 | 12.24 | n/a | n/a | 1442.5 | 50.78 | n/a |
+| native, 1 arg 1M | 427.1 | 14.93 | n/a | n/a | 1522.1 | 54.61 | n/a |
+| native, 3 args 1M | 489.1 | 17.15 | n/a | n/a | 1668.8 | 60.89 | n/a |
+| apply append 2000 lists x300 | 154.0 | 9.21 | 154.1 | 9.18 | 67213.7 | 2423.09 | 264.0 |
+| merge sort 20k ordered + reversed | 806.3 | 38.20 | 801.5 | 37.95 | 3679.5 | 163.76 | 4.3 |
+| split lines 5k x5 | 360.2 | 28.56 | 360.7 | 28.38 | 113261.3 | 4441.59 | 156.5 |
+| words 5k lines x2 | 694.0 | 35.97 | 692.3 | 36.45 | n/a | n/a | n/a |
+| string->list round trip 5k lines x4 | 386.0 | 17.61 | 386.1 | 18.02 | 408.4 | 16.82 | 0.9 |
+| string port table 3000 rows x10 | 351.4 | 13.60 | 351.6 | 13.24 | 1532.9 | 68.94 | 5.2 |
+| records 500k | 933.1 | 31.57 | 932.8 | 32.08 | n/a | n/a | n/a |
+| assoc string keys 148 x50k | 565.0 | 20.56 | 565.1 | 20.36 | 4106.5 | 200.72 | 9.9 |
+| hex numbers 200k | 890.3 | 32.43 | 890.8 | 32.97 | 1674.0 | 65.91 | 2.0 |
+| hook fan-out 5 x100k | 644.6 | 28.35 | 644.7 | 28.84 | 2901.4 | 138.76 | 4.8 |
+| error objects 200k | 911.6 | 41.40 | 912.1 | 39.26 | n/a | n/a | n/a |
+| equal? 500 hunks x250 | 253.7 | 13.45 | 253.8 | 13.55 | 213.0 | 10.12 | 0.7 |
+| read 2000 data rows x10 | 277.7 | 11.84 | 277.9 | 11.65 | 1349.0 | 69.11 | 5.9 |
+| write 2000 data rows x10 | 186.7 | 8.29 | 186.5 | 8.12 | 516.1 | 22.73 | 2.8 |
+| call from Rust 100k | 38.8 | 1.26 | 38.8 | 1.41 | 146.3 | 5.65 | 4.0 |
+| compile 2000 definitions | 457.9 | 24.35 | 460.5 | 24.17 | 8934.5 | 514.70 | 21.3 |
+| compile 1000 macro uses | 199.9 | 10.57 | 200.5 | 10.69 | 1365.7 | 59.76 | 5.6 |
+| 1M live pairs, 3M churned | 1161.5 | 63.86 | 1161.8 | 63.82 | 6522.9 | 245.55 | 3.8 |
 
 - write 2000 data rows x10: hume-scheme returns `1670480`, Steel `1743820`.
 
 hume-scheme starts in well under a millisecond, where a Steel engine takes about 55
-ms. On every workload both engines run, hume-scheme retires fewer instructions, with
-two exceptions: the `string->list` round trip and `equal?` on nested data, where Steel
-retires about 0.7 and 0.4 times as many. The workloads Steel cannot run call
+ms on mains power and 90 ms on battery. On every workload both engines run,
+hume-scheme retires fewer instructions, with one exception: `equal?` on nested data,
+where Steel retires about 0.8 times as many. The workloads Steel cannot run call
 `vector-for-each`, `char-alphabetic?`, `guard` or `define-record-type`, which stock
 Steel does not define. The two `write`s print the same rows as texts of different
 lengths.

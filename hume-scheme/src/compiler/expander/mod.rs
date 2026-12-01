@@ -126,7 +126,7 @@ use self::core::{AUXILIARY, Core};
 use self::derived::{Expansion, Rewrite};
 use self::environment::{Bound, Effects, Meaning, Refusal};
 use self::include::SourceRead;
-use crate::code::FormalsShape;
+use crate::code::{ExtendedFormals, FormalsShape};
 use crate::error::{Error, Location, Span};
 use crate::globals::GlobalSlot;
 use crate::heap::{EnvironmentHandle, Heap, HeapRef, PairHandle, StringHandle};
@@ -436,7 +436,7 @@ impl Lambda {
     /// `case-lambda` added.
     fn clause(&mut self) -> &mut ClauseAst {
         match &mut self.clauses {
-            LambdaClauses::One(clause) => clause,
+            LambdaClauses::One(clause) | LambdaClauses::Extended { clause, .. } => clause,
             LambdaClauses::Case(clauses) => clauses
                 .last_mut()
                 .expect("a case-lambda being expanded has a clause"),
@@ -450,19 +450,25 @@ pub(crate) enum LambdaClauses {
     One(ClauseAst),
     /// A `case-lambda`'s clauses, in order.
     Case(Vec<ClauseAst>),
+    /// The clause of a `lambda` with extended formals, whose parameters are
+    /// the formals' slots.
+    Extended {
+        clause: ClauseAst,
+        formals: ExtendedFormals,
+    },
 }
 
 impl LambdaClauses {
     pub(crate) fn as_slice(&self) -> &[ClauseAst] {
         match self {
-            Self::One(clause) => slice::from_ref(clause),
+            Self::One(clause) | Self::Extended { clause, .. } => slice::from_ref(clause),
             Self::Case(clauses) => clauses,
         }
     }
 
     pub(crate) fn as_mut_slice(&mut self) -> &mut [ClauseAst] {
         match self {
-            Self::One(clause) => slice::from_mut(clause),
+            Self::One(clause) | Self::Extended { clause, .. } => slice::from_mut(clause),
             Self::Case(clauses) => clauses,
         }
     }
@@ -470,7 +476,7 @@ impl LambdaClauses {
     /// Adds `clause`: a `lambda`'s one, or a `case-lambda`'s next.
     fn add(&mut self, clause: ClauseAst) {
         match self {
-            Self::One(one) => *one = clause,
+            Self::One(one) | Self::Extended { clause: one, .. } => *one = clause,
             Self::Case(clauses) => clauses.push(clause),
         }
     }
@@ -479,12 +485,7 @@ impl LambdaClauses {
 /// A clause that takes no arguments and has no body yet.
 impl Default for LambdaClauses {
     fn default() -> Self {
-        Self::One(ClauseAst {
-            shape: FormalsShape::NONE,
-            parameters: Vec::new(),
-            defined: Vec::new(),
-            body: Vec::new(),
-        })
+        Self::One(ClauseAst::default())
     }
 }
 
@@ -495,6 +496,18 @@ pub(crate) struct ClauseAst {
     /// The variables the body defines.
     pub(crate) defined: Vec<BindingId>,
     pub(crate) body: Vec<NodeId>,
+}
+
+/// A clause that takes no arguments and has no body yet.
+impl Default for ClauseAst {
+    fn default() -> Self {
+        Self {
+            shape: FormalsShape::NONE,
+            parameters: Vec::new(),
+            defined: Vec::new(),
+            body: Vec::new(),
+        }
+    }
 }
 
 /// A binding of an outer lambda that a lambda's closure holds.
@@ -902,6 +915,28 @@ fn body_role(head: &Head) -> Option<BodyRole<Expanding>> {
     Some(BodyRole::Definition(definition))
 }
 
+/// The shape and the variables, in order, of `formals`, `None` unless they
+/// are made of identifiers alone. §4.1.4: "(⟨variable1⟩ ...)", "⟨variable⟩"
+/// or "(⟨variable1⟩ ... ⟨variablen⟩ . ⟨variablen+1⟩)", where the last
+/// variable "is bound to a newly allocated list of the remaining
+/// arguments".
+fn identifier_formals(heap: &Heap, formals: &Stx) -> Option<(FormalsShape, Vec<Identifier>)> {
+    let mut spine = formals.spine(heap);
+    let mut names: Vec<Identifier> = spine
+        .by_ref()
+        .map(|element| element.stx.identifier().cloned())
+        .collect::<Option<_>>()?;
+    let rest = spine.acyclic_rest()?;
+    let required = names.len();
+    let rest = if rest.is_empty_list() {
+        false
+    } else {
+        names.push(rest.identifier()?.clone());
+        true
+    };
+    Some((FormalsShape { required, rest }, names))
+}
+
 /// A list form under expansion.
 #[derive(Clone)]
 struct Site {
@@ -1230,15 +1265,17 @@ impl Expander<'_> {
             }
             // §4.1.2: "Numerical constants, string constants, character
             // constants, vector constants, bytevector constants, and boolean
-            // constants evaluate to themselves". The reader reads no
-            // unspecified, end-of-file, procedure, record, record-type,
-            // error-object, promise, environment or port datum, and each of
-            // them evaluates to itself too.
+            // constants evaluate to themselves". A keyword object does
+            // too. The reader reads no unspecified, end-of-file,
+            // procedure, record, record-type, error-object, promise,
+            // environment or port datum, and each of them evaluates to
+            // itself too.
             Stx::Datum(
                 datum @ (Value::Fixnum(_)
                 | Value::Flonum(_)
                 | Value::Char(_)
                 | Value::Bool(_)
+                | Value::Keyword(_)
                 | Value::String(_)
                 | Value::Bytevector(_)
                 | Value::Vector(_)
@@ -1355,11 +1392,18 @@ impl Expander<'_> {
                 };
                 self.schedule_define(&site, shape, parts.init);
             }
-            // §4.1.4: "(lambda ⟨formals⟩ ⟨body⟩)".
+            // §4.1.4: "(lambda ⟨formals⟩ ⟨body⟩)", whose ⟨formals⟩ may
+            // also be SRFI 89's extended formals.
             (Some(Core::Lambda), 2.., _) => {
-                let lambda = self.lambda(&site, LambdaClauses::default());
                 let clause = site.form.cdr(self.heap).expect("a lambda has formals");
-                self.clause(&site, lambda, &clause)?;
+                let formals = clause.car(self.heap).expect("a lambda has formals");
+                let body = clause.cdr(self.heap).expect("a lambda has a body");
+                if let Some((shape, names)) = identifier_formals(self.heap, &formals) {
+                    let lambda = self.lambda(&site, LambdaClauses::default());
+                    self.parsed_clause(&site, lambda, shape, names, &body)?;
+                } else {
+                    self.extended_lambda(&site, &formals, body)?;
+                }
             }
             // §4.2.9: "(case-lambda ⟨clause⟩ ...)", where "Each ⟨clause⟩
             // is of the form (⟨formals⟩ ⟨body⟩)".
@@ -1678,15 +1722,54 @@ impl Expander<'_> {
         self.clause(&site, lambda, &clause.stx)
     }
 
+    /// Adds the lambda at `site`, whose formals `formals` are extended and
+    /// whose body is `body`, and scans its body in a scope that binds the
+    /// slots of its formals.
+    fn extended_lambda(&mut self, site: &Site, formals: &Stx, body: Stx) -> Result<(), Error> {
+        let extended = derived::extended_lambda(self, site, formals, &body)?;
+        let shape = extended.formals.shape();
+        let clauses = LambdaClauses::Extended {
+            clause: ClauseAst::default(),
+            formals: extended.formals,
+        };
+        let lambda = self.lambda(site, clauses);
+        self.open_clause(site, lambda, shape, extended.parameters)?;
+        match extended.scope {
+            // The `let*` stands for the form the user wrote.
+            Some(scope) => {
+                let site = Site {
+                    origin: Some(site.written()),
+                    ..site.clone()
+                };
+                self.body(&site, &Stx::proper(vec![scope]))
+            }
+            None => self.body(site, &body),
+        }
+    }
+
     /// Adds a clause to `lambda`, the form at `site`, from `clause`, a list
     /// of formals and then a body, and scans the body in a scope that binds
     /// its parameters.
     fn clause(&mut self, site: &Site, lambda: LambdaId, clause: &Stx) -> Result<(), Error> {
         let formals = clause.car(self.heap).expect("a clause has formals");
         let (shape, names) = self.formals(site, &formals)?;
-        self.open_clause(site, lambda, shape, names)?;
         let body = clause.cdr(self.heap).expect("a clause has a body");
-        self.body(site, &body)
+        self.parsed_clause(site, lambda, shape, names, &body)
+    }
+
+    /// Adds a clause to `lambda`, the form at `site`, whose formals have
+    /// the shape `shape` and the variables `names` and whose body is
+    /// `body`, and scans the body in a scope that binds its parameters.
+    fn parsed_clause(
+        &mut self,
+        site: &Site,
+        lambda: LambdaId,
+        shape: FormalsShape,
+        names: Vec<Identifier>,
+        body: &Stx,
+    ) -> Result<(), Error> {
+        self.open_clause(site, lambda, shape, names)?;
+        self.body(site, body)
     }
 
     /// Adds a clause to `lambda`, the form at `site`, that takes `arity`
@@ -1701,9 +1784,7 @@ impl Expander<'_> {
     ) -> Result<(), Error> {
         self.lambdas[lambda.0 as usize].clauses.add(ClauseAst {
             shape,
-            parameters: Vec::new(),
-            defined: Vec::new(),
-            body: Vec::new(),
+            ..ClauseAst::default()
         });
         self.scopes.push(Scope {
             lambda,
@@ -1779,10 +1860,12 @@ impl Expander<'_> {
         let clause = operator.stx.cdr(heap)?;
         let body = clause.cdr(heap)?;
         body.car(heap)?;
-        let formals = clause
-            .car(heap)?
-            .proper_list_of(heap, |formal| formal.identifier().cloned())?;
-        (formals.len() == operands).then_some(DirectLambda {
+        let (shape, formals) = identifier_formals(heap, &clause.car(heap)?)?;
+        let takes_operands = FormalsShape {
+            required: operands,
+            rest: false,
+        };
+        (shape == takes_operands).then_some(DirectLambda {
             operator,
             formals,
             body,
@@ -2093,33 +2176,15 @@ impl Expander<'_> {
         binding
     }
 
-    /// The shape and the variables, in order, of `formals`, the
-    /// formals of the form at `site`. §4.1.4: "(⟨variable1⟩ ...)",
-    /// "⟨variable⟩" or "(⟨variable1⟩ ... ⟨variablen⟩ . ⟨variablen+1⟩)",
-    /// where the last variable "is bound to a newly allocated list of the
-    /// remaining arguments".
+    /// The shape and the variables, in order, of `formals`, the formals of
+    /// the form at `site`, as [`identifier_formals`] reads them. Raises
+    /// `malformed` when they are not.
     fn formals(
         &mut self,
         site: &Site,
         formals: &Stx,
     ) -> Result<(FormalsShape, Vec<Identifier>), Error> {
-        let mut spine = formals.spine(self.heap);
-        let names: Option<Vec<Identifier>> = spine
-            .by_ref()
-            .map(|element| element.stx.identifier().cloned())
-            .collect();
-        let parsed = names.and_then(|mut names| {
-            let rest = spine.acyclic_rest()?;
-            let required = names.len();
-            let rest = if rest.is_empty_list() {
-                false
-            } else {
-                names.push(rest.identifier()?.clone());
-                true
-            };
-            Some((FormalsShape { required, rest }, names))
-        });
-        parsed.ok_or_else(|| self.malformed(site))
+        identifier_formals(self.heap, formals).ok_or_else(|| self.malformed(site))
     }
 
     /// Closes the innermost scope, whose body is the nodes above the first

@@ -27,6 +27,9 @@ pub enum Value {
     /// The end-of-file object.
     Eof,
     Symbol(Symbol),
+    /// A keyword object, whose name is the symbol's name. It is not a
+    /// symbol, and two are `eqv?` when their names are equal.
+    Keyword(Symbol),
     Pair(PairHandle),
     Vector(VectorHandle),
     /// A sequence of characters, which the heap stores one unit each.
@@ -112,6 +115,7 @@ pub(crate) enum EqvKey {
     Unspecified,
     Eof,
     Symbol(Symbol),
+    Keyword(Symbol),
     Object(HeapRef),
 }
 
@@ -127,18 +131,21 @@ impl EqvKey {
             Value::Unspecified => Self::Unspecified,
             Value::Eof => Self::Eof,
             Value::Symbol(symbol) => Self::Symbol(symbol),
-            Value::Pair(pair) => Self::Object(pair.into()),
-            Value::Vector(vector) => Self::Object(vector.into()),
-            Value::String(string) => Self::Object(string.into()),
-            Value::Bytevector(bytevector) => Self::Object(bytevector.into()),
-            Value::Native(native) => Self::Object(native.into()),
-            Value::Closure(closure) => Self::Object(closure.into()),
-            Value::Record(record) => Self::Object(record.into()),
-            Value::RecordType(record_type) => Self::Object(record_type.into()),
-            Value::ErrorObject(error_object) => Self::Object(error_object.into()),
-            Value::Promise(promise) => Self::Object(promise.into()),
-            Value::Environment(environment) => Self::Object(environment.into()),
-            Value::Port(port) => Self::Object(port.into()),
+            Value::Keyword(symbol) => Self::Keyword(symbol),
+            Value::Pair(_)
+            | Value::Vector(_)
+            | Value::String(_)
+            | Value::Bytevector(_)
+            | Value::Native(_)
+            | Value::Closure(_)
+            | Value::Record(_)
+            | Value::RecordType(_)
+            | Value::ErrorObject(_)
+            | Value::Promise(_)
+            | Value::Environment(_)
+            | Value::Port(_) => {
+                Self::Object(HeapRef::of(value).expect("the value names a heap object"))
+            }
         }
     }
 }

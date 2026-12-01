@@ -608,8 +608,8 @@ fn queue_elements<'p>(
     Some(())
 }
 
-/// Whether `input` is `constant`, a pattern's string, character, boolean,
-/// number or `()`, in the sense of `equal?`.
+/// Whether `input` is `constant`, a pattern's string, keyword object,
+/// character, boolean, number or `()`, in the sense of `equal?`.
 fn equal(heap: &Heap, constant: Value, input: &Stx) -> bool {
     let &Stx::Datum(input) = input else {
         return false;
@@ -833,6 +833,7 @@ impl<'e, 'a> Spec<'e, 'a> {
                         }
                         &Stx::Datum(
                             constant @ (Value::String(_)
+                            | Value::Keyword(_)
                             | Value::Char(_)
                             | Value::Bool(_)
                             | Value::Fixnum(_)

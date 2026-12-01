@@ -228,6 +228,30 @@ pub const WORKLOADS: &[Workload] = &[
         run: Run::Expression("(variadic 1000000)"),
     },
     Workload {
+        name: "keyword calls 100k x3",
+        definitions: "
+(define (request pane method params callback #:feature (feature 0)
+                                             #:to (to 0)
+                                             #:unavailable (unavailable 0)
+                                             #:allow-stale (allow-stale 0)
+                                             #:supersede (supersede 0)
+                                             #:require-focus (require-focus 0)
+                                             #:tracked (tracked 0))
+  (+ pane method params callback feature to unavailable allow-stale supersede require-focus
+     tracked))
+(define (requests n)
+  (let loop ((i 0) (sum 0))
+    (if (= i n)
+        sum
+        (loop (+ i 1)
+              (+ sum
+                 (request i 1 2 3)
+                 (request i 1 2 3 #:to 4 #:supersede 5)
+                 (request i 1 2 3 #:tracked 7 #:require-focus 6 #:supersede 5 #:allow-stale 4
+                          #:unavailable 3 #:to 2 #:feature 1))))))",
+        run: Run::Expression("(requests 100000)"),
+    },
+    Workload {
         name: "cadr 1M",
         definitions: "
 (define (cadrs n)

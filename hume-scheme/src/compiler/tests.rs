@@ -50,10 +50,11 @@ fn deep_application() -> String {
 
 #[test]
 fn global_references_resolve_once_at_compile_time() {
+    let at_construction = top_level().1.stats.resolutions;
     // a b a c a f a b d
     let compiled = compile_sole("(begin (define a b) (set! a c) (if a (f a b) d))");
     assert!(compiled.result.is_ok());
-    assert_eq!(compiled.top.stats.resolutions, 9);
+    assert_eq!(compiled.top.stats.resolutions - at_construction, 9);
 }
 
 #[test]

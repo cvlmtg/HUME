@@ -212,6 +212,21 @@ fn append(out: &mut String, args: fmt::Arguments<'_>) {
         .expect("writing to a String cannot fail");
 }
 
+/// Appends the name of a symbol or a keyword object: as written, bare when
+/// it is an ASCII identifier and in bars otherwise.
+fn name_text(name: &str, style: Style, out: &mut String) {
+    match style {
+        Style::Raw => out.push_str(name),
+        Style::Written => {
+            if name.is_ascii() && matches!(classify_atom(name), Atom::Identifier) {
+                out.push_str(name);
+            } else {
+                delimited(name.chars(), Delimiter::Bar, out);
+            }
+        }
+    }
+}
+
 fn leaf_text(heap: &Heap, leaf: Leaf, style: Style, out: &mut String) {
     match leaf {
         Leaf::Fixnum(n) => out.push_str(Digits::of(n, Radix::Decimal).as_str()),
@@ -224,18 +239,10 @@ fn leaf_text(heap: &Heap, leaf: Leaf, style: Style, out: &mut String) {
         Leaf::EmptyList => out.push_str("()"),
         Leaf::Unspecified => out.push_str("#<unspecified>"),
         Leaf::Eof => out.push_str("#<eof>"),
-        Leaf::Symbol(symbol) => {
-            let name = heap.symbol_name(symbol);
-            match style {
-                Style::Raw => out.push_str(name),
-                Style::Written => {
-                    if name.is_ascii() && matches!(classify_atom(name), Atom::Identifier) {
-                        out.push_str(name);
-                    } else {
-                        delimited(name.chars(), Delimiter::Bar, out);
-                    }
-                }
-            }
+        Leaf::Symbol(symbol) => name_text(heap.symbol_name(symbol), style, out),
+        Leaf::Keyword(symbol) => {
+            out.push_str("#:");
+            name_text(heap.symbol_name(symbol), style, out);
         }
         Leaf::String(string) => {
             let text = heap.string(string);

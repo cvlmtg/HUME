@@ -495,7 +495,7 @@ fn walks_step_over_no_more_pairs_than_needed() {
 /// A list of `tail` pairs, then a cycle of `cycle` pairs, none when
 /// `cycle` is 0, with its pairs in walk order.
 fn lasso(heap: &mut Heap, tail: usize, cycle: usize) -> (Value, Vec<PairHandle>) {
-    let items: Vec<Value> = (0..tail + cycle).map(|n| Value::count(n)).collect();
+    let items: Vec<Value> = (0..tail + cycle).map(Value::count).collect();
     let list = from_slice(heap, &items);
     let mut pairs = Vec::new();
     let mut rest = list;

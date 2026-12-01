@@ -457,6 +457,9 @@ pub(crate) enum Clauses {
     /// Tried in order; a call runs the first that accepts its argument
     /// count.
     CaseLambda(Vec<Clause>),
+    /// A `lambda` with extended formals, whose call binds its arguments
+    /// into the clause's parameters as the formals say.
+    Extended(Box<ExtendedClause>),
 }
 
 /// One entry point. Its frame's registers are one per required parameter,
@@ -472,6 +475,15 @@ pub(crate) struct Clause {
     pub(crate) entry: u32,
     /// How many cells its frame takes.
     pub(crate) cells: u32,
+}
+
+/// The one entry point of a `lambda` with extended formals. Its
+/// parameters are the slots of [`ExtendedFormals`].
+pub(crate) struct ExtendedClause {
+    pub(crate) formals: ExtendedFormals,
+    /// The clause a call runs once its arguments are bound: it takes one
+    /// value per slot.
+    pub(crate) clause: Clause,
 }
 
 /// Where a new closure's capture comes from, in the frame that evaluates
@@ -917,7 +929,145 @@ impl FormalsShape {
     }
 }
 
+/// The formals of a `lambda` that takes optional or named parameters, as
+/// SRFI 89 has them: a positional section of required, then optional,
+/// parameters and a named section, in either order, then a rest parameter
+/// or none.
+///
+/// A call binds them into slots, in formals order: one per required
+/// positional, a value and a supplied flag per optional positional and per
+/// named formal, and the rest list last. The methods below are the one
+/// answer to where each one is.
+#[derive(Clone)]
+pub(crate) struct ExtendedFormals {
+    pub(crate) required: usize,
+    pub(crate) optional: usize,
+    /// In declaration order.
+    pub(crate) named: Vec<NamedFormal>,
+    /// How many of `named` are required.
+    required_named: usize,
+    /// Whether the named section comes before the positional one.
+    pub(crate) named_first: bool,
+    pub(crate) rest: bool,
+}
+
+/// A formal of the named section.
+#[derive(Clone, Copy)]
+pub(crate) struct NamedFormal {
+    /// The name of the keyword object that supplies it.
+    pub(crate) name: Symbol,
+    /// Whether a call must supply it, as it has no default.
+    pub(crate) required: bool,
+}
+
+/// The slots of a parameter a call may leave out: its value's, which the
+/// body reads only when the call supplied it, and the one of the boolean
+/// that says whether it did.
+#[derive(Clone, Copy)]
+pub(crate) struct FlaggedSlots {
+    pub(crate) value: usize,
+    pub(crate) supplied: usize,
+}
+
+impl ExtendedFormals {
+    pub(crate) fn new(
+        required: usize,
+        optional: usize,
+        named: Vec<NamedFormal>,
+        named_first: bool,
+        rest: bool,
+    ) -> Self {
+        Self {
+            required,
+            optional,
+            required_named: named.iter().filter(|formal| formal.required).count(),
+            named,
+            named_first,
+            rest,
+        }
+    }
+
+    /// How many of the named formals a call must supply.
+    pub(crate) fn required_named(&self) -> usize {
+        self.required_named
+    }
+
+    /// The slot of the `index`th required positional.
+    pub(crate) fn required_slot(&self, index: usize) -> usize {
+        debug_assert!(index < self.required);
+        self.positional_start() + index
+    }
+
+    /// The slots of the `index`th optional positional.
+    pub(crate) fn optional_slots(&self, index: usize) -> FlaggedSlots {
+        debug_assert!(index < self.optional);
+        Self::flagged(self.positional_start() + self.required + 2 * index)
+    }
+
+    /// The slots of the `index`th named formal.
+    pub(crate) fn named_slots(&self, index: usize) -> FlaggedSlots {
+        debug_assert!(index < self.named.len());
+        let start = if self.named_first {
+            0
+        } else {
+            self.positional_slots()
+        };
+        Self::flagged(start + 2 * index)
+    }
+
+    /// The slot of the rest list, `None` without a rest parameter.
+    pub(crate) fn rest_slot(&self) -> Option<usize> {
+        self.rest.then(|| self.bound_slots())
+    }
+
+    /// How many slots the formals take.
+    pub(crate) fn slots(&self) -> usize {
+        self.bound_slots() + usize::from(self.rest)
+    }
+
+    /// How many slots come before the rest list: those a call binds an
+    /// argument or a supplied flag into.
+    pub(crate) fn bound_slots(&self) -> usize {
+        self.positional_slots() + self.named_slots_count()
+    }
+
+    /// The shape of the clause whose parameters are the slots, which a call
+    /// fills once its arguments are bound.
+    pub(crate) fn shape(&self) -> FormalsShape {
+        FormalsShape {
+            required: self.slots(),
+            rest: false,
+        }
+    }
+
+    fn positional_start(&self) -> usize {
+        if self.named_first {
+            self.named_slots_count()
+        } else {
+            0
+        }
+    }
+
+    fn positional_slots(&self) -> usize {
+        self.required + 2 * self.optional
+    }
+
+    fn named_slots_count(&self) -> usize {
+        2 * self.named.len()
+    }
+
+    fn flagged(value: usize) -> FlaggedSlots {
+        FlaggedSlots {
+            value,
+            supplied: value + 1,
+        }
+    }
+}
+
 const _: () = assert!(
     mem::size_of::<Instr>() == 16,
     "an instruction keeps its size, so what one carries fits in three u32s and two bytes"
 );
+
+#[cfg(test)]
+mod tests;

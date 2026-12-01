@@ -80,6 +80,12 @@ fn same_datum(heap: &Heap, original: Value, read: Value) -> Correspondence {
                 };
                 assert_eq!(a, b);
             }
+            Value::Keyword(a) => {
+                let Value::Keyword(b) = read else {
+                    mismatch(original, read)
+                };
+                assert_eq!(a, b);
+            }
             Value::String(a) => {
                 let Value::String(b) = read else {
                     mismatch(original, read)
@@ -592,33 +598,34 @@ fn fixnums() {
     }
 }
 
+const SYMBOL_NAMES: [&str; 21] = [
+    "abc",
+    "+",
+    "-",
+    "...",
+    "->x",
+    ".",
+    "1+",
+    "+inf.0",
+    "+i",
+    "a b",
+    "a|b",
+    "a\\b",
+    "",
+    "#foo",
+    "λ",
+    "café",
+    "a\tb",
+    "a\u{1}b",
+    "a\"b",
+    "a\u{200B}b",
+    "a\u{3000}b",
+];
+
 #[test]
 fn symbols() {
     let mut heap = Heap::default();
-    let names = [
-        "abc",
-        "+",
-        "-",
-        "...",
-        "->x",
-        ".",
-        "1+",
-        "+inf.0",
-        "+i",
-        "a b",
-        "a|b",
-        "a\\b",
-        "",
-        "#foo",
-        "λ",
-        "café",
-        "a\tb",
-        "a\u{1}b",
-        "a\"b",
-        "a\u{200B}b",
-        "a\u{3000}b",
-    ];
-    let values = names.map(|name| symbol(&mut heap, name));
+    let values = SYMBOL_NAMES.map(|name| symbol(&mut heap, name));
     let lines = values.map(|value| printed(&heap, value, PrintMode::Write));
     insta::assert_snapshot!(lines.join("\n"), @r#"
     abc
@@ -642,6 +649,39 @@ fn symbols() {
     |a"b|
     |a\x200b;b|
     |a\x3000;b|
+    "#);
+    for value in values {
+        round_trip(&mut heap, value, PrintMode::Write);
+    }
+}
+
+#[test]
+fn keyword_objects() {
+    let mut heap = Heap::default();
+    let values = SYMBOL_NAMES.map(|name| Value::Keyword(heap.intern(name)));
+    let lines = values.map(|value| printed(&heap, value, PrintMode::Write));
+    insta::assert_snapshot!(lines.join("\n"), @r#"
+    #:abc
+    #:+
+    #:-
+    #:...
+    #:->x
+    #:|.|
+    #:|1+|
+    #:|+inf.0|
+    #:|+i|
+    #:|a b|
+    #:|a\|b|
+    #:|a\x5c;b|
+    #:||
+    #:|#foo|
+    #:|λ|
+    #:|café|
+    #:|a\tb|
+    #:|a\x1;b|
+    #:|a"b|
+    #:|a\x200b;b|
+    #:|a\x3000;b|
     "#);
     for value in values {
         round_trip(&mut heap, value, PrintMode::Write);

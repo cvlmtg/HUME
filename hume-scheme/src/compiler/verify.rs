@@ -114,6 +114,7 @@ fn pass(
     let mut entries = match &code.clauses {
         Clauses::Lambda(clause) => vec![*clause],
         Clauses::CaseLambda(clauses) => clauses.clone(),
+        Clauses::Extended(extended) => vec![extended.clause],
     };
     entries.sort_unstable_by_key(|clause| clause.entry);
     let mut pending: FxHashMap<usize, Written> = FxHashMap::default();

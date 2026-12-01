@@ -104,7 +104,7 @@ fn a_value_no_heap_owns_is_rooted_without_an_entry() {
 
 #[test]
 fn a_heap_takes_the_symbols_of_its_own_table_alone() {
-    let foreign = Value::Symbol(Heap::default().intern("s"));
+    let foreign = Heap::default().intern("s");
     let writes: [fn(&mut Heap, Value); 7] = [
         |heap, value| drop(heap.root(value)),
         |heap, value| {
@@ -130,15 +130,17 @@ fn a_heap_takes_the_symbols_of_its_own_table_alone() {
         },
     ];
     for (at, write) in writes.into_iter().enumerate() {
-        let mut heap = Heap::default();
-        assert_eq!(
-            panic_message(|| write(&mut heap, foreign)),
-            "symbol given to a heap whose symbol table did not intern it",
-            "write {at}"
-        );
-        let own = Value::Symbol(heap.intern("s"));
-        write(&mut heap, own);
-        write(&mut heap, Value::Symbol(Symbol::QUOTE));
+        for named_by in [Value::Symbol, Value::Keyword] {
+            let mut heap = Heap::default();
+            assert_eq!(
+                panic_message(|| write(&mut heap, named_by(foreign))),
+                "symbol given to a heap whose symbol table did not intern it",
+                "write {at}"
+            );
+            let own = named_by(heap.intern("s"));
+            write(&mut heap, own);
+            write(&mut heap, named_by(Symbol::QUOTE));
+        }
     }
 }
 

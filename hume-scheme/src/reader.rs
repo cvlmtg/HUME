@@ -1083,7 +1083,7 @@ impl<'src> Reader<'src> {
         let abbreviation = |symbol| Token::Datum(DatumStart::Abbreviation(symbol));
         let (length, token) = match first {
             b')' => (1, Token::Close),
-            _ if in_bytevector => return self.byte_token(start).map(Some),
+            _ if in_bytevector => return self.byte_token(heap, start).map(Some),
             b'(' => (1, Token::Datum(DatumStart::List)),
             b'\'' => (1, abbreviation(Symbol::QUOTE)),
             b'`' => (1, abbreviation(Symbol::QUASIQUOTE)),
@@ -1095,7 +1095,7 @@ impl<'src> Reader<'src> {
             }
             b'"' => return self.string_token(heap).map(Some),
             b'|' => return self.symbol_token(heap).map(Some),
-            b'#' => return self.hash_token().map(Some),
+            b'#' => return self.hash_token(heap).map(Some),
             _ => return self.atom_token(heap).map(Some),
         };
         self.state.position += length;
@@ -1103,9 +1103,9 @@ impl<'src> Reader<'src> {
     }
 
     /// Lexes the token at `start`, directly inside `#u8(` and not `)`.
-    fn byte_token(&mut self, start: usize) -> Result<Token, ReadError> {
+    fn byte_token(&mut self, heap: &mut Heap, start: usize) -> Result<Token, ReadError> {
         if self.follows(start, b"#;") {
-            return self.hash_token();
+            return self.hash_token(heap);
         }
         let atom = self.scan_atom(start);
         number(self.slice(atom), start).unwrap_or(Err(ReadErrorKind::NotAByte.at(start)))
@@ -1129,11 +1129,42 @@ impl<'src> Reader<'src> {
     /// of zero or more characters enclosed within vertical lines (|),
     /// analogous to string literals", whose characters are not folded.
     fn symbol_token(&mut self, heap: &mut Heap) -> Result<Token, ReadError> {
-        let symbol = match self.delimited(Delimiter::Bar)? {
+        let symbol = self.bar_symbol(heap)?;
+        Ok(Token::Datum(DatumStart::Atom(Value::Symbol(symbol))))
+    }
+
+    /// The symbol a `|...|` name at the reader's position is, with its
+    /// escapes decoded and its case kept.
+    fn bar_symbol(&mut self, heap: &mut Heap) -> Result<Symbol, ReadError> {
+        Ok(match self.delimited(Delimiter::Bar)? {
             Delimited::Plain(range) => heap.intern(self.slice(range)),
             Delimited::Decoded(name) => heap.intern(&name),
+        })
+    }
+
+    /// The symbol an `atom` that `classify_atom` calls an identifier is,
+    /// under the fold state.
+    fn identifier_symbol(&self, heap: &mut Heap, atom: &str) -> Symbol {
+        heap.intern(&self.folded(atom))
+    }
+
+    /// Lexes the `#:` token at the reader's position: a keyword object
+    /// named by an identifier of either form.
+    fn keyword_token(&mut self, heap: &mut Heap) -> Result<Token, ReadError> {
+        let start = self.state.position;
+        let name = start + 2;
+        let symbol = if self.byte(name) == Some(b'|') {
+            self.state.position = name;
+            self.bar_symbol(heap)?
+        } else {
+            let atom = self.scan_atom(start);
+            let atom = &self.slice(atom)[2..];
+            if !matches!(classify_atom(atom), Atom::Identifier) {
+                return Err(ReadErrorKind::UnknownHashSyntax.at(start));
+            }
+            self.identifier_symbol(heap, atom)
         };
-        Ok(Token::Datum(DatumStart::Atom(Value::Symbol(symbol))))
+        Ok(Token::Datum(DatumStart::Atom(Value::Keyword(symbol))))
     }
 
     /// Reads the text from the `delimiter` at the reader's position to the
@@ -1273,11 +1304,12 @@ impl<'src> Reader<'src> {
     }
 
     /// Lexes a token starting with `#`, other than a block comment or a directive.
-    fn hash_token(&mut self) -> Result<Token, ReadError> {
+    fn hash_token(&mut self, heap: &mut Heap) -> Result<Token, ReadError> {
         let start = self.state.position;
         let unknown = ReadErrorKind::UnknownHashSyntax.at(start);
         let after = start + 1;
         match self.byte(after).map(|byte| byte.to_ascii_lowercase()) {
+            Some(b':') => self.keyword_token(heap),
             Some(b'(') => {
                 self.state.position = after + 1;
                 Ok(Token::Datum(DatumStart::Vector))
@@ -1363,7 +1395,7 @@ impl<'src> Reader<'src> {
             Atom::Number(read) => number_token(read, start),
             Atom::Invalid => Err(ReadErrorKind::InvalidIdentifier.at(start)),
             Atom::Identifier => {
-                let symbol = heap.intern(&self.folded(atom));
+                let symbol = self.identifier_symbol(heap, atom);
                 Ok(Token::Datum(DatumStart::Atom(Value::Symbol(symbol))))
             }
         }

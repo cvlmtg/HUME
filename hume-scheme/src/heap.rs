@@ -113,7 +113,7 @@ use crate::globals::{GlobalSlot, Locations};
 use crate::owner::Owner;
 use crate::ports::{Direction, Port};
 use crate::symbol::{Symbol, SymbolTable};
-use crate::value::{EqvKey, Value};
+use crate::value::Value;
 use crate::vm::Continuation;
 
 mod reclaim;
@@ -647,18 +647,33 @@ impl HeapRef {
         }
     }
 
-    /// The object `value` names, or `None` for an immediate.
+    /// The object `value` names, or `None` for an immediate. It matches on
+    /// the value itself: collection calls it for every field it traces, and
+    /// a match through `EqvKey` there costs the tracing loops their
+    /// inlining.
     pub(crate) fn of(value: Value) -> Option<Self> {
-        match EqvKey::of(value) {
-            EqvKey::Object(object) => Some(object),
-            EqvKey::Fixnum(_)
-            | EqvKey::Flonum(_)
-            | EqvKey::Char(_)
-            | EqvKey::Bool(_)
-            | EqvKey::EmptyList
-            | EqvKey::Unspecified
-            | EqvKey::Eof
-            | EqvKey::Symbol(_) => None,
+        match value {
+            Value::Pair(h) => Some(h.into()),
+            Value::Vector(h) => Some(h.into()),
+            Value::String(h) => Some(h.into()),
+            Value::Bytevector(h) => Some(h.into()),
+            Value::Native(h) => Some(h.into()),
+            Value::Closure(h) => Some(h.into()),
+            Value::Record(h) => Some(h.into()),
+            Value::RecordType(h) => Some(h.into()),
+            Value::ErrorObject(h) => Some(h.into()),
+            Value::Promise(h) => Some(h.into()),
+            Value::Environment(h) => Some(h.into()),
+            Value::Port(h) => Some(h.into()),
+            Value::Fixnum(_)
+            | Value::Flonum(_)
+            | Value::Char(_)
+            | Value::Bool(_)
+            | Value::EmptyList
+            | Value::Unspecified
+            | Value::Eof
+            | Value::Symbol(_)
+            | Value::Keyword(_) => None,
         }
     }
 
@@ -1501,15 +1516,15 @@ impl Heap {
             .change(pair.0, &mut self.live_bytes, |pair| pair.cdr = value);
     }
 
-    /// Panics if `value` is a symbol another heap interned or an object of
-    /// another heap. The public writes and [`Heap::root`] check each value
-    /// they take, and so does a call of an embedder's native for what it
-    /// returns, so every value the interpreter holds has passed it and the
-    /// crate's own writes skip it.
+    /// Panics if `value` is a symbol, or a keyword object named by one,
+    /// another heap interned, or an object of another heap. The public
+    /// writes and [`Heap::root`] check each value they take, and so does a
+    /// call of an embedder's native for what it returns, so every value the
+    /// interpreter holds has passed it and the crate's own writes skip it.
     #[inline]
     pub(crate) fn admit(&self, value: Value) {
         match value {
-            Value::Symbol(symbol) => assert!(
+            Value::Symbol(symbol) | Value::Keyword(symbol) => assert!(
                 symbol.belongs_to(self.owner),
                 "symbol given to a heap whose symbol table did not intern it"
             ),

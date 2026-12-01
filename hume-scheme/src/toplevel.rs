@@ -8,6 +8,7 @@ use crate::compiler::{Environment, IncludeResolver};
 use crate::error::Error;
 use crate::heap::{EnvironmentHandle, Heap, HeapRef, StringHandle};
 use crate::host::Host;
+use crate::keywords;
 use crate::library::{self, Found, Libraries, LibraryName};
 use crate::reader::{Reader, SpanTable};
 use crate::symbol::Symbol;
@@ -77,16 +78,20 @@ impl TopLevel {
         heap.environment_mut(environments.interaction, |environment, _| {
             *environment = interaction;
         });
-        let interaction = environments.interaction;
-        Self {
+        let mut top = Self {
             standard,
-            interaction,
+            interaction: environments.interaction,
             libraries: Libraries::default(),
             include_resolver: None,
             eval_source: Rc::from("eval"),
             #[cfg(test)]
             stats: TopLevelStats::default(),
+        };
+        for builtin in keywords::PROCEDURES {
+            let (name, native) = builtin.alloc(heap);
+            top.bind(heap, name, Value::Native(native));
         }
+        top
     }
 
     pub(crate) fn standard(&self) -> EnvironmentHandle {

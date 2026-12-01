@@ -300,6 +300,51 @@ provides is an unknown library, and the resolver is not asked for it. A `(librar
 ⟨name⟩)` feature requirement asks the resolver for a library that is not loaded,
 and the next import of that name loads from the source it gave.
 
+**Keyword arguments.** A keyword object is the value written `#:name`: the reader
+makes it from the name as it makes an identifier, folded under `#!fold-case`, and
+`write` prints it back as `#:` and the name in the form a symbol's name takes, so a
+name that is no identifier is in bars. It evaluates to itself, `eqv?` compares it by
+name, and `syntax-rules` matches it in a pattern as a constant. `keyword?`,
+`keyword->string` and `string->keyword` are bound in the interaction environment and
+in no library. `lambda` and `define` take extended formals: positional parameters,
+the required ones `v` and then the optional ones `(v default)`; named parameters,
+each `#:name v` or `#:name (v default)`, which a call may give in any order; and a
+rest parameter after a dot. The two sections are contiguous and come in either order, a
+variable or a name appears once, and a malformed list is a syntax error. A call binds
+by SRFI 89's procedure: each section, in the order the formals write them, takes
+from the head of the arguments, the positional parameters in order and the named ones
+by the keyword objects they meet, and the rest parameter takes what remains. A default
+runs only when its parameter is absent, in a scope that holds the parameters before
+it. An optional positional parameter takes the
+next argument whatever it is, so with a named section after it a keyword object in
+that place is its value. `hume-scheme` follows SRFI 88 for the keyword object type and
+its three procedures, and SRFI 89 for the sections, the binding order, the evaluation
+of defaults and the error cases. Where this page says "keyword" alone it means the
+syntactic keyword of the report; the SRFI 88 value is a keyword object.
+
+The expander rewrites a lambda with extended formals into a lambda over raw
+parameter slots, each optional and named parameter with a slot for its value and one
+for whether it was supplied, whose body binds the written variables with `let*` and
+evaluates a default only where its supplied slot is false. The compiled code carries
+a descriptor of the formals, which the rewrite and the VM both read to find a slot.
+The VM binds the arguments into the slots in the closure-call funnel, as a third kind
+of clause beside a lambda's and a `case-lambda`'s. The self tail call, loop inlining
+and the other formals keep their code, and the ordinary call adds only the test for
+the third kind of clause, with the binder out of line.
+
+It differs from the standards in what it leaves out and where it is stricter. Its
+notation is `#:name` and extended `define` and `lambda` formals, in place of SRFI
+88's `name:` and SRFI 89's `define*` and `lambda*`, and so it provides no `srfi-88`
+or `srfi-89` feature identifier. Every case SRFI 89 calls an error is signaled, as an
+error object with the procedure among its irritants, and the keyword object for a
+named argument: too few arguments, arguments left with no rest parameter, a keyword
+object with no value after it, one no named parameter has, one given twice, and a
+required one missing. These errors are raised before any default runs. `case-lambda`,
+`define-values`, `let-values` and `let*-values` take identifier formals only.
+Native procedures and syntactic forms take no keyword options, so the options the
+plugin code passes to `open-output-file` (`#:exists`) and to `struct` (`#:mutable`)
+come with the plugin move.
+
 ## Testing
 
 - Each module has in-crate unit tests: heap, reader, printer, compiler, VM,
@@ -381,10 +426,12 @@ own.
 13. [x] **Conformance close-out.** Every suite section enabled and the skip list final.
     The concepts that came up along the way (an arena heap with handles, a bytecode
     VM, hygiene) written up in `docs/learning/` if they are not yet.
+14. [x] **Keyword arguments with defaults.** Keyword objects, and `lambda` and `define`
+    formals with optional positional and named parameters, rest parameters and
+    defaults, bound by SRFI 89's procedure. The bench table gains the keyword calls row.
 
 ## Later steps
 
-- Keyword arguments with defaults.
 - Persistent maps and sets.
 - Embedding for `hume-scripting`: natives that reach the editor, opaque host types
   with their own printing, equality and hashing, values rooted across evaluations,

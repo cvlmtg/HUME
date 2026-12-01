@@ -505,6 +505,10 @@ impl Error {
         Self::new("not a symbol", [value])
     }
 
+    pub(crate) fn not_a_keyword(value: Value) -> Self {
+        Self::new("not a keyword object", [value])
+    }
+
     pub(crate) fn not_a_boolean(value: Value) -> Self {
         Self::new("not a boolean", [value])
     }
@@ -557,6 +561,29 @@ impl Error {
             "no matching case-lambda clause",
             [procedure, Value::count(count)],
         )
+    }
+
+    /// A call of `procedure` gave the keyword object `keyword` as its last
+    /// argument, where a named formal takes the argument after it.
+    pub(crate) fn keyword_argument_without_value(procedure: Value, keyword: Value) -> Self {
+        Self::new("keyword argument without a value", [procedure, keyword])
+    }
+
+    /// A call of `procedure` gave the keyword object `keyword`, which names
+    /// none of its named formals.
+    pub(crate) fn unknown_keyword_argument(procedure: Value, keyword: Value) -> Self {
+        Self::new("unknown keyword argument", [procedure, keyword])
+    }
+
+    /// A call of `procedure` gave the keyword object `keyword` twice.
+    pub(crate) fn keyword_argument_given_twice(procedure: Value, keyword: Value) -> Self {
+        Self::new("keyword argument given twice", [procedure, keyword])
+    }
+
+    /// A call of `procedure` left out the keyword object `keyword` of a
+    /// named formal with no default.
+    pub(crate) fn missing_keyword_argument(procedure: Value, keyword: Value) -> Self {
+        Self::new("missing keyword argument", [procedure, keyword])
     }
 
     /// `count` values, which is not one, were delivered to a continuation

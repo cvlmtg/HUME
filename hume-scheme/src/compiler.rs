@@ -38,8 +38,8 @@ use std::rc::Rc;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::code::{
-    Arithmetic, BinaryOp, CaptureSource, Clause, Clauses, Code, Direct, DirectCall, InlineOp,
-    Instr, NumericOp, Reg, Relation, Takes, TernaryOp, UnaryOp, Unit,
+    Arithmetic, BinaryOp, CaptureSource, Clause, Clauses, Code, Direct, DirectCall, ExtendedClause,
+    InlineOp, Instr, NumericOp, Reg, Relation, Takes, TernaryOp, UnaryOp, Unit,
 };
 use crate::error::{Error, Location, Span};
 use crate::heap::{ClosureHandle, EnvironmentHandle, Heap, NativeHandle};
@@ -460,6 +460,23 @@ impl<'a> Emitter<'a> {
         let clauses = match &lambda.clauses {
             LambdaClauses::One(clause) => Clauses::Lambda(emit(clause)),
             LambdaClauses::Case(clauses) => Clauses::CaseLambda(clauses.iter().map(emit).collect()),
+            LambdaClauses::Extended { clause, formals } => {
+                assert_eq!(
+                    clause.parameters.len(),
+                    formals.slots(),
+                    "an extended clause takes one parameter per slot"
+                );
+                let clause = emit(clause);
+                assert_eq!(
+                    clause.shape,
+                    formals.shape(),
+                    "an extended clause takes one value per slot and no rest list"
+                );
+                Clauses::Extended(Box::new(ExtendedClause {
+                    formals: formals.clone(),
+                    clause,
+                }))
+            }
         };
         let captures = lambda.parent.map_or_else(Vec::new, |parent| {
             let mut captures = vec![None; lambda.captures.len()];
