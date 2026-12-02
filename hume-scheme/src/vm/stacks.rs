@@ -296,7 +296,9 @@ impl Stacks {
         self.frames.get(index).copied()
     }
 
-    /// `frame`, a frame of this stack, with its activation.
+    /// `frame`, a frame of this stack, with its activation. Inline, since
+    /// out of line a caller passes the frame through memory.
+    #[inline(always)]
     pub(super) fn view(&self, frame: Frame) -> View<'_> {
         match frame.kind {
             Kind::Closure(running) => View::Closure(running),

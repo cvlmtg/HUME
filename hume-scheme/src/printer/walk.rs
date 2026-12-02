@@ -331,31 +331,7 @@ impl Walk {
                         return Some(Step::Leave(Left::List(spine)));
                     }
                 },
-                Frame::Collection {
-                    collection,
-                    next,
-                    printed,
-                } => {
-                    let Some((key, value)) = collection.entry_at(heap, *next) else {
-                        let collection = *collection;
-                        self.frames.pop();
-                        return Some(Step::Leave(Left::Collection(collection)));
-                    };
-                    *printed += 1;
-                    if *printed == collection.kind().occurrences(value) {
-                        *next += 1;
-                        *printed = 0;
-                    }
-                    if collection.kind().has_values() {
-                        self.frames.push(Frame::Entry {
-                            key,
-                            value,
-                            next: Slot::Car { first: true },
-                        });
-                        return Some(Step::Entry);
-                    }
-                    (key, Position::Later)
-                }
+                Frame::Collection { .. } => return Some(self.next_in_collection(heap)),
                 Frame::Entry { key, value, next } => match *next {
                     Slot::Car { .. } => {
                         *next = Slot::Cdr;
@@ -397,7 +373,46 @@ impl Walk {
                 },
             }
         };
-        Some(match Datum::of(value) {
+        Some(self.visit(value, position))
+    }
+
+    /// The step of a collection frame: its next entry, or its leave. It
+    /// runs out of line, as the call that reads an entry would otherwise
+    /// make every step of [`Walk::next`] save the registers it keeps.
+    #[inline(never)]
+    fn next_in_collection(&mut self, heap: &Heap) -> Step<'_> {
+        let Some(&mut Frame::Collection {
+            collection,
+            ref mut next,
+            ref mut printed,
+        }) = self.frames.last_mut()
+        else {
+            unreachable!("the walk is at a collection frame");
+        };
+        let Some((key, value)) = collection.entry_at(heap, *next) else {
+            self.frames.pop();
+            return Step::Leave(Left::Collection(collection));
+        };
+        *printed += 1;
+        if *printed == collection.kind().occurrences(value) {
+            *next += 1;
+            *printed = 0;
+        }
+        if collection.kind().has_values() {
+            self.frames.push(Frame::Entry {
+                key,
+                value,
+                next: Slot::Car { first: true },
+            });
+            return Step::Entry;
+        }
+        self.visit(key, Position::Later)
+    }
+
+    /// `value` at `position`: a container the caller can enter, or a leaf.
+    #[inline(always)]
+    fn visit(&mut self, value: Value, position: Position) -> Step<'_> {
+        match Datum::of(value) {
             Datum::Container(container) => Step::Container(
                 Enter {
                     frames: &mut self.frames,
@@ -406,6 +421,6 @@ impl Walk {
                 position,
             ),
             Datum::Leaf(leaf) => Step::Leaf(leaf, position),
-        })
+        }
     }
 }

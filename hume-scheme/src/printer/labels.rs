@@ -31,6 +31,8 @@
 //! containers has shown the unfolding finite, which a cycle would make
 //! infinite, so no object is labelled and the pass allocates nothing.
 
+use std::hint;
+
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::walk::{Left, Step, Walk};
@@ -132,7 +134,10 @@ fn finite(heap: &Heap, root: Value) -> bool {
         let elements: &[Value] = match pending[len] {
             Value::Pair(pair) => &[heap.cdr(pair), heap.car(pair)],
             Value::Vector(vector) => heap.vector(vector),
-            Value::Mapping(_) | Value::Hashmap(_) | Value::Set(_) | Value::Bag(_) => return false,
+            Value::Mapping(_) | Value::Hashmap(_) | Value::Set(_) | Value::Bag(_) => {
+                hint::cold_path();
+                return false;
+            }
             _ => continue,
         };
         steps += 1;

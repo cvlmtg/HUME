@@ -642,7 +642,7 @@ pub(crate) struct Entry {
 impl Entry {
     /// Queues the key and the value.
     fn trace(&self, pending: &mut Vec<HeapRef>) {
-        pending.extend([self.value, self.key].into_iter().filter_map(HeapRef::of));
+        HeapRef::queue(pending, [self.value, self.key]);
     }
 }
 
@@ -785,6 +785,19 @@ impl HeapRef {
             index, generation, ..
         } = self.slot();
         u64::from(index) << 32 | u64::from(generation)
+    }
+
+    /// Pushes the objects among `values` on `pending`, in order. Each push
+    /// stays inline in its caller's loop, where `extend` over the filtered
+    /// array is one generic that LLVM moves out of line once several
+    /// callers share it.
+    #[inline(always)]
+    pub(crate) fn queue<const N: usize>(pending: &mut Vec<Self>, values: [Value; N]) {
+        for value in values {
+            if let Some(object) = Self::of(value) {
+                pending.push(object);
+            }
+        }
     }
 
     /// The object `value` names, or `None` for an immediate. It matches on
@@ -1808,58 +1821,49 @@ impl Heap {
     /// what it holds, so marking a string or a marked object allocates
     /// nothing.
     pub(crate) fn freeze(&mut self, value: Value) {
-        let Some(object) = HeapRef::of(value) else {
-            return;
-        };
         let mut pending = Vec::new();
-        self.freeze_object(object, &mut pending);
-        while let Some(object) = pending.pop() {
-            self.freeze_object(object, &mut pending);
-        }
-    }
-
-    /// Marks `object` as [`Heap::freeze`] does, and queues on `pending` what
-    /// it holds when it is a container it enters.
-    #[inline(always)]
-    fn freeze_object(&mut self, object: HeapRef, pending: &mut Vec<HeapRef>) {
-        let entered = match object {
-            HeapRef::Pair(slot) => match self.pairs.freeze(slot) {
-                Some(pair) => {
-                    pending.extend([pair.cdr, pair.car].into_iter().filter_map(HeapRef::of));
-                    true
+        let mut next = HeapRef::of(value);
+        while let Some(object) = next {
+            let entered = match object {
+                HeapRef::Pair(slot) => match self.pairs.freeze(slot) {
+                    Some(pair) => {
+                        HeapRef::queue(&mut pending, [pair.cdr, pair.car]);
+                        true
+                    }
+                    None => false,
+                },
+                HeapRef::Vector(slot) => match self.vectors.freeze(slot) {
+                    Some(elements) => {
+                        pending.extend(elements.iter().copied().filter_map(HeapRef::of));
+                        true
+                    }
+                    None => false,
+                },
+                HeapRef::String(slot) => self.strings.freeze(slot).is_some(),
+                HeapRef::Bytevector(slot) => self.bytevectors.freeze(slot).is_some(),
+                HeapRef::Native(_)
+                | HeapRef::Closure(_)
+                | HeapRef::Record(_)
+                | HeapRef::RecordType(_)
+                | HeapRef::ErrorObject(_)
+                | HeapRef::Promise(_)
+                | HeapRef::PromiseState(_)
+                | HeapRef::Comparator(_)
+                | HeapRef::Mapping(_)
+                | HeapRef::TreeNode(_)
+                | HeapRef::Hashed(_)
+                | HeapRef::TrieNode(_)
+                | HeapRef::Environment(_)
+                | HeapRef::Port(_)
+                | HeapRef::Box(_) => false,
+            };
+            if entered {
+                #[cfg(test)]
+                {
+                    self.stats.freeze_steps += 1;
                 }
-                None => false,
-            },
-            HeapRef::Vector(slot) => match self.vectors.freeze(slot) {
-                Some(elements) => {
-                    pending.extend(elements.iter().copied().filter_map(HeapRef::of));
-                    true
-                }
-                None => false,
-            },
-            HeapRef::String(slot) => self.strings.freeze(slot).is_some(),
-            HeapRef::Bytevector(slot) => self.bytevectors.freeze(slot).is_some(),
-            HeapRef::Native(_)
-            | HeapRef::Closure(_)
-            | HeapRef::Record(_)
-            | HeapRef::RecordType(_)
-            | HeapRef::ErrorObject(_)
-            | HeapRef::Promise(_)
-            | HeapRef::PromiseState(_)
-            | HeapRef::Comparator(_)
-            | HeapRef::Mapping(_)
-            | HeapRef::TreeNode(_)
-            | HeapRef::Hashed(_)
-            | HeapRef::TrieNode(_)
-            | HeapRef::Environment(_)
-            | HeapRef::Port(_)
-            | HeapRef::Box(_) => false,
-        };
-        if entered {
-            #[cfg(test)]
-            {
-                self.stats.freeze_steps += 1;
             }
+            next = pending.pop();
         }
     }
 
@@ -2829,7 +2833,7 @@ impl Heap {
                 if let Some(pair) = self.pairs.reach(slot, reach) {
                     // The car goes on last, so it is traced first and
                     // walking a list's spine leaves no cars pending.
-                    pending.extend([pair.cdr, pair.car].into_iter().filter_map(HeapRef::of));
+                    HeapRef::queue(pending, [pair.cdr, pair.car]);
                 }
             }
             HeapRef::Vector(slot) => {
@@ -2949,7 +2953,7 @@ impl Heap {
             }
             HeapRef::TreeNode(slot) => {
                 if let Some(node) = self.tree_nodes.reach(slot, reach) {
-                    pending.extend([node.value, node.key].into_iter().filter_map(HeapRef::of));
+                    HeapRef::queue(pending, [node.value, node.key]);
                     pending.extend(
                         [node.right, node.left]
                             .into_iter()

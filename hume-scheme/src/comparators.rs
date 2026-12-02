@@ -144,11 +144,7 @@ impl ComparatorKind {
                 ordering,
                 hash,
                 implied: _,
-            }) => pending.extend(
-                [type_test, equality, ordering, hash]
-                    .into_iter()
-                    .filter_map(HeapRef::of),
-            ),
+            }) => HeapRef::queue(pending, [type_test, equality, ordering, hash]),
             Self::Pair { car, cdr } => pending.extend([HeapRef::from(car), HeapRef::from(cdr)]),
             Self::Equivalence(_) | Self::Default | Self::Set | Self::Bag => {}
             Self::Mapping { values } | Self::Hashmap { values } => pending.push(values.into()),
@@ -161,10 +157,10 @@ impl ComparatorKind {
                 pending.extend(HeapRef::of(type_test));
                 match shape {
                     Shape::List { empty, head, tail } => {
-                        pending.extend([empty, head, tail].into_iter().filter_map(HeapRef::of));
+                        HeapRef::queue(pending, [empty, head, tail]);
                     }
                     Shape::Vector { length, at } => {
-                        pending.extend([length, at].into_iter().filter_map(HeapRef::of));
+                        HeapRef::queue(pending, [length, at]);
                     }
                 }
             }
