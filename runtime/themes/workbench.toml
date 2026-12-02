@@ -38,7 +38,7 @@
 "constructor" = { fg = "white", modifiers = ["bold", "italic"] }
 "function" = { fg = "white", modifiers = ["bold"] }
 "keyword" = { fg = "orange", modifiers = ["bold"] }
-"operator" = { fg = "orange" }
+"operator" = { fg = "orange", modifiers = ["bold"] }
 "special" = { fg = "purple" }
 "string" = { fg = "orange" }
 "tag" = { fg = "orange" }
