@@ -51,12 +51,12 @@ Each workload in `benches/vm/workloads.rs` runs on three engines:
 
 Each engine runs each workload in a process of its own, five times. The table gives
 the instructions retired per run (Mi, millions), net of a process that only sets up,
-and the fastest run's wall time. Instructions retired are the number to compare: they
+and the median run's wall time. Instructions retired are the number to compare: they
 are the same from run to run for one binary and barely move with machine load. Wall
 times move together with the machine's state, such as running on battery, so the last
 column divides Steel's time by the program engine's, which stays comparable across
 runs. The startup row gives the instructions of one start, net of a process that
-starts half as many times (200 for hume-scheme, 5 for Steel), and the fastest start:
+starts half as many times (200 for hume-scheme, 5 for Steel), and the median start:
 one start is too small to measure against the cost of a process. The counts come from
 macOS's `/usr/bin/time -l`, so the table runs on macOS only. `RUNS` sets the runs per
 process. `n/a` marks a workload an engine cannot run: Steel lacks
@@ -65,59 +65,59 @@ two hume-scheme engines must return the same value, or the bench fails. A Steel 
 that differs is listed under the table.
 
 Apple M4 Pro, macOS, rustc 1.100.1, HUME's ship profile (LTO, one codegen unit);
-`src/` as committed with this table, 2026-12-02, on battery power.
+`src/` as committed with this table, 2026-12-03, on mains power.
 
 | workload | eval Mi | eval ms | program Mi | program ms | steel Mi | steel ms | steel ÷ program ms |
 |---|--:|--:|--:|--:|--:|--:|--:|
-| startup | 0.5 | 0.06 | 0.7 | 0.07 | 955.0 | 88.70 | 1231.9 |
-| fib 27 | 311.3 | 20.32 | 311.6 | 20.50 | 555.7 | 38.88 | 1.9 |
-| tak 18 12 6 x10 | 302.3 | 18.30 | 302.4 | 18.04 | 651.3 | 49.58 | 2.7 |
-| sum-loop 5M | 935.1 | 86.14 | 935.4 | 87.14 | 6702.5 | 397.32 | 4.6 |
-| queens 8 x5 | 111.1 | 12.01 | 111.1 | 11.58 | 526.7 | 36.51 | 3.2 |
-| list map/reverse 300k | 488.3 | 31.54 | 488.6 | 28.96 | 1654.2 | 113.98 | 3.9 |
-| closures 1M | 1524.7 | 104.41 | 1524.3 | 103.50 | 2508.8 | 167.10 | 1.6 |
-| strings 100k | 135.7 | 6.39 | 135.7 | 6.44 | 285.1 | 17.79 | 2.8 |
-| vectors 100k x20 | 1264.0 | 79.57 | 1264.3 | 79.47 | 7048.1 | 425.63 | 5.4 |
-| quicksort 100k | 1462.9 | 115.97 | 1455.4 | 117.82 | 9378.8 | 658.77 | 5.6 |
-| deep recursion 10k x100 | 537.2 | 33.32 | 537.3 | 33.13 | 973.6 | 54.60 | 1.6 |
-| set! loop 2M | 554.1 | 47.28 | 554.1 | 47.33 | 5040.1 | 285.21 | 6.0 |
-| variadic + 1M | 379.0 | 20.14 | 379.1 | 20.29 | 1501.5 | 85.57 | 4.2 |
-| keyword calls 100k x3 | 827.6 | 56.95 | 827.7 | 56.64 | 3617.3 | 243.99 | 4.3 |
-| cadr 1M | 374.1 | 22.88 | 374.1 | 21.71 | 2616.6 | 194.18 | 8.9 |
-| assoc 100 x200k | 828.6 | 50.83 | 828.5 | 50.34 | 11010.7 | 817.46 | 16.2 |
-| vector-for-each 100k x20 | 1522.5 | 90.88 | 1522.3 | 89.91 | n/a | n/a | n/a |
-| map two lists 100k x10 | 1059.7 | 68.40 | 1064.0 | 67.11 | 19733.9 | 1587.74 | 23.7 |
-| apply 500k | 530.3 | 28.90 | 530.1 | 28.87 | 1772.1 | 112.54 | 3.9 |
-| dynamic-wind 200k | 614.3 | 38.85 | 614.3 | 39.89 | 2186.0 | 157.78 | 4.0 |
-| parameterize 200k | 494.0 | 30.15 | 494.1 | 30.61 | 4140.8 | 299.99 | 9.8 |
-| guard 200k | 836.4 | 56.29 | 837.0 | 57.23 | n/a | n/a | n/a |
-| native, 0 args 1M | 368.0 | 20.06 | n/a | n/a | 1442.7 | 83.52 | n/a |
-| native, 1 arg 1M | 428.0 | 23.92 | n/a | n/a | 1522.4 | 86.45 | n/a |
-| native, 3 args 1M | 490.0 | 29.78 | n/a | n/a | 1670.1 | 97.18 | n/a |
-| apply append 2000 lists x300 | 156.2 | 15.31 | 155.9 | 14.80 | 66599.1 | 3826.27 | 258.6 |
-| merge sort 20k ordered + reversed | 807.7 | 63.51 | 803.2 | 61.87 | 3686.6 | 264.98 | 4.3 |
-| split lines 5k x5 | 361.8 | 49.38 | 362.2 | 49.35 | 113248.6 | 7124.32 | 144.4 |
-| words 5k lines x2 | 695.2 | 57.51 | 694.0 | 57.95 | n/a | n/a | n/a |
-| string->list round trip 5k lines x4 | 388.5 | 28.25 | 388.3 | 29.10 | 411.0 | 26.93 | 0.9 |
-| string port table 3000 rows x10 | 352.8 | 21.46 | 352.7 | 20.96 | 1533.2 | 109.77 | 5.2 |
-| records 500k | 934.6 | 49.42 | 934.7 | 49.98 | n/a | n/a | n/a |
-| assoc string keys 148 x50k | 550.0 | 33.22 | 550.3 | 33.81 | 4108.9 | 321.56 | 9.5 |
-| hex numbers 200k | 892.2 | 52.44 | 893.0 | 52.74 | 1674.5 | 105.74 | 2.0 |
-| hook fan-out 5 x100k | 648.9 | 47.83 | 649.0 | 47.35 | 2904.1 | 219.03 | 4.6 |
-| error objects 200k | 920.4 | 61.38 | 920.9 | 61.85 | n/a | n/a | n/a |
-| equal? 500 hunks x250 | 256.8 | 21.67 | 256.8 | 21.65 | 211.7 | 15.94 | 0.7 |
-| read 2000 data rows x10 | 278.5 | 19.17 | 278.6 | 19.01 | 1360.6 | 110.55 | 5.8 |
-| write 2000 data rows x10 | 189.4 | 13.36 | 189.5 | 12.54 | 512.9 | 36.46 | 2.9 |
-| call from Rust 100k | 39.0 | 2.03 | 38.8 | 2.06 | 145.4 | 9.10 | 4.4 |
-| compile 2000 definitions | 461.2 | 39.19 | 464.1 | 41.22 | 8921.7 | 772.60 | 18.7 |
-| compile 1000 macro uses | 200.6 | 17.16 | 201.4 | 17.00 | 1365.1 | 100.16 | 5.9 |
-| 1M live pairs, 3M churned | 1167.7 | 100.25 | 1168.2 | 100.13 | 6520.8 | 377.84 | 3.8 |
-| mapping, string keys | 391.4 | 30.33 | 391.7 | 30.34 | n/a | n/a | n/a |
-| hashmap, string keys | 125.0 | 10.23 | 125.1 | 10.22 | 140.6 | 10.19 | 1.0 |
-| hashmap, symbol keys | 124.7 | 10.13 | 124.8 | 10.14 | 140.8 | 10.16 | 1.0 |
-| set, string keys | 121.4 | 10.32 | 121.5 | 10.33 | 124.1 | 9.30 | 0.9 |
-| write mapping, hashmap of 2000 data rows x10 | 498.9 | 37.23 | 498.6 | 37.05 | n/a | n/a | n/a |
-| 20k live collections, 3M churned | 893.3 | 72.87 | 893.6 | 72.86 | n/a | n/a | n/a |
+| startup | 0.5 | 0.05 | 0.7 | 0.04 | 957.9 | 55.42 | 1236.2 |
+| fib 27 | 311.3 | 13.43 | 311.6 | 12.54 | 555.7 | 24.73 | 2.0 |
+| tak 18 12 6 x10 | 302.4 | 11.42 | 302.5 | 11.23 | 652.8 | 31.25 | 2.8 |
+| sum-loop 5M | 935.2 | 52.68 | 935.3 | 53.06 | 6701.5 | 246.56 | 4.6 |
+| queens 8 x5 | 111.0 | 7.17 | 111.1 | 7.34 | 526.0 | 23.23 | 3.2 |
+| list map/reverse 300k | 489.6 | 19.03 | 489.7 | 19.90 | 1655.1 | 72.77 | 3.7 |
+| closures 1M | 1524.5 | 63.97 | 1524.8 | 64.15 | 2508.9 | 106.71 | 1.7 |
+| strings 100k | 135.8 | 4.74 | 135.6 | 5.00 | 284.9 | 11.10 | 2.2 |
+| vectors 100k x20 | 1264.1 | 51.61 | 1264.2 | 51.05 | 7049.1 | 270.64 | 5.3 |
+| quicksort 100k | 1460.8 | 74.65 | 1452.4 | 74.28 | 9375.0 | 425.13 | 5.7 |
+| deep recursion 10k x100 | 537.2 | 21.16 | 537.3 | 21.20 | 973.7 | 35.85 | 1.7 |
+| set! loop 2M | 554.1 | 30.85 | 554.5 | 30.21 | 5040.8 | 193.52 | 6.4 |
+| variadic + 1M | 379.1 | 13.00 | 379.1 | 12.82 | 1502.6 | 54.90 | 4.3 |
+| keyword calls 100k x3 | 827.6 | 35.40 | 828.1 | 36.57 | 3617.0 | 155.03 | 4.2 |
+| cadr 1M | 374.1 | 14.07 | 374.2 | 13.98 | 2618.8 | 126.09 | 9.0 |
+| assoc 100 x200k | 828.4 | 38.64 | 828.5 | 32.79 | 11010.9 | 511.15 | 15.6 |
+| vector-for-each 100k x20 | 1522.4 | 57.64 | 1522.5 | 58.74 | n/a | n/a | n/a |
+| map two lists 100k x10 | 1059.5 | 46.91 | 1064.0 | 44.68 | 19733.4 | 1000.72 | 22.4 |
+| apply 500k | 530.0 | 18.68 | 530.2 | 18.60 | 1771.6 | 71.26 | 3.8 |
+| dynamic-wind 200k | 614.2 | 25.06 | 614.4 | 25.34 | 2187.4 | 101.69 | 4.0 |
+| parameterize 200k | 494.0 | 19.32 | 494.1 | 19.92 | 4141.3 | 193.43 | 9.7 |
+| guard 200k | 836.4 | 35.88 | 836.7 | 35.58 | n/a | n/a | n/a |
+| native, 0 args 1M | 368.1 | 13.25 | n/a | n/a | 1442.2 | 52.57 | n/a |
+| native, 1 arg 1M | 428.1 | 16.71 | n/a | n/a | 1522.8 | 56.21 | n/a |
+| native, 3 args 1M | 490.1 | 18.16 | n/a | n/a | 1669.1 | 62.14 | n/a |
+| apply append 2000 lists x300 | 155.8 | 9.26 | 155.9 | 9.59 | 67226.6 | 2523.41 | 263.1 |
+| merge sort 20k ordered + reversed | 807.7 | 40.50 | 803.0 | 40.00 | 3678.4 | 169.92 | 4.2 |
+| split lines 5k x5 | 362.1 | 28.55 | 362.2 | 28.87 | 113239.2 | 4551.37 | 157.7 |
+| words 5k lines x2 | 695.4 | 38.20 | 694.0 | 38.17 | n/a | n/a | n/a |
+| string->list round trip 5k lines x4 | 388.2 | 18.30 | 388.3 | 17.96 | 412.4 | 17.66 | 1.0 |
+| string port table 3000 rows x10 | 352.5 | 13.44 | 352.5 | 13.49 | 1534.4 | 70.89 | 5.3 |
+| records 500k | 934.1 | 32.14 | 934.5 | 32.09 | n/a | n/a | n/a |
+| assoc string keys 148 x50k | 550.0 | 21.23 | 550.1 | 22.20 | 4108.3 | 199.32 | 9.0 |
+| hex numbers 200k | 892.3 | 33.97 | 892.7 | 33.49 | 1672.7 | 66.92 | 2.0 |
+| hook fan-out 5 x100k | 648.4 | 30.02 | 648.5 | 29.80 | 2902.1 | 142.36 | 4.8 |
+| error objects 200k | 920.4 | 40.36 | 921.0 | 40.69 | n/a | n/a | n/a |
+| equal? 500 hunks x250 | 256.7 | 14.10 | 256.8 | 13.89 | 212.1 | 10.30 | 0.7 |
+| read 2000 data rows x10 | 278.6 | 12.04 | 278.7 | 12.11 | 1348.6 | 72.14 | 6.0 |
+| write 2000 data rows x10 | 189.5 | 8.72 | 189.4 | 8.55 | 514.1 | 22.74 | 2.7 |
+| call from Rust 100k | 38.9 | 1.33 | 38.9 | 1.31 | 145.6 | 5.74 | 4.4 |
+| compile 2000 definitions | 462.0 | 27.38 | 462.6 | 26.33 | 8941.0 | 506.63 | 19.2 |
+| compile 1000 macro uses | 201.3 | 11.10 | 202.8 | 11.64 | 1365.0 | 64.28 | 5.5 |
+| 1M live pairs, 3M churned | 1167.4 | 65.92 | 1168.0 | 65.74 | 6520.7 | 243.87 | 3.7 |
+| mapping, string keys | 391.5 | 19.60 | 391.5 | 19.61 | n/a | n/a | n/a |
+| hashmap, string keys | 125.0 | 6.63 | 125.3 | 6.70 | 140.2 | 6.61 | 1.0 |
+| hashmap, symbol keys | 124.6 | 6.50 | 124.7 | 6.52 | 139.9 | 6.58 | 1.0 |
+| set, string keys | 121.3 | 6.68 | 121.5 | 6.59 | 124.7 | 6.11 | 0.9 |
+| write mapping, hashmap of 2000 data rows x10 | 498.9 | 24.08 | 498.9 | 24.10 | n/a | n/a | n/a |
+| 20k live collections, 3M churned | 893.6 | 48.88 | 893.9 | 49.28 | n/a | n/a | n/a |
 
 - write 2000 data rows x10: hume-scheme returns `1670480`, Steel `1743820`.
 
@@ -128,6 +128,17 @@ where Steel retires about 0.8 times as many. The workloads Steel cannot run call
 `vector-for-each`, `char-alphabetic?`, `guard`, `define-record-type` or SRFI 146's
 mappings, which stock Steel does not define. The two `write`s print the same rows as
 texts of different lengths.
+
+Steel also keeps garbage longer. Its mutable objects, such as the vectors `make-vector`
+returns, live in heap slots, and it collects only when 95% of its slots are taken,
+however much memory the objects hold. A dead object keeps what it references until
+then, about 26,000 slot allocations later. A procedure that builds a 15 KiB vector on
+each call holds 434 MiB once that point is reached, and one that builds a 156 KiB
+vector holds 4 GiB. hume-scheme collects when its live bytes pass a threshold, so its
+memory follows what is live: after 40 runs of a hashmap workload, Steel's process peaks
+at 422 MiB and hume-scheme's at 24 MiB. Steel frees what the runs leave when its engine
+is dropped, about 1.8 ms per hashmap run, which its Mi column counts and its ms column
+does not.
 
 ## Checking for regressions
 

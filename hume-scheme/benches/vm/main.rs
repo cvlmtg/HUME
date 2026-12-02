@@ -4,10 +4,10 @@
 //! `cargo bench -p hume-scheme --bench vm` runs every workload on every
 //! engine, each in a process of its own under macOS's `/usr/bin/time -l`,
 //! and prints a Markdown table: per engine, the instructions retired per
-//! run net of a process that only sets up, and the fastest run's wall time,
+//! run net of a process that only sets up, and the median run's wall time,
 //! then Steel's wall time divided by the program engine's. The startup row
 //! gives the instructions of one start, net of a process that starts half
-//! as many times, and the fastest start. `RUNS` sets the runs per process
+//! as many times, and the median start. `RUNS` sets the runs per process
 //! (default 5). The engines:
 //!
 //! - `eval`: the workload's definitions evaluated in the REPL environment,
@@ -17,7 +17,7 @@
 //! - `steel`: the definitions run in a Steel engine.
 //!
 //! `run <engine> <workload> <runs>` and `startup <engine> <runs>` are the
-//! processes the table runs. Each prints the fastest run in nanoseconds and
+//! processes the table runs. Each prints the median run in nanoseconds and
 //! the value, or exits with status 2 when the engine cannot run the
 //! workload. A hume-scheme engine that raises an error fails the process
 //! with a message naming the workload and the error, and that fails the
@@ -52,8 +52,8 @@ fn main() {
         [] => table(),
         [startup, engine, runs] if startup == "startup" => {
             let runs = runs.parse().expect("a run count");
-            let fastest = start_ups(engine, runs);
-            println!("{} -", fastest.as_nanos());
+            let median = start_ups(engine, runs);
+            println!("{} -", median.as_nanos());
         }
         [run, engine, workload, runs] if run == "run" => {
             let workload = &WORKLOADS[workload.parse::<usize>().expect("a workload index")];
@@ -69,7 +69,7 @@ fn main() {
                 other => panic!("no engine {other}"),
             };
             match outcome {
-                Ok(Outcome::Ran(timed)) => println!("{} {}", timed.fastest.as_nanos(), timed.value),
+                Ok(Outcome::Ran(timed)) => println!("{} {}", timed.median.as_nanos(), timed.value),
                 Ok(Outcome::Unsupported(reason)) => {
                     eprintln!("{reason}");
                     exit(UNSUPPORTED);
@@ -84,9 +84,9 @@ fn main() {
     }
 }
 
-/// The fastest of an engine's runs of a workload, and the last run's value.
+/// The median of an engine's runs of a workload, and the last run's value.
 struct Timed {
-    fastest: Duration,
+    median: Duration,
     value: String,
 }
 
@@ -100,7 +100,7 @@ enum Outcome {
 /// One engine's measurement of one workload.
 struct Measured {
     instructions: f64,
-    fastest: Duration,
+    median: Duration,
     value: String,
 }
 
@@ -109,7 +109,7 @@ impl Measured {
         format!(
             "{:.1} | {:.2}",
             self.instructions / 1e6,
-            self.fastest.as_secs_f64() * 1e3
+            self.median.as_secs_f64() * 1e3
         )
     }
 }
@@ -122,7 +122,7 @@ fn table() {
     let runs: usize =
         env::var("RUNS").map_or(DEFAULT_RUNS, |runs| runs.parse().expect("RUNS is a count"));
     println!(
-        "Instructions retired (Mi) and fastest wall time (ms), per run of {runs} runs, \
+        "Instructions retired (Mi) and median wall time (ms), per run of {runs} runs, \
          and per start for startup.\n"
     );
     print!("| workload |");
@@ -184,7 +184,7 @@ fn table() {
     }
 }
 
-/// The fastest wall times of Steel and of the program engine in one row.
+/// The median wall times of Steel and of the program engine in one row.
 #[derive(Default)]
 struct Times {
     steel: Option<Duration>,
@@ -194,8 +194,8 @@ struct Times {
 impl Times {
     fn note(&mut self, engine: &str, measured: &Measured) {
         match engine {
-            "steel" => self.steel = Some(measured.fastest),
-            "program" => self.program = Some(measured.fastest),
+            "steel" => self.steel = Some(measured.median),
+            "program" => self.program = Some(measured.median),
             _ => {}
         }
     }
@@ -216,7 +216,7 @@ impl Times {
 fn net(timed: &Measured, setup: &Measured, runs: usize) -> Measured {
     Measured {
         instructions: (timed.instructions - setup.instructions) / runs as f64,
-        fastest: timed.fastest,
+        median: timed.median,
         value: timed.value.clone(),
     }
 }
@@ -246,10 +246,10 @@ fn counted(arguments: &[&str]) -> Option<Measured> {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{arguments:?}: {stderr}");
     let stdout = String::from_utf8_lossy(&output.stdout);
-    let (fastest, value) = stdout
+    let (median, value) = stdout
         .trim()
         .split_once(' ')
-        .expect("the fastest run and the value");
+        .expect("the median run and the value");
     let instructions = stderr
         .lines()
         .find_map(|line| line.trim().strip_suffix("instructions retired"))
@@ -257,33 +257,38 @@ fn counted(arguments: &[&str]) -> Option<Measured> {
         .unwrap_or_else(|| panic!("no instruction count in {stderr}"));
     Some(Measured {
         instructions,
-        fastest: Duration::from_nanos(fastest.parse().expect("nanoseconds")),
+        median: Duration::from_nanos(median.parse().expect("nanoseconds")),
         value: value.to_owned(),
     })
 }
 
-/// The fastest of `runs` runs of `run`, and the value of the last.
-fn fastest_of(
+/// The median of `runs` runs of `run`, and the value of the last. With no
+/// runs, for a process that only sets up, the median is zero.
+fn median_of(
     runs: usize,
     mut run: impl FnMut() -> Result<String, String>,
 ) -> Result<Timed, String> {
-    let mut fastest = Duration::ZERO;
+    let mut times = Vec::with_capacity(runs);
     let mut value = "-".to_owned();
-    for round in 0..runs {
+    for _ in 0..runs {
         let start = Instant::now();
         value = run()?;
-        let elapsed = start.elapsed();
-        if round == 0 || elapsed < fastest {
-            fastest = elapsed;
-        }
+        times.push(start.elapsed());
     }
-    Ok(Timed { fastest, value })
+    times.sort_unstable();
+    let middle = times.len() / 2;
+    let median = match times.len() {
+        0 => Duration::ZERO,
+        count if count % 2 == 1 => times[middle],
+        _ => (times[middle - 1] + times[middle]) / 2,
+    };
+    Ok(Timed { median, value })
 }
 
-/// The fastest of `runs` start-ups of `engine`: a fresh interpreter
+/// The median of `runs` start-ups of `engine`: a fresh interpreter
 /// ready to evaluate, and for a program the standard library imported.
 fn start_ups(engine: &str, runs: usize) -> Duration {
-    let started = fastest_of(runs, || {
+    let started = median_of(runs, || {
         match engine {
             "eval" => drop(hume()),
             "program" => {
@@ -297,7 +302,7 @@ fn start_ups(engine: &str, runs: usize) -> Duration {
         }
         Ok("-".to_owned())
     });
-    started.expect("every engine starts").fastest
+    started.expect("every engine starts").median
 }
 
 fn written(value: &Fresh<'_, Value>) -> String {
@@ -333,10 +338,10 @@ fn hume_eval(workload: &Workload, runs: usize) -> Result<Timed, String> {
                 .eval("identity", "identity")
                 .map(|identity| identity.root(*identity.get()))
                 .map_err(|halt| format!("{halt:?}"))?;
-            return fastest_of(runs, || round_trips(&mut interpreter, &identity));
+            return median_of(runs, || round_trips(&mut interpreter, &identity));
         }
     };
-    fastest_of(runs, || {
+    median_of(runs, || {
         let value = interpreter
             .eval(workload.name, &source)
             .map_err(|halt| format!("{halt:?}"))?;
@@ -411,11 +416,11 @@ fn hume_program(workload: &Workload, runs: usize) -> Result<Outcome, String> {
                 .run_program("identity", "(import (bench)) identity")
                 .map(|identity| identity.root(*identity.get()))
                 .map_err(|halt| format!("{halt:?}"))?;
-            return fastest_of(runs, || round_trips(&mut interpreter, &identity)).map(Outcome::Ran);
+            return median_of(runs, || round_trips(&mut interpreter, &identity)).map(Outcome::Ran);
         }
     };
     let program = format!("(import (scheme base) (bench))\n{source}");
-    fastest_of(runs, || {
+    median_of(runs, || {
         let value = interpreter
             .run_program(workload.name, &program)
             .map_err(|halt| format!("{halt:?}"))?;
@@ -440,7 +445,7 @@ fn steel(workload: &Workload, runs: usize) -> Result<Timed, String> {
         Run::Expression(source) | Run::Natives(source) => source.to_owned(),
         Run::Compile(build) => build(),
         Run::RoundTrip => {
-            return fastest_of(runs, || {
+            return median_of(runs, || {
                 let mut value = SteelVal::Void;
                 for index in 0..ROUND_TRIPS {
                     value = steel
@@ -454,7 +459,7 @@ fn steel(workload: &Workload, runs: usize) -> Result<Timed, String> {
             });
         }
     };
-    fastest_of(runs, || {
+    median_of(runs, || {
         let values = steel
             .compile_and_run_raw_program(source.clone())
             .map_err(|error| error.to_string())?;
