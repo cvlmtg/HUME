@@ -18,7 +18,24 @@ use crate::error::Error;
 use crate::heap::{ComparatorHandle, ComparatorSlot, Heap, HeapRef};
 use crate::operation::{Answer, Machine, Next, Operation, Pending};
 use crate::value::Value;
+use hash::Implied;
 use walk::Inquiry;
+
+impl ComparatorSlot {
+    /// Whether a hashed collection can key on the comparator: its hash
+    /// function is one its maker gave or one that hashes by what the
+    /// comparator is, or an equality it names implies one.
+    pub(crate) fn hashes(&self) -> bool {
+        self.hashable
+            || matches!(
+                self.kind,
+                ComparatorKind::Made(Procedures {
+                    implied: Some(_),
+                    ..
+                })
+            )
+    }
+}
 
 /// The four procedures a made comparator bundles.
 #[derive(Clone, Copy)]
@@ -27,6 +44,9 @@ pub(crate) struct Procedures {
     pub(crate) equality: Value,
     pub(crate) ordering: Value,
     pub(crate) hash: Value,
+    /// The hash a hashed collection uses where the maker gave none, which
+    /// the standard equality procedure it gave implies.
+    pub(crate) implied: Option<Implied>,
 }
 
 /// How a comparator answers its questions.
@@ -50,6 +70,10 @@ pub(crate) enum ComparatorKind {
     /// A mapping, equal and ordered as the entries of mappings of one key
     /// comparator are, whose values the comparator `values` compares.
     Mapping { values: ComparatorHandle },
+    /// A hashmap, equal as hashmaps of one key comparator are, whose values
+    /// the comparator `values` compares, unordered and hashed by
+    /// `default-hash`.
+    Hashmap { values: ComparatorHandle },
 }
 
 /// The equivalence predicate a comparator of everything uses for its
@@ -98,6 +122,13 @@ pub(crate) enum Shape {
 }
 
 impl ComparatorKind {
+    /// Whether the type test holds of every value, so that it is answered
+    /// with no call and no walk: that of the default comparator and of the
+    /// comparators of an equivalence predicate.
+    pub(crate) fn admits_every_value(self) -> bool {
+        matches!(self, Self::Default | Self::Equivalence(_))
+    }
+
     /// Queues every object the kind holds.
     pub(crate) fn trace(&self, pending: &mut Vec<HeapRef>) {
         match *self {
@@ -106,6 +137,7 @@ impl ComparatorKind {
                 equality,
                 ordering,
                 hash,
+                implied: _,
             }) => pending.extend(
                 [type_test, equality, ordering, hash]
                     .into_iter()
@@ -113,7 +145,7 @@ impl ComparatorKind {
             ),
             Self::Pair { car, cdr } => pending.extend([HeapRef::from(car), HeapRef::from(cdr)]),
             Self::Equivalence(_) | Self::Default => {}
-            Self::Mapping { values } => pending.push(values.into()),
+            Self::Mapping { values } | Self::Hashmap { values } => pending.push(values.into()),
             Self::Sequence(Sequence {
                 element,
                 type_test,
@@ -234,12 +266,18 @@ fn make_comparator(
     let equality = procedure(equality)?;
     let (ordering, ordered) = supplied_or(heap, ordering, &NO_ORDERING)?;
     let (hash, hashable) = supplied_or(heap, hash, &NO_HASH)?;
+    let implied = if hashable {
+        None
+    } else {
+        Implied::of_equality(heap, equality)
+    };
     Ok(Value::Comparator(heap.alloc_comparator(ComparatorSlot {
         kind: ComparatorKind::Made(Procedures {
             type_test,
             equality,
             ordering,
             hash,
+            implied,
         }),
         ordered,
         hashable,
@@ -343,7 +381,8 @@ fn predicate(
         | ComparatorKind::Sequence(_)
         | ComparatorKind::Equivalence(_)
         | ComparatorKind::Default
-        | ComparatorKind::Mapping { .. } => Ok(Value::Native(heap.alloc_bound(asking, comparator))),
+        | ComparatorKind::Mapping { .. }
+        | ComparatorKind::Hashmap { .. } => Ok(Value::Native(heap.alloc_bound(asking, comparator))),
     }
 }
 
@@ -447,6 +486,24 @@ fn ask_made(machine: &mut Machine<'_>, procedures: Procedures, question: Questio
     machine.push_entry(entry);
     let count = question.inquiry().arity();
     machine.call(procedure, &objects[..count])
+}
+
+/// Asks `comparator` for the hash of `key` as a hashed collection of it
+/// does: a hash its maker gave, or when there is none the one its equality
+/// implies, which answers at once. The answer resumes the entry beneath.
+pub(crate) fn ask_hash(
+    machine: &mut Machine<'_>,
+    comparator: ComparatorHandle,
+    key: Value,
+) -> Result<Next, Error> {
+    if let ComparatorKind::Made(Procedures {
+        implied: Some(implied),
+        ..
+    }) = machine.heap.comparator(comparator).kind
+    {
+        return Ok(Next::Answer(Answer::Hash(implied.hash(machine.heap, key)?)));
+    }
+    ask(machine, comparator, Question::Hash(key))
 }
 
 /// A call of `procedure` with `arguments` whose value answers as a truth

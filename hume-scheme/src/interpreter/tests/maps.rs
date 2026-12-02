@@ -552,3 +552,379 @@ fn relations_and_set_theory_over_closures_read_back_whole_under_every_collection
         interpreter.heap.collect_always = None;
     }
 }
+
+/// An interpreter that has imported `(srfi 128)` and `(srfi 146 hash)`, with
+/// `c` a comparator of integers that hashes by `number-hash`.
+fn importing_hashmaps() -> Interpreter {
+    let mut interpreter = Interpreter::new();
+    eval(
+        &mut interpreter,
+        "(import (srfi 128) (srfi 146 hash))
+         (define c (make-comparator integer? = < number-hash))",
+    );
+    interpreter
+}
+
+#[test]
+fn a_hashmap_held_only_by_another_hashmaps_value_survives_collections_and_reads_back() {
+    for collection in [Collection::Full, Collection::Young] {
+        let mut interpreter = importing_hashmaps();
+        eval(
+            &mut interpreter,
+            "(define outer
+               (hashmap c 1 (hashmap c 10 (list 'a \"s\") 20 (vector 1))))",
+        );
+        match collection {
+            Collection::Full => interpreter.collect(),
+            Collection::Young => interpreter.collect_young(),
+        }
+        assert_values(
+            &mut interpreter,
+            &[
+                (
+                    "(hashmap-ref/default (car (hashmap-values outer)) 10 #f)",
+                    "(a \"s\")",
+                ),
+                (
+                    "(hashmap-ref/default (car (hashmap-values outer)) 20 #f)",
+                    "#(1)",
+                ),
+                ("(hashmap-size outer)", "1"),
+            ],
+        );
+    }
+}
+
+#[test]
+fn an_unreachable_hashmap_is_reclaimed_with_its_nodes() {
+    let mut interpreter = importing_hashmaps();
+    eval(&mut interpreter, "(define keep (hashmap c 1 'a 2 'b))");
+    interpreter.collect();
+    let before = interpreter.heap().census();
+    eval(&mut interpreter, "(hashmap c 1 'a 2 'b 3 'c 4 'd 5 'e)");
+    let grown = interpreter.heap().census().since(&before);
+    assert!(grown.hashed.live >= 1 && grown.trie_nodes.live >= 1);
+    interpreter.collect();
+    let after = interpreter.heap().census().since(&before);
+    assert_eq!(after.hashed.live, 0);
+    assert_eq!(after.trie_nodes.live, 0);
+    assert_values(&mut interpreter, &[("(hashmap-size keep)", "2")]);
+}
+
+#[test]
+fn a_hashmap_construction_over_closure_comparators_reads_back_whole_under_every_collection() {
+    for collection in [Collection::Full, Collection::Young] {
+        let mut interpreter = real_comparators();
+        eval(
+            &mut interpreter,
+            "(import (srfi 146 hash))
+             (define lc (make-list-comparator closures list? null? car cdr))
+             (define keys (do ((i 49 (- i 1)) (acc '() (cons (list i) acc))) ((< i 0) acc)))",
+        );
+        interpreter.heap.collect_always = Some(collection);
+        let before = interpreter.heap.stats.collections;
+        let value = eval(
+            &mut interpreter,
+            "(hashmap-size
+               (alist->hashmap
+                 lc (map (lambda (k) (cons (list (car k)) (list (* 2 (car k))))) keys)))",
+        );
+        assert!(
+            interpreter.heap.stats.collections - before >= 50,
+            "{collection:?}: collections between the asks"
+        );
+        assert_eq!(written(&interpreter, value), "50");
+        interpreter.heap.collect_always = None;
+        assert_values(
+            &mut interpreter,
+            &[
+                (
+                    "(let ((h (alist->hashmap lc (map (lambda (k) (cons (list (car k)) (car k))) keys))))
+                       (apply + (map (lambda (k) (hashmap-ref/default h k -1000)) keys)))",
+                    "1225",
+                ),
+                ("(length keys)", "50"),
+            ],
+        );
+    }
+}
+
+#[test]
+fn a_hashmap_lookup_over_natives_starts_no_frame() {
+    let mut interpreter = importing_hashmaps();
+    eval(&mut interpreter, "(define h (hashmap c 1 'a 2 'b))");
+    let none = frames_started(&mut interpreter, "(list 1 2 3 4)", "(1 2 3 4)");
+    for (source, expected) in [
+        ("(hashmap-contains? h 2)", "#t"),
+        ("(hashmap-ref/default h 3 'no)", "no"),
+        ("(hashmap-size (hashmap c 5 'x 6 'y))", "2"),
+        ("(hashmap-size (alist->hashmap c '((1 . a) (2 . b))))", "2"),
+    ] {
+        assert_eq!(
+            frames_started(&mut interpreter, source, expected),
+            none,
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn a_key_stored_in_a_hashmap_is_frozen_once() {
+    let mut interpreter = importing_hashmaps();
+    eval(
+        &mut interpreter,
+        "(define lc (make-list-comparator c list? null? car cdr))
+         (define frozen '(1 2))
+         (define fresh (list 1 2))",
+    );
+    let before = interpreter.heap.stats.freeze_steps;
+    eval(&mut interpreter, "(hashmap lc frozen 'v)");
+    assert_eq!(interpreter.heap.stats.freeze_steps, before);
+    eval(&mut interpreter, "(hashmap lc fresh 'v)");
+    assert_eq!(interpreter.heap.stats.freeze_steps, before + 2);
+    eval(&mut interpreter, "(hashmap lc fresh 'v)");
+    assert_eq!(interpreter.heap.stats.freeze_steps, before + 2);
+    assert_eq!(
+        eval_error(&mut interpreter, "(set-car! fresh 9)").message(),
+        "immutable object"
+    );
+    let value = eval(
+        &mut interpreter,
+        "(let ((v (vector 1))) (hashmap lc '(1) v) (vector-set! v 0 2) v)",
+    );
+    assert_eq!(written(&interpreter, value), "#(2)");
+}
+
+#[test]
+fn a_native_that_returns_a_hashmap_of_another_interpreter_panics() {
+    let mut other = importing_hashmaps();
+    let (foreign, _kept) = eval_rooted(&mut other, "(hashmap c 1 'a)");
+    let mut interpreter = Interpreter::new();
+    interpreter.define_native("value", Arity::Exactly(0), move |_, _| Ok(foreign));
+    interpreter.define_native("irritant", Arity::Exactly(0), move |_, _| {
+        Err(Error::new("failed", [foreign]))
+    });
+    for source in ["(value)", "(irritant)"] {
+        let message = panic_message(|| {
+            let _ = interpreter.eval(SOURCE_NAME, source);
+        });
+        assert_eq!(
+            message, "access through a handle from another heap",
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn hashmap_updates_and_lookups_over_closures_read_back_whole_under_every_collection() {
+    for collection in [Collection::Full, Collection::Young] {
+        let mut interpreter = real_comparators();
+        eval(
+            &mut interpreter,
+            "(import (srfi 146 hash))
+             (define lc (make-list-comparator closures list? null? car cdr))
+             (define (keys n) (do ((i (- n 1) (- i 1)) (acc '() (cons (list i) acc))) ((< i 0) acc)))",
+        );
+        interpreter.heap.collect_always = Some(collection);
+        let before = interpreter.heap.stats.collections;
+        eval(
+            &mut interpreter,
+            "(define h
+               (let loop ((ks (keys 20)) (acc (hashmap lc)))
+                 (if (null? ks) acc
+                     (loop (cdr ks) (hashmap-set acc (list (car (car ks))) (car ks))))))",
+        );
+        for (source, text) in [
+            ("(hashmap-size h)", "20"),
+            (
+                "(apply + (map (lambda (k) (car (hashmap-ref h (list (car k))))) (keys 20)))",
+                "190",
+            ),
+            (
+                "(hashmap-ref h (list 7) (lambda () (list 'none)) (lambda (v) (cons 'got (list v))))",
+                "(got (7))",
+            ),
+            (
+                "(hashmap-ref h (list 99) (lambda () (list 'none)))",
+                "(none)",
+            ),
+            (
+                "(hashmap-ref (hashmap-update h (list 99) (lambda (v) (list v v)) (lambda () (list 'none))) (list 99))",
+                "((none) (none))",
+            ),
+            (
+                "(call-with-values
+                   (lambda () (hashmap-intern h (list 50) (lambda () (list 'fresh 50))))
+                   (lambda (m v) (list (hashmap-ref m (list 50)) v (hashmap-size m))))",
+                "((fresh 50) (fresh 50) 21)",
+            ),
+        ] {
+            let value = eval(&mut interpreter, source);
+            assert_eq!(
+                written(&interpreter, value),
+                text,
+                "{collection:?}: {source}"
+            );
+        }
+        assert!(
+            interpreter.heap.stats.collections - before >= 40,
+            "{collection:?}: collections between the asks"
+        );
+        interpreter.heap.collect_always = None;
+    }
+}
+
+#[test]
+fn hashmap_iterations_searches_and_set_theory_over_closures_read_back_whole_under_every_collection()
+{
+    for collection in [Collection::Full, Collection::Young] {
+        let mut interpreter = real_comparators();
+        eval(
+            &mut interpreter,
+            "(import (srfi 146 hash))
+             (define (build comparator to from step)
+               (let loop ((i from) (acc (hashmap comparator)))
+                 (if (> i to) acc
+                     (loop (+ i step) (hashmap-set acc i (list i))))))
+             (define m (build closures 29 0 1))
+             (define evens (build closures 28 0 2))
+             (define evens-again (build closures 28 0 2))
+             (define evens-up
+               (hashmap-map (lambda (k v) (values k (list (+ k 1)))) closures evens))
+             (define odds (build closures 29 1 2))
+             (define threes (build closures 27 0 3))
+             (define sixes (build closures 24 0 6))
+             (define values-by-car
+               (make-comparator (lambda (x) #t) (lambda (a b) (equal? a b)) #f #f))
+             (define of-hashmaps (make-hashmap-comparator values-by-car))",
+        );
+        interpreter.heap.collect_always = Some(collection);
+        let before = interpreter.heap.stats.collections;
+        let cases: Vec<(&str, String)> = vec![
+            (
+                "(let ((r (hashmap-map (lambda (k v) (values (* 2 k) (list k v))) closures m)))
+                   (list (hashmap-size r) (hashmap-fold (lambda (k v acc) (+ k acc)) 0 r)
+                         (hashmap-ref r 20)))",
+                "(30 870 (10 (10)))".to_string(),
+            ),
+            (
+                "(hashmap->alist (hashmap-unfold (lambda (s) (>= s 30)) (lambda (s) (values s (list s)))
+                                                (lambda (s) (+ s 1)) 0 closures))",
+                written_entries(30, |i| format!("({i} {i})")),
+            ),
+            (
+                "(hashmap-fold (lambda (k v acc) (cons (list k) acc)) '() m)",
+                format!(
+                    "({})",
+                    (0..30)
+                        .rev()
+                        .map(|i| format!("({i})"))
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                ),
+            ),
+            (
+                "(hashmap-map->list (lambda (k v) (cons k v)) m)",
+                written_entries(30, |i| format!("({i} {i})")),
+            ),
+            (
+                "(hashmap-keys (hashmap-filter (lambda (k v) (list (even? k)) (even? k)) m))",
+                written_entries(15, |i| format!("{}", 2 * i)),
+            ),
+            (
+                "(call-with-values
+                   (lambda () (hashmap-partition (lambda (k v) (list k) (even? k)) m))
+                   (lambda (yes no) (list (hashmap-size yes) (hashmap-size no) (hashmap-keys no))))",
+                format!(
+                    "(15 15 ({}))",
+                    (0..15)
+                        .map(|i| (2 * i + 1).to_string())
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                ),
+            ),
+            ("(hashmap-size (hashmap-union evens threes))", "20".to_string()),
+            ("(hashmap-size (hashmap-intersection evens threes))", "5".to_string()),
+            ("(hashmap-size (hashmap-difference evens threes))", "10".to_string()),
+            ("(hashmap-size (hashmap-xor evens threes))", "15".to_string()),
+            (
+                "(hashmap-keys (hashmap-intersection sixes evens threes))",
+                "(0 6 12 18 24)".to_string(),
+            ),
+            ("(hashmap-disjoint? evens odds)", "#t".to_string()),
+            ("(hashmap-disjoint? evens threes)", "#f".to_string()),
+            ("(hashmap=? values-by-car evens evens-again)", "#t".to_string()),
+            ("(hashmap=? values-by-car evens evens-up)", "#f".to_string()),
+            ("(hashmap<=? values-by-car sixes evens)", "#t".to_string()),
+            ("(hashmap<? values-by-car sixes evens)", "#t".to_string()),
+            ("(hashmap>? values-by-car evens sixes)", "#t".to_string()),
+            ("(hashmap<=? values-by-car threes evens)", "#f".to_string()),
+            ("(=? of-hashmaps evens evens-again)", "#t".to_string()),
+            ("(=? of-hashmaps evens evens-up)", "#f".to_string()),
+            (
+                "(= (comparator-hash of-hashmaps evens) (comparator-hash of-hashmaps evens-again))",
+                "#t".to_string(),
+            ),
+            (
+                "(comparator-test-type hashmap-comparator evens)",
+                "#t".to_string(),
+            ),
+        ];
+        for (source, expected) in &cases {
+            let value = eval(&mut interpreter, source);
+            assert_eq!(
+                written(&interpreter, value),
+                *expected,
+                "{collection:?}: {source}"
+            );
+        }
+        let searches = [
+            (
+                "(hashmap-search m 70 (lambda (insert ignore) (insert (list 70) (list 'o)))
+                                 (lambda (k v update remove) 'unused))",
+                "(31 (o))",
+            ),
+            (
+                "(hashmap-search m 70 (lambda (insert ignore) (ignore (list 'o)))
+                                 (lambda (k v update remove) 'unused))",
+                "(30 (o))",
+            ),
+            (
+                "(hashmap-search m 7 (lambda (insert ignore) 'unused)
+                                (lambda (k v update remove) (update 70 (list k v) (list 'o))))",
+                "(30 (o))",
+            ),
+            (
+                "(hashmap-search m 7 (lambda (insert ignore) 'unused)
+                                (lambda (k v update remove) (remove (list 'o))))",
+                "(29 (o))",
+            ),
+        ];
+        for (source, expected) in searches {
+            let wrapped = format!(
+                "(call-with-values (lambda () {source})
+                   (lambda (r o) (list (hashmap-size r) o)))"
+            );
+            let value = eval(&mut interpreter, &wrapped);
+            assert_eq!(
+                written(&interpreter, value),
+                expected,
+                "{collection:?}: {source}"
+            );
+        }
+        let value = eval(
+            &mut interpreter,
+            "(call-with-values
+               (lambda ()
+                 (hashmap-search m 7 (lambda (insert ignore) 'unused)
+                                 (lambda (k v update remove) (update 70 (list k v) 'o))))
+               (lambda (r o) (hashmap-ref r 70)))",
+        );
+        assert_eq!(written(&interpreter, value), "(7 (7))", "{collection:?}");
+        assert!(
+            interpreter.heap.stats.collections - before >= 100,
+            "{collection:?}: collections between the answers"
+        );
+        interpreter.heap.collect_always = None;
+    }
+}

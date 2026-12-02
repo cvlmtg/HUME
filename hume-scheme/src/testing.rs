@@ -172,6 +172,52 @@ pub(crate) const SRFI_146_NAMES: &[&str] = &[
     "mapping-split!",
 ];
 
+/// The names of `(srfi 146)` that SRFI 146 describes for mappings with
+/// ordered keys only (srfi-146.txt:250-296), and that `(srfi 146 hash)`
+/// leaves out.
+pub(crate) const SRFI_146_ORDERED_ONLY: &[&str] = &[
+    "mapping/ordered",
+    "mapping-unfold/ordered",
+    "alist->mapping/ordered",
+    "alist->mapping/ordered!",
+    "mapping-min-key",
+    "mapping-max-key",
+    "mapping-min-value",
+    "mapping-max-value",
+    "mapping-min-entry",
+    "mapping-max-entry",
+    "mapping-key-predecessor",
+    "mapping-key-successor",
+    "mapping-range=",
+    "mapping-range<",
+    "mapping-range>",
+    "mapping-range<=",
+    "mapping-range>=",
+    "mapping-range=!",
+    "mapping-range<!",
+    "mapping-range>!",
+    "mapping-range<=!",
+    "mapping-range>=!",
+    "mapping-split",
+    "mapping-split!",
+    "mapping-catenate",
+    "mapping-catenate!",
+    "mapping-map/monotone",
+    "mapping-map/monotone!",
+    "mapping-fold/reverse",
+];
+
+/// The exports of `(srfi 146 hash)`: those of `(srfi 146)` but the ones for
+/// ordered keys, each with its prefix `mapping` replaced by `hashmap`
+/// (srfi-146.txt:64-65).
+pub(crate) fn srfi_146_hash_names() -> Vec<String> {
+    SRFI_146_NAMES
+        .iter()
+        .filter(|name| !SRFI_146_ORDERED_ONLY.contains(name))
+        .map(|name| name.replace("mapping", "hashmap"))
+        .collect()
+}
+
 /// The source name the tests evaluate and compile under.
 pub(crate) const SOURCE_NAME: &str = "test";
 

@@ -1,4 +1,4 @@
-use super::super::tests::{importing_symbols, raises};
+use super::super::tests::{importing_hashed, importing_symbols, raises};
 use crate::testing::{assert_values, eval, eval_error};
 
 /// Defines `mc`, the comparator of mappings over the default comparator's
@@ -224,4 +224,151 @@ fn an_ordering_between_closure_value_procedures_asks_equality_before_order() {
             ("(reverse log)", "((= 1 1) (= 5 7) (< 5 7))"),
         ],
     );
+}
+
+/// Defines `hc`, the comparator of hashmaps over the default comparator's
+/// values, and the hashmaps the cases compare.
+const HASHMAP_FIXTURES: &str = "
+    (define hc (make-hashmap-comparator d))
+    (define h1 (hashmap d 'a 1 'b 2 'c 3))
+    (define h2 (hashmap d 'c 3 'a 1 'b 2))
+    (define h3 (hashmap d 'a 1 'b 2))
+    (define h4 (hashmap d 'a 1 'b 2 'c 4))
+    (define h5 (hashmap d 'a 1 'c 3))";
+
+fn with_hashmaps() -> crate::interpreter::Interpreter {
+    let mut interpreter = importing_hashed();
+    eval(&mut interpreter, HASHMAP_FIXTURES);
+    interpreter
+}
+
+#[test]
+fn a_hashmap_comparator_is_a_comparator_of_hashmaps_that_hashes_but_does_not_order() {
+    let mut interpreter = with_hashmaps();
+    assert_values(
+        &mut interpreter,
+        &[
+            ("(comparator? hc)", "#t"),
+            ("(comparator-ordered? hc)", "#f"),
+            ("(comparator-hashable? hc)", "#t"),
+            ("(comparator-test-type hc h1)", "#t"),
+            ("(comparator-test-type hc (hashmap d))", "#t"),
+            ("(comparator-test-type hc '((a . 1)))", "#f"),
+            ("(comparator-test-type hc 5)", "#f"),
+            ("((comparator-type-test-predicate hc) h1)", "#t"),
+            ("((comparator-equality-predicate hc) h1 h2)", "#t"),
+            ("((comparator-equality-predicate hc) h1 h4)", "#f"),
+            ("(exact-integer? ((comparator-hash-function hc) h1))", "#t"),
+            ("(eq? hc (make-hashmap-comparator d))", "#f"),
+        ],
+    );
+    raises(
+        &mut interpreter,
+        "(<? hc h1 h2)",
+        "comparator has no ordering procedure",
+        &[],
+    );
+    raises(
+        &mut interpreter,
+        "(make-hashmap-comparator 5)",
+        "not a comparator",
+        &["5"],
+    );
+}
+
+#[test]
+fn hashmap_equality_is_hashmap_equality_under_the_value_comparator() {
+    let mut interpreter = with_hashmaps();
+    eval(
+        &mut interpreter,
+        "(define loose (make-hashmap-comparator (make-comparator (lambda (x) #t) (lambda (a b) #t) #f #f)))
+         (define other (make-comparator symbol? eq? #f symbol-hash))
+         (define foreign (hashmap other 'a 1 'b 2 'c 3))",
+    );
+    assert_values(
+        &mut interpreter,
+        &[
+            ("(=? hc h1 h2)", "#t"),
+            ("(=? hc h1 h3)", "#f"),
+            ("(=? hc h1 h4)", "#f"),
+            ("(=? loose h1 h4)", "#t"),
+            ("(=? hc h1 h2 h1)", "#t"),
+            ("(=? hc h1 foreign)", "#f"),
+        ],
+    );
+}
+
+#[test]
+fn the_hash_of_a_hashmap_comparator_is_default_hash_and_ignores_the_order_of_entries() {
+    let mut interpreter = with_hashmaps();
+    assert_values(
+        &mut interpreter,
+        &[
+            ("(= (comparator-hash hc h1) (default-hash h1))", "#t"),
+            ("(= (comparator-hash hc h1) (comparator-hash hc h2))", "#t"),
+            (
+                "(= (comparator-hash hc h1) (comparator-hash hc (hashmap-copy h1)))",
+                "#t",
+            ),
+            ("(= (comparator-hash hc h1) (comparator-hash hc h3))", "#f"),
+            (
+                "(= (comparator-hash hashmap-comparator h1) (default-hash h1))",
+                "#t",
+            ),
+            (
+                "(= (comparator-hash hc h1)
+                    (comparator-hash (make-hashmap-comparator (make-equal-comparator)) h1))",
+                "#t",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_hashmap_comparator_makes_hashmaps_keys_of_hashmaps() {
+    let mut interpreter = with_hashmaps();
+    for comparator in ["hc", "hashmap-comparator"] {
+        eval(
+            &mut interpreter,
+            &format!(
+                "(define keyed (hashmap {comparator} h1 \"a\" h2 \"b\" h3 \"c\" h4 \"d\" h5 \"e\"))"
+            ),
+        );
+        assert_values(
+            &mut interpreter,
+            &[
+                (
+                    "(list (hashmap-ref keyed h1) (hashmap-ref keyed h2) (hashmap-ref keyed h3)
+                           (hashmap-ref keyed h4) (hashmap-ref keyed h5))",
+                    "(\"a\" \"a\" \"c\" \"d\" \"e\")",
+                ),
+                ("(hashmap-size keyed)", "4"),
+            ],
+        );
+    }
+}
+
+#[test]
+fn the_hashmap_comparator_variable_is_a_comparator_the_default_comparator_does_not_use() {
+    let mut interpreter = with_hashmaps();
+    assert_values(
+        &mut interpreter,
+        &[
+            ("(comparator? hashmap-comparator)", "#t"),
+            ("(comparator-ordered? hashmap-comparator)", "#f"),
+            ("(comparator-hashable? hashmap-comparator)", "#t"),
+            ("(=? hashmap-comparator h1 h2)", "#t"),
+            ("(=? hashmap-comparator h1 h4)", "#f"),
+            ("(eq? hashmap-comparator hashmap-comparator)", "#t"),
+        ],
+    );
+    let error = eval_error(&mut interpreter, "(<? (make-default-comparator) h3 h5)");
+    assert_eq!(error.message(), "values have no ordering");
+}
+
+#[test]
+fn a_hashmap_comparator_asked_about_a_non_hashmap_raises() {
+    let mut interpreter = with_hashmaps();
+    raises(&mut interpreter, "(=? hc h1 5)", "not a hashmap", &["5"]);
+    raises(&mut interpreter, "(=? hc 5 h1)", "not a hashmap", &["5"]);
 }

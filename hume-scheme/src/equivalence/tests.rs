@@ -488,3 +488,132 @@ fn equal_steps_on_two_mappings_are_linear_in_their_entries() {
     assert!(n >= 2000, "{n}");
     assert!(twice <= 2 * n + PRECHECK_STEPS, "{twice} > 2 * {n}");
 }
+
+/// An interpreter that has imported `(srfi 128)`, `(srfi 146)` and
+/// `(srfi 146 hash)`, with `c` and `d` two comparators of integers alike in
+/// all but identity, and `seven` a comparator of any value by `equal?` whose
+/// hash is 7 for every one, which puts every key in one run.
+fn importing_hashmaps() -> Interpreter {
+    let mut interpreter = importing_mappings();
+    eval(
+        &mut interpreter,
+        "(import (srfi 146 hash))
+         (define seven (make-comparator (lambda (x) #t) equal? #f (lambda (x) 7)))",
+    );
+    interpreter
+}
+
+#[test]
+fn equal_compares_two_hashmaps_by_their_comparator_and_entries_whatever_their_order() {
+    let mut interpreter = importing_hashmaps();
+    assert_values(
+        &mut interpreter,
+        &[
+            (
+                "(equal? (hashmap c 1 'a 2 '(b) 40 'x) (hashmap c 40 'x 2 (list 'b) 1 'a))",
+                "#t",
+            ),
+            (
+                "(equal? (hashmap seven 1 'a \"k\" '(b) '(k) 'x) (hashmap seven '(k) 'x 1 'a (string #\\k) (list 'b)))",
+                "#t",
+            ),
+            ("(equal? (hashmap c) (hashmap c))", "#t"),
+            ("(let ((h (hashmap c 1 'a))) (equal? h h))", "#t"),
+            ("(equal? (hashmap c 1 'a 2 'b) (hashmap c 1 'a 2 'x))", "#f"),
+            (
+                "(equal? (hashmap seven 1 'a 2 'b) (hashmap seven 2 'b 1 'x))",
+                "#f",
+            ),
+            (
+                "(equal? (hashmap seven 1 'a 2 'b) (hashmap seven 1 'a 3 'b))",
+                "#f",
+            ),
+            ("(equal? (hashmap c 1 'a 2 'b) (hashmap c 1 'a))", "#f"),
+            ("(equal? (hashmap c 1 'a) (hashmap d 1 'a))", "#f"),
+            ("(equal? (hashmap c 1 'a) (mapping/ordered c 1 'a))", "#f"),
+            ("(equal? (mapping/ordered c 1 'a) (hashmap c 1 'a))", "#f"),
+            ("(equal? (hashmap c 1 'a) '((1 . a)))", "#f"),
+            (
+                "(length (member (hashmap c 1 'a) (list 1 (hashmap c 1 'a) 2)))",
+                "2",
+            ),
+            (
+                "(equal? (list 1 (hashmap c 1 'a) 2) (list 1 (hashmap c 1 'a) 3))",
+                "#f",
+            ),
+            (
+                "(equal? (vector (hashmap seven 1 'a 2 'b) 2) (vector (hashmap seven 2 'b 1 'a) 2))",
+                "#t",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn equal_returns_on_hashmaps_whose_values_hold_the_hashmaps() {
+    let mut interpreter = importing_hashmaps();
+    eval(
+        &mut interpreter,
+        "(define (self-holding comparator)
+           (let* ((v (vector #f)) (w (vector #f))
+                  (h (hashmap comparator 1 v 2 w)))
+             (vector-set! v 0 h)
+             (vector-set! w 0 h)
+             h))",
+    );
+    assert_values(
+        &mut interpreter,
+        &[
+            ("(equal? (self-holding c) (self-holding c))", "#t"),
+            ("(equal? (self-holding seven) (self-holding seven))", "#t"),
+            ("(equal? (self-holding c) (self-holding d))", "#f"),
+        ],
+    );
+}
+
+#[test]
+fn equal_returns_on_hashmaps_whose_keys_reach_the_hashmaps() {
+    let mut interpreter = importing_hashmaps();
+    eval(
+        &mut interpreter,
+        "(define (reaching)
+           (let* ((v (vector #f)) (w (vector #f))
+                  (h (hashmap seven (vector (hashmap c 1 v)) 'x (vector (hashmap c 2 w)) 'y)))
+             (vector-set! v 0 h)
+             (vector-set! w 0 h)
+             h))",
+    );
+    assert_values(
+        &mut interpreter,
+        &[
+            ("(equal? (reaching) (reaching))", "#t"),
+            ("(hashmap-size (reaching))", "2"),
+        ],
+    );
+}
+
+#[test]
+fn equal_steps_on_two_hashmaps_are_linear_in_their_entries() {
+    let mut interpreter = importing_hashmaps();
+    eval(
+        &mut interpreter,
+        "(define (alist n)
+           (let loop ((i (- n 1)) (acc '()))
+             (if (< i 0) acc (loop (- i 1) (cons (cons i (* 2 i)) acc)))))",
+    );
+    let mut steps = |entries: usize| {
+        eval(
+            &mut interpreter,
+            &format!(
+                "(define x (alist->hashmap c (alist {entries})))
+                 (define y (alist->hashmap c (reverse (alist {entries}))))"
+            ),
+        );
+        let before = interpreter.heap().stats.equal_steps.get();
+        assert_values(&mut interpreter, &[("(equal? x y)", "#t")]);
+        interpreter.heap().stats.equal_steps.get() - before
+    };
+    let (n, twice) = (steps(1000), steps(2000));
+    assert!(n >= 2000, "{n}");
+    assert!(twice <= 2 * n + PRECHECK_STEPS, "{twice} > 2 * {n}");
+}

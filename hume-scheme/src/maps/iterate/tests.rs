@@ -1,4 +1,4 @@
-use super::super::tests::{importing_symbols, raises};
+use super::super::tests::{importing_hashed, importing_symbols, raises};
 use crate::testing::{assert_values, eval, eval_error};
 
 #[test]
@@ -559,4 +559,389 @@ fn find_returns_the_least_satisfying_entry_and_failure_may_return_several_values
             ),
         ],
     );
+}
+
+/// An interpreter with `hm`, the hashmap of `a`, `b` and `c` to 1, 2 and 3
+/// under the default comparator, and `wide`, the one of the symbols `k0` to
+/// `k29` to their numbers.
+fn hashmaps() -> crate::interpreter::Interpreter {
+    let mut interpreter = importing_hashed();
+    eval(
+        &mut interpreter,
+        "(define hm (hashmap d 'a 1 'b 2 'c 3))
+         (define wide
+           (let loop ((i 29) (acc (hashmap d)))
+             (if (< i 0) acc
+                 (loop (- i 1)
+                       (hashmap-set acc (string->symbol (string-append \"k\" (number->string i))) i)))))",
+    );
+    interpreter
+}
+
+#[test]
+fn the_hashmap_iteration_procedures_follow_the_reference_cases() {
+    let mut interpreter = hashmaps();
+    assert_values(
+        &mut interpreter,
+        &[
+            (
+                "(call-with-values
+                   (lambda () (hashmap-find (lambda (k v) (and (eq? k 'b) (= v 2)))
+                                            hm (lambda () (error \"unused\"))))
+                   list)",
+                "(b 2)",
+            ),
+            (
+                "(call-with-values
+                   (lambda () (hashmap-find (lambda (k v) (eq? k 'z)) hm (lambda () 42)))
+                   list)",
+                "(42)",
+            ),
+            ("(hashmap-count (lambda (k v) (>= v 2)) hm)", "2"),
+            ("(hashmap-any? (lambda (k v) (= v 3)) hm)", "#t"),
+            ("(hashmap-any? (lambda (k v) (= v 4)) hm)", "#f"),
+            ("(hashmap-every? (lambda (k v) (<= v 3)) hm)", "#t"),
+            ("(hashmap-every? (lambda (k v) (<= v 2)) hm)", "#f"),
+            (
+                "(hashmap-ref
+                   (hashmap-map (lambda (k v) (values (symbol->string k) (* 10 v))) d hm)
+                   \"b\")",
+                "20",
+            ),
+            (
+                "(let ((counter 0))
+                   (hashmap-for-each (lambda (k v) (set! counter (+ counter v))) hm)
+                   counter)",
+                "6",
+            ),
+            ("(hashmap-fold (lambda (k v acc) (+ v acc)) 0 hm)", "6"),
+            (
+                "(apply + (hashmap-map->list (lambda (k v) (* v v)) hm))",
+                "14",
+            ),
+            (
+                "(hashmap-size (hashmap-filter (lambda (k v) (<= v 2)) hm))",
+                "2",
+            ),
+            (
+                "(hashmap-size (hashmap-remove (lambda (k v) (<= v 2)) hm))",
+                "1",
+            ),
+            (
+                "(call-with-values
+                   (lambda () (hashmap-partition (lambda (k v) (eq? k 'b)) hm))
+                   (lambda (yes no) (list (hashmap->alist yes) (hashmap-size no))))",
+                "(((b . 2)) 2)",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn every_hashmap_walk_visits_the_entries_in_the_order_hashmap_to_alist_gives() {
+    let mut interpreter = hashmaps();
+    for (name, result) in [
+        ("hashmap-count", "#t"),
+        ("hashmap-any?", "#f"),
+        ("hashmap-every?", "#t"),
+        ("hashmap-map->list", "#t"),
+        ("hashmap-filter", "#t"),
+        ("hashmap-remove", "#f"),
+        ("hashmap-partition", "#t"),
+        ("hashmap-for-each", "#t"),
+    ] {
+        let source = format!(
+            "(let ((log '()))
+               ({name} (lambda (k v) (set! log (cons (cons k v) log)) {result}) wide)
+               (equal? (reverse log) (hashmap->alist wide)))"
+        );
+        assert_values(&mut interpreter, &[(&source, "#t")]);
+    }
+    assert_values(
+        &mut interpreter,
+        &[
+            (
+                "(let ((log '()))
+                   (hashmap-find (lambda (k v) (set! log (cons (cons k v) log)) #f)
+                                 wide (lambda () 0))
+                   (equal? (reverse log) (hashmap->alist wide)))",
+                "#t",
+            ),
+            (
+                "(equal? (hashmap-fold (lambda (k v acc) (cons (cons k v) acc)) '() wide)
+                        (reverse (hashmap->alist wide)))",
+                "#t",
+            ),
+            (
+                "(let ((log '()))
+                   (hashmap-map (lambda (k v) (set! log (cons (cons k v) log)) (values k v))
+                                d wide)
+                   (equal? (reverse log) (hashmap->alist wide)))",
+                "#t",
+            ),
+            (
+                "(equal? (hashmap-map->list cons wide) (hashmap->alist wide))",
+                "#t",
+            ),
+            (
+                "(call-with-values
+                   (lambda () (hashmap-find (lambda (k v) #t) wide (lambda () 0)))
+                   (lambda (k v) (equal? (cons k v) (car (hashmap->alist wide)))))",
+                "#t",
+            ),
+            (
+                "(call-with-values
+                   (lambda () (hashmap-pop wide))
+                   (lambda (rest k v) (equal? (cons k v) (car (hashmap->alist wide)))))",
+                "#t",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_hashmap_walk_keeps_the_entries_a_filter_selects_in_hash_order_under_the_same_comparator() {
+    let mut interpreter = hashmaps();
+    eval(
+        &mut interpreter,
+        "(define (keep p l)
+           (cond ((null? l) '())
+                 ((p (car l)) (cons (car l) (keep p (cdr l))))
+                 (else (keep p (cdr l)))))
+         (define (even-entry? e) (even? (cdr e)))
+         (define (odd-entry? e) (odd? (cdr e)))",
+    );
+    assert_values(
+        &mut interpreter,
+        &[
+            (
+                "(equal? (hashmap->alist (hashmap-filter (lambda (k v) (even? v)) wide))
+                         (keep even-entry? (hashmap->alist wide)))",
+                "#t",
+            ),
+            (
+                "(equal? (hashmap->alist (hashmap-remove (lambda (k v) (even? v)) wide))
+                         (keep odd-entry? (hashmap->alist wide)))",
+                "#t",
+            ),
+            (
+                "(call-with-values
+                   (lambda () (hashmap-partition (lambda (k v) (even? v)) wide))
+                   (lambda (yes no)
+                     (list (equal? (hashmap->alist yes) (keep even-entry? (hashmap->alist wide)))
+                           (equal? (hashmap->alist no) (keep odd-entry? (hashmap->alist wide)))
+                           (eq? (hashmap-key-comparator yes) d)
+                           (eq? (hashmap-key-comparator no) d))))",
+                "(#t #t #t #t)",
+            ),
+            ("(eq? (hashmap-filter (lambda (k v) #t) hm) hm)", "#f"),
+            ("(equal? (hashmap-filter (lambda (k v) #t) hm) hm)", "#t"),
+            ("(hashmap-size (hashmap-filter (lambda (k v) #f) hm))", "0"),
+            ("(hashmap-size hm)", "3"),
+        ],
+    );
+}
+
+#[test]
+fn hashmap_any_every_and_find_stop_at_the_deciding_entry() {
+    let mut interpreter = hashmaps();
+    assert_values(
+        &mut interpreter,
+        &[
+            (
+                "(let ((n 0)) (hashmap-any? (lambda (k v) (set! n (+ n 1)) (= n 3)) wide) n)",
+                "3",
+            ),
+            (
+                "(let ((n 0)) (hashmap-every? (lambda (k v) (set! n (+ n 1)) (< n 4)) wide) n)",
+                "4",
+            ),
+            (
+                "(let ((n 0))
+                   (hashmap-find (lambda (k v) (set! n (+ n 1)) (= n 5)) wide (lambda () 0))
+                   n)",
+                "5",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn hashmap_map_keeps_the_earlier_of_two_keys_that_come_out_equal() {
+    let mut interpreter = hashmaps();
+    assert_values(
+        &mut interpreter,
+        &[
+            (
+                "(hashmap-size (hashmap-map (lambda (k v) (values 'same v)) d hm))",
+                "1",
+            ),
+            (
+                "(let ((m (hashmap-map (lambda (k v) (values 'same v)) d wide)))
+                   (= (hashmap-ref m 'same) (cdr (car (hashmap->alist wide)))))",
+                "#t",
+            ),
+            (
+                "(hashmap->alist (hashmap-map (lambda (k v) (values v k)) c hm))",
+                "((1 . a) (2 . b) (3 . c))",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn hashmap_map_checks_its_comparator_hashes_and_the_keys_it_gets() {
+    let mut interpreter = hashmaps();
+    raises(
+        &mut interpreter,
+        "(hashmap-map values (make-comparator integer? = < #f) hm)",
+        "comparator cannot hash the keys of a hashmap",
+        &["#<comparator>"],
+    );
+    raises(
+        &mut interpreter,
+        "(hashmap-map (lambda (k v) (values k v)) 5 hm)",
+        "not a comparator",
+        &["5"],
+    );
+    raises(
+        &mut interpreter,
+        "(hashmap-map (lambda (k v) (values 'x v)) c hm)",
+        "comparator type check failed",
+        &["x"],
+    );
+}
+
+#[test]
+fn a_procedure_that_returns_the_wrong_number_of_values_to_a_hashmap_walk_raises() {
+    let mut interpreter = hashmaps();
+    for call in [
+        "(hashmap-map (lambda (k v) v) d hm)",
+        "(hashmap-map list d hm)",
+        "(hashmap-find (lambda (k v) (values #t #t)) hm (lambda () 0))",
+        "(hashmap-count (lambda (k v) (values)) hm)",
+        "(hashmap-fold (lambda (k v acc) (values 1 2)) 0 hm)",
+        "(hashmap-map->list (lambda (k v) (values 1 2)) hm)",
+        "(hashmap-filter (lambda (k v) (values)) hm)",
+    ] {
+        let error = eval_error(&mut interpreter, call);
+        assert_eq!(error.message(), "wrong number of values", "{call}");
+    }
+}
+
+#[test]
+fn a_non_procedure_raises_before_any_call_of_a_hashmap_walk() {
+    let mut interpreter = hashmaps();
+    eval(
+        &mut interpreter,
+        "(define calls 0)
+         (define (spy . args) (set! calls (+ calls 1)) #t)",
+    );
+    for call in [
+        "(hashmap-find spy hm 5)",
+        "(hashmap-find 5 hm spy)",
+        "(hashmap-count 5 hm)",
+        "(hashmap-any? 5 hm)",
+        "(hashmap-every? 5 hm)",
+        "(hashmap-map 5 d hm)",
+        "(hashmap-map->list 5 hm)",
+        "(hashmap-for-each 5 hm)",
+        "(hashmap-fold 5 0 hm)",
+        "(hashmap-filter 5 hm)",
+        "(hashmap-remove 5 hm)",
+        "(hashmap-partition 5 hm)",
+        "(hashmap-filter! 5 hm)",
+    ] {
+        raises(&mut interpreter, call, "not a procedure", &["5"]);
+    }
+    assert_values(&mut interpreter, &[("calls", "0")]);
+}
+
+#[test]
+fn a_non_hashmap_raises_in_every_hashmap_walk_and_a_mapping_is_not_one() {
+    let mut interpreter = hashmaps();
+    for call in [
+        "(hashmap-find values 5 list)",
+        "(hashmap-count values 5)",
+        "(hashmap-any? values 5)",
+        "(hashmap-every? values 5)",
+        "(hashmap-map values d 5)",
+        "(hashmap-map->list values 5)",
+        "(hashmap-for-each values 5)",
+        "(hashmap-fold values 0 5)",
+        "(hashmap-filter values 5)",
+        "(hashmap-remove values 5)",
+        "(hashmap-partition values 5)",
+        "(hashmap-filter! values 5)",
+        "(hashmap-remove! values 5)",
+        "(hashmap-partition! values 5)",
+    ] {
+        raises(&mut interpreter, call, "not a hashmap", &["5"]);
+    }
+}
+
+#[test]
+fn the_hashmap_walk_arities_are_the_srfi_ones() {
+    let mut interpreter = hashmaps();
+    for call in [
+        "(hashmap-find values hm)",
+        "(hashmap-find values hm list list)",
+        "(hashmap-count values)",
+        "(hashmap-any? values hm hm)",
+        "(hashmap-every? hm)",
+        "(hashmap-map values hm)",
+        "(hashmap-map->list values)",
+        "(hashmap-for-each values hm hm)",
+        "(hashmap-fold values hm)",
+        "(hashmap-filter values)",
+        "(hashmap-remove! values)",
+        "(hashmap-partition values hm hm)",
+    ] {
+        let error = eval_error(&mut interpreter, call);
+        assert_eq!(error.message(), "wrong number of arguments", "{call}");
+    }
+}
+
+#[test]
+fn a_hashmap_linear_walk_equals_its_pure_twin_and_spends_its_hashmap() {
+    let mut interpreter = hashmaps();
+    for (linear, pure) in [
+        ("hashmap-filter!", "hashmap-filter"),
+        ("hashmap-remove!", "hashmap-remove"),
+    ] {
+        eval(&mut interpreter, "(define taken (hashmap-copy wide))");
+        let source = format!(
+            "(equal? ({linear} (lambda (k v) (even? v)) taken)
+                     ({pure} (lambda (k v) (even? v)) wide))"
+        );
+        assert_values(&mut interpreter, &[(&source, "#t")]);
+        let error = eval_error(&mut interpreter, "(hashmap-size taken)");
+        assert_eq!(error.message(), "hashmap used after a linear update");
+    }
+}
+
+#[test]
+fn a_hashmap_linear_walk_checks_its_arguments_before_it_spends_the_hashmap() {
+    let mut interpreter = hashmaps();
+    eval(&mut interpreter, "(define taken (hashmap-copy hm))");
+    raises(
+        &mut interpreter,
+        "(hashmap-filter! 5 taken)",
+        "not a procedure",
+        &["5"],
+    );
+    assert_values(&mut interpreter, &[("(hashmap-size taken)", "3")]);
+}
+
+#[test]
+fn the_ordered_walks_have_no_hashmap_name() {
+    let mut interpreter = hashmaps();
+    for name in [
+        "hashmap-fold/reverse",
+        "hashmap-map/monotone",
+        "hashmap-map/monotone!",
+    ] {
+        let error = eval_error(&mut interpreter, name);
+        assert_eq!(error.message(), "unbound variable", "{name}");
+    }
 }

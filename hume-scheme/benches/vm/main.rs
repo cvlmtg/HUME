@@ -429,7 +429,10 @@ fn steel(workload: &Workload, runs: usize) -> Result<Timed, String> {
     steel.register_fn("noop0", || 1isize);
     steel.register_fn("noop1", |x: isize| x);
     steel.register_fn("noop3", |x: isize, _: isize, _: isize| x);
-    let definitions = format!("{COMMON}\n{}", workload.definitions);
+    let definitions = format!(
+        "{COMMON}\n{}",
+        workload.steel.unwrap_or(workload.definitions)
+    );
     steel
         .compile_and_run_raw_program(definitions)
         .map_err(|error| error.to_string())?;

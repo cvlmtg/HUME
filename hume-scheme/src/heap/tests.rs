@@ -668,6 +668,7 @@ fn comparator(heap: &mut Heap, ordered: bool) -> ComparatorHandle {
             equality,
             ordering,
             hash,
+            implied: None,
         }),
         ordered,
         hashable: false,

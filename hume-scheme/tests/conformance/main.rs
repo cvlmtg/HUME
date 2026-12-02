@@ -137,6 +137,7 @@ fn same_structure(heap: &Heap, a: Value, b: Value) -> bool {
         (Value::RecordType(a), Value::RecordType(b)) => a == b,
         (Value::Comparator(a), Value::Comparator(b)) => a == b,
         (Value::Mapping(a), Value::Mapping(b)) => a == b,
+        (Value::Hashmap(a), Value::Hashmap(b)) => a == b,
         _ => false,
     }
 }

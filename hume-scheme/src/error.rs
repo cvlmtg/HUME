@@ -671,14 +671,42 @@ impl Error {
         Self::new("comparator is not ordered", [comparator])
     }
 
+    /// The comparator `comparator`, which a hashmap needs to hash its keys,
+    /// has no hash function and an equality that implies none.
+    pub(crate) fn comparator_unhashed(comparator: Value) -> Self {
+        Self::new("comparator cannot hash the keys of a hashmap", [comparator])
+    }
+
     /// `value` was given where a mapping is due.
     pub(crate) fn not_a_mapping(value: Value) -> Self {
         Self::new("not a mapping", [value])
     }
 
+    /// `value` was given where a hashmap is due.
+    pub(crate) fn not_a_hashmap(value: Value) -> Self {
+        Self::new("not a hashmap", [value])
+    }
+
     /// `mapping` was taken by a linear update, so no procedure may read it.
     pub(crate) fn mapping_spent(mapping: Value) -> Self {
         Self::new("mapping used after a linear update", [mapping])
+    }
+
+    /// `hashmap` was taken by a linear update, so no procedure may read it.
+    pub(crate) fn hashmap_spent(hashmap: Value) -> Self {
+        Self::new("hashmap used after a linear update", [hashmap])
+    }
+
+    /// `hashmap`, which `hashmap-pop` was given with no failure procedure,
+    /// has no entry.
+    pub(crate) fn hashmap_empty(hashmap: Value) -> Self {
+        Self::new("hashmap is empty", [hashmap])
+    }
+
+    /// A hashmap holds no association for `key`, and the call has no
+    /// failure procedure to call.
+    pub(crate) fn hashmap_key_missing(key: Value) -> Self {
+        Self::new("key not in hashmap", [key])
     }
 
     /// `mapping`, which a read of its least or greatest entry was given,
@@ -699,6 +727,12 @@ impl Error {
         Self::new("mappings have distinct comparators", [first, second])
     }
 
+    /// A procedure that takes two hashmaps was given ones of the distinct
+    /// comparators `first` and `second`.
+    pub(crate) fn hashmap_comparators_distinct(first: Value, second: Value) -> Self {
+        Self::new("hashmaps have distinct comparators", [first, second])
+    }
+
     /// The arguments that alternate keys and values end with `key`, which
     /// has no value.
     pub(crate) fn key_without_value(key: Value) -> Self {
@@ -714,7 +748,7 @@ impl Error {
     /// The `failure` or `success` procedure of a search returned other
     /// values than the ones its continuation computed: it invoked none, or
     /// invoked one outside tail position.
-    pub(crate) fn mapping_search_unfinished() -> Self {
+    pub(crate) fn search_unfinished() -> Self {
         Self::new(
             "search procedure did not return a continuation's values",
             [],

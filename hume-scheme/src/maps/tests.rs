@@ -33,6 +33,23 @@ pub(super) fn importing_symbols() -> Interpreter {
     interpreter
 }
 
+/// An interpreter that has imported `(srfi 128)` and `(srfi 146 hash)`,
+/// with `c` a comparator of non-negative integers that hashes each to
+/// itself, so a hashmap of small integers reads in ascending order, `d` the
+/// default comparator and `h` the hashmap of 1, 2 and 3 to `one`, `two` and
+/// `three`.
+pub(super) fn importing_hashed() -> Interpreter {
+    let mut interpreter = Interpreter::new();
+    eval(
+        &mut interpreter,
+        "(import (srfi 128) (srfi 146 hash))
+         (define c (make-comparator integer? = < (lambda (x) x)))
+         (define d (make-default-comparator))
+         (define h (hashmap c 3 'three 1 'one 2 'two))",
+    );
+    interpreter
+}
+
 /// Asserts that evaluating `source` raises `message` about the values
 /// `irritants` write as.
 pub(super) fn raises(

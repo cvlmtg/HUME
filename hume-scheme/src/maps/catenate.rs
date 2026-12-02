@@ -9,7 +9,8 @@
 //! ordered construction are.
 
 use super::{
-    Ending, Twin, admit, header, mapping, ordered_comparator, shared_comparator, slot_mapping, tree,
+    Collection, Ending, Twin, admit, header, mapping, ordered_comparator, shared_comparator,
+    slot_mapping, tree,
 };
 use crate::builtin::Builtin;
 use crate::comparators::{self, Question, ask, holds};
@@ -108,7 +109,11 @@ pub(crate) fn start(machine: &mut Machine<'_>, twin: Twin) -> Result<Next, Error
     let at = usize::from(twin == Twin::Pure);
     let first = mapping(machine.heap, machine.slot(at))?;
     let second = mapping(machine.heap, machine.slot(at + 3))?;
-    let shared = shared_comparator(machine.heap, first, second)?;
+    let shared = shared_comparator(
+        machine.heap,
+        Collection::Ordered(first),
+        Collection::Ordered(second),
+    )?;
     let comparator = match twin {
         Twin::Pure => ordered_comparator(machine.heap, machine.slot(0))?,
         Twin::Linear => shared,

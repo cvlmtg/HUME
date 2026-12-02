@@ -11,6 +11,7 @@ provides, copied unchanged. `../r7rs/COPYING` is chibi-scheme's license (BSD
   |---|---|
   | `128/test.sld` | `lib/srfi/128/test.sld` |
   | `146/test.sld` | `lib/srfi/146/test.sld` |
+  | `146/hash-test.sld` | `lib/srfi/146/hash-test.sld` |
 
 To upgrade, download the new files, replace these and the tag above, and fix
 the skip entries.

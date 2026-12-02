@@ -1,4 +1,4 @@
-use super::super::tests::{importing, raises};
+use super::super::tests::{importing, importing_hashed, raises};
 use crate::testing::{assert_values, eval, eval_error};
 
 #[test]
@@ -189,4 +189,111 @@ fn a_larger_unfold_reads_back_in_key_order() {
             ),
         ],
     );
+}
+
+#[test]
+fn hashmap_unfold_builds_the_hashmap_of_the_seeds_the_mapper_names() {
+    let mut interpreter = importing_hashed();
+    assert_values(
+        &mut interpreter,
+        &[
+            (
+                "(hashmap->alist
+                   (hashmap-unfold (lambda (s) (> s 3)) (lambda (s) (values s (* s s)))
+                                   (lambda (s) (+ s 1)) 1 c))",
+                "((1 . 1) (2 . 4) (3 . 9))",
+            ),
+            (
+                "(hashmap-size (hashmap-unfold (lambda (s) #t) values values 0 c))",
+                "0",
+            ),
+            (
+                "(eq? (hashmap-key-comparator
+                       (hashmap-unfold (lambda (s) #t) values values 0 c))
+                     c)",
+                "#t",
+            ),
+            (
+                "(hashmap->alist
+                   (hashmap-unfold (lambda (s) (> s 4)) (lambda (s) (values (quotient s 2) s))
+                                   (lambda (s) (+ s 1)) 1 c))",
+                "((0 . 1) (1 . 2) (2 . 4))",
+            ),
+            (
+                "(let ((log '()))
+                   (hashmap-unfold
+                     (lambda (s) (set! log (cons (list 'stop s) log)) (> s 2))
+                     (lambda (s) (set! log (cons (list 'map s) log)) (values s s))
+                     (lambda (s) (set! log (cons (list 'next s) log)) (+ s 1))
+                     1 c)
+                   (reverse log))",
+                "((stop 1) (map 1) (next 1) (stop 2) (map 2) (next 2) (stop 3))",
+            ),
+            (
+                "(hashmap-size
+                   (hashmap-unfold (lambda (s) (>= s 2000)) (lambda (s) (values s s))
+                                   (lambda (s) (+ s 1)) 0 c))",
+                "2000",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn hashmap_unfold_checks_its_arguments_before_any_call() {
+    let mut interpreter = importing_hashed();
+    eval(
+        &mut interpreter,
+        "(define calls 0)
+         (define (spy . args) (set! calls (+ calls 1)) #t)",
+    );
+    for call in [
+        "(hashmap-unfold 5 spy spy 0 c)",
+        "(hashmap-unfold spy 5 spy 0 c)",
+        "(hashmap-unfold spy spy 5 0 c)",
+    ] {
+        raises(&mut interpreter, call, "not a procedure", &["5"]);
+    }
+    raises(
+        &mut interpreter,
+        "(hashmap-unfold spy spy spy 0 5)",
+        "not a comparator",
+        &["5"],
+    );
+    let error = eval_error(
+        &mut interpreter,
+        "(hashmap-unfold spy spy spy 0 (make-comparator integer? = < #f))",
+    );
+    assert_eq!(
+        error.message(),
+        "comparator cannot hash the keys of a hashmap"
+    );
+    let error = eval_error(&mut interpreter, "(hashmap-unfold spy spy spy 0)");
+    assert_eq!(error.message(), "wrong number of arguments");
+    assert_values(&mut interpreter, &[("calls", "0")]);
+}
+
+#[test]
+fn a_hashmap_mapper_that_returns_one_value_raises_and_a_key_is_checked_as_it_arrives() {
+    let mut interpreter = importing_hashed();
+    for call in [
+        "(hashmap-unfold (lambda (s) #f) (lambda (s) s) values 0 c)",
+        "(hashmap-unfold (lambda (s) #f) (lambda (s) (values 1 2 3)) values 0 c)",
+    ] {
+        let error = eval_error(&mut interpreter, call);
+        assert_eq!(error.message(), "wrong number of values", "{call}");
+    }
+    raises(
+        &mut interpreter,
+        "(hashmap-unfold (lambda (s) #f) (lambda (s) (values 'x s)) values 0 c)",
+        "comparator type check failed",
+        &["x"],
+    );
+}
+
+#[test]
+fn the_ordered_unfold_has_no_hashmap_name() {
+    let mut interpreter = importing_hashed();
+    let error = eval_error(&mut interpreter, "hashmap-unfold/ordered");
+    assert_eq!(error.message(), "unbound variable");
 }

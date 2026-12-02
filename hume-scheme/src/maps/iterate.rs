@@ -1,59 +1,71 @@
 //! The procedures of SRFI 146 that call a procedure on each entry of a
-//! mapping: `mapping-find`, `mapping-count`, `mapping-any?`,
+//! mapping or a hashmap: `mapping-find`, `mapping-count`, `mapping-any?`,
 //! `mapping-every?`, `mapping-for-each`, `mapping-map->list`,
-//! `mapping-fold`, `mapping-fold/reverse`, `mapping-filter`,
-//! `mapping-remove`, `mapping-partition`, `mapping-map` and
-//! `mapping-map/monotone`, the last four with their linear twins where the
-//! SRFI has them.
+//! `mapping-fold`, `mapping-filter`, `mapping-remove`, `mapping-partition`
+//! and `mapping-map`, the last three with their linear twins, and, for
+//! mappings only, `mapping-fold/reverse` and `mapping-map/monotone`.
 //!
 //! One walk serves them all, and the [`Visit`] says what to do with the
-//! value of each call. The walk takes the mapping as it was when the call
-//! started, whatever the procedure does to it, and reads entry `at` of the
-//! visit order by rank. What a visit accumulates lies above the slots, so a
-//! collection during a call finds it: the fold's accumulator, the values of
-//! `mapping-map->list`, the ranks of the entries a filter keeps, or what a
-//! [`Sink`] keeps of the pairs `mapping-map` and `mapping-map/monotone` make.
+//! value of each call. The walk takes the collection as it was when the
+//! call started, whatever the procedure does to it, and reads entry `at` of
+//! the visit order by its place in the order the collection reads in. What a
+//! visit accumulates lies above the slots, so a collection during a call
+//! finds it: the fold's accumulator, the values of `mapping-map->list`, the
+//! places of the entries a filter keeps, or what a [`Sink`] keeps of the
+//! pairs `mapping-map` and `mapping-map/monotone` make.
 
 use super::sink::Sink;
-use super::{Twin, header, ordered_comparator, slot_mapping, take, tree};
+use super::{Collection, Kind, Twin, slot_collection, take};
 use crate::builtin::Builtin;
 use crate::comparators::{self, procedure};
 use crate::error::Error;
-use crate::heap::{ComparatorHandle, MappingSlot};
+use crate::heap::ComparatorHandle;
 use crate::lists;
 use crate::operation::{Answer, Awaits, Machine, Next, Operation, Pending};
 use crate::value::Value;
 
-/// The procedures that call a procedure on each entry of a mapping.
-pub(crate) const PROCEDURES: &[Builtin] = &[
-    visiting(Visit::Find),
-    visiting(Visit::Count),
-    visiting(Visit::Any),
-    visiting(Visit::Every),
-    visiting(Visit::ForEach),
-    visiting(Visit::ToList),
-    visiting(Visit::Fold),
-    visiting(Visit::FoldReverse),
-    visiting(Visit::Filter(Twin::Pure)),
-    visiting(Visit::Filter(Twin::Linear)),
-    visiting(Visit::Remove(Twin::Pure)),
-    visiting(Visit::Remove(Twin::Linear)),
-    visiting(Visit::Partition(Twin::Pure)),
-    visiting(Visit::Partition(Twin::Linear)),
-    visiting(Visit::Pairs(Pairs::Map)),
-    visiting(Visit::Pairs(Pairs::Monotone(Twin::Pure))),
-    visiting(Visit::Pairs(Pairs::Monotone(Twin::Linear))),
-];
-
-const fn visiting(visit: Visit) -> Builtin {
-    Builtin::operation(Operation::Iterate(visit))
+/// The procedures that call a procedure on each entry of a collection of
+/// `$kind`, as a table.
+macro_rules! shared {
+    ($table:ident, $kind:expr) => {
+        pub(crate) const $table: &[Builtin] = &[
+            visiting($kind, Visit::Find),
+            visiting($kind, Visit::Count),
+            visiting($kind, Visit::Any),
+            visiting($kind, Visit::Every),
+            visiting($kind, Visit::ForEach),
+            visiting($kind, Visit::ToList),
+            visiting($kind, Visit::Fold),
+            visiting($kind, Visit::Filter(Twin::Pure)),
+            visiting($kind, Visit::Filter(Twin::Linear)),
+            visiting($kind, Visit::Remove(Twin::Pure)),
+            visiting($kind, Visit::Remove(Twin::Linear)),
+            visiting($kind, Visit::Partition(Twin::Pure)),
+            visiting($kind, Visit::Partition(Twin::Linear)),
+            visiting($kind, Visit::Pairs(Pairs::Map)),
+        ];
+    };
 }
 
-/// A procedure that walks a mapping, with what it does with the value of
+shared!(MAPPING_PROCEDURES, Kind::Ordered);
+shared!(HASHMAP_PROCEDURES, Kind::Hashed);
+
+/// The procedures that walk a mapping by the order of its keys only.
+pub(crate) const PROCEDURES: &[Builtin] = &[
+    visiting(Kind::Ordered, Visit::FoldReverse),
+    visiting(Kind::Ordered, Visit::Pairs(Pairs::Monotone(Twin::Pure))),
+    visiting(Kind::Ordered, Visit::Pairs(Pairs::Monotone(Twin::Linear))),
+];
+
+const fn visiting(kind: Kind, visit: Visit) -> Builtin {
+    Builtin::operation(Operation::Iterate(kind, visit))
+}
+
+/// A procedure that walks a collection, with what it does with the value of
 /// each call.
 #[derive(Clone, Copy)]
 pub(crate) enum Visit {
-    /// `mapping-find predicate mapping failure`: the least entry that
+    /// `mapping-find predicate mapping failure`: the first entry that
     /// satisfies, as two values, or what `failure` returns.
     Find,
     /// `mapping-count predicate mapping`.
@@ -77,7 +89,7 @@ pub(crate) enum Visit {
     Remove(Twin),
     /// `mapping-partition predicate mapping`, or its linear twin.
     Partition(Twin),
-    /// A procedure that makes a mapping of the pairs its calls return.
+    /// A procedure that makes a collection of the pairs its calls return.
     Pairs(Pairs),
 }
 
@@ -93,9 +105,9 @@ pub(crate) enum Pairs {
 }
 
 impl Pairs {
-    const fn name(self) -> &'static str {
+    const fn name(self, kind: Kind) -> &'static str {
         match self {
-            Self::Map => "mapping-map",
+            Self::Map => super::named!(kind, "-map"),
             Self::Monotone(Twin::Pure) => "mapping-map/monotone",
             Self::Monotone(Twin::Linear) => "mapping-map/monotone!",
         }
@@ -108,33 +120,33 @@ impl Pairs {
         }
     }
 
-    /// Where the pairs go.
-    const fn sink(self) -> Sink {
+    /// Where the pairs go, in a collection of `kind`.
+    const fn sink(self, kind: Kind) -> Sink {
         match self {
-            Self::Map => Sink::Located,
+            Self::Map => Sink::Located(kind),
             Self::Monotone(_) => Sink::Ordered,
         }
     }
 }
 
 impl Visit {
-    pub(crate) const fn name(self) -> &'static str {
+    pub(crate) const fn name(self, kind: Kind) -> &'static str {
         match self {
-            Self::Find => "mapping-find",
-            Self::Count => "mapping-count",
-            Self::Any => "mapping-any?",
-            Self::Every => "mapping-every?",
-            Self::ForEach => "mapping-for-each",
-            Self::ToList => "mapping-map->list",
-            Self::Fold => "mapping-fold",
+            Self::Find => super::named!(kind, "-find"),
+            Self::Count => super::named!(kind, "-count"),
+            Self::Any => super::named!(kind, "-any?"),
+            Self::Every => super::named!(kind, "-every?"),
+            Self::ForEach => super::named!(kind, "-for-each"),
+            Self::ToList => super::named!(kind, "-map->list"),
+            Self::Fold => super::named!(kind, "-fold"),
             Self::FoldReverse => "mapping-fold/reverse",
-            Self::Filter(Twin::Pure) => "mapping-filter",
-            Self::Filter(Twin::Linear) => "mapping-filter!",
-            Self::Remove(Twin::Pure) => "mapping-remove",
-            Self::Remove(Twin::Linear) => "mapping-remove!",
-            Self::Partition(Twin::Pure) => "mapping-partition",
-            Self::Partition(Twin::Linear) => "mapping-partition!",
-            Self::Pairs(pairs) => pairs.name(),
+            Self::Filter(Twin::Pure) => super::named!(kind, "-filter"),
+            Self::Filter(Twin::Linear) => super::named!(kind, "-filter!"),
+            Self::Remove(Twin::Pure) => super::named!(kind, "-remove"),
+            Self::Remove(Twin::Linear) => super::named!(kind, "-remove!"),
+            Self::Partition(Twin::Pure) => super::named!(kind, "-partition"),
+            Self::Partition(Twin::Linear) => super::named!(kind, "-partition!"),
+            Self::Pairs(pairs) => pairs.name(kind),
         }
     }
 
@@ -155,8 +167,8 @@ impl Visit {
         }
     }
 
-    /// The slot of the mapping.
-    const fn mapping_slot(self) -> usize {
+    /// The slot of the collection.
+    const fn collection_slot(self) -> usize {
         match self {
             Self::Find
             | Self::Count
@@ -171,7 +183,7 @@ impl Visit {
         }
     }
 
-    /// Which twin the procedure is: the linear one spends its mapping.
+    /// Which twin the procedure is: the linear one spends its collection.
     const fn twin(self) -> Twin {
         match self {
             Self::Filter(twin) | Self::Remove(twin) | Self::Partition(twin) => twin,
@@ -200,7 +212,8 @@ enum Stage {
 }
 
 /// The pending entry of a walk: it is at entry `at` of the visit order, which
-/// is the order of the keys or, for [`Visit::FoldReverse`], its reverse.
+/// is the order the collection reads in or, for [`Visit::FoldReverse`], its
+/// reverse.
 #[derive(Clone, Copy)]
 pub(crate) struct Visiting {
     visit: Visit,
@@ -211,14 +224,18 @@ pub(crate) struct Visiting {
 }
 
 impl Visiting {
-    /// How many entries the mapping in the walk's slot holds.
-    fn entries(self, machine: &Machine<'_>) -> usize {
-        let mapping = slot_mapping(machine, self.visit.mapping_slot());
-        tree::len(machine.heap, machine.heap.mapping(mapping).root)
+    /// The collection in the walk's slot.
+    fn collection(self, machine: &Machine<'_>) -> Collection {
+        slot_collection(machine, self.visit.collection_slot())
     }
 
-    /// The rank of the entry the walk is at.
-    fn rank(self, machine: &Machine<'_>) -> usize {
+    /// How many entries the collection in the walk's slot holds.
+    fn entries(self, machine: &Machine<'_>) -> usize {
+        self.collection(machine).len(machine.heap)
+    }
+
+    /// The place into the reading order of the entry the walk is at.
+    fn place(self, machine: &Machine<'_>) -> usize {
         match self.visit {
             Visit::FoldReverse => self.entries(machine) - 1 - self.at,
             _ => self.at,
@@ -227,10 +244,9 @@ impl Visiting {
 
     /// The key and the value of the entry the walk is at.
     fn entry(self, machine: &Machine<'_>) -> (Value, Value) {
-        let mapping = slot_mapping(machine, self.visit.mapping_slot());
-        let root = machine.heap.mapping(mapping).root;
-        tree::entry_at(machine.heap, root, self.rank(machine))
-            .expect("a walk stays within the tree")
+        self.collection(machine)
+            .entry_at(machine.heap, self.place(machine))
+            .expect("a walk stays within the collection")
     }
 }
 
@@ -239,26 +255,28 @@ fn comparator(machine: &Machine<'_>) -> ComparatorHandle {
     comparators::comparator(machine.slot(1)).expect("the visit checked its comparator")
 }
 
-/// Starts `visit`, whose slots are its arguments. Every argument is checked
-/// before a linear twin spends its mapping and before any call.
-pub(crate) fn start(machine: &mut Machine<'_>, visit: Visit) -> Result<Next, Error> {
+/// Starts `visit` of a collection of `kind`, whose slots are its arguments.
+/// Every argument is checked before a linear twin spends its collection and
+/// before any call.
+pub(crate) fn start(machine: &mut Machine<'_>, kind: Kind, visit: Visit) -> Result<Next, Error> {
     procedure(machine.slot(0))?;
     if let Visit::Find = visit {
         procedure(machine.slot(2))?;
     }
     if let Visit::Pairs(_) = visit {
-        ordered_comparator(machine.heap, machine.slot(1))?;
+        kind.comparator(machine.heap, machine.slot(1))?;
     }
-    let mapping = take(
+    let collection = take(
         machine.heap,
-        machine.slot(visit.mapping_slot()),
+        machine.slot(visit.collection_slot()),
+        kind,
         visit.twin(),
     )?;
     match visit {
         Visit::Fold | Visit::FoldReverse => machine.push(machine.slot(1)),
         Visit::Pairs(pairs) => {
             let comparator = comparator(machine);
-            pairs.sink().open(machine, comparator);
+            pairs.sink(kind).open(machine, comparator);
         }
         _ => {}
     }
@@ -268,7 +286,7 @@ pub(crate) fn start(machine: &mut Machine<'_>, visit: Visit) -> Result<Next, Err
         tally: 0,
         stage: Stage::Called,
     };
-    if tree::len(machine.heap, machine.heap.mapping(mapping).root) == 0 {
+    if collection.len(machine.heap) == 0 {
         return Ok(finish(machine, visit, 0));
     }
     Ok(call(machine, first))
@@ -332,11 +350,11 @@ pub(crate) fn visited(
             }
             Visit::Filter(_) | Visit::Remove(_) | Visit::Partition(_) => {
                 if machine.pop().is_true() {
-                    machine.push(Value::count(visiting.rank(machine)));
+                    machine.push(Value::count(visiting.place(machine)));
                 }
             }
             Visit::Pairs(pairs) => {
-                let sink = pairs.sink();
+                let sink = pairs.sink(visiting.collection(machine).kind());
                 machine.push_entry(Pending::Visit(Visiting {
                     stage: Stage::Stored(sink),
                     ..visiting
@@ -382,43 +400,30 @@ fn finish(machine: &mut Machine<'_>, visit: Visit, tally: usize) -> Next {
         Visit::Filter(_) | Visit::Remove(_) | Visit::Partition(_) => select(machine, visit),
         Visit::Pairs(pairs) => {
             let comparator = comparator(machine);
-            pairs.sink().finish(machine, comparator)
+            let kind = slot_collection(machine, visit.collection_slot()).kind();
+            pairs.sink(kind).finish(machine, comparator)
         }
     }
 }
 
-/// Answers with the mapping or mappings of the entries a filter, a removal
-/// or a partition keeps. The ranks of the entries that satisfied lie above
-/// the slots, ascending.
+/// Answers with the collection or collections of the entries a filter, a
+/// removal or a partition keeps. The places of the entries that satisfied
+/// lie above the slots, ascending.
 fn select(machine: &mut Machine<'_>, visit: Visit) -> Next {
-    let mapping = slot_mapping(machine, 1);
-    let MappingSlot {
-        comparator, root, ..
-    } = *machine.heap.mapping(mapping);
-    let mut satisfying = machine.held().iter().map(|rank| rank.as_count()).peekable();
-    let (mut yes, mut no) = (Vec::new(), Vec::new());
-    for (rank, entry) in tree::entries(machine.heap, root).enumerate() {
-        if satisfying.next_if_eq(&rank).is_some() {
-            yes.push(entry);
-        } else {
-            no.push(entry);
-        }
-    }
-    let mut make = |entries: &[(Value, Value)]| {
-        let root = tree::build(machine.heap, entries);
-        header(machine.heap, comparator, root)
-    };
+    let collection = slot_collection(machine, 1);
+    let satisfying: Vec<usize> = machine.held().iter().map(|at| at.as_count()).collect();
     match visit {
         Visit::Filter(_) => {
-            let kept = make(&yes);
+            let kept = collection.picked(machine.heap, &satisfying, true);
             machine.give(kept)
         }
         Visit::Remove(_) => {
-            let kept = make(&no);
+            let kept = collection.picked(machine.heap, &satisfying, false);
             machine.give(kept)
         }
         _ => {
-            let (satisfied, rest) = (make(&yes), make(&no));
+            let satisfied = collection.picked(machine.heap, &satisfying, true);
+            let rest = collection.picked(machine.heap, &satisfying, false);
             machine.give_values(&[satisfied, rest])
         }
     }

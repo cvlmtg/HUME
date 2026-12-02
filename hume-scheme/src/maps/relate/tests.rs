@@ -1,4 +1,4 @@
-use super::super::tests::{importing, raises};
+use super::super::tests::{importing, importing_hashed, raises};
 use crate::testing::{assert_values, eval, eval_error};
 
 /// Defines the mappings of integers the relation cases share: `a` and `b`
@@ -523,4 +523,420 @@ fn a_linear_twin_checks_every_argument_before_it_spends_any() {
         assert_eq!(error.message(), message, "{source}");
         assert_values(&mut interpreter, &[("(mapping-size sub)", "2")]);
     }
+}
+
+/// As [`MAPPINGS`], for hashmaps.
+const HASHMAPS: &str = "
+    (define a (hashmap c 1 10 2 20 3 30))
+    (define b (hashmap c 3 30 2 20 1 10))
+    (define sub (hashmap c 1 10 3 30))
+    (define sup (hashmap c 1 10 3 30 4 40))
+    (define other (hashmap c 1 10 2 20 3 60))
+    (define none (hashmap c))";
+
+fn with_hashmaps() -> crate::interpreter::Interpreter {
+    let mut interpreter = importing_hashed();
+    eval(&mut interpreter, HASHMAPS);
+    interpreter
+}
+
+#[test]
+fn disjoint_hashmaps_have_no_key_in_common() {
+    let mut interpreter = with_hashmaps();
+    assert_values(
+        &mut interpreter,
+        &[
+            ("(hashmap-disjoint? a (hashmap c 4 'd 5 'e))", "#t"),
+            ("(hashmap-disjoint? a sup)", "#f"),
+            ("(hashmap-disjoint? sup a)", "#f"),
+            ("(hashmap-disjoint? a (hashmap c 3 'other-value))", "#f"),
+            ("(hashmap-disjoint? a none)", "#t"),
+            ("(hashmap-disjoint? none a)", "#t"),
+            ("(hashmap-disjoint? none none)", "#t"),
+        ],
+    );
+}
+
+#[test]
+fn the_hashmap_relations_compare_associations_by_key_and_by_the_value_comparator() {
+    let mut interpreter = with_hashmaps();
+    assert_values(
+        &mut interpreter,
+        &[
+            ("(hashmap=? c a b)", "#t"),
+            ("(hashmap=? c a sup)", "#f"),
+            ("(hashmap=? c a other)", "#f"),
+            ("(hashmap=? c a b a)", "#t"),
+            ("(hashmap=? c a b sub)", "#f"),
+            ("(hashmap=? c a)", "#t"),
+            ("(hashmap=? c none none)", "#t"),
+            ("(hashmap<? c sub a)", "#t"),
+            ("(hashmap<? c sub a b)", "#f"),
+            ("(hashmap<? c none a)", "#t"),
+            ("(hashmap<? c none none)", "#f"),
+            ("(hashmap<? c sub sup)", "#t"),
+            ("(hashmap<? c a other)", "#f"),
+            ("(hashmap>? c b sub)", "#t"),
+            ("(hashmap>? c a b sub)", "#f"),
+            ("(hashmap>? c sup sub none)", "#t"),
+            ("(hashmap>? c sub sup)", "#f"),
+            ("(hashmap<=? c sub b a)", "#t"),
+            ("(hashmap<=? c sub other)", "#f"),
+            ("(hashmap<=? c b sup)", "#f"),
+            ("(hashmap<=? c none none)", "#t"),
+            ("(hashmap<=? c a b)", "#t"),
+            ("(hashmap>=? c sup sub)", "#t"),
+            ("(hashmap>=? c other sub)", "#f"),
+            ("(hashmap>=? c a b)", "#t"),
+            ("(hashmap>=? c a sup)", "#f"),
+        ],
+    );
+}
+
+#[test]
+fn a_hashmap_relation_asks_the_value_equality_once_per_entry_of_the_smaller_side() {
+    let mut interpreter = with_hashmaps();
+    eval(
+        &mut interpreter,
+        "(define n 0)
+         (define counting
+           (make-comparator (lambda (x) #t) (lambda (x y) (set! n (+ n 1)) (= x y)) #f #f))",
+    );
+    for (source, asked) in [
+        ("(hashmap=? counting a b)", "3"),
+        ("(hashmap<? counting sub a)", "2"),
+        ("(hashmap>? counting a sub)", "2"),
+        ("(hashmap<=? counting sub sup)", "2"),
+        ("(hashmap>=? counting sup sub)", "2"),
+        ("(hashmap=? counting a sub)", "0"),
+        ("(hashmap=? counting a sup)", "1"),
+        ("(hashmap<? counting a sub)", "0"),
+        ("(hashmap<? counting none a)", "0"),
+    ] {
+        eval(&mut interpreter, "(set! n 0)");
+        eval(&mut interpreter, source);
+        assert_values(&mut interpreter, &[("n", asked)]);
+    }
+}
+
+#[test]
+fn a_hashmap_relation_over_distinct_key_comparators_is_false_for_equality_and_raises_otherwise() {
+    let mut interpreter = with_hashmaps();
+    eval(
+        &mut interpreter,
+        "(define twin (make-comparator integer? = < (lambda (x) x)))
+         (define foreign (hashmap twin 1 10 2 20 3 30))",
+    );
+    assert_values(
+        &mut interpreter,
+        &[
+            ("(hashmap=? c a foreign)", "#f"),
+            ("(hashmap=? c foreign a)", "#f"),
+            ("(hashmap=? c a b foreign)", "#f"),
+            ("(hashmap=? c a foreign b)", "#f"),
+        ],
+    );
+    for source in [
+        "(hashmap<? c a foreign)",
+        "(hashmap>? c a foreign)",
+        "(hashmap<=? c a foreign)",
+        "(hashmap>=? c a foreign)",
+        "(hashmap<=? c sub a foreign)",
+        "(hashmap-disjoint? a foreign)",
+        "(hashmap-union a foreign)",
+        "(hashmap-intersection a b foreign)",
+        "(hashmap-difference foreign a)",
+        "(hashmap-xor a foreign)",
+        "(hashmap-union! a foreign)",
+    ] {
+        let error = eval_error(&mut interpreter, source);
+        assert_eq!(
+            error.message(),
+            "hashmaps have distinct comparators",
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn the_hashmap_set_theory_procedures_draw_each_entry_from_the_first_hashmap_that_has_it() {
+    let mut interpreter = importing_hashed();
+    assert_values(
+        &mut interpreter,
+        &[
+            (
+                "(hashmap->alist (hashmap-union (hashmap c 1 'a1 2 'a2)
+                                                (hashmap c 2 'b2 3 'b3)
+                                                (hashmap c 3 'c3 4 'c4)))",
+                "((1 . a1) (2 . a2) (3 . b3) (4 . c4))",
+            ),
+            (
+                "(hashmap->alist (hashmap-intersection (hashmap c 1 'a1 2 'a2 3 'a3)
+                                                      (hashmap c 2 'b2 3 'b3 4 'b4)
+                                                      (hashmap c 3 'c3)))",
+                "((3 . a3))",
+            ),
+            (
+                "(hashmap->alist (hashmap-intersection (hashmap c 1 'a1 2 'a2 3 'a3)
+                                                      (hashmap c 2 'b2 3 'b3 4 'b4)))",
+                "((2 . a2) (3 . a3))",
+            ),
+            (
+                "(hashmap->alist (hashmap-difference (hashmap c 1 'a 2 'a 3 'a 4 'a)
+                                                    (hashmap c 2 'b)
+                                                    (hashmap c 4 'c 5 'c)))",
+                "((1 . a) (3 . a))",
+            ),
+            (
+                "(hashmap->alist (hashmap-xor (hashmap c 1 'a 2 'a 3 'a) (hashmap c 3 'b 4 'b)))",
+                "((1 . a) (2 . a) (4 . b))",
+            ),
+            (
+                "(hashmap->alist (hashmap-union (hashmap c 1 'a)))",
+                "((1 . a))",
+            ),
+            (
+                "(hashmap->alist (hashmap-intersection (hashmap c 1 'a)))",
+                "((1 . a))",
+            ),
+            (
+                "(hashmap->alist (hashmap-difference (hashmap c 1 'a)))",
+                "((1 . a))",
+            ),
+            (
+                "(hashmap-size (hashmap-union (hashmap c) (hashmap c)))",
+                "0",
+            ),
+            (
+                "(hashmap-size (hashmap-xor (hashmap c) (hashmap c 1 'a)))",
+                "1",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn the_hashmap_set_theory_procedures_agree_with_the_sets_of_keys_on_larger_hashmaps() {
+    let mut interpreter = importing_hashed();
+    eval(
+        &mut interpreter,
+        "(define (build step)
+           (let loop ((i 0) (acc (hashmap c)))
+             (if (>= i 200) acc
+                 (loop (+ i 1) (if (= (remainder i step) 0) (hashmap-set acc i 'v) acc)))))
+         (define twos (build 2))
+         (define threes (build 3))
+         (define (agrees? result keep?)
+           (let loop ((i 0))
+             (or (= i 200)
+                 (and (eq? (hashmap-contains? result i) (keep? i))
+                      (loop (+ i 1))))))",
+    );
+    let count = |keep: &dyn Fn(usize) -> bool| (0..200).filter(|&i| keep(i)).count();
+    let cases: [(&str, &str, usize); 4] = [
+        (
+            "hashmap-union",
+            "(or (even? i) (= 0 (remainder i 3)))",
+            count(&|i| i % 2 == 0 || i % 3 == 0),
+        ),
+        (
+            "hashmap-intersection",
+            "(= 0 (remainder i 6))",
+            count(&|i| i % 6 == 0),
+        ),
+        (
+            "hashmap-difference",
+            "(and (even? i) (not (= 0 (remainder i 3))))",
+            count(&|i| i % 2 == 0 && i % 3 != 0),
+        ),
+        (
+            "hashmap-xor",
+            "(not (eq? (even? i) (= 0 (remainder i 3))))",
+            count(&|i| (i % 2 == 0) != (i % 3 == 0)),
+        ),
+    ];
+    for (name, keep, size) in cases {
+        let source = format!(
+            "(let ((r ({name} twos threes)))
+               (list (hashmap-size r) (agrees? r (lambda (i) {keep}))))"
+        );
+        assert_values(&mut interpreter, &[(&source, &format!("({size} #t)"))]);
+    }
+}
+
+#[test]
+fn a_hashmap_set_theory_result_is_a_new_hashmap_under_the_same_comparator() {
+    let mut interpreter = with_hashmaps();
+    assert_values(
+        &mut interpreter,
+        &[
+            ("(eq? (hashmap-union a) a)", "#f"),
+            ("(eq? (hashmap-intersection a) a)", "#f"),
+            ("(eq? (hashmap-union a none) a)", "#f"),
+            ("(equal? (hashmap-union a none) a)", "#t"),
+            ("(eq? (hashmap-key-comparator (hashmap-xor a sup)) c)", "#t"),
+            (
+                "(eq? (hashmap-key-comparator (hashmap-difference a sup)) c)",
+                "#t",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn hashmap_entries_come_from_other_hashmaps_without_a_type_test_or_a_hash() {
+    let mut interpreter = importing_hashed();
+    eval(
+        &mut interpreter,
+        "(define tests 0)
+         (define hashes 0)
+         (define counted
+           (make-comparator (lambda (x) (set! tests (+ tests 1)) (integer? x)) =
+                            < (lambda (x) (set! hashes (+ hashes 1)) x)))
+         (define a (hashmap counted 1 'a 2 'a))
+         (define b (hashmap counted 2 'b 3 'b))
+         (define built-tests tests)
+         (define built-hashes hashes)",
+    );
+    assert_values(
+        &mut interpreter,
+        &[
+            (
+                "(hashmap->alist (hashmap-union a b))",
+                "((1 . a) (2 . a) (3 . b))",
+            ),
+            ("(hashmap->alist (hashmap-intersection a b))", "((2 . a))"),
+            ("(hashmap->alist (hashmap-difference a b))", "((1 . a))"),
+            ("(hashmap->alist (hashmap-xor a b))", "((1 . a) (3 . b))"),
+            ("(hashmap<=? d a b)", "#f"),
+            ("(hashmap-disjoint? a b)", "#f"),
+            ("(= tests built-tests)", "#t"),
+            ("(= hashes built-hashes)", "#t"),
+        ],
+    );
+}
+
+#[test]
+fn hashmap_entries_that_share_one_hash_are_found_in_another_hashmap() {
+    let mut interpreter = importing_hashed();
+    eval(
+        &mut interpreter,
+        "(define same (make-comparator integer? = < (lambda (x) 5)))
+         (define a (hashmap same 1 'a 2 'a 3 'a))
+         (define b (hashmap same 3 'b 4 'b 2 'b))",
+    );
+    assert_values(
+        &mut interpreter,
+        &[
+            (
+                "(hashmap->alist (hashmap-union a b))",
+                "((1 . a) (2 . a) (3 . a) (4 . b))",
+            ),
+            (
+                "(hashmap->alist (hashmap-intersection a b))",
+                "((2 . a) (3 . a))",
+            ),
+            ("(hashmap->alist (hashmap-difference a b))", "((1 . a))"),
+            ("(hashmap->alist (hashmap-xor a b))", "((1 . a) (4 . b))"),
+            ("(hashmap-disjoint? a b)", "#f"),
+            ("(hashmap<=? d a b)", "#f"),
+        ],
+    );
+}
+
+#[test]
+fn the_hashmap_linear_twins_give_the_pure_results_and_spend_every_hashmap() {
+    let mut interpreter = with_hashmaps();
+    for (linear, pure) in [
+        ("hashmap-union!", "hashmap-union"),
+        ("hashmap-intersection!", "hashmap-intersection"),
+        ("hashmap-difference!", "hashmap-difference"),
+        ("hashmap-xor!", "hashmap-xor"),
+    ] {
+        eval(
+            &mut interpreter,
+            "(define x (hashmap c 1 'x 2 'x 3 'x))
+             (define y (hashmap c 3 'y 4 'y))
+             (define z (hashmap c 4 'z 5 'z))",
+        );
+        let source = if linear == "hashmap-xor!" {
+            format!(
+                "(equal? ({linear} x y) ({pure} (hashmap c 1 'x 2 'x 3 'x) (hashmap c 3 'y 4 'y)))"
+            )
+        } else {
+            format!(
+                "(equal? ({linear} x y z) ({pure} (hashmap c 1 'x 2 'x 3 'x) (hashmap c 3 'y 4 'y) (hashmap c 4 'z 5 'z)))"
+            )
+        };
+        assert_values(&mut interpreter, &[(&source, "#t")]);
+        for spent in ["x", "y"] {
+            let error = eval_error(&mut interpreter, &format!("(hashmap-size {spent})"));
+            assert_eq!(
+                error.message(),
+                "hashmap used after a linear update",
+                "{linear}: {spent}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_hashmap_linear_twin_checks_every_argument_before_it_spends_any() {
+    let mut interpreter = with_hashmaps();
+    eval(
+        &mut interpreter,
+        "(define twin (make-comparator integer? = < (lambda (x) x)))
+         (define foreign (hashmap twin 1 10))",
+    );
+    for (source, message) in [
+        ("(hashmap-union! sub 5)", "not a hashmap"),
+        (
+            "(hashmap-union! sub foreign)",
+            "hashmaps have distinct comparators",
+        ),
+        (
+            "(hashmap-intersection! sub a foreign)",
+            "hashmaps have distinct comparators",
+        ),
+        ("(hashmap-difference! sub 'x)", "not a hashmap"),
+        (
+            "(hashmap-xor! sub foreign)",
+            "hashmaps have distinct comparators",
+        ),
+    ] {
+        let error = eval_error(&mut interpreter, source);
+        assert_eq!(error.message(), message, "{source}");
+        assert_values(&mut interpreter, &[("(hashmap-size sub)", "2")]);
+    }
+}
+
+#[test]
+fn the_hashmap_relation_and_set_theory_procedures_take_the_srfi_argument_counts() {
+    let mut interpreter = with_hashmaps();
+    for source in [
+        "(hashmap-disjoint? a)",
+        "(hashmap-disjoint? a a a)",
+        "(hashmap=? c)",
+        "(hashmap<? c)",
+        "(hashmap-union)",
+        "(hashmap-intersection)",
+        "(hashmap-difference)",
+        "(hashmap-xor a)",
+        "(hashmap-xor a a a)",
+    ] {
+        let error = eval_error(&mut interpreter, source);
+        assert_eq!(error.message(), "wrong number of arguments", "{source}");
+    }
+    raises(
+        &mut interpreter,
+        "(hashmap=? 5 a b)",
+        "not a comparator",
+        &["5"],
+    );
+    raises(
+        &mut interpreter,
+        "(hashmap-disjoint? a 5)",
+        "not a hashmap",
+        &["5"],
+    );
 }

@@ -1,33 +1,44 @@
 //! Where the pairs a procedure produces go, for the procedures that make a
-//! mapping from them one at a time: `mapping-map`, `mapping-map/monotone`,
-//! `mapping-unfold` and `mapping-unfold/ordered`.
+//! collection from them one at a time: `mapping-map`, `hashmap-map`,
+//! `mapping-map/monotone`, `mapping-unfold`, `hashmap-unfold` and
+//! `mapping-unfold/ordered`.
 //!
 //! A stage that produces pairs leaves each one on top of the stack, key then
 //! value, and the sink stores it before the stage asks for the next. A
-//! `Located` sink keeps the mapping built so far as the first value above the
-//! slots and stores a pair by locating its key there, as `mapping` does; the
-//! earlier of two equal keys stays. An `Ordered` sink keeps every pair above
-//! the slots and checks each key against the one before it, as
-//! `mapping/ordered` does, building the tree once the stage has no pair left.
+//! `Located` sink keeps the collection built so far as the first value above
+//! the slots and stores a pair by locating its key there, as `mapping` and
+//! `hashmap` do; the earlier of two equal keys stays. An `Ordered` sink keeps
+//! every pair above the slots and checks each key against the one before it,
+//! as `mapping/ordered` does, building the tree once the stage has no pair
+//! left.
 
 use super::update::{self, Then};
-use super::{Ending, admit, build, header};
+use super::{Ending, Kind, admit, build};
 use crate::error::Error;
 use crate::heap::ComparatorHandle;
 use crate::operation::{Machine, Next};
 
 #[derive(Clone, Copy)]
 pub(crate) enum Sink {
-    Located,
+    /// The pairs go into a collection of this kind, each located by its key.
+    Located(Kind),
     Ordered,
 }
 
 impl Sink {
+    /// What kind of collection the sink makes.
+    pub(super) const fn kind(self) -> Kind {
+        match self {
+            Self::Located(kind) => kind,
+            Self::Ordered => Kind::Ordered,
+        }
+    }
+
     /// Prepares the stack for the first pair.
     pub(super) fn open(self, machine: &mut Machine<'_>, comparator: ComparatorHandle) {
         match self {
-            Self::Located => {
-                let empty = header(machine.heap, comparator, None);
+            Self::Located(kind) => {
+                let empty = kind.empty(machine.heap, comparator);
                 machine.push(empty);
             }
             Self::Ordered => {}
@@ -42,10 +53,10 @@ impl Sink {
         comparator: ComparatorHandle,
     ) -> Result<Next, Error> {
         match self {
-            Self::Located => update::locate(
+            Self::Located(kind) => update::locate(
                 machine,
                 Then::Update {
-                    update: &update::STORING,
+                    update: update::storing(kind),
                     index: 0,
                 },
             ),
@@ -60,7 +71,7 @@ impl Sink {
     /// keeps: the pair and the mapping that answered.
     pub(super) fn stored(self, machine: &mut Machine<'_>) {
         match self {
-            Self::Located => machine.discard(3),
+            Self::Located(_) => machine.discard(3),
             Self::Ordered => {}
         }
     }
@@ -68,9 +79,9 @@ impl Sink {
     /// Answers with the mapping of the pairs stored.
     pub(super) fn finish(self, machine: &mut Machine<'_>, comparator: ComparatorHandle) -> Next {
         match self {
-            Self::Located => {
-                let mapping = machine.held()[0];
-                machine.give(mapping)
+            Self::Located(_) => {
+                let collection = machine.held()[0];
+                machine.give(collection)
             }
             Self::Ordered => build(machine, comparator),
         }

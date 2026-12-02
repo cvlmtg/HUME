@@ -18,7 +18,7 @@ use crate::equivalence::equal;
 use crate::error::Error;
 use crate::heap::{ComparatorHandle, Heap};
 use crate::lists;
-use crate::maps;
+use crate::maps::{self, Kind};
 use crate::operation::{Answer, Machine, Next, Pending};
 use crate::value::{EqvKey, Value, eqv};
 
@@ -75,6 +75,11 @@ pub(super) fn start(
     if inquiry == Inquiry::Hash && !hashable {
         return Err(Error::comparator_not_hashable());
     }
+    if let Question::TypeTest(_) = question
+        && kind.admits_every_value()
+    {
+        return Ok(Started::Answered(Next::Answer(Answer::Truth(true))));
+    }
     match kind {
         ComparatorKind::Made(_) => unreachable!("a made comparator is asked by a call"),
         ComparatorKind::Equivalence(equivalence) => Ok(Started::Answered(Next::Answer(
@@ -82,7 +87,10 @@ pub(super) fn start(
         ))),
         ComparatorKind::Default => default::start(machine, question).map(Started::Answered),
         ComparatorKind::Mapping { values } => {
-            maps::comparator::start(machine, values, question).map(Started::Answered)
+            maps::comparator::start(machine, Kind::Ordered, values, question).map(Started::Answered)
+        }
+        ComparatorKind::Hashmap { values } => {
+            maps::comparator::start(machine, Kind::Hashed, values, question).map(Started::Answered)
         }
         ComparatorKind::Pair { car, .. } => start_pair(machine, comparator, car, question),
         ComparatorKind::Sequence(sequence) => {
@@ -92,10 +100,11 @@ pub(super) fn start(
 }
 
 /// The answer of the comparator for `equivalence` to `question`. It has no
-/// ordering, which [`start`] has refused.
+/// ordering, which [`start`] has refused, and [`start`] answers its type
+/// test.
 fn answer_equivalence(heap: &Heap, equivalence: Equivalence, question: Question) -> Answer {
     match (question, equivalence) {
-        (Question::TypeTest(_), _) => Answer::Truth(true),
+        (Question::TypeTest(_), _) => unreachable!("an equivalence admits every value"),
         (Question::Equality(a, b), Equivalence::Eq | Equivalence::Eqv) => Answer::Truth(eqv(a, b)),
         (Question::Equality(a, b), Equivalence::Equal) => Answer::Truth(equal(heap, a, b)),
         (Question::Hash(a), Equivalence::Eq | Equivalence::Eqv) => {

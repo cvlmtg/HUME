@@ -201,6 +201,11 @@ pub struct ComparatorHandle(SlotRef);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MappingHandle(SlotRef);
 
+/// A hashmap `hashmap` or another SRFI 146 hash constructor made, in a
+/// [`Heap`]. Two handles are equal when they name the same hashmap.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HashmapHandle(SlotRef);
+
 /// An environment, in a [`Heap`]: what each top-level name means where
 /// code is compiled in it. Two handles are equal when they name the same
 /// environment.
@@ -222,6 +227,11 @@ pub(crate) struct PromiseStateHandle(SlotRef);
 /// node, so only a mapping or another node reaches one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct TreeNodeHandle(SlotRef);
+
+/// A node of the trie a hashed collection holds, in a [`Heap`]. No value
+/// names a node, so only a collection or another node reaches one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct TrieNodeHandle(SlotRef);
 
 /// A box in a [`Heap`]: the one location of a variable that a closure
 /// captures and code assigns. No value names a box, so only compiled code
@@ -600,6 +610,53 @@ pub(crate) struct TreeNode {
     pub(crate) size: usize,
 }
 
+/// A hashmap: the comparator that equates and hashes its keys, the root of
+/// the trie that holds its entries, `None` when it has none, and whether a
+/// linear update has taken it, after which a procedure that narrows its
+/// argument to a hashmap raises on it.
+#[derive(Clone, Copy)]
+pub(crate) struct HashedSlot {
+    pub(crate) comparator: ComparatorHandle,
+    pub(crate) root: Option<TrieNodeHandle>,
+    pub(crate) spent: bool,
+}
+
+/// One entry of a hashed collection.
+#[derive(Clone, Copy)]
+pub(crate) struct Entry {
+    pub(crate) key: Value,
+    pub(crate) value: Value,
+}
+
+impl Entry {
+    /// Queues the key and the value.
+    fn trace(&self, pending: &mut Vec<HeapRef>) {
+        pending.extend([self.value, self.key].into_iter().filter_map(HeapRef::of));
+    }
+}
+
+/// What a trie node holds at one place of its bitmap.
+#[derive(Clone, Copy)]
+pub(crate) enum Child {
+    /// The one entry of its hash.
+    Single { hash: u32, entry: Entry },
+    /// A node of the two or more entries of `hash`, each a `Single`, the
+    /// first added first, and no bitmap.
+    Run { hash: u32, node: TrieNodeHandle },
+    /// A node that holds entries of at least two hashes.
+    Branch(TrieNodeHandle),
+}
+
+/// A node of a hashed collection's trie: the children at the places of
+/// its bitmap that are set, in the order of the places, or the entries of
+/// a [`Child::Run`], and the count of entries under it. A node is never
+/// written after it is allocated.
+pub(crate) struct TrieNode {
+    pub(crate) count: usize,
+    pub(crate) bitmap: u32,
+    pub(crate) children: Box<[Child]>,
+}
+
 /// A promise: the state it names.
 pub(crate) struct PromiseSlot {
     pub(crate) state: PromiseStateHandle,
@@ -674,6 +731,8 @@ pub(crate) enum HeapRef {
     Comparator(SlotRef),
     Mapping(SlotRef),
     TreeNode(SlotRef),
+    Hashed(SlotRef),
+    TrieNode(SlotRef),
     Environment(SlotRef),
     Port(SlotRef),
     Box(SlotRef),
@@ -697,6 +756,8 @@ impl HeapRef {
             | Self::Comparator(slot)
             | Self::Mapping(slot)
             | Self::TreeNode(slot)
+            | Self::Hashed(slot)
+            | Self::TrieNode(slot)
             | Self::Environment(slot)
             | Self::Port(slot)
             | Self::Box(slot) => slot,
@@ -733,6 +794,7 @@ impl HeapRef {
             Value::Promise(h) => Some(h.into()),
             Value::Comparator(h) => Some(h.into()),
             Value::Mapping(h) => Some(h.into()),
+            Value::Hashmap(h) => Some(h.into()),
             Value::Environment(h) => Some(h.into()),
             Value::Port(h) => Some(h.into()),
             Value::Fixnum(_)
@@ -841,6 +903,18 @@ impl From<TreeNodeHandle> for HeapRef {
     }
 }
 
+impl From<HashmapHandle> for HeapRef {
+    fn from(HashmapHandle(slot): HashmapHandle) -> Self {
+        Self::Hashed(slot)
+    }
+}
+
+impl From<TrieNodeHandle> for HeapRef {
+    fn from(TrieNodeHandle(slot): TrieNodeHandle) -> Self {
+        Self::TrieNode(slot)
+    }
+}
+
 impl From<EnvironmentHandle> for HeapRef {
     fn from(EnvironmentHandle(slot): EnvironmentHandle) -> Self {
         Self::Environment(slot)
@@ -941,6 +1015,14 @@ impl Object for ComparatorSlot {}
 impl Object for MappingSlot {}
 
 impl Object for TreeNode {}
+
+impl Object for HashedSlot {}
+
+impl Object for TrieNode {
+    fn payload_bytes(&self) -> usize {
+        self.children.len() * mem::size_of::<Child>()
+    }
+}
 
 impl Object for Environment {
     fn payload_bytes(&self) -> usize {
@@ -1402,6 +1484,8 @@ pub struct Heap {
     comparators: Arena<ComparatorSlot>,
     mappings: Arena<MappingSlot>,
     tree_nodes: Arena<TreeNode>,
+    hashed: Arena<HashedSlot>,
+    trie_nodes: Arena<TrieNode>,
     environments: Arena<Environment>,
     ports: Arena<Port>,
     boxes: Arena<Option<Value>>,
@@ -1486,6 +1570,8 @@ impl Default for Heap {
             comparators: Arena::new(owner),
             mappings: Arena::new(owner),
             tree_nodes: Arena::new(owner),
+            hashed: Arena::new(owner),
+            trie_nodes: Arena::new(owner),
             environments: Arena::new(owner),
             ports: Arena::new(owner),
             boxes: Arena::new(owner),
@@ -1672,6 +1758,8 @@ impl Heap {
             HeapRef::Comparator(slot) => self.comparators.live(slot).immutable,
             HeapRef::Mapping(slot) => self.mappings.live(slot).immutable,
             HeapRef::TreeNode(slot) => self.tree_nodes.live(slot).immutable,
+            HeapRef::Hashed(slot) => self.hashed.live(slot).immutable,
+            HeapRef::TrieNode(slot) => self.trie_nodes.live(slot).immutable,
             HeapRef::Environment(slot) => self.environments.live(slot).immutable,
             HeapRef::Port(slot) => self.ports.live(slot).immutable,
             HeapRef::Box(slot) => self.boxes.live(slot).immutable,
@@ -1691,46 +1779,61 @@ impl Heap {
     /// Marks every pair, vector, string and bytevector `value` reaches
     /// through pairs and vectors, itself included, as immutable. An object
     /// already marked is not entered again, so a cycle ends the walk and an
-    /// object costs one entry in its life.
+    /// object costs one entry in its life. Only a container entered queues
+    /// what it holds, so marking a string or a marked object allocates
+    /// nothing.
     pub(crate) fn freeze(&mut self, value: Value) {
-        let mut pending: Vec<HeapRef> = HeapRef::of(value).into_iter().collect();
+        let Some(object) = HeapRef::of(value) else {
+            return;
+        };
+        let mut pending = Vec::new();
+        self.freeze_object(object, &mut pending);
         while let Some(object) = pending.pop() {
-            let entered = match object {
-                HeapRef::Pair(slot) => match self.pairs.freeze(slot) {
-                    Some(pair) => {
-                        pending.extend([pair.cdr, pair.car].into_iter().filter_map(HeapRef::of));
-                        true
-                    }
-                    None => false,
-                },
-                HeapRef::Vector(slot) => match self.vectors.freeze(slot) {
-                    Some(elements) => {
-                        pending.extend(elements.iter().copied().filter_map(HeapRef::of));
-                        true
-                    }
-                    None => false,
-                },
-                HeapRef::String(slot) => self.strings.freeze(slot).is_some(),
-                HeapRef::Bytevector(slot) => self.bytevectors.freeze(slot).is_some(),
-                HeapRef::Native(_)
-                | HeapRef::Closure(_)
-                | HeapRef::Record(_)
-                | HeapRef::RecordType(_)
-                | HeapRef::ErrorObject(_)
-                | HeapRef::Promise(_)
-                | HeapRef::PromiseState(_)
-                | HeapRef::Comparator(_)
-                | HeapRef::Mapping(_)
-                | HeapRef::TreeNode(_)
-                | HeapRef::Environment(_)
-                | HeapRef::Port(_)
-                | HeapRef::Box(_) => false,
-            };
-            if entered {
-                #[cfg(test)]
-                {
-                    self.stats.freeze_steps += 1;
+            self.freeze_object(object, &mut pending);
+        }
+    }
+
+    /// Marks `object` as [`Heap::freeze`] does, and queues on `pending` what
+    /// it holds when it is a container it enters.
+    #[inline(always)]
+    fn freeze_object(&mut self, object: HeapRef, pending: &mut Vec<HeapRef>) {
+        let entered = match object {
+            HeapRef::Pair(slot) => match self.pairs.freeze(slot) {
+                Some(pair) => {
+                    pending.extend([pair.cdr, pair.car].into_iter().filter_map(HeapRef::of));
+                    true
                 }
+                None => false,
+            },
+            HeapRef::Vector(slot) => match self.vectors.freeze(slot) {
+                Some(elements) => {
+                    pending.extend(elements.iter().copied().filter_map(HeapRef::of));
+                    true
+                }
+                None => false,
+            },
+            HeapRef::String(slot) => self.strings.freeze(slot).is_some(),
+            HeapRef::Bytevector(slot) => self.bytevectors.freeze(slot).is_some(),
+            HeapRef::Native(_)
+            | HeapRef::Closure(_)
+            | HeapRef::Record(_)
+            | HeapRef::RecordType(_)
+            | HeapRef::ErrorObject(_)
+            | HeapRef::Promise(_)
+            | HeapRef::PromiseState(_)
+            | HeapRef::Comparator(_)
+            | HeapRef::Mapping(_)
+            | HeapRef::TreeNode(_)
+            | HeapRef::Hashed(_)
+            | HeapRef::TrieNode(_)
+            | HeapRef::Environment(_)
+            | HeapRef::Port(_)
+            | HeapRef::Box(_) => false,
+        };
+        if entered {
+            #[cfg(test)]
+            {
+                self.stats.freeze_steps += 1;
             }
         }
     }
@@ -2261,6 +2364,30 @@ impl Heap {
         self.tree_nodes.get(node.0)
     }
 
+    /// Allocates a hashmap that holds `hashmap`.
+    pub(crate) fn alloc_hashmap(&mut self, hashmap: HashedSlot) -> HashmapHandle {
+        HashmapHandle(self.hashed.alloc(&mut self.live_bytes, hashmap))
+    }
+
+    pub(crate) fn hashmap(&self, hashmap: HashmapHandle) -> &HashedSlot {
+        self.hashed.get(hashmap.0)
+    }
+
+    /// Marks `hashmap` spent, as a linear update does the hashmap it takes.
+    pub(crate) fn spend_hashmap(&mut self, hashmap: HashmapHandle) {
+        self.hashed
+            .change(hashmap.0, &mut self.live_bytes, |slot| slot.spent = true);
+    }
+
+    /// Allocates a trie node that holds `node`.
+    pub(crate) fn alloc_trie_node(&mut self, node: TrieNode) -> TrieNodeHandle {
+        TrieNodeHandle(self.trie_nodes.alloc(&mut self.live_bytes, node))
+    }
+
+    pub(crate) fn trie_node(&self, node: TrieNodeHandle) -> &TrieNode {
+        self.trie_nodes.get(node.0)
+    }
+
     pub(crate) fn alloc_environment(&mut self, environment: Environment) -> EnvironmentHandle {
         EnvironmentHandle(self.environments.alloc(&mut self.live_bytes, environment))
     }
@@ -2450,7 +2577,7 @@ impl Heap {
     /// Every arena, for what a collection does alike to each. The pattern
     /// names every field, so a new field does not compile until it is
     /// listed here as an arena or bound to `_`.
-    fn arenas(&mut self) -> [&mut dyn Sweep; 17] {
+    fn arenas(&mut self) -> [&mut dyn Sweep; 19] {
         let Self {
             owner: _,
             symbols: _,
@@ -2468,6 +2595,8 @@ impl Heap {
             comparators,
             mappings,
             tree_nodes,
+            hashed,
+            trie_nodes,
             environments,
             ports,
             boxes,
@@ -2501,6 +2630,8 @@ impl Heap {
             comparators,
             mappings,
             tree_nodes,
+            hashed,
+            trie_nodes,
             environments,
             ports,
             boxes,
@@ -2784,6 +2915,24 @@ impl Heap {
                     );
                 }
             }
+            HeapRef::Hashed(slot) => {
+                if let Some(hashmap) = self.hashed.reach(slot, reach) {
+                    pending.push(hashmap.comparator.into());
+                    pending.extend(hashmap.root.map(HeapRef::from));
+                }
+            }
+            HeapRef::TrieNode(slot) => {
+                if let Some(node) = self.trie_nodes.reach(slot, reach) {
+                    for child in &node.children {
+                        match child {
+                            Child::Single { entry, .. } => entry.trace(pending),
+                            Child::Run { node, .. } | Child::Branch(node) => {
+                                pending.push((*node).into());
+                            }
+                        }
+                    }
+                }
+            }
             HeapRef::Environment(slot) => {
                 if let Some(environment) = self.environments.reach(slot, reach) {
                     pending.extend(environment.exporters().iter().copied().map(HeapRef::from));
@@ -2852,6 +3001,8 @@ pub(crate) struct Census {
     pub(crate) comparators: Count,
     pub(crate) mappings: Count,
     pub(crate) tree_nodes: Count,
+    pub(crate) hashed: Count,
+    pub(crate) trie_nodes: Count,
     pub(crate) environments: Count,
     pub(crate) ports: Count,
     pub(crate) boxes: Count,
@@ -2876,6 +3027,8 @@ impl Census {
             comparators: self.comparators.since(&before.comparators),
             mappings: self.mappings.since(&before.mappings),
             tree_nodes: self.tree_nodes.since(&before.tree_nodes),
+            hashed: self.hashed.since(&before.hashed),
+            trie_nodes: self.trie_nodes.since(&before.trie_nodes),
             environments: self.environments.since(&before.environments),
             ports: self.ports.since(&before.ports),
             boxes: self.boxes.since(&before.boxes),
@@ -2919,6 +3072,8 @@ impl Heap {
             comparators: count(&self.comparators),
             mappings: count(&self.mappings),
             tree_nodes: count(&self.tree_nodes),
+            hashed: count(&self.hashed),
+            trie_nodes: count(&self.trie_nodes),
             environments: count(&self.environments),
             ports: count(&self.ports),
             boxes: count(&self.boxes),

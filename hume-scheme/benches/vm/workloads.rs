@@ -48,7 +48,55 @@ pub struct Workload {
     pub imports: &'static str,
     /// What the workload's run needs defined, after [`COMMON`].
     pub definitions: &'static str,
+    /// What Steel's run needs defined in place of `definitions`, when the
+    /// procedures it calls are Steel's own.
+    pub steel: Option<&'static str>,
     pub run: Run,
+}
+
+/// The definitions of a hashmap row: a list of 1000 keys, each made from
+/// `i` by `$key`, and `(hashmap-rounds n)`, which `n` times inserts every key
+/// with its index into the empty hashmap `$empty` by `$insert`, then sums
+/// the values `$lookup` reads back for every key. Each engine gets the same
+/// source but for the procedures it names.
+macro_rules! hashmap_row {
+    ($key:expr, $empty:expr, $insert:expr, $lookup:expr) => {
+        concat!(
+            "
+(define row-keys
+  (let loop ((i 999) (acc '()))
+    (if (< i 0) acc (loop (- i 1) (cons ",
+            $key,
+            " acc)))))
+(define (hashmap-round)
+  (let ((built (let insert ((keys row-keys) (h ",
+            $empty,
+            ") (i 0))
+                 (if (null? keys) h (insert (cdr keys) (",
+            $insert,
+            " h (car keys) i) (+ i 1))))))
+    (let look ((keys row-keys) (sum 0))
+      (if (null? keys) sum (look (cdr keys) (+ sum (",
+            $lookup,
+            " built (car keys))))))))
+(define (hashmap-rounds n)
+  (let loop ((i 0) (acc 0)) (if (= i n) acc (loop (+ i 1) (+ acc (hashmap-round))))))"
+        )
+    };
+}
+
+/// A key of a hashmap row that is a string.
+macro_rules! string_key {
+    () => {
+        "(string-append \"key-\" (number->string i))"
+    };
+}
+
+/// A key of a hashmap row that is a symbol.
+macro_rules! symbol_key {
+    () => {
+        "(string->symbol (string-append \"key-\" (number->string i)))"
+    };
 }
 
 pub enum Run {
@@ -104,6 +152,7 @@ pub const WORKLOADS: &[Workload] = &[
         name: "fib 27",
         imports: "",
         definitions: "(define (fib n) (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2)))))",
+        steel: None,
         run: Run::Expression("(fib 27)"),
     },
     Workload {
@@ -113,6 +162,7 @@ pub const WORKLOADS: &[Workload] = &[
 (define (tak x y z)
   (if (not (< y x)) z
       (tak (tak (- x 1) y z) (tak (- y 1) z x) (tak (- z 1) x y))))",
+        steel: None,
         run: Run::Expression(
             "(let loop ((i 0) (r 0)) (if (= i 10) r (loop (+ i 1) (tak 18 12 6))))",
         ),
@@ -124,6 +174,7 @@ pub const WORKLOADS: &[Workload] = &[
 (define (sum-loop n)
   (let loop ((i 0) (acc 0))
     (if (= i n) acc (loop (+ i 1) (+ acc i)))))",
+        steel: None,
         run: Run::Expression("(sum-loop 5000000)"),
     },
     Workload {
@@ -142,6 +193,7 @@ pub const WORKLOADS: &[Workload] = &[
       (+ (if (ok? (car x) 1 z) (try-it (append (cdr x) y) '() (cons (car x) z)) 0)
          (try-it (cdr x) (cons (car x) y) z))))
 (define (queens n) (try-it (iota1 n) '() '()))",
+        steel: None,
         run: Run::Expression("(let loop ((i 0) (r 0)) (if (= i 5) r (loop (+ i 1) (queens 8))))"),
     },
     Workload {
@@ -154,6 +206,7 @@ pub const WORKLOADS: &[Workload] = &[
          (r (reverse m)))
     (let loop ((l r) (acc 0))
       (if (null? l) acc (loop (cdr l) (+ acc (car l)))))))",
+        steel: None,
         run: Run::Expression("(list-work 300000)"),
     },
     Workload {
@@ -164,6 +217,7 @@ pub const WORKLOADS: &[Workload] = &[
 (define (closures n)
   (let loop ((i 0) (acc 0))
     (if (= i n) acc (loop (+ i 1) ((make-adder i) acc)))))",
+        steel: None,
         run: Run::Expression("(closures 1000000)"),
     },
     Workload {
@@ -175,6 +229,7 @@ pub const WORKLOADS: &[Workload] = &[
     (if (= i n)
         (string-length (apply string-append parts))
         (loop (+ i 1) (cons (number->string i) parts)))))",
+        steel: None,
         run: Run::Expression("(strings 100000)"),
     },
     Workload {
@@ -190,6 +245,7 @@ pub const WORKLOADS: &[Workload] = &[
             (rep (+ r 1)
                  (let sum ((i 0) (acc total))
                    (if (= i n) acc (sum (+ i 1) (+ acc (vector-ref v i)))))))))))",
+        steel: None,
         run: Run::Expression("(vectors 100000 20)"),
     },
     Workload {
@@ -211,6 +267,7 @@ pub const WORKLOADS: &[Workload] = &[
         (let ((s2 (remainder (+ (* s 1103515245) 12345) 2147483648)))
           (loop (+ i 1) s2 (cons s2 l))))))
 (define (sorting n) (car (sort-list (pseudo n))))",
+        steel: None,
         run: Run::Expression("(sorting 100000)"),
     },
     Workload {
@@ -220,6 +277,7 @@ pub const WORKLOADS: &[Workload] = &[
 (define (count-down n) (if (= n 0) 0 (+ 1 (count-down (- n 1)))))
 (define (deep reps)
   (let loop ((i 0) (r 0)) (if (= i reps) r (loop (+ i 1) (count-down 10000)))))",
+        steel: None,
         run: Run::Expression("(deep 100)"),
     },
     Workload {
@@ -232,6 +290,7 @@ pub const WORKLOADS: &[Workload] = &[
       (if (< i n)
           (begin (set! acc (+ acc i)) (set! i (+ i 1)) (loop))))
     acc))",
+        steel: None,
         run: Run::Expression("(set-loop 2000000)"),
     },
     Workload {
@@ -240,6 +299,7 @@ pub const WORKLOADS: &[Workload] = &[
         definitions: "
 (define (variadic n)
   (let loop ((i 0) (acc 0)) (if (= i n) acc (loop (+ i 1) (+ acc i 1)))))",
+        steel: None,
         run: Run::Expression("(variadic 1000000)"),
     },
     Workload {
@@ -265,6 +325,7 @@ pub const WORKLOADS: &[Workload] = &[
                  (request i 1 2 3 #:to 4 #:supersede 5)
                  (request i 1 2 3 #:tracked 7 #:require-focus 6 #:supersede 5 #:allow-stale 4
                           #:unavailable 3 #:to 2 #:feature 1))))))",
+        steel: None,
         run: Run::Expression("(requests 100000)"),
     },
     Workload {
@@ -274,6 +335,7 @@ pub const WORKLOADS: &[Workload] = &[
 (define (cadrs n)
   (let ((l (list 1 2 3)))
     (let loop ((i 0) (acc 0)) (if (= i n) acc (loop (+ i 1) (+ acc (cadr l)))))))",
+        steel: None,
         run: Run::Expression("(cadrs 1000000)"),
     },
     Workload {
@@ -287,6 +349,7 @@ pub const WORKLOADS: &[Workload] = &[
     (let loop ((i 0) (acc 0))
       (if (= i n) acc
           (loop (+ i 1) (+ acc (cdr (assoc (+ 1 (remainder i 100)) a))))))))",
+        steel: None,
         run: Run::Expression("(lookups 200000)"),
     },
     Workload {
@@ -299,6 +362,7 @@ pub const WORKLOADS: &[Workload] = &[
       (if (< r reps)
           (begin (vector-for-each (lambda (x) (set! acc (+ acc x))) v) (rep (+ r 1)))))
     acc))",
+        steel: None,
         run: Run::Expression("(vector-walks 100000 20)"),
     },
     Workload {
@@ -310,6 +374,7 @@ pub const WORKLOADS: &[Workload] = &[
     (let rep ((r 0) (acc 0))
       (if (= r reps) acc
           (rep (+ r 1) (+ acc (length (map (lambda (x y) (+ x y)) l l))))))))",
+        steel: None,
         run: Run::Expression("(map-pairs 100000 10)"),
     },
     Workload {
@@ -319,6 +384,7 @@ pub const WORKLOADS: &[Workload] = &[
 (define (applies n)
   (let ((l (list 1 2 3 4 5)))
     (let loop ((i 0) (acc 0)) (if (= i n) acc (loop (+ i 1) (+ acc (apply + l)))))))",
+        steel: None,
         run: Run::Expression("(applies 500000)"),
     },
     Workload {
@@ -329,6 +395,7 @@ pub const WORKLOADS: &[Workload] = &[
   (let loop ((i 0) (acc 0))
     (if (= i n) acc
         (loop (+ i 1) (dynamic-wind (lambda () #f) (lambda () (+ acc 1)) (lambda () #f))))))",
+        steel: None,
         run: Run::Expression("(winds 200000)"),
     },
     Workload {
@@ -339,6 +406,7 @@ pub const WORKLOADS: &[Workload] = &[
 (define (params n)
   (let loop ((i 0) (acc 0))
     (if (= i n) acc (loop (+ i 1) (parameterize ((param 1)) (+ acc (param)))))))",
+        steel: None,
         run: Run::Expression("(params 200000)"),
     },
     Workload {
@@ -348,6 +416,7 @@ pub const WORKLOADS: &[Workload] = &[
 (define (guards n)
   (let loop ((i 0) (acc 0))
     (if (= i n) acc (loop (+ i 1) (guard (e (#t (+ acc e))) (raise 1))))))",
+        steel: None,
         run: Run::Expression("(guards 200000)"),
     },
     Workload {
@@ -356,6 +425,7 @@ pub const WORKLOADS: &[Workload] = &[
         definitions: "
 (define (natives0 n)
   (let loop ((i 0) (acc 0)) (if (= i n) acc (loop (+ i 1) (+ acc (noop0))))))",
+        steel: None,
         run: Run::Natives("(natives0 1000000)"),
     },
     Workload {
@@ -364,6 +434,7 @@ pub const WORKLOADS: &[Workload] = &[
         definitions: "
 (define (natives1 n)
   (let loop ((i 0) (acc 0)) (if (= i n) acc (loop (+ i 1) (+ acc (noop1 i))))))",
+        steel: None,
         run: Run::Natives("(natives1 1000000)"),
     },
     Workload {
@@ -372,6 +443,7 @@ pub const WORKLOADS: &[Workload] = &[
         definitions: "
 (define (natives3 n)
   (let loop ((i 0) (acc 0)) (if (= i n) acc (loop (+ i 1) (+ acc (noop3 i 1 2))))))",
+        steel: None,
         run: Run::Natives("(natives3 1000000)"),
     },
     Workload {
@@ -382,6 +454,7 @@ pub const WORKLOADS: &[Workload] = &[
 (define (append-many reps)
   (let loop ((i 0) (n 0))
     (if (= i reps) n (loop (+ i 1) (+ n (length (apply append append-lists)))))))",
+        steel: None,
         run: Run::Expression("(append-many 300)"),
     },
     Workload {
@@ -411,6 +484,7 @@ pub const WORKLOADS: &[Workload] = &[
 (define spans-reversed (reverse spans-ordered))
 (define (sort-spans)
   (+ (caar (merge-sort spans-ordered span<?)) (caar (merge-sort spans-reversed span<?))))",
+        steel: None,
         run: Run::Expression("(sort-spans)"),
     },
     Workload {
@@ -428,6 +502,7 @@ pub const WORKLOADS: &[Workload] = &[
 (define (split-text reps)
   (let loop ((r 0) (n 0))
     (if (= r reps) n (loop (+ r 1) (+ n (length (split-lines markdown-text)))))))",
+        steel: None,
         run: Run::Expression("(split-text 5)"),
     },
     Workload {
@@ -446,6 +521,7 @@ pub const WORKLOADS: &[Workload] = &[
 (define (count-words reps)
   (let loop ((r 0) (n 0))
     (if (= r reps) n (loop (+ r 1) (+ n (length (words markdown-text)))))))",
+        steel: None,
         run: Run::Expression("(count-words 2)"),
     },
     Workload {
@@ -461,6 +537,7 @@ pub const WORKLOADS: &[Workload] = &[
                    (loop (cdr l)
                          (+ n (string-length
                                 (list->string (reverse (string->list (car l)))))))))))))",
+        steel: None,
         run: Run::Expression("(reverse-lines 4)"),
     },
     Workload {
@@ -485,6 +562,7 @@ pub const WORKLOADS: &[Workload] = &[
     (string-length (get-output-string out))))
 (define (tables reps)
   (let loop ((r 0) (n 0)) (if (= r reps) n (loop (+ r 1) (+ n (table-text 3000))))))",
+        steel: None,
         run: Run::Expression("(tables 10)"),
     },
     Workload {
@@ -502,6 +580,7 @@ pub const WORKLOADS: &[Workload] = &[
         (let ((c (make-cursor i 0)))
           (set-cursor-column! c (+ (cursor-line c) 1))
           (loop (+ i 1) (+ acc (cursor-column c)))))))",
+        steel: None,
         run: Run::Expression("(cursors 500000)"),
     },
     Workload {
@@ -521,6 +600,7 @@ pub const WORKLOADS: &[Workload] = &[
     (if (= i n) acc
         (loop (+ i 1)
               (+ acc (cdr (assoc (vector-ref color-keys (remainder i 148)) color-table)))))))",
+        steel: None,
         run: Run::Expression("(color-lookups 50000)"),
     },
     Workload {
@@ -537,6 +617,7 @@ pub const WORKLOADS: &[Workload] = &[
                        (string-append (hex-byte (remainder i 256))
                                       (hex-byte (remainder (* i 7) 256)))
                        16))))))",
+        steel: None,
         run: Run::Expression("(hex-round-trips 200000)"),
     },
     Workload {
@@ -556,6 +637,7 @@ pub const WORKLOADS: &[Workload] = &[
               (let fan ((remaining hooks) (acc acc))
                 (if (null? remaining) acc
                     (fan (cdr remaining) (+ acc ((car remaining) 'pane i (+ i 10))))))))))",
+        steel: None,
         run: Run::Expression("(fire-hooks 100000)"),
     },
     Workload {
@@ -568,6 +650,7 @@ pub const WORKLOADS: &[Workload] = &[
         (loop (+ i 1)
               (+ acc (guard (e ((error-object? e) (length (error-object-irritants e))))
                        (error \"command failed\" i)))))))",
+        steel: None,
         run: Run::Expression("(error-objects 200000)"),
     },
     Workload {
@@ -586,6 +669,7 @@ pub const WORKLOADS: &[Workload] = &[
 (define (compare-hunks n)
   (let loop ((i 0) (acc 0))
     (if (= i n) acc (loop (+ i 1) (if (equal? hunks-a hunks-b) (+ acc 1) acc)))))",
+        steel: None,
         run: Run::Expression("(compare-hunks 250)"),
     },
     Workload {
@@ -599,6 +683,7 @@ pub const WORKLOADS: &[Workload] = &[
         (rep (+ r 1)
              (let ((in (open-input-string data-text)))
                (let loop ((n n)) (if (eof-object? (read in)) n (loop (+ n 1)))))))))",
+        steel: None,
         run: Run::Expression("(read-rows 10)"),
     },
     Workload {
@@ -608,18 +693,21 @@ pub const WORKLOADS: &[Workload] = &[
 (define (write-rows reps)
   (let loop ((r 0) (n 0))
     (if (= r reps) n (loop (+ r 1) (+ n (string-length (rows->text)))))))",
+        steel: None,
         run: Run::Expression("(write-rows 10)"),
     },
     Workload {
         name: "call from Rust 100k",
         imports: "",
         definitions: "(define (identity x) x)",
+        steel: None,
         run: Run::RoundTrip,
     },
     Workload {
         name: "compile 2000 definitions",
         imports: "",
         definitions: "",
+        steel: None,
         run: Run::Compile(compile_source),
     },
     Workload {
@@ -631,6 +719,7 @@ pub const WORKLOADS: &[Workload] = &[
   (syntax-rules ()
     ((_ name doc (argument ...) body ...)
      (begin (define (name argument ...) body ...) (register-command! 'name doc name)))))",
+        steel: None,
         run: Run::Compile(macro_source),
     },
     Workload {
@@ -643,6 +732,7 @@ pub const WORKLOADS: &[Workload] = &[
   (let ((keep (iota1 1000000)))
     (churn 3000000)
     (length keep)))",
+        steel: None,
         run: Run::Expression("(live-set)"),
     },
     Workload {
@@ -660,6 +750,41 @@ pub const WORKLOADS: &[Workload] = &[
       (if (null? keys) sum (look (cdr keys) (+ sum (mapping-ref built (car keys))))))))
 (define (mapping-rounds n)
   (let loop ((i 0) (acc 0)) (if (= i n) acc (loop (+ i 1) (+ acc (mapping-round))))))",
+        steel: None,
         run: Run::Expression("(mapping-rounds 20)"),
+    },
+    Workload {
+        name: "hashmap, string keys",
+        imports: "(srfi 128) (srfi 146 hash)",
+        definitions: hashmap_row!(
+            string_key!(),
+            "(hashmap (make-default-comparator))",
+            "hashmap-set",
+            "hashmap-ref"
+        ),
+        steel: Some(hashmap_row!(
+            string_key!(),
+            "(hash)",
+            "hash-insert",
+            "hash-ref"
+        )),
+        run: Run::Expression("(hashmap-rounds 20)"),
+    },
+    Workload {
+        name: "hashmap, symbol keys",
+        imports: "(srfi 128) (srfi 146 hash)",
+        definitions: hashmap_row!(
+            symbol_key!(),
+            "(hashmap (make-default-comparator))",
+            "hashmap-set",
+            "hashmap-ref"
+        ),
+        steel: Some(hashmap_row!(
+            symbol_key!(),
+            "(hash)",
+            "hash-insert",
+            "hash-ref"
+        )),
+        run: Run::Expression("(hashmap-rounds 20)"),
     },
 ];

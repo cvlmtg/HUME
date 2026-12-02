@@ -1,7 +1,7 @@
-//! `mapping-unfold` and `mapping-unfold/ordered`: a mapping built from a
-//! seed. SRFI 146: while `stop?` is false of the seed, `mapper` returns a key
-//! and a value, which are added to the mapping, and `successor` makes the
-//! next seed.
+//! `mapping-unfold`, `hashmap-unfold` and `mapping-unfold/ordered`: a
+//! collection built from a seed. SRFI 146: while `stop?` is false of the
+//! seed, `mapper` returns a key and a value, which are added to the
+//! collection, and `successor` makes the next seed.
 //!
 //! The seed lives in its slot, which each round replaces, so the pair
 //! `mapper` made is the only thing the unfold keeps on the stack besides what
@@ -9,7 +9,7 @@
 //! a key the comparator rejects raises there, even when `stop?` would never
 //! be true.
 
-use super::ordered_comparator;
+use super::Kind;
 use super::sink::Sink;
 use crate::builtin::Builtin;
 use crate::comparators::{self, procedure};
@@ -20,14 +20,20 @@ use crate::operation::{Answer, Awaits, Machine, Next, Operation, Pending};
 /// SRFI 146: `(mapping-unfold stop? mapper successor seed comparator)`.
 pub(crate) const ARITY: usize = 5;
 
-pub(crate) const PROCEDURES: &[Builtin] = &[
-    Builtin::operation(Operation::Unfold(Sink::Located)),
-    Builtin::operation(Operation::Unfold(Sink::Ordered)),
-];
+pub(crate) const MAPPING_PROCEDURES: &[Builtin] = &[Builtin::operation(Operation::Unfold(
+    Sink::Located(Kind::Ordered),
+))];
+
+pub(crate) const HASHMAP_PROCEDURES: &[Builtin] = &[Builtin::operation(Operation::Unfold(
+    Sink::Located(Kind::Hashed),
+))];
+
+/// The unfold only a mapping has.
+pub(crate) const PROCEDURES: &[Builtin] = &[Builtin::operation(Operation::Unfold(Sink::Ordered))];
 
 pub(crate) const fn name(sink: Sink) -> &'static str {
     match sink {
-        Sink::Located => "mapping-unfold",
+        Sink::Located(kind) => super::named!(kind, "-unfold"),
         Sink::Ordered => "mapping-unfold/ordered",
     }
 }
@@ -63,7 +69,7 @@ pub(crate) fn start(machine: &mut Machine<'_>, sink: Sink) -> Result<Next, Error
     for slot in 0..3 {
         procedure(machine.slot(slot))?;
     }
-    let comparator = ordered_comparator(machine.heap, machine.slot(4))?;
+    let comparator = sink.kind().comparator(machine.heap, machine.slot(4))?;
     sink.open(machine, comparator);
     Ok(call(machine, sink, Stage::Stop))
 }

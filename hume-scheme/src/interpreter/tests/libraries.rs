@@ -340,10 +340,12 @@ fn features_lists_the_feature_identifiers() {
     assert_eq!(names, expected);
     assert!(names.contains("r7rs"));
     assert!(names.contains("srfi-128"));
+    assert!(names.contains("srfi-146"));
     assert_values(
         &mut interpreter,
         &[
             ("(cond-expand (srfi-128 'y) (else 'n))", "y"),
+            ("(cond-expand (srfi-146 'y) (else 'n))", "y"),
             ("(cond-expand (srfi-129 'y) (else 'n))", "n"),
             ("(exact->inexact 1)", "1.0"),
             ("(inexact->exact 2.0)", "2"),
@@ -2158,4 +2160,36 @@ fn a_provided_library_imports_like_any_other() {
         "identifier not in import set",
         &["no-such-name", "(srfi 128)"],
     );
+}
+
+#[test]
+fn the_hashmap_library_is_provided_beside_the_other_two_that_share_a_name() {
+    let mut interpreter = Interpreter::new();
+    let calls = serve_libraries(&mut interpreter, &[]);
+    assert_values(
+        &mut interpreter,
+        &[
+            (
+                "(cond-expand ((library (srfi 146 hash)) 'y) (else 'n))",
+                "y",
+            ),
+            ("(import (srfi 146 hash)) (hashmap? 1)", "#f"),
+        ],
+    );
+    assert_programs(
+        &mut interpreter,
+        &[
+            (
+                "(import (scheme base) (srfi 128) (srfi 146) (srfi 146 hash))
+                 (list (comparator? 1) (mapping? 1) (hashmap? 1))",
+                "(#f #f #f)",
+            ),
+            (
+                "(import (scheme base) (srfi 146 hash) (srfi 146) (srfi 128))
+                 (hashmap-size (hashmap (make-default-comparator) 'a 1))",
+                "1",
+            ),
+        ],
+    );
+    assert!(calls.borrow().is_empty());
 }

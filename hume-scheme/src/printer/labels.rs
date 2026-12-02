@@ -1,5 +1,5 @@
-//! The label pass: which pairs, vectors and mappings print with a datum
-//! label.
+//! The label pass: which pairs, vectors, mappings and hashmaps print with a
+//! datum label.
 //!
 //! R7RS §6.13.3 sets what `write` labels only by bounds: "at least the
 //! objects that form part of the cycle must be represented using datum
@@ -12,8 +12,8 @@
 //!
 //! For `write-shared` the report names the set: "shared structure must be
 //! represented using datum labels for all pairs and vectors that appear more
-//! than once in the output". [`Rule::Shared`] labels every pair, vector and
-//! mapping the walk reaches a second time.
+//! than once in the output". [`Rule::Shared`] labels every pair, vector,
+//! mapping and hashmap the walk reaches a second time.
 //!
 //! Both rules skip a labelled object wherever the walk meets it again, which
 //! is where the print pass writes its `#n#`. Under `Cycles`, an object is
@@ -87,8 +87,8 @@ pub(super) fn labels(heap: &Heap, root: Value, rule: Rule) -> FxHashMap<HeapRef,
                         Left::Vector(vector) => {
                             reached.remove(&HeapRef::from(vector));
                         }
-                        Left::Mapping(mapping) => {
-                            reached.remove(&HeapRef::from(mapping));
+                        Left::Mapping(collection) => {
+                            reached.remove(&HeapRef::from(collection));
                         }
                         Left::Entry => {}
                     }
@@ -120,7 +120,8 @@ fn enters(
 /// Whether a walk that remembers nothing visits every container of the
 /// unfolding of `root` within [`PRECHECK_STEPS`] containers, holding at
 /// most [`PRECHECK_DEPTH`] values pending. `false` says only that it gave
-/// up, as it does at a mapping, whose entries it does not read.
+/// up, as it does at a mapping or a hashmap, whose entries it does not
+/// read.
 fn finite(heap: &Heap, root: Value) -> bool {
     let mut pending = [Value::EmptyList; PRECHECK_DEPTH];
     pending[0] = root;
@@ -131,7 +132,7 @@ fn finite(heap: &Heap, root: Value) -> bool {
         let elements: &[Value] = match pending[len] {
             Value::Pair(pair) => &[heap.cdr(pair), heap.car(pair)],
             Value::Vector(vector) => heap.vector(vector),
-            Value::Mapping(_) => return false,
+            Value::Mapping(_) | Value::Hashmap(_) => return false,
             _ => continue,
         };
         steps += 1;

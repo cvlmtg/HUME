@@ -56,9 +56,10 @@ mod vm;
 pub use code::Arity;
 pub use error::{Error, ErrorKind, ExitStatus, Halt, Location};
 pub use heap::{
-    BytevectorHandle, ClosureHandle, ComparatorHandle, EnvironmentHandle, ErrorObjectHandle, Heap,
-    MappingHandle, NativeFn, NativeHandle, PairHandle, PortHandle, PromiseHandle, RecordHandle,
-    RecordTypeHandle, Rooted, StringChars, StringHandle, StringText, VectorHandle, Writable,
+    BytevectorHandle, ClosureHandle, ComparatorHandle, EnvironmentHandle, ErrorObjectHandle,
+    HashmapHandle, Heap, MappingHandle, NativeFn, NativeHandle, PairHandle, PortHandle,
+    PromiseHandle, RecordHandle, RecordTypeHandle, Rooted, StringChars, StringHandle, StringText,
+    VectorHandle, Writable,
 };
 pub use host::Host;
 pub use interpreter::{Fresh, Interpreter};

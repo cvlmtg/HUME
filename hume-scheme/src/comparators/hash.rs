@@ -9,8 +9,8 @@
 use crate::builtin::Builtin;
 use crate::case::{fold_chars, simple_fold};
 use crate::error::Error;
-use crate::heap::{Heap, HeapRef};
-use crate::maps::tree;
+use crate::heap::{Heap, HeapRef, NativeCode};
+use crate::maps::{tree, trie};
 use crate::numbers::fixnum_of;
 use crate::value::Value;
 
@@ -27,11 +27,12 @@ pub(super) const SEED: u32 = 0x811C_9DC5;
 /// How many values `default-hash` examines of its argument.
 const EXAMINED: usize = 64;
 
-/// What `default-hash` mixes in at a pair, a vector and a mapping, so
-/// structures of the same elements and other shapes hash apart.
+/// What `default-hash` mixes in at a pair, a vector, a mapping and a
+/// hashmap, so structures of the same elements and other shapes hash apart.
 const PAIR: u32 = 0x5041_4952;
 const VECTOR: u32 = 0x5645_4354;
 const MAPPING: u32 = 0x4D41_5050;
+const HASHMAP: u32 = 0x4841_5348;
 
 /// Combines the hash `seed` with the hash `hash` of what comes next, in an
 /// order-sensitive way.
@@ -98,17 +99,11 @@ fn character_ci(_: &mut Heap, a: Value) -> Result<Value, Error> {
 }
 
 fn string(heap: &mut Heap, a: Value) -> Result<Value, Error> {
-    match a {
-        Value::String(s) => Ok(fixnum(of_chars(heap.string(s).chars()))),
-        _ => Err(Error::not_a_string(a)),
-    }
+    Implied::String.hash(heap, a).map(fixnum)
 }
 
 fn string_ci(heap: &mut Heap, a: Value) -> Result<Value, Error> {
-    match a {
-        Value::String(s) => Ok(fixnum(of_chars(fold_chars(heap.string(s).chars())))),
-        _ => Err(Error::not_a_string(a)),
-    }
+    Implied::StringCi.hash(heap, a).map(fixnum)
 }
 
 fn symbol(heap: &mut Heap, a: Value) -> Result<Value, Error> {
@@ -145,6 +140,54 @@ pub(crate) const PROCEDURES: &[Builtin] = &[
     Builtin::unary("default-hash", default),
 ];
 
+/// The hash a hashed collection uses for the keys of a comparator its maker
+/// gave no hash function, when the equality procedure it gave is a standard
+/// one: the hash that equality's equivalence needs.
+#[derive(Clone, Copy)]
+pub(crate) enum Implied {
+    /// For `eq?` and `eqv?`.
+    Identity,
+    /// For `equal?`.
+    Default,
+    /// For `string=?`.
+    String,
+    /// For `string-ci=?`.
+    StringCi,
+}
+
+impl Implied {
+    /// The hash `equality` implies, when it is the native function of one of
+    /// the standard equivalences.
+    pub(crate) fn of_equality(heap: &Heap, equality: Value) -> Option<Self> {
+        let Value::Native(native) = equality else {
+            return None;
+        };
+        let NativeCode::Function { name, .. } = heap.native(native) else {
+            return None;
+        };
+        match heap.symbol_name(*name) {
+            "eq?" | "eqv?" => Some(Self::Identity),
+            "equal?" => Some(Self::Default),
+            "string=?" => Some(Self::String),
+            "string-ci=?" => Some(Self::StringCi),
+            _ => None,
+        }
+    }
+
+    /// The hash of `key`. The string hashes raise on a key that is no
+    /// string, which the type test of a comparator made for strings keeps
+    /// out.
+    pub(crate) fn hash(self, heap: &Heap, key: Value) -> Result<u32, Error> {
+        match (self, key) {
+            (Self::Identity, _) => Ok(identity_hash(heap, key)),
+            (Self::Default, _) => Ok(default_hash(heap, key)),
+            (Self::String, Value::String(s)) => Ok(of_chars(heap.string(s).chars())),
+            (Self::StringCi, Value::String(s)) => Ok(of_chars(fold_chars(heap.string(s).chars()))),
+            (Self::String | Self::StringCi, _) => Err(Error::not_a_string(key)),
+        }
+    }
+}
+
 /// The hash of `value` as an object, which `eq?` and `eqv?` tell apart:
 /// the same for a value and any `eqv?` one.
 pub(crate) fn identity_hash(heap: &Heap, value: Value) -> u32 {
@@ -168,10 +211,15 @@ pub(crate) fn identity_hash(heap: &Heap, value: Value) -> u32 {
 /// `default-hash`: the hash of `value` by its content, of the first
 /// [`EXAMINED`] values of it in print order, so it returns on a circular
 /// value and gives `equal?` values one hash. A mapping's content is its
-/// size, then its keys and values in key order. It raises on nothing: a NaN
-/// hashes by its bits.
+/// size, then its keys and values in key order. A hashmap's is its size,
+/// then the hash its comparator gave each key, in hash order, which `equal?`
+/// hashmaps share whatever the order their entries were added in. It raises
+/// on nothing: a NaN hashes by its bits.
 pub(crate) fn default_hash(heap: &Heap, value: Value) -> u32 {
-    if !matches!(value, Value::Pair(_) | Value::Vector(_) | Value::Mapping(_)) {
+    if !matches!(
+        value,
+        Value::Pair(_) | Value::Vector(_) | Value::Mapping(_) | Value::Hashmap(_)
+    ) {
         return atom_hash(heap, value);
     }
     let mut hash = SEED;
@@ -203,15 +251,23 @@ pub(crate) fn default_hash(heap: &Heap, value: Value) -> u32 {
                     .collect();
                 pending.extend(held.into_iter().rev());
             }
+            Value::Hashmap(hashmap) => {
+                let root = heap.hashmap(hashmap).root;
+                hash = combine(hash, HASHMAP ^ trie::len(heap, root) as u32);
+                for stored in trie::hashes(heap, root).take(EXAMINED - examined) {
+                    hash = combine(hash, stored);
+                    examined += 1;
+                }
+            }
             atom => hash = combine(hash, atom_hash(heap, atom)),
         }
     }
     finish(hash)
 }
 
-/// The hash of `value`, which is no pair, vector or mapping, as `default-hash`
-/// gives it: the standard hash of its type, and the identity hash of any
-/// other kind.
+/// The hash of `value`, which is no pair, vector, mapping or hashmap, as
+/// `default-hash` gives it: the standard hash of its type, and the identity
+/// hash of any other kind.
 fn atom_hash(heap: &Heap, value: Value) -> u32 {
     match value {
         Value::Bool(b) => of_bits(u64::from(b)),

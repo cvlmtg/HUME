@@ -24,7 +24,8 @@
 //! - A vector prints as `#(1 2)`, a bytevector as `#u8(0 255)` and a fixnum
 //!   in decimal, with a `-` only when it is negative.
 //! - A mapping prints as `#<mapping (a . 1) (b . 2)>`: each entry as the
-//!   pair of its key and value, in the order of the keys.
+//!   pair of its key and value, in the order of the keys. A hashmap prints
+//!   as `#<hashmap (a . 1) (b . 2)>`, in the order of its keys' hashes.
 //! - A procedure prints as `#<procedure name>`, with the name a native was
 //!   registered under or the variable a `define` bound a closure to, and
 //!   as `#<procedure>` when it has no name, as an escape procedure or a
@@ -58,6 +59,7 @@ use std::fmt::{self, Write as _};
 use rustc_hash::FxHashMap;
 
 use crate::heap::{Heap, HeapRef};
+use crate::maps::Collection;
 use crate::number_text::{Digits, Radix, write_flonum};
 use crate::reader::{Atom, CHARACTER_NAMES, Delimiter, MNEMONIC_ESCAPES, classify_atom};
 use crate::symbol::Symbol;
@@ -205,7 +207,8 @@ impl Numbering {
         out.push_str(match container {
             Container::Pair(_) => "(",
             Container::Vector(_) => "#(",
-            Container::Mapping(_) => "#<mapping",
+            Container::Mapping(Collection::Ordered(_)) => "#<mapping",
+            Container::Mapping(Collection::Hashed(_)) => "#<hashmap",
         });
         true
     }

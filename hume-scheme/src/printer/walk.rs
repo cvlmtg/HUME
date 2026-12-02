@@ -1,8 +1,9 @@
 //! The order a print visits the parts of a value in: the value itself; then
 //! for an entered pair its car, then its cdr; for an entered vector its
-//! elements in index order; for an entered mapping its entries in key
-//! order, each as the pair of its key and value would be, so a value that
-//! is a list continues it. Both passes of a print follow this one walk.
+//! elements in index order; for an entered mapping or hashmap its entries in
+//! the order it reads in, each as the pair of its key and value would be,
+//! so a value that is a list continues it. Both passes of a print follow
+//! this one walk.
 //!
 //! The walk keeps its open containers on a frame stack, so a value nested
 //! to any depth walks in constant Rust stack. It knows nothing about labels
@@ -17,10 +18,10 @@
 use std::iter;
 
 use crate::heap::{
-    BytevectorHandle, ClosureHandle, ErrorObjectHandle, Heap, HeapRef, MappingHandle, NativeHandle,
-    PairHandle, RecordHandle, RecordTypeHandle, StringHandle, VectorHandle,
+    BytevectorHandle, ClosureHandle, ErrorObjectHandle, Heap, HeapRef, NativeHandle, PairHandle,
+    RecordHandle, RecordTypeHandle, StringHandle, VectorHandle,
 };
-use crate::maps::tree;
+use crate::maps::Collection;
 use crate::symbol::Symbol;
 use crate::value::Value;
 
@@ -36,7 +37,7 @@ enum Datum {
 pub(super) enum Container {
     Pair(PairHandle),
     Vector(VectorHandle),
-    Mapping(MappingHandle),
+    Mapping(Collection),
 }
 
 /// A value the walk never enters.
@@ -69,7 +70,12 @@ impl Datum {
         match value {
             Value::Pair(pair) => Self::Container(Container::Pair(pair)),
             Value::Vector(vector) => Self::Container(Container::Vector(vector)),
-            Value::Mapping(mapping) => Self::Container(Container::Mapping(mapping)),
+            Value::Mapping(mapping) => {
+                Self::Container(Container::Mapping(Collection::Ordered(mapping)))
+            }
+            Value::Hashmap(hashmap) => {
+                Self::Container(Container::Mapping(Collection::Hashed(hashmap)))
+            }
             Value::Fixnum(n) => Self::Leaf(Leaf::Fixnum(n)),
             Value::Flonum(x) => Self::Leaf(Leaf::Flonum(x)),
             Value::Char(c) => Self::Leaf(Leaf::Char(c)),
@@ -197,7 +203,7 @@ pub(super) enum Left {
     /// A list, with every pair its frame continued to.
     List(Spine),
     Vector(VectorHandle),
-    Mapping(MappingHandle),
+    Mapping(Collection),
     /// An entry of a mapping.
     Entry,
 }
@@ -247,8 +253,9 @@ enum Frame {
         next: usize,
     },
     Mapping {
-        mapping: MappingHandle,
-        /// The rank of the entry that comes next.
+        mapping: Collection,
+        /// The place of the entry that comes next in the order the mapping
+        /// reads in.
         next: usize,
     },
     /// An entry of a mapping, which no object holds: the pair of its key
@@ -313,8 +320,7 @@ impl Walk {
                     }
                 },
                 Frame::Mapping { mapping, next } => {
-                    let root = heap.mapping(*mapping).root;
-                    let Some((key, value)) = tree::entry_at(heap, root, *next) else {
+                    let Some((key, value)) = mapping.entry_at(heap, *next) else {
                         let mapping = *mapping;
                         self.frames.pop();
                         return Some(Step::Leave(Left::Mapping(mapping)));

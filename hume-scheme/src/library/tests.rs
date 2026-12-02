@@ -1,7 +1,9 @@
 use std::collections::BTreeSet;
 
 use super::*;
-use crate::testing::{SRFI_128_NAMES, SRFI_146_NAMES, library, read_sole, top_level};
+use crate::testing::{
+    SRFI_128_NAMES, SRFI_146_NAMES, library, read_sole, srfi_146_hash_names, top_level,
+};
 
 /// The exports of `(scheme base)`, as R7RS Appendix A lists them, with the
 /// `_` the text of the report drops.
@@ -766,4 +768,24 @@ fn srfi_146_exports_exactly_the_names_of_the_srfi() {
     assert_eq!(exported.len(), distinct.len(), "a name is listed twice");
     let listed: BTreeSet<&str> = SRFI_146_NAMES.iter().copied().collect();
     assert_eq!(distinct, listed);
+}
+
+#[test]
+fn srfi_146_hash_exports_exactly_the_names_of_the_srfi_with_the_hashmap_prefix() {
+    let library = provided::find(&[
+        LibraryNamePart::Identifier("srfi".into()),
+        LibraryNamePart::Integer(146),
+        LibraryNamePart::Identifier("hash".into()),
+    ])
+    .expect("(srfi 146 hash) is provided");
+    let exported: Vec<&str> = library.exports().collect();
+    let distinct: BTreeSet<&str> = exported.iter().copied().collect();
+    assert_eq!(exported.len(), distinct.len(), "a name is listed twice");
+    let names = srfi_146_hash_names();
+    let listed: BTreeSet<&str> = names.iter().map(String::as_str).collect();
+    assert_eq!(distinct, listed);
+    assert!(listed.contains("hashmap-map->list"));
+    for absent in ["hashmap->list", "hashmap-split", "hashmap-min-key"] {
+        assert!(!listed.contains(absent), "{absent}");
+    }
 }

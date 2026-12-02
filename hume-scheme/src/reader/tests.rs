@@ -98,6 +98,7 @@ fn mirror(heap: &Heap, value: Value) -> Tree {
         | Value::Promise(_)
         | Value::Comparator(_)
         | Value::Mapping(_)
+        | Value::Hashmap(_)
         | Value::Environment(_)
         | Value::Port(_) => {
             panic!("unexpected value {value:?}")

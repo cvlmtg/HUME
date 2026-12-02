@@ -211,6 +211,7 @@ fn rank(value: Value) -> Result<u8, Error> {
         | Value::Promise(_)
         | Value::Comparator(_)
         | Value::Mapping(_)
+        | Value::Hashmap(_)
         | Value::Environment(_)
         | Value::Port(_) => UNNAMED,
     })
@@ -281,8 +282,8 @@ fn of_one_kind(heap: &Heap, inquiry: Inquiry, x: Value, y: Value) -> Result<Orde
 
 /// How the values `x` and `y`, no registered comparator accepts and no
 /// named kind covers, stand: equal when `equal?` says so, and ordered by
-/// what kind of object each is, then by identity. Two mappings have no
-/// order.
+/// what kind of object each is, then by identity. Two mappings, or two
+/// hashmaps, have no order.
 fn unnamed(heap: &Heap, inquiry: Inquiry, x: Value, y: Value) -> Result<Ordering, Error> {
     if inquiry != Inquiry::Ordering {
         return Ok(if equal(heap, x, y) {
@@ -291,7 +292,8 @@ fn unnamed(heap: &Heap, inquiry: Inquiry, x: Value, y: Value) -> Result<Ordering
             Ordering::Less
         });
     }
-    if let (Value::Mapping(_), Value::Mapping(_)) = (x, y) {
+    if let (Value::Mapping(_), Value::Mapping(_)) | (Value::Hashmap(_), Value::Hashmap(_)) = (x, y)
+    {
         return Err(Error::not_orderable(x, y));
     }
     let key = |value: Value| {
@@ -306,8 +308,9 @@ fn unnamed(heap: &Heap, inquiry: Inquiry, x: Value, y: Value) -> Result<Ordering
             Value::Promise(_) => 7,
             Value::Comparator(_) => 8,
             Value::Mapping(_) => 9,
-            Value::Environment(_) => 10,
-            _ => 11,
+            Value::Hashmap(_) => 10,
+            Value::Environment(_) => 11,
+            _ => 12,
         };
         (kind, HeapRef::of(value).map_or(0, HeapRef::identity))
     };
@@ -326,10 +329,11 @@ fn verdict(inquiry: Inquiry, ordering: Ordering) -> Answer {
     })
 }
 
-/// Starts the default comparator's `question`.
+/// Starts the default comparator's `question`, which is no type test: the
+/// default comparator admits every value.
 pub(super) fn start(machine: &mut Machine<'_>, question: Question) -> Result<Next, Error> {
     let (inquiry, x, y) = match question {
-        Question::TypeTest(_) => return Ok(Next::Answer(Answer::Truth(true))),
+        Question::TypeTest(_) => unreachable!("the default comparator admits every value"),
         Question::Hash(a) => {
             return Ok(Next::Answer(Answer::Hash(default_hash(machine.heap, a))));
         }

@@ -20,6 +20,7 @@ use crate::error::Error;
 use crate::heap::Heap;
 use crate::maps::catenate::{self, Checking};
 use crate::maps::comparator::{self as mapping_comparator, Lexical};
+use crate::maps::hashed::{self, Hashing};
 use crate::maps::iterate::{self, Visit, Visiting};
 use crate::maps::modify::{self, Modify, Modifying};
 use crate::maps::relate::{self, Probing, Relate};
@@ -27,7 +28,7 @@ use crate::maps::search::{self, Continuation};
 use crate::maps::sink::Sink;
 use crate::maps::unfold::{self, Unfolding};
 use crate::maps::update::{self, Locating, Lookup, Update};
-use crate::maps::{self, Appending, End, Source, Twin};
+use crate::maps::{self, Appending, End, Kind, Source, Twin};
 use crate::value::Value;
 
 /// A builtin the VM carries out as an operation, with what tells its
@@ -41,38 +42,42 @@ pub(crate) enum Operation {
     Compare(Relation),
     /// `mapping/ordered` or `alist->mapping/ordered`.
     Ordered(Source),
-    /// `mapping-entries`: the keys and the values, as two values.
-    Entries,
-    /// `mapping-contains?` or `mapping-ref/default`.
+    /// `mapping-entries` or `hashmap-entries`: the keys and the values, as
+    /// two values.
+    Entries(Kind),
+    /// A procedure that reads a collection by one key.
     Lookup(Lookup),
-    /// `mapping`, `alist->mapping`, or an updater of a mapping, pure or
-    /// linear.
+    /// `mapping`, `alist->mapping`, `hashmap`, `alist->hashmap`, or an
+    /// updater of a mapping or a hashmap, pure or linear.
     Update(&'static Update),
     /// `mapping-min-entry` or `mapping-max-entry`: the key and the value,
     /// as two values.
     Extreme(End),
-    /// `mapping-intern`, `mapping-update` or `mapping-update/default`, or
-    /// a linear twin: a change at a key that calls a procedure back.
+    /// `mapping-intern`, `mapping-update` or `mapping-update/default`, a
+    /// hashmap twin, or a linear twin: a change at a key that calls a
+    /// procedure back.
     Modify(Modify),
-    /// `mapping-pop` or `mapping-pop!`: the mapping without its least
-    /// entry, and that entry's key and value, as three values.
-    Pop(Twin),
+    /// `mapping-pop`, `hashmap-pop`, or a linear twin: the collection
+    /// without its first entry, and that entry's key and value, as three
+    /// values.
+    Pop(Kind, Twin),
     /// `mapping-catenate` or `mapping-catenate!`.
     Catenate(Twin),
-    /// A procedure that calls a procedure back on each entry of a mapping.
-    Iterate(Visit),
-    /// `mapping-unfold` or `mapping-unfold/ordered`, by how the pairs it
-    /// makes are stored.
+    /// A procedure that calls a procedure back on each entry of a mapping or
+    /// a hashmap.
+    Iterate(Kind, Visit),
+    /// `mapping-unfold`, `hashmap-unfold` or `mapping-unfold/ordered`, by
+    /// how the pairs it makes are stored.
     Unfold(Sink),
-    /// `mapping-search` or `mapping-search!`.
-    Search(Twin),
-    /// `mapping-disjoint?`, a relation between mappings, or a selection of
-    /// the entries of one that others have or lack.
-    Relate(Relate),
-    /// A continuation a search gave its `failure` or `success` procedure,
-    /// which is called with the search's record bound as its first
-    /// argument.
-    Continue(Continuation),
+    /// `mapping-search`, `hashmap-search`, or a linear twin.
+    Search(Kind, Twin),
+    /// `mapping-disjoint?`, a relation between collections, or a selection
+    /// of the entries of one that others have or lack.
+    Relate(Kind, Relate),
+    /// A continuation a search of a collection of the kind gave its
+    /// `failure` or `success` procedure, which is called with the search's
+    /// record bound as its first argument.
+    Continue(Kind, Continuation),
 }
 
 impl Operation {
@@ -89,20 +94,20 @@ impl Operation {
             Self::Compare(Relation::GreaterOrEqual) => ">=?",
             Self::Ordered(Source::Arguments) => "mapping/ordered",
             Self::Ordered(Source::Alist) => "alist->mapping/ordered",
-            Self::Entries => "mapping-entries",
+            Self::Entries(kind) => maps::named!(kind, "-entries"),
             Self::Lookup(lookup) => lookup.name(),
             Self::Update(update) => update.name(),
             Self::Extreme(End::Min) => "mapping-min-entry",
             Self::Extreme(End::Max) => "mapping-max-entry",
             Self::Modify(modify) => modify.name(),
-            Self::Pop(Twin::Pure) => "mapping-pop",
-            Self::Pop(Twin::Linear) => "mapping-pop!",
+            Self::Pop(kind, Twin::Pure) => maps::named!(kind, "-pop"),
+            Self::Pop(kind, Twin::Linear) => maps::named!(kind, "-pop!"),
             Self::Catenate(twin) => catenate::name(twin),
-            Self::Iterate(visit) => visit.name(),
+            Self::Iterate(kind, visit) => visit.name(kind),
             Self::Unfold(sink) => unfold::name(sink),
-            Self::Search(twin) => search::name(twin),
-            Self::Relate(relate) => relate.name(),
-            Self::Continue(continuation) => continuation.name(),
+            Self::Search(kind, twin) => search::name(kind, twin),
+            Self::Relate(kind, relate) => relate.name(kind),
+            Self::Continue(kind, continuation) => continuation.name(kind),
         }
     }
 
@@ -119,17 +124,17 @@ impl Operation {
             Self::Compare(_) => argc >= 3,
             Self::Ordered(Source::Arguments) => argc >= 1,
             Self::Ordered(Source::Alist) => argc == 2,
-            Self::Entries | Self::Extreme(_) => argc == 1,
+            Self::Entries(_) | Self::Extreme(_) => argc == 1,
             Self::Lookup(lookup) => lookup.accepts(argc),
             Self::Update(update) => update.accepts(argc),
             Self::Modify(modify) => modify.accepts(argc),
-            Self::Pop(_) => (1..=2).contains(&argc),
+            Self::Pop(..) => (1..=2).contains(&argc),
             Self::Catenate(twin) => catenate::accepts(twin, argc),
-            Self::Iterate(visit) => visit.accepts(argc),
+            Self::Iterate(_, visit) => visit.accepts(argc),
             Self::Unfold(_) => argc == unfold::ARITY,
-            Self::Search(_) => argc == search::ARITY,
-            Self::Relate(relate) => relate.accepts(argc),
-            Self::Continue(_) => false,
+            Self::Search(..) => argc == search::ARITY,
+            Self::Relate(_, relate) => relate.accepts(argc),
+            Self::Continue(..) => false,
         }
     }
 
@@ -140,18 +145,18 @@ impl Operation {
             Self::Invoke(_) => argc == 1,
             Self::Compare(_) => argc == 2,
             Self::Ordered(_)
-            | Self::Entries
+            | Self::Entries(_)
             | Self::Extreme(_)
             | Self::Lookup(_)
             | Self::Update(_)
             | Self::Modify(_)
-            | Self::Pop(_)
+            | Self::Pop(..)
             | Self::Catenate(_)
-            | Self::Iterate(_)
+            | Self::Iterate(..)
             | Self::Unfold(_)
-            | Self::Search(_)
-            | Self::Relate(_) => false,
-            Self::Continue(continuation) => continuation.accepts_bound(argc),
+            | Self::Search(..)
+            | Self::Relate(..) => false,
+            Self::Continue(_, continuation) => continuation.accepts_bound(argc),
         }
     }
 
@@ -161,18 +166,18 @@ impl Operation {
             Self::Invoke(invoker) => comparators::invoke(machine, invoker),
             Self::Compare(relation) => comparators::compare(machine, relation),
             Self::Ordered(source) => maps::ordered(machine, source),
-            Self::Entries => maps::entries_of(machine),
+            Self::Entries(kind) => maps::entries_of(machine, kind),
             Self::Extreme(end) => maps::extreme(machine, end),
             Self::Lookup(lookup) => update::lookup(machine, lookup),
             Self::Update(operation) => update::start(machine, operation),
             Self::Modify(modify) => modify::start(machine, modify),
-            Self::Pop(twin) => modify::pop(machine, twin),
+            Self::Pop(kind, twin) => modify::pop(machine, kind, twin),
             Self::Catenate(twin) => catenate::start(machine, twin),
-            Self::Iterate(visit) => iterate::start(machine, visit),
+            Self::Iterate(kind, visit) => iterate::start(machine, kind, visit),
             Self::Unfold(sink) => unfold::start(machine, sink),
-            Self::Search(twin) => search::start(machine, twin),
-            Self::Relate(relate) => relate::start(machine, relate),
-            Self::Continue(continuation) => search::invoke(machine, continuation),
+            Self::Search(kind, twin) => search::start(machine, kind, twin),
+            Self::Relate(kind, relate) => relate::start(machine, kind, relate),
+            Self::Continue(_, continuation) => search::invoke(machine, continuation),
         }
     }
 }
@@ -208,6 +213,8 @@ pub(crate) enum Pending {
     Ordered(Appending),
     /// A key's descent through a mapping awaits an answer.
     Locate(Locating),
+    /// The search for a key in a hashmap awaits an answer.
+    Hashed(Hashing),
     /// A change at a key awaits the value of a procedure it called.
     Modify(Modifying),
     /// The check of the new key of a catenation awaits an answer.
@@ -344,6 +351,12 @@ impl<'a> Machine<'a> {
         self.values.push(value);
     }
 
+    /// Pushes the slots from index `from` on, in order.
+    pub(crate) fn push_slots(&mut self, from: usize) {
+        self.values
+            .extend_from_within(self.slots.start + from..self.slots.end);
+    }
+
     /// Takes the top value off, which lies above the slots.
     pub(crate) fn pop(&mut self) -> Value {
         debug_assert!(self.values.len() > self.slots.end, "slots stay");
@@ -467,6 +480,7 @@ impl<'a> Machine<'a> {
             Pending::Default(entry) => default::resume(self, entry, answer),
             Pending::Ordered(appending) => maps::appended(self, appending, answer),
             Pending::Locate(_) => unreachable!("a descent is resumed before the match"),
+            Pending::Hashed(hashing) => hashed::located(self, hashing, answer),
             Pending::Modify(modifying) => modify::resumed(self, modifying, answer),
             Pending::Catenate(checking) => catenate::checked(self, checking, answer),
             Pending::Visit(visiting) => iterate::visited(self, visiting, answer),
