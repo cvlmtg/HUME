@@ -928,3 +928,548 @@ fn hashmap_iterations_searches_and_set_theory_over_closures_read_back_whole_unde
         interpreter.heap.collect_always = None;
     }
 }
+
+/// An interpreter that has imported `(srfi 128)`, `(srfi 146)` and
+/// `(srfi 113)`, with `c` a comparator of integers that hashes by
+/// `number-hash`.
+fn importing_sets() -> Interpreter {
+    let mut interpreter = Interpreter::new();
+    eval(
+        &mut interpreter,
+        "(import (srfi 128) (srfi 146) (srfi 113))
+         (define c (make-comparator integer? = < number-hash))",
+    );
+    interpreter
+}
+
+#[test]
+fn a_set_held_only_by_a_mappings_value_survives_collections_and_reads_back() {
+    for collection in [Collection::Full, Collection::Young] {
+        let mut interpreter = importing_sets();
+        eval(
+            &mut interpreter,
+            "(define outer
+               (mapping c 1 (set (make-default-comparator) (list 'a \"s\") (vector 1))))",
+        );
+        match collection {
+            Collection::Full => interpreter.collect(),
+            Collection::Young => interpreter.collect_young(),
+        }
+        assert_values(
+            &mut interpreter,
+            &[
+                (
+                    "(set-contains? (mapping-ref outer 1) (list 'a \"s\"))",
+                    "#t",
+                ),
+                ("(set-member (mapping-ref outer 1) (vector 1) #f)", "#(1)"),
+                ("(set-size (mapping-ref outer 1))", "2"),
+            ],
+        );
+    }
+}
+
+#[test]
+fn an_unreachable_set_is_reclaimed_with_its_nodes() {
+    let mut interpreter = importing_sets();
+    eval(&mut interpreter, "(define keep (set c 1 2))");
+    interpreter.collect();
+    let before = interpreter.heap().census();
+    eval(&mut interpreter, "(set c 1 2 3 4 5)");
+    let grown = interpreter.heap().census().since(&before);
+    assert!(grown.hashed.live >= 1 && grown.trie_nodes.live >= 1);
+    interpreter.collect();
+    let after = interpreter.heap().census().since(&before);
+    assert_eq!(after.hashed.live, 0);
+    assert_eq!(after.trie_nodes.live, 0);
+    assert_values(&mut interpreter, &[("(set-size keep)", "2")]);
+}
+
+#[test]
+fn an_element_already_frozen_costs_no_freeze_step_when_adjoined() {
+    let mut interpreter = importing_sets();
+    eval(
+        &mut interpreter,
+        "(define lc (make-list-comparator c list? null? car cdr))
+         (define frozen '(1 2))
+         (define fresh (list 1 2))",
+    );
+    let before = interpreter.heap.stats.freeze_steps;
+    eval(&mut interpreter, "(set-adjoin (set lc) frozen)");
+    assert_eq!(interpreter.heap.stats.freeze_steps, before);
+    eval(&mut interpreter, "(set-adjoin (set lc) fresh)");
+    assert_eq!(interpreter.heap.stats.freeze_steps, before + 2);
+    eval(&mut interpreter, "(set-adjoin (set lc) fresh)");
+    assert_eq!(interpreter.heap.stats.freeze_steps, before + 2);
+}
+
+#[test]
+fn a_native_that_returns_a_set_of_another_interpreter_panics() {
+    let mut other = importing_sets();
+    let (foreign, _kept) = eval_rooted(&mut other, "(set c 1)");
+    let mut interpreter = Interpreter::new();
+    interpreter.define_native("value", Arity::Exactly(0), move |_, _| Ok(foreign));
+    let message = panic_message(|| {
+        let _ = interpreter.eval(SOURCE_NAME, "(value)");
+    });
+    assert_eq!(message, "access through a handle from another heap");
+}
+
+#[test]
+fn set_updates_over_closures_read_back_whole_under_every_collection() {
+    for collection in [Collection::Full, Collection::Young] {
+        let mut interpreter = real_comparators();
+        eval(
+            &mut interpreter,
+            "(import (srfi 113))
+             (define lc (make-list-comparator closures list? null? car cdr))
+             (define (keys n) (do ((i (- n 1) (- i 1)) (acc '() (cons (list i) acc))) ((< i 0) acc)))",
+        );
+        interpreter.heap.collect_always = Some(collection);
+        let before = interpreter.heap.stats.collections;
+        eval(
+            &mut interpreter,
+            "(define adjoined
+               (let loop ((ks (keys 20)) (acc (set lc)))
+                 (if (null? ks) acc
+                     (loop (cdr ks) (set-adjoin acc (list (car (car ks))))))))
+             (define listed (list->set lc (map (lambda (k) (list (car k))) (keys 20))))",
+        );
+        for (source, text) in [
+            ("(set-size adjoined)", "20"),
+            ("(set-size listed)", "20"),
+            (
+                "(apply + (map (lambda (k) (car (set-member adjoined (list (car k)) '(-1000)))) (keys 20)))",
+                "190",
+            ),
+            (
+                "(apply + (map (lambda (k) (car (set-member listed (list (car k)) '(-1000)))) (keys 20)))",
+                "190",
+            ),
+            ("(equal? adjoined listed)", "#t"),
+        ] {
+            let value = eval(&mut interpreter, source);
+            assert_eq!(
+                written(&interpreter, value),
+                text,
+                "{collection:?}: {source}"
+            );
+        }
+        assert!(
+            interpreter.heap.stats.collections - before >= 40,
+            "{collection:?}: collections between the asks"
+        );
+        interpreter.heap.collect_always = None;
+    }
+}
+
+#[test]
+fn a_set_map_whose_native_callee_returns_fresh_objects_reads_back_whole_under_every_collection() {
+    for collection in [Collection::Full, Collection::Young] {
+        let mut interpreter = real_comparators();
+        eval(
+            &mut interpreter,
+            "(import (srfi 113))
+             (define lc (make-list-comparator natives list? null? car cdr))
+             (define s (list->set natives (do ((i 99 (- i 1)) (acc '() (cons i acc))) ((< i 0) acc))))",
+        );
+        interpreter.heap.collect_always = Some(collection);
+        let before = interpreter.heap.stats.collections;
+        for (source, expected) in [
+            ("(set-size (set-map list lc s))", "100"),
+            (
+                "(apply + (map car (set->list (set-map list lc s))))",
+                "4950",
+            ),
+            ("(set-contains? (set-map list lc s) (list 57))", "#t"),
+            ("(set-contains? (set-map list lc s) (list 100))", "#f"),
+        ] {
+            let value = eval(&mut interpreter, source);
+            assert_eq!(
+                written(&interpreter, value),
+                expected,
+                "{collection:?}: {source}"
+            );
+        }
+        assert!(
+            interpreter.heap.stats.collections - before >= 100,
+            "{collection:?}: collections between the answers"
+        );
+        interpreter.heap.collect_always = None;
+    }
+}
+
+#[test]
+fn set_iterations_searches_and_set_theory_over_closures_read_back_whole_under_every_collection() {
+    for collection in [Collection::Full, Collection::Young] {
+        let mut interpreter = real_comparators();
+        eval(
+            &mut interpreter,
+            "(import (srfi 113))
+             (define lc (make-list-comparator closures list? null? car cdr))
+             (define (build comparator to from step)
+               (let loop ((i from) (acc (set comparator)))
+                 (if (> i to) acc (loop (+ i step) (set-adjoin acc i)))))
+             (define s (build closures 29 0 1))
+             (define evens (build closures 28 0 2))
+             (define threes (build closures 27 0 3))
+             (define sixes (build closures 24 0 6))
+             (define odds (build closures 29 1 2))
+             (define sets-of-sets (set set-comparator evens (build closures 28 0 2) odds))",
+        );
+        interpreter.heap.collect_always = Some(collection);
+        let before = interpreter.heap.stats.collections;
+        let cases = [
+            (
+                "(let ((r (set-map (lambda (x) (list (* 2 x))) lc s)))
+                   (list (set-size r) (set-contains? r (list 58)) (set-contains? r (list 1))))",
+                "(30 #t #f)",
+            ),
+            (
+                "(let ((r (set-unfold (lambda (i) (>= i 30)) (lambda (i) (list i))
+                                     (lambda (i) (+ i 1)) 0 lc)))
+                   (list (set-size r) (set-contains? r (list 29)) (set-contains? r (list 30))))",
+                "(30 #t #f)",
+            ),
+            (
+                "(length (set-fold (lambda (x acc) (cons (list x) acc)) '() s))",
+                "30",
+            ),
+            (
+                "(set-fold (lambda (x acc) (+ (car (list x)) acc)) 0 s)",
+                "435",
+            ),
+            (
+                "(let ((seen 0)) (set-for-each (lambda (x) (set! seen (+ seen (car (list x))))) s) seen)",
+                "435",
+            ),
+            ("(set-count (lambda (x) (car (list (even? x)))) s)", "15"),
+            ("(set-any? (lambda (x) (car (list (= x 29)))) s)", "#t"),
+            ("(set-every? (lambda (x) (car (list (< x 29)))) s)", "#f"),
+            (
+                "(set-find (lambda (x) (car (list (= x 17)))) s (lambda () 'none))",
+                "17",
+            ),
+            (
+                "(call-with-values
+                   (lambda () (set-partition (lambda (x) (car (list (even? x)))) s))
+                   (lambda (yes no)
+                     (list (set-size yes) (set-size no) (set=? yes evens) (set=? no odds))))",
+                "(15 15 #t #t)",
+            ),
+            (
+                "(list (set-size (set-filter (lambda (x) (car (list (even? x)))) s))
+                      (set-size (set-remove (lambda (x) (car (list (even? x)))) s)))",
+                "(15 15)",
+            ),
+            ("(set-size (set-union evens threes))", "20"),
+            ("(set-size (set-intersection evens threes))", "5"),
+            ("(set-size (set-difference evens threes))", "10"),
+            ("(set-size (set-xor evens threes))", "15"),
+            ("(set=? (set-intersection sixes evens threes) sixes)", "#t"),
+            ("(set-disjoint? evens odds)", "#t"),
+            ("(set-disjoint? evens threes)", "#f"),
+            ("(set<=? sixes evens)", "#t"),
+            ("(set<? sixes evens threes)", "#f"),
+            ("(set>? evens sixes)", "#t"),
+            ("(set=? evens (build closures 28 0 2))", "#t"),
+            (
+                "(list (set-size sets-of-sets)
+                      (set-contains? sets-of-sets (build closures 28 0 2))
+                      (set-contains? sets-of-sets threes))",
+                "(2 #t #f)",
+            ),
+        ];
+        for (source, expected) in cases {
+            let value = eval(&mut interpreter, source);
+            assert_eq!(
+                written(&interpreter, value),
+                expected,
+                "{collection:?}: {source}"
+            );
+        }
+        let searches = [
+            (
+                "(set-search! s 70 (lambda (insert ignore) (insert (list 'o)))
+                              (lambda (x update remove) 'unused))",
+                "(31 (o))",
+            ),
+            (
+                "(set-search! s 70 (lambda (insert ignore) (ignore (list 'o)))
+                              (lambda (x update remove) 'unused))",
+                "(30 (o))",
+            ),
+            (
+                "(set-search! s 7 (lambda (insert ignore) 'unused)
+                             (lambda (x update remove) (update 70 (list x 'o))))",
+                "(30 (7 o))",
+            ),
+            (
+                "(set-search! s 7 (lambda (insert ignore) 'unused)
+                             (lambda (x update remove) (remove (list 'o))))",
+                "(29 (o))",
+            ),
+        ];
+        for (source, expected) in searches {
+            let wrapped = format!(
+                "(call-with-values (lambda () {source})
+                   (lambda (r o) (list (set-size r) o)))"
+            );
+            let value = eval(&mut interpreter, &wrapped);
+            assert_eq!(
+                written(&interpreter, value),
+                expected,
+                "{collection:?}: {source}"
+            );
+        }
+        let value = eval(
+            &mut interpreter,
+            "(call-with-values
+               (lambda ()
+                 (set-search! s 7 (lambda (insert ignore) 'unused)
+                              (lambda (x update remove) (update 70 'o))))
+               (lambda (r o) (list (set-contains? r 70) (set-contains? r 7))))",
+        );
+        assert_eq!(written(&interpreter, value), "(#t #f)", "{collection:?}");
+        assert!(
+            interpreter.heap.stats.collections - before >= 100,
+            "{collection:?}: collections between the answers"
+        );
+        interpreter.heap.collect_always = None;
+    }
+}
+
+#[test]
+fn a_bag_held_only_by_a_mappings_value_survives_collections_and_reads_back() {
+    for collection in [Collection::Full, Collection::Young] {
+        let mut interpreter = importing_sets();
+        eval(
+            &mut interpreter,
+            "(define outer
+               (mapping c 1 (bag (make-default-comparator) (list 'a \"s\") (vector 1) (vector 1))))",
+        );
+        match collection {
+            Collection::Full => interpreter.collect(),
+            Collection::Young => interpreter.collect_young(),
+        }
+        assert_values(
+            &mut interpreter,
+            &[
+                (
+                    "(bag-contains? (mapping-ref outer 1) (list 'a \"s\"))",
+                    "#t",
+                ),
+                ("(bag-member (mapping-ref outer 1) (vector 1) #f)", "#(1)"),
+                ("(bag-size (mapping-ref outer 1))", "3"),
+            ],
+        );
+    }
+}
+
+#[test]
+fn an_unreachable_bag_is_reclaimed_with_its_nodes() {
+    let mut interpreter = importing_sets();
+    eval(&mut interpreter, "(define keep (bag c 1 2))");
+    interpreter.collect();
+    let before = interpreter.heap().census();
+    eval(&mut interpreter, "(bag c 1 2 3 4 5 5)");
+    let grown = interpreter.heap().census().since(&before);
+    assert!(grown.hashed.live >= 1 && grown.trie_nodes.live >= 1);
+    interpreter.collect();
+    let after = interpreter.heap().census().since(&before);
+    assert_eq!(after.hashed.live, 0);
+    assert_eq!(after.trie_nodes.live, 0);
+    assert_values(&mut interpreter, &[("(bag-size keep)", "2")]);
+}
+
+#[test]
+fn an_element_already_frozen_costs_no_freeze_step_when_adjoined_again() {
+    let mut interpreter = importing_sets();
+    eval(
+        &mut interpreter,
+        "(define lc (make-list-comparator c list? null? car cdr))
+         (define fresh (list 1 2))",
+    );
+    let before = interpreter.heap.stats.freeze_steps;
+    eval(&mut interpreter, "(bag-adjoin (bag lc) fresh)");
+    assert_eq!(interpreter.heap.stats.freeze_steps, before + 2);
+    eval(&mut interpreter, "(bag-adjoin (bag lc fresh) fresh)");
+    assert_eq!(interpreter.heap.stats.freeze_steps, before + 2);
+}
+
+#[test]
+fn a_native_that_returns_a_bag_of_another_interpreter_panics() {
+    let mut other = importing_sets();
+    let (foreign, _kept) = eval_rooted(&mut other, "(bag c 1)");
+    let mut interpreter = Interpreter::new();
+    interpreter.define_native("value", Arity::Exactly(0), move |_, _| Ok(foreign));
+    let message = panic_message(|| {
+        let _ = interpreter.eval(SOURCE_NAME, "(value)");
+    });
+    assert_eq!(message, "access through a handle from another heap");
+}
+
+#[test]
+fn bag_updates_over_closures_read_back_whole_under_every_collection() {
+    for collection in [Collection::Full, Collection::Young] {
+        let mut interpreter = real_comparators();
+        eval(
+            &mut interpreter,
+            "(import (srfi 113))
+             (define lc (make-list-comparator closures list? null? car cdr))
+             (define (keys n) (do ((i (- n 1) (- i 1)) (acc '() (cons (list i) acc))) ((< i 0) acc)))",
+        );
+        interpreter.heap.collect_always = Some(collection);
+        let before = interpreter.heap.stats.collections;
+        eval(
+            &mut interpreter,
+            "(define adjoined
+               (let loop ((ks (keys 20)) (acc (bag lc)))
+                 (if (null? ks) acc
+                     (loop (cdr ks)
+                           (bag-adjoin (bag-adjoin acc (list (car (car ks)))) (list (car (car ks))))))))
+             (define listed
+               (list->bag lc (map (lambda (k) (list (car k)))
+                                  (append (keys 20) (keys 20)))))",
+        );
+        for (source, text) in [
+            ("(bag-size adjoined)", "40"),
+            ("(bag-size listed)", "40"),
+            (
+                "(apply + (map (lambda (k) (car (bag-member adjoined (list (car k)) '(-1000)))) (keys 20)))",
+                "190",
+            ),
+            (
+                "(apply + (map (lambda (k) (car (bag-member listed (list (car k)) '(-1000)))) (keys 20)))",
+                "190",
+            ),
+            ("(equal? adjoined listed)", "#t"),
+        ] {
+            let value = eval(&mut interpreter, source);
+            assert_eq!(
+                written(&interpreter, value),
+                text,
+                "{collection:?}: {source}"
+            );
+        }
+        assert!(
+            interpreter.heap.stats.collections - before >= 40,
+            "{collection:?}: collections between the asks"
+        );
+        interpreter.heap.collect_always = None;
+    }
+}
+
+#[test]
+fn bag_iterations_searches_and_theory_over_closures_read_back_whole_under_every_collection() {
+    for collection in [Collection::Full, Collection::Young] {
+        let mut interpreter = real_comparators();
+        eval(
+            &mut interpreter,
+            "(import (srfi 113))
+             (define lc (make-list-comparator closures list? null? car cdr))
+             (define (build comparator to from step)
+               (let loop ((i from) (acc (bag comparator)))
+                 (if (> i to) acc (loop (+ i step) (bag-adjoin acc i)))))
+             (define s (build closures 29 0 1))
+             (define evens (build closures 28 0 2))
+             (define threes (build closures 27 0 3))
+             (define odds (build closures 29 1 2))
+             (define twice (bag-sum evens evens))
+             (define bags-of-bags (bag bag-comparator evens (build closures 28 0 2) odds))",
+        );
+        interpreter.heap.collect_always = Some(collection);
+        let before = interpreter.heap.stats.collections;
+        let cases = [
+            (
+                "(let ((r (bag-map (lambda (x) (list (quotient x 2))) lc s)))
+                   (list (bag-size r) (bag-unique-size r) (bag-element-count r (list 14))))",
+                "(30 15 2)",
+            ),
+            (
+                "(let ((r (bag-unfold (lambda (i) (>= i 30)) (lambda (i) (list (quotient i 3)))
+                                      (lambda (i) (+ i 1)) 0 lc)))
+                   (list (bag-size r) (bag-unique-size r) (bag-element-count r (list 9))))",
+                "(30 10 3)",
+            ),
+            (
+                "(bag-fold-unique (lambda (k n acc) (+ (car (list k)) (car (list n)) acc)) 0 s)",
+                "465",
+            ),
+            (
+                "(bag-fold-unique (lambda (k n acc) (+ (* (car (list k)) n) acc)) 0 twice)",
+                "420",
+            ),
+            (
+                "(bag-fold (lambda (x acc) (+ (car (list x)) acc)) 0 twice)",
+                "420",
+            ),
+            (
+                "(bag-count (lambda (x) (car (list (even? x)))) (bag-sum s s))",
+                "30",
+            ),
+            ("(bag-size (bag-union evens threes))", "20"),
+            ("(bag-size (bag-union twice threes))", "35"),
+            ("(bag-size (bag-sum evens threes))", "25"),
+            ("(bag-element-count (bag-sum evens threes) 6)", "2"),
+            ("(bag-size (bag-intersection twice threes))", "5"),
+            ("(bag-size (bag-difference twice threes))", "25"),
+            ("(bag-size (bag-xor evens threes))", "15"),
+            ("(bag<=? evens twice)", "#t"),
+            ("(bag=? twice (bag-product 2 evens))", "#t"),
+            ("(bag-disjoint? evens odds)", "#t"),
+            (
+                "(list (bag-size bags-of-bags) (bag-unique-size bags-of-bags)
+                      (bag-element-count bags-of-bags (build closures 28 0 2)))",
+                "(3 2 2)",
+            ),
+        ];
+        for (source, expected) in cases {
+            let value = eval(&mut interpreter, source);
+            assert_eq!(
+                written(&interpreter, value),
+                expected,
+                "{collection:?}: {source}"
+            );
+        }
+        let searches = [
+            (
+                "(bag-search! twice 70 (lambda (insert ignore) (insert (list 'o)))
+                              (lambda (x update remove) 'unused))",
+                "(31 (o))",
+            ),
+            (
+                "(bag-search! twice 70 (lambda (insert ignore) (ignore (list 'o)))
+                              (lambda (x update remove) 'unused))",
+                "(30 (o))",
+            ),
+            (
+                "(bag-search! twice 8 (lambda (insert ignore) 'unused)
+                             (lambda (x update remove) (update 70 (list x 'o))))",
+                "(30 (8 o))",
+            ),
+            (
+                "(bag-search! twice 8 (lambda (insert ignore) 'unused)
+                             (lambda (x update remove) (remove (list 'o))))",
+                "(28 (o))",
+            ),
+        ];
+        for (source, expected) in searches {
+            let wrapped = format!(
+                "(call-with-values (lambda () {source})
+                   (lambda (r o) (list (bag-size r) o)))"
+            );
+            let value = eval(&mut interpreter, &wrapped);
+            assert_eq!(
+                written(&interpreter, value),
+                expected,
+                "{collection:?}: {source}"
+            );
+        }
+        assert!(
+            interpreter.heap.stats.collections - before >= 100,
+            "{collection:?}: collections between the answers"
+        );
+        interpreter.heap.collect_always = None;
+    }
+}

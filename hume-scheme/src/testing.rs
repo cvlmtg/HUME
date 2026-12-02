@@ -218,6 +218,97 @@ pub(crate) fn srfi_146_hash_names() -> Vec<String> {
         .collect()
 }
 
+/// The names SRFI 113 lists in its index for sets (srfi-113.txt:67-75):
+/// the ones `(srfi 113)` exports for sets, each of which has a bag
+/// counterpart (:194).
+pub(crate) const SRFI_113_SET_NAMES: &[&str] = &[
+    "set",
+    "set-unfold",
+    "set?",
+    "set-contains?",
+    "set-empty?",
+    "set-disjoint?",
+    "set-member",
+    "set-element-comparator",
+    "set-adjoin",
+    "set-adjoin!",
+    "set-replace",
+    "set-replace!",
+    "set-delete",
+    "set-delete!",
+    "set-delete-all",
+    "set-delete-all!",
+    "set-search!",
+    "set-size",
+    "set-find",
+    "set-count",
+    "set-any?",
+    "set-every?",
+    "set-map",
+    "set-for-each",
+    "set-fold",
+    "set-filter",
+    "set-filter!",
+    "set-remove",
+    "set-remove!",
+    "set-partition",
+    "set-partition!",
+    "set-copy",
+    "set->list",
+    "list->set",
+    "list->set!",
+    "set=?",
+    "set<?",
+    "set>?",
+    "set<=?",
+    "set>=?",
+    "set-union",
+    "set-intersection",
+    "set-difference",
+    "set-xor",
+    "set-union!",
+    "set-intersection!",
+    "set-difference!",
+    "set-xor!",
+    "set-comparator",
+];
+
+/// The names `(srfi 113)` exports that have no set counterpart: the
+/// additional bag procedures of the index (srfi-113.txt:76), `bag-unique-size`
+/// (:209), `bag->alist` and `alist->bag` (:224-225).
+pub(crate) const SRFI_113_BAG_NAMES: &[&str] = &[
+    "bag-sum",
+    "bag-sum!",
+    "bag-product",
+    "bag-product!",
+    "bag-element-count",
+    "bag-for-each-unique",
+    "bag-fold-unique",
+    "bag-increment!",
+    "bag-decrement!",
+    "bag->set",
+    "set->bag",
+    "set->bag!",
+    "bag-unique-size",
+    "bag->alist",
+    "alist->bag",
+];
+
+/// The exports of `(srfi 113)`: the set names, the bag counterpart of each
+/// (`set` replaced by `bag`) and the names only bags have.
+pub(crate) fn srfi_113_names() -> Vec<String> {
+    SRFI_113_SET_NAMES
+        .iter()
+        .map(|name| (*name).to_owned())
+        .chain(
+            SRFI_113_SET_NAMES
+                .iter()
+                .map(|name| name.replace("set", "bag")),
+        )
+        .chain(SRFI_113_BAG_NAMES.iter().map(|name| (*name).to_owned()))
+        .collect()
+}
+
 /// The source name the tests evaluate and compile under.
 pub(crate) const SOURCE_NAME: &str = "test";
 

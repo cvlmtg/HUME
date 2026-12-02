@@ -59,7 +59,7 @@ use std::fmt::{self, Write as _};
 use rustc_hash::FxHashMap;
 
 use crate::heap::{Heap, HeapRef};
-use crate::maps::Collection;
+use crate::maps::Kind;
 use crate::number_text::{Digits, Radix, write_flonum};
 use crate::reader::{Atom, CHARACTER_NAMES, Delimiter, MNEMONIC_ESCAPES, classify_atom};
 use crate::symbol::Symbol;
@@ -139,7 +139,7 @@ pub fn print(heap: &Heap, value: Value, mode: PrintMode, out: &mut String) {
     let mut walk = Walk::new(value);
     while let Some(step) = walk.next(heap) {
         match step {
-            Step::Leave(Left::Mapping(_)) => out.push('>'),
+            Step::Leave(Left::Collection(_)) => out.push('>'),
             Step::Leave(_) => out.push(')'),
             Step::Entry => out.push_str(" ("),
             Step::Leaf(Leaf::EmptyList, Position::Tail) => {}
@@ -207,8 +207,12 @@ impl Numbering {
         out.push_str(match container {
             Container::Pair(_) => "(",
             Container::Vector(_) => "#(",
-            Container::Mapping(Collection::Ordered(_)) => "#<mapping",
-            Container::Mapping(Collection::Hashed(_)) => "#<hashmap",
+            Container::Collection(collection) => match collection.kind() {
+                Kind::Ordered => "#<mapping",
+                Kind::Hashed => "#<hashmap",
+                Kind::Set => "#<set",
+                Kind::Bag => "#<bag",
+            },
         });
         true
     }

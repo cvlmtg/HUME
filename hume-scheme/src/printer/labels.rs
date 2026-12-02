@@ -87,7 +87,7 @@ pub(super) fn labels(heap: &Heap, root: Value, rule: Rule) -> FxHashMap<HeapRef,
                         Left::Vector(vector) => {
                             reached.remove(&HeapRef::from(vector));
                         }
-                        Left::Mapping(collection) => {
+                        Left::Collection(collection) => {
                             reached.remove(&HeapRef::from(collection));
                         }
                         Left::Entry => {}
@@ -120,8 +120,8 @@ fn enters(
 /// Whether a walk that remembers nothing visits every container of the
 /// unfolding of `root` within [`PRECHECK_STEPS`] containers, holding at
 /// most [`PRECHECK_DEPTH`] values pending. `false` says only that it gave
-/// up, as it does at a mapping or a hashmap, whose entries it does not
-/// read.
+/// up, as it does at a mapping, a hashmap, a set or a bag, whose entries it
+/// does not read.
 fn finite(heap: &Heap, root: Value) -> bool {
     let mut pending = [Value::EmptyList; PRECHECK_DEPTH];
     pending[0] = root;
@@ -132,7 +132,7 @@ fn finite(heap: &Heap, root: Value) -> bool {
         let elements: &[Value] = match pending[len] {
             Value::Pair(pair) => &[heap.cdr(pair), heap.car(pair)],
             Value::Vector(vector) => heap.vector(vector),
-            Value::Mapping(_) | Value::Hashmap(_) => return false,
+            Value::Mapping(_) | Value::Hashmap(_) | Value::Set(_) | Value::Bag(_) => return false,
             _ => continue,
         };
         steps += 1;

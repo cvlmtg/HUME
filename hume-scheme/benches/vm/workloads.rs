@@ -54,20 +54,31 @@ pub struct Workload {
     pub run: Run,
 }
 
-/// The definitions of a hashmap row: a list of 1000 keys, each made from
-/// `i` by `$key`, and `(hashmap-rounds n)`, which `n` times inserts every key
-/// with its index into the empty hashmap `$empty` by `$insert`, then sums
-/// the values `$lookup` reads back for every key. Each engine gets the same
-/// source but for the procedures it names.
-macro_rules! hashmap_row {
-    ($key:expr, $empty:expr, $insert:expr, $lookup:expr) => {
+/// The definition of `row-keys`, a list of 1000 keys, each made from `i` by
+/// `$key`.
+macro_rules! row_keys {
+    ($key:expr) => {
         concat!(
             "
 (define row-keys
   (let loop ((i 999) (acc '()))
     (if (< i 0) acc (loop (- i 1) (cons ",
             $key,
-            " acc)))))
+            " acc)))))"
+        )
+    };
+}
+
+/// The definitions of a hashmap row: the keys of [`row_keys`], each made
+/// from `i` by `$key`, and `(hashmap-rounds n)`, which `n` times inserts
+/// every key with its index into the empty hashmap `$empty` by `$insert`,
+/// then sums the values `$lookup` reads back for every key. Each engine gets
+/// the same source but for the procedures it names.
+macro_rules! hashmap_row {
+    ($key:expr, $empty:expr, $insert:expr, $lookup:expr) => {
+        concat!(
+            row_keys!($key),
+            "
 (define (hashmap-round)
   (let ((built (let insert ((keys row-keys) (h ",
             $empty,
@@ -85,14 +96,41 @@ macro_rules! hashmap_row {
     };
 }
 
-/// A key of a hashmap row that is a string.
+/// The definitions of a set row: the keys of [`row_keys`], each made from
+/// `i` by `$key`, and `(set-rounds n)`, which `n` times inserts every key
+/// into the empty set `$empty` by `$insert`, then counts the keys
+/// `$contains` finds in it. Each engine gets the same source but for the
+/// procedures it names.
+macro_rules! set_row {
+    ($key:expr, $empty:expr, $insert:expr, $contains:expr) => {
+        concat!(
+            row_keys!($key),
+            "
+(define (set-round)
+  (let ((built (let insert ((keys row-keys) (s ",
+            $empty,
+            "))
+                 (if (null? keys) s (insert (cdr keys) (",
+            $insert,
+            " s (car keys)))))))
+    (let look ((keys row-keys) (found 0))
+      (if (null? keys) found (look (cdr keys) (if (",
+            $contains,
+            " built (car keys)) (+ found 1) found))))))
+(define (set-rounds n)
+  (let loop ((i 0) (acc 0)) (if (= i n) acc (loop (+ i 1) (+ acc (set-round))))))"
+        )
+    };
+}
+
+/// A row key that is a string.
 macro_rules! string_key {
     () => {
         "(string-append \"key-\" (number->string i))"
     };
 }
 
-/// A key of a hashmap row that is a symbol.
+/// A row key that is a symbol.
 macro_rules! symbol_key {
     () => {
         "(string->symbol (string-append \"key-\" (number->string i)))"
@@ -786,5 +824,22 @@ pub const WORKLOADS: &[Workload] = &[
             "hash-ref"
         )),
         run: Run::Expression("(hashmap-rounds 20)"),
+    },
+    Workload {
+        name: "set, string keys",
+        imports: "(srfi 128) (srfi 113)",
+        definitions: set_row!(
+            string_key!(),
+            "(set (make-default-comparator))",
+            "set-adjoin",
+            "set-contains?"
+        ),
+        steel: Some(set_row!(
+            string_key!(),
+            "(hashset)",
+            "hashset-insert",
+            "hashset-contains?"
+        )),
+        run: Run::Expression("(set-rounds 20)"),
     },
 ];

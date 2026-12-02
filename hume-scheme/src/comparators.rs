@@ -74,6 +74,12 @@ pub(crate) enum ComparatorKind {
     /// the comparator `values` compares, unordered and hashed by
     /// `default-hash`.
     Hashmap { values: ComparatorHandle },
+    /// A set, equal as sets of one element comparator are, unordered and
+    /// hashed by `default-hash`.
+    Set,
+    /// A bag, equal as bags of one element comparator are, unordered and
+    /// hashed by `default-hash`.
+    Bag,
 }
 
 /// The equivalence predicate a comparator of everything uses for its
@@ -144,7 +150,7 @@ impl ComparatorKind {
                     .filter_map(HeapRef::of),
             ),
             Self::Pair { car, cdr } => pending.extend([HeapRef::from(car), HeapRef::from(cdr)]),
-            Self::Equivalence(_) | Self::Default => {}
+            Self::Equivalence(_) | Self::Default | Self::Set | Self::Bag => {}
             Self::Mapping { values } | Self::Hashmap { values } => pending.push(values.into()),
             Self::Sequence(Sequence {
                 element,
@@ -382,7 +388,9 @@ fn predicate(
         | ComparatorKind::Equivalence(_)
         | ComparatorKind::Default
         | ComparatorKind::Mapping { .. }
-        | ComparatorKind::Hashmap { .. } => Ok(Value::Native(heap.alloc_bound(asking, comparator))),
+        | ComparatorKind::Hashmap { .. }
+        | ComparatorKind::Set
+        | ComparatorKind::Bag => Ok(Value::Native(heap.alloc_bound(asking, comparator))),
     }
 }
 

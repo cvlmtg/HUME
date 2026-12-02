@@ -2,8 +2,15 @@
 //! hashmap in another: `mapping-disjoint?`, the five relations
 //! `mapping=?`, `mapping<?`, `mapping>?`, `mapping<=?` and `mapping>=?`, and
 //! `mapping-intersection` and `mapping-difference` with their linear twins,
-//! and the same of hashmaps. `mapping-union` and `mapping-xor` edit the
-//! first collection instead, and are in [`update`].
+//! and the same of hashmaps and, as SRFI 113 has them, of sets and bags.
+//! `mapping-union` and `mapping-xor` edit the first collection instead, and
+//! are in [`update`].
+//!
+//! A bag's entry also has a count. A relation between bags compares their
+//! occurrences first, then needs each count of the smaller side to be at most
+//! the other's, which with equal occurrences is equality. An intersection
+//! keeps the least count an element has in any bag and a difference takes
+//! away the counts the other bags have, the count left lying in the block.
 //!
 //! One walk serves them all. It takes the entries of a source collection in
 //! the order it reads in and locates each key in a target collection of the
@@ -21,7 +28,7 @@ use crate::builtin::Builtin;
 use crate::code::Relation;
 use crate::comparators::{self, Question, ask, holds};
 use crate::error::Error;
-use crate::heap::ComparatorHandle;
+use crate::heap::{ComparatorHandle, Entry};
 use crate::operation::{Answer, Machine, Next, Operation, Pending};
 use crate::value::Value;
 
@@ -36,8 +43,11 @@ const VALUE: usize = 3;
 /// The index within the block of the hash the key being located has in the
 /// source, when the source is a hashmap.
 pub(super) const HASH: usize = 4;
+/// The index within the block of the count a bag selection has left for the
+/// element being located.
+const RUNNING: usize = 5;
 /// How many values the block holds.
-const BLOCK: usize = 5;
+const BLOCK: usize = 6;
 
 /// The procedures that relate two collections of `$kind` or more by their
 /// keys, as a table.
@@ -60,6 +70,8 @@ macro_rules! shared {
 
 shared!(MAPPING_PROCEDURES, Kind::Ordered);
 shared!(HASHMAP_PROCEDURES, Kind::Hashed);
+shared!(SET_PROCEDURES, Kind::Set);
+shared!(BAG_PROCEDURES, Kind::Bag);
 
 const fn related(kind: Kind, relate: Relate) -> Builtin {
     Builtin::operation(Operation::Relate(kind, relate))
@@ -110,11 +122,12 @@ impl Relate {
 
     /// SRFI 146: `(mapping-disjoint? mapping1 mapping2)`, `(mapping=?
     /// comparator mapping1 mapping2 ...)`, `(mapping-intersection mapping1
-    /// mapping2 ...)`.
-    pub(crate) fn accepts(self, argc: usize) -> bool {
+    /// mapping2 ...)`. SRFI 113: `(set=? set1 set2 ...)`, with no
+    /// comparator of values.
+    pub(crate) fn accepts(self, kind: Kind, argc: usize) -> bool {
         match self {
             Self::Disjoint => argc == 2,
-            Self::Subset(_) => argc >= 2,
+            Self::Subset(_) => argc > usize::from(kind.has_values()),
             Self::Select(..) => argc >= 1,
         }
     }
@@ -126,10 +139,11 @@ enum Probe {
     /// It ends with no when a key is found.
     Disjoint,
     /// It ends with no when a key is missing, or found with a value that
-    /// the comparator `values` does not take for the source's. `flipped`
-    /// says the source is the second collection of the pair.
+    /// the comparator `values` does not take for the source's. A set has no
+    /// values to compare, and `values` is `None`. `flipped` says the source
+    /// is the second collection of the pair.
     Subset {
-        values: ComparatorHandle,
+        values: Option<ComparatorHandle>,
         flipped: bool,
     },
     /// It locates each key in the collection of slot `target`, then in the
@@ -164,13 +178,17 @@ pub(crate) fn start(machine: &mut Machine<'_>, kind: Kind, relate: Relate) -> Re
 }
 
 /// Starts `mapping=?` and its siblings, whose slots are the comparator of
-/// the values and the collections. Collections of distinct comparators are
-/// not equal, and no other relation holds between them.
+/// the values, when the collections have values, and the collections.
+/// Collections of distinct comparators are not equal, where `kind` says so,
+/// and no other relation holds between them.
 fn subsets(machine: &mut Machine<'_>, kind: Kind, relation: Relation) -> Result<Next, Error> {
-    comparators::comparator(machine.slot(0))?;
-    let taken = collections(machine.heap, &machine.slots()[1..], kind)?;
+    let first_collection = usize::from(kind.has_values());
+    if kind.has_values() {
+        comparators::comparator(machine.slot(0))?;
+    }
+    let taken = collections(machine.heap, &machine.slots()[first_collection..], kind)?;
     let heap = &*machine.heap;
-    if relation == Relation::Equal {
+    if relation == Relation::Equal && kind.distinct_comparators_unequal() {
         let first = taken[0].comparator(heap);
         if taken.iter().any(|other| other.comparator(heap) != first) {
             return Ok(machine.give(Value::Bool(false)));
@@ -181,17 +199,21 @@ fn subsets(machine: &mut Machine<'_>, kind: Kind, relation: Relation) -> Result<
     if taken.len() == 1 {
         return Ok(machine.give(Value::Bool(true)));
     }
-    chain(machine, relation, 2)
+    chain(machine, relation, first_collection + 1)
 }
 
 /// Asks whether the collections in slots `right - 1` and `right` stand in
-/// `relation`, under the comparator of the values in slot 0.
+/// `relation`, under the comparator of the values in slot 0 when they have
+/// values.
 fn chain(machine: &mut Machine<'_>, relation: Relation, right: usize) -> Result<Next, Error> {
-    let values = comparators::held(machine);
     let (first, second) = (
         slot_collection(machine, right - 1),
         slot_collection(machine, right),
     );
+    let values = first
+        .kind()
+        .has_values()
+        .then(|| comparators::held(machine));
     machine.push_entry(Pending::Subset { relation, right });
     pair(machine, relation, values, first, second)
 }
@@ -219,11 +241,14 @@ pub(crate) fn chained(
 pub(super) fn pair(
     machine: &mut Machine<'_>,
     relation: Relation,
-    values: ComparatorHandle,
+    values: Option<ComparatorHandle>,
     first: Collection,
     second: Collection,
 ) -> Result<Next, Error> {
-    let (first_size, second_size) = (first.len(machine.heap), second.len(machine.heap));
+    let (first_size, second_size) = (
+        first.occurrences(machine.heap),
+        second.occurrences(machine.heap),
+    );
     let sizes = match relation {
         Relation::Equal => first_size == second_size,
         Relation::Less => first_size < second_size,
@@ -300,10 +325,13 @@ fn step(machine: &mut Machine<'_>, probing: Probing) -> Result<Next, Error> {
     let Probing { base, rank, .. } = probing;
     let source = source(machine, base);
     let Some((key, value, hash)) = source.probe_at(machine.heap, rank) else {
-        return Ok(ended(machine, probing));
+        return ended(machine, probing);
     };
     machine.set_held(base + KEY, key);
     machine.set_held(base + VALUE, value);
+    if !matches!(probing.probe, Probe::Select { target, .. } if target > 1) {
+        machine.set_held(base + RUNNING, value);
+    }
     if let Some(hash) = hash {
         machine.set_held(base + HASH, Value::count(hash as usize));
     }
@@ -318,16 +346,29 @@ fn step(machine: &mut Machine<'_>, probing: Probing) -> Result<Next, Error> {
 }
 
 /// The walk has met every entry of the source.
-fn ended(machine: &mut Machine<'_>, probing: Probing) -> Next {
+fn ended(machine: &mut Machine<'_>, probing: Probing) -> Result<Next, Error> {
     match probing.probe {
-        Probe::Disjoint | Probe::Subset { .. } => answer_truth(machine, probing.base, true),
+        Probe::Disjoint | Probe::Subset { .. } => Ok(answer_truth(machine, probing.base, true)),
         Probe::Select { .. } => {
-            let kept: Vec<usize> = machine.held()[probing.base + BLOCK..]
-                .iter()
-                .map(|rank| rank.as_count())
-                .collect();
-            let selected = source(machine, probing.base).picked(machine.heap, &kept, true);
-            machine.give(selected)
+            let source = source(machine, probing.base);
+            let kept = machine.held()[probing.base + BLOCK..].to_vec();
+            let selected = if source.kind() == Kind::Bag {
+                let mut kept = kept
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|&[rank, count]| (rank.as_count(), count))
+                    .peekable();
+                source.reshaped(machine.heap, Kind::Bag, |rank, entry| {
+                    Ok(kept
+                        .next_if(|&(kept, _)| kept == rank)
+                        .map(|(_, value)| Entry { value, ..entry }))
+                })?
+            } else {
+                let kept: Vec<usize> = kept.iter().map(|rank| rank.as_count()).collect();
+                source.picked(machine.heap, &kept, true)
+            };
+            Ok(machine.give(selected))
         }
     }
 }
@@ -363,7 +404,22 @@ pub(super) fn at(machine: &mut Machine<'_>, place: Place) -> Result<Next, Error>
         Probe::Disjoint if found => Ok(answer_truth(machine, base, false)),
         Probe::Disjoint => advance(machine, probing),
         Probe::Subset { .. } if !found => Ok(answer_truth(machine, base, false)),
-        Probe::Subset { values, flipped } => {
+        Probe::Subset { values: None, .. } => {
+            if source(machine, base).kind() == Kind::Bag {
+                let own = machine.held()[base + VALUE];
+                let present = Collection::narrowed(machine.held()[base + TARGET])
+                    .value_at(machine.heap, place)
+                    .expect("a found place is within the target");
+                if own.as_count() > present.as_count() {
+                    return Ok(answer_truth(machine, base, false));
+                }
+            }
+            advance(machine, probing)
+        }
+        Probe::Subset {
+            values: Some(values),
+            flipped,
+        } => {
             let target = Collection::narrowed(machine.held()[base + TARGET]);
             let present = target
                 .value_at(machine.heap, place)
@@ -378,7 +434,27 @@ pub(super) fn at(machine: &mut Machine<'_>, place: Place) -> Result<Next, Error>
             ask(machine, values, question)
         }
         Probe::Select { select, target } => {
-            let keeps_looking = (select == Select::Intersection) == found;
+            let counted = source(machine, base).kind() == Kind::Bag;
+            if counted && found {
+                let present = Collection::narrowed(machine.held()[base + TARGET])
+                    .value_at(machine.heap, place)
+                    .expect("a found place is within the target")
+                    .as_count();
+                let running = machine.held()[base + RUNNING].as_count();
+                let left = match select {
+                    Select::Intersection => running.min(present),
+                    Select::Difference => running.saturating_sub(present),
+                };
+                if left == 0 {
+                    return advance(machine, probing);
+                }
+                machine.set_held(base + RUNNING, Value::count(left));
+            }
+            let keeps_looking = if counted && select == Select::Difference {
+                true
+            } else {
+                (select == Select::Intersection) == found
+            };
             if !keeps_looking {
                 return advance(machine, probing);
             }
@@ -396,6 +472,9 @@ pub(super) fn at(machine: &mut Machine<'_>, place: Place) -> Result<Next, Error>
                 );
             }
             machine.push(Value::count(rank));
+            if counted {
+                machine.push(machine.held()[base + RUNNING]);
+            }
             advance(machine, probing)
         }
     }

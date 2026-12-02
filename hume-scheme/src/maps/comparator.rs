@@ -1,6 +1,7 @@
-//! The comparators of mappings and of hashmaps: `make-mapping-comparator`
-//! and `make-hashmap-comparator`, and `mapping-comparator` and
-//! `hashmap-comparator`, which they make over the default comparator.
+//! The comparators of mappings, of hashmaps, of sets and of bags:
+//! `make-mapping-comparator` and `make-hashmap-comparator`, and
+//! `mapping-comparator` and `hashmap-comparator`, which they make over the
+//! default comparator, and `set-comparator` and `bag-comparator`.
 //!
 //! The type test of either is `mapping?` or `hashmap?`, and its equality is
 //! `mapping=?` or `hashmap=?` under the comparator of the values. A mapping
@@ -11,7 +12,10 @@
 //! Its hash is `default-hash`'s, which reads a hashmap's size and the hashes
 //! its comparator gave its keys, in hash order: two hashmaps that
 //! `hashmap=?` calls equal share one comparator, so they share that hash
-//! whatever comparator their values have.
+//! whatever comparator their values have. A set comparator is a hashmap
+//! comparator with no values to compare: two sets of distinct element
+//! comparators raise where two hashmaps are not equal. A bag comparator is a
+//! set comparator for bags.
 
 use super::{Collection, Kind, answer_truth, narrow, relate, shared_comparator, tree};
 use crate::builtin::{Builtin, Variable};
@@ -23,71 +27,96 @@ use crate::heap::{ComparatorHandle, ComparatorSlot, Heap, MappingHandle};
 use crate::operation::{Answer, Machine, Next, Pending};
 use crate::value::Value;
 
-/// The makers of comparators of collections of `$kind`, and the variable
-/// that names one over the default comparator, as tables.
+/// The makers of comparators of collections of one kind, and the variable
+/// that names one over the default comparator, as tables. `$over` makes the
+/// comparator of the collections whose values a comparator compares.
 macro_rules! shared {
-    ($procedures:ident, $variables:ident, $kind:expr, $maker:literal, $variable:literal) => {
+    ($procedures:ident, $variables:ident, $over:expr, $maker:literal, $variable:literal) => {
         pub(crate) const $procedures: &[Builtin] = &[Builtin::unary($maker, |heap, values| {
-            make(heap, values, $kind)
+            make(heap, values, $over)
         })];
 
         pub(crate) const $variables: &[Variable] =
-            &[Variable::new($variable, |heap| over_default(heap, $kind))];
+            &[Variable::new($variable, |heap| over_default(heap, $over))];
     };
 }
 
 shared!(
     MAPPING_PROCEDURES,
     MAPPING_VARIABLES,
-    Kind::Ordered,
+    over_mappings,
     "make-mapping-comparator",
     "mapping-comparator"
 );
 shared!(
     HASHMAP_PROCEDURES,
     HASHMAP_VARIABLES,
-    Kind::Hashed,
+    over_hashmaps,
     "make-hashmap-comparator",
     "hashmap-comparator"
 );
 
+/// A new comparator of the collections of `kind`, which a set or a bag is.
+fn over_elements(heap: &mut Heap, kind: ComparatorKind) -> Value {
+    Value::Comparator(heap.alloc_comparator(ComparatorSlot {
+        kind,
+        ordered: false,
+        hashable: true,
+    }))
+}
+
+/// The variables SRFI 113 binds to the comparators of sets and of bags.
+pub(crate) const VARIABLES: &[Variable] = &[
+    Variable::new("set-comparator", |heap| {
+        over_elements(heap, ComparatorKind::Set)
+    }),
+    Variable::new("bag-comparator", |heap| {
+        over_elements(heap, ComparatorKind::Bag)
+    }),
+];
+
 /// SRFI 146's `make-mapping-comparator` and `make-hashmap-comparator`: a
 /// mapping comparator is ordered when `values` is.
-fn make(heap: &mut Heap, values: Value, kind: Kind) -> Result<Value, Error> {
+fn make(
+    heap: &mut Heap,
+    values: Value,
+    over: fn(&mut Heap, ComparatorHandle) -> Value,
+) -> Result<Value, Error> {
     let values = comparators::comparator(values)?;
-    Ok(over(heap, values, kind))
+    Ok(over(heap, values))
 }
 
 /// The value of `mapping-comparator` and of `hashmap-comparator`.
-fn over_default(heap: &mut Heap, kind: Kind) -> Value {
+fn over_default(heap: &mut Heap, over: fn(&mut Heap, ComparatorHandle) -> Value) -> Value {
     let default = heap.default_comparator();
-    over(heap, default, kind)
+    over(heap, default)
 }
 
-/// A new comparator of the collections of `kind`, whose values `values`
-/// compares.
-fn over(heap: &mut Heap, values: ComparatorHandle, kind: Kind) -> Value {
-    let slot = match kind {
-        Kind::Ordered => ComparatorSlot {
-            kind: ComparatorKind::Mapping { values },
-            ordered: heap.comparator(values).ordered,
-            hashable: false,
-        },
-        Kind::Hashed => ComparatorSlot {
-            kind: ComparatorKind::Hashmap { values },
-            ordered: false,
-            hashable: true,
-        },
-    };
-    Value::Comparator(heap.alloc_comparator(slot))
+/// A new comparator of mappings, whose values `values` compares.
+fn over_mappings(heap: &mut Heap, values: ComparatorHandle) -> Value {
+    let ordered = heap.comparator(values).ordered;
+    Value::Comparator(heap.alloc_comparator(ComparatorSlot {
+        kind: ComparatorKind::Mapping { values },
+        ordered,
+        hashable: false,
+    }))
+}
+
+/// A new comparator of hashmaps, whose values `values` compares.
+fn over_hashmaps(heap: &mut Heap, values: ComparatorHandle) -> Value {
+    Value::Comparator(heap.alloc_comparator(ComparatorSlot {
+        kind: ComparatorKind::Hashmap { values },
+        ordered: false,
+        hashable: true,
+    }))
 }
 
 /// Starts the comparator of collections of `kind` whose values `values`
-/// compares answering `question`.
+/// compares, which a set has none of, answering `question`.
 pub(crate) fn start(
     machine: &mut Machine<'_>,
     kind: Kind,
-    values: ComparatorHandle,
+    values: Option<ComparatorHandle>,
     question: Question,
 ) -> Result<Next, Error> {
     match question {
@@ -97,8 +126,12 @@ pub(crate) fn start(
                 narrow(machine.heap, first, kind)?,
                 narrow(machine.heap, second, kind)?,
             );
-            if first.comparator(machine.heap) != second.comparator(machine.heap) {
-                return Ok(Next::Answer(Answer::Truth(false)));
+            if kind.distinct_comparators_unequal() {
+                if first.comparator(machine.heap) != second.comparator(machine.heap) {
+                    return Ok(Next::Answer(Answer::Truth(false)));
+                }
+            } else {
+                shared_comparator(machine.heap, first, second)?;
             }
             relate::pair(machine, Relation::Equal, values, first, second)
         }
@@ -107,8 +140,10 @@ pub(crate) fn start(
                 narrow(machine.heap, first, kind)?,
                 narrow(machine.heap, second, kind)?,
             );
-            let (Collection::Ordered(_), Collection::Ordered(_)) = (first, second) else {
-                unreachable!("a comparator of hashmaps is not ordered");
+            let (Collection::Ordered(_), Collection::Ordered(_), Some(values)) =
+                (first, second, values)
+            else {
+                unreachable!("a comparator of hashed collections is not ordered");
             };
             shared_comparator(machine.heap, first, second)?;
             let base = machine.held().len();

@@ -212,6 +212,8 @@ fn rank(value: Value) -> Result<u8, Error> {
         | Value::Comparator(_)
         | Value::Mapping(_)
         | Value::Hashmap(_)
+        | Value::Set(_)
+        | Value::Bag(_)
         | Value::Environment(_)
         | Value::Port(_) => UNNAMED,
     })
@@ -282,8 +284,8 @@ fn of_one_kind(heap: &Heap, inquiry: Inquiry, x: Value, y: Value) -> Result<Orde
 
 /// How the values `x` and `y`, no registered comparator accepts and no
 /// named kind covers, stand: equal when `equal?` says so, and ordered by
-/// what kind of object each is, then by identity. Two mappings, or two
-/// hashmaps, have no order.
+/// what kind of object each is, then by identity. Two mappings, two
+/// hashmaps, two sets or two bags have no order.
 fn unnamed(heap: &Heap, inquiry: Inquiry, x: Value, y: Value) -> Result<Ordering, Error> {
     if inquiry != Inquiry::Ordering {
         return Ok(if equal(heap, x, y) {
@@ -292,7 +294,10 @@ fn unnamed(heap: &Heap, inquiry: Inquiry, x: Value, y: Value) -> Result<Ordering
             Ordering::Less
         });
     }
-    if let (Value::Mapping(_), Value::Mapping(_)) | (Value::Hashmap(_), Value::Hashmap(_)) = (x, y)
+    if let (Value::Mapping(_), Value::Mapping(_))
+    | (Value::Hashmap(_), Value::Hashmap(_))
+    | (Value::Set(_), Value::Set(_))
+    | (Value::Bag(_), Value::Bag(_)) = (x, y)
     {
         return Err(Error::not_orderable(x, y));
     }
@@ -309,8 +314,10 @@ fn unnamed(heap: &Heap, inquiry: Inquiry, x: Value, y: Value) -> Result<Ordering
             Value::Comparator(_) => 8,
             Value::Mapping(_) => 9,
             Value::Hashmap(_) => 10,
-            Value::Environment(_) => 11,
-            _ => 12,
+            Value::Set(_) => 11,
+            Value::Bag(_) => 12,
+            Value::Environment(_) => 13,
+            _ => 14,
         };
         (kind, HeapRef::of(value).map_or(0, HeapRef::identity))
     };

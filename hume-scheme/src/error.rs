@@ -410,6 +410,11 @@ impl Error {
         Self::new("not an exact non-negative integer", [value])
     }
 
+    /// `value` was given where an exact integer is due.
+    pub(crate) fn not_an_exact_integer(value: Value) -> Self {
+        Self::new("not an exact integer", [value])
+    }
+
     pub(crate) fn not_a_number(value: Value) -> Self {
         Self::new("not a number", [value])
     }
@@ -677,6 +682,18 @@ impl Error {
         Self::new("comparator cannot hash the keys of a hashmap", [comparator])
     }
 
+    /// The comparator `comparator`, which a set needs to hash its elements,
+    /// has no hash function and an equality that implies none.
+    pub(crate) fn set_comparator_unhashed(comparator: Value) -> Self {
+        Self::new("comparator cannot hash the elements of a set", [comparator])
+    }
+
+    /// The comparator `comparator`, which a bag needs to hash its elements,
+    /// has no hash function and an equality that implies none.
+    pub(crate) fn bag_comparator_unhashed(comparator: Value) -> Self {
+        Self::new("comparator cannot hash the elements of a bag", [comparator])
+    }
+
     /// `value` was given where a mapping is due.
     pub(crate) fn not_a_mapping(value: Value) -> Self {
         Self::new("not a mapping", [value])
@@ -685,6 +702,16 @@ impl Error {
     /// `value` was given where a hashmap is due.
     pub(crate) fn not_a_hashmap(value: Value) -> Self {
         Self::new("not a hashmap", [value])
+    }
+
+    /// `value` was given where a set is due.
+    pub(crate) fn not_a_set(value: Value) -> Self {
+        Self::new("not a set", [value])
+    }
+
+    /// `value` was given where a bag is due.
+    pub(crate) fn not_a_bag(value: Value) -> Self {
+        Self::new("not a bag", [value])
     }
 
     /// `mapping` was taken by a linear update, so no procedure may read it.
@@ -731,6 +758,18 @@ impl Error {
     /// comparators `first` and `second`.
     pub(crate) fn hashmap_comparators_distinct(first: Value, second: Value) -> Self {
         Self::new("hashmaps have distinct comparators", [first, second])
+    }
+
+    /// A procedure that takes two sets was given ones of the distinct
+    /// comparators `first` and `second`.
+    pub(crate) fn set_comparators_distinct(first: Value, second: Value) -> Self {
+        Self::new("sets have distinct comparators", [first, second])
+    }
+
+    /// A procedure that takes two bags was given ones of the distinct
+    /// comparators `first` and `second`.
+    pub(crate) fn bag_comparators_distinct(first: Value, second: Value) -> Self {
+        Self::new("bags have distinct comparators", [first, second])
     }
 
     /// The arguments that alternate keys and values end with `key`, which

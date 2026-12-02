@@ -1,15 +1,20 @@
-//! The part of the procedures of SRFI 146 (hash) that takes a caller's key:
-//! locating it in a hashmap.
+//! The part of the procedures of SRFI 146 (hash) and SRFI 113 that takes a
+//! caller's key or element: locating it in a hashmap, a set or a bag.
 //!
 //! A key is admitted and located by one sequence of asks, [`Hashing`]: its
 //! type test, unless the comparator admits every value, then its hash, then
 //! one equality ask against each entry of that hash, in the order they were
-//! added, until one is true. The
-//! sequence ends in a [`Position`]: the place of the entry in the run of
-//! its hash, or the place at the run's end where an entry of the key goes.
-//! A position stays valid for the hashmap it was found in, since the trie
-//! of a hashmap never changes. What the procedure does at the position is
-//! what it does at the position of a key of a mapping.
+//! added, until one is true. For the last key a procedure locates, an
+//! answer the comparator gives at once goes on in place, unless the heap
+//! needs a collection, which the driver runs between two answers. Any other
+//! key goes back to the driver after each answer: what its procedure does at
+//! its position starts on the next key, so going on in place would take a
+//! Rust frame per key. The sequence ends in a [`Position`]:
+//! the place of the entry in the run of its hash, or the place at the run's
+//! end where an entry of the key goes. A position stays valid for the
+//! collection it was found in, since its trie never changes. What the
+//! procedure does at the position is what it does at the position of a key
+//! of a mapping.
 
 use super::update::{Place, Then, read, settle};
 use super::{modify, relate, search, trie};
@@ -61,7 +66,7 @@ impl Subject {
         let (collection, key) = then.hashed_subject(machine);
         let HashedSlot {
             comparator, root, ..
-        } = *machine.heap.hashmap(collection);
+        } = *collection.slot(machine.heap);
         Self {
             comparator,
             root,
@@ -71,33 +76,85 @@ impl Subject {
 }
 
 /// Starts the sequence of asks for the key of `then`, which is located in a
-/// hashmap.
+/// hashmap, a set or a bag.
 pub(super) fn locate(machine: &mut Machine<'_>, then: Then) -> Result<Next, Error> {
-    let Subject {
-        comparator, key, ..
-    } = Subject::of(machine, then);
-    let hashing = Hashing {
-        then,
-        stage: Stage::Admit,
-    };
+    let subject = Subject::of(machine, then);
     if machine
         .heap
-        .comparator(comparator)
+        .comparator(subject.comparator)
         .kind
         .admits_every_value()
     {
-        return located(machine, hashing, Answer::Truth(true));
+        return admitted(machine, then, subject);
     }
-    machine.push_entry(Pending::Hashed(hashing));
-    ask(machine, comparator, Question::TypeTest(key))
+    machine.push_entry(Pending::Hashed(Hashing {
+        then,
+        stage: Stage::Admit,
+    }));
+    ask(machine, subject.comparator, Question::TypeTest(subject.key))
+}
+
+/// Goes on with the key of `subject`, which passed the type test: raises
+/// on a NaN the comparator cannot take, then asks the key's hash.
+fn admitted(machine: &mut Machine<'_>, then: Then, subject: Subject) -> Result<Next, Error> {
+    let Subject {
+        comparator, key, ..
+    } = subject;
+    reject_nan(machine.heap, comparator, key)?;
+    let asked = asking(machine, then, Stage::Hash, |machine| {
+        ask_hash(machine, comparator, key)
+    })?;
+    match asked {
+        Ok(answer) => probe(machine, then, subject, hash_of(answer), 0),
+        Err(next) => Ok(next),
+    }
+}
+
+/// Pushes the entry of `stage` and asks the comparator through `ask`. Gives
+/// the answer to the entry, taken back off, when the comparator answers it
+/// at once and the search for the key of `then` goes on in place: the key
+/// is the last its procedure locates, so what is done at its position
+/// starts no other key, and the heap needs no collection. Otherwise gives
+/// what the driver does next.
+fn asking(
+    machine: &mut Machine<'_>,
+    then: Then,
+    stage: Stage,
+    ask: impl FnOnce(&mut Machine<'_>) -> Result<Next, Error>,
+) -> Result<Result<Answer, Next>, Error> {
+    machine.push_entry(Pending::Hashed(Hashing { then, stage }));
+    let entries = machine.entry_count();
+    Ok(match ask(machine)? {
+        Next::Answer(answer)
+            if machine.entry_count() == entries
+                && then.is_last_key(machine)
+                && !machine.heap.needs_collection() =>
+        {
+            machine.pop_entry();
+            Ok(answer)
+        }
+        next => Err(next),
+    })
 }
 
 /// Starts the search for the key of `then`, which was taken from a hashmap
 /// of the comparator it is located under, so it has passed the type test and
 /// has the hash it was stored with.
+///
+/// When no entry has that hash the search ends with no ask, and what
+/// `then` does next may start the search for its next key. That goes back
+/// to the driver as the answer to the key's hash, so a walk over many keys
+/// that are all missing takes no Rust frame per key.
 pub(super) fn locate_admitted(machine: &mut Machine<'_>, then: Then) -> Result<Next, Error> {
     let subject = Subject::of(machine, then);
     let hash = then.stored_hash(machine);
+    if trie::run(machine.heap, subject.root, hash).len() == 0 {
+        machine.push_entry(Pending::Hashed(Hashing {
+            then,
+            stage: Stage::Hash,
+        }));
+        return Ok(Next::Answer(Answer::Hash(hash)));
+    }
     probe(machine, then, subject, hash, 0)
 }
 
@@ -111,18 +168,10 @@ pub(crate) fn located(
     let subject = Subject::of(machine, then);
     match stage {
         Stage::Admit => {
-            let Subject {
-                comparator, key, ..
-            } = subject;
             if !holds(answer) {
-                return Err(Error::comparator_type_check_failed(key));
+                return Err(Error::comparator_type_check_failed(subject.key));
             }
-            reject_nan(machine.heap, comparator, key)?;
-            machine.push_entry(Pending::Hashed(Hashing {
-                then,
-                stage: Stage::Hash,
-            }));
-            ask_hash(machine, comparator, key)
+            admitted(machine, then, subject)
         }
         Stage::Hash => probe(machine, then, subject, hash_of(answer), 0),
         Stage::Match { hash, index } => {
@@ -144,36 +193,54 @@ pub(crate) fn located(
 }
 
 /// Asks whether the key of `subject` equals the entry `index` of the
-/// entries of `hash`, or ends the search when there is none.
+/// entries of `hash`, and each entry after it while the comparator answers
+/// at once that it does not, or ends the search when there is none left.
 fn probe(
     machine: &mut Machine<'_>,
     then: Then,
     subject: Subject,
     hash: u32,
-    index: usize,
+    mut index: usize,
 ) -> Result<Next, Error> {
     let Subject {
         comparator,
         root,
         key,
     } = subject;
-    let Some(entry) = trie::run(machine.heap, root, hash).get(index) else {
-        return found(
-            machine,
-            then,
-            Position {
-                hash,
-                index,
-                found: false,
-            },
-        );
-    };
-    let stored = entry.key;
-    machine.push_entry(Pending::Hashed(Hashing {
-        then,
-        stage: Stage::Match { hash, index },
-    }));
-    ask(machine, comparator, Question::Equality(stored, key))
+    loop {
+        let Some(entry) = trie::run(machine.heap, root, hash).get(index) else {
+            return found(
+                machine,
+                then,
+                Position {
+                    hash,
+                    index,
+                    found: false,
+                },
+            );
+        };
+        let stored = entry.key;
+        let asked = asking(machine, then, Stage::Match { hash, index }, |machine| {
+            ask(machine, comparator, Question::Equality(stored, key))
+        })?;
+        match asked {
+            Ok(answer) => {
+                if holds(answer) {
+                    return found(
+                        machine,
+                        then,
+                        Position {
+                            hash,
+                            index,
+                            found: true,
+                        },
+                    );
+                }
+                index += 1;
+            }
+            Err(next) => return Ok(next),
+        }
+    }
 }
 
 /// What `then` does with the position of its key.

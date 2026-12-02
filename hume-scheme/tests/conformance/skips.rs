@@ -2,7 +2,9 @@
 //! expects and its reason: the cases the interpreter's target excludes
 //! (re-entrant continuations, rationals, bignums, complex numbers), the
 //! twelve section 6.13 forms, and the tests of the SRFI files that name what
-//! this crate does not define.
+//! this crate does not define, call `set-map`, `set-unfold`, `bag-map` or
+//! `bag-unfold` in SRFI 113's order, or read the argument of a linear update
+//! after dropping its result.
 
 /// A top-level form of a section file, or a test of an SRFI file, that the
 /// run expects to fail.
@@ -557,5 +559,155 @@ pub const SKIPS: &[Skip] = &[
         form: r#"(test-assert "<?: case 3" (<? comparator mapping1 mapping5))"#,
         failure: Failure::Raises("values have no ordering"),
         reason: "`comparator` is the default comparator, which orders no two mappings",
+    },
+    Skip {
+        section: "113/test.sld > srfi-113: sets > sets/simple",
+        form: "(set! nums2 (set-map number-comparator (lambda (x) (* 10 x)) nums))",
+        failure: Failure::Raises("not a procedure"),
+        reason: "`set-map` takes SRFI 125's order, procedure first: the call is in SRFI 113's order and raises",
+    },
+    Skip {
+        section: "113/test.sld > srfi-113: sets > sets/simple",
+        form: "(test-assert (set-contains? nums2 30))",
+        failure: Failure::Mismatch,
+        reason: "the `set-map` before it, in SRFI 113's order, raised, so `nums2` is still the empty set it was copied as",
+    },
+    Skip {
+        section: "113/test.sld > srfi-113: sets > sets/simple",
+        form: "(test 70 total)",
+        failure: Failure::Mismatch,
+        reason: "the `set-map` before it, in SRFI 113's order, raised, so `nums2` is still the empty set it was copied as",
+    },
+    Skip {
+        section: "113/test.sld > srfi-113: sets > sets/simple",
+        form: "(test-assert (set=? nums (set-unfold eqv-comparator (lambda (i) (= i 0)) (lambda (i) (* i 10)) (lambda (i) (- i 1)) 5)))",
+        failure: Failure::Raises("not a procedure"),
+        reason: "`set-unfold` takes SRFI 125's order, procedure first: the call is in SRFI 113's order and raises",
+    },
+    Skip {
+        section: "113/test.sld > srfi-113: sets > sets/ops",
+        form: "(test abefgh efgh2)",
+        failure: Failure::Mismatch,
+        reason: "the test drops the result of a linear update and reads its argument: a linear update here returns its result and leaves the argument as it was",
+    },
+    Skip {
+        section: "113/test.sld > srfi-113: sets > bags/simple",
+        form: "(test 4 (bag-size (bag-adjoin nums 5)))",
+        failure: Failure::Mismatch,
+        reason: "the test drops the result of a linear update and reads its argument: a linear update here returns its result and leaves the argument as it was",
+    },
+    Skip {
+        section: "113/test.sld > srfi-113: sets > bags/simple",
+        form: "(test 3 (bag-size nums))",
+        failure: Failure::Mismatch,
+        reason: "the test drops the result of a linear update and reads its argument: a linear update here returns its result and leaves the argument as it was",
+    },
+    Skip {
+        section: "113/test.sld > srfi-113: sets > bags/simple",
+        form: "(set! nums2 (bag-map number-comparator (lambda (x) (* 10 x)) nums))",
+        failure: Failure::Raises("not a procedure"),
+        reason: "`bag-map` takes SRFI 125's order, procedure first: the call is in SRFI 113's order and raises",
+    },
+    Skip {
+        section: "113/test.sld > srfi-113: sets > bags/simple",
+        form: "(test-assert (bag-contains? nums2 30))",
+        failure: Failure::Mismatch,
+        reason: "the `bag-map` before it, in SRFI 113's order, raised, so `nums2` is still the empty bag it was copied as",
+    },
+    Skip {
+        section: "113/test.sld > srfi-113: sets > bags/simple",
+        form: "(test 90 total)",
+        failure: Failure::Mismatch,
+        reason: "the `bag-map` before it, in SRFI 113's order, raised, so `nums2` is still the empty bag it was copied as",
+    },
+    Skip {
+        section: "113/test.sld > srfi-113: sets > bags/simple",
+        form: "(test 12 (bag-fold + 3 nums))",
+        failure: Failure::Mismatch,
+        reason: "the test drops the result of a linear update and reads its argument: a linear update here returns its result and leaves the argument as it was",
+    },
+    Skip {
+        section: "113/test.sld > srfi-113: sets > bags/simple",
+        form: "(test-assert (bag=? nums (bag-unfold eqv-comparator (lambda (i) (= i 0)) (lambda (i) (* i 10)) (lambda (i) (- i 1)) 5)))",
+        failure: Failure::Raises("not a procedure"),
+        reason: "`bag-unfold` takes SRFI 125's order, procedure first: the call is in SRFI 113's order and raises",
+    },
+    Skip {
+        section: "113/test.sld > srfi-113: sets > bags/simple",
+        form: "(test 4 (bag-size syms2))",
+        failure: Failure::Mismatch,
+        reason: "the test drops the result of a linear update and reads its argument: a linear update here returns its result and leaves the argument as it was",
+    },
+    Skip {
+        section: "113/test.sld > srfi-113: sets > bags/ops",
+        form: "(test abefgh efgh2)",
+        failure: Failure::Mismatch,
+        reason: "the test drops the result of a linear update and reads its argument: a linear update here returns its result and leaves the argument as it was",
+    },
+    Skip {
+        section: "113/test.sld > srfi-113: sets > bags/ops",
+        form: "(test none abcd2)",
+        failure: Failure::Mismatch,
+        reason: "the test drops the result of a linear update and reads its argument: a linear update here returns its result and leaves the argument as it was",
+    },
+    Skip {
+        section: "113/test.sld > srfi-113: sets > bags/ops",
+        form: "(test none abcd3)",
+        failure: Failure::Mismatch,
+        reason: "the test drops the result of a linear update and reads its argument: a linear update here returns its result and leaves the argument as it was",
+    },
+    Skip {
+        section: "113/test.sld > srfi-113: sets > bags/ops",
+        form: "(test abab ab2)",
+        failure: Failure::Mismatch,
+        reason: "the test drops the result of a linear update and reads its argument: a linear update here returns its result and leaves the argument as it was",
+    },
+    Skip {
+        section: "113/test.sld > srfi-113: sets > bags/ops",
+        form: "(test abab ab3)",
+        failure: Failure::Mismatch,
+        reason: "the test drops the result of a linear update and reads its argument: a linear update here returns its result and leaves the argument as it was",
+    },
+    Skip {
+        section: "113/test.sld > srfi-113: sets > bags/lowlevel",
+        form: "(test-assert (bag-any? inexact? nums))",
+        failure: Failure::Mismatch,
+        reason: "the test drops the result of a linear update and reads its argument: a linear update here returns its result and leaves the argument as it was",
+    },
+    Skip {
+        section: "113/test.sld > srfi-113: sets > bags/semantics",
+        form: "(test 3 (bag-size mybag))",
+        failure: Failure::Mismatch,
+        reason: "the test drops the result of a linear update and reads its argument: a linear update here returns its result and leaves the argument as it was",
+    },
+    Skip {
+        section: "113/test.sld > srfi-113: sets > bags/semantics",
+        form: "(test 5 (bag-size mybag))",
+        failure: Failure::Mismatch,
+        reason: "the test drops the result of a linear update and reads its argument: a linear update here returns its result and leaves the argument as it was",
+    },
+    Skip {
+        section: "113/test.sld > srfi-113: sets > bags/semantics",
+        form: "(test 0 (bag-size mybag))",
+        failure: Failure::Mismatch,
+        reason: "the test drops the result of a linear update and reads its argument: a linear update here returns its result and leaves the argument as it was",
+    },
+    Skip {
+        section: "113/test.sld > srfi-113: sets > bags/convert",
+        form: "(test-assert (bag-contains? minibag 1))",
+        failure: Failure::Mismatch,
+        reason: "the test drops the result of a linear update and reads its argument: a linear update here returns its result and leaves the argument as it was",
+    },
+    Skip {
+        section: "113/test.sld > srfi-113: sets > bags/sumprod",
+        form: "(test 2 (bag-size bag1))",
+        failure: Failure::Mismatch,
+        reason: "the test drops the result of a linear update and reads its argument: a linear update here returns its result and leaves the argument as it was",
+    },
+    Skip {
+        section: "113/test.sld > srfi-113: sets > bags/sumprod",
+        form: "(test 4 (bag-size bag1))",
+        failure: Failure::Mismatch,
+        reason: "the test drops the result of a linear update and reads its argument: a linear update here returns its result and leaves the argument as it was",
     },
 ];

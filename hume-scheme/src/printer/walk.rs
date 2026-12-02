@@ -21,7 +21,7 @@ use crate::heap::{
     BytevectorHandle, ClosureHandle, ErrorObjectHandle, Heap, HeapRef, NativeHandle, PairHandle,
     RecordHandle, RecordTypeHandle, StringHandle, VectorHandle,
 };
-use crate::maps::Collection;
+use crate::maps::{Collection, Trie};
 use crate::symbol::Symbol;
 use crate::value::Value;
 
@@ -37,7 +37,7 @@ enum Datum {
 pub(super) enum Container {
     Pair(PairHandle),
     Vector(VectorHandle),
-    Mapping(Collection),
+    Collection(Collection),
 }
 
 /// A value the walk never enters.
@@ -71,10 +71,16 @@ impl Datum {
             Value::Pair(pair) => Self::Container(Container::Pair(pair)),
             Value::Vector(vector) => Self::Container(Container::Vector(vector)),
             Value::Mapping(mapping) => {
-                Self::Container(Container::Mapping(Collection::Ordered(mapping)))
+                Self::Container(Container::Collection(Collection::Ordered(mapping)))
             }
-            Value::Hashmap(hashmap) => {
-                Self::Container(Container::Mapping(Collection::Hashed(hashmap)))
+            Value::Hashmap(hashmap) => Self::Container(Container::Collection(Collection::Trie(
+                Trie::Hashmap(hashmap),
+            ))),
+            Value::Set(set) => {
+                Self::Container(Container::Collection(Collection::Trie(Trie::Set(set))))
+            }
+            Value::Bag(bag) => {
+                Self::Container(Container::Collection(Collection::Trie(Trie::Bag(bag))))
             }
             Value::Fixnum(n) => Self::Leaf(Leaf::Fixnum(n)),
             Value::Flonum(x) => Self::Leaf(Leaf::Flonum(x)),
@@ -105,7 +111,7 @@ impl From<Container> for HeapRef {
         match container {
             Container::Pair(pair) => pair.into(),
             Container::Vector(vector) => vector.into(),
-            Container::Mapping(mapping) => mapping.into(),
+            Container::Collection(collection) => collection.into(),
         }
     }
 }
@@ -158,7 +164,11 @@ impl Enter<'_> {
                 next: Slot::Car { first: true },
             },
             Container::Vector(vector) => Frame::Vector { vector, next: 0 },
-            Container::Mapping(mapping) => Frame::Mapping { mapping, next: 0 },
+            Container::Collection(collection) => Frame::Collection {
+                collection,
+                next: 0,
+                printed: 0,
+            },
         });
     }
 }
@@ -203,8 +213,8 @@ pub(super) enum Left {
     /// A list, with every pair its frame continued to.
     List(Spine),
     Vector(VectorHandle),
-    Mapping(Collection),
-    /// An entry of a mapping.
+    Collection(Collection),
+    /// An entry of a mapping or a hashmap.
     Entry,
 }
 
@@ -252,14 +262,16 @@ enum Frame {
         vector: VectorHandle,
         next: usize,
     },
-    Mapping {
-        mapping: Collection,
-        /// The place of the entry that comes next in the order the mapping
-        /// reads in.
+    Collection {
+        collection: Collection,
+        /// The place of the entry that comes next in the order the
+        /// collection reads in.
         next: usize,
+        /// How many occurrences of that entry's element the frame yielded.
+        printed: usize,
     },
-    /// An entry of a mapping, which no object holds: the pair of its key
-    /// and its value.
+    /// An entry of a mapping or a hashmap, which no object holds: the pair
+    /// of its key and its value.
     Entry {
         key: Value,
         value: Value,
@@ -319,19 +331,30 @@ impl Walk {
                         return Some(Step::Leave(Left::List(spine)));
                     }
                 },
-                Frame::Mapping { mapping, next } => {
-                    let Some((key, value)) = mapping.entry_at(heap, *next) else {
-                        let mapping = *mapping;
+                Frame::Collection {
+                    collection,
+                    next,
+                    printed,
+                } => {
+                    let Some((key, value)) = collection.entry_at(heap, *next) else {
+                        let collection = *collection;
                         self.frames.pop();
-                        return Some(Step::Leave(Left::Mapping(mapping)));
+                        return Some(Step::Leave(Left::Collection(collection)));
                     };
-                    *next += 1;
-                    self.frames.push(Frame::Entry {
-                        key,
-                        value,
-                        next: Slot::Car { first: true },
-                    });
-                    return Some(Step::Entry);
+                    *printed += 1;
+                    if *printed == collection.kind().occurrences(value) {
+                        *next += 1;
+                        *printed = 0;
+                    }
+                    if collection.kind().has_values() {
+                        self.frames.push(Frame::Entry {
+                            key,
+                            value,
+                            next: Slot::Car { first: true },
+                        });
+                        return Some(Step::Entry);
+                    }
+                    (key, Position::Later)
                 }
                 Frame::Entry { key, value, next } => match *next {
                     Slot::Car { .. } => {

@@ -63,13 +63,13 @@ pub(crate) enum Operation {
     Pop(Kind, Twin),
     /// `mapping-catenate` or `mapping-catenate!`.
     Catenate(Twin),
-    /// A procedure that calls a procedure back on each entry of a mapping or
-    /// a hashmap.
+    /// A procedure that calls a procedure back on each entry of a mapping, a
+    /// hashmap or a set.
     Iterate(Kind, Visit),
-    /// `mapping-unfold`, `hashmap-unfold` or `mapping-unfold/ordered`, by
-    /// how the pairs it makes are stored.
+    /// `mapping-unfold`, `hashmap-unfold`, `set-unfold` or
+    /// `mapping-unfold/ordered`, by how the pairs it makes are stored.
     Unfold(Sink),
-    /// `mapping-search`, `hashmap-search`, or a linear twin.
+    /// `mapping-search`, `hashmap-search`, `set-search!`, or a linear twin.
     Search(Kind, Twin),
     /// `mapping-disjoint?`, a relation between collections, or a selection
     /// of the entries of one that others have or lack.
@@ -133,7 +133,7 @@ impl Operation {
             Self::Iterate(_, visit) => visit.accepts(argc),
             Self::Unfold(_) => argc == unfold::ARITY,
             Self::Search(..) => argc == search::ARITY,
-            Self::Relate(_, relate) => relate.accepts(argc),
+            Self::Relate(kind, relate) => relate.accepts(kind, argc),
             Self::Continue(..) => false,
         }
     }
@@ -156,7 +156,7 @@ impl Operation {
             | Self::Unfold(_)
             | Self::Search(..)
             | Self::Relate(..) => false,
-            Self::Continue(_, continuation) => continuation.accepts_bound(argc),
+            Self::Continue(kind, continuation) => continuation.accepts_bound(kind, argc),
         }
     }
 

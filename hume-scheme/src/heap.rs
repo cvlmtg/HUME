@@ -206,6 +206,16 @@ pub struct MappingHandle(SlotRef);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HashmapHandle(SlotRef);
 
+/// A set `set` or another SRFI 113 set constructor made, in a [`Heap`]. Two
+/// handles are equal when they name the same set.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SetHandle(SlotRef);
+
+/// A bag `bag` or another SRFI 113 bag constructor made, in a [`Heap`]. Two
+/// handles are equal when they name the same bag.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BagHandle(SlotRef);
+
 /// An environment, in a [`Heap`]: what each top-level name means where
 /// code is compiled in it. Two handles are equal when they name the same
 /// environment.
@@ -610,10 +620,11 @@ pub(crate) struct TreeNode {
     pub(crate) size: usize,
 }
 
-/// A hashmap: the comparator that equates and hashes its keys, the root of
-/// the trie that holds its entries, `None` when it has none, and whether a
-/// linear update has taken it, after which a procedure that narrows its
-/// argument to a hashmap raises on it.
+/// A hashmap, a set or a bag: the comparator that equates and hashes its
+/// keys, the root of the trie that holds its entries, `None` when it has
+/// none, and whether a linear update has taken it, after which a procedure
+/// that narrows its argument to a hashmap raises on it. A set or a bag is
+/// never taken.
 #[derive(Clone, Copy)]
 pub(crate) struct HashedSlot {
     pub(crate) comparator: ComparatorHandle,
@@ -795,6 +806,8 @@ impl HeapRef {
             Value::Comparator(h) => Some(h.into()),
             Value::Mapping(h) => Some(h.into()),
             Value::Hashmap(h) => Some(h.into()),
+            Value::Set(h) => Some(h.into()),
+            Value::Bag(h) => Some(h.into()),
             Value::Environment(h) => Some(h.into()),
             Value::Port(h) => Some(h.into()),
             Value::Fixnum(_)
@@ -905,6 +918,18 @@ impl From<TreeNodeHandle> for HeapRef {
 
 impl From<HashmapHandle> for HeapRef {
     fn from(HashmapHandle(slot): HashmapHandle) -> Self {
+        Self::Hashed(slot)
+    }
+}
+
+impl From<SetHandle> for HeapRef {
+    fn from(SetHandle(slot): SetHandle) -> Self {
+        Self::Hashed(slot)
+    }
+}
+
+impl From<BagHandle> for HeapRef {
+    fn from(BagHandle(slot): BagHandle) -> Self {
         Self::Hashed(slot)
     }
 }
@@ -2377,6 +2402,24 @@ impl Heap {
     pub(crate) fn spend_hashmap(&mut self, hashmap: HashmapHandle) {
         self.hashed
             .change(hashmap.0, &mut self.live_bytes, |slot| slot.spent = true);
+    }
+
+    /// Allocates a set that holds `set`, which is not spent.
+    pub(crate) fn alloc_set(&mut self, set: HashedSlot) -> SetHandle {
+        SetHandle(self.hashed.alloc(&mut self.live_bytes, set))
+    }
+
+    pub(crate) fn set(&self, set: SetHandle) -> &HashedSlot {
+        self.hashed.get(set.0)
+    }
+
+    /// Allocates a bag that holds `bag`, which is not spent.
+    pub(crate) fn alloc_bag(&mut self, bag: HashedSlot) -> BagHandle {
+        BagHandle(self.hashed.alloc(&mut self.live_bytes, bag))
+    }
+
+    pub(crate) fn bag(&self, bag: BagHandle) -> &HashedSlot {
+        self.hashed.get(bag.0)
     }
 
     /// Allocates a trie node that holds `node`.

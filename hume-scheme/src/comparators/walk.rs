@@ -87,10 +87,18 @@ pub(super) fn start(
         ))),
         ComparatorKind::Default => default::start(machine, question).map(Started::Answered),
         ComparatorKind::Mapping { values } => {
-            maps::comparator::start(machine, Kind::Ordered, values, question).map(Started::Answered)
+            maps::comparator::start(machine, Kind::Ordered, Some(values), question)
+                .map(Started::Answered)
         }
         ComparatorKind::Hashmap { values } => {
-            maps::comparator::start(machine, Kind::Hashed, values, question).map(Started::Answered)
+            maps::comparator::start(machine, Kind::Hashed, Some(values), question)
+                .map(Started::Answered)
+        }
+        ComparatorKind::Set => {
+            maps::comparator::start(machine, Kind::Set, None, question).map(Started::Answered)
+        }
+        ComparatorKind::Bag => {
+            maps::comparator::start(machine, Kind::Bag, None, question).map(Started::Answered)
         }
         ComparatorKind::Pair { car, .. } => start_pair(machine, comparator, car, question),
         ComparatorKind::Sequence(sequence) => {

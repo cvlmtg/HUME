@@ -107,6 +107,30 @@ const LIBRARIES: &[ProvidedLibrary] = &[
         variables: maps::comparator::HASHMAP_VARIABLES,
         syntax: &[],
     },
+    ProvidedLibrary {
+        name: &[SRFI, Member::Integer(113)],
+        tables: &[
+            maps::SET_READS,
+            maps::BAG_READS,
+            maps::bags::PROCEDURES,
+            maps::update::SET_PROCEDURES,
+            maps::update::BAG_PROCEDURES,
+            maps::update::SET_THEORY,
+            maps::update::BAG_THEORY,
+            maps::update::BAG_COUNTS,
+            maps::iterate::SET_PROCEDURES,
+            maps::iterate::BAG_PROCEDURES,
+            maps::iterate::BAG_UNIQUE,
+            maps::unfold::SET_PROCEDURES,
+            maps::unfold::BAG_PROCEDURES,
+            maps::search::SET_PROCEDURES,
+            maps::search::BAG_PROCEDURES,
+            maps::relate::SET_PROCEDURES,
+            maps::relate::BAG_PROCEDURES,
+        ],
+        variables: maps::comparator::VARIABLES,
+        syntax: &[],
+    },
 ];
 
 /// The provided library named `name`, if there is one.

@@ -1,7 +1,8 @@
-//! `mapping-unfold`, `hashmap-unfold` and `mapping-unfold/ordered`: a
-//! collection built from a seed. SRFI 146: while `stop?` is false of the
-//! seed, `mapper` returns a key and a value, which are added to the
-//! collection, and `successor` makes the next seed.
+//! `mapping-unfold`, `hashmap-unfold`, `set-unfold`, `bag-unfold` and
+//! `mapping-unfold/ordered`: a collection built from a seed. SRFI 146: while
+//! `stop?` is false of the seed, `mapper` returns a key and a value, which
+//! are added to the collection, and `successor` makes the next seed. SRFI
+//! 113: the `mapper` of a set or a bag returns the element.
 //!
 //! The seed lives in its slot, which each round replaces, so the pair
 //! `mapper` made is the only thing the unfold keeps on the stack besides what
@@ -26,6 +27,14 @@ pub(crate) const MAPPING_PROCEDURES: &[Builtin] = &[Builtin::operation(Operation
 
 pub(crate) const HASHMAP_PROCEDURES: &[Builtin] = &[Builtin::operation(Operation::Unfold(
     Sink::Located(Kind::Hashed),
+))];
+
+pub(crate) const SET_PROCEDURES: &[Builtin] = &[Builtin::operation(Operation::Unfold(
+    Sink::Located(Kind::Set),
+))];
+
+pub(crate) const BAG_PROCEDURES: &[Builtin] = &[Builtin::operation(Operation::Unfold(
+    Sink::Located(Kind::Bag),
 ))];
 
 /// The unfold only a mapping has.
@@ -79,7 +88,7 @@ fn call(machine: &mut Machine<'_>, sink: Sink, stage: Stage) -> Next {
     machine.push_entry(Pending::Unfold(Unfolding { sink, stage }));
     let (procedure, awaits) = match stage {
         Stage::Stop => (machine.slot(0), Awaits::Count(1)),
-        Stage::Mapped => (machine.slot(1), Awaits::Count(2)),
+        Stage::Mapped => (machine.slot(1), Awaits::Count(sink.kind().width())),
         Stage::Succeeded => (machine.slot(2), Awaits::Count(1)),
         Stage::Stored => unreachable!("a store is no call"),
     };

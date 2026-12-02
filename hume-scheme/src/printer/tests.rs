@@ -152,6 +152,18 @@ fn same_datum(heap: &Heap, original: Value, read: Value) -> Correspondence {
                 };
                 assert_eq!(a, b);
             }
+            Value::Set(a) => {
+                let Value::Set(b) = read else {
+                    mismatch(original, read)
+                };
+                assert_eq!(a, b);
+            }
+            Value::Bag(a) => {
+                let Value::Bag(b) = read else {
+                    mismatch(original, read)
+                };
+                assert_eq!(a, b);
+            }
             Value::Environment(a) => {
                 let Value::Environment(b) = read else {
                     mismatch(original, read)

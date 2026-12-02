@@ -341,11 +341,13 @@ fn features_lists_the_feature_identifiers() {
     assert!(names.contains("r7rs"));
     assert!(names.contains("srfi-128"));
     assert!(names.contains("srfi-146"));
+    assert!(names.contains("srfi-113"));
     assert_values(
         &mut interpreter,
         &[
             ("(cond-expand (srfi-128 'y) (else 'n))", "y"),
             ("(cond-expand (srfi-146 'y) (else 'n))", "y"),
+            ("(cond-expand (srfi-113 'y) (else 'n))", "y"),
             ("(cond-expand (srfi-129 'y) (else 'n))", "n"),
             ("(exact->inexact 1)", "1.0"),
             ("(inexact->exact 2.0)", "2"),
@@ -2192,4 +2194,51 @@ fn the_hashmap_library_is_provided_beside_the_other_two_that_share_a_name() {
         ],
     );
     assert!(calls.borrow().is_empty());
+}
+
+#[test]
+fn the_four_provided_libraries_import_together_with_no_resolver_call() {
+    let mut interpreter = Interpreter::new();
+    let calls = serve_libraries(&mut interpreter, &[]);
+    assert_values(
+        &mut interpreter,
+        &[
+            ("(cond-expand ((library (srfi 113)) 'y) (else 'n))", "y"),
+            (
+                "(cond-expand ((library (srfi 146 hash)) 'y) (else 'n))",
+                "y",
+            ),
+        ],
+    );
+    assert_programs(
+        &mut interpreter,
+        &[
+            (
+                "(import (scheme base) (srfi 128) (srfi 146) (srfi 146 hash) (srfi 113))
+                 (list (comparator? 1) (mapping? 1) (hashmap? 1) (set? 1) (bag? 1))",
+                "(#f #f #f #f #f)",
+            ),
+            (
+                "(import (scheme base) (srfi 113) (srfi 146 hash) (srfi 146) (srfi 128))
+                 (bag-size (bag (make-default-comparator) 'a 'a))",
+                "2",
+            ),
+        ],
+    );
+    assert!(calls.borrow().is_empty());
+}
+
+#[test]
+fn a_fresh_evaluation_binds_none_of_the_provided_names() {
+    let mut interpreter = Interpreter::new();
+    for name in [
+        "mapping",
+        "set",
+        "bag",
+        "make-comparator",
+        "comparator-if<=>",
+        "bag-sum",
+    ] {
+        assert_raises(&mut interpreter, name, "unbound variable", &[name]);
+    }
 }

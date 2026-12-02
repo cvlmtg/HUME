@@ -440,6 +440,26 @@ mod tests {
     }
 
     #[test]
+    fn test_compares_two_distinct_sets_with_set_equality_when_the_parameter_says_so() {
+        let source = "(define-library (t test) (export run-tests) \
+               (import (scheme base) (srfi 113) (srfi 128) (chibi test)) \
+               (begin (define (run-tests) \
+                 (test-group \"g\" \
+                   (define c (make-eqv-comparator)) \
+                   (define a (set c 1 2)) \
+                   (define b (set c 2 1)) \
+                   (parameterize ((current-test-comparator set=?)) (test a b)) \
+                   (test a b)))))";
+        let failures = file_failures("t.sld", source, &[]);
+        assert_eq!(failures.len(), 1, "{failures:?}");
+        assert!(
+            failures[0].starts_with("t.sld > g: (test a b)")
+                && failures[0].contains("expected: #<set"),
+            "{failures:?}"
+        );
+    }
+
+    #[test]
     fn the_named_forms_of_test_and_test_error_are_judged() {
         let failures = failures(
             "(test \"n\" 1 1) (test \"n\" 1 2) \
@@ -525,6 +545,12 @@ mod tests {
     #[test]
     fn the_mapping_test_file_runs_to_its_end() {
         let failures = file_failures("146/test.sld", include_str!("../srfi/146/test.sld"), SKIPS);
+        assert!(failures.is_empty(), "{failures:#?}");
+    }
+
+    #[test]
+    fn the_set_and_bag_test_file_runs_to_its_end() {
+        let failures = file_failures("113/test.sld", include_str!("../srfi/113/test.sld"), SKIPS);
         assert!(failures.is_empty(), "{failures:#?}");
     }
 

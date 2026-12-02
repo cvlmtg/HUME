@@ -145,6 +145,45 @@ fn hashes_equal_in_their_low_bits_and_hashes_over_32_places_stay_apart() {
 }
 
 #[test]
+fn keys_that_share_one_hash_under_a_comparator_that_answers_at_once_stay_apart() {
+    let mut interpreter = importing();
+    eval(
+        &mut interpreter,
+        "(define a (make-list 40 0))
+         (define b (make-list 41 0))
+         (define e (make-list 42 0))
+         (define two (hashmap d a 'short b 'long))",
+    );
+    assert_values(
+        &mut interpreter,
+        &[
+            (
+                "(= (default-hash a) (default-hash b) (default-hash e))",
+                "#t",
+            ),
+            ("(hashmap-size two)", "2"),
+            ("(hashmap-ref/default two a #f)", "short"),
+            ("(hashmap-ref/default two (make-list 41 0) #f)", "long"),
+            ("(hashmap-ref/default two e #f)", "#f"),
+            (
+                "(hashmap-size (hashmap-set two (make-list 41 0) 'new))",
+                "2",
+            ),
+            (
+                "(hashmap-ref/default (hashmap-set two (make-list 41 0) 'new) b #f)",
+                "new",
+            ),
+            (
+                "(hashmap-ref/default (hashmap-set two e 'other) a #f)",
+                "short",
+            ),
+            ("(hashmap-ref/default (hashmap-delete two a) b #f)", "long"),
+            ("(hashmap-ref/default (hashmap-delete two b) a #f)", "short"),
+        ],
+    );
+}
+
+#[test]
 fn a_standard_equality_implies_the_hash_of_a_comparator_made_with_none() {
     let mut interpreter = importing();
     eval(

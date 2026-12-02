@@ -894,3 +894,13 @@ fn every_linear_export_leaves_its_mappings_as_they_were_and_spends_them() {
         }
     }
 }
+
+mod sets;
+
+mod stack;
+
+mod set_operations;
+
+mod bags;
+
+mod bag_operations;

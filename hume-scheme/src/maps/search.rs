@@ -1,10 +1,14 @@
-//! `mapping-search`, `mapping-search!`, `hashmap-search` and
-//! `hashmap-search!`: look a key up, then let a procedure decide what
-//! happens to it by invoking a continuation.
+//! `mapping-search`, `mapping-search!`, `hashmap-search`, `hashmap-search!`,
+//! `set-search!` and `bag-search!`: look a key up, then let a procedure decide
+//! what happens to it by invoking a continuation.
 //!
 //! SRFI 146: `failure` gets `insert` and `ignore`, `success` the matching
 //! key, its value, `update` and `remove`, and each must invoke one of them in
 //! tail position; the search returns the two values the continuation returned.
+//! SRFI 113 gives a set's `success` the matching element alone, and its
+//! continuations no value: `(insert obj)`, `(update new-element obj)`. A bag's
+//! `update` moves the count of the matching element to the new element, and
+//! its `remove` removes every occurrence.
 //! The continuations are natives with the search's record bound as their
 //! first argument, a vector only they and the search's stack hold. It names
 //! the collection, the key and where the key stands, and says whether a
@@ -37,6 +41,18 @@ macro_rules! shared {
 
 shared!(MAPPING_PROCEDURES, Kind::Ordered);
 shared!(HASHMAP_PROCEDURES, Kind::Hashed);
+
+/// SRFI 113 has `set-search!` and no pure twin.
+pub(crate) const SET_PROCEDURES: &[Builtin] = &[Builtin::operation(Operation::Search(
+    Kind::Set,
+    Twin::Linear,
+))];
+
+/// The same of bags.
+pub(crate) const BAG_PROCEDURES: &[Builtin] = &[Builtin::operation(Operation::Search(
+    Kind::Bag,
+    Twin::Linear,
+))];
 
 pub(crate) const fn name(kind: Kind, twin: Twin) -> &'static str {
     match twin {
@@ -91,12 +107,14 @@ impl Continuation {
     }
 
     /// Whether a call with `argc` arguments besides the record is one the
-    /// continuation takes.
-    pub(crate) fn accepts_bound(self, argc: usize) -> bool {
+    /// continuation of a search of a collection of `kind` takes: a value
+    /// beside the key only where the collection has values.
+    pub(crate) fn accepts_bound(self, kind: Kind, argc: usize) -> bool {
+        let value = usize::from(kind.has_values());
         argc == match self {
-            Self::Insert => 2,
+            Self::Insert => 1 + value,
             Self::Ignore | Self::Remove => 1,
-            Self::Update => 3,
+            Self::Update => 2 + value,
         }
     }
 }
@@ -145,7 +163,13 @@ pub(super) fn at(machine: &mut Machine<'_>, twin: Twin, place: Place) -> Next {
         let update = bound(machine, kind, Continuation::Update, record);
         let remove = bound(machine, kind, Continuation::Remove, record);
         let success = machine.slot(3);
-        machine.call_awaiting(success, &[key, value, update, remove], Awaits::Any)
+        let entry = [key, value];
+        let mut arguments = [Value::Unspecified; 4];
+        let width = kind.width();
+        arguments[..width].copy_from_slice(&entry[..width]);
+        arguments[width] = update;
+        arguments[width + 1] = remove;
+        machine.call_awaiting(success, &arguments[..width + 2], Awaits::Any)
     } else {
         let insert = bound(machine, kind, Continuation::Insert, record);
         let ignore = bound(machine, kind, Continuation::Ignore, record);
@@ -202,8 +226,13 @@ pub(crate) fn invoke(machine: &mut Machine<'_>, continuation: Continuation) -> R
     let (result, obj) = match continuation {
         Continuation::Insert => {
             let place = Place::rebuilt(kind, at, false);
-            let stored = collection.stored(machine.heap, place, key, machine.slot(1));
-            (stored, machine.slot(2))
+            let (value, obj) = if kind.has_values() {
+                (machine.slot(1), machine.slot(2))
+            } else {
+                (kind.single(), machine.slot(1))
+            };
+            let stored = collection.stored(machine.heap, place, key, value);
+            (stored, obj)
         }
         Continuation::Ignore => {
             let kept = if linear {
@@ -218,11 +247,18 @@ pub(crate) fn invoke(machine: &mut Machine<'_>, continuation: Continuation) -> R
             (rest, machine.slot(1))
         }
         Continuation::Update => {
-            let without = collection.removed(machine.heap, Place::rebuilt(kind, at, true));
-            let (new_key, new_value) = (machine.slot(1), machine.slot(2));
+            let place = Place::rebuilt(kind, at, true);
+            let (_, held) = collection
+                .entry_at_place(machine.heap, place)
+                .expect("a continuation of a found key");
+            let without = collection.removed(machine.heap, place);
             machine.push(without);
-            machine.push(new_key);
-            machine.push(new_value);
+            machine.push(machine.slot(1));
+            match kind {
+                Kind::Ordered | Kind::Hashed => machine.push(machine.slot(2)),
+                Kind::Bag => machine.push(held),
+                Kind::Set => {}
+            }
             machine.push_entry(Pending::Continuation);
             return update::locate(
                 machine,
@@ -245,7 +281,10 @@ pub(crate) fn continued(machine: &mut Machine<'_>, answer: Answer) -> Result<Nex
     let result = machine.pop();
     let record = record_of(machine.slot(0));
     let writable = machine.heap.writable(record)?;
-    let obj = machine.slot(3);
+    let obj = *machine
+        .slots()
+        .last()
+        .expect("the continuation takes an obj");
     Ok(computed(machine, writable, result, obj))
 }
 

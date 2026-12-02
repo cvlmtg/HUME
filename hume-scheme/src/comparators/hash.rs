@@ -10,7 +10,7 @@ use crate::builtin::Builtin;
 use crate::case::{fold_chars, simple_fold};
 use crate::error::Error;
 use crate::heap::{Heap, HeapRef, NativeCode};
-use crate::maps::{tree, trie};
+use crate::maps::{Trie, tree, trie};
 use crate::numbers::fixnum_of;
 use crate::value::Value;
 
@@ -27,12 +27,15 @@ pub(super) const SEED: u32 = 0x811C_9DC5;
 /// How many values `default-hash` examines of its argument.
 const EXAMINED: usize = 64;
 
-/// What `default-hash` mixes in at a pair, a vector, a mapping and a
-/// hashmap, so structures of the same elements and other shapes hash apart.
+/// What `default-hash` mixes in at a pair, a vector, a mapping, a hashmap,
+/// a set and a bag, so structures of the same elements and other shapes
+/// hash apart.
 const PAIR: u32 = 0x5041_4952;
 const VECTOR: u32 = 0x5645_4354;
 const MAPPING: u32 = 0x4D41_5050;
 const HASHMAP: u32 = 0x4841_5348;
+const SET: u32 = 0x5345_5453;
+const BAG: u32 = 0x4241_4753;
 
 /// Combines the hash `seed` with the hash `hash` of what comes next, in an
 /// order-sensitive way.
@@ -211,14 +214,20 @@ pub(crate) fn identity_hash(heap: &Heap, value: Value) -> u32 {
 /// `default-hash`: the hash of `value` by its content, of the first
 /// [`EXAMINED`] values of it in print order, so it returns on a circular
 /// value and gives `equal?` values one hash. A mapping's content is its
-/// size, then its keys and values in key order. A hashmap's is its size,
-/// then the hash its comparator gave each key, in hash order, which `equal?`
-/// hashmaps share whatever the order their entries were added in. It raises
+/// size, then its keys and values in key order. A hashmap's, a set's or a
+/// bag's is its size, then the hash its comparator gave each key, in hash
+/// order, which `equal?` hashmaps, sets or bags share whatever the order
+/// their entries were added in; a bag's counts are not mixed in. It raises
 /// on nothing: a NaN hashes by its bits.
 pub(crate) fn default_hash(heap: &Heap, value: Value) -> u32 {
     if !matches!(
         value,
-        Value::Pair(_) | Value::Vector(_) | Value::Mapping(_) | Value::Hashmap(_)
+        Value::Pair(_)
+            | Value::Vector(_)
+            | Value::Mapping(_)
+            | Value::Hashmap(_)
+            | Value::Set(_)
+            | Value::Bag(_)
     ) {
         return atom_hash(heap, value);
     }
@@ -251,9 +260,15 @@ pub(crate) fn default_hash(heap: &Heap, value: Value) -> u32 {
                     .collect();
                 pending.extend(held.into_iter().rev());
             }
-            Value::Hashmap(hashmap) => {
-                let root = heap.hashmap(hashmap).root;
-                hash = combine(hash, HASHMAP ^ trie::len(heap, root) as u32);
+            Value::Hashmap(_) | Value::Set(_) | Value::Bag(_) => {
+                let trie = Trie::narrowed(value);
+                let tag = match trie {
+                    Trie::Hashmap(_) => HASHMAP,
+                    Trie::Set(_) => SET,
+                    Trie::Bag(_) => BAG,
+                };
+                let root = trie.slot(heap).root;
+                hash = combine(hash, tag ^ trie::len(heap, root) as u32);
                 for stored in trie::hashes(heap, root).take(EXAMINED - examined) {
                     hash = combine(hash, stored);
                     examined += 1;
@@ -265,9 +280,9 @@ pub(crate) fn default_hash(heap: &Heap, value: Value) -> u32 {
     finish(hash)
 }
 
-/// The hash of `value`, which is no pair, vector, mapping or hashmap, as
-/// `default-hash` gives it: the standard hash of its type, and the identity
-/// hash of any other kind.
+/// The hash of `value`, which is no pair, vector, mapping, hashmap, set or
+/// bag, as `default-hash` gives it: the standard hash of its type, and the
+/// identity hash of any other kind.
 fn atom_hash(heap: &Heap, value: Value) -> u32 {
     match value {
         Value::Bool(b) => of_bits(u64::from(b)),

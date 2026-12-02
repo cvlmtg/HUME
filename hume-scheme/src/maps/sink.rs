@@ -1,16 +1,16 @@
 //! Where the pairs a procedure produces go, for the procedures that make a
 //! collection from them one at a time: `mapping-map`, `hashmap-map`,
-//! `mapping-map/monotone`, `mapping-unfold`, `hashmap-unfold` and
-//! `mapping-unfold/ordered`.
+//! `set-map`, `mapping-map/monotone`, `mapping-unfold`, `hashmap-unfold`,
+//! `set-unfold` and `mapping-unfold/ordered`.
 //!
 //! A stage that produces pairs leaves each one on top of the stack, key then
-//! value, and the sink stores it before the stage asks for the next. A
-//! `Located` sink keeps the collection built so far as the first value above
-//! the slots and stores a pair by locating its key there, as `mapping` and
-//! `hashmap` do; the earlier of two equal keys stays. An `Ordered` sink keeps
-//! every pair above the slots and checks each key against the one before it,
-//! as `mapping/ordered` does, building the tree once the stage has no pair
-//! left.
+//! value, or the element alone for a set, and the sink stores it before the
+//! stage asks for the next. A `Located` sink keeps the collection built so far
+//! as the first value above the slots and stores a pair by locating its key
+//! there, as `mapping` and `hashmap` do; the earlier of two equal keys stays.
+//! An `Ordered` sink keeps every pair above the slots and checks each key
+//! against the one before it, as `mapping/ordered` does, building the tree
+//! once the stage has no pair left.
 
 use super::update::{self, Then};
 use super::{Ending, Kind, admit, build};
@@ -68,10 +68,11 @@ impl Sink {
     }
 
     /// Takes off the stack what a finished store left above what the sink
-    /// keeps: the pair and the mapping that answered.
+    /// keeps: the pair, or the element of a set, and the collection that
+    /// answered.
     pub(super) fn stored(self, machine: &mut Machine<'_>) {
         match self {
-            Self::Located(_) => machine.discard(3),
+            Self::Located(kind) => machine.discard(1 + kind.width()),
             Self::Ordered => {}
         }
     }

@@ -1288,6 +1288,8 @@ impl Expander<'_> {
                 | Value::Comparator(_)
                 | Value::Mapping(_)
                 | Value::Hashmap(_)
+                | Value::Set(_)
+                | Value::Bag(_)
                 | Value::Environment(_)
                 | Value::Port(_)
                 | Value::Unspecified

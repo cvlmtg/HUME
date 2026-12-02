@@ -6,10 +6,10 @@ use crate::builtin::Builtin;
 use crate::code::{BinaryOp, InlineOp};
 use crate::error::Error;
 use crate::heap::{
-    BytevectorHandle, Entry, HashmapHandle, Heap, HeapRef, MappingHandle, PairHandle, StringHandle,
-    StringText, VectorHandle,
+    BytevectorHandle, Entry, Heap, HeapRef, MappingHandle, PairHandle, StringHandle, StringText,
+    VectorHandle,
 };
-use crate::maps::{Collection, tree, trie};
+use crate::maps::{Collection, Trie, tree, trie};
 use crate::value::{EqvKey, Value, eqv};
 
 /// The comparisons `equal` makes with no memory before it tracks the
@@ -26,14 +26,14 @@ const MERGE_STRETCH: usize = 40;
 /// Whether `a` and `b` are `equal?`: whether their unfoldings into possibly
 /// infinite trees are equal, pairs and vectors compared element by element,
 /// strings by text, bytevectors by bytes, mappings by their comparator and
-/// their entries in key order, hashmaps by their comparator and their
-/// entries in hash order, and every other value by `eqv?`.
+/// their entries in key order, hashmaps and sets by their comparator and
+/// their entries in hash order, and every other value by `eqv?`.
 ///
 /// The value pairs still to compare wait on a stack, so a deep structure
 /// costs no Rust stack. The first [`PRECHECK_STEPS`] comparisons keep that
 /// stack in an array and remember nothing, so comparing small trees
 /// allocates nothing. Past them, once an expansion would overflow the array,
-/// or when two mappings or two hashmaps meet, the comparison goes on from
+/// or when two collections of one kind meet, the comparison goes on from
 /// the same pending pairs and tracks the containers it expands in a
 /// union-find (Adams and Dybvig, "Efficient nondestructive equality checking
 /// for trees and graphs", 2008): expanding two containers merges their
@@ -54,14 +54,14 @@ pub(crate) fn equal(heap: &Heap, a: Value, b: Value) -> bool {
 #[derive(Clone, Copy)]
 pub(crate) enum Prepared<'h> {
     /// A value that `equal?` compares as `eqv?` does: no pair, vector,
-    /// string, bytevector, mapping or hashmap.
+    /// string, bytevector, mapping, hashmap, set or bag.
     Key(EqvKey),
     Pair(PairHandle),
     /// A vector and its elements.
     Vector(VectorHandle, &'h [Value]),
     String(StringHandle, StringText<'h>),
     Bytevector(BytevectorHandle, &'h [u8]),
-    /// A mapping or a hashmap.
+    /// A mapping, a hashmap, a set or a bag.
     Collection(Collection),
 }
 
@@ -74,9 +74,9 @@ impl<'h> Prepared<'h> {
             Value::Bytevector(bytevector) => {
                 Self::Bytevector(bytevector, heap.bytevector(bytevector))
             }
-            Value::Mapping(mapping) => Self::Collection(Collection::Ordered(mapping)),
-            Value::Hashmap(hashmap) => Self::Collection(Collection::Hashed(hashmap)),
-            other => Self::Key(EqvKey::of(other)),
+            other => {
+                Collection::of(other).map_or_else(|| Self::Key(EqvKey::of(other)), Self::Collection)
+            }
         }
     }
 
@@ -92,8 +92,8 @@ impl<'h> Prepared<'h> {
 
     /// Compares the value with `b` without looking at their elements: as
     /// `eqv?` does, then two pairs, two vectors of one length, two strings
-    /// or two bytevectors by their contents, and two mappings or two
-    /// hashmaps of one comparator and one size.
+    /// or two bytevectors by their contents, and two collections of one
+    /// kind, one comparator and one size.
     #[inline]
     fn compare(self, heap: &'h Heap, b: Value) -> Comparison<'h> {
         #[cfg(test)]
@@ -135,62 +135,51 @@ impl<'h> Prepared<'h> {
 /// under one comparator and with one size.
 #[inline(never)]
 fn same_shape<'h>(heap: &Heap, x: Collection, y: Value) -> Comparison<'h> {
-    let (collections, same) = match (x, y) {
-        (Collection::Ordered(x), Value::Mapping(y)) if x == y => return Comparison::Equal,
-        (Collection::Hashed(x), Value::Hashmap(y)) if x == y => return Comparison::Equal,
-        (Collection::Ordered(x), Value::Mapping(y)) => {
-            let (xs, ys) = (heap.mapping(x), heap.mapping(y));
-            (
-                Collections::Mappings(x, y),
-                xs.comparator == ys.comparator
-                    && tree::len(heap, xs.root) == tree::len(heap, ys.root),
-            )
-        }
-        (Collection::Hashed(x), Value::Hashmap(y)) => {
-            let (xs, ys) = (heap.hashmap(x), heap.hashmap(y));
-            (
-                Collections::Hashmaps(x, y),
-                xs.comparator == ys.comparator
-                    && trie::len(heap, xs.root) == trie::len(heap, ys.root),
-            )
+    let collections = match (x, Collection::of(y)) {
+        (x, Some(y)) if x == y => return Comparison::Equal,
+        (Collection::Ordered(x), Some(Collection::Ordered(y))) => Collections::Mappings(x, y),
+        (Collection::Trie(x), Some(Collection::Trie(y))) if x.kind() == y.kind() => {
+            Collections::Tries(x, y)
         }
         _ => return Comparison::Unequal,
     };
-    if same {
+    let (x, y) = collections.collections();
+    if x.comparator(heap) == y.comparator(heap) && x.len(heap) == y.len(heap) {
         Comparison::Collections(collections)
     } else {
         Comparison::Unequal
     }
 }
 
-/// Two mappings, or two hashmaps, that are distinct, of one comparator and
-/// of one size.
-#[derive(Clone, Copy)]
+/// Two mappings, or two hashmaps, two sets or two bags, that are distinct,
+/// of one comparator and of one size.
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Collections {
     Mappings(MappingHandle, MappingHandle),
-    Hashmaps(HashmapHandle, HashmapHandle),
+    Tries(Trie, Trie),
 }
 
 impl Collections {
-    fn refs(self) -> (HeapRef, HeapRef) {
+    fn collections(self) -> (Collection, Collection) {
         match self {
-            Self::Mappings(x, y) => (x.into(), y.into()),
-            Self::Hashmaps(x, y) => (x.into(), y.into()),
+            Self::Mappings(x, y) => (Collection::Ordered(x), Collection::Ordered(y)),
+            Self::Tries(x, y) => (Collection::Trie(x), Collection::Trie(y)),
         }
+    }
+
+    fn refs(self) -> (HeapRef, HeapRef) {
+        let (x, y) = self.collections();
+        (x.into(), y.into())
     }
 
     /// The value pairs the two are equal when their values are, the last
     /// first, so that a stack pops the first first, or `None` when their
-    /// entries do not pair off. `matching` holds the hashmaps whose runs the
-    /// comparisons this one is inside are matching.
-    fn pairs(
-        self,
-        heap: &Heap,
-        matching: &[(HashmapHandle, HashmapHandle)],
-    ) -> Option<Vec<(Value, Value)>> {
+    /// entries do not pair off. `matching` holds the collections whose runs
+    /// the comparisons this one is inside are matching.
+    fn pairs(self, heap: &Heap, matching: &[Collections]) -> Option<Vec<(Value, Value)>> {
         match self {
             Self::Mappings(x, y) => Some(mapping_pairs(heap, x, y)),
-            Self::Hashmaps(x, y) => hashmap_pairs(heap, x, y, matching),
+            Self::Tries(x, y) => trie_pairs(heap, x, y, matching),
         }
     }
 }
@@ -207,24 +196,24 @@ fn mapping_pairs(heap: &Heap, x: MappingHandle, y: MappingHandle) -> Vec<(Value,
         .collect()
 }
 
-/// The value pairs of the entries of the hashmaps `x` and `y`, the last
-/// entries first, or `None` when their hashes in hash order differ or two
-/// runs of one hash hold keys that do not match.
+/// The value pairs of the entries of `x` and `y`, two hashmaps, two sets or
+/// two bags, the last entries first, or `None` when their hashes in hash
+/// order differ or two runs of one hash hold keys that do not match.
 ///
 /// The entries of a hash pair off in hash order when it has one entry in
 /// each. A run of two entries or more is matched as a multiset: each entry
 /// of `x` takes the first entry of `y` left whose key is `equal?` to its own,
 /// and only their values join the pairs. That comparison of two keys is one
 /// of its own, outside the classes of the comparison that called it, and
-/// takes as equal two hashmaps whose runs it or an enclosing one is
+/// takes as equal two collections whose runs it or an enclosing one is
 /// matching, so that a cycle through a key ends.
-fn hashmap_pairs(
+fn trie_pairs(
     heap: &Heap,
-    x: HashmapHandle,
-    y: HashmapHandle,
-    matching: &[(HashmapHandle, HashmapHandle)],
+    x: Trie,
+    y: Trie,
+    matching: &[Collections],
 ) -> Option<Vec<(Value, Value)>> {
-    let (xs, ys) = (heap.hashmap(x).root, heap.hashmap(y).root);
+    let (xs, ys) = (x.slot(heap).root, y.slot(heap).root);
     let mut pairs = Vec::new();
     let mut enclosing = Vec::new();
     for ((x_hash, x_run), (y_hash, y_run)) in trie::runs(heap, xs).zip(trie::runs(heap, ys)) {
@@ -236,7 +225,7 @@ fn hashmap_pairs(
             continue;
         }
         if enclosing.is_empty() {
-            enclosing.extend(matching.iter().copied().chain([(x, y)]));
+            enclosing.extend(matching.iter().copied().chain([Collections::Tries(x, y)]));
         }
         let mut left: Vec<Entry> = y_run.iter().collect();
         for x_entry in x_run.iter() {
@@ -273,10 +262,8 @@ fn memoize_collections(
     mut pending: Vec<(Value, Value)>,
     collections: Collections,
 ) -> bool {
-    pending.push(match collections {
-        Collections::Mappings(x, y) => (Value::Mapping(x), Value::Mapping(y)),
-        Collections::Hashmaps(x, y) => (Value::Hashmap(x), Value::Hashmap(y)),
-    });
+    let (x, y) = collections.collections();
+    pending.push((x.value(), y.value()));
     memoized(heap, pending, None)
 }
 
@@ -332,14 +319,14 @@ fn memoized<'h>(
 }
 
 /// As [`memoized`], with `classes` to track containers in, inside the
-/// matching of the runs of the hashmaps `matching` pairs, which it takes as
-/// equal.
+/// matching of the runs of the collections `matching` pairs, which it takes
+/// as equal.
 fn remembering<'h>(
     heap: &'h Heap,
     classes: &mut Classes,
     mut pending: Vec<(Value, Value)>,
     held: Option<Containers<'h>>,
-    matching: &[(HashmapHandle, HashmapHandle)],
+    matching: &[Collections],
 ) -> bool {
     let mut walk = Walk::Remembering { merges: 0 };
     let mut expanding = held;
@@ -365,20 +352,18 @@ fn remembering<'h>(
 
 /// Queues on `pending` the value pairs the two collections are equal when
 /// their values are, unless the comparison has already taken them as equal:
-/// their classes are one, or they are hashmaps whose runs a comparison this
-/// one is inside is matching. Returns false when their entries do not pair
-/// off.
+/// their classes are one, or they are collections whose runs a comparison
+/// this one is inside is matching. Returns false when their entries do not
+/// pair off.
 #[inline(never)]
 fn expand_collections(
     heap: &Heap,
     classes: &mut Classes,
     collections: Collections,
-    matching: &[(HashmapHandle, HashmapHandle)],
+    matching: &[Collections],
     pending: &mut Vec<(Value, Value)>,
 ) -> bool {
-    if let Collections::Hashmaps(x, y) = collections
-        && matching.contains(&(x, y))
-    {
+    if matching.contains(&collections) {
         return true;
     }
     if !classes.merge(collections.refs()) {
