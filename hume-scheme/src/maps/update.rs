@@ -146,7 +146,7 @@ macro_rules! shared {
 }
 
 shared!(MAPPING_PROCEDURES, "mapping", Kind::Ordered);
-shared!(HASHMAP_PROCEDURES, "hashmap", Kind::Hashed);
+shared!(HASHMAP_PROCEDURES, "hashmap", Kind::Hashmap);
 
 /// The procedures of SRFI 113 that take a caller's element or build from
 /// elements, as a table of those of `$kind` named from `$prefix`.
@@ -335,7 +335,7 @@ const fn updater(update: &'static Update) -> Builtin {
 }
 
 static MAPPING_STORING: Update = Update::constructor(Kind::Ordered, "mapping-map", Entries::Pairs);
-static HASHMAP_STORING: Update = Update::constructor(Kind::Hashed, "hashmap-map", Entries::Pairs);
+static HASHMAP_STORING: Update = Update::constructor(Kind::Hashmap, "hashmap-map", Entries::Pairs);
 static SET_STORING: Update = Update::constructor(Kind::Set, "set-map", Entries::Keys);
 static BAG_STORING: Update = Update::constructor(Kind::Bag, "bag-map", Entries::Keys);
 
@@ -346,7 +346,7 @@ static BAG_STORING: Update = Update::constructor(Kind::Bag, "bag-map", Entries::
 pub(super) fn storing(kind: Kind) -> &'static Update {
     match kind {
         Kind::Ordered => &MAPPING_STORING,
-        Kind::Hashed => &HASHMAP_STORING,
+        Kind::Hashmap => &HASHMAP_STORING,
         Kind::Set => &SET_STORING,
         Kind::Bag => &BAG_STORING,
     }
@@ -358,7 +358,7 @@ static MAPPING_REPLACING: Update = Update {
 };
 static HASHMAP_REPLACING: Update = Update {
     rule: Rule::Set,
-    ..Update::constructor(Kind::Hashed, "hashmap-search", Entries::Pairs)
+    ..Update::constructor(Kind::Hashmap, "hashmap-search", Entries::Pairs)
 };
 static SET_REPLACING: Update = Update {
     rule: Rule::Set,
@@ -373,7 +373,7 @@ static BAG_REPLACING: Update = Update {
 pub(super) fn replacing(kind: Kind) -> &'static Update {
     match kind {
         Kind::Ordered => &MAPPING_REPLACING,
-        Kind::Hashed => &HASHMAP_REPLACING,
+        Kind::Hashmap => &HASHMAP_REPLACING,
         Kind::Set => &SET_REPLACING,
         Kind::Bag => &BAG_REPLACING,
     }
@@ -532,7 +532,7 @@ impl Entries {
     /// How many values an entry of an updater of `kind` takes on the stack.
     const fn stride(self, kind: Kind) -> usize {
         match (self, kind) {
-            (Self::Others, Kind::Hashed | Kind::Set | Kind::Bag) => 3,
+            (Self::Others, Kind::Hashmap | Kind::Set | Kind::Bag) => 3,
             (Self::Pairs | Self::Alist | Self::Others, _) => 2,
             (Self::Keys | Self::KeyList, _) => 1,
         }
@@ -1122,7 +1122,7 @@ impl Place {
     pub(super) fn rebuilt(kind: Kind, (at, hash): (usize, u32), found: bool) -> Self {
         match kind {
             Kind::Ordered => Self::Ordered(Position { rank: at, found }),
-            Kind::Hashed | Kind::Set | Kind::Bag => Self::Hashed(hashed::Position {
+            Kind::Hashmap | Kind::Set | Kind::Bag => Self::Hashed(hashed::Position {
                 hash,
                 index: at,
                 found,

@@ -617,3 +617,28 @@ fn equal_steps_on_two_hashmaps_are_linear_in_their_entries() {
     assert!(n >= 2000, "{n}");
     assert!(twice <= 2 * n + PRECHECK_STEPS, "{twice} > 2 * {n}");
 }
+
+#[test]
+fn equal_steps_on_two_hashmaps_sharing_one_hash_grow_at_most_quadratically() {
+    let mut interpreter = importing_hashmaps();
+    eval(
+        &mut interpreter,
+        "(define (alist n)
+           (let loop ((i (- n 1)) (acc '()))
+             (if (< i 0) acc (loop (- i 1) (cons (cons i (* 2 i)) acc)))))",
+    );
+    let mut steps = |entries: usize| {
+        eval(
+            &mut interpreter,
+            &format!(
+                "(define x (alist->hashmap seven (alist {entries})))
+                 (define y (alist->hashmap seven (reverse (alist {entries}))))"
+            ),
+        );
+        let before = interpreter.heap().stats.equal_steps.get();
+        assert_values(&mut interpreter, &[("(equal? x y)", "#t")]);
+        interpreter.heap().stats.equal_steps.get() - before
+    };
+    let (n, twice) = (steps(100), steps(200));
+    assert!(twice <= 4 * n + PRECHECK_STEPS, "{twice} > 4 * {n}");
+}

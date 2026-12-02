@@ -54,7 +54,7 @@ macro_rules! shared {
 }
 
 shared!(MAPPING_PROCEDURES, Kind::Ordered, [Visit::ToList]);
-shared!(HASHMAP_PROCEDURES, Kind::Hashed, [Visit::ToList]);
+shared!(HASHMAP_PROCEDURES, Kind::Hashmap, [Visit::ToList]);
 shared!(SET_PROCEDURES, Kind::Set, []);
 shared!(BAG_PROCEDURES, Kind::Bag, []);
 

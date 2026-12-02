@@ -457,7 +457,7 @@ that is a key or an argument of a comparator procedure raises `comparator given 
 NaN` under every comparator but the eq, eqv and equal ones, which accept it. A NaN
 inside an object raises where the default comparator's walk meets it, and a circular
 structure raises `circular structure` where the default comparator's walk or a list
-or vector comparator's walk meets the same objects again.
+comparator's walk meets the same objects again.
 
 **Readings of the SRFIs.** Where an SRFI's text can be read two ways or says nothing,
 the code does this.

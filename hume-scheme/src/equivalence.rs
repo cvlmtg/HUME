@@ -207,6 +207,9 @@ fn mapping_pairs(heap: &Heap, x: MappingHandle, y: MappingHandle) -> Vec<(Value,
 /// of its own, outside the classes of the comparison that called it, and
 /// takes as equal two collections whose runs it or an enclosing one is
 /// matching, so that a cycle through a key ends.
+///
+/// Matching a run of `k` entries takes up to `k * k` key comparisons, so two
+/// collections whose entries all share one hash cost the square of their size.
 fn trie_pairs(
     heap: &Heap,
     x: Trie,

@@ -26,7 +26,7 @@ pub(crate) const MAPPING_PROCEDURES: &[Builtin] = &[Builtin::operation(Operation
 ))];
 
 pub(crate) const HASHMAP_PROCEDURES: &[Builtin] = &[Builtin::operation(Operation::Unfold(
-    Sink::Located(Kind::Hashed),
+    Sink::Located(Kind::Hashmap),
 ))];
 
 pub(crate) const SET_PROCEDURES: &[Builtin] = &[Builtin::operation(Operation::Unfold(

@@ -40,7 +40,7 @@ macro_rules! shared {
 }
 
 shared!(MAPPING_PROCEDURES, Kind::Ordered);
-shared!(HASHMAP_PROCEDURES, Kind::Hashed);
+shared!(HASHMAP_PROCEDURES, Kind::Hashmap);
 
 /// SRFI 113 has `set-search!` and no pure twin.
 pub(crate) const SET_PROCEDURES: &[Builtin] = &[Builtin::operation(Operation::Search(
@@ -255,7 +255,7 @@ pub(crate) fn invoke(machine: &mut Machine<'_>, continuation: Continuation) -> R
             machine.push(without);
             machine.push(machine.slot(1));
             match kind {
-                Kind::Ordered | Kind::Hashed => machine.push(machine.slot(2)),
+                Kind::Ordered | Kind::Hashmap => machine.push(machine.slot(2)),
                 Kind::Bag => machine.push(held),
                 Kind::Set => {}
             }

@@ -34,7 +34,7 @@ macro_rules! shared {
 }
 
 shared!(MAPPING_PROCEDURES, Kind::Ordered);
-shared!(HASHMAP_PROCEDURES, Kind::Hashed);
+shared!(HASHMAP_PROCEDURES, Kind::Hashmap);
 
 const fn modifier(modify: Modify) -> Builtin {
     Builtin::operation(Operation::Modify(modify))

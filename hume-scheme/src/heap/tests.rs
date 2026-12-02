@@ -1922,6 +1922,34 @@ fn a_write_to_an_old_object_notes_it_once() {
 }
 
 #[test]
+fn spending_an_old_mapping_or_hashmap_notes_nothing() {
+    let mut heap = Heap::default();
+    let comparator = comparator(&mut heap, true);
+    let mapping = heap.alloc_mapping(MappingSlot {
+        comparator,
+        root: None,
+        spent: false,
+    });
+    let hashmap = heap.alloc_hashmap(HashedSlot {
+        comparator,
+        root: None,
+        spent: false,
+    });
+    let _roots = [
+        heap.root(Value::Mapping(mapping)),
+        heap.root(Value::Hashmap(hashmap)),
+    ];
+    heap.collect([]);
+
+    heap.spend_mapping(mapping);
+    heap.spend_hashmap(hashmap);
+    assert!(heap.mapping(mapping).spent);
+    assert!(heap.hashmap(hashmap).spent);
+    assert_eq!(heap.mappings.reclaim.written_list(), []);
+    assert_eq!(heap.hashed.reclaim.written_list(), []);
+}
+
+#[test]
 fn a_young_object_a_patch_or_a_shared_promise_stores_survives_a_young_collection() {
     let mut heap = Heap::default();
     let unit = form_unit(

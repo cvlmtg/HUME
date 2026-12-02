@@ -212,7 +212,7 @@ impl Numbering {
             Container::Vector(_) => "#(",
             Container::Collection(collection) => match collection.kind() {
                 Kind::Ordered => "#<mapping",
-                Kind::Hashed => "#<hashmap",
+                Kind::Hashmap => "#<hashmap",
                 Kind::Set => "#<set",
                 Kind::Bag => "#<bag",
             },

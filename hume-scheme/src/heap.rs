@@ -968,7 +968,8 @@ impl From<PortHandle> for HeapRef {
 /// What an arena slot holds, and the bytes it owns beyond the slot.
 trait Object: Sized {
     /// Whether the object holds values or handles a collection traces, so
-    /// a write to an old one is noted for the next young collection.
+    /// a write to an old one is noted for the next young collection. An
+    /// object whose only writes hold no reference sets it to `false`.
     const REFERS: bool = true;
 
     fn payload_bytes(&self) -> usize {
@@ -1050,11 +1051,15 @@ impl Object for PromiseState {}
 
 impl Object for ComparatorSlot {}
 
-impl Object for MappingSlot {}
+impl Object for MappingSlot {
+    const REFERS: bool = false;
+}
 
 impl Object for TreeNode {}
 
-impl Object for HashedSlot {}
+impl Object for HashedSlot {
+    const REFERS: bool = false;
+}
 
 impl Object for TrieNode {
     fn payload_bytes(&self) -> usize {
@@ -2784,7 +2789,9 @@ impl Heap {
         }
     }
 
-    /// The old objects a write changed since the last collection.
+    /// The old objects a write changed since the last collection. A mapping,
+    /// hashmap, set or bag header is not listed: the one write to it sets
+    /// `spent`, which holds no reference.
     fn written(&mut self) -> Vec<HeapRef> {
         let Self {
             pairs,
@@ -2797,7 +2804,6 @@ impl Heap {
             promise_states,
             environments,
             boxes,
-            mappings,
             ..
         } = self;
         pairs
@@ -2812,7 +2818,6 @@ impl Heap {
             .chain(promise_states.take_written().map(HeapRef::PromiseState))
             .chain(environments.take_written().map(HeapRef::Environment))
             .chain(boxes.take_written().map(HeapRef::Box))
-            .chain(mappings.take_written().map(HeapRef::Mapping))
             .collect()
     }
 

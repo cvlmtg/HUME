@@ -31,7 +31,7 @@ macro_rules! named {
     ($kind:expr, $suffix:literal) => {
         match $kind {
             $crate::maps::Kind::Ordered => concat!("mapping", $suffix),
-            $crate::maps::Kind::Hashed => concat!("hashmap", $suffix),
+            $crate::maps::Kind::Hashmap => concat!("hashmap", $suffix),
             $crate::maps::Kind::Set => concat!("set", $suffix),
             $crate::maps::Kind::Bag => concat!("bag", $suffix),
         }
@@ -118,7 +118,7 @@ macro_rules! entry_reads {
 }
 
 entry_reads!(MAPPING_READS, "mapping", Kind::Ordered);
-entry_reads!(HASHMAP_READS, "hashmap", Kind::Hashed);
+entry_reads!(HASHMAP_READS, "hashmap", Kind::Hashmap);
 
 /// The whole-collection reads of SRFI 113, as a table of the procedures of
 /// `$kind` named from `$prefix`.
@@ -170,7 +170,7 @@ pub(crate) const PROCEDURES: &[Builtin] = &[
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Kind {
     Ordered,
-    Hashed,
+    Hashmap,
     Set,
     Bag,
 }
@@ -181,7 +181,7 @@ impl Kind {
     fn holds(self, value: Value) -> bool {
         match self {
             Self::Ordered => matches!(value, Value::Mapping(_)),
-            Self::Hashed => matches!(value, Value::Hashmap(_)),
+            Self::Hashmap => matches!(value, Value::Hashmap(_)),
             Self::Set => matches!(value, Value::Set(_)),
             Self::Bag => matches!(value, Value::Bag(_)),
         }
@@ -194,7 +194,7 @@ impl Kind {
     /// value.
     pub(crate) fn has_values(self) -> bool {
         match self {
-            Self::Ordered | Self::Hashed => true,
+            Self::Ordered | Self::Hashmap => true,
             Self::Set | Self::Bag => false,
         }
     }
@@ -204,7 +204,7 @@ impl Kind {
         match self {
             Self::Bag => Value::Fixnum(1),
             Self::Set => UNREAD,
-            Self::Ordered | Self::Hashed => unreachable!("a key of a mapping has a value"),
+            Self::Ordered | Self::Hashmap => unreachable!("a key of a mapping has a value"),
         }
     }
 
@@ -214,7 +214,7 @@ impl Kind {
     pub(crate) fn occurrences(self, stored: Value) -> usize {
         match self {
             Self::Bag => stored.as_count(),
-            Self::Ordered | Self::Hashed | Self::Set => 1,
+            Self::Ordered | Self::Hashmap | Self::Set => 1,
         }
     }
 
@@ -231,7 +231,7 @@ impl Kind {
     /// `bag` relation raise.
     pub(crate) fn distinct_comparators_unequal(self) -> bool {
         match self {
-            Self::Ordered | Self::Hashed => true,
+            Self::Ordered | Self::Hashmap => true,
             Self::Set | Self::Bag => false,
         }
     }
@@ -243,7 +243,7 @@ impl Kind {
     pub(crate) fn comparator(self, heap: &Heap, value: Value) -> Result<ComparatorHandle, Error> {
         match self {
             Self::Ordered => ordered_comparator(heap, value),
-            Self::Hashed => hashed_comparator(heap, value, Error::comparator_unhashed),
+            Self::Hashmap => hashed_comparator(heap, value, Error::comparator_unhashed),
             Self::Set => hashed_comparator(heap, value, Error::set_comparator_unhashed),
             Self::Bag => hashed_comparator(heap, value, Error::bag_comparator_unhashed),
         }
@@ -253,7 +253,7 @@ impl Kind {
     pub(crate) fn empty(self, heap: &mut Heap, comparator: ComparatorHandle) -> Value {
         match self {
             Self::Ordered => header(heap, comparator, None),
-            Self::Hashed | Self::Set | Self::Bag => trie_header(heap, self, comparator, None),
+            Self::Hashmap | Self::Set | Self::Bag => trie_header(heap, self, comparator, None),
         }
     }
 
@@ -262,7 +262,7 @@ impl Kind {
     fn key_missing(self, key: Value) -> Error {
         match self {
             Self::Ordered => Error::mapping_key_missing(key),
-            Self::Hashed => Error::hashmap_key_missing(key),
+            Self::Hashmap => Error::hashmap_key_missing(key),
             Self::Set | Self::Bag => {
                 unreachable!("a lookup of a set or a bag element takes a default")
             }
@@ -274,7 +274,7 @@ impl Kind {
     fn collection_empty(self, collection: Value) -> Error {
         match self {
             Self::Ordered => Error::mapping_empty(collection),
-            Self::Hashed => Error::hashmap_empty(collection),
+            Self::Hashmap => Error::hashmap_empty(collection),
             Self::Set | Self::Bag => {
                 unreachable!("no procedure takes an element out of a set or a bag")
             }
@@ -286,7 +286,7 @@ impl Kind {
     fn comparators_distinct(self, first: Value, second: Value) -> Error {
         match self {
             Self::Ordered => Error::mapping_comparators_distinct(first, second),
-            Self::Hashed => Error::hashmap_comparators_distinct(first, second),
+            Self::Hashmap => Error::hashmap_comparators_distinct(first, second),
             Self::Set => Error::set_comparators_distinct(first, second),
             Self::Bag => Error::bag_comparators_distinct(first, second),
         }
@@ -337,7 +337,7 @@ impl Trie {
 
     pub(crate) fn kind(self) -> Kind {
         match self {
-            Self::Hashmap(_) => Kind::Hashed,
+            Self::Hashmap(_) => Kind::Hashmap,
             Self::Set(_) => Kind::Set,
             Self::Bag(_) => Kind::Bag,
         }
@@ -679,7 +679,7 @@ impl Collection {
 fn narrow(heap: &Heap, value: Value, kind: Kind) -> Result<Collection, Error> {
     match kind {
         Kind::Ordered => mapping(heap, value).map(Collection::Ordered),
-        Kind::Hashed => {
+        Kind::Hashmap => {
             hashmap(heap, value).map(|hashmap| Collection::Trie(Trie::Hashmap(hashmap)))
         }
         Kind::Set => set(value).map(|set| Collection::Trie(Trie::Set(set))),
@@ -926,7 +926,7 @@ fn trie_header(
         spent: false,
     };
     match kind {
-        Kind::Hashed => Value::Hashmap(heap.alloc_hashmap(slot)),
+        Kind::Hashmap => Value::Hashmap(heap.alloc_hashmap(slot)),
         Kind::Set => Value::Set(heap.alloc_set(slot)),
         Kind::Bag => Value::Bag(heap.alloc_bag(slot)),
         Kind::Ordered => unreachable!("a mapping holds a tree"),

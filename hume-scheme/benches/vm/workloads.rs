@@ -842,4 +842,44 @@ pub const WORKLOADS: &[Workload] = &[
         )),
         run: Run::Expression("(set-rounds 20)"),
     },
+    Workload {
+        name: "write mapping, hashmap of 2000 data rows x10",
+        imports: "(srfi 128) (srfi 146) (srfi 146 hash)",
+        definitions: "
+(define data-mapping
+  (let ((comparator (make-default-comparator)))
+    (let loop ((rows data-rows) (m (mapping comparator)) (h (hashmap comparator)))
+      (if (null? rows)
+          (cons m h)
+          (loop (cdr rows)
+                (mapping-set m (cadr (car rows)) (car rows))
+                (hashmap-set h (cadr (car rows)) (car rows)))))))
+(define (write-collections reps)
+  (let loop ((r 0) (n 0))
+    (if (= r reps)
+        n
+        (let ((out (open-output-string)))
+          (write (car data-mapping) out)
+          (write (cdr data-mapping) out)
+          (loop (+ r 1) (+ n (string-length (get-output-string out))))))))",
+        steel: None,
+        run: Run::Expression("(write-collections 10)"),
+    },
+    Workload {
+        name: "20k live collections, 3M churned",
+        imports: "(srfi 128) (srfi 113) (srfi 146) (srfi 146 hash)",
+        definitions: "
+(define (churn n)
+  (let loop ((i 0)) (if (< i n) (begin (cons i i) (loop (+ i 1))))))
+(define (live-collections)
+  (let ((comparator (make-default-comparator)))
+    (let build ((i 0) (keep '()))
+      (if (< i 20000)
+          (build (+ i 1)
+                 (cons (list (mapping comparator i i) (hashmap comparator i i) (set comparator i))
+                       keep))
+          (begin (churn 3000000) (length keep))))))",
+        steel: None,
+        run: Run::Expression("(live-collections)"),
+    },
 ];

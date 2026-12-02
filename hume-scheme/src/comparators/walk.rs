@@ -91,7 +91,7 @@ pub(super) fn start(
                 .map(Started::Answered)
         }
         ComparatorKind::Hashmap { values } => {
-            maps::comparator::start(machine, Kind::Hashed, Some(values), question)
+            maps::comparator::start(machine, Kind::Hashmap, Some(values), question)
                 .map(Started::Answered)
         }
         ComparatorKind::Set => {

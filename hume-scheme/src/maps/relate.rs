@@ -69,7 +69,7 @@ macro_rules! shared {
 }
 
 shared!(MAPPING_PROCEDURES, Kind::Ordered);
-shared!(HASHMAP_PROCEDURES, Kind::Hashed);
+shared!(HASHMAP_PROCEDURES, Kind::Hashmap);
 shared!(SET_PROCEDURES, Kind::Set);
 shared!(BAG_PROCEDURES, Kind::Bag);
 

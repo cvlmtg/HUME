@@ -442,6 +442,7 @@ fn equal_compares_sets_by_their_comparator_and_their_elements() {
             ("(equal? (set c 1 2) (set c 1 2 3))", "#f"),
             ("(equal? (set c 1 2 3) (set c2 1 2 3))", "#f"),
             ("(equal? (set ci \"a\") (set ci \"A\"))", "#f"),
+            ("(set=? (set ci \"a\") (set ci \"A\"))", "#t"),
             ("(equal? (set ci \"a\") (set ci (string #\\a)))", "#t"),
             (
                 "(equal? (set eq-c (string #\\a)) (set eq-c (string #\\a)))",
