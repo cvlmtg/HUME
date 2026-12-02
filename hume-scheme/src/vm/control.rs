@@ -110,7 +110,7 @@ use crate::code::{Exit, Raise};
 use crate::error::{Error, ExitStatus, Halt};
 use crate::heap::{Carried, Heap, NativeCode, NativeHandle, PromiseState};
 use crate::ports::{self, Content, Direction};
-use crate::value::Value;
+use crate::value::{Value, procedure};
 
 /// A call of a builtin that runs in a control frame, as
 /// [`Vm::control_frame`] starts it.
@@ -647,13 +647,9 @@ impl Vm {
     /// of the frame whose slots start at the stack index `base` that holds
     /// no procedure.
     pub(super) fn check_procedures(&self, base: usize, slots: &[usize]) -> Result<(), Error> {
-        for slot in slots {
-            let procedure = self.stacks[base + slot];
-            if procedure.procedure().is_none() {
-                return Err(Error::not_a_procedure(procedure));
-            }
-        }
-        Ok(())
+        slots
+            .iter()
+            .try_for_each(|slot| procedure(self.stacks[base + slot]).map(drop))
     }
 
     /// Runs one round of the running frame, the control frame whose kind

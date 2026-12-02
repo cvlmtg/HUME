@@ -188,16 +188,22 @@ const UNNAMED: u8 = 10;
 /// The rank of the kind of `value`. A NaN raises: no comparator SRFI 128
 /// makes but the equivalences accepts one.
 fn rank(value: Value) -> Result<u8, Error> {
-    Ok(match value {
+    match value {
+        Value::Flonum(x) if x.is_nan() => Err(Error::comparator_given_nan(value)),
+        _ => Ok(kind(value)),
+    }
+}
+
+/// The rank of the kind of `value`, a NaN's included.
+fn kind(value: Value) -> u8 {
+    match value {
         Value::EmptyList => EMPTY,
         Value::Pair(_) => PAIR,
         Value::Bool(_) => BOOLEAN,
         Value::Char(_) => CHARACTER,
         Value::String(_) => STRING,
         Value::Symbol(_) => SYMBOL,
-        Value::Fixnum(_) => NUMBER,
-        Value::Flonum(x) if x.is_nan() => return Err(Error::comparator_given_nan(value)),
-        Value::Flonum(_) => NUMBER,
+        Value::Fixnum(_) | Value::Flonum(_) => NUMBER,
         Value::Vector(_) => VECTOR,
         Value::Bytevector(_) => BYTEVECTOR,
         Value::Keyword(_) => KEYWORD,
@@ -216,7 +222,18 @@ fn rank(value: Value) -> Result<u8, Error> {
         | Value::Bag(_)
         | Value::Environment(_)
         | Value::Port(_) => UNNAMED,
-    })
+    }
+}
+
+/// Whether the registered comparators are asked about `value`.
+pub(super) fn asks_registered(heap: &Heap, value: Value) -> bool {
+    asked_at(heap, kind(value))
+}
+
+/// Whether the registered comparators are asked about a value whose kind
+/// ranks `rank`: one of no named kind, while a comparator is registered.
+fn asked_at(heap: &Heap, rank: u8) -> bool {
+    rank == UNNAMED && heap.registered(0).is_some()
 }
 
 /// What the kinds of two values leave to do.
@@ -246,7 +263,7 @@ fn classify(heap: &Heap, inquiry: Inquiry, x: Value, y: Value) -> Result<Class, 
                 Class::Settled(a.cmp(&b))
             }
         }
-        _ if rank_x == UNNAMED && heap.registered(0).is_some() => Class::Unnamed,
+        _ if asked_at(heap, rank_x) => Class::Unnamed,
         _ => Class::Settled(of_one_kind(heap, inquiry, x, y)?),
     })
 }
@@ -341,9 +358,7 @@ fn verdict(inquiry: Inquiry, ordering: Ordering) -> Answer {
 pub(super) fn start(machine: &mut Machine<'_>, question: Question) -> Result<Next, Error> {
     let (inquiry, x, y) = match question {
         Question::TypeTest(_) => unreachable!("the default comparator admits every value"),
-        Question::Hash(a) => {
-            return Ok(Next::Answer(Answer::Hash(default_hash(machine.heap, a))));
-        }
+        Question::Hash(a) => return default_hash(machine, a),
         Question::Equality(a, b) => (Inquiry::Equality, a, b),
         Question::Ordering(a, b) => (Inquiry::Ordering, a, b),
     };
@@ -453,8 +468,7 @@ pub(crate) fn resume(
 /// forgets the containers it entered.
 fn finish(machine: &mut Machine<'_>, frame: &Frame, ordering: Ordering) -> Next {
     anchor_of(machine, frame.anchor).release(frame.mark);
-    machine.pop();
-    machine.pop();
+    machine.discard(2);
     order(ordering)
 }
 
@@ -492,8 +506,7 @@ fn advance(
                 frame.step = Step::Last;
                 return Ok(Advance::Compare(rest_x, rest_y));
             };
-            machine.pop();
-            machine.pop();
+            machine.discard(2);
             machine.push(rest_x);
             machine.push(rest_y);
             anchor_of(machine, frame.anchor).enter(rest_x, rest_y)?;
@@ -614,8 +627,7 @@ fn typed(machine: &mut Machine<'_>, typing: Typing, found: Option<usize>) -> Res
             unnamed(machine.heap, typing.inquiry, x, y)?
         }
     };
-    machine.pop();
-    machine.pop();
+    machine.discard(2);
     Ok(order(ordering))
 }
 
@@ -655,8 +667,7 @@ fn resume_registered(
         (Asked::Equality, _, false) | (Asked::Ordering, _, true) => Ordering::Less,
         (Asked::Ordering, _, false) => Ordering::Greater,
     };
-    machine.pop();
-    machine.pop();
+    machine.discard(2);
     Ok(order(ordering))
 }
 

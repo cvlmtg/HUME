@@ -62,7 +62,6 @@ use std::fmt::{self, Write as _};
 use rustc_hash::FxHashMap;
 
 use crate::heap::{Heap, HeapRef};
-use crate::maps::Kind;
 use crate::number_text::{Digits, Radix, write_flonum};
 use crate::reader::{Atom, CHARACTER_NAMES, Delimiter, MNEMONIC_ESCAPES, classify_atom};
 use crate::symbol::Symbol;
@@ -207,16 +206,14 @@ impl Numbering {
                 }
             }
         }
-        out.push_str(match container {
-            Container::Pair(_) => "(",
-            Container::Vector(_) => "#(",
-            Container::Collection(collection) => match collection.kind() {
-                Kind::Ordered => "#<mapping",
-                Kind::Hashmap => "#<hashmap",
-                Kind::Set => "#<set",
-                Kind::Bag => "#<bag",
-            },
-        });
+        match container {
+            Container::Pair(_) => out.push('('),
+            Container::Vector(_) => out.push_str("#("),
+            Container::Collection(collection) => {
+                out.push_str("#<");
+                out.push_str(collection.kind().name());
+            }
+        }
         true
     }
 }

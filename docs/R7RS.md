@@ -204,9 +204,9 @@ costs no memory. `set-car!`, `set-cdr!` and `list-set!` raise on a marked pair,
 bytevector. The string `symbol->string` returns is marked too (§6.5), and so are the
 strings of `command-line` (its list stays mutable), the string of
 `get-environment-variable` and the whole alist of `get-environment-variables`: its
-spine, entries and strings (§6.14). A key or element that enters a mapping, hashmap,
-set or bag is marked as well, with what it reaches through pairs and vectors, the
-first time it is stored; a value is not.
+spine, entries and strings (§6.14). No source text holds a mapping, hashmap, set or
+bag, so none is ever a literal constant, and a key or element stored in one keeps
+its mutability.
 
 **No nested VM runs.** `apply`, `call/cc`, `call-with-values`, `dynamic-wind`,
 `with-exception-handler`, `raise`, `raise-continuable`, `error`, `make-parameter`,
@@ -224,7 +224,9 @@ out by the VM in operation frames, which keep a stack of pending entries beside 
 slots. An operation calls a native that runs without the VM in place and starts its
 frame at its first call that needs the VM, or when the heap asks for a collection
 between two answers, so one whose callees are all such natives and that meets no
-collection starts none. Every Scheme value an operation holds lies on the value stack, where a
+collection starts none. An operation called while another is being carried on starts
+in a frame of its own, so a chain of operations calling operations takes frames, which
+the recursion limit bounds, and no Rust stack. Every Scheme value an operation holds lies on the value stack, where a
 collection finds it, and operation code never collects and never runs code.
 
 **Dynamic environment.** The wind list, the handler stack and the parameter
@@ -409,22 +411,22 @@ built under two comparators made by `make-comparator` never are. And the stored
 hashes decide the pairing: keys are compared by `equal?` even when the comparator's
 own equality is coarser, so under a case-insensitive comparator the sets `{"a"}` and
 `{"A"}` are not `equal?` though `set=?` calls them equal, and under the eq or eqv
-comparator, which hash a heap object by identity, two sets holding distinct but
-`equal?` strings are not `equal?` while two holding the same symbols are.
+comparator, whose hashed collections hash a heap object by identity, two sets holding
+distinct but `equal?` strings are not `equal?` while two holding the same symbols are.
 
-`default-hash` reads a collection through what `equal?` compares: a mapping's size,
-keys and values in key order, and for a hashed kind its size and the stored hash of
-each key in hash order, never the keys or values themselves. It examines at most 64
-values of its argument, in print order, so it returns on a circular value and gives
-`equal?` values one hash, and it hashes a NaN by its bits instead of raising. Every
-built-in hash is below 2^32, so `(hash-bound)` is 4294967296 and `(hash-salt)` is 0,
-and every one but the identity hash of a heap object is a function of content only. The
-identity hash of a heap object is a function of the object's place among the
-allocations of its kind, never of the heap's own identity. A collection whose keys
-hash by content therefore prints in the same order in every run and interpreter, and
-one keyed by heap objects hashed by identity takes the order its allocation order
-gives it. A hash a made comparator's procedure returns must be an exact
-non-negative integer, and a hashed collection keeps it modulo 2^32.
+`default-hash` reads a collection that no registered comparator accepts through what
+`equal?` compares: a mapping's size, keys and values in key order, and for a hashed
+kind its size and the stored hash of each key in hash order, never the keys or values
+themselves. It examines at most 64 values of its argument, in print order, so it
+returns on a circular value and gives `equal?` values one hash, and it hashes a NaN by
+its bits instead of raising. Every built-in hash is below 2^32, so `(hash-bound)` is
+4294967296 and `(hash-salt)` is 0, and every one but the identity hash of a heap
+object is a function of content only. The identity hash of a heap object is a function
+of the object's place among the allocations of its kind, never of the heap's own
+identity. A collection whose keys hash by content therefore prints in the same order
+in every run and interpreter, and one keyed by heap objects hashed by identity takes
+the order its allocation order gives it. A hash a made comparator's procedure returns
+must be an exact non-negative integer, and a hashed collection keeps it modulo 2^32.
 
 **Argument order and printing.** `set-map`, `bag-map`, `set-unfold` and `bag-unfold`
 take SRFI 125's argument order, `(set-map proc comparator set)` and `(set-unfold
@@ -439,17 +441,21 @@ element once per occurrence. A comparator prints as `#<comparator>`.
 
 **Errors the SRFIs leave open.** Every case an SRFI calls an error is signaled as an
 error object, the comparator's type test on every key or element an operation takes
-included, but for four. A key or element stored in a mapping, hashmap, set or bag is
-frozen as a literal constant is (see "Literal constants"), so mutating a stored
-pair, vector, string or bytevector key raises `immutable object`; a value is never
-frozen. The four cases are not signaled:
-- A record stored as a key keeps mutable fields: freezing does not reach them, and
-  changing one that a comparator reads corrupts the collection's order or hashing.
+included, but for four. The four cases are not signaled:
+- A key or element mutated while a collection holds it, as other Schemes leave it:
+  SRFI 113 and 146 make it an error only while the object is contained, which only
+  a garbage collection can tell for a persistent collection. A change a
+  comparator reads leaves the collection's order or hashing stale, so a lookup can
+  miss. A key may even come to reach its own collection; `equal?`, `write` and
+  `default-hash` still end on it.
 - A comparator whose procedures have a side effect or disagree with each other, such
   as an ordering that is no total order. A collection answers by what its procedures
   returned when it asked, and nothing checks them.
 - Registered comparators whose type tests overlap. The default comparator gives a
-  value to the first registered comparator whose type test accepts it.
+  value to the first registered comparator whose type test accepts it. Registering a
+  comparator whose type test accepts every value, the default comparator or an eq,
+  eqv or equal comparator, raises `comparator accepts every value`: it accepts the
+  values of the types SRFI 128 forbids a registered comparator to accept.
 - A NaN or a cycle inside an object that a made comparator's procedures receive.
 
 A NaN or a cycle is checked only where the crate's own code walks the object. A NaN
@@ -482,9 +488,17 @@ the code does this.
   comparator again, strings and symbols by their text, bytevectors by length and then
   bytes, and every other value by `equal?` and, for order, by kind and then by
   identity. Two mappings, two hashmaps, two sets or two bags have no order. Its hash
-  is `default-hash` for every value, which ignores registered comparators, so two
-  values that a registered comparator calls equal hash apart unless they are
-  `equal?`. The eq, eqv and equal comparators are unordered.
+  is `default-hash` for every value, which hashes a value a registered comparator's
+  type test accepts by that comparator's hash, so two values it calls equal are one
+  key of a hashed collection; `default-hash` raises what that type test or hash
+  raises. A registered comparator whose hash is `default-hash` itself, a set, bag
+  or hashmap comparator or one made with `default-hash` as its hash or with `equal?`
+  and no hash, is not asked: `default-hash` hashes the value as an unregistered one.
+  The eq, eqv and equal comparators are unordered, and their hash function is
+  `default-hash`, as SRFI 128 says. A hashed collection of the eq or eqv comparator
+  hashes its keys by identity, as it does under a made comparator of `eq?` or `eqv?`
+  with no hash: both hashes agree with `eq?` and `eqv?`, and only the order of
+  iteration, which no procedure specifies, tells them apart.
 - Ordered construction. `mapping/ordered`, `alist->mapping/ordered`,
   `mapping-unfold/ordered` and `mapping-map/monotone` need strictly ascending keys:
   an equal adjacent key raises, as SRFI 146 says "strictly monotone" of

@@ -21,7 +21,8 @@ use crate::heap::{
     BytevectorHandle, ClosureHandle, ErrorObjectHandle, Heap, HeapRef, NativeHandle, PairHandle,
     RecordHandle, RecordTypeHandle, StringHandle, VectorHandle,
 };
-use crate::maps::{Collection, Trie};
+use crate::maps::tree::Direction;
+use crate::maps::{Collection, Kind, Progress};
 use crate::symbol::Symbol;
 use crate::value::Value;
 
@@ -70,17 +71,10 @@ impl Datum {
         match value {
             Value::Pair(pair) => Self::Container(Container::Pair(pair)),
             Value::Vector(vector) => Self::Container(Container::Vector(vector)),
-            Value::Mapping(mapping) => {
-                Self::Container(Container::Collection(Collection::Ordered(mapping)))
-            }
-            Value::Hashmap(hashmap) => Self::Container(Container::Collection(Collection::Trie(
-                Trie::Hashmap(hashmap),
-            ))),
-            Value::Set(set) => {
-                Self::Container(Container::Collection(Collection::Trie(Trie::Set(set))))
-            }
-            Value::Bag(bag) => {
-                Self::Container(Container::Collection(Collection::Trie(Trie::Bag(bag))))
+            Value::Mapping(_) | Value::Hashmap(_) | Value::Set(_) | Value::Bag(_) => {
+                Self::Container(Container::Collection(
+                    Collection::of(value).expect("a mapping, hashmap, set or bag is a collection"),
+                ))
             }
             Value::Fixnum(n) => Self::Leaf(Leaf::Fixnum(n)),
             Value::Flonum(x) => Self::Leaf(Leaf::Flonum(x)),
@@ -166,8 +160,7 @@ impl Enter<'_> {
             Container::Vector(vector) => Frame::Vector { vector, next: 0 },
             Container::Collection(collection) => Frame::Collection {
                 collection,
-                next: 0,
-                printed: 0,
+                started: false,
             },
         });
     }
@@ -264,11 +257,9 @@ enum Frame {
     },
     Collection {
         collection: Collection,
-        /// The place of the entry that comes next in the order the
-        /// collection reads in.
-        next: usize,
-        /// How many occurrences of that entry's element the frame yielded.
-        printed: usize,
+        /// Whether the walk made the collection's progress, at its first
+        /// step.
+        started: bool,
     },
     /// An entry of a mapping or a hashmap, which no object holds: the pair
     /// of its key and its value.
@@ -283,6 +274,12 @@ pub(super) struct Walk {
     /// The value to yield first, until it is yielded.
     root: Option<Value>,
     frames: Vec<Frame>,
+    /// The progress through the innermost collection the walk is inside.
+    innermost: Option<Progress>,
+    /// The progress through each other collection the walk is inside, the
+    /// innermost last, so a value with no collection in a collection
+    /// allocates nothing for them.
+    outer: Vec<Progress>,
 }
 
 impl Walk {
@@ -290,6 +287,8 @@ impl Walk {
         Self {
             root: Some(root),
             frames: Vec::new(),
+            innermost: None,
+            outer: Vec::new(),
         }
     }
 
@@ -383,21 +382,28 @@ impl Walk {
     fn next_in_collection(&mut self, heap: &Heap) -> Step<'_> {
         let Some(&mut Frame::Collection {
             collection,
-            ref mut next,
-            ref mut printed,
+            ref mut started,
         }) = self.frames.last_mut()
         else {
             unreachable!("the walk is at a collection frame");
         };
-        let Some((key, value)) = collection.entry_at(heap, *next) else {
+        if !*started {
+            *started = true;
+            let progress = Progress::new(heap, collection, Direction::Forward);
+            if let Some(outer) = self.innermost.replace(progress) {
+                self.outer.push(outer);
+            }
+        }
+        let progress = self
+            .innermost
+            .as_mut()
+            .expect("a collection frame that started has its progress");
+        let Some((key, value, _)) = progress.entry(heap) else {
+            self.innermost = self.outer.pop();
             self.frames.pop();
             return Step::Leave(Left::Collection(collection));
         };
-        *printed += 1;
-        if *printed == collection.kind().occurrences(value) {
-            *next += 1;
-            *printed = 0;
-        }
+        progress.step(heap, collection.kind() == Kind::Bag);
         if collection.kind().has_values() {
             self.frames.push(Frame::Entry {
                 key,

@@ -68,15 +68,6 @@ pub(super) fn of(value: Value) -> i64 {
     count
 }
 
-/// `value` as a count an updater brings, which `alist->bag` and
-/// `bag-product` take: an exact non-negative integer.
-pub(super) fn counted(value: Value) -> Result<i64, Error> {
-    match value {
-        Value::Fixnum(count) if count >= 0 => Ok(count),
-        _ => Err(Error::not_an_exact_nonnegative_integer(value)),
-    }
-}
-
 /// `value` as a count `bag-increment!` and `bag-decrement!` take: an exact
 /// integer.
 pub(super) fn signed(value: Value) -> Result<i64, Error> {

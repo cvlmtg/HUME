@@ -13,11 +13,12 @@ pub(crate) mod hash;
 pub(crate) mod walk;
 
 use crate::builtin::Builtin;
-use crate::code::Relation;
+use crate::code::{Protocol, Relation};
 use crate::error::Error;
-use crate::heap::{ComparatorHandle, ComparatorSlot, Heap, HeapRef};
+use crate::heap::{Carried, ComparatorHandle, ComparatorSlot, Heap, HeapRef, NativeCode};
+use crate::maps::relate;
 use crate::operation::{Answer, Machine, Next, Operation, Pending};
-use crate::value::Value;
+use crate::value::{Value, procedure};
 use hash::Implied;
 use walk::Inquiry;
 
@@ -62,7 +63,7 @@ pub(crate) enum ComparatorKind {
     /// A sequence of elements a comparator compares, which procedures read.
     Sequence(Sequence),
     /// Everything is of its type, equal as the equivalence predicate says,
-    /// unordered, and hashed by identity or by content.
+    /// unordered, and hashed by `default-hash`.
     Equivalence(Equivalence),
     /// Every value, ordered by its kind and compared by the rules of
     /// [`default`], and hashed by `default-hash`.
@@ -225,14 +226,6 @@ pub(crate) fn comparator(value: Value) -> Result<ComparatorHandle, Error> {
     }
 }
 
-/// `value`, which must be a procedure.
-pub(crate) fn procedure(value: Value) -> Result<Value, Error> {
-    match value.procedure() {
-        Some(_) => Ok(value),
-        None => Err(Error::not_a_procedure(value)),
-    }
-}
-
 /// `supplied` when it is a procedure, and `stored` in its place when it is
 /// `#f`, with whether it was supplied.
 fn supplied_or(heap: &mut Heap, supplied: Value, stored: &Builtin) -> Result<(Value, bool), Error> {
@@ -294,9 +287,15 @@ fn equivalence(heap: &mut Heap, equivalence: Equivalence) -> Value {
 }
 
 /// SRFI 128's `comparator-register-default!`: the default comparator
-/// compares the values `comparator` accepts by `comparator`.
+/// compares the values `comparator` accepts by `comparator`. A comparator
+/// whose type test accepts every value raises, as one that accepts a value
+/// of a type the default comparator names is an error.
 fn register_default(heap: &mut Heap, a: Value) -> Result<Value, Error> {
-    heap.register_default(comparator(a)?);
+    let registered = comparator(a)?;
+    if heap.comparator(registered).kind.admits_every_value() {
+        return Err(Error::registered_comparator_admits_every_value(a));
+    }
+    heap.register_default(registered);
     Ok(Value::Unspecified)
 }
 
@@ -493,21 +492,62 @@ fn ask_made(machine: &mut Machine<'_>, procedures: Procedures, question: Questio
 }
 
 /// Asks `comparator` for the hash of `key` as a hashed collection of it
-/// does: a hash its maker gave, or when there is none the one its equality
-/// implies, which answers at once. The answer resumes the entry beneath.
+/// does: by identity for the eq and eqv comparators, whose hash function is
+/// `default-hash`, a hash its maker gave, or when there is none the one its
+/// equality implies, which answers at once. The answer resumes the entry
+/// beneath.
 pub(crate) fn ask_hash(
     machine: &mut Machine<'_>,
     comparator: ComparatorHandle,
     key: Value,
 ) -> Result<Next, Error> {
-    if let ComparatorKind::Made(Procedures {
-        implied: Some(implied),
-        ..
-    }) = machine.heap.comparator(comparator).kind
-    {
-        return Ok(Next::Answer(Answer::Hash(implied.hash(machine.heap, key)?)));
+    match machine.heap.comparator(comparator).kind {
+        ComparatorKind::Equivalence(Equivalence::Eq | Equivalence::Eqv) => Ok(Next::Answer(
+            Answer::Hash(hash::identity_hash(machine.heap, key)),
+        )),
+        ComparatorKind::Made(Procedures {
+            implied: Some(Implied::Default),
+            ..
+        }) => hash::default_hash(machine, key),
+        ComparatorKind::Made(Procedures {
+            implied: Some(implied),
+            ..
+        }) => Ok(Next::Answer(Answer::Hash(implied.hash(machine.heap, key)?))),
+        _ => ask(machine, comparator, Question::Hash(key)),
     }
-    ask(machine, comparator, Question::Hash(key))
+}
+
+/// Whether [`ask_hash`] of `comparator` is a `default-hash` walk: the
+/// comparators whose hash is `default-hash`, which a `default-hash` walk
+/// that a registered comparator accepted a value for cannot ask without
+/// asking itself.
+pub(crate) fn hashes_by_default_hash(heap: &Heap, comparator: ComparatorHandle) -> bool {
+    match heap.comparator(comparator).kind {
+        ComparatorKind::Default
+        | ComparatorKind::Equivalence(Equivalence::Equal)
+        | ComparatorKind::Hashmap { .. }
+        | ComparatorKind::Set
+        | ComparatorKind::Bag
+        | ComparatorKind::Made(Procedures {
+            implied: Some(Implied::Default),
+            ..
+        }) => true,
+        ComparatorKind::Made(Procedures {
+            hash: Value::Native(native),
+            ..
+        }) => matches!(
+            heap.native(native),
+            NativeCode::Carried(Carried::Protocol {
+                protocol: Protocol::Operation(Operation::DefaultHash),
+                ..
+            })
+        ),
+        ComparatorKind::Made(_)
+        | ComparatorKind::Pair { .. }
+        | ComparatorKind::Sequence(_)
+        | ComparatorKind::Equivalence(Equivalence::Eq | Equivalence::Eqv)
+        | ComparatorKind::Mapping { .. } => false,
+    }
 }
 
 /// A call of `procedure` with `arguments` whose value answers as a truth
@@ -579,9 +619,50 @@ pub(crate) fn reject_nan(
     }
 }
 
-/// The comparator in slot 0 of an operation that checked it as it started.
-pub(crate) fn held(machine: &Machine<'_>) -> ComparatorHandle {
-    comparator(machine.slot(0)).expect("the operation checked its comparator")
+/// Asks `comparator` whether `key` passes its type test, with the entry
+/// `entry` makes pushed for the answer to resume, or gives `None` when the
+/// comparator admits every value, and the caller goes on as an answer of
+/// yes would. It is inlined, and the entry made only when it is pushed, so
+/// a comparator that admits every value costs neither in memory.
+#[inline(always)]
+pub(crate) fn ask_admission(
+    machine: &mut Machine<'_>,
+    comparator: ComparatorHandle,
+    key: Value,
+    entry: impl FnOnce() -> Pending,
+) -> Option<Result<Next, Error>> {
+    if machine
+        .heap
+        .comparator(comparator)
+        .kind
+        .admits_every_value()
+    {
+        return None;
+    }
+    machine.push_entry(entry());
+    Some(ask(machine, comparator, Question::TypeTest(key)))
+}
+
+/// Admits `key`, of which `answer` says whether it passes the type test of
+/// `comparator`: raises when it does not, and on a NaN the comparator cannot
+/// take.
+#[inline]
+pub(crate) fn admitted(
+    heap: &Heap,
+    comparator: ComparatorHandle,
+    key: Value,
+    answer: Answer,
+) -> Result<(), Error> {
+    if !holds(answer) {
+        return Err(Error::comparator_type_check_failed(key));
+    }
+    reject_nan(heap, comparator, key)
+}
+
+/// The comparator in slot `index` of an operation that checked it as it
+/// started.
+pub(crate) fn held(machine: &Machine<'_>, index: usize) -> ComparatorHandle {
+    comparator(machine.slot(index)).expect("the operation checked its comparator")
 }
 
 /// Starts `invoker`'s call, whose slots are a comparator and an object.
@@ -629,7 +710,7 @@ pub(crate) fn verdict(machine: &mut Machine<'_>, answer: Answer) -> Next {
 /// Resumes `comparator-hash` of a comparator that is not a made one with
 /// its hash.
 pub(crate) fn digest(machine: &mut Machine<'_>, answer: Answer) -> Next {
-    machine.give(Value::Fixnum(i64::from(hash_of(answer))))
+    machine.give(hash::hash_value(hash_of(answer)))
 }
 
 /// Starts a comparison of `relation`, whose slots are a comparator and
@@ -651,7 +732,11 @@ fn compare_pair(
     relation: Relation,
     right: usize,
 ) -> Result<Next, Error> {
-    machine.push_entry(Pending::Chain { relation, right });
+    machine.push_entry(Pending::Chain {
+        chained: Chained::Objects,
+        relation,
+        right,
+    });
     let (a, b) = (machine.slot(right - 1), machine.slot(right));
     let question = match relation {
         Relation::Equal => Question::Equality(a, b),
@@ -661,26 +746,42 @@ fn compare_pair(
     ask(machine, comparator, question)
 }
 
-/// Resumes a comparison of `relation` with the `answer` about the objects
-/// in slots `right - 1` and `right`: the next pair when they stand in it
-/// and one is left, and the result otherwise. SRFI 128: "it suffices to
-/// compare each object with its successor".
+/// What a chain of relations relates, pair by pair of adjacent slots.
+#[derive(Clone, Copy)]
+pub(crate) enum Chained {
+    /// The objects of a comparison, under the comparator in slot 0.
+    Objects,
+    /// The collections of `mapping=?` and its siblings.
+    Collections,
+}
+
+/// Resumes a chain of `chained` in `relation` with the `answer` about the
+/// pair in slots `right - 1` and `right`: the next pair when they stand in
+/// it and one is left, and the result otherwise. SRFI 128: "it suffices to
+/// compare each object with its successor". Objects in `<=` or `>=` were
+/// asked the converse ordering, which answers the negation.
 pub(crate) fn chained(
     machine: &mut Machine<'_>,
     answer: Answer,
+    chained: Chained,
     relation: Relation,
     right: usize,
 ) -> Result<Next, Error> {
     let answer = holds(answer);
-    let holds = match relation {
-        Relation::Equal | Relation::Less | Relation::Greater => answer,
-        Relation::LessOrEqual | Relation::GreaterOrEqual => !answer,
+    let holds = match (chained, relation) {
+        (Chained::Objects, Relation::LessOrEqual | Relation::GreaterOrEqual) => !answer,
+        _ => answer,
     };
-    if holds && right + 1 < machine.slots().len() {
-        let comparator = held(machine);
-        return compare_pair(machine, comparator, relation, right + 1);
+    if !holds || right + 1 == machine.slots().len() {
+        return Ok(machine.give(Value::Bool(holds)));
     }
-    Ok(machine.give(Value::Bool(holds)))
+    match chained {
+        Chained::Objects => {
+            let comparator = held(machine, 0);
+            compare_pair(machine, comparator, relation, right + 1)
+        }
+        Chained::Collections => relate::chain(machine, relation, right + 1),
+    }
 }
 
 #[cfg(test)]

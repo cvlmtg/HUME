@@ -25,13 +25,14 @@ use super::range::{self, Cut, Side};
 use super::relate;
 use super::search;
 use super::{
-    Collection, Kind, Trie, Twin, UNREAD, alist_entries, counts, slot_collection, slot_mapping,
-    take, take_each, tree, trie,
+    Collection, Kind, Trie, Twin, UNREAD, alist_entries, alternating, counts, slot_collection,
+    slot_mapping, take, take_each, tree, trie,
 };
-use crate::builtin::Builtin;
+use crate::builtin::{self, Builtin};
+use crate::comparators::hash::{hash_value, stored_hash};
 use crate::comparators::{self, Question, ask, holds};
 use crate::error::Error;
-use crate::heap::{ComparatorHandle, Heap, MappingHandle, MappingSlot, TreeNodeHandle};
+use crate::heap::{ComparatorHandle, Heap, MappingHandle, MappingSlot, TreeNode, TreeNodeHandle};
 use crate::lists;
 use crate::operation::{Answer, Machine, Next, Operation, Pending};
 use crate::value::Value;
@@ -660,10 +661,17 @@ impl Update {
 /// What the descent for a key came to.
 #[derive(Clone, Copy)]
 pub(super) struct Position {
-    /// The rank of the entry of the key when `found`, and else the rank at
-    /// which an entry of the key goes.
+    /// The rank of the entry of the key when it is found, and else the rank
+    /// at which an entry of the key goes.
     pub(super) rank: usize,
-    pub(super) found: bool,
+    /// The node of the entry of the key when it is found.
+    pub(super) node: Option<TreeNodeHandle>,
+}
+
+impl Position {
+    pub(super) fn found(self) -> bool {
+        self.node.is_some()
+    }
 }
 
 /// What a position is for.
@@ -694,15 +702,37 @@ pub(super) enum Then {
 enum Stage {
     /// Whether the key passes the type test.
     Admit,
-    /// Whether the key precedes the key of `node`, whose tree starts at
-    /// rank `before`.
-    Descend { node: TreeNodeHandle, before: usize },
-    /// Whether the key equals the one of the entry below `rank`, where the
-    /// descent ended.
-    Match { rank: usize },
+    /// Whether the key precedes the key of `node`, the root of the tree
+    /// `descent` is at.
+    Descend {
+        node: TreeNodeHandle,
+        descent: Descent,
+    },
+    /// Whether the key equals the one of the entry of `below`, the entry
+    /// below `rank`, where the descent ended.
+    Match { rank: usize, below: TreeNodeHandle },
+    /// Nothing: the mapping is empty, and the key goes back to the driver to
+    /// be found missing at rank 0.
+    Missing,
     /// Whether the key of an ordered batch follows the one before it, once
     /// its position is known.
     Follow(Position),
+}
+
+/// Where a descent is: at a tree that starts at rank `before`, below the
+/// node `below` of the entry of rank `before - 1`, which is the last node
+/// the descent went right at, or none at rank 0.
+#[derive(Clone, Copy)]
+struct Descent {
+    before: usize,
+    below: Option<TreeNodeHandle>,
+}
+
+impl Descent {
+    const TOP: Self = Self {
+        before: 0,
+        below: None,
+    };
 }
 
 /// The pending entry of a key's sequence of asks.
@@ -723,9 +753,10 @@ impl Then {
         }
     }
 
-    /// The hashmap, set or bag the key is located in, and the key.
-    pub(super) fn hashed_subject(self, machine: &Machine<'_>) -> (Trie, Value) {
-        let (collection, key) = match self {
+    /// The collection the key is located in, and the key.
+    #[inline]
+    fn subject_values(self, machine: &Machine<'_>) -> (Value, Value) {
+        match self {
             Self::Lookup(_) | Self::Modify(_) | Self::Search(..) => {
                 (machine.slot(0), machine.slot(1))
             }
@@ -736,7 +767,12 @@ impl Then {
                 machine.held()[base + relate::TARGET],
                 machine.held()[base + relate::KEY],
             ),
-        };
+        }
+    }
+
+    /// The hashmap, set or bag the key is located in, and the key.
+    pub(super) fn hashed_subject(self, machine: &Machine<'_>) -> (Trie, Value) {
+        let (collection, key) = self.subject_values(machine);
         (Trie::narrowed(collection), key)
     }
 
@@ -761,23 +797,25 @@ impl Then {
                 unreachable!("only the entries of another hashmap carry a hash")
             }
         };
-        u32::try_from(hash.as_count()).expect("a saved hash is below 2^32")
+        stored_hash(hash)
     }
 
     /// The mapping the key is located in, and the key.
     pub(super) fn subject(self, machine: &Machine<'_>) -> (MappingHandle, Value) {
+        match self.subject_values(machine) {
+            (Value::Mapping(collection), key) => (collection, key),
+            _ => unreachable!("a key is located in a mapping that was checked"),
+        }
+    }
+
+    /// What it does with the place of its key.
+    pub(super) fn at(self, machine: &mut Machine<'_>, place: Place) -> Result<Next, Error> {
         match self {
-            Self::Lookup(_) | Self::Modify(_) | Self::Search(..) => {
-                (slot_mapping(machine, 0), machine.slot(1))
-            }
-            Self::Update { update, index } => match machine.held()[0] {
-                Value::Mapping(collection) => (collection, machine.held()[update.key_at(index)]),
-                _ => unreachable!("a key is located in a mapping that was checked"),
-            },
-            Self::Probe { base, .. } => match machine.held()[base + relate::TARGET] {
-                Value::Mapping(collection) => (collection, machine.held()[base + relate::KEY]),
-                _ => unreachable!("a key is located in a mapping that was checked"),
-            },
+            Self::Lookup(lookup) => read(machine, lookup, place),
+            Self::Modify(modify) => modify::at(machine, modify, place),
+            Self::Update { update, index } => settle(machine, update, index, place),
+            Self::Search(_, twin) => Ok(search::at(machine, twin, place)),
+            Self::Probe { .. } => relate::at(machine, place),
         }
     }
 }
@@ -836,8 +874,8 @@ fn batch(machine: &Machine<'_>, update: &Update) -> Result<Batch, Error> {
     match update.entries {
         Entries::Pairs => {
             let arguments = &machine.slots()[1..];
+            alternating(arguments)?;
             match arguments {
-                [.., key] if arguments.len() % 2 == 1 => Err(Error::key_without_value(*key)),
                 [_, count] if matches!(update.rule, Rule::Raise | Rule::Lower) => {
                     counts::signed(*count).map(|_| Batch::Arguments)
                 }
@@ -852,7 +890,7 @@ fn batch(machine: &Machine<'_>, update: &Update) -> Result<Batch, Error> {
                     .as_chunks::<2>()
                     .0
                     .iter()
-                    .try_for_each(|&[_, count]| counts::counted(count).map(drop))?;
+                    .try_for_each(|&[_, count]| builtin::index(count).map(drop))?;
             }
             Ok(Batch::Read(entries))
         }
@@ -870,29 +908,14 @@ fn batch(machine: &Machine<'_>, update: &Update) -> Result<Batch, Error> {
 /// of the key. A set's element, which has no value, comes with the count of
 /// one occurrence, for the updater that adds it to a bag.
 fn other_entries(machine: &Machine<'_>, other: Collection) -> Vec<Value> {
-    match other {
-        Collection::Ordered(mapping) => {
-            let root = machine.heap.mapping(mapping).root;
-            tree::entries(machine.heap, root)
-                .flat_map(|(key, value)| [key, value])
-                .collect()
-        }
-        Collection::Trie(trie) => {
-            let root = trie.slot(machine.heap).root;
-            let unread = trie.kind() == Kind::Set;
-            trie::runs(machine.heap, root)
-                .flat_map(|(hash, run)| run.iter().map(move |entry| (hash, entry)))
-                .flat_map(|(hash, entry)| {
-                    let value = if unread {
-                        Kind::Bag.single()
-                    } else {
-                        entry.value
-                    };
-                    [entry.key, value, Value::count(hash as usize)]
-                })
-                .collect()
-        }
+    let unread = other.kind() == Kind::Set;
+    let mut values = Vec::new();
+    for (key, value, hash) in other.entries(machine.heap) {
+        let value = if unread { Kind::Bag.single() } else { value };
+        values.extend([key, value]);
+        values.extend(hash.map(hash_value));
     }
+    values
 }
 
 /// Starts the sequence of asks for the key of `then`.
@@ -906,19 +929,15 @@ pub(super) fn locate(machine: &mut Machine<'_>, then: Then) -> Result<Next, Erro
         then,
         stage: Stage::Admit,
     };
-    if machine
-        .heap
-        .comparator(comparator)
-        .kind
-        .admits_every_value()
+    if let Some(asked) =
+        comparators::ask_admission(machine, comparator, key, || Pending::Locate(locating))
     {
-        if machine.heap.mapping(collection).root.is_none() {
-            return Ok(through_driver(machine, locating, Answer::Truth(true)));
-        }
-        return located(machine, locating, Answer::Truth(true));
+        return asked;
     }
-    machine.push_entry(Pending::Locate(locating));
-    ask(machine, comparator, Question::TypeTest(key))
+    if machine.heap.mapping(collection).root.is_none() {
+        return Ok(through_driver(machine, locating, Answer::Truth(true)));
+    }
+    located(machine, locating, Answer::Truth(true))
 }
 
 /// Starts the asks for the entry `index` of an updater's batch. The entries
@@ -948,11 +967,11 @@ pub(super) fn locate_admitted(machine: &mut Machine<'_>, then: Then) -> Result<N
     if root.is_none() {
         let locating = Locating {
             then,
-            stage: Stage::Match { rank: 0 },
+            stage: Stage::Missing,
         };
         return Ok(through_driver(machine, locating, Answer::Truth(false)));
     }
-    descend(machine, then, comparator, key, root, 0)
+    descend(machine, then, comparator, key, root, Descent::TOP)
 }
 
 /// Resumes a key's sequence of asks with `answer` to what it awaits. It is
@@ -970,32 +989,40 @@ pub(crate) fn located(
     } = *machine.heap.mapping(collection);
     match stage {
         Stage::Admit => {
-            if !holds(answer) {
-                return Err(Error::comparator_type_check_failed(key));
-            }
-            comparators::reject_nan(machine.heap, comparator, key)?;
-            descend(machine, then, comparator, key, root, 0)
+            comparators::admitted(machine.heap, comparator, key, answer)?;
+            descend(machine, then, comparator, key, root, Descent::TOP)
         }
-        Stage::Descend { node, before } => {
-            let node = *machine.heap.tree_node(node);
+        Stage::Descend { node, descent } => {
+            let TreeNode { left, right, .. } = *machine.heap.tree_node(node);
             if holds(answer) {
-                descend(machine, then, comparator, key, node.left, before)
+                descend(machine, then, comparator, key, left, descent)
             } else {
-                let past = before + tree::len(machine.heap, node.left) + 1;
-                descend(machine, then, comparator, key, node.right, past)
+                let past = Descent {
+                    before: descent.before + tree::len(machine.heap, left) + 1,
+                    below: Some(node),
+                };
+                descend(machine, then, comparator, key, right, past)
             }
         }
-        Stage::Match { rank } => {
+        Stage::Match { rank, below } => {
             let position = if holds(answer) {
                 Position {
                     rank: rank - 1,
-                    found: true,
+                    node: Some(below),
                 }
             } else {
-                Position { rank, found: false }
+                Position { rank, node: None }
             };
             found(machine, then, position)
         }
+        Stage::Missing => found(
+            machine,
+            then,
+            Position {
+                rank: 0,
+                node: None,
+            },
+        ),
         Stage::Follow(position) => {
             let Then::Update { update, index } = then else {
                 unreachable!("only the keys of a batch follow one another");
@@ -1010,45 +1037,43 @@ pub(crate) fn located(
 }
 
 /// Asks whether the key precedes the key of `node`, the root of the tree
-/// that starts at rank `before`, or ends the descent when there is none.
+/// `descent` is at, or ends the descent when there is none.
 fn descend(
     machine: &mut Machine<'_>,
     then: Then,
     comparator: ComparatorHandle,
     key: Value,
     node: tree::Root,
-    before: usize,
+    descent: Descent,
 ) -> Result<Next, Error> {
     let Some(node) = node else {
-        return meet(machine, then, comparator, key, before);
+        return meet(machine, then, comparator, key, descent);
     };
     let at = machine.heap.tree_node(node).key;
     machine.push_entry(Pending::Locate(Locating {
         then,
-        stage: Stage::Descend { node, before },
+        stage: Stage::Descend { node, descent },
     }));
     ask(machine, comparator, Question::Ordering(key, at))
 }
 
-/// Ends the descent at `rank`: asks whether the key equals the entry
-/// below it, if there is one.
+/// Ends `descent` at the rank it reached: asks whether the key equals the
+/// entry below it, if there is one.
 fn meet(
     machine: &mut Machine<'_>,
     then: Then,
     comparator: ComparatorHandle,
     key: Value,
-    rank: usize,
+    descent: Descent,
 ) -> Result<Next, Error> {
-    let Some(below) = rank.checked_sub(1) else {
-        return found(machine, then, Position { rank, found: false });
+    let rank = descent.before;
+    let Some(below) = descent.below else {
+        return found(machine, then, Position { rank, node: None });
     };
-    let (collection, _) = then.subject(machine);
-    let root = machine.heap.mapping(collection).root;
-    let (stored, _) = tree::entry_at(machine.heap, root, below)
-        .expect("a descent ends at a rank within the tree");
+    let stored = machine.heap.tree_node(below).key;
     machine.push_entry(Pending::Locate(Locating {
         then,
-        stage: Stage::Match { rank },
+        stage: Stage::Match { rank, below },
     }));
     ask(machine, comparator, Question::Equality(stored, key))
 }
@@ -1065,23 +1090,20 @@ fn through_driver(machine: &mut Machine<'_>, locating: Locating, answer: Answer)
 /// What `then` does with the position of its key. A key of an ordered
 /// batch after the first is asked to follow the one before it first.
 fn found(machine: &mut Machine<'_>, then: Then, position: Position) -> Result<Next, Error> {
-    match then {
-        Then::Lookup(lookup) => read(machine, lookup, Place::Ordered(position)),
-        Then::Modify(modify) => modify::at(machine, modify, Place::Ordered(position)),
-        Then::Search(_, twin) => Ok(search::at(machine, twin, Place::Ordered(position))),
-        Then::Probe { .. } => relate::at(machine, Place::Ordered(position)),
-        Then::Update { update, index } if update.ordered && index > 0 => {
-            let (collection, key) = then.subject(machine);
-            let comparator = machine.heap.mapping(collection).comparator;
-            let previous = machine.held()[update.key_at(index - 1)];
-            machine.push_entry(Pending::Locate(Locating {
-                then,
-                stage: Stage::Follow(position),
-            }));
-            ask(machine, comparator, Question::Ordering(previous, key))
-        }
-        Then::Update { update, index } => settle(machine, update, index, Place::Ordered(position)),
+    if let Then::Update { update, index } = then
+        && update.ordered
+        && index > 0
+    {
+        let (collection, key) = then.subject(machine);
+        let comparator = machine.heap.mapping(collection).comparator;
+        let previous = machine.held()[update.key_at(index - 1)];
+        machine.push_entry(Pending::Locate(Locating {
+            then,
+            stage: Stage::Follow(position),
+        }));
+        return ask(machine, comparator, Question::Ordering(previous, key));
     }
+    then.at(machine, Place::Ordered(position))
 }
 
 /// Where a key stands in the collection it was located in.
@@ -1095,9 +1117,32 @@ impl Place {
     /// Whether the collection holds the key.
     pub(super) fn found(self) -> bool {
         match self {
-            Self::Ordered(Position { found, .. })
-            | Self::Hashed(hashed::Position { found, .. }) => found,
+            Self::Ordered(position) => position.found(),
+            Self::Hashed(position) => position.found(),
         }
+    }
+
+    /// The key and value of the entry where the key was found, or `None`
+    /// when it was missing.
+    pub(super) fn entry(self, heap: &Heap) -> Option<(Value, Value)> {
+        match self {
+            Self::Ordered(Position { node, .. }) => node.map(|node| {
+                let node = heap.tree_node(node);
+                (node.key, node.value)
+            }),
+            Self::Hashed(hashed::Position { index, run, .. }) => run.map(|address| {
+                let entry = trie::run_at(heap, address)
+                    .get(index)
+                    .expect("a found index is within its run");
+                (entry.key, entry.value)
+            }),
+        }
+    }
+
+    /// The value of the entry where the key was found, or `None` when it
+    /// was missing.
+    pub(super) fn value(self, heap: &Heap) -> Option<Value> {
+        self.entry(heap).map(|(_, value)| value)
     }
 
     /// The position of a key located in a mapping.
@@ -1108,27 +1153,40 @@ impl Place {
         }
     }
 
-    /// The rank or index of the entry and the hash that [`Place::rebuilt`]
-    /// reads back, for a search that keeps a place as numbers.
-    pub(super) fn coordinates(self) -> (usize, u32) {
+    /// The numbers of the place: the rank of a mapping's entry, or the
+    /// index in its run and the hash of a hashed collection's, which say
+    /// where the entry is or would go.
+    pub(super) fn numbers(self) -> Numbers {
         match self {
-            Self::Ordered(Position { rank, .. }) => (rank, 0),
-            Self::Hashed(hashed::Position { hash, index, .. }) => (index, hash),
+            Self::Ordered(Position { rank, .. }) => Numbers { at: rank, hash: 0 },
+            Self::Hashed(hashed::Position { hash, index, .. }) => Numbers { at: index, hash },
         }
     }
 
-    /// The place of the entry of a collection of `kind` that has the
-    /// `coordinates` of a place, which was or was not `found`.
-    pub(super) fn rebuilt(kind: Kind, (at, hash): (usize, u32), found: bool) -> Self {
+    /// The place where a missing key of a collection of `kind` goes, which
+    /// `numbers` name.
+    pub(super) fn missing(kind: Kind, Numbers { at, hash }: Numbers) -> Self {
         match kind {
-            Kind::Ordered => Self::Ordered(Position { rank: at, found }),
+            Kind::Ordered => Self::Ordered(Position {
+                rank: at,
+                node: None,
+            }),
             Kind::Hashmap | Kind::Set | Kind::Bag => Self::Hashed(hashed::Position {
                 hash,
                 index: at,
-                found,
+                run: None,
             }),
         }
     }
+}
+
+/// Where an entry is or would go, without its node or run: the rank `at` of
+/// a mapping's entry, or the index `at` in the run of `hash` of a hashed
+/// collection's.
+#[derive(Clone, Copy)]
+pub(super) struct Numbers {
+    pub(super) at: usize,
+    pub(super) hash: u32,
 }
 
 /// Edits the accumulated collection for the entry `index` of an updater's
@@ -1150,27 +1208,21 @@ pub(super) fn settle(
 /// The answer of `lookup` to the place of its key in the collection in
 /// slot 0.
 pub(super) fn read(machine: &mut Machine<'_>, lookup: Lookup, place: Place) -> Result<Next, Error> {
-    let collection = Collection::narrowed(machine.slot(0));
     match lookup {
         Lookup::Contains(_) => Ok(machine.give(Value::Bool(place.found()))),
         Lookup::Member(_) => {
-            let element = collection.entry_at_place(machine.heap, place);
+            let element = place.entry(machine.heap);
             Ok(machine.give(element.map_or_else(|| machine.slot(2), |(element, _)| element)))
         }
         Lookup::Occurrences => {
-            let count = collection
-                .value_at(machine.heap, place)
-                .unwrap_or(Value::Fixnum(0));
+            let count = place.value(machine.heap).unwrap_or(Value::Fixnum(0));
             Ok(machine.give(count))
         }
         Lookup::RefDefault(_) => {
-            let value = collection.value_at(machine.heap, place);
+            let value = place.value(machine.heap);
             Ok(machine.give(value.unwrap_or_else(|| machine.slot(2))))
         }
-        Lookup::Ref(kind) => match (
-            collection.value_at(machine.heap, place),
-            machine.slots().get(2..),
-        ) {
+        Lookup::Ref(kind) => match (place.value(machine.heap), machine.slots().get(2..)) {
             (Some(value), Some(&[_, success])) => Ok(machine.tail_call(success, &[value])),
             (Some(value), _) => Ok(machine.give(value)),
             (None, Some(&[failure, ..])) => Ok(machine.tail_call(failure, &[])),
@@ -1232,7 +1284,7 @@ pub(super) fn stored(
     key: Value,
     value: Value,
 ) -> TreeNodeHandle {
-    if position.found {
+    if position.found() {
         tree::replace(heap, root, position.rank, key, value)
     } else {
         tree::insert(heap, root, position.rank, key, value)
@@ -1281,7 +1333,7 @@ fn edit_entry(
             };
             Some(collection.stored(machine.heap, place, key, value))
         }
-        Edit::Remove => Some(collection.removed(machine.heap, place)),
+        Edit::Remove => Some(collection.removed(machine.heap, place.numbers())),
     }
 }
 
@@ -1302,7 +1354,7 @@ fn edit_counts(
         Entries::Keys | Entries::KeyList => 1,
         Entries::Pairs | Entries::Alist | Entries::Others => counts::of(machine.held()[key_at + 1]),
     };
-    let held = collection.entry_at_place(machine.heap, place);
+    let held = place.entry(machine.heap);
     let change = counts::change(
         update.rule,
         held.map(|(_, count)| counts::of(count)),
@@ -1314,7 +1366,7 @@ fn edit_counts(
     })?;
     Ok(match change {
         counts::Change::Keep => None,
-        counts::Change::Remove => Some(collection.removed(machine.heap, place)),
+        counts::Change::Remove => Some(collection.removed(machine.heap, place.numbers())),
         counts::Change::Store {
             brought: true,
             count,

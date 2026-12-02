@@ -52,7 +52,7 @@ use expander::{
     Ast, BindingId, ClauseAst, LambdaClauses, LambdaId, NodeId, NodeKind, Storage, VarRef,
 };
 pub(crate) use expander::{
-    CondExpandRefusal, Environment, Export, ImportConflict, select_declarations,
+    CondExpandRefusal, Environment, Export, ImportConflict, SRFI_128_SYNTAX, select_declarations,
 };
 
 /// Finds a file for an `include` or a `load`: it takes the file's name as

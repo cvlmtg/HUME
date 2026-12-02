@@ -1,4 +1,8 @@
-use super::{DELTA, Root, build, entries, entry_at, insert, len, remove, replace};
+use super::super::path::Path;
+use super::{
+    Cursor, DELTA, Direction, Root, build, entries, entry_at, insert, join, len, remove, replace,
+    slice, split,
+};
 use crate::heap::{Heap, TreeNodeHandle};
 use crate::testing::as_fixnum;
 use crate::value::Value;
@@ -58,36 +62,35 @@ fn a_tree_built_from_an_ascending_run_reads_back_by_rank_and_in_both_orders() {
         assert!(entry_at(&heap, root, count).is_none());
         let forward: Vec<_> = entries(&heap, root).map(numbers).collect();
         assert_eq!(forward, expected, "{count} entries forward");
-        let reverse: Vec<_> = entries(&heap, root).rev().map(numbers).collect();
+        let mut cursor = Cursor::new(&heap, root, Direction::Reverse);
+        let mut reverse = Vec::new();
+        while let Some(entry) = cursor.entry(&heap) {
+            reverse.push(numbers(entry));
+            cursor.step(&heap);
+        }
         let mut backward = expected.clone();
         backward.reverse();
         assert_eq!(reverse, backward, "{count} entries in reverse");
-        assert_eq!(entries(&heap, root).len(), count);
     }
 }
 
 #[test]
-fn a_traversal_from_both_ends_meets_in_the_middle() {
+fn a_cursor_put_back_at_its_first_entry_walks_the_tree_again() {
     let mut heap = Heap::default();
     let expected = ascending(40);
     let root = build(&mut heap, &values(&expected));
-    let mut walk = entries(&heap, root);
-    let mut seen = Vec::new();
-    loop {
-        match (walk.next(), walk.next_back()) {
-            (Some(front), Some(back)) => seen.extend([numbers(front), numbers(back)]),
-            (Some(last), None) | (None, Some(last)) => {
-                seen.push(numbers(last));
-                break;
-            }
-            (None, None) => break,
-        }
+    let mut cursor = Cursor::new(&heap, root, Direction::Forward);
+    for _ in 0..25 {
+        cursor.step(&heap);
     }
-    let mut ranks: Vec<_> = seen.clone();
-    ranks.sort_unstable();
-    assert_eq!(ranks, expected);
-    assert_eq!(seen.len(), expected.len());
-    assert!(walk.next().is_none() && walk.next_back().is_none());
+    assert_eq!(cursor.entry(&heap).map(numbers), Some(expected[25]));
+    cursor.reset(&heap);
+    let mut walked = Vec::new();
+    while let Some(entry) = cursor.entry(&heap) {
+        walked.push(numbers(entry));
+        cursor.step(&heap);
+    }
+    assert_eq!(walked, expected);
 }
 
 /// The entries of the tree under `root`, in key order.
@@ -170,4 +173,104 @@ fn an_edit_allocates_a_number_of_nodes_that_grows_with_the_height() {
         allocated[1] <= 2 * allocated[0],
         "nodes allocated at 2^8 and 2^16 entries: {allocated:?}"
     );
+}
+
+#[test]
+fn a_split_at_every_rank_gives_two_balanced_trees_of_the_entries_below_and_from_it() {
+    let mut heap = Heap::default();
+    for count in 0..=70 {
+        let entries = ascending(count);
+        let root = build(&mut heap, &values(&entries));
+        for rank in 0..=count {
+            let (below, rest) = split(&mut heap, root, rank);
+            assert_eq!(check(&heap, below).0, rank);
+            assert_eq!(check(&heap, rest).0, count - rank);
+            assert_eq!(contents(&heap, below), entries[..rank]);
+            assert_eq!(contents(&heap, rest), entries[rank..]);
+        }
+    }
+}
+
+#[test]
+fn a_join_of_trees_of_any_counts_keeps_the_order_and_the_balance() {
+    let mut heap = Heap::default();
+    for first in 0..=40 {
+        for second in [0, 1, 2, 7, 40, 300] {
+            let left: Vec<(i64, i64)> = (0..first as i64).map(|i| (i, -i)).collect();
+            let right: Vec<(i64, i64)> = (0..second as i64).map(|i| (1000 + i, i)).collect();
+            let (left_root, right_root) = (
+                build(&mut heap, &values(&left)),
+                build(&mut heap, &values(&right)),
+            );
+            let joined = join(
+                &mut heap,
+                left_root,
+                Value::Fixnum(500),
+                Value::Fixnum(5),
+                right_root,
+            );
+            let expected: Vec<(i64, i64)> = left
+                .iter()
+                .copied()
+                .chain([(500, 5)])
+                .chain(right)
+                .collect();
+            assert_eq!(check(&heap, Some(joined)).0, first + second + 1);
+            assert_eq!(contents(&heap, Some(joined)), expected);
+        }
+    }
+}
+
+#[test]
+fn a_slice_keeps_the_entries_of_its_ranks_and_copies_none_it_keeps() {
+    let mut heap = Heap::default();
+    let entries = ascending(1000);
+    let root = build(&mut heap, &values(&entries));
+    for ranks in [
+        0..1000,
+        0..0,
+        500..501,
+        0..499,
+        501..1000,
+        250..750,
+        999..1000,
+    ] {
+        let before = heap.census();
+        let kept = slice(&mut heap, root, ranks.clone());
+        let allocated = heap.census().since(&before).tree_nodes.slots;
+        assert_eq!(contents(&heap, kept), entries[ranks.clone()]);
+        check(&heap, kept);
+        assert!(allocated <= 4 * 11, "{ranks:?} allocated {allocated}");
+    }
+}
+
+/// The capacity of the buffer `cursor` holds its path in, `None` while the
+/// path is inline.
+fn spilled(cursor: &Cursor) -> Option<usize> {
+    match &cursor.path {
+        Path::Inline { .. } => None,
+        Path::Spilled(items) => Some(items.capacity()),
+    }
+}
+
+#[test]
+fn a_cursor_path_stays_inline_in_a_small_tree_and_allocates_once_in_a_large_one() {
+    let mut heap = Heap::default();
+    for count in [0, 1, 3, 7, 100, 1000, 20_000] {
+        let root = build(&mut heap, &values(&ascending(count)));
+        for direction in [Direction::Forward, Direction::Reverse] {
+            let mut cursor = Cursor::new(&heap, root, direction);
+            let mut buffer = spilled(&cursor);
+            while cursor.entry(&heap).is_some() {
+                cursor.step(&heap);
+                match (buffer, spilled(&cursor)) {
+                    (None, now) => buffer = now,
+                    (Some(before), now) => assert_eq!(now, Some(before), "{count} entries"),
+                }
+            }
+            if count <= 7 {
+                assert_eq!(buffer, None, "{count} entries");
+            }
+        }
+    }
 }

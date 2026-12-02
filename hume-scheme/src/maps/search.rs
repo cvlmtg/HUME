@@ -17,14 +17,14 @@
 //! ones its continuation computed, which is a procedure that invoked none, or
 //! invoked one outside tail position.
 
-use super::update::{self, Place, Then};
-use super::{Collection, Kind, Twin, slot_collection, take};
+use super::update::{self, Numbers, Place, Then};
+use super::{Collection, Kind, Trie, Twin, slot_collection, take, trie};
 use crate::builtin::Builtin;
-use crate::comparators::procedure;
+use crate::comparators::hash::{hash_value, stored_hash};
 use crate::error::Error;
 use crate::heap::{VectorHandle, Writable};
 use crate::operation::{Answer, Awaits, Machine, Next, Operation, Pending};
-use crate::value::{Value, eqv};
+use crate::value::{Value, eqv, procedure};
 
 /// SRFI 146: `(mapping-search mapping key failure success)`.
 pub(crate) const ARITY: usize = 4;
@@ -149,17 +149,17 @@ fn bound(
 pub(super) fn at(machine: &mut Machine<'_>, twin: Twin, place: Place) -> Next {
     let collection = slot_collection(machine, 0);
     let kind = collection.kind();
-    let (at, hash) = place.coordinates();
+    let Numbers { at, hash } = place.numbers();
     let mut elements = vec![Value::Bool(false); record::LENGTH];
     elements[record::COLLECTION] = machine.slot(0);
     elements[record::KEY] = machine.slot(1);
     elements[record::AT] = Value::count(at);
-    elements[record::HASH] = Value::count(hash as usize);
+    elements[record::HASH] = hash_value(hash);
     elements[record::LINEAR] = Value::Bool(twin == Twin::Linear);
     let record = Value::Vector(machine.heap.vector_of(elements));
     machine.push(record);
     machine.push_entry(Pending::Search);
-    if let Some((key, value)) = collection.entry_at_place(machine.heap, place) {
+    if let Some((key, value)) = place.entry(machine.heap) {
         let update = bound(machine, kind, Continuation::Update, record);
         let remove = bound(machine, kind, Continuation::Remove, record);
         let success = machine.slot(3);
@@ -212,10 +212,10 @@ pub(crate) fn invoke(machine: &mut Machine<'_>, continuation: Continuation) -> R
         return Err(Error::search_continuation_reused());
     }
     let (searched, key) = (elements[record::COLLECTION], elements[record::KEY]);
-    let at = (
-        elements[record::AT].as_count(),
-        u32::try_from(elements[record::HASH].as_count()).expect("a saved hash is below 2^32"),
-    );
+    let numbers = Numbers {
+        at: elements[record::AT].as_count(),
+        hash: stored_hash(elements[record::HASH]),
+    };
     let linear = elements[record::LINEAR].is_true();
     let writable = machine.heap.writable(record)?;
     machine
@@ -225,7 +225,7 @@ pub(crate) fn invoke(machine: &mut Machine<'_>, continuation: Continuation) -> R
     let kind = collection.kind();
     let (result, obj) = match continuation {
         Continuation::Insert => {
-            let place = Place::rebuilt(kind, at, false);
+            let place = Place::missing(kind, numbers);
             let (value, obj) = if kind.has_values() {
                 (machine.slot(1), machine.slot(2))
             } else {
@@ -235,29 +235,32 @@ pub(crate) fn invoke(machine: &mut Machine<'_>, continuation: Continuation) -> R
             (stored, obj)
         }
         Continuation::Ignore => {
-            let kept = if linear {
-                collection.share(machine.heap)
-            } else {
-                searched
-            };
-            (kept, machine.slot(1))
+            let twin = if linear { Twin::Linear } else { Twin::Pure };
+            (collection.unchanged(machine.heap, twin), machine.slot(1))
         }
         Continuation::Remove => {
-            let rest = collection.removed(machine.heap, Place::rebuilt(kind, at, true));
+            let rest = collection.removed(machine.heap, numbers);
             (rest, machine.slot(1))
         }
         Continuation::Update => {
-            let place = Place::rebuilt(kind, at, true);
-            let (_, held) = collection
-                .entry_at_place(machine.heap, place)
-                .expect("a continuation of a found key");
-            let without = collection.removed(machine.heap, place);
+            let carried = match collection {
+                Collection::Trie(Trie::Bag(bag)) => {
+                    let root = machine.heap.bag(bag).root;
+                    let run = trie::run(machine.heap, root, numbers.hash);
+                    Some(
+                        run.get(numbers.at)
+                            .expect("a continuation of a found key")
+                            .value,
+                    )
+                }
+                _ if kind.has_values() => Some(machine.slot(2)),
+                _ => None,
+            };
+            let without = collection.removed(machine.heap, numbers);
             machine.push(without);
             machine.push(machine.slot(1));
-            match kind {
-                Kind::Ordered | Kind::Hashmap => machine.push(machine.slot(2)),
-                Kind::Bag => machine.push(held),
-                Kind::Set => {}
+            if let Some(carried) = carried {
+                machine.push(carried);
             }
             machine.push_entry(Pending::Continuation);
             return update::locate(

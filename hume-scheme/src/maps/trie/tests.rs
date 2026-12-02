@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
-use super::{Root, append, entries, entry_at, len, remove, replace, run};
-use crate::heap::{Child, Heap, TrieNodeHandle};
+use super::{Cursor, Root, append, hashed_entries, len, remove, replace, run};
+use crate::heap::{Child, Entry, Heap, TrieNodeHandle};
 use crate::testing::as_fixnum;
 use crate::value::Value;
 
@@ -90,22 +90,24 @@ fn a_trie_of_five_thousand_appends_reads_back_every_run_in_insertion_order_and_t
     for (key, ids) in &mirror {
         expected.extend(ids.iter().map(|&id| (id, key)));
     }
-    let traversed: Vec<i64> = entries(&heap, root)
-        .map(|entry| as_fixnum(entry.key))
+    let traversed: Vec<i64> = hashed_entries(&heap, root)
+        .map(|(_, entry)| as_fixnum(entry.key))
         .collect();
     assert_eq!(
         traversed,
         expected.iter().map(|&(id, _)| id).collect::<Vec<_>>()
     );
+    let mut cursor = Cursor::new(&heap, root);
     for (index, &(id, _)) in expected.iter().enumerate() {
-        let (hash, entry) = entry_at(&heap, root, index).expect("an index below the length");
+        let (hash, entry) = cursor.entry(&heap).expect("an entry before the end");
         assert_eq!(as_fixnum(entry.key), id, "entry {index}");
         assert!(
             ids(&heap, root, hash).contains(&id),
             "the hash of entry {index}"
         );
+        cursor.step(&heap);
     }
-    assert!(entry_at(&heap, root, 5_000).is_none());
+    assert!(cursor.entry(&heap).is_none());
     assert!(ids(&heap, root, 0xDEAD_BEEF).is_empty());
 }
 
@@ -118,8 +120,8 @@ fn two_tries_of_the_same_entries_added_in_two_orders_traverse_their_hashes_alike
     let (first, second) = (build(&mut heap, &added), build(&mut heap, &reordered));
 
     let hashes_of = |root| -> Vec<i64> {
-        entries(&heap, root)
-            .map(|entry| as_fixnum(entry.value))
+        hashed_entries(&heap, root)
+            .map(|(_, entry)| as_fixnum(entry.value))
             .collect()
     };
     assert_eq!(len(&heap, first), added.len());
@@ -132,16 +134,16 @@ fn an_append_leaves_the_trie_it_extends_as_it_was() {
     let mut heap = Heap::default();
     let added: Vec<Added> = hashes(300).into_iter().zip(0..).collect();
     let before = build(&mut heap, &added);
-    let snapshot: Vec<i64> = entries(&heap, before)
-        .map(|entry| as_fixnum(entry.key))
+    let snapshot: Vec<i64> = hashed_entries(&heap, before)
+        .map(|(_, entry)| as_fixnum(entry.key))
         .collect();
     let (hash, _) = added[10];
     let after = append(&mut heap, before, hash, Value::Fixnum(-1), Value::Fixnum(0));
 
     assert_eq!(len(&heap, before), 300);
     assert_eq!(len(&heap, Some(after)), 301);
-    let again: Vec<i64> = entries(&heap, before)
-        .map(|entry| as_fixnum(entry.key))
+    let again: Vec<i64> = hashed_entries(&heap, before)
+        .map(|(_, entry)| as_fixnum(entry.key))
         .collect();
     assert_eq!(again, snapshot);
     assert_eq!(ids(&heap, Some(after), hash).last(), Some(&-1));
@@ -275,8 +277,8 @@ fn five_thousand_appends_replaces_and_removes_keep_the_trie_one_built_from_its_e
         let count: usize = mirror.values().map(|(_, ids)| ids.len()).sum();
         assert_eq!(len(&heap, root), count, "step {step}");
     }
-    let traversed: Vec<i64> = entries(&heap, root)
-        .map(|entry| as_fixnum(entry.key))
+    let traversed: Vec<i64> = hashed_entries(&heap, root)
+        .map(|(_, entry)| as_fixnum(entry.key))
         .collect();
     let expected: Vec<i64> = mirror
         .values()
@@ -326,4 +328,44 @@ fn removing_the_last_entry_leaves_the_empty_trie() {
     let mut heap = Heap::default();
     let root = append(&mut heap, None, 7, Value::Fixnum(1), Value::Fixnum(2));
     assert!(remove(&mut heap, Some(root), 7, 0).is_none());
+}
+
+/// How many nodes the trie of `shape` holds: its own, its branches' and its
+/// runs'.
+fn nodes(shape: &Shape) -> usize {
+    match shape {
+        Shape::Node { children, .. } => 1 + children.iter().map(nodes).sum::<usize>(),
+        Shape::Run(..) => 1,
+        Shape::Single(..) => 0,
+    }
+}
+
+#[test]
+fn a_trie_built_from_the_entries_of_another_has_its_shape_and_allocates_each_node_once() {
+    let mut heap = Heap::default();
+    let added: Vec<Added> = hashes(5000).into_iter().zip(0..).collect();
+    let root = build(&mut heap, &added).expect("a trie of 5000 entries");
+    let entries: Vec<(u32, Entry)> = hashed_entries(&heap, Some(root)).collect();
+    let before = heap.census();
+    let built = super::build(&mut heap, &entries).expect("a trie of 5000 entries");
+    let allocated = heap.census().since(&before).trie_nodes.slots;
+    let expected = shape(&heap, root);
+    assert_eq!(shape(&heap, built), expected);
+    assert_eq!(allocated, nodes(&expected));
+}
+
+#[test]
+fn a_cursor_path_of_a_trie_stays_inline_while_it_is_four_levels_deep() {
+    let mut heap = Heap::default();
+    for count in [1_u32, 3, 1000] {
+        let added: Vec<Added> = (0..count)
+            .map(|i| (i.wrapping_mul(0x9E37_79B1), i64::from(i)))
+            .collect();
+        let root = build(&mut heap, &added);
+        let mut cursor = Cursor::new(&heap, root);
+        while cursor.entry(&heap).is_some() {
+            assert!(cursor.path.is_inline(), "{count} entries");
+            cursor.step(&heap);
+        }
+    }
 }

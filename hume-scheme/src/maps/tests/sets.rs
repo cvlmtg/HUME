@@ -411,20 +411,6 @@ fn an_argument_of_the_wrong_shape_raises() {
 }
 
 #[test]
-fn a_stored_element_is_frozen() {
-    let mut interpreter = importing();
-    eval(
-        &mut interpreter,
-        "(define k (list 1))
-         (define s2 (set-adjoin (set d) k))",
-    );
-    assert_eq!(
-        eval_error(&mut interpreter, "(set-car! k 2)").message(),
-        "immutable object"
-    );
-}
-
-#[test]
 fn equal_compares_sets_by_their_comparator_and_their_elements() {
     let mut interpreter = importing();
     eval(

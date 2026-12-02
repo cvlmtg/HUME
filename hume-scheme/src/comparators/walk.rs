@@ -10,7 +10,7 @@
 //! the Rust stack.
 
 use super::default;
-use super::hash::{SEED as HASH_SEED, combine, default_hash, identity_hash};
+use super::hash::{SEED as HASH_SEED, combine, default_hash};
 use super::{
     ComparatorKind, Equivalence, Question, Sequence, Shape, ask, call_truth, hash_of, holds,
 };
@@ -82,6 +82,9 @@ pub(super) fn start(
     }
     match kind {
         ComparatorKind::Made(_) => unreachable!("a made comparator is asked by a call"),
+        ComparatorKind::Equivalence(_) if let Question::Hash(a) = question => {
+            default_hash(machine, a).map(Started::Answered)
+        }
         ComparatorKind::Equivalence(equivalence) => Ok(Started::Answered(Next::Answer(
             answer_equivalence(machine.heap, equivalence, question),
         ))),
@@ -115,10 +118,9 @@ fn answer_equivalence(heap: &Heap, equivalence: Equivalence, question: Question)
         (Question::TypeTest(_), _) => unreachable!("an equivalence admits every value"),
         (Question::Equality(a, b), Equivalence::Eq | Equivalence::Eqv) => Answer::Truth(eqv(a, b)),
         (Question::Equality(a, b), Equivalence::Equal) => Answer::Truth(equal(heap, a, b)),
-        (Question::Hash(a), Equivalence::Eq | Equivalence::Eqv) => {
-            Answer::Hash(identity_hash(heap, a))
+        (Question::Hash(_), _) => {
+            unreachable!("an equivalence comparator's hash is the default hash walk")
         }
-        (Question::Hash(a), Equivalence::Equal) => Answer::Hash(default_hash(heap, a)),
         (Question::Ordering(..), _) => unreachable!("an equivalence comparator is unordered"),
     }
 }
@@ -216,8 +218,7 @@ pub(crate) fn pair(
                 return ask(machine, cdr, Question::Equality(a, b));
             }
             let (a, b) = (halves(machine, a)?.0, halves(machine, b)?.0);
-            machine.pop();
-            machine.pop();
+            machine.discard(2);
             ask(machine, car, Question::Ordering(a, b))
         }
         (Inquiry::Ordering, PairStep::Cdr) => {
@@ -421,16 +422,9 @@ fn wait(
     call(machine)
 }
 
-/// Takes the objects of `walk` off the stack.
-fn drop_objects(machine: &mut Machine<'_>, walk: &Walk) {
-    for _ in 0..walk.inquiry.arity() {
-        machine.pop();
-    }
-}
-
 /// Ends the walk with `answer`, which takes its objects off the stack.
 fn done(machine: &mut Machine<'_>, walk: &Walk, answer: Answer) -> Next {
-    drop_objects(machine, walk);
+    machine.discard(walk.inquiry.arity());
     Next::Answer(answer)
 }
 
@@ -460,7 +454,7 @@ fn proceed(machine: &mut Machine<'_>, walk: Walk, sequence: Sequence) -> Result<
     match sequence.shape {
         Shape::List { .. } => end_check(machine, walk, sequence, 0),
         Shape::Vector { .. } if walk.index == walk.length => Ok(completed(machine, &walk)),
-        Shape::Vector { .. } => fetch(machine, walk, sequence, 0, 0),
+        Shape::Vector { .. } => fetch(machine, walk, sequence, 0),
     }
 }
 
@@ -496,16 +490,15 @@ fn request_length(
     }))
 }
 
-/// Reads the element of object `which` at the walk's position, with
-/// `above` elements read already on top of the objects.
+/// Reads the element of object `which` at the walk's position. The element
+/// of object 0 lies on top of the objects when `which` is 1.
 fn fetch(
     machine: &mut Machine<'_>,
     walk: Walk,
     sequence: Sequence,
     which: u8,
-    above: usize,
 ) -> Result<Next, Error> {
-    let object = walk.object(machine, which, above);
+    let object = walk.object(machine, which, usize::from(which));
     let index = walk.index;
     Ok(wait(
         machine,
@@ -521,19 +514,18 @@ fn fetch(
     ))
 }
 
-/// Reads the tail of list object `which`, with `above` tails read already
-/// on top of the objects.
+/// Reads the tail of list object `which`. The tail of object 0 lies on top
+/// of the objects when `which` is 1.
 fn step_tail(
     machine: &mut Machine<'_>,
     walk: Walk,
     sequence: Sequence,
     which: u8,
-    above: usize,
 ) -> Result<Next, Error> {
     let Shape::List { tail, .. } = sequence.shape else {
         unreachable!("only a list has a tail");
     };
-    let object = walk.object(machine, which, above);
+    let object = walk.object(machine, which, usize::from(which));
     Ok(wait(machine, walk, Step::Advanced(which), |machine| {
         machine.call(tail, &[object])
     }))
@@ -544,7 +536,7 @@ fn advance(machine: &mut Machine<'_>, mut walk: Walk, sequence: Sequence) -> Res
     match sequence.shape {
         Shape::List { .. } => {
             walk.empties = 0;
-            step_tail(machine, walk, sequence, 0, 0)
+            step_tail(machine, walk, sequence, 0)
         }
         Shape::Vector { .. } => {
             walk.index += 1;
@@ -564,9 +556,7 @@ fn consult(machine: &mut Machine<'_>, mut walk: Walk, sequence: Sequence) -> Res
         machine.push_entry(Pending::Walk(walk));
         return ask(machine, element, Question::Equality(first, second));
     }
-    for _ in 0..arity {
-        machine.pop();
-    }
+    machine.discard(arity);
     walk.step = Step::Element;
     let question = walk.inquiry.about(first, second);
     machine.push_entry(Pending::Walk(walk));
@@ -627,10 +617,10 @@ pub(crate) fn resume(
                 }
                 Inquiry::Ordering if first => Ok(done(machine, &walk, Answer::Truth(!second))),
                 Inquiry::Ordering if second => Ok(done(machine, &walk, Answer::Truth(false))),
-                _ => fetch(machine, walk, sequence, 0, 0),
+                _ => fetch(machine, walk, sequence, 0),
             }
         }
-        Step::Fetched(which) if walk.then_second(which) => fetch(machine, walk, sequence, 1, 1),
+        Step::Fetched(which) if walk.then_second(which) => fetch(machine, walk, sequence, 1),
         Step::Fetched(_) => consult(machine, walk, sequence),
         Step::Element => match walk.inquiry {
             Inquiry::Hash => {
@@ -645,21 +635,17 @@ pub(crate) fn resume(
             if holds(answer) {
                 return advance(machine, walk, sequence);
             }
-            drop_objects(machine, &walk);
+            machine.discard(walk.inquiry.arity());
             ask(machine, sequence.element, Question::Ordering(first, second))
         }
-        Step::Advanced(which) if walk.then_second(which) => {
-            step_tail(machine, walk, sequence, 1, 1)
-        }
+        Step::Advanced(which) if walk.then_second(which) => step_tail(machine, walk, sequence, 1),
         Step::Advanced(_) => {
             let arity = walk.inquiry.arity();
             let mut tails = [Value::Unspecified; 2];
             for tail in tails[..arity].iter_mut().rev() {
                 *tail = machine.pop();
             }
-            for _ in 0..arity {
-                machine.pop();
-            }
+            machine.discard(arity);
             for &tail in &tails[..arity] {
                 machine.push(tail);
             }

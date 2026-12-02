@@ -97,24 +97,6 @@ fn a_construction_over_closure_comparators_reads_back_whole_under_every_collecti
 }
 
 #[test]
-fn a_key_already_frozen_costs_no_freeze_step_when_stored() {
-    let mut interpreter = importing();
-    eval(
-        &mut interpreter,
-        "(define lc (make-list-comparator c list? null? car cdr))
-         (define frozen '(1 2))
-         (define fresh (list 1 2))",
-    );
-    let before = interpreter.heap.stats.freeze_steps;
-    eval(&mut interpreter, "(mapping/ordered lc frozen 'v)");
-    assert_eq!(interpreter.heap.stats.freeze_steps, before);
-    eval(&mut interpreter, "(mapping/ordered lc fresh 'v)");
-    assert_eq!(interpreter.heap.stats.freeze_steps, before + 2);
-    eval(&mut interpreter, "(mapping/ordered lc fresh 'v)");
-    assert_eq!(interpreter.heap.stats.freeze_steps, before + 2);
-}
-
-#[test]
 fn a_native_that_returns_a_mapping_of_another_interpreter_panics() {
     let mut other = importing();
     let (foreign, _kept) = eval_rooted(&mut other, "(mapping/ordered c 1 'a)");
@@ -669,33 +651,6 @@ fn a_hashmap_lookup_over_natives_starts_no_frame() {
 }
 
 #[test]
-fn a_key_stored_in_a_hashmap_is_frozen_once() {
-    let mut interpreter = importing_hashmaps();
-    eval(
-        &mut interpreter,
-        "(define lc (make-list-comparator c list? null? car cdr))
-         (define frozen '(1 2))
-         (define fresh (list 1 2))",
-    );
-    let before = interpreter.heap.stats.freeze_steps;
-    eval(&mut interpreter, "(hashmap lc frozen 'v)");
-    assert_eq!(interpreter.heap.stats.freeze_steps, before);
-    eval(&mut interpreter, "(hashmap lc fresh 'v)");
-    assert_eq!(interpreter.heap.stats.freeze_steps, before + 2);
-    eval(&mut interpreter, "(hashmap lc fresh 'v)");
-    assert_eq!(interpreter.heap.stats.freeze_steps, before + 2);
-    assert_eq!(
-        eval_error(&mut interpreter, "(set-car! fresh 9)").message(),
-        "immutable object"
-    );
-    let value = eval(
-        &mut interpreter,
-        "(let ((v (vector 1))) (hashmap lc '(1) v) (vector-set! v 0 2) v)",
-    );
-    assert_eq!(written(&interpreter, value), "#(2)");
-}
-
-#[test]
 fn a_native_that_returns_a_hashmap_of_another_interpreter_panics() {
     let mut other = importing_hashmaps();
     let (foreign, _kept) = eval_rooted(&mut other, "(hashmap c 1 'a)");
@@ -986,24 +941,6 @@ fn an_unreachable_set_is_reclaimed_with_its_nodes() {
 }
 
 #[test]
-fn an_element_already_frozen_costs_no_freeze_step_when_adjoined() {
-    let mut interpreter = importing_sets();
-    eval(
-        &mut interpreter,
-        "(define lc (make-list-comparator c list? null? car cdr))
-         (define frozen '(1 2))
-         (define fresh (list 1 2))",
-    );
-    let before = interpreter.heap.stats.freeze_steps;
-    eval(&mut interpreter, "(set-adjoin (set lc) frozen)");
-    assert_eq!(interpreter.heap.stats.freeze_steps, before);
-    eval(&mut interpreter, "(set-adjoin (set lc) fresh)");
-    assert_eq!(interpreter.heap.stats.freeze_steps, before + 2);
-    eval(&mut interpreter, "(set-adjoin (set lc) fresh)");
-    assert_eq!(interpreter.heap.stats.freeze_steps, before + 2);
-}
-
-#[test]
 fn a_native_that_returns_a_set_of_another_interpreter_panics() {
     let mut other = importing_sets();
     let (foreign, _kept) = eval_rooted(&mut other, "(set c 1)");
@@ -1280,21 +1217,6 @@ fn an_unreachable_bag_is_reclaimed_with_its_nodes() {
     assert_eq!(after.hashed.live, 0);
     assert_eq!(after.trie_nodes.live, 0);
     assert_values(&mut interpreter, &[("(bag-size keep)", "2")]);
-}
-
-#[test]
-fn an_element_already_frozen_costs_no_freeze_step_when_adjoined_again() {
-    let mut interpreter = importing_sets();
-    eval(
-        &mut interpreter,
-        "(define lc (make-list-comparator c list? null? car cdr))
-         (define fresh (list 1 2))",
-    );
-    let before = interpreter.heap.stats.freeze_steps;
-    eval(&mut interpreter, "(bag-adjoin (bag lc) fresh)");
-    assert_eq!(interpreter.heap.stats.freeze_steps, before + 2);
-    eval(&mut interpreter, "(bag-adjoin (bag lc fresh) fresh)");
-    assert_eq!(interpreter.heap.stats.freeze_steps, before + 2);
 }
 
 #[test]

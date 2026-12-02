@@ -386,20 +386,6 @@ fn an_argument_of_the_wrong_shape_raises() {
 }
 
 #[test]
-fn a_stored_element_is_frozen() {
-    let mut interpreter = importing();
-    eval(
-        &mut interpreter,
-        "(define k (list 1))
-         (define b2 (bag-adjoin (bag d) k))",
-    );
-    assert_eq!(
-        eval_error(&mut interpreter, "(set-car! k 2)").message(),
-        "immutable object"
-    );
-}
-
-#[test]
 fn equal_counts_multiplicity_and_compares_comparators_by_identity() {
     let mut interpreter = importing();
     eval(
@@ -608,7 +594,9 @@ fn counting() -> Interpreter {
             panic!("with-count takes a bag");
         };
         let slot = *heap.bag(bag);
-        let (hash, entry) = trie::entry_at(heap, slot.root, 0).expect("the bag has an entry");
+        let (hash, entry) = trie::hashed_entries(heap, slot.root)
+            .next()
+            .expect("the bag has an entry");
         let root = trie::replace(heap, slot.root, hash, 0, entry.key, arguments[1]);
         Ok(trie_header(heap, Kind::Bag, slot.comparator, Some(root)))
     });

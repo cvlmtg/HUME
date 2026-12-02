@@ -1,13 +1,16 @@
 //! Operation frames: how the VM carries out an [`Operation`], a builtin of
 //! a provided library that may call a procedure back.
 //!
-//! An operation starts without a frame. Its slots are the call's
-//! arguments, and its pending entries go above those of every operation
-//! frame. Each call it makes to a native that runs without the VM runs in
-//! place, so an operation whose callees are all such natives completes
-//! without a frame. Its first call that needs the VM starts its frame, in
-//! the place of the call, then makes that call above it; each round of the
-//! frame takes what a call delivered and carries the operation on. When the
+//! An operation starts without a frame, unless a Rust activation is already
+//! carrying another one on: then it starts in a frame of its own, which the
+//! next step runs, so no operation nests in another's activation. Its slots
+//! are the call's arguments, and its pending entries go above those of
+//! every operation frame. Each call it makes to a native that runs without
+//! the VM runs in place, so an operation whose callees are all such natives
+//! completes without a frame. Its first call that needs the VM starts its
+//! frame, in the place of the call, then makes that call above it; each
+//! round of the frame takes what a call delivered and carries the operation
+//! on. When the
 //! heap asks for a collection between two answers, the operation starts its
 //! frame if it has none and ends the round, so the safe point before the
 //! next collects: a value answer waits on the stack, any other in the
@@ -60,6 +63,8 @@ enum Resume {
     Call { at: usize, awaits: Awaits },
     /// An answer that waited for a collection.
     Answer(Answer),
+    /// The operation's start, for one called while another was carried on.
+    Start(Operation),
 }
 
 /// Where an operation runs: its slots, from `base`, its entries, from
@@ -83,7 +88,8 @@ enum Framing {
 
 impl Vm {
     /// Starts `operation`, a call whose `argc` arguments lie on top of the
-    /// stack, where `place` says, without a frame.
+    /// stack, where `place` says: without a frame, or in a frame the next
+    /// step starts it in while another operation is carried on.
     pub(super) fn operate(
         &mut self,
         heap: &mut Heap,
@@ -91,12 +97,15 @@ impl Vm {
         argc: usize,
         place: Place,
     ) -> Result<(), Error> {
-        let driving = Driving {
+        let mut driving = Driving {
             base: self.stacks.height() - argc,
             slots: argc,
             floor: self.stacks.pending(),
             frame: Framing::Without(place),
         };
+        if self.carrying {
+            return self.frame(heap, &mut driving, Resume::Start(operation));
+        }
         let next = operation.start(&mut self.machine(heap, &driving));
         self.drive(heap, driving, next)
     }
@@ -119,6 +128,10 @@ impl Vm {
             frame: Framing::In(index),
         };
         let answer = match operating.resume {
+            Resume::Start(operation) => {
+                let next = operation.start(&mut self.machine(heap, &driving));
+                return self.drive(heap, driving, next);
+            }
             Resume::Call { at, awaits } => {
                 let count = self.stacks.height() - (base + at);
                 if !awaits.admits(count) {
@@ -144,7 +157,13 @@ impl Vm {
         mut driving: Driving,
         next: Result<Next, Error>,
     ) -> Result<(), Error> {
+        debug_assert!(
+            !self.carrying,
+            "an operation is carried on by one activation"
+        );
+        self.carrying = true;
         let driven = self.carry(heap, &mut driving, next);
+        self.carrying = false;
         if driven.is_err()
             && let Framing::Without(_) = driving.frame
         {

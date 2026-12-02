@@ -20,13 +20,18 @@
 //! source, the target, the key being located, its value and its hash. The
 //! [`Probing`] entry says what the answer for each key means.
 
+use super::tree::Direction;
 use super::update::{self, Place, Then};
 use super::{
-    Collection, Kind, Twin, answer_truth, collections, common_comparator, slot_collection, take_all,
+    Collection, Kind, Progress, Twin, answer_truth, collections, comparable, counts,
+    slot_collection, take_all,
 };
+use std::convert::Infallible;
+
 use crate::builtin::Builtin;
 use crate::code::Relation;
-use crate::comparators::{self, Question, ask, holds};
+use crate::comparators::hash::hash_value;
+use crate::comparators::{self, Chained, Question, ask, holds};
 use crate::error::Error;
 use crate::heap::{ComparatorHandle, Entry};
 use crate::operation::{Answer, Machine, Next, Operation, Pending};
@@ -152,14 +157,12 @@ enum Probe {
     Select { select: Select, target: usize },
 }
 
-/// The pending entry of a walk: its place in the source.
-#[derive(Clone, Copy)]
+/// The pending entry of a walk: its progress through the source.
 pub(crate) struct Probing {
     probe: Probe,
     /// The index above the slots of the walk's block.
     base: usize,
-    /// The rank of the source entry being located.
-    rank: usize,
+    source: Progress,
 }
 
 /// Starts `relate` of the collections of `kind`, whose slots are its
@@ -167,8 +170,8 @@ pub(crate) struct Probing {
 pub(crate) fn start(machine: &mut Machine<'_>, kind: Kind, relate: Relate) -> Result<Next, Error> {
     match relate {
         Relate::Disjoint => {
-            let taken = collections(machine.heap, machine.slots(), kind)?;
-            common_comparator(machine.heap, &taken)?;
+            let (heap, slots) = machine.heap_and_slots();
+            let taken = take_all(heap, slots, kind, Twin::Pure)?;
             machine.push_entry(Pending::Verdict);
             begin(machine, Probe::Disjoint, taken[0], taken[1])
         }
@@ -187,14 +190,8 @@ fn subsets(machine: &mut Machine<'_>, kind: Kind, relation: Relation) -> Result<
         comparators::comparator(machine.slot(0))?;
     }
     let taken = collections(machine.heap, &machine.slots()[first_collection..], kind)?;
-    let heap = &*machine.heap;
-    if relation == Relation::Equal && kind.distinct_comparators_unequal() {
-        let first = taken[0].comparator(heap);
-        if taken.iter().any(|other| other.comparator(heap) != first) {
-            return Ok(machine.give(Value::Bool(false)));
-        }
-    } else {
-        common_comparator(heap, &taken)?;
+    if !comparable(machine.heap, relation, &taken)? {
+        return Ok(machine.give(Value::Bool(false)));
     }
     if taken.len() == 1 {
         return Ok(machine.give(Value::Bool(true)));
@@ -205,7 +202,11 @@ fn subsets(machine: &mut Machine<'_>, kind: Kind, relation: Relation) -> Result<
 /// Asks whether the collections in slots `right - 1` and `right` stand in
 /// `relation`, under the comparator of the values in slot 0 when they have
 /// values.
-fn chain(machine: &mut Machine<'_>, relation: Relation, right: usize) -> Result<Next, Error> {
+pub(crate) fn chain(
+    machine: &mut Machine<'_>,
+    relation: Relation,
+    right: usize,
+) -> Result<Next, Error> {
     let (first, second) = (
         slot_collection(machine, right - 1),
         slot_collection(machine, right),
@@ -213,25 +214,13 @@ fn chain(machine: &mut Machine<'_>, relation: Relation, right: usize) -> Result<
     let values = first
         .kind()
         .has_values()
-        .then(|| comparators::held(machine));
-    machine.push_entry(Pending::Subset { relation, right });
+        .then(|| comparators::held(machine, 0));
+    machine.push_entry(Pending::Chain {
+        chained: Chained::Collections,
+        relation,
+        right,
+    });
     pair(machine, relation, values, first, second)
-}
-
-/// Resumes a chain of relations with the `answer` about the collections in
-/// slots `right - 1` and `right`: the next pair when they stand in the
-/// relation and one is left, and the result otherwise.
-pub(crate) fn chained(
-    machine: &mut Machine<'_>,
-    answer: Answer,
-    relation: Relation,
-    right: usize,
-) -> Result<Next, Error> {
-    let holds = holds(answer);
-    if holds && right + 1 < machine.slots().len() {
-        return chain(machine, relation, right + 1);
-    }
-    Ok(machine.give(Value::Bool(holds)))
 }
 
 /// Asks whether `first` and `second`, two collections of one kind and one
@@ -249,14 +238,7 @@ pub(super) fn pair(
         first.occurrences(machine.heap),
         second.occurrences(machine.heap),
     );
-    let sizes = match relation {
-        Relation::Equal => first_size == second_size,
-        Relation::Less => first_size < second_size,
-        Relation::LessOrEqual => first_size <= second_size,
-        Relation::Greater => first_size > second_size,
-        Relation::GreaterOrEqual => first_size >= second_size,
-    };
-    if !sizes {
+    if !relation.admits(first_size.cmp(&second_size)) {
         return Ok(Next::Answer(Answer::Truth(false)));
     }
     let flipped = matches!(relation, Relation::Greater | Relation::GreaterOrEqual);
@@ -306,11 +288,11 @@ fn begin(
     }
     step(
         machine,
-        Probing {
+        Box::new(Probing {
             probe,
             base,
-            rank: 0,
-        },
+            source: Progress::new(machine.heap, source, Direction::Forward),
+        }),
     )
 }
 
@@ -319,51 +301,60 @@ fn source(machine: &Machine<'_>, base: usize) -> Collection {
     Collection::narrowed(machine.held()[base + SOURCE])
 }
 
-/// Locates the key of the source entry `probing` is at, or ends the walk
-/// when the source has no such entry.
-fn step(machine: &mut Machine<'_>, probing: Probing) -> Result<Next, Error> {
-    let Probing { base, rank, .. } = probing;
-    let source = source(machine, base);
-    let Some((key, value, hash)) = source.probe_at(machine.heap, rank) else {
-        return ended(machine, probing);
+/// Reads the source entry `probing` is at into the block and locates its
+/// key, or ends the walk when the source has no such entry.
+fn step(machine: &mut Machine<'_>, probing: Box<Probing>) -> Result<Next, Error> {
+    let base = probing.base;
+    let Some((key, value, hash)) = probing.source.entry(machine.heap) else {
+        return ended(machine, &probing);
     };
     machine.set_held(base + KEY, key);
     machine.set_held(base + VALUE, value);
-    if !matches!(probing.probe, Probe::Select { target, .. } if target > 1) {
-        machine.set_held(base + RUNNING, value);
-    }
+    machine.set_held(base + RUNNING, value);
     if let Some(hash) = hash {
-        machine.set_held(base + HASH, Value::count(hash as usize));
+        machine.set_held(base + HASH, hash_value(hash));
     }
+    locate_in(machine, probing)
+}
+
+/// Locates the key in the block in the target in the block.
+fn locate_in(machine: &mut Machine<'_>, probing: Box<Probing>) -> Result<Next, Error> {
+    let base = probing.base;
+    let kind = source(machine, base).kind();
     machine.push_entry(Pending::Probe(probing));
-    update::locate_admitted(
-        machine,
-        Then::Probe {
-            base,
-            kind: source.kind(),
-        },
-    )
+    update::locate_admitted(machine, Then::Probe { base, kind })
+}
+
+/// The value the target holds for the key in the block, at `place`, where
+/// it was found.
+fn target_value(machine: &Machine<'_>, place: Place) -> Value {
+    place
+        .value(machine.heap)
+        .expect("a found place reads its entry")
 }
 
 /// The walk has met every entry of the source.
-fn ended(machine: &mut Machine<'_>, probing: Probing) -> Result<Next, Error> {
+fn ended(machine: &mut Machine<'_>, probing: &Probing) -> Result<Next, Error> {
     match probing.probe {
         Probe::Disjoint | Probe::Subset { .. } => Ok(answer_truth(machine, probing.base, true)),
         Probe::Select { .. } => {
             let source = source(machine, probing.base);
-            let kept = machine.held()[probing.base + BLOCK..].to_vec();
+            let kept = &machine.held()[probing.base + BLOCK..];
             let selected = if source.kind() == Kind::Bag {
-                let mut kept = kept
+                let kept: Vec<(usize, Value)> = kept
                     .as_chunks::<2>()
                     .0
                     .iter()
                     .map(|&[rank, count]| (rank.as_count(), count))
-                    .peekable();
-                source.reshaped(machine.heap, Kind::Bag, |rank, entry| {
-                    Ok(kept
-                        .next_if(|&(kept, _)| kept == rank)
-                        .map(|(_, value)| Entry { value, ..entry }))
-                })?
+                    .collect();
+                let mut kept = kept.into_iter().peekable();
+                let Ok(selected) = source.reshaped(machine.heap, Kind::Bag, |rank, entry| {
+                    Ok::<_, Infallible>(
+                        kept.next_if(|&(kept, _)| kept == rank)
+                            .map(|(_, value)| Entry { value, ..entry }),
+                    )
+                });
+                selected
             } else {
                 let kept: Vec<usize> = kept.iter().map(|rank| rank.as_count()).collect();
                 source.picked(machine.heap, &kept, true)
@@ -374,22 +365,13 @@ fn ended(machine: &mut Machine<'_>, probing: Probing) -> Result<Next, Error> {
 }
 
 /// Goes on to the entry after the one `probing` is at.
-fn advance(machine: &mut Machine<'_>, probing: Probing) -> Result<Next, Error> {
-    let probe = match probing.probe {
-        Probe::Select { select, .. } => {
-            machine.set_held(probing.base + TARGET, machine.slot(1));
-            Probe::Select { select, target: 1 }
-        }
-        other => other,
-    };
-    step(
-        machine,
-        Probing {
-            probe,
-            rank: probing.rank + 1,
-            ..probing
-        },
-    )
+fn advance(machine: &mut Machine<'_>, mut probing: Box<Probing>) -> Result<Next, Error> {
+    if let Probe::Select { select, .. } = probing.probe {
+        machine.set_held(probing.base + TARGET, machine.slot(1));
+        probing.probe = Probe::Select { select, target: 1 };
+    }
+    probing.source.step(machine.heap, false);
+    step(machine, probing)
 }
 
 /// What the walk does with the place of the key it located, which the
@@ -398,7 +380,7 @@ pub(super) fn at(machine: &mut Machine<'_>, place: Place) -> Result<Next, Error>
     let Pending::Probe(probing) = machine.pop_entry() else {
         unreachable!("a walk's descent resumes the walk");
     };
-    let Probing { probe, base, rank } = probing;
+    let (probe, base) = (probing.probe, probing.base);
     let found = place.found();
     match probe {
         Probe::Disjoint if found => Ok(answer_truth(machine, base, false)),
@@ -406,11 +388,8 @@ pub(super) fn at(machine: &mut Machine<'_>, place: Place) -> Result<Next, Error>
         Probe::Subset { .. } if !found => Ok(answer_truth(machine, base, false)),
         Probe::Subset { values: None, .. } => {
             if source(machine, base).kind() == Kind::Bag {
-                let own = machine.held()[base + VALUE];
-                let present = Collection::narrowed(machine.held()[base + TARGET])
-                    .value_at(machine.heap, place)
-                    .expect("a found place is within the target");
-                if own.as_count() > present.as_count() {
+                let own = counts::of(machine.held()[base + VALUE]);
+                if own > counts::of(target_value(machine, place)) {
                     return Ok(answer_truth(machine, base, false));
                 }
             }
@@ -420,10 +399,7 @@ pub(super) fn at(machine: &mut Machine<'_>, place: Place) -> Result<Next, Error>
             values: Some(values),
             flipped,
         } => {
-            let target = Collection::narrowed(machine.held()[base + TARGET]);
-            let present = target
-                .value_at(machine.heap, place)
-                .expect("a found place is within the target");
+            let present = target_value(machine, place);
             let own = machine.held()[base + VALUE];
             let question = if flipped {
                 Question::Equality(present, own)
@@ -436,19 +412,16 @@ pub(super) fn at(machine: &mut Machine<'_>, place: Place) -> Result<Next, Error>
         Probe::Select { select, target } => {
             let counted = source(machine, base).kind() == Kind::Bag;
             if counted && found {
-                let present = Collection::narrowed(machine.held()[base + TARGET])
-                    .value_at(machine.heap, place)
-                    .expect("a found place is within the target")
-                    .as_count();
-                let running = machine.held()[base + RUNNING].as_count();
+                let present = counts::of(target_value(machine, place));
+                let running = counts::of(machine.held()[base + RUNNING]);
                 let left = match select {
                     Select::Intersection => running.min(present),
-                    Select::Difference => running.saturating_sub(present),
+                    Select::Difference => (running - present).max(0),
                 };
                 if left == 0 {
                     return advance(machine, probing);
                 }
-                machine.set_held(base + RUNNING, Value::count(left));
+                machine.set_held(base + RUNNING, Value::Fixnum(left));
             }
             let keeps_looking = if counted && select == Select::Difference {
                 true
@@ -460,18 +433,14 @@ pub(super) fn at(machine: &mut Machine<'_>, place: Place) -> Result<Next, Error>
             }
             if target + 1 < machine.slots().len() {
                 machine.set_held(base + TARGET, machine.slot(target + 1));
-                return step(
-                    machine,
-                    Probing {
-                        probe: Probe::Select {
-                            select,
-                            target: target + 1,
-                        },
-                        ..probing
-                    },
-                );
+                let mut probing = probing;
+                probing.probe = Probe::Select {
+                    select,
+                    target: target + 1,
+                };
+                return locate_in(machine, probing);
             }
-            machine.push(Value::count(rank));
+            machine.push(Value::count(probing.source.passed()));
             if counted {
                 machine.push(machine.held()[base + RUNNING]);
             }
@@ -485,7 +454,7 @@ pub(super) fn at(machine: &mut Machine<'_>, place: Place) -> Result<Next, Error>
 /// with no otherwise.
 pub(crate) fn compared(
     machine: &mut Machine<'_>,
-    probing: Probing,
+    probing: Box<Probing>,
     answer: Answer,
 ) -> Result<Next, Error> {
     if holds(answer) {

@@ -8,7 +8,7 @@
 //! the linear twin is the procedure itself.
 
 use super::{Kind, counts, narrow, to_alist};
-use crate::builtin::Builtin;
+use crate::builtin::{self, Builtin};
 use crate::error::Error;
 use crate::heap::{Entry, Heap};
 use crate::value::Value;
@@ -42,7 +42,7 @@ pub(crate) const PROCEDURES: &[Builtin] = &[
 /// count multiplied by `factor`, an exact non-negative integer. An element
 /// whose count is zero is dropped.
 fn product(heap: &mut Heap, factor: Value, bag: Value) -> Result<Value, Error> {
-    let by = counts::counted(factor)?;
+    let by = i64::try_from(builtin::index(factor)?).expect("a count is a fixnum");
     narrow(heap, bag, Kind::Bag)?.reshaped(heap, Kind::Bag, |_, entry| {
         let count = counts::of(entry.value);
         match count.checked_mul(by) {

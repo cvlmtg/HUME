@@ -449,6 +449,11 @@ pub(crate) struct Vm {
     /// The slots, but the rest list, of the call with extended formals
     /// being made, from its binding until its frame starts.
     bound: Vec<Value>,
+    /// Whether a Rust activation is carrying an operation on. An operation
+    /// called meanwhile starts in a frame that the next step runs, so a
+    /// chain of operations calling operations takes frames, which the
+    /// ceiling bounds, and no Rust stack.
+    carrying: bool,
     #[cfg(test)]
     pub(crate) stats: VmStats,
 }
@@ -497,6 +502,7 @@ impl Default for Vm {
             leaving: None,
             continuations: 0,
             bound: Vec::new(),
+            carrying: false,
             #[cfg(test)]
             stats: VmStats::default(),
         }

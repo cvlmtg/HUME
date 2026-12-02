@@ -11,11 +11,13 @@
 //! value stack, where a collection finds it. An entry and an answer hold no
 //! value.
 
+use std::mem;
 use std::ops::Range;
 
 use crate::code::Relation;
+use crate::comparators::hash::{self, HashWalk};
 use crate::comparators::walk::{self, PairWalk, Walk};
-use crate::comparators::{self, Invoker, default};
+use crate::comparators::{self, Chained, Invoker, default};
 use crate::error::Error;
 use crate::heap::Heap;
 use crate::maps::catenate::{self, Checking};
@@ -74,6 +76,8 @@ pub(crate) enum Operation {
     /// `mapping-disjoint?`, a relation between collections, or a selection
     /// of the entries of one that others have or lack.
     Relate(Kind, Relate),
+    /// `default-hash`.
+    DefaultHash,
     /// A continuation a search of a collection of the kind gave its
     /// `failure` or `success` procedure, which is called with the search's
     /// record bound as its first argument.
@@ -108,6 +112,7 @@ impl Operation {
             Self::Search(kind, twin) => search::name(kind, twin),
             Self::Relate(kind, relate) => relate.name(kind),
             Self::Continue(kind, continuation) => continuation.name(kind),
+            Self::DefaultHash => "default-hash",
         }
     }
 
@@ -135,6 +140,7 @@ impl Operation {
             Self::Search(..) => argc == search::ARITY,
             Self::Relate(kind, relate) => relate.accepts(kind, argc),
             Self::Continue(..) => false,
+            Self::DefaultHash => argc == 1,
         }
     }
 
@@ -155,7 +161,8 @@ impl Operation {
             | Self::Iterate(..)
             | Self::Unfold(_)
             | Self::Search(..)
-            | Self::Relate(..) => false,
+            | Self::Relate(..)
+            | Self::DefaultHash => false,
             Self::Continue(kind, continuation) => continuation.accepts_bound(kind, argc),
         }
     }
@@ -178,6 +185,11 @@ impl Operation {
             Self::Search(kind, twin) => search::start(machine, kind, twin),
             Self::Relate(kind, relate) => relate::start(machine, kind, relate),
             Self::Continue(_, continuation) => search::invoke(machine, continuation),
+            Self::DefaultHash => {
+                machine.push_entry(Pending::Digest);
+                let value = machine.slot(0);
+                hash::default_hash(machine, value)
+            }
         }
     }
 }
@@ -199,13 +211,19 @@ pub(crate) enum Pending {
     /// `comparator-hash` of a comparator that is not a made one awaits its
     /// hash.
     Digest,
-    /// A comparison awaits the answer about the objects in slots
-    /// `right - 1` and `right`.
-    Chain { relation: Relation, right: usize },
+    /// A comparison, or a chain of relations between collections, awaits
+    /// the answer about the pair in slots `right - 1` and `right`.
+    Chain {
+        chained: Chained,
+        relation: Relation,
+        right: usize,
+    },
     /// A pair comparator's walk awaits the answer about a half of its pairs.
     Pair(PairWalk),
     /// A list or vector comparator's walk awaits its next answer.
     Walk(Walk),
+    /// A `default-hash` walk awaits a registered comparator's answer.
+    HashWalk(HashWalk),
     /// The default comparator's walk awaits an answer.
     Default(default::Entry),
     /// An ordered construction of a mapping awaits an answer about one of
@@ -221,19 +239,16 @@ pub(crate) enum Pending {
     Catenate(Checking),
     /// An iteration over a mapping awaits the value of a call it made, or
     /// the storing of the pair that call made.
-    Visit(Visiting),
+    Visit(Box<Visiting>),
     /// An unfold awaits the value of a call it made, or the storing of a
     /// pair.
     Unfold(Unfolding),
     /// A walk of the entries of one mapping through another awaits the
     /// answer about the values of a key it found in both.
-    Probe(Probing),
-    /// A chain of relations between mappings awaits the answer about the
-    /// pair that ends at slot `right`.
-    Subset { relation: Relation, right: usize },
+    Probe(Box<Probing>),
     /// An ordering of two mappings awaits the answer about the entry it is
     /// at.
-    Lexical(Lexical),
+    Lexical(Box<Lexical>),
     /// A search awaits the values its `failure` or `success` procedure
     /// returned.
     Search,
@@ -419,6 +434,14 @@ impl<'a> Machine<'a> {
         self.values[self.slots.start + index] = value;
     }
 
+    /// Pushes the values `read` appends from the heap so that the first of
+    /// them comes off first.
+    pub(crate) fn push_in_order(&mut self, read: impl FnOnce(&Heap, &mut Vec<Value>)) {
+        let from = self.values.len();
+        read(self.heap, self.values);
+        self.values[from..].reverse();
+    }
+
     /// Takes the top `count` values off.
     pub(crate) fn discard(&mut self, count: usize) {
         debug_assert!(self.values.len() >= self.slots.end + count, "slots stay");
@@ -462,7 +485,9 @@ impl<'a> Machine<'a> {
         // before the copy of the entry keeps the other entries' payload loads
         // off the path of each mapping lookup.
         if let Some(&Pending::Locate(locating)) = self.entries.last() {
-            self.entries.pop();
+            // A descent's entry owns nothing, so forgetting it skips the
+            // call that drops the kinds of entry that own a walk.
+            mem::forget(self.entries.pop());
             return update::located(self, locating, answer);
         }
         let entry = self.entries.pop().expect("an answer resumes an entry");
@@ -472,11 +497,14 @@ impl<'a> Machine<'a> {
             Pending::Check => comparators::checked(self, answer),
             Pending::Verdict => Ok(comparators::verdict(self, answer)),
             Pending::Digest => Ok(comparators::digest(self, answer)),
-            Pending::Chain { relation, right } => {
-                comparators::chained(self, answer, relation, right)
-            }
+            Pending::Chain {
+                chained,
+                relation,
+                right,
+            } => comparators::chained(self, answer, chained, relation, right),
             Pending::Pair(walk) => walk::pair(self, walk, answer),
             Pending::Walk(walk) => walk::resume(self, walk, answer),
+            Pending::HashWalk(walk) => hash::hash_walked(self, walk, answer),
             Pending::Default(entry) => default::resume(self, entry, answer),
             Pending::Ordered(appending) => maps::appended(self, appending, answer),
             Pending::Locate(_) => unreachable!("a descent is resumed before the match"),
@@ -486,7 +514,6 @@ impl<'a> Machine<'a> {
             Pending::Visit(visiting) => iterate::visited(self, visiting, answer),
             Pending::Unfold(unfolding) => unfold::unfolded(self, unfolding, answer),
             Pending::Probe(probing) => relate::compared(self, probing, answer),
-            Pending::Subset { relation, right } => relate::chained(self, answer, relation, right),
             Pending::Lexical(lexical) => mapping_comparator::ordered(self, lexical, answer),
             Pending::Search => search::searched(self, answer),
             Pending::Continuation => search::continued(self, answer),

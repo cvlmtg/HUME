@@ -16,22 +16,31 @@
 //! procedure does at the position is what it does at the position of a key
 //! of a mapping.
 
-use super::update::{Place, Then, read, settle};
-use super::{modify, relate, search, trie};
-use crate::comparators::{Question, ask, ask_hash, hash_of, holds, reject_nan};
+use std::mem;
+
+use super::trie::{self, RunAddress};
+use super::update::{Place, Then};
+use crate::comparators::{self, Question, ask, ask_admission, ask_hash, hash_of, holds};
 use crate::error::Error;
 use crate::heap::{ComparatorHandle, HashedSlot};
 use crate::operation::{Answer, Machine, Next, Pending};
 use crate::value::Value;
 
-/// What the search for a key came to.
+/// What the search for a key came to: where its entry is, or would go.
 #[derive(Clone, Copy)]
 pub(super) struct Position {
     pub(super) hash: u32,
-    /// The place in the entries of `hash` of the entry of the key when
-    /// `found`, and else the number of entries of `hash`.
+    /// The place in the run of `hash` of the entry of the key when the key
+    /// is found, and else the number of entries of the run.
     pub(super) index: usize,
-    pub(super) found: bool,
+    /// The address of the run when the key is found.
+    pub(super) run: Option<RunAddress>,
+}
+
+impl Position {
+    pub(super) fn found(self) -> bool {
+        self.run.is_some()
+    }
 }
 
 /// What a key's sequence of asks awaits an answer about.
@@ -41,8 +50,16 @@ enum Stage {
     Admit,
     /// The key's hash.
     Hash,
-    /// Whether the key equals the entry `index` of the entries of `hash`.
-    Match { hash: u32, index: usize },
+    /// Whether the key equals the entry `index` of the run at `address`,
+    /// the run of `hash`.
+    Match {
+        hash: u32,
+        index: usize,
+        address: RunAddress,
+    },
+    /// Nothing: the trie holds no entry of `hash`, and the key goes back to
+    /// the driver to be found missing.
+    Missing { hash: u32 },
 }
 
 /// The pending entry of a key's sequence of asks.
@@ -79,33 +96,39 @@ impl Subject {
 /// hashmap, a set or a bag.
 pub(super) fn locate(machine: &mut Machine<'_>, then: Then) -> Result<Next, Error> {
     let subject = Subject::of(machine, then);
-    if machine
-        .heap
-        .comparator(subject.comparator)
-        .kind
-        .admits_every_value()
-    {
-        return admitted(machine, then, subject);
-    }
-    machine.push_entry(Pending::Hashed(Hashing {
+    let hashing = Hashing {
         then,
         stage: Stage::Admit,
-    }));
-    ask(machine, subject.comparator, Question::TypeTest(subject.key))
-}
-
-/// Goes on with the key of `subject`, which passed the type test: raises
-/// on a NaN the comparator cannot take, then asks the key's hash.
-fn admitted(machine: &mut Machine<'_>, then: Then, subject: Subject) -> Result<Next, Error> {
+    };
     let Subject {
         comparator, key, ..
     } = subject;
-    reject_nan(machine.heap, comparator, key)?;
+    ask_admission(machine, comparator, key, || Pending::Hashed(hashing))
+        .unwrap_or_else(|| admitted(machine, then, subject, Answer::Truth(true)))
+}
+
+/// Goes on with the key of `subject`, of which `answer` says whether it
+/// passes the type test: raises when it does not and on a NaN the
+/// comparator cannot take, then asks the key's hash.
+fn admitted(
+    machine: &mut Machine<'_>,
+    then: Then,
+    subject: Subject,
+    answer: Answer,
+) -> Result<Next, Error> {
+    let Subject {
+        comparator, key, ..
+    } = subject;
+    comparators::admitted(machine.heap, comparator, key, answer)?;
     let asked = asking(machine, then, Stage::Hash, |machine| {
         ask_hash(machine, comparator, key)
     })?;
     match asked {
-        Ok(answer) => probe(machine, then, subject, hash_of(answer), 0),
+        Ok(answer) => {
+            let hash = hash_of(answer);
+            let address = trie::address(machine.heap, subject.root, hash);
+            probe(machine, then, subject, hash, address, 0)
+        }
         Err(next) => Ok(next),
     }
 }
@@ -130,7 +153,9 @@ fn asking(
                 && then.is_last_key(machine)
                 && !machine.heap.needs_collection() =>
         {
-            machine.pop_entry();
+            // The entry is this search's, which owns nothing, so forgetting
+            // it skips the call that drops the kinds of entry that own a walk.
+            mem::forget(machine.pop_entry());
             Ok(answer)
         }
         next => Err(next),
@@ -148,14 +173,14 @@ fn asking(
 pub(super) fn locate_admitted(machine: &mut Machine<'_>, then: Then) -> Result<Next, Error> {
     let subject = Subject::of(machine, then);
     let hash = then.stored_hash(machine);
-    if trie::run(machine.heap, subject.root, hash).len() == 0 {
+    let Some(address) = trie::address(machine.heap, subject.root, hash) else {
         machine.push_entry(Pending::Hashed(Hashing {
             then,
-            stage: Stage::Hash,
+            stage: Stage::Missing { hash },
         }));
         return Ok(Next::Answer(Answer::Hash(hash)));
-    }
-    probe(machine, then, subject, hash, 0)
+    };
+    probe(machine, then, subject, hash, Some(address), 0)
 }
 
 /// Resumes a key's sequence of asks with `answer` to what it awaits.
@@ -167,74 +192,71 @@ pub(crate) fn located(
     let Hashing { then, stage } = hashing;
     let subject = Subject::of(machine, then);
     match stage {
-        Stage::Admit => {
-            if !holds(answer) {
-                return Err(Error::comparator_type_check_failed(subject.key));
-            }
-            admitted(machine, then, subject)
+        Stage::Admit => admitted(machine, then, subject, answer),
+        Stage::Hash => {
+            let hash = hash_of(answer);
+            let address = trie::address(machine.heap, subject.root, hash);
+            probe(machine, then, subject, hash, address, 0)
         }
-        Stage::Hash => probe(machine, then, subject, hash_of(answer), 0),
-        Stage::Match { hash, index } => {
+        Stage::Match {
+            hash,
+            index,
+            address,
+        } => {
             if holds(answer) {
-                found(
-                    machine,
-                    then,
-                    Position {
-                        hash,
-                        index,
-                        found: true,
-                    },
-                )
+                let run = Some(address);
+                found(machine, then, Position { hash, index, run })
             } else {
-                probe(machine, then, subject, hash, index + 1)
+                probe(machine, then, subject, hash, Some(address), index + 1)
             }
         }
+        Stage::Missing { hash } => found(
+            machine,
+            then,
+            Position {
+                hash,
+                index: 0,
+                run: None,
+            },
+        ),
     }
 }
 
-/// Asks whether the key of `subject` equals the entry `index` of the
-/// entries of `hash`, and each entry after it while the comparator answers
-/// at once that it does not, or ends the search when there is none left.
+/// Asks whether the key of `subject` equals the entry `index` of the run
+/// of `hash` at `address`, and each entry after it while the comparator
+/// answers at once that it does not, or ends the search when there is none
+/// left.
 fn probe(
     machine: &mut Machine<'_>,
     then: Then,
     subject: Subject,
     hash: u32,
+    address: Option<RunAddress>,
     mut index: usize,
 ) -> Result<Next, Error> {
     let Subject {
-        comparator,
-        root,
-        key,
+        comparator, key, ..
     } = subject;
     loop {
-        let Some(entry) = trie::run(machine.heap, root, hash).get(index) else {
-            return found(
-                machine,
-                then,
-                Position {
-                    hash,
-                    index,
-                    found: false,
-                },
-            );
+        let stored = address.and_then(|address| trie::run_at(machine.heap, address).get(index));
+        let (Some(address), Some(entry)) = (address, stored) else {
+            let run = None;
+            return found(machine, then, Position { hash, index, run });
         };
         let stored = entry.key;
-        let asked = asking(machine, then, Stage::Match { hash, index }, |machine| {
+        let stage = Stage::Match {
+            hash,
+            index,
+            address,
+        };
+        let asked = asking(machine, then, stage, |machine| {
             ask(machine, comparator, Question::Equality(stored, key))
         })?;
         match asked {
             Ok(answer) => {
                 if holds(answer) {
-                    return found(
-                        machine,
-                        then,
-                        Position {
-                            hash,
-                            index,
-                            found: true,
-                        },
-                    );
+                    let run = Some(address);
+                    return found(machine, then, Position { hash, index, run });
                 }
                 index += 1;
             }
@@ -245,14 +267,7 @@ fn probe(
 
 /// What `then` does with the position of its key.
 fn found(machine: &mut Machine<'_>, then: Then, position: Position) -> Result<Next, Error> {
-    let place = Place::Hashed(position);
-    match then {
-        Then::Lookup(lookup) => read(machine, lookup, place),
-        Then::Modify(modify) => modify::at(machine, modify, place),
-        Then::Update { update, index } => settle(machine, update, index, place),
-        Then::Search(_, twin) => Ok(search::at(machine, twin, place)),
-        Then::Probe { .. } => relate::at(machine, place),
-    }
+    then.at(machine, Place::Hashed(position))
 }
 
 #[cfg(test)]

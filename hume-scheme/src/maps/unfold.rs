@@ -13,10 +13,10 @@
 use super::Kind;
 use super::sink::Sink;
 use crate::builtin::Builtin;
-use crate::comparators::{self, procedure};
+use crate::comparators;
 use crate::error::Error;
-use crate::heap::ComparatorHandle;
 use crate::operation::{Answer, Awaits, Machine, Next, Operation, Pending};
+use crate::value::procedure;
 
 /// SRFI 146: `(mapping-unfold stop? mapper successor seed comparator)`.
 pub(crate) const ARITY: usize = 5;
@@ -67,11 +67,6 @@ pub(crate) struct Unfolding {
     stage: Stage,
 }
 
-/// The comparator in slot 4.
-fn comparator(machine: &Machine<'_>) -> ComparatorHandle {
-    comparators::comparator(machine.slot(4)).expect("the unfold checked its comparator")
-}
-
 /// Starts an unfold whose slots are `stop?`, `mapper`, `successor`, the
 /// seed and the comparator.
 pub(crate) fn start(machine: &mut Machine<'_>, sink: Sink) -> Result<Next, Error> {
@@ -109,7 +104,7 @@ pub(crate) fn unfolded(
     match stage {
         Stage::Stop => {
             if machine.pop().is_true() {
-                let comparator = comparator(machine);
+                let comparator = comparators::held(machine, 4);
                 Ok(sink.finish(machine, comparator))
             } else {
                 Ok(call(machine, sink, Stage::Mapped))
@@ -120,7 +115,7 @@ pub(crate) fn unfolded(
                 sink,
                 stage: Stage::Stored,
             }));
-            let comparator = comparator(machine);
+            let comparator = comparators::held(machine, 4);
             sink.store(machine, comparator)
         }
         Stage::Stored => {

@@ -5,12 +5,13 @@
 
 use crate::symbol::{PREDEFINED_COUNT, Symbol};
 
-/// Declares [`Core`], [`KEYWORDS`] and [`PROVIDED`] from one list of each
-/// core form with the keyword that names it, then one of each internal form
-/// with the keyword of the form a rewrite inserts it in, which names it in
-/// errors, then one of each form a provided library exports under its
-/// keyword. No name binds an internal form: only a rewrite inserts it,
-/// through [`Identifier::internal`](super::stx::Identifier::internal).
+/// Declares [`Core`], [`KEYWORDS`], [`PROVIDED`] and [`SRFI_128_SYNTAX`]
+/// from one list of each core form with the keyword that names it, then one
+/// of each internal form with the keyword of the form a rewrite inserts it
+/// in, which names it in errors, then one of each form `(srfi 128)`, the
+/// one provided library with syntax, exports under its keyword. No name
+/// binds an internal form: only a rewrite inserts it, through
+/// [`Identifier::internal`](super::stx::Identifier::internal).
 macro_rules! core_forms {
     (
         $($core:ident => $keyword:ident,)* ;
@@ -29,6 +30,9 @@ macro_rules! core_forms {
 
         /// Each form a provided library exports, with its keyword.
         const PROVIDED: &[(Core, Symbol)] = &[$((Core::$provided, Symbol::$exported),)*];
+
+        /// The keyword of each form `(srfi 128)` exports.
+        pub(crate) const SRFI_128_SYNTAX: &[Symbol] = &[$(Symbol::$exported,)*];
 
         impl Core {
             /// The keyword that names the form, or the form an internal

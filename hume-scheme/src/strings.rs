@@ -149,6 +149,16 @@ fn from_list(heap: &mut Heap, a: Value) -> Result<Value, Error> {
     Ok(Value::String(heap.alloc_text(text)))
 }
 
+/// `string=?`.
+pub(crate) const STRING_EQUAL: Builtin = Builtin::chained("string=?", |heap, arguments| {
+    compare(heap, arguments, Relation::Equal, StringText::cmp)
+});
+
+/// `string-ci=?`.
+pub(crate) const STRING_CI_EQUAL: Builtin = Builtin::chained("string-ci=?", |heap, arguments| {
+    compare(heap, arguments, Relation::Equal, folded_order)
+});
+
 /// The string procedures, each under its report name.
 pub(crate) const PROCEDURES: &[Builtin] = &[
     Builtin::unary("string?", |_, a| {
@@ -158,9 +168,7 @@ pub(crate) const PROCEDURES: &[Builtin] = &[
     Builtin::rest("string", from_characters),
     Builtin::op("string-length", InlineOp::Unary(UnaryOp::StringLength)),
     Builtin::op("string-ref", InlineOp::Binary(BinaryOp::StringRef)),
-    Builtin::chained("string=?", |heap, arguments| {
-        compare(heap, arguments, Relation::Equal, StringText::cmp)
-    }),
+    STRING_EQUAL,
     Builtin::chained("string<?", |heap, arguments| {
         compare(heap, arguments, Relation::Less, StringText::cmp)
     }),
@@ -173,9 +181,7 @@ pub(crate) const PROCEDURES: &[Builtin] = &[
     Builtin::chained("string>=?", |heap, arguments| {
         compare(heap, arguments, Relation::GreaterOrEqual, StringText::cmp)
     }),
-    Builtin::chained("string-ci=?", |heap, arguments| {
-        compare(heap, arguments, Relation::Equal, folded_order)
-    }),
+    STRING_CI_EQUAL,
     Builtin::chained("string-ci<?", |heap, arguments| {
         compare(heap, arguments, Relation::Less, folded_order)
     }),

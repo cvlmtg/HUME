@@ -1,3 +1,4 @@
+use crate::error::Error;
 use crate::heap::{
     BagHandle, BytevectorHandle, ClosureHandle, ComparatorHandle, EnvironmentHandle,
     ErrorObjectHandle, HashmapHandle, HeapRef, MappingHandle, NativeHandle, PairHandle, PortHandle,
@@ -107,6 +108,15 @@ impl Value {
     /// values, only #f counts as false in conditional expressions."
     pub(crate) fn is_true(self) -> bool {
         !matches!(self, Value::Bool(false))
+    }
+}
+
+/// `value`, which must be a procedure: an argument that is called later
+/// raises `not a procedure` when it is none.
+pub(crate) fn procedure(value: Value) -> Result<Value, Error> {
+    match value.procedure() {
+        Some(_) => Ok(value),
+        None => Err(Error::not_a_procedure(value)),
     }
 }
 

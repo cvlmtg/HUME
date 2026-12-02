@@ -16,6 +16,8 @@
 
 use std::ops::Range;
 
+use super::End;
+use super::path::Path;
 use crate::heap::{Heap, TreeNode, TreeNodeHandle};
 use crate::value::Value;
 
@@ -30,21 +32,13 @@ const DELTA: usize = 3;
 const GAMMA: usize = 2;
 
 /// The tree of `entries`, which ascend in key order, with the middle entry
-/// at each root so the tree stands as low as it can. Each key it stores is
-/// frozen, so mutating one raises `immutable object`; a value is not.
+/// at each root so the tree stands as low as it can.
 pub(crate) fn build(heap: &mut Heap, entries: &[(Value, Value)]) -> Root {
     let (before, rest) = entries.split_at(entries.len() / 2);
     let (&(key, value), after) = rest.split_first()?;
     let left = build(heap, before);
     let right = build(heap, after);
-    Some(fresh(heap, key, value, left, right))
-}
-
-/// A node for an entry that enters the tree, the one place a key is
-/// frozen: the node of a copied entry holds a key that already is.
-fn fresh(heap: &mut Heap, key: Value, value: Value, left: Root, right: Root) -> TreeNodeHandle {
-    heap.freeze(key);
-    node(heap, key, value, left, right)
+    Some(node(heap, key, value, left, right))
 }
 
 /// A node of `key`, `value` and the subtrees, with its count.
@@ -87,17 +81,81 @@ pub(crate) fn entry_at(heap: &Heap, root: Root, mut rank: usize) -> Option<(Valu
     }
 }
 
+/// The key and value of the least entry, or the greatest, as `end` says,
+/// `None` for the tree of no entries.
+pub(crate) fn extreme(heap: &Heap, root: Root, end: End) -> Option<(Value, Value)> {
+    let rank = match end {
+        End::Min => 0,
+        End::Max => len(heap, root).checked_sub(1)?,
+    };
+    entry_at(heap, root, rank)
+}
+
 /// The tree of the entries of `root` whose ranks lie in `ranks`, which
-/// stay in key order. It shares the whole of `root` when `ranks` covers it.
+/// stay in key order: two splits, which share every subtree they do not
+/// cross, and the whole of `root` when `ranks` covers it.
 pub(crate) fn slice(heap: &mut Heap, root: Root, ranks: Range<usize>) -> Root {
-    if ranks == (0..len(heap, root)) {
-        return root;
+    let (_, from) = split(heap, root, ranks.start);
+    split(heap, from, ranks.len()).0
+}
+
+/// The trees of the entries of `root` below `rank` and of the rest. Each
+/// shares every subtree of `root` the split does not cross, and a side that
+/// keeps every entry is `root` itself.
+fn split(heap: &mut Heap, root: Root, rank: usize) -> (Root, Root) {
+    let Some(at) = root else {
+        return (None, None);
+    };
+    if rank == 0 {
+        return (None, root);
     }
-    let kept: Vec<(Value, Value)> = entries(heap, root)
-        .skip(ranks.start)
-        .take(ranks.len())
-        .collect();
-    build(heap, &kept)
+    let here = *heap.tree_node(at);
+    if rank >= here.size {
+        return (root, None);
+    }
+    let before = len(heap, here.left);
+    if rank <= before {
+        let (below, rest) = split(heap, here.left, rank);
+        (
+            below,
+            Some(join(heap, rest, here.key, here.value, here.right)),
+        )
+    } else {
+        let (below, rest) = split(heap, here.right, rank - before - 1);
+        (
+            Some(join(heap, here.left, here.key, here.value, below)),
+            rest,
+        )
+    }
+}
+
+/// The tree of the entries of `left`, then `key` and `value`, then the
+/// entries of `right`, whose keys ascend in that order, whatever the counts
+/// of the two trees. The new entry goes through the store funnel; every
+/// subtree the join does not cross is shared.
+pub(crate) fn join(
+    heap: &mut Heap,
+    left: Root,
+    key: Value,
+    value: Value,
+    right: Root,
+) -> TreeNodeHandle {
+    let (before, after) = (len(heap, left), len(heap, right));
+    match (left, right) {
+        (None, _) => insert(heap, right, 0, key, value),
+        (_, None) => insert(heap, left, before, key, value),
+        (Some(_), Some(heavy)) if DELTA * before < after => {
+            let here = *heap.tree_node(heavy);
+            let inner = join(heap, left, key, value, here.left);
+            balanced(heap, here.key, here.value, Some(inner), here.right)
+        }
+        (Some(heavy), Some(_)) if DELTA * after < before => {
+            let here = *heap.tree_node(heavy);
+            let inner = join(heap, here.right, key, value, right);
+            balanced(heap, here.key, here.value, here.left, Some(inner))
+        }
+        _ => node(heap, key, value, left, right),
+    }
 }
 
 /// The tree of `root` with the entry `key` and `value` inserted at `rank`,
@@ -112,7 +170,7 @@ pub(crate) fn insert(
 ) -> TreeNodeHandle {
     let Some(at) = root else {
         debug_assert_eq!(rank, 0, "an insertion rank is within the tree");
-        return fresh(heap, key, value, None, None);
+        return node(heap, key, value, None, None);
     };
     let here = *heap.tree_node(at);
     let before = len(heap, here.left);
@@ -141,7 +199,7 @@ pub(crate) fn replace(
         let left = replace(heap, here.left, rank, key, value);
         node(heap, here.key, here.value, Some(left), here.right)
     } else if rank == before {
-        fresh(heap, key, value, here.left, here.right)
+        node(heap, key, value, here.left, here.right)
     } else {
         let right = replace(heap, here.right, rank - before - 1, key, value);
         node(heap, here.key, here.value, here.left, Some(right))
@@ -157,7 +215,7 @@ pub(crate) fn remove(heap: &mut Heap, root: Root, rank: usize) -> Root {
         let left = remove(heap, here.left, rank);
         Some(balanced(heap, here.key, here.value, left, here.right))
     } else if rank == before {
-        join(heap, here.left, here.right)
+        glue(heap, here.left, here.right)
     } else {
         let right = remove(heap, here.right, rank - before - 1);
         Some(balanced(heap, here.key, here.value, here.left, right))
@@ -166,7 +224,7 @@ pub(crate) fn remove(heap: &mut Heap, root: Root, rank: usize) -> Root {
 
 /// The tree of the entries of `left` followed by those of `right`, whose
 /// counts are as one removal leaves them.
-fn join(heap: &mut Heap, left: Root, right: Root) -> Root {
+fn glue(heap: &mut Heap, left: Root, right: Root) -> Root {
     match (left, right) {
         (None, tree) | (tree, None) => tree,
         (Some(left), Some(right)) => {
@@ -230,85 +288,107 @@ fn balanced(heap: &mut Heap, key: Value, value: Value, left: Root, right: Root) 
     }
 }
 
-/// The entries of the tree under `root`, in key order from the front and in
-/// reverse from the back.
+/// The entries of the tree under `root`, in key order.
 pub(crate) fn entries(heap: &Heap, root: Root) -> Entries<'_> {
-    let mut entries = Entries {
+    Entries {
         heap,
-        front: Vec::new(),
-        back: Vec::new(),
-        remaining: len(heap, root),
-    };
-    entries.descend_left(root);
-    entries.descend_right(root);
-    entries
+        cursor: Cursor::new(heap, root, Direction::Forward),
+    }
 }
 
-/// A traversal of a tree from both ends. Each end keeps the path from the
-/// root to the entry it yields next, and the count of entries left stops
-/// the two where they meet.
+/// Which way a cursor walks the keys.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Direction {
+    Forward,
+    Reverse,
+}
+
+/// A place in a walk of a tree: the path of nodes from the root to the entry
+/// it is at, which is the last. It holds handles, not borrows, so a walk
+/// keeps it across calls; it stays valid while its tree is held, as nodes
+/// are never written.
+pub(crate) struct Cursor {
+    root: Root,
+    direction: Direction,
+    path: Path<TreeNodeHandle>,
+}
+
+impl Cursor {
+    /// A cursor at the first entry of the tree under `root` in `direction`.
+    pub(crate) fn new(heap: &Heap, root: Root, direction: Direction) -> Self {
+        let mut cursor = Self {
+            root,
+            direction,
+            path: Path::new(height_bound(len(heap, root))),
+        };
+        cursor.descend(heap, root);
+        cursor
+    }
+
+    /// Puts the cursor back at its first entry.
+    pub(crate) fn reset(&mut self, heap: &Heap) {
+        self.path.clear();
+        self.descend(heap, self.root);
+    }
+
+    /// The key and value of the entry the cursor is at, or `None` past the
+    /// last.
+    pub(crate) fn entry(&self, heap: &Heap) -> Option<(Value, Value)> {
+        let node = heap.tree_node(*self.path.last()?);
+        Some((node.key, node.value))
+    }
+
+    /// Steps to the next entry.
+    pub(crate) fn step(&mut self, heap: &Heap) {
+        let Some(node) = self.path.pop() else {
+            return;
+        };
+        let node = heap.tree_node(node);
+        let after = match self.direction {
+            Direction::Forward => node.right,
+            Direction::Reverse => node.left,
+        };
+        self.descend(heap, after);
+    }
+
+    /// Extends the path down the near side of the tree under `node`.
+    fn descend(&mut self, heap: &Heap, mut node: Root) {
+        while let Some(handle) = node {
+            self.path.push(handle);
+            let here = heap.tree_node(handle);
+            node = match self.direction {
+                Direction::Forward => here.left,
+                Direction::Reverse => here.right,
+            };
+        }
+    }
+}
+
+/// The most nodes a path from the root of a tree of `count` entries holds,
+/// its height. Each child of a node holds at most `DELTA / (DELTA + 1)` of
+/// the node's entries, as the balance keeps one child's count at most
+/// `DELTA` times the other's, so a path of `h` nodes needs at least
+/// `(4 / 3)^(h - 1)` entries: `h <= log2(count) / log2(4 / 3) + 1`, below
+/// `5 / 2 * log2(count) + 1`. A count's bit length bounds its `log2`.
+fn height_bound(count: usize) -> usize {
+    (usize::BITS - count.leading_zeros()) as usize * 5 / 2 + 1
+}
+
+/// A cursor read with the heap it walks: the borrowing traversal.
 pub(crate) struct Entries<'h> {
     heap: &'h Heap,
-    front: Vec<TreeNodeHandle>,
-    back: Vec<TreeNodeHandle>,
-    remaining: usize,
-}
-
-impl Entries<'_> {
-    /// Extends the front path down the left side of the tree under `node`.
-    fn descend_left(&mut self, mut node: Root) {
-        while let Some(handle) = node {
-            self.front.push(handle);
-            node = self.heap.tree_node(handle).left;
-        }
-    }
-
-    /// Extends the back path down the right side of the tree under `node`.
-    fn descend_right(&mut self, mut node: Root) {
-        while let Some(handle) = node {
-            self.back.push(handle);
-            node = self.heap.tree_node(handle).right;
-        }
-    }
+    cursor: Cursor,
 }
 
 impl Iterator for Entries<'_> {
     type Item = (Value, Value);
 
     fn next(&mut self) -> Option<Self::Item> {
-        if self.remaining == 0 {
-            return None;
-        }
-        self.remaining -= 1;
-        let node = self.front.pop()?;
-        let TreeNode {
-            key, value, right, ..
-        } = *self.heap.tree_node(node);
-        self.descend_left(right);
-        Some((key, value))
-    }
-
-    fn size_hint(&self) -> (usize, Option<usize>) {
-        (self.remaining, Some(self.remaining))
+        let entry = self.cursor.entry(self.heap)?;
+        self.cursor.step(self.heap);
+        Some(entry)
     }
 }
-
-impl DoubleEndedIterator for Entries<'_> {
-    fn next_back(&mut self) -> Option<Self::Item> {
-        if self.remaining == 0 {
-            return None;
-        }
-        self.remaining -= 1;
-        let node = self.back.pop()?;
-        let TreeNode {
-            key, value, left, ..
-        } = *self.heap.tree_node(node);
-        self.descend_right(left);
-        Some((key, value))
-    }
-}
-
-impl ExactSizeIterator for Entries<'_> {}
 
 #[cfg(test)]
 mod tests;

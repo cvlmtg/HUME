@@ -184,6 +184,30 @@ fn keys_that_share_one_hash_under_a_comparator_that_answers_at_once_stay_apart()
 }
 
 #[test]
+fn a_hashmap_of_the_eq_or_eqv_comparator_keys_on_identity() {
+    let mut interpreter = importing();
+    eval(
+        &mut interpreter,
+        "(define x (list 1 2))
+         (define y (list 1 2))
+         (define by-eq (hashmap (make-eq-comparator) x 'x y 'y))
+         (define by-eqv (hashmap (make-eqv-comparator) x 'x y 'y 2.5 'real))",
+    );
+    assert_values(
+        &mut interpreter,
+        &[
+            ("(hashmap-size by-eq)", "2"),
+            ("(hashmap-ref by-eq x)", "x"),
+            ("(hashmap-ref by-eq y)", "y"),
+            ("(hashmap-ref/default by-eq (list 1 2) 'none)", "none"),
+            ("(hashmap-size by-eqv)", "3"),
+            ("(hashmap-ref by-eqv y)", "y"),
+            ("(hashmap-ref by-eqv 2.5)", "real"),
+        ],
+    );
+}
+
+#[test]
 fn a_standard_equality_implies_the_hash_of_a_comparator_made_with_none() {
     let mut interpreter = importing();
     eval(
@@ -390,20 +414,179 @@ fn an_argument_of_the_wrong_shape_raises() {
 }
 
 #[test]
-fn the_default_comparator_keeps_two_procedures_a_registered_comparator_equates_apart() {
+fn the_default_comparator_hashes_a_registered_type_by_its_registered_comparator() {
     let mut interpreter = importing();
-    eval(
-        &mut interpreter,
-        "(comparator-register-default!
-           (make-comparator procedure? (lambda (a b) #t) (lambda (a b) #f) (lambda (obj) 200)))",
-    );
     assert_values(
         &mut interpreter,
         &[(
-            "(hashmap-size (hashmap d (lambda () #t) 1 (lambda () #f) 2))",
-            "2",
+            "(= (default-hash car) (comparator-hash (make-eq-comparator) car))",
+            "#t",
         )],
     );
+    eval(
+        &mut interpreter,
+        "(import (srfi 113))
+         (define (p) 1) (define (q) 2) (define (r) 3)
+         (comparator-register-default!
+           (make-comparator procedure? (lambda (a b) #t) (lambda (a b) #f) (lambda (obj) 200)))
+         (define two (hashmap d p 1 q 2))
+         (define elements (set d p q))",
+    );
+    assert_values(
+        &mut interpreter,
+        &[
+            ("(comparator-hash d p)", "200"),
+            ("(default-hash p)", "200"),
+            ("(= (default-hash (list p)) (default-hash (list q)))", "#t"),
+            ("(hashmap-size two)", "1"),
+            ("(hashmap-ref two r)", "1"),
+            ("(set-size elements)", "1"),
+            ("(set-contains? elements r)", "#t"),
+        ],
+    );
+    eval(
+        &mut interpreter,
+        "(define-record-type thing (make-thing) thing?)
+         (comparator-register-default!
+           (make-comparator thing? eq? (lambda (a b) #f) (lambda (obj) (car obj))))",
+    );
+    assert_eq!(
+        eval_error(&mut interpreter, "(default-hash (make-thing))").message(),
+        "not a pair"
+    );
+}
+
+#[test]
+fn the_default_comparator_hashes_a_collection_a_registered_comparator_accepts_by_that_comparator() {
+    let mut interpreter = importing();
+    eval(
+        &mut interpreter,
+        "(import (srfi 113) (srfi 146))
+         (define small (set d 1 2))
+         (define (upto n) (let loop ((i n) (all (quote ()))) (if (= i 0) all (loop (- i 1) (cons i all)))))
+         (define large (list->set d (upto 100)))
+         (define before (list (default-hash small) (default-hash (list large))))
+         (define keyed (hashmap d small 'small (list large) 'large))
+         (comparator-register-default!
+           (make-comparator mapping? (lambda (a b) #t) (lambda (a b) #f) (lambda (m) 7)))
+         (define m1 (mapping d 'a 1))
+         (define m2 (mapping d 'b 2))",
+    );
+    assert_values(
+        &mut interpreter,
+        &[
+            ("(=? d m1 m2)", "#t"),
+            ("(default-hash m1)", "7"),
+            ("(= (default-hash m1) (default-hash m2))", "#t"),
+            (
+                "(= (default-hash (list m1)) (default-hash (list m2)))",
+                "#t",
+            ),
+            ("(hashmap-size (hashmap d m1 'x m2 'y))", "1"),
+            ("(hashmap-size (hashmap d (list m1) 'x (list m2) 'y))", "1"),
+            (
+                "(equal? before (list (default-hash small) (default-hash (list large))))",
+                "#t",
+            ),
+            ("(= (default-hash small) (default-hash (set d 2 1)))", "#t"),
+            ("(hashmap-ref keyed (set d 2 1))", "small"),
+            (
+                "(hashmap-ref keyed (list (list->set d (upto 100))))",
+                "large",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_registered_comparator_whose_hash_is_default_hash_leaves_its_values_hashed_as_unregistered() {
+    for registered in [
+        "set-comparator",
+        "bag-comparator",
+        "hashmap-comparator",
+        "(make-comparator thing? eq? #f default-hash)",
+    ] {
+        let mut interpreter = importing();
+        eval(
+            &mut interpreter,
+            "(import (srfi 113))
+             (define-record-type thing (make-thing) thing?)
+             (define one (make-thing))
+             (define other (make-thing))
+             (define (collections) (list (set d 'a 'b) (bag d 'a 'a) (hashmap d 'a 1)))
+             (define before (map default-hash (collections)))",
+        );
+        eval(
+            &mut interpreter,
+            &format!("(comparator-register-default! {registered})"),
+        );
+        assert_values(
+            &mut interpreter,
+            &[
+                ("(equal? (map default-hash (collections)) before)", "#t"),
+                ("(set-contains? (set d (set d 'a 'b)) (set d 'b 'a))", "#t"),
+                ("(= (default-hash one) (default-hash one))", "#t"),
+                ("(set-contains? (set d one) one)", "#t"),
+                ("(set-contains? (set d one) other)", "#f"),
+            ],
+        );
+    }
+}
+
+#[test]
+fn a_comparator_that_accepts_every_value_cannot_be_registered() {
+    let mut interpreter = importing();
+    for comparator in [
+        "(make-default-comparator)",
+        "(make-eq-comparator)",
+        "(make-eqv-comparator)",
+        "(make-equal-comparator)",
+    ] {
+        let source = format!("(comparator-register-default! {comparator})");
+        assert_eq!(
+            eval_error(&mut interpreter, &source).message(),
+            "comparator accepts every value"
+        );
+    }
+    assert_values(&mut interpreter, &[("(=? d (list 1) (list 1))", "#t")]);
+}
+
+#[test]
+fn a_registered_hash_that_calls_back_into_the_default_comparator_takes_frames_up_to_the_limit() {
+    let mut interpreter = importing();
+    eval(
+        &mut interpreter,
+        "(define-record-type thing (make-thing) thing?)
+         (comparator-register-default!
+           (make-comparator thing? eq? #f (comparator-hash-function (make-default-comparator))))",
+    );
+    assert_eq!(
+        eval_error(&mut interpreter, "(default-hash (make-thing))").message(),
+        "recursion limit exceeded"
+    );
+}
+
+#[test]
+fn a_hashmap_whose_key_holds_it_writes_hashes_and_compares_to_an_end() {
+    let mut interpreter = importing();
+    eval(
+        &mut interpreter,
+        "(define (self-keyed)
+           (let* ((v (vector #f)) (h (hashmap d (vector v) 'x)))
+             (vector-set! v 0 h)
+             h))
+         (define h (self-keyed))
+         (define g (self-keyed))",
+    );
+    assert_values(
+        &mut interpreter,
+        &[
+            ("(= (default-hash h) (default-hash g))", "#t"),
+            ("(=? d (list h) (list g))", "#t"),
+            ("(equal? h g)", "#t"),
+        ],
+    );
+    insta::assert_snapshot!(write(&mut interpreter, "h"), @"#0=#<hashmap (#(#(#0#)) . x)>");
 }
 
 #[test]
@@ -882,105 +1065,6 @@ fn default_hash_gives_equal_hashmaps_one_hash_and_returns_on_one_that_holds_itse
             ("(exact-integer? (default-hash holding))", "#t"),
         ],
     );
-}
-
-#[test]
-fn every_hashmap_export_that_stores_a_key_freezes_it_and_leaves_a_stored_value_writable() {
-    const STORING: &[(&str, &str)] = &[
-        ("hashmap", "(hashmap lc k v)"),
-        ("alist->hashmap", "(alist->hashmap lc (list (cons k v)))"),
-        (
-            "alist->hashmap!",
-            "(alist->hashmap! (hashmap lc) (list (cons k v)))",
-        ),
-        ("hashmap-adjoin", "(hashmap-adjoin (hashmap lc) k v)"),
-        ("hashmap-adjoin!", "(hashmap-adjoin! (hashmap lc) k v)"),
-        ("hashmap-set", "(hashmap-set (hashmap lc) k v)"),
-        ("hashmap-set!", "(hashmap-set! (hashmap lc) k v)"),
-        ("hashmap-replace", "(hashmap-replace one k v)"),
-        ("hashmap-replace!", "(hashmap-replace! one k v)"),
-        (
-            "hashmap-intern",
-            "(hashmap-intern (hashmap lc) k (lambda () v))",
-        ),
-        (
-            "hashmap-intern!",
-            "(hashmap-intern! (hashmap lc) k (lambda () v))",
-        ),
-        (
-            "hashmap-update",
-            "(hashmap-update (hashmap lc) k (lambda (x) v) (lambda () 'd))",
-        ),
-        (
-            "hashmap-update!",
-            "(hashmap-update! (hashmap lc) k (lambda (x) v) (lambda () 'd))",
-        ),
-        (
-            "hashmap-update/default",
-            "(hashmap-update/default (hashmap lc) k (lambda (x) v) 'd)",
-        ),
-        (
-            "hashmap-update!/default",
-            "(hashmap-update!/default (hashmap lc) k (lambda (x) v) 'd)",
-        ),
-        (
-            "hashmap-search",
-            "(hashmap-search (hashmap lc) k (lambda (insert ignore) (insert v 'r))
-                            (lambda (key value update remove) (ignore 'r)))",
-        ),
-        (
-            "hashmap-search!",
-            "(hashmap-search! (hashmap lc) k (lambda (insert ignore) (insert v 'r))
-                             (lambda (key value update remove) (ignore 'r)))",
-        ),
-        (
-            "hashmap-unfold",
-            "(hashmap-unfold (lambda (s) (> s 0)) (lambda (s) (values k v))
-                            (lambda (s) (+ s 1)) 0 lc)",
-        ),
-        (
-            "hashmap-map",
-            "(hashmap-map (lambda (key value) (values k v)) lc ints)",
-        ),
-        (
-            "hashmap-union",
-            "(hashmap-union (hashmap lc) (hashmap lc k v))",
-        ),
-        (
-            "hashmap-union!",
-            "(hashmap-union! (hashmap lc) (hashmap lc k v))",
-        ),
-        ("hashmap-xor", "(hashmap-xor (hashmap lc) (hashmap lc k v))"),
-        (
-            "hashmap-xor!",
-            "(hashmap-xor! (hashmap lc) (hashmap lc k v))",
-        ),
-    ];
-    let names = srfi_146_hash_names();
-    let mut interpreter = importing();
-    eval(
-        &mut interpreter,
-        "(define lc (make-list-comparator d list? null? car cdr))
-         (define one (hashmap lc (list 1) 'old))
-         (define ints (hashmap c 1 'one))",
-    );
-    for &(name, call) in STORING {
-        assert!(names.iter().any(|n| n == name), "{name} is no export");
-        eval(
-            &mut interpreter,
-            "(define k (list 1)) (define v (vector 1 2))",
-        );
-        eval(
-            &mut interpreter,
-            &format!("(call-with-values (lambda () {call}) list)"),
-        );
-        let error = eval_error(&mut interpreter, "(set-car! k 2)");
-        assert_eq!(error.message(), "immutable object", "{name}");
-        assert_values(
-            &mut interpreter,
-            &[("(begin (vector-set! v 0 9) (vector-ref v 0))", "9")],
-        );
-    }
 }
 
 #[test]

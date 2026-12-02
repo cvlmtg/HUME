@@ -235,16 +235,3 @@ fn a_linear_catenate_with_a_second_argument_that_is_no_mapping_spends_neither() 
         &[("(mapping->alist a)", "((1 . one) (2 . two))")],
     );
 }
-
-#[test]
-fn a_catenated_key_is_frozen() {
-    let mut interpreter = importing_halves();
-    eval(
-        &mut interpreter,
-        "(define lc (make-list-comparator c list? null? car cdr))
-         (define k (list 5))
-         (define joined (mapping-catenate lc (mapping/ordered lc (list 1) 'a) k 'b (mapping/ordered lc (list 9) 'c)))",
-    );
-    let error = eval_error(&mut interpreter, "(set-car! k 2)");
-    assert_eq!(error.message(), "immutable object");
-}

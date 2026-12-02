@@ -121,13 +121,10 @@ pub(crate) fn start(machine: &mut Machine<'_>, modify: Modify) -> Result<Next, E
 /// whose value it goes on with.
 pub(super) fn at(machine: &mut Machine<'_>, modify: Modify, place: Place) -> Result<Next, Error> {
     let collection = Collection::narrowed(machine.slot(0));
-    let present = collection.value_at(machine.heap, place);
+    let present = place.value(machine.heap);
     match (modify, present) {
         (Modify::Intern(_, twin), Some(value)) => {
-            let result = match twin {
-                Twin::Pure => machine.slot(0),
-                Twin::Linear => collection.share(machine.heap),
-            };
+            let result = collection.unchanged(machine.heap, twin);
             Ok(machine.give_values(&[result, value]))
         }
         (Modify::Intern(..), None) => {
@@ -238,13 +235,13 @@ pub(crate) fn resumed(
 /// collection tail-calls `failure`.
 pub(crate) fn pop(machine: &mut Machine<'_>, kind: Kind, twin: Twin) -> Result<Next, Error> {
     let collection = take(machine.heap, machine.slot(0), kind, twin)?;
-    let Some((place, key, value)) = collection.first(machine.heap) else {
+    let Some((numbers, key, value)) = collection.first(machine.heap) else {
         return match machine.slots().get(1) {
             Some(&failure) => Ok(machine.tail_call(failure, &[])),
             None => Err(kind.collection_empty(machine.slot(0))),
         };
     };
-    let popped = collection.removed(machine.heap, place);
+    let popped = collection.removed(machine.heap, numbers);
     Ok(machine.give_values(&[popped, key, value]))
 }
 

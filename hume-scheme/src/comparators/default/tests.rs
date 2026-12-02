@@ -162,7 +162,7 @@ fn a_comparator_registered_compares_what_its_type_test_accepts() {
             ("(<? d car (eof-object))", "#t"),
             ("(=? d car (eof-object))", "#f"),
             ("(= (comparator-hash d car) (default-hash car))", "#t"),
-            ("(= (comparator-hash d car) 200)", "#f"),
+            ("(= (comparator-hash d car) 200)", "#t"),
         ],
     );
 }

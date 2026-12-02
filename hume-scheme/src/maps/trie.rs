@@ -19,6 +19,7 @@
 
 use std::slice;
 
+use super::path::Path;
 use crate::heap::{Child, Entry, Heap, TrieNode, TrieNodeHandle};
 use crate::value::Value;
 
@@ -115,13 +116,6 @@ fn leaf(heap: &mut Heap, hash: u32, entries: Vec<Child>) -> Option<Child> {
     }
 }
 
-/// The entry of `key` and `value`, as a trie stores it: the key is frozen,
-/// so mutating it raises `immutable object`; the value is not.
-fn fresh(heap: &mut Heap, key: Value, value: Value) -> Entry {
-    heap.freeze(key);
-    Entry { key, value }
-}
-
 /// The trie of `root` with an entry `key` and `value` added at the end of
 /// the entries of `hash`.
 pub(crate) fn append(
@@ -133,7 +127,7 @@ pub(crate) fn append(
 ) -> TrieNodeHandle {
     let single = Child::Single {
         hash,
-        entry: fresh(heap, key, value),
+        entry: Entry { key, value },
     };
     match root {
         Some(node) => add(heap, node, 0, single),
@@ -220,7 +214,7 @@ pub(crate) fn replace(
 ) -> TrieNodeHandle {
     let single = Child::Single {
         hash,
-        entry: fresh(heap, key, value),
+        entry: Entry { key, value },
     };
     let node = root.expect("a replaced entry is in the trie");
     replaced(heap, node, 0, index, single)
@@ -308,11 +302,24 @@ fn without(heap: &mut Heap, node: TrieNodeHandle, level: u32, hash: u32, index: 
     }
 }
 
+/// Where the run of a hash lies: the node whose children hold the hash's
+/// child, and that child's place among them. It names a node the trie it
+/// was read from holds, so it stays valid while that trie is held.
+#[derive(Clone, Copy)]
+pub(crate) struct RunAddress {
+    node: TrieNodeHandle,
+    place: u32,
+}
+
 /// The entries of `hash`, first added first.
 pub(crate) fn run(heap: &Heap, root: Root, hash: u32) -> Run<'_> {
-    let Some(mut node) = root else {
-        return Run(&[]);
-    };
+    address(heap, root, hash).map_or(Run(&[]), |address| run_at(heap, address))
+}
+
+/// The address of the run of `hash`, or `None` when the trie holds no entry
+/// of it.
+pub(crate) fn address(heap: &Heap, root: Root, hash: u32) -> Option<RunAddress> {
+    let mut node = root?;
     let mut level = 0;
     loop {
         let TrieNode {
@@ -322,94 +329,193 @@ pub(crate) fn run(heap: &Heap, root: Root, hash: u32) -> Run<'_> {
         } = *heap.trie_node(node);
         let place = place(hash, level);
         if bitmap & (1 << place) == 0 {
-            return Run(&[]);
+            return None;
         }
-        match &children[before(bitmap, place)] {
+        let at = before(bitmap, place);
+        match &children[at] {
             Child::Branch(below) => node = *below,
-            held if held.hash() == hash => return held.run(heap),
-            Child::Single { .. } | Child::Run { .. } => return Run(&[]),
+            held if held.hash() == hash => {
+                let place = u32::try_from(at).expect("a node has at most 32 children");
+                return Some(RunAddress { node, place });
+            }
+            Child::Single { .. } | Child::Run { .. } => return None,
         }
         level += 1;
     }
 }
 
-/// The hash and the entry `index` places into the traversal order, `None`
-/// past the last.
-pub(crate) fn entry_at(heap: &Heap, root: Root, mut index: usize) -> Option<(u32, Entry)> {
-    let mut node = root?;
-    loop {
-        let mut next = None;
-        for child in &heap.trie_node(node).children {
-            let count = child.count(heap);
-            if index >= count {
-                index -= count;
-            } else if let Child::Branch(below) = child {
-                next = Some(*below);
-                break;
-            } else {
-                return child
-                    .run(heap)
-                    .get(index)
-                    .map(|entry| (child.hash(), entry));
-            }
-        }
-        node = next?;
+/// The run at `address`.
+pub(crate) fn run_at(heap: &Heap, address: RunAddress) -> Run<'_> {
+    address.child(heap).run(heap)
+}
+
+impl RunAddress {
+    /// The child the address names, or `None` past its node's last.
+    fn get(self, heap: &Heap) -> Option<&Child> {
+        heap.trie_node(self.node).children.get(self.place as usize)
+    }
+
+    fn child(self, heap: &Heap) -> &Child {
+        self.get(heap).expect("a run's address names a child")
     }
 }
 
-/// The trie of the entries `entries`, each with its hash, whose entries of
-/// one hash keep their order.
+/// The trie of `entries`, each with its hash, in the traversal order of a
+/// trie that held them. It is the trie appending them in order builds, and
+/// allocates each of its nodes once.
 pub(crate) fn build(heap: &mut Heap, entries: &[(u32, Entry)]) -> Root {
-    entries.iter().fold(None, |root, &(hash, entry)| {
-        Some(append(heap, root, hash, entry.key, entry.value))
+    (!entries.is_empty()).then(|| built(heap, entries, 0))
+}
+
+/// The node at `level` of `entries`, which are some, share the places of
+/// their hashes above `level`, and lie in traversal order: those of one
+/// place at this level are adjacent, the places ascending.
+fn built(heap: &mut Heap, entries: &[(u32, Entry)], level: u32) -> TrieNodeHandle {
+    let mut children = Vec::new();
+    let mut bitmap = 0;
+    let mut rest = entries;
+    while let Some(&(hash, _)) = rest.first() {
+        let at = place(hash, level);
+        debug_assert!(bitmap >> at == 0, "entries in traversal order");
+        let ends = rest
+            .iter()
+            .position(|&(other, _)| place(other, level) != at)
+            .unwrap_or(rest.len());
+        let (group, after) = rest.split_at(ends);
+        let child = if group.iter().all(|&(other, _)| other == hash) {
+            let singles = group
+                .iter()
+                .map(|&(hash, entry)| Child::Single { hash, entry })
+                .collect();
+            leaf(heap, hash, singles).expect("a group holds an entry")
+        } else {
+            Child::Branch(built(heap, group, level + 1))
+        };
+        children.push(child);
+        bitmap |= 1 << at;
+        rest = after;
+    }
+    heap.alloc_trie_node(TrieNode {
+        count: entries.len(),
+        bitmap,
+        children: children.into(),
     })
 }
 
-/// The entries of the trie under `root`, in hash order, those of one hash
-/// first added first.
-pub(crate) fn entries(heap: &Heap, root: Root) -> impl Iterator<Item = Entry> + '_ {
-    runs(heap, root).flat_map(|(_, run)| run.iter())
+/// The entries of the trie under `root`, each with its hash, in hash order,
+/// those of one hash first added first.
+pub(crate) fn hashed_entries(heap: &Heap, root: Root) -> impl Iterator<Item = (u32, Entry)> + '_ {
+    let mut cursor = Cursor::new(heap, root);
+    std::iter::from_fn(move || {
+        let entry = cursor.entry(heap)?;
+        cursor.step(heap);
+        Some(entry)
+    })
 }
 
 /// The hash of each entry of the trie under `root`, in hash order.
 pub(crate) fn hashes(heap: &Heap, root: Root) -> impl Iterator<Item = u32> + '_ {
-    runs(heap, root).flat_map(|(hash, run)| std::iter::repeat_n(hash, run.len()))
+    hashed_entries(heap, root).map(|(hash, _)| hash)
 }
 
-/// The hashes of the trie under `root`, in hash order, each with its
-/// entries.
-pub(crate) fn runs(heap: &Heap, root: Root) -> Runs<'_> {
-    Runs {
-        heap,
-        stack: root
-            .map(|node| (&*heap.trie_node(node).children, 0))
-            .into_iter()
-            .collect(),
+/// How many levels a trie has at most, the most nodes a cursor's path
+/// holds: a node reads [`BITS`] bits of a 32-bit hash.
+const LEVELS: usize = 32_usize.div_ceil(BITS as usize);
+
+/// A place in a walk of a trie, in hash order: the path from the root of
+/// each node the walk is inside and the place among its children of the
+/// child it is in, the last being the address of the run it is in, and the
+/// index of the entry it is at in that run. It holds handles, not borrows,
+/// so a walk keeps it across calls; it stays valid while its trie is held,
+/// as nodes are never written.
+pub(crate) struct Cursor {
+    root: Root,
+    path: Path<RunAddress>,
+    index: usize,
+}
+
+impl Cursor {
+    /// A cursor at the first entry of the trie under `root`.
+    pub(crate) fn new(heap: &Heap, root: Root) -> Self {
+        let mut cursor = Self {
+            root,
+            path: Path::new(LEVELS),
+            index: 0,
+        };
+        cursor.reset(heap);
+        cursor
     }
-}
 
-/// The traversal [`runs`] returns.
-pub(crate) struct Runs<'h> {
-    heap: &'h Heap,
-    /// The children of each node the traversal is inside, and how many of
-    /// them it has taken.
-    stack: Vec<(&'h [Child], usize)>,
-}
+    /// Puts the cursor back at its first entry.
+    pub(crate) fn reset(&mut self, heap: &Heap) {
+        self.path.clear();
+        self.index = 0;
+        if let Some(node) = self.root {
+            self.path.push(RunAddress { node, place: 0 });
+            self.settle(heap);
+        }
+    }
 
-impl<'h> Iterator for Runs<'h> {
-    type Item = (u32, Run<'h>);
+    /// The hash of the run the cursor is in, and the run, or `None` past
+    /// the last.
+    pub(crate) fn run<'h>(&self, heap: &'h Heap) -> Option<(u32, Run<'h>)> {
+        let child = self.path.last()?.child(heap);
+        Some((child.hash(), child.run(heap)))
+    }
 
-    fn next(&mut self) -> Option<Self::Item> {
-        loop {
-            let (children, taken) = self.stack.last_mut()?;
-            let Some(child) = children.get(*taken) else {
-                self.stack.pop();
-                continue;
-            };
-            *taken += 1;
-            match child {
-                Child::Branch(below) => self.stack.push((&self.heap.trie_node(*below).children, 0)),
-                held => return Some((held.hash(), held.run(self.heap))),
+    /// The hash and the entry the cursor is at, or `None` past the last.
+    pub(crate) fn entry(&self, heap: &Heap) -> Option<(u32, Entry)> {
+        let child = self.path.last()?.child(heap);
+        let entry = match child {
+            Child::Single { entry, .. } => *entry,
+            held => held
+                .run(heap)
+                .get(self.index)
+                .expect("a cursor's index is within its run"),
+        };
+        Some((child.hash(), entry))
+    }
+
+    /// Steps to the next entry.
+    pub(crate) fn step(&mut self, heap: &Heap) {
+        let Some(address) = self.path.last() else {
+            return;
+        };
+        let length = match address.child(heap) {
+            Child::Single { .. } => 1,
+            held => held.run(heap).len(),
+        };
+        self.index += 1;
+        if self.index == length {
+            self.next_run(heap);
+        }
+    }
+
+    /// Steps to the first entry of the next run.
+    pub(crate) fn next_run(&mut self, heap: &Heap) {
+        self.index = 0;
+        if let Some(top) = self.path.last_mut() {
+            top.place += 1;
+            self.settle(heap);
+        }
+    }
+
+    /// Moves the path from the place it names to the next run at or after
+    /// it: down a branch, or up past a node whose children are spent.
+    fn settle(&mut self, heap: &Heap) {
+        while let Some(&address) = self.path.last() {
+            match address.get(heap) {
+                Some(Child::Branch(below)) => self.path.push(RunAddress {
+                    node: *below,
+                    place: 0,
+                }),
+                Some(Child::Single { .. } | Child::Run { .. }) => return,
+                None => {
+                    self.path.pop();
+                    if let Some(top) = self.path.last_mut() {
+                        top.place += 1;
+                    }
+                }
             }
         }
     }

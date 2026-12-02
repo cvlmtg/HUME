@@ -133,6 +133,7 @@ use crate::heap::{EnvironmentHandle, Heap, HeapRef, PairHandle, StringHandle};
 use crate::symbol::Symbol;
 use crate::toplevel::{Reading, TopLevel};
 use crate::value::Value;
+pub(crate) use core::SRFI_128_SYNTAX;
 pub(crate) use environment::{Environment, Export, ImportConflict};
 pub(crate) use include::{Refusal as CondExpandRefusal, select_declarations};
 use stx::Identifier;

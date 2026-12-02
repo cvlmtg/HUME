@@ -6,9 +6,9 @@
 use rustc_hash::FxHashSet;
 
 use super::LibraryNamePart;
-use crate::builtin::{Builtin, Variable};
+use crate::builtin::{Builtin, Variable, located};
 use crate::comparators;
-use crate::compiler::Environment;
+use crate::compiler::{Environment, SRFI_128_SYNTAX};
 use crate::heap::{EnvironmentHandle, Heap};
 use crate::maps;
 use crate::symbol::Symbol;
@@ -67,7 +67,7 @@ const LIBRARIES: &[ProvidedLibrary] = &[
             comparators::hash::PROCEDURES,
         ],
         variables: &[],
-        syntax: &[Symbol::HASH_BOUND, Symbol::HASH_SALT, Symbol::COMPARATOR_IF],
+        syntax: SRFI_128_SYNTAX,
     },
     ProvidedLibrary {
         name: &[SRFI, Member::Integer(146)],
@@ -161,16 +161,14 @@ pub(super) fn environment(heap: &mut Heap) -> EnvironmentHandle {
             continue;
         }
         let (name, native) = builtin.alloc(heap);
-        let slot = heap.locations_mut().bound(name, Value::Native(native));
-        variables.push((name, slot));
+        variables.push(located(heap, name, Value::Native(native)));
     }
     for variable in LIBRARIES.iter().flat_map(|library| library.variables) {
         if !bound.insert(variable.name()) {
             continue;
         }
         let (name, value) = variable.alloc(heap);
-        let slot = heap.locations_mut().bound(name, value);
-        variables.push((name, slot));
+        variables.push(located(heap, name, value));
     }
     let mut keywords = FxHashSet::default();
     let syntax = LIBRARIES

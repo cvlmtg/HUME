@@ -79,13 +79,18 @@
 //! Every write to the contents of a pair, vector or string, and a program's
 //! write to a bytevector, takes a [`Writable`] handle. Two places make one:
 //! [`Heap::writable`], once it finds clear the immutable flag
-//! [`Heap::freeze`] sets on a literal constant or a stored key, and
+//! [`Heap::freeze`] sets on a literal constant, and
 //! [`Heap::fresh_pair`], [`Heap::fresh_vector`] and [`Heap::fresh_text`],
 //! for the object they allocate, which is neither.
 //!
-//! A handle's number never leaves this module: public handles compare for
-//! identity and cannot be hashed, ordered or printed. Inside the crate,
-//! [`HeapRef`] is an object's hashable identity.
+//! A handle's number leaves this module only through
+//! [`HeapRef::identity`]: public handles compare for identity and cannot be
+//! hashed, ordered or printed. Inside the crate, [`HeapRef`] is an object's
+//! hashable identity, and `identity` its number, unique among the live
+//! objects of one kind, fixed for the object's life and the same for the
+//! same sequence of allocations. Only the comparators read it: the identity
+//! hash of `eq?` and `eqv?`, and the default comparator's order of values
+//! of no named kind, so Scheme code can observe it.
 //!
 //! A free slot holds no object, so it owns nothing. Every slot holds a
 //! generation, which allocating into the slot advances. A handle carries the
@@ -250,8 +255,8 @@ pub(crate) struct TrieNodeHandle(SlotRef);
 pub(crate) struct BoxHandle(SlotRef);
 
 /// The handle of a pair, vector, string or bytevector: a kind of object
-/// [`Heap::freeze`] can make a literal constant or a stored key, which
-/// [`Heap::writable`] checks for. The crate does not export it, so no other
+/// [`Heap::freeze`] can make a literal constant, which [`Heap::writable`]
+/// checks for. The crate does not export it, so no other
 /// crate implements it.
 pub trait Freezable: Copy {
     /// The object as a value.
@@ -282,7 +287,7 @@ impl Freezable for BytevectorHandle {
     }
 }
 
-/// A handle whose object is no literal constant or stored key:
+/// A handle whose object is no literal constant:
 /// [`Heap::writable`] checked it, or a fresh allocation made it. It is the
 /// only handle a write to an object's contents takes, so no such write skips
 /// that check.
@@ -1099,9 +1104,8 @@ enum Slot<T> {
 /// An occupied slot's object and what the slot keeps beside it.
 struct Live<T> {
     generation: u32,
-    /// Whether the object is a literal constant or a key a collection
-    /// stores, which a program must not change. Set by [`Heap::freeze`],
-    /// never cleared.
+    /// Whether the object is a literal constant, which a program must not
+    /// change. Set by [`Heap::freeze`], never cleared.
     immutable: bool,
     object: T,
 }
@@ -1783,8 +1787,8 @@ impl Heap {
         }
     }
 
-    /// Whether `object` is a literal constant or a stored key, which
-    /// [`Heap::freeze`] marked.
+    /// Whether `object` is a literal constant, which [`Heap::freeze`]
+    /// marked.
     pub(crate) fn is_immutable(&self, object: HeapRef) -> bool {
         match object {
             HeapRef::Pair(slot) => self.pairs.live(slot).immutable,
@@ -1810,7 +1814,7 @@ impl Heap {
     }
 
     /// `handle`, to write through on behalf of a program, or `immutable
-    /// object` when its object is a literal constant or a stored key.
+    /// object` when its object is a literal constant.
     pub fn writable<H: Freezable>(&self, handle: H) -> Result<Writable<H>, Error> {
         let value = handle.value();
         if HeapRef::of(value).is_some_and(|object| self.is_immutable(object)) {
@@ -1824,43 +1828,29 @@ impl Heap {
     /// already marked is not entered again, so a cycle ends the walk and an
     /// object costs one entry in its life. Only a container entered queues
     /// what it holds, so marking a string or a marked object allocates
-    /// nothing.
+    /// nothing. No other kind is entered.
     pub(crate) fn freeze(&mut self, value: Value) {
         let mut pending = Vec::new();
-        let mut next = HeapRef::of(value);
-        while let Some(object) = next {
-            let entered = match object {
-                HeapRef::Pair(slot) => match self.pairs.freeze(slot) {
+        let mut next = Some(value);
+        while let Some(value) = next {
+            let entered = match value {
+                Value::Pair(pair) => match self.pairs.freeze(pair.0) {
                     Some(pair) => {
-                        HeapRef::queue(&mut pending, [pair.cdr, pair.car]);
+                        pending.extend([pair.cdr, pair.car].into_iter().filter(freezable));
                         true
                     }
                     None => false,
                 },
-                HeapRef::Vector(slot) => match self.vectors.freeze(slot) {
+                Value::Vector(vector) => match self.vectors.freeze(vector.0) {
                     Some(elements) => {
-                        pending.extend(elements.iter().copied().filter_map(HeapRef::of));
+                        pending.extend(elements.iter().copied().filter(freezable));
                         true
                     }
                     None => false,
                 },
-                HeapRef::String(slot) => self.strings.freeze(slot).is_some(),
-                HeapRef::Bytevector(slot) => self.bytevectors.freeze(slot).is_some(),
-                HeapRef::Native(_)
-                | HeapRef::Closure(_)
-                | HeapRef::Record(_)
-                | HeapRef::RecordType(_)
-                | HeapRef::ErrorObject(_)
-                | HeapRef::Promise(_)
-                | HeapRef::PromiseState(_)
-                | HeapRef::Comparator(_)
-                | HeapRef::Mapping(_)
-                | HeapRef::TreeNode(_)
-                | HeapRef::Hashed(_)
-                | HeapRef::TrieNode(_)
-                | HeapRef::Environment(_)
-                | HeapRef::Port(_)
-                | HeapRef::Box(_) => false,
+                Value::String(string) => self.strings.freeze(string.0).is_some(),
+                Value::Bytevector(bytevector) => self.bytevectors.freeze(bytevector.0).is_some(),
+                _ => false,
             };
             if entered {
                 #[cfg(test)]
@@ -3034,6 +3024,14 @@ impl Count {
             slots: self.slots - before.slots,
         }
     }
+}
+
+/// Whether `value` is an object [`Heap::freeze`] can enter.
+fn freezable(value: &Value) -> bool {
+    matches!(
+        value,
+        Value::Pair(_) | Value::Vector(_) | Value::String(_) | Value::Bytevector(_)
+    )
 }
 
 #[cfg(test)]

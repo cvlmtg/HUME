@@ -46,6 +46,7 @@ mod counts;
 pub(crate) mod hashed;
 pub(crate) mod iterate;
 pub(crate) mod modify;
+mod path;
 mod range;
 pub(crate) mod relate;
 pub(crate) mod search;
@@ -55,7 +56,10 @@ pub(crate) mod trie;
 pub(crate) mod unfold;
 pub(crate) mod update;
 
+use std::convert::Infallible;
+
 use crate::builtin::Builtin;
+use crate::code::Relation;
 use crate::comparators::{self, Question, ask, holds};
 use crate::error::Error;
 use crate::heap::{
@@ -65,7 +69,8 @@ use crate::heap::{
 use crate::lists;
 use crate::operation::{Answer, Machine, Next, Operation, Pending};
 use crate::value::Value;
-use update::Place;
+use tree::Direction;
+use update::{Numbers, Place};
 
 /// The whole-collection reads that every kind has, and the `$rows` of its
 /// own, as a table of the procedures of `$kind` named from `$prefix`.
@@ -101,11 +106,8 @@ macro_rules! entry_reads {
                 }),
                 Builtin::unary(concat!($prefix, "-keys"), |heap, a| keys(heap, a, $kind)),
                 Builtin::unary(concat!($prefix, "-values"), |heap, a| {
-                    let values: Vec<Value> = narrow(heap, a, $kind)?
-                        .entries(heap)
-                        .into_iter()
-                        .map(|(_, value)| value)
-                        .collect();
+                    let mut values = Vec::new();
+                    narrow(heap, a, $kind)?.for_each_entry(heap, |_, value| values.push(value));
                     Ok(lists::from_slice(heap, &values))
                 }),
                 Builtin::operation(Operation::Entries($kind)),
@@ -176,15 +178,16 @@ pub(crate) enum Kind {
 }
 
 impl Kind {
+    /// What SRFI 146 and SRFI 113 call a collection of this kind:
+    /// `mapping`, `hashmap`, `set` or `bag`.
+    pub(crate) const fn name(self) -> &'static str {
+        named!(self, "")
+    }
+
     /// Whether `value` is a collection of this kind, whatever else is true
     /// of it.
     fn holds(self, value: Value) -> bool {
-        match self {
-            Self::Ordered => matches!(value, Value::Mapping(_)),
-            Self::Hashmap => matches!(value, Value::Hashmap(_)),
-            Self::Set => matches!(value, Value::Set(_)),
-            Self::Bag => matches!(value, Value::Bag(_)),
-        }
+        Collection::of(value).is_some_and(|collection| collection.kind() == self)
     }
 
     /// Whether an entry of a collection of this kind has a value besides
@@ -213,7 +216,7 @@ impl Kind {
     /// once in every other.
     pub(crate) fn occurrences(self, stored: Value) -> usize {
         match self {
-            Self::Bag => stored.as_count(),
+            Self::Bag => usize::try_from(counts::of(stored)).expect("a bag's count is positive"),
             Self::Ordered | Self::Hashmap | Self::Set => 1,
         }
     }
@@ -317,10 +320,8 @@ impl From<Trie> for HeapRef {
 impl Trie {
     /// `value`, which is a hashmap, a set or a bag.
     pub(crate) fn narrowed(value: Value) -> Self {
-        match value {
-            Value::Hashmap(hashmap) => Self::Hashmap(hashmap),
-            Value::Set(set) => Self::Set(set),
-            Value::Bag(bag) => Self::Bag(bag),
+        match Collection::of(value) {
+            Some(Collection::Trie(trie)) => trie,
             _ => unreachable!("a hashed collection was checked to be one"),
         }
     }
@@ -349,6 +350,122 @@ impl Trie {
             Self::Set(set) => Value::Set(set),
             Self::Bag(bag) => Value::Bag(bag),
         }
+    }
+}
+
+/// A walk of a collection's entries, in the order it reads in or, for a
+/// mapping, in reverse: the tree's cursor or the trie's. It is the one place
+/// that turns an entry of either structure into its key, its value and, for
+/// a hashed collection, its stored hash. It stays valid while the
+/// collection is held.
+pub(crate) enum Cursor {
+    Ordered(tree::Cursor),
+    Hashed(trie::Cursor),
+}
+
+/// What a cursor reads of the entry it is at: the key, the value and, for a
+/// hashed collection, the stored hash.
+pub(crate) type Read = (Value, Value, Option<u32>);
+
+impl Cursor {
+    /// A cursor at the first entry of `collection` in `direction`, which is
+    /// forward for a hashed collection.
+    pub(crate) fn new(heap: &Heap, collection: Collection, direction: Direction) -> Self {
+        match collection {
+            Collection::Ordered(mapping) => Self::Ordered(tree::Cursor::new(
+                heap,
+                heap.mapping(mapping).root,
+                direction,
+            )),
+            Collection::Trie(trie) => {
+                debug_assert!(
+                    direction == Direction::Forward,
+                    "a trie reads in hash order"
+                );
+                Self::Hashed(trie::Cursor::new(heap, trie.slot(heap).root))
+            }
+        }
+    }
+
+    /// The entry the cursor is at, or `None` past the last.
+    pub(crate) fn entry(&self, heap: &Heap) -> Option<Read> {
+        match self {
+            Self::Ordered(cursor) => cursor.entry(heap).map(|(key, value)| (key, value, None)),
+            Self::Hashed(cursor) => cursor
+                .entry(heap)
+                .map(|(hash, entry)| (entry.key, entry.value, Some(hash))),
+        }
+    }
+
+    pub(crate) fn step(&mut self, heap: &Heap) {
+        match self {
+            Self::Ordered(cursor) => cursor.step(heap),
+            Self::Hashed(cursor) => cursor.step(heap),
+        }
+    }
+}
+
+/// A walk's progress through a collection: its cursor, how many entries it
+/// has passed, and how many occurrences of the entry it is at it has taken,
+/// for a walk that takes a bag's element once per occurrence.
+pub(crate) struct Progress {
+    cursor: Cursor,
+    passed: usize,
+    seen: usize,
+}
+
+impl Progress {
+    pub(crate) fn new(heap: &Heap, collection: Collection, direction: Direction) -> Self {
+        Self {
+            cursor: Cursor::new(heap, collection, direction),
+            passed: 0,
+            seen: 0,
+        }
+    }
+
+    /// The entry the walk is at, or `None` past the last.
+    pub(crate) fn entry(&self, heap: &Heap) -> Option<Read> {
+        self.cursor.entry(heap)
+    }
+
+    /// How many entries the walk has passed: the place of the entry it is
+    /// at in the order it walks in.
+    pub(crate) fn passed(&self) -> usize {
+        self.passed
+    }
+
+    /// Steps past the occurrence the walk is at: to the next occurrence of
+    /// a bag's element when `per_occurrence` and the entry has one left,
+    /// and else to the next entry.
+    pub(crate) fn step(&mut self, heap: &Heap, per_occurrence: bool) {
+        let again = per_occurrence
+            && self
+                .entry(heap)
+                .is_some_and(|(_, count, _)| self.seen + 1 < Kind::Bag.occurrences(count));
+        if again {
+            self.seen += 1;
+        } else {
+            self.seen = 0;
+            self.passed += 1;
+            self.cursor.step(heap);
+        }
+    }
+}
+
+/// A cursor read with the heap it walks: the borrowing traversal of a
+/// collection's entries.
+pub(crate) struct Entries<'h> {
+    heap: &'h Heap,
+    cursor: Cursor,
+}
+
+impl Iterator for Entries<'_> {
+    type Item = Read;
+
+    fn next(&mut self) -> Option<Read> {
+        let read = self.cursor.entry(self.heap)?;
+        self.cursor.step(self.heap);
+        Some(read)
     }
 }
 
@@ -414,8 +531,9 @@ impl Collection {
     /// `u128` since each count is a fixnum.
     fn occurrences(self, heap: &Heap) -> u128 {
         match self {
-            Self::Trie(Trie::Bag(bag)) => trie::entries(heap, heap.bag(bag).root)
-                .map(|entry| entry.value.as_count() as u128)
+            Self::Trie(Trie::Bag(_)) => self
+                .entries(heap)
+                .map(|(_, count, _)| Kind::Bag.occurrences(count) as u128)
                 .sum(),
             _ => self.len(heap) as u128,
         }
@@ -434,10 +552,11 @@ impl Collection {
     /// element once per occurrence.
     fn elements(self, heap: &Heap) -> Vec<Value> {
         let kind = self.kind();
-        self.entries(heap)
-            .into_iter()
-            .flat_map(|(element, stored)| std::iter::repeat_n(element, kind.occurrences(stored)))
-            .collect()
+        let mut elements = Vec::new();
+        self.for_each_entry(heap, |element, stored| {
+            elements.extend(std::iter::repeat_n(element, kind.occurrences(stored)));
+        });
+        elements
     }
 
     pub(crate) fn comparator(self, heap: &Heap) -> ComparatorHandle {
@@ -447,29 +566,11 @@ impl Collection {
         }
     }
 
-    /// The entry `index` places into the order the collection reads in:
-    /// key order for a mapping, hash order for a hashmap.
-    pub(crate) fn entry_at(self, heap: &Heap, index: usize) -> Option<(Value, Value)> {
-        match self {
-            Self::Ordered(mapping) => tree::entry_at(heap, heap.mapping(mapping).root, index),
-            Self::Trie(trie) => trie::entry_at(heap, trie.slot(heap).root, index)
-                .map(|(_, entry)| (entry.key, entry.value)),
-        }
-    }
-
-    /// The key and value of the entry `index` places into the order the
-    /// collection reads in, and for a hashed collection the hash of the key
-    /// as stored, which a walk that locates the key in another collection
-    /// of the same comparator reuses.
-    pub(crate) fn probe_at(self, heap: &Heap, index: usize) -> Option<(Value, Value, Option<u32>)> {
-        match self {
-            Self::Ordered(_) => self
-                .entry_at(heap, index)
-                .map(|(key, value)| (key, value, None)),
-            Self::Trie(trie) => {
-                let (hash, entry) = trie::entry_at(heap, trie.slot(heap).root, index)?;
-                Some((entry.key, entry.value, Some(hash)))
-            }
+    /// The entries, in the order the collection reads in.
+    pub(crate) fn entries(self, heap: &Heap) -> Entries<'_> {
+        Entries {
+            heap,
+            cursor: Cursor::new(heap, self, Direction::Forward),
         }
     }
 
@@ -479,31 +580,21 @@ impl Collection {
     /// and need no ask of the comparator.
     pub(crate) fn picked(self, heap: &mut Heap, chosen: &[usize], inside: bool) -> Value {
         let mut chosen = chosen.iter().copied().peekable();
+        let mut keeps = |index| chosen.next_if_eq(&index).is_some() == inside;
         match self {
-            Self::Ordered(mapping) => {
-                let MappingSlot {
-                    comparator, root, ..
-                } = *heap.mapping(mapping);
+            Self::Ordered(mapping) => with_tree(heap, mapping, |heap, root| {
                 let entries: Vec<(Value, Value)> = tree::entries(heap, root)
                     .enumerate()
-                    .filter(|(rank, _)| chosen.next_if_eq(rank).is_some() == inside)
+                    .filter(|&(rank, _)| keeps(rank))
                     .map(|(_, entry)| entry)
                     .collect();
-                let root = tree::build(heap, &entries);
-                header(heap, comparator, root)
-            }
+                tree::build(heap, &entries)
+            }),
             Self::Trie(trie) => {
-                let HashedSlot {
-                    comparator, root, ..
-                } = *trie.slot(heap);
-                let entries: Vec<(u32, Entry)> = trie::runs(heap, root)
-                    .flat_map(|(hash, run)| run.iter().map(move |entry| (hash, entry)))
-                    .enumerate()
-                    .filter(|(index, _)| chosen.next_if_eq(index).is_some() == inside)
-                    .map(|(_, entry)| entry)
-                    .collect();
-                let root = trie::build(heap, &entries);
-                trie_header(heap, trie.kind(), comparator, root)
+                let Ok(picked) = self.reshaped(heap, trie.kind(), |index, entry| {
+                    Ok::<_, Infallible>(keeps(index).then_some(entry))
+                });
+                picked
             }
         }
     }
@@ -514,77 +605,65 @@ impl Collection {
     /// in and the entry, and returns the entry that stays in its place, or
     /// `None` to drop it. No ask of the comparator is needed, since every
     /// entry keeps its hash.
-    fn reshaped(
+    fn reshaped<E>(
         self,
         heap: &mut Heap,
         kind: Kind,
-        mut change: impl FnMut(usize, Entry) -> Result<Option<Entry>, Error>,
-    ) -> Result<Value, Error> {
+        mut change: impl FnMut(usize, Entry) -> Result<Option<Entry>, E>,
+    ) -> Result<Value, E> {
         let Self::Trie(trie) = self else {
             unreachable!("only a hashed collection is reshaped");
         };
-        let HashedSlot {
-            comparator, root, ..
-        } = *trie.slot(heap);
         let mut kept = Vec::new();
-        let entries = trie::runs(heap, root)
-            .flat_map(|(hash, run)| run.iter().map(move |entry| (hash, entry)))
-            .enumerate();
+        let entries = trie::hashed_entries(heap, trie.slot(heap).root).enumerate();
         for (index, (hash, entry)) in entries {
             if let Some(entry) = change(index, entry)? {
                 kept.push((hash, entry));
             }
         }
-        let root = trie::build(heap, &kept);
-        Ok(trie_header(heap, kind, comparator, root))
+        Ok(with_trie(heap, trie, kind, |heap, _| {
+            trie::build(heap, &kept)
+        }))
     }
 
-    /// The entries, in the order the collection reads in.
-    fn entries(self, heap: &Heap) -> Vec<(Value, Value)> {
-        match self {
-            Self::Ordered(mapping) => tree::entries(heap, heap.mapping(mapping).root).collect(),
-            Self::Trie(trie) => trie::entries(heap, trie.slot(heap).root)
-                .map(|entry| (entry.key, entry.value))
-                .collect(),
-        }
+    /// Calls `visit` on the key and value of each entry, in the order the
+    /// collection reads in.
+    fn for_each_entry(self, heap: &Heap, mut visit: impl FnMut(Value, Value)) {
+        self.entries(heap)
+            .for_each(|(key, value, _)| visit(key, value));
     }
 
     /// A new collection of the same entries, which shares their tree or
     /// trie.
     fn share(self, heap: &mut Heap) -> Value {
         match self {
-            Self::Ordered(mapping) => share(heap, mapping),
-            Self::Trie(trie) => {
-                let HashedSlot {
-                    comparator, root, ..
-                } = *trie.slot(heap);
-                trie_header(heap, trie.kind(), comparator, root)
-            }
+            Self::Ordered(mapping) => with_tree(heap, mapping, |_, root| root),
+            Self::Trie(trie) => with_trie(heap, trie, trie.kind(), |_, root| root),
+        }
+    }
+
+    /// What a procedure of kind `twin` returns for the collection when it
+    /// changes nothing: the collection itself, and a new one of the same
+    /// entries from a linear twin, which spent its argument.
+    fn unchanged(self, heap: &mut Heap, twin: Twin) -> Value {
+        match twin {
+            Twin::Pure => self.value(),
+            Twin::Linear => self.share(heap),
         }
     }
 
     /// The entry the collection reads first, the least of a mapping and the
-    /// first in hash order of a hashmap: its place, key and value, or `None`
-    /// when there is none.
-    fn first(self, heap: &Heap) -> Option<(Place, Value, Value)> {
+    /// first in hash order of a hashmap: its numbers, key and value, or
+    /// `None` when there is none.
+    fn first(self, heap: &Heap) -> Option<(Numbers, Value, Value)> {
         match self {
             Self::Ordered(mapping) => {
-                let (key, value) = tree::entry_at(heap, heap.mapping(mapping).root, 0)?;
-                let position = update::Position {
-                    rank: 0,
-                    found: true,
-                };
-                Some((Place::Ordered(position), key, value))
+                let (key, value) = tree::extreme(heap, heap.mapping(mapping).root, End::Min)?;
+                Some((Numbers { at: 0, hash: 0 }, key, value))
             }
             Self::Trie(trie) => {
-                let (hash, run) = trie::runs(heap, trie.slot(heap).root).next()?;
-                let entry = run.get(0).expect("a run holds an entry");
-                let position = hashed::Position {
-                    hash,
-                    index: 0,
-                    found: true,
-                };
-                Some((Place::Hashed(position), entry.key, entry.value))
+                let (hash, entry) = trie::hashed_entries(heap, trie.slot(heap).root).next()?;
+                Some((Numbers { at: 0, hash }, entry.key, entry.value))
             }
         }
     }
@@ -600,76 +679,39 @@ impl Collection {
         }
     }
 
-    /// The key and value of the entry at `place`, where a key was located in
-    /// the collection, or `None` when the key was missing.
-    fn entry_at_place(self, heap: &Heap, place: Place) -> Option<(Value, Value)> {
-        match (self, place) {
-            (Self::Ordered(mapping), Place::Ordered(position)) => position.found.then(|| {
-                tree::entry_at(heap, heap.mapping(mapping).root, position.rank)
-                    .expect("a found rank is within the tree")
-            }),
-            (Self::Trie(trie), Place::Hashed(position)) => position.found.then(|| {
-                let entry = trie::run(heap, trie.slot(heap).root, position.hash)
-                    .get(position.index)
-                    .expect("a found index is within the run of its hash");
-                (entry.key, entry.value)
-            }),
-            _ => unreachable!("a key is placed in the kind of collection it was located in"),
-        }
-    }
-
-    /// The value of the entry at `place`, where a key was located in the
-    /// collection, or `None` when the key was missing.
-    fn value_at(self, heap: &Heap, place: Place) -> Option<Value> {
-        self.entry_at_place(heap, place).map(|(_, value)| value)
-    }
-
     /// A new collection of the same comparator with `key` and `value` stored
     /// at `place`: added where the key goes, or replacing the entry that
     /// holds it.
     fn stored(self, heap: &mut Heap, place: Place, key: Value, value: Value) -> Value {
         match (self, place) {
             (Self::Ordered(mapping), Place::Ordered(position)) => {
-                let MappingSlot {
-                    comparator, root, ..
-                } = *heap.mapping(mapping);
-                let root = update::stored(heap, root, position, key, value);
-                header(heap, comparator, Some(root))
+                with_tree(heap, mapping, |heap, root| {
+                    Some(update::stored(heap, root, position, key, value))
+                })
             }
             (Self::Trie(trie), Place::Hashed(position)) => {
-                let HashedSlot {
-                    comparator, root, ..
-                } = *trie.slot(heap);
-                let root = if position.found {
-                    trie::replace(heap, root, position.hash, position.index, key, value)
-                } else {
-                    trie::append(heap, root, position.hash, key, value)
-                };
-                trie_header(heap, trie.kind(), comparator, Some(root))
+                with_trie(heap, trie, trie.kind(), |heap, root| {
+                    Some(if position.found() {
+                        trie::replace(heap, root, position.hash, position.index, key, value)
+                    } else {
+                        trie::append(heap, root, position.hash, key, value)
+                    })
+                })
             }
             _ => unreachable!("a key is placed in the kind of collection it was located in"),
         }
     }
 
-    /// A new collection of the same comparator without the entry at
-    /// `place`, where a key was found.
-    fn removed(self, heap: &mut Heap, place: Place) -> Value {
-        match (self, place) {
-            (Self::Ordered(mapping), Place::Ordered(position)) => {
-                let MappingSlot {
-                    comparator, root, ..
-                } = *heap.mapping(mapping);
-                let root = tree::remove(heap, root, position.rank);
-                header(heap, comparator, root)
+    /// A new collection of the same comparator without the entry `numbers`
+    /// name, which it holds.
+    fn removed(self, heap: &mut Heap, Numbers { at, hash }: Numbers) -> Value {
+        match self {
+            Self::Ordered(mapping) => {
+                with_tree(heap, mapping, |heap, root| tree::remove(heap, root, at))
             }
-            (Self::Trie(trie), Place::Hashed(position)) => {
-                let HashedSlot {
-                    comparator, root, ..
-                } = *trie.slot(heap);
-                let root = trie::remove(heap, root, position.hash, position.index);
-                trie_header(heap, trie.kind(), comparator, root)
-            }
-            _ => unreachable!("a key is placed in the kind of collection it was located in"),
+            Self::Trie(trie) => with_trie(heap, trie, trie.kind(), |heap, root| {
+                trie::remove(heap, root, hash, at)
+            }),
         }
     }
 }
@@ -811,6 +853,21 @@ fn common_comparator(heap: &Heap, collections: &[Collection]) -> Result<Comparat
     Ok(first.comparator(heap))
 }
 
+/// Whether `collections`, at least one and of one kind, can stand in
+/// `relation`: false for collections of distinct comparators that SRFI 146
+/// calls not equal, and the error of collections that have two comparators
+/// for every other relation, and in every relation of SRFI 113.
+fn comparable(heap: &Heap, relation: Relation, collections: &[Collection]) -> Result<bool, Error> {
+    let first = collections[0];
+    if relation == Relation::Equal && first.kind().distinct_comparators_unequal() {
+        let comparator = first.comparator(heap);
+        return Ok(collections
+            .iter()
+            .all(|other| other.comparator(heap) == comparator));
+    }
+    common_comparator(heap, collections).map(|_| true)
+}
+
 /// `values` as collections of kind `kind` and of one comparator, which a
 /// procedure of kind `twin` takes: a linear twin spends them all, once every
 /// one is known to be a collection of that comparator.
@@ -823,8 +880,10 @@ fn take_all(
     take_each(heap, values, kind, kind, twin)
 }
 
-/// As [`take_all`], for a first collection of kind `first` and the rest of
-/// kind `rest`.
+/// `values` as collections of one comparator, the first of kind `first`
+/// and the rest of kind `rest`, which a procedure of kind `twin` takes: a
+/// linear twin spends them all, once every one is known to be a collection
+/// of that comparator.
 fn take_each(
     heap: &mut Heap,
     values: &[Value],
@@ -875,12 +934,33 @@ fn header(heap: &mut Heap, comparator: ComparatorHandle, root: tree::Root) -> Va
     }))
 }
 
-/// A new mapping header over the tree of `mapping`, under its comparator.
-fn share(heap: &mut Heap, mapping: MappingHandle) -> Value {
+/// A new mapping under the comparator of `mapping`, over the tree `edit`
+/// makes of its tree.
+fn with_tree(
+    heap: &mut Heap,
+    mapping: MappingHandle,
+    edit: impl FnOnce(&mut Heap, tree::Root) -> tree::Root,
+) -> Value {
     let MappingSlot {
         comparator, root, ..
     } = *heap.mapping(mapping);
+    let root = edit(heap, root);
     header(heap, comparator, root)
+}
+
+/// A new hashmap, set or bag, as `kind` says, under the comparator of
+/// `trie`, over the trie `edit` makes of its trie.
+fn with_trie(
+    heap: &mut Heap,
+    trie: Trie,
+    kind: Kind,
+    edit: impl FnOnce(&mut Heap, trie::Root) -> trie::Root,
+) -> Value {
+    let HashedSlot {
+        comparator, root, ..
+    } = *trie.slot(heap);
+    let root = edit(heap, root);
+    trie_header(heap, kind, comparator, root)
 }
 
 /// `value` as a comparator that orders, which the constructions of ordered
@@ -961,13 +1041,7 @@ fn root(heap: &Heap, value: Value) -> Result<tree::Root, Error> {
 /// The entry of the mapping `value` at `end` of its key order, or the
 /// error of a mapping with none.
 fn extreme_entry(heap: &Heap, value: Value, end: End) -> Result<(Value, Value), Error> {
-    let root = root(heap, value)?;
-    let rank = match end {
-        End::Min => Some(0),
-        End::Max => tree::len(heap, root).checked_sub(1),
-    };
-    rank.and_then(|rank| tree::entry_at(heap, root, rank))
-        .ok_or_else(|| Error::mapping_empty(value))
+    tree::extreme(heap, root(heap, value)?, end).ok_or_else(|| Error::mapping_empty(value))
 }
 
 /// SRFI 146's `mapping-key-comparator` and `hashmap-key-comparator`, and
@@ -980,11 +1054,8 @@ fn comparator_of(heap: &mut Heap, a: Value, kind: Kind) -> Result<Value, Error> 
 /// SRFI 146's `mapping-keys` and `hashmap-keys`: the list of the keys of the
 /// collection `a` of kind `kind`, in the order it reads in.
 fn keys(heap: &mut Heap, a: Value, kind: Kind) -> Result<Value, Error> {
-    let keys: Vec<Value> = narrow(heap, a, kind)?
-        .entries(heap)
-        .into_iter()
-        .map(|(key, _)| key)
-        .collect();
+    let mut keys = Vec::new();
+    narrow(heap, a, kind)?.for_each_entry(heap, |key, _| keys.push(key));
     Ok(lists::from_slice(heap, &keys))
 }
 
@@ -999,12 +1070,15 @@ fn elements(heap: &mut Heap, a: Value, kind: Kind) -> Result<Value, Error> {
 /// SRFI 146's `mapping->alist` and `hashmap->alist`: the list of the pairs
 /// of the keys and values, in the order the collection reads in.
 fn to_alist(heap: &mut Heap, a: Value, kind: Kind) -> Result<Value, Error> {
-    let pairs: Vec<Value> = narrow(heap, a, kind)?
-        .entries(heap)
+    let mut entries = Vec::new();
+    narrow(heap, a, kind)?.for_each_entry(heap, |key, value| entries.push((key, value)));
+    Ok(entries
         .into_iter()
-        .map(|(key, value)| Value::Pair(heap.cons(key, value)))
-        .collect();
-    Ok(lists::from_slice(heap, &pairs))
+        .rev()
+        .fold(Value::EmptyList, |rest, (key, value)| {
+            let entry = Value::Pair(heap.cons(key, value));
+            Value::Pair(heap.cons(entry, rest))
+        }))
 }
 
 /// SRFI 146's `mapping-copy` and `hashmap-copy`: a new collection of the
@@ -1017,10 +1091,11 @@ fn copy(heap: &mut Heap, a: Value, kind: Kind) -> Result<Value, Error> {
 /// `kind`: the list of its keys and the list of its values, in the order the
 /// collection reads in.
 pub(crate) fn entries_of(machine: &mut Machine<'_>, kind: Kind) -> Result<Next, Error> {
-    let (keys, values): (Vec<Value>, Vec<Value>) = narrow(machine.heap, machine.slot(0), kind)?
-        .entries(machine.heap)
-        .into_iter()
-        .unzip();
+    let (mut keys, mut values) = (Vec::new(), Vec::new());
+    narrow(machine.heap, machine.slot(0), kind)?.for_each_entry(machine.heap, |key, value| {
+        keys.push(key);
+        values.push(value);
+    });
     let keys = lists::from_slice(machine.heap, &keys);
     let values = lists::from_slice(machine.heap, &values);
     Ok(machine.give_values(&[keys, values]))
@@ -1045,22 +1120,27 @@ pub(crate) fn extreme(machine: &mut Machine<'_>, end: End) -> Result<Next, Error
 /// each, before the tree is built.
 pub(crate) fn ordered(machine: &mut Machine<'_>, source: Source) -> Result<Next, Error> {
     let comparator = ordered_comparator(machine.heap, machine.slot(0))?;
-    let flat = match source {
+    match source {
         Source::Arguments => {
-            let arguments = &machine.slots()[1..];
-            if let [.., key] = arguments
-                && arguments.len() % 2 == 1
-            {
-                return Err(Error::key_without_value(*key));
-            }
-            arguments.to_vec()
+            alternating(&machine.slots()[1..])?;
+            machine.push_slots(1);
         }
-        Source::Alist => alist_entries(machine.heap, machine.slot(1))?,
-    };
-    for value in flat {
-        machine.push(value);
+        Source::Alist => {
+            for value in alist_entries(machine.heap, machine.slot(1))? {
+                machine.push(value);
+            }
+        }
     }
     admit(machine, comparator, Ending::Build, 0)
+}
+
+/// Checks that `arguments` alternate keys and values: a key with no value
+/// after it raises.
+fn alternating(arguments: &[Value]) -> Result<(), Error> {
+    match arguments {
+        [.., key] if arguments.len() % 2 == 1 => Err(Error::key_without_value(*key)),
+        _ => Ok(()),
+    }
 }
 
 /// The keys and values of the association list `alist`, alternating.
@@ -1093,13 +1173,14 @@ fn admit(
             Ending::Resume => Next::Answer(Answer::Values(0)),
         });
     }
-    machine.push_entry(Pending::Ordered(Appending {
+    let appending = Appending {
         append: Append::Admit(index),
         comparator,
         ending,
-    }));
+    };
     let key = key(machine, index);
-    ask(machine, comparator, Question::TypeTest(key))
+    comparators::ask_admission(machine, comparator, key, || Pending::Ordered(appending))
+        .unwrap_or_else(|| appended(machine, appending, Answer::Truth(true)))
 }
 
 /// Resumes an ordered construction with `answer` to what `appending`
@@ -1117,10 +1198,7 @@ pub(crate) fn appended(
     match append {
         Append::Admit(index) => {
             let admitted = key(machine, index);
-            if !holds(answer) {
-                return Err(Error::comparator_type_check_failed(admitted));
-            }
-            comparators::reject_nan(machine.heap, comparator, admitted)?;
+            comparators::admitted(machine.heap, comparator, admitted, answer)?;
             if index == 0 {
                 return admit(machine, comparator, ending, 1);
             }

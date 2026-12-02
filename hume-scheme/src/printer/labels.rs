@@ -29,7 +29,8 @@
 //! Under `Cycles` a walk that remembers nothing goes first: one that visits
 //! every container of the value's unfolding within [`PRECHECK_STEPS`]
 //! containers has shown the unfolding finite, which a cycle would make
-//! infinite, so no object is labelled and the pass allocates nothing.
+//! infinite, so no object is labelled. That walk allocates only the cursor
+//! of each mapping, hashmap, set or bag it reads, one path buffer each.
 
 use std::hint;
 
@@ -37,6 +38,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::walk::{Left, Step, Walk};
 use crate::heap::{Heap, HeapRef};
+use crate::maps::Collection;
 use crate::value::Value;
 
 /// The containers the walk that remembers nothing visits at most.
@@ -122,8 +124,7 @@ fn enters(
 /// Whether a walk that remembers nothing visits every container of the
 /// unfolding of `root` within [`PRECHECK_STEPS`] containers, holding at
 /// most [`PRECHECK_DEPTH`] values pending. `false` says only that it gave
-/// up, as it does at a mapping, a hashmap, a set or a bag, whose entries it
-/// does not read.
+/// up.
 fn finite(heap: &Heap, root: Value) -> bool {
     let mut pending = [Value::EmptyList; PRECHECK_DEPTH];
     pending[0] = root;
@@ -136,7 +137,14 @@ fn finite(heap: &Heap, root: Value) -> bool {
             Value::Vector(vector) => heap.vector(vector),
             Value::Mapping(_) | Value::Hashmap(_) | Value::Set(_) | Value::Bag(_) => {
                 hint::cold_path();
-                return false;
+                steps += 1;
+                match pending_entries(heap, pending[len], &mut pending[len..]) {
+                    Some(pushed) if steps <= PRECHECK_STEPS => {
+                        len += pushed;
+                        continue;
+                    }
+                    _ => return false,
+                }
             }
             _ => continue,
         };
@@ -149,3 +157,24 @@ fn finite(heap: &Heap, root: Value) -> bool {
     }
     true
 }
+
+/// Writes the key and value of each entry of `collection` to the start of
+/// `free`, and gives how many values it wrote, or `None` when they do not
+/// fit.
+fn pending_entries(heap: &Heap, collection: Value, free: &mut [Value]) -> Option<usize> {
+    let collection = Collection::of(collection).expect("a mapping, hashmap, set or bag");
+    let written = 2 * collection.len(heap);
+    let free = free.get_mut(..written)?;
+    for (slots, (key, value, _)) in free
+        .as_chunks_mut::<2>()
+        .0
+        .iter_mut()
+        .zip(collection.entries(heap))
+    {
+        *slots = [key, value];
+    }
+    Some(written)
+}
+
+#[cfg(test)]
+mod tests;

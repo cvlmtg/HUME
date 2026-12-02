@@ -848,69 +848,6 @@ fn a_for_each_that_adjoins_to_the_bag_it_walks_visits_only_the_original_occurren
     );
 }
 
-/// The exports of `(srfi 113)` that can store an element, each as an
-/// expression that stores the fresh list `k` in a bag or a set of the
-/// comparator `lc`.
-const STORING: &[(&str, &str)] = &[
-    ("set", "(set lc k)"),
-    ("list->set", "(list->set lc (list k))"),
-    ("list->set!", "(list->set! (set lc) (list k))"),
-    ("set-adjoin", "(set-adjoin (set lc) k)"),
-    ("set-adjoin!", "(set-adjoin! (set lc) k)"),
-    ("set-replace", "(set-replace (set lc (list 1)) k)"),
-    ("set-replace!", "(set-replace! (set lc (list 1)) k)"),
-    (
-        "set-unfold",
-        "(set-unfold (lambda (s) (> s 0)) (lambda (s) k) (lambda (s) (+ s 1)) 0 lc)",
-    ),
-    ("set-map", "(set-map (lambda (x) k) lc (set natives 1))"),
-    (
-        "set-search!",
-        "(set-search! (set lc) k (lambda (insert ignore) (insert 'r)) error)",
-    ),
-    ("bag", "(bag lc k)"),
-    ("list->bag", "(list->bag lc (list k))"),
-    ("list->bag!", "(list->bag! (bag lc) (list k))"),
-    ("alist->bag", "(alist->bag lc (list (cons k 1)))"),
-    ("bag-adjoin", "(bag-adjoin (bag lc) k)"),
-    ("bag-adjoin!", "(bag-adjoin! (bag lc) k)"),
-    ("bag-replace", "(bag-replace (bag lc (list 1)) k)"),
-    ("bag-replace!", "(bag-replace! (bag lc (list 1)) k)"),
-    (
-        "bag-unfold",
-        "(bag-unfold (lambda (s) (> s 0)) (lambda (s) k) (lambda (s) (+ s 1)) 0 lc)",
-    ),
-    ("bag-map", "(bag-map (lambda (x) k) lc (bag natives 1))"),
-    (
-        "bag-search!",
-        "(bag-search! (bag lc) k (lambda (insert ignore) (insert 'r)) error)",
-    ),
-    (
-        "bag-search! update",
-        "(bag-search! (bag lc (list 2)) (list 2) error (lambda (e update remove) (update k 'r)))",
-    ),
-    ("bag-increment!", "(bag-increment! (bag lc) k 1)"),
-];
-
-#[test]
-fn every_export_that_stores_an_element_freezes_it() {
-    for (name, source) in STORING {
-        let mut interpreter = crate::testing::real_comparators();
-        eval(
-            &mut interpreter,
-            "(import (srfi 113))
-             (define lc (make-list-comparator natives list? null? car cdr))
-             (define k (list 1))",
-        );
-        eval(
-            &mut interpreter,
-            &format!("(define stored (call-with-values (lambda () {source}) list))"),
-        );
-        let error = eval_error(&mut interpreter, "(set-car! k 2)");
-        assert_eq!(error.message(), "immutable object", "{name}");
-    }
-}
-
 #[test]
 fn every_linear_export_leaves_the_contents_of_its_argument_and_stays_usable() {
     const LINEAR: &[(&str, &str)] = &[

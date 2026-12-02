@@ -1,6 +1,8 @@
 //! The equivalence predicates of §6.1: `eq?`, `eqv?` and `equal?`.
 
-use rustc_hash::FxHashMap;
+use std::collections::hash_map;
+
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::builtin::Builtin;
 use crate::code::{BinaryOp, InlineOp};
@@ -9,6 +11,7 @@ use crate::heap::{
     BytevectorHandle, Entry, Heap, HeapRef, MappingHandle, PairHandle, StringHandle, StringText,
     VectorHandle,
 };
+use crate::maps::tree::Direction;
 use crate::maps::{Collection, Trie, tree, trie};
 use crate::value::{EqvKey, Value, eqv};
 
@@ -153,7 +156,7 @@ fn same_shape<'h>(heap: &Heap, x: Collection, y: Value) -> Comparison<'h> {
 
 /// Two mappings, or two hashmaps, two sets or two bags, that are distinct,
 /// of one comparator and of one size.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy)]
 enum Collections {
     Mappings(MappingHandle, MappingHandle),
     Tries(Trie, Trie),
@@ -171,77 +174,167 @@ impl Collections {
         let (x, y) = self.collections();
         (x.into(), y.into())
     }
+}
 
-    /// The value pairs the two are equal when their values are, the last
-    /// first, so that a stack pops the first first, or `None` when their
-    /// entries do not pair off. `matching` holds the collections whose runs
-    /// the comparisons this one is inside are matching.
-    fn pairs(self, heap: &Heap, matching: &[Collections]) -> Option<Vec<(Value, Value)>> {
+/// The walk of the entries of two collections a comparison is comparing:
+/// a cursor of each, and the value pairs that were pending when it started,
+/// which wait until its own are compared.
+struct Pairing {
+    collections: Collections,
+    cursors: Cursors,
+    set_aside: Vec<(Value, Value)>,
+}
+
+/// The cursors of a [`Pairing`]: entry by entry for mappings, run by run
+/// for hashed collections.
+enum Cursors {
+    Mappings(tree::Cursor, tree::Cursor),
+    Tries(trie::Cursor, trie::Cursor),
+}
+
+impl Cursors {
+    /// Cursors at the first entries of `collections`, or `None` when their
+    /// stored hashes in hash order differ, or the runs of one hash differ in
+    /// length: one pass of the two cursors that compares no key or value,
+    /// after which they are put back at their first entries.
+    fn of(heap: &Heap, collections: Collections) -> Option<Self> {
+        match collections {
+            Collections::Mappings(x, y) => Some(Self::Mappings(
+                tree::Cursor::new(heap, heap.mapping(x).root, Direction::Forward),
+                tree::Cursor::new(heap, heap.mapping(y).root, Direction::Forward),
+            )),
+            Collections::Tries(x, y) => {
+                let mut xs = trie::Cursor::new(heap, x.slot(heap).root);
+                let mut ys = trie::Cursor::new(heap, y.slot(heap).root);
+                while let (Some((x_hash, x_run)), Some((y_hash, y_run))) =
+                    (xs.run(heap), ys.run(heap))
+                {
+                    if x_hash != y_hash || x_run.len() != y_run.len() {
+                        return None;
+                    }
+                    xs.next_run(heap);
+                    ys.next_run(heap);
+                }
+                xs.reset(heap);
+                ys.reset(heap);
+                Some(Self::Tries(xs, ys))
+            }
+        }
+    }
+
+    /// Queues on `pending` the value pairs of the next entry of the two
+    /// collections, or of the next run of a hash with one entry, so that the
+    /// first pair is popped first, or hands over the next run of several
+    /// entries of `collections`, the two the cursors walk, to match. `None`
+    /// says no entry is left.
+    fn next_entries(
+        &mut self,
+        heap: &Heap,
+        pending: &mut Vec<(Value, Value)>,
+        collections: Collections,
+    ) -> Option<Entries> {
         match self {
-            Self::Mappings(x, y) => Some(mapping_pairs(heap, x, y)),
-            Self::Tries(x, y) => trie_pairs(heap, x, y, matching),
+            Self::Mappings(xs, ys) => {
+                let ((x_key, x_value), (y_key, y_value)) = (xs.entry(heap)?, ys.entry(heap)?);
+                xs.step(heap);
+                ys.step(heap);
+                pending.extend([(x_value, y_value), (x_key, y_key)]);
+                Some(Entries::Queued)
+            }
+            Self::Tries(xs, ys) => {
+                let ((_, x_run), (_, y_run)) = (xs.run(heap)?, ys.run(heap)?);
+                let entries = match (x_run.len(), x_run.get(0), y_run.get(0)) {
+                    (1, Some(x_entry), Some(y_entry)) => {
+                        pending
+                            .extend([(x_entry.value, y_entry.value), (x_entry.key, y_entry.key)]);
+                        Entries::Queued
+                    }
+                    _ => Entries::Run(RunMatch::new(collections, x_run, y_run)),
+                };
+                xs.next_run(heap);
+                ys.next_run(heap);
+                Some(entries)
+            }
         }
     }
 }
 
-/// The value pairs of the entries of the mappings `x` and `y`, the last
-/// entries first, so that a stack pops the first entries first.
-#[inline(never)]
-fn mapping_pairs(heap: &Heap, x: MappingHandle, y: MappingHandle) -> Vec<(Value, Value)> {
-    let (xs, ys) = (heap.mapping(x).root, heap.mapping(y).root);
-    tree::entries(heap, xs)
-        .zip(tree::entries(heap, ys))
-        .rev()
-        .flat_map(|((x_key, x_value), (y_key, y_value))| [(x_value, y_value), (x_key, y_key)])
-        .collect()
+/// What the next entries of two collections ask of the comparison.
+enum Entries {
+    /// Their value pairs are queued.
+    Queued,
+    /// A run of several entries of one hash, which comparisons of their own
+    /// match.
+    Run(RunMatch),
 }
 
-/// The value pairs of the entries of `x` and `y`, two hashmaps, two sets or
-/// two bags, the last entries first, or `None` when their hashes in hash
-/// order differ or two runs of one hash hold keys that do not match.
+/// The matching of two runs of one hash as multisets: each entry of `xs`
+/// takes the first entry of the other run left whose key is `equal?` to its
+/// own, by a comparison of its own, which [`remembering`] runs above the
+/// comparison that met the runs.
 ///
-/// The entries of a hash pair off in hash order when it has one entry in
-/// each. A run of two entries or more is matched as a multiset: each entry
-/// of `x` takes the first entry of `y` left whose key is `equal?` to its own,
-/// and only their values join the pairs. That comparison of two keys is one
-/// of its own, outside the classes of the comparison that called it, and
-/// takes as equal two collections whose runs it or an enclosing one is
-/// matching, so that a cycle through a key ends.
+/// A key comparison runs outside the classes of the comparison that met the
+/// runs, and takes as equal two collections whose runs it or an enclosing
+/// one is matching, so a cycle through a key ends.
 ///
 /// Matching a run of `k` entries takes up to `k * k` key comparisons, so two
 /// collections whose entries all share one hash cost the square of their size.
-fn trie_pairs(
-    heap: &Heap,
-    x: Trie,
-    y: Trie,
-    matching: &[Collections],
-) -> Option<Vec<(Value, Value)>> {
-    let (xs, ys) = (x.slot(heap).root, y.slot(heap).root);
-    let mut pairs = Vec::new();
-    let mut enclosing = Vec::new();
-    for ((x_hash, x_run), (y_hash, y_run)) in trie::runs(heap, xs).zip(trie::runs(heap, ys)) {
-        if x_hash != y_hash || x_run.len() != y_run.len() {
-            return None;
-        }
-        if let (1, Some(x_entry), Some(y_entry)) = (x_run.len(), x_run.get(0), y_run.get(0)) {
-            pairs.extend([(x_entry.key, y_entry.key), (x_entry.value, y_entry.value)]);
-            continue;
-        }
-        if enclosing.is_empty() {
-            enclosing.extend(matching.iter().copied().chain([Collections::Tries(x, y)]));
-        }
-        let mut left: Vec<Entry> = y_run.iter().collect();
-        for x_entry in x_run.iter() {
-            let at = left.iter().position(|y_entry| {
-                let mut classes = Classes::default();
-                let pending = vec![(x_entry.key, y_entry.key)];
-                remembering(heap, &mut classes, pending, None, &enclosing)
-            })?;
-            pairs.push((x_entry.value, left.remove(at).value));
+struct RunMatch {
+    /// The two collections whose runs it matches.
+    collections: Collections,
+    xs: Vec<Entry>,
+    /// The entries of the other run that no entry of `xs` has taken.
+    left: Vec<Entry>,
+    /// The values of the entries of `xs` matched so far, in order, each with
+    /// the value of the entry it took.
+    matched: Vec<(Value, Value)>,
+    /// The entry of `left` whose key the next entry of `xs` is compared with.
+    candidate: usize,
+}
+
+/// What a run match does next.
+enum Matching {
+    /// Compares the key of the next entry of `xs` with that of a candidate.
+    Keys(Value, Value),
+    /// Every entry took one: the values of the matched entries.
+    Matched(Vec<(Value, Value)>),
+    /// An entry took none.
+    Unmatched,
+}
+
+impl RunMatch {
+    fn new(collections: Collections, x_run: trie::Run<'_>, y_run: trie::Run<'_>) -> Self {
+        Self {
+            collections,
+            xs: x_run.iter().collect(),
+            left: y_run.iter().collect(),
+            matched: Vec::with_capacity(x_run.len()),
+            candidate: 0,
         }
     }
-    pairs.reverse();
-    Some(pairs)
+
+    fn next(&mut self) -> Matching {
+        let Some(x_entry) = self.xs.get(self.matched.len()) else {
+            return Matching::Matched(std::mem::take(&mut self.matched));
+        };
+        match self.left.get(self.candidate) {
+            Some(y_entry) => Matching::Keys(x_entry.key, y_entry.key),
+            None => Matching::Unmatched,
+        }
+    }
+
+    /// Goes on from whether the keys [`RunMatch::next`] gave are `equal?`.
+    fn answer(&mut self, equal: bool) -> Matching {
+        if equal {
+            let x_value = self.xs[self.matched.len()].value;
+            let taken = self.left.remove(self.candidate);
+            self.matched.push((x_value, taken.value));
+            self.candidate = 0;
+        } else {
+            self.candidate += 1;
+        }
+        self.next()
+    }
 }
 
 /// Whether the two values `compare` told about are `equal?`. `equal` takes
@@ -316,68 +409,203 @@ fn memoized<'h>(
     held: Option<Containers<'h>>,
 ) -> bool {
     let classes = &mut *heap.equal_classes().borrow_mut();
-    let equal = remembering(heap, classes, pending, held, &[]);
+    let equal = remembering(heap, classes, Comparing::new(pending, held));
     classes.release();
     equal
 }
 
-/// As [`memoized`], with `classes` to track containers in, inside the
-/// matching of the runs of the collections `matching` pairs, which it takes
-/// as equal.
-fn remembering<'h>(
-    heap: &'h Heap,
-    classes: &mut Classes,
-    mut pending: Vec<(Value, Value)>,
-    held: Option<Containers<'h>>,
-    matching: &[Collections],
-) -> bool {
-    let mut walk = Walk::Remembering { merges: 0 };
-    let mut expanding = held;
+/// Runs the comparison `outer` to its decision. The key comparisons of the
+/// run matches it meets run above it on a stack of frames, a run match
+/// beneath the key comparison it waits for, so matches nested to any depth
+/// take no Rust stack, and a comparison that meets none allocates no frame.
+/// `outer` tracks its containers in `classes`, and each key comparison in a
+/// table of its own. `matching` holds the collections of the run matches on
+/// the stack, which the comparison on top takes as equal.
+fn remembering<'h>(heap: &'h Heap, classes: &mut Classes, mut outer: Comparing<'h>) -> bool {
+    let mut frames: Vec<Frame<'h>> = Vec::new();
+    let mut matching = Matched::default();
     loop {
-        if let Some(containers) = expanding.take() {
-            walk.expand(heap, classes, containers, &mut pending);
-        }
-        let Some((a, b)) = pending.pop() else {
-            return true;
+        let (comparing, table) = match frames.last_mut() {
+            None => (&mut outer, &mut *classes),
+            Some(Frame::Comparing(comparing, table)) => (comparing, table),
+            Some(Frame::Matching(_)) => unreachable!("a comparison runs on top"),
         };
-        match compare(heap, a, b) {
-            Comparison::Equal => {}
-            Comparison::Unequal => return false,
-            Comparison::Expand(containers) => expanding = Some(containers),
-            Comparison::Collections(collections) => {
-                if !expand_collections(heap, classes, collections, matching, &mut pending) {
-                    return false;
+        let mut equal = match comparing.run(heap, table, &matching) {
+            Stop::Decided(equal) => equal,
+            Stop::Run(mut run) => {
+                let Matching::Keys(x, y) = run.next() else {
+                    unreachable!("a run match starts with two keys of runs of several entries");
+                };
+                matching.insert(run.collections.refs());
+                frames.push(Frame::Matching(run));
+                frames.push(Frame::keys(x, y));
+                continue;
+            }
+        };
+        loop {
+            match frames.pop() {
+                None => return equal,
+                Some(Frame::Comparing(..)) => {}
+                Some(Frame::Matching(_)) => unreachable!("a decided comparison is on top"),
+            }
+            let Some(Frame::Matching(run)) = frames.last_mut() else {
+                unreachable!("a key comparison runs above its run match");
+            };
+            match run.answer(equal) {
+                Matching::Keys(x, y) => {
+                    frames.push(Frame::keys(x, y));
+                    break;
+                }
+                Matching::Matched(values) => {
+                    end_run(&mut frames, &mut matching);
+                    let asking = match frames.last_mut() {
+                        None => &mut outer,
+                        Some(Frame::Comparing(asking, _)) => asking,
+                        Some(Frame::Matching(_)) => unreachable!("a comparison met the run match"),
+                    };
+                    asking.pending.extend(values.into_iter().rev());
+                    break;
+                }
+                Matching::Unmatched => {
+                    end_run(&mut frames, &mut matching);
+                    equal = false;
                 }
             }
         }
     }
 }
 
-/// Queues on `pending` the value pairs the two collections are equal when
-/// their values are, unless the comparison has already taken them as equal:
-/// their classes are one, or they are collections whose runs a comparison
-/// this one is inside is matching. Returns false when their entries do not
-/// pair off.
-#[inline(never)]
-fn expand_collections(
-    heap: &Heap,
-    classes: &mut Classes,
-    collections: Collections,
-    matching: &[Collections],
-    pending: &mut Vec<(Value, Value)>,
-) -> bool {
-    if matching.contains(&collections) {
-        return true;
+/// The collections of the run matches on a stack of frames, by their
+/// objects.
+type Matched = FxHashSet<(HeapRef, HeapRef)>;
+
+/// Takes the run match on top of `frames` off, and its collections out of
+/// `matching`.
+fn end_run(frames: &mut Vec<Frame<'_>>, matching: &mut Matched) {
+    let Some(Frame::Matching(run)) = frames.pop() else {
+        unreachable!("a run match is on top");
+    };
+    matching.remove(&run.collections.refs());
+}
+
+/// A frame of the stack [`remembering`] runs: a key comparison with its
+/// table, or a run match.
+enum Frame<'h> {
+    Comparing(Comparing<'h>, Classes),
+    Matching(RunMatch),
+}
+
+impl Frame<'_> {
+    /// The comparison of the keys `x` and `y` of a run match.
+    fn keys(x: Value, y: Value) -> Self {
+        Self::Comparing(Comparing::new(vec![(x, y)], None), Classes::default())
     }
-    if !classes.merge(collections.refs()) {
-        return true;
-    }
-    match collections.pairs(heap, matching) {
-        Some(pairs) => {
-            pending.extend(pairs);
-            true
+}
+
+/// A comparison past the precheck: the value pairs it has yet to compare,
+/// how it expands containers, the containers it expands next, and the walks
+/// of the collections it is comparing, as a stack. A walk's entry pairs are
+/// compared before the pairs that were pending when it started, which wait
+/// in the walk; it queues its next entry's pairs only where no pair is
+/// pending.
+struct Comparing<'h> {
+    pending: Vec<(Value, Value)>,
+    pairings: Vec<Pairing>,
+    walk: Walk,
+    expanding: Option<Containers<'h>>,
+}
+
+/// Where a comparison stops.
+enum Stop {
+    Decided(bool),
+    /// At a run match, which goes on above it.
+    Run(RunMatch),
+}
+
+impl<'h> Comparing<'h> {
+    fn new(pending: Vec<(Value, Value)>, held: Option<Containers<'h>>) -> Self {
+        Self {
+            pending,
+            pairings: Vec::new(),
+            walk: Walk::Remembering { merges: 0 },
+            expanding: held,
         }
-        None => false,
+    }
+
+    /// Compares until it decides or meets a run match, tracking containers
+    /// in `classes` and taking as equal the collections `matching` holds:
+    /// those of the run matches it is inside. It stays out of line, so the
+    /// loop is compiled apart from the frames around it.
+    #[inline(never)]
+    fn run(&mut self, heap: &'h Heap, classes: &mut Classes, matching: &Matched) -> Stop {
+        loop {
+            if let Some(containers) = self.expanding.take() {
+                self.walk
+                    .expand(heap, classes, containers, &mut self.pending);
+            }
+            let Some((a, b)) = self.pending.pop() else {
+                match self.next_entries(heap) {
+                    Some(Entries::Queued) => continue,
+                    Some(Entries::Run(run)) => return Stop::Run(run),
+                    None => return Stop::Decided(true),
+                }
+            };
+            match compare(heap, a, b) {
+                Comparison::Equal => {}
+                Comparison::Unequal => return Stop::Decided(false),
+                Comparison::Expand(containers) => self.expanding = Some(containers),
+                Comparison::Collections(collections) => {
+                    if !self.start_pairing(heap, classes, collections, matching) {
+                        return Stop::Decided(false);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Starts the walk of the entries of two collections, unless the
+    /// comparison has already taken them as equal: their classes are one, or
+    /// they are collections whose runs a run match it is inside is matching.
+    /// The pairs pending wait in the walk. Returns false when their entries
+    /// cannot pair off.
+    #[inline(never)]
+    fn start_pairing(
+        &mut self,
+        heap: &Heap,
+        classes: &mut Classes,
+        collections: Collections,
+        matching: &Matched,
+    ) -> bool {
+        let refs = collections.refs();
+        if matching.contains(&refs) || !classes.merge(refs) {
+            return true;
+        }
+        let Some(cursors) = Cursors::of(heap, collections) else {
+            return false;
+        };
+        self.pairings.push(Pairing {
+            collections,
+            cursors,
+            set_aside: std::mem::take(&mut self.pending),
+        });
+        true
+    }
+
+    /// The next entries of the innermost walk, or, when it has none left,
+    /// ends it and gives back the pairs it set aside, which may be none.
+    /// `None` says no walk is left.
+    #[inline(never)]
+    fn next_entries(&mut self, heap: &Heap) -> Option<Entries> {
+        let pairing = self.pairings.last_mut()?;
+        let entries = pairing
+            .cursors
+            .next_entries(heap, &mut self.pending, pairing.collections);
+        if entries.is_some() {
+            return entries;
+        }
+        let pairing = self.pairings.pop().expect("the walk is on the stack");
+        self.pending = pairing.set_aside;
+        Some(Entries::Queued)
     }
 }
 
@@ -545,11 +773,15 @@ impl Classes {
     /// Halves the path it walks.
     fn root(&mut self, object: HeapRef) -> usize {
         let fresh = self.parents.len();
-        let mut at = *self.index.entry(object).or_insert(fresh);
-        if at == fresh {
-            self.parents.push(fresh);
-            self.sizes.push(1);
-        }
+        let mut at = match self.index.entry(object) {
+            hash_map::Entry::Occupied(known) => *known.get(),
+            hash_map::Entry::Vacant(unknown) => {
+                unknown.insert(fresh);
+                self.parents.push(fresh);
+                self.sizes.push(1);
+                return fresh;
+            }
+        };
         while self.parents[at] != at {
             self.parents[at] = self.parents[self.parents[at]];
             at = self.parents[at];
@@ -566,12 +798,17 @@ fn is_equal(heap: &mut Heap, a: Value, b: Value) -> Result<Value, Error> {
     Ok(Value::Bool(equal(heap, a, b)))
 }
 
+/// `eq?`.
+pub(crate) const EQ: Builtin = Builtin::op("eq?", InlineOp::Binary(BinaryOp::Eq));
+
+/// `eqv?`.
+pub(crate) const EQV: Builtin = Builtin::binary("eqv?", is_eqv);
+
+/// `equal?`.
+pub(crate) const EQUAL: Builtin = Builtin::binary("equal?", is_equal);
+
 /// The equivalence predicates, each under its report name.
-pub(crate) const PROCEDURES: &[Builtin] = &[
-    Builtin::op("eq?", InlineOp::Binary(BinaryOp::Eq)),
-    Builtin::binary("eqv?", is_eqv),
-    Builtin::binary("equal?", is_equal),
-];
+pub(crate) const PROCEDURES: &[Builtin] = &[EQ, EQV, EQUAL];
 
 #[cfg(test)]
 mod tests;

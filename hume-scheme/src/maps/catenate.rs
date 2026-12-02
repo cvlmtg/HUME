@@ -9,8 +9,7 @@
 //! ordered construction are.
 
 use super::{
-    Collection, Ending, Twin, admit, header, mapping, ordered_comparator, shared_comparator,
-    slot_mapping, tree,
+    End, Ending, Kind, Twin, admit, header, ordered_comparator, slot_mapping, take_all, tree,
 };
 use crate::builtin::Builtin;
 use crate::comparators::{self, Question, ask, holds};
@@ -67,12 +66,18 @@ struct Parts {
     second: MappingHandle,
 }
 
+/// The slot of the first mapping of a call of `twin`: the pure procedure
+/// takes a comparator before it.
+const fn first_slot(twin: Twin) -> usize {
+    match twin {
+        Twin::Pure => 1,
+        Twin::Linear => 0,
+    }
+}
+
 impl Parts {
     fn of(machine: &Machine<'_>, twin: Twin) -> Self {
-        let at = match twin {
-            Twin::Pure => 1,
-            Twin::Linear => 0,
-        };
+        let at = first_slot(twin);
         Self {
             first: slot_mapping(machine, at),
             key: machine.slot(at + 1),
@@ -83,14 +88,12 @@ impl Parts {
 
     /// The greatest key of the first mapping, if it has one.
     fn greatest(&self, heap: &Heap) -> Option<Value> {
-        let root = heap.mapping(self.first).root;
-        let last = tree::len(heap, root).checked_sub(1)?;
-        tree::entry_at(heap, root, last).map(|(key, _)| key)
+        tree::extreme(heap, heap.mapping(self.first).root, End::Max).map(|(key, _)| key)
     }
 
     /// The least key of the second mapping, if it has one.
     fn least(&self, heap: &Heap) -> Option<Value> {
-        tree::entry_at(heap, heap.mapping(self.second).root, 0).map(|(key, _)| key)
+        tree::extreme(heap, heap.mapping(self.second).root, End::Min).map(|(key, _)| key)
     }
 
     /// The entries of the first mapping, the new entry and the entries of
@@ -106,31 +109,24 @@ impl Parts {
 
 /// Starts a catenation, whose slots are what `twin` takes.
 pub(crate) fn start(machine: &mut Machine<'_>, twin: Twin) -> Result<Next, Error> {
-    let at = usize::from(twin == Twin::Pure);
-    let first = mapping(machine.heap, machine.slot(at))?;
-    let second = mapping(machine.heap, machine.slot(at + 3))?;
-    let shared = shared_comparator(
-        machine.heap,
-        Collection::Ordered(first),
-        Collection::Ordered(second),
-    )?;
+    let at = first_slot(twin);
+    let mappings = [machine.slot(at), machine.slot(at + 3)];
+    let shared =
+        take_all(machine.heap, &mappings, Kind::Ordered, twin)?[0].comparator(machine.heap);
     let comparator = match twin {
         Twin::Pure => ordered_comparator(machine.heap, machine.slot(0))?,
         Twin::Linear => shared,
     };
-    if twin == Twin::Linear {
-        machine.heap.spend_mapping(first);
-        machine.heap.spend_mapping(second);
-    }
     if comparator != shared {
         return append_all(machine, comparator, twin);
     }
-    machine.push_entry(Pending::Catenate(Checking {
+    let checking = Checking {
         twin,
         check: Check::Admit,
-    }));
+    };
     let key = Parts::of(machine, twin).key;
-    ask(machine, comparator, Question::TypeTest(key))
+    comparators::ask_admission(machine, comparator, key, || Pending::Catenate(checking))
+        .unwrap_or_else(|| checked(machine, checking, Answer::Truth(true)))
 }
 
 /// Starts the ordered construction of the keys of the first mapping, the
@@ -159,10 +155,7 @@ pub(crate) fn checked(
     let comparator = machine.heap.mapping(parts.first).comparator;
     match check {
         Check::Admit => {
-            if !holds(answer) {
-                return Err(Error::comparator_type_check_failed(parts.key));
-            }
-            comparators::reject_nan(machine.heap, comparator, parts.key)?;
+            comparators::admitted(machine.heap, comparator, parts.key, answer)?;
             match parts.greatest(machine.heap) {
                 Some(greatest) => ask_before(
                     machine,
@@ -223,12 +216,16 @@ fn ask_before(
     ask(machine, comparator, Question::Ordering(before, after))
 }
 
-/// Answers with the mapping of every entry of the call, whose keys have
-/// all been checked.
+/// Answers with the join of the two mappings' trees and the new entry,
+/// whose key has been checked against both.
 fn build(machine: &mut Machine<'_>, comparator: ComparatorHandle, parts: &Parts) -> Next {
-    let entries = parts.entries(machine.heap);
-    let root = tree::build(machine.heap, &entries);
-    let joined = header(machine.heap, comparator, root);
+    let heap = &mut *machine.heap;
+    let (first, second) = (
+        heap.mapping(parts.first).root,
+        heap.mapping(parts.second).root,
+    );
+    let root = tree::join(heap, first, parts.key, parts.value, second);
+    let joined = header(heap, comparator, Some(root));
     machine.give(joined)
 }
 

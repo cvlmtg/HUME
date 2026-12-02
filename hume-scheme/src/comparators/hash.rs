@@ -6,12 +6,17 @@
 //! and interpreter; a heap object's is a function of its slot, which its
 //! allocation order fixes.
 
+use super::default::asks_registered;
+use super::{Question, ask, ask_hash, hash_of, hashes_by_default_hash, holds};
 use crate::builtin::Builtin;
 use crate::case::{fold_chars, simple_fold};
+use crate::equivalence::{EQ, EQUAL, EQV};
 use crate::error::Error;
 use crate::heap::{Heap, HeapRef, NativeCode};
 use crate::maps::{Trie, tree, trie};
 use crate::numbers::fixnum_of;
+use crate::operation::{Answer, Machine, Next, Operation, Pending};
+use crate::strings::{STRING_CI_EQUAL, STRING_EQUAL};
 use crate::value::Value;
 
 /// `(hash-bound)`: every hash is below it.
@@ -63,72 +68,64 @@ fn of_chars(chars: impl Iterator<Item = char>) -> u32 {
     finish(chars.fold(SEED, |hash, c| combine(hash, u32::from(c))))
 }
 
-/// The hash of a number of either exactness: `=` numbers hash alike. A NaN
-/// hashes by its bits.
-fn of_number(value: Value) -> Option<u32> {
-    match value {
-        Value::Fixnum(n) => Some(of_bits(n as u64)),
-        Value::Flonum(x) => Some(match fixnum_of(x) {
-            Some(n) => of_bits(n as u64),
-            None => of_bits(x.to_bits()),
-        }),
-        _ => None,
-    }
-}
-
-fn fixnum(hash: u32) -> Value {
+/// `hash` as the fixnum a hash procedure returns and a walk keeps above the
+/// slots.
+pub(crate) fn hash_value(hash: u32) -> Value {
     Value::Fixnum(i64::from(hash))
 }
 
-fn boolean(_: &mut Heap, a: Value) -> Result<Value, Error> {
+/// The hash [`hash_value`] made `value` of.
+pub(crate) fn stored_hash(value: Value) -> u32 {
+    let Value::Fixnum(hash) = value else {
+        unreachable!("a stored hash is a fixnum");
+    };
+    u32::try_from(hash).expect("a stored hash is below 2^32")
+}
+
+fn boolean(heap: &mut Heap, a: Value) -> Result<Value, Error> {
     match a {
-        Value::Bool(b) => Ok(fixnum(of_bits(u64::from(b)))),
+        Value::Bool(_) => Ok(hash_value(atom_hash(heap, a))),
         _ => Err(Error::not_a_boolean(a)),
     }
 }
 
-fn character(_: &mut Heap, a: Value) -> Result<Value, Error> {
+fn character(heap: &mut Heap, a: Value) -> Result<Value, Error> {
     match a {
-        Value::Char(c) => Ok(fixnum(of_bits(u64::from(c)))),
+        Value::Char(_) => Ok(hash_value(atom_hash(heap, a))),
         _ => Err(Error::not_a_character(a)),
     }
 }
 
-fn character_ci(_: &mut Heap, a: Value) -> Result<Value, Error> {
+fn character_ci(heap: &mut Heap, a: Value) -> Result<Value, Error> {
     match a {
-        Value::Char(c) => Ok(fixnum(of_bits(u64::from(simple_fold(c))))),
+        Value::Char(c) => Ok(hash_value(atom_hash(heap, Value::Char(simple_fold(c))))),
         _ => Err(Error::not_a_character(a)),
     }
 }
 
 fn string(heap: &mut Heap, a: Value) -> Result<Value, Error> {
-    Implied::String.hash(heap, a).map(fixnum)
+    Implied::String.hash(heap, a).map(hash_value)
 }
 
 fn string_ci(heap: &mut Heap, a: Value) -> Result<Value, Error> {
-    Implied::StringCi.hash(heap, a).map(fixnum)
+    Implied::StringCi.hash(heap, a).map(hash_value)
 }
 
 fn symbol(heap: &mut Heap, a: Value) -> Result<Value, Error> {
     match a {
-        Value::Symbol(s) => Ok(fixnum(of_chars(heap.symbol_name(s).chars()))),
+        Value::Symbol(_) => Ok(hash_value(atom_hash(heap, a))),
         _ => Err(Error::not_a_symbol(a)),
     }
 }
 
 /// SRFI 128 gives `number-hash` no NaN: "the comparator objects ... are not
 /// applicable to NaNs".
-fn number(_: &mut Heap, a: Value) -> Result<Value, Error> {
+fn number(heap: &mut Heap, a: Value) -> Result<Value, Error> {
     match a {
         Value::Flonum(x) if x.is_nan() => Err(Error::comparator_given_nan(a)),
-        _ => of_number(a)
-            .map(fixnum)
-            .ok_or_else(|| Error::not_a_number(a)),
+        Value::Fixnum(_) | Value::Flonum(_) => Ok(hash_value(atom_hash(heap, a))),
+        _ => Err(Error::not_a_number(a)),
     }
-}
-
-fn default(heap: &mut Heap, a: Value) -> Result<Value, Error> {
-    Ok(fixnum(default_hash(heap, a)))
 }
 
 /// The hash procedures `(srfi 128)` exports.
@@ -140,7 +137,7 @@ pub(crate) const PROCEDURES: &[Builtin] = &[
     Builtin::unary("string-ci-hash", string_ci),
     Builtin::unary("symbol-hash", symbol),
     Builtin::unary("number-hash", number),
-    Builtin::unary("default-hash", default),
+    Builtin::operation(Operation::DefaultHash),
 ];
 
 /// The hash a hashed collection uses for the keys of a comparator its maker
@@ -160,7 +157,8 @@ pub(crate) enum Implied {
 
 impl Implied {
     /// The hash `equality` implies, when it is the native function of one of
-    /// the standard equivalences.
+    /// the standard equivalences, which the native's name says: the name of
+    /// the builtin it was made of.
     pub(crate) fn of_equality(heap: &Heap, equality: Value) -> Option<Self> {
         let Value::Native(native) = equality else {
             return None;
@@ -168,13 +166,16 @@ impl Implied {
         let NativeCode::Function { name, .. } = heap.native(native) else {
             return None;
         };
-        match heap.symbol_name(*name) {
-            "eq?" | "eqv?" => Some(Self::Identity),
-            "equal?" => Some(Self::Default),
-            "string=?" => Some(Self::String),
-            "string-ci=?" => Some(Self::StringCi),
-            _ => None,
-        }
+        let name = heap.symbol_name(*name);
+        [
+            (EQ, Self::Identity),
+            (EQV, Self::Identity),
+            (EQUAL, Self::Default),
+            (STRING_EQUAL, Self::String),
+            (STRING_CI_EQUAL, Self::StringCi),
+        ]
+        .into_iter()
+        .find_map(|(builtin, implied)| (builtin.name() == name).then_some(implied))
     }
 
     /// The hash of `key`. The string hashes raise on a key that is no
@@ -183,8 +184,10 @@ impl Implied {
     pub(crate) fn hash(self, heap: &Heap, key: Value) -> Result<u32, Error> {
         match (self, key) {
             (Self::Identity, _) => Ok(identity_hash(heap, key)),
-            (Self::Default, _) => Ok(default_hash(heap, key)),
-            (Self::String, Value::String(s)) => Ok(of_chars(heap.string(s).chars())),
+            (Self::Default, _) => {
+                unreachable!("the default hash is a walk, which a comparator asks")
+            }
+            (Self::String, Value::String(_)) => Ok(atom_hash(heap, key)),
             (Self::StringCi, Value::String(s)) => Ok(of_chars(fold_chars(heap.string(s).chars()))),
             (Self::String | Self::StringCi, _) => Err(Error::not_a_string(key)),
         }
@@ -192,14 +195,15 @@ impl Implied {
 }
 
 /// The hash of `value` as an object, which `eq?` and `eqv?` tell apart:
-/// the same for a value and any `eqv?` one.
+/// the same for a value and any `eqv?` one. An immediate hashes as
+/// `default-hash` hashes it, but a flonum, which hashes by its bits.
 pub(crate) fn identity_hash(heap: &Heap, value: Value) -> u32 {
     match value {
-        Value::Symbol(name) | Value::Keyword(name) => of_chars(heap.symbol_name(name).chars()),
-        Value::Fixnum(n) => of_bits(n as u64),
+        Value::Symbol(_) | Value::Fixnum(_) | Value::Char(_) | Value::Bool(_) => {
+            atom_hash(heap, value)
+        }
+        Value::Keyword(name) => of_chars(heap.symbol_name(name).chars()),
         Value::Flonum(x) => of_bits(x.to_bits()),
-        Value::Char(c) => of_bits(u64::from(c)),
-        Value::Bool(b) => of_bits(u64::from(b)),
         Value::EmptyList => of_bits(u64::MAX),
         Value::Unspecified => of_bits(u64::MAX - 1),
         Value::Eof => of_bits(u64::MAX - 2),
@@ -217,10 +221,31 @@ pub(crate) fn identity_hash(heap: &Heap, value: Value) -> u32 {
 /// size, then its keys and values in key order. A hashmap's, a set's or a
 /// bag's is its size, then the hash its comparator gave each key, in hash
 /// order, which `equal?` hashmaps, sets or bags share whatever the order
-/// their entries were added in; a bag's counts are not mixed in. It raises
-/// on nothing: a NaN hashes by its bits.
-pub(crate) fn default_hash(heap: &Heap, value: Value) -> u32 {
-    if !matches!(
+/// their entries were added in; a bag's counts are not mixed in. A value of
+/// no named kind, a collection included, hashes by the hash of the first
+/// registered comparator whose type test accepts it, as the default
+/// comparator compares it, unless that hash is `default-hash` itself; a
+/// collection hashed by no registered comparator hashes by its content,
+/// any other value by its identity. A NaN hashes by its bits. The answer is
+/// the hash.
+///
+/// It is the default comparator's hash walk: the values it has yet to
+/// examine lie above the slots, the first on top, and its entry carries
+/// the running hash and how many values it examined. When it meets no
+/// value a registered comparator is asked about, it answers at once.
+pub(crate) fn default_hash(machine: &mut Machine<'_>, value: Value) -> Result<Next, Error> {
+    if !compound(value) && !asks_registered(machine.heap, value) {
+        return Ok(Next::Answer(Answer::Hash(atom_hash(machine.heap, value))));
+    }
+    let walk = HashWalk::of(machine);
+    machine.push(value);
+    examine(machine, walk)
+}
+
+/// Whether `value` is a pair, a vector, a mapping, a hashmap, a set or a
+/// bag, whose content `default-hash` reads.
+fn compound(value: Value) -> bool {
+    matches!(
         value,
         Value::Pair(_)
             | Value::Vector(_)
@@ -228,61 +253,194 @@ pub(crate) fn default_hash(heap: &Heap, value: Value) -> u32 {
             | Value::Hashmap(_)
             | Value::Set(_)
             | Value::Bag(_)
-    ) {
-        return atom_hash(heap, value);
-    }
-    let mut hash = SEED;
-    let mut pending = vec![value];
-    let mut examined = 0;
-    while let Some(value) = pending.pop() {
-        if examined == EXAMINED {
-            break;
-        }
-        examined += 1;
-        match value {
-            Value::Pair(pair) => {
-                hash = combine(hash, PAIR);
-                let (car, cdr) = heap.pair(pair);
-                pending.push(cdr);
-                pending.push(car);
-            }
-            Value::Vector(vector) => {
-                let elements = heap.vector(vector);
-                hash = combine(hash, VECTOR ^ elements.len() as u32);
-                pending.extend(elements.iter().take(EXAMINED - examined).rev());
-            }
-            Value::Mapping(mapping) => {
-                let root = heap.mapping(mapping).root;
-                hash = combine(hash, MAPPING ^ tree::len(heap, root) as u32);
-                let held: Vec<Value> = tree::entries(heap, root)
-                    .flat_map(|(key, value)| [key, value])
-                    .take(EXAMINED - examined)
-                    .collect();
-                pending.extend(held.into_iter().rev());
-            }
-            Value::Hashmap(_) | Value::Set(_) | Value::Bag(_) => {
-                let trie = Trie::narrowed(value);
-                let tag = match trie {
-                    Trie::Hashmap(_) => HASHMAP,
-                    Trie::Set(_) => SET,
-                    Trie::Bag(_) => BAG,
-                };
-                let root = trie.slot(heap).root;
-                hash = combine(hash, tag ^ trie::len(heap, root) as u32);
-                for stored in trie::hashes(heap, root).take(EXAMINED - examined) {
-                    hash = combine(hash, stored);
-                    examined += 1;
-                }
-            }
-            atom => hash = combine(hash, atom_hash(heap, atom)),
+    )
+}
+
+/// What the walk's hash is: that of the value `default-hash` was given,
+/// until the walk enters a value, or the combination of what it examined
+/// once it has.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Whole {
+    Atom,
+    Compound,
+}
+
+/// The pending entry of a `default-hash` walk.
+#[derive(Clone, Copy)]
+pub(crate) struct HashWalk {
+    /// The index above the slots of the walk's first unexamined value.
+    base: usize,
+    whole: Whole,
+    hash: u32,
+    examined: usize,
+    stage: Stage,
+}
+
+/// What a walk awaits for the value on top of the stack, one of no named
+/// kind.
+#[derive(Clone, Copy)]
+enum Stage {
+    /// Whether the registered comparator `index` accepts it.
+    Typing(usize),
+    /// Its hash from the registered comparator that accepted it.
+    Hashing,
+}
+
+impl HashWalk {
+    fn of(machine: &Machine<'_>) -> Self {
+        Self {
+            base: machine.held().len(),
+            whole: Whole::Atom,
+            hash: SEED,
+            examined: 0,
+            stage: Stage::Hashing,
         }
     }
-    finish(hash)
+
+    /// The walk with the hash `hash` of a value it examined.
+    fn with(self, hash: u32) -> Self {
+        Self {
+            hash: combine(self.hash, hash),
+            ..self
+        }
+    }
+}
+
+/// Examines the values above the walk's base, the top first, until none is
+/// left, the bound is reached, or the registered comparators are asked about
+/// one.
+fn examine(machine: &mut Machine<'_>, mut walk: HashWalk) -> Result<Next, Error> {
+    while machine.held().len() > walk.base && walk.examined < EXAMINED {
+        let value = machine.pop();
+        walk.examined += 1;
+        if asks_registered(machine.heap, value) {
+            machine.push(value);
+            return type_next(machine, walk, 0);
+        }
+        walk = enter(machine, walk, value);
+    }
+    let left = machine.held().len() - walk.base;
+    machine.discard(left);
+    Ok(Next::Answer(Answer::Hash(finish(walk.hash))))
+}
+
+/// The walk with the hash of `value` combined into its own, the parts of a
+/// compound pushed for it to examine.
+fn enter(machine: &mut Machine<'_>, mut walk: HashWalk, value: Value) -> HashWalk {
+    let budget = EXAMINED - walk.examined;
+    walk.whole = Whole::Compound;
+    match value {
+        Value::Pair(pair) => {
+            walk = walk.with(PAIR);
+            let (car, cdr) = machine.heap.pair(pair);
+            machine.push(cdr);
+            machine.push(car);
+        }
+        Value::Vector(vector) => {
+            let length = machine.heap.vector(vector).len() as u32;
+            walk = walk.with(VECTOR ^ length);
+            machine.push_in_order(|heap, values| {
+                values.extend(heap.vector(vector).iter().copied().take(budget));
+            });
+        }
+        Value::Mapping(mapping) => {
+            let root = machine.heap.mapping(mapping).root;
+            walk = walk.with(MAPPING ^ tree::len(machine.heap, root) as u32);
+            machine.push_in_order(|heap, values| {
+                let entries = tree::entries(heap, root).flat_map(|(key, value)| [key, value]);
+                values.extend(entries.take(budget));
+            });
+        }
+        Value::Hashmap(_) | Value::Set(_) | Value::Bag(_) => {
+            let trie = Trie::narrowed(value);
+            let tag = match trie {
+                Trie::Hashmap(_) => HASHMAP,
+                Trie::Set(_) => SET,
+                Trie::Bag(_) => BAG,
+            };
+            let root = trie.slot(machine.heap).root;
+            walk = walk.with(tag ^ trie::len(machine.heap, root) as u32);
+            for stored in trie::hashes(machine.heap, root).take(budget) {
+                walk = walk.with(stored);
+                walk.examined += 1;
+            }
+        }
+        atom => walk = walk.with(atom_hash(machine.heap, atom)),
+    }
+    walk
+}
+
+/// Asks the type test of the registered comparator `index` of the value on
+/// top of the stack. When no registered comparator is left, the value is
+/// hashed as no comparator is registered for it.
+fn type_next(machine: &mut Machine<'_>, walk: HashWalk, index: usize) -> Result<Next, Error> {
+    let value = machine.peek(0);
+    let Some(registered) = machine.heap.registered(index) else {
+        return unregistered(machine, walk);
+    };
+    machine.push_entry(Pending::HashWalk(HashWalk {
+        stage: Stage::Typing(index),
+        ..walk
+    }));
+    ask(machine, registered, Question::TypeTest(value))
+}
+
+/// Hashes the value on top of the stack as no registered comparator is
+/// asked about it: a compound by its content, any other value by its
+/// identity.
+fn unregistered(machine: &mut Machine<'_>, walk: HashWalk) -> Result<Next, Error> {
+    let value = machine.peek(0);
+    if compound(value) {
+        machine.pop();
+        let walk = enter(machine, walk, value);
+        return examine(machine, walk);
+    }
+    let hash = identity_hash(machine.heap, value);
+    examined(machine, walk, hash)
+}
+
+/// Goes on with the hash `hash` of the value on top of the stack, which
+/// comes off.
+fn examined(machine: &mut Machine<'_>, walk: HashWalk, hash: u32) -> Result<Next, Error> {
+    machine.pop();
+    match walk.whole {
+        Whole::Atom => Ok(Next::Answer(Answer::Hash(hash))),
+        Whole::Compound => examine(machine, walk.with(hash)),
+    }
+}
+
+/// Resumes a walk with `answer` to what its entry awaited.
+pub(crate) fn hash_walked(
+    machine: &mut Machine<'_>,
+    walk: HashWalk,
+    answer: Answer,
+) -> Result<Next, Error> {
+    match walk.stage {
+        Stage::Typing(index) if holds(answer) => {
+            let registered = machine
+                .heap
+                .registered(index)
+                .expect("a comparator that accepted a value is registered");
+            if hashes_by_default_hash(machine.heap, registered) {
+                return unregistered(machine, walk);
+            }
+            machine.push_entry(Pending::HashWalk(HashWalk {
+                stage: Stage::Hashing,
+                ..walk
+            }));
+            let value = machine.peek(0);
+            ask_hash(machine, registered, value)
+        }
+        Stage::Typing(index) => type_next(machine, walk, index + 1),
+        Stage::Hashing => examined(machine, walk, hash_of(answer)),
+    }
 }
 
 /// The hash of `value`, which is no pair, vector, mapping, hashmap, set or
-/// bag, as `default-hash` gives it: the standard hash of its type, and the
-/// identity hash of any other kind.
+/// bag, as `default-hash` gives it: the standard hash of its type, which
+/// the hash procedures of `(srfi 128)` return, and the identity hash of
+/// any other kind. `=` numbers of either exactness hash alike, and a NaN
+/// hashes by its bits.
 fn atom_hash(heap: &Heap, value: Value) -> u32 {
     match value {
         Value::Bool(b) => of_bits(u64::from(b)),
@@ -294,9 +452,11 @@ fn atom_hash(heap: &Heap, value: Value) -> u32 {
                 .iter()
                 .fold(SEED, |hash, &byte| combine(hash, u32::from(byte))),
         ),
-        Value::Fixnum(_) | Value::Flonum(_) => {
-            of_number(value).expect("a fixnum or a flonum is a number")
-        }
+        Value::Fixnum(n) => of_bits(n as u64),
+        Value::Flonum(x) => match fixnum_of(x) {
+            Some(n) => of_bits(n as u64),
+            None => of_bits(x.to_bits()),
+        },
         other => identity_hash(heap, other),
     }
 }

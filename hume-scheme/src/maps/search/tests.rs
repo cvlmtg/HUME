@@ -322,21 +322,6 @@ fn a_key_outside_the_type_test_raises() {
 }
 
 #[test]
-fn the_stored_key_of_an_insert_is_frozen() {
-    let mut interpreter = importing_symbols();
-    eval(
-        &mut interpreter,
-        "(define key (list 'k))
-         (define stored
-           (call-with-values
-             (lambda () (mapping-search m key (lambda (insert ignore) (insert 1 'x)) list))
-             (lambda (r o) r)))",
-    );
-    let error = eval_error(&mut interpreter, "(set-car! key 'changed)");
-    assert_eq!(error.message(), "immutable object");
-}
-
-#[test]
 fn a_search_continuation_in_tail_position_leaves_no_frames_behind() {
     let mut interpreter = importing_symbols();
     interpreter.set_recursion_limit(100);
@@ -584,20 +569,4 @@ fn hashmap_search_checks_its_arguments_raises_on_a_spent_hashmap_and_a_foreign_k
         "comparator type check failed",
         &["x"],
     );
-}
-
-#[test]
-fn the_stored_key_of_a_hashmap_insert_is_frozen() {
-    let mut interpreter = importing_hashed();
-    eval(
-        &mut interpreter,
-        "(define key (list 'k))
-         (define stored
-           (call-with-values
-             (lambda () (hashmap-search (hashmap d) key
-                                        (lambda (insert ignore) (insert 1 'x)) list))
-             (lambda (r o) r)))",
-    );
-    let error = eval_error(&mut interpreter, "(set-car! key 'changed)");
-    assert_eq!(error.message(), "immutable object");
 }

@@ -17,7 +17,8 @@
 //! comparators raise where two hashmaps are not equal. A bag comparator is a
 //! set comparator for bags.
 
-use super::{Collection, Kind, answer_truth, narrow, relate, shared_comparator, tree};
+use super::tree::{self, Direction};
+use super::{Collection, Kind, answer_truth, comparable, narrow, relate, shared_comparator};
 use crate::builtin::{Builtin, Variable};
 use crate::code::Relation;
 use crate::comparators::hash::default_hash;
@@ -126,12 +127,8 @@ pub(crate) fn start(
                 narrow(machine.heap, first, kind)?,
                 narrow(machine.heap, second, kind)?,
             );
-            if kind.distinct_comparators_unequal() {
-                if first.comparator(machine.heap) != second.comparator(machine.heap) {
-                    return Ok(Next::Answer(Answer::Truth(false)));
-                }
-            } else {
-                shared_comparator(machine.heap, first, second)?;
+            if !comparable(machine.heap, Relation::Equal, &[first, second])? {
+                return Ok(Next::Answer(Answer::Truth(false)));
             }
             relate::pair(machine, Relation::Equal, values, first, second)
         }
@@ -149,20 +146,22 @@ pub(crate) fn start(
             let base = machine.held().len();
             machine.push(first.value());
             machine.push(second.value());
-            order(
-                machine,
-                Lexical {
-                    values,
-                    base,
-                    phase: Phase::Keys,
-                    at: 0,
-                },
-            )
+            let cursor = |heap: &Heap, collection: Collection| {
+                let Collection::Ordered(mapping) = collection else {
+                    unreachable!("an ordering compares two mappings");
+                };
+                tree::Cursor::new(heap, heap.mapping(mapping).root, Direction::Forward)
+            };
+            let ordering = Box::new(Lexical {
+                values,
+                base,
+                phase: Phase::Keys,
+                first: cursor(machine.heap, first),
+                second: cursor(machine.heap, second),
+            });
+            order(machine, ordering)
         }
-        Question::Hash(object) => Ok(Next::Answer(Answer::Hash(default_hash(
-            machine.heap,
-            object,
-        )))),
+        Question::Hash(object) => default_hash(machine, object),
     }
 }
 
@@ -176,13 +175,13 @@ enum Phase {
 }
 
 /// The pending entry of an ordering of two mappings, which lie above the
-/// slots from index `base` on: the entry of both that it is at.
-#[derive(Clone, Copy)]
+/// slots from index `base` on: a cursor of each, at the entry it compares.
 pub(crate) struct Lexical {
     values: ComparatorHandle,
     base: usize,
     phase: Phase,
-    at: usize,
+    first: tree::Cursor,
+    second: tree::Cursor,
 }
 
 /// The mappings of the ordering whose block starts at `base`.
@@ -193,58 +192,50 @@ fn pair(machine: &Machine<'_>, base: usize) -> (MappingHandle, MappingHandle) {
     }
 }
 
-/// The entry at `at` of the mapping `mapping`.
-fn entry(machine: &Machine<'_>, mapping: MappingHandle, at: usize) -> (Value, Value) {
-    let root = machine.heap.mapping(mapping).root;
-    tree::entry_at(machine.heap, root, at).expect("an ordering stays within the shorter mapping")
-}
-
-/// What `ordering` compares at its entry in both mappings: the two objects
-/// and the comparator of them.
-fn compared_at(machine: &Machine<'_>, ordering: Lexical) -> (Value, Value, ComparatorHandle) {
-    let (first, second) = pair(machine, ordering.base);
-    let (a, b) = (
-        entry(machine, first, ordering.at),
-        entry(machine, second, ordering.at),
-    );
+/// What `ordering` compares at the entries its cursors are at, which both
+/// have: the two objects and the comparator of them.
+fn compared_at(machine: &Machine<'_>, ordering: &Lexical) -> (Value, Value, ComparatorHandle) {
+    let heap = &*machine.heap;
+    let read = |cursor: &tree::Cursor| {
+        cursor
+            .entry(heap)
+            .expect("an ordering compares where both mappings have an entry")
+    };
+    let (a, b) = (read(&ordering.first), read(&ordering.second));
     match ordering.phase {
-        Phase::Keys => (a.0, b.0, machine.heap.mapping(first).comparator),
+        Phase::Keys => (
+            a.0,
+            b.0,
+            heap.mapping(pair(machine, ordering.base).0).comparator,
+        ),
         Phase::Values => (a.1, b.1, ordering.values),
     }
 }
 
-/// Asks whether the objects `ordering` is at are equal, or answers when it
-/// has no entry left to compare.
-fn order(machine: &mut Machine<'_>, ordering: Lexical) -> Result<Next, Error> {
-    let (first, second) = pair(machine, ordering.base);
-    let size = |machine: &Machine<'_>, mapping: MappingHandle| {
-        tree::len(machine.heap, machine.heap.mapping(mapping).root)
-    };
-    let (first_size, second_size) = (size(machine, first), size(machine, second));
-    match ordering.phase {
-        Phase::Keys if ordering.at == first_size.min(second_size) => {
-            if first_size != second_size {
-                return Ok(answer_truth(
-                    machine,
-                    ordering.base,
-                    first_size < second_size,
-                ));
-            }
-            return order(
-                machine,
-                Lexical {
-                    phase: Phase::Values,
-                    at: 0,
-                    ..ordering
-                },
-            );
+/// Asks whether the objects `ordering` is at are equal, or answers when a
+/// mapping has no entry left to compare: the shorter key sequence first,
+/// then, for equal key sequences, the values, which stand equal when both
+/// end.
+fn order(machine: &mut Machine<'_>, mut ordering: Box<Lexical>) -> Result<Next, Error> {
+    let heap = &*machine.heap;
+    let ended = (
+        ordering.first.entry(heap).is_none(),
+        ordering.second.entry(heap).is_none(),
+    );
+    match (ordering.phase, ended) {
+        (_, (false, false)) => {}
+        (Phase::Keys, (true, true)) => {
+            ordering.first.reset(heap);
+            ordering.second.reset(heap);
+            ordering.phase = Phase::Values;
+            return order(machine, ordering);
         }
-        Phase::Values if ordering.at == first_size => {
-            return Ok(answer_truth(machine, ordering.base, false));
+        (Phase::Keys, (first_ended, _)) => {
+            return Ok(answer_truth(machine, ordering.base, first_ended));
         }
-        Phase::Keys | Phase::Values => {}
+        (Phase::Values, _) => return Ok(answer_truth(machine, ordering.base, false)),
     }
-    let (a, b, comparator) = compared_at(machine, ordering);
+    let (a, b, comparator) = compared_at(machine, &ordering);
     machine.push_entry(Pending::Lexical(ordering));
     ask(machine, comparator, Question::Equality(a, b))
 }
@@ -254,19 +245,15 @@ fn order(machine: &mut Machine<'_>, ordering: Lexical) -> Result<Next, Error> {
 /// comparator's ordering.
 pub(crate) fn ordered(
     machine: &mut Machine<'_>,
-    ordering: Lexical,
+    mut ordering: Box<Lexical>,
     answer: Answer,
 ) -> Result<Next, Error> {
     if holds(answer) {
-        return order(
-            machine,
-            Lexical {
-                at: ordering.at + 1,
-                ..ordering
-            },
-        );
+        ordering.first.step(machine.heap);
+        ordering.second.step(machine.heap);
+        return order(machine, ordering);
     }
-    let (a, b, comparator) = compared_at(machine, ordering);
+    let (a, b, comparator) = compared_at(machine, &ordering);
     machine.discard(machine.held().len() - ordering.base);
     ask(machine, comparator, Question::Ordering(a, b))
 }

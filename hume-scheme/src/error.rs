@@ -642,6 +642,13 @@ impl Error {
         Self::new("comparator has no ordering procedure", [])
     }
 
+    /// `comparator-register-default!` was given `comparator`, whose type
+    /// test accepts every value, the booleans, numbers and other values the
+    /// default comparator compares itself included.
+    pub(crate) fn registered_comparator_admits_every_value(comparator: Value) -> Self {
+        Self::new("comparator accepts every value", [comparator])
+    }
+
     /// The hash function of a comparator its maker gave none was called.
     pub(crate) fn comparator_not_hashable() -> Self {
         Self::new("comparator has no hash function", [])

@@ -572,22 +572,52 @@ fn equal_returns_on_hashmaps_whose_values_hold_the_hashmaps() {
 }
 
 #[test]
-fn equal_returns_on_hashmaps_whose_keys_reach_the_hashmaps() {
+fn equal_returns_on_hashmaps_whose_keys_hold_the_hashmaps() {
     let mut interpreter = importing_hashmaps();
     eval(
         &mut interpreter,
-        "(define (reaching)
-           (let* ((v (vector #f)) (w (vector #f))
-                  (h (hashmap seven (vector (hashmap c 1 v)) 'x (vector (hashmap c 2 w)) 'y)))
+        "(define (self-keyed comparator leaf)
+           (let* ((v (vector #f))
+                  (h (hashmap comparator (vector (hashmap c 1 v)) 'x (list leaf) 'y)))
              (vector-set! v 0 h)
-             (vector-set! w 0 h)
-             h))",
+             h))
+         (define (self-keyed-mapping)
+           (let* ((v (vector #f)) (m (mapping (make-default-comparator) v 'x)))
+             (vector-set! v 0 m)
+             m))",
     );
     assert_values(
         &mut interpreter,
         &[
-            ("(equal? (reaching) (reaching))", "#t"),
-            ("(hashmap-size (reaching))", "2"),
+            ("(equal? (self-keyed-mapping) (self-keyed-mapping))", "#t"),
+            ("(equal? (self-keyed seven 1) (self-keyed seven 1))", "#t"),
+            ("(equal? (self-keyed seven 1) (self-keyed seven 2))", "#f"),
+            (
+                "(let ((d (make-default-comparator))) (equal? (self-keyed d 1) (self-keyed d 1)))",
+                "#t",
+            ),
+            (
+                "(let ((h (self-keyed seven 1))) (equal? h (hashmap-copy h)))",
+                "#t",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn equal_matches_keys_of_one_hash_nested_to_any_depth() {
+    let mut interpreter = importing_hashmaps();
+    eval(
+        &mut interpreter,
+        "(define (nested depth bottom)
+           (let loop ((level 0) (inner bottom))
+             (if (= level depth) inner (loop (+ level 1) (hashmap seven inner 'a 'z 'b)))))",
+    );
+    assert_values(
+        &mut interpreter,
+        &[
+            ("(equal? (nested 100000 'end) (nested 100000 'end))", "#t"),
+            ("(equal? (nested 100000 'end) (nested 100000 'other))", "#f"),
         ],
     );
 }

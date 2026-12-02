@@ -20,14 +20,14 @@
 //! pairs `mapping-map` and `mapping-map/monotone` make.
 
 use super::sink::Sink;
-use super::{Collection, Kind, Twin, slot_collection, take};
+use super::tree::Direction;
+use super::{Collection, Kind, Progress, Twin, slot_collection, take};
 use crate::builtin::Builtin;
-use crate::comparators::{self, procedure};
+use crate::comparators;
 use crate::error::Error;
-use crate::heap::ComparatorHandle;
 use crate::lists;
 use crate::operation::{Answer, Awaits, Machine, Next, Operation, Pending};
-use crate::value::Value;
+use crate::value::{Value, procedure};
 
 /// The procedures that call a procedure on each entry of a collection of
 /// `$kind`, as a table, with the walks `$extra` names that only some kinds
@@ -249,14 +249,11 @@ enum Stage {
     Stored(Sink),
 }
 
-/// The pending entry of a walk: it is at entry `at` of the visit order, which
-/// is the order the collection reads in or, for [`Visit::FoldReverse`], its
-/// reverse, and has called on `seen` of its occurrences already.
-#[derive(Clone, Copy)]
+/// The pending entry of a walk: its progress through the collection, in
+/// the order it reads in or, for [`Visit::FoldReverse`], its reverse.
 pub(crate) struct Visiting {
     visit: Visit,
-    at: usize,
-    seen: usize,
+    progress: Progress,
     /// How many entries have satisfied, for [`Visit::Count`].
     tally: usize,
     stage: Stage,
@@ -264,35 +261,18 @@ pub(crate) struct Visiting {
 
 impl Visiting {
     /// The collection in the walk's slot.
-    fn collection(self, machine: &Machine<'_>) -> Collection {
+    fn collection(&self, machine: &Machine<'_>) -> Collection {
         slot_collection(machine, self.visit.collection_slot())
-    }
-
-    /// How many entries the collection in the walk's slot holds.
-    fn entries(self, machine: &Machine<'_>) -> usize {
-        self.collection(machine).len(machine.heap)
-    }
-
-    /// The place into the reading order of the entry the walk is at.
-    fn place(self, machine: &Machine<'_>) -> usize {
-        match self.visit {
-            Visit::FoldReverse => self.entries(machine) - 1 - self.at,
-            _ => self.at,
-        }
-    }
-
-    /// The key and the value of the entry the walk is at.
-    fn entry(self, machine: &Machine<'_>) -> (Value, Value) {
-        self.collection(machine)
-            .entry_at(machine.heap, self.place(machine))
-            .expect("a walk stays within the collection")
     }
 
     /// The values of the entry the walk is at, which a call or an answer
     /// takes: a key and a value, an element alone, or an element and its
     /// count.
-    fn entry_values(self, machine: &Machine<'_>) -> ([Value; 2], usize) {
-        let (key, value) = self.entry(machine);
+    fn entry_values(&self, machine: &Machine<'_>) -> ([Value; 2], usize) {
+        let (key, value, _) = self
+            .progress
+            .entry(machine.heap)
+            .expect("a walk stays within the collection");
         let width = if self.visit.counted() {
             2
         } else {
@@ -301,35 +281,16 @@ impl Visiting {
         ([key, value], width)
     }
 
-    /// The walk's position after the call it is at: the next occurrence of
-    /// the entry, or the next entry.
-    fn next(self, machine: &Machine<'_>, tally: usize) -> Self {
-        let kind = self.collection(machine).kind();
-        let again = kind == Kind::Bag
-            && !self.visit.once_per_entry()
-            && self.seen + 1 < kind.occurrences(self.entry(machine).1);
-        if again {
-            Self {
-                seen: self.seen + 1,
-                tally,
-                stage: Stage::Called,
-                ..self
-            }
-        } else {
-            Self {
-                at: self.at + 1,
-                seen: 0,
-                tally,
-                stage: Stage::Called,
-                ..self
-            }
-        }
+    /// The walk after the call it is at, with `tally`: at the next
+    /// occurrence of the entry, or the next entry.
+    fn next(mut self: Box<Self>, machine: &Machine<'_>, tally: usize) -> Box<Self> {
+        let per_occurrence =
+            self.collection(machine).kind() == Kind::Bag && !self.visit.once_per_entry();
+        self.progress.step(machine.heap, per_occurrence);
+        self.tally = tally;
+        self.stage = Stage::Called;
+        self
     }
-}
-
-/// The comparator in slot 1 of a visit that makes a mapping.
-fn comparator(machine: &Machine<'_>) -> ComparatorHandle {
-    comparators::comparator(machine.slot(1)).expect("the visit checked its comparator")
 }
 
 /// Starts `visit` of a collection of `kind`, whose slots are its arguments.
@@ -352,39 +313,41 @@ pub(crate) fn start(machine: &mut Machine<'_>, kind: Kind, visit: Visit) -> Resu
     match visit {
         Visit::Fold | Visit::FoldReverse | Visit::FoldUnique => machine.push(machine.slot(1)),
         Visit::Pairs(pairs) => {
-            let comparator = comparator(machine);
+            let comparator = comparators::held(machine, 1);
             pairs.sink(kind).open(machine, comparator);
         }
         _ => {}
     }
-    let first = Visiting {
-        visit,
-        at: 0,
-        seen: 0,
-        tally: 0,
-        stage: Stage::Called,
-    };
     if collection.len(machine.heap) == 0 {
         return Ok(finish(machine, visit, 0));
     }
+    let direction = match visit {
+        Visit::FoldReverse => Direction::Reverse,
+        _ => Direction::Forward,
+    };
+    let first = Box::new(Visiting {
+        visit,
+        progress: Progress::new(machine.heap, collection, direction),
+        tally: 0,
+        stage: Stage::Called,
+    });
     Ok(call(machine, first))
 }
 
 /// Calls the procedure on the entry `visiting` is at, and awaits its values.
-fn call(machine: &mut Machine<'_>, visiting: Visiting) -> Next {
+fn call(machine: &mut Machine<'_>, visiting: Box<Visiting>) -> Next {
     let (entry, width) = visiting.entry_values(machine);
     let procedure = machine.slot(0);
+    let visit = visiting.visit;
+    let kind = visiting.collection(machine).kind();
     machine.push_entry(Pending::Visit(visiting));
-    match visiting.visit {
+    match visit {
         Visit::Fold | Visit::FoldReverse | Visit::FoldUnique => {
             let mut arguments = [entry[0], entry[1], entry[1]];
             arguments[width] = machine.held()[0];
             machine.call(procedure, &arguments[..=width])
         }
-        visit => {
-            let kind = visiting.collection(machine).kind();
-            machine.call_awaiting(procedure, &entry[..width], visit.awaits(kind))
-        }
+        visit => machine.call_awaiting(procedure, &entry[..width], visit.awaits(kind)),
     }
 }
 
@@ -392,18 +355,13 @@ fn call(machine: &mut Machine<'_>, visiting: Visiting) -> Next {
 /// or what the store of its pair gave.
 pub(crate) fn visited(
     machine: &mut Machine<'_>,
-    visiting: Visiting,
+    mut visiting: Box<Visiting>,
     answer: Answer,
 ) -> Result<Next, Error> {
     let Answer::Values(count) = answer else {
         unreachable!("a walk's call and its store answer with values");
     };
-    let Visiting {
-        visit,
-        mut tally,
-        stage,
-        ..
-    } = visiting;
+    let (visit, stage, mut tally) = (visiting.visit, visiting.stage, visiting.tally);
     match stage {
         Stage::Stored(sink) => sink.stored(machine),
         Stage::Called => match visit {
@@ -432,22 +390,20 @@ pub(crate) fn visited(
             }
             Visit::Filter(_) | Visit::Remove(_) | Visit::Partition(_) => {
                 if machine.pop().is_true() {
-                    machine.push(Value::count(visiting.place(machine)));
+                    machine.push(Value::count(visiting.progress.passed()));
                 }
             }
             Visit::Pairs(pairs) => {
                 let sink = pairs.sink(visiting.collection(machine).kind());
-                machine.push_entry(Pending::Visit(Visiting {
-                    stage: Stage::Stored(sink),
-                    ..visiting
-                }));
-                let comparator = comparator(machine);
+                visiting.stage = Stage::Stored(sink);
+                machine.push_entry(Pending::Visit(visiting));
+                let comparator = comparators::held(machine, 1);
                 return sink.store(machine, comparator);
             }
         },
     }
     let next = visiting.next(machine, tally);
-    if next.at == next.entries(machine) {
+    if next.progress.entry(machine.heap).is_none() {
         Ok(finish(machine, visit, tally))
     } else {
         Ok(call(machine, next))
@@ -476,7 +432,7 @@ fn finish(machine: &mut Machine<'_>, visit: Visit, tally: usize) -> Next {
         }
         Visit::Filter(_) | Visit::Remove(_) | Visit::Partition(_) => select(machine, visit),
         Visit::Pairs(pairs) => {
-            let comparator = comparator(machine);
+            let comparator = comparators::held(machine, 1);
             let kind = slot_collection(machine, visit.collection_slot()).kind();
             pairs.sink(kind).finish(machine, comparator)
         }

@@ -5,8 +5,8 @@ use std::ops::Range;
 
 use super::tree;
 use super::update::Position;
-use super::{Twin, header};
-use crate::heap::{Heap, MappingHandle, MappingSlot};
+use super::{Twin, with_tree};
+use crate::heap::{Heap, MappingHandle};
 use crate::value::Value;
 
 /// Which neighbour of a key `mapping-key-predecessor` or
@@ -23,7 +23,7 @@ impl Side {
     pub(super) fn rank(self, position: Position) -> Option<usize> {
         match self {
             Self::Before => position.rank.checked_sub(1),
-            Self::After => Some(position.rank + usize::from(position.found)),
+            Self::After => Some(position.rank + usize::from(position.found())),
         }
     }
 
@@ -75,7 +75,7 @@ impl Cut {
     /// when the key of the object is at `position`.
     fn ranks(self, position: Position, len: usize) -> Range<usize> {
         let at = position.rank;
-        let past = at + usize::from(position.found);
+        let past = at + usize::from(position.found());
         match self {
             Self::Less => 0..at,
             Self::LessOrEqual => 0..past,
@@ -94,12 +94,10 @@ pub(super) fn range(
     cut: Cut,
     position: Position,
 ) -> Value {
-    let MappingSlot {
-        comparator, root, ..
-    } = *heap.mapping(collection);
-    let ranks = cut.ranks(position, tree::len(heap, root));
-    let kept = tree::slice(heap, root, ranks);
-    header(heap, comparator, kept)
+    with_tree(heap, collection, |heap, root| {
+        let ranks = cut.ranks(position, tree::len(heap, root));
+        tree::slice(heap, root, ranks)
+    })
 }
 
 #[cfg(test)]

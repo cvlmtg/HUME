@@ -435,38 +435,6 @@ fn a_key_outside_the_type_test_and_malformed_arguments_raise() {
 }
 
 #[test]
-fn a_stored_key_is_frozen_once_and_a_value_stays_writable() {
-    let mut interpreter = importing();
-    eval(
-        &mut interpreter,
-        "(define lc (make-list-comparator c list? null? car cdr))
-         (define k (list 1))
-         (define s (mapping-set (mapping lc) k 'v))
-         (define w (mapping-set (mapping lc) '(9) (vector 1 2)))",
-    );
-    let error = eval_error(&mut interpreter, "(set-car! k 2)");
-    assert_eq!(error.message(), "immutable object");
-    assert_values(
-        &mut interpreter,
-        &[(
-            "(let ((v (cdar (mapping->alist w)))) (vector-set! v 0 7) v)",
-            "#(7 2)",
-        )],
-    );
-    eval(
-        &mut interpreter,
-        "(define frozen '(5)) (define fresh (list 6 7))",
-    );
-    let before = interpreter.heap().stats.freeze_steps;
-    eval(&mut interpreter, "(mapping-set (mapping lc) frozen 1)");
-    assert_eq!(interpreter.heap().stats.freeze_steps, before);
-    eval(&mut interpreter, "(mapping-adjoin (mapping lc) fresh 1)");
-    assert_eq!(interpreter.heap().stats.freeze_steps, before + 2);
-    eval(&mut interpreter, "(mapping-set (mapping lc) fresh 1)");
-    assert_eq!(interpreter.heap().stats.freeze_steps, before + 2);
-}
-
-#[test]
 fn a_mapping_writes_in_key_order_whatever_the_order_it_was_built_in() {
     let mut interpreter = importing_symbols();
     let value = eval(&mut interpreter, "(mapping d 'b 2 'a 1)");

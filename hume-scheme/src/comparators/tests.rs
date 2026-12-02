@@ -1043,6 +1043,53 @@ fn default_hash_returns_on_circular_data_and_examines_a_bounded_part() {
 }
 
 #[test]
+fn default_hash_examines_the_first_values_of_nested_vectors_and_mappings_in_print_order() {
+    let mut interpreter = importing();
+    eval(
+        &mut interpreter,
+        "(import (srfi 146))
+         (define (grid changed at)
+           (let ((g (make-vector 70)))
+             (do ((i 0 (+ i 1))) ((= i 70) g)
+               (vector-set! g i (make-vector 70 i)))
+             (if changed (vector-set! (vector-ref g changed) at 'x))
+             g))
+         (define (table at)
+           (let loop ((i 0) (m (mapping (make-default-comparator))))
+             (if (= i 40) m (loop (+ i 1) (mapping-set m i (if (= i at) 'x 'v))))))",
+    );
+    assert_values(
+        &mut interpreter,
+        &[
+            (
+                "(= (default-hash (grid #f 0)) (default-hash (grid #f 0)))",
+                "#t",
+            ),
+            (
+                "(= (default-hash (grid #f 0)) (default-hash (grid 0 61)))",
+                "#f",
+            ),
+            (
+                "(= (default-hash (grid #f 0)) (default-hash (grid 0 62)))",
+                "#t",
+            ),
+            (
+                "(= (default-hash (grid #f 0)) (default-hash (grid 1 0)))",
+                "#t",
+            ),
+            (
+                "(= (default-hash (table -1)) (default-hash (table 30)))",
+                "#f",
+            ),
+            (
+                "(= (default-hash (table -1)) (default-hash (table 31)))",
+                "#t",
+            ),
+        ],
+    );
+}
+
+#[test]
 fn hashes_are_the_same_in_every_interpreter() {
     let sources = [
         "(string-hash \"hello\")",
@@ -1176,10 +1223,16 @@ fn the_equivalences_differ_in_what_they_equate() {
                 "(= (comparator-hash eqvc 2.5) (comparator-hash eqvc 2.5))",
                 "#t",
             ),
-            ("(= (comparator-hash eqc x) (comparator-hash eqc y))", "#f"),
+            ("(= (comparator-hash eqc x) (default-hash x))", "#t"),
+            ("(= (comparator-hash eqvc x) (default-hash x))", "#t"),
+            (
+                "(= ((comparator-hash-function eqc) s) (default-hash s))",
+                "#t",
+            ),
+            ("(= (comparator-hash eqc x) (comparator-hash eqc y))", "#t"),
             (
                 "(= (comparator-hash eqvc x) (comparator-hash eqvc y))",
-                "#f",
+                "#t",
             ),
             (
                 "(= (comparator-hash equalc x) (comparator-hash equalc y))",
