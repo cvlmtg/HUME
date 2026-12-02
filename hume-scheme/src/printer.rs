@@ -25,7 +25,10 @@
 //!   in decimal, with a `-` only when it is negative.
 //! - A mapping prints as `#<mapping (a . 1) (b . 2)>`: each entry as the
 //!   pair of its key and value, in the order of the keys. A hashmap prints
-//!   as `#<hashmap (a . 1) (b . 2)>`, in the order of its keys' hashes.
+//!   as `#<hashmap (a . 1) (b . 2)>`, in the order of its keys' hashes. A set
+//!   prints as `#<set 1 2 3>` and a bag as `#<bag 1 1 2>`, each element once
+//!   per occurrence, in hash order.
+//! - A comparator prints as `#<comparator>`.
 //! - A procedure prints as `#<procedure name>`, with the name a native was
 //!   registered under or the variable a `define` bound a closure to, and
 //!   as `#<procedure>` when it has no name, as an escape procedure or a

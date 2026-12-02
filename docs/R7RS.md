@@ -204,7 +204,9 @@ costs no memory. `set-car!`, `set-cdr!` and `list-set!` raise on a marked pair,
 bytevector. The string `symbol->string` returns is marked too (§6.5), and so are the
 strings of `command-line` (its list stays mutable), the string of
 `get-environment-variable` and the whole alist of `get-environment-variables`: its
-spine, entries and strings (§6.14).
+spine, entries and strings (§6.14). A key or element that enters a mapping, hashmap,
+set or bag is marked as well, with what it reaches through pairs and vectors, the
+first time it is stored; a value is not.
 
 **No nested VM runs.** `apply`, `call/cc`, `call-with-values`, `dynamic-wind`,
 `with-exception-handler`, `raise`, `raise-continuable`, `error`, `make-parameter`,
@@ -216,6 +218,14 @@ an import declaration and the loading of a library are evaluation frames, which
 read, compile and import in rounds. A frame calls the code it compiled as a thunk
 on the same stacks, and the form after it is compiled once that thunk has
 returned. This is what keeps collection out of native procedures.
+
+The procedures of SRFI 128, 146 and 113 that may call a procedure back are carried
+out by the VM in operation frames, which keep a stack of pending entries beside their
+slots. An operation calls a native that runs without the VM in place and starts its
+frame at its first call that needs the VM, or when the heap asks for a collection
+between two answers, so one whose callees are all such natives and that meets no
+collection starts none. Every Scheme value an operation holds lies on the value stack, where a
+collection finds it, and operation code never collects and never runs code.
 
 **Dynamic environment.** The wind list, the handler stack and the parameter
 bindings are each a persistent linked list, threaded through the control frames
@@ -353,22 +363,167 @@ come with the plugin move.
 comparators, SRFI 146 mappings, and SRFI 113 sets and bags. SRFI 146 comes in both
 of its libraries, `(srfi 146)`, whose keys are ordered by the comparator, and
 `(srfi 146 hash)`, whose keys are hashed. `cond-expand` recognizes `srfi-113`,
-`srfi-128` and `srfi-146`. Mappings, sets and bags are persistent: no procedure
-changes one, an update of one entry returns a new collection that shares all but
-O(log n) of its structure with its argument, and a linear-update procedure, whose
-name ends in `!`, returns a new collection too, as the SRFIs allow. The SRFIs leave
-`equal?` on these types unspecified. Here it compares by content: two mappings as
-`mapping=?` does with the values compared by `equal?`, and two sets or two bags as
-`set=?` and `bag=?` do.
+`srfi-128` and `srfi-146`. The four libraries are provided by the crate: importing
+one never asks the include resolver, its names are bound by that import only, and a
+name two of them export, such as `comparator?`, is one binding. `(srfi 146 hash)`
+names are `(srfi 146)`'s, but the ones for ordered keys, with `mapping` replaced by
+`hashmap`, so the hashed twin of `mapping-map->list` is `hashmap-map->list`.
 
-`set-map` and `set-unfold` take SRFI 125's argument order, `(set-map proc comparator
-set)` and `(set-unfold stop? mapper successor seed comparator)`, which SRFI 146's
-`mapping-map` and `mapping-unfold` use and SRFI 113's post-finalization note 2
-encourages, in place of the order SRFI 113's text gives. The SRFIs give these types
-no printed form. `write` and `display` print the kind and the contents, as
-`#<mapping (a . 1) (b . 2)>`, `#<hashmap ...>`, `#<set 1 2 3>` and `#<bag 1 1 2>`,
+Mappings, hashmaps, sets and bags are persistent: no procedure changes one, and an
+update of one entry returns a new collection that shares all but O(log n) of its
+structure with its argument. A mapping is a weight-balanced tree and the hashed
+kinds are hash tries, both of heap nodes. A procedure of these libraries that may
+call a procedure back, a comparator's or one its caller passes, is carried out by
+the VM in an operation frame (see "No nested VM runs"). A comparator nested in
+comparators, and a key located with no comparator question, take no Rust stack.
+
+**Linear updates and iteration.** A linear-update procedure, whose name ends in `!`,
+returns a new collection as its pure twin does. It also takes every mapping and
+hashmap it is given: any later procedure of these libraries that takes one as its
+mapping or hashmap raises `mapping used after a linear update` or `hashmap used
+after a linear update`, while `mapping?`, `hashmap?`, `default-hash`, `equal?` and
+`write` still accept it. A set or bag is never taken, so `set-adjoin!` leaves its
+argument as it was and a program must use the result.
+An iteration walks the collection as it was when the iteration started, whatever its
+procedure does: a `set-for-each` whose procedure adjoins to the set it walks visits
+the original elements and nothing more, and a `mapping-for-each` whose procedure
+calls `mapping-set!` on the mapping it walks finishes over the original entries, and
+a `mapping-ref` on that mapping afterwards raises. A mapping iterates in key order
+(`mapping-fold/reverse` in reverse), the hashed kinds in hash order, and a bag once
+per occurrence of an element except in the `-unique` procedures and in `bag-filter`,
+`bag-remove` and `bag-partition`, which decide once for an element and all its
+occurrences.
+
+**`equal?` and hashes.** The SRFIs leave `equal?` on these types unspecified. Here
+it compares by content and calls no comparator. Two mappings, two hashmaps, two sets
+or two bags are `equal?` when they are one object, or when they have the same
+comparator object, the same size and entries that agree in the collection's
+canonical order, with keys, elements and values, a bag's counts among them, compared
+by `equal?`. The canonical order of a mapping is its key order. That of the hashed
+kinds is their hash order, the entries that share a hash taken as a multiset. A
+mapping and a hashmap are never `equal?`. Two consequences follow. The comparator
+object decides: `make-default-comparator`, `make-eq-comparator`,
+`make-eqv-comparator` and `make-equal-comparator` each return one object per
+interpreter, so sets built under two calls of one of them can be `equal?`, and sets
+built under two comparators made by `make-comparator` never are. And the stored
+hashes decide the pairing: keys are compared by `equal?` even when the comparator's
+own equality is coarser, so under a case-insensitive comparator the sets `{"a"}` and
+`{"A"}` are not `equal?` though `set=?` calls them equal, and under the eq or eqv
+comparator, which hash a heap object by identity, two sets holding distinct but
+`equal?` strings are not `equal?` while two holding the same symbols are.
+
+`default-hash` reads a collection through what `equal?` compares: a mapping's size,
+keys and values in key order, and for a hashed kind its size and the stored hash of
+each key in hash order, never the keys or values themselves. It examines at most 64
+values of its argument, in print order, so it returns on a circular value and gives
+`equal?` values one hash, and it hashes a NaN by its bits instead of raising. Every
+built-in hash is below 2^32, so `(hash-bound)` is 4294967296 and `(hash-salt)` is 0,
+and every one but the identity hash of a heap object is a function of content only. The
+identity hash of a heap object is a function of the object's place among the
+allocations of its kind, never of the heap's own identity. A collection whose keys
+hash by content therefore prints in the same order in every run and interpreter, and
+one keyed by heap objects hashed by identity takes the order its allocation order
+gives it. A hash a made comparator's procedure returns must be an exact
+non-negative integer, and a hashed collection keeps it modulo 2^32.
+
+**Argument order and printing.** `set-map`, `bag-map`, `set-unfold` and `bag-unfold`
+take SRFI 125's argument order, `(set-map proc comparator set)` and `(set-unfold
+stop? mapper successor seed comparator)`, which SRFI 146's `mapping-map` and
+`mapping-unfold` use and SRFI 113's post-finalization note 2 encourages, in place of
+the order SRFI 113's text gives. A call in SRFI 113's order raises. The SRFIs give
+these types no printed form. `write` and `display` print the kind and the contents,
+as `#<mapping (a . 1) (b . 2)>`, `#<hashmap ...>`, `#<set 1 2 3>` and `#<bag 1 1 2>`,
 with elements printed as a pair's are, cycle labels included. An ordered mapping
-prints in key order, the others in the order of their hashes.
+prints in key order, the others in the order of their hashes, and a bag prints an
+element once per occurrence. A comparator prints as `#<comparator>`.
+
+**Errors the SRFIs leave open.** Every case an SRFI calls an error is signaled as an
+error object, the comparator's type test on every key or element an operation takes
+included, but for four. A key or element stored in a mapping, hashmap, set or bag is
+frozen as a literal constant is (see "Literal constants"), so mutating a stored
+pair, vector, string or bytevector key raises `immutable object`; a value is never
+frozen. The four cases are not signaled:
+- A record stored as a key keeps mutable fields: freezing does not reach them, and
+  changing one that a comparator reads corrupts the collection's order or hashing.
+- A comparator whose procedures have a side effect or disagree with each other, such
+  as an ordering that is no total order. A collection answers by what its procedures
+  returned when it asked, and nothing checks them.
+- Registered comparators whose type tests overlap. The default comparator gives a
+  value to the first registered comparator whose type test accepts it.
+- A NaN or a cycle inside an object that a made comparator's procedures receive.
+
+A NaN or a cycle is checked only where the crate's own code walks the object. A NaN
+that is a key or an argument of a comparator procedure raises `comparator given a
+NaN` under every comparator but the eq, eqv and equal ones, which accept it. A NaN
+inside an object raises where the default comparator's walk meets it, and a circular
+structure raises `circular structure` where the default comparator's walk or a list
+or vector comparator's walk meets the same objects again.
+
+**Readings of the SRFIs.** Where an SRFI's text can be read two ways or says nothing,
+the code does this.
+- Comparators. A vector comparator orders lexicographically, a shorter vector first
+  and, for equal lengths, by the first pair of elements that the element equality
+  tells apart: SRFI 128 says the vector is less "if any pair of elements returns
+  #t", which is not antisymmetric. `=?` and its siblings apply the comparator's
+  predicates to adjacent objects and run no type test, as the text gives them none.
+  `comparator-if<=>` evaluates its comparator, which is the default comparator when
+  omitted, and its two objects once, raises unless the comparator's type test accepts
+  each object, then asks the ordering, then the equality, and evaluates one branch.
+  A made comparator given #f as its ordering or hash has a procedure that raises in
+  its place, and `comparator-ordered?` or `comparator-hashable?` is #f. A made
+  comparator given no hash whose equality is `eq?`, `eqv?`, `equal?`, `string=?` or
+  `string-ci=?` hashes, in a hashed collection only, with the identity hash, the
+  identity hash, `default-hash`, `string-hash` or `string-ci-hash`;
+  `comparator-hashable?` stays #f for it.
+- The default comparator ranks values by kind: the empty list, pairs, booleans,
+  characters, strings, symbols, numbers, vectors, bytevectors, keyword objects, the
+  values of registered comparators in registration order, then every other value. A
+  lower rank precedes. Within a rank pairs and vectors compare by the default
+  comparator again, strings and symbols by their text, bytevectors by length and then
+  bytes, and every other value by `equal?` and, for order, by kind and then by
+  identity. Two mappings, two hashmaps, two sets or two bags have no order. Its hash
+  is `default-hash` for every value, which ignores registered comparators, so two
+  values that a registered comparator calls equal hash apart unless they are
+  `equal?`. The eq, eqv and equal comparators are unordered.
+- Ordered construction. `mapping/ordered`, `alist->mapping/ordered`,
+  `mapping-unfold/ordered` and `mapping-map/monotone` need strictly ascending keys:
+  an equal adjacent key raises, as SRFI 146 says "strictly monotone" of
+  `mapping-catenate` and `mapping-map/monotone`.
+  The keys of `alist->mapping/ordered!` ascend among themselves, and each is then
+  added to the mapping when it is missing, as `alist->mapping!` adds it.
+  `mapping-catenate` needs `m1` and `m2` to share one comparator object; under that
+  comparator only the new key is checked, against the greatest key of `m1` and the
+  least of `m2`, and under another every key is checked, `m1`'s, the new one and
+  `m2`'s, as one ordered sequence. `mapping-catenate!` takes the four arguments the
+  text gives it and uses the mappings' comparator.
+- Bags. `bag-delete` and `bag-delete-all` remove every occurrence of an element. A
+  bag stores the first element added of those its comparator calls equal, with a
+  count; `bag-replace` and the `update` and `remove` of `bag-search!` act on that
+  stored element and its count. Union keeps the largest count of an element,
+  intersection the smallest, difference subtracts the counts of the other bags down
+  to 0, xor takes the absolute difference, `bag-sum` adds counts and `bag-product`
+  multiplies them. Counts are fixnums, and arithmetic that passes them raises
+  `exact integer overflow`. The count of `alist->bag` and the factor of `bag-product`
+  must be an exact non-negative integer; `bag-increment!` and `bag-decrement!` take
+  any exact integer and leave a count no lower than 0.
+- Searches. `mapping-search`, `set-search!` and their twins check what `failure` and
+  `success` return: one of the two continuations must have been invoked once, and what
+  the procedure returns must be the two values it computed, so a procedure that
+  invoked none, or invoked one outside tail position and returned something else,
+  raises.
+- Comparators of collections. `make-mapping-comparator` orders two mappings of one
+  key comparator by comparing their key sequences first, lexicographically under the
+  key comparator with a proper prefix first, and only when the sequences are equal by
+  their values in key order under the value comparator's ordering, so the mapping of
+  `a` to 2 and `b` to 1 precedes the mapping of `a` to 1 and `c` to 1. Two mappings
+  of distinct key comparators raise. A mapping comparator has no hash, a hashmap,
+  set or bag comparator no ordering, and the hash of the last three is
+  `default-hash`'s. `mapping-comparator` and `hashmap-comparator` are the makers
+  applied to the default comparator, and none of the four is registered with the
+  default comparator. `mapping=?` and `hashmap=?` return #f for distinct key
+  comparators, and every other relation, `set=?` and `bag=?` included, raises.
+  `set=?` and its siblings accept one set, which gives #t, as `mapping=?` accepts one
+  mapping.
 
 ## Testing
 
@@ -387,6 +542,15 @@ prints in key order, the others in the order of their hashes.
   skipped form states how it fails, by raising an error with a given message or by
   giving another value, and must fail that way; a text the file names as unreadable
   must still be rejected by the reader. Otherwise the run fails.
+- chibi-scheme's tests of SRFI 128, 146, 146 hash and 113 (release 0.12) are vendored
+  unchanged under `hume-scheme/tests/srfi/` and run through the same skip discipline,
+  each test judged under its own datum. The skips are the four `comparator-min` and
+  `comparator-max` tests, which name procedures SRFI 128 does not define; five in
+  SRFI 146 that key or compare mappings under the default comparator, which orders
+  none;
+  twenty-five in SRFI 113 that call `set-map`, `set-unfold`, `bag-map` or `bag-unfold`
+  in SRFI 113's order or read the argument of a linear update after dropping its
+  result; and none in SRFI 146 hash.
 - Printer output that is appearance (how `write` renders a float, a character or a
   cycle) is tested with `insta` inline snapshots. Everything else asserts values.
 
@@ -454,7 +618,7 @@ own.
 14. [x] **Keyword arguments with defaults.** Keyword objects, and `lambda` and `define`
     formals with optional positional and named parameters, rest parameters and
     defaults, bound by SRFI 89's procedure. The bench table gains the keyword calls row.
-15. [ ] **Maps and sets.** SRFI 128 comparators, SRFI 146 mappings, ordered and
+15. [x] **Maps and sets.** SRFI 128 comparators, SRFI 146 mappings, ordered and
     hashed, and SRFI 113 sets and bags, all persistent, with `equal?` comparing them
     by content, `write` printing their contents, and SRFI 125's argument order for
     `set-map` and `set-unfold`.
