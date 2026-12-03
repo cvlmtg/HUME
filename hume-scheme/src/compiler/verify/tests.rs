@@ -224,6 +224,56 @@ fn a_jump_back_brings_its_head_what_the_head_reads() {
     assert!(found.contains("no path reached"), "{found}");
 }
 
+#[test]
+fn a_test_that_jumps_back_brings_its_target_what_the_target_reads() {
+    let r2 = Reg::new(2);
+    let constant = |dst| Instr::Constant { dst, constant: 0 };
+    // The loop's test at 3 jumps to its body at 5, and the body ends with
+    // the test again, which jumps back to 5 or goes on to the exit at 4.
+    let loop_through = |body: Instr| {
+        code(
+            vec![
+                constant(R0),
+                constant(R1),
+                constant(r2),
+                Instr::JumpIfFalse { src: R0, target: 5 },
+                Instr::Return { src: r2 },
+                body,
+                Instr::JumpIfFalse { src: R0, target: 5 },
+                Instr::Jump { target: 4 },
+            ],
+            3,
+            0,
+            Vec::new(),
+        )
+    };
+    let moving = loop_through(Instr::Move { dst: R1, src: R0 });
+    assert_eq!(verify(&[moving], 1, &[]), Ok(()));
+    // The call leaves the registers past its base unwritten, so `r2` is
+    // not written on the path that jumps back to the return.
+    let calling = loop_through(Instr::Call {
+        base: R1,
+        argc: 0,
+        takes: Takes::One,
+    });
+    let found = verify(&[calling], 1, &[]).expect_err("the return reads a dropped register");
+    assert!(found.contains("before it is written"), "{found}");
+    let unreached = code(
+        vec![
+            Instr::Jump { target: 2 },
+            Instr::Return { src: R0 },
+            constant(R0),
+            Instr::JumpIfFalse { src: R0, target: 1 },
+            Instr::Return { src: R0 },
+        ],
+        1,
+        0,
+        Vec::new(),
+    );
+    let found = verify(&[unreached], 1, &[]).expect_err("the test jumps back where no path went");
+    assert!(found.contains("no path reached"), "{found}");
+}
+
 /// A code that calls `R0` for the values a receive takes, naming the
 /// receive at `receive`, with `between` after the call.
 fn call_for_values(receive: u32, between: Option<Instr>) -> Code {

@@ -11,7 +11,8 @@ use std::ops::Range;
 use crate::builtin::{Builtin, index};
 use crate::error::Error;
 use crate::heap::{
-    BytevectorHandle, Heap, OutOfMemory, StringHandle, Text, Writable, concatenated, repeated,
+    BytevectorHandle, Heap, OutOfMemory, Refused, StringHandle, Text, Writable, concatenated,
+    repeated,
 };
 use crate::sequence::{
     Bounds, Indexed, Sliced, append, copy, copy_into, get, length, range_of, set,
@@ -57,8 +58,8 @@ impl Indexed for BytevectorHandle {
             .map(|&byte| Value::Fixnum(i64::from(byte)))
     }
 
-    fn set(heap: &mut Heap, bytevector: Writable<Self>, k: usize, byte: u8) {
-        heap.bytevector_set(bytevector, k, byte);
+    fn put(heap: &mut Heap, bytevector: Self, k: usize, byte: u8) -> Result<(), Refused> {
+        heap.bytevector_put(bytevector, k, byte)
     }
 
     fn copy(heap: &mut Heap, to: Writable<Self>, at: usize, from: Self, range: Range<usize>) {

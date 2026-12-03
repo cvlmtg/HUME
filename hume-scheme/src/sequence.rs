@@ -9,7 +9,7 @@ use std::ops::Range;
 use crate::builtin::index;
 use crate::code::Relation;
 use crate::error::Error;
-use crate::heap::{Freezable, Heap, Writable};
+use crate::heap::{Freezable, Heap, Refused, Writable};
 use crate::value::Value;
 
 /// A string, vector or bytevector: an object whose elements the indices
@@ -32,8 +32,9 @@ pub(crate) trait Indexed: Freezable {
     /// Element `k`, or `None` when `k` is not below the length.
     fn get(self, heap: &Heap, k: usize) -> Option<Value>;
 
-    /// Replaces element `k`. Panics when `k` is not below the length.
-    fn set(heap: &mut Heap, object: Writable<Self>, k: usize, element: Self::Element);
+    /// Replaces element `k` for a program, in one access of the object:
+    /// refuses a `k` that is not below the length, then a literal constant.
+    fn put(heap: &mut Heap, object: Self, k: usize, element: Self::Element) -> Result<(), Refused>;
 
     /// Copies the elements `range` of `from` to those of `to` from `at`, as
     /// they were before the copy when the two are one object. Panics when
@@ -90,13 +91,17 @@ pub(crate) fn set<S: Indexed>(
 ) -> Result<Value, Error> {
     let object = S::narrow(a)?;
     let k = index(b)?;
-    if k >= object.length(heap) {
-        return Err(Error::index_out_of_range(b, object.value()));
+    let past_end = || Error::index_out_of_range(b, object.value());
+    let element = match S::narrow_element(c) {
+        Ok(element) => element,
+        Err(_) if k >= object.length(heap) => return Err(past_end()),
+        Err(error) => return Err(error),
+    };
+    match S::put(heap, object, k, element) {
+        Ok(()) => Ok(Value::Unspecified),
+        Err(Refused::PastEnd) => Err(past_end()),
+        Err(Refused::Immutable) => Err(Error::immutable_object(object.value())),
     }
-    let element = S::narrow_element(c)?;
-    let object = heap.writable(object)?;
-    S::set(heap, object, k, element);
-    Ok(Value::Unspecified)
 }
 
 /// `string-fill!` and `vector-fill!`.

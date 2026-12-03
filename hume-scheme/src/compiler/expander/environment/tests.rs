@@ -76,7 +76,7 @@ fn an_embedder_binding_reuses_an_own_variable_and_replaces_syntax() {
         environment.get(name, &locations),
         Meaning::Bound(Bound { binding: Binding::Variable(variable), .. }) if variable == first
     ));
-    assert_eq!(locations.get(first).map(as_fixnum), Some(2));
+    assert_eq!(locations.get(first).copied().map(as_fixnum), Some(2));
 
     environment.bind(Symbol::IF, Value::Fixnum(3), &mut locations);
     let Meaning::Bound(Bound {
@@ -86,7 +86,7 @@ fn an_embedder_binding_reuses_an_own_variable_and_replaces_syntax() {
     else {
         panic!("if is a variable");
     };
-    assert_eq!(locations.get(slot).map(as_fixnum), Some(3));
+    assert_eq!(locations.get(slot).copied().map(as_fixnum), Some(3));
 }
 
 #[test]

@@ -601,7 +601,7 @@ pub(crate) fn standard_variables(
             .iter()
             .find(|&&(builtin, _)| builtin == name)
             .expect("an alias names a builtin");
-        let procedure = heap
+        let procedure = *heap
             .locations()
             .get(named)
             .expect("a builtin's location holds it");

@@ -1213,6 +1213,15 @@ impl<T> Arena<T> {
     }
 }
 
+/// Why a write a program asks for is not made.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Refused {
+    /// It names an element past the object's end.
+    PastEnd,
+    /// The object is a literal constant.
+    Immutable,
+}
+
 /// How a collection meets an object it traces.
 #[derive(Clone, Copy)]
 enum Reach {
@@ -1317,7 +1326,7 @@ fn copy_elements<E: Copy>(target: &mut [E], at: usize, source: Option<&[E]>, ran
 
 impl<T: Object> Arena<T> {
     /// Runs `change` on the object `slot` names and moves `live_bytes` by
-    /// what it grew or shrank the object's payload. With
+    /// what it grew or shrank the object's payload. With [`Arena::store`],
     /// [`Arena::change_from`] and [`Arena::change_each`], the only mutable
     /// access to an arena's objects, so `live_bytes` stays the sum of the
     /// occupied slots' bytes, and every write to an old object that
@@ -1335,6 +1344,34 @@ impl<T: Object> Arena<T> {
             self.reclaim.remember(index);
         }
         accounted(&mut live.object, live_bytes, change)
+    }
+
+    /// Makes a write a program asks for to the object `slot` names, in one
+    /// access of it: refuses the write when `fits` says the object has no
+    /// such element, then when the object is a literal constant, and
+    /// otherwise runs `change` as [`Arena::change`] does. Panics as `live`
+    /// does.
+    #[inline]
+    fn store(
+        &mut self,
+        slot: SlotRef,
+        live_bytes: &mut usize,
+        fits: impl FnOnce(&T) -> bool,
+        change: impl FnOnce(&mut T),
+    ) -> Result<(), Refused> {
+        let index = self.owned_index(slot);
+        let live = at_mut(&mut self.slots, index).live_mut(slot.generation);
+        if !fits(&live.object) {
+            return Err(Refused::PastEnd);
+        }
+        if live.immutable {
+            return Err(Refused::Immutable);
+        }
+        if T::REFERS {
+            self.reclaim.remember(index);
+        }
+        accounted(&mut live.object, live_bytes, change);
+        Ok(())
     }
 
     /// As [`Arena::change`] on the object `target` names, with the object
@@ -1380,35 +1417,42 @@ impl<T: Object> Arena<T> {
         }
     }
 
-    /// Stores `object` and adds its bytes to `live_bytes`.
+    /// Stores `object` and adds its bytes to `live_bytes`. Inline where a
+    /// free slot takes the object, so the caller hands it over and gets the
+    /// handle back in registers.
+    #[inline]
     fn alloc(&mut self, live_bytes: &mut usize, object: T) -> SlotRef {
         *live_bytes += object.bytes();
-        let (index, generation) = match self.reclaim.take_free() {
-            Some(index) => {
-                let slot = &mut self.slots[index as usize];
-                let Slot::Free { generation } = *slot else {
-                    unreachable!("the free list names free slots");
-                };
-                let generation = generation.wrapping_add(1);
-                *slot = Slot::Occupied(Live {
-                    generation,
-                    immutable: false,
-                    object,
-                });
-                (index, generation)
-            }
-            None => {
-                let index =
-                    u32::try_from(self.slots.len()).expect("an arena's slot indices fit a u32");
-                let generation = self.fresh_generation;
-                self.slots.push(Slot::Occupied(Live {
-                    generation,
-                    immutable: false,
-                    object,
-                }));
-                (index, generation)
-            }
+        let Some(index) = self.reclaim.take_free() else {
+            return self.append(object);
         };
+        let slot = &mut self.slots[index as usize];
+        let Slot::Free { generation } = *slot else {
+            unreachable!("the free list names free slots");
+        };
+        let generation = generation.wrapping_add(1);
+        *slot = Slot::Occupied(Live {
+            generation,
+            immutable: false,
+            object,
+        });
+        SlotRef {
+            owner: self.owner,
+            index,
+            generation,
+        }
+    }
+
+    /// Stores `object` in a new slot past the last one.
+    #[inline(never)]
+    fn append(&mut self, object: T) -> SlotRef {
+        let index = u32::try_from(self.slots.len()).expect("an arena's slot indices fit a u32");
+        let generation = self.fresh_generation;
+        self.slots.push(Slot::Occupied(Live {
+            generation,
+            immutable: false,
+            object,
+        }));
         SlotRef {
             owner: self.owner,
             index,
@@ -1711,11 +1755,13 @@ impl Heap {
     }
 
     /// As [`Heap::alloc_pair`], for values the interpreter holds.
+    #[inline]
     pub(crate) fn cons(&mut self, car: Value, cdr: Value) -> PairHandle {
         self.fresh_pair(car, cdr).handle()
     }
 
     /// As [`Heap::cons`], writable, for a pair the runtime goes on to fill.
+    #[inline]
     pub(crate) fn fresh_pair(&mut self, car: Value, cdr: Value) -> Writable<PairHandle> {
         Writable(PairHandle(
             self.pairs
@@ -1765,6 +1811,31 @@ impl Heap {
     pub fn set_cdr(&mut self, pair: Writable<PairHandle>, value: Value) {
         self.admit(value);
         self.store_cdr(pair, value);
+    }
+
+    /// Replaces the car of `pair` for a program, unless the pair is a
+    /// literal constant.
+    pub(crate) fn put_car(&mut self, pair: PairHandle, value: Value) -> Result<(), Refused> {
+        self.pairs.store(
+            pair.0,
+            &mut self.live_bytes,
+            |_| true,
+            |pair| {
+                pair.car = value;
+            },
+        )
+    }
+
+    /// Replaces the cdr of `pair` as [`Heap::put_car`] does its car.
+    pub(crate) fn put_cdr(&mut self, pair: PairHandle, value: Value) -> Result<(), Refused> {
+        self.pairs.store(
+            pair.0,
+            &mut self.live_bytes,
+            |_| true,
+            |pair| {
+                pair.cdr = value;
+            },
+        )
     }
 
     /// As [`Heap::set_car`], for a value the interpreter holds.
@@ -1909,6 +1980,22 @@ impl Heap {
         self.store_element(vector, index, value);
     }
 
+    /// Replaces element `index` of `vector` for a program, in one access of
+    /// the vector: refuses an index past the end, then a literal constant.
+    pub(crate) fn vector_put(
+        &mut self,
+        vector: VectorHandle,
+        index: usize,
+        value: Value,
+    ) -> Result<(), Refused> {
+        self.vectors.store(
+            vector.0,
+            &mut self.live_bytes,
+            |elements| index < elements.len(),
+            |elements| elements[index] = value,
+        )
+    }
+
     /// As [`Heap::vector_set`], for a value the interpreter holds.
     pub(crate) fn store_element(
         &mut self,
@@ -1971,22 +2058,28 @@ impl Heap {
         self.strings.get(string.0).view()
     }
 
-    /// Replaces character `k` of the string with `c`, widening it first
-    /// when `c` is wider than it. Panics when `k` is past the end.
-    pub(crate) fn string_set(
+    /// Replaces character `k` of `string` with `c` for a program, in one
+    /// access of the string, widening it first when `c` is wider than it:
+    /// refuses a `k` past the end, then a literal constant.
+    pub(crate) fn string_put(
         &mut self,
-        Writable(string): Writable<StringHandle>,
+        string: StringHandle,
         k: usize,
         c: char,
-    ) {
-        self.strings.change(string.0, &mut self.live_bytes, |text| {
-            text.set(
-                k,
-                c,
-                #[cfg(test)]
-                &self.stats,
-            );
-        });
+    ) -> Result<(), Refused> {
+        self.strings.store(
+            string.0,
+            &mut self.live_bytes,
+            |text| k < text.view().char_count(),
+            |text| {
+                text.set(
+                    k,
+                    c,
+                    #[cfg(test)]
+                    &self.stats,
+                );
+            },
+        )
     }
 
     /// Stores `c` in the characters of `range` of the string, widening it
@@ -2069,18 +2162,20 @@ impl Heap {
         self.bytevectors.get(bytevector.0)
     }
 
-    /// Replaces byte `index` of the bytevector. Panics when `index` is past
-    /// the end.
-    pub(crate) fn bytevector_set(
+    /// Replaces byte `index` of `bytevector` for a program, in one access
+    /// of it: refuses an index past the end, then a literal constant.
+    pub(crate) fn bytevector_put(
         &mut self,
-        Writable(bytevector): Writable<BytevectorHandle>,
+        bytevector: BytevectorHandle,
         index: usize,
         byte: u8,
-    ) {
-        self.bytevectors
-            .change(bytevector.0, &mut self.live_bytes, |bytes| {
-                bytes[index] = byte;
-            });
+    ) -> Result<(), Refused> {
+        self.bytevectors.store(
+            bytevector.0,
+            &mut self.live_bytes,
+            |bytes| index < bytes.len(),
+            |bytes| bytes[index] = byte,
+        )
     }
 
     /// Replaces the bytes of the bytevector from `at` with `with`. Panics

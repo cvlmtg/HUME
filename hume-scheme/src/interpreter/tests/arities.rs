@@ -316,7 +316,7 @@ fn standard_natives(interpreter: &Interpreter) -> BTreeMap<String, NativeHandle>
     heap.environment(interpreter.top.standard())
         .locations()
         .filter_map(|slot| {
-            let Some(Value::Native(native)) = heap.locations().get(slot) else {
+            let Some(&Value::Native(native)) = heap.locations().get(slot) else {
                 return None;
             };
             let name = heap.symbol_name(heap.locations().name(slot)).to_owned();

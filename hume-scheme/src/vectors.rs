@@ -12,7 +12,7 @@ use crate::builtin::{Builtin, index};
 use crate::code::{BinaryOp, InlineOp, TernaryOp, UnaryOp};
 use crate::error::Error;
 use crate::heap::{
-    Heap, OutOfMemory, StringHandle, VectorHandle, Writable, concatenated, repeated,
+    Heap, OutOfMemory, Refused, StringHandle, VectorHandle, Writable, concatenated, repeated,
 };
 use crate::sequence::{Bounds, Fillable, Indexed, Sliced, append, copy, copy_into, fill, range_of};
 use crate::value::Value;
@@ -45,8 +45,8 @@ impl Indexed for VectorHandle {
         heap.vector(self).get(k).copied()
     }
 
-    fn set(heap: &mut Heap, vector: Writable<Self>, k: usize, element: Value) {
-        heap.store_element(vector, k, element);
+    fn put(heap: &mut Heap, vector: Self, k: usize, element: Value) -> Result<(), Refused> {
+        heap.vector_put(vector, k, element)
     }
 
     fn copy(heap: &mut Heap, to: Writable<Self>, at: usize, from: Self, range: Range<usize>) {

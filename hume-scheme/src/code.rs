@@ -848,6 +848,28 @@ pub(crate) enum Instr {
 }
 
 impl Instr {
+    /// The pc a jump goes to, to set, `None` for an instruction that is
+    /// no jump.
+    pub(crate) fn target_mut(&mut self) -> Option<&mut u32> {
+        match self {
+            Self::Jump { target }
+            | Self::JumpIfFalse { target, .. }
+            | Self::JumpUnless { target, .. }
+            | Self::JumpUnlessI { target, .. }
+            | Self::JumpUnlessNull { target, .. }
+            | Self::JumpUnlessPair { target, .. }
+            | Self::JumpUnlessEq { target, .. }
+            | Self::JumpUnlessChars { target, .. }
+            | Self::JumpUnlessCharsI { target, .. } => Some(target),
+            _ => None,
+        }
+    }
+
+    /// The pc a jump goes to, `None` for an instruction that is no jump.
+    pub(crate) fn target(mut self) -> Option<u32> {
+        self.target_mut().copied()
+    }
+
     /// The location the instruction names, if it names one.
     fn location(self) -> Option<GlobalSlot> {
         match self {

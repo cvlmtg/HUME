@@ -1,7 +1,7 @@
 //! A check of what the VM relies on in a code the compiler emits, run on
-//! every code the tests compile: each jump lands ahead of it, but a loop's
-//! jump back to its head, which lands where a path already reached; no path runs
-//! off the end of a clause; every register, cell, capture, code and
+//! every code the tests compile: each jump lands ahead of it or back where
+//! a path already reached, as a loop's jumps back do; no path runs off the
+//! end of a clause; every register, cell, capture, code and
 //! constant an instruction names is in range; every register an
 //! instruction reads, a closure's captures included, was written on every
 //! path that reaches it, where a call leaves its base register written and
@@ -99,14 +99,15 @@ fn pass(
     back: &mut FxHashMap<usize, Written>,
 ) -> Result<bool, String> {
     let instructions = &code.instructions;
-    // Only a loop's head keeps the registers written where it is reached: a
-    // set per pc would take the code's instructions times its registers.
+    // Only a pc a jump lands back at keeps the registers written where it
+    // is reached: a set per pc would take the code's instructions times its
+    // registers.
     let heads: FxHashSet<usize> = instructions
         .iter()
         .enumerate()
-        .filter_map(|(pc, instr)| match *instr {
-            Instr::Jump { target } if target as usize <= pc => Some(target as usize),
-            _ => None,
+        .filter_map(|(pc, instr)| {
+            let target = instr.target()? as usize;
+            (target <= pc).then_some(target)
         })
         .collect();
     let mut reached: FxHashMap<usize, Written> = FxHashMap::default();
@@ -172,6 +173,31 @@ fn pass(
         let write = |written: &mut Written, register: Reg| {
             in_frame(register)?;
             written.insert(register);
+            Ok::<(), String>(())
+        };
+        // Carries the registers written at a jump at `pc` to its target:
+        // ahead, where the paths that reach it meet, and back, where a path
+        // already reached, which the next pass starts from what both wrote.
+        let mut jump = |written: &Written, pc: usize, target: u32| {
+            let target = target as usize;
+            if target > pc {
+                match pending.get_mut(&target) {
+                    Some(arrived) => arrived.intersect(written),
+                    None => {
+                        pending.insert(target, written.clone());
+                    }
+                }
+                return Ok(());
+            }
+            let head = reached.get(&target).ok_or_else(|| {
+                format!("the jump at {pc} lands back at {target}, which no path reached")
+            })?;
+            if !written.contains_all(head) {
+                back.entry(target)
+                    .or_insert_with(|| written.clone())
+                    .intersect(written);
+                narrowed = true;
+            }
             Ok::<(), String>(())
         };
         let cell = |cell: u32| {
@@ -324,43 +350,30 @@ fn pass(
                 read(&written, b)?;
                 read(&written, c)?;
             }
-            Instr::Jump { target } if target as usize <= pc => {
-                let head = reached.get(&(target as usize)).ok_or_else(|| {
-                    format!("the jump at {pc} lands back at {target}, which no path reached")
-                })?;
-                if !written.contains_all(head) {
-                    let arrived = back
-                        .entry(target as usize)
-                        .or_insert_with(|| written.clone());
-                    arrived.intersect(&written);
-                    narrowed = true;
-                }
-                ends_path = true;
-            }
             Instr::Jump { target } => {
-                jump(&mut pending, &written, pc, target)?;
+                jump(&written, pc, target)?;
                 ends_path = true;
             }
             Instr::JumpIfFalse { src, target } => {
                 read(&written, src)?;
-                jump(&mut pending, &written, pc, target)?;
+                jump(&written, pc, target)?;
             }
             Instr::JumpUnless { a, b, target, .. } => {
                 read(&written, a)?;
                 read(&written, b)?;
-                jump(&mut pending, &written, pc, target)?;
+                jump(&written, pc, target)?;
             }
             Instr::JumpUnlessEq { a, b, target } | Instr::JumpUnlessChars { a, b, target, .. } => {
                 read(&written, a)?;
                 read(&written, b)?;
-                jump(&mut pending, &written, pc, target)?;
+                jump(&written, pc, target)?;
             }
             Instr::JumpUnlessI { a, target, .. }
             | Instr::JumpUnlessCharsI { a, target, .. }
             | Instr::JumpUnlessNull { a, target }
             | Instr::JumpUnlessPair { a, target } => {
                 read(&written, a)?;
-                jump(&mut pending, &written, pc, target)?;
+                jump(&written, pc, target)?;
             }
             Instr::CallDirect { dst, first, call } => {
                 let direct = directs.get(call as usize).ok_or_else(|| {
@@ -427,27 +440,6 @@ fn pass(
         Some(target) => Err(format!("a jump lands at {target}, past the code")),
         None => Ok(narrowed),
     }
-}
-
-/// Carries `written`, the registers written at the jump at `pc`, to the
-/// jump's `target`, which lies ahead.
-fn jump(
-    pending: &mut FxHashMap<usize, Written>,
-    written: &Written,
-    pc: usize,
-    target: u32,
-) -> Result<(), String> {
-    let target = target as usize;
-    if target <= pc {
-        return Err(format!("the jump at {pc} lands back at {target}"));
-    }
-    match pending.get_mut(&target) {
-        Some(arrived) => arrived.intersect(written),
-        None => {
-            pending.insert(target, written.clone());
-        }
-    }
-    Ok(())
 }
 
 /// The pc of the `Receive` that follows the call whose base is `call`, from

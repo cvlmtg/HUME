@@ -31,7 +31,10 @@ impl Vm {
     /// frames is not active. Raises `recursion limit exceeded` otherwise.
     #[inline(always)]
     pub(super) fn admit(&self, place: Place) -> Result<Start, Error> {
+        // The ceiling is never below the limit, so a count under the limit
+        // is admitted without working the ceiling out.
         if let Place::Above = place
+            && self.stacks.frame_count() >= self.limit
             && self.stacks.frame_count() >= self.ceiling()
         {
             return Err(Error::recursion_limit_exceeded(self.limit));

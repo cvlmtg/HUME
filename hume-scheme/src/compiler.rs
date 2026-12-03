@@ -14,13 +14,14 @@
 //! the register of its argument, a variable a scope binds the register its
 //! init's value lands in, a variable that a body defines and no code can
 //! reach before its definition has run a register too, and a variable that
-//! is boxed or checked a cell. An operand that is a variable nothing
-//! assigns is read in its own register, and any other operand is evaluated
-//! into the next free one, so operands are read as they were when
-//! evaluated. A jump is
+//! is boxed or checked a cell. An operand that is a variable in a register
+//! is read there, when nothing assigns it or no operand after it runs
+//! code, and any other operand is evaluated into the next free register,
+//! so operands are read as they were when evaluated. A jump is
 //! emitted with a placeholder target and patched once the pc it lands at
-//! is known, so every jump lands ahead of it but a loop's jump back to its
-//! head. A lambda is emitted as the instruction that makes its closure in
+//! is known, so every jump lands ahead of it but those that take a loop
+//! back: to its head, or past a head that is the loop's test, which the
+//! jump back then repeats. A lambda is emitted as the instruction that makes its closure in
 //! the code around it; its own body is the code of a later lambda, and the
 //! frame that makes the closure fills the closure's captures from where it
 //! holds each of them. A call in a tail context is emitted as a tail call.
@@ -35,7 +36,7 @@ mod verify;
 use std::mem;
 use std::rc::Rc;
 
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashMap;
 
 use crate::code::{
     Arithmetic, BinaryOp, CaptureSource, Clause, Clauses, Code, Direct, DirectCall, ExtendedClause,
@@ -252,7 +253,7 @@ pub(crate) fn compile(
         tasks: Vec::new(),
         awaiting: FxHashMap::default(),
         heads: FxHashMap::default(),
-        staged: None,
+        uses: None,
         receives: Vec::new(),
     };
     let codes: Vec<Code> = ast.lambdas().map(|(id, _)| emitter.code(id)).collect();
@@ -347,6 +348,9 @@ enum Task<'a> {
     },
     /// The end of the code of the loop `node`'s body.
     LoopEnd(NodeId),
+    /// The jump back to the loop head at this pc, after the code that puts
+    /// the loop's arguments in its parameters.
+    JumpBack(u32),
     /// A call for the values the [`Task::Receive`] of the id `receive`
     /// takes, which names that receive's pc once it is emitted.
     CallForValues {
@@ -415,9 +419,9 @@ struct Emitter<'a> {
     /// The head of each loop whose body is being emitted, which its jumps
     /// land on: the frame runs the code of the body again for each.
     heads: FxHashMap<NodeId, LoopHead>,
-    /// The arguments of the form's jumps that go through a temporary, as
-    /// [`staged`] finds them when the first jump is emitted.
-    staged: Option<FxHashSet<(NodeId, usize)>>,
+    /// What the operands of the form's jumps use of their loops' parameters,
+    /// as [`uses`] finds it when the first jump is emitted.
+    uses: Option<FxHashMap<NodeId, Vec<Use>>>,
     /// The pcs of the calls each receive of the code being emitted takes
     /// the values of, by the receive's id, until the receive is emitted.
     receives: Vec<Vec<usize>>,
@@ -560,6 +564,7 @@ impl<'a> Emitter<'a> {
             Task::LoopEnd(node) => {
                 self.heads.remove(&node);
             }
+            Task::JumpBack(head) => self.jump_back(head),
             Task::CallForValues {
                 instr,
                 span,
@@ -992,37 +997,119 @@ impl<'a> Emitter<'a> {
     }
 
     /// Queues the code of the jump `jump` to the loop `target` in its own
-    /// body, with `operands` as its arguments: they go in its parameters'
-    /// registers, each through one from `free` on when [`staged`] says so,
-    /// then the code jumps to the loop's head.
+    /// body, with `operands` as its arguments: each goes in its parameter's
+    /// register, or through one from `free` on, as [`passing`] says, then
+    /// the code jumps back. Operands that are all [`Emitter::reorderable`]
+    /// are evaluated in an order that needs no temporary when there is one;
+    /// any other jump evaluates its operands left to right.
     fn loop_jump(&mut self, jump: NodeId, target: NodeId, operands: &'a [NodeId], free: Reg) {
         let LoopHead { pc, first } = self.heads[&target];
-        self.tasks
-            .push(Task::Instr(Instr::Jump { target: pc }, None));
         let ast = self.ast;
-        let staged = self.staged.get_or_insert_with(|| staged(ast));
-        let targets: Vec<Reg> = (0..operands.len())
-            .map(|position| {
-                if staged.contains(&(jump, position)) {
-                    free.plus(index(position))
-                } else {
-                    first.plus(index(position))
+        let NodeKind::Loop { parameters, .. } = &ast.node(target).kind else {
+            unreachable!("a jump's target is a loop");
+        };
+        let kept = |position: usize| {
+            let parameter = parameters[position];
+            matches!(ast.binding(parameter).storage, Storage::Register { .. })
+                && matches!(
+                    ast.node(operands[position]).kind,
+                    NodeKind::Variable(VarRef::Local(binding)) if binding == parameter
+                )
+        };
+        let used = self
+            .uses
+            .get_or_insert_with(|| uses(ast))
+            .contains_key(&jump);
+        // With no use to order by, either order is left to right.
+        let reorder = used && self.reorderable(operands);
+        let uses = self.uses.as_ref().and_then(|uses| uses.get(&jump));
+        let order = passing(
+            operands.len(),
+            kept,
+            uses.map_or(&[], Vec::as_slice),
+            reorder,
+        );
+        // The tasks run from the last one pushed, so they are pushed in the
+        // order they run in and then turned around.
+        let queued = self.tasks.len();
+        let mut temporaries = 0;
+        for &(position, passed) in &order {
+            let above = free.plus(temporaries);
+            let dest = match passed {
+                Passed::Kept => continue,
+                Passed::Direct => first.plus(index(position)),
+                Passed::Staged => {
+                    temporaries += 1;
+                    above
                 }
-            })
-            .collect();
-        for (position, &src) in targets.iter().enumerate() {
-            let dst = first.plus(index(position));
-            if src != dst {
-                self.tasks.push(Task::Instr(Instr::Move { dst, src }, None));
-            }
-        }
-        for (position, &operand) in operands.iter().enumerate().rev() {
+            };
             self.tasks.push(Task::Node {
-                node: operand,
-                dest: Dest::Reg(targets[position]),
-                free: free.plus(index(position)),
+                node: operands[position],
+                dest: Dest::Reg(dest),
+                free: above,
             });
         }
+        let staged = order
+            .iter()
+            .filter(|&&(_, passed)| passed == Passed::Staged);
+        for (temporary, &(position, _)) in staged.enumerate() {
+            let instr = Instr::Move {
+                dst: first.plus(index(position)),
+                src: free.plus(index(temporary)),
+            };
+            self.tasks.push(Task::Instr(instr, None));
+        }
+        self.tasks.push(Task::JumpBack(pc));
+        self.tasks[queued..].reverse();
+    }
+
+    /// Whether a jump may evaluate each of `operands` before the operands
+    /// on its left: each is a constant, a variable, or an op, with no
+    /// effect, on such operands, so it changes nothing an operand reads, and
+    /// the only difference an order makes is which of two errors is raised.
+    fn reorderable(&self, operands: &[NodeId]) -> bool {
+        let mut pending = operands.to_vec();
+        while let Some(node) = pending.pop() {
+            match &self.ast.node(node).kind {
+                NodeKind::Constant(_) | NodeKind::Variable(_) => {}
+                NodeKind::Call { operator, operands } => {
+                    match self.inline_call(*operator, operands) {
+                        Some(InlineCall::Unary(_, a)) => pending.push(a),
+                        Some(InlineCall::Binary(_, a, b)) => pending.extend([a, b]),
+                        Some(InlineCall::Ternary(TernaryOp::VectorSet, ..)) | None => {
+                            return false;
+                        }
+                    }
+                }
+                _ => return false,
+            }
+        }
+        true
+    }
+
+    /// Emits the jump back to the loop head at the pc `head`. A head that
+    /// is a test whose jump has landed is the loop's own test of whether it
+    /// goes on, taken when it does: the test is emitted here again, so an
+    /// iteration that goes on runs it once and no jump, and one that does
+    /// not jumps to what follows the head.
+    fn jump_back(&mut self, head: u32) {
+        let test = self
+            .instructions
+            .get(head as usize)
+            .copied()
+            .filter(|instr| !matches!(instr, Instr::Jump { .. }))
+            .filter(|instr| instr.target().is_some_and(|target| target > head));
+        let Some(test) = test else {
+            self.push(Instr::Jump { target: head }, None);
+            return;
+        };
+        let span = self
+            .spans
+            .binary_search_by_key(&head, |&(pc, _)| pc)
+            .ok()
+            .map(|index| self.spans[index].1.clone());
+        self.push(test, span.as_ref());
+        self.push(Instr::Jump { target: head + 1 }, None);
     }
 
     /// Queues the code of a call of `native` that runs `function` with
@@ -1060,24 +1147,26 @@ impl<'a> Emitter<'a> {
         let mut queued = Vec::new();
         let operation = match call {
             InlineCall::Unary(op, a) => {
-                Operation::Unary(op, self.register_operand(a, &mut next, &mut queued))
+                Operation::Unary(op, self.register_operand(a, &[], &mut next, &mut queued))
             }
-            InlineCall::Binary(op, a, b) => {
-                let a = self.register_operand(a, &mut next, &mut queued);
+            InlineCall::Binary(op, operand_a, operand_b) => {
+                let a = self.register_operand(operand_a, &[operand_b], &mut next, &mut queued);
                 match immediate_op(op) {
-                    Some(immediate) => match self.operand(b, &mut next, &mut queued) {
+                    Some(immediate) => match self.operand(operand_b, &mut next, &mut queued) {
                         Operand::Fixnum(b) => Operation::Immediate(immediate, a, b),
                         Operand::Reg(b) => Operation::Binary(op, a, b),
                     },
                     None => {
-                        Operation::Binary(op, a, self.register_operand(b, &mut next, &mut queued))
+                        let b = self.register_operand(operand_b, &[], &mut next, &mut queued);
+                        Operation::Binary(op, a, b)
                     }
                 }
             }
-            InlineCall::Ternary(op, a, b, c) => {
-                let a = self.register_operand(a, &mut next, &mut queued);
-                let b = self.register_operand(b, &mut next, &mut queued);
-                let c = self.register_operand(c, &mut next, &mut queued);
+            InlineCall::Ternary(op, operand_a, operand_b, operand_c) => {
+                let later = [operand_b, operand_c];
+                let a = self.register_operand(operand_a, &later, &mut next, &mut queued);
+                let b = self.register_operand(operand_b, &later[1..], &mut next, &mut queued);
+                let c = self.register_operand(operand_c, &[], &mut next, &mut queued);
                 // The op leaves no value, and its builtin's is unspecified.
                 self.unspecified(dest, free);
                 let instr = match op {
@@ -1120,20 +1209,24 @@ impl<'a> Emitter<'a> {
         let jump = match &self.ast.node(test).kind {
             NodeKind::Call { operator, operands } => match self.inline_call(*operator, operands) {
                 Some(InlineCall::Unary(op @ (UnaryOp::IsNull | UnaryOp::IsPair), a)) => {
-                    let a = self.register_operand(a, &mut next, &mut queued);
+                    let a = self.register_operand(a, &[], &mut next, &mut queued);
                     Some(match op {
                         UnaryOp::IsNull => Instr::JumpUnlessNull { a, target: 0 },
                         _ => Instr::JumpUnlessPair { a, target: 0 },
                     })
                 }
-                Some(InlineCall::Binary(BinaryOp::Eq, a, b)) => {
-                    let a = self.register_operand(a, &mut next, &mut queued);
-                    let b = self.register_operand(b, &mut next, &mut queued);
+                Some(InlineCall::Binary(BinaryOp::Eq, operand_a, operand_b)) => {
+                    let a = self.register_operand(operand_a, &[operand_b], &mut next, &mut queued);
+                    let b = self.register_operand(operand_b, &[], &mut next, &mut queued);
                     Some(Instr::JumpUnlessEq { a, b, target: 0 })
                 }
-                Some(InlineCall::Binary(BinaryOp::Numeric(NumericOp::Compare(relation)), a, b)) => {
-                    let a = self.register_operand(a, &mut next, &mut queued);
-                    let b = self.operand(b, &mut next, &mut queued);
+                Some(InlineCall::Binary(
+                    BinaryOp::Numeric(NumericOp::Compare(relation)),
+                    operand_a,
+                    operand_b,
+                )) => {
+                    let a = self.register_operand(operand_a, &[operand_b], &mut next, &mut queued);
+                    let b = self.operand(operand_b, &mut next, &mut queued);
                     Some(match b {
                         Operand::Reg(b) => Instr::JumpUnless {
                             relation,
@@ -1150,7 +1243,7 @@ impl<'a> Emitter<'a> {
                     })
                 }
                 Some(InlineCall::Binary(BinaryOp::CompareChars(relation), a, b)) => {
-                    let a = self.register_operand(a, &mut next, &mut queued);
+                    let a = self.register_operand(a, &[b], &mut next, &mut queued);
                     Some(match self.ast.node(b).kind {
                         NodeKind::Constant(Value::Char(b)) => Instr::JumpUnlessCharsI {
                             relation,
@@ -1161,7 +1254,7 @@ impl<'a> Emitter<'a> {
                         _ => Instr::JumpUnlessChars {
                             relation,
                             a,
-                            b: self.register_operand(b, &mut next, &mut queued),
+                            b: self.register_operand(b, &[], &mut next, &mut queued),
                             target: 0,
                         },
                     })
@@ -1171,7 +1264,7 @@ impl<'a> Emitter<'a> {
             _ => None,
         };
         let jump = jump.unwrap_or_else(|| {
-            let src = self.register_operand(test, &mut next, &mut queued);
+            let src = self.register_operand(test, &[], &mut next, &mut queued);
             Instr::JumpIfFalse { src, target: 0 }
         });
         self.tasks.push(Task::Branch {
@@ -1188,18 +1281,30 @@ impl<'a> Emitter<'a> {
     }
 
     /// The register an instruction reads the value of `node` from, an
-    /// operand evaluated after those before it: a variable without a cell
-    /// that nothing assigns in its own register, and any other value in the
-    /// register `next`, which `node`'s code, queued in `queued`, leaves it
-    /// in.
+    /// operand evaluated after those before it and before `later`, the
+    /// instruction's other operands: a variable in a register in that
+    /// register, when nothing assigns it or each of `later` is a constant
+    /// or a variable, so no code runs between its evaluation and the
+    /// instruction. No closure captures an assigned variable kept in a
+    /// register, so only code of its own frame assigns it. Any other value
+    /// is in the register `next`, which `node`'s code, queued in `queued`,
+    /// leaves it in.
     fn register_operand(
         &self,
         node: NodeId,
+        later: &[NodeId],
         next: &mut Reg,
         queued: &mut Vec<(NodeId, Reg)>,
     ) -> Reg {
+        let settled = |&later: &NodeId| {
+            matches!(
+                self.ast.node(later).kind,
+                NodeKind::Constant(_) | NodeKind::Variable(_)
+            )
+        };
         if let NodeKind::Variable(VarRef::Local(binding)) = self.ast.node(node).kind
-            && let Storage::Register { assigned: false } = self.ast.binding(binding).storage
+            && let Storage::Register { assigned } = self.ast.binding(binding).storage
+            && (!assigned || later.iter().all(settled))
             && let CaptureSource::Local(register) = self.source(self.lambda, binding)
         {
             return register;
@@ -1211,15 +1316,16 @@ impl<'a> Emitter<'a> {
     }
 
     /// Where an instruction that also takes a small fixnum constant reads
-    /// the value of `node`: such a constant in the instruction itself, and
-    /// any other value where [`Emitter::register_operand`] reads it.
+    /// the value of `node`, its last operand: such a constant in the
+    /// instruction itself, and any other value where
+    /// [`Emitter::register_operand`] reads it.
     fn operand(&self, node: NodeId, next: &mut Reg, queued: &mut Vec<(NodeId, Reg)>) -> Operand {
         if let NodeKind::Constant(Value::Fixnum(n)) = self.ast.node(node).kind
             && let Ok(n) = i32::try_from(n)
         {
             return Operand::Fixnum(n);
         }
-        Operand::Reg(self.register_operand(node, next, queued))
+        Operand::Reg(self.register_operand(node, &[], next, queued))
     }
 
     /// Queues `make` of the register where the value goes, then what takes
@@ -1303,7 +1409,7 @@ impl<'a> Emitter<'a> {
         if !locations.is_standard(slot) {
             return None;
         }
-        locations.get(slot)
+        locations.get(slot).copied()
     }
 
     /// The op a call of `operator` with `operands` runs inline, with its
@@ -1457,23 +1563,103 @@ impl<'a> Emitter<'a> {
     /// Sets the target of the jump at `jump` to the next instruction's pc.
     fn land(&mut self, jump: usize) {
         let next = index(self.instructions.len());
-        match &mut self.instructions[jump] {
-            Instr::Jump { target }
-            | Instr::JumpIfFalse { target, .. }
-            | Instr::JumpUnless { target, .. }
-            | Instr::JumpUnlessI { target, .. }
-            | Instr::JumpUnlessNull { target, .. }
-            | Instr::JumpUnlessPair { target, .. }
-            | Instr::JumpUnlessEq { target, .. }
-            | Instr::JumpUnlessChars { target, .. }
-            | Instr::JumpUnlessCharsI { target, .. } => *target = next,
-            instr => unreachable!("{instr:?} at {jump} is not a jump"),
+        let instr = &mut self.instructions[jump];
+        match instr.target_mut() {
+            Some(target) => *target = next,
+            None => unreachable!("{instr:?} at {jump} is not a jump"),
         }
     }
 }
 
-/// One step of the walk of [`staged`].
-enum StagingStep {
+/// A use, by the operand at `operand` of a jump, of the parameter at
+/// `parameter` of the jump's loop, another one than its own, kept in a
+/// register: a read, or an assignment when `assigns`.
+#[derive(Clone, Copy)]
+struct Use {
+    operand: usize,
+    parameter: usize,
+    assigns: bool,
+}
+
+/// How an argument of a jump reaches its parameter's register.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Passed {
+    /// Its operand is evaluated into the register.
+    Direct,
+    /// Its operand is evaluated into a temporary, which moves to the
+    /// register once every operand is evaluated: an operand evaluated
+    /// later uses the parameter.
+    Staged,
+    /// Its operand is the parameter, which keeps its value.
+    Kept,
+}
+
+/// The order a jump evaluates its `count` operands in, with how each one's
+/// value reaches its parameter. `kept` says of an operand whether it is its
+/// own parameter, and `uses`, grouped by operand, what the operands use of
+/// the other parameters. Left to right, an argument is staged when an
+/// operand after it uses its parameter. With `reorder`, an operand whose
+/// parameter no operand still to evaluate uses goes first, so an argument
+/// is staged only when the operands read each other's parameters in a ring.
+fn passing(
+    count: usize,
+    kept: impl Fn(usize) -> bool,
+    uses: &[Use],
+    reorder: bool,
+) -> Vec<(usize, Passed)> {
+    debug_assert!(uses.is_sorted_by_key(|used| used.operand));
+    // A parameter that keeps its value is still there for a later read.
+    let blocks = |used: &Use| used.assigns || !kept(used.parameter);
+    // How many uses by operands still to evaluate each parameter has, and
+    // `None` once its own operand is evaluated.
+    let mut blockers = vec![Some(0_usize); count];
+    for used in uses.iter().filter(|used| blocks(used)) {
+        *blockers[used.parameter].get_or_insert_default() += 1;
+    }
+    let mut ready: Vec<usize> = (0..count)
+        .rev()
+        .filter(|&position| reorder && blockers[position] == Some(0))
+        .collect();
+    let mut leftmost = 0;
+    let mut order = Vec::with_capacity(count);
+    loop {
+        let position = match ready.pop() {
+            Some(position) => position,
+            None => {
+                while blockers.get(leftmost) == Some(&None) {
+                    leftmost += 1;
+                }
+                if leftmost == count {
+                    return order;
+                }
+                leftmost
+            }
+        };
+        let passed = match blockers[position].take() {
+            None => continue,
+            Some(0) if kept(position) => Passed::Kept,
+            Some(0) => Passed::Direct,
+            Some(_) => Passed::Staged,
+        };
+        order.push((position, passed));
+        let first = uses.partition_point(|used| used.operand < position);
+        for used in uses[first..]
+            .iter()
+            .take_while(|used| used.operand == position)
+            .filter(|used| blocks(used))
+        {
+            if let Some(left) = &mut blockers[used.parameter] {
+                *left -= 1;
+                if reorder && *left == 0 {
+                    ready.push(used.parameter);
+                }
+            }
+        }
+    }
+}
+
+/// One step of the walk of [`uses`].
+enum UsesStep {
     Visit(NodeId),
     /// The operand at `position` of the jump `jump` to the loop `target`
     /// starts.
@@ -1486,32 +1672,30 @@ enum StagingStep {
     Close(NodeId),
 }
 
-/// The arguments of the jumps of `ast` that go through a temporary: each
-/// jump with each position whose parameter, kept in a register, an operand
-/// after it reads or assigns. Each other argument goes straight to its
-/// parameter's register, which no operand then reads. One walk of the form
-/// finds them all: a jump is in a tail position of its loop's body and its
-/// operands are not, so the walk is in at most one operand of the jumps to
-/// a loop.
-fn staged(ast: &Ast) -> FxHashSet<(NodeId, usize)> {
-    let mut staged = FxHashSet::default();
+/// What the operands of each jump of `ast` use of the parameters of the
+/// jump's loop that are kept in registers, by jump, grouped by operand in
+/// order. One walk of the form finds them all: a jump is in a tail
+/// position of its loop's body and its operands are not, so the walk is in
+/// at most one operand of the jumps to a loop.
+fn uses(ast: &Ast) -> FxHashMap<NodeId, Vec<Use>> {
+    let mut uses: FxHashMap<NodeId, Vec<Use>> = FxHashMap::default();
     // The loop and the position of each parameter kept in a register.
     let mut parameters: FxHashMap<BindingId, (NodeId, usize)> = FxHashMap::default();
     // The operand of a jump each loop is in, with the jump.
     let mut open: FxHashMap<NodeId, (NodeId, usize)> = FxHashMap::default();
-    let mut steps: Vec<StagingStep> = ast
+    let mut steps: Vec<UsesStep> = ast
         .lambda(LambdaId::TOP_LEVEL)
         .clauses
         .as_slice()
         .iter()
         .flat_map(|clause| &clause.body)
         .rev()
-        .map(|&node| StagingStep::Visit(node))
+        .map(|&node| UsesStep::Visit(node))
         .collect();
     while let Some(step) = steps.pop() {
         let node = match step {
-            StagingStep::Visit(node) => node,
-            StagingStep::Open {
+            UsesStep::Visit(node) => node,
+            UsesStep::Open {
                 target,
                 jump,
                 position,
@@ -1519,17 +1703,21 @@ fn staged(ast: &Ast) -> FxHashSet<(NodeId, usize)> {
                 open.insert(target, (jump, position));
                 continue;
             }
-            StagingStep::Close(target) => {
+            UsesStep::Close(target) => {
                 open.remove(&target);
                 continue;
             }
         };
         if let Some(binding) = ast.names(node)
-            && let Some(&(target, read)) = parameters.get(&binding)
-            && let Some(&(jump, position)) = open.get(&target)
-            && read < position
+            && let Some(&(target, parameter)) = parameters.get(&binding)
+            && let Some(&(jump, operand)) = open.get(&target)
+            && parameter != operand
         {
-            staged.insert((jump, read));
+            uses.entry(jump).or_default().push(Use {
+                operand,
+                parameter,
+                assigns: matches!(ast.node(node).kind, NodeKind::Set { .. }),
+            });
         }
         match &ast.node(node).kind {
             NodeKind::Loop {
@@ -1546,9 +1734,9 @@ fn staged(ast: &Ast) -> FxHashSet<(NodeId, usize)> {
                 ref operands,
             } => {
                 for (position, &operand) in operands.iter().enumerate().rev() {
-                    steps.push(StagingStep::Close(target));
-                    steps.push(StagingStep::Visit(operand));
-                    steps.push(StagingStep::Open {
+                    steps.push(UsesStep::Close(target));
+                    steps.push(UsesStep::Visit(operand));
+                    steps.push(UsesStep::Open {
                         target,
                         jump: node,
                         position,
@@ -1558,9 +1746,9 @@ fn staged(ast: &Ast) -> FxHashSet<(NodeId, usize)> {
             }
             _ => {}
         }
-        steps.extend(ast.children(node).rev().map(StagingStep::Visit));
+        steps.extend(ast.children(node).rev().map(UsesStep::Visit));
     }
-    staged
+    uses
 }
 
 /// A binary op whose instruction can take a small fixnum constant as its

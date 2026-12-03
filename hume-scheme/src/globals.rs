@@ -57,7 +57,7 @@ impl Locations {
     }
 
     /// The variable's value, or `None` while it is unbound.
-    pub(crate) fn get(&self, slot: GlobalSlot) -> Option<Value> {
+    pub(crate) fn get(&self, slot: GlobalSlot) -> Option<&Value> {
         debug_assert!(self.is_live(slot), "a read of a free location");
         self.columns.value(slot.0 as usize)
     }
@@ -131,7 +131,7 @@ impl Locations {
         if !self.reclaim.mark(index) {
             return None;
         }
-        self.columns.value(index)
+        self.columns.value(index).copied()
     }
 
     /// Frees every live slot left unmarked, dropping its value. The free
@@ -206,8 +206,8 @@ mod columns {
         }
 
         #[inline]
-        pub(super) fn value(&self, index: usize) -> Option<Value> {
-            self.values[index]
+        pub(super) fn value(&self, index: usize) -> Option<&Value> {
+            self.values[index].as_ref()
         }
 
         pub(super) fn values(&self) -> impl Iterator<Item = Value> + '_ {

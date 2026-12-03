@@ -14,7 +14,7 @@ use crate::case::{fold_chars, fold_text};
 use crate::chars::character;
 use crate::code::{BinaryOp, InlineOp, Relation, UnaryOp};
 use crate::error::Error;
-use crate::heap::{Heap, OutOfMemory, StringHandle, StringText, Text, Writable};
+use crate::heap::{Heap, OutOfMemory, Refused, StringHandle, StringText, Text, Writable};
 use crate::lists;
 use crate::sequence::{Bounds, Fillable, Indexed, append, copy_into, fill, range_of, set};
 use crate::value::Value;
@@ -47,8 +47,8 @@ impl Indexed for StringHandle {
         (k < text.char_count()).then(|| Value::Char(text.char_at(k)))
     }
 
-    fn set(heap: &mut Heap, string: Writable<Self>, k: usize, c: char) {
-        heap.string_set(string, k, c);
+    fn put(heap: &mut Heap, string: Self, k: usize, c: char) -> Result<(), Refused> {
+        heap.string_put(string, k, c)
     }
 
     fn copy(heap: &mut Heap, to: Writable<Self>, at: usize, from: Self, range: Range<usize>) {

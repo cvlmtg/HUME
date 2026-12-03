@@ -725,7 +725,7 @@ impl Vm {
                         let locations = heap.locations();
                         locations
                             .get(slot)
-                            .map(|value| self.stacks[at(dst)] = value)
+                            .map(|value| self.stacks[at(dst)] = *value)
                             .ok_or_else(|| Error::unbound_variable(locations.name(slot)))
                     }
                     Instr::SetGlobal { slot, src } => {
@@ -853,40 +853,46 @@ impl Vm {
                         Ok(())
                     }
                     Instr::Add { dst, a, b } => {
-                        arithmetic(Arithmetic::Add, self.stacks[at(a)], self.stacks[at(b)])
+                        arithmetic(Arithmetic::Add, &self.stacks[at(a)], &self.stacks[at(b)])
                             .map(|value| self.stacks[at(dst)] = value)
                     }
-                    Instr::AddI { dst, a, b } => {
-                        arithmetic(Arithmetic::Add, self.stacks[at(a)], Value::Fixnum(b.into()))
-                            .map(|value| self.stacks[at(dst)] = value)
-                    }
-                    Instr::Subtract { dst, a, b } => {
-                        arithmetic(Arithmetic::Subtract, self.stacks[at(a)], self.stacks[at(b)])
-                            .map(|value| self.stacks[at(dst)] = value)
-                    }
-                    Instr::SubtractI { dst, a, b } => arithmetic(
-                        Arithmetic::Subtract,
-                        self.stacks[at(a)],
-                        Value::Fixnum(b.into()),
+                    Instr::AddI { dst, a, b } => arithmetic(
+                        Arithmetic::Add,
+                        &self.stacks[at(a)],
+                        &Value::Fixnum(b.into()),
                     )
                     .map(|value| self.stacks[at(dst)] = value),
-                    Instr::Multiply { dst, a, b } => {
-                        arithmetic(Arithmetic::Multiply, self.stacks[at(a)], self.stacks[at(b)])
-                            .map(|value| self.stacks[at(dst)] = value)
-                    }
+                    Instr::Subtract { dst, a, b } => arithmetic(
+                        Arithmetic::Subtract,
+                        &self.stacks[at(a)],
+                        &self.stacks[at(b)],
+                    )
+                    .map(|value| self.stacks[at(dst)] = value),
+                    Instr::SubtractI { dst, a, b } => arithmetic(
+                        Arithmetic::Subtract,
+                        &self.stacks[at(a)],
+                        &Value::Fixnum(b.into()),
+                    )
+                    .map(|value| self.stacks[at(dst)] = value),
+                    Instr::Multiply { dst, a, b } => arithmetic(
+                        Arithmetic::Multiply,
+                        &self.stacks[at(a)],
+                        &self.stacks[at(b)],
+                    )
+                    .map(|value| self.stacks[at(dst)] = value),
                     Instr::Compare {
                         relation,
                         dst,
                         a,
                         b,
-                    } => holds(relation, self.stacks[at(a)], self.stacks[at(b)])
+                    } => holds(relation, &self.stacks[at(a)], &self.stacks[at(b)])
                         .map(|holds| self.stacks[at(dst)] = Value::Bool(holds)),
                     Instr::CompareI {
                         relation,
                         dst,
                         a,
                         b,
-                    } => holds(relation, self.stacks[at(a)], Value::Fixnum(b.into()))
+                    } => holds(relation, &self.stacks[at(a)], &Value::Fixnum(b.into()))
                         .map(|holds| self.stacks[at(dst)] = Value::Bool(holds)),
                     Instr::Eq { dst, a, b } => {
                         self.stacks[at(dst)] =
@@ -902,10 +908,10 @@ impl Vm {
                         }
                         Ok(())
                     }
-                    Instr::Car { dst, a } => lists::car(heap, self.stacks[at(a)])
-                        .map(|value| self.stacks[at(dst)] = value),
-                    Instr::Cdr { dst, a } => lists::cdr(heap, self.stacks[at(a)])
-                        .map(|value| self.stacks[at(dst)] = value),
+                    Instr::Car { dst, a } => lists::pair(&self.stacks[at(a)])
+                        .map(|pair| self.stacks[at(dst)] = heap.car(pair)),
+                    Instr::Cdr { dst, a } => lists::pair(&self.stacks[at(a)])
+                        .map(|pair| self.stacks[at(dst)] = heap.cdr(pair)),
                     Instr::IsNull { dst, a } => {
                         self.stacks[at(dst)] =
                             Value::Bool(matches!(self.stacks[at(a)], Value::EmptyList));
@@ -989,7 +995,7 @@ impl Vm {
                         a,
                         b,
                         target,
-                    } => holds(relation, self.stacks[at(a)], self.stacks[at(b)]).map(|holds| {
+                    } => holds(relation, &self.stacks[at(a)], &self.stacks[at(b)]).map(|holds| {
                         if !holds {
                             pc = target as usize;
                         }
@@ -999,13 +1005,13 @@ impl Vm {
                         a,
                         b,
                         target,
-                    } => {
-                        holds(relation, self.stacks[at(a)], Value::Fixnum(b.into())).map(|holds| {
+                    } => holds(relation, &self.stacks[at(a)], &Value::Fixnum(b.into())).map(
+                        |holds| {
                             if !holds {
                                 pc = target as usize;
                             }
-                        })
-                    }
+                        },
+                    ),
                     Instr::JumpUnlessNull { a, target } => {
                         if !matches!(self.stacks[at(a)], Value::EmptyList) {
                             pc = target as usize;
@@ -1301,15 +1307,20 @@ impl Vm {
         argc: usize,
         place: Place,
     ) -> Result<(), Error> {
-        let operator = Value::Closure(closure);
         let clause = match &heap.closure(closure).code.compiled().clauses {
             Clauses::Lambda(clause) if clause.shape.accepts(argc) => *clause,
-            Clauses::Lambda(_) => return Err(Error::wrong_number_of_arguments(operator, argc)),
-            Clauses::CaseLambda(clauses) => clauses
-                .iter()
-                .find(|clause| clause.shape.accepts(argc))
-                .copied()
-                .ok_or_else(|| Error::no_matching_clause(operator, argc))?,
+            Clauses::Lambda(_) => {
+                return Err(Error::wrong_number_of_arguments(
+                    Value::Closure(closure),
+                    argc,
+                ));
+            }
+            Clauses::CaseLambda(clauses) => {
+                let Some(&clause) = clauses.iter().find(|clause| clause.shape.accepts(argc)) else {
+                    return Err(Error::no_matching_clause(Value::Closure(closure), argc));
+                };
+                clause
+            }
             Clauses::Extended(_) => return self.call_extended(heap, argc, place),
         };
         let start = self.admit(place)?;
@@ -1864,23 +1875,24 @@ impl Vm {
 
 /// The value of `op` on `a` and `b`: [`Arithmetic::fixnums`] of two
 /// fixnums when it gives one, and otherwise what the op's builtin returns
-/// or raises.
-fn arithmetic(op: Arithmetic, a: Value, b: Value) -> Result<Value, Error> {
-    if let (Value::Fixnum(x), Value::Fixnum(y)) = (a, b)
+/// or raises. The operands are read where they lie, and copied for the
+/// builtin alone.
+fn arithmetic(op: Arithmetic, a: &Value, b: &Value) -> Result<Value, Error> {
+    if let (&Value::Fixnum(x), &Value::Fixnum(y)) = (a, b)
         && let Some(n) = op.fixnums(x, y)
     {
         return Ok(Value::Fixnum(n));
     }
-    op.apply(a, b)
+    op.apply(*a, *b)
 }
 
 /// Whether `a` and `b` stand in `relation`, or the error the comparison's
-/// builtin raises.
-fn holds(relation: Relation, a: Value, b: Value) -> Result<bool, Error> {
-    if let (Value::Fixnum(x), Value::Fixnum(y)) = (a, b) {
+/// builtin raises. The operands are read as [`arithmetic`] reads its own.
+fn holds(relation: Relation, a: &Value, b: &Value) -> Result<bool, Error> {
+    if let (&Value::Fixnum(x), &Value::Fixnum(y)) = (a, b) {
         return Ok(relation.admits(x.cmp(&y)));
     }
-    relation.holds(a, b)
+    relation.holds(*a, *b)
 }
 
 /// The location of the instruction before `pc` in `code`.

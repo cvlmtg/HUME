@@ -2365,8 +2365,34 @@ fn an_assigned_variable_is_read_where_its_operand_is_evaluated() {
             ),
             ("(let ((x 5)) (set! x (car (list x))) x)", "5"),
             ("(let ((x 5)) (set! x (+ (car (list x)) x)) x)", "10"),
+            (
+                "(let ((x 1) (y 2)) (set! x 5) (set! y (+ x y)) (list x y))",
+                "(5 7)",
+            ),
+            (
+                "(let ((v (vector 0 0)) (i 0)) (set! i 1) \
+                   (vector-set! v i (begin (set! i 0) 9)) (list v i))",
+                "(#(0 9) 0)",
+            ),
         ],
     );
+}
+
+#[test]
+fn an_assigned_variable_is_read_in_its_register_when_no_later_operand_runs_code() {
+    // Each iteration compares `i` with `n`, adds into `acc`, adds into `i`
+    // and jumps back, and copies neither variable.
+    let mut interpreter = Interpreter::new();
+    eval(
+        &mut interpreter,
+        "(define (set-loop n) \
+           (let ((i 0) (acc 0)) \
+             (let loop () (if (< i n) (begin (set! acc (+ acc i)) (set! i (+ i 1)) (loop)))) \
+             acc))",
+    );
+    let (none, _) = dispatch(&mut interpreter, "(set-loop 0)", "0");
+    let (hundred, _) = dispatch(&mut interpreter, "(set-loop 100)", "4950");
+    assert_eq!(hundred - none, 100 * 4);
 }
 
 #[test]
@@ -3790,20 +3816,64 @@ fn fib_dispatches_what_its_code_lists() {
 
 #[test]
 fn a_named_let_loop_dispatches_what_its_code_lists() {
-    // `sum-loop` puts the two inits in the loop's registers. Each iteration
-    // jumps on comparing `i` with `n`; one that loops then makes `(+ i 1)`
-    // aside, since the sum after it reads `i`, makes the sum in `acc`'s
-    // register, moves `i` and jumps back, and the last returns `acc`. The
-    // interaction environment imports the builtins, so its code is a
-    // program's.
+    // `sum-loop` puts the two inits in the loop's registers and jumps on
+    // comparing `i` with `n`. Each iteration makes the sum in `acc`'s
+    // register first, since it reads `i`, then `(+ i 1)` in `i`'s, and
+    // compares `i` with `n` where it jumps back; the last one then jumps to
+    // the return of `acc`. The interaction environment imports the
+    // builtins, so its code is a program's.
     for prelude in ["", "(import (scheme base))"] {
         let mut interpreter = counting_interpreter(prelude);
         assert_eq!(
             dispatch(&mut interpreter, "(sum-loop 100)", "4950"),
-            (CALL_FORM + 2 + 100 * 5 + 2, 1),
+            (CALL_FORM + 2 + 1 + 100 * 3 + 2, 1),
             "{prelude}"
         );
     }
+}
+
+#[test]
+fn a_jump_gives_each_parameter_what_its_operand_read_before_the_jump() {
+    // Each operand reads the parameters as the iteration bound them,
+    // whatever order the jump evaluates them in: two that read each other,
+    // three in a ring, one that is its own parameter, and one a later
+    // operand assigns.
+    let mut interpreter = Interpreter::new();
+    assert_values(
+        &mut interpreter,
+        &[
+            (
+                "(let loop ((a 1) (b 2) (n 0)) (if (= n 3) (list a b) (loop b a (+ n 1))))",
+                "(2 1)",
+            ),
+            (
+                "(let loop ((a 1) (b 2) (c 3) (n 0)) \
+                   (if (= n 2) (list a b c) (loop b c a (+ n 1))))",
+                "(3 1 2)",
+            ),
+            (
+                "(let loop ((a 1) (b 10) (n 0)) \
+                   (if (= n 3) (list a b) (loop (+ a b) (- b a) (+ n 1))))",
+                "(18 -22)",
+            ),
+            (
+                "(let loop ((i 0) (k 7) (acc 0)) \
+                   (if (= i 3) (list k acc) (loop (+ i 1) k (+ acc k))))",
+                "(7 21)",
+            ),
+            (
+                "(let loop ((i 0) (n 0)) \
+                   (if (< n 2) (loop i (begin (set! i (+ i 100)) (+ n 1))) (list i n)))",
+                "(0 2)",
+            ),
+            (
+                "(let loop ((l '(1 2 3)) (acc 0) (seen '())) \
+                   (if (null? l) (list acc seen) \
+                       (loop (cdr l) (+ acc (car l)) (cons (car l) seen))))",
+                "(6 (3 2 1))",
+            ),
+        ],
+    );
 }
 
 #[test]

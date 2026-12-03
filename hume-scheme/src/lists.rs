@@ -9,7 +9,7 @@ use crate::builtin::{Builtin, index};
 use crate::code::{BinaryOp, InlineOp, UnaryOp};
 use crate::equivalence::Prepared;
 use crate::error::Error;
-use crate::heap::{Heap, OutOfMemory, PairHandle, Writable};
+use crate::heap::{Heap, OutOfMemory, PairHandle, Refused, Writable};
 use crate::value::{EqvKey, Value};
 
 /// A walk along the cdrs of a list that notices when the list is circular.
@@ -283,23 +283,24 @@ impl Builder {
 }
 
 /// `value` as a pair, for an argument whose template is pair.
-fn pair(value: Value) -> Result<PairHandle, Error> {
+#[inline]
+pub(crate) fn pair(value: &Value) -> Result<PairHandle, Error> {
     match value {
-        Value::Pair(pair) => Ok(pair),
-        _ => Err(Error::not_a_pair(value)),
+        &Value::Pair(pair) => Ok(pair),
+        _ => Err(Error::not_a_pair(*value)),
     }
 }
 
 /// The car of the pair `value`.
 #[inline]
 pub(crate) fn car(heap: &Heap, value: Value) -> Result<Value, Error> {
-    Ok(heap.car(pair(value)?))
+    Ok(heap.car(pair(&value)?))
 }
 
 /// The cdr of the pair `value`.
 #[inline]
 pub(crate) fn cdr(heap: &Heap, value: Value) -> Result<Value, Error> {
-    Ok(heap.cdr(pair(value)?))
+    Ok(heap.cdr(pair(&value)?))
 }
 
 /// The steps of a composition of `car` and `cdr` that a name such as `cadr`
@@ -355,15 +356,23 @@ impl Path {
 }
 
 fn set_car(heap: &mut Heap, a: Value, b: Value) -> Result<Value, Error> {
-    let pair = heap.writable(pair(a)?)?;
-    heap.store_car(pair, b);
-    Ok(Value::Unspecified)
+    let pair = pair(&a)?;
+    written(heap.put_car(pair, b), pair)
 }
 
 fn set_cdr(heap: &mut Heap, a: Value, b: Value) -> Result<Value, Error> {
-    let pair = heap.writable(pair(a)?)?;
-    heap.store_cdr(pair, b);
-    Ok(Value::Unspecified)
+    let pair = pair(&a)?;
+    written(heap.put_cdr(pair, b), pair)
+}
+
+/// The value of a procedure that wrote a field of `pair`, or the error of
+/// the write the heap refused.
+fn written(put: Result<(), Refused>, pair: PairHandle) -> Result<Value, Error> {
+    match put {
+        Ok(()) => Ok(Value::Unspecified),
+        Err(Refused::Immutable) => Err(Error::immutable_object(Value::Pair(pair))),
+        Err(Refused::PastEnd) => unreachable!("a pair has its two fields"),
+    }
 }
 
 fn is_list(heap: &mut Heap, a: Value) -> Result<Value, Error> {
@@ -454,9 +463,8 @@ fn list_ref(heap: &mut Heap, a: Value, b: Value) -> Result<Value, Error> {
 }
 
 fn list_set(heap: &mut Heap, a: Value, b: Value, c: Value) -> Result<Value, Error> {
-    let pair = heap.writable(element(heap, a, b)?)?;
-    heap.store_car(pair, c);
-    Ok(Value::Unspecified)
+    let pair = element(heap, a, b)?;
+    written(heap.put_car(pair, c), pair)
 }
 
 /// `memq` and `memv`, which are one procedure since `eq?` is `eqv?`.

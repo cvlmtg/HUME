@@ -1239,19 +1239,24 @@ fn string_writes_keep_length_ascii_and_live_bytes_exact() {
     assert_string_exact(&heap, string, "abc");
     let written = writable(&heap, string);
 
-    heap.string_set(written, 1, 'λ');
+    heap.string_put(written.handle(), 1, 'λ')
+        .expect("a string that is no constant takes a character below its end");
     assert_string_exact(&heap, string, "aλc");
     assert_eq!(width(&heap, string), "bmp");
-    heap.string_set(written, 1, '\u{1F700}');
+    heap.string_put(written.handle(), 1, '\u{1F700}')
+        .expect("a string that is no constant takes a character below its end");
     assert_string_exact(&heap, string, "a\u{1F700}c");
     assert_eq!(width(&heap, string), "wide");
-    heap.string_set(written, 1, 'a');
+    heap.string_put(written.handle(), 1, 'a')
+        .expect("a string that is no constant takes a character below its end");
     assert_string_exact(&heap, string, "aac");
     assert_eq!(width(&heap, string), "wide", "a string never narrows");
     heap.string_fill(written, 0..3, 'x');
     assert_string_exact(&heap, string, "xxx");
-    heap.string_set(written, 1, 'y');
-    heap.string_set(written, 2, 'z');
+    heap.string_put(written.handle(), 1, 'y')
+        .expect("a string that is no constant takes a character below its end");
+    heap.string_put(written.handle(), 2, 'z')
+        .expect("a string that is no constant takes a character below its end");
     assert_string_exact(&heap, string, "xyz");
 
     for c in "λ€\u{1F700}d".chars() {
@@ -1272,7 +1277,8 @@ fn ascii_writes_into_an_ascii_string_keep_its_storage() {
     let string = heap.alloc_string("abcdef".to_owned());
     let ascii_source = heap.alloc_string("xyz".to_owned());
     let bmp_held_ascii = heap.alloc_string("λ".to_owned());
-    heap.string_set(writable(&heap, bmp_held_ascii), 0, 'w');
+    heap.string_put(bmp_held_ascii, 0, 'w')
+        .expect("a string that is no constant takes a character below its end");
     let written = writable(&heap, string);
     let assert_ascii = |heap: &Heap, expected: &str| {
         assert_eq!(heap.string(string).to_str(), expected);
@@ -1280,7 +1286,8 @@ fn ascii_writes_into_an_ascii_string_keep_its_storage() {
         assert_eq!(heap.strings.get(string.0).capacity_bytes(), 6, "{expected}");
     };
 
-    heap.string_set(written, 1, 'q');
+    heap.string_put(written.handle(), 1, 'q')
+        .expect("a string that is no constant takes a character below its end");
     assert_ascii(&heap, "aqcdef");
     heap.string_fill(written, 2..5, 'r');
     assert_ascii(&heap, "aqrrrf");
@@ -1317,7 +1324,8 @@ fn a_string_widens_once_per_width() {
     let string = writable(&heap, string);
     let widened = |heap: &mut Heap, at: usize, c: char| {
         let before = heap.stats.widen_steps.get();
-        heap.string_set(string, at, c);
+        heap.string_put(string.handle(), at, c)
+            .expect("a string that is no constant takes a character below its end");
         heap.stats.widen_steps.get() - before
     };
     assert_eq!(widened(&mut heap, 0, 'b'), 0, "ASCII into ASCII");
@@ -1329,7 +1337,8 @@ fn a_string_widens_once_per_width() {
     assert_eq!(widened(&mut heap, 1, 'a'), 0, "ASCII into wide");
     let narrow = heap.alloc_string("a".repeat(n));
     let before = heap.stats.widen_steps.get();
-    heap.string_set(writable(&heap, narrow), 0, '\u{1F700}');
+    heap.string_put(narrow, 0, '\u{1F700}')
+        .expect("a string that is no constant takes a character below its end");
     assert_eq!(
         heap.stats.widen_steps.get() - before,
         n,
@@ -1641,7 +1650,8 @@ fn text_concatenation_takes_the_narrowest_width_of_its_characters() {
     let mut heap = Heap::default();
     let ascii = heap.alloc_string("ab".to_owned());
     let bmp_held_ascii = heap.alloc_string("λ".to_owned());
-    heap.string_set(writable(&heap, bmp_held_ascii), 0, 'c');
+    heap.string_put(bmp_held_ascii, 0, 'c')
+        .expect("a string that is no constant takes a character below its end");
     let wide = heap.alloc_string("𝔸".to_owned());
     let parts = |handles: &[StringHandle]| -> Vec<StringText<'_>> {
         handles.iter().map(|&handle| heap.string(handle)).collect()
@@ -1740,7 +1750,8 @@ fn bytevector_writes_keep_live_bytes() {
     let target = writable(&heap, to);
     let live_bytes = heap.live_bytes;
 
-    heap.bytevector_set(target, 4, 255);
+    heap.bytevector_put(target.handle(), 4, 255)
+        .expect("a bytevector that is no constant takes a byte below its end");
     assert_eq!(heap.bytevector(to), [1, 2, 3, 4, 255]);
     heap.bytevector_copy(target, 1, from, 0..3);
     assert_eq!(heap.bytevector(to), [1, 10, 20, 30, 255]);
