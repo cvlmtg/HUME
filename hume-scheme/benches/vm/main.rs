@@ -3,12 +3,14 @@
 //!
 //! `cargo bench -p hume-scheme --bench vm` runs every workload on every
 //! engine, each in a process of its own under macOS's `/usr/bin/time -l`,
-//! and prints a Markdown table: per engine, the instructions retired per
-//! run net of a process that only sets up, and the median run's wall time,
-//! then Steel's wall time divided by the program engine's. The startup row
-//! gives the instructions of one start, net of a process that starts half
-//! as many times, and the median start. `RUNS` sets the runs per process
-//! (default 5). The engines:
+//! and prints a Markdown table: per engine, the instructions retired and
+//! the cycles per run, net of a process that only sets up, and the median
+//! run's wall time, then Steel's wall time divided by the program engine's.
+//! The startup row gives the instructions and cycles of one start, net of a
+//! process that starts half as many times, and the median start. `RUNS`
+//! sets the runs per process (default 5), `ROWS` keeps the rows whose name
+//! contains its text, and `ENGINES` keeps the engines its comma-separated
+//! list names. The engines:
 //!
 //! - `eval`: the workload's definitions evaluated in the REPL environment,
 //!   with the embedder natives defined.
@@ -50,7 +52,7 @@ fn main() {
     let args: Vec<String> = env::args().skip(1).filter(|arg| arg != "--bench").collect();
     match args.as_slice() {
         [] => table(),
-        [startup, engine, runs] if startup == "startup" => {
+        [startup, engine, runs] if startup == STARTUP => {
             let runs = runs.parse().expect("a run count");
             let median = start_ups(engine, runs);
             println!("{} -", median.as_nanos());
@@ -100,6 +102,7 @@ enum Outcome {
 /// One engine's measurement of one workload.
 struct Measured {
     instructions: f64,
+    cycles: f64,
     median: Duration,
     value: String,
 }
@@ -107,12 +110,16 @@ struct Measured {
 impl Measured {
     fn cells(&self) -> String {
         format!(
-            "{:.1} | {:.2}",
+            "{:.1} | {:.1} | {:.2}",
             self.instructions / 1e6,
+            self.cycles / 1e6,
             self.median.as_secs_f64() * 1e3
         )
     }
 }
+
+/// The name of the row that times a start.
+const STARTUP: &str = "startup";
 
 fn table() {
     if !cfg!(target_os = "macos") {
@@ -121,34 +128,51 @@ fn table() {
     }
     let runs: usize =
         env::var("RUNS").map_or(DEFAULT_RUNS, |runs| runs.parse().expect("RUNS is a count"));
+    let rows = env::var("ROWS").ok();
+    let kept = |name: &str| rows.as_deref().is_none_or(|rows| name.contains(rows));
+    let named = env::var("ENGINES").ok();
+    let engines: Vec<(&str, usize)> = ENGINES
+        .into_iter()
+        .filter(|(engine, _)| {
+            named
+                .as_deref()
+                .is_none_or(|named| named.split(',').any(|name| name == *engine))
+        })
+        .collect();
     println!(
-        "Instructions retired (Mi) and median wall time (ms), per run of {runs} runs, \
-         and per start for startup.\n"
+        "Instructions retired (Mi), cycles (Mc) and median wall time (ms), per run of \
+         {runs} runs, and per start for startup.\n"
     );
     print!("| workload |");
-    for (engine, _) in ENGINES {
-        print!(" {engine} Mi | {engine} ms |");
+    for (engine, _) in &engines {
+        print!(" {engine} Mi | {engine} Mc | {engine} ms |");
     }
     println!(" steel ÷ program ms |");
-    println!("|---|{}", "--:|".repeat(2 * ENGINES.len() + 1));
-    print!("| startup |");
-    let mut times = Times::default();
-    for (engine, starts) in ENGINES {
-        let once = counted(&["startup", engine, &starts.to_string()]).expect("every engine starts");
-        let twice =
-            counted(&["startup", engine, &(2 * starts).to_string()]).expect("every engine starts");
-        let measured = net(&twice, &once, starts);
-        print!(" {} |", measured.cells());
-        times.note(engine, &measured);
+    println!("|---|{}", "--:|".repeat(3 * engines.len() + 1));
+    if kept(STARTUP) {
+        print!("| {STARTUP} |");
+        let mut times = Times::default();
+        for &(engine, starts) in &engines {
+            let once =
+                counted(&[STARTUP, engine, &starts.to_string()]).expect("every engine starts");
+            let twice = counted(&[STARTUP, engine, &(2 * starts).to_string()])
+                .expect("every engine starts");
+            let measured = net(&twice, &once, starts);
+            print!(" {} |", measured.cells());
+            times.note(engine, &measured);
+        }
+        println!(" {} |", times.ratio());
     }
-    println!(" {} |", times.ratio());
     let mut notes = Vec::new();
     for (index, workload) in WORKLOADS.iter().enumerate() {
+        if !kept(workload.name) {
+            continue;
+        }
         print!("| {} |", workload.name);
         let mut hume_values = Vec::new();
         let mut steel_value = None;
         let mut times = Times::default();
-        for (engine, _) in ENGINES {
+        for &(engine, _) in &engines {
             match measure(engine, index, runs) {
                 Some(measured) => {
                     print!(" {} |", measured.cells());
@@ -158,13 +182,13 @@ fn table() {
                         _ => hume_values.push(measured.value),
                     }
                 }
-                None => print!(" n/a | n/a |"),
+                None => print!(" n/a | n/a | n/a |"),
             }
         }
         println!(" {} |", times.ratio());
-        let hume_value = hume_values
-            .first()
-            .expect("hume-scheme runs every workload");
+        let Some(hume_value) = hume_values.first() else {
+            continue;
+        };
         assert!(
             hume_values.iter().all(|value| value == hume_value),
             "{}: eval and program return different values: {hume_values:?}",
@@ -216,6 +240,7 @@ impl Times {
 fn net(timed: &Measured, setup: &Measured, runs: usize) -> Measured {
     Measured {
         instructions: (timed.instructions - setup.instructions) / runs as f64,
+        cycles: (timed.cycles - setup.cycles) / runs as f64,
         median: timed.median,
         value: timed.value.clone(),
     }
@@ -250,13 +275,16 @@ fn counted(arguments: &[&str]) -> Option<Measured> {
         .trim()
         .split_once(' ')
         .expect("the median run and the value");
-    let instructions = stderr
-        .lines()
-        .find_map(|line| line.trim().strip_suffix("instructions retired"))
-        .and_then(|count| count.trim().parse().ok())
-        .unwrap_or_else(|| panic!("no instruction count in {stderr}"));
+    let count = |name: &str| -> f64 {
+        stderr
+            .lines()
+            .find_map(|line| line.trim().strip_suffix(name))
+            .and_then(|count| count.trim().parse().ok())
+            .unwrap_or_else(|| panic!("no {name} in {stderr}"))
+    };
     Some(Measured {
-        instructions,
+        instructions: count("instructions retired"),
+        cycles: count("cycles elapsed"),
         median: Duration::from_nanos(median.parse().expect("nanoseconds")),
         value: value.to_owned(),
     })

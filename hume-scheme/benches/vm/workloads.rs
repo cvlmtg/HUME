@@ -332,6 +332,27 @@ pub const WORKLOADS: &[Workload] = &[
         run: Run::Expression("(set-loop 2000000)"),
     },
     Workload {
+        name: "conditionals 200k",
+        imports: "",
+        definitions: "
+(define seen (make-vector 2 0))
+(define (kind x i)
+  (cond ((and (string? x) (not (zero? i))) 1)
+        ((or (symbol? x) (null? x)) 2)
+        ((eqv? x i) 3)
+        (else 0)))
+(define (conditionals n)
+  (let loop ((i 0) (acc 0))
+    (if (= i n) acc
+        (let ((x (cond ((zero? (remainder i 3)) \"s\") ((even? i) 'y) (else i))))
+          (when (and (positive? i) (not (string? x))) (vector-set! seen 0 i))
+          (unless (or (negative? i) (symbol? x)) (vector-set! seen 1 i))
+          (loop (+ i 1)
+                (+ acc (+ (kind x i) (if (or (string? x) (symbol? x)) 1 0))))))))",
+        steel: None,
+        run: Run::Expression("(conditionals 200000)"),
+    },
+    Workload {
         name: "variadic + 1M",
         imports: "",
         definitions: "
