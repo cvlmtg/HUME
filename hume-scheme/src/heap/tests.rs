@@ -1343,7 +1343,7 @@ fn string_of_bytes(heap: &mut Heap, bytes: usize) -> StringHandle {
 }
 
 #[test]
-fn needs_collection_follows_the_floor_then_the_live_size() {
+fn needs_collection_follows_the_floor_whatever_the_live_size() {
     assert!(!Heap::default().needs_collection());
     for (allocated, needed) in [(COLLECTION_FLOOR - 1, false), (COLLECTION_FLOOR, true)] {
         let mut heap = Heap::default();
@@ -1351,8 +1351,8 @@ fn needs_collection_follows_the_floor_then_the_live_size() {
         assert_eq!(heap.needs_collection(), needed, "{allocated} bytes");
     }
 
-    const LIVE: usize = 5 << 20;
-    for (since, needed) in [(LIVE - 1, false), (LIVE, true)] {
+    const LIVE: usize = 4 * COLLECTION_FLOOR;
+    for (since, needed) in [(COLLECTION_FLOOR - 1, false), (COLLECTION_FLOOR, true)] {
         let mut heap = Heap::default();
         let live = string_of_bytes(&mut heap, LIVE);
         let _root = heap.root(Value::String(live));
@@ -1367,10 +1367,11 @@ fn needs_collection_follows_the_floor_then_the_live_size() {
     }
 }
 
-/// A collection visits every slot, free or not, so after a spike the
-/// allocation it waits for grows with the slots it will sweep.
+/// A full collection visits every slot, free or not, so after a spike the
+/// bytes young collections keep before the next one grow with the slots it
+/// will sweep.
 #[test]
-fn a_collection_waits_in_proportion_to_the_slots_it_sweeps() {
+fn a_full_collection_waits_in_proportion_to_the_slots_it_sweeps() {
     const SPIKE: usize = 2_000_000;
     let mut heap = Heap::default();
     for _ in 1..SPIKE {
@@ -1384,14 +1385,19 @@ fn a_collection_waits_in_proportion_to_the_slots_it_sweeps() {
     let swept_bytes = SPIKE * Heap::PAIR_BYTES;
     assert!(swept_bytes / 8 > COLLECTION_FLOOR);
 
-    let mut allocated = 0;
-    while !heap.needs_collection() {
-        heap.alloc_pair(Value::Fixnum(0), Value::EmptyList);
-        allocated += Heap::PAIR_BYTES;
-    }
+    let mut chunks = Vec::new();
+    let young = loop {
+        let chunk = string_of_bytes(&mut heap, COLLECTION_FLOOR / 4);
+        chunks.push(heap.root(Value::String(chunk)));
+        match heap.due() {
+            None => {}
+            Some(Collection::Young) => heap.collect_as(Collection::Young, []),
+            Some(Collection::Full) => break heap.stats.kept - Heap::PAIR_BYTES,
+        }
+    };
     assert!(
-        allocated >= swept_bytes / 8,
-        "{allocated} bytes allocated before a sweep of {swept_bytes}"
+        young >= swept_bytes / 8,
+        "{young} bytes kept by young collections before a sweep of {swept_bytes}"
     );
 }
 

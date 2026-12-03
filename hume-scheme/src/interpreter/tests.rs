@@ -2641,35 +2641,81 @@ fn collections_over_garbage(live: usize) -> (usize, usize, usize) {
 }
 
 #[test]
-fn collections_match_the_trigger() {
-    let (collections, kept, allocated) = collections_over_garbage(0);
+fn collections_follow_the_floor_whatever_the_live_heap() {
+    for live in [0, 4 * Heap::FLOOR] {
+        let (collections, kept, allocated) = collections_over_garbage(live);
 
-    assert!(kept < Heap::FLOOR);
-    assert!(
-        collections <= allocated / Heap::FLOOR + 1,
-        "{collections} collections for {allocated} bytes"
-    );
-    // One collection at least per floor and one call's bytes past it.
-    let per_call = allocated / GARBAGE_CALLS;
-    assert!(
-        collections + 1 >= allocated / (Heap::FLOOR + per_call),
-        "{collections} collections for {allocated} bytes"
-    );
+        assert!(
+            kept >= live && kept < live + Heap::FLOOR,
+            "{kept} bytes kept"
+        );
+        assert!(
+            collections <= allocated / Heap::FLOOR + 1,
+            "{collections} collections for {allocated} bytes over {live} live"
+        );
+        // One collection at least per floor and one call's bytes past it.
+        let per_call = allocated / GARBAGE_CALLS;
+        assert!(
+            collections + 1 >= allocated / (Heap::FLOOR + per_call),
+            "{collections} collections for {allocated} bytes over {live} live"
+        );
+    }
 }
 
 #[test]
-fn collections_over_a_large_live_heap_follow_its_size() {
-    const LIVE: usize = 16 << 20;
-    let (collections, kept, allocated) = collections_over_garbage(LIVE);
+fn an_idle_collection_with_nothing_allocated_runs_none() {
+    let mut interpreter = Interpreter::new();
+    interpreter.collect();
+    let collections = interpreter.heap.stats.collections;
+    interpreter.collect_idle();
+    assert_eq!(interpreter.heap.stats.collections, collections);
+}
 
-    assert!(kept >= LIVE, "{kept} bytes kept");
-    assert!(allocated > 5 * LIVE, "{allocated} bytes allocated");
-    assert!(
-        collections <= allocated / LIVE + 1,
-        "{collections} collections for {allocated} bytes over {LIVE} live"
+#[test]
+fn an_idle_collection_is_young_until_young_collections_kept_the_floor() {
+    const DROPPED: usize = 1 << 20;
+    let mut interpreter = Interpreter::new();
+    interpreter.define_native("bytes", Arity::Exactly(1), |heap, arguments| {
+        let Value::Fixnum(length) = arguments[0] else {
+            panic!("a length")
+        };
+        Ok(Value::Bytevector(heap.alloc_bytevector(vec![
+            0;
+            length
+                as usize
+        ])))
+    });
+    eval(&mut interpreter, &format!("(define old (bytes {DROPPED}))"));
+    interpreter.collect();
+    let full_kept = interpreter.heap.stats.kept;
+    eval(
+        &mut interpreter,
+        &format!("(set! old #f) (bytes {DROPPED})"),
     );
-    // The floor alone would have collected more than twice as often.
-    assert!(allocated / Heap::FLOOR > 2 * (allocated / LIVE + 1));
+
+    // The dropped old bytevector waits for a full collection.
+    let collections = interpreter.heap.stats.collections;
+    interpreter.collect_idle();
+    assert_eq!(interpreter.heap.stats.collections, collections + 1);
+    let kept = interpreter.heap.stats.kept;
+    assert!(kept >= full_kept, "{kept} bytes kept, {full_kept} before");
+
+    eval(
+        &mut interpreter,
+        &format!("(define promoted (bytes {}))", Heap::FLOOR),
+    );
+    interpreter.collect_young();
+    eval(&mut interpreter, "(set! promoted #f)");
+    let pair = eval(&mut interpreter, "(cons 1 2)");
+    let pair = interpreter.root(pair);
+    interpreter.collect_idle();
+    let kept = interpreter.heap.stats.kept;
+    assert!(
+        kept < full_kept - DROPPED / 2,
+        "{kept} bytes kept, {full_kept} before"
+    );
+    let value = interpreter.heap().rooted(&pair);
+    assert_eq!(written(&interpreter, value), "(1 . 2)");
 }
 
 #[test]
@@ -2687,11 +2733,13 @@ fn a_form_allocating_only_through_the_reader_still_collects() {
     }
     assert!(interpreter.heap.stats.collections >= 1);
     // Each list `x` let go is old, and waits for a full collection, which
-    // runs once a collection keeps twice the floor's bytes. So a collection
-    // keeps less than that, and runs again within as many bytes more: four
-    // floors' bytes of pairs, one form's past them before the next run
-    // starts, and the two lists a collection there keeps: the one `x` holds
-    // and the one the running form binds it to.
+    // runs once a young one has kept the floor's bytes past the two lists
+    // the last full one kept: the one `x` holds and the one the running
+    // form binds it to. Before that, the young collections keep under the
+    // floor's bytes past them, the last young one adds at most the floor's
+    // bytes it swept, and the floor's bytes more come before the full one
+    // runs, one form's past them: under four floors' bytes of pairs and
+    // three forms' pairs.
     let bound = 4 * Heap::FLOOR / Heap::PAIR_BYTES + 3 * form_pairs;
     let slots = interpreter.heap.census().pairs.slots;
     assert!(slots <= bound, "{slots} pair slots, bound {bound}");

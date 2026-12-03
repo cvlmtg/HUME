@@ -49,9 +49,8 @@ the behaviour it specifies.
 
 ## Design
 
-**Collection.** The heap is collected when allocation since the last collection
-exceeds a share of the live heap, or a share of the slots the last collection
-swept when that is larger. The roots are the VM's value stack and frames,
+**Collection.** The heap is collected each time the bytes allocated since the
+last collection reach a fixed floor, 4 MiB. The roots are the VM's value stack and frames,
 what the interpreter's top level holds (its standard and interaction
 environments and the environment of each loaded library), and the values an
 embedder or the interpreter roots. A global variable's location lives while a reachable
@@ -63,10 +62,14 @@ Collections are generational. An object that survived a collection is old. Most
 collections are young: they take every old object as live, trace what a write
 stored in an old object since the last collection and every global variable's
 value, and free only the objects allocated since. A full collection, which also
-frees old objects and locations, runs once a collection keeps twice what the last
-full one kept, or twice the floor of the collection schedule when that is more.
-So a young collection's work follows what was allocated, not the size of the live
-heap, and an old object the program lets go stays until the heap has doubled.
+frees old objects and locations, runs once the young collections since the last
+full one have kept the largest of what that one kept, the floor, and an eighth of
+the slot bytes it swept. So a young collection's pause follows the floor, not the
+size of the live heap, and an old object the program lets go stays until the heap
+has doubled. An embedder calls `Interpreter::collect_idle` when it has been idle
+a while: it runs a full collection once the young collections have kept the
+floor's bytes since the last full one, and a young one when anything was
+allocated, so the collections an evaluation would run fall in the pause instead.
 
 Collection runs only at VM safe points, never inside a native procedure, and a
 native procedure never re-enters the VM. A native can therefore hold `Value`s in

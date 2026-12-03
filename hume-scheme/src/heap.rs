@@ -31,8 +31,9 @@
 //! payload it owns, added when it is allocated, moved by what a write grows
 //! or shrinks the payload, and taken off when it is swept.
 //! [`Heap::needs_collection`] compares that count with a threshold
-//! the last collection set from the bytes it kept and the slots it swept,
-//! and the VM asks [`Heap::due`] at its safe points which collection runs.
+//! the last collection set from the bytes it kept, and the VM asks
+//! [`Heap::due`] at its safe points which collection runs. An embedder idle
+//! between evaluations asks [`Heap::idle_collection`].
 //!
 //! Marking keeps its pending objects in a `Vec` worklist, so its stack depth
 //! does not grow with the length of a list or a chain. Immediates never
@@ -1490,26 +1491,23 @@ impl<T: Object> Sweep for Arena<T> {
     }
 }
 
-/// The live bytes below which a heap does not collect, and the least it
-/// allocates between two collections. A collection runs once the bytes
-/// allocated since the last one reach the largest of this floor, the bytes
-/// that collection kept, and the share [`SWEEP_SHARE`] of the slot bytes it
-/// swept. So a pause grows with the live heap and the heap peaks near twice
-/// its live size, while a small heap does not collect on every burst of
-/// allocation, as during startup.
+/// The bytes a heap allocates between two collections, and the least the
+/// bytes young collections keep grow by between two full ones. A young
+/// collection sweeps the slots filled since the last collection alone, so
+/// its pause follows this floor and not the size of the live heap.
 const COLLECTION_FLOOR: usize = 4 << 20;
 
-/// One over the share of the slot bytes a collection swept, free slots
-/// included, that the heap allocates before the next one. A collection
-/// releases only the free slots after an arena's last live one, so a sweep
-/// may visit many more slots than the live objects hold, and this bounds
-/// its cost per byte allocated.
+/// One over the share of the slot bytes a full collection swept, free slots
+/// included, that young collections keep before the next full one. A full
+/// collection releases only the free slots after an arena's last live one,
+/// so its sweep may visit many more slots than the live objects hold, and
+/// this bounds its cost per byte the young collections kept.
 const SWEEP_SHARE: usize = 8;
 
 /// How many times what an arena or the location table may need their
 /// storage may hold before a collection gives the spare back. Each needs
 /// room for its high-water mark, and for the slots it keeps and those the
-/// allocation up to the next collection could add.
+/// allocation up to the next full collection could add.
 const SPARE_RATIO: usize = 2;
 
 /// One over the share of its high-water mark an arena or the location
@@ -1573,6 +1571,12 @@ pub struct Heap {
     kept: usize,
     /// The live bytes the last full collection kept.
     full_kept: usize,
+    /// The bytes a collection keeps at which the next one a safe point runs
+    /// is full: what the last full one kept, plus the largest of that,
+    /// [`COLLECTION_FLOOR`] and the share [`SWEEP_SHARE`] of the slot bytes it
+    /// swept. So the old objects a program drops wait at most until the heap
+    /// has doubled, and the heap peaks near twice its live size.
+    full_threshold: usize,
     /// The collection every safe point runs, if one does.
     #[cfg(test)]
     pub(crate) collect_always: Option<Collection>,
@@ -1642,6 +1646,7 @@ impl Default for Heap {
             threshold: COLLECTION_FLOOR,
             kept: 0,
             full_kept: 0,
+            full_threshold: COLLECTION_FLOOR,
             #[cfg(test)]
             collect_always: None,
             #[cfg(test)]
@@ -2577,8 +2582,7 @@ impl Heap {
     }
 
     /// Whether the bytes allocated since the last collection have reached
-    /// the largest of [`COLLECTION_FLOOR`], the bytes it kept and the share
-    /// [`SWEEP_SHARE`] of the slot bytes it swept.
+    /// [`COLLECTION_FLOOR`].
     pub(crate) fn needs_collection(&self) -> bool {
         #[cfg(test)]
         if self.collect_always.is_some() {
@@ -2588,10 +2592,8 @@ impl Heap {
     }
 
     /// The collection a safe point runs, if [`Heap::needs_collection`]: a
-    /// full one once the bytes the last collection kept reach twice what
-    /// the last full one kept, or twice [`COLLECTION_FLOOR`] when that is
-    /// more, and a young one otherwise. So the old objects a program drops
-    /// wait at most until the heap has doubled.
+    /// full one once the bytes the last collection kept reach
+    /// `full_threshold`, and a young one otherwise.
     pub(crate) fn due(&self) -> Option<Collection> {
         #[cfg(test)]
         if let Some(collection) = self.collect_always {
@@ -2600,11 +2602,27 @@ impl Heap {
         if !self.needs_collection() {
             return None;
         }
-        Some(if self.kept >= 2 * self.full_kept.max(COLLECTION_FLOOR) {
+        Some(if self.kept >= self.full_threshold {
             Collection::Full
         } else {
             Collection::Young
         })
+    }
+
+    /// The collection an embedder idle between evaluations runs: a full one
+    /// once the bytes young collections kept since the last full one reach
+    /// [`COLLECTION_FLOOR`], a young one when anything was allocated since
+    /// the last collection, and none otherwise. A pause hides a full
+    /// collection, so this one comes well before a safe point's, and the
+    /// floor stops a heap that keeps little from running one at every pause.
+    pub(crate) fn idle_collection(&self) -> Option<Collection> {
+        if self.kept.saturating_sub(self.full_kept) >= COLLECTION_FLOOR {
+            Some(Collection::Full)
+        } else if self.live_bytes > self.kept {
+            Some(Collection::Young)
+        } else {
+            None
+        }
     }
 
     /// The table `equal?` tracks containers in, which it empties after each
@@ -2663,6 +2681,7 @@ impl Heap {
             threshold: _,
             kept: _,
             full_kept: _,
+            full_threshold: _,
             #[cfg(test)]
                 collect_always: _,
             #[cfg(test)]
@@ -2759,27 +2778,32 @@ impl Heap {
         }
 
         let mut live_bytes = self.live_bytes;
-        let mut slot_bytes = self.locations.slot_bytes();
         for arena in self.arenas() {
             match collection {
                 Collection::Full => arena.sweep(&mut live_bytes),
                 Collection::Young => arena.sweep_young(&mut live_bytes),
             }
-            slot_bytes += arena.slot_bytes();
         }
         self.live_bytes = live_bytes;
-        let headroom = live_bytes
-            .max(COLLECTION_FLOOR)
-            .max(slot_bytes / SWEEP_SHARE);
-        self.threshold = live_bytes + headroom;
+        self.threshold = live_bytes + COLLECTION_FLOOR;
         self.kept = live_bytes;
         if let Collection::Full = collection {
+            let slot_bytes = self.locations.slot_bytes()
+                + self
+                    .arenas()
+                    .iter()
+                    .map(|arena| arena.slot_bytes())
+                    .sum::<usize>();
+            let headroom = live_bytes
+                .max(COLLECTION_FLOOR)
+                .max(slot_bytes / SWEEP_SHARE);
             self.locations.sweep();
             for arena in self.arenas() {
                 arena.release(headroom);
             }
             self.locations.release(headroom);
             self.full_kept = live_bytes;
+            self.full_threshold = live_bytes + headroom;
         }
         #[cfg(test)]
         {

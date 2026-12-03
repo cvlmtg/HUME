@@ -32,7 +32,7 @@ A Scheme value points at an object through a handle, which is three numbers:
 struct Handle {
     index: u32,       // which slot of the arena
     generation: u32,  // which object has lived in that slot
-    heap: HeapId,     // which heap allocated it
+    owner: HeapId,    // which heap allocated it
 }
 ```
 
@@ -90,16 +90,18 @@ million free slots behind. The collector moves nothing, so it cannot close the
 holes between live objects. It can only shorten an arena from its end. Two
 rules make the end free:
 
-- Allocation takes the lowest free slot. Objects that outlive a spike fill the
-  slots at the start of the arena, and the spike's slots end up at its end.
-- After each sweep, the free slots after an arena's last live one are
+- After a full collection, allocation takes the lowest free slot. Objects that
+  outlive a spike fill the slots at the start of the arena, and the spike's
+  slots end up at its end. Between full collections, allocation first takes
+  back the slots the last young collection freed.
+- After each full sweep, the free slots after an arena's last live one are
   released, so the next sweep does not visit them.
 
 The storage behind released slots goes back to the allocator only after
-several collections have not needed it. Each arena keeps a high-water mark: the
-most slots any collection found, shrinking by an eighth at each collection that
+several full collections have not needed it. Each arena keeps a high-water mark:
+the most slots any full collection found, shrinking by an eighth at each one that
 finds fewer. Storage beyond twice the larger of that mark and what the
-allocation before the next collection could add is given back. Giving it back
+allocation before the next full collection could add is given back. Giving it back
 at the first collection that needs less was measured first. A program whose
 live data rises and falls between collections then shrinks an arena and grows
 it straight back, and the copies cost more resident memory than the storage
@@ -136,29 +138,53 @@ Everything else is garbage, even when it points at live objects.
 ## When to collect
 
 The heap counts the bytes of its live objects, each object's slot plus the
-payload it owns. A collection records the bytes it kept and sets the next
-threshold at that figure plus the larger of the same figure and a 4 MiB floor.
-The next collection runs once the count reaches the threshold.
+payload it owns. A collection runs each time the program has allocated 4 MiB
+since the last one.
 
-So a collection runs after the program has allocated as many bytes as the last
-collection kept, or 4 MiB if that is more. A bigger live heap collects less
-often and each pause covers more, and the heap peaks near twice its live size.
-The floor stops a small heap from collecting after every burst of allocation, as
-happens while the interpreter starts up.
+Most collections are young. An object that survived a collection is old, and a
+young collection takes every old object as alive and sweeps only the slots
+filled since the last collection. A young object that only an old one reaches
+must survive too, so a young collection also starts from every global variable's
+value and from whatever the program stored into an old object since the last
+collection, which each such store records. Most objects die soon after they are
+made, so a young collection finds most of its slots free, and its pause follows
+the 4 MiB allocated, not the size of the live heap.
 
-A sweep visits every slot, free or not, and an arena gives back only the free
-slots at its end, as the section on giving memory back tells. After a program
-builds a large structure and drops it, an object that outlives it can keep its
-slots in the arena, and a threshold set from the live bytes alone would sweep
-all of them after every few megabytes of allocation. So the gap between two
-collections is also at least an eighth of the bytes of the slots the last one
-swept. Sweeping then costs a bounded amount per byte the program allocates.
+An old object the program drops stays until a full collection, which marks
+every live object and sweeps every slot. A full collection runs once the young
+collections since the last full one have kept as many bytes as that one kept, or
+4 MiB if that is more. So the heap peaks near twice its live size, and a full
+pause grows with the live heap.
+
+A full sweep visits every slot, free or not, and an arena gives back only the
+free slots at its end, as the section on giving memory back tells. After a
+program builds a large structure and drops it, an object that outlives it can
+keep its slots in the arena, and a full collection would sweep all of them after
+every few megabytes kept. So the bytes the young collections keep before the
+next full one are also at least an eighth of the bytes of the slots the last one
+swept. Sweeping then costs a bounded amount per byte they keep.
+
+A fixed allocation budget suits an editor, whose scripts make small objects that
+die at once and where a pause the user sees matters more than total time. In a
+measured session of short scripts over 33 MiB of live data, young collections
+took under a millisecond, where a budget that grew with the live heap made each
+one take about 4 ms. The budget costs time on a program that keeps a large
+structure alive for a while: the structure outlives several young collections,
+becomes old, and is freed only by a full one. Mapping and reversing a
+300,000-element list runs about a quarter more instructions this way.
+
+A program that embeds the interpreter can also ask for a collection when it has
+nothing else to do, as an editor between keystrokes. That runs a full collection
+once the young collections have kept 4 MiB since the last full one, and a young
+one when anything was allocated. The collections a later evaluation would have
+run then come during the pause, as Emacs's gcmh package does for Emacs Lisp.
 
 ## Safe points
 
 Allocation never collects. The only operation that frees anything is the
 collection itself, and the VM runs it at two moments: before an instruction, and
-when a run ends with its value alone on the stack.
+when a run ends with its value alone on the stack. The idle collection an
+embedder asks for runs between evaluations, when no program is running at all.
 
 That restriction is what makes the collector simple to trust. At those moments,
 no instruction is half done and no value lives only in a Rust local variable.

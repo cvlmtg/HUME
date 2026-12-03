@@ -170,6 +170,19 @@ impl Interpreter {
         self.top.bind(&mut self.heap, name, Value::Native(native));
     }
 
+    /// Collects the garbage that a later evaluation would otherwise stop
+    /// to collect, for an embedder to call once it has been idle a while.
+    /// A full collection takes time that grows with the live heap, so it
+    /// runs here once enough old data has built up, well before an
+    /// evaluation would run it, and a young one runs when anything was
+    /// allocated since the last collection. The next collection an
+    /// evaluation runs then waits for a fresh allocation budget.
+    pub fn collect_idle(&mut self) {
+        if let Some(collection) = self.heap.idle_collection() {
+            self.vm.collect(&mut self.heap, &self.top, collection);
+        }
+    }
+
     /// Collects with the roots a run's safe point has.
     #[cfg(test)]
     pub(crate) fn collect(&mut self) {
