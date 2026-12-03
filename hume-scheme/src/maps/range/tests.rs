@@ -1,6 +1,6 @@
-use super::super::tests::{importing, importing_symbols, raises};
+use super::super::tests::{importing, importing_symbols};
 use crate::interpreter::Interpreter;
-use crate::testing::{assert_values, eval, eval_error, written};
+use crate::testing::{assert_raises_texts, assert_values, eval, eval_error, eval_written};
 
 /// An interpreter with `c` an integer comparator and `m` the mapping of the
 /// even numbers 2 to 10 to their halves.
@@ -122,9 +122,8 @@ fn a_linear_range_and_split_leave_their_argument_equal_to_a_copy_and_spend_it() 
                 (&format!("(equal? result ({name} m 6))"), "#t"),
             ],
         );
-        let kept = eval(&mut interpreter, "kept");
-        let kept = written(&interpreter, kept);
-        raises(
+        let kept = eval_written(&mut interpreter, "kept");
+        assert_raises_texts(
             &mut interpreter,
             "(mapping-size taken)",
             "mapping used after a linear update",
@@ -201,19 +200,19 @@ fn predecessor_and_successor_follow_the_reference_cases() {
 #[test]
 fn a_key_outside_the_type_test_and_wrong_argument_counts_raise() {
     let mut interpreter = importing_evens();
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(mapping-range< m 'x)",
         "comparator type check failed",
         &["x"],
     );
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(mapping-key-predecessor m 'x (lambda () 0))",
         "comparator type check failed",
         &["x"],
     );
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(mapping-split 1 2)",
         "not a mapping",

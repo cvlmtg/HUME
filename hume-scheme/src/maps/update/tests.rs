@@ -1,6 +1,6 @@
-use super::super::tests::{importing, importing_symbols, raises};
+use super::super::tests::{importing, importing_symbols};
 use crate::interpreter::Interpreter;
-use crate::testing::{assert_values, eval, eval_error, written};
+use crate::testing::{assert_raises_texts, assert_values, eval, eval_error, eval_written};
 
 /// The pure names of the updaters, each with a call that changes the
 /// mapping `SOURCE` names.
@@ -164,11 +164,13 @@ fn a_pure_updater_leaves_its_argument_and_a_linear_one_spends_it() {
                 (&format!("(equal? result {pure})"), "#t"),
             ],
         );
-        let kept = eval(&mut interpreter, "kept");
-        let kept = written(&interpreter, kept);
-        let taken = eval(&mut interpreter, "taken");
-        assert_eq!(written(&interpreter, taken), kept, "{linear_name}");
-        raises(
+        let kept = eval_written(&mut interpreter, "kept");
+        assert_eq!(
+            eval_written(&mut interpreter, "taken"),
+            kept,
+            "{linear_name}"
+        );
+        assert_raises_texts(
             &mut interpreter,
             "(mapping-size taken)",
             "mapping used after a linear update",
@@ -192,7 +194,7 @@ fn a_linear_updater_with_no_change_returns_a_new_mapping_and_spends_its_argument
             ("(mapping->alist result)", "((a . 1) (b . 2) (c . 3))"),
         ],
     );
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(mapping-keys taken)",
         "mapping used after a linear update",
@@ -281,8 +283,7 @@ fn a_lookup_asks_the_ordering_of_a_closure_comparator_in_proportion_to_the_heigh
         ("missing", "255", "65535"),
     ] {
         let asked = |interpreter: &mut Interpreter, source: String| -> usize {
-            let value = eval(interpreter, &source);
-            written(interpreter, value).parse().expect("a count")
+            eval_written(interpreter, &source).parse().expect("a count")
         };
         let small = asked(&mut interpreter, format!("(asked small {small_key})"));
         let large = asked(&mut interpreter, format!("(asked large {large_key})"));
@@ -293,19 +294,19 @@ fn a_lookup_asks_the_ordering_of_a_closure_comparator_in_proportion_to_the_heigh
 #[test]
 fn a_mapping_over_a_comparator_with_no_ordering_raises() {
     let mut interpreter = importing();
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(mapping (make-comparator integer? = #f number-hash) 1 'a)",
         "comparator is not ordered",
         &["#<comparator>"],
     );
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(alist->mapping (make-comparator integer? = #f number-hash) '())",
         "comparator is not ordered",
         &["#<comparator>"],
     );
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(mapping 1 1 'a)",
         "not a comparator",
@@ -348,7 +349,7 @@ fn a_linear_update_spends_its_argument_for_every_read_but_not_for_equal() {
             "{call}"
         );
     }
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(let ((m (mapping d 'a 1))) (mapping-set! m 'b 2) (mapping-ref/default m 'a #f))",
         "mapping used after a linear update",
@@ -359,43 +360,43 @@ fn a_linear_update_spends_its_argument_for_every_read_but_not_for_equal() {
 #[test]
 fn a_key_outside_the_type_test_and_malformed_arguments_raise() {
     let mut interpreter = importing();
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(mapping-set (mapping c) 'a 1)",
         "comparator type check failed",
         &["a"],
     );
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(mapping-contains? (mapping c 1 'a) \"s\")",
         "comparator type check failed",
         &["\"s\""],
     );
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(mapping-delete (mapping c 1 'a) 1 'x)",
         "comparator type check failed",
         &["x"],
     );
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(mapping c 1)",
         "key without a value",
         &["1"],
     );
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(mapping-set (mapping c) 1 'a 2)",
         "key without a value",
         &["2"],
     );
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(mapping-delete-all (mapping c) '(1 . 2))",
         "not a list",
         &["(1 . 2)"],
     );
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(alist->mapping c '((1 . a) . 5))",
         "not a list",
@@ -420,13 +421,13 @@ fn a_key_outside_the_type_test_and_malformed_arguments_raise() {
         let error = eval_error(&mut interpreter, call);
         assert_eq!(error.message(), "wrong number of arguments", "{call}");
     }
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(mapping-set 1 2 3)",
         "not a mapping",
         &["1"],
     );
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(mapping-contains? c 1)",
         "not a mapping",
@@ -437,13 +438,13 @@ fn a_key_outside_the_type_test_and_malformed_arguments_raise() {
 #[test]
 fn a_mapping_writes_in_key_order_whatever_the_order_it_was_built_in() {
     let mut interpreter = importing_symbols();
-    let value = eval(&mut interpreter, "(mapping d 'b 2 'a 1)");
-    insta::assert_snapshot!(written(&interpreter, value), @"#<mapping (a . 1) (b . 2)>");
-    let value = eval(
+    let value = eval_written(&mut interpreter, "(mapping d 'b 2 'a 1)");
+    insta::assert_snapshot!(value, @"#<mapping (a . 1) (b . 2)>");
+    let value = eval_written(
         &mut interpreter,
         "(mapping-delete (mapping-set (mapping d 'c 3) 'b 2 'a 1) 'c)",
     );
-    insta::assert_snapshot!(written(&interpreter, value), @"#<mapping (a . 1) (b . 2)>");
+    insta::assert_snapshot!(value, @"#<mapping (a . 1) (b . 2)>");
 }
 
 #[test]
@@ -473,7 +474,7 @@ fn mapping_ref_follows_the_reference_cases() {
             ),
         ],
     );
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(mapping-ref m 'd)",
         "key not in mapping",
@@ -483,7 +484,7 @@ fn mapping_ref_follows_the_reference_cases() {
         let error = eval_error(&mut interpreter, call);
         assert_eq!(error.message(), "wrong number of arguments", "{call}");
     }
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(mapping-ref (mapping c) 'x (lambda () 1))",
         "comparator type check failed",
@@ -555,7 +556,7 @@ fn alist_to_mapping_ordered_bang_merges_ascending_keys_and_keeps_the_mappings_en
         let error = eval_error(&mut interpreter, source);
         assert_eq!(error.message(), "keys out of order", "{source}");
     }
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(alist->mapping/ordered! (mapping-copy base) '((1 . a) (x . b)))",
         "comparator type check failed",
@@ -566,7 +567,7 @@ fn alist_to_mapping_ordered_bang_merges_ascending_keys_and_keeps_the_mappings_en
         "(define taken (mapping-copy base))
          (define result (alist->mapping/ordered! taken '((1 . a))))",
     );
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(mapping-size taken)",
         "mapping used after a linear update",

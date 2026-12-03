@@ -117,8 +117,10 @@ fn a_tail_apply_runs_in_its_callers_frame() {
         &mut interpreter,
         "(define (loop n) (if (= n 0) 'done (apply loop (list (- n 1)))))",
     );
-    let value = eval(&mut interpreter, &format!("(loop {MILLION})"));
-    assert_eq!(written(&interpreter, value), "done");
+    assert_eq!(
+        eval_written(&mut interpreter, &format!("(loop {MILLION})")),
+        "done"
+    );
     // The text's frame, the top-level form's, and the one frame the loop
     // runs in.
     assert_eq!(interpreter.vm.stats.frame_peak, 3);

@@ -4,8 +4,8 @@ use crate::error::Error;
 use crate::heap::Census;
 use crate::interpreter::Interpreter;
 use crate::testing::{
-    as_fixnum, assert_values, call_growth, call_outcome, eval, eval_error, fill_to_the_floor,
-    irritant_texts, new_objects,
+    as_fixnum, assert_values, call_growth, call_outcome, defined, eval, eval_error,
+    fill_to_the_floor, irritant_texts, new_objects,
 };
 use crate::value::Value;
 
@@ -17,13 +17,6 @@ fn raises(interpreter: &mut Interpreter, source: &str, message: &str) -> Error {
     let error = eval_error(interpreter, source);
     assert_eq!(error.message(), message, "{source}");
     error
-}
-
-/// A fresh interpreter that has evaluated `source`.
-fn defined(source: &str) -> Interpreter {
-    let mut interpreter = Interpreter::new();
-    eval(&mut interpreter, source);
-    interpreter
 }
 
 #[test]

@@ -1,5 +1,5 @@
-use super::super::tests::{importing, importing_symbols, raises};
-use crate::testing::{assert_values, eval, eval_error, written};
+use super::super::tests::{importing, importing_symbols};
+use crate::testing::{assert_raises_texts, assert_values, eval, eval_error, eval_written};
 
 #[test]
 fn intern_update_and_pop_follow_the_reference_cases() {
@@ -117,25 +117,25 @@ fn an_update_stores_the_new_key_and_a_pop_removes_the_least_entry() {
 #[test]
 fn a_missing_key_without_failure_and_an_empty_pop_without_failure_raise() {
     let mut interpreter = importing_symbols();
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(mapping-update m 'z (lambda (x) x))",
         "key not in mapping",
         &["z"],
     );
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(mapping-pop (mapping d))",
         "mapping is empty",
         &["#<mapping>"],
     );
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(mapping-intern (mapping c) 'x (lambda () 0))",
         "comparator type check failed",
         &["x"],
     );
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(mapping-update/default (mapping c) 'x (lambda (x) x) 0)",
         "comparator type check failed",
@@ -216,9 +216,8 @@ fn a_linear_twin_leaves_its_argument_equal_to_a_copy_and_spends_it() {
                 (&format!("(equal? result {pure})"), "#t"),
             ],
         );
-        let kept = eval(&mut interpreter, "kept");
-        let kept = written(&interpreter, kept);
-        raises(
+        let kept = eval_written(&mut interpreter, "kept");
+        assert_raises_texts(
             &mut interpreter,
             "(mapping-size taken)",
             "mapping used after a linear update",

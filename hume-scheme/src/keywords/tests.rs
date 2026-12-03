@@ -1,7 +1,7 @@
 use crate::interpreter::Interpreter;
 use crate::testing::{
-    assert_bound, assert_values, detached, eval, eval_error, halt_error, irritant_texts,
-    string_text,
+    assert_bound, assert_raises_texts, assert_values, detached, eval, eval_error, halt_error,
+    irritant_texts, string_text,
 };
 
 /// The text of the string `source` evaluates to, as `eval` returns it.
@@ -35,9 +35,7 @@ fn only_the_interaction_environment_binds_them() {
             format!("(eval '{name} (environment '(scheme base)))"),
             format!("(eval '{name} (scheme-report-environment 5))"),
         ] {
-            let error = eval_error(&mut interpreter, &source);
-            assert_eq!(error.message(), "unbound variable", "{source}");
-            assert_eq!(irritant_texts(&interpreter, &error), [name], "{source}");
+            assert_raises_texts(&mut interpreter, &source, "unbound variable", &[name]);
         }
         let program = format!("(import (scheme base))\n{name}");
         let error = halt_error(detached(interpreter.run_program("program", &program)), name);
@@ -87,9 +85,12 @@ fn keyword_to_string_takes_a_keyword_object_alone() {
         ("(keyword->string \"foo\")", "\"foo\""),
         ("(keyword->string 1)", "1"),
     ] {
-        let error = eval_error(&mut interpreter, source);
-        assert_eq!(error.message(), "not a keyword object", "{source}");
-        assert_eq!(irritant_texts(&interpreter, &error), [irritant], "{source}");
+        assert_raises_texts(
+            &mut interpreter,
+            source,
+            "not a keyword object",
+            &[irritant],
+        );
     }
     let error = eval_error(&mut interpreter, "(string->keyword 'a)");
     assert_eq!(error.message(), "not a string");

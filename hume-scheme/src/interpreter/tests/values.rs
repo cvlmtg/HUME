@@ -47,15 +47,13 @@ fn values_pass_through_every_form() {
         "(call/cc (lambda (k) (k 1 2)))",
     ] {
         let source = format!("(call-with-values (lambda () {form}) list)");
-        let value = eval(&mut interpreter, &source);
-        assert_eq!(written(&interpreter, value), "(1 2)", "{form}");
+        assert_eq!(eval_written(&mut interpreter, &source), "(1 2)", "{form}");
     }
 }
 
 /// Asserts that `(map + '(1) '(2))` evaluates to `(3)`.
 fn assert_usable(interpreter: &mut Interpreter) {
-    let value = eval(interpreter, "(map + '(1) '(2))");
-    assert_eq!(written(interpreter, value), "(3)");
+    assert_eq!(eval_written(interpreter, "(map + '(1) '(2))"), "(3)");
 }
 
 #[test]
@@ -420,8 +418,11 @@ fn binding_values_makes_no_native_call_per_formal() {
     let mut interpreter = Interpreter::new();
     let mut native_calls = |source: &str, last: usize| {
         let before = interpreter.vm.stats.native_calls;
-        let value = eval(&mut interpreter, source);
-        assert_eq!(written(&interpreter, value), last.to_string(), "{source}");
+        assert_eq!(
+            eval_written(&mut interpreter, source),
+            last.to_string(),
+            "{source}"
+        );
         interpreter.vm.stats.native_calls - before
     };
     let mut calls = |count: usize| {

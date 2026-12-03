@@ -593,9 +593,8 @@ fn each_definition_binds_every_call_shape_the_repo_uses() {
                 "(map (lambda (v) (if (procedure? v) 'a-procedure v)) {})",
                 call.source
             );
-            let value = eval(&mut interpreter, &source);
             assert_eq!(
-                written(&interpreter, value),
+                eval_written(&mut interpreter, &source),
                 datum_text(&call.expected),
                 "{}",
                 call.source
@@ -618,9 +617,8 @@ fn a_required_keyword_left_out_is_named_by_the_error() {
                 .collect();
             let call = definition.call_source(definition.optional.len(), &supplied);
             let caught = format!("(caught (lambda () {call}) {})", definition.name);
-            let value = eval(&mut interpreter, &caught);
             assert_eq!(
-                written(&interpreter, value),
+                eval_written(&mut interpreter, &caught),
                 format!("(\"missing keyword argument\" 2 #t #:{})", named.keyword),
                 "{call}"
             );

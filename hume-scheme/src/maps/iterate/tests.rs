@@ -1,5 +1,5 @@
-use super::super::tests::{importing_hashed, importing_symbols, raises};
-use crate::testing::{assert_values, eval, eval_error};
+use super::super::tests::{importing_hashed, importing_symbols};
+use crate::testing::{assert_raises_texts, assert_values, eval, eval_error};
 
 #[test]
 fn the_iteration_procedures_follow_the_reference_cases() {
@@ -256,19 +256,19 @@ fn map_with_values_as_its_procedure_copies_and_for_each_with_list_returns() {
 #[test]
 fn monotone_raises_for_a_procedure_that_reverses_or_repeats_the_order() {
     let mut interpreter = importing_symbols();
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(mapping-map/monotone (lambda (k v) (values (- v) v)) c m)",
         "keys out of order",
         &["-1", "-2"],
     );
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(mapping-map/monotone (lambda (k v) (values 1 v)) c m)",
         "keys out of order",
         &["1", "1"],
     );
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(mapping-map/monotone (lambda (k v) (values 'x v)) c m)",
         "comparator type check failed",
@@ -279,7 +279,7 @@ fn monotone_raises_for_a_procedure_that_reverses_or_repeats_the_order() {
 #[test]
 fn map_and_monotone_check_their_comparator_and_the_keys_they_get() {
     let mut interpreter = importing_symbols();
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(mapping-map (lambda (k v) (values 'x v)) c m)",
         "comparator type check failed",
@@ -345,7 +345,7 @@ fn a_non_procedure_raises_before_any_call() {
         "(mapping-partition 5 m)",
         "(mapping-map/monotone 5 c m)",
     ] {
-        raises(&mut interpreter, call, "not a procedure", &["5"]);
+        assert_raises_texts(&mut interpreter, call, "not a procedure", &["5"]);
     }
     assert_values(&mut interpreter, &[("calls", "0")]);
 }
@@ -372,7 +372,7 @@ fn a_non_mapping_raises() {
         "(mapping-partition! values 5)",
         "(mapping-map/monotone! values d 5)",
     ] {
-        raises(&mut interpreter, call, "not a mapping", &["5"]);
+        assert_raises_texts(&mut interpreter, call, "not a mapping", &["5"]);
     }
 }
 
@@ -792,19 +792,19 @@ fn hashmap_map_keeps_the_earlier_of_two_keys_that_come_out_equal() {
 #[test]
 fn hashmap_map_checks_its_comparator_hashes_and_the_keys_it_gets() {
     let mut interpreter = hashmaps();
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(hashmap-map values (make-comparator integer? = < #f) hm)",
         "comparator cannot hash the keys of a hashmap",
         &["#<comparator>"],
     );
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(hashmap-map (lambda (k v) (values k v)) 5 hm)",
         "not a comparator",
         &["5"],
     );
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(hashmap-map (lambda (k v) (values 'x v)) c hm)",
         "comparator type check failed",
@@ -852,7 +852,7 @@ fn a_non_procedure_raises_before_any_call_of_a_hashmap_walk() {
         "(hashmap-partition 5 hm)",
         "(hashmap-filter! 5 hm)",
     ] {
-        raises(&mut interpreter, call, "not a procedure", &["5"]);
+        assert_raises_texts(&mut interpreter, call, "not a procedure", &["5"]);
     }
     assert_values(&mut interpreter, &[("calls", "0")]);
 }
@@ -876,7 +876,7 @@ fn a_non_hashmap_raises_in_every_hashmap_walk_and_a_mapping_is_not_one() {
         "(hashmap-remove! values 5)",
         "(hashmap-partition! values 5)",
     ] {
-        raises(&mut interpreter, call, "not a hashmap", &["5"]);
+        assert_raises_texts(&mut interpreter, call, "not a hashmap", &["5"]);
     }
 }
 
@@ -924,7 +924,7 @@ fn a_hashmap_linear_walk_equals_its_pure_twin_and_spends_its_hashmap() {
 fn a_hashmap_linear_walk_checks_its_arguments_before_it_spends_the_hashmap() {
     let mut interpreter = hashmaps();
     eval(&mut interpreter, "(define taken (hashmap-copy hm))");
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(hashmap-filter! 5 taken)",
         "not a procedure",

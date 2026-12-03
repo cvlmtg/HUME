@@ -1,5 +1,5 @@
 use crate::interpreter::Interpreter;
-use crate::testing::{assert_values, eval};
+use crate::testing::{assert_values, defined, eval};
 
 /// How many entries a collection holds in these cases: enough that one Rust
 /// frame per entry overflows the stack of a test thread.
@@ -10,39 +10,34 @@ const MANY: usize = 100_000;
 /// itself, `d` the default comparator, and for each kind two collections of
 /// the integers below and from `MANY` and an empty one.
 fn importing() -> Interpreter {
-    let mut interpreter = Interpreter::new();
-    eval(
-        &mut interpreter,
-        &format!(
-            "(import (srfi 128) (srfi 146) (srfi 146 hash) (srfi 113))
-             (define c (make-comparator integer? = < (lambda (x) x)))
-             (define d (make-default-comparator))
-             (define (span add empty from to)
-               (let loop ((i from) (acc empty))
-                 (if (= i to) acc (loop (+ i 1) (add acc i #t)))))
-             (define low (span hashmap-set (hashmap c) 0 {MANY}))
-             (define high (span hashmap-set (hashmap c) {MANY} {double}))
-             (define none (hashmap c))
-             (define mapping-low (span mapping-set (mapping c) 0 {MANY}))
-             (define mapping-none (mapping c))
-             (define set-low
-               (let loop ((i 0) (acc (set c)))
-                 (if (= i {MANY}) acc (loop (+ i 1) (set-adjoin acc i)))))
-             (define set-high
-               (let loop ((i {MANY}) (acc (set c)))
-                 (if (= i {double}) acc (loop (+ i 1) (set-adjoin acc i)))))
-             (define set-none (set c))
-             (define bag-low
-               (let loop ((i 0) (acc (bag c)))
-                 (if (= i {MANY}) acc (loop (+ i 1) (bag-adjoin (bag-adjoin acc i) i)))))
-             (define bag-high
-               (let loop ((i {MANY}) (acc (bag c)))
-                 (if (= i {double}) acc (loop (+ i 1) (bag-adjoin acc i)))))
-             (define bag-none (bag c))",
-            double = 2 * MANY,
-        ),
-    );
-    interpreter
+    defined(&format!(
+        "(import (srfi 128) (srfi 146) (srfi 146 hash) (srfi 113))
+         (define c (make-comparator integer? = < (lambda (x) x)))
+         (define d (make-default-comparator))
+         (define (span add empty from to)
+           (let loop ((i from) (acc empty))
+             (if (= i to) acc (loop (+ i 1) (add acc i #t)))))
+         (define low (span hashmap-set (hashmap c) 0 {MANY}))
+         (define high (span hashmap-set (hashmap c) {MANY} {double}))
+         (define none (hashmap c))
+         (define mapping-low (span mapping-set (mapping c) 0 {MANY}))
+         (define mapping-none (mapping c))
+         (define set-low
+           (let loop ((i 0) (acc (set c)))
+             (if (= i {MANY}) acc (loop (+ i 1) (set-adjoin acc i)))))
+         (define set-high
+           (let loop ((i {MANY}) (acc (set c)))
+             (if (= i {double}) acc (loop (+ i 1) (set-adjoin acc i)))))
+         (define set-none (set c))
+         (define bag-low
+           (let loop ((i 0) (acc (bag c)))
+             (if (= i {MANY}) acc (loop (+ i 1) (bag-adjoin (bag-adjoin acc i) i)))))
+         (define bag-high
+           (let loop ((i {MANY}) (acc (bag c)))
+             (if (= i {double}) acc (loop (+ i 1) (bag-adjoin acc i)))))
+         (define bag-none (bag c))",
+        double = 2 * MANY,
+    ))
 }
 
 #[test]

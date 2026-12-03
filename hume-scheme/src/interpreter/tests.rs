@@ -13,10 +13,10 @@ use crate::heap::{Census, ClosureHandle, Collection, EnvironmentHandle};
 use crate::printer::PrintMode;
 use crate::reader::{Construct, ReadErrorKind, Reader};
 use crate::testing::{
-    MILLION, SOURCE_NAME, TempFile, add1, as_fixnum, as_pair, assert_values, at, call_outcome,
-    compile_form, compile_source_in, computed_op, datum_text, detached, eval, eval_error,
-    eval_rooted, fill_to_the_floor, halt_error, irritant_texts, panic_message, printed,
-    serve_loads, span_of, unit_of, written,
+    MILLION, SOURCE_NAME, TempFile, add1, as_fixnum, as_pair, assert_raises_texts, assert_values,
+    at, call_outcome, compile_form, compile_source_in, computed_op, datum_text, detached, eval,
+    eval_error, eval_rooted, eval_written, fill_to_the_floor, halt_error, irritant_texts,
+    panic_message, printed, serve_loads, span_of, unit_of, written,
 };
 
 mod arities;
@@ -51,11 +51,8 @@ fn filling_interpreter() -> Interpreter {
 /// `source`, with the value of its last form.
 fn frame_peak(source: &str) -> (usize, String) {
     let mut interpreter = Interpreter::new();
-    let value = eval(&mut interpreter, source);
-    (
-        interpreter.vm.stats.frame_peak,
-        written(&interpreter, value),
-    )
+    let value = eval_written(&mut interpreter, source);
+    (interpreter.vm.stats.frame_peak, value)
 }
 
 /// The error evaluating `source` raises, after asserting it is `message`
@@ -91,9 +88,8 @@ fn self_evaluating_and_quoted_data_evaluate_to_themselves() {
     ];
     let mut interpreter = Interpreter::new();
     for (source, expected) in cases {
-        let value = eval(&mut interpreter, source);
         assert_eq!(
-            written(&interpreter, value),
+            eval_written(&mut interpreter, source),
             datum_text(expected),
             "{source}"
         );
@@ -110,8 +106,7 @@ fn if_takes_both_arms() {
         ("(if 0 'yes 'no)", "yes"),
         ("(if #t (begin 1 2) 3)", "2"),
     ] {
-        let value = eval(&mut interpreter, source);
-        assert_eq!(written(&interpreter, value), expected, "{source}");
+        assert_eq!(eval_written(&mut interpreter, source), expected, "{source}");
     }
     assert!(matches!(
         eval(&mut interpreter, "(if #f 'yes)"),
@@ -469,9 +464,8 @@ fn lambda_takes_the_report_examples() {
         ("((lambda x x) 3 4 5 6)", "(3 4 5 6)"),
         ("((lambda (x y . z) z) 3 4 5 6)", "(5 6)"),
     ] {
-        let value = eval(&mut interpreter, source);
         assert_eq!(
-            written(&interpreter, value),
+            eval_written(&mut interpreter, source),
             datum_text(expected),
             "{source}"
         );
@@ -481,8 +475,7 @@ fn lambda_takes_the_report_examples() {
         "(define (f x) x) (define (g . r) r) (define h (lambda (x) x))",
     );
     assert_eq!(as_fixnum(eval(&mut interpreter, "(f 1)")), 1);
-    let rest = eval(&mut interpreter, "(g 1 2)");
-    assert_eq!(written(&interpreter, rest), "(1 2)");
+    assert_eq!(eval_written(&mut interpreter, "(g 1 2)"), "(1 2)");
     assert_eq!(as_fixnum(eval(&mut interpreter, "(h 3)")), 3);
 }
 
@@ -851,10 +844,7 @@ fn values_written(sources: &[&str]) -> Vec<String> {
     add1(&mut interpreter);
     sources
         .iter()
-        .map(|source| {
-            let value = eval(&mut interpreter, source);
-            written(&interpreter, value)
-        })
+        .map(|source| eval_written(&mut interpreter, source))
         .collect()
 }
 
@@ -962,16 +952,11 @@ fn a_body_may_define_a_keyword_its_scan_did_not_consult() {
             "(define begin 1)",
         ),
     ] {
-        let error = eval_error(&mut interpreter, source);
-        assert_eq!(
-            error.message(),
+        assert_raises_texts(
+            &mut interpreter,
+            source,
             "keyword defined where it is in use",
-            "{source}"
-        );
-        assert_eq!(
-            irritant_texts(&interpreter, &error),
-            [keyword, definition],
-            "{source}"
+            &[keyword, definition],
         );
     }
 }
@@ -1014,8 +999,7 @@ fn the_let_family_binds_and_orders_inits() {
         ("(letrec* () 4)", "4"),
         ("(let five () 5)", "5"),
     ] {
-        let value = eval(&mut interpreter, source);
-        assert_eq!(written(&interpreter, value), expected, "{source}");
+        assert_eq!(eval_written(&mut interpreter, source), expected, "{source}");
     }
     for (source, variable) in [
         ("(letrec ((a b) (b 1)) a)", "b"),
@@ -1054,8 +1038,7 @@ fn and_or_when_unless_follow_section_4_2_1() {
         ("(unless (log #f) (log 1) (log 2))", "2", &["#f", "1", "2"]),
     ] {
         log.borrow_mut().clear();
-        let value = eval(&mut interpreter, source);
-        assert_eq!(written(&interpreter, value), expected, "{source}");
+        assert_eq!(eval_written(&mut interpreter, source), expected, "{source}");
         let values: Vec<String> = log
             .borrow()
             .iter()
@@ -1398,8 +1381,11 @@ fn derived_forms_mean_what_the_report_says_whatever_binds_their_keywords() {
     ] {
         let arguments = " 0".repeat(keywords.split(' ').count());
         let wrapped = format!("((lambda ({keywords}) {source}){arguments})");
-        let value = eval(&mut interpreter, &wrapped);
-        assert_eq!(written(&interpreter, value), expected, "{wrapped}");
+        assert_eq!(
+            eval_written(&mut interpreter, &wrapped),
+            expected,
+            "{wrapped}"
+        );
     }
 }
 
@@ -1642,16 +1628,11 @@ fn keywords_generalise_to_macros() {
         "(define-syntax def (syntax-rules () ((_ n v) (define n v))))",
     );
     for source in ["(def def 1)", "((lambda () (def def 1) 2))"] {
-        let error = eval_error(&mut interpreter, source);
-        assert_eq!(
-            error.message(),
+        assert_raises_texts(
+            &mut interpreter,
+            source,
             "keyword defined where it is in use",
-            "{source}"
-        );
-        assert_eq!(
-            irritant_texts(&interpreter, &error),
-            ["def", "(define def 1)"],
-            "{source}"
+            &["def", "(define def 1)"],
         );
     }
 
@@ -1692,16 +1673,11 @@ fn keywords_generalise_to_macros() {
     let later = "(define-syntax later (syntax-rules () ((_) 1)))";
     for init in ["(later)", "(lambda () (later))"] {
         let source = format!("(let () (define x {init}) {later} x)");
-        let error = eval_error(&mut interpreter, &source);
-        assert_eq!(
-            error.message(),
+        assert_raises_texts(
+            &mut interpreter,
+            &source,
             "keyword defined where it is in use",
-            "{source}"
-        );
-        assert_eq!(
-            irritant_texts(&interpreter, &error),
-            ["later", later],
-            "{source}"
+            &["later", later],
         );
     }
     assert_values(
@@ -1846,8 +1822,8 @@ fn no_expander_identifier_reaches_a_value() {
         "(define-syntax define-helper \
            (syntax-rules () ((_ get) (begin (define (helper) 1) (define (get) helper)))))",
     );
-    let procedure = eval(&mut interpreter, "(define-helper get-helper) (get-helper)");
-    insta::assert_snapshot!(written(&interpreter, procedure), @"#<procedure helper>");
+    let procedure = eval_written(&mut interpreter, "(define-helper get-helper) (get-helper)");
+    insta::assert_snapshot!(procedure, @"#<procedure helper>");
 }
 
 #[test]
@@ -1870,8 +1846,7 @@ fn circular_macro_input_is_bounded() {
 /// whose value is written as `expected`.
 fn frames_started(interpreter: &mut Interpreter, source: &str, expected: &str) -> usize {
     let started = interpreter.vm.stats.frames_started;
-    let value = eval(interpreter, source);
-    assert_eq!(written(interpreter, value), expected, "{source}");
+    assert_eq!(eval_written(interpreter, source), expected, "{source}");
     interpreter.vm.stats.frames_started - started
 }
 
@@ -2000,8 +1975,7 @@ fn a_named_let_or_do_loop_runs_in_constant_frames() {
         let mut interpreter = Interpreter::new();
         counting_natives(&mut interpreter);
         let source = loop_source(MILLION);
-        let value = eval(&mut interpreter, &source);
-        assert_eq!(written(&interpreter, value), "done", "{source}");
+        assert_eq!(eval_written(&mut interpreter, &source), "done", "{source}");
         // The text's frame, and the top-level form's, which the loop runs
         // in.
         assert_eq!(interpreter.vm.stats.frame_peak, 2, "{source}");
@@ -2096,8 +2070,7 @@ fn an_inner_parameter_shadows_an_outer_one_while_its_clause_is_open() {
             "2",
         ),
     ] {
-        let value = eval(&mut interpreter, source);
-        assert_eq!(written(&interpreter, value), expected, "{source}");
+        assert_eq!(eval_written(&mut interpreter, source), expected, "{source}");
     }
 }
 
@@ -2122,8 +2095,11 @@ fn a_parameter_named_by_a_core_keyword_shadows_the_core_form() {
             "2",
         ),
     ] {
-        let value = eval(&mut interpreter, &format!("(begin {source})"));
-        assert_eq!(written(&interpreter, value), expected, "{source}");
+        assert_eq!(
+            eval_written(&mut interpreter, &format!("(begin {source})")),
+            expected,
+            "{source}"
+        );
     }
 }
 
@@ -2139,8 +2115,7 @@ fn a_top_level_define_rebinds_a_keyword_as_a_variable() {
     ] {
         let mut interpreter = Interpreter::new();
         add1(&mut interpreter);
-        let value = eval(&mut interpreter, source);
-        assert_eq!(written(&interpreter, value), expected, "{source}");
+        assert_eq!(eval_written(&mut interpreter, source), expected, "{source}");
     }
 }
 
@@ -2174,16 +2149,11 @@ fn a_definition_cannot_rebind_a_keyword_its_own_meaning_depends_on() {
             "(define if (lambda (x) (if x 1 2)))",
         ),
     ] {
-        let error = eval_error(&mut interpreter, source);
-        assert_eq!(
-            error.message(),
+        assert_raises_texts(
+            &mut interpreter,
+            source,
             "keyword defined where it is in use",
-            "{source}"
-        );
-        assert_eq!(
-            irritant_texts(&interpreter, &error),
-            [keyword, definition],
-            "{source}"
+            &[keyword, definition],
         );
     }
     let value = eval(&mut interpreter, "(define x (if #t 1 2)) (begin x)");
@@ -2230,8 +2200,10 @@ fn tail_calls_run_in_constant_frames() {
         "(define (even? n) (if (zero? n) #t (odd? (sub1 n)))) \
          (define (odd? n) (if (zero? n) #f (even? (sub1 n))))",
     );
-    let value = eval(&mut interpreter, &format!("(loop {MILLION})"));
-    assert_eq!(written(&interpreter, value), "done");
+    assert_eq!(
+        eval_written(&mut interpreter, &format!("(loop {MILLION})")),
+        "done"
+    );
     let value = eval(&mut interpreter, &format!("(even? {MILLION})"));
     assert!(matches!(value, Value::Bool(true)));
     let value = eval(&mut interpreter, &format!("(odd? {MILLION})"));
@@ -2309,8 +2281,7 @@ fn an_escape_a_guard_match_and_a_failed_run_leave_the_frames_consistent() {
             "#(6 7)",
         ),
     ] {
-        let value = eval(&mut interpreter, source);
-        assert_eq!(written(&interpreter, value), expected, "{source}");
+        assert_eq!(eval_written(&mut interpreter, source), expected, "{source}");
         assert!(interpreter.vm.is_idle(), "{source}");
     }
     let error = eval_error(
@@ -2319,8 +2290,10 @@ fn an_escape_a_guard_match_and_a_failed_run_leave_the_frames_consistent() {
     );
     assert_eq!(error.message(), "index out of range");
     assert!(interpreter.vm.is_idle());
-    let value = eval(&mut interpreter, "(map (lambda (x) (* x x)) '(1 2 3))");
-    assert_eq!(written(&interpreter, value), "(1 4 9)");
+    assert_eq!(
+        eval_written(&mut interpreter, "(map (lambda (x) (* x x)) '(1 2 3))"),
+        "(1 4 9)"
+    );
 }
 
 #[test]
@@ -2482,8 +2455,7 @@ fn a_tail_call_moves_arguments_of_any_count_over_its_callers_frame() {
         ("(two 1 2)", "()"),
         ("(boxed 1 20)", "22"),
     ] {
-        let value = eval(&mut interpreter, source);
-        assert_eq!(written(&interpreter, value), expected, "{source}");
+        assert_eq!(eval_written(&mut interpreter, source), expected, "{source}");
     }
 }
 
@@ -2560,8 +2532,10 @@ fn an_allocating_loop_keeps_the_census_bounded() {
         interpreter.heap.census().closures.slots,
         interpreter.heap.stats.collections,
     );
-    let value = eval(&mut interpreter, &format!("(loop {MILLION})"));
-    assert_eq!(written(&interpreter, value), "done");
+    assert_eq!(
+        eval_written(&mut interpreter, &format!("(loop {MILLION})")),
+        "done"
+    );
     assert!(interpreter.heap.stats.collections >= 1);
 
     // A closure of one capture. The floor's bytes admit this many closures
@@ -2804,9 +2778,9 @@ fn a_rest_list_is_on_the_stack_before_its_safe_point() {
     eval(&mut interpreter, "(define (list . items) items)");
     fill_to_the_floor(&mut interpreter.heap);
 
-    let value = eval(&mut interpreter, "(keep (list 1 2))");
+    let value = eval_written(&mut interpreter, "(keep (list 1 2))");
     assert_eq!(seen.get(), Some(1));
-    assert_eq!(written(&interpreter, value), "(1 2)");
+    assert_eq!(value, "(1 2)");
 }
 
 #[test]
@@ -2821,9 +2795,9 @@ fn a_box_is_in_its_slot_before_its_safe_point() {
     );
     fill_to_the_floor(&mut interpreter.heap);
 
-    let value = eval(&mut interpreter, "(boxed '(5 6))");
+    let value = eval_written(&mut interpreter, "(boxed '(5 6))");
     assert_eq!(seen.get(), Some(1));
-    assert_eq!(written(&interpreter, value), "(5 6)");
+    assert_eq!(value, "(5 6)");
 }
 
 #[test]
@@ -2831,9 +2805,9 @@ fn a_run_collects_with_its_value_still_on_the_stack() {
     let mut interpreter = Interpreter::new();
     fill_to_the_floor(&mut interpreter.heap);
 
-    let value = eval(&mut interpreter, "'(1 2)");
+    let value = eval_written(&mut interpreter, "'(1 2)");
     assert_eq!(interpreter.heap.stats.collections, 1);
-    assert_eq!(written(&interpreter, value), "(1 2)");
+    assert_eq!(value, "(1 2)");
 }
 
 #[test]
@@ -3743,8 +3717,10 @@ fn a_call_of_a_redefined_op_in_tail_position_is_a_tail_call() {
         "(define (+ a b) (if (= a 0) 'done (f (- a 1)))) \
          (define (f n) (+ n 1))",
     );
-    let value = eval(&mut interpreter, &format!("(f {MILLION})"));
-    assert_eq!(written(&interpreter, value), "done");
+    assert_eq!(
+        eval_written(&mut interpreter, &format!("(f {MILLION})")),
+        "done"
+    );
     // The text's frame, the top-level form's, and the one frame the loop
     // runs in.
     assert_eq!(interpreter.vm.stats.frame_peak, 3);
@@ -3785,8 +3761,7 @@ fn dispatch(interpreter: &mut Interpreter, source: &str, expected: &str) -> (usi
         interpreter.vm.stats.dispatched,
         interpreter.vm.stats.loop_exits,
     );
-    let value = eval(interpreter, source);
-    assert_eq!(written(interpreter, value), expected, "{source}");
+    assert_eq!(eval_written(interpreter, source), expected, "{source}");
     (
         interpreter.vm.stats.dispatched - dispatched,
         interpreter.vm.stats.loop_exits - exits,
@@ -4264,8 +4239,7 @@ fn a_fused_test_branches_as_its_value_does() {
         for value in ["'()", "'(1)", "#f", "#t", "0", "\"\"", "#()"] {
             let fused = format!("(if ({test} {value}) 'yes 'no)");
             let valued = format!("(let ((t ({test} {value}))) (if t 'yes 'no))");
-            let expected = eval(&mut interpreter, &valued);
-            let expected = written(&interpreter, expected);
+            let expected = eval_written(&mut interpreter, &valued);
             assert_values(&mut interpreter, &[(&fused, &expected)]);
         }
     }
@@ -4281,8 +4255,7 @@ fn a_fused_test_branches_as_its_value_does() {
     ] {
         let fused = format!("(if (eq? {a} {b}) 'yes 'no)");
         let valued = format!("(let ((t (eq? {a} {b}))) (if t 'yes 'no))");
-        let expected = eval(&mut interpreter, &valued);
-        let expected = written(&interpreter, expected);
+        let expected = eval_written(&mut interpreter, &valued);
         assert_values(&mut interpreter, &[(&fused, &expected)]);
     }
 }
@@ -4390,8 +4363,7 @@ fn a_call_of_a_standard_function_builtin_makes_no_native_call() {
         ),
     ] {
         let before = interpreter.vm.stats.native_calls;
-        let value = eval(&mut interpreter, source);
-        assert_eq!(written(&interpreter, value), expected, "{source}");
+        assert_eq!(eval_written(&mut interpreter, source), expected, "{source}");
         assert_eq!(interpreter.vm.stats.native_calls, before, "{source}");
     }
 }
@@ -4455,8 +4427,7 @@ fn inlined_calls_make_no_native_call() {
         ("(do ((i 0 (+ i 1.0))) ((= i 1000) i))", "1000.0"),
     ] {
         let before = interpreter.vm.stats.native_calls;
-        let value = eval(&mut interpreter, source);
-        assert_eq!(written(&interpreter, value), expected, "{source}");
+        assert_eq!(eval_written(&mut interpreter, source), expected, "{source}");
         assert_eq!(interpreter.vm.stats.native_calls, before, "{source}");
     }
 }
@@ -4491,13 +4462,12 @@ fn an_inlined_vector_set_gives_the_builtin_value_in_every_position() {
                (list ({f} v 1 'b) (tail) (begin ({f} v 0 'c) v)))"
         )
     };
-    let inline = eval(&mut interpreter, &positions("vector-set!"));
-    let inline = written(&interpreter, inline);
-    let native = eval(
+    let inline = eval_written(&mut interpreter, &positions("vector-set!"));
+    let native = eval_written(
         &mut interpreter,
         &format!("((lambda (f) {}) vector-set!)", positions("f")),
     );
-    assert_eq!(inline, written(&interpreter, native));
+    assert_eq!(inline, native);
 }
 
 #[test]
@@ -4624,9 +4594,8 @@ fn programs_give_their_values_with_a_collection_at_every_safe_point() {
         for collection in [Collection::Full, Collection::Young] {
             let mut collecting = Interpreter::new();
             collecting.heap.collect_always = Some(collection);
-            let value = eval(&mut collecting, program);
             assert_eq!(
-                written(&collecting, value),
+                eval_written(&mut collecting, program),
                 written(&plain, expected),
                 "{collection:?}: {program}"
             );
@@ -4673,8 +4642,7 @@ fn a_young_object_only_an_old_one_holds_survives_a_young_collection() {
         eval(&mut interpreter, write);
         interpreter.collect_young();
         // A swept object would panic on its read.
-        let value = eval(&mut interpreter, read);
-        assert_eq!(written(&interpreter, value), "(fresh)", "{write}");
+        assert_eq!(eval_written(&mut interpreter, read), "(fresh)", "{write}");
     }
 }
 
@@ -4697,8 +4665,7 @@ fn a_young_collection_frees_young_garbage_and_leaves_old_garbage() {
     assert_eq!(pairs(&interpreter), settled);
     interpreter.collect();
     assert_eq!(pairs(&interpreter), settled - 3);
-    let kept = eval(&mut interpreter, "kept");
-    assert_eq!(written(&interpreter, kept), "(1 2 3)");
+    assert_eq!(eval_written(&mut interpreter, "kept"), "(1 2 3)");
 }
 
 #[test]

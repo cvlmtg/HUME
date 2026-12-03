@@ -1,5 +1,5 @@
-use super::super::tests::{importing, importing_hashed, importing_symbols, raises};
-use crate::testing::{assert_values, eval, eval_error};
+use super::super::tests::{importing, importing_hashed, importing_symbols};
+use crate::testing::{assert_raises_texts, assert_values, eval, eval_error};
 
 /// A search of `m` for `key` with the procedures `failure` and `success`,
 /// whose result is the list of the returned mapping's alist and `obj`.
@@ -105,7 +105,7 @@ fn the_new_key_of_an_update_is_placed_among_the_others() {
 fn an_update_with_a_key_outside_the_type_test_raises() {
     let mut interpreter = importing();
     eval(&mut interpreter, "(define n (mapping c 1 'a 3 'c))");
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(mapping-search n 3 list (lambda (k v update remove) (update 'x 1 'obj)))",
         "comparator type check failed",
@@ -313,7 +313,7 @@ fn a_search_of_a_spent_mapping_raises() {
 #[test]
 fn a_key_outside_the_type_test_raises() {
     let mut interpreter = importing();
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(mapping-search m 'x list list)",
         "comparator type check failed",
@@ -563,7 +563,7 @@ fn hashmap_search_checks_its_arguments_raises_on_a_spent_hashmap_and_a_foreign_k
     );
     let error = eval_error(&mut interpreter, "(hashmap-search taken 1 list list)");
     assert_eq!(error.message(), "hashmap used after a linear update");
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(hashmap-search h 'x list list)",
         "comparator type check failed",

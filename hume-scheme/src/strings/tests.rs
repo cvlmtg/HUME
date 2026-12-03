@@ -2,8 +2,8 @@ use std::iter;
 
 use crate::interpreter::Interpreter;
 use crate::testing::{
-    as_fixnum, assert_allocation_independent_of_count, assert_values, call_outcome, eval,
-    eval_error, irritant_texts, string_text, wide_string_source,
+    as_fixnum, assert_allocation_independent_of_count, assert_raises_texts, assert_values,
+    call_outcome, eval, eval_error, irritant_texts, string_text, wide_string_source,
 };
 use crate::value::Value;
 
@@ -208,13 +208,7 @@ fn string_procedures_narrow_every_argument() {
         }
     }
     for (source, message, irritant) in &cases {
-        let error = eval_error(&mut interpreter, source);
-        assert_eq!(error.message(), *message, "{source}");
-        assert_eq!(
-            irritant_texts(&interpreter, &error),
-            [*irritant],
-            "{source}"
-        );
+        assert_raises_texts(&mut interpreter, source, message, &[*irritant]);
     }
     let error = eval_error(&mut interpreter, "(list->string circular)");
     assert_eq!(error.message(), "circular list");
@@ -274,9 +268,7 @@ fn ranges_follow_section_1_3_3() {
         ("(string-ref \"\" 0)", ["0", "\"\""]),
         ("(string-ref \"aλ\" 2)", ["2", "\"aλ\""]),
     ] {
-        let error = eval_error(&mut interpreter, source);
-        assert_eq!(error.message(), "index out of range", "{source}");
-        assert_eq!(irritant_texts(&interpreter, &error), irritants, "{source}");
+        assert_raises_texts(&mut interpreter, source, "index out of range", &irritants);
     }
     let error = eval_error(&mut interpreter, "(string-ref \"abc\" -1)");
     assert_eq!(error.message(), "not an exact non-negative integer");
@@ -525,13 +517,7 @@ fn mutators_raise_on_literal_strings() {
         "(string-fill! \"abc\" #\\x)",
         "(string-copy! \"abc\" 0 \"x\")",
     ] {
-        let error = eval_error(&mut interpreter, source);
-        assert_eq!(error.message(), "immutable object", "{source}");
-        assert_eq!(
-            irritant_texts(&interpreter, &error),
-            ["\"abc\""],
-            "{source}"
-        );
+        assert_raises_texts(&mut interpreter, source, "immutable object", &["\"abc\""]);
     }
     for builder in [
         "(make-string 3 #\\*)",

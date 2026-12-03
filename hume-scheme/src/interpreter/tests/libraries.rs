@@ -1783,8 +1783,7 @@ fn only_a_call_through_a_standard_location_runs_inline() {
         &format!("(import (scheme base)) {looped}"),
     );
     assert_eq!(written(&interpreter, value), MILLION.to_string());
-    let value = eval(&mut interpreter, &looped);
-    assert_eq!(written(&interpreter, value), MILLION.to_string());
+    assert_eq!(eval_written(&mut interpreter, &looped), MILLION.to_string());
     assert_eq!(calls(&interpreter), before);
 
     serve_libraries(

@@ -1,5 +1,5 @@
-use super::super::tests::{importing, importing_hashed, raises};
-use crate::testing::{as_fixnum, assert_values, eval, eval_error};
+use super::super::tests::{importing, importing_hashed};
+use crate::testing::{as_fixnum, assert_raises_texts, assert_values, eval, eval_error};
 
 /// Defines the mappings of integers the relation cases share: `a` and `b`
 /// hold 1, 2 and 3 with the values 10, 20 and 30; `sub` holds 1 and 3 of
@@ -185,31 +185,31 @@ fn a_relation_checks_every_argument() {
         "(define twin (make-comparator integer? = < number-hash))
          (define foreign (mapping twin 1 10))",
     );
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(mapping=? c a 5)",
         "not a mapping",
         &["5"],
     );
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(mapping=? c foreign 5)",
         "not a mapping",
         &["5"],
     );
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(mapping<? c a '(1) b)",
         "not a mapping",
         &["(1)"],
     );
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(mapping-disjoint? a 'x)",
         "not a mapping",
         &["x"],
     );
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(mapping<? 5 a b)",
         "not a comparator",
@@ -927,13 +927,13 @@ fn the_hashmap_relation_and_set_theory_procedures_take_the_srfi_argument_counts(
         let error = eval_error(&mut interpreter, source);
         assert_eq!(error.message(), "wrong number of arguments", "{source}");
     }
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(hashmap=? 5 a b)",
         "not a comparator",
         &["5"],
     );
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(hashmap-disjoint? a 5)",
         "not a hashmap",

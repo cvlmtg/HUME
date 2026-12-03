@@ -1,6 +1,5 @@
-use super::raises;
 use super::set_operations::importing;
-use crate::testing::{assert_values, eval, eval_error};
+use crate::testing::{assert_raises_texts, assert_values, eval, eval_error, eval_written};
 
 #[test]
 fn the_simple_cases_of_the_reference_tests_hold_in_the_order_of_srfi_125() {
@@ -614,7 +613,7 @@ fn counts_that_the_srfi_leaves_open_are_checked() {
         let error = eval_error(&mut interpreter, source);
         assert_eq!(error.message(), "not an exact integer", "{source}");
     }
-    raises(&mut interpreter, "(bag-product 2 5)", "not a bag", &["5"]);
+    assert_raises_texts(&mut interpreter, "(bag-product 2 5)", "not a bag", &["5"]);
 }
 
 #[test]
@@ -780,7 +779,7 @@ fn every_argument_of_a_bag_procedure_is_checked() {
         ("(bag-filter odd? 5)", "not a bag", "5"),
         ("(bag-increment! 5 1 1)", "not a bag", "5"),
     ] {
-        raises(&mut interpreter, source, message, &[irritant]);
+        assert_raises_texts(&mut interpreter, source, message, &[irritant]);
     }
     for source in [
         "(bag-map car (make-comparator integer? = < #f) b)",
@@ -911,15 +910,11 @@ fn every_linear_export_leaves_the_contents_of_its_argument_and_stays_usable() {
             &mut interpreter,
             &format!("(call-with-values (lambda () {source}) list)"),
         );
-        let contents = eval(
+        let contents = eval_written(
             &mut interpreter,
             "(list (bag->list b) (bag-size (bag-adjoin b 9))
                    (set->list s) (set-size (set-adjoin s 9)))",
         );
-        assert_eq!(
-            crate::testing::written(&interpreter, contents),
-            "((1 1 2) 4 (1 2) 3)",
-            "{name}"
-        );
+        assert_eq!(contents, "((1 1 2) 4 (1 2) 3)", "{name}");
     }
 }

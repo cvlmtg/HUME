@@ -1,5 +1,5 @@
-use super::super::tests::{importing, importing_hashed, raises};
-use crate::testing::{assert_values, eval, eval_error};
+use super::super::tests::{importing, importing_hashed};
+use crate::testing::{assert_raises_texts, assert_values, eval, eval_error};
 
 #[test]
 fn unfold_builds_the_mapping_of_the_seeds_the_mapper_names() {
@@ -68,21 +68,21 @@ fn unfold_ordered_raises_on_descending_and_on_equal_keys() {
 #[test]
 fn a_key_is_checked_as_it_arrives_so_an_endless_unfold_of_bad_keys_raises() {
     let mut interpreter = importing();
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(mapping-unfold/ordered (lambda (s) #f) (lambda (s) (values (- s) s))
                                 (lambda (s) (+ s 1)) 0 c)",
         "keys out of order",
         &["0", "-1"],
     );
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(mapping-unfold/ordered (lambda (s) #f) (lambda (s) (values 'x s))
                                 (lambda (s) (+ s 1)) 0 c)",
         "comparator type check failed",
         &["x"],
     );
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(mapping-unfold (lambda (s) #f) (lambda (s) (values 'x s))
                         (lambda (s) (+ s 1)) 0 c)",
@@ -135,9 +135,9 @@ fn unfold_checks_its_arguments_before_any_call() {
             format!("({name} spy 5 spy 0 c)"),
             format!("({name} spy spy 5 0 c)"),
         ] {
-            raises(&mut interpreter, &call, "not a procedure", &["5"]);
+            assert_raises_texts(&mut interpreter, &call, "not a procedure", &["5"]);
         }
-        raises(
+        assert_raises_texts(
             &mut interpreter,
             &format!("({name} spy spy spy 0 5)"),
             "not a comparator",
@@ -252,9 +252,9 @@ fn hashmap_unfold_checks_its_arguments_before_any_call() {
         "(hashmap-unfold spy 5 spy 0 c)",
         "(hashmap-unfold spy spy 5 0 c)",
     ] {
-        raises(&mut interpreter, call, "not a procedure", &["5"]);
+        assert_raises_texts(&mut interpreter, call, "not a procedure", &["5"]);
     }
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(hashmap-unfold spy spy spy 0 5)",
         "not a comparator",
@@ -283,7 +283,7 @@ fn a_hashmap_mapper_that_returns_one_value_raises_and_a_key_is_checked_as_it_arr
         let error = eval_error(&mut interpreter, call);
         assert_eq!(error.message(), "wrong number of values", "{call}");
     }
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(hashmap-unfold (lambda (s) #f) (lambda (s) (values 'x s)) values 0 c)",
         "comparator type check failed",

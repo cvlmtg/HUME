@@ -1,15 +1,13 @@
 use crate::interpreter::Interpreter;
 use crate::testing::{
-    assert_raises, assert_values, constructed_comparators, eval, eval_error, real_comparators,
-    written,
+    assert_raises, assert_values, constructed_comparators, defined, eval, eval_error, eval_written,
+    real_comparators, written,
 };
 use crate::value::Value;
 
 /// An interpreter that has imported `(srfi 128)`.
 fn importing() -> Interpreter {
-    let mut interpreter = Interpreter::new();
-    eval(&mut interpreter, "(import (srfi 128))");
-    interpreter
+    defined("(import (srfi 128))")
 }
 
 #[test]
@@ -125,16 +123,16 @@ fn a_comparator_is_an_object_of_its_own_kind() {
 #[test]
 fn a_comparator_writes_without_its_contents() {
     let mut interpreter = importing();
-    let comparator = eval(
+    let comparator = eval_written(
         &mut interpreter,
         "(make-comparator string? string=? string<? (lambda (s) 1))",
     );
-    insta::assert_snapshot!(written(&interpreter, comparator), @"#<comparator>");
-    let nested = eval(
+    insta::assert_snapshot!(comparator, @"#<comparator>");
+    let nested = eval_written(
         &mut interpreter,
         "(list (make-comparator string? string=? #f #f))",
     );
-    insta::assert_snapshot!(written(&interpreter, nested), @"(#<comparator>)");
+    insta::assert_snapshot!(nested, @"(#<comparator>)");
 }
 
 #[test]
@@ -825,8 +823,8 @@ fn a_pair_list_or_vector_comparator_is_a_comparator_of_its_own() {
             ("(eqv? bool-pair bool-pair)", "#t"),
         ],
     );
-    let comparator = eval(&mut interpreter, "num-list");
-    insta::assert_snapshot!(written(&interpreter, comparator), @"#<comparator>");
+    let comparator = eval_written(&mut interpreter, "num-list");
+    insta::assert_snapshot!(comparator, @"#<comparator>");
 }
 
 const SAMPLES: &[(&str, &str)] = &[
@@ -1140,10 +1138,7 @@ fn hashes_are_the_same_in_every_interpreter() {
                 "'first-symbol 'second-symbol (string->symbol \"third\")",
             );
         }
-        sources.map(|source| {
-            let value = eval(&mut interpreter, source);
-            written(&interpreter, value)
-        })
+        sources.map(|source| eval_written(&mut interpreter, source))
     };
     assert_eq!(hashes(false), hashes(true));
 }

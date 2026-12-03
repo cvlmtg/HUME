@@ -4,8 +4,8 @@ use crate::heap::{Heap, PairHandle};
 use crate::interpreter::Interpreter;
 use crate::testing::{
     as_fixnum, as_pair, as_vector, assert_allocation_independent_of_count, assert_bound,
-    assert_values, call_growth, call_outcome, eval, eval_error, halt_error, irritant_texts,
-    new_pairs, serve_loads, writable, written,
+    assert_raises_texts, assert_values, call_growth, call_outcome, eval, eval_error, eval_written,
+    halt_error, irritant_texts, new_pairs, serve_loads, writable, written,
 };
 use crate::value::Value;
 
@@ -78,8 +78,11 @@ fn every_cxr_composes_car_and_cdr() {
             other => panic!("{name} has the step {other:?}"),
         });
         let expected = written(&interpreter, expected);
-        let value = eval(&mut interpreter, &format!("({name} '{TREE})"));
-        assert_eq!(written(&interpreter, value), expected, "{name}");
+        assert_eq!(
+            eval_written(&mut interpreter, &format!("({name} '{TREE})")),
+            expected,
+            "{name}"
+        );
     }
 }
 
@@ -94,9 +97,7 @@ fn pair_errors_name_the_value_that_is_no_pair() {
         ("(set-cdr! \"s\" 1)", "\"s\""),
         ("(caddr '(1 2))", "()"),
     ] {
-        let error = eval_error(&mut interpreter, source);
-        assert_eq!(error.message(), "not a pair", "{source}");
-        assert_eq!(irritant_texts(&interpreter, &error), [irritant], "{source}");
+        assert_raises_texts(&mut interpreter, source, "not a pair", &[irritant]);
     }
 }
 
@@ -333,9 +334,7 @@ fn list_errors_carry_the_offending_value() {
             &["-1"],
         ),
     ] {
-        let error = eval_error(&mut interpreter, source);
-        assert_eq!(error.message(), message, "{source}");
-        assert_eq!(irritant_texts(&interpreter, &error), irritants, "{source}");
+        assert_raises_texts(&mut interpreter, source, message, irritants);
     }
 }
 
@@ -620,9 +619,7 @@ fn literal_pairs_are_immutable() {
             "(1 2)",
         ),
     ] {
-        let error = eval_error(&mut interpreter, source);
-        assert_eq!(error.message(), "immutable object", "{source}");
-        assert_eq!(irritant_texts(&interpreter, &error), [irritant], "{source}");
+        assert_raises_texts(&mut interpreter, source, "immutable object", &[irritant]);
     }
 
     let error = eval_error(&mut interpreter, "(set-car! '#0=(a . #0#) 1)");
@@ -793,9 +790,7 @@ fn map_and_for_each_errors() {
         ("(map + '(1 2) 5)", "not a list", "5"),
         ("(for-each + '(1 2) '(3 . 4))", "not a list", "(3 . 4)"),
     ] {
-        let error = eval_error(&mut interpreter, source);
-        assert_eq!(error.message(), message, "{source}");
-        assert_eq!(irritant_texts(&interpreter, &error), [irritant], "{source}");
+        assert_raises_texts(&mut interpreter, source, message, &[irritant]);
     }
     assert_eq!(as_fixnum(eval(&mut interpreter, "calls")), 1);
     for source in ["(map + c c)", "(for-each + c c)"] {
@@ -934,9 +929,7 @@ fn member_and_assoc_errors() {
         ("(assoc 1 '(5) =)", "not an association list", &["(5)", "5"]),
         ("(assoc 1 '(5))", "not an association list", &["(5)", "5"]),
     ] {
-        let error = eval_error(&mut interpreter, source);
-        assert_eq!(error.message(), message, "{source}");
-        assert_eq!(irritant_texts(&interpreter, &error), irritants, "{source}");
+        assert_raises_texts(&mut interpreter, source, message, irritants);
     }
     for source in ["(member 1)", "(assoc 1 2 3 4)", "(member)", "(assoc 1)"] {
         let error = eval_error(&mut interpreter, source);

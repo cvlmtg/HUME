@@ -4,7 +4,7 @@ use crate::interpreter::Interpreter;
 use crate::lists;
 use crate::testing::{
     MILLION, as_pair, assert_allocation_independent_of_count, assert_bound, assert_values,
-    car_chain, cycle, eval, eval_error, writable, written,
+    car_chain, cycle, defined, eval, eval_error, eval_written, writable,
 };
 use crate::value::Value;
 
@@ -114,9 +114,8 @@ fn eq_agrees_with_eqv() {
             let expected = if a == b { "#t" } else { "#f" };
             for predicate in ["eq?", "eqv?"] {
                 let source = format!("({predicate} v{a} v{b})");
-                let value = eval(&mut interpreter, &source);
                 assert_eq!(
-                    written(&interpreter, value),
+                    eval_written(&mut interpreter, &source),
                     expected,
                     "{source}: {a_value} {b_value}"
                 );
@@ -350,14 +349,11 @@ fn equal_keeps_its_table_between_comparisons_until_it_grows_past_its_cap() {
 /// An interpreter that has imported `(srfi 128)` and `(srfi 146)`, with `c`
 /// and `d` two comparators of integers.
 fn importing_mappings() -> Interpreter {
-    let mut interpreter = Interpreter::new();
-    eval(
-        &mut interpreter,
+    defined(
         "(import (srfi 128) (srfi 146))
          (define c (make-comparator integer? = < number-hash))
          (define d (make-comparator integer? = < number-hash))",
-    );
-    interpreter
+    )
 }
 
 #[test]

@@ -1,8 +1,7 @@
-use super::raises;
 use crate::code::Arity;
 use crate::interpreter::Interpreter;
 use crate::maps::{Kind, trie, trie_header};
-use crate::testing::{assert_values, eval, eval_error, written};
+use crate::testing::{assert_raises_texts, assert_values, defined, eval, eval_error, eval_written};
 use crate::value::Value;
 
 /// An interpreter that has imported `(srfi 128)` and `(srfi 113)`, with `c`
@@ -11,21 +10,13 @@ use crate::value::Value;
 /// comparator, `ci` a comparator of strings by `string-ci=?` and `b` the
 /// bag of 1, 2, 2 and 3.
 fn importing() -> Interpreter {
-    let mut interpreter = Interpreter::new();
-    eval(
-        &mut interpreter,
+    defined(
         "(import (srfi 128) (srfi 113))
          (define c (make-comparator integer? = < (lambda (x) x)))
          (define d (make-default-comparator))
          (define ci (make-comparator string? string-ci=? string-ci<? string-ci-hash))
          (define b (bag c 2 3 1 2))",
-    );
-    interpreter
-}
-
-fn write(interpreter: &mut Interpreter, source: &str) -> String {
-    let value = eval(interpreter, source);
-    written(interpreter, value)
+    )
 }
 
 #[test]
@@ -307,7 +298,7 @@ fn a_standard_equality_implies_the_hash_and_a_comparator_with_none_raises() {
         "(bag unhashed)",
         "(list->bag unhashed '(1))",
     ] {
-        raises(
+        assert_raises_texts(
             &mut interpreter,
             source,
             "comparator cannot hash the elements of a bag",
@@ -329,7 +320,7 @@ fn an_element_outside_the_type_test_or_a_nan_raises() {
         "(bag-contains? b \"x\")",
         "(bag-member b 'a #f)",
     ] {
-        raises(
+        assert_raises_texts(
             &mut interpreter,
             source,
             "comparator type check failed",
@@ -350,16 +341,16 @@ fn an_element_outside_the_type_test_or_a_nan_raises() {
 #[test]
 fn an_argument_of_the_wrong_shape_raises() {
     let mut interpreter = importing();
-    raises(&mut interpreter, "(bag-size 5)", "not a bag", &["5"]);
-    raises(
+    assert_raises_texts(&mut interpreter, "(bag-size 5)", "not a bag", &["5"]);
+    assert_raises_texts(
         &mut interpreter,
         "(bag-adjoin '(1) 1)",
         "not a bag",
         &["(1)"],
     );
-    raises(&mut interpreter, "(bag 5 1)", "not a comparator", &["5"]);
-    raises(&mut interpreter, "(list->bag c 5)", "not a list", &["5"]);
-    raises(
+    assert_raises_texts(&mut interpreter, "(bag 5 1)", "not a comparator", &["5"]);
+    assert_raises_texts(&mut interpreter, "(list->bag c 5)", "not a list", &["5"]);
+    assert_raises_texts(
         &mut interpreter,
         "(bag-delete-all b '(1 . 2))",
         "not a list",
@@ -445,10 +436,10 @@ fn a_bag_a_set_and_a_hashmap_of_one_comparator_are_kept_apart() {
         ],
     );
     for source in ["(bag-size (set c 1))", "(bag-contains? (set c 1) 1)"] {
-        raises(&mut interpreter, source, "not a bag", &["#<set 1>"]);
+        assert_raises_texts(&mut interpreter, source, "not a bag", &["#<set 1>"]);
     }
     for source in ["(bag-size unread)", "(bag-adjoin unread 2)"] {
-        raises(
+        assert_raises_texts(
             &mut interpreter,
             source,
             "not a bag",
@@ -499,7 +490,7 @@ fn default_hash_gives_equal_bags_one_hash() {
 #[test]
 fn ordering_two_bags_by_the_default_comparator_raises() {
     let mut interpreter = importing();
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(<? d b (bag c 4))",
         "values have no ordering",
@@ -534,18 +525,18 @@ fn a_bag_is_a_datum_that_evaluates_to_itself_and_is_identical_only_to_itself() {
 #[test]
 fn a_bag_writes_its_elements_once_per_occurrence_in_hash_order() {
     let mut interpreter = importing();
-    insta::assert_snapshot!(write(&mut interpreter, "(bag c 3 1 3)"), @"#<bag 1 3 3>");
-    insta::assert_snapshot!(write(&mut interpreter, "(bag c)"), @"#<bag>");
+    insta::assert_snapshot!(eval_written(&mut interpreter, "(bag c 3 1 3)"), @"#<bag 1 3 3>");
+    insta::assert_snapshot!(eval_written(&mut interpreter, "(bag c)"), @"#<bag>");
     insta::assert_snapshot!(
-        write(&mut interpreter, "(list (bag c 2 2) 3)"),
+        eval_written(&mut interpreter, "(list (bag c 2 2) 3)"),
         @"(#<bag 2 2> 3)"
     );
     insta::assert_snapshot!(
-        write(&mut interpreter, "(bag ci \"a\" \"A\")"),
+        eval_written(&mut interpreter, "(bag ci \"a\" \"A\")"),
         @r##"#<bag "a" "a">"##
     );
     insta::assert_snapshot!(
-        write(
+        eval_written(
             &mut interpreter,
             "(let ((p (open-output-string)))
                (write (bag ci \"a b\" \"A B\") p)
@@ -556,7 +547,7 @@ fn a_bag_writes_its_elements_once_per_occurrence_in_hash_order() {
         @r##""#<bag \"a b\" \"a b\"> #<bag a b>""##
     );
     insta::assert_snapshot!(
-        write(
+        eval_written(
             &mut interpreter,
             "(let* ((p (list 1))
                     (out (open-output-string)))
@@ -578,7 +569,7 @@ fn symbol_and_string_elements_print_alike_in_every_interpreter() {
     let texts: Vec<String> = (0..2)
         .map(|_| {
             let mut interpreter = Interpreter::new();
-            write(&mut interpreter, source)
+            eval_written(&mut interpreter, source)
         })
         .collect();
     assert_eq!(texts[0], texts[1]);
@@ -623,14 +614,14 @@ fn a_count_that_passes_the_fixnums_raises_exact_integer_overflow() {
         "(bag-adjoin! full 5)",
         "(list->bag! full '(5))",
     ] {
-        raises(
+        assert_raises_texts(
             &mut interpreter,
             source,
             "exact integer overflow",
             &["5", "9223372036854775807"],
         );
     }
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(bag-size (list->bag! full '(6)))",
         "exact integer overflow",

@@ -7,8 +7,8 @@ use crate::interpreter::Interpreter;
 use crate::lists;
 use crate::symbol::Symbol;
 use crate::testing::{
-    MILLION, as_pair, car_chain, caught, cycle, eval, printed, read_sole, singleton, vector_chain,
-    writable, written,
+    MILLION, as_pair, car_chain, caught, cycle, eval, eval_written, printed, read_sole, singleton,
+    vector_chain, writable,
 };
 
 const MODES: [PrintMode; 4] = [
@@ -1022,15 +1022,13 @@ fn an_environment_prints_as_an_opaque_object() {
 #[test]
 fn a_parameter_prints_without_a_name() {
     let mut interpreter = Interpreter::new();
-    let parameter = eval(&mut interpreter, "(make-parameter 1)");
-    let text = written(&interpreter, parameter);
+    let text = eval_written(&mut interpreter, "(make-parameter 1)");
     insta::assert_snapshot!(text, @"#<procedure>");
 }
 
 #[test]
 fn an_escape_procedure_prints_without_a_name() {
     let mut interpreter = Interpreter::new();
-    let escape = eval(&mut interpreter, "(call/cc (lambda (k) k))");
-    let text = written(&interpreter, escape);
+    let text = eval_written(&mut interpreter, "(call/cc (lambda (k) k))");
     insta::assert_snapshot!(text, @"#<procedure>");
 }

@@ -1,6 +1,8 @@
 use crate::heap::{Census, Count};
 use crate::interpreter::Interpreter;
-use crate::testing::{assert_bound, assert_values, call_growth, eval, eval_error, irritant_texts};
+use crate::testing::{
+    assert_bound, assert_raises_texts, assert_values, call_growth, eval, eval_error, irritant_texts,
+};
 
 #[test]
 fn symbol_procedures_are_bound() {
@@ -65,9 +67,7 @@ fn symbols_follow_section_6_5() {
         ("(symbol=? 'a 1)", "not a symbol", "1"),
         ("(symbol=? 'a 'b 1)", "not a symbol", "1"),
     ] {
-        let error = eval_error(&mut interpreter, source);
-        assert_eq!(error.message(), message, "{source}");
-        assert_eq!(irritant_texts(&interpreter, &error), [irritant], "{source}");
+        assert_raises_texts(&mut interpreter, source, message, &[irritant]);
     }
 }
 

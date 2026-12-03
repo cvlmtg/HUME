@@ -1,13 +1,10 @@
 use std::collections::BTreeSet;
 
-use super::super::tests::{importing_hashed as importing, raises};
+use super::super::tests::importing_hashed as importing;
 use crate::interpreter::Interpreter;
-use crate::testing::{assert_values, eval, eval_error, srfi_146_hash_names, written};
-
-fn write(interpreter: &mut Interpreter, source: &str) -> String {
-    let value = eval(interpreter, source);
-    written(interpreter, value)
-}
+use crate::testing::{
+    assert_raises_texts, assert_values, eval, eval_error, eval_written, srfi_146_hash_names,
+};
 
 #[test]
 fn the_predicates_and_accessors_follow_the_cases_of_the_reference_tests() {
@@ -260,7 +257,7 @@ fn a_comparator_that_cannot_hash_raises() {
         "(alist->hashmap unhashed '((1 . a)))",
         "(hashmap unhashed)",
     ] {
-        raises(
+        assert_raises_texts(
             &mut interpreter,
             source,
             "comparator cannot hash the keys of a hashmap",
@@ -283,7 +280,7 @@ fn a_hash_that_is_no_exact_non_negative_integer_raises() {
         ("(hashmap texts 1 'a)", "\"x\""),
         ("(hashmap inexact 1 'a)", "1.5"),
     ] {
-        raises(
+        assert_raises_texts(
             &mut interpreter,
             source,
             "comparator hash is not an exact non-negative integer",
@@ -291,7 +288,7 @@ fn a_hash_that_is_no_exact_non_negative_integer_raises() {
         );
     }
     eval(&mut interpreter, "(define m (hashmap c 1 'a))");
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(hashmap-ref/default m 1.5 #f)",
         "comparator type check failed",
@@ -344,37 +341,37 @@ fn an_argument_of_the_wrong_shape_raises() {
         "(import (srfi 146))
          (define m (mapping/ordered c 1 'a))",
     );
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(hashmap-size m)",
         "not a hashmap",
         &["#<mapping (1 . a)>"],
     );
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(mapping-size h)",
         "not a mapping",
         &["#<hashmap (1 . one) (2 . two) (3 . three)>"],
     );
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(hashmap-size 5)",
         "not a hashmap",
         &["5"],
     );
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(hashmap 5 1 'a)",
         "not a comparator",
         &["5"],
     );
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(hashmap c 1)",
         "key without a value",
         &["1"],
     );
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(hashmap c 1 'a 2)",
         "key without a value",
@@ -409,7 +406,7 @@ fn an_argument_of_the_wrong_shape_raises() {
             &["((1 . a) . 2)"],
         ),
     ] {
-        raises(&mut interpreter, source, message, irritants);
+        assert_raises_texts(&mut interpreter, source, message, irritants);
     }
 }
 
@@ -586,7 +583,7 @@ fn a_hashmap_whose_key_holds_it_writes_hashes_and_compares_to_an_end() {
             ("(equal? h g)", "#t"),
         ],
     );
-    insta::assert_snapshot!(write(&mut interpreter, "h"), @"#0=#<hashmap (#(#(#0#)) . x)>");
+    insta::assert_snapshot!(eval_written(&mut interpreter, "h"), @"#0=#<hashmap (#(#(#0#)) . x)>");
 }
 
 #[test]
@@ -613,20 +610,20 @@ fn a_hashmap_is_a_datum_that_evaluates_to_itself_and_is_identical_only_to_itself
 fn a_hashmap_writes_its_entries_in_hash_order() {
     let mut interpreter = importing();
     insta::assert_snapshot!(
-        write(&mut interpreter, "(hashmap c 3 'three 1 'one)"),
+        eval_written(&mut interpreter, "(hashmap c 3 'three 1 'one)"),
         @"#<hashmap (1 . one) (3 . three)>"
     );
-    insta::assert_snapshot!(write(&mut interpreter, "(hashmap c)"), @"#<hashmap>");
+    insta::assert_snapshot!(eval_written(&mut interpreter, "(hashmap c)"), @"#<hashmap>");
     insta::assert_snapshot!(
-        write(&mut interpreter, "(hashmap c 2 '(1 2) 1 '())"),
+        eval_written(&mut interpreter, "(hashmap c 2 '(1 2) 1 '())"),
         @"#<hashmap (1) (2 1 2)>"
     );
     insta::assert_snapshot!(
-        write(&mut interpreter, "(list (hashmap c 1 2) 3)"),
+        eval_written(&mut interpreter, "(list (hashmap c 1 2) 3)"),
         @"(#<hashmap (1 . 2)> 3)"
     );
     insta::assert_snapshot!(
-        write(
+        eval_written(
             &mut interpreter,
             "(let ((p (open-output-string)))
                (display (hashmap d \"a\" \"x\") p)
@@ -635,7 +632,7 @@ fn a_hashmap_writes_its_entries_in_hash_order() {
         @r##""#<hashmap (a . x)>""##
     );
     insta::assert_snapshot!(
-        write(
+        eval_written(
             &mut interpreter,
             "(let* ((v (vector 0)) (m (hashmap d 'a v)))
                (vector-set! v 0 m)
@@ -656,7 +653,7 @@ fn symbol_and_string_keys_print_alike_in_every_interpreter() {
     let texts: Vec<String> = (0..2)
         .map(|_| {
             let mut interpreter = Interpreter::new();
-            write(&mut interpreter, source)
+            eval_written(&mut interpreter, source)
         })
         .collect();
     assert_eq!(texts[0], texts[1]);
@@ -758,25 +755,25 @@ fn hashmap_ref_calls_failure_and_success_and_a_missing_key_without_failure_raise
             ),
         ],
     );
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(hashmap-ref h 4)",
         "key not in hashmap",
         &["4"],
     );
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(hashmap-update h 4 (lambda (v) v))",
         "key not in hashmap",
         &["4"],
     );
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(hashmap-pop (hashmap c))",
         "hashmap is empty",
         &["#<hashmap>"],
     );
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(hashmap-pop! (hashmap c))",
         "hashmap is empty",
@@ -932,9 +929,8 @@ fn a_pure_updater_leaves_its_argument_and_a_linear_one_spends_it() {
                 ("(hashmap? result)", "#t"),
             ],
         );
-        let kept = eval(&mut interpreter, "kept");
-        let kept = written(&interpreter, kept);
-        raises(
+        let kept = eval_written(&mut interpreter, "kept");
+        assert_raises_texts(
             &mut interpreter,
             "(hashmap-size taken)",
             "hashmap used after a linear update",

@@ -1,6 +1,6 @@
-use super::super::tests::{importing, raises};
+use super::super::tests::importing;
 use crate::interpreter::Interpreter;
-use crate::testing::{assert_values, eval, eval_error, written};
+use crate::testing::{assert_raises_texts, assert_values, eval, eval_error, eval_written};
 
 /// An interpreter with `c` an integer comparator, `c2` another with the same
 /// order, `rc` one with the reverse order, and the mappings `low` of 1 and
@@ -79,7 +79,7 @@ fn a_key_outside_the_gap_between_the_mappings_raises() {
         let error = eval_error(&mut interpreter, call);
         assert_eq!(error.message(), "keys out of order", "{call}");
     }
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(mapping-catenate c low 'x 'y high)",
         "comparator type check failed",
@@ -116,7 +116,7 @@ fn another_comparator_orders_the_whole_sequence_and_the_result_uses_it() {
         let error = eval_error(&mut interpreter, call);
         assert_eq!(error.message(), "keys out of order", "{call}");
     }
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(mapping-catenate (make-comparator symbol? eq? #f #f) low 3 'x high)",
         "comparator is not ordered",
@@ -143,7 +143,7 @@ fn mappings_of_distinct_comparators_raise() {
             "{call}"
         );
     }
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(mapping-catenate c 1 2 3 high)",
         "not a mapping",
@@ -181,9 +181,8 @@ fn the_linear_catenate_takes_four_arguments_and_spends_both_mappings() {
         ],
     );
     for (name, kept) in [("a", "kept-a"), ("b", "kept-b")] {
-        let kept = eval(&mut interpreter, kept);
-        let kept = written(&interpreter, kept);
-        raises(
+        let kept = eval_written(&mut interpreter, kept);
+        assert_raises_texts(
             &mut interpreter,
             &format!("(mapping-size {name})"),
             "mapping used after a linear update",
@@ -212,7 +211,7 @@ fn the_linear_catenate_takes_one_empty_mapping_as_both_sides() {
         &mut interpreter,
         &[("(mapping->alist result)", "((3 . three))")],
     );
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(mapping-size empty)",
         "mapping used after a linear update",
@@ -224,7 +223,7 @@ fn the_linear_catenate_takes_one_empty_mapping_as_both_sides() {
 fn a_linear_catenate_with_a_second_argument_that_is_no_mapping_spends_neither() {
     let mut interpreter = importing_halves();
     eval(&mut interpreter, "(define a (mapping-copy low))");
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(mapping-catenate! a 3 'three 5)",
         "not a mapping",

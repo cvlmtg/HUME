@@ -1,5 +1,5 @@
-use super::super::tests::{importing_hashed, importing_symbols, raises};
-use crate::testing::{assert_values, eval, eval_error};
+use super::super::tests::{importing_hashed, importing_symbols};
+use crate::testing::{assert_raises_texts, assert_values, eval, eval_error};
 
 /// Defines `mc`, the comparator of mappings over the default comparator's
 /// values, and the symbol-keyed mappings the ordering cases compare.
@@ -44,19 +44,19 @@ fn a_mapping_comparator_is_a_comparator_of_mappings_that_orders_but_does_not_has
             ("(eq? mc (make-mapping-comparator d))", "#f"),
         ],
     );
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(comparator-hash mc a1)",
         "comparator has no hash function",
         &[],
     );
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(<? unordered a1 a2)",
         "comparator has no ordering procedure",
         &[],
     );
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(make-mapping-comparator 5)",
         "not a comparator",
@@ -86,7 +86,7 @@ fn equality_is_mapping_equality_under_the_value_comparator() {
             ("(=? mc a1 foreign)", "#f"),
         ],
     );
-    raises(&mut interpreter, "(=? mc a1 5)", "not a mapping", &["5"]);
+    assert_raises_texts(&mut interpreter, "(=? mc a1 5)", "not a mapping", &["5"]);
 }
 
 #[test]
@@ -140,8 +140,8 @@ fn ordering_raises_on_mappings_of_distinct_key_comparators_and_on_non_mappings()
             "{source}"
         );
     }
-    raises(&mut interpreter, "(<? mc a1 'x)", "not a mapping", &["x"]);
-    raises(&mut interpreter, "(<? mc 5 a1)", "not a mapping", &["5"]);
+    assert_raises_texts(&mut interpreter, "(<? mc a1 'x)", "not a mapping", &["x"]);
+    assert_raises_texts(&mut interpreter, "(<? mc 5 a1)", "not a mapping", &["5"]);
 }
 
 #[test]
@@ -193,7 +193,7 @@ fn the_mapping_comparator_variable_is_a_comparator_the_default_comparator_does_n
             ("(eq? mapping-comparator mapping-comparator)", "#t"),
         ],
     );
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(<? (make-default-comparator) a1 a2)",
         "values have no ordering",
@@ -262,13 +262,13 @@ fn a_hashmap_comparator_is_a_comparator_of_hashmaps_that_hashes_but_does_not_ord
             ("(eq? hc (make-hashmap-comparator d))", "#f"),
         ],
     );
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(<? hc h1 h2)",
         "comparator has no ordering procedure",
         &[],
     );
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(make-hashmap-comparator 5)",
         "not a comparator",
@@ -369,6 +369,6 @@ fn the_hashmap_comparator_variable_is_a_comparator_the_default_comparator_does_n
 #[test]
 fn a_hashmap_comparator_asked_about_a_non_hashmap_raises() {
     let mut interpreter = with_hashmaps();
-    raises(&mut interpreter, "(=? hc h1 5)", "not a hashmap", &["5"]);
-    raises(&mut interpreter, "(=? hc 5 h1)", "not a hashmap", &["5"]);
+    assert_raises_texts(&mut interpreter, "(=? hc h1 5)", "not a hashmap", &["5"]);
+    assert_raises_texts(&mut interpreter, "(=? hc 5 h1)", "not a hashmap", &["5"]);
 }

@@ -316,16 +316,13 @@ pub(crate) const SOURCE_NAME: &str = "test";
 /// of real numbers: `natives`, whose procedures are natives, and `closures`,
 /// whose procedures are closures that call the same natives.
 pub(crate) fn real_comparators() -> Interpreter {
-    let mut interpreter = Interpreter::new();
-    eval(
-        &mut interpreter,
+    defined(
         "(import (srfi 128))
          (define natives (make-comparator real? = < abs))
          (define closures
            (make-comparator (lambda (x) (real? x)) (lambda (a b) (= a b))
                             (lambda (a b) (< a b)) (lambda (x) (abs x))))",
-    );
-    interpreter
+    )
 }
 
 /// Defines the comparators of lib_srfi_128_test.sld over a comparator of
@@ -695,6 +692,19 @@ pub(crate) fn eval(interpreter: &mut Interpreter, source: &str) -> Value {
         .get()
 }
 
+/// A fresh interpreter that has evaluated `source`.
+pub(crate) fn defined(source: &str) -> Interpreter {
+    let mut interpreter = Interpreter::new();
+    eval(&mut interpreter, source);
+    interpreter
+}
+
+/// The `write` text of [`eval`]'s value.
+pub(crate) fn eval_written(interpreter: &mut Interpreter, source: &str) -> String {
+    let value = eval(interpreter, source);
+    written(interpreter, value)
+}
+
 /// [`eval`]'s value, and a holder that roots it until the holder drops, so
 /// the value stays live across later runs.
 pub(crate) fn eval_rooted(interpreter: &mut Interpreter, source: &str) -> (Value, Rooted) {
@@ -792,6 +802,21 @@ pub(crate) fn assert_raises(
     assert_error(interpreter, &error, source, message, irritants);
 }
 
+/// Asserts that evaluating `source` raises `message` about the values whose
+/// `write` texts are `irritants`. Each text is compared as given, where
+/// [`assert_raises`] reads it as a datum first, so an irritant no datum
+/// writes as, such as `#<comparator>`, can be named.
+pub(crate) fn assert_raises_texts(
+    interpreter: &mut Interpreter,
+    source: &str,
+    message: &str,
+    irritants: &[&str],
+) {
+    let error = eval_error(interpreter, source);
+    assert_eq!(error.message(), message, "{source}");
+    assert_eq!(irritant_texts(interpreter, &error), irritants, "{source}");
+}
+
 /// Asserts that evaluating `source` raises `message` about a port, which
 /// `write` prints as `#<port>`, then the irritants whose `write` texts are
 /// `rest`.
@@ -801,13 +826,11 @@ pub(crate) fn assert_port_raises(
     message: &str,
     rest: &[&str],
 ) {
-    let error = eval_error(interpreter, source);
-    assert_eq!(error.message(), message, "{source}");
-    let expected: Vec<&str> = ["#<port>"]
+    let irritants: Vec<&str> = ["#<port>"]
         .into_iter()
         .chain(rest.iter().copied())
         .collect();
-    assert_eq!(irritant_texts(interpreter, &error), expected, "{source}");
+    assert_raises_texts(interpreter, source, message, &irritants);
 }
 
 /// `text` as the source of a Scheme string literal.

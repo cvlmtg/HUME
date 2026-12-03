@@ -3,7 +3,8 @@ use std::fs;
 use super::*;
 use crate::ErrorKind;
 use crate::testing::{
-    TempFile, as_port, assert_port_raises, assert_raises, halt_error, string_literal, string_text,
+    TempFile, as_port, assert_port_raises, assert_raises, defined, halt_error, string_literal,
+    string_text,
 };
 
 /// The text a new string port named `out` holds once `body` has run.
@@ -424,13 +425,7 @@ fn every_output_procedure_raises_on_a_closed_port() {
             "(define text (open-output-string)) (define bytes (open-output-bytevector)) \
              (close-port text) (close-port bytes)",
         );
-        let error = eval_error(&mut interpreter, source);
-        assert_eq!(error.message(), "port closed", "{source}");
-        assert_eq!(
-            irritant_texts(&interpreter, &error),
-            ["#<port>"],
-            "{source}"
-        );
+        assert_raises_texts(&mut interpreter, source, "port closed", &["#<port>"]);
     }
 }
 
@@ -653,16 +648,13 @@ fn port_output_is_one_native_call_per_operation() {
 /// case can expect it as a datum, and `drain`, which collects what `read`
 /// returns until the end-of-file object.
 fn reading_interpreter() -> Interpreter {
-    let mut interpreter = Interpreter::new();
-    eval(
-        &mut interpreter,
+    defined(
         "(define (rd x) (if (eof-object? x) 'eof x)) \
          (define (drain read port) \
            (let loop ((items '())) \
              (let ((x (read port))) \
                (if (eof-object? x) (reverse items) (loop (cons x items))))))",
-    );
-    interpreter
+    )
 }
 
 #[test]

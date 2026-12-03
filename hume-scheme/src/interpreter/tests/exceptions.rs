@@ -10,11 +10,8 @@ use crate::testing::{
 /// `write` text of its irritants.
 fn caught_parts(interpreter: &mut Interpreter) -> (String, String) {
     let message = eval(interpreter, "(error-object-message caught)");
-    let irritants = eval(interpreter, "(error-object-irritants caught)");
-    (
-        string_text(interpreter, message),
-        written(interpreter, irritants),
-    )
+    let irritants = eval_written(interpreter, "(error-object-irritants caught)");
+    (string_text(interpreter, message), irritants)
 }
 
 #[test]
@@ -238,8 +235,7 @@ fn an_error_keeps_its_kind_through_a_raise() {
     );
     let source = "(guard (outer (#t (read-error? outer))) \
                     (guard (inner (#f #f)) (load \"broken\")))";
-    let value = eval(&mut interpreter, source);
-    assert_eq!(written(&interpreter, value), "#t");
+    assert_eq!(eval_written(&mut interpreter, source), "#t");
     let error = eval_error(&mut interpreter, "(define x 1) (car");
     assert_eq!(
         error.kind(),
@@ -626,7 +622,7 @@ fn guard_catches_errors_from_rust() {
         ("(f)", Error::wrong_number_of_arguments(f, 0)),
         ("(boom)", Error::new("boom", [Value::Fixnum(7)])),
     ] {
-        let value = eval(
+        let value = eval_written(
             &mut interpreter,
             &format!(
                 "(guard (e (#t (list (error-object? e) (error-object-message e) \
@@ -636,7 +632,7 @@ fn guard_catches_errors_from_rust() {
         );
         let irritants = irritant_texts(&interpreter, &expected).join(" ");
         assert_eq!(
-            written(&interpreter, value),
+            value,
             format!("(#t \"{}\" ({irritants}))", expected.message()),
             "{source}"
         );

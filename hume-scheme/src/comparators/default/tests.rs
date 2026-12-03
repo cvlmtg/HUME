@@ -1,16 +1,11 @@
 use crate::comparators::walk::probes;
 use crate::interpreter::Interpreter;
-use crate::testing::{assert_raises, assert_values, eval, eval_error, written};
+use crate::testing::{assert_raises, assert_values, defined, eval, eval_error, eval_written};
 
 /// An interpreter that has imported `(srfi 128)` and bound `d` to the
 /// default comparator.
 fn importing() -> Interpreter {
-    let mut interpreter = Interpreter::new();
-    eval(
-        &mut interpreter,
-        "(import (srfi 128)) (define d (make-default-comparator))",
-    );
-    interpreter
+    defined("(import (srfi 128)) (define d (make-default-comparator))")
 }
 
 /// Binds `(counted n)` to the list of 1 to `n`.
@@ -555,6 +550,5 @@ fn the_srfi_names_of_chibis_test_are_not_bound() {
 #[test]
 fn the_default_comparator_prints_as_a_comparator() {
     let mut interpreter = importing();
-    let value = eval(&mut interpreter, "d");
-    assert_eq!(written(&interpreter, value), "#<comparator>");
+    assert_eq!(eval_written(&mut interpreter, "d"), "#<comparator>");
 }

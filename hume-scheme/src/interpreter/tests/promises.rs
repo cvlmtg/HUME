@@ -128,8 +128,10 @@ fn force_rejects_what_it_cannot_force() {
 fn chain_peaks(links: usize) -> (usize, usize, usize) {
     let mut interpreter = Interpreter::new();
     eval(&mut interpreter, CHAIN);
-    let value = eval(&mut interpreter, &format!("(force (loop {links}))"));
-    assert_eq!(written(&interpreter, value), "done");
+    assert_eq!(
+        eval_written(&mut interpreter, &format!("(force (loop {links}))")),
+        "done"
+    );
     (
         interpreter.vm.stats.frame_peak,
         interpreter.heap.stats.kept_peak,

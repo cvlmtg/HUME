@@ -341,8 +341,8 @@ fn eval_defines_in_the_interaction_environment() {
 #[test]
 fn environments_are_objects() {
     let mut interpreter = Interpreter::new();
-    let environment = eval(&mut interpreter, "(environment '(scheme base))");
-    insta::assert_snapshot!(written(&interpreter, environment), @"#<environment>");
+    let environment = eval_written(&mut interpreter, "(environment '(scheme base))");
+    insta::assert_snapshot!(environment, @"#<environment>");
     assert_values(
         &mut interpreter,
         &[

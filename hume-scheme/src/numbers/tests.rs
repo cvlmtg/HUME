@@ -1,7 +1,7 @@
 use crate::interpreter::Interpreter;
 use crate::testing::{
     assert_allocation_independent_of_count, assert_raises, assert_values, datum_text, eval,
-    eval_error, irritant_texts, string_text, written,
+    eval_error, eval_written, irritant_texts, string_text,
 };
 use crate::value::Value;
 
@@ -1352,8 +1352,7 @@ fn number_to_string_writes_each_radix() {
         let value = eval(&mut interpreter, source);
         assert_eq!(string_text(&interpreter, value), expected, "{source}");
     }
-    let value = eval(&mut interpreter, "1e21");
-    let expected = written(&interpreter, value);
+    let expected = eval_written(&mut interpreter, "1e21");
     let value = eval(&mut interpreter, "(number->string 1e21)");
     assert_eq!(string_text(&interpreter, value), expected);
     for x in [
@@ -1502,11 +1501,10 @@ fn numeric_procedures_allocate_nothing() {
 
 /// The `write` text of the list of the values `call` delivers.
 fn delivered(interpreter: &mut Interpreter, call: &str) -> String {
-    let value = eval(
+    eval_written(
         interpreter,
         &format!("(call-with-values (lambda () {call}) list)"),
-    );
-    written(interpreter, value)
+    )
 }
 
 #[test]
@@ -1543,13 +1541,12 @@ fn floor_and_truncate_division_deliver_quotient_then_remainder() {
                 let (a, b) = (operand(n1, inexact1), operand(n2, inexact2));
                 for rounding in ["floor", "truncate"] {
                     let call = format!("({rounding}/ {a} {b})");
-                    let pair = eval(
+                    let expected = eval_written(
                         &mut interpreter,
                         &format!(
                             "(list ({rounding}-quotient {a} {b}) ({rounding}-remainder {a} {b}))"
                         ),
                     );
-                    let expected = written(&interpreter, pair);
                     assert_eq!(delivered(&mut interpreter, &call), expected, "{call}");
                 }
             }

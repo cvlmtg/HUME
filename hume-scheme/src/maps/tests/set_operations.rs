@@ -1,6 +1,5 @@
-use super::raises;
 use crate::interpreter::Interpreter;
-use crate::testing::{assert_values, eval, eval_error};
+use crate::testing::{assert_raises_texts, assert_values, eval, eval_error};
 
 /// The comparators the reference tests of SRFI 113 define.
 const COMPARATORS: &str = "
@@ -186,7 +185,7 @@ fn the_whole_set_cases_of_the_reference_tests_hold() {
             ("(set-every? number? homo)", "#t"),
         ],
     );
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(set-find symbol? homo (lambda () (error \"wrong\")))",
         "wrong",
@@ -326,7 +325,7 @@ fn a_search_whose_procedure_does_not_finish_through_a_continuation_raises() {
 fn a_search_after_its_update_stores_the_new_element_under_the_comparator() {
     let mut interpreter = importing();
     eval(&mut interpreter, "(define s (set c 1 2))");
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(set-search! s 1 error (lambda (element update remove) (update 'x 0)))",
         "comparator type check failed",
@@ -560,7 +559,7 @@ fn every_argument_of_a_set_procedure_is_checked() {
         ("(set-unfold 1 car car 0 c)", "not a procedure", "1"),
         ("(set-filter odd? 5)", "not a set", "5"),
     ] {
-        raises(&mut interpreter, source, message, &[irritant]);
+        assert_raises_texts(&mut interpreter, source, message, &[irritant]);
     }
     for source in [
         "(set-map car (make-comparator integer? = < #f) s)",

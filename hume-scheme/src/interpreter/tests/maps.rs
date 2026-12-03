@@ -1,16 +1,13 @@
 use super::*;
-use crate::testing::real_comparators;
+use crate::testing::{defined, real_comparators};
 
 /// An interpreter that has imported `(srfi 128)` and `(srfi 146)`, with `c`
 /// a comparator of integers.
 fn importing() -> Interpreter {
-    let mut interpreter = Interpreter::new();
-    eval(
-        &mut interpreter,
+    defined(
         "(import (srfi 128) (srfi 146))
          (define c (make-comparator integer? = < number-hash))",
-    );
-    interpreter
+    )
 }
 
 #[test]
@@ -76,7 +73,7 @@ fn a_construction_over_closure_comparators_reads_back_whole_under_every_collecti
         );
         interpreter.heap.collect_always = Some(collection);
         let before = interpreter.heap.stats.collections;
-        let value = eval(
+        let value = eval_written(
             &mut interpreter,
             "(mapping-keys
                (alist->mapping/ordered
@@ -90,7 +87,7 @@ fn a_construction_over_closure_comparators_reads_back_whole_under_every_collecti
             .map(|i| format!("({i})"))
             .collect::<Vec<_>>()
             .join(" ");
-        assert_eq!(written(&interpreter, value), format!("({expected})"));
+        assert_eq!(value, format!("({expected})"));
         interpreter.heap.collect_always = None;
         assert_values(&mut interpreter, &[("(length keys)", "50")]);
     }
@@ -172,20 +169,20 @@ fn updates_over_closure_comparators_read_back_whole_under_every_collection() {
             .map(|i| format!("({i})"))
             .collect::<Vec<_>>()
             .join(" ");
-        let value = eval(
+        let value = eval_written(
             &mut interpreter,
             "(mapping-keys
                (let loop ((ks (keys 20)) (acc base))
                  (if (null? ks) acc
                      (loop (cdr ks) (mapping-set acc (list (car (car ks))) (car ks))))))",
         );
-        assert_eq!(written(&interpreter, value), format!("({expected})"));
-        let alist = eval(
+        assert_eq!(value, format!("({expected})"));
+        let alist = eval_written(
             &mut interpreter,
             "(mapping-keys
                (alist->mapping lc (map (lambda (k) (cons (list (car k)) k)) (keys 20))))",
         );
-        assert_eq!(written(&interpreter, alist), format!("({expected})"));
+        assert_eq!(alist, format!("({expected})"));
         assert!(
             interpreter.heap.stats.collections - before >= 40,
             "{collection:?}: collections between the asks"
@@ -248,14 +245,13 @@ fn lookups_that_call_back_read_back_whole_under_every_collection() {
                 "((6))",
             ),
         ] {
-            let value = eval(&mut interpreter, source);
             assert_eq!(
-                written(&interpreter, value),
+                eval_written(&mut interpreter, source),
                 text,
                 "{collection:?}: {source}"
             );
         }
-        let joined = eval(
+        let joined = eval_written(
             &mut interpreter,
             "(mapping-keys (mapping-catenate lc2 low (list 15) (list 'mid) high))",
         );
@@ -265,28 +261,24 @@ fn lookups_that_call_back_read_back_whole_under_every_collection() {
             .map(|i| format!("({i})"))
             .collect();
         assert_eq!(
-            written(&interpreter, joined),
+            joined,
             format!("({})", all.join(" ")),
             "{collection:?}: catenate under another comparator"
         );
-        let same = eval(
+        let same = eval_written(
             &mut interpreter,
             "(mapping-keys (mapping-catenate lc low (list 15) (list 'mid) high))",
         );
         assert_eq!(
-            written(&interpreter, same),
+            same,
             format!("({})", all.join(" ")),
             "{collection:?}: catenate under the mappings' comparator"
         );
-        let ranged = eval(
+        let ranged = eval_written(
             &mut interpreter,
             "(mapping-keys (mapping-range< low (list 5)))",
         );
-        assert_eq!(
-            written(&interpreter, ranged),
-            expected(0..5),
-            "{collection:?}"
-        );
+        assert_eq!(ranged, expected(0..5), "{collection:?}");
         assert!(
             interpreter.heap.stats.collections - before >= 20,
             "{collection:?}: collections between the asks"
@@ -406,9 +398,8 @@ fn iterations_and_searches_over_closures_read_back_whole_under_every_collection(
             ),
         ];
         for (source, expected) in &cases {
-            let value = eval(&mut interpreter, source);
             assert_eq!(
-                written(&interpreter, value),
+                eval_written(&mut interpreter, source),
                 *expected,
                 "{collection:?}: {source}"
             );
@@ -440,14 +431,13 @@ fn iterations_and_searches_over_closures_read_back_whole_under_every_collection(
                 "(call-with-values (lambda () {source})
                    (lambda (r o) (list (mapping-size r) o)))"
             );
-            let value = eval(&mut interpreter, &wrapped);
             assert_eq!(
-                written(&interpreter, value),
+                eval_written(&mut interpreter, &wrapped),
                 expected,
                 "{collection:?}: {source}"
             );
         }
-        let value = eval(
+        let value = eval_written(
             &mut interpreter,
             "(call-with-values
                (lambda ()
@@ -455,7 +445,7 @@ fn iterations_and_searches_over_closures_read_back_whole_under_every_collection(
                                  (lambda (k v update remove) (update 70 (list k v) 'o))))
                (lambda (r o) (mapping-ref r 70)))",
         );
-        assert_eq!(written(&interpreter, value), "(7 (7))", "{collection:?}");
+        assert_eq!(value, "(7 (7))", "{collection:?}");
         assert!(
             interpreter.heap.stats.collections - before >= 100,
             "{collection:?}: collections between the answers"
@@ -520,9 +510,8 @@ fn relations_and_set_theory_over_closures_read_back_whole_under_every_collection
             ("(comparator-test-type mapping-comparator evens)", "#t"),
         ];
         for (source, expected) in cases {
-            let value = eval(&mut interpreter, source);
             assert_eq!(
-                written(&interpreter, value),
+                eval_written(&mut interpreter, source),
                 expected,
                 "{collection:?}: {source}"
             );
@@ -538,13 +527,10 @@ fn relations_and_set_theory_over_closures_read_back_whole_under_every_collection
 /// An interpreter that has imported `(srfi 128)` and `(srfi 146 hash)`, with
 /// `c` a comparator of integers that hashes by `number-hash`.
 fn importing_hashmaps() -> Interpreter {
-    let mut interpreter = Interpreter::new();
-    eval(
-        &mut interpreter,
+    defined(
         "(import (srfi 128) (srfi 146 hash))
          (define c (make-comparator integer? = < number-hash))",
-    );
-    interpreter
+    )
 }
 
 #[test]
@@ -605,7 +591,7 @@ fn a_hashmap_construction_over_closure_comparators_reads_back_whole_under_every_
         );
         interpreter.heap.collect_always = Some(collection);
         let before = interpreter.heap.stats.collections;
-        let value = eval(
+        let value = eval_written(
             &mut interpreter,
             "(hashmap-size
                (alist->hashmap
@@ -615,7 +601,7 @@ fn a_hashmap_construction_over_closure_comparators_reads_back_whole_under_every_
             interpreter.heap.stats.collections - before >= 50,
             "{collection:?}: collections between the asks"
         );
-        assert_eq!(written(&interpreter, value), "50");
+        assert_eq!(value, "50");
         interpreter.heap.collect_always = None;
         assert_values(
             &mut interpreter,
@@ -714,9 +700,8 @@ fn hashmap_updates_and_lookups_over_closures_read_back_whole_under_every_collect
                 "((fresh 50) (fresh 50) 21)",
             ),
         ] {
-            let value = eval(&mut interpreter, source);
             assert_eq!(
-                written(&interpreter, value),
+                eval_written(&mut interpreter, source),
                 text,
                 "{collection:?}: {source}"
             );
@@ -826,9 +811,8 @@ fn hashmap_iterations_searches_and_set_theory_over_closures_read_back_whole_unde
             ),
         ];
         for (source, expected) in &cases {
-            let value = eval(&mut interpreter, source);
             assert_eq!(
-                written(&interpreter, value),
+                eval_written(&mut interpreter, source),
                 *expected,
                 "{collection:?}: {source}"
             );
@@ -860,14 +844,13 @@ fn hashmap_iterations_searches_and_set_theory_over_closures_read_back_whole_unde
                 "(call-with-values (lambda () {source})
                    (lambda (r o) (list (hashmap-size r) o)))"
             );
-            let value = eval(&mut interpreter, &wrapped);
             assert_eq!(
-                written(&interpreter, value),
+                eval_written(&mut interpreter, &wrapped),
                 expected,
                 "{collection:?}: {source}"
             );
         }
-        let value = eval(
+        let value = eval_written(
             &mut interpreter,
             "(call-with-values
                (lambda ()
@@ -875,7 +858,7 @@ fn hashmap_iterations_searches_and_set_theory_over_closures_read_back_whole_unde
                                  (lambda (k v update remove) (update 70 (list k v) 'o))))
                (lambda (r o) (hashmap-ref r 70)))",
         );
-        assert_eq!(written(&interpreter, value), "(7 (7))", "{collection:?}");
+        assert_eq!(value, "(7 (7))", "{collection:?}");
         assert!(
             interpreter.heap.stats.collections - before >= 100,
             "{collection:?}: collections between the answers"
@@ -888,13 +871,10 @@ fn hashmap_iterations_searches_and_set_theory_over_closures_read_back_whole_unde
 /// `(srfi 113)`, with `c` a comparator of integers that hashes by
 /// `number-hash`.
 fn importing_sets() -> Interpreter {
-    let mut interpreter = Interpreter::new();
-    eval(
-        &mut interpreter,
+    defined(
         "(import (srfi 128) (srfi 146) (srfi 113))
          (define c (make-comparator integer? = < number-hash))",
-    );
-    interpreter
+    )
 }
 
 #[test]
@@ -985,9 +965,8 @@ fn set_updates_over_closures_read_back_whole_under_every_collection() {
             ),
             ("(equal? adjoined listed)", "#t"),
         ] {
-            let value = eval(&mut interpreter, source);
             assert_eq!(
-                written(&interpreter, value),
+                eval_written(&mut interpreter, source),
                 text,
                 "{collection:?}: {source}"
             );
@@ -1021,9 +1000,8 @@ fn a_set_map_whose_native_callee_returns_fresh_objects_reads_back_whole_under_ev
             ("(set-contains? (set-map list lc s) (list 57))", "#t"),
             ("(set-contains? (set-map list lc s) (list 100))", "#f"),
         ] {
-            let value = eval(&mut interpreter, source);
             assert_eq!(
-                written(&interpreter, value),
+                eval_written(&mut interpreter, source),
                 expected,
                 "{collection:?}: {source}"
             );
@@ -1118,9 +1096,8 @@ fn set_iterations_searches_and_set_theory_over_closures_read_back_whole_under_ev
             ),
         ];
         for (source, expected) in cases {
-            let value = eval(&mut interpreter, source);
             assert_eq!(
-                written(&interpreter, value),
+                eval_written(&mut interpreter, source),
                 expected,
                 "{collection:?}: {source}"
             );
@@ -1152,14 +1129,13 @@ fn set_iterations_searches_and_set_theory_over_closures_read_back_whole_under_ev
                 "(call-with-values (lambda () {source})
                    (lambda (r o) (list (set-size r) o)))"
             );
-            let value = eval(&mut interpreter, &wrapped);
             assert_eq!(
-                written(&interpreter, value),
+                eval_written(&mut interpreter, &wrapped),
                 expected,
                 "{collection:?}: {source}"
             );
         }
-        let value = eval(
+        let value = eval_written(
             &mut interpreter,
             "(call-with-values
                (lambda ()
@@ -1167,7 +1143,7 @@ fn set_iterations_searches_and_set_theory_over_closures_read_back_whole_under_ev
                               (lambda (x update remove) (update 70 'o))))
                (lambda (r o) (list (set-contains? r 70) (set-contains? r 7))))",
         );
-        assert_eq!(written(&interpreter, value), "(#t #f)", "{collection:?}");
+        assert_eq!(value, "(#t #f)", "{collection:?}");
         assert!(
             interpreter.heap.stats.collections - before >= 100,
             "{collection:?}: collections between the answers"
@@ -1267,9 +1243,8 @@ fn bag_updates_over_closures_read_back_whole_under_every_collection() {
             ),
             ("(equal? adjoined listed)", "#t"),
         ] {
-            let value = eval(&mut interpreter, source);
             assert_eq!(
-                written(&interpreter, value),
+                eval_written(&mut interpreter, source),
                 text,
                 "{collection:?}: {source}"
             );
@@ -1347,9 +1322,8 @@ fn bag_iterations_searches_and_theory_over_closures_read_back_whole_under_every_
             ),
         ];
         for (source, expected) in cases {
-            let value = eval(&mut interpreter, source);
             assert_eq!(
-                written(&interpreter, value),
+                eval_written(&mut interpreter, source),
                 expected,
                 "{collection:?}: {source}"
             );
@@ -1381,9 +1355,8 @@ fn bag_iterations_searches_and_theory_over_closures_read_back_whole_under_every_
                 "(call-with-values (lambda () {source})
                    (lambda (r o) (list (bag-size r) o)))"
             );
-            let value = eval(&mut interpreter, &wrapped);
             assert_eq!(
-                written(&interpreter, value),
+                eval_written(&mut interpreter, &wrapped),
                 expected,
                 "{collection:?}: {source}"
             );

@@ -2,7 +2,8 @@ use std::collections::BTreeSet;
 
 use crate::interpreter::Interpreter;
 use crate::testing::{
-    SRFI_146_NAMES, assert_values, detached, eval, eval_error, irritant_texts, written,
+    SRFI_146_NAMES, assert_raises_texts, assert_values, defined, detached, eval, eval_error,
+    eval_written,
 };
 use crate::value::Value;
 
@@ -10,14 +11,11 @@ use crate::value::Value;
 /// a comparator of integers and `m` the mapping of 1, 2 and 3 to `one`,
 /// `two` and `three`.
 pub(super) fn importing() -> Interpreter {
-    let mut interpreter = Interpreter::new();
-    eval(
-        &mut interpreter,
+    defined(
         "(import (srfi 128) (srfi 146))
          (define c (make-comparator integer? = < number-hash))
          (define m (mapping/ordered c 1 'one 2 'two 3 'three))",
-    );
-    interpreter
+    )
 }
 
 /// An interpreter that has imported `(srfi 128)` and `(srfi 146)`, with `d`
@@ -39,28 +37,12 @@ pub(super) fn importing_symbols() -> Interpreter {
 /// default comparator and `h` the hashmap of 1, 2 and 3 to `one`, `two` and
 /// `three`.
 pub(super) fn importing_hashed() -> Interpreter {
-    let mut interpreter = Interpreter::new();
-    eval(
-        &mut interpreter,
+    defined(
         "(import (srfi 128) (srfi 146 hash))
          (define c (make-comparator integer? = < (lambda (x) x)))
          (define d (make-default-comparator))
          (define h (hashmap c 3 'three 1 'one 2 'two))",
-    );
-    interpreter
-}
-
-/// Asserts that evaluating `source` raises `message` about the values
-/// `irritants` write as.
-pub(super) fn raises(
-    interpreter: &mut Interpreter,
-    source: &str,
-    message: &str,
-    irritants: &[&str],
-) {
-    let error = eval_error(interpreter, source);
-    assert_eq!(error.message(), message, "{source}");
-    assert_eq!(irritant_texts(interpreter, &error), irritants, "{source}");
+    )
 }
 
 /// Asserts that every read of the mapping `mapping` names gives what the
@@ -180,9 +162,9 @@ fn the_whole_mapping_reads_check_their_argument() {
         "mapping-max-entry",
     ] {
         let call = format!("({name} 1)");
-        raises(&mut interpreter, &call, "not a mapping", &["1"]);
+        assert_raises_texts(&mut interpreter, &call, "not a mapping", &["1"]);
         let call = format!("({name} c)");
-        raises(&mut interpreter, &call, "not a mapping", &["#<comparator>"]);
+        assert_raises_texts(&mut interpreter, &call, "not a mapping", &["#<comparator>"]);
         let error = eval_error(&mut interpreter, &format!("({name})"));
         assert_eq!(error.message(), "wrong number of arguments", "{name}");
     }
@@ -272,7 +254,7 @@ fn the_ordered_constructors_raise_on_what_is_no_ordered_run_of_keys() {
             &["c"],
         ),
     ] {
-        raises(&mut interpreter, source, message, irritants);
+        assert_raises_texts(&mut interpreter, source, message, irritants);
     }
     let error = eval_error(
         &mut interpreter,
@@ -344,7 +326,7 @@ fn the_ordered_constructors_run_a_closure_comparator_to_the_same_mapping() {
             ("(mapping-size (mapping/ordered closures))", "0"),
         ],
     );
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(mapping/ordered closures 2 'a 1 'b)",
         "keys out of order",
@@ -363,7 +345,7 @@ fn a_comparator_of_pairs_orders_the_keys_of_a_mapping() {
             "((1 . 1) (1 . 2) (2 . 0))",
         )],
     );
-    raises(
+    assert_raises_texts(
         &mut interpreter,
         "(mapping/ordered pc '(1 . 2) 'a '(1 . 1) 'b)",
         "keys out of order",
@@ -384,7 +366,7 @@ fn the_extreme_reads_raise_on_an_empty_mapping() {
         "mapping-max-entry",
     ] {
         let call = format!("({name} e)");
-        raises(&mut interpreter, &call, "mapping is empty", &["#<mapping>"]);
+        assert_raises_texts(&mut interpreter, &call, "mapping is empty", &["#<mapping>"]);
     }
     eval(
         &mut interpreter,
@@ -460,33 +442,29 @@ fn a_mapping_writes_its_entries_in_key_order() {
         "(import (scheme base) (scheme write) (srfi 128) (srfi 146))
          (define d (make-default-comparator))",
     );
-    let write = |interpreter: &mut Interpreter, source: &str| {
-        let value = eval(interpreter, source);
-        written(interpreter, value)
-    };
     insta::assert_snapshot!(
-        write(&mut interpreter, "(mapping/ordered d 'a 1 'b 2)"),
+        eval_written(&mut interpreter, "(mapping/ordered d 'a 1 'b 2)"),
         @"#<mapping (a . 1) (b . 2)>"
     );
-    insta::assert_snapshot!(write(&mut interpreter, "(mapping/ordered d)"), @"#<mapping>");
+    insta::assert_snapshot!(eval_written(&mut interpreter, "(mapping/ordered d)"), @"#<mapping>");
     insta::assert_snapshot!(
-        write(&mut interpreter, "(mapping/ordered d 'a '(1 2) 'b '())"),
+        eval_written(&mut interpreter, "(mapping/ordered d 'a '(1 2) 'b '())"),
         @"#<mapping (a 1 2) (b)>"
     );
     insta::assert_snapshot!(
-        write(&mut interpreter, "(list (mapping/ordered d 1 2) 3)"),
+        eval_written(&mut interpreter, "(list (mapping/ordered d 1 2) 3)"),
         @"(#<mapping (1 . 2)> 3)"
     );
     insta::assert_snapshot!(
-        write(&mut interpreter, "(mapping/ordered d '(1 2) '(3 . 4))"),
+        eval_written(&mut interpreter, "(mapping/ordered d '(1 2) '(3 . 4))"),
         @"#<mapping ((1 2) 3 . 4)>"
     );
     insta::assert_snapshot!(
-        write(&mut interpreter, "(mapping/ordered d \"a\" \"x\")"),
+        eval_written(&mut interpreter, "(mapping/ordered d \"a\" \"x\")"),
         @r#"#<mapping ("a" . "x")>"#
     );
     insta::assert_snapshot!(
-        write(
+        eval_written(
             &mut interpreter,
             "(let ((p (open-output-string)))
                (display (mapping/ordered d \"a\" \"x\") p)
@@ -495,7 +473,7 @@ fn a_mapping_writes_its_entries_in_key_order() {
         @r##""#<mapping (a . x)>""##
     );
     insta::assert_snapshot!(
-        write(
+        eval_written(
             &mut interpreter,
             "(let* ((v (vector 0)) (m (mapping/ordered d 'a v)))
                (vector-set! v 0 m)
@@ -504,21 +482,21 @@ fn a_mapping_writes_its_entries_in_key_order() {
         @"#0=#<mapping (a . #(#0#))>"
     );
     insta::assert_snapshot!(
-        write(
+        eval_written(
             &mut interpreter,
             "(let ((p (list 1))) (set-cdr! p p) (mapping/ordered d 'a p))"
         ),
         @"#<mapping (a . #0=(1 . #0#))>"
     );
     insta::assert_snapshot!(
-        write(
+        eval_written(
             &mut interpreter,
             "(let ((p (list 1 2))) (mapping/ordered d 'a p 'b p))"
         ),
         @"#<mapping (a 1 2) (b 1 2)>"
     );
     insta::assert_snapshot!(
-        write(
+        eval_written(
             &mut interpreter,
             "(let ((p (open-output-string)) (q (list 1)))
                (write-shared (mapping/ordered d 'a q 'b q) p)

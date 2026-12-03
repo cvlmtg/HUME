@@ -43,8 +43,11 @@ fn an_operation_keeps_its_values_across_collections() {
         );
         interpreter.heap.collect_always = Some(collection);
         let before = interpreter.heap.stats.collections;
-        let value = eval(&mut interpreter, "(apply <? natives xs)");
-        assert_eq!(written(&interpreter, value), "#t", "{collection:?}");
+        assert_eq!(
+            eval_written(&mut interpreter, "(apply <? natives xs)"),
+            "#t",
+            "{collection:?}"
+        );
         assert!(
             interpreter.heap.stats.collections - before >= 999,
             "{collection:?}: a collection between the asks of each pair"
@@ -184,8 +187,11 @@ fn an_operation_the_ceiling_leaves_without_a_frame_goes_on_when_the_heap_asks_to
         let source = format!("(deep natives {deepest})");
         let nested = deepest + 1;
         let expected = format!("{}#t{}", "(".repeat(nested), ")".repeat(nested));
-        let value = eval(&mut interpreter, &source);
-        assert_eq!(written(&interpreter, value), expected, "{collection:?}");
+        assert_eq!(
+            eval_written(&mut interpreter, &source),
+            expected,
+            "{collection:?}"
+        );
     }
 }
 
@@ -284,10 +290,7 @@ fn a_walk_over_closures_keeps_its_values_across_collections() {
     eval(&mut quiet, ALLOCATING);
     let expected: Vec<String> = queries
         .iter()
-        .map(|query| {
-            let value = eval(&mut quiet, query);
-            written(&quiet, value)
-        })
+        .map(|query| eval_written(&mut quiet, query))
         .collect();
     assert!(expected.contains(&"#t".to_owned()) && expected.contains(&"#f".to_owned()));
     for collection in [Collection::Full, Collection::Young] {
@@ -296,9 +299,8 @@ fn a_walk_over_closures_keeps_its_values_across_collections() {
         interpreter.heap.collect_always = Some(collection);
         let before = interpreter.heap.stats.collections;
         for (query, expected) in queries.iter().zip(&expected) {
-            let value = eval(&mut interpreter, query);
             assert_eq!(
-                &written(&interpreter, value),
+                &eval_written(&mut interpreter, query),
                 expected,
                 "{collection:?} {query}"
             );

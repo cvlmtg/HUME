@@ -136,10 +136,10 @@ fn an_escape_runs_each_after_once_innermost_first() {
         let source = format!(
             "(begin (set! log '()) (list (call/cc (lambda (k) (nest {count} k))) (reverse log)))"
         );
-        let value = eval(&mut interpreter, &source);
+        let value = eval_written(&mut interpreter, &source);
         let afters: Vec<String> = (1..=count).map(|n| n.to_string()).collect();
         assert_eq!(
-            written(&interpreter, value),
+            value,
             format!("(out ({}))", afters.join(" ")),
             "{count} winds"
         );
@@ -413,11 +413,11 @@ fn liveness_reads_the_same_frames_at_any_depth() {
     ] {
         let mut steps = |depth: usize| {
             let before = interpreter.vm.stats.liveness_steps;
-            let value = eval(
+            let value = eval_written(
                 &mut interpreter,
                 &escape.replacen("{}", &depth.to_string(), 1),
             );
-            assert_eq!(written(&interpreter, value), "out", "{escape}");
+            assert_eq!(value, "out", "{escape}");
             interpreter.vm.stats.liveness_steps - before
         };
         let shallow = steps(10);

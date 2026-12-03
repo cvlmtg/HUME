@@ -1,5 +1,5 @@
 use crate::interpreter::Interpreter;
-use crate::testing::{assert_bound, assert_values, eval_error, irritant_texts};
+use crate::testing::{assert_bound, assert_raises_texts, assert_values, eval_error};
 
 #[test]
 fn boolean_procedures_are_bound() {
@@ -46,8 +46,6 @@ fn booleans_follow_section_6_3() {
         ],
     );
     for (source, irritant) in [("(boolean=? #t 1)", "1"), ("(boolean=? #t #f 'a)", "a")] {
-        let error = eval_error(&mut interpreter, source);
-        assert_eq!(error.message(), "not a boolean", "{source}");
-        assert_eq!(irritant_texts(&interpreter, &error), [irritant], "{source}");
+        assert_raises_texts(&mut interpreter, source, "not a boolean", &[irritant]);
     }
 }

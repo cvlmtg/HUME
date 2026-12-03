@@ -1,6 +1,7 @@
 use crate::interpreter::Interpreter;
 use crate::testing::{
-    assert_allocation_independent_of_count, assert_bound, assert_values, eval_error, irritant_texts,
+    assert_allocation_independent_of_count, assert_bound, assert_raises_texts, assert_values,
+    eval_error,
 };
 
 const UNARY: &[&str] = &[
@@ -113,9 +114,7 @@ fn character_comparisons_follow_section_6_6() {
         ("(char-ci=? #\\a #\\b 'x)", "x"),
         ("(char>? 1 #\\a)", "1"),
     ] {
-        let error = eval_error(&mut interpreter, source);
-        assert_eq!(error.message(), "not a character", "{source}");
-        assert_eq!(irritant_texts(&interpreter, &error), [irritant], "{source}");
+        assert_raises_texts(&mut interpreter, source, "not a character", &[irritant]);
     }
 }
 
@@ -185,9 +184,12 @@ fn integers_convert_to_scalar_values_only() {
         ("(integer->char 65.0)", "65.0"),
         ("(integer->char 'a)", "a"),
     ] {
-        let error = eval_error(&mut interpreter, source);
-        assert_eq!(error.message(), "not a Unicode scalar value", "{source}");
-        assert_eq!(irritant_texts(&interpreter, &error), [irritant], "{source}");
+        assert_raises_texts(
+            &mut interpreter,
+            source,
+            "not a Unicode scalar value",
+            &[irritant],
+        );
     }
 }
 
@@ -229,9 +231,7 @@ fn character_procedures_reject_non_characters() {
             .flat_map(|name| [format!("({name} 1 #\\a)"), format!("({name} #\\a 1)")]),
     );
     for source in sources {
-        let error = eval_error(&mut interpreter, &source);
-        assert_eq!(error.message(), "not a character", "{source}");
-        assert_eq!(irritant_texts(&interpreter, &error), ["1"], "{source}");
+        assert_raises_texts(&mut interpreter, &source, "not a character", &["1"]);
     }
 }
 
