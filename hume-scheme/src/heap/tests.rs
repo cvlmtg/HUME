@@ -662,17 +662,14 @@ fn a_rooted_error_object_keeps_its_fields_and_an_unreachable_one_is_swept() {
 fn comparator(heap: &mut Heap, ordered: bool) -> ComparatorHandle {
     let [type_test, equality, ordering, hash] = ["type-test", "equality", "ordering", "hash"]
         .map(|name| Value::String(heap.alloc_string(name.to_owned())));
-    heap.alloc_comparator(ComparatorSlot {
-        kind: ComparatorKind::Made(Procedures {
-            type_test,
-            equality,
-            ordering,
-            hash,
-            implied: None,
-        }),
-        ordered,
-        hashable: false,
-    })
+    let kind = ComparatorKind::Made(Procedures {
+        type_test,
+        equality,
+        ordering,
+        hash,
+    });
+    let slot = ComparatorSlot::new(heap, kind, ordered, false);
+    heap.alloc_comparator(slot)
 }
 
 #[test]

@@ -245,6 +245,190 @@ fn a_standard_equality_implies_the_hash_of_a_comparator_made_with_none() {
     );
 }
 
+/// A fresh interpreter with sets, bags and mappings imported too, a type
+/// test `any?` that accepts every value, a record type `thing`, and `C`
+/// defined as `comparator`.
+fn keyed_by(comparator: &str) -> Interpreter {
+    let mut interpreter = importing();
+    eval(
+        &mut interpreter,
+        &format!(
+            "(import (srfi 113) (srfi 146))
+             (define (any? x) #t)
+             (define-record-type thing (make-thing) thing?)
+             (define C {comparator})"
+        ),
+    );
+    interpreter
+}
+
+#[test]
+fn each_kind_of_comparator_keys_a_hashed_collection_by_its_own_hash() {
+    // A key changed after it was stored is found again only where its hash
+    // is no hash of its content, and an equal copy of a key only where the
+    // equality compares content.
+    const CHANGED: &str = "(let* ((k (list 1 2)) (m (hashmap C k 'v)))
+                             (set-car! k 9)
+                             (hashmap-ref/default m k 'gone))";
+    const COPY: &str = "(hashmap-ref/default (hashmap C (list 1 2) 'v) (list 1 2) 'gone)";
+    const ELEMENT: &str = "(let ((k (list 1 2))) (set-contains? (set C k) k))";
+    for (comparator, changed, copy) in [
+        ("(make-eq-comparator)", "v", "gone"),
+        ("(make-eqv-comparator)", "v", "gone"),
+        ("(make-comparator any? eq? #f #f)", "v", "gone"),
+        ("(make-comparator any? eqv? #f #f)", "v", "gone"),
+        ("(make-comparator any? eq? #f (lambda (x) 7))", "v", "gone"),
+        ("(make-comparator any? equal? #f (lambda (x) 7))", "v", "v"),
+        ("(make-equal-comparator)", "gone", "v"),
+        ("(make-default-comparator)", "gone", "v"),
+        ("(make-comparator any? equal? #f #f)", "gone", "v"),
+        ("(make-comparator any? equal? #f default-hash)", "gone", "v"),
+        ("(make-pair-comparator d d)", "gone", "v"),
+    ] {
+        let mut interpreter = keyed_by(comparator);
+        for (source, expected) in [(CHANGED, changed), (COPY, copy), (ELEMENT, "#t")] {
+            assert_eq!(
+                eval_written(&mut interpreter, source),
+                expected,
+                "{comparator}: {source}"
+            );
+        }
+    }
+    for (comparator, stored, sought) in [
+        (
+            "(make-comparator string? string=? #f #f)",
+            "\"a\"",
+            "(string #\\a)",
+        ),
+        (
+            "(make-comparator string? string-ci=? #f #f)",
+            "\"a\"",
+            "\"A\"",
+        ),
+        ("hashmap-comparator", "(hashmap d 1 'a)", "(hashmap d 1 'a)"),
+        ("set-comparator", "(set d 1 2)", "(set d 2 1)"),
+        ("bag-comparator", "(bag d 1 1)", "(bag d 1 1)"),
+        (
+            "(make-vector-comparator d vector? vector-length vector-ref)",
+            "(vector 1 2)",
+            "(vector 1 2)",
+        ),
+    ] {
+        let mut interpreter = keyed_by(comparator);
+        for source in [
+            format!("(hashmap-ref/default (hashmap C {stored} 'v) {sought} 'gone)"),
+            format!("(if (set-contains? (set C {stored}) {sought}) 'v 'gone)"),
+        ] {
+            assert_eq!(
+                eval_written(&mut interpreter, &source),
+                "v",
+                "{comparator}: {source}"
+            );
+        }
+    }
+    for comparator in [
+        "(make-comparator any? string=? #f #f)",
+        "(make-comparator any? string-ci=? #f #f)",
+    ] {
+        let mut interpreter = keyed_by(comparator);
+        for source in ["(hashmap C 5 'v)", "(set C 5)"] {
+            assert_raises_texts(&mut interpreter, source, "not a string", &["5"]);
+        }
+    }
+    for comparator in [
+        "(make-comparator any? (lambda (a b) (eq? a b)) #f #f)",
+        "(make-pair-comparator d (make-comparator any? (lambda (a b) (eq? a b)) #f #f))",
+        "mapping-comparator",
+    ] {
+        let mut interpreter = keyed_by(comparator);
+        for (source, message) in [
+            (
+                "(hashmap C)",
+                "comparator cannot hash the keys of a hashmap",
+            ),
+            ("(set C)", "comparator cannot hash the elements of a set"),
+        ] {
+            assert_raises_texts(&mut interpreter, source, message, &["#<comparator>"]);
+        }
+    }
+}
+
+#[test]
+fn default_hash_takes_a_registered_comparators_hash_as_a_hashed_collection_does() {
+    for (registered, alike, as_before) in [
+        ("(make-comparator set? eq? #f #f)", "#f", "#f"),
+        ("(make-comparator set? eqv? #f #f)", "#f", "#f"),
+        ("(make-comparator set? equal? #f #f)", "#t", "#t"),
+        ("(make-comparator set? equal? #f default-hash)", "#t", "#t"),
+        (
+            "(make-comparator set? equal? #f (lambda (x) 7))",
+            "#t",
+            "#f",
+        ),
+    ] {
+        let mut interpreter = keyed_by(registered);
+        eval(
+            &mut interpreter,
+            "(define before (default-hash (set d 1 2)))
+             (comparator-register-default! C)",
+        );
+        for (source, expected) in [
+            (
+                "(= (default-hash (set d 1 2)) (default-hash (set d 2 1)))",
+                alike,
+            ),
+            ("(= (default-hash (set d 1 2)) before)", as_before),
+        ] {
+            assert_eq!(
+                eval_written(&mut interpreter, source),
+                expected,
+                "{registered}: {source}"
+            );
+        }
+    }
+    for (registered, source, message) in [
+        (
+            "(make-comparator thing? string=? #f #f)",
+            "(default-hash (make-thing))",
+            "not a string",
+        ),
+        (
+            "(make-comparator thing? string-ci=? #f #f)",
+            "(default-hash (make-thing))",
+            "not a string",
+        ),
+        (
+            "(make-comparator thing? (lambda (a b) #t) #f #f)",
+            "(default-hash (make-thing))",
+            "comparator has no hash function",
+        ),
+        (
+            "mapping-comparator",
+            "(default-hash (mapping d 1 'a))",
+            "comparator has no hash function",
+        ),
+    ] {
+        let mut interpreter = keyed_by(registered);
+        eval(&mut interpreter, "(comparator-register-default! C)");
+        assert_eq!(
+            eval_error(&mut interpreter, source).message(),
+            message,
+            "{registered}"
+        );
+    }
+    let mut interpreter =
+        keyed_by("(make-vector-comparator d thing? (lambda (t) 0) (lambda (t i) #f))");
+    eval(
+        &mut interpreter,
+        "(define one (make-thing))
+         (comparator-register-default! C)",
+    );
+    assert_values(
+        &mut interpreter,
+        &[("(= (default-hash one) (comparator-hash C one))", "#t")],
+    );
+}
+
 #[test]
 fn a_comparator_that_cannot_hash_raises() {
     let mut interpreter = importing();
@@ -450,6 +634,44 @@ fn the_default_comparator_hashes_a_registered_type_by_its_registered_comparator(
     assert_eq!(
         eval_error(&mut interpreter, "(default-hash (make-thing))").message(),
         "not a pair"
+    );
+}
+
+#[test]
+fn the_registered_comparators_are_asked_in_registration_order_and_the_first_to_accept_answers() {
+    let mut interpreter = importing();
+    eval(
+        &mut interpreter,
+        "(define-record-type thing (make-thing n) thing? (n thing-n))
+         (define log '())
+         (define (asked name) (set! log (cons name log)))
+         (comparator-register-default!
+           (make-comparator (lambda (x) (asked 'first) #f) (lambda (a b) #f) #f (lambda (x) 1)))
+         (comparator-register-default!
+           (make-comparator (lambda (x) (asked 'second) (thing? x))
+                            (lambda (a b) (= (thing-n a) (thing-n b)))
+                            #f
+                            (lambda (x) (thing-n x))))
+         (define (logged thunk)
+           (set! log '())
+           (let ((value (thunk))) (list value (reverse log))))",
+    );
+    assert_values(
+        &mut interpreter,
+        &[
+            (
+                "(logged (lambda () (default-hash (make-thing 7))))",
+                "(7 (first second))",
+            ),
+            (
+                "(logged (lambda () (=? d (make-thing 7) (make-thing 7))))",
+                "(#t (first second first second))",
+            ),
+            (
+                "(logged (lambda () (=? d (make-thing 7) (make-thing 8))))",
+                "(#f (first second first second))",
+            ),
+        ],
     );
 }
 

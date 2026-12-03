@@ -6,8 +6,8 @@
 //! and interpreter; a heap object's is a function of its slot, which its
 //! allocation order fixes.
 
-use super::default::asks_registered;
-use super::{Question, ask, ask_hash, hash_of, hashes_by_default_hash, holds};
+use super::default::{Candidates, asks_registered};
+use super::{KeyHash, ask_hash, hash_of, holds};
 use crate::builtin::Builtin;
 use crate::case::{fold_chars, simple_fold};
 use crate::equivalence::{EQ, EQUAL, EQV};
@@ -99,11 +99,11 @@ fn character_ci(heap: &mut Heap, a: Value) -> Result<Value, Error> {
 }
 
 fn string(heap: &mut Heap, a: Value) -> Result<Value, Error> {
-    Implied::String.hash(heap, a).map(hash_value)
+    string_hash(heap, a).map(hash_value)
 }
 
 fn string_ci(heap: &mut Heap, a: Value) -> Result<Value, Error> {
-    Implied::StringCi.hash(heap, a).map(hash_value)
+    string_ci_hash(heap, a).map(hash_value)
 }
 
 fn symbol(heap: &mut Heap, a: Value) -> Result<Value, Error> {
@@ -134,62 +134,38 @@ pub(crate) const PROCEDURES: &[Builtin] = &[
 ];
 
 /// The hash a hashed collection uses for the keys of a comparator its maker
-/// gave no hash function, when the equality procedure it gave is a standard
-/// one: the hash that equality's equivalence needs.
-#[derive(Clone, Copy)]
-pub(crate) enum Implied {
-    /// For `eq?` and `eqv?`.
-    Identity,
-    /// For `equal?`.
-    Default,
-    /// For `string=?`.
-    String,
-    /// For `string-ci=?`.
-    StringCi,
+/// gave no hash function, when `equality`, the equality procedure it gave,
+/// is the native function of a standard equivalence, which the native's
+/// name says: the name of the builtin it was made of.
+pub(super) fn implied(heap: &Heap, equality: Value) -> Option<KeyHash> {
+    let Value::Native(native) = equality else {
+        return None;
+    };
+    let NativeCode::Function { name, .. } = heap.native(native) else {
+        return None;
+    };
+    let name = heap.symbol_name(*name);
+    [
+        (EQ, KeyHash::Identity),
+        (EQV, KeyHash::Identity),
+        (EQUAL, KeyHash::Default),
+        (STRING_EQUAL, KeyHash::String),
+        (STRING_CI_EQUAL, KeyHash::StringCi),
+    ]
+    .into_iter()
+    .find_map(|(builtin, implied)| (builtin.name() == name).then_some(implied))
 }
 
-impl Implied {
-    /// The hash `equality` implies, when it is the native function of one of
-    /// the standard equivalences, which the native's name says: the name of
-    /// the builtin it was made of.
-    pub(crate) fn of_equality(heap: &Heap, equality: Value) -> Option<Self> {
-        let Value::Native(native) = equality else {
-            return None;
-        };
-        let NativeCode::Function { name, .. } = heap.native(native) else {
-            return None;
-        };
-        let name = heap.symbol_name(*name);
-        [
-            (EQ, Self::Identity),
-            (EQV, Self::Identity),
-            (EQUAL, Self::Default),
-            (STRING_EQUAL, Self::String),
-            (STRING_CI_EQUAL, Self::StringCi),
-        ]
-        .into_iter()
-        .find_map(|(builtin, implied)| (builtin.name() == name).then_some(implied))
-    }
+/// `string-hash` of `key`, which raises on a key that is no string.
+pub(super) fn string_hash(heap: &Heap, key: Value) -> Result<u32, Error> {
+    strings::string(key)?;
+    Ok(atom_hash(heap, key))
+}
 
-    /// The hash of `key`. The string hashes raise on a key that is no
-    /// string, which the type test of a comparator made for strings keeps
-    /// out.
-    pub(crate) fn hash(self, heap: &Heap, key: Value) -> Result<u32, Error> {
-        match self {
-            Self::Identity => Ok(identity_hash(heap, key)),
-            Self::Default => {
-                unreachable!("the default hash is a walk, which a comparator asks")
-            }
-            Self::String => {
-                strings::string(key)?;
-                Ok(atom_hash(heap, key))
-            }
-            Self::StringCi => {
-                let text = heap.string(strings::string(key)?);
-                Ok(of_chars(fold_chars(text.chars())))
-            }
-        }
-    }
+/// `string-ci-hash` of `key`, which raises on a key that is no string.
+pub(super) fn string_ci_hash(heap: &Heap, key: Value) -> Result<u32, Error> {
+    let text = heap.string(strings::string(key)?);
+    Ok(of_chars(fold_chars(text.chars())))
 }
 
 /// The hash of `value` as an object, which `eq?` and `eqv?` tell apart:
@@ -297,8 +273,8 @@ pub(crate) struct HashWalk {
 /// kind.
 #[derive(Clone, Copy)]
 enum Stage {
-    /// Whether the registered comparator `index` accepts it.
-    Typing(usize),
+    /// Whether the first of these registered comparators accepts it.
+    Typing(Candidates),
     /// Its hash from the registered comparator that accepted it.
     Hashing,
 }
@@ -332,7 +308,7 @@ fn examine(machine: &mut Machine<'_>, mut walk: HashWalk) -> Result<Next, Error>
         walk.examined += 1;
         if asks_registered(machine.heap, value) {
             machine.push(value);
-            return type_next(machine, walk, 0);
+            return type_next(machine, walk, Candidates::ALL);
         }
         walk = enter(machine, walk, value);
     }
@@ -390,19 +366,25 @@ fn enter(machine: &mut Machine<'_>, mut walk: HashWalk, value: Value) -> HashWal
     walk
 }
 
-/// Asks the type test of the registered comparator `index` of the value on
-/// top of the stack. When no registered comparator is left, the value is
-/// hashed as no comparator is registered for it.
-fn type_next(machine: &mut Machine<'_>, walk: HashWalk, index: usize) -> Result<Next, Error> {
+/// Asks the next of `candidates` whether it accepts the value on top of
+/// the stack. When none is left, the value is hashed as no comparator is
+/// registered for it.
+fn type_next(
+    machine: &mut Machine<'_>,
+    walk: HashWalk,
+    candidates: Candidates,
+) -> Result<Next, Error> {
     let value = machine.peek(0);
-    let Some(registered) = machine.heap.registered(index) else {
-        return unregistered(machine, walk);
+    let awaiting = |candidates| {
+        Pending::HashWalk(HashWalk {
+            stage: Stage::Typing(candidates),
+            ..walk
+        })
     };
-    machine.push_entry(Pending::HashWalk(HashWalk {
-        stage: Stage::Typing(index),
-        ..walk
-    }));
-    ask(machine, registered, Question::TypeTest(value))
+    match candidates.ask(machine, value, awaiting) {
+        Some(next) => next,
+        None => unregistered(machine, walk),
+    }
 }
 
 /// Hashes the value on top of the stack as no registered comparator is
@@ -436,22 +418,25 @@ pub(crate) fn hash_walked(
     answer: Answer,
 ) -> Result<Next, Error> {
     match walk.stage {
-        Stage::Typing(index) if holds(answer) => {
-            let registered = machine
-                .heap
-                .registered(index)
-                .expect("a comparator that accepted a value is registered");
-            if hashes_by_default_hash(machine.heap, registered) {
-                return unregistered(machine, walk);
+        Stage::Typing(candidates) => match candidates.answered(holds(answer)) {
+            Ok(found) => {
+                let registered = machine
+                    .heap
+                    .registered(found)
+                    .expect("a comparator that accepted a value is registered");
+                // Its hash is this walk of the same value.
+                if machine.heap.comparator(registered).key_hash == KeyHash::Default {
+                    return unregistered(machine, walk);
+                }
+                machine.push_entry(Pending::HashWalk(HashWalk {
+                    stage: Stage::Hashing,
+                    ..walk
+                }));
+                let value = machine.peek(0);
+                ask_hash(machine, registered, value)
             }
-            machine.push_entry(Pending::HashWalk(HashWalk {
-                stage: Stage::Hashing,
-                ..walk
-            }));
-            let value = machine.peek(0);
-            ask_hash(machine, registered, value)
-        }
-        Stage::Typing(index) => type_next(machine, walk, index + 1),
+            Err(candidates) => type_next(machine, walk, candidates),
+        },
         Stage::Hashing => examined(machine, walk, hash_of(answer)),
     }
 }

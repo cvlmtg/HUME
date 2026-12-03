@@ -15,26 +15,90 @@ pub(crate) mod walk;
 use crate::builtin::Builtin;
 use crate::code::{Protocol, Relation};
 use crate::error::Error;
-use crate::heap::{Carried, ComparatorHandle, ComparatorSlot, Heap, HeapRef, NativeCode};
+use crate::heap::{Carried, ComparatorHandle, Heap, HeapRef, NativeCode};
 use crate::maps::relate;
 use crate::operation::{Answer, Machine, Next, Operation, Pending};
 use crate::value::{Value, procedure};
-use hash::Implied;
 use walk::Inquiry;
 
+/// A comparator: how it answers its four questions, with whether the
+/// ordering and the hash are ones its maker supplied. An unsupplied one is
+/// a procedure that raises, or a walk that reaches one.
+pub(crate) struct ComparatorSlot {
+    pub(crate) kind: ComparatorKind,
+    pub(crate) ordered: bool,
+    pub(crate) hashable: bool,
+    /// What `kind` and `hashable` make of the keys of a hashed collection.
+    key_hash: KeyHash,
+}
+
+/// How a hashed collection hashes a key of a comparator. It is not the
+/// comparator's hash function: `comparator-hash` of the eq comparator is
+/// `default-hash`, and a collection keys on identity.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum KeyHash {
+    /// It cannot: the comparator has no hash function, and no equality that
+    /// implies one.
+    None,
+    Identity,
+    /// As `string-hash`.
+    String,
+    /// As `string-ci-hash`.
+    StringCi,
+    /// By a `default-hash` walk of the key.
+    Default,
+    /// By the comparator's own hash: its maker's procedure, or its parts'.
+    Own,
+}
+
 impl ComparatorSlot {
+    /// A comparator of `kind`, `ordered` and `hashable` as its maker's
+    /// procedures or its parts make it.
+    pub(crate) fn new(heap: &Heap, kind: ComparatorKind, ordered: bool, hashable: bool) -> Self {
+        let key_hash = match kind {
+            ComparatorKind::Equivalence(Equivalence::Eq | Equivalence::Eqv) => KeyHash::Identity,
+            ComparatorKind::Default
+            | ComparatorKind::Equivalence(Equivalence::Equal)
+            | ComparatorKind::Hashmap { .. }
+            | ComparatorKind::Set
+            | ComparatorKind::Bag => KeyHash::Default,
+            ComparatorKind::Mapping { .. } => KeyHash::None,
+            ComparatorKind::Pair { .. } | ComparatorKind::Sequence(_) if hashable => KeyHash::Own,
+            ComparatorKind::Pair { .. } | ComparatorKind::Sequence(_) => KeyHash::None,
+            // A hash function that is `default-hash` itself is the walk a
+            // collection would make, with no call between.
+            ComparatorKind::Made(Procedures {
+                hash: Value::Native(native),
+                ..
+            }) if hashable
+                && matches!(
+                    heap.native(native),
+                    NativeCode::Carried(Carried::Protocol {
+                        protocol: Protocol::Operation(Operation::DefaultHash),
+                        ..
+                    })
+                ) =>
+            {
+                KeyHash::Default
+            }
+            ComparatorKind::Made(_) if hashable => KeyHash::Own,
+            ComparatorKind::Made(procedures) => {
+                hash::implied(heap, procedures.equality).unwrap_or(KeyHash::None)
+            }
+        };
+        Self {
+            kind,
+            ordered,
+            hashable,
+            key_hash,
+        }
+    }
+
     /// Whether a hashed collection can key on the comparator: its hash
     /// function is one its maker gave or one that hashes by what the
     /// comparator is, or an equality it names implies one.
     pub(crate) fn hashes(&self) -> bool {
-        self.hashable
-            || matches!(
-                self.kind,
-                ComparatorKind::Made(Procedures {
-                    implied: Some(_),
-                    ..
-                })
-            )
+        self.key_hash != KeyHash::None
     }
 }
 
@@ -45,9 +109,6 @@ pub(crate) struct Procedures {
     pub(crate) equality: Value,
     pub(crate) ordering: Value,
     pub(crate) hash: Value,
-    /// The hash a hashed collection uses where the maker gave none, which
-    /// the standard equality procedure it gave implies.
-    pub(crate) implied: Option<Implied>,
 }
 
 /// How a comparator answers its questions.
@@ -144,7 +205,6 @@ impl ComparatorKind {
                 equality,
                 ordering,
                 hash,
-                implied: _,
             }) => HeapRef::queue(pending, [type_test, equality, ordering, hash]),
             Self::Pair { car, cdr } => pending.extend([HeapRef::from(car), HeapRef::from(cdr)]),
             Self::Equivalence(_) | Self::Default | Self::Set | Self::Bag => {}
@@ -261,22 +321,14 @@ fn make_comparator(
     let equality = procedure(equality)?;
     let (ordering, ordered) = supplied_or(heap, ordering, &NO_ORDERING)?;
     let (hash, hashable) = supplied_or(heap, hash, &NO_HASH)?;
-    let implied = if hashable {
-        None
-    } else {
-        Implied::of_equality(heap, equality)
-    };
-    Ok(Value::Comparator(heap.alloc_comparator(ComparatorSlot {
-        kind: ComparatorKind::Made(Procedures {
-            type_test,
-            equality,
-            ordering,
-            hash,
-            implied,
-        }),
-        ordered,
-        hashable,
-    })))
+    let kind = ComparatorKind::Made(Procedures {
+        type_test,
+        equality,
+        ordering,
+        hash,
+    });
+    let slot = ComparatorSlot::new(heap, kind, ordered, hashable);
+    Ok(Value::Comparator(heap.alloc_comparator(slot)))
 }
 
 /// The comparator `make-eq-comparator`, `make-eqv-comparator` and
@@ -304,11 +356,12 @@ fn register_default(heap: &mut Heap, a: Value) -> Result<Value, Error> {
 fn make_pair_comparator(heap: &mut Heap, car: Value, cdr: Value) -> Result<Value, Error> {
     let (car, cdr) = (comparator(car)?, comparator(cdr)?);
     let (first, second) = (heap.comparator(car), heap.comparator(cdr));
-    let slot = ComparatorSlot {
-        kind: ComparatorKind::Pair { car, cdr },
-        ordered: first.ordered && second.ordered,
-        hashable: first.hashable && second.hashable,
-    };
+    let slot = ComparatorSlot::new(
+        heap,
+        ComparatorKind::Pair { car, cdr },
+        first.ordered && second.ordered,
+        first.hashable && second.hashable,
+    );
     Ok(Value::Comparator(heap.alloc_comparator(slot)))
 }
 
@@ -355,15 +408,12 @@ fn make_sequence_comparator(
     let element = comparator(element)?;
     let type_test = procedure(type_test)?;
     let part = heap.comparator(element);
-    let slot = ComparatorSlot {
-        ordered: part.ordered,
-        hashable: part.hashable,
-        kind: ComparatorKind::Sequence(Sequence {
-            element,
-            type_test,
-            shape,
-        }),
-    };
+    let kind = ComparatorKind::Sequence(Sequence {
+        element,
+        type_test,
+        shape,
+    });
+    let slot = ComparatorSlot::new(heap, kind, part.ordered, part.hashable);
     Ok(Value::Comparator(heap.alloc_comparator(slot)))
 }
 
@@ -508,64 +558,20 @@ fn ask_made(machine: &mut Machine<'_>, procedures: Procedures, question: Questio
 }
 
 /// Asks `comparator` for the hash of `key` as a hashed collection of it
-/// does: by identity for the eq and eqv comparators, whose hash function is
-/// `default-hash`, a hash its maker gave, or when there is none the one its
-/// equality implies, which answers at once. The answer resumes the entry
-/// beneath.
+/// does, which its [`KeyHash`] says. The answer resumes the entry beneath.
 pub(crate) fn ask_hash(
     machine: &mut Machine<'_>,
     comparator: ComparatorHandle,
     key: Value,
 ) -> Result<Next, Error> {
-    match machine.heap.comparator(comparator).kind {
-        ComparatorKind::Equivalence(Equivalence::Eq | Equivalence::Eqv) => Ok(Next::Answer(
-            Answer::Hash(hash::identity_hash(machine.heap, key)),
-        )),
-        ComparatorKind::Default
-        | ComparatorKind::Equivalence(Equivalence::Equal)
-        | ComparatorKind::Made(Procedures {
-            implied: Some(Implied::Default),
-            ..
-        }) => hash::default_hash(machine, key),
-        ComparatorKind::Made(Procedures {
-            implied: Some(implied),
-            ..
-        }) => Ok(Next::Answer(Answer::Hash(implied.hash(machine.heap, key)?))),
-        _ => ask(machine, comparator, Question::Hash(key)),
-    }
-}
-
-/// Whether [`ask_hash`] of `comparator` is a `default-hash` walk: the
-/// comparators whose hash is `default-hash`, which a `default-hash` walk
-/// that a registered comparator accepted a value for cannot ask without
-/// asking itself.
-pub(crate) fn hashes_by_default_hash(heap: &Heap, comparator: ComparatorHandle) -> bool {
-    match heap.comparator(comparator).kind {
-        ComparatorKind::Default
-        | ComparatorKind::Equivalence(Equivalence::Equal)
-        | ComparatorKind::Hashmap { .. }
-        | ComparatorKind::Set
-        | ComparatorKind::Bag
-        | ComparatorKind::Made(Procedures {
-            implied: Some(Implied::Default),
-            ..
-        }) => true,
-        ComparatorKind::Made(Procedures {
-            hash: Value::Native(native),
-            ..
-        }) => matches!(
-            heap.native(native),
-            NativeCode::Carried(Carried::Protocol {
-                protocol: Protocol::Operation(Operation::DefaultHash),
-                ..
-            })
-        ),
-        ComparatorKind::Made(_)
-        | ComparatorKind::Pair { .. }
-        | ComparatorKind::Sequence(_)
-        | ComparatorKind::Equivalence(Equivalence::Eq | Equivalence::Eqv)
-        | ComparatorKind::Mapping { .. } => false,
-    }
+    let hash = match machine.heap.comparator(comparator).key_hash {
+        KeyHash::Identity => hash::identity_hash(machine.heap, key),
+        KeyHash::String => hash::string_hash(machine.heap, key)?,
+        KeyHash::StringCi => hash::string_ci_hash(machine.heap, key)?,
+        KeyHash::Default => return hash::default_hash(machine, key),
+        KeyHash::Own | KeyHash::None => return ask(machine, comparator, Question::Hash(key)),
+    };
+    Ok(Next::Answer(Answer::Hash(hash)))
 }
 
 /// A call of `procedure` with `arguments` whose value answers as a truth

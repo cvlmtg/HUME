@@ -69,6 +69,8 @@ pub(crate) enum Prepared<'h> {
 }
 
 impl<'h> Prepared<'h> {
+    /// What `equal?` reads of `a`. A value of a kind this does not name
+    /// compares as `eqv?` does.
     pub(crate) fn of(heap: &'h Heap, a: Value) -> Self {
         match a {
             Value::Pair(pair) => Self::Pair(pair),

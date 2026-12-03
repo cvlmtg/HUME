@@ -107,7 +107,7 @@ use rustc_hash::FxHashSet;
 
 use crate::builtin::{BinaryFn, Ranged2Fn, UnaryFn};
 use crate::code::{Arity, Closed, CodeRef, Direct, InlineOp, Protocol, Unit};
-use crate::comparators::{ComparatorKind, Equivalence};
+use crate::comparators::{ComparatorKind, ComparatorSlot, Equivalence};
 use crate::compiler::Environment;
 use crate::equivalence::Classes;
 use crate::error::{Error, ErrorKind};
@@ -596,15 +596,6 @@ pub(crate) struct ErrorObjectSlot {
     pub(crate) kind: ErrorKind,
     pub(crate) message: Value,
     pub(crate) irritants: Value,
-}
-
-/// A comparator: how it answers its four questions, with whether the
-/// ordering and the hash are ones its maker supplied. An unsupplied one is
-/// a procedure that raises, or a walk that reaches one.
-pub(crate) struct ComparatorSlot {
-    pub(crate) kind: ComparatorKind,
-    pub(crate) ordered: bool,
-    pub(crate) hashable: bool,
 }
 
 /// A mapping: the comparator that orders its keys, the root of the tree
@@ -2382,11 +2373,8 @@ impl Heap {
         if let Some(comparator) = self.equivalences[index] {
             return comparator;
         }
-        let comparator = self.alloc_comparator(ComparatorSlot {
-            kind: ComparatorKind::Equivalence(equivalence),
-            ordered: false,
-            hashable: true,
-        });
+        let kind = ComparatorKind::Equivalence(equivalence);
+        let comparator = self.alloc_comparator(ComparatorSlot::new(self, kind, false, true));
         self.equivalences[index] = Some(comparator);
         comparator
     }
@@ -2396,11 +2384,8 @@ impl Heap {
         if let Some(comparator) = self.default_comparator {
             return comparator;
         }
-        let comparator = self.alloc_comparator(ComparatorSlot {
-            kind: ComparatorKind::Default,
-            ordered: true,
-            hashable: true,
-        });
+        let slot = ComparatorSlot::new(self, ComparatorKind::Default, true, true);
+        let comparator = self.alloc_comparator(slot);
         self.default_comparator = Some(comparator);
         comparator
     }

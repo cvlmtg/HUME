@@ -22,9 +22,9 @@ use super::{Collection, Kind, answer_truth, comparable, narrow, relate, shared_c
 use crate::builtin::{Builtin, Variable};
 use crate::code::Relation;
 use crate::comparators::hash::default_hash;
-use crate::comparators::{self, ComparatorKind, Question, ask, holds};
+use crate::comparators::{self, ComparatorKind, ComparatorSlot, Question, ask, holds};
 use crate::error::Error;
-use crate::heap::{ComparatorHandle, ComparatorSlot, Heap};
+use crate::heap::{ComparatorHandle, Heap};
 use crate::operation::{Answer, Machine, Next, Pending};
 use crate::value::Value;
 
@@ -59,11 +59,8 @@ shared!(
 
 /// A new comparator of the collections of `kind`, which a set or a bag is.
 fn over_elements(heap: &mut Heap, kind: ComparatorKind) -> Value {
-    Value::Comparator(heap.alloc_comparator(ComparatorSlot {
-        kind,
-        ordered: false,
-        hashable: true,
-    }))
+    let slot = ComparatorSlot::new(heap, kind, false, true);
+    Value::Comparator(heap.alloc_comparator(slot))
 }
 
 /// The variables SRFI 113 binds to the comparators of sets and of bags.
@@ -96,20 +93,14 @@ fn over_default(heap: &mut Heap, over: fn(&mut Heap, ComparatorHandle) -> Value)
 /// A new comparator of mappings, whose values `values` compares.
 fn over_mappings(heap: &mut Heap, values: ComparatorHandle) -> Value {
     let ordered = heap.comparator(values).ordered;
-    Value::Comparator(heap.alloc_comparator(ComparatorSlot {
-        kind: ComparatorKind::Mapping { values },
-        ordered,
-        hashable: false,
-    }))
+    let slot = ComparatorSlot::new(heap, ComparatorKind::Mapping { values }, ordered, false);
+    Value::Comparator(heap.alloc_comparator(slot))
 }
 
 /// A new comparator of hashmaps, whose values `values` compares.
 fn over_hashmaps(heap: &mut Heap, values: ComparatorHandle) -> Value {
-    Value::Comparator(heap.alloc_comparator(ComparatorSlot {
-        kind: ComparatorKind::Hashmap { values },
-        ordered: false,
-        hashable: true,
-    }))
+    let slot = ComparatorSlot::new(heap, ComparatorKind::Hashmap { values }, false, true);
+    Value::Comparator(heap.alloc_comparator(slot))
 }
 
 /// Starts the comparator of collections of `kind` whose values `values`

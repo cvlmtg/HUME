@@ -144,8 +144,8 @@ enum Step {
 pub(crate) struct Typing {
     inquiry: Inquiry,
     subject: Subject,
-    /// The registered comparator whose type test is asked.
-    index: usize,
+    /// The registered comparators left to ask, from the one being asked.
+    candidates: Candidates,
     /// The registered comparator that accepted the first value, if any.
     first: Option<usize>,
 }
@@ -235,6 +235,38 @@ pub(super) fn asks_registered(heap: &Heap, value: Value) -> bool {
 /// ranks `rank`: one of no named kind, while a comparator is registered.
 fn asked_at(heap: &Heap, rank: u8) -> bool {
     rank == UNNAMED && heap.registered(0).is_some()
+}
+
+/// The registered comparators not yet asked whether they accept one value,
+/// in registration order: the first that accepts it compares and hashes it.
+#[derive(Clone, Copy)]
+pub(super) struct Candidates(usize);
+
+impl Candidates {
+    pub(super) const ALL: Self = Self(0);
+
+    /// Asks the next one's type test of `object`, after pushing the entry
+    /// `awaiting` makes to take its answer. `None` when none is left.
+    pub(super) fn ask(
+        self,
+        machine: &mut Machine<'_>,
+        object: Value,
+        awaiting: impl FnOnce(Self) -> Pending,
+    ) -> Option<Result<Next, Error>> {
+        let registered = machine.heap.registered(self.0)?;
+        machine.push_entry(awaiting(self));
+        Some(ask(machine, registered, Question::TypeTest(object)))
+    }
+
+    /// The index of the one asked when it accepts, and otherwise the
+    /// candidates after it.
+    pub(super) fn answered(self, accepts: bool) -> Result<usize, Self> {
+        if accepts {
+            Ok(self.0)
+        } else {
+            Err(Self(self.0 + 1))
+        }
+    }
 }
 
 /// What the kinds of two values leave to do.
@@ -591,40 +623,44 @@ fn type_values(
         Typing {
             inquiry,
             subject: Subject::First,
-            index: 0,
+            candidates: Candidates::ALL,
             first: None,
         },
     )
 }
 
-/// Asks the type test of the registered comparator `typing` is at, of the
-/// value it types, or goes on when there is none left.
+/// Asks the next of `typing`'s candidates whether it accepts the value
+/// `typing` types, or goes on when there is none left.
 fn type_next(machine: &mut Machine<'_>, typing: Typing) -> Result<Next, Error> {
-    let Some(registered) = machine.heap.registered(typing.index) else {
-        return typed(machine, typing, None);
-    };
     let object = match typing.subject {
         Subject::First => machine.peek(1),
         Subject::Second => machine.peek(0),
     };
-    machine.push_entry(Pending::Default(Entry::Typing(typing)));
-    ask(machine, registered, Question::TypeTest(object))
+    let awaiting = |candidates| {
+        Pending::Default(Entry::Typing(Typing {
+            candidates,
+            ..typing
+        }))
+    };
+    match typing.candidates.ask(machine, object, awaiting) {
+        Some(next) => next,
+        None => typed(machine, typing, None),
+    }
 }
 
 /// Resumes `typing` with whether the registered comparator it asked accepts
 /// the value.
 fn resume_typing(machine: &mut Machine<'_>, typing: Typing, accepts: bool) -> Result<Next, Error> {
-    if accepts {
-        let index = typing.index;
-        return typed(machine, typing, Some(index));
+    match typing.candidates.answered(accepts) {
+        Ok(found) => typed(machine, typing, Some(found)),
+        Err(candidates) => type_next(
+            machine,
+            Typing {
+                candidates,
+                ..typing
+            },
+        ),
     }
-    type_next(
-        machine,
-        Typing {
-            index: typing.index + 1,
-            ..typing
-        },
-    )
 }
 
 /// Goes on with the value `typing` types accepted by the registered
@@ -635,7 +671,7 @@ fn typed(machine: &mut Machine<'_>, typing: Typing, found: Option<usize>) -> Res
             machine,
             Typing {
                 subject: Subject::Second,
-                index: 0,
+                candidates: Candidates::ALL,
                 first: found,
                 ..typing
             },
