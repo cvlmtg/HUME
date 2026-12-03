@@ -8,7 +8,7 @@ use crate::sequence::pairwise;
 use crate::value::Value;
 
 /// `value` as a boolean, for an argument whose template is boolean.
-fn boolean(value: Value) -> Result<bool, Error> {
+pub(crate) fn boolean(value: Value) -> Result<bool, Error> {
     match value {
         Value::Bool(b) => Ok(b),
         _ => Err(Error::not_a_boolean(value)),

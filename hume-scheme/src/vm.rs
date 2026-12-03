@@ -1484,10 +1484,6 @@ impl Vm {
         argc: usize,
         place: Place,
     ) -> Result<(), Error> {
-        let site = |vm: &Self, heap: &Heap| match place {
-            Place::Above => None,
-            Place::InPlace => vm.running_site(heap),
-        };
         match call {
             NativeCall::Function(function) => {
                 self.apply_native(heap, &function, argc)?;
@@ -1498,13 +1494,10 @@ impl Vm {
             }
             NativeCall::Values(delivering) => {
                 let count = self.produce(heap, delivering, argc)?;
-                match place {
-                    Place::Above => self.deliver(heap, count),
-                    Place::InPlace => self.finish(heap, count),
-                }
+                self.hand_over(heap, count, place)
             }
             NativeCall::Loop(kind) => {
-                let site = site(self, heap);
+                let site = self.site_at(heap, place);
                 let start = self.admit(place)?;
                 self.loop_frame(heap, kind, argc, site, start)
             }
@@ -1521,12 +1514,12 @@ impl Vm {
                     self.stacks[operator_at + 1] = escape;
                     return self.call_native(heap, argc, Place::Above);
                 }
-                let site = site(self, heap);
+                let site = self.site_at(heap, place);
                 let start = self.admit_control(place, call)?;
                 self.control_frame(heap, call, argc, site, start)
             }
             NativeCall::Evaluation(call) => {
-                let site = site(self, heap);
+                let site = self.site_at(heap, place);
                 let start = self.admit(place)?;
                 self.evaluation_frame(heap, call, argc, site, start);
                 Ok(())
@@ -1535,10 +1528,26 @@ impl Vm {
         }
     }
 
-    /// The site a frame that takes the running frame's place is at.
-    fn running_site(&self, heap: &Heap) -> Option<Site> {
-        let frame = self.stacks.top().expect("a running VM has a frame");
-        self.stacks.site(frame, heap)
+    /// The site of a frame started where `place` says: the running frame's
+    /// when it takes that frame's place.
+    fn site_at(&self, heap: &Heap, place: Place) -> Option<Site> {
+        match place {
+            Place::Above => None,
+            Place::InPlace => {
+                let frame = self.stacks.top().expect("a running VM has a frame");
+                self.stacks.site(frame, heap)
+            }
+        }
+    }
+
+    /// Hands the top `count` values of the stack over as the values of a
+    /// call made where `place` says, which ends the running frame when the
+    /// call took its place.
+    fn hand_over(&mut self, heap: &mut Heap, count: usize, place: Place) -> Result<(), Error> {
+        match place {
+            Place::Above => self.deliver(heap, count),
+            Place::InPlace => self.finish(heap, count),
+        }
     }
 
     /// What the call of `native`, the operator below the top `argc` values

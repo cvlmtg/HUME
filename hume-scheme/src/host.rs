@@ -16,6 +16,7 @@ use crate::error::Error;
 use crate::heap::{Heap, NativeHandle, StringHandle};
 use crate::lists;
 use crate::sequence::Indexed;
+use crate::strings;
 use crate::symbol::Symbol;
 use crate::value::Value;
 
@@ -120,19 +121,12 @@ fn current_jiffy(host: &dyn Host, _: &mut Heap) -> Result<Value, Error> {
         .map_err(|_| Error::exact_overflow(&[]))
 }
 
-/// A new immutable string of `text`.
-fn frozen_string(heap: &mut Heap, text: String) -> Value {
-    let string = Value::String(heap.alloc_string(text));
-    heap.freeze(string);
-    string
-}
-
 /// `command-line`: a new list, whose strings are immutable.
 fn command_line(host: &dyn Host, heap: &mut Heap) -> Result<Value, Error> {
     let arguments: Vec<Value> = host
         .command_line()
         .into_iter()
-        .map(|argument| frozen_string(heap, argument))
+        .map(|argument| strings::frozen(heap, argument))
         .collect();
     Ok(lists::from_slice(heap, &arguments))
 }
@@ -140,7 +134,7 @@ fn command_line(host: &dyn Host, heap: &mut Heap) -> Result<Value, Error> {
 fn get_environment_variable(host: &dyn Host, heap: &mut Heap, name: Value) -> Result<Value, Error> {
     let name = StringHandle::narrow(name)?;
     let value = host.environment_variable(&heap.string(name).to_str());
-    Ok(value.map_or(Value::Bool(false), |value| frozen_string(heap, value)))
+    Ok(value.map_or(Value::Bool(false), |value| strings::frozen(heap, value)))
 }
 
 /// `get-environment-variables`: a new alist, immutable throughout.

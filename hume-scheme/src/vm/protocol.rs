@@ -189,8 +189,7 @@ impl Vm {
                 LoopState::Member | LoopState::Assoc => {
                     if value.is_true() {
                         let [found] = self.values(layout.kept());
-                        self.stacks.push(found);
-                        self.stacks.end_keeping(1);
+                        self.stacks.end_with(found);
                         return Ok(());
                     }
                 }
@@ -207,8 +206,7 @@ impl Vm {
         };
         if !called {
             let value = self.exhausted(heap, index);
-            self.stacks.push(value);
-            self.stacks.end_keeping(1);
+            self.stacks.end_with(value);
             return Ok(());
         }
         let argc = self.stacks.height() - callee - 1;

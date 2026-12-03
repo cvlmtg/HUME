@@ -128,11 +128,7 @@ fn let_(expander: &mut Expander<'_>, site: &Site, operands: ProperRest) -> Resul
         Some((Stx::Identifier(tag), rest)) => (Some(tag), rest),
         _ => (None, operands),
     };
-    let parts = head_and_body(heap, &rest);
-    let Some((bindings, body)) = parts else {
-        return Err(expander.malformed(site));
-    };
-    let bindings = distinct_bindings(expander, site, &bindings)?;
+    let (bindings, body) = bindings_and_body(expander, site, &rest)?;
     Ok(let_of(tag, bindings, body))
 }
 
@@ -152,7 +148,7 @@ fn let_of(tag: Option<Identifier>, bindings: Vec<(Identifier, Stx)>, body: Prope
         None => procedure,
         Some(tag) => {
             let scope = vec![definition(tag.clone(), procedure), Stx::Identifier(tag)];
-            let_of(None, Vec::new(), ProperRest::of(scope))
+            body_scope(ProperRest::of(scope))
         }
     };
     Stx::proper(iter::once(operator).chain(inits).collect())
@@ -189,7 +185,7 @@ fn nested<B>(
     mut scope: impl FnMut(B, ProperRest) -> Stx,
 ) -> Stx {
     let Some(last) = bindings.pop() else {
-        return let_of(None, Vec::new(), body);
+        return body_scope(body);
     };
     let innermost = scope(last, body);
     bindings
@@ -209,7 +205,7 @@ fn nested<B>(
 /// `t` per variable: every init runs, left to right, before any variable
 /// is assigned, so an init that reaches a variable finds it unassigned.
 fn letrec(expander: &mut Expander<'_>, site: &Site, operands: ProperRest) -> Result<Stx, Error> {
-    let (bindings, body) = letrec_parts(expander, site, &operands)?;
+    let (bindings, body) = bindings_and_body(expander, site, &operands)?;
     let temporaries: Vec<Identifier> = bindings
         .iter()
         .map(|(variable, _)| fresh(expander, variable.clone()))
@@ -235,7 +231,7 @@ fn letrec_star(
     site: &Site,
     operands: ProperRest,
 ) -> Result<Stx, Error> {
-    let (bindings, body) = letrec_parts(expander, site, &operands)?;
+    let (bindings, body) = bindings_and_body(expander, site, &operands)?;
     Ok(letrec_star_of(bindings, body))
 }
 
@@ -246,10 +242,8 @@ fn letrec_star_of(bindings: Vec<(Identifier, Stx)>, body: ProperRest) -> Stx {
     let definitions = bindings
         .into_iter()
         .map(|(variable, init)| definition(variable, init));
-    let outer = definitions
-        .chain(iter::once(Stx::proper(vec![thunk(body)])))
-        .collect();
-    Stx::proper(vec![thunk(ProperRest::of(outer))])
+    let outer = definitions.chain(iter::once(body_scope(body))).collect();
+    body_scope(ProperRest::of(outer))
 }
 
 /// R7RS §4.2.2: "(let-values ⟨mv binding spec⟩ ⟨body⟩)", where "It is an
@@ -628,7 +622,7 @@ fn values_definition(
 fn values_scope(definitions: Vec<Stx>, renames: Vec<(Identifier, Stx)>, body: ProperRest) -> Stx {
     let inner = let_of(None, renames, body);
     let scope = definitions.into_iter().chain(iter::once(inner)).collect();
-    let_of(None, Vec::new(), ProperRest::of(scope))
+    body_scope(ProperRest::of(scope))
 }
 
 /// R7RS §4.2.1: "(and ⟨test1⟩ ...)": "If there are no expressions, then #t
@@ -1507,6 +1501,12 @@ fn unspecified() -> Stx {
     ])
 }
 
+/// `((lambda () . ⟨body⟩))`, what `(let () . ⟨body⟩)` rewrites to: `body`,
+/// a list of forms, in a scope of its own.
+fn body_scope(body: ProperRest) -> Stx {
+    Stx::proper(vec![thunk(body)])
+}
+
 /// `(lambda () . ⟨body⟩)`, a thunk of `body`, a list of forms.
 fn thunk(body: ProperRest) -> Stx {
     Stx::derived(
@@ -1798,9 +1798,9 @@ pub(super) fn distinct_bindings(
     Ok(bindings)
 }
 
-/// The distinct bindings and the body of the `letrec` or `letrec*` at
-/// `site`, of `operands`.
-fn letrec_parts(
+/// The distinct bindings and the body of the `let`, `letrec` or `letrec*`
+/// at `site`, of `operands`, those after the tag of a named `let`.
+fn bindings_and_body(
     expander: &mut Expander<'_>,
     site: &Site,
     operands: &ProperRest,

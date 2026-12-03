@@ -28,7 +28,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use crate::compiler::Export;
 use crate::error::Error;
 use crate::heap::{EnvironmentHandle, Heap};
-use crate::lists::{Step, Walk};
+use crate::lists::elements;
 use crate::symbol::Symbol;
 use crate::value::Value;
 pub(crate) use declaration::{Declaration, Included, define_library};
@@ -59,27 +59,18 @@ impl LibraryName {
     /// The library name `datum` stands for, `None` when it is no non-empty
     /// proper list of symbols and exact non-negative integers.
     pub(crate) fn parse(heap: &Heap, datum: Value) -> Option<Self> {
-        let mut walk = Walk::new(datum);
-        let mut parts = Vec::new();
-        loop {
-            match walk.next(heap) {
-                Step::Pair(pair) => parts.push(match heap.car(pair) {
-                    Value::Symbol(name) => {
-                        LibraryNamePart::Identifier(heap.symbol_name(name).into())
-                    }
-                    Value::Fixnum(integer) => {
-                        LibraryNamePart::Integer(u64::try_from(integer).ok()?)
-                    }
-                    _ => return None,
-                }),
-                Step::End(Value::EmptyList) if !parts.is_empty() => break,
-                Step::End(_) | Step::Again(_) => return None,
-            }
-        }
-        Some(Self {
-            parts: parts.into(),
-            datum,
-        })
+        let parts: Box<[LibraryNamePart]> = elements(heap, datum)
+            .ok()?
+            .into_iter()
+            .map(|member| match member {
+                Value::Symbol(name) => {
+                    Some(LibraryNamePart::Identifier(heap.symbol_name(name).into()))
+                }
+                Value::Fixnum(integer) => u64::try_from(integer).ok().map(LibraryNamePart::Integer),
+                _ => None,
+            })
+            .collect::<Option<_>>()?;
+        (!parts.is_empty()).then_some(Self { parts, datum })
     }
 
     /// The datum the name was read from.
@@ -205,9 +196,7 @@ impl Library {
 /// What `(scheme r5rs)` exports, read from the environment `standard`:
 /// what the report environments bind.
 pub(crate) fn r5rs_exports(heap: &mut Heap, standard: EnvironmentHandle) -> Vec<(Symbol, Export)> {
-    let table = standard::find(&[LibraryNamePart::Identifier("r5rs".into())])
-        .expect("the standard libraries include (scheme r5rs)");
-    standard_exports(table, heap, standard).collect()
+    exports_of(standard::R5RS.iter().copied(), heap, standard).collect()
 }
 
 /// What a library name names, the one place the order of the cases is

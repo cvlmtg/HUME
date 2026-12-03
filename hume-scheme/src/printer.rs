@@ -269,7 +269,7 @@ fn leaf_text(heap: &Heap, leaf: Leaf, style: Style, out: &mut String) {
                 if index > 0 {
                     out.push(' ');
                 }
-                append(out, format_args!("{byte}"));
+                out.push_str(Digits::of(i64::from(*byte), Radix::Decimal).as_str());
             }
             out.push(')');
         }

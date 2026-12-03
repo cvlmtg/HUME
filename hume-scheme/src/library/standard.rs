@@ -398,7 +398,7 @@ const WRITE: &[&str] = &["display", "write", "write-shared", "write-simple"];
 /// R7RS Appendix A's list for `(scheme r5rs)`, without the names of
 /// `(scheme complex)`, which this crate does not provide, and with the R5RS
 /// keywords that list omits.
-const R5RS: &[&str] = &[
+pub(super) const R5RS: &[&str] = &[
     "*",
     "+",
     "-",

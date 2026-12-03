@@ -463,12 +463,17 @@ pub(crate) struct Code {
 impl Code {
     /// The source range of the instruction at `pc`, if it recorded one.
     pub(crate) fn span(&self, pc: usize) -> Option<&Span> {
-        let index = self
-            .spans
-            .binary_search_by_key(&pc, |&(at, _)| at as usize)
-            .ok()?;
-        Some(&self.spans[index].1)
+        span_at(&self.spans, pc)
     }
+}
+
+/// The source range `spans`, which is by ascending pc, records for the
+/// instruction at `pc`, if any.
+pub(crate) fn span_at(spans: &[(u32, Span)], pc: usize) -> Option<&Span> {
+    let index = spans
+        .binary_search_by_key(&pc, |&(at, _)| at as usize)
+        .ok()?;
+    Some(&spans[index].1)
 }
 
 /// The entry points of a code. A top-level form's code is one clause that

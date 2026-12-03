@@ -130,7 +130,6 @@ fn pass(
         ends.push(clause.entry as usize);
     }
     ends.push(instructions.len());
-    ends.sort_unstable();
     let mut current: Option<Written> = None;
     let mut clause_cells = 0;
     let mut next_clause = entries.iter().peekable();
@@ -200,33 +199,29 @@ fn pass(
             }
             Ok::<(), String>(())
         };
-        let cell = |cell: u32| {
-            if cell < clause_cells {
+        let within = |index: u32, len: usize, past: &str| {
+            if (index as usize) < len {
                 Ok(())
             } else {
-                Err(format!(
-                    "{instr:?} at {pc} names a cell past its clause's cells"
-                ))
+                Err(format!("{instr:?} at {pc} names {past}"))
             }
         };
-        let capture = |capture: u32| {
-            if (capture as usize) < code.captures.len() {
-                Ok(())
-            } else {
-                Err(format!(
-                    "{instr:?} at {pc} names a capture past the code's captures"
-                ))
-            }
+        let cell = |cell| {
+            within(
+                cell,
+                clause_cells as usize,
+                "a cell past its clause's cells",
+            )
         };
-        let constant = |constant: u32| {
-            if (constant as usize) < constants {
-                Ok(())
-            } else {
-                Err(format!(
-                    "{instr:?} at {pc} names a constant past the unit's constants"
-                ))
-            }
+        let capture = |capture| {
+            within(
+                capture,
+                code.captures.len(),
+                "a capture past the code's captures",
+            )
         };
+        let constant =
+            |constant| within(constant, constants, "a constant past the unit's constants");
         let mut ends_path = false;
         match instr {
             Instr::Move { dst, src } => {
@@ -358,12 +353,9 @@ fn pass(
                 read(&written, src)?;
                 jump(&written, pc, target)?;
             }
-            Instr::JumpUnless { a, b, target, .. } => {
-                read(&written, a)?;
-                read(&written, b)?;
-                jump(&written, pc, target)?;
-            }
-            Instr::JumpUnlessEq { a, b, target } | Instr::JumpUnlessChars { a, b, target, .. } => {
+            Instr::JumpUnless { a, b, target, .. }
+            | Instr::JumpUnlessEq { a, b, target }
+            | Instr::JumpUnlessChars { a, b, target, .. } => {
                 read(&written, a)?;
                 read(&written, b)?;
                 jump(&written, pc, target)?;

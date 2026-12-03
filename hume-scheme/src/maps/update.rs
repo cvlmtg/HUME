@@ -37,63 +37,37 @@ use crate::lists;
 use crate::operation::{Answer, Machine, Next, Operation, Pending};
 use crate::value::Value;
 
-/// The procedures that mappings and hashmaps share and that take a caller's
-/// key or build from keys, as a table of those of `$kind` named from
-/// `$prefix`.
-macro_rules! shared {
-    ($table:ident, $prefix:literal, $kind:expr) => {
+/// The procedures of `$kind`, named from `$prefix`, that take a caller's
+/// keys or build from keys, as the table `$table`: the lookups `$lookup`,
+/// the constructors, of keys given `$one` at a time or as the list
+/// `$many`, which `$from` names, then the pure and the linear updater of
+/// each `$rule`, named by `$suffix`, and the deletions.
+macro_rules! updaters {
+    (
+        $table:ident, $prefix:literal, $kind:expr,
+        [$($lookup:ident),*],
+        $one:expr, $from:literal, $many:expr,
+        [$(($suffix:literal, $rule:expr)),*]
+    ) => {
         pub(crate) const $table: &[Builtin] = &[
-            Builtin::operation(Operation::Lookup(Lookup::Contains($kind))),
-            Builtin::operation(Operation::Lookup(Lookup::RefDefault($kind))),
-            Builtin::operation(Operation::Lookup(Lookup::Ref($kind))),
-            updater(&Update::constructor($kind, $prefix, Entries::Pairs)),
-            updater(&Update::constructor(
-                $kind,
-                concat!("alist->", $prefix),
-                Entries::Alist,
-            )),
+            $(Builtin::operation(Operation::Lookup(Lookup::$lookup($kind))),)*
+            updater(&Update::constructor($kind, $prefix, $one)),
+            updater(&Update::constructor($kind, concat!($from, $prefix), $many)),
             updater(&Update::linear(
                 $kind,
-                concat!("alist->", $prefix, "!"),
+                concat!($from, $prefix, "!"),
                 Rule::Adjoin,
-                Entries::Alist,
+                $many,
             )),
-            updater(&Update::pure(
-                $kind,
-                concat!($prefix, "-adjoin"),
-                Rule::Adjoin,
-                Entries::Pairs,
-            )),
-            updater(&Update::linear(
-                $kind,
-                concat!($prefix, "-adjoin!"),
-                Rule::Adjoin,
-                Entries::Pairs,
-            )),
-            updater(&Update::pure(
-                $kind,
-                concat!($prefix, "-set"),
-                Rule::Set,
-                Entries::Pairs,
-            )),
-            updater(&Update::linear(
-                $kind,
-                concat!($prefix, "-set!"),
-                Rule::Set,
-                Entries::Pairs,
-            )),
-            updater(&Update::pure(
-                $kind,
-                concat!($prefix, "-replace"),
-                Rule::Replace,
-                Entries::Pairs,
-            )),
-            updater(&Update::linear(
-                $kind,
-                concat!($prefix, "-replace!"),
-                Rule::Replace,
-                Entries::Pairs,
-            )),
+            $(
+                updater(&Update::pure($kind, concat!($prefix, $suffix), $rule, $one)),
+                updater(&Update::linear(
+                    $kind,
+                    concat!($prefix, $suffix, "!"),
+                    $rule,
+                    $one,
+                )),
+            )*
             updater(&Update::pure(
                 $kind,
                 concat!($prefix, "-delete"),
@@ -122,6 +96,28 @@ macro_rules! shared {
     };
 }
 
+/// The procedures that mappings and hashmaps share and that take a caller's
+/// key or build from keys, as a table of those of `$kind` named from
+/// `$prefix`.
+macro_rules! shared {
+    ($table:ident, $prefix:literal, $kind:expr) => {
+        updaters!(
+            $table,
+            $prefix,
+            $kind,
+            [Contains, RefDefault, Ref],
+            Entries::Pairs,
+            "alist->",
+            Entries::Alist,
+            [
+                ("-adjoin", Rule::Adjoin),
+                ("-set", Rule::Set),
+                ("-replace", Rule::Replace)
+            ]
+        );
+    };
+}
+
 shared!(MAPPING_PROCEDURES, "mapping", Kind::Ordered);
 shared!(HASHMAP_PROCEDURES, "hashmap", Kind::Hashmap);
 
@@ -129,70 +125,16 @@ shared!(HASHMAP_PROCEDURES, "hashmap", Kind::Hashmap);
 /// elements, as a table of those of `$kind` named from `$prefix`.
 macro_rules! elements {
     ($table:ident, $prefix:literal, $kind:expr) => {
-        pub(crate) const $table: &[Builtin] = &[
-            Builtin::operation(Operation::Lookup(Lookup::Contains($kind))),
-            Builtin::operation(Operation::Lookup(Lookup::Member($kind))),
-            updater(&Update::constructor($kind, $prefix, Entries::Keys)),
-            updater(&Update::constructor(
-                $kind,
-                concat!("list->", $prefix),
-                Entries::KeyList,
-            )),
-            updater(&Update::linear(
-                $kind,
-                concat!("list->", $prefix, "!"),
-                Rule::Adjoin,
-                Entries::KeyList,
-            )),
-            updater(&Update::pure(
-                $kind,
-                concat!($prefix, "-adjoin"),
-                Rule::Adjoin,
-                Entries::Keys,
-            )),
-            updater(&Update::linear(
-                $kind,
-                concat!($prefix, "-adjoin!"),
-                Rule::Adjoin,
-                Entries::Keys,
-            )),
-            updater(&Update::pure(
-                $kind,
-                concat!($prefix, "-replace"),
-                Rule::Replace,
-                Entries::Keys,
-            )),
-            updater(&Update::linear(
-                $kind,
-                concat!($prefix, "-replace!"),
-                Rule::Replace,
-                Entries::Keys,
-            )),
-            updater(&Update::pure(
-                $kind,
-                concat!($prefix, "-delete"),
-                Rule::Delete,
-                Entries::Keys,
-            )),
-            updater(&Update::linear(
-                $kind,
-                concat!($prefix, "-delete!"),
-                Rule::Delete,
-                Entries::Keys,
-            )),
-            updater(&Update::pure(
-                $kind,
-                concat!($prefix, "-delete-all"),
-                Rule::Delete,
-                Entries::KeyList,
-            )),
-            updater(&Update::linear(
-                $kind,
-                concat!($prefix, "-delete-all!"),
-                Rule::Delete,
-                Entries::KeyList,
-            )),
-        ];
+        updaters!(
+            $table,
+            $prefix,
+            $kind,
+            [Contains, Member],
+            Entries::Keys,
+            "list->",
+            Entries::KeyList,
+            [("-adjoin", Rule::Adjoin), ("-replace", Rule::Replace)]
+        );
     };
 }
 

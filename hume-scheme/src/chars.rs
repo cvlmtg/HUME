@@ -16,8 +16,6 @@ pub(crate) fn character(value: Value) -> Result<char, Error> {
     }
 }
 
-/// Whether the characters of `arguments`, each mapped by `key`, stand in
-/// `relation` to the one after them.
 /// Whether the characters `a` and `b` stand in `relation`: what a call of
 /// that relation's comparison with them returns, or raises.
 pub(crate) fn holds(relation: Relation, a: Value, b: Value) -> Result<bool, Error> {
@@ -44,6 +42,8 @@ impl CharClass {
     }
 }
 
+/// Whether the characters of `arguments`, each mapped by `key`, stand in
+/// `relation` to the one after them.
 fn compare(arguments: &[Value], relation: Relation, key: fn(char) -> char) -> Result<Value, Error> {
     relation.chain(arguments, character, key, |a, b| Some(a.cmp(b)))
 }
@@ -73,7 +73,6 @@ fn integer_to_char(argument: Value) -> Result<Value, Error> {
         .ok_or_else(|| Error::not_a_scalar_value(argument))
 }
 
-/// The character procedures, each under its report name.
 const fn compare_chars(relation: Relation) -> InlineOp {
     InlineOp::Binary(BinaryOp::CompareChars(relation))
 }
@@ -82,6 +81,7 @@ const fn char_is(class: CharClass) -> InlineOp {
     InlineOp::Unary(UnaryOp::CharIs(class))
 }
 
+/// The character procedures, each under its report name.
 pub(crate) const PROCEDURES: &[Builtin] = &[
     Builtin::unary("char?", |_, a| Ok(Value::Bool(matches!(a, Value::Char(_))))),
     Builtin::op("char=?", compare_chars(Relation::Equal)),

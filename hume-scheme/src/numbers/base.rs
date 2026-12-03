@@ -9,7 +9,7 @@ use super::{
     Number, compare_numbers, divide, fixnum_of, integer, nearest_quotient, number, rational,
 };
 use crate::builtin::index;
-use crate::code::{Arithmetic, Relation};
+use crate::code::Arithmetic;
 use crate::error::Error;
 use crate::flonum::{fraction, power_of_two};
 use crate::heap::Heap;
@@ -214,7 +214,7 @@ pub(super) fn lcm(_: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
     let mut multiple = Ok(Number::Exact(1));
     for &argument in arguments {
         let n = integer(argument)?;
-        zero |= n.to_f64() == 0.0;
+        zero |= n.is_zero();
         inexact |= matches!(n, Number::Inexact(_));
         if !zero {
             multiple = multiple.and_then(|multiple| least_common_multiple(multiple, n));
@@ -275,15 +275,14 @@ pub(super) fn rationalize(_: &mut Heap, a: Value, b: Value) -> Result<Value, Err
 /// positive, and an error otherwise. Similarly for 0.0^z, with inexact
 /// results" (§6.2.6).
 pub(super) fn expt(_: &mut Heap, base: Value, exponent: Value) -> Result<Value, Error> {
-    let zero = Value::Fixnum(0);
     match (number(base)?, number(exponent)?) {
-        (z1, z2) if Relation::Equal.holds(base, zero)? => {
-            let power = if Relation::Equal.holds(exponent, zero)? {
-                1
-            } else if Relation::Greater.holds(exponent, zero)? {
-                0
-            } else {
-                return Err(Error::undefined_power(base, exponent));
+        (z1, z2) if z1.is_zero() => {
+            let power = match compare_numbers(z2, Number::Exact(0)) {
+                Some(Ordering::Equal) => 1,
+                Some(Ordering::Greater) => 0,
+                Some(Ordering::Less) | None => {
+                    return Err(Error::undefined_power(base, exponent));
+                }
             };
             Ok(match (z1, z2) {
                 (Number::Exact(_), Number::Exact(_)) => Value::Fixnum(power),
@@ -357,11 +356,11 @@ enum Rounding {
 
 /// The integer division's operands: two integers, the second not zero.
 fn division_operands(n1: Value, n2: Value) -> Result<(Number, Number), Error> {
-    let operands = (integer(n1)?, integer(n2)?);
-    if Relation::Equal.holds(n2, Value::Fixnum(0))? {
+    let (dividend, divisor) = (integer(n1)?, integer(n2)?);
+    if divisor.is_zero() {
         return Err(Error::division_by_zero(n1, n2));
     }
-    Ok(operands)
+    Ok((dividend, divisor))
 }
 
 /// Whether the floored quotient of a division is one below the truncated

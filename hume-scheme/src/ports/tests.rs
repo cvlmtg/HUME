@@ -197,19 +197,19 @@ fn assert_ready_when_input_is_there<T: Buffer>(
     let log = Rc::new(InputLog::default());
     log.provide(b"ab", usize::MAX);
     let mut waits = Input::<T>::reading(log.stream(), true);
-    assert!(matches!(waits.ready(), Ok(false)));
+    assert!(!waits.ready());
     assert!(matches!(peek(&mut waits), Ok(Some(97))));
-    assert!(matches!(waits.ready(), Ok(true)));
+    assert!(waits.ready());
 
     let log = Rc::new(InputLog::default());
     let mut ended = Input::<T>::reading(log.stream(), true);
-    assert!(matches!(ended.ready(), Ok(false)));
+    assert!(!ended.ready());
     assert!(matches!(peek(&mut ended), Ok(None)));
-    assert!(matches!(ended.ready(), Ok(true)));
+    assert!(ended.ready());
 
     let log = Rc::new(InputLog::default());
     let never_waits = Input::<T>::reading(log.stream(), false);
-    assert!(matches!(never_waits.ready(), Ok(true)));
+    assert!(never_waits.ready());
     assert_eq!(log.reads(), 0);
 }
 

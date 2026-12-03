@@ -16,8 +16,9 @@ use crate::heap::{Heap, HeapRef, NativeCode};
 use crate::maps::{Trie, tree, trie};
 use crate::numbers::fixnum_of;
 use crate::operation::{Answer, Machine, Next, Operation, Pending};
-use crate::strings::{STRING_CI_EQUAL, STRING_EQUAL};
+use crate::strings::{self, STRING_CI_EQUAL, STRING_EQUAL};
 use crate::value::Value;
+use crate::{booleans, chars, symbols};
 
 /// `(hash-bound)`: every hash is below it.
 pub(crate) const BOUND: i64 = 1 << 32;
@@ -83,24 +84,18 @@ pub(crate) fn stored_hash(value: Value) -> u32 {
 }
 
 fn boolean(heap: &mut Heap, a: Value) -> Result<Value, Error> {
-    match a {
-        Value::Bool(_) => Ok(hash_value(atom_hash(heap, a))),
-        _ => Err(Error::not_a_boolean(a)),
-    }
+    booleans::boolean(a)?;
+    Ok(hash_value(atom_hash(heap, a)))
 }
 
 fn character(heap: &mut Heap, a: Value) -> Result<Value, Error> {
-    match a {
-        Value::Char(_) => Ok(hash_value(atom_hash(heap, a))),
-        _ => Err(Error::not_a_character(a)),
-    }
+    chars::character(a)?;
+    Ok(hash_value(atom_hash(heap, a)))
 }
 
 fn character_ci(heap: &mut Heap, a: Value) -> Result<Value, Error> {
-    match a {
-        Value::Char(c) => Ok(hash_value(atom_hash(heap, Value::Char(simple_fold(c))))),
-        _ => Err(Error::not_a_character(a)),
-    }
+    let folded = Value::Char(simple_fold(chars::character(a)?));
+    Ok(hash_value(atom_hash(heap, folded)))
 }
 
 fn string(heap: &mut Heap, a: Value) -> Result<Value, Error> {
@@ -112,10 +107,8 @@ fn string_ci(heap: &mut Heap, a: Value) -> Result<Value, Error> {
 }
 
 fn symbol(heap: &mut Heap, a: Value) -> Result<Value, Error> {
-    match a {
-        Value::Symbol(_) => Ok(hash_value(atom_hash(heap, a))),
-        _ => Err(Error::not_a_symbol(a)),
-    }
+    symbols::symbol(a)?;
+    Ok(hash_value(atom_hash(heap, a)))
 }
 
 /// SRFI 128 gives `number-hash` no NaN: "the comparator objects ... are not
@@ -182,14 +175,19 @@ impl Implied {
     /// string, which the type test of a comparator made for strings keeps
     /// out.
     pub(crate) fn hash(self, heap: &Heap, key: Value) -> Result<u32, Error> {
-        match (self, key) {
-            (Self::Identity, _) => Ok(identity_hash(heap, key)),
-            (Self::Default, _) => {
+        match self {
+            Self::Identity => Ok(identity_hash(heap, key)),
+            Self::Default => {
                 unreachable!("the default hash is a walk, which a comparator asks")
             }
-            (Self::String, Value::String(_)) => Ok(atom_hash(heap, key)),
-            (Self::StringCi, Value::String(s)) => Ok(of_chars(fold_chars(heap.string(s).chars()))),
-            (Self::String | Self::StringCi, _) => Err(Error::not_a_string(key)),
+            Self::String => {
+                strings::string(key)?;
+                Ok(atom_hash(heap, key))
+            }
+            Self::StringCi => {
+                let text = heap.string(strings::string(key)?);
+                Ok(of_chars(fold_chars(text.chars())))
+            }
         }
     }
 }
@@ -245,15 +243,34 @@ pub(crate) fn default_hash(machine: &mut Machine<'_>, value: Value) -> Result<Ne
 /// Whether `value` is a pair, a vector, a mapping, a hashmap, a set or a
 /// bag, whose content `default-hash` reads.
 fn compound(value: Value) -> bool {
-    matches!(
-        value,
+    match value {
         Value::Pair(_)
-            | Value::Vector(_)
-            | Value::Mapping(_)
-            | Value::Hashmap(_)
-            | Value::Set(_)
-            | Value::Bag(_)
-    )
+        | Value::Vector(_)
+        | Value::Mapping(_)
+        | Value::Hashmap(_)
+        | Value::Set(_)
+        | Value::Bag(_) => true,
+        Value::Fixnum(_)
+        | Value::Flonum(_)
+        | Value::Char(_)
+        | Value::Bool(_)
+        | Value::EmptyList
+        | Value::Unspecified
+        | Value::Eof
+        | Value::Symbol(_)
+        | Value::Keyword(_)
+        | Value::String(_)
+        | Value::Bytevector(_)
+        | Value::Native(_)
+        | Value::Closure(_)
+        | Value::Record(_)
+        | Value::RecordType(_)
+        | Value::ErrorObject(_)
+        | Value::Promise(_)
+        | Value::Comparator(_)
+        | Value::Environment(_)
+        | Value::Port(_) => false,
+    }
 }
 
 /// What the walk's hash is: that of the value `default-hash` was given,

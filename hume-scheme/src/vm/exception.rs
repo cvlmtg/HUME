@@ -52,7 +52,7 @@
 //! is caught there or starts a failing frame of its own for the winds still
 //! linked. §6.10: after "is called whenever it exits that dynamic extent".
 
-use super::control::{Control, Controlling, Leave, Leaving, LeavingState};
+use super::control::{Control, Controlling, Leave, LeavingState};
 use super::dynamic::DynamicEnv;
 use super::room::{Place, Start};
 use super::stacks::{Activation, ControlIndex, View};
@@ -376,28 +376,20 @@ impl Vm {
         let base = self.stacks.height();
         self.stacks.push(object);
         let failing = Controlling {
-            control: Control::Leave {
-                kind: Leave::Failing,
-                stage: Leaving::Start,
-                leaving: self.join_leaving(self.index_of(&start)),
-            },
+            control: self.leave(Leave::Failing, &start),
             site: None,
         };
         self.start(base, Activation::Control(failing), start);
     }
 
-    /// Runs one round of the running frame, a failing frame at `stage`
-    /// whose slots start at the stack index `base`.
+    /// Runs one round of the running frame, a failing frame whose slots
+    /// start at the stack index `base`.
     pub(super) fn failing_round(
         &mut self,
         heap: &mut Heap,
         control: ControlIndex,
         base: usize,
-        stage: Leaving,
     ) -> Result<(), Stop> {
-        if let Leaving::After = stage {
-            self.stacks.pop();
-        }
         if self.leave_toward(heap, control, None)? {
             return Ok(());
         }

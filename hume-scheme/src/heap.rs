@@ -64,19 +64,10 @@
 //! marks the environments it imports from, which mark the locations of
 //! its imported bindings.
 //!
-//! [`Heap::store_car`], [`Heap::store_cdr`], [`Heap::put_car`],
-//! [`Heap::put_cdr`], [`Heap::store_element`], [`Heap::vector_put`],
-//! [`Heap::vector_fill`], [`Heap::vector_copy`], [`Heap::bytevector_put`],
-//! [`Heap::bytevector_write`], [`Heap::bytevector_copy`],
-//! [`Heap::record_set`], [`Heap::set_box`], [`Heap::string_put`],
-//! [`Heap::string_fill`],
-//! [`Heap::string_copy`], [`Heap::string_push`],
-//! [`Heap::set_promise_state`], [`Heap::promise_update`],
-//! [`Heap::environment_mut`], [`Heap::port_mut`] and [`Heap::flush_ports`]
-//! are the only writes to a live object's contents. Each goes through
-//! [`Arena::change`], [`Arena::store`], [`Arena::change_from`] or
-//! [`Arena::change_each`], which note a write to an old object for the
-//! next young collection.
+//! Every write to a live object's contents goes through [`Arena::change`],
+//! [`Arena::store`], [`Arena::change_from`] or [`Arena::change_each`],
+//! which keep the heap's byte count and note a write to an old object for
+//! the next young collection.
 //! [`Heap::string_shrink`] changes only a string's spare capacity.
 //!
 //! Every write to the contents of a pair, vector or string, and a program's
@@ -864,128 +855,45 @@ impl HeapRef {
     }
 }
 
-impl From<PairHandle> for HeapRef {
-    fn from(PairHandle(slot): PairHandle) -> Self {
-        Self::Pair(slot)
-    }
+/// Makes each handle type the [`HeapRef`] of its arena's kind.
+macro_rules! heap_refs {
+    ($($handle:ident => $kind:ident,)*) => {$(
+        impl From<$handle> for HeapRef {
+            fn from($handle(slot): $handle) -> Self {
+                Self::$kind(slot)
+            }
+        }
+    )*};
 }
 
-impl From<VectorHandle> for HeapRef {
-    fn from(VectorHandle(slot): VectorHandle) -> Self {
-        Self::Vector(slot)
-    }
-}
-
-impl From<StringHandle> for HeapRef {
-    fn from(StringHandle(slot): StringHandle) -> Self {
-        Self::String(slot)
-    }
-}
-
-impl From<BytevectorHandle> for HeapRef {
-    fn from(BytevectorHandle(slot): BytevectorHandle) -> Self {
-        Self::Bytevector(slot)
-    }
-}
-
-impl From<NativeHandle> for HeapRef {
-    fn from(NativeHandle(slot): NativeHandle) -> Self {
-        Self::Native(slot)
-    }
-}
-
-impl From<ClosureHandle> for HeapRef {
-    fn from(ClosureHandle(slot): ClosureHandle) -> Self {
-        Self::Closure(slot)
-    }
-}
-
-impl From<RecordHandle> for HeapRef {
-    fn from(RecordHandle(slot): RecordHandle) -> Self {
-        Self::Record(slot)
-    }
-}
-
-impl From<RecordTypeHandle> for HeapRef {
-    fn from(RecordTypeHandle(slot): RecordTypeHandle) -> Self {
-        Self::RecordType(slot)
-    }
-}
-
-impl From<ErrorObjectHandle> for HeapRef {
-    fn from(ErrorObjectHandle(slot): ErrorObjectHandle) -> Self {
-        Self::ErrorObject(slot)
-    }
-}
-
-impl From<PromiseHandle> for HeapRef {
-    fn from(PromiseHandle(slot): PromiseHandle) -> Self {
-        Self::Promise(slot)
-    }
-}
-
-impl From<PromiseStateHandle> for HeapRef {
-    fn from(PromiseStateHandle(slot): PromiseStateHandle) -> Self {
-        Self::PromiseState(slot)
-    }
-}
-
-impl From<ComparatorHandle> for HeapRef {
-    fn from(ComparatorHandle(slot): ComparatorHandle) -> Self {
-        Self::Comparator(slot)
-    }
-}
-
-impl From<MappingHandle> for HeapRef {
-    fn from(MappingHandle(slot): MappingHandle) -> Self {
-        Self::Mapping(slot)
-    }
-}
-
-impl From<TreeNodeHandle> for HeapRef {
-    fn from(TreeNodeHandle(slot): TreeNodeHandle) -> Self {
-        Self::TreeNode(slot)
-    }
-}
-
-impl From<HashmapHandle> for HeapRef {
-    fn from(HashmapHandle(slot): HashmapHandle) -> Self {
-        Self::Hashed(slot)
-    }
-}
-
-impl From<SetHandle> for HeapRef {
-    fn from(SetHandle(slot): SetHandle) -> Self {
-        Self::Hashed(slot)
-    }
-}
-
-impl From<BagHandle> for HeapRef {
-    fn from(BagHandle(slot): BagHandle) -> Self {
-        Self::Hashed(slot)
-    }
-}
-
-impl From<TrieNodeHandle> for HeapRef {
-    fn from(TrieNodeHandle(slot): TrieNodeHandle) -> Self {
-        Self::TrieNode(slot)
-    }
-}
-
-impl From<EnvironmentHandle> for HeapRef {
-    fn from(EnvironmentHandle(slot): EnvironmentHandle) -> Self {
-        Self::Environment(slot)
-    }
-}
-
-impl From<PortHandle> for HeapRef {
-    fn from(PortHandle(slot): PortHandle) -> Self {
-        Self::Port(slot)
-    }
+heap_refs! {
+    PairHandle => Pair,
+    VectorHandle => Vector,
+    StringHandle => String,
+    BytevectorHandle => Bytevector,
+    NativeHandle => Native,
+    ClosureHandle => Closure,
+    RecordHandle => Record,
+    RecordTypeHandle => RecordType,
+    ErrorObjectHandle => ErrorObject,
+    PromiseHandle => Promise,
+    PromiseStateHandle => PromiseState,
+    ComparatorHandle => Comparator,
+    MappingHandle => Mapping,
+    TreeNodeHandle => TreeNode,
+    HashmapHandle => Hashed,
+    SetHandle => Hashed,
+    BagHandle => Hashed,
+    TrieNodeHandle => TrieNode,
+    EnvironmentHandle => Environment,
+    PortHandle => Port,
 }
 
 /// What an arena slot holds, and the bytes it owns beyond the slot.
 trait Object: Sized {
+    /// The reference to the object of this kind in a slot.
+    const REF: fn(SlotRef) -> HeapRef;
+
     /// Whether the object holds values or handles a collection traces, so
     /// a write to an old one is noted for the next young collection. An
     /// object whose only writes hold no reference sets it to `false`.
@@ -1001,15 +909,20 @@ trait Object: Sized {
     }
 }
 
-impl Object for PairSlot {}
+impl Object for PairSlot {
+    const REF: fn(SlotRef) -> HeapRef = HeapRef::Pair;
+}
 
 impl Object for Box<[Value]> {
+    const REF: fn(SlotRef) -> HeapRef = HeapRef::Vector;
+
     fn payload_bytes(&self) -> usize {
         self.len() * mem::size_of::<Value>()
     }
 }
 
 impl Object for Text {
+    const REF: fn(SlotRef) -> HeapRef = HeapRef::String;
     const REFERS: bool = false;
 
     fn payload_bytes(&self) -> usize {
@@ -1018,6 +931,7 @@ impl Object for Text {
 }
 
 impl Object for Box<[u8]> {
+    const REF: fn(SlotRef) -> HeapRef = HeapRef::Bytevector;
     const REFERS: bool = false;
 
     fn payload_bytes(&self) -> usize {
@@ -1026,6 +940,8 @@ impl Object for Box<[u8]> {
 }
 
 impl Object for NativeCode {
+    const REF: fn(SlotRef) -> HeapRef = HeapRef::Native;
+
     fn payload_bytes(&self) -> usize {
         match self {
             NativeCode::Record {
@@ -1052,48 +968,69 @@ impl Object for NativeCode {
 }
 
 impl Object for ClosureSlot {
+    const REF: fn(SlotRef) -> HeapRef = HeapRef::Closure;
+
     fn payload_bytes(&self) -> usize {
         self.captures.len() * mem::size_of::<Variable>()
     }
 }
 
 impl Object for RecordSlot {
+    const REF: fn(SlotRef) -> HeapRef = HeapRef::Record;
+
     fn payload_bytes(&self) -> usize {
         self.fields.len() * mem::size_of::<Value>()
     }
 }
 
-impl Object for ErrorObjectSlot {}
+impl Object for ErrorObjectSlot {
+    const REF: fn(SlotRef) -> HeapRef = HeapRef::ErrorObject;
+}
 
-impl Object for PromiseSlot {}
+impl Object for PromiseSlot {
+    const REF: fn(SlotRef) -> HeapRef = HeapRef::Promise;
+}
 
-impl Object for PromiseState {}
+impl Object for PromiseState {
+    const REF: fn(SlotRef) -> HeapRef = HeapRef::PromiseState;
+}
 
-impl Object for ComparatorSlot {}
+impl Object for ComparatorSlot {
+    const REF: fn(SlotRef) -> HeapRef = HeapRef::Comparator;
+}
 
 impl Object for MappingSlot {
+    const REF: fn(SlotRef) -> HeapRef = HeapRef::Mapping;
     const REFERS: bool = false;
 }
 
-impl Object for TreeNode {}
+impl Object for TreeNode {
+    const REF: fn(SlotRef) -> HeapRef = HeapRef::TreeNode;
+}
 
 impl Object for HashedSlot {
+    const REF: fn(SlotRef) -> HeapRef = HeapRef::Hashed;
     const REFERS: bool = false;
 }
 
 impl Object for TrieNode {
+    const REF: fn(SlotRef) -> HeapRef = HeapRef::TrieNode;
+
     fn payload_bytes(&self) -> usize {
         self.children.len() * mem::size_of::<Child>()
     }
 }
 
 impl Object for Environment {
+    const REF: fn(SlotRef) -> HeapRef = HeapRef::Environment;
+
     fn payload_bytes(&self) -> usize {
         self.owned_bytes()
     }
 }
 
 impl Object for Port {
+    const REF: fn(SlotRef) -> HeapRef = HeapRef::Port;
     const REFERS: bool = false;
 
     fn payload_bytes(&self) -> usize {
@@ -1103,17 +1040,35 @@ impl Object for Port {
 
 /// A record type's slot is its name.
 impl Object for Symbol {
+    const REF: fn(SlotRef) -> HeapRef = HeapRef::RecordType;
     const REFERS: bool = false;
 }
 
 /// A box's slot is its value, `None` while its variable is unassigned.
-impl Object for Option<Value> {}
+impl Object for Option<Value> {
+    const REF: fn(SlotRef) -> HeapRef = HeapRef::Box;
+}
 
 /// One arena slot. A free slot keeps the generation of the object it last
 /// held, so a handle to that object does not match the slot's next object.
 enum Slot<T> {
     Free { generation: u32 },
     Occupied(Live<T>),
+}
+
+impl<T: Object> Slot<T> {
+    /// Frees the slot if it holds an object, taking that object's bytes
+    /// off `live_bytes`. It stays inline in the sweep loops, which run it
+    /// on every slot.
+    #[inline(always)]
+    fn free(&mut self, live_bytes: &mut usize) {
+        if let Slot::Occupied(live) = self {
+            *live_bytes -= live.object.bytes();
+            *self = Slot::Free {
+                generation: live.generation,
+            };
+        }
+    }
 }
 
 /// An occupied slot's object and what the slot keeps beside it.
@@ -1198,22 +1153,6 @@ impl<T> Arena<T> {
             Reach::Mark => self.mark(slot),
             Reach::Enter => Some(self.get(slot)),
         }
-    }
-
-    /// The slots of the old objects a write changed since the last
-    /// collection, which are old and unwritten again.
-    fn take_written(&mut self) -> impl Iterator<Item = SlotRef> + '_ {
-        let owner = self.owner;
-        self.reclaim.take_written().into_iter().map(move |index| {
-            let Slot::Occupied(live) = &self.slots[index as usize] else {
-                unreachable!("a written slot holds the object written");
-            };
-            SlotRef {
-                owner,
-                index,
-                generation: live.generation,
-            }
-        })
     }
 }
 
@@ -1474,6 +1413,10 @@ trait Sweep {
     /// young collection marks.
     fn begin_young(&mut self);
 
+    /// Moves to `written` the old objects a write changed since the last
+    /// collection, which are old and unwritten again.
+    fn take_written(&mut self, written: &mut Vec<HeapRef>);
+
     /// Frees every occupied slot left unmarked, taking its bytes off
     /// `live_bytes`. The free list takes every free slot but those after the
     /// last live one, which [`Sweep::release`] releases.
@@ -1501,26 +1444,28 @@ impl<T: Object> Sweep for Arena<T> {
         self.reclaim.begin_young(self.slots.len());
     }
 
+    fn take_written(&mut self, written: &mut Vec<HeapRef>) {
+        let owner = self.owner;
+        written.extend(self.reclaim.take_written().into_iter().map(|index| {
+            let Slot::Occupied(live) = &self.slots[index as usize] else {
+                unreachable!("a written slot holds the object written");
+            };
+            T::REF(SlotRef {
+                owner,
+                index,
+                generation: live.generation,
+            })
+        }));
+    }
+
     fn sweep(&mut self, live_bytes: &mut usize) {
-        self.reclaim.sweep(self.slots.iter_mut(), |slot| {
-            if let Slot::Occupied(live) = slot {
-                *live_bytes -= live.object.bytes();
-                *slot = Slot::Free {
-                    generation: live.generation,
-                };
-            }
-        });
+        self.reclaim
+            .sweep(self.slots.iter_mut(), |slot| slot.free(live_bytes));
     }
 
     fn sweep_young(&mut self, live_bytes: &mut usize) {
-        self.reclaim.sweep_young(&mut self.slots, |slot| {
-            if let Slot::Occupied(live) = slot {
-                *live_bytes -= live.object.bytes();
-                *slot = Slot::Free {
-                    generation: live.generation,
-                };
-            }
-        });
+        self.reclaim
+            .sweep_young(&mut self.slots, |slot| slot.free(live_bytes));
     }
 
     fn slot_bytes(&self) -> usize {
@@ -1609,14 +1554,13 @@ pub struct Heap {
     /// between comparisons so one does not grow it again.
     equal_classes: RefCell<Classes>,
     /// The bytes of every occupied slot, with the payloads they own. Every
-    /// write goes through [`Arena::change`], [`Arena::change_from`] or
-    /// [`Arena::change_each`], so this is the sum of the occupied slots'
-    /// [`Object::bytes`].
+    /// write goes through [`Arena::change`], [`Arena::store`],
+    /// [`Arena::change_from`] or [`Arena::change_each`], so this is the sum
+    /// of the occupied slots' [`Object::bytes`].
     live_bytes: usize,
-    /// The live bytes at which [`Heap::needs_collection`] turns true.
+    /// The live bytes at which [`Heap::needs_collection`] turns true: what
+    /// the last collection kept and [`COLLECTION_FLOOR`] more.
     threshold: usize,
-    /// The live bytes the last collection kept.
-    kept: usize,
     /// The live bytes the last full collection kept.
     full_kept: usize,
     /// The bytes a collection keeps at which the next one a safe point runs
@@ -1692,7 +1636,6 @@ impl Default for Heap {
             equal_classes: RefCell::default(),
             live_bytes: 0,
             threshold: COLLECTION_FLOOR,
-            kept: 0,
             full_kept: 0,
             full_threshold: COLLECTION_FLOOR,
             #[cfg(test)]
@@ -2231,11 +2174,11 @@ impl Heap {
         arity: Arity,
         function: impl NativeFn,
     ) -> NativeHandle {
-        let closed = Rc::new(Closed::Registered {
+        let closed = Closed::Registered {
             arity,
             function: Box::new(function),
-        });
-        self.alloc_native_slot(NativeCode::Closed { name, closed })
+        };
+        self.alloc_closed(name, closed)
     }
 
     /// Allocates a builtin called `name` that runs `function`, which takes
@@ -2690,6 +2633,11 @@ impl Heap {
         self.live_bytes >= self.threshold
     }
 
+    /// The live bytes the last collection kept.
+    fn kept(&self) -> usize {
+        self.threshold - COLLECTION_FLOOR
+    }
+
     /// The collection a safe point runs, if [`Heap::needs_collection`]: a
     /// full one once the bytes the last collection kept reach
     /// `full_threshold`, and a young one otherwise.
@@ -2701,7 +2649,7 @@ impl Heap {
         if !self.needs_collection() {
             return None;
         }
-        Some(if self.kept >= self.full_threshold {
+        Some(if self.kept() >= self.full_threshold {
             Collection::Full
         } else {
             Collection::Young
@@ -2715,9 +2663,9 @@ impl Heap {
     /// collection, so this one comes well before a safe point's, and the
     /// floor stops a heap that keeps little from running one at every pause.
     pub(crate) fn idle_collection(&self) -> Option<Collection> {
-        if self.kept.saturating_sub(self.full_kept) >= COLLECTION_FLOOR {
+        if self.kept().saturating_sub(self.full_kept) >= COLLECTION_FLOOR {
             Some(Collection::Full)
-        } else if self.live_bytes > self.kept {
+        } else if self.live_bytes > self.kept() {
             Some(Collection::Young)
         } else {
             None
@@ -2778,7 +2726,6 @@ impl Heap {
             equal_classes: _,
             live_bytes: _,
             threshold: _,
-            kept: _,
             full_kept: _,
             full_threshold: _,
             #[cfg(test)]
@@ -2863,7 +2810,11 @@ impl Heap {
                     arena.begin_young();
                 }
                 pending.extend(self.locations.values().filter_map(HeapRef::of));
-                for object in self.written() {
+                let mut written = Vec::new();
+                for arena in self.arenas() {
+                    arena.take_written(&mut written);
+                }
+                for object in written {
                     self.trace(object, Reach::Enter, collection, &mut pending, &mut seen);
                 }
             }
@@ -2885,7 +2836,6 @@ impl Heap {
         }
         self.live_bytes = live_bytes;
         self.threshold = live_bytes + COLLECTION_FLOOR;
-        self.kept = live_bytes;
         if let Collection::Full = collection {
             let slot_bytes = self.locations.slot_bytes()
                 + self
@@ -2911,38 +2861,6 @@ impl Heap {
             self.stats.kept = self.live_bytes;
             self.stats.kept_peak = self.stats.kept_peak.max(self.live_bytes);
         }
-    }
-
-    /// The old objects a write changed since the last collection. A mapping,
-    /// hashmap, set or bag header is not listed: the one write to it sets
-    /// `spent`, which holds no reference.
-    fn written(&mut self) -> Vec<HeapRef> {
-        let Self {
-            pairs,
-            vectors,
-            natives,
-            closures,
-            records,
-            error_objects,
-            promises,
-            promise_states,
-            environments,
-            boxes,
-            ..
-        } = self;
-        pairs
-            .take_written()
-            .map(HeapRef::Pair)
-            .chain(vectors.take_written().map(HeapRef::Vector))
-            .chain(natives.take_written().map(HeapRef::Native))
-            .chain(closures.take_written().map(HeapRef::Closure))
-            .chain(records.take_written().map(HeapRef::Record))
-            .chain(error_objects.take_written().map(HeapRef::ErrorObject))
-            .chain(promises.take_written().map(HeapRef::Promise))
-            .chain(promise_states.take_written().map(HeapRef::PromiseState))
-            .chain(environments.take_written().map(HeapRef::Environment))
-            .chain(boxes.take_written().map(HeapRef::Box))
-            .collect()
     }
 
     /// Queues the objects `object` holds: when `reach` marks it, only if it

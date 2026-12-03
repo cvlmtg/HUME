@@ -9,11 +9,12 @@
 //! to any depth walks in constant Rust stack. It knows nothing about labels
 //! or text: the driver decides which containers to enter.
 //!
-//! Which values are containers is decided once, by [`Datum::of`], the
-//! printer's one match on [`Value`] outside its tests. The rest of the
-//! printer reads a value's kind through [`Container`] and [`Leaf`], so a new
-//! [`Value`] variant fails to compile here and then wherever its kind is
-//! handled.
+//! Which values are containers is decided by [`Datum::of`], which names
+//! every [`Value`] variant. The rest of the printer reads a value's kind
+//! through [`Container`] and [`Leaf`], so a new variant fails to compile
+//! here and then wherever its kind is handled. The walk that remembers
+//! nothing in [`mod@super::labels`] is the exception: it names the
+//! containers itself and takes any other value for a leaf.
 
 use std::iter;
 

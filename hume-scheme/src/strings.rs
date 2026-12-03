@@ -27,6 +27,13 @@ pub(crate) fn string(value: Value) -> Result<StringHandle, Error> {
     }
 }
 
+/// A new immutable string of `text`.
+pub(crate) fn frozen(heap: &mut Heap, text: String) -> Value {
+    let string = Value::String(heap.alloc_string(text));
+    heap.freeze(string);
+    string
+}
+
 impl Indexed for StringHandle {
     type Element = char;
 

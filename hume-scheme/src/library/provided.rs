@@ -42,8 +42,8 @@ pub(super) struct ProvidedLibrary {
 }
 
 impl ProvidedLibrary {
-    /// The name of each procedure and each syntax keyword the library
-    /// exports.
+    /// The name of each procedure, each variable and each syntax keyword
+    /// the library exports.
     pub(super) fn exports(&self) -> impl Iterator<Item = &'static str> {
         let procedures = self
             .tables

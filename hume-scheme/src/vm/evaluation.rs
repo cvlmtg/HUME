@@ -519,8 +519,8 @@ impl Vm {
                 match import_sets(heap, top, &slots[..sets.len()], importing)? {
                     Some(unloaded) => self.library_frame(heap, top, unloaded),
                     None => {
-                        self.stacks.push(Value::Unspecified);
-                        self.finish(heap, 1)
+                        self.stacks.end_with(Value::Unspecified);
+                        Ok(())
                     }
                 }
             }
@@ -530,8 +530,8 @@ impl Vm {
                     Some(unloaded) => self.library_frame(heap, top, unloaded),
                     None => {
                         heap.environment_mut(environment, |environment, _| environment.seal());
-                        self.stacks.push(Value::Environment(environment));
-                        self.finish(heap, 1)
+                        self.stacks.end_with(Value::Environment(environment));
+                        Ok(())
                     }
                 }
             }
@@ -548,8 +548,8 @@ impl Vm {
                             Delivered::Last => slots[Text::VALUE],
                             Delivered::Unspecified => Value::Unspecified,
                         };
-                        self.stacks.push(value);
-                        self.finish(heap, 1)
+                        self.stacks.end_with(value);
+                        Ok(())
                     }
                     Some(form) => self.form_round(heap, environment, form),
                 }
@@ -558,8 +558,8 @@ impl Vm {
                 let environment = load.environment;
                 match load.next_step(heap, top)? {
                     Step::Loaded => {
-                        self.stacks.push(Value::Unspecified);
-                        self.finish(heap, 1)
+                        self.stacks.end_with(Value::Unspecified);
+                        Ok(())
                     }
                     Step::Include {
                         source,

@@ -605,11 +605,7 @@ impl Vm {
                 return Ok(());
             }
             ControlCall::Continuation => Control::Continuation(Capture::Call),
-            ControlCall::Escape => Control::Leave {
-                kind: Leave::Escape { argc },
-                stage: Leaving::Start,
-                leaving: self.join_leaving(self.index_of(&start)),
-            },
+            ControlCall::Escape => self.leave(Leave::Escape { argc }, &start),
             ControlCall::Wind => {
                 self.check_procedures(base, &[BEFORE, THUNK, AFTER])?;
                 Control::Wind {
@@ -632,11 +628,7 @@ impl Vm {
                 self.prepare_port(heap, base, call)?;
                 Control::Port(call, Porting::Call)
             }
-            ControlCall::Exit(exit) => Control::Leave {
-                kind: Leave::Exit(exit),
-                stage: Leaving::Start,
-                leaving: self.join_leaving(self.index_of(&start)),
-            },
+            ControlCall::Exit(exit) => self.leave(Leave::Exit(exit), &start),
         };
         let activation = Activation::Control(Controlling { control, site });
         self.start(base, activation, start);
@@ -689,11 +681,16 @@ impl Vm {
             Control::Wind { stage, outer } => {
                 Ok(self.wind_round(heap, control, base, stage, outer)?)
             }
-            Control::Leave { kind, stage, .. } => match kind {
-                Leave::Escape { argc } => Ok(self.escape_round(heap, control, base, stage, argc)?),
-                Leave::Failing => self.failing_round(heap, control, base, stage),
-                Leave::Exit(exit) => self.exit_round(heap, control, base, exit, stage),
-            },
+            Control::Leave { kind, stage, .. } => {
+                if let Leaving::After = stage {
+                    self.stacks.pop();
+                }
+                match kind {
+                    Leave::Escape { argc } => Ok(self.escape_round(heap, control, base, argc)?),
+                    Leave::Failing => self.failing_round(heap, control, base),
+                    Leave::Exit(exit) => self.exit_round(heap, control, base, exit),
+                }
+            }
             Control::MakeParameter(stage) => {
                 Ok(self.make_parameter_round(heap, control, base, stage)?)
             }
@@ -758,19 +755,15 @@ impl Vm {
         self.call(heap, 1, Place::Above)
     }
 
-    /// Runs one round of the running frame, an exit frame of `exit` at
-    /// `stage` whose slots start at the stack index `base`.
+    /// Runs one round of the running frame, an exit frame of `exit` whose
+    /// slots start at the stack index `base`.
     fn exit_round(
         &mut self,
         heap: &mut Heap,
         control: ControlIndex,
         base: usize,
         exit: Exit,
-        stage: Leaving,
     ) -> Result<(), Stop> {
-        if let Leaving::After = stage {
-            self.stacks.pop();
-        }
         if let Exit::Exit = exit
             && self.leave_toward(heap, control, None)?
         {
@@ -809,8 +802,8 @@ impl Vm {
         }
         let (thunk, chains) = match heap.promise_state(promise) {
             PromiseState::Forced(value) => {
-                self.stacks.push(value);
-                return self.finish(heap, 1);
+                self.stacks.end_with(value);
+                return Ok(());
             }
             PromiseState::Delay(thunk) => (thunk, false),
             PromiseState::DelayForce(thunk) => (thunk, true),
@@ -868,19 +861,15 @@ impl Vm {
         }
     }
 
-    /// Runs one round of the running frame, an escape frame at `stage` with
-    /// `argc` arguments, whose slots start at the stack index `base`.
+    /// Runs one round of the running frame, an escape frame with `argc`
+    /// arguments, whose slots start at the stack index `base`.
     fn escape_round(
         &mut self,
         heap: &mut Heap,
         control: ControlIndex,
         base: usize,
-        stage: Leaving,
         argc: usize,
     ) -> Result<(), Error> {
-        if let Leaving::After = stage {
-            self.stacks.pop();
-        }
         let Value::Native(escape) = self.stacks[base - 1] else {
             unreachable!("an escape frame's operator is its escape procedure");
         };
@@ -893,6 +882,16 @@ impl Vm {
         self.drop_frames(continuation.frame, base..base + argc);
         self.environment = continuation.environment;
         self.deliver(heap, argc)
+    }
+
+    /// The control of a driver of `kind` about to start as `start` admitted
+    /// it, which joins [`Vm::leaving`] as the innermost driver.
+    pub(super) fn leave(&mut self, kind: Leave, start: &Start) -> Control {
+        Control::Leave {
+            kind,
+            stage: Leaving::Start,
+            leaving: self.join_leaving(self.index_of(start)),
+        }
     }
 
     /// Makes the driver frame that leaves winds at the index `driver`, the
@@ -1096,8 +1095,8 @@ impl Vm {
                 let value = self.stacks.pop();
                 let converter = self.stacks[base + CONVERTER];
                 let parameter = heap.alloc_parameter(value, Some(converter));
-                self.stacks.push(Value::Native(parameter));
-                self.finish(heap, 1)
+                self.stacks.end_with(Value::Native(parameter));
+                Ok(())
             }
         }
     }

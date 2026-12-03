@@ -32,6 +32,7 @@ use super::{Question, ask, holds};
 use crate::equivalence::equal;
 use crate::error::Error;
 use crate::heap::{Heap, HeapRef};
+use crate::maps::Collection;
 use crate::numbers;
 use crate::operation::{Answer, Machine, Next, Pending};
 use crate::value::{EqvKey, Value};
@@ -316,10 +317,8 @@ fn unnamed(heap: &Heap, inquiry: Inquiry, x: Value, y: Value) -> Result<Ordering
             Ordering::Less
         });
     }
-    if let (Value::Mapping(_), Value::Mapping(_))
-    | (Value::Hashmap(_), Value::Hashmap(_))
-    | (Value::Set(_), Value::Set(_))
-    | (Value::Bag(_), Value::Bag(_)) = (x, y)
+    if let (Some(a), Some(b)) = (Collection::of(x), Collection::of(y))
+        && a.kind() == b.kind()
     {
         return Err(Error::not_orderable(x, y));
     }
@@ -339,7 +338,18 @@ fn unnamed(heap: &Heap, inquiry: Inquiry, x: Value, y: Value) -> Result<Ordering
             Value::Set(_) => 11,
             Value::Bag(_) => 12,
             Value::Environment(_) => 13,
-            _ => 14,
+            Value::Port(_) => 14,
+            Value::EmptyList
+            | Value::Pair(_)
+            | Value::Bool(_)
+            | Value::Char(_)
+            | Value::String(_)
+            | Value::Symbol(_)
+            | Value::Fixnum(_)
+            | Value::Flonum(_)
+            | Value::Vector(_)
+            | Value::Bytevector(_)
+            | Value::Keyword(_) => unreachable!("a value of a named kind orders by that kind"),
         };
         (kind, HeapRef::of(value).map_or(0, HeapRef::identity))
     };

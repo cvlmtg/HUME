@@ -10,7 +10,7 @@ use crate::symbol::Symbol;
 use crate::value::Value;
 
 /// `value` as a symbol, for an argument whose template is symbol.
-fn symbol(value: Value) -> Result<Symbol, Error> {
+pub(crate) fn symbol(value: Value) -> Result<Symbol, Error> {
     match value {
         Value::Symbol(symbol) => Ok(symbol),
         _ => Err(Error::not_a_symbol(value)),
@@ -29,9 +29,7 @@ fn symbols_equal(_: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
 /// report makes changing it an error (§6.5).
 pub(crate) fn name_string(heap: &mut Heap, name: Symbol) -> Value {
     let name = heap.symbol_name(name).to_owned();
-    let string = Value::String(heap.alloc_string(name));
-    heap.freeze(string);
-    string
+    strings::frozen(heap, name)
 }
 
 fn symbol_to_string(heap: &mut Heap, a: Value) -> Result<Value, Error> {

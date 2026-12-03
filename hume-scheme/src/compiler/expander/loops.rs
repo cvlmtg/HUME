@@ -89,12 +89,6 @@ struct Reference {
     via: Option<LambdaId>,
 }
 
-/// What one walk of the form finds: each candidate's references.
-#[derive(Default)]
-struct Found {
-    references: FxHashMap<BindingId, Vec<Reference>>,
-}
-
 /// One step of the walk of [`references`].
 enum Step {
     Visit {
@@ -106,10 +100,12 @@ enum Step {
     Leave,
 }
 
-/// Walks the form once and finds where each of `candidates` is referenced
-/// and defined.
-fn references(ast: &Ast<Variable>, candidates: &FxHashMap<BindingId, Candidate>) -> Found {
-    let mut found = Found::default();
+/// Walks the form once and finds where each of `candidates` is referenced.
+fn references(
+    ast: &Ast<Variable>,
+    candidates: &FxHashMap<BindingId, Candidate>,
+) -> FxHashMap<BindingId, Vec<Reference>> {
+    let mut found: FxHashMap<BindingId, Vec<Reference>> = FxHashMap::default();
     // The lambdas whose code holds the node the walk is at, outermost
     // first, and the depth of each lambda the walk has entered.
     let mut path = vec![LambdaId::TOP_LEVEL];
@@ -128,16 +124,12 @@ fn references(ast: &Ast<Variable>, candidates: &FxHashMap<BindingId, Candidate>)
                 return;
             };
             let via = path.get(depth[candidate.host.0 as usize] + 1).copied();
-            found
-                .references
-                .entry(binding)
-                .or_default()
-                .push(Reference {
-                    call,
-                    lambda,
-                    tail,
-                    via,
-                });
+            found.entry(binding).or_default().push(Reference {
+                call,
+                lambda,
+                tail,
+                via,
+            });
         };
         let visit = |node| Step::Visit {
             node,
@@ -334,14 +326,13 @@ fn decide(ast: &Ast<Variable>, candidates: &FxHashMap<BindingId, Candidate>) -> 
 /// its own lambda, when there is one such reference and such a candidate
 /// holds it.
 fn entry_holder(
-    found: &Found,
+    found: &FxHashMap<BindingId, Vec<Reference>>,
     candidates: &FxHashMap<BindingId, Candidate>,
     by_lambda: &FxHashMap<LambdaId, BindingId>,
     binding: BindingId,
 ) -> Option<BindingId> {
     let lambda = candidates[&binding].lambda;
     let mut outside = found
-        .references
         .get(&binding)?
         .iter()
         .filter(|reference| reference.via != Some(lambda));
@@ -358,7 +349,7 @@ impl Deciding {
     /// records it as one when it is.
     fn decide(
         &mut self,
-        found: &Found,
+        found: &FxHashMap<BindingId, Vec<Reference>>,
         candidates: &FxHashMap<BindingId, Candidate>,
         binding: BindingId,
     ) -> Decision {
@@ -370,7 +361,7 @@ impl Deciding {
             value,
             ..
         } = *candidate;
-        let Some(references) = found.references.get(&binding) else {
+        let Some(references) = found.get(&binding) else {
             return Decision::NotLoop;
         };
         let mut entry = None;

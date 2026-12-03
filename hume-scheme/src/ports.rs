@@ -573,11 +573,14 @@ impl<T: Buffer> Input<T> {
         self.supplier = Supplier::Closed;
     }
 
-    /// Fails when the host supplied no stream for this port.
-    fn check_supplied(&self) -> Result<(), Fault> {
+    /// Raises unless the port, which `value` names, can be read: `port
+    /// closed` for a closed port, and `no host` for one over a stream no
+    /// host supplied.
+    fn readable(&self, value: Value) -> Result<(), Error> {
         match self.supplier {
-            Supplier::Absent(capability) => Err(Fault::NoHost(capability)),
-            Supplier::Memory | Supplier::Feed(_) | Supplier::Closed => Ok(()),
+            Supplier::Closed => Err(Error::port_closed(value)),
+            Supplier::Absent(capability) => Err(Error::no_host(capability)),
+            Supplier::Memory | Supplier::Feed(_) => Ok(()),
         }
     }
 
@@ -643,18 +646,16 @@ impl<T: Buffer> Input<T> {
 
     /// Whether the next character or byte, or the end of the input, is there
     /// to be read without waiting: the port holds input, its stream has
-    /// ended, or a read of its stream never waits. It asks no stream, so it
-    /// fails only for a port with no stream.
-    fn ready(&self) -> Result<bool, Fault> {
-        self.check_supplied()?;
-        Ok(match &self.supplier {
+    /// ended, or a read of its stream never waits. It asks no stream.
+    fn ready(&self) -> bool {
+        match &self.supplier {
             Supplier::Feed(feed) => {
                 !feed.waits
                     || feed.supply != Supply::Open
                     || self.position < self.buffer.as_bytes().len()
             }
             Supplier::Memory | Supplier::Absent(_) | Supplier::Closed => true,
-        })
+        }
     }
 }
 
@@ -681,7 +682,6 @@ impl Input<String> {
     /// The next line, or `None` at the end of the input. A line ends at LF,
     /// CR or CR LF, which is read and not part of the line.
     fn take_line(&mut self) -> Result<(Option<Text>, Consumed), Fault> {
-        self.check_supplied()?;
         let mut source = PortSource {
             input: self,
             failure: None,
@@ -716,7 +716,6 @@ impl Input<String> {
     /// The next `count` characters, or as many as there are, or `None` when
     /// none are left and `count` is not 0.
     fn take_text(&mut self, count: usize) -> Result<(Option<Text>, Consumed), Fault> {
-        self.check_supplied()?;
         // The first `scanned` unread bytes hold `counted` characters.
         let (mut counted, mut scanned) = (0, 0);
         while counted < count {
@@ -762,7 +761,6 @@ impl Input<Vec<u8>> {
     /// The next `count` bytes, or as many as there are, or `None` when none
     /// are left and `count` is not 0.
     fn take_bytes(&mut self, count: usize) -> Result<(Option<Vec<u8>>, Consumed), Fault> {
-        self.check_supplied()?;
         if count == 0 {
             return Ok((Some(Vec::new()), Consumed::of(0)));
         }
@@ -786,13 +784,11 @@ impl TextInput {
         }
     }
 
-    /// Takes the whole port out of its heap slot for a reader to parse, or
-    /// fails when the port has no stream to read. The slot holds an empty
-    /// placeholder until `read` puts the port back.
-    fn take_for_read(&mut self) -> Result<Self, Fault> {
-        self.input.check_supplied()?;
+    /// Takes the whole port out of its heap slot for a reader to parse.
+    /// The slot holds an empty placeholder until `read` puts the port back.
+    fn take_for_read(&mut self) -> Self {
         let placeholder = Self::new(Input::new(String::new(), Supplier::Closed));
-        Ok(mem::replace(self, placeholder))
+        mem::replace(self, placeholder)
     }
 }
 
@@ -946,23 +942,22 @@ pub(crate) fn check_port(heap: &Heap, value: Value) -> Result<(), Error> {
     narrow(heap, value, Wanted::Port).map(|_| ())
 }
 
-/// The textual input port `port` is, when it is one and open. Raises `not a
-/// textual input port` or `port closed` about `value`, which names `port`.
+/// The textual input port `port` is, when it is one that can be read.
+/// Raises `not a textual input port` about `value`, which names `port`, or
+/// what [`Input::readable`] raises.
 fn text_input(port: &mut Port, value: Value) -> Result<&mut TextInput, Error> {
     match &mut port.0 {
-        Kind::TextInput(port) if port.input.is_open() => Ok(port),
-        Kind::TextInput(_) => Err(Error::port_closed(value)),
+        Kind::TextInput(port) => port.input.readable(value).map(|()| port),
         Kind::BinaryInput(_) | Kind::TextOutput(_) | Kind::BinaryOutput(_) => {
             Err(Error::not_port("a textual input port", value))
         }
     }
 }
 
-/// As [`text_input`] for an open binary input port.
+/// As [`text_input`] for a binary input port.
 fn binary_input(port: &mut Port, value: Value) -> Result<&mut Input<Vec<u8>>, Error> {
     match &mut port.0 {
-        Kind::BinaryInput(port) if port.is_open() => Ok(port),
-        Kind::BinaryInput(_) => Err(Error::port_closed(value)),
+        Kind::BinaryInput(port) => port.readable(value).map(|()| port),
         Kind::TextInput(_) | Kind::TextOutput(_) | Kind::BinaryOutput(_) => {
             Err(Error::not_port("a binary input port", value))
         }
@@ -1211,7 +1206,7 @@ fn is_eof_object(_: &mut Heap, a: Value) -> Result<Value, Error> {
 /// about, or where it was when a fault stopped the reader.
 fn read(heap: &mut Heap, port: Value) -> Result<Value, Error> {
     let handle = handle_of(port)?;
-    let mut port = operate(heap, port, text_input, TextInput::take_for_read)?;
+    let mut port = operate(heap, port, text_input, |port| Ok(port.take_for_read()))?;
     let fold_case = port.fold_case;
     let outcome = port.input.consume(|input| {
         let stacks = port.stacks.get_or_insert_default();
@@ -1287,11 +1282,11 @@ fn peek_u8(heap: &mut Heap, port: Value) -> Result<Value, Error> {
 }
 
 fn char_ready(heap: &mut Heap, port: Value) -> Result<Value, Error> {
-    operate(heap, port, text_input, |port| port.input.ready()).map(Value::Bool)
+    operate(heap, port, text_input, |port| Ok(port.input.ready())).map(Value::Bool)
 }
 
 fn u8_ready(heap: &mut Heap, port: Value) -> Result<Value, Error> {
-    operate(heap, port, binary_input, |input| input.ready()).map(Value::Bool)
+    operate(heap, port, binary_input, |input| Ok(input.ready())).map(Value::Bool)
 }
 
 fn read_line(heap: &mut Heap, port: Value) -> Result<Value, Error> {
@@ -1530,8 +1525,8 @@ const DEFAULTING: &[Defaulting] = &[
 ];
 
 /// The procedures that call a procedure with a current port bound to the
-/// port of a file they open, each with its name, the argument counts it
-/// accepts and the direction of the port.
+/// port of a file they open, each with its name and the direction of the
+/// port.
 const BINDING: &[(&str, Direction)] = &[
     ("with-input-from-file", Direction::Input),
     ("with-output-to-file", Direction::Output),

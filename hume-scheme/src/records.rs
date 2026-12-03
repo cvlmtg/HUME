@@ -34,14 +34,15 @@ fn instance(
 }
 
 /// Runs the record procedure `procedure` on `arguments`, or raises the
-/// wrong-number error when its op takes no call of that many. R7RS §5.5: the constructor "returns a new record", whose fields
-/// not named in the constructor have unspecified initial values; the
-/// predicate "returns #t when given a value returned by the procedure bound
-/// to ⟨constructor name⟩ and #f for everything else"; an accessor "returns
-/// the current value of the corresponding field", and a modifier stores its
-/// second argument there, "an unspecified value is returned". "It is an
-/// error to pass an accessor a value which is not a record of the
-/// appropriate type", and a modifier such a first argument: both raise.
+/// wrong-number error when its op takes no call of that many. R7RS §5.5:
+/// the constructor "returns a new record", whose fields not named in the
+/// constructor have unspecified initial values; the predicate "returns #t
+/// when given a value returned by the procedure bound to ⟨constructor
+/// name⟩ and #f for everything else"; an accessor "returns the current
+/// value of the corresponding field", and a modifier stores its second
+/// argument there, "an unspecified value is returned". "It is an error to
+/// pass an accessor a value which is not a record of the appropriate
+/// type", and a modifier such a first argument: both raise.
 pub(crate) fn call(
     heap: &mut Heap,
     procedure: NativeHandle,

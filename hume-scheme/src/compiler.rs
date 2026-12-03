@@ -40,7 +40,7 @@ use rustc_hash::FxHashMap;
 
 use crate::code::{
     Arithmetic, BinaryOp, CaptureSource, Clause, Clauses, Code, Direct, DirectCall, ExtendedClause,
-    InlineOp, Instr, NumericOp, Reg, Relation, Takes, TernaryOp, UnaryOp, Unit,
+    InlineOp, Instr, NumericOp, Reg, Relation, Takes, TernaryOp, UnaryOp, Unit, span_at,
 };
 use crate::error::{Error, Location, Span};
 use crate::heap::{ClosureHandle, EnvironmentHandle, Heap, NativeHandle};
@@ -1117,11 +1117,7 @@ impl<'a> Emitter<'a> {
             self.push(Instr::Jump { target: head }, None);
             return;
         };
-        let span = self
-            .spans
-            .binary_search_by_key(&head, |&(pc, _)| pc)
-            .ok()
-            .map(|index| self.spans[index].1.clone());
+        let span = span_at(&self.spans, head as usize).cloned();
         self.push(test, span.as_ref());
         self.push(Instr::Jump { target: head + 1 }, None);
     }
@@ -1168,7 +1164,7 @@ impl<'a> Emitter<'a> {
     /// `free`, from which the operands are then evaluated.
     fn direct_first(&self, operands: &[NodeId], free: Reg) -> Reg {
         match operands {
-            &[operand] => self.register_operand(operand, &[], &mut free.clone(), &mut Vec::new()),
+            &[operand] => self.in_place(operand, &[]).unwrap_or(free),
             _ => free,
         }
     }
@@ -1581,13 +1577,9 @@ impl<'a> Emitter<'a> {
 
     /// The register an instruction reads the value of `node` from, an
     /// operand evaluated after those before it and before `later`, the
-    /// instruction's other operands: a variable in a register in that
-    /// register, when nothing assigns it or each of `later` is a constant
-    /// or a variable, so no code runs between its evaluation and the
-    /// instruction. No closure captures an assigned variable kept in a
-    /// register, so only code of its own frame assigns it. Any other value
-    /// is in the register `next`, which `node`'s code, queued in `queued`,
-    /// leaves it in.
+    /// instruction's other operands: the register [`Emitter::in_place`]
+    /// gives, and otherwise the register `next`, which `node`'s code,
+    /// queued in `queued`, leaves its value in.
     fn register_operand(
         &self,
         node: NodeId,
@@ -1595,6 +1587,22 @@ impl<'a> Emitter<'a> {
         next: &mut Reg,
         queued: &mut Vec<(NodeId, Reg)>,
     ) -> Reg {
+        self.in_place(node, later).unwrap_or_else(|| {
+            let register = *next;
+            *next = next.plus(1);
+            queued.push((node, register));
+            register
+        })
+    }
+
+    /// The register that holds the value of `node`, an operand an
+    /// instruction reads once `later`, its other operands evaluated after
+    /// it, have their values: that of a variable in a register, when
+    /// nothing assigns it or each of `later` is a constant or a variable,
+    /// so no code runs between its evaluation and the instruction. No
+    /// closure captures an assigned variable kept in a register, so only
+    /// code of its own frame assigns it.
+    fn in_place(&self, node: NodeId, later: &[NodeId]) -> Option<Reg> {
         let settled = |&later: &NodeId| {
             matches!(
                 self.ast.node(later).kind,
@@ -1606,12 +1614,10 @@ impl<'a> Emitter<'a> {
             && (!assigned || later.iter().all(settled))
             && let CaptureSource::Local(register) = self.source(self.lambda, binding)
         {
-            return register;
+            Some(register)
+        } else {
+            None
         }
-        let register = *next;
-        *next = next.plus(1);
-        queued.push((node, register));
-        register
     }
 
     /// The fixnum constant `node` is, when an instruction can hold it.

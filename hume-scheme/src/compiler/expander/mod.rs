@@ -877,6 +877,8 @@ impl Head {
 /// formals take, read when the application is.
 struct DirectLambda {
     operator: Element,
+    /// The operator's head, which denotes `lambda`.
+    keyword: Identifier,
     formals: Vec<Identifier>,
     body: Stx,
 }
@@ -1316,7 +1318,7 @@ impl Expander<'_> {
     ) -> Result<(), Error> {
         let (site, keyword) = self.site(form, enclosing, origin)?;
         if let Some(expanding) = site.head.expanding() {
-            let (site, entered, expanded) = self.expand(expanding, site, keyword)?;
+            let (entered, expanded) = self.expand(expanding, &site, keyword)?;
             self.tasks.extend(entered.map(Task::Leave));
             // What the form expands to is expanded under the form's span, in
             // its place, and before the form leaves the open path, so an
@@ -1331,13 +1333,13 @@ impl Expander<'_> {
             });
             return Ok(());
         }
-        let (site, entered, operands) = self.enter_form(site, keyword)?;
+        let (entered, operands) = self.enter_form(&site, keyword)?;
         self.tasks.extend(entered.map(Task::Leave));
+        let split = operands.split_first(self.heap);
         let operands = operands.len();
-        let first = site.form.spine(self.heap).nth(1).map(|element| element.stx);
-        match (site.head.core(), operands, first) {
+        match (site.head.core(), operands, split) {
             // §4.1.2: "(quote ⟨datum⟩) evaluates to ⟨datum⟩."
-            (Some(Core::Quote), 1, Some(quoted)) => {
+            (Some(Core::Quote), 1, Some((quoted, _))) => {
                 let datum = quoted.to_datum(self.heap);
                 self.push(NodeKind::Constant(datum), site.span);
             }
@@ -1348,7 +1350,7 @@ impl Expander<'_> {
                 self.schedule(&site, Shape::If { alternate }, 1, false);
             }
             // §4.1.6: "(set! ⟨variable⟩ ⟨expression⟩)".
-            (Some(Core::Set), 2, Some(Stx::Identifier(name))) => {
+            (Some(Core::Set), 2, Some((Stx::Identifier(name), _))) => {
                 let denotation = self.denote_here(&name);
                 // An import binds a variable of the library it came from,
                 // which no importer assigns, and nothing assigns a variable
@@ -1404,15 +1406,12 @@ impl Expander<'_> {
             }
             // §4.1.4: "(lambda ⟨formals⟩ ⟨body⟩)", whose ⟨formals⟩ may
             // also be SRFI 89's extended formals.
-            (Some(Core::Lambda), 2.., _) => {
-                let clause = site.form.cdr(self.heap).expect("a lambda has formals");
-                let formals = clause.car(self.heap).expect("a lambda has formals");
-                let body = clause.cdr(self.heap).expect("a lambda has a body");
+            (Some(Core::Lambda), 2.., Some((formals, body))) => {
                 if let Some((shape, names)) = identifier_formals(self.heap, &formals) {
                     let lambda = self.lambda(&site, LambdaClauses::default());
-                    self.parsed_clause(&site, lambda, shape, names, &body)?;
+                    self.parsed_clause(&site, lambda, shape, names, body.list())?;
                 } else {
-                    self.extended_lambda(&site, &formals, body)?;
+                    self.extended_lambda(&site, &formals, body.list())?;
                 }
             }
             // §4.2.9: "(case-lambda ⟨clause⟩ ...)", where "Each ⟨clause⟩
@@ -1442,13 +1441,13 @@ impl Expander<'_> {
             }
             // §4.3.1: "(let-syntax ⟨bindings⟩ ⟨body⟩)" and
             // "(letrec-syntax ⟨bindings⟩ ⟨body⟩)".
-            (Some(Core::LetSyntax | Core::LetrecSyntax), 2.., Some(bindings)) => {
-                self.let_syntax(&site, &bindings)?;
+            (Some(Core::LetSyntax | Core::LetrecSyntax), 2.., Some((bindings, body))) => {
+                self.let_syntax(&site, &bindings, body.list())?;
             }
             // §4.3.3: "(syntax-error ⟨message⟩ ⟨args⟩ ...)", where
             // "⟨message⟩ is a string literal". It "should signal an error as
             // soon as syntax-error is expanded".
-            (Some(Core::SyntaxError), 1.., Some(Stx::Datum(Value::String(message)))) => {
+            (Some(Core::SyntaxError), 1.., Some((Stx::Datum(Value::String(message)), _))) => {
                 return Err(self.syntax_error(&site, message));
             }
             // §4.1.3: "(⟨operator⟩ ⟨operand1⟩...)". §4.1.4: a lambda's
@@ -1469,25 +1468,6 @@ impl Expander<'_> {
             _ => return Err(self.malformed(&site)),
         }
         Ok(())
-    }
-
-    /// Opens the list form `form`, inside a form whose span is `enclosing`,
-    /// as [`Expander::site`] and then [`Expander::enter_use`] or
-    /// [`Expander::enter_form`] open it, and returns its site with its
-    /// entry on the open path, which the caller takes off again.
-    fn open(
-        &mut self,
-        form: Stx,
-        enclosing: Option<Span>,
-        origin: Option<Rc<Site>>,
-    ) -> Result<(Site, Option<Entered>), Error> {
-        let (site, keyword) = self.site(form, enclosing, origin)?;
-        if let Head::Macro(..) = site.head {
-            let (site, entered) = self.enter_use(site, keyword)?;
-            return Ok((site, Some(entered)));
-        }
-        let (site, entered, _) = self.enter_form(site, keyword)?;
-        Ok((site, entered))
     }
 
     /// The site the list form `form` is expanded at, inside a form whose
@@ -1546,14 +1526,10 @@ impl Expander<'_> {
 
     /// Enters the macro use at `site`, which may be an improper list, on the
     /// open path as [`Expander::enter`] has it.
-    fn enter_use(
-        &mut self,
-        site: Site,
-        keyword: Option<Identifier>,
-    ) -> Result<(Site, Entered), Error> {
+    fn enter_use(&mut self, site: &Site, keyword: Option<Identifier>) -> Result<Entered, Error> {
         match self.enter(&site.form, keyword) {
-            Some((_, entered)) => Ok((site, entered)),
-            None => Err(self.malformed(&site)),
+            Some((_, entered)) => Ok(entered),
+            None => Err(self.malformed(site)),
         }
     }
 
@@ -1562,43 +1538,41 @@ impl Expander<'_> {
     /// proper rest, and gives its operands, which are proper.
     fn enter_form(
         &mut self,
-        site: Site,
+        site: &Site,
         keyword: Option<Identifier>,
-    ) -> Result<(Site, Option<Entered>, ProperRest), Error> {
+    ) -> Result<(Option<Entered>, ProperRest), Error> {
         // A list a rewrite built from a proper rest is proper and acyclic,
         // and its keyword is never a definition's variable, so it is opened
         // without being entered.
         if let Some(length) = site.form.known_length() {
             let operands = ProperRest::operands(&site.form, self.heap, length);
-            return Ok((site, None, operands));
+            return Ok((None, operands));
         }
         match self.enter(&site.form, keyword) {
             Some((Some(length), entered)) => {
                 let operands = ProperRest::operands(&site.form, self.heap, length);
-                Ok((site, Some(entered), operands))
+                Ok((Some(entered), operands))
             }
-            Some((None, _)) | None => Err(self.malformed(&site)),
+            Some((None, _)) | None => Err(self.malformed(site)),
         }
     }
 
     /// Opens the form at `site` and expands it one step by `expanding`:
-    /// its site, its entry on the open path, and what it expands to.
+    /// its entry on the open path, and what it expands to.
     fn expand(
         &mut self,
         expanding: Expanding,
-        site: Site,
+        site: &Site,
         keyword: Option<Identifier>,
-    ) -> Result<(Site, Option<Entered>, Stx), Error> {
+    ) -> Result<(Option<Entered>, Stx), Error> {
         match expanding {
             Expanding::Macro(transformer) => {
-                let (site, entered) = self.enter_use(site, keyword)?;
-                let expanded = transformer.expand(self, &site)?;
-                Ok((site, Some(entered), expanded))
+                let entered = self.enter_use(site, keyword)?;
+                Ok((Some(entered), transformer.expand(self, site)?))
             }
             Expanding::Rewrite(rewrite) => {
-                let (site, entered, operands) = self.enter_form(site, keyword)?;
-                let expanded = rewrite(self, &site, operands)?;
-                Ok((site, entered, expanded))
+                let (entered, operands) = self.enter_form(site, keyword)?;
+                Ok((entered, rewrite(self, site, operands)?))
             }
         }
     }
@@ -1735,8 +1709,8 @@ impl Expander<'_> {
     /// Adds the lambda at `site`, whose formals `formals` are extended and
     /// whose body is `body`, and scans its body in a scope that binds the
     /// slots of its formals.
-    fn extended_lambda(&mut self, site: &Site, formals: &Stx, body: Stx) -> Result<(), Error> {
-        let extended = derived::extended_lambda(self, site, formals, &body)?;
+    fn extended_lambda(&mut self, site: &Site, formals: &Stx, body: &Stx) -> Result<(), Error> {
+        let extended = derived::extended_lambda(self, site, formals, body)?;
         let shape = extended.formals.shape();
         let clauses = LambdaClauses::Extended {
             clause: ClauseAst::default(),
@@ -1753,7 +1727,7 @@ impl Expander<'_> {
                 };
                 self.body(&site, &Stx::proper(vec![scope]))
             }
-            None => self.body(site, &body),
+            None => self.body(site, body),
         }
     }
 
@@ -1782,9 +1756,9 @@ impl Expander<'_> {
         self.body(site, body)
     }
 
-    /// Adds a clause to `lambda`, the form at `site`, that takes `arity`
-    /// arguments into the variables `names`, and opens its scope, which
-    /// binds them.
+    /// Adds a clause to `lambda`, the form at `site`, whose formals have
+    /// the shape `shape` and the variables `names`, and opens its scope,
+    /// which binds them.
     fn open_clause(
         &mut self,
         site: &Site,
@@ -1856,8 +1830,8 @@ impl Expander<'_> {
     fn direct_lambda(&self, site: &Site, operands: usize) -> Option<DirectLambda> {
         let heap = &*self.heap;
         let operator = site.form.spine(heap).next()?;
-        let keyword = operator.stx.car(heap)?;
-        let lambda = self.denote_here(keyword.identifier()?);
+        let keyword = operator.stx.car(heap)?.identifier()?.clone();
+        let lambda = self.denote_here(&keyword);
         if !matches!(
             lambda,
             Denotation::Top {
@@ -1877,6 +1851,7 @@ impl Expander<'_> {
         };
         (shape == takes_operands).then_some(DirectLambda {
             operator,
+            keyword,
             formals,
             body,
         })
@@ -1888,18 +1863,18 @@ impl Expander<'_> {
     fn scope(&mut self, site: &Site, direct: DirectLambda, operands: usize) -> Result<(), Error> {
         let DirectLambda {
             operator,
+            keyword,
             formals,
             body,
         } = direct;
         if let Some(holder) = operator.holder {
             self.path.insert(holder.into());
         }
-        let (lambda, entered) = self.open(operator.stx, site.span.clone(), site.origin.clone())?;
+        let headed = Some((keyword, Head::Core(Core::Lambda)));
+        let (lambda, keyword) =
+            self.site_headed(operator.stx, headed, site.span.clone(), site.origin.clone())?;
+        let (entered, _) = self.enter_form(&lambda, keyword)?;
         self.tasks.extend(entered.map(Task::Leave));
-        debug_assert!(
-            matches!(lambda.head, Head::Core(Core::Lambda)),
-            "an application's operands do not rebind `lambda`"
-        );
         self.open_scope();
         let parameters = self.bind_parameters(&lambda, &formals)?;
         self.tasks.push(Task::EndScope {
@@ -1923,7 +1898,7 @@ impl Expander<'_> {
     /// spec⟩s as well as the ⟨body⟩ within its region", so they are in the
     /// form's own scope. §5.3.2 counts the body of both among the bodies
     /// whose definitions are local to it.
-    fn let_syntax(&mut self, site: &Site, bindings: &Stx) -> Result<(), Error> {
+    fn let_syntax(&mut self, site: &Site, bindings: &Stx, body: &Stx) -> Result<(), Error> {
         let bindings = derived::distinct_bindings(self, site, bindings)?;
         let recursive = matches!(site.head, Head::Core(Core::LetrecSyntax));
         if recursive {
@@ -1945,12 +1920,7 @@ impl Expander<'_> {
             operands: 0,
             parameters: Vec::new(),
         });
-        let body = site
-            .form
-            .cdr(self.heap)
-            .and_then(|operands| operands.cdr(self.heap))
-            .expect("the form has a body");
-        self.body(site, &body)
+        self.body(site, body)
     }
 
     /// Binds `keyword` to `transformer` in the innermost scope, for the
@@ -2033,16 +2003,16 @@ impl Expander<'_> {
                 self.path.insert(holder.into());
             }
             let headed = Some((keyword.clone(), head));
-            let (site, opened) =
+            let (definition, opened) =
                 self.site_headed(form.element.stx, headed, form.span, form.origin)?;
-            let (definition, entered, role) = match role {
+            let (entered, role) = match role {
                 BodyRole::Splice(expanding) => {
-                    let (site, entered, expanded) = self.expand(expanding, site, opened)?;
-                    (site, entered, BodyRole::Splice(expanded))
+                    let (entered, expanded) = self.expand(expanding, &definition, opened)?;
+                    (entered, BodyRole::Splice(expanded))
                 }
                 BodyRole::Definition(kind) => {
-                    let (site, entered, _) = self.enter_form(site, opened)?;
-                    (site, entered, BodyRole::Definition(kind))
+                    let (entered, _) = self.enter_form(&definition, opened)?;
+                    (entered, BodyRole::Definition(kind))
                 }
             };
             // The form leaves the open path once the scan has read the forms
@@ -2792,7 +2762,11 @@ impl Expander<'_> {
         if !matches!(spec, Stx::Datum(Value::Pair(_)) | Stx::List(_)) {
             return Err(self.malformed(site));
         }
-        let (spec, entered) = self.open(spec, site.span.clone(), None)?;
+        let (spec, keyword) = self.site(spec, site.span.clone(), None)?;
+        let entered = match spec.head {
+            Head::Macro(..) => Some(self.enter_use(&spec, keyword)?),
+            _ => self.enter_form(&spec, keyword)?.0,
+        };
         if !matches!(spec.head, Head::Core(Core::SyntaxRules)) {
             return Err(self.malformed(site));
         }
@@ -3092,7 +3066,7 @@ impl Expander<'_> {
             .head
             .expanding()
             .expect("the form is a derived form or a macro use");
-        let (_, entered, expanded) = self.expand(expanding, site, keyword)?;
+        let (entered, expanded) = self.expand(expanding, &site, keyword)?;
         if let Some(entered) = entered {
             self.leave(&entered);
         }

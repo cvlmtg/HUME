@@ -218,10 +218,7 @@ impl Vm {
             }
             Framing::Without(place) => place,
         };
-        let site = match place {
-            Place::Above => None,
-            Place::InPlace => self.running_site(heap),
-        };
+        let site = self.site_at(heap, place);
         let start = self.admit(place)?;
         let operating = Operating {
             entries: driving.floor,
@@ -282,10 +279,7 @@ impl Vm {
             Framing::In(_) => self.finish(heap, count),
             Framing::Without(place) => {
                 self.stacks.lower(count, driving.base - 1);
-                match place {
-                    Place::Above => self.deliver(heap, count),
-                    Place::InPlace => self.finish(heap, count),
-                }
+                self.hand_over(heap, count, place)
             }
         }
     }

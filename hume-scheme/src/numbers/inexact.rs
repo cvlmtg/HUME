@@ -12,21 +12,14 @@ fn flonum(value: Value) -> Result<f64, Error> {
     Ok(number(value)?.to_f64())
 }
 
-/// `finite?`: every exact number is finite.
-pub(super) fn is_finite(_: &mut Heap, a: Value) -> Result<Value, Error> {
-    Ok(Value::Bool(flonum(a)?.is_finite()))
+/// Whether `value` as a flonum passes `test`.
+pub(super) fn tested(value: Value, test: fn(f64) -> bool) -> Result<Value, Error> {
+    Ok(Value::Bool(test(flonum(value)?)))
 }
 
-pub(super) fn is_infinite(_: &mut Heap, a: Value) -> Result<Value, Error> {
-    Ok(Value::Bool(flonum(a)?.is_infinite()))
-}
-
-pub(super) fn is_nan(_: &mut Heap, a: Value) -> Result<Value, Error> {
-    Ok(Value::Bool(flonum(a)?.is_nan()))
-}
-
-pub(super) fn exp(_: &mut Heap, a: Value) -> Result<Value, Error> {
-    Ok(Value::Flonum(flonum(a)?.exp()))
+/// `value` as a flonum through `function`.
+pub(super) fn applied(value: Value, function: fn(f64) -> f64) -> Result<Value, Error> {
+    Ok(Value::Flonum(function(flonum(value)?)))
 }
 
 /// `log`, the natural logarithm of `z1`, or with `z2` its logarithm to the
@@ -37,26 +30,6 @@ pub(super) fn log(_: &mut Heap, z1: Value, z2: Option<Value>) -> Result<Value, E
         None => z1.ln(),
         Some(z2) => z1.ln() / flonum(z2)?.ln(),
     }))
-}
-
-pub(super) fn sin(_: &mut Heap, a: Value) -> Result<Value, Error> {
-    Ok(Value::Flonum(flonum(a)?.sin()))
-}
-
-pub(super) fn cos(_: &mut Heap, a: Value) -> Result<Value, Error> {
-    Ok(Value::Flonum(flonum(a)?.cos()))
-}
-
-pub(super) fn tan(_: &mut Heap, a: Value) -> Result<Value, Error> {
-    Ok(Value::Flonum(flonum(a)?.tan()))
-}
-
-pub(super) fn asin(_: &mut Heap, a: Value) -> Result<Value, Error> {
-    Ok(Value::Flonum(flonum(a)?.asin()))
-}
-
-pub(super) fn acos(_: &mut Heap, a: Value) -> Result<Value, Error> {
-    Ok(Value::Flonum(flonum(a)?.acos()))
 }
 
 /// `atan`, the arctangent of `y`, or with `x` the angle of the point

@@ -87,6 +87,14 @@ impl Number {
         }
     }
 
+    /// Whether the number is zero, of either sign.
+    fn is_zero(self) -> bool {
+        match self {
+            Self::Exact(n) => n == 0,
+            Self::Inexact(x) => x == 0.0,
+        }
+    }
+
     /// The flonum nearest the number, ties to even.
     fn to_f64(self) -> f64 {
         match self {
@@ -342,16 +350,16 @@ pub(crate) const PROCEDURES: &[Builtin] = &[
     ),
     Builtin::unary_optional("number->string", text::number_to_string),
     Builtin::unary_optional("string->number", text::string_to_number),
-    Builtin::unary("finite?", inexact::is_finite),
-    Builtin::unary("infinite?", inexact::is_infinite),
-    Builtin::unary("nan?", inexact::is_nan),
-    Builtin::unary("exp", inexact::exp),
+    Builtin::unary("finite?", |_, a| inexact::tested(a, f64::is_finite)),
+    Builtin::unary("infinite?", |_, a| inexact::tested(a, f64::is_infinite)),
+    Builtin::unary("nan?", |_, a| inexact::tested(a, f64::is_nan)),
+    Builtin::unary("exp", |_, a| inexact::applied(a, f64::exp)),
     Builtin::unary_optional("log", inexact::log),
-    Builtin::unary("sin", inexact::sin),
-    Builtin::unary("cos", inexact::cos),
-    Builtin::unary("tan", inexact::tan),
-    Builtin::unary("asin", inexact::asin),
-    Builtin::unary("acos", inexact::acos),
+    Builtin::unary("sin", |_, a| inexact::applied(a, f64::sin)),
+    Builtin::unary("cos", |_, a| inexact::applied(a, f64::cos)),
+    Builtin::unary("tan", |_, a| inexact::applied(a, f64::tan)),
+    Builtin::unary("asin", |_, a| inexact::applied(a, f64::asin)),
+    Builtin::unary("acos", |_, a| inexact::applied(a, f64::acos)),
     Builtin::unary_optional("atan", inexact::atan),
     Builtin::unary("sqrt", inexact::sqrt),
 ];
