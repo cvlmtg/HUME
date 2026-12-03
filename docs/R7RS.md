@@ -640,16 +640,29 @@ own.
     hashed, and SRFI 113 sets and bags, all persistent, with `equal?` comparing them
     by content, `write` printing their contents, and SRFI 125's argument order for
     `set-map` and `set-unfold`.
-
-## Later steps
-
-- Embedding for `hume-scripting`: natives that reach the editor, opaque host types
-  with their own printing, equality and hashing, values rooted across evaluations,
-  an interrupt another thread can raise and no handler can catch, and error spans
-  mapped back to their source file. Printing becomes a call protocol that prints
-  a bounded part of the value each round and hands it to the port, so a print
-  whose text has no end, such as `write-simple` of a circular list, or whose text
-  is far larger than the value it prints, can be interrupted between rounds.
-- `hume-scripting`, `runtime/` and the plugins moved onto `hume-scheme`, with the
-  reader extensions and library procedures they use. Their Steel hash maps and sets
-  are rewritten as SRFI 146 mappings and SRFI 113 sets.
+16. [ ] **Embedding.** What `hume-scripting` needs from the interpreter: natives
+    that reach the editor, opaque host types with their own printing, equality and
+    hashing, values rooted across evaluations, an interrupt another thread can raise
+    and no handler can catch, and error spans mapped back to their source file.
+    An embedder provides libraries of natives under names of its own, which a
+    program, a library or the interaction environment imports as it imports a
+    standard library, since a program's environment binds no name it does not
+    import. Printing becomes a call protocol that prints a bounded part of the value each
+    round and hands it to the port, so a print whose text has no end, such as
+    `write-simple` of a circular list, or whose text is far larger than the value it
+    prints, can be interrupted between rounds.
+17. [ ] **Lists, strings, boxes, sorting.** SRFI 1 lists, SRFI 111 boxes, SRFI 132
+    sorting and SRFI 152 strings, each in full and provided by the crate as the
+    SRFIs of step 15 are: importing one never asks the include resolver, and
+    `cond-expand` recognizes `srfi-1`, `srfi-111`, `srfi-132` and `srfi-152`.
+18. [ ] **Scripting on `hume-scheme`.** `hume-scripting` runs on `hume-scheme` in
+    place of Steel, and stays a separate crate. `runtime/` and the plugins are ported
+    to `hume-scheme`, with the reader extensions they use, and the Scheme they run
+    has three layers: R7RS-small, the
+    SRFIs `hume-scheme` provides, and HUME's own libraries, which `hume-scripting`
+    provides as libraries of natives: the editor API, the filesystem, the platform,
+    processes, and the text procedures SRFI 152 lacks. No Steel name survives
+    unless R7RS or one of those SRFIs gives it the same meaning, so Steel's modules
+    become libraries, its structs records, its hash maps and sets SRFI 146
+    hashmaps and SRFI 113 sets, and its other procedures the standard ones or a
+    procedure of HUME's libraries.

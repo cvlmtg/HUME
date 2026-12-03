@@ -18,7 +18,7 @@ elsewhere. This one exists for two reasons.
   the interpreter's interface around what the editor needs.
 
 HUME moves its scripting onto it only if that costs no speed, which the benchmarks
-below check ([later steps](../docs/R7RS.md#later-steps)).
+below check ([plan](../docs/R7RS.md#plan)).
 
 ## Built for an editor
 
