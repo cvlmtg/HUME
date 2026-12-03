@@ -24,7 +24,7 @@ use crate::code::Relation;
 use crate::comparators::hash::default_hash;
 use crate::comparators::{self, ComparatorKind, Question, ask, holds};
 use crate::error::Error;
-use crate::heap::{ComparatorHandle, ComparatorSlot, Heap, MappingHandle};
+use crate::heap::{ComparatorHandle, ComparatorSlot, Heap};
 use crate::operation::{Answer, Machine, Next, Pending};
 use crate::value::Value;
 
@@ -142,7 +142,7 @@ pub(crate) fn start(
             else {
                 unreachable!("a comparator of hashed collections is not ordered");
             };
-            shared_comparator(machine.heap, first, second)?;
+            let keys = shared_comparator(machine.heap, first, second)?;
             let base = machine.held().len();
             machine.push(first.value());
             machine.push(second.value());
@@ -153,6 +153,7 @@ pub(crate) fn start(
                 tree::Cursor::new(heap, heap.mapping(mapping).root, Direction::Forward)
             };
             let ordering = Box::new(Lexical {
+                keys,
                 values,
                 base,
                 phase: Phase::Keys,
@@ -175,21 +176,15 @@ enum Phase {
 }
 
 /// The pending entry of an ordering of two mappings, which lie above the
-/// slots from index `base` on: a cursor of each, at the entry it compares.
+/// slots from index `base` on: the comparators of their keys and of their
+/// values, and a cursor of each, at the entry it compares.
 pub(crate) struct Lexical {
+    keys: ComparatorHandle,
     values: ComparatorHandle,
     base: usize,
     phase: Phase,
     first: tree::Cursor,
     second: tree::Cursor,
-}
-
-/// The mappings of the ordering whose block starts at `base`.
-fn pair(machine: &Machine<'_>, base: usize) -> (MappingHandle, MappingHandle) {
-    match machine.held()[base..base + 2] {
-        [Value::Mapping(first), Value::Mapping(second)] => (first, second),
-        _ => unreachable!("an ordering's block holds two mappings"),
-    }
 }
 
 /// What `ordering` compares at the entries its cursors are at, which both
@@ -203,11 +198,7 @@ fn compared_at(machine: &Machine<'_>, ordering: &Lexical) -> (Value, Value, Comp
     };
     let (a, b) = (read(&ordering.first), read(&ordering.second));
     match ordering.phase {
-        Phase::Keys => (
-            a.0,
-            b.0,
-            heap.mapping(pair(machine, ordering.base).0).comparator,
-        ),
+        Phase::Keys => (a.0, b.0, ordering.keys),
         Phase::Values => (a.1, b.1, ordering.values),
     }
 }

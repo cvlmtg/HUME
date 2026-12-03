@@ -945,3 +945,31 @@ fn the_ordered_walks_have_no_hashmap_name() {
         assert_eq!(error.message(), "unbound variable", "{name}");
     }
 }
+
+#[test]
+fn a_filter_removal_or_partition_that_keeps_every_entry_shares_the_nodes() {
+    let cases = [
+        (importing_symbols(), "(mapping-filter (lambda (k v) #t) m)"),
+        (importing_symbols(), "(mapping-remove (lambda (k v) #f) m)"),
+        (
+            importing_symbols(),
+            "(call-with-values (lambda () (mapping-partition (lambda (k v) #t) m)) list)",
+        ),
+        (importing_hashed(), "(hashmap-filter (lambda (k v) #t) h)"),
+        (importing_hashed(), "(hashmap-remove (lambda (k v) #f) h)"),
+        (
+            importing_hashed(),
+            "(call-with-values (lambda () (hashmap-partition (lambda (k v) #f) h)) list)",
+        ),
+    ];
+    for (mut interpreter, source) in cases {
+        let before = interpreter.heap().census();
+        eval(&mut interpreter, source);
+        let grown = interpreter.heap().census().since(&before);
+        assert_eq!(
+            (grown.tree_nodes.live, grown.trie_nodes.live),
+            (0, 0),
+            "{source}"
+        );
+    }
+}

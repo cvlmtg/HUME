@@ -200,9 +200,6 @@ pub(crate) enum Protocol {
     /// runs without a frame while its calls run without the VM, and in an
     /// operation frame from its first call that needs the VM.
     Operation(Operation),
-    /// An operation whose first argument is the value bound here, so a call
-    /// passes the others.
-    Bound(Operation, Value),
 }
 
 /// A procedure that ends the evaluation.

@@ -1,16 +1,17 @@
 //! The procedures of SRFI 146 that find the entries of one mapping or
 //! hashmap in another: `mapping-disjoint?`, the five relations
 //! `mapping=?`, `mapping<?`, `mapping>?`, `mapping<=?` and `mapping>=?`, and
-//! `mapping-intersection` and `mapping-difference` with their linear twins,
-//! and the same of hashmaps and, as SRFI 113 has them, of sets and bags.
-//! `mapping-union` and `mapping-xor` edit the first collection instead, and
-//! are in [`update`].
+//! `mapping-intersection`, `mapping-difference`, `mapping-union` and
+//! `mapping-xor` with their linear twins, and the same of hashmaps and, as
+//! SRFI 113 has them, of sets and bags, with `bag-sum` and `set->bag!`.
 //!
 //! A bag's entry also has a count. A relation between bags compares their
 //! occurrences first, then needs each count of the smaller side to be at most
 //! the other's, which with equal occurrences is equality. An intersection
 //! keeps the least count an element has in any bag and a difference takes
 //! away the counts the other bags have, the count left lying in the block.
+//! A union, a xor and a sum edit the target by the rule of [`update`] for
+//! each key of each collection after the first, in turn.
 //!
 //! One walk serves them all. It takes the entries of a source collection in
 //! the order it reads in and locates each key in a target collection of the
@@ -21,10 +22,10 @@
 //! [`Probing`] entry says what the answer for each key means.
 
 use super::tree::Direction;
-use super::update::{self, Place, Then};
+use super::update::{self, Place, Rule, Then};
 use super::{
     Collection, Kind, Progress, Twin, answer_truth, collections, comparable, counts,
-    slot_collection, take_all,
+    slot_collection, take_all, take_each,
 };
 use std::convert::Infallible;
 
@@ -69,6 +70,10 @@ macro_rules! shared {
             related($kind, Relate::Select(Select::Intersection, Twin::Linear)),
             related($kind, Relate::Select(Select::Difference, Twin::Pure)),
             related($kind, Relate::Select(Select::Difference, Twin::Linear)),
+            related($kind, Relate::Combine(Combine::Union, Twin::Pure)),
+            related($kind, Relate::Combine(Combine::Union, Twin::Linear)),
+            related($kind, Relate::Combine(Combine::Xor, Twin::Pure)),
+            related($kind, Relate::Combine(Combine::Xor, Twin::Linear)),
         ];
     };
 }
@@ -77,6 +82,13 @@ shared!(MAPPING_PROCEDURES, Kind::Ordered);
 shared!(HASHMAP_PROCEDURES, Kind::Hashmap);
 shared!(SET_PROCEDURES, Kind::Set);
 shared!(BAG_PROCEDURES, Kind::Bag);
+
+/// The sums of bags, and of a bag and a set.
+pub(crate) const BAG_SUMS: &[Builtin] = &[
+    related(Kind::Bag, Relate::Combine(Combine::Sum, Twin::Pure)),
+    related(Kind::Bag, Relate::Combine(Combine::Sum, Twin::Linear)),
+    related(Kind::Bag, Relate::Combine(Combine::Absorb, Twin::Linear)),
+];
 
 const fn related(kind: Kind, relate: Relate) -> Builtin {
     Builtin::operation(Operation::Relate(kind, relate))
@@ -92,6 +104,44 @@ pub(crate) enum Relate {
     Subset(Relation),
     /// `mapping-intersection` or `mapping-difference`, or a linear twin.
     Select(Select, Twin),
+    /// `mapping-union` or `mapping-xor`, `bag-sum` or `set->bag!`, or a
+    /// linear twin.
+    Combine(Combine, Twin),
+}
+
+/// How a union, a xor or a sum combines the collections after the first
+/// into it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Combine {
+    /// Adds each key the collection lacks, and for bags keeps the larger
+    /// count.
+    Union,
+    /// Removes each key the collection has, and adds each it lacks; for
+    /// bags keeps the difference of the counts.
+    Xor,
+    /// For bags: adds up the counts.
+    Sum,
+    /// `set->bag!`: adds one occurrence of each element of a set to a bag.
+    Absorb,
+}
+
+impl Combine {
+    /// What the combination does at each key in a collection of `kind`.
+    fn rule(self, kind: Kind) -> Rule {
+        match (self, kind) {
+            (Self::Union, Kind::Bag) => Rule::Max,
+            (Self::Xor, _) => Rule::Toggle,
+            (Self::Union | Self::Sum | Self::Absorb, _) => Rule::Adjoin,
+        }
+    }
+
+    /// What kind the collections after the first are.
+    fn others(self, kind: Kind) -> Kind {
+        match self {
+            Self::Absorb => Kind::Set,
+            Self::Union | Self::Xor | Self::Sum => kind,
+        }
+    }
 }
 
 /// Which entries of the first collection a selection keeps.
@@ -122,18 +172,27 @@ impl Relate {
             Self::Select(Select::Difference, Twin::Linear) => {
                 super::named!(kind, "-difference!")
             }
+            Self::Combine(Combine::Union, Twin::Pure) => super::named!(kind, "-union"),
+            Self::Combine(Combine::Union, Twin::Linear) => super::named!(kind, "-union!"),
+            Self::Combine(Combine::Xor, Twin::Pure) => super::named!(kind, "-xor"),
+            Self::Combine(Combine::Xor, Twin::Linear) => super::named!(kind, "-xor!"),
+            Self::Combine(Combine::Sum, Twin::Pure) => "bag-sum",
+            Self::Combine(Combine::Sum, Twin::Linear) => "bag-sum!",
+            Self::Combine(Combine::Absorb, _) => "set->bag!",
         }
     }
 
     /// SRFI 146: `(mapping-disjoint? mapping1 mapping2)`, `(mapping=?
     /// comparator mapping1 mapping2 ...)`, `(mapping-intersection mapping1
-    /// mapping2 ...)`. SRFI 113: `(set=? set1 set2 ...)`, with no
-    /// comparator of values.
+    /// mapping2 ...)`, `(mapping-union mapping1 mapping2 ...)`,
+    /// `(mapping-xor mapping1 mapping2)`. SRFI 113: `(set=? set1 set2 ...)`,
+    /// with no comparator of values, `(bag-sum bag1 bag2 ...)`, `(set->bag!
+    /// bag set)`.
     pub(crate) fn accepts(self, kind: Kind, argc: usize) -> bool {
         match self {
-            Self::Disjoint => argc == 2,
+            Self::Disjoint | Self::Combine(Combine::Xor | Combine::Absorb, _) => argc == 2,
             Self::Subset(_) => argc > usize::from(kind.has_values()),
-            Self::Select(..) => argc >= 1,
+            Self::Select(..) | Self::Combine(Combine::Union | Combine::Sum, _) => argc >= 1,
         }
     }
 }
@@ -155,6 +214,9 @@ enum Probe {
     /// next, and keeps the entries whose keys every other collection has or
     /// no other has, as `select` says.
     Select { select: Select, target: usize },
+    /// It edits the target by `rule` at each key, the source being the
+    /// collection of slot `source`, then of the next.
+    Combine { rule: Rule, source: usize },
 }
 
 /// The pending entry of a walk: its progress through the source.
@@ -172,11 +234,16 @@ pub(crate) fn start(machine: &mut Machine<'_>, kind: Kind, relate: Relate) -> Re
         Relate::Disjoint => {
             let (heap, slots) = machine.heap_and_slots();
             let taken = take_all(heap, slots, kind, Twin::Pure)?;
+            let [mut source, mut target] = [taken[0], taken[1]];
+            if target.len(heap) < source.len(heap) {
+                (source, target) = (target, source);
+            }
             machine.push_entry(Pending::Verdict);
-            begin(machine, Probe::Disjoint, taken[0], taken[1])
+            begin(machine, Probe::Disjoint, source, target)
         }
         Relate::Subset(relation) => subsets(machine, kind, relation),
         Relate::Select(select, twin) => selected(machine, kind, select, twin),
+        Relate::Combine(combine, twin) => combined(machine, kind, combine, twin),
     }
 }
 
@@ -272,6 +339,28 @@ fn selected(
     )
 }
 
+/// Starts `mapping-union` or another combination, whose slots are the
+/// collections: the first, which the walk edits as its target, then the
+/// collections whose entries it takes.
+fn combined(
+    machine: &mut Machine<'_>,
+    kind: Kind,
+    combine: Combine,
+    twin: Twin,
+) -> Result<Next, Error> {
+    let (heap, slots) = machine.heap_and_slots();
+    let taken = take_each(heap, slots, kind, combine.others(kind), twin)?;
+    if let [only] = taken[..] {
+        let copy = only.share(machine.heap);
+        return Ok(machine.give(copy));
+    }
+    let probe = Probe::Combine {
+        rule: combine.rule(kind),
+        source: 1,
+    };
+    begin(machine, probe, taken[1], taken[0])
+}
+
 /// Pushes the block for a walk of the entries of `source` through `target`
 /// and starts it at the first entry.
 fn begin(
@@ -306,7 +395,7 @@ fn source(machine: &Machine<'_>, base: usize) -> Collection {
 fn step(machine: &mut Machine<'_>, probing: Box<Probing>) -> Result<Next, Error> {
     let base = probing.base;
     let Some((key, value, hash)) = probing.source.entry(machine.heap) else {
-        return ended(machine, &probing);
+        return ended(machine, probing);
     };
     machine.set_held(base + KEY, key);
     machine.set_held(base + VALUE, value);
@@ -334,7 +423,7 @@ fn target_value(machine: &Machine<'_>, place: Place) -> Value {
 }
 
 /// The walk has met every entry of the source.
-fn ended(machine: &mut Machine<'_>, probing: &Probing) -> Result<Next, Error> {
+fn ended(machine: &mut Machine<'_>, mut probing: Box<Probing>) -> Result<Next, Error> {
     match probing.probe {
         Probe::Disjoint | Probe::Subset { .. } => Ok(answer_truth(machine, probing.base, true)),
         Probe::Select { .. } => {
@@ -360,6 +449,24 @@ fn ended(machine: &mut Machine<'_>, probing: &Probing) -> Result<Next, Error> {
                 source.picked(machine.heap, &kept, true)
             };
             Ok(machine.give(selected))
+        }
+        Probe::Combine { rule, source } => {
+            let next = source + 1;
+            if next < machine.slots().len() {
+                let collection = slot_collection(machine, next);
+                machine.set_held(probing.base + SOURCE, collection.value());
+                probing.source = Progress::new(machine.heap, collection, Direction::Forward);
+                probing.probe = Probe::Combine { rule, source: next };
+                return step(machine, probing);
+            }
+            let combined = Collection::narrowed(machine.held()[probing.base + TARGET]);
+            let first = slot_collection(machine, 0);
+            let result = if combined == first {
+                first.share(machine.heap)
+            } else {
+                combined.value()
+            };
+            Ok(machine.give(result))
         }
     }
 }
@@ -443,6 +550,16 @@ pub(super) fn at(machine: &mut Machine<'_>, place: Place) -> Result<Next, Error>
             machine.push(Value::count(probing.source.passed()));
             if counted {
                 machine.push(machine.held()[base + RUNNING]);
+            }
+            advance(machine, probing)
+        }
+        Probe::Combine { rule, .. } => {
+            let held = machine.held();
+            let key = held[base + KEY];
+            let brought = (source(machine, base).kind() != Kind::Set).then(|| held[base + VALUE]);
+            let target = Collection::narrowed(held[base + TARGET]);
+            if let Some(edited) = update::edited(machine.heap, rule, target, place, key, brought)? {
+                machine.set_held(base + TARGET, edited);
             }
             advance(machine, probing)
         }

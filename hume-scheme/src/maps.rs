@@ -577,8 +577,17 @@ impl Collection {
     /// A new collection of the entries at the places `chosen` names, which
     /// ascend, into the order the collection reads in, or of the entries at
     /// no such place when `inside` is false. The entries keep their order
-    /// and need no ask of the comparator.
+    /// and need no ask of the comparator. A pick of every entry shares the
+    /// tree or trie.
     pub(crate) fn picked(self, heap: &mut Heap, chosen: &[usize], inside: bool) -> Value {
+        let keeps_all = if inside {
+            chosen.len() == self.len(heap)
+        } else {
+            chosen.is_empty()
+        };
+        if keeps_all {
+            return self.share(heap);
+        }
         let mut chosen = chosen.iter().copied().peekable();
         let mut keeps = |index| chosen.next_if_eq(&index).is_some() == inside;
         match self {
@@ -686,7 +695,11 @@ impl Collection {
         match (self, place) {
             (Self::Ordered(mapping), Place::Ordered(position)) => {
                 with_tree(heap, mapping, |heap, root| {
-                    Some(update::stored(heap, root, position, key, value))
+                    Some(if position.found() {
+                        tree::replace(heap, root, position.rank, key, value)
+                    } else {
+                        tree::insert(heap, root, position.rank, key, value)
+                    })
                 })
             }
             (Self::Trie(trie), Place::Hashed(position)) => {
@@ -707,7 +720,7 @@ impl Collection {
     fn removed(self, heap: &mut Heap, Numbers { at, hash }: Numbers) -> Value {
         match self {
             Self::Ordered(mapping) => {
-                with_tree(heap, mapping, |heap, root| tree::remove(heap, root, at))
+                with_tree(heap, mapping, |heap, root| tree::remove(heap, root, at).0)
             }
             Self::Trie(trie) => with_trie(heap, trie, trie.kind(), |heap, root| {
                 trie::remove(heap, root, hash, at)
@@ -1033,15 +1046,11 @@ fn shared_comparator(
     }
 }
 
-/// The root of the tree of the mapping `value`.
-fn root(heap: &Heap, value: Value) -> Result<tree::Root, Error> {
-    Ok(heap.mapping(mapping(heap, value)?).root)
-}
-
 /// The entry of the mapping `value` at `end` of its key order, or the
 /// error of a mapping with none.
 fn extreme_entry(heap: &Heap, value: Value, end: End) -> Result<(Value, Value), Error> {
-    tree::extreme(heap, root(heap, value)?, end).ok_or_else(|| Error::mapping_empty(value))
+    let root = heap.mapping(mapping(heap, value)?).root;
+    tree::extreme(heap, root, end).ok_or_else(|| Error::mapping_empty(value))
 }
 
 /// SRFI 146's `mapping-key-comparator` and `hashmap-key-comparator`, and

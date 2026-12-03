@@ -92,41 +92,29 @@ pub(crate) fn extreme(heap: &Heap, root: Root, end: End) -> Option<(Value, Value
 }
 
 /// The tree of the entries of `root` whose ranks lie in `ranks`, which
-/// stay in key order: two splits, which share every subtree they do not
-/// cross, and the whole of `root` when `ranks` covers it.
+/// stay in key order. It shares every subtree that lies wholly inside
+/// `ranks`, and is `root` itself when `ranks` covers it. Below the node
+/// where the ranks part, each side is a prefix or a suffix, which costs one
+/// join per level.
 pub(crate) fn slice(heap: &mut Heap, root: Root, ranks: Range<usize>) -> Root {
-    let (_, from) = split(heap, root, ranks.start);
-    split(heap, from, ranks.len()).0
-}
-
-/// The trees of the entries of `root` below `rank` and of the rest. Each
-/// shares every subtree of `root` the split does not cross, and a side that
-/// keeps every entry is `root` itself.
-fn split(heap: &mut Heap, root: Root, rank: usize) -> (Root, Root) {
-    let Some(at) = root else {
-        return (None, None);
-    };
-    if rank == 0 {
-        return (None, root);
+    let here = *heap.tree_node(root?);
+    let (start, end) = (ranks.start, ranks.end.min(here.size));
+    if start >= end {
+        return None;
     }
-    let here = *heap.tree_node(at);
-    if rank >= here.size {
-        return (root, None);
+    if start == 0 && end == here.size {
+        return root;
     }
     let before = len(heap, here.left);
-    if rank <= before {
-        let (below, rest) = split(heap, here.left, rank);
-        (
-            below,
-            Some(join(heap, rest, here.key, here.value, here.right)),
-        )
-    } else {
-        let (below, rest) = split(heap, here.right, rank - before - 1);
-        (
-            Some(join(heap, here.left, here.key, here.value, below)),
-            rest,
-        )
+    if end <= before {
+        return slice(heap, here.left, start..end);
     }
+    if start > before {
+        return slice(heap, here.right, start - before - 1..end - before - 1);
+    }
+    let left = slice(heap, here.left, start..before);
+    let right = slice(heap, here.right, 0..end - before - 1);
+    Some(join(heap, left, here.key, here.value, right))
 }
 
 /// The tree of the entries of `left`, then `key` and `value`, then the
@@ -195,49 +183,57 @@ pub(crate) fn replace(
     let at = root.expect("a replaced rank is within the tree");
     let here = *heap.tree_node(at);
     let before = len(heap, here.left);
-    if rank < before {
+    let copy = if rank < before {
         let left = replace(heap, here.left, rank, key, value);
-        node(heap, here.key, here.value, Some(left), here.right)
+        TreeNode {
+            left: Some(left),
+            ..here
+        }
     } else if rank == before {
-        node(heap, key, value, here.left, here.right)
+        TreeNode { key, value, ..here }
     } else {
         let right = replace(heap, here.right, rank - before - 1, key, value);
-        node(heap, here.key, here.value, here.left, Some(right))
-    }
+        TreeNode {
+            right: Some(right),
+            ..here
+        }
+    };
+    heap.alloc_tree_node(copy)
 }
 
-/// The tree of `root` without the entry at `rank`.
-pub(crate) fn remove(heap: &mut Heap, root: Root, rank: usize) -> Root {
+/// The tree of `root` without the entry at `rank`, and that entry's key and
+/// value.
+pub(crate) fn remove(heap: &mut Heap, root: Root, rank: usize) -> (Root, (Value, Value)) {
     let at = root.expect("a removed rank is within the tree");
     let here = *heap.tree_node(at);
     let before = len(heap, here.left);
     if rank < before {
-        let left = remove(heap, here.left, rank);
-        Some(balanced(heap, here.key, here.value, left, here.right))
+        let (left, removed) = remove(heap, here.left, rank);
+        let rest = balanced(heap, here.key, here.value, left, here.right);
+        (Some(rest), removed)
     } else if rank == before {
-        glue(heap, here.left, here.right)
+        (glue(heap, here.left, here.right), (here.key, here.value))
     } else {
-        let right = remove(heap, here.right, rank - before - 1);
-        Some(balanced(heap, here.key, here.value, here.left, right))
+        let (right, removed) = remove(heap, here.right, rank - before - 1);
+        let rest = balanced(heap, here.key, here.value, here.left, right);
+        (Some(rest), removed)
     }
 }
 
 /// The tree of the entries of `left` followed by those of `right`, whose
-/// counts are as one removal leaves them.
+/// counts are as one removal leaves them. The larger side gives up the entry
+/// nearest the other, which joins them.
 fn glue(heap: &mut Heap, left: Root, right: Root) -> Root {
+    let (before, after) = (len(heap, left), len(heap, right));
     match (left, right) {
         (None, tree) | (tree, None) => tree,
-        (Some(left), Some(right)) => {
-            if len(heap, Some(left)) > len(heap, Some(right)) {
-                let last = len(heap, Some(left)) - 1;
-                let (key, value) = entry_at(heap, Some(left), last).expect("the last rank is read");
-                let rest = remove(heap, Some(left), last);
-                Some(balanced(heap, key, value, rest, Some(right)))
-            } else {
-                let (key, value) = entry_at(heap, Some(right), 0).expect("the first rank is read");
-                let rest = remove(heap, Some(right), 0);
-                Some(balanced(heap, key, value, Some(left), rest))
-            }
+        (Some(_), Some(_)) if before > after => {
+            let (rest, (key, value)) = remove(heap, left, before - 1);
+            Some(balanced(heap, key, value, rest, right))
+        }
+        (Some(_), Some(_)) => {
+            let (rest, (key, value)) = remove(heap, right, 0);
+            Some(balanced(heap, key, value, left, rest))
         }
     }
 }

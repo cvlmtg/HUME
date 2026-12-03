@@ -360,7 +360,10 @@ fn enter(machine: &mut Machine<'_>, mut walk: HashWalk, value: Value) -> HashWal
             };
             let root = trie.slot(machine.heap).root;
             walk = walk.with(tag ^ trie::len(machine.heap, root) as u32);
-            for stored in trie::hashes(machine.heap, root).take(budget) {
+            for stored in trie::hashed_entries(machine.heap, root)
+                .map(|(hash, _)| hash)
+                .take(budget)
+            {
                 walk = walk.with(stored);
                 walk.examined += 1;
             }

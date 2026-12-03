@@ -1,5 +1,5 @@
 use super::super::tests::{importing, importing_hashed, raises};
-use crate::testing::{assert_values, eval, eval_error};
+use crate::testing::{as_fixnum, assert_values, eval, eval_error};
 
 /// Defines the mappings of integers the relation cases share: `a` and `b`
 /// hold 1, 2 and 3 with the values 10, 20 and 30; `sub` holds 1 and 3 of
@@ -939,4 +939,29 @@ fn the_hashmap_relation_and_set_theory_procedures_take_the_srfi_argument_counts(
         "not a hashmap",
         &["5"],
     );
+}
+
+#[test]
+fn disjoint_walks_the_smaller_mapping_whichever_argument_it_is() {
+    let mut interpreter = importing();
+    eval(
+        &mut interpreter,
+        "(define asks 0)
+         (define counted
+           (make-comparator integer? =
+                            (lambda (x y) (set! asks (+ asks 1)) (< x y))
+                            number-hash))
+         (define large
+           (let loop ((i 0) (m (mapping counted)))
+             (if (= i 1000) m (loop (+ i 1) (mapping-set m (* 2 i) i)))))
+         (define small (mapping counted 1 'odd))
+         (define (asks-of thunk) (set! asks 0) (thunk) asks)",
+    );
+    for source in [
+        "(asks-of (lambda () (mapping-disjoint? large small)))",
+        "(asks-of (lambda () (mapping-disjoint? small large)))",
+    ] {
+        let asks = as_fixnum(eval(&mut interpreter, source));
+        assert!(asks <= 30, "{source} asked {asks} times");
+    }
 }

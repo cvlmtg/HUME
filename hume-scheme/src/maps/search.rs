@@ -18,7 +18,7 @@
 //! invoked one outside tail position.
 
 use super::update::{self, Numbers, Place, Then};
-use super::{Collection, Kind, Trie, Twin, slot_collection, take, trie};
+use super::{Collection, Kind, Twin, slot_collection, take};
 use crate::builtin::Builtin;
 use crate::comparators::hash::{hash_value, stored_hash};
 use crate::error::Error;
@@ -80,7 +80,9 @@ mod record {
     pub(super) const RESULT: usize = 6;
     /// The `obj` the continuation returned.
     pub(super) const OBJ: usize = 7;
-    pub(super) const LENGTH: usize = 8;
+    /// The value of the entry of the key, when the search found it.
+    pub(super) const VALUE: usize = 8;
+    pub(super) const LENGTH: usize = 9;
 }
 
 /// One of the four continuations of a search.
@@ -150,16 +152,20 @@ pub(super) fn at(machine: &mut Machine<'_>, twin: Twin, place: Place) -> Next {
     let collection = slot_collection(machine, 0);
     let kind = collection.kind();
     let Numbers { at, hash } = place.numbers();
+    let entry = place.entry(machine.heap);
     let mut elements = vec![Value::Bool(false); record::LENGTH];
     elements[record::COLLECTION] = machine.slot(0);
     elements[record::KEY] = machine.slot(1);
     elements[record::AT] = Value::count(at);
     elements[record::HASH] = hash_value(hash);
     elements[record::LINEAR] = Value::Bool(twin == Twin::Linear);
+    if let Some((_, value)) = entry {
+        elements[record::VALUE] = value;
+    }
     let record = Value::Vector(machine.heap.vector_of(elements));
     machine.push(record);
     machine.push_entry(Pending::Search);
-    if let Some((key, value)) = place.entry(machine.heap) {
+    if let Some((key, value)) = entry {
         let update = bound(machine, kind, Continuation::Update, record);
         let remove = bound(machine, kind, Continuation::Remove, record);
         let success = machine.slot(3);
@@ -217,6 +223,7 @@ pub(crate) fn invoke(machine: &mut Machine<'_>, continuation: Continuation) -> R
         hash: stored_hash(elements[record::HASH]),
     };
     let linear = elements[record::LINEAR].is_true();
+    let found = elements[record::VALUE];
     let writable = machine.heap.writable(record)?;
     machine
         .heap
@@ -243,16 +250,8 @@ pub(crate) fn invoke(machine: &mut Machine<'_>, continuation: Continuation) -> R
             (rest, machine.slot(1))
         }
         Continuation::Update => {
-            let carried = match collection {
-                Collection::Trie(Trie::Bag(bag)) => {
-                    let root = machine.heap.bag(bag).root;
-                    let run = trie::run(machine.heap, root, numbers.hash);
-                    Some(
-                        run.get(numbers.at)
-                            .expect("a continuation of a found key")
-                            .value,
-                    )
-                }
+            let carried = match kind {
+                Kind::Bag => Some(found),
                 _ if kind.has_values() => Some(machine.slot(2)),
                 _ => None,
             };

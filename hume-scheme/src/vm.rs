@@ -1610,13 +1610,6 @@ impl Vm {
                         },
                         other => NativeCall::Values(Delivering::Itself(other)),
                     },
-                    (Protocol::Bound(operation, bound), arguments)
-                        if operation.accepts_bound(arguments.len()) =>
-                    {
-                        self.stacks.insert(operator_at + 1, bound);
-                        argc += 1;
-                        NativeCall::Operation(operation)
-                    }
                     (Protocol::Operation(operation), arguments)
                         if operation.accepts(arguments.len()) =>
                     {
@@ -1644,6 +1637,16 @@ impl Vm {
                 argc += 1;
                 NativeCall::Control(ControlCall::Port(PortCall::Bound(*direction)))
             }
+            (
+                Carried::Bound {
+                    operation, bound, ..
+                },
+                _,
+            ) if operation.accepts_bound(argc) => {
+                self.stacks.insert(self.operator_at(argc) + 1, *bound);
+                argc += 1;
+                NativeCall::Operation(*operation)
+            }
             (Carried::Parameter { .. }, 0) => NativeCall::Values(Delivering::Parameter(native)),
             (Carried::Escape(continuation), _) => {
                 if !self.live(*continuation) {
@@ -1651,7 +1654,7 @@ impl Vm {
                 }
                 NativeCall::Control(ControlCall::Escape)
             }
-            (Carried::Binding { .. } | Carried::Parameter { .. }, _) => {
+            (Carried::Binding { .. } | Carried::Parameter { .. } | Carried::Bound { .. }, _) => {
                 return Err(Error::wrong_number_of_arguments(operator, argc));
             }
         };

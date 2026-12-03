@@ -101,7 +101,7 @@ impl Child {
 
 /// The child that holds `entries`, each a [`Child::Single`] of `hash`, first
 /// added first, or none for no entry.
-fn leaf(heap: &mut Heap, hash: u32, entries: Vec<Child>) -> Option<Child> {
+fn leaf(heap: &mut Heap, hash: u32, entries: Box<[Child]>) -> Option<Child> {
     match *entries {
         [] => None,
         [single] => Some(single),
@@ -109,7 +109,7 @@ fn leaf(heap: &mut Heap, hash: u32, entries: Vec<Child>) -> Option<Child> {
             let node = heap.alloc_trie_node(TrieNode {
                 count: entries.len(),
                 bitmap: 0,
-                children: entries.into(),
+                children: entries,
             });
             Some(Child::Run { hash, node })
         }
@@ -172,8 +172,7 @@ fn add(heap: &mut Heap, node: TrieNodeHandle, level: u32, single: Child) -> Trie
         children[at] = match held {
             Child::Branch(below) => Child::Branch(add(heap, below, level + 1, single)),
             held if held.hash() == hash => {
-                let mut entries = held.run(heap).0.to_vec();
-                entries.push(single);
+                let entries = held.run(heap).0.iter().copied().chain([single]).collect();
                 leaf(heap, hash, entries).expect("an added entry joins a run")
             }
             held => Child::Branch(split(heap, level + 1, held, single)),
@@ -240,8 +239,9 @@ fn replaced(
     let mut children = children.to_vec();
     children[at] = match held {
         Child::Branch(below) => Child::Branch(replaced(heap, below, level + 1, index, single)),
-        held => {
-            let mut entries = held.run(heap).0.to_vec();
+        Child::Single { .. } => single,
+        held @ Child::Run { .. } => {
+            let mut entries: Box<[Child]> = held.run(heap).0.into();
             entries[index] = single;
             leaf(heap, hash, entries).expect("a replace keeps the entries of its hash")
         }
@@ -272,9 +272,7 @@ fn without(heap: &mut Heap, node: TrieNodeHandle, level: u32, hash: u32, index: 
     } = *heap.trie_node(node);
     let place = place(hash, level);
     let at = before(bitmap, place);
-    let held = children[at];
-    let mut children = children.to_vec();
-    let child = match held {
+    let child = match children[at] {
         Child::Branch(below) => {
             let below = without(heap, below, level + 1, hash, index);
             match *below.children {
@@ -282,23 +280,34 @@ fn without(heap: &mut Heap, node: TrieNodeHandle, level: u32, hash: u32, index: 
                 _ => Some(Child::Branch(heap.alloc_trie_node(below))),
             }
         }
-        held => {
-            let mut entries = held.run(heap).0.to_vec();
-            entries.remove(index);
-            leaf(heap, hash, entries)
+        Child::Single { .. } => None,
+        held @ Child::Run { .. } => {
+            let entries = held.run(heap).0;
+            let rest = entries[..index].iter().chain(&entries[index + 1..]);
+            let rest = rest.copied().collect();
+            leaf(heap, hash, rest)
         }
     };
-    match child {
-        Some(child) => children[at] = child,
-        None => {
-            children.remove(at);
-            bitmap &= !(1 << place);
+    let children = &heap.trie_node(node).children;
+    let children = match child {
+        Some(child) => {
+            let mut kept: Box<[Child]> = children.as_ref().into();
+            kept[at] = child;
+            kept
         }
-    }
+        None => {
+            bitmap &= !(1 << place);
+            children[..at]
+                .iter()
+                .chain(&children[at + 1..])
+                .copied()
+                .collect()
+        }
+    };
     TrieNode {
         count: count - 1,
         bitmap,
-        children: children.into(),
+        children,
     }
 }
 
@@ -309,11 +318,6 @@ fn without(heap: &mut Heap, node: TrieNodeHandle, level: u32, hash: u32, index: 
 pub(crate) struct RunAddress {
     node: TrieNodeHandle,
     place: u32,
-}
-
-/// The entries of `hash`, first added first.
-pub(crate) fn run(heap: &Heap, root: Root, hash: u32) -> Run<'_> {
-    address(heap, root, hash).map_or(Run(&[]), |address| run_at(heap, address))
 }
 
 /// The address of the run of `hash`, or `None` when the trie holds no entry
@@ -382,7 +386,9 @@ fn built(heap: &mut Heap, entries: &[(u32, Entry)], level: u32) -> TrieNodeHandl
             .position(|&(other, _)| place(other, level) != at)
             .unwrap_or(rest.len());
         let (group, after) = rest.split_at(ends);
-        let child = if group.iter().all(|&(other, _)| other == hash) {
+        let child = if let [(hash, entry)] = *group {
+            Child::Single { hash, entry }
+        } else if group.iter().all(|&(other, _)| other == hash) {
             let singles = group
                 .iter()
                 .map(|&(hash, entry)| Child::Single { hash, entry })
@@ -411,11 +417,6 @@ pub(crate) fn hashed_entries(heap: &Heap, root: Root) -> impl Iterator<Item = (u
         cursor.step(heap);
         Some(entry)
     })
-}
-
-/// The hash of each entry of the trie under `root`, in hash order.
-pub(crate) fn hashes(heap: &Heap, root: Root) -> impl Iterator<Item = u32> + '_ {
-    hashed_entries(heap, root).map(|(hash, _)| hash)
 }
 
 /// How many levels a trie has at most, the most nodes a cursor's path
@@ -466,13 +467,10 @@ impl Cursor {
     /// The hash and the entry the cursor is at, or `None` past the last.
     pub(crate) fn entry(&self, heap: &Heap) -> Option<(u32, Entry)> {
         let child = self.path.last()?.child(heap);
-        let entry = match child {
-            Child::Single { entry, .. } => *entry,
-            held => held
-                .run(heap)
-                .get(self.index)
-                .expect("a cursor's index is within its run"),
-        };
+        let entry = child
+            .run(heap)
+            .get(self.index)
+            .expect("a cursor's index is within its run");
         Some((child.hash(), entry))
     }
 
@@ -481,12 +479,8 @@ impl Cursor {
         let Some(address) = self.path.last() else {
             return;
         };
-        let length = match address.child(heap) {
-            Child::Single { .. } => 1,
-            held => held.run(heap).len(),
-        };
         self.index += 1;
-        if self.index == length {
+        if self.index == address.child(heap).run(heap).len() {
             self.next_run(heap);
         }
     }

@@ -370,6 +370,38 @@ fn a_pair_comparator_orders_by_the_cars_then_the_cdrs() {
 }
 
 #[test]
+fn a_pair_comparator_orders_equal_cars_by_the_cdr_ordering_alone() {
+    let mut interpreter = importing();
+    eval(
+        &mut interpreter,
+        "(define asked '())
+         (define (counted name)
+           (make-comparator integer?
+                            (lambda (x y) (set! asked (cons (list name '= x y) asked)) (= x y))
+                            (lambda (x y) (set! asked (cons (list name '< x y) asked)) (< x y))
+                            #f))
+         (define pairs (make-pair-comparator (counted 'car) (counted 'cdr)))",
+    );
+    assert_values(
+        &mut interpreter,
+        &[
+            (
+                "(begin (set! asked '()) (list (<? pairs '(1 . 2) '(1 . 3)) (reverse asked)))",
+                "(#t ((car = 1 1) (cdr < 2 3)))",
+            ),
+            (
+                "(begin (set! asked '()) (list (<? pairs '(1 . 3) '(1 . 3)) (reverse asked)))",
+                "(#f ((car = 1 1) (cdr < 3 3)))",
+            ),
+            (
+                "(begin (set! asked '()) (list (<? pairs '(1 . 3) '(2 . 0)) (reverse asked)))",
+                "(#t ((car = 1 2) (car < 1 2)))",
+            ),
+        ],
+    );
+}
+
+#[test]
 fn a_pair_comparator_raises_on_what_is_no_pair() {
     let mut interpreter = constructed_comparators();
     for source in [

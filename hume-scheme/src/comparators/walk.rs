@@ -147,8 +147,7 @@ enum PairStep {
     /// The car's answer is awaited: for an ordering, whether the cars are
     /// equal.
     Car,
-    /// The cdr's answer is awaited: for an ordering, whether the cdrs are
-    /// equal, and for a hash, the hash.
+    /// The cdr's hash is awaited.
     Cdr,
 }
 
@@ -208,26 +207,13 @@ pub(crate) fn pair(
             ask(machine, cdr, Question::Equality(a, b))
         }
         (Inquiry::Ordering, PairStep::Car) => {
-            let (b, a) = (machine.peek(0), machine.peek(1));
-            if holds(answer) {
-                let (a, b) = (halves(machine, a)?.1, halves(machine, b)?.1);
-                machine.push_entry(Pending::Pair(PairWalk {
-                    step: PairStep::Cdr,
-                    ..walk
-                }));
-                return ask(machine, cdr, Question::Equality(a, b));
-            }
-            let (a, b) = (halves(machine, a)?.0, halves(machine, b)?.0);
-            machine.discard(2);
-            ask(machine, car, Question::Ordering(a, b))
-        }
-        (Inquiry::Ordering, PairStep::Cdr) => {
             let (b, a) = (machine.pop(), machine.pop());
+            let (a, b) = (halves(machine, a)?, halves(machine, b)?);
             if holds(answer) {
-                return Ok(Next::Answer(Answer::Truth(false)));
+                ask(machine, cdr, Question::Ordering(a.1, b.1))
+            } else {
+                ask(machine, car, Question::Ordering(a.0, b.0))
             }
-            let (a, b) = (halves(machine, a)?.1, halves(machine, b)?.1);
-            ask(machine, cdr, Question::Ordering(a, b))
         }
         (Inquiry::Hash, PairStep::Car) => {
             let object = machine.peek(0);
@@ -245,7 +231,7 @@ pub(crate) fn pair(
                 hash_of(answer),
             ))))
         }
-        (Inquiry::TypeTest | Inquiry::Equality, PairStep::Cdr) => {
+        (Inquiry::TypeTest | Inquiry::Equality | Inquiry::Ordering, PairStep::Cdr) => {
             unreachable!("the cdr's answer is the walk's own")
         }
     }

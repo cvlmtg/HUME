@@ -505,7 +505,9 @@ pub(crate) fn ask_hash(
         ComparatorKind::Equivalence(Equivalence::Eq | Equivalence::Eqv) => Ok(Next::Answer(
             Answer::Hash(hash::identity_hash(machine.heap, key)),
         )),
-        ComparatorKind::Made(Procedures {
+        ComparatorKind::Default
+        | ComparatorKind::Equivalence(Equivalence::Equal)
+        | ComparatorKind::Made(Procedures {
             implied: Some(Implied::Default),
             ..
         }) => hash::default_hash(machine, key),

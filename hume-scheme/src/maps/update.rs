@@ -25,11 +25,11 @@ use super::range::{self, Cut, Side};
 use super::relate;
 use super::search;
 use super::{
-    Collection, Kind, Trie, Twin, UNREAD, alist_entries, alternating, counts, slot_collection,
-    slot_mapping, take, take_each, tree, trie,
+    Collection, Kind, Trie, Twin, UNREAD, alist_entries, alternating, counts, slot_mapping, take,
+    tree, trie,
 };
 use crate::builtin::{self, Builtin};
-use crate::comparators::hash::{hash_value, stored_hash};
+use crate::comparators::hash::stored_hash;
 use crate::comparators::{self, Question, ask, holds};
 use crate::error::Error;
 use crate::heap::{ComparatorHandle, Heap, MappingHandle, MappingSlot, TreeNode, TreeNodeHandle};
@@ -118,30 +118,6 @@ macro_rules! shared {
                 Rule::Delete,
                 Entries::KeyList,
             )),
-            updater(&Update::combining(
-                $kind,
-                concat!($prefix, "-union"),
-                Rule::Adjoin,
-                Twin::Pure,
-            )),
-            updater(&Update::combining(
-                $kind,
-                concat!($prefix, "-union!"),
-                Rule::Adjoin,
-                Twin::Linear,
-            )),
-            updater(&Update::combining(
-                $kind,
-                concat!($prefix, "-xor"),
-                Rule::Toggle,
-                Twin::Pure,
-            )),
-            updater(&Update::combining(
-                $kind,
-                concat!($prefix, "-xor!"),
-                Rule::Toggle,
-                Twin::Linear,
-            )),
         ];
     };
 }
@@ -223,78 +199,9 @@ macro_rules! elements {
 elements!(SET_PROCEDURES, "set", Kind::Set);
 elements!(BAG_PROCEDURES, "bag", Kind::Bag);
 
-/// The union and the symmetric difference of sets, and their linear twins.
-pub(crate) const SET_THEORY: &[Builtin] = &[
-    updater(&Update::combining(
-        Kind::Set,
-        "set-union",
-        Rule::Adjoin,
-        Twin::Pure,
-    )),
-    updater(&Update::combining(
-        Kind::Set,
-        "set-union!",
-        Rule::Adjoin,
-        Twin::Linear,
-    )),
-    updater(&Update::combining(
-        Kind::Set,
-        "set-xor",
-        Rule::Toggle,
-        Twin::Pure,
-    )),
-    updater(&Update::combining(
-        Kind::Set,
-        "set-xor!",
-        Rule::Toggle,
-        Twin::Linear,
-    )),
-];
-
-/// The union, the symmetric difference and the sum of bags, and their linear
-/// twins, which combine the counts of an element in each bag.
-pub(crate) const BAG_THEORY: &[Builtin] = &[
-    updater(&Update::combining(
-        Kind::Bag,
-        "bag-union",
-        Rule::Max,
-        Twin::Pure,
-    )),
-    updater(&Update::combining(
-        Kind::Bag,
-        "bag-union!",
-        Rule::Max,
-        Twin::Linear,
-    )),
-    updater(&Update::combining(
-        Kind::Bag,
-        "bag-xor",
-        Rule::Toggle,
-        Twin::Pure,
-    )),
-    updater(&Update::combining(
-        Kind::Bag,
-        "bag-xor!",
-        Rule::Toggle,
-        Twin::Linear,
-    )),
-    updater(&Update::combining(
-        Kind::Bag,
-        "bag-sum",
-        Rule::Adjoin,
-        Twin::Pure,
-    )),
-    updater(&Update::combining(
-        Kind::Bag,
-        "bag-sum!",
-        Rule::Adjoin,
-        Twin::Linear,
-    )),
-];
-
 /// The other procedures only bags have that take a caller's element: the
 /// count of an element, the construction from an association list of
-/// counts, the change of a count, and the sum of a bag and a set.
+/// counts, and the change of a count.
 pub(crate) const BAG_COUNTS: &[Builtin] = &[
     Builtin::operation(Operation::Lookup(Lookup::Occurrences)),
     updater(&Update::constructor(
@@ -314,7 +221,6 @@ pub(crate) const BAG_COUNTS: &[Builtin] = &[
         Rule::Lower,
         Entries::Pairs,
     )),
-    updater(&Update::absorbing(Kind::Bag, "set->bag!", Kind::Set)),
 ];
 
 /// The procedures that locate and update only mappings have, besides the
@@ -484,9 +390,6 @@ enum Origin {
     Comparator,
     /// The collection in slot 0.
     Collection,
-    /// The collection in slot 0, which is one of the collections in the
-    /// slots, all of which the updater takes.
-    Slots,
 }
 
 /// What an updater does with a key, by whether the mapping holds it.
@@ -523,19 +426,14 @@ enum Entries {
     Alist,
     /// The list of keys in slot 1.
     KeyList,
-    /// The entries of the collections in the slots after slot 0, which the
-    /// first of them with a key prevails for. An entry of a hashmap, a set or
-    /// a bag also carries the hash its key has there.
-    Others,
 }
 
 impl Entries {
-    /// How many values an entry of an updater of `kind` takes on the stack.
-    const fn stride(self, kind: Kind) -> usize {
-        match (self, kind) {
-            (Self::Others, Kind::Hashmap | Kind::Set | Kind::Bag) => 3,
-            (Self::Pairs | Self::Alist | Self::Others, _) => 2,
-            (Self::Keys | Self::KeyList, _) => 1,
+    /// Whether each key comes with a value, or for a bag a count.
+    const fn paired(self) -> bool {
+        match self {
+            Self::Pairs | Self::Alist => true,
+            Self::Keys | Self::KeyList => false,
         }
     }
 }
@@ -553,9 +451,6 @@ pub(crate) struct Update {
     twin: Twin,
     /// Whether the keys it takes must ascend, each after the one before.
     ordered: bool,
-    /// What kind the collections after the first are, for an updater whose
-    /// entries come from collections.
-    others: Kind,
 }
 
 impl Update {
@@ -569,7 +464,6 @@ impl Update {
             entries,
             twin: Twin::Pure,
             ordered: false,
-            others: kind,
         }
     }
 
@@ -583,7 +477,6 @@ impl Update {
             entries,
             twin: Twin::Pure,
             ordered: false,
-            others: kind,
         }
     }
 
@@ -592,30 +485,6 @@ impl Update {
         Self {
             twin: Twin::Linear,
             ..Self::pure(kind, name, rule, entries)
-        }
-    }
-
-    /// An updater of the collection of `kind` in slot 0 by the entries of
-    /// the collections after it.
-    const fn combining(kind: Kind, name: &'static str, rule: Rule, twin: Twin) -> Self {
-        Self {
-            name,
-            kind,
-            origin: Origin::Slots,
-            rule,
-            entries: Entries::Others,
-            twin,
-            ordered: false,
-            others: kind,
-        }
-    }
-
-    /// The linear updater of a collection of `kind` by the elements of the
-    /// one collection of kind `others` after it.
-    const fn absorbing(kind: Kind, name: &'static str, others: Kind) -> Self {
-        Self {
-            others,
-            ..Self::combining(kind, name, Rule::Adjoin, Twin::Linear)
         }
     }
 
@@ -634,22 +503,18 @@ impl Update {
     /// The index above the slots of the key of the entry `index` of the
     /// batch, which follows the accumulated collection.
     pub(super) fn key_at(&self, index: usize) -> usize {
-        1 + self.entries.stride(self.kind) * index
+        let stride = if self.entries.paired() { 2 } else { 1 };
+        1 + stride * index
     }
 
     /// SRFI 146: `(mapping comparator arg ...)`, `(alist->mapping
     /// comparator alist)`, `(mapping-adjoin mapping arg ...)`,
     /// `(mapping-replace mapping key value)`, `(mapping-delete mapping key
-    /// ...)`, `(mapping-delete-all mapping key-list)`, `(mapping-union
-    /// mapping1 mapping2 ...)`, `(mapping-xor mapping1 mapping2)`. SRFI 113:
-    /// `(set comparator element ...)`, `(set-replace set element)`, `(bag-sum
-    /// bag1 bag2 ...)`, `(bag-increment! bag element count)`, `(set->bag!
-    /// bag set)`.
+    /// ...)`, `(mapping-delete-all mapping key-list)`. SRFI 113: `(set
+    /// comparator element ...)`, `(set-replace set element)`,
+    /// `(bag-increment! bag element count)`.
     pub(crate) fn accepts(&self, argc: usize) -> bool {
         match (self.entries, self.rule) {
-            (Entries::Others, Rule::Toggle) => argc == 2,
-            (Entries::Others, _) if self.others != self.kind => argc == 2,
-            (Entries::Others, _) => argc >= 1,
             (Entries::Pairs, Rule::Replace | Rule::Raise | Rule::Lower) => argc == 3,
             (Entries::Keys, Rule::Replace) => argc == 2,
             (Entries::Pairs | Entries::Keys, _) => argc >= 1,
@@ -790,14 +655,12 @@ impl Then {
     /// The hash the key of an entry taken from another hashmap of the same
     /// comparator has there, which its location in this one reuses.
     pub(super) fn stored_hash(self, machine: &Machine<'_>) -> u32 {
-        let hash = match self {
-            Self::Probe { base, .. } => machine.held()[base + relate::HASH],
-            Self::Update { update, index } => machine.held()[update.key_at(index) + 2],
-            Self::Lookup(_) | Self::Modify(_) | Self::Search(..) => {
+        match self {
+            Self::Probe { base, .. } => stored_hash(machine.held()[base + relate::HASH]),
+            Self::Lookup(_) | Self::Modify(_) | Self::Search(..) | Self::Update { .. } => {
                 unreachable!("only the entries of another hashmap carry a hash")
             }
-        };
-        stored_hash(hash)
+        }
     }
 
     /// The mapping the key is located in, and the key.
@@ -833,10 +696,6 @@ pub(crate) fn lookup(machine: &mut Machine<'_>, lookup: Lookup) -> Result<Next, 
 /// SRFI 146: a linear update marks the collection it takes spent, which it
 /// does once its arguments are checked and before it asks anything.
 pub(crate) fn start(machine: &mut Machine<'_>, update: &'static Update) -> Result<Next, Error> {
-    if let Origin::Slots = update.origin {
-        let (heap, slots) = machine.heap_and_slots();
-        take_each(heap, slots, update.kind, update.others, update.twin)?;
-    }
     let batch = batch(machine, update)?;
     let start = match update.origin {
         Origin::Comparator => {
@@ -847,7 +706,6 @@ pub(crate) fn start(machine: &mut Machine<'_>, update: &'static Update) -> Resul
             take(machine.heap, machine.slot(0), update.kind, update.twin)?;
             machine.slot(0)
         }
-        Origin::Slots => machine.slot(0),
     };
     machine.push(start);
     match batch {
@@ -895,27 +753,7 @@ fn batch(machine: &Machine<'_>, update: &Update) -> Result<Batch, Error> {
             Ok(Batch::Read(entries))
         }
         Entries::KeyList => lists::elements(machine.heap, machine.slot(1)).map(Batch::Read),
-        Entries::Others => Ok(Batch::Read(
-            (1..machine.slots().len())
-                .flat_map(|index| other_entries(machine, slot_collection(machine, index)))
-                .collect(),
-        )),
     }
-}
-
-/// The values an updater takes of the entries of `other`, a collection in
-/// its slots: each key and value, and for a hashmap, a set or a bag the hash
-/// of the key. A set's element, which has no value, comes with the count of
-/// one occurrence, for the updater that adds it to a bag.
-fn other_entries(machine: &Machine<'_>, other: Collection) -> Vec<Value> {
-    let unread = other.kind() == Kind::Set;
-    let mut values = Vec::new();
-    for (key, value, hash) in other.entries(machine.heap) {
-        let value = if unread { Kind::Bag.single() } else { value };
-        values.extend([key, value]);
-        values.extend(hash.map(hash_value));
-    }
-    values
 }
 
 /// Starts the sequence of asks for the key of `then`.
@@ -940,14 +778,9 @@ pub(super) fn locate(machine: &mut Machine<'_>, then: Then) -> Result<Next, Erro
     located(machine, locating, Answer::Truth(true))
 }
 
-/// Starts the asks for the entry `index` of an updater's batch. The entries
-/// of other mappings are located without a type test.
+/// Starts the asks for the entry `index` of an updater's batch.
 fn begin(machine: &mut Machine<'_>, update: &'static Update, index: usize) -> Result<Next, Error> {
-    let then = Then::Update { update, index };
-    match update.entries {
-        Entries::Others => locate_admitted(machine, then),
-        _ => locate(machine, then),
-    }
+    locate(machine, Then::Update { update, index })
 }
 
 /// Starts the descent for the key of `then`, which was taken from a
@@ -1275,22 +1108,6 @@ impl Rule {
     }
 }
 
-/// The tree of `root` with `key` and `value` stored at `position`: added
-/// where the key goes, or replacing the entry that holds it.
-pub(super) fn stored(
-    heap: &mut Heap,
-    root: tree::Root,
-    position: Position,
-    key: Value,
-    value: Value,
-) -> TreeNodeHandle {
-    if position.found() {
-        tree::replace(heap, root, position.rank, key, value)
-    } else {
-        tree::insert(heap, root, position.rank, key, value)
-    }
-}
-
 /// Changes the accumulated collection, which lies above the slots, as the
 /// rule of `update` says for the entry `index` of its batch at `place`: a
 /// changed tree or trie goes under a new header that takes the old one's
@@ -1301,79 +1118,74 @@ fn edit(
     index: usize,
     place: Place,
 ) -> Result<(), Error> {
-    let edited = if update.kind == Kind::Bag {
-        edit_counts(machine, update, index, place)?
-    } else {
-        edit_entry(machine, update, index, place)
-    };
-    if let Some(edited) = edited {
+    let key_at = update.key_at(index);
+    let key = machine.held()[key_at];
+    let brought = update.entries.paired().then(|| machine.held()[key_at + 1]);
+    let collection = Collection::narrowed(machine.held()[0]);
+    if let Some(edited) = edited(machine.heap, update.rule, collection, place, key, brought)? {
         machine.set_held(0, edited);
     }
     Ok(())
 }
 
-/// The mapping, hashmap or set that results from the rule of `update` at the
-/// entry `index` of its batch at `place`, or `None` when it stays as it is.
-fn edit_entry(
-    machine: &mut Machine<'_>,
-    update: &'static Update,
-    index: usize,
+/// The collection that results from `rule` for `key` at `place` in
+/// `collection`, or `None` when it stays as it is. `brought` is what comes
+/// with the key: its value, or for a bag its count, and `None` for a key
+/// alone, which a bag counts once.
+pub(super) fn edited(
+    heap: &mut Heap,
+    rule: Rule,
+    collection: Collection,
     place: Place,
-) -> Option<Value> {
-    let collection = Collection::narrowed(machine.held()[0]);
-    match update.rule.edit(place.found()) {
+    key: Value,
+    brought: Option<Value>,
+) -> Result<Option<Value>, Error> {
+    if collection.kind() == Kind::Bag {
+        return edited_counts(
+            heap,
+            rule,
+            collection,
+            place,
+            key,
+            brought.map_or(1, counts::of),
+        );
+    }
+    Ok(match rule.edit(place.found()) {
         Edit::Keep => None,
         Edit::Store => {
-            let key_at = update.key_at(index);
-            let key = machine.held()[key_at];
-            let value = if update.kind.has_values() {
-                machine.held()[key_at + 1]
-            } else {
-                UNREAD
-            };
-            Some(collection.stored(machine.heap, place, key, value))
+            let value = brought.unwrap_or(UNREAD);
+            Some(collection.stored(heap, place, key, value))
         }
-        Edit::Remove => Some(collection.removed(machine.heap, place.numbers())),
-    }
+        Edit::Remove => Some(collection.removed(heap, place.numbers())),
+    })
 }
 
-/// The bag that results from the rule of `update` at the entry `index` of
-/// its batch at `place`, or `None` when the bag stays as it is. The count
-/// the batch brings is one for an element alone, and the value that follows
-/// the element otherwise.
-fn edit_counts(
-    machine: &mut Machine<'_>,
-    update: &'static Update,
-    index: usize,
+/// The bag that results from `rule` for `element`, which brings `brought`
+/// occurrences, at `place` in `bag`, or `None` when the bag stays as it is.
+fn edited_counts(
+    heap: &mut Heap,
+    rule: Rule,
+    bag: Collection,
     place: Place,
+    element: Value,
+    brought: i64,
 ) -> Result<Option<Value>, Error> {
-    let collection = Collection::narrowed(machine.held()[0]);
-    let key_at = update.key_at(index);
-    let key = machine.held()[key_at];
-    let brought = match update.entries {
-        Entries::Keys | Entries::KeyList => 1,
-        Entries::Pairs | Entries::Alist | Entries::Others => counts::of(machine.held()[key_at + 1]),
-    };
-    let held = place.entry(machine.heap);
-    let change = counts::change(
-        update.rule,
-        held.map(|(_, count)| counts::of(count)),
-        brought,
-    )
-    .ok_or_else(|| {
-        let (element, count) = held.unwrap_or((key, Value::Fixnum(brought)));
-        Error::exact_overflow(&[element, count])
-    })?;
+    let held = place.entry(heap);
+    let change = counts::change(rule, held.map(|(_, count)| counts::of(count)), brought)
+        .ok_or_else(|| {
+            let (element, count) = held.unwrap_or((element, Value::Fixnum(brought)));
+            Error::exact_overflow(&[element, count])
+        })?;
     Ok(match change {
         counts::Change::Keep => None,
-        counts::Change::Remove => Some(collection.removed(machine.heap, place.numbers())),
+        counts::Change::Remove => Some(bag.removed(heap, place.numbers())),
         counts::Change::Store {
             brought: true,
             count,
-        } => Some(collection.stored(machine.heap, place, key, Value::Fixnum(count))),
+        } => Some(bag.stored(heap, place, element, Value::Fixnum(count))),
         counts::Change::Store { count, .. } => {
-            let (element, _) = held.expect("a count that is held is stored for a held element");
-            Some(collection.stored(machine.heap, place, element, Value::Fixnum(count)))
+            let (held, _) = held.expect("a count that is held is stored for a held element");
+            Some(bag.stored(heap, place, held, Value::Fixnum(count)))
         }
     })
 }
@@ -1385,7 +1197,7 @@ fn finish(machine: &mut Machine<'_>, update: &'static Update) -> Next {
     let accumulated = machine.held()[0];
     let argument = machine.slot(0);
     let result = match update.origin {
-        Origin::Collection | Origin::Slots
+        Origin::Collection
             if Collection::narrowed(accumulated) == Collection::narrowed(argument) =>
         {
             if update.rule == Rule::Replace && update.twin == Twin::Pure {

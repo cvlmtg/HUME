@@ -1,7 +1,7 @@
 use super::super::path::Path;
 use super::{
     Cursor, DELTA, Direction, Root, build, entries, entry_at, insert, join, len, remove, replace,
-    slice, split,
+    slice,
 };
 use crate::heap::{Heap, TreeNodeHandle};
 use crate::testing::as_fixnum;
@@ -138,8 +138,9 @@ fn edits_by_rank_read_back_as_a_vec_and_keep_the_tree_balanced() {
             mirror[rank] = (key, value);
         } else {
             let rank = next(&mut state) as usize % mirror.len();
-            root = remove(&mut heap, root, rank);
-            mirror.remove(rank);
+            let (rest, removed) = remove(&mut heap, root, rank);
+            root = rest;
+            assert_eq!(numbers(removed), mirror.remove(rank), "step {step}");
         }
         assert_eq!(contents(&heap, root), mirror, "step {step}");
         let (size, height) = check(&heap, root);
@@ -176,17 +177,17 @@ fn an_edit_allocates_a_number_of_nodes_that_grows_with_the_height() {
 }
 
 #[test]
-fn a_split_at_every_rank_gives_two_balanced_trees_of_the_entries_below_and_from_it() {
+fn a_slice_of_every_range_of_ranks_gives_a_balanced_tree_of_those_entries() {
     let mut heap = Heap::default();
-    for count in 0..=70 {
+    for count in 0..=30 {
         let entries = ascending(count);
         let root = build(&mut heap, &values(&entries));
-        for rank in 0..=count {
-            let (below, rest) = split(&mut heap, root, rank);
-            assert_eq!(check(&heap, below).0, rank);
-            assert_eq!(check(&heap, rest).0, count - rank);
-            assert_eq!(contents(&heap, below), entries[..rank]);
-            assert_eq!(contents(&heap, rest), entries[rank..]);
+        for start in 0..=count {
+            for end in start..=count {
+                let kept = slice(&mut heap, root, start..end);
+                assert_eq!(check(&heap, kept).0, end - start);
+                assert_eq!(contents(&heap, kept), entries[start..end]);
+            }
         }
     }
 }
@@ -229,6 +230,7 @@ fn a_slice_keeps_the_entries_of_its_ranks_and_copies_none_it_keeps() {
     for ranks in [
         0..1000,
         0..0,
+        500..500,
         500..501,
         0..499,
         501..1000,
@@ -241,6 +243,9 @@ fn a_slice_keeps_the_entries_of_its_ranks_and_copies_none_it_keeps() {
         assert_eq!(contents(&heap, kept), entries[ranks.clone()]);
         check(&heap, kept);
         assert!(allocated <= 4 * 11, "{ranks:?} allocated {allocated}");
+        if ranks.is_empty() {
+            assert_eq!(allocated, 0, "{ranks:?} allocated {allocated}");
+        }
     }
 }
 

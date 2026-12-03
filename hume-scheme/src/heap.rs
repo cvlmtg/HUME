@@ -469,6 +469,13 @@ pub(crate) enum Carried {
     /// An escape procedure, which delivers its arguments to the continuation
     /// it names.
     Escape(Continuation),
+    /// `operation` with `bound` as its first argument, so a call passes the
+    /// others.
+    Bound {
+        name: Symbol,
+        operation: Operation,
+        bound: Value,
+    },
 }
 
 impl Carried {
@@ -476,7 +483,8 @@ impl Carried {
         match self {
             Self::Protocol { name, .. }
             | Self::Defaulting(Defaulting { name, .. })
-            | Self::Binding { name, .. } => Some(*name),
+            | Self::Binding { name, .. }
+            | Self::Bound { name, .. } => Some(*name),
             Self::Parameter { .. } | Self::Escape(_) => None,
         }
     }
@@ -497,7 +505,8 @@ impl Carried {
             | Self::Defaulting(_)
             | Self::Binding { .. }
             | Self::Parameter { .. }
-            | Self::Escape(_) => None,
+            | Self::Escape(_)
+            | Self::Bound { .. } => None,
         }
     }
 }
@@ -1030,7 +1039,8 @@ impl Object for NativeCode {
                 | Carried::Defaulting(_)
                 | Carried::Binding { .. }
                 | Carried::Parameter { .. }
-                | Carried::Escape(_),
+                | Carried::Escape(_)
+                | Carried::Bound { .. },
             ) => 0,
         }
     }
@@ -2156,9 +2166,10 @@ impl Heap {
     /// `bound` as its first argument.
     pub(crate) fn alloc_bound(&mut self, operation: Operation, bound: Value) -> NativeHandle {
         let name = self.intern(operation.name());
-        self.alloc_native_slot(NativeCode::Carried(Carried::Protocol {
+        self.alloc_native_slot(NativeCode::Carried(Carried::Bound {
             name,
-            protocol: Protocol::Bound(operation, bound),
+            operation,
+            bound,
         }))
     }
 
@@ -2853,10 +2864,7 @@ impl Heap {
                                 iter::once(*value).chain(*converter).filter_map(HeapRef::of),
                             );
                         }
-                        NativeCode::Carried(Carried::Protocol {
-                            protocol: Protocol::Bound(_, bound),
-                            ..
-                        }) => {
+                        NativeCode::Carried(Carried::Bound { bound, .. }) => {
                             pending.extend(HeapRef::of(*bound));
                         }
                         NativeCode::Carried(

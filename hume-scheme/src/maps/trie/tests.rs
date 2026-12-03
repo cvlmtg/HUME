@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use super::{Cursor, Root, append, hashed_entries, len, remove, replace, run};
+use super::{Cursor, Root, address, append, hashed_entries, len, remove, replace, run_at};
 use crate::heap::{Child, Entry, Heap, TrieNodeHandle};
 use crate::testing::as_fixnum;
 use crate::value::Value;
@@ -56,10 +56,12 @@ fn traversal_key(hash: u32) -> [u32; 7] {
 }
 
 fn ids(heap: &Heap, root: Root, hash: u32) -> Vec<i64> {
-    run(heap, root, hash)
-        .iter()
-        .map(|entry| as_fixnum(entry.key))
-        .collect()
+    address(heap, root, hash).map_or_else(Vec::new, |address| {
+        run_at(heap, address)
+            .iter()
+            .map(|entry| as_fixnum(entry.key))
+            .collect()
+    })
 }
 
 #[test]
