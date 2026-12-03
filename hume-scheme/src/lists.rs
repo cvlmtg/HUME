@@ -12,33 +12,63 @@ use crate::error::Error;
 use crate::heap::{Heap, OutOfMemory, PairHandle, Refused, Writable};
 use crate::value::{EqvKey, Value};
 
-/// A walk along the cdrs of a list that notices when the list is circular.
-///
-/// A tortoise waits at a pair the walk returned and is compared by handle
-/// with each pair the walk is at; it jumps to the walk's pair each time the
-/// step count reaches a power of two (Brent, "An improved Monte Carlo
-/// factorization algorithm", 1980). The walk never reads the tortoise, so
-/// each step reads one pair, and a change to the heap between two steps
-/// cannot mislead the check: it finds a cycle only when the walk comes back
-/// to a pair. A list with a tail of μ pairs and a cycle of λ is found
-/// circular within 2·max(μ+1, λ) + λ steps, after every pair of it was
-/// returned.
+/// A walk along the cdrs of a list that notices when the list is circular,
+/// by a [`Trail`] of the pairs it returns. The walk never reads the
+/// tortoise, so each step reads one pair, and a change to the heap between
+/// two steps cannot mislead the check: it finds a cycle only when the walk
+/// comes back to a pair.
 #[derive(Clone, Copy)]
 pub(crate) struct Walk {
     /// What is left of the list.
     rest: Value,
-    trail: Trail,
+    trail: Trail<PairHandle>,
 }
 
+/// Brent's check of a sequence in which each item determines the next
+/// ("An improved Monte Carlo factorization algorithm", 1980): a tortoise
+/// waits at an item the sequence passed and is compared with each later
+/// one, and it jumps to the current item each time the count of items
+/// reaches a power of two. A sequence with a tail of μ items and a cycle of
+/// λ meets its tortoise within 2·max(μ+1, λ) + λ items, after every item of
+/// it passed.
 #[derive(Clone, Copy)]
-enum Trail {
-    /// No pair was returned yet.
+pub(crate) enum Trail<T> {
+    /// No item passed yet.
     Start,
-    /// The walk took `steps` steps. `tortoise` is the pair it returned at
-    /// the last of them that was a power of two.
-    Tortoise { tortoise: PairHandle, steps: usize },
-    /// The tortoise met the walk: the list is circular.
+    /// `steps` items passed. `tortoise` is the one that passed at the last
+    /// of them that was a power of two.
+    Tortoise { tortoise: T, steps: usize },
+    /// The sequence met its tortoise: it is a cycle from there on.
     Circular,
+}
+
+impl<T: Copy + PartialEq> Trail<T> {
+    /// Passes `item`: `true` when the sequence has met its tortoise, at
+    /// `item` or before.
+    #[inline]
+    pub(crate) fn meets(&mut self, item: T) -> bool {
+        match self {
+            Self::Start => {
+                *self = Self::Tortoise {
+                    tortoise: item,
+                    steps: 1,
+                };
+                false
+            }
+            Self::Tortoise { tortoise, steps } => {
+                if item == *tortoise {
+                    *self = Self::Circular;
+                    return true;
+                }
+                *steps += 1;
+                if steps.is_power_of_two() {
+                    *tortoise = item;
+                }
+                false
+            }
+            Self::Circular => true,
+        }
+    }
 }
 
 /// One step of a [`Walk`].
@@ -69,26 +99,10 @@ impl Walk {
         #[cfg(test)]
         heap.stats.walk_steps.set(heap.stats.walk_steps.get() + 1);
         self.rest = heap.cdr(pair);
-        match &mut self.trail {
-            Trail::Start => {
-                self.trail = Trail::Tortoise {
-                    tortoise: pair,
-                    steps: 1,
-                };
-                Step::Pair(pair)
-            }
-            Trail::Tortoise { tortoise, steps } => {
-                if pair == *tortoise {
-                    self.trail = Trail::Circular;
-                    return Step::Again(pair);
-                }
-                *steps += 1;
-                if steps.is_power_of_two() {
-                    *tortoise = pair;
-                }
-                Step::Pair(pair)
-            }
-            Trail::Circular => Step::Again(pair),
+        if self.trail.meets(pair) {
+            Step::Again(pair)
+        } else {
+            Step::Pair(pair)
         }
     }
 

@@ -443,6 +443,10 @@ struct Emitter<'a> {
 
 impl<'a> Emitter<'a> {
     /// The code of the lambda `id`.
+    #[expect(
+        clippy::drain_collect,
+        reason = "the emitter keeps the capacity of its storage for the next code"
+    )]
     fn code(&mut self, id: LambdaId) -> Code {
         let ast = self.ast;
         let lambda = ast.lambda(id);

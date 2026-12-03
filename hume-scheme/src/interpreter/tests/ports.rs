@@ -1000,6 +1000,8 @@ fn a_failed_read_consumes_what_it_rejected() {
         (r"|a\qb| y", "(error y)"),
         (r#""abc"#, "(error)"),
         ("(1", "(error)"),
+        ("(1 #ux y", "(error y)"),
+        ("(#0=a #ux) #0#", "(error error error)"),
         ("#| open", "(error)"),
         (r"#\", "(error)"),
     ];

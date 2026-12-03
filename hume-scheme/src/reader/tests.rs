@@ -1219,7 +1219,7 @@ impl Source for Pieces<'_> {
 fn position_after_reading(text: &str) -> usize {
     let mut heap = Heap::default();
     let mut source = Pieces::new(text, text.len());
-    let mut reader = Reader::over(&mut source, false);
+    let mut reader = Reader::over(Input::Stream(&mut source), false, Stacks::default());
     while let Ok(Some(_)) = reader.read(&mut heap) {}
     reader.position()
 }
@@ -1229,7 +1229,7 @@ fn a_reader_over_a_port_text_records_no_span() {
     let source = "((a \"b\") #(c) #u8(1))";
     let mut heap = Heap::default();
     let mut pieces = Pieces::new(source, source.len());
-    let mut reader = Reader::over(&mut pieces, false);
+    let mut reader = Reader::over(Input::Stream(&mut pieces), false, Stacks::default());
     let (_, spans) = reader
         .read(&mut heap)
         .expect("reads")
@@ -1242,7 +1242,7 @@ fn a_reader_over_a_port_text_records_no_span() {
 fn a_reader_over_a_port_text_starts_with_the_ports_fold_case() {
     let mut heap = Heap::default();
     let mut pieces = Pieces::new("ABC #!no-fold-case", 18);
-    let mut reader = Reader::over(&mut pieces, true);
+    let mut reader = Reader::over(Input::Stream(&mut pieces), true, Stacks::default());
     let Ok(Some((Value::Symbol(symbol), _))) = reader.read(&mut heap) else {
         panic!("a symbol");
     };
@@ -1375,7 +1375,11 @@ fn text_that_arrives_in_pieces_reads_as_text_that_is_there() {
         let expected = outcomes(&mut Reader::new(text));
         for step in [1, 2, 3, 7] {
             let mut pieces = Pieces::new(text, step);
-            let got = outcomes(&mut Reader::over(&mut pieces, false));
+            let got = outcomes(&mut Reader::over(
+                Input::Stream(&mut pieces),
+                false,
+                Stacks::default(),
+            ));
             assert_eq!(got, expected, "{text:?} in pieces of {step}");
         }
     }
@@ -1385,7 +1389,11 @@ fn text_that_arrives_in_pieces_reads_as_text_that_is_there() {
 fn a_datum_in_pieces_of_one_byte_reads_as_its_text() {
     let text = "(a \"b\\nc\" #u8(1 2) ,@x #\\x41 #0=(1 . #0#))";
     let mut pieces = Pieces::new(text, 1);
-    let got = outcomes(&mut Reader::over(&mut pieces, false));
+    let got = outcomes(&mut Reader::over(
+        Input::Stream(&mut pieces),
+        false,
+        Stacks::default(),
+    ));
     let expected = "(a \"b\\nc\" #u8(1 2) (unquote-splicing x) #\\A #0=(1 . #0#))";
     assert_eq!(got, [Ok(expected.to_owned())]);
 }
@@ -1420,7 +1428,7 @@ fn a_datum_that_ends_at_a_closing_delimiter_is_read_without_looking_past_it() {
     ] {
         let mut heap = Heap::default();
         let mut source = Complete(text);
-        let mut reader = Reader::over(&mut source, false);
+        let mut reader = Reader::over(Input::Stream(&mut source), false, Stacks::default());
         let datum = reader.read(&mut heap);
         assert!(matches!(datum, Ok(Some(_))), "{text:?}");
         assert_eq!(reader.position(), text.len(), "{text:?}");
@@ -1448,7 +1456,7 @@ fn a_scan_that_runs_out_of_text_goes_on_from_where_the_text_ended() {
         let mut whole = Reader::new(text);
         let whole_result = whole.read(&mut heap);
         let mut pieces = Pieces::new(text, 1);
-        let mut reader = Reader::over(&mut pieces, false);
+        let mut reader = Reader::over(Input::Stream(&mut pieces), false, Stacks::default());
         let pieces_result = reader.read(&mut heap);
         assert_eq!(pieces_result.is_ok(), whole_result.is_ok(), "{:.20}", text);
         assert!(

@@ -231,8 +231,13 @@ pub(crate) trait Source {
     }
 }
 
+/// What one read gives: the next datum with the spans of what it
+/// allocated, `None` at the end of the input, or the error that stopped the
+/// reader.
+pub(crate) type ReadResult = Result<Option<(Value, SpanTable)>, ReadError>;
+
 /// What a reader reads: a text that is all there, or a [`Source`].
-enum Input<'src> {
+pub(crate) enum Input<'src> {
     Whole(&'src str),
     Stream(&'src mut dyn Source),
 }
@@ -295,6 +300,24 @@ pub(crate) struct ReaderStats {
     pub(crate) label_accesses: usize,
     /// How many bytes the scans have passed, a byte once per scan.
     pub(crate) examined: usize,
+}
+
+/// What a port keeps of its reader between two reads: the reader's stacks,
+/// empty, with their capacity.
+#[derive(Default)]
+pub(crate) struct Stacks(State);
+
+impl Stacks {
+    /// The bytes of storage the stacks hold.
+    pub(crate) fn capacity_bytes(&self) -> usize {
+        let state = &self.0;
+        let labels = &state.objects.labels;
+        state.frames.capacity() * mem::size_of::<Frame>()
+            + state.elements.capacity() * mem::size_of::<Datum>()
+            + state.comment_opens.capacity() * mem::size_of::<usize>()
+            + labels.names.capacity() * mem::size_of::<(Rc<str>, usize)>()
+            + labels.entries.capacity() * mem::size_of::<Opened>()
+    }
 }
 
 /// A construct whose datum is not complete yet. Each `start` is the offset
@@ -614,10 +637,7 @@ impl Suspended {
 
     /// Reads the next datum of the text, from where the last read stopped,
     /// as [`Reader::read`] does.
-    pub(crate) fn read_next(
-        &mut self,
-        heap: &mut Heap,
-    ) -> Result<Option<(Value, SpanTable)>, ReadError> {
+    pub(crate) fn read_next(&mut self, heap: &mut Heap) -> ReadResult {
         let mut reader = Reader {
             input: Input::Whole(&self.text),
             state: mem::take(&mut self.state),
@@ -639,18 +659,32 @@ impl<'src> Reader<'src> {
         }
     }
 
-    /// The reader of one `read` call on a port: `source` is the port's
-    /// unread input, and the reader starts with the port's `fold_case`. It
-    /// records no spans, which only compilation reads, so each of its reads
-    /// returns an empty table.
-    pub(crate) fn over(source: &'src mut dyn Source, fold_case: bool) -> Self {
-        Self {
-            input: Input::Stream(source),
-            state: State {
-                folds_case: fold_case,
-                ..State::default()
-            },
+    /// The reader of one `read` call on a port: `input` is the port's
+    /// unread input, a whole text when it cannot grow, `fold_case` the
+    /// port's fold state, and `stacks` what the port kept of its last
+    /// reader. It records no spans, which only compilation reads, so each of
+    /// its reads returns an empty table.
+    pub(crate) fn over(input: Input<'src>, fold_case: bool, stacks: Stacks) -> Self {
+        let mut state = stacks.0;
+        state.folds_case = fold_case;
+        Self { input, state }
+    }
+
+    /// The stacks the port of [`Reader::over`] keeps for its next read. A
+    /// read that failed may leave constructs open, which go.
+    pub(crate) fn into_stacks(self) -> Stacks {
+        let mut state = self.state;
+        state.position = 0;
+        state.error = None;
+        state.frames.clear();
+        state.elements.clear();
+        state.comment_opens.clear();
+        state.objects.labels.close_scope(0);
+        #[cfg(test)]
+        {
+            state.stats = ReaderStats::default();
         }
+        Stacks(state)
     }
 
     /// The byte offset reading continues from. After a read that failed it
@@ -727,7 +761,7 @@ impl<'src> Reader<'src> {
 
     /// Reads the next datum, with the source range of each object the read
     /// allocated. `Ok(None)` means only intertoken space is left.
-    pub fn read(&mut self, heap: &mut Heap) -> Result<Option<(Value, SpanTable)>, ReadError> {
+    pub fn read(&mut self, heap: &mut Heap) -> ReadResult {
         if let Some(error) = self.state.error {
             return Err(error);
         }

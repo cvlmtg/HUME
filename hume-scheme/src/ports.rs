@@ -55,7 +55,7 @@ use crate::heap::{
 };
 use crate::host::Capability;
 use crate::printer::{PrintMode, print};
-use crate::reader::{Reader, Source};
+use crate::reader::{self, ReadResult, Reader, Source, Stacks};
 use crate::sequence::{Bounds, Indexed, range_of};
 use crate::symbol::Symbol;
 use crate::value::Value;
@@ -363,6 +363,8 @@ struct TextInput {
     /// Whether `read` folds the case of identifiers, which `#!fold-case`
     /// and `#!no-fold-case` set for the reads that follow.
     fold_case: bool,
+    /// The stacks of the reader of the last `read`, once there was one.
+    stacks: Option<Box<Stacks>>,
 }
 
 /// An output port over a buffer of `T`.
@@ -475,10 +477,15 @@ impl Port {
         self.as_text_input().buffered()
     }
 
-    /// The bytes of storage the port's buffers hold.
+    /// The bytes of storage the port's buffers and its reader's stacks hold.
     pub(crate) fn capacity_bytes(&self) -> usize {
         match &self.0 {
-            Kind::TextInput(port) => port.input.capacity_bytes(),
+            Kind::TextInput(port) => {
+                let stacks = port.stacks.as_ref().map_or(0, |stacks| {
+                    mem::size_of::<Stacks>() + stacks.capacity_bytes()
+                });
+                port.input.capacity_bytes() + stacks
+            }
             Kind::BinaryInput(port) => port.capacity_bytes(),
             Kind::TextOutput(port) => port.capacity_bytes(),
             Kind::BinaryOutput(port) => port.capacity_bytes(),
@@ -623,6 +630,17 @@ impl<T: Buffer> Input<T> {
         }
     }
 
+    /// Whether the buffer holds all the input the port will give: it has no
+    /// stream, or its stream ended. A refill of such a port adds nothing and
+    /// fails nothing.
+    fn is_whole(&self) -> bool {
+        match &self.supplier {
+            Supplier::Memory | Supplier::Closed => true,
+            Supplier::Feed(feed) => feed.supply == Supply::Ended,
+            Supplier::Absent(_) => false,
+        }
+    }
+
     /// Whether the next character or byte, or the end of the input, is there
     /// to be read without waiting: the port holds input, its stream has
     /// ended, or a read of its stream never waits. It asks no stream, so it
@@ -764,6 +782,7 @@ impl TextInput {
         Self {
             input,
             fold_case: false,
+            stacks: None,
         }
     }
 
@@ -1195,21 +1214,20 @@ fn read(heap: &mut Heap, port: Value) -> Result<Value, Error> {
     let mut port = operate(heap, port, text_input, TextInput::take_for_read)?;
     let fold_case = port.fold_case;
     let outcome = port.input.consume(|input| {
+        let stacks = port.stacks.get_or_insert_default();
+        if input.is_whole() {
+            let text = reader::Input::Whole(input.unread());
+            return Ok(read_datum(text, fold_case, stacks, heap));
+        }
         let mut source = PortSource {
             input,
             failure: None,
         };
-        let mut reader = Reader::over(&mut source, fold_case);
-        let result = reader.read(heap);
-        let folds_case = reader.folds_case();
-        let consumed = Consumed {
-            bytes: reader.position(),
-            #[cfg(test)]
-            examined: reader.stats().examined,
-        };
+        let stream = reader::Input::Stream(&mut source);
+        let read = read_datum(stream, fold_case, stacks, heap);
         match source.failure {
             Some(fault) => Err(fault),
-            None => Ok(((result, folds_case), consumed)),
+            None => Ok(read),
         }
     });
     let outcome = outcome.map(|(result, folds_case)| {
@@ -1221,6 +1239,27 @@ fn read(heap: &mut Heap, port: Value) -> Result<Value, Error> {
         Ok(read) => Ok(read.map_or(Value::Eof, |(datum, _)| datum)),
         Err(error) => Err(Error::read_error(error)),
     }
+}
+
+/// The next datum of `input`, read with the port's `fold_case` and its
+/// `stacks`, which get the reader's back: the read, and whether the reader
+/// folds case after it, with the input it consumed.
+fn read_datum(
+    input: reader::Input<'_>,
+    fold_case: bool,
+    stacks: &mut Stacks,
+    heap: &mut Heap,
+) -> ((ReadResult, bool), Consumed) {
+    let mut reader = Reader::over(input, fold_case, mem::take(stacks));
+    let result = reader.read(heap);
+    let consumed = Consumed {
+        bytes: reader.position(),
+        #[cfg(test)]
+        examined: reader.stats().examined,
+    };
+    let folds_case = reader.folds_case();
+    *stacks = reader.into_stacks();
+    ((result, folds_case), consumed)
 }
 
 fn read_char(heap: &mut Heap, port: Value) -> Result<Value, Error> {
