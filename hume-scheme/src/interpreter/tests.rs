@@ -3458,7 +3458,7 @@ fn builtin_calls_compile_inline_by_operand_count() {
     for (source, direct) in [
         ("(lambda (a) (+ a 1 2))", true),
         ("(lambda (a) (- a))", true),
-        ("(lambda (a) (zero? a))", true),
+        ("(lambda (a) (even? a))", true),
         ("(lambda (+ a b) (+ a b))", false),
         ("(lambda () (car))", true),
         ("(lambda (a) (cons a))", true),
@@ -3871,6 +3871,165 @@ fn a_jump_gives_each_parameter_what_its_operand_read_before_the_jump() {
                    (if (null? l) (list acc seen) \
                        (loop (cdr l) (+ acc (car l)) (cons (car l) seen))))",
                 "(6 (3 2 1))",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_test_of_and_or_and_not_jumps_to_the_branch_it_selects() {
+    let mut interpreter = Interpreter::new();
+    for definition in [
+        "(define (both a b) (if (and (< a 1) (< b 1)) 'yes 'no))",
+        "(define (either a b) (if (or (< a 1) (< b 1)) 'yes 'no))",
+        "(define (neither a b) (if (not (or (< a 1) (< b 1))) 'yes 'no))",
+        "(define (first-only a b) (if (and (< a 1) (not (< b 1))) 'yes 'no))",
+        "(define (note x) (when (pair? x) (car x)) 'done)",
+        "(define (skip x) (unless (null? x) (car x)) 'done)",
+        "(define (other x) (when (not (null? x)) (car x)) 'done)",
+    ] {
+        eval(&mut interpreter, definition);
+    }
+    // A form runs `Global`, a `Constant` per argument, `Call` and `Return`.
+    // Each procedure then runs one jump per comparison it makes, a `Jump`
+    // where a test that holds must pass over code, what its branch runs,
+    // and its `Constant` and `Return`: no instruction makes a boolean.
+    for (source, value, ran) in [
+        ("(both 0 0)", "yes", 2 + 2),
+        ("(both 9 0)", "no", 1 + 2),
+        ("(both 0 9)", "no", 2 + 2),
+        ("(either 0 9)", "yes", 1 + 1 + 2),
+        ("(either 9 0)", "yes", 2 + 2),
+        ("(either 9 9)", "no", 2 + 2),
+        ("(neither 9 9)", "yes", 2 + 2),
+        ("(neither 0 9)", "no", 1 + 1 + 2),
+        ("(first-only 0 9)", "yes", 2 + 2),
+        ("(first-only 0 0)", "no", 2 + 1 + 2),
+        ("(note '(1))", "done", 1 + 1 + 2),
+        ("(note 5)", "done", 1 + 2),
+        ("(skip '())", "done", 1 + 1 + 2),
+        ("(skip '(1))", "done", 1 + 1 + 2),
+        ("(other '(1))", "done", 1 + 1 + 2),
+        ("(other '())", "done", 1 + 1 + 2),
+    ] {
+        let arguments = source.split(' ').count() - 1;
+        let (dispatched, _) = dispatch(&mut interpreter, source, value);
+        assert_eq!(dispatched, 3 + arguments + ran, "{source}");
+    }
+}
+
+#[test]
+fn a_sign_test_and_eqv_run_as_instructions() {
+    let mut interpreter = Interpreter::new();
+    for definition in [
+        "(define (sign n) (if (zero? n) 'zero (if (positive? n) 'more (if (negative? n) 'less 'nan))))",
+        "(define (same a b) (if (eqv? a b) 'same 'other))",
+        "(define (zeros n) (list (zero? n) (positive? n) (negative? n) (eqv? n 0)))",
+    ] {
+        eval(&mut interpreter, definition);
+    }
+    // A form runs `Global`, a `Constant` per argument, `Call` and `Return`,
+    // and each procedure one jump per test it makes, then its `Constant`
+    // and `Return`.
+    for (source, value, ran) in [
+        ("(sign 0)", "zero", 1 + 2),
+        ("(sign 5)", "more", 2 + 2),
+        ("(sign -5)", "less", 3 + 2),
+        ("(sign +nan.0)", "nan", 3 + 2),
+        ("(same 1.5 1.5)", "same", 1 + 2),
+        ("(same 2 2.0)", "other", 1 + 2),
+    ] {
+        let arguments = source.split(' ').count() - 1;
+        let (dispatched, _) = dispatch(&mut interpreter, source, value);
+        assert_eq!(dispatched, 3 + arguments + ran, "{source}");
+    }
+    assert_values(
+        &mut interpreter,
+        &[
+            ("(zeros 0)", "(#t #f #f #t)"),
+            ("(zeros -0.0)", "(#t #f #f #f)"),
+            ("(zeros 3)", "(#f #t #f #f)"),
+            ("(map zero? '(0 1 0.0))", "(#t #f #t)"),
+            ("(apply eqv? '(a a))", "#t"),
+        ],
+    );
+    let error = eval_error(&mut interpreter, "(sign 'x)");
+    assert_eq!(
+        error.message(),
+        eval_error(&mut interpreter, "(= 'x 0)").message()
+    );
+}
+
+#[test]
+fn a_direct_call_reads_a_variable_in_place_and_tests_without_a_boolean() {
+    let mut interpreter = Interpreter::new();
+    for definition in [
+        "(define (second l) (cadr l))",
+        "(define (inc n) (+ 1 n))",
+        "(define (above n) (if (< 0 n) 'yes 'no))",
+        "(define (kind x) (if (string? x) 'text (if (even? x) 'even 'odd)))",
+        "(define (pick x) (case x ((a b) 'early) ((c) 'late) (else 'none)))",
+    ] {
+        eval(&mut interpreter, definition);
+    }
+    // A form runs `Global`, a `Constant` per argument, `Call` and `Return`.
+    // `second` runs the call on its argument's register, `inc` and `above`
+    // an instruction that holds the constant, and `kind` and `pick` one
+    // instruction per test, then each its `Constant` and `Return`.
+    for (source, value, ran) in [
+        ("(second '(1 2))", "2", 1 + 1),
+        ("(inc 4)", "5", 1 + 1),
+        ("(above 3)", "yes", 1 + 2),
+        ("(above -3)", "no", 1 + 2),
+        ("(kind \"s\")", "text", 1 + 2),
+        ("(kind 4)", "even", 2 + 2),
+        ("(kind 5)", "odd", 2 + 2),
+    ] {
+        let arguments = 1;
+        let (dispatched, _) = dispatch(&mut interpreter, source, value);
+        assert_eq!(dispatched, 3 + arguments + ran, "{source}");
+    }
+    assert_values(
+        &mut interpreter,
+        &[
+            (
+                "(list (pick 'a) (pick 'b) (pick 'c) (pick 'd))",
+                "(early early late none)",
+            ),
+            (
+                "(list (inc 1.5) (- 1 4) (< 1 2) (> 1 2) (<= 2 2) (>= 1 2))",
+                "(2.5 -3 #t #f #t #f)",
+            ),
+            (
+                "(let ((x 3)) (list (< 4 x) (> 4 x) (= 3 x) (<= 3 x) (>= 2 x)))",
+                "(#f #t #t #t #f)",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_test_shaped_as_an_or_binds_its_variable_for_a_second_test_that_names_it() {
+    let mut interpreter = Interpreter::new();
+    assert_values(
+        &mut interpreter,
+        &[
+            ("(if ((lambda (x) (if x x (not x))) #f) 'yes 'no)", "yes"),
+            ("(if ((lambda (x) (if x x (eq? x 1))) #f) 'yes 'no)", "no"),
+            (
+                "(if ((lambda (x) (if x x ((lambda () (not x))))) #f) 'yes 'no)",
+                "yes",
+            ),
+            (
+                "(let ((seen '())) \
+                   (if (or (begin (set! seen (cons 1 seen)) #f) (begin (set! seen (cons 2 seen)) #t) \
+                           (begin (set! seen (cons 3 seen)) #t)) \
+                       seen 'none))",
+                "(2 1)",
+            ),
+            (
+                "(let ((x 5)) (if (and (or #f x) (not (and x #f))) x 'no))",
+                "5",
             ),
         ],
     );

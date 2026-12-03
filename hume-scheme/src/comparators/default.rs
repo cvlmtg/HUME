@@ -284,8 +284,13 @@ fn of_one_kind(heap: &Heap, inquiry: Inquiry, x: Value, y: Value) -> Result<Orde
         (Value::Bool(a), Value::Bool(b)) => three_way(inquiry, a, b),
         (Value::Char(a), Value::Char(b)) => three_way(inquiry, a, b),
         (Value::String(a), Value::String(b)) => three_way(inquiry, heap.string(a), heap.string(b)),
+        // One name is one symbol, so only an ordering reads the names.
         (Value::Symbol(a), Value::Symbol(b)) | (Value::Keyword(a), Value::Keyword(b)) => {
-            three_way(inquiry, heap.symbol_name(a), heap.symbol_name(b))
+            match inquiry {
+                Inquiry::Ordering => heap.symbol_name(a).cmp(heap.symbol_name(b)),
+                _ if a == b => Ordering::Equal,
+                _ => Ordering::Less,
+            }
         }
         (Value::Fixnum(_) | Value::Flonum(_), _) => {
             numbers::compare(x, y)?.expect("a NaN raises before it is compared")
@@ -350,6 +355,22 @@ fn verdict(inquiry: Inquiry, ordering: Ordering) -> Answer {
     Answer::Truth(match inquiry {
         Inquiry::Ordering => ordering.is_lt(),
         _ => ordering.is_eq(),
+    })
+}
+
+/// The answer to the default comparator's `question` when it is an
+/// equality or an ordering that neither a part of its values nor a
+/// registered comparator bears on, and `None` when a walk finds it.
+#[inline]
+pub(super) fn settled(heap: &Heap, question: Question) -> Result<Option<Answer>, Error> {
+    let (inquiry, x, y) = match question {
+        Question::Equality(a, b) => (Inquiry::Equality, a, b),
+        Question::Ordering(a, b) => (Inquiry::Ordering, a, b),
+        Question::TypeTest(_) | Question::Hash(_) => return Ok(None),
+    };
+    Ok(match classify(heap, inquiry, x, y)? {
+        Class::Settled(ordering) => Some(verdict(inquiry, ordering)),
+        Class::Pairs | Class::Vectors | Class::Unnamed => None,
     })
 }
 

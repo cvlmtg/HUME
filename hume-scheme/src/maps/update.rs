@@ -598,6 +598,22 @@ impl Descent {
         before: 0,
         below: None,
     };
+
+    /// The child of `node` the descent goes to, and the descent there,
+    /// once `answer` says whether the key precedes the key of `node`: to
+    /// the left, or to the right, past the node and what lies left of it.
+    fn past(self, heap: &Heap, node: TreeNodeHandle, answer: Answer) -> (tree::Root, Self) {
+        let TreeNode { left, right, .. } = *heap.tree_node(node);
+        if holds(answer) {
+            (left, self)
+        } else {
+            let past = Self {
+                before: self.before + tree::len(heap, left) + 1,
+                below: Some(node),
+            };
+            (right, past)
+        }
+    }
 }
 
 /// The pending entry of a key's sequence of asks.
@@ -826,16 +842,8 @@ pub(crate) fn located(
             descend(machine, then, comparator, key, root, Descent::TOP)
         }
         Stage::Descend { node, descent } => {
-            let TreeNode { left, right, .. } = *machine.heap.tree_node(node);
-            if holds(answer) {
-                descend(machine, then, comparator, key, left, descent)
-            } else {
-                let past = Descent {
-                    before: descent.before + tree::len(machine.heap, left) + 1,
-                    below: Some(node),
-                };
-                descend(machine, then, comparator, key, right, past)
-            }
+            let (child, descent) = descent.past(machine.heap, node, answer);
+            descend(machine, then, comparator, key, child, descent)
         }
         Stage::Match { rank, below } => {
             let position = if holds(answer) {
@@ -870,24 +878,38 @@ pub(crate) fn located(
 }
 
 /// Asks whether the key precedes the key of `node`, the root of the tree
-/// `descent` is at, or ends the descent when there is none.
+/// `descent` is at, or ends the descent when there is none. An answer the
+/// comparator gives with no call and no walk takes the descent down a
+/// level here, but for the last level's, which goes through the driver as
+/// an asked one does: what `then` does at the key's position may start the
+/// search for its next key, and a batch of keys takes no Rust frame each.
 fn descend(
     machine: &mut Machine<'_>,
     then: Then,
     comparator: ComparatorHandle,
     key: Value,
-    node: tree::Root,
-    descent: Descent,
+    mut node: tree::Root,
+    mut descent: Descent,
 ) -> Result<Next, Error> {
-    let Some(node) = node else {
-        return meet(machine, then, comparator, key, descent);
-    };
-    let at = machine.heap.tree_node(node).key;
-    machine.push_entry(Pending::Locate(Locating {
-        then,
-        stage: Stage::Descend { node, descent },
-    }));
-    ask(machine, comparator, Question::Ordering(key, at))
+    loop {
+        let Some(at) = node else {
+            return meet(machine, then, comparator, key, descent);
+        };
+        let question = Question::Ordering(key, machine.heap.tree_node(at).key);
+        let locating = Locating {
+            then,
+            stage: Stage::Descend { node: at, descent },
+        };
+        let Some(answer) = comparators::settled(machine.heap, comparator, question)? else {
+            machine.push_entry(Pending::Locate(locating));
+            return ask(machine, comparator, question);
+        };
+        let (child, past) = descent.past(machine.heap, at, answer);
+        if child.is_none() {
+            return Ok(through_driver(machine, locating, answer));
+        }
+        (node, descent) = (child, past);
+    }
 }
 
 /// Ends `descent` at the rank it reached: asks whether the key equals the

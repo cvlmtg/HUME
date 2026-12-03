@@ -375,14 +375,18 @@ fn pass(
                 read(&written, a)?;
                 jump(&written, pc, target)?;
             }
-            Instr::CallDirect { dst, first, call } => {
+            Instr::CallDirect { first, call, .. } | Instr::JumpUnlessDirect { first, call, .. } => {
                 let direct = directs.get(call as usize).ok_or_else(|| {
                     format!("{instr:?} at {pc} names a direct call past the unit's")
                 })?;
                 for argument in 0..direct.argc {
                     read(&written, first.plus(argument))?;
                 }
-                write(&mut written, dst)?;
+                match instr {
+                    Instr::CallDirect { dst, .. } => write(&mut written, dst)?,
+                    Instr::JumpUnlessDirect { target, .. } => jump(&written, pc, target)?,
+                    _ => unreachable!("the arm takes the two direct calls"),
+                }
             }
             Instr::Call { base, argc, .. } => {
                 for argument in 0..=argc {

@@ -33,8 +33,8 @@ mod expander;
 #[cfg(test)]
 mod verify;
 
-use std::mem;
 use std::rc::Rc;
+use std::{iter, mem};
 
 use rustc_hash::FxHashMap;
 
@@ -255,6 +255,7 @@ pub(crate) fn compile(
         heads: FxHashMap::default(),
         uses: None,
         receives: Vec::new(),
+        labels: Vec::new(),
     };
     let codes: Vec<Code> = ast.lambdas().map(|(id, _)| emitter.code(id)).collect();
     #[cfg(test)]
@@ -311,21 +312,27 @@ enum Task<'a> {
     /// An instruction that follows the code of its node's children, with the
     /// span it records if it can raise.
     Instr(Instr, Option<&'a Span>),
-    /// After an `if`'s test: `jump`, to the alternate when the test fails,
-    /// then the consequent.
-    Branch {
-        jump: Instr,
-        span: Option<&'a Span>,
-        consequent: NodeId,
-        alternate: Option<NodeId>,
-        dest: Dest,
+    /// The code of the test `test`, which goes on to the next instruction
+    /// when the test's truth is `goes_on` and jumps to `label` otherwise.
+    Test {
+        test: NodeId,
+        goes_on: bool,
+        label: usize,
         free: Reg,
     },
+    /// A jump to `label`, with the span it records if it can raise.
+    JumpTo {
+        instr: Instr,
+        span: Option<&'a Span>,
+        label: usize,
+    },
+    /// Land the jumps to this label on the next instruction.
+    LandLabel(usize),
     /// After an `if`'s consequent: jump past the alternate unless the
-    /// consequent ended the frame, and land the test's jump, at
-    /// `test_jump`, on the alternate.
+    /// consequent ended the frame, and land the test's jumps, those to
+    /// `label`, on the alternate.
     Alternate {
-        test_jump: usize,
+        label: usize,
         alternate: Option<NodeId>,
         dest: Dest,
         free: Reg,
@@ -365,6 +372,10 @@ enum Task<'a> {
         receive: usize,
     },
 }
+
+/// How many nodes of an `or`'s second test are searched for its variable
+/// before the test is taken to name it.
+const NAMES_SEARCHED: usize = 32;
 
 /// A loop node, with the parts of it the head of its code emits.
 #[derive(Clone, Copy)]
@@ -425,6 +436,9 @@ struct Emitter<'a> {
     /// The pcs of the calls each receive of the code being emitted takes
     /// the values of, by the receive's id, until the receive is emitted.
     receives: Vec<Vec<usize>>,
+    /// The pcs of the jumps to each label, by the label's id, until the
+    /// label lands.
+    labels: Vec<Vec<usize>>,
 }
 
 impl<'a> Emitter<'a> {
@@ -490,7 +504,9 @@ impl<'a> Emitter<'a> {
             }
             captures
         });
-        let instructions = mem::take(&mut self.instructions);
+        // The emitter keeps its storage for the next code, and a code holds
+        // its instructions and spans at their own size.
+        let instructions: Vec<Instr> = self.instructions.drain(..).collect();
         let registers = instructions
             .iter()
             .map(|&instr| reach(instr, &self.directs))
@@ -501,7 +517,7 @@ impl<'a> Emitter<'a> {
             name: lambda.name,
             instructions,
             registers,
-            spans: mem::take(&mut self.spans),
+            spans: self.spans.drain(..).collect(),
         }
     }
 
@@ -511,40 +527,34 @@ impl<'a> Emitter<'a> {
             Task::Instr(instr, span) => {
                 self.push(instr, span);
             }
-            Task::Branch {
-                jump,
-                span,
-                consequent,
-                alternate,
-                dest,
+            Task::Test {
+                test,
+                goes_on,
+                label,
                 free,
-            } => {
-                let test_jump = self.push(jump, span);
-                self.tasks.push(Task::Alternate {
-                    test_jump,
-                    alternate,
-                    dest,
-                    free,
-                });
-                self.tasks.push(Task::Node {
-                    node: consequent,
-                    dest,
-                    free,
-                });
+            } => self.test(test, goes_on, label, free),
+            Task::JumpTo { instr, span, label } => {
+                let pc = self.push(instr, span);
+                self.labels[label].push(pc);
             }
+            Task::LandLabel(label) => self.land_label(label),
             Task::Alternate {
-                test_jump,
+                label,
                 alternate,
                 dest,
                 free,
             } => {
-                // In a tail context the consequent ends the frame, so no
-                // jump passes over the alternate.
-                if !matches!(dest, Dest::Tail) {
+                // In a tail context the consequent ends the frame, and
+                // with no alternate and no value to leave the test's jumps
+                // land where the consequent ends: no jump passes over the
+                // alternate.
+                let falls_through = matches!(dest, Dest::Tail)
+                    || (alternate.is_none() && matches!(dest, Dest::Effect));
+                if !falls_through {
                     let end_jump = self.push(Instr::Jump { target: 0 }, None);
                     self.tasks.push(Task::Land(end_jump));
                 }
-                self.land(test_jump);
+                self.land_label(label);
                 match alternate {
                     Some(alternate) => self.tasks.push(Task::Node {
                         node: alternate,
@@ -1124,20 +1134,39 @@ impl<'a> Emitter<'a> {
         free: Reg,
         span: Option<&'a Span>,
     ) {
-        let argc = index(operands.len());
+        let call = self.direct_entry(native, function, operands.len());
+        let first = self.direct_first(operands, free);
+        self.produce(
+            dest,
+            free,
+            move |dst| Instr::CallDirect { dst, first, call },
+            span,
+        );
+        if first == free {
+            self.values_from(operands, free);
+        }
+    }
+
+    /// The index, among the unit's direct calls, of a new one of `native`
+    /// that runs `function` with `argc` arguments.
+    fn direct_entry(&mut self, native: NativeHandle, function: Direct, argc: usize) -> u32 {
         let call = index(self.directs.len());
         self.directs.push(DirectCall {
             function,
-            argc,
+            argc: index(argc),
             operator: Value::Native(native),
         });
-        let make = |dst| Instr::CallDirect {
-            dst,
-            first: free,
-            call,
-        };
-        self.produce(dest, free, make, span);
-        self.values_from(operands, free);
+        call
+    }
+
+    /// The first register of the arguments of a direct call of `operands`:
+    /// that of a sole operand an instruction reads in place, and otherwise
+    /// `free`, from which the operands are then evaluated.
+    fn direct_first(&self, operands: &[NodeId], free: Reg) -> Reg {
+        match operands {
+            &[operand] => self.register_operand(operand, &[], &mut free.clone(), &mut Vec::new()),
+            _ => free,
+        }
     }
 
     /// Queues the code of `call`, a call of the builtin of an op, which
@@ -1150,6 +1179,7 @@ impl<'a> Emitter<'a> {
                 Operation::Unary(op, self.register_operand(a, &[], &mut next, &mut queued))
             }
             InlineCall::Binary(op, operand_a, operand_b) => {
+                let (op, operand_a, operand_b) = self.immediate_last(op, operand_a, operand_b);
                 let a = self.register_operand(operand_a, &[operand_b], &mut next, &mut queued);
                 match immediate_op(op) {
                     Some(immediate) => match self.operand(operand_b, &mut next, &mut queued) {
@@ -1185,7 +1215,9 @@ impl<'a> Emitter<'a> {
         }
     }
 
-    /// Queues the code of an `if` whose value goes where `dest` says.
+    /// Queues the code of an `if` whose value goes where `dest` says. A
+    /// constant test selects its branch here, and any other jumps to the
+    /// alternate when it fails.
     fn branch(
         &mut self,
         mut test: NodeId,
@@ -1196,17 +1228,262 @@ impl<'a> Emitter<'a> {
     ) {
         // `(if (not x) a b)` is `(if x b a)`.
         while let Some(alternate_node) = alternate
-            && let NodeKind::Call { operator, operands } = &self.ast.node(test).kind
-            && let Some(InlineCall::Unary(UnaryOp::Not, operand)) =
-                self.inline_call(*operator, operands)
+            && let Some(operand) = self.negated(test)
         {
             test = operand;
             (consequent, alternate) = (alternate_node, Some(consequent));
         }
-        let span = self.ast.node(test).span.as_ref();
+        if let NodeKind::Constant(value) = self.ast.node(test).kind {
+            match (value.is_true(), alternate) {
+                (true, _) => self.tasks.push(Task::Node {
+                    node: consequent,
+                    dest,
+                    free,
+                }),
+                (false, Some(alternate)) => self.tasks.push(Task::Node {
+                    node: alternate,
+                    dest,
+                    free,
+                }),
+                (false, None) => self.unspecified(dest, free),
+            }
+            return;
+        }
+        let label = self.label();
+        self.tasks.push(Task::Alternate {
+            label,
+            alternate,
+            dest,
+            free,
+        });
+        self.tasks.push(Task::Node {
+            node: consequent,
+            dest,
+            free,
+        });
+        self.tasks.push(Task::Test {
+            test,
+            goes_on: true,
+            label,
+            free,
+        });
+    }
+
+    /// A new label, which no jump goes to yet.
+    fn label(&mut self) -> usize {
+        self.labels.push(Vec::new());
+        self.labels.len() - 1
+    }
+
+    /// Lands the jumps to `label` on the next instruction.
+    fn land_label(&mut self, label: usize) {
+        for jump in mem::take(&mut self.labels[label]) {
+            self.land(jump);
+        }
+    }
+
+    /// The operand of `test` when it is a call of `not`.
+    fn negated(&self, test: NodeId) -> Option<NodeId> {
+        let NodeKind::Call { operator, operands } = &self.ast.node(test).kind else {
+            return None;
+        };
+        match self.inline_call(*operator, operands) {
+            Some(InlineCall::Unary(UnaryOp::Not, operand)) => Some(operand),
+            _ => None,
+        }
+    }
+
+    /// The two tests of `test` when it is `(if a b #f)`, as `(and a b)` is.
+    fn conjunction(&self, test: NodeId) -> Option<(NodeId, NodeId)> {
+        match self.ast.node(test).kind {
+            NodeKind::If {
+                test: first,
+                consequent: second,
+                alternate: Some(alternate),
+            } if matches!(
+                self.ast.node(alternate).kind,
+                NodeKind::Constant(Value::Bool(false))
+            ) =>
+            {
+                Some((first, second))
+            }
+            _ => None,
+        }
+    }
+
+    /// The variable and the two tests of `test` when it is
+    /// `((lambda (x) (if x x b)) a)` with `x` in a register nothing assigns,
+    /// as `(or a b)` is.
+    fn disjunction(&self, test: NodeId) -> Option<(BindingId, NodeId, NodeId)> {
+        let NodeKind::Scope {
+            parameters,
+            defined,
+            inits,
+            body,
+        } = &self.ast.node(test).kind
+        else {
+            return None;
+        };
+        let (&[variable], [], &[first], &[body]) =
+            (&parameters[..], &defined[..], &inits[..], &body[..])
+        else {
+            return None;
+        };
+        let names = |node: NodeId| {
+            matches!(
+                self.ast.node(node).kind,
+                NodeKind::Variable(VarRef::Local(binding)) if binding == variable
+            )
+        };
+        match self.ast.node(body).kind {
+            NodeKind::If {
+                test,
+                consequent,
+                alternate: Some(second),
+            } if names(test)
+                && names(consequent)
+                && self.ast.binding(variable).storage
+                    == (Storage::Register { assigned: false }) =>
+            {
+                Some((variable, first, second))
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether `node` or a node in it may name `variable`: one of the first
+    /// [`NAMES_SEARCHED`] nodes of it does, or it has more nodes than that.
+    /// An `or` the expander made never names its variable in its second
+    /// test, and the bound keeps a chain of them linear to compile.
+    fn may_name(&self, node: NodeId, variable: BindingId) -> bool {
+        let mut pending = vec![node];
+        let mut searched = 0;
+        while let Some(node) = pending.pop() {
+            searched += 1;
+            if searched > NAMES_SEARCHED || self.ast.names(node) == Some(variable) {
+                return true;
+            }
+            pending.extend(self.ast.children(node));
+        }
+        false
+    }
+
+    /// Queues the code of the test `test`, which goes on to the next
+    /// instruction when the test's truth is `goes_on` and jumps to `label`
+    /// otherwise. A `not`, an `and` and an `or` jump as their parts decide
+    /// and make no boolean; any other test is one jump, after a second one
+    /// to `label` when its truth is what must not go on.
+    fn test(&mut self, test: NodeId, goes_on: bool, label: usize, free: Reg) {
+        if let NodeKind::Constant(value) = self.ast.node(test).kind {
+            if value.is_true() != goes_on {
+                self.tasks.push(Task::JumpTo {
+                    instr: Instr::Jump { target: 0 },
+                    span: None,
+                    label,
+                });
+            }
+        } else if let Some(operand) = self.negated(test) {
+            self.tasks.push(Task::Test {
+                test: operand,
+                goes_on: !goes_on,
+                label,
+                free,
+            });
+        } else if let Some((first, second)) = self.conjunction(test) {
+            // A first test that fails ends the `and`: at `label` when that
+            // is where a false `and` goes, and past the second otherwise.
+            let fails = if goes_on { label } else { self.label() };
+            if !goes_on {
+                self.tasks.push(Task::LandLabel(fails));
+            }
+            self.tasks.push(Task::Test {
+                test: second,
+                goes_on,
+                label,
+                free,
+            });
+            self.tasks.push(Task::Test {
+                test: first,
+                goes_on: true,
+                label: fails,
+                free,
+            });
+        } else if let Some((variable, first, second)) = self.disjunction(test) {
+            // A first test that holds ends the `or`: at `label` when that
+            // is where a true `or` goes, and past the second otherwise. The
+            // second runs with the variable bound to the first's value,
+            // which is `#f` there.
+            let holds = if goes_on { self.label() } else { label };
+            if goes_on {
+                self.tasks.push(Task::LandLabel(holds));
+            }
+            self.locals.insert(variable, free);
+            self.tasks.push(Task::Test {
+                test: second,
+                goes_on,
+                label,
+                free: free.plus(1),
+            });
+            if self.may_name(second, variable) {
+                let constant = self.add_constant(Value::Bool(false));
+                let bind = Instr::Constant {
+                    dst: free,
+                    constant,
+                };
+                self.tasks.push(Task::Instr(bind, None));
+            }
+            self.tasks.push(Task::Test {
+                test: first,
+                goes_on: false,
+                label: holds,
+                free,
+            });
+        } else {
+            let (jump, span, queued) = self.test_jump(test, free);
+            // The jump is taken when the test fails. Where a test that
+            // holds must not go on, it passes over a jump to `label`.
+            if goes_on {
+                self.tasks.push(Task::JumpTo {
+                    instr: jump,
+                    span,
+                    label,
+                });
+            } else {
+                let fails = self.label();
+                self.tasks.push(Task::LandLabel(fails));
+                self.tasks.push(Task::JumpTo {
+                    instr: Instr::Jump { target: 0 },
+                    span: None,
+                    label,
+                });
+                self.tasks.push(Task::JumpTo {
+                    instr: jump,
+                    span,
+                    label: fails,
+                });
+            }
+            for (node, register) in queued.into_iter().rev() {
+                self.value_into(node, register, register);
+            }
+        }
+    }
+
+    /// The jump a test that is neither a constant, a `not`, an `and` nor an
+    /// `or` makes when it fails, with the span it raises at and the
+    /// operands to evaluate before it, each with its register from `free`
+    /// on: a comparison or a type test of an op jumps on its operands, a
+    /// direct call on its value without leaving it anywhere, and any other
+    /// test on its value.
+    fn test_jump(
+        &mut self,
+        test: NodeId,
+        free: Reg,
+    ) -> (Instr, Option<&'a Span>, Vec<(NodeId, Reg)>) {
+        let ast = self.ast;
+        let span = ast.node(test).span.as_ref();
         let mut next = free;
         let mut queued = Vec::new();
-        let jump = match &self.ast.node(test).kind {
+        let jump = match &ast.node(test).kind {
             NodeKind::Call { operator, operands } => match self.inline_call(*operator, operands) {
                 Some(InlineCall::Unary(op @ (UnaryOp::IsNull | UnaryOp::IsPair), a)) => {
                     let a = self.register_operand(a, &[], &mut next, &mut queued);
@@ -1215,16 +1492,29 @@ impl<'a> Emitter<'a> {
                         _ => Instr::JumpUnlessPair { a, target: 0 },
                     })
                 }
+                Some(InlineCall::Unary(UnaryOp::Sign(relation), a)) => {
+                    let a = self.register_operand(a, &[], &mut next, &mut queued);
+                    Some(Instr::JumpUnlessI {
+                        relation,
+                        a,
+                        b: 0,
+                        target: 0,
+                    })
+                }
                 Some(InlineCall::Binary(BinaryOp::Eq, operand_a, operand_b)) => {
                     let a = self.register_operand(operand_a, &[operand_b], &mut next, &mut queued);
                     let b = self.register_operand(operand_b, &[], &mut next, &mut queued);
                     Some(Instr::JumpUnlessEq { a, b, target: 0 })
                 }
                 Some(InlineCall::Binary(
-                    BinaryOp::Numeric(NumericOp::Compare(relation)),
+                    op @ BinaryOp::Numeric(NumericOp::Compare(_)),
                     operand_a,
                     operand_b,
                 )) => {
+                    let (op, operand_a, operand_b) = self.immediate_last(op, operand_a, operand_b);
+                    let BinaryOp::Numeric(NumericOp::Compare(relation)) = op else {
+                        unreachable!("a comparison stays one with its operands exchanged");
+                    };
                     let a = self.register_operand(operand_a, &[operand_b], &mut next, &mut queued);
                     let b = self.operand(operand_b, &mut next, &mut queued);
                     Some(match b {
@@ -1259,7 +1549,22 @@ impl<'a> Emitter<'a> {
                         },
                     })
                 }
-                _ => None,
+                Some(_) => None,
+                None => self
+                    .direct(*operator, operands.len())
+                    .map(|(native, function)| {
+                        let call = self.direct_entry(native, function, operands.len());
+                        let first = self.direct_first(operands, free);
+                        if first == free {
+                            let registers = (0..).map(|position| free.plus(position));
+                            queued.extend(iter::zip(operands.iter().copied(), registers));
+                        }
+                        Instr::JumpUnlessDirect {
+                            first,
+                            call,
+                            target: 0,
+                        }
+                    }),
             },
             _ => None,
         };
@@ -1267,17 +1572,7 @@ impl<'a> Emitter<'a> {
             let src = self.register_operand(test, &[], &mut next, &mut queued);
             Instr::JumpIfFalse { src, target: 0 }
         });
-        self.tasks.push(Task::Branch {
-            jump,
-            span,
-            consequent,
-            alternate,
-            dest,
-            free,
-        });
-        for (node, register) in queued.into_iter().rev() {
-            self.value_into(node, register, register);
-        }
+        (jump, span, queued)
     }
 
     /// The register an instruction reads the value of `node` from, an
@@ -1315,17 +1610,43 @@ impl<'a> Emitter<'a> {
         register
     }
 
+    /// The fixnum constant `node` is, when an instruction can hold it.
+    fn small_fixnum(&self, node: NodeId) -> Option<i32> {
+        match self.ast.node(node).kind {
+            NodeKind::Constant(Value::Fixnum(n)) => i32::try_from(n).ok(),
+            _ => None,
+        }
+    }
+
+    /// `op` on `a` and `b`, with the two exchanged when that puts a
+    /// constant an instruction can hold last: `a` is one, `b` is none, and
+    /// `op` is an addition, or a comparison, whose relation is then
+    /// mirrored. A constant runs no code, so the exchange changes no
+    /// value and no order of evaluation.
+    fn immediate_last(&self, op: BinaryOp, a: NodeId, b: NodeId) -> (BinaryOp, NodeId, NodeId) {
+        let exchanged = match op {
+            BinaryOp::Numeric(NumericOp::Arithmetic(Arithmetic::Add)) => op,
+            BinaryOp::Numeric(NumericOp::Compare(relation)) => {
+                BinaryOp::Numeric(NumericOp::Compare(relation.mirrored()))
+            }
+            _ => return (op, a, b),
+        };
+        if self.small_fixnum(a).is_some() && self.small_fixnum(b).is_none() {
+            (exchanged, b, a)
+        } else {
+            (op, a, b)
+        }
+    }
+
     /// Where an instruction that also takes a small fixnum constant reads
     /// the value of `node`, its last operand: such a constant in the
     /// instruction itself, and any other value where
     /// [`Emitter::register_operand`] reads it.
     fn operand(&self, node: NodeId, next: &mut Reg, queued: &mut Vec<(NodeId, Reg)>) -> Operand {
-        if let NodeKind::Constant(Value::Fixnum(n)) = self.ast.node(node).kind
-            && let Ok(n) = i32::try_from(n)
-        {
-            return Operand::Fixnum(n);
+        match self.small_fixnum(node) {
+            Some(n) => Operand::Fixnum(n),
+            None => Operand::Reg(self.register_operand(node, &[], next, queued)),
         }
-        Operand::Reg(self.register_operand(node, &[], next, queued))
     }
 
     /// Queues `make` of the register where the value goes, then what takes
@@ -1799,6 +2120,12 @@ impl Operation {
                 UnaryOp::VectorLength => Instr::VectorLength { dst, a },
                 UnaryOp::StringLength => Instr::StringLength { dst, a },
                 UnaryOp::CharIs(class) => Instr::CharIs { class, dst, a },
+                UnaryOp::Sign(relation) => Instr::CompareI {
+                    relation,
+                    dst,
+                    a,
+                    b: 0,
+                },
             },
             Self::Binary(op, a, b) => match op {
                 BinaryOp::Numeric(NumericOp::Arithmetic(Arithmetic::Add)) => {
@@ -1848,6 +2175,9 @@ fn reach(instr: Instr, directs: &[DirectCall]) -> u32 {
     match instr {
         Instr::CallDirect { dst, first, call } => {
             past(dst).max(index(first.index()) + directs[call as usize].argc)
+        }
+        Instr::JumpUnlessDirect { first, call, .. } => {
+            index(first.index()) + directs[call as usize].argc
         }
         Instr::Move { dst, src }
         | Instr::PatchCapture {

@@ -120,7 +120,7 @@ use std::collections::hash_map::Entry;
 use std::rc::Rc;
 use std::{iter, mem, slice};
 
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet};
 
 use self::core::{AUXILIARY, Core};
 use self::derived::{Expansion, Rewrite};
@@ -1138,6 +1138,10 @@ struct Expander<'a> {
     forward: FxHashMap<Identifier, Vec<(NodeId, Identifier)>>,
 }
 
+/// How many nodes, tasks and open lists an expansion has room for from
+/// its start: a small form's, so its stacks take their storage once.
+const FORM_NODES: usize = 64;
+
 impl<'a> Expander<'a> {
     fn new(
         heap: &'a mut Heap,
@@ -1154,10 +1158,10 @@ impl<'a> Expander<'a> {
             },
             top,
             environment,
-            nodes: Vec::new(),
-            tasks: Vec::new(),
-            results: Vec::new(),
-            path: FxHashSet::default(),
+            nodes: Vec::with_capacity(FORM_NODES),
+            tasks: Vec::with_capacity(FORM_NODES),
+            results: Vec::with_capacity(FORM_NODES),
+            path: FxHashSet::with_capacity_and_hasher(FORM_NODES, FxBuildHasher),
             lambdas: vec![Lambda::default()],
             bindings: Vec::new(),
             scopes: Vec::new(),

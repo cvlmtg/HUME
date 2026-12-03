@@ -44,7 +44,7 @@
 use std::cmp::Ordering;
 
 use crate::builtin::Builtin;
-use crate::code::{Arithmetic, NumericOp, Protocol, Relation, TwoValues};
+use crate::code::{Arithmetic, InlineOp, NumericOp, Protocol, Relation, TwoValues, UnaryOp};
 use crate::error::Error;
 use crate::flonum;
 use crate::value::Value;
@@ -293,15 +293,12 @@ pub(crate) const PROCEDURES: &[Builtin] = &[
     Builtin::inline(">", NumericOp::Compare(Relation::Greater)),
     Builtin::inline("<=", NumericOp::Compare(Relation::LessOrEqual)),
     Builtin::inline(">=", NumericOp::Compare(Relation::GreaterOrEqual)),
-    Builtin::unary("zero?", |_, a| {
-        Ok(Value::Bool(Relation::Equal.holds(a, Value::Fixnum(0))?))
-    }),
-    Builtin::unary("positive?", |_, a| {
-        Ok(Value::Bool(Relation::Greater.holds(a, Value::Fixnum(0))?))
-    }),
-    Builtin::unary("negative?", |_, a| {
-        Ok(Value::Bool(Relation::Less.holds(a, Value::Fixnum(0))?))
-    }),
+    Builtin::op("zero?", InlineOp::Unary(UnaryOp::Sign(Relation::Equal))),
+    Builtin::op(
+        "positive?",
+        InlineOp::Unary(UnaryOp::Sign(Relation::Greater)),
+    ),
+    Builtin::op("negative?", InlineOp::Unary(UnaryOp::Sign(Relation::Less))),
     Builtin::leading("max", base::max),
     Builtin::leading("min", base::min),
     Builtin::inline("+", NumericOp::Arithmetic(Arithmetic::Add)),

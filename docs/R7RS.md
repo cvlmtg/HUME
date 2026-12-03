@@ -114,9 +114,10 @@ Scheme code assigns: an import, the REPL's binding of a builtin and a name a
 derived form inserts all reach one. A call whose operator resolves to a standard
 location therefore evaluates no operator. The two-operand calls of `+`, `-`, `*`,
 `=`, `<`, `>`, `<=`, `>=`, `char=?`, `char<?`, `char>?`, `char<=?`, `char>=?`,
-`cons`, `eq?`, `vector-ref` and `string-ref`, the one-operand calls of `car`,
-`cdr`, `null?`, `pair?`, `not`, `vector-length`, `string-length`,
-`char-alphabetic?`, `char-numeric?` and `char-whitespace?`, and the
+`cons`, `eq?`, `eqv?`, `vector-ref` and `string-ref`, the one-operand calls of
+`car`, `cdr`, `null?`, `pair?`, `not`, `zero?`, `positive?`, `negative?`,
+`vector-length`, `string-length`, `char-alphabetic?`, `char-numeric?` and
+`char-whitespace?`, and the
 three-operand calls of `vector-set!` compile to an opcode that runs the op on
 its operands, with a fixnum fast path for arithmetic. A call of any other builtin that
 runs as a native function compiles to a direct call of that function on its

@@ -249,9 +249,20 @@ fn probe(
             index,
             address,
         };
-        let asked = asking(machine, then, stage, |machine| {
-            ask(machine, comparator, Question::Equality(stored, key))
-        })?;
+        let question = Question::Equality(stored, key);
+        // An answer the comparator gives with no call and no walk needs no
+        // entry to come back to, where the search may go on in place.
+        let in_place = then.is_last_key(machine) && !machine.heap.needs_collection();
+        let settled = match in_place {
+            true => comparators::settled(machine.heap, comparator, question)?,
+            false => None,
+        };
+        let asked = match settled {
+            Some(answer) => Ok(answer),
+            None => asking(machine, then, stage, |machine| {
+                ask(machine, comparator, question)
+            })?,
+        };
         match asked {
             Ok(answer) => {
                 if holds(answer) {

@@ -454,6 +454,22 @@ impl Question {
     }
 }
 
+/// The answer `comparator` gives `question` when it gives it with no call
+/// and no walk: the default comparator's, about values with no parts. An
+/// operation may take it in place of asking, and gets `None` where [`ask`]
+/// finds the answer.
+#[inline]
+pub(crate) fn settled(
+    heap: &Heap,
+    comparator: ComparatorHandle,
+    question: Question,
+) -> Result<Option<Answer>, Error> {
+    match heap.comparator(comparator).kind {
+        ComparatorKind::Default => default::settled(heap, question),
+        _ => Ok(None),
+    }
+}
+
 /// Asks `comparator` `question`, the one way any operation asks a
 /// comparator anything. The answer resumes the entry beneath: a truth
 /// value, or a hash below 2^32.

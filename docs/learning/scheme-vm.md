@@ -190,8 +190,8 @@ operation on its operands directly, with a fast path for fixnum arithmetic, and
 evaluates no operator.
 
 Only calls with the common operand count get an instruction of their own: two
-operands for `+`, `-`, `*`, `=`, `<`, `>`, `<=`, `>=`, `cons` and `eq?`, and one for
-`car`, `cdr`, `null?`, `pair?` and `not`. A call of any other standard builtin that
+operands for `+`, `-`, `*`, `=`, `<`, `>`, `<=`, `>=`, `cons`, `eq?` and `eqv?`, and
+one for `car`, `cdr`, `null?`, `pair?`, `not`, `zero?`, `positive?` and `negative?`. A call of any other standard builtin that
 is a plain function, such as `vector-ref` or `cadr`, or of one of these with
 another operand count, such as `(+ a b c)`, is a direct call: the compiled code
 holds the function itself, so the call evaluates no operator, checks no arity

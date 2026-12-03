@@ -55,6 +55,18 @@ pub(crate) enum Relation {
 }
 
 impl Relation {
+    /// The relation `b` stands in to `a` when `a` stands in this one to
+    /// `b`.
+    pub(crate) fn mirrored(self) -> Self {
+        match self {
+            Self::Equal => Self::Equal,
+            Self::Less => Self::Greater,
+            Self::Greater => Self::Less,
+            Self::LessOrEqual => Self::GreaterOrEqual,
+            Self::GreaterOrEqual => Self::LessOrEqual,
+        }
+    }
+
     /// Whether two values that compare as `ordering` stand in this relation.
     pub(crate) fn admits(self, ordering: Ordering) -> bool {
         self as u8 & (1 << (ordering as i8 + 1)) != 0
@@ -82,6 +94,8 @@ pub(crate) enum UnaryOp {
     StringLength,
     /// Whether a character is of the class.
     CharIs(CharClass),
+    /// Whether a number stands in the relation to zero.
+    Sign(Relation),
 }
 
 /// A class of characters a builtin tests for.
@@ -806,6 +820,14 @@ pub(crate) enum Instr {
         first: Reg,
         call: u32,
     },
+    /// Makes the unit's direct call at the index `call`, as
+    /// [`Instr::CallDirect`] does, and continues at `target` when its value
+    /// is `#f`.
+    JumpUnlessDirect {
+        first: Reg,
+        call: u32,
+        target: u32,
+    },
     /// Calls the value of `base` with the `argc` registers after it, and
     /// takes the values the call delivers as `takes` says. The registers
     /// past `base` are unassigned after it.
@@ -860,7 +882,8 @@ impl Instr {
             | Self::JumpUnlessPair { target, .. }
             | Self::JumpUnlessEq { target, .. }
             | Self::JumpUnlessChars { target, .. }
-            | Self::JumpUnlessCharsI { target, .. } => Some(target),
+            | Self::JumpUnlessCharsI { target, .. }
+            | Self::JumpUnlessDirect { target, .. } => Some(target),
             _ => None,
         }
     }
@@ -923,6 +946,7 @@ impl Instr {
             | Self::JumpUnlessPair { .. }
             | Self::JumpUnlessEq { .. }
             | Self::CallDirect { .. }
+            | Self::JumpUnlessDirect { .. }
             | Self::Call { .. }
             | Self::CallForValues { .. }
             | Self::TailCall { .. }

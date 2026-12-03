@@ -13,7 +13,7 @@ use crate::heap::{
 };
 use crate::maps::tree::Direction;
 use crate::maps::{Collection, Trie, tree, trie};
-use crate::value::{EqvKey, Value, eqv};
+use crate::value::{EqvKey, Value};
 
 /// The comparisons `equal` makes with no memory before it tracks the
 /// containers it has expanded.
@@ -790,10 +790,6 @@ impl Classes {
     }
 }
 
-fn is_eqv(_: &mut Heap, a: Value, b: Value) -> Result<Value, Error> {
-    Ok(Value::Bool(eqv(a, b)))
-}
-
 fn is_equal(heap: &mut Heap, a: Value, b: Value) -> Result<Value, Error> {
     Ok(Value::Bool(equal(heap, a, b)))
 }
@@ -801,8 +797,9 @@ fn is_equal(heap: &mut Heap, a: Value, b: Value) -> Result<Value, Error> {
 /// `eq?`.
 pub(crate) const EQ: Builtin = Builtin::op("eq?", InlineOp::Binary(BinaryOp::Eq));
 
-/// `eqv?`.
-pub(crate) const EQV: Builtin = Builtin::binary("eqv?", is_eqv);
+/// `eqv?`, which is the op `eq?` is: this `eq?` tells numbers and
+/// characters apart as `eqv?` does.
+pub(crate) const EQV: Builtin = Builtin::op("eqv?", InlineOp::Binary(BinaryOp::Eq));
 
 /// `equal?`.
 pub(crate) const EQUAL: Builtin = Builtin::binary("equal?", is_equal);

@@ -64,21 +64,25 @@
 //! marks the environments it imports from, which mark the locations of
 //! its imported bindings.
 //!
-//! [`Heap::store_car`], [`Heap::store_cdr`], [`Heap::store_element`],
-//! [`Heap::vector_fill`], [`Heap::vector_copy`], [`Heap::bytevector_set`],
+//! [`Heap::store_car`], [`Heap::store_cdr`], [`Heap::put_car`],
+//! [`Heap::put_cdr`], [`Heap::store_element`], [`Heap::vector_put`],
+//! [`Heap::vector_fill`], [`Heap::vector_copy`], [`Heap::bytevector_put`],
 //! [`Heap::bytevector_write`], [`Heap::bytevector_copy`],
-//! [`Heap::record_set`], [`Heap::set_box`], [`Heap::string_set`],
+//! [`Heap::record_set`], [`Heap::set_box`], [`Heap::string_put`],
 //! [`Heap::string_fill`],
 //! [`Heap::string_copy`], [`Heap::string_push`],
 //! [`Heap::set_promise_state`], [`Heap::promise_update`],
 //! [`Heap::environment_mut`], [`Heap::port_mut`] and [`Heap::flush_ports`]
 //! are the only writes to a live object's contents. Each goes through
-//! [`Arena::change`], [`Arena::change_from`] or [`Arena::change_each`],
-//! which note a write to an old object for the next young collection.
+//! [`Arena::change`], [`Arena::store`], [`Arena::change_from`] or
+//! [`Arena::change_each`], which note a write to an old object for the
+//! next young collection.
 //! [`Heap::string_shrink`] changes only a string's spare capacity.
 //!
 //! Every write to the contents of a pair, vector or string, and a program's
-//! write to a bytevector, takes a [`Writable`] handle. Two places make one:
+//! write to a bytevector, takes a [`Writable`] handle, but a program's
+//! write to one element or field: [`Arena::store`] makes it and refuses a
+//! literal constant in the same access. Two places make a handle:
 //! [`Heap::writable`], once it finds clear the immutable flag
 //! [`Heap::freeze`] sets on a literal constant, and
 //! [`Heap::fresh_pair`], [`Heap::fresh_vector`] and [`Heap::fresh_text`],

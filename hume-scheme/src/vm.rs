@@ -1048,6 +1048,33 @@ impl Vm {
                         }
                         ran
                     }
+                    Instr::JumpUnlessDirect {
+                        first,
+                        call,
+                        target,
+                    } => {
+                        #[cfg(test)]
+                        {
+                            self.stats.direct_calls += 1;
+                        }
+                        let direct = &unit.directs[call as usize];
+                        let first = at(first);
+                        let arguments = &self.stacks.values()[first..first + direct.argc as usize];
+                        let ran =
+                            direct
+                                .function
+                                .call(heap, arguments, &direct.operator)
+                                .map(|value| {
+                                    if !value.is_true() {
+                                        pc = target as usize;
+                                    }
+                                });
+                        if ran.is_ok() && heap.needs_collection() {
+                            self.save_pc(pc);
+                            return Ok(());
+                        }
+                        ran
+                    }
                     Instr::Call {
                         base: call, argc, ..
                     }

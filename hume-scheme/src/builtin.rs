@@ -234,6 +234,7 @@ impl UnaryOp {
             Self::VectorLength => sequence::length::<VectorHandle>(heap, a),
             Self::StringLength => sequence::length::<StringHandle>(heap, a),
             Self::CharIs(class) => chars::is(class, a),
+            Self::Sign(relation) => Ok(Value::Bool(relation.holds(a, Value::Fixnum(0))?)),
         }
     }
 }
