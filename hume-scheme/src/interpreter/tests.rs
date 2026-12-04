@@ -31,6 +31,7 @@ mod exceptions;
 mod exit;
 mod extended_formals;
 mod host;
+mod interrupt;
 mod libraries;
 mod locations;
 mod maps;
@@ -3493,7 +3494,7 @@ fn outcome(interpreter: &mut Interpreter, source: &str) -> Result<String, (Strin
             error.message().to_owned(),
             irritant_texts(interpreter, &error),
         )),
-        Err(Halt::Exit(status)) => panic!("{source}: exits with {status:?}"),
+        Err(halt @ (Halt::Exit(_) | Halt::Interrupted)) => panic!("{source}: {halt:?}"),
     }
 }
 

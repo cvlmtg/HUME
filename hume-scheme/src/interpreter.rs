@@ -10,6 +10,7 @@ use crate::embedding::{Calls, Embedding, Native, NativeFn};
 use crate::error::Halt;
 use crate::heap::{Heap, Rooted};
 use crate::host::Host;
+use crate::interrupt::Interrupter;
 use crate::library::LibraryNamePart;
 use crate::toplevel::TopLevel;
 use crate::value::Value;
@@ -87,7 +88,10 @@ impl<E: Embedding> Interpreter<E> {
     /// or `emergency-exit` ends it with [`Halt::Exit`] of its status, after
     /// the outstanding `dynamic-wind` after thunks, which `emergency-exit`
     /// skips, and the flush of the open output ports. The process goes on,
-    /// and the interpreter evaluates normally afterwards.
+    /// and the interpreter evaluates normally afterwards. An interrupt
+    /// raised through [`Interpreter::interrupter`] ends it with
+    /// [`Halt::Interrupted`], and until [`Interpreter::clear_interrupt`]
+    /// every evaluation and call ends so at its start.
     pub fn eval(
         &mut self,
         context: &mut E::Context<'_>,
@@ -118,8 +122,8 @@ impl<E: Embedding> Interpreter<E> {
     /// definition of a name bound to an import is an error too, and so is
     /// importing one name with two different bindings. A program's
     /// definitions are not visible to the interaction environment or to
-    /// another program. A call of `exit` or `emergency-exit` ends it as it
-    /// ends [`Interpreter::eval`].
+    /// another program. An error, a call of `exit` or `emergency-exit`, or
+    /// an interrupt ends it as it ends [`Interpreter::eval`].
     pub fn run_program(
         &mut self,
         context: &mut E::Context<'_>,
@@ -140,8 +144,9 @@ impl<E: Embedding> Interpreter<E> {
     }
 
     /// Calls the procedure `procedure` holds with the values `arguments`
-    /// hold, in order, and returns its value. An error, or a call of `exit`
-    /// or `emergency-exit`, ends it as it ends [`Interpreter::eval`].
+    /// hold, in order, and returns its value. An error, a call of `exit` or
+    /// `emergency-exit`, or an interrupt ends it as it ends
+    /// [`Interpreter::eval`].
     ///
     /// Panics if another interpreter made one of the holders, unless it
     /// holds a value no interpreter owns, such as a number. Every holder is
@@ -239,6 +244,16 @@ impl<E: Embedding> Interpreter<E> {
     pub(crate) fn collect_young(&mut self) {
         self.vm
             .collect(&mut self.heap, &self.top, crate::heap::Collection::Young);
+    }
+
+    /// A handle that interrupts the interpreter's runs from any thread.
+    pub fn interrupter(&self) -> Interrupter {
+        self.vm.interrupter()
+    }
+
+    /// Lets runs go on again after an [`Interrupter`] interrupted them.
+    pub fn clear_interrupt(&self) {
+        self.vm.clear_interrupt();
     }
 
     /// Sets how many frames can be active at once; the default is

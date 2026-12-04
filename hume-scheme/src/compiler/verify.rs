@@ -346,39 +346,68 @@ fn pass(
                 read(&written, c)?;
             }
             Instr::Jump { target } => {
+                if target as usize <= pc {
+                    return Err(format!("the jump at {pc} goes back to {target}"));
+                }
                 jump(&written, pc, target)?;
                 ends_path = true;
             }
-            Instr::JumpIfFalse { src, target } => {
-                read(&written, src)?;
+            Instr::JumpBack { target } => {
+                if target as usize > pc {
+                    return Err(format!("the jump back at {pc} goes on to {target}"));
+                }
+                jump(&written, pc, target)?;
+                ends_path = true;
+            }
+            Instr::JumpIfFalseBack { target, .. }
+            | Instr::JumpUnlessBack { target, .. }
+            | Instr::JumpUnlessIBack { target, .. }
+            | Instr::JumpUnlessCharsBack { target, .. }
+            | Instr::JumpUnlessCharsIBack { target, .. }
+            | Instr::JumpUnlessNullBack { target, .. }
+            | Instr::JumpUnlessPairBack { target, .. }
+            | Instr::JumpUnlessEqBack { target, .. }
+            | Instr::JumpUnlessDirectBack { target, .. } => {
+                if target as usize > pc {
+                    return Err(format!("the test back at {pc} goes on to {target}"));
+                }
+                let test = instr.forward().expect("a back test has its test");
+                let registers = tested(test, directs).ok_or_else(|| {
+                    format!("{instr:?} at {pc} names a direct call past the unit's")
+                })?;
+                for register in registers {
+                    read(&written, register)?;
+                }
                 jump(&written, pc, target)?;
             }
-            Instr::JumpUnless { a, b, target, .. }
-            | Instr::JumpUnlessEq { a, b, target }
-            | Instr::JumpUnlessChars { a, b, target, .. } => {
-                read(&written, a)?;
-                read(&written, b)?;
+            Instr::JumpIfFalse { target, .. }
+            | Instr::JumpUnless { target, .. }
+            | Instr::JumpUnlessEq { target, .. }
+            | Instr::JumpUnlessChars { target, .. }
+            | Instr::JumpUnlessI { target, .. }
+            | Instr::JumpUnlessCharsI { target, .. }
+            | Instr::JumpUnlessNull { target, .. }
+            | Instr::JumpUnlessPair { target, .. }
+            | Instr::JumpUnlessDirect { target, .. } => {
+                if target as usize <= pc {
+                    return Err(format!("the test at {pc} goes back to {target}"));
+                }
+                let registers = tested(instr, directs).ok_or_else(|| {
+                    format!("{instr:?} at {pc} names a direct call past the unit's")
+                })?;
+                for register in registers {
+                    read(&written, register)?;
+                }
                 jump(&written, pc, target)?;
             }
-            Instr::JumpUnlessI { a, target, .. }
-            | Instr::JumpUnlessCharsI { a, target, .. }
-            | Instr::JumpUnlessNull { a, target }
-            | Instr::JumpUnlessPair { a, target } => {
-                read(&written, a)?;
-                jump(&written, pc, target)?;
-            }
-            Instr::CallDirect { first, call, .. } | Instr::JumpUnlessDirect { first, call, .. } => {
+            Instr::CallDirect { dst, first, call } => {
                 let direct = directs.get(call as usize).ok_or_else(|| {
                     format!("{instr:?} at {pc} names a direct call past the unit's")
                 })?;
                 for argument in 0..direct.argc {
                     read(&written, first.plus(argument))?;
                 }
-                match instr {
-                    Instr::CallDirect { dst, .. } => write(&mut written, dst)?,
-                    Instr::JumpUnlessDirect { target, .. } => jump(&written, pc, target)?,
-                    _ => unreachable!("the arm takes the two direct calls"),
-                }
+                write(&mut written, dst)?;
             }
             Instr::Call { base, argc, .. } => {
                 for argument in 0..=argc {
@@ -435,6 +464,31 @@ fn pass(
     match pending.keys().next() {
         Some(target) => Err(format!("a jump lands at {target}, past the code")),
         None => Ok(narrowed),
+    }
+}
+
+/// The registers the conditional jump `test` reads, with `directs` the
+/// unit's direct calls: `None` for any other instruction, and for a direct
+/// call past the unit's.
+fn tested(test: Instr, directs: &[DirectCall]) -> Option<Vec<Reg>> {
+    match test {
+        Instr::JumpIfFalse { src: a, .. }
+        | Instr::JumpUnlessI { a, .. }
+        | Instr::JumpUnlessCharsI { a, .. }
+        | Instr::JumpUnlessNull { a, .. }
+        | Instr::JumpUnlessPair { a, .. } => Some(vec![a]),
+        Instr::JumpUnless { a, b, .. }
+        | Instr::JumpUnlessEq { a, b, .. }
+        | Instr::JumpUnlessChars { a, b, .. } => Some(vec![a, b]),
+        Instr::JumpUnlessDirect { first, call, .. } => {
+            let direct = directs.get(call as usize)?;
+            Some(
+                (0..direct.argc)
+                    .map(|argument| first.plus(argument))
+                    .collect(),
+            )
+        }
+        _ => None,
     }
 }
 

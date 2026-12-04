@@ -249,6 +249,19 @@ Nothing that was popped is ever re-entered, so this is the report's semantics
 without re-entrant continuations. Continuations captured between the guard and the
 raise point are dead while the clauses run.
 
+**Interrupts.** An embedder stops a run from any thread through the `Interrupter`
+`Interpreter::interrupter` hands out: the run ends with `Halt::Interrupted`, which no
+handler sees and which runs no `dynamic-wind` after thunk, since an after thunk could
+run on as long as what it interrupts. The interrupt holds until
+`Interpreter::clear_interrupt`, so every run halts at its start meanwhile and an
+interrupt that lands between two runs of one embedder's call still stops the next.
+The VM tests it where a run can go on without bound: the loop that steps frames, a
+call the dispatch loop makes, the restart of a self tail call, an operation between two
+answers, and each jump back. The compiler makes every jump back a `JumpBack`, or the back twin
+of a loop's test that it repeats at the loop's end, and the verifier refuses a jump of
+any other kind that goes back, so a forward jump pays nothing. A native runs to its
+end.
+
 **Errors.** A native procedure returns a `Result`. The VM raises an `Err` as an
 error object, so `guard` and `with-exception-handler` catch errors from Rust as
 they catch errors from Scheme. An error no handler catches reaches the embedder

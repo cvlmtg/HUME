@@ -755,8 +755,15 @@ pub(crate) enum Instr {
         b: Reg,
         c: Reg,
     },
-    /// Continues at this pc.
+    /// Continues at this pc, which follows the jump.
     Jump {
+        target: u32,
+    },
+    /// Continues at this pc, the head of a loop at or before the jump,
+    /// after the dispatch loop gives way to an interrupt. With the back
+    /// tests below it is every jump that goes back, so every loop meets the
+    /// check.
+    JumpBack {
         target: u32,
     },
     /// Continues at `target` when `src` is `#f`.
@@ -808,6 +815,55 @@ pub(crate) enum Instr {
     JumpUnlessEq {
         a: Reg,
         b: Reg,
+        target: u32,
+    },
+    /// The tests below are the conditional jumps above, as a loop's test
+    /// that jumps back to the loop's body: one that jumps gives way to an
+    /// interrupt first.
+    JumpIfFalseBack {
+        src: Reg,
+        target: u32,
+    },
+    JumpUnlessBack {
+        relation: Relation,
+        a: Reg,
+        b: Reg,
+        target: u32,
+    },
+    JumpUnlessIBack {
+        relation: Relation,
+        a: Reg,
+        b: i32,
+        target: u32,
+    },
+    JumpUnlessCharsBack {
+        relation: Relation,
+        a: Reg,
+        b: Reg,
+        target: u32,
+    },
+    JumpUnlessCharsIBack {
+        relation: Relation,
+        a: Reg,
+        b: char,
+        target: u32,
+    },
+    JumpUnlessNullBack {
+        a: Reg,
+        target: u32,
+    },
+    JumpUnlessPairBack {
+        a: Reg,
+        target: u32,
+    },
+    JumpUnlessEqBack {
+        a: Reg,
+        b: Reg,
+        target: u32,
+    },
+    JumpUnlessDirectBack {
+        first: Reg,
+        call: u32,
         target: u32,
     },
     /// Sets `dst` to the value of the unit's direct call at the index
@@ -873,6 +929,7 @@ impl Instr {
     pub(crate) fn target_mut(&mut self) -> Option<&mut u32> {
         match self {
             Self::Jump { target }
+            | Self::JumpBack { target }
             | Self::JumpIfFalse { target, .. }
             | Self::JumpUnless { target, .. }
             | Self::JumpUnlessI { target, .. }
@@ -881,7 +938,16 @@ impl Instr {
             | Self::JumpUnlessEq { target, .. }
             | Self::JumpUnlessChars { target, .. }
             | Self::JumpUnlessCharsI { target, .. }
-            | Self::JumpUnlessDirect { target, .. } => Some(target),
+            | Self::JumpUnlessDirect { target, .. }
+            | Self::JumpIfFalseBack { target, .. }
+            | Self::JumpUnlessBack { target, .. }
+            | Self::JumpUnlessIBack { target, .. }
+            | Self::JumpUnlessCharsBack { target, .. }
+            | Self::JumpUnlessCharsIBack { target, .. }
+            | Self::JumpUnlessNullBack { target, .. }
+            | Self::JumpUnlessPairBack { target, .. }
+            | Self::JumpUnlessEqBack { target, .. }
+            | Self::JumpUnlessDirectBack { target, .. } => Some(target),
             _ => None,
         }
     }
@@ -889,6 +955,136 @@ impl Instr {
     /// The pc a jump goes to, `None` for an instruction that is no jump.
     pub(crate) fn target(mut self) -> Option<u32> {
         self.target_mut().copied()
+    }
+
+    /// The back test of the conditional jump that is a test, `None` for any
+    /// other instruction.
+    pub(crate) fn back(self) -> Option<Self> {
+        Some(match self {
+            Self::JumpIfFalse { src, target } => Self::JumpIfFalseBack { src, target },
+            Self::JumpUnless {
+                relation,
+                a,
+                b,
+                target,
+            } => Self::JumpUnlessBack {
+                relation,
+                a,
+                b,
+                target,
+            },
+            Self::JumpUnlessI {
+                relation,
+                a,
+                b,
+                target,
+            } => Self::JumpUnlessIBack {
+                relation,
+                a,
+                b,
+                target,
+            },
+            Self::JumpUnlessChars {
+                relation,
+                a,
+                b,
+                target,
+            } => Self::JumpUnlessCharsBack {
+                relation,
+                a,
+                b,
+                target,
+            },
+            Self::JumpUnlessCharsI {
+                relation,
+                a,
+                b,
+                target,
+            } => Self::JumpUnlessCharsIBack {
+                relation,
+                a,
+                b,
+                target,
+            },
+            Self::JumpUnlessNull { a, target } => Self::JumpUnlessNullBack { a, target },
+            Self::JumpUnlessPair { a, target } => Self::JumpUnlessPairBack { a, target },
+            Self::JumpUnlessEq { a, b, target } => Self::JumpUnlessEqBack { a, b, target },
+            Self::JumpUnlessDirect {
+                first,
+                call,
+                target,
+            } => Self::JumpUnlessDirectBack {
+                first,
+                call,
+                target,
+            },
+            _ => return None,
+        })
+    }
+
+    /// The conditional jump a back test tests as, `None` for any other
+    /// instruction.
+    pub(crate) fn forward(self) -> Option<Self> {
+        Some(match self {
+            Self::JumpIfFalseBack { src, target } => Self::JumpIfFalse { src, target },
+            Self::JumpUnlessBack {
+                relation,
+                a,
+                b,
+                target,
+            } => Self::JumpUnless {
+                relation,
+                a,
+                b,
+                target,
+            },
+            Self::JumpUnlessIBack {
+                relation,
+                a,
+                b,
+                target,
+            } => Self::JumpUnlessI {
+                relation,
+                a,
+                b,
+                target,
+            },
+            Self::JumpUnlessCharsBack {
+                relation,
+                a,
+                b,
+                target,
+            } => Self::JumpUnlessChars {
+                relation,
+                a,
+                b,
+                target,
+            },
+            Self::JumpUnlessCharsIBack {
+                relation,
+                a,
+                b,
+                target,
+            } => Self::JumpUnlessCharsI {
+                relation,
+                a,
+                b,
+                target,
+            },
+            Self::JumpUnlessNullBack { a, target } => Self::JumpUnlessNull { a, target },
+            Self::JumpUnlessPairBack { a, target } => Self::JumpUnlessPair { a, target },
+            Self::JumpUnlessEqBack { a, b, target } => Self::JumpUnlessEq { a, b, target },
+            Self::JumpUnlessDirectBack {
+                first,
+                call,
+                target,
+            } => Self::JumpUnlessDirect {
+                first,
+                call,
+                target,
+            },
+            _ => return None,
+        })
     }
 
     /// The location the instruction names, if it names one.
@@ -937,6 +1133,16 @@ impl Instr {
             | Self::JumpUnlessChars { .. }
             | Self::JumpUnlessCharsI { .. }
             | Self::Jump { .. }
+            | Self::JumpBack { .. }
+            | Self::JumpIfFalseBack { .. }
+            | Self::JumpUnlessBack { .. }
+            | Self::JumpUnlessIBack { .. }
+            | Self::JumpUnlessCharsBack { .. }
+            | Self::JumpUnlessCharsIBack { .. }
+            | Self::JumpUnlessNullBack { .. }
+            | Self::JumpUnlessPairBack { .. }
+            | Self::JumpUnlessEqBack { .. }
+            | Self::JumpUnlessDirectBack { .. }
             | Self::JumpIfFalse { .. }
             | Self::JumpUnless { .. }
             | Self::JumpUnlessI { .. }

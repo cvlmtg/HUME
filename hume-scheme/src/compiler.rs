@@ -1100,7 +1100,7 @@ impl<'a> Emitter<'a> {
 
     /// Emits the jump back to the loop head at the pc `head`. A head that
     /// is a test whose jump has landed is the loop's own test of whether it
-    /// goes on, taken when it does: the test is emitted here again, so an
+    /// goes on, taken when it does: its back test is emitted here, so an
     /// iteration that goes on runs it once and no jump, and one that does
     /// not jumps to what follows the head.
     fn jump_back(&mut self, head: u32) {
@@ -1108,15 +1108,15 @@ impl<'a> Emitter<'a> {
             .instructions
             .get(head as usize)
             .copied()
-            .filter(|instr| !matches!(instr, Instr::Jump { .. }))
-            .filter(|instr| instr.target().is_some_and(|target| target > head));
+            .filter(|instr| instr.target().is_some_and(|target| target > head))
+            .and_then(Instr::back);
         let Some(test) = test else {
-            self.push(Instr::Jump { target: head }, None);
+            self.push(Instr::JumpBack { target: head }, None);
             return;
         };
         let span = span_at(&self.spans, head as usize).cloned();
         self.push(test, span.as_ref());
-        self.push(Instr::Jump { target: head + 1 }, None);
+        self.push(Instr::JumpBack { target: head + 1 }, None);
     }
 
     /// Queues the code of a call of `native` that runs `function` with
@@ -2180,6 +2180,17 @@ impl Operation {
 fn reach(instr: Instr, directs: &[DirectCall]) -> u32 {
     let past = |register: Reg| index(register.index()) + 1;
     match instr {
+        Instr::JumpIfFalseBack { .. }
+        | Instr::JumpUnlessBack { .. }
+        | Instr::JumpUnlessIBack { .. }
+        | Instr::JumpUnlessCharsBack { .. }
+        | Instr::JumpUnlessCharsIBack { .. }
+        | Instr::JumpUnlessNullBack { .. }
+        | Instr::JumpUnlessPairBack { .. }
+        | Instr::JumpUnlessEqBack { .. }
+        | Instr::JumpUnlessDirectBack { .. } => {
+            reach(instr.forward().expect("a back test has its test"), directs)
+        }
         Instr::CallDirect { dst, first, call } => {
             past(dst).max(index(first.index()) + directs[call as usize].argc)
         }
@@ -2244,7 +2255,10 @@ fn reach(instr: Instr, directs: &[DirectCall]) -> u32 {
             rest,
             ..
         } => index(base.index()) + required + u32::from(rest),
-        Instr::BoxCell { .. } | Instr::ClearCell { .. } | Instr::Jump { .. } => 0,
+        Instr::BoxCell { .. }
+        | Instr::ClearCell { .. }
+        | Instr::Jump { .. }
+        | Instr::JumpBack { .. } => 0,
     }
 }
 

@@ -28,6 +28,7 @@ mod globals;
 mod heap;
 mod host;
 mod interpreter;
+mod interrupt;
 mod keywords;
 mod library;
 mod lists;
@@ -66,6 +67,7 @@ pub use heap::{
 };
 pub use host::Host;
 pub use interpreter::{Fresh, Interpreter};
+pub use interrupt::Interrupter;
 pub use library::LibraryNamePart;
 pub use opaque::Opaque;
 pub use printer::{PrintMode, print};

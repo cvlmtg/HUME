@@ -199,6 +199,9 @@ impl Vm {
             if self.stacks.pending() == driving.floor {
                 return self.end_operation(heap, *driving, answer);
             }
+            if self.interrupted() {
+                return self.frame(heap, driving, Resume::Answer(answer));
+            }
             if heap.needs_collection() && self.frame(heap, driving, Resume::Answer(answer)).is_ok()
             {
                 return Ok(());

@@ -66,6 +66,8 @@ pub enum Halt {
     Exit(ExitStatus),
     /// An error stopped it.
     Error(Error),
+    /// An [`Interrupter`](crate::Interrupter) stopped it.
+    Interrupted,
 }
 
 /// Storage of a size no single argument sets cannot be had.

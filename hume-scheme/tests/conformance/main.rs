@@ -340,6 +340,10 @@ fn evaluate(
                 text: format!("exit: {status:?}"),
                 raised: None,
             },
+            Halt::Interrupted => Halted {
+                text: "interrupted".to_owned(),
+                raised: None,
+            },
             Halt::Error(error) => {
                 let irritants: Vec<String> = error
                     .irritants()

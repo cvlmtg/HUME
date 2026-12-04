@@ -108,6 +108,13 @@
 //! so the handler or after thunk it calls has frames. A raise past those
 //! ends the run without a handler.
 //!
+//! An [`Interrupter`] stops a run without a handler or an after thunk: the
+//! run's start and the loop that steps frames end it with
+//! [`Halt::Interrupted`] while it is raised, and every path that can run on
+//! without them gives way to that loop once it is: a jump or a test that
+//! goes back, the restart of a self tail call, a call the dispatch loop
+//! makes, and an operation between two answers. A native runs to its end.
+//!
 //! A call of `exit` or `emergency-exit` starts an exit frame, a driver that
 //! leaves the winds a failing frame leaves, for `exit` alone, then flushes
 //! the open output ports and ends the run with the exit of the status, which
@@ -130,9 +137,9 @@ use std::rc::Rc;
 
 use crate::builtin::call_closed;
 use crate::code::{
-    Arithmetic, CaptureSource, Clause, Clauses, Closed, CodeRef, Direct, ExtendedFormals,
-    FormalsShape, IndexedLoop, Instr, ListLoop, Loop, Protocol, Raise, Reg, Relation, Sequence,
-    Takes,
+    Arithmetic, CaptureSource, Clause, Clauses, Closed, CodeRef, Direct, DirectCall,
+    ExtendedFormals, FormalsShape, IndexedLoop, Instr, ListLoop, Loop, Protocol, Raise, Reg,
+    Relation, Sequence, Takes,
 };
 use crate::embedding::Natives;
 use crate::error::{Error, Halt, Location};
@@ -140,6 +147,7 @@ use crate::heap::{
     Carried, ClosureHandle, Collection, Heap, HeapRef, NativeCode, NativeHandle, PromiseState,
     Rooted, StringHandle, Variable, VectorHandle, Writable,
 };
+use crate::interrupt::Interrupter;
 use crate::lists::Builder;
 use crate::operation::Operation;
 use crate::toplevel::TopLevel;
@@ -481,6 +489,8 @@ pub(crate) struct Vm {
     /// [`Vm::run_function`] did not run, [`Vm::step`] for a round's, and
     /// [`Vm::complete`] for the call a run starts with.
     pending: Option<PendingNative>,
+    /// What stops every run while it is raised.
+    interrupter: Interrupter,
     #[cfg(test)]
     pub(crate) stats: VmStats,
 }
@@ -530,6 +540,7 @@ impl Default for Vm {
             bound: Vec::new(),
             carrying: false,
             pending: None,
+            interrupter: Interrupter::default(),
             #[cfg(test)]
             stats: VmStats::default(),
         }
@@ -550,6 +561,22 @@ impl Vm {
         self.limit = limit;
     }
 
+    /// A handle that interrupts the VM's runs.
+    pub(crate) fn interrupter(&self) -> Interrupter {
+        self.interrupter.clone()
+    }
+
+    /// Lets runs go on again after an interrupt.
+    pub(crate) fn clear_interrupt(&self) {
+        self.interrupter.clear();
+    }
+
+    /// Whether the runs are interrupted.
+    #[inline(always)]
+    fn interrupted(&self) -> bool {
+        self.interrupter.is_raised()
+    }
+
     /// Calls the procedure `procedure` holds with the values `arguments`
     /// hold. Panics before the stacks change if one of them fails
     /// [`Heap::assert_holds`].
@@ -564,6 +591,9 @@ impl Vm {
         let procedure = heap.rooted(procedure);
         for argument in arguments {
             heap.assert_holds(argument);
+        }
+        if self.interrupted() {
+            return Err(Halt::Interrupted);
         }
         self.stacks.push(procedure);
         self.stacks
@@ -632,6 +662,9 @@ impl Vm {
         natives: &mut dyn Natives,
     ) -> Result<(), Failed> {
         while let Some(frame) = self.stacks.top() {
+            if self.interrupted() {
+                return Err(Failed(Halt::Interrupted));
+            }
             self.safe_point(heap, top);
             match self.step(heap, top, natives, frame) {
                 Ok(()) => {}
@@ -805,6 +838,29 @@ impl Vm {
             let at = |register: Reg| base + register.index();
             let cell_at = |cell: u32| cells + cell as usize;
             let mut pc = pc;
+            // Runs a back test as its test: when it jumps, back to the
+            // loop's body, it gives way to an interrupt first.
+            macro_rules! jump_back {
+                ($instr:expr) => {
+                    match self.jumps(
+                        heap,
+                        &unit.directs,
+                        base,
+                        $instr.forward().expect("a back test has its test"),
+                    ) {
+                        Ok(Some(body)) => {
+                            pc = body as usize;
+                            if self.interrupted() {
+                                self.save_pc(pc);
+                                return Ok(());
+                            }
+                            Ok(())
+                        }
+                        Ok(None) => Ok(()),
+                        Err(error) => Err(error),
+                    }
+                };
+            }
             loop {
                 let instr = instructions[pc];
                 pc += 1;
@@ -1051,28 +1107,12 @@ impl Vm {
                         b,
                     } => chars::holds(relation, self.stacks[at(a)], self.stacks[at(b)])
                         .map(|holds| self.stacks[at(dst)] = Value::Bool(holds)),
-                    Instr::JumpUnlessChars {
-                        relation,
-                        a,
-                        b,
-                        target,
-                    } => chars::holds(relation, self.stacks[at(a)], self.stacks[at(b)]).map(
-                        |holds| {
-                            if !holds {
-                                pc = target as usize;
-                            }
-                        },
-                    ),
-                    Instr::JumpUnlessCharsI {
-                        relation,
-                        a,
-                        b,
-                        target,
-                    } => chars::holds(relation, self.stacks[at(a)], Value::Char(b)).map(|holds| {
-                        if !holds {
-                            pc = target as usize;
-                        }
-                    }),
+                    Instr::JumpUnlessChars { .. } => self
+                        .jumps(heap, &unit.directs, base, instr)
+                        .map(|jumped| pc = jumped.map_or(pc, |target| target as usize)),
+                    Instr::JumpUnlessCharsI { .. } => self
+                        .jumps(heap, &unit.directs, base, instr)
+                        .map(|jumped| pc = jumped.map_or(pc, |target| target as usize)),
                     Instr::VectorSet { a, b, c } => sequence::set::<VectorHandle>(
                         heap,
                         self.stacks[at(a)],
@@ -1088,51 +1128,47 @@ impl Vm {
                         pc = target as usize;
                         Ok(())
                     }
-                    Instr::JumpIfFalse { src, target } => {
-                        if !self.stacks[at(src)].is_true() {
-                            pc = target as usize;
+                    Instr::JumpBack { target } => {
+                        pc = target as usize;
+                        if self.interrupted() {
+                            self.save_pc(pc);
+                            return Ok(());
                         }
                         Ok(())
                     }
-                    Instr::JumpUnless {
-                        relation,
-                        a,
-                        b,
-                        target,
-                    } => holds(relation, &self.stacks[at(a)], &self.stacks[at(b)]).map(|holds| {
-                        if !holds {
-                            pc = target as usize;
+                    Instr::JumpIfFalse { .. } => self
+                        .jumps(heap, &unit.directs, base, instr)
+                        .map(|jumped| pc = jumped.map_or(pc, |target| target as usize)),
+                    Instr::JumpUnless { .. } => self
+                        .jumps(heap, &unit.directs, base, instr)
+                        .map(|jumped| pc = jumped.map_or(pc, |target| target as usize)),
+                    Instr::JumpUnlessI { .. } => self
+                        .jumps(heap, &unit.directs, base, instr)
+                        .map(|jumped| pc = jumped.map_or(pc, |target| target as usize)),
+                    Instr::JumpUnlessNull { .. } => self
+                        .jumps(heap, &unit.directs, base, instr)
+                        .map(|jumped| pc = jumped.map_or(pc, |target| target as usize)),
+                    Instr::JumpUnlessPair { .. } => self
+                        .jumps(heap, &unit.directs, base, instr)
+                        .map(|jumped| pc = jumped.map_or(pc, |target| target as usize)),
+                    Instr::JumpUnlessEq { .. } => self
+                        .jumps(heap, &unit.directs, base, instr)
+                        .map(|jumped| pc = jumped.map_or(pc, |target| target as usize)),
+                    Instr::JumpIfFalseBack { .. } => jump_back!(instr),
+                    Instr::JumpUnlessBack { .. } => jump_back!(instr),
+                    Instr::JumpUnlessIBack { .. } => jump_back!(instr),
+                    Instr::JumpUnlessCharsBack { .. } => jump_back!(instr),
+                    Instr::JumpUnlessCharsIBack { .. } => jump_back!(instr),
+                    Instr::JumpUnlessNullBack { .. } => jump_back!(instr),
+                    Instr::JumpUnlessPairBack { .. } => jump_back!(instr),
+                    Instr::JumpUnlessEqBack { .. } => jump_back!(instr),
+                    Instr::JumpUnlessDirectBack { .. } => {
+                        let ran = jump_back!(instr);
+                        if ran.is_ok() && heap.needs_collection() {
+                            self.save_pc(pc);
+                            return Ok(());
                         }
-                    }),
-                    Instr::JumpUnlessI {
-                        relation,
-                        a,
-                        b,
-                        target,
-                    } => holds(relation, &self.stacks[at(a)], &Value::Fixnum(b.into())).map(
-                        |holds| {
-                            if !holds {
-                                pc = target as usize;
-                            }
-                        },
-                    ),
-                    Instr::JumpUnlessNull { a, target } => {
-                        if !matches!(self.stacks[at(a)], Value::EmptyList) {
-                            pc = target as usize;
-                        }
-                        Ok(())
-                    }
-                    Instr::JumpUnlessPair { a, target } => {
-                        if !matches!(self.stacks[at(a)], Value::Pair(_)) {
-                            pc = target as usize;
-                        }
-                        Ok(())
-                    }
-                    Instr::JumpUnlessEq { a, b, target } => {
-                        if !eqv(self.stacks[at(a)], self.stacks[at(b)]) {
-                            pc = target as usize;
-                        }
-                        Ok(())
+                        ran
                     }
                     Instr::CallDirect { dst, first, call } => {
                         #[cfg(test)]
@@ -1152,27 +1188,10 @@ impl Vm {
                         }
                         ran
                     }
-                    Instr::JumpUnlessDirect {
-                        first,
-                        call,
-                        target,
-                    } => {
-                        #[cfg(test)]
-                        {
-                            self.stats.direct_calls += 1;
-                        }
-                        let direct = &unit.directs[call as usize];
-                        let first = at(first);
-                        let arguments = &self.stacks.values()[first..first + direct.argc as usize];
-                        let ran =
-                            direct
-                                .function
-                                .call(heap, arguments, &direct.operator)
-                                .map(|value| {
-                                    if !value.is_true() {
-                                        pc = target as usize;
-                                    }
-                                });
+                    Instr::JumpUnlessDirect { .. } => {
+                        let ran = self
+                            .jumps(heap, &unit.directs, base, instr)
+                            .map(|jumped| pc = jumped.map_or(pc, |target| target as usize));
                         if ran.is_ok() && heap.needs_collection() {
                             self.save_pc(pc);
                             return Ok(());
@@ -1198,6 +1217,10 @@ impl Vm {
                             let first = at(call) + 1;
                             self.stacks.rerun(first..first + argc as usize);
                             pc = clause.entry as usize;
+                            if self.interrupted() {
+                                self.save_pc(pc);
+                                return Ok(());
+                            }
                             continue;
                         }
                         self.save_pc(pc);
@@ -1230,7 +1253,7 @@ impl Vm {
                                 self.run_library(heap, natives, pending)?;
                             }
                         }
-                        if heap.needs_collection() {
+                        if heap.needs_collection() || self.interrupted() {
                             return Ok(());
                         }
                         continue 'frames;
@@ -1266,6 +1289,85 @@ impl Vm {
                 }
             }
         }
+    }
+
+    /// Whether the conditional jump `test` of the running frame, whose slot
+    /// 0 is at `base`, jumps, which answers its target: a test that does
+    /// not hold jumps, and the direct call of `directs` it names runs.
+    #[inline(always)]
+    fn jumps(
+        &mut self,
+        heap: &mut Heap,
+        directs: &[DirectCall],
+        base: usize,
+        test: Instr,
+    ) -> Result<Option<u32>, Error> {
+        let at = |register: Reg| base + register.index();
+        let (holds, target) = match test {
+            Instr::JumpIfFalse { src, target } => (self.stacks[at(src)].is_true(), target),
+            Instr::JumpUnless {
+                relation,
+                a,
+                b,
+                target,
+            } => (
+                holds(relation, &self.stacks[at(a)], &self.stacks[at(b)])?,
+                target,
+            ),
+            Instr::JumpUnlessI {
+                relation,
+                a,
+                b,
+                target,
+            } => (
+                holds(relation, &self.stacks[at(a)], &Value::Fixnum(b.into()))?,
+                target,
+            ),
+            Instr::JumpUnlessChars {
+                relation,
+                a,
+                b,
+                target,
+            } => (
+                chars::holds(relation, self.stacks[at(a)], self.stacks[at(b)])?,
+                target,
+            ),
+            Instr::JumpUnlessCharsI {
+                relation,
+                a,
+                b,
+                target,
+            } => (
+                chars::holds(relation, self.stacks[at(a)], Value::Char(b))?,
+                target,
+            ),
+            Instr::JumpUnlessNull { a, target } => {
+                (matches!(self.stacks[at(a)], Value::EmptyList), target)
+            }
+            Instr::JumpUnlessPair { a, target } => {
+                (matches!(self.stacks[at(a)], Value::Pair(_)), target)
+            }
+            Instr::JumpUnlessEq { a, b, target } => {
+                (eqv(self.stacks[at(a)], self.stacks[at(b)]), target)
+            }
+            Instr::JumpUnlessDirect {
+                first,
+                call,
+                target,
+            } => {
+                #[cfg(test)]
+                {
+                    self.stats.direct_calls += 1;
+                }
+                let direct = &directs[call as usize];
+                let first = at(first);
+                let arguments = &self.stacks.values()[first..first + direct.argc as usize];
+                let value = direct.function.call(heap, arguments, &direct.operator)?;
+                (value.is_true(), target)
+            }
+            _ => unreachable!("a test is a conditional jump"),
+        };
+        Ok((!holds).then_some(target))
     }
 
     /// Sets the pc of the running frame, a closure frame.
