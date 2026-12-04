@@ -200,8 +200,8 @@ pub(crate) fn identity_hash(heap: &Heap, value: Value) -> u32 {
 /// registered comparator whose type test accepts it, as the default
 /// comparator compares it, unless that hash is `default-hash` itself; a
 /// collection hashed by no registered comparator hashes by its content,
-/// any other value by its identity. A NaN hashes by its bits. The answer is
-/// the hash.
+/// an opaque value by its type's hash, any other value by its identity. A
+/// NaN hashes by its bits. The answer is the hash.
 ///
 /// It is the default comparator's hash walk: the values it has yet to
 /// examine lie above the slots, the first on top, and its entry carries
@@ -241,6 +241,7 @@ fn compound(value: Value) -> bool {
         | Value::Closure(_)
         | Value::Record(_)
         | Value::RecordType(_)
+        | Value::Opaque(_)
         | Value::ErrorObject(_)
         | Value::Promise(_)
         | Value::Comparator(_)
@@ -443,9 +444,9 @@ pub(crate) fn hash_walked(
 
 /// The hash of `value`, which is no pair, vector, mapping, hashmap, set or
 /// bag, as `default-hash` gives it: the standard hash of its type, which
-/// the hash procedures of `(srfi 128)` return, and the identity hash of
-/// any other kind. `=` numbers of either exactness hash alike, and a NaN
-/// hashes by its bits.
+/// the hash procedures of `(srfi 128)` return, an opaque value's type's
+/// hash, and the identity hash of any other kind. `=` numbers of either
+/// exactness hash alike, and a NaN hashes by its bits.
 fn atom_hash(heap: &Heap, value: Value) -> u32 {
     match value {
         Value::Bool(b) => of_bits(u64::from(b)),
@@ -457,6 +458,7 @@ fn atom_hash(heap: &Heap, value: Value) -> u32 {
                 .iter()
                 .fold(SEED, |hash, &byte| combine(hash, u32::from(byte))),
         ),
+        Value::Opaque(opaque) => of_bits(heap.opaque_slot(opaque).hash()),
         Value::Fixnum(n) => of_bits(n as u64),
         Value::Flonum(x) => match fixnum_of(x) {
             Some(n) => of_bits(n as u64),

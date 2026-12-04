@@ -312,6 +312,15 @@ impl<E: Embedding> Interpreter<E> {
         self.heap.root(value)
     }
 
+    /// The value `make` builds with the heap, kept alive across collections
+    /// until the last clone of the returned holder drops, for an argument of
+    /// a later [`Interpreter::call`]. No collection runs while `make` runs.
+    /// Panics if the value is an object or a symbol of another interpreter.
+    pub fn make_rooted(&mut self, make: impl FnOnce(&mut Heap) -> Value) -> Rooted {
+        let value = make(&mut self.heap);
+        self.heap.root(value)
+    }
+
     /// The heap the interpreter's objects and symbols live in, which reads
     /// a value a [`Rooted`] holds.
     pub fn heap(&self) -> &Heap {

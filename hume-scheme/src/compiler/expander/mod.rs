@@ -1290,6 +1290,7 @@ impl Expander<'_> {
                 | Value::Closure(_)
                 | Value::Record(_)
                 | Value::RecordType(_)
+                | Value::Opaque(_)
                 | Value::ErrorObject(_)
                 | Value::Promise(_)
                 | Value::Comparator(_)

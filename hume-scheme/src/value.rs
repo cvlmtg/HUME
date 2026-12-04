@@ -1,8 +1,9 @@
 use crate::error::Error;
 use crate::heap::{
     BagHandle, BytevectorHandle, ClosureHandle, ComparatorHandle, EnvironmentHandle,
-    ErrorObjectHandle, HashmapHandle, HeapRef, MappingHandle, NativeHandle, PairHandle, PortHandle,
-    PromiseHandle, RecordHandle, RecordTypeHandle, SetHandle, StringHandle, VectorHandle,
+    ErrorObjectHandle, HashmapHandle, HeapRef, MappingHandle, NativeHandle, OpaqueHandle,
+    PairHandle, PortHandle, PromiseHandle, RecordHandle, RecordTypeHandle, SetHandle, StringHandle,
+    VectorHandle,
 };
 use crate::symbol::Symbol;
 
@@ -69,6 +70,8 @@ pub enum Value {
     Environment(EnvironmentHandle),
     /// A port an `open-*` procedure made, or one of the current ports.
     Port(PortHandle),
+    /// A Rust value an embedder handed to Scheme.
+    Opaque(OpaqueHandle),
 }
 
 const _: () = assert!(std::mem::size_of::<Value>() == 16);
@@ -163,6 +166,7 @@ impl EqvKey {
             | Value::Closure(_)
             | Value::Record(_)
             | Value::RecordType(_)
+            | Value::Opaque(_)
             | Value::ErrorObject(_)
             | Value::Promise(_)
             | Value::Comparator(_)

@@ -94,6 +94,7 @@ fn mirror(heap: &Heap, value: Value) -> Tree {
         | Value::Closure(_)
         | Value::Record(_)
         | Value::RecordType(_)
+        | Value::Opaque(_)
         | Value::ErrorObject(_)
         | Value::Promise(_)
         | Value::Comparator(_)

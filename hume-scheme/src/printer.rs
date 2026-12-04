@@ -41,6 +41,8 @@
 //!   message written as `write` writes a string, and as `#<error-object>`
 //!   when its message is not a string.
 //! - A promise prints as `#<promise>`, whatever its state.
+//! - An opaque value prints as the text its type writes for it, such as
+//!   `#<pane 1>`.
 //!
 //! `display` writes strings, characters and symbols raw. The report leaves
 //! the rest open: "The display representation of other objects is
@@ -288,6 +290,7 @@ fn leaf_text(heap: &Heap, leaf: Leaf, style: Style, out: &mut String) {
                 format_args!("#<record-type {}>", heap.symbol_name(name)),
             );
         }
+        Leaf::Opaque(opaque) => heap.opaque_slot(opaque).write(out),
         Leaf::ErrorObject(error_object) => match heap.error_object(error_object).message {
             Value::String(message) => {
                 out.push_str("#<error-object ");

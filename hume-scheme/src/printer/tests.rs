@@ -122,6 +122,12 @@ fn same_datum(heap: &Heap, original: Value, read: Value) -> Correspondence {
                 };
                 assert_eq!(a, b);
             }
+            Value::Opaque(a) => {
+                let Value::Opaque(b) = read else {
+                    mismatch(original, read)
+                };
+                assert_eq!(a, b);
+            }
             Value::ErrorObject(a) => {
                 let Value::ErrorObject(b) = read else {
                     mismatch(original, read)

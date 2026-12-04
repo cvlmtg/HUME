@@ -8,8 +8,8 @@ use crate::builtin::Builtin;
 use crate::code::{BinaryOp, InlineOp};
 use crate::error::Error;
 use crate::heap::{
-    BytevectorHandle, Entry, Heap, HeapRef, MappingHandle, PairHandle, StringHandle, StringText,
-    VectorHandle,
+    BytevectorHandle, Entry, Heap, HeapRef, MappingHandle, OpaqueHandle, PairHandle, StringHandle,
+    StringText, VectorHandle,
 };
 use crate::maps::tree::Direction;
 use crate::maps::{Collection, Trie, tree, trie};
@@ -57,7 +57,7 @@ pub(crate) fn equal(heap: &Heap, a: Value, b: Value) -> bool {
 #[derive(Clone, Copy)]
 pub(crate) enum Prepared<'h> {
     /// A value that `equal?` compares as `eqv?` does: no pair, vector,
-    /// string, bytevector, mapping, hashmap, set or bag.
+    /// string, bytevector, mapping, hashmap, set, bag or opaque value.
     Key(EqvKey),
     Pair(PairHandle),
     /// A vector and its elements.
@@ -66,6 +66,7 @@ pub(crate) enum Prepared<'h> {
     Bytevector(BytevectorHandle, &'h [u8]),
     /// A mapping, a hashmap, a set or a bag.
     Collection(Collection),
+    Opaque(OpaqueHandle),
 }
 
 impl<'h> Prepared<'h> {
@@ -79,6 +80,7 @@ impl<'h> Prepared<'h> {
             Value::Bytevector(bytevector) => {
                 Self::Bytevector(bytevector, heap.bytevector(bytevector))
             }
+            Value::Opaque(opaque) => Self::Opaque(opaque),
             other => {
                 Collection::of(other).map_or_else(|| Self::Key(EqvKey::of(other)), Self::Collection)
             }
@@ -128,10 +130,23 @@ impl<'h> Prepared<'h> {
                 equal_if(x == y || bytes == heap.bytevector(y))
             }
             (Self::Collection(x), y) => same_shape(heap, x, y),
+            (Self::Opaque(x), y) => same_opaque(heap, x, y),
             (Self::Pair(_) | Self::Vector(..) | Self::String(..) | Self::Bytevector(..), _) => {
                 Comparison::Unequal
             }
         }
+    }
+}
+
+/// Compares the opaque value `x` with `y`, which it is equal to when `y` is
+/// itself, or of its type and equal by that type.
+#[inline(never)]
+fn same_opaque<'h>(heap: &Heap, x: OpaqueHandle, y: Value) -> Comparison<'h> {
+    match y {
+        Value::Opaque(y) if x == y || heap.opaque_slot(x).equal(heap.opaque_slot(y)) => {
+            Comparison::Equal
+        }
+        _ => Comparison::Unequal,
     }
 }
 

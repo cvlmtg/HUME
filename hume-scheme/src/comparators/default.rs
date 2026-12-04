@@ -214,6 +214,7 @@ fn kind(value: Value) -> u8 {
         | Value::Closure(_)
         | Value::Record(_)
         | Value::RecordType(_)
+        | Value::Opaque(_)
         | Value::ErrorObject(_)
         | Value::Promise(_)
         | Value::Comparator(_)
@@ -340,7 +341,7 @@ fn of_one_kind(heap: &Heap, inquiry: Inquiry, x: Value, y: Value) -> Result<Orde
 /// How the values `x` and `y`, no registered comparator accepts and no
 /// named kind covers, stand: equal when `equal?` says so, and ordered by
 /// what kind of object each is, then by identity. Two mappings, two
-/// hashmaps, two sets or two bags have no order.
+/// hashmaps, two sets, two bags or two opaque values have no order.
 fn unnamed(heap: &Heap, inquiry: Inquiry, x: Value, y: Value) -> Result<Ordering, Error> {
     if inquiry != Inquiry::Ordering {
         return Ok(if equal(heap, x, y) {
@@ -352,6 +353,9 @@ fn unnamed(heap: &Heap, inquiry: Inquiry, x: Value, y: Value) -> Result<Ordering
     if let (Some(a), Some(b)) = (Collection::of(x), Collection::of(y))
         && a.kind() == b.kind()
     {
+        return Err(Error::not_orderable(x, y));
+    }
+    if let (Value::Opaque(_), Value::Opaque(_)) = (x, y) {
         return Err(Error::not_orderable(x, y));
     }
     let key = |value: Value| {
@@ -371,6 +375,7 @@ fn unnamed(heap: &Heap, inquiry: Inquiry, x: Value, y: Value) -> Result<Ordering
             Value::Bag(_) => 12,
             Value::Environment(_) => 13,
             Value::Port(_) => 14,
+            Value::Opaque(_) => 15,
             Value::EmptyList
             | Value::Pair(_)
             | Value::Bool(_)

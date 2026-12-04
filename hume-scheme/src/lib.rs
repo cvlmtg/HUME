@@ -34,6 +34,7 @@ mod lists;
 mod maps;
 mod number_text;
 mod numbers;
+mod opaque;
 mod operation;
 mod owner;
 mod ports;
@@ -59,13 +60,14 @@ pub use embedding::{Embedding, Native, NativeFn};
 pub use error::{Error, ErrorKind, ExitStatus, Halt, Location};
 pub use heap::{
     BagHandle, BytevectorHandle, ClosureHandle, ComparatorHandle, EnvironmentHandle,
-    ErrorObjectHandle, HashmapHandle, Heap, MappingHandle, NativeHandle, PairHandle, PortHandle,
-    PromiseHandle, RecordHandle, RecordTypeHandle, Rooted, SetHandle, StringChars, StringHandle,
-    StringText, VectorHandle, Writable,
+    ErrorObjectHandle, HashmapHandle, Heap, MappingHandle, NativeHandle, OpaqueHandle, PairHandle,
+    PortHandle, PromiseHandle, RecordHandle, RecordTypeHandle, Rooted, SetHandle, StringChars,
+    StringHandle, StringText, VectorHandle, Writable,
 };
 pub use host::Host;
 pub use interpreter::{Fresh, Interpreter};
 pub use library::LibraryNamePart;
+pub use opaque::Opaque;
 pub use printer::{PrintMode, print};
 pub use reader::{Construct, ReadError, ReadErrorKind, Reader, SpanTable};
 pub use symbol::Symbol;

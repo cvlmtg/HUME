@@ -98,6 +98,7 @@
 //! a handle to it panics while it is released. A handle also names the heap
 //! that allocated it, and using it on any other heap panics in every build.
 
+use std::any::Any;
 use std::cell::RefCell;
 use std::ops::Range;
 use std::rc::Rc;
@@ -112,6 +113,7 @@ use crate::compiler::Environment;
 use crate::equivalence::Classes;
 use crate::error::{Error, ErrorKind};
 use crate::globals::{GlobalSlot, Locations};
+use crate::opaque::{ErasedOpaque, Opaque, OpaqueSlot};
 use crate::operation::Operation;
 use crate::owner::Owner;
 use crate::ports::{Direction, Port};
@@ -180,6 +182,11 @@ pub struct RecordHandle(SlotRef);
 /// handles are equal when they name the same type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RecordTypeHandle(SlotRef);
+
+/// An opaque value an embedder made with [`Heap::alloc_opaque`], in a
+/// [`Heap`]. Two handles are equal when they name the same value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OpaqueHandle(SlotRef);
 
 /// An error object, which `error` or the raise of an error made, in a
 /// [`Heap`]. Two handles are equal when they name the same error object.
@@ -746,6 +753,7 @@ pub(crate) enum HeapRef {
     Environment(SlotRef),
     Port(SlotRef),
     Box(SlotRef),
+    Opaque(SlotRef),
 }
 
 impl HeapRef {
@@ -760,6 +768,7 @@ impl HeapRef {
             | Self::Closure(slot)
             | Self::Record(slot)
             | Self::RecordType(slot)
+            | Self::Opaque(slot)
             | Self::ErrorObject(slot)
             | Self::Promise(slot)
             | Self::PromiseState(slot)
@@ -813,6 +822,7 @@ impl HeapRef {
             Value::Closure(h) => Some(h.into()),
             Value::Record(h) => Some(h.into()),
             Value::RecordType(h) => Some(h.into()),
+            Value::Opaque(h) => Some(h.into()),
             Value::ErrorObject(h) => Some(h.into()),
             Value::Promise(h) => Some(h.into()),
             Value::Comparator(h) => Some(h.into()),
@@ -864,6 +874,7 @@ heap_refs! {
     ClosureHandle => Closure,
     RecordHandle => Record,
     RecordTypeHandle => RecordType,
+    OpaqueHandle => Opaque,
     ErrorObjectHandle => ErrorObject,
     PromiseHandle => Promise,
     PromiseStateHandle => PromiseState,
@@ -1032,6 +1043,17 @@ impl Object for Port {
 impl Object for Symbol {
     const REF: fn(SlotRef) -> HeapRef = HeapRef::RecordType;
     const REFERS: bool = false;
+}
+
+/// An opaque value holds no reference, and counts for the bytes of its
+/// value.
+impl Object for OpaqueSlot {
+    const REF: fn(SlotRef) -> HeapRef = HeapRef::Opaque;
+    const REFERS: bool = false;
+
+    fn payload_bytes(&self) -> usize {
+        mem::size_of_val(&*self.0)
+    }
 }
 
 /// A box's slot is its value, `None` while its variable is unassigned.
@@ -1516,6 +1538,7 @@ pub struct Heap {
     closures: Arena<ClosureSlot>,
     records: Arena<RecordSlot>,
     record_types: Arena<Symbol>,
+    opaques: Arena<OpaqueSlot>,
     error_objects: Arena<ErrorObjectSlot>,
     promises: Arena<PromiseSlot>,
     promise_states: Arena<PromiseState>,
@@ -1607,6 +1630,7 @@ impl Default for Heap {
             closures: Arena::new(owner),
             records: Arena::new(owner),
             record_types: Arena::new(owner),
+            opaques: Arena::new(owner),
             error_objects: Arena::new(owner),
             promises: Arena::new(owner),
             promise_states: Arena::new(owner),
@@ -1822,6 +1846,7 @@ impl Heap {
             HeapRef::Closure(slot) => self.closures.live(slot).immutable,
             HeapRef::Record(slot) => self.records.live(slot).immutable,
             HeapRef::RecordType(slot) => self.record_types.live(slot).immutable,
+            HeapRef::Opaque(slot) => self.opaques.live(slot).immutable,
             HeapRef::ErrorObject(slot) => self.error_objects.live(slot).immutable,
             HeapRef::Promise(slot) => self.promises.live(slot).immutable,
             HeapRef::PromiseState(slot) => self.promise_states.live(slot).immutable,
@@ -2097,6 +2122,28 @@ impl Heap {
 
     pub fn bytevector(&self, bytevector: BytevectorHandle) -> &[u8] {
         self.bytevectors.get(bytevector.0)
+    }
+
+    /// A new opaque value that holds `value`.
+    pub fn alloc_opaque<T: Opaque>(&mut self, value: T) -> Value {
+        let slot = OpaqueSlot(Box::new(value));
+        Value::Opaque(OpaqueHandle(self.opaques.alloc(&mut self.live_bytes, slot)))
+    }
+
+    /// What the opaque value `value` holds, when it is one of type `T`.
+    /// Panics, as every read through a handle does, for a value of another
+    /// heap or one a collection swept.
+    pub fn opaque<T: Opaque>(&self, value: Value) -> Option<&T> {
+        let Value::Opaque(opaque) = value else {
+            return None;
+        };
+        let held: &dyn Any = &*self.opaques.get(opaque.0).0;
+        held.downcast_ref()
+    }
+
+    /// The opaque value `opaque` holds, of a type the heap does not know.
+    pub(crate) fn opaque_slot(&self, opaque: OpaqueHandle) -> &dyn ErasedOpaque {
+        &*self.opaques.get(opaque.0).0
     }
 
     /// Whether the procedure `value` accepts a call of `count` arguments,
@@ -2697,7 +2744,7 @@ impl Heap {
     /// Every arena, for what a collection does alike to each. The pattern
     /// names every field, so a new field does not compile until it is
     /// listed here as an arena or bound to `_`.
-    fn arenas(&mut self) -> [&mut dyn Sweep; 19] {
+    fn arenas(&mut self) -> [&mut dyn Sweep; 20] {
         let Self {
             owner: _,
             symbols: _,
@@ -2709,6 +2756,7 @@ impl Heap {
             closures,
             records,
             record_types,
+            opaques,
             error_objects,
             promises,
             promise_states,
@@ -2744,6 +2792,7 @@ impl Heap {
             closures,
             records,
             record_types,
+            opaques,
             error_objects,
             promises,
             promise_states,
@@ -3039,6 +3088,9 @@ impl Heap {
             HeapRef::Port(slot) => {
                 self.ports.reach(slot, reach);
             }
+            HeapRef::Opaque(slot) => {
+                self.opaques.reach(slot, reach);
+            }
             HeapRef::Box(slot) => {
                 if let Some(&Some(value)) = self.boxes.reach(slot, reach) {
                     pending.extend(HeapRef::of(value));
@@ -3098,6 +3150,7 @@ pub(crate) struct Census {
     pub(crate) closures: Count,
     pub(crate) records: Count,
     pub(crate) record_types: Count,
+    pub(crate) opaques: Count,
     pub(crate) error_objects: Count,
     pub(crate) promises: Count,
     pub(crate) promise_states: Count,
@@ -3124,6 +3177,7 @@ impl Census {
             closures: self.closures.since(&before.closures),
             records: self.records.since(&before.records),
             record_types: self.record_types.since(&before.record_types),
+            opaques: self.opaques.since(&before.opaques),
             error_objects: self.error_objects.since(&before.error_objects),
             promises: self.promises.since(&before.promises),
             promise_states: self.promise_states.since(&before.promise_states),
@@ -3169,6 +3223,7 @@ impl Heap {
             closures: count(&self.closures),
             records: count(&self.records),
             record_types: count(&self.record_types),
+            opaques: count(&self.opaques),
             error_objects: count(&self.error_objects),
             promises: count(&self.promises),
             promise_states: count(&self.promise_states),

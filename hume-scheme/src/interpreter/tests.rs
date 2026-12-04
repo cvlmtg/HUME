@@ -34,6 +34,7 @@ mod host;
 mod libraries;
 mod maps;
 mod natives;
+mod opaque;
 mod operations;
 mod parameters;
 mod ports;

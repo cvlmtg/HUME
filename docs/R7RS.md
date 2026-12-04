@@ -337,6 +337,19 @@ closure or a native of a library of natives takes a count of arguments that hold
 keyword object, for an embedder that checks a callback before it stores it. It
 answers nothing for any other procedure, whose call checks its count when it is made.
 
+**Opaque values.** A Rust value of a type that implements `Opaque` enters Scheme as
+an opaque value, made by `Heap::alloc_opaque` and read back as its own type by
+`Heap::opaque`. It holds no Scheme value, so the collector traces nothing in it.
+`eqv?` and `eq?` take it for itself alone, `equal?` takes two for equal when they are
+of one type that `Eq` calls equal, and `default-hash` hashes one by its `Hash`, through
+a hasher that gives the same hash in every run, so a hashed collection finds a key by
+an equal value. `write` and `display` print the text its type writes, such as
+`#<pane 1>`. The default comparator ranks opaque values among every other value, so a
+registered comparator can order them, and two that none orders have no order, as two
+mappings have none: an order by identity would contradict their equality.
+`Interpreter::make_rooted` builds a value with the heap between runs and roots it,
+for an argument of a later `call`, such as an opaque value a callback receives.
+
 **Keyword arguments.** A keyword object is the value written `#:name`: the reader
 makes it from the name as it makes an identifier, folded under `#!fold-case`, and
 `write` prints it back as `#:` and the name in the form a symbol's name takes, so a

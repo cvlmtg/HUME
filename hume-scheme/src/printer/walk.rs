@@ -19,8 +19,8 @@
 use std::iter;
 
 use crate::heap::{
-    BytevectorHandle, ClosureHandle, ErrorObjectHandle, Heap, HeapRef, NativeHandle, PairHandle,
-    RecordHandle, RecordTypeHandle, StringHandle, VectorHandle,
+    BytevectorHandle, ClosureHandle, ErrorObjectHandle, Heap, HeapRef, NativeHandle, OpaqueHandle,
+    PairHandle, RecordHandle, RecordTypeHandle, StringHandle, VectorHandle,
 };
 use crate::maps::tree::Direction;
 use crate::maps::{Collection, Kind, Progress};
@@ -60,6 +60,7 @@ pub(super) enum Leaf {
     Closure(ClosureHandle),
     Record(RecordHandle),
     RecordType(RecordTypeHandle),
+    Opaque(OpaqueHandle),
     ErrorObject(ErrorObjectHandle),
     Promise,
     Comparator,
@@ -92,6 +93,7 @@ impl Datum {
             Value::Closure(closure) => Self::Leaf(Leaf::Closure(closure)),
             Value::Record(record) => Self::Leaf(Leaf::Record(record)),
             Value::RecordType(record_type) => Self::Leaf(Leaf::RecordType(record_type)),
+            Value::Opaque(opaque) => Self::Leaf(Leaf::Opaque(opaque)),
             Value::ErrorObject(error_object) => Self::Leaf(Leaf::ErrorObject(error_object)),
             Value::Promise(_) => Self::Leaf(Leaf::Promise),
             Value::Comparator(_) => Self::Leaf(Leaf::Comparator),
