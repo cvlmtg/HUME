@@ -269,6 +269,19 @@ pub const WORKLOADS: &[Workload] = &[
         run: Run::Expression("(strings 100000)"),
     },
     Workload {
+        name: "string-map 100k x10",
+        imports: "",
+        definitions: "
+(define (string-map-rounds reps)
+  (let ((s (make-string 100000 #\\a)))
+    (let rep ((r 0) (total 0))
+      (if (= r reps) total
+          (let ((t (string-map char-upcase s)))
+            (rep (+ r 1) (+ total (string-length t) (char->integer (string-ref t 99999)))))))))",
+        steel: None,
+        run: Run::Expression("(string-map-rounds 10)"),
+    },
+    Workload {
         name: "vectors 100k x20",
         imports: "",
         definitions: "

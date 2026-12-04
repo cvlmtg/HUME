@@ -124,7 +124,7 @@ runs as a native function compiles to a direct call of that function on its
 operands' registers, which takes no frame and needs no check of the operator at
 run time. The function matches its operand count, and a count it takes none of
 raises the wrong-number error at the call. A builtin the VM
-carries out, such as `apply`, `values` or a port procedure whose port the call
+carries out, such as `apply`, `values`, a print or a port procedure whose port the call
 leaves out, is an ordinary call. So is a call through any other location, a
 variable of the REPL or of a library that holds a builtin, and a call through a
 name a local binding shadows.
@@ -700,7 +700,7 @@ own.
     hashed, and SRFI 113 sets and bags, all persistent, with `equal?` comparing them
     by content, `write` printing their contents, and SRFI 125's argument order for
     `set-map` and `set-unfold`.
-16. [ ] **Embedding.** What `hume-scripting` needs from the interpreter: natives
+16. [x] **Embedding.** What `hume-scripting` needs from the interpreter: natives
     that reach the editor, opaque host types with their own printing, equality and
     hashing, values rooted across evaluations, an interrupt another thread can raise
     and no handler can catch, and error spans mapped back to their source file.
@@ -725,4 +725,6 @@ own.
     unless R7RS or one of those SRFIs gives it the same meaning, so Steel's modules
     become libraries, its structs records, its hash maps and sets SRFI 146
     hashmaps and SRFI 113 sets, and its other procedures the standard ones or a
-    procedure of HUME's libraries.
+    procedure of HUME's libraries. No Rust item or setting keeps a Steel name
+    either: `SteelCtx` becomes `ScriptCtx`, the context `hume-scripting`'s
+    `Embedding` names, and so on for every type, macro and setting.
