@@ -84,7 +84,7 @@ pub(crate) fn difference(first: Value, rest: &[Value]) -> Result<Value, Error> {
 }
 
 /// `/`. With one argument, `1` divided by it.
-pub(super) fn ratio(_: &mut Heap, first: Value, rest: &[Value]) -> Result<Value, Error> {
+pub(crate) fn ratio(_: &mut Heap, first: Value, rest: &[Value]) -> Result<Value, Error> {
     match rest {
         [] => divide(Number::Exact(1), number(first)?).map(Number::value),
         _ => fold_from_first(first, rest, divide),

@@ -790,7 +790,8 @@ pub(crate) struct Appending {
 }
 
 /// Whether a procedure is the pure one or its linear twin. A linear twin of
-/// SRFI 146 spends the mappings it takes; one of SRFI 1 changes no argument.
+/// SRFI 146 spends the mappings it takes; one of SRFI 1 changes no argument;
+/// one of SRFI 132 stores a vector sort's result in the vector.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Twin {
     Pure,

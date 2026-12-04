@@ -4,7 +4,8 @@ use super::*;
 use crate::testing::{
     SRFI_1_CALLBACK_FREE_NAMES, SRFI_1_DELETE_NAMES, SRFI_1_FOLD_NAMES, SRFI_1_MAP_NAMES,
     SRFI_1_NAMES, SRFI_1_SEARCH_NAMES, SRFI_1_SET_NAMES, SRFI_111_NAMES, SRFI_128_NAMES,
-    SRFI_146_NAMES, library, read_sole, srfi_113_names, srfi_146_hash_names, top_level,
+    SRFI_132_NAMES, SRFI_146_NAMES, library, read_sole, srfi_113_names, srfi_146_hash_names,
+    top_level,
 };
 
 /// The exports of `(scheme base)`, as R7RS Appendix A lists them, with the
@@ -755,6 +756,21 @@ fn srfi_111_exports_exactly_the_names_of_the_srfi() {
     let distinct: BTreeSet<&str> = exported.iter().copied().collect();
     assert_eq!(exported.len(), distinct.len(), "a name is listed twice");
     let listed: BTreeSet<&str> = SRFI_111_NAMES.iter().copied().collect();
+    assert_eq!(distinct, listed);
+}
+
+#[test]
+fn srfi_132_exports_exactly_the_names_of_the_srfi() {
+    let library = provided::find(&[
+        LibraryNamePart::Identifier("srfi".into()),
+        LibraryNamePart::Integer(132),
+    ])
+    .expect("(srfi 132) is provided");
+    let exported: Vec<&str> = library.provided().collect();
+    let distinct: BTreeSet<&str> = exported.iter().copied().collect();
+    assert_eq!(exported.len(), distinct.len(), "a name is listed twice");
+    assert_eq!(exported.len(), 22);
+    let listed: BTreeSet<&str> = SRFI_132_NAMES.iter().copied().collect();
     assert_eq!(distinct, listed);
 }
 

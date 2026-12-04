@@ -53,7 +53,7 @@ mod base;
 mod inexact;
 mod text;
 
-pub(crate) use base::{difference, product, sum};
+pub(crate) use base::{difference, product, ratio, sum};
 
 /// A number a value can be.
 #[derive(Clone, Copy)]

@@ -588,6 +588,31 @@ pub const WORKLOADS: &[Workload] = &[
         run: Run::Expression("(sort-spans)"),
     },
     Workload {
+        name: "list-sort 20k ordered + reversed",
+        imports: "(srfi 132)",
+        definitions: "
+(define (span<? x y)
+  (or (< (car x) (car y)) (and (= (car x) (car y)) (< (cdr x) (cdr y)))))
+(define spans-ordered
+  (let loop ((i 20000) (acc '()))
+    (if (= i 0) acc (loop (- i 1) (cons (cons (quotient i 4) (remainder i 4)) acc)))))
+(define spans-reversed (reverse spans-ordered))
+(define (sort-spans)
+  (+ (caar (list-sort span<? spans-ordered)) (caar (list-sort span<? spans-reversed))))",
+        steel: Some(
+            "
+(define (span<? x y)
+  (or (< (car x) (car y)) (and (= (car x) (car y)) (< (cdr x) (cdr y)))))
+(define spans-ordered
+  (let loop ((i 20000) (acc '()))
+    (if (= i 0) acc (loop (- i 1) (cons (cons (quotient i 4) (remainder i 4)) acc)))))
+(define spans-reversed (reverse spans-ordered))
+(define (sort-spans)
+  (+ (caar (sort spans-ordered span<?)) (caar (sort spans-reversed span<?))))",
+        ),
+        run: Run::Expression("(sort-spans)"),
+    },
+    Workload {
         name: "split lines 5k x5",
         imports: "",
         definitions: "

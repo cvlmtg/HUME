@@ -593,6 +593,12 @@ mod tests {
     }
 
     #[test]
+    fn the_sorting_test_file_runs_to_its_end() {
+        let failures = file_failures("132/test.sld", include_str!("../srfi/132/test.sld"), SKIPS);
+        assert!(failures.is_empty(), "{failures:#?}");
+    }
+
+    #[test]
     fn the_mapping_test_file_runs_to_its_end() {
         let failures = file_failures("146/test.sld", include_str!("../srfi/146/test.sld"), SKIPS);
         assert!(failures.is_empty(), "{failures:#?}");

@@ -113,6 +113,7 @@ Apple M4 Pro, macOS, rustc 1.100.1, HUME's ship profile (LTO, one codegen unit);
 | native, 3 args 1M | 468.0 | 54.6 | 13.61 | 468.1 | 55.8 | 13.94 | 1670.2 | 253.8 | 61.46 | 4.4 |
 | apply append 2000 lists x300 | 148.8 | 40.4 | 9.56 | 148.9 | 40.4 | 9.49 | 66932.3 | 10193.5 | 2472.99 | 260.6 |
 | merge sort 20k ordered + reversed | 735.8 | 138.9 | 33.63 | 735.0 | 138.6 | 33.42 | 3681.6 | 714.1 | 171.61 | 5.1 |
+| list-sort 20k ordered + reversed | 319.5 | 59.5 | 14.98 | 320.1 | 58.5 | 14.12 | 1221983.8 | 206306.9 | 50882.89 | 3603.4 |
 | split lines 5k x5 | 332.1 | 82.7 | 19.47 | 333.9 | 83.8 | 19.67 | 113233.4 | 18818.3 | 4537.33 | 230.6 |
 | words 5k lines x2 | 681.8 | 141.1 | 34.05 | 680.8 | 138.9 | 33.41 | n/a | n/a | n/a | n/a |
 | string->list round trip 5k lines x4 | 341.0 | 68.7 | 16.65 | 341.1 | 71.6 | 17.16 | 412.5 | 70.5 | 17.18 | 1.0 |
@@ -138,6 +139,9 @@ Apple M4 Pro, macOS, rustc 1.100.1, HUME's ship profile (LTO, one codegen unit);
 
 - write 2000 data rows x10: hume-scheme returns `1670480`, Steel `1743820`: the same
   rows, written as texts of different lengths.
+
+Steel's `sort` runs a quicksort when its ordering is a closure, which takes quadratic time
+on ordered input: that is the list-sort row's steel column.
 
 hume-scheme starts in well under a millisecond, Steel in about 55 ms on mains power and
 90 ms on battery. hume-scheme retires fewer instructions on every workload both run,

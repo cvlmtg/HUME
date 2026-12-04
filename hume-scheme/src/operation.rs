@@ -32,6 +32,7 @@ use crate::maps::sink::Sink;
 use crate::maps::unfold::{self, Unfolding};
 use crate::maps::update::{self, Locating, Lookup, Update};
 use crate::maps::{self, Appending, End, Kind, Source, Twin};
+use crate::sorting::operation::{SortOperation, SortPending};
 use crate::value::Value;
 
 /// A builtin the VM carries out as an operation, with what tells its
@@ -86,6 +87,9 @@ pub(crate) enum Operation {
     /// `car+cdr`, `split-at`, `unzip2`, ...: a procedure of SRFI 1 that
     /// returns several values.
     List(ListOperation),
+    /// `list-sort`, `vector-sorted?`, ...: a procedure of SRFI 132, which
+    /// calls an ordering back.
+    Sort(SortOperation),
 }
 
 impl Operation {
@@ -118,6 +122,7 @@ impl Operation {
             Self::Continue(kind, continuation) => continuation.name(kind),
             Self::DefaultHash => "default-hash",
             Self::List(operation) => operation.name(),
+            Self::Sort(operation) => operation.name(),
         }
     }
 
@@ -147,6 +152,7 @@ impl Operation {
             Self::Continue(..) => false,
             Self::DefaultHash => argc == 1,
             Self::List(operation) => operation.accepts(argc),
+            Self::Sort(operation) => operation.accepts(argc),
         }
     }
 
@@ -169,6 +175,7 @@ impl Operation {
             | Self::Search(..)
             | Self::Relate(..)
             | Self::List(_)
+            | Self::Sort(_)
             | Self::DefaultHash => false,
             Self::Continue(kind, continuation) => continuation.accepts_bound(kind, argc),
         }
@@ -193,6 +200,7 @@ impl Operation {
             Self::Relate(kind, relate) => relate::start(machine, kind, relate),
             Self::Continue(_, continuation) => search::invoke(machine, continuation),
             Self::List(operation) => operation.start(machine),
+            Self::Sort(operation) => operation.start(machine),
             Self::DefaultHash => {
                 machine.push_entry(Pending::Digest);
                 let value = machine.slot(0);
@@ -266,6 +274,9 @@ pub(crate) enum Pending {
     /// A fold, a count, an unfold or a tabulation awaits the value of a call
     /// it made.
     List(ListPending),
+    /// A sort or a check of an order awaits the answer of an ordering it
+    /// called.
+    Sort(SortPending),
 }
 
 const _: () = assert!(
@@ -369,6 +380,16 @@ impl<'a> Machine<'a> {
     /// The values above the slots.
     pub(crate) fn held(&self) -> &[Value] {
         &self.values[self.slots.end..]
+    }
+
+    /// The values above the slots, which the operation goes on to reorder.
+    pub(crate) fn held_mut(&mut self) -> &mut [Value] {
+        &mut self.values[self.slots.end..]
+    }
+
+    /// The heap, which may allocate, and the values above the slots.
+    pub(crate) fn heap_and_held(&mut self) -> (&mut Heap, &[Value]) {
+        (self.heap, &self.values[self.slots.end..])
     }
 
     /// The value `depth` below the top: 0 is the top.
@@ -476,6 +497,12 @@ impl<'a> Machine<'a> {
         self.values[from..].reverse();
     }
 
+    /// Pushes the values `read` appends from the heap, in the order it
+    /// appends them, and returns what it returns.
+    pub(crate) fn push_with<R>(&mut self, read: impl FnOnce(&Heap, &mut Vec<Value>) -> R) -> R {
+        read(self.heap, self.values)
+    }
+
     /// Takes the top `count` values off.
     pub(crate) fn discard(&mut self, count: usize) {
         debug_assert!(self.values.len() >= self.slots.end + count, "slots stay");
@@ -565,6 +592,7 @@ impl<'a> Machine<'a> {
             Pending::Search => search::searched(self, answer),
             Pending::Continuation => search::continued(self, answer),
             Pending::List(_) => unreachable!("a list entry is resumed before the match"),
+            Pending::Sort(pending) => pending.resumed(self, answer),
         }
     }
 }

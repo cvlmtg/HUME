@@ -4,7 +4,8 @@ use super::*;
 use crate::heap::NativeHandle;
 use crate::testing::{
     SRFI_1_CALLBACK_FREE_NAMES, SRFI_1_DELETE_NAMES, SRFI_1_FOLD_NAMES, SRFI_1_MAP_NAMES,
-    SRFI_1_SEARCH_NAMES, SRFI_1_SET_NAMES, SRFI_111_NAMES,
+    SRFI_1_SEARCH_NAMES, SRFI_1_SET_NAMES, SRFI_111_NAMES, SRFI_132_MERGE_NAMES,
+    SRFI_132_SELECT_NAMES, SRFI_132_SORT_NAMES,
 };
 
 /// The argument counts R7RS gives each procedure the standard environment
@@ -553,11 +554,49 @@ const SRFI_1_SET_ARITIES: &[(&str, usize, Option<usize>)] = &[
     ("lset-diff+intersection!", 2, None),
 ];
 
-/// Asserts that each procedure of `arities`, from `(srfi 1)`, takes the
-/// counts beside it, and that `arities` names exactly `names`.
-fn assert_srfi_1_counts(arities: &[(&str, usize, Option<usize>)], names: &[&str]) {
+/// The argument counts SRFI 132 gives its sorts and its checks of an order
+/// (srfi-132.html, "Procedure specifications").
+const SRFI_132_SORT_ARITIES: &[(&str, usize, Option<usize>)] = &[
+    ("list-sorted?", 2, Some(2)),
+    ("vector-sorted?", 2, Some(4)),
+    ("list-sort", 2, Some(2)),
+    ("list-stable-sort", 2, Some(2)),
+    ("list-sort!", 2, Some(2)),
+    ("list-stable-sort!", 2, Some(2)),
+    ("vector-sort", 2, Some(4)),
+    ("vector-stable-sort", 2, Some(4)),
+    ("vector-sort!", 2, Some(4)),
+    ("vector-stable-sort!", 2, Some(4)),
+];
+
+/// The argument counts SRFI 132 gives its merges and its deletions of
+/// neighbor duplicates (srfi-132.html, "Procedure specifications").
+const SRFI_132_MERGE_ARITIES: &[(&str, usize, Option<usize>)] = &[
+    ("list-merge", 3, Some(3)),
+    ("list-merge!", 3, Some(3)),
+    ("vector-merge", 3, Some(7)),
+    ("vector-merge!", 4, Some(9)),
+    ("list-delete-neighbor-dups", 2, Some(2)),
+    ("list-delete-neighbor-dups!", 2, Some(2)),
+    ("vector-delete-neighbor-dups", 2, Some(4)),
+    ("vector-delete-neighbor-dups!", 2, Some(4)),
+];
+
+/// The argument counts SRFI 132 gives its selections and its medians
+/// (srfi-132.html, "Procedure specifications").
+const SRFI_132_SELECT_ARITIES: &[(&str, usize, Option<usize>)] = &[
+    ("vector-select!", 3, Some(5)),
+    ("vector-separate!", 3, Some(5)),
+    ("vector-find-median", 3, Some(4)),
+    ("vector-find-median!", 3, Some(4)),
+];
+
+/// Asserts that each procedure of `arities`, from the library `import`
+/// names, takes the counts beside it, and that `arities` names exactly
+/// `names`.
+fn assert_library_counts(import: &str, arities: &[(&str, usize, Option<usize>)], names: &[&str]) {
     let mut interpreter = Interpreter::new();
-    eval(&mut interpreter, "(import (srfi 1))");
+    eval(&mut interpreter, import);
     let natives: BTreeMap<String, NativeHandle> = arities
         .iter()
         .map(|&(name, ..)| match eval(&mut interpreter, name) {
@@ -573,30 +612,69 @@ fn assert_srfi_1_counts(arities: &[(&str, usize, Option<usize>)], names: &[&str]
 
 #[test]
 fn every_fold_of_srfi_1_takes_the_counts_of_the_srfi() {
-    assert_srfi_1_counts(SRFI_1_FOLD_ARITIES, SRFI_1_FOLD_NAMES);
+    assert_library_counts("(import (srfi 1))", SRFI_1_FOLD_ARITIES, SRFI_1_FOLD_NAMES);
 }
 
 #[test]
 fn every_map_of_srfi_1_takes_the_counts_of_the_srfi() {
-    assert_srfi_1_counts(SRFI_1_MAP_ARITIES, SRFI_1_MAP_NAMES);
+    assert_library_counts("(import (srfi 1))", SRFI_1_MAP_ARITIES, SRFI_1_MAP_NAMES);
 }
 
 #[test]
 fn every_search_of_srfi_1_takes_the_counts_of_the_srfi() {
-    assert_srfi_1_counts(SRFI_1_SEARCH_ARITIES, SRFI_1_SEARCH_NAMES);
+    assert_library_counts(
+        "(import (srfi 1))",
+        SRFI_1_SEARCH_ARITIES,
+        SRFI_1_SEARCH_NAMES,
+    );
 }
 
 #[test]
 fn every_deletion_of_srfi_1_takes_the_counts_of_the_srfi() {
-    assert_srfi_1_counts(SRFI_1_DELETE_ARITIES, SRFI_1_DELETE_NAMES);
+    assert_library_counts(
+        "(import (srfi 1))",
+        SRFI_1_DELETE_ARITIES,
+        SRFI_1_DELETE_NAMES,
+    );
 }
 
 #[test]
 fn every_set_operation_of_srfi_1_takes_the_counts_of_the_srfi() {
-    assert_srfi_1_counts(SRFI_1_SET_ARITIES, SRFI_1_SET_NAMES);
+    assert_library_counts("(import (srfi 1))", SRFI_1_SET_ARITIES, SRFI_1_SET_NAMES);
+}
+
+#[test]
+fn every_sort_of_srfi_132_takes_the_counts_of_the_srfi() {
+    assert_library_counts(
+        "(import (srfi 132))",
+        SRFI_132_SORT_ARITIES,
+        SRFI_132_SORT_NAMES,
+    );
+}
+
+#[test]
+fn every_merge_of_srfi_132_takes_the_counts_of_the_srfi() {
+    assert_library_counts(
+        "(import (srfi 132))",
+        SRFI_132_MERGE_ARITIES,
+        SRFI_132_MERGE_NAMES,
+    );
+}
+
+#[test]
+fn every_selection_of_srfi_132_takes_the_counts_of_the_srfi() {
+    assert_library_counts(
+        "(import (srfi 132))",
+        SRFI_132_SELECT_ARITIES,
+        SRFI_132_SELECT_NAMES,
+    );
 }
 
 #[test]
 fn every_callback_free_srfi_1_procedure_takes_the_counts_of_the_srfi() {
-    assert_srfi_1_counts(SRFI_1_CALLBACK_FREE_ARITIES, SRFI_1_CALLBACK_FREE_NAMES);
+    assert_library_counts(
+        "(import (srfi 1))",
+        SRFI_1_CALLBACK_FREE_ARITIES,
+        SRFI_1_CALLBACK_FREE_NAMES,
+    );
 }

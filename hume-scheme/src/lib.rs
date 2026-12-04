@@ -45,6 +45,7 @@ mod range_table;
 mod reader;
 mod records;
 mod sequence;
+mod sorting;
 mod strings;
 mod symbol;
 mod symbols;

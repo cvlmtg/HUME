@@ -12,6 +12,7 @@ provides, copied unchanged. `../r7rs/COPYING` is chibi-scheme's license (BSD
   | `1/test.sld` | `lib/srfi/1/test.sld` |
   | `113/test.sld` | `lib/srfi/113/test.sld` |
   | `128/test.sld` | `lib/srfi/128/test.sld` |
+  | `132/test.sld` | `lib/srfi/132/test.sld` |
   | `146/test.sld` | `lib/srfi/146/test.sld` |
   | `146/hash-test.sld` | `lib/srfi/146/hash-test.sld` |
 

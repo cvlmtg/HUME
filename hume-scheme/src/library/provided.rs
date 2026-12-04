@@ -13,6 +13,7 @@ use crate::compiler::{Environment, SRFI_128_SYNTAX};
 use crate::heap::{EnvironmentHandle, Heap};
 use crate::lists;
 use crate::maps;
+use crate::sorting;
 use crate::symbol::Symbol;
 use crate::value::Value;
 
@@ -224,6 +225,13 @@ const LIBRARIES: &[ProvidedLibrary] = &[
             lists::equal::PROCEDURES,
             lists::set::PROCEDURES,
         ],
+        variables: &[],
+        syntax: &[],
+    },
+    ProvidedLibrary {
+        name: &[SRFI, Member::Integer(132)],
+        standard: &[],
+        tables: &[sorting::PROCEDURES],
         variables: &[],
         syntax: &[],
     },

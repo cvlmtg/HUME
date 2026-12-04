@@ -172,6 +172,17 @@ pub(crate) enum Bounds {
 }
 
 impl Bounds {
+    /// The bounds the trailing optional arguments of a call name: none,
+    /// `start`, or `start` and `end`.
+    pub(crate) fn trailing(optional: &[Value]) -> Self {
+        match *optional {
+            [] => Self::Whole,
+            [start] => Self::From(start),
+            [start, end] => Self::Within(start, end),
+            _ => unreachable!("a procedure with optional bounds takes at most two"),
+        }
+    }
+
     fn start(self) -> Option<Value> {
         match self {
             Self::Whole => None,

@@ -479,6 +479,12 @@ impl Error {
         Self::new("index out of range", [index, object])
     }
 
+    /// `vector-merge!` was asked to write the range of `target` that
+    /// overlaps a range of `source`, a vector it reads.
+    pub(crate) fn target_overlaps_source(target: Value, source: Value) -> Self {
+        Self::new("target range overlaps a source range", [target, source])
+    }
+
     /// `value` is a literal constant or a key a collection stores, which a
     /// program must not change.
     pub(crate) fn immutable_object(value: Value) -> Self {

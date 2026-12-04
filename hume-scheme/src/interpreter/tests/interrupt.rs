@@ -55,7 +55,7 @@ fn interrupting() -> (Interpreter<Owned<Probe>>, Probe) {
         ],
     );
     let definitions = format!(
-        "(import (srfi 128) (srfi 113) (srfi 1)) \
+        "(import (srfi 128) (srfi 113) (srfi 1) (srfi 132)) \
          (define n {LONG}) \
          (define (self-tail i) \
            (if (= i 10) (stop!)) \
@@ -103,6 +103,22 @@ fn an_interrupt_stops_every_kind_of_unbounded_run_where_it_is() {
         "(append-map (lambda (x) (if (= x 10) (stop!)) (list x)) long-list)",
         "(lset-union (lambda (a b) (if (= a 10) (stop!)) (= a b)) long-list long-list)",
         "(let () (stop!) (lset-difference eq? long-list long-list))",
+        "(list-sort (lambda (a b) (if (= a 10) (stop!)) (< a b)) long-list)",
+        "(let () (stop!) (list-sort < long-list))",
+        "(vector-sort! (lambda (a b) (if (= a 10) (stop!)) (< a b)) (list->vector long-list))",
+        "(list-sorted? (lambda (a b) (if (= a 10) (stop!)) #f) long-list)",
+        "(list-merge (lambda (a b) (if (= a 10) (stop!)) (< a b)) long-list long-list)",
+        "(let () (stop!) (list-merge < long-list long-list))",
+        "(list-delete-neighbor-dups (lambda (a b) (if (= a 10) (stop!)) #f) long-list)",
+        "(let () (stop!) (list-delete-neighbor-dups = long-list))",
+        "(vector-select! (lambda (a b) (if (or (= a 10) (= b 10)) (stop!)) (< a b)) (list->vector long-list) 5)",
+        "(let () (stop!) (vector-select! < (list->vector long-list) 5))",
+        "(vector-separate! (lambda (a b) (if (or (= a 10) (= b 10)) (stop!)) (< a b)) (list->vector long-list) 5)",
+        "(let () (stop!) (vector-separate! < (list->vector long-list) 5))",
+        "(vector-find-median (lambda (a b) (if (or (= a 10) (= b 10)) (stop!)) (< a b)) (list->vector long-list) 0)",
+        "(let () (stop!) (vector-find-median < (list->vector long-list) 0))",
+        "(vector-find-median! (lambda (a b) (if (or (= a 10) (= b 10)) (stop!)) (< a b)) (list->vector long-list) 0)",
+        "(let () (stop!) (vector-find-median! < (list->vector long-list) 0))",
         "(guard (e (#t 'caught)) (self-tail 0))",
         "(with-exception-handler (lambda (e) 'handled) (lambda () (self-tail 0)))",
     ]
@@ -196,6 +212,26 @@ fn another_thread_interrupts_a_running_fold() {
         "(started!) \
          (let outer ((k 0)) \
            (if (< k 100) (begin (fold + 0 long-list) (outer (+ k 1))) 'finished))",
+    ));
+    join_stopper(&mut probe, stopper);
+    assert!(matches!(outcome, Err(Halt::Interrupted)), "{outcome:?}");
+    let work = interpreter.vm.stats.dispatched - dispatched;
+    assert!(work < 100 * LONG, "ran on for {work} steps");
+}
+
+#[test]
+fn another_thread_interrupts_a_running_sort() {
+    let (mut interpreter, mut probe) = interrupting();
+    let dispatched = interpreter.vm.stats.dispatched;
+    let stopper = stop_once_started(&interpreter, &mut probe);
+    let outcome = detached(interpreter.eval(
+        &mut probe,
+        SOURCE_NAME,
+        "(let ((begun #f)) \
+           (list-sort \
+             (lambda (a b) (if (not begun) (begin (set! begun #t) (started!))) (> a b)) \
+             long-list) \
+           'finished)",
     ));
     join_stopper(&mut probe, stopper);
     assert!(matches!(outcome, Err(Halt::Interrupted)), "{outcome:?}");

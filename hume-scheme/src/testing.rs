@@ -300,6 +300,66 @@ pub(crate) const SRFI_1_NAMES: &[&str] = &[
     "cddddr",
 ];
 
+/// The SRFI 132 names that sort and check an order.
+pub(crate) const SRFI_132_SORT_NAMES: &[&str] = &[
+    "list-sorted?",
+    "vector-sorted?",
+    "list-sort",
+    "list-stable-sort",
+    "list-sort!",
+    "list-stable-sort!",
+    "vector-sort",
+    "vector-stable-sort",
+    "vector-sort!",
+    "vector-stable-sort!",
+];
+
+/// The SRFI 132 names that merge and delete neighbor duplicates.
+pub(crate) const SRFI_132_MERGE_NAMES: &[&str] = &[
+    "list-merge",
+    "list-merge!",
+    "vector-merge",
+    "vector-merge!",
+    "list-delete-neighbor-dups",
+    "list-delete-neighbor-dups!",
+    "vector-delete-neighbor-dups",
+    "vector-delete-neighbor-dups!",
+];
+
+/// The SRFI 132 names that select from a vector and find its median.
+pub(crate) const SRFI_132_SELECT_NAMES: &[&str] = &[
+    "vector-select!",
+    "vector-separate!",
+    "vector-find-median",
+    "vector-find-median!",
+];
+
+/// The names `(srfi 132)` exports, in the order of the index of the SRFI.
+pub(crate) const SRFI_132_NAMES: &[&str] = &[
+    "list-sorted?",
+    "vector-sorted?",
+    "list-sort",
+    "list-stable-sort",
+    "list-sort!",
+    "list-stable-sort!",
+    "vector-sort",
+    "vector-stable-sort",
+    "vector-sort!",
+    "vector-stable-sort!",
+    "list-merge",
+    "list-merge!",
+    "vector-merge",
+    "vector-merge!",
+    "list-delete-neighbor-dups",
+    "list-delete-neighbor-dups!",
+    "vector-delete-neighbor-dups",
+    "vector-delete-neighbor-dups!",
+    "vector-find-median",
+    "vector-find-median!",
+    "vector-select!",
+    "vector-separate!",
+];
+
 /// The SRFI 1 names that treat lists as sets.
 pub(crate) const SRFI_1_SET_NAMES: &[&str] = &[
     "lset<=",
