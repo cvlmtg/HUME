@@ -1,7 +1,8 @@
 //! Pairs and lists: the pair and list procedures of `(scheme base)`, the
 //! compositions of `car` and `cdr` that `(scheme base)` and `(scheme cxr)`
 //! name, and the walk along a list that every procedure following cdrs to
-//! an end it does not know takes.
+//! an end it does not know takes. The procedures only SRFI 1 names are in
+//! the submodules.
 
 use std::ops::Range;
 
@@ -11,6 +12,21 @@ use crate::equivalence::Prepared;
 use crate::error::Error;
 use crate::heap::{Heap, OutOfMemory, PairHandle, Refused, Writable};
 use crate::value::{EqvKey, Value};
+use shape::Shape;
+
+pub(crate) mod build;
+pub(crate) mod delete;
+pub(crate) mod equal;
+pub(crate) mod fold;
+pub(crate) mod forward;
+pub(crate) mod map;
+pub(crate) mod operation;
+pub(crate) mod parts;
+pub(crate) mod search;
+pub(crate) mod select;
+pub(crate) mod set;
+pub(crate) mod shape;
+pub(crate) mod unfold;
 
 /// A walk along the cdrs of a list that notices when the list is circular,
 /// by a [`Trail`] of the pairs it returns. The walk never reads the
@@ -47,28 +63,50 @@ impl<T: Copy + PartialEq> Trail<T> {
     /// `item` or before.
     #[inline]
     pub(crate) fn meets(&mut self, item: T) -> bool {
+        let (at_tortoise, passed) = match *self {
+            Self::Start => (false, 0),
+            Self::Tortoise { tortoise, steps } => (tortoise == item, steps),
+            Self::Circular => return true,
+        };
+        let Some(Tally { steps, moves }) = tally(passed, at_tortoise) else {
+            *self = Self::Circular;
+            return true;
+        };
         match self {
-            Self::Start => {
+            Self::Tortoise { steps: count, .. } if !moves => *count = steps,
+            _ => {
                 *self = Self::Tortoise {
                     tortoise: item,
-                    steps: 1,
-                };
-                false
-            }
-            Self::Tortoise { tortoise, steps } => {
-                if item == *tortoise {
-                    *self = Self::Circular;
-                    return true;
+                    steps,
                 }
-                *steps += 1;
-                if steps.is_power_of_two() {
-                    *tortoise = item;
-                }
-                false
             }
-            Self::Circular => true,
         }
+        false
     }
+}
+
+/// What passing one item does to a [`Trail`].
+struct Tally {
+    /// The items passed, this one among them.
+    steps: usize,
+    /// Whether this item becomes the tortoise.
+    moves: bool,
+}
+
+/// Brent's rule for an item that comes after `passed` items, `at_tortoise`
+/// saying whether it is the tortoise: `None` when it is, since the sequence
+/// is a cycle from there on. A [`Trail`] and a saved walk both decide
+/// through it.
+#[inline(always)]
+fn tally(passed: usize, at_tortoise: bool) -> Option<Tally> {
+    if at_tortoise {
+        return None;
+    }
+    let steps = passed + 1;
+    Some(Tally {
+        steps,
+        moves: steps.is_power_of_two(),
+    })
 }
 
 /// One step of a [`Walk`].
@@ -93,46 +131,182 @@ impl Walk {
     }
 
     pub(crate) fn next(&mut self, heap: &Heap) -> Step {
-        let Value::Pair(pair) = self.rest else {
-            return Step::End(self.rest);
-        };
-        #[cfg(test)]
-        heap.stats.walk_steps.set(heap.stats.walk_steps.get() + 1);
-        self.rest = heap.cdr(pair);
-        if self.trail.meets(pair) {
-            Step::Again(pair)
-        } else {
-            Step::Pair(pair)
-        }
+        step(heap, &mut self.rest, |pair| self.trail.meets(pair))
     }
 
     /// How many values [`Walk::save`] gives.
     pub(crate) const SLOTS: usize = 3;
 
     /// The walk as values, which root every pair it refers to where they
-    /// are kept: what is left of the list, then the tortoise, or whether
-    /// the list is known circular when there is none, then the step count.
+    /// are kept and which [`Walk::next_saved`] steps where they lie: what
+    /// is left of the list, then the [`Mark`], then the step count.
     pub(crate) fn save(self) -> [Value; Self::SLOTS] {
-        let (tortoise, steps) = match self.trail {
-            Trail::Start => (Value::Bool(false), 0),
-            Trail::Tortoise { tortoise, steps } => (Value::Pair(tortoise), steps),
-            Trail::Circular => (Value::Bool(true), 0),
+        let (mark, steps) = match self.trail {
+            Trail::Start => (Mark::Unstarted, 0),
+            Trail::Tortoise { tortoise, steps } => (Mark::Tortoise(tortoise), steps),
+            Trail::Circular => (Mark::Circular, 0),
         };
-        [self.rest, tortoise, Value::count(steps)]
+        [self.rest, mark.value(), Value::count(steps)]
     }
 
-    /// The walk that [`Walk::save`] gave these values for.
-    pub(crate) fn restore([rest, tortoise, steps]: [Value; Self::SLOTS]) -> Self {
-        let trail = match (tortoise, steps) {
-            (Value::Bool(false), _) => Trail::Start,
-            (Value::Pair(tortoise), steps) => Trail::Tortoise {
-                tortoise,
-                steps: steps.as_count(),
-            },
-            (Value::Bool(true), _) => Trail::Circular,
-            _ => unreachable!("a saved walk's values come from Walk::save"),
-        };
-        Self { rest, trail }
+    /// The step of the walk that [`Walk::save`] gave `saved` for, as
+    /// [`Walk::next`] gives it, with the walk's state left in `saved`.
+    #[inline(always)]
+    pub(crate) fn next_saved(saved: &mut [Value; Self::SLOTS], heap: &Heap) -> Step {
+        let [rest, mark, count] = saved;
+        step(heap, rest, |pair| meets_saved(mark, count, pair))
+    }
+}
+
+/// One step from `rest`, with `meets` passing the pair it returns through
+/// the walk's trail.
+#[inline(always)]
+fn step(heap: &Heap, rest: &mut Value, meets: impl FnOnce(PairHandle) -> bool) -> Step {
+    let Value::Pair(pair) = *rest else {
+        return Step::End(*rest);
+    };
+    #[cfg(test)]
+    heap.stats.walk_steps.set(heap.stats.walk_steps.get() + 1);
+    *rest = heap.cdr(pair);
+    if meets(pair) {
+        Step::Again(pair)
+    } else {
+        Step::Pair(pair)
+    }
+}
+
+/// The second of the values of a saved walk, which stands for its
+/// [`Trail`]: the tortoise, or one of the two spellings of a trail with
+/// none.
+enum Mark {
+    /// No pair passed yet.
+    Unstarted,
+    Tortoise(PairHandle),
+    /// The list is known circular.
+    Circular,
+}
+
+impl Mark {
+    #[inline(always)]
+    fn of(value: Value) -> Self {
+        match value {
+            Value::Pair(tortoise) => Self::Tortoise(tortoise),
+            Value::Bool(false) => Self::Unstarted,
+            Value::Bool(true) => Self::Circular,
+            _ => unreachable!("a saved walk's mark comes from Walk::save"),
+        }
+    }
+
+    #[inline(always)]
+    fn value(self) -> Value {
+        match self {
+            Self::Unstarted => Value::Bool(false),
+            Self::Tortoise(tortoise) => Value::Pair(tortoise),
+            Self::Circular => Value::Bool(true),
+        }
+    }
+}
+
+/// [`Trail::meets`] for the `mark` and `count` of a saved walk: the mark is
+/// written only when the tortoise moves or the list turns circular.
+#[inline(always)]
+fn meets_saved(mark: &mut Value, count: &mut Value, pair: PairHandle) -> bool {
+    let (tortoise, passed) = match Mark::of(*mark) {
+        Mark::Tortoise(tortoise) => (Some(tortoise), count.as_count()),
+        Mark::Unstarted => (None, 0),
+        Mark::Circular => return true,
+    };
+    match tally(passed, tortoise == Some(pair)) {
+        None => {
+            *mark = Mark::Circular.value();
+            true
+        }
+        Some(Tally { steps, moves }) => {
+            *count = Value::count(steps);
+            if moves {
+                *mark = Mark::Tortoise(pair).value();
+            }
+            false
+        }
+    }
+}
+
+/// One round of a procedure that steps several lists together, taking the
+/// next pair of each: a round that gave a pair of every list only as the
+/// repeat of a circular list means the lists never end.
+pub(crate) struct Round {
+    circular: bool,
+}
+
+impl Round {
+    #[inline(always)]
+    pub(crate) fn new() -> Self {
+        Self { circular: true }
+    }
+
+    /// The next pair of `list`, whose walk stepped to `step`: `None` when it
+    /// has none, or why the list that has none is no list.
+    #[inline(always)]
+    pub(crate) fn next(&mut self, list: Value, step: Step) -> Result<Option<PairHandle>, Error> {
+        match step {
+            Step::Pair(pair) => {
+                self.circular = false;
+                Ok(Some(pair))
+            }
+            Step::Again(pair) => Ok(Some(pair)),
+            Step::End(tail) => ended(list, tail).map(|()| None),
+        }
+    }
+
+    /// Whether every pair of the round repeated one the lists gave before.
+    #[inline(always)]
+    pub(crate) fn repeats(&self) -> bool {
+        self.circular
+    }
+
+    /// Ends a round every list gave a pair for, `first` being the first of
+    /// the lists.
+    #[inline(always)]
+    pub(crate) fn end(self, first: Value) -> Result<(), Error> {
+        if self.repeats() {
+            Err(Error::circular_list(first))
+        } else {
+            Ok(())
+        }
+    }
+}
+
+/// Lists stepped together, one tuple of their next pairs at a time, until
+/// the shortest list ends.
+pub(crate) struct Tuples {
+    lists: Vec<Value>,
+    walks: Vec<Walk>,
+    pairs: Vec<PairHandle>,
+}
+
+impl Tuples {
+    /// The tuples of `lists`, of which there is at least one.
+    pub(crate) fn new(lists: &[Value]) -> Self {
+        Self {
+            lists: lists.to_vec(),
+            walks: lists.iter().map(|&list| Walk::new(list)).collect(),
+            pairs: Vec::with_capacity(lists.len()),
+        }
+    }
+
+    /// The next pair of each list, `None` once a list has ended, or why a
+    /// list is no list or the lists never end.
+    pub(crate) fn next(&mut self, heap: &Heap) -> Result<Option<&[PairHandle]>, Error> {
+        let mut round = Round::new();
+        self.pairs.clear();
+        for (&list, walk) in self.lists.iter().zip(&mut self.walks) {
+            let Some(pair) = round.next(list, walk.next(heap))? else {
+                return Ok(None);
+            };
+            self.pairs.push(pair);
+        }
+        round.end(self.lists[0])?;
+        Ok(Some(&self.pairs))
     }
 }
 
@@ -176,7 +350,7 @@ pub(crate) fn elements(heap: &Heap, list: Value) -> Result<Vec<Value>, Error> {
 
 /// `()` ends `list`; any other `tail`, which is no pair, makes `list` no
 /// list.
-pub(crate) fn ended(list: Value, tail: Value) -> Result<(), Error> {
+fn ended(list: Value, tail: Value) -> Result<(), Error> {
     match tail {
         Value::EmptyList => Ok(()),
         _ => Err(Error::not_a_list(list)),
@@ -265,12 +439,39 @@ fn find_assoc(heap: &Heap, alist: Value, matches: impl Fn(Value) -> bool) -> Res
 
 /// A list built front to back: its first and last pair, once it has one.
 #[derive(Default)]
-pub(crate) struct Builder(Option<(Writable<PairHandle>, Writable<PairHandle>)>);
+pub(crate) struct Builder(Option<(PairHandle, Writable<PairHandle>)>);
 
 impl Builder {
     /// The first pair, through which a collection reaches every pair built.
     pub(crate) fn first(&self) -> Option<PairHandle> {
-        self.0.map(|(first, _)| first.handle())
+        self.0.map(|(first, _)| first)
+    }
+
+    /// How many values [`Builder::save`] gives.
+    pub(crate) const SLOTS: usize = 2;
+
+    /// The builder as values, which root its pairs where they are kept: the
+    /// first pair and the last, or `#f` twice when it has none.
+    pub(crate) fn save(&self) -> [Value; Self::SLOTS] {
+        match self.0 {
+            Some((first, last)) => [Value::Pair(first), Value::Pair(last.handle())],
+            None => [Value::Bool(false); Self::SLOTS],
+        }
+    }
+
+    /// The builder that [`Builder::save`] gave these values for, whose pairs
+    /// no program holds.
+    pub(crate) fn restore(heap: &Heap, values: [Value; Self::SLOTS]) -> Self {
+        match values {
+            [Value::Pair(first), Value::Pair(last)] => {
+                let last = heap
+                    .writable(last)
+                    .expect("a pair the builder made is writable");
+                Self(Some((first, last)))
+            }
+            [Value::Bool(false), Value::Bool(false)] => Self(None),
+            _ => unreachable!("a builder is saved as two pairs or two false values"),
+        }
     }
 
     pub(crate) fn push(&mut self, heap: &mut Heap, item: Value) {
@@ -280,7 +481,7 @@ impl Builder {
                 heap.store_cdr(last, Value::Pair(pair.handle()));
                 (first, pair)
             }
-            None => (pair, pair),
+            None => (pair.handle(), pair),
         });
     }
 
@@ -289,7 +490,7 @@ impl Builder {
         match self.0 {
             Some((first, last)) => {
                 heap.store_cdr(last, tail);
-                Value::Pair(first.handle())
+                Value::Pair(first)
             }
             None => tail,
         }
@@ -390,14 +591,7 @@ fn written(put: Result<(), Refused>, pair: PairHandle) -> Result<Value, Error> {
 }
 
 fn is_list(heap: &mut Heap, a: Value) -> Result<Value, Error> {
-    let mut walk = Walk::new(a);
-    loop {
-        match walk.next(heap) {
-            Step::Pair(_) => {}
-            Step::End(tail) => return Ok(Value::Bool(matches!(tail, Value::EmptyList))),
-            Step::Again(_) => return Ok(Value::Bool(false)),
-        }
-    }
+    Ok(Value::Bool(matches!(shape::of(heap, a), Shape::Proper(_))))
 }
 
 /// The proper list of the items `item` reads at each index of `indices`, in
@@ -431,14 +625,19 @@ fn list(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
     Ok(from_slice(heap, arguments))
 }
 
-fn length(heap: &mut Heap, a: Value) -> Result<Value, Error> {
-    let mut pairs = pairs(a);
-    let mut count: i64 = 0;
+/// The number of pairs of `list`, or why it is no proper list.
+pub(crate) fn proper_length(heap: &Heap, list: Value) -> Result<usize, Error> {
+    let mut pairs = pairs(list);
+    let mut count = 0;
     while let Some(pair) = pairs.next(heap) {
         pair?;
         count += 1;
     }
-    Ok(Value::Fixnum(count))
+    Ok(count)
+}
+
+fn length(heap: &mut Heap, a: Value) -> Result<Value, Error> {
+    proper_length(heap, a).map(Value::count)
 }
 
 /// A new list of the elements of every argument but the last, ended by the
@@ -459,8 +658,13 @@ fn append(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
 }
 
 fn reverse(heap: &mut Heap, a: Value) -> Result<Value, Error> {
-    let mut pairs = pairs(a);
-    let mut reversed = Value::EmptyList;
+    append_reverse(heap, a, Value::EmptyList)
+}
+
+/// A new list of the elements of `list` in reverse order, ended by `tail`.
+fn append_reverse(heap: &mut Heap, list: Value, tail: Value) -> Result<Value, Error> {
+    let mut pairs = pairs(list);
+    let mut reversed = tail;
     while let Some(pair) = pairs.next(heap) {
         let item = heap.car(pair?);
         reversed = Value::Pair(heap.cons(item, reversed));

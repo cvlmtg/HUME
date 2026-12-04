@@ -25,6 +25,7 @@ use super::{Site, Vm};
 use crate::error::Error;
 use crate::heap::Heap;
 use crate::operation::{Answer, Awaits, Machine, Next, Operation};
+use crate::value::Value;
 
 /// An operation frame's activation.
 pub(super) struct Operating {
@@ -183,7 +184,11 @@ impl Vm {
                 Next::Answer(answer) => answer,
                 Next::Call { argc, awaits } => {
                     let operator_at = self.operator_at(argc);
-                    if !self.run_function(heap, None, operator_at, argc)? {
+                    // A closure never runs in place, so it skips the
+                    // out-of-line test, as `dispatch` does.
+                    if matches!(self.stacks[operator_at], Value::Closure(_))
+                        || !self.run_function(heap, None, operator_at, argc)?
+                    {
                         let at = operator_at - driving.base;
                         self.frame(heap, driving, Resume::Call { at, awaits })?;
                         return self.call(heap, argc, Place::Above);
@@ -213,14 +218,27 @@ impl Vm {
     /// Makes the operation `driving` names run in its frame, which waits to
     /// be resumed with `resume`: starts the frame where the operation's call
     /// was made if it has none, which the ceiling may refuse.
+    #[inline(always)]
     fn frame(&mut self, heap: &Heap, driving: &mut Driving, resume: Resume) -> Result<(), Error> {
-        let place = match driving.frame {
+        match driving.frame {
             Framing::In(index) => {
                 self.stacks.operating(index).resume = resume;
-                return Ok(());
+                Ok(())
             }
-            Framing::Without(place) => place,
-        };
+            Framing::Without(place) => self.open_frame(heap, driving, place, resume),
+        }
+    }
+
+    /// Starts the frame of the operation `driving` names, which has none,
+    /// where `place` says its call was made, as [`Vm::frame`] does.
+    #[inline(never)]
+    fn open_frame(
+        &mut self,
+        heap: &Heap,
+        driving: &mut Driving,
+        place: Place,
+        resume: Resume,
+    ) -> Result<(), Error> {
         let site = self.site_at(heap, place);
         let start = self.admit(place)?;
         let operating = Operating {

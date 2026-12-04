@@ -579,6 +579,132 @@ fn walks_end_when_a_passed_pair_changes() {
     assert!(matches!(tail, Value::EmptyList), "{tail:?}");
 }
 
+/// What a walk gave: the pairs of its `Pair` and `Again` steps in order,
+/// the number of pairs before its first `Again`, and the tail it ended on
+/// when it ended.
+#[derive(Debug, PartialEq)]
+struct Trace {
+    pairs: Vec<PairHandle>,
+    first_again: Option<usize>,
+    ended: Option<String>,
+}
+
+/// Steps with `next` to the walk's end, or past its first `Again` by three
+/// steps, asserting each of those is another `Again`.
+fn trace(heap: &Heap, mut next: impl FnMut(&Heap) -> Step) -> Trace {
+    let mut trace = Trace {
+        pairs: Vec::new(),
+        first_again: None,
+        ended: None,
+    };
+    loop {
+        match next(heap) {
+            Step::Pair(pair) => trace.pairs.push(pair),
+            Step::Again(pair) => {
+                trace.first_again = Some(trace.pairs.len());
+                trace.pairs.push(pair);
+                for _ in 0..3 {
+                    let Step::Again(pair) = next(heap) else {
+                        panic!("a step after the first Again is no Again");
+                    };
+                    trace.pairs.push(pair);
+                }
+                return trace;
+            }
+            Step::End(tail) => {
+                trace.ended = Some(format!("{tail:?}"));
+                return trace;
+            }
+        }
+    }
+}
+
+#[test]
+fn a_saved_walk_steps_as_an_owned_walk_does() {
+    let mut heap = Heap::default();
+    for tail in [0, 1, 2, 3, 5, 8, 100] {
+        for cycle in [0, 1, 2, 3, 4, 5, 7, 8, 9, 64, 1000] {
+            let (list, pairs) = lasso(&mut heap, tail, cycle);
+            let case = format!("tail {tail}, cycle {cycle}");
+            let mut owned = Walk::new(list);
+            let expected = trace(&heap, |heap| owned.next(heap));
+            let mut saved = Walk::new(list).save();
+            let given = trace(&heap, |heap| Walk::next_saved(&mut saved, heap));
+            assert_eq!(given, expected, "{case}");
+            if cycle == 0 {
+                assert_eq!(given.pairs, pairs, "{case}");
+                assert_eq!(given.first_again, None, "{case}");
+                continue;
+            }
+            let first = given.first_again.expect(&case);
+            // The pairs in walk order, repeating round the cycle.
+            let walked: Vec<PairHandle> = (0..first)
+                .map(|n| {
+                    pairs[if n < tail {
+                        n
+                    } else {
+                        tail + (n - tail) % cycle
+                    }]
+                })
+                .collect();
+            assert_eq!(given.pairs[..first], walked, "{case}");
+            assert!(first >= tail + cycle, "{case}");
+            let bound = 2 * (tail + 1).max(cycle) + cycle;
+            assert!(first < bound, "{case}: {first} steps");
+        }
+    }
+}
+
+#[test]
+fn a_saved_walk_ends_on_the_value_that_is_no_pair() {
+    let mut heap = Heap::default();
+    let (list, pairs) = lasso(&mut heap, 2, 0);
+    let last = writable(&heap, pairs[1]);
+    heap.set_cdr(last, Value::Fixnum(3));
+    let mut saved = Walk::new(list).save();
+    for pair in &pairs {
+        assert!(matches!(Walk::next_saved(&mut saved, &heap), Step::Pair(p) if p == *pair));
+    }
+    assert!(matches!(
+        Walk::next_saved(&mut saved, &heap),
+        Step::End(Value::Fixnum(3))
+    ));
+    let mut saved = Walk::new(Value::Fixnum(5)).save();
+    assert!(matches!(
+        Walk::next_saved(&mut saved, &heap),
+        Step::End(Value::Fixnum(5))
+    ));
+}
+
+#[test]
+fn a_saved_walk_ends_when_a_passed_pair_changes() {
+    let mut heap = Heap::default();
+    let items = [1, 2, 3, 4, 5].map(Value::Fixnum);
+    let list = from_slice(&mut heap, &items);
+    let mut expected = Vec::new();
+    let mut rest = list;
+    while let Value::Pair(pair) = rest {
+        expected.push(pair);
+        rest = heap.cdr(pair);
+    }
+
+    let mut saved = Walk::new(list).save();
+    let mut returned = Vec::new();
+    let tail = loop {
+        match Walk::next_saved(&mut saved, &heap) {
+            Step::Pair(pair) => returned.push(pair),
+            Step::Again(pair) => panic!("{pair:?} is on no cycle"),
+            Step::End(tail) => break tail,
+        }
+        if returned.len() == 2 {
+            let first = writable(&heap, expected[0]);
+            heap.set_cdr(first, Value::EmptyList);
+        }
+    };
+    assert_eq!(returned, expected);
+    assert!(matches!(tail, Value::EmptyList), "{tail:?}");
+}
+
 #[test]
 fn list_constructors_allocate_their_result() {
     let mut interpreter = Interpreter::new();

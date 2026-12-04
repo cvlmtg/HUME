@@ -2,7 +2,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::*;
 use crate::heap::NativeHandle;
-use crate::testing::SRFI_111_NAMES;
+use crate::testing::{
+    SRFI_1_CALLBACK_FREE_NAMES, SRFI_1_DELETE_NAMES, SRFI_1_FOLD_NAMES, SRFI_1_MAP_NAMES,
+    SRFI_1_SEARCH_NAMES, SRFI_1_SET_NAMES, SRFI_111_NAMES,
+};
 
 /// The argument counts R7RS gives each procedure the standard environment
 /// binds: the fewest, and the most or `None` for any number more.
@@ -420,4 +423,180 @@ fn every_srfi_111_procedure_takes_the_counts_of_the_srfi() {
     assert!(mismatches.is_empty(), "{}", mismatches.join("\n"));
     let named: BTreeSet<&str> = SRFI_111_ARITIES.iter().map(|&(name, ..)| name).collect();
     assert_eq!(named, SRFI_111_NAMES.iter().copied().collect());
+}
+
+/// The argument counts SRFI 1 gives the procedures of `(srfi 1)` that call
+/// nothing back (srfi-1.html, "Constructors" to "Miscellaneous").
+const SRFI_1_CALLBACK_FREE_ARITIES: &[(&str, usize, Option<usize>)] = &[
+    ("xcons", 2, Some(2)),
+    ("cons*", 1, None),
+    ("circular-list", 0, None),
+    ("iota", 1, Some(3)),
+    ("proper-list?", 1, Some(1)),
+    ("circular-list?", 1, Some(1)),
+    ("dotted-list?", 1, Some(1)),
+    ("not-pair?", 1, Some(1)),
+    ("null-list?", 1, Some(1)),
+    ("first", 1, Some(1)),
+    ("second", 1, Some(1)),
+    ("third", 1, Some(1)),
+    ("fourth", 1, Some(1)),
+    ("fifth", 1, Some(1)),
+    ("sixth", 1, Some(1)),
+    ("seventh", 1, Some(1)),
+    ("eighth", 1, Some(1)),
+    ("ninth", 1, Some(1)),
+    ("tenth", 1, Some(1)),
+    ("car+cdr", 1, Some(1)),
+    ("take", 2, Some(2)),
+    ("drop", 2, Some(2)),
+    ("take-right", 2, Some(2)),
+    ("drop-right", 2, Some(2)),
+    ("take!", 2, Some(2)),
+    ("drop-right!", 2, Some(2)),
+    ("split-at", 2, Some(2)),
+    ("split-at!", 2, Some(2)),
+    ("last", 1, Some(1)),
+    ("last-pair", 1, Some(1)),
+    ("length+", 1, Some(1)),
+    ("concatenate", 1, Some(1)),
+    ("concatenate!", 1, Some(1)),
+    ("append!", 0, None),
+    ("reverse!", 1, Some(1)),
+    ("append-reverse", 2, Some(2)),
+    ("append-reverse!", 2, Some(2)),
+    ("zip", 1, None),
+    ("unzip1", 1, Some(1)),
+    ("unzip2", 1, Some(1)),
+    ("unzip3", 1, Some(1)),
+    ("unzip4", 1, Some(1)),
+    ("unzip5", 1, Some(1)),
+    ("alist-cons", 3, Some(3)),
+    ("alist-copy", 1, Some(1)),
+];
+
+/// The argument counts SRFI 1 gives its folds, counts, unfolds and
+/// tabulation (srfi-1.html, "Fold, unfold & map").
+const SRFI_1_FOLD_ARITIES: &[(&str, usize, Option<usize>)] = &[
+    ("list-tabulate", 2, Some(2)),
+    ("count", 2, None),
+    ("fold", 3, None),
+    ("fold-right", 3, None),
+    ("pair-fold", 3, None),
+    ("pair-fold-right", 3, None),
+    ("reduce", 3, Some(3)),
+    ("reduce-right", 3, Some(3)),
+    ("unfold", 4, Some(5)),
+    ("unfold-right", 4, Some(5)),
+];
+
+/// The argument counts SRFI 1 gives its maps, filters and partitions
+/// (srfi-1.html, "Fold, unfold & map" and "Filtering & partitioning").
+const SRFI_1_MAP_ARITIES: &[(&str, usize, Option<usize>)] = &[
+    ("append-map", 2, None),
+    ("append-map!", 2, None),
+    ("map!", 2, None),
+    ("pair-for-each", 2, None),
+    ("filter-map", 2, None),
+    ("map-in-order", 2, None),
+    ("filter", 2, Some(2)),
+    ("filter!", 2, Some(2)),
+    ("partition", 2, Some(2)),
+    ("partition!", 2, Some(2)),
+    ("remove", 2, Some(2)),
+    ("remove!", 2, Some(2)),
+];
+
+/// The argument counts SRFI 1 gives its searches (srfi-1.html, "Searching").
+const SRFI_1_SEARCH_ARITIES: &[(&str, usize, Option<usize>)] = &[
+    ("find", 2, Some(2)),
+    ("find-tail", 2, Some(2)),
+    ("any", 2, None),
+    ("every", 2, None),
+    ("list-index", 2, None),
+    ("take-while", 2, Some(2)),
+    ("take-while!", 2, Some(2)),
+    ("drop-while", 2, Some(2)),
+    ("span", 2, Some(2)),
+    ("span!", 2, Some(2)),
+    ("break", 2, Some(2)),
+    ("break!", 2, Some(2)),
+];
+
+/// The argument counts SRFI 1 gives its deletions and `list=` (srfi-1.html,
+/// "Deletion", "Association lists" and "Miscellaneous").
+const SRFI_1_DELETE_ARITIES: &[(&str, usize, Option<usize>)] = &[
+    ("delete", 2, Some(3)),
+    ("delete!", 2, Some(3)),
+    ("delete-duplicates", 1, Some(2)),
+    ("delete-duplicates!", 1, Some(2)),
+    ("alist-delete", 2, Some(3)),
+    ("alist-delete!", 2, Some(3)),
+    ("list=", 1, None),
+];
+
+/// The argument counts SRFI 1 gives its set operations (srfi-1.html, "Set
+/// operations on lists").
+const SRFI_1_SET_ARITIES: &[(&str, usize, Option<usize>)] = &[
+    ("lset<=", 1, None),
+    ("lset=", 1, None),
+    ("lset-adjoin", 2, None),
+    ("lset-union", 1, None),
+    ("lset-union!", 1, None),
+    ("lset-intersection", 2, None),
+    ("lset-intersection!", 2, None),
+    ("lset-difference", 2, None),
+    ("lset-difference!", 2, None),
+    ("lset-xor", 1, None),
+    ("lset-xor!", 1, None),
+    ("lset-diff+intersection", 2, None),
+    ("lset-diff+intersection!", 2, None),
+];
+
+/// Asserts that each procedure of `arities`, from `(srfi 1)`, takes the
+/// counts beside it, and that `arities` names exactly `names`.
+fn assert_srfi_1_counts(arities: &[(&str, usize, Option<usize>)], names: &[&str]) {
+    let mut interpreter = Interpreter::new();
+    eval(&mut interpreter, "(import (srfi 1))");
+    let natives: BTreeMap<String, NativeHandle> = arities
+        .iter()
+        .map(|&(name, ..)| match eval(&mut interpreter, name) {
+            Value::Native(native) => (name.to_owned(), native),
+            other => panic!("{name}: {other:?} is no native"),
+        })
+        .collect();
+    let mismatches = count_mismatches(&mut interpreter, &natives, arities);
+    assert!(mismatches.is_empty(), "{}", mismatches.join("\n"));
+    let named: BTreeSet<&str> = arities.iter().map(|&(name, ..)| name).collect();
+    assert_eq!(named, names.iter().copied().collect());
+}
+
+#[test]
+fn every_fold_of_srfi_1_takes_the_counts_of_the_srfi() {
+    assert_srfi_1_counts(SRFI_1_FOLD_ARITIES, SRFI_1_FOLD_NAMES);
+}
+
+#[test]
+fn every_map_of_srfi_1_takes_the_counts_of_the_srfi() {
+    assert_srfi_1_counts(SRFI_1_MAP_ARITIES, SRFI_1_MAP_NAMES);
+}
+
+#[test]
+fn every_search_of_srfi_1_takes_the_counts_of_the_srfi() {
+    assert_srfi_1_counts(SRFI_1_SEARCH_ARITIES, SRFI_1_SEARCH_NAMES);
+}
+
+#[test]
+fn every_deletion_of_srfi_1_takes_the_counts_of_the_srfi() {
+    assert_srfi_1_counts(SRFI_1_DELETE_ARITIES, SRFI_1_DELETE_NAMES);
+}
+
+#[test]
+fn every_set_operation_of_srfi_1_takes_the_counts_of_the_srfi() {
+    assert_srfi_1_counts(SRFI_1_SET_ARITIES, SRFI_1_SET_NAMES);
+}
+
+#[test]
+fn every_callback_free_srfi_1_procedure_takes_the_counts_of_the_srfi() {
+    assert_srfi_1_counts(SRFI_1_CALLBACK_FREE_ARITIES, SRFI_1_CALLBACK_FREE_NAMES);
 }

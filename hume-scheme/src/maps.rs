@@ -789,8 +789,8 @@ pub(crate) struct Appending {
     ending: Ending,
 }
 
-/// Whether a procedure of SRFI 146 is the pure one or its linear twin, which
-/// spends the mappings it takes.
+/// Whether a procedure is the pure one or its linear twin. A linear twin of
+/// SRFI 146 spends the mappings it takes; one of SRFI 1 changes no argument.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Twin {
     Pure,

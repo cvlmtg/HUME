@@ -20,7 +20,7 @@ use crate::chars::character;
 use crate::code::{IndexedLoop, ListLoop, Loop, Sequence};
 use crate::error::Error;
 use crate::heap::{Heap, StringHandle, Text, VectorHandle};
-use crate::lists::{self, Builder, Step, Walk};
+use crate::lists::{self, Builder, Round, Walk};
 use crate::sequence::Indexed;
 use crate::value::Value;
 
@@ -226,22 +226,13 @@ impl Vm {
             let object = self.stacks[layout.object()];
             self.stacks.push(object);
         }
-        let mut circular = true;
+        let mut round = Round::new();
         for index in 0..layout.sequences() {
             let list = self.stacks[layout.sequence(index)];
-            let mut walk = Walk::restore(self.values(layout.position(index)));
-            let pair = match walk.next(heap) {
-                Step::Pair(pair) => {
-                    circular = false;
-                    pair
-                }
-                Step::Again(pair) => pair,
-                Step::End(tail) => {
-                    lists::ended(list, tail)?;
-                    return Ok(false);
-                }
+            let step = Walk::next_saved(self.window(layout.position(index)), heap);
+            let Some(pair) = round.next(list, step)? else {
+                return Ok(false);
             };
-            self.store(layout.position(index), walk.save());
             let item = match kind {
                 ListLoop::Map | ListLoop::ForEach => heap.car(pair),
                 ListLoop::Member => {
@@ -256,9 +247,7 @@ impl Vm {
             };
             self.stacks.push(item);
         }
-        if circular {
-            return Err(Error::circular_list(self.stacks[layout.sequence(0)]));
-        }
+        round.end(self.stacks[layout.sequence(0)])?;
         Ok(true)
     }
 
@@ -316,6 +305,13 @@ impl Vm {
     /// The `N` values of the stack from index `at`.
     pub(super) fn values<const N: usize>(&self, at: usize) -> [Value; N] {
         std::array::from_fn(|offset| self.stacks[at + offset])
+    }
+
+    /// The `N` values of the stack from index `at`, to step where they lie.
+    fn window<const N: usize>(&mut self, at: usize) -> &mut [Value; N] {
+        (&mut self.stacks.values_mut()[at..at + N])
+            .try_into()
+            .expect("a slice of N values")
     }
 
     /// Replaces the `N` values of the stack from index `at` with `values`.

@@ -348,14 +348,17 @@ fn features_lists_the_feature_identifiers() {
     assert!(names.contains("srfi-146"));
     assert!(names.contains("srfi-113"));
     assert!(names.contains("srfi-111"));
+    assert!(names.contains("srfi-1"));
     assert_values(
         &mut interpreter,
         &[
+            ("(cond-expand (srfi-1 'y) (else 'n))", "y"),
             ("(cond-expand (srfi-111 'y) (else 'n))", "y"),
             ("(cond-expand (srfi-128 'y) (else 'n))", "y"),
             ("(cond-expand (srfi-146 'y) (else 'n))", "y"),
             ("(cond-expand (srfi-113 'y) (else 'n))", "y"),
             ("(cond-expand (srfi-129 'y) (else 'n))", "n"),
+            ("(cond-expand (srfi-2 'y) (else 'n))", "n"),
             ("(exact->inexact 1)", "1.0"),
             ("(inexact->exact 2.0)", "2"),
             ("(eq? exact->inexact inexact)", "#t"),
@@ -407,7 +410,7 @@ fn assert_program_raises(
 }
 
 /// Asserts that each program of `cases` has the `write` text of its value.
-fn assert_programs(interpreter: &mut Interpreter, cases: &[(&str, &str)]) {
+pub(super) fn assert_programs(interpreter: &mut Interpreter, cases: &[(&str, &str)]) {
     assert_values_of(interpreter, cases, run);
 }
 
@@ -2036,13 +2039,114 @@ fn a_provided_library_never_reaches_the_resolver() {
     assert_eq!(*calls.borrow(), ["(srfi 129)"]);
     assert_program_raises(
         &mut interpreter,
-        "(import (srfi 1))",
+        "(import (srfi 2))",
         "unknown library",
-        &["(srfi 1)", "\"no library (srfi 1)\""],
+        &["(srfi 2)", "\"no library (srfi 2)\""],
     );
-    assert_eq!(*calls.borrow(), ["(srfi 129)", "(srfi 1)"]);
+    assert_eq!(*calls.borrow(), ["(srfi 129)", "(srfi 2)"]);
     run(&mut interpreter, "(import (srfi 128))");
     assert_eq!(calls.borrow().len(), 2);
+}
+
+#[test]
+fn importing_srfi_1_never_asks_the_resolver() {
+    let mut interpreter = Interpreter::new();
+    let calls = serve_libraries(&mut interpreter, &[]);
+    assert_values(
+        &mut interpreter,
+        &[("(cond-expand ((library (srfi 1)) 'y) (else 'n))", "y")],
+    );
+    assert_programs(
+        &mut interpreter,
+        &[("(import (scheme base) (srfi 1)) (iota 3)", "(0 1 2)")],
+    );
+    run(&mut interpreter, "(import (srfi 1))");
+    assert!(calls.borrow().is_empty());
+}
+
+#[test]
+fn the_procedures_of_srfi_1_are_bound_only_by_importing_it() {
+    let mut interpreter = Interpreter::new();
+    for name in ["first", "iota", "xcons", "take", "zip"] {
+        assert_raises(&mut interpreter, name, "unbound variable", &[name]);
+        assert_program_raises(
+            &mut interpreter,
+            &format!("(import (scheme base)) {name}"),
+            "unbound variable",
+            &[name],
+        );
+        assert_programs(
+            &mut interpreter,
+            &[(
+                &format!("(import (scheme base) (srfi 1)) (procedure? {name})"),
+                "#t",
+            )],
+        );
+    }
+}
+
+#[test]
+fn srfi_1_exports_the_standard_bindings_it_shares() {
+    let mut interpreter = Interpreter::new();
+    assert_programs(
+        &mut interpreter,
+        &[
+            (
+                "(import (scheme base) (scheme cxr) (srfi 1)) (list (car '(1 2)) (caddr '(1 2 3)))",
+                "(1 3)",
+            ),
+            (
+                "(import (scheme base) (prefix (srfi 1) s:)) (list (eq? s:map map) (eq? s:car car))",
+                "(#t #t)",
+            ),
+            (
+                "(import (scheme base) (scheme cxr) (prefix (srfi 1) s:)) (eq? s:cdddar cdddar)",
+                "#t",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_shared_name_of_srfi_1_keeps_its_op_through_the_import() {
+    let mut interpreter = Interpreter::new();
+    let ops = |interpreter: &mut Interpreter, imports: &str, name: &str| {
+        let environment = environment_of(interpreter, &format!("(environment {imports})"));
+        let code = instructions(
+            interpreter,
+            environment,
+            &format!("(lambda (p) ({name} p))"),
+        );
+        let ops: Vec<InlineOp> = code
+            .iter()
+            .filter_map(|&instr| computed_op(instr))
+            .collect();
+        assert!(
+            !code
+                .iter()
+                .any(|instr| matches!(instr, Instr::Call { .. } | Instr::TailCall { .. })),
+            "{name}: {code:?}"
+        );
+        ops
+    };
+    let direct = ops(&mut interpreter, "'(scheme base)", "car");
+    assert_eq!(direct, [InlineOp::Unary(UnaryOp::Car)]);
+    assert_eq!(
+        ops(
+            &mut interpreter,
+            "'(only (scheme base) lambda) '(prefix (srfi 1) s:)",
+            "s:car"
+        ),
+        direct
+    );
+    assert_eq!(
+        ops(
+            &mut interpreter,
+            "'(only (scheme base) lambda) '(srfi 1)",
+            "car"
+        ),
+        direct
+    );
 }
 
 #[test]

@@ -2,8 +2,9 @@ use std::collections::BTreeSet;
 
 use super::*;
 use crate::testing::{
-    SRFI_111_NAMES, SRFI_128_NAMES, SRFI_146_NAMES, library, read_sole, srfi_113_names,
-    srfi_146_hash_names, top_level,
+    SRFI_1_CALLBACK_FREE_NAMES, SRFI_1_DELETE_NAMES, SRFI_1_FOLD_NAMES, SRFI_1_MAP_NAMES,
+    SRFI_1_NAMES, SRFI_1_SEARCH_NAMES, SRFI_1_SET_NAMES, SRFI_111_NAMES, SRFI_128_NAMES,
+    SRFI_146_NAMES, library, read_sole, srfi_113_names, srfi_146_hash_names, top_level,
 };
 
 /// The exports of `(scheme base)`, as R7RS Appendix A lists them, with the
@@ -750,11 +751,58 @@ fn srfi_111_exports_exactly_the_names_of_the_srfi() {
         LibraryNamePart::Integer(111),
     ])
     .expect("(srfi 111) is provided");
-    let exported: Vec<&str> = library.exports().collect();
+    let exported: Vec<&str> = library.provided().collect();
     let distinct: BTreeSet<&str> = exported.iter().copied().collect();
     assert_eq!(exported.len(), distinct.len(), "a name is listed twice");
     let listed: BTreeSet<&str> = SRFI_111_NAMES.iter().copied().collect();
     assert_eq!(distinct, listed);
+}
+
+#[test]
+fn srfi_1_binds_its_shared_names_in_the_standard_environment_and_the_rest_in_its_own() {
+    let library = provided::find(&[
+        LibraryNamePart::Identifier("srfi".into()),
+        LibraryNamePart::Integer(1),
+    ])
+    .expect("(srfi 1) is provided");
+    let (heap, top) = top_level();
+    let bound: BTreeSet<&str> = heap
+        .environment(top.standard())
+        .names()
+        .map(|name| heap.symbol_name(name))
+        .collect();
+    let shared: Vec<&str> = library.standard().collect();
+    let distinct: BTreeSet<&str> = shared.iter().copied().collect();
+    assert_eq!(shared.len(), 50);
+    assert_eq!(distinct.len(), shared.len(), "a name is listed twice");
+    let unbound: Vec<&str> = distinct.difference(&bound).copied().collect();
+    assert_eq!(unbound, Vec::<&str>::new());
+
+    let own: Vec<&str> = library.provided().collect();
+    let own_distinct: BTreeSet<&str> = own.iter().copied().collect();
+    assert_eq!(own.len(), own_distinct.len(), "a name is listed twice");
+    let listed: BTreeSet<&str> = SRFI_1_CALLBACK_FREE_NAMES
+        .iter()
+        .chain(SRFI_1_FOLD_NAMES)
+        .chain(SRFI_1_MAP_NAMES)
+        .chain(SRFI_1_SEARCH_NAMES)
+        .chain(SRFI_1_DELETE_NAMES)
+        .chain(SRFI_1_SET_NAMES)
+        .copied()
+        .collect();
+    assert_eq!(own_distinct, listed);
+
+    let all: BTreeSet<&str> = own_distinct.union(&distinct).copied().collect();
+    assert_eq!(all.len(), own_distinct.len() + distinct.len());
+    let index: BTreeSet<&str> = SRFI_1_NAMES.iter().copied().collect();
+    assert_eq!(index.len(), SRFI_1_NAMES.len(), "a name is listed twice");
+    assert_eq!(all, index);
+    for name in ["first", "car+cdr", "cdadar", "lset<="] {
+        assert!(all.contains(name), "{name}");
+    }
+    for name in ["list-tail", "list?"] {
+        assert!(!all.contains(name), "{name}");
+    }
 }
 
 #[test]
@@ -764,7 +812,7 @@ fn srfi_128_exports_exactly_the_names_of_the_srfi() {
         LibraryNamePart::Integer(128),
     ])
     .expect("(srfi 128) is provided");
-    let exported: Vec<&str> = library.exports().collect();
+    let exported: Vec<&str> = library.provided().collect();
     let distinct: BTreeSet<&str> = exported.iter().copied().collect();
     assert_eq!(exported.len(), distinct.len(), "a name is listed twice");
     let listed: BTreeSet<&str> = SRFI_128_NAMES.iter().copied().collect();
@@ -778,7 +826,7 @@ fn srfi_146_exports_exactly_the_names_of_the_srfi() {
         LibraryNamePart::Integer(146),
     ])
     .expect("(srfi 146) is provided");
-    let exported: Vec<&str> = library.exports().collect();
+    let exported: Vec<&str> = library.provided().collect();
     let distinct: BTreeSet<&str> = exported.iter().copied().collect();
     assert_eq!(exported.len(), distinct.len(), "a name is listed twice");
     let listed: BTreeSet<&str> = SRFI_146_NAMES.iter().copied().collect();
@@ -793,7 +841,7 @@ fn srfi_146_hash_exports_exactly_the_names_of_the_srfi_with_the_hashmap_prefix()
         LibraryNamePart::Identifier("hash".into()),
     ])
     .expect("(srfi 146 hash) is provided");
-    let exported: Vec<&str> = library.exports().collect();
+    let exported: Vec<&str> = library.provided().collect();
     let distinct: BTreeSet<&str> = exported.iter().copied().collect();
     assert_eq!(exported.len(), distinct.len(), "a name is listed twice");
     let names = srfi_146_hash_names();
@@ -812,7 +860,7 @@ fn srfi_113_exports_exactly_the_set_names_a_bag_twin_of_each_and_the_bag_extras(
         LibraryNamePart::Integer(113),
     ])
     .expect("(srfi 113) is provided");
-    let exported: Vec<&str> = library.exports().collect();
+    let exported: Vec<&str> = library.provided().collect();
     let distinct: BTreeSet<&str> = exported.iter().copied().collect();
     assert_eq!(exported.len(), distinct.len(), "a name is listed twice");
     let names = srfi_113_names();

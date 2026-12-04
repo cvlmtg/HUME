@@ -166,6 +166,19 @@ impl Builtin {
         Self::function(name, Direct::Rest(f))
     }
 
+    /// A builtin of `min` to `max` arguments, which `f` reads as a slice.
+    pub(crate) const fn between(name: &'static str, min: u8, max: u8, f: VariadicFn) -> Self {
+        assert!(min <= max, "a builtin takes some count of arguments");
+        Self::function(
+            name,
+            Direct::Between {
+                min,
+                max,
+                function: f,
+            },
+        )
+    }
+
     /// The builtin of `op`. A call of it with the op's operand count
     /// compiles to the op itself.
     pub(crate) const fn op(name: &'static str, op: InlineOp) -> Self {
@@ -340,6 +353,13 @@ impl Direct {
                 _ => wrong_number(operator, arguments),
             },
             Self::Rest(f) => f(heap, arguments),
+            Self::Between { min, max, function } => {
+                if (usize::from(min)..=usize::from(max)).contains(&arguments.len()) {
+                    function(heap, arguments)
+                } else {
+                    wrong_number(operator, arguments)
+                }
+            }
             Self::Op(op) => op.call(heap, arguments, operator),
             Self::Cxr(path) => match *arguments {
                 [a] => path.follow(heap, a),

@@ -41,6 +41,15 @@ const COMPILED_DEFINITIONS: usize = 2_000;
 /// How many macro uses [`macro_source`] holds.
 const MACRO_USES: usize = 1_000;
 
+/// The definitions of `fold 100k x10`: both hume-scheme's `(srfi 1)` and
+/// Steel's own `fold` take the element first and the accumulator second.
+const FOLD_ROUNDS: &str = "
+(define (fold-rounds n reps)
+  (let ((l (iota1 n)))
+    (let rep ((r 0) (acc 0))
+      (if (= r reps) acc
+          (rep (+ r 1) (+ acc (fold (lambda (x a) (+ x a)) 0 l)))))))";
+
 pub struct Workload {
     pub name: &'static str,
     /// The libraries past the standard ones the workload's definitions
@@ -446,6 +455,27 @@ pub const WORKLOADS: &[Workload] = &[
           (rep (+ r 1) (+ acc (length (map (lambda (x y) (+ x y)) l l))))))))",
         steel: None,
         run: Run::Expression("(map-pairs 100000 10)"),
+    },
+    Workload {
+        name: "fold 100k x10",
+        imports: "(srfi 1)",
+        definitions: FOLD_ROUNDS,
+        steel: Some(FOLD_ROUNDS),
+        run: Run::Expression("(fold-rounds 100000 10)"),
+    },
+    Workload {
+        name: "scheme fold 100k x10",
+        imports: "",
+        definitions: "
+(define (scheme-fold kons knil list)
+  (if (null? list) knil (scheme-fold kons (kons (car list) knil) (cdr list))))
+(define (fold-rounds n reps)
+  (let ((l (iota1 n)))
+    (let rep ((r 0) (acc 0))
+      (if (= r reps) acc
+          (rep (+ r 1) (+ acc (scheme-fold (lambda (x a) (+ x a)) 0 l)))))))",
+        steel: None,
+        run: Run::Expression("(fold-rounds 100000 10)"),
     },
     Workload {
         name: "apply 500k",

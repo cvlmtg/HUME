@@ -318,6 +318,12 @@ pub(crate) enum Direct {
     Chained(VariadicFn),
     /// Any number of arguments.
     Rest(VariadicFn),
+    /// From `min` to `max` arguments, inclusive.
+    Between {
+        min: u8,
+        max: u8,
+        function: VariadicFn,
+    },
     /// The builtin of an op: of a numeric op, any count the op admits, and
     /// of any other op its operand count.
     Op(InlineOp),

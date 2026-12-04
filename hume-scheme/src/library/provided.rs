@@ -11,6 +11,7 @@ use crate::builtin::{Builtin, Variable, located};
 use crate::comparators;
 use crate::compiler::{Environment, SRFI_128_SYNTAX};
 use crate::heap::{EnvironmentHandle, Heap};
+use crate::lists;
 use crate::maps;
 use crate::symbol::Symbol;
 use crate::value::Value;
@@ -31,21 +32,31 @@ impl Member {
     }
 }
 
-/// A provided library: its name, the tables of procedures it exports, the
+/// A provided library: its name, the names it exports as the standard
+/// environment's bindings, the tables of procedures it exports, the
 /// variables it exports and the keywords of the syntax it exports. A
-/// procedure two libraries export is a row of a table both list, so both
-/// export one binding.
+/// procedure two provided libraries export is a row of a table both list, so
+/// both export one binding; a procedure a provided library shares with the
+/// standard libraries is a name of `standard`, in no table, so one
+/// identifier has one binding in every library that exports it.
 pub(super) struct ProvidedLibrary {
     name: &'static [Member],
+    standard: &'static [&'static str],
     tables: &'static [&'static [Builtin]],
     variables: &'static [Variable],
     syntax: &'static [Symbol],
 }
 
 impl ProvidedLibrary {
-    /// The name of each procedure, each variable and each syntax keyword
-    /// the library exports.
-    pub(super) fn exports(&self) -> impl Iterator<Item = &'static str> {
+    /// The names the library exports as the standard environment's
+    /// bindings.
+    pub(super) fn standard(&self) -> impl Iterator<Item = &'static str> {
+        self.standard.iter().copied()
+    }
+
+    /// The name of each procedure, each variable and each syntax keyword the
+    /// provided environment binds for the library.
+    pub(super) fn provided(&self) -> impl Iterator<Item = &'static str> {
         let procedures = self
             .tables
             .iter()
@@ -57,11 +68,66 @@ impl ProvidedLibrary {
     }
 }
 
+/// The names `(srfi 1)` shares with the standard libraries.
+const SRFI_1_STANDARD: &[&str] = &[
+    "cons",
+    "list",
+    "make-list",
+    "list-copy",
+    "pair?",
+    "null?",
+    "car",
+    "cdr",
+    "caar",
+    "cadr",
+    "cdar",
+    "cddr",
+    "caaar",
+    "caadr",
+    "cadar",
+    "caddr",
+    "cdaar",
+    "cdadr",
+    "cddar",
+    "cdddr",
+    "caaaar",
+    "caaadr",
+    "caadar",
+    "caaddr",
+    "cadaar",
+    "cadadr",
+    "caddar",
+    "cadddr",
+    "cdaaar",
+    "cdaadr",
+    "cdadar",
+    "cdaddr",
+    "cddaar",
+    "cddadr",
+    "cdddar",
+    "cddddr",
+    "list-ref",
+    "length",
+    "append",
+    "reverse",
+    "map",
+    "for-each",
+    "member",
+    "memq",
+    "memv",
+    "assoc",
+    "assq",
+    "assv",
+    "set-car!",
+    "set-cdr!",
+];
+
 const SRFI: Member = Member::Identifier("srfi");
 
 const LIBRARIES: &[ProvidedLibrary] = &[
     ProvidedLibrary {
         name: &[SRFI, Member::Integer(128)],
+        standard: &[],
         tables: &[
             comparators::IS_COMPARATOR,
             comparators::PROCEDURES,
@@ -72,6 +138,7 @@ const LIBRARIES: &[ProvidedLibrary] = &[
     },
     ProvidedLibrary {
         name: &[SRFI, Member::Integer(146)],
+        standard: &[],
         tables: &[
             comparators::IS_COMPARATOR,
             maps::MAPPING_READS,
@@ -94,6 +161,7 @@ const LIBRARIES: &[ProvidedLibrary] = &[
     },
     ProvidedLibrary {
         name: &[SRFI, Member::Integer(146), Member::Identifier("hash")],
+        standard: &[],
         tables: &[
             comparators::IS_COMPARATOR,
             maps::HASHMAP_READS,
@@ -110,6 +178,7 @@ const LIBRARIES: &[ProvidedLibrary] = &[
     },
     ProvidedLibrary {
         name: &[SRFI, Member::Integer(113)],
+        standard: &[],
         tables: &[
             maps::SET_READS,
             maps::BAG_READS,
@@ -133,7 +202,28 @@ const LIBRARIES: &[ProvidedLibrary] = &[
     },
     ProvidedLibrary {
         name: &[SRFI, Member::Integer(111)],
+        standard: &[],
         tables: &[boxes::PROCEDURES],
+        variables: &[],
+        syntax: &[],
+    },
+    ProvidedLibrary {
+        name: &[SRFI, Member::Integer(1)],
+        standard: SRFI_1_STANDARD,
+        tables: &[
+            lists::shape::PROCEDURES,
+            lists::parts::PROCEDURES,
+            lists::build::PROCEDURES,
+            lists::fold::PROCEDURES,
+            lists::unfold::PROCEDURES,
+            lists::map::PROCEDURES,
+            lists::select::PROCEDURES,
+            lists::search::SCANS,
+            lists::search::PROBES,
+            lists::delete::PROCEDURES,
+            lists::equal::PROCEDURES,
+            lists::set::PROCEDURES,
+        ],
         variables: &[],
         syntax: &[],
     },
@@ -184,4 +274,28 @@ pub(super) fn environment(heap: &mut Heap) -> EnvironmentHandle {
         .copied()
         .collect::<Vec<_>>();
     heap.alloc_environment(Environment::provided(variables, syntax))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use super::*;
+    use crate::testing::top_level;
+
+    #[test]
+    fn no_name_a_provided_library_owns_is_bound_in_the_standard_environment() {
+        let (heap, top) = top_level();
+        let bound: BTreeSet<&str> = heap
+            .environment(top.standard())
+            .names()
+            .map(|name| heap.symbol_name(name))
+            .collect();
+        let shared: Vec<&str> = LIBRARIES
+            .iter()
+            .flat_map(ProvidedLibrary::provided)
+            .filter(|name| bound.contains(name))
+            .collect();
+        assert_eq!(shared, Vec::<&str>::new());
+    }
 }

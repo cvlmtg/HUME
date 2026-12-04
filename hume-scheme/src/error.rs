@@ -463,6 +463,12 @@ impl Error {
         Self::new("circular list", [list])
     }
 
+    /// `map!` reached the end of `shorter`, a list after `first`, while
+    /// `first` still had a pair.
+    pub(crate) fn list_shorter_than_first(shorter: Value, first: Value) -> Self {
+        Self::new("list shorter than the first list", [shorter, first])
+    }
+
     /// A walk of `alist` reached its element `entry`, which is no pair.
     pub(crate) fn not_an_alist(alist: Value, entry: Value) -> Self {
         Self::new("not an association list", [alist, entry])

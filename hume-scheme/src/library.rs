@@ -5,7 +5,8 @@
 //! standard identifier has one binding whichever standard library it is
 //! imported from. A provided library exports bindings of an environment the
 //! crate builds on the first import of any of them, which the interaction
-//! environment does not import. A library of natives is one the embedder
+//! environment does not import, and the standard environment's bindings of
+//! the standard names it shares. A library of natives is one the embedder
 //! defines, which exports natives that run with the context of the run.
 //! Any other library comes from the embedder's resolver, as the source of
 //! a `define-library`. A library is instantiated
@@ -96,9 +97,10 @@ impl PartialEq for LibraryName {
 /// when no import set renames it, and the environment it exports from.
 pub(crate) struct Library {
     exports: FxHashMap<Symbol, Export>,
-    /// The environment whose bindings the exports are, which the top level
-    /// roots, so a loaded library stays loaded and a later import hands its
-    /// exports out.
+    /// The environment whose bindings the exports are, or all but the
+    /// standard names a provided library shares, which the top level roots,
+    /// so a loaded library stays loaded and a later import hands its exports
+    /// out.
     environment: EnvironmentHandle,
     #[cfg(test)]
     pub(crate) stats: LibraryStats,
@@ -150,14 +152,17 @@ impl Library {
         Self::new(exports, standard)
     }
 
-    /// The provided library `table` describes, read from the environment
-    /// `provided`.
+    /// The provided library `table` describes: what its `standard` names
+    /// mean in the environment `standard`, and every other export in the
+    /// environment `provided`.
     fn provided(
         table: &'static ProvidedLibrary,
         heap: &mut Heap,
+        standard: EnvironmentHandle,
         provided: EnvironmentHandle,
     ) -> Self {
-        let exports = exports_of(table.exports(), heap, provided).collect();
+        let mut exports: FxHashMap<_, _> = exports_of(table.standard(), heap, standard).collect();
+        exports.extend(exports_of(table.provided(), heap, provided));
         Self::new(exports, provided)
     }
 
@@ -356,7 +361,7 @@ impl Libraries {
                 let provided = *self
                     .provided
                     .get_or_insert_with(|| provided::environment(heap));
-                let library = Library::provided(table, heap, provided);
+                let library = Library::provided(table, heap, standard, provided);
                 Ok(Found::Library(self.enter(name.parts.clone(), library)))
             }
             Class::Loading => Err(Error::library_imports_itself(name.datum)),

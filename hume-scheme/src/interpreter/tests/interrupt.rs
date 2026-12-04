@@ -55,7 +55,7 @@ fn interrupting() -> (Interpreter<Owned<Probe>>, Probe) {
         ],
     );
     let definitions = format!(
-        "(import (srfi 128) (srfi 113)) \
+        "(import (srfi 128) (srfi 113) (srfi 1)) \
          (define n {LONG}) \
          (define (self-tail i) \
            (if (= i 10) (stop!)) \
@@ -94,6 +94,15 @@ fn an_interrupt_stops_every_kind_of_unbounded_run_where_it_is() {
         "(deep 0)",
         "(map (lambda (x) (if (= x 10) (stop!)) x) long-list)",
         "(let () (stop!) (set-count odd? long-set))",
+        "(fold (lambda (x acc) (if (= x 10) (stop!)) (+ x acc)) 0 long-list)",
+        "(let () (stop!) (fold + 0 long-list))",
+        "(filter (lambda (x) (if (= x 10) (stop!)) #t) long-list)",
+        "(let () (stop!) (filter odd? long-list))",
+        "(any (lambda (x) (if (= x 10) (stop!)) #f) long-list)",
+        "(let () (stop!) (delete-duplicates (list-tail long-list (- n 10000))))",
+        "(append-map (lambda (x) (if (= x 10) (stop!)) (list x)) long-list)",
+        "(lset-union (lambda (a b) (if (= a 10) (stop!)) (= a b)) long-list long-list)",
+        "(let () (stop!) (lset-difference eq? long-list long-list))",
         "(guard (e (#t 'caught)) (self-tail 0))",
         "(with-exception-handler (lambda (e) 'handled) (lambda () (self-tail 0)))",
     ]
@@ -169,6 +178,24 @@ fn another_thread_interrupts_a_running_loop() {
            (if (< k 100) \
                (begin (let inner ((i 0)) (if (< i n) (inner (+ i 1)))) (outer (+ k 1))) \
                'finished))",
+    ));
+    join_stopper(&mut probe, stopper);
+    assert!(matches!(outcome, Err(Halt::Interrupted)), "{outcome:?}");
+    let work = interpreter.vm.stats.dispatched - dispatched;
+    assert!(work < 100 * LONG, "ran on for {work} steps");
+}
+
+#[test]
+fn another_thread_interrupts_a_running_fold() {
+    let (mut interpreter, mut probe) = interrupting();
+    let dispatched = interpreter.vm.stats.dispatched;
+    let stopper = stop_once_started(&interpreter, &mut probe);
+    let outcome = detached(interpreter.eval(
+        &mut probe,
+        SOURCE_NAME,
+        "(started!) \
+         (let outer ((k 0)) \
+           (if (< k 100) (begin (fold + 0 long-list) (outer (+ k 1))) 'finished))",
     ));
     join_stopper(&mut probe, stopper);
     assert!(matches!(outcome, Err(Halt::Interrupted)), "{outcome:?}");

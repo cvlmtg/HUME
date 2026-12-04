@@ -27,11 +27,10 @@ use crate::{
 };
 
 /// The import sets the runner supplies in place of the library's own.
-const SUPPLIED_IMPORTS: [&str; 3] = ["(chibi test)", "(srfi 1)", "(srfi 8)"];
+const SUPPLIED_IMPORTS: [&str; 3] = ["(chibi test)", "(srfi 8)", "(chibi)"];
 
 /// The runner's definitions: the test forms over the reporting natives, the
-/// parameter `test` compares with, SRFI 1's `fold` for one list and SRFI 8's
-/// `receive`.
+/// parameter `test` compares with, and SRFI 8's `receive`.
 const RUNNER_DEFINITIONS: &str = "
 (define current-test-comparator (make-parameter %test-equal?))
 (define (%report-raised datum e)
@@ -73,8 +72,12 @@ const RUNNER_DEFINITIONS: &str = "
      (%test-error '(test-error expression) (lambda () expression)))
     ((_ name expression)
      (%test-error '(test-error name expression) (lambda () expression)))))
-(define (fold kons knil list)
-  (if (null? list) knil (fold kons (kons (car list) knil) (cdr list))))
+(define-syntax test-values
+  (syntax-rules ()
+    ((_ expected actual)
+     (%test '(test-values expected actual)
+            (lambda () (call-with-values (lambda () expected) list))
+            (lambda () (call-with-values (lambda () actual) list))))))
 (define-syntax receive
   (syntax-rules ()
     ((_ formals expression body ...)
@@ -490,14 +493,42 @@ mod tests {
     }
 
     #[test]
-    fn fold_and_receive_are_supplied() {
+    fn receive_and_test_values_are_supplied() {
         let failures = failures(
-            "(test 10 (fold + 0 '(1 2 3 4))) (test '(1 2) (receive (a . rest) (values 1 2) (cons a rest))) \
-             (test 0 (fold + 0 '(1 2)))",
+            "(test '(1 2) (receive (a . rest) (values 1 2) (cons a rest))) \
+             (test-values (values 1 2) (values 1 2)) (test-values (values 1 2) (values 1 3))",
             &[],
         );
         assert_eq!(failures.len(), 1, "{failures:?}");
-        assert!(failures[0].contains("actual:   3"), "{failures:?}");
+        assert!(
+            failures[0].contains("(test-values (values 1 2) (values 1 3))"),
+            "{failures:?}"
+        );
+    }
+
+    fn srfi_1_failures(body: &str) -> Vec<String> {
+        let source = format!(
+            "(define-library (t fold) (export run-tests) \
+               (import (scheme base) (chibi) (chibi test) (srfi 1)) \
+               (begin (define (run-tests) {body})))"
+        );
+        file_failures("t.sld", &source, &[])
+    }
+
+    #[test]
+    fn a_library_importing_chibi_and_srfi_1_folds_two_lists_with_the_crates_fold() {
+        let failures = srfi_1_failures("(test 21 (fold + 0 '(1 2 3) '(4 5 6)))");
+        assert!(failures.is_empty(), "{failures:?}");
+    }
+
+    #[test]
+    fn a_srfi_1_result_is_judged_against_the_expected_value() {
+        let failures = srfi_1_failures("(test 20 (fold + 0 '(1 2 3) '(4 5 6)))");
+        assert_eq!(failures.len(), 1, "{failures:?}");
+        assert!(
+            failures[0].contains("expected: 20") && failures[0].contains("actual:   21"),
+            "{failures:?}"
+        );
     }
 
     #[test]
@@ -547,6 +578,12 @@ mod tests {
         let skips = [mismatch_skip("u.sld > a", "(test 1 2)")];
         let failures = failures("(test 1 1)", &skips);
         assert!(failures.is_empty(), "{failures:?}");
+    }
+
+    #[test]
+    fn the_list_test_file_runs_to_its_end() {
+        let failures = file_failures("1/test.sld", include_str!("../srfi/1/test.sld"), SKIPS);
+        assert!(failures.is_empty(), "{failures:#?}");
     }
 
     #[test]

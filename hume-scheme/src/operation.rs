@@ -20,6 +20,7 @@ use crate::comparators::walk::{self, PairWalk, Walk};
 use crate::comparators::{self, Chained, Invoker, default};
 use crate::error::Error;
 use crate::heap::Heap;
+use crate::lists::operation::{ListOperation, ListPending};
 use crate::maps::catenate::{self, Checking};
 use crate::maps::comparator::{self as mapping_comparator, Lexical};
 use crate::maps::hashed::{self, Hashing};
@@ -82,6 +83,9 @@ pub(crate) enum Operation {
     /// `failure` or `success` procedure, which is called with the search's
     /// record bound as its first argument.
     Continue(Kind, Continuation),
+    /// `car+cdr`, `split-at`, `unzip2`, ...: a procedure of SRFI 1 that
+    /// returns several values.
+    List(ListOperation),
 }
 
 impl Operation {
@@ -113,6 +117,7 @@ impl Operation {
             Self::Relate(kind, relate) => relate.name(kind),
             Self::Continue(kind, continuation) => continuation.name(kind),
             Self::DefaultHash => "default-hash",
+            Self::List(operation) => operation.name(),
         }
     }
 
@@ -141,6 +146,7 @@ impl Operation {
             Self::Relate(kind, relate) => relate.accepts(kind, argc),
             Self::Continue(..) => false,
             Self::DefaultHash => argc == 1,
+            Self::List(operation) => operation.accepts(argc),
         }
     }
 
@@ -162,6 +168,7 @@ impl Operation {
             | Self::Unfold(_)
             | Self::Search(..)
             | Self::Relate(..)
+            | Self::List(_)
             | Self::DefaultHash => false,
             Self::Continue(kind, continuation) => continuation.accepts_bound(kind, argc),
         }
@@ -185,6 +192,7 @@ impl Operation {
             Self::Search(kind, twin) => search::start(machine, kind, twin),
             Self::Relate(kind, relate) => relate::start(machine, kind, relate),
             Self::Continue(_, continuation) => search::invoke(machine, continuation),
+            Self::List(operation) => operation.start(machine),
             Self::DefaultHash => {
                 machine.push_entry(Pending::Digest);
                 let value = machine.slot(0);
@@ -255,7 +263,15 @@ pub(crate) enum Pending {
     /// A search's `update` continuation awaits the mapping its new key was
     /// stored in.
     Continuation,
+    /// A fold, a count, an unfold or a tabulation awaits the value of a call
+    /// it made.
+    List(ListPending),
 }
+
+const _: () = assert!(
+    mem::size_of::<Pending>() <= 96,
+    "an entry stays the size it has, whatever a family keeps in it"
+);
 
 /// What resumes an operation's top entry.
 #[derive(Clone, Copy)]
@@ -364,6 +380,24 @@ impl<'a> Machine<'a> {
 
     pub(crate) fn push(&mut self, value: Value) {
         self.values.push(value);
+    }
+
+    /// The heap and the `N` values from `index` above the slots, for a
+    /// procedure that steps a state it keeps there.
+    pub(crate) fn heap_and_held_window<const N: usize>(
+        &mut self,
+        index: usize,
+    ) -> (&Heap, &mut [Value; N]) {
+        let start = self.slots.end + index;
+        let window = (&mut self.values[start..start + N])
+            .try_into()
+            .expect("a slice of N values");
+        (&*self.heap, window)
+    }
+
+    /// Pushes a copy of the value `index` above the slots.
+    pub(crate) fn push_held(&mut self, index: usize) {
+        self.values.push(self.values[self.slots.end + index]);
     }
 
     /// Pushes the slots from index `from` on, in order.
@@ -490,6 +524,19 @@ impl<'a> Machine<'a> {
             mem::forget(self.entries.pop());
             return update::located(self, locating, answer);
         }
+        // A list operation's entry owns nothing, so it too is matched in
+        // place and forgotten.
+        if let Some(&Pending::List(pending)) = self.entries.last() {
+            mem::forget(self.entries.pop());
+            return pending.resumed(self, answer);
+        }
+        self.resume_other(answer)
+    }
+
+    /// Resumes the top entry of a kind that owns something, or whose
+    /// resumption is not on a hot path of its own.
+    #[inline(never)]
+    fn resume_other(&mut self, answer: Answer) -> Result<Next, Error> {
         let entry = self.entries.pop().expect("an answer resumes an entry");
         match entry {
             Pending::Truth => Ok(Next::Answer(comparators::truth(self, answer))),
@@ -517,6 +564,7 @@ impl<'a> Machine<'a> {
             Pending::Lexical(lexical) => mapping_comparator::ordered(self, lexical, answer),
             Pending::Search => search::searched(self, answer),
             Pending::Continuation => search::continued(self, answer),
+            Pending::List(_) => unreachable!("a list entry is resumed before the match"),
         }
     }
 }

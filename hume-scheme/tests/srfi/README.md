@@ -9,6 +9,7 @@ provides, copied unchanged. `../r7rs/COPYING` is chibi-scheme's license (BSD
 
   | Here | Upstream |
   |---|---|
+  | `1/test.sld` | `lib/srfi/1/test.sld` |
   | `113/test.sld` | `lib/srfi/113/test.sld` |
   | `128/test.sld` | `lib/srfi/128/test.sld` |
   | `146/test.sld` | `lib/srfi/146/test.sld` |
@@ -23,9 +24,11 @@ the skip entries.
 it through the public API, in the interaction environment of one interpreter.
 
 - It does not import what its own definitions supply: `(chibi test)`,
-  `(srfi 1)` and `(srfi 8)`. Those definitions are `test`, `test-assert` and
-  `test-error` (each with an optional name), `test-begin`, `test-end`, the
-  parameter `current-test-comparator`, `fold` for one list and `receive`.
+  `(srfi 8)`, and chibi's `(chibi)`, which `hume-scheme` has no library for.
+  Those definitions are `test`, `test-assert` and `test-error` (each with an
+  optional name), `test-values`, `test-begin`, `test-end`, the parameter
+  `current-test-comparator` and `receive`. A file that imports `(srfi 1)` gets
+  `hume-scheme`'s own.
   `128/test.sld` also uses ten comparator variables it does not define, which
   the runner builds from SRFI 128's constructors.
 - It evaluates the library's `begin` forms in order, then the body of
