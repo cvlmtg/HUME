@@ -1,6 +1,6 @@
 use crate::error::Error;
 use crate::heap::{
-    BagHandle, BytevectorHandle, ClosureHandle, ComparatorHandle, EnvironmentHandle,
+    BagHandle, BoxHandle, BytevectorHandle, ClosureHandle, ComparatorHandle, EnvironmentHandle,
     ErrorObjectHandle, HashmapHandle, HeapRef, MappingHandle, NativeHandle, OpaqueHandle,
     PairHandle, PortHandle, PromiseHandle, RecordHandle, RecordTypeHandle, SetHandle, StringHandle,
     VectorHandle,
@@ -72,6 +72,8 @@ pub enum Value {
     Port(PortHandle),
     /// A Rust value an embedder handed to Scheme.
     Opaque(OpaqueHandle),
+    /// A SRFI 111 box: one location that holds one value.
+    Box(BoxHandle),
 }
 
 const _: () = assert!(std::mem::size_of::<Value>() == 16);
@@ -175,7 +177,8 @@ impl EqvKey {
             | Value::Set(_)
             | Value::Bag(_)
             | Value::Environment(_)
-            | Value::Port(_) => {
+            | Value::Port(_)
+            | Value::Box(_) => {
                 Self::Object(HeapRef::of(value).expect("the value names a heap object"))
             }
         }

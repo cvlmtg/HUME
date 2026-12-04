@@ -24,6 +24,7 @@ use crate::testing::{
 };
 
 mod arities;
+mod boxes;
 mod compat_matrix;
 mod continuations;
 mod environments;

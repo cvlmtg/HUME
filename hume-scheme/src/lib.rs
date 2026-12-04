@@ -11,6 +11,7 @@
 #![deny(rustdoc::private_intra_doc_links)]
 
 mod booleans;
+mod boxes;
 mod builtin;
 mod bytevectors;
 mod case;
@@ -60,7 +61,7 @@ pub use code::Arity;
 pub use embedding::{Embedding, Native, NativeFn};
 pub use error::{Error, ErrorKind, ExitStatus, Halt, Location, Position};
 pub use heap::{
-    BagHandle, BytevectorHandle, ClosureHandle, ComparatorHandle, EnvironmentHandle,
+    BagHandle, BoxHandle, BytevectorHandle, ClosureHandle, ComparatorHandle, EnvironmentHandle,
     ErrorObjectHandle, HashmapHandle, Heap, MappingHandle, NativeHandle, OpaqueHandle, PairHandle,
     PortHandle, PromiseHandle, RecordHandle, RecordTypeHandle, Rooted, SetHandle, StringChars,
     StringHandle, StringText, VectorHandle, Writable,

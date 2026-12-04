@@ -1300,6 +1300,7 @@ impl Expander<'_> {
                 | Value::Bag(_)
                 | Value::Environment(_)
                 | Value::Port(_)
+                | Value::Box(_)
                 | Value::Unspecified
                 | Value::Eof),
             ) => NodeKind::Constant(datum),

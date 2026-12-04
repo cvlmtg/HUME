@@ -952,7 +952,7 @@ impl Vm {
                     Instr::InitBox { cell, src } => {
                         let value = self.stacks[at(src)];
                         self.stacks.cells_mut()[cell_at(cell)] =
-                            Variable::Boxed(heap.alloc_box(Some(value)));
+                            Variable::Boxed(heap.alloc_variable_box(Some(value)));
                         if heap.needs_collection() {
                             self.save_pc(pc);
                             return Ok(());
@@ -962,7 +962,7 @@ impl Vm {
                     Instr::BoxCell { cell } => {
                         let variable = &mut self.stacks.cells_mut()[cell_at(cell)];
                         let value = variable.assigned(heap);
-                        *variable = Variable::Boxed(heap.alloc_box(value));
+                        *variable = Variable::Boxed(heap.alloc_variable_box(value));
                         if heap.needs_collection() {
                             self.save_pc(pc);
                             return Ok(());
@@ -2240,7 +2240,7 @@ fn checked(
 /// its place.
 fn assign(heap: &mut Heap, variable: &mut Variable, value: Value) {
     match variable {
-        Variable::Boxed(cell) => heap.set_box(*cell, value),
+        Variable::Boxed(variable_box) => heap.set_variable_box(*variable_box, value),
         Variable::Value(_) | Variable::Unassigned => *variable = Variable::Value(value),
     }
 }
@@ -2252,10 +2252,10 @@ fn capture(heap: &Heap, closure: ClosureHandle, index: u32) -> Variable {
 
 /// Assigns `value` to `closure`'s capture `index`, which is boxed.
 fn set_capture(heap: &mut Heap, closure: ClosureHandle, index: u32, value: Value) {
-    let Variable::Boxed(cell) = capture(heap, closure, index) else {
+    let Variable::Boxed(variable_box) = capture(heap, closure, index) else {
         unreachable!("an assigned capture is boxed");
     };
-    heap.set_box(cell, value);
+    heap.set_variable_box(variable_box, value);
 }
 
 mod control;

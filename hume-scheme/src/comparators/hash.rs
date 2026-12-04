@@ -246,7 +246,8 @@ fn compound(value: Value) -> bool {
         | Value::Promise(_)
         | Value::Comparator(_)
         | Value::Environment(_)
-        | Value::Port(_) => false,
+        | Value::Port(_)
+        | Value::Box(_) => false,
     }
 }
 

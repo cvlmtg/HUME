@@ -29,6 +29,7 @@ pub(crate) const FEATURES: &[&str] = &[
     "ieee-float",
     "full-unicode",
     "hume-scheme",
+    "srfi-111",
     "srfi-113",
     "srfi-128",
     "srfi-146",

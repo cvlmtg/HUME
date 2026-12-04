@@ -519,6 +519,11 @@ impl Error {
         Self::new("not a vector", [value])
     }
 
+    /// `value` was given where a SRFI 111 box is due.
+    pub(crate) fn not_a_box(value: Value) -> Self {
+        Self::new("not a box", [value])
+    }
+
     pub(crate) fn not_a_bytevector(value: Value) -> Self {
         Self::new("not a bytevector", [value])
     }

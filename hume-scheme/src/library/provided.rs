@@ -6,6 +6,7 @@
 use rustc_hash::FxHashSet;
 
 use super::LibraryNamePart;
+use crate::boxes;
 use crate::builtin::{Builtin, Variable, located};
 use crate::comparators;
 use crate::compiler::{Environment, SRFI_128_SYNTAX};
@@ -128,6 +129,12 @@ const LIBRARIES: &[ProvidedLibrary] = &[
             maps::relate::BAG_SUMS,
         ],
         variables: maps::comparator::VARIABLES,
+        syntax: &[],
+    },
+    ProvidedLibrary {
+        name: &[SRFI, Member::Integer(111)],
+        tables: &[boxes::PROCEDURES],
+        variables: &[],
         syntax: &[],
     },
 ];

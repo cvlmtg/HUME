@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::*;
 use crate::heap::NativeHandle;
+use crate::testing::SRFI_111_NAMES;
 
 /// The argument counts R7RS gives each procedure the standard environment
 /// binds: the fewest, and the most or `None` for any number more.
@@ -356,18 +357,22 @@ fn mismatch(
     }
 }
 
-#[test]
-fn every_standard_procedure_takes_the_counts_of_the_report() {
-    let mut interpreter = Interpreter::new();
-    let natives = standard_natives(&interpreter);
-
-    let named: BTreeSet<&str> = ARITIES.iter().map(|&(name, ..)| name).collect();
-    assert_eq!(named.len(), ARITIES.len(), "a name is listed twice");
+/// The argument counts of each of `arities`, each name bound in `natives`,
+/// called directly and through `apply` with every count from none to two
+/// above the most, or three above the fewest when there is no most, on which
+/// the native does not go by the table.
+fn count_mismatches(
+    interpreter: &mut Interpreter,
+    natives: &BTreeMap<String, NativeHandle>,
+    arities: &[(&str, usize, Option<usize>)],
+) -> Vec<String> {
+    let named: BTreeSet<&str> = arities.iter().map(|&(name, ..)| name).collect();
+    assert_eq!(named.len(), arities.len(), "a name is listed twice");
     let bound: BTreeSet<&str> = natives.keys().map(String::as_str).collect();
     assert_eq!(named, bound);
 
     let mut mismatches = Vec::new();
-    for &(name, fewest, most) in ARITIES {
+    for &(name, fewest, most) in arities {
         let native = natives[name];
         let highest = most.map_or(fewest + 3, |most| most + 2);
         for count in 0..=highest {
@@ -376,9 +381,43 @@ fn every_standard_procedure_takes_the_counts_of_the_report() {
             let direct = format!("({name}{arguments})");
             let applied = format!("(apply {name} (list{arguments}))");
             for call in [direct, applied] {
-                mismatches.extend(mismatch(&mut interpreter, &call, native, count, accepted));
+                mismatches.extend(mismatch(interpreter, &call, native, count, accepted));
             }
         }
     }
+    mismatches
+}
+
+#[test]
+fn every_standard_procedure_takes_the_counts_of_the_report() {
+    let mut interpreter = Interpreter::new();
+    let natives = standard_natives(&interpreter);
+    let mismatches = count_mismatches(&mut interpreter, &natives, ARITIES);
     assert!(mismatches.is_empty(), "{}", mismatches.join("\n"));
+}
+
+/// The argument counts SRFI 111 gives each procedure of `(srfi 111)`
+/// (srfi-111.html:73-89).
+const SRFI_111_ARITIES: &[(&str, usize, Option<usize>)] = &[
+    ("box", 1, Some(1)),
+    ("box?", 1, Some(1)),
+    ("unbox", 1, Some(1)),
+    ("set-box!", 2, Some(2)),
+];
+
+#[test]
+fn every_srfi_111_procedure_takes_the_counts_of_the_srfi() {
+    let mut interpreter = Interpreter::new();
+    eval(&mut interpreter, "(import (srfi 111))");
+    let natives: BTreeMap<String, NativeHandle> = SRFI_111_ARITIES
+        .iter()
+        .map(|&(name, ..)| match eval(&mut interpreter, name) {
+            Value::Native(native) => (name.to_owned(), native),
+            other => panic!("{name}: {other:?} is no native"),
+        })
+        .collect();
+    let mismatches = count_mismatches(&mut interpreter, &natives, SRFI_111_ARITIES);
+    assert!(mismatches.is_empty(), "{}", mismatches.join("\n"));
+    let named: BTreeSet<&str> = SRFI_111_ARITIES.iter().map(|&(name, ..)| name).collect();
+    assert_eq!(named, SRFI_111_NAMES.iter().copied().collect());
 }

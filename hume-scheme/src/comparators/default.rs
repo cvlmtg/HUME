@@ -223,7 +223,8 @@ fn kind(value: Value) -> u8 {
         | Value::Set(_)
         | Value::Bag(_)
         | Value::Environment(_)
-        | Value::Port(_) => UNNAMED,
+        | Value::Port(_)
+        | Value::Box(_) => UNNAMED,
     }
 }
 
@@ -376,6 +377,7 @@ fn unnamed(heap: &Heap, inquiry: Inquiry, x: Value, y: Value) -> Result<Ordering
             Value::Environment(_) => 13,
             Value::Port(_) => 14,
             Value::Opaque(_) => 15,
+            Value::Box(_) => 16,
             Value::EmptyList
             | Value::Pair(_)
             | Value::Bool(_)

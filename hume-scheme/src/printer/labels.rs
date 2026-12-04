@@ -1,5 +1,5 @@
-//! The label pass: which pairs, vectors, mappings and hashmaps print with a
-//! datum label.
+//! The label pass: which pairs, vectors, boxes, mappings and hashmaps print
+//! with a datum label.
 //!
 //! R7RS §6.13.3 sets what `write` labels only by bounds: "at least the
 //! objects that form part of the cycle must be represented using datum
@@ -13,7 +13,7 @@
 //! For `write-shared` the report names the set: "shared structure must be
 //! represented using datum labels for all pairs and vectors that appear more
 //! than once in the output". [`Rule::Shared`] labels every pair, vector,
-//! mapping and hashmap the walk reaches a second time.
+//! box, mapping and hashmap the walk reaches a second time.
 //!
 //! Both rules skip a labelled object wherever the walk meets it again, which
 //! is where the print pass writes its `#n#`. Under `Cycles`, an object is
@@ -129,6 +129,9 @@ impl Labelling {
                             }
                             Left::Vector(vector) => {
                                 self.reached.remove(&HeapRef::from(vector));
+                            }
+                            Left::Box(handle) => {
+                                self.reached.remove(&HeapRef::from(handle));
                             }
                             Left::Collection(collection) => {
                                 self.reached.remove(&HeapRef::from(collection));
@@ -253,6 +256,11 @@ fn finite(heap: &Heap, root: Value) -> bool {
                     Pending::Elements(heap.vector(vector)),
                     HeapRef::from(vector),
                 ),
+                // A box is a pair whose cdr is `()`: its value comes next.
+                Value::Box(handle) => {
+                    value = heap.box_value(handle);
+                    (Pending::Value(Value::EmptyList), HeapRef::from(handle))
+                }
                 Value::Mapping(_) | Value::Hashmap(_) | Value::Set(_) | Value::Bag(_) => {
                     hint::cold_path();
                     let collection = Collection::of(value).expect("a mapping, hashmap, set or bag");

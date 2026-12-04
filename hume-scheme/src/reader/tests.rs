@@ -103,7 +103,8 @@ fn mirror(heap: &Heap, value: Value) -> Tree {
         | Value::Set(_)
         | Value::Bag(_)
         | Value::Environment(_)
-        | Value::Port(_) => {
+        | Value::Port(_)
+        | Value::Box(_) => {
             panic!("unexpected value {value:?}")
         }
     }

@@ -252,11 +252,17 @@ pub(crate) struct TreeNodeHandle(SlotRef);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct TrieNodeHandle(SlotRef);
 
-/// A box in a [`Heap`]: the one location of a variable that a closure
-/// captures and code assigns. No value names a box, so only compiled code
-/// reaches one.
+/// A SRFI 111 box, in a [`Heap`]: one location that holds one value. Two handles
+/// are equal when they name the same box.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct BoxHandle(SlotRef);
+pub struct BoxHandle(SlotRef);
+
+/// The one location of a variable that a closure captures and code
+/// assigns, in a [`Heap`]. It shares the arena of [`BoxHandle`]'s boxes,
+/// but no value names one, so only compiled code reaches it, and a variable's
+/// box may be unassigned where a SRFI 111 box never is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct VariableBoxHandle(SlotRef);
 
 /// The handle of a pair, vector, string or bytevector: a kind of object
 /// [`Heap::freeze`] can make a literal constant, which [`Heap::writable`]
@@ -708,7 +714,7 @@ pub(crate) struct ClosureSlot {
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Variable {
     Value(Value),
-    Boxed(BoxHandle),
+    Boxed(VariableBoxHandle),
     /// The cell of a variable a body defines, before its definition has
     /// run, or a closure's capture of one that its definition fills.
     Unassigned,
@@ -728,7 +734,7 @@ impl Variable {
     pub(crate) fn assigned(self, heap: &Heap) -> Option<Value> {
         match self {
             Self::Value(value) => Some(value),
-            Self::Boxed(cell) => heap.box_value(cell),
+            Self::Boxed(variable_box) => heap.variable_box_value(variable_box),
             Self::Unassigned => None,
         }
     }
@@ -838,6 +844,7 @@ impl HeapRef {
             Value::Bag(h) => Some(h.into()),
             Value::Environment(h) => Some(h.into()),
             Value::Port(h) => Some(h.into()),
+            Value::Box(h) => Some(h.into()),
             Value::Fixnum(_)
             | Value::Flonum(_)
             | Value::Char(_)
@@ -854,7 +861,7 @@ impl HeapRef {
     pub(crate) fn of_variable(variable: Variable) -> Option<Self> {
         match variable {
             Variable::Value(value) => Self::of(value),
-            Variable::Boxed(BoxHandle(slot)) => Some(Self::Box(slot)),
+            Variable::Boxed(VariableBoxHandle(slot)) => Some(Self::Box(slot)),
             Variable::Unassigned => None,
         }
     }
@@ -893,6 +900,8 @@ heap_refs! {
     TrieNodeHandle => TrieNode,
     EnvironmentHandle => Environment,
     PortHandle => Port,
+    BoxHandle => Box,
+    VariableBoxHandle => Box,
 }
 
 /// What an arena slot holds, and the bytes it owns beyond the slot.
@@ -1062,7 +1071,8 @@ impl Object for OpaqueSlot {
     }
 }
 
-/// A box's slot is its value, `None` while its variable is unassigned.
+/// A box's slot is its value. A variable's box is unassigned while it is
+/// `None`; a SRFI 111 box never is.
 impl Object for Option<Value> {
     const REF: fn(SlotRef) -> HeapRef = HeapRef::Box;
 }
@@ -2590,20 +2600,41 @@ impl Heap {
             })
     }
 
-    /// Allocates a box holding `value`, unassigned when it is `None`.
-    pub(crate) fn alloc_box(&mut self, value: Option<Value>) -> BoxHandle {
-        BoxHandle(self.boxes.alloc(&mut self.live_bytes, value))
+    /// Allocates a variable's box holding `value`, unassigned when it is
+    /// `None`.
+    pub(crate) fn alloc_variable_box(&mut self, value: Option<Value>) -> VariableBoxHandle {
+        VariableBoxHandle(self.boxes.alloc(&mut self.live_bytes, value))
     }
 
-    /// The box's value, `None` while its variable is unassigned.
+    /// The value of a variable's box, `None` while its variable is unassigned.
     #[inline]
-    pub(crate) fn box_value(&self, cell: BoxHandle) -> Option<Value> {
-        *self.boxes.get(cell.0)
+    pub(crate) fn variable_box_value(&self, variable_box: VariableBoxHandle) -> Option<Value> {
+        *self.boxes.get(variable_box.0)
     }
 
-    pub(crate) fn set_box(&mut self, cell: BoxHandle, value: Value) {
+    pub(crate) fn set_variable_box(&mut self, variable_box: VariableBoxHandle, value: Value) {
         self.boxes
-            .change(cell.0, &mut self.live_bytes, |slot| *slot = Some(value));
+            .change(variable_box.0, &mut self.live_bytes, |slot| {
+                *slot = Some(value)
+            });
+    }
+
+    /// Allocates a box holding `value`.
+    pub(crate) fn alloc_box(&mut self, value: Value) -> BoxHandle {
+        BoxHandle(self.boxes.alloc(&mut self.live_bytes, Some(value)))
+    }
+
+    /// The value `handle` holds.
+    #[inline]
+    pub(crate) fn box_value(&self, handle: BoxHandle) -> Value {
+        self.boxes
+            .get(handle.0)
+            .expect("a box holds a value from its allocation on")
+    }
+
+    pub(crate) fn set_box(&mut self, handle: BoxHandle, value: Value) {
+        self.boxes
+            .change(handle.0, &mut self.live_bytes, |slot| *slot = Some(value));
     }
 
     /// Roots `value` until the last clone of the returned holder drops.

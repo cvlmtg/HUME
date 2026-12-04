@@ -273,7 +273,7 @@ fn write_step(
     out: &mut String,
 ) {
     match step {
-        Step::Leave(Left::Collection(_)) => out.push('>'),
+        Step::Leave(Left::Collection(_) | Left::Box(_)) => out.push('>'),
         Step::Leave(_) => out.push(')'),
         Step::Entry => out.push_str(" ("),
         Step::Leaf(Leaf::EmptyList, Position::Tail) => {}
@@ -344,6 +344,7 @@ impl Numbering {
         match container {
             Container::Pair(_) => out.push('('),
             Container::Vector(_) => out.push_str("#("),
+            Container::Box(_) => out.push_str("#<box"),
             Container::Collection(collection) => {
                 out.push_str("#<");
                 out.push_str(collection.kind().name());

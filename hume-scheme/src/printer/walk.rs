@@ -1,9 +1,9 @@
 //! The order a print visits the parts of a value in: the value itself; then
 //! for an entered pair its car, then its cdr; for an entered vector its
-//! elements in index order; for an entered mapping or hashmap its entries in
-//! the order it reads in, each as the pair of its key and value would be,
-//! so a value that is a list continues it. Both passes of a print follow
-//! this one walk.
+//! elements in index order; for an entered box its one value; for an
+//! entered mapping or hashmap its entries in the order it reads in, each as
+//! the pair of its key and value would be, so a value that is a list
+//! continues it. Both passes of a print follow this one walk.
 //!
 //! The walk keeps its open containers on a frame stack, so a value nested
 //! to any depth walks in constant Rust stack. It knows nothing about labels
@@ -19,8 +19,8 @@
 use std::iter;
 
 use crate::heap::{
-    BytevectorHandle, ClosureHandle, ErrorObjectHandle, Heap, HeapRef, NativeHandle, OpaqueHandle,
-    PairHandle, RecordHandle, RecordTypeHandle, StringHandle, VectorHandle,
+    BoxHandle, BytevectorHandle, ClosureHandle, ErrorObjectHandle, Heap, HeapRef, NativeHandle,
+    OpaqueHandle, PairHandle, RecordHandle, RecordTypeHandle, StringHandle, VectorHandle,
 };
 use crate::maps::tree::Direction;
 use crate::maps::{Collection, Kind, Progress};
@@ -39,6 +39,7 @@ enum Datum {
 pub(super) enum Container {
     Pair(PairHandle),
     Vector(VectorHandle),
+    Box(BoxHandle),
     Collection(Collection),
 }
 
@@ -73,6 +74,7 @@ impl Datum {
         match value {
             Value::Pair(pair) => Self::Container(Container::Pair(pair)),
             Value::Vector(vector) => Self::Container(Container::Vector(vector)),
+            Value::Box(handle) => Self::Container(Container::Box(handle)),
             Value::Mapping(_) | Value::Hashmap(_) | Value::Set(_) | Value::Bag(_) => {
                 Self::Container(Container::Collection(
                     Collection::of(value).expect("a mapping, hashmap, set or bag is a collection"),
@@ -108,6 +110,7 @@ impl From<Container> for HeapRef {
         match container {
             Container::Pair(pair) => pair.into(),
             Container::Vector(vector) => vector.into(),
+            Container::Box(handle) => handle.into(),
             Container::Collection(collection) => collection.into(),
         }
     }
@@ -161,6 +164,10 @@ impl Enter<'_> {
                 next: Slot::Car { first: true },
             },
             Container::Vector(vector) => Frame::Vector { vector, next: 0 },
+            Container::Box(handle) => Frame::Box {
+                handle,
+                yielded: false,
+            },
             Container::Collection(collection) => Frame::Collection {
                 collection,
                 started: false,
@@ -209,6 +216,7 @@ pub(super) enum Left {
     /// A list, with every pair its frame continued to.
     List(Spine),
     Vector(VectorHandle),
+    Box(BoxHandle),
     Collection(Collection),
     /// An entry of a mapping or a hashmap.
     Entry,
@@ -257,6 +265,11 @@ enum Frame {
     Vector {
         vector: VectorHandle,
         next: usize,
+    },
+    Box {
+        handle: BoxHandle,
+        /// Whether the box's value has been yielded.
+        yielded: bool,
     },
     Collection {
         collection: Collection,
@@ -357,6 +370,15 @@ impl Walk {
                         return Some(Step::Leave(Left::Entry));
                     }
                 },
+                Frame::Box { handle, yielded } => {
+                    if *yielded {
+                        let handle = *handle;
+                        self.frames.pop();
+                        return Some(Step::Leave(Left::Box(handle)));
+                    }
+                    *yielded = true;
+                    (heap.box_value(*handle), Position::Later)
+                }
                 Frame::Vector { vector, next } => match heap.vector(*vector).get(*next) {
                     Some(&element) => {
                         let position = if *next == 0 {

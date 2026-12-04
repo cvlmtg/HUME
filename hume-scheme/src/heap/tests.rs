@@ -1046,18 +1046,18 @@ fn closures_mark_their_captures_and_unit_constants() {
     let boxed = singleton(&mut heap, Value::Fixnum(2));
     let constant = singleton(&mut heap, Value::Fixnum(3));
     let unreachable = singleton(&mut heap, Value::Fixnum(4));
-    let cell = heap.alloc_box(Some(Value::Pair(boxed)));
+    let variable_box = heap.alloc_variable_box(Some(Value::Pair(boxed)));
     let kept = heap.alloc_closure(
         code_with(vec![Value::Pair(constant)]),
         Box::new([
             Variable::Value(Value::Pair(captured)),
-            Variable::Boxed(cell),
+            Variable::Boxed(variable_box),
         ]),
     );
-    let swept_cell = heap.alloc_box(Some(Value::Pair(unreachable)));
+    let swept_variable_box = heap.alloc_variable_box(Some(Value::Pair(unreachable)));
     heap.alloc_closure(
         code_with(Vec::new()),
-        Box::new([Variable::Boxed(swept_cell)]),
+        Box::new([Variable::Boxed(swept_variable_box)]),
     );
     let _root = heap.root(Value::Closure(kept));
 
@@ -1069,7 +1069,9 @@ fn closures_mark_their_captures_and_unit_constants() {
     for (pair, n) in [(captured, 1), (boxed, 2), (constant, 3)] {
         assert_eq!(as_fixnum(heap.car(pair)), n);
     }
-    assert!(matches!(heap.box_value(cell), Some(Value::Pair(pair)) if pair == boxed));
+    assert!(
+        matches!(heap.variable_box_value(variable_box), Some(Value::Pair(pair)) if pair == boxed)
+    );
 }
 
 #[test]
@@ -1090,25 +1092,28 @@ fn two_closures_of_one_unit_mark_its_constants_once() {
 }
 
 #[test]
-fn set_box_replaces_its_value() {
+fn set_variable_box_replaces_its_value() {
     let mut heap = Heap::default();
-    let cell = heap.alloc_box(Some(Value::Fixnum(1)));
-    heap.set_box(cell, Value::Fixnum(2));
-    assert!(matches!(heap.box_value(cell), Some(Value::Fixnum(2))));
-    assert_eq!(as_fixnum(Variable::Boxed(cell).get(&heap)), 2);
+    let variable_box = heap.alloc_variable_box(Some(Value::Fixnum(1)));
+    heap.set_variable_box(variable_box, Value::Fixnum(2));
+    assert!(matches!(
+        heap.variable_box_value(variable_box),
+        Some(Value::Fixnum(2))
+    ));
+    assert_eq!(as_fixnum(Variable::Boxed(variable_box).get(&heap)), 2);
     assert_eq!(as_fixnum(Variable::Value(Value::Fixnum(3)).get(&heap)), 3);
 }
 
 #[test]
 fn an_unassigned_variable_has_no_value_until_set() {
     let mut heap = Heap::default();
-    let cell = heap.alloc_box(None);
-    assert!(Variable::Boxed(cell).assigned(&heap).is_none());
+    let variable_box = heap.alloc_variable_box(None);
+    assert!(Variable::Boxed(variable_box).assigned(&heap).is_none());
     assert!(Variable::Unassigned.assigned(&heap).is_none());
     assert!(HeapRef::of_variable(Variable::Unassigned).is_none());
-    heap.set_box(cell, Value::Fixnum(4));
+    heap.set_variable_box(variable_box, Value::Fixnum(4));
     assert!(matches!(
-        Variable::Boxed(cell).assigned(&heap),
+        Variable::Boxed(variable_box).assigned(&heap),
         Some(Value::Fixnum(4))
     ));
 }
@@ -1145,7 +1150,7 @@ fn allocation_counts_slot_and_payload_bytes() {
         ]),
     );
     assert_eq!(added(&heap), mem::size_of::<Slot<ClosureSlot>>() + 2 * 16);
-    heap.alloc_box(Some(Value::Fixnum(1)));
+    heap.alloc_variable_box(Some(Value::Fixnum(1)));
     assert_eq!(added(&heap), mem::size_of::<Slot<Option<Value>>>());
     native(&mut heap, "f");
     assert_eq!(added(&heap), mem::size_of::<Slot<NativeCode>>());

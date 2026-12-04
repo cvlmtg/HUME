@@ -32,6 +32,10 @@ use crate::reader::{Reader, SpanTable};
 use crate::toplevel::TopLevel;
 use crate::value::{Value, eqv};
 
+/// The names SRFI 111 lists under "Specification" (srfi-111.html:73-89): the
+/// exports of `(srfi 111)`.
+pub(crate) const SRFI_111_NAMES: &[&str] = &["box", "box?", "unbox", "set-box!"];
+
 /// The names SRFI 128 lists under "Specification" and "Implementation"
 /// (srfi-128.txt:49-56): the exports of `(srfi 128)`.
 pub(crate) const SRFI_128_NAMES: &[&str] = &[
