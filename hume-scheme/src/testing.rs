@@ -18,7 +18,7 @@ use crate::code::{
 };
 use crate::compiler::{Origin, compile};
 use crate::embedding::{Embedding, Native};
-use crate::error::{Error, Halt, Location, Span};
+use crate::error::{Error, Halt, Location, Source, Span};
 use crate::heap::{
     BytevectorHandle, Census, ClosureHandle, Count, EnvironmentHandle, Freezable, Heap, PairHandle,
     PortHandle, Rooted, VectorHandle, Writable,
@@ -516,7 +516,7 @@ pub(crate) fn compile_source_in(
         datum,
         Origin::Text {
             spans: &spans,
-            source: &Rc::from(SOURCE_NAME),
+            source: &Source::new(SOURCE_NAME, source),
         },
         top,
         environment,
@@ -550,10 +550,7 @@ pub(crate) fn printed(heap: &Heap, value: Value, mode: PrintMode) -> String {
 
 /// The backtrace entry at `span` of [`SOURCE_NAME`].
 pub(crate) fn at(span: Option<Range<usize>>) -> Location {
-    Location {
-        source: SOURCE_NAME.into(),
-        span,
-    }
+    Location::new(Source::new(SOURCE_NAME, ""), span)
 }
 
 /// The op `instr` computes, when it computes one: in a register, or to
@@ -601,7 +598,7 @@ pub(crate) fn form_unit(
     spans: Vec<(u32, Span)>,
 ) -> Rc<Unit> {
     Rc::new(Unit::new(
-        SOURCE_NAME.into(),
+        Source::new(SOURCE_NAME, ""),
         constants,
         Vec::new(),
         vec![Code {

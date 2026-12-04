@@ -94,37 +94,111 @@ pub enum ExitStatus {
     Code(i64),
 }
 
-/// One entry of a backtrace: the source name an evaluation was given, and
-/// the byte range of that source the frame was running.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Location {
-    pub source: Rc<str>,
-    /// `None` for a top-level form that is an atom, which the reader gives
-    /// no span.
-    pub span: Option<Range<usize>>,
+/// A text an evaluation read code from: the name it was given, which
+/// backtraces give, and the text itself.
+#[derive(Debug)]
+pub(crate) struct Source {
+    name: Box<str>,
+    text: Box<str>,
 }
 
-/// A byte range of the source named `source`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+impl Source {
+    pub(crate) fn new(name: impl Into<Box<str>>, text: impl Into<Box<str>>) -> Rc<Self> {
+        Rc::new(Self {
+            name: name.into(),
+            text: text.into(),
+        })
+    }
+
+    pub(crate) fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub(crate) fn text(&self) -> &str {
+        &self.text
+    }
+}
+
+/// One entry of a backtrace: the source an evaluation read the code from,
+/// and the byte range of it the frame was running. Two locations are equal
+/// when they name one source name and one range.
+#[derive(Debug, Clone)]
+pub struct Location {
+    source: Rc<Source>,
+    /// `None` for a top-level form that is an atom, which the reader gives
+    /// no span, and for a datum handed to `eval`, which has no text.
+    span: Option<Range<usize>>,
+}
+
+/// Where a location's range starts in its source.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Position<'a> {
+    /// The line, from 1. A line ends at a ⟨line ending⟩ of R7RS §7.1.1: a
+    /// line feed, a carriage return and a line feed, or a lone carriage
+    /// return.
+    pub line: usize,
+    /// The column, from 1, in characters.
+    pub column: usize,
+    /// The text of the line, without its line ending.
+    pub line_text: &'a str,
+}
+
+impl PartialEq for Location {
+    fn eq(&self, other: &Self) -> bool {
+        self.source.name == other.source.name && self.span == other.span
+    }
+}
+
+impl Eq for Location {}
+
+/// A byte range of the source `source`.
+#[derive(Debug, Clone)]
 pub(crate) struct Span {
-    pub(crate) source: Rc<str>,
+    pub(crate) source: Rc<Source>,
     pub(crate) range: Range<usize>,
 }
 
 impl Location {
-    /// The location of `span`, or of no span in the source named `source`
-    /// when there is none.
-    pub(crate) fn within(source: &Rc<str>, span: Option<&Span>) -> Self {
+    pub(crate) fn new(source: Rc<Source>, span: Option<Range<usize>>) -> Self {
+        Self { source, span }
+    }
+
+    /// The location of `span`, or of no span in `source` when there is
+    /// none.
+    pub(crate) fn within(source: &Rc<Source>, span: Option<&Span>) -> Self {
         match span {
-            Some(span) => Self {
-                source: Rc::clone(&span.source),
-                span: Some(span.range.clone()),
-            },
-            None => Self {
-                source: Rc::clone(source),
-                span: None,
-            },
+            Some(span) => Self::new(Rc::clone(&span.source), Some(span.range.clone())),
+            None => Self::new(Rc::clone(source), None),
         }
+    }
+
+    /// The name the source was given: the one an evaluation was given, or
+    /// the one the include, load or library resolver gave the file.
+    pub fn source_name(&self) -> &str {
+        self.source.name()
+    }
+
+    /// The byte range of the source, if the location has one.
+    pub fn span(&self) -> Option<Range<usize>> {
+        self.span.clone()
+    }
+
+    /// Where the range starts in the source, if the location has one.
+    pub fn position(&self) -> Option<Position<'_>> {
+        let start = self.span.as_ref()?.start;
+        let text = self.source.text();
+        let before = &text[..start];
+        let is_break = |c: char| c == '\n' || c == '\r';
+        let line_start = before.rfind(is_break).map_or(0, |at| at + 1);
+        let line_end = text[start..]
+            .find(is_break)
+            .map_or(text.len(), |at| start + at);
+        let breaks = before.matches(is_break).count() - before.matches("\r\n").count();
+        Some(Position {
+            line: 1 + breaks,
+            column: 1 + text[line_start..start].chars().count(),
+            line_text: &text[line_start..line_end],
+        })
     }
 }
 
@@ -186,11 +260,8 @@ impl Error {
     }
 
     /// `error` read from the source named `source`, located at its offset.
-    pub(crate) fn read(error: ReadError, source: &Rc<str>) -> Self {
-        let location = Location {
-            source: Rc::clone(source),
-            span: Some(error.offset..error.offset),
-        };
+    pub(crate) fn read(error: ReadError, source: &Rc<Source>) -> Self {
+        let location = Location::new(Rc::clone(source), Some(error.offset..error.offset));
         Self::read_error(error).at(location)
     }
 

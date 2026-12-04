@@ -10,7 +10,7 @@ use crate::builtin::{
     BinaryFn, BinaryTwoValuesFn, LeadingFn, NullaryFn, QuaternaryFn, QuinaryFn, Ranged1Fn,
     Ranged2Fn, Ranged3Fn, TernaryFn, UnaryFn, UnaryOptionalFn, UnaryTwoValuesFn, VariadicFn,
 };
-use crate::error::{Error, Span};
+use crate::error::{Error, Source, Span};
 use crate::globals::GlobalSlot;
 use crate::heap::{EnvironmentHandle, Heap};
 use crate::lists::Path;
@@ -380,7 +380,7 @@ pub(crate) struct DirectCall {
 /// another unit.
 pub(crate) struct Unit {
     /// The source name of the evaluation the form was read in.
-    pub(crate) source: Rc<str>,
+    pub(crate) source: Rc<Source>,
     /// The values [`Instr::Constant`] sets registers to.
     pub(crate) constants: Vec<Value>,
     /// The calls [`Instr::CallDirect`] makes.
@@ -394,7 +394,7 @@ pub(crate) struct Unit {
 
 impl Unit {
     pub(crate) fn new(
-        source: Rc<str>,
+        source: Rc<Source>,
         constants: Vec<Value>,
         directs: Vec<DirectCall>,
         codes: Vec<Code>,

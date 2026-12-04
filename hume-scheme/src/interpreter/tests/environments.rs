@@ -582,10 +582,7 @@ fn a_tail_call_of_eval_keeps_its_call_for_the_backtrace() {
     assert_eq!(
         error.backtrace(),
         [
-            Location {
-                source: "eval".into(),
-                span: None,
-            },
+            Location::new(Source::new("eval", ""), None),
             at(Some(span_of(
                 source,
                 "(eval '(if) (interaction-environment))"
@@ -624,10 +621,7 @@ fn load_evaluates_a_file_form_by_form() {
     // The unterminated list opens after `(define c 1) `.
     assert_eq!(
         error.backtrace().first(),
-        Some(&Location {
-            source: "half.scm".into(),
-            span: Some(13..13),
-        })
+        Some(&Location::new(Source::new("half.scm", ""), Some(13..13)))
     );
     assert_values(&mut interpreter, &[("c", "1")]);
 
@@ -667,10 +661,7 @@ fn load_evaluates_a_file_form_by_form() {
     assert_eq!(
         error.backtrace(),
         [
-            Location {
-                source: "bad.scm".into(),
-                span: Some(span_of(bad, "(1 2)")),
-            },
+            Location::new(Source::new("bad.scm", ""), Some(span_of(bad, "(1 2)"))),
             at(Some(0..source.len())),
         ]
     );

@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use crate::builtin::{self, Environments};
 use crate::compiler::{Environment, IncludeResolver};
-use crate::error::Error;
+use crate::error::{Error, Source};
 use crate::heap::{EnvironmentHandle, Heap, HeapRef, StringHandle};
 use crate::host::Host;
 use crate::keywords;
@@ -28,7 +28,7 @@ pub(crate) struct TopLevel {
     /// Finds the files of an `include`.
     pub(crate) include_resolver: Option<Box<IncludeResolver>>,
     /// The name of the source of every unit `eval` compiles.
-    eval_source: Rc<str>,
+    eval_source: Rc<Source>,
     #[cfg(test)]
     pub(crate) stats: TopLevelStats,
 }
@@ -83,7 +83,7 @@ impl TopLevel {
             interaction: environments.interaction,
             libraries: Libraries::default(),
             include_resolver: None,
-            eval_source: Rc::from("eval"),
+            eval_source: Source::new("eval", ""),
             #[cfg(test)]
             stats: TopLevelStats::default(),
         };
@@ -125,7 +125,7 @@ impl TopLevel {
         self.interaction
     }
 
-    pub(crate) fn eval_source(&self) -> &Rc<str> {
+    pub(crate) fn eval_source(&self) -> &Rc<Source> {
         &self.eval_source
     }
 
@@ -157,7 +157,7 @@ impl TopLevel {
     ) -> Result<(String, String), Error> {
         let name = heap.string(filename).to_str().into_owned();
         let (resolved, text) = self
-            .find_file(&name, including.map(|reading| &**reading.name()))
+            .find_file(&name, including.map(|reading| reading.source().name()))
             .map_err(|reason| {
                 let reason = Value::String(heap.alloc_string(reason));
                 Error::include_failed(Value::String(filename), reason)
@@ -189,34 +189,37 @@ impl TopLevel {
 pub(crate) struct Reading(Rc<Open>);
 
 struct Open {
-    name: Rc<str>,
+    source: Rc<Source>,
     outer: Option<Reading>,
 }
 
 impl Reading {
-    /// The file `name`, which no include read.
-    pub(crate) fn root(name: Rc<str>) -> Self {
-        Self(Rc::new(Open { name, outer: None }))
+    /// The file `source`, which no include read.
+    pub(crate) fn root(source: Rc<Source>) -> Self {
+        Self(Rc::new(Open {
+            source,
+            outer: None,
+        }))
     }
 
-    /// The file `name`, which an include read from this one.
-    pub(crate) fn enter(&self, name: Rc<str>) -> Self {
+    /// The file `source`, which an include read from this one.
+    pub(crate) fn enter(&self, source: Rc<Source>) -> Self {
         Self(Rc::new(Open {
-            name,
+            source,
             outer: Some(self.clone()),
         }))
     }
 
-    /// The name of the file.
-    pub(crate) fn name(&self) -> &Rc<str> {
-        &self.0.name
+    /// The file.
+    pub(crate) fn source(&self) -> &Rc<Source> {
+        &self.0.source
     }
 
     /// Whether the file `name` is this one or one it was included from.
     pub(crate) fn includes(&self, name: &str) -> bool {
         let mut reading = Some(self);
         while let Some(Reading(open)) = reading {
-            if *open.name == *name {
+            if open.source.name() == name {
                 return true;
             }
             reading = open.outer.as_ref();
@@ -240,17 +243,16 @@ pub(crate) fn filenames(items: impl IntoIterator<Item = Value>) -> Option<Vec<St
     (!filenames.is_empty()).then_some(filenames)
 }
 
-/// Every datum of `text`, the text of the file `source`, each with the
-/// spans the reader recorded for it, read as if the text began with
-/// `#!fold-case` when `fold_case` is set. R7RS §4.1.7: an include reads
-/// its files "as if by repeated applications of read".
+/// Every datum of the text of the file `source`, each with the spans the
+/// reader recorded for it, read as if the text began with `#!fold-case`
+/// when `fold_case` is set. R7RS §4.1.7: an include reads its files "as if
+/// by repeated applications of read".
 pub(crate) fn read_data(
     heap: &mut Heap,
-    source: &Rc<str>,
-    text: &str,
+    source: &Rc<Source>,
     fold_case: bool,
 ) -> Result<Vec<(Value, SpanTable)>, Error> {
-    let mut reader = Reader::new(text);
+    let mut reader = Reader::new(source.text());
     if fold_case {
         reader = reader.folding_case();
     }

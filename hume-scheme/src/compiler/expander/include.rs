@@ -10,7 +10,7 @@ use std::rc::Rc;
 use super::derived::sequence;
 use super::stx::{OpenObjects, ProperRest, Stx};
 use super::{Expander, Site, Spans};
-use crate::error::{Error, Span};
+use crate::error::{Error, Source, Span};
 use crate::features::FEATURES;
 use crate::heap::{Heap, HeapRef, StringHandle};
 use crate::library::{Libraries, LibraryName};
@@ -240,7 +240,7 @@ const OPERATORS: [(Symbol, Operator); 3] = [
 
 /// A source an `include` read, by identity: each read of a file is a source
 /// of its own.
-pub(super) struct SourceRead(Rc<str>);
+pub(super) struct SourceRead(Rc<Source>);
 
 impl PartialEq for SourceRead {
     fn eq(&self, other: &Self) -> bool {
@@ -278,8 +278,8 @@ impl Expander<'_> {
         let reading = including.map(|source| self.spans.reading(source));
         let found = self.top.find_include(self.heap, filename, reading.as_ref());
         let (resolved, text) = found.map_err(|error| error.at(self.location(site)))?;
-        let source: Rc<str> = Rc::from(resolved);
-        let data = read_data(self.heap, &source, &text, fold_case)
+        let source = Source::new(resolved, text);
+        let data = read_data(self.heap, &source, fold_case)
             .map_err(|error| error.at(self.location(site)))?;
         let inside = match &reading {
             Some(reading) => reading.enter(Rc::clone(&source)),
@@ -307,7 +307,7 @@ impl Expander<'_> {
 impl Spans<'_> {
     /// The file the forms of `source` were read from: the one an include of
     /// this expansion read, or a file no include read.
-    fn reading(&self, source: Rc<str>) -> Reading {
+    fn reading(&self, source: Rc<Source>) -> Reading {
         match self.reads.get(&SourceRead(Rc::clone(&source))) {
             Some(reading) => reading.clone(),
             None => Reading::root(source),

@@ -10,7 +10,7 @@ use crate::code::{
     UnaryOp,
 };
 use crate::embedding::Native;
-use crate::error::{Error, Location};
+use crate::error::{Error, Location, Source};
 use crate::heap::{Census, ClosureHandle, Collection, EnvironmentHandle};
 use crate::lists;
 use crate::printer::PrintMode;
@@ -32,6 +32,7 @@ mod exit;
 mod extended_formals;
 mod host;
 mod libraries;
+mod locations;
 mod maps;
 mod natives;
 mod opaque;
@@ -210,10 +211,7 @@ fn backtrace_entries_carry_the_evaluations_source_name() {
     );
     assert_eq!(
         error.backtrace(),
-        [Location {
-            source: "b".into(),
-            span: None
-        }]
+        [Location::new(Source::new("b", ""), None)]
     );
     let error = halt_error(
         detached(interpreter.eval(&mut (), "c", "(if #t h 1)")),
@@ -221,10 +219,7 @@ fn backtrace_entries_carry_the_evaluations_source_name() {
     );
     assert_eq!(
         error.backtrace(),
-        [Location {
-            source: "c".into(),
-            span: Some(0..11)
-        }]
+        [Location::new(Source::new("c", ""), Some(0..11))]
     );
 }
 
@@ -708,14 +703,8 @@ fn a_closure_from_one_evaluation_called_from_another_has_both_source_names() {
     assert_eq!(
         error.backtrace(),
         [
-            Location {
-                source: "a".into(),
-                span: Some(12..23),
-            },
-            Location {
-                source: "b".into(),
-                span: Some(0..3),
-            },
+            Location::new(Source::new("a", ""), Some(12..23)),
+            Location::new(Source::new("b", ""), Some(0..3)),
         ]
     );
 }
@@ -2512,10 +2501,10 @@ fn an_error_in_a_tail_call_keeps_the_callers_frame() {
         assert_eq!(
             error.backtrace(),
             [
-                Location {
-                    source: "definitions".into(),
-                    span: Some(span_of(definitions, inner)),
-                },
+                Location::new(
+                    Source::new("definitions", ""),
+                    Some(span_of(definitions, inner))
+                ),
                 at(Some(0..call.len())),
             ],
             "{call}"
@@ -3078,17 +3067,17 @@ fn include_reads_files_through_the_resolver() {
     let start = bad.find("(1 2)").expect("the file has the call");
     assert_eq!(
         error.backtrace(),
-        [Location {
-            source: "bad.scm".into(),
-            span: Some(start..start + "(1 2)".len()),
-        }]
+        [Location::new(
+            Source::new("bad.scm", ""),
+            Some(start..start + "(1 2)".len())
+        )]
     );
     assert_eq!(
         eval_error(&mut interpreter, "(begin (include \"bad.scm\") 1)").backtrace(),
-        [Location {
-            source: "bad.scm".into(),
-            span: Some(start..start + "(1 2)".len()),
-        }]
+        [Location::new(
+            Source::new("bad.scm", ""),
+            Some(start..start + "(1 2)".len())
+        )]
     );
 
     let mut heap = Heap::default();
@@ -3107,10 +3096,10 @@ fn include_reads_files_through_the_resolver() {
     assert_eq!(
         error.backtrace(),
         [
-            Location {
-                source: "broken.scm".into(),
-                span: Some(read_error.offset..read_error.offset),
-            },
+            Location::new(
+                Source::new("broken.scm", ""),
+                Some(read_error.offset..read_error.offset)
+            ),
             at(Some(0..include.len())),
         ]
     );
@@ -3251,7 +3240,7 @@ fn a_file_that_includes_itself_is_an_error() {
             ],
             "{source}"
         );
-        assert_eq!(error.backtrace()[0].source.as_ref(), including, "{source}");
+        assert_eq!(error.backtrace()[0].source_name(), including, "{source}");
         assert_eq!(error.kind(), ErrorKind::Other, "{source}");
     }
     assert_values(
@@ -3317,10 +3306,10 @@ fn an_included_file_is_named_as_the_resolver_resolved_it() {
         assert_eq!(error.message(), "not a procedure", "{source}");
         assert_eq!(
             error.backtrace(),
-            [Location {
-                source: resolved.into(),
-                span: Some(span_of(text, call)),
-            }],
+            [Location::new(
+                Source::new(resolved, ""),
+                Some(span_of(text, call))
+            )],
             "{source}"
         );
     }

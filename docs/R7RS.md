@@ -252,7 +252,11 @@ raise point are dead while the clauses run.
 **Errors.** A native procedure returns a `Result`. The VM raises an `Err` as an
 error object, so `guard` and `with-exception-handler` catch errors from Rust as
 they catch errors from Scheme. An error no handler catches reaches the embedder
-with its message, its irritants and a backtrace of source spans.
+with its message, its irritants and a backtrace of source spans. The code compiled
+from a text keeps the text, the one the reader already copied, so each entry gives
+its source's name, its byte range and, from the text, the line and the column in
+characters it starts at with the text of that line, which an embedder shows as it
+counts columns. A datum handed to `eval` has no text, and its entries no range.
 
 **Results.** `eval`, `run_program` and `call` return their value or halt as a
 `Fresh`, which holds a shared borrow of the interpreter beside it and reads it

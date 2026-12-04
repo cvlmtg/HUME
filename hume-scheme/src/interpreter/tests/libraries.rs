@@ -1224,7 +1224,7 @@ fn a_library_loads_once_per_interpreter() {
         error
             .backtrace()
             .iter()
-            .any(|location| &*location.source == "(broken).sld"),
+            .any(|location| location.source_name() == "(broken).sld"),
         "{:?}",
         error.backtrace()
     );
@@ -1281,10 +1281,7 @@ fn unknown_and_mismatched_sources_are_refused() {
 
 /// The backtrace entry at `range` of the source named `source`.
 fn located(source: &str, range: Range<usize>) -> Location {
-    Location {
-        source: source.into(),
-        span: Some(range),
-    }
+    Location::new(Source::new(source, ""), Some(range))
 }
 
 #[test]

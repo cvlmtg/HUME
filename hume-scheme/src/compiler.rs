@@ -42,7 +42,7 @@ use crate::code::{
     Arithmetic, BinaryOp, CaptureSource, Clause, Clauses, Code, Direct, DirectCall, ExtendedClause,
     InlineOp, Instr, NumericOp, Reg, Relation, Takes, TernaryOp, UnaryOp, Unit, span_at,
 };
-use crate::error::{Error, Location, Span};
+use crate::error::{Error, Location, Source, Span};
 use crate::heap::{ClosureHandle, EnvironmentHandle, Heap, NativeHandle};
 use crate::library::import_declaration;
 use crate::reader::SpanTable;
@@ -71,7 +71,7 @@ pub(crate) enum Origin<'a> {
     /// they are immutable.
     Text {
         spans: &'a SpanTable,
-        source: &'a Rc<str>,
+        source: &'a Rc<Source>,
     },
     /// A datum handed to `eval`. It has no spans, and its constants keep
     /// their mutability. R7RS §3.4 makes a literal constant of source text
@@ -82,7 +82,7 @@ pub(crate) enum Origin<'a> {
 impl<'a> Origin<'a> {
     /// The source the datum was read from, which an include in it is
     /// included from; none for a datum given to `eval`.
-    pub(crate) fn source(self) -> Option<&'a Rc<str>> {
+    pub(crate) fn source(self) -> Option<&'a Rc<Source>> {
         match self {
             Self::Text { source, .. } => Some(source),
             Self::Data => None,
@@ -91,7 +91,7 @@ impl<'a> Origin<'a> {
 
     /// The name backtraces give the datum's source: the source's own, or
     /// `top`'s name for the data `eval` runs.
-    pub(crate) fn name<'t>(self, top: &'t TopLevel) -> &'t Rc<str>
+    pub(crate) fn name<'t>(self, top: &'t TopLevel) -> &'t Rc<Source>
     where
         'a: 't,
     {
@@ -105,10 +105,10 @@ impl<'a> Origin<'a> {
             Self::Text { spans, .. } => Some(spans),
             Self::Data => None,
         };
-        Location {
-            source: Rc::clone(self.name(top)),
-            span: spans.and_then(|table| table.get(value).or_else(|| table.get(enclosing))),
-        }
+        Location::new(
+            Rc::clone(self.name(top)),
+            spans.and_then(|table| table.get(value).or_else(|| table.get(enclosing))),
+        )
     }
 }
 
@@ -153,14 +153,11 @@ impl Imports {
 
     /// Checks the end of a text named `source`: a program with no import
     /// declaration is an error.
-    pub(crate) fn finish(self, source: &Rc<str>) -> Result<(), Error> {
+    pub(crate) fn finish(self, source: &Rc<Source>) -> Result<(), Error> {
         match self {
-            Self::Leading(Stage::Expecting) => {
-                Err(Error::program_has_no_import_declaration(Location {
-                    source: Rc::clone(source),
-                    span: None,
-                }))
-            }
+            Self::Leading(Stage::Expecting) => Err(Error::program_has_no_import_declaration(
+                Location::new(Rc::clone(source), None),
+            )),
             Self::Leading(Stage::Importing | Stage::Started) | Self::Anywhere | Self::Nowhere => {
                 Ok(())
             }

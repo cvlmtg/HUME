@@ -57,7 +57,7 @@ mod vm;
 
 pub use code::Arity;
 pub use embedding::{Embedding, Native, NativeFn};
-pub use error::{Error, ErrorKind, ExitStatus, Halt, Location};
+pub use error::{Error, ErrorKind, ExitStatus, Halt, Location, Position};
 pub use heap::{
     BagHandle, BytevectorHandle, ClosureHandle, ComparatorHandle, EnvironmentHandle,
     ErrorObjectHandle, HashmapHandle, Heap, MappingHandle, NativeHandle, OpaqueHandle, PairHandle,

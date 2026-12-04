@@ -1,5 +1,6 @@
 use super::*;
 use crate::compiler::IncludeResolver;
+use crate::error::Source;
 use crate::interpreter::Interpreter;
 use crate::printer::PrintMode;
 use crate::testing::{
@@ -93,7 +94,7 @@ fn with_expander<T>(
         assert!(compilation.result.is_ok(), "{definition} does not compile");
     }
     let (datum, spans) = read_sole(source, &mut heap);
-    let name: Rc<str> = Rc::from(SOURCE_NAME);
+    let name = Source::new(SOURCE_NAME, source);
     top.include_resolver = resolver;
     let environment = top.interaction();
     let expander = Expander::new(
@@ -563,7 +564,7 @@ fn expansion_built_nodes_take_the_use_span() {
             Stx::of(Value::EmptyList),
         );
         let span = Span {
-            source: Rc::from(SOURCE_NAME),
+            source: Source::new(SOURCE_NAME, ""),
             range: 3..9,
         };
         expander

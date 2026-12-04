@@ -83,7 +83,7 @@ use crate::compiler::{
     Environment, ImportConflict, Imports, Origin, TopLevelForm, compile, top_level_form,
 };
 use crate::embedding::Natives;
-use crate::error::{Error, Halt, Location};
+use crate::error::{Error, Halt, Location, Source};
 use crate::heap::{EnvironmentHandle, Heap, Rooted, StringHandle};
 use crate::library::{
     Declaration, Found, ImportSet, Included, Library, LibraryName, Loading, define_library,
@@ -272,7 +272,7 @@ pub(crate) struct Text {
     environment: EnvironmentHandle,
     /// The name of the text: the one its embedder gave it, or the one the
     /// include resolver gave the file.
-    source: Rc<str>,
+    source: Rc<Source>,
     reader: Suspended,
     /// Where the text's import declarations may be.
     imports: Imports,
@@ -303,8 +303,8 @@ impl Text {
     ) -> Self {
         Self {
             environment,
-            source: Rc::from(name),
-            reader: Suspended::new(Box::from(source), false),
+            source: Source::new(name, source),
+            reader: Suspended::new(false),
             imports,
             delivered: Delivered::Last,
         }
@@ -323,8 +323,8 @@ impl Text {
     ) -> Self {
         Self {
             environment,
-            source: Rc::from(source),
-            reader: Suspended::new(contents.into_boxed_str(), fold_case),
+            source: Source::new(source, contents),
+            reader: Suspended::new(fold_case),
             imports,
             delivered: Delivered::Unspecified,
         }
@@ -340,7 +340,7 @@ impl Text {
     ) -> Result<Option<TopLevelForm>, Error> {
         let Some((datum, spans)) = self
             .reader
-            .read_next(heap)
+            .read_next(heap, self.source.text())
             .map_err(|error| Error::read(error, &self.source))?
         else {
             self.imports.finish(&self.source)?;
@@ -746,9 +746,9 @@ impl Vm {
     ) -> Result<(), Error> {
         let start = self.admit(Place::Above)?;
         let Unloaded { name, source, text } = unloaded;
-        let source: Rc<str> = Rc::from(source);
+        let source = Source::new(source, text);
         let not_it = || Error::library_source_does_not_define(name.datum());
-        let mut reader = Reader::new(&text);
+        let mut reader = Reader::new(source.text());
         let (form, spans) = reader
             .read(heap)
             .map_err(|error| Error::read(error, &source))?
@@ -769,10 +769,7 @@ impl Vm {
             loading: top.libraries.start_loading(&name),
             _form: heap.root(form),
             exports: Vec::new(),
-            at: Location {
-                source: Rc::clone(&source),
-                span: spans.get(form),
-            },
+            at: Location::new(Rc::clone(&source), spans.get(form)),
             cursors: Vec::new(),
         };
         load.cursors.push(Cursor {
@@ -806,11 +803,8 @@ impl LibraryLoad {
                 continue;
             };
             let (spans, reading) = (Rc::clone(&cursor.spans), cursor.reading.clone());
-            let source = Rc::clone(reading.name());
-            self.at = Location {
-                source: Rc::clone(&source),
-                span: spans.get(item.datum()),
-            };
+            let source = Rc::clone(reading.source());
+            self.at = Location::new(Rc::clone(&source), spans.get(item.datum()));
             let origin = Origin::Text {
                 spans: &spans,
                 source: &source,
@@ -878,8 +872,8 @@ impl LibraryLoad {
         source: String,
         text: &str,
     ) -> Result<(), Error> {
-        let source: Rc<str> = Rc::from(source);
-        let data = read_data(heap, &source, text, false)?;
+        let source = Source::new(source, text);
+        let data = read_data(heap, &source, false)?;
         let inside = reading.enter(source);
         for (datum, spans) in data.into_iter().rev() {
             self.cursors.push(Cursor {

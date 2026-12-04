@@ -617,16 +617,14 @@ enum DatumStart {
 /// A reader of a text between two of its datums, which a frame keeps
 /// to read the text one datum per round with one reader's buffers.
 pub(crate) struct Suspended {
-    text: Box<str>,
     state: State,
 }
 
 impl Suspended {
-    /// The reader of `text` from its start, as if it began with
+    /// The reader of a text from its start, as if it began with
     /// `#!fold-case` when `fold_case` is set.
-    pub(crate) fn new(text: Box<str>, fold_case: bool) -> Self {
+    pub(crate) fn new(fold_case: bool) -> Self {
         Self {
-            text,
             state: State {
                 folds_case: fold_case,
                 objects: Objects::recording(),
@@ -635,11 +633,11 @@ impl Suspended {
         }
     }
 
-    /// Reads the next datum of the text, from where the last read stopped,
-    /// as [`Reader::read`] does.
-    pub(crate) fn read_next(&mut self, heap: &mut Heap) -> ReadResult {
+    /// Reads the next datum of `text`, the text it was made for, from where
+    /// the last read stopped, as [`Reader::read`] does.
+    pub(crate) fn read_next(&mut self, heap: &mut Heap, text: &str) -> ReadResult {
         let mut reader = Reader {
-            input: Input::Whole(&self.text),
+            input: Input::Whole(text),
             state: mem::take(&mut self.state),
         };
         let read = reader.read(heap);

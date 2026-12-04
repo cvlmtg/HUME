@@ -1,7 +1,7 @@
 use super::*;
 use crate::code::{Arity, Reg, Takes};
 use crate::embedding::{Calls, NativeFn};
-use crate::error::Span;
+use crate::error::{Source, Span};
 use crate::heap::Heap;
 use crate::testing::{
     SOURCE_NAME, as_fixnum, as_pair, at, compile_form, fill_to_the_floor, form_unit, halt_error,
@@ -133,7 +133,7 @@ fn a_native_error_gets_the_calling_frames_span() {
         vec![(
             2,
             Span {
-                source: SOURCE_NAME.into(),
+                source: Source::new(SOURCE_NAME, ""),
                 range: 5..12,
             },
         )],
