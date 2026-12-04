@@ -110,6 +110,7 @@ use crate::code::{Exit, Raise};
 use crate::error::{Error, ExitStatus, Halt};
 use crate::heap::{Carried, Heap, NativeCode, NativeHandle, PromiseState};
 use crate::ports::{self, Content, Direction};
+use crate::printer::{PrintMode, Printing};
 use crate::value::{Value, procedure};
 
 /// A call of a builtin that runs in a control frame, as
@@ -209,6 +210,8 @@ pub(super) enum Control {
     Port(PortCall, Porting),
     /// `force` of a promise that is not yet forced.
     Force(Forcing),
+    /// A print in progress, which each round takes a part of to its port.
+    Print(Box<Printing>),
 }
 
 impl Control {
@@ -225,6 +228,7 @@ impl Control {
             | Control::Leave { .. }
             | Control::MakeParameter(_)
             | Control::Port(..)
+            | Control::Print(_)
             | Control::Force(_) => {
                 unreachable!("only a wind, handler or parameterize frame keeps an environment")
             }
@@ -254,6 +258,7 @@ impl Control {
             | Control::MakeParameter(_)
             | Control::Parameterize { .. }
             | Control::Port(..)
+            | Control::Print(_)
             | Control::Force(_) => {
                 unreachable!("only a driver that leaves winds keeps a leaving state")
             }
@@ -282,6 +287,7 @@ impl Control {
             | Control::MakeParameter(_)
             | Control::Parameterize { .. }
             | Control::Port(..)
+            | Control::Print(_)
             | Control::Force(_) => {
                 unreachable!("only a driver that leaves winds keeps a leaving state")
             }
@@ -301,6 +307,7 @@ impl Control {
             | Control::MakeParameter(_)
             | Control::Parameterize { .. }
             | Control::Port(..)
+            | Control::Print(_)
             | Control::Force(_) => unreachable!("only a driver that leaves winds calls an after"),
         }
     }
@@ -425,6 +432,12 @@ pub(super) enum Porting {
     /// slots: the next round closes the port and delivers them.
     Return,
 }
+
+/// The slot of the value a print frame prints.
+const PRINTED: usize = 0;
+
+/// The slot of the port a print frame prints to.
+const PRINTED_TO: usize = 1;
 
 /// The slot of a port frame's port, which holds the file name until the
 /// frame opens the file.
@@ -571,7 +584,8 @@ impl Controlling {
                 ..
             }
             | Control::Port(_, Porting::Call)
-            | Control::Force(Forcing::Step) => {
+            | Control::Force(Forcing::Step)
+            | Control::Print(_) => {
                 unreachable!("a control frame awaits no call before a round that makes one")
             }
         }
@@ -701,7 +715,63 @@ impl Vm {
             } => Ok(self.parameterize_round(heap, control, base, stage, bindings, outer)?),
             Control::Port(call, stage) => Ok(self.port_round(heap, control, base, call, stage)?),
             Control::Force(stage) => Ok(self.force_round(heap, control, base, stage)?),
+            Control::Print(_) => Ok(self.print_round(heap, control, base)?),
         }
+    }
+
+    /// Prints the value below the top value of the stack, its port, in
+    /// `mode`, for a call made where `place` says, once the ceiling admits
+    /// a print frame there: a round of the print at once, after which the
+    /// unspecified value takes the place of the call when the print has
+    /// ended, as a native's value does, and the print frame for the rounds
+    /// left otherwise. A print the ceiling refuses writes nothing, however
+    /// short.
+    pub(super) fn print(
+        &mut self,
+        heap: &mut Heap,
+        mode: PrintMode,
+        argc: usize,
+        place: Place,
+    ) -> Result<(), Error> {
+        let start = self.admit(place)?;
+        let base = self.stacks.height() - argc;
+        let port = self.stacks[base + PRINTED_TO];
+        let mut printing = Printing::new(heap, self.stacks[base + PRINTED], mode);
+        if ports::print_round(heap, port, &mut printing)? {
+            self.stacks.cut_values(base - 1);
+            self.stacks.push(Value::Unspecified);
+            if let Place::InPlace = place {
+                self.stacks.end_keeping(1);
+            }
+            return Ok(());
+        }
+        let site = self.site_at(heap, place);
+        let control = Control::Print(Box::new(printing));
+        self.start(
+            base,
+            Activation::Control(Controlling { control, site }),
+            start,
+        );
+        Ok(())
+    }
+
+    /// Takes the next part of the print of a print frame whose slots start
+    /// at the stack index `base` to its port, and ends the frame once the
+    /// print has ended.
+    fn print_round(
+        &mut self,
+        heap: &mut Heap,
+        control: ControlIndex,
+        base: usize,
+    ) -> Result<(), Error> {
+        let port = self.stacks[base + PRINTED_TO];
+        let Control::Print(printing) = &mut self.stacks.controlling(control).control else {
+            unreachable!("a print round runs a print frame");
+        };
+        if ports::print_round(heap, port, printing)? {
+            self.stacks.end_with(Value::Unspecified);
+        }
+        Ok(())
     }
 
     /// Checks the arguments of a port frame whose slots start at the stack

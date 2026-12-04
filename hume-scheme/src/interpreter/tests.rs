@@ -2254,6 +2254,41 @@ fn the_recursion_limit_bounds_non_tail_depth() {
 }
 
 #[test]
+fn a_print_the_ceiling_refuses_writes_nothing() {
+    // (down k v) runs in k + 3 frames, as in the test above, and its print
+    // takes one more.
+    let mut interpreter = Interpreter::new();
+    interpreter.set_recursion_limit(50);
+    eval(
+        &mut interpreter,
+        "(define port #f) \
+         (define long (let build ((i 0) (l '())) (if (= i 5000) l (build (+ i 1) (cons i l))))) \
+         (define (down n v) (if (zero? n) (begin (write v port) 0) (+ 1 (down (- n 1) v))))",
+    );
+    for value in ["\"abc\"", "long"] {
+        eval(&mut interpreter, "(set! port (open-output-string))");
+        let error = eval_error(&mut interpreter, &format!("(down 47 {value})"));
+        assert_eq!(error.message(), "recursion limit exceeded", "{value}");
+        assert_eq!(
+            eval_written(&mut interpreter, "(get-output-string port)"),
+            "\"\"",
+            "{value}"
+        );
+    }
+    eval(&mut interpreter, "(set! port (open-output-string))");
+    eval(&mut interpreter, "(down 46 long)");
+    let numbers = (0..5000)
+        .rev()
+        .map(|i| i.to_string())
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert_eq!(
+        eval_written(&mut interpreter, "(get-output-string port)"),
+        format!("\"({numbers})\"")
+    );
+}
+
+#[test]
 fn an_escape_a_guard_match_and_a_failed_run_leave_the_frames_consistent() {
     let mut interpreter = Interpreter::new();
     for (source, expected) in [

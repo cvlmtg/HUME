@@ -175,3 +175,34 @@ fn another_thread_interrupts_a_running_loop() {
     let work = interpreter.vm.stats.dispatched - dispatched;
     assert!(work < 100 * LONG, "ran on for {work} steps");
 }
+
+#[test]
+fn another_thread_interrupts_a_print_between_two_of_its_rounds() {
+    let (mut interpreter, mut probe) = interrupting();
+    eval_in(
+        &mut interpreter,
+        &mut probe,
+        "(define port (open-output-string)) \
+         (define tower (let build ((i 0) (t '())) (if (= i 22) t (build (+ i 1) (cons t t)))))",
+    );
+    let stopper = stop_once_started(&interpreter, &mut probe);
+    let outcome = detached(interpreter.eval(
+        &mut probe,
+        SOURCE_NAME,
+        "(started!) (write-simple tower port)",
+    ));
+    join_stopper(&mut probe, stopper);
+    assert!(matches!(outcome, Err(Halt::Interrupted)), "{outcome:?}");
+    interpreter.clear_interrupt();
+    let written = eval_in(
+        &mut interpreter,
+        &mut probe,
+        "(string-length (get-output-string port))",
+    );
+    // The whole text holds an opening parenthesis for each of the 2^22
+    // leaves of the tower's unfolding.
+    assert!(
+        as_fixnum(written) < 1 << 22,
+        "{written:?} characters written"
+    );
+}

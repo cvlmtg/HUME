@@ -876,3 +876,14 @@ fn error_objects_keep_their_message_and_irritants_verbatim() {
         ],
     );
 }
+
+#[test]
+fn an_uncaught_error_message_far_longer_than_its_object_is_cut() {
+    let mut interpreter = Interpreter::new();
+    let error = eval_error(
+        &mut interpreter,
+        "(error (let build ((i 0) (t '())) (if (= i 20) t (build (+ i 1) (cons t t)))))",
+    );
+    assert_eq!(error.message().len(), crate::control::MESSAGE_LIMIT);
+    assert!(error.message().starts_with("((((("), "{}", error.message());
+}

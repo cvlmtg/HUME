@@ -27,7 +27,7 @@ use crate::host::Host;
 use crate::interpreter::{Fresh, Interpreter};
 use crate::library::{Found, Library, LibraryName, LibraryNamePart};
 use crate::lists;
-use crate::printer::{PrintMode, print};
+use crate::printer::{PrintMode, Printed, print};
 use crate::reader::{Reader, SpanTable};
 use crate::toplevel::TopLevel;
 use crate::value::{Value, eqv};
@@ -541,11 +541,23 @@ pub(crate) fn unit_of(heap: &Heap, form: ClosureHandle) -> Rc<Unit> {
     Rc::clone(&heap.closure(form).code.unit)
 }
 
-/// The text `print` gives `value` in `mode`.
+/// The text `print` gives `value` in `mode`, which it prints whole.
 pub(crate) fn printed(heap: &Heap, value: Value, mode: PrintMode) -> String {
     let mut text = String::new();
-    print(heap, value, mode, &mut text);
+    assert_eq!(
+        print(heap, value, mode, &mut text, usize::MAX),
+        Printed::Whole
+    );
     text
+}
+
+/// `depth` pairs, each holding the one after it as its car and its cdr, the
+/// last holding `()`: a value of `depth` objects whose unfolding has
+/// 2^`depth` leaves.
+pub(crate) fn shared_tower(heap: &mut Heap, depth: usize) -> Value {
+    (0..depth).fold(Value::EmptyList, |next, _| {
+        Value::Pair(heap.alloc_pair(next, next))
+    })
 }
 
 /// The backtrace entry at `span` of [`SOURCE_NAME`].

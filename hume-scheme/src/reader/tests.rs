@@ -897,7 +897,7 @@ fn a_cycle_through_a_vector_and_a_pair_reads_back_as_written() {
     for source in ["#0=#(1 (2 . #0#))", "#0=(1 #(2 #0#))"] {
         let (heap, _, value) = read_value(source);
         let mut written = String::new();
-        print(&heap, value, PrintMode::Write, &mut written);
+        print(&heap, value, PrintMode::Write, &mut written, usize::MAX);
         assert_eq!(written, source);
     }
     let (heap, _, value) = read_value("#0=#(1 (2 . #0#))");
@@ -1358,7 +1358,7 @@ fn outcomes(reader: &mut Reader<'_>) -> Vec<Result<String, ReadError>> {
         match reader.read(&mut heap) {
             Ok(Some((datum, _))) => {
                 let mut text = String::new();
-                print(&heap, datum, PrintMode::Write, &mut text);
+                print(&heap, datum, PrintMode::Write, &mut text, usize::MAX);
                 outcomes.push(Ok(text));
             }
             Ok(None) => return outcomes,

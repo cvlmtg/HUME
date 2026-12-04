@@ -172,7 +172,7 @@ fn same_structure(heap: &Heap, a: Value, b: Value) -> bool {
 
 fn written(heap: &Heap, value: Value) -> String {
     let mut text = String::new();
-    print(heap, value, PrintMode::Write, &mut text);
+    print(heap, value, PrintMode::Write, &mut text, usize::MAX);
     text
 }
 

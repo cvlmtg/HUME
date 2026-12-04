@@ -337,7 +337,13 @@ fn start_ups(engine: &str, runs: usize) -> Duration {
 
 fn written(value: &Fresh<'_, Value>) -> String {
     let mut text = String::new();
-    print(value.heap(), *value.get(), PrintMode::Write, &mut text);
+    print(
+        value.heap(),
+        *value.get(),
+        PrintMode::Write,
+        &mut text,
+        usize::MAX,
+    );
     text
 }
 

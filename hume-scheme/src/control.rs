@@ -65,9 +65,20 @@ pub(crate) fn uncaught(heap: &Heap, object: Value) -> Error {
         irritants.push(heap.car(pair));
     }
     let mut message = String::new();
-    print(heap, slot.message, PrintMode::Display, &mut message);
+    print(
+        heap,
+        slot.message,
+        PrintMode::Display,
+        &mut message,
+        MESSAGE_LIMIT,
+    );
     Error::new(message, irritants).of_kind(slot.kind)
 }
+
+/// The bytes of the text of an uncaught error object's message past which
+/// it is cut, so a message object that prints without end, or far longer
+/// than it is, still ends the run.
+pub(crate) const MESSAGE_LIMIT: usize = 4096;
 
 fn is_procedure(_: &mut Heap, a: Value) -> Result<Value, Error> {
     Ok(Value::Bool(a.procedure().is_some()))

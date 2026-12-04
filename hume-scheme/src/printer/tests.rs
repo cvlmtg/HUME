@@ -7,8 +7,8 @@ use crate::interpreter::Interpreter;
 use crate::lists;
 use crate::symbol::Symbol;
 use crate::testing::{
-    MILLION, as_pair, car_chain, caught, cycle, eval, eval_written, printed, read_sole, singleton,
-    vector_chain, writable,
+    MILLION, as_pair, car_chain, caught, cycle, eval, eval_written, printed, read_sole,
+    shared_tower, singleton, vector_chain, writable,
 };
 
 const MODES: [PrintMode; 4] = [
@@ -341,6 +341,16 @@ fn write_references_a_cycle_after_its_label() {
     let second = as_pair(heap.car(as_pair(heap.cdr(read))));
     assert_eq!(first, second);
     assert_eq!(as_pair(heap.cdr(first)), first);
+}
+
+/// The objects the label pass labels in `value` under `rule`, run to its
+/// end.
+fn labels(heap: &Heap, value: Value, rule: Rule) -> FxHashMap<HeapRef, Option<usize>> {
+    let Some(mut labelling) = Labelling::new(heap, value, rule) else {
+        return FxHashMap::default();
+    };
+    while !labelling.walk(heap, PRINT_STEPS) {}
+    labelling.labelled()
 }
 
 #[test]
@@ -1037,4 +1047,65 @@ fn an_escape_procedure_prints_without_a_name() {
     let mut interpreter = Interpreter::new();
     let text = eval_written(&mut interpreter, "(call/cc (lambda (k) k))");
     insta::assert_snapshot!(text, @"#<procedure>");
+}
+
+#[test]
+fn a_limited_print_cuts_a_text_without_end_or_far_longer_than_its_value() {
+    let mut heap = Heap::default();
+    let circular = cycle(&mut heap, &[Value::Fixnum(1), Value::Fixnum(2)]);
+    let mut text = String::new();
+    let printed = print(&heap, circular, PrintMode::WriteSimple, &mut text, 40);
+    let whole: String = std::iter::once("(1".to_owned())
+        .chain(
+            std::iter::repeat_n([" 2", " 1"], 20)
+                .flatten()
+                .map(str::to_owned),
+        )
+        .collect();
+    assert_eq!((printed, text.as_str()), (Printed::Cut, &whole[..40]));
+
+    let tower = shared_tower(&mut heap, 60);
+    let mut whole = String::new();
+    tower_text(60, &mut whole, 100);
+    for mode in [PrintMode::Display, PrintMode::Write, PrintMode::WriteSimple] {
+        let mut text = String::new();
+        assert_eq!(
+            print(&heap, tower, mode, &mut text, 100),
+            Printed::Cut,
+            "{mode:?}"
+        );
+        assert_eq!(text, whole[..100], "{mode:?}");
+    }
+    let mut text = String::new();
+    let printed = print(&heap, tower, PrintMode::WriteShared, &mut text, 10_000);
+    assert_eq!(printed, Printed::Whole);
+}
+
+#[test]
+fn a_limited_print_cuts_at_a_character_boundary() {
+    let mut heap = Heap::default();
+    let string = Value::String(heap.alloc_string("λλλ".to_owned()));
+    let mut text = String::new();
+    assert_eq!(
+        print(&heap, string, PrintMode::Write, &mut text, 4),
+        Printed::Cut
+    );
+    assert_eq!(text, "\"λ");
+}
+
+/// Appends the text of a [`shared_tower`] of `depth`, a list of the towers
+/// of every smaller depth, the deepest first, until `out` holds `limit`
+/// bytes or more.
+fn tower_text(depth: usize, out: &mut String, limit: usize) {
+    out.push('(');
+    for element in (0..depth).rev() {
+        if out.len() >= limit {
+            return;
+        }
+        if element + 1 < depth {
+            out.push(' ');
+        }
+        tower_text(element, out, limit);
+    }
+    out.push(')');
 }

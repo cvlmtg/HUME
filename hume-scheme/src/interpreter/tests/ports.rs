@@ -624,7 +624,7 @@ fn looped(interpreter: &mut Interpreter, n: usize, call: &str) -> (usize, usize)
 }
 
 #[test]
-fn port_output_is_one_native_call_per_operation() {
+fn port_output_is_one_native_call_and_a_short_print_no_frame() {
     let mut interpreter = Interpreter::new();
     eval(
         &mut interpreter,
@@ -633,14 +633,11 @@ fn port_output_is_one_native_call_per_operation() {
     );
     let (baseline, baseline_peak) = looped(&mut interpreter, 100, "(car '(1))");
     assert_eq!(baseline, 0);
-    for call in [
-        "(write-char #\\x1F600 out)",
-        "(display \"abc\" out)",
-        "(write cyclic out)",
-    ] {
+    let (calls, peak) = looped(&mut interpreter, 100, "(write-char #\\x1F600 out)");
+    assert_eq!((calls, peak), (100, baseline_peak));
+    for call in ["(display \"abc\" out)", "(write cyclic out)"] {
         let (calls, peak) = looped(&mut interpreter, 100, call);
-        assert_eq!(calls - baseline, 100, "{call}");
-        assert_eq!(peak, baseline_peak, "{call}");
+        assert_eq!((calls, peak), (0, baseline_peak), "{call}");
     }
 }
 
@@ -1738,4 +1735,22 @@ fn opening_a_directory_for_input_is_a_file_error() {
         assert_eq!(error.kind(), ErrorKind::File, "{source}");
         assert_eq!(error.message(), "cannot open file", "{source}");
     }
+}
+
+#[test]
+fn a_print_over_many_rounds_writes_the_whole_text() {
+    let mut interpreter = Interpreter::new();
+    let value = eval(
+        &mut interpreter,
+        "(let build ((i 0) (l '())) \
+           (if (= i 50000) l (build (+ i 1) (cons (vector i \"s\" #\\c) l))))",
+    );
+    let (value, _kept) = (value, interpreter.root(value));
+    let expected = printed(interpreter.heap(), value, PrintMode::Write);
+    let writer = eval(
+        &mut interpreter,
+        "(lambda (v) (let ((p (open-output-string))) (write v p) (get-output-string p)))",
+    );
+    let text = call_outcome(&mut interpreter, writer, &[value]).expect("the writer writes");
+    assert_eq!(string_text(&interpreter, text), expected);
 }

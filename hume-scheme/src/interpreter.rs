@@ -262,7 +262,9 @@ impl<E: Embedding> Interpreter<E> {
     /// evaluates takes one, and so does the form of it being evaluated, each
     /// call to a procedure written in Scheme, or to a builtin that calls
     /// procedures back, such as `map`, `call-with-values` or
-    /// `with-exception-handler`, until it returns, each raise while it calls a handler, each call of
+    /// `with-exception-handler`, until it returns, each call of `write`,
+    /// `write-shared`, `write-simple` or `display` while it prints, each
+    /// raise while it calls a handler, each call of
     /// an escape procedure while it calls the after thunks of the
     /// `dynamic-wind`s it leaves, and an error no handler takes while it
     /// calls those of the `dynamic-wind`s still active. A call in a tail

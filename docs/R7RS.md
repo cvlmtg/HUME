@@ -262,6 +262,19 @@ of a loop's test that it repeats at the loop's end, and the verifier refuses a j
 any other kind that goes back, so a forward jump pays nothing. A native runs to its
 end.
 
+**Printing.** The label pass and the text of a print each walk a bounded number of
+steps at a time. `write`, `write-shared`, `write-simple` and `display` take their first
+round where they are called, and a print that has not ended by then goes on in a frame
+of its own, one round of text written to its port per round of the VM, so the
+safe point and the interrupt check run between two. The ceiling admits that frame
+before the first round, so a print it refuses writes nothing. A print is never a direct
+call. The
+public `print` takes a limit in bytes, past which it cuts the text at a character
+boundary and says so. A cut text is the start of the whole text, though it may lack
+the `#n=` of a label whose first `#n#` falls past the cut, and the work it takes follows
+the limit, so an embedder that prints an irritant is bounded too. The message of an
+uncaught error object is printed so, up to 4096 bytes.
+
 **Errors.** A native procedure returns a `Result`. The VM raises an `Err` as an
 error object, so `guard` and `with-exception-handler` catch errors from Rust as
 they catch errors from Scheme. An error no handler catches reaches the embedder

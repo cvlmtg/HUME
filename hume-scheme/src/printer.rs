@@ -7,6 +7,11 @@
 //! skip a labelled object at the same places. A value nested to any depth
 //! prints in constant Rust stack.
 //!
+//! Both passes walk a bounded number of steps at a time, a [`Printing`]
+//! keeping where they are between two, so a print whose text has no end,
+//! such as `write-simple` of a circular list, or whose text is far longer
+//! than its value, stops at a limit or between two rounds of the VM.
+//!
 //! The printer writes the reader's syntax back with the reader's own tables:
 //! its character names, mnemonic escapes and delimiters, and its
 //! classification of an atom. It writes numbers with `number_text`, which
@@ -60,6 +65,7 @@ mod labels;
 mod walk;
 
 use std::fmt::{self, Write as _};
+use std::mem;
 
 use rustc_hash::FxHashMap;
 
@@ -68,7 +74,7 @@ use crate::number_text::{Digits, Radix, write_flonum};
 use crate::reader::{Atom, CHARACTER_NAMES, Delimiter, MNEMONIC_ESCAPES, classify_atom};
 use crate::symbol::Symbol;
 use crate::value::Value;
-use labels::{Rule, labels};
+use labels::{Labelling, Rule};
 use walk::{Container, Leaf, Left, Position, Step, Walk};
 
 /// How [`print()`] writes a value: one mode per R7RS output procedure.
@@ -95,13 +101,18 @@ enum Style {
     Written,
 }
 
-/// Appends the text of `value` in `mode` to `out`.
+/// Appends the text of `value` in `mode` to `out`, up to `limit` bytes of
+/// it, and says whether it cut the text there, at a character boundary.
+/// The work it does follows `limit`, so a value whose text has no end, or
+/// is far larger than the value, prints in bounded time. A cut text is
+/// the start of the whole text, but it may lack the `#n=` of a label whose
+/// first `#n#` would come past the cut.
 ///
 /// Panics if `value` holds a handle from another heap or to a swept object,
 /// or a symbol from another table.
 ///
 /// ```
-/// use hume_scheme::{Heap, PrintMode, Reader, Value, print};
+/// use hume_scheme::{Heap, PrintMode, Printed, Reader, Value, print};
 ///
 /// let mut heap = Heap::default();
 /// let (pair, _) = Reader::new("(1 . 2)")
@@ -115,7 +126,7 @@ enum Style {
 ///     PrintMode::WriteSimple,
 /// ] {
 ///     let mut text = String::new();
-///     print(&heap, pair, mode, &mut text);
+///     assert_eq!(print(&heap, pair, mode, &mut text, 100), Printed::Whole);
 ///     let read = Reader::new(&text)
 ///         .read(&mut heap)
 ///         .expect("the text reads");
@@ -127,46 +138,164 @@ enum Style {
 ///     };
 /// }
 /// ```
-pub fn print(heap: &Heap, value: Value, mode: PrintMode, out: &mut String) {
-    let (rule, style) = match mode {
-        PrintMode::Display => (Some(Rule::Cycles), Style::Raw),
-        PrintMode::Write => (Some(Rule::Cycles), Style::Written),
-        PrintMode::WriteShared => (Some(Rule::Shared), Style::Written),
-        PrintMode::WriteSimple => (None, Style::Written),
-    };
-    let mut numbering = Numbering {
-        numbers: rule
-            .map(|rule| labels(heap, value, rule))
-            .unwrap_or_default(),
-        next: 0,
-    };
-    let mut walk = Walk::new(value);
-    while let Some(step) = walk.next(heap) {
-        match step {
-            Step::Leave(Left::Collection(_)) => out.push('>'),
-            Step::Leave(_) => out.push(')'),
-            Step::Entry => out.push_str(" ("),
-            Step::Leaf(Leaf::EmptyList, Position::Tail) => {}
-            Step::Leaf(leaf, position) => {
-                separate(position, out);
-                leaf_text(heap, leaf, style, out);
+pub fn print(
+    heap: &Heap,
+    value: Value,
+    mode: PrintMode,
+    out: &mut String,
+    limit: usize,
+) -> Printed {
+    let start = out.len();
+    let mut printing = Printing::new(heap, value, mode);
+    // Every step of the text writes a byte but one that goes on along a
+    // list or prints an empty leaf, and such a step follows one that wrote:
+    // three steps a byte take the text past the limit, so a label pass of
+    // that many steps finds the labels of the text before the cut.
+    let mut labelling = limit.saturating_mul(3).saturating_add(1);
+    loop {
+        if let Phase::Labelling(_) = printing.phase {
+            if labelling == 0 {
+                printing.settle_labels();
+            } else {
+                labelling = labelling.saturating_sub(PRINT_STEPS);
             }
-            Step::Container(enter, position) => {
-                separate(position, out);
-                if numbering.opens(enter.container(), out) {
-                    enter.enter();
-                }
+        }
+        let ended = printing.advance(heap, out, PRINT_STEPS);
+        if out.len() - start > limit {
+            let mut end = start + limit;
+            while !out.is_char_boundary(end) {
+                end -= 1;
             }
-            Step::Tail(tail) => {
-                let container = Container::Pair(tail.pair());
-                if numbering.numbers.contains_key(&HeapRef::from(container)) {
-                    separate(Position::Tail, out);
-                    if numbering.opens(container, out) {
-                        tail.enter();
-                    }
-                } else {
-                    tail.continue_list();
+            out.truncate(end);
+            return Printed::Cut;
+        }
+        if ended {
+            return Printed::Whole;
+        }
+    }
+}
+
+/// Whether [`print()`] printed the whole text or cut it at its limit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Printed {
+    Whole,
+    Cut,
+}
+
+/// The walk steps a round of a print takes at most.
+pub(crate) const PRINT_STEPS: usize = 1024;
+
+/// A print in progress: its label pass, then its text, each walked a
+/// bounded number of steps at a time, so a print can stop between two of
+/// them. Nothing changes the value between two steps of one print.
+pub(crate) struct Printing {
+    value: Value,
+    style: Style,
+    phase: Phase,
+}
+
+enum Phase {
+    Labelling(Labelling),
+    Writing { numbering: Numbering, walk: Walk },
+}
+
+impl Printing {
+    /// The print of `value` in `mode`, its label pass started.
+    pub(crate) fn new(heap: &Heap, value: Value, mode: PrintMode) -> Self {
+        let (rule, style) = match mode {
+            PrintMode::Display => (Some(Rule::Cycles), Style::Raw),
+            PrintMode::Write => (Some(Rule::Cycles), Style::Written),
+            PrintMode::WriteShared => (Some(Rule::Shared), Style::Written),
+            PrintMode::WriteSimple => (None, Style::Written),
+        };
+        let phase = match rule.and_then(|rule| Labelling::new(heap, value, rule)) {
+            Some(labelling) => Phase::Labelling(labelling),
+            None => Phase::Writing {
+                numbering: Numbering::new(FxHashMap::default()),
+                walk: Walk::new(value),
+            },
+        };
+        Self {
+            value,
+            style,
+            phase,
+        }
+    }
+
+    /// Ends the label pass, if it is on, with the labels it found so far,
+    /// and starts the text.
+    fn settle_labels(&mut self) {
+        if !matches!(self.phase, Phase::Labelling(_)) {
+            return;
+        }
+        let writing = Phase::Writing {
+            numbering: Numbering::new(FxHashMap::default()),
+            walk: Walk::new(self.value),
+        };
+        if let Phase::Labelling(labelling) = mem::replace(&mut self.phase, writing)
+            && let Phase::Writing { numbering, .. } = &mut self.phase
+        {
+            numbering.numbers = labelling.labelled();
+        }
+    }
+
+    /// Takes at most `steps` steps of the label pass and as many of the
+    /// text, appending the text they write to `out`, and returns whether
+    /// the print has ended.
+    pub(crate) fn advance(&mut self, heap: &Heap, out: &mut String, steps: usize) -> bool {
+        if let Phase::Labelling(labelling) = &mut self.phase {
+            if !labelling.walk(heap, steps) {
+                return false;
+            }
+            self.settle_labels();
+        }
+        match &mut self.phase {
+            Phase::Labelling(_) => unreachable!("the label pass has ended"),
+            Phase::Writing { numbering, walk } => {
+                for _ in 0..steps {
+                    let Some(step) = walk.next(heap) else {
+                        return true;
+                    };
+                    write_step(heap, step, numbering, self.style, out);
                 }
+                false
+            }
+        }
+    }
+}
+
+/// Appends the text of `step` of the print pass.
+fn write_step(
+    heap: &Heap,
+    step: Step<'_>,
+    numbering: &mut Numbering,
+    style: Style,
+    out: &mut String,
+) {
+    match step {
+        Step::Leave(Left::Collection(_)) => out.push('>'),
+        Step::Leave(_) => out.push(')'),
+        Step::Entry => out.push_str(" ("),
+        Step::Leaf(Leaf::EmptyList, Position::Tail) => {}
+        Step::Leaf(leaf, position) => {
+            separate(position, out);
+            leaf_text(heap, leaf, style, out);
+        }
+        Step::Container(enter, position) => {
+            separate(position, out);
+            if numbering.opens(enter.container(), out) {
+                enter.enter();
+            }
+        }
+        Step::Tail(tail) => {
+            let container = Container::Pair(tail.pair());
+            if numbering.numbers.contains_key(&HeapRef::from(container)) {
+                separate(Position::Tail, out);
+                if numbering.opens(container, out) {
+                    tail.enter();
+                }
+            } else {
+                tail.continue_list();
             }
         }
     }
@@ -191,6 +320,10 @@ struct Numbering {
 }
 
 impl Numbering {
+    fn new(numbers: FxHashMap<HeapRef, Option<usize>>) -> Self {
+        Self { numbers, next: 0 }
+    }
+
     /// Appends the text that opens `container`, and whether the walk enters
     /// it: its `#n=` label and its opening parenthesis, or its `#n#`
     /// reference when its label is printed already.

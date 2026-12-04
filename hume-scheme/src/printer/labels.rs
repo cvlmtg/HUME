@@ -65,51 +65,87 @@ pub(super) enum Rule {
     Shared,
 }
 
-/// The containers of `root` that print with a label under `rule`, each
-/// mapped to `None` for the print pass to set to the number of its `#n=`.
-pub(super) fn labels(heap: &Heap, root: Value, rule: Rule) -> FxHashMap<HeapRef, Option<usize>> {
-    let mut labelled = FxHashMap::default();
-    if rule == Rule::Cycles && finite(heap, root) {
-        return labelled;
+/// The label pass of a value under a rule, which [`Labelling::walk`] runs
+/// a bounded number of steps at a time: the containers of the value that
+/// print with a label, each mapped to `None` for the print pass to set to
+/// the number of its `#n=`.
+pub(super) struct Labelling {
+    rule: Rule,
+    labelled: FxHashMap<HeapRef, Option<usize>>,
+    /// Under `Cycles` the entered objects not yet left; under `Shared`
+    /// every object entered.
+    reached: FxHashSet<HeapRef>,
+    /// The walk, `None` once it has ended.
+    walk: Option<Walk>,
+}
+
+impl Labelling {
+    /// The label pass of `root` under `rule`, or `None` when it labels no
+    /// object: under `Cycles` it first runs the walk that remembers nothing,
+    /// which ends within [`PRECHECK_STEPS`] containers and can show that.
+    pub(super) fn new(heap: &Heap, root: Value, rule: Rule) -> Option<Self> {
+        (rule == Rule::Shared || !finite(heap, root)).then(|| Self {
+            rule,
+            labelled: FxHashMap::default(),
+            reached: FxHashSet::default(),
+            walk: Some(Walk::new(root)),
+        })
     }
-    // Under `Cycles` the entered objects not yet left; under `Shared` every
-    // object entered.
-    let mut reached = FxHashSet::default();
-    let mut walk = Walk::new(root);
-    while let Some(step) = walk.next(heap) {
-        match step {
-            Step::Container(enter, _) => {
-                if enters(&mut labelled, &mut reached, enter.container().into()) {
-                    enter.enter();
+
+    /// Walks at most `steps` steps of the pass, and returns whether it has
+    /// ended.
+    pub(super) fn walk(&mut self, heap: &Heap, steps: usize) -> bool {
+        let Some(walk) = &mut self.walk else {
+            return true;
+        };
+        for _ in 0..steps {
+            let Some(step) = walk.next(heap) else {
+                self.walk = None;
+                return true;
+            };
+            match step {
+                Step::Container(enter, _) => {
+                    if enters(
+                        &mut self.labelled,
+                        &mut self.reached,
+                        enter.container().into(),
+                    ) {
+                        enter.enter();
+                    }
                 }
-            }
-            Step::Tail(tail) => {
-                if enters(&mut labelled, &mut reached, tail.pair().into()) {
-                    tail.continue_list();
+                Step::Tail(tail) => {
+                    if enters(&mut self.labelled, &mut self.reached, tail.pair().into()) {
+                        tail.continue_list();
+                    }
                 }
-            }
-            Step::Leaf(..) | Step::Entry => {}
-            Step::Leave(left) => {
-                if rule == Rule::Cycles {
-                    match left {
-                        Left::List(spine) => {
-                            for pair in spine.pairs(heap) {
-                                reached.remove(&HeapRef::from(pair));
+                Step::Leaf(..) | Step::Entry => {}
+                Step::Leave(left) => {
+                    if self.rule == Rule::Cycles {
+                        match left {
+                            Left::List(spine) => {
+                                for pair in spine.pairs(heap) {
+                                    self.reached.remove(&HeapRef::from(pair));
+                                }
                             }
+                            Left::Vector(vector) => {
+                                self.reached.remove(&HeapRef::from(vector));
+                            }
+                            Left::Collection(collection) => {
+                                self.reached.remove(&HeapRef::from(collection));
+                            }
+                            Left::Entry => {}
                         }
-                        Left::Vector(vector) => {
-                            reached.remove(&HeapRef::from(vector));
-                        }
-                        Left::Collection(collection) => {
-                            reached.remove(&HeapRef::from(collection));
-                        }
-                        Left::Entry => {}
                     }
                 }
             }
         }
+        false
     }
-    labelled
+
+    /// The objects the pass labelled, every one when it has ended.
+    pub(super) fn labelled(self) -> FxHashMap<HeapRef, Option<usize>> {
+        self.labelled
+    }
 }
 
 /// Whether the walk enters `object`, a container it has just reached: not

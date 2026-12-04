@@ -150,6 +150,7 @@ use crate::heap::{
 use crate::interrupt::Interrupter;
 use crate::lists::Builder;
 use crate::operation::Operation;
+use crate::printer::PrintMode;
 use crate::toplevel::TopLevel;
 use crate::value::{Procedure, Value, eqv};
 use crate::{chars, lists, records, sequence};
@@ -291,6 +292,10 @@ enum NativeCall {
     /// A native of a library of natives, the interpreter's native of this
     /// index, which runs with the context of the run.
     Library(usize),
+    /// `write`, `write-shared`, `write-simple` or `display` in this mode,
+    /// with its port, which runs in a print frame once it takes more than
+    /// a round.
+    Print(PrintMode),
 }
 
 /// A call of a native of a library of natives that is resolved and waits
@@ -1752,6 +1757,7 @@ impl Vm {
                 Ok(())
             }
             NativeCall::Operation(operation) => self.operate(heap, operation, argc, place),
+            NativeCall::Print(mode) => self.print(heap, mode, argc, place),
             NativeCall::Library(index) => {
                 debug_assert!(self.pending.is_none(), "one native call waits at a time");
                 self.pending = Some(PendingNative { index, argc, place });
@@ -1897,12 +1903,20 @@ impl Vm {
                     _ => return Err(Error::wrong_number_of_arguments(operator, argc)),
                 }
             }
-            // A call that passes the port runs without the VM.
+            // A call that leaves the port out, or a print, which the VM
+            // carries out whether the port is given or not.
             (Carried::Defaulting(defaulting), _) => {
-                let port = self.read_parameter(heap, defaulting.parameter());
-                self.stacks.push(port);
-                argc += 1;
-                NativeCall::Function(Function::Direct(defaulting.function().direct()))
+                let function = defaulting.function();
+                if argc == function.at() {
+                    let port = self.read_parameter(heap, defaulting.parameter());
+                    self.stacks.push(port);
+                    argc += 1;
+                }
+                match function.direct() {
+                    Ok(direct) => NativeCall::Function(Function::Direct(direct)),
+                    Err(mode) if argc == function.at() + 1 => NativeCall::Print(mode),
+                    Err(_) => return Err(Error::wrong_number_of_arguments(operator, argc)),
+                }
             }
             (
                 Carried::Binding {

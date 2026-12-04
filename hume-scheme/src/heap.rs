@@ -117,6 +117,7 @@ use crate::opaque::{ErasedOpaque, Opaque, OpaqueSlot};
 use crate::operation::Operation;
 use crate::owner::Owner;
 use crate::ports::{Direction, Port};
+use crate::printer::PrintMode;
 use crate::symbol::{Symbol, SymbolTable};
 use crate::value::Value;
 use crate::vm::Continuation;
@@ -499,7 +500,7 @@ impl Carried {
                 ..
             } => kind.native(argc).map(Direct::Binary),
             Self::Defaulting(defaulting) if argc != defaulting.function.at() => {
-                Some(defaulting.function.direct())
+                defaulting.function.direct().ok()
             }
             Self::Protocol { .. }
             | Self::Defaulting(_)
@@ -544,6 +545,9 @@ pub(crate) enum PortFn {
     /// What it writes or reads into, then the port, then the optional
     /// `start` and `end` of a range of the first.
     OperandPortRanged(Ranged2Fn),
+    /// What it prints in the mode, then the port, which the VM carries out
+    /// in rounds.
+    Print(PrintMode),
 }
 
 impl PortFn {
@@ -551,16 +555,18 @@ impl PortFn {
     pub(crate) fn at(self) -> usize {
         match self {
             Self::Port(_) => 0,
-            Self::OperandPort(_) | Self::OperandPortRanged(_) => 1,
+            Self::OperandPort(_) | Self::OperandPortRanged(_) | Self::Print(_) => 1,
         }
     }
 
-    /// What a call that passes the port runs.
-    pub(crate) fn direct(self) -> Direct {
+    /// What a call that passes the port runs, or the mode of a print the
+    /// VM carries out.
+    pub(crate) fn direct(self) -> Result<Direct, PrintMode> {
         match self {
-            Self::Port(f) => Direct::Unary(f),
-            Self::OperandPort(f) => Direct::Binary(f),
-            Self::OperandPortRanged(f) => Direct::Ranged2(f),
+            Self::Port(f) => Ok(Direct::Unary(f)),
+            Self::OperandPort(f) => Ok(Direct::Binary(f)),
+            Self::OperandPortRanged(f) => Ok(Direct::Ranged2(f)),
+            Self::Print(mode) => Err(mode),
         }
     }
 }

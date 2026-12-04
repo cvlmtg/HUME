@@ -54,7 +54,7 @@ use crate::heap::{
     Text,
 };
 use crate::host::Capability;
-use crate::printer::{PrintMode, print};
+use crate::printer::{PRINT_STEPS, PrintMode, Printing};
 use crate::reader::{self, ReadResult, Reader, Source, Stacks};
 use crate::sequence::{Bounds, Indexed, range_of};
 use crate::symbol::Symbol;
@@ -1044,20 +1044,21 @@ pub(crate) fn close(heap: &mut Heap, port: PortHandle) -> Result<(), Error> {
 }
 
 /// Appends to the buffer of the port `value`, an open output port that
-/// `access` reaches, with `append`, which reads the heap, and ends the call.
-fn output<T: Buffer, A>(
+/// `access` reaches, with `append`, which reads the heap, and returns what
+/// `append` returns.
+fn output<T: Buffer, A, R>(
     heap: &mut Heap,
     value: Value,
     access: A,
-    append: impl FnOnce(&Heap, &mut T),
-) -> Result<Value, Error>
+    append: impl FnOnce(&Heap, &mut T) -> R,
+) -> Result<R, Error>
 where
     A: Fn(&mut Port, Value) -> Result<&mut Output<T>, Error> + Copy,
 {
     let mut buffer = operate(heap, value, access, Output::begin)?;
-    append(heap, &mut buffer);
+    let appended = append(heap, &mut buffer);
     operate(heap, value, access, |port| port.end(buffer))?;
-    Ok(Value::Unspecified)
+    Ok(appended)
 }
 
 /// Whether `value` is a port that `wanted` admits, for the predicates that
@@ -1341,24 +1342,30 @@ fn read_bytevector_into(
 
 /// `display`, `write`, `write-shared` and `write-simple` of `value` to
 /// `port`, in `mode`.
-fn print_to(heap: &mut Heap, value: Value, port: Value, mode: PrintMode) -> Result<Value, Error> {
+/// Writes the next round of `printing` to the port `port`, an open textual
+/// output port, and returns whether the print has ended.
+pub(crate) fn print_round(
+    heap: &mut Heap,
+    port: Value,
+    printing: &mut Printing,
+) -> Result<bool, Error> {
     output(heap, port, text_output, |heap, text| {
-        print(heap, value, mode, text);
+        printing.advance(heap, text, PRINT_STEPS)
     })
 }
 
 fn newline(heap: &mut Heap, port: Value) -> Result<Value, Error> {
-    output(heap, port, text_output, |_, text| text.push('\n'))
+    output(heap, port, text_output, |_, text| text.push('\n')).map(|()| Value::Unspecified)
 }
 
 fn write_char(heap: &mut Heap, c: Value, port: Value) -> Result<Value, Error> {
     let c = character(c)?;
-    output(heap, port, text_output, |_, text| text.push(c))
+    output(heap, port, text_output, |_, text| text.push(c)).map(|()| Value::Unspecified)
 }
 
 fn write_u8(heap: &mut Heap, byte: Value, port: Value) -> Result<Value, Error> {
     let byte = bytevectors::byte(byte)?;
-    output(heap, port, binary_output, |_, bytes| bytes.push(byte))
+    output(heap, port, binary_output, |_, bytes| bytes.push(byte)).map(|()| Value::Unspecified)
 }
 
 /// `write-string string port [start [end]]`: the characters of the range.
@@ -1372,6 +1379,7 @@ fn write_string(
     output(heap, port, text_output, |heap, text| {
         heap.string(string).slice(range).push_to(text);
     })
+    .map(|()| Value::Unspecified)
 }
 
 /// `write-bytevector bytevector port [start [end]]`: the bytes of the range.
@@ -1385,6 +1393,7 @@ fn write_bytevector(
     output(heap, port, binary_output, |heap, bytes| {
         bytes.extend_from_slice(&heap.bytevector(bytevector)[range]);
     })
+    .map(|()| Value::Unspecified)
 }
 
 /// `flush-output-port`. Output reaches an accumulating port's buffer as it
@@ -1467,6 +1476,16 @@ impl Defaulting {
         }
     }
 
+    /// A builtin that prints its argument 0 in `mode` to its port, its
+    /// argument 1.
+    const fn printing(name: &'static str, mode: PrintMode) -> Self {
+        Self {
+            name,
+            function: PortFn::Print(mode),
+            direction: Direction::Output,
+        }
+    }
+
     /// A builtin whose argument 0 is what it writes, or the bytevector it
     /// reads into, whose argument 1 is its port, and whose `start` and `end`
     /// of a range of argument 0 may follow.
@@ -1487,26 +1506,10 @@ impl Defaulting {
 const DEFAULTING: &[Defaulting] = &[
     Defaulting::only_port("newline", newline, Direction::Output),
     Defaulting::only_port("flush-output-port", flush_output_port, Direction::Output),
-    Defaulting::after_operand(
-        "write",
-        |heap, value, port| print_to(heap, value, port, PrintMode::Write),
-        Direction::Output,
-    ),
-    Defaulting::after_operand(
-        "write-shared",
-        |heap, value, port| print_to(heap, value, port, PrintMode::WriteShared),
-        Direction::Output,
-    ),
-    Defaulting::after_operand(
-        "write-simple",
-        |heap, value, port| print_to(heap, value, port, PrintMode::WriteSimple),
-        Direction::Output,
-    ),
-    Defaulting::after_operand(
-        "display",
-        |heap, value, port| print_to(heap, value, port, PrintMode::Display),
-        Direction::Output,
-    ),
+    Defaulting::printing("write", PrintMode::Write),
+    Defaulting::printing("write-shared", PrintMode::WriteShared),
+    Defaulting::printing("write-simple", PrintMode::WriteSimple),
+    Defaulting::printing("display", PrintMode::Display),
     Defaulting::after_operand("write-char", write_char, Direction::Output),
     Defaulting::after_operand("write-u8", write_u8, Direction::Output),
     Defaulting::after_operand_ranged("write-string", write_string, Direction::Output),
