@@ -554,12 +554,39 @@ impl Default for Vm {
 
 impl Vm {
     /// Whether no run is in progress: the stacks, the dynamic environment
-    /// and the drivers are empty.
+    /// and the drivers are empty, the ceiling is not lifted, and no
+    /// operation is being carried on.
     pub(crate) fn is_idle(&self) -> bool {
         self.stacks.is_empty()
             && self.environment == DynamicEnv::default()
             && self.leaving.is_none()
             && self.pending.is_none()
+            && self.lifted.is_none()
+            && !self.carrying
+    }
+
+    /// Drops what a run left, so the VM is idle.
+    fn clear_run(&mut self) {
+        self.stacks.clear();
+        self.environment = DynamicEnv::default();
+        self.leaving = None;
+        self.pending = None;
+        self.lifted = None;
+        self.carrying = false;
+    }
+
+    /// Readies the VM for a run, or ends it with [`Halt::Interrupted`]
+    /// while the interrupt is raised. Runs never nest, and a run keeps its
+    /// outermost operator slot on the value stack until it ends, so a value
+    /// there belongs to a run a panic unwound, which is dropped.
+    fn begin_run(&mut self) -> Result<(), Halt> {
+        if self.stacks.height() != 0 {
+            self.clear_run();
+        }
+        if self.interrupted() {
+            return Err(Halt::Interrupted);
+        }
+        Ok(())
     }
 
     pub(crate) fn set_limit(&mut self, limit: usize) {
@@ -597,9 +624,7 @@ impl Vm {
         for argument in arguments {
             heap.assert_holds(argument);
         }
-        if self.interrupted() {
-            return Err(Halt::Interrupted);
-        }
+        self.begin_run()?;
         self.stacks.push(procedure);
         self.stacks
             .extend(arguments.iter().map(|argument| heap.rooted(argument)));
@@ -637,10 +662,7 @@ impl Vm {
                 Ok(self.stacks.pop())
             }
             Err(Failed(halt)) => {
-                self.stacks.clear();
-                self.environment = DynamicEnv::default();
-                self.leaving = None;
-                self.pending = None;
+                self.clear_run();
                 Err(halt)
             }
         };

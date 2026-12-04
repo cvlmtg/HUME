@@ -405,9 +405,7 @@ impl Vm {
         natives: &mut dyn Natives,
         text: Text,
     ) -> Result<Value, Halt> {
-        if self.interrupted() {
-            return Err(Halt::Interrupted);
-        }
+        self.begin_run()?;
         let started = self
             .admit(Place::Above)
             .map(|start| self.text_frame(text, start));

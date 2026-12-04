@@ -195,7 +195,9 @@ impl<E: Embedding> Interpreter<E> {
     /// runs code or collects. An `Err` it returns is raised at the call. A
     /// call panics if the native returns or raises with a symbol or an
     /// object of another interpreter, and so does a heap write that stores
-    /// one.
+    /// one. After a panic out of a native, these included, the interpreter
+    /// evaluates normally: the next evaluation or call drops the run the
+    /// panic left.
     ///
     /// Panics for an empty name, for a name whose first member is `scheme`
     /// or `srfi`, for the name of a library already defined or loaded, and

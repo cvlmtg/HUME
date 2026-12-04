@@ -947,7 +947,8 @@ pub(crate) fn import_natives<E: Embedding>(
 
 /// Asserts that a native that returns `foreign`, a value of another
 /// interpreter, and one that raises it as an irritant, each panic with
-/// `message` when called.
+/// `message` when called, and that the interpreter evaluates normally
+/// after each panic.
 pub(crate) fn assert_foreign_native_panics(mut foreign: Value, message: &str) {
     let mut interpreter = Interpreter::<Owned<Value>>::default();
     import_natives(
@@ -965,6 +966,8 @@ pub(crate) fn assert_foreign_native_panics(mut foreign: Value, message: &str) {
             let _ = interpreter.eval(&mut foreign, SOURCE_NAME, source);
         });
         assert_eq!(panicked, message, "{source}");
+        let sum = eval_in(&mut interpreter, &mut foreign, "(+ 1 2)");
+        assert_eq!(as_fixnum(sum), 3, "{source}");
     }
 }
 
