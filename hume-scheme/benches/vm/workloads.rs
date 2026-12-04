@@ -43,8 +43,10 @@ const MACRO_USES: usize = 1_000;
 
 pub struct Workload {
     pub name: &'static str,
-    /// The provided libraries the workload's definitions need, as the
-    /// library names an `import` lists.
+    /// The libraries past the standard ones the workload's definitions
+    /// need, as the library names an `import` lists: provided libraries, and
+    /// `(bench natives)`, whose `noop0` returns 1, `noop1` its argument and
+    /// `noop3` its first argument.
     pub imports: &'static str,
     /// What the workload's run needs defined, after [`COMMON`].
     pub definitions: &'static str,
@@ -140,10 +142,6 @@ macro_rules! symbol_key {
 pub enum Run {
     /// Evaluating an expression.
     Expression(&'static str),
-    /// Evaluating an expression that calls the natives a runner defines
-    /// first: `noop0` returns 1, `noop1` its argument and `noop3` its first
-    /// argument.
-    Natives(&'static str),
     /// [`ROUND_TRIPS`] calls from Rust of `identity` with their index.
     RoundTrip,
     /// Evaluating the source the function builds.
@@ -480,30 +478,30 @@ pub const WORKLOADS: &[Workload] = &[
     },
     Workload {
         name: "native, 0 args 1M",
-        imports: "",
+        imports: "(bench natives)",
         definitions: "
 (define (natives0 n)
   (let loop ((i 0) (acc 0)) (if (= i n) acc (loop (+ i 1) (+ acc (noop0))))))",
         steel: None,
-        run: Run::Natives("(natives0 1000000)"),
+        run: Run::Expression("(natives0 1000000)"),
     },
     Workload {
         name: "native, 1 arg 1M",
-        imports: "",
+        imports: "(bench natives)",
         definitions: "
 (define (natives1 n)
   (let loop ((i 0) (acc 0)) (if (= i n) acc (loop (+ i 1) (+ acc (noop1 i))))))",
         steel: None,
-        run: Run::Natives("(natives1 1000000)"),
+        run: Run::Expression("(natives1 1000000)"),
     },
     Workload {
         name: "native, 3 args 1M",
-        imports: "",
+        imports: "(bench natives)",
         definitions: "
 (define (natives3 n)
   (let loop ((i 0) (acc 0)) (if (= i n) acc (loop (+ i 1) (+ acc (noop3 i 1 2))))))",
         steel: None,
-        run: Run::Natives("(natives3 1000000)"),
+        run: Run::Expression("(natives3 1000000)"),
     },
     Workload {
         name: "apply append 2000 lists x300",

@@ -411,9 +411,7 @@ fn wrong_number<T>(operator: &Value, arguments: &[Value]) -> Result<T, Error> {
 }
 
 /// The value of the call of `closed`, the code of the procedure `operator`,
-/// with `arguments`, or the error it raises. Panics, as [`Heap::admit`]
-/// does, if an embedder's native returns or raises with a symbol another
-/// heap interned.
+/// with `arguments`, or the error it raises.
 #[inline(always)]
 pub(crate) fn call_closed(
     closed: &Closed,
@@ -422,18 +420,6 @@ pub(crate) fn call_closed(
     operator: &Value,
 ) -> Result<Value, Error> {
     match (closed, arguments) {
-        (Closed::Registered { arity, function }, _) if arity.accepts(arguments.len()) => {
-            match function(heap, arguments) {
-                Ok(value) => {
-                    heap.admit(value);
-                    Ok(value)
-                }
-                Err(error) => {
-                    admit_irritants(heap, &error);
-                    Err(error)
-                }
-            }
-        }
         (Closed::Nullary(f), []) => f(heap),
         (Closed::Unary(f), &[a]) => f(heap, a),
         (Closed::Environment(EnvironmentFn::Interaction(environment)), []) => {
@@ -448,7 +434,7 @@ pub(crate) fn call_closed(
 }
 
 #[cold]
-fn admit_irritants(heap: &Heap, error: &Error) {
+pub(crate) fn admit_irritants(heap: &Heap, error: &Error) {
     for &irritant in error.irritants() {
         heap.admit(irritant);
     }

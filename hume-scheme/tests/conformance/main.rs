@@ -27,12 +27,13 @@
 mod skips;
 mod srfi;
 
-use std::cell::RefCell;
 use std::io::{self, Read, Write};
-use std::rc::Rc;
 use std::time::Duration;
 
-use hume_scheme::{Arity, Halt, Heap, Host, Interpreter, PrintMode, Reader, Value, print};
+use hume_scheme::{
+    Arity, Embedding, Error, Halt, Heap, Host, Interpreter, LibraryNamePart, Native, PrintMode,
+    Reader, Value, print,
+};
 use skips::{Failure, SKIPS, Skip, UNREADABLE, Unreadable};
 
 /// The two sides of a `test` whose values differ, as `write` prints them.
@@ -63,7 +64,34 @@ struct Note {
 
 /// The reports of the evaluation in progress, text only, since a value kept
 /// across a later evaluation could be freed by it.
-type Notes = Rc<RefCell<Vec<Note>>>;
+type Notes = Vec<Note>;
+
+/// The runner's embedding: its natives note their reports in the notes of
+/// the evaluation in progress.
+struct Runner;
+
+impl Embedding for Runner {
+    type Context<'c> = Notes;
+}
+
+/// Defines the library of natives `(runner name)`, which exports `natives`,
+/// and imports it.
+fn import_runner_library(
+    interpreter: &mut Interpreter<Runner>,
+    name: &str,
+    natives: &[Native<Runner>],
+) {
+    let parts = ["runner", name].map(|part| LibraryNamePart::Identifier(part.into()));
+    interpreter.define_library(&parts, natives);
+    harness(interpreter, &format!("(import (runner {name}))"));
+}
+
+/// Evaluates the runner's own `source`, which must not fail.
+fn harness(interpreter: &mut Interpreter<Runner>, source: &str) {
+    interpreter
+        .eval(&mut Notes::new(), "harness", source)
+        .unwrap_or_else(|halt| panic!("{source} does not evaluate: {:?}", halt.get()));
+}
 
 /// The relative difference below which `test` takes an inexact result for
 /// the inexact value it expects, chibi's `current-test-epsilon`.
@@ -183,63 +211,73 @@ impl Host for RunnerHost {
     }
 }
 
-/// Defines `test` (`(test expected actual)` or `(test name expected
-/// actual)`), `test-assert` (`(test-assert value)` or `(test-assert name
-/// value)`), `test-begin`, `test-end`, `test-values` and `test-error`.
-/// Each mismatch `test` finds goes into `notes`.
-fn define_test_forms(interpreter: &mut Interpreter, notes: &Notes) {
-    let noted = Rc::clone(notes);
-    interpreter.define_native(
-        "test",
-        Arity::Between { min: 2, max: 3 },
-        move |heap, arguments| {
-            let [.., expected, actual] = arguments else {
-                unreachable!("the arity admits two or three arguments");
-            };
-            if !test_equal(heap, *expected, *actual) {
-                noted.borrow_mut().push(Note {
-                    datum: None,
-                    report: Report::Mismatch(Mismatch {
-                        expected: written(heap, *expected),
-                        actual: written(heap, *actual),
-                    }),
-                });
-            }
-            Ok(Value::Unspecified)
-        },
-    );
-    let noted = Rc::clone(notes);
-    interpreter.define_native(
-        "test-assert",
-        Arity::Between { min: 1, max: 2 },
-        move |heap, arguments| {
-            let [.., value] = arguments else {
-                unreachable!("the arity admits one or two arguments");
-            };
-            if matches!(value, Value::Bool(false)) {
-                noted.borrow_mut().push(Note {
-                    datum: None,
-                    report: Report::Mismatch(Mismatch {
-                        expected: "a true value".to_owned(),
-                        actual: written(heap, *value),
-                    }),
-                });
-            }
-            Ok(Value::Unspecified)
-        },
-    );
-    define_test_delimiters(interpreter);
-    for source in [TEST_VALUES, TEST_ERROR] {
-        interpreter
-            .eval("harness", source)
-            .unwrap_or_else(|error| panic!("{source} does not evaluate: {error:?}"));
+/// `(test expected actual)` or `(test name expected actual)`: notes a
+/// mismatch unless `actual` is what `expected` is.
+fn test(notes: &mut Notes, heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
+    let [.., expected, actual] = arguments else {
+        unreachable!("the arity admits two or three arguments");
+    };
+    if !test_equal(heap, *expected, *actual) {
+        notes.push(Note {
+            datum: None,
+            report: Report::Mismatch(Mismatch {
+                expected: written(heap, *expected),
+                actual: written(heap, *actual),
+            }),
+        });
     }
+    Ok(Value::Unspecified)
 }
 
-/// Defines `test-begin` and `test-end`, which do nothing.
-fn define_test_delimiters(interpreter: &mut Interpreter) {
-    for name in ["test-begin", "test-end"] {
-        interpreter.define_native(name, Arity::AtLeast(0), |_, _| Ok(Value::Unspecified));
+/// `(test-assert value)` or `(test-assert name value)`: notes a mismatch
+/// when `value` is false.
+fn test_assert(notes: &mut Notes, heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
+    let [.., value] = arguments else {
+        unreachable!("the arity admits one or two arguments");
+    };
+    if matches!(value, Value::Bool(false)) {
+        notes.push(Note {
+            datum: None,
+            report: Report::Mismatch(Mismatch {
+                expected: "a true value".to_owned(),
+                actual: written(heap, *value),
+            }),
+        });
+    }
+    Ok(Value::Unspecified)
+}
+
+/// `test-begin` and `test-end`, which do nothing.
+const TEST_DELIMITERS: [Native<Runner>; 2] = [
+    Native::<Runner>::new("test-begin", Arity::AtLeast(0), |_, _, _| {
+        Ok(Value::Unspecified)
+    }),
+    Native::<Runner>::new("test-end", Arity::AtLeast(0), |_, _, _| {
+        Ok(Value::Unspecified)
+    }),
+];
+
+/// Imports `test`, `test-assert`, `test-begin` and `test-end`, and defines
+/// `test-values` and `test-error`. Each mismatch a test finds goes into the
+/// notes of the evaluation in progress.
+fn define_test_forms(interpreter: &mut Interpreter<Runner>) {
+    let [begin, end] = TEST_DELIMITERS;
+    import_runner_library(
+        interpreter,
+        "tests",
+        &[
+            Native::<Runner>::new("test", Arity::Between { min: 2, max: 3 }, test),
+            Native::<Runner>::new(
+                "test-assert",
+                Arity::Between { min: 1, max: 2 },
+                test_assert,
+            ),
+            begin,
+            end,
+        ],
+    );
+    for source in [TEST_VALUES, TEST_ERROR] {
+        harness(interpreter, source);
     }
 }
 
@@ -289,8 +327,13 @@ struct Halted {
 }
 
 /// Evaluates `text` and returns how it ended, or `None` when it returned.
-fn evaluate(interpreter: &mut Interpreter, file: &str, text: &str) -> Option<Halted> {
-    match interpreter.eval(file, text) {
+fn evaluate(
+    interpreter: &mut Interpreter<Runner>,
+    notes: &mut Notes,
+    file: &str,
+    text: &str,
+) -> Option<Halted> {
+    match interpreter.eval(notes, file, text) {
         Ok(_) => None,
         Err(halt) => Some(match halt.get() {
             Halt::Exit(status) => Halted {
@@ -502,9 +545,8 @@ fn section_failures(
         source = source.replace(entry.source, "");
     }
     let source = source.as_str();
-    let notes = Notes::default();
     let mut interpreter = Interpreter::with_host(RunnerHost);
-    define_test_forms(&mut interpreter, &notes);
+    define_test_forms(&mut interpreter);
 
     let mut heap = Heap::default();
     let mut reader = Reader::new(source);
@@ -518,9 +560,9 @@ fn section_failures(
             .get(form)
             .unwrap_or_else(|| panic!("{file}: the top-level form {key} has no source span"));
         let text = &source[span];
-        let halted = evaluate(&mut interpreter, &file, text);
-        let noted = notes.take();
-        for outcome in outcomes(&key, text, halted, noted) {
+        let mut notes = Notes::new();
+        let halted = evaluate(&mut interpreter, &mut notes, &file, text);
+        for outcome in outcomes(&key, text, halted, notes) {
             judgement.judge(name, outcome);
         }
     }

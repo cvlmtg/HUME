@@ -299,6 +299,7 @@ fn a_library_exports_a_procedure_with_extended_formals() {
     );
     let value = *interpreter
         .run_program(
+            &mut (),
             SOURCE_NAME,
             "(import (scheme base) (punctuated)) \
              (list (punctuate \"hi\") (punctuate \"hi\" #:mark \"?\"))",

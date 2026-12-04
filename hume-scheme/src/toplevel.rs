@@ -170,8 +170,8 @@ impl TopLevel {
         Ok((resolved, text))
     }
 
-    /// Binds `name` to `value` in the interaction environment, as the
-    /// embedder defines it.
+    /// Binds `name` to `value` in the interaction environment, as a
+    /// definition there would.
     pub(crate) fn bind(&mut self, heap: &mut Heap, name: Symbol, value: Value) {
         heap.environment_mut(self.interaction, |environment, locations| {
             environment.bind(name, value, locations);

@@ -510,7 +510,7 @@ fn a_mapping_writes_its_entries_in_key_order() {
 fn comparator_predicate_is_one_binding_of_srfi_128_and_srfi_146() {
     let mut interpreter = Interpreter::new();
     let program = |interpreter: &mut Interpreter, source: &str| {
-        let outcome = detached(interpreter.run_program("test", source));
+        let outcome = detached(interpreter.run_program(&mut (), "test", source));
         outcome.unwrap_or_else(|halt| panic!("{source}: {halt:?}"))
     };
     let same = program(

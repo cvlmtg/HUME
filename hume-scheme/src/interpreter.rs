@@ -1,34 +1,46 @@
 //! The embedding API: an [`Interpreter`] owns a heap, which holds its
-//! objects and symbols, its environments and a VM, and evaluates source text in its interaction
-//! environment or as a program. What an evaluation ends with comes back as a
-//! [`Fresh`].
+//! objects and symbols, its environments, its natives and a VM, and
+//! evaluates source text in its interaction environment or as a program.
+//! What an evaluation ends with comes back as a [`Fresh`].
 
 use std::fmt;
 
-use crate::code::Arity;
 use crate::compiler::{Environment, Imports, Stage};
+use crate::embedding::{Calls, Embedding, Native, NativeFn};
 use crate::error::Halt;
-use crate::heap::{Heap, NativeFn, Rooted};
+use crate::heap::{Heap, Rooted};
 use crate::host::Host;
 use crate::library::LibraryNamePart;
 use crate::toplevel::TopLevel;
 use crate::value::Value;
 use crate::vm::{DEFAULT_LIMIT, OVERFLOW_HEADROOM, Text, Vm};
 
-/// A Scheme interpreter.
+/// A Scheme interpreter, whose natives are given the context `E` names.
 ///
 /// [`Interpreter::eval`], [`Interpreter::run_program`] and
-/// [`Interpreter::call`] return their value or [`Halt`] as a [`Fresh`],
-/// which borrows the interpreter, so no later evaluation runs while it
-/// lives. A value kept past it, the value itself or one an error is about,
-/// is rooted with [`Fresh::root`] first.
-pub struct Interpreter {
+/// [`Interpreter::call`] each lend the natives a context for the run, and
+/// return their value or [`Halt`] as a [`Fresh`], which borrows the
+/// interpreter, so no later evaluation runs while it lives. A value kept
+/// past it, the value itself or one an error is about, is rooted with
+/// [`Fresh::root`] first.
+pub struct Interpreter<E: Embedding = ()> {
     heap: Heap,
     top: TopLevel,
     vm: Vm,
+    /// The function of each native of the libraries of natives, by the
+    /// index its heap native names.
+    natives: Vec<NativeFn<E>>,
 }
 
 impl Interpreter {
+    /// An interpreter whose natives take no context, as
+    /// [`Interpreter::default`] builds it.
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
+
+impl<E: Embedding> Interpreter<E> {
     /// How many frames can be active at once until
     /// [`Interpreter::set_recursion_limit`] sets another limit.
     pub const DEFAULT_RECURSION_LIMIT: usize = DEFAULT_LIMIT;
@@ -38,16 +50,7 @@ impl Interpreter {
     /// leaving of `dynamic-wind`s that starts next to the limit.
     pub const RECURSION_HEADROOM: usize = OVERFLOW_HEADROOM;
 
-    /// An interpreter whose interaction environment binds every standard
-    /// binding, with no host: its current ports are open and raise on any
-    /// input or output, and `current-second`, `current-jiffy`,
-    /// `command-line` and the environment procedures raise an error that
-    /// names the missing capability.
-    pub fn new() -> Self {
-        Self::build(None)
-    }
-
-    /// An interpreter as [`Interpreter::new`] builds it, whose initial
+    /// An interpreter as [`Interpreter::default`] builds it, whose initial
     /// current input port reads the input stream of `host`, whose initial
     /// current output and error ports write through its streams, and whose
     /// clock, command line and environment procedures answer from it.
@@ -62,6 +65,7 @@ impl Interpreter {
             heap,
             top,
             vm: Vm::default(),
+            natives: Vec::new(),
         }
     }
 
@@ -86,12 +90,19 @@ impl Interpreter {
     /// and the interpreter evaluates normally afterwards.
     pub fn eval(
         &mut self,
+        context: &mut E::Context<'_>,
         source_name: &str,
         source: &str,
     ) -> Result<Fresh<'_, Value>, Fresh<'_, Halt>> {
         let environment = self.top.interaction();
         let text = Text::forms(environment, source_name, source, Imports::Anywhere);
-        let outcome = self.vm.run_text(&mut self.heap, &mut self.top, text);
+        let mut natives = Calls::<E> {
+            functions: &self.natives,
+            context,
+        };
+        let outcome = self
+            .vm
+            .run_text(&mut self.heap, &mut self.top, &mut natives, text);
         self.fresh(outcome)
     }
 
@@ -111,13 +122,20 @@ impl Interpreter {
     /// ends [`Interpreter::eval`].
     pub fn run_program(
         &mut self,
+        context: &mut E::Context<'_>,
         source_name: &str,
         source: &str,
     ) -> Result<Fresh<'_, Value>, Fresh<'_, Halt>> {
         let environment = self.heap.alloc_environment(Environment::open());
         let imports = Imports::Leading(Stage::Expecting);
         let text = Text::forms(environment, source_name, source, imports);
-        let outcome = self.vm.run_text(&mut self.heap, &mut self.top, text);
+        let mut natives = Calls::<E> {
+            functions: &self.natives,
+            context,
+        };
+        let outcome = self
+            .vm
+            .run_text(&mut self.heap, &mut self.top, &mut natives, text);
         self.fresh(outcome)
     }
 
@@ -131,12 +149,21 @@ impl Interpreter {
     /// after such a panic.
     pub fn call(
         &mut self,
+        context: &mut E::Context<'_>,
         procedure: &Rooted,
         arguments: &[&Rooted],
     ) -> Result<Fresh<'_, Value>, Fresh<'_, Halt>> {
-        let outcome = self
-            .vm
-            .run(&mut self.heap, &mut self.top, procedure, arguments);
+        let mut natives = Calls::<E> {
+            functions: &self.natives,
+            context,
+        };
+        let outcome = self.vm.run(
+            &mut self.heap,
+            &mut self.top,
+            &mut natives,
+            procedure,
+            arguments,
+        );
         self.fresh(outcome)
     }
 
@@ -144,30 +171,41 @@ impl Interpreter {
     fn fresh(&self, outcome: Result<Value, Halt>) -> Result<Fresh<'_, Value>, Fresh<'_, Halt>> {
         match outcome {
             Ok(value) => Ok(Fresh {
-                interpreter: self,
+                heap: &self.heap,
                 item: value,
             }),
             Err(halt) => Err(Fresh {
-                interpreter: self,
+                heap: &self.heap,
                 item: halt,
             }),
         }
     }
 
-    /// Binds `name` in the interaction environment to a native procedure
-    /// that accepts `arity` argument counts and runs `function`, as a
-    /// definition of `name` there would: code already compiled there that
-    /// names the variable `name` calls the native from then on, unless an
-    /// import binds `name`, whose binding that code keeps.
+    /// Defines the library of natives `name`, which exports each of
+    /// `natives` under its name. A program, a library and the interaction
+    /// environment import it as they import a standard library, and the
+    /// library resolver is never asked for it.
     ///
-    /// A native reaches the heap and nothing that runs code or collects. An
-    /// `Err` it returns is raised at the call. A call panics if the native
-    /// returns or raises with a symbol or an object of another interpreter,
-    /// and so does a heap write that stores one.
-    pub fn define_native(&mut self, name: &str, arity: Arity, function: impl NativeFn) {
-        let name = self.heap.intern(name);
-        let native = self.heap.alloc_native(name, arity, function);
-        self.top.bind(&mut self.heap, name, Value::Native(native));
+    /// A native reaches the context of the run, the heap and nothing that
+    /// runs code or collects. An `Err` it returns is raised at the call. A
+    /// call panics if the native returns or raises with a symbol or an
+    /// object of another interpreter, and so does a heap write that stores
+    /// one.
+    ///
+    /// Panics for an empty name, for a name whose first member is `scheme`
+    /// or `srfi`, for the name of a library already defined or loaded, and
+    /// for natives that share a name.
+    pub fn define_library(&mut self, name: &[LibraryNamePart], natives: &[Native<E>]) {
+        let first = self.natives.len();
+        let rows = natives
+            .iter()
+            .enumerate()
+            .map(|(offset, native)| (native.name, native.arity, first + offset));
+        self.top
+            .libraries
+            .define_natives(&mut self.heap, name, rows);
+        self.natives
+            .extend(natives.iter().map(|native| native.function));
     }
 
     /// Collects the garbage that a later evaluation would otherwise stop
@@ -181,6 +219,12 @@ impl Interpreter {
         if let Some(collection) = self.heap.idle_collection() {
             self.vm.collect(&mut self.heap, &self.top, collection);
         }
+    }
+
+    /// How many natives the libraries of natives define.
+    #[cfg(test)]
+    pub(crate) fn natives_defined(&self) -> usize {
+        self.natives.len()
     }
 
     /// Collects with the roots a run's safe point has.
@@ -289,10 +333,10 @@ impl Interpreter {
 ///
 /// ```
 /// let mut interpreter = hume_scheme::Interpreter::new();
-/// let first = interpreter.eval("first", "(list 1 2)");
+/// let first = interpreter.eval(&mut (), "first", "(list 1 2)");
 /// assert!(first.is_ok());
 /// drop(first);
-/// let second = interpreter.eval("second", "(list 3 4)");
+/// let second = interpreter.eval(&mut (), "second", "(list 3 4)");
 /// assert!(second.is_ok());
 /// ```
 ///
@@ -300,12 +344,12 @@ impl Interpreter {
 ///
 /// ```compile_fail,E0499
 /// let mut interpreter = hume_scheme::Interpreter::new();
-/// let first = interpreter.eval("first", "(list 1 2)");
-/// let second = interpreter.eval("second", "(list 3 4)");
+/// let first = interpreter.eval(&mut (), "first", "(list 1 2)");
+/// let second = interpreter.eval(&mut (), "second", "(list 3 4)");
 /// drop(first);
 /// ```
 pub struct Fresh<'i, T> {
-    interpreter: &'i Interpreter,
+    heap: &'i Heap,
     item: T,
 }
 
@@ -317,13 +361,13 @@ impl<T> Fresh<'_, T> {
 
     /// The heap the item's objects and symbols live in.
     pub fn heap(&self) -> &Heap {
-        &self.interpreter.heap
+        self.heap
     }
 
     /// Keeps `value` alive across later evaluations until the last clone of
     /// the returned holder drops. Panics as [`Interpreter::root`] does.
     pub fn root(&self, value: Value) -> Rooted {
-        self.interpreter.heap.root(value)
+        self.heap.root(value)
     }
 
     /// The item, apart from the borrow that keeps its objects live.
@@ -339,9 +383,14 @@ impl<T: fmt::Debug> fmt::Debug for Fresh<'_, T> {
     }
 }
 
-impl Default for Interpreter {
+impl<E: Embedding> Default for Interpreter<E> {
+    /// An interpreter whose interaction environment binds every standard
+    /// binding, with no host: its current ports are open and raise on any
+    /// input or output, and `current-second`, `current-jiffy`,
+    /// `command-line` and the environment procedures raise an error that
+    /// names the missing capability.
     fn default() -> Self {
-        Self::new()
+        Self::build(None)
     }
 }
 

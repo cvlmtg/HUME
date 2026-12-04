@@ -1,5 +1,5 @@
 use super::*;
-use crate::testing::{defined, real_comparators};
+use crate::testing::{assert_foreign_native_panics, defined, real_comparators};
 
 /// An interpreter that has imported `(srfi 128)` and `(srfi 146)`, with `c`
 /// a comparator of integers.
@@ -97,20 +97,7 @@ fn a_construction_over_closure_comparators_reads_back_whole_under_every_collecti
 fn a_native_that_returns_a_mapping_of_another_interpreter_panics() {
     let mut other = importing();
     let (foreign, _kept) = eval_rooted(&mut other, "(mapping/ordered c 1 'a)");
-    let mut interpreter = Interpreter::new();
-    interpreter.define_native("value", Arity::Exactly(0), move |_, _| Ok(foreign));
-    interpreter.define_native("irritant", Arity::Exactly(0), move |_, _| {
-        Err(Error::new("failed", [foreign]))
-    });
-    for source in ["(value)", "(irritant)"] {
-        let message = panic_message(|| {
-            let _ = interpreter.eval(SOURCE_NAME, source);
-        });
-        assert_eq!(
-            message, "access through a handle from another heap",
-            "{source}"
-        );
-    }
+    assert_foreign_native_panics(foreign, "access through a handle from another heap");
 }
 
 #[test]
@@ -640,20 +627,7 @@ fn a_hashmap_lookup_over_natives_starts_no_frame() {
 fn a_native_that_returns_a_hashmap_of_another_interpreter_panics() {
     let mut other = importing_hashmaps();
     let (foreign, _kept) = eval_rooted(&mut other, "(hashmap c 1 'a)");
-    let mut interpreter = Interpreter::new();
-    interpreter.define_native("value", Arity::Exactly(0), move |_, _| Ok(foreign));
-    interpreter.define_native("irritant", Arity::Exactly(0), move |_, _| {
-        Err(Error::new("failed", [foreign]))
-    });
-    for source in ["(value)", "(irritant)"] {
-        let message = panic_message(|| {
-            let _ = interpreter.eval(SOURCE_NAME, source);
-        });
-        assert_eq!(
-            message, "access through a handle from another heap",
-            "{source}"
-        );
-    }
+    assert_foreign_native_panics(foreign, "access through a handle from another heap");
 }
 
 #[test]
@@ -924,12 +898,7 @@ fn an_unreachable_set_is_reclaimed_with_its_nodes() {
 fn a_native_that_returns_a_set_of_another_interpreter_panics() {
     let mut other = importing_sets();
     let (foreign, _kept) = eval_rooted(&mut other, "(set c 1)");
-    let mut interpreter = Interpreter::new();
-    interpreter.define_native("value", Arity::Exactly(0), move |_, _| Ok(foreign));
-    let message = panic_message(|| {
-        let _ = interpreter.eval(SOURCE_NAME, "(value)");
-    });
-    assert_eq!(message, "access through a handle from another heap");
+    assert_foreign_native_panics(foreign, "access through a handle from another heap");
 }
 
 #[test]
@@ -1199,12 +1168,7 @@ fn an_unreachable_bag_is_reclaimed_with_its_nodes() {
 fn a_native_that_returns_a_bag_of_another_interpreter_panics() {
     let mut other = importing_sets();
     let (foreign, _kept) = eval_rooted(&mut other, "(bag c 1)");
-    let mut interpreter = Interpreter::new();
-    interpreter.define_native("value", Arity::Exactly(0), move |_, _| Ok(foreign));
-    let message = panic_message(|| {
-        let _ = interpreter.eval(SOURCE_NAME, "(value)");
-    });
-    assert_eq!(message, "access through a handle from another heap");
+    assert_foreign_native_panics(foreign, "access through a handle from another heap");
 }
 
 #[test]

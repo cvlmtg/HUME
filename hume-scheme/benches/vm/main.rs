@@ -12,8 +12,7 @@
 //! contains its text, and `ENGINES` keeps the engines its comma-separated
 //! list names. The engines:
 //!
-//! - `eval`: the workload's definitions evaluated in the REPL environment,
-//!   with the embedder natives defined.
+//! - `eval`: the workload's definitions evaluated in the REPL environment.
 //! - `program`: the definitions as a library a program imports, where the
 //!   standard procedures' locations are immutable.
 //! - `steel`: the definitions run in a Steel engine.
@@ -29,7 +28,10 @@ use std::env;
 use std::process::{Command, exit};
 use std::time::{Duration, Instant};
 
-use hume_scheme::{Arity, Fresh, Interpreter, PrintMode, Rooted, Value, print};
+use hume_scheme::{
+    Arity, Embedding, Fresh, Heap, Interpreter, LibraryNamePart, Native, PrintMode, Rooted, Value,
+    print,
+};
 use steel::SteelVal;
 use steel::steel_vm::engine::Engine;
 use steel::steel_vm::register_fn::RegisterFn;
@@ -322,7 +324,7 @@ fn start_ups(engine: &str, runs: usize) -> Duration {
             "program" => {
                 let mut interpreter = hume();
                 interpreter
-                    .run_program("start", "(import (scheme base))")
+                    .run_program(&mut 0, "start", "(import (scheme base))")
                     .map_err(|halt| format!("{halt:?}"))?;
             }
             "steel" => drop(Engine::new()),
@@ -339,31 +341,62 @@ fn written(value: &Fresh<'_, Value>) -> String {
     text
 }
 
-fn hume() -> Interpreter {
-    let mut interpreter = Interpreter::new();
+/// The embedding of the bench's interpreters: a run lends its natives the
+/// count of their calls, which each call adds one to.
+struct Bench;
+
+impl Embedding for Bench {
+    type Context<'c> = u64;
+}
+
+/// Counts the call in `calls` and returns `value`.
+fn count_call(calls: &mut u64, value: Value) -> Result<Value, hume_scheme::Error> {
+    *calls += 1;
+    Ok(value)
+}
+
+fn noop0(calls: &mut u64, _: &mut Heap, _: &[Value]) -> Result<Value, hume_scheme::Error> {
+    count_call(calls, Value::Fixnum(1))
+}
+
+fn noop1(calls: &mut u64, _: &mut Heap, arguments: &[Value]) -> Result<Value, hume_scheme::Error> {
+    count_call(calls, arguments[0])
+}
+
+/// The interpreter each hume-scheme engine runs on, which defines the
+/// library `(bench natives)`.
+fn hume() -> Interpreter<Bench> {
+    let mut interpreter = Interpreter::<Bench>::default();
     interpreter.set_recursion_limit(1_000_000);
+    let name = ["bench", "natives"].map(|part| LibraryNamePart::Identifier(part.into()));
+    interpreter.define_library(
+        &name,
+        &[
+            Native::<Bench>::new("noop0", Arity::Exactly(0), noop0),
+            Native::<Bench>::new("noop1", Arity::Exactly(1), noop1),
+            Native::<Bench>::new("noop3", Arity::Exactly(3), noop1),
+        ],
+    );
     interpreter
 }
 
 fn hume_eval(workload: &Workload, runs: usize) -> Result<Timed, String> {
     let mut interpreter = hume();
-    interpreter.define_native("noop0", Arity::Exactly(0), |_, _| Ok(Value::Fixnum(1)));
-    interpreter.define_native("noop1", Arity::Exactly(1), |_, arguments| Ok(arguments[0]));
-    interpreter.define_native("noop3", Arity::Exactly(3), |_, arguments| Ok(arguments[0]));
+    let mut calls = 0;
     let definitions = format!(
         "{}\n{COMMON}\n{}",
         import_form(workload),
         workload.definitions
     );
     interpreter
-        .eval("definitions", &definitions)
+        .eval(&mut calls, "definitions", &definitions)
         .map_err(|halt| format!("{halt:?}"))?;
     let source = match workload.run {
-        Run::Expression(source) | Run::Natives(source) => source.to_owned(),
+        Run::Expression(source) => source.to_owned(),
         Run::Compile(build) => build(),
         Run::RoundTrip => {
             let identity = interpreter
-                .eval("identity", "identity")
+                .eval(&mut calls, "identity", "identity")
                 .map(|identity| identity.root(*identity.get()))
                 .map_err(|halt| format!("{halt:?}"))?;
             return median_of(runs, || round_trips(&mut interpreter, &identity));
@@ -371,7 +404,7 @@ fn hume_eval(workload: &Workload, runs: usize) -> Result<Timed, String> {
     };
     median_of(runs, || {
         let value = interpreter
-            .eval(workload.name, &source)
+            .eval(&mut calls, workload.name, &source)
             .map_err(|halt| format!("{halt:?}"))?;
         Ok(written(&value))
     })
@@ -379,12 +412,13 @@ fn hume_eval(workload: &Workload, runs: usize) -> Result<Timed, String> {
 
 /// [`ROUND_TRIPS`] calls of `procedure`, each with its index, and the
 /// `write` text of the last one's value.
-fn round_trips(interpreter: &mut Interpreter, procedure: &Rooted) -> Result<String, String> {
+fn round_trips(interpreter: &mut Interpreter<Bench>, procedure: &Rooted) -> Result<String, String> {
     let mut text = String::new();
+    let mut calls = 0;
     for index in 0..ROUND_TRIPS {
         let argument = interpreter.root(Value::Fixnum(index));
         let value = interpreter
-            .call(procedure, &[&argument])
+            .call(&mut calls, procedure, &[&argument])
             .map_err(|halt| format!("{halt:?}"))?;
         if index + 1 == ROUND_TRIPS {
             text = written(&value);
@@ -428,20 +462,16 @@ fn hume_program(workload: &Workload, runs: usize) -> Result<Outcome, String> {
         workload.imports
     );
     interpreter.set_library_resolver(move |_| Ok(("bench.sld".to_owned(), library.clone())));
+    let mut calls = 0;
     interpreter
-        .run_program("warm", "(import (scheme base) (bench))")
+        .run_program(&mut calls, "warm", "(import (scheme base) (bench))")
         .map_err(|halt| format!("{halt:?}"))?;
     let source = match workload.run {
         Run::Expression(source) => source.to_owned(),
         Run::Compile(build) => build(),
-        Run::Natives(_) => {
-            return Ok(Outcome::Unsupported(
-                "a program cannot import natives the embedder defines".to_owned(),
-            ));
-        }
         Run::RoundTrip => {
             let identity = interpreter
-                .run_program("identity", "(import (bench)) identity")
+                .run_program(&mut calls, "identity", "(import (bench)) identity")
                 .map(|identity| identity.root(*identity.get()))
                 .map_err(|halt| format!("{halt:?}"))?;
             return median_of(runs, || round_trips(&mut interpreter, &identity)).map(Outcome::Ran);
@@ -450,7 +480,7 @@ fn hume_program(workload: &Workload, runs: usize) -> Result<Outcome, String> {
     let program = format!("(import (scheme base) (bench))\n{source}");
     median_of(runs, || {
         let value = interpreter
-            .run_program(workload.name, &program)
+            .run_program(&mut calls, workload.name, &program)
             .map_err(|halt| format!("{halt:?}"))?;
         Ok(written(&value))
     })
@@ -470,7 +500,7 @@ fn steel(workload: &Workload, runs: usize) -> Result<Timed, String> {
         .compile_and_run_raw_program(definitions)
         .map_err(|error| error.to_string())?;
     let source = match workload.run {
-        Run::Expression(source) | Run::Natives(source) => source.to_owned(),
+        Run::Expression(source) => source.to_owned(),
         Run::Compile(build) => build(),
         Run::RoundTrip => {
             return median_of(runs, || {

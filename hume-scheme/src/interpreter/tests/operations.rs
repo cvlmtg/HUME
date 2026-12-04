@@ -157,7 +157,7 @@ fn deepest_comparison(interpreter: &mut Interpreter) -> usize {
     let deepest = (0..LIMIT)
         .take_while(|n| {
             interpreter
-                .eval(SOURCE_NAME, &format!("(deep natives {n})"))
+                .eval(&mut (), SOURCE_NAME, &format!("(deep natives {n})"))
                 .is_ok()
         })
         .last()

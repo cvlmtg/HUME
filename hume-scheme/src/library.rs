@@ -5,8 +5,10 @@
 //! standard identifier has one binding whichever standard library it is
 //! imported from. A provided library exports bindings of an environment the
 //! crate builds on the first import of any of them, which the interaction
-//! environment does not import. Any other library comes from the embedder's
-//! resolver, as the source of a `define-library`. A library is instantiated
+//! environment does not import. A library of natives is one the embedder
+//! defines, which exports natives that run with the context of the run.
+//! Any other library comes from the embedder's resolver, as the source of
+//! a `define-library`. A library is instantiated
 //! on its first import, and every later import of it uses that one instance: a
 //! library from a source enters the libraries once its loading completes,
 //! so a loading that fails leaves nothing behind, and the next import
@@ -25,7 +27,9 @@ use std::rc::Rc;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use crate::compiler::Export;
+use crate::builtin::located;
+use crate::code::Arity;
+use crate::compiler::{Environment, Export};
 use crate::error::Error;
 use crate::heap::{EnvironmentHandle, Heap};
 use crate::lists::elements;
@@ -38,6 +42,9 @@ use standard::StandardLibrary;
 
 /// The first member of the name of every standard library.
 const SCHEME: &str = "scheme";
+
+/// The first member of the name of every SRFI library.
+const SRFI: &str = "srfi";
 
 /// One member of a library name. R7RS §5.6.1: "⟨library name⟩ is a list
 /// whose members are identifiers and exact non-negative integers."
@@ -377,6 +384,49 @@ impl Libraries {
             names: Rc::clone(&self.loading),
             name: name.parts.clone(),
         }
+    }
+
+    /// Enters the library of natives `name` among the loaded libraries:
+    /// each of `natives`, a name, the argument counts it accepts and the
+    /// index of its function among the interpreter's natives, is a native
+    /// bound in a sealed environment of the library's own, in a location
+    /// minted after the standard environment's, so a call through one is an
+    /// ordinary call. Panics for an empty name, which no import can name,
+    /// for a name whose first member is `scheme` or `srfi`, whose libraries
+    /// are the crate's or a resolver's, for the name of a library already
+    /// loaded, and for natives that share a name.
+    pub(crate) fn define_natives(
+        &mut self,
+        heap: &mut Heap,
+        name: &[LibraryNamePart],
+        natives: impl IntoIterator<Item = (&'static str, Arity, usize)>,
+    ) {
+        assert!(!name.is_empty(), "a library of natives has an empty name");
+        if let Some(LibraryNamePart::Identifier(first)) = name.first() {
+            assert!(
+                &**first != SCHEME && &**first != SRFI,
+                "a library of natives is named under scheme or srfi"
+            );
+        }
+        assert!(
+            !self.loaded.contains_key(name),
+            "a library of natives is named as a library already defined"
+        );
+        let mut names = Vec::new();
+        let mut variables = Vec::new();
+        for (spelled, arity, index) in natives {
+            assert!(
+                !names.contains(&spelled),
+                "a library of natives exports {spelled} twice"
+            );
+            names.push(spelled);
+            let symbol = heap.intern(spelled);
+            let native = heap.alloc_library_native(symbol, arity, index);
+            variables.push(located(heap, symbol, Value::Native(native)));
+        }
+        let environment = heap.alloc_environment(Environment::provided(variables, []));
+        let exports = exports_of(names, heap, environment).collect();
+        self.enter(name.into(), Library::new(exports, environment));
     }
 
     /// Enters `library`, whose loading `loading` is, among the libraries,

@@ -365,20 +365,38 @@ fn loops_run_in_frames_independent_of_length() {
     }
 }
 
+/// An interpreter that imports `count`, a native that returns its argument
+/// and counts its calls in the context.
+fn counting_interpreter() -> Interpreter<Owned<usize>> {
+    let mut interpreter = Interpreter::<Owned<usize>>::default();
+    import_natives(
+        &mut interpreter,
+        &mut 0,
+        &[Native::<Owned<usize>>::new(
+            "count",
+            Arity::Exactly(1),
+            |calls, _, arguments| {
+                *calls += 1;
+                Ok(arguments[0])
+            },
+        )],
+    );
+    interpreter
+}
+
 #[test]
 fn a_loop_calls_its_procedure_once_per_element() {
-    let mut interpreter = Interpreter::new();
-    let calls = Rc::new(Cell::new(0));
-    let counted = Rc::clone(&calls);
-    interpreter.define_native("count", Arity::Exactly(1), move |_, arguments| {
-        counted.set(counted.get() + 1);
-        Ok(arguments[0])
-    });
-    eval(&mut interpreter, &format!("(define l {})", ones(MILLION)));
+    let mut interpreter = counting_interpreter();
+    let mut calls = 0;
+    eval_in(
+        &mut interpreter,
+        &mut calls,
+        &format!("(define l {})", ones(MILLION)),
+    );
     for call in ["(for-each count l)", "(map count l)"] {
-        calls.set(0);
-        eval(&mut interpreter, call);
-        assert_eq!(calls.get(), MILLION, "{call}");
+        calls = 0;
+        eval_in(&mut interpreter, &mut calls, call);
+        assert_eq!(calls, MILLION, "{call}");
     }
 }
 
@@ -948,21 +966,17 @@ fn vector_loops_run_in_frames_independent_of_length() {
 
 #[test]
 fn a_vector_loop_calls_its_procedure_once_per_element() {
-    let mut interpreter = Interpreter::new();
-    let calls = Rc::new(Cell::new(0));
-    let counted = Rc::clone(&calls);
-    interpreter.define_native("count", Arity::Exactly(1), move |_, arguments| {
-        counted.set(counted.get() + 1);
-        Ok(arguments[0])
-    });
-    eval(
+    let mut interpreter = counting_interpreter();
+    let mut calls = 0;
+    eval_in(
         &mut interpreter,
+        &mut calls,
         &format!("(define v (make-vector {MILLION} 1))"),
     );
     for call in ["(vector-for-each count v)", "(vector-map count v)"] {
-        calls.set(0);
-        eval(&mut interpreter, call);
-        assert_eq!(calls.get(), MILLION, "{call}");
+        calls = 0;
+        eval_in(&mut interpreter, &mut calls, call);
+        assert_eq!(calls, MILLION, "{call}");
     }
 }
 

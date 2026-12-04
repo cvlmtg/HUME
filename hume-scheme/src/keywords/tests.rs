@@ -38,7 +38,10 @@ fn only_the_interaction_environment_binds_them() {
             assert_raises_texts(&mut interpreter, &source, "unbound variable", &[name]);
         }
         let program = format!("(import (scheme base))\n{name}");
-        let error = halt_error(detached(interpreter.run_program("program", &program)), name);
+        let error = halt_error(
+            detached(interpreter.run_program(&mut (), "program", &program)),
+            name,
+        );
         assert_eq!(error.message(), "unbound variable", "{name}");
         assert_eq!(irritant_texts(&interpreter, &error), [name], "{name}");
     }

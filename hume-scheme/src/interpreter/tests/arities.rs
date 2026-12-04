@@ -336,7 +336,7 @@ fn mismatch(
     count: usize,
     accepted: bool,
 ) -> Option<String> {
-    let outcome = detached(interpreter.eval(SOURCE_NAME, call));
+    let outcome = detached(interpreter.eval(&mut (), SOURCE_NAME, call));
     let refused = match &outcome {
         Err(Halt::Error(error)) if error.message() == "wrong number of arguments" => {
             matches!(

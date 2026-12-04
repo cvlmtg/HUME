@@ -1416,6 +1416,7 @@ fn an_unreachable_port_is_swept_and_flushed() {
     let file = TempFile::new("file_swept");
     let name = file.literal();
     let mut interpreter = filling_interpreter();
+    interpreter.collect();
     let before = interpreter.heap().census();
     eval(
         &mut interpreter,

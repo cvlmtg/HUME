@@ -14,7 +14,10 @@ fn exited(outcome: Result<Value, Halt>, what: &str) -> ExitStatus {
 
 /// The status the evaluation of `source` ends with.
 fn exit_status(interpreter: &mut Interpreter, source: &str) -> ExitStatus {
-    exited(detached(interpreter.eval(SOURCE_NAME, source)), source)
+    exited(
+        detached(interpreter.eval(&mut (), SOURCE_NAME, source)),
+        source,
+    )
 }
 
 /// The text of the string port `p`.
@@ -60,7 +63,7 @@ fn an_error_that_is_no_exit_halts_with_the_error() {
         ("(raise 'x)", "uncaught exception"),
         ("(error \"e\" 1)", "e"),
     ] {
-        match detached(interpreter.eval(SOURCE_NAME, source)) {
+        match detached(interpreter.eval(&mut (), SOURCE_NAME, source)) {
             Err(Halt::Error(error)) => assert_eq!(error.message(), message, "{source}"),
             outcome => panic!("{source}: no error: {outcome:?}"),
         }
@@ -284,7 +287,7 @@ fn exit_ends_every_way_of_running_code() {
     ] {
         assert_eq!(
             exited(
-                detached(interpreter.run_program(SOURCE_NAME, program)),
+                detached(interpreter.run_program(&mut (), SOURCE_NAME, program)),
                 program
             ),
             ExitStatus::Code(5)
@@ -303,7 +306,11 @@ fn exit_runs_in_the_last_frames_under_the_recursion_limit() {
         format!("(let f ((n {depth})) (if (= n 0) (+ 0 {bottom}) (+ 1 (f (- n 1)))))")
     };
     let deepest = (0..LIMIT * 2)
-        .take_while(|&depth| interpreter.eval(SOURCE_NAME, &at_depth(depth, "0")).is_ok())
+        .take_while(|&depth| {
+            interpreter
+                .eval(&mut (), SOURCE_NAME, &at_depth(depth, "0"))
+                .is_ok()
+        })
         .last()
         .expect("a shallow recursion runs");
     assert!(deepest >= LIMIT - 4, "{deepest}");

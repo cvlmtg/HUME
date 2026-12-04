@@ -17,14 +17,13 @@
 //! the enclosing groups, joined by `" > "`, and by that datum.
 
 use std::ops::Range;
-use std::rc::Rc;
 
-use hume_scheme::{Arity, Heap, Interpreter, Reader, SpanTable, Value};
+use hume_scheme::{Arity, Error, Heap, Interpreter, Native, Reader, SpanTable, Value};
 
 use crate::skips::Skip;
 use crate::{
-    Judgement, Mismatch, Note, Notes, Report, RunnerHost, define_test_delimiters, error_text,
-    evaluate, outcomes, test_equal, written,
+    Judgement, Mismatch, Note, Notes, Report, Runner, RunnerHost, TEST_DELIMITERS, error_text,
+    evaluate, harness, import_runner_library, outcomes, test_equal, written,
 };
 
 /// The import sets the runner supplies in place of the library's own.
@@ -99,66 +98,85 @@ const COMPARATOR_VARIABLES: &str = "
 (define equal-comparator (make-equal-comparator))
 ";
 
-/// Defines the natives the runner's test forms report through.
-fn define_reporters(interpreter: &mut Interpreter, notes: &Notes) {
-    interpreter.define_native("%test-equal?", Arity::Exactly(2), |heap, arguments| {
-        let [expected, actual] = arguments else {
-            unreachable!("the arity admits two arguments");
-        };
-        Ok(Value::Bool(test_equal(heap, *expected, *actual)))
+/// `(%test-equal? expected actual)`: whether `test` takes `actual` for
+/// `expected`.
+fn is_test_equal(_: &mut Notes, heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
+    let [expected, actual] = arguments else {
+        unreachable!("the arity admits two arguments");
+    };
+    Ok(Value::Bool(test_equal(heap, *expected, *actual)))
+}
+
+/// `(%note-passed datum)`: notes that the test `datum` passed.
+fn note_passed(notes: &mut Notes, heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
+    let [datum] = arguments else {
+        unreachable!("the arity admits one argument");
+    };
+    notes.push(Note {
+        datum: Some(written(heap, *datum)),
+        report: Report::Passed,
     });
-    let noted = Rc::clone(notes);
-    interpreter.define_native("%note-passed", Arity::Exactly(1), move |heap, arguments| {
-        let [datum] = arguments else {
-            unreachable!("the arity admits one argument");
-        };
-        noted.borrow_mut().push(Note {
-            datum: Some(written(heap, *datum)),
-            report: Report::Passed,
-        });
-        Ok(Value::Unspecified)
+    Ok(Value::Unspecified)
+}
+
+/// `(%note-mismatch datum expected actual)`: notes that the test `datum`
+/// gave `actual` where it expected `expected`.
+fn note_mismatch(notes: &mut Notes, heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
+    let [datum, expected, actual] = arguments else {
+        unreachable!("the arity admits three arguments");
+    };
+    notes.push(Note {
+        datum: Some(written(heap, *datum)),
+        report: Report::Mismatch(Mismatch {
+            expected: written(heap, *expected),
+            actual: written(heap, *actual),
+        }),
     });
-    let noted = Rc::clone(notes);
-    interpreter.define_native(
-        "%note-mismatch",
-        Arity::Exactly(3),
-        move |heap, arguments| {
-            let [datum, expected, actual] = arguments else {
-                unreachable!("the arity admits three arguments");
-            };
-            noted.borrow_mut().push(Note {
-                datum: Some(written(heap, *datum)),
-                report: Report::Mismatch(Mismatch {
-                    expected: written(heap, *expected),
-                    actual: written(heap, *actual),
-                }),
-            });
-            Ok(Value::Unspecified)
-        },
+    Ok(Value::Unspecified)
+}
+
+/// `(%note-raised datum message irritants)`: notes that the test `datum`
+/// raised an error object of `message` and `irritants`, or, when `message`
+/// is no string, that it raised the irritants.
+fn note_raised(notes: &mut Notes, heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
+    let [datum, message, irritants] = arguments else {
+        unreachable!("the arity admits three arguments");
+    };
+    let irritants: Vec<String> = list_items(heap, *irritants)
+        .into_iter()
+        .map(|irritant| written(heap, irritant))
+        .collect();
+    let (message, text) = match message {
+        Value::String(message) => {
+            let message: String = heap.string(*message).chars().collect();
+            let text = error_text(&message, &irritants);
+            (Some(message), text)
+        }
+        _ => (None, format!("raised: {}", irritants.join(" "))),
+    };
+    notes.push(Note {
+        datum: Some(written(heap, *datum)),
+        report: Report::Raised { message, text },
+    });
+    Ok(Value::Unspecified)
+}
+
+/// Imports the natives the runner's test forms report through, with
+/// `test-begin` and `test-end`.
+fn import_reporters(interpreter: &mut Interpreter<Runner>) {
+    let [begin, end] = TEST_DELIMITERS;
+    import_runner_library(
+        interpreter,
+        "reporters",
+        &[
+            Native::<Runner>::new("%test-equal?", Arity::Exactly(2), is_test_equal),
+            Native::<Runner>::new("%note-passed", Arity::Exactly(1), note_passed),
+            Native::<Runner>::new("%note-mismatch", Arity::Exactly(3), note_mismatch),
+            Native::<Runner>::new("%note-raised", Arity::Exactly(3), note_raised),
+            begin,
+            end,
+        ],
     );
-    let noted = Rc::clone(notes);
-    interpreter.define_native("%note-raised", Arity::Exactly(3), move |heap, arguments| {
-        let [datum, message, irritants] = arguments else {
-            unreachable!("the arity admits three arguments");
-        };
-        let irritants: Vec<String> = list_items(heap, *irritants)
-            .into_iter()
-            .map(|irritant| written(heap, irritant))
-            .collect();
-        let (message, text) = match message {
-            Value::String(message) => {
-                let message: String = heap.string(*message).chars().collect();
-                let text = error_text(&message, &irritants);
-                (Some(message), text)
-            }
-            _ => (None, format!("raised: {}", irritants.join(" "))),
-        };
-        noted.borrow_mut().push(Note {
-            datum: Some(written(heap, *datum)),
-            report: Report::Raised { message, text },
-        });
-        Ok(Value::Unspecified)
-    });
 }
 
 /// The elements of the proper list `list`.
@@ -303,8 +321,7 @@ fn belongs_to(section: &str, file: &str) -> bool {
 /// The evaluation of one library file.
 struct FileRun<'a> {
     file: &'a str,
-    interpreter: Interpreter,
-    notes: Notes,
+    interpreter: Interpreter<Runner>,
     judgement: Judgement<'a>,
 }
 
@@ -315,8 +332,9 @@ impl FileRun<'_> {
             .chain(form.groups.iter().map(String::as_str))
             .collect::<Vec<_>>()
             .join(" > ");
-        let halted = evaluate(&mut self.interpreter, self.file, &form.text);
-        for mut outcome in outcomes(&form.key, &form.key, halted, self.notes.take()) {
+        let mut notes = Notes::new();
+        let halted = evaluate(&mut self.interpreter, &mut notes, self.file, &form.text);
+        for mut outcome in outcomes(&form.key, &form.key, halted, notes) {
             outcome.text = format!("{section}: {}", outcome.key);
             self.judgement.judge(&section, outcome);
         }
@@ -324,19 +342,15 @@ impl FileRun<'_> {
 
     /// Evaluates the runner's own `source`, which must not fail.
     fn define(&mut self, source: &str) {
-        self.interpreter
-            .eval("harness", source)
-            .unwrap_or_else(|halt| panic!("{source} does not evaluate: {:?}", halt.get()));
+        harness(&mut self.interpreter, source);
     }
 }
 
 /// Evaluates the library `source`, which `file` names, and returns one entry
 /// per failure.
 pub fn file_failures(file: &str, source: &str, skips: &[Skip]) -> Vec<String> {
-    let notes = Notes::default();
     let mut interpreter = Interpreter::with_host(RunnerHost);
-    define_test_delimiters(&mut interpreter);
-    define_reporters(&mut interpreter, &notes);
+    import_reporters(&mut interpreter);
     let library = Library::read(file, source);
     let skips = skips
         .iter()
@@ -345,7 +359,6 @@ pub fn file_failures(file: &str, source: &str, skips: &[Skip]) -> Vec<String> {
     let mut run = FileRun {
         file,
         interpreter,
-        notes,
         judgement: Judgement::new(skips),
     };
     for import in &library.imports {
@@ -568,10 +581,10 @@ mod tests {
     fn an_interpreter_that_imports_srfi_128_lacks_the_runners_variables() {
         let mut interpreter = Interpreter::new();
         interpreter
-            .eval("t", "(import (srfi 128))")
+            .eval(&mut (), "t", "(import (srfi 128))")
             .unwrap_or_else(|halt| panic!("import: {:?}", halt.get()));
         for name in ["default-comparator", "real-comparator", "comparator-max"] {
-            let message = match interpreter.eval("t", name) {
+            let message = match interpreter.eval(&mut (), "t", name) {
                 Ok(_) => panic!("{name} is bound"),
                 Err(halt) => match halt.get() {
                     hume_scheme::Halt::Error(error) => error.message().to_owned(),
@@ -587,6 +600,7 @@ mod tests {
         let mut interpreter = Interpreter::new();
         let result = interpreter
             .eval(
+                &mut (),
                 "t",
                 "(import (srfi 128) (srfi 146)) \
                  (let* ((c (make-default-comparator)) (m (mapping c 'a 1))) \
@@ -609,6 +623,7 @@ mod tests {
         let mut interpreter = Interpreter::new();
         let result = interpreter
             .eval(
+                &mut (),
                 "t",
                 "(import (srfi 128) (srfi 146 hash)) \
                  (let* ((c (make-default-comparator)) (h (hashmap c 'a 1))) \
@@ -631,6 +646,7 @@ mod tests {
         let mut interpreter = Interpreter::new();
         let result = interpreter
             .eval(
+                &mut (),
                 "t",
                 "(import (srfi 128)) \
                  (let ((c (make-comparator (lambda (x) #t) equal? #f #f))) \

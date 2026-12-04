@@ -1,4 +1,4 @@
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::mem;
 use std::rc::Rc;
@@ -6,17 +6,21 @@ use std::rc::Rc;
 use super::*;
 use crate::ErrorKind;
 use crate::code::{
-    Arithmetic, BinaryOp, CharClass, InlineOp, Instr, NumericOp, Relation, TernaryOp, UnaryOp,
+    Arithmetic, Arity, BinaryOp, CharClass, InlineOp, Instr, NumericOp, Relation, TernaryOp,
+    UnaryOp,
 };
+use crate::embedding::Native;
 use crate::error::{Error, Location};
 use crate::heap::{Census, ClosureHandle, Collection, EnvironmentHandle};
+use crate::lists;
 use crate::printer::PrintMode;
 use crate::reader::{Construct, ReadErrorKind, Reader};
 use crate::testing::{
-    MILLION, SOURCE_NAME, TempFile, add1, as_fixnum, as_pair, assert_raises_texts, assert_values,
-    at, call_outcome, compile_form, compile_source_in, computed_op, datum_text, detached, eval,
-    eval_error, eval_rooted, eval_written, fill_to_the_floor, halt_error, irritant_texts,
-    panic_message, printed, serve_loads, span_of, unit_of, written,
+    MILLION, Owned, SOURCE_NAME, TempFile, add1, as_fixnum, as_pair, assert_foreign_native_panics,
+    assert_raises_texts, assert_values, at, call_outcome, compile_form, compile_source_in,
+    computed_op, datum_text, detached, eval, eval_error, eval_in, eval_rooted, eval_written,
+    fill_to_the_floor, halt_error, import_natives, irritant_texts, panic_message, printed,
+    serve_loads, span_of, unit_of, written,
 };
 
 mod arities;
@@ -29,6 +33,7 @@ mod extended_formals;
 mod host;
 mod libraries;
 mod maps;
+mod natives;
 mod operations;
 mod parameters;
 mod ports;
@@ -40,10 +45,14 @@ mod values;
 /// An interpreter whose native `fill` makes the next safe point collect.
 fn filling_interpreter() -> Interpreter {
     let mut interpreter = Interpreter::new();
-    interpreter.define_native("fill", Arity::Exactly(0), |heap, _| {
-        fill_to_the_floor(heap);
-        Ok(Value::Unspecified)
-    });
+    import_natives(
+        &mut interpreter,
+        &mut (),
+        &[Native::new("fill", Arity::Exactly(0), |_, heap, _| {
+            fill_to_the_floor(heap);
+            Ok(Value::Unspecified)
+        })],
+    );
     interpreter
 }
 
@@ -194,7 +203,10 @@ fn evaluation_stops_at_the_failing_form_and_keeps_earlier_effects() {
 #[test]
 fn backtrace_entries_carry_the_evaluations_source_name() {
     let mut interpreter = Interpreter::new();
-    let error = halt_error(detached(interpreter.eval("b", "h")), "h is unbound");
+    let error = halt_error(
+        detached(interpreter.eval(&mut (), "b", "h")),
+        "h is unbound",
+    );
     assert_eq!(
         error.backtrace(),
         [Location {
@@ -203,7 +215,7 @@ fn backtrace_entries_carry_the_evaluations_source_name() {
         }]
     );
     let error = halt_error(
-        detached(interpreter.eval("c", "(if #t h 1)")),
+        detached(interpreter.eval(&mut (), "c", "(if #t h 1)")),
         "h is unbound",
     );
     assert_eq!(
@@ -276,7 +288,7 @@ fn a_call_with_a_holder_of_another_interpreter_panics_and_leaves_the_vm_usable()
     let argument = interpreter.root(Value::Fixnum(1));
     for (procedure, argument) in [(&foreign, &argument), (&own, &foreign)] {
         let message = panic_message(|| {
-            let _ = interpreter.call(procedure, &[argument]);
+            let _ = interpreter.call(&mut (), procedure, &[argument]);
         });
         assert_eq!(
             message,
@@ -290,33 +302,18 @@ fn a_call_with_a_holder_of_another_interpreter_panics_and_leaves_the_vm_usable()
 #[test]
 fn a_native_that_returns_a_symbol_of_another_interpreter_panics() {
     let foreign = eval(&mut Interpreter::new(), "'s");
-    let mut interpreter = Interpreter::new();
-    interpreter.define_native("value", Arity::Exactly(0), move |_, _| Ok(foreign));
-    interpreter.define_native("irritant", Arity::Exactly(0), move |_, _| {
-        Err(Error::new("failed", [foreign]))
-    });
-    for source in ["(value)", "(irritant)"] {
-        let message = panic_message(|| {
-            let _ = interpreter.eval(SOURCE_NAME, source);
-        });
-        assert_eq!(
-            message, "symbol given to a heap whose symbol table did not intern it",
-            "{source}"
-        );
-    }
+    assert_foreign_native_panics(
+        foreign,
+        "symbol given to a heap whose symbol table did not intern it",
+    );
 }
 
 #[test]
 fn a_native_that_returns_a_keyword_object_of_another_interpreter_panics() {
     let foreign = eval(&mut Interpreter::new(), "#:s");
-    let mut interpreter = Interpreter::new();
-    interpreter.define_native("value", Arity::Exactly(0), move |_, _| Ok(foreign));
-    let message = panic_message(|| {
-        let _ = interpreter.eval(SOURCE_NAME, "(value)");
-    });
-    assert_eq!(
-        message,
-        "symbol given to a heap whose symbol table did not intern it"
+    assert_foreign_native_panics(
+        foreign,
+        "symbol given to a heap whose symbol table did not intern it",
     );
 }
 
@@ -324,20 +321,7 @@ fn a_native_that_returns_a_keyword_object_of_another_interpreter_panics() {
 fn a_native_that_returns_an_object_of_another_interpreter_panics() {
     let mut other = Interpreter::new();
     let (foreign, _kept) = eval_rooted(&mut other, "(list 1)");
-    let mut interpreter = Interpreter::new();
-    interpreter.define_native("value", Arity::Exactly(0), move |_, _| Ok(foreign));
-    interpreter.define_native("irritant", Arity::Exactly(0), move |_, _| {
-        Err(Error::new("failed", [foreign]))
-    });
-    for source in ["(value)", "(irritant)"] {
-        let message = panic_message(|| {
-            let _ = interpreter.eval(SOURCE_NAME, source);
-        });
-        assert_eq!(
-            message, "access through a handle from another heap",
-            "{source}"
-        );
-    }
+    assert_foreign_native_panics(foreign, "access through a handle from another heap");
 }
 
 #[test]
@@ -347,42 +331,38 @@ fn a_native_that_returns_a_comparator_of_another_interpreter_panics() {
         &mut other,
         "(import (srfi 128)) (make-comparator string? string=? #f #f)",
     );
-    let mut interpreter = Interpreter::new();
-    interpreter.define_native("value", Arity::Exactly(0), move |_, _| Ok(foreign));
-    interpreter.define_native("irritant", Arity::Exactly(0), move |_, _| {
-        Err(Error::new("failed", [foreign]))
-    });
-    for source in ["(value)", "(irritant)"] {
-        let message = panic_message(|| {
-            let _ = interpreter.eval(SOURCE_NAME, source);
-        });
-        assert_eq!(
-            message, "access through a handle from another heap",
-            "{source}"
-        );
-    }
+    assert_foreign_native_panics(foreign, "access through a handle from another heap");
 }
 
-/// Defines natives `f` and `g`, which return 1 and 2, and `log`, which
-/// records its argument and returns it. Returns what `log` recorded.
-fn order_natives(interpreter: &mut Interpreter) -> Rc<RefCell<Vec<Value>>> {
-    let log = Rc::new(RefCell::new(Vec::new()));
-    let recorded = Rc::clone(&log);
-    interpreter.define_native("log", Arity::Exactly(1), move |_, arguments| {
-        recorded.borrow_mut().push(arguments[0]);
-        Ok(arguments[0])
-    });
-    interpreter.define_native("f", Arity::AtLeast(0), |_, _| Ok(Value::Fixnum(1)));
-    interpreter.define_native("g", Arity::AtLeast(0), |_, _| Ok(Value::Fixnum(2)));
-    log
+/// Defines `f` and `g`, which return 1 and 2 whatever their arguments, and
+/// `log`, which records its argument and returns it.
+fn order_natives(interpreter: &mut Interpreter) {
+    eval(
+        interpreter,
+        "(define logged '()) \
+         (define (log x) (set! logged (cons x logged)) x) \
+         (define (f . _) 1) \
+         (define (g . _) 2)",
+    );
+}
+
+/// What `log` recorded since [`order_natives`] or the last call, which it
+/// clears.
+fn logged(interpreter: &mut Interpreter) -> Vec<Value> {
+    let logged = eval(
+        interpreter,
+        "(let ((l (reverse logged))) (set! logged '()) l)",
+    );
+    lists::elements(interpreter.heap(), logged).expect("logged is a list")
 }
 
 #[test]
 fn operator_then_operands_left_to_right() {
     let mut interpreter = Interpreter::new();
-    let log = order_natives(&mut interpreter);
+    order_natives(&mut interpreter);
     eval(&mut interpreter, "((begin (log 'op) f) (log 'a) (log 'b))");
-    let names = symbol_names(&interpreter, &log.borrow());
+    let recorded = logged(&mut interpreter);
+    let names = symbol_names(&interpreter, &recorded);
     assert_eq!(names, ["op", "a", "b"]);
 
     let value = eval(&mut interpreter, "(f (set! f g))");
@@ -409,14 +389,18 @@ fn a_wrong_argument_count_to_a_native_is_an_error() {
 #[test]
 fn a_native_with_a_bounded_arity_rejects_counts_outside_it() {
     let mut interpreter = Interpreter::new();
-    interpreter.define_native(
-        "count",
-        Arity::Between { min: 2, max: 3 },
-        |_, arguments| {
-            Ok(Value::Fixnum(
-                arguments.len().try_into().expect("a small count"),
-            ))
-        },
+    import_natives(
+        &mut interpreter,
+        &mut (),
+        &[Native::new(
+            "count",
+            Arity::Between { min: 2, max: 3 },
+            |_, _, arguments| {
+                Ok(Value::Fixnum(
+                    arguments.len().try_into().expect("a small count"),
+                ))
+            },
+        )],
     );
     assert_eq!(as_fixnum(eval(&mut interpreter, "(count 1 2)")), 2);
     assert_eq!(as_fixnum(eval(&mut interpreter, "(count 1 2 3)")), 3);
@@ -714,10 +698,10 @@ fn variadic_calls_allocate_one_pair_per_extra_argument() {
 fn a_closure_from_one_evaluation_called_from_another_has_both_source_names() {
     let mut interpreter = Interpreter::new();
     interpreter
-        .eval("a", "(define (f) (undefined))")
+        .eval(&mut (), "a", "(define (f) (undefined))")
         .expect("the define runs");
     let error = halt_error(
-        detached(interpreter.eval("b", "(f)")),
+        detached(interpreter.eval(&mut (), "b", "(f)")),
         "undefined is unbound",
     );
     assert_eq!(
@@ -1008,7 +992,7 @@ fn the_let_family_binds_and_orders_inits() {
         error_about_form(&mut interpreter, source, "unassigned variable", variable);
     }
 
-    let log = order_natives(&mut interpreter);
+    order_natives(&mut interpreter);
     for source in [
         "(let ((a (log 1)) (b (log 2))) b)",
         "(let* ((a (log 1)) (b (log 2))) b)",
@@ -1016,9 +1000,12 @@ fn the_let_family_binds_and_orders_inits() {
         "(letrec* ((a (log 1)) (b (log 2))) b)",
         "(let loop ((a (log 1)) (b (log 2))) b)",
     ] {
-        log.borrow_mut().clear();
+        logged(&mut interpreter);
         assert_eq!(as_fixnum(eval(&mut interpreter, source)), 2, "{source}");
-        let logged: Vec<i64> = log.borrow().iter().map(|&value| as_fixnum(value)).collect();
+        let logged: Vec<i64> = logged(&mut interpreter)
+            .iter()
+            .map(|&value| as_fixnum(value))
+            .collect();
         assert_eq!(logged, [1, 2], "{source}");
     }
 }
@@ -1026,8 +1013,8 @@ fn the_let_family_binds_and_orders_inits() {
 #[test]
 fn and_or_when_unless_follow_section_4_2_1() {
     let mut interpreter = Interpreter::new();
-    let log = order_natives(&mut interpreter);
-    for (source, expected, logged) in [
+    order_natives(&mut interpreter);
+    for (source, expected, recorded) in [
         ("(and)", "#t", &[][..]),
         ("(or)", "#f", &[]),
         ("(and (log 1) (log 2) (log 'c))", "c", &["1", "2", "c"]),
@@ -1037,20 +1024,19 @@ fn and_or_when_unless_follow_section_4_2_1() {
         ("(when (log #t) (log 1) (log 2))", "2", &["#t", "1", "2"]),
         ("(unless (log #f) (log 1) (log 2))", "2", &["#f", "1", "2"]),
     ] {
-        log.borrow_mut().clear();
+        logged(&mut interpreter);
         assert_eq!(eval_written(&mut interpreter, source), expected, "{source}");
-        let values: Vec<String> = log
-            .borrow()
+        let values: Vec<String> = logged(&mut interpreter)
             .iter()
             .map(|&value| written(&interpreter, value))
             .collect();
-        assert_eq!(values, logged, "{source}");
+        assert_eq!(values, recorded, "{source}");
     }
     for source in ["(when (log #f) (log 1))", "(unless (log #t) (log 1))"] {
-        log.borrow_mut().clear();
+        logged(&mut interpreter);
         let value = eval(&mut interpreter, source);
         assert!(matches!(value, Value::Unspecified), "{source}");
-        assert_eq!(log.borrow().len(), 1, "{source}");
+        assert_eq!(logged(&mut interpreter).len(), 1, "{source}");
     }
 }
 
@@ -1095,7 +1081,7 @@ fn a_reused_slot_leaves_an_earlier_closures_box_intact() {
 #[test]
 fn cond_and_case_follow_section_4_2_1() {
     let mut interpreter = Interpreter::new();
-    let log = order_natives(&mut interpreter);
+    order_natives(&mut interpreter);
     assert_values(
         &mut interpreter,
         &[
@@ -1165,7 +1151,7 @@ fn cond_and_case_follow_section_4_2_1() {
 
     // The key is evaluated once, and no clause's test or body after the
     // chosen one runs.
-    log.borrow_mut().clear();
+    logged(&mut interpreter);
     assert_values(
         &mut interpreter,
         &[(
@@ -1173,8 +1159,7 @@ fn cond_and_case_follow_section_4_2_1() {
             "b",
         )],
     );
-    let logged: Vec<String> = log
-        .borrow()
+    let logged: Vec<String> = logged(&mut interpreter)
         .iter()
         .map(|&value| written(&interpreter, value))
         .collect();
@@ -1245,14 +1230,13 @@ fn do_binds_fresh_locations_each_iteration() {
         ],
     );
 
-    let log = order_natives(&mut interpreter);
+    order_natives(&mut interpreter);
     let source = "(do ((i 2 (sub1 i))) ((log (zero? i))) (log i))";
     let value = eval(&mut interpreter, source);
     // R7RS §4.2.4: "If no ⟨expression⟩s are present, then the value of the
     // do expression is unspecified."
     assert!(matches!(value, Value::Unspecified));
-    let logged: Vec<String> = log
-        .borrow()
+    let logged: Vec<String> = logged(&mut interpreter)
         .iter()
         .map(|&value| written(&interpreter, value))
         .collect();
@@ -1392,12 +1376,10 @@ fn derived_forms_mean_what_the_report_says_whatever_binds_their_keywords() {
 #[test]
 fn syntax_error_raises_when_expanded() {
     let mut interpreter = Interpreter::new();
-    let calls = Rc::new(Cell::new(0));
-    let counted = Rc::clone(&calls);
-    interpreter.define_native("side-effect", Arity::Exactly(0), move |_, _| {
-        counted.set(counted.get() + 1);
-        Ok(Value::Unspecified)
-    });
+    eval(
+        &mut interpreter,
+        "(define calls 0) (define (side-effect) (set! calls (+ calls 1)))",
+    );
     let error = eval_error(
         &mut interpreter,
         "(begin (side-effect) (syntax-error \"bad\" 1 x))",
@@ -1406,7 +1388,7 @@ fn syntax_error_raises_when_expanded() {
     assert_eq!(irritant_texts(&interpreter, &error), ["1", "x"]);
     let x = interpreter.heap.intern("x");
     assert!(matches!(error.irritants()[1], Value::Symbol(symbol) if symbol == x));
-    assert_eq!(calls.get(), 0);
+    assert_eq!(as_fixnum(eval(&mut interpreter, "calls")), 0);
 
     eval(
         &mut interpreter,
@@ -1601,8 +1583,18 @@ fn the_latest_top_level_definition_wins() {
         ],
     );
     // A native bound under a keyword's name makes the name a variable.
-    interpreter.define_native("when", Arity::Exactly(1), |_, arguments| Ok(arguments[0]));
-    interpreter.define_native("k", Arity::Exactly(1), |_, arguments| Ok(arguments[0]));
+    import_natives(
+        &mut interpreter,
+        &mut (),
+        &[
+            Native::new(
+                "when",
+                Arity::Exactly(1),
+                |_, _, arguments| Ok(arguments[0]),
+            ),
+            Native::new("k", Arity::Exactly(1), |_, _, arguments| Ok(arguments[0])),
+        ],
+    );
     assert_values(&mut interpreter, &[("(when 1)", "1"), ("(k 2)", "2")]);
 }
 
@@ -1689,13 +1681,18 @@ fn keywords_generalise_to_macros() {
 #[test]
 fn expansion_is_hygienic() {
     let mut interpreter = Interpreter::new();
-    for (name, remainder) in [("odd?", 1), ("even?", 0)] {
-        interpreter.define_native(name, Arity::Exactly(1), move |_, arguments| {
-            Ok(Value::Bool(
-                as_fixnum(arguments[0]).rem_euclid(2) == remainder,
-            ))
-        });
-    }
+    import_natives(
+        &mut interpreter,
+        &mut (),
+        &[
+            Native::new("odd?", Arity::Exactly(1), |_, _, arguments| {
+                Ok(Value::Bool(as_fixnum(arguments[0]).rem_euclid(2) == 1))
+            }),
+            Native::new("even?", Arity::Exactly(1), |_, _, arguments| {
+                Ok(Value::Bool(as_fixnum(arguments[0]).rem_euclid(2) == 0))
+            }),
+        ],
+    );
     assert_values(
         &mut interpreter,
         &[
@@ -2178,14 +2175,20 @@ fn call_enters_a_closure() {
     assert_eq!(as_fixnum(value), 2);
 }
 
-/// Binds the globals `zero?` and `sub1` to natives on a fixnum.
+/// Imports `zero?` and `sub1` as natives on a fixnum.
 fn counting_natives(interpreter: &mut Interpreter) {
-    interpreter.define_native("zero?", Arity::Exactly(1), |_, arguments| {
-        Ok(Value::Bool(as_fixnum(arguments[0]) == 0))
-    });
-    interpreter.define_native("sub1", Arity::Exactly(1), |_, arguments| {
-        Ok(Value::Fixnum(as_fixnum(arguments[0]) - 1))
-    });
+    import_natives(
+        interpreter,
+        &mut (),
+        &[
+            Native::new("zero?", Arity::Exactly(1), |_, _, arguments| {
+                Ok(Value::Bool(as_fixnum(arguments[0]) == 0))
+            }),
+            Native::new("sub1", Arity::Exactly(1), |_, _, arguments| {
+                Ok(Value::Fixnum(as_fixnum(arguments[0]) - 1))
+            }),
+        ],
+    );
 }
 
 const COUNTDOWN: &str = "(define (loop n) (if (zero? n) 'done (loop (sub1 n))))";
@@ -2221,16 +2224,15 @@ fn global_references_cost_nothing_at_run_time() {
     eval(&mut interpreter, COUNTDOWN);
     let source = format!("(loop {MILLION})");
     let form = compile_form(&source, &mut interpreter.heap, &mut interpreter.top);
-    // zero? and sub1 by their natives; loop, zero?, loop and sub1 in the
-    // define; loop in the call.
-    assert_eq!(interpreter.top.stats.resolutions - at_construction, 7);
+    // loop, zero?, loop and sub1 in the define; loop in the call.
+    assert_eq!(interpreter.top.stats.resolutions - at_construction, 5);
     let form = interpreter.root(Value::Closure(form));
-    let value = interpreter
-        .vm
-        .run(&mut interpreter.heap, &mut interpreter.top, &form, &[])
-        .expect("the loop runs");
+    let value = *interpreter
+        .call(&mut (), &form, &[])
+        .expect("the loop runs")
+        .get();
     assert_eq!(written(&interpreter, value), "done");
-    assert_eq!(interpreter.top.stats.resolutions - at_construction, 7);
+    assert_eq!(interpreter.top.stats.resolutions - at_construction, 5);
 }
 
 #[test]
@@ -2501,7 +2503,7 @@ fn an_error_in_a_tail_call_keeps_the_callers_frame() {
         let mut interpreter = Interpreter::new();
         add1(&mut interpreter);
         interpreter
-            .eval("definitions", definitions)
+            .eval(&mut (), "definitions", definitions)
             .expect("the definitions run");
         let error = eval_error(&mut interpreter, call);
         assert_eq!(error.message(), message, "{call}");
@@ -2550,17 +2552,23 @@ fn an_allocating_loop_keeps_the_census_bounded() {
     assert!(slots <= bound, "{slots} closure slots, bound {bound}");
 }
 
-/// Binds the globals `pair`, a native that makes a fresh pair, and `churn`,
+/// Imports `pair`, a native that makes a fresh pair, and `churn`,
 /// one that allocates the floor's bytes and drops them, so the next safe
 /// point collects.
 fn collecting_natives(interpreter: &mut Interpreter) {
-    interpreter.define_native("pair", Arity::Exactly(2), |heap, arguments| {
-        Ok(Value::Pair(heap.alloc_pair(arguments[0], arguments[1])))
-    });
-    interpreter.define_native("churn", Arity::Exactly(0), |heap, _| {
-        fill_to_the_floor(heap);
-        Ok(Value::Unspecified)
-    });
+    import_natives(
+        interpreter,
+        &mut (),
+        &[
+            Native::new("pair", Arity::Exactly(2), |_, heap, arguments| {
+                Ok(Value::Pair(heap.alloc_pair(arguments[0], arguments[1])))
+            }),
+            Native::new("churn", Arity::Exactly(0), |_, heap, _| {
+                fill_to_the_floor(heap);
+                Ok(Value::Unspecified)
+            }),
+        ],
+    );
 }
 
 /// The value of `source`, which must run at least one collection.
@@ -2616,19 +2624,26 @@ const GARBAGE_LENGTH: usize = 1_000;
 fn collections_over_garbage(live: usize) -> (usize, usize, usize) {
     let mut interpreter = Interpreter::new();
     counting_natives(&mut interpreter);
-    interpreter.define_native("garbage", Arity::Exactly(0), |heap, _| {
-        heap.alloc_bytevector(vec![0; GARBAGE_LENGTH]);
-        Ok(Value::Unspecified)
-    });
-    interpreter.define_native("make-big", Arity::Exactly(0), move |heap, _| {
-        Ok(Value::Bytevector(heap.alloc_bytevector(vec![0; live])))
-    });
+    import_natives(
+        &mut interpreter,
+        &mut (),
+        &[
+            Native::new("garbage", Arity::Exactly(0), |_, heap, _| {
+                heap.alloc_bytevector(vec![0; GARBAGE_LENGTH]);
+                Ok(Value::Unspecified)
+            }),
+            Native::new("make-big", Arity::Exactly(1), |_, heap, arguments| {
+                let length = usize::try_from(as_fixnum(arguments[0])).expect("a length");
+                Ok(Value::Bytevector(heap.alloc_bytevector(vec![0; length])))
+            }),
+        ],
+    );
     eval(
         &mut interpreter,
         "(define (loop n) (if (zero? n) 'done (begin (garbage) (loop (sub1 n)))))",
     );
     if live > 0 {
-        eval(&mut interpreter, "(define big (make-big))");
+        eval(&mut interpreter, &format!("(define big (make-big {live}))"));
     }
     let before = interpreter.heap.stats.collections;
     eval(&mut interpreter, &format!("(loop {GARBAGE_CALLS})"));
@@ -2675,16 +2690,18 @@ fn an_idle_collection_with_nothing_allocated_runs_none() {
 fn an_idle_collection_is_young_until_young_collections_kept_the_floor() {
     const DROPPED: usize = 1 << 20;
     let mut interpreter = Interpreter::new();
-    interpreter.define_native("bytes", Arity::Exactly(1), |heap, arguments| {
-        let Value::Fixnum(length) = arguments[0] else {
-            panic!("a length")
-        };
-        Ok(Value::Bytevector(heap.alloc_bytevector(vec![
-            0;
-            length
-                as usize
-        ])))
-    });
+    import_natives(
+        &mut interpreter,
+        &mut (),
+        &[Native::new(
+            "bytes",
+            Arity::Exactly(1),
+            |_, heap, arguments| {
+                let length = usize::try_from(as_fixnum(arguments[0])).expect("a length");
+                Ok(Value::Bytevector(heap.alloc_bytevector(vec![0; length])))
+            },
+        )],
+    );
     eval(&mut interpreter, &format!("(define old (bytes {DROPPED}))"));
     interpreter.collect();
     let full_kept = interpreter.heap.stats.kept;
@@ -2745,59 +2762,75 @@ fn a_form_allocating_only_through_the_reader_still_collects() {
     assert!(slots <= bound, "{slots} pair slots, bound {bound}");
 }
 
-/// Binds the global `keep` to a native that returns its argument, and
-/// returns the cell where it records how many collections had run when it
-/// was called.
-fn keep(interpreter: &mut Interpreter) -> Rc<Cell<Option<usize>>> {
-    let seen = Rc::new(Cell::new(None));
-    let record = Rc::clone(&seen);
-    interpreter.define_native("keep", Arity::Exactly(1), move |heap, arguments| {
-        record.set(Some(heap.stats.collections));
-        Ok(arguments[0])
-    });
-    seen
+/// What `keep` records: how many collections had run when it was last
+/// called.
+type Seen = Option<usize>;
+
+/// An interpreter that imports `keep`, a native that returns its argument
+/// and records in the context how many collections had run when it was
+/// called.
+fn keeping_interpreter() -> Interpreter<Owned<Seen>> {
+    let mut interpreter = Interpreter::<Owned<Seen>>::default();
+    import_natives(
+        &mut interpreter,
+        &mut None,
+        &[Native::<Owned<Seen>>::new(
+            "keep",
+            Arity::Exactly(1),
+            |seen, heap, arguments| {
+                *seen = Some(heap.stats.collections);
+                Ok(arguments[0])
+            },
+        )],
+    );
+    interpreter
 }
 
 #[test]
 fn a_made_closure_is_on_the_stack_before_its_safe_point() {
-    let mut interpreter = Interpreter::new();
-    let seen = keep(&mut interpreter);
+    let mut interpreter = keeping_interpreter();
+    let mut seen = None;
     fill_to_the_floor(&mut interpreter.heap);
 
-    let identity = eval(&mut interpreter, "(keep (lambda (x) x))");
-    assert_eq!(seen.get(), Some(1));
-    let value = call_outcome(&mut interpreter, identity, &[Value::Fixnum(3)])
-        .expect("the closure takes one argument");
+    let identity = eval_in(&mut interpreter, &mut seen, "(keep (lambda (x) x))");
+    assert_eq!(seen, Some(1));
+    let identity = interpreter.root(identity);
+    let argument = interpreter.root(Value::Fixnum(3));
+    let value = *interpreter
+        .call(&mut seen, &identity, &[&argument])
+        .expect("the closure takes one argument")
+        .get();
     assert_eq!(as_fixnum(value), 3);
 }
 
 #[test]
 fn a_rest_list_is_on_the_stack_before_its_safe_point() {
-    let mut interpreter = Interpreter::new();
-    let seen = keep(&mut interpreter);
-    eval(&mut interpreter, "(define (list . items) items)");
+    let mut interpreter = keeping_interpreter();
+    let mut seen = None;
+    eval_in(&mut interpreter, &mut seen, "(define (list . items) items)");
     fill_to_the_floor(&mut interpreter.heap);
 
-    let value = eval_written(&mut interpreter, "(keep (list 1 2))");
-    assert_eq!(seen.get(), Some(1));
-    assert_eq!(value, "(1 2)");
+    let value = eval_in(&mut interpreter, &mut seen, "(keep (list 1 2))");
+    assert_eq!(seen, Some(1));
+    assert_eq!(written(&interpreter, value), "(1 2)");
 }
 
 #[test]
 fn a_box_is_in_its_slot_before_its_safe_point() {
-    let mut interpreter = Interpreter::new();
-    let seen = keep(&mut interpreter);
+    let mut interpreter = keeping_interpreter();
+    let mut seen = None;
     // `b` is captured and assigned, so its slot is boxed when the call
     // starts, before `keep` reads it.
-    eval(
+    eval_in(
         &mut interpreter,
+        &mut seen,
         "(define (boxed b) (keep b) (lambda () b) (set! b b) b)",
     );
     fill_to_the_floor(&mut interpreter.heap);
 
-    let value = eval_written(&mut interpreter, "(boxed '(5 6))");
-    assert_eq!(seen.get(), Some(1));
-    assert_eq!(value, "(5 6)");
+    let value = eval_in(&mut interpreter, &mut seen, "(boxed '(5 6))");
+    assert_eq!(seen, Some(1));
+    assert_eq!(written(&interpreter, value), "(5 6)");
 }
 
 #[test]
@@ -2882,6 +2915,7 @@ fn cond_expand_reads_its_requirement_words_by_name() {
     );
     let value = *interpreter
         .run_program(
+            &mut (),
             SOURCE_NAME,
             "(import (only (scheme base) cond-expand)) (cond-expand (nope 1) (else 2))",
         )
@@ -2893,12 +2927,10 @@ fn cond_expand_reads_its_requirement_words_by_name() {
 #[test]
 fn cond_expand_without_a_true_clause_raises_before_anything_runs() {
     let mut interpreter = Interpreter::new();
-    let calls = Rc::new(Cell::new(0));
-    let counted = Rc::clone(&calls);
-    interpreter.define_native("side-effect", Arity::Exactly(0), move |_, _| {
-        counted.set(counted.get() + 1);
-        Ok(Value::Unspecified)
-    });
+    eval(
+        &mut interpreter,
+        "(define calls 0) (define (side-effect) (set! calls (+ calls 1)))",
+    );
     let source = "(begin (side-effect) (cond-expand (no-such-feature 1)))";
     let error = error_about_form(
         &mut interpreter,
@@ -2906,7 +2938,7 @@ fn cond_expand_without_a_true_clause_raises_before_anything_runs() {
         "no matching cond-expand clause",
         "(cond-expand (no-such-feature 1))",
     );
-    assert_eq!(calls.get(), 0);
+    assert_eq!(as_fixnum(eval(&mut interpreter, "calls")), 0);
     let start = source
         .find("(cond-expand")
         .expect("the source has the form");
@@ -3465,7 +3497,7 @@ fn builtin_calls_compile_inline_by_operand_count() {
 /// The `write` text of what evaluating `source` returns, or the message
 /// and the irritants' `write` texts of the error it raises.
 fn outcome(interpreter: &mut Interpreter, source: &str) -> Result<String, (String, Vec<String>)> {
-    match detached(interpreter.eval(SOURCE_NAME, source)) {
+    match detached(interpreter.eval(&mut (), SOURCE_NAME, source)) {
         Ok(value) => Ok(written(interpreter, value)),
         Err(Halt::Error(error)) => Err((
             error.message().to_owned(),
@@ -3628,15 +3660,19 @@ fn calls_compiled_after_an_op_is_rebound_follow_the_rebinding() {
     let mut interpreter = Interpreter::new();
     eval(&mut interpreter, "(define + -) (define (f) (+ 1 2))");
     collect_once(&mut interpreter);
-    interpreter.define_native("anything", Arity::Exactly(0), |_, _| Ok(Value::Unspecified));
+    import_natives(
+        &mut interpreter,
+        &mut (),
+        &[Native::new("anything", Arity::Exactly(0), |_, _, _| {
+            Ok(Value::Unspecified)
+        })],
+    );
     assert_values(&mut interpreter, &[("(f)", "-1"), ("(+ 1 2)", "-1")]);
 
     let mut interpreter = Interpreter::new();
     eval(&mut interpreter, "(define + -) (define (f) (+ 1 2))");
     collect_once(&mut interpreter);
-    interpreter.define_native("+", Arity::Exactly(2), |heap, _| {
-        Ok(Value::Symbol(heap.intern("double")))
-    });
+    eval(&mut interpreter, "(define (+ a b) 'double)");
     assert_values(&mut interpreter, &[("(f)", "double")]);
 
     let mut interpreter = Interpreter::new();
@@ -4263,10 +4299,18 @@ fn a_fused_test_branches_as_its_value_does() {
 #[test]
 fn a_native_gives_its_value_or_raises_alike_on_every_call_path() {
     let mut interpreter = Interpreter::new();
-    interpreter.define_native("twice", Arity::Exactly(1), |_, arguments| match arguments {
-        [Value::Fixnum(n)] => Ok(Value::Fixnum(2 * n)),
-        _ => Err(Error::new("not a fixnum", arguments)),
-    });
+    import_natives(
+        &mut interpreter,
+        &mut (),
+        &[Native::new(
+            "twice",
+            Arity::Exactly(1),
+            |_, _, arguments| match arguments {
+                [Value::Fixnum(n)] => Ok(Value::Fixnum(2 * n)),
+                _ => Err(Error::new("not a fixnum", arguments)),
+            },
+        )],
+    );
     eval(
         &mut interpreter,
         "(define-record-type cell (make-cell v) cell? (v cell-v set-cell-v!)) \
@@ -4274,9 +4318,9 @@ fn a_native_gives_its_value_or_raises_alike_on_every_call_path() {
          (define (effect x) (twice x) 'done) \
          (define (record x) (let ((c (make-cell x))) (set-cell-v! c (twice (cell-v c))) (cell-v c)))",
     );
-    let (native, registered) = (
+    let (native, library) = (
         interpreter.vm.stats.native_calls,
-        interpreter.vm.stats.registered_calls,
+        interpreter.vm.stats.library_calls,
     );
     assert_values(
         &mut interpreter,
@@ -4296,7 +4340,7 @@ fn a_native_gives_its_value_or_raises_alike_on_every_call_path() {
     // `twice` six times, the record procedures `make-cell` twice, `cell-v`
     // three times and `set-cell-v!` once, and `list` twice as a consumer.
     assert_eq!(interpreter.vm.stats.native_calls - native, 14);
-    assert_eq!(interpreter.vm.stats.registered_calls - registered, 6);
+    assert_eq!(interpreter.vm.stats.library_calls - library, 6);
 
     // A tail call of a native raises with the calling frame whole.
     let tail = "(define (tail-again x) (twice x))";
@@ -4321,11 +4365,11 @@ fn a_native_gives_its_value_or_raises_alike_on_every_call_path() {
 }
 
 #[test]
-fn a_call_of_a_builtin_runs_no_registered_function() {
+fn a_call_of_a_builtin_runs_no_library_native() {
     let mut interpreter = Interpreter::new();
-    let (native, registered) = (
+    let (native, library) = (
         interpreter.vm.stats.native_calls,
-        interpreter.vm.stats.registered_calls,
+        interpreter.vm.stats.library_calls,
     );
     assert_values(
         &mut interpreter,
@@ -4340,7 +4384,7 @@ fn a_call_of_a_builtin_runs_no_registered_function() {
     // `+` twice and once, then `cadr` twice and once: `(+ 1 2 3)` names
     // the standard `+`, which it calls without a native call.
     assert_eq!(interpreter.vm.stats.native_calls - native, 6);
-    assert_eq!(interpreter.vm.stats.registered_calls, registered);
+    assert_eq!(interpreter.vm.stats.library_calls, library);
 }
 
 #[test]
@@ -4434,22 +4478,43 @@ fn inlined_calls_make_no_native_call() {
 
 #[test]
 fn code_compiled_after_an_op_is_rebound_calls_the_new_binding() {
-    let mut interpreter = Interpreter::new();
+    let mut interpreter = Interpreter::<Owned<usize>>::default();
     let count_up = "(do ((i 0 (+ i 1))) ((= i 1000) i))";
-    eval(&mut interpreter, &format!("(define (before) {count_up})"));
-    let calls = Rc::new(Cell::new(0));
-    let counted = Rc::clone(&calls);
-    interpreter.define_native("+", Arity::Exactly(2), move |_, arguments| {
-        counted.set(counted.get() + 1);
-        Ok(Value::Fixnum(
-            as_fixnum(arguments[0]) + as_fixnum(arguments[1]),
-        ))
-    });
-    eval(&mut interpreter, &format!("(define (after) {count_up})"));
-    assert_eq!(as_fixnum(eval(&mut interpreter, "(before)")), 1000);
-    assert_eq!(calls.get(), 0);
-    assert_eq!(as_fixnum(eval(&mut interpreter, "(after)")), 1000);
-    assert_eq!(calls.get(), 1000);
+    let mut calls = 0;
+    eval_in(
+        &mut interpreter,
+        &mut calls,
+        &format!("(define (before) {count_up})"),
+    );
+    import_natives(
+        &mut interpreter,
+        &mut calls,
+        &[Native::<Owned<usize>>::new(
+            "+",
+            Arity::Exactly(2),
+            |calls, _, arguments| {
+                *calls += 1;
+                Ok(Value::Fixnum(
+                    as_fixnum(arguments[0]) + as_fixnum(arguments[1]),
+                ))
+            },
+        )],
+    );
+    eval_in(
+        &mut interpreter,
+        &mut calls,
+        &format!("(define (after) {count_up})"),
+    );
+    assert_eq!(
+        as_fixnum(eval_in(&mut interpreter, &mut calls, "(before)")),
+        1000
+    );
+    assert_eq!(calls, 0);
+    assert_eq!(
+        as_fixnum(eval_in(&mut interpreter, &mut calls, "(after)")),
+        1000
+    );
+    assert_eq!(calls, 1000);
 }
 
 #[test]
@@ -4487,28 +4552,41 @@ fn inlined_fixed_arity_calls_make_no_native_call() {
 #[test]
 fn code_compiled_after_a_fixed_arity_op_is_rebound_calls_the_new_binding() {
     for (name, op, operands) in FIXED_ARITY_OPS {
-        let mut interpreter = Interpreter::new();
+        let mut interpreter = Interpreter::<Owned<usize>>::default();
+        let mut calls = 0;
         let run = format!("(do ((i 0 (+ i 1))) ((= i 1000) i) ({name} {operands}))");
-        eval(
+        eval_in(
             &mut interpreter,
+            &mut calls,
             &format!("{FIXED_ARITY_OPERANDS} (define (before) {run})"),
         );
-        let calls = Rc::new(Cell::new(0));
-        let counted = Rc::clone(&calls);
         let arity = Arity::Exactly(operand_count(op));
-        interpreter.define_native(name, arity, move |_, arguments| {
-            counted.set(counted.get() + 1);
-            Ok(arguments[0])
-        });
-        eval(&mut interpreter, &format!("(define (after) {run})"));
+        import_natives(
+            &mut interpreter,
+            &mut calls,
+            &[Native::<Owned<usize>>::new(
+                name,
+                arity,
+                |calls, _, arguments| {
+                    *calls += 1;
+                    Ok(arguments[0])
+                },
+            )],
+        );
+        eval_in(
+            &mut interpreter,
+            &mut calls,
+            &format!("(define (after) {run})"),
+        );
         assert_eq!(
-            as_fixnum(eval(&mut interpreter, "(before)")),
+            as_fixnum(eval_in(&mut interpreter, &mut calls, "(before)")),
             1000,
             "{name}"
         );
-        assert_eq!(calls.get(), 0, "{name}");
-        assert_eq!(as_fixnum(eval(&mut interpreter, "(after)")), 1000, "{name}");
-        assert_eq!(calls.get(), 1000, "{name}");
+        assert_eq!(calls, 0, "{name}");
+        let after = eval_in(&mut interpreter, &mut calls, "(after)");
+        assert_eq!(as_fixnum(after), 1000, "{name}");
+        assert_eq!(calls, 1000, "{name}");
     }
     let mut interpreter = Interpreter::new();
     assert_values(

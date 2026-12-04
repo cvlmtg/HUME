@@ -4,6 +4,7 @@ use std::any::Any;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
 use std::io::{self, Read, Write};
+use std::marker::PhantomData;
 use std::ops::Range;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
@@ -16,6 +17,7 @@ use crate::code::{
     TernaryOp, UnaryOp, Unit,
 };
 use crate::compiler::{Origin, compile};
+use crate::embedding::{Embedding, Native};
 use crate::error::{Error, Halt, Location, Span};
 use crate::heap::{
     BytevectorHandle, Census, ClosureHandle, Count, EnvironmentHandle, Freezable, Heap, PairHandle,
@@ -686,10 +688,7 @@ pub(crate) fn serve_loads(
 /// The value of evaluating `source` under [`SOURCE_NAME`]. Panics with the
 /// error when evaluation fails.
 pub(crate) fn eval(interpreter: &mut Interpreter, source: &str) -> Value {
-    *interpreter
-        .eval(SOURCE_NAME, source)
-        .unwrap_or_else(|error| panic!("{source:?} does not evaluate: {error:?}"))
-        .get()
+    eval_in(interpreter, &mut (), source)
 }
 
 /// A fresh interpreter that has evaluated `source`.
@@ -730,7 +729,7 @@ pub(crate) fn call_outcome(
         .map(|&argument| interpreter.root(argument))
         .collect();
     let arguments: Vec<&Rooted> = arguments.iter().collect();
-    detached(interpreter.call(&procedure, &arguments))
+    detached(interpreter.call(&mut (), &procedure, &arguments))
 }
 
 /// The source of a new string of `n` characters, `λ` then `a`s.
@@ -777,7 +776,7 @@ pub(crate) fn assert_values_of(
 }
 
 /// The `write` text of `value`.
-pub(crate) fn written(interpreter: &Interpreter, value: Value) -> String {
+pub(crate) fn written<E: Embedding>(interpreter: &Interpreter<E>, value: Value) -> String {
     printed(interpreter.heap(), value, PrintMode::Write)
 }
 
@@ -855,7 +854,10 @@ pub(crate) fn assert_error(
 /// The error evaluating `source` under [`SOURCE_NAME`] stops with. Panics
 /// when it returns a value or exits.
 pub(crate) fn eval_error(interpreter: &mut Interpreter, source: &str) -> Error {
-    halt_error(detached(interpreter.eval(SOURCE_NAME, source)), source)
+    halt_error(
+        detached(interpreter.eval(&mut (), SOURCE_NAME, source)),
+        source,
+    )
 }
 
 /// The error `outcome` stopped with. Panics, naming `what`, when it is a
@@ -905,15 +907,86 @@ pub(crate) fn caught(interpreter: &mut Interpreter, source: &str) -> Value {
     object
 }
 
-/// Binds the global `add1` to a native that adds one to its fixnum argument
-/// and returns the procedure.
+/// An embedding whose context is a `T` the test owns, which its natives
+/// read and change.
+pub(crate) struct Owned<T>(PhantomData<T>);
+
+impl<T: 'static> Embedding for Owned<T> {
+    type Context<'c> = T;
+}
+
+/// Defines `natives` as a library of natives of `interpreter` with a name
+/// of its own, and imports it into the interaction environment with
+/// `context`, so each native's name names it there.
+pub(crate) fn import_natives<E: Embedding>(
+    interpreter: &mut Interpreter<E>,
+    context: &mut E::Context<'_>,
+    natives: &[Native<E>],
+) {
+    let number = interpreter.natives_defined();
+    let name = [
+        LibraryNamePart::Identifier("test".into()),
+        LibraryNamePart::Identifier("natives".into()),
+        LibraryNamePart::Integer(number.try_into().expect("a small count")),
+    ];
+    interpreter.define_library(&name, natives);
+    let import = format!("(import (test natives {number}))");
+    if let Err(halt) = interpreter.eval(context, SOURCE_NAME, &import) {
+        panic!("{import} fails: {:?}", halt.get());
+    }
+}
+
+/// Asserts that a native that returns `foreign`, a value of another
+/// interpreter, and one that raises it as an irritant, each panic with
+/// `message` when called.
+pub(crate) fn assert_foreign_native_panics(mut foreign: Value, message: &str) {
+    let mut interpreter = Interpreter::<Owned<Value>>::default();
+    import_natives(
+        &mut interpreter,
+        &mut foreign,
+        &[
+            Native::<Owned<Value>>::new("value", Arity::Exactly(0), |foreign, _, _| Ok(*foreign)),
+            Native::<Owned<Value>>::new("irritant", Arity::Exactly(0), |foreign, _, _| {
+                Err(Error::new("failed", [*foreign]))
+            }),
+        ],
+    );
+    for source in ["(value)", "(irritant)"] {
+        let panicked = panic_message(|| {
+            let _ = interpreter.eval(&mut foreign, SOURCE_NAME, source);
+        });
+        assert_eq!(panicked, message, "{source}");
+    }
+}
+
+/// The value of evaluating `source` under [`SOURCE_NAME`] with `context`.
+/// Panics with the error when evaluation fails.
+pub(crate) fn eval_in<E: Embedding>(
+    interpreter: &mut Interpreter<E>,
+    context: &mut E::Context<'_>,
+    source: &str,
+) -> Value {
+    *interpreter
+        .eval(context, SOURCE_NAME, source)
+        .unwrap_or_else(|error| panic!("{source:?} does not evaluate: {error:?}"))
+        .get()
+}
+
+/// Imports a native `add1` that adds one to its fixnum argument and returns
+/// the procedure.
 pub(crate) fn add1(interpreter: &mut Interpreter) -> Value {
-    interpreter.define_native("add1", Arity::Exactly(1), |_, arguments| {
-        match arguments[0] {
-            Value::Fixnum(n) => Ok(Value::Fixnum(n + 1)),
-            other => Err(Error::new("not a fixnum", [other])),
-        }
-    });
+    import_natives(
+        interpreter,
+        &mut (),
+        &[Native::new(
+            "add1",
+            Arity::Exactly(1),
+            |_, _, arguments| match arguments[0] {
+                Value::Fixnum(n) => Ok(Value::Fixnum(n + 1)),
+                other => Err(Error::new("not a fixnum", [other])),
+            },
+        )],
+    );
     eval(interpreter, "add1")
 }
 

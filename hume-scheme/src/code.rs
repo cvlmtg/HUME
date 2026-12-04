@@ -12,7 +12,7 @@ use crate::builtin::{
 };
 use crate::error::{Error, Span};
 use crate::globals::GlobalSlot;
-use crate::heap::{EnvironmentHandle, Heap, NativeFn};
+use crate::heap::{EnvironmentHandle, Heap};
 use crate::lists::Path;
 use crate::operation::Operation;
 use crate::ports::Direction;
@@ -333,13 +333,6 @@ const _: () = assert!(
 /// A closure a native runs, which keeps what it answers from, by the
 /// arguments it takes.
 pub(crate) enum Closed {
-    /// An embedder's native, with the argument counts it takes, which a
-    /// closure cannot state by its type. The closure is boxed so that a
-    /// call finds both fields at fixed offsets.
-    Registered {
-        arity: Arity,
-        function: Box<dyn NativeFn>,
-    },
     /// A builtin of no arguments.
     Nullary(NullaryClosure),
     /// A builtin of one argument.
@@ -1048,6 +1041,15 @@ impl ExtendedFormals {
     /// How many of the named formals a call must supply.
     pub(crate) fn required_named(&self) -> usize {
         self.required_named
+    }
+
+    /// Whether a call of `count` arguments, none of them a keyword object,
+    /// binds: the named section takes none of them, so the positional
+    /// section and the rest parameter take them all.
+    pub(crate) fn accepts_plain(&self, count: usize) -> bool {
+        self.required_named == 0
+            && count >= self.required
+            && (self.rest || count <= self.required + self.optional)
     }
 
     /// The slot of the `index`th required positional.

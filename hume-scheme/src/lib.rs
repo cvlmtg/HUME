@@ -19,6 +19,7 @@ mod code;
 mod comparators;
 mod compiler;
 mod control;
+mod embedding;
 mod equivalence;
 mod error;
 mod features;
@@ -54,12 +55,13 @@ mod vectors;
 mod vm;
 
 pub use code::Arity;
+pub use embedding::{Embedding, Native, NativeFn};
 pub use error::{Error, ErrorKind, ExitStatus, Halt, Location};
 pub use heap::{
     BagHandle, BytevectorHandle, ClosureHandle, ComparatorHandle, EnvironmentHandle,
-    ErrorObjectHandle, HashmapHandle, Heap, MappingHandle, NativeFn, NativeHandle, PairHandle,
-    PortHandle, PromiseHandle, RecordHandle, RecordTypeHandle, Rooted, SetHandle, StringChars,
-    StringHandle, StringText, VectorHandle, Writable,
+    ErrorObjectHandle, HashmapHandle, Heap, MappingHandle, NativeHandle, PairHandle, PortHandle,
+    PromiseHandle, RecordHandle, RecordTypeHandle, Rooted, SetHandle, StringChars, StringHandle,
+    StringText, VectorHandle, Writable,
 };
 pub use host::Host;
 pub use interpreter::{Fresh, Interpreter};

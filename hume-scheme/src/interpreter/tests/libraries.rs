@@ -3,13 +3,14 @@ use std::ops::Range;
 
 use super::environments::environment_of;
 use super::*;
+use crate::embedding::Native;
 use crate::features::FEATURES;
 use crate::heap::EnvironmentHandle;
 use crate::library::LibraryNamePart;
 use crate::testing::{
     SOURCE_NAME, SRFI_128_NAMES, TestHost, assert_error, assert_raises, assert_values_of,
-    compile_source_in, computed_op, halt_error, recursion_at_depth, serve_libraries, serve_loads,
-    span_of,
+    compile_source_in, computed_op, halt_error, import_natives, recursion_at_depth,
+    serve_libraries, serve_loads, span_of,
 };
 
 const LIST: &str = "'(1 2 3 4)";
@@ -266,15 +267,19 @@ fn every_definition_rebinds_an_imported_name() {
 }
 
 #[test]
-fn an_embedder_binding_rebinds_an_imported_name() {
+fn an_import_of_a_library_of_natives_rebinds_an_imported_name() {
     let mut interpreter = Interpreter::new();
     eval(
         &mut interpreter,
         "(import (only (scheme base) car)) (define (g) (car '(1 2)))",
     );
-    interpreter.define_native("car", Arity::Exactly(1), |heap, _| {
-        Ok(Value::Symbol(heap.intern("native")))
-    });
+    import_natives(
+        &mut interpreter,
+        &mut (),
+        &[Native::new("car", Arity::Exactly(1), |_, heap, _| {
+            Ok(Value::Symbol(heap.intern("native")))
+        })],
+    );
     assert_values(
         &mut interpreter,
         &[("(car '(1 2))", "native"), ("(g)", "1")],
@@ -374,7 +379,7 @@ fn cond_expand_sees_the_standard_libraries() {
 /// The value of the program `source`. Panics with the error when it fails.
 fn run(interpreter: &mut Interpreter, source: &str) -> Value {
     *interpreter
-        .run_program(SOURCE_NAME, source)
+        .run_program(&mut (), SOURCE_NAME, source)
         .unwrap_or_else(|error| panic!("{source:?} does not run: {error:?}"))
         .get()
 }
@@ -382,7 +387,7 @@ fn run(interpreter: &mut Interpreter, source: &str) -> Value {
 /// The error the program `source` raises.
 fn program_error(interpreter: &mut Interpreter, source: &str) -> Error {
     halt_error(
-        detached(interpreter.run_program(SOURCE_NAME, source)),
+        detached(interpreter.run_program(&mut (), SOURCE_NAME, source)),
         source,
     )
 }
@@ -699,7 +704,7 @@ fn a_program_leaves_nothing_behind() {
     let held = live_counts(&mut interpreter);
     assert!(held > baseline);
     let value = *interpreter
-        .call(&escaping, &[])
+        .call(&mut (), &escaping, &[])
         .expect("the procedure reads its variable")
         .get();
     assert_eq!(written(&interpreter, value), "41");
@@ -1131,12 +1136,10 @@ fn inserted_definitions_keep_their_targets_across_environments() {
 #[test]
 fn a_library_loads_once_per_interpreter() {
     let mut interpreter = Interpreter::new();
-    let ticks = Rc::new(Cell::new(0));
-    let counted = Rc::clone(&ticks);
-    interpreter.define_native("tick!", Arity::Exactly(0), move |_, _| {
-        counted.set(counted.get() + 1);
-        Ok(Value::Unspecified)
-    });
+    eval(
+        &mut interpreter,
+        "(define ticks 0) (define (tick!) (set! ticks (+ ticks 1)))",
+    );
     let chain: Vec<(String, String)> = (0..50)
         .map(|index| {
             let import = if index == 49 {
@@ -1193,7 +1196,7 @@ fn a_library_loads_once_per_interpreter() {
         ],
     );
     assert_eq!(*calls.borrow(), ["(L)"]);
-    assert_eq!(ticks.get(), 1);
+    assert_values(&mut interpreter, &[("ticks", "1")]);
 
     calls.borrow_mut().clear();
     assert_raises(

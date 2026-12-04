@@ -266,8 +266,8 @@ before it pushes anything, so a holder of another interpreter's object panics
 with the VM untouched. Rooting an object of another heap, or one a collection swept,
 panics at once rather than in the next collection. A heap interns the symbols
 its values name, so a symbol belongs to the interpreter whose heap interned it,
-and a predefined one to every interpreter. A read, a print or a native gets the
-heap alone, so none can pair one interpreter's objects with another's symbols.
+and a predefined one to every interpreter. A read, a print or a native gets one
+heap, so none can pair one interpreter's objects with another's symbols.
 Rooting a symbol or an object of another interpreter panics, and so does storing
 one through a public heap write or returning or raising one from a native, so a
 symbol never reaches a comparison where it would read as a different symbol, and
@@ -304,7 +304,7 @@ resolver is.
 
 **Libraries.** `define-library` and `import`, with every kind of import set. The
 library resolver the embedder sets on the interpreter maps a library name that is
-not standard to its source name and text, which hold one `define-library` of that
+neither standard, nor provided, nor a library of natives to its source name and text, which hold one `define-library` of that
 name. A library's declarations are `export`, with `rename` specs, `import`,
 `begin`, `include`, `include-ci`, `include-library-declarations` and
 `cond-expand`. A library loads once per interpreter, on its first import, in
@@ -319,6 +319,23 @@ exports it. A name that starts with `scheme` and is none of those this crate
 provides is an unknown library, and the resolver is not asked for it. A `(library
 ⟨name⟩)` feature requirement asks the resolver for a library that is not loaded,
 and the next import of that name loads from the source it gave.
+
+**Libraries of natives.** An embedder gives Scheme natives one way, as a library of
+natives: `Interpreter::define_library` names the library and lists its natives,
+each a name, the argument counts it accepts and a function. A program, a library and
+the interaction environment import one as they import a standard library, the
+resolver is never asked for it, and a `(library ⟨name⟩)` feature requirement finds
+it. Its name is not empty, starts with neither `scheme` nor `srfi` and is no library's
+already defined. `Interpreter<E>` is generic over an `Embedding`, which names the context
+each run of `eval`, `run_program` and `call` lends the natives, so the context can
+borrow the embedder's state for that run alone. A native is a plain function of the
+context, the heap and its arguments, and calls no Scheme. The dispatch loop runs the
+native a call instruction calls, on its registers; a call any other code makes, such
+as `map`'s or `apply`'s, waits until that code returns to the loop that steps frames,
+which runs it before anything changes the stack. `Heap::accepts` tells whether a
+closure or a native of a library of natives takes a count of arguments that holds no
+keyword object, for an embedder that checks a callback before it stores it. It
+answers nothing for any other procedure, whose call checks its count when it is made.
 
 **Keyword arguments.** A keyword object is the value written `#:name`: the reader
 makes it from the name as it makes an identifier, folded under `#!fold-case`, and

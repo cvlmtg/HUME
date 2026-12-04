@@ -82,6 +82,7 @@ use super::{Site, Vm};
 use crate::compiler::{
     Environment, ImportConflict, Imports, Origin, TopLevelForm, compile, top_level_form,
 };
+use crate::embedding::Natives;
 use crate::error::{Error, Halt, Location};
 use crate::heap::{EnvironmentHandle, Heap, Rooted, StringHandle};
 use crate::library::{
@@ -401,12 +402,13 @@ impl Vm {
         &mut self,
         heap: &mut Heap,
         top: &mut TopLevel,
+        natives: &mut dyn Natives,
         text: Text,
     ) -> Result<Value, Halt> {
         let started = self
             .admit(Place::Above)
             .map(|start| self.text_frame(text, start));
-        self.complete(heap, top, started)
+        self.complete(heap, top, natives, started)
     }
 
     /// Starts the frame of `text`, as `start` admitted it, once its operator

@@ -183,7 +183,7 @@ impl Vm {
                 Next::Answer(answer) => answer,
                 Next::Call { argc, awaits } => {
                     let operator_at = self.operator_at(argc);
-                    if !self.run_function(heap, operator_at, argc)? {
+                    if !self.run_function(heap, None, operator_at, argc)? {
                         let at = operator_at - driving.base;
                         self.frame(heap, driving, Resume::Call { at, awaits })?;
                         return self.call(heap, argc, Place::Above);

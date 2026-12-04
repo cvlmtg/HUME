@@ -106,7 +106,7 @@ use std::{fmt, iter, mem};
 use rustc_hash::FxHashSet;
 
 use crate::builtin::{BinaryFn, Ranged2Fn, UnaryFn};
-use crate::code::{Arity, Closed, CodeRef, Direct, InlineOp, Protocol, Unit};
+use crate::code::{Arity, Clauses, Closed, CodeRef, Direct, InlineOp, Protocol, Unit};
 use crate::comparators::{ComparatorKind, ComparatorSlot, Equivalence};
 use crate::compiler::Environment;
 use crate::equivalence::Classes;
@@ -385,17 +385,6 @@ struct PairSlot {
     cdr: Value,
 }
 
-/// The code of a native procedure. It is given the heap, and nothing that
-/// runs code or collects.
-///
-/// The collector does not trace what the code captures. A captured `Value`
-/// may be swept, and using it then panics. A captured [`Rooted`] keeps its
-/// value alive as long as the native lives, so a value that reaches the
-/// native back is never freed.
-pub trait NativeFn: Fn(&mut Heap, &[Value]) -> Result<Value, Error> + 'static {}
-
-impl<F> NativeFn for F where F: Fn(&mut Heap, &[Value]) -> Result<Value, Error> + 'static {}
-
 /// A native procedure: what a call of it runs, with the procedure's name
 /// where it has one. A call of a count it takes none of raises the
 /// wrong-number error.
@@ -472,6 +461,13 @@ pub(crate) enum Carried {
         operation: Operation,
         bound: Value,
     },
+    /// A native of a library of natives, the one at `index` among the
+    /// natives of the interpreter, which runs with the context of the run.
+    Library {
+        name: Symbol,
+        arity: Arity,
+        index: usize,
+    },
 }
 
 impl Carried {
@@ -480,7 +476,8 @@ impl Carried {
             Self::Protocol { name, .. }
             | Self::Defaulting(Defaulting { name, .. })
             | Self::Binding { name, .. }
-            | Self::Bound { name, .. } => Some(*name),
+            | Self::Bound { name, .. }
+            | Self::Library { name, .. } => Some(*name),
             Self::Parameter { .. } | Self::Escape(_) => None,
         }
     }
@@ -502,7 +499,8 @@ impl Carried {
             | Self::Binding { .. }
             | Self::Parameter { .. }
             | Self::Escape(_)
-            | Self::Bound { .. } => None,
+            | Self::Bound { .. }
+            | Self::Library { .. } => None,
         }
     }
 }
@@ -952,7 +950,8 @@ impl Object for NativeCode {
                 | Carried::Binding { .. }
                 | Carried::Parameter { .. }
                 | Carried::Escape(_)
-                | Carried::Bound { .. },
+                | Carried::Bound { .. }
+                | Carried::Library { .. },
             ) => 0,
         }
     }
@@ -2100,6 +2099,27 @@ impl Heap {
         self.bytevectors.get(bytevector.0)
     }
 
+    /// Whether the procedure `value` accepts a call of `count` arguments,
+    /// none of them a keyword object, for a closure or a native of a library
+    /// of natives. `None` for any other value: another procedure, whose call
+    /// checks its count when it is made, or a value that is no procedure.
+    pub fn accepts(&self, value: Value, count: usize) -> Option<bool> {
+        match value {
+            Value::Closure(closure) => Some(match &self.closure(closure).code.compiled().clauses {
+                Clauses::Lambda(clause) => clause.shape.accepts(count),
+                Clauses::CaseLambda(clauses) => {
+                    clauses.iter().any(|clause| clause.shape.accepts(count))
+                }
+                Clauses::Extended(extended) => extended.formals.accepts_plain(count),
+            }),
+            Value::Native(native) => match self.native(native) {
+                NativeCode::Carried(Carried::Library { arity, .. }) => Some(arity.accepts(count)),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
     /// Replaces byte `index` of `bytevector` for a program, in one access
     /// of it: refuses an index past the end, then a literal constant.
     pub(crate) fn bytevector_put(
@@ -2157,19 +2177,16 @@ impl Heap {
         self.alloc_native_slot(NativeCode::Closed { name, closed })
     }
 
-    /// Allocates an embedder's native procedure called `name` that accepts
-    /// `arity` argument counts and runs `function`.
-    pub(crate) fn alloc_native(
+    /// Allocates the native called `name` of a library of natives, which
+    /// accepts `arity` argument counts and runs the interpreter's native
+    /// `index`.
+    pub(crate) fn alloc_library_native(
         &mut self,
         name: Symbol,
         arity: Arity,
-        function: impl NativeFn,
+        index: usize,
     ) -> NativeHandle {
-        let closed = Closed::Registered {
-            arity,
-            function: Box::new(function),
-        };
-        self.alloc_closed(name, closed)
+        self.alloc_native_slot(NativeCode::Carried(Carried::Library { name, arity, index }))
     }
 
     /// Allocates a builtin called `name` that runs `function`, which takes
@@ -2903,10 +2920,12 @@ impl Heap {
                             Closed::Environment(function) => {
                                 pending.push(function.environment().into());
                             }
-                            Closed::Registered { .. } | Closed::Nullary(_) | Closed::Unary(_) => {}
+                            Closed::Nullary(_) | Closed::Unary(_) => {}
                         },
                         NativeCode::Function { .. }
-                        | NativeCode::Carried(Carried::Protocol { .. } | Carried::Escape(_)) => {}
+                        | NativeCode::Carried(
+                            Carried::Protocol { .. } | Carried::Escape(_) | Carried::Library { .. },
+                        ) => {}
                     }
                 }
             }

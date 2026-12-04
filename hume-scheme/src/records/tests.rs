@@ -1,11 +1,12 @@
 use crate::builtin;
 use crate::code::Arity;
+use crate::embedding::Native;
 use crate::error::Error;
 use crate::heap::Census;
 use crate::interpreter::Interpreter;
 use crate::testing::{
     as_fixnum, assert_values, call_growth, call_outcome, defined, eval, eval_error,
-    fill_to_the_floor, irritant_texts, new_objects,
+    fill_to_the_floor, import_natives, irritant_texts, new_objects,
 };
 use crate::value::Value;
 
@@ -399,14 +400,18 @@ fn record_type_definitions_splice_like_other_definitions() {
     );
 }
 
-/// Binds the global `churn`, a native that allocates the floor's bytes and
-/// drops them, so the next safe point collects.
+/// An interpreter that imports `churn`, a native that allocates the floor's
+/// bytes and drops them, so the next safe point collects.
 fn churning() -> Interpreter {
     let mut interpreter = Interpreter::new();
-    interpreter.define_native("churn", Arity::Exactly(0), |heap, _| {
-        fill_to_the_floor(heap);
-        Ok(Value::Unspecified)
-    });
+    import_natives(
+        &mut interpreter,
+        &mut (),
+        &[Native::new("churn", Arity::Exactly(0), |_, heap, _| {
+            fill_to_the_floor(heap);
+            Ok(Value::Unspecified)
+        })],
+    );
     interpreter
 }
 

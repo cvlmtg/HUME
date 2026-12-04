@@ -1,7 +1,10 @@
 use crate::code::Arity;
+use crate::embedding::Native;
 use crate::interpreter::Interpreter;
 use crate::maps::{Kind, trie, trie_header};
-use crate::testing::{assert_raises_texts, assert_values, defined, eval, eval_error, eval_written};
+use crate::testing::{
+    assert_raises_texts, assert_values, defined, eval, eval_error, eval_written, import_natives,
+};
 use crate::value::Value;
 
 /// An interpreter that has imported `(srfi 128)` and `(srfi 113)`, with `c`
@@ -580,17 +583,25 @@ fn symbol_and_string_elements_print_alike_in_every_interpreter() {
 /// `bag`, whose element occurs `n` times.
 fn counting() -> Interpreter {
     let mut interpreter = importing();
-    interpreter.define_native("with-count", Arity::Exactly(2), |heap, arguments| {
-        let Value::Bag(bag) = arguments[0] else {
-            panic!("with-count takes a bag");
-        };
-        let slot = *heap.bag(bag);
-        let (hash, entry) = trie::hashed_entries(heap, slot.root)
-            .next()
-            .expect("the bag has an entry");
-        let root = trie::replace(heap, slot.root, hash, 0, entry.key, arguments[1]);
-        Ok(trie_header(heap, Kind::Bag, slot.comparator, Some(root)))
-    });
+    import_natives(
+        &mut interpreter,
+        &mut (),
+        &[Native::new(
+            "with-count",
+            Arity::Exactly(2),
+            |_, heap, arguments| {
+                let Value::Bag(bag) = arguments[0] else {
+                    panic!("with-count takes a bag");
+                };
+                let slot = *heap.bag(bag);
+                let (hash, entry) = trie::hashed_entries(heap, slot.root)
+                    .next()
+                    .expect("the bag has an entry");
+                let root = trie::replace(heap, slot.root, hash, 0, entry.key, arguments[1]);
+                Ok(trie_header(heap, Kind::Bag, slot.comparator, Some(root)))
+            },
+        )],
+    );
     interpreter
 }
 

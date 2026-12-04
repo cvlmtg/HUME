@@ -57,8 +57,7 @@ cargo bench -p hume-scheme --bench vm
 The bench checks that moving HUME onto hume-scheme costs no speed. Each workload in
 `benches/vm/workloads.rs` runs on three engines:
 
-- **eval**: typed into the interactive environment (the REPL), with the embedder's
-  native procedures defined.
+- **eval**: typed into the interactive environment (the REPL).
 - **program**: as a library an R7RS program imports.
 - **Steel**: stock Steel 0.8.3, which runs HUME's scripting today.
 
@@ -73,8 +72,7 @@ Reading the table:
 - Each engine runs each workload five times (`RUNS` changes it) in a process of its own,
   less the cost of a process that only sets up. The startup row is one start, measured
   against a process with half as many starts.
-- **n/a**: the engine cannot run the workload. Steel lacks something it uses, or the
-  program engine lacks the embedder's natives.
+- **n/a**: the engine cannot run the workload: Steel lacks something it uses.
 - The hume-scheme engines must agree on every value, or the bench fails; a Steel value
   that differs is listed under the table. The counts come from macOS's
   `/usr/bin/time -l`, so the bench runs on macOS only.
@@ -107,9 +105,9 @@ Apple M4 Pro, macOS, rustc 1.100.1, HUME's ship profile (LTO, one codegen unit);
 | dynamic-wind 200k | 593.0 | 97.4 | 24.07 | 593.3 | 96.7 | 23.97 | 2186.3 | 421.3 | 104.04 | 4.3 |
 | parameterize 200k | 477.5 | 74.3 | 18.58 | 477.3 | 74.3 | 18.66 | 4143.5 | 811.7 | 202.96 | 10.9 |
 | guard 200k | 802.7 | 141.8 | 35.07 | 802.6 | 140.7 | 34.75 | n/a | n/a | n/a | n/a |
-| native, 0 args 1M | 329.1 | 40.0 | 10.08 | n/a | n/a | n/a | 1442.6 | 220.7 | 54.31 | n/a |
-| native, 1 arg 1M | 389.1 | 51.0 | 12.73 | n/a | n/a | n/a | 1522.1 | 229.9 | 57.19 | n/a |
-| native, 3 args 1M | 451.1 | 63.2 | 16.02 | n/a | n/a | n/a | 1669.5 | 261.9 | 64.64 | n/a |
+| native, 0 args 1M | 338.5 | 41.0 | 11.73 | 339.1 | 41.0 | 10.12 | 1441.8 | 219.6 | 53.17 | 5.3 |
+| native, 1 arg 1M | 399.1 | 53.4 | 12.85 | 399.2 | 55.6 | 13.30 | 1522.8 | 230.6 | 56.64 | 4.3 |
+| native, 3 args 1M | 465.0 | 64.0 | 15.50 | 465.2 | 64.3 | 15.61 | 1669.4 | 255.8 | 61.73 | 4.0 |
 | apply append 2000 lists x300 | 154.8 | 40.4 | 9.84 | 154.8 | 40.2 | 9.81 | 67253.1 | 10206.6 | 2525.04 | 257.3 |
 | merge sort 20k ordered + reversed | 729.9 | 142.0 | 35.23 | 729.2 | 142.0 | 35.07 | 3680.1 | 715.3 | 175.32 | 5.0 |
 | split lines 5k x5 | 323.9 | 103.1 | 25.26 | 325.6 | 103.9 | 24.98 | 113240.2 | 18804.8 | 4643.53 | 185.9 |
