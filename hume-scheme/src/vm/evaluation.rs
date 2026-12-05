@@ -485,18 +485,20 @@ impl Vm {
         &mut self,
         heap: &mut Heap,
         top: &mut TopLevel,
+        natives: &mut dyn Natives,
         index: EvaluationIndex,
         base: usize,
     ) -> Result<(), Error> {
-        self.job_round(heap, top, index, base).map_err(|mut error| {
-            let raised = error.take_backtrace();
-            if !raised.is_empty() {
-                // A round reads and compiles before it starts a frame, so
-                // the frame that erred is the running one.
-                self.stacks.evaluating_and_values(index).0.raised = raised;
-            }
-            error
-        })
+        self.job_round(heap, top, natives, index, base)
+            .map_err(|mut error| {
+                let raised = error.take_backtrace();
+                if !raised.is_empty() {
+                    // A round reads and compiles before it starts a frame, so
+                    // the frame that erred is the running one.
+                    self.stacks.evaluating_and_values(index).0.raised = raised;
+                }
+                error
+            })
     }
 
     /// Runs one round of the job of the running frame, the evaluation frame
@@ -506,6 +508,7 @@ impl Vm {
         &mut self,
         heap: &mut Heap,
         top: &mut TopLevel,
+        natives: &mut dyn Natives,
         index: EvaluationIndex,
         base: usize,
     ) -> Result<(), Error> {
@@ -538,10 +541,10 @@ impl Vm {
                     }
                 }
             }
-            Job::Eval => self.eval_round(heap, top, index, base),
+            Job::Eval => self.eval_round(heap, top, natives, index, base),
             Job::Load { environment_given } => {
                 let environment_given = *environment_given;
-                self.load_round(heap, top, index, base, environment_given)
+                self.load_round(heap, top, natives, index, base, environment_given)
             }
             Job::Text(text) => {
                 let environment = text.environment;
@@ -554,7 +557,7 @@ impl Vm {
                         self.stacks.end_with(value);
                         Ok(())
                     }
-                    Some(form) => self.form_round(heap, environment, form),
+                    Some(form) => self.form_round(heap, natives, environment, form),
                 }
             }
             Job::Library(load) => {
@@ -575,7 +578,7 @@ impl Vm {
                         self.text_frame(text, start);
                         Ok(())
                     }
-                    Step::Form(form) => self.form_round(heap, environment, form),
+                    Step::Form(form) => self.form_round(heap, natives, environment, form),
                 }
             }
         }
@@ -588,6 +591,7 @@ impl Vm {
     fn form_round(
         &mut self,
         heap: &mut Heap,
+        natives: &mut dyn Natives,
         environment: EnvironmentHandle,
         form: TopLevelForm,
     ) -> Result<(), Error> {
@@ -599,7 +603,7 @@ impl Vm {
             }
             TopLevelForm::Run(form) => {
                 self.stacks.push(Value::Closure(form));
-                self.call(heap, 0, Place::Above)
+                self.call(heap, natives, 0, Place::Above)
             }
         }
     }
@@ -642,6 +646,7 @@ impl Vm {
         &mut self,
         heap: &mut Heap,
         top: &mut TopLevel,
+        natives: &mut dyn Natives,
         index: EvaluationIndex,
         base: usize,
     ) -> Result<(), Error> {
@@ -654,11 +659,11 @@ impl Vm {
                 self.stacks.cut_values(base);
                 let job = self.push_import_slots(environment, sets);
                 self.stacks.evaluating_and_values(index).0.job = job;
-                self.job_round(heap, top, index, base)
+                self.job_round(heap, top, natives, index, base)
             }
             TopLevelForm::Run(form) => {
                 self.stacks.push(Value::Closure(form));
-                self.call(heap, 0, Place::InPlace)
+                self.call(heap, natives, 0, Place::InPlace)
             }
         }
     }
@@ -671,6 +676,7 @@ impl Vm {
         &mut self,
         heap: &mut Heap,
         top: &mut TopLevel,
+        natives: &mut dyn Natives,
         index: EvaluationIndex,
         base: usize,
         environment_given: bool,
@@ -691,7 +697,7 @@ impl Vm {
         self.stacks.cut_values(base);
         self.push_text_slots(&text);
         self.stacks.evaluating_and_values(index).0.job = Job::Text(text);
-        self.job_round(heap, top, index, base)
+        self.job_round(heap, top, natives, index, base)
     }
 }
 

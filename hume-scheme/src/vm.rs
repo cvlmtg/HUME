@@ -60,11 +60,9 @@
 //! evaluating a datum, run on the VM's stacks.
 //!
 //! A native of a library of natives runs with the context the run was
-//! lent, which only the dispatch loop, [`Vm::step`] and the start of a run
-//! hold. The dispatch loop runs the one a call instruction calls on its
-//! registers; a call any other code makes, such as a loop's round or the
-//! call of `apply`, waits until the code that made it returns to one of
-//! them, which runs it before anything changes the stack.
+//! lent, which every path that makes a call holds, so it runs where it is
+//! called as any other native does: on the registers for a call
+//! instruction, in place of the call for a round's or `apply`'s.
 //!
 //! A call of a parameter object completes without a frame. It delivers the
 //! value of the innermost binding of that parameter in the dynamic
@@ -298,16 +296,6 @@ enum NativeCall {
     Print(PrintMode),
 }
 
-/// A call of a native of a library of natives that is resolved and waits
-/// for the code that holds the context of the run to run it on the top
-/// `argc` values of the stack, made where `place` says.
-#[derive(Clone, Copy)]
-struct PendingNative {
-    index: usize,
-    argc: usize,
-    place: Place,
-}
-
 /// What resolving the call of a native procedure finds.
 enum NativeResolution {
     /// The call runs this with that many arguments.
@@ -488,12 +476,6 @@ pub(crate) struct Vm {
     /// chain of operations calling operations takes frames, which the
     /// ceiling bounds, and no Rust stack.
     carrying: bool,
-    /// The call of a native of a library of natives that waits for the code
-    /// that holds the context of the run, which runs it before anything
-    /// changes the stack: the dispatch loop for a call instruction's that
-    /// [`Vm::run_function`] did not run, [`Vm::step`] for a round's, and
-    /// [`Vm::complete`] for the call a run starts with.
-    pending: Option<PendingNative>,
     /// What stops every run while it is raised.
     interrupter: Interrupter,
     #[cfg(test)]
@@ -544,7 +526,6 @@ impl Default for Vm {
             continuations: 0,
             bound: Vec::new(),
             carrying: false,
-            pending: None,
             interrupter: Interrupter::default(),
             #[cfg(test)]
             stats: VmStats::default(),
@@ -560,7 +541,6 @@ impl Vm {
         self.stacks.is_empty()
             && self.environment == DynamicEnv::default()
             && self.leaving.is_none()
-            && self.pending.is_none()
             && self.lifted.is_none()
             && !self.carrying
     }
@@ -570,7 +550,6 @@ impl Vm {
         self.stacks.clear();
         self.environment = DynamicEnv::default();
         self.leaving = None;
-        self.pending = None;
         self.lifted = None;
         self.carrying = false;
     }
@@ -628,7 +607,7 @@ impl Vm {
         self.stacks.push(procedure);
         self.stacks
             .extend(arguments.iter().map(|argument| heap.rooted(argument)));
-        let started = self.call(heap, arguments.len(), Place::Above);
+        let started = self.call(heap, natives, arguments.len(), Place::Above);
         self.complete(heap, top, natives, started)
     }
 
@@ -647,10 +626,6 @@ impl Vm {
             self.stats.runs += 1;
             self.stats.run_peak = self.stats.run_peak.max(self.stats.runs);
         }
-        let started = match started {
-            Ok(()) if self.pending.is_some() => self.run_pending(heap, natives),
-            started => started,
-        };
         let ran = match started {
             Ok(()) => Ok(()),
             Err(error) => self.raise(heap, error),
@@ -699,35 +674,6 @@ impl Vm {
                 Err(Stop::Fail(failed)) => return Err(failed),
             }
         }
-        Ok(())
-    }
-
-    /// Runs the call that waits, if any, with `natives`.
-    #[inline(never)]
-    fn run_pending(&mut self, heap: &mut Heap, natives: &mut dyn Natives) -> Result<(), Error> {
-        match self.pending.take() {
-            Some(pending) => self.run_library(heap, natives, pending),
-            None => Ok(()),
-        }
-    }
-
-    /// Runs the call `pending` of a native of a library of natives with
-    /// `natives`, and puts its value in place of its operator and arguments,
-    /// ending the running frame when the call took its place. An error
-    /// leaves the call where it is, so it is raised with the calling frame
-    /// whole.
-    fn run_library(
-        &mut self,
-        heap: &mut Heap,
-        natives: &mut dyn Natives,
-        pending: PendingNative,
-    ) -> Result<(), Error> {
-        #[cfg(test)]
-        self.count_library();
-        let operator_at = self.operator_at(pending.argc);
-        let arguments = &self.stacks.values()[operator_at + 1..];
-        let value = natives.call(pending.index, heap, arguments)?;
-        self.finish_native(operator_at, value, pending.place);
         Ok(())
     }
 
@@ -802,21 +748,17 @@ impl Vm {
                 {
                     self.stats.loop_exits += 1;
                 }
-                return Ok(self.dispatch(heap, natives, running)?);
+                Ok(self.dispatch(heap, natives, running)?)
             }
             Kind::Loop(index) => {
                 let looping = self.stacks.looping(index);
                 let layout = Layout::new(base, looping.state.kind(), looping.argc);
-                self.round(heap, index, layout)?;
+                Ok(self.round(heap, natives, index, layout)?)
             }
-            Kind::Control(index) => self.control_round(heap, index, base)?,
-            Kind::Evaluating(index) => self.evaluation_round(heap, top, index, base)?,
-            Kind::Operation(index) => self.operation_round(heap, index, base)?,
+            Kind::Control(index) => self.control_round(heap, natives, index, base),
+            Kind::Evaluating(index) => Ok(self.evaluation_round(heap, top, natives, index, base)?),
+            Kind::Operation(index) => Ok(self.operation_round(heap, natives, index, base)?),
         }
-        if self.pending.is_some() {
-            self.run_pending(heap, natives)?;
-        }
-        Ok(())
     }
 
     /// Runs the instructions of the running frame, the closure frame whose
@@ -1253,12 +1195,7 @@ impl Vm {
                             self.stacks.cut_values(at(call) + 1 + argc as usize);
                             self.call_closure(heap, closure, argc as usize, place)?;
                         } else if let Place::Above = place
-                            && self.run_function(
-                                heap,
-                                Some(&mut *natives),
-                                at(call),
-                                argc as usize,
-                            )?
+                            && self.run_function(heap, natives, at(call), argc as usize)?
                         {
                             if heap.needs_collection() {
                                 return Ok(());
@@ -1266,10 +1203,7 @@ impl Vm {
                             continue;
                         } else {
                             self.stacks.cut_values(at(call) + 1 + argc as usize);
-                            self.call_native(heap, argc as usize, place)?;
-                            if let Some(pending) = self.pending.take() {
-                                self.run_library(heap, natives, pending)?;
-                            }
+                            self.call_native(heap, natives, argc as usize, place)?;
                         }
                         if heap.needs_collection() || self.interrupted() {
                             return Ok(());
@@ -1545,11 +1479,17 @@ impl Vm {
     /// made, and its arguments checked, before the running frame's slots
     /// are dropped, so an error raises with the running frame whole.
     #[inline(always)]
-    fn call(&mut self, heap: &mut Heap, argc: usize, place: Place) -> Result<(), Error> {
+    fn call(
+        &mut self,
+        heap: &mut Heap,
+        natives: &mut dyn Natives,
+        argc: usize,
+        place: Place,
+    ) -> Result<(), Error> {
         if let Value::Closure(closure) = self.stacks[self.operator_at(argc)] {
             return self.call_closure(heap, closure, argc, place);
         }
-        self.call_native(heap, argc, place)
+        self.call_native(heap, natives, argc, place)
     }
 
     /// Calls `closure`, the operator below the top `argc` values of the
@@ -1662,7 +1602,13 @@ impl Vm {
     /// operator but a closure. A call of `apply` is first replaced by the
     /// call it makes. Raises when the operator is no procedure or does not
     /// accept its arguments.
-    fn call_native(&mut self, heap: &mut Heap, mut argc: usize, place: Place) -> Result<(), Error> {
+    fn call_native(
+        &mut self,
+        heap: &mut Heap,
+        natives: &mut dyn Natives,
+        mut argc: usize,
+        place: Place,
+    ) -> Result<(), Error> {
         loop {
             let operator = self.stacks[self.operator_at(argc)];
             let native = match operator.procedure() {
@@ -1674,7 +1620,7 @@ impl Vm {
             };
             match self.native_call(heap, operator, native, argc)? {
                 NativeResolution::Call(call, argc) => {
-                    return self.start_native(heap, call, argc, place);
+                    return self.start_native(heap, natives, call, argc, place);
                 }
                 NativeResolution::Spread(spread) => argc = spread,
             }
@@ -1684,13 +1630,13 @@ impl Vm {
     /// Runs the call whose operator is at the stack index `operator_at`
     /// with the `argc` values after it, when the operator is a native that
     /// runs without the VM, or a native of a library of natives that accepts
-    /// the call when `natives` is given, and puts its value in the
-    /// operator's place. Returns whether the operator was such a native.
+    /// the call, and puts its value in the operator's place. Returns whether
+    /// the operator was such a native.
     #[inline(never)]
     fn run_function(
         &mut self,
         heap: &mut Heap,
-        natives: Option<&mut dyn Natives>,
+        natives: &mut dyn Natives,
         operator_at: usize,
         argc: usize,
     ) -> Result<bool, Error> {
@@ -1706,9 +1652,6 @@ impl Vm {
                 function.run(heap, arguments, &self.stacks[operator_at])?
             }
             Err(&Carried::Library { arity, index, .. }) if arity.accepts(argc) => {
-                let Some(natives) = natives else {
-                    return Ok(false);
-                };
                 #[cfg(test)]
                 self.count_library();
                 let arguments = &self.stacks.values()[first..first + argc];
@@ -1725,6 +1668,7 @@ impl Vm {
     fn start_native(
         &mut self,
         heap: &mut Heap,
+        natives: &mut dyn Natives,
         call: NativeCall,
         argc: usize,
         place: Place,
@@ -1751,7 +1695,7 @@ impl Vm {
                     let operator_at = self.operator_at(argc);
                     self.stacks[operator_at] = self.stacks[operator_at + 1];
                     self.stacks[operator_at + 1] = escape;
-                    return self.call_native(heap, argc, Place::Above);
+                    return self.call_native(heap, natives, argc, Place::Above);
                 }
                 let site = self.site_at(heap, place);
                 let start = self.admit_control(place, call)?;
@@ -1763,11 +1707,15 @@ impl Vm {
                 self.evaluation_frame(heap, call, argc, site, start);
                 Ok(())
             }
-            NativeCall::Operation(operation) => self.operate(heap, operation, argc, place),
+            NativeCall::Operation(operation) => self.operate(heap, natives, operation, argc, place),
             NativeCall::Print(mode) => self.print(heap, mode, argc, place),
             NativeCall::Library(index) => {
-                debug_assert!(self.pending.is_none(), "one native call waits at a time");
-                self.pending = Some(PendingNative { index, argc, place });
+                #[cfg(test)]
+                self.count_library();
+                let operator_at = self.operator_at(argc);
+                let arguments = &self.stacks.values()[operator_at + 1..];
+                let value = natives.call(index, heap, arguments)?;
+                self.finish_native(operator_at, value, place);
                 Ok(())
             }
         }

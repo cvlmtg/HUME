@@ -58,6 +58,7 @@ use super::room::{Place, Start};
 use super::stacks::{Activation, ControlIndex, View};
 use super::{Site, Stop, Vm};
 use crate::code::Raise;
+use crate::embedding::Natives;
 use crate::error::Error;
 use crate::heap::Heap;
 use crate::value::Value;
@@ -193,6 +194,7 @@ impl Vm {
     pub(super) fn handler_round(
         &mut self,
         heap: &mut Heap,
+        natives: &mut dyn Natives,
         control: ControlIndex,
         base: usize,
         handler: Handler,
@@ -209,7 +211,7 @@ impl Vm {
                 self.environment.handlers = Some(self.stacks.frame_count() - 1);
                 let thunk = self.stacks[base + THUNK];
                 self.stacks.push(thunk);
-                self.call(heap, 0, Place::Above)
+                self.call(heap, natives, 0, Place::Above)
             }
             Handling::Return => {
                 let count = self.stacks.height() - (base + HANDLER_SLOTS);
@@ -225,6 +227,7 @@ impl Vm {
     pub(super) fn raise_round(
         &mut self,
         heap: &mut Heap,
+        natives: &mut dyn Natives,
         control: ControlIndex,
         base: usize,
         raise: Raise,
@@ -255,13 +258,13 @@ impl Vm {
                         guard: installer,
                         leaving,
                     });
-                    return Ok(self.toward_guard(heap, control, object)?);
+                    return Ok(self.toward_guard(heap, natives, control, object)?);
                 }
                 self.environment.handlers = outer.handlers;
                 self.running_raise(control).stage = RaiseStage::Handled;
                 let handler = self.stacks[self.stacks.frame(installer).base + HANDLER];
                 self.stacks.extend([handler, object]);
-                Ok(self.call(heap, 1, Place::Above)?)
+                Ok(self.call(heap, natives, 1, Place::Above)?)
             }
             RaiseStage::Handled if raise.is_continuable() => {
                 let count = self.stacks.height() - (base + RAISE_SLOTS);
@@ -272,7 +275,7 @@ impl Vm {
             RaiseStage::Handled => Err(Error::handler_returned(object).into()),
             RaiseStage::Leave(_) => {
                 self.stacks.pop();
-                Ok(self.toward_guard(heap, control, object)?)
+                Ok(self.toward_guard(heap, natives, control, object)?)
             }
             RaiseStage::Select(Toward { guard, .. }) => {
                 let selected = self.stacks.pop();
@@ -282,7 +285,7 @@ impl Vm {
                     self.stacks
                         .cut_values(self.stacks.frame(guard).base + HANDLER_SLOTS);
                     self.stacks.push(selected);
-                    return Ok(self.call(heap, 0, Place::InPlace)?);
+                    return Ok(self.call(heap, natives, 0, Place::InPlace)?);
                 }
                 let outer = self.saved_environment(guard);
                 let mut reentering = Vec::new();
@@ -293,11 +296,11 @@ impl Vm {
                     wind = self.saved_environment(index).winds;
                 }
                 self.running_raise(control).reentering = reentering;
-                Ok(self.reenter(heap, control, raised_in)?)
+                Ok(self.reenter(heap, natives, control, raised_in)?)
             }
             RaiseStage::Reenter(_) => {
                 self.stacks.pop();
-                Ok(self.reenter(heap, control, raised_in)?)
+                Ok(self.reenter(heap, natives, control, raised_in)?)
             }
         }
     }
@@ -310,12 +313,13 @@ impl Vm {
     fn toward_guard(
         &mut self,
         heap: &mut Heap,
+        natives: &mut dyn Natives,
         control: ControlIndex,
         object: Value,
     ) -> Result<(), Error> {
         let guard = self.running_raise(control).toward().guard;
         let outer = self.saved_environment(guard);
-        if self.leave_toward(heap, control, outer.winds)? {
+        if self.leave_toward(heap, natives, control, outer.winds)? {
             return Ok(());
         }
         self.set_floor(control, guard);
@@ -323,7 +327,7 @@ impl Vm {
         self.running_raise(control).advance(RaiseStage::Select);
         let selector = self.stacks[self.stacks.frame(guard).base + HANDLER];
         self.stacks.extend([selector, object]);
-        self.call(heap, 1, Place::Above)
+        self.call(heap, natives, 1, Place::Above)
     }
 
     /// Enters again the outermost wind the running frame, the raise whose
@@ -333,13 +337,14 @@ impl Vm {
     fn reenter(
         &mut self,
         heap: &mut Heap,
+        natives: &mut dyn Natives,
         control: ControlIndex,
         raised_in: DynamicEnv,
     ) -> Result<(), Error> {
         let raising = self.running_raise(control);
         if let Some(wind) = raising.reentering.pop() {
             raising.advance(RaiseStage::Reenter);
-            return self.reenter_wind(heap, control, wind);
+            return self.reenter_wind(heap, natives, control, wind);
         }
         let Toward { guard, leaving } = raising.toward();
         debug_assert_eq!(
@@ -387,10 +392,11 @@ impl Vm {
     pub(super) fn failing_round(
         &mut self,
         heap: &mut Heap,
+        natives: &mut dyn Natives,
         control: ControlIndex,
         base: usize,
     ) -> Result<(), Stop> {
-        if self.leave_toward(heap, control, None)? {
+        if self.leave_toward(heap, natives, control, None)? {
             return Ok(());
         }
         let object = self.stacks[base + OBJECT];

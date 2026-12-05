@@ -365,10 +365,10 @@ it. Its name is not empty, starts with neither `scheme` nor `srfi` and is no lib
 already defined. `Interpreter<E>` is generic over an `Embedding`, which names the context
 each run of `eval`, `run_program` and `call` lends the natives, so the context can
 borrow the embedder's state for that run alone. A native is a plain function of the
-context, the heap and its arguments, and calls no Scheme. The dispatch loop runs the
-native a call instruction calls, on its registers; a call any other code makes, such
-as `map`'s or `apply`'s, waits until that code returns to the loop that steps frames,
-which runs it before anything changes the stack. `Heap::accepts` tells whether a
+context, the heap and its arguments, and calls no Scheme. Every path that makes a
+call holds the context of the run, so a native runs where it is called, as a builtin
+does: on the registers for a call instruction, and in place of the call for `map`'s,
+`apply`'s or an operation's, which needs no frame for it. `Heap::accepts` tells whether a
 closure or a native of a library of natives takes a count of arguments that holds no
 keyword object, for an embedder that checks a callback before it stores it. It
 answers nothing for any other procedure, whose call checks its count when it is made.

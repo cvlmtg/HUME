@@ -17,6 +17,7 @@ use super::room::{Place, Start};
 use super::stacks::{Activation, LoopIndex};
 use super::{LoopState, Looping, Site, Vm};
 use crate::code::{IndexedLoop, ListLoop, Loop, Sequence};
+use crate::embedding::Natives;
 use crate::error::Error;
 use crate::heap::{Heap, StringHandle, Text, VectorHandle};
 use crate::lists::{self, Builder, Round, Walk};
@@ -175,6 +176,7 @@ impl Vm {
     pub(super) fn round(
         &mut self,
         heap: &mut Heap,
+        natives: &mut dyn Natives,
         index: LoopIndex,
         layout: Layout,
     ) -> Result<(), Error> {
@@ -213,7 +215,7 @@ impl Vm {
             return Ok(());
         }
         let argc = self.stacks.height() - callee - 1;
-        self.call(heap, argc, Place::Above)
+        self.call(heap, natives, argc, Place::Above)
     }
 
     /// Pushes the arguments of a list loop's next call after its procedure:

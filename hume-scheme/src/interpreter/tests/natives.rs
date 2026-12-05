@@ -218,3 +218,117 @@ fn accepts_tells_the_counts_of_plain_arguments_a_closure_or_a_native_takes() {
         assert_eq!(interpreter.heap().accepts(value, 1), None, "{source}");
     }
 }
+
+/// An interpreter that imports SRFI 1, 132 and 152 and the natives `zero`
+/// (a thunk of 0), `ident`, `less`, `plus` and `fail`, which raises
+/// `failed` with its arguments.
+fn callback_interpreter() -> Interpreter {
+    let mut interpreter = Interpreter::new();
+    import_natives(
+        &mut interpreter,
+        &mut (),
+        &[
+            Native::new("zero", Arity::Exactly(0), |_, _, _| Ok(Value::Fixnum(0))),
+            Native::new("ident", Arity::Exactly(1), |_, _, arguments| {
+                Ok(arguments[0])
+            }),
+            Native::new("less", Arity::Exactly(2), |_, _, arguments| {
+                Ok(Value::Bool(
+                    as_fixnum(arguments[0]) < as_fixnum(arguments[1]),
+                ))
+            }),
+            Native::new("plus", Arity::Exactly(2), |_, _, arguments| {
+                Ok(Value::Fixnum(
+                    as_fixnum(arguments[0]) + as_fixnum(arguments[1]),
+                ))
+            }),
+            Native::new("fail", Arity::AtLeast(0), |_, _, arguments| {
+                Err(Error::new("failed", arguments))
+            }),
+        ],
+    );
+    eval(&mut interpreter, "(import (srfi 1) (srfi 132) (srfi 152))");
+    interpreter
+}
+
+#[test]
+fn a_native_an_operation_calls_back_runs_without_a_frame() {
+    let mut interpreter = callback_interpreter();
+    for (native, builtin, expected) in [
+        (
+            "(list-sort less '(3 1 2))",
+            "(list-sort < '(3 1 2))",
+            "(1 2 3)",
+        ),
+        ("(fold plus 0 '(1 2 3))", "(fold + 0 '(1 2 3))", "6"),
+    ] {
+        let without_vm = frames_started(&mut interpreter, builtin, expected);
+        assert_eq!(
+            frames_started(&mut interpreter, native, expected),
+            without_vm,
+            "{native}"
+        );
+    }
+}
+
+#[test]
+fn a_native_runs_where_any_round_calls_it() {
+    let mut interpreter = callback_interpreter();
+    eval(
+        &mut interpreter,
+        "(define (consume) (call-with-values (lambda () (values 1 2)) less))",
+    );
+    let cases = [
+        ("(dynamic-wind zero (lambda () 'body) zero)", "body", 2),
+        (
+            "(call/cc (lambda (k) (dynamic-wind zero (lambda () (k 'out)) zero)))",
+            "out",
+            2,
+        ),
+        (
+            "(with-exception-handler ident (lambda () (raise-continuable 5)))",
+            "5",
+            1,
+        ),
+        (
+            "(with-exception-handler ident \
+               (lambda () (guard (e (#f 'no)) (raise-continuable 9))))",
+            "9",
+            1,
+        ),
+        ("((make-parameter 4 ident))", "4", 1),
+        ("(procedure? (call/cc ident))", "#t", 1),
+        ("(consume)", "#t", 1),
+        ("(apply plus '(1 2))", "3", 1),
+        ("(map ident '(1 2))", "(1 2)", 2),
+        ("(fold plus 0 '(1 2 3))", "6", 3),
+        ("(list-sort less '(2 1))", "(1 2)", 1),
+        ("(string-index \"ab\" ident)", "0", 1),
+    ];
+    for (source, expected, calls) in cases {
+        let library = interpreter.vm.stats.library_calls;
+        assert_eq!(eval_written(&mut interpreter, source), expected, "{source}");
+        assert_eq!(
+            interpreter.vm.stats.library_calls - library,
+            calls,
+            "{source}"
+        );
+    }
+    for source in [
+        "(dynamic-wind fail (lambda () 1) zero)",
+        "(dynamic-wind zero (lambda () 1) fail)",
+        "(with-exception-handler fail (lambda () (raise-continuable 1)))",
+        "((make-parameter 1 fail))",
+        "(call-with-values (lambda () 1) fail)",
+        "(map fail '(1))",
+        "(fold fail 0 '(1))",
+        "(list-sort fail '(2 1))",
+        "(string-index \"ab\" fail)",
+    ] {
+        assert_eq!(
+            eval_error(&mut interpreter, source).message(),
+            "failed",
+            "{source}"
+        );
+    }
+}

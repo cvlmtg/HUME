@@ -22,6 +22,7 @@
 use super::room::Place;
 use super::stacks::{Activation, Frame, Kind, OperationIndex};
 use super::{Site, Vm};
+use crate::embedding::Natives;
 use crate::error::Error;
 use crate::heap::Heap;
 use crate::operation::{Answer, Awaits, Machine, Next, Operation};
@@ -94,6 +95,7 @@ impl Vm {
     pub(super) fn operate(
         &mut self,
         heap: &mut Heap,
+        natives: &mut dyn Natives,
         operation: Operation,
         argc: usize,
         place: Place,
@@ -108,7 +110,7 @@ impl Vm {
             return self.frame(heap, &mut driving, Resume::Start(operation));
         }
         let next = operation.start(&mut self.machine(heap, &driving));
-        self.drive(heap, driving, next)
+        self.drive(heap, natives, driving, next)
     }
 
     /// Runs one round of the running frame, the operation frame whose kind
@@ -118,6 +120,7 @@ impl Vm {
     pub(super) fn operation_round(
         &mut self,
         heap: &mut Heap,
+        natives: &mut dyn Natives,
         index: OperationIndex,
         base: usize,
     ) -> Result<(), Error> {
@@ -131,7 +134,7 @@ impl Vm {
         let answer = match operating.resume {
             Resume::Start(operation) => {
                 let next = operation.start(&mut self.machine(heap, &driving));
-                return self.drive(heap, driving, next);
+                return self.drive(heap, natives, driving, next);
             }
             Resume::Call { at, awaits } => {
                 let count = self.stacks.height() - (base + at);
@@ -146,7 +149,7 @@ impl Vm {
             return self.end_operation(heap, driving, answer);
         }
         let next = self.machine(heap, &driving).resume(answer);
-        self.drive(heap, driving, next)
+        self.drive(heap, natives, driving, next)
     }
 
     /// Carries the operation `driving` names on from `next` until it ends,
@@ -155,6 +158,7 @@ impl Vm {
     fn drive(
         &mut self,
         heap: &mut Heap,
+        natives: &mut dyn Natives,
         mut driving: Driving,
         next: Result<Next, Error>,
     ) -> Result<(), Error> {
@@ -163,7 +167,7 @@ impl Vm {
             "an operation is carried on by one activation"
         );
         self.carrying = true;
-        let driven = self.carry(heap, &mut driving, next);
+        let driven = self.carry(heap, natives, &mut driving, next);
         self.carrying = false;
         if driven.is_err()
             && let Framing::Without(_) = driving.frame
@@ -176,6 +180,7 @@ impl Vm {
     fn carry(
         &mut self,
         heap: &mut Heap,
+        natives: &mut dyn Natives,
         driving: &mut Driving,
         mut next: Result<Next, Error>,
     ) -> Result<(), Error> {
@@ -187,11 +192,11 @@ impl Vm {
                     // A closure never runs in place, so it skips the
                     // out-of-line test, as `dispatch` does.
                     if matches!(self.stacks[operator_at], Value::Closure(_))
-                        || !self.run_function(heap, None, operator_at, argc)?
+                        || !self.run_function(heap, natives, operator_at, argc)?
                     {
                         let at = operator_at - driving.base;
                         self.frame(heap, driving, Resume::Call { at, awaits })?;
-                        return self.call(heap, argc, Place::Above);
+                        return self.call(heap, natives, argc, Place::Above);
                     }
                     if !awaits.admits(1) {
                         return Err(Error::wrong_number_of_values(1));
@@ -199,7 +204,9 @@ impl Vm {
                     self.stacks.cut_values(operator_at + 1);
                     Answer::Values(1)
                 }
-                Next::TailCall { argc } => return self.operation_tail_call(heap, *driving, argc),
+                Next::TailCall { argc } => {
+                    return self.operation_tail_call(heap, natives, *driving, argc);
+                }
             };
             if self.stacks.pending() == driving.floor {
                 return self.end_operation(heap, *driving, answer);
@@ -267,6 +274,7 @@ impl Vm {
     fn operation_tail_call(
         &mut self,
         heap: &mut Heap,
+        natives: &mut dyn Natives,
         driving: Driving,
         argc: usize,
     ) -> Result<(), Error> {
@@ -276,10 +284,10 @@ impl Vm {
             "an operation makes a tail call once its entries are resumed"
         );
         match driving.frame {
-            Framing::In(_) => self.call(heap, argc, Place::InPlace),
+            Framing::In(_) => self.call(heap, natives, argc, Place::InPlace),
             Framing::Without(place) => {
                 self.stacks.lower(argc + 1, driving.base - 1);
-                self.call(heap, argc, place)
+                self.call(heap, natives, argc, place)
             }
         }
     }

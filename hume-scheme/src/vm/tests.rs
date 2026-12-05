@@ -200,14 +200,14 @@ fn a_tail_call_raises_with_its_callers_slots() {
         run_with(&mut vm, &mut heap, &mut top, &[], &define, &[]).expect("the definition runs");
         let form = compile_form("(f 7 8)", &mut heap, &mut top);
         vm.stacks.push(Value::Closure(form));
-        vm.call(&mut heap, 0, Place::Above)
+        let mut natives = Calls::<()> {
+            functions: &[],
+            context: &mut (),
+        };
+        vm.call(&mut heap, &mut natives, 0, Place::Above)
             .expect("the form starts");
         let stop = loop {
             let frame = vm.stacks.top().expect("a frame runs until the raise");
-            let mut natives = Calls::<()> {
-                functions: &[],
-                context: &mut (),
-            };
             if let Err(stop) = vm.step(&mut heap, &mut top, &mut natives, frame) {
                 break stop;
             }
