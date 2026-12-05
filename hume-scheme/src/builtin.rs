@@ -286,6 +286,30 @@ impl BinaryOp {
 }
 
 impl Direct {
+    /// Whether the code takes a call of `count` arguments, as
+    /// [`Direct::call`] does: any other count raises the wrong-number error.
+    pub(crate) fn accepts(self, count: usize) -> bool {
+        match self {
+            Self::Nullary(_) => count == 0,
+            Self::Unary(_) | Self::Cxr(_) => count == 1,
+            Self::Binary(_) => count == 2,
+            Self::Ternary(_) => count == 3,
+            Self::Quaternary(_) => count == 4,
+            Self::Quinary(_) => count == 5,
+            Self::UnaryOptional(_) => (1..=2).contains(&count),
+            Self::Ranged1(_) => (1..=3).contains(&count),
+            Self::Ranged2(_) => (2..=4).contains(&count),
+            Self::Ranged3(_) => (3..=5).contains(&count),
+            Self::Leading(_) => count >= 1,
+            Self::Chained(_) => count >= 2,
+            Self::Rest(_) => true,
+            Self::Between { min, max, .. } => {
+                (usize::from(min)..=usize::from(max)).contains(&count)
+            }
+            Self::Op(op) => op.accepts(count),
+        }
+    }
+
     /// The value of the call of this code, the code of the procedure
     /// `operator`, with `arguments`, or the error it raises: the
     /// wrong-number error when the code takes no call of that many.
@@ -366,6 +390,15 @@ impl Direct {
 }
 
 impl TwoValues {
+    /// Whether the code takes a call of `count` arguments, as
+    /// [`TwoValues::call`] does.
+    fn accepts(self, count: usize) -> bool {
+        match self {
+            Self::Unary(_) => count == 1,
+            Self::Binary(_) => count == 2,
+        }
+    }
+
     /// The two values of the call of this code, the code of the procedure
     /// `operator`, with `arguments`, or the error it raises: the
     /// wrong-number error when the code takes no call of that many.
@@ -379,6 +412,24 @@ impl TwoValues {
 }
 
 impl InlineOp {
+    /// Whether the op's builtin takes a call of `count` arguments, as
+    /// [`InlineOp::call`] does.
+    fn accepts(self, count: usize) -> bool {
+        use Arithmetic::{Add, Multiply, Subtract};
+        match self {
+            Self::Unary(_) => count == 1,
+            Self::Ternary(_) => count == 3,
+            Self::Binary(BinaryOp::Numeric(NumericOp::Arithmetic(Add | Multiply))) => true,
+            Self::Binary(BinaryOp::Numeric(NumericOp::Arithmetic(Subtract))) => count >= 1,
+            Self::Binary(BinaryOp::Numeric(NumericOp::Compare(_)) | BinaryOp::CompareChars(_)) => {
+                count >= 2
+            }
+            Self::Binary(
+                BinaryOp::Cons | BinaryOp::Eq | BinaryOp::VectorRef | BinaryOp::StringRef,
+            ) => count == 2,
+        }
+    }
+
     /// The value of the op's builtin called with `arguments`, or the error
     /// that call raises.
     fn call(self, heap: &mut Heap, arguments: &[Value], operator: &Value) -> Result<Value, Error> {
@@ -424,6 +475,17 @@ impl InlineOp {
 #[inline(never)]
 fn wrong_number<T>(operator: &Value, arguments: &[Value]) -> Result<T, Error> {
     Err(Error::wrong_number_of_arguments(*operator, arguments.len()))
+}
+
+impl Closed {
+    /// Whether the closure takes a call of `count` arguments, as
+    /// [`call_closed`] does.
+    pub(crate) fn accepts(&self, count: usize) -> bool {
+        match self {
+            Self::Nullary(_) | Self::Environment(EnvironmentFn::Interaction(_)) => count == 0,
+            Self::Unary(_) | Self::Environment(EnvironmentFn::Report(_)) => count == 1,
+        }
+    }
 }
 
 /// The value of the call of `closed`, the code of the procedure `operator`,
@@ -477,6 +539,33 @@ pub(crate) fn exact_integer(value: Value) -> Result<i64, Error> {
 /// The argument count of a call of `member` or `assoc` without its optional
 /// `compare` argument, which compares with `equal?` and calls nothing back.
 const WITHOUT_COMPARE: usize = 2;
+
+impl Protocol {
+    /// Whether the VM takes a call of `count` arguments, as resolving the
+    /// call of the protocol's native does; a loop's `member` or `assoc`
+    /// takes its two arguments as [`Loop::native`].
+    pub(crate) fn accepts(self, count: usize) -> bool {
+        match self {
+            Self::Apply | Self::Loop(Loop::List(ListLoop::Map | ListLoop::ForEach)) => count >= 2,
+            Self::Loop(Loop::Indexed(..)) => count >= 2,
+            Self::Loop(Loop::List(ListLoop::Member | ListLoop::Assoc)) => (2..=3).contains(&count),
+            Self::Values | Self::Environment => true,
+            Self::TwoValues(two) => two.accepts(count),
+            Self::CallWithValues
+            | Self::WithExceptionHandler
+            | Self::Guard
+            | Self::Eval
+            | Self::CallWithPort
+            | Self::CallWithFile(_) => count == 2,
+            Self::Raise(_) | Self::CallWithCurrentContinuation | Self::Force => count == 1,
+            Self::Error | Self::Parameterize => count >= 1,
+            Self::DynamicWind => count == 3,
+            Self::MakeParameter | Self::Load => (1..=2).contains(&count),
+            Self::Exit(_) => count <= 1,
+            Self::Operation(operation) => operation.accepts(count),
+        }
+    }
+}
 
 impl Loop {
     /// The native a call of `argc` arguments runs in place of a loop frame.

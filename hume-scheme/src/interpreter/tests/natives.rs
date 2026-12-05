@@ -213,9 +213,81 @@ fn accepts_tells_the_counts_of_plain_arguments_a_closure_or_a_native_takes() {
             );
         }
     }
-    for source in ["car", "map", "1", "'(lambda (x) x)"] {
+    for source in ["1", "'(lambda (x) x)"] {
         let value = eval(&mut interpreter, source);
         assert_eq!(interpreter.heap().accepts(value, 1), None, "{source}");
+    }
+}
+
+/// Whether a call of `procedure` with `count` arguments of `#f` raises
+/// the error of a count it takes no call of.
+fn refuses(interpreter: &mut Interpreter, procedure: &str, count: usize) -> bool {
+    let call = format!("(apply {procedure} (list{}))", " #f".repeat(count));
+    let outcome = detached(interpreter.eval(&mut (), SOURCE_NAME, &call));
+    matches!(
+        outcome,
+        Err(Halt::Error(error)) if matches!(
+            error.message(),
+            "wrong number of arguments" | "no matching case-lambda clause"
+        )
+    )
+}
+
+#[test]
+fn accepts_answers_for_every_procedure_as_its_call_does() {
+    let mut interpreter = Interpreter::new();
+    eval(
+        &mut interpreter,
+        "(import (srfi 128)) \
+         (define-record-type point (make-point x y) point? (x point-x set-point-x!) (y point-y)) \
+         (define p (make-parameter 1)) \
+         (define equal-to (comparator-equality-predicate (make-default-comparator))) \
+         (define ordered (comparator-ordering-predicate (make-default-comparator))) \
+         (define hashed (comparator-hash-function (make-default-comparator)))",
+    );
+    for procedure in [
+        "car",
+        "map",
+        "member",
+        "apply",
+        "values",
+        "make-parameter",
+        "exact-integer-sqrt",
+        "write-char",
+        "read-char",
+        "write-string",
+        "display",
+        "interaction-environment",
+        "scheme-report-environment",
+        "make-point",
+        "point?",
+        "point-x",
+        "set-point-x!",
+        "p",
+        "equal-to",
+        "ordered",
+        "hashed",
+        "(lambda (x) x)",
+        "(case-lambda ((x) x) ((x y z) x))",
+        "(lambda (a (b 2)) a)",
+    ] {
+        let value = eval(&mut interpreter, procedure);
+        for count in 0..=5 {
+            let refused = refuses(&mut interpreter, procedure, count);
+            assert_eq!(
+                interpreter.heap().accepts(value, count),
+                Some(!refused),
+                "{procedure} with {count}"
+            );
+        }
+    }
+    let escape = eval(&mut interpreter, "(call/cc (lambda (k) k))");
+    for count in 0..=3 {
+        assert_eq!(
+            interpreter.heap().accepts(escape, count),
+            Some(true),
+            "{count}"
+        );
     }
 }
 
@@ -330,5 +402,31 @@ fn a_native_runs_where_any_round_calls_it() {
             "failed",
             "{source}"
         );
+    }
+}
+
+#[test]
+fn accepts_answers_for_extended_formals_as_binding_keyword_free_arguments_does() {
+    let mut interpreter = Interpreter::new();
+    for formals in [
+        "(a (b 2))",
+        "((a 1))",
+        "(a #:k (k 1))",
+        "(a #:k (k 1) . rest)",
+        "(a #:k k)",
+        "(#:k (k 1) a)",
+        "(a (b 2) #:k (k 1) . rest)",
+    ] {
+        let procedure = format!("(lambda {formals} 'bound)");
+        let value = eval(&mut interpreter, &procedure);
+        for count in 0..=4 {
+            let call = format!("({procedure}{})", " #f".repeat(count));
+            let bound = detached(interpreter.eval(&mut (), SOURCE_NAME, &call)).is_ok();
+            assert_eq!(
+                interpreter.heap().accepts(value, count),
+                Some(bound),
+                "{formals} with {count}"
+            );
+        }
     }
 }

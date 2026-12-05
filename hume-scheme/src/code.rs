@@ -487,6 +487,18 @@ pub(crate) enum Clauses {
     Extended(Box<ExtendedClause>),
 }
 
+impl Clauses {
+    /// Whether a call of `count` arguments, none of them a keyword object,
+    /// binds a clause.
+    pub(crate) fn accepts(&self, count: usize) -> bool {
+        match self {
+            Self::Lambda(clause) => clause.shape.accepts(count),
+            Self::CaseLambda(clauses) => clauses.iter().any(|clause| clause.shape.accepts(count)),
+            Self::Extended(extended) => extended.formals.accepts_plain(count),
+        }
+    }
+}
+
 /// One entry point. Its frame's registers are one per required parameter,
 /// then one for the rest list when it takes more, then those its code
 /// uses. A variable that is boxed, or that a body defines and code can

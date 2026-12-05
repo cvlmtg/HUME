@@ -369,9 +369,10 @@ context, the heap and its arguments, and calls no Scheme. Every path that makes 
 call holds the context of the run, so a native runs where it is called, as a builtin
 does: on the registers for a call instruction, and in place of the call for `map`'s,
 `apply`'s or an operation's, which needs no frame for it. `Heap::accepts` tells whether a
-closure or a native of a library of natives takes a count of arguments that holds no
-keyword object, for an embedder that checks a callback before it stores it. It
-answers nothing for any other procedure, whose call checks its count when it is made.
+procedure takes a count of arguments that holds no keyword object, for an embedder
+that checks a callback before it stores it: each kind of procedure answers by the
+rule its call checks, and an escape procedure takes any count. It answers nothing for
+a value that is no procedure.
 
 **Opaque values.** A Rust value of a type that implements `Opaque` enters Scheme as
 an opaque value, made by `Heap::alloc_opaque` and read back as its own type by

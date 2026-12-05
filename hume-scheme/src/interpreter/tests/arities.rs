@@ -382,6 +382,10 @@ fn count_mismatches(
         let highest = most.map_or(fewest + 3, |most| most + 2);
         for count in 0..=highest {
             let accepted = count >= fewest && most.is_none_or(|most| count <= most);
+            let answer = interpreter.heap.accepts(Value::Native(native), count);
+            if answer != Some(accepted) {
+                mismatches.push(format!("{name}: accepts answers {answer:?} for {count}"));
+            }
             let arguments = " #f".repeat(count);
             let direct = format!("({name}{arguments})");
             let applied = format!("(apply {name} (list{arguments}))");

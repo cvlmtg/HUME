@@ -1862,6 +1862,7 @@ impl Vm {
             // carries out whether the port is given or not.
             (Carried::Defaulting(defaulting), _) => {
                 let function = defaulting.function();
+                let given = argc;
                 if argc == function.at() {
                     let port = self.read_parameter(heap, defaulting.parameter());
                     self.stacks.push(port);
@@ -1869,7 +1870,7 @@ impl Vm {
                 }
                 match function.run() {
                     PortRun::Direct(direct) => NativeCall::Function(Function::Direct(direct)),
-                    PortRun::Print(mode) if argc == function.at() + 1 => NativeCall::Print(mode),
+                    PortRun::Print(mode) if function.accepts(given) => NativeCall::Print(mode),
                     PortRun::Print(_) => {
                         return Err(Error::wrong_number_of_arguments(operator, argc));
                     }

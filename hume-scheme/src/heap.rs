@@ -107,7 +107,7 @@ use std::{fmt, iter, mem};
 use rustc_hash::FxHashSet;
 
 use crate::builtin::{BinaryFn, Ranged2Fn, UnaryFn};
-use crate::code::{Arity, Clauses, Closed, CodeRef, Direct, InlineOp, Protocol, Unit};
+use crate::code::{Arity, Closed, CodeRef, Direct, InlineOp, Protocol, Unit};
 use crate::comparators::{ComparatorKind, ComparatorSlot, Equivalence};
 use crate::compiler::Environment;
 use crate::equivalence::Classes;
@@ -433,6 +433,17 @@ impl NativeCode {
         }
     }
 
+    /// Whether the native takes a call of `count` arguments: any other count
+    /// raises the wrong-number error.
+    fn accepts(&self, count: usize) -> bool {
+        match self {
+            Self::Function { function, .. } => function.accepts(count),
+            Self::Closed { closed, .. } => closed.accepts(count),
+            Self::Record { procedure, .. } => procedure.op.accepts(count),
+            Self::Carried(carried) => carried.accepts(count),
+        }
+    }
+
     /// What a call of the native with `argc` arguments runs without the VM,
     /// or `None` when the VM carries the call out.
     pub(crate) fn direct(&self, argc: usize) -> Option<Direct> {
@@ -485,6 +496,21 @@ pub(crate) enum Carried {
 }
 
 impl Carried {
+    /// Whether the VM takes a call of `count` arguments, as resolving it
+    /// does. An escape procedure takes any count and delivers the values to
+    /// its continuation.
+    fn accepts(&self, count: usize) -> bool {
+        match self {
+            Self::Protocol { protocol, .. } => protocol.accepts(count),
+            Self::Defaulting(defaulting) => defaulting.function.accepts(count),
+            Self::Binding { .. } => count == 2,
+            Self::Parameter { .. } => count == 0,
+            Self::Escape(_) => true,
+            Self::Bound { operation, .. } => operation.accepts_bound(count),
+            Self::Library { arity, .. } => arity.accepts(count),
+        }
+    }
+
     fn name(&self) -> Option<Symbol> {
         match self {
             Self::Protocol { name, .. }
@@ -568,6 +594,16 @@ impl PortFn {
         }
     }
 
+    /// Whether a call of `count` arguments is taken: one that leaves the
+    /// port out, or one the function takes with it.
+    pub(crate) fn accepts(self, count: usize) -> bool {
+        count == self.at()
+            || match self.run() {
+                PortRun::Direct(direct) => direct.accepts(count),
+                PortRun::Print(_) => count == self.at() + 1,
+            }
+    }
+
     /// What a call that passes the port runs.
     pub(crate) fn run(self) -> PortRun {
         match self {
@@ -609,6 +645,17 @@ pub(crate) enum RecordOp {
     Access(usize),
     /// Stores its second argument in the field of this index.
     Modify(usize),
+}
+
+impl RecordOp {
+    /// Whether the procedure takes a call of `count` arguments.
+    fn accepts(&self, count: usize) -> bool {
+        match self {
+            Self::Construct { arguments, .. } => count == arguments.len(),
+            Self::Predicate | Self::Access(_) => count == 1,
+            Self::Modify(_) => count == 2,
+        }
+    }
 }
 
 /// A record: its type and the values of its fields.
@@ -2181,22 +2228,15 @@ impl Heap {
     }
 
     /// Whether the procedure `value` accepts a call of `count` arguments,
-    /// none of them a keyword object, for a closure or a native of a library
-    /// of natives. `None` for any other value: another procedure, whose call
-    /// checks its count when it is made, or a value that is no procedure.
+    /// none of them a keyword object, or `None` when `value` is no
+    /// procedure. An escape procedure accepts any count, and its
+    /// continuation may take fewer values.
     pub fn accepts(&self, value: Value, count: usize) -> Option<bool> {
         match value {
-            Value::Closure(closure) => Some(match &self.closure(closure).code.compiled().clauses {
-                Clauses::Lambda(clause) => clause.shape.accepts(count),
-                Clauses::CaseLambda(clauses) => {
-                    clauses.iter().any(|clause| clause.shape.accepts(count))
-                }
-                Clauses::Extended(extended) => extended.formals.accepts_plain(count),
-            }),
-            Value::Native(native) => match self.native(native) {
-                NativeCode::Carried(Carried::Library { arity, .. }) => Some(arity.accepts(count)),
-                _ => None,
-            },
+            Value::Closure(closure) => {
+                Some(self.closure(closure).code.compiled().clauses.accepts(count))
+            }
+            Value::Native(native) => Some(self.native(native).accepts(count)),
             _ => None,
         }
     }
