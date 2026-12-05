@@ -265,6 +265,69 @@ fn a_selection_asks_a_number_of_questions_linear_in_the_items() {
 }
 
 #[test]
+fn a_selection_asks_a_few_questions_per_item_of_random_or_ordered_items() {
+    let count = 100_000;
+    let ascending: Vec<u64> = (0..count as u64).collect();
+    let descending: Vec<u64> = ascending.iter().rev().copied().collect();
+    for (shape, keys) in [
+        ("random", pseudo_random(count, 1_000_000)),
+        ("ascending", ascending),
+        ("descending", descending),
+    ] {
+        let questions = select(&keys, count / 2).1;
+        assert!(questions <= 4 * count, "{shape}: {questions}");
+    }
+}
+
+/// Selects the item of rank `k` of `count` items under an ordering that
+/// McIlroy's adversary fixes as it is asked: an item stays "gas", above
+/// every frozen item, until it meets another gas item, and the one of the
+/// two that is not the likely pivot freezes below every later one. The
+/// ordering is a consistent total preorder, built to make each pivot that
+/// a sample chooses a bad one. Returns the items' frozen values in their
+/// final places and how many questions were asked.
+fn select_against_adversary(count: usize, k: usize) -> (Vec<usize>, usize) {
+    let gas = count;
+    let mut value = vec![gas; count];
+    let mut frozen = 0;
+    let mut candidate = 0;
+    let mut items: Vec<usize> = (0..count).collect();
+    let mut select = Select::new(0, count, k);
+    let questions = answer_questions(
+        &mut items,
+        |items, answer| select.run(items, answer),
+        |&x, &y| {
+            if value[x] == gas && value[y] == gas {
+                let freezing = if x == candidate { x } else { y };
+                value[freezing] = frozen;
+                frozen += 1;
+            }
+            if value[x] == gas {
+                candidate = x;
+            } else if value[y] == gas {
+                candidate = y;
+            }
+            value[x] < value[y]
+        },
+    );
+    (items.iter().map(|&item| value[item]).collect(), questions)
+}
+
+#[test]
+fn an_adversary_that_spoils_each_sampled_pivot_still_meets_a_linear_number_of_questions() {
+    let measure = |count: usize| {
+        let (values, questions) = select_against_adversary(count, count / 2);
+        let k = count / 2;
+        assert!(values[..k].iter().all(|&v| v <= values[k]), "{count}");
+        assert!(values[k..].iter().all(|&v| v >= values[k]), "{count}");
+        questions
+    };
+    let (few, many) = (measure(100_000), measure(1_000_000));
+    assert!(many <= 11 * few, "{many} against {few}");
+    assert!(many <= 15 * 1_000_000, "{many}");
+}
+
+#[test]
 fn an_ordering_that_contradicts_itself_still_ends_a_selection_in_a_permutation() {
     let keys = pseudo_random(1000, 1000);
     let expected = sorted(&keys);

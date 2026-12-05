@@ -13,11 +13,69 @@ const GROUP: usize = 5;
 /// that contradict one another keep more.
 const SLACK: usize = 12;
 
+/// How many partitions around sampled pivots a range gets to keep at most
+/// three quarters of its checkpoint before a guaranteed pivot takes over.
+const TRIES: u8 = 3;
+
+/// How a frame chooses its pivot.
+#[derive(Clone, Copy)]
+enum Choice {
+    /// The median of three samples: the first item, the middle one and the
+    /// last. `checkpoint` is the size of the range when it last kept at
+    /// most three quarters of the one before, and `tries` the partitions
+    /// made since.
+    Sampled { checkpoint: usize, tries: u8 },
+    /// The median of the medians of the groups of five.
+    Guaranteed,
+}
+
+impl Choice {
+    /// Sampled pivots for a range of `len` items, which is a checkpoint.
+    fn sampled(len: usize) -> Self {
+        Self::Sampled {
+            checkpoint: len,
+            tries: 0,
+        }
+    }
+
+    /// The choice for the part of `kept` items a partition made with this
+    /// choice keeps of a range of `len` items, or `None` when the part is
+    /// sorted by insertion instead.
+    fn after(self, len: usize, kept: usize) -> Option<Self> {
+        let shrunk = |whole: usize| 4 * kept <= 3 * whole + SLACK;
+        match self {
+            Self::Guaranteed if !shrunk(len) => None,
+            Self::Sampled { checkpoint, .. } if shrunk(checkpoint) => Some(Self::sampled(kept)),
+            Self::Sampled { checkpoint, tries } if tries + 1 < TRIES => Some(Self::Sampled {
+                checkpoint,
+                tries: tries + 1,
+            }),
+            Self::Sampled { .. } => Some(Self::Guaranteed),
+            Self::Guaranteed => Some(Self::sampled(kept)),
+        }
+    }
+}
+
+/// The question of the sort of the three samples that is the next. The
+/// samples `a`, `b` and `c` are sorted in their places, so `b` ends as
+/// their median.
+#[derive(Clone, Copy)]
+enum Sample {
+    /// Whether `b` precedes `a`.
+    First,
+    /// Whether `c` precedes `b`.
+    Second,
+    /// Whether `b`, which held `c`, precedes `a`.
+    Third,
+}
+
 /// What `Select` is doing in its current frame.
 #[derive(Clone, Copy)]
 enum Stage {
     /// Sorting the whole range, which has no more than a group of items.
     Small(Insertion),
+    /// Sorting the three samples of a sampled pivot.
+    Sample(Sample),
     /// Sorting the group `group`, and moving the medians of the groups before
     /// it to the front of the range.
     Medians { group: usize, sorting: Insertion },
@@ -52,20 +110,27 @@ struct Frame {
     lo: usize,
     hi: usize,
     k: usize,
+    choice: Choice,
     stage: Stage,
 }
 
 impl Frame {
-    fn new(lo: usize, hi: usize, k: usize) -> Self {
-        let stage = if hi - lo <= GROUP {
-            Stage::Small(Insertion::new(lo, hi))
-        } else {
-            Stage::Medians {
+    fn new(lo: usize, hi: usize, k: usize, choice: Choice) -> Self {
+        let stage = match choice {
+            _ if hi - lo <= GROUP => Stage::Small(Insertion::new(lo, hi)),
+            Choice::Sampled { .. } => Stage::Sample(Sample::First),
+            Choice::Guaranteed => Stage::Medians {
                 group: 0,
                 sorting: Insertion::new(lo, lo + GROUP),
-            }
+            },
         };
-        Self { lo, hi, k, stage }
+        Self {
+            lo,
+            hi,
+            k,
+            choice,
+            stage,
+        }
     }
 
     /// A selection that sorts the whole range by insertion. It bounds the
@@ -76,7 +141,23 @@ impl Frame {
             lo,
             hi,
             k,
+            choice: Choice::Guaranteed,
             stage: Stage::Small(Insertion::new(lo, hi)),
+        }
+    }
+
+    /// The places of the three samples.
+    fn samples(&self) -> (usize, usize, usize) {
+        (self.lo, self.lo + (self.hi - self.lo) / 2, self.hi - 1)
+    }
+
+    /// The partition around the pivot at `lo`, before any question.
+    fn partition(&self) -> Stage {
+        Stage::Partition {
+            less_end: self.lo + 1,
+            at: self.lo + 1,
+            greater_start: self.hi,
+            asking: Asking::Precedes,
         }
     }
 
@@ -86,25 +167,31 @@ impl Frame {
     }
 }
 
-/// A selection of the item of rank `k` of a range of items, by the median of
-/// medians: the median of the medians of the groups of five is the pivot of
-/// a partition into the items that precede it, those equivalent to it and
+/// A selection of the item of rank `k` of a range of items: a pivot splits
+/// the range into the items that precede it, those equivalent to it and
 /// those that follow it, and the selection goes on in the part that holds
-/// `k`. Each partition asks at most two questions per item, and the pivot
-/// is chosen by a selection over a fifth of the items, so a selection asks
-/// a number of questions linear in the items.
+/// `k`. Each partition asks at most two questions per item.
+///
+/// A range's pivot is the median of three samples, which takes at most three
+/// questions. When [`TRIES`] partitions around such pivots leave more than
+/// three quarters of the range they started from, the next pivot is the
+/// median of the medians of the groups of five, chosen by a selection over a
+/// fifth of the items, whose partition keeps at most seven tenths and three
+/// more. So a range shrinks below three quarters within a bounded number of
+/// partitions, each asking a number of questions linear in the range, and a
+/// selection asks a number linear in the items whatever the ordering does.
 ///
 /// The frames of the recursion are the engine's own: the one being worked on
-/// and the parents that wait for the pivot, a number logarithmic in the
-/// items.
+/// and the parents that wait for the median of medians, a number
+/// logarithmic in the items.
 ///
 /// Any sequence of answers ends: each answer advances an index, a partition
 /// leaves out at least its pivot, and the selection of a pivot is over a
 /// shorter range. The items stay a permutation of what they were. A
-/// partition that keeps more than three quarters of its range, which only
-/// answers that contradict one another can make, has the rest of the
-/// range sorted by insertion instead, so such answers cost a number of
-/// questions quadratic in the items, not cubic.
+/// partition around the median of medians that keeps more than three
+/// quarters of its range, which only answers that contradict one another
+/// can make, has the rest of the range sorted by insertion instead, so such
+/// answers cost a number of questions quadratic in the items, not cubic.
 pub(crate) struct Select {
     current: Option<Frame>,
     parents: Vec<Frame>,
@@ -116,7 +203,7 @@ impl Select {
     pub(crate) fn new(lo: usize, hi: usize, k: usize) -> Self {
         debug_assert!(hi == lo || (lo <= k && k < hi), "the rank is in the range");
         Self {
-            current: Some(Frame::new(lo, hi, k)),
+            current: Some(Frame::new(lo, hi, k, Choice::sampled(hi - lo))),
             parents: Vec::new(),
         }
     }
@@ -141,6 +228,45 @@ impl Select {
                     }
                     self.current = self.parents.pop();
                 }
+                Stage::Sample(sample) => {
+                    let (a, b, c) = frame.samples();
+                    let next = match (sample, answer.take()) {
+                        (sample, None) => Some(sample),
+                        (Sample::First, Some(precedes)) => {
+                            if precedes {
+                                items.swap(a, b);
+                            }
+                            Some(Sample::Second)
+                        }
+                        (Sample::Second, Some(true)) => {
+                            items.swap(b, c);
+                            Some(Sample::Third)
+                        }
+                        (Sample::Second, Some(false)) => None,
+                        (Sample::Third, Some(precedes)) => {
+                            if precedes {
+                                items.swap(a, b);
+                            }
+                            None
+                        }
+                    };
+                    let Some(sample) = next else {
+                        items.swap(frame.lo, b);
+                        frame.stage = frame.partition();
+                        continue;
+                    };
+                    frame.stage = Stage::Sample(sample);
+                    return match sample {
+                        Sample::First | Sample::Third => Step::Ask {
+                            subject: b,
+                            object: a,
+                        },
+                        Sample::Second => Step::Ask {
+                            subject: c,
+                            object: b,
+                        },
+                    };
+                }
                 Stage::Medians { group, mut sorting } => {
                     let step = sorting.run(items, answer.take());
                     if let ask @ Step::Ask { .. } = step {
@@ -156,7 +282,12 @@ impl Select {
                         frame.stage = Stage::Pivot;
                         let parent = *frame;
                         self.parents.push(parent);
-                        self.current = Some(Frame::new(parent.lo, parent.lo + medians, pivot));
+                        self.current = Some(Frame::new(
+                            parent.lo,
+                            parent.lo + medians,
+                            pivot,
+                            Choice::sampled(medians),
+                        ));
                     } else {
                         frame.stage = Stage::Medians {
                             group: group + 1,
@@ -167,12 +298,7 @@ impl Select {
                 Stage::Pivot => {
                     let pivot = frame.lo + (frame.groups() - 1) / 2;
                     items.swap(frame.lo, pivot);
-                    frame.stage = Stage::Partition {
-                        less_end: frame.lo + 1,
-                        at: frame.lo + 1,
-                        greater_start: frame.hi,
-                        asking: Asking::Precedes,
-                    };
+                    frame.stage = frame.partition();
                 }
                 Stage::Partition {
                     mut less_end,
@@ -217,7 +343,7 @@ impl Select {
                         };
                     }
                     items.swap(frame.lo, less_end - 1);
-                    let (lo, hi, k) = (frame.lo, frame.hi, frame.k);
+                    let (lo, hi, k, choice) = (frame.lo, frame.hi, frame.k, frame.choice);
                     let kept = if k < less_end - 1 {
                         Some(lo..less_end - 1)
                     } else if k >= greater_start {
@@ -226,10 +352,10 @@ impl Select {
                         None
                     };
                     self.current = match kept {
-                        Some(kept) if 4 * kept.len() > 3 * (hi - lo) + SLACK => {
-                            Some(Frame::sorting(kept.start, kept.end, k))
-                        }
-                        Some(kept) => Some(Frame::new(kept.start, kept.end, k)),
+                        Some(kept) => Some(match choice.after(hi - lo, kept.len()) {
+                            Some(choice) => Frame::new(kept.start, kept.end, k, choice),
+                            None => Frame::sorting(kept.start, kept.end, k),
+                        }),
                         None => self.parents.pop(),
                     };
                 }

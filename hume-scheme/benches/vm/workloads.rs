@@ -641,6 +641,23 @@ pub const WORKLOADS: &[Workload] = &[
         run: Run::Expression("(sort-spans)"),
     },
     Workload {
+        name: "vector-find-median 100k random x5",
+        imports: "(srfi 132)",
+        definitions: "
+(define keys
+  (let ((v (make-vector 100001)))
+    (let loop ((i 0) (x 12345))
+      (if (= i 100001) v
+          (begin
+            (vector-set! v i x)
+            (loop (+ i 1) (modulo (+ (* x 1103515245) 12345) 2147483648)))))))
+(define (medians)
+  (let loop ((r 0) (sum 0))
+    (if (= r 5) sum (loop (+ r 1) (+ sum (vector-find-median < keys 0))))))",
+        steel: None,
+        run: Run::Expression("(medians)"),
+    },
+    Workload {
         name: "split lines 5k x5",
         imports: "",
         definitions: "
