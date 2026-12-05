@@ -24,7 +24,10 @@ const PRECHECK_DEPTH: usize = 32;
 
 /// The merges in a row, none of them meeting two containers already in one
 /// class, after which the comparison stops remembering for a stretch.
-const MERGE_STRETCH: usize = 40;
+const MERGE_STRETCH: usize = 20;
+
+/// The value pairs a stretch that remembers nothing queues at most.
+const PLAIN_STRETCH: usize = 800;
 
 /// Whether `a` and `b` are `equal?`: whether their unfoldings into possibly
 /// infinite trees are equal, pairs and vectors compared element by element,
@@ -72,6 +75,7 @@ pub(crate) enum Prepared<'h> {
 impl<'h> Prepared<'h> {
     /// What `equal?` reads of `a`. A value of a kind this does not name
     /// compares as `eqv?` does.
+    #[inline(always)]
     pub(crate) fn of(heap: &'h Heap, a: Value) -> Self {
         match a {
             Value::Pair(pair) => Self::Pair(pair),
@@ -101,7 +105,7 @@ impl<'h> Prepared<'h> {
     /// `eqv?` does, then two pairs, two vectors of one length, two strings
     /// or two bytevectors by their contents, and two collections of one
     /// kind, one comparator and one size.
-    #[inline]
+    #[inline(always)]
     fn compare(self, heap: &'h Heap, b: Value) -> Comparison<'h> {
         #[cfg(test)]
         heap.stats.equal_steps.set(heap.stats.equal_steps.get() + 1);
@@ -630,7 +634,7 @@ impl<'h> Comparing<'h> {
 /// between remembering, which costs two table probes per expansion and
 /// pays off where the arguments share or cycle, and a stretch that
 /// remembers nothing, which costs none and pays off on trees. Each stretch
-/// queues at most [`PRECHECK_STEPS`] value pairs, and starts only after
+/// queues at most [`PLAIN_STRETCH`] value pairs, and starts only after
 /// [`MERGE_STRETCH`] merges in a row, so the stretches are fewer than the
 /// merges over that count, plus one.
 enum Walk {
@@ -651,7 +655,7 @@ impl Walk {
         let merges = match self {
             Self::Plain { queued } => {
                 let width = containers.width();
-                if *queued + width <= PRECHECK_STEPS {
+                if *queued + width <= PLAIN_STRETCH {
                     *queued += width;
                     containers.expand(heap, |elements| pending.push(elements));
                     return;
@@ -690,7 +694,10 @@ enum Comparison<'h> {
     Collections(Collections),
 }
 
-/// Compares `a` and `b` without looking at their elements.
+/// Compares `a` and `b` without looking at their elements. It and the two
+/// [`Prepared`] methods it calls are always inlined: out of line, the calls
+/// in the comparison loops cost more than most comparisons.
+#[inline(always)]
 fn compare(heap: &Heap, a: Value, b: Value) -> Comparison<'_> {
     Prepared::of(heap, a).compare(heap, b)
 }

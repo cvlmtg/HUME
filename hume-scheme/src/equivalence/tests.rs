@@ -1,4 +1,4 @@
-use super::{MERGE_STRETCH, PRECHECK_STEPS, equal};
+use super::{MERGE_STRETCH, PLAIN_STRETCH, PRECHECK_STEPS, equal};
 use crate::heap::{Heap, PairHandle};
 use crate::interpreter::Interpreter;
 use crate::lists;
@@ -252,11 +252,11 @@ fn equal_on_unshared_trees_merges_few_of_their_containers() {
 }
 
 /// The compare steps `equal?` may take on two arguments that make it merge
-/// classes at most `merges` times: four for each merge, and a stretch that
-/// remembers nothing before the first merge and after each
+/// classes at most `merges` times: four for each merge, the precheck before
+/// the first merge, and a stretch that remembers nothing after each
 /// [`MERGE_STRETCH`] of them.
 fn step_budget(merges: usize) -> usize {
-    4 * merges + PRECHECK_STEPS * (1 + merges / MERGE_STRETCH)
+    4 * merges + PRECHECK_STEPS + PLAIN_STRETCH * (merges / MERGE_STRETCH)
 }
 
 #[test]
@@ -267,7 +267,7 @@ fn equal_steps_are_linear_in_the_containers() {
     let numbers: Vec<Value> = (0..1000).map(Value::Fixnum).collect();
     // Walked in step, cycles of coprime lengths p and q repeat a pair of
     // positions only after p × q expansions, more than this case's budget.
-    let (p, q) = (31, 37);
+    let (p, q) = (97, 101);
     assert!(p * q > step_budget(p + q));
     let (long_p, long_q) = (257, 263);
     assert!(long_p > PRECHECK_STEPS && long_p * long_q > step_budget(long_p + long_q));
