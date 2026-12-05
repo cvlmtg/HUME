@@ -6,7 +6,6 @@
 //! units.
 
 use std::cmp::Ordering;
-use std::iter;
 use std::ops::Range;
 
 use crate::builtin::{Builtin, index};
@@ -18,6 +17,15 @@ use crate::heap::{Heap, OutOfMemory, Refused, StringHandle, StringText, Text, Wr
 use crate::lists;
 use crate::sequence::{Bounds, Fillable, Indexed, append, copy_into, fill, range_of, set};
 use crate::value::Value;
+
+pub(crate) mod affix;
+pub(crate) mod build;
+pub(crate) mod concat;
+pub(crate) mod operation;
+pub(crate) mod scan;
+pub(crate) mod search;
+pub(crate) mod slice;
+pub(crate) mod split;
 
 /// `value` as a string, for an argument whose template is string.
 pub(crate) fn string(value: Value) -> Result<StringHandle, Error> {
@@ -124,13 +132,76 @@ fn map_text(heap: &mut Heap, argument: Value, map: fn(&str) -> String) -> Result
     Ok(Value::String(heap.alloc_string(text)))
 }
 
+/// The text of `parts`, one after another.
+pub(crate) fn joined(parts: &[StringText<'_>]) -> Result<Text, Error> {
+    Text::concat(parts.iter().copied().map(Ok::<_, Error>))
+}
+
+/// A new string of the characters `range` names in `string`.
+pub(crate) fn fresh(
+    heap: &mut Heap,
+    string: StringHandle,
+    range: Range<usize>,
+) -> Result<Value, Error> {
+    let text = Text::copied(heap.string(string).slice(range))?;
+    Ok(Value::String(heap.alloc_text(text)))
+}
+
+/// The arguments of a call from the one at `from` on, which are none when
+/// the call has fewer.
+pub(crate) fn optional(arguments: &[Value], from: usize) -> &[Value] {
+    arguments.get(from..).unwrap_or_default()
+}
+
+/// The two substrings that the arguments `[string1 string2 start1 end1
+/// start2 end2]` of a call name: the first with the index in its string
+/// where it starts, and the second.
+pub(crate) fn substrings<'h>(
+    heap: &'h Heap,
+    arguments: &[Value],
+) -> Result<((StringText<'h>, usize), StringText<'h>), Error> {
+    let tail = optional(arguments, 2);
+    let (first, second) = tail.split_at(tail.len().min(2));
+    let (one, span) = range_of::<StringHandle>(heap, arguments[0], Bounds::trailing(first))?;
+    let (other, range) = range_of::<StringHandle>(heap, arguments[1], Bounds::trailing(second))?;
+    Ok((
+        (heap.string(one).slice(span.clone()), span.start),
+        heap.string(other).slice(range),
+    ))
+}
+
+/// How `string-join` and `string-split` read their delimiter.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Grammar {
+    Infix,
+    StrictInfix,
+    Prefix,
+    Suffix,
+}
+
+impl Grammar {
+    /// The grammar `argument` names, or `infix` when the call has none.
+    pub(crate) fn of(heap: &Heap, argument: Option<&Value>) -> Result<Self, Error> {
+        let Some(&value) = argument else {
+            return Ok(Self::Infix);
+        };
+        let Value::Symbol(symbol) = value else {
+            return Err(Error::invalid_grammar(value));
+        };
+        match heap.symbol_name(symbol) {
+            "infix" => Ok(Self::Infix),
+            "strict-infix" => Ok(Self::StrictInfix),
+            "prefix" => Ok(Self::Prefix),
+            "suffix" => Ok(Self::Suffix),
+            _ => Err(Error::invalid_grammar(value)),
+        }
+    }
+}
+
 /// `string-copy` and `substring`, which are one procedure.
 fn copy(heap: &mut Heap, string: Value, bounds: Bounds) -> Result<Value, Error> {
     let (handle, range) = range_of::<StringHandle>(heap, string, bounds)?;
-    let text = Text::concat(iter::once(Ok::<_, OutOfMemory>(
-        heap.string(handle).slice(range),
-    )))?;
-    Ok(Value::String(heap.alloc_text(text)))
+    fresh(heap, handle, range)
 }
 
 /// `string->list`.

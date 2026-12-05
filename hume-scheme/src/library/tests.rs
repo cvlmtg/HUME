@@ -4,8 +4,9 @@ use super::*;
 use crate::testing::{
     SRFI_1_CALLBACK_FREE_NAMES, SRFI_1_DELETE_NAMES, SRFI_1_FOLD_NAMES, SRFI_1_MAP_NAMES,
     SRFI_1_NAMES, SRFI_1_SEARCH_NAMES, SRFI_1_SET_NAMES, SRFI_111_NAMES, SRFI_128_NAMES,
-    SRFI_132_NAMES, SRFI_146_NAMES, library, read_sole, srfi_113_names, srfi_146_hash_names,
-    top_level,
+    SRFI_132_NAMES, SRFI_146_NAMES, SRFI_152_BUILDER_NAMES, SRFI_152_CALLBACK_FREE_NAMES,
+    SRFI_152_NAMES, SRFI_152_SCAN_NAMES, SRFI_152_SHARED_NAMES, library, read_sole, srfi_113_names,
+    srfi_146_hash_names, top_level,
 };
 
 /// The exports of `(scheme base)`, as R7RS Appendix A lists them, with the
@@ -819,6 +820,48 @@ fn srfi_1_binds_its_shared_names_in_the_standard_environment_and_the_rest_in_its
     for name in ["list-tail", "list?"] {
         assert!(!all.contains(name), "{name}");
     }
+}
+
+#[test]
+fn srfi_152_binds_its_shared_names_in_the_standard_environment_and_the_rest_in_its_own() {
+    let library = provided::find(&[
+        LibraryNamePart::Identifier("srfi".into()),
+        LibraryNamePart::Integer(152),
+    ])
+    .expect("(srfi 152) is provided");
+    let (heap, top) = top_level();
+    let bound: BTreeSet<&str> = heap
+        .environment(top.standard())
+        .names()
+        .map(|name| heap.symbol_name(name))
+        .collect();
+    let shared: Vec<&str> = library.standard().collect();
+    let distinct: BTreeSet<&str> = shared.iter().copied().collect();
+    assert_eq!(shared.len(), 29);
+    assert_eq!(distinct.len(), shared.len(), "a name is listed twice");
+    assert_eq!(distinct, SRFI_152_SHARED_NAMES.iter().copied().collect());
+    let unbound: Vec<&str> = distinct.difference(&bound).copied().collect();
+    assert_eq!(unbound, Vec::<&str>::new());
+
+    let own: Vec<&str> = library.provided().collect();
+    let own_distinct: BTreeSet<&str> = own.iter().copied().collect();
+    assert_eq!(own.len(), own_distinct.len(), "a name is listed twice");
+    assert_eq!(own.len(), 44);
+    let listed: BTreeSet<&str> = SRFI_152_CALLBACK_FREE_NAMES
+        .iter()
+        .chain(SRFI_152_SCAN_NAMES)
+        .chain(SRFI_152_BUILDER_NAMES)
+        .copied()
+        .collect();
+    assert_eq!(own_distinct, listed);
+    assert!(own_distinct.is_disjoint(&bound));
+
+    let all: BTreeSet<&str> = own_distinct.union(&distinct).copied().collect();
+    assert_eq!(all.len(), own_distinct.len() + distinct.len());
+    let index: BTreeSet<&str> = SRFI_152_NAMES.iter().copied().collect();
+    assert_eq!(index.len(), SRFI_152_NAMES.len(), "a name is listed twice");
+    assert_eq!(index.len(), 73);
+    assert_eq!(all, index);
 }
 
 #[test]

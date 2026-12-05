@@ -350,6 +350,7 @@ fn features_lists_the_feature_identifiers() {
     assert!(names.contains("srfi-111"));
     assert!(names.contains("srfi-1"));
     assert!(names.contains("srfi-132"));
+    assert!(names.contains("srfi-152"));
     assert_values(
         &mut interpreter,
         &[
@@ -357,6 +358,7 @@ fn features_lists_the_feature_identifiers() {
             ("(cond-expand (srfi-111 'y) (else 'n))", "y"),
             ("(cond-expand (srfi-128 'y) (else 'n))", "y"),
             ("(cond-expand (srfi-132 'y) (else 'n))", "y"),
+            ("(cond-expand (srfi-152 'y) (else 'n))", "y"),
             ("(cond-expand (srfi-146 'y) (else 'n))", "y"),
             ("(cond-expand (srfi-113 'y) (else 'n))", "y"),
             ("(cond-expand (srfi-129 'y) (else 'n))", "n"),

@@ -479,6 +479,38 @@ impl Error {
         Self::new("index out of range", [index, object])
     }
 
+    /// `value` names no grammar of `string-join` and `string-split`.
+    pub(crate) fn invalid_grammar(value: Value) -> Self {
+        Self::new("invalid grammar", [value])
+    }
+
+    /// `string-join` or `string-split` under the strict-infix grammar was
+    /// given no element, or an empty string `empty`.
+    pub(crate) fn empty_strict_infix(empty: Value) -> Self {
+        Self::new("empty input under the strict-infix grammar", [empty])
+    }
+
+    /// `value` is no limit of `string-split`.
+    pub(crate) fn invalid_limit(value: Value) -> Self {
+        Self::new("invalid limit", [value])
+    }
+
+    /// `string-segment` was given the segment length `length`, which is zero.
+    pub(crate) fn zero_segment_length(length: Value) -> Self {
+        Self::new("zero segment length", [length])
+    }
+
+    /// `string-replicate` was given a `from` greater than its `to`.
+    pub(crate) fn replication_reversed(from: Value, to: Value) -> Self {
+        Self::new("replication range reversed", [from, to])
+    }
+
+    /// `string-replicate` was asked for characters of the empty substring
+    /// of `string`.
+    pub(crate) fn replication_of_empty(string: Value, from: Value, to: Value) -> Self {
+        Self::new("replication of an empty substring", [string, from, to])
+    }
+
     /// `vector-merge!` was asked to write the range of `target` that
     /// overlaps a range of `source`, a vector it reads.
     pub(crate) fn target_overlaps_source(target: Value, source: Value) -> Self {
@@ -515,6 +547,12 @@ impl Error {
 
     pub(crate) fn not_a_character(value: Value) -> Self {
         Self::new("not a character", [value])
+    }
+
+    /// A string procedure's callback returned `value`, which is neither a
+    /// character nor a string.
+    pub(crate) fn not_a_character_or_string(value: Value) -> Self {
+        Self::new("not a character or string", [value])
     }
 
     /// `value` was given where a Unicode scalar value is due: an exact

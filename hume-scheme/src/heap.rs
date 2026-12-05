@@ -1615,6 +1615,8 @@ pub(crate) struct HeapStats {
     pub(crate) walk_steps: std::cell::Cell<usize>,
     /// How many characters widening a string converted.
     pub(crate) widen_steps: std::cell::Cell<usize>,
+    /// How many character comparisons substring searches made.
+    pub(crate) match_steps: std::cell::Cell<usize>,
     /// How many pairs of values `equal?` compared.
     pub(crate) equal_steps: std::cell::Cell<usize>,
     /// How many pairs of containers `equal?` merged into one class.
@@ -2115,6 +2117,12 @@ impl Heap {
                 &self.stats,
             );
         });
+    }
+
+    /// Reverses the order of the string's characters in place.
+    pub(crate) fn string_reverse(&mut self, Writable(string): Writable<StringHandle>) {
+        self.strings
+            .change(string.0, &mut self.live_bytes, Text::reverse);
     }
 
     /// The bytes of the string's storage beyond its characters.

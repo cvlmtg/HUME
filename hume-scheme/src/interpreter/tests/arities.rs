@@ -5,7 +5,8 @@ use crate::heap::NativeHandle;
 use crate::testing::{
     SRFI_1_CALLBACK_FREE_NAMES, SRFI_1_DELETE_NAMES, SRFI_1_FOLD_NAMES, SRFI_1_MAP_NAMES,
     SRFI_1_SEARCH_NAMES, SRFI_1_SET_NAMES, SRFI_111_NAMES, SRFI_132_MERGE_NAMES,
-    SRFI_132_SELECT_NAMES, SRFI_132_SORT_NAMES,
+    SRFI_132_SELECT_NAMES, SRFI_132_SORT_NAMES, SRFI_152_BUILDER_NAMES,
+    SRFI_152_CALLBACK_FREE_NAMES, SRFI_152_SCAN_NAMES,
 };
 
 /// The argument counts R7RS gives each procedure the standard environment
@@ -591,6 +592,65 @@ const SRFI_132_SELECT_ARITIES: &[(&str, usize, Option<usize>)] = &[
     ("vector-find-median!", 3, Some(4)),
 ];
 
+/// The argument counts SRFI 152 gives its procedures that call nothing back
+/// (srfi-152.html, "Procedure specifications").
+const SRFI_152_CALLBACK_FREE_ARITIES: &[(&str, usize, Option<usize>)] = &[
+    ("string-null?", 1, Some(1)),
+    ("reverse-list->string", 1, Some(1)),
+    ("string-take", 2, Some(2)),
+    ("string-take-right", 2, Some(2)),
+    ("string-drop", 2, Some(2)),
+    ("string-drop-right", 2, Some(2)),
+    ("string-pad", 2, Some(5)),
+    ("string-pad-right", 2, Some(5)),
+    ("string-replace", 4, Some(6)),
+    ("string-prefix-length", 2, Some(6)),
+    ("string-suffix-length", 2, Some(6)),
+    ("string-prefix?", 2, Some(6)),
+    ("string-suffix?", 2, Some(6)),
+    ("string-contains", 2, Some(6)),
+    ("string-contains-right", 2, Some(6)),
+    ("string-concatenate", 1, Some(1)),
+    ("string-concatenate-reverse", 1, Some(3)),
+    ("string-join", 1, Some(3)),
+    ("string-replicate", 3, Some(5)),
+    ("string-segment", 2, Some(2)),
+    ("string-split", 2, Some(6)),
+];
+
+/// The argument counts SRFI 152 gives its procedures that call a procedure on
+/// the characters of a string.
+const SRFI_152_SCAN_ARITIES: &[(&str, usize, Option<usize>)] = &[
+    ("string-every", 2, Some(4)),
+    ("string-any", 2, Some(4)),
+    ("string-index", 2, Some(4)),
+    ("string-index-right", 2, Some(4)),
+    ("string-skip", 2, Some(4)),
+    ("string-skip-right", 2, Some(4)),
+    ("string-take-while", 2, Some(4)),
+    ("string-take-while-right", 2, Some(4)),
+    ("string-drop-while", 2, Some(4)),
+    ("string-drop-while-right", 2, Some(4)),
+    ("string-span", 2, Some(4)),
+    ("string-break", 2, Some(4)),
+    ("string-trim", 1, Some(4)),
+    ("string-trim-right", 1, Some(4)),
+    ("string-trim-both", 1, Some(4)),
+    ("string-count", 2, Some(4)),
+    ("string-fold", 3, Some(5)),
+    ("string-fold-right", 3, Some(5)),
+    ("string-filter", 2, Some(4)),
+    ("string-remove", 2, Some(4)),
+];
+
+/// The argument counts SRFI 152 gives its procedures that build a string by
+/// calling a procedure.
+const SRFI_152_BUILDER_ARITIES: &[(&str, usize, Option<usize>)] = &[
+    ("string-tabulate", 2, Some(2)),
+    ("string-unfold", 4, Some(6)),
+    ("string-unfold-right", 4, Some(6)),
+];
+
 /// Asserts that each procedure of `arities`, from the library `import`
 /// names, takes the counts beside it, and that `arities` names exactly
 /// `names`.
@@ -676,5 +736,32 @@ fn every_callback_free_srfi_1_procedure_takes_the_counts_of_the_srfi() {
         "(import (srfi 1))",
         SRFI_1_CALLBACK_FREE_ARITIES,
         SRFI_1_CALLBACK_FREE_NAMES,
+    );
+}
+
+#[test]
+fn every_callback_free_srfi_152_procedure_takes_the_counts_of_the_srfi() {
+    assert_library_counts(
+        "(import (srfi 152))",
+        SRFI_152_CALLBACK_FREE_ARITIES,
+        SRFI_152_CALLBACK_FREE_NAMES,
+    );
+}
+
+#[test]
+fn every_srfi_152_scan_takes_the_counts_of_the_srfi() {
+    assert_library_counts(
+        "(import (srfi 152))",
+        SRFI_152_SCAN_ARITIES,
+        SRFI_152_SCAN_NAMES,
+    );
+}
+
+#[test]
+fn every_srfi_152_builder_takes_the_counts_of_the_srfi() {
+    assert_library_counts(
+        "(import (srfi 152))",
+        SRFI_152_BUILDER_ARITIES,
+        SRFI_152_BUILDER_NAMES,
     );
 }

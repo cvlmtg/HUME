@@ -16,12 +16,12 @@ use std::mem;
 use super::room::{Place, Start};
 use super::stacks::{Activation, LoopIndex};
 use super::{LoopState, Looping, Site, Vm};
-use crate::chars::character;
 use crate::code::{IndexedLoop, ListLoop, Loop, Sequence};
 use crate::error::Error;
 use crate::heap::{Heap, StringHandle, Text, VectorHandle};
 use crate::lists::{self, Builder, Round, Walk};
 use crate::sequence::Indexed;
+use crate::strings::build::{Build, contribute};
 use crate::value::Value;
 
 /// Where the slots of a loop frame lie on the stack.
@@ -167,10 +167,10 @@ impl Vm {
     /// and `for-each` stop "when the shortest list runs out", and "it is an
     /// error if all of them are circular"; `string-map` and
     /// `string-for-each` stop "when the shortest string runs out", and
-    /// `string-map` raises when a call returns no character; `vector-map`
-    /// and `vector-for-each` stop "when the shortest vector runs out". §6.4:
-    /// `member` and `assoc` return the first sublist or entry for which
-    /// `compare` returns true.
+    /// `string-map` joins what each call returns, a character or a string,
+    /// and raises on any other value; `vector-map` and `vector-for-each` stop
+    /// "when the shortest vector runs out". §6.4: `member` and `assoc` return
+    /// the first sublist or entry for which `compare` returns true.
     pub(super) fn round(
         &mut self,
         heap: &mut Heap,
@@ -181,7 +181,9 @@ impl Vm {
             let value = self.stacks.pop();
             match &mut self.stacks.looping(index).state {
                 LoopState::Map(results) => results.push(heap, value),
-                &mut LoopState::StringMap(result) => heap.string_push(result, character(value)?),
+                &mut LoopState::StringMap(result) => {
+                    contribute(heap, result, value, Build::Forward)?
+                }
                 &mut LoopState::VectorMap(result) => {
                     let [round] = self.values(layout.kept());
                     heap.store_element(result, round.as_count() - 1, value);

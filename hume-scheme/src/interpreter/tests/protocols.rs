@@ -301,7 +301,7 @@ fn a_tail_called_loop_keeps_its_call_site() {
     eval(&mut interpreter, define);
     let call = "(f \"a\")";
     let error = eval_error(&mut interpreter, call);
-    assert_eq!(error.message(), "not a character");
+    assert_eq!(error.message(), "not a character or string");
     assert_eq!(
         error.backtrace(),
         [
@@ -582,7 +582,11 @@ fn string_loops_narrow_before_any_call() {
         (r#"(string-map 1 "a")"#, "not a procedure", "1"),
         (r#"(string-for-each record "abc" 'x)"#, "not a string", "x"),
         (r"(string-for-each record 'x)", "not a string", "x"),
-        (r#"(string-map (lambda (c) 1) "a")"#, "not a character", "1"),
+        (
+            r#"(string-map (lambda (c) 1) "a")"#,
+            "not a character or string",
+            "1",
+        ),
     ] {
         error_about_form(&mut interpreter, source, message, irritant);
         assert!(

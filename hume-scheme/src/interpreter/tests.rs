@@ -46,6 +46,7 @@ mod protocols;
 mod ranges;
 mod srfi_1;
 mod srfi_132;
+mod srfi_152;
 mod values;
 
 /// An interpreter whose native `fill` makes the next safe point collect.

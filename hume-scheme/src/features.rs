@@ -35,6 +35,7 @@ pub(crate) const FEATURES: &[&str] = &[
     "srfi-128",
     "srfi-132",
     "srfi-146",
+    "srfi-152",
     #[cfg(unix)]
     "unix",
     #[cfg(unix)]

@@ -33,6 +33,7 @@ use crate::maps::unfold::{self, Unfolding};
 use crate::maps::update::{self, Locating, Lookup, Update};
 use crate::maps::{self, Appending, End, Kind, Source, Twin};
 use crate::sorting::operation::{SortOperation, SortPending};
+use crate::strings::operation::{StringOperation, StringPending};
 use crate::value::Value;
 
 /// A builtin the VM carries out as an operation, with what tells its
@@ -90,6 +91,9 @@ pub(crate) enum Operation {
     /// `list-sort`, `vector-sorted?`, ...: a procedure of SRFI 132, which
     /// calls an ordering back.
     Sort(SortOperation),
+    /// `string-index`, `string-every`, `string-trim`, ...: a procedure of
+    /// SRFI 152, which calls a predicate back.
+    String(StringOperation),
 }
 
 impl Operation {
@@ -123,6 +127,7 @@ impl Operation {
             Self::DefaultHash => "default-hash",
             Self::List(operation) => operation.name(),
             Self::Sort(operation) => operation.name(),
+            Self::String(operation) => operation.name(),
         }
     }
 
@@ -153,6 +158,7 @@ impl Operation {
             Self::DefaultHash => argc == 1,
             Self::List(operation) => operation.accepts(argc),
             Self::Sort(operation) => operation.accepts(argc),
+            Self::String(operation) => operation.accepts(argc),
         }
     }
 
@@ -176,6 +182,7 @@ impl Operation {
             | Self::Relate(..)
             | Self::List(_)
             | Self::Sort(_)
+            | Self::String(_)
             | Self::DefaultHash => false,
             Self::Continue(kind, continuation) => continuation.accepts_bound(kind, argc),
         }
@@ -201,6 +208,7 @@ impl Operation {
             Self::Continue(_, continuation) => search::invoke(machine, continuation),
             Self::List(operation) => operation.start(machine),
             Self::Sort(operation) => operation.start(machine),
+            Self::String(operation) => operation.start(machine),
             Self::DefaultHash => {
                 machine.push_entry(Pending::Digest);
                 let value = machine.slot(0);
@@ -277,6 +285,8 @@ pub(crate) enum Pending {
     /// A sort or a check of an order awaits the answer of an ordering it
     /// called.
     Sort(SortPending),
+    /// A walk over a string awaits the answer of the predicate it called.
+    String(StringPending),
 }
 
 const _: () = assert!(
@@ -557,6 +567,11 @@ impl<'a> Machine<'a> {
             mem::forget(self.entries.pop());
             return pending.resumed(self, answer);
         }
+        // So is a string operation's.
+        if let Some(&Pending::String(pending)) = self.entries.last() {
+            mem::forget(self.entries.pop());
+            return pending.resumed(self, answer);
+        }
         self.resume_other(answer)
     }
 
@@ -593,6 +608,7 @@ impl<'a> Machine<'a> {
             Pending::Continuation => search::continued(self, answer),
             Pending::List(_) => unreachable!("a list entry is resumed before the match"),
             Pending::Sort(pending) => pending.resumed(self, answer),
+            Pending::String(_) => unreachable!("a string entry is resumed before the match"),
         }
     }
 }

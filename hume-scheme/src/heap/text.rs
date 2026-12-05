@@ -57,6 +57,31 @@ fn bmp_char(unit: u16) -> char {
     char::from_u32(u32::from(unit)).expect("a BMP text holds no surrogate")
 }
 
+/// The index of the first byte of `bytes` equal to `target`, found eight
+/// bytes at a time. A lane of `lanes` is zero where its byte equals
+/// `target`, and the lowest set top bit of `zeros` marks the first such
+/// lane. The last, partial word is padded with bytes that differ from
+/// `target`.
+fn position_of_byte(bytes: &[u8], target: u8) -> Option<usize> {
+    const ONES: u64 = u64::MAX / 255;
+    const TOPS: u64 = ONES << 7;
+    let (words, tail) = bytes.as_chunks::<8>();
+    let pattern = ONES * u64::from(target);
+    for (k, word) in words.iter().enumerate() {
+        let lanes = u64::from_le_bytes(*word) ^ pattern;
+        let zeros = lanes.wrapping_sub(ONES) & !lanes & TOPS;
+        if zeros != 0 {
+            return Some(8 * k + zeros.trailing_zeros() as usize / 8);
+        }
+    }
+    let mut last = [!target; 8];
+    last[..tail.len()].copy_from_slice(tail);
+    let lanes = u64::from_le_bytes(last) ^ pattern;
+    let zeros = lanes.wrapping_sub(ONES) & !lanes & TOPS;
+    let k = 8 * words.len() + zeros.trailing_zeros() as usize / 8;
+    (k < bytes.len()).then_some(k)
+}
+
 /// An empty ASCII text's storage for `count` characters and no more, or
 /// `OutOfMemory` when it cannot be had.
 fn reserved_ascii(count: usize) -> Result<String, OutOfMemory> {
@@ -150,6 +175,49 @@ impl Text {
             Width::Bmp => Storage::Bmp(repeated(bmp_unit(c), count)?),
             Width::Wide => Storage::Wide(repeated(c, count)?),
         }))
+    }
+
+    /// The text of `count` characters that cycle through `unit` from its
+    /// character at `offset`, at the width `unit` needs, or `OutOfMemory`
+    /// when that storage cannot be had. `unit` is not empty and `offset` is
+    /// less than its length.
+    pub(crate) fn cycled(
+        unit: StringText<'_>,
+        offset: usize,
+        count: usize,
+    ) -> Result<Self, OutOfMemory> {
+        let chars = unit.chars().cycle().skip(offset).take(count);
+        Ok(Self(match unit.width_held() {
+            Width::Ascii => {
+                let mut text = reserved_ascii(count)?;
+                text.extend(chars);
+                Storage::Ascii(text)
+            }
+            Width::Bmp => {
+                let mut units = reserved(count)?;
+                units.extend(chars.map(bmp_unit));
+                Storage::Bmp(units)
+            }
+            Width::Wide => {
+                let mut wide = reserved(count)?;
+                wide.extend(chars);
+                Storage::Wide(wide)
+            }
+        }))
+    }
+
+    /// The characters of `part` at the narrowest width that holds them, in
+    /// storage of that exact size, or `OutOfMemory` when it cannot be had.
+    /// A part stored as ASCII is one copy.
+    pub(crate) fn copied(part: StringText<'_>) -> Result<Self, OutOfMemory> {
+        match part.0 {
+            Units::Ascii(text) => {
+                let mut copy = reserved_ascii(text.len())?;
+                copy.push_str(text);
+                Ok(Self(Storage::Ascii(copy)))
+            }
+            Units::Bmp(_) | Units::Wide(_) => Self::concat(iter::once(Ok(part))),
+        }
     }
 
     /// The characters of `parts` in order, at the narrowest width that holds
@@ -340,6 +408,12 @@ impl Text {
 
     /// Appends `c`, widening the text first when `c` is wider.
     pub(crate) fn push(&mut self, c: char, #[cfg(test)] stats: &HeapStats) {
+        if let Storage::Ascii(text) = &mut self.0
+            && c.is_ascii()
+        {
+            text.push(c);
+            return;
+        }
         self.widen(
             Width::of(c),
             #[cfg(test)]
@@ -349,6 +423,19 @@ impl Text {
             Storage::Ascii(text) => text.push(c),
             Storage::Bmp(units) => units.push(bmp_unit(c)),
             Storage::Wide(chars) => chars.push(c),
+        }
+    }
+
+    /// Reverses the order of the characters, in the same storage.
+    pub(crate) fn reverse(&mut self) {
+        match &mut self.0 {
+            Storage::Ascii(text) => {
+                let mut bytes = std::mem::take(text).into_bytes();
+                bytes.reverse();
+                *text = String::from_utf8(bytes).expect("reversed ASCII is ASCII");
+            }
+            Storage::Bmp(units) => units.reverse(),
+            Storage::Wide(chars) => chars.reverse(),
         }
     }
 
@@ -434,6 +521,29 @@ impl<'a> StringText<'a> {
             Units::Bmp(units) => Units::Bmp(&units[range]),
             Units::Wide(chars) => Units::Wide(&chars[range]),
         })
+    }
+
+    /// The index of the first character `c` from index `from` on, or
+    /// `None`. Panics when `from` is past the character count.
+    pub(crate) fn find_char(self, c: char, from: usize) -> Option<usize> {
+        let found = match self.0 {
+            Units::Ascii(text) => u8::try_from(c)
+                .ok()
+                .and_then(|byte| position_of_byte(&text.as_bytes()[from..], byte)),
+            Units::Bmp(units) => units[from..].iter().position(|&unit| bmp_char(unit) == c),
+            Units::Wide(chars) => chars[from..].iter().position(|&wide| wide == c),
+        };
+        found.map(|k| from + k)
+    }
+
+    /// The index of the last character `c` before index `until`, or
+    /// `None`. Panics when `until` is past the character count.
+    pub(crate) fn rfind_char(self, c: char, until: usize) -> Option<usize> {
+        match self.0 {
+            Units::Ascii(text) => text[..until].rfind(c),
+            Units::Bmp(units) => units[..until].iter().rposition(|&unit| bmp_char(unit) == c),
+            Units::Wide(chars) => chars[..until].iter().rposition(|&wide| wide == c),
+        }
     }
 
     pub fn chars(self) -> StringChars<'a> {

@@ -55,7 +55,7 @@ fn interrupting() -> (Interpreter<Owned<Probe>>, Probe) {
         ],
     );
     let definitions = format!(
-        "(import (srfi 128) (srfi 113) (srfi 1) (srfi 132)) \
+        "(import (srfi 128) (srfi 113) (srfi 1) (srfi 132) (srfi 152)) \
          (define n {LONG}) \
          (define (self-tail i) \
            (if (= i 10) (stop!)) \
@@ -64,6 +64,7 @@ fn interrupting() -> (Interpreter<Owned<Probe>>, Probe) {
          (define (pong i) (ping i)) \
          (define (deep i) (if (= i 10) (stop!)) (if (= i 50000) 0 (+ 1 (deep (+ i 1))))) \
          (define long-list (let build ((i n) (l '())) (if (= i 0) l (build (- i 1) (cons i l))))) \
+         (define long-string (make-string n #\\a)) \
          (define long-set (list->set (make-default-comparator) (list-tail long-list (- n 10000))))"
     );
     eval_in(&mut interpreter, &mut probe, &definitions);
@@ -119,6 +120,12 @@ fn an_interrupt_stops_every_kind_of_unbounded_run_where_it_is() {
         "(let () (stop!) (vector-find-median < (list->vector long-list) 0))",
         "(vector-find-median! (lambda (a b) (if (or (= a 10) (= b 10)) (stop!)) (< a b)) (list->vector long-list) 0)",
         "(let () (stop!) (vector-find-median! < (list->vector long-list) 0))",
+        "(let ((calls 0)) (string-count long-string (lambda (c) (set! calls (+ calls 1)) (if (= calls 10) (stop!)) #t)))",
+        "(let () (stop!) (string-count long-string char-alphabetic?))",
+        "(let ((calls 0)) (string-fold (lambda (c acc) (set! calls (+ calls 1)) (if (= calls 10) (stop!)) acc) 0 long-string))",
+        "(let () (stop!) (string-fold (lambda (c acc) acc) 0 long-string))",
+        "(let ((calls 0)) (string-filter (lambda (c) (set! calls (+ calls 1)) (if (= calls 10) (stop!)) #t) long-string))",
+        "(let () (stop!) (string-filter char-alphabetic? long-string))",
         "(guard (e (#t 'caught)) (self-tail 0))",
         "(with-exception-handler (lambda (e) 'handled) (lambda () (self-tail 0)))",
     ]
@@ -212,6 +219,26 @@ fn another_thread_interrupts_a_running_fold() {
         "(started!) \
          (let outer ((k 0)) \
            (if (< k 100) (begin (fold + 0 long-list) (outer (+ k 1))) 'finished))",
+    ));
+    join_stopper(&mut probe, stopper);
+    assert!(matches!(outcome, Err(Halt::Interrupted)), "{outcome:?}");
+    let work = interpreter.vm.stats.dispatched - dispatched;
+    assert!(work < 100 * LONG, "ran on for {work} steps");
+}
+
+#[test]
+fn another_thread_interrupts_a_running_string_count() {
+    let (mut interpreter, mut probe) = interrupting();
+    let dispatched = interpreter.vm.stats.dispatched;
+    let stopper = stop_once_started(&interpreter, &mut probe);
+    let outcome = detached(interpreter.eval(
+        &mut probe,
+        SOURCE_NAME,
+        "(started!) \
+         (let outer ((k 0)) \
+           (if (< k 100) \
+               (begin (string-count long-string char-alphabetic?) (outer (+ k 1))) \
+               'finished))",
     ));
     join_stopper(&mut probe, stopper);
     assert!(matches!(outcome, Err(Halt::Interrupted)), "{outcome:?}");

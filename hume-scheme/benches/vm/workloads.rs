@@ -291,6 +291,34 @@ pub const WORKLOADS: &[Workload] = &[
         run: Run::Expression("(string-map-rounds 10)"),
     },
     Workload {
+        name: "string-fold 100k x10",
+        imports: "(srfi 152)",
+        definitions: "
+(define (code-sum c acc) (+ acc (char->integer c)))
+(define (string-fold-rounds reps)
+  (let ((s (make-string 100000 #\\a)))
+    (let rep ((r 0) (total 0))
+      (if (= r reps) total
+          (rep (+ r 1) (string-fold code-sum total s))))))",
+        steel: None,
+        run: Run::Expression("(string-fold-rounds 10)"),
+    },
+    Workload {
+        name: "string-ref loop 100k x10",
+        imports: "",
+        definitions: "
+(define (code-sum c acc) (+ acc (char->integer c)))
+(define (string-ref-rounds reps)
+  (let ((s (make-string 100000 #\\a)))
+    (let rep ((r 0) (total 0))
+      (if (= r reps) total
+          (rep (+ r 1)
+               (let loop ((i 0) (acc total))
+                 (if (= i 100000) acc (loop (+ i 1) (code-sum (string-ref s i) acc)))))))))",
+        steel: None,
+        run: Run::Expression("(string-ref-rounds 10)"),
+    },
+    Workload {
         name: "vectors 100k x20",
         imports: "",
         definitions: "
@@ -628,6 +656,21 @@ pub const WORKLOADS: &[Workload] = &[
   (let loop ((r 0) (n 0))
     (if (= r reps) n (loop (+ r 1) (+ n (length (split-lines markdown-text)))))))",
         steel: None,
+        run: Run::Expression("(split-text 5)"),
+    },
+    Workload {
+        name: "string-split lines 5k x5",
+        imports: "(srfi 152)",
+        definitions: "
+(define (split-text reps)
+  (let loop ((r 0) (n 0))
+    (if (= r reps) n (loop (+ r 1) (+ n (length (string-split markdown-text \"\\n\")))))))",
+        steel: Some(
+            "
+(define (split-text reps)
+  (let loop ((r 0) (n 0))
+    (if (= r reps) n (loop (+ r 1) (+ n (length (split-many markdown-text \"\\n\")))))))",
+        ),
         run: Run::Expression("(split-text 5)"),
     },
     Workload {

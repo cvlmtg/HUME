@@ -14,6 +14,7 @@ use crate::heap::{EnvironmentHandle, Heap};
 use crate::lists;
 use crate::maps;
 use crate::sorting;
+use crate::strings;
 use crate::symbol::Symbol;
 use crate::value::Value;
 
@@ -68,6 +69,39 @@ impl ProvidedLibrary {
             .chain(self.syntax.iter().map(|keyword| keyword.predefined_name()))
     }
 }
+
+/// The names `(srfi 152)` shares with the standard libraries.
+const SRFI_152_STANDARD: &[&str] = &[
+    "string?",
+    "make-string",
+    "string",
+    "string->vector",
+    "string->list",
+    "vector->string",
+    "list->string",
+    "string-length",
+    "string-ref",
+    "substring",
+    "string-copy",
+    "string=?",
+    "string<?",
+    "string>?",
+    "string<=?",
+    "string>=?",
+    "string-ci=?",
+    "string-ci<?",
+    "string-ci>?",
+    "string-ci<=?",
+    "string-ci>=?",
+    "string-append",
+    "string-map",
+    "string-for-each",
+    "read-string",
+    "write-string",
+    "string-set!",
+    "string-fill!",
+    "string-copy!",
+];
 
 /// The names `(srfi 1)` shares with the standard libraries.
 const SRFI_1_STANDARD: &[&str] = &[
@@ -232,6 +266,21 @@ const LIBRARIES: &[ProvidedLibrary] = &[
         name: &[SRFI, Member::Integer(132)],
         standard: &[],
         tables: &[sorting::PROCEDURES],
+        variables: &[],
+        syntax: &[],
+    },
+    ProvidedLibrary {
+        name: &[SRFI, Member::Integer(152)],
+        standard: SRFI_152_STANDARD,
+        tables: &[
+            strings::slice::PROCEDURES,
+            strings::affix::PROCEDURES,
+            strings::search::PROCEDURES,
+            strings::concat::PROCEDURES,
+            strings::split::PROCEDURES,
+            strings::scan::PROCEDURES,
+            strings::build::PROCEDURES,
+        ],
         variables: &[],
         syntax: &[],
     },

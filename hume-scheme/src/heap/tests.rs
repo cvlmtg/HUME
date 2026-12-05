@@ -1319,6 +1319,24 @@ fn string_push_widens_and_appends() {
 }
 
 #[test]
+fn string_reverse_keeps_the_width_and_the_storage() {
+    for (text, expected_width, expected) in [
+        ("", "ascii", ""),
+        ("abc", "ascii", "cba"),
+        ("aλb", "bmp", "bλa"),
+        ("a\u{1F700}bc", "wide", "cb\u{1F700}a"),
+    ] {
+        let mut heap = Heap::default();
+        let string = heap.alloc_string(text.to_owned());
+        let before = heap.string_spare_bytes(string);
+        heap.string_reverse(writable(&heap, string));
+        assert_eq!(width(&heap, string), expected_width, "{text:?}");
+        assert_string_exact(&heap, string, expected);
+        assert_eq!(heap.string_spare_bytes(string), before, "{text:?}");
+    }
+}
+
+#[test]
 fn a_string_widens_once_per_width() {
     let mut heap = Heap::default();
     let n = 100;
