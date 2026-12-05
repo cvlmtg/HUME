@@ -6,19 +6,15 @@
 //! the last survivor and the next element, in that order.
 
 use super::operation::SortPending;
-use super::{Held, ORDERING, Sequence, relink, store};
+use super::{Held, ORDERING, Sequence};
 use crate::error::Error;
-use crate::heap::VectorHandle;
-use crate::lists;
 use crate::operation::{Machine, Next, Pending, Twin};
-use crate::sequence::Sliced;
 use crate::value::{Value, procedure};
 
 /// A scan in progress.
 pub(crate) struct Scan {
     sequence: Sequence,
     twin: Twin,
-    held: Held,
     /// How many elements the call works on.
     len: usize,
     /// How many survivors lie at the bottom.
@@ -33,19 +29,13 @@ pub(super) fn start(
     twin: Twin,
 ) -> Result<Next, Error> {
     procedure(machine.slot(ORDERING))?;
-    if let (Sequence::Vector, Twin::Linear) = (sequence, twin) {
-        let (vector, _) = sequence.vector_range(machine)?;
-        machine.heap.writable(vector)?;
-    }
-    let held = Held::of(sequence, twin);
-    let len = sequence.push_elements(machine, held)?;
+    let len = sequence.push_elements(machine, Held::of(sequence, twin), twin)?;
     let first = len.min(1);
     advance(
         machine,
         Scan {
             sequence,
             twin,
-            held,
             len,
             kept: first,
             next: first,
@@ -75,10 +65,11 @@ fn advance(machine: &mut Machine<'_>, scan: Scan) -> Result<Next, Error> {
     if scan.next == scan.len {
         return finish(machine, &scan);
     }
+    let held = Held::of(scan.sequence, scan.twin);
     let (heap, items) = machine.heap_and_held();
     let arguments = [
-        scan.held.element(heap, items[scan.kept - 1]),
-        scan.held.element(heap, items[scan.next]),
+        held.element(heap, items[scan.kept - 1]),
+        held.element(heap, items[scan.next]),
     ];
     machine.push_entry(Pending::Sort(SortPending::Scanning(scan)));
     Ok(machine.call(machine.slot(ORDERING), &arguments))
@@ -88,24 +79,17 @@ fn advance(machine: &mut Machine<'_>, scan: Scan) -> Result<Next, Error> {
 /// vector, or, for a vector's linear twin, the end of the survivors packed
 /// into the vector.
 fn finish(machine: &mut Machine<'_>, scan: &Scan) -> Result<Next, Error> {
-    let stored = match (scan.sequence, scan.twin) {
-        (Sequence::Vector, Twin::Linear) => {
-            let (vector, at) = scan.sequence.vector_range(machine)?;
-            Some((machine.heap.writable(vector)?, at.start))
-        }
-        _ => None,
-    };
+    let target = scan.sequence.linear_target(machine, scan.twin)?;
+    let end = target.map_or(Value::Unspecified, |(_, start)| {
+        Value::count(start + scan.kept)
+    });
     let (heap, items) = machine.heap_and_held();
-    let survivors = &items[..scan.kept];
-    let answer = match (scan.sequence, scan.twin, stored) {
-        (Sequence::List, Twin::Pure, _) => lists::from_slice(heap, survivors),
-        (Sequence::List, Twin::Linear, _) => relink(heap, survivors)?,
-        (Sequence::Vector, _, None) => <VectorHandle as Sliced>::alloc(heap, survivors.to_vec()),
-        (Sequence::Vector, _, Some((vector, start))) => {
-            store(heap, vector, start, survivors);
-            Value::count(start + scan.kept)
-        }
-    };
-    machine.discard(scan.len);
+    let answer = scan.sequence.deliver(
+        heap,
+        Held::of(scan.sequence, scan.twin),
+        &items[..scan.kept],
+        target,
+        end,
+    )?;
     Ok(machine.give(answer))
 }

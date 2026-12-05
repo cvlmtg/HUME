@@ -10,12 +10,11 @@ use std::ops::Range;
 
 use super::merge::{Merge, Step};
 use super::operation::SortPending;
-use super::{Held, ORDERING, Sequence, relink, store};
+use super::{Held, ORDERING, Sequence};
 use crate::error::Error;
 use crate::heap::VectorHandle;
-use crate::lists;
 use crate::operation::{Machine, Next, Pending, Twin};
-use crate::sequence::{Bounds, Indexed, Sliced, range_of};
+use crate::sequence::{Bounds, Indexed, range_of};
 use crate::value::{Value, procedure};
 
 /// The slot of the vector `vector-merge!` writes.
@@ -25,7 +24,6 @@ const TARGET: usize = 1;
 pub(crate) struct Merging {
     sequence: Sequence,
     twin: Twin,
-    held: Held,
     merge: Merge,
     /// How many elements the merge works on. The merged ones lie from this
     /// index above the slots, after the ones it reads.
@@ -140,7 +138,6 @@ pub(super) fn start(
     let merging = Box::new(Merging {
         sequence,
         twin,
-        held,
         merge: Merge::new(0..left, left..total, total),
         total,
         start,
@@ -166,10 +163,11 @@ fn advance(
 ) -> Result<Next, Error> {
     match merging.merge.run(machine.held_mut(), answer) {
         Step::Ask { subject, object } => {
+            let held = Held::of(merging.sequence, merging.twin);
             let (heap, items) = machine.heap_and_held();
             let arguments = [
-                merging.held.element(heap, items[subject]),
-                merging.held.element(heap, items[object]),
+                held.element(heap, items[subject]),
+                held.element(heap, items[object]),
             ];
             machine.push_entry(Pending::Sort(SortPending::Merging(merging)));
             Ok(machine.call(machine.slot(ORDERING), &arguments))
@@ -182,24 +180,20 @@ fn advance(
 /// vector, or, for `vector-merge!`, an unspecified value after the elements
 /// are stored in the target.
 fn finish(machine: &mut Machine<'_>, merging: &Merging) -> Result<Next, Error> {
-    let total = merging.total;
     let target = if has_target(merging.sequence, merging.twin) {
-        Some(VectorHandle::narrow(machine.slot(TARGET))?)
+        let vector = VectorHandle::narrow(machine.slot(TARGET))?;
+        Some((machine.heap.writable(vector)?, merging.start))
     } else {
         None
     };
+    let total = merging.total;
     let (heap, items) = machine.heap_and_held();
-    let merged = &items[total..2 * total];
-    let answer = match (merging.sequence, merging.twin, target) {
-        (Sequence::List, Twin::Pure, _) => lists::from_slice(heap, merged),
-        (Sequence::List, Twin::Linear, _) => relink(heap, merged)?,
-        (Sequence::Vector, _, Some(to)) => {
-            let to = heap.writable(to)?;
-            store(heap, to, merging.start, merged);
-            Value::Unspecified
-        }
-        (Sequence::Vector, _, None) => <VectorHandle as Sliced>::alloc(heap, merged.to_vec()),
-    };
-    machine.discard(2 * total);
+    let answer = merging.sequence.deliver(
+        heap,
+        Held::of(merging.sequence, merging.twin),
+        &items[total..2 * total],
+        target,
+        Value::Unspecified,
+    )?;
     Ok(machine.give(answer))
 }

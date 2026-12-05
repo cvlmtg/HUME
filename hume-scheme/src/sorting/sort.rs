@@ -29,10 +29,6 @@ impl Sort {
         }
     }
 
-    pub(crate) fn len(&self) -> usize {
-        self.len
-    }
-
     /// Takes `answer` to the question the last `run` asked, if it asked
     /// one, and goes on to the next question. A sort of `n` items asks at
     /// most `n * ceil(log2 n)`.

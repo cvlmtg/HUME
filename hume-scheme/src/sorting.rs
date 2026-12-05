@@ -34,7 +34,7 @@ use crate::error::Error;
 use crate::heap::{Heap, PairHandle, VectorHandle, Writable};
 use crate::lists;
 use crate::operation::{Machine, Operation, Twin};
-use crate::sequence::{Bounds, range_of};
+use crate::sequence::{Bounds, Sliced, range_of};
 use crate::value::Value;
 
 /// The procedures of `(srfi 132)`.
@@ -185,6 +185,10 @@ fn relink(heap: &mut Heap, cells: &[Value]) -> Result<Value, Error> {
     Ok(list)
 }
 
+/// A vector, which a call may change, and the index of the first element a
+/// linear twin stores in it.
+type Target = (Writable<VectorHandle>, usize);
+
 /// Stores `elements` in `vector` from index `start`.
 fn store(heap: &mut Heap, vector: Writable<VectorHandle>, start: usize, elements: &[Value]) {
     for (offset, &element) in elements.iter().enumerate() {
@@ -218,12 +222,21 @@ impl Sequence {
 
     /// Pushes what `held` keeps for each element the call works on, first
     /// on the bottom, and returns how many. A vector's elements are its own
-    /// cells, so `held` shapes only a list's.
-    fn push_elements(self, machine: &mut Machine<'_>, held: Held) -> Result<usize, Error> {
+    /// cells, so `held` shapes only a list's. The vector of its linear twin
+    /// must be writable, or the call raises and pushes nothing.
+    fn push_elements(
+        self,
+        machine: &mut Machine<'_>,
+        held: Held,
+        twin: Twin,
+    ) -> Result<usize, Error> {
         match self {
             Self::List => push_list(machine, machine.slot(SEQUENCE), held),
             Self::Vector => {
                 let (vector, range) = self.vector_range(machine)?;
+                if twin == Twin::Linear {
+                    machine.heap.writable(vector)?;
+                }
                 let count = range.len();
                 machine.push_with(|heap, values| {
                     values.extend_from_slice(&heap.vector(vector)[range]);
@@ -231,6 +244,40 @@ impl Sequence {
                 Ok(count)
             }
         }
+    }
+
+    /// Where the call stores its result: the vector of a vector's linear
+    /// twin and the start of its range. Every other call has none.
+    fn linear_target(self, machine: &Machine<'_>, twin: Twin) -> Result<Option<Target>, Error> {
+        match (self, twin) {
+            (Self::Vector, Twin::Linear) => {
+                let (vector, range) = self.vector_range(machine)?;
+                Ok(Some((machine.heap.writable(vector)?, range.start)))
+            }
+            _ => Ok(None),
+        }
+    }
+
+    /// The answer made of `items`: for a list, a new list of the elements
+    /// or, for `Held::Cells`, its pairs relinked in order; for a vector, a
+    /// new vector, or `stored` once the items are stored in `target`.
+    fn deliver(
+        self,
+        heap: &mut Heap,
+        held: Held,
+        items: &[Value],
+        target: Option<Target>,
+        stored: Value,
+    ) -> Result<Value, Error> {
+        Ok(match (self, held, target) {
+            (Self::List, Held::Elements, _) => lists::from_slice(heap, items),
+            (Self::List, Held::Cells, _) => relink(heap, items)?,
+            (Self::Vector, _, Some((vector, start))) => {
+                store(heap, vector, start, items);
+                stored
+            }
+            (Self::Vector, _, None) => <VectorHandle as Sliced>::alloc(heap, items.to_vec()),
+        })
     }
 
     /// The vector the call orders, and the range of it.

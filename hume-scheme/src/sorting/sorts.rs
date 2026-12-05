@@ -6,12 +6,9 @@
 use super::merge::Step;
 use super::operation::SortPending;
 use super::sort::Sort;
-use super::{Held, ORDERING, Sequence, store};
+use super::{Held, ORDERING, Sequence};
 use crate::error::Error;
-use crate::heap::VectorHandle;
-use crate::lists;
 use crate::operation::{Machine, Next, Pending, Twin};
-use crate::sequence::Sliced;
 use crate::value::{Value, procedure};
 
 /// A sort in progress, with what its answer is built as.
@@ -27,11 +24,7 @@ pub(super) fn start(
     twin: Twin,
 ) -> Result<Next, Error> {
     procedure(machine.slot(ORDERING))?;
-    if let (Sequence::Vector, Twin::Linear) = (sequence, twin) {
-        let (vector, _) = sequence.vector_range(machine)?;
-        machine.heap.writable(vector)?;
-    }
-    let len = sequence.push_elements(machine, Held::Elements)?;
+    let len = sequence.push_elements(machine, Held::Elements, twin)?;
     machine.push_with(|_, values| values.resize(values.len() + len, Value::Unspecified));
     let sorting = Box::new(Sorting {
         sequence,
@@ -69,26 +62,14 @@ fn advance(
 }
 
 /// Answers with the sorted elements: a new list, a new vector, or, for a
-/// vector's linear twin, the vector itself with them stored in it.
+/// vector's linear twin, an unspecified value once they are stored in it.
 fn finish(machine: &mut Machine<'_>, sorting: &Sorting) -> Result<Next, Error> {
-    let range = sorting.sort.sorted();
-    let stored = match (sorting.sequence, sorting.twin) {
-        (Sequence::Vector, Twin::Linear) => {
-            let (vector, at) = sorting.sequence.vector_range(machine)?;
-            Some((machine.heap.writable(vector)?, at.start))
-        }
-        _ => None,
-    };
+    let target = sorting.sequence.linear_target(machine, sorting.twin)?;
     let (heap, held) = machine.heap_and_held();
-    let sorted = &held[range];
-    let answer = match (sorting.sequence, stored) {
-        (Sequence::List, _) => lists::from_slice(heap, sorted),
-        (Sequence::Vector, None) => <VectorHandle as Sliced>::alloc(heap, sorted.to_vec()),
-        (Sequence::Vector, Some((vector, start))) => {
-            store(heap, vector, start, sorted);
-            Value::Unspecified
-        }
-    };
-    machine.discard(2 * sorting.sort.len());
+    let sorted = &held[sorting.sort.sorted()];
+    let answer =
+        sorting
+            .sequence
+            .deliver(heap, Held::Elements, sorted, target, Value::Unspecified)?;
     Ok(machine.give(answer))
 }

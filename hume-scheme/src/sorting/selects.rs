@@ -13,7 +13,7 @@ use crate::builtin::index;
 use crate::error::Error;
 use crate::heap::VectorHandle;
 use crate::operation::{Machine, Next, Pending};
-use crate::sequence::{Bounds, range_of};
+use crate::sequence::{Bounds, Indexed, range_of};
 use crate::value::{Value, procedure};
 
 /// The slot of the rank `k`.
@@ -43,8 +43,8 @@ impl Selection {
 pub(crate) struct Selecting {
     selection: Selection,
     select: Select,
-    /// How many elements the selection works on.
-    len: usize,
+    /// Where the range starts in the vector.
+    start: usize,
     k: usize,
 }
 
@@ -69,11 +69,12 @@ pub(super) fn start(machine: &mut Machine<'_>, selection: Selection) -> Result<N
     if matches!(selection, Selection::Separation) && (k == 0 || k == len) {
         return Ok(machine.give(Value::Unspecified));
     }
+    let start = range.start;
     machine.push_with(|heap, values| values.extend_from_slice(&heap.vector(vector)[range]));
     let selecting = Box::new(Selecting {
         selection,
         select: Select::new(0, len, k),
-        len,
+        start,
         k,
     });
     advance(machine, selecting, None)
@@ -108,18 +109,13 @@ fn advance(
 
 /// Stores the rearranged elements over the range and answers.
 fn finish(machine: &mut Machine<'_>, selecting: &Selecting) -> Result<Next, Error> {
-    let (vector, range) = range_of::<VectorHandle>(
-        machine.heap,
-        machine.slot(SEQUENCE),
-        Bounds::trailing(&machine.slots()[BOUNDS..]),
-    )?;
+    let vector = VectorHandle::narrow(machine.slot(SEQUENCE))?;
     let (heap, held) = machine.heap_and_held();
     let vector = heap.writable(vector)?;
-    store(heap, vector, range.start, held);
+    store(heap, vector, selecting.start, held);
     let answer = match selecting.selection {
         Selection::Element => held[selecting.k],
         Selection::Separation => Value::Unspecified,
     };
-    machine.discard(selecting.len);
     Ok(machine.give(answer))
 }

@@ -130,7 +130,7 @@ fn finish(machine: &mut Machine<'_>, finding: &Finding) -> Result<Next, Error> {
         Arranging::Sorting(sort) => sort.sorted(),
         Arranging::Selecting(_) => 0..len,
     };
-    let vector = VectorHandle::narrow(machine.slot(SEQUENCE))?;
+    let vector = machine.slot(SEQUENCE);
     let (heap, held) = machine.heap_and_held();
     let middle = &finding.order[arranged];
     let middles = if len % 2 == 1 {
@@ -150,12 +150,11 @@ fn finish(machine: &mut Machine<'_>, finding: &Finding) -> Result<Next, Error> {
         }
     };
     if let Arranging::Sorting(_) = finding.arranging {
-        let vector = heap.writable(vector)?;
+        let vector = heap.writable(VectorHandle::narrow(vector)?)?;
         for (at, &index) in middle.iter().enumerate() {
             heap.vector_set(vector, at, held[index]);
         }
     }
-    machine.discard(len);
     match middles {
         Middles::One(element) => Ok(machine.give(element)),
         Middles::Two(first, second) => match machine.slots().get(MEAN) {
