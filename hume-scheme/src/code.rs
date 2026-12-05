@@ -963,136 +963,6 @@ impl Instr {
         self.target_mut().copied()
     }
 
-    /// The back test of the conditional jump that is a test, `None` for any
-    /// other instruction.
-    pub(crate) fn back(self) -> Option<Self> {
-        Some(match self {
-            Self::JumpIfFalse { src, target } => Self::JumpIfFalseBack { src, target },
-            Self::JumpUnless {
-                relation,
-                a,
-                b,
-                target,
-            } => Self::JumpUnlessBack {
-                relation,
-                a,
-                b,
-                target,
-            },
-            Self::JumpUnlessI {
-                relation,
-                a,
-                b,
-                target,
-            } => Self::JumpUnlessIBack {
-                relation,
-                a,
-                b,
-                target,
-            },
-            Self::JumpUnlessChars {
-                relation,
-                a,
-                b,
-                target,
-            } => Self::JumpUnlessCharsBack {
-                relation,
-                a,
-                b,
-                target,
-            },
-            Self::JumpUnlessCharsI {
-                relation,
-                a,
-                b,
-                target,
-            } => Self::JumpUnlessCharsIBack {
-                relation,
-                a,
-                b,
-                target,
-            },
-            Self::JumpUnlessNull { a, target } => Self::JumpUnlessNullBack { a, target },
-            Self::JumpUnlessPair { a, target } => Self::JumpUnlessPairBack { a, target },
-            Self::JumpUnlessEq { a, b, target } => Self::JumpUnlessEqBack { a, b, target },
-            Self::JumpUnlessDirect {
-                first,
-                call,
-                target,
-            } => Self::JumpUnlessDirectBack {
-                first,
-                call,
-                target,
-            },
-            _ => return None,
-        })
-    }
-
-    /// The conditional jump a back test tests as, `None` for any other
-    /// instruction.
-    pub(crate) fn forward(self) -> Option<Self> {
-        Some(match self {
-            Self::JumpIfFalseBack { src, target } => Self::JumpIfFalse { src, target },
-            Self::JumpUnlessBack {
-                relation,
-                a,
-                b,
-                target,
-            } => Self::JumpUnless {
-                relation,
-                a,
-                b,
-                target,
-            },
-            Self::JumpUnlessIBack {
-                relation,
-                a,
-                b,
-                target,
-            } => Self::JumpUnlessI {
-                relation,
-                a,
-                b,
-                target,
-            },
-            Self::JumpUnlessCharsBack {
-                relation,
-                a,
-                b,
-                target,
-            } => Self::JumpUnlessChars {
-                relation,
-                a,
-                b,
-                target,
-            },
-            Self::JumpUnlessCharsIBack {
-                relation,
-                a,
-                b,
-                target,
-            } => Self::JumpUnlessCharsI {
-                relation,
-                a,
-                b,
-                target,
-            },
-            Self::JumpUnlessNullBack { a, target } => Self::JumpUnlessNull { a, target },
-            Self::JumpUnlessPairBack { a, target } => Self::JumpUnlessPair { a, target },
-            Self::JumpUnlessEqBack { a, b, target } => Self::JumpUnlessEq { a, b, target },
-            Self::JumpUnlessDirectBack {
-                first,
-                call,
-                target,
-            } => Self::JumpUnlessDirect {
-                first,
-                call,
-                target,
-            },
-            _ => return None,
-        })
-    }
-
     /// The location the instruction names, if it names one.
     fn location(self) -> Option<GlobalSlot> {
         match self {
@@ -1164,6 +1034,44 @@ impl Instr {
             | Self::Receive { .. } => None,
         }
     }
+}
+
+/// Pairs each conditional jump with its back test, which carries the same
+/// fields, into [`Instr::back`] and [`Instr::forward`].
+macro_rules! back_tests {
+    ($($test:ident => $back:ident { $($field:ident),* }),* $(,)?) => {
+        impl Instr {
+            /// The back test of the conditional jump that is a test, `None`
+            /// for any other instruction.
+            pub(crate) fn back(self) -> Option<Self> {
+                match self {
+                    $(Self::$test { $($field),* } => Some(Self::$back { $($field),* }),)*
+                    _ => None,
+                }
+            }
+
+            /// The conditional jump a back test tests as, `None` for any
+            /// other instruction.
+            pub(crate) fn forward(self) -> Option<Self> {
+                match self {
+                    $(Self::$back { $($field),* } => Some(Self::$test { $($field),* }),)*
+                    _ => None,
+                }
+            }
+        }
+    };
+}
+
+back_tests! {
+    JumpIfFalse => JumpIfFalseBack { src, target },
+    JumpUnless => JumpUnlessBack { relation, a, b, target },
+    JumpUnlessI => JumpUnlessIBack { relation, a, b, target },
+    JumpUnlessChars => JumpUnlessCharsBack { relation, a, b, target },
+    JumpUnlessCharsI => JumpUnlessCharsIBack { relation, a, b, target },
+    JumpUnlessNull => JumpUnlessNullBack { a, target },
+    JumpUnlessPair => JumpUnlessPairBack { a, target },
+    JumpUnlessEq => JumpUnlessEqBack { a, b, target },
+    JumpUnlessDirect => JumpUnlessDirectBack { first, call, target },
 }
 
 /// The shape of a lambda's or a `define-values`'s formals: how many

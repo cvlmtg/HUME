@@ -693,7 +693,7 @@ fn batch(machine: &Machine<'_>, update: &Update) -> Result<Batch, Error> {
             alternating(arguments)?;
             match arguments {
                 [_, count] if matches!(update.rule, Rule::Raise | Rule::Lower) => {
-                    counts::signed(*count).map(|_| Batch::Arguments)
+                    builtin::exact_integer(*count).map(|_| Batch::Arguments)
                 }
                 _ => Ok(Batch::Arguments),
             }

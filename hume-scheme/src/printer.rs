@@ -65,7 +65,6 @@ mod labels;
 mod walk;
 
 use std::fmt::{self, Write as _};
-use std::mem;
 
 use rustc_hash::FxHashMap;
 
@@ -199,6 +198,16 @@ enum Phase {
     Writing { numbering: Numbering, walk: Walk },
 }
 
+impl Phase {
+    /// The text of a print of `value` that labels the objects of `numbers`.
+    fn writing(value: Value, numbers: FxHashMap<HeapRef, Option<usize>>) -> Self {
+        Self::Writing {
+            numbering: Numbering::new(numbers),
+            walk: Walk::new(value),
+        }
+    }
+}
+
 impl Printing {
     /// The print of `value` in `mode`, its label pass started.
     pub(crate) fn new(heap: &Heap, value: Value, mode: PrintMode) -> Self {
@@ -210,10 +219,7 @@ impl Printing {
         };
         let phase = match rule.and_then(|rule| Labelling::new(heap, value, rule)) {
             Some(labelling) => Phase::Labelling(labelling),
-            None => Phase::Writing {
-                numbering: Numbering::new(FxHashMap::default()),
-                walk: Walk::new(value),
-            },
+            None => Phase::writing(value, FxHashMap::default()),
         };
         Self {
             value,
@@ -225,17 +231,8 @@ impl Printing {
     /// Ends the label pass, if it is on, with the labels it found so far,
     /// and starts the text.
     fn settle_labels(&mut self) {
-        if !matches!(self.phase, Phase::Labelling(_)) {
-            return;
-        }
-        let writing = Phase::Writing {
-            numbering: Numbering::new(FxHashMap::default()),
-            walk: Walk::new(self.value),
-        };
-        if let Phase::Labelling(labelling) = mem::replace(&mut self.phase, writing)
-            && let Phase::Writing { numbering, .. } = &mut self.phase
-        {
-            numbering.numbers = labelling.labelled();
+        if let Phase::Labelling(labelling) = &mut self.phase {
+            self.phase = Phase::writing(self.value, labelling.take_labelled());
         }
     }
 

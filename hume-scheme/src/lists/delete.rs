@@ -7,9 +7,9 @@
 //! list it makes above its slots, then what its next call is about, then a
 //! saved walk of the list.
 
-use super::forward::{builder, next_pair, push_builder, push_kept, push_walk};
+use super::forward::{builder, finished, next_pair, push_builder, push_kept, push_walk};
 use super::operation::{ListOperation, ListPending};
-use super::{Builder, Walk, entry, from_slice, pairs};
+use super::{Builder, Walk, entry, from_slice, member, pairs};
 use crate::builtin::Builtin;
 use crate::equivalence::Prepared;
 use crate::error::Error;
@@ -129,7 +129,7 @@ fn delete_by_equal(machine: &mut Machine<'_>, delete: Delete) -> Result<Next, Er
 fn delete_round(machine: &mut Machine<'_>, delete: Delete) -> Result<Next, Error> {
     let list = machine.slot(LIST);
     let Some(pair) = next_pair(machine, LIST, DELETE_WALK)? else {
-        let kept = builder(machine, 0).finish(machine.heap, Value::EmptyList);
+        let kept = finished(machine, 0);
         return Ok(machine.give(kept));
     };
     let (item, compared) = item(machine.heap, delete, list, pair)?;
@@ -189,7 +189,7 @@ fn equality(machine: &Machine<'_>) -> Equality {
 /// one, which takes a call of the equality for each kept one.
 fn deduplicate_round(machine: &mut Machine<'_>) -> Result<Next, Error> {
     let Some(pair) = next_pair(machine, 0, DUPLICATES_WALK)? else {
-        let kept = builder(machine, 0).finish(machine.heap, Value::EmptyList);
+        let kept = finished(machine, 0);
         return Ok(machine.give(kept));
     };
     let element = machine.heap.car(pair);
@@ -197,7 +197,8 @@ fn deduplicate_round(machine: &mut Machine<'_>) -> Result<Next, Error> {
     let first = builder(machine, 0).first();
     match (equality(machine), first) {
         (Equality::Default, first) => {
-            if !equals_kept(machine.heap, first, element) {
+            let kept = first.map_or(Value::EmptyList, Value::Pair);
+            if !member(machine.heap, element, kept)?.is_true() {
                 push_kept(machine, 0, element);
             }
             machine.push_entry(Pending::List(ListPending::Deduplicating));
@@ -211,20 +212,6 @@ fn deduplicate_round(machine: &mut Machine<'_>) -> Result<Next, Error> {
         }
         (Equality::Procedure, Some(first)) => Ok(compare(machine, first)),
     }
-}
-
-/// Whether `element` is `equal?` to an element of the kept list that
-/// begins at `first`.
-fn equals_kept(heap: &Heap, first: Option<PairHandle>, element: Value) -> bool {
-    let element = Prepared::of(heap, element);
-    let mut at = first;
-    while let Some(pair) = at {
-        if element.equal(heap, heap.car(pair)) {
-            return true;
-        }
-        at = next_kept(heap, pair);
-    }
-    false
 }
 
 /// The pair after `pair` in the list being kept.

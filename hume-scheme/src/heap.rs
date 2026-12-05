@@ -506,7 +506,10 @@ impl Carried {
                 ..
             } => kind.native(argc).map(Direct::Binary),
             Self::Defaulting(defaulting) if argc != defaulting.function.at() => {
-                defaulting.function.direct().ok()
+                match defaulting.function.run() {
+                    PortRun::Direct(direct) => Some(direct),
+                    PortRun::Print(_) => None,
+                }
             }
             Self::Protocol { .. }
             | Self::Defaulting(_)
@@ -565,16 +568,23 @@ impl PortFn {
         }
     }
 
-    /// What a call that passes the port runs, or the mode of a print the
-    /// VM carries out.
-    pub(crate) fn direct(self) -> Result<Direct, PrintMode> {
+    /// What a call that passes the port runs.
+    pub(crate) fn run(self) -> PortRun {
         match self {
-            Self::Port(f) => Ok(Direct::Unary(f)),
-            Self::OperandPort(f) => Ok(Direct::Binary(f)),
-            Self::OperandPortRanged(f) => Ok(Direct::Ranged2(f)),
-            Self::Print(mode) => Err(mode),
+            Self::Port(f) => PortRun::Direct(Direct::Unary(f)),
+            Self::OperandPort(f) => PortRun::Direct(Direct::Binary(f)),
+            Self::OperandPortRanged(f) => PortRun::Direct(Direct::Ranged2(f)),
+            Self::Print(mode) => PortRun::Print(mode),
         }
     }
+}
+
+/// What a call of a port procedure that passes the port runs.
+pub(crate) enum PortRun {
+    /// A function, without the VM.
+    Direct(Direct),
+    /// A print in the mode, which the VM carries out in rounds.
+    Print(PrintMode),
 }
 
 /// A procedure a `define-record-type` evaluation made: its record type and

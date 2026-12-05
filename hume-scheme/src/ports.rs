@@ -1044,21 +1044,20 @@ pub(crate) fn close(heap: &mut Heap, port: PortHandle) -> Result<(), Error> {
 }
 
 /// Appends to the buffer of the port `value`, an open output port that
-/// `access` reaches, with `append`, which reads the heap, and returns what
-/// `append` returns.
-fn output<T: Buffer, A, R>(
+/// `access` reaches, with `append`, which reads the heap, and ends the call.
+fn output<T: Buffer, A>(
     heap: &mut Heap,
     value: Value,
     access: A,
-    append: impl FnOnce(&Heap, &mut T) -> R,
-) -> Result<R, Error>
+    append: impl FnOnce(&Heap, &mut T),
+) -> Result<Value, Error>
 where
     A: Fn(&mut Port, Value) -> Result<&mut Output<T>, Error> + Copy,
 {
     let mut buffer = operate(heap, value, access, Output::begin)?;
-    let appended = append(heap, &mut buffer);
+    append(heap, &mut buffer);
     operate(heap, value, access, |port| port.end(buffer))?;
-    Ok(appended)
+    Ok(Value::Unspecified)
 }
 
 /// Whether `value` is a port that `wanted` admits, for the predicates that
@@ -1340,8 +1339,6 @@ fn read_bytevector_into(
     Ok(Value::count(bytes.len()))
 }
 
-/// `display`, `write`, `write-shared` and `write-simple` of `value` to
-/// `port`, in `mode`.
 /// Writes the next round of `printing` to the port `port`, an open textual
 /// output port, and returns whether the print has ended.
 pub(crate) fn print_round(
@@ -1349,23 +1346,25 @@ pub(crate) fn print_round(
     port: Value,
     printing: &mut Printing,
 ) -> Result<bool, Error> {
+    let mut ended = false;
     output(heap, port, text_output, |heap, text| {
-        printing.advance(heap, text, PRINT_STEPS)
-    })
+        ended = printing.advance(heap, text, PRINT_STEPS);
+    })?;
+    Ok(ended)
 }
 
 fn newline(heap: &mut Heap, port: Value) -> Result<Value, Error> {
-    output(heap, port, text_output, |_, text| text.push('\n')).map(|()| Value::Unspecified)
+    output(heap, port, text_output, |_, text| text.push('\n'))
 }
 
 fn write_char(heap: &mut Heap, c: Value, port: Value) -> Result<Value, Error> {
     let c = character(c)?;
-    output(heap, port, text_output, |_, text| text.push(c)).map(|()| Value::Unspecified)
+    output(heap, port, text_output, |_, text| text.push(c))
 }
 
 fn write_u8(heap: &mut Heap, byte: Value, port: Value) -> Result<Value, Error> {
     let byte = bytevectors::byte(byte)?;
-    output(heap, port, binary_output, |_, bytes| bytes.push(byte)).map(|()| Value::Unspecified)
+    output(heap, port, binary_output, |_, bytes| bytes.push(byte))
 }
 
 /// `write-string string port [start [end]]`: the characters of the range.
@@ -1379,7 +1378,6 @@ fn write_string(
     output(heap, port, text_output, |heap, text| {
         heap.string(string).slice(range).push_to(text);
     })
-    .map(|()| Value::Unspecified)
 }
 
 /// `write-bytevector bytevector port [start [end]]`: the bytes of the range.
@@ -1393,7 +1391,6 @@ fn write_bytevector(
     output(heap, port, binary_output, |heap, bytes| {
         bytes.extend_from_slice(&heap.bytevector(bytevector)[range]);
     })
-    .map(|()| Value::Unspecified)
 }
 
 /// `flush-output-port`. Output reaches an accumulating port's buffer as it

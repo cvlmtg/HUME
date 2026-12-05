@@ -4,8 +4,9 @@ use super::*;
 use crate::testing::{
     SRFI_1_CALLBACK_FREE_NAMES, SRFI_1_DELETE_NAMES, SRFI_1_FOLD_NAMES, SRFI_1_MAP_NAMES,
     SRFI_1_NAMES, SRFI_1_SEARCH_NAMES, SRFI_1_SET_NAMES, SRFI_111_NAMES, SRFI_128_NAMES,
-    SRFI_132_NAMES, SRFI_146_NAMES, SRFI_152_BUILDER_NAMES, SRFI_152_CALLBACK_FREE_NAMES,
-    SRFI_152_NAMES, SRFI_152_SCAN_NAMES, SRFI_152_SHARED_NAMES, library, read_sole, srfi_113_names,
+    SRFI_132_MERGE_NAMES, SRFI_132_NAMES, SRFI_132_SELECT_NAMES, SRFI_132_SORT_NAMES,
+    SRFI_146_NAMES, SRFI_152_BUILDER_NAMES, SRFI_152_CALLBACK_FREE_NAMES, SRFI_152_NAMES,
+    SRFI_152_SCAN_NAMES, SRFI_152_SHARED_NAMES, library, read_sole, srfi_113_names,
     srfi_146_hash_names, top_level,
 };
 
@@ -773,6 +774,13 @@ fn srfi_132_exports_exactly_the_names_of_the_srfi() {
     assert_eq!(exported.len(), 22);
     let listed: BTreeSet<&str> = SRFI_132_NAMES.iter().copied().collect();
     assert_eq!(distinct, listed);
+    let parts: BTreeSet<&str> = SRFI_132_SORT_NAMES
+        .iter()
+        .chain(SRFI_132_MERGE_NAMES)
+        .chain(SRFI_132_SELECT_NAMES)
+        .copied()
+        .collect();
+    assert_eq!(distinct, parts);
 }
 
 #[test]

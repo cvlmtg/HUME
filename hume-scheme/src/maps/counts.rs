@@ -8,7 +8,6 @@
 //! zero removes the element.
 
 use super::update::Rule;
-use crate::error::Error;
 use crate::value::Value;
 
 /// What an updater does to a bag at one element.
@@ -66,15 +65,6 @@ pub(super) fn of(value: Value) -> i64 {
         unreachable!("a bag stores a fixnum count");
     };
     count
-}
-
-/// `value` as a count `bag-increment!` and `bag-decrement!` take: an exact
-/// integer.
-pub(super) fn signed(value: Value) -> Result<i64, Error> {
-    match value {
-        Value::Fixnum(count) => Ok(count),
-        _ => Err(Error::not_an_exact_integer(value)),
-    }
 }
 
 #[cfg(test)]

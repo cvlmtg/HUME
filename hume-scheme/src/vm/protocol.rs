@@ -21,7 +21,8 @@ use crate::error::Error;
 use crate::heap::{Heap, StringHandle, Text, VectorHandle};
 use crate::lists::{self, Builder, Round, Walk};
 use crate::sequence::Indexed;
-use crate::strings::build::{Build, contribute};
+use crate::strings::build::contribute;
+use crate::strings::scan::Direction;
 use crate::value::Value;
 
 /// Where the slots of a loop frame lie on the stack.
@@ -182,7 +183,7 @@ impl Vm {
             match &mut self.stacks.looping(index).state {
                 LoopState::Map(results) => results.push(heap, value),
                 &mut LoopState::StringMap(result) => {
-                    contribute(heap, result, value, Build::Forward)?
+                    contribute(heap, result, value, Direction::Left)?
                 }
                 &mut LoopState::VectorMap(result) => {
                     let [round] = self.values(layout.kept());

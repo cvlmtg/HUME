@@ -8,11 +8,11 @@
 use super::merge::Step;
 use super::operation::SortPending;
 use super::select::Select;
-use super::{ORDERING, SEQUENCE, store};
+use super::{ORDERING, SEQUENCE, call_ordering, store};
 use crate::builtin::index;
 use crate::error::Error;
 use crate::heap::VectorHandle;
-use crate::operation::{Machine, Next, Pending};
+use crate::operation::{Machine, Next};
 use crate::sequence::{Bounds, Indexed, range_of};
 use crate::value::{Value, procedure};
 
@@ -53,7 +53,7 @@ pub(super) fn start(machine: &mut Machine<'_>, selection: Selection) -> Result<N
     let (vector, range) = range_of::<VectorHandle>(
         machine.heap,
         machine.slot(SEQUENCE),
-        Bounds::trailing(&machine.slots()[BOUNDS..]),
+        Bounds::after(machine.slots(), BOUNDS),
     )?;
     let rank = machine.slot(RANK);
     let k = index(rank)?;
@@ -80,18 +80,9 @@ pub(super) fn start(machine: &mut Machine<'_>, selection: Selection) -> Result<N
     advance(machine, selecting, None)
 }
 
-/// Takes the answer to the question the selection asked.
-pub(super) fn selected(
-    machine: &mut Machine<'_>,
-    selecting: Box<Selecting>,
-    precedes: bool,
-) -> Result<Next, Error> {
-    advance(machine, selecting, Some(precedes))
-}
-
 /// Calls the ordering on the next two elements the selection asks about, or
 /// answers when it is done.
-fn advance(
+pub(super) fn advance(
     machine: &mut Machine<'_>,
     mut selecting: Box<Selecting>,
     answer: Option<bool>,
@@ -100,8 +91,11 @@ fn advance(
         Step::Ask { subject, object } => {
             let held = machine.held();
             let arguments = [held[subject], held[object]];
-            machine.push_entry(Pending::Sort(SortPending::Selecting(selecting)));
-            Ok(machine.call(machine.slot(ORDERING), &arguments))
+            Ok(call_ordering(
+                machine,
+                SortPending::Selecting(selecting),
+                arguments,
+            ))
         }
         Step::Done => finish(machine, &selecting),
     }

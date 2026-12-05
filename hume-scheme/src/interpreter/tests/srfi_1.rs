@@ -1,6 +1,6 @@
 use super::libraries::assert_programs;
 use super::*;
-use crate::testing::{assert_raises, defined};
+use crate::testing::{assert_messages, assert_raises, defined};
 
 /// The import of `(srfi 1)` with the syntax and the numeric procedures the
 /// programs below need, none of which `(srfi 1)` exports.
@@ -9,17 +9,6 @@ const IMPORT: &str = "(import (only (scheme base) quote lambda let set! + = equa
 /// An interpreter that has imported `(srfi 1)`.
 fn listing() -> Interpreter {
     defined("(import (srfi 1))")
-}
-
-/// Asserts that each source raises the message beside it.
-fn assert_messages(interpreter: &mut Interpreter, cases: &[(&str, &str)]) {
-    for &(source, message) in cases {
-        assert_eq!(
-            eval_error(interpreter, source).message(),
-            message,
-            "{source}"
-        );
-    }
 }
 
 /// The pair tree `depth` deep whose leaf at each path of `a` and `d` is the

@@ -8,7 +8,7 @@
 
 use super::{Builder, Round, Walk};
 use crate::error::Error;
-use crate::heap::PairHandle;
+use crate::heap::{Heap, PairHandle};
 use crate::operation::Machine;
 use crate::value::Value;
 
@@ -19,6 +19,16 @@ pub(crate) enum Items {
     Elements,
     /// The pair holding it.
     Pairs,
+}
+
+impl Items {
+    /// The item of `pair`.
+    pub(super) fn of(self, heap: &Heap, pair: PairHandle) -> Value {
+        match self {
+            Self::Pairs => Value::Pair(pair),
+            Self::Elements => heap.car(pair),
+        }
+    }
 }
 
 /// What the stepping of the lists came to.
@@ -134,10 +144,7 @@ pub(super) fn push_round(
             machine.discard(1 + index);
             return Ok((Tuple::Ended(index), false));
         };
-        let item = match items {
-            Items::Pairs => Value::Pair(pair),
-            Items::Elements => machine.heap.car(pair),
-        };
+        let item = items.of(machine.heap, pair);
         machine.push(item);
     }
     Ok((Tuple::Pushed(lists), round.repeats()))
@@ -157,6 +164,12 @@ pub(super) fn builder(machine: &Machine<'_>, at: usize) -> Builder {
         machine.heap,
         std::array::from_fn(|offset| held[at + offset]),
     )
+}
+
+/// The list the builder kept in the values from `at` above the slots holds,
+/// ended by the empty list.
+pub(super) fn finished(machine: &mut Machine<'_>, at: usize) -> Value {
+    builder(machine, at).finish(machine.heap, Value::EmptyList)
 }
 
 /// Pushes `item` onto the builder kept in the values from `at` above the

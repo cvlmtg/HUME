@@ -158,10 +158,8 @@ fn gather(machine: &mut Machine<'_>, items: Items) -> Result<(), Error> {
     let mut steps = Tuples::new(&machine.slots()[2..]);
     while let Some(pairs) = steps.next(machine.heap)? {
         for &pair in pairs {
-            machine.push(match items {
-                Items::Pairs => Value::Pair(pair),
-                Items::Elements => machine.heap.car(pair),
-            });
+            let item = items.of(machine.heap, pair);
+            machine.push(item);
         }
     }
     Ok(())

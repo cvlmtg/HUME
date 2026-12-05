@@ -465,6 +465,15 @@ pub(crate) fn index(value: Value) -> Result<usize, Error> {
     k.ok_or_else(|| Error::not_an_exact_nonnegative_integer(value))
 }
 
+/// `value` as an exact integer, for an argument whose template is an
+/// integer that may be negative.
+pub(crate) fn exact_integer(value: Value) -> Result<i64, Error> {
+    match value {
+        Value::Fixnum(n) => Ok(n),
+        _ => Err(Error::not_an_exact_integer(value)),
+    }
+}
+
 /// The argument count of a call of `member` or `assoc` without its optional
 /// `compare` argument, which compares with `equal?` and calls nothing back.
 const WITHOUT_COMPARE: usize = 2;

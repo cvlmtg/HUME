@@ -121,6 +121,11 @@ impl Select {
         }
     }
 
+    /// Whether the last `run` was `Done`.
+    fn is_done(&self) -> bool {
+        self.current.is_none()
+    }
+
     /// Takes `answer` to the question the last `run` asked, if it asked
     /// one, and goes on to the next question. When it is `Done`, the item of
     /// rank `k` is at `k`, no item before it follows it, and no item after
@@ -286,7 +291,6 @@ impl Insertion {
 /// `len / 2`, and for an even `len` also the one of rank `len / 2 - 1`.
 pub(crate) struct Median {
     select: Select,
-    selecting: bool,
     /// The scan of the items after the lower middle one, which finds the
     /// upper middle one of an even run: each of them is at least the lower.
     upper: Option<Minimum>,
@@ -332,18 +336,10 @@ impl Minimum {
 
 impl Median {
     pub(crate) fn new(len: usize) -> Self {
-        if len >= 2 && len.is_multiple_of(2) {
-            Self {
-                select: Select::new(0, len, len / 2 - 1),
-                selecting: true,
-                upper: Some(Minimum::new(len / 2, len)),
-            }
-        } else {
-            Self {
-                select: Select::new(0, len, len / 2),
-                selecting: true,
-                upper: None,
-            }
+        let even = len >= 2 && len.is_multiple_of(2);
+        Self {
+            select: Select::new(0, len, len / 2 - usize::from(even)),
+            upper: even.then(|| Minimum::new(len / 2, len)),
         }
     }
 
@@ -351,11 +347,10 @@ impl Median {
     /// run is at `len / 2`, and the two middle ones of an even run are at
     /// `len / 2 - 1` and `len / 2`.
     pub(crate) fn run<T: Copy>(&mut self, items: &mut [T], mut answer: Option<bool>) -> Step {
-        if self.selecting {
-            match self.select.run(items, answer.take()) {
-                Step::Done => self.selecting = false,
-                ask => return ask,
-            }
+        if !self.select.is_done()
+            && let ask @ Step::Ask { .. } = self.select.run(items, answer.take())
+        {
+            return ask;
         }
         match &mut self.upper {
             Some(upper) => upper.run(items, answer),

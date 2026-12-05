@@ -3,6 +3,7 @@
 
 use std::ops::Range;
 
+use super::scan::Direction;
 use super::substrings;
 use crate::builtin::Builtin;
 use crate::error::Error;
@@ -24,13 +25,6 @@ fn same(a: char, b: char, #[cfg(test)] stats: &HeapStats) -> bool {
     a == b
 }
 
-/// Which way a search reads its haystack.
-#[derive(Clone, Copy)]
-pub(crate) enum Direction {
-    Forward,
-    Backward,
-}
-
 /// A needle with the table of where its matching resumes after a mismatch,
 /// so that a search reads each haystack character once and compares it
 /// fewer than twice on average.
@@ -49,8 +43,8 @@ impl Matcher {
         #[cfg(test)] stats: &HeapStats,
     ) -> Self {
         let needle: Vec<char> = match direction {
-            Direction::Forward => needle.chars().collect(),
-            Direction::Backward => needle.chars().rev().collect(),
+            Direction::Left => needle.chars().collect(),
+            Direction::Right => needle.chars().rev().collect(),
         };
         let mut resume = vec![0; needle.len()];
         let mut matched = 0;
@@ -89,8 +83,8 @@ impl Matcher {
     ) -> Option<usize> {
         let first = self.needle[0];
         let after = match self.direction {
-            Direction::Forward => haystack.find_char(first, cursor)? + 1,
-            Direction::Backward => haystack.rfind_char(first, cursor)?,
+            Direction::Left => haystack.find_char(first, cursor)? + 1,
+            Direction::Right => haystack.rfind_char(first, cursor)?,
         };
         #[cfg(test)]
         count(stats, cursor.abs_diff(after));
@@ -101,10 +95,10 @@ impl Matcher {
     /// or `None` at the end of the haystack.
     fn read(&self, haystack: StringText<'_>, cursor: usize) -> Option<(char, usize)> {
         match self.direction {
-            Direction::Forward if cursor < haystack.char_count() => {
+            Direction::Left if cursor < haystack.char_count() => {
                 Some((haystack.char_at(cursor), cursor + 1))
             }
-            Direction::Backward if cursor > 0 => Some((haystack.char_at(cursor - 1), cursor - 1)),
+            Direction::Right if cursor > 0 => Some((haystack.char_at(cursor - 1), cursor - 1)),
             _ => None,
         }
     }
@@ -151,8 +145,8 @@ impl Matcher {
             }
         }
         Some(match self.direction {
-            Direction::Forward => cursor - width..cursor,
-            Direction::Backward => cursor..cursor + width,
+            Direction::Left => cursor - width..cursor,
+            Direction::Right => cursor..cursor + width,
         })
     }
 }
@@ -169,8 +163,8 @@ fn contains(heap: &Heap, arguments: &[Value], direction: Direction) -> Result<Va
         &heap.stats,
     );
     let cursor = match direction {
-        Direction::Forward => 0,
-        Direction::Backward => haystack.char_count(),
+        Direction::Left => 0,
+        Direction::Right => haystack.char_count(),
     };
     let found = matcher.find(
         haystack,
@@ -185,9 +179,9 @@ fn contains(heap: &Heap, arguments: &[Value], direction: Direction) -> Result<Va
 
 pub(crate) const PROCEDURES: &[Builtin] = &[
     Builtin::between("string-contains", 2, 6, |heap, arguments| {
-        contains(heap, arguments, Direction::Forward)
+        contains(heap, arguments, Direction::Left)
     }),
     Builtin::between("string-contains-right", 2, 6, |heap, arguments| {
-        contains(heap, arguments, Direction::Backward)
+        contains(heap, arguments, Direction::Right)
     }),
 ];

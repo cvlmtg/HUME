@@ -356,7 +356,7 @@ fn labels(heap: &Heap, value: Value, rule: Rule) -> FxHashMap<HeapRef, Option<us
         return FxHashMap::default();
     };
     while !labelling.walk(heap, PRINT_STEPS) {}
-    labelling.labelled()
+    labelling.take_labelled()
 }
 
 #[test]

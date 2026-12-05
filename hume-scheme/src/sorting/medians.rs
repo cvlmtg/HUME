@@ -8,15 +8,17 @@
 //! vector was passed, so the first position of each middle element is read from
 //! it whatever the ordering did to the vector.
 
+use std::iter;
+
 use super::merge::Step;
 use super::operation::SortPending;
 use super::select::Median;
 use super::sort::Sort;
-use super::{ORDERING, SEQUENCE};
+use super::{ORDERING, SEQUENCE, call_ordering};
 use crate::error::Error;
 use crate::heap::VectorHandle;
 use crate::numbers::{ratio, sum};
-use crate::operation::{Machine, Next, Pending, Twin};
+use crate::operation::{Machine, Next, Twin};
 use crate::sequence::Indexed;
 use crate::value::{Value, eqv, procedure};
 
@@ -63,20 +65,11 @@ pub(super) fn start(machine: &mut Machine<'_>, twin: Twin) -> Result<Next, Error
         return Ok(machine.give(machine.slot(KNIL)));
     }
     machine.push_with(|heap, values| values.extend_from_slice(heap.vector(vector)));
-    let (arranging, mut order) = match twin {
-        Twin::Linear => (
-            Arranging::Sorting(Sort::new(len)),
-            Vec::with_capacity(2 * len),
-        ),
-        Twin::Pure => (
-            Arranging::Selecting(Median::new(len)),
-            Vec::with_capacity(len),
-        ),
+    let (arranging, scratch) = match twin {
+        Twin::Linear => (Arranging::Sorting(Sort::new(len)), len),
+        Twin::Pure => (Arranging::Selecting(Median::new(len)), 0),
     };
-    order.extend(0..len);
-    if twin == Twin::Linear {
-        order.resize(2 * len, 0);
-    }
+    let order = (0..len).chain(iter::repeat_n(0, scratch)).collect();
     advance(
         machine,
         Box::new(Finding {
@@ -88,18 +81,9 @@ pub(super) fn start(machine: &mut Machine<'_>, twin: Twin) -> Result<Next, Error
     )
 }
 
-/// Takes the answer to the question the search asked.
-pub(super) fn found(
-    machine: &mut Machine<'_>,
-    finding: Box<Finding>,
-    precedes: bool,
-) -> Result<Next, Error> {
-    advance(machine, finding, Some(precedes))
-}
-
 /// Calls the ordering on the next two elements the search asks about, or
 /// answers when it is done.
-fn advance(
+pub(super) fn advance(
     machine: &mut Machine<'_>,
     mut finding: Box<Finding>,
     answer: Option<bool>,
@@ -115,8 +99,11 @@ fn advance(
         Step::Ask { subject, object } => {
             let held = machine.held();
             let arguments = [held[finding.order[subject]], held[finding.order[object]]];
-            machine.push_entry(Pending::Sort(SortPending::Finding(finding)));
-            Ok(machine.call(machine.slot(ORDERING), &arguments))
+            Ok(call_ordering(
+                machine,
+                SortPending::Finding(finding),
+                arguments,
+            ))
         }
         Step::Done => finish(machine, &finding),
     }

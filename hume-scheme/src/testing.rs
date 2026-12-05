@@ -1385,6 +1385,17 @@ pub(crate) fn eval_error(interpreter: &mut Interpreter, source: &str) -> Error {
     )
 }
 
+/// Asserts that each source raises the message beside it.
+pub(crate) fn assert_messages(interpreter: &mut Interpreter, cases: &[(&str, &str)]) {
+    for &(source, message) in cases {
+        assert_eq!(
+            eval_error(interpreter, source).message(),
+            message,
+            "{source}"
+        );
+    }
+}
+
 /// The error `outcome` stopped with. Panics, naming `what`, when it is a
 /// value or an exit.
 pub(crate) fn halt_error(outcome: Result<Value, Halt>, what: &str) -> Error {
@@ -1455,10 +1466,11 @@ pub(crate) fn import_natives<E: Embedding>(
         LibraryNamePart::Integer(number.try_into().expect("a small count")),
     ];
     interpreter.define_library(&name, natives);
-    let import = format!("(import (test natives {number}))");
-    if let Err(halt) = interpreter.eval(context, SOURCE_NAME, &import) {
-        panic!("{import} fails: {:?}", halt.get());
-    }
+    eval_in(
+        interpreter,
+        context,
+        &format!("(import (test natives {number}))"),
+    );
 }
 
 /// Asserts that a native that returns `foreign`, a value of another

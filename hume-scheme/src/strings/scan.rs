@@ -12,7 +12,7 @@
 //! the heap when the call is made.
 
 use super::build::{builder, finished, push_builder};
-use super::{fresh, optional, string};
+use super::{fresh, string};
 use crate::builtin::Builtin;
 use crate::chars;
 use crate::code::CharClass;
@@ -79,7 +79,7 @@ pub(crate) const PROCEDURES: &[Builtin] = &[
     Builtin::operation(Operation::String(StringOperation::Filter(Filter::Remove))),
 ];
 
-/// Which end of a substring a walk starts from.
+/// Which end of a string a walk, a search or a build starts from.
 #[derive(Clone, Copy)]
 pub(crate) enum Direction {
     Left,
@@ -187,7 +187,7 @@ fn begin(machine: &Machine<'_>, layout: Layout) -> Result<Walk, Error> {
     if let Some(&predicate) = machine.slots().get(layout.procedure()) {
         procedure(predicate)?;
     }
-    let bounds = Bounds::trailing(optional(machine.slots(), layout.bounds()));
+    let bounds = Bounds::after(machine.slots(), layout.bounds());
     let (_, range) = range_of::<StringHandle>(machine.heap, machine.slot(layout.string()), bounds)?;
     Ok(Walk::over(range))
 }

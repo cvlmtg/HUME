@@ -144,8 +144,8 @@ use crate::code::{
 use crate::embedding::Natives;
 use crate::error::{Error, Halt, Location};
 use crate::heap::{
-    Carried, ClosureHandle, Collection, Heap, HeapRef, NativeCode, NativeHandle, PromiseState,
-    Rooted, StringHandle, Variable, VectorHandle, Writable,
+    Carried, ClosureHandle, Collection, Heap, HeapRef, NativeCode, NativeHandle, PortRun,
+    PromiseState, Rooted, StringHandle, Variable, VectorHandle, Writable,
 };
 use crate::interrupt::Interrupter;
 use crate::lists::Builder;
@@ -727,12 +727,18 @@ impl Vm {
         let operator_at = self.operator_at(pending.argc);
         let arguments = &self.stacks.values()[operator_at + 1..];
         let value = natives.call(pending.index, heap, arguments)?;
+        self.finish_native(operator_at, value, pending.place);
+        Ok(())
+    }
+
+    /// Puts `value` in place of the call whose operator lies at
+    /// `operator_at`, ending the running frame when the call took its place.
+    fn finish_native(&mut self, operator_at: usize, value: Value, place: Place) {
         self.stacks.cut_values(operator_at);
         self.stacks.push(value);
-        if let Place::InPlace = pending.place {
+        if let Place::InPlace = place {
             self.stacks.end_keeping(1);
         }
-        Ok(())
     }
 
     /// Raises the error object of `error` where it occurred, as `raise`
@@ -790,38 +796,23 @@ impl Vm {
         frame: Frame,
     ) -> Result<(), Stop> {
         let base = frame.base;
-        let running = match frame.kind {
-            Kind::Closure(running) => running,
+        match frame.kind {
+            Kind::Closure(running) => {
+                #[cfg(test)]
+                {
+                    self.stats.loop_exits += 1;
+                }
+                return Ok(self.dispatch(heap, natives, running)?);
+            }
             Kind::Loop(index) => {
                 let looping = self.stacks.looping(index);
                 let layout = Layout::new(base, looping.state.kind(), looping.argc);
                 self.round(heap, index, layout)?;
-                return self.ran_round(heap, natives);
             }
-            Kind::Control(index) => {
-                self.control_round(heap, index, base)?;
-                return self.ran_round(heap, natives);
-            }
-            Kind::Evaluating(index) => {
-                self.evaluation_round(heap, top, index, base)?;
-                return self.ran_round(heap, natives);
-            }
-            Kind::Operation(index) => {
-                self.operation_round(heap, index, base)?;
-                return self.ran_round(heap, natives);
-            }
-        };
-        #[cfg(test)]
-        {
-            self.stats.loop_exits += 1;
+            Kind::Control(index) => self.control_round(heap, index, base)?,
+            Kind::Evaluating(index) => self.evaluation_round(heap, top, index, base)?,
+            Kind::Operation(index) => self.operation_round(heap, index, base)?,
         }
-        Ok(self.dispatch(heap, natives, running)?)
-    }
-
-    /// Runs the call of a native of a library of natives the round that
-    /// just ran made, if it made one, with `natives`.
-    #[inline(always)]
-    fn ran_round(&mut self, heap: &mut Heap, natives: &mut dyn Natives) -> Result<(), Stop> {
         if self.pending.is_some() {
             self.run_pending(heap, natives)?;
         }
@@ -1739,13 +1730,7 @@ impl Vm {
         place: Place,
     ) -> Result<(), Error> {
         match call {
-            NativeCall::Function(function) => {
-                self.apply_native(heap, &function, argc)?;
-                if let Place::InPlace = place {
-                    self.stacks.end_keeping(1);
-                }
-                Ok(())
-            }
+            NativeCall::Function(function) => self.apply_native(heap, &function, argc, place),
             NativeCall::Values(delivering) => {
                 let count = self.produce(heap, delivering, argc)?;
                 self.hand_over(heap, count, place)
@@ -1934,10 +1919,12 @@ impl Vm {
                     self.stacks.push(port);
                     argc += 1;
                 }
-                match function.direct() {
-                    Ok(direct) => NativeCall::Function(Function::Direct(direct)),
-                    Err(mode) if argc == function.at() + 1 => NativeCall::Print(mode),
-                    Err(_) => return Err(Error::wrong_number_of_arguments(operator, argc)),
+                match function.run() {
+                    PortRun::Direct(direct) => NativeCall::Function(Function::Direct(direct)),
+                    PortRun::Print(mode) if argc == function.at() + 1 => NativeCall::Print(mode),
+                    PortRun::Print(_) => {
+                        return Err(Error::wrong_number_of_arguments(operator, argc));
+                    }
                 }
             }
             (
@@ -2138,21 +2125,20 @@ impl Vm {
     }
 
     /// Runs `function` on the top `argc` values of the stack, which it reads
-    /// where they lie, and replaces them and the operator below them with
-    /// its result.
+    /// where they lie, and delivers its result where `place` says.
     fn apply_native(
         &mut self,
         heap: &mut Heap,
         function: &Function,
         argc: usize,
+        place: Place,
     ) -> Result<(), Error> {
         let operator_at = self.operator_at(argc);
         #[cfg(test)]
         self.count_native();
         let arguments = &self.stacks.values()[operator_at + 1..];
         let value = function.run(heap, arguments, &self.stacks[operator_at])?;
-        self.stacks.cut_values(operator_at);
-        self.stacks.push(value);
+        self.finish_native(operator_at, value, place);
         Ok(())
     }
 

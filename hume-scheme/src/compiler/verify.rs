@@ -359,27 +359,6 @@ fn pass(
                 jump(&written, pc, target)?;
                 ends_path = true;
             }
-            Instr::JumpIfFalseBack { target, .. }
-            | Instr::JumpUnlessBack { target, .. }
-            | Instr::JumpUnlessIBack { target, .. }
-            | Instr::JumpUnlessCharsBack { target, .. }
-            | Instr::JumpUnlessCharsIBack { target, .. }
-            | Instr::JumpUnlessNullBack { target, .. }
-            | Instr::JumpUnlessPairBack { target, .. }
-            | Instr::JumpUnlessEqBack { target, .. }
-            | Instr::JumpUnlessDirectBack { target, .. } => {
-                if target as usize > pc {
-                    return Err(format!("the test back at {pc} goes on to {target}"));
-                }
-                let test = instr.forward().expect("a back test has its test");
-                let registers = tested(test, directs).ok_or_else(|| {
-                    format!("{instr:?} at {pc} names a direct call past the unit's")
-                })?;
-                for register in registers {
-                    read(&written, register)?;
-                }
-                jump(&written, pc, target)?;
-            }
             Instr::JumpIfFalse { target, .. }
             | Instr::JumpUnless { target, .. }
             | Instr::JumpUnlessEq { target, .. }
@@ -388,11 +367,28 @@ fn pass(
             | Instr::JumpUnlessCharsI { target, .. }
             | Instr::JumpUnlessNull { target, .. }
             | Instr::JumpUnlessPair { target, .. }
-            | Instr::JumpUnlessDirect { target, .. } => {
-                if target as usize <= pc {
-                    return Err(format!("the test at {pc} goes back to {target}"));
-                }
-                let registers = tested(instr, directs).ok_or_else(|| {
+            | Instr::JumpUnlessDirect { target, .. }
+            | Instr::JumpIfFalseBack { target, .. }
+            | Instr::JumpUnlessBack { target, .. }
+            | Instr::JumpUnlessIBack { target, .. }
+            | Instr::JumpUnlessCharsBack { target, .. }
+            | Instr::JumpUnlessCharsIBack { target, .. }
+            | Instr::JumpUnlessNullBack { target, .. }
+            | Instr::JumpUnlessPairBack { target, .. }
+            | Instr::JumpUnlessEqBack { target, .. }
+            | Instr::JumpUnlessDirectBack { target, .. } => {
+                let backward = target as usize <= pc;
+                let test = match instr.forward() {
+                    Some(_) if !backward => {
+                        return Err(format!("the test back at {pc} goes on to {target}"));
+                    }
+                    Some(test) => test,
+                    None if backward => {
+                        return Err(format!("the test at {pc} goes back to {target}"));
+                    }
+                    None => instr,
+                };
+                let registers = tested(test, directs).ok_or_else(|| {
                     format!("{instr:?} at {pc} names a direct call past the unit's")
                 })?;
                 for register in registers {

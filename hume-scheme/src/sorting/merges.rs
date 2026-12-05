@@ -10,10 +10,10 @@ use std::ops::Range;
 
 use super::merge::{Merge, Step};
 use super::operation::SortPending;
-use super::{Held, ORDERING, Sequence};
+use super::{Held, ORDERING, Sequence, call_ordering};
 use crate::error::Error;
 use crate::heap::VectorHandle;
-use crate::operation::{Machine, Next, Pending, Twin};
+use crate::operation::{Machine, Next, Twin};
 use crate::sequence::{Bounds, Indexed, range_of};
 use crate::value::{Value, procedure};
 
@@ -145,18 +145,9 @@ pub(super) fn start(
     advance(machine, merging, None)
 }
 
-/// Takes the answer to the question the merge asked.
-pub(super) fn merged(
-    machine: &mut Machine<'_>,
-    merging: Box<Merging>,
-    precedes: bool,
-) -> Result<Next, Error> {
-    advance(machine, merging, Some(precedes))
-}
-
 /// Calls the ordering on the next two elements the merge asks about, or
 /// answers when it is done.
-fn advance(
+pub(super) fn advance(
     machine: &mut Machine<'_>,
     mut merging: Box<Merging>,
     answer: Option<bool>,
@@ -169,8 +160,11 @@ fn advance(
                 held.element(heap, items[subject]),
                 held.element(heap, items[object]),
             ];
-            machine.push_entry(Pending::Sort(SortPending::Merging(merging)));
-            Ok(machine.call(machine.slot(ORDERING), &arguments))
+            Ok(call_ordering(
+                machine,
+                SortPending::Merging(merging),
+                arguments,
+            ))
         }
         Step::Done => finish(machine, &merging),
     }

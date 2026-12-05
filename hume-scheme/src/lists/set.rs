@@ -9,7 +9,7 @@
 //! is a trampoline, so a scan that calls nothing does not recurse once per
 //! probe.
 
-use super::forward::{builder, keep, next_of, push_builder, push_kept, set_walk};
+use super::forward::{finished, keep, next_of, push_builder, push_kept, set_walk};
 use super::operation::{ListOperation, ListPending};
 use super::{Builder, Walk, proper_length};
 use crate::builtin::Builtin;
@@ -305,13 +305,12 @@ fn finish(machine: &mut Machine<'_>, lset: Lset) -> Next {
         Lset::Subset | Lset::Equal => machine.give(Value::Bool(true)),
         Lset::Adjoin | Lset::Union | Lset::Xor => machine.give(machine.held()[ACC]),
         Lset::Intersection | Lset::Difference => {
-            let kept = builder(machine, BUILDERS).finish(machine.heap, Value::EmptyList);
+            let kept = finished(machine, BUILDERS);
             machine.give(kept)
         }
         Lset::DiffIntersection => {
-            let difference = builder(machine, BUILDERS).finish(machine.heap, Value::EmptyList);
-            let intersection =
-                builder(machine, BUILDERS + Builder::SLOTS).finish(machine.heap, Value::EmptyList);
+            let difference = finished(machine, BUILDERS);
+            let intersection = finished(machine, BUILDERS + Builder::SLOTS);
             machine.give_values(&[difference, intersection])
         }
     }
@@ -337,7 +336,7 @@ fn probe(machine: &mut Machine<'_>, lset: Lset) -> Result<Go, Error> {
         }
         None => {
             if lset == Lset::Xor && pass % 2 == 1 {
-                let result = builder(machine, BUILDERS).finish(machine.heap, Value::EmptyList);
+                let result = finished(machine, BUILDERS);
                 machine.set_held(ACC, result);
                 keep(machine, BUILDERS, &Builder::default());
             }

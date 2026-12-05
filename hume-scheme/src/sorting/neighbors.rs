@@ -6,9 +6,9 @@
 //! the last survivor and the next element, in that order.
 
 use super::operation::SortPending;
-use super::{Held, ORDERING, Sequence};
+use super::{Held, ORDERING, Sequence, call_ordering};
 use crate::error::Error;
-use crate::operation::{Machine, Next, Pending, Twin};
+use crate::operation::{Machine, Next, Twin};
 use crate::value::{Value, procedure};
 
 /// A scan in progress.
@@ -71,8 +71,11 @@ fn advance(machine: &mut Machine<'_>, scan: Scan) -> Result<Next, Error> {
         held.element(heap, items[scan.kept - 1]),
         held.element(heap, items[scan.next]),
     ];
-    machine.push_entry(Pending::Sort(SortPending::Scanning(scan)));
-    Ok(machine.call(machine.slot(ORDERING), &arguments))
+    Ok(call_ordering(
+        machine,
+        SortPending::Scanning(scan),
+        arguments,
+    ))
 }
 
 /// Answers with the survivors: a new list, the relinked pairs, a new

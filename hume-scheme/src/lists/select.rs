@@ -7,7 +7,7 @@
 //! slots.
 
 use super::Builder;
-use super::forward::{Items, Tuple, builder, push_builder, push_kept, push_tuple, push_walks};
+use super::forward::{Items, Tuple, finished, push_builder, push_kept, push_tuple, push_walks};
 use super::operation::{ListOperation, ListPending};
 use crate::builtin::Builtin;
 use crate::error::Error;
@@ -127,7 +127,7 @@ fn finish(machine: &mut Machine<'_>, select: Select) -> Next {
     let mut lists = [Value::EmptyList; MOST_LISTS];
     let lists = &mut lists[..select.lists()];
     for (list, answer) in lists.iter_mut().enumerate() {
-        *answer = builder(machine, list * Builder::SLOTS).finish(machine.heap, Value::EmptyList);
+        *answer = finished(machine, list * Builder::SLOTS);
     }
     machine.give_values(lists)
 }

@@ -4,8 +4,8 @@
 
 use std::ops::Range;
 
-use super::{fresh, joined, optional, string};
-use crate::builtin::{Builtin, index};
+use super::{fresh, joined, string};
+use crate::builtin::{Builtin, exact_integer, index};
 use crate::chars::character;
 use crate::error::Error;
 use crate::heap::{Heap, StringHandle, Text};
@@ -20,13 +20,8 @@ fn cut(
     n: Value,
     range: fn(usize, usize) -> Range<usize>,
 ) -> Result<Value, Error> {
-    let handle = string(string_argument)?;
-    let n_chars = index(n)?;
-    let length = heap.string(handle).char_count();
-    if n_chars > length {
-        return Err(Error::index_out_of_range(n, string_argument));
-    }
-    fresh(heap, handle, range(n_chars, length))
+    let (handle, from_n) = range_of::<StringHandle>(heap, string_argument, Bounds::From(n))?;
+    fresh(heap, handle, range(from_n.start, from_n.end))
 }
 
 /// The side of a string that `string-pad` and `string-pad-right` fill.
@@ -40,7 +35,7 @@ enum Side {
 /// characters long, by filling the side `side` or truncating the other.
 fn pad(heap: &mut Heap, arguments: &[Value], side: Side) -> Result<Value, Error> {
     let (handle, range) =
-        range_of::<StringHandle>(heap, arguments[0], Bounds::trailing(optional(arguments, 3)))?;
+        range_of::<StringHandle>(heap, arguments[0], Bounds::after(arguments, 3))?;
     let length = index(arguments[1])?;
     let filler = match arguments.get(2) {
         Some(&c) => character(c)?,
@@ -69,7 +64,7 @@ fn replace(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
         Bounds::Within(arguments[2], arguments[3]),
     )?;
     let (second, inserted) =
-        range_of::<StringHandle>(heap, arguments[1], Bounds::trailing(optional(arguments, 4)))?;
+        range_of::<StringHandle>(heap, arguments[1], Bounds::after(arguments, 4))?;
     let first = heap.string(first);
     let text = joined(&[
         first.slice(0..replaced.start),
@@ -89,11 +84,7 @@ fn replicate(
     bounds: Bounds,
 ) -> Result<Value, Error> {
     let (handle, range) = range_of::<StringHandle>(heap, string_argument, bounds)?;
-    let exact = |value| match value {
-        Value::Fixnum(n) => Ok(n),
-        _ => Err(Error::not_an_exact_integer(value)),
-    };
-    let (from, to) = (exact(from_argument)?, exact(to_argument)?);
+    let (from, to) = (exact_integer(from_argument)?, exact_integer(to_argument)?);
     if from > to {
         return Err(Error::replication_reversed(from_argument, to_argument));
     }

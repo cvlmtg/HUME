@@ -6,9 +6,9 @@
 use super::merge::Step;
 use super::operation::SortPending;
 use super::sort::Sort;
-use super::{Held, ORDERING, Sequence};
+use super::{Held, ORDERING, Sequence, call_ordering};
 use crate::error::Error;
-use crate::operation::{Machine, Next, Pending, Twin};
+use crate::operation::{Machine, Next, Twin};
 use crate::value::{Value, procedure};
 
 /// A sort in progress, with what its answer is built as.
@@ -34,18 +34,9 @@ pub(super) fn start(
     advance(machine, sorting, None)
 }
 
-/// Takes the answer to the question the sort asked.
-pub(super) fn sorted(
-    machine: &mut Machine<'_>,
-    sorting: Box<Sorting>,
-    precedes: bool,
-) -> Result<Next, Error> {
-    advance(machine, sorting, Some(precedes))
-}
-
 /// Calls the ordering on the next two elements the sort asks about, or
 /// answers when it is done.
-fn advance(
+pub(super) fn advance(
     machine: &mut Machine<'_>,
     mut sorting: Box<Sorting>,
     answer: Option<bool>,
@@ -54,8 +45,11 @@ fn advance(
         Step::Ask { subject, object } => {
             let held = machine.held();
             let arguments = [held[subject], held[object]];
-            machine.push_entry(Pending::Sort(SortPending::Sorting(sorting)));
-            Ok(machine.call(machine.slot(ORDERING), &arguments))
+            Ok(call_ordering(
+                machine,
+                SortPending::Sorting(sorting),
+                arguments,
+            ))
         }
         Step::Done => finish(machine, &sorting),
     }

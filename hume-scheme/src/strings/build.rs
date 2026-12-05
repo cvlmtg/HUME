@@ -9,6 +9,7 @@
 use super::scan::Direction;
 use super::string;
 use crate::builtin::{Builtin, index};
+use crate::chars::character;
 use crate::error::Error;
 use crate::heap::{Heap, StringHandle, Text, Writable};
 use crate::operation::{Machine, Next, Operation, Pending};
@@ -22,32 +23,24 @@ pub(crate) const PROCEDURES: &[Builtin] = &[
     Builtin::operation(Operation::String(StringOperation::Unfold(Direction::Right))),
 ];
 
-/// Which end of a string new text goes to.
-#[derive(Clone, Copy)]
-pub(crate) enum Build {
-    /// After what the string holds.
-    Forward,
-    /// Before it. The string is held reversed, so text goes after its
-    /// characters in reverse order.
-    Backward,
-}
-
-/// Adds what `value`, a result of a procedure, contributes to `to`: a
-/// character is itself, a string its characters as they are now, and any
-/// other value raises `not a character or string`.
+/// Adds what `value`, a result of a procedure, contributes to `to`, at its
+/// end from the left and at its start from the right: a character is
+/// itself, a string its characters as they are now, and any other value
+/// raises `not a character or string`. A string built from the right is
+/// held reversed, so text goes after its characters in reverse order.
 #[inline]
 pub(crate) fn contribute(
     heap: &mut Heap,
     to: Writable<StringHandle>,
     value: Value,
-    order: Build,
+    direction: Direction,
 ) -> Result<(), Error> {
     match value {
         Value::Char(c) => {
             heap.string_push(to, c);
             Ok(())
         }
-        _ => contribute_string(heap, to, value, order),
+        _ => contribute_string(heap, to, value, direction),
     }
 }
 
@@ -58,16 +51,16 @@ fn contribute_string(
     heap: &mut Heap,
     to: Writable<StringHandle>,
     value: Value,
-    order: Build,
+    direction: Direction,
 ) -> Result<(), Error> {
     let Value::String(from) = value else {
         return Err(Error::not_a_character_or_string(value));
     };
     let count = heap.string(from).char_count();
     for k in 0..count {
-        let at = match order {
-            Build::Forward => k,
-            Build::Backward => count - 1 - k,
+        let at = match direction {
+            Direction::Left => k,
+            Direction::Right => count - 1 - k,
         };
         let c = heap.string(from).char_at(at);
         heap.string_push(to, c);
@@ -114,10 +107,7 @@ fn tabulation_call(machine: &mut Machine<'_>, at: usize) -> Next {
 }
 
 pub(super) fn tabulated(machine: &mut Machine<'_>, next: usize) -> Result<Next, Error> {
-    let value = machine.pop();
-    let Value::Char(c) = value else {
-        return Err(Error::not_a_character(value));
-    };
+    let c = character(machine.pop())?;
     let to = builder(machine)?;
     machine.heap.string_push(to, c);
     if next == machine.slot(1).as_count() {
@@ -143,15 +133,6 @@ const SEED: usize = 3;
 const BASE: usize = 4;
 const FINAL: usize = 5;
 
-impl Direction {
-    const fn building(self) -> Build {
-        match self {
-            Self::Left => Build::Forward,
-            Self::Right => Build::Backward,
-        }
-    }
-}
-
 /// Starts `(string-unfold stop? mapper successor seed [base make-final])` or
 /// `string-unfold-right`.
 pub(super) fn unfold(machine: &mut Machine<'_>, direction: Direction) -> Result<Next, Error> {
@@ -163,7 +144,7 @@ pub(super) fn unfold(machine: &mut Machine<'_>, direction: Direction) -> Result<
     }
     let to = push_builder(machine);
     if let Some(&base) = machine.slots().get(BASE) {
-        contribute(machine.heap, to, base, direction.building())?;
+        contribute(machine.heap, to, base, direction)?;
     }
     Ok(call(machine, direction, Stage::Test))
 }
@@ -193,7 +174,7 @@ pub(super) fn unfolded(
         Stage::Test => unfolded_string(machine, direction),
         Stage::Map => {
             let to = builder(machine)?;
-            contribute(machine.heap, to, value, direction.building())?;
+            contribute(machine.heap, to, value, direction)?;
             Ok(call(machine, direction, Stage::Step))
         }
         Stage::Step => {
@@ -202,7 +183,7 @@ pub(super) fn unfolded(
         }
         Stage::Final => {
             let to = builder(machine)?;
-            contribute(machine.heap, to, value, direction.building())?;
+            contribute(machine.heap, to, value, direction)?;
             unfolded_string(machine, direction)
         }
     }

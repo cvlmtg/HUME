@@ -59,11 +59,11 @@ impl SortPending {
         let precedes = machine.pop().is_true();
         match self {
             Self::Checking { next } => Ok(check::checked(machine, next, precedes)),
-            Self::Sorting(sorting) => sorts::sorted(machine, sorting, precedes),
-            Self::Merging(merging) => merges::merged(machine, merging, precedes),
+            Self::Sorting(sorting) => sorts::advance(machine, sorting, Some(precedes)),
+            Self::Merging(merging) => merges::advance(machine, merging, Some(precedes)),
             Self::Scanning(scan) => neighbors::scanned(machine, scan, precedes),
-            Self::Selecting(selecting) => selects::selected(machine, selecting, precedes),
-            Self::Finding(finding) => medians::found(machine, finding, precedes),
+            Self::Selecting(selecting) => selects::advance(machine, selecting, Some(precedes)),
+            Self::Finding(finding) => medians::advance(machine, finding, Some(precedes)),
         }
     }
 }

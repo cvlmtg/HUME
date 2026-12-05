@@ -167,12 +167,6 @@ pub(crate) fn fresh_list(
     Ok(lists::from_slice(heap, &strings))
 }
 
-/// The arguments of a call from the one at `from` on, which are none when
-/// the call has fewer.
-pub(crate) fn optional(arguments: &[Value], from: usize) -> &[Value] {
-    arguments.get(from..).unwrap_or_default()
-}
-
 /// The two substrings that the arguments `[string1 string2 start1 end1
 /// start2 end2]` of a call name: the first with the index in its string
 /// where it starts, and the second.
@@ -180,7 +174,7 @@ pub(crate) fn substrings<'h>(
     heap: &'h Heap,
     arguments: &[Value],
 ) -> Result<((StringText<'h>, usize), StringText<'h>), Error> {
-    let (first, second) = Bounds::pair(optional(arguments, 2));
+    let (first, second) = Bounds::pair(arguments.get(2..).unwrap_or_default());
     let (one, span) = range_of::<StringHandle>(heap, arguments[0], first)?;
     let (other, range) = range_of::<StringHandle>(heap, arguments[1], second)?;
     Ok((

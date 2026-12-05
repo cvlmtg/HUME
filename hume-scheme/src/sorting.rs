@@ -27,13 +27,13 @@ mod tests;
 
 use std::ops::Range;
 
-use self::operation::SortOperation;
+use self::operation::{SortOperation, SortPending};
 use self::selects::Selection;
 use crate::builtin::Builtin;
 use crate::error::Error;
 use crate::heap::{Heap, PairHandle, VectorHandle, Writable};
 use crate::lists;
-use crate::operation::{Machine, Operation, Twin};
+use crate::operation::{Machine, Next, Operation, Pending, Twin};
 use crate::sequence::{Bounds, Sliced, range_of};
 use crate::value::Value;
 
@@ -199,6 +199,14 @@ fn store(heap: &mut Heap, vector: Writable<VectorHandle>, start: usize, elements
 /// The slot of the ordering.
 const ORDERING: usize = 0;
 
+/// Calls the ordering, or the equality, on `arguments`, its answer awaited
+/// as `pending`.
+#[inline(always)]
+fn call_ordering(machine: &mut Machine<'_>, pending: SortPending, arguments: [Value; 2]) -> Next {
+    machine.push_entry(Pending::Sort(pending));
+    machine.call(machine.slot(ORDERING), &arguments)
+}
+
 /// The slot of the list or the vector: the ordering comes before it.
 const SEQUENCE: usize = 1;
 
@@ -216,7 +224,7 @@ impl Sequence {
     fn bounds(self, machine: &Machine<'_>) -> Bounds {
         match self {
             Self::List => Bounds::Whole,
-            Self::Vector => Bounds::trailing(&machine.slots()[SEQUENCE + 1..]),
+            Self::Vector => Bounds::after(machine.slots(), SEQUENCE + 1),
         }
     }
 

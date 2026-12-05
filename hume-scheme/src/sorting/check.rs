@@ -1,9 +1,9 @@
 //! `list-sorted?` and `vector-sorted?`.
 
 use super::operation::SortPending;
-use super::{Held, ORDERING, Sequence};
+use super::{Held, ORDERING, Sequence, call_ordering};
 use crate::error::Error;
-use crate::operation::{Machine, Next, Pending, Twin};
+use crate::operation::{Machine, Next, Twin};
 use crate::value::{Value, procedure};
 
 pub(super) fn start(machine: &mut Machine<'_>, sequence: Sequence) -> Result<Next, Error> {
@@ -20,8 +20,7 @@ fn ask(machine: &mut Machine<'_>, next: usize) -> Next {
         return machine.give(Value::Bool(true));
     }
     let arguments = [held[next], held[next - 1]];
-    machine.push_entry(Pending::Sort(SortPending::Checking { next }));
-    machine.call(machine.slot(ORDERING), &arguments)
+    call_ordering(machine, SortPending::Checking { next }, arguments)
 }
 
 /// Takes the answer to the call about the element at `next`: one that

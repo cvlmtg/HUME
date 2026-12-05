@@ -738,11 +738,7 @@ impl Vm {
         let port = self.stacks[base + PRINTED_TO];
         let mut printing = Printing::new(heap, self.stacks[base + PRINTED], mode);
         if ports::print_round(heap, port, &mut printing)? {
-            self.stacks.cut_values(base - 1);
-            self.stacks.push(Value::Unspecified);
-            if let Place::InPlace = place {
-                self.stacks.end_keeping(1);
-            }
+            self.finish_native(base - 1, Value::Unspecified, place);
             return Ok(());
         }
         let site = self.site_at(heap, place);

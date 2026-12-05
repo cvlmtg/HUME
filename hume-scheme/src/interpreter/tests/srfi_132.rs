@@ -1,22 +1,13 @@
 use super::*;
 use crate::heap::Collection;
-use crate::testing::{MILLION, SRFI_132_NAMES, as_fixnum, defined, serve_libraries};
+use crate::testing::{
+    MILLION, SRFI_132_NAMES, as_fixnum, assert_messages, defined, serve_libraries,
+};
 
 /// An interpreter that has imported `(srfi 132)`, and `(srfi 1)` for the
 /// lists the programs build.
 fn sorting() -> Interpreter {
     defined("(import (srfi 1) (srfi 132))")
-}
-
-/// Asserts that each source raises the message beside it.
-fn assert_messages(interpreter: &mut Interpreter, cases: &[(&str, &str)]) {
-    for &(source, message) in cases {
-        assert_eq!(
-            eval_error(interpreter, source).message(),
-            message,
-            "{source}"
-        );
-    }
 }
 
 /// The eight sorts.

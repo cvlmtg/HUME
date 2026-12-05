@@ -3,8 +3,9 @@
 
 use std::ops::Range;
 
-use super::search::{Direction, Matcher};
-use super::{Grammar, fresh_list, optional, string};
+use super::scan::Direction;
+use super::search::Matcher;
+use super::{Grammar, fresh_list, string};
 use crate::builtin::{Builtin, index};
 use crate::error::Error;
 use crate::heap::{Heap, StringHandle, StringText};
@@ -65,7 +66,7 @@ fn pieces(
     } else {
         let matcher = Matcher::new(
             delimiter,
-            Direction::Forward,
+            Direction::Left,
             #[cfg(test)]
             stats,
         );
@@ -89,7 +90,7 @@ fn pieces(
 /// `string-split`.
 fn split(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
     let (handle, range) =
-        range_of::<StringHandle>(heap, arguments[0], Bounds::trailing(optional(arguments, 4)))?;
+        range_of::<StringHandle>(heap, arguments[0], Bounds::after(arguments, 4))?;
     let delimiter = string(arguments[1])?;
     let grammar = Grammar::of(heap, arguments.get(2))?;
     let limit = limit(arguments.get(3))?;

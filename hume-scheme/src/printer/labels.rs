@@ -145,9 +145,9 @@ impl Labelling {
         false
     }
 
-    /// The objects the pass labelled, every one when it has ended.
-    pub(super) fn labelled(self) -> FxHashMap<HeapRef, Option<usize>> {
-        self.labelled
+    /// Takes the objects the pass labelled, every one when it has ended.
+    pub(super) fn take_labelled(&mut self) -> FxHashMap<HeapRef, Option<usize>> {
+        mem::take(&mut self.labelled)
     }
 }
 

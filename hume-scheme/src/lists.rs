@@ -483,6 +483,17 @@ impl Builder {
         }
     }
 
+    /// Pushes a copy of each element of `list`, which must be a proper list.
+    #[inline(always)]
+    pub(crate) fn push_list(&mut self, heap: &mut Heap, list: Value) -> Result<(), Error> {
+        let mut pairs = pairs(list);
+        while let Some(pair) = pairs.next(heap) {
+            let item = heap.car(pair?);
+            self.push(heap, item);
+        }
+        Ok(())
+    }
+
     pub(crate) fn push(&mut self, heap: &mut Heap, item: Value) {
         let pair = heap.fresh_pair(item, Value::EmptyList);
         self.0 = Some(match self.0 {
@@ -657,11 +668,7 @@ fn append(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
     };
     let mut copy = Builder::default();
     for &list in lists {
-        let mut pairs = pairs(list);
-        while let Some(pair) = pairs.next(heap) {
-            let item = heap.car(pair?);
-            copy.push(heap, item);
-        }
+        copy.push_list(heap, list)?;
     }
     Ok(copy.finish(heap, last))
 }

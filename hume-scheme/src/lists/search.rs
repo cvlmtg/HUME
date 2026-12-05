@@ -11,7 +11,7 @@
 use super::Builder;
 use super::Walk;
 use super::forward::{
-    Items, Tuple, builder, next_pair, push_builder, push_kept, push_round, push_walk, push_walks,
+    Items, Tuple, finished, next_pair, push_builder, push_kept, push_round, push_walk, push_walks,
 };
 use super::operation::{ListOperation, ListPending};
 use crate::builtin::Builtin;
@@ -129,21 +129,16 @@ fn scan_round(machine: &mut Machine<'_>, scan: Scan) -> Result<Next, Error> {
     Ok(machine.call(predicate, &[element]))
 }
 
-/// The prefix the search collected, which it answers with.
-fn prefix(machine: &mut Machine<'_>) -> Value {
-    builder(machine, 0).finish(machine.heap, Value::EmptyList)
-}
-
 fn scan_ended(machine: &mut Machine<'_>, scan: Scan) -> Next {
     match scan {
         Scan::Find | Scan::FindTail => machine.give(Value::Bool(false)),
         Scan::TakeWhile(_) => {
-            let prefix = prefix(machine);
+            let prefix = finished(machine, 0);
             machine.give(prefix)
         }
         Scan::DropWhile => machine.give(Value::EmptyList),
         Scan::Span(_) | Scan::Break(_) => {
-            let prefix = prefix(machine);
+            let prefix = finished(machine, 0);
             machine.give_values(&[prefix, Value::EmptyList])
         }
     }
@@ -162,11 +157,11 @@ pub(super) fn scanned(machine: &mut Machine<'_>, scan: Scan) -> Result<Next, Err
             }
             Scan::FindTail | Scan::DropWhile => machine.give(Value::Pair(pair)),
             Scan::TakeWhile(_) => {
-                let prefix = prefix(machine);
+                let prefix = finished(machine, 0);
                 machine.give(prefix)
             }
             Scan::Span(_) | Scan::Break(_) => {
-                let prefix = prefix(machine);
+                let prefix = finished(machine, 0);
                 machine.give_values(&[prefix, Value::Pair(pair)])
             }
         });

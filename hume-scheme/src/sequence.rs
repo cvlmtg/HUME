@@ -183,6 +183,12 @@ impl Bounds {
         }
     }
 
+    /// The bounds the arguments of a call from the one at `from` on name,
+    /// as [`Bounds::trailing`]: none when the call has fewer arguments.
+    pub(crate) fn after(arguments: &[Value], from: usize) -> Self {
+        Self::trailing(arguments.get(from..).unwrap_or_default())
+    }
+
     /// The bounds of two sequences whose optional `start` and `end` follow
     /// one another in `optional`: the first sequence's, then the second's.
     pub(crate) fn pair(optional: &[Value]) -> (Self, Self) {

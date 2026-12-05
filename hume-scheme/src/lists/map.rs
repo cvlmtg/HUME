@@ -8,10 +8,9 @@
 //! slots.
 
 use super::forward::{
-    Items, Tuple, builder, keep, push_builder, push_kept, push_tuple, push_walks,
+    Items, Tuple, builder, finished, keep, push_builder, push_kept, push_tuple, push_walks,
 };
 use super::operation::{ListOperation, ListPending};
-use super::pairs;
 use crate::builtin::Builtin;
 use crate::code::{ListLoop, Loop, Protocol};
 use crate::error::Error;
@@ -112,13 +111,13 @@ fn finish(machine: &mut Machine<'_>, mapped: Mapped, ended: usize) -> Result<Nex
             let last = machine.held()[LAST_RESULT];
             builder(machine, 0).finish(machine.heap, last)
         }
-        Mapped::FilterMap => builder(machine, 0).finish(machine.heap, Value::EmptyList),
+        Mapped::FilterMap => finished(machine, 0),
         Mapped::Map if ended > 0 => {
             let first = machine.slot(FIRST_LIST);
             let shorter = machine.slot(FIRST_LIST + ended);
             return Err(Error::list_shorter_than_first(shorter, first));
         }
-        Mapped::Map => builder(machine, 0).finish(machine.heap, Value::EmptyList),
+        Mapped::Map => finished(machine, 0),
         Mapped::PairForEach => Value::Unspecified,
     };
     Ok(machine.give(value))
@@ -155,11 +154,7 @@ pub(super) fn mapped(
 fn append_last(machine: &mut Machine<'_>, result: Value) -> Result<(), Error> {
     let last = machine.held()[LAST_RESULT];
     let mut list = builder(machine, 0);
-    let mut copied = pairs(last);
-    while let Some(pair) = copied.next(machine.heap) {
-        let item = machine.heap.car(pair?);
-        list.push(machine.heap, item);
-    }
+    list.push_list(machine.heap, last)?;
     keep(machine, 0, &list);
     machine.set_held(LAST_RESULT, result);
     Ok(())
