@@ -205,7 +205,11 @@ costs no memory. `set-car!`, `set-cdr!` and `list-set!` raise on a marked pair,
 `string-set!`, `string-fill!` and `string-copy!` on a marked string, and
 `vector-set!`, `vector-fill!` and `vector-copy!` on a marked vector, and
 `bytevector-u8-set!`, `bytevector-copy!` and `read-bytevector!` on a marked
-bytevector. The string `symbol->string` returns is marked too (§6.5), and so are the
+bytevector. So do the SRFI 132 procedures that store into an argument: `vector-sort!`,
+`vector-stable-sort!`, `vector-merge!`, `vector-delete-neighbor-dups!`,
+`vector-select!`, `vector-separate!` and `vector-find-median!` on a marked vector,
+and `list-merge!` and `list-delete-neighbor-dups!` on a marked pair of their lists.
+The string `symbol->string` returns is marked too (§6.5), and so are the
 strings of `command-line` (its list stays mutable), the string of
 `get-environment-variable` and the whole alist of `get-environment-variables`: its
 spine, entries and strings (§6.14). No source text holds a mapping, hashmap, set or
@@ -232,6 +236,8 @@ collection starts none. An operation called while another is being carried on st
 in a frame of its own, so a chain of operations calling operations takes frames, which
 the recursion limit bounds, and no Rust stack. Every Scheme value an operation holds lies on the value stack, where a
 collection finds it, and operation code never collects and never runs code.
+SRFI 1, 132 and 152 add one family each, list, sorting and string operations, which
+run the same way.
 
 **Dynamic environment.** The wind list, the handler stack and the parameter
 bindings are each a persistent linked list, threaded through the control frames
@@ -603,6 +609,73 @@ the code does this.
   `set=?` and its siblings accept one set, which gives #t, as `mapping=?` accepts one
   mapping.
 
+**Lists, strings, boxes, sorting.** `hume-scheme` implements four more SRFIs in full:
+SRFI 1 lists, SRFI 111 boxes, SRFI 132 sorting and SRFI 152 strings, as the libraries
+`(srfi 1)`, `(srfi 111)`, `(srfi 132)` and `(srfi 152)`, each exporting exactly its
+SRFI's index. `cond-expand` recognizes `srfi-1`, `srfi-111`, `srfi-132` and
+`srfi-152`. The crate provides them as it provides the libraries of the maps and sets:
+importing one never asks the include resolver, and its names are bound by that import
+only.
+
+A name one of them shares with the standard environment is that standard binding, so a
+program that imports `(scheme base)` and `(srfi 1)` binds `map` once. They are
+SRFI 1's `cons`, `list`, `car`, `cdr`, the 28 compositions `caar` to `cddddr`,
+`length`, `append`, `reverse`, `list-ref`, `map`, `for-each`, `member`, `assoc` and
+their siblings, and the 28 names of SRFI 152 that its index marks as R5RS, R5RS+ or R7RS-small,
+with `string-map`. The standard `string-map` follows SRFI 152: each value `proc` returns is a character or a
+string, and the result is their concatenation; any other value raises. An R7RS program
+whose `proc` returns a string by mistake therefore gets a longer string and no error.
+`(srfi 1)` exports neither `list-tail` nor `list?`.
+
+A box is a type disjoint from every other. `eqv?`, `eq?` and `equal?` compare boxes by
+identity. A box prints as `#<box 42>`, with datum labels where it reaches itself, and
+evaluates to itself as a datum. `freeze` does not enter it, as it does not enter a
+record. There is no `#&` syntax, no `immutable-box` and no autoboxing.
+
+A procedure of the four libraries that may call a procedure back runs each call through
+the VM, so an interrupt stops it between two calls and a collection runs between two
+answers. None is bounded by the recursion limit in the length of its argument: `fold-right`,
+`unfold`, `filter`, `list-merge!`, the sorts and `string-unfold` complete on a million
+elements. Where the text leaves the order open, a procedure argument is called left to
+right, once per element. A sort asks its ordering at most n⌈log₂ n⌉ questions, a merge or
+a sortedness check n - 1, and the selections and medians a number linear in n whatever
+the order of the vector.
+
+Choices the texts leave to the implementation:
+- The linear-update procedures of SRFI 1, `list-sort!` and `list-stable-sort!` are their
+  pure twins: they change no argument and take a literal constant. The other `!`
+  procedures of SRFI 132 change their argument, `list-merge!` and
+  `list-delete-neighbor-dups!` by relinking its pairs.
+- `lset-union` conses onto the front in the second list's order, as the text's algorithm
+  does. `lset-xor` follows the text's two-sided definition and assumes no symmetry of its
+  equality: it keeps an element of one list by that list's own test.
+- A result shares with an argument only where the text requires it: `take` and
+  `drop-right` of a non-empty list return fresh pairs, `drop` and `take-right` a tail of
+  their argument, and every non-empty string of SRFI 152 is newly allocated.
+- A search that finds its element in a dotted list succeeds. `list=` raises on a
+  circular list.
+- Every sort is stable. `vector-find-median` and `vector-find-median!` give `mean` the two
+  middle elements in the order of their positions in the vector as the caller passed it.
+- `string-split` with an empty delimiter counts its splits against `limit`. `string-map`
+  copies each string `proc` returns when it returns it.
+
+Every case a text calls an error is signaled as an error object, among them a dotted or
+circular list where the procedure takes no such list, an index or range out of bounds, a
+non-procedure where a procedure is taken, `unbox` and `set-box!` of a non-box, and a
+`vector-merge!` target that overlaps a source. Four kinds of case are not signaled, as no
+check can find them:
+- A procedure argument with side effects or one that is not functional, as the `pred` of
+  SRFI 152 and every procedure SRFI 1 takes.
+- An equality not consistent with `eq?` (`list=`, the `lset` procedures).
+- An ordering or equality that breaks SRFI 128's requirements (SRFI 132). A procedure
+  answers by what its arguments returned, terminates, and returns a permutation of its
+  input where it sorts or selects.
+- A `ridentity` that is no right identity (`reduce`).
+
+`null-list?` answers from its argument alone, `()` with #t, a pair with #f and any
+other value by raising `not a list`: a walk per call to find a dotted tail would make
+the loop that ends on it quadratic.
+
 ## Testing
 
 - Each module has in-crate unit tests: heap, reader, printer, compiler, VM,
@@ -629,6 +702,12 @@ the code does this.
   twenty-five in SRFI 113 that call `set-map`, `set-unfold`, `bag-map` or `bag-unfold`
   in SRFI 113's order or read the argument of a linear update after dropping its
   result; and none in SRFI 146 hash.
+- chibi-scheme's tests of SRFI 1 and SRFI 132 are vendored the same way, with no skip.
+  The runner supplies `(chibi test)`, `(srfi 8)` and `(chibi)` itself, and a file that
+  imports `(srfi 1)` gets the crate's.
+- No chibi test exists for SRFI 111 or SRFI 152, so in-crate tests cover every
+  procedure of SRFI 1, 111, 132 and 152: a check over the export lists and the test
+  sources reports a name that no test of these libraries calls.
 - Printer output that is appearance (how `write` renders a float, a character or a
   cycle) is tested with `insta` inline snapshots. Everything else asserts values.
 
@@ -711,7 +790,7 @@ own.
     round and hands it to the port, so a print whose text has no end, such as
     `write-simple` of a circular list, or whose text is far larger than the value it
     prints, can be interrupted between rounds.
-17. [ ] **Lists, strings, boxes, sorting.** SRFI 1 lists, SRFI 111 boxes, SRFI 132
+17. [x] **Lists, strings, boxes, sorting.** SRFI 1 lists, SRFI 111 boxes, SRFI 132
     sorting and SRFI 152 strings, each in full and provided by the crate as the
     SRFIs of step 15 are: importing one never asks the include resolver, and
     `cond-expand` recognizes `srfi-1`, `srfi-111`, `srfi-132` and `srfi-152`.

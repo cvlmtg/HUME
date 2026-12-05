@@ -27,6 +27,7 @@ mod arities;
 mod boxes;
 mod compat_matrix;
 mod continuations;
+mod coverage;
 mod environments;
 mod exceptions;
 mod exit;

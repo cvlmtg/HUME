@@ -35,20 +35,6 @@ fn tree(depth: usize, path: &str) -> String {
     )
 }
 
-/// The names `c`, two to four of `a` and `d`, then `r`.
-fn compositions() -> Vec<String> {
-    let mut names = Vec::new();
-    for steps in 2..=4 {
-        for bits in 0..1_u32 << steps {
-            let letters: String = (0..steps)
-                .map(|step| if bits >> step & 1 == 0 { 'a' } else { 'd' })
-                .collect();
-            names.push(format!("c{letters}r"));
-        }
-    }
-    names
-}
-
 #[test]
 fn the_standard_names_srfi_1_shares_give_their_r7rs_values() {
     let mut interpreter = Interpreter::new();
@@ -88,13 +74,38 @@ fn the_standard_names_srfi_1_shares_give_their_r7rs_values() {
         );
     }
     let tree = tree(4, "");
-    for name in compositions() {
-        let letters = &name[1..name.len() - 1];
-        let expected = letters.chars().rev().fold("t".to_owned(), |inner, letter| {
-            let step = if letter == 'a' { "car" } else { "cdr" };
-            format!("({step} {inner})")
-        });
-        let program = format!("{IMPORT} (let ((t '{tree})) (equal? ({name} t) {expected}))");
+    let compositions = [
+        ("(caar t)", "(car (car t))"),
+        ("(cdar t)", "(cdr (car t))"),
+        ("(cadr t)", "(car (cdr t))"),
+        ("(cddr t)", "(cdr (cdr t))"),
+        ("(caaar t)", "(car (car (car t)))"),
+        ("(cdaar t)", "(cdr (car (car t)))"),
+        ("(cadar t)", "(car (cdr (car t)))"),
+        ("(cddar t)", "(cdr (cdr (car t)))"),
+        ("(caadr t)", "(car (car (cdr t)))"),
+        ("(cdadr t)", "(cdr (car (cdr t)))"),
+        ("(caddr t)", "(car (cdr (cdr t)))"),
+        ("(cdddr t)", "(cdr (cdr (cdr t)))"),
+        ("(caaaar t)", "(car (car (car (car t))))"),
+        ("(cdaaar t)", "(cdr (car (car (car t))))"),
+        ("(cadaar t)", "(car (cdr (car (car t))))"),
+        ("(cddaar t)", "(cdr (cdr (car (car t))))"),
+        ("(caadar t)", "(car (car (cdr (car t))))"),
+        ("(cdadar t)", "(cdr (car (cdr (car t))))"),
+        ("(caddar t)", "(car (cdr (cdr (car t))))"),
+        ("(cdddar t)", "(cdr (cdr (cdr (car t))))"),
+        ("(caaadr t)", "(car (car (car (cdr t))))"),
+        ("(cdaadr t)", "(cdr (car (car (cdr t))))"),
+        ("(cadadr t)", "(car (cdr (car (cdr t))))"),
+        ("(cddadr t)", "(cdr (cdr (car (cdr t))))"),
+        ("(caaddr t)", "(car (car (cdr (cdr t))))"),
+        ("(cdaddr t)", "(cdr (car (cdr (cdr t))))"),
+        ("(cadddr t)", "(car (cdr (cdr (cdr t))))"),
+        ("(cddddr t)", "(cdr (cdr (cdr (cdr t))))"),
+    ];
+    for (call, expansion) in compositions {
+        let program = format!("{IMPORT} (let ((t '{tree})) (equal? {call} {expansion}))");
         assert_programs(&mut interpreter, &[(&program, "#t")]);
     }
 }
@@ -156,28 +167,35 @@ fn a_count_iota_cannot_have_raises_out_of_memory() {
 #[test]
 fn srfi_1_predicates_tell_the_shape_of_a_list() {
     let mut interpreter = listing();
-    let values: [(&str, [&str; 4]); 6] = [
-        ("'()", ["#t", "#f", "#f", "#t"]),
-        ("'(1 2)", ["#t", "#f", "#f", "#f"]),
-        ("'(1 . 2)", ["#f", "#f", "#t", "#f"]),
-        ("(circular-list 1 2)", ["#f", "#t", "#f", "#f"]),
-        ("5", ["#f", "#f", "#t", "#t"]),
-        ("(cons 1 (circular-list 2))", ["#f", "#t", "#f", "#f"]),
-    ];
-    for (value, expected) in values {
-        let names = [
-            "proper-list?",
-            "circular-list?",
-            "dotted-list?",
-            "not-pair?",
-        ];
-        for (name, expected) in names.into_iter().zip(expected) {
-            assert_values(
-                &mut interpreter,
-                &[(&format!("({name} {value})"), expected)],
-            );
-        }
-    }
+    assert_values(
+        &mut interpreter,
+        &[
+            ("(proper-list? '())", "#t"),
+            ("(proper-list? '(1 2))", "#t"),
+            ("(proper-list? '(1 . 2))", "#f"),
+            ("(proper-list? (circular-list 1 2))", "#f"),
+            ("(proper-list? 5)", "#f"),
+            ("(proper-list? (cons 1 (circular-list 2)))", "#f"),
+            ("(circular-list? '())", "#f"),
+            ("(circular-list? '(1 2))", "#f"),
+            ("(circular-list? '(1 . 2))", "#f"),
+            ("(circular-list? (circular-list 1 2))", "#t"),
+            ("(circular-list? 5)", "#f"),
+            ("(circular-list? (cons 1 (circular-list 2)))", "#t"),
+            ("(dotted-list? '())", "#f"),
+            ("(dotted-list? '(1 2))", "#f"),
+            ("(dotted-list? '(1 . 2))", "#t"),
+            ("(dotted-list? (circular-list 1 2))", "#f"),
+            ("(dotted-list? 5)", "#t"),
+            ("(dotted-list? (cons 1 (circular-list 2)))", "#f"),
+            ("(not-pair? '())", "#t"),
+            ("(not-pair? '(1 2))", "#f"),
+            ("(not-pair? '(1 . 2))", "#f"),
+            ("(not-pair? (circular-list 1 2))", "#f"),
+            ("(not-pair? 5)", "#t"),
+            ("(not-pair? (cons 1 (circular-list 2)))", "#f"),
+        ],
+    );
     assert_values(
         &mut interpreter,
         &[
