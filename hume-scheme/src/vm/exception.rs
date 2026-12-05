@@ -52,7 +52,7 @@
 //! is caught there or starts a failing frame of its own for the winds still
 //! linked. §6.10: after "is called whenever it exits that dynamic extent".
 
-use super::control::{Control, Controlling, Leave, LeavingState};
+use super::control::{Control, ControlFrame, Controlling, Leave, LeavingState};
 use super::dynamic::DynamicEnv;
 use super::room::{Place, Start};
 use super::stacks::{Activation, ControlIndex, View};
@@ -195,8 +195,7 @@ impl Vm {
         &mut self,
         heap: &mut Heap,
         natives: &mut dyn Natives,
-        control: ControlIndex,
-        base: usize,
+        ControlFrame { control, base }: ControlFrame,
         handler: Handler,
         stage: Handling,
         outer: DynamicEnv,
@@ -228,8 +227,7 @@ impl Vm {
         &mut self,
         heap: &mut Heap,
         natives: &mut dyn Natives,
-        control: ControlIndex,
-        base: usize,
+        ControlFrame { control, base }: ControlFrame,
         raise: Raise,
         stage: RaiseStage,
         raised_in: DynamicEnv,
@@ -393,8 +391,7 @@ impl Vm {
         &mut self,
         heap: &mut Heap,
         natives: &mut dyn Natives,
-        control: ControlIndex,
-        base: usize,
+        ControlFrame { control, base }: ControlFrame,
     ) -> Result<(), Stop> {
         if self.leave_toward(heap, natives, control, None)? {
             return Ok(());

@@ -152,7 +152,7 @@ use crate::printer::PrintMode;
 use crate::toplevel::TopLevel;
 use crate::value::{Procedure, Value, eqv};
 use crate::{chars, lists, records, sequence};
-use control::{Capture, Control, ControlCall, Controlling, PortCall};
+use control::{Capture, Control, ControlCall, ControlFrame, Controlling, PortCall};
 pub(crate) use dynamic::Continuation;
 use dynamic::DynamicEnv;
 use evaluation::EvaluationCall;
@@ -755,7 +755,9 @@ impl Vm {
                 let layout = Layout::new(base, looping.state.kind(), looping.argc);
                 Ok(self.round(heap, natives, index, layout)?)
             }
-            Kind::Control(index) => self.control_round(heap, natives, index, base),
+            Kind::Control(control) => {
+                self.control_round(heap, natives, ControlFrame { control, base })
+            }
             Kind::Evaluating(index) => Ok(self.evaluation_round(heap, top, natives, index, base)?),
             Kind::Operation(index) => Ok(self.operation_round(heap, natives, index, base)?),
         }

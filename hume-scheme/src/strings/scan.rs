@@ -6,18 +6,19 @@
 //! and keep what it answers: `string-fold`, `string-fold-right`,
 //! `string-filter` and `string-remove`.
 //!
-//! An operation's entry holds a [`Walk`], the indices of the substring and
-//! how many characters it has passed, so a predicate that changes the string
-//! is read at each index once: the character at the next index is read from
-//! the heap when the call is made.
+//! An operation's entry holds a [`Walk`]: the string, which the walk's start
+//! checked, the indices of the substring and how many characters it has
+//! passed. A predicate that changes the string is read at each index once:
+//! the character at the next index is read from the heap when the call is
+//! made.
 
 use super::build::{builder, finished, push_builder};
-use super::{fresh, string};
+use super::fresh;
 use crate::builtin::Builtin;
 use crate::chars;
 use crate::code::CharClass;
 use crate::error::Error;
-use crate::heap::StringHandle;
+use crate::heap::{Heap, StringHandle};
 use crate::operation::{Machine, Next, Operation, Pending};
 use crate::sequence::{Bounds, range_of};
 use crate::strings::operation::{StringOperation, StringPending};
@@ -99,22 +100,30 @@ impl Stop {
     }
 }
 
-/// A walk over the characters `lo..hi` of a string from one end, which has
+/// A walk over the characters `lo..hi` of `string` from one end, which has
 /// passed `passed` characters without ending.
 #[derive(Clone, Copy)]
 pub(crate) struct Walk {
+    string: StringHandle,
     lo: usize,
     hi: usize,
     passed: usize,
 }
 
 impl Walk {
-    fn over(range: Range<usize>) -> Self {
+    fn over(string: StringHandle, range: Range<usize>) -> Self {
         Self {
+            string,
             lo: range.start,
             hi: range.end,
             passed: 0,
         }
+    }
+
+    /// The character at `index` of the string, as the heap holds it now.
+    #[inline(always)]
+    fn character(self, heap: &Heap, index: usize) -> char {
+        heap.string(self.string).char_at(index)
     }
 
     /// The index of the character the walk asks about next, if it has one
@@ -188,26 +197,14 @@ fn begin(machine: &Machine<'_>, layout: Layout) -> Result<Walk, Error> {
         procedure(predicate)?;
     }
     let bounds = Bounds::after(machine.slots(), layout.bounds());
-    let (_, range) = range_of::<StringHandle>(machine.heap, machine.slot(layout.string()), bounds)?;
-    Ok(Walk::over(range))
+    let (string, range) =
+        range_of::<StringHandle>(machine.heap, machine.slot(layout.string()), bounds)?;
+    Ok(Walk::over(string, range))
 }
 
-/// The character at `index` of the call's string, as the heap holds it now.
-#[inline(always)]
-fn character_at(machine: &Machine<'_>, layout: Layout, index: usize) -> Result<char, Error> {
-    let handle = string(machine.slot(layout.string()))?;
-    Ok(machine.heap.string(handle).char_at(index))
-}
-
-/// Calls the predicate of the call on the character at `index`.
-fn ask(
-    machine: &mut Machine<'_>,
-    layout: Layout,
-    index: usize,
-    entry: StringPending,
-) -> Result<Next, Error> {
-    let character = character_at(machine, layout, index)?;
-    Ok(call_with(machine, layout, entry, &[Value::Char(character)]))
+/// Calls the predicate of the call on `character`.
+fn ask(machine: &mut Machine<'_>, layout: Layout, character: char, entry: StringPending) -> Next {
+    call_with(machine, layout, entry, &[Value::Char(character)])
 }
 
 /// Calls the procedure of the call on `arguments`, awaiting one value for
@@ -252,12 +249,12 @@ pub(super) fn start_check(machine: &mut Machine<'_>, check: Check) -> Result<Nex
 /// Calls the predicate on the next character, or answers when none is left.
 fn check_from(machine: &mut Machine<'_>, check: Check, walk: Walk) -> Result<Next, Error> {
     match walk.asking(Direction::Left) {
-        Some(index) => ask(
+        Some(index) => Ok(ask(
             machine,
             Check::LAYOUT,
-            index,
+            walk.character(machine.heap, index),
             StringPending::Checking(check, walk),
-        ),
+        )),
         None => Ok(machine.give(Value::Bool(matches!(check, Check::Every)))),
     }
 }
@@ -287,12 +284,12 @@ pub(super) fn start_count(machine: &mut Machine<'_>) -> Result<Next, Error> {
 
 fn count_from(machine: &mut Machine<'_>, walk: Walk, counted: usize) -> Result<Next, Error> {
     match walk.asking(Direction::Left) {
-        Some(index) => ask(
+        Some(index) => Ok(ask(
             machine,
             COUNT_LAYOUT,
-            index,
+            walk.character(machine.heap, index),
             StringPending::Counting(walk, counted),
-        ),
+        )),
         None => Ok(machine.give(Value::count(counted))),
     }
 }
@@ -398,15 +395,15 @@ pub(super) fn start_seek(machine: &mut Machine<'_>, seek: Seek) -> Result<Next, 
 fn seek_from(machine: &mut Machine<'_>, seek: Seek, mut walk: Walk) -> Result<Next, Error> {
     let has_predicate = machine.slots().len() > 1;
     while let Some(index) = walk.asking(seek.direction()) {
+        let character = walk.character(machine.heap, index);
         if has_predicate {
-            return ask(
+            return Ok(ask(
                 machine,
                 Seek::LAYOUT,
-                index,
+                character,
                 StringPending::Seeking(seek, walk),
-            );
+            ));
         }
-        let character = character_at(machine, Seek::LAYOUT, index)?;
         let verdict = chars::is(CharClass::Whitespace, Value::Char(character))?.is_true();
         if seek.stop().ends(verdict) {
             return stopped(machine, seek, walk);
@@ -449,8 +446,7 @@ fn ended(machine: &mut Machine<'_>, seek: Seek, walk: Walk) -> Result<Next, Erro
 /// ended at.
 fn cut_at(machine: &mut Machine<'_>, cut: Cut, walk: Walk) -> Result<Next, Error> {
     let at = walk.boundary(Seek::Cut(cut).direction());
-    let handle = string(machine.slot(0))?;
-    let (lo, hi) = (walk.lo, walk.hi);
+    let (handle, lo, hi) = (walk.string, walk.lo, walk.hi);
     let heap = &mut *machine.heap;
     let value = match cut {
         Cut::TakeWhile => fresh(heap, handle, lo..at)?,
@@ -462,7 +458,7 @@ fn cut_at(machine: &mut Machine<'_>, cut: Cut, walk: Walk) -> Result<Next, Error
             return Ok(machine.give_values(&[head, tail]));
         }
         Cut::TrimBoth => {
-            let rest = Walk::over(at..hi);
+            let rest = Walk::over(handle, at..hi);
             return seek_from(machine, Seek::Cut(Cut::TrimRight), rest);
         }
     };
@@ -484,7 +480,7 @@ fn fold_from(machine: &mut Machine<'_>, direction: Direction, walk: Walk) -> Res
         let accumulator = machine.slot(ACCUMULATOR);
         return Ok(machine.give(accumulator));
     };
-    let character = character_at(machine, FOLD_LAYOUT, index)?;
+    let character = walk.character(machine.heap, index);
     let accumulator = machine.slot(ACCUMULATOR);
     Ok(call_with(
         machine,
@@ -540,7 +536,7 @@ fn filter_from(machine: &mut Machine<'_>, filter: Filter, walk: Walk) -> Result<
     let Some(index) = walk.asking(Direction::Left) else {
         return finished(machine);
     };
-    let character = character_at(machine, Filter::LAYOUT, index)?;
+    let character = walk.character(machine.heap, index);
     Ok(call_with(
         machine,
         Filter::LAYOUT,

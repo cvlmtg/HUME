@@ -168,6 +168,14 @@ pub(super) struct Controlling {
     pub(super) site: Option<Site>,
 }
 
+/// A running control frame: its activation, and the stack index its slots
+/// start at.
+#[derive(Clone, Copy)]
+pub(super) struct ControlFrame {
+    pub(super) control: ControlIndex,
+    pub(super) base: usize,
+}
+
 /// A control frame's kind, with the stage it has reached and the state it
 /// keeps.
 pub(super) enum Control {
@@ -659,15 +667,14 @@ impl Vm {
             .try_for_each(|slot| procedure(self.stacks[base + slot]).map(drop))
     }
 
-    /// Runs one round of the running frame, the control frame whose kind
-    /// names `control` and whose slots start at the stack index `base`.
+    /// Runs one round of `frame`, the running frame.
     pub(super) fn control_round(
         &mut self,
         heap: &mut Heap,
         natives: &mut dyn Natives,
-        control: ControlIndex,
-        base: usize,
+        frame: ControlFrame,
     ) -> Result<(), Stop> {
+        let ControlFrame { control, base } = frame;
         match self.stacks.controlling(control).control {
             Control::CallWithValues(CallWithValues::Produce) => {
                 self.stacks.controlling(control).control =
@@ -684,44 +691,40 @@ impl Vm {
                 handler,
                 stage,
                 outer,
-            } => Ok(self.handler_round(heap, natives, control, base, handler, stage, outer)?),
+            } => Ok(self.handler_round(heap, natives, frame, handler, stage, outer)?),
             Control::Raise(Raising {
                 raise,
                 stage,
                 raised_in,
                 ..
-            }) => self.raise_round(heap, natives, control, base, raise, stage, raised_in),
+            }) => self.raise_round(heap, natives, frame, raise, stage, raised_in),
             Control::Continuation(stage) => {
-                Ok(self.continuation_round(heap, natives, control, base, stage)?)
+                Ok(self.continuation_round(heap, natives, frame, stage)?)
             }
             Control::Wind { stage, outer } => {
-                Ok(self.wind_round(heap, natives, control, base, stage, outer)?)
+                Ok(self.wind_round(heap, natives, frame, stage, outer)?)
             }
             Control::Leave { kind, stage, .. } => {
                 if let Leaving::After = stage {
                     self.stacks.pop();
                 }
                 match kind {
-                    Leave::Escape { argc } => {
-                        Ok(self.escape_round(heap, natives, control, base, argc)?)
-                    }
-                    Leave::Failing => self.failing_round(heap, natives, control, base),
-                    Leave::Exit(exit) => self.exit_round(heap, natives, control, base, exit),
+                    Leave::Escape { argc } => Ok(self.escape_round(heap, natives, frame, argc)?),
+                    Leave::Failing => self.failing_round(heap, natives, frame),
+                    Leave::Exit(exit) => self.exit_round(heap, natives, frame, exit),
                 }
             }
             Control::MakeParameter(stage) => {
-                Ok(self.make_parameter_round(heap, natives, control, base, stage)?)
+                Ok(self.make_parameter_round(heap, natives, frame, stage)?)
             }
             Control::Parameterize {
                 stage,
                 bindings,
                 outer,
-            } => Ok(self.parameterize_round(heap, natives, control, base, stage, bindings, outer)?),
-            Control::Port(call, stage) => {
-                Ok(self.port_round(heap, natives, control, base, call, stage)?)
-            }
-            Control::Force(stage) => Ok(self.force_round(heap, natives, control, base, stage)?),
-            Control::Print(_) => Ok(self.print_round(heap, control, base)?),
+            } => Ok(self.parameterize_round(heap, natives, frame, stage, bindings, outer)?),
+            Control::Port(call, stage) => Ok(self.port_round(heap, natives, frame, call, stage)?),
+            Control::Force(stage) => Ok(self.force_round(heap, natives, frame, stage)?),
+            Control::Print(_) => Ok(self.print_round(heap, frame)?),
         }
     }
 
@@ -763,8 +766,7 @@ impl Vm {
     fn print_round(
         &mut self,
         heap: &mut Heap,
-        control: ControlIndex,
-        base: usize,
+        ControlFrame { control, base }: ControlFrame,
     ) -> Result<(), Error> {
         let port = self.stacks[base + PRINTED_TO];
         let Control::Print(printing) = &mut self.stacks.controlling(control).control else {
@@ -800,8 +802,7 @@ impl Vm {
         &mut self,
         heap: &mut Heap,
         natives: &mut dyn Natives,
-        control: ControlIndex,
-        base: usize,
+        ControlFrame { control, base }: ControlFrame,
         call: PortCall,
         stage: Porting,
     ) -> Result<(), Error> {
@@ -834,8 +835,7 @@ impl Vm {
         &mut self,
         heap: &mut Heap,
         natives: &mut dyn Natives,
-        control: ControlIndex,
-        base: usize,
+        ControlFrame { control, base }: ControlFrame,
         exit: Exit,
     ) -> Result<(), Stop> {
         if let Exit::Exit = exit
@@ -858,8 +858,7 @@ impl Vm {
         &mut self,
         heap: &mut Heap,
         natives: &mut dyn Natives,
-        control: ControlIndex,
-        base: usize,
+        ControlFrame { control, base }: ControlFrame,
         stage: Forcing,
     ) -> Result<(), Error> {
         let Value::Promise(promise) = self.stacks[base + FORCED] else {
@@ -894,8 +893,7 @@ impl Vm {
         &mut self,
         heap: &mut Heap,
         natives: &mut dyn Natives,
-        control: ControlIndex,
-        base: usize,
+        ControlFrame { control, base }: ControlFrame,
         stage: Capture,
     ) -> Result<(), Error> {
         match stage {
@@ -943,8 +941,7 @@ impl Vm {
         &mut self,
         heap: &mut Heap,
         natives: &mut dyn Natives,
-        control: ControlIndex,
-        base: usize,
+        ControlFrame { control, base }: ControlFrame,
         argc: usize,
     ) -> Result<(), Error> {
         let Value::Native(escape) = self.stacks[base - 1] else {
@@ -1072,8 +1069,7 @@ impl Vm {
         &mut self,
         heap: &mut Heap,
         natives: &mut dyn Natives,
-        control: ControlIndex,
-        base: usize,
+        ControlFrame { control, base }: ControlFrame,
         stage: Winding,
         outer: DynamicEnv,
     ) -> Result<(), Error> {
@@ -1161,8 +1157,7 @@ impl Vm {
         &mut self,
         heap: &mut Heap,
         natives: &mut dyn Natives,
-        control: ControlIndex,
-        base: usize,
+        ControlFrame { control, base }: ControlFrame,
         stage: MakingParameter,
     ) -> Result<(), Error> {
         match stage {
@@ -1190,8 +1185,7 @@ impl Vm {
         &mut self,
         heap: &mut Heap,
         natives: &mut dyn Natives,
-        control: ControlIndex,
-        base: usize,
+        ControlFrame { control, base }: ControlFrame,
         stage: Parameterizing,
         bindings: usize,
         outer: DynamicEnv,
