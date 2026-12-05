@@ -313,13 +313,13 @@ fn an_ordering_that_raises_leaves_the_vector_as_it_was() {
         &mut interpreter,
         &[
             (
-                "(let ((v (vector 9 8 7 6 5 4 3 2 1 0)) (n 0)) \
+                "(let ((v (vector 3 9 1 7 0 8 2 6 4 5)) (n 0)) \
                    (guard (e (#t #f)) \
                      (vector-sort! \
                        (lambda (a b) (set! n (+ n 1)) (if (= n 12) (raise 'stop)) (< a b)) \
                        v)) \
-                   v)",
-                "#(9 8 7 6 5 4 3 2 1 0)",
+                   (list n v))",
+                "(12 #(3 9 1 7 0 8 2 6 4 5))",
             ),
             (
                 "(guard (e ((symbol? e) e)) (list-sort (lambda (a b) (raise 'no)) '(2 1)))",

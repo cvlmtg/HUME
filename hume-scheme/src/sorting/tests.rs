@@ -76,14 +76,26 @@ fn a_sort_asks_at_most_n_times_the_ceiling_of_log2_n_questions() {
 }
 
 #[test]
+fn a_sort_of_ordered_or_reversed_items_asks_one_question_per_neighbouring_pair() {
+    for count in [0, 1, 2, 3, 64, 1000, 20_000] {
+        for keys in &inputs(count)[..2] {
+            let (_, questions) = drive(&keyed(keys), |a, b| a.0 < b.0);
+            assert_eq!(questions, count.saturating_sub(1), "{count} items");
+        }
+    }
+}
+
+#[test]
 fn an_ordering_that_contradicts_itself_still_ends_in_a_permutation() {
     let items = pseudo_random(1000, 1000);
     let mut expected = items.clone();
     expected.sort_unstable();
+    let bound = items.len() * (items.len() as f64).log2().ceil() as usize;
     let permuted = |name: &str, precedes: &mut dyn FnMut(&u64, &u64) -> bool| {
-        let (mut sorted, _) = drive(&items, precedes);
+        let (mut sorted, questions) = drive(&items, precedes);
         sorted.sort_unstable();
         assert_eq!(sorted, expected, "{name}");
+        assert!(questions <= bound, "{name}: {questions} questions");
     };
     permuted("always true", &mut |_, _| true);
     permuted("always false", &mut |_, _| false);
@@ -212,6 +224,16 @@ fn a_median_finds_the_middle_items_of_an_odd_and_an_even_run() {
                 assert_eq!(items[count / 2 - 1], expected[count / 2 - 1], "{keys:?}");
                 assert_eq!(items[count / 2], expected[count / 2], "{keys:?}");
             }
+        }
+    }
+}
+
+#[test]
+fn an_even_median_scans_the_upper_half_for_its_minimum() {
+    for count in [2, 10, 100, 1000] {
+        for keys in select_inputs(count) {
+            let lower = select(&keys, count / 2 - 1).1;
+            assert_eq!(median(&keys).1, lower + count / 2 - 1, "{keys:?}");
         }
     }
 }

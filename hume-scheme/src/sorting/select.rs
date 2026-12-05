@@ -1,8 +1,6 @@
 //! Selection of the k-th smallest of a run of items, which asks one question
 //! at a time.
 
-use std::ops::Range;
-
 use super::merge::Step;
 
 /// The size of the groups whose medians choose a pivot.
@@ -288,9 +286,48 @@ impl Insertion {
 /// `len / 2`, and for an even `len` also the one of rank `len / 2 - 1`.
 pub(crate) struct Median {
     select: Select,
-    /// The items after the lower middle one, when the upper one is still to
-    /// be found among them.
-    upper: Option<Range<usize>>,
+    selecting: bool,
+    /// The scan of the items after the lower middle one, which finds the
+    /// upper middle one of an even run: each of them is at least the lower.
+    upper: Option<Minimum>,
+}
+
+/// The scan for the item of `start..end` that no other item of it precedes,
+/// which it moves to `start`.
+struct Minimum {
+    start: usize,
+    best: usize,
+    next: usize,
+    end: usize,
+}
+
+impl Minimum {
+    fn new(start: usize, end: usize) -> Self {
+        Self {
+            start,
+            best: start,
+            next: start + 1,
+            end,
+        }
+    }
+
+    fn run<T: Copy>(&mut self, items: &mut [T], answer: Option<bool>) -> Step {
+        if let Some(precedes) = answer {
+            if precedes {
+                self.best = self.next;
+            }
+            self.next += 1;
+        }
+        if self.next >= self.end {
+            items.swap(self.start, self.best);
+            Step::Done
+        } else {
+            Step::Ask {
+                subject: self.next,
+                object: self.best,
+            }
+        }
+    }
 }
 
 impl Median {
@@ -298,11 +335,13 @@ impl Median {
         if len >= 2 && len.is_multiple_of(2) {
             Self {
                 select: Select::new(0, len, len / 2 - 1),
-                upper: Some(len / 2..len),
+                selecting: true,
+                upper: Some(Minimum::new(len / 2, len)),
             }
         } else {
             Self {
                 select: Select::new(0, len, len / 2),
+                selecting: true,
                 upper: None,
             }
         }
@@ -312,14 +351,15 @@ impl Median {
     /// run is at `len / 2`, and the two middle ones of an even run are at
     /// `len / 2 - 1` and `len / 2`.
     pub(crate) fn run<T: Copy>(&mut self, items: &mut [T], mut answer: Option<bool>) -> Step {
-        loop {
+        if self.selecting {
             match self.select.run(items, answer.take()) {
-                Step::Done => match self.upper.take() {
-                    Some(upper) => self.select = Select::new(upper.start, upper.end, upper.start),
-                    None => return Step::Done,
-                },
+                Step::Done => self.selecting = false,
                 ask => return ask,
             }
+        }
+        match &mut self.upper {
+            Some(upper) => upper.run(items, answer),
+            None => Step::Done,
         }
     }
 }
