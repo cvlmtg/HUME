@@ -634,7 +634,7 @@ impl Iterator for Spine<'_> {
                 }
                 Some(Element { stx, holder: None })
             }
-            Cursor::Pairs(walk) => match walk.next(self.heap) {
+            Cursor::Pairs(walk) => match walk.next_inline(self.heap) {
                 Step::Pair(holder) => Some(Element {
                     stx: Stx::of(self.heap.car(holder)),
                     holder: Some(holder),

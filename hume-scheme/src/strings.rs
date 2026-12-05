@@ -147,6 +147,26 @@ pub(crate) fn fresh(
     Ok(Value::String(heap.alloc_text(text)))
 }
 
+/// The list of new strings of the characters each of `ranges` names in
+/// `string`. The source is looked up once and every piece copied before any
+/// is allocated.
+pub(crate) fn fresh_list(
+    heap: &mut Heap,
+    string: StringHandle,
+    ranges: impl IntoIterator<Item = Range<usize>>,
+) -> Result<Value, Error> {
+    let source = heap.string(string);
+    let texts = ranges
+        .into_iter()
+        .map(|range| Text::copied(source.slice(range)))
+        .collect::<Result<Vec<_>, _>>()?;
+    let strings: Vec<Value> = texts
+        .into_iter()
+        .map(|text| Value::String(heap.alloc_text(text)))
+        .collect();
+    Ok(lists::from_slice(heap, &strings))
+}
+
 /// The arguments of a call from the one at `from` on, which are none when
 /// the call has fewer.
 pub(crate) fn optional(arguments: &[Value], from: usize) -> &[Value] {

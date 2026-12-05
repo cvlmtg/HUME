@@ -4,11 +4,10 @@
 use std::ops::Range;
 
 use super::search::{Direction, Matcher};
-use super::{Grammar, fresh, optional, string};
+use super::{Grammar, fresh_list, optional, string};
 use crate::builtin::{Builtin, index};
 use crate::error::Error;
 use crate::heap::{Heap, StringHandle, StringText};
-use crate::lists;
 use crate::sequence::{Bounds, range_of};
 use crate::value::Value;
 
@@ -21,15 +20,13 @@ fn segment(heap: &mut Heap, argument: Value, k: Value) -> Result<Value, Error> {
         return Err(Error::zero_segment_length(k));
     }
     let length = heap.string(handle).char_count();
-    let mut pieces = Vec::with_capacity(length.div_ceil(size));
-    for start in (0..length).step_by(size) {
-        pieces.push(fresh(
-            heap,
-            handle,
-            start..start.saturating_add(size).min(length),
-        )?);
-    }
-    Ok(lists::from_slice(heap, &pieces))
+    fresh_list(
+        heap,
+        handle,
+        (0..length)
+            .step_by(size)
+            .map(|start| start..start.saturating_add(size).min(length)),
+    )
 }
 
 /// The limit of `string-split`: how many splits it may make, or `None` for
@@ -120,11 +117,7 @@ fn split(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
         }
         _ => {}
     }
-    let strings = ranges
-        .into_iter()
-        .map(|piece| fresh(heap, handle, piece))
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(lists::from_slice(heap, &strings))
+    fresh_list(heap, handle, ranges)
 }
 
 pub(crate) const PROCEDURES: &[Builtin] = &[

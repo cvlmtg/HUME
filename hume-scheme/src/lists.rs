@@ -131,6 +131,15 @@ impl Walk {
     }
 
     pub(crate) fn next(&mut self, heap: &Heap) -> Step {
+        self.next_inline(heap)
+    }
+
+    /// [`Walk::next`] inlined into its caller: for a loop whose per-element
+    /// work is small enough that a call per step shows, such as the
+    /// expander's walk over a syntax list. The list procedures call `next`,
+    /// whose inlining the compiler judges per caller.
+    #[inline(always)]
+    pub(crate) fn next_inline(&mut self, heap: &Heap) -> Step {
         step(heap, &mut self.rest, |pair| self.trail.meets(pair))
     }
 
