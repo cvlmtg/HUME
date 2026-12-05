@@ -6,6 +6,7 @@
 use rustc_hash::FxHashSet;
 
 use super::LibraryNamePart;
+use super::standard;
 use crate::boxes;
 use crate::builtin::{Builtin, Variable, located};
 use crate::comparators;
@@ -43,7 +44,7 @@ impl Member {
 /// identifier has one binding in every library that exports it.
 pub(super) struct ProvidedLibrary {
     name: &'static [Member],
-    standard: &'static [&'static str],
+    standard: &'static [&'static [&'static str]],
     tables: &'static [&'static [Builtin]],
     variables: &'static [Variable],
     syntax: &'static [Symbol],
@@ -51,9 +52,10 @@ pub(super) struct ProvidedLibrary {
 
 impl ProvidedLibrary {
     /// The names the library exports as the standard environment's
-    /// bindings.
+    /// bindings, in the name lists of the standard libraries it shares them
+    /// with.
     pub(super) fn standard(&self) -> impl Iterator<Item = &'static str> {
-        self.standard.iter().copied()
+        self.standard.iter().flat_map(|names| names.iter().copied())
     }
 
     /// The name of each procedure, each variable and each syntax keyword the
@@ -103,8 +105,8 @@ const SRFI_152_STANDARD: &[&str] = &[
     "string-copy!",
 ];
 
-/// The names `(srfi 1)` shares with the standard libraries.
-const SRFI_1_STANDARD: &[&str] = &[
+/// The names `(srfi 1)` shares with `(scheme base)`.
+const SRFI_1_BASE: &[&str] = &[
     "cons",
     "list",
     "make-list",
@@ -117,30 +119,6 @@ const SRFI_1_STANDARD: &[&str] = &[
     "cadr",
     "cdar",
     "cddr",
-    "caaar",
-    "caadr",
-    "cadar",
-    "caddr",
-    "cdaar",
-    "cdadr",
-    "cddar",
-    "cdddr",
-    "caaaar",
-    "caaadr",
-    "caadar",
-    "caaddr",
-    "cadaar",
-    "cadadr",
-    "caddar",
-    "cadddr",
-    "cdaaar",
-    "cdaadr",
-    "cdadar",
-    "cdaddr",
-    "cddaar",
-    "cddadr",
-    "cdddar",
-    "cddddr",
     "list-ref",
     "length",
     "append",
@@ -244,7 +222,7 @@ const LIBRARIES: &[ProvidedLibrary] = &[
     },
     ProvidedLibrary {
         name: &[SRFI, Member::Integer(1)],
-        standard: SRFI_1_STANDARD,
+        standard: &[SRFI_1_BASE, standard::CXR],
         tables: &[
             lists::shape::PROCEDURES,
             lists::parts::PROCEDURES,
@@ -271,7 +249,7 @@ const LIBRARIES: &[ProvidedLibrary] = &[
     },
     ProvidedLibrary {
         name: &[SRFI, Member::Integer(152)],
-        standard: SRFI_152_STANDARD,
+        standard: &[SRFI_152_STANDARD],
         tables: &[
             strings::slice::PROCEDURES,
             strings::affix::PROCEDURES,
