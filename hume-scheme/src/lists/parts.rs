@@ -5,7 +5,7 @@ use super::{Builder, Step, Walk, element, list_tail};
 use crate::builtin::{Builtin, index};
 use crate::error::Error;
 use crate::heap::{Heap, OutOfMemory, PairHandle};
-use crate::operation::Operation;
+use crate::operation::{Operation, Twin};
 use crate::value::Value;
 
 use super::operation::ListOperation;
@@ -178,8 +178,8 @@ pub(crate) const PROCEDURES: &[Builtin] = &[
     Builtin::binary("take-right", take_right),
     Builtin::binary("drop-right", drop_right),
     Builtin::binary("drop-right!", drop_right),
-    Builtin::operation(Operation::List(ListOperation::SplitAt)),
-    Builtin::operation(Operation::List(ListOperation::SplitAtLinear)),
+    Builtin::operation(Operation::List(ListOperation::SplitAt(Twin::Pure))),
+    Builtin::operation(Operation::List(ListOperation::SplitAt(Twin::Linear))),
     Builtin::unary("last", last),
     Builtin::unary("last-pair", last_pair),
 ];

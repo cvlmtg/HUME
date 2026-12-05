@@ -16,18 +16,16 @@ use super::select::{self, Select};
 use super::set::{self, Lset};
 use super::unfold::{self, Side, Stage};
 use crate::error::Error;
-use crate::maps::Twin;
-use crate::operation::{Answer, Machine, Next};
+use crate::operation::{Answer, Machine, Next, Twin};
 
 /// A procedure of SRFI 1 the VM carries out as an operation.
 #[derive(Clone, Copy)]
 pub(crate) enum ListOperation {
     /// `car+cdr`: the car and the cdr of a pair.
     CarCdr,
-    /// `split-at`: the first `k` elements of a list, and what is left.
-    SplitAt,
-    /// `split-at!`, which is `split-at`.
-    SplitAtLinear,
+    /// `split-at` or `split-at!`: the first `k` elements of a list, and what is
+    /// left.
+    SplitAt(Twin),
     /// `unzip2`, ..., `unzip5`: the lists of the first elements, the second
     /// elements and so on of a list of tuples.
     Unzip2,
@@ -134,8 +132,8 @@ impl ListOperation {
     pub(crate) const fn name(self) -> &'static str {
         match self {
             Self::CarCdr => "car+cdr",
-            Self::SplitAt => "split-at",
-            Self::SplitAtLinear => "split-at!",
+            Self::SplitAt(Twin::Pure) => "split-at",
+            Self::SplitAt(Twin::Linear) => "split-at!",
             Self::Unzip2 => "unzip2",
             Self::Unzip3 => "unzip3",
             Self::Unzip4 => "unzip4",
@@ -168,7 +166,7 @@ impl ListOperation {
 
     pub(crate) fn accepts(self, argc: usize) -> bool {
         match self {
-            Self::SplitAt | Self::SplitAtLinear | Self::Tabulate => argc == 2,
+            Self::SplitAt(_) | Self::Tabulate => argc == 2,
             Self::CarCdr | Self::Unzip2 | Self::Unzip3 | Self::Unzip4 | Self::Unzip5 => argc == 1,
             Self::Count
             | Self::AppendMap(_)
@@ -195,7 +193,7 @@ impl ListOperation {
                 let values = [machine.heap.car(pair), machine.heap.cdr(pair)];
                 Ok(machine.give_values(&values))
             }
-            Self::SplitAt | Self::SplitAtLinear => {
+            Self::SplitAt(_) => {
                 let (prefix, rest) = split(machine.heap, machine.slot(0), machine.slot(1))?;
                 Ok(machine.give_values(&[prefix, rest]))
             }

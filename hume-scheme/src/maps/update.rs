@@ -25,8 +25,8 @@ use super::range::{self, Cut, Side};
 use super::relate;
 use super::search;
 use super::{
-    Collection, Kind, Trie, Twin, UNREAD, alist_entries, alternating, counts, slot_mapping, take,
-    tree, trie,
+    Collection, Kind, Trie, UNREAD, alist_entries, alternating, counts, slot_mapping, take, tree,
+    trie,
 };
 use crate::builtin::{self, Builtin};
 use crate::comparators::hash::stored_hash;
@@ -34,7 +34,7 @@ use crate::comparators::{self, Question, ask, holds};
 use crate::error::Error;
 use crate::heap::{ComparatorHandle, Heap, MappingHandle, MappingSlot, TreeNode, TreeNodeHandle};
 use crate::lists;
-use crate::operation::{Answer, Machine, Next, Operation, Pending};
+use crate::operation::{Answer, Machine, Next, Operation, Pending, Twin};
 use crate::value::Value;
 
 /// The procedures of `$kind`, named from `$prefix`, that take a caller's

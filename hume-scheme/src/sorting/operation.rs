@@ -7,8 +7,7 @@ use super::selects::{self, Selecting, Selection};
 use super::sorts::{self, Sorting};
 use super::{Sequence, Stability, check};
 use crate::error::Error;
-use crate::maps::Twin;
-use crate::operation::{Answer, Machine, Next};
+use crate::operation::{Answer, Machine, Next, Twin};
 
 /// A procedure of SRFI 132 the VM carries out as an operation.
 #[derive(Clone, Copy)]

@@ -15,9 +15,8 @@ use super::sort::Sort;
 use super::{ORDERING, SEQUENCE};
 use crate::error::Error;
 use crate::heap::VectorHandle;
-use crate::maps::Twin;
 use crate::numbers::{ratio, sum};
-use crate::operation::{Machine, Next, Pending};
+use crate::operation::{Machine, Next, Pending, Twin};
 use crate::sequence::Indexed;
 use crate::value::{Value, eqv, procedure};
 

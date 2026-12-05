@@ -10,8 +10,7 @@ use super::{Held, ORDERING, Sequence, store};
 use crate::error::Error;
 use crate::heap::VectorHandle;
 use crate::lists;
-use crate::maps::Twin;
-use crate::operation::{Machine, Next, Pending};
+use crate::operation::{Machine, Next, Pending, Twin};
 use crate::sequence::Sliced;
 use crate::value::{Value, procedure};
 

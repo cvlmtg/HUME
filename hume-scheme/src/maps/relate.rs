@@ -24,8 +24,8 @@
 use super::tree::Direction;
 use super::update::{self, Place, Rule, Then};
 use super::{
-    Collection, Kind, Progress, Twin, answer_truth, collections, comparable, counts,
-    slot_collection, take_all, take_each,
+    Collection, Kind, Progress, answer_truth, collections, comparable, counts, slot_collection,
+    take_all, take_each,
 };
 use std::convert::Infallible;
 
@@ -35,7 +35,7 @@ use crate::comparators::hash::hash_value;
 use crate::comparators::{self, Chained, Question, ask, holds};
 use crate::error::Error;
 use crate::heap::{ComparatorHandle, Entry};
-use crate::operation::{Answer, Machine, Next, Operation, Pending};
+use crate::operation::{Answer, Machine, Next, Operation, Pending, Twin};
 use crate::value::Value;
 
 /// The index within the block of the collection the entries come from.

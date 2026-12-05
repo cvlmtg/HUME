@@ -14,8 +14,7 @@ use crate::builtin::Builtin;
 use crate::equivalence::Prepared;
 use crate::error::Error;
 use crate::heap::{Heap, PairHandle};
-use crate::maps::Twin;
-use crate::operation::{Answer, Machine, Next, Operation, Pending};
+use crate::operation::{Answer, Machine, Next, Operation, Pending, Twin};
 use crate::value::{Value, procedure};
 
 /// The procedures of `(srfi 1)` that delete.

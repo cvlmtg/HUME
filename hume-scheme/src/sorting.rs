@@ -33,8 +33,7 @@ use crate::builtin::Builtin;
 use crate::error::Error;
 use crate::heap::{Heap, PairHandle, VectorHandle, Writable};
 use crate::lists;
-use crate::maps::Twin;
-use crate::operation::{Machine, Operation};
+use crate::operation::{Machine, Operation, Twin};
 use crate::sequence::{Bounds, range_of};
 use crate::value::Value;
 

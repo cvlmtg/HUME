@@ -15,8 +15,7 @@ use super::pairs;
 use crate::builtin::Builtin;
 use crate::code::{ListLoop, Loop, Protocol};
 use crate::error::Error;
-use crate::maps::Twin;
-use crate::operation::{Awaits, Machine, Next, Operation, Pending};
+use crate::operation::{Awaits, Machine, Next, Operation, Pending, Twin};
 use crate::value::{Value, procedure};
 
 /// The procedures of `(srfi 1)` that map by calling a procedure back.

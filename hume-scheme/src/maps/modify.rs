@@ -10,10 +10,10 @@
 //! procedures stay in the slots, so a collection during a call finds them.
 
 use super::update::{self, Place, Then};
-use super::{Collection, Kind, Twin, take};
+use super::{Collection, Kind, take};
 use crate::builtin::Builtin;
 use crate::error::Error;
-use crate::operation::{Answer, Machine, Next, Operation, Pending};
+use crate::operation::{Answer, Machine, Next, Operation, Pending, Twin};
 use crate::value::Value;
 
 /// The procedures that change a collection of `$kind` by calling a

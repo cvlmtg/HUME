@@ -8,14 +8,12 @@
 //! second. Under another comparator every key is checked, as the keys of an
 //! ordered construction are.
 
-use super::{
-    End, Ending, Kind, Twin, admit, header, ordered_comparator, slot_mapping, take_all, tree,
-};
+use super::{End, Ending, Kind, admit, header, ordered_comparator, slot_mapping, take_all, tree};
 use crate::builtin::Builtin;
 use crate::comparators::{self, Question, ask, holds};
 use crate::error::Error;
 use crate::heap::{ComparatorHandle, Heap, MappingHandle};
-use crate::operation::{Answer, Machine, Next, Operation, Pending};
+use crate::operation::{Answer, Machine, Next, Operation, Pending, Twin};
 use crate::value::Value;
 
 pub(crate) const PROCEDURES: &[Builtin] = &[

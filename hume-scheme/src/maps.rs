@@ -67,7 +67,7 @@ use crate::heap::{
     MappingSlot, SetHandle,
 };
 use crate::lists;
-use crate::operation::{Answer, Machine, Next, Operation, Pending};
+use crate::operation::{Answer, Machine, Next, Operation, Pending, Twin};
 use crate::value::Value;
 use tree::Direction;
 use update::{Numbers, Place};
@@ -789,15 +789,6 @@ pub(crate) struct Appending {
     ending: Ending,
 }
 
-/// Whether a procedure is the pure one or its linear twin. A linear twin of
-/// SRFI 146 spends the mappings it takes; one of SRFI 1 changes no argument;
-/// one of SRFI 132 stores a vector sort's result in the vector.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Twin {
-    Pure,
-    Linear,
-}
-
 /// `value` as a mapping, for an argument whose template is mapping: it
 /// raises on a value that is none, and on a mapping a linear update spent.
 fn mapping(heap: &Heap, value: Value) -> Result<MappingHandle, Error> {
@@ -837,8 +828,8 @@ fn bag(value: Value) -> Result<BagHandle, Error> {
 }
 
 /// `value` as a collection of kind `kind` the procedure of kind `twin`
-/// takes: a linear twin spends it, which is done once its argument is known
-/// to be one.
+/// takes: a linear twin spends it, as SRFI 146's linear updates spend the
+/// mappings they take, which is done once its argument is known to be one.
 fn take(heap: &mut Heap, value: Value, kind: Kind, twin: Twin) -> Result<Collection, Error> {
     let taken = narrow(heap, value, kind)?;
     if twin == Twin::Linear {

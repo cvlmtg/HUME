@@ -14,8 +14,7 @@ use super::operation::{ListOperation, ListPending};
 use super::{Builder, Walk, proper_length};
 use crate::builtin::Builtin;
 use crate::error::Error;
-use crate::maps::Twin;
-use crate::operation::{Machine, Next, Operation, Pending};
+use crate::operation::{Machine, Next, Operation, Pending, Twin};
 use crate::value::{Value, procedure};
 
 /// The procedures of `(srfi 1)` that treat lists as sets.

@@ -18,12 +18,12 @@
 //! invoked one outside tail position.
 
 use super::update::{self, Numbers, Place, Then};
-use super::{Collection, Kind, Twin, slot_collection, take};
+use super::{Collection, Kind, slot_collection, take};
 use crate::builtin::Builtin;
 use crate::comparators::hash::{hash_value, stored_hash};
 use crate::error::Error;
 use crate::heap::{VectorHandle, Writable};
-use crate::operation::{Answer, Awaits, Machine, Next, Operation, Pending};
+use crate::operation::{Answer, Awaits, Machine, Next, Operation, Pending, Twin};
 use crate::value::{Value, eqv, procedure};
 
 /// SRFI 146: `(mapping-search mapping key failure success)`.

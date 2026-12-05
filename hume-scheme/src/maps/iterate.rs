@@ -21,12 +21,12 @@
 
 use super::sink::Sink;
 use super::tree::Direction;
-use super::{Collection, Kind, Progress, Twin, slot_collection, take};
+use super::{Collection, Kind, Progress, slot_collection, take};
 use crate::builtin::Builtin;
 use crate::comparators;
 use crate::error::Error;
 use crate::lists;
-use crate::operation::{Answer, Awaits, Machine, Next, Operation, Pending};
+use crate::operation::{Answer, Awaits, Machine, Next, Operation, Pending, Twin};
 use crate::value::{Value, procedure};
 
 /// The procedures that call a procedure on each entry of a collection of

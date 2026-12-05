@@ -5,8 +5,9 @@ use std::ops::Range;
 
 use super::tree;
 use super::update::Position;
-use super::{Twin, with_tree};
+use super::with_tree;
 use crate::heap::{Heap, MappingHandle};
+use crate::operation::Twin;
 use crate::value::Value;
 
 /// Which neighbour of a key `mapping-key-predecessor` or

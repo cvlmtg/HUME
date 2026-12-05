@@ -11,8 +11,7 @@ use super::forward::{Items, Tuple, builder, push_builder, push_kept, push_tuple,
 use super::operation::{ListOperation, ListPending};
 use crate::builtin::Builtin;
 use crate::error::Error;
-use crate::maps::Twin;
-use crate::operation::{Awaits, Machine, Next, Operation, Pending};
+use crate::operation::{Awaits, Machine, Next, Operation, Pending, Twin};
 use crate::value::{Value, procedure};
 
 /// The procedures of `(srfi 1)` that filter and partition.

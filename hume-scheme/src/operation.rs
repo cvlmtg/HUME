@@ -31,10 +31,18 @@ use crate::maps::search::{self, Continuation};
 use crate::maps::sink::Sink;
 use crate::maps::unfold::{self, Unfolding};
 use crate::maps::update::{self, Locating, Lookup, Update};
-use crate::maps::{self, Appending, End, Kind, Source, Twin};
+use crate::maps::{self, Appending, End, Kind, Source};
 use crate::sorting::operation::{SortOperation, SortPending};
 use crate::strings::operation::{StringOperation, StringPending};
 use crate::value::Value;
+
+/// Whether a procedure is the pure one or the linear twin the SRFI names with
+/// a `!`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Twin {
+    Pure,
+    Linear,
+}
 
 /// A builtin the VM carries out as an operation, with what tells its
 /// variants apart.
