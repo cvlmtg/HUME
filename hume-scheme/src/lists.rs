@@ -136,8 +136,8 @@ impl Walk {
 
     /// [`Walk::next`] inlined into its caller: for a loop whose per-element
     /// work is small enough that a call per step shows, such as the
-    /// expander's walk over a syntax list. The list procedures call `next`,
-    /// whose inlining the compiler judges per caller.
+    /// expander's walk over a syntax list and [`Pairs::next`]. The other
+    /// walks call `next`, whose inlining the compiler judges per caller.
     #[inline(always)]
     pub(crate) fn next_inline(&mut self, heap: &Heap) -> Step {
         step(heap, &mut self.rest, |pair| self.trail.meets(pair))
@@ -334,9 +334,12 @@ pub(crate) fn pairs(list: Value) -> Pairs {
 
 impl Pairs {
     /// The next pair, `None` after the last pair of a proper list, or why
-    /// the list has no end.
+    /// the list has no end. Inlined with its walk into the caller's loop,
+    /// which then keeps the walk in registers; inlined later, the walk stays
+    /// in memory and each step waits on storing and reloading it.
+    #[inline(always)]
     pub(crate) fn next(&mut self, heap: &Heap) -> Option<Result<PairHandle, Error>> {
-        match self.walk.next(heap) {
+        match self.walk.next_inline(heap) {
             Step::Pair(pair) => Some(Ok(pair)),
             Step::End(tail) => match ended(self.list, tail) {
                 Ok(()) => None,
