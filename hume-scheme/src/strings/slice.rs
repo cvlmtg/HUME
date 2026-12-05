@@ -81,16 +81,21 @@ fn replace(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
 
 /// `string-replicate`: the characters `from` up to `to` of the substring
 /// read as repeating without end in both directions.
-fn replicate(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
-    let (handle, range) =
-        range_of::<StringHandle>(heap, arguments[0], Bounds::trailing(optional(arguments, 3)))?;
+fn replicate(
+    heap: &mut Heap,
+    string_argument: Value,
+    from_argument: Value,
+    to_argument: Value,
+    bounds: Bounds,
+) -> Result<Value, Error> {
+    let (handle, range) = range_of::<StringHandle>(heap, string_argument, bounds)?;
     let exact = |value| match value {
         Value::Fixnum(n) => Ok(n),
         _ => Err(Error::not_an_exact_integer(value)),
     };
-    let (from, to) = (exact(arguments[1])?, exact(arguments[2])?);
+    let (from, to) = (exact(from_argument)?, exact(to_argument)?);
     if from > to {
-        return Err(Error::replication_reversed(arguments[1], arguments[2]));
+        return Err(Error::replication_reversed(from_argument, to_argument));
     }
     let size = to.checked_sub(from).map(Value::Fixnum);
     let count = usize::try_from(to.abs_diff(from)).map_err(|_| Error::out_of_memory(size))?;
@@ -99,9 +104,9 @@ fn replicate(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
             fresh(heap, handle, range)
         } else {
             Err(Error::replication_of_empty(
-                arguments[0],
-                arguments[1],
-                arguments[2],
+                string_argument,
+                from_argument,
+                to_argument,
             ))
         };
     }
@@ -137,5 +142,5 @@ pub(crate) const PROCEDURES: &[Builtin] = &[
         pad(heap, arguments, Side::Right)
     }),
     Builtin::between("string-replace", 4, 6, replace),
-    Builtin::between("string-replicate", 3, 5, replicate),
+    Builtin::ranged3("string-replicate", replicate),
 ];

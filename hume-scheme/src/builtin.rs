@@ -327,21 +327,17 @@ impl Direct {
                 _ => wrong_number(operator, arguments),
             },
             Self::Ranged1(f) => match *arguments {
-                [a] => f(heap, a, Bounds::Whole),
-                [a, start] => f(heap, a, Bounds::From(start)),
-                [a, start, end] => f(heap, a, Bounds::Within(start, end)),
+                [a, ref rest @ ..] if rest.len() <= 2 => f(heap, a, Bounds::trailing(rest)),
                 _ => wrong_number(operator, arguments),
             },
             Self::Ranged2(f) => match *arguments {
-                [a, b] => f(heap, a, b, Bounds::Whole),
-                [a, b, start] => f(heap, a, b, Bounds::From(start)),
-                [a, b, start, end] => f(heap, a, b, Bounds::Within(start, end)),
+                [a, b, ref rest @ ..] if rest.len() <= 2 => f(heap, a, b, Bounds::trailing(rest)),
                 _ => wrong_number(operator, arguments),
             },
             Self::Ranged3(f) => match *arguments {
-                [a, b, c] => f(heap, a, b, c, Bounds::Whole),
-                [a, b, c, start] => f(heap, a, b, c, Bounds::From(start)),
-                [a, b, c, start, end] => f(heap, a, b, c, Bounds::Within(start, end)),
+                [a, b, c, ref rest @ ..] if rest.len() <= 2 => {
+                    f(heap, a, b, c, Bounds::trailing(rest))
+                }
                 _ => wrong_number(operator, arguments),
             },
             Self::Leading(f) => match *arguments {

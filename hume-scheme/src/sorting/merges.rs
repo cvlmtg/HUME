@@ -59,12 +59,8 @@ fn bounds(machine: &Machine<'_>, target: bool) -> (Bounds, Bounds, Bounds) {
     } else {
         (&[][..], optional)
     };
-    let (first, second) = ranges.split_at(ranges.len().min(2));
-    (
-        Bounds::trailing(start),
-        Bounds::trailing(first),
-        Bounds::trailing(second),
-    )
+    let (first, second) = Bounds::pair(ranges);
+    (Bounds::trailing(start), first, second)
 }
 
 /// Whether the non-empty ranges `a` and `b` share an index.

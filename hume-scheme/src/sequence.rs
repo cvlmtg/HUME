@@ -183,6 +183,13 @@ impl Bounds {
         }
     }
 
+    /// The bounds of two sequences whose optional `start` and `end` follow
+    /// one another in `optional`: the first sequence's, then the second's.
+    pub(crate) fn pair(optional: &[Value]) -> (Self, Self) {
+        let (first, second) = optional.split_at(optional.len().min(2));
+        (Self::trailing(first), Self::trailing(second))
+    }
+
     fn start(self) -> Option<Value> {
         match self {
             Self::Whole => None,

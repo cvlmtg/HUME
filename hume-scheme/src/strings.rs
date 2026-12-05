@@ -160,10 +160,9 @@ pub(crate) fn substrings<'h>(
     heap: &'h Heap,
     arguments: &[Value],
 ) -> Result<((StringText<'h>, usize), StringText<'h>), Error> {
-    let tail = optional(arguments, 2);
-    let (first, second) = tail.split_at(tail.len().min(2));
-    let (one, span) = range_of::<StringHandle>(heap, arguments[0], Bounds::trailing(first))?;
-    let (other, range) = range_of::<StringHandle>(heap, arguments[1], Bounds::trailing(second))?;
+    let (first, second) = Bounds::pair(optional(arguments, 2));
+    let (one, span) = range_of::<StringHandle>(heap, arguments[0], first)?;
+    let (other, range) = range_of::<StringHandle>(heap, arguments[1], second)?;
     Ok((
         (heap.string(one).slice(span.clone()), span.start),
         heap.string(other).slice(range),
