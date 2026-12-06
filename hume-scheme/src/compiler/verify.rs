@@ -279,6 +279,7 @@ fn pass(
                 write(&mut written, dst)?;
             }
             Instr::SetGlobal { src, .. } | Instr::DefineGlobal { src, .. } => read(&written, src)?,
+            Instr::UnbindGlobal { .. } => {}
             Instr::PatchCapture { closure, src, .. } => {
                 read(&written, closure)?;
                 read(&written, src)?;

@@ -20,9 +20,22 @@
 //! to an identifier before it is imported. However, a REPL should permit
 //! these actions." The interaction environment permits the import and the
 //! definition: a later import rebinds the name, and a definition binds it
-//! to a new location. The name means that location at once, as a name no
-//! definition bound does, so the definition's own expression and the rest
-//! of its form refer to it, while code compiled before keeps the import.
+//! to a location that is unbound until the definition has run. The name
+//! means that location at once, as a name no definition bound does, so the
+//! definition's own expression and the rest of its form refer to it.
+//!
+//! A procedure compiled before the definition follows it when it can. The
+//! first procedure of an interaction environment that reads an imported
+//! variable decides where the environment's procedures read it, as
+//! [`Reads`] has it. A constant that is no standard location is read at a
+//! location of the environment's own that holds its value, which the
+//! definition binds. A standard location is read where it is, since a call
+//! of one is compiled into the op or the native it runs, and so is a
+//! variable its library may assign, since a copy of it would not follow
+//! the assignment: a definition of either after such a read is refused. A
+//! reference no scope encloses runs once with its form, so it decides
+//! nothing.
+//!
 //! An open environment, which a program's or a library's forms are compiled
 //! in, refuses both: an import of a name that another import bound
 //! differently, or that a definition or a reference bound first, stops the
@@ -96,12 +109,47 @@ pub(super) enum Meaning {
     Unbound(Option<GlobalSlot>),
 }
 
-/// A binding a name or an inserted identifier means, `assignable` when it
-/// is a variable of the environment's own, not an imported one nor a
-/// constant.
+/// A binding a name or an inserted identifier means, with how the
+/// environment holds it.
 pub(super) struct Bound {
     pub(super) binding: Binding,
-    pub(super) assignable: bool,
+    pub(super) hold: Hold,
+}
+
+/// How an environment holds a binding.
+#[derive(Clone, Copy)]
+pub(super) enum Hold {
+    /// A variable of the environment's own that is no constant, which a
+    /// `set!` assigns.
+    Own,
+    /// Syntax, or a constant of the environment's own.
+    Fixed,
+    /// An import, which no `set!` assigns.
+    Imported(Reads),
+}
+
+/// Where the code of an environment reads a variable the environment
+/// imports.
+#[derive(Clone, Copy)]
+pub(super) enum Reads {
+    /// No procedure of an interaction environment has read it. The first
+    /// that does decides.
+    Undecided,
+    /// At the import's own location.
+    Direct,
+    /// At this location of the environment's own, which holds the value of
+    /// the import, a constant.
+    Own(GlobalSlot),
+}
+
+/// The location a top-level definition binds.
+#[derive(Clone, Copy)]
+pub(super) struct Target {
+    pub(super) slot: GlobalSlot,
+    /// Whether procedures compiled before the definition read the location
+    /// as the import its name was. The definition unbinds it before its
+    /// expression runs.
+    pub(super) read: bool,
 }
 
 /// The binding of one name.
@@ -109,8 +157,15 @@ pub(super) struct Bound {
 enum Entry {
     /// A binding of the environment's own.
     Own(Binding),
-    /// The binding of the library an import brought it from.
+    /// The binding of the library an import brought it from, which the
+    /// environment's code reads where it is: [`Reads::Direct`].
     Imported(Binding),
+    /// An import of an interaction environment that, when it is a variable,
+    /// none of its procedures has read: [`Reads::Undecided`].
+    Undecided(Binding),
+    /// An imported variable that the procedures of an interaction
+    /// environment read at `own`: [`Reads::Own`].
+    Copied { binding: Binding, own: GlobalSlot },
     /// The syntax binding `binding`, the environment's own or imported, of
     /// a name that a definition bound to the location `pending` while it
     /// was syntax. The location becomes the binding once it holds a value.
@@ -120,10 +175,18 @@ enum Entry {
     },
 }
 
+// An environment holds one per name it binds, and an interaction environment
+// binds every name it imports.
+const _: () = assert!(mem::size_of::<Entry>() == 24);
+
 impl Entry {
     fn binding(&self) -> &Binding {
         match self {
-            Self::Own(binding) | Self::Imported(binding) | Self::Syntax { binding, .. } => binding,
+            Self::Own(binding)
+            | Self::Imported(binding)
+            | Self::Undecided(binding)
+            | Self::Copied { binding, .. }
+            | Self::Syntax { binding, .. } => binding,
         }
     }
 }
@@ -132,7 +195,7 @@ impl Entry {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
     /// A REPL's: an import rebinds a name, and a definition binds an
-    /// imported name to a new location.
+    /// imported name to a location its procedures read.
     Interaction,
     /// A program's, a library's or an `environment` call's while it is
     /// built: an import and a definition never replace an imported
@@ -161,6 +224,15 @@ impl Kind {
             _ => Ok(()),
         }
     }
+
+    /// The entry of a name an environment of this kind has just imported
+    /// as `binding`.
+    fn imported(self, binding: Binding) -> Entry {
+        match self {
+            Self::Interaction => Entry::Undecided(binding),
+            Self::Open | Self::Sealed => Entry::Imported(binding),
+        }
+    }
 }
 
 /// Why an import into an open environment stops, with the name it stops
@@ -177,6 +249,9 @@ pub(crate) enum ImportConflict {
 pub(super) enum Refusal {
     /// The name is bound to an import.
     Imported,
+    /// The name is bound to an import that procedures of the environment
+    /// read at the import's own location.
+    Read,
     /// The environment accepts no definition.
     Sealed,
 }
@@ -298,13 +373,14 @@ impl Environment {
     /// standard location, which nothing assigns, and a definition of its
     /// name binds a new location.
     pub(crate) fn interaction(standard: EnvironmentHandle, heap: &Heap) -> Self {
+        let kind = Kind::Interaction;
         let entries = heap
             .environment(standard)
             .entries
             .iter()
-            .map(|(&name, entry)| (name, Entry::Imported(entry.binding().clone())))
+            .map(|(&name, entry)| (name, kind.imported(entry.binding().clone())))
             .collect();
-        Self::with(Kind::Interaction, entries, vec![standard])
+        Self::with(kind, entries, vec![standard])
     }
 
     /// What `name` means here now.
@@ -342,17 +418,28 @@ impl Environment {
         slot
     }
 
-    /// Binds `name` to `value`: assigns the variable of its own it is bound
-    /// to, or binds it to a new location that holds `value`, in place of
-    /// the syntax or the import it was bound to.
+    /// Binds `name` to `value`, as a definition does: assigns the variable
+    /// of its own it is bound to, or the location of its own its procedures
+    /// read an import at, which becomes that variable, or binds it to a new
+    /// location that holds `value`, in place of the syntax or the import it
+    /// was bound to. Panics for an import its procedures read at the
+    /// import's own location, whose definition is refused.
     pub(crate) fn bind(&mut self, name: Symbol, value: Value, locations: &mut Locations) {
-        match self.settled(name, locations) {
-            Some(&mut Entry::Own(Binding::Variable(slot))) => locations.assign(slot, value),
-            Some(_) | None => {
-                let slot = locations.bound(name, value);
-                self.insert(name, Entry::Own(Binding::Variable(slot)));
+        let slot = match self.settled(name, locations) {
+            Some(&mut Entry::Own(Binding::Variable(slot))) => {
+                locations.assign(slot, value);
+                return;
             }
-        }
+            Some(&mut Entry::Imported(Binding::Variable(_))) => {
+                panic!("an embedder binds an import that procedures read")
+            }
+            Some(&mut Entry::Copied { own, .. }) => {
+                locations.assign(own, value);
+                own
+            }
+            Some(_) | None => locations.bound(name, value),
+        };
+        self.insert(name, Entry::Own(Binding::Variable(slot)));
     }
 
     /// What `name` is bound to here, as a library that exports it exports
@@ -366,10 +453,10 @@ impl Environment {
 
     /// Binds each name of `imports`, exports of the environment `exporter`,
     /// to what it is paired with, as an import, in the order of the pairs.
-    /// An interaction environment rebinds a name, so a name paired more
-    /// than once ends with its last pair. An open environment keeps what a
-    /// name is bound to when an import bound it to the same binding, and
-    /// otherwise stops the import at the name.
+    /// A name an import bound to the same binding keeps it, with where its
+    /// code reads it. An interaction environment rebinds any other name, so
+    /// a name paired more than once ends with its last pair, and an open
+    /// environment stops the import at one.
     pub(crate) fn import_all(
         &mut self,
         exporter: EnvironmentHandle,
@@ -384,18 +471,23 @@ impl Environment {
         self.entries.reserve(imports.size_hint().0);
         for (name, Export(binding)) in imports {
             self.probe();
-            if kind == Kind::Open
-                && let Some(entry) = self.entries.get(&name)
-            {
-                match entry {
-                    Entry::Imported(imported) if *imported == binding => continue,
-                    Entry::Imported(_) => return Err(ImportConflict::ImportedTwice(name)),
-                    Entry::Own(_) | Entry::Syntax { .. } => {
-                        return Err(ImportConflict::BoundBeforeImport(name));
-                    }
+            match self.entries.get(&name) {
+                Some(
+                    Entry::Imported(imported)
+                    | Entry::Undecided(imported)
+                    | Entry::Copied {
+                        binding: imported, ..
+                    },
+                ) if *imported == binding => continue,
+                Some(Entry::Imported(_)) if kind == Kind::Open => {
+                    return Err(ImportConflict::ImportedTwice(name));
                 }
+                Some(Entry::Own(_) | Entry::Syntax { .. }) if kind == Kind::Open => {
+                    return Err(ImportConflict::BoundBeforeImport(name));
+                }
+                Some(_) | None => {}
             }
-            self.insert(name, Entry::Imported(binding));
+            self.insert(name, kind.imported(binding));
         }
         Ok(())
     }
@@ -409,13 +501,16 @@ impl Environment {
     }
 
     /// The locations the environment keeps alive: its own variables, its
-    /// pending locations and its hidden variables. An imported variable's
+    /// pending locations, the locations of its own its procedures read
+    /// imports at, and its hidden variables. An imported variable's
     /// location is kept by the environment it was imported from, one of
     /// [`Environment::exporters`].
     pub(crate) fn locations(&self) -> impl Iterator<Item = GlobalSlot> + '_ {
         let named = self.entries.values().filter_map(|entry| match *entry {
-            Entry::Own(Binding::Variable(slot)) | Entry::Syntax { pending: slot, .. } => Some(slot),
-            Entry::Own(_) | Entry::Imported(_) => None,
+            Entry::Own(Binding::Variable(slot))
+            | Entry::Syntax { pending: slot, .. }
+            | Entry::Copied { own: slot, .. } => Some(slot),
+            Entry::Own(_) | Entry::Imported(_) | Entry::Undecided(_) => None,
         });
         let hidden = self.hidden.values().filter_map(|binding| match *binding {
             Binding::Variable(slot) => Some(slot),
@@ -490,7 +585,7 @@ impl Effects {
         if let Some(&slot) = self.rebound.get(&name) {
             return Meaning::Bound(Bound {
                 binding: Binding::Variable(slot),
-                assignable: true,
+                hold: Hold::Own,
             });
         }
         meaning(self.entry(environment, name), locations)
@@ -518,25 +613,37 @@ impl Effects {
     }
 
     /// The location a definition of `name` in `environment` binds: the
-    /// variable of its own `name` is bound to, else a new location, which
-    /// an imported variable's name means at once and a syntax name once it
-    /// holds a value.
+    /// variable of its own `name` is bound to, else the location of its own
+    /// its procedures read the imported variable `name` at, else a new
+    /// location. An imported variable's name means the location at once,
+    /// and a syntax name once it holds a value. An imported variable its
+    /// procedures read at the import's own location is refused.
     pub(super) fn define_target(
         &mut self,
         environment: &Environment,
         name: Symbol,
         locations: &mut Locations,
-    ) -> Result<GlobalSlot, Refusal> {
+    ) -> Result<Target, Refusal> {
         let kind = environment.kind;
         kind.accepts_definitions()?;
+        let unread = |slot| Target { slot, read: false };
         let Some(entry) = self.entry(environment, name) else {
-            return Ok(self.reference(environment, name, locations));
+            return Ok(unread(self.reference(environment, name, locations)));
         };
         let entry = settle(entry, locations);
         if let Entry::Own(Binding::Variable(slot)) | Entry::Syntax { pending: slot, .. } = entry {
-            return Ok(slot);
+            return Ok(unread(slot));
         }
         kind.admits(&entry)?;
+        match entry {
+            Entry::Imported(Binding::Variable(_)) => return Err(Refusal::Read),
+            Entry::Copied { own: slot, .. } => {
+                self.entries
+                    .insert(name, Entry::Own(Binding::Variable(slot)));
+                return Ok(Target { slot, read: true });
+            }
+            Entry::Own(_) | Entry::Imported(_) | Entry::Undecided(_) | Entry::Syntax { .. } => {}
+        }
         let slot = locations.mint(name);
         let defined = match entry.binding() {
             Binding::Variable(_) => Entry::Own(Binding::Variable(slot)),
@@ -548,7 +655,32 @@ impl Effects {
             }
         };
         self.entries.insert(name, defined);
-        Ok(slot)
+        Ok(unread(slot))
+    }
+
+    /// The location the procedures of the form's environment, an
+    /// interaction one, read the variable at `import` at, which `name`
+    /// imports there and none has read: a new one of the environment's own
+    /// that holds its value when it is a constant and no standard location,
+    /// and `import` otherwise.
+    pub(super) fn read(
+        &mut self,
+        name: Symbol,
+        import: GlobalSlot,
+        locations: &mut Locations,
+    ) -> GlobalSlot {
+        let binding = Binding::Variable(import);
+        let (read, entry) = if locations.is_constant(import) && !locations.is_standard(import) {
+            let value = *locations
+                .get(import)
+                .expect("a constant location holds a value");
+            let own = locations.bound(name, value);
+            (own, Entry::Copied { binding, own })
+        } else {
+            (import, Entry::Imported(binding))
+        };
+        self.entries.insert(name, entry);
+        read
     }
 
     /// Binds `name` in `environment` to `transformer`, in place of what it
@@ -624,15 +756,27 @@ fn meaning(entry: Option<&Entry>, locations: &Locations) -> Meaning {
             Meaning::Unbound(Some(slot))
         }
         Entry::Own(binding) => Meaning::Bound(Bound {
-            assignable: matches!(
-                binding,
-                Binding::Variable(slot) if !locations.is_constant(slot)
-            ),
+            hold: match binding {
+                Binding::Variable(slot) if !locations.is_constant(slot) => Hold::Own,
+                _ => Hold::Fixed,
+            },
             binding,
         }),
-        Entry::Imported(binding) | Entry::Syntax { binding, .. } => Meaning::Bound(Bound {
+        Entry::Imported(binding) => Meaning::Bound(Bound {
             binding,
-            assignable: false,
+            hold: Hold::Imported(Reads::Direct),
+        }),
+        Entry::Undecided(binding) => Meaning::Bound(Bound {
+            binding,
+            hold: Hold::Imported(Reads::Undecided),
+        }),
+        Entry::Copied { binding, own } => Meaning::Bound(Bound {
+            binding,
+            hold: Hold::Imported(Reads::Own(own)),
+        }),
+        Entry::Syntax { binding, .. } => Meaning::Bound(Bound {
+            binding,
+            hold: Hold::Fixed,
         }),
     }
 }
@@ -653,7 +797,10 @@ fn settle(entry: &Entry, locations: &Locations) -> Entry {
 fn hidden_meaning(binding: &Binding) -> Bound {
     Bound {
         binding: binding.clone(),
-        assignable: matches!(binding, Binding::Variable(_)),
+        hold: match binding {
+            Binding::Variable(_) => Hold::Own,
+            Binding::Macro(_) | Binding::Core(_) | Binding::Auxiliary(_) => Hold::Fixed,
+        },
     }
 }
 

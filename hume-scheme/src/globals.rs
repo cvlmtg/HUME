@@ -81,6 +81,16 @@ impl Locations {
         self.columns.assign(slot.0 as usize, value);
     }
 
+    /// Leaves the variable unbound, whether it was bound or not.
+    pub(crate) fn unbind(&mut self, slot: GlobalSlot) {
+        debug_assert!(self.is_live(slot), "an unbinding of a free location");
+        debug_assert!(
+            !self.is_constant(slot),
+            "an unbinding of a constant location"
+        );
+        self.columns.unbind(slot.0 as usize);
+    }
+
     /// The value of every location that holds one.
     pub(crate) fn values(&self) -> impl Iterator<Item = Value> + '_ {
         self.columns.values()
@@ -251,6 +261,10 @@ mod columns {
         #[inline]
         pub(super) fn assign(&mut self, index: usize, value: Value) {
             self.values[index] = Some(value);
+        }
+
+        pub(super) fn unbind(&mut self, index: usize) {
+            self.values[index] = None;
         }
 
         #[inline]

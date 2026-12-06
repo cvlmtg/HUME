@@ -43,6 +43,7 @@ use crate::code::{
     InlineOp, Instr, NumericOp, Reg, Relation, Takes, TernaryOp, UnaryOp, Unit, span_at,
 };
 use crate::error::{Error, Location, Source, Span};
+use crate::globals::GlobalSlot;
 use crate::heap::{ClosureHandle, EnvironmentHandle, Heap, NativeHandle};
 use crate::library::import_declaration;
 use crate::reader::SpanTable;
@@ -686,7 +687,11 @@ impl<'a> Emitter<'a> {
                     }
                 }
             }
-            &NodeKind::Define { target, value } => {
+            &NodeKind::Define {
+                target,
+                value,
+                unbind,
+            } => {
                 self.unspecified(dest, free);
                 let register = match target {
                     VarRef::Local(binding) => match self.source(self.lambda, binding) {
@@ -698,7 +703,8 @@ impl<'a> Emitter<'a> {
                 let Some((binding, register)) = register else {
                     let store = self.definition(target, free);
                     self.tasks.push(Task::Instr(store, None));
-                    return self.value_into(value, free, free);
+                    self.value_into(value, free, free);
+                    return self.unbind(unbind);
                 };
                 if let NodeKind::Lambda(lambda) = self.ast.node(value).kind {
                     for (&variable, capture) in &self.ast.lambda(lambda).captures {
@@ -722,6 +728,7 @@ impl<'a> Emitter<'a> {
             // formal in the registers from `free` on, then stored.
             NodeKind::DefineValues {
                 targets,
+                unbind,
                 shape,
                 formals,
                 value,
@@ -754,6 +761,7 @@ impl<'a> Emitter<'a> {
                     },
                     free,
                 });
+                self.unbind(unbind.iter().copied());
             }
             &NodeKind::Lambda(child) => {
                 if !matches!(dest, Dest::Effect) {
@@ -1813,6 +1821,15 @@ impl<'a> Emitter<'a> {
         constant
     }
 
+    /// Queues the instructions that leave each global of `slots` unbound,
+    /// to run before the tasks queued so far.
+    fn unbind(&mut self, slots: impl IntoIterator<Item = GlobalSlot>) {
+        for slot in slots {
+            self.tasks
+                .push(Task::Instr(Instr::UnbindGlobal { slot }, None));
+        }
+    }
+
     /// The instruction that binds the variable `target` a definition
     /// defines to the value of `src`.
     fn definition(&self, target: VarRef, src: Reg) -> Instr {
@@ -2258,7 +2275,8 @@ fn reach(instr: Instr, directs: &[DirectCall]) -> u32 {
         Instr::BoxCell { .. }
         | Instr::ClearCell { .. }
         | Instr::Jump { .. }
-        | Instr::JumpBack { .. } => 0,
+        | Instr::JumpBack { .. }
+        | Instr::UnbindGlobal { .. } => 0,
     }
 }
 

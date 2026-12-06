@@ -103,6 +103,7 @@ fn position(ast: &Ast<Variable>, defined: &[bool], node: NodeId) -> Option<Posit
         &NodeKind::Define {
             target: VarRef::Local(binding),
             value,
+            ..
         } => {
             if !defined[binding.0 as usize] {
                 return None;

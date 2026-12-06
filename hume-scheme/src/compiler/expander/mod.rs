@@ -124,7 +124,7 @@ use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet};
 
 use self::core::{AUXILIARY, Core};
 use self::derived::{Expansion, Rewrite};
-use self::environment::{Bound, Effects, Meaning, Refusal};
+use self::environment::{Bound, Effects, Hold, Meaning, Reads, Refusal, Target};
 use self::include::SourceRead;
 use crate::code::{ExtendedFormals, FormalsShape};
 use crate::error::{Error, Location, Span};
@@ -574,15 +574,22 @@ pub(crate) enum NodeKind {
         target: VarRef,
         value: NodeId,
     },
+    /// A definition of `target` as the value of `value`. `unbind` is the
+    /// global `target`, when procedures compiled before the definition read
+    /// its location as an import: it is unbound before `value` is evaluated.
     Define {
         target: VarRef,
         value: NodeId,
+        unbind: Option<GlobalSlot>,
     },
     /// A `define-values`: its ⟨formals⟩, `formals` as a datum, take the
     /// values of `value` as `shape` has it, and `targets` are bound to them,
-    /// one per formal in order.
+    /// one per formal in order. `unbind` holds the globals among them that
+    /// are unbound before `value` is evaluated, as [`NodeKind::Define`]'s
+    /// is.
     DefineValues {
         targets: Vec<VarRef>,
+        unbind: Vec<GlobalSlot>,
         shape: FormalsShape,
         formals: Value,
         value: NodeId,
@@ -781,12 +788,11 @@ enum Denotation {
         depth: usize,
         group_index: usize,
     },
-    /// A top-level binding, found in `environment`, `assignable` when it
-    /// is a variable of that environment's own, neither an import nor a
-    /// constant.
+    /// A top-level binding, found in `environment`, which holds it as
+    /// `hold` has it.
     Top {
         binding: environment::Binding,
-        assignable: bool,
+        hold: Hold,
         environment: EnvironmentHandle,
     },
     /// No binding: the name `name` is unbound in `environment`, where code
@@ -1031,10 +1037,10 @@ enum Shape {
     },
     /// The definition of a variable of the body it is in.
     DefineLocal(BindingId),
-    /// The top-level definition of the global at `slot`, which `variable`
+    /// The top-level definition of the global `target`, which `variable`
     /// names.
     DefineGlobal {
-        slot: GlobalSlot,
+        target: Target,
         variable: Identifier,
     },
     /// A `define-values` of `defined`, whose ⟨formals⟩ take values as
@@ -1055,7 +1061,7 @@ enum Defined {
     /// Variables of the body it is in.
     Local(Vec<BindingId>),
     /// Globals, at the top level, each with the name it is defined by.
-    Global(Vec<(GlobalSlot, Identifier)>),
+    Global(Vec<(Target, Identifier)>),
 }
 
 /// The parts of a `define-values`.
@@ -1359,7 +1365,7 @@ impl Expander<'_> {
                 // of the standard environment.
                 if let Denotation::Top {
                     binding: environment::Binding::Variable(_),
-                    assignable: false,
+                    hold: Hold::Fixed | Hold::Imported(_),
                     ..
                 } = denotation
                 {
@@ -1382,12 +1388,9 @@ impl Expander<'_> {
                 return Err(self.definition_not_allowed(&site));
             }
             (Some(Core::Define), ..) => {
-                let (target, init) = self.define_parts(&site)?;
-                let slot = self.define_target(&target, &site)?;
-                let shape = Shape::DefineGlobal {
-                    slot,
-                    variable: target,
-                };
+                let (variable, init) = self.define_parts(&site)?;
+                let target = self.define_target(&variable, &site)?;
+                let shape = Shape::DefineGlobal { target, variable };
                 self.schedule_define(&site, shape, init);
             }
             // §5.3.3: define-values "is allowed wherever define is
@@ -2245,14 +2248,10 @@ impl Expander<'_> {
                 &Identifier::Symbol(name) => return self.top_level(name, environment),
                 Identifier::Alias(alias) => {
                     let hidden = self.hidden_in(environment, link.identifier);
-                    if let Some(Bound {
-                        binding,
-                        assignable,
-                    }) = hidden
-                    {
+                    if let Some(Bound { binding, hold }) = hidden {
                         return Denotation::Top {
                             binding,
-                            assignable,
+                            hold,
                             environment,
                         };
                     }
@@ -2261,7 +2260,7 @@ impl Expander<'_> {
                         AliasScope::Internal(core) => {
                             return Denotation::Top {
                                 binding: environment::Binding::Core(core),
-                                assignable: false,
+                                hold: Hold::Fixed,
                                 environment: self.top.standard(),
                             };
                         }
@@ -2324,12 +2323,9 @@ impl Expander<'_> {
             bindings.get(name, locations)
         };
         match meaning {
-            Meaning::Bound(Bound {
+            Meaning::Bound(Bound { binding, hold }) => Denotation::Top {
                 binding,
-                assignable,
-            }) => Denotation::Top {
-                binding,
-                assignable,
+                hold,
                 environment,
             },
             Meaning::Unbound(location) => Denotation::Unbound {
@@ -2365,7 +2361,7 @@ impl Expander<'_> {
         };
         Denotation::Top {
             binding,
-            assignable: false,
+            hold: Hold::Fixed,
             environment: standard,
         }
     }
@@ -2419,9 +2415,21 @@ impl Expander<'_> {
             Denotation::Local { depth, binding } => (depth, binding),
             Denotation::Top {
                 binding: environment::Binding::Variable(slot),
-                ..
+                hold,
+                environment,
+            } => {
+                let slot = match hold {
+                    Hold::Imported(Reads::Own(own)) => own,
+                    Hold::Imported(Reads::Undecided) if !self.scopes.is_empty() => {
+                        self.read_import(identifier.plain(), slot, environment)
+                    }
+                    Hold::Own | Hold::Fixed | Hold::Imported(Reads::Direct | Reads::Undecided) => {
+                        slot
+                    }
+                };
+                return Ok(VarRef::Global(self.global(slot)));
             }
-            | Denotation::Unbound {
+            Denotation::Unbound {
                 location: Some(slot),
                 ..
             } => return Ok(VarRef::Global(self.global(slot))),
@@ -2540,14 +2548,14 @@ impl Expander<'_> {
         })
     }
 
-    /// The slot the top-level definition at `site` binds `target` to. A
-    /// keyword it rebinds must not head a form in its own value, where the
-    /// keyword still means what it did.
-    fn define_target(&mut self, target: &Identifier, site: &Site) -> Result<GlobalSlot, Error> {
-        if self.rebinds_keyword(target, site)? {
-            self.defining.push((target.clone(), site.clone()));
+    /// The location the top-level definition at `site` binds `variable`
+    /// to. A keyword it rebinds must not head a form in its own value, where
+    /// the keyword still means what it did.
+    fn define_target(&mut self, variable: &Identifier, site: &Site) -> Result<Target, Error> {
+        if self.rebinds_keyword(variable, site)? {
+            self.defining.push((variable.clone(), site.clone()));
         }
-        let slot = match target {
+        let target = match variable {
             &Identifier::Symbol(name) => {
                 let effects = &mut self.effects;
                 self.heap
@@ -2556,11 +2564,38 @@ impl Expander<'_> {
                     })
                     .map_err(|refusal| self.refused(refusal, name, site))?
             }
-            Identifier::Alias(_) => self
-                .hidden_target(target)
-                .map_err(|refusal| self.refused(refusal, target.plain(), site))?,
+            Identifier::Alias(_) => Target {
+                slot: self
+                    .hidden_target(variable)
+                    .map_err(|refusal| self.refused(refusal, variable.plain(), site))?,
+                read: false,
+            },
         };
-        Ok(self.global(slot))
+        Ok(Target {
+            slot: self.global(target.slot),
+            ..target
+        })
+    }
+
+    /// The location the procedures of `environment` read the variable at
+    /// `import` at, which `name` imports there and this reference is the
+    /// first of them to read. Only the form's own environment has such an
+    /// import: a name of another is a library macro's, and no library is an
+    /// interaction environment.
+    fn read_import(
+        &mut self,
+        name: Symbol,
+        import: GlobalSlot,
+        environment: EnvironmentHandle,
+    ) -> GlobalSlot {
+        assert!(
+            environment == self.environment,
+            "an import no procedure read is the form's environment's"
+        );
+        let effects = &mut self.effects;
+        self.heap.environment_mut(environment, |_, locations| {
+            effects.read(name, import, locations)
+        })
     }
 
     /// The global at `slot`, which a reference or a definition resolved to.
@@ -2577,6 +2612,7 @@ impl Expander<'_> {
     fn refused(&self, refusal: Refusal, name: Symbol, site: &Site) -> Error {
         match refusal {
             Refusal::Imported => Error::immutable_binding(name, self.location(site)),
+            Refusal::Read => Error::import_defined_after_use(name, self.location(site)),
             Refusal::Sealed => Error::immutable_environment(name, self.location(site)),
         }
     }
@@ -2635,7 +2671,7 @@ impl Expander<'_> {
         };
         if let Denotation::Top {
             binding: environment::Binding::Variable(slot),
-            assignable: true,
+            hold: Hold::Own,
             environment,
         } = outside
             && environment == here
@@ -2818,33 +2854,45 @@ impl Expander<'_> {
             Shape::DefineLocal(binding) => {
                 self.defined_local();
                 let name = self.bindings[binding.0 as usize].name;
-                self.define_node(VarRef::Local(binding), name)
+                NodeKind::Define {
+                    target: VarRef::Local(binding),
+                    value: self.defined_value(name),
+                    unbind: None,
+                }
             }
-            Shape::DefineGlobal { slot, variable } => {
-                self.defined_global(&[(slot, variable)]);
-                let name = self.heap.locations().name(slot);
-                self.define_node(VarRef::Global(slot), name)
+            Shape::DefineGlobal { target, variable } => {
+                self.defined_global(&[(target, variable)]);
+                let name = self.heap.locations().name(target.slot);
+                NodeKind::Define {
+                    target: VarRef::Global(target.slot),
+                    value: self.defined_value(name),
+                    unbind: target.read.then_some(target.slot),
+                }
             }
             Shape::DefineValues {
                 defined,
                 shape,
                 formals,
             } => {
-                let targets = match defined {
+                let (targets, unbind) = match defined {
                     Defined::Local(bindings) => {
                         self.defined_local();
-                        bindings.into_iter().map(VarRef::Local).collect()
+                        let targets = bindings.into_iter().map(VarRef::Local).collect();
+                        (targets, Vec::new())
                     }
                     Defined::Global(globals) => {
                         self.defined_global(&globals);
-                        globals
-                            .into_iter()
-                            .map(|(slot, _)| VarRef::Global(slot))
-                            .collect()
+                        let read = globals.iter().filter(|(target, _)| target.read);
+                        let unbind = read.map(|(target, _)| target.slot).collect();
+                        let targets = globals
+                            .iter()
+                            .map(|(target, _)| VarRef::Global(target.slot));
+                        (targets.collect(), unbind)
                     }
                 };
                 NodeKind::DefineValues {
                     targets,
+                    unbind,
                     shape,
                     formals,
                     value: self.pop(),
@@ -2866,15 +2914,15 @@ impl Expander<'_> {
         }
     }
 
-    /// The node of the definition of `target`, named `name`, whose init's
-    /// node is the last on the result stack.
-    fn define_node(&mut self, target: VarRef, name: Symbol) -> NodeKind {
+    /// The node of the init of a definition of a variable named `name`,
+    /// the last on the result stack.
+    fn defined_value(&mut self, name: Symbol) -> NodeId {
         let value = self.pop();
         // A procedure is named by the variable it is defined as.
         if let NodeKind::Lambda(lambda) = self.nodes[value.0 as usize].kind {
             self.lambdas[lambda.0 as usize].name = Some(name);
         }
-        NodeKind::Define { target, value }
+        value
     }
 
     /// Notes that the node of a body's definition is being built, in its
@@ -2893,10 +2941,10 @@ impl Expander<'_> {
     /// open, once its init is expanded: the keywords it rebinds may head
     /// forms again, and each name it defines is the variable at its
     /// location for the rest of the form.
-    fn defined_global(&mut self, defined: &[(GlobalSlot, Identifier)]) {
-        for (slot, variable) in defined {
+    fn defined_global(&mut self, defined: &[(Target, Identifier)]) {
+        for (target, variable) in defined {
             if let &Identifier::Symbol(name) = variable {
-                self.effects.rebind(name, *slot);
+                self.effects.rebind(name, target.slot);
             }
         }
         debug_assert!(

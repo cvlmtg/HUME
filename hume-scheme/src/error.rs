@@ -305,6 +305,17 @@ impl Error {
         Self::new("immutable binding", [Value::Symbol(identifier)]).at(location)
     }
 
+    /// The definition at `location` of `identifier`, which is bound to an
+    /// import that procedures compiled before it read where a definition
+    /// cannot reach.
+    pub(crate) fn import_defined_after_use(identifier: Symbol, location: Location) -> Self {
+        Self::new(
+            "imported binding defined after its use",
+            [Value::Symbol(identifier)],
+        )
+        .at(location)
+    }
+
     /// The definition at `location` of `identifier`, in an environment that
     /// accepts none.
     pub(crate) fn immutable_environment(identifier: Symbol, location: Location) -> Self {

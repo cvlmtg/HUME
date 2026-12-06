@@ -50,7 +50,7 @@ fn rewrites_reach_standard_procedures_whatever_the_repl_defines() {
 }
 
 #[test]
-fn the_interaction_environment_imports_the_builtins() {
+fn a_builtin_a_procedure_read_is_not_defined_afterwards() {
     let mut interpreter = Interpreter::new();
     eval(&mut interpreter, "(define (old p) (car p))");
     assert_raises(
@@ -59,18 +59,226 @@ fn the_interaction_environment_imports_the_builtins() {
         "immutable binding",
         &["car"],
     );
+    for definition in [
+        "(define (car p) 'mine)",
+        "(define-values (car) (values cdr))",
+        "(import (scheme base)) (define car cdr)",
+    ] {
+        assert_raises(
+            &mut interpreter,
+            definition,
+            "imported binding defined after its use",
+            &["car"],
+        );
+    }
+    assert_values(
+        &mut interpreter,
+        &[("(old '(1 2))", "1"), ("(car '(1 2))", "1")],
+    );
+}
+
+#[test]
+fn a_builtin_only_top_level_expressions_read_is_defined_afterwards() {
+    let mut interpreter = Interpreter::new();
+    assert_values(&mut interpreter, &[("(car '(1 2))", "1")]);
     eval(
         &mut interpreter,
         "(define (car p) 'mine) (define (new p) (car p))",
     );
     assert_values(
         &mut interpreter,
+        &[("(new '(1 2))", "mine"), ("(car '(1 2))", "mine")],
+    );
+}
+
+#[test]
+fn a_procedure_follows_a_definition_of_a_provided_name_it_read() {
+    let mut interpreter = Interpreter::new();
+    eval(
+        &mut interpreter,
+        "(import (srfi 1)) (define (last-word words) (last words))",
+    );
+    assert_values(&mut interpreter, &[("(last-word '(1 2))", "2")]);
+    eval(&mut interpreter, "(define (last items) 'mine)");
+    assert_values(
+        &mut interpreter,
+        &[("(last-word '(1 2))", "mine"), ("(last '(1 2))", "mine")],
+    );
+    eval(&mut interpreter, "(set! last (lambda (items) 'assigned))");
+    assert_values(&mut interpreter, &[("(last-word '(1 2))", "assigned")]);
+}
+
+#[test]
+fn a_procedure_follows_a_definition_of_a_native_it_read() {
+    let mut interpreter = Interpreter::new();
+    add1(&mut interpreter);
+    eval(&mut interpreter, "(define (bump n) (add1 n))");
+    assert_values(&mut interpreter, &[("(bump 5)", "6")]);
+    eval(&mut interpreter, "(define (add1 n) (- n 1))");
+    assert_values(&mut interpreter, &[("(bump 5)", "4")]);
+}
+
+#[test]
+fn a_procedure_follows_a_define_values_of_provided_names_it_read() {
+    let mut interpreter = Interpreter::new();
+    eval(
+        &mut interpreter,
+        "(import (srfi 1)) (define (ends items) (list (first items) (last items)))",
+    );
+    assert_values(&mut interpreter, &[("(ends '(1 2 3))", "(1 3)")]);
+    eval(
+        &mut interpreter,
+        "(define-values (first last) (values (lambda (items) 'a) (lambda (items) 'b)))",
+    );
+    assert_values(&mut interpreter, &[("(ends '(1 2 3))", "(a b)")]);
+}
+
+#[test]
+fn a_provided_name_a_procedure_read_is_unbound_while_its_definition_runs() {
+    let mut interpreter = Interpreter::new();
+    eval(
+        &mut interpreter,
+        "(import (srfi 1)) \
+         (define (last-word words) (last words)) \
+         (define (first-word words) (first words))",
+    );
+    // The expression of the first calls the procedure that read the name,
+    // and that of the second reads the name itself.
+    for definition in ["(define last (last-word '(1)))", "(define last last)"] {
+        assert_raises(&mut interpreter, definition, "unbound variable", &["last"]);
+    }
+    assert_raises(
+        &mut interpreter,
+        "(last-word '(1))",
+        "unbound variable",
+        &["last"],
+    );
+    assert_raises(
+        &mut interpreter,
+        "(define-values (first other) (values first 1))",
+        "unbound variable",
+        &["first"],
+    );
+    assert_raises(
+        &mut interpreter,
+        "(first-word '(1))",
+        "unbound variable",
+        &["first"],
+    );
+}
+
+#[test]
+fn a_provided_name_a_procedure_read_is_not_assigned() {
+    let mut interpreter = Interpreter::new();
+    eval(
+        &mut interpreter,
+        "(import (srfi 1)) (define (last-word words) (last words))",
+    );
+    assert_raises(
+        &mut interpreter,
+        "(set! last car)",
+        "immutable binding",
+        &["last"],
+    );
+    assert_values(&mut interpreter, &[("(last-word '(1 2))", "2")]);
+}
+
+#[test]
+fn a_repeated_import_keeps_how_procedures_read_a_name() {
+    let mut interpreter = Interpreter::new();
+    eval(
+        &mut interpreter,
+        "(import (srfi 1)) (define (last-word words) (last words)) \
+         (import (srfi 1)) (define (last items) 'mine)",
+    );
+    assert_values(&mut interpreter, &[("(last-word '(1 2))", "mine")]);
+}
+
+#[test]
+fn an_export_of_a_scheme_library_a_procedure_read_is_not_defined_afterwards() {
+    let mut interpreter = Interpreter::new();
+    serve_libraries(
+        &mut interpreter,
+        &[(
+            "(L)",
+            "(define-library (L) (export x bump!) (import (scheme base)) \
+             (begin (define x 3) (define (bump!) (set! x (+ x 1)))))",
+        )],
+    );
+    eval(&mut interpreter, "(import (L)) (define (get) x) (bump!)");
+    assert_values(&mut interpreter, &[("(get)", "4")]);
+    assert_raises(
+        &mut interpreter,
+        "(define x 5)",
+        "imported binding defined after its use",
+        &["x"],
+    );
+    assert_values(&mut interpreter, &[("(bump!) (get)", "5")]);
+}
+
+#[test]
+fn a_literal_matches_a_provided_name_a_procedure_read() {
+    let mut interpreter = Interpreter::new();
+    serve_libraries(
+        &mut interpreter,
+        &[(
+            "(M)",
+            "(define-library (M) (export choose) (import (scheme base) (srfi 1)) \
+             (begin (define-syntax choose \
+               (syntax-rules (last) ((_ last) 'literal) ((_ form) 'other)))))",
+        )],
+    );
+    eval(
+        &mut interpreter,
+        "(import (srfi 1) (M)) (define (last-word words) (last words))",
+    );
+    assert_values(&mut interpreter, &[("(choose last)", "literal")]);
+    eval(&mut interpreter, "(define (last items) 'mine)");
+    assert_values(&mut interpreter, &[("(choose last)", "other")]);
+}
+
+#[test]
+fn an_expansion_of_a_library_macro_keeps_the_provided_name_it_inserts() {
+    let mut interpreter = Interpreter::new();
+    serve_libraries(
+        &mut interpreter,
+        &[(
+            "(H)",
+            "(define-library (H) (export final) (import (scheme base) (srfi 1)) \
+             (begin (define-syntax final (syntax-rules () ((_ items) (last items))))))",
+        )],
+    );
+    eval(
+        &mut interpreter,
+        "(import (srfi 1) (H)) \
+         (define (before items) (final items)) \
+         (define (named items) (last items)) \
+         (define (last items) 'mine) \
+         (define (after items) (final items))",
+    );
+    assert_values(
+        &mut interpreter,
         &[
-            ("(old '(1 2))", "1"),
-            ("(new '(1 2))", "mine"),
-            ("(car '(1 2))", "mine"),
+            ("(before '(1 2))", "2"),
+            ("(after '(1 2))", "2"),
+            ("(named '(1 2))", "mine"),
         ],
     );
+}
+
+#[test]
+fn the_location_procedures_read_a_provided_name_at_outlives_them() {
+    let mut interpreter = Interpreter::new();
+    eval(
+        &mut interpreter,
+        "(import (srfi 1)) (define (last-word words) (last words)) (define last-word #f)",
+    );
+    interpreter.collect();
+    eval(
+        &mut interpreter,
+        "(define a 1) (define b 2) (define (again words) (last words))",
+    );
+    assert_values(&mut interpreter, &[("(again '(1 2))", "2")]);
 }
 
 #[test]
@@ -90,11 +298,16 @@ fn a_definition_of_an_imported_variable_binds_before_its_expression_runs() {
     );
     assert_raises(
         &mut interpreter,
-        "(define cdr cdr)",
+        "(define cddr cddr)",
         "unbound variable",
-        &["cdr"],
+        &["cddr"],
     );
-    assert_raises(&mut interpreter, "(cdr '(1))", "unbound variable", &["cdr"]);
+    assert_raises(
+        &mut interpreter,
+        "(cddr '(1 2))",
+        "unbound variable",
+        &["cddr"],
+    );
 }
 
 #[test]
@@ -493,16 +706,19 @@ fn eval_compiles_only_its_datum() {
             interpreter.heap.locations().live(),
         )
     };
+    // The first expansion of the loop records where its body reads `+`,
+    // `=` and `eval`.
+    let evals = "(do ((i 0 (+ i 1))) ((= i 1000)) (eval '(+ 1 2) env))";
+    eval(&mut interpreter, evals);
+    let before = state(&interpreter);
+    eval(&mut interpreter, evals);
+    assert_eq!(state(&interpreter), before);
+
+    eval(&mut interpreter, "(define here (interaction-environment))");
     let before = state(&interpreter);
     eval(
         &mut interpreter,
-        "(do ((i 0 (+ i 1))) ((= i 1000)) (eval '(+ 1 2) env))",
-    );
-    assert_eq!(state(&interpreter), before);
-
-    eval(
-        &mut interpreter,
-        "(do ((i 0 (+ i 1))) ((= i 1000)) (eval '(define z 1) (interaction-environment)))",
+        "(do ((i 0 (+ i 1))) ((= i 1000)) (eval '(define z 1) here))",
     );
     let after = state(&interpreter);
     assert_eq!(after.0, before.0);

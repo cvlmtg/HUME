@@ -198,8 +198,13 @@ such as the environment, stays rooted for the collector.
 The standard names of `car`, `+`, `eq?` and the like are bound at locations that
 no Scheme code assigns, in a program, in a library and at the REPL alike. A
 REPL that defines `car` binds a new location, which the definition's own body
-and code compiled after it call, while code compiled before keeps the standard
-one.
+and code compiled after it call. A procedure compiled before would keep the
+standard one, so the definition is refused once such a procedure exists.
+
+A name from an SRFI or from the editor's own libraries is not compiled this
+way: a call of it reads a location each time. The REPL gives such a name a
+location of its own the first time a procedure reads it, and a later definition
+binds that location, so it reaches the procedures compiled before it.
 
 So the compiler knows what a call to one of the standard locations will run,
 and compiles it one of three ways:

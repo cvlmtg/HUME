@@ -593,6 +593,11 @@ pub(crate) enum Instr {
         slot: GlobalSlot,
         src: Reg,
     },
+    /// Leaves the global unbound, before the expression of its definition
+    /// is evaluated.
+    UnbindGlobal {
+        slot: GlobalSlot,
+    },
     /// Sets `dst` to the value of the frame's cell, which is assigned.
     Cell {
         dst: Reg,
@@ -980,7 +985,8 @@ impl Instr {
         match self {
             Self::Global { slot, .. }
             | Self::SetGlobal { slot, .. }
-            | Self::DefineGlobal { slot, .. } => Some(slot),
+            | Self::DefineGlobal { slot, .. }
+            | Self::UnbindGlobal { slot } => Some(slot),
             Self::Move { .. }
             | Self::Constant { .. }
             | Self::Unspecified { .. }

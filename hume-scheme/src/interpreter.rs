@@ -79,10 +79,12 @@ impl<E: Embedding> Interpreter<E> {
     /// ...)`, which binds each name its import sets yield in the
     /// interaction environment for the forms after it, in place of what the
     /// name was bound to. A `set!` of an imported name is an error, and a
-    /// definition of one binds the name anew. The first error stops
-    /// evaluation, and the effects of the forms before it stay. A backtrace
-    /// entry the evaluation makes names `source_name`, or, for a form read
-    /// from an included file, the name the include resolver returned for it.
+    /// definition of one binds the name anew: the procedures compiled before
+    /// it follow it, and it is an error where they cannot. The first error
+    /// stops evaluation, and the effects of the forms before it stay. A
+    /// backtrace entry the evaluation makes names `source_name`, or, for a
+    /// form read from an included file, the name the include resolver
+    /// returned for it.
     ///
     /// An error ends the evaluation with [`Halt::Error`]. A call of `exit`
     /// or `emergency-exit` ends it with [`Halt::Exit`] of its status, after

@@ -142,9 +142,19 @@ call of what the environment binds otherwise. An import binds each name its impo
 yield to the library's binding, in place of what the name was bound to, and code
 compiled before keeps the binding it was compiled against. A `set!` of an imported
 binding is the error `immutable binding`; a definition of an imported name binds it
-to a new location, as a REPL permits (§5.2). The name means that location before the
-definition's expression is evaluated, so a redefinition that calls itself recurses,
-and `(define car car)` raises `unbound variable`. The standard libraries importable are
+to a location of the environment's own, as a REPL permits (§5.2). The name means that
+location before the definition's expression is evaluated, and the location is unbound
+until the definition has run, so a redefinition that calls itself recurses, and
+`(define car car)` raises `unbound variable`. A procedure compiled before the
+definition follows it where it can. The first procedure of the environment that reads
+a variable of a provided library or of a library of natives reads a location of the
+environment's own that holds the import's value, and a definition of the name binds
+that location. A standard procedure, whose call is compiled into the op or the native
+it runs, and an export of a library written in Scheme, which its library may assign,
+are read where they are, and a definition of one after a procedure of the environment
+read it is the error `imported binding defined after its use`. A reference outside
+every procedure and binding form runs once with its form, and is no such read. The
+standard libraries importable are
 `(scheme base)`, `(scheme case-lambda)`, `(scheme char)`, `(scheme cxr)`, `(scheme
 eval)`, `(scheme file)`, `(scheme inexact)`, `(scheme lazy)`, `(scheme load)`,
 `(scheme process-context)`, `(scheme r5rs)`, `(scheme read)`, `(scheme repl)`,
@@ -743,7 +753,9 @@ HUME's libraries. `init.scm` and every plugin find all three already imported, a
 import none of them. `init.scm` and each plugin run in an interaction environment of
 their own, so a top-level definition is private to the file or plugin that makes it,
 and the files a plugin's body loads share that plugin's environment. A definition of
-an imported name binds it to a new location, as the REPL's does:
+an imported name binds it as the REPL's does, so the procedures written above it call
+it too, but a definition of a standard procedure, or of a procedure of HUME's
+libraries written in Scheme, is an error once one of them calls it:
 
 | Library | Holds |
 |---|---|
@@ -855,10 +867,6 @@ gives a plugin its own files.
 
 **Programs.** HUME's four calls are the only way to run a program, and none writes to
 its input.
-
-**Open.** Code compiled before a definition of an imported name keeps the imported
-binding: a procedure that calls `last` above a plugin's own `(define (last xs) ...)`
-calls SRFI 1's `last`, and nothing reports it.
 
 ## Plan
 

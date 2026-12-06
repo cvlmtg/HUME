@@ -429,6 +429,7 @@ fn candidates(ast: &Ast<Variable>) -> FxHashMap<BindingId, Candidate> {
             let NodeKind::Define {
                 target: VarRef::Local(binding),
                 value,
+                ..
             } = node.kind
             else {
                 return None;
@@ -706,7 +707,7 @@ impl Maps {
                     *alternate = self.node(*alternate);
                 }
             }
-            NodeKind::Set { target, value } | NodeKind::Define { target, value } => {
+            NodeKind::Set { target, value } | NodeKind::Define { target, value, .. } => {
                 self.var(target);
                 *value = self.node(*value);
             }

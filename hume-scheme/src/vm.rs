@@ -866,6 +866,10 @@ impl Vm {
                         heap.locations_mut().assign(slot, self.stacks[at(src)]);
                         Ok(())
                     }
+                    Instr::UnbindGlobal { slot } => {
+                        heap.locations_mut().unbind(slot);
+                        Ok(())
+                    }
                     Instr::Cell { dst, cell } => {
                         self.stacks[at(dst)] = self.stacks.cells()[cell_at(cell)].get(heap);
                         Ok(())

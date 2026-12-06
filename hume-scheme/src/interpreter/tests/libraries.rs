@@ -257,13 +257,21 @@ fn every_definition_rebinds_an_imported_name() {
         ),
     ] {
         let mut interpreter = Interpreter::new();
-        eval(
-            &mut interpreter,
-            "(import (only (scheme base) car)) (define (g) (car '(1 2)))",
-        );
+        eval(&mut interpreter, "(import (only (scheme base) car))");
         eval(&mut interpreter, definition);
-        assert_values(&mut interpreter, &[(form, expected), ("(g)", "1")]);
+        assert_values(&mut interpreter, &[(form, expected)]);
     }
+}
+
+#[test]
+fn a_procedure_keeps_the_import_a_syntax_definition_rebinds() {
+    let mut interpreter = Interpreter::new();
+    eval(
+        &mut interpreter,
+        "(import (only (scheme base) car)) (define (g) (car '(1 2))) \
+         (define-syntax car (syntax-rules () ((_ x) 'macro)))",
+    );
+    assert_values(&mut interpreter, &[("(car 1)", "macro"), ("(g)", "1")]);
 }
 
 #[test]
