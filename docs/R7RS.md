@@ -57,6 +57,10 @@ embedder or the interpreter roots. A global variable's location lives while a re
 environment or the compiled code of a reachable procedure names it, and its slot
 is reused once neither does. Objects never move, and the free slots at the end of
 an arena are given back once collections have not needed them for a while.
+The storage an object owns beyond its slot, such as a string's characters, a
+record's fields or a closure's captures, is kept when a collection frees the
+object, up to the floor's bytes, and serves the objects allocated before the next
+collection, which then cost no allocation.
 
 Collections are generational. An object that survived a collection is old. Most
 collections are young: they take every old object as live, trace what a write

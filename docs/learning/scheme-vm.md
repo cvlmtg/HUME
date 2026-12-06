@@ -14,8 +14,8 @@ text --reader--> data --expander--> core forms --compiler--> bytecode --VM--> va
    `cond` down to a handful of core forms: `quote`, `if`, `define`,
    `define-values`, `set!`, `lambda`, `case-lambda`, `begin` and application.
    The same walk resolves each variable and finds, for every lambda, which
-   variables it captures and which are assigned with `set!`. [Hygiene](hygiene.md)
-   explains how it decides what a name means.
+   variables it captures and which are assigned with `set!`.
+   [Hygiene](hygiene.md) explains how it decides what a name means.
 3. The compiler emits bytecode, one code object per lambda, and turns every call
    in tail position into a tail call.
 4. The VM runs the bytecode.
@@ -38,29 +38,31 @@ that grows as far as memory allows:
 - the collector's marker keeps a worklist, as [the heap page](scheme-heap.md)
   describes;
 - the printer keeps a stack of open containers;
-- `equal?` keeps the pairs of values still to compare;
+- `equal?` keeps the pairs of values still to compare, and must also end on
+  circular structures, which [Scheme Data](scheme-data.md) tells with the
+  other cycle-safe walks;
 - the VM keeps a value stack and a frame stack.
 
 Deep data, deep expressions and deep Scheme recursion therefore cost heap
 memory, never Rust stack. Scheme's own recursion limit, described below, is the
 only thing that stops runaway recursion.
 
-The `equal?` stack has one more job: it must terminate on circular structures.
-That part is told with the other cycle-safe walks in
-[Scheme Data](scheme-data.md).
-
 ## Frames and registers
 
-The VM runs on two stacks. The value stack holds every local variable and every
-intermediate result. The frame stack holds one frame for each active call.
+The value stack holds every local variable and every intermediate result. The
+frame stack holds one frame for each active call.
 
 A frame owns a window of the value stack, its registers, and every instruction
-names the registers it reads and writes. The first registers are the call's
-arguments. After them come the variables the frame's `let`s bind, each in the
-register its initial value was computed into, then the intermediate values of
-expressions. The compiler decides every register when it compiles the code, so
-a local variable is a number, with no name lookup at run time, and `(+ n 1)` is
-one instruction that reads `n` where it lives and writes the sum to its
+names the registers it reads and writes. The compiler decides every register
+when it compiles the code:
+
+- the first registers are the call's arguments;
+- after them come the variables the frame's `let`s bind, each in the register
+  its initial value was computed into;
+- then the intermediate values of expressions.
+
+So a local variable is a number, with no name lookup at run time, and `(+ n 1)`
+is one instruction that reads `n` where it lives and writes the sum to its
 destination.
 
 To call, the compiler puts the procedure in a free register and the arguments
@@ -77,20 +79,28 @@ value stack
         caller's frame
 ```
 
-A variable that is captured and assigned lives in a cell of the frame instead,
-beside the value stack, since it needs a box and a register holds only a plain
-value. So does a body's definition that code may read before the definition has
-run, which every read checks. Most definitions cannot be read early: only the
-earlier definitions' values are computed before them, so a definition that none
-of those mentions, or that follows only definitions of procedures and constants,
-is a plain register. A procedure defined before a variable it uses gets that
-variable's value once the variable's definition has run.
+Two kinds of variable live in a cell of the frame instead, beside the value
+stack:
+
+- a variable that a closure captures and code assigns. It needs a box, as the
+  next section explains, and a register holds only a plain value;
+- a body's definition that code may read before the definition has run. Every
+  read of one checks that it has a value.
+
+Most definitions cannot be read early, and are plain registers. Only the values
+of the earlier definitions are computed before a definition. So one that none
+of those mentions, or that follows only definitions of procedures and
+constants, has its value before anything reads it. A procedure defined before a
+variable it uses gets that variable's value once the variable's definition has
+run.
 
 A procedure that returns one value is the common case, and the VM does not look
 at where the value goes. A procedure that returns another count, through
-`values`, is checked against its continuation: a continuation that discards the
-value accepts any count, one that receives values takes them as its formals,
-and anything else raises `wrong number of values`.
+`values`, is checked against its continuation:
+
+- a continuation that discards the value accepts any count;
+- one that receives values takes them as its formals;
+- anything else raises `wrong number of values`.
 
 ## Flat closures and boxes
 
@@ -154,29 +164,34 @@ overflows even that headroom ends the run without calling a handler.
 
 Many standard procedures call a procedure they were given: `apply`, `map`,
 `for-each`, `vector-map`, `call/cc`, `dynamic-wind`, `with-exception-handler`,
-`call-with-values`, `force` and the procedures that make or bind parameters. The
-direct way to write them is a Rust function that calls back into the VM. That
-nests one VM run inside another on the Rust stack, which brings back the stack
-overflow the explicit stacks avoid. It also stops the collector from running
-until the native returns, because the native holds values in Rust locals that no
-root can see.
+`call-with-values`, `force` and the procedures that make or bind parameters.
+
+The direct way to write them is a Rust function that calls back into the VM.
+That has two costs:
+
+- it nests one VM run inside another on the Rust stack, which brings back the
+  stack overflow the explicit stacks avoid;
+- it stops the collector from running until the native returns, because the
+  native holds values in Rust locals that no root can see.
 
 The VM instead implements each of these as a call protocol. A procedure such as
-`map` starts a frame of its own on the VM's stacks. The frame runs in rounds. Each
-round takes the value the last call returned and makes at most one new call, an
-ordinary call that pushes a frame above it, or it ends the frame. No call ever
-nests inside another on the Rust stack, and a collection can run between any two
-rounds. A raise is the same: a raise frame above the one that erred calls the
-current handler.
+`map` starts a frame of its own on the VM's stacks. The frame runs in rounds.
+Each round takes the value the last call returned and makes at most one new
+call, an ordinary call that pushes a frame above it, or it ends the frame. No
+call ever nests inside another on the Rust stack, and a collection can run
+between any two rounds. A raise is the same: a raise frame above the one that
+erred calls the current handler.
 
 `eval`, `environment` and `load` follow the rule too, and so do imports and the
 loading of a library. They need to compile a form only after the form before it
 has run, because that form may define the macro or import the name the next one
-needs. Each runs as an evaluation frame in rounds: read a datum, compile it, call
-the compiled code as a thunk on the same stacks, and when it returns go on with
-the next. These frames keep tail position, so an `eval` in a tail context takes
-no frame. They count against the recursion limit like any frame, and the state
-they hold, such as the environment, stays rooted for the collector.
+needs. Each runs as an evaluation frame in rounds: read a datum, compile it,
+call the compiled code as a thunk on the same stacks, and when it returns go on
+with the next.
+
+These frames keep tail position, so an `eval` in a tail context takes no frame.
+They count against the recursion limit like any frame, and the state they hold,
+such as the environment, stays rooted for the collector.
 
 ## Names the compiler can inline
 
@@ -184,18 +199,253 @@ The standard names of `car`, `+`, `eq?` and the like are bound at locations that
 no Scheme code assigns, in a program, in a library and at the REPL alike. A
 REPL that defines `car` binds a new location, which the definition's own body
 and code compiled after it call, while code compiled before keeps the standard
-one. When the compiler sees a call to one of the standard locations it emits a
-dedicated instruction instead of an ordinary call. The instruction runs the
-operation on its operands directly, with a fast path for fixnum arithmetic, and
-evaluates no operator.
+one.
 
-Only calls with the common operand count get an instruction of their own: two
-operands for `+`, `-`, `*`, `=`, `<`, `>`, `<=`, `>=`, `cons`, `eq?` and `eqv?`, and
-one for `car`, `cdr`, `null?`, `pair?`, `not`, `zero?`, `positive?` and `negative?`. A call of any other standard builtin that
-is a plain function, such as `vector-ref` or `cadr`, or of one of these with
-another operand count, such as `(+ a b c)`, is a direct call: the compiled code
-holds the function itself, so the call evaluates no operator, checks no arity
-while it runs and takes no frame. A builtin the VM carries out itself, such as
-`apply` or `call/cc`, is an ordinary call. So is a call through any other
-location that holds a builtin, such as `add` after `(define add +)`, and a call
-through a name shadowed by a local binding.
+So the compiler knows what a call to one of the standard locations will run,
+and compiles it one of three ways:
+
+- **A dedicated instruction**, for the common operand count: two operands for
+  `+`, `-`, `*`, `=`, `<`, `>`, `<=`, `>=`, `cons`, `eq?` and `eqv?`, and one
+  for `car`, `cdr`, `null?`, `pair?`, `not`, `zero?`, `positive?` and
+  `negative?`. The instruction runs the operation on its operands directly,
+  with a fast path for fixnum arithmetic, and evaluates no operator.
+- **A direct call**, for any other standard builtin that is a plain function,
+  such as `vector-ref` or `cadr`, and for one of the names above with another
+  operand count, such as `(+ a b c)`. The compiled code holds the function
+  itself, so the call evaluates no operator, checks no arity while it runs and
+  takes no frame.
+- **An ordinary call**, for a builtin the VM carries out itself, such as
+  `apply` or `call/cc`.
+
+A call through any other location that holds a builtin, such as `add` after
+`(define add +)`, is an ordinary call as well, and so is a call through a name
+shadowed by a local binding.
+
+## Why changing one instruction moves another
+
+The VM runs bytecode in one loop. Each turn reads the next instruction, jumps
+to the code that carries it out, and comes back for the next. The jump goes
+through a table that holds the address of each arm's code. In outline:
+
+```rust
+loop {
+    let instruction = code[pc];
+    pc += 1;
+    match instruction {
+        Add { .. } => { /* add two of the frame's registers */ }
+        Call { .. } => { /* start a frame */ }
+        MakeClosure { .. } => { /* allocate a closure */ }
+        // ... one arm for each of the other instructions
+    }
+}
+```
+
+The arms look independent: a program that never makes a closure never runs the
+closure arm. Yet a change to how that arm allocates made a recursive Fibonacci,
+which makes no closure, run 2% fewer machine instructions and take 7% to 13%
+more processor cycles, depending on the measurement.
+
+Two things tie the arms together. They share the processor's registers, and
+they share one stretch of memory. From here on a register is one of the
+processor's, not one of a frame's.
+
+### One loop, one set of registers
+
+The loop has few registers to keep its own values in:
+
+- A 64-bit Arm processor has thirty-one general registers ([AAPCS64]).
+- A function that is called may overwrite most of them. By the platform's
+  calling rules it gives back only ten as it found them, besides the frame
+  pointer ([AAPCS64]).
+- The VM's loop calls other functions from many arms: to allocate, to compare,
+  to raise an error.
+
+A value the loop keeps from one turn to the next, such as the program counter
+or the base of the running frame, has to survive those calls. So the compiler
+keeps it in one of those ten registers, or in memory. Memory costs a load at
+each use: on the fast cores of Apple's M1, a loaded value reaches the
+instruction waiting for it three or four cycles after the load starts
+([Johnson]). HUME's bench runs on a later Apple processor, for which no such
+figures were found.
+
+The part of the compiler that decides which values get the registers is its
+register allocator. Rust compiles through LLVM, a compiler back end that many
+languages share ([rustc guide]), and the author of LLVM's allocator described
+it when it became the default ([Olesen]):
+
+- Each value has a weight: "Spill weights are computed as use densities".
+- When registers run short the weights decide, and a value can lose a register
+  it was already given: "already assigned live ranges with lower spill weight
+  can be evicted".
+- A value that loses is first split into pieces that are tried again, and "is
+  only spilled when the splitter decides that splitting it won't help". A
+  spilled value lives in memory.
+
+The allocator weighs the loop as a whole. Mike Pall wrote the interpreter of
+LuaJIT, an implementation of the Lua language, in assembly ([Haberman]). He
+gives this as what a compiler faces in a loop like the one above ([Pall]):
+
+- it "sees this as a single giant control-flow graph", in which "Anything in
+  this loop could potentially influence anything else";
+- "The standard register allocation heuristics fail at this scale, so the
+  compiler has trouble keeping important variables in registers."
+
+So each arm takes part in a contest for registers with every other arm. An arm
+that uses a value adds to its weight. An arm that stops using it takes that
+weight away. An arm that brings a new value into the loop adds a contender.
+
+### What the closure change did
+
+The closure arm built its closure in place, and its code read the unit, the
+compiled code the frame is running, in two places. After the change the arm
+calls a function of its own to build the closure and reads the unit once.
+
+Stepping through the loop's machine code one executed instruction at a time,
+in the build of each version, showed two differences:
+
+| | first build | second build |
+|---|---|---|
+| address of the jump table | computed on every turn, two machine instructions | kept in a register |
+| the unit | kept in a register | kept in memory, loaded at each call and each return |
+
+In the first build one path, the call, set the unit aside in memory for a few
+instructions and loaded it back well before it was needed. That looks like the
+splitting quoted above: the value keeps its register where it matters.
+
+The compiler does not report why it chose differently in the second build. The
+reading that fits is the contest: the unit lost part of its weight, and its
+register went to another value.
+
+The two differences pull opposite ways:
+
+- Every turn of the loop got two machine instructions shorter. A loop that
+  counts to five million without a call runs 5% fewer instructions, with its
+  cycles within 3%.
+- Fibonacci does little but call and return. It runs 2% fewer instructions and
+  takes 7% to 13% more cycles.
+
+The second is the direction the load predicts. After a call or a return the
+unit leads to the code, and the code to the next instruction, so the next
+instruction cannot be found until the load has finished. The measurements are
+of whole runs, not of that load on its own.
+
+A shape tried on the way shows the same mechanism more plainly. It needs one
+fact about Rust. A small function written inside another one, which Rust calls
+a closure as Scheme does, can use a variable of the code around it in two
+ways: it takes the value for itself, or it borrows the variable
+([Rust Book: closures]). To borrow a variable is to hold its address
+([Rust Book: references]).
+
+In that shape the arm handed its helper a closure, the `|register| ...` part
+below, that borrowed the frame's base:
+
+```rust
+let base = frame.base; // read by every instruction that names a frame register
+
+MakeClosure { .. } => build_closure(|register| stack[base + register]),
+```
+
+A value has an address only in memory. In that build the loop read the base
+through its address, two loads, on every instruction that names a frame
+register, and Fibonacci ran 9% more instructions. The arm passes plain copies
+to its function for that reason.
+
+### The same instructions in another place
+
+One build of the series behaved a third way. The counting loop ran the same
+operations in the same order as in the first build, apart from the two per
+turn that were gone, and it took 9% to 10% more cycles in each of four
+measurements. Nothing in the instructions explains it, and the cause was not
+found.
+
+Published measurements give a candidate: where the code lies in memory.
+Processors speed programs up with caches and branch predictors, and those "are
+sensitive to the addresses of the objects they manage". So "Small changes to
+code, such as adding or removing a stack variable, or changing the order of
+heap allocations, can have a ripple effect that alters the placement of every
+other function, stack frame, and heap object" ([Curtsinger and Berger]).
+
+Three results show the size this can reach:
+
+- Mytkowicz and others changed the size of an environment variable their
+  program never read. Its run time changed "frequently by about 33% and once
+  by almost 300%". They also varied the order in which a program's files are
+  linked, and report that "changing the experimental setup often leads to
+  contradictory conclusions about the speedup of O3", a compiler's higher
+  optimization level ([Mytkowicz]).
+- Curtsinger and Berger found "that simply changing the link order of object
+  files can cause performance to decrease by as much as 57%". With the layout
+  made random again and again while a program runs, the gain of that
+  optimization level over the one below it was "indistinguishable from random
+  noise" ([Curtsinger and Berger]).
+- Bakhvalov removed a function that stood before a loop he was timing. The
+  loop's "generated assembly" was "identical", and it ran about 10% slower. He
+  could not give the whole cause either: "This is probably some other
+  architectural subtle detail that I don't know about" ([Bakhvalov]).
+
+The first and the third of these ran on Intel processors. They show that
+placement alone can move a measurement by this much. They do not show that
+placement is what slowed HUME's loop. Mytkowicz and others expect such causes
+to stay out of reach, "because hardware manufacturers do not reveal full
+details of their hardware".
+
+### Ways out, and what HUME does
+
+Other interpreters leave the contest in one of two ways.
+
+**Assembly.** The author writes the loop's machine code by hand and can "Keep
+a fixed register assignment for all instructions" ([Pall]). LuaJIT does.
+
+**A function per instruction.** Each instruction's code is a function of its
+own, and its last act is to call the function of the next instruction. A call
+that is a function's last act is a tail call, the kind the section on proper
+tail calls describes for Scheme: it needs no space of its own, so a chain of
+them runs like a loop. The values the loop kept are then the functions'
+arguments, and the calling rules fix which registers hold them.
+
+This works only if the compiler is certain to give such a call no space, which
+C does not promise on its own. Haberman built a parser this way in C with
+`musttail`, an annotation that makes the Clang compiler guarantee it. He
+writes that the machine code of a fast path "is effectively frozen, unaffected
+by any changes we make to other parts of the parser" ([Haberman]).
+
+CPython 3.14 added an interpreter built the second way, and its story shows
+how much a compiler's choice in such a loop is worth:
+
+- The first reports gave a gain of 10% to 15%.
+- Elhage found that these gains were "primarily due to inadvertently working
+  around a regression in LLVM 19". A new version of the compiler had changed
+  one optimization. With it the existing interpreter ran its benchmarks 9%
+  slower on an Intel processor and 12% slower on an Apple M1, with no change
+  to Python's source ([Elhage]).
+- He draws the general point: "Our compilers typically only promise to emit
+  code with 'the same behavior' as the code we write; performance is something
+  of a best-effort feature on top of that guarantee."
+
+HUME's VM takes neither way. It is written in Rust with no assembly. Rust's
+guaranteed tail call, written `become`, is an unstable feature, one that code
+has to switch on with a flag ([Unstable Book]), and the VM uses no such
+feature. It works with the effect instead:
+
+- The bench counts both the machine instructions and the cycles of each
+  workload. Instructions repeat from run to run. Cycles follow time, and move
+  for every reason on this page. A change is judged on its instructions first,
+  and on its cycles across many workloads, never on one workload's cycles.
+- When a workload moves the wrong way, the machine code it ran is read before
+  a cause is named.
+- An arm with much to do calls a function of its own and passes it copies, so
+  the loop keeps few values and lends none.
+
+[AAPCS64]: https://github.com/ARM-software/abi-aa/blob/main/aapcs64/aapcs64.rst
+[Johnson]: https://dougallj.github.io/applecpu/firestorm.html
+[rustc guide]: https://rustc-dev-guide.rust-lang.org/backend/codegen.html
+[Olesen]: https://blog.llvm.org/2011/09/greedy-register-allocation-in-llvm-30.html
+[Pall]: http://lua-users.org/lists/lua-l/2011-02/msg00742.html
+[Rust Book: closures]: https://doc.rust-lang.org/book/ch13-01-closures.html
+[Rust Book: references]: https://doc.rust-lang.org/book/ch04-02-references-and-borrowing.html
+[Curtsinger and Berger]: https://people.cs.umass.edu/~emery/pubs/stabilizer-asplos13.pdf
+[Mytkowicz]: https://doi.org/10.1145/1508244.1508275
+[Bakhvalov]: https://easyperf.net/blog/2018/01/18/Code_alignment_issues
+[Haberman]: https://blog.reverberate.org/2021/04/21/musttail-efficient-interpreters.html
+[Elhage]: https://blog.nelhage.com/post/cpython-tail-call/
+[Unstable Book]: https://doc.rust-lang.org/unstable-book/language-features/explicit-tail-calls.html
