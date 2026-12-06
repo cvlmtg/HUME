@@ -148,6 +148,30 @@ fn the_pads_fill_or_truncate_to_a_length() {
 }
 
 #[test]
+fn a_join_and_a_pad_take_spare_storage_for_their_result_alone() {
+    let mut interpreter = strings();
+    eval(
+        &mut interpreter,
+        "(define long (make-string 5000 #\\a))
+         (define parts (list long long))
+         (define comma \", \")",
+    );
+    // Each result is past the largest class, so it takes no spare storage.
+    for call in [
+        "(string-join parts)",
+        "(string-join parts comma)",
+        "(string-pad long 5010)",
+        "(string-pad-right long 5010)",
+    ] {
+        eval(&mut interpreter, "(make-string 10 #\\a)");
+        interpreter.collect();
+        let spare = interpreter.heap().spare_storage_bytes();
+        eval(&mut interpreter, call);
+        assert_eq!(interpreter.heap().spare_storage_bytes(), spare, "{call}");
+    }
+}
+
+#[test]
 fn replace_splices_a_range_of_the_second_string_over_a_range_of_the_first() {
     let mut interpreter = strings();
     assert_values(

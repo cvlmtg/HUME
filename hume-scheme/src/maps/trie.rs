@@ -260,13 +260,24 @@ fn replaced(
 /// node left with the entries of one hash gives way to them.
 pub(crate) fn remove(heap: &mut Heap, root: Root, hash: u32, index: usize) -> Root {
     let node = root.expect("a removed entry is in the trie");
-    let node = without(heap, node, 0, hash, index);
-    (node.count > 0).then(|| heap.alloc_trie_node(node))
+    match without(heap, node, 0, hash, index) {
+        Rest::Node(node) => (node.count > 0).then(|| heap.alloc_trie_node(node)),
+        Rest::Child(only) => Some(node_of(heap, &[(place(only.hash(), 0), only)])),
+    }
+}
+
+/// What a node becomes without one of its entries.
+enum Rest {
+    /// The node, not yet allocated.
+    Node(TrieNode),
+    /// The one child left, which holds the entries of one hash and takes
+    /// the node's place in its parent.
+    Child(Child),
 }
 
 /// The node `node`, at `level`, without the entry `index` of the entries of
-/// `hash`, not yet allocated.
-fn without(heap: &mut Heap, node: TrieNodeHandle, level: u32, hash: u32, index: usize) -> TrieNode {
+/// `hash`.
+fn without(heap: &mut Heap, node: TrieNodeHandle, level: u32, hash: u32, index: usize) -> Rest {
     let TrieNode {
         count,
         mut bitmap,
@@ -275,13 +286,10 @@ fn without(heap: &mut Heap, node: TrieNodeHandle, level: u32, hash: u32, index: 
     let place = place(hash, level);
     let at = before(bitmap, place);
     let child = match children[at] {
-        Child::Branch(below) => {
-            let below = without(heap, below, level + 1, hash, index);
-            match *below.children {
-                [only @ (Child::Single { .. } | Child::Run { .. })] => Some(only),
-                _ => Some(Child::Branch(heap.alloc_trie_node(below))),
-            }
-        }
+        Child::Branch(below) => Some(match without(heap, below, level + 1, hash, index) {
+            Rest::Node(below) => Child::Branch(heap.alloc_trie_node(below)),
+            Rest::Child(only) => only,
+        }),
         Child::Single { .. } => None,
         held @ Child::Run { .. } => {
             let entries = held.run(heap).0;
@@ -290,19 +298,24 @@ fn without(heap: &mut Heap, node: TrieNodeHandle, level: u32, hash: u32, index: 
             leaf(heap, hash, rest)
         }
     };
-    let children = match child {
-        Some(child) => with_child(heap, node, at, child),
-        None => {
-            bitmap &= !(1 << place);
-            let children = &heap.trie_node(node).children;
-            heap.spare().spliced(children, at..at + 1, &[])
-        }
-    };
-    TrieNode {
+    let children = &heap.trie_node(node).children;
+    let mut kept = children[..at]
+        .iter()
+        .chain(&child)
+        .chain(&children[at + 1..]);
+    if let (Some(&only @ (Child::Single { .. } | Child::Run { .. })), None) =
+        (kept.next(), kept.next())
+    {
+        return Rest::Child(only);
+    }
+    if child.is_none() {
+        bitmap &= !(1 << place);
+    }
+    Rest::Node(TrieNode {
         count: count - 1,
         bitmap,
-        children,
-    }
+        children: heap.spare().spliced(children, at..at + 1, child.as_slice()),
+    })
 }
 
 /// Where the run of a hash lies: the node whose children hold the hash's

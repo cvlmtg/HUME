@@ -3119,6 +3119,7 @@ impl Heap {
                 Collection::Young => arena.sweep_young(&mut live_bytes, pools),
             }
         }
+        pools.trim();
         self.spare = spare;
         self.live_bytes = live_bytes;
         self.threshold = live_bytes + COLLECTION_FLOOR;

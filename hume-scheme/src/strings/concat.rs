@@ -6,7 +6,7 @@ use super::{Grammar, joined, string};
 use crate::builtin::Builtin;
 use crate::chars::character;
 use crate::error::Error;
-use crate::heap::{Heap, StringHandle, Text};
+use crate::heap::{Heap, StringHandle, StringText, Text};
 use crate::lists;
 use crate::sequence::{Bounds, append, range_of};
 use crate::value::Value;
@@ -40,10 +40,9 @@ fn concatenate_reverse(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Er
 /// `string-join`: the strings of the list with `delimiter` between them, or
 /// before or after each, as the grammar says.
 fn join(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
-    let space = Text::of_str(heap.spare(), " ");
     let delimiter = match arguments.get(1) {
         Some(&delimiter) => heap.string(string(delimiter)?),
-        None => space.view(),
+        None => StringText::SPACE,
     };
     let grammar = Grammar::of(heap, arguments.get(2))?;
     let strings = lists::elements(heap, arguments[0])?;

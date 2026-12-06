@@ -8,7 +8,7 @@ use super::{fresh, joined, string};
 use crate::builtin::{Builtin, exact_integer, index};
 use crate::chars::character;
 use crate::error::Error;
-use crate::heap::{Heap, StringHandle, Text};
+use crate::heap::{Heap, OutOfMemory, StringHandle, Text};
 use crate::sequence::{Bounds, range_of};
 use crate::value::Value;
 
@@ -42,22 +42,14 @@ fn pad(heap: &mut Heap, arguments: &[Value], side: Side) -> Result<Value, Error>
         None => ' ',
     };
     let kept = length.min(range.len());
-    let padding = Text::repeat(heap.spare(), filler, length - kept)
-        .map_err(|_| Error::out_of_memory(Some(arguments[1])))?;
+    let padding = length - kept;
     let source = heap.string(handle);
-    let text = match side {
-        Side::Left => joined(
-            heap,
-            &[padding.view(), source.slice(range.end - kept..range.end)],
-        ),
-        Side::Right => joined(
-            heap,
-            &[
-                source.slice(range.start..range.start + kept),
-                padding.view(),
-            ],
-        ),
-    }?;
+    let (before, part, after) = match side {
+        Side::Left => (padding, source.slice(range.end - kept..range.end), 0),
+        Side::Right => (0, source.slice(range.start..range.start + kept), padding),
+    };
+    let text = Text::padded(heap.spare(), before, part, after, filler)
+        .map_err(|OutOfMemory| Error::out_of_memory(Some(arguments[1])))?;
     Ok(Value::String(heap.alloc_text(text)))
 }
 

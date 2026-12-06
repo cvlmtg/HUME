@@ -13,8 +13,10 @@
 //! is as long as its storage, by its length.
 //! Every collection drops what is left, then its sweep fills the lists, up
 //! to [`COLLECTION_FLOOR`] bytes: the heap allocates no more than that
-//! before the next collection. So the lists hold only what the last
-//! collection freed.
+//! before the next collection. A kept storage counts as its allocation and
+//! its entry in a list, and a list whose own storage a sweep left mostly
+//! unfilled gives it back. So the lists hold only what the last collection
+//! freed.
 //!
 //! Storage is taken through a shared reference, as from an allocator, so
 //! what builds a payload can take it while it reads other objects.
@@ -23,12 +25,14 @@ use std::cell::RefCell;
 use std::collections::TryReserveError;
 use std::ops::Range;
 
-use super::{COLLECTION_FLOOR, Child, OutOfMemory, Variable};
+use super::{COLLECTION_FLOOR, Child, OutOfMemory, Variable, give_back_spare};
 use crate::value::Value;
 
-/// The bytes one size class of a buffer spans. An allocator rounds a
-/// request up to as much, so a buffer sized to its class takes no more
-/// memory than one sized to its content.
+/// The bytes one size class of a buffer spans: the step a system
+/// allocator's small sizes rise by. Where those sizes are multiples of it,
+/// as macOS's are, a buffer sized to its class takes no more memory than
+/// one sized to its content; where they fall between its multiples, it
+/// takes up to one step more.
 const GRANULE: usize = 16;
 
 /// The classes storage is kept in: a class past them is rare enough that
@@ -67,9 +71,25 @@ impl<S> Pool<S> {
         }
     }
 
+    /// Gives back each list's own storage beyond the storages it holds, as
+    /// [`give_back_spare`] does.
+    fn trim(&mut self) {
+        for class in &mut self.classes {
+            give_back_spare(class, class.len());
+        }
+    }
+
     #[cfg(test)]
     fn storages(&self) -> impl Iterator<Item = &S> {
         self.classes.iter().flatten()
+    }
+}
+
+#[cfg(test)]
+impl<S> Pool<S> {
+    /// The bytes of the lists' own storage.
+    fn list_bytes(&self) -> usize {
+        self.classes.iter().map(Vec::capacity).sum::<usize>() * size_of::<S>()
     }
 }
 
@@ -224,29 +244,61 @@ impl Pools {
         *room = COLLECTION_FLOOR;
     }
 
+    /// Gives back the lists' own storage that a collection's sweep left
+    /// mostly unfilled.
+    pub(super) fn trim(&mut self) {
+        let Self {
+            ascii,
+            units,
+            chars,
+            values,
+            variables,
+            children,
+            bytes,
+            room: _,
+        } = self;
+        ascii.trim();
+        units.trim();
+        chars.trim();
+        values.trim();
+        variables.trim();
+        children.trim();
+        bytes.trim();
+    }
+
+    /// Whether the pools have a class and room for a storage `S` of `bytes`
+    /// bytes. Takes what keeping it costs off the room: its entry in a
+    /// list, and its allocation, which an allocator sizes in granules.
+    fn admit<S>(&mut self, class: usize, bytes: usize) -> bool {
+        if class == 0 || class >= CLASSES {
+            return false;
+        }
+        let kept = size_of::<S>() + bytes.next_multiple_of(GRANULE);
+        if kept > self.room {
+            return false;
+        }
+        self.room -= kept;
+        true
+    }
+
     /// Keeps the storage of `buffer`, emptied, for a buffer of the class it
     /// fills, or drops it when it has no class or the pools no room.
     pub(super) fn give<S: Buffer>(&mut self, mut buffer: S) {
         let bytes = buffer.capacity() * S::UNIT;
         let class = bytes / GRANULE;
-        if class == 0 || class >= CLASSES || bytes > self.room {
-            return;
+        if self.admit::<S>(class, bytes) {
+            buffer.clear();
+            S::pool(self).give(class, buffer);
         }
-        self.room -= bytes;
-        buffer.clear();
-        S::pool(self).give(class, buffer);
     }
 
     /// Keeps `slice` for a payload of its length, or drops it when it has
     /// no class or the pools no room.
     pub(super) fn give_slice<T: Pooled>(&mut self, slice: Box<[T]>) {
         let class = slice.len();
-        let bytes = size_of_val(&*slice);
-        if class == 0 || class >= CLASSES || bytes > self.room {
-            return;
+        if self.admit::<Box<[T]>>(class, size_of_val(&*slice)) {
+            T::pool(self).give(class, slice);
         }
-        self.room -= bytes;
-        T::pool(self).give(class, slice);
     }
 
     /// The bytes of the storage the pools hold.
@@ -427,5 +479,18 @@ impl Spare {
     #[cfg(test)]
     pub(super) fn bytes(&self) -> usize {
         self.0.borrow().bytes()
+    }
+
+    /// The bytes of the lists' own storage.
+    #[cfg(test)]
+    pub(super) fn list_bytes(&self) -> usize {
+        let pools = self.0.borrow();
+        pools.ascii.list_bytes()
+            + pools.units.list_bytes()
+            + pools.chars.list_bytes()
+            + pools.values.list_bytes()
+            + pools.variables.list_bytes()
+            + pools.children.list_bytes()
+            + pools.bytes.list_bytes()
     }
 }

@@ -200,6 +200,46 @@ impl Text {
         }))
     }
 
+    /// The characters of `part` between `before` and `after` copies of
+    /// `c`, at the narrowest width that holds them, or `OutOfMemory` when
+    /// their count passes `usize` or their storage cannot be had.
+    pub(crate) fn padded(
+        spare: &Spare,
+        before: usize,
+        part: StringText<'_>,
+        after: usize,
+        c: char,
+    ) -> Result<Self, OutOfMemory> {
+        let count = before
+            .checked_add(part.char_count())
+            .and_then(|count| count.checked_add(after))
+            .ok_or(OutOfMemory)?;
+        let chars = || {
+            iter::repeat_n(c, before)
+                .chain(part.chars())
+                .chain(iter::repeat_n(c, after))
+        };
+        Ok(Self(match part.width_held().max(Width::of(c)) {
+            Width::Ascii => {
+                let mut text: String = spare.room(count)?;
+                text.extend(iter::repeat_n(c, before));
+                part.push_to(&mut text);
+                text.extend(iter::repeat_n(c, after));
+                Storage::Ascii(text)
+            }
+            Width::Bmp => {
+                let mut units: Vec<u16> = spare.room(count)?;
+                units.extend(chars().map(bmp_unit));
+                Storage::Bmp(units)
+            }
+            Width::Wide => {
+                let mut wide: Vec<char> = spare.room(count)?;
+                wide.extend(chars());
+                Storage::Wide(wide)
+            }
+        }))
+    }
+
     /// The text of `count` characters that cycle through `unit` from its
     /// character at `offset`, at the width `unit` needs, or `OutOfMemory`
     /// when that storage cannot be had. `unit` is not empty and `offset` is
@@ -497,6 +537,11 @@ enum Units<'a> {
     /// Every character is in the Basic Multilingual Plane.
     Bmp(&'a [u16]),
     Wide(&'a [char]),
+}
+
+impl StringText<'static> {
+    /// The text of one space.
+    pub(crate) const SPACE: Self = Self(Units::Ascii(" "));
 }
 
 impl<'a> StringText<'a> {

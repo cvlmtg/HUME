@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use super::{Cursor, Root, address, append, hashed_entries, len, remove, replace, run_at};
-use crate::heap::{Child, Entry, Heap, TrieNodeHandle};
+use crate::heap::{Child, Collection, Entry, Heap, TrieNodeHandle};
 use crate::testing::as_fixnum;
 use crate::value::Value;
 
@@ -330,6 +330,26 @@ fn removing_the_last_entry_leaves_the_empty_trie() {
     let mut heap = Heap::default();
     let root = append(&mut heap, None, 7, Value::Fixnum(1), Value::Fixnum(2));
     assert!(remove(&mut heap, Some(root), 7, 0).is_none());
+}
+
+#[test]
+fn a_removal_that_leaves_a_node_one_entry_takes_spare_storage_for_the_nodes_it_allocates_alone() {
+    let mut heap = Heap::default();
+    // Two hashes at the root's place 1, and one at its place 2.
+    let (first, second, other) = (1 | 1 << 5, 1 | 2 << 5, 2);
+    let root =
+        build(&mut heap, &[(first, 0), (second, 1), (other, 2)]).expect("a trie of three entries");
+    heap.collect_as(Collection::Young, [root.into()]);
+    let spare = heap.spare_storage_bytes();
+    assert!(
+        spare >= size_of::<Child>(),
+        "a dead root of one child left its storage"
+    );
+
+    let removed = remove(&mut heap, Some(root), first, 0);
+    assert_eq!(heap.spare_storage_bytes(), spare);
+    assert_eq!(ids(&heap, removed, second), [1]);
+    assert_eq!(ids(&heap, removed, other), [2]);
 }
 
 /// How many nodes the trie of `shape` holds: its own, its branches' and its

@@ -2122,7 +2122,34 @@ fn spare_storage_stays_within_the_collection_floor() {
     }
     heap.collect_as(Collection::Young, []);
     assert_eq!(heap.live_bytes, 0);
-    assert_eq!(heap.spare_storage_bytes(), COLLECTION_FLOOR);
+    let kept = COLLECTION_FLOOR / (mem::size_of::<String>() + STORAGE);
+    assert_eq!(heap.spare_storage_bytes(), kept * STORAGE);
+}
+
+#[test]
+fn spare_storage_of_small_payloads_stays_within_the_collection_floor() {
+    // What one kept bytevector takes: its list entry and its allocation.
+    const KEPT: usize = mem::size_of::<Box<[u8]>>() + 16;
+    let mut heap = Heap::default();
+    for _ in 0..COLLECTION_FLOOR / KEPT + 100 {
+        heap.alloc_bytevector(vec![7]);
+    }
+    heap.collect_as(Collection::Full, []);
+    assert_eq!(heap.live_bytes, 0);
+    assert_eq!(heap.spare_storage_bytes(), COLLECTION_FLOOR / KEPT);
+}
+
+#[test]
+fn a_collection_that_frees_nothing_gives_the_lists_storage_back() {
+    const VECTORS: usize = 1000;
+    let mut heap = Heap::default();
+    for _ in 0..VECTORS {
+        fixnum_vector(&mut heap, &[1]);
+    }
+    heap.collect_as(Collection::Young, []);
+    assert!(heap.spare.list_bytes() >= VECTORS * mem::size_of::<Box<[Value]>>());
+    heap.collect_as(Collection::Young, []);
+    assert_eq!(heap.spare.list_bytes(), 0);
 }
 
 #[test]
