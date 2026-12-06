@@ -52,8 +52,9 @@ pub enum ErrorKind {
     /// being evaluated, a file `load`, `include` or a library import reads,
     /// or the input of a call of `read`.
     Read(ReadErrorKind),
-    /// A file could not be opened or deleted, or the include resolver
-    /// could not supply the file a `load` or an `include` names.
+    /// A file could not be opened or deleted, the include resolver could
+    /// not supply the file a `load` or an `include` names, or an embedder's
+    /// native raised an [`Error::file`].
     File,
 }
 
@@ -214,6 +215,12 @@ impl Error {
             irritants: irritants.into(),
             backtrace: Vec::new(),
         }))
+    }
+
+    /// An error of [`ErrorKind::File`], which `file-error?` holds for: what
+    /// a native raises when a file or a directory fails it.
+    pub fn file(message: impl Into<String>, irritants: impl Into<Vec<Value>>) -> Self {
+        Self::new(message, irritants).of_kind(ErrorKind::File)
     }
 
     /// This error, made by `kind`.

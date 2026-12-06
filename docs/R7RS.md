@@ -287,8 +287,10 @@ uncaught error object is printed so, up to 4096 bytes.
 
 **Errors.** A native procedure returns a `Result`. The VM raises an `Err` as an
 error object, so `guard` and `with-exception-handler` catch errors from Rust as
-they catch errors from Scheme. An error no handler catches reaches the embedder
-with its message, its irritants and a backtrace of source spans. The code compiled
+they catch errors from Scheme. A native raises an error `file-error?` holds for
+with `Error::file`. An error no handler catches reaches the embedder
+with its message, its irritants and a backtrace of source spans, and `Heap::error_of`
+reads the same message and irritants from an error object a handler caught. The code compiled
 from a text keeps the text, the one the reader already copied, so each entry gives
 its source's name, its byte range and, from the text, the line and the column in
 characters it starts at with the text of that line, which an embedder shows as it
@@ -948,8 +950,8 @@ own.
 19. [x] **Lists and hashmaps for natives.** The heap builds a list from a slice and
     reads a proper list whole, builds a hashmap over the default comparator from
     symbol and string keys, and walks the entries of any hashmap.
-20. [ ] **Errors natives raise and read.** A native raises a file error, and reads
-    from a raised value the error a run would end with.
+20. [x] **Errors natives raise and read.** A native raises a file error, and reads
+    from an error object the error a run would end with.
 21. [ ] **Scripting on `hume-scheme`.** `hume-scripting` runs on `hume-scheme` in
     place of Steel, and stays a separate crate, with the API **The scripting API**
     sets. `runtime/` and the plugins are ported

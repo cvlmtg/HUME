@@ -38,6 +38,7 @@ mod libraries;
 mod locations;
 mod maps;
 mod native_data;
+mod native_errors;
 mod native_parameters;
 mod natives;
 mod opaque;

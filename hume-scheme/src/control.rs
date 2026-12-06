@@ -55,8 +55,14 @@ fn new_error_object(
 /// elements in order, then elements of its cycle again until the walk
 /// notices the cycle, at most twice as many irritants as it has pairs.
 pub(crate) fn uncaught(heap: &Heap, object: Value) -> Error {
+    error_of(heap, object).unwrap_or_else(|| Error::uncaught(object))
+}
+
+/// The error of the error object `object`, as [`uncaught`] gives it, or
+/// `None` for a value that is no error object.
+pub(crate) fn error_of(heap: &Heap, object: Value) -> Option<Error> {
     let Value::ErrorObject(error_object) = object else {
-        return Error::uncaught(object);
+        return None;
     };
     let slot = heap.error_object(error_object);
     let mut irritants = Vec::new();
@@ -72,7 +78,7 @@ pub(crate) fn uncaught(heap: &Heap, object: Value) -> Error {
         &mut message,
         MESSAGE_LIMIT,
     );
-    Error::new(message, irritants).of_kind(slot.kind)
+    Some(Error::new(message, irritants).of_kind(slot.kind))
 }
 
 /// The bytes of the text of an uncaught error object's message past which

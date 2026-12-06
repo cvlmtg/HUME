@@ -401,10 +401,14 @@ fn native_request(
     arguments: &[Value],
 ) -> Result<Value, hume_scheme::Error> {
     let (positional, named) = arguments.split_at(REQUEST.required);
-    let supplied = named.chunks_exact(2).filter_map(|slots| match slots {
-        [value, Value::Bool(true)] => Some(value),
-        _ => None,
-    });
+    let supplied = named
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .filter_map(|slots| match slots {
+            [value, Value::Bool(true)] => Some(value),
+            _ => None,
+        });
     let sum = positional
         .iter()
         .chain(supplied)

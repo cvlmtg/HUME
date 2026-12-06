@@ -117,6 +117,7 @@ use crate::code::{
 };
 use crate::comparators::{ComparatorKind, ComparatorSlot, Equivalence};
 use crate::compiler::Environment;
+use crate::control;
 use crate::embedding::Signature;
 use crate::equivalence::Classes;
 use crate::error::{Error, ErrorKind};
@@ -2272,6 +2273,14 @@ impl Heap {
         hashmap: Value,
     ) -> Result<impl Iterator<Item = (Value, Value)> + '_, Error> {
         maps::hashmap_entries(self, hashmap)
+    }
+
+    /// The error of the error object `value`, or `None` for a value that is
+    /// no error object: its kind, the text `display` gives its message, and
+    /// its irritants, as a run reports the error when no handler takes its
+    /// raise. A native reads an error a handler caught through this.
+    pub fn error_of(&self, value: Value) -> Option<Error> {
+        control::error_of(self, value)
     }
 
     pub fn alloc_bytevector(&mut self, bytes: Vec<u8>) -> BytevectorHandle {
