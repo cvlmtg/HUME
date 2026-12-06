@@ -29,8 +29,8 @@ use std::rc::Rc;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::builtin::located;
-use crate::code::Arity;
 use crate::compiler::{Environment, Export};
+use crate::embedding::Signature;
 use crate::error::Error;
 use crate::heap::{EnvironmentHandle, Heap};
 use crate::lists::elements;
@@ -392,7 +392,7 @@ impl Libraries {
     }
 
     /// Enters the library of natives `name` among the loaded libraries:
-    /// each of `natives`, a name, the argument counts it accepts and the
+    /// each of `natives`, a name, the calls it takes and the
     /// index of its function among the interpreter's natives, is a native
     /// bound in a sealed environment of the library's own, in a location
     /// minted after the standard environment's, so a call through one is an
@@ -404,7 +404,7 @@ impl Libraries {
         &mut self,
         heap: &mut Heap,
         name: &[LibraryNamePart],
-        natives: impl IntoIterator<Item = (&'static str, Arity, usize)>,
+        natives: impl IntoIterator<Item = (&'static str, Signature, usize)>,
     ) {
         assert!(!name.is_empty(), "a library of natives has an empty name");
         if let Some(LibraryNamePart::Identifier(first)) = name.first() {
@@ -419,14 +419,14 @@ impl Libraries {
         );
         let mut names = Vec::new();
         let mut variables = Vec::new();
-        for (spelled, arity, index) in natives {
+        for (spelled, signature, index) in natives {
             assert!(
                 !names.contains(&spelled),
                 "a library of natives exports {spelled} twice"
             );
             names.push(spelled);
             let symbol = heap.intern(spelled);
-            let native = heap.alloc_library_native(symbol, arity, index);
+            let native = heap.alloc_library_native(symbol, signature, index);
             variables.push(located(heap, symbol, Value::Native(native)));
         }
         let environment = heap.alloc_environment(Environment::provided(variables, []));

@@ -362,7 +362,13 @@ and the next import of that name loads from the source it gave.
 
 **Libraries of natives.** An embedder gives Scheme natives one way, as a library of
 natives: `Interpreter::define_library` names the library and lists its natives,
-each a name, the argument counts it accepts and a function. A program, a library and
+each a name, the calls it takes and a function. A native takes the argument counts
+of an arity, or declares parameters: required and optional positional ones, named
+ones, and rest arguments. The VM binds a call to them in the closure-call binder, so
+such a native takes and refuses the calls a closure of the same formals does, and it
+is given the slots a closure's body would read: a value for each required parameter,
+a value and a supplied flag for each optional and each named one, then the rest
+arguments. A program, a library and
 the interaction environment import one as they import a standard library, the
 resolver is never asked for it, and a `(library ⟨name⟩)` feature requirement finds
 it. Its name is not empty, starts with neither `scheme` nor `srfi` and is no library's
@@ -372,7 +378,10 @@ borrow the embedder's state for that run alone. A native is a plain function of 
 context, the heap and its arguments, and calls no Scheme. Every path that makes a
 call holds the context of the run, so a native runs where it is called, as a builtin
 does: on the registers for a call instruction, and in place of the call for `map`'s,
-`apply`'s or an operation's, which needs no frame for it. `Heap::accepts` tells whether a
+`apply`'s or an operation's, which needs no frame for it. The call of a native that
+declares parameters is made out of line, where the binder runs, so the call of every
+other native keeps its code, and an operation that calls one starts its frame for the
+call. `Heap::accepts` tells whether a
 procedure takes a count of arguments that holds no keyword object, for an embedder
 that checks a callback before it stores it: each kind of procedure answers by the
 rule its call checks, and an escape procedure takes any count. It answers nothing for
@@ -432,9 +441,8 @@ named argument: too few arguments, arguments left with no rest parameter, a keyw
 object with no value after it, one no named parameter has, one given twice, and a
 required one missing. These errors are raised before any default runs. `case-lambda`,
 `define-values`, `let-values` and `let*-values` take identifier formals only.
-Native procedures and syntactic forms take no keyword options, so the options the
-plugin code passes to `open-output-file` (`#:exists`) and to `struct` (`#:mutable`)
-come with the plugin move.
+The standard procedures and the syntactic forms take no keyword options. A native of
+a library of natives takes them when it declares named parameters.
 
 **Maps and sets.** `hume-scheme` implements three SRFIs in full: SRFI 128
 comparators, SRFI 146 mappings, and SRFI 113 sets and bags. SRFI 146 comes in both
@@ -926,10 +934,10 @@ own.
     sorting and SRFI 152 strings, each in full and provided by the crate as the
     SRFIs of step 15 are: importing one never asks the include resolver, and
     `cond-expand` recognizes `srfi-1`, `srfi-111`, `srfi-132` and `srfi-152`.
-18. [ ] **Named parameters of natives.** A native of a library of natives declares
+18. [x] **Named parameters of natives.** A native of a library of natives declares
     optional positional parameters, named parameters and rest arguments, and the VM
     binds a call's arguments to them as it binds a closure's extended formals. The
-    bench table gains the native keyword calls row.
+    bench gains the native keyword calls row.
 19. [ ] **Lists and hashmaps for natives.** The heap builds a list from a slice and
     reads a proper list whole, builds a hashmap over the default comparator from
     symbol and string keys, and walks the entries of any hashmap.

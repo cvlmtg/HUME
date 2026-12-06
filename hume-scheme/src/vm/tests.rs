@@ -1,6 +1,6 @@
 use super::*;
 use crate::code::{Arity, Reg, Takes};
-use crate::embedding::{Calls, NativeFn};
+use crate::embedding::{Calls, NativeFn, Signature};
 use crate::error::{Source, Span};
 use crate::heap::Heap;
 use crate::testing::{
@@ -60,7 +60,7 @@ fn sum(_: &mut (), _: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
 /// runs the native at `index` among a run's natives.
 fn library_native(heap: &mut Heap, name: &str, arity: Arity, index: usize) -> Value {
     let name = heap.intern(name);
-    Value::Native(heap.alloc_library_native(name, arity, index))
+    Value::Native(heap.alloc_library_native(name, Signature::Counts(arity), index))
 }
 
 #[test]

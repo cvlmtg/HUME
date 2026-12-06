@@ -59,7 +59,7 @@ mod vectors;
 mod vm;
 
 pub use code::Arity;
-pub use embedding::{Embedding, Native, NativeFn};
+pub use embedding::{Embedding, NamedParameter, Native, NativeFn, Parameters};
 pub use error::{Error, ErrorKind, ExitStatus, Halt, Location, Position};
 pub use heap::{
     BagHandle, BoxHandle, BytevectorHandle, ClosureHandle, ComparatorHandle, EnvironmentHandle,

@@ -29,8 +29,8 @@ use std::process::{Command, exit};
 use std::time::{Duration, Instant};
 
 use hume_scheme::{
-    Arity, Embedding, Fresh, Heap, Interpreter, LibraryNamePart, Native, PrintMode, Rooted, Value,
-    print,
+    Arity, Embedding, Fresh, Heap, Interpreter, LibraryNamePart, NamedParameter, Native,
+    Parameters, PrintMode, Rooted, Value, print,
 };
 use steel::SteelVal;
 use steel::steel_vm::engine::Engine;
@@ -369,6 +369,53 @@ fn noop1(calls: &mut u64, _: &mut Heap, arguments: &[Value]) -> Result<Value, hu
     count_call(calls, arguments[0])
 }
 
+/// The parameters of `native-request`: those of the `request` procedure of
+/// the keyword calls workload.
+const REQUEST: Parameters = Parameters {
+    required: 4,
+    optional: 0,
+    named: &[
+        optional_named("feature"),
+        optional_named("to"),
+        optional_named("unavailable"),
+        optional_named("allow-stale"),
+        optional_named("supersede"),
+        optional_named("require-focus"),
+        optional_named("tracked"),
+    ],
+    rest: false,
+};
+
+const fn optional_named(name: &'static str) -> NamedParameter {
+    NamedParameter {
+        name,
+        required: false,
+    }
+}
+
+/// The sum of the positional arguments and of the named ones the call
+/// supplied.
+fn native_request(
+    calls: &mut u64,
+    _: &mut Heap,
+    arguments: &[Value],
+) -> Result<Value, hume_scheme::Error> {
+    let (positional, named) = arguments.split_at(REQUEST.required);
+    let supplied = named.chunks_exact(2).filter_map(|slots| match slots {
+        [value, Value::Bool(true)] => Some(value),
+        _ => None,
+    });
+    let sum = positional
+        .iter()
+        .chain(supplied)
+        .map(|value| match value {
+            Value::Fixnum(n) => *n,
+            _ => 0,
+        })
+        .sum();
+    count_call(calls, Value::Fixnum(sum))
+}
+
 /// The interpreter each hume-scheme engine runs on, which defines the
 /// library `(bench natives)`.
 fn hume() -> Interpreter<Bench> {
@@ -381,6 +428,7 @@ fn hume() -> Interpreter<Bench> {
             Native::<Bench>::new("noop0", Arity::Exactly(0), noop0),
             Native::<Bench>::new("noop1", Arity::Exactly(1), noop1),
             Native::<Bench>::new("noop3", Arity::Exactly(3), noop1),
+            Native::<Bench>::with_parameters("native-request", REQUEST, native_request),
         ],
     );
     interpreter

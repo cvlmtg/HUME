@@ -54,8 +54,9 @@ pub struct Workload {
     pub name: &'static str,
     /// The libraries past the standard ones the workload's definitions
     /// need, as the library names an `import` lists: provided libraries, and
-    /// `(bench natives)`, whose `noop0` returns 1, `noop1` its argument and
-    /// `noop3` its first argument.
+    /// `(bench natives)`, whose `noop0` returns 1, `noop1` its argument,
+    /// `noop3` its first argument and `native-request` the sum of its four
+    /// arguments and of the named ones a call supplies.
     pub imports: &'static str,
     /// What the workload's run needs defined, after [`COMMON`].
     pub definitions: &'static str,
@@ -573,6 +574,23 @@ pub const WORKLOADS: &[Workload] = &[
   (let loop ((i 0) (acc 0)) (if (= i n) acc (loop (+ i 1) (+ acc (noop3 i 1 2))))))",
         steel: None,
         run: Run::Expression("(natives3 1000000)"),
+    },
+    Workload {
+        name: "native keyword calls 100k x3",
+        imports: "(bench natives)",
+        definitions: "
+(define (native-requests n)
+  (let loop ((i 0) (sum 0))
+    (if (= i n)
+        sum
+        (loop (+ i 1)
+              (+ sum
+                 (native-request i 1 2 3)
+                 (native-request i 1 2 3 #:to 4 #:supersede 5)
+                 (native-request i 1 2 3 #:tracked 7 #:require-focus 6 #:supersede 5
+                                 #:allow-stale 4 #:unavailable 3 #:to 2 #:feature 1))))))",
+        steel: None,
+        run: Run::Expression("(native-requests 100000)"),
     },
     Workload {
         name: "apply append 2000 lists x300",

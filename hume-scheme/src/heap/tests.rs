@@ -416,7 +416,7 @@ fn collect_keeps_rooted_strings_and_bytevectors_and_sweeps_the_rest() {
 /// A native of `heap` called `name` that takes no arguments.
 fn native(heap: &mut Heap, name: &str) -> NativeHandle {
     let name = heap.intern(name);
-    heap.alloc_library_native(name, Arity::Exactly(0), 0)
+    heap.alloc_library_native(name, Signature::Counts(Arity::Exactly(0)), 0)
 }
 
 #[test]

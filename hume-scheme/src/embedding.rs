@@ -23,27 +23,81 @@ impl Embedding for () {
 
 /// The function of a native: given the context of the run and the heap,
 /// its value for the arguments, or the error it raises at the call. It
-/// reaches nothing that runs code or collects.
+/// reaches nothing that runs code or collects. The arguments are the
+/// call's, or what [`Parameters`] says for a native that has them.
 pub type NativeFn<E> =
     for<'c> fn(&mut <E as Embedding>::Context<'c>, &mut Heap, &[Value]) -> Result<Value, Error>;
 
-/// A native a library of natives exports: its name, the argument counts
-/// it accepts, and its function. A call with a count it accepts none of
-/// raises the wrong-number error and runs nothing.
+/// The parameters of a native that takes optional or named ones, as the
+/// extended formals of a `lambda` has them: required positional parameters,
+/// then optional ones, then the named ones, then rest arguments or none.
+///
+/// A call binds its arguments as it binds a closure's, and raises the
+/// same errors. The native receives one value for each required
+/// parameter, then for each optional and each named parameter, in the
+/// order declared, its value and a boolean that says whether the call
+/// supplied it, then the rest arguments. The value of a parameter the call
+/// left out is `#f`.
+#[derive(Clone, Copy)]
+pub struct Parameters {
+    pub required: usize,
+    pub optional: usize,
+    pub named: &'static [NamedParameter],
+    /// Whether a call may pass arguments past the named ones.
+    pub rest: bool,
+}
+
+/// A named parameter of a native, which a call supplies after the keyword
+/// object of its name.
+#[derive(Clone, Copy)]
+pub struct NamedParameter {
+    /// The name of the keyword object, without its `#:`.
+    pub name: &'static str,
+    /// Whether a call must supply it.
+    pub required: bool,
+}
+
+/// The calls a native takes.
+#[derive(Clone, Copy)]
+pub(crate) enum Signature {
+    /// Calls of these argument counts, passed as they are.
+    Counts(Arity),
+    /// Calls its parameters bind.
+    Parameters(Parameters),
+}
+
+/// A native a library of natives exports: its name, the calls it takes,
+/// and its function. A call it takes none of raises at the call and runs
+/// nothing.
 ///
 /// A function item coerces to [`NativeFn`] once the embedding is named, as
 /// in `Native::<E>::new(name, arity, function)`.
 pub struct Native<E: Embedding> {
     pub(crate) name: &'static str,
-    pub(crate) arity: Arity,
+    pub(crate) signature: Signature,
     pub(crate) function: NativeFn<E>,
 }
 
 impl<E: Embedding> Native<E> {
+    /// A native that takes the argument counts `arity` accepts, where a
+    /// keyword object is an argument like any other.
     pub const fn new(name: &'static str, arity: Arity, function: NativeFn<E>) -> Self {
         Self {
             name,
-            arity,
+            signature: Signature::Counts(arity),
+            function,
+        }
+    }
+
+    /// A native whose calls bind `parameters`.
+    pub const fn with_parameters(
+        name: &'static str,
+        parameters: Parameters,
+        function: NativeFn<E>,
+    ) -> Self {
+        Self {
+            name,
+            signature: Signature::Parameters(parameters),
             function,
         }
     }

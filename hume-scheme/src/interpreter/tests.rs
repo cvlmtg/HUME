@@ -37,6 +37,7 @@ mod interrupt;
 mod libraries;
 mod locations;
 mod maps;
+mod native_parameters;
 mod natives;
 mod opaque;
 mod operations;

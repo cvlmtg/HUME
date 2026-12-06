@@ -200,14 +200,15 @@ impl<E: Embedding> Interpreter<E> {
     /// panic left.
     ///
     /// Panics for an empty name, for a name whose first member is `scheme`
-    /// or `srfi`, for the name of a library already defined or loaded, and
-    /// for natives that share a name.
+    /// or `srfi`, for the name of a library already defined or loaded, for
+    /// natives that share a name, and for a native whose parameters name one
+    /// twice.
     pub fn define_library(&mut self, name: &[LibraryNamePart], natives: &[Native<E>]) {
         let first = self.natives.len();
         let rows = natives
             .iter()
             .enumerate()
-            .map(|(offset, native)| (native.name, native.arity, first + offset));
+            .map(|(offset, native)| (native.name, native.signature, first + offset));
         self.top
             .libraries
             .define_natives(&mut self.heap, name, rows);

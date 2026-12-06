@@ -290,6 +290,8 @@ enum NativeCall {
     /// A native of a library of natives, the interpreter's native of this
     /// index, which runs with the context of the run.
     Library(usize),
+    /// Such a native that takes parameters, which its call binds.
+    Extended,
     /// `write`, `write-shared`, `write-simple` or `display` in this mode,
     /// with its port, which runs in a print frame once it takes more than
     /// a round.
@@ -469,7 +471,8 @@ pub(crate) struct Vm {
     /// run: the number of the next one.
     continuations: u64,
     /// The slots, but the rest list, of the call with extended formals
-    /// being made, from its binding until its frame starts.
+    /// being made, from its binding until its frame starts, or what the
+    /// native with parameters being called is given, until it returns.
     bound: Vec<Value>,
     /// Whether a Rust activation is carrying an operation on. An operation
     /// called meanwhile starts in a frame that the next step runs, so a
@@ -1549,7 +1552,9 @@ impl Vm {
     /// is left; otherwise what is left is an error. Returns the index of the
     /// first argument the rest list takes, `None` without a rest parameter.
     /// Writes nothing to the stack or the heap, so a call that raises here
-    /// changes nothing.
+    /// changes nothing. Inlined into the call of a closure and into that of
+    /// a native, so neither pays a call for it.
+    #[inline(always)]
     fn bind(
         &mut self,
         formals: &ExtendedFormals,
@@ -1704,7 +1709,43 @@ impl Vm {
                 self.finish_native(operator_at, value, place);
                 Ok(())
             }
+            NativeCall::Extended => self.call_extended_native(heap, natives, argc, place),
         }
+    }
+
+    /// Calls the operator below the top `argc` values of the stack, a native
+    /// that takes parameters, as [`Vm::start_native`] does: binds the
+    /// arguments, then gives the native the slots of its formals and the
+    /// rest arguments, from [`Vm::bound`]. Out of line, and reached from no
+    /// path a native that takes its arguments as they are runs on: an arm
+    /// for it in [`Vm::run_function`] costs every such call instructions.
+    #[inline(never)]
+    fn call_extended_native(
+        &mut self,
+        heap: &mut Heap,
+        natives: &mut dyn Natives,
+        argc: usize,
+        place: Place,
+    ) -> Result<(), Error> {
+        let operator_at = self.operator_at(argc);
+        let operator = self.stacks[operator_at];
+        let Value::Native(native) = operator else {
+            unreachable!("the operator is a native");
+        };
+        let NativeCode::Carried(Carried::Extended { formals, index, .. }) = heap.native(native)
+        else {
+            unreachable!("the native takes parameters");
+        };
+        let index = *index;
+        if let Some(taken) = self.bind(formals, operator, argc)? {
+            self.bound
+                .extend_from_slice(&self.stacks.values()[operator_at + 1 + taken..]);
+        }
+        #[cfg(test)]
+        self.count_library();
+        let value = natives.call(index, heap, &self.bound)?;
+        self.finish_native(operator_at, value, place);
+        Ok(())
     }
 
     /// The site of a frame started where `place` says: the running frame's
@@ -1894,6 +1935,7 @@ impl Vm {
             (&Carried::Library { arity, index, .. }, _) if arity.accepts(argc) => {
                 NativeCall::Library(index)
             }
+            (Carried::Extended { .. }, _) => NativeCall::Extended,
             (
                 Carried::Binding { .. }
                 | Carried::Parameter { .. }

@@ -112,9 +112,12 @@ use std::{fmt, iter, mem};
 use rustc_hash::FxHashSet;
 
 use crate::builtin::{BinaryFn, Ranged2Fn, UnaryFn};
-use crate::code::{Arity, Closed, CodeRef, Direct, InlineOp, Protocol, Unit};
+use crate::code::{
+    Arity, Closed, CodeRef, Direct, ExtendedFormals, InlineOp, NamedFormal, Protocol, Unit,
+};
 use crate::comparators::{ComparatorKind, ComparatorSlot, Equivalence};
 use crate::compiler::Environment;
+use crate::embedding::Signature;
 use crate::equivalence::Classes;
 use crate::error::{Error, ErrorKind};
 use crate::globals::{GlobalSlot, Locations};
@@ -464,6 +467,14 @@ pub(crate) enum Carried {
         arity: Arity,
         index: usize,
     },
+    /// Such a native that takes optional or named parameters: a call's
+    /// arguments are bound into the slots of `formals`, and it is given the
+    /// slots.
+    Extended {
+        name: Symbol,
+        formals: Box<ExtendedFormals>,
+        index: usize,
+    },
 }
 
 impl Carried {
@@ -479,6 +490,7 @@ impl Carried {
             Self::Escape(_) => true,
             Self::Bound { operation, .. } => operation.accepts_bound(count),
             Self::Library { arity, .. } => arity.accepts(count),
+            Self::Extended { formals, .. } => formals.accepts_plain(count),
         }
     }
 
@@ -488,7 +500,8 @@ impl Carried {
             | Self::Defaulting(Defaulting { name, .. })
             | Self::Binding { name, .. }
             | Self::Bound { name, .. }
-            | Self::Library { name, .. } => Some(*name),
+            | Self::Library { name, .. }
+            | Self::Extended { name, .. } => Some(*name),
             Self::Parameter { .. } | Self::Escape(_) => None,
         }
     }
@@ -514,7 +527,8 @@ impl Carried {
             | Self::Parameter { .. }
             | Self::Escape(_)
             | Self::Bound { .. }
-            | Self::Library { .. } => None,
+            | Self::Library { .. }
+            | Self::Extended { .. } => None,
         }
     }
 }
@@ -1023,6 +1037,10 @@ impl Object for NativeCode {
                 | Carried::Bound { .. }
                 | Carried::Library { .. },
             ) => 0,
+            NativeCode::Carried(Carried::Extended { formals, .. }) => {
+                mem::size_of::<ExtendedFormals>()
+                    + formals.named.len() * mem::size_of::<NamedFormal>()
+            }
         }
     }
 }
@@ -2322,15 +2340,46 @@ impl Heap {
     }
 
     /// Allocates the native called `name` of a library of natives, which
-    /// accepts `arity` argument counts and runs the interpreter's native
-    /// `index`.
+    /// takes the calls of `signature` and runs the interpreter's native
+    /// `index`. Panics for parameters that name one twice.
     pub(crate) fn alloc_library_native(
         &mut self,
         name: Symbol,
-        arity: Arity,
+        signature: Signature,
         index: usize,
     ) -> NativeHandle {
-        self.alloc_native_slot(NativeCode::Carried(Carried::Library { name, arity, index }))
+        let carried = match signature {
+            Signature::Counts(arity) => Carried::Library { name, arity, index },
+            Signature::Parameters(parameters) => {
+                let mut named: Vec<NamedFormal> = Vec::with_capacity(parameters.named.len());
+                for parameter in parameters.named {
+                    let formal = NamedFormal {
+                        name: self.intern(parameter.name),
+                        required: parameter.required,
+                    };
+                    assert!(
+                        named.iter().all(|other| other.name != formal.name),
+                        "the native {} names the parameter {} twice",
+                        self.symbol_name(name),
+                        parameter.name
+                    );
+                    named.push(formal);
+                }
+                let formals = ExtendedFormals::new(
+                    parameters.required,
+                    parameters.optional,
+                    named,
+                    false,
+                    parameters.rest,
+                );
+                Carried::Extended {
+                    name,
+                    formals: Box::new(formals),
+                    index,
+                }
+            }
+        };
+        self.alloc_native_slot(NativeCode::Carried(carried))
     }
 
     /// Allocates a builtin called `name` that runs `function`, which takes
@@ -3109,7 +3158,10 @@ impl Heap {
                         },
                         NativeCode::Function { .. }
                         | NativeCode::Carried(
-                            Carried::Protocol { .. } | Carried::Escape(_) | Carried::Library { .. },
+                            Carried::Protocol { .. }
+                            | Carried::Escape(_)
+                            | Carried::Library { .. }
+                            | Carried::Extended { .. },
                         ) => {}
                     }
                 }
