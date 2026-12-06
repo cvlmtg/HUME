@@ -462,6 +462,13 @@ call a procedure back, a comparator's or one its caller passes, is carried out b
 the VM in an operation frame (see "No nested VM runs"). A comparator nested in
 comparators, and a key located with no comparator question, take no Rust stack.
 
+A native asks no comparator, since asking may call a procedure. `Heap::alloc_hashmap`
+builds a hashmap under the default comparator from keys that are symbols or strings,
+which the heap alone hashes and equates as that comparator does, and
+`Heap::hashmap_entries` walks the entries of a hashmap of any comparator.
+`Heap::alloc_list` builds a list, and `Heap::list` reads one whole, or raises for an
+improper or circular one: a native runs to its end, so it never walks a list itself.
+
 **Linear updates and iteration.** A linear-update procedure, whose name ends in `!`,
 returns a new collection as its pure twin does. It also takes every mapping and
 hashmap it is given: any later procedure of these libraries that takes one as its
@@ -938,7 +945,7 @@ own.
     optional positional parameters, named parameters and rest arguments, and the VM
     binds a call's arguments to them as it binds a closure's extended formals. The
     bench gains the native keyword calls row.
-19. [ ] **Lists and hashmaps for natives.** The heap builds a list from a slice and
+19. [x] **Lists and hashmaps for natives.** The heap builds a list from a slice and
     reads a proper list whole, builds a hashmap over the default comparator from
     symbol and string keys, and walks the entries of any hashmap.
 20. [ ] **Errors natives raise and read.** A native raises a file error, and reads

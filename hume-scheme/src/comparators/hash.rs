@@ -448,7 +448,7 @@ pub(crate) fn hash_walked(
 /// the hash procedures of `(srfi 128)` return, an opaque value's type's
 /// hash, and the identity hash of any other kind. `=` numbers of either
 /// exactness hash alike, and a NaN hashes by its bits.
-fn atom_hash(heap: &Heap, value: Value) -> u32 {
+pub(crate) fn atom_hash(heap: &Heap, value: Value) -> u32 {
     match value {
         Value::Bool(b) => of_bits(u64::from(b)),
         Value::Char(c) => of_bits(u64::from(c)),

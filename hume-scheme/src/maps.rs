@@ -60,7 +60,8 @@ use std::convert::Infallible;
 
 use crate::builtin::Builtin;
 use crate::code::Relation;
-use crate::comparators::{self, Question, ask, holds};
+use crate::comparators::{self, Question, ask, hash, holds};
+use crate::equivalence::equal;
 use crate::error::Error;
 use crate::heap::{
     BagHandle, ComparatorHandle, Entry, HashedSlot, HashmapHandle, Heap, HeapRef, MappingHandle,
@@ -799,6 +800,51 @@ fn mapping(heap: &Heap, value: Value) -> Result<MappingHandle, Error> {
     }
 }
 
+/// A new hashmap of `entries`, each a key and its value, under the default
+/// comparator, built without asking it: each key is a symbol or a string,
+/// whose hash and equality that comparator gives without a call. Of two
+/// entries with equal keys the later's value stays. Panics for a key of
+/// another kind.
+pub(crate) fn of_atom_keys(heap: &mut Heap, entries: &[(Value, Value)]) -> Value {
+    let mut hashed: Vec<(u32, Entry)> = entries
+        .iter()
+        .map(|&(key, value)| {
+            assert!(
+                matches!(key, Value::Symbol(_) | Value::String(_)),
+                "a native builds a hashmap with a key that is no symbol or string"
+            );
+            (hash::atom_hash(heap, key), Entry { key, value })
+        })
+        .collect();
+    trie::order(&mut hashed);
+    let mut kept: Vec<(u32, Entry)> = Vec::with_capacity(hashed.len());
+    for (hash, entry) in hashed {
+        let twin = kept
+            .iter_mut()
+            .rev()
+            .take_while(|(other, _)| *other == hash)
+            .find(|(_, other)| equal(heap, other.key, entry.key));
+        match twin {
+            Some((_, other)) => other.value = entry.value,
+            None => kept.push((hash, entry)),
+        }
+    }
+    let root = trie::build(heap, &kept);
+    let comparator = heap.default_comparator();
+    trie_header(heap, Kind::Hashmap, comparator, root)
+}
+
+/// The key and the value of each entry of the hashmap `value`, in the
+/// order `hashmap->alist` lists them, or the error of a value that is no
+/// hashmap or of a hashmap a linear update spent. It asks no comparator.
+pub(crate) fn hashmap_entries(
+    heap: &Heap,
+    value: Value,
+) -> Result<impl Iterator<Item = (Value, Value)> + '_, Error> {
+    let root = heap.hashmap(hashmap(heap, value)?).root;
+    Ok(trie::hashed_entries(heap, root).map(|(_, entry)| (entry.key, entry.value)))
+}
+
 /// `value` as a hashmap, for an argument whose template is hashmap: it
 /// raises on a value that is none, and on a hashmap a linear update spent.
 fn hashmap(heap: &Heap, value: Value) -> Result<HashmapHandle, Error> {
@@ -1011,7 +1057,7 @@ fn trie_header(
         spent: false,
     };
     match kind {
-        Kind::Hashmap => Value::Hashmap(heap.alloc_hashmap(slot)),
+        Kind::Hashmap => Value::Hashmap(heap.alloc_hashmap_slot(slot)),
         Kind::Set => Value::Set(heap.alloc_set(slot)),
         Kind::Bag => Value::Bag(heap.alloc_bag(slot)),
         Kind::Ordered => unreachable!("a mapping holds a tree"),

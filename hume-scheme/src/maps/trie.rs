@@ -402,6 +402,16 @@ fn built(heap: &mut Heap, entries: &[(u32, Entry)], level: u32) -> TrieNodeHandl
     })
 }
 
+/// Puts `entries`, each with its hash, in the traversal order [`build`]
+/// takes them in. Those of one hash keep their order.
+pub(crate) fn order(entries: &mut [(u32, Entry)]) {
+    entries.sort_by_key(|&(hash, _)| {
+        (0..LEVELS as u32).fold(0_u64, |key, level| {
+            key << BITS | u64::from(place(hash, level))
+        })
+    });
+}
+
 /// The entries of the trie under `root`, each with its hash, in hash order,
 /// those of one hash first added first.
 pub(crate) fn hashed_entries(heap: &Heap, root: Root) -> impl Iterator<Item = (u32, Entry)> + '_ {

@@ -121,6 +121,8 @@ use crate::embedding::Signature;
 use crate::equivalence::Classes;
 use crate::error::{Error, ErrorKind};
 use crate::globals::{GlobalSlot, Locations};
+use crate::lists;
+use crate::maps;
 use crate::opaque::{ErasedOpaque, Opaque, OpaqueSlot};
 use crate::operation::Operation;
 use crate::owner::Owner;
@@ -2233,6 +2235,45 @@ impl Heap {
             .change(string.0, &mut self.live_bytes, Text::shrink);
     }
 
+    /// A new list of `items`.
+    pub fn alloc_list(&mut self, items: &[Value]) -> Value {
+        for &item in items {
+            self.admit(item);
+        }
+        lists::from_slice(self, items)
+    }
+
+    /// The elements of `list`, or the error of a value that is no list or of
+    /// a circular one. A native reads a list it is given through this: it
+    /// runs to its end, so a walk of its own along a circular list would
+    /// never return.
+    pub fn list(&self, list: Value) -> Result<Vec<Value>, Error> {
+        lists::elements(self, list)
+    }
+
+    /// A new hashmap of `entries`, each a key and its value, under the
+    /// comparator `make-default-comparator` returns. Of two entries with
+    /// equal keys the later's value stays. Panics for a key that is no
+    /// symbol or string: the heap alone hashes and equates those two kinds
+    /// as that comparator does.
+    pub fn alloc_hashmap(&mut self, entries: &[(Value, Value)]) -> Value {
+        for &(key, value) in entries {
+            self.admit(key);
+            self.admit(value);
+        }
+        maps::of_atom_keys(self, entries)
+    }
+
+    /// The key and the value of each entry of `hashmap`, whatever its
+    /// comparator, in the order `hashmap->alist` lists them, or the error of
+    /// a value that is no hashmap or of a hashmap a linear update spent.
+    pub fn hashmap_entries(
+        &self,
+        hashmap: Value,
+    ) -> Result<impl Iterator<Item = (Value, Value)> + '_, Error> {
+        maps::hashmap_entries(self, hashmap)
+    }
+
     pub fn alloc_bytevector(&mut self, bytes: Vec<u8>) -> BytevectorHandle {
         self.bytevector_of(bytes.into_boxed_slice())
     }
@@ -2642,7 +2683,7 @@ impl Heap {
     }
 
     /// Allocates a hashmap that holds `hashmap`.
-    pub(crate) fn alloc_hashmap(&mut self, hashmap: HashedSlot) -> HashmapHandle {
+    pub(crate) fn alloc_hashmap_slot(&mut self, hashmap: HashedSlot) -> HashmapHandle {
         HashmapHandle(self.hashed.alloc(&mut self.live_bytes, hashmap))
     }
 

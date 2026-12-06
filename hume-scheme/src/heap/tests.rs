@@ -1970,7 +1970,7 @@ fn spending_an_old_mapping_or_hashmap_notes_nothing() {
         root: None,
         spent: false,
     });
-    let hashmap = heap.alloc_hashmap(HashedSlot {
+    let hashmap = heap.alloc_hashmap_slot(HashedSlot {
         comparator,
         root: None,
         spent: false,
