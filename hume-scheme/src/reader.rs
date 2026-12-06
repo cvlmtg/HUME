@@ -69,9 +69,7 @@ use std::rc::Rc;
 use rustc_hash::FxHashMap;
 
 use crate::case::fold_text;
-use crate::heap::{
-    BytevectorHandle, Heap, HeapRef, PairHandle, StringHandle, VectorHandle, Writable,
-};
+use crate::heap::{BytevectorHandle, Heap, HeapRef, PairHandle, VectorHandle, Writable};
 use crate::number_text::{self, Radix};
 use crate::symbol::Symbol;
 use crate::value::Value;
@@ -491,12 +489,6 @@ impl Objects {
                 .register(element.item, Location::Element(vector, index));
         }
         vector.handle()
-    }
-
-    fn string(&mut self, heap: &mut Heap, text: String, span: Range<usize>) -> StringHandle {
-        let string = heap.alloc_string(text);
-        self.record(string, span);
-        string
     }
 
     fn bytevector(
@@ -1146,12 +1138,12 @@ impl<'src> Reader<'src> {
     /// Lexes a string token and allocates the string.
     fn string_token(&mut self, heap: &mut Heap) -> Result<Token, ReadError> {
         let start = self.state.position;
-        let text = match self.delimited(Delimiter::Quote)? {
-            Delimited::Plain(range) => self.slice(range).to_owned(),
-            Delimited::Decoded(text) => text,
+        let string = match self.delimited(Delimiter::Quote)? {
+            Delimited::Plain(range) => heap.alloc_str(self.slice(range)),
+            Delimited::Decoded(text) => heap.alloc_string(text),
         };
         let span = start..self.state.position;
-        let string = self.state.objects.string(heap, text, span);
+        self.state.objects.record(string, span);
         Ok(Token::Datum(DatumStart::Atom(Value::String(string))))
     }
 

@@ -42,15 +42,21 @@ fn pad(heap: &mut Heap, arguments: &[Value], side: Side) -> Result<Value, Error>
         None => ' ',
     };
     let kept = length.min(range.len());
-    let padding = Text::repeat(filler, length - kept)
+    let padding = Text::repeat(heap.spare(), filler, length - kept)
         .map_err(|_| Error::out_of_memory(Some(arguments[1])))?;
     let source = heap.string(handle);
     let text = match side {
-        Side::Left => joined(&[padding.view(), source.slice(range.end - kept..range.end)]),
-        Side::Right => joined(&[
-            source.slice(range.start..range.start + kept),
-            padding.view(),
-        ]),
+        Side::Left => joined(
+            heap,
+            &[padding.view(), source.slice(range.end - kept..range.end)],
+        ),
+        Side::Right => joined(
+            heap,
+            &[
+                source.slice(range.start..range.start + kept),
+                padding.view(),
+            ],
+        ),
     }?;
     Ok(Value::String(heap.alloc_text(text)))
 }
@@ -66,11 +72,14 @@ fn replace(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
     let (second, inserted) =
         range_of::<StringHandle>(heap, arguments[1], Bounds::after(arguments, 4))?;
     let first = heap.string(first);
-    let text = joined(&[
-        first.slice(0..replaced.start),
-        heap.string(second).slice(inserted),
-        first.slice(replaced.end..first.char_count()),
-    ])?;
+    let text = joined(
+        heap,
+        &[
+            first.slice(0..replaced.start),
+            heap.string(second).slice(inserted),
+            first.slice(replaced.end..first.char_count()),
+        ],
+    )?;
     Ok(Value::String(heap.alloc_text(text)))
 }
 
@@ -104,7 +113,8 @@ fn replicate(
     let length = i64::try_from(range.len()).expect("a string's length fits an i64");
     let offset = usize::try_from(from.rem_euclid(length)).expect("a remainder is not negative");
     let unit = heap.string(handle).slice(range);
-    let text = Text::cycled(unit, offset, count).map_err(|_| Error::out_of_memory(size))?;
+    let text =
+        Text::cycled(heap.spare(), unit, offset, count).map_err(|_| Error::out_of_memory(size))?;
     Ok(Value::String(heap.alloc_text(text)))
 }
 

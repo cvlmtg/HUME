@@ -63,7 +63,7 @@ fn a_refill_makes_one_read_of_one_chunk_and_carries_a_split_character() {
     assert_eq!(log.reads(), 1);
     assert_eq!(port.buffered(), BUFFER_SIZE);
 
-    let skipped = port.consume(|port| port.take_text(BUFFER_SIZE - 1));
+    let skipped = port.consume(|port| port.take_text(&Spare::default(), BUFFER_SIZE - 1));
     assert!(matches!(skipped, Ok(Some(text)) if text.view().char_count() == BUFFER_SIZE - 1));
     assert_eq!(log.reads(), 1);
     assert!(matches!(port.peek_char(), Ok(Some('\u{3bb}'))));
@@ -78,12 +78,12 @@ fn text_before_invalid_bytes_in_one_read_is_delivered_first() {
     let mut port = Input::<String>::reading(log.stream(), true);
 
     assert!(matches!(
-        port.consume(|port| port.take_text(2)),
+        port.consume(|port| port.take_text(&Spare::default(), 2)),
         Ok(Some(text)) if text.view().to_str() == "ab"
     ));
     for _ in 0..2 {
         assert!(matches!(
-            port.consume(|port| port.take_text(1)),
+            port.consume(|port| port.take_text(&Spare::default(), 1)),
             Err(Fault::InvalidUtf8)
         ));
     }

@@ -11,15 +11,13 @@ use std::ops::Range;
 use crate::builtin::{Builtin, index};
 use crate::code::{BinaryOp, InlineOp, TernaryOp, UnaryOp};
 use crate::error::Error;
-use crate::heap::{
-    Heap, OutOfMemory, Refused, StringHandle, VectorHandle, Writable, concatenated, repeated,
-};
+use crate::heap::{Heap, OutOfMemory, Refused, StringHandle, VectorHandle, Writable};
 use crate::sequence::{Bounds, Fillable, Indexed, Sliced, append, copy, copy_into, fill, range_of};
 use crate::value::Value;
 use crate::{lists, strings};
 
 /// A new vector of `elements`.
-fn new_vector(heap: &mut Heap, elements: Vec<Value>) -> Value {
+fn new_vector(heap: &mut Heap, elements: Box<[Value]>) -> Value {
     Value::Vector(heap.vector_of(elements))
 }
 
@@ -57,7 +55,9 @@ impl Indexed for VectorHandle {
         heap: &mut Heap,
         parts: impl Iterator<Item = Result<Self, Error>> + Clone,
     ) -> Result<Value, Error> {
-        let elements = concatenated(parts.map(|part| part.map(|vector| heap.vector(vector))))?;
+        let elements = heap
+            .spare()
+            .concatenated(parts.map(|part| part.map(|vector| heap.vector(vector))))?;
         Ok(new_vector(heap, elements))
     }
 }
@@ -73,7 +73,7 @@ impl Sliced for VectorHandle {
         heap.vector(self)
     }
 
-    fn alloc(heap: &mut Heap, elements: Vec<Value>) -> Value {
+    fn alloc(heap: &mut Heap, elements: Box<[Value]>) -> Value {
         new_vector(heap, elements)
     }
 }
@@ -84,7 +84,10 @@ impl Sliced for VectorHandle {
 fn make_vector(heap: &mut Heap, count: Value, fill: Option<Value>) -> Result<Value, Error> {
     let k = index(count)?;
     let fill = fill.unwrap_or(Value::Unspecified);
-    let elements = repeated(fill, k).map_err(|OutOfMemory| Error::out_of_memory(Some(count)))?;
+    let elements = heap
+        .spare()
+        .repeated(fill, k)
+        .map_err(|OutOfMemory| Error::out_of_memory(Some(count)))?;
     Ok(new_vector(heap, elements))
 }
 
@@ -96,26 +99,22 @@ fn to_list(heap: &mut Heap, a: Value, bounds: Bounds) -> Result<Value, Error> {
 
 fn from_list(heap: &mut Heap, a: Value) -> Result<Value, Error> {
     let elements = lists::elements(heap, a)?;
-    Ok(new_vector(heap, elements))
+    Ok(new_vector(heap, elements.into_boxed_slice()))
 }
 
 /// `vector->string`. "It is an error if any element of vector between
 /// start and end is not a character": the first that is none raises.
 fn to_string(heap: &mut Heap, vector: Value, bounds: Bounds) -> Result<Value, Error> {
     let (handle, range) = range_of::<VectorHandle>(heap, vector, bounds)?;
-    let text = strings::text_of(&heap.vector(handle)[range])?;
+    let text = strings::text_of(heap, &heap.vector(handle)[range])?;
     Ok(Value::String(heap.alloc_text(text)))
 }
 
 fn from_string(heap: &mut Heap, string: Value, bounds: Bounds) -> Result<Value, Error> {
     let (handle, range) = range_of::<StringHandle>(heap, string, bounds)?;
-    let characters = heap
-        .string(handle)
-        .slice(range)
-        .chars()
-        .map(Value::Char)
-        .collect();
-    Ok(new_vector(heap, characters))
+    let characters = heap.string(handle).slice(range).chars().map(Value::Char);
+    let elements = heap.spare().collected(characters);
+    Ok(new_vector(heap, elements))
 }
 
 /// The vector procedures, each under its report name.
@@ -125,7 +124,8 @@ pub(crate) const PROCEDURES: &[Builtin] = &[
     }),
     Builtin::unary_optional("make-vector", make_vector),
     Builtin::rest("vector", |heap, arguments| {
-        Ok(new_vector(heap, arguments.to_vec()))
+        let elements = heap.spare().copied(arguments);
+        Ok(new_vector(heap, elements))
     }),
     Builtin::op("vector-length", InlineOp::Unary(UnaryOp::VectorLength)),
     Builtin::op("vector-ref", InlineOp::Binary(BinaryOp::VectorRef)),

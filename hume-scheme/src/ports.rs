@@ -50,8 +50,8 @@ use crate::bytevectors;
 use crate::chars::character;
 use crate::error::Error;
 use crate::heap::{
-    BytevectorHandle, Carried, Heap, NativeCode, NativeHandle, PortFn, PortHandle, StringHandle,
-    Text,
+    BytevectorHandle, Carried, Heap, NativeCode, NativeHandle, PortFn, PortHandle, Spare,
+    StringHandle, Text,
 };
 use crate::host::Capability;
 use crate::printer::{PRINT_STEPS, PrintMode, Printing};
@@ -681,7 +681,7 @@ impl Input<String> {
 
     /// The next line, or `None` at the end of the input. A line ends at LF,
     /// CR or CR LF, which is read and not part of the line.
-    fn take_line(&mut self) -> Result<(Option<Text>, Consumed), Fault> {
+    fn take_line(&mut self, spare: &Spare) -> Result<(Option<Text>, Consumed), Fault> {
         let mut source = PortSource {
             input: self,
             failure: None,
@@ -709,13 +709,17 @@ impl Input<String> {
             [_, ..] => 1,
             [] => 0,
         };
-        let line = Text::from(&unread[..end]);
+        let line = Text::of_str(spare, &unread[..end]);
         Ok((Some(line), Consumed::of(end + ending)))
     }
 
     /// The next `count` characters, or as many as there are, or `None` when
     /// none are left and `count` is not 0.
-    fn take_text(&mut self, count: usize) -> Result<(Option<Text>, Consumed), Fault> {
+    fn take_text(
+        &mut self,
+        spare: &Spare,
+        count: usize,
+    ) -> Result<(Option<Text>, Consumed), Fault> {
         // The first `scanned` unread bytes hold `counted` characters.
         let (mut counted, mut scanned) = (0, 0);
         while counted < count {
@@ -733,7 +737,7 @@ impl Input<String> {
         if scanned == 0 {
             return Ok((None, Consumed::of(0)));
         }
-        let taken = Text::from(&self.unread()[..scanned]);
+        let taken = Text::of_str(spare, &self.unread()[..scanned]);
         Ok((Some(taken), Consumed::of(scanned)))
     }
 }
@@ -1030,9 +1034,22 @@ fn operate<P: ?Sized, R>(
     access: impl FnOnce(&mut Port, Value) -> Result<&mut P, Error>,
     operation: impl FnOnce(&mut P) -> Result<R, Fault>,
 ) -> Result<R, Error> {
+    operate_with_spare(heap, value, access, |reached, _| operation(reached))
+}
+
+/// As [`operate`], with the heap's spare storage for a string `operation`
+/// builds out of what the port holds.
+fn operate_with_spare<P: ?Sized, R>(
+    heap: &mut Heap,
+    value: Value,
+    access: impl FnOnce(&mut Port, Value) -> Result<&mut P, Error>,
+    operation: impl FnOnce(&mut P, &Spare) -> Result<R, Fault>,
+) -> Result<R, Error> {
     let port = handle_of(value)?;
-    heap.port_mut(port, |slot| access(slot, value).map(operation))?
-        .map_err(|fault| raise(heap, port, fault))
+    heap.port_mut_with_spare(port, |slot, spare| {
+        access(slot, value).map(|reached| operation(reached, spare))
+    })?
+    .map_err(|fault| raise(heap, port, fault))
 }
 
 /// Closes `port`. A closed port stays closed, and closing one again has no
@@ -1110,8 +1127,8 @@ fn get_output_string(heap: &mut Heap, a: Value) -> Result<Value, Error> {
     else {
         return Err(Error::not_port("a string output port", a));
     };
-    let text = buffer.clone();
-    Ok(Value::String(heap.alloc_string(text)))
+    let text = Text::of_str(heap.spare(), buffer);
+    Ok(Value::String(heap.alloc_text(text)))
 }
 
 /// `get-output-bytevector`, as [`get_output_string`] for the bytes.
@@ -1290,8 +1307,8 @@ fn u8_ready(heap: &mut Heap, port: Value) -> Result<Value, Error> {
 }
 
 fn read_line(heap: &mut Heap, port: Value) -> Result<Value, Error> {
-    let line = operate(heap, port, text_input, |port| {
-        port.input.consume(Input::take_line)
+    let line = operate_with_spare(heap, port, text_input, |port, spare| {
+        port.input.consume(|input| input.take_line(spare))
     })?;
     Ok(line.map_or(Value::Eof, |line| Value::String(heap.alloc_text(line))))
 }
@@ -1299,8 +1316,8 @@ fn read_line(heap: &mut Heap, port: Value) -> Result<Value, Error> {
 /// `read-string k port`.
 fn read_string(heap: &mut Heap, count: Value, port: Value) -> Result<Value, Error> {
     let count = index(count)?;
-    let text = operate(heap, port, text_input, |port| {
-        port.input.consume(|input| input.take_text(count))
+    let text = operate_with_spare(heap, port, text_input, |port, spare| {
+        port.input.consume(|input| input.take_text(spare, count))
     })?;
     Ok(text.map_or(Value::Eof, |text| Value::String(heap.alloc_text(text))))
 }

@@ -141,12 +141,21 @@ fn node_of(heap: &mut Heap, children: &[(u32, Child)]) -> TrieNodeHandle {
     let bitmap = children
         .iter()
         .fold(0, |bitmap, (place, _)| bitmap | 1 << place);
-    let children = children.iter().map(|&(_, child)| child).collect();
+    let children = heap
+        .spare()
+        .collected(children.iter().map(|&(_, child)| child));
     heap.alloc_trie_node(TrieNode {
         count,
         bitmap,
         children,
     })
+}
+
+/// The children of `node` with the one at `at` replaced by `child`.
+fn with_child(heap: &Heap, node: TrieNodeHandle, at: usize, child: Child) -> Box<[Child]> {
+    let mut children = heap.spare().copied(&heap.trie_node(node).children);
+    children[at] = child;
+    children
 }
 
 /// The node `node`, at `level`, with `single` added to the entries of its
@@ -161,15 +170,9 @@ fn add(heap: &mut Heap, node: TrieNodeHandle, level: u32, single: Child) -> Trie
     let place = place(hash, level);
     let at = before(bitmap, place);
     let children = if bitmap & (1 << place) == 0 {
-        let mut grown = Vec::with_capacity(children.len() + 1);
-        grown.extend_from_slice(&children[..at]);
-        grown.push(single);
-        grown.extend_from_slice(&children[at..]);
-        grown
+        heap.spare().spliced(children, at..at, &[single])
     } else {
-        let held = children[at];
-        let mut children = children.to_vec();
-        children[at] = match held {
+        let child = match children[at] {
             Child::Branch(below) => Child::Branch(add(heap, below, level + 1, single)),
             held if held.hash() == hash => {
                 let entries = held.run(heap).0.iter().copied().chain([single]).collect();
@@ -177,12 +180,12 @@ fn add(heap: &mut Heap, node: TrieNodeHandle, level: u32, single: Child) -> Trie
             }
             held => Child::Branch(split(heap, level + 1, held, single)),
         };
-        children
+        with_child(heap, node, at, child)
     };
     heap.alloc_trie_node(TrieNode {
         count: count + 1,
         bitmap: bitmap | 1 << place,
-        children: children.into(),
+        children,
     })
 }
 
@@ -235,9 +238,7 @@ fn replaced(
     } = *heap.trie_node(node);
     let hash = single.hash();
     let at = before(bitmap, place(hash, level));
-    let held = children[at];
-    let mut children = children.to_vec();
-    children[at] = match held {
+    let child = match children[at] {
         Child::Branch(below) => Child::Branch(replaced(heap, below, level + 1, index, single)),
         Child::Single { .. } => single,
         held @ Child::Run { .. } => {
@@ -246,10 +247,11 @@ fn replaced(
             leaf(heap, hash, entries).expect("a replace keeps the entries of its hash")
         }
     };
+    let children = with_child(heap, node, at, child);
     heap.alloc_trie_node(TrieNode {
         count,
         bitmap,
-        children: children.into(),
+        children,
     })
 }
 
@@ -288,20 +290,12 @@ fn without(heap: &mut Heap, node: TrieNodeHandle, level: u32, hash: u32, index: 
             leaf(heap, hash, rest)
         }
     };
-    let children = &heap.trie_node(node).children;
     let children = match child {
-        Some(child) => {
-            let mut kept: Box<[Child]> = children.as_ref().into();
-            kept[at] = child;
-            kept
-        }
+        Some(child) => with_child(heap, node, at, child),
         None => {
             bitmap &= !(1 << place);
-            children[..at]
-                .iter()
-                .chain(&children[at + 1..])
-                .copied()
-                .collect()
+            let children = &heap.trie_node(node).children;
+            heap.spare().spliced(children, at..at + 1, &[])
         }
     };
     TrieNode {

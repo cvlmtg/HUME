@@ -153,7 +153,7 @@ pub(super) fn at(machine: &mut Machine<'_>, twin: Twin, place: Place) -> Next {
     let kind = collection.kind();
     let Numbers { at, hash } = place.numbers();
     let entry = place.entry(machine.heap);
-    let mut elements = vec![Value::Bool(false); record::LENGTH];
+    let mut elements = [Value::Bool(false); record::LENGTH];
     elements[record::COLLECTION] = machine.slot(0);
     elements[record::KEY] = machine.slot(1);
     elements[record::AT] = Value::count(at);
@@ -162,6 +162,7 @@ pub(super) fn at(machine: &mut Machine<'_>, twin: Twin, place: Place) -> Next {
     if let Some((_, value)) = entry {
         elements[record::VALUE] = value;
     }
+    let elements = machine.heap.spare().copied(&elements);
     let record = Value::Vector(machine.heap.vector_of(elements));
     machine.push(record);
     machine.push_entry(Pending::Search);

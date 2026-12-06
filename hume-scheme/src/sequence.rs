@@ -9,7 +9,7 @@ use std::ops::Range;
 use crate::builtin::index;
 use crate::code::Relation;
 use crate::error::Error;
-use crate::heap::{Freezable, Heap, Refused, Writable};
+use crate::heap::{Freezable, Heap, Pooled, Refused, Writable};
 use crate::value::Value;
 
 /// A string, vector or bytevector: an object whose elements the indices
@@ -60,11 +60,11 @@ pub(crate) trait Fillable: Indexed {
 
 /// A vector or a bytevector: an [`Indexed`] object that stores its elements
 /// as a slice.
-pub(crate) trait Sliced: Indexed {
+pub(crate) trait Sliced: Indexed<Element: Pooled> {
     fn elements(self, heap: &Heap) -> &[Self::Element];
 
     /// A new object of `elements`, as a value.
-    fn alloc(heap: &mut Heap, elements: Vec<Self::Element>) -> Value;
+    fn alloc(heap: &mut Heap, elements: Box<[Self::Element]>) -> Value;
 }
 
 /// `string-length`, `vector-length` and `bytevector-length`.
@@ -151,7 +151,7 @@ pub(crate) fn copy_into<S: Indexed>(
 /// object.
 pub(crate) fn copy<S: Sliced>(heap: &mut Heap, a: Value, bounds: Bounds) -> Result<Value, Error> {
     let (object, range) = range_of::<S>(heap, a, bounds)?;
-    let elements = object.elements(heap)[range].to_vec();
+    let elements = heap.spare().copied(&object.elements(heap)[range]);
     Ok(S::alloc(heap, elements))
 }
 

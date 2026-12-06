@@ -3,7 +3,7 @@
 
 use crate::builtin::Builtin;
 use crate::error::Error;
-use crate::heap::Heap;
+use crate::heap::{Heap, Text};
 use crate::sequence::pairwise;
 use crate::strings;
 use crate::symbol::Symbol;
@@ -28,8 +28,10 @@ fn symbols_equal(_: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
 /// A new immutable string of `name`, without the escapes `write` adds. The
 /// report makes changing it an error (§6.5).
 pub(crate) fn name_string(heap: &mut Heap, name: Symbol) -> Value {
-    let name = heap.symbol_name(name).to_owned();
-    strings::frozen(heap, name)
+    let text = Text::of_str(heap.spare(), heap.symbol_name(name));
+    let string = Value::String(heap.alloc_text(text));
+    heap.freeze(string);
+    string
 }
 
 fn symbol_to_string(heap: &mut Heap, a: Value) -> Result<Value, Error> {

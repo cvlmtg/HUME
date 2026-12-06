@@ -388,7 +388,7 @@ impl Stx {
                 }
                 Work::Vector { items } => {
                     let elements = values.split_off(values.len() - items);
-                    values.push(Value::Vector(heap.vector_of(elements)));
+                    values.push(Value::Vector(heap.vector_of(elements.into_boxed_slice())));
                 }
                 Work::Cons { items } => {
                     let mut list = values.pop().expect("a built list's tail converted");

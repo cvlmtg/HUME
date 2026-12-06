@@ -153,7 +153,8 @@ impl Vm {
                     unreachable!("a loop is passed at least one vector");
                 };
                 self.stacks.push(Value::Fixnum(0));
-                LoopState::VectorMap(heap.fresh_vector(vec![Value::Unspecified; length]))
+                let elements = heap.spare().repeated(Value::Unspecified, length)?;
+                LoopState::VectorMap(heap.fresh_vector(elements))
             }
         };
         let looping = Looping { argc, site, state };

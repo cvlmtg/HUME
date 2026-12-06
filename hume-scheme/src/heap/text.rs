@@ -11,6 +11,9 @@
 //! wider width first. A text never narrows: narrowing after a write removed
 //! its widest character would rescan it, and a loop alternating such writes
 //! would cost the length on every write. So a text widens at most twice.
+//!
+//! A text sized before it is filled takes its storage from the heap's
+//! [`Spare`], so its capacity is its size class's and may pass its length.
 
 use std::borrow::Cow;
 use std::cmp::Ordering;
@@ -20,7 +23,8 @@ use std::{iter, slice, str};
 
 #[cfg(test)]
 use super::HeapStats;
-use super::{OutOfMemory, repeated, reserved};
+use super::OutOfMemory;
+use super::spare::{Buffer, Pools, Spare};
 
 /// The unit size a character needs. Wider widths order after narrower ones.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -82,12 +86,12 @@ fn position_of_byte(bytes: &[u8], target: u8) -> Option<usize> {
     (k < bytes.len()).then_some(k)
 }
 
-/// An empty ASCII text's storage for `count` characters and no more, or
-/// `OutOfMemory` when it cannot be had.
-fn reserved_ascii(count: usize) -> Result<String, OutOfMemory> {
-    let mut text = String::new();
-    text.try_reserve_exact(count).map_err(|_| OutOfMemory)?;
-    Ok(text)
+/// An empty buffer with room for `count` characters the caller holds in
+/// memory. Panics when the storage cannot be had.
+fn room_for_held<S: Buffer>(spare: &Spare, count: usize) -> S {
+    spare
+        .room(count)
+        .expect("storage for characters held in memory")
 }
 
 /// The characters of a string, owned by its heap slot.
@@ -110,27 +114,38 @@ impl Default for Text {
 
 impl Text {
     /// The text of `text` at the narrowest width that holds it. An ASCII
-    /// text is kept without a copy. Keeps no spare capacity.
-    pub(crate) fn new(mut text: String) -> Self {
+    /// text is kept without a copy and without spare capacity.
+    pub(crate) fn new(spare: &Spare, mut text: String) -> Self {
         if text.is_ascii() {
             text.shrink_to_fit();
             return Self(Storage::Ascii(text));
         }
-        Self::from_chars(text.chars())
+        Self::from_chars(spare, text.chars())
+    }
+
+    /// The text of `text` at the narrowest width that holds it, in one copy.
+    pub(crate) fn of_str(spare: &Spare, text: &str) -> Self {
+        if text.is_ascii() {
+            let mut copy: String = room_for_held(spare, text.len());
+            copy.push_str(text);
+            return Self(Storage::Ascii(copy));
+        }
+        Self::from_chars(spare, text.chars())
     }
 
     /// The text of `chars` at the narrowest width that holds them, as
     /// [`Text::try_from_chars`] builds it.
-    pub(crate) fn from_chars(chars: impl Iterator<Item = char> + Clone) -> Self {
-        let Ok(text) = Self::try_from_chars(chars.map(Ok::<char, Infallible>));
+    pub(crate) fn from_chars(spare: &Spare, chars: impl Iterator<Item = char> + Clone) -> Self {
+        let Ok(text) = Self::try_from_chars(spare, chars.map(Ok::<char, Infallible>));
         text
     }
 
     /// The text of the characters `chars` yields, at the narrowest width
     /// that holds them, or the first error it yields, before any storage is
     /// asked for: one pass counts them and chooses the width, and one
-    /// stores them in storage of that exact size.
+    /// stores them.
     pub(crate) fn try_from_chars<E>(
+        spare: &Spare,
         chars: impl Iterator<Item = Result<char, E>> + Clone,
     ) -> Result<Self, E> {
         let (width, count) = chars
@@ -140,21 +155,21 @@ impl Text {
             })?;
         Ok(Self(match width {
             Width::Ascii => {
-                let mut text = String::with_capacity(count);
+                let mut text: String = room_for_held(spare, count);
                 for c in chars {
                     text.push(c?);
                 }
                 Storage::Ascii(text)
             }
             Width::Bmp => {
-                let mut units = Vec::with_capacity(count);
+                let mut units: Vec<u16> = room_for_held(spare, count);
                 for c in chars {
                     units.push(bmp_unit(c?));
                 }
                 Storage::Bmp(units)
             }
             Width::Wide => {
-                let mut wide = Vec::with_capacity(count);
+                let mut wide: Vec<char> = room_for_held(spare, count);
                 for c in chars {
                     wide.push(c?);
                 }
@@ -163,17 +178,25 @@ impl Text {
         }))
     }
 
-    /// The text of `count` copies of `c`, at the width `c` needs, in storage
-    /// of that exact size, or `OutOfMemory` when that storage cannot be had.
-    pub(crate) fn repeat(c: char, count: usize) -> Result<Self, OutOfMemory> {
+    /// The text of `count` copies of `c`, at the width `c` needs, or
+    /// `OutOfMemory` when its storage cannot be had.
+    pub(crate) fn repeat(spare: &Spare, c: char, count: usize) -> Result<Self, OutOfMemory> {
         Ok(Self(match Width::of(c) {
             Width::Ascii => {
-                let mut text = reserved_ascii(count)?;
+                let mut text: String = spare.room(count)?;
                 text.extend(iter::repeat_n(c, count));
                 Storage::Ascii(text)
             }
-            Width::Bmp => Storage::Bmp(repeated(bmp_unit(c), count)?),
-            Width::Wide => Storage::Wide(repeated(c, count)?),
+            Width::Bmp => {
+                let mut units: Vec<u16> = spare.room(count)?;
+                units.resize(count, bmp_unit(c));
+                Storage::Bmp(units)
+            }
+            Width::Wide => {
+                let mut wide: Vec<char> = spare.room(count)?;
+                wide.resize(count, c);
+                Storage::Wide(wide)
+            }
         }))
     }
 
@@ -182,6 +205,7 @@ impl Text {
     /// when that storage cannot be had. `unit` is not empty and `offset` is
     /// less than its length.
     pub(crate) fn cycled(
+        spare: &Spare,
         unit: StringText<'_>,
         offset: usize,
         count: usize,
@@ -189,43 +213,44 @@ impl Text {
         let chars = unit.chars().cycle().skip(offset).take(count);
         Ok(Self(match unit.width_held() {
             Width::Ascii => {
-                let mut text = reserved_ascii(count)?;
+                let mut text: String = spare.room(count)?;
                 text.extend(chars);
                 Storage::Ascii(text)
             }
             Width::Bmp => {
-                let mut units = reserved(count)?;
+                let mut units: Vec<u16> = spare.room(count)?;
                 units.extend(chars.map(bmp_unit));
                 Storage::Bmp(units)
             }
             Width::Wide => {
-                let mut wide = reserved(count)?;
+                let mut wide: Vec<char> = spare.room(count)?;
                 wide.extend(chars);
                 Storage::Wide(wide)
             }
         }))
     }
 
-    /// The characters of `part` at the narrowest width that holds them, in
-    /// storage of that exact size, or `OutOfMemory` when it cannot be had.
-    /// A part stored as ASCII is one copy.
-    pub(crate) fn copied(part: StringText<'_>) -> Result<Self, OutOfMemory> {
+    /// The characters of `part` at the narrowest width that holds them, or
+    /// `OutOfMemory` when their storage cannot be had. A part stored as
+    /// ASCII is one copy.
+    pub(crate) fn copied(spare: &Spare, part: StringText<'_>) -> Result<Self, OutOfMemory> {
         match part.0 {
             Units::Ascii(text) => {
-                let mut copy = reserved_ascii(text.len())?;
+                let mut copy: String = spare.room(text.len())?;
                 copy.push_str(text);
                 Ok(Self(Storage::Ascii(copy)))
             }
-            Units::Bmp(_) | Units::Wide(_) => Self::concat(iter::once(Ok(part))),
+            Units::Bmp(_) | Units::Wide(_) => Self::concat(spare, iter::once(Ok(part))),
         }
     }
 
     /// The characters of `parts` in order, at the narrowest width that holds
-    /// them, in storage of that exact size. Raises the first part's error,
-    /// before any storage is asked for; then `OutOfMemory` when their count
-    /// passes `usize` or that storage cannot be had. A part stored as ASCII
-    /// needs no scan for its width.
+    /// them. Raises the first part's error, before any storage is asked
+    /// for; then `OutOfMemory` when their count passes `usize` or their
+    /// storage cannot be had. A part stored as ASCII needs no scan for its
+    /// width.
     pub(crate) fn concat<'a, E: From<OutOfMemory>>(
+        spare: &Spare,
         parts: impl Iterator<Item = Result<StringText<'a>, E>> + Clone,
     ) -> Result<Self, E> {
         let count = parts
@@ -240,21 +265,21 @@ impl Text {
         })?;
         Ok(Self(match width {
             Width::Ascii => {
-                let mut text = reserved_ascii(count)?;
+                let mut text: String = spare.room(count)?;
                 for part in parts {
                     part?.push_to(&mut text);
                 }
                 Storage::Ascii(text)
             }
             Width::Bmp => {
-                let mut units = reserved(count)?;
+                let mut units: Vec<u16> = spare.room(count)?;
                 for part in parts {
                     units.extend(part?.chars().map(bmp_unit));
                 }
                 Storage::Bmp(units)
             }
             Width::Wide => {
-                let mut wide = reserved(count)?;
+                let mut wide: Vec<char> = spare.room(count)?;
                 for part in parts {
                     wide.extend(part?.chars());
                 }
@@ -276,6 +301,15 @@ impl Text {
             Storage::Ascii(_) => Width::Ascii,
             Storage::Bmp(_) => Width::Bmp,
             Storage::Wide(_) => Width::Wide,
+        }
+    }
+
+    /// Hands the text's storage to `pools`.
+    pub(super) fn give_storage(self, pools: &mut Pools) {
+        match self.0 {
+            Storage::Ascii(text) => pools.give(text),
+            Storage::Bmp(units) => pools.give(units),
+            Storage::Wide(chars) => pools.give(chars),
         }
     }
 
@@ -446,16 +480,6 @@ impl Text {
             Storage::Bmp(units) => units.shrink_to_fit(),
             Storage::Wide(chars) => chars.shrink_to_fit(),
         }
-    }
-}
-
-/// The text of `text` at the narrowest width that holds it, in one copy.
-impl From<&str> for Text {
-    fn from(text: &str) -> Self {
-        if text.is_ascii() {
-            return Self(Storage::Ascii(text.to_owned()));
-        }
-        Self::from_chars(text.chars())
     }
 }
 

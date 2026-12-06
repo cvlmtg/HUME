@@ -10,10 +10,7 @@ use std::ops::Range;
 
 use crate::builtin::{Builtin, index};
 use crate::error::Error;
-use crate::heap::{
-    BytevectorHandle, Heap, OutOfMemory, Refused, StringHandle, Text, Writable, concatenated,
-    repeated,
-};
+use crate::heap::{BytevectorHandle, Heap, OutOfMemory, Refused, StringHandle, Text, Writable};
 use crate::sequence::{
     Bounds, Indexed, Sliced, append, copy, copy_into, get, length, range_of, set,
 };
@@ -30,8 +27,8 @@ pub(crate) fn byte(value: Value) -> Result<u8, Error> {
 }
 
 /// A new bytevector of `bytes`.
-fn new_bytevector(heap: &mut Heap, bytes: Vec<u8>) -> Value {
-    Value::Bytevector(heap.alloc_bytevector(bytes))
+fn new_bytevector(heap: &mut Heap, bytes: Box<[u8]>) -> Value {
+    Value::Bytevector(heap.bytevector_of(bytes))
 }
 
 impl Indexed for BytevectorHandle {
@@ -70,8 +67,9 @@ impl Indexed for BytevectorHandle {
         heap: &mut Heap,
         parts: impl Iterator<Item = Result<Self, Error>> + Clone,
     ) -> Result<Value, Error> {
-        let bytes =
-            concatenated(parts.map(|part| part.map(|bytevector| heap.bytevector(bytevector))))?;
+        let bytes = heap
+            .spare()
+            .concatenated(parts.map(|part| part.map(|bytevector| heap.bytevector(bytevector))))?;
         Ok(new_bytevector(heap, bytes))
     }
 }
@@ -81,7 +79,7 @@ impl Sliced for BytevectorHandle {
         heap.bytevector(self)
     }
 
-    fn alloc(heap: &mut Heap, elements: Vec<u8>) -> Value {
+    fn alloc(heap: &mut Heap, elements: Box<[u8]>) -> Value {
         new_bytevector(heap, elements)
     }
 }
@@ -92,7 +90,10 @@ impl Sliced for BytevectorHandle {
 fn make_bytevector(heap: &mut Heap, count: Value, fill: Option<Value>) -> Result<Value, Error> {
     let k = index(count)?;
     let fill = fill.map_or(Ok(0), byte)?;
-    let bytes = repeated(fill, k).map_err(|OutOfMemory| Error::out_of_memory(Some(count)))?;
+    let bytes = heap
+        .spare()
+        .repeated(fill, k)
+        .map_err(|OutOfMemory| Error::out_of_memory(Some(count)))?;
     Ok(new_bytevector(heap, bytes))
 }
 
@@ -100,7 +101,7 @@ fn from_bytes(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
     let bytes = arguments
         .iter()
         .map(|&argument| byte(argument))
-        .collect::<Result<Vec<_>, _>>()?;
+        .collect::<Result<Box<[_]>, _>>()?;
     Ok(new_bytevector(heap, bytes))
 }
 
@@ -109,19 +110,15 @@ fn from_bytes(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
 fn to_string(heap: &mut Heap, bytevector: Value, bounds: Bounds) -> Result<Value, Error> {
     let (handle, range) = range_of::<BytevectorHandle>(heap, bytevector, bounds)?;
     let text = std::str::from_utf8(&heap.bytevector(handle)[range])
-        .map(Text::from)
+        .map(|text| Text::of_str(heap.spare(), text))
         .map_err(|_| Error::invalid_utf8(bytevector))?;
     Ok(Value::String(heap.alloc_text(text)))
 }
 
 fn from_string(heap: &mut Heap, string: Value, bounds: Bounds) -> Result<Value, Error> {
     let (handle, range) = range_of::<StringHandle>(heap, string, bounds)?;
-    let bytes = heap
-        .string(handle)
-        .slice(range)
-        .to_str()
-        .into_owned()
-        .into_bytes();
+    let text = heap.string(handle).slice(range).to_str();
+    let bytes = heap.spare().copied(text.as_bytes());
     Ok(new_bytevector(heap, bytes))
 }
 

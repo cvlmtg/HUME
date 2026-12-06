@@ -64,7 +64,7 @@ pub(crate) fn call(
             },
             _,
         ) if slots.len() == arguments.len() => {
-            let mut fields = vec![Value::Unspecified; *fields];
+            let mut fields = heap.spare().repeated(Value::Unspecified, *fields)?;
             for (&slot, &argument) in slots.iter().zip(arguments) {
                 fields[slot] = argument;
             }

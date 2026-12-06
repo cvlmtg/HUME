@@ -35,6 +35,11 @@
 //! [`Heap::due`] at its safe points which collection runs. An embedder idle
 //! between evaluations asks [`Heap::idle_collection`].
 //!
+//! A collection hands the payload storage of the objects it frees to the
+//! heap's [`Spare`], and what sizes a new payload asks it for storage
+//! before it allocates. Spare storage belongs to no object, so the byte
+//! count leaves it out.
+//!
 //! Marking keeps its pending objects in a `Vec` worklist, so its stack depth
 //! does not grow with the length of a list or a chain. Immediates never
 //! enter the worklist, and a pair's car is traced before its cdr, so walking
@@ -123,9 +128,12 @@ use crate::value::Value;
 use crate::vm::Continuation;
 
 mod reclaim;
+mod spare;
 mod text;
 
 pub(crate) use reclaim::Reclaim;
+use spare::Pools;
+pub(crate) use spare::{Pooled, Spare};
 pub(crate) use text::Text;
 pub use text::{StringChars, StringText};
 
@@ -314,43 +322,6 @@ impl<H: Copy> Writable<H> {
 /// Storage the heap was asked to reserve and cannot have.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct OutOfMemory;
-
-/// An empty vector with storage for `count` units and no more, or `OutOfMemory`
-/// when that storage cannot be had.
-fn reserved<T>(count: usize) -> Result<Vec<T>, OutOfMemory> {
-    let mut units = Vec::new();
-    units.try_reserve_exact(count).map_err(|_| OutOfMemory)?;
-    Ok(units)
-}
-
-/// `count` copies of `unit`, in storage of that exact size, or `OutOfMemory`
-/// when that storage cannot be had.
-pub(crate) fn repeated<T: Clone>(unit: T, count: usize) -> Result<Vec<T>, OutOfMemory> {
-    let mut units = reserved(count)?;
-    units.resize(count, unit);
-    Ok(units)
-}
-
-/// The units of `parts` in order, in storage of their summed length. Raises
-/// the first part's error, before any storage is asked for; then
-/// `OutOfMemory` when that length passes `usize` or its storage cannot be
-/// had. One part may repeat, so the length is not bounded by what is held.
-pub(crate) fn concatenated<'a, T: Copy + 'a, E: From<OutOfMemory>>(
-    parts: impl Iterator<Item = Result<&'a [T], E>> + Clone,
-) -> Result<Vec<T>, E> {
-    let length = parts
-        .clone()
-        .try_fold(Some(0usize), |length, part| {
-            let part = part?;
-            Ok::<_, E>(length.and_then(|length| length.checked_add(part.len())))
-        })?
-        .ok_or(OutOfMemory)?;
-    let mut units = reserved(length)?;
-    for part in parts {
-        units.extend_from_slice(part?);
-    }
-    Ok(units)
-}
 
 /// Keeps a value, and everything it reaches, alive across collections until
 /// the last clone of this holder drops. Read the value with [`Heap::rooted`]
@@ -975,6 +946,10 @@ trait Object: Sized {
         0
     }
 
+    /// Drops the object a collection freed, handing the storage of its
+    /// payload to `spare`.
+    fn give_storage(self, _spare: &mut Pools) {}
+
     /// The bytes the object counts for: its slot and its payload.
     fn bytes(&self) -> usize {
         mem::size_of::<Slot<Self>>() + self.payload_bytes()
@@ -991,6 +966,10 @@ impl Object for Box<[Value]> {
     fn payload_bytes(&self) -> usize {
         self.len() * mem::size_of::<Value>()
     }
+
+    fn give_storage(self, spare: &mut Pools) {
+        spare.give_slice(self);
+    }
 }
 
 impl Object for Text {
@@ -1000,6 +979,10 @@ impl Object for Text {
     fn payload_bytes(&self) -> usize {
         self.capacity_bytes()
     }
+
+    fn give_storage(self, spare: &mut Pools) {
+        Text::give_storage(self, spare);
+    }
 }
 
 impl Object for Box<[u8]> {
@@ -1008,6 +991,10 @@ impl Object for Box<[u8]> {
 
     fn payload_bytes(&self) -> usize {
         self.len()
+    }
+
+    fn give_storage(self, spare: &mut Pools) {
+        spare.give_slice(self);
     }
 }
 
@@ -1046,6 +1033,10 @@ impl Object for ClosureSlot {
     fn payload_bytes(&self) -> usize {
         self.captures.len() * mem::size_of::<Variable>()
     }
+
+    fn give_storage(self, spare: &mut Pools) {
+        spare.give_slice(self.captures);
+    }
 }
 
 impl Object for RecordSlot {
@@ -1053,6 +1044,10 @@ impl Object for RecordSlot {
 
     fn payload_bytes(&self) -> usize {
         self.fields.len() * mem::size_of::<Value>()
+    }
+
+    fn give_storage(self, spare: &mut Pools) {
+        spare.give_slice(self.fields);
     }
 }
 
@@ -1091,6 +1086,10 @@ impl Object for TrieNode {
 
     fn payload_bytes(&self) -> usize {
         self.children.len() * mem::size_of::<Child>()
+    }
+
+    fn give_storage(self, spare: &mut Pools) {
+        spare.give_slice(self.children);
     }
 }
 
@@ -1143,15 +1142,17 @@ enum Slot<T> {
 
 impl<T: Object> Slot<T> {
     /// Frees the slot if it holds an object, taking that object's bytes
-    /// off `live_bytes`. It stays inline in the sweep loops, which run it
-    /// on every slot.
+    /// off `live_bytes` and handing its payload's storage to `spare`. It
+    /// stays inline in the sweep loops, which run it on every slot.
     #[inline(always)]
-    fn free(&mut self, live_bytes: &mut usize) {
-        if let Slot::Occupied(live) = self {
-            *live_bytes -= live.object.bytes();
-            *self = Slot::Free {
-                generation: live.generation,
-            };
+    fn free(&mut self, live_bytes: &mut usize, spare: &mut Pools) {
+        let Slot::Occupied(live) = self else {
+            return;
+        };
+        *live_bytes -= live.object.bytes();
+        let generation = live.generation;
+        if let Slot::Occupied(live) = mem::replace(self, Slot::Free { generation }) {
+            live.object.give_storage(spare);
         }
     }
 }
@@ -1503,13 +1504,14 @@ trait Sweep {
     fn take_written(&mut self, written: &mut Vec<HeapRef>);
 
     /// Frees every occupied slot left unmarked, taking its bytes off
-    /// `live_bytes`. The free list takes every free slot but those after the
-    /// last live one, which [`Sweep::release`] releases.
-    fn sweep(&mut self, live_bytes: &mut usize);
+    /// `live_bytes` and handing its payload's storage to `spare`. The free
+    /// list takes every free slot but those after the last live one, which
+    /// [`Sweep::release`] releases.
+    fn sweep(&mut self, live_bytes: &mut usize, spare: &mut Pools);
 
     /// As [`Sweep::sweep`], of the slots filled since the last collection
     /// alone.
-    fn sweep_young(&mut self, live_bytes: &mut usize);
+    fn sweep_young(&mut self, live_bytes: &mut usize, spare: &mut Pools);
 
     /// The bytes of the slots, free ones included, which a sweep visits.
     fn slot_bytes(&self) -> usize;
@@ -1543,14 +1545,14 @@ impl<T: Object> Sweep for Arena<T> {
         }));
     }
 
-    fn sweep(&mut self, live_bytes: &mut usize) {
+    fn sweep(&mut self, live_bytes: &mut usize, spare: &mut Pools) {
         self.reclaim
-            .sweep(self.slots.iter_mut(), |slot| slot.free(live_bytes));
+            .sweep(self.slots.iter_mut(), |slot| slot.free(live_bytes, spare));
     }
 
-    fn sweep_young(&mut self, live_bytes: &mut usize) {
+    fn sweep_young(&mut self, live_bytes: &mut usize, spare: &mut Pools) {
         self.reclaim
-            .sweep_young(&mut self.slots, |slot| slot.free(live_bytes));
+            .sweep_young(&mut self.slots, |slot| slot.free(live_bytes, spare));
     }
 
     fn slot_bytes(&self) -> usize {
@@ -1639,6 +1641,9 @@ pub struct Heap {
     /// The table `equal?` tracks containers in past its precheck, kept
     /// between comparisons so one does not grow it again.
     equal_classes: RefCell<Classes>,
+    /// The payload storage the last collection freed, which new payloads
+    /// take before they allocate.
+    spare: Spare,
     /// The bytes of every occupied slot, with the payloads they own. Every
     /// write goes through [`Arena::change`], [`Arena::store`],
     /// [`Arena::change_from`] or [`Arena::change_each`], so this is the sum
@@ -1723,6 +1728,7 @@ impl Default for Heap {
             default_comparator: None,
             registered: Vec::new(),
             equal_classes: RefCell::default(),
+            spare: Spare::default(),
             live_bytes: 0,
             threshold: COLLECTION_FLOOR,
             full_kept: 0,
@@ -1989,20 +1995,19 @@ impl Heap {
         for &element in &elements {
             self.admit(element);
         }
-        self.vector_of(elements)
+        self.vector_of(elements.into_boxed_slice())
     }
 
     /// As [`Heap::alloc_vector`], for values the interpreter holds.
-    pub(crate) fn vector_of(&mut self, elements: Vec<Value>) -> VectorHandle {
+    pub(crate) fn vector_of(&mut self, elements: Box<[Value]>) -> VectorHandle {
         self.fresh_vector(elements).handle()
     }
 
     /// As [`Heap::vector_of`], writable, for a vector the runtime goes on
     /// to fill.
-    pub(crate) fn fresh_vector(&mut self, elements: Vec<Value>) -> Writable<VectorHandle> {
+    pub(crate) fn fresh_vector(&mut self, elements: Box<[Value]>) -> Writable<VectorHandle> {
         Writable(VectorHandle(
-            self.vectors
-                .alloc(&mut self.live_bytes, elements.into_boxed_slice()),
+            self.vectors.alloc(&mut self.live_bytes, elements),
         ))
     }
 
@@ -2077,7 +2082,23 @@ impl Heap {
     }
 
     pub fn alloc_string(&mut self, text: String) -> StringHandle {
-        self.alloc_text(Text::new(text))
+        self.alloc_text(Text::new(&self.spare, text))
+    }
+
+    /// Allocates a string of a copy of `text`.
+    pub(crate) fn alloc_str(&mut self, text: &str) -> StringHandle {
+        self.alloc_text(Text::of_str(&self.spare, text))
+    }
+
+    /// The spare storage, for what sizes a payload before it fills it.
+    pub(crate) fn spare(&self) -> &Spare {
+        &self.spare
+    }
+
+    /// The bytes of the spare storage.
+    #[cfg(test)]
+    pub(crate) fn spare_storage_bytes(&self) -> usize {
+        self.spare.bytes()
     }
 
     /// Allocates a string of `text`.
@@ -2195,10 +2216,12 @@ impl Heap {
     }
 
     pub fn alloc_bytevector(&mut self, bytes: Vec<u8>) -> BytevectorHandle {
-        BytevectorHandle(
-            self.bytevectors
-                .alloc(&mut self.live_bytes, bytes.into_boxed_slice()),
-        )
+        self.bytevector_of(bytes.into_boxed_slice())
+    }
+
+    /// Allocates a bytevector of `bytes`, which stay its own storage.
+    pub(crate) fn bytevector_of(&mut self, bytes: Box<[u8]>) -> BytevectorHandle {
+        BytevectorHandle(self.bytevectors.alloc(&mut self.live_bytes, bytes))
     }
 
     pub fn bytevector(&self, bytevector: BytevectorHandle) -> &[u8] {
@@ -2420,13 +2443,13 @@ impl Heap {
     pub(crate) fn alloc_record(
         &mut self,
         record_type: RecordTypeHandle,
-        fields: Vec<Value>,
+        fields: Box<[Value]>,
     ) -> RecordHandle {
         RecordHandle(self.records.alloc(
             &mut self.live_bytes,
             RecordSlot {
                 record_type,
-                fields: fields.into_boxed_slice(),
+                fields,
             },
         ))
     }
@@ -2624,13 +2647,25 @@ impl Heap {
     }
 
     /// Runs `change` on `port` and moves the live bytes by what it grew or
-    /// shrank the port's buffer. The one write to a port.
+    /// shrank the port's buffer.
     pub(crate) fn port_mut<R>(
         &mut self,
         port: PortHandle,
         change: impl FnOnce(&mut Port) -> R,
     ) -> R {
-        self.ports.change(port.0, &mut self.live_bytes, change)
+        self.port_mut_with_spare(port, |port, _| change(port))
+    }
+
+    /// As [`Heap::port_mut`], with the spare storage for a payload `change`
+    /// builds out of what the port holds. The one write to a port.
+    pub(crate) fn port_mut_with_spare<R>(
+        &mut self,
+        port: PortHandle,
+        change: impl FnOnce(&mut Port, &Spare) -> R,
+    ) -> R {
+        let spare = &self.spare;
+        self.ports
+            .change(port.0, &mut self.live_bytes, |port| change(port, spare))
     }
 
     /// Flushes every open output port's stream, a failure dropped. Writes
@@ -2869,6 +2904,7 @@ impl Heap {
             default_comparator: _,
             registered: _,
             equal_classes: _,
+            spare: _,
             live_bytes: _,
             threshold: _,
             full_kept: _,
@@ -2974,12 +3010,17 @@ impl Heap {
         }
 
         let mut live_bytes = self.live_bytes;
+        // The sweeps fill the spare storage while they change the arenas.
+        let mut spare = mem::take(&mut self.spare);
+        let pools = spare.pools();
+        pools.reset();
         for arena in self.arenas() {
             match collection {
-                Collection::Full => arena.sweep(&mut live_bytes),
-                Collection::Young => arena.sweep_young(&mut live_bytes),
+                Collection::Full => arena.sweep(&mut live_bytes, pools),
+                Collection::Young => arena.sweep_young(&mut live_bytes, pools),
             }
         }
+        self.spare = spare;
         self.live_bytes = live_bytes;
         self.threshold = live_bytes + COLLECTION_FLOOR;
         if let Collection::Full = collection {

@@ -14,7 +14,7 @@ use crate::value::Value;
 /// `reverse-list->string`.
 fn from_reversed_list(heap: &mut Heap, list: Value) -> Result<Value, Error> {
     let characters = lists::elements(heap, list)?;
-    let text = Text::try_from_chars(characters.iter().rev().map(|&c| character(c)))?;
+    let text = Text::try_from_chars(heap.spare(), characters.iter().rev().map(|&c| character(c)))?;
     Ok(Value::String(heap.alloc_text(text)))
 }
 
@@ -33,14 +33,14 @@ fn concatenate_reverse(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Er
         let (last, range) = range_of::<StringHandle>(heap, last, bounds)?;
         parts.push(heap.string(last).slice(range));
     }
-    let text = joined(&parts)?;
+    let text = joined(heap, &parts)?;
     Ok(Value::String(heap.alloc_text(text)))
 }
 
 /// `string-join`: the strings of the list with `delimiter` between them, or
 /// before or after each, as the grammar says.
 fn join(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
-    let space = Text::from(" ");
+    let space = Text::of_str(heap.spare(), " ");
     let delimiter = match arguments.get(1) {
         Some(&delimiter) => heap.string(string(delimiter)?),
         None => space.view(),
@@ -60,7 +60,7 @@ fn join(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
             parts.push(delimiter);
         }
     }
-    let text = joined(&parts)?;
+    let text = joined(heap, &parts)?;
     Ok(Value::String(heap.alloc_text(text)))
 }
 

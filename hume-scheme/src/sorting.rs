@@ -284,7 +284,10 @@ impl Sequence {
                 store(heap, vector, start, items);
                 stored
             }
-            (Self::Vector, _, None) => <VectorHandle as Sliced>::alloc(heap, items.to_vec()),
+            (Self::Vector, _, None) => {
+                let elements = heap.spare().copied(items);
+                <VectorHandle as Sliced>::alloc(heap, elements)
+            }
         })
     }
 

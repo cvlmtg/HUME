@@ -74,7 +74,10 @@ impl Indexed for StringHandle {
         heap: &mut Heap,
         parts: impl Iterator<Item = Result<Self, Error>> + Clone,
     ) -> Result<Value, Error> {
-        let text = Text::concat(parts.map(|part| part.map(|string| heap.string(string))))?;
+        let text = Text::concat(
+            heap.spare(),
+            parts.map(|part| part.map(|string| heap.string(string))),
+        )?;
         Ok(Value::String(heap.alloc_text(text)))
     }
 }
@@ -87,19 +90,20 @@ impl Fillable for StringHandle {
 
 /// The text of the characters `values` holds, in order. Raises
 /// `not a character` about the first value that is none.
-pub(crate) fn text_of(values: &[Value]) -> Result<Text, Error> {
-    Text::try_from_chars(values.iter().map(|&value| character(value)))
+pub(crate) fn text_of(heap: &Heap, values: &[Value]) -> Result<Text, Error> {
+    Text::try_from_chars(heap.spare(), values.iter().map(|&value| character(value)))
 }
 
 fn make_string(heap: &mut Heap, count: Value, fill: Option<Value>) -> Result<Value, Error> {
     let k = index(count)?;
     let fill = fill.map_or(Ok(' '), character)?;
-    let text = Text::repeat(fill, k).map_err(|OutOfMemory| Error::out_of_memory(Some(count)))?;
+    let text = Text::repeat(heap.spare(), fill, k)
+        .map_err(|OutOfMemory| Error::out_of_memory(Some(count)))?;
     Ok(Value::String(heap.alloc_text(text)))
 }
 
 fn from_characters(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
-    let text = text_of(arguments)?;
+    let text = text_of(heap, arguments)?;
     Ok(Value::String(heap.alloc_text(text)))
 }
 
@@ -133,8 +137,8 @@ fn map_text(heap: &mut Heap, argument: Value, map: fn(&str) -> String) -> Result
 }
 
 /// The text of `parts`, one after another.
-pub(crate) fn joined(parts: &[StringText<'_>]) -> Result<Text, Error> {
-    Text::concat(parts.iter().copied().map(Ok::<_, Error>))
+pub(crate) fn joined(heap: &Heap, parts: &[StringText<'_>]) -> Result<Text, Error> {
+    Text::concat(heap.spare(), parts.iter().copied().map(Ok::<_, Error>))
 }
 
 /// A new string of the characters `range` names in `string`.
@@ -143,7 +147,7 @@ pub(crate) fn fresh(
     string: StringHandle,
     range: Range<usize>,
 ) -> Result<Value, Error> {
-    let text = Text::copied(heap.string(string).slice(range))?;
+    let text = Text::copied(heap.spare(), heap.string(string).slice(range))?;
     Ok(Value::String(heap.alloc_text(text)))
 }
 
@@ -158,7 +162,7 @@ pub(crate) fn fresh_list(
     let source = heap.string(string);
     let texts = ranges
         .into_iter()
-        .map(|range| Text::copied(source.slice(range)))
+        .map(|range| Text::copied(heap.spare(), source.slice(range)))
         .collect::<Result<Vec<_>, _>>()?;
     let strings: Vec<Value> = texts
         .into_iter()

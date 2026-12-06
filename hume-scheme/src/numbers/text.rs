@@ -18,15 +18,15 @@ pub(super) fn number_to_string(
 ) -> Result<Value, Error> {
     let z = number(z)?;
     let radix = radix(radix_argument)?;
-    let text = match z {
-        Number::Exact(n) => String::from(Digits::of(n, radix).as_str()),
+    let string = match z {
+        Number::Exact(n) => heap.alloc_str(Digits::of(n, radix).as_str()),
         Number::Inexact(x) => {
             let mut text = String::new();
             write_flonum(x, radix, &mut text);
-            text
+            heap.alloc_string(text)
         }
     };
-    Ok(Value::String(heap.alloc_string(text)))
+    Ok(Value::String(string))
 }
 
 /// `string->number`: the number the reader reads the text as, or `#f` when

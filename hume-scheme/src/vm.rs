@@ -946,27 +946,11 @@ impl Vm {
                         Ok(())
                     }
                     Instr::MakeClosure { dst, code: index } => {
-                        let captures = unit.codes[index as usize]
-                            .captures
-                            .iter()
-                            .map(|&source| match source {
-                                Some(CaptureSource::Local(register)) => {
-                                    Variable::Value(self.stacks[at(register)])
-                                }
-                                Some(CaptureSource::Cell(cell)) => {
-                                    self.stacks.cells()[cell_at(cell)]
-                                }
-                                Some(CaptureSource::Capture(index)) => {
-                                    capture(heap, closure, index)
-                                }
-                                None => Variable::Unassigned,
-                            })
-                            .collect();
                         let code = CodeRef {
                             unit: Rc::clone(&unit),
                             index,
                         };
-                        let made = heap.alloc_closure(code, captures);
+                        let made = make_closure(&self.stacks, heap, code, base, cells, closure);
                         self.stacks[at(dst)] = Value::Closure(made);
                         if heap.needs_collection() {
                             self.save_pc(pc);
@@ -2185,6 +2169,30 @@ fn assign(heap: &mut Heap, variable: &mut Variable, value: Value) {
 /// Capture `index` of `closure`.
 fn capture(heap: &Heap, closure: ClosureHandle, index: u32) -> Variable {
     heap.closure(closure).captures[index as usize]
+}
+
+/// Allocates a closure of `code`, which captures the registers and cells
+/// of the frame at `base` and `cells`, and the captures of `closure`, which
+/// runs in it. Out of line: inlined, its loop takes registers the dispatch
+/// loop keeps its own frame in. It takes `code` by value, so it holds the
+/// address of no local of that loop.
+#[inline(never)]
+fn make_closure(
+    stacks: &Stacks,
+    heap: &mut Heap,
+    code: CodeRef,
+    base: usize,
+    cells: usize,
+    closure: ClosureHandle,
+) -> ClosureHandle {
+    let sources = code.unit.codes[code.index as usize].captures.iter();
+    let captures = heap.spare().collected(sources.map(|&source| match source {
+        Some(CaptureSource::Local(register)) => Variable::Value(stacks[base + register.index()]),
+        Some(CaptureSource::Cell(cell)) => stacks.cells()[cells + cell as usize],
+        Some(CaptureSource::Capture(index)) => capture(heap, closure, index),
+        None => Variable::Unassigned,
+    }));
+    heap.alloc_closure(code, captures)
 }
 
 /// Assigns `value` to `closure`'s capture `index`, which is boxed.
