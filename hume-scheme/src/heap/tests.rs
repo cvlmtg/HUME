@@ -1872,6 +1872,24 @@ fn a_freed_location_slot_is_minted_again_unbound() {
 }
 
 #[test]
+fn a_freed_constant_location_slot_is_minted_again_not_constant() {
+    let mut heap = Heap::default();
+    let name = heap.intern("x");
+    let freed = heap.locations_mut().constant(name, Value::Fixnum(1));
+    assert!(heap.locations().is_constant(freed));
+    // An environment that names a location above it keeps its slot in the
+    // table.
+    let name = heap.intern("top");
+    let (environment, _) = environment_with_a_pair(&mut heap, name);
+    let _environment = heap.root(Value::Environment(environment));
+    heap.collect([]);
+    let name = heap.intern("y");
+    let minted = heap.locations_mut().mint(name);
+    assert_eq!(minted, freed);
+    assert!(!heap.locations().is_constant(minted));
+}
+
+#[test]
 fn an_environment_keeps_the_environments_it_imports_from_alive() {
     let mut heap = Heap::default();
     let name = heap.intern("x");

@@ -90,18 +90,25 @@ fn an_embedder_binding_reuses_an_own_variable_and_replaces_syntax() {
 }
 
 #[test]
-fn a_standard_variable_is_not_assignable() {
+fn a_constant_variable_is_not_assignable() {
     let mut locations = Locations::default();
-    let name = Heap::default().intern("x");
-    let slot = locations.mint(name);
-    locations.assign(slot, Value::Fixnum(1));
+    let mut heap = Heap::default();
+    let (standard_name, provided_name) = (heap.intern("x"), heap.intern("y"));
+    let standard_slot = locations.constant(standard_name, Value::Fixnum(1));
     locations.close_standard();
-    let standard = Environment::standard([(name, slot)]);
-    assert!(matches!(
-        standard.get(name, &locations),
-        Meaning::Bound(Bound {
-            binding: Binding::Variable(variable),
-            assignable: false,
-        }) if variable == slot
-    ));
+    let provided_slot = locations.constant(provided_name, Value::Fixnum(2));
+    let standard = Environment::standard([(standard_name, standard_slot)]);
+    let provided = Environment::provided([(provided_name, provided_slot)], []);
+    for (environment, name, slot) in [
+        (standard, standard_name, standard_slot),
+        (provided, provided_name, provided_slot),
+    ] {
+        assert!(matches!(
+            environment.get(name, &locations),
+            Meaning::Bound(Bound {
+                binding: Binding::Variable(variable),
+                assignable: false,
+            }) if variable == slot
+        ));
+    }
 }

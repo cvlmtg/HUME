@@ -739,7 +739,7 @@ pub(crate) fn standard_variables(
     variables
 }
 
-/// `name` with a new location that holds `value`.
+/// `name` with a new constant location that holds `value`.
 pub(crate) fn located(heap: &mut Heap, name: Symbol, value: Value) -> (Symbol, GlobalSlot) {
-    (name, heap.locations_mut().bound(name, value))
+    (name, heap.locations_mut().constant(name, value))
 }

@@ -97,8 +97,8 @@ pub(super) enum Meaning {
 }
 
 /// A binding a name or an inserted identifier means, `assignable` when it
-/// is a variable of the environment's own, not an imported one nor one of
-/// the standard environment, whose locations nothing assigns.
+/// is a variable of the environment's own, not an imported one nor a
+/// constant.
 pub(super) struct Bound {
     pub(super) binding: Binding,
     pub(super) assignable: bool,
@@ -626,7 +626,7 @@ fn meaning(entry: Option<&Entry>, locations: &Locations) -> Meaning {
         Entry::Own(binding) => Meaning::Bound(Bound {
             assignable: matches!(
                 binding,
-                Binding::Variable(slot) if !locations.is_standard(slot)
+                Binding::Variable(slot) if !locations.is_constant(slot)
             ),
             binding,
         }),

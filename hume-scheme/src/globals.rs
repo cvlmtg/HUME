@@ -20,7 +20,7 @@ pub(crate) struct Locations {
     columns: Columns,
     reclaim: Reclaim,
     /// The slots below this hold the standard environment's variables,
-    /// which nothing assigns once [`Locations::close_standard`] ran.
+    /// which are constant.
     standard: u32,
     #[cfg(test)]
     pub(crate) stats: LocationsStats,
@@ -56,6 +56,15 @@ impl Locations {
         slot
     }
 
+    /// A new location of a variable named `name` that holds `value` and
+    /// that nothing assigns: a variable of the standard environment, of a
+    /// provided library or of a library of natives.
+    pub(crate) fn constant(&mut self, name: Symbol, value: Value) -> GlobalSlot {
+        let slot = self.bound(name, value);
+        self.columns.set_constant(slot.0 as usize);
+        slot
+    }
+
     /// The variable's value, or `None` while it is unbound.
     pub(crate) fn get(&self, slot: GlobalSlot) -> Option<&Value> {
         debug_assert!(self.is_live(slot), "a read of a free location");
@@ -66,8 +75,8 @@ impl Locations {
     pub(crate) fn assign(&mut self, slot: GlobalSlot, value: Value) {
         debug_assert!(self.is_live(slot), "an assignment of a free location");
         debug_assert!(
-            !self.is_standard(slot),
-            "an assignment of a standard location"
+            !self.is_constant(slot),
+            "an assignment of a constant location"
         );
         self.columns.assign(slot.0 as usize, value);
     }
@@ -83,11 +92,21 @@ impl Locations {
             .expect("a named location is live")
     }
 
-    /// Records every location minted so far as one of the standard
-    /// environment's.
+    /// Records every location minted so far, each a constant, as one of
+    /// the standard environment's.
     pub(crate) fn close_standard(&mut self) {
         debug_assert!(self.reclaim.free_slots() == 0, "no location was freed yet");
+        debug_assert!(
+            (0..self.columns.len()).all(|index| self.columns.is_constant(index)),
+            "a standard location is constant"
+        );
         self.standard = u32::try_from(self.columns.len()).expect("slots fit a u32");
+    }
+
+    /// Whether nothing assigns the variable at `slot`.
+    pub(crate) fn is_constant(&self, slot: GlobalSlot) -> bool {
+        debug_assert!(self.is_live(slot), "a read of a free location");
+        self.columns.is_constant(slot.0 as usize)
     }
 
     /// Whether `slot` holds a variable of the standard environment.
@@ -139,9 +158,10 @@ impl Locations {
     /// [`Locations::release`] releases.
     pub(crate) fn sweep(&mut self) {
         self.reclaim
-            .sweep(self.columns.slots_mut(), |(name, value)| {
+            .sweep(self.columns.slots_mut(), |(name, value, constant)| {
                 if name.take().is_some() {
                     *value = None;
+                    *constant = false;
                 }
             });
     }
@@ -169,8 +189,8 @@ mod columns {
     use crate::symbol::Symbol;
     use crate::value::Value;
 
-    /// The value and the name of each location, one entry each per slot,
-    /// so the two cannot differ in length.
+    /// The value, the name and the constancy of each location, one entry
+    /// each per slot, so the three cannot differ in length.
     #[derive(Default)]
     pub(super) struct Columns {
         /// `None` while the variable is unbound, a state no Scheme value can
@@ -178,15 +198,18 @@ mod columns {
         values: Vec<Option<Value>>,
         /// `None` for a free slot.
         names: Vec<Option<Symbol>>,
+        /// Whether nothing assigns the variable. `false` for a free slot.
+        constants: Vec<bool>,
     }
 
-    /// The name and the value of one slot, to change.
-    pub(super) type SlotMut<'c> = (&'c mut Option<Symbol>, &'c mut Option<Value>);
+    /// The name, the value and the constancy of one slot, to change.
+    pub(super) type SlotMut<'c> = (&'c mut Option<Symbol>, &'c mut Option<Value>, &'c mut bool);
 
     impl Columns {
         /// The bytes one slot takes.
-        pub(super) const SLOT_BYTES: usize =
-            mem::size_of::<Option<Value>>() + mem::size_of::<Option<Symbol>>();
+        pub(super) const SLOT_BYTES: usize = mem::size_of::<Option<Value>>()
+            + mem::size_of::<Option<Symbol>>()
+            + mem::size_of::<bool>();
 
         pub(super) fn len(&self) -> usize {
             self.names.len()
@@ -196,13 +219,24 @@ mod columns {
         pub(super) fn push(&mut self, name: Symbol) {
             self.names.push(Some(name));
             self.values.push(None);
+            self.constants.push(false);
         }
 
         /// Fills the free slot `index`, which holds no value, with an
         /// unbound location named `name`.
         pub(super) fn name_free(&mut self, index: usize, name: Symbol) {
             debug_assert!(self.values[index].is_none(), "a free slot holds no value");
+            debug_assert!(!self.constants[index], "a free slot is not constant");
             self.names[index] = Some(name);
+        }
+
+        pub(super) fn is_constant(&self, index: usize) -> bool {
+            self.constants[index]
+        }
+
+        /// Records that nothing assigns the location at `index`.
+        pub(super) fn set_constant(&mut self, index: usize) {
+            self.constants[index] = true;
         }
 
         #[inline]
@@ -224,17 +258,23 @@ mod columns {
             self.names[index]
         }
 
-        /// The name and the value of each slot, in index order, to free.
+        /// The name, the value and the constancy of each slot, in index
+        /// order, to free.
         pub(super) fn slots_mut(
             &mut self,
         ) -> impl DoubleEndedIterator<Item = SlotMut<'_>> + ExactSizeIterator {
-            self.names.iter_mut().zip(&mut self.values)
+            self.names
+                .iter_mut()
+                .zip(&mut self.values)
+                .zip(&mut self.constants)
+                .map(|((name, value), constant)| (name, value, constant))
         }
 
         /// Drops every slot from `len` on.
         pub(super) fn truncate(&mut self, len: usize) {
             self.names.truncate(len);
             self.values.truncate(len);
+            self.constants.truncate(len);
         }
 
         /// Gives back the storage beyond `needed` slots, as
@@ -242,6 +282,7 @@ mod columns {
         pub(super) fn give_back_spare(&mut self, needed: usize) {
             give_back_spare(&mut self.names, needed);
             give_back_spare(&mut self.values, needed);
+            give_back_spare(&mut self.constants, needed);
         }
 
         /// How many slots hold a location.

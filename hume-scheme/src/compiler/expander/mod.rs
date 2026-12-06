@@ -783,7 +783,7 @@ enum Denotation {
     },
     /// A top-level binding, found in `environment`, `assignable` when it
     /// is a variable of that environment's own, neither an import nor a
-    /// variable of the standard environment.
+    /// constant.
     Top {
         binding: environment::Binding,
         assignable: bool,
