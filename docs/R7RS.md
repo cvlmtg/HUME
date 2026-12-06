@@ -716,6 +716,133 @@ the loop that ends on it quadratic.
 - Printer output that is appearance (how `write` renders a float, a character or a
   cycle) is tested with `insta` inline snapshots. Everything else asserts values.
 
+## The scripting API
+
+What the scripting step builds for `init.scm` and the plugins. A call this section
+does not name keeps its name, its arguments and its behaviour.
+
+**Layers.** A script runs on R7RS-small, the SRFIs `hume-scheme` provides, and
+HUME's libraries. `init.scm` and every plugin find all three already imported, and
+import none of them. `init.scm` and each plugin run in an interaction environment of
+their own, so a top-level definition is private to the file or plugin that makes it,
+and the files a plugin's body loads share that plugin's environment. A definition of
+an imported name binds it to a new location, as the REPL's does:
+
+| Library | Holds |
+|---|---|
+| `(hume editor)` | Settings, keys, commands, plugins, hooks, registers, buffers, edits, widgets, decorations, completion, syntax, language servers, timers, `log!`, `error-text`, `command-exists?` |
+| `(hume fs)` | Directories, paths, files, locks, `read-data-file`, `data-file`, `data-file-names` |
+| `(hume process)` | `run-capture!`, `spawn-async!`, `cancel-async!`, `run-inline-output!`, `find-program`, `path-programs` |
+| `(hume platform)` | `platform-os`, `platform-arch`, `hume-version`, `hume-version>=?` |
+| `(hume text)` | `regex`, `string-matches`, `split-words`, `string-common-prefix`, `string-fit`, `string-width`, `diff-lines`, `diff-words`, the `json-` procedures |
+
+A library whose procedures are all natives is a library of natives. One with
+procedures written in Scheme (`call!`, `load-plugin!`, `debounce`, `debounce-by`,
+`live-picker!`, `picker-command-source`, `read-data-file`) is source the library
+resolver serves, over a private library of natives that no script imports.
+
+**Dispatch stays in Scheme.** `call!`, the finishing of a paste and the activation of
+a plugin call procedures back, which a native cannot, so they are Scheme procedures
+over natives of the private library. A plugin's file is loaded with `load` through
+the include resolver, which takes its path as a value, so a path or a command name
+may hold any character.
+
+**Keyword arguments.** An editor function with keyword arguments is one native that
+declares them, and the VM binds them (step 18). No Scheme procedure exists only to
+turn keyword arguments into positional ones: the natives behind `define-command!`,
+`lsp-request!`, `picker!`, `buffer-text`, `run-capture!` and the other such
+functions take their public names, and `define-language!`, `configure-language!`
+and `register-grammar!` are natives too.
+
+**Structured values.** A value with named parts that a script passes or receives (a
+decoration entry, a diagnostic, a request's error, a program's result, a plugin's
+configuration) is a SRFI 146 hashmap over the default comparator, with symbol keys,
+or string keys where it mirrors JSON. A native builds one over the heap's default
+comparator and reads one by walking its entries, so a hashmap of any comparator
+reads (step 19). A list a native takes is read whole first, and an improper or
+circular one is an error.
+
+**JSON.** A JSON handle stays an opaque value read with `json-ref`. JSON `null`
+decodes to the symbol `null`, which `eq?` tests, and encodes from it; any other
+symbol encodes as its name.
+
+**Symbols.** A symbol the editor hands a script is `eq?` to the same symbol written
+in the script.
+
+**Callbacks.** A call that takes a procedure to call later checks it with
+`Heap::accepts`, whatever kind of procedure it is. A handler of
+`on-before-buffer-save` accepts one argument or two, not both, and one that accepts
+two is given `done`.
+
+**Errors.** A failure to read, write, create, rename or delete a file raises an error
+object `file-error?` holds for (step 20). `error-text` is the text HUME reports for a
+raised value: an error object's message, then its irritants as `write` prints them,
+and any other value as `display` prints it. The report of an error no handler took
+uses the same function.
+
+**Messages.** `(log! severity message irritant ...)` reports `message` and its
+irritants as `error-text` reports an error object's message and irritants, so a
+script puts a value in a message without making a string of it first. `to-string` is
+not provided: an error names a value as an irritant of `error`, a message as one of
+`log!`.
+
+**Output.** The editor holds the text a script writes to the current output port.
+In an `#:inline-output` command it writes the text to the terminal before each
+program the command runs and when the command ends, so the text and the program's
+output keep their order. Anywhere else each line is a `'trace` message in
+`:messages`. Text written to the current error port follows the same rule, as an
+`'error` message. No write raises, and `print!` is not provided.
+
+**Filesystem.** `(scheme file)` opens, tests and deletes files. `(hume fs)` adds the
+rest, each path taken as a HUME call takes one, a relative path against the editor's
+working directory:
+
+| Call | Meaning |
+|---|---|
+| `(dir? path)`, `(file? path)` | Whether `path`, links followed, is a directory or a regular file |
+| `(symlink? path)` | Whether `path` itself is a symbolic link |
+| `(dir-entries dir)` | The names in `dir`, sorted. Raises when `dir` cannot be read, a missing one included |
+| `(make-dir! dir)` | Creates `dir` and its missing parents. A directory already there is success |
+| `(remove-dir! dir)` | Deletes `dir` and everything in it. A missing `dir` is success |
+| `(remove-file! path)` | Deletes the file. A missing one is success, where `delete-file` raises |
+| `(rename-file! from to)` | Renames as the operating system does |
+| `(read-file path)` | The file's whole text |
+| `(write-file! path text)` | Creates the file with `text`, or replaces its content |
+| `(path-parent path)`, `(path-file-name path)` | The parts Rust's `Path` gives, `#f` where there is none |
+| `(path-absolute? path)` | Rust's `Path::is_absolute` |
+| `(path-separator)` | The operating system's separator |
+
+`data-dir`, `runtime-dir`, `home-dir`, `cwd`, `set-cwd!`, `path-join`,
+`path->display`, `safe-path-segment?`, `replace-dir!`, `try-lock-file!`,
+`unlock-file!`, `first-path-outside` and `path-entries` are as they are. The script
+budget stops for a tree delete, for `replace-dir!`, for `first-path-outside` and
+while a program runs, and counts everything else.
+
+**Platform.** `(platform-os)` is `macos`, `linux` or `windows`, and
+`(platform-arch)` the target architecture, both symbols. The feature identifiers of
+`cond-expand` name no Linux but a GNU one, so they cannot stand in for the first.
+
+**Standard procedures in place of HUME's and Steel's.** `file-exists?`,
+`delete-file`, `get-environment-variable` and `current-jiffy` take the place of
+Steel's `path-exists?`, `delete-file!`, `maybe-get-env-var` and
+`current-milliseconds`. The environment is the one HUME started with, and the clock
+is the editor's. SRFI 1's `find` and `concatenate` take the place of `stdlib/find`
+and `stdlib/concat`, and `write-file!`, `remove-dir!`, `remove-file!`, `dir-entries`
+and `path-absolute?` those of `stdlib/write-file!`, `stdlib/delete-dir!`,
+`stdlib/delete-file!`, `stdlib/list-entries` and `stdlib/path-absolute?`.
+`read-data-file` reads with `read`, which raises on malformed text, and keeps its
+own contract: one top-level datum, and an error that names the file.
+`command-exists?` answers from the command registry and the export lists of HUME's
+libraries, and evaluates nothing. `resolve-plugin-path` is not provided: `plugin-dir`
+gives a plugin its own files.
+
+**Programs.** HUME's four calls are the only way to run a program, and none writes to
+its input.
+
+**Open.** Code compiled before a definition of an imported name keeps the imported
+binding: a procedure that calls `last` above a plugin's own `(define (last xs) ...)`
+calls SRFI 1's `last`, and nothing reports it.
+
 ## Plan
 
 Each sub-step is one commit that builds and passes `scripts/test-all.sh` on its
@@ -799,8 +926,18 @@ own.
     sorting and SRFI 152 strings, each in full and provided by the crate as the
     SRFIs of step 15 are: importing one never asks the include resolver, and
     `cond-expand` recognizes `srfi-1`, `srfi-111`, `srfi-132` and `srfi-152`.
-18. [ ] **Scripting on `hume-scheme`.** `hume-scripting` runs on `hume-scheme` in
-    place of Steel, and stays a separate crate. `runtime/` and the plugins are ported
+18. [ ] **Named parameters of natives.** A native of a library of natives declares
+    optional positional parameters, named parameters and rest arguments, and the VM
+    binds a call's arguments to them as it binds a closure's extended formals. The
+    bench table gains the native keyword calls row.
+19. [ ] **Lists and hashmaps for natives.** The heap builds a list from a slice and
+    reads a proper list whole, builds a hashmap over the default comparator from
+    symbol and string keys, and walks the entries of any hashmap.
+20. [ ] **Errors natives raise and read.** A native raises a file error, and reads
+    from a raised value the error a run would end with.
+21. [ ] **Scripting on `hume-scheme`.** `hume-scripting` runs on `hume-scheme` in
+    place of Steel, and stays a separate crate, with the API **The scripting API**
+    sets. `runtime/` and the plugins are ported
     to `hume-scheme`, with the reader extensions they use, and the Scheme they run
     has three layers: R7RS-small, the
     SRFIs `hume-scheme` provides, and HUME's own libraries, which `hume-scripting`
