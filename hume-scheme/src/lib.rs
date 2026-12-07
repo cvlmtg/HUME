@@ -73,6 +73,6 @@ pub use interrupt::Interrupter;
 pub use library::LibraryNamePart;
 pub use opaque::Opaque;
 pub use printer::{PrintMode, Printed, print};
-pub use reader::{Construct, ReadError, ReadErrorKind, Reader, SpanTable};
+pub use reader::{Bracket, Construct, ReadError, ReadErrorKind, Reader, SpanTable};
 pub use symbol::Symbol;
 pub use value::Value;

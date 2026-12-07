@@ -259,7 +259,7 @@ fn an_error_tells_its_kind_to_the_embedder() {
         ),
         (
             "(read (open-input-string \")\"))".to_owned(),
-            ErrorKind::Read(ReadErrorKind::UnexpectedClose),
+            ErrorKind::Read(ReadErrorKind::UnexpectedClose(Bracket::Parenthesis)),
         ),
         (
             format!("(open-input-file {})", missing.literal()),

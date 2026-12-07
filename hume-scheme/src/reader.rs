@@ -6,10 +6,15 @@
 //! Allocation never collects, so the values a read holds need no rooting
 //! while it runs.
 //!
-//! Inside `#u8(`, a token other than `)`, a datum comment or number syntax
-//! is a `NotAByte` error at its start, and a datum there must be an integer
-//! from 0 to 255. A datum after a list's dotted tail fails where it starts,
-//! before any of it is read.
+//! `[` and `]` read as `(` and `)` and are delimiters. A list closes with the
+//! kind of bracket that opened it, and a closing bracket of the other kind is
+//! `MismatchedClose`, also in a vector or bytevector, which open with a
+//! parenthesis only. `{` and `}` are reserved and are not delimiters.
+//!
+//! Inside `#u8(`, a token other than a closing bracket, a datum comment or
+//! number syntax is a `NotAByte` error at its start, and a datum there must
+//! be an integer from 0 to 255. A datum after a list's dotted tail fails
+//! where it starts, before any of it is read.
 //!
 //! The directives `#!fold-case` and `#!no-fold-case` are intertoken space
 //! that sets the reader's fold state, which starts off and holds across
@@ -41,7 +46,7 @@
 //! range of each object the read allocated, which is empty when the reader
 //! records no spans. A span is a half-open byte range of the source. A
 //! list's first pair covers the whole list, and a later pair covers from its
-//! element's datum to the closing parenthesis. An abbreviation's outer pair
+//! element's datum to the closing bracket. An abbreviation's outer pair
 //! covers the prefix and the datum, and its inner pair covers the datum. A
 //! datum's span includes its abbreviation or label prefix, while a labelled
 //! object's own span starts after its `#n=`.
@@ -88,8 +93,11 @@ pub struct ReadError {
 /// The ways input can be malformed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReadErrorKind {
-    /// A `)` with nothing open.
-    UnexpectedClose,
+    /// A closing bracket with nothing open.
+    UnexpectedClose(Bracket),
+    /// A closing bracket of the other kind than the one that opened the
+    /// innermost list, vector or bytevector.
+    MismatchedClose(Bracket),
     /// A `.` that does not follow an element of a list without a dot.
     UnexpectedDot,
     /// A datum after a list's dotted tail.
@@ -99,7 +107,7 @@ pub enum ReadErrorKind {
     MissingDatum,
     /// A construct still open at end of input.
     Unterminated(Construct),
-    /// A token starting with `[`, `]`, `{` or `}`.
+    /// A token starting with `{` or `}`.
     ReservedCharacter,
     /// A `#` followed by nothing the reader knows, or `#\` at end of input.
     UnknownHashSyntax,
@@ -135,7 +143,12 @@ pub enum ReadErrorKind {
 impl fmt::Display for ReadErrorKind {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let phrase = match self {
-            Self::UnexpectedClose => "unexpected closing parenthesis",
+            Self::UnexpectedClose(bracket) => {
+                return write!(f, "unexpected closing {}", bracket.name());
+            }
+            Self::MismatchedClose(bracket) => {
+                return write!(f, "mismatched closing {}", bracket.name());
+            }
             Self::UnexpectedDot => "unexpected dot",
             Self::DatumAfterTail => "datum after a dotted tail",
             Self::MissingDatum => "missing datum",
@@ -171,7 +184,7 @@ impl ReadErrorKind {
 /// A construct that has an opening and a closing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Construct {
-    /// `(`...`)`.
+    /// `(`...`)` or `[`...`]`.
     List,
     /// `#(`...`)`.
     Vector,
@@ -194,6 +207,25 @@ impl Construct {
             Self::String => "string",
             Self::Identifier => "identifier",
             Self::BlockComment => "block comment",
+        }
+    }
+}
+
+/// The kind of bracket a list opens and closes with. A vector and a
+/// bytevector open with a parenthesis.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Bracket {
+    /// `(` and `)`.
+    Parenthesis,
+    /// `[` and `]`.
+    Square,
+}
+
+impl Bracket {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Parenthesis => "parenthesis",
+            Self::Square => "bracket",
         }
     }
 }
@@ -325,6 +357,7 @@ enum Frame {
     List {
         start: usize,
         base: usize,
+        bracket: Bracket,
         end: ListEnd,
     },
     Vector {
@@ -582,8 +615,8 @@ impl Labels {
 }
 
 enum Token {
-    /// `)`.
-    Close,
+    /// `)` or `]`.
+    Close(Bracket),
     /// A lone `.`.
     Dot,
     /// `#;`.
@@ -595,7 +628,7 @@ enum Token {
 /// digits in the text, leading zeros stripped, which stays valid because the
 /// text only grows.
 enum DatumStart {
-    List,
+    List(Bracket),
     Vector,
     Bytevector,
     Abbreviation(Symbol),
@@ -784,7 +817,7 @@ impl<'src> Reader<'src> {
                     .map_or(Ok(None), |frame| Err(frame.unfinished()));
             };
             let completed = match token {
-                Token::Close => Some(self.close(heap, start)?),
+                Token::Close(bracket) => Some(self.close(heap, start, bracket)?),
                 Token::Dot => {
                     self.dot(start)?;
                     None
@@ -823,9 +856,10 @@ impl<'src> Reader<'src> {
         }
         let base = self.state.elements.len();
         let frame = match datum {
-            DatumStart::List => Frame::List {
+            DatumStart::List(bracket) => Frame::List {
                 start,
                 base,
+                bracket,
                 end: ListEnd::Open,
             },
             DatumStart::Vector => Frame::Vector { start, base },
@@ -945,18 +979,36 @@ impl<'src> Reader<'src> {
         }
     }
 
-    /// Closes the innermost frame at the `)` at `offset` and builds its
-    /// object.
-    fn close(&mut self, heap: &mut Heap, offset: usize) -> Result<Datum, ReadError> {
+    /// Closes the innermost frame at the closing `bracket` at `offset` and
+    /// builds its object.
+    fn close(
+        &mut self,
+        heap: &mut Heap,
+        offset: usize,
+        bracket: Bracket,
+    ) -> Result<Datum, ReadError> {
         let frame = self
             .state
             .frames
             .pop()
-            .ok_or(ReadErrorKind::UnexpectedClose.at(offset))?;
+            .ok_or(ReadErrorKind::UnexpectedClose(bracket).at(offset))?;
+        let closes = |opened: Bracket| {
+            if opened == bracket {
+                Ok(())
+            } else {
+                Err(ReadErrorKind::MismatchedClose(bracket).at(offset))
+            }
+        };
         let close = offset + 1;
         let objects = &mut self.state.objects;
         let (start, item) = match frame {
-            Frame::List { start, base, end } => {
+            Frame::List {
+                start,
+                base,
+                bracket: opened,
+                end,
+            } => {
+                closes(opened)?;
                 let tail = match end {
                     ListEnd::Open => Item::Value(Value::EmptyList),
                     ListEnd::Tail(tail) => tail,
@@ -979,11 +1031,13 @@ impl<'src> Reader<'src> {
                 (start, list)
             }
             Frame::Vector { start, base } => {
+                closes(Bracket::Parenthesis)?;
                 let vector = objects.vector(heap, &self.state.elements[base..], start..close);
                 self.state.elements.truncate(base);
                 (start, Item::Value(Value::Vector(vector)))
             }
             Frame::Bytevector { start, bytes } => {
+                closes(Bracket::Parenthesis)?;
                 let bytevector = objects.bytevector(heap, bytes, start..close);
                 (start, Item::Value(Value::Bytevector(bytevector)))
             }
@@ -1106,14 +1160,16 @@ impl<'src> Reader<'src> {
         let in_bytevector = matches!(self.state.frames.last(), Some(Frame::Bytevector { .. }));
         let abbreviation = |symbol| Token::Datum(DatumStart::Abbreviation(symbol));
         let (length, token) = match first {
-            b')' => (1, Token::Close),
+            b')' => (1, Token::Close(Bracket::Parenthesis)),
+            b']' => (1, Token::Close(Bracket::Square)),
             _ if in_bytevector => return self.byte_token(heap, start).map(Some),
-            b'(' => (1, Token::Datum(DatumStart::List)),
+            b'(' => (1, Token::Datum(DatumStart::List(Bracket::Parenthesis))),
+            b'[' => (1, Token::Datum(DatumStart::List(Bracket::Square))),
             b'\'' => (1, abbreviation(Symbol::QUOTE)),
             b'`' => (1, abbreviation(Symbol::QUASIQUOTE)),
             b',' if self.follows(start + 1, b"@") => (2, abbreviation(Symbol::UNQUOTE_SPLICING)),
             b',' => (1, abbreviation(Symbol::UNQUOTE)),
-            b'[' | b']' | b'{' | b'}' => {
+            b'{' | b'}' => {
                 self.state.position = start + 1;
                 return Err(ReadErrorKind::ReservedCharacter.at(start));
             }
@@ -1126,7 +1182,8 @@ impl<'src> Reader<'src> {
         Ok(Some(token))
     }
 
-    /// Lexes the token at `start`, directly inside `#u8(` and not `)`.
+    /// Lexes the token at `start`, directly inside `#u8(` and not a closing
+    /// bracket.
     fn byte_token(&mut self, heap: &mut Heap, start: usize) -> Result<Token, ReadError> {
         if self.follows(start, b"#;") {
             return self.hash_token(heap);
@@ -1574,10 +1631,10 @@ fn is_whitespace(byte: u8) -> bool {
     matches!(byte, b' ' | b'\t' | b'\n' | b'\r')
 }
 
-/// A delimiter of R7RS §7.1.1. All are ASCII, so a byte equal to one is never
-/// part of a multi-byte character.
+/// A delimiter of R7RS §7.1.1, or a square bracket. All are ASCII, so a byte
+/// equal to one is never part of a multi-byte character.
 fn is_delimiter(byte: u8) -> bool {
-    is_whitespace(byte) || matches!(byte, b'|' | b'(' | b')' | b'"' | b';')
+    is_whitespace(byte) || matches!(byte, b'|' | b'(' | b')' | b'[' | b']' | b'"' | b';')
 }
 
 /// Whether `atom` matches the identifier grammar of R7RS §7.1.1, other than

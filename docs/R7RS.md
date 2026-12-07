@@ -50,8 +50,8 @@ the behaviour it specifies.
 ## Design
 
 **Collection.** The heap is collected each time the bytes allocated since the
-last collection reach a fixed floor, 4 MiB. The roots are the VM's value stack and frames,
-what the interpreter's top level holds (its standard and interaction
+last collection reach a fixed floor, 4 MiB. The roots are the VM's value stack and
+frames, what the interpreter's top level holds (its standard and interaction
 environments and the environment of each loaded library), and the values an
 embedder or the interpreter roots. A global variable's location lives while a reachable
 environment or the compiled code of a reachable procedure names it, and its slot
@@ -123,8 +123,8 @@ location therefore evaluates no operator. The two-operand calls of `+`, `-`, `*`
 `vector-length`, `string-length`, `char-alphabetic?`, `char-numeric?` and
 `char-whitespace?`, and the
 three-operand calls of `vector-set!` compile to an opcode that runs the op on
-its operands, with a fixnum fast path for arithmetic. A call of any other builtin that
-runs as a native function compiles to a direct call of that function on its
+its operands, with a fixnum fast path for arithmetic. A call of any other builtin
+that runs as a native function compiles to a direct call of that function on its
 operands' registers, which takes no frame and needs no check of the operator at
 run time. The function matches its operand count, and a count it takes none of
 raises the wrong-number error at the call. A builtin the VM
@@ -138,8 +138,8 @@ environment starts with the core syntax and the builtin procedures imported from
 the standard environment, so it is no program (§5.1). It takes import
 declarations anywhere among its forms. `import` is no reserved identifier, so a form
 headed by it is a declaration only while the environment binds no `import`, and a
-call of what the environment binds otherwise. An import binds each name its import sets
-yield to the library's binding, in place of what the name was bound to, and code
+call of what the environment binds otherwise. An import binds each name its import
+sets yield to the library's binding, in place of what the name was bound to, and code
 compiled before keeps the binding it was compiled against. A `set!` of an imported
 binding is the error `immutable binding`; a definition of an imported name binds it
 to a location of the environment's own, as a REPL permits (§5.2). The name means that
@@ -187,17 +187,17 @@ declaration after another form is `import declaration after the start of a
 program`. An open environment, which a program's forms are compiled in, keeps every
 imported binding. Importing a name twice with different bindings is `identifier
 imported twice`, and a `set!`, a definition or a `define-syntax` of an imported name
-is `immutable binding`. The environment is a
-heap object rooted for the run, and its variables are freed with it unless a
-closure the program returned still names them.
+is `immutable binding`. The environment is a heap object rooted for the run, and
+its variables are freed with it unless a closure the program returned still names
+them.
 
 `eval`, `environment` and `load` run as evaluation frames of the running VM, never
 as a run of their own. `eval` compiles its datum in its environment as a top-level
-form and calls the form's procedure in its place, with the form's last expression in a tail
-context, so an `eval` in a tail context takes no frame. The datum is no source text:
-its constants keep their mutability, and an `include` in it has no including source.
-In the interaction environment a datum that is an import declaration imports, as a
-REPL form does. `environment` starts a frame that imports each
+form and calls the form's procedure in its place, with the form's last expression
+in a tail context, so an `eval` in a tail context takes no frame. The datum is no
+source text: its constants keep their mutability, and an `include` in it has no
+including source. In the interaction environment a datum that is an import declaration
+imports, as a REPL form does. `environment` starts a frame that imports each
 of its sets into a new open environment, which it seals. A sealed environment
 accepts no definition (`immutable environment`) and binds no name, so a reference to
 a name it lacks is a location only the referencing code names, which is freed with
@@ -234,12 +234,12 @@ its mutability.
 `with-exception-handler`, `raise`, `raise-continuable`, `error`, `make-parameter`,
 `force`, `eval`, `environment`, `load`, `call-with-port`, `call-with-input-file`,
 `call-with-output-file`, `with-input-from-file`, `with-output-to-file`, `exit` and
-`emergency-exit` are call protocols of the VM, and
-`parameterize` and `guard` expand to a call of one. `eval`, `environment`, `load`,
-an import declaration and the loading of a library are evaluation frames, which
-read, compile and import in rounds. A frame calls the code it compiled as a thunk
-on the same stacks, and the form after it is compiled once that thunk has
-returned. This is what keeps collection out of native procedures.
+`emergency-exit` are call protocols of the VM, and `parameterize` and `guard` expand
+to a call of one. `eval`, `environment`, `load`, an import declaration and the loading
+of a library are evaluation frames, which read, compile and import in rounds. A frame
+calls the code it compiled as a thunk on the same stacks, and the form after it is
+compiled once that thunk has returned. This is what keeps collection out of native
+procedures.
 
 The procedures of SRFI 128, 146 and 113 that may call a procedure back are carried
 out by the VM in operation frames, which keep a stack of pending entries beside their
@@ -248,9 +248,10 @@ frame at its first call that needs the VM, or when the heap asks for a collectio
 between two answers, so one whose callees are all such natives and that meets no
 collection starts none. An operation called while another is being carried on starts
 in a frame of its own, so a chain of operations calling operations takes frames, which
-the recursion limit bounds, and no Rust stack. Every Scheme value an operation holds lies on the value stack, where a
-collection finds it, and operation code never collects and never runs code.
-SRFI 1, 132 and 152 add one family each, list, sorting and string operations, which
+the recursion limit bounds, and no Rust stack. Every Scheme value an operation holds
+lies on the value stack, where a collection finds it, and operation code never collects
+and never runs code. SRFI 1, 132 and 152 add one family each, list, sorting and string
+operations, which
 run the same way.
 
 **Dynamic environment.** The wind list, the handler stack and the parameter
@@ -277,10 +278,10 @@ run on as long as what it interrupts. The interrupt holds until
 interrupt that lands between two runs of one embedder's call still stops the next.
 The VM tests it where a run can go on without bound: the loop that steps frames, a
 call the dispatch loop makes, the restart of a self tail call, an operation between two
-answers, and each jump back. The compiler makes every jump back a `JumpBack`, or the back twin
-of a loop's test that it repeats at the loop's end, and the verifier refuses a jump of
-any other kind that goes back, so a forward jump pays nothing. A native runs to its
-end.
+answers, and each jump back. The compiler makes every jump back a `JumpBack`, or the
+back twin of a loop's test that it repeats at the loop's end, and the verifier refuses
+a jump of any other kind that goes back, so a forward jump pays nothing. A native runs
+to its end.
 
 **Printing.** The label pass and the text of a print each walk a bounded number of
 steps at a time. `write`, `write-shared`, `write-simple` and `display` take their first
@@ -300,10 +301,10 @@ error object, so `guard` and `with-exception-handler` catch errors from Rust as
 they catch errors from Scheme. A native raises an error `file-error?` holds for
 with `Error::file`. An error no handler catches reaches the embedder
 with its message, its irritants and a backtrace of source spans, and `Heap::error_of`
-reads the same message and irritants from an error object a handler caught. The code compiled
-from a text keeps the text, the one the reader already copied, so each entry gives
-its source's name, its byte range and, from the text, the line and the column in
-characters it starts at with the text of that line, which an embedder shows as it
+reads the same message and irritants from an error object a handler caught. The code
+compiled from a text keeps the text, the one the reader already copied, so each entry
+gives its source's name, its byte range and, from the text, the line and the column
+in characters it starts at with the text of that line, which an embedder shows as it
 counts columns. A datum handed to `eval` has no text, and its entries no range.
 
 **Results.** `eval`, `run_program` and `call` return their value or halt as a
@@ -348,26 +349,26 @@ the interpreter is built. An interpreter built with `Interpreter::new` has no ho
 its current ports are open and raise on any input or output, and a procedure that
 needs the clock, the command line or the environment raises an error that names the
 capability. Files are the one thing the crate reaches itself, through `std::fs`
-(`(scheme file)`). `exit` and `emergency-exit` end the evaluation with `Halt::Exit` of
-their status, beside `Halt::Error` for an error, after flushing the output ports;
+(`(scheme file)`). `exit` and `emergency-exit` end the evaluation with `Halt::Exit`
+of their status, beside `Halt::Error` for an error, after flushing the output ports;
 the crate never ends the process. Tests supply a host whose clock and streams
 they control. The library resolver is set on the interpreter, as the include
 resolver is.
 
 **Libraries.** `define-library` and `import`, with every kind of import set. The
 library resolver the embedder sets on the interpreter maps a library name that is
-neither standard, nor provided, nor a library of natives to its source name and text, which hold one `define-library` of that
-name. A library's declarations are `export`, with `rename` specs, `import`,
-`begin`, `include`, `include-ci`, `include-library-declarations` and
-`cond-expand`. A library loads once per interpreter, on its first import, in
+neither standard, nor provided, nor a library of natives to its source name and text,
+which hold one `define-library` of that name. A library's declarations are `export`,
+with `rename` specs, `import`, `begin`, `include`, `include-ci`, `include-library-declarations`
+and `cond-expand`. A library loads once per interpreter, on its first import, in
 frames of the running VM; one whose loading fails is not registered and loads
 afresh at the next import. A library that imports itself, directly or through
 another, is `library imports itself`, and exporting two different bindings under
 one name is `identifier exported twice`. A library's declarations may come in any
 order, so an `import` of a name a definition or a reference of its body bound first
-is `identifier used before its import`. A standard library is an export list over the standard
-environment, so a standard identifier has the one binding in every library that
-exports it. A name that starts with `scheme` and is none of those this crate
+is `identifier used before its import`. A standard library is an export list over the
+standard environment, so a standard identifier has the one binding in every library
+that exports it. A name that starts with `scheme` and is none of those this crate
 provides is an unknown library, and the resolver is not asked for it. A `(library
 ⟨name⟩)` feature requirement asks the resolver for a library that is not loaded,
 and the next import of that name loads from the source it gave.
@@ -455,6 +456,22 @@ required one missing. These errors are raised before any default runs. `case-lam
 `define-values`, `let-values` and `let*-values` take identifier formals only.
 The standard procedures and the syntactic forms take no keyword options. A native of
 a library of natives takes them when it declares named parameters.
+
+**Brackets.** The report says "the following four characters from the ASCII
+repertoire are reserved for future extensions to the language: `[ ] { }`" (§7.1.1).
+`hume-scheme` extends the reader with the first two, which `runtime/` and the plugins
+write: `[` and `]` read as `(` and `)`, so `(let ([x 1]) x)` is `(let ((x 1)) x)`.
+This is R6RS's syntax (§4.2), which pairs brackets as it pairs parentheses, lists
+both among its delimiters and reserves `{` and `}`. Racket reads brackets the same
+way but reads braces as lists too. A
+list closes with the kind of bracket that opened it, and a closing bracket of the
+other kind is a read error, also in a vector or a bytevector, which open with `#(` and
+`#u8(` only: `#[` and `#u8[` are unknown `#` syntax. The mismatch is reported at the
+closing bracket, ahead of a missing datum after a dot, so `[a . )` fails at its `)`.
+Inside `#u8(`, `[` is not a byte, as `(` is not. `[` and `]` are delimiters, as
+`(` and `)` are, so `a[b]` is the symbol `a` and a list. `write` prints every list
+with parentheses. `{` and `}` are reserved: a token that starts with one is a read
+error, and neither is a delimiter, so `a{b` is an invalid identifier.
 
 **Maps and sets.** `hume-scheme` implements three SRFIs in full: SRFI 128
 comparators, SRFI 146 mappings, and SRFI 113 sets and bags. SRFI 146 comes in both
@@ -653,11 +670,11 @@ A name one of them shares with the standard environment is that standard binding
 program that imports `(scheme base)` and `(srfi 1)` binds `map` once. They are
 SRFI 1's `cons`, `list`, `car`, `cdr`, the 28 compositions `caar` to `cddddr`,
 `length`, `append`, `reverse`, `list-ref`, `map`, `for-each`, `member`, `assoc` and
-their siblings, and the 28 names of SRFI 152 that its index marks as R5RS, R5RS+ or R7RS-small,
-with `string-map`. The standard `string-map` follows SRFI 152: each value `proc` returns is a character or a
-string, and the result is their concatenation; any other value raises. An R7RS program
-whose `proc` returns a string by mistake therefore gets a longer string and no error.
-`(srfi 1)` exports neither `list-tail` nor `list?`.
+their siblings, and the 28 names of SRFI 152 that its index marks as R5RS, R5RS+ or
+R7RS-small, with `string-map`. The standard `string-map` follows SRFI 152: each value
+`proc` returns is a character or a string, and the result is their concatenation; any
+other value raises. An R7RS program whose `proc` returns a string by mistake therefore
+gets a longer string and no error. `(srfi 1)` exports neither `list-tail` nor `list?`.
 
 A box is a type disjoint from every other. `eqv?`, `eq?` and `equal?` compare boxes by
 identity. A box prints as `#<box 42>`, with datum labels where it reaches itself, and
@@ -676,8 +693,8 @@ the order of the vector.
 Choices the texts leave to the implementation:
 - The linear-update procedures of SRFI 1, `list-sort!` and `list-stable-sort!` are their
   pure twins: they change no argument and take a literal constant. The other `!`
-  procedures of SRFI 132 change their argument, `list-merge!` and
-  `list-delete-neighbor-dups!` by relinking its pairs.
+  procedures of SRFI 132 change their argument, `list-merge!` and `list-delete-neighbor-dups!`
+  by relinking its pairs.
 - `lset-union` conses onto the front in the second list's order, as the text's algorithm
   does. `lset-xor` follows the text's two-sided definition and assumes no symmetry of its
   equality: it keeps an element of one list by that list's own test.
@@ -960,7 +977,7 @@ own.
     symbol and string keys, and walks the entries of any hashmap.
 20. [x] **Errors natives raise and read.** A native raises a file error, and reads
     from an error object the error a run would end with.
-21. [ ] **Brackets.** The reader extensions `runtime/` and the plugins use: `[` and
+21. [x] **Brackets.** The reader extensions `runtime/` and the plugins use: `[` and
     `]` read as `(` and `)`. A list closes with the kind of bracket that opened
     it, and `{` and `}` stay reserved.
 22. [ ] **The editor names no interpreter.** `hume-editor` reaches a script through

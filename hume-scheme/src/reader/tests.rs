@@ -284,14 +284,13 @@ fn structure_errors_report_kind_and_offset() {
         ("( . a)", ReadErrorKind::UnexpectedDot, 2),
         ("(a .)", ReadErrorKind::MissingDatum, 3),
         ("(a . b c)", ReadErrorKind::DatumAfterTail, 7),
-        (")", ReadErrorKind::UnexpectedClose, 0),
+        (")", ReadErrorKind::UnexpectedClose(Bracket::Parenthesis), 0),
         ("(a", ReadErrorKind::Unterminated(Construct::List), 0),
         ("((a", ReadErrorKind::Unterminated(Construct::List), 1),
         ("#(a", ReadErrorKind::Unterminated(Construct::Vector), 0),
         ("(')", ReadErrorKind::MissingDatum, 1),
         ("(a #;)", ReadErrorKind::MissingDatum, 3),
         ("#(a . b)", ReadErrorKind::UnexpectedDot, 4),
-        ("[a]", ReadErrorKind::ReservedCharacter, 0),
         ("{a}", ReadErrorKind::ReservedCharacter, 0),
         ("#t1", ReadErrorKind::UnknownHashSyntax, 0),
         ("#q", ReadErrorKind::UnknownHashSyntax, 0),
@@ -301,6 +300,76 @@ fn structure_errors_report_kind_and_offset() {
             ReadErrorKind::Unterminated(Construct::BlockComment),
             3,
         ),
+    ]);
+}
+
+#[test]
+fn square_brackets_read_as_parentheses() {
+    assert_eq!(read_one("[a b]"), list([sym("a"), sym("b")]));
+    assert_eq!(read_one("[]"), Tree::Nil);
+    assert_eq!(read_one("[a . b]"), dotted([sym("a")], sym("b")));
+    assert_eq!(
+        read_one("(let ([x 1] [y 2]) x)"),
+        list([
+            sym("let"),
+            list([list([sym("x"), exact(1)]), list([sym("y"), exact(2)])]),
+            sym("x"),
+        ])
+    );
+    assert_eq!(read_one("'[a]"), list([sym("quote"), list([sym("a")])]));
+    assert_eq!(read_one("#(a [b])"), vector([sym("a"), list([sym("b")])]));
+    assert_eq!(
+        read_one("(a[b]c)"),
+        list([sym("a"), list([sym("b")]), sym("c")])
+    );
+    assert_eq!(
+        read_all("[1] [#t] [#\\a] [#:k] [\"s\"] [#\\[ #\\]]"),
+        [
+            list([exact(1)]),
+            list([Tree::Bool(true)]),
+            list([Tree::Char('a')]),
+            list([keyword("k")]),
+            list([string("s")]),
+            list([Tree::Char('['), Tree::Char(']')]),
+        ]
+    );
+
+    let (heap, _, list) = read_value("#0=[a . #0#]");
+    assert_eq!(as_pair(cdr_of(&heap, list)), as_pair(list));
+}
+
+#[test]
+fn a_list_closes_with_the_bracket_that_opened_it() {
+    assert_errors(&[
+        ("(a]", ReadErrorKind::MismatchedClose(Bracket::Square), 2),
+        (
+            "[a)",
+            ReadErrorKind::MismatchedClose(Bracket::Parenthesis),
+            2,
+        ),
+        ("#(a]", ReadErrorKind::MismatchedClose(Bracket::Square), 3),
+        ("#u8(1]", ReadErrorKind::MismatchedClose(Bracket::Square), 5),
+        (
+            "[a . )",
+            ReadErrorKind::MismatchedClose(Bracket::Parenthesis),
+            5,
+        ),
+        ("]", ReadErrorKind::UnexpectedClose(Bracket::Square), 0),
+        ("[a", ReadErrorKind::Unterminated(Construct::List), 0),
+        ("[a . ]", ReadErrorKind::MissingDatum, 3),
+        ("[']", ReadErrorKind::MissingDatum, 1),
+        ("#u8(1 [", ReadErrorKind::NotAByte, 6),
+        ("#[a]", ReadErrorKind::UnknownHashSyntax, 0),
+        ("#u8[1]", ReadErrorKind::UnknownHashSyntax, 0),
+    ]);
+}
+
+#[test]
+fn braces_stay_reserved() {
+    assert_errors(&[
+        ("}", ReadErrorKind::ReservedCharacter, 0),
+        ("(a {", ReadErrorKind::ReservedCharacter, 3),
+        ("a{b", ReadErrorKind::InvalidIdentifier, 0),
     ]);
 }
 
@@ -545,7 +614,7 @@ fn number_errors_and_exact_limits() {
 fn an_error_stops_the_reader() {
     let mut heap = Heap::default();
     let mut reader = Reader::new(") 1");
-    let expected = ReadErrorKind::UnexpectedClose.at(0);
+    let expected = ReadErrorKind::UnexpectedClose(Bracket::Parenthesis).at(0);
     assert_eq!(reader.read(&mut heap).err(), Some(expected));
     assert_eq!(reader.read(&mut heap).err(), Some(expected));
 }
@@ -1127,7 +1196,10 @@ fn unknown_directives_are_errors() {
 #[test]
 fn every_read_error_kind_has_a_message() {
     let kinds = [
-        ReadErrorKind::UnexpectedClose,
+        ReadErrorKind::UnexpectedClose(Bracket::Parenthesis),
+        ReadErrorKind::UnexpectedClose(Bracket::Square),
+        ReadErrorKind::MismatchedClose(Bracket::Parenthesis),
+        ReadErrorKind::MismatchedClose(Bracket::Square),
         ReadErrorKind::UnexpectedDot,
         ReadErrorKind::DatumAfterTail,
         ReadErrorKind::MissingDatum,
@@ -1155,6 +1227,9 @@ fn every_read_error_kind_has_a_message() {
     let lines: Vec<String> = kinds.iter().map(ReadErrorKind::to_string).collect();
     insta::assert_snapshot!(lines.join("\n"), @r"
     unexpected closing parenthesis
+    unexpected closing bracket
+    mismatched closing parenthesis
+    mismatched closing bracket
     unexpected dot
     datum after a dotted tail
     missing datum
@@ -1257,7 +1332,7 @@ fn a_reader_over_a_port_text_starts_with_the_ports_fold_case() {
 #[test]
 fn a_failed_read_stops_past_the_token_it_rejected() {
     let cases = [
-        ("[ y", 1),
+        ("{ y", 1),
         ("#12x y", 4),
         ("#ux y", 3),
         (") y", 1),
@@ -1314,6 +1389,9 @@ const PIECE_CORPUS: &[&str] = &[
     "#(1",
     "#u8(1",
     "[",
+    "[a [b . c] d] (a[b]c) #\\[ #\\] (#t] [#t)",
+    "]",
+    "(a]",
     "{a}",
     "#",
     "#\\",
@@ -1418,6 +1496,7 @@ impl Source for Complete<'_> {
 fn a_datum_that_ends_at_a_closing_delimiter_is_read_without_looking_past_it() {
     for text in [
         "(a)",
+        "[a]",
         "#(a)",
         "#u8(1)",
         "\"s\"",

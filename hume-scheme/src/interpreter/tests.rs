@@ -14,7 +14,7 @@ use crate::error::{Error, Location, Source};
 use crate::heap::{Census, ClosureHandle, Collection, EnvironmentHandle};
 use crate::lists;
 use crate::printer::PrintMode;
-use crate::reader::{Construct, ReadErrorKind, Reader};
+use crate::reader::{Bracket, Construct, ReadErrorKind, Reader};
 use crate::testing::{
     MILLION, Owned, SOURCE_NAME, TempFile, add1, as_fixnum, as_pair, assert_foreign_native_panics,
     assert_raises_texts, assert_values, at, call_outcome, compile_form, compile_source_in,
@@ -114,6 +114,22 @@ fn self_evaluating_and_quoted_data_evaluate_to_themselves() {
             "{source}"
         );
     }
+}
+
+#[test]
+fn bracketed_lists_evaluate_and_read_as_parenthesized_ones() {
+    let mut interpreter = Interpreter::new();
+    assert_eq!(
+        eval_written(&mut interpreter, "(let ([x 1] [y 2]) (+ x y))"),
+        "3"
+    );
+    assert_eq!(
+        eval_written(
+            &mut interpreter,
+            "(read (open-input-string \"[a [b] . c]\"))"
+        ),
+        "(a (b) . c)"
+    );
 }
 
 #[test]

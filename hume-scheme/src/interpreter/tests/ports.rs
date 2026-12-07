@@ -980,7 +980,7 @@ fn a_failed_read_consumes_what_it_rejected() {
                    (if (eof-object? x) (reverse items) (loop (+ n 1) (cons x items)))))))",
     );
     let cases = [
-        ("[ y", "(error y)"),
+        ("{ y", "(error y)"),
         ("#12x y", "(error y)"),
         ("#ux y", "(error y)"),
         (") y", "(error y)"),
