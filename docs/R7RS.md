@@ -49,89 +49,47 @@ the behaviour it specifies.
 
 ## Design
 
-**Collection.** The heap is collected each time the bytes allocated since the
-last collection reach a fixed floor, 4 MiB. The roots are the VM's value stack and
-frames, what the interpreter's top level holds (its standard and interaction
+**Collection.** A non-moving, generational mark-sweep that collects each time 4 MiB
+have been allocated since the last collection. The roots are the VM's value stack
+and frames, what the interpreter's top level holds (its standard and interaction
 environments and the environment of each loaded library), and the values an
-embedder or the interpreter roots. A global variable's location lives while a reachable
-environment or the compiled code of a reachable procedure names it, and its slot
-is reused once neither does. Objects never move, and the free slots at the end of
-an arena are given back once collections have not needed them for a while.
-The storage an object owns beyond its slot, such as a string's characters, a
-record's fields or a closure's captures, is kept when a collection frees the
-object, up to the floor's bytes, and serves the objects allocated before the next
-collection, which then cost no allocation.
+embedder or the interpreter roots. An embedder calls `Interpreter::collect_idle`
+when it has been idle a while, so the collections an evaluation would run fall in
+the pause instead. Collection runs only at VM safe points, never inside a native
+procedure (see "No nested VM runs"), so a native can hold `Value`s in Rust locals
+while it allocates. [The Scheme heap](learning/scheme-heap.md) explains the
+generations, the roots of a young collection, how free slots are given back and how
+payload storage is reused.
 
-Collections are generational. An object that survived a collection is old. Most
-collections are young: they take every old object as live, trace what a write
-stored in an old object since the last collection and every global variable's
-value, and free only the objects allocated since. A full collection, which also
-frees old objects and locations, runs once the young collections since the last
-full one have kept the largest of what that one kept, the floor, and an eighth of
-the slot bytes it swept. So a young collection's pause follows the floor, not the
-size of the live heap, and an old object the program lets go stays until the heap
-has doubled. An embedder calls `Interpreter::collect_idle` when it has been idle
-a while: it runs a full collection once the young collections have kept the
-floor's bytes since the last full one, and a young one when anything was
-allocated, so the collections an evaluation would run fall in the pause instead.
-
-Collection runs only at VM safe points, never inside a native procedure, and a
-native procedure never re-enters the VM. A native can therefore hold `Value`s in
-Rust locals while it allocates. Every procedure that calls back into Scheme
-(`map`, `vector-map`, `string-for-each`, ...) is Scheme code or a VM call protocol.
-
-**Pipeline.** Source goes through four stages:
-
-1. The reader turns text into data, recording source spans in a side table.
-2. The expander applies hygienic macros and derived forms, down to the core forms:
-   `quote`, `if`, `define`, `define-values`, `set!`, `lambda`, `case-lambda`,
-   `begin` and application. The same walk resolves each variable and finds each
-   lambda's free variables and the variables assigned with `set!`.
-3. The compiler emits bytecode, with a tail call for each call in a tail position.
-4. The VM runs it.
+**Pipeline.** The reader turns text into data, recording source spans in a side
+table. The expander applies hygienic macros and derived forms down to the core forms
+`quote`, `if`, `define`, `define-values`, `set!`, `lambda`, `case-lambda`, `begin`
+and application, and the same walk resolves each variable and finds each lambda's
+free and assigned variables. The compiler emits bytecode, with a tail call for each
+call in a tail position, and the VM runs it.
 
 **VM.** Frames and values live on explicit stacks, so running Scheme never recurses
-on the Rust stack. Calls in tail position replace their frame, and a closure that
-tail-calls itself restarts its own. A procedure a body defines that is only
-called, once from that body and otherwise in tail positions of its own body, as
-the procedure of a named `let` or a `do` is, is a loop: it runs in the frame of
-the call that enters it, and each call in its body jumps back to its start, so it
-needs no closure and its iterations make no call. Non-tail recursion
-deeper than a configurable limit raises an error. Instructions name registers of
-their frame: its arguments, the variables its scopes bind and the intermediate
-values of its expressions. A variable that is assigned and captured lives in a
-cell of the frame instead. So does one a body defines that code can reach before
-its definition has run, which is read and assigned with a check that raises
-`unassigned variable`. A body definition no code can reach early needs no check:
-code that runs before it is the code of the earlier inits, and no continuation
-re-enters an init, so a variable that occurs in none of them, or follows only
-inits that run no code, is an ordinary variable. A closure holds a flat copy of
-the variables it captures, and a captured variable that is also assigned lives in
-a box both sides share. A closure made before a variable it captures is defined,
-the value of an earlier definition or of the variable's own, gets the value once
-the definition has run. Global references
-resolve at compile time to a location of an environment, a slot of one table the
-heap owns, which holds an unbound marker until the variable is defined.
+on the Rust stack, and non-tail recursion deeper than a configurable limit raises an
+error. Calls in tail position replace their frame. Instructions name registers of
+their frame, closures hold a flat copy of what they capture, and a variable that is
+captured and assigned lives in a box both sides share. Global references resolve at
+compile time to a location of an environment, a slot of one table the heap owns,
+which holds an unbound marker until the variable is defined.
+[The Scheme VM](learning/scheme-vm.md) explains frames, boxes, loops and tail calls.
 
 **Primitive inlining.** The standard environment's variables sit at locations no
 Scheme code assigns: an import, the REPL's binding of a builtin and a name a
 derived form inserts all reach one. A call whose operator resolves to a standard
-location therefore evaluates no operator. The two-operand calls of `+`, `-`, `*`,
-`=`, `<`, `>`, `<=`, `>=`, `char=?`, `char<?`, `char>?`, `char<=?`, `char>=?`,
-`cons`, `eq?`, `eqv?`, `vector-ref` and `string-ref`, the one-operand calls of
-`car`, `cdr`, `null?`, `pair?`, `not`, `zero?`, `positive?`, `negative?`,
-`vector-length`, `string-length`, `char-alphabetic?`, `char-numeric?` and
-`char-whitespace?`, and the
-three-operand calls of `vector-set!` compile to an opcode that runs the op on
-its operands, with a fixnum fast path for arithmetic. A call of any other builtin
-that runs as a native function compiles to a direct call of that function on its
-operands' registers, which takes no frame and needs no check of the operator at
-run time. The function matches its operand count, and a count it takes none of
-raises the wrong-number error at the call. A builtin the VM
-carries out, such as `apply`, `values`, a print or a port procedure whose port the call
-leaves out, is an ordinary call. So is a call through any other location, a
-variable of the REPL or of a library that holds a builtin, and a call through a
-name a local binding shadows.
+location therefore evaluates no operator. The common operand counts of the hot
+primitives (`InlineOp` in `code.rs`) compile to an opcode, with a fixnum fast path
+for arithmetic. A call of any other builtin that
+runs as a native function compiles to a direct call of that function on its
+operands' registers, which takes no frame and needs no check of the operator at run
+time; a count the function takes none of raises the wrong-number error at the call.
+A builtin the VM carries out, such as `apply`, `values`, a print or a port procedure
+whose port the call leaves out, is an ordinary call. So is a call through any other
+location, a variable of the REPL or of a library that holds a builtin, and a call
+through a name a local binding shadows.
 
 **Top level.** `Interpreter::eval` evaluates as a REPL does (§5.7). Its
 environment starts with the core syntax and the builtin procedures imported from
@@ -153,29 +111,14 @@ that location. A standard procedure, whose call is compiled into the op or the n
 it runs, and an export of a library written in Scheme, which its library may assign,
 are read where they are, and a definition of one after a procedure of the environment
 read it is the error `imported binding defined after its use`. A reference outside
-every procedure and binding form runs once with its form, and is no such read. The
-standard libraries importable are
-`(scheme base)`, `(scheme case-lambda)`, `(scheme char)`, `(scheme cxr)`, `(scheme
-eval)`, `(scheme file)`, `(scheme inexact)`, `(scheme lazy)`, `(scheme load)`,
-`(scheme process-context)`, `(scheme r5rs)`, `(scheme read)`, `(scheme repl)`,
-`(scheme time)` and `(scheme write)`, each binding a standard identifier to the one
-binding it has in every library. `(scheme r5rs)` lacks the names of `(scheme
-complex)` and adds the R5RS keywords the report's list omits. The builtin procedures
-are the numeric procedures of `(scheme base)` and `(scheme inexact)`, the pair, list,
-symbol, boolean, equivalence, character, string, vector and bytevector procedures of
-`(scheme base)` and `(scheme char)`, the `(scheme cxr)` procedures, the port and I/O
-procedures of `(scheme base)`, `(scheme file)`, `(scheme read)` and `(scheme write)`,
-the procedures of `(scheme time)` and `(scheme process-context)`, and
-`procedure?`, `apply`, `map`, `for-each`, `string-map`, `string-for-each`,
-`vector-map`, `vector-for-each`, `values`, `call-with-values`,
-`call-with-current-continuation` and its abbreviation `call/cc`, `dynamic-wind`,
-`with-exception-handler`, `raise`, `raise-continuable`, `error`, `error-object?`,
-`error-object-message`, `error-object-irritants`, `make-parameter`, `make-promise`,
-`promise?`, `force`, `features`, `eval`, `environment`, `interaction-environment`,
-`scheme-report-environment`, `null-environment`, `load`, and `exact->inexact` and
-`inexact->exact`, the R5RS names of `inexact` and `exact`.
-A top-level `define` of a keyword binds it to a new location (§5.3.1). That is
-an error only for an imported keyword in a program or a library (§5.2), which
+every procedure and binding form runs once with its form, and is no such read. Every
+standard library but `(scheme complex)` is importable. `(scheme r5rs)` lacks the
+names of `(scheme complex)` and adds the R5RS keywords the report's list omits. The
+builtin procedures include `exact->inexact` and `inexact->exact`, the R5RS names of
+`inexact` and `exact`.
+
+A top-level `define` of a keyword binds it to a new location (§5.3.1). That is an
+error only for an imported keyword in a program or a library (§5.2), which
 cannot redefine an imported binding; a definition of the environment's own keyword
 binds a new location everywhere.
 
@@ -215,27 +158,20 @@ case folding and its buffers, so one reader's buffers serve every datum.
 **Literal constants.** The data of a `quote` and of a self-evaluating literal are
 immutable (§3.4). Compiling a form marks every pair, vector, string and bytevector
 reachable from its constants. The mark is a flag of the object's heap slot and
-costs no memory. `set-car!`, `set-cdr!` and `list-set!` raise on a marked pair,
-`string-set!`, `string-fill!` and `string-copy!` on a marked string, and
-`vector-set!`, `vector-fill!` and `vector-copy!` on a marked vector, and
-`bytevector-u8-set!`, `bytevector-copy!` and `read-bytevector!` on a marked
-bytevector. So do the SRFI 132 procedures that store into an argument: `vector-sort!`,
-`vector-stable-sort!`, `vector-merge!`, `vector-delete-neighbor-dups!`,
-`vector-select!`, `vector-separate!` and `vector-find-median!` on a marked vector,
-and `list-merge!` and `list-delete-neighbor-dups!` on a marked pair of their lists.
-The string `symbol->string` returns is marked too (§6.5), and so are the
-strings of `command-line` (its list stays mutable), the string of
+costs no memory. Every procedure that stores into a pair, string, vector or
+bytevector raises on a marked one, the SRFI 132 procedures that store into an
+argument included. The string `symbol->string` returns is marked too (§6.5), and so
+are the strings of `command-line` (its list stays mutable), the string of
 `get-environment-variable` and the whole alist of `get-environment-variables`: its
 spine, entries and strings (§6.14). No source text holds a mapping, hashmap, set or
 bag, so none is ever a literal constant, and a key or element stored in one keeps
 its mutability.
 
-**No nested VM runs.** `apply`, `call/cc`, `call-with-values`, `dynamic-wind`,
-`with-exception-handler`, `raise`, `raise-continuable`, `error`, `make-parameter`,
-`force`, `eval`, `environment`, `load`, `call-with-port`, `call-with-input-file`,
-`call-with-output-file`, `with-input-from-file`, `with-output-to-file`, `exit` and
-`emergency-exit` are call protocols of the VM, and `parameterize` and `guard` expand
-to a call of one. `eval`, `environment`, `load`, an import declaration and the loading
+**No nested VM runs.** A native procedure never calls Scheme and never re-enters the
+VM. Every builtin that calls a procedure back (`apply`, `map`, `call/cc`,
+`dynamic-wind`, `with-exception-handler`, `raise`, `force`, `call-with-port`, ...) is
+Scheme code or a call protocol of the VM, and `parameterize` and `guard` expand to a
+call of one. `eval`, `environment`, `load`, an import declaration and the loading
 of a library are evaluation frames, which read, compile and import in rounds. A frame
 calls the code it compiled as a thunk on the same stacks, and the form after it is
 compiled once that thunk has returned. This is what keeps collection out of native
@@ -254,21 +190,12 @@ and never runs code. SRFI 1, 132 and 152 add one family each, list, sorting and 
 operations, which
 run the same way.
 
-**Dynamic environment.** The wind list, the handler stack and the parameter
-bindings are each a persistent linked list, threaded through the control frames
-that extend it. A frame keeps the link it extended, so entering one allocates
-nothing, and saving or restoring the dynamic environment copies three links.
-
-**`guard`.** When `raise` calls a guard's handler, the frames up to the raise point
-are still on the stack. The after-thunks between the raise point and the guard
-run, and the clauses are evaluated in the guard's dynamic environment. A matching
-clause truncates the stack to the guard's frame and returns its value from there.
-With no match, the before-thunks run again and `raise-continuable` is called in the
-dynamic environment of the raise, with the handler that was current when the guard
-was entered as the current one.
-Nothing that was popped is ever re-entered, so this is the report's semantics
-without re-entrant continuations. Continuations captured between the guard and the
-raise point are dead while the clauses run.
+**Dynamic environment and `guard`.** The wind list, the handler stack and the
+parameter bindings are persistent linked lists threaded through the control frames,
+so saving or restoring the dynamic environment copies three links. `guard` evaluates
+its clauses while the frames of the raise are still on the stack, so it keeps the
+report's semantics without re-entrant continuations.
+[Escape-only continuations](learning/escape-only-continuations.md) explains both.
 
 **Interrupts.** An embedder stops a run from any thread through the `Interrupter`
 `Interpreter::interrupter` hands out: the run ends with `Halt::Interrupted`, which no
@@ -276,12 +203,7 @@ handler sees and which runs no `dynamic-wind` after thunk, since an after thunk 
 run on as long as what it interrupts. The interrupt holds until
 `Interpreter::clear_interrupt`, so every run halts at its start meanwhile and an
 interrupt that lands between two runs of one embedder's call still stops the next.
-The VM tests it where a run can go on without bound: the loop that steps frames, a
-call the dispatch loop makes, the restart of a self tail call, an operation between two
-answers, and each jump back. The compiler makes every jump back a `JumpBack`, or the
-back twin of a loop's test that it repeats at the loop's end, and the verifier refuses
-a jump of any other kind that goes back, so a forward jump pays nothing. A native runs
-to its end.
+The VM tests it wherever a run can go on without bound, and a native runs to its end.
 
 **Printing.** The label pass and the text of a print each walk a bounded number of
 steps at a time. `write`, `write-shared`, `write-simple` and `display` take their first
@@ -329,14 +251,10 @@ heap owns, such as a number, is rooted without a root table entry, so rooting on
 to pass to `call` costs no allocation.
 
 **Strings.** Stored one unit per character, at the width of the widest character the
-string has held: one byte for ASCII text, two for text within the Basic Multilingual
-Plane, four otherwise. A new string starts at the narrowest width that holds its
-characters, and a string that has held only ASCII reads as UTF-8 with no copy.
-`string-length`, `string-ref` and `string-set!` take constant time. A write of a
-character wider than the string converts the whole string once, so a string widens
-at most twice in its life; it never narrows, since narrowing after each write would
-make a loop of alternating writes quadratic. `string-map` and `string-for-each` read
-character k of each string in round k, as the text is when the round starts.
+string has held, so `string-length`, `string-ref` and `string-set!` take constant
+time; [Scheme data](learning/scheme-data.md) explains the widths. `string-map` and
+`string-for-each` read character k of each string in round k, as the text is when
+the round starts.
 
 **Host capabilities.** The crate reads no clock and does not read or change the
 process's arguments, environment, working directory, standard streams or exit status
@@ -388,7 +306,7 @@ it. Its name is not empty, starts with neither `scheme` nor `srfi` and is no lib
 already defined. `Interpreter<E>` is generic over an `Embedding`, which names the context
 each run of `eval`, `run_program` and `call` lends the natives, so the context can
 borrow the embedder's state for that run alone. A native is a plain function of the
-context, the heap and its arguments, and calls no Scheme. Every path that makes a
+context, the heap and its arguments. Every path that makes a
 call holds the context of the run, so a native runs where it is called, as a builtin
 does: on the registers for a call instruction, and in place of the call for `map`'s,
 `apply`'s or an operation's, which needs no frame for it. The call of a native that
@@ -436,14 +354,10 @@ of defaults and the error cases. Where this page says "keyword" alone it means t
 syntactic keyword of the report; the SRFI 88 value is a keyword object.
 
 The expander rewrites a lambda with extended formals into a lambda over raw
-parameter slots, each optional and named parameter with a slot for its value and one
-for whether it was supplied, whose body binds the written variables with `let*` and
-evaluates a default only where its supplied slot is false. The compiled code carries
-a descriptor of the formals, which the rewrite and the VM both read to find a slot.
-The VM binds the arguments into the slots in the closure-call funnel, as a third kind
-of clause beside a lambda's and a `case-lambda`'s. The self tail call, loop inlining
-and the other formals keep their code, and the ordinary call adds only the test for
-the third kind of clause, with the binder out of line.
+parameter slots, whose body binds the written variables and evaluates the defaults,
+and the VM binds the arguments into the slots in the closure-call funnel, as a third
+kind of clause beside a lambda's and a `case-lambda`'s. The ordinary call adds only
+the test for that kind of clause, with the binder out of line.
 
 It differs from the standards in what it leaves out and where it is stricter. Its
 notation is `#:name` and extended `define` and `lambda` formals, in place of SRFI
@@ -464,14 +378,9 @@ write: `[` and `]` read as `(` and `)`, so `(let ([x 1]) x)` is `(let ((x 1)) x)
 This is R6RS's syntax (§4.2), which pairs brackets as it pairs parentheses, lists
 both among its delimiters and reserves `{` and `}`. Racket reads brackets the same
 way but reads braces as lists too. A
-list closes with the kind of bracket that opened it, and a closing bracket of the
-other kind is a read error, also in a vector or a bytevector, which open with `#(` and
-`#u8(` only: `#[` and `#u8[` are unknown `#` syntax. The mismatch is reported at the
-closing bracket, ahead of a missing datum after a dot, so `[a . )` fails at its `)`.
-Inside `#u8(`, `[` is not a byte, as `(` is not. `[` and `]` are delimiters, as
-`(` and `)` are, so `a[b]` is the symbol `a` and a list. `write` prints every list
-with parentheses. `{` and `}` are reserved: a token that starts with one is a read
-error, and neither is a delimiter, so `a{b` is an invalid identifier.
+list closes with the kind of bracket that opened it, vectors and bytevectors open
+with a parenthesis only, and `write` prints every list with parentheses. `{` and `}`
+stay reserved. `reader.rs` gives the read errors.
 
 **Maps and sets.** `hume-scheme` implements three SRFIs in full: SRFI 128
 comparators, SRFI 146 mappings, and SRFI 113 sets and bags. SRFI 146 comes in both
@@ -735,22 +644,18 @@ the loop that ends on it quadratic.
   Each sub-step enables its sections before it implements them, and sees them fail
   first.
 - One skip file names every excluded case (re-entrant continuations, rationals,
-  bignums, complex numbers), each with its reason. Twelve forms of section 6.13
-  test an output or syntax of chibi-scheme that the report does not require: the
-  text of a written symbol with a backslash or one that looks like `+NaN.0`, the
-  exponent markers `s`, `f`, `d` and `l`, and the `e+308` layout of a flonum. Each
-  skipped form states how it fails, by raising an error with a given message or by
-  giving another value, and must fail that way; a text the file names as unreadable
-  must still be rejected by the reader. Otherwise the run fails.
+  bignums, complex numbers, and outputs or syntax of chibi-scheme the report does not
+  require), each with its reason. Each skipped form states how it fails, by raising
+  an error with a given message or by giving another value, and must fail that way;
+  a text the file names as unreadable must still be rejected by the reader.
+  Otherwise the run fails.
 - chibi-scheme's tests of SRFI 128, 146, 146 hash and 113 (release 0.12) are vendored
   unchanged under `hume-scheme/tests/srfi/` and run through the same skip discipline,
-  each test judged under its own datum. The skips are the four `comparator-min` and
-  `comparator-max` tests, which name procedures SRFI 128 does not define; five in
-  SRFI 146 that key or compare mappings under the default comparator, which orders
-  none;
-  twenty-five in SRFI 113 that call `set-map`, `set-unfold`, `bag-map` or `bag-unfold`
-  in SRFI 113's order or read the argument of a linear update after dropping its
-  result; and none in SRFI 146 hash.
+  each test judged under its own datum. The skips are tests that name procedures
+  SRFI 128 does not define, that key or compare mappings under the default
+  comparator, which orders none, and that call `set-map`, `set-unfold`, `bag-map` or
+  `bag-unfold` in SRFI 113's order or read the argument of a linear update after
+  dropping its result.
 - chibi-scheme's tests of SRFI 1 and SRFI 132 are vendored the same way, with no skip.
   The runner supplies `(chibi test)`, `(srfi 8)` and `(chibi)` itself, and a file that
   imports `(srfi 1)` gets the crate's.

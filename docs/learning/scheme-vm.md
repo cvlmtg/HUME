@@ -209,13 +209,15 @@ binds that location, so it reaches the procedures compiled before it.
 So the compiler knows what a call to one of the standard locations will run,
 and compiles it one of three ways:
 
-- **A dedicated instruction**, for the common operand count: two operands for
-  `+`, `-`, `*`, `=`, `<`, `>`, `<=`, `>=`, `cons`, `eq?` and `eqv?`, and one
-  for `car`, `cdr`, `null?`, `pair?`, `not`, `zero?`, `positive?` and
-  `negative?`. The instruction runs the operation on its operands directly,
-  with a fast path for fixnum arithmetic, and evaluates no operator.
+- **A dedicated instruction**, for the common operand count of the busiest
+  procedures: two operands for `+`, `-`, `*`, numeric and character comparisons,
+  `cons`, `eq?`, `eqv?`, `vector-ref` and `string-ref`, one for `car`, `cdr`,
+  `null?`, `pair?`, `not`, the sign tests, the vector and string lengths and the
+  character class tests, and three for `vector-set!`. The instruction runs the
+  operation on its operands directly, with a fast path for fixnum arithmetic,
+  and evaluates no operator.
 - **A direct call**, for any other standard builtin that is a plain function,
-  such as `vector-ref` or `cadr`, and for one of the names above with another
+  such as `cadr`, and for one of the names above with another
   operand count, such as `(+ a b c)`. The compiled code holds the function
   itself, so the call evaluates no operator, checks no arity while it runs and
   takes no frame.
