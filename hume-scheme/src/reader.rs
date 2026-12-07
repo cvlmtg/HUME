@@ -1627,14 +1627,29 @@ impl Delimiter {
     }
 }
 
-fn is_whitespace(byte: u8) -> bool {
+const fn is_whitespace(byte: u8) -> bool {
     matches!(byte, b' ' | b'\t' | b'\n' | b'\r')
 }
 
 /// A delimiter of R7RS §7.1.1, or a square bracket. All are ASCII, so a byte
 /// equal to one is never part of a multi-byte character.
-fn is_delimiter(byte: u8) -> bool {
+const fn delimits(byte: u8) -> bool {
     is_whitespace(byte) || matches!(byte, b'|' | b'(' | b')' | b'[' | b']' | b'"' | b';')
+}
+
+/// [`delimits`] of every byte, so a scan tests each byte with one load.
+const DELIMITERS: [bool; 256] = {
+    let mut table = [false; 256];
+    let mut byte = 0;
+    while byte < table.len() {
+        table[byte] = delimits(byte as u8);
+        byte += 1;
+    }
+    table
+};
+
+fn is_delimiter(byte: u8) -> bool {
+    DELIMITERS[usize::from(byte)]
 }
 
 /// Whether `atom` matches the identifier grammar of R7RS §7.1.1, other than
