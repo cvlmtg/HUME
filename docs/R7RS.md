@@ -745,7 +745,7 @@ the loop that ends on it quadratic.
 
 ## The scripting API
 
-What the scripting step builds for `init.scm` and the plugins. A call this section
+What steps 23 to 26 build for `init.scm` and the plugins. A call this section
 does not name keeps its name, its arguments and its behaviour.
 
 **Layers.** A script runs on R7RS-small, the SRFIs `hume-scheme` provides, and
@@ -960,17 +960,47 @@ own.
     symbol and string keys, and walks the entries of any hashmap.
 20. [x] **Errors natives raise and read.** A native raises a file error, and reads
     from an error object the error a run would end with.
-21. [ ] **Scripting on `hume-scheme`.** `hume-scripting` runs on `hume-scheme` in
-    place of Steel, and stays a separate crate, with the API **The scripting API**
-    sets. `runtime/` and the plugins are ported
-    to `hume-scheme`, with the reader extensions they use, and the Scheme they run
-    has three layers: R7RS-small, the
-    SRFIs `hume-scheme` provides, and HUME's own libraries, which `hume-scripting`
-    provides as libraries of natives: the editor API, the filesystem, the platform,
-    processes, and the text procedures SRFI 152 lacks. No Steel name survives
+21. [ ] **Brackets.** The reader extensions `runtime/` and the plugins use: `[` and
+    `]` read as `(` and `)`. A list closes with the kind of bracket that opened
+    it, and `{` and `}` stay reserved.
+22. [ ] **The editor names no interpreter.** `hume-editor` reaches a script through
+    `hume-scripting`'s types alone and depends on no interpreter crate. No Rust
+    item, setting or message that outlives the Steel host keeps a Steel name: the
+    types the editor holds, the two budget settings, the statusline prefix, and so
+    on for every type, macro and setting. Scripts still run on Steel.
+23. [ ] **A host on `hume-scheme`.** `hume-scripting` stays a separate crate and
+    gains a second host beside the Steel one, which the editor does not use yet:
+    `ScriptCtx`, the context its `Embedding` names; evaluation, calls and rooted
+    callbacks; the script budget on the interrupter; error reports with their
+    source spans; the `Host` behind the current ports, the clock and the
+    environment; the include and library resolvers; the editor's handles as opaque
+    values; argument decoding; and JSON. Its tests run it without an editor.
+24. [ ] **HUME's small libraries.** `(hume fs)`, `(hume process)`, `(hume platform)`
+    and `(hume text)` as libraries of natives of the new host: the filesystem,
+    processes, the platform, and the text procedures SRFI 152 lacks, with the API
+    **The scripting API** sets.
+25. [ ] **`(hume editor)`.** The editor API as a library of natives of the new host,
+    each native declaring its keyword arguments, and the private library of
+    natives under the procedures written in Scheme.
+26. [ ] **The switch.** The editor runs the new host, and the Steel host goes, with
+    every dependency on Steel but the bench's. `bootstrap.scm`, `runtime/`, the
+    core plugins with their READMEs and the Scheme of the Rust tests are ported to
+    `hume-scheme`, and the Scheme they run has three layers: R7RS-small, the SRFIs
+    `hume-scheme` provides, and HUME's own libraries. No Steel name survives
     unless R7RS or one of those SRFIs gives it the same meaning, so Steel's modules
     become libraries, its structs records, its hash maps and sets SRFI 146
     hashmaps and SRFI 113 sets, and its other procedures the standard ones or a
-    procedure of HUME's libraries. No Rust item or setting keeps a Steel name
-    either: `SteelCtx` becomes `ScriptCtx`, the context `hume-scripting`'s
-    `Embedding` names, and so on for every type, macro and setting.
+    procedure of HUME's libraries. `core:steel-server` is removed, since its
+    language server reads Steel. The lints that guard Steel values guard
+    `hume-scheme`'s.
+27. [ ] **Manual and docs.** The user manual, `CHANGELOG.md`, `CLAUDE.md` and the
+    pages under `docs/` describe scripting on `hume-scheme`, and the changelog
+    says what a configuration must change.
+28. [ ] **What Steel's bugs and gaps left.** Code that exists only for a bug or a
+    gap of Steel is removed, in Scheme and in Rust: a box emptied before its hash
+    map is updated, a helper SRFI 1 or SRFI 152 provides, `equal?` on a symbol the
+    editor hands a script, a set intersected before its difference is taken.
+29. [ ] **What Steel's speed left.** Code that exists only because Steel was slow
+    is measured on `hume-scheme` and removed where the plain form is fast enough:
+    text scanned as a list of characters, a native that stands in for a few lines
+    of Scheme, a cap on what a script reads or renders.
