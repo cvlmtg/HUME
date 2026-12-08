@@ -16,7 +16,7 @@ use crate::host::{
     DrawerItems, FocusedHandle, LivePickerOpts, PickerBinding, PickerCommonOpts, PickerFeedMode,
     PickerOpts, PickerSourceOpts, PickerStep, PopupKind, RowDisplay, RowSpanScopes,
 };
-use crate::procedures::process::ProgramSite;
+use crate::procedures::process::program_cwd;
 use crate::{Callback, Rooted, SteelCtx};
 
 use super::SteelResult;
@@ -492,9 +492,8 @@ pub(crate) fn picker_source_spawn(
     }
     let args = list_to_strings(args, "args")?;
     let cwd = optional_path_arg(cwd, "#:cwd")?;
-    let cwd = ProgramSite::new(&mut *ctx.host, cwd.as_deref(), "#:cwd")
+    let cwd = program_cwd(&mut *ctx.host, cwd.as_deref(), "#:cwd")
         .map_err(generic_err)?
-        .cwd
         .to_path_buf();
     let nul = bool_arg(nul, "#:nul")?;
     let ok_exit_codes = list_to_i32s(ok_exit_codes, "#:ok-exit-codes")?;

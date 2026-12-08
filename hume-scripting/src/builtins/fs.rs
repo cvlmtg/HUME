@@ -217,8 +217,8 @@ pub(crate) fn path_programs(
 ) -> SteelResult {
     let extensions = list_to_strings(extensions, "extensions")?;
     let job = ctx
-        .host
-        .require(|h| h.async_process())?
+        .async_process()
+        .map_err(generic_err)?
         .scan_programs(prefix, extensions, on_names)
         .map_err(generic_err)?;
     Ok(job.into_steel_val())

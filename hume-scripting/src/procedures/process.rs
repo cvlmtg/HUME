@@ -30,30 +30,41 @@ impl ProgramSite {
         }
     }
 
-    /// The site of a program a script runs in `cwd`: the editor's own for
-    /// `None`, else `cwd` made absolute against the editor's, `Err` naming
-    /// `parameter` when it cannot be.
+    /// The site of a program a script runs in `cwd`, as [`program_cwd`] takes
+    /// it, on the editor's search path.
     pub(crate) fn new(
         host: &mut dyn EditorHost,
         cwd: Option<&Path>,
         parameter: &str,
     ) -> Result<Self, String> {
-        let editor = Self::of_editor(host);
-        match cwd {
-            None => Ok(editor),
-            Some(dir) => Ok(Self {
-                cwd: under_cwd(dir, &editor.cwd, parameter)?,
-                ..editor
-            }),
-        }
+        Ok(Self {
+            cwd: program_cwd(host, cwd, parameter)?,
+            search_path: host.buffers().search_path(),
+        })
     }
 
-    /// The only way a [`Launch`] of a script's program is built.
+    /// The [`Launch`] of a program a procedure runs and waits on. A
+    /// background job's `Launch` is built by the host.
     pub(crate) fn launch(&self) -> Launch<'_> {
         Launch {
             cwd: &self.cwd,
             search_path: self.search_path.as_deref(),
         }
+    }
+}
+
+/// The working directory of a program a script runs in `cwd`: the editor's
+/// own for `None`, else `cwd` made absolute against the editor's, `Err`
+/// naming `parameter` when it cannot be.
+pub(crate) fn program_cwd(
+    host: &mut dyn EditorHost,
+    cwd: Option<&Path>,
+    parameter: &str,
+) -> Result<AbsolutePath, String> {
+    let editor = host.buffers().cwd();
+    match cwd {
+        None => Ok(editor),
+        Some(dir) => under_cwd(dir, &editor, parameter),
     }
 }
 
@@ -152,10 +163,10 @@ pub(crate) fn spawn_async(
     cwd: Option<&Path>,
     callback: Callback,
 ) -> Result<JobHandle, String> {
-    let site = ProgramSite::new(ctx.editor(), cwd, "cwd")?;
+    let cwd = program_cwd(ctx.editor(), cwd, "cwd")?;
     Ok(ctx
         .async_process()?
-        .spawn_async(cmd, args, site.cwd.to_path_buf(), callback))
+        .spawn_async(cmd, args, cwd.to_path_buf(), callback))
 }
 
 /// The path of the program `name` runs as, looked up on the editor's search
