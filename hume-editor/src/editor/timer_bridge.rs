@@ -147,7 +147,7 @@ impl Editor {
             match payload {
                 TimerPayload::SteelThunk(thunk) => {
                     self.state
-                        .queue_timer_thunk(id, hume_scripting::SteelCall::new(thunk, Vec::new()));
+                        .queue_timer_thunk(id, hume_scripting::ScriptCall::new(thunk, Vec::new()));
                 }
                 TimerPayload::ViewportDebounce(pane_id) => {
                     self.viewport_debounce.remove(&pane_id);

@@ -1,4 +1,4 @@
-//! `define-typed-command!`, `EvalWatchdog` and session file-lock tests.
+//! `define-typed-command!`, the eval watchdog and session file-lock tests.
 
 use super::*;
 
@@ -133,27 +133,6 @@ fn define_command_collides_with_existing_typed_name() {
     );
 }
 
-// ── EvalWatchdog ──────────────────────────────────────────────────────────
-
-/// Cancelling a watchdog with a long budget wakes the thread immediately.
-/// The channel-driven cancel must not block until the budget elapses.
-#[test]
-fn watchdog_cancel_wakes_thread_immediately() {
-    let budget = std::time::Duration::from_secs(10);
-    let vm = steel::steel_vm::engine::Engine::new().get_thread_state_controller();
-    let start = std::time::Instant::now();
-    let watchdog = EvalWatchdog::new();
-    watchdog.arm(vm, budget);
-    let fired = watchdog.cancel();
-    // cancel() must return well within the budget.
-    assert!(
-        start.elapsed() < budget / 2,
-        "cancel() took too long: {:?}",
-        start.elapsed()
-    );
-    assert!(!fired, "cancelled before the budget expired");
-}
-
 /// A watchdog with a tiny budget stops a loop that would run forever.
 #[test]
 fn eval_source_watchdog_aborts_runaway() {
@@ -187,11 +166,11 @@ fn eval_source_watchdog_aborts_runaway() {
 }
 
 /// Command bodies cannot mutate settings/keymap (`EvalMode::Command` during
-/// call_steel_cmd; init-only builtins raise Steel errors).  This test verifies
+/// call_script_cmd; init-only builtins raise Steel errors).  This test verifies
 /// that after a watchdog interrupt the settings remain at their pre-call values.
 /// Also verifies the budget is read from settings at call time.
 #[test]
-fn call_steel_cmd_interrupt_leaves_settings_unchanged() {
+fn call_script_cmd_interrupt_leaves_settings_unchanged() {
     let mut h = host();
     let mut mock = MockHost::new();
 
@@ -206,7 +185,7 @@ fn call_steel_cmd_interrupt_leaves_settings_unchanged() {
     mock.settings.steel_command_budget_ms = 50;
 
     let err = h
-        .call_steel_cmd_by_name(&cmd_name, vec![], &mut mock)
+        .call_script_cmd_by_name(&cmd_name, vec![], &mut mock)
         .unwrap_err();
 
     assert!(
@@ -220,11 +199,11 @@ fn call_steel_cmd_interrupt_leaves_settings_unchanged() {
 }
 
 /// `set-option!` is registered `open` (no eval-mode gate), so calling it from
-/// a Steel command body (`call_steel_cmd` runs with `EvalMode::Command`)
+/// a Steel command body (`call_script_cmd` runs with `EvalMode::Command`)
 /// must actually apply the setting, not raise a gate error. A plugin-defined
 /// command can now toggle a global setting at runtime, the gap this closes.
 #[test]
-fn call_steel_cmd_set_option_from_body_applies_the_setting() {
+fn call_script_cmd_set_option_from_body_applies_the_setting() {
     let mut h = host();
     let mut mock = MockHost::new();
 
@@ -234,7 +213,7 @@ fn call_steel_cmd_set_option_from_body_applies_the_setting() {
     )
     .unwrap();
 
-    h.call_steel_cmd_by_name("try-set", vec![], &mut mock)
+    h.call_script_cmd_by_name("try-set", vec![], &mut mock)
         .unwrap();
 
     assert_eq!(
@@ -245,7 +224,7 @@ fn call_steel_cmd_set_option_from_body_applies_the_setting() {
 
 /// The budget stops a command whose loop never calls a builtin.
 #[test]
-fn call_steel_cmd_budget_stops_a_loop_that_calls_nothing() {
+fn call_script_cmd_budget_stops_a_loop_that_calls_nothing() {
     let mut h = host();
     let mut mock = MockHost::new();
     h.eval_source(
@@ -259,7 +238,7 @@ fn call_steel_cmd_budget_stops_a_loop_that_calls_nothing() {
 
     let start = std::time::Instant::now();
     let err = h
-        .call_steel_cmd_by_name("count-up", vec![], &mut mock)
+        .call_script_cmd_by_name("count-up", vec![], &mut mock)
         .unwrap_err();
 
     assert!(
@@ -271,13 +250,13 @@ fn call_steel_cmd_budget_stops_a_loop_that_calls_nothing() {
         "the budget took {:?} to stop the loop",
         start.elapsed()
     );
-    h.call_steel_cmd_by_name("quick", vec![], &mut mock)
+    h.call_script_cmd_by_name("quick", vec![], &mut mock)
         .expect("the next command runs once the stopped one has returned");
 }
 
 /// Time spent waiting on a child process does not count against the budget.
 #[test]
-fn call_steel_cmd_budget_does_not_count_a_wait_on_a_child() {
+fn call_script_cmd_budget_does_not_count_a_wait_on_a_child() {
     let mut h = host();
     let mut mock = MockHost::new();
     h.eval_source(
@@ -290,7 +269,7 @@ fn call_steel_cmd_budget_does_not_count_a_wait_on_a_child() {
     .unwrap();
     mock.settings.steel_command_budget_ms = 1000;
 
-    h.call_steel_cmd_by_name("wait-then-log", vec![], &mut mock)
+    h.call_script_cmd_by_name("wait-then-log", vec![], &mut mock)
         .expect("a wait on a child must not use up the budget");
     assert!(
         logged(&mut h).iter().any(|msg| msg == "after the wait"),
@@ -369,7 +348,7 @@ fn a_file_lock_is_released_when_the_budget_stops_its_session() {
     mock.settings.steel_command_budget_ms = 50;
 
     let err = h
-        .call_steel_cmd_by_name("lock-and-spin", vec![], &mut mock)
+        .call_script_cmd_by_name("lock-and-spin", vec![], &mut mock)
         .unwrap_err();
 
     assert!(err.message.contains("interrupted"), "{err}");
@@ -414,7 +393,8 @@ fn a_file_lock_is_released_when_its_session_returns() {
         r#"(log! 'info (if (try-lock-file! path) "taken" "held elsewhere"))"#,
     );
 
-    h.call_steel_cmd_by_name("take", vec![], &mut mock).unwrap();
+    h.call_script_cmd_by_name("take", vec![], &mut mock)
+        .unwrap();
 
     assert_eq!(logged(&mut h), ["taken"]);
     assert!(lock_is_free(&lock), "the lock must not outlive its session");
@@ -438,7 +418,8 @@ fn a_file_lock_another_holder_has_answers_false() {
         r#"(log! 'info (if (try-lock-file! path) "taken" "held elsewhere"))"#,
     );
 
-    h.call_steel_cmd_by_name("take", vec![], &mut mock).unwrap();
+    h.call_script_cmd_by_name("take", vec![], &mut mock)
+        .unwrap();
 
     assert_eq!(logged(&mut h), ["held elsewhere"]);
     other.unlock().unwrap();
@@ -460,7 +441,7 @@ fn unlock_file_releases_the_lock_within_the_session() {
         r#"(try-lock-file! path) (unlock-file! path) (log! 'info (if (try-lock-file! path) "taken" "held elsewhere"))"#,
     );
 
-    h.call_steel_cmd_by_name("retake", vec![], &mut mock)
+    h.call_script_cmd_by_name("retake", vec![], &mut mock)
         .unwrap();
 
     assert_eq!(logged(&mut h), ["taken"]);
@@ -482,7 +463,7 @@ fn taking_a_held_file_lock_again_raises() {
     );
 
     let err = h
-        .call_steel_cmd_by_name("twice", vec![], &mut mock)
+        .call_script_cmd_by_name("twice", vec![], &mut mock)
         .unwrap_err();
 
     assert!(err.message.contains("already holds"), "{err}");
@@ -498,7 +479,7 @@ fn unlocking_a_file_lock_not_held_raises() {
     define_lock_command(&mut h, &mut mock, "release", &lock, "(unlock-file! path)");
 
     let err = h
-        .call_steel_cmd_by_name("release", vec![], &mut mock)
+        .call_script_cmd_by_name("release", vec![], &mut mock)
         .unwrap_err();
 
     assert!(err.message.contains("does not hold"), "{err}");

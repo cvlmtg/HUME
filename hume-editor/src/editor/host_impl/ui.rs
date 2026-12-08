@@ -12,7 +12,6 @@ use hume_scripting::host::{
     DrawerItems, FocusedHandle, LivePickerOpts, PickerBinding, PickerFeedMode, PickerOpts,
     PickerSourceOpts, PickerStep, PopupKind, RowDisplay, SetError, UiHost,
 };
-use steel::rvals::SteelVal;
 
 impl<'a> UiHost for EditorHostImpl<'a> {
     // ── Minibuffer prompt ────────────────────────────────────────────────
@@ -205,7 +204,7 @@ impl<'a> UiHost for EditorHostImpl<'a> {
         Ok(self.state.set_drawer_items(token, rows, selected))
     }
 
-    fn drawer_selection(&self, token: HostToken) -> Option<(SteelVal, usize)> {
+    fn drawer_selection(&self, token: HostToken) -> Option<(hume_scripting::Rooted, usize)> {
         let drawer = self.state.input.drawer_with_token(token)?;
         Some((drawer.selected_payload()?.clone(), drawer.selected))
     }

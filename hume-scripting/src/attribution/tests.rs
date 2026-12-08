@@ -280,9 +280,9 @@ fn parse_installed_rejects_local_ids() {
 /// `hume`, while one `init.scm` defines is the user's.
 #[test]
 fn a_bundled_runtime_file_attributes_to_hume() {
+    use crate::ScriptValue;
     use crate::{ScriptingHost, testing::null_host::CommandStoreHost};
     use hume_platform::dirs::Dirs;
-    use steel::rvals::SteelVal;
     let dir = tempfile::tempdir().unwrap();
     let bundled = dir.path().join("bundled.scm");
     std::fs::write(
@@ -305,13 +305,10 @@ fn a_bundled_runtime_file_attributes_to_hume() {
         &mut editor_host,
     );
     assert_eq!(
-        owners,
-        Ok(SteelVal::ListV(
-            vec![
-                SteelVal::StringV("hume".into()),
-                SteelVal::StringV("user".into())
-            ]
-            .into()
-        ))
+        owners.map(|owners| owners.read_for_test()),
+        Ok(ScriptValue::List(vec![
+            ScriptValue::String("hume".into()),
+            ScriptValue::String("user".into()),
+        ]))
     );
 }

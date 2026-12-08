@@ -1,10 +1,10 @@
 use hume_platform::dirs::Dirs;
 
 use super::*;
-use crate::ScriptingHost;
 use crate::testing::null_host::NullHost;
 use crate::testing::test_support::SteelCtxTestHarness;
 use crate::visibility::Audience;
+use crate::{ScriptValue, ScriptingHost};
 
 fn noop_proc(_args: &[SteelVal]) -> SteelResult {
     Ok(SteelVal::Void)
@@ -188,6 +188,55 @@ fn register_for(event: &str, handler: &str) -> Result<ScriptingHost, String> {
     Ok(host)
 }
 
+/// A pane argument for a hook call: a custom value, so `eq?` tells whether
+/// two handlers got the same one.
+fn pane_arg() -> ScriptValue {
+    ScriptValue::Pane(hume_core::PaneHandle::buffer_only(
+        hume_core::BufferId::default(),
+    ))
+}
+
+/// An event matching three handlers converts each argument once, and every
+/// handler gets that one converted value.
+#[test]
+fn a_hook_converts_its_arguments_once_for_all_its_handlers() {
+    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    host.eval_source("(define seen (list))", &mut NullHost)
+        .unwrap();
+    for _ in 0..3 {
+        host.eval_source(
+            "(register-hook! 'on-lsp-notification
+               (lambda (first pane last) (set! seen (cons pane seen))))",
+            &mut NullHost,
+        )
+        .unwrap();
+    }
+    let args = vec![
+        ScriptValue::String("method".to_owned()),
+        pane_arg(),
+        ScriptValue::Int(2),
+    ];
+    let before = host.converter.built();
+
+    host.fire_hook(
+        "on-lsp-notification",
+        None,
+        Audience::Everyone,
+        args,
+        &mut NullHost,
+    )
+    .expect("the hook fires");
+
+    assert_eq!(host.converter.built() - before, 3);
+    let shared = host
+        .eval_source_for_value(
+            "(and (= (length seen) 3) (eq? (car seen) (cadr seen)) (eq? (cadr seen) (caddr seen)))",
+            &mut NullHost,
+        )
+        .unwrap();
+    assert_eq!(shared.read_for_test(), ScriptValue::Bool(true));
+}
+
 /// A queued event's handler is called with the event's args, so
 /// a lambda that cannot take that many is refused when it registers. A
 /// builtin's parameter count can't be read, so Steel checks it when the
@@ -221,15 +270,13 @@ fn queued_event_handler_takes_the_event_args() {
 }
 
 mod held {
-    use steel::rvals::SteelVal;
-
     use super::register_for;
 
     use crate::host::{
         BufferHost, CommandHost, CursorHost, EditorHost, EventHost, LanguageHost, SettingsHost,
     };
     use crate::testing::null_host::{HELD_EVENT, NullHost};
-    use crate::{Audience, EvalError, ScriptingHost};
+    use crate::{Audience, EvalError, ScriptValue, ScriptingHost};
     use hume_core::HostToken;
     use hume_platform::dirs::Dirs;
 
@@ -295,7 +342,7 @@ mod held {
             .map(|_| HostToken::mint())
             .collect();
         let result = host
-            .fire_held_hook(handlers, &[SteelVal::IntV(0)], holds.clone(), hosts)
+            .fire_held_hook(handlers, vec![ScriptValue::Int(0)], holds.clone(), hosts)
             .map(|_| ());
         (holds, result)
     }
@@ -318,6 +365,52 @@ mod held {
             };
             assert!(msg.contains("handler is a lambda of 1 parameters"), "{msg}");
         }
+    }
+
+    /// One argument, a plain handler, a handler taking `done` and another
+    /// plain one: the argument converts once, plus one token for the hold.
+    #[test]
+    fn a_held_event_converts_its_arguments_once_and_the_hold_once() {
+        let mut host = ScriptingHost::for_testing(&Dirs::none());
+        host.eval_source(
+            "(define seen-plain #f) (define seen-done #f) (define seen-other #f)",
+            &mut NullHost,
+        )
+        .unwrap();
+        for handler in [
+            "(lambda (pane) (set! seen-plain pane))",
+            "(lambda (pane done) (set! seen-done pane))",
+            "(lambda (pane) (set! seen-other pane))",
+        ] {
+            host.eval_source(
+                &format!("(register-hook! '{HELD_EVENT} {handler})"),
+                &mut NullHost,
+            )
+            .unwrap();
+        }
+        let mut hosts = HoldHost::default();
+        let before = host.converter.built();
+        let handlers = host.held_handlers(HELD_EVENT, Audience::Everyone);
+        let holds = vec![HostToken::mint()];
+
+        host.fire_held_hook(
+            handlers,
+            vec![ScriptValue::Pane(hume_core::PaneHandle::buffer_only(
+                hume_core::BufferId::default(),
+            ))],
+            holds,
+            &mut hosts,
+        )
+        .expect("the event fires");
+
+        assert_eq!(host.converter.built() - before, 2);
+        let shared = host
+            .eval_source_for_value(
+                "(and (eq? seen-plain seen-done) (eq? seen-done seen-other))",
+                &mut NullHost,
+            )
+            .unwrap();
+        assert_eq!(shared.read_for_test(), ScriptValue::Bool(true));
     }
 
     #[test]
@@ -393,7 +486,7 @@ mod held {
             HELD_EVENT,
             None,
             Audience::Everyone,
-            &[SteelVal::IntV(0)],
+            vec![ScriptValue::Int(0)],
             &mut NullHost,
         );
         assert!(result.is_ok(), "{:?}", result.err().map(|e| e.message));

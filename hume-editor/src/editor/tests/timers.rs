@@ -188,7 +188,7 @@ fn an_erroring_thunk_lands_in_the_message_log_and_the_wheel_survives() {
     // First drain cycle: the erroring thunk is the only one queued, so its
     // error can't swallow anything else. Isolates the "reported, not
     // panicking" assertion from the "first error aborts the rest of this
-    // batch" semantics (same `run_steel_calls`).
+    // batch" semantics (same `run_script_calls`).
     type_cmd(&mut ed, ":boom");
     ed.drain_async_sources();
     ed.settle(); // must not panic

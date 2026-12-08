@@ -152,8 +152,8 @@ hume_core::named_enum! {
 
 /// An `err` as a request's callback and `lsp-route` give it:
 /// `(hash 'kind k 'message m)`, with `'code` for a server's own error.
-pub fn lsp_err_value(kind: LspErrKind, message: String, code: Option<i64>) -> SteelVal {
-    crate::symbol_hash(
+pub(crate) fn lsp_err_value(kind: LspErrKind, message: String, code: Option<i64>) -> SteelVal {
+    crate::builtins::args::symbol_hash(
         [
             ("kind", SteelVal::SymbolV(kind.name().into())),
             ("message", SteelVal::StringV(message.into())),

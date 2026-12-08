@@ -18,7 +18,7 @@ use hume_core::{CommandArg, Count};
 use hume_engine::pipeline::EngineView;
 use hume_engine::types::EditorMode;
 use hume_ops::register::{MACRO_REGISTER, is_valid_macro_register, is_valid_register_name};
-use steel::rvals::SteelVal;
+use hume_scripting::ScriptValue;
 use termina::event::{KeyCode, MouseEventKind};
 
 use super::super::commands::{self, PendingDispatch};
@@ -159,9 +159,9 @@ pub(in crate::editor) fn resolve(
     let CharRead { then, source } = read;
     match (then, answer) {
         (CharThen::Steel(callback), answer) => {
-            let call = hume_scripting::SteelCall::new(
+            let call = hume_scripting::ScriptCall::new(
                 callback,
-                vec![answer.map_or(SteelVal::BoolV(false), SteelVal::CharV)],
+                vec![answer.map_or(ScriptValue::Bool(false), ScriptValue::Char)],
             );
             Resolved::Call(state.answered_call(source, Answer::Char(answer), call))
         }

@@ -49,10 +49,12 @@ pub use lsp::{
 };
 pub use output::{ClaimRefused, OutputHost};
 pub use registers::RegisterHost;
-pub use settings::{SettingsHost, option_value_to_steel};
+pub use settings::SettingsHost;
+pub(crate) use settings::option_value_to_steel;
 pub use syntax::{CaptureEntry, Captures, SyntaxHost};
 pub use timers::{TimerHandle, TimerHost};
-pub use token::{TrackedFate, TrackedHold, token_to_steel};
+pub(crate) use token::token_value;
+pub use token::{TrackedFate, TrackedHold};
 pub use ui::{
     DrawerItems, LivePickerOpts, PickerBinding, PickerCommonOpts, PickerFeedMode, PickerOpts,
     PickerSourceOpts, PickerStep, PopupKind, RowDisplay, RowSpanScopes, UiHost, display_item,
@@ -76,7 +78,7 @@ pub enum KeymapTarget {
 ///
 /// All methods take and return only `'static` types, since `SteelCtx<'static>`
 /// is the projection Steel's `with_mut_reference` requires. Focused
-/// buffer/pane ids are passed to `call_steel_cmd`/`fire_hook` instead, so a
+/// buffer/pane ids are passed to `call_script_cmd`/`fire_hook` instead, so a
 /// builtin sees the pre-command snapshot even after `switch-to-buffer!`.
 ///
 /// Six accessors are required (`buffers`, `settings`, `language`, `commands`,

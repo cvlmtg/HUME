@@ -702,11 +702,14 @@ fn core_stdlib_report_section_command() {
     let (mut ed, mut host, _guard, _init_dir) = setup_stdlib_editor();
     let mut section = |args: &str| {
         let mut ih = init_host!(ed);
-        match host.eval_source_for_value(
-            &format!(r#"(call! "stdlib/report-section" {args})"#),
-            &mut ih,
-        ) {
-            Ok(steel::rvals::SteelVal::StringV(s)) => s.to_string(),
+        match host
+            .eval_source_for_value(
+                &format!(r#"(call! "stdlib/report-section" {args})"#),
+                &mut ih,
+            )
+            .map(|value| value.read_for_test())
+        {
+            Ok(hume_scripting::ScriptValue::String(s)) => s,
             other => panic!("report-section {args} must return a string: {other:?}"),
         }
     };

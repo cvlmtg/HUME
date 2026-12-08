@@ -276,7 +276,7 @@ fn prepare_frame_alone_does_not_drain_pending_work() {
 }
 
 /// **Paneless case**: `on-buffer-save`'s own
-/// payload is a *buffer*-level handle (see `EditorEvent::into_steel_args`'s
+/// payload is a *buffer*-level handle (see `EditorEvent::into_script_args`'s
 /// doc): it never carries a pane, even for a
 /// buffer that happens to be shown somewhere, so a hook that wants to reach
 /// a `Pane`-category native command must resolve one explicitly via

@@ -48,6 +48,24 @@ fn cancel_before_expiry_reports_no_fire() {
     assert!(!dog.cancel(), "the budget must not have expired");
 }
 
+/// Cancelling a watchdog with a long budget wakes the thread immediately.
+/// The channel-driven cancel must not block until the budget elapses.
+#[test]
+fn watchdog_cancel_wakes_thread_immediately() {
+    let budget = Duration::from_secs(10);
+    let start = Instant::now();
+    let watchdog = EvalWatchdog::new();
+    watchdog.arm(vm(), budget);
+    let fired = watchdog.cancel();
+    // cancel() must return well within the budget.
+    assert!(
+        start.elapsed() < budget / 2,
+        "cancel() took too long: {:?}",
+        start.elapsed()
+    );
+    assert!(!fired, "cancelled before the budget expired");
+}
+
 /// An unpaired second `arm` (no `cancel` in between) must be caught by the
 /// caller-side `debug_assert` in `arm` itself, on the test's own thread,
 /// rather than silently recovering inside the detached watchdog thread.

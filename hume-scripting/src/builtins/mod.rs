@@ -218,7 +218,7 @@ macro_rules! builtins {
 //
 // call! / %dispatch-command!: the dispatcher for calls from inside Steel (call!
 // and the bare command-name lambdas); keypress and `:` dispatch use
-// ScriptingHost::call_steel_cmd instead. The miss, activate, retry path lives
+// ScriptingHost::call_script_cmd instead. The miss, activate, retry path lives
 // in Scheme because a builtin can't re-enter the Rust dispatcher while the
 // Engine is borrowed. A retry miss raises rather than falling through to
 // %call-native!, which would misreport the name as unknown. call! is defined
@@ -233,7 +233,7 @@ macro_rules! builtins {
 //
 // %apply-command!: applies the proc %enter-command! returned inside the call!
 // frame it entered, so the command runs as the code that defined it, and arms
-// the #:inline-output alt-screen bracket for call!, as call_steel_cmd and
+// the #:inline-output alt-screen bracket for call!, as call_script_cmd and
 // Editor::call_steel_command_body do for keypress and `:`. Each restore
 // truncates to its own depth instead of popping, so an unpaired descendant
 // frame is never taken for this call's own. dynamic-wind runs the restores
@@ -416,7 +416,7 @@ builtins! {
     // %enter-command!/%leave-command!: %enter-command! enters a defined Steel
     // command's call! frame and returns (proc depth), or #f, which
     // %dispatch-command! reads to decide inline-apply vs. %call-native!; the
-    // pair is the call!-path counterpart of call_steel_cmd running a command
+    // pair is the call!-path counterpart of call_script_cmd running a command
     // as its definer.
     open "%enter-command!" => "call!" commands::enter_command(name: String);
     open "%leave-command!" => "call!" commands::leave_command(depth: SteelVal);

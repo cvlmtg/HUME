@@ -12,7 +12,7 @@ use std::borrow::Cow;
 use std::ops::Range;
 
 use hume_rope::grapheme::common_str_prefix;
-use hume_scripting::SteelCall;
+use hume_scripting::ScriptCall;
 use hume_scripting::host::EmittedWord;
 
 use super::super::super::line_input::LineInput;
@@ -214,7 +214,7 @@ impl MinibufSession {
     }
 
     /// See `BufferSession::take_cancels`.
-    pub(in crate::editor) fn take_cancels(&mut self, sources: &SourceRegistry) -> Vec<SteelCall> {
+    pub(in crate::editor) fn take_cancels(&mut self, sources: &SourceRegistry) -> Vec<ScriptCall> {
         self.core.take_cancels(sources)
     }
 
@@ -331,7 +331,7 @@ impl MinibufSession {
 }
 
 impl super::EndingSession for MinibufSession {
-    fn end_requests(&mut self, sources: &SourceRegistry) -> Vec<SteelCall> {
+    fn end_requests(&mut self, sources: &SourceRegistry) -> Vec<ScriptCall> {
         self.core.end_requests(sources)
     }
 }

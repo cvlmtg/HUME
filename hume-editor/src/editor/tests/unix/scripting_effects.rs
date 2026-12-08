@@ -300,7 +300,7 @@ fn a_failing_init_scms_log_lands_before_its_error() {
 /// (see `buffer::lifecycle::open_and_notify`'s doc), so the open
 /// chokepoint queues the buffer id onto `EditorState.pending_language_
 /// detection` instead, drained once the eval returns. This is the full
-/// pipeline: `:go` → `call_steel_cmd` → `open-buffer!` opens (queuing the
+/// pipeline: `:go` → `call_script_cmd` → `open-buffer!` opens (queuing the
 /// bid) → `apply_script_effects`'s tail drain runs `detect_and_set_language`.
 ///
 /// Both the `state.config.pending_language_detection.push(bid)` line in

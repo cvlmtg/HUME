@@ -76,7 +76,7 @@ fn stale_confirm_retirement_does_not_take_a_prompt_above_it_with_it() {
         hume_scripting::host::FocusedHandle::for_test(pane),
         "Name: ".to_string(),
         String::new(),
-        hume_scripting::Callback::for_test(steel::rvals::SteelVal::Void),
+        hume_scripting::Callback::for_test(hume_scripting::ScriptValue::Bool(false)),
     )
     .unwrap();
     assert!(ed.state.minibuf().is_some(), "sanity: prompt open above it");

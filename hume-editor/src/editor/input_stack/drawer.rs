@@ -5,7 +5,6 @@
 use std::ops::Range;
 use std::sync::Arc;
 
-use steel::rvals::SteelVal;
 use termina::event::{KeyCode, Modifiers};
 
 use hume_core::{BufferId, HostToken, NonEmpty, Severity, TruncateEnd};
@@ -13,8 +12,8 @@ use hume_engine::pipeline::EngineView;
 use hume_engine::theme::{ScopeRegistry, diagnostic_scopes};
 use hume_engine::types::EditorMode;
 use hume_rope::spanned::SpannedText;
-use hume_scripting::SteelCall;
-use hume_scripting::host::{DrawerItems, SetError, token_to_steel};
+use hume_scripting::host::{DrawerItems, SetError};
+use hume_scripting::{Rooted, ScriptCall, ScriptValue};
 use hume_ui::list_row::{ListRow, SpanScopes};
 
 use super::list_row::{RenderCall, RenderedRows, script_rows};
@@ -137,7 +136,7 @@ impl DrawerLayer {
     }
 
     /// The selected row's payload, `None` for a drawer no script owns.
-    pub(in crate::editor) fn selected_payload(&self) -> Option<&SteelVal> {
+    pub(in crate::editor) fn selected_payload(&self) -> Option<&Rooted> {
         match &self.rows {
             DrawerRows::Script(script) => Some(script.payload(self.selected)),
             DrawerRows::Buffers { .. } => None,
@@ -161,21 +160,24 @@ pub(in crate::editor) enum DrawerRows {
 /// together, so a rendered row never outlives the key it was rendered from.
 pub(in crate::editor) struct ScriptDrawer {
     rows: ScriptRows,
-    payloads: Vec<hume_scripting::Rooted>,
+    payloads: Vec<Rooted>,
     on_select: hume_scripting::Callback,
 }
 
 impl ScriptDrawer {
-    fn payload(&self, row: usize) -> &SteelVal {
-        self.payloads[row].value()
+    fn payload(&self, row: usize) -> &Rooted {
+        &self.payloads[row]
     }
 
     /// The call of the callback with `payload` (the selected row, or `#f`
     /// on close) and the drawer's `token`, so an owner can tell its own
     /// drawer's close from a replaced one's. Every call to the callback is
     /// built here.
-    fn call(&self, payload: SteelVal, token: HostToken) -> SteelCall {
-        SteelCall::new(self.on_select.clone(), vec![payload, token_to_steel(token)])
+    fn call(&self, payload: ScriptValue, token: HostToken) -> ScriptCall {
+        ScriptCall::new(
+            self.on_select.clone(),
+            vec![payload, ScriptValue::Token(token)],
+        )
     }
 }
 
@@ -266,7 +268,9 @@ impl DrawerRows {
         let ScriptRows::Rendered(rendered) = &script.rows else {
             return None;
         };
-        rendered.unrendered(window, budget, None, |i| script.payload(i).clone())
+        rendered.unrendered(window, budget, None, |i| {
+            ScriptValue::Held(script.payload(i).clone())
+        })
     }
 
     /// The rows the render proc made, for [`Editor::render_rows_into`] to
@@ -436,7 +440,7 @@ impl EditorState {
 impl super::stack::FiresFalseOnReplace for DrawerLayer {
     fn close_firing_false(self: Box<Self>, state: &mut EditorState) {
         if let DrawerRows::Script(script) = &self.rows {
-            state.queue_steel_call(script.call(SteelVal::BoolV(false), self.token));
+            state.queue_steel_call(script.call(ScriptValue::Bool(false), self.token));
         }
     }
 }
@@ -534,7 +538,8 @@ fn select_row(ed: &mut Editor, r: LayerRef) {
         .expect("dispatch_at already checked kind(r) == DrawerLayer");
     match &drawer.rows {
         DrawerRows::Script(script) => {
-            let call = script.call(script.payload(drawer.selected).clone(), drawer.token);
+            let payload = ScriptValue::Held(script.payload(drawer.selected).clone());
+            let call = script.call(payload, drawer.token);
             ed.state.queue_steel_call(call);
         }
         DrawerRows::Buffers { buffers, .. } => {

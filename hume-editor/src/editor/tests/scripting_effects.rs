@@ -6,7 +6,7 @@ use super::*;
 use hume_platform::dirs::Dirs;
 use hume_scripting::ScriptingHost;
 
-/// Atomic-eval contract, exercised through `call_steel_cmd` (a plain
+/// Atomic-eval contract, exercised through `call_script_cmd` (a plain
 /// command dispatch, no nested plugin activation involved; that path has
 /// its own independent rollback via `pop_effect_marks`, already covered by
 /// `hume-scripting`'s `queued_effects_before_failure_are_rolled_back`). A
@@ -32,7 +32,7 @@ fn failed_command_eval_effects_do_not_leak() {
 
     let result = {
         let mut ih = init_host!(ed);
-        host.call_steel_cmd_by_name("efx-fail", vec![], &mut ih)
+        host.call_script_cmd_by_name("efx-fail", vec![], &mut ih)
     };
     assert!(
         result.is_err(),

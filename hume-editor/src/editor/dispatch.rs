@@ -10,6 +10,7 @@ use super::error::CommandError;
 use super::registry::{Dispatchable, MappableCommand, SteelCommand};
 use super::{Editor, commands, replay};
 use hume_core::Count;
+use hume_scripting::ScriptValue;
 
 // ── Command dispatch context ──────────────────────────────────────────────────
 
@@ -255,8 +256,8 @@ impl Editor {
             cmd.body.arity,
             cmd.body.is_variadic,
             crate::editor::commands::FocusedPane::current(&self.view).handle(&self.view),
-            hume_scripting::count_to_steel(ctx.count),
-            steel::rvals::SteelVal::BoolV(extend),
+            ScriptValue::Count(ctx.count),
+            ScriptValue::Bool(extend),
             "keymap injection supplies at most 3 (pane, count, extend)",
         )
         .map_err(|msg| CommandError::new(format!("{name}: {msg}")))?;
@@ -286,15 +287,15 @@ impl Editor {
         // sentinel string or a fabricated count; a lambda that only cares
         // whether an arg was given writes a plain `(if arg …)` guard.
         let arg_val = match input.arg() {
-            Some(s) => steel::rvals::SteelVal::StringV(s.into()),
-            None => steel::rvals::SteelVal::BoolV(false),
+            Some(s) => ScriptValue::String(s.to_owned()),
+            None => ScriptValue::Bool(false),
         };
         let effective_args = marshal_leading_args(
             body.arity,
             body.is_variadic,
             crate::editor::commands::FocusedPane::current(&self.view).handle(&self.view),
             arg_val,
-            steel::rvals::SteelVal::BoolV(input.force()),
+            ScriptValue::Bool(input.force()),
             "typed-command injection supplies at most 3 (pane, arg, force)",
         )
         .map_err(|msg| CommandError::new(format!("{name}: {msg}")))?;
@@ -316,7 +317,7 @@ impl Editor {
         &mut self,
         name: &str,
         proc: hume_scripting::CommandProc,
-        effective_args: Vec<steel::rvals::SteelVal>,
+        effective_args: Vec<ScriptValue>,
         inline_output: bool,
     ) -> Result<(), CommandError> {
         if self.scripting.is_none() {
@@ -346,7 +347,7 @@ impl Editor {
 
         let result = {
             let (scripting, mut impl_host) = self.scripting_with_host().expect("checked above");
-            scripting.call_steel_cmd(proc, effective_args, &mut impl_host)
+            scripting.call_script_cmd(proc, effective_args, &mut impl_host)
         };
         self.finish_script_session(result)
             .map_err(CommandError::new)
@@ -452,44 +453,39 @@ fn marshal_leading_args(
     cmd_arity: u16,
     cmd_is_variadic: bool,
     pane: hume_core::PaneHandle,
-    first: steel::rvals::SteelVal,
-    second: steel::rvals::SteelVal,
+    first: ScriptValue,
+    second: ScriptValue,
     injection_desc: &str,
-) -> Result<Vec<steel::rvals::SteelVal>, String> {
+) -> Result<Vec<ScriptValue>, String> {
     if cmd_arity > 3 {
         return Err(format!(
             "lambda declares {cmd_arity} required params; {injection_desc}"
         ));
     }
     let params = injected_params(cmd_arity, cmd_is_variadic);
-    Ok([
-        hume_scripting::SteelPane::new(pane).into_steel_val(),
-        first,
-        second,
-    ]
-    .into_iter()
-    .take(usize::from(params))
-    .collect())
+    Ok([ScriptValue::Pane(pane), first, second]
+        .into_iter()
+        .take(usize::from(params))
+        .collect())
 }
 
 #[cfg(test)]
 mod marshal_leading_args_tests {
     use super::marshal_leading_args;
     use hume_core::BufferId;
-    use steel::rvals::SteelVal;
+    use hume_scripting::ScriptValue;
 
-    fn pane_stand_in() -> SteelVal {
-        hume_scripting::SteelPane::new(hume_core::PaneHandle::buffer_only(BufferId::default()))
-            .into_steel_val()
+    fn pane_stand_in() -> ScriptValue {
+        ScriptValue::Pane(hume_core::PaneHandle::buffer_only(BufferId::default()))
     }
 
-    fn probe(cmd_arity: u16, cmd_is_variadic: bool) -> Vec<SteelVal> {
+    fn probe(cmd_arity: u16, cmd_is_variadic: bool) -> Vec<ScriptValue> {
         marshal_leading_args(
             cmd_arity,
             cmd_is_variadic,
             hume_core::PaneHandle::buffer_only(BufferId::default()),
-            SteelVal::IntV(2), // first stand-in
-            SteelVal::IntV(3), // second stand-in
+            ScriptValue::Int(2), // first stand-in
+            ScriptValue::Int(3), // second stand-in
             "test injects at most 3 (pane, first, second)",
         )
         .expect("arity 0..=3 must not error")
@@ -499,7 +495,7 @@ mod marshal_leading_args_tests {
     /// (the common case) is unaffected by pane becoming the leading slot.
     #[test]
     fn arity_zero_gets_nothing() {
-        assert_eq!(probe(0, false), Vec::<SteelVal>::new());
+        assert_eq!(probe(0, false), Vec::<ScriptValue>::new());
     }
 
     /// Arity 1 gets pane alone, not `first`: pane is always the leading slot.
@@ -514,7 +510,7 @@ mod marshal_leading_args_tests {
     /// Arity 2 gets `(pane, first)`.
     #[test]
     fn arity_two_gets_pane_and_first() {
-        assert_eq!(probe(2, false), vec![pane_stand_in(), SteelVal::IntV(2)]);
+        assert_eq!(probe(2, false), vec![pane_stand_in(), ScriptValue::Int(2)]);
     }
 
     /// Arity 3 (or variadic) gets all three: `(pane, first, second)`.
@@ -522,7 +518,7 @@ mod marshal_leading_args_tests {
     fn arity_three_gets_all_three() {
         assert_eq!(
             probe(3, false),
-            vec![pane_stand_in(), SteelVal::IntV(2), SteelVal::IntV(3)]
+            vec![pane_stand_in(), ScriptValue::Int(2), ScriptValue::Int(3)]
         );
     }
 
@@ -530,7 +526,7 @@ mod marshal_leading_args_tests {
     fn variadic_gets_all_three_regardless_of_declared_arity() {
         assert_eq!(
             probe(0, true),
-            vec![pane_stand_in(), SteelVal::IntV(2), SteelVal::IntV(3)]
+            vec![pane_stand_in(), ScriptValue::Int(2), ScriptValue::Int(3)]
         );
     }
 
@@ -541,8 +537,8 @@ mod marshal_leading_args_tests {
             4,
             false,
             hume_core::PaneHandle::buffer_only(BufferId::default()),
-            SteelVal::IntV(2),
-            SteelVal::IntV(3),
+            ScriptValue::Int(2),
+            ScriptValue::Int(3),
             "test injects at most 3 (pane, first, second)",
         );
         assert!(result.is_err());

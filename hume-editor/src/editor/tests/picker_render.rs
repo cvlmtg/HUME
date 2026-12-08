@@ -491,7 +491,9 @@ fn a_failed_render_leaves_no_view_of_a_layer_above_the_picker() {
         &ed.view,
         crate::editor::input_stack::MenuLayer::for_test(
             &["m0"],
-            hume_scripting::Callback::for_test(steel::rvals::SteelVal::StringV("menu-cb".into())),
+            hume_scripting::Callback::for_test(hume_scripting::ScriptValue::String(
+                "menu-cb".to_owned(),
+            )),
         ),
     );
     frame(&mut ed, WIDTH, HEIGHT);

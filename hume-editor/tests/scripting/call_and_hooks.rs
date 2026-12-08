@@ -21,13 +21,12 @@ fn dispatched(mock: &MockHost) -> Vec<&str> {
 
 // ── call! ─────────────────────────────────────────────────────────────────
 
-/// `call_steel_cmd` forwards positional args by value into the invoked
+/// `call_script_cmd` forwards positional args by value into the invoked
 /// lambda (direct `%dispatch-command!` function call). The expected dispatch
 /// name is derived from the input arg, not from re-reading the
 /// implementation.
 #[test]
 fn call_bang_passes_args_to_command() {
-    use steel::rvals::SteelVal;
     let mut h = host();
     let mut mock = mock_with_natives(&["hello"]);
 
@@ -39,9 +38,9 @@ fn call_bang_passes_args_to_command() {
     )
     .unwrap();
 
-    h.call_steel_cmd_by_name(
+    h.call_script_cmd_by_name(
         "echo-arg",
-        vec![SteelVal::StringV("hello".into())],
+        vec![ScriptValue::String("hello".to_owned())],
         &mut mock,
     )
     .expect("call should succeed");
@@ -66,7 +65,7 @@ fn call_bang_finds_a_native_command_in_another_case() {
     .unwrap();
     mock.native_names = ["yank"].into_iter().collect();
 
-    h.call_steel_cmd_by_name("yank-loud", vec![], &mut mock)
+    h.call_script_cmd_by_name("yank-loud", vec![], &mut mock)
         .unwrap();
 
     let names: Vec<&str> = mock
@@ -81,7 +80,6 @@ fn call_bang_finds_a_native_command_in_another_case() {
 fn call_bang_forwards_multiple_args_to_lambda() {
     // Tests multi-arg forwarding beyond the first positional arg.
     // Each dispatched command name equals the corresponding input arg.
-    use steel::rvals::SteelVal;
     let mut h = host();
     let mut mock = mock_with_natives(&["x", "y", "z"]);
 
@@ -92,12 +90,12 @@ fn call_bang_forwards_multiple_args_to_lambda() {
     )
     .unwrap();
 
-    h.call_steel_cmd_by_name(
+    h.call_script_cmd_by_name(
         "route-three",
         vec![
-            SteelVal::StringV("x".into()),
-            SteelVal::StringV("y".into()),
-            SteelVal::StringV("z".into()),
+            ScriptValue::String("x".to_owned()),
+            ScriptValue::String("y".to_owned()),
+            ScriptValue::String("z".to_owned()),
         ],
         &mut mock,
     )
@@ -113,8 +111,7 @@ fn call_bang_forwards_multiple_args_to_lambda() {
 #[test]
 fn call_bang_arity_mismatch_surfaces_steel_error() {
     // Passing fewer args than the lambda declares is a Steel VM arity error.
-    // Verifies call_steel_cmd propagates it rather than silently misbehaving.
-    use steel::rvals::SteelVal;
+    // Verifies call_script_cmd propagates it rather than silently misbehaving.
     let mut h = host();
     let mut mock = MockHost::new();
 
@@ -125,9 +122,9 @@ fn call_bang_arity_mismatch_surfaces_steel_error() {
     .unwrap();
 
     let err = h
-        .call_steel_cmd_by_name(
+        .call_script_cmd_by_name(
             "needs-two",
-            vec![SteelVal::StringV("only-one".into())],
+            vec![ScriptValue::String("only-one".to_owned())],
             &mut mock,
         )
         .unwrap_err();
@@ -141,8 +138,7 @@ fn call_bang_arity_mismatch_surfaces_steel_error() {
 // ── register-hook! / fire_hook ────────────────────────────────────────────
 
 use hume_core::PaneHandle;
-use hume_scripting::SteelPane;
-use steel::rvals::SteelVal;
+use hume_scripting::ScriptValue;
 
 #[test]
 fn register_hook_fires_on_buffer_open() {
@@ -155,12 +151,12 @@ fn register_hook_fires_on_buffer_open() {
     )
     .unwrap();
     let bid = BufferId::default();
-    let val = SteelPane::new(PaneHandle::buffer_only(bid)).into_steel_val();
+    let val = ScriptValue::Pane(PaneHandle::buffer_only(bid));
     h.fire_hook(
         "on-buffer-open",
         None,
         Audience::Everyone,
-        &[val],
+        vec![val],
         &mut mock,
     )
     .unwrap();
@@ -182,12 +178,12 @@ fn register_hook_fires_on_buffer_close() {
     )
     .unwrap();
     let bid = BufferId::default();
-    let val = SteelPane::new(PaneHandle::buffer_only(bid)).into_steel_val();
+    let val = ScriptValue::Pane(PaneHandle::buffer_only(bid));
     h.fire_hook(
         "on-buffer-close",
         None,
         Audience::Everyone,
-        &[val],
+        vec![val],
         &mut mock,
     )
     .unwrap();
@@ -209,12 +205,12 @@ fn register_hook_fires_on_buffer_save() {
     )
     .unwrap();
     let bid = BufferId::default();
-    let val = SteelPane::new(PaneHandle::buffer_only(bid)).into_steel_val();
+    let val = ScriptValue::Pane(PaneHandle::buffer_only(bid));
     h.fire_hook(
         "on-buffer-save",
         None,
         Audience::Everyone,
-        &[val],
+        vec![val],
         &mut mock,
     )
     .unwrap();
@@ -237,13 +233,13 @@ fn register_hook_fires_on_mode_change() {
         &mut mock,
     )
     .unwrap();
-    let old_val = SteelVal::SymbolV("normal".into());
-    let new_val = SteelVal::SymbolV("insert".into());
+    let old_val = ScriptValue::Symbol("normal");
+    let new_val = ScriptValue::Symbol("insert");
     h.fire_hook(
         "on-mode-change",
         None,
         Audience::Everyone,
-        &[old_val, new_val],
+        vec![old_val, new_val],
         &mut mock,
     )
     .unwrap();
@@ -260,8 +256,14 @@ fn register_hook_no_fire_if_no_handlers() {
     let mut mock = MockHost::new();
 
     // No handlers registered: fire_hook must succeed without dispatching anything.
-    h.fire_hook("on-buffer-open", None, Audience::Everyone, &[], &mut mock)
-        .unwrap();
+    h.fire_hook(
+        "on-buffer-open",
+        None,
+        Audience::Everyone,
+        vec![],
+        &mut mock,
+    )
+    .unwrap();
 
     // Proves no native dispatch occurred (would have been recorded in dispatched_native).
     assert!(
@@ -284,12 +286,12 @@ fn register_hook_multiple_handlers_all_fire() {
     )
     .unwrap();
     let bid = BufferId::default();
-    let val = SteelPane::new(PaneHandle::buffer_only(bid)).into_steel_val();
+    let val = ScriptValue::Pane(PaneHandle::buffer_only(bid));
     h.fire_hook(
         "on-buffer-save",
         None,
         Audience::Everyone,
-        &[val],
+        vec![val],
         &mut mock,
     )
     .unwrap();
@@ -313,7 +315,7 @@ fn register_hook_errors_in_command_mode() {
     )
     .unwrap();
     let err = h
-        .call_steel_cmd_by_name("bad-cmd", vec![], &mut mock)
+        .call_script_cmd_by_name("bad-cmd", vec![], &mut mock)
         .unwrap_err();
     assert!(
         err.message
@@ -350,13 +352,13 @@ fn fire_hook_globals_cleared_between_fires() {
         &mut mock,
     )
     .unwrap();
-    let old_val = SteelVal::SymbolV("normal".into());
-    let new_val = SteelVal::SymbolV("insert".into());
+    let old_val = ScriptValue::Symbol("normal");
+    let new_val = ScriptValue::Symbol("insert");
     h.fire_hook(
         "on-mode-change",
         None,
         Audience::Everyone,
-        &[old_val.clone(), new_val],
+        vec![old_val.clone(), new_val],
         &mut mock,
     )
     .unwrap();
@@ -367,12 +369,12 @@ fn fire_hook_globals_cleared_between_fires() {
     );
 
     // Second fire with different args: any stale first-fire arg would give a wrong result.
-    let new_val2 = SteelVal::SymbolV("normal".into());
+    let new_val2 = ScriptValue::Symbol("normal");
     h.fire_hook(
         "on-mode-change",
         None,
         Audience::Everyone,
-        &[old_val, new_val2],
+        vec![old_val, new_val2],
         &mut mock,
     )
     .unwrap();

@@ -1,26 +1,25 @@
 //! `EditorEvent`: the editor's own vocabulary of "something happened worth
 //! telling subscribers about". SSOT for which events exist, their typed Rust
-//! payloads, and their Steel-facing names/arg shapes; `hume-scripting` never
-//! compiles in this type, only the `&str` names and `SteelVal` args produced
-//! here (see `hume_scripting::host::EventHost`).
+//! payloads, and their script-facing names/arg shapes; `hume-scripting` never
+//! compiles in this type, only the `&str` names and `ScriptValue` args
+//! produced here (see `hume_scripting::host::EventHost`).
 
 use hume_core::OptionValue;
 use hume_core::{BufferId, PaneHandle};
 use hume_editing::hunk::ChangeHunk;
 use hume_scripting::host::{EventShape, EventSubject};
 use hume_scripting::json::JsonHandle;
-use hume_scripting::{ServerRef, SteelPane};
+use hume_scripting::{ScriptValue, ServerRef};
 use std::rc::Rc;
-use steel::rvals::SteelVal;
 
 use super::Mode;
 
 /// Something that happened in the editor, carrying whatever payload its
 /// Steel handlers (and, for a growing subset, Rust-side reactions) need.
 ///
-/// `into_steel_args` is the single place a variant's fields become `SteelVal`s;
-/// see its doc for why arg construction lives there and not at the raise
-/// site.
+/// `into_script_args` is the single place a variant's fields become
+/// `ScriptValue`s; see its doc for why arg construction lives there and not
+/// at the raise site.
 // All variants share the `On` prefix, matching the `on-buffer-open` Steel naming
 // convention. The lint wants dissimilar prefixes; we intentionally override it.
 #[allow(clippy::enum_variant_names)]
@@ -153,7 +152,7 @@ pub(in crate::editor) enum EditorEvent {
     /// Fires for a server notification HUME doesn't handle itself (it
     /// handles `window/logMessage`, `window/showMessage`, `$/progress`, and
     /// `publishDiagnostics`). `server` is the sending server. `params`
-    /// crosses through `to_steel_handle` tagged with `origin` (the server
+    /// crosses as a JSON handle tagged with `origin` (the server
     /// and its position encoding), so a handler can read a wire position
     /// out of it. A `register-hook!` handler sees every method; a
     /// `register-lsp-notification-hook!` one only the methods it lists.
@@ -256,11 +255,9 @@ pub(in crate::editor) enum HeldEvent {
 
 impl HeldEvent {
     /// The args each handler gets ahead of `done`.
-    pub(in crate::editor) fn into_steel_args(self) -> Vec<SteelVal> {
+    pub(in crate::editor) fn into_script_args(self) -> Vec<ScriptValue> {
         match self {
-            HeldEvent::OnBeforeBufferSave { target } => {
-                vec![SteelPane::new(target).into_steel_val()]
-            }
+            HeldEvent::OnBeforeBufferSave { target } => vec![ScriptValue::Pane(target)],
         }
     }
 }
@@ -468,12 +465,11 @@ editor_event_names! {
 }
 
 impl EditorEvent {
-    /// The single definition of every event's Steel arg shape: the SSOT
-    /// `user-manual/docs/writing-plugins.md`'s hook table mirrors, and
-    /// the only place `IntoSteelVal`/`to_steel_handle` is invoked for events.
+    /// The single definition of every event's script arg shape: the SSOT
+    /// `user-manual/docs/writing-plugins.md`'s hook table mirrors.
     /// Called at drain, after the `has_hook_handlers` early-exit, so an
-    /// event nobody subscribes to never allocates a `SteelVal`.
-    pub(in crate::editor) fn into_steel_args(self) -> Vec<SteelVal> {
+    /// event nobody subscribes to never builds its args.
+    pub(in crate::editor) fn into_script_args(self) -> Vec<ScriptValue> {
         match self {
             EditorEvent::OnBufferOpen { buffer }
             | EditorEvent::OnBufferClose { buffer, .. }
@@ -481,63 +477,55 @@ impl EditorEvent {
             | EditorEvent::OnDiagnosticsChanged { buffer }
             | EditorEvent::OnUndoHistoryChanged { buffer }
             | EditorEvent::OnSyntaxChanged { buffer } => {
-                vec![SteelPane::new(PaneHandle::buffer_only(buffer)).into_steel_val()]
+                vec![ScriptValue::Pane(PaneHandle::buffer_only(buffer))]
             }
             EditorEvent::OnTextChanged { buffer, changes } => {
                 vec![
-                    SteelPane::new(PaneHandle::buffer_only(buffer)).into_steel_val(),
-                    hume_scripting::hunk_list_value(changes),
+                    ScriptValue::Pane(PaneHandle::buffer_only(buffer)),
+                    ScriptValue::Hunks(changes),
                 ]
             }
-            EditorEvent::OnBufferEnter { target } => {
-                vec![SteelPane::new(target).into_steel_val()]
-            }
+            EditorEvent::OnBufferEnter { target } => vec![ScriptValue::Pane(target)],
             EditorEvent::OnFocusGained => vec![],
             EditorEvent::OnModeChange { from, to } => {
                 vec![
-                    SteelVal::SymbolV(mode_name(from).into()),
-                    SteelVal::SymbolV(mode_name(to).into()),
+                    ScriptValue::Symbol(mode_name(from)),
+                    ScriptValue::Symbol(mode_name(to)),
                 ]
             }
             EditorEvent::OnLanguageSet { buffer, language } => {
                 vec![
-                    SteelPane::new(PaneHandle::buffer_only(buffer)).into_steel_val(),
-                    SteelVal::StringV(language.as_deref().unwrap_or("").into()),
+                    ScriptValue::Pane(PaneHandle::buffer_only(buffer)),
+                    ScriptValue::String(language.as_deref().unwrap_or("").to_owned()),
                 ]
             }
             EditorEvent::OnLspAttach { buffer, server }
             | EditorEvent::OnLspDetach { buffer, server }
             | EditorEvent::OnInlayHintsRefresh { buffer, server } => {
                 vec![
-                    SteelPane::new(PaneHandle::buffer_only(buffer)).into_steel_val(),
-                    server.into_steel_val(),
+                    ScriptValue::Pane(PaneHandle::buffer_only(buffer)),
+                    ScriptValue::Server(server),
                 ]
             }
             EditorEvent::OnViewportChange { target, lines } => {
                 vec![
-                    SteelPane::new(target).into_steel_val(),
-                    hume_scripting::line_range_value(lines.visible),
-                    hume_scripting::line_range_list_value(lines.header_ranges()),
+                    ScriptValue::Pane(target),
+                    ScriptValue::LineRange(lines.visible),
+                    ScriptValue::List(lines.header_ranges().map(ScriptValue::LineRange).collect()),
                 ]
             }
             EditorEvent::OnTriggerChar { target, ch, source } => {
                 vec![
-                    SteelPane::new(target).into_steel_val(),
-                    SteelVal::CharV(ch),
-                    SteelVal::StringV(source.into()),
+                    ScriptValue::Pane(target),
+                    ScriptValue::Char(ch),
+                    ScriptValue::String(source),
                 ]
             }
             EditorEvent::OnCompletionAccept { target, item } => {
-                vec![
-                    SteelPane::new(target).into_steel_val(),
-                    item.into_steel_val(),
-                ]
+                vec![ScriptValue::Pane(target), ScriptValue::JsonHandle(item)]
             }
             EditorEvent::OnOptionChange { key, value } => {
-                vec![
-                    SteelVal::StringV(key.into()),
-                    hume_scripting::host::option_value_to_steel(value),
-                ]
+                vec![ScriptValue::String(key), ScriptValue::Setting(value)]
             }
             EditorEvent::OnLspNotification {
                 server,
@@ -546,9 +534,12 @@ impl EditorEvent {
                 origin,
             } => {
                 vec![
-                    server.into_steel_val(),
-                    SteelVal::StringV(method.into()),
-                    hume_scripting::json::to_steel_handle(params, origin),
+                    ScriptValue::Server(server),
+                    ScriptValue::String(method),
+                    ScriptValue::Json {
+                        value: params,
+                        origin,
+                    },
                 ]
             }
         }

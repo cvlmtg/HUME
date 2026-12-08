@@ -3,11 +3,11 @@ use crate::editor::buffer::{DiskCheckTrigger, DiskState};
 use crate::editor::input_stack::MenuLayer;
 use hume_grid::Rect;
 use hume_platform::terminal::MouseReporting;
+use hume_scripting::ScriptValue;
 use pretty_assertions::assert_eq;
-use steel::rvals::SteelVal;
 
-fn marker(name: &str) -> SteelVal {
-    SteelVal::StringV(name.into())
+fn marker(name: &str) -> ScriptValue {
+    ScriptValue::String(name.to_owned())
 }
 
 /// `tab`'s start column in the synced tabline view, computed the same way
@@ -982,7 +982,7 @@ fn click_with_menu_open_cancels_it_and_falls_through() {
     );
     assert_eq!(
         pending_calls(&ed),
-        vec![(marker("menu-cb"), vec![SteelVal::BoolV(false)])]
+        vec![(marker("menu-cb"), vec![ScriptValue::Bool(false)])]
     );
     assert_eq!(
         ed.current_view().primary().head().offset(),

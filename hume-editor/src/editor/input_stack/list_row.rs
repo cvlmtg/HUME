@@ -5,9 +5,9 @@ use std::sync::Arc;
 
 use hume_core::{NonEmpty, TruncateEnd};
 use hume_engine::theme::ScopeRegistry;
+use hume_scripting::ScriptValue;
 use hume_scripting::host::{RowDisplay, SetError, each_entry};
 use hume_ui::list_row::{ListRow, SpanScopes};
-use steel::rvals::SteelVal;
 
 use crate::editor::Editor;
 use crate::editor::host_impl::{EditorHostImpl, script_scope};
@@ -51,8 +51,7 @@ pub(in crate::editor) fn script_rows<P>(
 /// the list the script gave.
 pub(in crate::editor) struct RenderCall {
     render: hume_scripting::Callback,
-    // steel-val-transient: built for one render call and moved into it.
-    items: Vec<(usize, SteelVal)>,
+    items: Vec<(usize, ScriptValue)>,
     /// The query the rows answer, passed after the budget. `None` for a list
     /// with no query, whose render proc takes two arguments.
     query: Option<String>,
@@ -102,9 +101,9 @@ impl RenderedRows {
         places: impl Iterator<Item = usize>,
         budget: usize,
         query: Option<&str>,
-        mut item: impl FnMut(usize) -> SteelVal,
+        mut item: impl FnMut(usize) -> ScriptValue,
     ) -> Option<RenderCall> {
-        let items: Vec<(usize, SteelVal)> = places
+        let items: Vec<(usize, ScriptValue)> = places
             .filter(|&place| self.at(place, budget).is_none())
             .map(|place| (place, item(place)))
             .collect();

@@ -18,7 +18,7 @@ fn set_register_prefix_passed_to_dispatch() {
     )
     .unwrap();
     mock.native_names = ["paste-after"].into_iter().collect();
-    h.call_steel_cmd_by_name("paste-ring", vec![], &mut mock)
+    h.call_script_cmd_by_name("paste-ring", vec![], &mut mock)
         .unwrap();
     assert_eq!(
         mock.dispatched_native.len(),
@@ -51,7 +51,7 @@ fn call_native_zero_count_decodes_to_none() {
     )
     .unwrap();
     mock.native_names = ["paste-after"].into_iter().collect();
-    h.call_steel_cmd_by_name("paste-zero", vec![], &mut mock)
+    h.call_script_cmd_by_name("paste-zero", vec![], &mut mock)
         .unwrap();
     assert_eq!(mock.dispatched_native.len(), 1);
     let (name, _, call) = &mock.dispatched_native[0];
@@ -79,7 +79,7 @@ fn set_register_prefix_sticky_across_multiple_calls() {
     )
     .unwrap();
     mock.native_names = ["yank", "delete"].into_iter().collect();
-    h.call_steel_cmd_by_name("multi", vec![], &mut mock)
+    h.call_script_cmd_by_name("multi", vec![], &mut mock)
         .unwrap();
     assert_eq!(
         mock.dispatched_native.len(),
@@ -112,7 +112,7 @@ fn set_register_prefix_change_mid_body() {
     )
     .unwrap();
     mock.native_names = ["yank", "paste-after"].into_iter().collect();
-    h.call_steel_cmd_by_name("switch", vec![], &mut mock)
+    h.call_script_cmd_by_name("switch", vec![], &mut mock)
         .unwrap();
     assert_eq!(mock.dispatched_native.len(), 2);
     let (name0, _, call0) = &mock.dispatched_native[0];
@@ -140,7 +140,7 @@ fn set_register_prefix_invalid_name_errors() {
     )
     .unwrap();
     let err = h
-        .call_steel_cmd_by_name("bad-reg", vec![], &mut mock)
+        .call_script_cmd_by_name("bad-reg", vec![], &mut mock)
         .unwrap_err();
     assert!(
         err.message.contains("invalid register"),
@@ -159,7 +159,7 @@ fn set_register_prefix_multichar_name_errors() {
     )
     .unwrap();
     let err = h
-        .call_steel_cmd_by_name("bad-multi", vec![], &mut mock)
+        .call_script_cmd_by_name("bad-multi", vec![], &mut mock)
         .unwrap_err();
     assert!(
         err.message.contains("single-character"),
@@ -219,7 +219,7 @@ fn switch_to_buffer_errors_in_init_mode() {
 fn language_builtins_error_on_stale_buffer_id() {
     let mut h = host();
     let mut mock = MockHost::new();
-    let bid = SteelPane::new(PaneHandle::buffer_only(BufferId::default())).into_steel_val();
+    let bid = ScriptValue::Pane(PaneHandle::buffer_only(BufferId::default()));
 
     h.eval_source(
         r#"(define-command! "q-lang" "" (lambda (bid) (get-buffer-option bid "language")))
@@ -229,7 +229,7 @@ fn language_builtins_error_on_stale_buffer_id() {
     .unwrap();
 
     let err = h
-        .call_steel_cmd_by_name("q-lang", vec![bid.clone()], &mut mock)
+        .call_script_cmd_by_name("q-lang", vec![bid.clone()], &mut mock)
         .unwrap_err();
     assert!(
         err.message
@@ -238,7 +238,7 @@ fn language_builtins_error_on_stale_buffer_id() {
     );
 
     let err = h
-        .call_steel_cmd_by_name("set-lang", vec![bid], &mut mock)
+        .call_script_cmd_by_name("set-lang", vec![bid], &mut mock)
         .unwrap_err();
     assert!(
         err.message

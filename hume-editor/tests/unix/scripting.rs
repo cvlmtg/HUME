@@ -9,153 +9,6 @@ fn host_with_data_dir(data: std::path::PathBuf) -> ScriptingHost {
     })
 }
 
-// ── Steel file-module isolation + prelude macro visibility ────────────────
-//
-// Two properties of steel-core's module system the plugin loading pipeline
-// relies on:
-//  1. Private helpers are isolated across modules.
-//  2. A define-syntax macro defined globally (as the prelude does) is visible
-//     inside a subsequently required module body.
-//
-// Not on Windows: path separators in Scheme string literals are not escaped.
-
-#[test]
-fn file_module_private_helpers_are_isolated() {
-    use steel::rvals::SteelVal;
-    use steel::steel_vm::engine::Engine;
-
-    let dir = tempfile::tempdir().unwrap();
-
-    // Two modules with the same private helper name, different return values.
-    std::fs::write(
-        dir.path().join("a.scm"),
-        "(define (helper) \"A\")\n(define (a-result) (helper))\n(provide a-result)\n",
-    )
-    .unwrap();
-    std::fs::write(
-        dir.path().join("b.scm"),
-        "(define (helper) \"B\")\n(define (b-result) (helper))\n(provide b-result)\n",
-    )
-    .unwrap();
-
-    let a_abs = dir.path().join("a.scm").canonicalize().unwrap();
-    let b_abs = dir.path().join("b.scm").canonicalize().unwrap();
-
-    let mut steel = Engine::new();
-    steel
-        .compile_and_run_raw_program(format!("(require \"{}\")", a_abs.display()))
-        .expect("require a.scm failed");
-    // Loading B last: if helpers collide, a-result would return "B".
-    steel
-        .compile_and_run_raw_program(format!("(require \"{}\")", b_abs.display()))
-        .expect("require b.scm failed");
-
-    let a_vals = steel
-        .compile_and_run_raw_program("(a-result)".to_owned())
-        .expect("a-result failed");
-    let b_vals = steel
-        .compile_and_run_raw_program("(b-result)".to_owned())
-        .expect("b-result failed");
-
-    assert!(
-        matches!(a_vals.last(), Some(SteelVal::StringV(s)) if s.as_str() == "A"),
-        "a-result should use A's private helper (\"A\"); got {:?}",
-        a_vals.last()
-    );
-    assert!(
-        matches!(b_vals.last(), Some(SteelVal::StringV(s)) if s.as_str() == "B"),
-        "b-result should use B's private helper (\"B\"); got {:?}",
-        b_vals.last()
-    );
-}
-
-#[test]
-fn file_module_relative_require_resolves_from_module_dir() {
-    use steel::rvals::SteelVal;
-    use steel::steel_vm::engine::Engine;
-
-    let dir = tempfile::tempdir().unwrap();
-
-    std::fs::write(
-        dir.path().join("lib.scm"),
-        "(define (lib-helper) \"from-lib\")\n(provide lib-helper)\n",
-    )
-    .unwrap();
-    // plugin.scm uses a relative require, which should resolve against its own dir,
-    // not the process working directory.
-    std::fs::write(
-        dir.path().join("plugin.scm"),
-        "(require \"lib.scm\")\n(define (plugin-result) (lib-helper))\n(provide plugin-result)\n",
-    )
-    .unwrap();
-
-    let plugin_abs = dir.path().join("plugin.scm").canonicalize().unwrap();
-
-    // Process CWD is the workspace root, NOT the plugin dir.  The require
-    // must still succeed because Steel resolves relative paths from the
-    // requiring module's own path, not from CWD.
-    let mut steel = Engine::new();
-    steel
-        .compile_and_run_raw_program(format!("(require \"{}\")", plugin_abs.display()))
-        .expect("require plugin.scm failed");
-
-    let vals = steel
-        .compile_and_run_raw_program("(plugin-result)".to_owned())
-        .expect("plugin-result failed");
-
-    assert!(
-        matches!(vals.last(), Some(SteelVal::StringV(s)) if s.as_str() == "from-lib"),
-        "plugin-result should return \"from-lib\" via relative sub-require; got {:?}",
-        vals.last()
-    );
-}
-
-/// A `define-syntax` macro defined in a global eval (as the prelude does) must
-/// be visible inside a subsequently `(require)`d module: that is how the
-/// prelude serves plugin modules as well as `init.scm`.
-#[test]
-fn global_define_syntax_is_visible_inside_required_module() {
-    use steel::rvals::SteelVal;
-    use steel::steel_vm::engine::Engine;
-
-    let dir = tempfile::tempdir().unwrap();
-
-    let mut steel = Engine::new();
-
-    // Define a macro globally, simulating what the prelude does.
-    // id-macro! is the identity macro: (id-macro! x) => x.
-    steel
-        .compile_and_run_raw_program(
-            "(define-syntax id-macro! (syntax-rules () ((_ x) x)))".to_owned(),
-        )
-        .expect("global macro definition must succeed");
-
-    // Write a module whose top-level uses the globally-defined macro.
-    // result is module-private; get-result wraps it so it can be called globally.
-    std::fs::write(
-        dir.path().join("mod.scm"),
-        "(define result (id-macro! \"macro-expanded\"))\
-         \n(define (get-result) result)\
-         \n(provide get-result)\n",
-    )
-    .unwrap();
-    let abs = dir.path().join("mod.scm").canonicalize().unwrap();
-
-    steel
-        .compile_and_run_raw_program(format!("(require \"{}\")", abs.display()))
-        .expect("require failed: id-macro! not visible inside the module");
-
-    let vals = steel
-        .compile_and_run_raw_program("(get-result)".to_owned())
-        .expect("get-result must be callable after require");
-
-    assert!(
-        matches!(vals.last(), Some(SteelVal::StringV(s)) if s.as_str() == "macro-expanded"),
-        "id-macro! must have expanded inside the module; got {:?}",
-        vals.last()
-    );
-}
-
 // ── Lazy plugin loading ───────────────────────────────────────────────────
 //
 // Not on Windows: Scheme require strings embed OS paths; backslashes are not
@@ -431,8 +284,11 @@ fn declare_collision_with_builtin_raises_and_claims_nothing() {
 
 /// What `(command-plugin name)` returns.
 fn command_plugin(h: &mut ScriptingHost, mock: &mut MockHost, name: &str) -> String {
-    match h.eval_source_for_value(&format!(r#"(command-plugin "{name}")"#), mock) {
-        Ok(steel::rvals::SteelVal::StringV(s)) => s.to_string(),
+    match h
+        .eval_source_for_value(&format!(r#"(command-plugin "{name}")"#), mock)
+        .map(|value| value.read_for_test())
+    {
+        Ok(ScriptValue::String(s)) => s,
         other => panic!("command-plugin {name} must return a string: {other:?}"),
     }
 }

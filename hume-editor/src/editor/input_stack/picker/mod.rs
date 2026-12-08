@@ -7,15 +7,12 @@
 
 mod session;
 
-use std::rc::Rc;
-
 use hume_core::{HostToken, Severity};
 use hume_engine::pipeline::EngineView;
 use hume_engine::types::EditorMode;
-use hume_scripting::host::{PickerStep, token_to_steel};
-use hume_scripting::{Rooted, SteelCall};
+use hume_scripting::host::PickerStep;
+use hume_scripting::{ScriptCall, ScriptValue};
 use hume_ui::picker_panel::PanelGeometry;
-use steel::rvals::SteelVal;
 
 use super::super::commands::half_page;
 use super::super::error::CommandError;
@@ -307,15 +304,17 @@ pub(in crate::editor) fn open_picker(
 fn binding_call(
     binding: hume_scripting::Callback,
     token: Option<HostToken>,
-    item: Option<Rooted>,
-) -> SteelCall {
-    let steel_false = || Rooted::new(SteelVal::BoolV(false));
-    let token = token.map_or_else(steel_false, |token| Rooted::new(token_to_steel(token)));
-    SteelCall::with_args(binding, Rc::from([item.unwrap_or_else(steel_false), token]))
+    item: Option<ScriptValue>,
+) -> ScriptCall {
+    let token = token.map_or(ScriptValue::Bool(false), ScriptValue::Token);
+    ScriptCall::new(
+        binding,
+        vec![item.unwrap_or(ScriptValue::Bool(false)), token],
+    )
 }
 
-fn on_close_call(on_close: &hume_scripting::Callback) -> SteelCall {
-    SteelCall::new(on_close.clone(), Vec::new())
+fn on_close_call(on_close: &hume_scripting::Callback) -> ScriptCall {
+    ScriptCall::new(on_close.clone(), Vec::new())
 }
 
 /// The one place a closing picker records its answer and queues
@@ -496,9 +495,9 @@ fn queue_query_change(state: &mut EditorState, r: LayerRef, cb: Option<hume_scri
     let session = picker_mut(state, r);
     let token = session.feed_token();
     let query = session.query().to_string();
-    state.queue_steel_call(hume_scripting::SteelCall::new(
+    state.queue_steel_call(ScriptCall::new(
         cb,
-        vec![token_to_steel(token), SteelVal::StringV(query.into())],
+        vec![ScriptValue::Token(token), ScriptValue::String(query)],
     ));
 }
 

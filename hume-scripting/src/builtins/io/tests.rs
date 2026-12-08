@@ -52,7 +52,7 @@ fn print_reaches_the_terminal_from_a_required_module() {
     host.eval_source(&format!(r#"(require {escaped_path})"#), &mut store)
         .expect("requiring the plugin file must not error");
     let mut recording_host = RecordingInlineOutputHost::default();
-    host.call_steel_cmd(store.proc("probe"), vec![], &mut recording_host)
+    host.call_script_cmd(store.proc("probe"), vec![], &mut recording_host)
         .unwrap_or_else(|e| panic!("{}", e.message));
     assert_eq!(recording_host.claims, 1);
 }

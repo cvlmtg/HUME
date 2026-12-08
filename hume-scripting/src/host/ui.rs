@@ -6,7 +6,6 @@
 //! async opener (a Steel callback answering an earlier request) first checks
 //! whether the stack has moved since. Each method states its own gate.
 
-use steel::rvals::SteelVal;
 use termina::event::KeyEvent;
 
 use hume_core::{HostToken, NonEmpty, PopupLayout, TruncateEnd};
@@ -14,6 +13,7 @@ use hume_rope::spanned::SpannedText;
 
 use super::FocusedHandle;
 use super::decorations::SetError;
+use crate::ScriptValue;
 
 /// A list row's display as a script gave it (a drawer row, a menu row, a
 /// row a picker's `#:render` returns): a string, or `(hash 'text t)` with
@@ -36,9 +36,11 @@ pub struct RowSpanScopes {
 
 /// A picker item as a `#:render` proc gets it: `(display . payload)`, the
 /// shape a script gives `picker!` its items in.
-pub fn display_item(display: &str, payload: SteelVal) -> SteelVal {
-    crate::builtins::args::cons_pair(SteelVal::StringV(display.into()), payload)
-        .expect("cons accepts any two values")
+pub fn display_item(display: &str, payload: ScriptValue) -> ScriptValue {
+    ScriptValue::Pair(
+        Box::new(ScriptValue::String(display.to_owned())),
+        Box::new(payload),
+    )
 }
 
 /// A drawer's rows, as `show-drawer-list!`/`update-drawer-list!` received
@@ -285,7 +287,7 @@ pub trait UiHost {
     /// its own. Lets an owner map its selection across
     /// [`Self::update_drawer_list`] by what the row is, where it sits, or
     /// both.
-    fn drawer_selection(&self, token: HostToken) -> Option<(SteelVal, usize)>;
+    fn drawer_selection(&self, token: HostToken) -> Option<(crate::Rooted, usize)>;
 
     /// `(picker! pane items keymap #:prompt "…" #:pending [#f] #:query [""]
     /// #:truncate ['head] #:render [#f] #:on-close [#f])` opens the

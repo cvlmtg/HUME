@@ -236,7 +236,7 @@ fn declare_plugin_absent_on_disk_attributes_nothing() {
     );
     let owner = host.eval_source_for_value(r#"(command-plugin "my-cmd")"#, &mut editor_host);
     assert!(
-        matches!(&owner, Ok(SteelVal::StringV(s)) if s.as_str() == "hume"),
+        matches!(owner.as_ref().map(crate::Rooted::read_for_test), Ok(crate::ScriptValue::String(s)) if s == "hume"),
         "an absent plugin must not own its declared command; got: {owner:?}"
     );
 }
@@ -580,6 +580,8 @@ fn declared_ref_after(src: &str, name: &str) -> SteelVal {
         .unwrap_or_else(|e| panic!("{src} failed: {e}"));
     host.eval_source_for_value(&format!("(declared-plugin-ref \"{name}\")"), &mut NullHost)
         .unwrap_or_else(|e| panic!("declared-plugin-ref failed: {e}"))
+        .value()
+        .clone()
 }
 
 #[test]

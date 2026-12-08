@@ -1298,7 +1298,7 @@ fn procs_recorded_after_define_command() {
         );
         let owner = host.eval_source_for_value(&format!(r#"(command-plugin "{name}")"#), &mut mock);
         assert!(
-            matches!(&owner, Ok(steel::rvals::SteelVal::StringV(s)) if s.as_str() == "user"),
+            matches!(owner.as_ref().map(|v| v.read_for_test()), Ok(hume_scripting::ScriptValue::String(s)) if s == "user"),
             "{name} must be owned by the user; got {owner:?}"
         );
     }

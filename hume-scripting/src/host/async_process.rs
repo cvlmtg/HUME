@@ -11,7 +11,8 @@ use hume_platform::process::job::JobResult;
 use hume_platform::snapshots::Progress;
 use steel::rvals::SteelVal;
 
-use crate::builtins::args::{string_list, symbol_hash};
+use crate::ScriptValue;
+use crate::builtins::args::symbol_hash;
 
 /// A process's exit code as Steel sees it: the code, or `#f` when there is
 /// none (the process could not start, was killed by a signal, or its exit
@@ -40,20 +41,26 @@ pub(crate) fn process_result(
 
 /// The arguments a `spawn-async!` callback receives for `result`: its one
 /// `process_result`.
-pub fn async_callback_args(result: JobResult) -> Vec<SteelVal> {
-    vec![process_result(
-        decode_lossy(result.stdout),
-        result.stderr,
-        result.status,
-    )]
+pub fn async_callback_args(result: JobResult) -> Vec<ScriptValue> {
+    vec![ScriptValue::Process {
+        stdout: decode_lossy(result.stdout),
+        stderr: result.stderr,
+        status: result.status,
+    }]
 }
 
 /// The arguments a background listing's callback receives for `progress`:
 /// `(names done?)`, every name found so far and whether the listing ended.
-pub fn names_callback_args(progress: &Progress<Arc<[Arc<str>]>>) -> Vec<SteelVal> {
+pub fn names_callback_args(progress: &Progress<Arc<[Arc<str>]>>) -> Vec<ScriptValue> {
     vec![
-        string_list(progress.value.iter().map(|name| name.to_string())),
-        SteelVal::BoolV(progress.done),
+        ScriptValue::List(
+            progress
+                .value
+                .iter()
+                .map(|name| ScriptValue::String(name.to_string()))
+                .collect(),
+        ),
+        ScriptValue::Bool(progress.done),
     ]
 }
 

@@ -25,7 +25,7 @@ use hume_rope::offset::{CharOffset, ExclusiveRange};
 use hume_rope::spanned::SpannedText;
 
 use crate::Rooted;
-use crate::host::{JobHandle, SetError, SupersedeKey, TimerHandle, token_to_steel};
+use crate::host::{JobHandle, SetError, SupersedeKey, TimerHandle, token_value};
 use crate::keys::parse_key_sequence;
 use crate::types::Params;
 
@@ -288,7 +288,7 @@ pub(crate) fn optional_usize_arg(val: SteelVal, ctx_name: &str) -> Result<Option
 /// A widget opener's result: the new widget's token, or `#f` when the open
 /// was dropped.
 pub(crate) fn token_or_false(token: Option<HostToken>) -> SteelVal {
-    token.map_or(SteelVal::BoolV(false), token_to_steel)
+    token.map_or(SteelVal::BoolV(false), token_value)
 }
 
 /// `token_or_false`'s inverse: decodes any token argument. `#f` is what a
@@ -791,7 +791,7 @@ pub(crate) fn char_range_value(range: ExclusiveRange<CharOffset>) -> SteelVal {
 }
 
 /// A content-line range as Steel sees it: `(hash 'start-line s 'end-line e)`.
-pub fn line_range_value(range: ExclusiveRange<ContentLine>) -> SteelVal {
+pub(crate) fn line_range_value(range: ExclusiveRange<ContentLine>) -> SteelVal {
     symbol_hash([
         (START_LINE, SteelVal::IntV(range.start.index() as isize)),
         (END_LINE, SteelVal::IntV(range.end.index() as isize)),
@@ -799,7 +799,7 @@ pub fn line_range_value(range: ExclusiveRange<ContentLine>) -> SteelVal {
 }
 
 /// Content-line ranges as Steel sees them: a list of [`line_range_value`]s.
-pub fn line_range_list_value(
+pub(crate) fn line_range_list_value(
     ranges: impl IntoIterator<Item = ExclusiveRange<ContentLine>>,
 ) -> SteelVal {
     list_of(ranges.into_iter().map(line_range_value))
@@ -957,7 +957,7 @@ pub(crate) fn string_list(items: impl IntoIterator<Item = String>) -> SteelVal {
 /// Builds a symbol-keyed Steel hashmap: the encode counterpart to
 /// `hash_list`'s decode. An absent optional value is the caller's to map to
 /// the convention its key documents.
-pub fn symbol_hash(pairs: impl IntoIterator<Item = (&'static str, SteelVal)>) -> SteelVal {
+pub(crate) fn symbol_hash(pairs: impl IntoIterator<Item = (&'static str, SteelVal)>) -> SteelVal {
     keyed_hash(pairs, |key| SteelVal::SymbolV(key.into()))
 }
 

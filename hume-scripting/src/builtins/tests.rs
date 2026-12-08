@@ -56,7 +56,7 @@ fn text_diffs_answer_during_init_through_real_registration() {
             .eval_source_for_value(name, &mut crate::testing::null_host::NullHost)
             .expect(name);
         let steel::rvals::SteelVal::ListV(hunks) =
-            crate::testing::test_support::hash_field(&result, "hunks")
+            crate::testing::test_support::hash_field(result.value(), "hunks")
         else {
             panic!("{name}: 'hunks is not a list: {result:?}");
         };
@@ -177,7 +177,7 @@ fn call_probe(body: &str) -> Result<Vec<crate::Effect>, crate::EvalError> {
         &mut store,
     )
     .expect("defining the probe command must not error");
-    host.call_steel_cmd_by_name("probe", vec![], &mut store)
+    host.call_script_cmd_by_name("probe", vec![], &mut store)
 }
 
 /// Every probe's pane value is `(focused-pane)`, whose buffer `NullHost`

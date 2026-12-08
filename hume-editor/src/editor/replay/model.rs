@@ -72,9 +72,9 @@ pub(crate) enum Picked {
     /// opened (`#:pending`, `picker-push!`, a spawned source, a
     /// `live-picker!`): the re-run picker holds none of them yet when `.`
     /// answers it.
-    Payload(hume_scripting::Rooted),
-    /// A `Payload` a reload forgot: it belonged to the Steel engine the
-    /// reload replaced. `.` refuses it.
+    Payload(hume_scripting::ScriptValue),
+    /// A `Payload` a reload forgot, since it may hold a value of the Steel
+    /// engine the reload replaced. `.` refuses it.
     PayloadForgotten,
 }
 

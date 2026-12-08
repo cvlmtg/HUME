@@ -11,7 +11,6 @@ use hume_lsp::backend::ServerId;
 use hume_platform::path::AbsolutePath;
 use hume_rope::line::ContentLine;
 use hume_rope::position_encoding::PositionEncoding;
-use steel::rvals::SteelVal;
 use termina::event::KeyEvent;
 
 use super::{ReadOnlyHost, offered};
@@ -291,7 +290,7 @@ impl UiHost for ReadOnlyHost<'_> {
     ) -> Result<bool, SetError> {
         Err(self.refuse_set())
     }
-    fn drawer_selection(&self, token: HostToken) -> Option<(SteelVal, usize)> {
+    fn drawer_selection(&self, token: HostToken) -> Option<(Rooted, usize)> {
         offered(self.inner.borrow_mut().ui()).drawer_selection(token)
     }
     fn open_picker(

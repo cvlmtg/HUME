@@ -42,7 +42,7 @@ impl Editor {
     /// drawer/picker callback) and an `Event` (fired to every handler
     /// registered for its name) drain in the exact order they were queued,
     /// grouped only where that's free, i.e. a contiguous run of unguarded
-    /// `Call`s goes to `run_steel_calls` as one batch. A handler that
+    /// `Call`s goes to `run_script_calls` as one batch. A handler that
     /// queues more work is picked up within the same `settle()` call, not
     /// the next frame.
     ///
@@ -284,7 +284,7 @@ impl Editor {
 
     /// Run one snapshot of `pending_work` in queued order: event handlers
     /// fire one event at a time, and a contiguous run of unguarded `Call`s
-    /// goes to `run_steel_calls` as one batch before the next
+    /// goes to `run_script_calls` as one batch before the next
     /// `Event` (or end of batch). Each call still runs in its own Steel
     /// session; the batch shares one host borrow and one application of
     /// the effects. A guarded `Call` runs alone through
@@ -461,12 +461,12 @@ impl Editor {
             return;
         }
         // Built only once a handler is confirmed registered, so an event
-        // nobody subscribes to never allocates a `SteelVal`.
+        // nobody subscribes to never builds its args.
         let key = key.map(str::to_owned);
-        let args = event.into_steel_args();
+        let args = event.into_script_args();
         let result = {
             let (host_scr, mut impl_host) = self.scripting_with_host().expect("checked above");
-            host_scr.fire_hook(name, key.as_deref(), audience, &args, &mut impl_host)
+            host_scr.fire_hook(name, key.as_deref(), audience, args, &mut impl_host)
         };
         // A hook body's own `call!` to an `#:inline-output` command is
         // closed here too.
@@ -474,13 +474,13 @@ impl Editor {
     }
 
     /// Run one contiguous run of queued `Call` items through
-    /// `run_steel_calls`: the per-batch body of `settle`'s `Call` arm.
+    /// `run_script_calls`: the per-batch body of `settle`'s `Call` arm.
     /// `false` when a call failed.
-    fn run_call_batch(&mut self, calls: Vec<hume_scripting::SteelCall>) -> bool {
+    fn run_call_batch(&mut self, calls: Vec<hume_scripting::ScriptCall>) -> bool {
         let Some((host_scr, mut impl_host)) = self.scripting_with_host() else {
             return true;
         };
-        let result = host_scr.run_steel_calls(calls, &mut impl_host);
+        let result = host_scr.run_script_calls(calls, &mut impl_host);
         let ran = result.is_ok();
         self.apply_script_result(result, "steel call error: ");
         ran
@@ -491,7 +491,7 @@ impl Editor {
     /// before an earlier sibling in the same batch has had the chance to
     /// change the state the check reads (a `switch-to-buffer!`, an edit),
     /// and what the guard holds is released right after this call alone.
-    fn run_guarded(&mut self, guard: CallGuard, call: hume_scripting::SteelCall) {
+    fn run_guarded(&mut self, guard: CallGuard, call: hume_scripting::ScriptCall) {
         match guard {
             CallGuard::Reply {
                 anchor,

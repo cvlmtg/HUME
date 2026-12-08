@@ -466,7 +466,7 @@ fn typed_arity_rule_forwards_arg_and_force_to_arity_3() {
 
 /// arity-4 (more than a typed command can supply): the rule reports an error
 /// and never invokes the command. Cursor stays; error is logged. The command
-/// needs no real lambda; the early return fires before call_steel_cmd.
+/// needs no real lambda; the early return fires before call_script_cmd.
 #[test]
 fn typed_arity_rule_errors_on_arity_4() {
     use crate::editor::registry::{ArgExpansion, TypedBody, TypedCommand};

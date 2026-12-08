@@ -410,7 +410,7 @@ fn reset_clears_plugin_decorations() {
 // ── Timers ───────────────────────────────────────────────────────────────────
 
 /// A scheduled `(after! ms thunk)` must not fire against the *new* engine
-/// after a reset: its `SteelVal` thunk is rooted in the outgoing one.
+/// after a reset: its script thunk is rooted in the outgoing one.
 #[test]
 fn reset_cancels_pending_steel_timers() {
     let tmp = tempfile::tempdir().unwrap();
@@ -458,7 +458,7 @@ fn reset_reload_drawer_view_self_heals_on_the_next_frame() {
     host.show_drawer_list(
         hume_scripting::host::FocusedHandle::for_test(pane),
         drawer_items(&["one", "two"]),
-        hume_scripting::Callback::for_test(steel::rvals::SteelVal::Void),
+        hume_scripting::Callback::for_test(hume_scripting::ScriptValue::Bool(false)),
         0,
         hume_core::TruncateEnd::Tail,
     )
@@ -623,7 +623,7 @@ fn reset_tears_down_an_open_picker_session_without_firing_its_callback() {
         hume_scripting::host::PickerOpts {
             common: hume_scripting::host::PickerCommonOpts {
                 on_close: Some(hume_scripting::Callback::for_test(
-                    steel::rvals::SteelVal::StringV("closed".into()),
+                    hume_scripting::ScriptValue::String("closed".to_owned()),
                 )),
                 ..Default::default()
             },

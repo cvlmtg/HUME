@@ -371,7 +371,7 @@ impl Editor {
         let target = shown_through(&self.view.panes, Some(requester), bid);
         let event = HeldEvent::OnBeforeBufferSave { target };
         let name = event.name();
-        let args = event.into_steel_args();
+        let args = event.into_script_args();
         let language = self.state.buffers.get(bid).plugin_view.language.as_deref();
         let Some(handlers) = self
             .scripting
@@ -396,7 +396,7 @@ impl Editor {
         self.state.pending_writes.open_holds(bid, &holds, timeout);
         let fired = {
             let (host_scr, mut impl_host) = self.scripting_with_host().expect("checked above");
-            host_scr.fire_held_hook(handlers, &args, holds, &mut impl_host)
+            host_scr.fire_held_hook(handlers, args, holds, &mut impl_host)
         };
         self.apply_script_result(fired, "hook error: ");
         self.commit_ready_writes();

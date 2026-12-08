@@ -386,7 +386,7 @@ fn command_plugin_unknown_returns_hume() {
 
     let owner = h.eval_source_for_value(r#"(command-plugin "move-right")"#, &mut mock);
     assert!(
-        matches!(&owner, Ok(steel::rvals::SteelVal::StringV(s)) if s.as_str() == "hume"),
+        matches!(owner.as_ref().map(Rooted::read_for_test), Ok(ScriptValue::String(s)) if s == "hume"),
         "a native command must report \"hume\"; got: {owner:?}"
     );
 }

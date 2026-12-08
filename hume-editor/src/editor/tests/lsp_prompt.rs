@@ -127,7 +127,7 @@ fn close_drawer_leaves_a_buried_prompt_open_and_unfired() {
         hume_scripting::host::FocusedHandle::for_test(pane),
         "Name: ".to_string(),
         String::new(),
-        hume_scripting::Callback::for_test(steel::rvals::SteelVal::Void),
+        hume_scripting::Callback::for_test(hume_scripting::ScriptValue::Bool(false)),
     )
     .unwrap();
     assert!(ed.state.input.drawer().is_some(), "sanity: drawer open");

@@ -6,14 +6,13 @@ use crate::editor::completion::BufferSourceEntry;
 use hume_core::MatchKind;
 use hume_core::TriggerListener::{Completion, Hook};
 use hume_scripting::TriggerScope;
-use steel::rvals::SteelVal;
 
 fn source(name: &str) -> BufferSourceEntry {
     BufferSourceEntry {
         name: name.into(),
         match_kind: MatchKind::Fuzzy,
         priority: 0,
-        proc: hume_scripting::Callback::for_test(SteelVal::Void),
+        proc: hume_scripting::Callback::for_test(hume_scripting::ScriptValue::Bool(false)),
         resolve: false,
         cancel: None,
         token_chars: "".into(),

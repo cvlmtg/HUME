@@ -943,8 +943,8 @@ fn installed_grammar_folders_pair_each_known_checked_directory_with_its_install(
     ed.scripting = Some(host);
 
     assert_eq!(
-        listed.expect("installed-grammar-folders").to_string(),
-        "\"b/1,b-x/1\""
+        listed.expect("installed-grammar-folders").read_for_test(),
+        hume_scripting::ScriptValue::String("b/1,b-x/1".to_owned())
     );
 }
 

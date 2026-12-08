@@ -182,7 +182,7 @@ fn pane_scoped_event_is_skipped_once_its_pane_has_closed() {
 /// handler must not drop every handler registered after it for the same
 /// event.
 ///
-/// `run_steel_calls` runs each call in its own Steel session, so the first
+/// `run_script_calls` runs each call in its own Steel session, so the first
 /// handler's raise leaves the second one to run.
 #[test]
 fn a_raising_hook_handler_does_not_drop_the_next_handler_for_the_same_event() {

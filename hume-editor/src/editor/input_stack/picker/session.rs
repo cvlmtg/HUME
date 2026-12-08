@@ -15,7 +15,7 @@ use hume_rope::width::CursorWindow;
 use hume_scripting::host::{
     LivePickerOpts, PickerBinding, PickerCommonOpts, PickerOpts, display_item,
 };
-use hume_scripting::{Callback, Rooted};
+use hume_scripting::{Callback, Rooted, ScriptValue};
 use hume_ui::list_row::ListRow;
 
 use super::super::super::fuzzy::{FuzzyMatcher, FuzzyProfile};
@@ -25,12 +25,13 @@ use super::super::super::replay::{Choice, Picked};
 use super::super::list_row::{RenderCall, RenderedRows};
 
 /// One row in a picker: a display string matched against the query and an
-/// opaque payload handed to a keymap binding verbatim. Rust never
-/// interprets `payload`. The panel shows `display`, or with `#:render` the
-/// row it made, which may differ from it.
+/// opaque payload handed to a keymap binding verbatim: a script's own
+/// value, or the line a picker source read. Rust never interprets
+/// `payload`. The panel shows `display`, or with `#:render` the row it
+/// made, which may differ from it.
 pub(in crate::editor) struct PickerItem {
     pub(in crate::editor) display: String,
-    pub(in crate::editor) payload: Rooted,
+    pub(in crate::editor) payload: ScriptValue,
 }
 
 /// `UiHost`'s wire shape for a batch of items, converted. `open_picker` and
@@ -41,7 +42,10 @@ pub(in crate::editor) struct PickerItem {
 pub(in crate::editor) fn picker_items(items: Vec<(String, Rooted)>) -> Vec<PickerItem> {
     items
         .into_iter()
-        .map(|(display, payload)| PickerItem { display, payload })
+        .map(|(display, payload)| PickerItem {
+            display,
+            payload: ScriptValue::Held(payload),
+        })
         .collect()
 }
 
@@ -713,7 +717,7 @@ impl PickerSession {
             Some(self.render_query()),
             |i| {
                 let item = &self.items[i];
-                display_item(&item.display, item.payload.value().clone())
+                display_item(&item.display, item.payload.clone())
             },
         )
     }
@@ -753,7 +757,7 @@ impl PickerSession {
     }
 
     /// The payload of the item at `index` in `items`.
-    pub(in crate::editor) fn payload(&self, index: usize) -> &Rooted {
+    pub(in crate::editor) fn payload(&self, index: usize) -> &ScriptValue {
         &self.items[index].payload
     }
 
@@ -761,7 +765,7 @@ impl PickerSession {
     /// with `payload`: by its text when every item came from the opener's
     /// list (`items_from_opener`), by `payload` otherwise. Any feed clears
     /// `items_from_opener`, so while it holds `index` still names the item.
-    pub(in crate::editor) fn picked(&self, index: usize, payload: Rooted) -> Picked {
+    pub(in crate::editor) fn picked(&self, index: usize, payload: ScriptValue) -> Picked {
         if self.items_from_opener {
             Picked::Choice(Choice::of(&self.items, index, |item| &item.display))
         } else {
@@ -772,7 +776,7 @@ impl PickerSession {
     /// The payload of the item `choice` names, `None` with no such item.
     /// A re-run `picker!` answered by `.` holds only the items it opened
     /// with, which is what a [`Picked::Choice`] was recorded against.
-    pub(in crate::editor) fn payload_for(&self, choice: &Choice) -> Option<&Rooted> {
+    pub(in crate::editor) fn payload_for(&self, choice: &Choice) -> Option<&ScriptValue> {
         choice
             .find(&self.items, |item| &item.display)
             .map(|i| &self.items[i].payload)
@@ -881,7 +885,7 @@ impl PickerSession {
 pub(in crate::editor) fn item(display: &str) -> PickerItem {
     PickerItem {
         display: display.to_string(),
-        payload: Rooted::new(steel::rvals::SteelVal::StringV(display.into())),
+        payload: ScriptValue::String(display.to_owned()),
     }
 }
 

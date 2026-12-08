@@ -226,7 +226,7 @@ fn show_drawer_list_over_a_live_popup_clears_it() {
     host.show_drawer_list(
         hume_scripting::host::FocusedHandle::for_test(pane),
         drawer_items(&["one"]),
-        hume_scripting::Callback::for_test(steel::rvals::SteelVal::BoolV(false)),
+        hume_scripting::Callback::for_test(hume_scripting::ScriptValue::Bool(false)),
         0,
         hume_core::TruncateEnd::Tail,
     )
@@ -265,7 +265,7 @@ fn show_drawer_list_drops_silently_when_a_picker_is_open() {
     let result = host.show_drawer_list(
         hume_scripting::host::FocusedHandle::for_test(pane),
         drawer_items(&["a"]),
-        hume_scripting::Callback::for_test(steel::rvals::SteelVal::Void),
+        hume_scripting::Callback::for_test(hume_scripting::ScriptValue::Bool(false)),
         0,
         hume_core::TruncateEnd::Tail,
     );
@@ -358,7 +358,7 @@ fn show_drawer_list_from_insert_warns_instead_of_opening() {
     let result = host.show_drawer_list(
         hume_scripting::host::FocusedHandle::for_test(pane),
         drawer_items(&["a"]),
-        hume_scripting::Callback::for_test(steel::rvals::SteelVal::Void),
+        hume_scripting::Callback::for_test(hume_scripting::ScriptValue::Bool(false)),
         0,
         hume_core::TruncateEnd::Tail,
     );
@@ -493,7 +493,7 @@ fn update_drawer_list_with_a_mismatched_token_is_a_noop_false() {
         .update_drawer_list(
             hume_core::HostToken::mint(),
             drawer_items(&["x"]),
-            hume_scripting::Callback::for_test(steel::rvals::SteelVal::Void),
+            hume_scripting::Callback::for_test(hume_scripting::ScriptValue::Bool(false)),
             0,
         )
         .expect("plain rows name no scope");
@@ -526,7 +526,10 @@ fn drawer_selection_with_a_mismatched_token_reports_none() {
     );
     assert_eq!(
         host.drawer_selection(token),
-        Some((steel::rvals::SteelVal::StringV("a".into()), 0)),
+        Some((
+            hume_scripting::Rooted::for_test(hume_scripting::ScriptValue::String("a".to_owned())),
+            0
+        )),
         "sanity: the real token still reads the real selection"
     );
 }

@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use hume_platform::process::job::SpawnedJob;
 use hume_platform::snapshots::Snapshots;
-use hume_scripting::SteelCall;
+use hume_scripting::ScriptCall;
 use hume_scripting::host::{JobHandle, async_callback_args, names_callback_args};
 
 use super::Editor;
@@ -55,7 +55,7 @@ impl PendingJob {
 impl PendingJob {
     /// The callback call for the work's news since the last poll, if any.
     /// The work's last report leaves the entry [`Self::Ended`].
-    fn poll(&mut self) -> Option<SteelCall> {
+    fn poll(&mut self) -> Option<ScriptCall> {
         let Self::Live { mut work, callback } = std::mem::replace(self, Self::Ended) else {
             return None;
         };
@@ -72,9 +72,9 @@ impl PendingJob {
             return None;
         };
         if ended {
-            return Some(SteelCall::new(callback, args));
+            return Some(ScriptCall::new(callback, args));
         }
-        let call = SteelCall::new(callback.clone(), args);
+        let call = ScriptCall::new(callback.clone(), args);
         *self = Self::Live { work, callback };
         Some(call)
     }

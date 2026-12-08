@@ -8,7 +8,7 @@ use super::*;
 use crate::editor::input_stack::picker::{self, item};
 use hume_platform::process::line_source::spawn_line_source;
 use hume_platform::process::test_support::ShellGate;
-use steel::rvals::SteelVal;
+use hume_scripting::ScriptValue;
 
 /// Spawns `sh -c script` and attaches it to the already-open picker with
 /// `ok_exit_codes`: the spawn-and-attach block every `sh`-based test below
@@ -72,10 +72,8 @@ fn a_nul_inside_a_line_shows_as_a_colon_but_the_payload_keeps_it() {
         "a NUL in the display must read as ':', the same field separator the tool prints without --null"
     );
     assert_eq!(
-        picker
-            .selected_index()
-            .map(|i| picker.payload(i).value().clone()),
-        Some(SteelVal::StringV("a\0b".into())),
+        picker.selected_index().map(|i| picker.payload(i).clone()),
+        Some(ScriptValue::String("a\0b".to_owned())),
         "the payload must keep the raw NUL so a plugin's own split stays unambiguous"
     );
 }

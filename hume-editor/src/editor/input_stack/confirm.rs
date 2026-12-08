@@ -107,7 +107,7 @@ impl ConfirmAction {
 /// statusline row.
 ///
 /// Unlike [`super::menu::MenuLayer`] (a Steel-facing `(show-menu! …)`
-/// primitive with a `SteelVal` callback), a confirm is Rust-native: its
+/// primitive with a script callback), a confirm is Rust-native: its
 /// action is a plain enum of `fn` pointers, with no closure capturing `&mut
 /// Editor` and no round-trip through the scripting VM. It exists for
 /// editor-internal questions: a disk-change reload and a crash-dump restore.

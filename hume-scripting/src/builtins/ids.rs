@@ -71,11 +71,11 @@ macro_rules! steel_value {
 
 /// Opaque Steel handle for a [`PaneHandle`]; see this module's own doc.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct SteelPane(pub(crate) PaneHandle);
+pub(crate) struct SteelPane(pub(crate) PaneHandle);
 
 impl SteelPane {
     /// Wrap a `PaneHandle` into a Steel-facing opaque handle.
-    pub fn new(handle: PaneHandle) -> Self {
+    pub(crate) fn new(handle: PaneHandle) -> Self {
         Self(handle)
     }
 }
@@ -116,7 +116,7 @@ pub struct ServerRef {
 
 impl ServerRef {
     /// The server `val` holds, or `None` if it is some other value.
-    pub fn from_steel_val(val: &SteelVal) -> Option<Self> {
+    pub(crate) fn from_steel_val(val: &SteelVal) -> Option<Self> {
         downcast(val)
     }
 }
@@ -135,7 +135,7 @@ impl std::hash::Hash for ServerRef {
     }
 }
 
-steel_value!(pub fn into_steel_val for ServerRef => |s| format!("#<lsp-server {}>", s.name));
+steel_value!(pub(crate) fn into_steel_val for ServerRef => |s| format!("#<lsp-server {}>", s.name));
 
 steel_value!(pub(crate) fn into_steel_val for TimerHandle => |h| format!("#<timer {}>", h.raw()));
 steel_value!(pub(crate) fn into_steel_val for JobHandle => |h| format!("#<job {}>", h.raw()));
@@ -204,12 +204,12 @@ impl DocUri {
         }
     }
 
-    pub fn from_steel_val(val: &SteelVal) -> Option<Self> {
+    pub(crate) fn from_steel_val(val: &SteelVal) -> Option<Self> {
         downcast(val)
     }
 }
 
-steel_value!(pub fn into_steel_val for DocUri => |d| format!(
+steel_value!(pub(crate) fn into_steel_val for DocUri => |d| format!(
     "#<doc-uri buffer={}>",
     d.buffer.data().as_ffi()
 ));
@@ -267,7 +267,7 @@ impl DocPos {
         check_taken_from(self.buffer, self.version, bid, text).map(|()| self.offset)
     }
 
-    pub fn from_steel_val(val: &SteelVal) -> Option<Self> {
+    pub(crate) fn from_steel_val(val: &SteelVal) -> Option<Self> {
         downcast(val)
     }
 }
@@ -295,18 +295,18 @@ impl DocRange {
             .map(|()| ExclusiveRange::new(self.start, self.end))
     }
 
-    pub fn from_steel_val(val: &SteelVal) -> Option<Self> {
+    pub(crate) fn from_steel_val(val: &SteelVal) -> Option<Self> {
         downcast(val)
     }
 }
 
-steel_value!(pub fn into_steel_val for DocPos => |p| format!(
+steel_value!(pub(crate) fn into_steel_val for DocPos => |p| format!(
     "#<doc-pos buffer={} offset={}>",
     p.buffer.data().as_ffi(),
     p.offset.index()
 ));
 
-steel_value!(pub fn into_steel_val for DocRange => |r| format!(
+steel_value!(pub(crate) fn into_steel_val for DocRange => |r| format!(
     "#<doc-range buffer={} {}..{}>",
     r.buffer.data().as_ffi(),
     r.start.index(),

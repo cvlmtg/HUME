@@ -1,14 +1,12 @@
 //! The selection-menu layer: `(show-menu! items on-select)`'s raw state.
 
-use std::rc::Rc;
-
 use termina::event::KeyCode;
 
 use hume_core::{HostToken, NonEmpty};
 use hume_engine::pipeline::{EngineView, ScreenLayout};
 use hume_engine::types::EditorMode;
-use hume_scripting::SteelCall;
 use hume_scripting::host::{RowDisplay, SetError};
+use hume_scripting::{ScriptCall, ScriptValue};
 
 use super::super::mouse::is_fresh_gesture;
 use super::super::replay::{Answer, Choice, InputOpener, PendingAnswer, WaitingInput};
@@ -118,11 +116,11 @@ pub(in crate::editor) fn open_menu(
 fn menu_call(
     callback: hume_scripting::Callback,
     payload: Option<&hume_scripting::Rooted>,
-) -> SteelCall {
-    let arg = payload
-        .cloned()
-        .unwrap_or_else(|| hume_scripting::Rooted::new(steel::rvals::SteelVal::BoolV(false)));
-    SteelCall::with_args(callback, Rc::from([arg]))
+) -> ScriptCall {
+    let arg = payload.map_or(ScriptValue::Bool(false), |payload| {
+        ScriptValue::Held(payload.clone())
+    });
+    ScriptCall::new(callback, vec![arg])
 }
 
 impl MenuLayer {
@@ -168,7 +166,7 @@ impl MenuLayer {
                     (*item).to_owned(),
                 ));
                 let payload =
-                    hume_scripting::Rooted::new(steel::rvals::SteelVal::StringV((*item).into()));
+                    hume_scripting::Rooted::for_test(ScriptValue::String((*item).to_owned()));
                 (row, payload)
             })
             .collect();

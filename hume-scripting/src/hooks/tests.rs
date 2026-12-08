@@ -8,7 +8,7 @@ fn pid(s: &str) -> EntryId {
 
 /// A handler whose proc is the integer `n`.
 fn handler(n: isize) -> Callback {
-    Callback::for_test(SteelVal::IntV(n))
+    Callback::for_test(crate::ScriptValue::Int(n as i64))
 }
 
 /// The body `id` names, as the activation a registration belongs to.

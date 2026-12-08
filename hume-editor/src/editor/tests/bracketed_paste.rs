@@ -6,8 +6,8 @@
 use super::*;
 use crate::editor::buffer::{DiskCheckTrigger, DiskState};
 use crate::editor::input_stack::MenuLayer;
+use hume_scripting::ScriptValue;
 use pretty_assertions::assert_eq;
-use steel::rvals::SteelVal;
 
 // ── No-op guards ──────────────────────────────────────────────────────────
 
@@ -182,8 +182,8 @@ fn sift_mode_paste_triggers_live_sift() {
 
 // ── Overlays ──────────────────────────────────────────────────────────────
 
-fn marker(name: &str) -> SteelVal {
-    SteelVal::StringV(name.into())
+fn marker(name: &str) -> ScriptValue {
+    ScriptValue::String(name.to_owned())
 }
 
 #[test]

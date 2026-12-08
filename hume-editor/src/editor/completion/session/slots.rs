@@ -7,8 +7,7 @@
 //! their own (cross-source dedup is `Buffer`-only, since `Minibuf` invokes
 //! exactly one source).
 
-use hume_scripting::SteelCall;
-use hume_scripting::host::token_to_steel;
+use hume_scripting::{ScriptCall, ScriptValue};
 
 use super::super::item::CompletionItem;
 use super::super::registry::{BufferSourceId, MinibufBody, MinibufSourceId, SourceRegistry};
@@ -617,19 +616,22 @@ impl<Id: SourceId, S> SlotSet<Id, S> {
     /// One `(cancel id)` call per request recorded as ended since the last
     /// call, for each source that registered a `#:cancel`, read from the
     /// registry as it is now.
-    pub(super) fn take_cancels(&mut self, sources: &SourceRegistry) -> Vec<SteelCall> {
+    pub(super) fn take_cancels(&mut self, sources: &SourceRegistry) -> Vec<ScriptCall> {
         std::mem::take(&mut self.ended)
             .into_iter()
             .filter_map(|(source, id)| {
                 let cancel = source.cancel(sources)?;
-                Some(SteelCall::new(cancel.clone(), vec![token_to_steel(id)]))
+                Some(ScriptCall::new(
+                    cancel.clone(),
+                    vec![ScriptValue::Token(id)],
+                ))
             })
             .collect()
     }
 
     /// [`Self::take_cancels`] for a session that is closing, every request
     /// it still owes an answer to included.
-    pub(super) fn end_requests(&mut self, sources: &SourceRegistry) -> Vec<SteelCall> {
+    pub(super) fn end_requests(&mut self, sources: &SourceRegistry) -> Vec<ScriptCall> {
         for slot in &mut self.slots {
             if let Some(id) = slot.take_owed() {
                 self.ended.push((slot.source, id));

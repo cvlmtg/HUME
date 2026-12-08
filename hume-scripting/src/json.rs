@@ -18,7 +18,7 @@
 //!
 //! `json_to_steel` serves HUME-authored JSON that Scheme edits directly (the
 //! items `completion-top` returns) and knows nothing about LSP.
-//! [`to_steel_handle`] serves external JSON that Scheme only reads.
+//! `to_steel_handle` serves external JSON that Scheme only reads.
 
 use std::sync::Arc;
 
@@ -33,7 +33,7 @@ use hume_rope::position_encoding::PositionEncoding;
 
 /// Converts a `serde_json::Value` into the equivalent `SteelVal`. Total:
 /// every JSON value has a representation, so this never fails.
-pub fn json_to_steel(v: &serde_json::Value) -> SteelVal {
+pub(crate) fn json_to_steel(v: &serde_json::Value) -> SteelVal {
     match v {
         serde_json::Value::Null => SteelVal::Void,
         serde_json::Value::Bool(b) => SteelVal::BoolV(*b),
@@ -84,7 +84,7 @@ pub(crate) const DOC_SPAN_NOT_JSON: &str = "a document or position value can onl
 /// values with no JSON representation (functions, ports, custom types other
 /// than [`JsonHandle`], …). The error names the offending kind rather than
 /// producing `null`.
-pub fn steel_to_params(v: &SteelVal) -> Result<Params, String> {
+pub(crate) fn steel_to_params(v: &SteelVal) -> Result<Params, String> {
     let json = |value| Ok(Params::Json(value));
     match v {
         SteelVal::Void => json(serde_json::Value::Null),
@@ -198,7 +198,7 @@ pub struct JsonHandle {
 }
 
 /// Where a [`JsonHandle`]'s root value came from (see the field's own doc).
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WireOrigin {
     /// A message from server `id`, negotiated at `encoding`: every wire
     /// position anywhere in the tree is counted in it.
@@ -327,7 +327,7 @@ fn scalar_or_child(
 /// representation via `scalar_or_child`, rooted at `value` itself. The one
 /// call every external crossing makes instead of `json_to_steel`. `origin`
 /// tags the root (see [`JsonHandle`]'s own doc).
-pub fn to_steel_handle(value: Arc<serde_json::Value>, origin: WireOrigin) -> SteelVal {
+pub(crate) fn to_steel_handle(value: Arc<serde_json::Value>, origin: WireOrigin) -> SteelVal {
     scalar_or_child(value.as_ref(), &value, origin, || Arc::from(Vec::new()))
 }
 
@@ -338,7 +338,7 @@ impl JsonHandle {
     /// [`WireOrigin::Local`]: every caller builds `value` itself (a plugin's
     /// own hashmap, `json-parse`'s decode) rather than receiving it from a
     /// server. A real server response only ever reaches Steel through
-    /// [`to_steel_handle`], which takes the origin explicitly.
+    /// `to_steel_handle`, which takes the origin explicitly.
     pub fn new(value: serde_json::Value) -> Self {
         Self {
             root: Arc::new(value),
@@ -483,8 +483,15 @@ impl JsonHandle {
 
     /// Convert to a `SteelVal` without returning `Result`: `IntoSteelVal`
     /// for custom types is infallible.
-    pub fn into_steel_val(self) -> SteelVal {
+    pub(crate) fn into_steel_val(self) -> SteelVal {
         self.into_steelval().expect("JsonHandle into_steelval")
+    }
+}
+
+/// Equal when the resolved values are, whatever the root or `origin`.
+impl PartialEq for JsonHandle {
+    fn eq(&self, other: &Self) -> bool {
+        self.value() == other.value()
     }
 }
 
@@ -494,7 +501,7 @@ impl Custom for JsonHandle {
     }
 
     fn equality_hint(&self, other: &dyn steel::rvals::CustomType) -> bool {
-        as_underlying_type::<Self>(other).is_some_and(|o| self.value() == o.value())
+        as_underlying_type::<Self>(other).is_some_and(|o| self == o)
     }
 
     fn try_as_dyn_hash(&self) -> Option<&dyn steel::rvals::DynHash> {
@@ -559,7 +566,7 @@ fn hash_json_value<H: std::hash::Hasher>(v: &serde_json::Value, state: &mut H) {
 }
 
 /// `Some` if `val` is a [`JsonHandle`].
-pub fn downcast_json_handle(val: &SteelVal) -> Option<JsonHandle> {
+pub(crate) fn downcast_json_handle(val: &SteelVal) -> Option<JsonHandle> {
     crate::builtins::ids::downcast(val)
 }
 

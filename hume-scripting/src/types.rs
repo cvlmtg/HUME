@@ -9,10 +9,11 @@ use crate::command_procs::{MappableProc, TypedProc};
 use crate::host::MarkedLines;
 
 mod lsp;
+pub(crate) use lsp::lsp_err_value;
 pub use lsp::{
     CapabilityQuery, DocSpan, LspErrKind, LspRoute, LspServerStatusEntry, LspServerTarget, Params,
     PendingLspNotify, PendingLspRequest, PendingLspServerOp, PendingLspServerReg, RequestMode,
-    RequestParams, RouteSpec, TriggerScope, WhenUnavailable, lsp_err_value,
+    RequestParams, RouteSpec, TriggerScope, WhenUnavailable,
 };
 
 /// A Steel command definition built by `define-command!` during init or
@@ -191,8 +192,8 @@ pub struct ScopedSpans {
 /// A side effect a Steel builtin queues during an eval because it needs
 /// `&mut Editor` state the eval-time `EditorHost` doesn't hold.
 ///
-/// Every eval entry point ([`super::ScriptingHost::call_steel_cmd`],
-/// [`super::ScriptingHost::fire_hook`], [`super::ScriptingHost::run_steel_calls`],
+/// Every eval entry point ([`super::ScriptingHost::call_script_cmd`],
+/// [`super::ScriptingHost::fire_hook`], [`super::ScriptingHost::run_script_calls`],
 /// [`super::ScriptingHost::eval_init`], [`super::ScriptingHost::activate_plugin_inline`])
 /// returns the effects it queued in the order builtins pushed them, and the
 /// editor applies them in that order.

@@ -9,7 +9,6 @@ use super::*;
 /// when called with no args (#f from minibuffer path).
 #[test]
 fn arity1_list_command_rejects_false_arg() {
-    use steel::rvals::SteelVal;
     let mut h = host();
     let mut mock = MockHost::new();
 
@@ -23,7 +22,7 @@ fn arity1_list_command_rejects_false_arg() {
     )
     .unwrap();
     let err = h
-        .call_steel_cmd_by_name("needs-list", vec![SteelVal::BoolV(false)], &mut mock)
+        .call_script_cmd_by_name("needs-list", vec![ScriptValue::Bool(false)], &mut mock)
         .unwrap_err();
     assert!(
         err.message.contains("requires a non-empty list"),
@@ -35,8 +34,6 @@ fn arity1_list_command_rejects_false_arg() {
 /// when passed a real list.
 #[test]
 fn arity1_list_command_accepts_list_arg() {
-    use steel::rvals::IntoSteelVal as _;
-    use steel::rvals::SteelVal;
     let mut h = host();
     let mut mock = MockHost::new();
 
@@ -49,9 +46,8 @@ fn arity1_list_command_accepts_list_arg() {
         &mut mock,
     )
     .unwrap();
-    let items: Vec<SteelVal> = vec!["rust".into_steelval().unwrap()];
-    let list_val = items.into_steelval().unwrap();
-    let result = h.call_steel_cmd_by_name("needs-list", vec![list_val], &mut mock);
+    let list_val = ScriptValue::List(vec![ScriptValue::String("rust".to_owned())]);
+    let result = h.call_script_cmd_by_name("needs-list", vec![list_val], &mut mock);
     assert!(
         result.is_ok(),
         "expected Ok for valid list arg, got: {:?}",
@@ -74,7 +70,7 @@ fn load_plugin_runtime_guard_fires() {
     .unwrap();
 
     let err = h
-        .call_steel_cmd_by_name("try-load", vec![], &mut mock)
+        .call_script_cmd_by_name("try-load", vec![], &mut mock)
         .unwrap_err();
     assert!(
         err.message.contains("top level") || err.message.contains("init.scm"),

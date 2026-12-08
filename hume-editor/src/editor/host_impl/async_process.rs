@@ -54,7 +54,7 @@ impl<'a> AsyncProcessHost for EditorHostImpl<'a> {
                 self.state.config.async_jobs.insert(id, PendingJob::Ended);
                 self.state.queue_job_callback(
                     id,
-                    hume_scripting::SteelCall::new(
+                    hume_scripting::ScriptCall::new(
                         callback,
                         async_callback_args(JobResult::failed(e.to_string())),
                     ),

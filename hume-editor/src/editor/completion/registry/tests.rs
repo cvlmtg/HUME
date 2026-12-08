@@ -1,12 +1,11 @@
 use super::*;
-use steel::rvals::SteelVal;
 
 fn steel_buffer_entry(name: &str) -> BufferSourceEntry {
     BufferSourceEntry {
         name: name.into(),
         match_kind: MatchKind::Fuzzy,
         priority: 0,
-        proc: hume_scripting::Callback::for_test(SteelVal::Void),
+        proc: hume_scripting::Callback::for_test(hume_scripting::ScriptValue::Bool(false)),
         resolve: false,
         cancel: None,
         token_chars: "".into(),
@@ -19,7 +18,7 @@ fn steel_minibuf_entry(name: &str) -> MinibufSourceEntry {
         name: name.into(),
         match_kind: MatchKind::Fuzzy,
         body: MinibufBody::Steel {
-            proc: hume_scripting::Callback::for_test(SteelVal::Void),
+            proc: hume_scripting::Callback::for_test(hume_scripting::ScriptValue::Bool(false)),
             cancel: None,
         },
     }

@@ -56,3 +56,81 @@ fn only_values_that_can_reach_the_heap_are_rooted() {
         assert!(Rooted::new(value).is_rooted(), "{source}");
     }
 }
+
+/// A queued call whose argument reaches a closure over a `(box …)` only
+/// through `arg`, run after every other handle on the closure is gone. The
+/// callee collects, then reads the box.
+fn queued_closure_reads_its_box(arg: impl FnOnce(Rooted) -> crate::ScriptValue, read: &str) {
+    use crate::testing::null_host::NullHost;
+
+    let mut host = crate::ScriptingHost::for_testing(&hume_platform::dirs::Dirs::none());
+    let closure = host
+        .eval_source_for_value(
+            r#"(let ((cell (box "alive"))) (lambda () (unbox cell)))"#,
+            &mut NullHost,
+        )
+        .expect("the closure evaluates");
+    let callee = host
+        .eval_source_for_value(
+            &format!(
+                r#"(lambda (arg) {CHURN} (let ((got {read})) (if (equal? got "alive") #t (error "read" got))))"#
+            ),
+            &mut NullHost,
+        )
+        .expect("the callee evaluates");
+    let call = crate::ScriptCall::new(Callback::of_user(callee), vec![arg(closure)]);
+
+    let result = host.run_script_calls(vec![call], &mut NullHost);
+
+    assert!(result.is_ok(), "{result:?}");
+}
+
+#[test]
+fn a_held_argument_stays_rooted_until_the_call_returns() {
+    queued_closure_reads_its_box(crate::ScriptValue::Held, "(arg)");
+}
+
+#[test]
+fn a_held_value_inside_a_pair_stays_rooted_until_the_call_returns() {
+    queued_closure_reads_its_box(
+        |closure| {
+            crate::ScriptValue::Pair(
+                Box::new(crate::ScriptValue::Held(closure)),
+                Box::new(crate::ScriptValue::Int(0)),
+            )
+        },
+        "((car arg))",
+    );
+}
+
+#[test]
+fn a_test_reads_structural_values_back_as_data() {
+    use crate::ScriptValue;
+
+    let mut engine = Engine::new();
+    let read =
+        Rooted::new(last_value(&mut engine, r#"(list 1 #\a "s" #f (list))"#)).read_for_test();
+
+    assert_eq!(
+        read,
+        ScriptValue::List(vec![
+            ScriptValue::Int(1),
+            ScriptValue::Char('a'),
+            ScriptValue::String("s".to_owned()),
+            ScriptValue::Bool(false),
+            ScriptValue::List(Vec::new()),
+        ])
+    );
+}
+
+#[test]
+fn a_test_reads_a_closure_or_void_back_as_held() {
+    let mut engine = Engine::new();
+    for source in ["(lambda () 1)", "(if #f #f)"] {
+        let rooted = Rooted::new(last_value(&mut engine, source));
+        assert!(
+            matches!(rooted.read_for_test(), crate::ScriptValue::Held(held) if held == rooted),
+            "{source}"
+        );
+    }
+}

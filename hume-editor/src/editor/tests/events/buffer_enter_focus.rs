@@ -200,7 +200,7 @@ fn pane_focus_write_and_buffer_write_in_one_pass_coalesce_into_one_event() {
 /// the real host (`switch-to-buffer!`/`open-buffer!` are gated to
 /// `Command`/`PluginActivation` mode, unavailable to `MockHost`); both are
 /// legal from inside a fired hook, which runs under `Command` mode
-/// (`ScriptingHost::run_steel_calls`).
+/// (`ScriptingHost::run_script_calls`).
 ///
 /// A diff taken once before the drain loop would log only one "entered" and
 /// pick up the handler's own switch a `settle()` later.
@@ -257,7 +257,7 @@ fn handler_driven_switch_produces_a_second_on_buffer_enter_in_the_same_settle_ca
 /// mechanism, since regaining terminal focus may be relevant to every open
 /// buffer, not just the focused one.
 ///
-/// A missing raise site, a wrong Steel name, or a non-empty `into_steel_args`
+/// A missing raise site, a wrong Steel name, or a non-empty `into_script_args`
 /// payload would each break this test.
 #[test]
 fn on_focus_gained_fires_from_handle_input_and_settle_with_no_args() {
@@ -299,7 +299,7 @@ fn on_focus_gained_fires_from_handle_input_and_settle_with_no_args() {
 ///
 /// The raise has to exist, sit after the write (and off the buffer-scoped
 /// `apply_buffer` path), use the right Steel name, and pass the right pair
-/// through `into_steel_args`.
+/// through `into_script_args`.
 #[test]
 fn on_option_change_fires_key_and_value_after_a_set_global() {
     use crate::testing::MockHost;

@@ -43,39 +43,29 @@ mod rooted;
 #[cfg(any(test, feature = "test-util"))]
 pub mod testing;
 mod types;
+mod value;
 mod visibility;
 pub use visibility::{Audience, BufferVisibility};
 pub(crate) mod watchdog;
 
 // ── Public API re-exports ─────────────────────────────────────────────────────
 // Types the editor and editor tests use directly.
-pub use builtins::args::symbol_hash;
-pub use builtins::args::{line_range_list_value, line_range_value};
-pub use builtins::commands::count_to_steel;
-pub use builtins::diff::hunk_list_value;
-pub use builtins::ids::{DocPos, DocRange, DocUri, ServerRef, SteelPane};
+pub use builtins::ids::{DocPos, DocRange, DocUri, ServerRef};
 pub use command_procs::{CommandProc, MappableProc, TypedProc};
 pub use eval::HeldHandlers;
 pub use host::{PendingCompletionSource, PendingTarget};
 pub use keys::parse_key_stream;
 pub use lazy::PluginStatus;
-pub use rooted::{Callback, Rooted, SteelCall};
+pub use rooted::{Callback, Rooted, ScriptCall};
 pub use types::{
     CapabilityQuery, ConcealOverlaps, ConcealSpec, ConcealSpecSpan, ConcealSpecText, DocSpan,
     Effect, EvalError, GrammarReg, LspErrKind, LspRoute, LspServerStatusEntry, LspServerTarget,
     Params, PendingLanguageReg, PendingLspNotify, PendingLspRequest, PendingLspServerOp,
     PendingLspServerReg, RequestMode, RequestParams, RouteSpec, ScopedSpans, SteelCmdBody,
     SteelCmdDef, SteelTypedCmdBody, SteelTypedCmdDef, TextFormatSpec, TriggerScope,
-    VirtualLineSpec, WhenUnavailable, lsp_err_value,
+    VirtualLineSpec, WhenUnavailable,
 };
-// Test-only external visibility: the editor's own test suite arms/cancels a
-// real watchdog directly (hume-editor/tests/scripting.rs) rather than
-// through a ScriptingHost eval entry point. Outside test/test-util builds,
-// `EvalWatchdog` is still needed unqualified below (the `watchdog` field),
-// just not re-exported past this crate.
-#[cfg(any(test, feature = "test-util"))]
-pub use watchdog::EvalWatchdog;
-#[cfg(not(any(test, feature = "test-util")))]
+pub use value::ScriptValue;
 use watchdog::EvalWatchdog;
 // Test-only external visibility: every test crate that builds `.scm` source
 // by interpolating a real filesystem path (`open-buffer!`, `picker!`, …)
@@ -144,7 +134,7 @@ pub(crate) struct HostState {
     /// Drained by the editor via `take_pending_messages()`.
     pending_messages: Vec<(Severity, String)>,
     /// Side effects queued by Steel builtins, in push order. Each eval entry
-    /// point (`call_steel_cmd`, `fire_hook`, `run_steel_calls`, `eval_init`,
+    /// point (`call_script_cmd`, `fire_hook`, `run_script_calls`, `eval_init`,
     /// `activate_plugin_inline`) drains exactly what it pushed back out on
     /// success (`Vec<Effect>`). On error it drains only the entries committed
     /// by a nested successful plugin activation (`QueuedEffect::committed`);
@@ -209,6 +199,8 @@ pub struct ScriptingHost {
     /// Disjoint from `steel`, so the VM and the state a `SteelCtx` borrows
     /// can be borrowed at once (NLL field-split).
     state: HostState,
+    /// Builds the interpreter values of the arguments a call is made with.
+    converter: value::ArgConverter,
 }
 
 impl ScriptingHost {
@@ -229,6 +221,7 @@ impl ScriptingHost {
         Self {
             steel,
             state: HostState::new(dirs, watchdog),
+            converter: value::ArgConverter::default(),
         }
     }
 

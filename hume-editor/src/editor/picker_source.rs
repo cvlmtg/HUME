@@ -6,7 +6,6 @@ use std::sync::Arc;
 
 use hume_platform::process::line_source::SpawnedLineSource;
 use hume_scripting::host::PickerSourceOpts;
-use steel::rvals::SteelVal;
 
 use super::input_stack::PickerItem;
 use super::input_stack::picker::{session_for_feed, session_for_token};
@@ -88,7 +87,7 @@ impl Editor {
                 // without that flag. `payload` keeps the raw byte so a
                 // plugin can split a path that contains a colon.
                 display: line.replace('\0', ":"),
-                payload: hume_scripting::Rooted::new(SteelVal::StringV(line.into())),
+                payload: hume_scripting::ScriptValue::String(line),
             })
             .collect();
         session.source_batch(items, disconnected);

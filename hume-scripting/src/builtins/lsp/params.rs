@@ -4,7 +4,7 @@
 use steel::rvals::SteelVal;
 
 use crate::SteelCtx;
-use crate::host::{PositionParams, RangeParams, RangesParams, ShownHandle, token_to_steel};
+use crate::host::{PositionParams, RangeParams, RangesParams, ShownHandle, token_value};
 use hume_core::BufferId;
 
 use crate::builtins::SteelResult;
@@ -72,7 +72,7 @@ pub(crate) fn track_position(ctx: &mut SteelCtx, pane: ShownHandle) -> SteelResu
         .require(|h| h.lsp())?
         .track_position(pane)
         .map_err(generic_err)?;
-    Ok(token_to_steel(token))
+    Ok(token_value(token))
 }
 
 /// `(tracked-position-params token)` → the `lsp-position-params` shape for

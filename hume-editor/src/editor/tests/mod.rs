@@ -483,16 +483,29 @@ fn reload_from_dump(ed: &mut Editor, text: &str) {
 /// Every queued `PendingWork::Call` in `pending_work`, in FIFO order,
 /// ignoring any interleaved `Event` items, for tests that assert on
 /// specific queued callbacks (an `lsp-request!`/timer/prompt/menu/drawer/
-/// picker callback).
-fn pending_calls(ed: &Editor) -> Vec<(steel::rvals::SteelVal, Vec<steel::rvals::SteelVal>)> {
+/// picker callback). The proc and each held argument read back as
+/// `Rooted::read_for_test` reads them.
+fn pending_calls(
+    ed: &Editor,
+) -> Vec<(
+    hume_scripting::ScriptValue,
+    Vec<hume_scripting::ScriptValue>,
+)> {
+    use hume_scripting::ScriptValue;
     ed.state
         .config
         .pending_work
         .iter()
         .filter_map(|w| match w {
             crate::editor::event::PendingWork::Call { call, .. } => Some((
-                call.proc().value().clone(),
-                call.args().iter().map(|arg| arg.value().clone()).collect(),
+                call.proc().read_for_test(),
+                call.args()
+                    .iter()
+                    .map(|arg| match arg {
+                        ScriptValue::Held(held) => held.read_for_test(),
+                        built => built.clone(),
+                    })
+                    .collect(),
             )),
             crate::editor::event::PendingWork::Event(_) => None,
         })
@@ -709,7 +722,9 @@ pub(in crate::editor) fn script_rows(
                 content: hume_rope::spanned::SpannedText::plain(s.to_string()),
                 selected_scope: None,
             };
-            let payload = hume_scripting::Rooted::new(steel::rvals::SteelVal::StringV((*s).into()));
+            let payload = hume_scripting::Rooted::for_test(hume_scripting::ScriptValue::String(
+                s.to_string(),
+            ));
             (display, payload)
         })
         .collect();
@@ -725,7 +740,7 @@ pub(in crate::editor) fn drawer_items(items: &[&str]) -> hume_scripting::host::D
 /// `Enter` calls `on_select`.
 pub(in crate::editor) fn plain_drawer(
     items: &[&str],
-    on_select: steel::rvals::SteelVal,
+    on_select: hume_scripting::ScriptValue,
 ) -> crate::editor::input_stack::DrawerLayer {
     use crate::editor::input_stack::{DrawerLayer, DrawerRows};
     let rows = DrawerRows::script(
@@ -751,7 +766,7 @@ fn open_drawer_via_host(ed: &mut Editor, items: &[&str]) -> hume_core::HostToken
         .show_drawer_list(
             hume_scripting::host::FocusedHandle::for_test(pane),
             drawer_items(items),
-            hume_scripting::Callback::for_test(steel::rvals::SteelVal::Void),
+            hume_scripting::Callback::for_test(hume_scripting::ScriptValue::Bool(false)),
             0,
             hume_core::TruncateEnd::Tail,
         )
@@ -790,9 +805,9 @@ fn open_live_test_picker(ed: &mut Editor) {
                 truncate: hume_core::TruncateEnd::Head,
                 ..Default::default()
             },
-            on_query_change: hume_scripting::Callback::for_test(steel::rvals::SteelVal::StringV(
-                "on-query-change".into(),
-            )),
+            on_query_change: hume_scripting::Callback::for_test(
+                hume_scripting::ScriptValue::String("on-query-change".to_owned()),
+            ),
         },
     )
     .expect("an empty keymap binds no key twice");

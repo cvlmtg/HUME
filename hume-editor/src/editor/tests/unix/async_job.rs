@@ -8,8 +8,8 @@ use super::*;
 use std::time::{Duration, Instant};
 
 use hume_platform::path::test_support::write_program;
+use hume_scripting::ScriptValue;
 use hume_scripting::host::{AsyncProcessHost, JobHandle};
-use steel::rvals::SteelVal;
 
 use crate::editor::async_job::PendingJob;
 use crate::editor::host_impl::EditorHostImpl;
@@ -23,18 +23,23 @@ fn awaits_last_callback(ed: &Editor, id: JobHandle) -> bool {
         .is_some_and(|pending| matches!(pending, PendingJob::Ended))
 }
 
-/// Field `key` of the one process-result hash a callback was queued with.
-fn result_field(call_args: &[SteelVal], key: &str) -> SteelVal {
-    let [SteelVal::HashMapV(result)] = call_args else {
-        panic!("expected one result hash, got {call_args:?}");
+/// The stdout, stderr and exit code of the one process result a callback
+/// was queued with.
+fn process_result(call_args: &[ScriptValue]) -> (&str, &str, Option<i32>) {
+    let [
+        ScriptValue::Process {
+            stdout,
+            stderr,
+            status,
+        },
+    ] = call_args
+    else {
+        panic!("expected one process result, got {call_args:?}");
     };
-    result
-        .get(&SteelVal::SymbolV(key.into()))
-        .cloned()
-        .unwrap_or_else(|| panic!("no '{key} in {result:?}"))
+    (stdout, stderr, status.and_then(|status| status.code()))
 }
 
-fn spawn_async(ed: &mut Editor, cmd: &str, args: Vec<String>, callback: SteelVal) -> JobHandle {
+fn spawn_async(ed: &mut Editor, cmd: &str, args: Vec<String>, callback: ScriptValue) -> JobHandle {
     let cwd = ed.state.cwd.to_path_buf();
     EditorHostImpl::new(&mut ed.state, &mut ed.view).spawn_async(
         cmd,
@@ -48,25 +53,14 @@ fn spawn_async(ed: &mut Editor, cmd: &str, args: Vec<String>, callback: SteelVal
 fn end_to_end_drain_delivers_the_full_result_exactly_once() {
     let mut ed = editor_from("-[a]>bc\n");
     let args = vec!["-c".to_string(), "printf 'hi'".to_string()];
-    let id = spawn_async(&mut ed, "sh", args, SteelVal::BoolV(false));
+    let id = spawn_async(&mut ed, "sh", args, ScriptValue::Bool(false));
 
     drain_sources_until(&mut ed, |ed| !ed.state.config.pending_work.is_empty());
 
     assert!(awaits_last_callback(&ed, id));
     assert_eq!(pending_calls(&ed).len(), 1);
     let (_, call_args) = pending_calls(&ed).remove(0);
-    assert_eq!(
-        [
-            result_field(&call_args, "stdout"),
-            result_field(&call_args, "stderr"),
-            result_field(&call_args, "exit"),
-        ],
-        [
-            SteelVal::StringV("hi".into()),
-            SteelVal::StringV("".into()),
-            SteelVal::IntV(0),
-        ]
-    );
+    assert_eq!(process_result(&call_args), ("hi", "", Some(0)));
 
     // Draining again must not re-queue the same completion.
     ed.state.config.pending_work.clear();
@@ -78,28 +72,25 @@ fn end_to_end_drain_delivers_the_full_result_exactly_once() {
 fn nonzero_exit_and_stderr_reach_the_callback() {
     let mut ed = editor_from("-[a]>bc\n");
     let args = vec!["-c".to_string(), "echo boom >&2; exit 3".to_string()];
-    spawn_async(&mut ed, "sh", args, SteelVal::BoolV(false));
+    spawn_async(&mut ed, "sh", args, ScriptValue::Bool(false));
 
     drain_sources_until(&mut ed, |ed| !ed.state.config.pending_work.is_empty());
 
     let (_, call_args) = pending_calls(&ed).remove(0);
-    assert_eq!(
-        result_field(&call_args, "stderr"),
-        SteelVal::StringV("boom\n".into())
-    );
-    assert_eq!(result_field(&call_args, "exit"), SteelVal::IntV(3));
+    let (_, stderr, exit) = process_result(&call_args);
+    assert_eq!((stderr, exit), ("boom\n", Some(3)));
 }
 
 #[test]
 fn a_child_killed_by_a_signal_has_no_exit_code() {
     let mut ed = editor_from("-[a]>bc\n");
     let args = vec!["-c".to_string(), "kill -9 $$".to_string()];
-    spawn_async(&mut ed, "sh", args, SteelVal::BoolV(false));
+    spawn_async(&mut ed, "sh", args, ScriptValue::Bool(false));
 
     drain_sources_until(&mut ed, |ed| !ed.state.config.pending_work.is_empty());
 
     let (_, call_args) = pending_calls(&ed).remove(0);
-    assert_eq!(result_field(&call_args, "exit"), SteelVal::BoolV(false));
+    assert_eq!(process_result(&call_args).2, None);
 }
 
 #[test]
@@ -109,7 +100,7 @@ fn missing_binary_fires_the_callback_synchronously_with_no_exit_code() {
         &mut ed,
         "definitely-not-a-real-binary-xyz",
         vec![],
-        SteelVal::BoolV(false),
+        ScriptValue::Bool(false),
     );
 
     // No drain needed: a spawn failure queues its callback immediately,
@@ -117,14 +108,8 @@ fn missing_binary_fires_the_callback_synchronously_with_no_exit_code() {
     assert!(awaits_last_callback(&ed, id));
     assert_eq!(pending_calls(&ed).len(), 1);
     let (_, call_args) = pending_calls(&ed).remove(0);
-    assert_eq!(
-        result_field(&call_args, "stdout"),
-        SteelVal::StringV("".into())
-    );
-    assert_eq!(result_field(&call_args, "exit"), SteelVal::BoolV(false));
-    let SteelVal::StringV(stderr) = result_field(&call_args, "stderr") else {
-        panic!("expected a string stderr arg");
-    };
+    let (stdout, stderr, exit) = process_result(&call_args);
+    assert_eq!((stdout, exit), ("", None));
     assert!(
         stderr.contains("definitely-not-a-real-binary-xyz"),
         "got: {stderr:?}"
@@ -135,7 +120,7 @@ fn missing_binary_fires_the_callback_synchronously_with_no_exit_code() {
 fn cancel_kills_the_child_and_drops_the_callback_without_firing_it() {
     let mut ed = editor_from("-[a]>bc\n");
     let args = vec!["30".to_string()];
-    let id = spawn_async(&mut ed, "sleep", args, SteelVal::BoolV(false));
+    let id = spawn_async(&mut ed, "sleep", args, ScriptValue::Bool(false));
 
     let pid = ed
         .state
@@ -179,7 +164,7 @@ fn scan_programs(ed: &mut Editor, prefix: &str) -> JobHandle {
         .scan_programs(
             prefix.to_owned(),
             Vec::new(),
-            hume_scripting::Callback::for_test(SteelVal::BoolV(false)),
+            hume_scripting::Callback::for_test(hume_scripting::ScriptValue::Bool(false)),
         )
         .expect("scan started")
 }
@@ -189,11 +174,11 @@ fn scan_reports(ed: &Editor) -> Vec<(Vec<String>, bool)> {
     pending_calls(ed)
         .into_iter()
         .map(|(_, args)| match args.as_slice() {
-            [SteelVal::ListV(names), SteelVal::BoolV(done)] => (
+            [ScriptValue::List(names), ScriptValue::Bool(done)] => (
                 names
                     .iter()
                     .map(|name| match name {
-                        SteelVal::StringV(s) => s.to_string(),
+                        ScriptValue::String(s) => s.clone(),
                         other => panic!("not a name: {other:?}"),
                     })
                     .collect(),

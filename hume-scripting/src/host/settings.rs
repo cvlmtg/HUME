@@ -4,7 +4,7 @@ use hume_core::{BufferId, BufferOptionWrite, OptionInput, OptionValue};
 
 /// `value` as a script reads it back: a word list as a list of strings, the
 /// statusline as `(hash 'left 'center 'right)`, the hash `set-option!` takes.
-pub fn option_value_to_steel(value: OptionValue) -> steel::rvals::SteelVal {
+pub(crate) fn option_value_to_steel(value: OptionValue) -> steel::rvals::SteelVal {
     use steel::rvals::SteelVal;
     match value {
         OptionValue::Bool(b) => SteelVal::BoolV(b),

@@ -3,14 +3,13 @@
 
 use super::*;
 use crate::editor::tests::{key, key_backspace, key_ctrl, key_left};
-use steel::rvals::SteelVal;
 
 fn items(displays: &[&str]) -> Vec<PickerItem> {
     displays.iter().map(|d| item(d)).collect()
 }
 
-fn dummy_on_select() -> SteelVal {
-    SteelVal::BoolV(false)
+fn dummy_on_select() -> ScriptValue {
+    ScriptValue::Bool(false)
 }
 
 fn open_with(opts: PickerOpts, items: Vec<PickerItem>) -> PickerSession {
@@ -49,14 +48,14 @@ fn open_live() -> PickerSession {
     .expect("an empty keymap binds no key twice")
 }
 
-fn selected_payload(s: &PickerSession) -> Option<SteelVal> {
-    s.selected_index().map(|i| s.payload(i).value().clone())
+fn selected_payload(s: &PickerSession) -> Option<ScriptValue> {
+    s.selected_index().map(|i| s.payload(i).clone())
 }
 
-fn payload_str(v: &SteelVal) -> &str {
+fn payload_str(v: &ScriptValue) -> &str {
     match v {
-        SteelVal::StringV(s) => s.as_str(),
-        other => panic!("expected StringV payload, got {other:?}"),
+        ScriptValue::String(s) => s,
+        other => panic!("expected a string payload, got {other:?}"),
     }
 }
 
@@ -382,13 +381,13 @@ fn equal_scores_tie_break_by_insertion_order() {
     for i in 0..TIER {
         tagged.push(PickerItem {
             display: "fxxbxx".to_string(),
-            payload: Rooted::new(SteelVal::StringV(format!("low{i}").into())),
+            payload: ScriptValue::String(format!("low{i}")),
         });
     }
     for i in 0..TIER {
         tagged.push(PickerItem {
             display: "foo/bar".to_string(),
-            payload: Rooted::new(SteelVal::StringV(format!("high{i}").into())),
+            payload: ScriptValue::String(format!("high{i}")),
         });
     }
     s.push(tagged);

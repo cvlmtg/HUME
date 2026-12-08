@@ -2,8 +2,7 @@
 //! written back. The `|` line's completion they drive is in `pipe.rs`.
 
 use super::*;
-use hume_scripting::ScriptingHost;
-use steel::rvals::SteelVal;
+use hume_scripting::{ScriptValue, ScriptingHost};
 
 /// Marks the cursor in a test line; `|` would read as an operator.
 const CURSOR: char = '‸';
@@ -33,14 +32,15 @@ fn scheme_str(s: &str) -> String {
     out
 }
 
-fn eval(host: &mut ScriptingHost, source: &str) -> SteelVal {
+fn eval(host: &mut ScriptingHost, source: &str) -> ScriptValue {
     host.eval_source_for_value(source, &mut crate::testing::MockHost::new())
         .unwrap_or_else(|e| panic!("{source}: {e}"))
+        .read_for_test()
 }
 
 fn eval_string(host: &mut ScriptingHost, source: &str) -> String {
     match eval(host, source) {
-        SteelVal::StringV(s) => s.to_string(),
+        ScriptValue::String(s) => s,
         other => panic!("{source}: expected a string, got {other:?}"),
     }
 }
@@ -64,9 +64,9 @@ impl Word {
     }
 }
 
-fn string_of(value: &SteelVal) -> String {
+fn string_of(value: &ScriptValue) -> String {
     match value {
-        SteelVal::StringV(s) => s.to_string(),
+        ScriptValue::String(s) => s.clone(),
         other => panic!("expected a string, got {other:?}"),
     }
 }
@@ -79,7 +79,7 @@ fn parse(host: &mut ScriptingHost, dialect: &str, line: &str) -> Word {
         .position(|c| c == CURSOR)
         .unwrap_or(line.chars().count());
     let input = line.replacen(CURSOR, "", 1);
-    let SteelVal::ListV(fields) = eval(
+    let ScriptValue::List(fields) = eval(
         host,
         &format!(
             "(let ((w (shell/{dialect}-parse {} {cursor})))
@@ -91,11 +91,10 @@ fn parse(host: &mut ScriptingHost, dialect: &str, line: &str) -> Word {
     ) else {
         panic!("expected a list");
     };
-    let fields: Vec<SteelVal> = fields.iter().cloned().collect();
     let [
-        SteelVal::IntV(start),
-        SteelVal::IntV(end),
-        SteelVal::BoolV(command),
+        ScriptValue::Int(start),
+        ScriptValue::Int(end),
+        ScriptValue::Bool(command),
         typed,
         dir,
         open,
@@ -114,8 +113,8 @@ fn parse(host: &mut ScriptingHost, dialect: &str, line: &str) -> Word {
         typed: string_of(typed),
         dir: string_of(dir),
         open: match open {
-            SteelVal::CharV(c) => Some(*c),
-            SteelVal::BoolV(false) => None,
+            ScriptValue::Char(c) => Some(*c),
+            ScriptValue::Bool(false) => None,
             other => panic!("open is a quote or #f, got {other:?}"),
         },
         prefix: string_of(prefix),
@@ -225,14 +224,14 @@ fn a_dialect_is_chosen_by_the_shell_program_file() {
                         scheme_str(program)
                     )
                 ),
-                SteelVal::BoolV(true)
+                ScriptValue::Bool(true)
             ),
             "{program}"
         );
     }
     assert!(matches!(
         eval(&mut host, "(%shell-dialect-for \"nu\")"),
-        SteelVal::BoolV(false)
+        ScriptValue::Bool(false)
     ));
 }
 
@@ -246,11 +245,11 @@ fn a_dialect_registered_later_replaces_one_of_the_same_name() {
     );
     assert!(matches!(
         eval(&mut host, "(%shell-dialect-for \"sh\")"),
-        SteelVal::BoolV(false)
+        ScriptValue::Bool(false)
     ));
     assert!(!matches!(
         eval(&mut host, "(%shell-dialect-for \"probe-sh\")"),
-        SteelVal::BoolV(false)
+        ScriptValue::Bool(false)
     ));
 }
 

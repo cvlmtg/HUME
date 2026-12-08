@@ -1,12 +1,11 @@
 use hume_core::{BufferId, PaneHandle};
-use hume_scripting::ServerRef;
-use steel::rvals::SteelVal;
+use hume_scripting::{ScriptValue, ServerRef};
 
 use super::*;
 
 /// One sample per variant. A `const` slice is impossible because variants
 /// carry `String`/`serde_json::Value` payloads. Field values are distinctive (not defaults) so the shape tests
-/// below can tell fields apart if `into_steel_args` ever swaps two of them.
+/// below can tell fields apart if `into_script_args` ever swaps two of them.
 fn all_variants() -> Vec<EditorEvent> {
     let buffer = BufferId::default();
     let [pane] = hume_core::fresh_ids();
@@ -123,7 +122,7 @@ fn every_variant_has_a_name_and_matches_the_known_names_table() {
     );
 }
 
-/// Every event's declared arg count is the one its own `into_steel_args`
+/// Every event's declared arg count is the one its own `into_script_args`
 /// produces, it is about a buffer when it names one and only then, and only
 /// the held event is marked held.
 #[test]
@@ -134,7 +133,7 @@ fn every_event_declares_the_args_it_passes_and_its_subject() {
             Some(_) => EventSubject::Buffer,
             None => EventSubject::Editor,
         };
-        let args = event.into_steel_args().len();
+        let args = event.into_script_args().len();
         assert_eq!(
             event_shape(name),
             Some(EventShape {
@@ -149,7 +148,7 @@ fn every_event_declares_the_args_it_passes_and_its_subject() {
         target: PaneHandle::buffer_only(BufferId::default()),
     };
     let name = held.name();
-    let args = held.into_steel_args().len();
+    let args = held.into_script_args().len();
     assert_eq!(
         event_shape(name),
         Some(EventShape {
@@ -170,27 +169,14 @@ fn every_event_declares_the_args_it_passes_and_its_subject() {
     assert_eq!(event_shape("on-no-such-event"), None);
 }
 
-// ── into_steel_args shape table ──────────────────────────────────────────────────
+// ── into_script_args shape table ─────────────────────────────────────────────────
 //
-// Expected values are written by hand from the documented Steel contract,
-// never derived from `into_steel_args` itself. Swapping or dropping a field in a
-// `into_steel_args` match arm makes the matching row fail.
+// Expected values are written by hand from the documented script contract,
+// never derived from `into_script_args` itself. Swapping or dropping a field in
+// a `into_script_args` match arm makes the matching row fail.
 
-/// `SteelPane` doesn't expose its inner `PaneHandle` outside
-/// `hume-scripting`, so compare the wrapped `SteelVal` for equality against a
-/// freshly wrapped `expected` instead of unwrapping.
-fn assert_steel_pane(args: &[SteelVal], idx: usize, expected: PaneHandle) {
-    assert_eq!(
-        args[idx],
-        hume_scripting::SteelPane::new(expected).into_steel_val()
-    );
-}
-
-fn steel_string(args: &[SteelVal], idx: usize) -> String {
-    match &args[idx] {
-        SteelVal::StringV(s) => s.to_string(),
-        other => panic!("expected a StringV, got {other:?}"),
-    }
+fn pane(handle: PaneHandle) -> ScriptValue {
+    ScriptValue::Pane(handle)
 }
 
 #[test]
@@ -208,14 +194,16 @@ fn buffer_only_events_carry_one_pane_less_handle_arg() {
         EditorEvent::OnSyntaxChanged { buffer },
     ] {
         let label = format!("{event:?}");
-        let args = event.into_steel_args();
-        assert_eq!(args.len(), 1, "{label} must carry exactly one arg");
-        assert_steel_pane(&args, 0, PaneHandle::buffer_only(buffer));
+        assert_eq!(
+            event.into_script_args(),
+            vec![pane(PaneHandle::buffer_only(buffer))],
+            "{label} must carry exactly its buffer's handle"
+        );
     }
 }
 
-/// `OnTextChanged` carries its pane-less handle, then the hunks as a list,
-/// or `#f` when the buffer could not say what changed.
+/// `OnTextChanged` carries its pane-less handle, then the hunks, or `None`
+/// when the buffer could not say what changed.
 #[test]
 fn text_changed_carries_a_pane_less_handle_and_its_hunks() {
     let buffer = BufferId::default();
@@ -228,24 +216,29 @@ fn text_changed_carries_a_pane_less_handle_and_its_hunks() {
     };
     let args = EditorEvent::OnTextChanged {
         buffer,
-        changes: Some(vec![hunk]),
+        changes: Some(vec![hunk.clone()]),
     }
-    .into_steel_args();
-    assert_eq!(args.len(), 2);
-    assert_steel_pane(&args, 0, PaneHandle::buffer_only(buffer));
-    assert!(
-        matches!(&args[1], SteelVal::ListV(hunks) if hunks.len() == 1),
-        "expected a one-hunk list, got {:?}",
-        args[1]
+    .into_script_args();
+    assert_eq!(
+        args,
+        vec![
+            pane(PaneHandle::buffer_only(buffer)),
+            ScriptValue::Hunks(Some(vec![hunk])),
+        ]
     );
 
     let args = EditorEvent::OnTextChanged {
         buffer,
         changes: None,
     }
-    .into_steel_args();
-    assert_eq!(args.len(), 2);
-    assert_eq!(args[1], SteelVal::BoolV(false));
+    .into_script_args();
+    assert_eq!(
+        args,
+        vec![
+            pane(PaneHandle::buffer_only(buffer)),
+            ScriptValue::Hunks(None)
+        ]
+    );
 }
 
 /// `OnBufferEnter` carries a pane too, always `Some`, since a buffer only
@@ -254,12 +247,10 @@ fn text_changed_carries_a_pane_less_handle_and_its_hunks() {
 #[test]
 fn on_buffer_enter_carries_its_pane() {
     let buffer = BufferId::default();
-    let [pane] = hume_core::fresh_ids();
-    let target = PaneHandle::with_pane(buffer, pane);
+    let [pane_id] = hume_core::fresh_ids();
+    let target = PaneHandle::with_pane(buffer, pane_id);
     let event = EditorEvent::OnBufferEnter { target };
-    let args = event.into_steel_args();
-    assert_eq!(args.len(), 1);
-    assert_steel_pane(&args, 0, target);
+    assert_eq!(event.into_script_args(), vec![pane(target)]);
 }
 
 /// `OnBeforeBufferSave` carries the pane that asked for the write, or no
@@ -267,39 +258,34 @@ fn on_buffer_enter_carries_its_pane() {
 #[test]
 fn on_before_buffer_save_passes_its_target_through() {
     let buffer = BufferId::default();
-    let [pane] = hume_core::fresh_ids();
+    let [pane_id] = hume_core::fresh_ids();
     for target in [
-        PaneHandle::with_pane(buffer, pane),
+        PaneHandle::with_pane(buffer, pane_id),
         PaneHandle::buffer_only(buffer),
     ] {
-        let args = HeldEvent::OnBeforeBufferSave { target }.into_steel_args();
-        assert_eq!(args.len(), 1);
-        assert_steel_pane(&args, 0, target);
+        let args = HeldEvent::OnBeforeBufferSave { target }.into_script_args();
+        assert_eq!(args, vec![pane(target)]);
     }
 }
 
 #[test]
 fn on_focus_gained_carries_no_args() {
     assert_eq!(
-        EditorEvent::OnFocusGained.into_steel_args().len(),
+        EditorEvent::OnFocusGained.into_script_args().len(),
         0,
         "on-focus-gained is payload-free: it sweeps every buffer, not one"
     );
 }
 
 #[test]
-fn on_mode_change_passes_symbols_built_in_steel_args_not_at_the_raise_site() {
+fn on_mode_change_passes_the_mode_names_as_symbols() {
     let event = EditorEvent::OnModeChange {
         from: Mode::Insert,
         to: Mode::Normal,
     };
-    let args = event.into_steel_args();
     assert_eq!(
-        args,
-        vec![
-            SteelVal::SymbolV("insert".into()),
-            SteelVal::SymbolV("normal".into())
-        ]
+        event.into_script_args(),
+        vec![ScriptValue::Symbol("insert"), ScriptValue::Symbol("normal")]
     );
 }
 
@@ -310,23 +296,31 @@ fn on_language_set_carries_buffer_and_language_name() {
         buffer,
         language: Some("python".into()),
     };
-    let args = event.into_steel_args();
-    assert_eq!(args.len(), 2);
-    assert_steel_pane(&args, 0, PaneHandle::buffer_only(buffer));
-    assert_eq!(steel_string(&args, 1), "python");
+    assert_eq!(
+        event.into_script_args(),
+        vec![
+            pane(PaneHandle::buffer_only(buffer)),
+            ScriptValue::String("python".to_owned())
+        ]
+    );
 }
 
 /// No language crosses as `""`, the value `get-buffer-option` returns and
 /// `set-buffer-option!` accepts for the same state.
 #[test]
 fn on_language_set_with_no_language_sends_empty_string() {
+    let buffer = BufferId::default();
     let event = EditorEvent::OnLanguageSet {
-        buffer: BufferId::default(),
+        buffer,
         language: None,
     };
-    let args = event.into_steel_args();
-    assert_eq!(args.len(), 2);
-    assert_eq!(steel_string(&args, 1), "");
+    assert_eq!(
+        event.into_script_args(),
+        vec![
+            pane(PaneHandle::buffer_only(buffer)),
+            ScriptValue::String(String::new())
+        ]
+    );
 }
 
 #[test]
@@ -342,10 +336,13 @@ fn on_lsp_attach_and_detach_carry_buffer_and_server() {
             server: sample_server(),
         },
     ] {
-        let args = event.into_steel_args();
-        assert_eq!(args.len(), 2);
-        assert_steel_pane(&args, 0, PaneHandle::buffer_only(buffer));
-        assert_eq!(ServerRef::from_steel_val(&args[1]), Some(sample_server()));
+        assert_eq!(
+            event.into_script_args(),
+            vec![
+                pane(PaneHandle::buffer_only(buffer)),
+                ScriptValue::Server(sample_server())
+            ]
+        );
     }
 }
 
@@ -353,48 +350,49 @@ fn on_lsp_attach_and_detach_carry_buffer_and_server() {
 #[test]
 fn on_viewport_change_carries_pane_line_range_and_header_lines() {
     let buffer = BufferId::default();
-    let [pane] = hume_core::fresh_ids();
-    let target = PaneHandle::with_pane(buffer, pane);
+    let [pane_id] = hume_core::fresh_ids();
+    let target = PaneHandle::with_pane(buffer, pane_id);
+    let visible = hume_rope::offset::ExclusiveRange::new(
+        hume_rope::line::ContentLine::new(3),
+        hume_rope::line::ContentLine::new(42),
+    );
     let event = EditorEvent::OnViewportChange {
         target,
         lines: crate::editor::geometry::ShownLines {
-            visible: hume_rope::offset::ExclusiveRange::new(
-                hume_rope::line::ContentLine::new(3),
-                hume_rope::line::ContentLine::new(42),
-            ),
+            visible,
             headers: Default::default(),
         },
     };
-    let args = event.into_steel_args();
-    assert_eq!(args.len(), 3);
-    assert_steel_pane(&args, 0, target);
     assert_eq!(
-        args[1],
-        hume_scripting::symbol_hash([
-            ("start-line", SteelVal::IntV(3)),
-            ("end-line", SteelVal::IntV(42)),
-        ])
+        event.into_script_args(),
+        vec![
+            pane(target),
+            ScriptValue::LineRange(visible),
+            ScriptValue::List(Vec::new())
+        ]
     );
-    assert_eq!(args[2], SteelVal::ListV(Default::default()));
 }
 
-/// `char` is a Steel char, the type `on-next-char!` and `call!` char
+/// `char` is a script char, the type `on-next-char!` and `call!` char
 /// operands use.
 #[test]
-fn on_trigger_char_sends_a_steel_char() {
+fn on_trigger_char_sends_a_char() {
     let buffer = BufferId::default();
-    let [pane] = hume_core::fresh_ids();
-    let target = PaneHandle::with_pane(buffer, pane);
+    let [pane_id] = hume_core::fresh_ids();
+    let target = PaneHandle::with_pane(buffer, pane_id);
     let event = EditorEvent::OnTriggerChar {
         target,
         ch: '.',
         source: "lsp".to_string(),
     };
-    let args = event.into_steel_args();
-    assert_eq!(args.len(), 3);
-    assert_steel_pane(&args, 0, target);
-    assert_eq!(args[1], SteelVal::CharV('.'));
-    assert_eq!(steel_string(&args, 2), "lsp");
+    assert_eq!(
+        event.into_script_args(),
+        vec![
+            pane(target),
+            ScriptValue::Char('.'),
+            ScriptValue::String("lsp".to_owned())
+        ]
+    );
 }
 
 /// `OnCompletionAccept`'s item crosses as an opaque `JsonHandle` onto the
@@ -402,37 +400,41 @@ fn on_trigger_char_sends_a_steel_char() {
 #[test]
 fn on_completion_accept_item_crosses_as_a_json_handle() {
     let buffer = BufferId::default();
-    let [pane] = hume_core::fresh_ids();
-    let target = PaneHandle::with_pane(buffer, pane);
-    let item = serde_json::json!({"label": "foo", "kind": 3});
+    let [pane_id] = hume_core::fresh_ids();
+    let target = PaneHandle::with_pane(buffer, pane_id);
+    let item =
+        hume_scripting::json::JsonHandle::new(serde_json::json!({"label": "foo", "kind": 3}));
     let event = EditorEvent::OnCompletionAccept {
         target,
-        item: hume_scripting::json::JsonHandle::new(item.clone()),
+        item: item.clone(),
     };
-    let args = event.into_steel_args();
-    assert_eq!(args.len(), 2);
-    assert_steel_pane(&args, 0, target);
-    let handle = hume_scripting::json::downcast_json_handle(&args[1])
-        .expect("item must cross as a JsonHandle");
-    assert_eq!(handle.value(), &item);
+    assert_eq!(
+        event.into_script_args(),
+        vec![pane(target), ScriptValue::JsonHandle(item)]
+    );
 }
 
 #[test]
 fn on_lsp_notification_carries_server_method_and_params_handle() {
-    let params = serde_json::json!({"x": 1});
+    let params = std::sync::Arc::new(serde_json::json!({"x": 1}));
+    let origin = hume_scripting::json::WireOrigin::Local;
     let event = EditorEvent::OnLspNotification {
         server: sample_server(),
         method: "custom/event".to_string(),
-        params: std::sync::Arc::new(params.clone()),
-        origin: hume_scripting::json::WireOrigin::Local,
+        params: params.clone(),
+        origin,
     };
-    let args = event.into_steel_args();
-    assert_eq!(args.len(), 3);
-    assert_eq!(ServerRef::from_steel_val(&args[0]), Some(sample_server()));
-    assert_eq!(steel_string(&args, 1), "custom/event");
-    let handle = hume_scripting::json::downcast_json_handle(&args[2])
-        .expect("params must cross as a JsonHandle");
-    assert_eq!(handle.value(), &params);
+    assert_eq!(
+        event.into_script_args(),
+        vec![
+            ScriptValue::Server(sample_server()),
+            ScriptValue::String("custom/event".to_owned()),
+            ScriptValue::Json {
+                value: params,
+                origin
+            }
+        ]
+    );
 }
 
 #[test]
@@ -441,10 +443,14 @@ fn on_option_change_carries_key_and_value_no_buffer_id() {
         key: "lsp-diagnostics-on-insert-line".to_string(),
         value: OptionValue::Bool(true),
     };
-    let args = event.into_steel_args();
-    assert_eq!(args.len(), 2, "payload is (key value), no buffer id");
-    assert_eq!(steel_string(&args, 0), "lsp-diagnostics-on-insert-line");
-    assert_eq!(args[1], SteelVal::BoolV(true));
+    assert_eq!(
+        event.into_script_args(),
+        vec![
+            ScriptValue::String("lsp-diagnostics-on-insert-line".to_owned()),
+            ScriptValue::Setting(OptionValue::Bool(true))
+        ],
+        "payload is (key value), no buffer id"
+    );
 }
 
 #[test]
@@ -453,5 +459,8 @@ fn on_option_change_passes_an_enum_value_as_its_name() {
         key: "indent-style".to_string(),
         value: OptionValue::Str("soft".to_string()),
     };
-    assert_eq!(event.into_steel_args()[1], SteelVal::StringV("soft".into()));
+    assert_eq!(
+        event.into_script_args()[1],
+        ScriptValue::Setting(OptionValue::Str("soft".to_string()))
+    );
 }

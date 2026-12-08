@@ -14,7 +14,7 @@ use hume_editing::tracked::Tracked;
 use hume_editing::word::{CharClass, WordChars};
 use hume_rope::cluster::ClusterStart;
 use hume_rope::offset::{CharOffset, ExclusiveRange};
-use hume_scripting::SteelCall;
+use hume_scripting::ScriptCall;
 
 use super::super::item::CompletionItem;
 use super::super::registry::{BufferSourceId, SourceRegistry};
@@ -324,7 +324,7 @@ impl BufferSession {
     /// The `#:cancel` calls for every request that ended without its
     /// answer since the last call: superseded by a newer call of its
     /// source, left by the cursor, or ended by [`Self::end_request`].
-    pub(in crate::editor) fn take_cancels(&mut self, sources: &SourceRegistry) -> Vec<SteelCall> {
+    pub(in crate::editor) fn take_cancels(&mut self, sources: &SourceRegistry) -> Vec<ScriptCall> {
         self.core.take_cancels(sources)
     }
 
@@ -589,7 +589,7 @@ fn token_text(text: &BufferText, start: CharOffset, head: CharOffset) -> String 
 }
 
 impl super::EndingSession for BufferSession {
-    fn end_requests(&mut self, sources: &SourceRegistry) -> Vec<SteelCall> {
+    fn end_requests(&mut self, sources: &SourceRegistry) -> Vec<ScriptCall> {
         self.core.end_requests(sources)
     }
 }

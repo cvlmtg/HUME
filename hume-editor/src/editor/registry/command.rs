@@ -531,7 +531,7 @@ impl NativeCommand {
 
 /// A command implemented as a Steel (Scheme) lambda.
 ///
-/// Dispatched by [`hume_scripting::ScriptingHost::call_steel_cmd`], which
+/// Dispatched by [`hume_scripting::ScriptingHost::call_script_cmd`], which
 /// applies `body.proc` directly; `call!` reaches it through
 /// `%dispatch-command!`, which applies it inside the VM.
 ///

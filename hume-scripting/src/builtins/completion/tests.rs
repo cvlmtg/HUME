@@ -45,7 +45,7 @@ fn register_full(
     register_completion_source(
         ctx,
         "src".into(),
-        crate::Callback::for_test(SteelVal::FuncV(dummy_proc)),
+        crate::Callback::of_user(crate::Rooted::new(SteelVal::FuncV(dummy_proc))),
         sym(target),
         sym(match_kind),
         SteelVal::IntV(priority),

@@ -17,9 +17,8 @@
 use hume_core::{AnswerEnd, HostToken, PaneId, Severity};
 use hume_engine::pipeline::EngineView;
 use hume_rope::offset::CharOffset;
-use hume_scripting::SteelCall;
-use hume_scripting::host::{EmittedWord, token_to_steel};
-use steel::rvals::SteelVal;
+use hume_scripting::host::EmittedWord;
+use hume_scripting::{ScriptCall, ScriptValue};
 
 use super::registry::{
     BufferSourceId, MinibufBody, MinibufSourceId, SourceRegistry, VisibleSources,
@@ -569,7 +568,7 @@ impl EditorState {
     }
 
     /// Queues each of `calls`, as [`Self::queue_steel_call`] does one.
-    pub(in crate::editor) fn queue_steel_calls(&mut self, calls: Vec<SteelCall>) {
+    pub(in crate::editor) fn queue_steel_calls(&mut self, calls: Vec<ScriptCall>) {
         for call in calls {
             self.queue_steel_call(call);
         }
@@ -591,7 +590,7 @@ fn invoke_buffer_sources(
     visible: &VisibleSources,
     pid: PaneId,
     head: CharOffset,
-) -> Vec<(HostToken, SteelCall)> {
+) -> Vec<(HostToken, ScriptCall)> {
     let bid = visible.buffer();
     let buf = buffers.get(bid);
     let text = buf.text();
@@ -606,12 +605,12 @@ fn invoke_buffer_sources(
             let invocation = Invocation::buffer(text.rope().clone(), start);
             let prefix = invocation.prefix(text, head);
             let invocation_id = session.invoke(id, invocation);
-            let call = SteelCall::new(
+            let call = ScriptCall::new(
                 entry.proc.clone(),
                 vec![
-                    token_to_steel(invocation_id),
-                    hume_scripting::SteelPane::new(pane).into_steel_val(),
-                    SteelVal::StringV(prefix.into()),
+                    ScriptValue::Token(invocation_id),
+                    ScriptValue::Pane(pane),
+                    ScriptValue::String(prefix),
                 ],
             );
             (invocation_id, call)
@@ -628,7 +627,7 @@ fn invoke_minibuf_source(
     session: &mut MinibufSession,
     id: MinibufSourceId,
     arg: &MinibufArg<'_>,
-) -> Option<(HostToken, SteelCall)> {
+) -> Option<(HostToken, ScriptCall)> {
     let entry = sources.minibuf_get(id);
     match &entry.body {
         MinibufBody::NativeUniverse(f) => {
@@ -647,12 +646,12 @@ fn invoke_minibuf_source(
             let input = arg.input();
             // Steel indexes a string by char.
             let cursor_chars = input[..arg.cursor()].chars().count();
-            let call = SteelCall::new(
+            let call = ScriptCall::new(
                 proc.clone(),
                 vec![
-                    token_to_steel(invocation_id),
-                    SteelVal::StringV(input.into()),
-                    SteelVal::IntV(cursor_chars as isize),
+                    ScriptValue::Token(invocation_id),
+                    ScriptValue::String(input.to_owned()),
+                    ScriptValue::Int(cursor_chars as i64),
                 ],
             );
             Some((invocation_id, call))

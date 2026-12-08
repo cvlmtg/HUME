@@ -17,12 +17,11 @@ use hume_lsp::client::{Outcome, RequestMeta};
 use hume_lsp::codec::RequestId;
 use hume_rope::position_encoding::{PositionEncoding, char_range_to_wire_range, char_to_wire};
 use hume_scripting::host::{SupersedeKey, SupersedeKeys, TrackedHold};
-use hume_scripting::json::{WireOrigin, to_steel_handle};
+use hume_scripting::json::WireOrigin;
 use hume_scripting::{
     DocSpan, LspErrKind, Params, PendingLspNotify, PendingLspRequest, RequestMode, RequestParams,
-    RouteSpec, ServerRef, SteelCall, WhenUnavailable, lsp_err_value, symbol_hash,
+    RouteSpec, ScriptCall, ScriptValue, ServerRef, WhenUnavailable,
 };
-use steel::rvals::SteelVal;
 
 use super::route::{Routed, route};
 use super::{ResponseAnchor, per_encoding};
@@ -73,9 +72,13 @@ impl SlotError {
     }
 
     /// The `err` a callback receives.
-    fn into_steel(self) -> SteelVal {
+    fn into_err(self) -> ScriptValue {
         let (kind, message, code) = self.parts();
-        lsp_err_value(kind, message, code)
+        ScriptValue::LspErr {
+            kind,
+            message,
+            code,
+        }
     }
 }
 
@@ -573,24 +576,27 @@ impl EditorState {
         let args = match (req.when_unavailable, req.mode) {
             (WhenUnavailable::Error, RequestMode::Single) => {
                 vec![
-                    SlotError::Unavailable(reason).into_steel(),
-                    SteelVal::BoolV(false),
+                    SlotError::Unavailable(reason).into_err(),
+                    ScriptValue::Bool(false),
                 ]
             }
             (WhenUnavailable::Error, RequestMode::All) => vec![
-                SlotError::Unavailable(reason).into_steel(),
-                SteelVal::ListV(Vec::<SteelVal>::new().into()),
+                SlotError::Unavailable(reason).into_err(),
+                ScriptValue::List(Vec::new()),
             ],
-            (WhenUnavailable::Empty, RequestMode::Single) => {
-                vec![SteelVal::BoolV(false), SteelVal::Void]
+            (WhenUnavailable::Empty, RequestMode::Single) => vec![
+                ScriptValue::Bool(false),
+                ScriptValue::Json {
+                    value: Arc::new(serde_json::Value::Null),
+                    origin: WireOrigin::Local,
+                },
+            ],
+            (WhenUnavailable::Empty, RequestMode::All) => {
+                vec![ScriptValue::Bool(false), ScriptValue::List(Vec::new())]
             }
-            (WhenUnavailable::Empty, RequestMode::All) => vec![
-                SteelVal::BoolV(false),
-                SteelVal::ListV(Vec::<SteelVal>::new().into()),
-            ],
         };
         self.queue_lsp_callback(
-            SteelCall::new(req.callback, args),
+            ScriptCall::new(req.callback, args),
             None,
             req.tracked,
             supersede,
@@ -664,18 +670,18 @@ impl EditorState {
             }
             RequestMode::All => {
                 let results = delivery.slots.into_iter().map(|slot| {
-                    let server = slot.server.clone().into_steel_val();
+                    let server = ScriptValue::Server(slot.server.clone());
                     let (err, result) = slot_values(slot);
-                    symbol_hash([("server", server), ("err", err), ("result", result)])
+                    ScriptValue::Hash(vec![("server", server), ("err", err), ("result", result)])
                 });
                 vec![
-                    SteelVal::BoolV(false),
-                    SteelVal::ListV(results.collect::<Vec<_>>().into()),
+                    ScriptValue::Bool(false),
+                    ScriptValue::List(results.collect()),
                 ]
             }
         };
         self.queue_lsp_callback(
-            SteelCall::new(callback, args),
+            ScriptCall::new(callback, args),
             Some(delivery.anchor),
             tracked,
             delivery.supersede,
@@ -793,19 +799,19 @@ fn serialize_params(
 
 /// A slot as the `(err result)` pair a callback receives: one of the two
 /// is `#f`. A result crosses as a handle tagged with the server that wrote
-/// it, so the positions inside decode in its encoding; `null` is `Void`.
-fn slot_values(slot: Slot) -> (SteelVal, SteelVal) {
+/// it, so the positions inside decode in its encoding; `null` is void.
+fn slot_values(slot: Slot) -> (ScriptValue, ScriptValue) {
     let error = match slot.state {
         SlotState::Answered { value, encoding } => {
             return (
-                SteelVal::BoolV(false),
-                to_steel_handle(
-                    Arc::new(value),
-                    WireOrigin::Server {
+                ScriptValue::Bool(false),
+                ScriptValue::Json {
+                    value: Arc::new(value),
+                    origin: WireOrigin::Server {
                         id: slot.server.id,
                         encoding,
                     },
-                ),
+                },
             );
         }
         SlotState::Failed(error) => error,
@@ -813,5 +819,5 @@ fn slot_values(slot: Slot) -> (SteelVal, SteelVal) {
             unreachable!("a delivery finishes only once no slot is waiting")
         }
     };
-    (error.into_steel(), SteelVal::BoolV(false))
+    (error.into_err(), ScriptValue::Bool(false))
 }

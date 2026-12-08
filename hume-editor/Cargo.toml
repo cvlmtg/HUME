@@ -26,7 +26,6 @@ postcard.workspace = true
 md-5 = "0.10"
 slotmap = "1"
 rustc-hash.workspace = true
-steel-core.workspace = true
 ropey.workspace = true
 unicode-segmentation.workspace = true
 hume-grid = { path = "../hume-grid" }

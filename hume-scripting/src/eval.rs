@@ -12,16 +12,36 @@ use steel::steel_vm::engine::Engine;
 use crate::attribution::{Owner, Provenance};
 use crate::command_procs::CommandProc;
 use crate::context::SteelCtx;
-use crate::host::{EditorHost, token_to_steel};
+use crate::host::EditorHost;
 use crate::read_only_host::ReadOnlySession;
 use crate::types::{Effect, EvalError};
+use crate::value::ArgConverter;
 use crate::visibility::Audience;
-use crate::{Callback, HostBundle, Rooted, ScriptingHost, SteelCall, attribution, builtins};
+use crate::{
+    Callback, HostBundle, Rooted, ScriptCall, ScriptValue, ScriptingHost, attribution, builtins,
+};
 use hume_core::{HostToken, Severity};
 
 mod session;
 
 use session::{SessionError, run_steel_session};
+
+/// `args` converted once and rooted, for the handler calls that share them.
+fn shared_args(converter: &mut ArgConverter, args: Vec<ScriptValue>) -> Vec<Rooted> {
+    // A converted value reaches whatever it read from a `Held`, so rooting
+    // it keeps that alive and the roots the conversion returns can go.
+    let mut roots = Vec::new();
+    converter
+        .convert(args, &mut roots)
+        .into_iter()
+        .map(Rooted::new)
+        .collect()
+}
+
+/// `args` as the arguments of one of the handler calls that share them.
+fn held(args: &[Rooted]) -> Vec<ScriptValue> {
+    args.iter().cloned().map(ScriptValue::Held).collect()
+}
 
 /// The handlers of a held event at the moment it is raised, so the raiser
 /// can open one hold per handler that takes `done` before any of them runs.
@@ -246,57 +266,52 @@ impl ScriptingHost {
         }
     }
 
-    /// Invoke a Steel command's proc and return the effects it queued, for
+    /// Invoke a script command's proc and return the effects it queued, for
     /// the caller to apply. `proc` is the one on the registry entry the
     /// editor resolved, so no second lookup can disagree with it.
     ///
     /// A watchdog thread enforces `host.steel_command_budget_ms()`: a script
     /// that runs past it is stopped.
-    ///
-    /// # Design note: Steel in the signature
-    /// `args` is `Vec<SteelVal>` rather than an opaque owned type because the
-    /// caller (editor dispatch) constructs the args by wrapping already-resolved
-    /// Rust values via `IntoSteelVal` and passing them straight in. Introducing
-    /// an intermediate arg type would add conversion with no practical benefit:
-    /// the editor crate already depends on `steel-core` for `SteelPane`.
-    /// Encapsulating Steel on this side of the API is not
-    /// cost-free; the trade-off is accepted intentionally.
-    pub fn call_steel_cmd<'a>(
+    pub fn call_script_cmd<'a>(
         &'a mut self,
         proc: CommandProc,
-        args: Vec<SteelVal>,
+        args: Vec<ScriptValue>,
         host: &'a mut dyn EditorHost,
     ) -> Result<Vec<Effect>, EvalError> {
         let budget_ms = host.settings().steel_command_budget_ms();
         let kind = CtxKind::Command(Provenance::invoked_by_user(Rc::clone(proc.owner())));
-        self.run_session(host, kind, budget_ms, |steel| {
+        let mut roots = Vec::new();
+        let args = self.converter.convert(args, &mut roots);
+        let result = self.run_session(host, kind, budget_ms, |steel| {
             proc.call(steel, args)?;
             Ok(())
-        })
+        });
+        drop(roots);
+        result
     }
 
-    /// [`Self::call_steel_cmd`] on the proc `host` holds for `name`, for tests
-    /// that drive a command without the editor's dispatch. Panics if `host`
-    /// has no Steel command named `name`.
+    /// [`Self::call_script_cmd`] on the proc `host` holds for `name`, for
+    /// tests that drive a command without the editor's dispatch. Panics if
+    /// `host` has no script command named `name`.
     #[cfg(any(test, feature = "test-util"))]
-    pub fn call_steel_cmd_by_name<'a>(
+    pub fn call_script_cmd_by_name<'a>(
         &'a mut self,
         name: &str,
-        args: Vec<SteelVal>,
+        args: Vec<ScriptValue>,
         host: &'a mut dyn EditorHost,
     ) -> Result<Vec<Effect>, EvalError> {
         let proc = host
             .commands()
             .defined_command(name)
-            .unwrap_or_else(|| panic!("host has no Steel command named '{name}'"));
-        self.call_steel_cmd(proc, args, host)
+            .unwrap_or_else(|| panic!("host has no script command named '{name}'"));
+        self.call_script_cmd(proc, args, host)
     }
 
     /// Fire every handler for `name` that matches `key`, passing `args` to
     /// each.
     ///
     /// Handlers are called in registration order, each in its own
-    /// `with_mut_reference` session (see [`Self::run_steel_calls`]) so they
+    /// `with_mut_reference` session (see [`Self::run_script_calls`]) so they
     /// have full access to HUME builtins (`focused-pane`, `call!`, etc.).
     ///
     /// Returns immediately (no Steel engine call, no watchdog) if no handler
@@ -311,13 +326,15 @@ impl ScriptingHost {
         name: &str,
         key: Option<&str>,
         audience: Audience<'_>,
-        args: &[SteelVal],
+        args: Vec<ScriptValue>,
         host: &'a mut dyn EditorHost,
     ) -> Result<Vec<Effect>, EvalError> {
-        // Every handler shares one argument list, rooted once a handler
-        // matches; run_steel_calls runs the batch.
-        let mut shared: Option<Rc<[Rooted]>> = None;
-        let calls: Vec<SteelCall> = self
+        // Every handler gets the same arguments, converted and rooted once
+        // when the first handler matches; run_script_calls runs the batch.
+        let converter = &mut self.converter;
+        let mut args = Some(args);
+        let mut shared: Option<Vec<Rooted>> = None;
+        let calls: Vec<ScriptCall> = self
             .state
             .registries
             .hooks
@@ -327,15 +344,19 @@ impl ScriptingHost {
                     !e.takes_done,
                     "'{name} has a handler taking `done`; raise it through fire_held_hook"
                 );
-                let args =
-                    shared.get_or_insert_with(|| args.iter().cloned().map(Rooted::new).collect());
-                SteelCall::with_args(e.handler.clone(), Rc::clone(args))
+                let args = shared.get_or_insert_with(|| {
+                    shared_args(
+                        converter,
+                        args.take().expect("taken once, by the first match"),
+                    )
+                });
+                ScriptCall::new(e.handler.clone(), held(args))
             })
             .collect();
         if calls.is_empty() {
             return Ok(Vec::new());
         }
-        self.run_steel_calls(calls, host)
+        self.run_script_calls(calls, host)
     }
 
     /// Runs the `on-paste` handlers for the paste `host` has parked and
@@ -379,7 +400,7 @@ impl ScriptingHost {
     pub fn fire_held_hook<'a>(
         &'a mut self,
         handlers: HeldHandlers,
-        args: &[SteelVal],
+        args: Vec<ScriptValue>,
         holds: Vec<HostToken>,
         host: &'a mut dyn EditorHost,
     ) -> Result<Vec<Effect>, EvalError> {
@@ -402,8 +423,10 @@ impl ScriptingHost {
             }
         };
         let helper = Rooted::new(helper);
-        let args_list = Rooted::new(builtins::args::list_of(args.iter().cloned()));
-        let args: Rc<[Rooted]> = args.iter().cloned().map(Rooted::new).collect();
+        let args = shared_args(&mut self.converter, args);
+        let args_list = Rooted::new(builtins::args::list_of(
+            args.iter().map(|arg| arg.value().clone()),
+        ));
         let mut holds = holds.into_iter();
         let mut held_at: Vec<Option<HostToken>> = Vec::with_capacity(handlers.handlers.len());
         let mut calls = Vec::with_capacity(handlers.handlers.len());
@@ -411,17 +434,17 @@ impl ScriptingHost {
             if takes_done {
                 let hold = holds.next().expect("counted above");
                 held_at.push(Some(hold));
-                calls.push(SteelCall::with_args(
+                calls.push(ScriptCall::new(
                     handler.wrapped_by(helper.clone()),
-                    Rc::from([
-                        handler.proc().clone(),
-                        Rooted::new(token_to_steel(hold)),
-                        args_list.clone(),
-                    ]),
+                    vec![
+                        ScriptValue::Held(handler.proc().clone()),
+                        ScriptValue::Token(hold),
+                        ScriptValue::Held(args_list.clone()),
+                    ],
                 ));
             } else {
                 held_at.push(None);
-                calls.push(SteelCall::with_args(handler, Rc::clone(&args)));
+                calls.push(ScriptCall::new(handler, held(&args)));
             }
         }
         let (completed, result) = self.run_tracked_calls(calls, host);
@@ -433,7 +456,7 @@ impl ScriptingHost {
         result
     }
 
-    /// Calls each [`SteelCall`] directly, in order: the shared
+    /// Calls each [`ScriptCall`] directly, in order: the shared
     /// mechanism behind the `lsp-request!` callback, timer thunks, and the
     /// prompt callback, and (via [`fire_hook`](Self::fire_hook)) every
     /// handler registered for one event.
@@ -458,20 +481,20 @@ impl ScriptingHost {
     /// Never called from inside a completion-detection borrow (LSP drain,
     /// timer drain, minibuffer key handling). The caller queues `(proc,
     /// args)` and this runs at the drain boundary.
-    pub fn run_steel_calls<'a>(
+    pub fn run_script_calls<'a>(
         &'a mut self,
-        calls: Vec<SteelCall>,
+        calls: Vec<ScriptCall>,
         host: &'a mut dyn EditorHost,
     ) -> Result<Vec<Effect>, EvalError> {
         self.run_tracked_calls(calls, host).1
     }
 
-    /// [`Self::run_steel_calls`] that also says, per call in order, whether
+    /// [`Self::run_script_calls`] that also says, per call in order, whether
     /// it ran to completion: `false` for one that raised, and for one an
     /// interrupt kept from running at all.
     fn run_tracked_calls<'a>(
         &'a mut self,
-        calls: Vec<SteelCall>,
+        calls: Vec<ScriptCall>,
         host: &'a mut dyn EditorHost,
     ) -> (Vec<bool>, Result<Vec<Effect>, EvalError>) {
         let mut completed = vec![false; calls.len()];
@@ -484,14 +507,17 @@ impl ScriptingHost {
         let mut first_error: Option<String> = None;
 
         for (index, call) in calls.into_iter().enumerate() {
+            let (callback, args) = call.into_parts();
             let (watchdog, bundle) = self.state.split();
-            let mut steel_ctx = SteelCtx::new_command(host, bundle, call.provenance().clone());
+            let mut steel_ctx = SteelCtx::new_command(host, bundle, callback.provenance().clone());
             let steel = &mut self.steel;
+            let converter = &mut self.converter;
             let result = run_steel_session(steel, watchdog, &mut steel_ctx, budget_ms, |steel| {
-                let args = call.args().iter().map(|arg| arg.value().clone()).collect();
-                steel
-                    .call_function_with_args(call.proc().value().clone(), args)
-                    .map(|_| ())
+                let mut roots = Vec::new();
+                let args = converter.convert(args, &mut roots);
+                let result = steel.call_function_with_args(callback.proc().value().clone(), args);
+                drop(roots);
+                result.map(|_| ())
             });
             match result {
                 Ok(()) => completed[index] = true,
@@ -524,12 +550,14 @@ impl ScriptingHost {
     pub fn render_rows(
         &mut self,
         render: &Callback,
-        rows: Vec<(usize, SteelVal)>,
+        rows: Vec<(usize, ScriptValue)>,
         budget: usize,
         query: Option<&str>,
         host: &mut dyn EditorHost,
     ) -> Result<Vec<(usize, crate::host::RowDisplay)>, String> {
         let (places, items): (Vec<_>, Vec<_>) = rows.into_iter().unzip();
+        let mut roots = Vec::new();
+        let items = self.converter.convert(items, &mut roots);
         let mut args = vec![
             builtins::args::list_of(items),
             SteelVal::IntV(budget as isize),
@@ -539,7 +567,9 @@ impl ScriptingHost {
         let base = render.provenance().clone();
         let value = self.read_only_call(host, base, ReadOnlySession::Rendering, |steel| {
             steel.call_function_with_args(proc, args)
-        })?;
+        });
+        drop(roots);
+        let value = value?;
         let expected = || format!("expected a list of {} rows, got {value}", places.len());
         let SteelVal::ListV(list) = &value else {
             return Err(expected());
@@ -639,7 +669,7 @@ impl ScriptingHost {
         &mut self,
         source: &str,
         host: &mut dyn EditorHost,
-    ) -> Result<SteelVal, String> {
+    ) -> Result<Rooted, String> {
         let source = source.to_owned();
         let budget_ms = host.settings().steel_command_budget_ms();
         let kind = CtxKind::Command(Provenance::own(Owner::User));
@@ -653,6 +683,8 @@ impl ScriptingHost {
         if !queued.is_empty() {
             return Err(format!("the source queued {} effects", queued.len()));
         }
-        value.ok_or_else(|| "the source produced no value".to_owned())
+        value
+            .map(Rooted::new)
+            .ok_or_else(|| "the source produced no value".to_owned())
     }
 }

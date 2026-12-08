@@ -268,7 +268,7 @@ pub(crate) fn leave_command(ctx: &mut SteelCtx, depth: SteelVal) -> SteelResult 
 /// `decode(0)` is [`Count::UNTYPED`]: the Scheme spelling of "no count typed"
 /// (a bare keypress), since Scheme has no `Option` to pass across the
 /// builtin-call boundary and `0` is otherwise unreachable as an explicit
-/// count. [`count_to_steel`] is its inverse. An untyped count makes
+/// count. [`count_value`] is its inverse. An untyped count makes
 /// `move-down`/`move-up` move by visual line instead of buffer line (see
 /// `EditorHost::run_command_sync`); every other native command treats it the
 /// same as a count of one. A positive `n` goes through [`Count::typed`], so a
@@ -302,10 +302,10 @@ pub(crate) fn parse_native_args(
     Ok((count, extend, arg))
 }
 
-/// `count` as a Steel command body's `count` argument: `0` when none was
+/// `count` as a script command body's `count` argument: `0` when none was
 /// typed, the encoding `parse_native_args` decodes, so a body that forwards
 /// its `count` to `call!` passes the same count on.
-pub fn count_to_steel(count: Count) -> SteelVal {
+pub(crate) fn count_value(count: Count) -> SteelVal {
     let n = if count.is_typed() { count.get() } else { 0 };
     SteelVal::IntV(n as isize)
 }

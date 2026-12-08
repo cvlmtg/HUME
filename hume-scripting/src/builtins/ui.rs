@@ -208,7 +208,7 @@ fn non_empty<T>(items: Vec<T>, ctx_name: &str) -> Result<NonEmpty<T>, SteelErr> 
 pub(crate) fn drawer_selection(ctx: &mut SteelCtx, token: SteelVal) -> SteelResult {
     let token = token_arg(token, "token")?;
     match ctx.host.require(|h| h.ui())?.drawer_selection(token) {
-        Some((item, idx)) => cons_pair(item, SteelVal::IntV(idx as isize)),
+        Some((item, idx)) => cons_pair(item.value().clone(), SteelVal::IntV(idx as isize)),
         None => Ok(SteelVal::BoolV(false)),
     }
 }

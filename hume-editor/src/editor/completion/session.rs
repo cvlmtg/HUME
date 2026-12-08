@@ -22,7 +22,7 @@ mod slots;
 
 use std::ops::Range;
 
-use hume_scripting::SteelCall;
+use hume_scripting::ScriptCall;
 
 pub(in crate::editor) use buffer::{BufferSession, LiveDoc, Reconciled};
 pub(in crate::editor) use minibuf::MinibufSession;
@@ -35,7 +35,7 @@ pub(in crate::editor) trait EndingSession {
     /// The `#:cancel` calls for every request ended since the last
     /// `take_cancels`, and for every request the session still owes an
     /// answer to, which ends here.
-    fn end_requests(&mut self, sources: &SourceRegistry) -> Vec<SteelCall>;
+    fn end_requests(&mut self, sources: &SourceRegistry) -> Vec<ScriptCall>;
 }
 
 /// Whether `pos` sits within the closed interval `[range.start, range.end]`:

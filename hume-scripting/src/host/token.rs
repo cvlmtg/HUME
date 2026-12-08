@@ -8,7 +8,7 @@ use hume_core::HostToken;
 use steel::rvals::SteelVal;
 
 /// `token` as the integer Steel sees.
-pub fn token_to_steel(token: HostToken) -> SteelVal {
+pub(crate) fn token_value(token: HostToken) -> SteelVal {
     SteelVal::IntV(token.raw() as isize)
 }
 

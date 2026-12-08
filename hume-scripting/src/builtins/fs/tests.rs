@@ -281,6 +281,7 @@ fn data_dir_resolves_through_real_registration() {
 fn eval_result(source: &str) -> Result<SteelVal, String> {
     let mut host = crate::ScriptingHost::for_testing(&Dirs::none());
     host.eval_source_for_value(source, &mut crate::testing::null_host::NullHost)
+        .map(|value| value.value().clone())
 }
 
 /// `source`'s value, as [`eval_result`] evaluates it.
@@ -337,7 +338,7 @@ fn path_programs_error(extensions: SteelVal) -> String {
         &mut h.ctx(),
         String::new(),
         extensions,
-        crate::Callback::for_test(SteelVal::Void),
+        crate::Callback::for_test(crate::ScriptValue::Bool(false)),
     )
     .unwrap_err()
     .to_string()

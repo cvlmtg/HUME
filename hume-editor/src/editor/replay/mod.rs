@@ -32,7 +32,7 @@
 use hume_core::{Count, HostToken};
 use hume_engine::pipeline::EngineView;
 use hume_ops::register::Piece;
-use hume_scripting::Rooted;
+use hume_scripting::ScriptValue;
 use std::collections::VecDeque;
 use std::rc::{Rc, Weak};
 
@@ -129,7 +129,7 @@ enum Running {
 pub(in crate::editor) struct PickerKeyRun {
     picker: HostToken,
     key: CanonicalKey,
-    selected: Option<(usize, Rooted)>,
+    selected: Option<(usize, ScriptValue)>,
 }
 
 impl PickerKeyRun {
@@ -139,7 +139,7 @@ impl PickerKeyRun {
     pub(in crate::editor) fn new(
         picker: HostToken,
         key: CanonicalKey,
-        selected: Option<(usize, Rooted)>,
+        selected: Option<(usize, ScriptValue)>,
     ) -> Self {
         Self {
             picker,
@@ -154,7 +154,10 @@ impl PickerKeyRun {
 
     /// The pick the picker's answer records when this binding closes it,
     /// `picked` naming the handed item for `.`.
-    pub(in crate::editor) fn into_pick(self, picked: impl FnOnce(usize, Rooted) -> Picked) -> Pick {
+    pub(in crate::editor) fn into_pick(
+        self,
+        picked: impl FnOnce(usize, ScriptValue) -> Picked,
+    ) -> Pick {
         Pick {
             closing_key: Some(self.key),
             picked: self.selected.map(|(index, payload)| picked(index, payload)),
@@ -697,7 +700,7 @@ pub(in crate::editor) enum PendingAnswer {
     /// What a picker, prompt or menu answer runs, in order: its callback
     /// called with what the answer gives; for a picker, the binding that
     /// closed it and then its `#:on-close`.
-    Calls(Vec<hume_scripting::SteelCall>),
+    Calls(Vec<hume_scripting::ScriptCall>),
 }
 
 impl DotReplay {
@@ -807,9 +810,10 @@ pub(crate) struct PendingRepeat {
 // ── Recording lifecycle (EditorState) ─────────────────────────────────────────
 
 impl EditorState {
-    /// Forget every pick's payload: payloads belong to the Steel engine a
-    /// reload is replacing. A pick replayed by its choice is unaffected; one
-    /// replayed by its payload becomes [`Picked::PayloadForgotten`].
+    /// Forget every pick's payload: a payload may hold a value of the Steel
+    /// engine a reload is replacing. A pick replayed by its choice is
+    /// unaffected; one replayed by its payload becomes
+    /// [`Picked::PayloadForgotten`].
     pub(in crate::editor) fn forget_steel_payloads(&mut self) {
         if let Some(rec) = self.recording.as_mut() {
             rec.forget_steel_payloads();
@@ -1069,7 +1073,7 @@ impl EditorState {
         &mut self,
         ticket: Option<AnswerTicket>,
         answer: Answer,
-        call: hume_scripting::SteelCall,
+        call: hume_scripting::ScriptCall,
     ) -> super::event::PendingWork {
         if let Some(ticket) = &ticket {
             self.record_answer(ticket, answer);
@@ -1083,7 +1087,7 @@ impl EditorState {
         &mut self,
         ticket: Option<AnswerTicket>,
         answer: Answer,
-        call: hume_scripting::SteelCall,
+        call: hume_scripting::ScriptCall,
     ) {
         let work = self.answered_call(ticket, answer, call);
         self.push_work(work);

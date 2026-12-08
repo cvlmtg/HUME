@@ -87,7 +87,7 @@ pub(crate) fn buffer_changes_since(
 
 /// `hunks` as a list of the hunks `diff-lines` returns, or `#f` for `None`:
 /// the `on-text-changed` payload and what `buffer-changes-since` returns.
-pub fn hunk_list_value(hunks: Option<Vec<ChangeHunk>>) -> SteelVal {
+pub(crate) fn hunk_list_value(hunks: Option<Vec<ChangeHunk>>) -> SteelVal {
     hunks.map_or(SteelVal::BoolV(false), hunk_list)
 }
 

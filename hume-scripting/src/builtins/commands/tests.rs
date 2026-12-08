@@ -119,10 +119,10 @@ fn parse_native_args_caps_at_max_count() {
 /// A Steel body that forwards its `count` to `call!` passes the same count
 /// on, untyped included.
 #[test]
-fn count_to_steel_round_trips_through_parse_native_args() {
-    assert_eq!(count_to_steel(Count::UNTYPED), SteelVal::IntV(0));
+fn count_value_round_trips_through_parse_native_args() {
+    assert_eq!(count_value(Count::UNTYPED), SteelVal::IntV(0));
     for count in [Count::UNTYPED, Count::typed(1), Count::typed(42)] {
-        let (decoded, _, _) = parse_native_args(&[count_to_steel(count)]).unwrap();
+        let (decoded, _, _) = parse_native_args(&[count_value(count)]).unwrap();
         assert_eq!(decoded, count);
     }
 }

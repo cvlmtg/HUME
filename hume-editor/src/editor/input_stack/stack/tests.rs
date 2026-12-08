@@ -4,12 +4,11 @@ use crate::editor::input_stack::command::CommandLayer;
 use crate::editor::input_stack::confirm::{ConfirmAction, ConfirmLayer};
 use crate::editor::input_stack::menu::MenuLayer;
 use crate::editor::replay::WaitingInput;
-use steel::rvals::SteelVal;
 
 fn menu(label: &str) -> MenuLayer {
     MenuLayer::for_test(
         &[label],
-        hume_scripting::Callback::for_test(SteelVal::BoolV(false)),
+        hume_scripting::Callback::for_test(hume_scripting::ScriptValue::Bool(false)),
     )
 }
 
@@ -122,7 +121,7 @@ fn is_settled_for_tolerates_its_own_type_buried_under_a_non_modal_overlay() {
     stack.push(menu("m"));
     stack.push(crate::editor::tests::plain_drawer(
         &["d"],
-        SteelVal::BoolV(false),
+        hume_scripting::ScriptValue::Bool(false),
     ));
     assert!(stack.is_settled_for::<MenuLayer>());
 }

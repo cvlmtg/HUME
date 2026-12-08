@@ -180,12 +180,11 @@ impl LspState {
     /// Clears what `:reload-config` must not let survive; see
     /// `Editor::reset_config_state`. `registry` is the `init.scm`-built
     /// config the new eval re-populates. `deliveries` holds closures and
-    /// `SteelVal`s from the outgoing engine; `lsp_dispatch_completed`
-    /// tolerates an answer no delivery waits for, so dropping it is safe.
-    /// Running instances, the
-    /// documents attached to them and their diagnostics survive: reconcile
-    /// is suspended until `resync_config_state` matches them against the
-    /// new registry.
+    /// rooted script values from the outgoing scripting host;
+    /// `lsp_dispatch_completed` tolerates an answer no delivery waits for,
+    /// so dropping it is safe. Running instances, the documents attached to
+    /// them and their diagnostics survive: reconcile is suspended until
+    /// `resync_config_state` matches them against the new registry.
     pub(in crate::editor) fn reset_config(&mut self) {
         self.registry = Registry::default();
         self.stopped.clear();

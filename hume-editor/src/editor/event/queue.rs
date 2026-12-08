@@ -2,7 +2,7 @@
 //! callback to call, each raised here and drained in order by `pump`.
 
 use hume_core::{BufferId, HostToken, PaneHandle};
-use hume_scripting::SteelCall;
+use hume_scripting::ScriptCall;
 use hume_scripting::host::JobHandle;
 
 use super::EditorEvent;
@@ -33,7 +33,7 @@ pub(in crate::editor) enum PendingWork {
     /// a name. Built only in this module: by the `queue_*` methods and
     /// [`PendingWork::answer`].
     Call {
-        call: SteelCall,
+        call: ScriptCall,
         /// What decides at the call's turn whether it still runs, and what
         /// its run or drop releases. A guarded call runs alone. `None` for
         /// a call with no such condition, which runs in one batch with the
@@ -41,7 +41,7 @@ pub(in crate::editor) enum PendingWork {
         guard: Option<CallGuard>,
     },
     /// An editor event to fire by name at drain time. Args are built by
-    /// `into_steel_args()` only if a handler is actually registered.
+    /// `into_script_args()` only if a handler is actually registered.
     Event(EditorEvent),
 }
 
@@ -95,7 +95,7 @@ pub(in crate::editor) enum CallGuard {
 impl PendingWork {
     /// The `Call` an interactive input's callback queues, answering
     /// `ticket`'s input if any.
-    pub(in crate::editor) fn answer(call: SteelCall, ticket: Option<AnswerTicket>) -> Self {
+    pub(in crate::editor) fn answer(call: ScriptCall, ticket: Option<AnswerTicket>) -> Self {
         Self::Call {
             call,
             guard: ticket.map(CallGuard::Answer),
@@ -126,7 +126,7 @@ impl EditorState {
     /// `EditorState` (not `Editor`) so a drawer layer and `EditorHostImpl`,
     /// which only hold `&mut EditorState`, can queue too, the same reason
     /// `queue_event` lives here.
-    pub(in crate::editor) fn queue_steel_call(&mut self, call: SteelCall) {
+    pub(in crate::editor) fn queue_steel_call(&mut self, call: ScriptCall) {
         self.push_work(PendingWork::Call { call, guard: None });
     }
 
@@ -134,7 +134,7 @@ impl EditorState {
     /// `id`; see [`CallGuard::Invocation`].
     pub(in crate::editor) fn queue_source_calls(
         &mut self,
-        calls: impl IntoIterator<Item = (HostToken, SteelCall)>,
+        calls: impl IntoIterator<Item = (HostToken, ScriptCall)>,
     ) {
         for (id, call) in calls {
             self.push_work(PendingWork::Call {
@@ -146,7 +146,7 @@ impl EditorState {
 
     /// Queue `call`, a picker keymap binding's call for the key press `run`
     /// names; see [`CallGuard::PickerKey`].
-    pub(in crate::editor) fn queue_picker_key(&mut self, run: PickerKeyRun, call: SteelCall) {
+    pub(in crate::editor) fn queue_picker_key(&mut self, run: PickerKeyRun, call: ScriptCall) {
         self.push_work(PendingWork::Call {
             call,
             guard: Some(CallGuard::PickerKey(run)),
@@ -155,7 +155,7 @@ impl EditorState {
 
     /// Queue `call`, the callback of the `ConfigState.async_jobs` entry
     /// `job`; see [`CallGuard::Job`].
-    pub(in crate::editor) fn queue_job_callback(&mut self, job: JobHandle, call: SteelCall) {
+    pub(in crate::editor) fn queue_job_callback(&mut self, job: JobHandle, call: ScriptCall) {
         self.push_work(PendingWork::Call {
             call,
             guard: Some(CallGuard::Job(job)),
@@ -164,7 +164,7 @@ impl EditorState {
 
     /// Queue `call`, the thunk of timer `id`, which has come due; see
     /// [`CallGuard::Timer`].
-    pub(in crate::editor) fn queue_timer_thunk(&mut self, id: TimerId, call: SteelCall) {
+    pub(in crate::editor) fn queue_timer_thunk(&mut self, id: TimerId, call: ScriptCall) {
         self.push_work(PendingWork::Call {
             call,
             guard: Some(CallGuard::Timer(id)),
@@ -177,7 +177,7 @@ impl EditorState {
     /// carries an answer ticket: an LSP response resolves no waiting input.
     pub(in crate::editor) fn queue_lsp_callback(
         &mut self,
-        call: SteelCall,
+        call: ScriptCall,
         anchor: Option<ResponseAnchor>,
         hold: Option<hume_scripting::host::TrackedHold>,
         supersede: Option<SupersedeTicket>,

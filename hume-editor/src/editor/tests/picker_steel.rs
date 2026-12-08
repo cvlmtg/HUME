@@ -23,7 +23,6 @@ use hume_grid::Rect;
 use super::*;
 use hume_core::TruncateEnd;
 use hume_engine::pipeline::RenderContext;
-use steel::rvals::SteelVal;
 
 fn editor_with(source: &str) -> (Editor, tempfile::TempDir) {
     let tmp = tempfile::tempdir().unwrap();
@@ -750,12 +749,16 @@ fn direct_host_impl_open_push_and_close_with_no_lsp_borrow() {
             hume_scripting::host::FocusedHandle::for_test(pane),
             vec![(
                 "one".to_string(),
-                hume_scripting::Rooted::new(SteelVal::StringV("p1".into())),
+                hume_scripting::Rooted::for_test(hume_scripting::ScriptValue::String(
+                    "p1".to_owned(),
+                )),
             )],
             Vec::new(),
             PickerOpts {
                 common: PickerCommonOpts {
-                    on_close: Some(hume_scripting::Callback::for_test(SteelVal::Void)),
+                    on_close: Some(hume_scripting::Callback::for_test(
+                        hume_scripting::ScriptValue::Bool(false),
+                    )),
                     ..Default::default()
                 },
                 ..Default::default()
@@ -769,7 +772,10 @@ fn direct_host_impl_open_push_and_close_with_no_lsp_borrow() {
     let mut host = EditorHostImpl::new(&mut ed.state, &mut ed.view);
     assert!(!host.picker_feed(
         hume_core::HostToken::mint(),
-        vec![("x".to_string(), hume_scripting::Rooted::new(SteelVal::Void))],
+        vec![(
+            "x".to_string(),
+            hume_scripting::Rooted::for_test(hume_scripting::ScriptValue::Bool(false))
+        )],
         PickerFeedMode::Append
     ));
     assert_eq!(ed.state.input.picker().unwrap().total_len(), 1);
@@ -804,7 +810,9 @@ fn direct_host_impl_picker_close_with_a_stale_token_is_a_no_op() {
             hume_scripting::host::FocusedHandle::for_test(pane),
             vec![(
                 "one".to_string(),
-                hume_scripting::Rooted::new(SteelVal::StringV("p1".into())),
+                hume_scripting::Rooted::for_test(hume_scripting::ScriptValue::String(
+                    "p1".to_owned(),
+                )),
             )],
             Vec::new(),
             PickerOpts::default(),

@@ -12,11 +12,11 @@ use crate::editor::input_stack::picker;
 use hume_engine::pipeline::RenderContext;
 use hume_grid::Rect;
 use hume_scripting::host::{PickerBinding, PickerCommonOpts, PickerOpts, PickerStep};
+use hume_scripting::{Rooted, ScriptValue};
 use hume_ui::picker_panel::panel_geometry;
-use steel::rvals::SteelVal;
 
-fn marker(name: &str) -> SteelVal {
-    SteelVal::StringV(name.into())
+fn marker(name: &str) -> ScriptValue {
+    ScriptValue::String(name.to_owned())
 }
 
 fn binding(key: KeyEvent, name: &str) -> PickerBinding {
@@ -71,14 +71,14 @@ fn selected(ed: &Editor) -> usize {
         .selected()
 }
 
-fn payload_str(v: &SteelVal) -> &str {
+fn payload_str(v: &ScriptValue) -> &str {
     match v {
-        SteelVal::StringV(s) => s.as_str(),
-        other => panic!("expected StringV payload, got {other:?}"),
+        ScriptValue::String(s) => s,
+        other => panic!("expected a string payload, got {other:?}"),
     }
 }
 
-fn callback_name(v: &SteelVal) -> &str {
+fn callback_name(v: &ScriptValue) -> &str {
     payload_str(v)
 }
 
@@ -287,7 +287,7 @@ fn bound_key_queues_its_binding_with_the_selected_payload_and_the_token() {
     assert_eq!(callback_name(&proc), "ctrl-t");
     assert_eq!(
         args,
-        vec![marker("one"), hume_scripting::host::token_to_steel(token)],
+        vec![marker("one"), ScriptValue::Token(token)],
         "the top-ranked item's payload, then the token"
     );
 }
@@ -308,7 +308,7 @@ fn bound_key_with_nothing_matching_hands_its_binding_false() {
 
     ed.feed_key(key_enter());
     let (_, args) = pending_calls(&ed).remove(0);
-    assert_eq!(args[0], SteelVal::BoolV(false));
+    assert_eq!(args[0], ScriptValue::Bool(false));
 }
 
 #[test]
@@ -612,10 +612,7 @@ fn picker_feed_rejects_a_stale_token_and_leaves_items_and_pending_untouched() {
     let mut host = EditorHostImpl::new(&mut ed.state, &mut ed.view);
     assert!(!host.picker_feed(
         hume_core::HostToken::mint(),
-        vec![(
-            "x".to_string(),
-            hume_scripting::Rooted::new(SteelVal::StringV("p".into()))
-        )],
+        vec![("x".to_string(), Rooted::for_test(marker("p")))],
         PickerFeedMode::Append,
     ));
     let session = ed.state.input.picker().unwrap();
@@ -640,10 +637,7 @@ fn picker_feed_replace_mode_rejects_a_stale_token_and_leaves_items_untouched() {
     let mut host = EditorHostImpl::new(&mut ed.state, &mut ed.view);
     host.open_picker(
         hume_scripting::host::FocusedHandle::for_test(pane),
-        vec![(
-            "a".to_string(),
-            hume_scripting::Rooted::new(SteelVal::StringV("a".into())),
-        )],
+        vec![("a".to_string(), Rooted::for_test(marker("a")))],
         Vec::new(),
         PickerOpts::default(),
     )
@@ -653,10 +647,7 @@ fn picker_feed_replace_mode_rejects_a_stale_token_and_leaves_items_untouched() {
     let mut host = EditorHostImpl::new(&mut ed.state, &mut ed.view);
     assert!(!host.picker_feed(
         hume_core::HostToken::mint(),
-        vec![(
-            "z".to_string(),
-            hume_scripting::Rooted::new(SteelVal::StringV("z".into()))
-        )],
+        vec![("z".to_string(), Rooted::for_test(marker("z")))],
         PickerFeedMode::Replace,
     ));
     assert_eq!(

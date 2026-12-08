@@ -82,7 +82,7 @@ fn get_option_reads_back_tab_width_as_int() {
         &mut mock,
     )
     .unwrap();
-    h.call_steel_cmd_by_name("check", vec![], &mut mock)
+    h.call_script_cmd_by_name("check", vec![], &mut mock)
         .expect("get-option must read back the default indent-width as an int");
 }
 
@@ -98,7 +98,7 @@ fn get_option_reads_back_tab_style_as_its_name() {
         &mut mock,
     )
     .unwrap();
-    h.call_steel_cmd_by_name("check", vec![], &mut mock)
+    h.call_script_cmd_by_name("check", vec![], &mut mock)
         .expect("get-option must read back the default indent-style as a string");
 }
 
@@ -119,9 +119,10 @@ fn get_option_reads_back_whitespace_newline_as_its_name_and_round_trips() {
         &mut mock,
     )
     .unwrap();
-    h.call_steel_cmd_by_name("check", vec![], &mut mock).expect(
-        "get-option must read back whitespace-newline as a string that set-option! accepts",
-    );
+    h.call_script_cmd_by_name("check", vec![], &mut mock)
+        .expect(
+            "get-option must read back whitespace-newline as a string that set-option! accepts",
+        );
 }
 
 #[test]
@@ -136,7 +137,7 @@ fn get_option_reads_back_lsp_diagnostics_on_insert_line_as_bool() {
         &mut mock,
     )
     .unwrap();
-    h.call_steel_cmd_by_name("check", vec![], &mut mock).expect(
+    h.call_script_cmd_by_name("check", vec![], &mut mock).expect(
         "get-option must read back the default lsp-diagnostics-on-insert-line (false) as a bool",
     );
 }
@@ -153,7 +154,7 @@ fn get_option_reads_back_statusline_mode_colors_as_bool() {
         &mut mock,
     )
     .unwrap();
-    h.call_steel_cmd_by_name("check", vec![], &mut mock)
+    h.call_script_cmd_by_name("check", vec![], &mut mock)
         .expect("get-option must read back the default statusline-mode-colors (true) as a bool");
 }
 
@@ -168,7 +169,7 @@ fn get_option_unknown_key_errors() {
     )
     .unwrap();
     let err = h
-        .call_steel_cmd_by_name("check", vec![], &mut mock)
+        .call_script_cmd_by_name("check", vec![], &mut mock)
         .unwrap_err();
     assert!(err.message.contains("unknown setting"), "got: {err:?}");
 }
@@ -180,7 +181,7 @@ fn a_key_outside_the_builtins_scope_is_refused_as_the_editor_refuses_it() {
     let mut h = host();
     let mut mock = MockHost::new();
     mock.live_buffer_ids.insert(BufferId::default());
-    let bid = SteelPane::new(PaneHandle::buffer_only(BufferId::default())).into_steel_val();
+    let bid = ScriptValue::Pane(PaneHandle::buffer_only(BufferId::default()));
 
     h.eval_source(
         r#"(define-command! "read-theme" "" (lambda (bid) (get-buffer-option bid "theme")))
@@ -189,7 +190,7 @@ fn a_key_outside_the_builtins_scope_is_refused_as_the_editor_refuses_it() {
     )
     .unwrap();
     let err = h
-        .call_steel_cmd_by_name("read-theme", vec![bid], &mut mock)
+        .call_script_cmd_by_name("read-theme", vec![bid], &mut mock)
         .unwrap_err();
     assert!(
         err.message
@@ -197,7 +198,7 @@ fn a_key_outside_the_builtins_scope_is_refused_as_the_editor_refuses_it() {
         "got: {err:?}"
     );
     let err = h
-        .call_steel_cmd_by_name("read-language", vec![], &mut mock)
+        .call_script_cmd_by_name("read-language", vec![], &mut mock)
         .unwrap_err();
     assert!(
         err.message
@@ -221,7 +222,7 @@ fn get_buffer_option_reads_back_a_value() {
     let mut h = host();
     let mut mock = MockHost::new();
     mock.live_buffer_ids.insert(BufferId::default());
-    let bid = SteelPane::new(PaneHandle::buffer_only(BufferId::default())).into_steel_val();
+    let bid = ScriptValue::Pane(PaneHandle::buffer_only(BufferId::default()));
 
     h.eval_source(
         r#"(define-command! "check" "" (lambda (bid)
@@ -230,6 +231,6 @@ fn get_buffer_option_reads_back_a_value() {
         &mut mock,
     )
     .unwrap();
-    h.call_steel_cmd_by_name("check", vec![bid], &mut mock)
+    h.call_script_cmd_by_name("check", vec![bid], &mut mock)
         .expect("get-buffer-option must accept (bid key) and read back indent-width");
 }

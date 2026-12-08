@@ -69,12 +69,12 @@ pub(in crate::editor) fn open_prompt(
 fn prompt_call(
     callback: hume_scripting::Callback,
     text: Option<String>,
-) -> hume_scripting::SteelCall {
+) -> hume_scripting::ScriptCall {
     let arg = match text {
-        Some(s) => steel::rvals::SteelVal::StringV(s.into()),
-        None => steel::rvals::SteelVal::BoolV(false),
+        Some(s) => hume_scripting::ScriptValue::String(s),
+        None => hume_scripting::ScriptValue::Bool(false),
     };
-    hume_scripting::SteelCall::new(callback, vec![arg])
+    hume_scripting::ScriptCall::new(callback, vec![arg])
 }
 
 impl PromptLayer {

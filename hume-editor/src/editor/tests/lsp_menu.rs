@@ -277,7 +277,7 @@ fn close_menu_drops_the_callback_without_invoking_it() {
         .show_menu(
             hume_scripting::host::FocusedHandle::for_test(pane),
             script_rows(&["a", "b"]),
-            hume_scripting::Callback::for_test(steel::rvals::SteelVal::Void),
+            hume_scripting::Callback::for_test(hume_scripting::ScriptValue::Bool(false)),
         )
         .unwrap()
         .expect("a menu opened from Normal is not dropped");
@@ -329,7 +329,7 @@ fn show_menu_from_insert_warns_instead_of_opening() {
     let result = host.show_menu(
         hume_scripting::host::FocusedHandle::for_test(pane),
         script_rows(&["a"]),
-        hume_scripting::Callback::for_test(steel::rvals::SteelVal::Void),
+        hume_scripting::Callback::for_test(hume_scripting::ScriptValue::Bool(false)),
     );
     assert!(
         result.is_ok(),
@@ -368,7 +368,7 @@ fn show_menu_accepted_in_normal_mode() {
     let result = host.show_menu(
         hume_scripting::host::FocusedHandle::for_test(pane),
         script_rows(&["a"]),
-        hume_scripting::Callback::for_test(steel::rvals::SteelVal::Void),
+        hume_scripting::Callback::for_test(hume_scripting::ScriptValue::Bool(false)),
     );
     assert!(result.is_ok());
     assert!(ed.state.input.menu().is_some());
@@ -400,7 +400,7 @@ fn show_menu_drops_silently_when_a_picker_is_open() {
     let result = host.show_menu(
         hume_scripting::host::FocusedHandle::for_test(pane),
         script_rows(&["a"]),
-        hume_scripting::Callback::for_test(steel::rvals::SteelVal::Void),
+        hume_scripting::Callback::for_test(hume_scripting::ScriptValue::Bool(false)),
     );
     assert!(
         result.is_ok(),
@@ -451,7 +451,7 @@ fn show_menu_opens_over_an_open_drawer() {
     let result = host.show_menu(
         hume_scripting::host::FocusedHandle::for_test(pane),
         script_rows(&["a"]),
-        hume_scripting::Callback::for_test(steel::rvals::SteelVal::Void),
+        hume_scripting::Callback::for_test(hume_scripting::ScriptValue::Bool(false)),
     );
 
     assert!(result.is_ok());
@@ -483,7 +483,7 @@ fn show_menu_replaces_a_menu_already_open_and_fires_its_callback() {
     host.show_menu(
         hume_scripting::host::FocusedHandle::for_test(pane),
         script_rows(&["old"]),
-        hume_scripting::Callback::for_test(steel::rvals::SteelVal::Void),
+        hume_scripting::Callback::for_test(hume_scripting::ScriptValue::Bool(false)),
     )
     .unwrap();
     assert!(ed.state.input.menu().is_some(), "sanity: first menu open");
@@ -493,7 +493,7 @@ fn show_menu_replaces_a_menu_already_open_and_fires_its_callback() {
     let result = host.show_menu(
         hume_scripting::host::FocusedHandle::for_test(pane),
         script_rows(&["new-a", "new-b"]),
-        hume_scripting::Callback::for_test(steel::rvals::SteelVal::Void),
+        hume_scripting::Callback::for_test(hume_scripting::ScriptValue::Bool(false)),
     );
 
     assert!(result.is_ok());
@@ -506,7 +506,7 @@ fn show_menu_replaces_a_menu_already_open_and_fires_its_callback() {
         matches!(
             ed.state.config.pending_work.front(),
             Some(crate::editor::event::PendingWork::Call { call, .. })
-                if matches!(call.args(), [arg] if matches!(arg.value(), steel::rvals::SteelVal::BoolV(false)))
+                if matches!(call.args(), [hume_scripting::ScriptValue::Bool(false)])
         ),
         "the outgoing menu's callback must fire with #f"
     );

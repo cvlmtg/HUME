@@ -16,7 +16,6 @@ use hume_editing::text::BufferText;
 use hume_rope::cluster::ClusterStart;
 use hume_rope::offset::CharOffset;
 use hume_scripting::host::EmittedWord;
-use steel::rvals::SteelVal;
 
 fn item(label: &str) -> CompletionItem {
     CompletionItem::plain(label.into(), label.into())
@@ -35,9 +34,11 @@ fn registry(sources: &[(&str, i64)]) -> SourceRegistry {
             name: (*name).into(),
             match_kind: MatchKind::Fuzzy,
             priority: *priority,
-            proc: hume_scripting::Callback::for_test(SteelVal::Void),
+            proc: hume_scripting::Callback::for_test(hume_scripting::ScriptValue::Bool(false)),
             resolve: false,
-            cancel: Some(hume_scripting::Callback::for_test(SteelVal::Void)),
+            cancel: Some(hume_scripting::Callback::for_test(
+                hume_scripting::ScriptValue::Bool(false),
+            )),
             token_chars: "".into(),
             visibility: Default::default(),
         });
@@ -57,8 +58,10 @@ fn minibuf_registry(sources: &[&str]) -> SourceRegistry {
             name: (*name).into(),
             match_kind: MatchKind::Fuzzy,
             body: MinibufBody::Steel {
-                proc: hume_scripting::Callback::for_test(SteelVal::Void),
-                cancel: Some(hume_scripting::Callback::for_test(SteelVal::Void)),
+                proc: hume_scripting::Callback::for_test(hume_scripting::ScriptValue::Bool(false)),
+                cancel: Some(hume_scripting::Callback::for_test(
+                    hume_scripting::ScriptValue::Bool(false),
+                )),
             },
         });
     }
@@ -382,7 +385,7 @@ fn dotted_session_with(
             case_sensitive: true,
         },
         priority: 0,
-        proc: hume_scripting::Callback::for_test(SteelVal::Void),
+        proc: hume_scripting::Callback::for_test(hume_scripting::ScriptValue::Bool(false)),
         resolve: false,
         cancel: None,
         token_chars: "".into(),
@@ -748,7 +751,7 @@ fn a_sources_token_chars_decide_what_typing_at_the_end_does() {
         name: "dashed".into(),
         match_kind: MatchKind::Fuzzy,
         priority: 0,
-        proc: hume_scripting::Callback::for_test(SteelVal::Void),
+        proc: hume_scripting::Callback::for_test(hume_scripting::ScriptValue::Bool(false)),
         resolve: false,
         cancel: None,
         token_chars: "-".into(),
@@ -946,11 +949,11 @@ fn prefix_matches_prefix_longer_than_haystack_does_not_panic() {
 // ── Requests that end without their answer ──────────────────────────────────
 
 /// The request id each `#:cancel` call carries.
-fn cancelled_ids(calls: &[hume_scripting::SteelCall]) -> Vec<HostToken> {
+fn cancelled_ids(calls: &[hume_scripting::ScriptCall]) -> Vec<HostToken> {
     calls
         .iter()
-        .map(|call| match call.args()[0].value() {
-            SteelVal::IntV(id) => HostToken::from_script(*id as u64),
+        .map(|call| match &call.args()[0] {
+            hume_scripting::ScriptValue::Token(id) => *id,
             other => panic!("not a request id: {other:?}"),
         })
         .collect()
@@ -1022,7 +1025,7 @@ fn a_source_without_a_cancel_gets_no_call() {
         name: "a".into(),
         match_kind: MatchKind::Fuzzy,
         priority: 0,
-        proc: hume_scripting::Callback::for_test(SteelVal::Void),
+        proc: hume_scripting::Callback::for_test(hume_scripting::ScriptValue::Bool(false)),
         resolve: false,
         cancel: None,
         token_chars: "".into(),

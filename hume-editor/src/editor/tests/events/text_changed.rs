@@ -7,7 +7,7 @@ use super::*;
 /// Typing one character fires exactly one `on-text-changed`, naming the
 /// edited buffer.
 ///
-/// A stale or wrong id in `into_steel_args`, or a missing raise, trips either the
+/// A stale or wrong id in `into_script_args`, or a missing raise, trips either the
 /// count or the buffer-id check below.
 #[test]
 fn typing_one_character_fires_on_text_changed_once() {

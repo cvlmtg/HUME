@@ -201,6 +201,7 @@ fn error_text_is_a_caught_errors_message_or_the_value_written() {
         "#,
         &mut NullHost,
     );
+    let value = value.map(|value| value.value().clone());
     let Ok(SteelVal::ListV(texts)) = &value else {
         panic!("got {value:?}");
     };
@@ -232,6 +233,7 @@ fn error_raised_from_a_handler_reaches_the_enclosing_handler() {
         "#,
         &mut NullHost,
     );
+    let value = value.map(|value| value.value().clone());
     let Ok(SteelVal::ListV(messages)) = &value else {
         panic!("got {value:?}");
     };

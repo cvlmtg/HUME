@@ -561,7 +561,7 @@ fn queued_effects_before_failure_are_rolled_back() {
 
 // ── Committed-effects salvage across enclosing eval failure ──────────────
 
-/// A command dispatched via `call_steel_cmd` `call!`s a lazy command owned
+/// A command dispatched via `call_script_cmd` `call!`s a lazy command owned
 /// by plugin B; B activates inline mid-body and finishes successfully
 /// (queuing `register-lsp-server!` and committing `Loaded`), then the
 /// outer command errors afterward. B's committed effect must survive: B
@@ -609,7 +609,7 @@ fn committed_activation_effects_survive_failed_outer_command() {
     )
     .expect("defining outer-a must not error");
 
-    let result = host.call_steel_cmd_by_name("outer-a", vec![], &mut editor_host);
+    let result = host.call_script_cmd_by_name("outer-a", vec![], &mut editor_host);
 
     let err = result.expect_err("outer-a's intentional error must propagate");
     assert!(

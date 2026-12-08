@@ -104,7 +104,7 @@ pub(crate) enum EvalSession {
     /// on `:reload-config`. Whether a write may reach the terminal is
     /// `OutputHost::claim_terminal`'s question, not this one.
     Init,
-    /// `call_steel_cmd` / `fire_hook` / `run_steel_calls` / `activate_plugin_inline`.
+    /// `call_script_cmd` / `fire_hook` / `run_script_calls` / `activate_plugin_inline`.
     Runtime,
 }
 

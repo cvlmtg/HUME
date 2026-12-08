@@ -11,6 +11,7 @@ use std::rc::Rc;
 use steel::RootedSteelVal;
 use steel::rvals::SteelVal;
 
+use crate::ScriptValue;
 use crate::attribution::Provenance;
 
 /// A Steel value that stays valid across collections for as long as Rust
@@ -31,7 +32,7 @@ enum Repr {
 }
 
 impl Rooted {
-    pub fn new(value: SteelVal) -> Self {
+    pub(crate) fn new(value: SteelVal) -> Self {
         if is_atom(&value) {
             Self(Repr::Atom(value))
         } else {
@@ -39,16 +40,61 @@ impl Rooted {
         }
     }
 
-    pub fn value(&self) -> &SteelVal {
+    pub(crate) fn value(&self) -> &SteelVal {
         match &self.0 {
             Repr::Atom(value) => value,
             Repr::Root(rooted) => rooted.value(),
         }
     }
 
+    /// `value` as the interpreter value a call would receive, rooted, for a
+    /// test that stands in for a value a script handed over.
+    #[cfg(any(test, feature = "test-util"))]
+    pub fn for_test(value: ScriptValue) -> Self {
+        let mut roots = Vec::new();
+        Self::new(value.into_steel(&mut roots))
+    }
+
+    /// The held value read back as data: a boolean, integer, character or
+    /// string as itself, a proper list as a `List` of its items read the
+    /// same way, and any other value as `Held` of itself.
+    #[cfg(any(test, feature = "test-util"))]
+    pub fn read_for_test(&self) -> ScriptValue {
+        read_steel(self.value()).unwrap_or_else(|| ScriptValue::Held(self.clone()))
+    }
+
     #[cfg(test)]
     fn is_rooted(&self) -> bool {
         !matches!(self.0, Repr::Atom(_))
+    }
+}
+
+/// `value` as [`Rooted::read_for_test`] reads it, `None` for a value that
+/// reads as `Held`.
+#[cfg(any(test, feature = "test-util"))]
+fn read_steel(value: &SteelVal) -> Option<ScriptValue> {
+    Some(match value {
+        SteelVal::BoolV(b) => ScriptValue::Bool(*b),
+        SteelVal::IntV(n) => ScriptValue::Int(*n as i64),
+        SteelVal::CharV(c) => ScriptValue::Char(*c),
+        SteelVal::StringV(s) => ScriptValue::String(s.as_str().to_owned()),
+        SteelVal::ListV(items) => ScriptValue::List(
+            items
+                .iter()
+                .map(|item| {
+                    read_steel(item).unwrap_or_else(|| ScriptValue::Held(Rooted::new(item.clone())))
+                })
+                .collect(),
+        ),
+        _ => return None,
+    })
+}
+
+/// Equal when the held values are `equal?`.
+#[cfg(any(test, feature = "test-util"))]
+impl PartialEq for Rooted {
+    fn eq(&self, other: &Self) -> bool {
+        self.value() == other.value()
     }
 }
 
@@ -103,11 +149,15 @@ impl Callback {
     /// `proc`, as the user's own, for a test that builds a callback no
     /// script handed over.
     #[cfg(any(test, feature = "test-util"))]
-    pub fn for_test(proc: SteelVal) -> Self {
-        Self::new(
-            Rooted::new(proc),
-            Provenance::own(crate::attribution::Owner::User),
-        )
+    pub fn for_test(proc: ScriptValue) -> Self {
+        Self::of_user(Rooted::for_test(proc))
+    }
+
+    /// `proc` as the user's own: [`Self::for_test`] for a crate test whose
+    /// callback is a real procedure.
+    #[cfg(any(test, feature = "test-util"))]
+    pub(crate) fn of_user(proc: Rooted) -> Self {
+        Self::new(proc, Provenance::own(crate::attribution::Owner::User))
     }
 
     pub fn proc(&self) -> &Rooted {
@@ -125,21 +175,16 @@ impl Callback {
     }
 }
 
-/// A [`Callback`] and the arguments a later session calls it with.
-/// Clones share one argument list, as every handler of one hook does.
+/// A [`Callback`] and the arguments a later session calls it with. The
+/// host makes the arguments' interpreter values when the call runs.
 #[derive(Clone, Debug)]
-pub struct SteelCall {
+pub struct ScriptCall {
     callback: Callback,
-    args: Rc<[Rooted]>,
+    args: Vec<ScriptValue>,
 }
 
-impl SteelCall {
-    /// Roots each of `args`.
-    pub fn new(callback: Callback, args: Vec<SteelVal>) -> Self {
-        Self::with_args(callback, args.into_iter().map(Rooted::new).collect())
-    }
-
-    pub fn with_args(callback: Callback, args: Rc<[Rooted]>) -> Self {
+impl ScriptCall {
+    pub fn new(callback: Callback, args: Vec<ScriptValue>) -> Self {
         Self { callback, args }
     }
 
@@ -147,12 +192,12 @@ impl SteelCall {
         self.callback.proc()
     }
 
-    pub(crate) fn provenance(&self) -> &Provenance {
-        self.callback.provenance()
+    pub fn args(&self) -> &[ScriptValue] {
+        &self.args
     }
 
-    pub fn args(&self) -> &[Rooted] {
-        &self.args
+    pub(crate) fn into_parts(self) -> (Callback, Vec<ScriptValue>) {
+        (self.callback, self.args)
     }
 }
 
