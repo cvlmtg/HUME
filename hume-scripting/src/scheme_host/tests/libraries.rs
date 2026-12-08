@@ -51,14 +51,8 @@ fn libraries_host() -> SchemeHost {
     host
 }
 
-fn sorted(names: impl IntoIterator<Item = &'static str>) -> Vec<&'static str> {
-    let mut names: Vec<&'static str> = names.into_iter().collect();
-    names.sort_unstable();
-    names
-}
-
 #[test]
-fn each_library_exports_the_names_the_design_lists_for_it() {
+fn each_library_exports_the_names_of_its_procedures() {
     for (natives, names) in [
         (platform::NATIVES, PLATFORM_NAMES),
         (process::NATIVES, PROCESS_NAMES),
@@ -258,7 +252,7 @@ fn a_line_diff_is_a_hashmap_of_hunks_with_hand_counted_lines() {
     let mut host = libraries_host();
     holds(
         &mut host,
-        r#"(let* ((result (diff-lines "a\nb\nc\n" "a\nx\nc\n"))
+        r#"(let* ((result (diff-lines "a\nlet x = 1;\nc\n" "a\nlet y = 1;\nc\n"))
                   (hunks (hashmap-ref result 'hunks))
                   (hunk (car hunks)))
              (and (hashmap? result)
@@ -267,9 +261,18 @@ fn a_line_diff_is_a_hashmap_of_hunks_with_hand_counted_lines() {
                   (= (hashmap-ref hunk 'old-end-line) 2)
                   (= (hashmap-ref hunk 'new-start-line) 1)
                   (= (hashmap-ref hunk 'new-end-line) 2)
-                  (equal? (hashmap-ref hunk 'old-lines) '("b"))
-                  (equal? (hashmap-ref hunk 'new-lines) '("x"))
-                  (hashmap? (hashmap-ref hunk 'words))))"#,
+                  (equal? (hashmap-ref hunk 'old-lines) '("let x = 1;"))
+                  (equal? (hashmap-ref hunk 'new-lines) '("let y = 1;"))
+                  (let* ((words (hashmap-ref hunk 'words))
+                         (old-span (car (hashmap-ref words 'old)))
+                         (new-span (car (hashmap-ref words 'new))))
+                    (and (= (length (hashmap-ref words 'old)) 1)
+                         (= (length (hashmap-ref words 'new)) 1)
+                         (= (hashmap-ref old-span 'line) 1)
+                         (= (hashmap-ref old-span 'start-char-col) 4)
+                         (= (hashmap-ref old-span 'end-char-col) 5)
+                         (= (hashmap-ref new-span 'start-char) 6)
+                         (= (hashmap-ref new-span 'end-char) 7)))))"#,
     );
 }
 

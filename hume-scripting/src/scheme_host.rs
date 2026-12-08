@@ -1,10 +1,14 @@
 //! The scripting host on `hume-scheme`, beside the Steel
 //! [`ScriptingHost`](crate::ScriptingHost).
 //!
-//! A [`SchemeHost`] owns an interpreter, a watchdog for its runs' budgets and
-//! the text its scripts wrote. Every run goes through [`SchemeHost::run`]: it
-//! arms the budget, runs, reads the value or builds the report while the
-//! result is valid, and leaves the interpreter ready for the next run.
+//! A [`SchemeHost`] owns an interpreter, a watchdog for its runs' budgets,
+//! HUME's directories and the held output: the text the scripts wrote to
+//! their ports and the messages the natives log. Every run goes through
+//! [`SchemeHost::run`]. It lends the natives a [`ScriptCtx`] holding the
+//! budget, the editor host passed in, the output, the directories and the
+//! file locks of the run. When the run ends it reads the result, cancels the
+//! budget, ends the output's last line and drops the context, which releases
+//! the locks.
 
 mod capabilities;
 mod convert;
@@ -85,14 +89,14 @@ impl Embedding for ScriptEmbedding {
 
 /// What a native of a run is lent: the run's budget, whose code it is, the
 /// editor, the held output, HUME's directories and the file locks the run
-/// holds.
+/// holds, which it releases when it is dropped.
 pub(crate) struct ScriptCtx<'c> {
     budget: BudgetClock<'c>,
     provenance: Provenance,
     host: &'c mut dyn EditorHost,
     output: &'c RefCell<HeldOutput>,
     dirs: &'c ScriptDirs,
-    locks: &'c mut FileLocks,
+    locks: FileLocks,
 }
 
 impl ScriptCtx<'_> {
@@ -112,7 +116,7 @@ impl ScriptCtx<'_> {
     ) -> Result<AbsolutePath, Error> {
         let path = decode::path(heap, value, parameter)?;
         let cwd = self.host.buffers().cwd();
-        under_cwd(&path, &cwd, parameter).map_err(|message| Error::new(message, Vec::new()))
+        under_cwd(&path, &cwd, parameter).map_err(libraries::raise)
     }
 }
 
@@ -172,7 +176,6 @@ pub struct SchemeHost {
     watchdog: EvalWatchdog,
     output: Rc<RefCell<HeldOutput>>,
     dirs: ScriptDirs,
-    locks: FileLocks,
 }
 
 impl SchemeHost {
@@ -196,7 +199,6 @@ impl SchemeHost {
             watchdog: EvalWatchdog::new(),
             output,
             dirs: ScriptDirs::new(dirs),
-            locks: FileLocks::default(),
         }
     }
 
@@ -304,7 +306,7 @@ impl SchemeHost {
             host,
             output: &self.output,
             dirs: &self.dirs,
-            locks: &mut self.locks,
+            locks: FileLocks::default(),
         };
         let outcome = match start(&mut self.interpreter, &mut ctx) {
             Ok(fresh) => Ok(read(fresh.heap(), *fresh.get())),
@@ -320,7 +322,6 @@ impl SchemeHost {
         // standing.
         self.watchdog.cancel();
         self.interpreter.clear_interrupt();
-        self.locks.clear();
         self.output.borrow_mut().end_line();
         outcome
     }

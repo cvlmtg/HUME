@@ -18,7 +18,7 @@ pub(super) struct Library {
 
 /// The libraries the host serves by name.
 pub(super) const SHIPPED_LIBRARIES: &[Library] = &[Library {
-    name: &["hume", "fs"],
+    name: libraries::fs::SOURCE_NAME,
     source: libraries::fs::source,
 }];
 

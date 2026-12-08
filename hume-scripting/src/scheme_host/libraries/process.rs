@@ -3,8 +3,7 @@
 
 use hume_scheme::{Arity, Error, Heap, NamedParameter, Native, Parameters, Value};
 
-use super::raise;
-use crate::ScriptValue;
+use super::{raise, text_or_absent};
 use crate::builtins::args::ENV_PAIR_SHAPE;
 use crate::host::{JobHandle, process_value};
 use crate::procedures::RunContext;
@@ -128,12 +127,7 @@ fn find_program(
 ) -> Result<Value, Error> {
     let name = decode::string(heap, arguments[0], "name")?;
     let found = process::find_program(ctx.editor(), &name);
-    Ok(convert::script_value(
-        heap,
-        found.map_or(ScriptValue::ABSENT, |path| {
-            ScriptValue::String(path.to_string_lossy().into_owned())
-        }),
-    ))
+    Ok(text_or_absent(heap, found.as_deref()))
 }
 
 /// `(path-programs prefix extensions on-names)`: lists the programs on the

@@ -274,11 +274,23 @@ fn strings(heap: &Heap, mut list: Value) -> Vec<String> {
     items
 }
 
-fn string_or_false(host: &mut SchemeHost, source: &str) -> Option<String> {
-    value_of(host, source, |heap, value| match value {
+/// A string's text, or `None` for `#f`.
+fn text_or_false(heap: &Heap, value: Value) -> Option<String> {
+    match value {
         Value::Bool(false) => None,
         value => Some(text_of(heap, value)),
-    })
+    }
+}
+
+fn string_or_false(host: &mut SchemeHost, source: &str) -> Option<String> {
+    value_of(host, source, text_or_false)
+}
+
+/// The names sorted, for comparing an export list with a table.
+fn sorted(names: impl IntoIterator<Item = &'static str>) -> Vec<&'static str> {
+    let mut names: Vec<&'static str> = names.into_iter().collect();
+    names.sort_unstable();
+    names
 }
 
 fn halted(host: &mut SchemeHost, source: &str) -> Halted {
@@ -314,6 +326,12 @@ fn site(dir: &tempfile::TempDir) -> SiteHost {
 fn run_on(host: &mut SchemeHost, editor: &mut dyn EditorHost, source: &str) -> Rooted {
     host.eval("test", source, 1000, editor)
         .unwrap_or_else(|halted| panic!("{source:?} halts: {halted:?}"))
+}
+
+/// `source`'s value as text, run on `editor`.
+fn text_on(host: &mut SchemeHost, editor: &mut dyn EditorHost, source: &str) -> Option<String> {
+    let rooted = run_on(host, editor, source);
+    read_rooted(host, &rooted, text_or_false)
 }
 
 fn holds_on(host: &mut SchemeHost, editor: &mut dyn EditorHost, source: &str) {

@@ -54,25 +54,10 @@ fn fs_host() -> SchemeHost {
     fs_host_in(&Dirs::none())
 }
 
-/// `source`'s value as text, run on `editor`.
-fn text_on(host: &mut SchemeHost, editor: &mut dyn EditorHost, source: &str) -> Option<String> {
-    let rooted = run_on(host, editor, source);
-    read_rooted(host, &rooted, |heap, value| match value {
-        Value::Bool(false) => None,
-        value => Some(text_of(heap, value)),
-    })
-}
-
 /// The strings of the list `source` evaluates to, run on `editor`.
 fn strings_on(host: &mut SchemeHost, editor: &mut dyn EditorHost, source: &str) -> Vec<String> {
     let rooted = run_on(host, editor, source);
     read_rooted(host, &rooted, strings)
-}
-
-fn sorted(names: impl IntoIterator<Item = &'static str>) -> Vec<&'static str> {
-    let mut names: Vec<&'static str> = names.into_iter().collect();
-    names.sort_unstable();
-    names
 }
 
 #[test]

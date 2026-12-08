@@ -11,14 +11,16 @@ use std::path::Path;
 use hume_platform::path::{completion_entries, is_safe_segment};
 use hume_scheme::{Arity, Error, Heap, NamedParameter, Native, Parameters, Value};
 
-use super::{raise, raise_fs};
-use crate::ScriptValue;
+use super::{raise, raise_fs, string_list, string_or_absent, text_or_absent};
 use crate::procedures::RunContext;
 use crate::procedures::fs::{
     FsError, data_file, data_file_names, dir_entries, first_path_outside, path_join,
     path_to_display, remove_dir_tree_if_present, replace_dir, stems_with_suffix,
 };
-use crate::scheme_host::{ScriptCtx, ScriptEmbedding, convert, decode};
+use crate::scheme_host::{ScriptCtx, ScriptEmbedding, decode};
+
+/// The name of the source library `(hume fs)`.
+pub(in crate::scheme_host) const SOURCE_NAME: &[&str] = &["hume", "fs"];
 
 /// The library of natives `(hume fs)` re-exports.
 pub(super) const NAME: &[&str] = &["hume", "%fs"];
@@ -83,26 +85,10 @@ pub(in crate::scheme_host) fn source() -> String {
         .collect::<Vec<_>>()
         .join(" ");
     format!(
-        "(define-library (hume fs)\n(import (hume %fs))\n(export {exports})\n{})",
+        "(define-library ({})\n(import ({}))\n(export {exports})\n{})",
+        SOURCE_NAME.join(" "),
+        NAME.join(" "),
         include_str!("fs.scm")
-    )
-}
-
-/// A list of `strings`.
-fn string_list(heap: &mut Heap, strings: Vec<String>) -> Value {
-    convert::script_value(
-        heap,
-        ScriptValue::List(strings.into_iter().map(ScriptValue::String).collect()),
-    )
-}
-
-/// The text of `path`, or `#f` for none.
-fn text_or_absent(heap: &mut Heap, path: Option<&std::path::Path>) -> Value {
-    convert::script_value(
-        heap,
-        path.map_or(ScriptValue::ABSENT, |path| {
-            ScriptValue::String(path.to_string_lossy().into_owned())
-        }),
     )
 }
 
@@ -197,10 +183,7 @@ fn first_path_outside_native(
     let dir = ctx.path_arg(heap, arguments[0], "dir")?;
     let paths = decode::strings(heap, arguments[1], "paths")?;
     let outside = first_path_outside(ctx, &dir, paths).map_err(raise)?;
-    Ok(convert::script_value(
-        heap,
-        outside.map_or(ScriptValue::ABSENT, ScriptValue::String),
-    ))
+    Ok(string_or_absent(heap, outside))
 }
 
 /// `(path-entries dir prefix)`: the names in `dir` that a typed path ending
@@ -415,10 +398,7 @@ fn data_file_path(
     let dir = decode::string(heap, arguments[0], "dir")?.into_owned();
     let name = decode::string(heap, arguments[1], "name")?;
     let found = data_file(ctx, &dir, &name).map_err(raise_fs)?;
-    Ok(convert::script_value(
-        heap,
-        found.map_or(ScriptValue::ABSENT, ScriptValue::String),
-    ))
+    Ok(string_or_absent(heap, found))
 }
 
 /// The error of the failed operation `error` on `path`.

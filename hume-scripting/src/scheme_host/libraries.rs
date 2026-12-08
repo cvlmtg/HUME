@@ -1,8 +1,11 @@
 //! The libraries of natives HUME defines on a [`SchemeHost`](super::SchemeHost).
 
-use hume_scheme::{Error, Interpreter, LibraryNamePart, Native};
+use std::path::Path;
 
-use super::ScriptEmbedding;
+use hume_scheme::{Error, Heap, Interpreter, LibraryNamePart, Native, Value};
+
+use super::{ScriptEmbedding, convert};
+use crate::ScriptValue;
 use crate::procedures::fs::FsError;
 
 pub(super) mod fs;
@@ -19,8 +22,26 @@ const LIBRARIES: &[(&[&str], &[Native<ScriptEmbedding>])] = &[
 ];
 
 /// An error with `message` and no irritants.
-fn raise(message: String) -> Error {
+pub(super) fn raise(message: String) -> Error {
     Error::new(message, Vec::new())
+}
+
+/// A list of `strings`.
+fn string_list(heap: &mut Heap, strings: Vec<String>) -> Value {
+    convert::script_value(
+        heap,
+        ScriptValue::List(strings.into_iter().map(ScriptValue::String).collect()),
+    )
+}
+
+/// `text`, or `#f` for none.
+fn string_or_absent(heap: &mut Heap, text: Option<String>) -> Value {
+    convert::script_value(heap, text.map_or(ScriptValue::ABSENT, ScriptValue::String))
+}
+
+/// The text of `path`, or `#f` for none.
+fn text_or_absent(heap: &mut Heap, path: Option<&Path>) -> Value {
+    string_or_absent(heap, path.map(|path| path.to_string_lossy().into_owned()))
 }
 
 /// The error a refused filesystem function raises: a failed filesystem

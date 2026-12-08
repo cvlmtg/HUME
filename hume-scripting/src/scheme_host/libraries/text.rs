@@ -5,8 +5,7 @@ use hume_editing::hunk::text_hunks;
 use hume_editing::text::BufferContent;
 use hume_scheme::{Arity, Error, Heap, Native, Value};
 
-use super::raise;
-use crate::ScriptValue;
+use super::{raise, string_list};
 use crate::json::JsonHandle;
 use crate::procedures::text::{
     self as procedures, ScriptRegex, common_prefix, hunks_value, split_words, word_diff,
@@ -68,10 +67,7 @@ fn split_words_native(
     let line = decode::string(heap, arguments[0], "line")?;
     let word_chars = decode::string(heap, arguments[1], "word-chars")?;
     let words = split_words(&line, &word_chars).map_err(raise)?;
-    Ok(convert::script_value(
-        heap,
-        ScriptValue::List(words.into_iter().map(ScriptValue::String).collect()),
-    ))
+    Ok(string_list(heap, words))
 }
 
 /// `(string-common-prefix strings)`: see [`common_prefix`].

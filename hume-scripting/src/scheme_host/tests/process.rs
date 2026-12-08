@@ -47,6 +47,13 @@ fn a_program_that_cannot_run_gives_empty_output_and_no_exit_code() {
            (and (equal? (hashmap-ref r 'stdout) \"\")
                 (not (hashmap-ref r 'exit))))",
     );
+    let stderr = text_on(
+        &mut host,
+        &mut editor,
+        "(hashmap-ref (run-capture! \"no-such-program-xyz\" '()) 'stderr)",
+    )
+    .expect("stderr is text");
+    assert!(stderr.contains("no-such-program-xyz"), "{stderr}");
 }
 
 #[test]
