@@ -6,16 +6,21 @@ use std::path::Path;
 use hume_platform::path::AbsolutePath;
 use hume_scheme::LibraryNamePart;
 
+use super::libraries;
+
 /// A library HUME ships, whose source is compiled into the crate.
 pub(super) struct Library {
     /// The members of the library's name, each an identifier.
     pub(super) name: &'static [&'static str],
-    /// A `define-library` of that name.
-    pub(super) source: &'static str,
+    /// The text of a `define-library` of that name.
+    pub(super) source: fn() -> String,
 }
 
 /// The libraries the host serves by name.
-pub(super) const SHIPPED_LIBRARIES: &[Library] = &[];
+pub(super) const SHIPPED_LIBRARIES: &[Library] = &[Library {
+    name: &["hume", "fs"],
+    source: libraries::fs::source,
+}];
 
 /// The file `name` names, for a form of the source `including`: the name's
 /// absolute path, which names the file in reports, and the file's text.
@@ -61,6 +66,6 @@ pub(super) fn library_source(
                     matches!(part, LibraryNamePart::Identifier(identifier) if **identifier == **shipped)
                 })
         })
-        .map(|library| (format!("({})", library.name.join(" ")), library.source.to_owned()))
+        .map(|library| (format!("({})", library.name.join(" ")), (library.source)()))
         .ok_or_else(|| "HUME ships no such library".to_owned())
 }

@@ -4,6 +4,7 @@
 use super::*;
 use hume_core::Severity;
 use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
 
 /// Makes `dir` deletable again when the test ends, so the temp dir cleans up.
 struct Unlock(PathBuf);

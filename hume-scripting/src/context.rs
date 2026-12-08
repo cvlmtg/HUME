@@ -1,6 +1,3 @@
-use std::collections::HashMap;
-use std::path::PathBuf;
-
 use steel::gc::unsafe_erased_pointers::CustomReference;
 use steel::rerrs::SteelErr;
 
@@ -9,6 +6,7 @@ use std::rc::Rc;
 use super::attribution::{EntryId, Owner, PluginId, Provenance};
 use super::host::{AsyncProcessHost, EditorHost};
 use super::procedures::RunContext;
+use super::procedures::fs::FileLocks;
 use super::procedures::process::claim_terminal;
 use super::read_only_host::{ReadOnlySession, SessionHost};
 use super::rooted::Callback;
@@ -93,7 +91,7 @@ pub(crate) struct SteelCtx<'a> {
     /// The file locks `try-lock-file!` took this session, by resolved path.
     /// `run_steel_session` drops what is left when the session ends, so a
     /// lock never outlives the session that took it.
-    pub(crate) file_locks: HashMap<PathBuf, crate::builtins::fs::HeldLock>,
+    pub(crate) file_locks: FileLocks,
     /// The handlers of the paste being finished, in the order they run, as
     /// `%paste-plan` found them.
     pub(crate) paste_handlers: Vec<Callback>,
@@ -185,7 +183,7 @@ impl<'a> SteelCtx<'a> {
             activation_effect_marks: Vec::new(),
             manifest_resolving: None,
             failed_activations: Vec::new(),
-            file_locks: HashMap::new(),
+            file_locks: FileLocks::default(),
             paste_handlers: Vec::new(),
         }
     }

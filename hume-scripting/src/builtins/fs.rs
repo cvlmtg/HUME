@@ -38,21 +38,18 @@
 //! module already provides it as a bare global (`Engine::new()` baseline),
 //! and HUME registering its own would silently shadow it.
 
-use std::fs::{File, TryLockError};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use hume_platform::path::AbsolutePath;
 
-use steel::rerrs::SteelErr;
 use steel::rvals::{IntoSteelVal, SteelVal};
 
 use crate::SteelCtx;
 use crate::procedures::RunContext;
-use crate::procedures::process;
-use hume_core::Severity;
+use crate::procedures::{fs, process};
 
 use super::SteelResult;
-use super::args::{ABSENT, list_to_strings, relative_base_arg, string_list, under_cwd};
+use super::args::{ABSENT, list_to_strings, relative_base_arg, string_list};
 use super::errors::generic_err;
 
 // ── data-dir / runtime-dir ───────────────────────────────────────────────────
@@ -105,72 +102,15 @@ pub(crate) fn set_cwd(ctx: &mut SteelCtx, path: AbsolutePath) -> SteelResult {
 }
 
 /// `(replace-dir! src dest)`: moves the directory `src` to `dest` (relative
-/// paths join onto `(cwd)`), replacing whatever directory `dest` held and
-/// creating `dest`'s parent when absent. Either `src` ends up at `dest`, or
-/// the call raises with `dest` as it was. One builtin call runs to the end
-/// even when the budget expires during it, so a stopped script cannot leave
-/// `dest` deleted and `src` unmoved. `dest`'s old contents move aside to a
-/// sibling `<name>.replaced` and are deleted last, with the budget stopped;
-/// a backup a crash left there is cleared first. A backup that cannot be
-/// deleted is logged as a warning and the call still succeeds, since `src`
-/// is in place by then.
+/// paths join onto `(cwd)`), replacing whatever directory `dest` held: see
+/// [`fs::replace_dir`].
 pub(crate) fn replace_dir(
     ctx: &mut SteelCtx,
     src: AbsolutePath,
     dest: AbsolutePath,
 ) -> SteelResult {
-    let (Some(parent), Some(name)) = (dest.parent(), dest.file_name()) else {
-        return Err(generic_err(format!(
-            "{} names no directory to replace",
-            dest.display()
-        )));
-    };
-    let mut backup_name = name.to_os_string();
-    backup_name.push(".replaced");
-    let backup = parent.join(backup_name);
-    ctx.while_waiting(|| {
-        std::fs::create_dir_all(parent)?;
-        swap_dir_in(&src, &dest, &backup)
-    })
-    .map_err(|e| generic_err(format!("{} -> {}: {e}", src.display(), dest.display())))?;
-    if let Err(e) = ctx.while_waiting(|| remove_dir_tree_if_present(&backup)) {
-        ctx.log(
-            Severity::Warning,
-            format!(
-                "replace-dir!: {} was replaced, but its old contents in {} were not deleted: {e}",
-                dest.display(),
-                backup.display()
-            ),
-        );
-    }
+    fs::replace_dir(ctx, &src, &dest).map_err(generic_err)?;
     Ok(SteelVal::Void)
-}
-
-/// Moves `src` to `dest`, parking what `dest` held at `backup`, which stays
-/// there for the caller to delete. A `backup` already present is deleted
-/// first. When `src` cannot move, `dest` is put back; if that fails too, the
-/// error names both failures and where the old contents are.
-fn swap_dir_in(src: &Path, dest: &Path, backup: &Path) -> std::io::Result<()> {
-    remove_dir_tree_if_present(backup)?;
-    let had_dest = match std::fs::rename(dest, backup) {
-        Ok(()) => true,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
-        Err(e) => return Err(e),
-    };
-    let Err(e) = std::fs::rename(src, dest) else {
-        return Ok(());
-    };
-    if had_dest && let Err(restore) = std::fs::rename(backup, dest) {
-        return Err(std::io::Error::new(
-            e.kind(),
-            format!(
-                "{e}; putting {} back from {} failed too: {restore}",
-                dest.display(),
-                backup.display()
-            ),
-        ));
-    }
-    Err(e)
 }
 
 /// `(remove-dir! dir)`: deletes the directory `dir` and everything in it
@@ -181,100 +121,42 @@ pub(crate) fn remove_dir(ctx: &mut SteelCtx, dir: AbsolutePath) -> SteelResult {
     Ok(SteelVal::Void)
 }
 
-fn remove_dir_tree_if_present(dir: &Path) -> std::io::Result<()> {
-    match std::fs::remove_dir_all(dir) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        result => result,
-    }
-}
-
 /// `(try-lock-file! path)`: takes the exclusive OS lock on the file `path`
 /// (a relative one joins onto `(cwd)`), creating the file when absent:
 /// `#t` when taken, `#f` when another holder has it. The lock lasts until
-/// `unlock-file!` or the end of the session, whichever comes first, and the
-/// OS drops it when the process exits, so no lock is ever left over. Taking
-/// a lock this session already holds raises.
+/// `unlock-file!` or the end of the session, whichever comes first. Taking
+/// a lock this session already holds raises. See [`fs::FileLocks::try_lock`].
 pub(crate) fn try_lock_file(ctx: &mut SteelCtx, path: AbsolutePath) -> SteelResult {
-    if ctx.file_locks.contains_key(path.as_path()) {
-        return Err(generic_err(format!(
-            "this session already holds {}",
-            path.display()
-        )));
-    }
-    let lock_err = |e: std::io::Error| generic_err(format!("{}: {e}", path.display()));
-    let file = std::fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(&path)
-        .map_err(lock_err)?;
-    let locked = match file.try_lock() {
-        Ok(()) => {
-            ctx.file_locks.insert(path.to_path_buf(), HeldLock(file));
-            true
-        }
-        Err(TryLockError::WouldBlock) => false,
-        Err(TryLockError::Error(e)) => return Err(lock_err(e)),
-    };
-    Ok(SteelVal::BoolV(locked))
-}
-
-/// A file whose OS lock this process holds, released when dropped.
-///
-/// The lock belongs to the open file, which a child forked from any thread
-/// shares until it starts its program, so closing this handle alone could
-/// leave the lock held that long. Unlocking first releases it at once.
-pub(crate) struct HeldLock(File);
-
-impl Drop for HeldLock {
-    fn drop(&mut self) {
-        // Holding the lock means the unlock cannot fail, and the close that
-        // follows releases it anyway.
-        let _ = self.0.unlock();
-    }
+    ctx.file_locks
+        .try_lock(&path)
+        .map(SteelVal::BoolV)
+        .map_err(generic_err)
 }
 
 /// `(unlock-file! path)`: releases the lock `try-lock-file!` took on `path`
 /// this session. Raises when this session does not hold it.
 pub(crate) fn unlock_file(ctx: &mut SteelCtx, path: AbsolutePath) -> SteelResult {
     ctx.file_locks
-        .remove(path.as_path())
-        .map(|_| SteelVal::Void)
-        .ok_or_else(|| generic_err(format!("this session does not hold {}", path.display())))
+        .unlock(&path)
+        .map(|()| SteelVal::Void)
+        .map_err(generic_err)
 }
 
 // ── Path containment ─────────────────────────────────────────────────────────
 
 /// `(first-path-outside dir paths)`: the first of `paths` that, with every
-/// symlink resolved, lies outside `dir`, resolved the same way, returned as
-/// it was passed; `#f` when none does. `dir` itself counts as inside, and a
-/// relative path joins onto `(cwd)`. A dangling symlink resolves to the path
-/// a write through it would create ([`AbsolutePath::resolve`]), so one naming
-/// a missing path outside `dir` is outside. Raises, naming the path, when
-/// one cannot be resolved, such as for a symlink cycle.
+/// symlink resolved, lies outside `dir`, returned as it was passed; `#f`
+/// when none does. See [`fs::first_path_outside`].
 pub(crate) fn first_path_outside(
     ctx: &mut SteelCtx,
     dir: AbsolutePath,
     paths: SteelVal,
 ) -> SteelResult {
     let given = list_to_strings(paths, "paths")?;
-    let cwd = ctx.host.buffers().cwd();
-    let resolve = |p: &AbsolutePath| {
-        p.resolve()
-            .map_err(|e| generic_err(format!("{}: {e}", p.display())))
-    };
-    ctx.while_waiting(|| -> Result<Option<String>, SteelErr> {
-        let dir = resolve(&dir)?;
-        for as_given in given {
-            let path = under_cwd(Path::new(&as_given), &cwd, "paths")?;
-            if !resolve(&path)?.starts_with(dir.as_path()) {
-                return Ok(Some(as_given));
-            }
-        }
-        Ok(None)
-    })?
-    .into_steelval()
-    .map_err(generic_err)
+    fs::first_path_outside(ctx, &dir, given)
+        .map_err(generic_err)?
+        .into_steelval()
+        .map_err(generic_err)
 }
 
 // ── Completion listings ──────────────────────────────────────────────────────
@@ -326,31 +208,23 @@ pub(crate) fn home_dir() -> SteelResult {
 // ── path-join ─────────────────────────────────────────────────────────────────
 
 /// `(path-join seg1 seg2 …)`: join path segments using the OS-native
-/// separator and return the result as a string.
+/// separator and return the result as a string, by [`fs::path_join`].
 ///
-/// Uses `PathBuf::push` semantics: if any segment is an absolute path it
-/// replaces everything to the left (the same rule as `Path::join`).  This
-/// lets plugins build paths portably without hard-coding `"/"` or `"\\"`.
-///
-/// No sandbox check. This is a pure string-construction helper that does not
-/// access the filesystem.
+/// This lets plugins build paths portably without hard-coding `"/"` or `"\\"`.
+/// No sandbox check: it does not access the filesystem.
 pub(crate) fn path_join(args: &[SteelVal]) -> SteelResult {
     if args.is_empty() {
         steel::stop!(ArityMismatch => "expects at least 1 arg, got 0");
     }
-    let mut result = PathBuf::new();
+    let mut segments = Vec::with_capacity(args.len());
     for (i, arg) in args.iter().enumerate() {
         match arg {
-            SteelVal::StringV(s) => result.push(s.as_str()),
+            SteelVal::StringV(s) => segments.push(s.as_str()),
             _ => steel::stop!(TypeMismatch =>
                 "arg {} must be a string, got {:?}", i, arg),
         }
     }
-    result
-        .to_string_lossy()
-        .as_ref()
-        .into_steelval()
-        .map_err(generic_err)
+    fs::path_join(segments).into_steelval().map_err(generic_err)
 }
 
 // ── safe-path-segment? ────────────────────────────────────────────────────────
@@ -377,24 +251,17 @@ pub(crate) fn safe_path_segment(args: &[SteelVal]) -> SteelResult {
 /// `(path->display path #:relative base)`: `path` as a plugin shows it, the
 /// same way `buffer-display-path` shows a buffer's file (e.g.
 /// `lsp/place-display`'s call on the path `lsp-locations->places` decoded).
-/// With `base`, `path` relative to it when inside it. Otherwise, or outside
-/// `base`, the display form: Windows `\\?\` stripped, home collapsed to `~`.
-/// Both are made absolute as every script path is: a relative one is taken
-/// against `(cwd)`, and a `..` is resolved as the OS resolves it: on disk on
-/// Unix, raising when the directory before it cannot be, and by name on
-/// Windows. The results are then compared as written,
-/// so a symlink is not followed.
+/// Both paths are made absolute as every script path is: a relative one is
+/// taken against `(cwd)`, and a `..` is resolved as the OS resolves it: on
+/// disk on Unix, raising when the directory before it cannot be, and by name
+/// on Windows. See [`fs::path_to_display`].
 pub(crate) fn path_to_display(
     ctx: &mut SteelCtx,
     path: AbsolutePath,
     relative: SteelVal,
 ) -> SteelResult {
-    relative_base_arg(relative, || ctx.host.buffers().cwd())?
-        .and_then(|base| hume_platform::path::relative_to(&path, &base))
-        .map_or_else(
-            || hume_platform::path::display_form(&path),
-            |inside| inside.display().to_string(),
-        )
+    let base = relative_base_arg(relative, || ctx.host.buffers().cwd())?;
+    fs::path_to_display(&path, base.as_ref())
         .into_steelval()
         .map_err(generic_err)
 }

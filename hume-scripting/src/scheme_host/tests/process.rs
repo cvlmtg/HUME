@@ -1,8 +1,7 @@
 use hume_platform::process::job::JobResult;
 
 use super::*;
-use crate::host::{EditorHost, JobHandle, async_callback_args};
-use crate::testing::site_host::SiteHost;
+use crate::host::{JobHandle, async_callback_args};
 use crate::testing::test_support::exit_status;
 
 /// A host whose interaction environment imports `(hume process)`.
@@ -11,39 +10,6 @@ fn process_host() -> SchemeHost {
     host.eval("import", "(import (hume process))", 1000, &mut NullHost)
         .expect("the library imports");
     host
-}
-
-/// The editor of the tests: its working directory is `dir`.
-fn site(dir: &tempfile::TempDir) -> SiteHost {
-    SiteHost::at(dir.path())
-}
-
-fn run_on(host: &mut SchemeHost, editor: &mut dyn EditorHost, source: &str) -> Rooted {
-    host.eval("test", source, 1000, editor)
-        .unwrap_or_else(|halted| panic!("{source:?} halts: {halted:?}"))
-}
-
-fn holds_on(host: &mut SchemeHost, editor: &mut dyn EditorHost, source: &str) {
-    let rooted = run_on(host, editor, source);
-    assert!(
-        read_rooted(host, &rooted, |_, value| matches!(value, Value::Bool(true))),
-        "{source} does not hold"
-    );
-}
-
-/// The first line of the report of `source`, which an error ends.
-fn refusal_on(host: &mut SchemeHost, editor: &mut dyn EditorHost, source: &str) -> String {
-    let Halted::Error(report) = host
-        .eval("test", source, 1000, editor)
-        .expect_err("the source halts")
-    else {
-        panic!("{source} ends in an error");
-    };
-    report
-        .lines()
-        .next()
-        .expect("a report has a line")
-        .to_owned()
 }
 
 #[test]

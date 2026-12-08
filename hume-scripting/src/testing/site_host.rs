@@ -1,6 +1,6 @@
 //! [`SiteHost`]: a [`NullHost`] that has a chosen working directory and
 //! search path, a terminal whose frame a test opens or closes, and
-//! background work that records its calls.
+//! background work and working-directory changes that record their calls.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -44,6 +44,9 @@ pub(crate) struct SiteHost {
     pub(crate) spawns: Vec<Spawn>,
     pub(crate) scans: Vec<Scan>,
     pub(crate) cancels: Vec<JobHandle>,
+    /// The paths of the calls of `set_cwd`, which it takes as the new
+    /// working directory.
+    pub(crate) set_cwds: Vec<AbsolutePath>,
     next_job: u64,
 }
 
@@ -58,6 +61,7 @@ impl SiteHost {
             spawns: Vec::new(),
             scans: Vec::new(),
             cancels: Vec::new(),
+            set_cwds: Vec::new(),
             next_job: 1,
         }
     }
@@ -186,7 +190,8 @@ impl BufferHost for SiteHost {
         self.search_path.clone()
     }
     fn set_cwd(&mut self, path: &AbsolutePath) -> Result<AbsolutePath, String> {
-        self.null.set_cwd(path)
+        self.set_cwds.push(path.clone());
+        Ok(path.clone())
     }
     fn open_buffer(&mut self, path: &AbsolutePath) -> Result<BufferId, String> {
         self.null.open_buffer(path)

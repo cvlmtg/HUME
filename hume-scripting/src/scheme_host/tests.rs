@@ -1,18 +1,23 @@
 use std::cell::Cell;
+use std::path::Path;
 use std::rc::Rc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use hume_platform::dirs::Dirs;
 use hume_scheme::{Arity, Error, LibraryNamePart, Native, Opaque};
 
 use super::*;
+use crate::host::EditorHost;
 use crate::testing::null_host::{NullHost, RecordingInlineOutputHost};
+use crate::testing::site_host::SiteHost;
 use crate::{Callback, ScriptCall};
 
 mod calls;
 mod conversions;
 mod decoding;
+mod fs;
 mod libraries;
 mod process;
 mod resolvers;
@@ -142,8 +147,13 @@ fn decode_json(
 /// A host over a test clock, whose interaction environment imports the
 /// library `(test host)` of the natives above.
 fn host() -> (SchemeHost, TestClock) {
+    host_in(&Dirs::none())
+}
+
+/// [`host`] with `dirs` as HUME's directories.
+fn host_in(dirs: &Dirs) -> (SchemeHost, TestClock) {
     let clock = TestClock::new();
-    let mut host = SchemeHost::new(clock.clone());
+    let mut host = SchemeHost::new(clock.clone(), dirs);
     host.interpreter.define_library(
         &[
             LibraryNamePart::Identifier("test".into()),
@@ -165,6 +175,13 @@ fn host() -> (SchemeHost, TestClock) {
     )
     .expect("the test library imports");
     (host, clock)
+}
+
+/// `path` as an R7RS string literal: a backslash and a quote are escaped,
+/// since hume-scheme rejects a backslash that starts no escape.
+fn scheme_literal(path: &Path) -> String {
+    let text = path.to_str().expect("a test path is UTF-8 text");
+    format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
 /// What `read` makes of the value of `source`, run as the user's code.
@@ -280,6 +297,39 @@ fn holds(host: &mut SchemeHost, source: &str) {
 /// The first line of the report of `source`, which an error ends.
 fn refusal(host: &mut SchemeHost, source: &str) -> String {
     let Halted::Error(report) = halted(host, source) else {
+        panic!("{source} ends in an error");
+    };
+    report
+        .lines()
+        .next()
+        .expect("a report has a line")
+        .to_owned()
+}
+
+/// The editor of the tests: its working directory is `dir`.
+fn site(dir: &tempfile::TempDir) -> SiteHost {
+    SiteHost::at(dir.path())
+}
+
+fn run_on(host: &mut SchemeHost, editor: &mut dyn EditorHost, source: &str) -> Rooted {
+    host.eval("test", source, 1000, editor)
+        .unwrap_or_else(|halted| panic!("{source:?} halts: {halted:?}"))
+}
+
+fn holds_on(host: &mut SchemeHost, editor: &mut dyn EditorHost, source: &str) {
+    let rooted = run_on(host, editor, source);
+    assert!(
+        read_rooted(host, &rooted, |_, value| matches!(value, Value::Bool(true))),
+        "{source} does not hold"
+    );
+}
+
+/// The first line of the report of `source`, which an error ends.
+fn refusal_on(host: &mut SchemeHost, editor: &mut dyn EditorHost, source: &str) -> String {
+    let Halted::Error(report) = host
+        .eval("test", source, 1000, editor)
+        .expect_err("the source halts")
+    else {
         panic!("{source} ends in an error");
     };
     report
@@ -497,7 +547,7 @@ fn the_clock_the_host_was_given_sets_the_time_scripts_read() {
 fn the_jiffy_epoch_is_the_creation_of_the_host() {
     let clock = TestClock::new();
     clock.advance(Duration::from_secs(5));
-    let mut host = SchemeHost::new(clock.clone());
+    let mut host = SchemeHost::new(clock.clone(), &Dirs::none());
     assert!(fixnum(&mut host, "(current-jiffy)") < 1_000_000_000);
     assert_eq!(flonum(&mut host, "(current-second)"), 1_000_005.0);
 }

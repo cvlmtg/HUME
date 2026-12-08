@@ -21,14 +21,18 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use hume_core::Severity;
-use hume_scheme::{Embedding, ExitStatus, Fresh, Halt, Heap, Interpreter, Value};
+use hume_platform::dirs::Dirs;
+use hume_platform::path::AbsolutePath;
+use hume_scheme::{Embedding, Error, ExitStatus, Fresh, Halt, Heap, Interpreter, Value};
 
 pub use capabilities::ScriptClock;
 use capabilities::{HeldOutput, ProcessHost};
 use resolvers::{Library, SHIPPED_LIBRARIES, include_source, library_source};
 
 use crate::attribution::{Owner, Provenance};
+use crate::builtins::dirs::ScriptDirs;
 use crate::host::{AsyncProcessHost, EditorHost};
+use crate::procedures::fs::{FileLocks, under_cwd};
 use crate::procedures::process::claim_terminal;
 use crate::procedures::{NOT_SUPPORTED, RunContext};
 use crate::watchdog::{BudgetClock, EvalWatchdog, Interrupt, interrupted_message};
@@ -80,18 +84,35 @@ impl Embedding for ScriptEmbedding {
 }
 
 /// What a native of a run is lent: the run's budget, whose code it is, the
-/// editor and the held output.
+/// editor, the held output, HUME's directories and the file locks the run
+/// holds.
 pub(crate) struct ScriptCtx<'c> {
     budget: BudgetClock<'c>,
     provenance: Provenance,
     host: &'c mut dyn EditorHost,
     output: &'c RefCell<HeldOutput>,
+    dirs: &'c ScriptDirs,
+    locks: &'c mut FileLocks,
 }
 
 impl ScriptCtx<'_> {
     /// Whose code is running.
     pub(crate) fn provenance(&self) -> Provenance {
         self.provenance.clone()
+    }
+
+    /// The path the string `value` spells, made absolute against the
+    /// editor's working directory, an error naming `parameter` when it
+    /// cannot be.
+    pub(crate) fn path_arg(
+        &mut self,
+        heap: &Heap,
+        value: Value,
+        parameter: &str,
+    ) -> Result<AbsolutePath, Error> {
+        let path = decode::path(heap, value, parameter)?;
+        let cwd = self.host.buffers().cwd();
+        under_cwd(&path, &cwd, parameter).map_err(|message| Error::new(message, Vec::new()))
     }
 }
 
@@ -150,18 +171,21 @@ pub struct SchemeHost {
     interpreter: Interpreter<ScriptEmbedding>,
     watchdog: EvalWatchdog,
     output: Rc<RefCell<HeldOutput>>,
+    dirs: ScriptDirs,
+    locks: FileLocks,
 }
 
 impl SchemeHost {
-    /// A host whose scripts read the time from `clock`, and whose command
-    /// line and environment are the process's now.
-    pub fn new(clock: impl ScriptClock) -> Self {
-        Self::with_libraries(clock, SHIPPED_LIBRARIES)
+    /// A host whose scripts read the time from `clock`, whose command line
+    /// and environment are the process's now, and whose `(data-dir)` and
+    /// `(runtime-dir)` are those of `dirs`.
+    pub fn new(clock: impl ScriptClock, dirs: &Dirs) -> Self {
+        Self::with_libraries(clock, dirs, SHIPPED_LIBRARIES)
     }
 
     /// A host as [`SchemeHost::new`] makes it, whose imports find
     /// `libraries` by name.
-    fn with_libraries(clock: impl ScriptClock, libraries: &'static [Library]) -> Self {
+    fn with_libraries(clock: impl ScriptClock, dirs: &Dirs, libraries: &'static [Library]) -> Self {
         let output = Rc::new(RefCell::new(HeldOutput::default()));
         let mut interpreter = Interpreter::with_host(ProcessHost::new(clock, Rc::clone(&output)));
         libraries::define(&mut interpreter);
@@ -171,6 +195,8 @@ impl SchemeHost {
             interpreter,
             watchdog: EvalWatchdog::new(),
             output,
+            dirs: ScriptDirs::new(dirs),
+            locks: FileLocks::default(),
         }
     }
 
@@ -255,7 +281,8 @@ impl SchemeHost {
     /// The one path of every run. `start` runs the interpreter with the
     /// run's context, which lends the natives `host`. Whatever the outcome,
     /// the budget is cancelled and the interrupt cleared once the result has
-    /// been read, and the output's last unfinished line ends.
+    /// been read, the file locks the run took are released, and the output's
+    /// last unfinished line ends.
     fn run<R>(
         &mut self,
         budget_ms: u64,
@@ -276,6 +303,8 @@ impl SchemeHost {
             provenance,
             host,
             output: &self.output,
+            dirs: &self.dirs,
+            locks: &mut self.locks,
         };
         let outcome = match start(&mut self.interpreter, &mut ctx) {
             Ok(fresh) => Ok(read(fresh.heap(), *fresh.get())),
@@ -291,6 +320,7 @@ impl SchemeHost {
         // standing.
         self.watchdog.cancel();
         self.interpreter.clear_interrupt();
+        self.locks.clear();
         self.output.borrow_mut().end_line();
         outcome
     }

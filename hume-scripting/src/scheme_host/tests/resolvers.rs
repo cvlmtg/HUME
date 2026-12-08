@@ -1,17 +1,10 @@
-use std::path::Path;
+use hume_platform::dirs::Dirs;
 
 use super::*;
 use crate::scheme_host::resolvers::Library;
 
 #[cfg(unix)]
 mod unix;
-
-/// `path` as an R7RS string literal: a backslash and a quote are escaped,
-/// since hume-scheme rejects a backslash that starts no escape.
-fn scheme_literal(path: &Path) -> String {
-    let text = path.to_str().expect("a test path is UTF-8 text");
-    format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
-}
 
 /// A file called `file_name` in a fresh directory that defines
 /// `from-file` and includes `sub.scm`, which sits beside it and defines
@@ -59,15 +52,18 @@ fn a_load_of_an_absent_file_is_a_file_error() {
 
 static GREETING: &[Library] = &[Library {
     name: &["hume", "greeting"],
-    source: "(define-library (hume greeting)
-               (export greeting)
-               (import (scheme base))
-               (begin (define greeting 42)))",
+    source: || {
+        "(define-library (hume greeting)
+           (export greeting)
+           (import (scheme base))
+           (begin (define greeting 42)))"
+            .to_owned()
+    },
 }];
 
 #[test]
 fn an_import_loads_a_shipped_library_by_name() {
-    let mut host = SchemeHost::with_libraries(TestClock::new(), GREETING);
+    let mut host = SchemeHost::with_libraries(TestClock::new(), &Dirs::none(), GREETING);
     host.eval("import", "(import (hume greeting))", 1000, &mut NullHost)
         .expect("the library imports");
     assert_eq!(fixnum(&mut host, "greeting"), 42);
@@ -75,7 +71,7 @@ fn an_import_loads_a_shipped_library_by_name() {
 
 #[test]
 fn an_import_of_a_library_nobody_ships_names_it_in_the_report() {
-    let mut host = SchemeHost::with_libraries(TestClock::new(), GREETING);
+    let mut host = SchemeHost::with_libraries(TestClock::new(), &Dirs::none(), GREETING);
     let Halted::Error(report) = halted(&mut host, "(import (hume nonesuch))") else {
         panic!("an unknown library ends the run");
     };

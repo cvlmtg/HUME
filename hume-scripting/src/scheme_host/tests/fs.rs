@@ -1,0 +1,544 @@
+use std::fs::File;
+use std::path::{MAIN_SEPARATOR_STR, Path};
+
+use hume_platform::dirs::Dirs;
+use hume_platform::path::AbsolutePath;
+
+use super::*;
+use crate::scheme_host::libraries::fs;
+
+const FS_NAMES: &[&str] = &[
+    "data-dir",
+    "runtime-dir",
+    "home-dir",
+    "cwd",
+    "set-cwd!",
+    "path-join",
+    "path->display",
+    "safe-path-segment?",
+    "replace-dir!",
+    "first-path-outside",
+    "path-entries",
+    "try-lock-file!",
+    "unlock-file!",
+    "read-data-file",
+];
+
+/// A host whose interaction environment imports `(hume fs)`, and whose
+/// directories are `dirs`.
+fn fs_host_in(dirs: &Dirs) -> SchemeHost {
+    let (mut host, _) = host_in(dirs);
+    host.eval("import", "(import (hume fs))", 1000, &mut NullHost)
+        .expect("the library imports");
+    host
+}
+
+fn fs_host() -> SchemeHost {
+    fs_host_in(&Dirs::none())
+}
+
+/// `source`'s value as text, run on `editor`.
+fn text_on(host: &mut SchemeHost, editor: &mut dyn EditorHost, source: &str) -> Option<String> {
+    let rooted = run_on(host, editor, source);
+    read_rooted(host, &rooted, |heap, value| match value {
+        Value::Bool(false) => None,
+        value => Some(text_of(heap, value)),
+    })
+}
+
+/// The strings of the list `source` evaluates to, run on `editor`.
+fn strings_on(host: &mut SchemeHost, editor: &mut dyn EditorHost, source: &str) -> Vec<String> {
+    let rooted = run_on(host, editor, source);
+    read_rooted(host, &rooted, strings)
+}
+
+fn sorted(names: impl IntoIterator<Item = &'static str>) -> Vec<&'static str> {
+    let mut names: Vec<&'static str> = names.into_iter().collect();
+    names.sort_unstable();
+    names
+}
+
+#[test]
+fn the_library_exports_every_native_and_read_data_file() {
+    assert_eq!(
+        sorted(
+            fs::NATIVES
+                .iter()
+                .map(Native::name)
+                .chain(["read-data-file"])
+        ),
+        sorted(FS_NAMES.iter().copied())
+    );
+    let (mut host, _) = host();
+    let source = format!("(import (only (hume fs) {}))", FS_NAMES.join(" "));
+    host.eval("import", &source, 1000, &mut NullHost)
+        .unwrap_or_else(|halted| panic!("{source} halts: {halted:?}"));
+}
+
+#[test]
+fn the_natives_library_imports_and_the_source_library_is_served_by_name() {
+    let (mut host, _) = host();
+    host.eval("import", "(import (hume %fs))", 1000, &mut NullHost)
+        .expect("the natives library imports");
+    let (name, source) = library_source(
+        SHIPPED_LIBRARIES,
+        &[
+            LibraryNamePart::Identifier("hume".into()),
+            LibraryNamePart::Identifier("fs".into()),
+        ],
+    )
+    .expect("the library is shipped");
+    assert_eq!(name, "(hume fs)");
+    assert!(source.starts_with("(define-library (hume fs)"), "{source}");
+
+    let mut host = fs_host();
+    assert!(value_of(&mut host, "read-data-file", |_, value| matches!(
+        value,
+        Value::Closure(_)
+    )));
+    assert!(value_of(&mut host, "cwd", |_, value| matches!(
+        value,
+        Value::Native(_)
+    )));
+}
+
+#[test]
+fn the_directories_are_the_canonical_text_of_those_the_host_was_given() {
+    let (data, runtime) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let dirs = Dirs {
+        data: Some(data.path().to_path_buf()),
+        runtime: Some(runtime.path().to_path_buf()),
+        ..Dirs::none()
+    };
+    let canonical = |dir: &Path| {
+        AbsolutePath::canonicalize(dir)
+            .expect("a temp directory canonicalizes")
+            .to_string_lossy()
+            .into_owned()
+    };
+    let mut host = fs_host_in(&dirs);
+    assert_eq!(
+        string_or_false(&mut host, "(data-dir)"),
+        Some(canonical(data.path()))
+    );
+    assert_eq!(
+        string_or_false(&mut host, "(runtime-dir)"),
+        Some(canonical(runtime.path()))
+    );
+
+    let mut host = fs_host();
+    assert_eq!(string_or_false(&mut host, "(data-dir)"), None);
+    assert_eq!(string_or_false(&mut host, "(runtime-dir)"), None);
+}
+
+#[test]
+fn path_join_pushes_each_segment_as_a_path_does() {
+    let mut host = fs_host();
+    let sep = MAIN_SEPARATOR_STR;
+    assert_eq!(
+        string_or_false(&mut host, "(path-join \"a\" \"b\")"),
+        Some(format!("a{sep}b"))
+    );
+    assert_eq!(
+        string_or_false(&mut host, "(path-join \"only\")"),
+        Some("only".to_owned())
+    );
+    #[cfg(unix)]
+    assert_eq!(
+        string_or_false(&mut host, "(path-join \"a\" \"/b\")"),
+        Some("/b".to_owned())
+    );
+    assert!(matches!(halted(&mut host, "(path-join)"), Halted::Error(_)));
+    assert_eq!(
+        refusal(&mut host, "(path-join \"a\" 5)"),
+        "segment: expected a string 5"
+    );
+}
+
+#[test]
+fn a_safe_path_segment_is_a_string_one_directory_entry_can_be_named() {
+    let mut host = fs_host();
+    for (source, safe) in [
+        ("(safe-path-segment? \"ok\")", true),
+        ("(safe-path-segment? \"..\")", false),
+        ("(safe-path-segment? \"a/b\")", false),
+        ("(safe-path-segment? \"c:x\")", false),
+        ("(safe-path-segment? 5)", false),
+    ] {
+        holds(
+            &mut host,
+            &format!("(eq? {source} {})", if safe { "#t" } else { "#f" }),
+        );
+    }
+}
+
+#[test]
+fn replace_dir_puts_src_where_dest_was_and_a_missing_src_keeps_dest() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (src, dest) = (
+        tmp.path().join("stage/repo"),
+        tmp.path().join("plugins/repo"),
+    );
+    std::fs::create_dir_all(&src).unwrap();
+    std::fs::write(src.join("new"), "").unwrap();
+    std::fs::create_dir_all(&dest).unwrap();
+    std::fs::write(dest.join("old"), "").unwrap();
+    let (mut host, mut editor) = (fs_host(), site(&tmp));
+
+    run_on(
+        &mut host,
+        &mut editor,
+        &format!(
+            "(replace-dir! {} {})",
+            scheme_literal(&src),
+            scheme_literal(&dest)
+        ),
+    );
+    assert!(dest.join("new").exists() && !dest.join("old").exists());
+    assert!(!src.exists());
+
+    let missing = tmp.path().join("stage/missing");
+    let source = format!(
+        "(guard (e ((file-error? e) \"file\")) (replace-dir! {} {}))",
+        scheme_literal(&missing),
+        scheme_literal(&dest)
+    );
+    assert_eq!(
+        text_on(&mut host, &mut editor, &source),
+        Some("file".to_owned())
+    );
+    assert!(dest.join("new").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_dest_that_names_no_directory_is_refused_without_being_a_file_error() {
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("src");
+    std::fs::create_dir_all(&src).unwrap();
+    let (mut host, mut editor) = (fs_host(), site(&tmp));
+    let source = format!(
+        "(guard (e ((file-error? e) \"file\") (#t \"other\")) (replace-dir! {} \"/\") \"none\")",
+        scheme_literal(&src)
+    );
+    assert_eq!(
+        text_on(&mut host, &mut editor, &source),
+        Some("other".to_owned())
+    );
+}
+
+/// The Scheme literal of the lock file under `tmp`.
+fn lock_file(tmp: &tempfile::TempDir) -> String {
+    scheme_literal(&tmp.path().join("lock"))
+}
+
+#[test]
+fn a_lock_is_held_for_the_run_that_took_it_and_released_when_the_run_ends() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (mut host, mut editor) = (fs_host(), site(&tmp));
+    let lock = lock_file(&tmp);
+    let take = format!("(try-lock-file! {lock})");
+    holds_on(&mut host, &mut editor, &take);
+    holds_on(&mut host, &mut editor, &take);
+
+    let twice = format!("(begin {take} {take})");
+    let refused = refusal_on(&mut host, &mut editor, &twice);
+    assert!(
+        refused.starts_with("this session already holds "),
+        "{refused}"
+    );
+    holds_on(&mut host, &mut editor, &take);
+
+    let unheld = format!("(unlock-file! {lock})");
+    let refused = refusal_on(&mut host, &mut editor, &unheld);
+    assert!(
+        refused.starts_with("this session does not hold "),
+        "{refused}"
+    );
+
+    holds_on(
+        &mut host,
+        &mut editor,
+        &format!("(let* ((a {take}) (u (unlock-file! {lock})) (b {take})) (and a b))"),
+    );
+}
+
+#[test]
+fn a_lock_is_released_whether_the_run_raised_exited_or_was_interrupted() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (mut host, mut editor) = (fs_host(), site(&tmp));
+    let take = format!("(try-lock-file! {})", lock_file(&tmp));
+    for (ending, budget) in [
+        ("(error \"x\")", 1000),
+        ("(exit 1)", 1000),
+        ("(let loop () (loop))", 50),
+    ] {
+        let source = format!("(begin {take} {ending})");
+        host.eval("test", &source, budget, &mut editor)
+            .expect_err("the run halts");
+        holds_on(&mut host, &mut editor, &take);
+    }
+}
+
+#[test]
+fn a_lock_another_holder_has_is_not_taken() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (mut host, mut editor) = (fs_host(), site(&tmp));
+    let other = File::create(tmp.path().join("lock")).unwrap();
+    other.lock().unwrap();
+    holds_on(
+        &mut host,
+        &mut editor,
+        &format!("(eq? (try-lock-file! {}) #f)", lock_file(&tmp)),
+    );
+}
+
+#[test]
+fn a_lock_on_a_file_that_cannot_be_opened_is_a_file_error() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (mut host, mut editor) = (fs_host(), site(&tmp));
+    let path = scheme_literal(&tmp.path().join("missing/lock"));
+    holds_on(
+        &mut host,
+        &mut editor,
+        &format!("(guard (e ((file-error? e) #t)) (try-lock-file! {path}) #f)"),
+    );
+}
+
+/// A tree of `srv/lib/x` and `srv/bin` beside `srv-evil/f` and `outside`.
+fn server_tree() -> tempfile::TempDir {
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(tmp.path().join("srv/lib")).unwrap();
+    std::fs::create_dir_all(tmp.path().join("srv/bin")).unwrap();
+    std::fs::write(tmp.path().join("srv/lib/x"), "").unwrap();
+    std::fs::create_dir_all(tmp.path().join("srv-evil")).unwrap();
+    std::fs::write(tmp.path().join("srv-evil/f"), "").unwrap();
+    std::fs::write(tmp.path().join("outside"), "").unwrap();
+    tmp
+}
+
+#[test]
+fn the_first_path_outside_is_the_first_that_escapes_in_list_order() {
+    let tmp = server_tree();
+    let (mut host, mut editor) = (fs_host(), site(&tmp));
+    let under = |name: &str| scheme_literal(&tmp.path().join(name));
+    let outside = |editor: &mut SiteHost, host: &mut SchemeHost, paths: &[&str]| {
+        let paths: Vec<String> = paths.iter().map(|p| under(p)).collect();
+        text_on(
+            host,
+            editor,
+            &format!(
+                "(first-path-outside {} (list {}))",
+                under("srv"),
+                paths.join(" ")
+            ),
+        )
+    };
+    assert_eq!(outside(&mut editor, &mut host, &["srv/lib/x", "srv"]), None);
+    assert_eq!(
+        outside(&mut editor, &mut host, &["srv/lib/x", "srv-evil/f"]),
+        Some(tmp.path().join("srv-evil/f").to_string_lossy().into_owned())
+    );
+    assert_eq!(
+        outside(
+            &mut editor,
+            &mut host,
+            &["srv/lib/x", "outside", "srv-evil/f"]
+        ),
+        Some(tmp.path().join("outside").to_string_lossy().into_owned())
+    );
+    assert_eq!(
+        text_on(
+            &mut host,
+            &mut editor,
+            "(first-path-outside \"srv\" '(\"srv/lib/x\" \"outside\"))"
+        ),
+        Some("outside".to_owned())
+    );
+}
+
+#[test]
+fn a_path_list_must_be_a_proper_list() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (mut host, mut editor) = (fs_host(), site(&tmp));
+    let refused = refusal_on(
+        &mut host,
+        &mut editor,
+        "(first-path-outside \"x\" (cons \"a\" \"b\"))",
+    );
+    assert!(
+        refused.starts_with("paths: expected a proper list"),
+        "{refused}"
+    );
+}
+
+#[test]
+fn path_entries_lists_what_a_typed_path_completes_to() {
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::create_dir(tmp.path().join("a dir")).unwrap();
+    for file in ["b.txt", "other", ".hidden"] {
+        std::fs::write(tmp.path().join(file), "").unwrap();
+    }
+    let (mut host, mut editor) = (fs_host(), site(&tmp));
+    let dir = scheme_literal(tmp.path());
+    let mut listed = |prefix: &str| {
+        strings_on(
+            &mut host,
+            &mut editor,
+            &format!("(path-entries {dir} {prefix:?})"),
+        )
+    };
+    assert_eq!(listed(""), ["a dir/", "b.txt", "other"]);
+    assert_eq!(listed("b"), ["b.txt"]);
+    assert_eq!(listed("."), [".hidden"]);
+    assert_eq!(
+        strings_on(&mut host, &mut editor, "(path-entries \"missing\" \"\")"),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn a_path_shows_relative_to_the_base_it_is_inside_and_in_display_form_otherwise() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (mut host, mut editor) = (fs_host(), site(&tmp));
+    let mut shown = |source: &str| text_on(&mut host, &mut editor, source).unwrap();
+
+    let inside = Path::new("src").join("a.rs").display().to_string();
+    assert_eq!(
+        shown("(path->display \"proj/src/a.rs\" #:relative \"proj\")"),
+        inside
+    );
+    let outside = tmp.path().join("other/a.rs");
+    assert_eq!(
+        shown(&format!(
+            "(path->display {} #:relative \"proj\")",
+            scheme_literal(&outside)
+        )),
+        outside.display().to_string()
+    );
+    assert_eq!(
+        shown(&format!("(path->display {})", scheme_literal(&outside))),
+        outside.display().to_string()
+    );
+    assert_eq!(
+        shown(&format!(
+            "(path->display {} #:relative #f)",
+            scheme_literal(&outside)
+        )),
+        outside.display().to_string()
+    );
+    let refused = refusal_on(
+        &mut host,
+        &mut editor,
+        "(path->display \"a\" #:relative 42)",
+    );
+    assert!(
+        refused.starts_with("#:relative: expected a string path"),
+        "{refused}"
+    );
+}
+
+#[test]
+fn a_path_under_the_home_directory_collapses_to_a_tilde() {
+    let Some(home) = hume_platform::dirs::home_dir() else {
+        return;
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let (mut host, mut editor) = (fs_host(), site(&tmp));
+    let input = home.join("dev").join("hume").join("x.rs");
+    let sep = std::path::MAIN_SEPARATOR;
+    assert_eq!(
+        text_on(
+            &mut host,
+            &mut editor,
+            &format!("(path->display {})", scheme_literal(&input))
+        ),
+        Some(format!("~{sep}dev{sep}hume{sep}x.rs"))
+    );
+}
+
+#[test]
+fn the_working_directory_is_the_editors_and_set_cwd_moves_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (mut host, mut editor) = (fs_host(), site(&tmp));
+    assert_eq!(
+        text_on(&mut host, &mut editor, "(cwd)"),
+        Some(tmp.path().to_string_lossy().into_owned())
+    );
+    run_on(&mut host, &mut editor, "(set-cwd! \"sub\")");
+    assert_eq!(
+        editor.set_cwds,
+        [AbsolutePath::rooted(tmp.path().join("sub"))]
+    );
+
+    assert_eq!(
+        refusal(&mut fs_host(), "(set-cwd! \"sub\")"),
+        "NullHost: set_cwd not available"
+    );
+}
+
+#[test]
+fn the_home_directory_is_the_platform_home_directory() {
+    let mut host = fs_host();
+    let expected = hume_platform::dirs::home_dir().map(|home| home.to_string_lossy().into_owned());
+    assert_eq!(string_or_false(&mut host, "(home-dir)"), expected);
+}
+
+/// What `(read-data-file path)` gives for a file holding `contents`, as
+/// `write` shows it, or the first line of its error report; the file's path
+/// comes first.
+fn read_data_file(contents: &str) -> (String, Result<String, String>) {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("data.scm");
+    std::fs::write(&path, contents).unwrap();
+    let source = format!(
+        "(let ((port (open-output-string)))
+           (write (read-data-file {}) port)
+           (get-output-string port))",
+        scheme_literal(&path)
+    );
+    let mut host = fs_host();
+    let outcome = match host.eval("test", &source, 1000, &mut NullHost) {
+        Ok(rooted) => Ok(read_rooted(&host, &rooted, text_of)),
+        Err(Halted::Error(report)) => Err(report.lines().next().unwrap().to_owned()),
+        Err(other) => panic!("{other:?}"),
+    };
+    (path.to_string_lossy().into_owned(), outcome)
+}
+
+#[test]
+fn read_data_file_gives_the_one_datum_of_a_file() {
+    let (_, outcome) = read_data_file("; a comment\n(a \"b\" 3)\n");
+    assert_eq!(outcome, Ok("(a \"b\" 3)".to_owned()));
+}
+
+#[test]
+fn read_data_file_refuses_a_file_without_exactly_one_datum() {
+    for (contents, found) in [("1 2", 2), ("", 0), ("; nothing\n", 0)] {
+        let (path, outcome) = read_data_file(contents);
+        assert_eq!(
+            outcome,
+            Err(format!(
+                "{path}: expected one top-level form, found {found}"
+            ))
+        );
+    }
+}
+
+#[test]
+fn read_data_file_names_the_file_in_a_read_error() {
+    let (path, outcome) = read_data_file("(a b");
+    let message = outcome.expect_err("a datum that never ends is refused");
+    assert!(message.starts_with(&format!("{path}: ")), "{message}");
+}
+
+#[test]
+fn read_data_file_of_a_missing_file_is_a_file_error() {
+    let tmp = tempfile::tempdir().unwrap();
+    let missing = scheme_literal(&tmp.path().join("missing.scm"));
+    let mut host = fs_host();
+    holds(
+        &mut host,
+        &format!("(guard (e ((file-error? e) #t)) (read-data-file {missing}) #f)"),
+    );
+}
