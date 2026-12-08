@@ -8,14 +8,8 @@
 
 mod capabilities;
 mod convert;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "only natives decode arguments, and none exist yet"
-    )
-)]
 pub(crate) mod decode;
+mod libraries;
 mod report;
 mod resolvers;
 #[cfg(test)]
@@ -84,20 +78,14 @@ impl Embedding for ScriptEmbedding {
 /// What a native of a run is lent: the run's budget and whose code it is.
 #[cfg_attr(
     not(test),
-    expect(
-        dead_code,
-        reason = "only natives read the context, and none exist yet"
-    )
+    expect(dead_code, reason = "no native reads the context's fields")
 )]
 pub(crate) struct ScriptCtx<'c> {
     budget: BudgetClock<'c>,
     provenance: Provenance,
 }
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "only natives call these, and none exist yet")
-)]
+#[cfg_attr(not(test), expect(dead_code, reason = "no native calls these"))]
 impl ScriptCtx<'_> {
     /// Runs `wait`, a call that blocks on the OS, with the run's budget
     /// stopped: the budget measures the time spent running Scheme.
@@ -131,6 +119,7 @@ impl SchemeHost {
     fn with_libraries(clock: impl ScriptClock, libraries: &'static [Library]) -> Self {
         let output = Rc::new(RefCell::new(HeldOutput::default()));
         let mut interpreter = Interpreter::with_host(ProcessHost::new(clock, Rc::clone(&output)));
+        libraries::define(&mut interpreter);
         interpreter.set_include_resolver(include_source);
         interpreter.set_library_resolver(move |name| library_source(libraries, name));
         Self {

@@ -12,6 +12,7 @@ use crate::{Callback, ScriptCall};
 mod calls;
 mod conversions;
 mod decoding;
+mod libraries;
 mod resolvers;
 #[cfg(windows)]
 mod windows;
@@ -251,6 +252,26 @@ fn string_or_false(host: &mut SchemeHost, source: &str) -> Option<String> {
 fn halted(host: &mut SchemeHost, source: &str) -> Halted {
     host.eval("test", source, 1000)
         .expect_err("the source halts")
+}
+
+/// Asserts `source` evaluates to `#t`.
+fn holds(host: &mut SchemeHost, source: &str) {
+    assert!(
+        value_of(host, source, |_, value| matches!(value, Value::Bool(true))),
+        "{source} does not hold"
+    );
+}
+
+/// The first line of the report of `source`, which an error ends.
+fn refusal(host: &mut SchemeHost, source: &str) -> String {
+    let Halted::Error(report) = halted(host, source) else {
+        panic!("{source} ends in an error");
+    };
+    report
+        .lines()
+        .next()
+        .expect("a report has a line")
+        .to_owned()
 }
 
 #[test]

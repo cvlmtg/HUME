@@ -14,7 +14,9 @@ use std::sync::Arc;
 
 use steel::rvals::SteelVal;
 
-use crate::json::{JsonHandle, Seg, WireOrigin, downcast_json_handle, to_steel_handle};
+use crate::json::{
+    JsonHandle, Seg, WireOrigin, crossing_to_steel, downcast_json_handle, to_steel_handle,
+};
 
 use super::SteelResult;
 use super::args::string_arg;
@@ -77,7 +79,10 @@ pub(crate) fn json_ref(args: &[SteelVal]) -> SteelResult {
     }
     let handle = handle_arg(handle)?;
     let path = path_arg(segs)?;
-    handle.resolve(&path).map_err(generic_err)
+    handle
+        .resolve(&path)
+        .map(crossing_to_steel)
+        .map_err(generic_err)
 }
 
 /// `(json-contains? j seg ...)`. `#t` iff the path resolves; a `null` at
@@ -108,7 +113,9 @@ pub(crate) fn json_ref_or(args: &[SteelVal]) -> SteelResult {
     }
     let handle = handle_arg(handle)?;
     let path = path_arg(segs)?;
-    Ok(handle.lookup(&path).unwrap_or_else(|| default.clone()))
+    Ok(handle
+        .lookup(&path)
+        .map_or_else(|| default.clone(), crossing_to_steel))
 }
 
 /// `(json-list j)`: a JSON array handle to a Steel list of its elements
@@ -117,7 +124,13 @@ pub(crate) fn json_ref_or(args: &[SteelVal]) -> SteelResult {
 pub(crate) fn json_list(handle: SteelVal) -> SteelResult {
     let handle = handle_arg(&handle)?;
     let items = handle.list_items().map_err(generic_err)?;
-    Ok(SteelVal::ListV(items.into()))
+    Ok(SteelVal::ListV(
+        items
+            .into_iter()
+            .map(crossing_to_steel)
+            .collect::<Vec<_>>()
+            .into(),
+    ))
 }
 
 /// `(json-array? v)`: total predicate, `#f` for any non-handle value.

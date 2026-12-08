@@ -335,21 +335,11 @@ fn cross<'v>(
 
 /// A [`Crossing`] for the Steel host: the handle as a custom value, the
 /// scalar through [`json_to_steel`].
-fn crossing_to_steel(crossing: Crossing<'_>) -> SteelVal {
+pub(crate) fn crossing_to_steel(crossing: Crossing<'_>) -> SteelVal {
     match crossing {
         Crossing::Handle(handle) => handle.into_steel_val(),
         Crossing::Scalar(scalar) => json_to_steel(scalar),
     }
-}
-
-/// [`cross`] for the Steel host, for a navigation method's child value.
-fn scalar_or_child(
-    v: &serde_json::Value,
-    root: &Arc<serde_json::Value>,
-    origin: WireOrigin,
-    path: impl FnOnce() -> Arc<[Seg]>,
-) -> SteelVal {
-    crossing_to_steel(cross(v, root, origin, path))
 }
 
 /// Converts a freshly-received external JSON value to its Steel
@@ -435,11 +425,11 @@ impl JsonHandle {
     /// result in a handle (unlike [`JsonHandle::contains`], which only needs
     /// a yes/no and so calls [`walk`] directly rather than paying for a
     /// child handle nobody wants).
-    pub(crate) fn lookup(&self, path: &[Seg]) -> Option<SteelVal> {
+    pub(crate) fn lookup(&self, path: &[Seg]) -> Option<Crossing<'_>> {
         let current = walk(self.value(), path)
             .ok()
             .filter(|value| !value.is_null())?;
-        Some(scalar_or_child(current, &self.root, self.origin, || {
+        Some(cross(current, &self.root, self.origin, || {
             self.path.iter().chain(path).cloned().collect()
         }))
     }
@@ -448,9 +438,9 @@ impl JsonHandle {
     /// and the reason: a missing key, an out-of-range index, or indexing
     /// into the wrong container kind (or a scalar). [`walk`]'s `Err` arm
     /// already carries everything [`miss_reason`] needs, no second walk.
-    pub(crate) fn resolve(&self, path: &[Seg]) -> Result<SteelVal, String> {
+    pub(crate) fn resolve(&self, path: &[Seg]) -> Result<Crossing<'_>, String> {
         match walk(self.value(), path) {
-            Ok(current) => Ok(scalar_or_child(current, &self.root, self.origin, || {
+            Ok(current) => Ok(cross(current, &self.root, self.origin, || {
                 self.path.iter().chain(path).cloned().collect()
             })),
             Err((current, seg, so_far)) => {
@@ -471,13 +461,13 @@ impl JsonHandle {
 
     /// `(json-list j)`'s implementation. `Err` if this handle isn't an
     /// array.
-    pub(crate) fn list_items(&self) -> Result<Vec<SteelVal>, String> {
+    pub(crate) fn list_items(&self) -> Result<Vec<Crossing<'_>>, String> {
         match self.value() {
             serde_json::Value::Array(arr) => Ok(arr
                 .iter()
                 .enumerate()
                 .map(|(i, item)| {
-                    scalar_or_child(item, &self.root, self.origin, || {
+                    cross(item, &self.root, self.origin, || {
                         self.path
                             .iter()
                             .cloned()
@@ -500,7 +490,7 @@ impl JsonHandle {
     /// handle's root `Arc`) instead of cloning the item out. `None` if
     /// either step doesn't resolve, same contract as `JsonHandle::lookup`,
     /// just returning the handle unconditionally rather than routing a
-    /// container result through `scalar_or_child`, since the caller already
+    /// container result through `cross`, since the caller already
     /// knows it wants a handle regardless of whether the target is a
     /// container or a scalar (see [`JsonHandle::new`]'s own reasoning).
     pub fn indexed_child(&self, key: Option<&str>, index: usize) -> Option<JsonHandle> {

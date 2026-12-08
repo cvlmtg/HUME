@@ -17,46 +17,28 @@
 //! splits into two words by default but stays one wherever `word-chars`
 //! includes `-` (a CSS buffer, say).
 
-use hume_editing::text::BufferText;
-use hume_editing::word::{WordChars, word_runs};
 use steel::rvals::SteelVal;
 
 use super::SteelResult;
 use super::args::{list_to_strings, string_arg, string_list, truncate_end_arg, usize_arg};
 use super::errors::generic_err;
+use crate::procedures::text;
 
-/// `(split-words line word-chars)` -> list of word strings, in order.
-///
-/// Validates `word_chars` first. A caller may pass any string, not only an
-/// already-validated `get-buffer-option` value, so this input is untrusted
-/// Steel-side data, the same as `buffer-lines`' range args. A value
-/// `WordChars::classify` couldn't handle correctly (e.g. a whitespace
-/// character other than the four `classify_char` recognizes) raises here
-/// instead of misclassifying.
+/// `(split-words line word-chars)` -> list of word strings, in order; see
+/// [`text::split_words`].
 pub(crate) fn split_words(line: SteelVal, word_chars: SteelVal) -> SteelResult {
     let line = string_arg(line, "line")?;
     let word_chars = string_arg(word_chars, "word-chars")?;
-    WordChars::validate(&word_chars).map_err(|e| generic_err(format!("word-chars: {e}")))?;
-    let text = BufferText::from(line.as_str());
-    let chars = WordChars::new(&word_chars);
-    let words = word_runs(&text, chars)
-        .into_iter()
-        .map(|range| text.slice(range.chars()).to_string());
+    let words = text::split_words(&line, &word_chars).map_err(generic_err)?;
     Ok(string_list(words))
 }
 
 /// `(string-common-prefix strings)` -> the longest run of whole grapheme
-/// clusters every string in `strings` starts with, `""` for `'()`. Steel
-/// strings index by char, so a Scheme loop would cut a combining sequence.
+/// clusters every string in `strings` starts with, `""` for `'()`; see
+/// [`text::common_prefix`].
 pub(crate) fn string_common_prefix(strings: SteelVal) -> SteelResult {
     let strings = list_to_strings(strings, "strings")?;
-    let mut rest = strings.iter();
-    let common = rest.next().map_or("", |first| {
-        rest.fold(first.as_str(), |prefix, s| {
-            hume_rope::grapheme::common_str_prefix(prefix, s)
-        })
-    });
-    Ok(SteelVal::StringV(common.into()))
+    Ok(SteelVal::StringV(text::common_prefix(&strings).into()))
 }
 
 /// `(string-width s)` -> the terminal cells `s` takes as a list row shows

@@ -7,7 +7,6 @@
 use steel::rvals::SteelVal;
 
 use crate::SteelCtx;
-use hume_editing::diff::{WordHunk, WordHunkKind};
 use hume_editing::hunk::{ChangeHunk, LineSpan, text_hunks};
 use hume_editing::text::BufferContent;
 
@@ -21,6 +20,10 @@ use super::args::{
 use super::buffers::live_text;
 use super::errors::generic_err;
 use super::ids::BufferGeneration;
+use crate::procedures::text::{
+    HUNKS_KEY, NEW_END_CHAR_KEY, NEW_START_CHAR_KEY, NEW_TEXT_KEY, OLD_END_CHAR_KEY,
+    OLD_START_CHAR_KEY, OLD_TEXT_KEY, WordChange, changed_words,
+};
 
 /// `(diff-lines old-text new-text)` → `(hash 'hunks (…))`: the hunks, oldest
 /// side first. Each hunk is `(hash 'old-start-line 'old-end-line 'new-start-line
@@ -86,7 +89,7 @@ pub(crate) fn buffer_changes_since(
 }
 
 fn hunks_to_steel(hunks: Vec<ChangeHunk>) -> SteelVal {
-    symbol_hash([("hunks", hunk_list(hunks))])
+    symbol_hash([(HUNKS_KEY, hunk_list(hunks))])
 }
 
 pub(crate) fn hunk_list(hunks: Vec<ChangeHunk>) -> SteelVal {
@@ -146,27 +149,27 @@ fn line_span_to_steel(span: LineSpan) -> SteelVal {
 pub(crate) fn diff_words(old: SteelVal, new: SteelVal) -> SteelResult {
     let old = string_ref_arg(&old, "old-text")?;
     let new = string_ref_arg(&new, "new-text")?;
-    let hunks = hume_editing::diff::diff_words(old, new)
+    let hunks = changed_words(old, new)
         .into_iter()
-        .filter_map(word_hunk_to_steel);
-    Ok(symbol_hash([("hunks", list_of(hunks))]))
+        .map(word_change_to_steel);
+    Ok(symbol_hash([(HUNKS_KEY, list_of(hunks))]))
 }
 
-fn word_hunk_to_steel(hunk: WordHunk) -> Option<SteelVal> {
-    let (old_text, new_text) = match hunk.kind {
-        WordHunkKind::Equal => return None,
-        WordHunkKind::Delete(old) => (old, String::new()),
-        WordHunkKind::Insert(new) => (String::new(), new),
-        WordHunkKind::Replace { old, new } => (old, new),
-    };
-    Some(symbol_hash([
-        ("old-start-char", SteelVal::IntV(hunk.old.start as isize)),
-        ("old-end-char", SteelVal::IntV(hunk.old.end as isize)),
-        ("new-start-char", SteelVal::IntV(hunk.new.start as isize)),
-        ("new-end-char", SteelVal::IntV(hunk.new.end as isize)),
-        ("old-text", SteelVal::StringV(old_text.into())),
-        ("new-text", SteelVal::StringV(new_text.into())),
-    ]))
+fn word_change_to_steel(change: WordChange) -> SteelVal {
+    symbol_hash([
+        (
+            OLD_START_CHAR_KEY,
+            SteelVal::IntV(change.old.start as isize),
+        ),
+        (OLD_END_CHAR_KEY, SteelVal::IntV(change.old.end as isize)),
+        (
+            NEW_START_CHAR_KEY,
+            SteelVal::IntV(change.new.start as isize),
+        ),
+        (NEW_END_CHAR_KEY, SteelVal::IntV(change.new.end as isize)),
+        (OLD_TEXT_KEY, SteelVal::StringV(change.old_text.into())),
+        (NEW_TEXT_KEY, SteelVal::StringV(change.new_text.into())),
+    ])
 }
 
 #[cfg(test)]

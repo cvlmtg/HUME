@@ -101,6 +101,11 @@ impl<E: Embedding> Native<E> {
             function,
         }
     }
+
+    /// The name the native is exported under.
+    pub const fn name(&self) -> &'static str {
+        self.name
+    }
 }
 
 /// The natives of an interpreter with the context of the run in progress,

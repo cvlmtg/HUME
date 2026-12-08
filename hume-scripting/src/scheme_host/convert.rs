@@ -42,10 +42,7 @@ pub(super) fn script_value(heap: &mut Heap, value: ScriptValue) -> Value {
         }
         ScriptValue::Pane(pane) => heap.alloc_opaque(ScriptPane(pane)),
         ScriptValue::Server(server) => heap.alloc_opaque(server),
-        ScriptValue::Json { value, origin } => match cross_root(&value, origin) {
-            Crossing::Handle(handle) => heap.alloc_opaque(handle),
-            Crossing::Scalar(scalar) => json_value(heap, scalar),
-        },
+        ScriptValue::Json { value, origin } => crossing(heap, cross_root(&value, origin)),
         ScriptValue::Token(token) => Value::Fixnum(token.raw() as i64),
         ScriptValue::LspErr {
             kind,
@@ -94,6 +91,15 @@ pub(super) fn script_value(heap: &mut Heap, value: ScriptValue) -> Value {
         ScriptValue::Setting(value) => setting(heap, value),
         ScriptValue::Count(count) => integer(if count.is_typed() { count.get() } else { 0 }),
         ScriptValue::Held(held) => heap.rooted(held.scheme()),
+    }
+}
+
+/// How external JSON crosses: a container as a handle, a scalar through
+/// [`json_value`].
+pub(super) fn crossing(heap: &mut Heap, crossing: Crossing<'_>) -> Value {
+    match crossing {
+        Crossing::Handle(handle) => heap.alloc_opaque(handle),
+        Crossing::Scalar(scalar) => json_value(heap, scalar),
     }
 }
 

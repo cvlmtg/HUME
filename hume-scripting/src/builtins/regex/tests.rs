@@ -121,3 +121,10 @@ fn a_value_that_is_not_a_regex_is_refused() {
         "got: {err}"
     );
 }
+
+#[test]
+fn two_regexes_of_one_pattern_are_equal() {
+    let first = regex(str_val("a+")).unwrap();
+    assert_eq!(first, regex(str_val("a+")).unwrap());
+    assert_ne!(first, regex(str_val("b")).unwrap());
+}

@@ -11,12 +11,16 @@ use hume_scheme::{Error, Heap, Opaque, Value};
 
 use super::{ScriptCtx, keep};
 use crate::builtins::args::format_symbol_choices;
-use crate::json::JsonHandle;
+use crate::json::{JsonHandle, Seg};
 use crate::types::{DocSpan, Params};
 use crate::{Callback, DocPos, DocRange, DocUri};
 
 /// The deepest nesting of arrays and objects `serde_json` parses, so no
 /// deeper JSON reaches a server.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "no shipped native encodes params")
+)]
 const MAX_JSON_DEPTH: usize = 127;
 
 /// What a decoder expects when it is given a value that is no `Self`. Each
@@ -32,6 +36,10 @@ fn refuse(parameter: &str, kind: &str, value: Value) -> Error {
 
 /// A procedure for a native to call later with `arguments` arguments,
 /// rooted and credited to the code `ctx` is running.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "no shipped native takes a procedure")
+)]
 pub(super) fn callback(
     heap: &Heap,
     value: Value,
@@ -102,6 +110,10 @@ pub(super) fn symbol_of<T: Copy>(
 }
 
 /// The exact integer `value`.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "no shipped native takes a signed integer")
+)]
 pub(super) fn integer(value: Value, parameter: &str) -> Result<i64, Error> {
     match value {
         Value::Fixnum(n) => Ok(n),
@@ -120,6 +132,10 @@ pub(super) fn non_negative(value: Value, parameter: &str) -> Result<usize, Error
 }
 
 /// The boolean `value`.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "no shipped native takes a boolean")
+)]
 pub(super) fn boolean(value: Value, parameter: &str) -> Result<bool, Error> {
     match value {
         Value::Bool(b) => Ok(b),
@@ -128,6 +144,10 @@ pub(super) fn boolean(value: Value, parameter: &str) -> Result<bool, Error> {
 }
 
 /// `None` for `#f`, and what `decode` makes of any other `value`.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "no shipped native takes an optional argument")
+)]
 pub(super) fn optional<T>(
     value: Value,
     decode: impl FnOnce(Value) -> Result<T, Error>,
@@ -144,8 +164,20 @@ pub(super) fn list(heap: &Heap, value: Value, parameter: &str) -> Result<Vec<Val
         .map_err(|_| refuse(parameter, "a proper list", value))
 }
 
+/// The strings of the proper list `value`.
+pub(super) fn strings(heap: &Heap, value: Value, parameter: &str) -> Result<Vec<String>, Error> {
+    list(heap, value, parameter)?
+        .into_iter()
+        .map(|item| string(heap, item, parameter).map(Cow::into_owned))
+        .collect()
+}
+
 /// The entries of the hashmap `value`, whatever its comparator: each key's
 /// text and its value.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "no shipped native takes a hashmap")
+)]
 pub(super) fn hashmap<'h>(
     heap: &'h Heap,
     value: Value,
@@ -163,11 +195,35 @@ pub(super) fn hashmap<'h>(
 }
 
 /// The path the string `value` spells, as it is.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "no shipped native takes a path")
+)]
 pub(super) fn path(heap: &Heap, value: Value, parameter: &str) -> Result<PathBuf, Error> {
     match value {
         Value::String(string) => Ok(PathBuf::from(&*heap.string(string).to_str())),
         _ => Err(refuse(parameter, "a string path", value)),
     }
+}
+
+/// A step of a path into a JSON handle: a string or symbol is an object
+/// key, a non-negative exact integer an array index.
+pub(super) fn json_segment(heap: &Heap, value: Value, parameter: &str) -> Result<Seg, Error> {
+    let index = match value {
+        Value::String(_) => {
+            return string(heap, value, parameter).map(|key| Seg::Key(key.as_ref().into()));
+        }
+        Value::Symbol(_) => return symbol(heap, value, parameter).map(|key| Seg::Key(key.into())),
+        Value::Fixnum(n) => usize::try_from(n).ok(),
+        _ => None,
+    };
+    index.map(Seg::Index).ok_or_else(|| {
+        refuse(
+            parameter,
+            "a string or symbol key or a non-negative exact integer index",
+            value,
+        )
+    })
 }
 
 /// The `T` the opaque value `value` holds, cloned out.
@@ -186,6 +242,10 @@ pub(super) fn opaque<T: Opaque + OpaqueKind + Clone>(
 /// object; a handle is its JSON or its position. A boolean is refused as the
 /// whole argument, so a caller's `#f` for "absent" never reaches a server as
 /// `false`.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "no shipped native encodes params")
+)]
 pub(super) fn params(heap: &Heap, value: Value, parameter: &str) -> Result<Params, Error> {
     match value {
         Value::Bool(_) => Err(refuse(parameter, "a hashmap or JSON handle", value)),
@@ -194,6 +254,10 @@ pub(super) fn params(heap: &Heap, value: Value, parameter: &str) -> Result<Param
 }
 
 /// `value` as params, `depth` containers below the argument.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "no shipped native encodes params")
+)]
 fn encode(heap: &Heap, value: Value, parameter: &str, depth: usize) -> Result<Params, Error> {
     let unconvertible = |kind: &str| {
         Error::new(

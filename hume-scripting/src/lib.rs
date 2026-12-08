@@ -36,6 +36,7 @@ pub(crate) mod keys;
 pub(crate) mod lazy;
 mod log;
 mod plugin_record;
+mod procedures;
 // ── Private implementation details ────────────────────────────────────────────
 mod command_procs;
 mod context;

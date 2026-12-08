@@ -247,13 +247,12 @@ fn navigating_a_container_shares_the_root_arc() {
         WireOrigin::Local,
     ))
     .expect("an object roots as a JsonHandle");
-    let sub = handle
+    let Crossing::Handle(sub_handle) = handle
         .resolve(&[Seg::Key("a".into())])
-        .expect("path resolves");
-    let SteelVal::Custom(_) = &sub else {
+        .expect("path resolves")
+    else {
         panic!("expected a sub-handle for a container field");
     };
-    let sub_handle = downcast_json_handle(&sub).unwrap();
     assert!(
         std::sync::Arc::ptr_eq(&sub_handle.root, &root),
         "sub-handle must share the parent's root Arc, not clone the subtree"
@@ -267,7 +266,7 @@ fn resolving_a_scalar_field_returns_a_native_value() {
     let result = handle
         .resolve(&[Seg::Key("a".into())])
         .expect("path resolves");
-    assert_eq!(result, SteelVal::IntV(5));
+    assert!(matches!(result, Crossing::Scalar(value) if *value == json!(5)));
 }
 
 /// `resolve` names the failing path in its error.
@@ -276,7 +275,8 @@ fn resolve_error_names_the_path() {
     let handle = JsonHandle::new(json!({"a": {}}));
     let err = handle
         .resolve(&[Seg::Key("a".into()), Seg::Key("missing".into())])
-        .unwrap_err();
+        .err()
+        .expect("the path does not resolve");
     assert!(err.contains("$.a"), "got: {err}");
     assert!(err.contains("missing"), "got: {err}");
 }
@@ -315,10 +315,12 @@ fn server_for_test_reports_its_tagged_encoding() {
 #[test]
 fn resolve_inherits_the_parent_tag() {
     let handle = JsonHandle::server_for_test(json!({"a": {"b": 1}}), PositionEncoding::Utf16);
-    let resolved = handle
+    let Crossing::Handle(child) = handle
         .resolve(&[Seg::Key("a".into())])
-        .expect("path resolves");
-    let child = downcast_json_handle(&resolved).expect("a container field resolves to a handle");
+        .expect("path resolves")
+    else {
+        panic!("a container field resolves to a handle");
+    };
     assert_eq!(child.position_encoding("test"), Ok(PositionEncoding::Utf16));
 }
 
@@ -327,12 +329,9 @@ fn resolve_inherits_the_parent_tag() {
 #[test]
 fn lookup_inherits_the_parent_tag() {
     let handle = JsonHandle::server_for_test(json!({"a": {"b": 1}}), PositionEncoding::Utf8);
-    let child = downcast_json_handle(
-        &handle
-            .lookup(&[Seg::Key("a".into())])
-            .expect("path resolves"),
-    )
-    .unwrap();
+    let Some(Crossing::Handle(child)) = handle.lookup(&[Seg::Key("a".into())]) else {
+        panic!("a container field looks up as a handle");
+    };
     assert_eq!(child.position_encoding("test"), Ok(PositionEncoding::Utf8));
 }
 
@@ -342,7 +341,9 @@ fn lookup_inherits_the_parent_tag() {
 fn list_items_inherit_the_parent_tag() {
     let handle = JsonHandle::server_for_test(json!([{"a": 1}, {"b": 2}]), PositionEncoding::Utf16);
     for item in handle.list_items().expect("array") {
-        let child = downcast_json_handle(&item).unwrap();
+        let Crossing::Handle(child) = item else {
+            panic!("an object element crosses as a handle");
+        };
         assert_eq!(child.position_encoding("test"), Ok(PositionEncoding::Utf16));
     }
 }
@@ -475,7 +476,6 @@ fn a_scalar_builds_no_path_and_a_container_builds_one_that_shares_the_root() {
             cross(scalar, &root, WireOrigin::Local, counting_path(&calls)),
             Crossing::Scalar(_)
         ));
-        scalar_or_child(scalar, &root, WireOrigin::Local, counting_path(&calls));
     }
     assert_eq!(calls.get(), 0, "a scalar builds no path");
 
@@ -488,7 +488,12 @@ fn a_scalar_builds_no_path_and_a_container_builds_one_that_shares_the_root() {
     assert_eq!(calls.get(), 1);
     assert!(Arc::ptr_eq(&handle.root, &root));
 
-    let child = scalar_or_child(container, &root, WireOrigin::Local, counting_path(&calls));
+    let child = crossing_to_steel(cross(
+        container,
+        &root,
+        WireOrigin::Local,
+        counting_path(&calls),
+    ));
     assert_eq!(calls.get(), 2);
     let child = downcast_json_handle(&child).expect("a container is a handle");
     assert!(Arc::ptr_eq(&child.root, &root));

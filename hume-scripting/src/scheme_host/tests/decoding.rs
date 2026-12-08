@@ -192,25 +192,6 @@ fn decoding_host() -> SchemeHost {
     host
 }
 
-fn holds(host: &mut SchemeHost, source: &str) {
-    assert!(
-        value_of(host, source, |_, value| matches!(value, Value::Bool(true))),
-        "{source} does not hold"
-    );
-}
-
-/// The first line of the report of `source`, which an error ends.
-fn refusal(host: &mut SchemeHost, source: &str) -> String {
-    let Halted::Error(report) = halted(host, source) else {
-        panic!("{source} ends in an error");
-    };
-    report
-        .lines()
-        .next()
-        .expect("a report has a line")
-        .to_owned()
-}
-
 /// The params `source` encodes to.
 fn encoded(host: &mut SchemeHost, source: &str) -> Params {
     value_of(host, source, |heap, value| {

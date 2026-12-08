@@ -10,6 +10,7 @@ use steel::rvals::SteelVal;
 use super::SteelResult;
 use super::args::{ABSENT, symbol_hash, usize_arg};
 use super::errors::generic_err;
+use crate::procedures::platform::{COMMIT_KEY, MAJOR_KEY, MINOR_KEY, PATCH_KEY, version_at_least};
 
 /// `(hume-version)`: `(hash 'major 'minor 'patch 'commit)` of the running
 /// editor.
@@ -20,37 +21,34 @@ pub(crate) fn hume_version() -> SteelResult {
     };
     Ok(symbol_hash([
         (
-            "major",
+            MAJOR_KEY,
             SteelVal::IntV(hume_platform::version::MAJOR as isize),
         ),
         (
-            "minor",
+            MINOR_KEY,
             SteelVal::IntV(hume_platform::version::MINOR as isize),
         ),
         (
-            "patch",
+            PATCH_KEY,
             SteelVal::IntV(hume_platform::version::PATCH as isize),
         ),
-        ("commit", commit),
+        (COMMIT_KEY, commit),
     ]))
 }
 
 /// `(hume-version>=? major minor patch)`: whether the running editor is at
-/// least that version. A dev build counts as the release it is heading toward.
+/// least that version; see [`version_at_least`].
 pub(crate) fn hume_version_at_least(
     major: SteelVal,
     minor: SteelVal,
     patch: SteelVal,
 ) -> SteelResult {
-    let component = |val: SteelVal, label: &str| -> Result<u32, steel::rerrs::SteelErr> {
-        let n = usize_arg(val, label)?;
-        u32::try_from(n).map_err(|_| generic_err(format!("{n} is out of range")))
-    };
-    Ok(SteelVal::BoolV(hume_platform::version::at_least(
-        component(major, "major")?,
-        component(minor, "minor")?,
-        component(patch, "patch")?,
-    )))
+    let major = usize_arg(major, "major")?;
+    let minor = usize_arg(minor, "minor")?;
+    let patch = usize_arg(patch, "patch")?;
+    version_at_least(major, minor, patch)
+        .map(SteelVal::BoolV)
+        .map_err(generic_err)
 }
 
 #[cfg(test)]
