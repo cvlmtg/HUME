@@ -410,7 +410,7 @@ fn a_path_shows_relative_to_the_base_it_is_inside_and_in_display_form_otherwise(
         shown("(path->display \"proj/src/a.rs\" #:relative \"proj\")"),
         inside
     );
-    let outside = tmp.path().join("other/a.rs");
+    let outside = tmp.path().join("other").join("a.rs");
     assert_eq!(
         shown(&format!(
             "(path->display {} #:relative \"proj\")",

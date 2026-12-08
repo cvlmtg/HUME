@@ -83,7 +83,7 @@ fn data_file_joins_dir_as_written_and_refuses_what_is_not_inside_it() {
         &format!(
             r#"
             (expect-equal "relative" (data-file "data" "a") "data{sep_lit}a.scm")
-            (expect-equal "relative as written" (data-file "./data" "a-b") ".{sep_lit}data{sep_lit}a-b.scm")
+            (expect-equal "relative as written" (data-file "./data" "a-b") "./data{sep_lit}a-b.scm")
             (expect-equal "absolute" (data-file {absolute} "a") {want})
             (expect-equal "no such stem" (data-file "data" "zz") #f)
             (expect-equal "outside the dir" (data-file "data" "../x") #f)
