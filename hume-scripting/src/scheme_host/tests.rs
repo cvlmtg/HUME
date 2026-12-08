@@ -579,7 +579,10 @@ fn the_command_line_and_environment_are_the_process() {
     let command_line = value_of(&mut host, "(command-line)", strings);
     assert_eq!(command_line, arguments);
 
-    let path = std::env::var("PATH").expect("the test process has a PATH");
+    // Windows stores the search path as `Path`, and the list keeps that name.
+    let (path_name, path) = std::env::vars()
+        .find(|(name, _)| name.eq_ignore_ascii_case("PATH"))
+        .expect("the test process has a search path");
     assert_eq!(
         string_or_false(&mut host, "(get-environment-variable \"PATH\")"),
         Some(path.clone())
@@ -593,7 +596,7 @@ fn the_command_line_and_environment_are_the_process() {
     );
     let listed = string_or_false(
         &mut host,
-        "(cond ((assoc \"PATH\" (get-environment-variables)) => cdr) (else #f))",
+        &format!("(cond ((assoc {path_name:?} (get-environment-variables)) => cdr) (else #f))"),
     );
     assert_eq!(listed, Some(path));
 }
