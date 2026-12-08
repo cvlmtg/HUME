@@ -5,14 +5,15 @@
 //! reaches at the next full collection. Every such store holds a
 //! `hume_scripting::Rooted` instead.
 //!
-//! `steel_val_is_never_a_stored_field` scans `hume-scripting/src` and
-//! `hume-editor/src` (non-test code) for `SteelVal` inside a `struct`,
-//! `enum`, `union` or `type` declaration, outside `rooted.rs` itself.
+//! `steel_val_is_never_a_stored_field` scans `hume-scripting/src`
+//! (non-test code), the one crate that can name a `SteelVal`
+//! (`steel_deps.rs`), for `SteelVal` inside a `struct`, `enum`, `union` or
+//! `type` declaration, outside `rooted.rs` itself.
 //!
 //! **Opt-out**: `// steel-val-transient: <reason>`, for a type whose values
 //! never live across a Steel evaluation.
 
-use arch_lints::{scan_type_bodies, type_body_hits, workspace_root, workspace_source_paths};
+use arch_lints::{crate_source_paths, scan_type_bodies, type_body_hits, workspace_root};
 
 const OPT_OUT_MARKER: &str = "// steel-val-transient:";
 const TOKEN: &str = "SteelVal";
@@ -82,20 +83,13 @@ trait Host {
     assert_eq!(type_body_hits(src, TOKEN), Vec::<usize>::new());
 }
 
-/// A `SteelVal` stored in a struct or enum of `hume-scripting` or
-/// `hume-editor` is reported with its file and line.
+/// A `SteelVal` stored in a struct or enum of `hume-scripting` is reported
+/// with its file and line.
 #[test]
 fn steel_val_is_never_a_stored_field() {
     let workspace_root = workspace_root();
     let rooted_rs = workspace_root.join("hume-scripting/src/rooted.rs");
-    let scanned = [
-        workspace_root.join("hume-scripting/src"),
-        workspace_root.join("hume-editor/src"),
-    ];
-    let paths: Vec<_> = workspace_source_paths(&workspace_root, &[rooted_rs])
-        .into_iter()
-        .filter(|p| scanned.iter().any(|dir| p.starts_with(dir)))
-        .collect();
+    let paths = crate_source_paths(&workspace_root, "hume-scripting", &[rooted_rs]);
     assert!(!paths.is_empty(), "the scan found no source files");
 
     for path in &paths {

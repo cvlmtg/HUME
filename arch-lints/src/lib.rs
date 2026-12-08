@@ -6,11 +6,14 @@
 //!
 //! A lint here never constructs an `Editor` or links against `hume-editor`
 //! at all: it reads `.rs`/`.scm`/`.md` files as text and pattern-matches
-//! them, so it doesn't belong to any one crate's test suite. It scans every
-//! workspace member equally, `hume-editor` included.
+//! them, and `Cargo.toml` manifests through [`manifest`], so it doesn't
+//! belong to any one crate's test suite. It scans every workspace member
+//! equally, `hume-editor` included.
 
 #![deny(rustdoc::broken_intra_doc_links)]
 #![deny(rustdoc::private_intra_doc_links)]
+
+pub mod manifest;
 
 /// The workspace root every lint resolves its scan paths against.
 ///
@@ -25,21 +28,6 @@ pub fn workspace_root() -> std::path::PathBuf {
         .parent()
         .expect("workspace root")
         .to_path_buf()
-}
-
-/// Every workspace member crate name, derived from the root `Cargo.toml`'s
-/// `[workspace] members = [...]` line, the single source of truth for
-/// "what crates exist." A hand-maintained crate list can silently drop out
-/// of sync with the workspace (a renamed directory, a newly added crate);
-/// reading it back out of `Cargo.toml` can't.
-pub(crate) fn workspace_member_crates(workspace_root: &std::path::Path) -> Vec<String> {
-    let manifest = std::fs::read_to_string(workspace_root.join("Cargo.toml"))
-        .expect("cannot read workspace Cargo.toml");
-    let members_line = manifest
-        .lines()
-        .find(|l| l.trim_start().starts_with("members"))
-        .expect("no `members = [...]` line in workspace Cargo.toml");
-    quoted_strings(members_line)
 }
 
 /// Collect all `.rs` files under `dir`, recursively, excluding any
@@ -96,10 +84,10 @@ pub fn workspace_source_paths(
     workspace_root: &std::path::Path,
     extra_excludes: &[std::path::PathBuf],
 ) -> Vec<std::path::PathBuf> {
-    let crates: Vec<String> = workspace_member_crates(workspace_root);
+    let crates: Vec<String> = manifest::workspace_members(workspace_root);
     assert!(
         !crates.is_empty(),
-        "workspace_member_crates found no members: Cargo.toml parsing broke"
+        "workspace_members found no members: Cargo.toml parsing broke"
     );
     let mut paths: Vec<std::path::PathBuf> = Vec::new();
     for c in &crates {
@@ -115,7 +103,7 @@ pub fn workspace_source_paths(
         collect_source_rs(&src_dir, &mut paths);
     }
     // This crate holds the pattern literals scanned for above, excluded so
-    // a lint never flags itself. `workspace_member_crates` already put
+    // a lint never flags itself. `workspace_members` already put
     // `arch-lints/src` in `paths`; `arch-lints/tests` (the lints themselves)
     // never enters `paths` in the first place, since `workspace_source_paths`
     // only walks each member's `src/`.
@@ -124,12 +112,31 @@ pub fn workspace_source_paths(
     paths
 }
 
+/// The source files of one workspace member, as [`workspace_source_paths`]
+/// collects them, save any path in `extra_excludes`.
+pub fn crate_source_paths(
+    workspace_root: &std::path::Path,
+    member: &str,
+    extra_excludes: &[std::path::PathBuf],
+) -> Vec<std::path::PathBuf> {
+    let src_dir = workspace_root.join(member).join("src");
+    assert!(
+        src_dir.is_dir(),
+        "workspace member {member} has no src/ at {}: this lint would silently scan nothing",
+        src_dir.display()
+    );
+    let mut paths = Vec::new();
+    collect_source_rs(&src_dir, &mut paths);
+    paths.retain(|p| !extra_excludes.contains(p));
+    paths
+}
+
 /// Every `.rs` file in every workspace member, `src/` and `tests/` alike.
 /// For lints about comments rather than code, where test files matter as
 /// much as production ones.
 pub fn workspace_all_rs_paths(workspace_root: &std::path::Path) -> Vec<std::path::PathBuf> {
     let mut paths = Vec::new();
-    for c in workspace_member_crates(workspace_root) {
+    for c in manifest::workspace_members(workspace_root) {
         let dir = workspace_root.join(&c);
         assert!(
             dir.is_dir(),
