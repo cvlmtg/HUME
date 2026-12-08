@@ -80,15 +80,7 @@ impl Editor {
         let items: Vec<PickerItem> = lines
             .into_iter()
             .filter(|line| !line.is_empty())
-            .map(|line| PickerItem {
-                // A source without `--nul` (`rg --vimgrep --null`) puts a
-                // NUL inside a line as a field separator, which would paint
-                // as a `<0>` placeholder; `:` is what the tool prints there
-                // without that flag. `payload` keeps the raw byte so a
-                // plugin can split a path that contains a colon.
-                display: line.replace('\0', ":"),
-                payload: hume_scripting::ScriptValue::String(line),
-            })
+            .map(PickerItem::line)
             .collect();
         session.source_batch(items, disconnected);
 

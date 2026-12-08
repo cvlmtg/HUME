@@ -26,12 +26,52 @@ use super::super::list_row::{RenderCall, RenderedRows};
 
 /// One row in a picker: a display string matched against the query and an
 /// opaque payload handed to a keymap binding verbatim: a script's own
-/// value, or the line a picker source read. Rust never interprets
-/// `payload`. The panel shows `display`, or with `#:render` the row it
+/// value, or the line a picker source read. Rust never interprets the
+/// payload. The panel shows the display, or with `#:render` the row it
 /// made, which may differ from it.
-pub(in crate::editor) struct PickerItem {
-    pub(in crate::editor) display: String,
-    pub(in crate::editor) payload: ScriptValue,
+pub(in crate::editor) struct PickerItem(Item);
+
+enum Item {
+    /// A `(display . payload)` pair a script fed.
+    Script { display: String, payload: Rooted },
+    /// A line a picker source read, its own payload. `shown` is the line
+    /// with each NUL as `:`, kept only when the line has a NUL, so a
+    /// source's thousands of lines are each stored once.
+    Line {
+        line: String,
+        shown: Option<Box<str>>,
+    },
+}
+
+impl PickerItem {
+    /// The item for a line a picker source read. A source without `--nul`
+    /// (`rg --vimgrep --null`) puts a NUL inside a line as a field
+    /// separator, which would paint as a `<0>` placeholder; `:` is what the
+    /// tool prints there without that flag, so the item shows and matches
+    /// that. The payload keeps the raw byte so a plugin can split a path
+    /// that contains a colon.
+    pub(in crate::editor) fn line(line: String) -> Self {
+        let shown = line
+            .contains('\0')
+            .then(|| line.replace('\0', ":").into_boxed_str());
+        Self(Item::Line { line, shown })
+    }
+
+    /// The text the query matches and the panel shows without `#:render`.
+    pub(in crate::editor) fn display(&self) -> &str {
+        match &self.0 {
+            Item::Script { display, .. } => display,
+            Item::Line { line, shown } => shown.as_deref().unwrap_or(line),
+        }
+    }
+
+    /// The value a keymap binding receives for this item.
+    pub(in crate::editor) fn payload(&self) -> ScriptValue {
+        match &self.0 {
+            Item::Script { payload, .. } => ScriptValue::Held(payload.clone()),
+            Item::Line { line, .. } => ScriptValue::String(line.clone()),
+        }
+    }
 }
 
 /// `UiHost`'s wire shape for a batch of items, converted. `open_picker` and
@@ -42,10 +82,7 @@ pub(in crate::editor) struct PickerItem {
 pub(in crate::editor) fn picker_items(items: Vec<(String, Rooted)>) -> Vec<PickerItem> {
     items
         .into_iter()
-        .map(|(display, payload)| PickerItem {
-            display,
-            payload: ScriptValue::Held(payload),
-        })
+        .map(|(display, payload)| PickerItem(Item::Script { display, payload }))
         .collect()
 }
 
@@ -698,8 +735,7 @@ impl PickerSession {
     /// Display strings of the window of `list_rows`, in ranked order.
     #[cfg(test)]
     pub(in crate::editor) fn window(&self, list_rows: usize) -> impl Iterator<Item = &str> + '_ {
-        self.visible(list_rows)
-            .map(|idx| self.items[idx].display.as_str())
+        self.visible(list_rows).map(|idx| self.items[idx].display())
     }
 
     /// The call that makes the rows in the window of `list_rows` that
@@ -717,7 +753,7 @@ impl PickerSession {
             Some(self.render_query()),
             |i| {
                 let item = &self.items[i];
-                display_item(&item.display, item.payload.clone())
+                display_item(item.display(), item.payload())
             },
         )
     }
@@ -744,7 +780,7 @@ impl PickerSession {
             .map(|idx| match &self.rendered {
                 Some(rendered) => rendered.at(idx, budget).cloned(),
                 None => Some(Arc::new(
-                    ListRow::plain(self.items[idx].display.clone()).fit(budget, self.truncate),
+                    ListRow::plain(self.items[idx].display().to_owned()).fit(budget, self.truncate),
                 )),
             })
             .collect()
@@ -757,8 +793,8 @@ impl PickerSession {
     }
 
     /// The payload of the item at `index` in `items`.
-    pub(in crate::editor) fn payload(&self, index: usize) -> &ScriptValue {
-        &self.items[index].payload
+    pub(in crate::editor) fn payload(&self, index: usize) -> ScriptValue {
+        self.items[index].payload()
     }
 
     /// How `.` replays a pick of the item that was at `index` in `items`
@@ -767,7 +803,7 @@ impl PickerSession {
     /// `items_from_opener`, so while it holds `index` still names the item.
     pub(in crate::editor) fn picked(&self, index: usize, payload: ScriptValue) -> Picked {
         if self.items_from_opener {
-            Picked::Choice(Choice::of(&self.items, index, |item| &item.display))
+            Picked::Choice(Choice::of(&self.items, index, PickerItem::display))
         } else {
             Picked::Payload(payload)
         }
@@ -776,10 +812,10 @@ impl PickerSession {
     /// The payload of the item `choice` names, `None` with no such item.
     /// A re-run `picker!` answered by `.` holds only the items it opened
     /// with, which is what a [`Picked::Choice`] was recorded against.
-    pub(in crate::editor) fn payload_for(&self, choice: &Choice) -> Option<&ScriptValue> {
+    pub(in crate::editor) fn payload_for(&self, choice: &Choice) -> Option<ScriptValue> {
         choice
-            .find(&self.items, |item| &item.display)
-            .map(|i| &self.items[i].payload)
+            .find(&self.items, PickerItem::display)
+            .map(|i| self.items[i].payload())
     }
 
     /// `#:on-close`, if the picker has one.
@@ -817,7 +853,7 @@ impl PickerSession {
             let pattern = self.matcher.parse(self.query.text());
             self.rank_scratch.clear();
             for (idx, item) in self.items.iter().enumerate() {
-                if let Some(score) = self.matcher.score(&pattern, &item.display) {
+                if let Some(score) = self.matcher.score(&pattern, item.display()) {
                     self.rank_scratch.push((score, idx as u32));
                 }
             }
@@ -876,16 +912,6 @@ impl PickerSession {
             }
             None => self.reset_cursor(),
         }
-    }
-}
-
-/// One `PickerItem` from a display string, its own payload, shared by this
-/// module's own tests and the editor's tests in `editor/tests/`.
-#[cfg(test)]
-pub(in crate::editor) fn item(display: &str) -> PickerItem {
-    PickerItem {
-        display: display.to_string(),
-        payload: ScriptValue::String(display.to_owned()),
     }
 }
 

@@ -785,7 +785,12 @@ fn open_test_session(
     use crate::editor::input_stack::picker;
     let mut session =
         picker::PickerSession::new(keymap, opts, Vec::new()).expect("no key is bound twice");
-    session.push(items.iter().map(|s| picker::item(s)).collect());
+    session.push(
+        items
+            .iter()
+            .map(|s| picker::PickerItem::line((*s).to_owned()))
+            .collect(),
+    );
     picker::open_picker(&mut ed.state, &ed.view, session).expect("no `.` is in progress");
 }
 

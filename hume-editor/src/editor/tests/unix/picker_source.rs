@@ -5,7 +5,7 @@
 
 use super::*;
 
-use crate::editor::input_stack::picker::{self, item};
+use crate::editor::input_stack::picker::{self, PickerItem};
 use hume_platform::process::line_source::spawn_line_source;
 use hume_platform::process::test_support::ShellGate;
 use hume_scripting::ScriptValue;
@@ -72,9 +72,31 @@ fn a_nul_inside_a_line_shows_as_a_colon_but_the_payload_keeps_it() {
         "a NUL in the display must read as ':', the same field separator the tool prints without --null"
     );
     assert_eq!(
-        picker.selected_index().map(|i| picker.payload(i).clone()),
+        picker.selected_index().map(|i| picker.payload(i)),
         Some(ScriptValue::String("a\0b".to_owned())),
         "the payload must keep the raw NUL so a plugin's own split stays unambiguous"
+    );
+}
+
+#[test]
+fn a_query_with_a_colon_matches_a_line_whose_nul_shows_as_one() {
+    let mut ed = editor_from("-[a]>bc\n");
+    open_test_picker(&mut ed, &[]);
+    for ch in "a:b".chars() {
+        let _ = ed.state.input.picker_mut().unwrap().edit_query(key(ch));
+    }
+
+    attach_sh(&mut ed, "printf 'a\\000b\\nc\\n'", vec![0]);
+
+    drain_sources_until(&mut ed, |ed| {
+        ed.state.input.picker().map(|p| p.total_len()).unwrap_or(0) == 2
+    });
+
+    let picker = ed.state.input.picker().expect("picker still open");
+    assert_eq!(picker.window(10).collect::<Vec<_>>(), vec!["a:b"]);
+    assert_eq!(
+        picker.selected_index().map(|i| picker.payload(i)),
+        Some(ScriptValue::String("a\0b".to_owned()))
     );
 }
 
@@ -291,7 +313,10 @@ fn live_session_first_batch_after_attach_replaces_the_previous_rows() {
     open_live_test_picker(&mut ed);
     {
         let session = ed.state.input.picker_mut().unwrap();
-        session.push(vec![item("stale-a"), item("stale-b")]);
+        session.push(vec![
+            PickerItem::line("stale-a".to_owned()),
+            PickerItem::line("stale-b".to_owned()),
+        ]);
         session.move_selection(1, 10);
     }
     assert_eq!(ed.state.input.picker().unwrap().selected(), 1);
@@ -403,7 +428,7 @@ fn filter_session_attach_source_still_appends_not_replaces() {
         .input
         .picker_mut()
         .unwrap()
-        .push(vec![item("seeded")]);
+        .push(vec![PickerItem::line("seeded".to_owned())]);
 
     attach_sh(&mut ed, "printf 'fresh\\n'", vec![0]);
 
@@ -438,7 +463,7 @@ fn explicit_replace_while_a_source_is_attached_consumes_supersede_so_the_next_ba
         .input
         .picker_mut()
         .unwrap()
-        .replace(vec![item("explicit")]);
+        .replace(vec![PickerItem::line("explicit".to_owned())]);
 
     drain_sources_until(&mut ed, |ed| {
         ed.state.input.picker().map(|p| p.total_len()).unwrap_or(0) == 2

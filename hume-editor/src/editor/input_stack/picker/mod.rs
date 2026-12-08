@@ -26,8 +26,6 @@ use super::super::{Editor, EditorState};
 use super::paste::PastedText;
 use super::stack::{InputEvent, Layer, LayerHandler, LayerRef, PasteHandler, Removal};
 
-#[cfg(test)]
-pub(in crate::editor) use session::item;
 pub(in crate::editor) use session::{PickerItem, PickerSession, picker_items};
 
 pub(in crate::editor) struct PickerLayer {
@@ -274,8 +272,7 @@ pub(in crate::editor) fn open_picker(
                             Some(Picked::Choice(choice)) => Some(
                                 session
                                     .payload_for(&choice)
-                                    .ok_or_else(|| choice.missing())?
-                                    .clone(),
+                                    .ok_or_else(|| choice.missing())?,
                             ),
                             Some(Picked::Payload(payload)) => Some(payload),
                             Some(Picked::PayloadForgotten) => {
@@ -445,9 +442,7 @@ pub(in crate::editor) fn picker_input(ed: &mut Editor, r: LayerRef, ev: InputEve
     let session = picker_mut(&mut ed.state, r);
     if let Some(binding) = session.binding_for(canonical).cloned() {
         let token = session.token();
-        let selected = session
-            .selected_index()
-            .map(|i| (i, session.payload(i).clone()));
+        let selected = session.selected_index().map(|i| (i, session.payload(i)));
         let item = selected.as_ref().map(|(_, payload)| payload.clone());
         let call = binding_call(binding, Some(token), item);
         ed.state

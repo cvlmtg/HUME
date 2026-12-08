@@ -84,6 +84,45 @@ fn streamed_rows_go_through_render() {
 }
 
 #[test]
+fn render_gets_a_nul_line_shown_with_a_colon_and_its_raw_payload() {
+    let (mut ed, _tmp) = editor_with(
+        r#"
+        (define tok #f)
+        (define-typed-command! "go" "" (lambda (pane)
+          (set! tok (picker! pane '() (test-picker-keys (lambda (x) (void)))
+                             #:render (lambda (rows budget query)
+                                        (map (lambda (row)
+                                               (string-append (car row) "|"
+                                                              (number->string (string-length (cdr row)))))
+                                             rows))))))
+        (define-command! "spawn-it" "" (lambda ()
+          (picker-source-spawn! tok "sh" (list "-c" "printf 'a\\000b\\n'"))))
+        "#,
+    );
+    type_cmd(&mut ed, ":go");
+    call(&mut ed, "spawn-it");
+
+    drain_until_picker_total(&mut ed, 1);
+    let mut ctx = RenderContext::new();
+    ed.resize_terminal(40, 12);
+    ed.settle();
+    ed.prepare_frame(&mut ctx);
+
+    let rows: Vec<_> = ed
+        .state
+        .views
+        .picker
+        .read()
+        .as_ref()
+        .expect("picker showing")
+        .rows
+        .iter()
+        .map(|row| row.as_ref().map(|row| row.text().to_owned()))
+        .collect();
+    assert_eq!(rows, [Some("a:b|3".to_string())]);
+}
+
+#[test]
 fn nul_delimited_source_splits_on_nul() {
     let (mut ed, _tmp) = editor_with(
         r#"

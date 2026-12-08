@@ -5,7 +5,10 @@ use super::*;
 use crate::editor::tests::{key, key_backspace, key_ctrl, key_left};
 
 fn items(displays: &[&str]) -> Vec<PickerItem> {
-    displays.iter().map(|d| item(d)).collect()
+    displays
+        .iter()
+        .map(|d| PickerItem::line((*d).to_owned()))
+        .collect()
 }
 
 fn dummy_on_select() -> ScriptValue {
@@ -49,7 +52,7 @@ fn open_live() -> PickerSession {
 }
 
 fn selected_payload(s: &PickerSession) -> Option<ScriptValue> {
-    s.selected_index().map(|i| s.payload(i).clone())
+    s.selected_index().map(|i| s.payload(i))
 }
 
 fn payload_str(v: &ScriptValue) -> &str {
@@ -379,28 +382,36 @@ fn equal_scores_tie_break_by_insertion_order() {
     const TIER: u32 = 32;
     let mut tagged = Vec::new();
     for i in 0..TIER {
-        tagged.push(PickerItem {
-            display: "fxxbxx".to_string(),
-            payload: ScriptValue::String(format!("low{i}")),
-        });
+        tagged.push((
+            "fxxbxx".to_string(),
+            Rooted::for_test(ScriptValue::String(format!("low{i}"))),
+        ));
     }
     for i in 0..TIER {
-        tagged.push(PickerItem {
-            display: "foo/bar".to_string(),
-            payload: ScriptValue::String(format!("high{i}")),
-        });
+        tagged.push((
+            "foo/bar".to_string(),
+            Rooted::for_test(ScriptValue::String(format!("high{i}"))),
+        ));
     }
-    s.push(tagged);
+    s.push(picker_items(tagged));
     s.set_query("fb".to_string());
     assert_eq!(s.matched_len(), (2 * TIER) as usize);
     for i in 0..TIER {
-        let payload = selected_payload(&s).expect("has a match");
-        assert_eq!(payload_str(&payload), format!("high{i}"));
+        assert_eq!(
+            selected_payload(&s),
+            Some(ScriptValue::Held(Rooted::for_test(ScriptValue::String(
+                format!("high{i}")
+            ))))
+        );
         s.move_selection(1, (2 * TIER) as usize);
     }
     for i in 0..TIER {
-        let payload = selected_payload(&s).expect("has a match");
-        assert_eq!(payload_str(&payload), format!("low{i}"));
+        assert_eq!(
+            selected_payload(&s),
+            Some(ScriptValue::Held(Rooted::for_test(ScriptValue::String(
+                format!("low{i}")
+            ))))
+        );
         s.move_selection(1, (2 * TIER) as usize);
     }
 }
