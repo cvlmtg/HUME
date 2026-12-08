@@ -163,14 +163,6 @@ impl PendingWrites {
         }
     }
 
-    /// Stops `bid`'s write waiting on anything: no handler will run for it,
-    /// or none can still answer.
-    pub(in crate::editor) fn release(&mut self, bid: BufferId) {
-        if let Some(write) = self.get_mut(bid) {
-            write.release();
-        }
-    }
-
     pub(in crate::editor) fn release_all(&mut self) {
         self.writes
             .iter_mut()
@@ -370,18 +362,16 @@ impl Editor {
         };
         let target = shown_through(&self.view.panes, Some(requester), bid);
         let event = HeldEvent::OnBeforeBufferSave { target };
-        let name = event.name();
-        let args = event.into_script_args();
         let language = self.state.buffers.get(bid).plugin_view.language.as_deref();
-        let Some(handlers) = self
+        let handlers = self
             .scripting
             .as_ref()
-            .map(|s| s.held_handlers(name, Audience::Seeing(language)))
-        else {
-            self.state.pending_writes.release(bid);
-            self.commit_ready_writes();
-            return;
-        };
+            .expect(
+                "a write parks only while a host has a handler, and a reload \
+                 releases every parked write before dropping its host",
+            )
+            .held_handlers(event.name(), Audience::Seeing(language));
+        let args = event.into_script_args();
         let holds: Vec<HostToken> = (0..handlers.holds_needed())
             .map(|_| HostToken::mint())
             .collect();
