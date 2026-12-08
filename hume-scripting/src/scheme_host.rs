@@ -7,6 +7,15 @@
 //! result is valid, and leaves the interpreter ready for the next run.
 
 mod capabilities;
+mod convert;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "only natives decode arguments, and none exist yet"
+    )
+)]
+mod decode;
 mod report;
 mod resolvers;
 #[cfg(test)]
@@ -25,6 +34,7 @@ use resolvers::{Library, SHIPPED_LIBRARIES, include_source, library_source};
 
 use crate::attribution::{Owner, Provenance};
 use crate::watchdog::{BudgetClock, EvalWatchdog, Interrupt, interrupted_message};
+use crate::{Rooted, ScriptCall, ScriptValue};
 
 /// How a run that returned no value ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -127,14 +137,44 @@ impl SchemeHost {
 
     /// Evaluates `source`, named `source_name` in reports, in the
     /// interaction environment, credited to the user, for at most
-    /// `budget_ms` milliseconds of running Scheme.
-    pub fn eval(&mut self, source_name: &str, source: &str, budget_ms: u64) -> Result<(), Halted> {
+    /// `budget_ms` milliseconds of running Scheme. The value is rooted, so it
+    /// stays valid across later runs.
+    pub fn eval(
+        &mut self,
+        source_name: &str,
+        source: &str,
+        budget_ms: u64,
+    ) -> Result<Rooted, Halted> {
         self.eval_as(
             source_name,
             source,
             Provenance::own(Owner::User),
             budget_ms,
-            |_, _| (),
+            |heap, value| Rooted::from_scheme(heap.root(value)),
+        )
+    }
+
+    /// Calls the procedure of `call` with its arguments, for at most
+    /// `budget_ms` milliseconds of running Scheme, credited to the code
+    /// that handed the procedure over.
+    pub fn call(&mut self, call: ScriptCall, budget_ms: u64) -> Result<Rooted, Halted> {
+        let (callback, args) = call.into_parts();
+        let roots: Vec<hume_scheme::Rooted> = args
+            .into_iter()
+            .map(|arg| match arg {
+                ScriptValue::Held(held) => held.scheme().clone(),
+                arg => self
+                    .interpreter
+                    .make_rooted(|heap| convert::script_value(heap, arg)),
+            })
+            .collect();
+        let arguments: Vec<&hume_scheme::Rooted> = roots.iter().collect();
+        let procedure = callback.proc().scheme();
+        self.run(
+            budget_ms,
+            callback.provenance().clone(),
+            |interpreter, ctx| interpreter.call(ctx, procedure, &arguments),
+            |heap, value| Rooted::from_scheme(heap.root(value)),
         )
     }
 

@@ -1,10 +1,13 @@
-//! A Steel value Rust keeps between evaluations.
+//! A script value Rust keeps between evaluations, of the Steel host or of
+//! the `hume-scheme` one.
 //!
 //! Steel's collector traces only its own stack, globals and the values
 //! registered as roots. A value held in a Rust struct is invisible to it, so a
 //! heap cell reachable only through that value (a captured `(box …)` or
 //! `set!`-mutated variable) is freed by the next full collection: later reads
 //! see whatever reused the slot, or panic once the slot is compacted away.
+//! The `hume-scheme` collector frees the same way, and its roots are
+//! `hume_scheme::Rooted`.
 
 use std::rc::Rc;
 
@@ -14,12 +17,13 @@ use steel::rvals::SteelVal;
 use crate::ScriptValue;
 use crate::attribution::Provenance;
 
-/// A Steel value that stays valid across collections for as long as Rust
-/// holds it.
+/// A script value that stays valid across collections for as long as Rust
+/// holds it. It belongs to one host, and a read that expects the other
+/// host's value panics.
 ///
-/// Mint one before any later Steel evaluation on this thread, and never in a
-/// `static` or `thread_local`: the root lives in a thread-local that is gone
-/// during thread teardown.
+/// Mint a Steel one before any later Steel evaluation on this thread, and
+/// never in a `static` or `thread_local`: the root lives in a thread-local
+/// that is gone during thread teardown.
 #[derive(Clone)]
 pub struct Rooted(Repr);
 
@@ -29,6 +33,8 @@ enum Repr {
     Atom(SteelVal),
     /// The root lasts until the last clone drops.
     Root(Rc<RootedSteelVal>),
+    /// A value of the `hume-scheme` host, rooted in its heap.
+    Scheme(hume_scheme::Rooted),
 }
 
 impl Rooted {
@@ -40,10 +46,27 @@ impl Rooted {
         }
     }
 
+    /// `root`, a value of the `hume-scheme` host.
+    pub(crate) fn from_scheme(root: hume_scheme::Rooted) -> Self {
+        Self(Repr::Scheme(root))
+    }
+
+    /// The Steel value held. Panics for a `hume-scheme` value.
     pub(crate) fn value(&self) -> &SteelVal {
         match &self.0 {
             Repr::Atom(value) => value,
             Repr::Root(rooted) => rooted.value(),
+            Repr::Scheme(_) => panic!("a hume-scheme value was given to the Steel host"),
+        }
+    }
+
+    /// The `hume-scheme` root held. Panics for a Steel value.
+    pub(crate) fn scheme(&self) -> &hume_scheme::Rooted {
+        match &self.0 {
+            Repr::Scheme(root) => root,
+            Repr::Atom(_) | Repr::Root(_) => {
+                panic!("a Steel value was given to the hume-scheme host")
+            }
         }
     }
 
@@ -84,7 +107,8 @@ fn read_steel(value: &SteelVal) -> ScriptValue {
     }
 }
 
-/// Equal when the held values are `equal?`.
+/// Equal when the held values are `equal?`. Panics for a `hume-scheme`
+/// value: comparing one needs its heap.
 #[cfg(any(test, feature = "test-util"))]
 impl PartialEq for Rooted {
     fn eq(&self, other: &Self) -> bool {
@@ -116,11 +140,15 @@ fn is_atom(value: &SteelVal) -> bool {
 
 impl std::fmt::Debug for Rooted {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_tuple("Rooted").field(self.value()).finish()
+        match &self.0 {
+            Repr::Atom(_) | Repr::Root(_) => f.debug_tuple("Rooted").field(self.value()).finish(),
+            // The text of a `hume-scheme` value needs its heap.
+            Repr::Scheme(_) => f.write_str("Rooted(<hume-scheme value>)"),
+        }
     }
 }
 
-/// A Steel procedure a script handed HUME to call later, credited as the
+/// A procedure a script handed HUME to call later, credited as the
 /// code that handed it over was (its `Provenance`): the call runs as that
 /// code's author, so `(plugin-config)` reads that plugin's, and on the same
 /// behalf, so a registration it makes ranks as one the handing code made.

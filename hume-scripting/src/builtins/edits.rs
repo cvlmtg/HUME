@@ -20,7 +20,7 @@ use super::args::{
     string_arg, string_list, strings_arg, under_cwd,
 };
 use super::errors::generic_err;
-use super::ids::{SteelPane, pane_or_false};
+use super::ids::{ScriptPane, pane_or_false};
 use super::wire::{tagged_json_arg, wire_text_edit_arg};
 
 /// `(%apply-text-edits! pane edits expect-gen)`. `edits` is a list of
@@ -117,7 +117,7 @@ pub(crate) fn goto_location(ctx: &mut SteelCtx, pane: ShownHandle, loc: SteelVal
                 ctx.host
                     .require(|h| h.edits())?
                     .goto_location_buffer(pane, handle.buffer(), char_offset)
-                    .map(|shown| SteelPane(shown).into_steel_val())
+                    .map(|shown| ScriptPane(shown).into_steel_val())
                     .map_err(generic_err)
             } else {
                 if fields.optional(CHAR_OFFSET).is_some() {
@@ -313,7 +313,7 @@ pub(crate) fn paste_plan(ctx: &mut SteelCtx) -> SteelResult {
         list_of([SteelVal::StringV(text.into()), replaced])
     });
     Ok(list_of([
-        SteelPane(q.pane).into_steel_val(),
+        ScriptPane(q.pane).into_steel_val(),
         list_of(requests),
         SteelVal::IntV(handlers as isize),
     ]))

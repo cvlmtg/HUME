@@ -2,10 +2,15 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use hume_scheme::{Arity, Error, LibraryNamePart, Native};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use hume_scheme::{Arity, Error, LibraryNamePart, Native, Opaque};
 
 use super::*;
+use crate::Callback;
 
+mod calls;
+mod conversions;
 mod resolvers;
 #[cfg(windows)]
 mod windows;
@@ -63,6 +68,73 @@ fn sleep_waiting(
     Ok(Value::Fixnum(ms))
 }
 
+/// `(behalf-code)`: 1 for the run of bundled code, 2 for the user's, 3 for a
+/// plugin's.
+fn behalf_code(ctx: &mut ScriptCtx<'_>, _: &mut Heap, _: &[Value]) -> Result<Value, Error> {
+    Ok(Value::Fixnum(match ctx.provenance().behalf {
+        hume_core::ConfigOrigin::Bundled => 1,
+        hume_core::ConfigOrigin::User => 2,
+        hume_core::ConfigOrigin::Plugin => 3,
+    }))
+}
+
+/// A callback a test native captured. Two are equal when they are the same
+/// capture.
+#[derive(Clone)]
+struct Captured {
+    id: u64,
+    callback: Callback,
+}
+
+impl PartialEq for Captured {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id
+    }
+}
+
+impl Eq for Captured {}
+
+impl std::hash::Hash for Captured {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.id.hash(state);
+    }
+}
+
+impl Opaque for Captured {
+    fn write(&self, out: &mut String) {
+        out.push_str("#<captured>");
+    }
+}
+
+/// `(capture arguments procedure)`: the callback for `procedure`, which
+/// takes `arguments` arguments, as an opaque value.
+fn capture(ctx: &mut ScriptCtx<'_>, heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
+    static CAPTURES: AtomicU64 = AtomicU64::new(0);
+    let Value::Fixnum(count) = arguments[0] else {
+        panic!("the tests pass a fixnum");
+    };
+    let callback = decode::callback(
+        heap,
+        arguments[1],
+        "proc",
+        usize::try_from(count).expect("the tests pass a count"),
+        ctx,
+    )?;
+    let id = CAPTURES.fetch_add(1, Ordering::Relaxed);
+    Ok(heap.alloc_opaque(Captured { id, callback }))
+}
+
+/// `(decode-json text)`: the JSON in `text` as Scheme data.
+fn decode_json(
+    _: &mut ScriptCtx<'_>,
+    heap: &mut Heap,
+    arguments: &[Value],
+) -> Result<Value, Error> {
+    let text = text_of(heap, arguments[0]);
+    let value: serde_json::Value = serde_json::from_str(&text).expect("the tests pass JSON");
+    Ok(convert::json_value(heap, &value))
+}
+
 /// A host over a test clock, whose interaction environment imports the
 /// library `(test host)` of the natives above.
 fn host() -> (SchemeHost, TestClock) {
@@ -75,10 +147,13 @@ fn host() -> (SchemeHost, TestClock) {
         ],
         &[
             Native::<ScriptEmbedding>::new("owner-code", Arity::Exactly(0), owner_code),
+            Native::<ScriptEmbedding>::new("behalf-code", Arity::Exactly(0), behalf_code),
+            Native::<ScriptEmbedding>::new("capture", Arity::Exactly(2), capture),
+            Native::<ScriptEmbedding>::new("decode-json", Arity::Exactly(1), decode_json),
             Native::<ScriptEmbedding>::new("sleep-waiting", Arity::Exactly(1), sleep_waiting),
         ],
     );
-    host.eval("import", "(import (test host))", 1000)
+    host.eval("import", "(import (test host) (srfi 146 hash))", 1000)
         .expect("the test library imports");
     (host, clock)
 }
@@ -87,6 +162,39 @@ fn host() -> (SchemeHost, TestClock) {
 fn value_of<R>(host: &mut SchemeHost, source: &str, read: impl FnOnce(&Heap, Value) -> R) -> R {
     host.eval_as("test", source, Provenance::own(Owner::User), 1000, read)
         .unwrap_or_else(|halted| panic!("{source:?} halts: {halted:?}"))
+}
+
+/// The callback `(capture arguments procedure)` makes, run as `provenance`.
+fn captured_as(
+    host: &mut SchemeHost,
+    provenance: Provenance,
+    arguments: usize,
+    procedure: &str,
+) -> Callback {
+    host.eval_as(
+        "capture",
+        &format!("(capture {arguments} {procedure})"),
+        provenance,
+        1000,
+        |heap, value| {
+            heap.opaque::<Captured>(value)
+                .expect("capture returns a captured callback")
+                .callback
+                .clone()
+        },
+    )
+    .unwrap_or_else(|halted| panic!("{procedure:?} is not captured: {halted:?}"))
+}
+
+/// [`captured_as`] for the user's code.
+fn captured(host: &mut SchemeHost, arguments: usize, procedure: &str) -> Callback {
+    captured_as(host, Provenance::own(Owner::User), arguments, procedure)
+}
+
+/// What `read` makes of the value `rooted` holds.
+fn read_rooted<R>(host: &SchemeHost, rooted: &Rooted, read: impl FnOnce(&Heap, Value) -> R) -> R {
+    let heap = host.interpreter.heap();
+    read(heap, heap.rooted(rooted.scheme()))
 }
 
 fn fixnum(host: &mut SchemeHost, source: &str) -> i64 {

@@ -16,7 +16,7 @@ use super::args::{
     optional_hash_list, relative_base_arg, string_list, symbol_hash,
 };
 use super::errors::generic_err;
-use super::ids::{BufferGeneration, SteelBufferKey, SteelPane};
+use super::ids::{BufferGeneration, ScriptBufferKey, ScriptPane};
 use super::regex::ArgRegex;
 use crate::SteelCtx;
 use crate::host::{SelectionInfo, ShownHandle};
@@ -45,7 +45,7 @@ pub(crate) fn focused_pane(ctx: &mut SteelCtx, in_scope: SteelVal) -> SteelResul
     if in_scope && !caller_sees(ctx)(pane.buffer()) {
         return Ok(ABSENT);
     }
-    Ok(SteelPane(pane).into_steel_val())
+    Ok(ScriptPane(pane).into_steel_val())
 }
 
 // ── Enumeration builtins ───────────────────────────────────────────────────────
@@ -59,7 +59,7 @@ pub(crate) fn buffers(ctx: &mut SteelCtx) -> SteelResult {
     let list = ids
         .into_iter()
         .filter(|&id| sees(id))
-        .map(|id| SteelPane(PaneHandle::buffer_only(id)).into_steel_val());
+        .map(|id| ScriptPane(PaneHandle::buffer_only(id)).into_steel_val());
     Ok(list_of(list))
 }
 
@@ -80,7 +80,7 @@ pub(crate) fn panes(ctx: &mut SteelCtx) -> SteelResult {
     let list = panes
         .into_iter()
         .filter(|h| sees(h.buffer()))
-        .map(|h| SteelPane(h).into_steel_val());
+        .map(|h| ScriptPane(h).into_steel_val());
     Ok(list_of(list))
 }
 
@@ -95,19 +95,19 @@ pub(crate) fn buffer_panes(ctx: &mut SteelCtx, bid: BufferId) -> SteelResult {
         .buffers()
         .buffer_panes(bid)
         .into_iter()
-        .map(|h| SteelPane(h).into_steel_val());
+        .map(|h| ScriptPane(h).into_steel_val());
     Ok(list_of(list))
 }
 
 /// `(buffer-key pane)` → an opaque, hashable, `equal?`-comparable key naming
 /// `pane`'s buffer alone. Two panes on the same buffer produce equal keys,
-/// unlike a `SteelPane` value itself (see `builtins::ids`'s module doc for
+/// unlike a `ScriptPane` value itself (see `builtins::ids`'s module doc for
 /// why this is a distinct type rather than a pane with its pane field
 /// cleared). The idiom for per-buffer plugin state (a hash keyed by buffer,
 /// a `debounce-by` key) that must coalesce regardless of which pane a
 /// command or hook happened to carry.
 pub(crate) fn buffer_key(pane: ArgPane) -> SteelResult {
-    SteelBufferKey(pane.0.buffer())
+    ScriptBufferKey(pane.0.buffer())
         .into_steelval()
         .map_err(generic_err)
 }
@@ -422,7 +422,7 @@ fn line_range_bounds(
 /// apply_script_effects` drains it once this eval returns.
 pub(crate) fn open_buffer(ctx: &mut SteelCtx, path: AbsolutePath) -> SteelResult {
     let bid = ctx.host.buffers().open_buffer(&path).map_err(generic_err)?;
-    SteelPane(PaneHandle::buffer_only(bid))
+    ScriptPane(PaneHandle::buffer_only(bid))
         .into_steelval()
         .map_err(generic_err)
 }
@@ -465,7 +465,7 @@ pub(crate) fn switch_to_buffer(
     ctx.host
         .buffers()
         .switch_to_buffer(pane, target)
-        .map(|shown| SteelPane(shown).into_steel_val())
+        .map(|shown| ScriptPane(shown).into_steel_val())
         .map_err(generic_err)
 }
 
@@ -487,7 +487,7 @@ pub(crate) fn show_read_only_buffer(
     ctx.host
         .buffers()
         .show_read_only_buffer(pane, &name, &text)
-        .map(|shown| SteelPane(shown).into_steel_val())
+        .map(|shown| ScriptPane(shown).into_steel_val())
         .map_err(generic_err)
 }
 

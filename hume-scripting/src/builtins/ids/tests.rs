@@ -1,9 +1,11 @@
 use super::*;
 use hume_core::{PaneHandle, PaneId, TimerIds};
-use steel::rvals::IntoSteelVal;
+use steel::rvals::{Custom, IntoSteelVal};
+
+mod opaque;
 
 fn pane_val(handle: PaneHandle) -> SteelVal {
-    SteelPane(handle).into_steelval().unwrap()
+    ScriptPane(handle).into_steelval().unwrap()
 }
 
 #[test]
@@ -22,8 +24,8 @@ fn pane_predicate_false_for_string() {
 fn pane_equality_same_buffer_and_pane() {
     let bid = BufferId::default();
     let pid = PaneId::default();
-    let a = SteelPane(PaneHandle::with_pane(bid, pid));
-    let b = SteelPane(PaneHandle::with_pane(bid, pid));
+    let a = ScriptPane(PaneHandle::with_pane(bid, pid));
+    let b = ScriptPane(PaneHandle::with_pane(bid, pid));
     assert_eq!(a, b);
 }
 
@@ -31,15 +33,15 @@ fn pane_equality_same_buffer_and_pane() {
 fn pane_inequality_same_buffer_different_pane_presence() {
     let bid = BufferId::default();
     let pid = PaneId::default();
-    let with_pane = SteelPane(PaneHandle::with_pane(bid, pid));
-    let no_pane = SteelPane(PaneHandle::buffer_only(bid));
+    let with_pane = ScriptPane(PaneHandle::with_pane(bid, pid));
+    let no_pane = ScriptPane(PaneHandle::buffer_only(bid));
     assert_ne!(with_pane, no_pane);
 }
 
 #[test]
 fn pane_display_with_pane() {
     let handle = PaneHandle::with_pane(BufferId::default(), PaneId::default());
-    let s = SteelPane(handle).fmt().unwrap().unwrap();
+    let s = ScriptPane(handle).fmt().unwrap().unwrap();
     assert!(s.starts_with("#<pane buffer="), "got: {s}");
     assert!(s.contains("pane="), "got: {s}");
 }
@@ -47,7 +49,7 @@ fn pane_display_with_pane() {
 #[test]
 fn pane_display_buffer_only() {
     let handle = PaneHandle::buffer_only(BufferId::default());
-    let s = SteelPane(handle).fmt().unwrap().unwrap();
+    let s = ScriptPane(handle).fmt().unwrap().unwrap();
     assert!(s.starts_with("#<pane buffer="), "got: {s}");
     assert!(!s.contains("pane="), "got: {s}");
 }
@@ -87,7 +89,7 @@ fn equal_compares_by_value_through_a_real_steel_eval() {
     );
 }
 
-/// A `SteelPane` must be usable as a Steel hash key: two distinct wrappings
+/// A `ScriptPane` must be usable as a Steel hash key: two distinct wrappings
 /// of the same `PaneHandle` must hash-collide and `hash-ref` the same entry:
 /// the concrete capability per-(buffer,pane) plugin state needs.
 #[test]
@@ -105,19 +107,19 @@ fn pane_is_usable_as_a_steel_hash_key() {
 }
 
 /// `buffer-key`'s whole point: two panes on the same buffer must hash/compare
-/// equal once narrowed to `SteelBufferKey`, even though the `SteelPane`
+/// equal once narrowed to `ScriptBufferKey`, even though the `ScriptPane`
 /// values themselves differ (see `pane_inequality_same_buffer_different_pane_presence`).
 #[test]
 fn buffer_key_equal_across_different_panes_on_same_buffer() {
     let bid = BufferId::default();
-    let a = SteelBufferKey(bid);
-    let b = SteelBufferKey(bid);
+    let a = ScriptBufferKey(bid);
+    let b = ScriptBufferKey(bid);
     assert_eq!(a, b);
 }
 
 #[test]
 fn buffer_key_display() {
-    let key = SteelBufferKey(BufferId::default());
+    let key = ScriptBufferKey(BufferId::default());
     let s = key.fmt().unwrap().unwrap();
     assert!(s.starts_with("#<buffer-key "), "got: {s}");
 }

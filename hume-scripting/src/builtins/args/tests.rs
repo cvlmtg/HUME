@@ -247,8 +247,8 @@ fn usize_newtype_accepts_non_negative() {
 /// `lsp-stop!`/`lsp-restart!` rows).
 #[test]
 fn lsp_target_arg_accepts_a_pane() {
-    use crate::builtins::ids::SteelPane;
-    let val = SteelPane(PaneHandle::buffer_only(BufferId::default())).into_steel_val();
+    use crate::builtins::ids::ScriptPane;
+    let val = ScriptPane(PaneHandle::buffer_only(BufferId::default())).into_steel_val();
     assert!(matches!(
         LspTargetArg::from_steelval(&val).unwrap(),
         LspTargetArg::Buffer(_)

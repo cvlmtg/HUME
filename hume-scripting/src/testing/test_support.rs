@@ -144,3 +144,18 @@ impl SteelCtxTestHarness {
 fn user() -> crate::attribution::Provenance {
     crate::attribution::Provenance::own(crate::attribution::Owner::User)
 }
+
+/// The status of a process that exited with `code`.
+#[cfg(unix)]
+pub(crate) fn exit_status(code: i32) -> std::process::ExitStatus {
+    use std::os::unix::process::ExitStatusExt;
+    // A wait status keeps the exit code in its second byte.
+    std::process::ExitStatus::from_raw(code << 8)
+}
+
+/// The status of a process that exited with `code`.
+#[cfg(windows)]
+pub(crate) fn exit_status(code: u32) -> std::process::ExitStatus {
+    use std::os::windows::process::ExitStatusExt;
+    std::process::ExitStatus::from_raw(code)
+}

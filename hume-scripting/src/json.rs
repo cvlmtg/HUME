@@ -25,7 +25,9 @@ use std::sync::Arc;
 use num_traits::ToPrimitive;
 use steel::HashMap as SteelHashMap;
 use steel::gc::Gc;
-use steel::rvals::{Custom, IntoSteelVal as _, SteelVal, as_underlying_type};
+use steel::rvals::SteelVal;
+
+use crate::builtins::ids::script_value;
 
 use crate::types::{DocSpan, Params};
 use hume_lsp::backend::ServerId;
@@ -296,30 +298,50 @@ fn seg_repr(seg: &Seg) -> String {
     }
 }
 
-/// The Rust→Steel funnel every external JSON value crosses through: a
-/// container (object/array) becomes a [`JsonHandle`] at `path()`, tagged with
-/// `origin` (inherited from the parent handle a navigation method calls this
-/// from), a scalar crosses natively via [`json_to_steel`] (so `(string=? s
-/// "x")`/`(= n 5)` just work with no accessor), the same three-way split
-/// `json_to_steel` uses for a scalar, but a container never gets walked into
-/// Steel structures here. `path` is a closure rather than an already-built
-/// `Arc<[Seg]>` so a scalar result (most `json-list` elements, most object
-/// fields) costs no path allocation at all. Only a container result ever
-/// calls it.
+/// How an external JSON value crosses to a script, whichever host it is:
+/// a container as a handle, a scalar as itself.
+pub(crate) enum Crossing<'v> {
+    Handle(JsonHandle),
+    Scalar(&'v serde_json::Value),
+}
+
+/// The one decision both hosts' external JSON crossings make: a container
+/// (object/array) becomes a [`JsonHandle`] at `path()`, tagged with `origin`
+/// (inherited from the parent handle a navigation method calls this from),
+/// and a scalar crosses as itself, so `(string=? s "x")`/`(= n 5)` just work
+/// with no accessor. A container is never walked into script structures.
+/// `path` is a closure rather than an already-built `Arc<[Seg]>` so a scalar
+/// result (most `json-list` elements, most object fields) costs no path
+/// allocation at all. Only a container result ever calls it.
+fn cross<'v>(
+    v: &'v serde_json::Value,
+    root: &Arc<serde_json::Value>,
+    origin: WireOrigin,
+    path: impl FnOnce() -> Arc<[Seg]>,
+) -> Crossing<'v> {
+    match v {
+        serde_json::Value::Array(_) | serde_json::Value::Object(_) => {
+            Crossing::Handle(JsonHandle {
+                root: Arc::clone(root),
+                path: path(),
+                origin,
+            })
+        }
+        scalar => Crossing::Scalar(scalar),
+    }
+}
+
+/// [`cross`] for the Steel host: the handle as a custom value, the scalar
+/// through [`json_to_steel`].
 fn scalar_or_child(
     v: &serde_json::Value,
     root: &Arc<serde_json::Value>,
     origin: WireOrigin,
     path: impl FnOnce() -> Arc<[Seg]>,
 ) -> SteelVal {
-    match v {
-        serde_json::Value::Array(_) | serde_json::Value::Object(_) => JsonHandle {
-            root: Arc::clone(root),
-            path: path(),
-            origin,
-        }
-        .into_steel_val(),
-        scalar => json_to_steel(scalar),
+    match cross(v, root, origin, path) {
+        Crossing::Handle(handle) => handle.into_steel_val(),
+        Crossing::Scalar(scalar) => json_to_steel(scalar),
     }
 }
 
@@ -329,6 +351,12 @@ fn scalar_or_child(
 /// tags the root (see [`JsonHandle`]'s own doc).
 pub(crate) fn to_steel_handle(value: Arc<serde_json::Value>, origin: WireOrigin) -> SteelVal {
     scalar_or_child(value.as_ref(), &value, origin, || Arc::from(Vec::new()))
+}
+
+/// [`to_steel_handle`]'s decision for a script on `hume-scheme`: how the
+/// freshly-received external JSON value `value` crosses.
+pub(crate) fn cross_root(value: &Arc<serde_json::Value>, origin: WireOrigin) -> Crossing<'_> {
+    cross(value, value, origin, || Arc::from(Vec::new()))
 }
 
 impl JsonHandle {
@@ -480,12 +508,6 @@ impl JsonHandle {
             origin: self.origin,
         })
     }
-
-    /// Convert to a `SteelVal` without returning `Result`: `IntoSteelVal`
-    /// for custom types is infallible.
-    pub(crate) fn into_steel_val(self) -> SteelVal {
-        self.into_steelval().expect("JsonHandle into_steelval")
-    }
 }
 
 /// Equal when the resolved values are, whatever the root or `origin`.
@@ -495,19 +517,9 @@ impl PartialEq for JsonHandle {
     }
 }
 
-impl Custom for JsonHandle {
-    fn fmt(&self) -> Option<Result<String, std::fmt::Error>> {
-        Some(Ok(format!("#<json {}>", self.value())))
-    }
+impl Eq for JsonHandle {}
 
-    fn equality_hint(&self, other: &dyn steel::rvals::CustomType) -> bool {
-        as_underlying_type::<Self>(other).is_some_and(|o| self == o)
-    }
-
-    fn try_as_dyn_hash(&self) -> Option<&dyn steel::rvals::DynHash> {
-        Some(self)
-    }
-}
+script_value!(pub(crate) fn into_steel_val for JsonHandle => |h| format!("#<json {}>", h.value()));
 
 /// Hashes the resolved JSON value, not the handle's identity, so
 /// `try_as_dyn_hash` agrees with `equality_hint`'s value comparison (two

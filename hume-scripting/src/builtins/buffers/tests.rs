@@ -26,7 +26,7 @@ use crate::testing::test_support::{SteelCtxTestHarness, content_lines};
 
 /// `focused-pane` reaches `ctx.host.buffers()` (the live host read),
 /// proven by NullHost's `PaneHandle::buffer_only(BufferId::default())`
-/// return round-tripping through `SteelPane`.
+/// return round-tripping through `ScriptPane`.
 ///
 /// A stale cached snapshot would still pass this assertion, since both hold
 /// the same default on a fresh harness. The live read is guaranteed by the

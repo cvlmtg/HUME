@@ -1,5 +1,7 @@
 //! The values the editor hands a script, built from Rust data with no
-//! interpreter in reach, and the one place they become interpreter values.
+//! interpreter in reach, and the one place they become Steel values. The
+//! `hume-scheme` host makes its own from the same data
+//! (`scheme_host/convert.rs`).
 
 use std::process::ExitStatus;
 use std::sync::Arc;
@@ -14,7 +16,7 @@ use crate::Rooted;
 use crate::builtins::args::{cons_pair, line_range_value, list_of, symbol_hash};
 use crate::builtins::commands::count_value;
 use crate::builtins::diff::hunk_list;
-use crate::builtins::ids::{ServerRef, SteelPane};
+use crate::builtins::ids::{ScriptPane, ServerRef};
 use crate::host::{option_value_to_steel, process_result, token_value};
 use crate::json::{JsonHandle, WireOrigin, to_steel_handle};
 use crate::types::{LspErrKind, lsp_err_value};
@@ -37,8 +39,9 @@ pub enum ScriptValue {
     Pair(Box<ScriptValue>, Box<ScriptValue>),
     Pane(PaneHandle),
     Server(ServerRef),
-    /// A JSON value: a scalar crosses as itself (`null` as void), a
-    /// container as a handle whose positions decode by `origin`.
+    /// A JSON value: a scalar crosses as itself (`null` as void on Steel and
+    /// the symbol `null` on `hume-scheme`), a container as a handle whose
+    /// positions decode by `origin`.
     Json {
         value: Arc<serde_json::Value>,
         origin: WireOrigin,
@@ -99,7 +102,7 @@ impl ScriptValue {
                 let car = car.into_steel(roots);
                 cons_pair(car, cdr.into_steel(roots)).expect("cons accepts any two values")
             }
-            Self::Pane(pane) => SteelPane(pane).into_steel_val(),
+            Self::Pane(pane) => ScriptPane(pane).into_steel_val(),
             Self::Server(server) => server.into_steel_val(),
             Self::Json { value, origin } => to_steel_handle(value, origin),
             Self::Token(token) => token_value(token),

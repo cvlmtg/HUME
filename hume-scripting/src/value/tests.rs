@@ -9,7 +9,7 @@ use hume_rope::offset::ExclusiveRange;
 
 use crate::json::{JsonHandle, WireOrigin};
 use crate::testing::null_host::NullHost;
-use crate::testing::test_support::default_pane;
+use crate::testing::test_support::{default_pane, exit_status};
 use crate::types::LspErrKind;
 use crate::{Callback, ScriptCall, ScriptValue, ScriptingHost};
 
@@ -154,21 +154,6 @@ fn hunk(line: usize, text: &str) -> ChangeHunk {
         new_lines: vec![text.to_owned()],
         words: None,
     }
-}
-
-/// The status of a process that exited with `code`.
-#[cfg(unix)]
-fn exit_status(code: i32) -> std::process::ExitStatus {
-    use std::os::unix::process::ExitStatusExt;
-    // A wait status keeps the exit code in its second byte.
-    std::process::ExitStatus::from_raw(code << 8)
-}
-
-/// The status of a process that exited with `code`.
-#[cfg(windows)]
-fn exit_status(code: u32) -> std::process::ExitStatus {
-    use std::os::windows::process::ExitStatusExt;
-    std::process::ExitStatus::from_raw(code)
 }
 
 /// A callback that raises unless `test` holds for its one argument `v`.

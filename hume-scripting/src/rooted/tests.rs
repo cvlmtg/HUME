@@ -134,3 +134,36 @@ fn a_test_reads_a_closure_or_void_back_as_held() {
         );
     }
 }
+
+/// A `hume-scheme` root of a list, made in a fresh interpreter.
+fn scheme_root() -> Rooted {
+    let mut interpreter = hume_scheme::Interpreter::new();
+    let list = interpreter.make_rooted(|heap| heap.alloc_list(&[hume_scheme::Value::Fixnum(1)]));
+    Rooted::from_scheme(list)
+}
+
+#[test]
+#[should_panic(expected = "a hume-scheme value was given to the Steel host")]
+fn reading_a_hume_scheme_value_as_a_steel_one_panics() {
+    scheme_root().value();
+}
+
+#[test]
+#[should_panic(expected = "a Steel value was given to the hume-scheme host")]
+fn reading_a_steel_value_as_a_hume_scheme_one_panics() {
+    Rooted::new(SteelVal::IntV(1)).scheme();
+}
+
+#[test]
+fn a_hume_scheme_value_has_a_debug_text_without_its_heap() {
+    assert_eq!(
+        format!("{:?}", scheme_root()),
+        "Rooted(<hume-scheme value>)"
+    );
+}
+
+#[test]
+#[should_panic(expected = "a hume-scheme value was given to the Steel host")]
+fn comparing_a_hume_scheme_value_panics() {
+    let _ = scheme_root() == Rooted::new(SteelVal::IntV(1));
+}

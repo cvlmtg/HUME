@@ -1,0 +1,224 @@
+//! A [`ScriptValue`] as a `hume-scheme` value, with the shape the Steel
+//! host gives it (`value.rs`), and external JSON as Scheme data.
+
+use hume_core::OptionValue;
+use hume_editing::hunk::{ChangeHunk, LineSpan, WordSpans};
+use hume_scheme::{Heap, Value};
+
+use crate::ScriptValue;
+use crate::builtins::args::{
+    END_CHAR, END_CHAR_COL, END_LINE, START_CHAR, START_CHAR_COL, START_LINE,
+};
+use crate::builtins::ids::ScriptPane;
+use crate::json::{Crossing, cross_root};
+
+/// `value` in `heap`. A `Held` value is read from its root, which the
+/// conversion drops, so the caller roots the result before a collection can
+/// run.
+pub(super) fn script_value(heap: &mut Heap, value: ScriptValue) -> Value {
+    match value {
+        ScriptValue::Bool(b) => Value::Bool(b),
+        ScriptValue::Int(n) => Value::Fixnum(n),
+        ScriptValue::Char(c) => Value::Char(c),
+        ScriptValue::String(s) => string(heap, s),
+        ScriptValue::List(items) => {
+            let items: Vec<Value> = items
+                .into_iter()
+                .map(|item| script_value(heap, item))
+                .collect();
+            heap.alloc_list(&items)
+        }
+        ScriptValue::Hash(entries) => {
+            let entries: Vec<(&str, Value)> = entries
+                .into_iter()
+                .map(|(key, value)| (key, script_value(heap, value)))
+                .collect();
+            hashmap(heap, entries)
+        }
+        ScriptValue::Pair(car, cdr) => {
+            let car = script_value(heap, *car);
+            let cdr = script_value(heap, *cdr);
+            Value::Pair(heap.alloc_pair(car, cdr))
+        }
+        ScriptValue::Pane(pane) => heap.alloc_opaque(ScriptPane(pane)),
+        ScriptValue::Server(server) => heap.alloc_opaque(server),
+        ScriptValue::Json { value, origin } => match cross_root(&value, origin) {
+            Crossing::Handle(handle) => heap.alloc_opaque(handle),
+            Crossing::Scalar(scalar) => json_value(heap, scalar),
+        },
+        ScriptValue::Token(token) => Value::Fixnum(token.raw() as i64),
+        ScriptValue::LspErr {
+            kind,
+            message,
+            code,
+        } => {
+            let kind = Value::Symbol(heap.intern(kind.name()));
+            let message = string(heap, message);
+            let mut entries = vec![("kind", kind), ("message", message)];
+            if let Some(code) = code {
+                entries.push(("code", Value::Fixnum(code)));
+            }
+            hashmap(heap, entries)
+        }
+        ScriptValue::Process {
+            stdout,
+            stderr,
+            status,
+        } => {
+            let stdout = string(heap, stdout);
+            let stderr = string(heap, stderr);
+            let exit = status
+                .and_then(|status| status.code())
+                .map_or(Value::Bool(false), |code| Value::Fixnum(code.into()));
+            hashmap(
+                heap,
+                [("stdout", stdout), ("stderr", stderr), ("exit", exit)],
+            )
+        }
+        ScriptValue::Symbol(name) => Value::Symbol(heap.intern(name)),
+        ScriptValue::JsonHandle(handle) => heap.alloc_opaque(handle),
+        ScriptValue::LineRange(range) => hashmap(
+            heap,
+            [
+                (START_LINE, integer(range.start.index())),
+                (END_LINE, integer(range.end.index())),
+            ],
+        ),
+        ScriptValue::Hunks(hunks) => {
+            let hunks: Vec<Value> = hunks
+                .into_iter()
+                .map(|hunk| self::hunk(heap, hunk))
+                .collect();
+            heap.alloc_list(&hunks)
+        }
+        ScriptValue::Setting(value) => setting(heap, value),
+        ScriptValue::Count(count) => integer(if count.is_typed() { count.get() } else { 0 }),
+        ScriptValue::Held(held) => heap.rooted(held.scheme()),
+    }
+}
+
+/// External JSON that crosses as a scalar, and HUME-authored JSON as a
+/// whole: `null` is the symbol `null`, a number that is no `i64` the nearest
+/// flonum, an array a list and an object a hashmap with string keys.
+pub(super) fn json_value(heap: &mut Heap, value: &serde_json::Value) -> Value {
+    match value {
+        serde_json::Value::Null => Value::Symbol(heap.intern("null")),
+        serde_json::Value::Bool(b) => Value::Bool(*b),
+        serde_json::Value::Number(n) => match n.as_i64() {
+            Some(i) => Value::Fixnum(i),
+            None => Value::Flonum(
+                n.as_f64()
+                    .expect("serde_json::Number is f64-representable without arbitrary_precision"),
+            ),
+        },
+        serde_json::Value::String(s) => string(heap, s.clone()),
+        serde_json::Value::Array(items) => {
+            let items: Vec<Value> = items.iter().map(|item| json_value(heap, item)).collect();
+            heap.alloc_list(&items)
+        }
+        serde_json::Value::Object(map) => {
+            let entries: Vec<(Value, Value)> = map
+                .iter()
+                .map(|(key, value)| (string(heap, key.clone()), json_value(heap, value)))
+                .collect();
+            heap.alloc_hashmap(&entries)
+        }
+    }
+}
+
+/// An option's value as `get-option` returns it.
+fn setting(heap: &mut Heap, value: OptionValue) -> Value {
+    match value {
+        OptionValue::Bool(b) => Value::Bool(b),
+        OptionValue::Int(n) => Value::Fixnum(n),
+        OptionValue::Str(s) => string(heap, s),
+        OptionValue::List(words) => string_list(heap, words),
+        OptionValue::Sections(sections) => {
+            let left = string_list(heap, sections.left);
+            let center = string_list(heap, sections.center);
+            let right = string_list(heap, sections.right);
+            hashmap(heap, [("left", left), ("center", center), ("right", right)])
+        }
+    }
+}
+
+/// A changed hunk as `diff-lines` returns it.
+fn hunk(heap: &mut Heap, hunk: ChangeHunk) -> Value {
+    let old_end = hunk.old_start.advance(hunk.old_lines.len());
+    let new_end = hunk.new_start.advance(hunk.new_lines.len());
+    let old_lines = string_list(heap, hunk.old_lines);
+    let new_lines = string_list(heap, hunk.new_lines);
+    let words = hunk
+        .words
+        .map_or(Value::Bool(false), |words| word_spans(heap, words));
+    hashmap(
+        heap,
+        [
+            ("old-start-line", integer(hunk.old_start.index())),
+            ("old-end-line", integer(old_end.index())),
+            ("new-start-line", integer(hunk.new_start.index())),
+            ("new-end-line", integer(new_end.index())),
+            ("old-lines", old_lines),
+            ("new-lines", new_lines),
+            ("words", words),
+        ],
+    )
+}
+
+fn word_spans(heap: &mut Heap, words: WordSpans) -> Value {
+    let old: Vec<Value> = words
+        .old
+        .into_iter()
+        .map(|span| line_span(heap, span))
+        .collect();
+    let old = heap.alloc_list(&old);
+    let new: Vec<Value> = words
+        .new
+        .into_iter()
+        .map(|range| {
+            hashmap(
+                heap,
+                [
+                    (START_CHAR, integer(range.start.index())),
+                    (END_CHAR, integer(range.end.index())),
+                ],
+            )
+        })
+        .collect();
+    let new = heap.alloc_list(&new);
+    hashmap(heap, [("old", old), ("new", new)])
+}
+
+fn line_span(heap: &mut Heap, span: LineSpan) -> Value {
+    hashmap(
+        heap,
+        [
+            ("line", integer(span.line.index())),
+            (START_CHAR_COL, integer(span.start.index())),
+            (END_CHAR_COL, integer(span.end.index())),
+        ],
+    )
+}
+
+fn string(heap: &mut Heap, text: String) -> Value {
+    Value::String(heap.alloc_string(text))
+}
+
+fn string_list(heap: &mut Heap, items: Vec<String>) -> Value {
+    let items: Vec<Value> = items.into_iter().map(|item| string(heap, item)).collect();
+    heap.alloc_list(&items)
+}
+
+/// A hashmap with the symbol keys `entries` names.
+fn hashmap<'k>(heap: &mut Heap, entries: impl IntoIterator<Item = (&'k str, Value)>) -> Value {
+    let entries: Vec<(Value, Value)> = entries
+        .into_iter()
+        .map(|(key, value)| (Value::Symbol(heap.intern(key)), value))
+        .collect();
+    heap.alloc_hashmap(&entries)
+}
+
+/// A count or a position as the integer a script holds.
+fn integer(n: usize) -> Value {
+    Value::Fixnum(n as i64)
+}

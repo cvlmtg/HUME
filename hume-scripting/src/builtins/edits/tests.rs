@@ -120,7 +120,7 @@ fn apply_workspace_edit_rejects_a_hand_built_hashmap() {
 }
 
 fn default_from() -> SteelVal {
-    super::super::ids::SteelPane(default_pane()).into_steel_val()
+    super::super::ids::ScriptPane(default_pane()).into_steel_val()
 }
 
 /// A server-tagged `JsonHandle` onto a Location must dispatch through the

@@ -1,10 +1,10 @@
-//! Opaque Steel types for buffer/pane identity.
+//! Opaque script types for buffer/pane identity.
 //!
-//! [`SteelPane`] is the crossing-boundary value: every command, hook,
+//! [`ScriptPane`] is the crossing-boundary value: every command, hook,
 //! completion source, and builtin argument or return that names a buffer
-//! carries a `PaneHandle` wrapped in `SteelPane`. Plugins receive and pass
+//! carries a `PaneHandle` wrapped in `ScriptPane`. Plugins receive and pass
 //! these between builtins but cannot construct or inspect them
-//! arithmetically; they are purely opaque handles. [`SteelBufferKey`] is
+//! arithmetically; they are purely opaque handles. [`ScriptBufferKey`] is
 //! `(buffer-key pane)`'s own return type: a per-buffer hash/comparison key,
 //! undecodable by every pane argument type ([`super::args::pane`])
 //! so a key can't be passed back into a builtin expecting a pane. A pane
@@ -20,10 +20,7 @@
 use hume_core::{BufferId, HostToken, PaneHandle};
 use hume_editing::text::{BufferText, TextVersion};
 use slotmap::Key as _;
-use steel::{
-    gc::ShareableMut as _,
-    rvals::{Custom, IntoSteelVal as _, SteelVal, as_underlying_type},
-};
+use steel::{gc::ShareableMut as _, rvals::SteelVal};
 
 use hume_lsp::backend::ServerId;
 use hume_rope::cluster::ClusterRange;
@@ -35,57 +32,67 @@ use hume_core::ServerName;
 
 // ── Wrapper types ─────────────────────────────────────────────────────────────
 
-/// The Steel surface of a value that compares by its `PartialEq`, hashes by
-/// its `Hash` and prints as `$fmt`, with `$v` bound to the value. The
-/// `fn into_steel_val` form also gives the type an `into_steel_val` that
+/// The script surface of a value that compares by its `Eq`, hashes by its
+/// `Hash` and prints as `$fmt`, with `$v` bound to the value: its Steel
+/// custom value and its hume-scheme opaque value, which print the one text.
+/// The `fn into_steel_val` form also gives the type an `into_steel_val` that
 /// returns a `SteelVal` without a `Result`: `IntoSteelVal` for a custom type
 /// is infallible, so call sites wrapping one for a hook arg or builtin return
 /// need no `.expect()` of their own.
-macro_rules! steel_value {
+macro_rules! script_value {
     ($vis:vis fn into_steel_val for $ty:ident => |$v:ident| $fmt:expr) => {
         impl $ty {
-            $vis fn into_steel_val(self) -> SteelVal {
-                self.into_steelval()
+            $vis fn into_steel_val(self) -> steel::rvals::SteelVal {
+                <Self as steel::rvals::IntoSteelVal>::into_steelval(self)
                     .expect(concat!(stringify!($ty), " into_steelval"))
             }
         }
 
-        steel_value!($ty => |$v| $fmt);
+        script_value!($ty => |$v| $fmt);
     };
     ($ty:ident => |$v:ident| $fmt:expr) => {
-        impl Custom for $ty {
+        impl steel::rvals::Custom for $ty {
             fn fmt(&self) -> Option<Result<String, std::fmt::Error>> {
                 let $v = self;
                 Some(Ok($fmt))
             }
 
             fn equality_hint(&self, other: &dyn steel::rvals::CustomType) -> bool {
-                as_underlying_type::<Self>(other).is_some_and(|o| o == self)
+                steel::rvals::as_underlying_type::<Self>(other).is_some_and(|o| o == self)
             }
 
             fn try_as_dyn_hash(&self) -> Option<&dyn steel::rvals::DynHash> {
                 Some(self)
             }
         }
+
+        impl hume_scheme::Opaque for $ty {
+            fn write(&self, out: &mut String) {
+                let $v = self;
+                out.push_str(&$fmt);
+            }
+        }
     };
 }
 
-/// Opaque Steel handle for a [`PaneHandle`]; see this module's own doc.
+pub(crate) use script_value;
+
+/// Opaque script handle for a [`PaneHandle`]; see this module's own doc.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) struct SteelPane(pub(crate) PaneHandle);
+pub(crate) struct ScriptPane(pub(crate) PaneHandle);
 
 /// A pane, or `#f` when there is none.
 pub(crate) fn pane_or_false(pane: Option<PaneHandle>) -> SteelVal {
-    pane.map_or(ABSENT, |pane| SteelPane(pane).into_steel_val())
+    pane.map_or(ABSENT, |pane| ScriptPane(pane).into_steel_val())
 }
 
 /// `(buffer-key pane)`'s return: `pane`'s buffer, with no pane component.
 /// See this module's own doc for why this is a distinct type rather than a
-/// [`SteelPane`] with its pane field cleared.
+/// [`ScriptPane`] with its pane field cleared.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) struct SteelBufferKey(pub(crate) BufferId);
+pub(crate) struct ScriptBufferKey(pub(crate) BufferId);
 
-steel_value!(pub(crate) fn into_steel_val for SteelPane => |p| match p.0.pane() {
+script_value!(pub(crate) fn into_steel_val for ScriptPane => |p| match p.0.pane() {
     Some(pid) => format!(
         "#<pane buffer={} pane={}>",
         p.0.buffer().data().as_ffi(),
@@ -94,9 +101,9 @@ steel_value!(pub(crate) fn into_steel_val for SteelPane => |p| match p.0.pane() 
     None => format!("#<pane buffer={}>", p.0.buffer().data().as_ffi()),
 });
 
-steel_value!(SteelBufferKey => |k| format!("#<buffer-key {}>", k.0.data().as_ffi()));
+script_value!(ScriptBufferKey => |k| format!("#<buffer-key {}>", k.0.data().as_ffi()));
 
-/// Opaque Steel value for one running language-server process. Equality
+/// Opaque script value for one running language-server process. Equality
 /// and hashing use `id` alone: a server that stops or restarts is a
 /// different process with a different id, so a value kept across a restart
 /// never names its successor.
@@ -127,11 +134,11 @@ impl std::hash::Hash for ServerRef {
     }
 }
 
-steel_value!(pub(crate) fn into_steel_val for ServerRef => |s| format!("#<lsp-server {}>", s.name));
+script_value!(pub(crate) fn into_steel_val for ServerRef => |s| format!("#<lsp-server {}>", s.name));
 
-steel_value!(pub(crate) fn into_steel_val for TimerHandle => |h| format!("#<timer {}>", h.raw()));
-steel_value!(pub(crate) fn into_steel_val for JobHandle => |h| format!("#<job {}>", h.raw()));
-steel_value!(
+script_value!(pub(crate) fn into_steel_val for TimerHandle => |h| format!("#<timer {}>", h.raw()));
+script_value!(pub(crate) fn into_steel_val for JobHandle => |h| format!("#<job {}>", h.raw()));
+script_value!(
     pub(crate) fn into_steel_val for SupersedeKey => |k| format!("#<supersede-key {}>", k.raw())
 );
 
@@ -141,7 +148,7 @@ steel_value!(
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct ParsedText(pub(crate) HostToken);
 
-steel_value!(pub(crate) fn into_steel_val for ParsedText => |p| format!(
+script_value!(pub(crate) fn into_steel_val for ParsedText => |p| format!(
     "#<parsed-text {}>",
     p.0.raw()
 ));
@@ -168,7 +175,7 @@ impl BufferGeneration {
     }
 }
 
-steel_value!(pub(crate) fn into_steel_val for BufferGeneration => |g| format!(
+script_value!(pub(crate) fn into_steel_val for BufferGeneration => |g| format!(
     "#<buffer-generation buffer={} {}>",
     g.buffer.data().as_ffi(),
     g.generation
@@ -201,7 +208,7 @@ impl DocUri {
     }
 }
 
-steel_value!(pub(crate) fn into_steel_val for DocUri => |d| format!(
+script_value!(pub(crate) fn into_steel_val for DocUri => |d| format!(
     "#<doc-uri buffer={}>",
     d.buffer.data().as_ffi()
 ));
@@ -292,13 +299,13 @@ impl DocRange {
     }
 }
 
-steel_value!(pub(crate) fn into_steel_val for DocPos => |p| format!(
+script_value!(pub(crate) fn into_steel_val for DocPos => |p| format!(
     "#<doc-pos buffer={} offset={}>",
     p.buffer.data().as_ffi(),
     p.offset.index()
 ));
 
-steel_value!(pub(crate) fn into_steel_val for DocRange => |r| format!(
+script_value!(pub(crate) fn into_steel_val for DocRange => |r| format!(
     "#<doc-range buffer={} {}..{}>",
     r.buffer.data().as_ffi(),
     r.start.index(),
@@ -325,7 +332,7 @@ pub(crate) fn is_pane(val: SteelVal) -> bool {
 // ── Decode ────────────────────────────────────────────────────────────────────
 
 pub(crate) fn downcast_pane(val: &SteelVal) -> Option<PaneHandle> {
-    downcast::<SteelPane>(val).map(|p| p.0)
+    downcast::<ScriptPane>(val).map(|p| p.0)
 }
 
 #[cfg(test)]

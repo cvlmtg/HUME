@@ -456,3 +456,55 @@ fn json_params_rejects_a_doc_pos() {
         .expect_err("a position has no plain JSON form");
     assert!(err.to_string().contains(DOC_SPAN_NOT_JSON), "{err}");
 }
+
+/// A path builder that counts its calls and builds the root path.
+fn counting_path(calls: &std::cell::Cell<usize>) -> impl FnOnce() -> Arc<[Seg]> + '_ {
+    move || {
+        calls.set(calls.get() + 1);
+        Arc::from(Vec::new())
+    }
+}
+
+#[test]
+fn a_scalar_builds_no_path_and_a_container_builds_one_that_shares_the_root() {
+    let root = Arc::new(json!({"container": {"b": 1}, "scalar": 5, "none": null}));
+    let calls = std::cell::Cell::new(0);
+
+    for scalar in [&root["scalar"], &root["none"]] {
+        assert!(matches!(
+            cross(scalar, &root, WireOrigin::Local, counting_path(&calls)),
+            Crossing::Scalar(_)
+        ));
+        scalar_or_child(scalar, &root, WireOrigin::Local, counting_path(&calls));
+    }
+    assert_eq!(calls.get(), 0, "a scalar builds no path");
+
+    let container = &root["container"];
+    let Crossing::Handle(handle) =
+        cross(container, &root, WireOrigin::Local, counting_path(&calls))
+    else {
+        panic!("a container crosses as a handle");
+    };
+    assert_eq!(calls.get(), 1);
+    assert!(Arc::ptr_eq(&handle.root, &root));
+
+    let child = scalar_or_child(container, &root, WireOrigin::Local, counting_path(&calls));
+    assert_eq!(calls.get(), 2);
+    let child = downcast_json_handle(&child).expect("a container is a handle");
+    assert!(Arc::ptr_eq(&child.root, &root));
+}
+
+#[test]
+fn a_root_crosses_by_the_same_decision() {
+    let object = Arc::new(json!({"a": 1}));
+    let Crossing::Handle(handle) = cross_root(&object, WireOrigin::Local) else {
+        panic!("an object crosses as a handle");
+    };
+    assert!(Arc::ptr_eq(&handle.root, &object));
+
+    let scalar = Arc::new(json!(5));
+    assert!(matches!(
+        cross_root(&scalar, WireOrigin::Local),
+        Crossing::Scalar(value) if *value == json!(5)
+    ));
+}
