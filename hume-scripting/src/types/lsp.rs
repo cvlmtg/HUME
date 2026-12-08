@@ -292,7 +292,7 @@ hume_core::named_enum! {
 /// by the editor when the eval's effects apply. `bid` names the buffer the
 /// request is about, never live focus, so a follow-up request from a
 /// response callback reaches the same buffer. `callback` is the raw Steel
-/// closure, called once through the queued-Steel-call mechanism when every
+/// closure, called once through the queued-script-call mechanism when every
 /// server it went to has answered, failed, or timed out.
 pub struct PendingLspRequest {
     pub bid: BufferId,

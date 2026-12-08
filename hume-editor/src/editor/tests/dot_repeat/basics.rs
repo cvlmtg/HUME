@@ -103,7 +103,7 @@ fn a_refused_repeatable_command_leaves_no_recording_scope() {
     assert!(ed.state.recording_scope.running().is_none());
 }
 
-/// A repeatable Steel command whose body fails runs no recording scope once
+/// A repeatable script command whose body fails runs no recording scope once
 /// it returns, so the next repeatable command records its own change.
 #[test]
 fn a_failed_script_body_leaves_the_next_change_recordable() {

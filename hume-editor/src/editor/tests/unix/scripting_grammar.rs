@@ -24,7 +24,7 @@ pub(super) fn grammar_fixture(name: &str) -> (PathBuf, PathBuf) {
     (grammar_parser_path(name), grammar_query_path(name))
 }
 
-// Steel command-mode test
+// Script command-mode test
 
 /// End-to-end: register-grammar! in command mode attaches the grammar immediately
 /// (init mode only queues it) and the execute path auto-sweeps open buffers of

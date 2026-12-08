@@ -199,7 +199,7 @@ fn call_script_cmd_interrupt_leaves_settings_unchanged() {
 }
 
 /// `set-option!` is registered `open` (no eval-mode gate), so calling it from
-/// a Steel command body (`call_script_cmd` runs with `EvalMode::Command`)
+/// a script command body (`call_script_cmd` runs with `EvalMode::Command`)
 /// must actually apply the setting, not raise a gate error. A plugin-defined
 /// command can now toggle a global setting at runtime, the gap this closes.
 #[test]

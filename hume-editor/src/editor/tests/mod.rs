@@ -68,7 +68,7 @@ fn attach_script(ed: &mut Editor, src: &str) {
     ed.scripting = Some(host);
 }
 
-/// An editor over `initial_state` with the Steel commands `source` defines.
+/// An editor over `initial_state` with the script commands `source` defines.
 fn editor_with_script(initial_state: &str, source: &str) -> Editor {
     let mut ed = editor_from(initial_state);
     attach_script(&mut ed, source);
@@ -863,7 +863,7 @@ fn completion_labels(labels: &[&str]) -> String {
 }
 
 /// Registers one source answering `labels` and triggers it (Ctrl-Space,
-/// then settle so the queued Steel call answers), for a test that just
+/// then settle so the queued script call answers), for a test that just
 /// needs a live Insert-mode session on the focused buffer. The editor must
 /// already be in Insert mode; installs a fresh scripting host.
 fn open_completion_session(ed: &mut Editor, labels: &[&str]) {
@@ -1808,7 +1808,7 @@ fn editor_host(ed: &mut Editor) -> hume_scripting::ScriptingHost {
         .unwrap_or_else(|| hume_scripting::ScriptingHost::for_testing(&ed.state.dirs))
 }
 
-/// Defines a one-arg Steel command whose body is `body` and binds it to
+/// Defines a one-arg script command whose body is `body` and binds it to
 /// `key` in Insert mode, for a test that presses `key` and expects `body`
 /// (typically an `insert-key!` call) to run instead of any built-in Insert
 /// binding for that key.
@@ -1820,7 +1820,7 @@ fn bind_insert_key(ed: &mut Editor, tmp: &std::path::Path, key: &str, body: &str
     run(ed, tmp, &source);
 }
 
-/// Runs `body` as a Steel command; the command moves the cursor iff `body`'s
+/// Runs `body` as a script command; the command moves the cursor iff `body`'s
 /// own assertion (embedded in the Scheme source) held. `body` may reference
 /// `bid`, the buffer the probe command was dispatched against.
 fn run_probe(
@@ -1944,7 +1944,7 @@ impl Editor {
 /// seeding-dependent, the latter has dedicated tests.
 ///
 /// Deliberate exclusion, `selection_recipe`: an inner `call!` dispatch inside
-/// a Steel body sets it via its own `update_recipe` decision, and the
+/// a script body sets it via its own `update_recipe` decision, and the
 /// Steel `dispatch` branch only overrides that when the body dispatched
 /// nothing natively at all or the outer command is repeatable. Divergence
 /// from the native path is intentional per command, not a parity bug, so it
@@ -1952,7 +1952,7 @@ impl Editor {
 ///
 /// Deliberate exclusion, the seventh effect: `step_align_view`'s viewport
 /// write: parity holds trivially (`aligns_view` is hardcoded `false` for
-/// `ScriptBacked`/`Lazy`, so the Steel branch never runs it at all), and this
+/// `ScriptBacked`/`Lazy`, so the script branch never runs it at all), and this
 /// snapshot has no viewport field to compare it against.
 #[derive(Debug, PartialEq)]
 pub(super) struct BookkeepingSnapshot {

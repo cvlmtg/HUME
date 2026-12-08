@@ -6,7 +6,7 @@
 //! the file and config arguments both take.
 //!
 //! Inside, `Editor` keeps the Steel engine apart from `EditorState`, the
-//! data a command can change, so a Steel-backed command can borrow both at
+//! data a command can change, so a script-backed command can borrow both at
 //! once. A key goes to the top of the input stack (the mode's keymap, or an
 //! overlay that owns the keyboard), resolves to a command name in the
 //! command registry, and runs, for the built-in commands, `hume-ops`'s pure

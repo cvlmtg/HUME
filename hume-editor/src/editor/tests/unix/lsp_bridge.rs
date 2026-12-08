@@ -327,7 +327,7 @@ fn allow_stale_without_text_document_delivers() {
     );
 }
 
-/// A Steel command that edits the buffer (queuing an LSP `didChange`) and
+/// A script command that edits the buffer (queuing an LSP `didChange`) and
 /// then immediately fires an `lsp-request!` (the same shape as a
 /// trigger-char hook firing right after the edit that triggered it) must
 /// put the `didChange` on the wire *before* the request computed against

@@ -148,7 +148,7 @@ fn editor_fields_are_classified() {
             // preserved: :reload-config must re-evaluate the source
             // the session booted from, not the default init.scm
             config_source: _,
-            // config: reset_config_state cancels only the Steel-thunk
+            // config: reset_config_state cancels only the script-thunk
             // timers; native debounce and before-save timers survive
             timers: _,
             // preserved: indexes the native ViewportDebounce timers

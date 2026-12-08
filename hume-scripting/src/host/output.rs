@@ -24,7 +24,7 @@ pub trait OutputHost {
     fn claim_terminal(&mut self) -> Result<(), ClaimRefused>;
 
     /// Arms the bracket for a `(call! name …)`-dispatched command if `name`
-    /// is a Steel command declared `#:inline-output #t`. Returns the depth
+    /// is a script command declared `#:inline-output #t`. Returns the depth
     /// to truncate back to at the matching [`Self::truncate_inline_output`]:
     /// the frame count before this call's own frame was pushed, so a
     /// caught error in a nested `call!` that left its own frame unpaired

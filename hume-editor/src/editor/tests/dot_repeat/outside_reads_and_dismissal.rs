@@ -251,7 +251,7 @@ fn a_refused_picker_in_an_insert_binding_leaves_the_next_change_recordable() {
     );
 }
 
-/// A repeatable Steel command that opens an Insert session and then fails
+/// A repeatable script command that opens an Insert session and then fails
 /// still owns that session: its keys record into its own change, never into
 /// the change recorded before it.
 #[test]

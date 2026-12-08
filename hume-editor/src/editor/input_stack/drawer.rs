@@ -334,7 +334,7 @@ impl Layer for DrawerLayer {
     // way a `Menu` can, and `push_layer` evicts it on the way in regardless
     // of which of the two opens second.
     //
-    /// Fires `#f` at a Steel drawer's callback when `why` is
+    /// Fires `#f` at a script drawer's callback when `why` is
     /// [`Removal::Incidental`], i.e. swept up as collateral above some other
     /// target. No concrete path reaches this today: a `Drawer` only ever
     /// lands directly on `Base` (`show-drawer-list!` requires the mode layer
@@ -479,7 +479,7 @@ impl super::stack::InputStack {
 /// adjustment, and `Enter` (which runs the drawer's [`DrawerRows`] action
 /// repeatedly across a browse session, unlike the menu, without closing the
 /// drawer) is handled in place; `Esc` retires the layer and fires `#f` at a
-/// Steel drawer's callback; any other key, including `j`/`k`, falls through
+/// script drawer's callback; any other key, including `j`/`k`, falls through
 /// completely untouched (no close, no callback), leaving the drawer open
 /// while focus moves to whatever the fallen-through key does (Helix-style
 /// browse-while-editing, so vertical motion in the source buffer keeps

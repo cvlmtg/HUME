@@ -2,7 +2,7 @@
 //!
 //! [`commands::run`] handles the `&mut EditorState + &mut
 //! EngineView` half (native commands, and the BEFORE/AFTER pipeline stages
-//! shared with Steel-backed commands). This module holds the Steel-backed
+//! shared with script-backed commands). This module holds the script-backed
 //! path, which additionally needs `self.scripting` and the
 //! timer bridge: fields only reachable through `&mut Editor`.
 
@@ -55,7 +55,7 @@ impl Editor {
 
     /// Execute a resolved command through the unified dispatch pipeline.
     ///
-    /// Native commands delegate to [`commands::run`].  Steel-backed
+    /// Native commands delegate to [`commands::run`].  Script-backed
     /// commands run the pipeline's BEFORE/AFTER stages inline, with the body
     /// executed via [`Editor::run_script_command`] (which needs `&mut Editor` for
     /// `self.scripting`).
@@ -95,7 +95,7 @@ impl Editor {
             Dispatchable::Script(cmd) => cmd,
         };
 
-        // Steel path, composed from shared step functions.
+        // Script path, composed from shared step functions.
         let meta = cmd.meta();
         let name = &cmd.name;
         // BEFORE
@@ -125,14 +125,14 @@ impl Editor {
         if !ran {
             return false;
         }
-        // Outer Steel commands skip with_jump, step_clear_extend, and
+        // Outer script commands skip with_jump, step_clear_extend, and
         // step_align_view: their meta declares no jump and hardcodes
         // clears_extend = aligns_view = false. An inner native (call! …) still fires all three
         // because it routes through `commands::run` with its own meta.
         true
     }
 
-    /// Activate `plugin` (a `Lazy` stub's owner). Fails as a Steel command
+    /// Activate `plugin` (a `Lazy` stub's owner). Fails as a script command
     /// does when there is no scripting host, and as an unknown name does
     /// when activation leaves no command named `name`.
     fn activate_lazy(
@@ -151,7 +151,7 @@ impl Editor {
         }
     }
 
-    /// Activate a `Lazy` stub's `plugin` and return the Steel command that
+    /// Activate a `Lazy` stub's `plugin` and return the script command that
     /// replaced it. Fails when activation fails or leaves no such entry.
     fn resolve_lazy(
         &mut self,
@@ -165,7 +165,7 @@ impl Editor {
         }
     }
 
-    /// Activate a typed `Lazy` stub's `plugin` and return the Steel body of
+    /// Activate a typed `Lazy` stub's `plugin` and return the script body of
     /// the typed command that replaced it. Fails as [`Self::resolve_lazy`]
     /// does.
     pub(super) fn resolve_lazy_typed(
@@ -189,7 +189,7 @@ impl Editor {
     /// Resolve a named command and dispatch it through the unified pipeline.
     ///
     /// Delegates to [`Editor::dispatch`] which handles all bookkeeping (paste
-    /// session, jump list, dot-repeat) for both native and Steel-backed
+    /// session, jump list, dot-repeat) for both native and script-backed
     /// commands.
     pub(in crate::editor) fn execute_keymap_command(
         &mut self,
@@ -241,7 +241,7 @@ impl Editor {
         self.state.trigger_minibuf_completion(&self.view);
     }
 
-    /// Run the body of the Steel command `cmd`.
+    /// Run the body of the script command `cmd`.
     ///
     /// Fails, unreported, if the command aborted (scripting error, or
     /// `scripting` is `None`). On error, the caller skips AFTER stages.
@@ -274,7 +274,7 @@ impl Editor {
         )
     }
 
-    /// Run `body`, the Steel body of the *typed* command `name` (its
+    /// Run `body`, the script body of the *typed* command `name` (its
     /// registered spelling), dispatched from the `:` command line via
     /// `(define-typed-command! …)`, with the `input` its lambda accepted.
     ///
@@ -312,7 +312,7 @@ impl Editor {
         )
     }
 
-    /// Invoke the Steel command `name`'s `proc` with pre-marshalled positional
+    /// Invoke the script command `name`'s `proc` with pre-marshalled positional
     /// args, bracketing the call for `#:inline-output` commands.
     ///
     /// The session ends through [`Self::finish_script_session`], so a Steel
@@ -426,7 +426,7 @@ fn command_lost(name: &str) -> CommandError {
     ))
 }
 
-/// The registry still holds the Steel command `name`, but there is no
+/// The registry still holds the script command `name`, but there is no
 /// scripting host to run it.
 fn scripting_unavailable(name: &str) -> CommandError {
     CommandError::new(format!("{name}: scripting is not available"))
@@ -447,7 +447,7 @@ pub(in crate::editor) fn injected_params(arity: u16, is_variadic: bool) -> u16 {
 
 /// Shared arity guard + argument marshalling behind
 /// [`Editor::run_script_command`] and [`Editor::run_typed_script_command`]:
-/// both cap a Steel command lambda at three leading injected params:
+/// both cap a script command lambda at three leading injected params:
 /// `pane` always first, then `first`/`second`, and marshal 0..=3 of them
 /// based on declared arity. The two callers differ only in what `first`/
 /// `second` are (`count`/`extend` vs `arg`/`force`) and how the overflow

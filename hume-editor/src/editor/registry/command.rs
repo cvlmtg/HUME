@@ -210,8 +210,8 @@ impl CmdMeta {
     /// the pipeline runs outside `with_jump`: no jump-list snapshot, and a
     /// still-open Insert session keeps its pinned typed run.
     ///
-    /// A Steel command or `Lazy` stub cannot declare motion semantics, so it
-    /// answers `None`: the jump list does not record a Steel motion, and a
+    /// A script command or `Lazy` stub cannot declare motion semantics, so it
+    /// answers `None`: the jump list does not record a script motion, and a
     /// pinned typed run survives it.
     pub(in crate::editor) fn jump_rule(&self) -> Option<JumpRule> {
         self.jump.or_else(|| {
@@ -535,7 +535,7 @@ impl NativeCommand {
 /// applies `body.proc` directly; `call!` reaches it through
 /// `%dispatch-command!`, which applies it inside the VM.
 ///
-/// Every Steel command is extendable (a Ctrl-key passes `extend = #t`).
+/// Every script command is extendable (a Ctrl-key passes `extend = #t`).
 /// Dot-repeat is opt-in via `#:repeatable #t` in `(define-command! …)`.
 #[derive(Clone)]
 pub(in crate::editor) struct ScriptCommand {
@@ -553,7 +553,7 @@ impl ScriptCommand {
     }
 }
 
-/// The metadata of a native edit, a Steel command or a `Lazy` stub: only
+/// The metadata of a native edit, a script command or a `Lazy` stub: only
 /// `repeatable` varies.
 fn plain_meta(repeatable: bool) -> CmdMeta {
     CmdMeta {
@@ -570,7 +570,7 @@ fn plain_meta(repeatable: bool) -> CmdMeta {
 }
 
 /// A registry command ready to run, as `Editor::resolve_mappable` returns
-/// it: a `Lazy` stub is activated into its Steel command first, so
+/// it: a `Lazy` stub is activated into its script command first, so
 /// `Editor::dispatch` never sees one.
 pub(in crate::editor) enum Dispatchable {
     Native(NativeCommand),
@@ -597,12 +597,12 @@ pub(in crate::editor) struct TypedCommand {
     #[allow(dead_code)]
     pub doc: Cow<'static, str>,
     /// Short aliases, e.g. `&["w"]`, each indexed for lookup. A
-    /// Steel-registered typed command has none.
+    /// script-registered typed command has none.
     pub aliases: &'static [&'static str],
     pub body: TypedBody,
     /// The name of this command's `:` argument-completion source in
     /// `completion::SourceRegistry`, looked up at completion time so a Steel
-    /// typed command's `#:complete` can name a native or Steel-registered
+    /// typed command's `#:complete` can name a native or script-registered
     /// source. A name with no source logs only a `Severity::Trace` line; a
     /// built-in names its source through the constant beside that source's
     /// registration (`completion::THEME_SOURCE` and siblings).
@@ -676,7 +676,7 @@ enum ForceTaken {
 }
 
 impl Takes {
-    /// What a Steel typed command's lambda takes: an argument when it has a
+    /// What a script typed command's lambda takes: an argument when it has a
     /// second injected parameter, a `!` when it has a third.
     pub(in crate::editor) fn of_script(body: &hume_scripting::ScriptTypedCmdBody) -> Self {
         let params = super::super::dispatch::injected_params(body.arity, body.is_variadic);

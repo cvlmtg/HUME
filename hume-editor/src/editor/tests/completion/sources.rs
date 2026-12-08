@@ -1167,7 +1167,7 @@ fn a_buffer_switch_dismisses_the_session_at_settle() {
     );
 }
 
-// ── A Steel typed command's declared completer ──────────────────────────────
+// ── A script typed command's declared completer ─────────────────────────────
 
 /// `define-typed-command! … #:complete "path"`: a Steel `:` command gets
 /// the same argument completion a built-in declares.
@@ -1191,7 +1191,7 @@ fn a_script_typed_command_can_declare_a_native_completer() {
     );
 }
 
-/// A `'minibuf` Steel source, named by a Steel typed command: the whole
+/// A `'minibuf` Steel source, named by a script typed command: the whole
 /// `:` completion path with no native code involved.
 #[test]
 fn a_script_minibuf_source_completes_a_typed_commands_argument() {

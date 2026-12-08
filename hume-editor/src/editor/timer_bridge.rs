@@ -1,6 +1,6 @@
-//! The Steel timer surface: `(after! ms thunk)` / `(cancel-timer! id)`, and
+//! The script timer surface: `(after! ms thunk)` / `(cancel-timer! id)`, and
 //! the per-frame fire step that turns a due `TimerId` into either a queued
-//! Steel call or a native action. `timers.rs`'s `TimerWheel` stays
+//! script call or a native action. `timers.rs`'s `TimerWheel` stays
 //! payload-agnostic; the `TimerId -> TimerPayload` side table lives here
 //! instead, alongside the glue that converts a wheel id to the plain
 //! integer Steel sees.
@@ -31,7 +31,7 @@ pub(super) enum TimerPayload {
 /// table change together here and nowhere else, so no timer has a deadline
 /// without a payload or a payload without a deadline.
 ///
-/// A Steel thunk that came due leaves both and its id waits in `queued`
+/// A script thunk that came due leaves both and its id waits in `queued`
 /// until its queued call runs or is dropped, so `cancel-timer!` can still
 /// stop it.
 pub(in crate::editor) struct Timers {
@@ -87,7 +87,7 @@ impl Timers {
         self.queued.remove(&id)
     }
 
-    /// Cancels every Steel thunk, scheduled or queued, and leaves the
+    /// Cancels every script thunk, scheduled or queued, and leaves the
     /// editor's own timers. The match is exhaustive so a new payload kind
     /// has to choose.
     pub(in crate::editor) fn cancel_script_thunks(&mut self) {
@@ -115,7 +115,7 @@ impl Timers {
     }
 
     /// Every timer due at `now` with its payload, in deadline order. A
-    /// Steel thunk's id is held in `queued` for its call.
+    /// Script thunk's id is held in `queued` for its call.
     pub(in crate::editor) fn take_due(&mut self, now: Instant) -> Vec<(TimerId, TimerPayload)> {
         let due = self.wheel.take_due(now);
         due.into_iter()
@@ -137,7 +137,7 @@ impl AsyncSource for Timers {
 }
 
 impl Editor {
-    /// Fires every due timer: a Steel thunk is queued (never evaluated
+    /// Fires every due timer: a script thunk is queued (never evaluated
     /// inline; this runs from `drain_async_sources`, the per-frame
     /// chokepoint, same discipline as the LSP callbacks), a viewport
     /// debounce fires `OnViewportChange` directly with the pane's *current*

@@ -49,7 +49,7 @@ fn first_dispatch_activates_plugin_and_runs() {
         before,
         "dispatching lazy 'bar' must move the cursor"
     );
-    // Stub must be replaced by a real Steel typed command.
+    // Stub must be replaced by a real script typed command.
     assert!(
         matches!(
             ed.state.config.registry.get_typed("bar").map(|tc| &tc.body),
@@ -319,7 +319,7 @@ fn a_failing_activations_log_lands_before_its_error() {
 }
 
 /// A lazy command dispatched with no scripting host fails the way an
-/// activated Steel command does.
+/// activated script command does.
 #[test]
 fn a_lazy_command_with_no_scripting_host_reports_scripting_unavailable() {
     let (mut ed, _dir) = setup_lazy_editor(

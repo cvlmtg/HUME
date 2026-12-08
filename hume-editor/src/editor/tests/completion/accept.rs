@@ -4,7 +4,7 @@
 //! own snapshot, `additionalTextEdits`, undo grouping, the preconditions
 //! that refuse, and every cursor of a multi-cursor session.
 //!
-//! Most tests drive `completion-accept!` from a Steel command dispatched
+//! Most tests drive `completion-accept!` from a script command dispatched
 //! through `execute_keymap_command` in a real Insert session (see
 //! `insert_with_source_and`).
 

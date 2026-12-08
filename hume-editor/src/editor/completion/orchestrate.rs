@@ -4,7 +4,7 @@
 //! deferred-call queue), lands answers, reacts to edits, and decides when a
 //! session has nothing left to show. Everything here is `impl EditorState`
 //! (not `Editor`), since every input it needs (the input stack, the source
-//! registry, the buffers, the Steel call queue) lives there, so it is
+//! registry, the buffers, the script call queue) lives there, so it is
 //! reachable from `EditorHostImpl` (`completion-emit!`) and from the key
 //! handlers alike, and never from inside a Steel eval's own borrow.
 //!
@@ -576,7 +576,7 @@ impl EditorState {
 }
 
 /// Mints one invocation per source of `visible` into `session`, for its
-/// buffer shown in pane `pid`, and returns the Steel calls to queue, each
+/// buffer shown in pane `pid`, and returns the script calls to queue, each
 /// with its request id. Each source's token is the run before the cursor
 /// of its own token characters (`BufferSourceEntry::token_chars_over`). Every `Buffer` source is Steel, by design (see
 /// `registry.rs`'s module doc). Takes the fields it needs rather than

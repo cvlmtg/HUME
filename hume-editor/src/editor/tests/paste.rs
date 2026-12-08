@@ -1266,7 +1266,7 @@ fn consecutive_paste_repeats_the_clipboard_over_the_older_head() {
 //
 // `p`/`P` dispatch the smart variants (see the smart-p block above); these
 // commands are reachable by name only (`:`, `call!`, or a plugin keymap).
-// Dispatched the same way `classic-paste`'s Steel wrappers and
+// Dispatched the same way `classic-paste`'s script commands and
 // `async_job_script.rs`/`dot_repeat/` dispatch a command by name: through
 // `execute_keymap_command`, the same pipeline a keymap or `(call! …)` uses
 // (not a direct fn call, and unlike `:`, it doesn't itself dispatch any

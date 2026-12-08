@@ -51,7 +51,7 @@ impl CommandKind {
 pub enum CommandHolder {
     /// A native command, or a native typed command's alias.
     Native,
-    /// A Steel command.
+    /// A script command.
     Defined(CommandProc),
     /// A lazy entry's activation stub.
     Lazy { entry: EntryId, kind: CommandKind },
@@ -99,7 +99,7 @@ pub fn check_lazy_claim(name: &str, holder: Option<CommandHolder>) -> Result<(),
     check_name_free(name, holder, CommandKind::Mappable, None)
 }
 
-/// Command registry queries, synchronous native dispatch, and Steel command
+/// Command registry queries, synchronous native dispatch, and script command
 /// registration, accessed through [`EditorHost::commands`](super::EditorHost::commands).
 pub trait CommandHost {
     /// `Ok(true)` if `name` is a native command, whose only `call!` args are
@@ -152,21 +152,21 @@ pub trait CommandHost {
     /// What holds `name` (in any case), or `None` for a free name.
     fn command_holder(&self, name: &str) -> Option<CommandHolder>;
 
-    /// Registers a Steel command from `define-command!`, inline during init
+    /// Registers a script command from `define-command!`, inline during init
     /// or plugin load. Refuses a name [`CommandProc::check_define`] refuses;
     /// the one holder it replaces is the defining body's own `Lazy` stub.
     fn register_command(&mut self, def: ScriptCmdDef) -> Result<(), String>;
 
-    /// Registers a Steel typed command from `define-typed-command!`, under
+    /// Registers a script typed command from `define-typed-command!`, under
     /// [`Self::register_command`]'s naming rule.
     fn register_typed_command(&mut self, def: ScriptTypedCmdDef) -> Result<(), String>;
 
-    /// The proc of the Steel command (mappable or typed) registered under
+    /// The proc of the script command (mappable or typed) registered under
     /// `name` (in any case), or `None` for a native command, a `Lazy`
     /// stub, or an unknown name.
     fn defined_command(&self, name: &str) -> Option<CommandProc>;
 
-    /// Remove every Steel command (mappable or typed) defined while
+    /// Remove every script command (mappable or typed) defined while
     /// `activation`'s body ran. The rollback of a failed activation. Native
     /// commands and `Lazy` stubs are never removed.
     fn unregister_commands_registered_in(&mut self, activation: &EntryId);
@@ -197,6 +197,6 @@ pub trait CommandHost {
     /// Removes every remaining `Lazy` stub `plugin` owns, mappable and typed
     /// alike, after its activation either way. On success an unreplaced stub
     /// is dead, since the body never runs again; on failure every claimed
-    /// name must be freed for a later plugin. Resolved Steel commands stay.
+    /// name must be freed for a later plugin. Resolved script commands stay.
     fn unregister_lazy_stubs_of(&mut self, plugin: &EntryId);
 }

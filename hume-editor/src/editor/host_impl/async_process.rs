@@ -63,7 +63,7 @@ impl<'a> AsyncProcessHost for EditorHostImpl<'a> {
                 // itself on completion. This callback has no background
                 // thread behind it. `settle()`'s fixpoint does pick it up
                 // within the same `settle()` call even when `spawn-async!`
-                // was itself invoked from a queued Steel callback, but this
+                // was itself invoked from a queued script call, but this
                 // wake is kept anyway: cheap, harmless if the loop is already
                 // awake, and the one thing standing between "unfired" and
                 // "fired eventually" if that invariant ever changes.

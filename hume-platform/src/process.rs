@@ -111,7 +111,7 @@ where
 /// Run `cmd` with `args` and inherited stdio, in the caller's process group.
 /// `env` entries are added to the inherited environment.
 ///
-/// Used for `#:inline-output` Steel commands, while
+/// Used for `#:inline-output` script commands, while
 /// [`crate::terminal::enter_inline_output`] has the terminal in cooked mode,
 /// so a Ctrl-c reaches the child through the foreground process group.
 pub fn run_inline_output(

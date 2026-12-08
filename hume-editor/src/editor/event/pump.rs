@@ -353,7 +353,7 @@ impl Editor {
     /// Editor-internal reactions to an event: the Rust counterpart to Steel
     /// handlers, and the only `match` over `EditorEvent` that drives editor
     /// behaviour. Runs unconditionally, before `fire_one_event`
-    /// and its `has_hook_handlers` early-exit: unlike a Steel handler, a
+    /// and its `has_hook_handlers` early-exit: unlike a script handler, a
     /// Rust reaction has no registration to short-circuit on, and editor
     /// behaviour must not depend on whether a plugin happens to be
     /// installed.

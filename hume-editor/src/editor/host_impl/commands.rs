@@ -1,5 +1,5 @@
 //! `EditorHostImpl`'s command registry queries, synchronous native
-//! dispatch, and Steel command registration.
+//! dispatch, and script command registration.
 
 use crate::editor::registry::{
     ArgExpansion, MappableCommand, ScriptCommand, TypedBody, TypedCommand,

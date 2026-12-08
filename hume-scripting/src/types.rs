@@ -16,7 +16,7 @@ pub use lsp::{
     RequestParams, RouteSpec, TriggerScope, WhenUnavailable,
 };
 
-/// A Steel command definition built by `define-command!` during init or
+/// A script command definition built by `define-command!` during init or
 /// plugin load, passed straight to
 /// [`crate::host::CommandHost::register_command`].
 #[derive(Debug)]
@@ -27,7 +27,7 @@ pub struct ScriptCmdDef {
     pub body: ScriptCmdBody,
 }
 
-/// The part of a `define-command!` definition that only a Steel command has.
+/// The part of a `define-command!` definition that only a script command has.
 #[derive(Clone, Debug)]
 pub struct ScriptCmdBody {
     /// Number of required positional parameters the lambda accepts, read
@@ -46,7 +46,7 @@ pub struct ScriptCmdBody {
     pub proc: MappableProc,
 }
 
-/// A Steel typed-command definition built by `define-typed-command!` during
+/// A script typed-command definition built by `define-typed-command!` during
 /// init or plugin load, passed straight to
 /// [`crate::host::CommandHost::register_typed_command`].
 #[derive(Debug)]
@@ -62,7 +62,7 @@ pub struct ScriptTypedCmdDef {
     pub body: ScriptTypedCmdBody,
 }
 
-/// The part of a `define-typed-command!` definition that only a Steel typed
+/// The part of a `define-typed-command!` definition that only a script typed
 /// command has. No `repeatable`: `.` does not repeat a `:` command, and
 /// `define-typed-command!` declares no `#:repeatable` keyword.
 #[derive(Clone, Debug)]

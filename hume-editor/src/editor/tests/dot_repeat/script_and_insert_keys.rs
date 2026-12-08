@@ -1,16 +1,16 @@
-//! Dot-repeat of Steel commands and of Insert-key bindings that accept a completion.
+//! Dot-repeat of script commands and of Insert-key bindings that accept a completion.
 
 use super::*;
 use pretty_assertions::assert_eq;
 
-// ── Steel command dot-repeat tests ────────────────────────────────────────────
+// ── Script command dot-repeat tests ───────────────────────────────────────────
 
-/// A Steel command registered with `#:repeatable #t` must overwrite
+/// A script command registered with `#:repeatable #t` must overwrite
 /// the recorded change with its own name so `.` replays the outer
-/// Steel body, not the inner native command.
+/// Script body, not the inner native command.
 ///
 /// Buffer is "foo bar\n", initial selection is "foo".
-/// Run `del-sel` (repeatable Steel command that calls delete internally) →
+/// Run `del-sel` (repeatable script command that calls delete internally) →
 /// "foo" is deleted, buffer is " bar\n". Press `w` to select "bar", the
 /// first (and only) word on its line, so its leading space is indentation
 /// and is never absorbed, and there's no trailing space either (EOL
@@ -31,12 +31,12 @@ fn script_dot_repeatable_round_trip() {
              #:repeatable #t)"#,
     );
 
-    // Run the repeatable Steel command.
+    // Run the repeatable script command.
     ed.execute_keymap_command("del-sel", Count::typed(1), false);
     // "foo" deleted; buffer is " bar\n".
     assert_eq!(ed.doc().text().to_string(), " bar\n", "first run");
 
-    // the recorded change must name the outer Steel command, not inner "delete".
+    // the recorded change must name the outer script command, not inner "delete".
     assert_eq!(
         ed.state.last_action().map(|a| a.command.as_ref()),
         Some("del-sel"),
@@ -53,7 +53,7 @@ fn script_dot_repeatable_round_trip() {
     );
 }
 
-/// `.` passes a repeatable Steel command the `count` its first run got, `0`
+/// `.` passes a repeatable script command the `count` its first run got, `0`
 /// for a bare keypress, and `3.` passes `3`. The command replaces the
 /// selected character with the first digit of its `count`, so the text shows
 /// what each run saw.
@@ -88,8 +88,8 @@ fn script_dot_repeat_passes_the_recorded_count() {
 /// the recorded change set by a prior native edit.
 ///
 /// If `meta().repeatable` returned `true` for `ScriptBacked`, running the
-/// Steel command would stamp the recorded change with its name; the
-/// subsequent `.` would replay the Steel command instead of the native delete.
+/// Script command would stamp the recorded change with its name; the
+/// subsequent `.` would replay the script command instead of the native delete.
 #[test]
 fn script_command_is_not_repeatable() {
     let mut ed = editor_with_script(
@@ -106,7 +106,7 @@ fn script_command_is_not_repeatable() {
         "setup: the recorded change must be 'delete' after d"
     );
 
-    // Run the Steel command: it calls (call! "delete" (focused-pane)) internally.
+    // Run the script command: it calls (call! "delete" (focused-pane)) internally.
     ed.execute_keymap_command("del-sel", Count::typed(1), false);
 
     // the recorded change must still be "delete", not "del-sel".
@@ -121,7 +121,7 @@ fn script_command_is_not_repeatable() {
 /// the recorded change set by a prior native edit.
 ///
 /// If `meta().repeatable` were `true` for every `ScriptBacked` command, the
-/// non-repeatable Steel command would overwrite the recorded change and
+/// non-repeatable script command would overwrite the recorded change and
 /// the subsequent `.` would replay it.
 #[test]
 fn non_repeatable_script_does_not_hijack_dot() {
@@ -139,7 +139,7 @@ fn non_repeatable_script_does_not_hijack_dot() {
         "setup: the recorded change must be 'delete' after d"
     );
 
-    // Run the non-repeatable Steel command.
+    // Run the non-repeatable script command.
     ed.execute_keymap_command("noop-move", Count::typed(1), false);
 
     // the recorded change must still be "delete".
@@ -203,8 +203,8 @@ fn dot_repeats_ctrl_w_inside_insert() {
     assert_eq!(ed.doc().text().to_string(), "(hi) (hi)\n");
 }
 
-/// Same proof for a Steel command that calls a native command mid-Insert
-/// (`dispatch`'s Steel path → `call!` → `run_command_sync`), rather than a
+/// Same proof for a script command that calls a native command mid-Insert
+/// (`dispatch`'s script path → `call!` → `run_command_sync`), rather than a
 /// native binding like `Ctrl-w`. The expected result is derived the same way
 /// as in `dot_repeats_ctrl_w_inside_insert`.
 #[test]
@@ -224,7 +224,7 @@ fn script_insert_binding_calling_native_command_is_recorded_for_dot_repeat() {
     ed.feed_key(key('l'));
     ed.feed_key(key('l'));
     ed.feed_key(key('o'));
-    ed.feed_key(key_ctrl('x')); // Steel wrapper → (call! "delete-word-backward" pane)
+    ed.feed_key(key_ctrl('x')); // script command wrapping (call! "delete-word-backward" pane)
     ed.feed_key(key('h'));
     ed.feed_key(key('i'));
     ed.feed_key(key_esc());
@@ -383,7 +383,7 @@ fn dot_repeat_reports_an_unregistered_insert_key_binding_and_skips_it() {
     );
 }
 
-/// A recorded `Binding` whose Steel body fails on replay (it succeeded the
+/// A recorded `Binding` whose script body fails on replay (it succeeded the
 /// first time) is skipped the same way.
 #[test]
 fn dot_repeat_skips_an_insert_key_binding_that_fails_on_replay() {

@@ -52,7 +52,7 @@ fn poll_until(
     }
 }
 
-/// Drains async sources and their queued Steel callbacks/events in a bounded
+/// Drains async sources and their queued script calls and events in a bounded
 /// loop until `until` returns true. `settle()` already covers both (see its
 /// doc), so this is a single call, not two.
 fn drain_until(ed: &mut Editor, until: impl FnMut(&Editor) -> bool) {

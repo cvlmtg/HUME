@@ -1321,7 +1321,7 @@ fn run_command_sync_typed_count_moves_buffer_line() {
     );
 }
 
-/// A Steel command's own internal `(call! "move-down" bid)` always moves by
+/// A script command's own internal `(call! "move-down" bid)` always moves by
 /// buffer line regardless of the *outer* key's typed count. The two are
 /// dispatched separately, each through its own `run_body` call, so
 /// the inner one can't inherit the outer's explicitness.
@@ -1366,7 +1366,7 @@ fn script_call_move_down_ignores_outer_keystrokes_count() {
     );
 }
 
-/// A Steel wrapper that forwards its own `count`/`extend` params straight into
+/// A script command that forwards its own `count`/`extend` params straight into
 /// `(call! "move-down" bid count extend)` must preserve bare-press visual-display-line
 /// movement: dispatching it with `Count::UNTYPED` (as a keymap trie leaf would
 /// for a bare keypress) injects `count = 0` into the lambda, which round-trips
@@ -1443,7 +1443,7 @@ fn script_wrapper_explicit_count_moves_buffer_lines() {
     );
 }
 
-/// `(call! "move-down" bid 0)` from inside a Steel command body moves by visual
+/// `(call! "move-down" bid 0)` from inside a script command body moves by visual
 /// display line regardless of the *outer* dispatch's count: a script can ask for
 /// visual-display-line movement explicitly, not just by forwarding a bare keypress.
 #[test]

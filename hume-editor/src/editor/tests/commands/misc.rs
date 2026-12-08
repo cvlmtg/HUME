@@ -243,7 +243,7 @@ fn mil_on_empty_line_is_noop() {
     assert_eq!(state(&ed), "foo\n-[\n]>bar\n");
 }
 
-// ── Typed-command arity rule for Steel commands ───────────────────────────
+// ── Typed-command arity rule for script commands ──────────────────────────
 
 /// Wire up a Steel *typed* command and return the editor + scripting host
 /// ready for use.

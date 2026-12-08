@@ -407,7 +407,7 @@ fn an_edit_spanning_several_text_versions_keeps_the_pending_edit_chain_linked() 
     );
 }
 
-/// A text change made by a queued Steel call (here a timer's) lands inside
+/// A text change made by a queued script call (here a timer's) lands inside
 /// `settle` after the per-frame reparse already ran. The frame drawn after
 /// that `settle` must still see the committed tree carried to the new text,
 /// or every highlight past the edit is drawn at its old offset.

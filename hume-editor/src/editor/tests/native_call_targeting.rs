@@ -483,7 +483,7 @@ fn remote_undo_is_refused_while_another_pane_has_an_open_insert_session() {
 
 /// Regression: `pane_state::ensure`'s `.expect("pid must be a live PaneId")`
 /// panicked when a `PaneId` captured before an async round-trip (an LSP
-/// response, a queued Steel callback) closed and its slot was reused by a
+/// response, a queued script call) closed and its slot was reused by a
 /// newer pane before the response landed. The completion
 /// `completionItem/resolve` callback is the one production caller that
 /// captures its pane this way. `try_ensure` is the validating counterpart

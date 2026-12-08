@@ -328,7 +328,7 @@ fn case_b_sync_cursor_read_reflects_motion() {
 
 // ── Steel and dot-repeat ─────────────────────────────────────────────────────
 
-/// Binds `body`, a Steel command taking the pane, to F2 in Normal mode,
+/// Binds `body`, a script command taking the pane, to F2 in Normal mode,
 /// after `d` has recorded a change to repeat. Returns the F2 key.
 fn bind_f2_after_a_delete(ed: &mut Editor, body: &str) -> termina::event::KeyEvent {
     use hume_core::BindMode;
@@ -622,15 +622,15 @@ fn script_call_paste_then_motion_commits_paste_session() {
     );
 }
 
-/// **Source order**: a Steel body `(call! my-script-cmd) (call! "delete" bid)`
-/// must execute the Steel command first, then the delete, not reversed.
+/// **Source order**: a script body `(call! my-script-cmd) (call! "delete" bid)`
+/// must execute the script command first, then the delete, not reversed.
 ///
 /// Under the in-Steel dispatch model: `script-move-right` is applied inline as a Steel
 /// funcall (no Rust queue); `delete` is a native and runs synchronously via
 /// `%call-native!`. Source order is preserved by the call stack.
 #[test]
 fn script_call_source_order_native_after_script() {
-    // Buffer "ab\n", cursor on 'a'. The Steel command moves right; delete then
+    // Buffer "ab\n", cursor on 'a'. The script command moves right; delete then
     // deletes 'b'.
     let mut ed = editor_from("-[a]>b\n");
 
@@ -729,7 +729,7 @@ fn mouse_click_leaves_hook_queued_until_the_next_settle() {
     let mut ed = Editor::for_testing(hume_editing::text::BufferText::from("hello\n"));
 
     // Seed a pending hook (OnBufferSave, no handler registered, so
-    // settle() skips the Steel call but still removes it from the queue).
+    // settle() skips the script call but still removes it from the queue).
     let bid = ed.focused_buffer_id();
     let _pane = focused_pane(&ed);
     ed.state
@@ -763,9 +763,9 @@ fn mouse_click_leaves_hook_queued_until_the_next_settle() {
     );
 }
 
-// ── Count / extend injection into Steel command lambdas ──────────────────────
+// ── Count / extend injection into script command lambdas ─────────────────────
 //
-// When a Steel command is triggered from a key binding (not via `:command`),
+// When a script command is triggered from a key binding (not via `:command`),
 // `execute_keymap_command` injects `count` and `extend` as leading lambda args
 // based on the lambda's declared arity:
 //   arity 0 → []
@@ -958,7 +958,7 @@ fn script_arity_2_lambda_receives_bid_and_count() {
     );
 }
 
-/// **Extend-exit via inner native dispatch**: a Steel command that calls native
+/// **Extend-exit via inner native dispatch**: a script command that calls native
 /// `(delete)` while Extend mode is active must exit Extend, even though
 /// `ScriptBacked.clears_extend` is always `false`.
 ///
@@ -1059,20 +1059,20 @@ fn parity_jump_bookkeeping_keypress_vs_script() {
     );
 }
 
-/// **Parity: Steel-branch bookkeeping cluster**: a `#:repeatable` ScriptBacked
-/// command dispatched through `Editor::dispatch`'s Steel branch must run the
+/// **Parity: script-branch bookkeeping cluster**: a `#:repeatable` ScriptBacked
+/// command dispatched through `Editor::dispatch`'s script branch must run the
 /// SAME funnel stages as the native `commands::run`.
 ///
 /// The existing parity tests above compare *native-via-keypress* vs
 /// *native-via-inner-`(call!)`*; both go through `commands::run`.
-/// This test exercises the **Steel branch's own AFTER stages** (the hand-composed
+/// This test exercises the **script branch's own AFTER stages** (the hand-composed
 /// sequence in `mod.rs:dispatch`), which the other tests leave untouched.
 ///
 /// `NativeBody` covers only the body funnel itself (calling a native `fun`
 /// outside `run_body`), not a bookkeeping stage present in one pipeline and
 /// missing from the other; this test compares the full cluster across both.
 ///
-/// On the Steel path, `last_repeatable` comes from the `replay::record_change`
+/// On the script path, `last_repeatable` comes from the `replay::record_change`
 /// call around the body of `Editor::dispatch`. A pre-armed paste session is
 /// closed by the `step_paste_commit` call in its BEFORE block.
 #[test]
@@ -1083,8 +1083,8 @@ fn parity_script_branch_cluster_vs_native() {
     ed_native.execute_keymap_command("delete", Count::typed(1), false);
     let snap_native = snapshot_bookkeeping(&ed_native);
 
-    // Path B: a `#:repeatable` Steel command whose body calls `delete`.
-    // Goes through the Steel branch of `Editor::dispatch` (outer), which
+    // Path B: a `#:repeatable` script command whose body calls `delete`.
+    // Goes through the script branch of `Editor::dispatch` (outer), which
     // must record the change just as the native path does.
     let mut ed_script = editor_from("-[f]>oo\n");
     attach_script(
@@ -1105,7 +1105,7 @@ fn parity_script_branch_cluster_vs_native() {
     );
     // Steel AFTER records `last_repeatable` for the OUTER command name ("script-del"),
     // not the inner "delete" from `call!`. Outer-name-wins preserves the correct
-    // semantic so `.` replays the outer Steel command, not the primitive it wrapped.
+    // semantic so `.` replays the outer script command, not the primitive it wrapped.
     let (s_name, s_count, s_arg) = snap_script
         .last_repeatable
         .as_ref()
@@ -1123,10 +1123,10 @@ fn parity_script_branch_cluster_vs_native() {
         "dot-repeat payload (count, arg) parity"
     );
 
-    // ── Case 2: non-repeatable Steel command with an open paste session ────────
+    // ── Case 2: non-repeatable script command with an open paste session ───────
     // A paste session (`p`) must be committed by `step_paste_commit` in the
     // Steel BEFORE stage before any non-ring-cycle command runs. Ring-cycle
-    // commands (`[`/`]`) are exempt; a plain Steel command is not.
+    // commands (`[`/`]`) are exempt; a plain script command is not.
     let mut ed2 = editor_from("-[a]>bc\n");
     // Seed the kill ring so `p` has something to paste. No stamp is set, but
     // the test harness's clipboard is empty, so smart-paste's bare
@@ -1138,7 +1138,7 @@ fn parity_script_branch_cluster_vs_native() {
         "pre-condition: paste-after must have opened a paste session"
     );
 
-    // The Steel command calls no native command: an inner `(call! …)` routes
+    // The script command calls no native command: an inner `(call! …)` routes
     // through `commands::run`, which runs its own `step_paste_commit`. A pure
     // Steel no-op (body returns a value without dispatching) leaves the outer
     // BEFORE stage as the only commit.
@@ -1417,7 +1417,7 @@ fn script_repeatable_insert_dot_repeat_replays_command_and_typed_text() {
     );
 }
 
-/// The `selection_recipe` snapshot taken before the Steel body runs must NOT be
+/// The `selection_recipe` snapshot taken before the script body runs must NOT be
 /// clobbered by an inner `(call! "insert-before" bid)` dispatch.
 ///
 /// The Steel `dispatch` path clones the recipe before the body runs, so the
@@ -1469,13 +1469,13 @@ fn script_repeatable_insert_preserves_prior_selection_recipe() {
     );
 }
 
-/// A non-repeatable Steel command whose body dispatches
+/// A non-repeatable script command whose body dispatches
 /// `copy-selection-on-next-line` via `call!` must leave the live
 /// `selection_recipe` composed onto whatever the caller already staged,
 /// mirroring vim-keybind's `vim-keybind/change-to-eol-or-copy-line` wrapper around
 /// the native `C` binding (`runtime/plugins/core/vim-keybind/plugin.scm`).
 ///
-/// `Editor::dispatch`'s Steel branch clones the recipe rather than taking it,
+/// `Editor::dispatch`'s script branch clones the recipe rather than taking it,
 /// so the inner `call!` appends onto the live recipe and the `x` step stays.
 #[test]
 fn script_wrapper_of_copy_selection_composes_onto_prior_recipe() {
@@ -1509,12 +1509,12 @@ fn script_wrapper_of_copy_selection_composes_onto_prior_recipe() {
     );
 }
 
-/// A non-repeatable Steel command whose body dispatches NOTHING native at
+/// A non-repeatable script command whose body dispatches NOTHING native at
 /// all must still clear the recipe (the same as any other non-step
 /// command would), so a prior `x` doesn't leak into a later, unrelated edit.
 ///
-/// A pure-Steel body makes no `update_recipe` call, so the
-/// `selection_recipe_touched` guard in `Editor::dispatch`'s Steel branch is
+/// A pure-script body makes no `update_recipe` call, so the
+/// `selection_recipe_touched` guard in `Editor::dispatch`'s script branch is
 /// what clears the recipe here.
 #[test]
 fn script_body_with_no_native_dispatch_clears_the_recipe() {
@@ -1621,7 +1621,7 @@ fn script_repeatable_paste_dot_repeat_replays_command() {
     );
 }
 
-/// `.` of a repeatable Steel command run with a key's `"3` deletes into
+/// `.` of a repeatable script command run with a key's `"3` deletes into
 /// register `3` again.
 #[test]
 fn script_repeatable_delete_dot_repeat_keeps_its_register() {
@@ -1640,7 +1640,7 @@ fn script_repeatable_delete_dot_repeat_keeps_its_register() {
     assert_eq!(reg(&ed, '3'), &["b"]);
 }
 
-/// `.` of a repeatable Steel wrapper around `paste-after` pastes the pieces
+/// `.` of a repeatable script command wrapping `paste-after` pastes the pieces
 /// its paste pasted, not the kill-ring head the re-run would read.
 #[test]
 fn script_repeatable_paste_dot_repeat_pastes_its_pieces() {
@@ -1659,7 +1659,7 @@ fn script_repeatable_paste_dot_repeat_pastes_its_pieces() {
     assert_eq!(state(&ed), "aa-[a]>bc\n");
 }
 
-/// `.` of a repeatable Steel wrapper around `paste-after` pastes after the
+/// `.` of a repeatable script command wrapping `paste-after` pastes after the
 /// selection its replayed recipe built, as the live keys did.
 #[test]
 fn script_repeatable_paste_dot_repeat_pastes_at_its_recipe() {
@@ -1890,7 +1890,7 @@ fn buffer_selections_primary_flag_follows_primary_index() {
     );
 }
 
-/// End-to-end: a Steel command reads `(buffer-selections bid)` and compares
+/// End-to-end: a script command reads `(buffer-selections bid)` and compares
 /// it against a literal quoted list: the ints/bools/list shape that crosses
 /// the Steel boundary, not just the Rust-side tuple data. The `unless` runs
 /// `delete` on a mismatch, so the buffer text carries the comparison's result.

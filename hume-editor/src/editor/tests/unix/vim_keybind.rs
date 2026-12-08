@@ -411,7 +411,7 @@ fn shift_c_with_change_to_eol_on_ignores_selection_width() {
 /// `delete` is itself repeatable and self-captures the preceding
 /// `goto-line-end` (extend) step via the shared selection-recipe accumulator,
 /// so the composite replays correctly with no cooperation needed from the
-/// Steel wrapper.
+/// script command wrapping it.
 #[test]
 fn shift_d_is_dot_repeatable() {
     let (mut ed, _guard, _dir) = setup_vim_keybind_editor("-[h]>ello\nworld\n");

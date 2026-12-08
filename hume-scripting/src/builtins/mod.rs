@@ -402,7 +402,7 @@ builtins! {
     // Hook registration (init-only)
     config "register-hook!" hooks::register_hook(name: SteelVal, proc: SteelVal);
 
-    // Steel command definition. %define-command! is the native primitive;
+    // Script command definition. %define-command! is the native primitive;
     // the (define-command! …) Steel wrapper in BOOTSTRAP exposes keyword
     // args (#:repeatable, #:inline-output).
     config "%define-command!" => "define-command!" commands::define_command(name: String, doc: String, proc: SteelVal, repeatable: bool, inline_output: bool);

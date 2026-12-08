@@ -19,11 +19,11 @@ use hume_core::BindMode;
 
 /// The one-line input on the statusline, active while the user types a
 /// command, a search or sift pattern, a shell command for `|`, or the
-/// answer to a Steel prompt.
+/// answer to a script prompt.
 #[derive(Clone)]
 pub(in crate::editor) struct MiniBuffer {
     /// The text shown before the input: `:` for commands, `/`/`?` for search,
-    /// `⫽` for sift, `|` for a shell command, or a Steel prompt's `label`
+    /// `⫽` for sift, `|` for a shell command, or a script prompt's `label`
     /// (`(prompt! label …)`), of arbitrary length.
     pub prompt: String,
     /// The text typed so far and its edit cursor. Private so that every

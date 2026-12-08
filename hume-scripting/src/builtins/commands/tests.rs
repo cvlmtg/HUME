@@ -116,7 +116,7 @@ fn parse_native_args_caps_at_max_count() {
     );
 }
 
-/// A Steel body that forwards its `count` to `call!` passes the same count
+/// A script body that forwards its `count` to `call!` passes the same count
 /// on, untyped included.
 #[test]
 fn count_value_round_trips_through_parse_native_args() {

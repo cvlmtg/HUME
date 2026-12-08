@@ -720,7 +720,7 @@ fn no_scripting_host_does_not_leak_a_pushed_frame() {
     );
 }
 
-/// A Steel command dispatched with no scripting host left to run it
+/// A script command dispatched with no scripting host left to run it
 /// reports an error naming the command.
 #[test]
 fn no_scripting_host_reports_an_error() {

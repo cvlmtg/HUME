@@ -82,7 +82,7 @@ pub(in crate::editor) enum CallGuard {
     /// and takes the entry with it once it was the entry's last report or
     /// raised.
     Job(JobHandle),
-    /// A timer's Steel thunk, queued once it came due. The call is dropped
+    /// A timer's script thunk, queued once it came due. The call is dropped
     /// when `cancel-timer!` cancelled the timer before its turn.
     Timer(TimerId),
     /// A completion source's call for request `id`. When the call raises,

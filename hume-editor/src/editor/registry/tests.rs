@@ -289,7 +289,7 @@ fn is_extendable_false_for_edits_and_non_extendable_editor_cmds() {
 
 #[test]
 fn is_extendable_script_backed_always_true() {
-    // All Steel commands participate in Ctrl-key one-shot extend; the
+    // All script commands participate in Ctrl-key one-shot extend; the
     // body receives `extend` as a lambda arg and decides what to do.
     let cmd = MappableCommand::ScriptBacked(ScriptCommand {
         name: "x".into(),
@@ -578,7 +578,7 @@ fn script_backed_names_filters_by_variant() {
     );
 }
 
-/// A failed entry's rollback removes the Steel commands, mappable and typed,
+/// A failed entry's rollback removes the script commands, mappable and typed,
 /// defined while this entry's body ran. It leaves alone the commands of another entry of
 /// the same plugin, of another plugin and of the user, and also the entry's
 /// own `Lazy` stub and native commands.

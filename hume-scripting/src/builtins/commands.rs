@@ -140,7 +140,7 @@ pub(crate) fn define_typed_command(
 ///   and the optional trailing operand, and returns `run_command_sync`'s
 ///   `#t`/`#f`. While the config loads it raises, naming the command: there
 ///   is no pane to run it on yet.
-/// - **Steel command missing from the table**, or a name `call!` cannot
+/// - **script command missing from the table**, or a name `call!` cannot
 ///   reach (unknown, typed, key-only): raises, naming it, like any other
 ///   caller mistake.
 pub(crate) fn call_command_primitive(
@@ -187,7 +187,7 @@ pub(crate) fn call_command_primitive(
 
 /// `(%arm-inline-output! name)`: see `%apply-command!` in `bootstrap.scm`.
 /// Arms the alt-screen bracket for a `call!`-dispatched `name` if it is a
-/// Steel command declared `#:inline-output #t`. Returns the depth to
+/// Script command declared `#:inline-output #t`. Returns the depth to
 /// truncate back to at the matching `%restore-inline-output!`, so the
 /// Scheme caller knows whether to pair a restore and, if so, with what. A
 /// `#f` result (a native, unknown, or un-activated `Lazy` `name`, or a host
@@ -218,7 +218,7 @@ pub(crate) fn restore_inline_output(ctx: &mut SteelCtx, depth: SteelVal) -> Stee
 }
 
 /// `(%enter-command! name)`: see `%dispatch-command!` and `%apply-command!`
-/// in `bootstrap.scm`. `#f` when no mappable Steel command is defined as
+/// in `bootstrap.scm`. `#f` when no mappable script command is defined as
 /// `name`. Otherwise enters the `call!` frame that runs it as the code that
 /// defined it, and returns `(proc depth)`: the proc to apply, and the depth
 /// the matching `%leave-command!` restores.

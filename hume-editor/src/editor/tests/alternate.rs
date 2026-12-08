@@ -176,7 +176,7 @@ fn colon_unknown_command_with_percent_reports_unknown_command() {
     );
 }
 
-/// A Steel typed command receives `%` expanded to the current file's path.
+/// A script typed command receives `%` expanded to the current file's path.
 #[test]
 fn colon_script_typed_command_receives_percent_expanded() {
     let (mut ed, _file) = editor_with_file("-[h]>ello\n", "hello\n");

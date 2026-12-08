@@ -107,7 +107,7 @@ impl CommandRegistry {
     }
 
     /// Remove the command registered under `name`, standing in for a plugin
-    /// reload that drops a Steel command.
+    /// reload that drops a script command.
     #[cfg(test)]
     pub(in crate::editor) fn unregister(&mut self, name: &str) {
         self.commands.remove(fold(name).as_ref());
@@ -322,7 +322,7 @@ impl CommandRegistry {
     }
 
     /// What holds `name` (in any case): a native command (a native typed
-    /// command's alias included), a Steel command, or a lazy stub.
+    /// command's alias included), a script command, or a lazy stub.
     pub(in crate::editor) fn holder(
         &self,
         name: &str,
@@ -345,14 +345,14 @@ impl CommandRegistry {
         })
     }
 
-    /// The proc of the Steel command registered under `name`
+    /// The proc of the script command registered under `name`
     /// (in any case), mappable or typed. `None` for a native command, a
     /// `Lazy` stub, or an unknown name.
     pub(in crate::editor) fn script_proc(&self, name: &str) -> Option<hume_scripting::CommandProc> {
         script_proc_of(self.entry(name)?)
     }
 
-    /// Remove every Steel command (mappable or typed) defined while
+    /// Remove every script command (mappable or typed) defined while
     /// `activation`'s body ran. Native commands and `Lazy` stubs are never
     /// matched.
     pub(in crate::editor) fn unregister_registered_in(
@@ -391,7 +391,7 @@ fn lazy_owner_of(cmd: &Command) -> Option<&hume_scripting::attribution::EntryId>
     }
 }
 
-/// The proc of `cmd` if it is a Steel command, mappable or typed. A free
+/// The proc of `cmd` if it is a script command, mappable or typed. A free
 /// function for the same reason as [`lazy_owner_of`].
 fn script_proc_of(cmd: &Command) -> Option<hume_scripting::CommandProc> {
     match cmd {

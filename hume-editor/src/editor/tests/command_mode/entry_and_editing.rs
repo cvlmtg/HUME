@@ -110,7 +110,7 @@ fn typed_command_body_entering_insert_stays_in_insert() {
     assert_eq!(ed.doc().text().to_string(), "Xabc\n");
 }
 
-/// A Steel typed command that logs and then raises: its log line is
+/// A script typed command that logs and then raises: its log line is
 /// reported before its error, during the same dispatch.
 #[test]
 fn a_failing_typed_commands_log_lands_before_its_error() {
@@ -138,7 +138,7 @@ fn a_failing_typed_commands_log_lands_before_its_error() {
     );
 }
 
-/// `:` resolves a Steel typed command case-insensitively, and the body it
+/// `:` resolves a script typed command case-insensitively, and the body it
 /// runs is the one the resolved entry names.
 #[test]
 fn typed_script_command_runs_under_a_differently_cased_name() {
@@ -389,7 +389,7 @@ fn execute_typed_unknown_command_is_the_colon_warning() {
     assert_eq!(err.severity(), Severity::Warning);
 }
 
-/// A Steel typed command's refusal comes back from `execute_typed` as the
+/// A script typed command's refusal comes back from `execute_typed` as the
 /// error `:` reports.
 #[test]
 fn execute_typed_returns_a_script_typed_command_refusal() {

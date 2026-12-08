@@ -30,7 +30,7 @@ pub(crate) struct SelectionStep {
     pub(in crate::editor) last_find: Option<FindChar>,
 }
 
-/// The recipe state an outer Steel command's body started from, held across
+/// The recipe state an outer script command's body started from, held across
 /// the body by `dispatch`.
 pub(in crate::editor) struct ScriptRecipe {
     recipe: Vec<SelectionStep>,
@@ -108,7 +108,7 @@ impl EditorState {
         self.selection_recipe.push(step);
     }
 
-    /// The recipe an outer Steel command's body starts from, cloned rather
+    /// The recipe an outer script command's body starts from, cloned rather
     /// than taken: an inner `call!` dispatch (e.g. vim-keybind's `C` wrapper
     /// calling `copy-selection-on-next-line`) must see and compose onto
     /// whatever the user already staged. Resets `selection_recipe_touched`, so

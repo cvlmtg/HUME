@@ -1,7 +1,7 @@
 //! Completion: both of the editor's completion targets (Insert mode and
 //! the minibuffer's `:` and `|` lines), on one model:
 //!
-//! - `registry.rs`: every *source*, native or Steel-registered, keyed by
+//! - `registry.rs`: every *source*, native or script-registered, keyed by
 //!   name: what it targets, how its items score.
 //! - `session.rs`: the one open *session*: each participating source's
 //!   latest invocation (the document it saw, the span it answered for, its

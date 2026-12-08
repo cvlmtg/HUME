@@ -122,7 +122,7 @@ pub(crate) struct ConfigState {
     /// Registry of all mappable commands (motions, selections, edits), plus
     /// every `%define-command!`/`%declare-plugin!` dynamic and lazy entry.
     pub(in crate::editor) registry: CommandRegistry,
-    /// Every completion source, native or Steel-registered, keyed by name.
+    /// Every completion source, native or script-registered, keyed by name.
     /// `TypedCommand.completer` names a `Minibuf` entry here, and an
     /// Insert-mode trigger invokes the `Buffer` ones.
     pub(in crate::editor) completion_sources: completion::SourceRegistry,
@@ -307,7 +307,7 @@ pub(crate) struct EditorState {
     pub(super) history: self::minibuf::history::HistoryStore,
     /// Set by the inline-output dispatch arm to trigger a full repaint.
     pub(in crate::editor) force_full_redraw: bool,
-    /// The `#:inline-output` bracket for the Steel commands on the call
+    /// The `#:inline-output` bracket for the script commands on the call
     /// stack. `EditorHostImpl::claim_terminal` reads it so `print!` and
     /// `run-inline-output!` know they may write to stdout, entering the
     /// screen only on the first byte of output.
@@ -327,12 +327,12 @@ pub(crate) struct EditorState {
     /// How the current selection was built, for the next edit's dot-repeat.
     /// Motion and selection commands append to or reset it, other commands
     /// clear it, and a repeatable edit moves it into
-    /// `RepeatableAction::selection_recipe`. A Steel command clones it before
+    /// `RepeatableAction::selection_recipe`. A script command clones it before
     /// clearing it, so an inner `call!` still sees the value from before the
     /// body to compose onto.
     pub(super) selection_recipe: Vec<SelectionStep>,
     /// Set by every native dispatch's `update_recipe` and reset before a
-    /// Steel command body runs. After the body, `close_script_recipe` clears
+    /// Script command body runs. After the body, `close_script_recipe` clears
     /// the recipe when this is `false` (the body dispatched no native
     /// command) and keeps an inner `call!`'s decision when it is `true`.
     /// Comparing the recipe before and after cannot stand in for it: a body
