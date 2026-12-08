@@ -1,6 +1,5 @@
-use std::path::Path;
-
 use hume_core::{BufferId, OnUnsaved, Side};
+use hume_platform::path::AbsolutePath;
 use hume_scripting::host::{BufferHost, LanguageHost};
 
 use crate::editor::Editor;
@@ -38,10 +37,10 @@ fn attach_grammar_errs_for_bad_path() {
         .attach_grammar(&hume_scripting::GrammarReg {
             name: "rust".into(),
             source: hume_core::GrammarSource {
-                path: Path::new("/no/such/lib.dylib").to_path_buf(),
+                path: AbsolutePath::rooted("/no/such/lib.dylib").to_path_buf(),
                 symbol: "rust_language".into(),
                 queries: hume_core::QueryFiles::new(
-                    Path::new("/no/such/highlights.scm").to_path_buf(),
+                    AbsolutePath::rooted("/no/such/highlights.scm").to_path_buf(),
                 ),
             },
             origin: hume_core::ConfigOrigin::User,

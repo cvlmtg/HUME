@@ -992,8 +992,11 @@ fn register_identity_with_globs_lookup() {
     let mut reg = LanguageRegistry::for_testing();
     reg.register_identity("makefile", &[], &["Makefile", "GNUmakefile"], &[])
         .unwrap();
-    assert_eq!(reg.by_glob(Path::new("/x/Makefile")), reg.id_of("makefile"));
-    assert_eq!(reg.by_glob(Path::new("/x/Cargo.toml")), None);
+    assert_eq!(
+        reg.by_glob(&AbsolutePath::rooted("/x/Makefile")),
+        reg.id_of("makefile")
+    );
+    assert_eq!(reg.by_glob(&AbsolutePath::rooted("/x/Cargo.toml")), None);
 }
 
 #[test]
@@ -1003,13 +1006,13 @@ fn remove_clears_glob_and_shebang_entries() {
         .unwrap();
     assert!(reg.by_file_name("f.py", None).is_some());
     assert!(reg.by_interpreter("python").is_some());
-    assert!(reg.by_glob(Path::new("/x/foo.py")).is_some());
+    assert!(reg.by_glob(&AbsolutePath::rooted("/x/foo.py")).is_some());
 
     reg.remove("python");
 
     assert!(reg.by_file_name("f.py", None).is_none());
     assert!(reg.by_interpreter("python").is_none());
-    assert!(reg.by_glob(Path::new("/x/foo.py")).is_none());
+    assert!(reg.by_glob(&AbsolutePath::rooted("/x/foo.py")).is_none());
 }
 
 /// Dropping a shared extension from one language's definition leaves it to

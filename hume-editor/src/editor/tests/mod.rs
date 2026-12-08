@@ -306,7 +306,7 @@ fn read_only_editor_from(initial: &str) -> Editor {
 
 /// `statusline::tests`' third cross-boundary shape: a buffer with an
 /// explicit path, without handing that suite `NewBuffer` itself.
-pub(crate) fn editor_with_path(content: &str, path: &std::path::Path) -> Editor {
+pub(crate) fn editor_with_path(content: &str, path: impl AsRef<std::path::Path>) -> Editor {
     let text = BufferText::from(content);
     let sels = sels_at(&text, &[(0, 0)], 0);
     Editor::for_testing_file(

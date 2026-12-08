@@ -635,7 +635,7 @@ fn reload_buffer_in_place_keeps_syntax_highlighting() {
     // A path, so detect_and_set_language keeps returning "json" after reload
     // (pathless buffers re-detect to None, which is a language *change*, a
     // different code path than the one we're testing here).
-    let mut ed = editor_with_path("{\"x\": 1}\n", std::path::Path::new("/tmp/data.json"));
+    let mut ed = editor_with_path("{\"x\": 1}\n", "/tmp/data.json");
     let bid = ed.focused_buffer_id();
 
     ed.state

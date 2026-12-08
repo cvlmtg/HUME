@@ -1,11 +1,12 @@
 use super::*;
+use hume_platform::path::AbsolutePath;
 use std::path::Path;
 
 #[test]
 fn dump_path_appends_the_suffix_to_the_full_file_name() {
     assert_eq!(
-        dump_path_for(Path::new("/work/foo.txt")),
-        Path::new("/work/foo.txt.dump")
+        dump_path_for(&AbsolutePath::rooted("/work/foo.txt")),
+        AbsolutePath::rooted("/work/foo.txt.dump").as_path()
     );
 }
 

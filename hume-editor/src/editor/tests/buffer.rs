@@ -174,7 +174,7 @@ fn new_records_a_jump_back_to_the_buffer_it_left() {
 
 #[test]
 fn closing_the_last_buffer_opens_the_first_scratch_when_none_was_made() {
-    let mut ed = editor_with_path("a\n", std::path::Path::new("/tmp/only.txt"));
+    let mut ed = editor_with_path("a\n", "/tmp/only.txt");
     ed.execute_typed("bd", None).unwrap();
     assert_eq!(display_name(&ed, ed.focused_buffer_id()), "*scratch*");
 }

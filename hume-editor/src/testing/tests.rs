@@ -2,6 +2,7 @@
 
 mod mock_host {
     use super::super::mock_host::MockHost;
+    use hume_platform::path::AbsolutePath;
     use hume_scripting::GrammarReg;
     use hume_scripting::host::{CommandHost, LanguageHost};
 
@@ -83,7 +84,7 @@ mod mock_host {
 
         let err = mock
             .attach_grammar(&reg(
-                std::path::Path::new("/no/such/lib.dylib"),
+                &AbsolutePath::rooted("/no/such/lib.dylib"),
                 &highlights,
             ))
             .expect_err("missing grammar path must be rejected");
@@ -107,7 +108,7 @@ mod mock_host {
         let err = mock
             .attach_grammar(&reg(
                 &grammar,
-                std::path::Path::new("/no/such/highlights.scm"),
+                &AbsolutePath::rooted("/no/such/highlights.scm"),
             ))
             .expect_err("missing highlights path must be rejected");
         assert!(

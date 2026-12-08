@@ -1,5 +1,6 @@
 use super::*;
 use hume_core::{FeatureFilter, ListTier, LspFeature};
+use hume_platform::path::AbsolutePath;
 
 fn touch(path: &Path) {
     std::fs::write(path, b"").unwrap();
@@ -16,7 +17,7 @@ fn marker_in_immediate_parent_wins() {
     let root = resolve_root(
         &file,
         &["Cargo.toml".to_string()],
-        &PathBuf::from("/should-not-be-used"),
+        &AbsolutePath::rooted("/should-not-be-used"),
     );
     assert_eq!(root, tmp.path());
 }
@@ -29,7 +30,11 @@ fn marker_in_grandparent_is_found_by_walking_up() {
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     touch(&file);
 
-    let root = resolve_root(&file, &["Cargo.toml".to_string()], &PathBuf::from("/cwd"));
+    let root = resolve_root(
+        &file,
+        &["Cargo.toml".to_string()],
+        &AbsolutePath::rooted("/cwd"),
+    );
     assert_eq!(root, tmp.path());
 }
 
@@ -54,7 +59,7 @@ fn directory_marker_like_dot_git_is_matched() {
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     touch(&file);
 
-    let root = resolve_root(&file, &[".git".to_string()], &PathBuf::from("/cwd"));
+    let root = resolve_root(&file, &[".git".to_string()], &AbsolutePath::rooted("/cwd"));
     assert_eq!(root, tmp.path());
 }
 

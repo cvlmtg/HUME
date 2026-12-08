@@ -211,9 +211,9 @@ mod windows;
 
 #[test]
 fn mirrored_under_has_no_mirror_for_a_root() {
-    let base = Path::new("/undo");
+    let base = AbsolutePath::rooted("/undo");
     assert_eq!(
-        mirrored_under(base, &AbsolutePath::rooted("/"), ".undo"),
+        mirrored_under(&base, &AbsolutePath::rooted("/"), ".undo"),
         None
     );
 }

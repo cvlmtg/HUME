@@ -305,7 +305,7 @@ fn resolve_config_pointing_at_real_file_succeeds() {
 fn resolve_config_missing_file_errors() {
     let err = resolve_here(make_normal(
         vec![],
-        Some(PathBuf::from("/no/such/file/alt.scm")),
+        Some(AbsolutePath::rooted("/no/such/file/alt.scm").to_path_buf()),
     ));
     assert!(err.is_err(), "a nonexistent --config path must be rejected");
 }

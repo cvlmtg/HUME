@@ -1,5 +1,5 @@
 use super::*;
-use std::path::PathBuf;
+use hume_platform::path::AbsolutePath;
 
 // Golden-field check on the capability list: a server decides which
 // features to offer from it. Assert the exact advertised
@@ -7,10 +7,7 @@ use std::path::PathBuf;
 #[test]
 #[allow(deprecated)] // asserting on the deprecated compat field
 fn initialize_params_advertise_the_v1_capability_set() {
-    #[cfg(windows)]
-    let root = PathBuf::from(r"C:\tmp\proj");
-    #[cfg(not(windows))]
-    let root = PathBuf::from("/tmp/proj");
+    let root = AbsolutePath::rooted("/tmp/proj");
     let params = build_initialize_params(&root, None);
 
     assert_eq!(params.process_id, Some(std::process::id()));

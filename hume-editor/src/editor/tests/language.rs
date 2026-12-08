@@ -102,7 +102,7 @@ fn a_reload_from_disk_keeps_an_asserted_language() {
 
 #[test]
 fn detect_and_set_language_matches_extension() {
-    let mut ed = editor_with_path("ab\n", std::path::Path::new("/tmp/foo.rs"));
+    let mut ed = editor_with_path("ab\n", "/tmp/foo.rs");
     attach_host(&mut ed, "");
     let bid = ed.focused_buffer_id();
     register_rust(&mut ed, "rust", &["rs"]);
@@ -119,7 +119,7 @@ fn detect_and_set_language_matches_extension() {
 /// by the next `settle`, with no call from the path that opened it.
 #[test]
 fn settle_detects_and_announces_a_queued_buffer() {
-    let mut ed = editor_with_path("ab\n", std::path::Path::new("/tmp/foo.rs"));
+    let mut ed = editor_with_path("ab\n", "/tmp/foo.rs");
     attach_host(
         &mut ed,
         r#"(register-hook! 'on-buffer-open (lambda (bid) (call! "move-right" (focused-pane))))"#,

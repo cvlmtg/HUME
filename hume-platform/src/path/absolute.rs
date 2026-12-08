@@ -142,6 +142,10 @@ impl AbsolutePath {
     /// as an absolute path, written as [`Self::from_path`] writes it (on
     /// Windows, with `\` separators). On Windows a root-anchored path with no
     /// drive is placed on drive `C:`.
+    ///
+    /// A test passes this value in as well as expecting it back: a path that
+    /// already names a drive resolves to itself against any working
+    /// directory, so the expectation holds on every platform.
     pub fn rooted(path: impl AsRef<Path>) -> Self {
         let path = path.as_ref();
         let path = if cfg!(windows) && !path.is_absolute() {
