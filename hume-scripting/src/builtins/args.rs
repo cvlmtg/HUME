@@ -223,19 +223,6 @@ pub(crate) fn optional_path_arg(
     }
 }
 
-/// A `#:cwd` argument: `#f` is `editor_cwd`, a relative path resolves
-/// against it as a [`ScriptPath`] does.
-pub(crate) fn cwd_arg(
-    val: SteelVal,
-    editor_cwd: &AbsolutePath,
-    ctx_name: &str,
-) -> Result<PathBuf, SteelErr> {
-    match optional_path_arg(val, ctx_name)? {
-        Some(dir) => under_cwd(&dir, editor_cwd, ctx_name).map(|dir| dir.to_path_buf()),
-        None => Ok(editor_cwd.to_path_buf()),
-    }
-}
-
 /// A `#:relative` argument: `#f` is no base, a relative path resolves
 /// against `editor_cwd` as a [`ScriptPath`] does. `editor_cwd` runs only
 /// when a base is given.
@@ -248,15 +235,14 @@ pub(crate) fn relative_base_arg(
         .transpose()
 }
 
-/// `path`, taken as written, made absolute against `cwd` as
-/// [`AbsolutePath::from_path`] makes it, its error naming `ctx_name`.
+/// [`fs::under_cwd`](crate::procedures::fs::under_cwd) with its error as a
+/// Steel error.
 pub(crate) fn under_cwd(
     path: &Path,
     cwd: &AbsolutePath,
     ctx_name: &str,
 ) -> Result<AbsolutePath, SteelErr> {
-    AbsolutePath::from_path(path, cwd)
-        .map_err(|e| generic_err(format!("{ctx_name}: {}: {e}", path.display())))
+    crate::procedures::fs::under_cwd(path, cwd, ctx_name).map_err(generic_err)
 }
 
 /// A non-negative integer, as `usize`. Callers needing `u64` (millisecond

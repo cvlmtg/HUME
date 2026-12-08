@@ -187,8 +187,13 @@ fn decoding_host() -> SchemeHost {
             Native::<ScriptEmbedding>::new("make-doc-uri", Arity::Exactly(0), make_doc_uri),
         ],
     );
-    host.eval("import", "(import (test decode) (srfi 128))", 1000)
-        .expect("the test library imports");
+    host.eval(
+        "import",
+        "(import (test decode) (srfi 128))",
+        1000,
+        &mut NullHost,
+    )
+    .expect("the test library imports");
     host
 }
 
@@ -439,7 +444,7 @@ fn nesting_is_refused_where_serde_json_stops_parsing() {
         let source = format!(
             "(d-params (let loop ((n {depth}) (v '())) (if (= n 1) v (loop (- n 1) (list v)))))"
         );
-        let result = host.eval("depth", &source, 1000);
+        let result = host.eval("depth", &source, 1000, &mut NullHost);
         assert_eq!(result.is_ok(), parses, "nesting of {depth}");
     }
 }
@@ -470,6 +475,7 @@ fn a_handle_encodes_to_its_json_and_a_position_to_a_document_span() {
         .call(
             ScriptCall::new(callback, vec![ScriptValue::JsonHandle(handle)]),
             1000,
+            &mut NullHost,
         )
         .expect("the call returns");
     let encoded_handle = read_rooted(&host, &params, |heap, value| {
@@ -483,7 +489,7 @@ fn a_handle_encodes_to_its_json_and_a_position_to_a_document_span() {
         Params::Json(serde_json::json!({"a": [1, 2]}))
     );
 
-    host.eval("pos", "(define pos (make-doc-pos))", 1000)
+    host.eval("pos", "(define pos (make-doc-pos))", 1000, &mut NullHost)
         .expect("the position is made");
     let pos = value_of(&mut host, "pos", |heap, value| {
         *heap.opaque::<DocPos>(value).expect("a position")
@@ -492,8 +498,13 @@ fn a_handle_encodes_to_its_json_and_a_position_to_a_document_span() {
         encoded(&mut host, "(d-params pos)"),
         Params::Doc(DocSpan::Pos(pos))
     );
-    host.eval("range", "(define range (make-doc-range))", 1000)
-        .expect("the range is made");
+    host.eval(
+        "range",
+        "(define range (make-doc-range))",
+        1000,
+        &mut NullHost,
+    )
+    .expect("the range is made");
     let range = value_of(&mut host, "range", |heap, value| {
         *heap.opaque::<DocRange>(value).expect("a range")
     });

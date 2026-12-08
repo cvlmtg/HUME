@@ -27,6 +27,7 @@ use crate::host::{
     RegisterHost, SelectionInfo, SettingsHost, ShownHandle, StoredLanguage, SyntaxHost, TimerHost,
     UiHost, UndoNode,
 };
+use crate::procedures::NOT_SUPPORTED;
 use crate::types::{GrammarReg, ScriptCmdDef, ScriptTypedCmdDef};
 
 /// Why a session cannot change the editor from its start to its end.
@@ -194,10 +195,18 @@ impl<'h> SessionHost<'h> {
         &'s mut self,
         cap: fn(&'s mut (dyn EditorHost + 'h)) -> Option<&'s mut T>,
     ) -> Result<&'s mut T, SteelErr> {
+        self.require_text(cap).map_err(generic_err)
+    }
+
+    /// [`Self::require`] with the error as its text.
+    pub(crate) fn require_text<'s, T: ?Sized + 's>(
+        &'s mut self,
+        cap: fn(&'s mut (dyn EditorHost + 'h)) -> Option<&'s mut T>,
+    ) -> Result<&'s mut T, String> {
         let during = self.read_only_reason().map(ReadOnly::during);
         cap(&mut **self).ok_or_else(|| match during {
-            Some(during) => generic_err(format!("not available {during}")),
-            None => generic_err("not supported by this host"),
+            Some(during) => format!("not available {during}"),
+            None => NOT_SUPPORTED.to_owned(),
         })
     }
 }

@@ -36,10 +36,6 @@ fn refuse(parameter: &str, kind: &str, value: Value) -> Error {
 
 /// A procedure for a native to call later with `arguments` arguments,
 /// rooted and credited to the code `ctx` is running.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "no shipped native takes a procedure")
-)]
 pub(super) fn callback(
     heap: &Heap,
     value: Value,
@@ -144,10 +140,6 @@ pub(super) fn boolean(value: Value, parameter: &str) -> Result<bool, Error> {
 }
 
 /// `None` for `#f`, and what `decode` makes of any other `value`.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "no shipped native takes an optional argument")
-)]
 pub(super) fn optional<T>(
     value: Value,
     decode: impl FnOnce(Value) -> Result<T, Error>,
@@ -169,6 +161,33 @@ pub(super) fn strings(heap: &Heap, value: Value, parameter: &str) -> Result<Vec<
     list(heap, value, parameter)?
         .into_iter()
         .map(|item| string(heap, item, parameter).map(Cow::into_owned))
+        .collect()
+}
+
+/// The `("KEY" . "VALUE")`-shaped entries of the proper list `value`, each a
+/// pair of strings. `shape` names the entry in the refusal of one that is no
+/// pair.
+pub(super) fn string_pairs(
+    heap: &Heap,
+    value: Value,
+    parameter: &str,
+    shape: &str,
+) -> Result<Vec<(String, String)>, Error> {
+    list(heap, value, parameter)?
+        .into_iter()
+        .map(|entry| {
+            let Value::Pair(pair) = entry else {
+                return Err(refuse(
+                    parameter,
+                    &format!("each entry to be {shape}"),
+                    entry,
+                ));
+            };
+            Ok((
+                string(heap, heap.car(pair), parameter)?.into_owned(),
+                string(heap, heap.cdr(pair), parameter)?.into_owned(),
+            ))
+        })
         .collect()
 }
 
@@ -195,10 +214,6 @@ pub(super) fn hashmap<'h>(
 }
 
 /// The path the string `value` spells, as it is.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "no shipped native takes a path")
-)]
 pub(super) fn path(heap: &Heap, value: Value, parameter: &str) -> Result<PathBuf, Error> {
     match value {
         Value::String(string) => Ok(PathBuf::from(&*heap.string(string).to_str())),

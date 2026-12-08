@@ -47,6 +47,8 @@ use steel::rerrs::SteelErr;
 use steel::rvals::{IntoSteelVal, SteelVal};
 
 use crate::SteelCtx;
+use crate::procedures::RunContext;
+use crate::procedures::process;
 use hume_core::Severity;
 
 use super::SteelResult;
@@ -312,11 +314,7 @@ pub(crate) fn path_programs(
 /// program HUME starts gets), a relative entry taken from `(cwd)`. `#f` when
 /// there is none, or no search path.
 pub(crate) fn find_program(ctx: &mut SteelCtx, name: String) -> SteelResult {
-    let buffers = ctx.host.buffers();
-    let found = buffers
-        .search_path()
-        .and_then(|path| ::which::which_in(&name, Some(path), buffers.cwd()).ok());
-    dir_builtin(found.as_deref())
+    dir_builtin(process::find_program(ctx.editor(), &name).as_deref())
 }
 
 /// `(home-dir)`: the user's home directory, or `#f` when the environment

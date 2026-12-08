@@ -39,14 +39,20 @@ pub(crate) fn process_result(
     ])
 }
 
-/// The arguments a `spawn-async!` callback receives for `result`: its one
-/// `process_result`.
-pub fn async_callback_args(result: JobResult) -> Vec<ScriptValue> {
-    vec![ScriptValue::Process {
+/// A finished process as a script sees it: `(hash 'stdout s 'stderr s 'exit
+/// code)`, with `'exit` `#f` when `result` has no exit code.
+pub(crate) fn process_value(result: JobResult) -> ScriptValue {
+    ScriptValue::Process {
         stdout: decode_lossy(result.stdout),
         stderr: result.stderr,
         status: result.status,
-    }]
+    }
+}
+
+/// The arguments a `spawn-async!` callback receives for `result`: the one
+/// finished process it describes, as `run-capture!` returns it.
+pub fn async_callback_args(result: JobResult) -> Vec<ScriptValue> {
+    vec![process_value(result)]
 }
 
 /// The arguments a background listing's callback receives for `progress`:

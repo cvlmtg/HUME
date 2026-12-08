@@ -16,12 +16,13 @@ use crate::host::{
     DrawerItems, FocusedHandle, LivePickerOpts, PickerBinding, PickerCommonOpts, PickerFeedMode,
     PickerOpts, PickerSourceOpts, PickerStep, PopupKind, RowDisplay, RowSpanScopes,
 };
+use crate::procedures::process::ProgramSite;
 use crate::{Callback, Rooted, SteelCtx};
 
 use super::SteelResult;
 use super::args::{
-    ABSENT, END_CHAR, START_CHAR, bool_arg, callback_arg, cons_pair, cwd_arg, hash_entry,
-    hash_list, int_arg, list_items, list_to_i32s, list_to_strings, optional_callback_arg,
+    ABSENT, END_CHAR, START_CHAR, bool_arg, callback_arg, cons_pair, hash_entry, hash_list,
+    int_arg, list_items, list_to_i32s, list_to_strings, optional_callback_arg, optional_path_arg,
     optional_string_arg, pair_fields, set_err, single_key, spanned_text, string_arg,
     symbol_enum_arg, token_arg, token_or_false, truncate_end_arg, usize_arg, write_item_label,
 };
@@ -490,7 +491,11 @@ pub(crate) fn picker_source_spawn(
         steel::stop!(Generic => "cmd must not be empty");
     }
     let args = list_to_strings(args, "args")?;
-    let cwd = cwd_arg(cwd, &ctx.host.buffers().cwd(), "#:cwd")?;
+    let cwd = optional_path_arg(cwd, "#:cwd")?;
+    let cwd = ProgramSite::new(&mut *ctx.host, cwd.as_deref(), "#:cwd")
+        .map_err(generic_err)?
+        .cwd
+        .to_path_buf();
     let nul = bool_arg(nul, "#:nul")?;
     let ok_exit_codes = list_to_i32s(ok_exit_codes, "#:ok-exit-codes")?;
     let opts = PickerSourceOpts {

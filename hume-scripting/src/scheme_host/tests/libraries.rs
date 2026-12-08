@@ -1,13 +1,22 @@
 use hume_platform::version;
 
 use super::*;
-use crate::scheme_host::libraries::{platform, text};
+use crate::scheme_host::libraries::{platform, process, text};
 
 const PLATFORM_NAMES: &[&str] = &[
     "platform-os",
     "platform-arch",
     "hume-version",
     "hume-version>=?",
+];
+
+const PROCESS_NAMES: &[&str] = &[
+    "run-capture!",
+    "spawn-async!",
+    "cancel-async!",
+    "run-inline-output!",
+    "find-program",
+    "path-programs",
 ];
 
 const TEXT_NAMES: &[&str] = &[
@@ -32,8 +41,13 @@ const TEXT_NAMES: &[&str] = &[
 /// `(hume text)`.
 fn libraries_host() -> SchemeHost {
     let (mut host, _) = host();
-    host.eval("import", "(import (hume platform) (hume text))", 1000)
-        .expect("the libraries import");
+    host.eval(
+        "import",
+        "(import (hume platform) (hume text))",
+        1000,
+        &mut NullHost,
+    )
+    .expect("the libraries import");
     host
 }
 
@@ -47,6 +61,7 @@ fn sorted(names: impl IntoIterator<Item = &'static str>) -> Vec<&'static str> {
 fn each_library_exports_the_names_the_design_lists_for_it() {
     for (natives, names) in [
         (platform::NATIVES, PLATFORM_NAMES),
+        (process::NATIVES, PROCESS_NAMES),
         (text::NATIVES, TEXT_NAMES),
     ] {
         assert_eq!(
@@ -59,9 +74,13 @@ fn each_library_exports_the_names_the_design_lists_for_it() {
 #[test]
 fn every_exported_name_imports() {
     let (mut host, _) = host();
-    for (library, names) in [("platform", PLATFORM_NAMES), ("text", TEXT_NAMES)] {
+    for (library, names) in [
+        ("platform", PLATFORM_NAMES),
+        ("process", PROCESS_NAMES),
+        ("text", TEXT_NAMES),
+    ] {
         let source = format!("(import (only (hume {library}) {}))", names.join(" "));
-        host.eval("import", &source, 1000)
+        host.eval("import", &source, 1000, &mut NullHost)
             .unwrap_or_else(|halted| panic!("{source} halts: {halted:?}"));
     }
 }

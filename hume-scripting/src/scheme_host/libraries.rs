@@ -5,11 +5,13 @@ use hume_scheme::{Error, Interpreter, LibraryNamePart, Native};
 use super::ScriptEmbedding;
 
 pub(super) mod platform;
+pub(super) mod process;
 pub(super) mod text;
 
 /// Each library: its name and its natives.
 const LIBRARIES: &[(&[&str], &[Native<ScriptEmbedding>])] = &[
     (platform::NAME, platform::NATIVES),
+    (process::NAME, process::NATIVES),
     (text::NAME, text::NATIVES),
 ];
 

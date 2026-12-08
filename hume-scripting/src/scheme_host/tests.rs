@@ -7,12 +7,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use hume_scheme::{Arity, Error, LibraryNamePart, Native, Opaque};
 
 use super::*;
+use crate::testing::null_host::{NullHost, RecordingInlineOutputHost};
 use crate::{Callback, ScriptCall};
 
 mod calls;
 mod conversions;
 mod decoding;
 mod libraries;
+mod process;
 mod resolvers;
 #[cfg(windows)]
 mod windows;
@@ -155,15 +157,27 @@ fn host() -> (SchemeHost, TestClock) {
             Native::<ScriptEmbedding>::new("sleep-waiting", Arity::Exactly(1), sleep_waiting),
         ],
     );
-    host.eval("import", "(import (test host) (srfi 146 hash))", 1000)
-        .expect("the test library imports");
+    host.eval(
+        "import",
+        "(import (test host) (srfi 146 hash))",
+        1000,
+        &mut NullHost,
+    )
+    .expect("the test library imports");
     (host, clock)
 }
 
 /// What `read` makes of the value of `source`, run as the user's code.
 fn value_of<R>(host: &mut SchemeHost, source: &str, read: impl FnOnce(&Heap, Value) -> R) -> R {
-    host.eval_as("test", source, Provenance::own(Owner::User), 1000, read)
-        .unwrap_or_else(|halted| panic!("{source:?} halts: {halted:?}"))
+    host.eval_as(
+        "test",
+        source,
+        Provenance::own(Owner::User),
+        1000,
+        &mut NullHost,
+        read,
+    )
+    .unwrap_or_else(|halted| panic!("{source:?} halts: {halted:?}"))
 }
 
 /// The callback `(capture arguments procedure)` makes, run as `provenance`.
@@ -178,6 +192,7 @@ fn captured_as(
         &format!("(capture {arguments} {procedure})"),
         provenance,
         1000,
+        &mut NullHost,
         |heap, value| {
             heap.opaque::<Captured>(value)
                 .expect("capture returns a captured callback")
@@ -205,7 +220,7 @@ fn assert_holds(host: &mut SchemeHost, procedure: &str, args: Vec<ScriptValue>) 
     let shown = format!("{args:?}");
     let callback = captured(host, args.len(), procedure);
     let rooted = host
-        .call(ScriptCall::new(callback, args), 1000)
+        .call(ScriptCall::new(callback, args), 1000, &mut NullHost)
         .unwrap_or_else(|halted| panic!("{procedure} halts: {halted:?}"));
     let holds = read_rooted(host, &rooted, |_, value| matches!(value, Value::Bool(true)));
     assert!(holds, "{procedure} does not hold for {shown}");
@@ -250,7 +265,7 @@ fn string_or_false(host: &mut SchemeHost, source: &str) -> Option<String> {
 }
 
 fn halted(host: &mut SchemeHost, source: &str) -> Halted {
-    host.eval("test", source, 1000)
+    host.eval("test", source, 1000, &mut NullHost)
         .expect_err("the source halts")
 }
 
@@ -278,7 +293,7 @@ fn refusal(host: &mut SchemeHost, source: &str) -> String {
 fn a_run_reads_its_value_and_a_later_run_sees_its_definitions() {
     let (mut host, _) = host();
     assert_eq!(fixnum(&mut host, "(+ 1 2)"), 3);
-    host.eval("define", "(define (double x) (* 2 x))", 1000)
+    host.eval("define", "(define (double x) (* 2 x))", 1000, &mut NullHost)
         .expect("a definition evaluates");
     assert_eq!(fixnum(&mut host, "(double 21)"), 42);
 }
@@ -292,6 +307,7 @@ fn a_run_is_credited_to_the_provenance_it_is_given() {
             "(owner-code)",
             Provenance::own(owner),
             1000,
+            &mut NullHost,
             |_, value| match value {
                 Value::Fixnum(n) => n,
                 other => panic!("{other:?} is not a fixnum"),
@@ -308,7 +324,7 @@ fn a_run_is_credited_to_the_provenance_it_is_given() {
 fn a_run_past_its_budget_is_interrupted_and_the_next_run_goes() {
     let (mut host, _) = host();
     let started = Instant::now();
-    let outcome = host.eval("loop", "(let loop () (loop))", 1000);
+    let outcome = host.eval("loop", "(let loop () (loop))", 1000, &mut NullHost);
     assert_eq!(
         outcome,
         Err(Halted::Interrupted(
@@ -333,7 +349,10 @@ fn a_wait_a_native_reports_does_not_spend_the_budget() {
 fn a_report_gives_the_message_the_irritants_and_the_position() {
     let (mut host, _) = host();
     let source = "(define a 1)\n(define b 2)\n\"e\u{301}\" (error \"bad\" 'x \"y\" 42)\n";
-    let Halted::Error(report) = host.eval("named.scm", source, 1000).expect_err("it raises") else {
+    let Halted::Error(report) = host
+        .eval("named.scm", source, 1000, &mut NullHost)
+        .expect_err("it raises")
+    else {
         panic!("an error ends the run");
     };
     insta::assert_snapshot!(report, @r#"
@@ -417,7 +436,8 @@ fn the_unfinished_line_ends_with_the_run_whatever_the_outcome() {
         "(display \"x\") (let loop () (loop))",
     ] {
         let (mut host, _) = host();
-        host.eval("test", source, 1000).expect_err("the run halts");
+        host.eval("test", source, 1000, &mut NullHost)
+            .expect_err("the run halts");
         assert_eq!(
             host.take_pending_messages(),
             [(Severity::Trace, "x".to_string())],
@@ -435,6 +455,7 @@ fn output_and_error_text_become_messages_in_the_order_written() {
         "(write-string \"a\\nb\" (current-output-port)) \
          (write-string \"c\\n\" (current-error-port))",
         1000,
+        &mut NullHost,
     )
     .expect("the writes do not raise");
     assert_eq!(
@@ -449,6 +470,7 @@ fn output_and_error_text_become_messages_in_the_order_written() {
         "test",
         "(display \"tail\") (newline) (newline) (display \"end\")",
         1000,
+        &mut NullHost,
     )
     .expect("the writes do not raise");
     assert_eq!(

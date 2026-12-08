@@ -7,7 +7,9 @@ use steel::rerrs::SteelErr;
 use std::rc::Rc;
 
 use super::attribution::{EntryId, Owner, PluginId, Provenance};
-use super::host::EditorHost;
+use super::host::{AsyncProcessHost, EditorHost};
+use super::procedures::RunContext;
+use super::procedures::process::claim_terminal;
 use super::read_only_host::{ReadOnlySession, SessionHost};
 use super::rooted::Callback;
 use super::types::{Effect, QueuedEffect};
@@ -354,6 +356,30 @@ impl<'a> SteelCtx<'a> {
         self.host
             .check_write()
             .map_err(crate::builtins::errors::generic_err)
+    }
+}
+
+impl RunContext for SteelCtx<'_> {
+    fn editor(&mut self) -> &mut dyn EditorHost {
+        &mut *self.host
+    }
+
+    fn while_waiting<R>(&self, wait: impl FnOnce() -> R) -> R {
+        SteelCtx::while_waiting(self, wait)
+    }
+
+    fn log(&mut self, severity: Severity, text: String) {
+        SteelCtx::log(self, severity, text);
+    }
+
+    fn async_process(&mut self) -> Result<&mut dyn AsyncProcessHost, String> {
+        self.host.require_text(|host| host.async_process())
+    }
+
+    /// Only a session that may change the editor claims the terminal.
+    fn claim_terminal(&mut self) -> Result<(), String> {
+        self.host.check_write()?;
+        claim_terminal(&mut *self.host)
     }
 }
 

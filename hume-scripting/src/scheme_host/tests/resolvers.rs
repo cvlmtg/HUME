@@ -24,8 +24,13 @@ pub(super) fn load_with_include(file_name: &str) -> Vec<i64> {
         .expect("the file writes");
     std::fs::write(dir.path().join("sub.scm"), "(define from-sub 2)\n").expect("the file writes");
     let (mut host, _) = host();
-    host.eval("load", &format!("(load {})", scheme_literal(&file)), 1000)
-        .expect("the file loads");
+    host.eval(
+        "load",
+        &format!("(load {})", scheme_literal(&file)),
+        1000,
+        &mut NullHost,
+    )
+    .expect("the file loads");
     vec![
         fixnum(&mut host, "from-file"),
         fixnum(&mut host, "from-sub"),
@@ -63,7 +68,7 @@ static GREETING: &[Library] = &[Library {
 #[test]
 fn an_import_loads_a_shipped_library_by_name() {
     let mut host = SchemeHost::with_libraries(TestClock::new(), GREETING);
-    host.eval("import", "(import (hume greeting))", 1000)
+    host.eval("import", "(import (hume greeting))", 1000, &mut NullHost)
         .expect("the library imports");
     assert_eq!(fixnum(&mut host, "greeting"), 42);
 }

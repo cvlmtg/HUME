@@ -78,9 +78,16 @@ fn a_hash_is_a_hashmap_with_symbol_keys_and_a_symbol_is_the_interned_symbol() {
 #[test]
 fn a_held_value_is_the_value_itself_at_every_depth() {
     let (mut host, _) = host();
-    host.eval("define", "(define original (list 1 2))", 1000)
-        .expect("the definition evaluates");
-    let original = host.eval("read", "original", 1000).expect("it reads");
+    host.eval(
+        "define",
+        "(define original (list 1 2))",
+        1000,
+        &mut NullHost,
+    )
+    .expect("the definition evaluates");
+    let original = host
+        .eval("read", "original", 1000, &mut NullHost)
+        .expect("it reads");
     assert_holds(
         &mut host,
         "(lambda (h l m)

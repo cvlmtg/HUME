@@ -351,38 +351,3 @@ fn optional_hash_entry_false_is_none_hash_is_some() {
         .expect("a hashmap decodes to Some");
     assert_eq!(string_arg(entry.required("a").unwrap(), "f").unwrap(), "1");
 }
-
-// ── cwd_arg ───────────────────────────────────────────────────────────────
-
-#[test]
-fn cwd_arg_false_is_the_editor_cwd() {
-    let got = cwd_arg(SteelVal::BoolV(false), &AbsolutePath::rooted("/ed"), "f").unwrap();
-    assert_eq!(got, AbsolutePath::rooted("/ed").as_path());
-}
-
-#[test]
-fn cwd_arg_resolves_a_relative_path_against_the_editor_cwd() {
-    let ed = tempfile::tempdir().unwrap();
-    let got = cwd_arg(
-        SteelVal::StringV("sub/x".into()),
-        &AbsolutePath::rooted(ed.path()),
-        "f",
-    )
-    .unwrap();
-    assert_eq!(got, ed.path().join("sub").join("x"));
-}
-
-#[test]
-fn cwd_arg_keeps_an_absolute_path() {
-    let (ed, other) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    let arg = SteelVal::StringV(other.path().to_str().unwrap().into());
-    let got = cwd_arg(arg, &AbsolutePath::rooted(ed.path()), "f").unwrap();
-    assert_eq!(got, other.path());
-}
-
-#[test]
-fn cwd_arg_fails_for_a_path_that_cannot_be_made_absolute() {
-    let ed = tempfile::tempdir().unwrap();
-    let arg = SteelVal::StringV(if cfg!(windows) { "Q:x" } else { "missing/../x" }.into());
-    assert!(cwd_arg(arg, &AbsolutePath::rooted(ed.path()), "f").is_err());
-}

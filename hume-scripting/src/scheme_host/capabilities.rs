@@ -21,11 +21,41 @@ pub trait ScriptClock: 'static {
     fn wall_now(&self) -> SystemTime;
 }
 
-/// The text a run wrote, as lines: finished ones, which are messages, and
-/// the last one while it has no line break yet.
+/// How a finished line of a port ended.
+enum LineEnd {
+    /// The script wrote the line break.
+    Written,
+    /// The held output ended the line, at a switch of port or the end of a
+    /// run.
+    Forced,
+}
+
+/// One finished entry of the held output.
+enum Entry {
+    /// A line a port wrote.
+    Line {
+        severity: Severity,
+        text: String,
+        end: LineEnd,
+    },
+    /// A message a native logged.
+    Log { severity: Severity, text: String },
+}
+
+impl Entry {
+    fn into_message(self) -> (Severity, String) {
+        match self {
+            Self::Line { severity, text, .. } | Self::Log { severity, text } => (severity, text),
+        }
+    }
+}
+
+/// The text a run wrote and the messages its natives logged: finished
+/// entries in the order they were made, and the last line of a port while it
+/// has no line break yet.
 #[derive(Default)]
 pub(super) struct HeldOutput {
-    messages: Vec<(Severity, String)>,
+    queue: Vec<Entry>,
     /// The unfinished last line, with the severity of the stream that wrote
     /// it.
     held: Option<(Severity, String)>,
@@ -45,7 +75,11 @@ impl HeldOutput {
         for segment in segments {
             let mut line = self.held.take().map_or_else(String::new, |(_, line)| line);
             line.push_str(segment);
-            self.messages.push((severity, line));
+            self.queue.push(Entry::Line {
+                severity,
+                text: line,
+                end: LineEnd::Written,
+            });
         }
         if !unfinished.is_empty() {
             self.held
@@ -55,13 +89,55 @@ impl HeldOutput {
         }
     }
 
-    /// Finishes the unfinished last line, if there is one, as a message.
+    /// Finishes the unfinished last line, if there is one.
     pub(super) fn end_line(&mut self) {
-        self.messages.extend(self.held.take());
+        if let Some((severity, text)) = self.held.take() {
+            self.queue.push(Entry::Line {
+                severity,
+                text,
+                end: LineEnd::Forced,
+            });
+        }
     }
 
+    /// Queues a message at once. The unfinished line stays held and joins
+    /// the queue when it ends.
+    pub(super) fn log(&mut self, severity: Severity, text: String) {
+        self.queue.push(Entry::Log { severity, text });
+    }
+
+    /// Every finished entry, in the order it was made.
     pub(super) fn take_messages(&mut self) -> Vec<(Severity, String)> {
-        std::mem::take(&mut self.messages)
+        std::mem::take(&mut self.queue)
+            .into_iter()
+            .map(Entry::into_message)
+            .collect()
+    }
+
+    /// The text the ports wrote, finished lines and the unfinished one, in
+    /// order and removed from the output: a line ends in `'\n'` only if the
+    /// script wrote that break. The logged messages stay queued.
+    pub(super) fn take_port_text(&mut self) -> Vec<(Severity, String)> {
+        let mut ported = Vec::new();
+        let mut kept = Vec::new();
+        for entry in self.queue.drain(..) {
+            match entry {
+                Entry::Line {
+                    severity,
+                    text: mut line,
+                    end,
+                } => {
+                    if matches!(end, LineEnd::Written) {
+                        line.push('\n');
+                    }
+                    ported.push((severity, line));
+                }
+                log @ Entry::Log { .. } => kept.push(log),
+            }
+        }
+        self.queue = kept;
+        ported.extend(self.held.take());
+        ported
     }
 }
 
@@ -181,3 +257,6 @@ impl Host for ProcessHost {
         self.environment.clone()
     }
 }
+
+#[cfg(test)]
+mod tests;

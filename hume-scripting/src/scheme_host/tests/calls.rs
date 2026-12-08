@@ -5,7 +5,7 @@ use crate::attribution::{EntryId, PluginId};
 /// `host.call` of `callback` with `args`, whose value is a fixnum.
 fn call_for_fixnum(host: &mut SchemeHost, callback: &Callback, args: Vec<ScriptValue>) -> i64 {
     let rooted = host
-        .call(ScriptCall::new(callback.clone(), args), 1000)
+        .call(ScriptCall::new(callback.clone(), args), 1000, &mut NullHost)
         .unwrap_or_else(|halted| panic!("the call halts: {halted:?}"));
     read_rooted(host, &rooted, |_, value| match value {
         Value::Fixnum(n) => n,
@@ -60,6 +60,7 @@ fn a_captured_callback_survives_collections_and_gets_its_argument_back() {
         "churn",
         "(let loop ((i 0)) (when (< i 100000) (make-vector 10 i) (loop (+ i 1))))",
         1000,
+        &mut NullHost,
     )
     .expect("the churn runs");
     host.interpreter.collect_idle();
@@ -68,6 +69,7 @@ fn a_captured_callback_survives_collections_and_gets_its_argument_back() {
         .call(
             ScriptCall::new(callback, vec![ScriptValue::String("b".into())]),
             1000,
+            &mut NullHost,
         )
         .expect("the call returns");
     let text = read_rooted(&host, &rooted, text_of);
@@ -94,7 +96,7 @@ fn a_call_is_credited_to_the_provenance_of_its_callback() {
         "(lambda () (capture 0 (lambda () 1)))",
     );
     let rooted = host
-        .call(ScriptCall::new(inner, vec![]), 1000)
+        .call(ScriptCall::new(inner, vec![]), 1000, &mut NullHost)
         .expect("the call returns");
     let second = read_rooted(&host, &rooted, |heap, value| {
         heap.opaque::<Captured>(value)
@@ -112,7 +114,7 @@ fn a_call_past_its_budget_is_interrupted_and_the_next_call_goes() {
     let quick = captured(&mut host, 0, "(lambda () 5)");
 
     let started = Instant::now();
-    let outcome = host.call(ScriptCall::new(looping, vec![]), 1000);
+    let outcome = host.call(ScriptCall::new(looping, vec![]), 1000, &mut NullHost);
     assert_eq!(
         outcome,
         Err(Halted::Interrupted(
@@ -131,7 +133,7 @@ fn a_call_past_its_budget_is_interrupted_and_the_next_call_goes() {
 fn a_call_flushes_the_unfinished_line_its_callback_wrote() {
     let (mut host, _) = host();
     let writer = captured(&mut host, 0, r#"(lambda () (display "y"))"#);
-    host.call(ScriptCall::new(writer, vec![]), 1000)
+    host.call(ScriptCall::new(writer, vec![]), 1000, &mut NullHost)
         .expect("the call returns");
     assert_eq!(
         host.take_pending_messages(),
@@ -147,9 +149,11 @@ fn a_procedure_a_datum_eval_made_reports_no_location() {
         1,
         "(eval '(lambda (x) (car x)) (interaction-environment))",
     );
-    let Err(Halted::Error(report)) =
-        host.call(ScriptCall::new(procedure, vec![ScriptValue::Int(1)]), 1000)
-    else {
+    let Err(Halted::Error(report)) = host.call(
+        ScriptCall::new(procedure, vec![ScriptValue::Int(1)]),
+        1000,
+        &mut NullHost,
+    ) else {
         panic!("(car 1) raises");
     };
     assert_eq!(report.lines().count(), 1, "{report}");
