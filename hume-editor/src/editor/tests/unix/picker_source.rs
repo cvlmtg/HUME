@@ -1,6 +1,6 @@
 //! `picker-source-spawn!`'s Rust-side half: drives
 //! `PickerSession::attach_source`/`Editor::drain_picker_source`
-//! directly (no Steel involved; see `picker_source_steel.rs` for the
+//! directly (no Steel involved; see `picker_source_script.rs` for the
 //! end-to-end builtin coverage), so these are unix-only (`sh`/`sleep`).
 
 use super::*;

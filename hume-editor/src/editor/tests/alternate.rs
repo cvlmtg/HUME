@@ -178,9 +178,9 @@ fn colon_unknown_command_with_percent_reports_unknown_command() {
 
 /// A Steel typed command receives `%` expanded to the current file's path.
 #[test]
-fn colon_steel_typed_command_receives_percent_expanded() {
+fn colon_script_typed_command_receives_percent_expanded() {
     let (mut ed, _file) = editor_with_file("-[h]>ello\n", "hello\n");
-    attach_steel(
+    attach_script(
         &mut ed,
         r#"(define-typed-command! "show" "" (lambda (pane arg) (log! 'info arg)))"#,
     );
@@ -198,9 +198,9 @@ fn colon_steel_typed_command_receives_percent_expanded() {
 
 /// `execute_typed` expands `%` the way `:` does.
 #[test]
-fn execute_typed_expands_percent_for_a_steel_typed_command() {
+fn execute_typed_expands_percent_for_a_script_typed_command() {
     let (mut ed, _file) = editor_with_file("-[h]>ello\n", "hello\n");
-    attach_steel(
+    attach_script(
         &mut ed,
         r#"(define-typed-command! "show" "" (lambda (pane arg) (log! 'info arg)))"#,
     );

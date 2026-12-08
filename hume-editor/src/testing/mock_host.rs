@@ -36,9 +36,9 @@ pub struct MockHost {
     /// Grammar names attached via `(register-grammar! …)`.
     pub grammars: rustc_hash::FxHashSet<String>,
     /// Commands registered via `(define-command! …)` during evals.
-    pub registered_cmds: Vec<hume_scripting::SteelCmdDef>,
+    pub registered_cmds: Vec<hume_scripting::ScriptCmdDef>,
     /// Typed commands registered via `(define-typed-command! …)` during evals.
-    pub registered_typed_cmds: Vec<hume_scripting::SteelTypedCmdDef>,
+    pub registered_typed_cmds: Vec<hume_scripting::ScriptTypedCmdDef>,
     /// Names treated as native by `command_is_native`.  Empty by default
     /// (all commands return `Ok(false)`).  Tests populate this to exercise
     /// the `run_command_sync` path.
@@ -280,8 +280,8 @@ impl SettingsHost for MockHost {
         // with no overrides.
         hume::editor::settings::ops::buffer_option_for_test(key, &self.settings)
     }
-    fn steel_command_budget_ms(&self) -> u64 {
-        self.settings.steel_command_budget_ms as u64
+    fn script_command_budget_ms(&self) -> u64 {
+        self.settings.script_command_budget_ms as u64
     }
 }
 
@@ -371,7 +371,7 @@ impl CommandHost for MockHost {
                 kind: *kind,
             })
     }
-    fn register_command(&mut self, def: hume_scripting::SteelCmdDef) -> Result<(), String> {
+    fn register_command(&mut self, def: hume_scripting::ScriptCmdDef) -> Result<(), String> {
         hume_scripting::CommandProc::Mappable(def.body.proc.clone())
             .check_define(&def.name, self.command_holder(&def.name))?;
         self.lazy_cmds.remove(fold(&def.name).as_ref());
@@ -380,7 +380,7 @@ impl CommandHost for MockHost {
     }
     fn register_typed_command(
         &mut self,
-        def: hume_scripting::SteelTypedCmdDef,
+        def: hume_scripting::ScriptTypedCmdDef,
     ) -> Result<(), String> {
         hume_scripting::CommandProc::Typed(def.body.proc.clone())
             .check_define(&def.name, self.command_holder(&def.name))?;

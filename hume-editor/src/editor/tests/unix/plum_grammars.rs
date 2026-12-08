@@ -137,7 +137,7 @@ fn plum_from_folder(data_tmp: &Path, folder: &Path) -> Editor {
         &mut ed,
         data_tmp,
         "",
-        Some(&format!("(hash 'grammar-source {})", steel_path(folder))),
+        Some(&format!("(hash 'grammar-source {})", script_path(folder))),
     );
     type_cmd(&mut ed, ":set buffer language=json");
     ed
@@ -1137,7 +1137,7 @@ fn ensure_grammars_from_init_installs_nothing_that_cannot_load() {
     let folder = one_archive_folder(work.path(), "json", wrong_symbol);
     let data_tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[x]>\n");
-    let config = format!("(hash 'grammar-source {})", steel_path(&folder));
+    let config = format!("(hash 'grammar-source {})", script_path(&folder));
 
     load_with_init(
         &mut ed,

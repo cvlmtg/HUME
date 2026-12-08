@@ -25,7 +25,7 @@ const TAG: &str = r#"(register-hook! 'on-paste
 
 #[test]
 fn p_over_a_selection_pastes_the_handlers_text_as_one_undo_step() {
-    let mut ed = editor_with_steel("-[foo]> bar\n", LINK);
+    let mut ed = editor_with_script("-[foo]> bar\n", LINK);
     seed_ring(&mut ed, &["url"]);
     ed.feed_key(key('p'));
     assert_eq!(state(&ed), "-[[foo](url)]> bar\n");
@@ -35,7 +35,7 @@ fn p_over_a_selection_pastes_the_handlers_text_as_one_undo_step() {
 
 #[test]
 fn capital_p_over_a_selection_pastes_the_handlers_text() {
-    let mut ed = editor_with_steel("-[foo]> bar\n", LINK);
+    let mut ed = editor_with_script("-[foo]> bar\n", LINK);
     seed_ring(&mut ed, &["url"]);
     ed.feed_key(key('P'));
     assert_eq!(state(&ed), "-[[foo](url)]> bar\n");
@@ -43,7 +43,7 @@ fn capital_p_over_a_selection_pastes_the_handlers_text() {
 
 #[test]
 fn a_paste_at_a_cursor_replaces_nothing() {
-    let mut ed = editor_with_steel("-[a]>b\n", TAG);
+    let mut ed = editor_with_script("-[a]>b\n", TAG);
     seed_ring(&mut ed, &["X"]);
     ed.feed_key(key('p'));
     assert_eq!(state(&ed), "a-[X<->]>b\n");
@@ -51,7 +51,7 @@ fn a_paste_at_a_cursor_replaces_nothing() {
 
 #[test]
 fn a_smart_paste_onto_its_own_text_replaces_nothing() {
-    let mut ed = editor_with_steel("-[X]>\n", TAG);
+    let mut ed = editor_with_script("-[X]>\n", TAG);
     seed_ring(&mut ed, &["X"]);
     ed.feed_key(key('p'));
     assert_eq!(state(&ed), "X-[X<->]>\n");
@@ -59,7 +59,7 @@ fn a_smart_paste_onto_its_own_text_replaces_nothing() {
 
 #[test]
 fn a_false_answer_pastes_the_text_as_is() {
-    let mut ed = editor_with_steel(
+    let mut ed = editor_with_script(
         "-[foo]>\n",
         "(register-hook! 'on-paste (lambda (pane pasted previous) #f))",
     );
@@ -70,7 +70,7 @@ fn a_false_answer_pastes_the_text_as_is() {
 
 #[test]
 fn the_kill_ring_keeps_the_pasted_text() {
-    let mut ed = editor_with_steel("-[foo]>\n", LINK);
+    let mut ed = editor_with_script("-[foo]>\n", LINK);
     seed_ring(&mut ed, &["url"]);
     ed.feed_key(key('p'));
     assert_eq!(
@@ -81,7 +81,7 @@ fn the_kill_ring_keeps_the_pasted_text() {
 
 #[test]
 fn each_selection_gets_its_own_value_and_replaced_text() {
-    let mut ed = editor_with_steel("-[ab]> -{cd}>\n", TAG);
+    let mut ed = editor_with_script("-[ab]> -{cd}>\n", TAG);
     ed.state.kill_ring.push(vec!["X", "Y"]);
     ed.feed_key(key('p'));
     assert_eq!(state(&ed), "-[X<ab>]> -{Y<cd>}>\n");
@@ -89,7 +89,7 @@ fn each_selection_gets_its_own_value_and_replaced_text() {
 
 #[test]
 fn a_joined_value_reaches_each_selection_with_its_own_replaced_text() {
-    let mut ed = editor_with_steel("-[ab]> -[cd]> -{ef}>\n", TAG);
+    let mut ed = editor_with_script("-[ab]> -[cd]> -{ef}>\n", TAG);
     ed.state.kill_ring.push(vec!["X", "Y"]);
     ed.feed_key(key('p'));
     assert_eq!(state(&ed), "-[XY<ab>]> -[XY<cd>]> -{XY<ef>}>\n");
@@ -97,7 +97,7 @@ fn a_joined_value_reaches_each_selection_with_its_own_replaced_text() {
 
 #[test]
 fn a_whole_lines_answer_gets_its_line_break() {
-    let mut ed = editor_with_steel(
+    let mut ed = editor_with_script(
         "-[a]>b\n",
         "(register-hook! 'on-paste (lambda (pane pasted previous) \"X\"))",
     );
@@ -108,7 +108,7 @@ fn a_whole_lines_answer_gets_its_line_break() {
 
 #[test]
 fn an_empty_whole_lines_answer_pastes_nothing() {
-    let mut ed = editor_with_steel(
+    let mut ed = editor_with_script(
         "-[a]>b\n",
         "(register-hook! 'on-paste (lambda (pane pasted previous) \"\"))",
     );
@@ -119,7 +119,7 @@ fn an_empty_whole_lines_answer_pastes_nothing() {
 
 #[test]
 fn an_empty_whole_lines_answer_over_a_mid_line_selection_keeps_the_line_whole() {
-    let mut ed = editor_with_steel(
+    let mut ed = editor_with_script(
         "a-[bc]>d\n",
         "(register-hook! 'on-paste (lambda (pane pasted previous) \"\"))",
     );
@@ -132,7 +132,7 @@ fn an_empty_whole_lines_answer_over_a_mid_line_selection_keeps_the_line_whole() 
 
 #[test]
 fn ring_cycling_hands_each_entry_the_text_the_paste_replaced() {
-    let mut ed = editor_with_steel("-[foo]>\n", LINK);
+    let mut ed = editor_with_script("-[foo]>\n", LINK);
     seed_ring(&mut ed, &["old", "new"]);
     ed.feed_key(key('p'));
     assert_eq!(state(&ed), "-[[foo](new)]>\n");
@@ -146,7 +146,7 @@ fn ring_cycling_hands_each_entry_the_text_the_paste_replaced() {
 
 #[test]
 fn handlers_run_in_registration_order_on_each_others_text() {
-    let mut ed = editor_with_steel(
+    let mut ed = editor_with_script(
         "-[a]>\n",
         r#"(register-hook! 'on-paste (lambda (pane pasted previous) (string-append pasted "1")))
            (register-hook! 'on-paste (lambda (pane pasted previous) #f))
@@ -159,7 +159,7 @@ fn handlers_run_in_registration_order_on_each_others_text() {
 
 #[test]
 fn a_raising_handler_is_reported_and_the_next_one_still_runs() {
-    let mut ed = editor_with_steel(
+    let mut ed = editor_with_script(
         "-[a]>\n",
         r#"(register-hook! 'on-paste (lambda (pane pasted previous) (error "boom")))
            (register-hook! 'on-paste (lambda (pane pasted previous) (string-append pasted "!")))"#,
@@ -176,7 +176,7 @@ fn a_raising_handler_is_reported_and_the_next_one_still_runs() {
 
 #[test]
 fn an_answer_that_is_not_text_is_reported_and_pastes_the_text_as_is() {
-    let mut ed = editor_with_steel(
+    let mut ed = editor_with_script(
         "-[a]>\n",
         "(register-hook! 'on-paste (lambda (pane pasted previous) 42))",
     );
@@ -195,7 +195,7 @@ fn an_answer_that_is_not_text_is_reported_and_pastes_the_text_as_is() {
 
 #[test]
 fn a_symbol_answer_is_reported_and_pastes_the_text_as_is() {
-    let mut ed = editor_with_steel(
+    let mut ed = editor_with_script(
         "-[a]>\n",
         "(register-hook! 'on-paste (lambda (pane pasted previous) 'foo))",
     );
@@ -214,11 +214,11 @@ fn a_symbol_answer_is_reported_and_pastes_the_text_as_is() {
 
 #[test]
 fn a_handler_stopped_by_the_budget_lets_the_text_paste_as_is() {
-    let mut ed = editor_with_steel(
+    let mut ed = editor_with_script(
         "-[a]>\n",
         "(register-hook! 'on-paste (lambda (pane pasted previous) (let loop () (loop))))",
     );
-    ed.state.settings.steel_command_budget_ms = 50;
+    ed.state.settings.script_command_budget_ms = 50;
     seed_ring(&mut ed, &["X"]);
     ed.feed_key(key('p'));
     assert_eq!(state(&ed), "a-[X]>\n");
@@ -227,13 +227,13 @@ fn a_handler_stopped_by_the_budget_lets_the_text_paste_as_is() {
 
 #[test]
 fn a_script_runs_after_one_whose_paste_handler_ran_out_of_budget() {
-    let mut ed = editor_with_steel(
+    let mut ed = editor_with_script(
         "-[a]>b\n",
         r#"(register-hook! 'on-paste (lambda (pane pasted previous) (let loop () (loop))))
            (define-command! "probe" "" (lambda (pane) (paste-text! pane "X")))
            (define-command! "step" "" (lambda (pane) (call! "move-right" pane)))"#,
     );
-    ed.state.settings.steel_command_budget_ms = 50;
+    ed.state.settings.script_command_budget_ms = 50;
     ed.execute_keymap_command("probe", Count::typed(1), false);
     ed.execute_keymap_command("step", Count::typed(1), false);
     assert_eq!(state(&ed), "Xa-[b]>\n");
@@ -243,7 +243,7 @@ fn a_script_runs_after_one_whose_paste_handler_ran_out_of_budget() {
 /// at `-[a]>`: what `p` gives when the handler raised and the paste went in
 /// as it was.
 fn pasted_past_handler(body: &str) -> Editor {
-    let mut ed = editor_with_steel(
+    let mut ed = editor_with_script(
         "-[a]>\n",
         &format!(
             r#"(register-hook! 'on-paste
@@ -274,7 +274,7 @@ fn a_handler_cannot_run_an_editor_command() {
 
 #[test]
 fn a_command_a_handler_calls_cannot_change_the_editor() {
-    let mut ed = editor_with_steel(
+    let mut ed = editor_with_script(
         "-[a]>\n",
         r#"(define-command! "probe" ""
              (lambda (pane) (log! 'warning "probe ran") (call! "move-right" pane)))
@@ -393,7 +393,7 @@ fn a_handler_cannot_queue_an_editor_change() {
 
 #[test]
 fn a_handler_can_read_the_editor() {
-    let mut ed = editor_with_steel(
+    let mut ed = editor_with_script(
         "-[a]>\n",
         r#"(register-hook! 'on-paste
              (lambda (pane pasted previous)
@@ -407,7 +407,7 @@ fn a_handler_can_read_the_editor() {
 
 #[test]
 fn a_handler_can_read_a_register() {
-    let mut ed = editor_with_steel(
+    let mut ed = editor_with_script(
         "-[a]>\n",
         r#"(register-hook! 'on-paste
              (lambda (pane pasted previous) (string-append pasted (car (read-register "3")))))"#,
@@ -436,7 +436,7 @@ fn a_handler_that_catches_a_refusal_pastes_the_text_as_is() {
 
 #[test]
 fn a_script_can_change_the_editor_after_its_paste_handlers_ran() {
-    let mut ed = editor_with_steel(
+    let mut ed = editor_with_script(
         "-[a]>bc\n",
         &format!(
             r#"{TAG}
@@ -451,7 +451,7 @@ fn a_script_can_change_the_editor_after_its_paste_handlers_ran() {
 
 #[test]
 fn a_script_can_change_the_editor_after_a_paste_handler_raised() {
-    let mut ed = editor_with_steel(
+    let mut ed = editor_with_script(
         "-[a]>bc\n",
         r#"(register-hook! 'on-paste (lambda (pane pasted previous) (error "boom")))
            (define-command! "probe" ""
@@ -483,7 +483,7 @@ fn a_handler_takes_the_pane_and_both_texts() {
 
 #[test]
 fn a_terminal_paste_over_a_selection_pastes_the_handlers_text_as_one_undo_step() {
-    let mut ed = editor_with_steel("-[foo]> bar\n", LINK);
+    let mut ed = editor_with_script("-[foo]> bar\n", LINK);
     ed.feed_paste("url");
     assert_eq!(text(&ed), "[foo](url) bar\n");
     ed.feed_key(key('u'));
@@ -492,7 +492,7 @@ fn a_terminal_paste_over_a_selection_pastes_the_handlers_text_as_one_undo_step()
 
 #[test]
 fn an_insert_mode_paste_lands_in_the_insert_sessions_undo_step() {
-    let mut ed = editor_with_steel("-[a]>\n", TAG);
+    let mut ed = editor_with_script("-[a]>\n", TAG);
     ed.feed_keys([key('i'), key('Q')]);
     ed.feed_paste("X");
     ed.feed_key(key_esc());
@@ -505,7 +505,7 @@ fn an_insert_mode_paste_lands_in_the_insert_sessions_undo_step() {
 
 #[test]
 fn paste_text_lands_the_handlers_text_before_the_script_goes_on() {
-    let mut ed = editor_with_steel(
+    let mut ed = editor_with_script(
         "-[foo]>\n",
         &format!(
             r#"{LINK}
@@ -526,7 +526,7 @@ fn paste_text_lands_the_handlers_text_before_the_script_goes_on() {
 
 #[test]
 fn a_paste_command_called_from_a_script_lands_the_handlers_text() {
-    let mut ed = editor_with_steel(
+    let mut ed = editor_with_script(
         "-[foo]>\n",
         &format!(
             r#"{LINK}
@@ -548,7 +548,7 @@ fn a_paste_command_called_from_a_script_lands_the_handlers_text() {
 
 #[test]
 fn dot_repeat_hands_the_handler_the_new_selections_text() {
-    let mut ed = editor_with_steel("-[foo]> bar\n", LINK);
+    let mut ed = editor_with_script("-[foo]> bar\n", LINK);
     seed_ring(&mut ed, &["url"]);
     ed.feed_key(key('p'));
     select_marked(&mut ed, "[foo](url) -[bar]>\n");
@@ -558,7 +558,7 @@ fn dot_repeat_hands_the_handler_the_new_selections_text() {
 
 #[test]
 fn dot_repeat_of_an_insert_mode_paste_runs_the_handler_again() {
-    let mut ed = editor_with_steel("-[a]>b\n", TAG);
+    let mut ed = editor_with_script("-[a]>b\n", TAG);
     ed.feed_key(key('i'));
     ed.feed_paste("X");
     ed.feed_key(key_esc());
@@ -656,7 +656,7 @@ fn more_answers_than_selections_are_refused() {
 
 #[test]
 fn ring_cycling_newer_hands_each_entry_the_text_the_paste_replaced() {
-    let mut ed = editor_with_steel("-[foo]>\n", LINK);
+    let mut ed = editor_with_script("-[foo]>\n", LINK);
     seed_ring(&mut ed, &["old", "new"]);
     ed.feed_keys([key('p'), key('['), key(']')]);
     assert_eq!(state(&ed), "-[[foo](new)]>\n");
@@ -664,7 +664,7 @@ fn ring_cycling_newer_hands_each_entry_the_text_the_paste_replaced() {
 
 #[test]
 fn a_terminal_paste_into_a_prompt_runs_no_handler() {
-    let mut ed = editor_with_steel("-[a]>\n", TAG);
+    let mut ed = editor_with_script("-[a]>\n", TAG);
     ed.feed_key(key(':'));
     ed.feed_paste("X");
     assert_eq!(minibuf_input(&ed), "X");
@@ -673,7 +673,7 @@ fn a_terminal_paste_into_a_prompt_runs_no_handler() {
 #[test]
 fn a_paste_into_a_read_only_buffer_is_refused_before_any_handler_runs() {
     let mut ed = read_only_editor_from("-[a]>\n");
-    attach_steel(
+    attach_script(
         &mut ed,
         r#"(register-hook! 'on-paste
              (lambda (pane pasted previous) (log! 'warning "handler ran") #f))"#,
@@ -690,7 +690,7 @@ fn a_paste_into_a_read_only_buffer_is_refused_before_any_handler_runs() {
 
 #[test]
 fn a_paste_with_the_completion_menu_open_runs_the_handlers() {
-    let mut ed = editor_with_steel("-[a]>b\n", TAG);
+    let mut ed = editor_with_script("-[a]>b\n", TAG);
     ed.feed_key(key('i'));
     open_completion_session(&mut ed, &["alpha"]);
     assert!(ed.state.input.buffer_completion().is_some());

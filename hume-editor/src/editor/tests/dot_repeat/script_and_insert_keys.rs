@@ -17,14 +17,14 @@ use pretty_assertions::assert_eq;
 /// follows), so the default around-word span is bare "bar". Then `.` replays
 /// `del-sel` on that selection, leaving " \n".
 ///
-/// If `meta().repeatable` returned `false` for `SteelBacked`,
+/// If `meta().repeatable` returned `false` for `ScriptBacked`,
 /// the recorded change would be `None` (no prior recording), so `.` would
 /// be a no-op and "bar" would survive. The name assertion covers the other
 /// case: if the outer name didn't win the slot, the buffer result would be
 /// the same but the recorded change would name the inner `"delete"`.
 #[test]
-fn steel_dot_repeatable_round_trip() {
-    let mut ed = editor_with_steel(
+fn script_dot_repeatable_round_trip() {
+    let mut ed = editor_with_script(
         "-[foo]> bar\n",
         r#"(define-command! "del-sel" ""
              (lambda () (call! "delete" (focused-pane)))
@@ -40,7 +40,7 @@ fn steel_dot_repeatable_round_trip() {
     assert_eq!(
         ed.state.last_action().map(|a| a.command.as_ref()),
         Some("del-sel"),
-        "outer Steel command must win the repeat slot over the inner 'delete'"
+        "outer script command must win the repeat slot over the inner 'delete'"
     );
 
     // Select "bar" then press `.`: replay must delete the current selection.
@@ -49,7 +49,7 @@ fn steel_dot_repeatable_round_trip() {
     assert_eq!(
         ed.doc().text().to_string(),
         " \n",
-        "`.` must replay the Steel command and delete the current selection"
+        "`.` must replay the script command and delete the current selection"
     );
 }
 
@@ -58,7 +58,7 @@ fn steel_dot_repeatable_round_trip() {
 /// selected character with the first digit of its `count`, so the text shows
 /// what each run saw.
 #[test]
-fn steel_dot_repeat_passes_the_recorded_count() {
+fn script_dot_repeat_passes_the_recorded_count() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[a]>bc\n");
     run(
@@ -87,12 +87,12 @@ fn steel_dot_repeat_passes_the_recorded_count() {
 /// A plain `define-command!` (non-repeatable) must not overwrite
 /// the recorded change set by a prior native edit.
 ///
-/// If `meta().repeatable` returned `true` for `SteelBacked`, running the
+/// If `meta().repeatable` returned `true` for `ScriptBacked`, running the
 /// Steel command would stamp the recorded change with its name; the
 /// subsequent `.` would replay the Steel command instead of the native delete.
 #[test]
-fn steel_command_is_not_repeatable() {
-    let mut ed = editor_with_steel(
+fn script_command_is_not_repeatable() {
+    let mut ed = editor_with_script(
         "-[foo]> bar\n",
         r#"(define-command! "del-sel" "" (lambda () (call! "delete" (focused-pane))))"#,
     );
@@ -113,19 +113,19 @@ fn steel_command_is_not_repeatable() {
     assert_eq!(
         ed.state.last_action().map(|a| a.command.as_ref()),
         Some("delete"),
-        "Steel command must not overwrite the recorded change"
+        "script command must not overwrite the recorded change"
     );
 }
 
 /// A plain `define-command!` (non-repeatable) must NOT overwrite
 /// the recorded change set by a prior native edit.
 ///
-/// If `meta().repeatable` were `true` for every `SteelBacked` command, the
+/// If `meta().repeatable` were `true` for every `ScriptBacked` command, the
 /// non-repeatable Steel command would overwrite the recorded change and
 /// the subsequent `.` would replay it.
 #[test]
-fn non_repeatable_steel_does_not_hijack_dot() {
-    let mut ed = editor_with_steel(
+fn non_repeatable_script_does_not_hijack_dot() {
+    let mut ed = editor_with_script(
         "-[foo]> bar\n",
         r#"(define-command! "noop-move" "" (lambda () (call! "move-right" (focused-pane))))"#,
     );
@@ -146,7 +146,7 @@ fn non_repeatable_steel_does_not_hijack_dot() {
     assert_eq!(
         ed.state.last_action().map(|a| a.command.as_ref()),
         Some("delete"),
-        "non-repeatable Steel command must not overwrite the recorded change"
+        "non-repeatable script command must not overwrite the recorded change"
     );
 
     // `.` must still delete "bar".
@@ -154,7 +154,7 @@ fn non_repeatable_steel_does_not_hijack_dot() {
     ed.feed_key(key('.'));
     assert!(
         !ed.doc().text().to_string().contains("bar"),
-        "`.` must repeat the native delete, not the non-repeatable Steel command"
+        "`.` must repeat the native delete, not the non-repeatable script command"
     );
 }
 
@@ -208,7 +208,7 @@ fn dot_repeats_ctrl_w_inside_insert() {
 /// native binding like `Ctrl-w`. The expected result is derived the same way
 /// as in `dot_repeats_ctrl_w_inside_insert`.
 #[test]
-fn steel_insert_binding_calling_native_command_is_recorded_for_dot_repeat() {
+fn script_insert_binding_calling_native_command_is_recorded_for_dot_repeat() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("(-[foo]>) (bar)\n");
     run(

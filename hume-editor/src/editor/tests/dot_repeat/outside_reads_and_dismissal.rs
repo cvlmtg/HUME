@@ -142,7 +142,7 @@ fn dot_repeats_both_reads_a_binding_and_its_callback_make() {
 /// A repeatable command that opened a menu, then `key`, which dismisses
 /// the menu and runs as a key of its own.
 fn dismiss_a_recorded_menu_with(key: KeyEvent) -> Editor {
-    let mut ed = editor_with_steel(
+    let mut ed = editor_with_script(
         "-[h]>ello\nworld\n",
         r#"(define-command! "menu" ""
              (lambda (pane)
@@ -255,8 +255,8 @@ fn a_refused_picker_in_an_insert_binding_leaves_the_next_change_recordable() {
 /// still owns that session: its keys record into its own change, never into
 /// the change recorded before it.
 #[test]
-fn a_failed_steel_body_that_opened_insert_keeps_its_session_keys() {
-    let mut ed = editor_with_steel(
+fn a_failed_script_body_that_opened_insert_keeps_its_session_keys() {
+    let mut ed = editor_with_script(
         "-[f]>oo bar\n",
         r#"(define-command! "ins-boom" ""
              (lambda (pane) (call! "insert-before" pane) (error "boom"))

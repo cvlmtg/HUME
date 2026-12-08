@@ -205,15 +205,15 @@ fn run_command_line(ed: &mut Editor, input: &str) -> Result<(), CommandError> {
                 None => run(ed),
             };
         }
-        TypedBody::Steel(body) => body.clone(),
+        TypedBody::Script(body) => body.clone(),
         // Activated before the refusal, which reads the lambda's arity.
         TypedBody::Lazy(plugin) => {
             let plugin = plugin.clone();
             ed.resolve_lazy_typed(&plugin, &name)?
         }
     };
-    let input = Takes::of_steel(&body).accept(&name, arg, force, |a| expand(ed, a))?;
-    ed.run_typed_steel_command(&name, body, &input)
+    let input = Takes::of_script(&body).accept(&name, arg, force, |a| expand(ed, a))?;
+    ed.run_typed_script_command(&name, body, &input)
 }
 
 // ── Typed-command helpers ─────────────────────────────────────────────────────

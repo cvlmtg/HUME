@@ -120,7 +120,7 @@ enum Responder {
     /// A Steel callback, given `(err result)` or `(err results)` by mode,
     /// and the request's hold on its `#:tracked` position, dropped once the
     /// callback has run or will never run.
-    Steel {
+    Script {
         callback: hume_scripting::Callback,
         tracked: Option<TrackedHold>,
     },
@@ -345,7 +345,7 @@ impl EditorState {
             method: req.method,
             mode: req.mode,
             supersede,
-            responder: Responder::Steel {
+            responder: Responder::Script {
                 callback: req.callback,
                 tracked: req.tracked,
             },
@@ -640,7 +640,7 @@ impl EditorState {
             return;
         }
         let (callback, tracked) = match delivery.responder {
-            Responder::Steel { callback, tracked } => (callback, tracked),
+            Responder::Script { callback, tracked } => (callback, tracked),
             Responder::Rust(respond) => {
                 let slot = delivery
                     .slots

@@ -106,8 +106,8 @@ fn a_refused_repeatable_command_leaves_no_recording_scope() {
 /// A repeatable Steel command whose body fails runs no recording scope once
 /// it returns, so the next repeatable command records its own change.
 #[test]
-fn a_failed_steel_body_leaves_the_next_change_recordable() {
-    let mut ed = editor_with_steel(
+fn a_failed_script_body_leaves_the_next_change_recordable() {
+    let mut ed = editor_with_script(
         "-[f]>oo bar\n",
         r#"(define-command! "boom" "" (lambda (pane) (error "boom")) #:repeatable #t)"#,
     );

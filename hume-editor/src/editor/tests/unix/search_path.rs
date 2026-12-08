@@ -122,7 +122,7 @@ fn define_inline_go(
             r#"(define-command! "go" "" (lambda ()
                  (run-inline-output! "{PROBE}" (list "-c" ": > \"$1\"" "{PROBE}" {})))
                  #:inline-output {})"#,
-            steel_path(record),
+            script_path(record),
             if inline_output { "#t" } else { "#f" }
         ),
     );

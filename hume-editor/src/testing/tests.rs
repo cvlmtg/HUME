@@ -5,11 +5,11 @@ mod mock_host {
     use hume_scripting::GrammarReg;
     use hume_scripting::host::{CommandHost, LanguageHost};
 
-    fn cmd_def(name: &str) -> hume_scripting::SteelCmdDef {
-        hume_scripting::SteelCmdDef {
+    fn cmd_def(name: &str) -> hume_scripting::ScriptCmdDef {
+        hume_scripting::ScriptCmdDef {
             name: name.to_string(),
             doc: String::new(),
-            body: hume_scripting::SteelCmdBody {
+            body: hume_scripting::ScriptCmdBody {
                 arity: 0,
                 is_variadic: false,
                 inline_output: false,

@@ -27,7 +27,7 @@ use crate::host::{
     RegisterHost, SelectionInfo, SettingsHost, ShownHandle, StoredLanguage, SyntaxHost, TimerHost,
     UiHost, UndoNode,
 };
-use crate::types::{GrammarReg, SteelCmdDef, SteelTypedCmdDef};
+use crate::types::{GrammarReg, ScriptCmdDef, ScriptTypedCmdDef};
 
 /// Why a session cannot change the editor from its start to its end.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -367,10 +367,10 @@ impl CommandHost for ReadOnlyHost<'_> {
     }
     fn open_dispatch_group(&mut self) {}
     fn close_dispatch_group(&mut self) {}
-    fn register_command(&mut self, _def: SteelCmdDef) -> Result<(), String> {
+    fn register_command(&mut self, _def: ScriptCmdDef) -> Result<(), String> {
         Err(self.refuse())
     }
-    fn register_typed_command(&mut self, _def: SteelTypedCmdDef) -> Result<(), String> {
+    fn register_typed_command(&mut self, _def: ScriptTypedCmdDef) -> Result<(), String> {
         Err(self.refuse())
     }
     fn defined_command(&self, name: &str) -> Option<CommandProc> {
@@ -461,8 +461,11 @@ impl SettingsHost for ReadOnlyHost<'_> {
             .settings()
             .get_buffer_option(key, bid)
     }
-    fn steel_command_budget_ms(&self) -> u64 {
-        self.inner.borrow_mut().settings().steel_command_budget_ms()
+    fn script_command_budget_ms(&self) -> u64 {
+        self.inner
+            .borrow_mut()
+            .settings()
+            .script_command_budget_ms()
     }
 }
 

@@ -511,7 +511,7 @@ fn callback_error_lands_in_message_log_not_a_crash() {
 
     let log = ed.state.message_log.format_for_display();
     assert!(
-        log.contains("steel call error"),
+        log.contains("callback error: "),
         "an erroring callback must be reported, not crash the editor: {log:?}"
     );
 }
@@ -848,7 +848,7 @@ fn queued_callback_reanchors_against_an_earlier_sibling_in_the_same_batch() {
 
     let other = file_dir.path().join("other.txt");
     std::fs::write(&other, "abc\n").unwrap();
-    let other_path = steel_path(&other);
+    let other_path = script_path(&other);
 
     let mut host = ScriptingHost::for_testing(&Dirs::none());
     eval_with_real_host(

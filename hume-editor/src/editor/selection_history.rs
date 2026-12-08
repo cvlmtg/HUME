@@ -401,7 +401,7 @@ impl EditorState {
         }
     }
 
-    /// End the running Steel session's group: store the selections each
+    /// End the running script session's group: store the selections each
     /// pane it changed through native commands deferred, for the panes and
     /// buffers still open.
     ///
@@ -411,7 +411,7 @@ impl EditorState {
         let group = self
             .selection_group
             .take()
-            .expect("a Steel session's group is open");
+            .expect("a script session's group is open");
         for (pid, bid) in group {
             if let Some(pane_state) = self.panes.entries.pair_mut(pid, bid) {
                 pane_state.record_deferred_selections(self.buffers.get(bid).text());

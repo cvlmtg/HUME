@@ -520,7 +520,7 @@ const TWO_COPIES: &str = r#"(define-command! "two-copies" "" (lambda (pane)
 #[test]
 fn a_script_command_records_one_entry() {
     let mut ed = editor_from("-[a]>bc\ndef\nghi\njkl\n");
-    attach_steel(&mut ed, TWO_COPIES);
+    attach_script(&mut ed, TWO_COPIES);
     press(&mut ed, "x");
     let selected = state(&ed);
     call(&mut ed, "two-copies");
@@ -534,7 +534,7 @@ fn a_script_command_records_one_entry() {
 #[test]
 fn two_script_commands_record_two_entries() {
     let mut ed = editor_from("-[a]>bc\ndef\nghi\njkl\nmno\n");
-    attach_steel(&mut ed, TWO_COPIES);
+    attach_script(&mut ed, TWO_COPIES);
     let mut reference = editor_from("-[a]>bc\ndef\nghi\njkl\nmno\n");
     press(&mut reference, "xCC");
     let two_copies = state(&reference);
@@ -555,7 +555,7 @@ fn two_script_commands_record_two_entries() {
 #[test]
 fn extending_then_copying_in_a_script_keeps_the_selection_it_started_from() {
     let mut ed = editor_from("-[a]>bc\ndef\nghi\njkl\n");
-    attach_steel(
+    attach_script(
         &mut ed,
         r#"(define-command! "grow-and-copy" "" (lambda (pane)
              (call! "move-right" pane 1 #t)
@@ -574,7 +574,7 @@ fn extending_then_copying_in_a_script_keeps_the_selection_it_started_from() {
 #[test]
 fn a_failed_script_command_records_one_entry() {
     let mut ed = editor_from("-[a]>bc\ndef\nghi\njkl\n");
-    attach_steel(
+    attach_script(
         &mut ed,
         r#"(define-command! "copies-then-fails" "" (lambda (pane)
              (call! "copy-selection-on-next-line" pane)
@@ -594,7 +594,7 @@ fn a_failed_script_command_records_one_entry() {
 #[test]
 fn a_timer_callback_records_one_entry() {
     let mut ed = editor_from("-[a]>bc\ndef\nghi\njkl\n");
-    attach_steel(
+    attach_script(
         &mut ed,
         r#"(define-command! "copies-later" "" (lambda (pane)
              (after! 0 (lambda ()
@@ -615,7 +615,7 @@ fn a_timer_callback_records_one_entry() {
 #[test]
 fn a_script_that_closes_the_pane_it_selected_in_leaves_the_other_pane_alone() {
     let mut ed = editor_from("-[a]>bc\ndef\nghi\njkl\n");
-    attach_steel(
+    attach_script(
         &mut ed,
         r#"(define-command! "copy-and-close" "" (lambda (pane)
              (call! "copy-selection-on-next-line" pane)
@@ -637,7 +637,7 @@ fn a_script_that_closes_the_pane_it_selected_in_leaves_the_other_pane_alone() {
 #[test]
 fn a_script_command_of_motions_is_navigation() {
     let mut ed = editor_from("-[a]>bcdefgh\nxyz\n");
-    attach_steel(
+    attach_script(
         &mut ed,
         r#"(define-command! "three-right" "" (lambda (pane)
              (call! "move-right" pane)

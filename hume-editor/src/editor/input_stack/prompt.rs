@@ -116,7 +116,7 @@ impl Layer for PromptLayer {
     /// `prompt!` session is open, naming this layer as `truncate_layers`'s
     /// own target. `#f` is the right answer either way, so `why` doesn't
     /// change what fires, only how it was reached. The explicit accept/
-    /// cancel path (`finish_steel_prompt`) never runs this: it takes the
+    /// cancel path (`finish_script_prompt`) never runs this: it takes the
     /// layer *by value* via `EditorState::take_layer`, firing its own
     /// callback explicitly instead.
     fn tear_down(mut self: Box<Self>, state: &mut EditorState, _view: &EngineView, _why: Removal) {
@@ -132,7 +132,7 @@ impl Layer for PromptLayer {
 
 pub(in crate::editor) fn prompt_input(ed: &mut Editor, r: LayerRef, ev: InputEvent) {
     if let Some(event) = minibuf::command_line_input(ed, r, ev) {
-        handle_steel_prompt_event(ed, r, event);
+        handle_script_prompt_event(ed, r, event);
     }
 }
 
@@ -140,12 +140,12 @@ pub(in crate::editor) fn prompt_input(ed: &mut Editor, r: LayerRef, ev: InputEve
 /// rather than a `:` command line: no history, no completion, no
 /// directory-descend special case. Exactly one `(callback text-or-#f)`
 /// call fires, on Confirm or on any of the cancel paths.
-fn handle_steel_prompt_event(ed: &mut Editor, r: LayerRef, event: MiniBufferEvent) {
+fn handle_script_prompt_event(ed: &mut Editor, r: LayerRef, event: MiniBufferEvent) {
     match event {
         MiniBufferEvent::Cancel
         | MiniBufferEvent::ConfirmEmpty
-        | MiniBufferEvent::BackspaceOnEmpty => finish_steel_prompt(ed, r, None),
-        MiniBufferEvent::Confirm(text) => finish_steel_prompt(ed, r, Some(text)),
+        | MiniBufferEvent::BackspaceOnEmpty => finish_script_prompt(ed, r, None),
+        MiniBufferEvent::Confirm(text) => finish_script_prompt(ed, r, Some(text)),
         // Plain editing (char typed/deleted, cursor moved) is already
         // applied by `MiniBuffer::handle_key`; nothing further to do.
         MiniBufferEvent::Line(_) => {}
@@ -157,7 +157,7 @@ fn handle_steel_prompt_event(ed: &mut Editor, r: LayerRef, event: MiniBufferEven
 /// `tear_down` (unlike `truncate_layers`), so this doesn't double-fire
 /// against `PromptLayer::tear_down`'s own `#f` fire for the incidental
 /// case.
-fn finish_steel_prompt(ed: &mut Editor, r: LayerRef, text: Option<String>) {
+fn finish_script_prompt(ed: &mut Editor, r: LayerRef, text: Option<String>) {
     let mut prompt = ed.state.take_layer::<PromptLayer>(&ed.view, r);
     prompt.fire(&mut ed.state, text);
 }

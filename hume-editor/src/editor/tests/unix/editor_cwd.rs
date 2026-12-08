@@ -79,7 +79,7 @@ fn run_inline_output_defaults_to_the_editor_cwd() {
             r#"(define-command! "go" "" (lambda ()
                  (run-inline-output! "sh" (list "-c" "pwd > \"$1\"" "sh" {})))
                  #:inline-output #t)"#,
-            steel_path(&record)
+            script_path(&record)
         ),
     );
 

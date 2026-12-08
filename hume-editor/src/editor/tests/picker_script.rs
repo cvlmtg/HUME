@@ -616,7 +616,7 @@ fn picker_accept_switching_to_shorter_buffer_mid_frame_does_not_panic() {
 
     let small = tmp.path().join("small.md");
     std::fs::write(&small, "hi\n").unwrap();
-    let path = steel_path(&small);
+    let path = script_path(&small);
 
     // A picker handler that opens a file and switches to it.
     run(
@@ -671,7 +671,7 @@ fn picker_accept_switching_buffers_mid_frame_scrolls_new_buffer_into_view() {
     let content: String = (0..100).map(|n| format!("line {n}\n")).collect();
     let tall = tmp.path().join("tall.md");
     std::fs::write(&tall, &content).unwrap();
-    let path = steel_path(&tall);
+    let path = script_path(&tall);
 
     // The Enter binding switches buffers, then jumps to the last line. Both must
     // land on the NEW buffer within the same prepare_frame the switch runs in.

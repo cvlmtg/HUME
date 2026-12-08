@@ -60,7 +60,7 @@ fn call_native_zero_count_decodes_to_none() {
     assert_eq!(
         *count,
         Count::UNTYPED,
-        "count 0 from Steel must decode to an untyped count, not a count of one"
+        "count 0 from script must decode to an untyped count, not a count of one"
     );
 }
 

@@ -155,7 +155,7 @@ whose signs are turned off before any appeared never reserves a gutter slot.
 ## Branch tracking (`branch.scm`)
 
 A second, simpler pipeline next to `diff.scm`'s. It runs `git rev-parse --abbrev-ref HEAD`
-and pushes the result to the `"steel:git-branch"` statusline element, not into the diff
+and pushes the result to the `"custom:git-branch"` statusline element, not into the diff
 renderings or a decoration setter. A branch name is shown only for the focused buffer, so
 the fetch runs on:
 
@@ -166,7 +166,7 @@ the fetch runs on:
 - `on-focus-gained`, for a checkout made in another terminal.
 
 Branch tracking has no on/off flag: placing the element is the switch. `refresh-branch!`
-checks `branch-element-placed?` (whether `"steel:git-branch"` is one of the statusline
+checks `branch-element-placed?` (whether `"custom:git-branch"` is one of the statusline
 option's left, center or right elements) before it spawns anything. Nothing places the
 element by default, so an unconditional fetch would spawn `git` on every focus change and
 save for work nobody can see.

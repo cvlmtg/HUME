@@ -210,7 +210,41 @@ fn a_raising_hook_handler_does_not_drop_the_next_handler_for_the_same_event() {
         "the second handler must still run despite the first raising: {log:?}"
     );
     assert!(
-        log.contains("hook error") || log.contains("steel call error"),
+        log.contains("hook error: "),
         "the first handler's raise must still be reported, not silently swallowed: {log:?}"
+    );
+}
+
+/// Every failing handler of one fired event reports as a hook error, the
+/// second one through the batch runner rather than the editor.
+#[test]
+fn a_second_failing_hook_handler_logs_a_hook_error() {
+    use crate::testing::MockHost;
+    use hume_scripting::ScriptingHost;
+
+    let mut ed = editor_from("-[a]>b\n");
+    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut mock = MockHost::new();
+    host.eval_source(
+        r#"(register-hook! 'on-buffer-save (lambda (bid) (car '())))
+           (register-hook! 'on-buffer-save (lambda (bid) (car '())))"#,
+        &mut mock,
+    )
+    .unwrap();
+    ed.scripting = Some(host);
+
+    let bid = ed.focused_buffer_id();
+    ed.queue_buffer_save(bid);
+    ed.settle();
+
+    let log = ed.state.message_log.format_for_display();
+    assert_eq!(
+        log.matches("hook error: ").count(),
+        2,
+        "both failing handlers must log a hook error: {log:?}"
+    );
+    assert!(
+        !log.contains("callback error: "),
+        "a hook handler's failure is not a callback failure: {log:?}"
     );
 }

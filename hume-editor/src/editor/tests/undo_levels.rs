@@ -61,7 +61,7 @@ fn new_buffer_inherits_undo_levels() {
 // ── Steel `(set-option! "undo-levels" …)` ────────────────────────────────
 
 #[test]
-fn steel_set_option_applies_undo_levels() {
+fn script_set_option_applies_undo_levels() {
     // set-option! routes through EditorHostImpl::set_global_option ->
     // settings::ops::apply_global, which resyncs every open buffer's cap
     // inline, no separate pickup step needed after eval returns.

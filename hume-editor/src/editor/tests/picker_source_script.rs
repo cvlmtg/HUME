@@ -1,7 +1,7 @@
 // The Steel surface for `picker-source-spawn!`.
 // Portable half: the token gate, the empty-cmd/spawn-failure raise paths;
 // none of these ever actually spawn a live child, so they need no `sh`.
-// See `tests/unix/picker_source_steel.rs` for the real-spawn end-to-end
+// See `tests/unix/picker_source_script.rs` for the real-spawn end-to-end
 // coverage (happy path, #:nul, nonzero exit, kill-on-close).
 
 use super::*;

@@ -2,7 +2,7 @@
 //! dispatch, and Steel command registration.
 
 use crate::editor::registry::{
-    ArgExpansion, MappableCommand, SteelCommand, TypedBody, TypedCommand,
+    ArgExpansion, MappableCommand, ScriptCommand, TypedBody, TypedCommand,
 };
 
 use super::EditorHostImpl;
@@ -14,13 +14,13 @@ impl<'a> CommandHost for EditorHostImpl<'a> {
         self.state.config.registry.holder(name)
     }
 
-    fn register_command(&mut self, def: hume_scripting::SteelCmdDef) -> Result<(), String> {
+    fn register_command(&mut self, def: hume_scripting::ScriptCmdDef) -> Result<(), String> {
         CommandProc::Mappable(def.body.proc.clone())
             .check_define(&def.name, self.state.config.registry.holder(&def.name))?;
         self.state
             .config
             .registry
-            .register(MappableCommand::SteelBacked(SteelCommand {
+            .register(MappableCommand::ScriptBacked(ScriptCommand {
                 name: def.name.into(),
                 doc: def.doc.into(),
                 body: def.body,
@@ -30,7 +30,7 @@ impl<'a> CommandHost for EditorHostImpl<'a> {
 
     fn register_typed_command(
         &mut self,
-        def: hume_scripting::SteelTypedCmdDef,
+        def: hume_scripting::ScriptTypedCmdDef,
     ) -> Result<(), String> {
         CommandProc::Typed(def.body.proc.clone())
             .check_define(&def.name, self.state.config.registry.holder(&def.name))?;
@@ -41,7 +41,7 @@ impl<'a> CommandHost for EditorHostImpl<'a> {
                 name: def.name.into(),
                 doc: def.doc.into(),
                 aliases: &[],
-                body: TypedBody::Steel(def.body),
+                body: TypedBody::Script(def.body),
                 completer: def.completer.map(std::borrow::Cow::Owned),
                 arg_expansion: ArgExpansion::Paths,
             })
@@ -49,7 +49,7 @@ impl<'a> CommandHost for EditorHostImpl<'a> {
     }
 
     fn defined_command(&self, name: &str) -> Option<hume_scripting::CommandProc> {
-        self.state.config.registry.steel_proc(name)
+        self.state.config.registry.script_proc(name)
     }
 
     fn unregister_commands_registered_in(
@@ -135,7 +135,7 @@ impl<'a> CommandHost for EditorHostImpl<'a> {
 
     fn open_dispatch_group(&mut self) {
         let previous = self.state.selection_group.replace(Vec::new());
-        assert!(previous.is_none(), "Steel sessions never nest");
+        assert!(previous.is_none(), "script sessions never nest");
     }
 
     fn close_dispatch_group(&mut self) {

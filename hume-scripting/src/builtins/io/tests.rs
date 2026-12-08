@@ -48,7 +48,7 @@ fn print_reaches_the_terminal_from_a_required_module() {
     let mut host = ScriptingHost::for_testing(&Dirs::none());
     let mut store = CommandStoreHost::default();
     let escaped_path =
-        crate::steel_path_literal(&plugin_path).expect("plugin path must not contain '\"'");
+        crate::script_path_literal(&plugin_path).expect("plugin path must not contain '\"'");
     host.eval_source(&format!(r#"(require {escaped_path})"#), &mut store)
         .expect("requiring the plugin file must not error");
     let mut recording_host = RecordingInlineOutputHost::default();

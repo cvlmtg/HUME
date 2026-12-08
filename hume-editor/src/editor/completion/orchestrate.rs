@@ -105,7 +105,7 @@ impl EditorState {
     /// `tear_down`, and an accept.
     pub(in crate::editor) fn end_completion_session(&mut self, session: &mut impl EndingSession) {
         let cancels = session.end_requests(&self.config.completion_sources);
-        self.queue_steel_calls(cancels);
+        self.queue_script_calls(cancels);
     }
 
     /// Queues the `#:cancel` calls for every request the open session has
@@ -121,7 +121,7 @@ impl EditorState {
         if let Some(session) = self.input.minibuf_completion_mut() {
             cancels.extend(session.take_cancels(sources));
         }
-        self.queue_steel_calls(cancels);
+        self.queue_script_calls(cancels);
     }
 
     // ── Buffer target ────────────────────────────────────────────────────────
@@ -567,10 +567,10 @@ impl EditorState {
         }
     }
 
-    /// Queues each of `calls`, as [`Self::queue_steel_call`] does one.
-    pub(in crate::editor) fn queue_steel_calls(&mut self, calls: Vec<ScriptCall>) {
+    /// Queues each of `calls`, as [`Self::queue_script_call`] does one.
+    pub(in crate::editor) fn queue_script_calls(&mut self, calls: Vec<ScriptCall>) {
         for call in calls {
-            self.queue_steel_call(call);
+            self.queue_script_call(call);
         }
     }
 }
@@ -641,7 +641,7 @@ fn invoke_minibuf_source(
             session.contribute(invocation_id, items);
             None
         }
-        MinibufBody::Steel { proc, .. } => {
+        MinibufBody::Script { proc, .. } => {
             let invocation_id = session.invoke(id, Invocation::minibuf(arg.last_word_span()));
             let input = arg.input();
             // Steel indexes a string by char.

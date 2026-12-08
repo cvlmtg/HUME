@@ -49,7 +49,7 @@ fn terminal_paste_then_paste_text(
 ) -> (Outcome, Outcome) {
     let run = |scripted: bool| {
         let mut ed = editor_from(initial);
-        attach_steel(
+        attach_script(
             &mut ed,
             &format!(
                 r#"{source}

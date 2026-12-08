@@ -109,7 +109,7 @@ fn call_bang_forwards_multiple_args_to_lambda() {
 }
 
 #[test]
-fn call_bang_arity_mismatch_surfaces_steel_error() {
+fn call_bang_arity_mismatch_surfaces_script_error() {
     // Passing fewer args than the lambda declares is a Steel VM arity error.
     // Verifies call_script_cmd propagates it rather than silently misbehaving.
     let mut h = host();
@@ -131,7 +131,7 @@ fn call_bang_arity_mismatch_surfaces_steel_error() {
 
     assert!(
         !err.message.is_empty(),
-        "expected a Steel arity error, got empty string"
+        "expected a script arity error, got empty string"
     );
 }
 

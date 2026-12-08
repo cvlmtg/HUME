@@ -21,7 +21,7 @@ use hume_core::TimerId;
 /// diagnostics-pull debounce, which pulls for the buffer as it is when it
 /// fires).
 pub(super) enum TimerPayload {
-    SteelThunk(hume_scripting::Callback),
+    ScriptThunk(hume_scripting::Callback),
     ViewportDebounce(PaneId),
     DiagnosticPullDebounce(BufferId),
     BeforeSaveTimeout(BufferId),
@@ -76,7 +76,7 @@ impl Timers {
     /// timers `after!` made: the editor's own timers share the id space.
     pub(in crate::editor) fn cancel_thunk(&mut self, id: TimerId) {
         match self.payloads.get(&id) {
-            Some(TimerPayload::SteelThunk(_)) | None => self.cancel(id),
+            Some(TimerPayload::ScriptThunk(_)) | None => self.cancel(id),
             Some(_) => {}
         }
     }
@@ -90,12 +90,12 @@ impl Timers {
     /// Cancels every Steel thunk, scheduled or queued, and leaves the
     /// editor's own timers. The match is exhaustive so a new payload kind
     /// has to choose.
-    pub(in crate::editor) fn cancel_steel_thunks(&mut self) {
+    pub(in crate::editor) fn cancel_script_thunks(&mut self) {
         let thunks: Vec<TimerId> = self
             .payloads
             .iter()
             .filter(|(_, payload)| match payload {
-                TimerPayload::SteelThunk(_) => true,
+                TimerPayload::ScriptThunk(_) => true,
                 TimerPayload::ViewportDebounce(_)
                 | TimerPayload::DiagnosticPullDebounce(_)
                 | TimerPayload::BeforeSaveTimeout(_) => false,
@@ -121,7 +121,7 @@ impl Timers {
         due.into_iter()
             .filter_map(|id| {
                 let payload = self.payloads.remove(&id)?;
-                if matches!(payload, TimerPayload::SteelThunk(_)) {
+                if matches!(payload, TimerPayload::ScriptThunk(_)) {
                     self.queued.insert(id);
                 }
                 Some((id, payload))
@@ -145,7 +145,7 @@ impl Editor {
     pub(super) fn drain_due_timers(&mut self) {
         for (id, payload) in self.timers.take_due(self.state.clock.now()) {
             match payload {
-                TimerPayload::SteelThunk(thunk) => {
+                TimerPayload::ScriptThunk(thunk) => {
                     self.state
                         .queue_timer_thunk(id, hume_scripting::ScriptCall::new(thunk, Vec::new()));
                 }

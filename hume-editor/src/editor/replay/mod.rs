@@ -507,7 +507,7 @@ impl Recording {
 
     /// Forget every pick's payload, here and in the change this one holds
     /// to put back.
-    fn forget_steel_payloads(&mut self) {
+    fn forget_script_payloads(&mut self) {
         let binding_answers = self
             .action
             .transcript
@@ -528,7 +528,7 @@ impl Recording {
             }
         }
         if let Settling::Awaiting(Some(prev)) = &mut self.settling {
-            prev.forget_steel_payloads();
+            prev.forget_script_payloads();
         }
     }
 
@@ -814,9 +814,9 @@ impl EditorState {
     /// engine a reload is replacing. A pick replayed by its choice is
     /// unaffected; one replayed by its payload becomes
     /// [`Picked::PayloadForgotten`].
-    pub(in crate::editor) fn forget_steel_payloads(&mut self) {
+    pub(in crate::editor) fn forget_script_payloads(&mut self) {
         if let Some(rec) = self.recording.as_mut() {
-            rec.forget_steel_payloads();
+            rec.forget_script_payloads();
         }
     }
 
@@ -1296,7 +1296,7 @@ impl Editor {
     /// user's, not the recipe's, so it is put back either way.
     ///
     /// Every recipe step names a native command, bound with the operand it
-    /// first ran with: `SteelBacked`/`Lazy` are never a recipe step, native
+    /// first ran with: `ScriptBacked`/`Lazy` are never a recipe step, native
     /// entries can never be unregistered, so the lookup and bind always
     /// succeed.
     fn replay_recipe(&mut self, fp: commands::FocusedPane, recipe: &[SelectionStep]) -> bool {

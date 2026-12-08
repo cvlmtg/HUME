@@ -33,7 +33,7 @@ fn a_symlink_to_the_session_root_keys_the_same_session() {
     std::os::unix::fs::symlink(project.work(), &link).unwrap();
     let init = format!(
         "{PERSIST}\n(set-option! \"session-root\" {})",
-        steel_path(&link)
+        script_path(&link)
     );
     let mut ed = project.start(&[], &init);
     type_cmd(&mut ed, ":e a.txt");

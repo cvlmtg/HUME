@@ -253,7 +253,7 @@ fn viewport_range_after_an_unrendered_jump_is_the_jump_s_view() {
 fn jump_to_end_then(then: &str, render: bool) -> Editor {
     let rect = hume_grid::Rect::new(0, 0, 80, 25);
     let mut ed = long_page_test_editor();
-    attach_steel(
+    attach_script(
         &mut ed,
         &format!(
             r#"(define-command! "end-then" "" (lambda (bid) (call! "goto-last-line" bid) (call! "{then}" bid)))

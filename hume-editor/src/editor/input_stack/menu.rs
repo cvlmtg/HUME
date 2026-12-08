@@ -312,7 +312,7 @@ impl super::stack::InputStack {
 /// Handles one key while a selection menu is open. Movement is handled
 /// in place; `Enter`/`Esc`/a stray key all retire the layer and fire the
 /// callback once (one-shot `.take()`-equivalent discipline via
-/// `truncate`): `queue_steel_call` never invokes it inline, matching
+/// `truncate`): `queue_script_call` never invokes it inline, matching
 /// every other Rust→Steel callback in this codebase. A stray key both
 /// closes the menu (with a `#f` callback) *and* falls through to normal
 /// dispatch this same call.

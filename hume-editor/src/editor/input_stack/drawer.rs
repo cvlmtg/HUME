@@ -440,7 +440,7 @@ impl EditorState {
 impl super::stack::FiresFalseOnReplace for DrawerLayer {
     fn close_firing_false(self: Box<Self>, state: &mut EditorState) {
         if let DrawerRows::Script(script) = &self.rows {
-            state.queue_steel_call(script.call(ScriptValue::Bool(false), self.token));
+            state.queue_script_call(script.call(ScriptValue::Bool(false), self.token));
         }
     }
 }
@@ -540,7 +540,7 @@ fn select_row(ed: &mut Editor, r: LayerRef) {
         DrawerRows::Script(script) => {
             let payload = ScriptValue::Held(script.payload(drawer.selected).clone());
             let call = script.call(payload, drawer.token);
-            ed.state.queue_steel_call(call);
+            ed.state.queue_script_call(call);
         }
         DrawerRows::Buffers { buffers, .. } => {
             let target = buffers[drawer.selected];

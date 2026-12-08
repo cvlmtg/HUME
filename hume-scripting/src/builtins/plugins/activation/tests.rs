@@ -1315,7 +1315,7 @@ fn begin_lazy_activation_at_depth_cap_errors_and_marks_failed() {
 
     assert!(
         result.is_err(),
-        "depth cap must raise a Steel error; got Ok"
+        "depth cap must raise a script error; got Ok"
     );
     assert!(
         matches!(
@@ -1467,7 +1467,7 @@ fn begin_lazy_activation_escapes_backslashes_in_path() {
     assert!(
         matches!(&result, Ok(SteelVal::StringV(program))
             if program.as_str() == r#"(require "C:\\Users\\x\\plugin.scm")"#),
-        "backslashes in path must be doubled for Steel string embedding; got {result:?}"
+        "backslashes in path must be doubled for script string embedding; got {result:?}"
     );
     assert!(
         matches!(

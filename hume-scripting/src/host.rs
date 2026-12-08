@@ -161,7 +161,7 @@ pub trait EditorHost {
     /// Grammar attachment and trigger-char registration. Required: every
     /// host has some notion (even if empty) of its language/grammar set.
     fn language(&mut self) -> &mut dyn LanguageHost;
-    /// Global settings, statusline config, and the Steel eval budget.
+    /// Global settings, statusline config, and the script eval budget.
     /// Required: every host has some notion (even if minimal defaults) of
     /// its settings.
     fn settings(&mut self) -> &mut dyn SettingsHost;

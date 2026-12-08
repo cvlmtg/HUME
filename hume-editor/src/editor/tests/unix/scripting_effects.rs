@@ -307,7 +307,7 @@ fn a_failing_init_scms_log_lands_before_its_error() {
 /// `open_and_notify` and the tail drain in `apply_script_effects` are
 /// needed. Without either, the opened buffer's `language` stays `None`.
 #[test]
-fn steel_open_buffer_detects_language() {
+fn script_open_buffer_detects_language() {
     let dir = tempfile::tempdir().unwrap();
     let target = dir.path().join("target.rs");
     std::fs::write(&target, "fn main() {}\n").unwrap();
@@ -354,7 +354,7 @@ fn steel_open_buffer_detects_language() {
 /// `(open-buffer! path)` on a symlink records the path as given, so the
 /// file is detected by the link's name.
 #[test]
-fn steel_open_buffer_detects_a_symlinked_file_by_its_typed_name() {
+fn script_open_buffer_detects_a_symlinked_file_by_its_typed_name() {
     let dir = tempfile::tempdir().unwrap();
     let target = dir.path().join("target");
     std::fs::write(&target, "fn main() {}\n").unwrap();
@@ -404,7 +404,7 @@ fn steel_open_buffer_detects_a_symlinked_file_by_its_typed_name() {
 /// shares `lifecycle::open_or_dedup_and_notify` with `:e` for this reason),
 /// not error out the way a hard `std::fs::canonicalize` would.
 #[test]
-fn steel_open_buffer_missing_path_opens_new_file() {
+fn script_open_buffer_missing_path_opens_new_file() {
     let dir = tempfile::tempdir().unwrap();
     let target = dir.path().join("not-yet-created.txt");
     let init_path = dir.path().join("init.scm");
@@ -450,7 +450,7 @@ fn steel_open_buffer_missing_path_opens_new_file() {
 
 /// `(open-buffer! path)` queues `bid` onto `pending_language_detection`
 /// rather than firing `OnBufferOpen` inline (see
-/// `steel_open_buffer_detects_language` above): the fire happens only once
+/// `script_open_buffer_detects_language` above): the fire happens only once
 /// `apply_script_effects`'s tail drain runs, after this eval returns. If the
 /// same eval closes `bid` first via `(close-buffer!)`, the drain finds the
 /// slot gone and skips it: `OnBufferOpen` never fires. `OnBufferClose` must

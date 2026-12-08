@@ -44,7 +44,7 @@ fn tab_on_command_prefix_single_match_completes_silently() {
 #[test]
 fn tab_on_command_prefix_in_another_case_completes_canonical_spelling() {
     let mut ed = editor_from("-[h]>ello\n");
-    attach_steel(
+    attach_script(
         &mut ed,
         r#"(define-typed-command! "FooBar" "" (lambda () #t))"#,
     );

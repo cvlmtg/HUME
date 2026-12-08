@@ -474,7 +474,7 @@ fn picker_paste(
 
 /// Queues `cb`, the `on_query_change` callback a `PickerSession` query
 /// mutator just returned, if any, with `(token query)` as it stands right
-/// now, via `queue_steel_call`, never invoked inline, same discipline as
+/// now, via `queue_script_call`, never invoked inline, same discipline as
 /// every other picker callback (`close_picker`). The token is the session's
 /// feed token for this query, so everything `live-picker!`'s Scheme wrapper
 /// (`bootstrap.scm`) feeds through it is dropped once the query changes
@@ -495,7 +495,7 @@ fn queue_query_change(state: &mut EditorState, r: LayerRef, cb: Option<hume_scri
     let session = picker_mut(state, r);
     let token = session.feed_token();
     let query = session.query().to_string();
-    state.queue_steel_call(ScriptCall::new(
+    state.queue_script_call(ScriptCall::new(
         cb,
         vec![ScriptValue::Token(token), ScriptValue::String(query)],
     ));

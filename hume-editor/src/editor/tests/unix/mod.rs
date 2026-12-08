@@ -790,7 +790,7 @@ fn edited_notes(ed: &mut Editor, dir: &Path) -> (BufferId, PathBuf) {
 
 mod alternate;
 mod async_job;
-mod async_job_steel;
+mod async_job_script;
 mod before_save;
 mod buffer;
 mod buffer_store;
@@ -829,7 +829,7 @@ mod lsp_symbols;
 mod markdown_plugin;
 mod multi_pane;
 mod picker_source;
-mod picker_source_steel;
+mod picker_source_script;
 mod pickers_plugin;
 mod pipe;
 mod plugins;

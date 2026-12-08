@@ -1,6 +1,6 @@
 //! `spawn-async!`'s Rust-side half: drives `EditorHostImpl::spawn_async`/
 //! `cancel_async` and `Editor::drain_async_jobs` directly (no Steel
-//! involved; see `async_job_steel.rs` for the end-to-end builtin
+//! involved; see `async_job_script.rs` for the end-to-end builtin
 //! coverage), so these are unix-only (`sh`/`sleep`).
 
 use super::*;

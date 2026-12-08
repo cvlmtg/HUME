@@ -7,7 +7,7 @@ use pretty_assertions::assert_eq;
 
 /// End to end: a picker accept switching onto a buffer
 /// whose backing file changed externally must open the reload confirm. Built
-/// on `tests/picker_steel.rs`'s harness: a picker's keymap binding
+/// on `tests/picker_script.rs`'s harness: a picker's keymap binding
 /// queues as a `PendingWork::Call`, drained by the next `render_to_buf`
 /// (`settle()` internally), same as `on-buffer-enter`.
 ///
@@ -34,14 +34,14 @@ fn picker_accept_onto_an_externally_changed_buffer_opens_the_reload_confirm() {
     // File changes on disk while the buffer stays open in the background.
     rewrite_externally(&target, "hi, externally changed!\n");
 
-    let steel_target = steel_path(&target);
+    let script_target = script_path(&target);
     let mut host = hume_scripting::ScriptingHost::for_testing(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
         &format!(
             r#"(define-typed-command! "go" "" (lambda (pane)
-                 (picker! pane (list (cons "target" {steel_target}))
+                 (picker! pane (list (cons "target" {script_target}))
                    (test-picker-keys (lambda (p) (when p (switch-to-buffer! pane (open-buffer! p))))))))"#
         ),
         tmp.path(),
@@ -205,7 +205,7 @@ fn inline_output_commands_own_warning_does_not_shadow_its_own_reload_confirm() {
 
     let (mut ed, tmp) = editor_with_file("-[h]>ello\n", "hello\n");
     // No real terminal in this harness: a frame pushed with the TUI active
-    // is what makes `run_steel_command` queue `OnFocusGained` at all; only
+    // is what makes `run_script_command` queue `OnFocusGained` at all; only
     // actually entering the alt-screen (which this command's body never
     // reaches, since it only logs) needs a real terminal.
     ed.tui = crate::editor::tui::Tui::OnHeadless;

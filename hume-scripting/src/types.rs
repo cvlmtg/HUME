@@ -20,16 +20,16 @@ pub use lsp::{
 /// plugin load, passed straight to
 /// [`crate::host::CommandHost::register_command`].
 #[derive(Debug)]
-pub struct SteelCmdDef {
+pub struct ScriptCmdDef {
     pub name: String,
     pub doc: String,
     /// What the editor stores on the registry entry and dispatches from.
-    pub body: SteelCmdBody,
+    pub body: ScriptCmdBody,
 }
 
 /// The part of a `define-command!` definition that only a Steel command has.
 #[derive(Clone, Debug)]
-pub struct SteelCmdBody {
+pub struct ScriptCmdBody {
     /// Number of required positional parameters the lambda accepts, read
     /// from its arity at definition.
     pub arity: u16,
@@ -50,7 +50,7 @@ pub struct SteelCmdBody {
 /// init or plugin load, passed straight to
 /// [`crate::host::CommandHost::register_typed_command`].
 #[derive(Debug)]
-pub struct SteelTypedCmdDef {
+pub struct ScriptTypedCmdDef {
     pub name: String,
     pub doc: String,
     /// `#:complete`: the name of the completion source (one
@@ -59,14 +59,14 @@ pub struct SteelTypedCmdDef {
     /// by name at completion time.
     pub completer: Option<String>,
     /// What the editor stores on the registry entry and dispatches from.
-    pub body: SteelTypedCmdBody,
+    pub body: ScriptTypedCmdBody,
 }
 
 /// The part of a `define-typed-command!` definition that only a Steel typed
 /// command has. No `repeatable`: `.` does not repeat a `:` command, and
 /// `define-typed-command!` declares no `#:repeatable` keyword.
 #[derive(Clone, Debug)]
-pub struct SteelTypedCmdBody {
+pub struct ScriptTypedCmdBody {
     /// Number of required positional parameters the lambda accepts, at most
     /// 3: `(pane arg force)`, or a prefix of it.
     pub arity: u16,

@@ -95,13 +95,13 @@ impl Editor {
         // already dropped, resetting Extend and the sticky popup with them.
         // An open picker's streaming child is killed on drop, and the
         // overlay views rebuild from `prepare_frame` every frame.
-        self.state.forget_steel_payloads();
+        self.state.forget_script_payloads();
         self.state.pending_writes.release_all();
         self.state.lsp.reset_config();
         self.state.buffer_positions.lsp.clear_all_triggers();
         // Only the Steel `after!` thunks: native debounce timers hold
         // nothing Steel-specific.
-        self.timers.cancel_steel_thunks();
+        self.timers.cancel_script_thunks();
 
         // ── Config-owned editor state ──
         // Kept by name, since the `LanguageId` below is about to dangle, so

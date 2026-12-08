@@ -110,7 +110,7 @@ fn lsp_capabilities_surfaces_a_field_lsp_types_does_not_model() {
     );
     assert!(
         fired,
-        "rangesSupport must survive to Steel even though lsp_types can't model it"
+        "rangesSupport must survive to script even though lsp_types can't model it"
     );
 }
 

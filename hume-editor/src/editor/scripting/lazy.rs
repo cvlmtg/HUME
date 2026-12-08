@@ -17,7 +17,7 @@ impl Editor {
     /// `set-buffer-option!`'s `"language"`, grammar sweep, ...) take effect before this call
     /// returns, so the buffer that triggered activation isn't skipped.
     fn activate_and_register(&mut self, plugin: &hume_scripting::attribution::EntryId) {
-        let init_budget = self.state.settings.steel_init_budget_ms as u64;
+        let init_budget = self.state.settings.script_init_budget_ms as u64;
         let result = {
             let Some(host) = self.scripting.as_mut() else {
                 return;

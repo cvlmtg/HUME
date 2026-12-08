@@ -159,7 +159,7 @@ fn null_response_opens_no_session() {
     assert!(
         !status(&ed).to_lowercase().contains("error"),
         "a null response must be a clean no-op, not fall through to a type error \
-         (json null decodes to Steel void, never #f), got status {:?}",
+         (json null decodes to script void, never #f), got status {:?}",
         status(&ed)
     );
     ed.feed_key(key_esc());

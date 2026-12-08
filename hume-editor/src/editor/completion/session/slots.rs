@@ -204,7 +204,7 @@ impl SourceId for MinibufSourceId {
 
     fn cancel(self, sources: &SourceRegistry) -> Option<&hume_scripting::Callback> {
         match &sources.minibuf_get(self).body {
-            MinibufBody::Steel { cancel, .. } => cancel.as_ref(),
+            MinibufBody::Script { cancel, .. } => cancel.as_ref(),
             MinibufBody::NativeUniverse(_) | MinibufBody::NativeDelegated(_) => None,
         }
     }

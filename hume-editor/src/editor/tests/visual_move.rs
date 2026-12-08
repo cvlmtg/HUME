@@ -1295,7 +1295,7 @@ fn select_word_nearest_respects_word_selects_whitespace_off() {
 /// a typed count moves by buffer line, unlike a bare keyboard `j`,
 /// which stops at the wrap boundary (see `visual_move_down_within_wrapped_line`,
 /// char 76). A script can pass an untyped count (Steel count `0`) to get visual-display-line
-/// movement instead; see `steel_call_move_down_zero_count_moves_visual_display_line`.
+/// movement instead; see `script_call_move_down_zero_count_moves_visual_display_line`.
 #[test]
 fn run_command_sync_typed_count_moves_buffer_line() {
     use hume_scripting::host::CommandHost;
@@ -1326,7 +1326,7 @@ fn run_command_sync_typed_count_moves_buffer_line() {
 /// dispatched separately, each through its own `run_body` call, so
 /// the inner one can't inherit the outer's explicitness.
 #[test]
-fn steel_call_move_down_ignores_outer_keystrokes_count() {
+fn script_call_move_down_ignores_outer_keystrokes_count() {
     use crate::editor::host_impl::EditorHostImpl;
     use hume_scripting::ScriptingHost;
 
@@ -1347,16 +1347,16 @@ fn steel_call_move_down_ignores_outer_keystrokes_count() {
     // The body passes no count to `move-down`. If it inherited the outer
     // key's count-or-lack-thereof, this would move a visual display line instead.
     host.eval_source(
-        r#"(define-command! "steel-move-down" ""
+        r#"(define-command! "script-move-down" ""
                  (lambda () (call! "move-down" (focused-pane))))"#,
         &mut init_host,
     )
     .expect("define-command! must succeed");
 
     ed.scripting = Some(host);
-    // Simulates `5<key>` bound to "steel-move-down": the outer count (5) must
+    // Simulates `5<key>` bound to "script-move-down": the outer count (5) must
     // have no bearing on the inner call's buffer-line-vs-visual-display-line choice.
-    ed.execute_keymap_command("steel-move-down", Count::typed(5), false);
+    ed.execute_keymap_command("script-move-down", Count::typed(5), false);
 
     assert_eq!(
         ed.current_view().primary().head().offset(),
@@ -1373,10 +1373,10 @@ fn steel_call_move_down_ignores_outer_keystrokes_count() {
 /// back to `UNTYPED` through `parse_native_args`: the count-forwarding contract
 /// documented in `writing-plugins.md`'s "Calling other commands" section.
 ///
-/// If `run_steel_command` injected `1` for an untyped count instead of `0`,
+/// If `run_script_command` injected `1` for an untyped count instead of `0`,
 /// the lambda would see `1` and always move by buffer line (head 81), never 76.
 #[test]
-fn steel_wrapper_bare_dispatch_moves_visual_display_line() {
+fn script_wrapper_bare_dispatch_moves_visual_display_line() {
     use crate::editor::host_impl::EditorHostImpl;
     use hume_scripting::ScriptingHost;
 
@@ -1384,20 +1384,20 @@ fn steel_wrapper_bare_dispatch_moves_visual_display_line() {
     let mut host = ScriptingHost::for_testing(&Dirs::none());
     let mut init_host = EditorHostImpl::new(&mut ed.state, &mut ed.view);
     host.eval_source(
-        r#"(define-command! "steel-jk" ""
+        r#"(define-command! "script-jk" ""
                  (lambda (bid count extend) (call! "move-down" bid count extend)))"#,
         &mut init_host,
     )
     .expect("define-command! must succeed");
 
     ed.scripting = Some(host);
-    // Simulates a bare `<key>` bound to "steel-jk": no count was typed.
-    ed.execute_keymap_command("steel-jk", Count::UNTYPED, false);
+    // Simulates a bare `<key>` bound to "script-jk": no count was typed.
+    ed.execute_keymap_command("script-jk", Count::UNTYPED, false);
 
     assert_eq!(
         ed.current_view().primary().head().offset(),
         co(76),
-        "bare dispatch through a forwarding Steel wrapper must move one visual \
+        "bare dispatch through a forwarding script wrapper must move one visual \
          display line (char 76), not one buffer line (char 81)"
     );
 }
@@ -1411,7 +1411,7 @@ fn steel_wrapper_bare_dispatch_moves_visual_display_line() {
 /// outcomes are distinguishable, so this pins `VerticalMove::BufferLine`,
 /// not just count.
 #[test]
-fn steel_wrapper_explicit_count_moves_buffer_lines() {
+fn script_wrapper_explicit_count_moves_buffer_lines() {
     use crate::editor::host_impl::EditorHostImpl;
     use hume_editing::text::BufferText;
     use hume_scripting::ScriptingHost;
@@ -1426,14 +1426,14 @@ fn steel_wrapper_explicit_count_moves_buffer_lines() {
     let mut host = ScriptingHost::for_testing(&Dirs::none());
     let mut init_host = EditorHostImpl::new(&mut ed.state, &mut ed.view);
     host.eval_source(
-        r#"(define-command! "steel-jk" ""
+        r#"(define-command! "script-jk" ""
                  (lambda (bid count extend) (call! "move-down" bid count extend)))"#,
         &mut init_host,
     )
     .expect("define-command! must succeed");
 
     ed.scripting = Some(host);
-    ed.execute_keymap_command("steel-jk", Count::typed(3), false);
+    ed.execute_keymap_command("script-jk", Count::typed(3), false);
 
     assert_eq!(
         ed.current_view().primary().head().offset(),
@@ -1447,7 +1447,7 @@ fn steel_wrapper_explicit_count_moves_buffer_lines() {
 /// display line regardless of the *outer* dispatch's count: a script can ask for
 /// visual-display-line movement explicitly, not just by forwarding a bare keypress.
 #[test]
-fn steel_call_move_down_zero_count_moves_visual_display_line() {
+fn script_call_move_down_zero_count_moves_visual_display_line() {
     use crate::editor::host_impl::EditorHostImpl;
     use hume_scripting::ScriptingHost;
 
@@ -1455,7 +1455,7 @@ fn steel_call_move_down_zero_count_moves_visual_display_line() {
     let mut host = ScriptingHost::for_testing(&Dirs::none());
     let mut init_host = EditorHostImpl::new(&mut ed.state, &mut ed.view);
     host.eval_source(
-        r#"(define-command! "steel-vis" ""
+        r#"(define-command! "script-vis" ""
                  (lambda () (call! "move-down" (focused-pane) 0)))"#,
         &mut init_host,
     )
@@ -1463,7 +1463,7 @@ fn steel_call_move_down_zero_count_moves_visual_display_line() {
 
     ed.scripting = Some(host);
     // Outer count is 1, irrelevant since the body hardcodes 0.
-    ed.execute_keymap_command("steel-vis", Count::typed(1), false);
+    ed.execute_keymap_command("script-vis", Count::typed(1), false);
 
     assert_eq!(
         ed.current_view().primary().head().offset(),
@@ -1497,14 +1497,14 @@ fn generated_bare_name_wrapper_accepts_zero_count() {
 
     let mut init_host = EditorHostImpl::new(&mut ed.state, &mut ed.view);
     host.eval_source(
-        r#"(define-command! "steel-vis-direct" ""
+        r#"(define-command! "script-vis-direct" ""
                  (lambda () (move-down (focused-pane) 0)))"#,
         &mut init_host,
     )
     .expect("define-command! must succeed");
 
     ed.scripting = Some(host);
-    ed.execute_keymap_command("steel-vis-direct", Count::typed(1), false);
+    ed.execute_keymap_command("script-vis-direct", Count::typed(1), false);
 
     assert_eq!(
         ed.current_view().primary().head().offset(),

@@ -58,7 +58,7 @@ fn diff_buffer_lines_diffs_the_live_buffer_against_the_ref() {
 /// registered closure), before `diff_buffer_lines`'s body (and thus
 /// `BufferHost::live_text`) ever runs. Errors raised inside a
 /// `define-command!` body surface as a `Severity::Error` message-log entry
-/// prefixed `"steel call error: "` (`event/pump.rs`'s `run_call_batch`
+/// prefixed `"callback error: "` (`event/pump.rs`'s `run_call_batch`
 /// → `apply_script_result`), not as a Rust panic or a silent no-op. Hence
 /// checking the log instead of a `run_probe` boolean.
 #[test]
@@ -68,7 +68,7 @@ fn diff_buffer_lines_on_a_stale_bid_raises_invalid_buffer_id() {
 
     let scratch = tmp.path().join("scratch.txt");
     std::fs::write(&scratch, "x\n").unwrap();
-    let scratch_str = steel_path(&scratch);
+    let scratch_str = script_path(&scratch);
 
     let mut host = ScriptingHost::for_testing(&Dirs::none());
     eval_with_real_host(
@@ -90,7 +90,7 @@ fn diff_buffer_lines_on_a_stale_bid_raises_invalid_buffer_id() {
         entries.iter().any(|e| e.severity == Severity::Error
             && e.text.contains("diff-buffer-lines")
             && e.text.contains("invalid buffer id")),
-        "a stale bid must surface as a Steel error naming the builtin, got: {entries:?}"
+        "a stale bid must surface as a script error naming the builtin, got: {entries:?}"
     );
 }
 
@@ -166,7 +166,7 @@ fn buffer_revision_diff_on_an_unknown_revision_raises() {
         entries
             .iter()
             .any(|e| e.severity == Severity::Error && e.text.contains("no revision 99")),
-        "an unknown revision must surface as a Steel error, got: {entries:?}"
+        "an unknown revision must surface as a script error, got: {entries:?}"
     );
 }
 

@@ -489,7 +489,7 @@ fn mixed_linewise_and_sub_line_selections_warn_and_format_nothing() {
 
 /// A stray blank-line cursor is ambiguous (see `linewise_classification`),
 /// not a deliberate whole-line selection. End-to-end through `:format-source`,
-/// on top of the unit coverage in `buffer_text_steel.rs` and
+/// on top of the unit coverage in `buffer_text_script.rs` and
 /// `lsp_introspect.rs`.
 #[test]
 fn stray_blank_line_cursor_does_not_trigger_the_mixed_selection_refusal() {

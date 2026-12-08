@@ -32,7 +32,7 @@ use crate::host::{
     OutputHost, PositionParams, RangeParams, RangesParams, SelectionInfo, SettingsHost,
     ShownHandle, StoredLanguage, TrackedHold, check_lazy_claim,
 };
-use crate::types::{GrammarReg, SteelCmdDef, SteelTypedCmdDef};
+use crate::types::{GrammarReg, ScriptCmdDef, ScriptTypedCmdDef};
 
 /// Event names `NullHost` reports as known: the names scripting-crate unit
 /// tests actually register (`on-buffer-open`, `on-buffer-save`,
@@ -232,7 +232,7 @@ impl SettingsHost for NullHost {
     fn get_buffer_option(&self, _key: &str, _bid: BufferId) -> Result<OptionValue, String> {
         Err("NullHost: get_buffer_option not available".into())
     }
-    fn steel_command_budget_ms(&self) -> u64 {
+    fn script_command_budget_ms(&self) -> u64 {
         10_000
     }
 }
@@ -272,13 +272,13 @@ impl CommandHost for NullHost {
     }
     fn open_dispatch_group(&mut self) {}
     fn close_dispatch_group(&mut self) {}
-    fn register_command(&mut self, def: SteelCmdDef) -> Result<(), String> {
+    fn register_command(&mut self, def: ScriptCmdDef) -> Result<(), String> {
         Err(format!(
             "NullHost: '{}' rejected, no command registry",
             def.name
         ))
     }
-    fn register_typed_command(&mut self, def: SteelTypedCmdDef) -> Result<(), String> {
+    fn register_typed_command(&mut self, def: ScriptTypedCmdDef) -> Result<(), String> {
         Err(format!(
             "NullHost: '{}' rejected, no command registry",
             def.name
@@ -497,10 +497,10 @@ impl CommandHost for CommandStoreHost {
     fn close_dispatch_group(&mut self) {
         self.inner.close_dispatch_group();
     }
-    fn register_command(&mut self, def: SteelCmdDef) -> Result<(), String> {
+    fn register_command(&mut self, def: ScriptCmdDef) -> Result<(), String> {
         self.register_defined(&def.name, CommandProc::Mappable(def.body.proc))
     }
-    fn register_typed_command(&mut self, def: SteelTypedCmdDef) -> Result<(), String> {
+    fn register_typed_command(&mut self, def: ScriptTypedCmdDef) -> Result<(), String> {
         self.register_defined(&def.name, CommandProc::Typed(def.body.proc))
     }
     fn defined_command(&self, name: &str) -> Option<CommandProc> {

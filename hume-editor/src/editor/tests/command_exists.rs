@@ -32,14 +32,14 @@ fn exists(ed: &mut Editor, tmp: &std::path::Path, setup: &str, names: &[&str]) -
 }
 
 #[test]
-fn native_and_steel_commands_exist() {
+fn native_and_script_commands_exist() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[a]>bc\n");
     let got = exists(
         &mut ed,
         tmp.path(),
-        r#"(define-command! "steel-cmd" "doc" (lambda () (+ 1 0)))"#,
-        &["move-right", "steel-cmd"],
+        r#"(define-command! "script-cmd" "doc" (lambda () (+ 1 0)))"#,
+        &["move-right", "script-cmd"],
     );
     assert_eq!(got, [true, true]);
 }

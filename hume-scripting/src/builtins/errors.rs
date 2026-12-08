@@ -75,7 +75,7 @@ pub(crate) fn require_config(ctx: &SteelCtx) -> Result<(), SteelErr> {
     match ctx.mode() {
         EvalMode::Command => {
             steel::stop!(Generic =>
-                "only valid during init.scm or plugin load, not from a Steel command body");
+                "only valid during init.scm or plugin load, not from a script command body");
         }
         EvalMode::Init | EvalMode::PluginLoad | EvalMode::PluginActivation => Ok(()),
     }

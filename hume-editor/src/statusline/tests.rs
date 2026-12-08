@@ -736,26 +736,32 @@ fn statusline_display_path_real_file_still_shows_path() {
     );
 }
 
-// ── StatusElement::Custom ("steel:<name>") ─────────────────────────────────
+// ── StatusElement::Custom ("custom:<name>") ────────────────────────────────
 
 #[test]
-fn steel_prefixed_name_parses_to_custom_and_round_trips_through_display() {
-    let elem: StatusElement = "steel:git-branch".parse().unwrap();
+fn custom_prefixed_name_parses_to_custom_and_round_trips_through_display() {
+    let elem: StatusElement = "custom:git-branch".parse().unwrap();
     assert_eq!(elem, StatusElement::Custom("git-branch".into()));
-    assert_eq!(elem.to_string(), "steel:git-branch");
+    assert_eq!(elem.to_string(), "custom:git-branch");
 }
 
 #[test]
-fn steel_prefix_with_empty_name_is_rejected() {
-    let err = "steel:".parse::<StatusElement>().unwrap_err();
-    assert!(err.contains("steel:"), "got: {err}");
+fn custom_prefix_with_empty_name_is_rejected() {
+    let err = "custom:".parse::<StatusElement>().unwrap_err();
+    assert!(err.contains("custom:"), "got: {err}");
 }
 
 #[test]
-fn steel_name_containing_the_wire_format_separators_is_rejected() {
+fn custom_name_containing_the_wire_format_separators_is_rejected() {
     // See `StatusElement::custom`'s doc for why `,`/`|` are rejected.
-    assert!("steel:a,b".parse::<StatusElement>().is_err());
-    assert!("steel:a|b".parse::<StatusElement>().is_err());
+    assert!("custom:a,b".parse::<StatusElement>().is_err());
+    assert!("custom:a|b".parse::<StatusElement>().is_err());
+}
+
+#[test]
+fn steel_prefixed_name_is_an_unknown_element() {
+    let err = "steel:x".parse::<StatusElement>().unwrap_err();
+    assert!(err.starts_with("unknown element 'steel:x'"), "got: {err}");
 }
 
 #[test]

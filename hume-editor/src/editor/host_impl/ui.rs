@@ -16,7 +16,7 @@ use hume_scripting::host::{
 impl<'a> UiHost for EditorHostImpl<'a> {
     // ── Minibuffer prompt ────────────────────────────────────────────────
     fn on_next_char(&mut self, callback: hume_scripting::Callback) -> Result<(), String> {
-        crate::editor::input_stack::read_steel_char(self.state, self.view, callback)
+        crate::editor::input_stack::read_script_char(self.state, self.view, callback)
     }
 
     fn prompt(

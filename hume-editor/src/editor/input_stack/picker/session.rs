@@ -567,7 +567,7 @@ impl PickerSession {
     ///
     /// Returns the mode's `on_query_change` callback to fire (`None` for a
     /// non-live session). The caller, not this method, queues it via
-    /// `queue_steel_call` (see `picker_input`, `input_stack/picker/mod.rs`),
+    /// `queue_script_call` (see `picker_input`, `input_stack/picker/mod.rs`),
     /// since firing a Steel callback needs `&mut EditorState`, which a pure
     /// data store has no access to. Bundling the mutation with
     /// the callback it produces, rather than a caller calling a separate
@@ -575,7 +575,7 @@ impl PickerSession {
     /// to fire it (or firing it after a mutator that shouldn't, like
     /// `set_query`) a type error instead of a silent desync between the
     /// visible query and a live source.
-    #[must_use = "queue this via queue_steel_call, or the query-change notification is skipped"]
+    #[must_use = "queue this via queue_script_call, or the query-change notification is skipped"]
     pub(in crate::editor) fn edit_query(
         &mut self,
         key: termina::event::KeyEvent,
@@ -592,7 +592,7 @@ impl PickerSession {
     /// single mutation, one `rerank`, and at most one `on_query_change`
     /// callback, rather than one of each per pasted character. `None`
     /// without effect for an empty paste.
-    #[must_use = "queue this via queue_steel_call, or the query-change notification is skipped"]
+    #[must_use = "queue this via queue_script_call, or the query-change notification is skipped"]
     pub(in crate::editor) fn insert_str(&mut self, s: &str) -> Option<Callback> {
         if !self.query.insert_str(s) {
             return None;

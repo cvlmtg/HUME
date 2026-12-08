@@ -827,9 +827,9 @@ define_settings! {
         // The directory a session belongs to, whatever the working directory.
         "session-root" => session_root: SessionRoot = SessionRoot::Path(startup.clone()),
             parser: Typed;
-        "steel-init-budget-ms" => steel_init_budget_ms: usize = 10_000,
+        "script-init-budget-ms" => script_init_budget_ms: usize = 10_000,
             parser: UsizeNonzero;
-        "steel-command-budget-ms" => steel_command_budget_ms: usize = 1_000,
+        "script-command-budget-ms" => script_command_budget_ms: usize = 1_000,
             parser: UsizeNonzero;
         // How long a write waits for `on-before-buffer-save` handlers that
         // took `done` before it goes ahead without them.

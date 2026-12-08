@@ -128,7 +128,7 @@ fn on_command_trigger_populates_registry_body_not_evaluated() {
 }
 
 /// `activate_plugin` on a `Declared` lazy plugin → state transitions to
-/// `Loaded`, returns the plugin's `SteelCmdDef`s.  Second call → idempotent
+/// `Loaded`, returns the plugin's `ScriptCmdDef`s.  Second call → idempotent
 /// `Ok(vec![])`.
 #[test]
 fn activate_plugin_idempotent_on_declared_lazy_plugin() {

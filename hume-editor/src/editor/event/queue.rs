@@ -126,7 +126,7 @@ impl EditorState {
     /// `EditorState` (not `Editor`) so a drawer layer and `EditorHostImpl`,
     /// which only hold `&mut EditorState`, can queue too, the same reason
     /// `queue_event` lives here.
-    pub(in crate::editor) fn queue_steel_call(&mut self, call: ScriptCall) {
+    pub(in crate::editor) fn queue_script_call(&mut self, call: ScriptCall) {
         self.push_work(PendingWork::Call { call, guard: None });
     }
 

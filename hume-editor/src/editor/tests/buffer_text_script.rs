@@ -199,7 +199,7 @@ fn buffer_lines_out_of_range_end_raises() {
         entries.iter().any(|e| e.severity == Severity::Error
             && e.text.contains("buffer-lines")
             && e.text.contains("out of bounds")),
-        "an out-of-range 'end-line must surface as a Steel error, got: {entries:?}"
+        "an out-of-range 'end-line must surface as a script error, got: {entries:?}"
     );
 }
 
@@ -226,7 +226,7 @@ fn buffer_lines_start_past_end_raises() {
         entries.iter().any(|e| e.severity == Severity::Error
             && e.text.contains("buffer-lines")
             && e.text.contains("out of bounds")),
-        "a 'start-line past 'end-line must surface as a Steel error, got: {entries:?}"
+        "a 'start-line past 'end-line must surface as a script error, got: {entries:?}"
     );
 }
 
@@ -447,7 +447,7 @@ fn assert_stale_bid_raises(builtin_call: &str, builtin_name: &str) {
 
     let scratch = tmp.path().join("scratch.txt");
     std::fs::write(&scratch, "x\n").unwrap();
-    let scratch_str = steel_path(&scratch);
+    let scratch_str = script_path(&scratch);
 
     let mut host = ScriptingHost::for_testing(&Dirs::none());
     eval_with_real_host(
@@ -469,7 +469,7 @@ fn assert_stale_bid_raises(builtin_call: &str, builtin_name: &str) {
         entries.iter().any(|e| e.severity == Severity::Error
             && e.text.contains(builtin_name)
             && e.text.contains("invalid buffer id")),
-        "a stale bid must surface as a Steel error naming the builtin, got: {entries:?}"
+        "a stale bid must surface as a script error naming the builtin, got: {entries:?}"
     );
 }
 
@@ -567,7 +567,7 @@ fn line_to_char_offset_out_of_range_line_raises() {
         entries.iter().any(|e| e.severity == Severity::Error
             && e.text.contains("line->char-offset")
             && e.text.contains("out of range")),
-        "an out-of-range line must surface as a Steel error, got: {entries:?}"
+        "an out-of-range line must surface as a script error, got: {entries:?}"
     );
 }
 
@@ -583,7 +583,7 @@ fn line_to_char_offset_on_a_stale_bid_raises_invalid_buffer_id() {
 
     let scratch = tmp.path().join("scratch.txt");
     std::fs::write(&scratch, "x\n").unwrap();
-    let scratch_str = steel_path(&scratch);
+    let scratch_str = script_path(&scratch);
 
     let mut host = ScriptingHost::for_testing(&Dirs::none());
     eval_with_real_host(
@@ -605,7 +605,7 @@ fn line_to_char_offset_on_a_stale_bid_raises_invalid_buffer_id() {
         entries.iter().any(|e| e.severity == Severity::Error
             && e.text.contains("line->char-offset")
             && e.text.contains("invalid buffer id")),
-        "a stale bid must surface as a Steel error naming the builtin, got: {entries:?}"
+        "a stale bid must surface as a script error naming the builtin, got: {entries:?}"
     );
 }
 

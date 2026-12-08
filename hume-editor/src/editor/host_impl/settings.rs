@@ -61,7 +61,7 @@ impl<'a> SettingsHost for EditorHostImpl<'a> {
         Ok(ops::read_buffer_target(self.state, buf, target).value())
     }
 
-    fn steel_command_budget_ms(&self) -> u64 {
-        self.state.settings.steel_command_budget_ms as u64
+    fn script_command_budget_ms(&self) -> u64 {
+        self.state.settings.script_command_budget_ms as u64
     }
 }

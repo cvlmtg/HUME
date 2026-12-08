@@ -316,7 +316,7 @@ impl Editor {
         if let Some(plugin) = self.state.config.registry.lazy_owner(&name).cloned() {
             self.activate_lazy_plugin(&plugin, &name);
         }
-        let proc = self.state.config.registry.steel_proc(&name);
+        let proc = self.state.config.registry.script_proc(&name);
         let Some(syntax) = site
             .markup(&mut self.state.input)
             .and_then(Markup::begin_format)

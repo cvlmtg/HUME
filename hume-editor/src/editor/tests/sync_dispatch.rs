@@ -246,7 +246,7 @@ fn run_command_sync_selection_updates_sel() {
 fn call_bang_count_arg_dispatches_synchronously() {
     let mut ed = editor_from("-[a]>bcdef\n");
 
-    attach_steel(
+    attach_script(
         &mut ed,
         r#"(define-command! "move-right-5" "" (lambda (bid) (call! "move-right" bid 5)))"#,
     );
@@ -276,7 +276,7 @@ fn call_bang_count_arg_dispatches_synchronously() {
 fn call_bang_malformed_arg_to_native_cmd_errors_without_side_effect() {
     let mut ed = editor_from("-[a]>bc\n");
 
-    attach_steel(
+    attach_script(
         &mut ed,
         r#"(define-command! "move-right-bad" "" (lambda (bid) (call! "move-right" bid "garbage")))"#,
     );
@@ -307,7 +307,7 @@ fn case_b_sync_cursor_read_reflects_motion() {
     // "-[a]>\nb\nc\n": cursor on line 1.
     let mut ed = editor_from("-[a]>\nb\nc\n");
 
-    attach_steel(
+    attach_script(
         &mut ed,
         r#"(define-command! "test-case-b" "Case B probe"
                  (lambda (bid)
@@ -334,7 +334,7 @@ fn bind_f2_after_a_delete(ed: &mut Editor, body: &str) -> termina::event::KeyEve
     use hume_core::BindMode;
     use termina::event::KeyCode;
 
-    attach_steel(
+    attach_script(
         ed,
         &format!(r#"(define-command! "f2-body" "" (lambda (pane) {body}))"#),
     );
@@ -407,7 +407,7 @@ fn classification_sites_all_agree() {
                 | NativeCommand::Edit { .. }
                 | NativeCommand::EditorCmd { .. },
             ) => true,
-            MappableCommand::SteelBacked(_) | MappableCommand::Lazy { .. } => false,
+            MappableCommand::ScriptBacked(_) | MappableCommand::Lazy { .. } => false,
         }
     };
 
@@ -489,11 +489,11 @@ fn classification_sites_all_agree() {
 /// **Register prefix**: `(set-register-prefix! "0") (call! "yank" bid)` must
 /// route the yank to register `0`, not to the kill ring or clipboard.
 #[test]
-fn steel_call_native_respects_register_prefix() {
+fn script_call_native_respects_register_prefix() {
     let mut ed = editor_from("-[hello]>\n");
 
     // Register '0' is a valid named storage register (digit registers: 0–9).
-    attach_steel(
+    attach_script(
         &mut ed,
         r#"(define-command! "yank-to-0" ""
                  (lambda (bid)
@@ -522,20 +522,20 @@ fn steel_call_native_respects_register_prefix() {
 ///
 /// `commands::run` begins the change through `replay::record_change`.
 #[test]
-fn steel_call_repeatable_cmd_sets_dot_repeat() {
+fn script_call_repeatable_cmd_sets_dot_repeat() {
     let mut ed = editor_from("-[foo]> bar\n");
 
-    attach_steel(
+    attach_script(
         &mut ed,
-        r#"(define-command! "steel-delete" ""
+        r#"(define-command! "script-delete" ""
                  (lambda (bid) (call! "delete" bid)))"#,
     );
 
-    ed.execute_keymap_command("steel-delete", Count::typed(1), false);
+    ed.execute_keymap_command("script-delete", Count::typed(1), false);
     // `delete` is repeatable, so the recorded change must be set.
     assert!(
         ed.state.last_action().is_some(),
-        "the recorded change must be set after Steel (call! \"delete\" bid)"
+        "the recorded change must be set after script (call! \"delete\" bid)"
     );
     assert_eq!(
         ed.state.last_action().map(|a| a.command.as_ref()),
@@ -558,14 +558,14 @@ fn steel_call_repeatable_cmd_sets_dot_repeat() {
 ///
 /// The entry comes from the `with_jump` call in `commands::run`.
 #[test]
-fn steel_call_jump_cmd_records_jump_entry() {
+fn script_call_jump_cmd_records_jump_entry() {
     // 10-line buffer so goto-last-line causes a large line delta.
     let content = "-[l]>ine1\nline2\nline3\nline4\nline5\nline6\nline7\nline8\nline9\nline10\n";
     let mut ed = editor_from(content);
 
-    attach_steel(
+    attach_script(
         &mut ed,
-        r#"(define-command! "steel-goto-end" ""
+        r#"(define-command! "script-goto-end" ""
                  (lambda (bid) (call! "goto-last-line" bid)))"#,
     );
 
@@ -576,13 +576,13 @@ fn steel_call_jump_cmd_records_jump_entry() {
     let had_entries_before = ed.state.panes.entries[pane_id]
         .jumps
         .entries_for_buffer(bid);
-    ed.execute_keymap_command("steel-goto-end", Count::typed(1), false);
+    ed.execute_keymap_command("script-goto-end", Count::typed(1), false);
     let has_entries_after = ed.state.panes.entries[pane_id]
         .jumps
         .entries_for_buffer(bid);
     assert!(
         !had_entries_before && has_entries_after,
-        "jump list must gain entries after Steel (call! \"goto-last-line\" bid)"
+        "jump list must gain entries after script (call! \"goto-last-line\" bid)"
     );
 }
 
@@ -592,13 +592,13 @@ fn steel_call_jump_cmd_records_jump_entry() {
 ///
 /// The commit happens in `commands::run`'s `step_paste_commit`.
 #[test]
-fn steel_call_paste_then_motion_commits_paste_session() {
+fn script_call_paste_then_motion_commits_paste_session() {
     // Seed the kill ring with "hello". Plain paste-after's bare (no "<reg>
     // prefix) source is always the kill-ring head, with no stamp consultation.
     let mut ed = editor_from("-[w]>orld\n");
     seed_ring(&mut ed, &["hello"]);
 
-    attach_steel(
+    attach_script(
         &mut ed,
         r#"(define-command! "paste-and-move" ""
                  (lambda (bid)
@@ -622,25 +622,25 @@ fn steel_call_paste_then_motion_commits_paste_session() {
     );
 }
 
-/// **Source order**: a Steel body `(call! my-steel-cmd) (call! "delete" bid)`
+/// **Source order**: a Steel body `(call! my-script-cmd) (call! "delete" bid)`
 /// must execute the Steel command first, then the delete, not reversed.
 ///
-/// Under the in-Steel dispatch model: `steel-move-right` is applied inline as a Steel
+/// Under the in-Steel dispatch model: `script-move-right` is applied inline as a Steel
 /// funcall (no Rust queue); `delete` is a native and runs synchronously via
 /// `%call-native!`. Source order is preserved by the call stack.
 #[test]
-fn steel_call_source_order_native_after_steel() {
+fn script_call_source_order_native_after_script() {
     // Buffer "ab\n", cursor on 'a'. The Steel command moves right; delete then
     // deletes 'b'.
     let mut ed = editor_from("-[a]>b\n");
 
-    attach_steel(
+    attach_script(
         &mut ed,
-        r#"(define-command! "steel-move-right" ""
+        r#"(define-command! "script-move-right" ""
                  (lambda (bid) (call! "move-right" bid)))
                (define-command! "order-test" ""
                  (lambda (bid)
-                   (call! "steel-move-right" bid)
+                   (call! "script-move-right" bid)
                    (call! "delete" bid)))"#,
     );
     ed.execute_keymap_command("order-test", Count::typed(1), false);
@@ -655,22 +655,22 @@ fn steel_call_source_order_native_after_steel() {
 /// **Native count preserved across plugin→native chain**: a native
 /// command that follows a plugin command in the same body must use its own count.
 ///
-/// `noop-steel` is applied inline (no effect); `(call! "move-down" bid 3)` dispatches
+/// `noop-script` is applied inline (no effect); `(call! "move-down" bid 3)` dispatches
 /// via `%call-native!` → `parse_native_args` extracts `count=3` →
 /// `run_command_sync("move-down", pane, 3, false)` → lands on line 4.
 #[test]
-fn steel_native_via_call_preserves_own_count() {
+fn script_native_via_call_preserves_own_count() {
     // Buffer with at least 5 lines; cursor starts at line 1.
     let content = "-[a]>\nb\nc\nd\ne\n";
     let mut ed = editor_from(content);
 
-    // noop-steel is a no-op plugin command; move-down 3 runs sync via %call-native!.
-    attach_steel(
+    // noop-script is a no-op plugin command; move-down 3 runs sync via %call-native!.
+    attach_script(
         &mut ed,
-        r#"(define-command! "noop-steel" "" (lambda () #t))
+        r#"(define-command! "noop-script" "" (lambda () #t))
                (define-command! "count-chain-test" ""
                  (lambda (bid)
-                   (call! "noop-steel")
+                   (call! "noop-script")
                    (call! "move-down" bid 3)))"#,
     );
     ed.execute_keymap_command("count-chain-test", Count::typed(1), false);
@@ -692,10 +692,10 @@ fn steel_native_via_call_preserves_own_count() {
 /// A `call!` to an unknown command raises, like any other caller mistake:
 /// the body stops there, so the move after it never runs.
 #[test]
-fn steel_unknown_cmd_raises_and_stops_the_body() {
+fn script_unknown_cmd_raises_and_stops_the_body() {
     let mut ed = editor_from("-[a]>bc\n");
 
-    attach_steel(
+    attach_script(
         &mut ed,
         r#"(define-command! "warn-test" ""
                  (lambda (bid)
@@ -776,11 +776,11 @@ fn mouse_click_leaves_hook_queued_until_the_next_settle() {
 /// A `(lambda (bid count extend))` command receives the leading bid, the
 /// keymap count, and the extend flag.
 #[test]
-fn steel_lambda_receives_bid_count_and_extend() {
+fn script_lambda_receives_bid_count_and_extend() {
     // 10-char buffer; cursor starts at 0.
     let mut ed = editor_from("-[a]>bcdefghij\n");
 
-    attach_steel(
+    attach_script(
         &mut ed,
         r#"(define-command! "step-right" ""
              (lambda (bid count extend) (call! "move-right" bid count extend)))"#,
@@ -822,13 +822,13 @@ fn steel_lambda_receives_bid_count_and_extend() {
 
 /// A `(lambda ())` command ignores injection: no arity-mismatch error.
 #[test]
-fn steel_zero_arity_lambda_ignores_injection() {
+fn script_zero_arity_lambda_ignores_injection() {
     let mut ed = editor_from("-[a]>bc\n");
 
     // 0-arg lambda: always moves right 1. No `bid` parameter in scope (arity 0
     // means dispatch injects nothing), so the native `move-right` call reads
     // `(focused-pane)` for its own required bid argument instead.
-    attach_steel(
+    attach_script(
         &mut ed,
         r#"(define-command! "fixed-right" "" (lambda () (call! "move-right" (focused-pane))))"#,
     );
@@ -864,7 +864,7 @@ fn steel_zero_arity_lambda_ignores_injection() {
             .message_log
             .entries()
             .all(|e| !matches!(e.severity, hume_core::Severity::Error)),
-        "0-arg Steel command must not produce an error on injection"
+        "0-arg script command must not produce an error on injection"
     );
 }
 
@@ -872,10 +872,10 @@ fn steel_zero_arity_lambda_ignores_injection() {
 /// extend. `bid` is the leading slot at every non-zero arity, so arity 1
 /// means "receives bid", never "receives count".
 #[test]
-fn steel_arity_1_lambda_receives_bid_only() {
+fn script_arity_1_lambda_receives_bid_only() {
     let mut ed = editor_from("-[a]>bc\n");
 
-    attach_steel(
+    attach_script(
         &mut ed,
         r#"(define-command! "step-bid-only" ""
              (lambda (bid) (get-buffer-option bid "language") (call! "move-right" bid)))"#,
@@ -915,17 +915,17 @@ fn steel_arity_1_lambda_receives_bid_only() {
             .message_log
             .entries()
             .all(|e| !matches!(e.severity, hume_core::Severity::Error)),
-        "arity-1 Steel command must not produce an error on injection"
+        "arity-1 script command must not produce an error on injection"
     );
 }
 
 /// A `(lambda (bid count))` command receives the leading bid and the keymap
 /// count, but no extend.
 #[test]
-fn steel_arity_2_lambda_receives_bid_and_count() {
+fn script_arity_2_lambda_receives_bid_and_count() {
     let mut ed = editor_from("-[a]>bcdefghij\n");
 
-    attach_steel(
+    attach_script(
         &mut ed,
         r#"(define-command! "step-count-only" ""
              (lambda (bid count) (get-buffer-option bid "language") (call! "move-right" bid count)))"#,
@@ -954,13 +954,13 @@ fn steel_arity_2_lambda_receives_bid_and_count() {
             .message_log
             .entries()
             .all(|e| !matches!(e.severity, hume_core::Severity::Error)),
-        "arity-2 Steel command must not produce an error on injection"
+        "arity-2 script command must not produce an error on injection"
     );
 }
 
 /// **Extend-exit via inner native dispatch**: a Steel command that calls native
 /// `(delete)` while Extend mode is active must exit Extend, even though
-/// `SteelBacked.clears_extend` is always `false`.
+/// `ScriptBacked.clears_extend` is always `false`.
 ///
 /// The mechanism: `(call! "delete" bid)` routes through `run_command_sync` →
 /// `commands::run`, which runs `delete`'s own `step_clear_extend` with
@@ -968,10 +968,10 @@ fn steel_arity_2_lambda_receives_bid_and_count() {
 /// so it flips to Normal.  The outer Steel dispatch branch omits
 /// `step_clear_extend`: the inner command's meta drives the transition.
 #[test]
-fn steel_call_delete_in_extend_exits_extend_mode() {
+fn script_call_delete_in_extend_exits_extend_mode() {
     let mut ed = editor_from("-[hell]>o\n");
 
-    attach_steel(
+    attach_script(
         &mut ed,
         r#"(define-command! "wrap-delete" "" (lambda (bid) (call! "delete" bid)))"#,
     );
@@ -982,7 +982,7 @@ fn steel_call_delete_in_extend_exits_extend_mode() {
     assert_eq!(
         ed.state.mode(),
         Mode::Normal,
-        "Steel wrapping (call! \"delete\" bid) must exit Extend via inner command's clears_extend"
+        "script wrapping (call! \"delete\" bid) must exit Extend via inner command's clears_extend"
     );
     // Also confirm the delete actually ran: the selection "hell" must be gone.
     assert_eq!(
@@ -1003,7 +1003,7 @@ fn steel_call_delete_in_extend_exits_extend_mode() {
 /// **Parity: repeatable edit**: `delete` dispatched via keypress vs via Steel
 /// `(call! "delete" bid)` must produce the same `last_repeatable`.
 #[test]
-fn parity_delete_bookkeeping_keypress_vs_steel() {
+fn parity_delete_bookkeeping_keypress_vs_script() {
     // Path A: keypress.
     let mut ed_key = editor_from("-[f]>oo\n");
     let before_key = snapshot_bookkeeping(&ed_key);
@@ -1011,32 +1011,32 @@ fn parity_delete_bookkeeping_keypress_vs_steel() {
     let snap_key = snapshot_bookkeeping(&ed_key);
 
     // Path B: Steel (call! "delete" bid).
-    let mut ed_steel = editor_from("-[f]>oo\n");
-    attach_steel(
-        &mut ed_steel,
-        r#"(define-command! "steel-delete" "" (lambda (bid) (call! "delete" bid)))"#,
+    let mut ed_script = editor_from("-[f]>oo\n");
+    attach_script(
+        &mut ed_script,
+        r#"(define-command! "script-delete" "" (lambda (bid) (call! "delete" bid)))"#,
     );
-    let before_steel = snapshot_bookkeeping(&ed_steel);
-    ed_steel.execute_keymap_command("steel-delete", Count::typed(1), false);
-    let snap_steel = snapshot_bookkeeping(&ed_steel);
+    let before_script = snapshot_bookkeeping(&ed_script);
+    ed_script.execute_keymap_command("script-delete", Count::typed(1), false);
+    let snap_script = snapshot_bookkeeping(&ed_script);
 
     // Pre-conditions: both editors start from identical bookkeeping state.
     assert_eq!(
-        before_key, before_steel,
+        before_key, before_script,
         "pre-condition: both editors must start identical"
     );
 
     // Both paths must produce the same funnel-owned bookkeeping.
     assert_eq!(
-        snap_key, snap_steel,
-        "keypress vs Steel dispatch of 'delete' must leave identical bookkeeping"
+        snap_key, snap_script,
+        "keypress vs script dispatch of 'delete' must leave identical bookkeeping"
     );
 }
 
 /// **Parity: explicit jump command**: `goto-last-line` dispatched via keypress vs
 /// via Steel `(call! "goto-last-line" bid)` must push the same number of jump entries.
 #[test]
-fn parity_jump_bookkeeping_keypress_vs_steel() {
+fn parity_jump_bookkeeping_keypress_vs_script() {
     let content = "-[l]>ine1\nline2\nline3\nline4\nline5\nline6\nline7\nline8\nline9\nline10\n";
 
     // Path A: keypress.
@@ -1045,21 +1045,21 @@ fn parity_jump_bookkeeping_keypress_vs_steel() {
     let snap_key = snapshot_bookkeeping(&ed_key);
 
     // Path B: Steel (call! "goto-last-line" bid).
-    let mut ed_steel = editor_from(content);
-    attach_steel(
-        &mut ed_steel,
-        r#"(define-command! "steel-goto-end" "" (lambda (bid) (call! "goto-last-line" bid)))"#,
+    let mut ed_script = editor_from(content);
+    attach_script(
+        &mut ed_script,
+        r#"(define-command! "script-goto-end" "" (lambda (bid) (call! "goto-last-line" bid)))"#,
     );
-    ed_steel.execute_keymap_command("steel-goto-end", Count::typed(1), false);
-    let snap_steel = snapshot_bookkeeping(&ed_steel);
+    ed_script.execute_keymap_command("script-goto-end", Count::typed(1), false);
+    let snap_script = snapshot_bookkeeping(&ed_script);
 
     assert_eq!(
-        snap_key, snap_steel,
-        "keypress vs Steel dispatch of 'goto-last-line' must leave identical jump bookkeeping"
+        snap_key, snap_script,
+        "keypress vs script dispatch of 'goto-last-line' must leave identical jump bookkeeping"
     );
 }
 
-/// **Parity: Steel-branch bookkeeping cluster**: a `#:repeatable` SteelBacked
+/// **Parity: Steel-branch bookkeeping cluster**: a `#:repeatable` ScriptBacked
 /// command dispatched through `Editor::dispatch`'s Steel branch must run the
 /// SAME funnel stages as the native `commands::run`.
 ///
@@ -1076,7 +1076,7 @@ fn parity_jump_bookkeeping_keypress_vs_steel() {
 /// call around the body of `Editor::dispatch`. A pre-armed paste session is
 /// closed by the `step_paste_commit` call in its BEFORE block.
 #[test]
-fn parity_steel_branch_cluster_vs_native() {
+fn parity_script_branch_cluster_vs_native() {
     // ── Case 1: repeatable edit — pins the dot-repeat stage ───────────────────
     // Path A: native repeatable edit.
     let mut ed_native = editor_from("-[f]>oo\n");
@@ -1086,33 +1086,33 @@ fn parity_steel_branch_cluster_vs_native() {
     // Path B: a `#:repeatable` Steel command whose body calls `delete`.
     // Goes through the Steel branch of `Editor::dispatch` (outer), which
     // must record the change just as the native path does.
-    let mut ed_steel = editor_from("-[f]>oo\n");
-    attach_steel(
-        &mut ed_steel,
-        r#"(define-command! "steel-del" "" (lambda (bid) (call! "delete" bid)) #:repeatable #t)"#,
+    let mut ed_script = editor_from("-[f]>oo\n");
+    attach_script(
+        &mut ed_script,
+        r#"(define-command! "script-del" "" (lambda (bid) (call! "delete" bid)) #:repeatable #t)"#,
     );
-    ed_steel.execute_keymap_command("steel-del", Count::typed(1), false);
-    let snap_steel = snapshot_bookkeeping(&ed_steel);
+    ed_script.execute_keymap_command("script-del", Count::typed(1), false);
+    let snap_script = snapshot_bookkeeping(&ed_script);
 
     // jump_len and paste_session_open must match exactly.
     assert_eq!(
-        snap_native.jump_len, snap_steel.jump_len,
+        snap_native.jump_len, snap_script.jump_len,
         "jump-list stage parity"
     );
     assert_eq!(
-        snap_native.paste_session_open, snap_steel.paste_session_open,
+        snap_native.paste_session_open, snap_script.paste_session_open,
         "paste-session stage parity"
     );
-    // Steel AFTER records `last_repeatable` for the OUTER command name ("steel-del"),
+    // Steel AFTER records `last_repeatable` for the OUTER command name ("script-del"),
     // not the inner "delete" from `call!`. Outer-name-wins preserves the correct
     // semantic so `.` replays the outer Steel command, not the primitive it wrapped.
-    let (s_name, s_count, s_arg) = snap_steel
+    let (s_name, s_count, s_arg) = snap_script
         .last_repeatable
         .as_ref()
-        .expect("Steel branch must record dot-repeat");
+        .expect("script branch must record dot-repeat");
     assert_eq!(
-        s_name, "steel-del",
-        "Steel AFTER must record outer name in last_repeatable"
+        s_name, "script-del",
+        "script AFTER must record outer name in last_repeatable"
     );
     let (_, n_count, n_arg) = snap_native
         .last_repeatable
@@ -1142,7 +1142,7 @@ fn parity_steel_branch_cluster_vs_native() {
     // through `commands::run`, which runs its own `step_paste_commit`. A pure
     // Steel no-op (body returns a value without dispatching) leaves the outer
     // BEFORE stage as the only commit.
-    attach_steel(
+    attach_script(
         &mut ed2,
         r#"(define-command! "pure-noop" "" (lambda () (+ 1 0)))"#,
     );
@@ -1150,7 +1150,7 @@ fn parity_steel_branch_cluster_vs_native() {
 
     assert!(
         ed2.state.open_session().is_none(),
-        "step_paste_commit must close the paste session on the Steel path"
+        "step_paste_commit must close the paste session on the script path"
     );
 }
 
@@ -1164,7 +1164,7 @@ fn parity_steel_branch_cluster_vs_native() {
 /// `clears_extend=true`. Mode is `Extend` when the inner pipeline fires, so both
 /// paths exit to Normal.
 #[test]
-fn parity_extend_exit_keypress_vs_steel() {
+fn parity_extend_exit_keypress_vs_script() {
     // Path A: keypress.
     let mut ed_key = editor_from("-[f]>oo\n");
     ed_key.state.input.set_extend(true);
@@ -1172,18 +1172,18 @@ fn parity_extend_exit_keypress_vs_steel() {
     let snap_key = snapshot_bookkeeping(&ed_key);
 
     // Path B: Steel (call! "delete" bid).
-    let mut ed_steel = editor_from("-[f]>oo\n");
-    ed_steel.state.input.set_extend(true);
-    attach_steel(
-        &mut ed_steel,
-        r#"(define-command! "steel-delete" "" (lambda (bid) (call! "delete" bid)))"#,
+    let mut ed_script = editor_from("-[f]>oo\n");
+    ed_script.state.input.set_extend(true);
+    attach_script(
+        &mut ed_script,
+        r#"(define-command! "script-delete" "" (lambda (bid) (call! "delete" bid)))"#,
     );
-    ed_steel.execute_keymap_command("steel-delete", Count::typed(1), false);
-    let snap_steel = snapshot_bookkeeping(&ed_steel);
+    ed_script.execute_keymap_command("script-delete", Count::typed(1), false);
+    let snap_script = snapshot_bookkeeping(&ed_script);
 
     assert_eq!(
-        snap_key, snap_steel,
-        "keypress vs Steel dispatch of 'delete' from Extend must produce identical bookkeeping (including mode)"
+        snap_key, snap_script,
+        "keypress vs script dispatch of 'delete' from Extend must produce identical bookkeeping (including mode)"
     );
 }
 
@@ -1195,7 +1195,7 @@ fn parity_extend_exit_keypress_vs_steel() {
 /// hook, `run_command_sync`) clears the run identically, so Esc never goes
 /// on to select across text a motion moved away from.
 #[test]
-fn parity_typed_run_invalidation_keypress_vs_steel() {
+fn parity_typed_run_invalidation_keypress_vs_script() {
     // Path A: native dispatch while in Insert mode.
     let mut ed_key = editor_from("-[h]>ello\n");
     ed_key.handle_key(key('i'));
@@ -1208,19 +1208,19 @@ fn parity_typed_run_invalidation_keypress_vs_steel() {
     );
 
     // Path B: Steel (call! "move-left" bid) while in Insert mode.
-    let mut ed_steel = editor_from("-[h]>ello\n");
-    ed_steel.handle_key(key('i'));
-    ed_steel.handle_key(key('X'));
-    attach_steel(
-        &mut ed_steel,
-        r#"(define-command! "steel-move-left" "" (lambda (bid) (call! "move-left" bid)))"#,
+    let mut ed_script = editor_from("-[h]>ello\n");
+    ed_script.handle_key(key('i'));
+    ed_script.handle_key(key('X'));
+    attach_script(
+        &mut ed_script,
+        r#"(define-command! "script-move-left" "" (lambda (bid) (call! "move-left" bid)))"#,
     );
-    ed_steel.execute_keymap_command("steel-move-left", Count::typed(1), false);
-    let snap_steel = snapshot_bookkeeping(&ed_steel);
+    ed_script.execute_keymap_command("script-move-left", Count::typed(1), false);
+    let snap_script = snapshot_bookkeeping(&ed_script);
 
     assert_eq!(
-        snap_key, snap_steel,
-        "keypress vs Steel dispatch of a motion from Insert mode must clear the typed run identically"
+        snap_key, snap_script,
+        "keypress vs script dispatch of a motion from Insert mode must clear the typed run identically"
     );
 }
 
@@ -1248,7 +1248,7 @@ fn plugin_calls_plugin_cursor_read_is_live() {
     // inner-move: plugin command that wraps a single move-down.
     // outer-cmd: calls inner-move (plugin→plugin), reads cursor, conditionally
     //   moves down again if cursor advanced past line 1.
-    attach_steel(
+    attach_script(
         &mut ed,
         r#"(define-command! "inner-move" ""
                  (lambda () (call! "move-down" (focused-pane))))
@@ -1304,7 +1304,7 @@ fn procs_recorded_after_define_command() {
     }
     assert!(
         mock.defined_command("move-right").is_none(),
-        "a native command has no Steel proc"
+        "a native command has no script proc"
     );
 }
 
@@ -1348,11 +1348,11 @@ fn native_call_bang_at_init_top_level_raises_naming_the_command() {
 
 /// Helper: register all native command names, eval a Steel snippet, attach the
 /// host, and bind the named command to F2 in Normal mode.
-fn setup_steel_f2(ed: &mut Editor, snippet: &str, cmd_name: &str) -> termina::event::KeyEvent {
+fn setup_script_f2(ed: &mut Editor, snippet: &str, cmd_name: &str) -> termina::event::KeyEvent {
     use hume_core::BindMode;
     use termina::event::KeyCode;
 
-    attach_steel(ed, snippet);
+    attach_script(ed, snippet);
 
     let f2 = termina::event::KeyEvent::new(KeyCode::Function(2), termina::event::Modifiers::NONE);
     ed.state.config.keymap.bind(
@@ -1372,14 +1372,14 @@ fn setup_steel_f2(ed: &mut Editor, snippet: &str, cmd_name: &str) -> termina::ev
 /// snapshot places the replayed insert at the recipe-established position,
 /// not the raw cursor position.
 #[test]
-fn steel_repeatable_insert_dot_repeat_replays_command_and_typed_text() {
+fn script_repeatable_insert_dot_repeat_replays_command_and_typed_text() {
     let mut ed = editor_from("-[x]>\n");
-    let f2 = setup_steel_f2(
+    let f2 = setup_script_f2(
         &mut ed,
-        r#"(define-command! "steel-ins" "enter insert before selection"
+        r#"(define-command! "script-ins" "enter insert before selection"
              (lambda () (call! "insert-before" (focused-pane)))
              #:repeatable #t)"#,
-        "steel-ins",
+        "script-ins",
     );
 
     // F2 → enters Insert at selection start.
@@ -1398,8 +1398,8 @@ fn steel_repeatable_insert_dot_repeat_replays_command_and_typed_text() {
         let action = ed
             .state
             .last_action()
-            .expect("the recorded change must be set after steel-ins");
-        assert_eq!(action.command.as_ref(), "steel-ins");
+            .expect("the recorded change must be set after script-ins");
+        assert_eq!(action.command.as_ref(), "script-ins");
         assert_eq!(
             action.transcript.len(),
             3,
@@ -1425,18 +1425,18 @@ fn steel_repeatable_insert_dot_repeat_replays_command_and_typed_text() {
 /// clears `selection_recipe` through `commands::run`'s own `update_recipe`
 /// (an `EditorCmd` that is no recipe step).
 #[test]
-fn steel_repeatable_insert_preserves_prior_selection_recipe() {
+fn script_repeatable_insert_preserves_prior_selection_recipe() {
     // `x` (select-line) on "foo bar\n" selects the whole line, an in-place
     // selection that pushes a recipe step. (Word motions like `w` are
     // `SelectionEffect::Extends`, not `Establishes`, so they don't push
     // establish steps, so `x` is used here as the recipe-building command.)
     let mut ed = editor_from("-[f]>oo bar\n");
-    let f2 = setup_steel_f2(
+    let f2 = setup_script_f2(
         &mut ed,
-        r#"(define-command! "steel-ins" "enter insert before selection"
+        r#"(define-command! "script-ins" "enter insert before selection"
              (lambda () (call! "insert-before" (focused-pane)))
              #:repeatable #t)"#,
-        "steel-ins",
+        "script-ins",
     );
 
     // `x` establishes a real selection → recipe non-empty.
@@ -1447,7 +1447,7 @@ fn steel_repeatable_insert_preserves_prior_selection_recipe() {
         "pre-condition: x must push a recipe step"
     );
 
-    // F2 → steel-ins → insert 'X' before the line selection.
+    // F2 → script-ins → insert 'X' before the line selection.
     ed.feed_key(f2);
     ed.feed_key(key('X'));
     ed.feed_key(key_esc());
@@ -1457,7 +1457,7 @@ fn steel_repeatable_insert_preserves_prior_selection_recipe() {
     let action = ed
         .state
         .last_action()
-        .expect("the recorded change must be set after steel-ins");
+        .expect("the recorded change must be set after script-ins");
     assert_eq!(
         action.selection_recipe.len(),
         1,
@@ -1478,9 +1478,9 @@ fn steel_repeatable_insert_preserves_prior_selection_recipe() {
 /// `Editor::dispatch`'s Steel branch clones the recipe rather than taking it,
 /// so the inner `call!` appends onto the live recipe and the `x` step stays.
 #[test]
-fn steel_wrapper_of_copy_selection_composes_onto_prior_recipe() {
+fn script_wrapper_of_copy_selection_composes_onto_prior_recipe() {
     let mut ed = editor_from("-[a]>aa\nbbb\n");
-    let f2 = setup_steel_f2(
+    let f2 = setup_script_f2(
         &mut ed,
         r#"(define-command! "vim-copy-wrapper" "wraps copy-selection-on-next-line"
              (lambda () (call! "copy-selection-on-next-line" (focused-pane) 1)))"#,
@@ -1517,12 +1517,12 @@ fn steel_wrapper_of_copy_selection_composes_onto_prior_recipe() {
 /// `selection_recipe_touched` guard in `Editor::dispatch`'s Steel branch is
 /// what clears the recipe here.
 #[test]
-fn steel_body_with_no_native_dispatch_clears_the_recipe() {
+fn script_body_with_no_native_dispatch_clears_the_recipe() {
     let mut ed = editor_from("-[a]>aa\nbbb\n");
-    let f2 = setup_steel_f2(
+    let f2 = setup_script_f2(
         &mut ed,
-        r#"(define-command! "pure-steel-noop" "" (lambda () (+ 1 0)))"#,
-        "pure-steel-noop",
+        r#"(define-command! "pure-script-noop" "" (lambda () (+ 1 0)))"#,
+        "pure-script-noop",
     );
 
     ed.feed_key(key('x')); // select-line: "aaa\n"
@@ -1532,7 +1532,7 @@ fn steel_body_with_no_native_dispatch_clears_the_recipe() {
         "setup: x must push a recipe step"
     );
 
-    ed.feed_key(f2); // pure-steel-noop, no call! at all
+    ed.feed_key(f2); // pure-script-noop, no call! at all
 
     assert_eq!(
         ed.state.selection_recipe.len(),
@@ -1546,14 +1546,14 @@ fn steel_body_with_no_native_dispatch_clears_the_recipe() {
 /// `replay_dot`'s edit-group bracketing works correctly for the Steel
 /// insert path.
 #[test]
-fn steel_repeatable_insert_dot_repeat_single_undo() {
+fn script_repeatable_insert_dot_repeat_single_undo() {
     let mut ed = editor_from("-[x]>y\n");
-    let f2 = setup_steel_f2(
+    let f2 = setup_script_f2(
         &mut ed,
-        r#"(define-command! "steel-ins" "enter insert before selection"
+        r#"(define-command! "script-ins" "enter insert before selection"
              (lambda () (call! "insert-before" (focused-pane)))
              #:repeatable #t)"#,
-        "steel-ins",
+        "script-ins",
     );
 
     // F2, type "AB", Esc → "ABxy\n"
@@ -1581,20 +1581,20 @@ fn steel_repeatable_insert_dot_repeat_single_undo() {
 /// replayed via `.`, pastes again: the nested native paste opens its own
 /// session, as it did live.
 #[test]
-fn steel_repeatable_paste_dot_repeat_replays_command() {
+fn script_repeatable_paste_dot_repeat_replays_command() {
     let mut ed = editor_from("-[a]>bc\n");
-    let f2 = setup_steel_f2(
+    let f2 = setup_script_f2(
         &mut ed,
-        r#"(define-command! "steel-paste" "paste after the cursor"
+        r#"(define-command! "script-paste" "paste after the cursor"
              (lambda () (call! "paste-after" (focused-pane)))
              #:repeatable #t)"#,
-        "steel-paste",
+        "script-paste",
     );
 
     // Yank "a" into the kill ring bare.
     ed.feed_key(key('y'));
 
-    // F2 → steel-paste → pastes "a" after the (still collapsed-on-'a')
+    // F2 → script-paste → pastes "a" after the (still collapsed-on-'a')
     // cursor: "abc\n" → "aabc\n". Every completed paste leaves the
     // selection on the freshly pasted text.
     ed.feed_key(f2);
@@ -1607,31 +1607,31 @@ fn steel_repeatable_paste_dot_repeat_replays_command() {
         let action = ed
             .state
             .last_action()
-            .expect("the recorded change must be set after steel-paste");
-        assert_eq!(action.command.as_ref(), "steel-paste");
+            .expect("the recorded change must be set after script-paste");
+        assert_eq!(action.command.as_ref(), "script-paste");
     }
 
-    // `.` replays steel-paste at the current (post-paste) selection:
+    // `.` replays script-paste at the current (post-paste) selection:
     // pastes "a" again, immediately after the previous one.
     ed.feed_key(key('.'));
     assert_eq!(
         ed.doc().text().to_string(),
         "aaabc\n",
-        "`.` must replay the Steel wrapper and actually paste, not no-op"
+        "`.` must replay the script wrapper and actually paste, not no-op"
     );
 }
 
 /// `.` of a repeatable Steel command run with a key's `"3` deletes into
 /// register `3` again.
 #[test]
-fn steel_repeatable_delete_dot_repeat_keeps_its_register() {
+fn script_repeatable_delete_dot_repeat_keeps_its_register() {
     let mut ed = editor_from("-[a]>bc\n");
-    let f2 = setup_steel_f2(
+    let f2 = setup_script_f2(
         &mut ed,
-        r#"(define-command! "steel-delete" "delete the selection"
+        r#"(define-command! "script-delete" "delete the selection"
              (lambda () (call! "delete" (focused-pane)))
              #:repeatable #t)"#,
-        "steel-delete",
+        "script-delete",
     );
     ed.feed_keys([key('"'), key('3'), f2]);
     assert_eq!(reg(&ed, '3'), &["a"]);
@@ -1643,14 +1643,14 @@ fn steel_repeatable_delete_dot_repeat_keeps_its_register() {
 /// `.` of a repeatable Steel wrapper around `paste-after` pastes the pieces
 /// its paste pasted, not the kill-ring head the re-run would read.
 #[test]
-fn steel_repeatable_paste_dot_repeat_pastes_its_pieces() {
+fn script_repeatable_paste_dot_repeat_pastes_its_pieces() {
     let mut ed = editor_from("-[a]>bc\n");
-    let f2 = setup_steel_f2(
+    let f2 = setup_script_f2(
         &mut ed,
-        r#"(define-command! "steel-paste" "paste after the cursor"
+        r#"(define-command! "script-paste" "paste after the cursor"
              (lambda () (call! "paste-after" (focused-pane)))
              #:repeatable #t)"#,
-        "steel-paste",
+        "script-paste",
     );
     ed.feed_keys([key('y'), f2]);
     assert_eq!(state(&ed), "a-[a]>bc\n");
@@ -1662,14 +1662,14 @@ fn steel_repeatable_paste_dot_repeat_pastes_its_pieces() {
 /// `.` of a repeatable Steel wrapper around `paste-after` pastes after the
 /// selection its replayed recipe built, as the live keys did.
 #[test]
-fn steel_repeatable_paste_dot_repeat_pastes_at_its_recipe() {
+fn script_repeatable_paste_dot_repeat_pastes_at_its_recipe() {
     let mut ed = editor_from("-[a]>b\ncd\nef\n");
-    let f2 = setup_steel_f2(
+    let f2 = setup_script_f2(
         &mut ed,
-        r#"(define-command! "steel-paste" "paste after the cursor"
+        r#"(define-command! "script-paste" "paste after the cursor"
              (lambda () (call! "paste-after" (focused-pane)))
              #:repeatable #t)"#,
-        "steel-paste",
+        "script-paste",
     );
     ed.feed_keys([key('y'), key('x'), f2]);
     assert_eq!(state(&ed), "-[a]>cd\nef\n");
@@ -1683,14 +1683,14 @@ fn steel_repeatable_paste_dot_repeat_pastes_at_its_recipe() {
 #[test]
 fn register_typed_before_dot_reaches_only_the_paste_that_takes_it() {
     let mut ed = editor_from("-[a]>bc\n");
-    let f2 = setup_steel_f2(
+    let f2 = setup_script_f2(
         &mut ed,
-        r#"(define-command! "steel-paste-twice" "paste after the cursor twice"
+        r#"(define-command! "script-paste-twice" "paste after the cursor twice"
              (lambda ()
                (call! "paste-after" (focused-pane))
                (call! "paste-after" (focused-pane)))
              #:repeatable #t)"#,
-        "steel-paste-twice",
+        "script-paste-twice",
     );
     ed.feed_keys([key('y'), f2]);
     assert_eq!(state(&ed), "aa-[a]>bc\n");
@@ -1705,14 +1705,14 @@ fn register_typed_before_dot_reaches_only_the_paste_that_takes_it() {
 #[test]
 fn a_register_typed_before_dot_skips_a_paste_with_its_own_register() {
     let mut ed = editor_from("-[a]>bc\n");
-    let f2 = setup_steel_f2(
+    let f2 = setup_script_f2(
         &mut ed,
-        r#"(define-command! "steel-paste-5" "paste register 5 after the cursor"
+        r#"(define-command! "script-paste-5" "paste register 5 after the cursor"
              (lambda ()
                (set-register-prefix! "5")
                (call! "paste-after" (focused-pane)))
              #:repeatable #t)"#,
-        "steel-paste-5",
+        "script-paste-5",
     );
     ed.state.registers.write_text('5', vec!["Q".to_string()]);
     ed.feed_key(f2);
@@ -1729,17 +1729,17 @@ fn a_register_typed_before_dot_skips_a_paste_with_its_own_register() {
 ///
 /// This guards that the edit-then-insert undo-group path remains safe.
 #[test]
-fn steel_repeatable_change_via_call_records_its_transcript() {
+fn script_repeatable_change_via_call_records_its_transcript() {
     let mut ed = editor_from("-[foo]> bar\n");
-    let f2 = setup_steel_f2(
+    let f2 = setup_script_f2(
         &mut ed,
-        r#"(define-command! "steel-chg" "change selection"
+        r#"(define-command! "script-chg" "change selection"
              (lambda () (call! "change" (focused-pane)))
              #:repeatable #t)"#,
-        "steel-chg",
+        "script-chg",
     );
 
-    // F2 (steel-chg = change), type "hi", Esc → "hi bar\n"
+    // F2 (script-chg = change), type "hi", Esc → "hi bar\n"
     ed.feed_key(f2);
     ed.feed_key(key('h'));
     ed.feed_key(key('i'));
@@ -1751,8 +1751,8 @@ fn steel_repeatable_change_via_call_records_its_transcript() {
         let action = ed
             .state
             .last_action()
-            .expect("the recorded change must be set after steel-chg");
-        assert_eq!(action.command.as_ref(), "steel-chg");
+            .expect("the recorded change must be set after script-chg");
+        assert_eq!(action.command.as_ref(), "script-chg");
         assert_eq!(
             action.transcript.len(),
             3,
@@ -1784,7 +1784,7 @@ fn steel_repeatable_change_via_call_records_its_transcript() {
 fn keymap_dispatch_arity_over_3_reports_error() {
     let mut ed = editor_from("-[a]>b\n");
     // A 4-param lambda is valid for `call!` use; only keymap dispatch rejects it.
-    attach_steel(
+    attach_script(
         &mut ed,
         r#"(define-command! "four-params" "" (lambda (a b c d) (+ a b c d)))"#,
     );
@@ -1895,7 +1895,7 @@ fn buffer_selections_primary_flag_follows_primary_index() {
 /// the Steel boundary, not just the Rust-side tuple data. The `unless` runs
 /// `delete` on a mismatch, so the buffer text carries the comparison's result.
 #[test]
-fn buffer_selections_steel_roundtrip() {
+fn buffer_selections_script_roundtrip() {
     let mut ed = editor_from("-[a]>bc\n");
 
     let names: Vec<String> = ed

@@ -412,7 +412,7 @@ fn an_edit_spanning_several_text_versions_keeps_the_pending_edit_chain_linked() 
 /// that `settle` must still see the committed tree carried to the new text,
 /// or every highlight past the edit is drawn at its old offset.
 #[test]
-fn an_edit_from_a_queued_steel_call_is_carried_into_the_tree_before_the_frame() {
+fn an_edit_from_a_queued_script_call_is_carried_into_the_tree_before_the_frame() {
     require_grammars(&["json"]);
     let original = "{\"x\": 1}\n";
     let (mut ed, bid) = json_editor(original);

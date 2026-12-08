@@ -3,7 +3,7 @@ use hume_platform::dirs::Dirs;
 use hume_scripting::ScriptingHost;
 
 /// When a Lazy command stub is dispatched with extend=true (e.g. Ctrl-key), the
-/// injection must forward extend=true to the resolved SteelBacked lambda body.
+/// injection must forward extend=true to the resolved ScriptBacked lambda body.
 ///
 /// The lambda here distinguishes extend by branching: extend=true → move-right,
 /// extend=false → move-down. Dispatching with extend=true must move the cursor

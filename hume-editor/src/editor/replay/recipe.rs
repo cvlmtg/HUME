@@ -32,13 +32,13 @@ pub(crate) struct SelectionStep {
 
 /// The recipe state an outer Steel command's body started from, held across
 /// the body by `dispatch`.
-pub(in crate::editor) struct SteelRecipe {
+pub(in crate::editor) struct ScriptRecipe {
     recipe: Vec<SelectionStep>,
     /// `selection_recipe_touched` as the enclosing command left it.
     outer_touched: bool,
 }
 
-impl SteelRecipe {
+impl ScriptRecipe {
     /// The recipe the change this command begins records.
     pub(in crate::editor) fn recipe(&self) -> &[SelectionStep] {
         &self.recipe
@@ -112,16 +112,16 @@ impl EditorState {
     /// than taken: an inner `call!` dispatch (e.g. vim-keybind's `C` wrapper
     /// calling `copy-selection-on-next-line`) must see and compose onto
     /// whatever the user already staged. Resets `selection_recipe_touched`, so
-    /// [`Self::close_steel_recipe`] sees only what this body dispatched
+    /// [`Self::close_script_recipe`] sees only what this body dispatched
     /// natively.
-    pub(in crate::editor) fn open_steel_recipe(&mut self) -> SteelRecipe {
-        SteelRecipe {
+    pub(in crate::editor) fn open_script_recipe(&mut self) -> ScriptRecipe {
+        ScriptRecipe {
             recipe: self.selection_recipe.clone(),
             outer_touched: std::mem::replace(&mut self.selection_recipe_touched, false),
         }
     }
 
-    /// Ends the recipe scope [`Self::open_steel_recipe`] opened, putting back
+    /// Ends the recipe scope [`Self::open_script_recipe`] opened, putting back
     /// the outer `selection_recipe_touched`. A body that failed has whatever
     /// a partial inner dispatch wrote undone. Otherwise the live recipe is
     /// cleared when this outer command owns the decision: a repeatable
@@ -129,9 +129,9 @@ impl EditorState {
     /// natively is a non-selection command that clears it like any command
     /// that is no recipe step. A body that did dispatch natively already got the
     /// right decision from that inner call, which this must not override.
-    pub(in crate::editor) fn close_steel_recipe(
+    pub(in crate::editor) fn close_script_recipe(
         &mut self,
-        opened: SteelRecipe,
+        opened: ScriptRecipe,
         ran: bool,
         repeatable: bool,
     ) {

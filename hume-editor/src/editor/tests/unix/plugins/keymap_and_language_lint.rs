@@ -167,13 +167,13 @@ fn define_command_collision_with_builtin_keeps_builtin() {
         None,
     );
 
-    // The built-in "move-right" must survive, not replaced by SteelBacked.
+    // The built-in "move-right" must survive, not replaced by ScriptBacked.
     assert!(
         !matches!(
             ed.state.config.registry.get_mappable("move-right"),
-            Some(MappableCommand::SteelBacked { .. })
+            Some(MappableCommand::ScriptBacked { .. })
         ),
-        "built-in move-right must not be replaced by Steel; got: {:?}",
+        "built-in move-right must not be replaced by script; got: {:?}",
         ed.state
             .config
             .registry

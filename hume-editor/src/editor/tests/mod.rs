@@ -48,7 +48,7 @@ fn editor_from(input: &str) -> Editor {
 /// Not a fit for a test that needs `live_host!`'s LSP/timer access instead of
 /// a bare `EditorHostImpl`, or one that inspects `eval_source`'s `Result`
 /// itself rather than treating a failed eval as a test-harness bug.
-fn attach_steel(ed: &mut Editor, src: &str) {
+fn attach_script(ed: &mut Editor, src: &str) {
     let names: Vec<String> = ed
         .state
         .config
@@ -64,14 +64,14 @@ fn attach_steel(ed: &mut Editor, src: &str) {
     host.register_command_names(&name_refs);
     let mut init_host = crate::editor::host_impl::EditorHostImpl::new(&mut ed.state, &mut ed.view);
     host.eval_source(&format!("{TEST_PICKER_KEYS} {src}"), &mut init_host)
-        .expect("the test's Steel source must evaluate");
+        .expect("the test's script source must evaluate");
     ed.scripting = Some(host);
 }
 
 /// An editor over `initial_state` with the Steel commands `source` defines.
-fn editor_with_steel(initial_state: &str, source: &str) -> Editor {
+fn editor_with_script(initial_state: &str, source: &str) -> Editor {
     let mut ed = editor_from(initial_state);
-    attach_steel(&mut ed, source);
+    attach_script(&mut ed, source);
     ed
 }
 
@@ -1657,9 +1657,9 @@ fn repo_runtime_dirs() -> Dirs {
 /// reader, and on Windows `path` contains `\`, which is not embeddable
 /// unescaped (`\U` etc. are invalid Steel string escapes). Panics on a path
 /// containing `"`, since no test in this suite constructs one on purpose.
-pub(crate) fn steel_path(path: &std::path::Path) -> String {
-    hume_scripting::steel_path_literal(path)
-        .unwrap_or_else(|| panic!("path cannot be embedded in a Steel string literal: {path:?}"))
+pub(crate) fn script_path(path: &std::path::Path) -> String {
+    hume_scripting::script_path_literal(path)
+        .unwrap_or_else(|| panic!("path cannot be embedded in a script string literal: {path:?}"))
 }
 
 /// Load `init_src` into `ed`, pointing its runtime directory at the repo's
@@ -1721,7 +1721,7 @@ fn plum_init_source(init_src: &str, config: Option<&str>) -> String {
     )
 }
 
-/// A picker keymap every test source [`attach_steel`] or
+/// A picker keymap every test source [`attach_script`] or
 /// [`eval_with_real_host`] evaluates can build with
 /// `(test-picker-keys on-select)`: `enter` closes the picker and calls
 /// `on-select` with the selected item, `esc` closes it and calls `on-select`
@@ -1947,7 +1947,7 @@ impl Editor {
 ///
 /// Deliberate exclusion, the seventh effect: `step_align_view`'s viewport
 /// write: parity holds trivially (`aligns_view` is hardcoded `false` for
-/// `SteelBacked`/`Lazy`, so the Steel branch never runs it at all), and this
+/// `ScriptBacked`/`Lazy`, so the Steel branch never runs it at all), and this
 /// snapshot has no viewport field to compare it against.
 #[derive(Debug, PartialEq)]
 pub(super) struct BookkeepingSnapshot {
@@ -1996,7 +1996,7 @@ pub(super) fn snapshot_bookkeeping(ed: &Editor) -> BookkeepingSnapshot {
 }
 
 mod alternate;
-mod async_job_steel;
+mod async_job_script;
 mod async_source;
 mod auto_pairs;
 mod band_relayout;
@@ -2005,9 +2005,9 @@ mod box_paging;
 mod bracket_match_highlight;
 mod bracketed_paste;
 mod buffer;
-mod buffer_search_steel;
+mod buffer_search_script;
 mod buffer_store;
-mod buffer_text_steel;
+mod buffer_text_script;
 mod builtin_pane_needs;
 mod busy_buffer;
 mod callback_arity;
@@ -2023,7 +2023,7 @@ mod copy_selection;
 mod count_prefix;
 mod crash_dump;
 mod cwd_report;
-mod diff_steel;
+mod diff_script;
 mod disk_change;
 mod doc_ops;
 mod dump_restore;
@@ -2098,8 +2098,8 @@ mod paste_text;
 mod per_pane_jumps;
 mod picker;
 mod picker_render;
-mod picker_source_steel;
-mod picker_steel;
+mod picker_script;
+mod picker_source_script;
 mod pipe;
 mod plugins;
 mod plum_git;
@@ -2109,7 +2109,7 @@ mod position_stores;
 mod read_only_buffer;
 mod read_only_view;
 mod registers;
-mod registers_steel;
+mod registers_script;
 mod reload_config;
 mod reload_scroll;
 mod render_snapshot;
@@ -2126,7 +2126,7 @@ mod settings_effects;
 mod shells;
 mod shift_punctuation;
 mod smart_indent;
-mod statusline_steel;
+mod statusline_script;
 mod structural;
 mod surround;
 mod sync_dispatch;

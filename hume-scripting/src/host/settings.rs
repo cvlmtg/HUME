@@ -1,4 +1,4 @@
-//! Global settings and the Steel eval budget.
+//! Global settings and the script eval budget.
 
 use hume_core::{BufferId, BufferOptionWrite, OptionInput, OptionValue};
 
@@ -15,7 +15,7 @@ pub(crate) fn option_value_to_steel(value: OptionValue) -> steel::rvals::SteelVa
     }
 }
 
-/// Global settings and the Steel eval budget,
+/// Global settings and the script eval budget,
 /// accessed through [`EditorHost::settings`](super::EditorHost::settings).
 ///
 /// A key is the name a script passed. The host knows which options there
@@ -79,6 +79,6 @@ pub trait SettingsHost {
     /// focused one).
     fn get_buffer_option(&self, key: &str, bid: BufferId) -> Result<OptionValue, String>;
 
-    /// Steel eval budget in milliseconds for command / hook execution.
-    fn steel_command_budget_ms(&self) -> u64;
+    /// Script eval budget in milliseconds for command / hook execution.
+    fn script_command_budget_ms(&self) -> u64;
 }

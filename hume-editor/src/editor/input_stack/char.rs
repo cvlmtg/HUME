@@ -39,7 +39,7 @@ enum CharThen {
     Dispatch(PendingDispatch),
     /// Call a Steel `(on-next-char! …)` callback with the character, or with
     /// `#f` when none is read.
-    Steel(hume_scripting::Callback),
+    Script(hume_scripting::Callback),
     /// The macro register `Q` records into or `q` replays.
     Macro(MacroRead),
     /// The register a `"` prefix names for the next yank/delete/change/paste.
@@ -56,7 +56,7 @@ pub(in crate::editor) enum MacroRead {
 }
 
 /// One pending read. A command's or a callback's read is an interactive
-/// input: only [`read_command_char`] and [`read_steel_char`] make one.
+/// input: only [`read_command_char`] and [`read_script_char`] make one.
 pub(in crate::editor) struct CharRead {
     then: CharThen,
     /// Where this read's answer records, if it belongs to a recorded change:
@@ -100,12 +100,12 @@ pub(in crate::editor) fn read_command_char(
 }
 
 /// `on-next-char!`: calls `callback` with the next character, or with `#f`.
-pub(in crate::editor) fn read_steel_char(
+pub(in crate::editor) fn read_script_char(
     state: &mut EditorState,
     view: &EngineView,
     callback: hume_scripting::Callback,
 ) -> Result<(), String> {
-    read_interactive(state, view, CharThen::Steel(callback), InputOpener::Code)
+    read_interactive(state, view, CharThen::Script(callback), InputOpener::Code)
         .map_err(|refusal| refusal.to_string())
 }
 
@@ -158,7 +158,7 @@ pub(in crate::editor) fn resolve(
 ) -> Resolved {
     let CharRead { then, source } = read;
     match (then, answer) {
-        (CharThen::Steel(callback), answer) => {
+        (CharThen::Script(callback), answer) => {
             let call = hume_scripting::ScriptCall::new(
                 callback,
                 vec![answer.map_or(ScriptValue::Bool(false), ScriptValue::Char)],
@@ -337,6 +337,6 @@ fn fits(then: &CharThen, ch: char, plain: bool) -> bool {
         CharThen::Macro(MacroRead::Record) => plain && (ch == 'Q' || is_valid_macro_register(ch)),
         CharThen::Macro(MacroRead::Replay { .. }) => plain && is_valid_macro_register(ch),
         CharThen::Register => plain && is_valid_register_name(ch),
-        CharThen::Dispatch(_) | CharThen::Steel(_) => true,
+        CharThen::Dispatch(_) | CharThen::Script(_) => true,
     }
 }

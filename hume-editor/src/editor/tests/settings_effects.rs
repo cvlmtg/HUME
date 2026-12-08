@@ -264,7 +264,7 @@ fn set_option_theme_failure_does_not_persist() {
     // (with-handler ...) around set-option! actually fires.
     assert!(
         result.is_err(),
-        "a failed theme load must surface as a Steel error: {result:?}"
+        "a failed theme load must surface as a script error: {result:?}"
     );
 
     assert!(

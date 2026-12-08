@@ -43,6 +43,13 @@ fn held(args: &[Rooted]) -> Vec<ScriptValue> {
     args.iter().cloned().map(ScriptValue::Held).collect()
 }
 
+/// Prefix of the message that reports a failed queued call (a timer thunk, a
+/// request callback, a prompt callback).
+pub const CALLBACK_ERROR_PREFIX: &str = "callback error: ";
+
+/// Prefix of the message that reports a failed hook handler.
+pub const HOOK_ERROR_PREFIX: &str = "hook error: ";
+
 /// The handlers of a held event at the moment it is raised, so the raiser
 /// can open one hold per handler that takes `done` before any of them runs.
 pub struct HeldHandlers {
@@ -270,7 +277,7 @@ impl ScriptingHost {
     /// the caller to apply. `proc` is the one on the registry entry the
     /// editor resolved, so no second lookup can disagree with it.
     ///
-    /// A watchdog thread enforces `host.steel_command_budget_ms()`: a script
+    /// A watchdog thread enforces `host.script_command_budget_ms()`: a script
     /// that runs past it is stopped.
     pub fn call_script_cmd<'a>(
         &'a mut self,
@@ -278,7 +285,7 @@ impl ScriptingHost {
         args: Vec<ScriptValue>,
         host: &'a mut dyn EditorHost,
     ) -> Result<Vec<Effect>, EvalError> {
-        let budget_ms = host.settings().steel_command_budget_ms();
+        let budget_ms = host.settings().script_command_budget_ms();
         let kind = CtxKind::Command(Provenance::invoked_by_user(Rc::clone(proc.owner())));
         let mut roots = Vec::new();
         let args = self.converter.convert(args, &mut roots);
@@ -330,7 +337,7 @@ impl ScriptingHost {
         host: &'a mut dyn EditorHost,
     ) -> Result<Vec<Effect>, EvalError> {
         // Every handler gets the same arguments, converted and rooted once
-        // when the first handler matches; run_script_calls runs the batch.
+        // when the first handler matches; run_tracked_calls runs the batch.
         let converter = &mut self.converter;
         let mut args = Some(args);
         let mut shared: Option<Vec<Rooted>> = None;
@@ -356,7 +363,7 @@ impl ScriptingHost {
         if calls.is_empty() {
             return Ok(Vec::new());
         }
-        self.run_script_calls(calls, host)
+        self.run_tracked_calls(calls, HOOK_ERROR_PREFIX, host).1
     }
 
     /// Runs the `on-paste` handlers for the paste `host` has parked and
@@ -368,7 +375,7 @@ impl ScriptingHost {
         &'a mut self,
         host: &'a mut dyn EditorHost,
     ) -> Result<Vec<Effect>, EvalError> {
-        let budget_ms = host.settings().steel_command_budget_ms();
+        let budget_ms = host.settings().script_command_budget_ms();
         let kind = CtxKind::Command(Provenance::own(Owner::Core));
         self.run_session(host, kind, budget_ms, |steel| {
             steel
@@ -447,7 +454,7 @@ impl ScriptingHost {
                 calls.push(ScriptCall::new(handler, held(&args)));
             }
         }
-        let (completed, result) = self.run_tracked_calls(calls, host);
+        let (completed, result) = self.run_tracked_calls(calls, HOOK_ERROR_PREFIX, host);
         for (hold, completed) in held_at.into_iter().zip(completed) {
             if let (Some(hold), false) = (hold, completed) {
                 host.events().finish_hold(hold);
@@ -475,8 +482,9 @@ impl ScriptingHost {
     /// own `Err`. Callers key cleanup on it and report it themselves. A
     /// *second* (or later) failure in the same batch would otherwise have no
     /// trace at all, since it doesn't abort anything. It is logged here
-    /// directly, with the same `"steel call error: "` text, so it isn't
-    /// silently dropped.
+    /// directly, prefixed with [`CALLBACK_ERROR_PREFIX`] (or
+    /// [`HOOK_ERROR_PREFIX`] when the batch is one event's handlers), so it
+    /// isn't silently dropped.
     ///
     /// Never called from inside a completion-detection borrow (LSP drain,
     /// timer drain, minibuffer key handling). The caller queues `(proc,
@@ -486,15 +494,17 @@ impl ScriptingHost {
         calls: Vec<ScriptCall>,
         host: &'a mut dyn EditorHost,
     ) -> Result<Vec<Effect>, EvalError> {
-        self.run_tracked_calls(calls, host).1
+        self.run_tracked_calls(calls, CALLBACK_ERROR_PREFIX, host).1
     }
 
-    /// [`Self::run_script_calls`] that also says, per call in order, whether
-    /// it ran to completion: `false` for one that raised, and for one an
-    /// interrupt kept from running at all.
+    /// [`Self::run_script_calls`] that logs a second or later failure with
+    /// `error_prefix` and also says, per call in order, whether it ran to
+    /// completion: `false` for one that raised, and for one an interrupt kept
+    /// from running at all.
     fn run_tracked_calls<'a>(
         &'a mut self,
         calls: Vec<ScriptCall>,
+        error_prefix: &str,
         host: &'a mut dyn EditorHost,
     ) -> (Vec<bool>, Result<Vec<Effect>, EvalError>) {
         let mut completed = vec![false; calls.len()];
@@ -502,7 +512,7 @@ impl ScriptingHost {
             return (completed, Ok(Vec::new()));
         }
 
-        let budget_ms = host.settings().steel_command_budget_ms();
+        let budget_ms = host.settings().script_command_budget_ms();
         let effects_start = self.state.effects.len();
         let mut first_error: Option<String> = None;
 
@@ -528,7 +538,7 @@ impl ScriptingHost {
                     if first_error.is_none() {
                         first_error = Some(message);
                     } else {
-                        steel_ctx.log(Severity::Error, format!("steel call error: {message}"));
+                        steel_ctx.log(Severity::Error, format!("{error_prefix}{message}"));
                     }
                     if interrupted {
                         break;
@@ -648,7 +658,7 @@ impl ScriptingHost {
         why: ReadOnlySession,
         call: impl FnOnce(&mut Engine) -> Result<SteelVal, steel::rerrs::SteelErr>,
     ) -> Result<SteelVal, String> {
-        let budget_ms = host.settings().steel_command_budget_ms();
+        let budget_ms = host.settings().script_command_budget_ms();
         let kind = CtxKind::ReadOnly(base, why);
         let mut value = None;
         let queued = self
@@ -671,7 +681,7 @@ impl ScriptingHost {
         host: &mut dyn EditorHost,
     ) -> Result<Rooted, String> {
         let source = source.to_owned();
-        let budget_ms = host.settings().steel_command_budget_ms();
+        let budget_ms = host.settings().script_command_budget_ms();
         let kind = CtxKind::Command(Provenance::own(Owner::User));
         let mut value = None;
         let queued = self

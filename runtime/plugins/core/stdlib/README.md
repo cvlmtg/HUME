@@ -119,7 +119,7 @@ prints `false`.
 
 `stdlib/resolve-lang-arg` resolves the optional `[lang]` argument of a typed command whose
 lambda takes `(pane arg)`. `arg` is the string the user typed after the command name, or
-`#f` when they typed none; the typed-command dispatch (`run_typed_steel_command`,
+`#f` when they typed none; the typed-command dispatch (`run_typed_script_command`,
 `hume-editor/src/editor/dispatch.rs`) never passes anything else. `resolve-lang-arg` falls
 back to the buffer's language when `arg` is not a string, and logs `'info` and answers `#f`
 when the buffer has none.

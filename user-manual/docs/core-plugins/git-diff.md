@@ -46,11 +46,11 @@ Configure with `#:config`:
 | `'signs` | bool | `#t` | Whether gutter signs start on for each buffer |
 | `'inline` | bool | `#f` | Whether inline rendering starts on for each buffer |
 | `'ref` | string | `"HEAD"` | The default git ref a buffer diffs against, until overridden per-buffer via the toggle commands |
-| `'branch-style` | `'parens` or `'icon` | `'parens` | How the `"steel:git-branch"` statusline element writes the branch: `(main)` or `⎇ main` |
+| `'branch-style` | `'parens` or `'icon` | `'parens` | How the `"custom:git-branch"` statusline element writes the branch: `(main)` or `⎇ main` |
 
 Inline rendering's background tint and word highlights need your theme to define colors for them; HUME's bundled themes do.
 
-The plugin also keeps a `"steel:git-branch"` statusline element fresh for the focused buffer. Add it to your own `configure-statusline!` call (see [Statusline → Custom elements](../settings.md#custom-elements)). It updates when you switch to a buffer, when you save it and when HUME regains focus, and is empty for a buffer outside any repo.
+The plugin also keeps a `"custom:git-branch"` statusline element fresh for the focused buffer. Add it to your own `configure-statusline!` call (see [Statusline → Custom elements](../settings.md#custom-elements)). It updates when you switch to a buffer, when you save it and when HUME regains focus, and is empty for a buffer outside any repo.
 
 ## Drawing a diff from a script
 

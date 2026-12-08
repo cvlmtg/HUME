@@ -940,7 +940,7 @@ fn set_virtual_lines_anchor_scope_and_segments_round_trip_into_the_store() {
             hume_rope::offset::ExclusiveRange::new(bc(2), bc(5)),
             scope(&ed, "keyword")
         )],
-        "'segments' are char columns at the Steel surface; on this ASCII fixture the \
+        "'segments' are char columns at the script surface; on this ASCII fixture the \
          char\u{2192}byte conversion is a no-op, so they reach the store unchanged"
     );
 }

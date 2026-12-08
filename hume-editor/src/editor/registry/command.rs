@@ -277,13 +277,13 @@ pub(in crate::editor) enum MappableCommand {
     /// A command implemented in Rust.
     Native(NativeCommand),
     /// A command implemented as a Steel (Scheme) lambda.
-    SteelBacked(SteelCommand),
+    ScriptBacked(ScriptCommand),
     /// A placeholder for a lazy plugin command that has not yet been loaded.
     ///
     /// Registered by `CommandHost::register_lazy_commands` as `declare-plugin!`
     /// processes its `#:commands` entries. When dispatched, the owning
     /// plugin's body is evaluated, the stub is replaced by the real
-    /// `SteelBacked` command, and dispatch re-runs.
+    /// `ScriptBacked` command, and dispatch re-runs.
     Lazy {
         name: Rc<str>,
         plugin: hume_scripting::attribution::EntryId,
@@ -298,7 +298,7 @@ impl MappableCommand {
     pub(in crate::editor) fn name(&self) -> &Rc<str> {
         match self {
             Self::Native(cmd) => cmd.name(),
-            Self::SteelBacked(cmd) => &cmd.name,
+            Self::ScriptBacked(cmd) => &cmd.name,
             Self::Lazy { name, .. } => name,
         }
     }
@@ -308,7 +308,7 @@ impl MappableCommand {
     pub(in crate::editor) fn doc(&self) -> &str {
         match self {
             Self::Native(cmd) => cmd.doc(),
-            Self::SteelBacked(cmd) => cmd.doc.as_ref(),
+            Self::ScriptBacked(cmd) => cmd.doc.as_ref(),
             Self::Lazy { .. } => "",
         }
     }
@@ -318,7 +318,7 @@ impl MappableCommand {
     pub(in crate::editor) fn meta(&self) -> CmdMeta {
         match self {
             Self::Native(cmd) => cmd.meta(),
-            Self::SteelBacked(cmd) => cmd.meta(),
+            Self::ScriptBacked(cmd) => cmd.meta(),
             Self::Lazy { .. } => plain_meta(false),
         }
     }
@@ -328,7 +328,7 @@ impl MappableCommand {
     pub(in crate::editor) fn runs_from_script(&self) -> bool {
         match self {
             Self::Native(cmd) => !cmd.meta().key_only,
-            Self::SteelBacked(_) | Self::Lazy { .. } => true,
+            Self::ScriptBacked(_) | Self::Lazy { .. } => true,
         }
     }
 
@@ -337,7 +337,7 @@ impl MappableCommand {
     pub(in crate::editor) fn is_native(&self) -> bool {
         match self {
             Self::Native(_) => true,
-            Self::SteelBacked(_) | Self::Lazy { .. } => false,
+            Self::ScriptBacked(_) | Self::Lazy { .. } => false,
         }
     }
 
@@ -347,7 +347,7 @@ impl MappableCommand {
     pub(in crate::editor) fn is_extendable(&self) -> bool {
         match self {
             Self::Native(cmd) => cmd.is_extendable(),
-            Self::SteelBacked(_) | Self::Lazy { .. } => true,
+            Self::ScriptBacked(_) | Self::Lazy { .. } => true,
         }
     }
 }
@@ -538,15 +538,15 @@ impl NativeCommand {
 /// Every Steel command is extendable (a Ctrl-key passes `extend = #t`).
 /// Dot-repeat is opt-in via `#:repeatable #t` in `(define-command! …)`.
 #[derive(Clone)]
-pub(in crate::editor) struct SteelCommand {
+pub(in crate::editor) struct ScriptCommand {
     pub(in crate::editor) name: Rc<str>,
     // Nothing in the editor displays a command's doc; only tests read it.
     #[allow(dead_code)]
     pub(in crate::editor) doc: Rc<str>,
-    pub(in crate::editor) body: hume_scripting::SteelCmdBody,
+    pub(in crate::editor) body: hume_scripting::ScriptCmdBody,
 }
 
-impl SteelCommand {
+impl ScriptCommand {
     /// Declarative metadata for the dispatch pipeline.
     pub(in crate::editor) fn meta(&self) -> CmdMeta {
         plain_meta(self.body.repeatable)
@@ -574,7 +574,7 @@ fn plain_meta(repeatable: bool) -> CmdMeta {
 /// `Editor::dispatch` never sees one.
 pub(in crate::editor) enum Dispatchable {
     Native(NativeCommand),
-    Steel(SteelCommand),
+    Script(ScriptCommand),
 }
 
 impl Dispatchable {
@@ -582,7 +582,7 @@ impl Dispatchable {
     pub(in crate::editor) fn meta(&self) -> CmdMeta {
         match self {
             Self::Native(cmd) => cmd.meta(),
-            Self::Steel(cmd) => cmd.meta(),
+            Self::Script(cmd) => cmd.meta(),
         }
     }
 }
@@ -622,7 +622,7 @@ pub(in crate::editor) enum ArgExpansion {
 }
 
 /// How a [`TypedCommand`] executes when dispatched from `:`. A typed command
-/// has no bare Steel binding: `Steel`/`Lazy` mean its body is a Steel lambda
+/// has no bare Steel binding: `Script`/`Lazy` mean its body is a Steel lambda
 /// from `(define-typed-command! …)`, run only from the `:` line.
 pub(in crate::editor) enum TypedBody {
     /// A command implemented in Rust. Receives the editor, the pane focused
@@ -641,7 +641,7 @@ pub(in crate::editor) enum TypedBody {
     },
     /// The lambda receives `(arg force)`, `(arg)`, or `()` by its declared
     /// arity.
-    Steel(hume_scripting::SteelTypedCmdBody),
+    Script(hume_scripting::ScriptTypedCmdBody),
     /// A lazy plugin's typed command that has not been loaded yet, like
     /// [`MappableCommand::Lazy`].
     Lazy(hume_scripting::attribution::EntryId),
@@ -678,7 +678,7 @@ enum ForceTaken {
 impl Takes {
     /// What a Steel typed command's lambda takes: an argument when it has a
     /// second injected parameter, a `!` when it has a third.
-    pub(in crate::editor) fn of_steel(body: &hume_scripting::SteelTypedCmdBody) -> Self {
+    pub(in crate::editor) fn of_script(body: &hume_scripting::ScriptTypedCmdBody) -> Self {
         let params = super::super::dispatch::injected_params(body.arity, body.is_variadic);
         Self {
             arg: if params >= 2 {

@@ -3,7 +3,7 @@
 
 use crate::attribution::EntryId;
 use crate::command_procs::CommandProc;
-use crate::types::{SteelCmdDef, SteelTypedCmdDef};
+use crate::types::{ScriptCmdDef, ScriptTypedCmdDef};
 use hume_core::{CommandArg, Count, PaneHandle};
 
 /// How a script invokes a native command: everything
@@ -155,11 +155,11 @@ pub trait CommandHost {
     /// Registers a Steel command from `define-command!`, inline during init
     /// or plugin load. Refuses a name [`CommandProc::check_define`] refuses;
     /// the one holder it replaces is the defining body's own `Lazy` stub.
-    fn register_command(&mut self, def: SteelCmdDef) -> Result<(), String>;
+    fn register_command(&mut self, def: ScriptCmdDef) -> Result<(), String>;
 
     /// Registers a Steel typed command from `define-typed-command!`, under
     /// [`Self::register_command`]'s naming rule.
-    fn register_typed_command(&mut self, def: SteelTypedCmdDef) -> Result<(), String>;
+    fn register_typed_command(&mut self, def: ScriptTypedCmdDef) -> Result<(), String>;
 
     /// The proc of the Steel command (mappable or typed) registered under
     /// `name` (in any case), or `None` for a native command, a `Lazy`

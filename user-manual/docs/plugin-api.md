@@ -73,7 +73,7 @@ Steel's library functions and your own `define`s are plain Scheme functions, not
 | `get-buffer-option` | `(get-buffer-option pane key)`{.sig} Read `pane`'s buffer's effective value: its own override if set, else the global default (`language` and `line-ending` have no global default). Raises for a global-only option |
 | `set-scope-styles!` | `(set-scope-styles! styles)`{.sig} Style scopes on top of every theme. `styles`: a list of `(hash 'scope name 'fg color 'bg color 'underline (hash 'style sym 'color color) 'modifiers (sym ...))`, every key but `'scope` optional. See below |
 | `configure-statusline!` | `(configure-statusline! left center right)`{.sig} Set the three statusline sections, each a list of element name strings; `(get-option "statusline")` reads them back as `(hash 'left 'center 'right)` |
-| `set-statusline-text!` | `(set-statusline-text! pane source text)`{.sig} Push `text` for a `"steel:<source>"` statusline element, scoped to `pane`'s buffer; an empty string clears it |
+| `set-statusline-text!` | `(set-statusline-text! pane source text)`{.sig} Push `text` for a `"custom:<source>"` statusline element, scoped to `pane`'s buffer; an empty string clears it |
 
 How `set-scope-styles!` ranks and fails:
 
@@ -672,7 +672,7 @@ A program that writes more than 64 MiB to stdout gets the answer of one that cou
 
 `spawn-async!`, `run-inline-output!`, `run-capture!` and `picker-source-spawn!` start the program in HUME's working directory, or in `dir` (a relative `dir` is joined onto the working directory), and look it up on the `PATH` HUME started with. They deny git a credential prompt, so a private repository fails instead of waiting for a password.
 
-A script that runs past `steel-init-budget-ms`/`steel-command-budget-ms` (see [Global options](settings.md#global-options)) stops where it is, and none of its error handlers run.
+A script that runs past `script-init-budget-ms`/`script-command-budget-ms` (see [Global options](settings.md#global-options)) stops where it is, and none of its error handlers run.
 
 - HUME's own waits don't count: running a program and waiting for it, deleting or replacing a directory tree (`remove-dir!`, `replace-dir!`), resolving paths with `first-path-outside`, and opening a grammar.
 - `time/sleep-ms` does count, as does waiting in Steel's own calls, such as its `wait`.

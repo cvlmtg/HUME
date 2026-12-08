@@ -798,7 +798,7 @@ fn e_bang_stops_the_run_and_reloads() {
 }
 
 #[test]
-fn close_buffer_from_steel_raises_while_the_run_is_in_flight() {
+fn close_buffer_from_script_raises_while_the_run_is_in_flight() {
     let dir = tempfile::tempdir().expect("tempdir");
     let mut ed = editor_from("-[a]>\n");
     run(
@@ -821,7 +821,7 @@ fn close_buffer_from_steel_raises_while_the_run_is_in_flight() {
 }
 
 #[test]
-fn calling_cancel_pipe_then_close_buffer_from_steel_closes_it() {
+fn calling_cancel_pipe_then_close_buffer_from_script_closes_it() {
     let dir = tempfile::tempdir().expect("tempdir");
     let mut ed = editor_from("-[a]>\n");
     run(

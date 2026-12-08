@@ -41,7 +41,7 @@ pub(in crate::editor) type NativeDelegatedFn =
 /// How a `Minibuf` source produces its answer and its span.
 /// `NativeDelegated` computes its span from its [`MinibufArg`] together
 /// with its candidates, since its universe *is* the live input. Every
-/// other body, every `Steel` minibuf source included, gets
+/// other body, every `Script` minibuf source included, gets
 /// [`MinibufArg::last_word_span`], the same way a `Buffer` source's span
 /// is always the word before the cursor.
 pub(in crate::editor) enum MinibufBody {
@@ -50,7 +50,7 @@ pub(in crate::editor) enum MinibufBody {
     /// Invoked via `EditorState::queue_source_calls` as `(proc id input
     /// cursor)`, answered by `(completion-emit! id …)`. `cancel` is
     /// [`BufferSourceEntry::cancel`]'s counterpart.
-    Steel {
+    Script {
         proc: hume_scripting::Callback,
         cancel: Option<hume_scripting::Callback>,
     },

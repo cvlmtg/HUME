@@ -107,9 +107,9 @@ fn install_errors(origin: &std::path::Path, data_dir: &std::path::Path, args: &s
                (define-typed-command! "test-install-repo" ""
                  (lambda () (plum/install-repo! {} {} {args}))
                  #:inline-output #t)"#,
-            steel_path(&helpers),
-            steel_path(origin),
-            steel_path(&plugin_dir(data_dir)),
+            script_path(&helpers),
+            script_path(origin),
+            script_path(&plugin_dir(data_dir)),
         ),
     );
 
@@ -381,7 +381,7 @@ fn plum_install_whose_build_fails_keeps_the_old_clone() {
         data_tmp.path(),
         &format!(
             r#"#f #:build (lambda (dir) (call! "stdlib/write-file!" {} "") (error "build failed"))"#,
-            steel_path(&marker)
+            script_path(&marker)
         ),
     );
 

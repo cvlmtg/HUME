@@ -12,7 +12,7 @@ use hume_rope::line::ContentLine;
 const PANE_ROWS_UNDER_A_ONE_ITEM_DRAWER: usize = 21;
 
 #[test]
-fn centring_in_the_steel_call_that_opened_a_drawer_counts_the_drawer() {
+fn centring_in_the_script_call_that_opened_a_drawer_counts_the_drawer() {
     let tmp = tempfile::tempdir().unwrap();
     let (path, _f) = tall_file();
     let mut ed = open_headless(Some(path));
@@ -35,7 +35,7 @@ fn centring_in_the_steel_call_that_opened_a_drawer_counts_the_drawer() {
 }
 
 #[test]
-fn goto_location_in_the_steel_call_that_opened_a_drawer_centres_against_the_drawer() {
+fn goto_location_in_the_script_call_that_opened_a_drawer_centres_against_the_drawer() {
     let tmp = tempfile::tempdir().unwrap();
     let (path, _f) = tall_file();
     let mut ed = open_headless(Some(path));
@@ -152,7 +152,7 @@ fn paging_in_a_headless_run_with_two_tabs_counts_the_tab_bar() {
 }
 
 #[test]
-fn viewport_range_in_the_steel_call_that_opened_a_drawer_counts_the_drawer() {
+fn viewport_range_in_the_script_call_that_opened_a_drawer_counts_the_drawer() {
     let tmp = tempfile::tempdir().unwrap();
     let (path, _f) = tall_file();
     let mut ed = open_headless(Some(path));
@@ -205,7 +205,7 @@ fn a_viewport_change_queued_after_a_drawer_opens_counts_the_drawer() {
 }
 
 #[test]
-fn paging_in_the_steel_call_that_showed_the_tab_bar_counts_the_tab_bar() {
+fn paging_in_the_script_call_that_showed_the_tab_bar_counts_the_tab_bar() {
     let tmp = tempfile::tempdir().unwrap();
     let (path, _f) = tall_file();
     let mut ed = open_headless(Some(path));
@@ -227,7 +227,7 @@ fn paging_in_the_steel_call_that_showed_the_tab_bar_counts_the_tab_bar() {
 }
 
 #[test]
-fn centring_in_the_steel_call_that_grew_a_drawer_counts_the_new_rows() {
+fn centring_in_the_script_call_that_grew_a_drawer_counts_the_new_rows() {
     let tmp = tempfile::tempdir().unwrap();
     let (path, _f) = tall_file();
     let mut ed = open_headless(Some(path));

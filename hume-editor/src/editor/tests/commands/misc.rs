@@ -262,7 +262,7 @@ fn setup_typed_arity_test(src: &str, name: &str, arity: u16, is_variadic: bool) 
         let mut init_host = init_host!(ed);
         host.eval_source(src, &mut init_host).unwrap();
     }
-    let Some(hume_scripting::CommandProc::Typed(proc)) = ed.state.config.registry.steel_proc(name)
+    let Some(hume_scripting::CommandProc::Typed(proc)) = ed.state.config.registry.script_proc(name)
     else {
         panic!("`src` must define the typed command '{name}'");
     };
@@ -274,7 +274,7 @@ fn setup_typed_arity_test(src: &str, name: &str, arity: u16, is_variadic: bool) 
             name: name.to_owned().into(),
             doc: std::borrow::Cow::Borrowed(""),
             aliases: &[],
-            body: TypedBody::Steel(hume_scripting::SteelTypedCmdBody {
+            body: TypedBody::Script(hume_scripting::ScriptTypedCmdBody {
                 arity,
                 is_variadic,
                 inline_output: false,
@@ -479,7 +479,7 @@ fn typed_arity_rule_errors_on_arity_4() {
             name: "needs-four".to_owned().into(),
             doc: std::borrow::Cow::Borrowed(""),
             aliases: &[],
-            body: TypedBody::Steel(hume_scripting::SteelTypedCmdBody {
+            body: TypedBody::Script(hume_scripting::ScriptTypedCmdBody {
                 arity: 4,
                 is_variadic: false,
                 inline_output: false,

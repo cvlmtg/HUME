@@ -48,7 +48,7 @@ fn define_typed_command_ignores_unrecognized_repeatable_keyword() {
     );
 }
 
-/// `#:inline-output #t` sets `SteelTypedCmdDef.inline_output: true`; plain
+/// `#:inline-output #t` sets `ScriptTypedCmdDef.inline_output: true`; plain
 /// `define-typed-command!` sets it to `false`, the typed counterpart of
 /// `define_command_inline_output_sets_flag`, asserted independently rather
 /// than inferred from the mappable side: the two registries are strictly
@@ -182,7 +182,7 @@ fn call_script_cmd_interrupt_leaves_settings_unchanged() {
     let cmd_name = "looper".to_string();
 
     assert_eq!(mock.settings.indent_width, 4, "precondition");
-    mock.settings.steel_command_budget_ms = 50;
+    mock.settings.script_command_budget_ms = 50;
 
     let err = h
         .call_script_cmd_by_name(&cmd_name, vec![], &mut mock)
@@ -222,6 +222,39 @@ fn call_script_cmd_set_option_from_body_applies_the_setting() {
     );
 }
 
+/// A script lowers its own command budget through `set-option!`: the next
+/// command it runs is stopped by the new budget, not the default 1000 ms.
+#[test]
+fn set_option_script_command_budget_ms_stops_a_looping_command() {
+    let mut h = host();
+    let mut mock = MockHost::new();
+    h.eval_source(
+        r#"(define-command! "tighten" ""
+             (lambda () (set-option! "script-command-budget-ms" 50)))
+           (define-command! "looper" "" (lambda () (let loop () (loop))))"#,
+        &mut mock,
+    )
+    .unwrap();
+
+    h.call_script_cmd_by_name("tighten", vec![], &mut mock)
+        .unwrap();
+    assert_eq!(mock.settings.script_command_budget_ms, 50);
+
+    let start = std::time::Instant::now();
+    let err = h
+        .call_script_cmd_by_name("looper", vec![], &mut mock)
+        .unwrap_err();
+    assert!(
+        err.message.contains("interrupted"),
+        "expected 'interrupted', got: {err}"
+    );
+    assert!(
+        start.elapsed() < std::time::Duration::from_millis(900),
+        "the new budget took {:?} to stop the loop",
+        start.elapsed()
+    );
+}
+
 /// The budget stops a command whose loop never calls a builtin.
 #[test]
 fn call_script_cmd_budget_stops_a_loop_that_calls_nothing() {
@@ -234,7 +267,7 @@ fn call_script_cmd_budget_stops_a_loop_that_calls_nothing() {
         &mut mock,
     )
     .unwrap();
-    mock.settings.steel_command_budget_ms = 50;
+    mock.settings.script_command_budget_ms = 50;
 
     let start = std::time::Instant::now();
     let err = h
@@ -267,7 +300,7 @@ fn call_script_cmd_budget_does_not_count_a_wait_on_a_child() {
         &mut mock,
     )
     .unwrap();
-    mock.settings.steel_command_budget_ms = 1000;
+    mock.settings.script_command_budget_ms = 1000;
 
     h.call_script_cmd_by_name("wait-then-log", vec![], &mut mock)
         .expect("a wait on a child must not use up the budget");
@@ -287,7 +320,7 @@ fn remove_dir_does_not_count_the_delete_against_the_budget() {
 
     test_fixtures::slow_delete::assert_delete_outlasts_budget(budget, |root| {
         h.eval_source_watchdog(
-            &format!("(remove-dir! {})", steel_path_literal(root).unwrap()),
+            &format!("(remove-dir! {})", script_path_literal(root).unwrap()),
             budget,
             &mut mock,
         )
@@ -303,7 +336,7 @@ fn remove_dir_raises_on_a_missing_directory() {
     let mut mock = MockHost::new();
 
     let result = h.eval_source(
-        &format!("(remove-dir! {})", steel_path_literal(&missing).unwrap()),
+        &format!("(remove-dir! {})", script_path_literal(&missing).unwrap()),
         &mut mock,
     );
 
@@ -345,7 +378,7 @@ fn a_file_lock_is_released_when_the_budget_stops_its_session() {
         &lock,
         "(try-lock-file! path) (let loop () (loop))",
     );
-    mock.settings.steel_command_budget_ms = 50;
+    mock.settings.script_command_budget_ms = 50;
 
     let err = h
         .call_script_cmd_by_name("lock-and-spin", vec![], &mut mock)

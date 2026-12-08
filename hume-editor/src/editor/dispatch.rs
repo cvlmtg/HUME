@@ -7,7 +7,7 @@
 //! timer bridge: fields only reachable through `&mut Editor`.
 
 use super::error::CommandError;
-use super::registry::{Dispatchable, MappableCommand, SteelCommand};
+use super::registry::{Dispatchable, MappableCommand, ScriptCommand};
 use super::{Editor, commands, replay};
 use hume_core::Count;
 use hume_scripting::ScriptValue;
@@ -57,7 +57,7 @@ impl Editor {
     ///
     /// Native commands delegate to [`commands::run`].  Steel-backed
     /// commands run the pipeline's BEFORE/AFTER stages inline, with the body
-    /// executed via [`Editor::run_steel_command`] (which needs `&mut Editor` for
+    /// executed via [`Editor::run_script_command`] (which needs `&mut Editor` for
     /// `self.scripting`).
     ///
     /// A native command dispatched without the operand it takes reads it
@@ -92,7 +92,7 @@ impl Editor {
                     }
                 };
             }
-            Dispatchable::Steel(cmd) => cmd,
+            Dispatchable::Script(cmd) => cmd,
         };
 
         // Steel path, composed from shared step functions.
@@ -100,7 +100,7 @@ impl Editor {
         let name = &cmd.name;
         // BEFORE
         commands::step_paste_commit(&mut self.state, meta.defers_paste_commit);
-        let opened = self.state.open_steel_recipe();
+        let opened = self.state.open_script_recipe();
         let change = meta.repeatable.then(|| replay::NewChange {
             command: name.clone(),
             count: ctx.count,
@@ -110,7 +110,7 @@ impl Editor {
 
         // BODY.
         let ran = replay::record_change(self, change, |ed| {
-            let ran = match ed.run_steel_command(&cmd, &ctx) {
+            let ran = match ed.run_script_command(&cmd, &ctx) {
                 Ok(()) => true,
                 Err(e) => {
                     ed.report_error(&e);
@@ -121,7 +121,7 @@ impl Editor {
         });
 
         // AFTER
-        self.state.close_steel_recipe(opened, ran, meta.repeatable);
+        self.state.close_script_recipe(opened, ran, meta.repeatable);
         if !ran {
             return false;
         }
@@ -157,10 +157,10 @@ impl Editor {
         &mut self,
         plugin: &hume_scripting::attribution::EntryId,
         name: &str,
-    ) -> Result<SteelCommand, CommandError> {
+    ) -> Result<ScriptCommand, CommandError> {
         self.activate_lazy(plugin, name)?;
         match self.state.config.registry.get_mappable(name) {
-            Some(MappableCommand::SteelBacked(cmd)) => Ok(cmd.clone()),
+            Some(MappableCommand::ScriptBacked(cmd)) => Ok(cmd.clone()),
             _ => Err(command_lost(name)),
         }
     }
@@ -172,7 +172,7 @@ impl Editor {
         &mut self,
         plugin: &hume_scripting::attribution::EntryId,
         name: &str,
-    ) -> Result<hume_scripting::SteelTypedCmdBody, CommandError> {
+    ) -> Result<hume_scripting::ScriptTypedCmdBody, CommandError> {
         self.activate_lazy(plugin, name)?;
         match self
             .state
@@ -181,7 +181,7 @@ impl Editor {
             .get_typed(name)
             .map(|tc| &tc.body)
         {
-            Some(super::registry::TypedBody::Steel(body)) => Ok(body.clone()),
+            Some(super::registry::TypedBody::Script(body)) => Ok(body.clone()),
             _ => Err(command_lost(name)),
         }
     }
@@ -245,7 +245,11 @@ impl Editor {
     ///
     /// Fails, unreported, if the command aborted (scripting error, or
     /// `scripting` is `None`). On error, the caller skips AFTER stages.
-    fn run_steel_command(&mut self, cmd: &SteelCommand, ctx: &CmdCtx) -> Result<(), CommandError> {
+    fn run_script_command(
+        &mut self,
+        cmd: &ScriptCommand,
+        ctx: &CmdCtx,
+    ) -> Result<(), CommandError> {
         let extend = ctx.extend;
 
         let name = cmd.name.as_ref();
@@ -262,7 +266,7 @@ impl Editor {
         )
         .map_err(|msg| CommandError::new(format!("{name}: {msg}")))?;
 
-        self.call_steel_command_body(
+        self.call_script_command_body(
             name,
             hume_scripting::CommandProc::Mappable(cmd.body.proc.clone()),
             effective_args,
@@ -274,13 +278,13 @@ impl Editor {
     /// registered spelling), dispatched from the `:` command line via
     /// `(define-typed-command! …)`, with the `input` its lambda accepted.
     ///
-    /// Mirrors [`Self::run_steel_command`] but marshals `(arg force)` rather
+    /// Mirrors [`Self::run_script_command`] but marshals `(arg force)` rather
     /// than `(count extend)`. Fails, unreported, on the same failure classes
-    /// as `run_steel_command`.
-    pub(super) fn run_typed_steel_command(
+    /// as `run_script_command`.
+    pub(super) fn run_typed_script_command(
         &mut self,
         name: &str,
-        body: hume_scripting::SteelTypedCmdBody,
+        body: hume_scripting::ScriptTypedCmdBody,
         input: &crate::editor::registry::Accepted,
     ) -> Result<(), CommandError> {
         // Scheme-idiomatic absence: an untyped argument is `#f`, not a
@@ -300,7 +304,7 @@ impl Editor {
         )
         .map_err(|msg| CommandError::new(format!("{name}: {msg}")))?;
 
-        self.call_steel_command_body(
+        self.call_script_command_body(
             name,
             hume_scripting::CommandProc::Typed(body.proc),
             effective_args,
@@ -313,7 +317,7 @@ impl Editor {
     ///
     /// The session ends through [`Self::finish_script_session`], so a Steel
     /// error comes back unreported, after its log lines and effects.
-    fn call_steel_command_body(
+    fn call_script_command_body(
         &mut self,
         name: &str,
         proc: hume_scripting::CommandProc,
@@ -396,10 +400,10 @@ impl Editor {
     pub(in crate::editor) fn resolve_mappable(&mut self, name: &str) -> Option<Dispatchable> {
         match self.state.config.registry.get_mappable(name).cloned() {
             Some(MappableCommand::Native(cmd)) => Some(Dispatchable::Native(cmd)),
-            Some(MappableCommand::SteelBacked(cmd)) => Some(Dispatchable::Steel(cmd)),
+            Some(MappableCommand::ScriptBacked(cmd)) => Some(Dispatchable::Script(cmd)),
             Some(MappableCommand::Lazy { name, plugin }) => match self.resolve_lazy(&plugin, &name)
             {
-                Ok(cmd) => Some(Dispatchable::Steel(cmd)),
+                Ok(cmd) => Some(Dispatchable::Script(cmd)),
                 Err(e) => {
                     self.report_error(&e);
                     None
@@ -442,7 +446,7 @@ pub(in crate::editor) fn injected_params(arity: u16, is_variadic: bool) -> u16 {
 }
 
 /// Shared arity guard + argument marshalling behind
-/// [`Editor::run_steel_command`] and [`Editor::run_typed_steel_command`]:
+/// [`Editor::run_script_command`] and [`Editor::run_typed_script_command`]:
 /// both cap a Steel command lambda at three leading injected params:
 /// `pane` always first, then `first`/`second`, and marshal 0..=3 of them
 /// based on declared arity. The two callers differ only in what `first`/

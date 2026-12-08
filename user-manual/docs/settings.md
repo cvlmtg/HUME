@@ -39,6 +39,8 @@ The `lsp-` options apply to every language server. `core:lsp` takes its own opti
 | `pane-dividers` | bool | `true` | Draw a 1-cell divider between sibling panes |
 | `popup-border` | bool | `true` | Show borders on popups, menus, pickers and the bottom drawer |
 | `prompt-history-levels` | integer ≥ 1 | `100` | Max entries per `:`/`/`/`?`/`\|`/`s` prompt history |
+| `script-command-budget-ms` | integer ≥ 1 | `1000` | Max time (ms) a script command, hook or callback may spend running Scheme before it is stopped. Time spent waiting on the system for it, such as for a program it runs, doesn't count. A stopped script runs none of its error handlers |
+| `script-init-budget-ms` | integer ≥ 1 | `10000` | The same budget for `init.scm` and for loading a plugin. A plugin that a `call!` inside a running command loads uses `script-command-budget-ms` instead. Set from `init.scm`, it applies from the next plugin load |
 | `scroll-jump-align` | `top` \| `center` \| `off` | `center` | Where the view lands after jumping forward to a paragraph or structural object (`}`, `g f`, …). `top` still respects `scroll-margin` |
 | `scroll-margin` | integer | `3` | Minimum lines kept above/below cursor. Above the cursor, scope header rows at the top of a pane count on top of it |
 | `session-directory` | path | `""` | Where saved sessions are kept (see [Saved sessions](files-and-buffers.md#saved-sessions)). Empty means `sessions` in HUME's state directory. Otherwise an absolute path, which may start with `~` |
@@ -47,8 +49,6 @@ The `lsp-` options apply to every language server. `core:lsp` takes its own opti
 | `shell` | word list | `sh -c` | The program and leading arguments that run a shell command typed after `\|`, which is passed as the last argument. How to set it is listed under this table |
 | `statusline` | `left` \| `center` \| `right` | see [Statusline](#statusline) | Three `\|`-separated sections of comma-separated element names. Set it with `configure-statusline!`. From Scheme, `get-option` returns it as `(hash 'left 'center 'right)`, each a list of element names, and `set-option!` takes that hash |
 | `statusline-mode-colors` | bool | `true` | Tint the whole statusline with the current mode's color; off shows the [theme](themes.md)'s base `ui.statusline` color in every mode |
-| `steel-command-budget-ms` | integer ≥ 1 | `1000` | Max time (ms) a script command, hook or callback may spend running Scheme before it is stopped. Time spent waiting on the system for it, such as for a program it runs, doesn't count. A stopped script runs none of its error handlers |
-| `steel-init-budget-ms` | integer ≥ 1 | `10000` | The same budget for `init.scm` and for loading a plugin. A plugin that a `call!` inside a running command loads uses `steel-command-budget-ms` instead. Set from `init.scm`, it applies from the next plugin load |
 | `syntax-highlight-max-bytes` | integer ≥ 1 | `1048576` | Files larger than this many bytes are not highlighted |
 | `tabline` | `always` \| `never` \| `dynamic` | `dynamic` | When to show the tab bar: always, never, or only once more than one tab is open |
 | `theme` | string | `sand` | Active color [theme](themes.md) name. Empty selects the built-in fallback theme |
@@ -202,10 +202,10 @@ The default is equivalent to:
 
 ### Custom elements
 
-To add your own element, place `"steel:<name>"` with any `<name>` you choose. `<name>` must be non-empty and must not contain `,` or `|`. Push its text with `set-statusline-text!` from whatever should update it (a hook, a timer, a command):
+To add your own element, place `"custom:<name>"` with any `<name>` you choose. `<name>` must be non-empty and must not contain `,` or `|`. Push its text with `set-statusline-text!` from whatever should update it (a hook, a timer, a command):
 
 ```scheme
-(configure-statusline! '("steel:line-count" "FilePath") '() '("Position" "Mode"))
+(configure-statusline! '("custom:line-count" "FilePath") '() '("Position" "Mode"))
 
 (define (refresh-line-count! pane)
   (set-statusline-text! pane "line-count"
@@ -219,7 +219,7 @@ To add your own element, place `"steel:<name>"` with any `<name>` you choose. `<
 
 Placing the element and pushing its text are independent: either can come first, and neither errors if the other hasn't happened yet.
 
-`core:git-diff` ships a `"steel:git-branch"` element built this way (see [core:git-diff](core-plugins/git-diff.md)); add it to your own `configure-statusline!` call.
+`core:git-diff` ships a `"custom:git-branch"` element built this way (see [core:git-diff](core-plugins/git-diff.md)); add it to your own `configure-statusline!` call.
 
 ## Language detection
 

@@ -118,7 +118,7 @@ fn every_variant_has_a_name_and_matches_the_known_names_table() {
     assert_eq!(
         sorted.len(),
         names.len(),
-        "two variants share the same Steel name"
+        "two variants share the same script name"
     );
 }
 

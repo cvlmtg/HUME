@@ -171,7 +171,7 @@ fn the_prompt_does_not_open_over_another_minibuffer() {
 #[test]
 fn call_refuses_pipe() {
     let mut ed = editor_from("-[abc]>\n");
-    attach_steel(
+    attach_script(
         &mut ed,
         r#"(define-command! "f2-body" "" (lambda (pane) (call! "pipe" pane "sort")))"#,
     );

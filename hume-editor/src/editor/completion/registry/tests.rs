@@ -1,6 +1,6 @@
 use super::*;
 
-fn steel_buffer_entry(name: &str) -> BufferSourceEntry {
+fn script_buffer_entry(name: &str) -> BufferSourceEntry {
     BufferSourceEntry {
         name: name.into(),
         match_kind: MatchKind::Fuzzy,
@@ -13,11 +13,11 @@ fn steel_buffer_entry(name: &str) -> BufferSourceEntry {
     }
 }
 
-fn steel_minibuf_entry(name: &str) -> MinibufSourceEntry {
+fn script_minibuf_entry(name: &str) -> MinibufSourceEntry {
     MinibufSourceEntry {
         name: name.into(),
         match_kind: MatchKind::Fuzzy,
-        body: MinibufBody::Steel {
+        body: MinibufBody::Script {
             proc: hume_scripting::Callback::for_test(hume_scripting::ScriptValue::Bool(false)),
             cancel: None,
         },
@@ -27,7 +27,7 @@ fn steel_minibuf_entry(name: &str) -> MinibufSourceEntry {
 #[test]
 fn register_buffer_under_a_fresh_name_adds() {
     let mut reg = SourceRegistry::with_defaults();
-    let outcome = reg.register_buffer(steel_buffer_entry("my-source"));
+    let outcome = reg.register_buffer(script_buffer_entry("my-source"));
     assert!(matches!(outcome, RegisterOutcome::Added));
     assert_eq!(reg.buffer.len(), 1);
 }
@@ -38,7 +38,7 @@ fn register_minibuf_under_a_same_name_replaces_in_place() {
     let id_before = reg
         .minibuf_id_of("path")
         .expect("native path source registered");
-    let outcome = reg.register_minibuf(steel_minibuf_entry("path"));
+    let outcome = reg.register_minibuf(script_minibuf_entry("path"));
     assert!(matches!(outcome, RegisterOutcome::Replaced));
     let id_after = reg.minibuf_id_of("path").expect("still registered");
     assert_eq!(
@@ -47,7 +47,7 @@ fn register_minibuf_under_a_same_name_replaces_in_place() {
     );
     assert!(matches!(
         reg.minibuf_get(id_after).body,
-        MinibufBody::Steel { .. }
+        MinibufBody::Script { .. }
     ));
 }
 
@@ -60,7 +60,7 @@ fn the_same_name_in_both_namespaces_registers_two_independent_sources() {
     let native_path_id = reg
         .minibuf_id_of("path")
         .expect("native path source registered");
-    let outcome = reg.register_buffer(steel_buffer_entry("path"));
+    let outcome = reg.register_buffer(script_buffer_entry("path"));
     assert!(matches!(outcome, RegisterOutcome::Added));
     let buffer_path_id = reg.buffer_id_of("path").expect("just registered");
 

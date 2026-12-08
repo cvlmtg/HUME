@@ -23,7 +23,7 @@ fn batch_run_never_reports_a_finished_item_as_failed() {
                                 (error "skip broke"))
                               #f)))
                  #:inline-output #t)"#,
-            steel_path(&helpers),
+            script_path(&helpers),
         ),
         None,
     );

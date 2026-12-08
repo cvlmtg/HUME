@@ -13,7 +13,7 @@ use hume_rope::offset::CharOffset;
 
 const ACCEPT_0: &str = r#"(define-command! "finish" "" (lambda () (completion-accept! 0)))"#;
 
-fn accept_via_steel(ed: &mut Editor) {
+fn accept_via_script(ed: &mut Editor) {
     ed.execute_keymap_command("finish", Count::UNTYPED, false);
 }
 
@@ -29,7 +29,7 @@ fn accept_with_no_text_edit_replaces_the_token_with_insert_text() {
         r#"(list (hash "label" "foobar" "insertText" "hello"))"#,
         ACCEPT_0,
     );
-    accept_via_steel(&mut ed);
+    accept_via_script(&mut ed);
     assert_eq!(ed.doc().text().to_string(), "hello cdef\n");
 }
 
@@ -46,7 +46,7 @@ fn accept_normalizes_crlf_in_insert_text() {
         r#"(list (hash "label" "foobar" "insertText" "hel\r\nlo"))"#,
         ACCEPT_0,
     );
-    accept_via_steel(&mut ed);
+    accept_via_script(&mut ed);
     assert_eq!(ed.doc().text().to_string(), "hel\nlo cdef\n");
 }
 
@@ -63,7 +63,7 @@ fn accept_with_no_text_edit_replaces_the_whole_configured_word_chars_run() {
         r#"(list (hash "label" "foo-bar" "insertText" "foo-bar"))"#,
         ACCEPT_0,
     );
-    accept_via_steel(&mut ed);
+    accept_via_script(&mut ed);
     assert_eq!(ed.doc().text().to_string(), "foo-bar bar\n");
 }
 
@@ -87,7 +87,7 @@ fn accept_with_no_text_edit_replaces_the_run_of_the_sources_token_chars() {
     );
     ed.feed_key(key('i'));
     trigger_completion(&mut ed);
-    accept_via_steel(&mut ed);
+    accept_via_script(&mut ed);
     assert_eq!(ed.doc().text().to_string(), "foo-bar bar\n");
 }
 
@@ -158,7 +158,7 @@ fn accept_with_an_off_spec_text_edit_range_errors_and_leaves_the_buffer_untouche
                                    "newText" "XYZ")))"#,
         ACCEPT_0,
     );
-    accept_via_steel(&mut ed);
+    accept_via_script(&mut ed);
     assert_eq!(ed.doc().text().to_string(), "abcdef\n");
     assert!(
         status(&ed).contains("does not contain the cursor"),
@@ -183,7 +183,7 @@ fn accept_with_a_text_edit_range_past_the_document_end_errors_and_leaves_the_buf
                                    "newText" "XYZ")))"#,
         ACCEPT_0,
     );
-    accept_via_steel(&mut ed);
+    accept_via_script(&mut ed);
     assert_eq!(ed.doc().text().to_string(), "abcdef\n");
     assert!(
         status(&ed).contains("past the end of the document"),
@@ -209,7 +209,7 @@ fn accept_with_an_additional_text_edit_past_the_document_end_errors_and_leaves_t
                                    "newText" "use x;\n"))))"#,
         ACCEPT_0,
     );
-    accept_via_steel(&mut ed);
+    accept_via_script(&mut ed);
     assert_eq!(ed.doc().text().to_string(), "fo cdef\n");
     assert!(
         status(&ed).contains("past the end of the document"),
@@ -235,7 +235,7 @@ fn insert_replace_text_edit_applies_the_narrower_insert_range() {
                                         "newText" "XYZ")))"#,
         ACCEPT_0,
     );
-    accept_via_steel(&mut ed);
+    accept_via_script(&mut ed);
     assert_eq!(ed.doc().text().to_string(), "aXYZdef\n");
 }
 
@@ -274,7 +274,7 @@ fn dismiss_clears_the_session_so_a_later_accept_errors() {
         r#"(list (hash "label" "x" "insertText" "z"))"#,
         r#"(define-command! "finish" "" (lambda () (completion-dismiss!) (completion-accept! 0)))"#,
     );
-    accept_via_steel(&mut ed);
+    accept_via_script(&mut ed);
     assert_eq!(ed.doc().text().to_string(), "abcdef\n");
     assert!(
         status(&ed).contains("no active completion session"),
@@ -316,7 +316,7 @@ fn a_buffer_edit_outside_the_token_does_not_invalidate_the_session() {
     ed.execute_typed("stash", None).expect("`:stash` runs");
     ed.drain_lsp();
     ed.settle();
-    accept_via_steel(&mut ed);
+    accept_via_script(&mut ed);
     assert_eq!(ed.doc().text().to_string(), "zabcdefQ\n");
 }
 
@@ -352,7 +352,7 @@ fn accept_after_the_pane_switched_buffers_errors() {
     );
     assert!(ed.state.input.buffer_completion().is_none());
 
-    accept_via_steel(&mut ed);
+    accept_via_script(&mut ed);
     assert_eq!(
         ed.state.buffers.get(original).text().to_string(),
         "abcdef\n",
@@ -380,7 +380,7 @@ fn accept_with_a_non_collapsed_selection_errors_instead_of_force_collapsing_it()
     );
     // Extended over "bc" in Insert, head still on the token's end.
     select(&mut ed, &[(2, 1)], 0);
-    accept_via_steel(&mut ed);
+    accept_via_script(&mut ed);
     assert_eq!(ed.doc().text().to_string(), "abcdef\n");
     assert!(
         status(&ed).contains("must be collapsed"),
@@ -408,7 +408,7 @@ fn accept_errors_when_additional_text_edits_overlap_the_main_text_edit() {
                                  "newText" "QQ"))))"#,
         ACCEPT_0,
     );
-    accept_via_steel(&mut ed);
+    accept_via_script(&mut ed);
     assert_eq!(ed.doc().text().to_string(), "abcdef\n");
     assert!(
         status(&ed).contains("overlaps additionalTextEdits"),
@@ -436,7 +436,7 @@ fn accept_whose_additional_text_edits_overlap_each_other_leaves_the_buffer_untou
                                  "newText" "Q"))))"#,
         ACCEPT_0,
     );
-    accept_via_steel(&mut ed);
+    accept_via_script(&mut ed);
 
     assert_eq!(ed.doc().text().to_string(), "abcdef\n");
     assert!(
@@ -474,7 +474,7 @@ fn accept_errors_when_additional_text_edits_zero_width_inserts_exactly_at_the_te
                                  "newText" "ZZ"))))"#,
         ACCEPT_0,
     );
-    accept_via_steel(&mut ed);
+    accept_via_script(&mut ed);
     assert_eq!(ed.doc().text().to_string(), "abcdef\n");
     assert!(
         status(&ed).contains("overlaps additionalTextEdits"),
@@ -501,7 +501,7 @@ fn accept_with_no_text_edit_lands_correctly_past_an_additional_text_edit_shift()
                                  "newText" "// "))))"#,
         ACCEPT_0,
     );
-    accept_via_steel(&mut ed);
+    accept_via_script(&mut ed);
     assert_eq!(ed.doc().text().to_string(), "// X def\n");
 }
 
@@ -522,7 +522,7 @@ fn accept_with_no_text_edit_never_eats_into_word_chars_an_additional_edit_insert
                                  "newText" "zz"))))"#,
         ACCEPT_0,
     );
-    accept_via_steel(&mut ed);
+    accept_via_script(&mut ed);
     assert_eq!(ed.doc().text().to_string(), "zzX def\n");
 }
 
@@ -570,7 +570,7 @@ fn accept_fires_on_completion_accept_with_the_raw_item_after_the_edit() {
                  (log! 'info (json-ref item "extra"))))"#
         ),
     );
-    accept_via_steel(&mut ed);
+    accept_via_script(&mut ed);
     ed.settle();
     assert_eq!(ed.doc().text().to_string(), "hello cdef\n");
     assert_eq!(
@@ -597,7 +597,7 @@ fn accept_fires_on_completion_accept_with_a_synthesized_label_for_a_plain_item()
                  (log! 'info (json-ref item "label"))))"#
         ),
     );
-    accept_via_steel(&mut ed);
+    accept_via_script(&mut ed);
     ed.settle();
     assert_eq!(status(&ed), "foobar");
 }
@@ -771,7 +771,7 @@ fn multi_cursor_accept_is_one_undo_step_in_insert_mode() {
 /// An accept from Steel at two cursors with an additional edit: one undo
 /// reverts both cursors' edits and the additional edit together.
 #[test]
-fn multi_cursor_accept_from_steel_is_one_undo_step() {
+fn multi_cursor_accept_from_script_is_one_undo_step() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-{a}>bcdef gh-[i]>jkl\n");
     insert_with_source_and(
@@ -784,7 +784,7 @@ fn multi_cursor_accept_from_steel_is_one_undo_step() {
                                  "newText" "// header\n"))))"#,
         ACCEPT_0,
     );
-    accept_via_steel(&mut ed);
+    accept_via_script(&mut ed);
     let text = ed.doc().text().to_string();
     assert_eq!(text.matches('X').count(), 2, "both cursors: {text:?}");
     assert!(text.starts_with("// header\n"));
@@ -859,7 +859,7 @@ fn accepting_never_retreats_a_shorter_cursor_across_a_line_boundary() {
         r#"(list (hash "label" "abstd" "insertText" "std"))"#,
         ACCEPT_0,
     );
-    accept_via_steel(&mut ed);
+    accept_via_script(&mut ed);
     assert_eq!(
         ed.doc().text().to_string(),
         "let std\nstd\n",

@@ -100,7 +100,7 @@ fn setup_with_init(tmp: &Path, source: &str) -> (Editor, RealRuntimeDirs) {
     (ed, guard)
 }
 
-/// Same as `setup`, but also places `"steel:git-branch"` in the statusline
+/// Same as `setup`, but also places `"custom:git-branch"` in the statusline
 /// config: `branch.scm`'s fetch is gated on the element being placed (see
 /// README's "Branch tracking"), so every branch-tracking test below needs
 /// this.
@@ -118,7 +118,7 @@ fn setup_with_git_branch_config(
     eval_with_real_host(
         &mut ed,
         &mut host,
-        r#"(set-option! "statusline" (hash 'left '("steel:git-branch") 'center '() 'right '()))"#,
+        r#"(set-option! "statusline" (hash 'left '("custom:git-branch") 'center '() 'right '()))"#,
         tmp,
     );
     ed.scripting = Some(host);
@@ -1515,7 +1515,7 @@ fn closing_the_buffer_during_a_branch_fetch_leaves_no_stray_error() {
 
 #[test]
 fn git_branch_element_never_fetches_while_unplaced() {
-    // Plain `setup()`: `"steel:git-branch"` is never placed here.
+    // Plain `setup()`: `"custom:git-branch"` is never placed here.
     let tmp = tempfile::tempdir().unwrap();
     let (mut ed, _guard) = setup(tmp.path(), None);
 
@@ -1549,7 +1549,7 @@ fn git_branch_element_activates_when_placed_after_open() {
     eval_with_real_host(
         &mut ed,
         &mut host,
-        r#"(set-option! "statusline" (hash 'left '("steel:git-branch") 'center '() 'right '()))"#,
+        r#"(set-option! "statusline" (hash 'left '("custom:git-branch") 'center '() 'right '()))"#,
         tmp.path(),
     );
     ed.scripting = Some(host);
@@ -1874,9 +1874,9 @@ fn a_ref_that_looks_like_a_git_option_is_not_run_as_one() {
     );
 }
 
-/// Places the `steel:git-branch` statusline element.
+/// Places the `custom:git-branch` statusline element.
 const BRANCH_PLACED: &str =
-    r#"(set-option! "statusline" (hash 'left '("steel:git-branch") 'center '() 'right '()))"#;
+    r#"(set-option! "statusline" (hash 'left '("custom:git-branch") 'center '() 'right '()))"#;
 
 /// Init source loading `core:git-diff`, with `config`, declared for Rust
 /// buffers only.
@@ -1888,7 +1888,7 @@ fn rust_only_git_diff(config: Option<&str>) -> String {
     )
 }
 
-/// Whether `bid` shows a branch name in the `steel:git-branch` element.
+/// Whether `bid` shows a branch name in the `custom:git-branch` element.
 fn has_branch(ed: &Editor, bid: BufferId) -> bool {
     ed.state
         .config

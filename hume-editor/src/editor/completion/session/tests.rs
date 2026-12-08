@@ -57,7 +57,7 @@ fn minibuf_registry(sources: &[&str]) -> SourceRegistry {
         reg.register_minibuf(MinibufSourceEntry {
             name: (*name).into(),
             match_kind: MatchKind::Fuzzy,
-            body: MinibufBody::Steel {
+            body: MinibufBody::Script {
                 proc: hume_scripting::Callback::for_test(hume_scripting::ScriptValue::Bool(false)),
                 cancel: Some(hume_scripting::Callback::for_test(
                     hume_scripting::ScriptValue::Bool(false),

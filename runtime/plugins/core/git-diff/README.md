@@ -3,7 +3,7 @@
 Live, VSCode-style inline git diff. It compares the buffer against a git ref (default
 `HEAD`) as it is edited and renders gutter `+`/`~` signs with a `▁`/`▔` boundary mark for
 a deletion, deleted lines as virtual lines, added and changed lines with a background tint,
-and word-level highlights inside changed lines. It also keeps a `"steel:git-branch"`
+and word-level highlights inside changed lines. It also keeps a `"custom:git-branch"`
 statusline element fresh for the focused buffer, fetching only while a statusline places
 that element.
 
@@ -28,7 +28,7 @@ that element.
 | `'signs` | bool | `#t` | Gutter signs start on for every buffer. On by default: signs are cheap and shift no lines |
 | `'inline` | bool | `#f` | Inline rendering starts on for every buffer. Off by default: its virtual lines move the buffer's visual flow |
 | `'ref` | string | `"HEAD"` | The ref a buffer diffs against until a toggle command sets a per-buffer one (see [Per-buffer ref](docs/architecture.md#per-buffer-ref)) |
-| `'branch-style` | `'parens` or `'icon` | `'parens` | How `"steel:git-branch"` writes the branch: `(main)` or `⎇ main` |
+| `'branch-style` | `'parens` or `'icon` | `'parens` | How `"custom:git-branch"` writes the branch: `(main)` or `⎇ main` |
 
 ## Commands
 

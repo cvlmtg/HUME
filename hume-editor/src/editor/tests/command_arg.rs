@@ -7,7 +7,7 @@ use crate::editor::minibuf::history::HistoryKind;
 /// Attach a scripting host defining `probe`, a no-parameter command whose
 /// body is `body`, run on the focused pane.
 fn with_probe(ed: &mut Editor, body: &str) {
-    attach_steel(
+    attach_script(
         ed,
         &format!(r#"(define-command! "probe" "" (lambda () {body}))"#),
     );
@@ -47,7 +47,7 @@ fn call_find_forward_with_a_char_moves_to_it() {
 }
 
 #[test]
-fn call_replace_with_a_steel_char_replaces_the_selection() {
+fn call_replace_with_a_script_char_replaces_the_selection() {
     let mut ed = editor_from("-[h]>ello\n");
     probe(&mut ed, r#"(call! "replace" (focused-pane) #\x)"#);
     assert_eq!(text(&ed), "xello\n");
@@ -68,7 +68,7 @@ fn call_surround_add_with_a_count_adds_that_many_delimiters() {
 }
 
 #[test]
-fn call_surround_select_with_a_steel_char_selects_its_pair() {
+fn call_surround_select_with_a_script_char_selects_its_pair() {
     let mut ed = editor_from("*-[a]>*\n");
     probe(&mut ed, r#"(call! "surround-select" (focused-pane) #\*)"#);
     assert_eq!(state(&ed), "-{*}>a-[*]>\n");
@@ -345,7 +345,7 @@ fn call_search_forward_without_a_pattern_raises() {
 #[test]
 fn a_pattern_read_with_prompt_runs_the_search() {
     let mut ed = editor_from("-[h]>ello world\n");
-    attach_steel(
+    attach_script(
         &mut ed,
         r#"(define-command! "search-prompt" "Search forward for a pattern you type."
              (lambda (pane)
@@ -501,7 +501,7 @@ const TRIM_TRAILING: &str = r#"(define-typed-command! "trim-trailing" "Remove tr
 #[test]
 fn trim_trailing_without_line_selections_trims_the_whole_buffer() {
     let mut ed = editor_from("-[a]>  \nb \t\nc\n");
-    attach_steel(&mut ed, TRIM_TRAILING);
+    attach_script(&mut ed, TRIM_TRAILING);
     type_cmd(&mut ed, ":trim-trailing");
     assert_eq!(text(&ed), "a\nb\nc\n");
 }
@@ -509,7 +509,7 @@ fn trim_trailing_without_line_selections_trims_the_whole_buffer() {
 #[test]
 fn trim_trailing_with_line_selections_trims_only_those_lines() {
     let mut ed = editor_from("-[a  \n]>b \t\nc \n");
-    attach_steel(&mut ed, TRIM_TRAILING);
+    attach_script(&mut ed, TRIM_TRAILING);
     type_cmd(&mut ed, ":trim-trailing");
     assert_eq!(text(&ed), "a\nb \t\nc \n");
 }
@@ -517,7 +517,7 @@ fn trim_trailing_with_line_selections_trims_only_those_lines() {
 #[test]
 fn trim_trailing_on_a_buffer_without_trailing_blanks_changes_nothing() {
     let mut ed = editor_from("-[a]>\nb\nc\n");
-    attach_steel(&mut ed, TRIM_TRAILING);
+    attach_script(&mut ed, TRIM_TRAILING);
     type_cmd(&mut ed, ":trim-trailing");
     assert_eq!(text(&ed), "a\nb\nc\n");
 }
@@ -525,7 +525,7 @@ fn trim_trailing_on_a_buffer_without_trailing_blanks_changes_nothing() {
 #[test]
 fn trim_trailing_on_selected_lines_without_trailing_blanks_changes_nothing() {
     let mut ed = editor_from("-[a\n]>b \nc\n");
-    attach_steel(&mut ed, TRIM_TRAILING);
+    attach_script(&mut ed, TRIM_TRAILING);
     type_cmd(&mut ed, ":trim-trailing");
     assert_eq!(text(&ed), "a\nb \nc\n");
 }

@@ -40,7 +40,7 @@ pub(in crate::editor) use command::{
 // `commands::pipeline::run_body` can call it; see `MappableCommand`'s
 // own doc.
 pub(in crate::editor) use command::{
-    Dispatchable, EditorCmdBody, MappableCommand, NativeCommand, SelectionBody, SteelCommand,
+    Dispatchable, EditorCmdBody, MappableCommand, NativeCommand, ScriptCommand, SelectionBody,
     StructuralBody,
 };
 pub(in crate::editor) use defaults::structural::STRUCTURAL_OBJECTS;
@@ -252,7 +252,7 @@ impl CommandRegistry {
     /// reach: `Motion`, `Selection`, `Edit`, and `EditorCmd` variants that
     /// are not key-only.
     ///
-    /// Excludes `SteelBacked`, `Lazy` (plugin commands), `TypedCommand`
+    /// Excludes `ScriptBacked`, `Lazy` (plugin commands), `TypedCommand`
     /// (`:` command-line only), and key-only entries. Used to pre-register
     /// bare command bindings in the Steel engine so `(move-left)` etc.
     /// compile without a `FreeIdentifier` error, which is also what
@@ -338,7 +338,7 @@ impl CommandRegistry {
                     CommandKind::Mappable
                 },
             }
-        } else if let Some(proc) = steel_proc_of(cmd) {
+        } else if let Some(proc) = script_proc_of(cmd) {
             CommandHolder::Defined(proc)
         } else {
             CommandHolder::Native
@@ -348,8 +348,8 @@ impl CommandRegistry {
     /// The proc of the Steel command registered under `name`
     /// (in any case), mappable or typed. `None` for a native command, a
     /// `Lazy` stub, or an unknown name.
-    pub(in crate::editor) fn steel_proc(&self, name: &str) -> Option<hume_scripting::CommandProc> {
-        steel_proc_of(self.entry(name)?)
+    pub(in crate::editor) fn script_proc(&self, name: &str) -> Option<hume_scripting::CommandProc> {
+        script_proc_of(self.entry(name)?)
     }
 
     /// Remove every Steel command (mappable or typed) defined while
@@ -360,14 +360,14 @@ impl CommandRegistry {
         activation: &hume_scripting::attribution::EntryId,
     ) {
         self.commands.retain(|_, cmd| {
-            !steel_proc_of(cmd).is_some_and(|proc| proc.registered_in(activation))
+            !script_proc_of(cmd).is_some_and(|proc| proc.registered_in(activation))
         });
     }
 
     /// Remove every remaining `Lazy` stub owned by `plugin`, mappable and
     /// typed alike.
     ///
-    /// Never touches a resolved `SteelBacked`/`Steel` command, even one that
+    /// Never touches a resolved `ScriptBacked`/`Script` command, even one that
     /// just replaced a stub of the same name for this plugin.
     pub(in crate::editor) fn unregister_lazy_stubs_of(
         &mut self,
@@ -393,13 +393,13 @@ fn lazy_owner_of(cmd: &Command) -> Option<&hume_scripting::attribution::EntryId>
 
 /// The proc of `cmd` if it is a Steel command, mappable or typed. A free
 /// function for the same reason as [`lazy_owner_of`].
-fn steel_proc_of(cmd: &Command) -> Option<hume_scripting::CommandProc> {
+fn script_proc_of(cmd: &Command) -> Option<hume_scripting::CommandProc> {
     match cmd {
-        Command::Mappable(MappableCommand::SteelBacked(cmd)) => {
+        Command::Mappable(MappableCommand::ScriptBacked(cmd)) => {
             Some(hume_scripting::CommandProc::Mappable(cmd.body.proc.clone()))
         }
         Command::Typed(TypedCommand {
-            body: TypedBody::Steel(body),
+            body: TypedBody::Script(body),
             ..
         }) => Some(hume_scripting::CommandProc::Typed(body.proc.clone())),
         _ => None,
@@ -433,12 +433,12 @@ impl CommandRegistry {
         self.commands.keys().map(|k| k.as_ref())
     }
 
-    /// Collect the canonical names of every `SteelBacked` command. Test-only.
-    pub(in crate::editor::registry) fn steel_backed_names(&self) -> Vec<String> {
+    /// Collect the canonical names of every `ScriptBacked` command. Test-only.
+    pub(in crate::editor::registry) fn script_backed_names(&self) -> Vec<String> {
         self.commands
             .values()
             .filter_map(|cmd| match cmd {
-                Command::Mappable(MappableCommand::SteelBacked(cmd)) => {
+                Command::Mappable(MappableCommand::ScriptBacked(cmd)) => {
                     Some(cmd.name.as_ref().to_string())
                 }
                 _ => None,

@@ -2,7 +2,7 @@ use super::*;
 
 /// A `#:repeatable` command inside a lazy plugin must be the recorded change
 /// on its FIRST dispatch. `Editor::resolve_mappable` activates the plugin
-/// before `meta().repeatable` is read, so it reads the activated SteelBacked entry,
+/// before `meta().repeatable` is read, so it reads the activated ScriptBacked entry,
 /// not the Lazy stub, which is never repeatable. Read from the stub, the
 /// first dispatch would record nothing, `.` would do nothing, and "bar"
 /// would survive.
@@ -16,23 +16,23 @@ fn lazy_repeatable_round_trip() {
         r#"(define-command! "tp-del" "" (lambda () (call! "delete" (focused-pane))) #:repeatable #t)"#,
     );
 
-    // First dispatch: Lazy miss → plugin activates → SteelBacked runs.
+    // First dispatch: Lazy miss → plugin activates → ScriptBacked runs.
     ed.execute_keymap_command("tp-del", Count::typed(1), false);
     assert_eq!(ed.doc().text().to_string(), " bar\n");
 
-    // Dispatch must have read the activated SteelBacked repeatable entry.
+    // Dispatch must have read the activated ScriptBacked repeatable entry.
     assert_eq!(
         ed.state.last_action().map(|a| a.command.as_ref()),
         Some("tp-del"),
         "lazy-activated repeatable command must be recorded on first dispatch"
     );
 
-    // `.` must replay via the activated SteelBacked entry.
+    // `.` must replay via the activated ScriptBacked entry.
     ed.feed_key(key('w'));
     ed.feed_key(key('.'));
     assert!(
         !ed.doc().text().to_string().contains("bar"),
-        "dot-repeat must replay the lazy-activated Steel command"
+        "dot-repeat must replay the lazy-activated script command"
     );
 }
 

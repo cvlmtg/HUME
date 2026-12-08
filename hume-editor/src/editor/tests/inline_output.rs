@@ -1,6 +1,6 @@
 //! `#:inline-output` reached via `(call! …)` from a key-bound command's own
 //! body, a hook, or a queued timer thunk, rather than dispatched directly
-//! by keypress or `:`. See `Editor::call_steel_command_body`'s doc for the
+//! by keypress or `:`. See `Editor::call_script_command_body`'s doc for the
 //! direct-dispatch case this complements; `dispatch.rs`'s own
 //! `inline_output_commands_own_warning_does_not_shadow_its_own_reload_confirm`
 //! (`disk_change/`) and the `unix::injections_editor` bracket tests cover
@@ -228,7 +228,7 @@ fn caught_raise_from_call_bang_to_inline_output_command_closes_its_frame() {
 /// A timer thunk's own `call!` to an `#:inline-output` command must reach
 /// a frame too, and leave the bracket closed once the queued-call batch
 /// finishes: `run_call_batch`'s own `apply_script_result` call closes it the
-/// same way `call_steel_command_body` does for direct dispatch (see
+/// same way `call_script_command_body` does for direct dispatch (see
 /// `apply_script_result`'s own doc).
 ///
 /// The frame's opening does not depend on `apply_script_result`
@@ -687,7 +687,7 @@ fn a_later_host_with_no_authority_still_completes_a_frame_armed_by_an_earlier_on
 // ── A pushed frame must never outlive a dispatch that never reaches a
 //    Steel session ──────────────────────────────────────────────────────────
 
-/// `call_steel_command_body` checks whether there is a scripting host to run
+/// `call_script_command_body` checks whether there is a scripting host to run
 /// a declared `#:inline-output` command against before it pushes that
 /// command's frame. If `self.scripting` is `None` (the registry still knows the
 /// command (it was registered before the host went away), but there is
@@ -709,14 +709,14 @@ fn no_scripting_host_does_not_leak_a_pushed_frame() {
     bind_backslash(&mut ed, "orphan");
     // Simulate the scripting host having gone away after the command was
     // registered: dispatch still resolves `orphan` and its proc from the
-    // registry, so it proceeds all the way to `call_steel_command_body`
+    // registry, so it proceeds all the way to `call_script_command_body`
     // before finding out there is no host left to call.
     ed.scripting = None;
     ed.feed_event(key('\\'));
 
     assert!(
         !ed.state.inline_output.is_open(),
-        "a dispatch that never reaches a Steel session must not leave a pushed frame behind"
+        "a dispatch that never reaches a script session must not leave a pushed frame behind"
     );
 }
 

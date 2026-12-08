@@ -108,11 +108,11 @@ fn exact_file_exists(path: &std::path::Path) -> Result<bool, String> {
 /// are invalid Steel escapes), or `None` if `path` contains `"`, which no
 /// amount of escaping can embed in a Scheme string literal.
 ///
-/// Also exposed as `crate::steel_path_literal` in test builds, for call sites (any
+/// Also exposed as `crate::script_path_literal` in test builds, for call sites (any
 /// `.scm` source built by string interpolation from a real filesystem path:
 /// `open-buffer!`, `picker!`, `require`, …) that would otherwise hand-roll
 /// this same escaping per site.
-pub fn steel_path_literal(path: &std::path::Path) -> Option<String> {
+pub fn script_path_literal(path: &std::path::Path) -> Option<String> {
     let raw = path.to_string_lossy();
     if raw.contains('"') {
         return None;
@@ -122,7 +122,7 @@ pub fn steel_path_literal(path: &std::path::Path) -> Option<String> {
 }
 
 /// Builds `(require "<abs path>")`, rejecting a path containing `"` (which
-/// can't be embedded in a Steel string literal) via [`steel_path_literal`].
+/// can't be embedded in a Steel string literal) via [`script_path_literal`].
 ///
 /// `kind` names what `path` is, for the error message (`"plugin"` /
 /// `"plugin manifest"`). `on_unquotable` runs (for its side effect only)
@@ -134,7 +134,7 @@ pub(super) fn require_program_for_path(
     kind: &str,
     on_unquotable: impl FnOnce(),
 ) -> Result<String, SteelErr> {
-    let Some(literal) = steel_path_literal(path) else {
+    let Some(literal) = script_path_literal(path) else {
         on_unquotable();
         steel::stop!(Generic =>
             "{} path contains '\"', so it cannot be embedded in require: {}", kind, path.display());

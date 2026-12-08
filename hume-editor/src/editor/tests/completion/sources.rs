@@ -1096,7 +1096,7 @@ fn a_registration_in_a_failed_init_is_never_applied() {
 }
 
 #[test]
-fn reload_config_forgets_a_steel_source() {
+fn reload_config_forgets_a_script_source() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[a]>bcdef\n");
     run(
@@ -1172,7 +1172,7 @@ fn a_buffer_switch_dismisses_the_session_at_settle() {
 /// `define-typed-command! … #:complete "path"`: a Steel `:` command gets
 /// the same argument completion a built-in declares.
 #[test]
-fn a_steel_typed_command_can_declare_a_native_completer() {
+fn a_script_typed_command_can_declare_a_native_completer() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("hello.txt"), b"").unwrap();
@@ -1194,7 +1194,7 @@ fn a_steel_typed_command_can_declare_a_native_completer() {
 /// A `'minibuf` Steel source, named by a Steel typed command: the whole
 /// `:` completion path with no native code involved.
 #[test]
-fn a_steel_minibuf_source_completes_a_typed_commands_argument() {
+fn a_script_minibuf_source_completes_a_typed_commands_argument() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[h]>ello\n");
     run(

@@ -1,6 +1,6 @@
 // The Steel surface for `spawn-async!`/`cancel-async!`.
 // Portable half: jobs that never start a live child, so it needs no `sh`.
-// See `tests/unix/async_job_steel.rs` for the real-spawn end-to-end
+// See `tests/unix/async_job_script.rs` for the real-spawn end-to-end
 // coverage (happy path, nonzero exit, missing binary and empty-cmd spawn
 // failures, kill-on-cancel, cross-kind handles).
 

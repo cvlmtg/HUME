@@ -1,5 +1,5 @@
 // `picker-source-spawn!` end-to-end through real Steel source with a real
-// spawned child (`sh`), unix-only. See `picker_source_steel.rs` (portable)
+// spawned child (`sh`), unix-only. See `picker_source_script.rs` (portable)
 // for the token-gate/raise-path coverage that never actually spawns
 // anything, and `unix/picker_source.rs` for the Rust-only drain coverage
 // that skips Steel entirely.

@@ -1,5 +1,5 @@
 // End-to-end Steel coverage for `set-statusline-text!` and the
-// `steel:<name>` statusline element it feeds (`StatusElement::Custom`).
+// `custom:<name>` statusline element it feeds (`StatusElement::Custom`).
 
 use super::*;
 use hume_core::Severity;
@@ -30,7 +30,7 @@ fn pushed_text_is_not_shown_once_a_different_buffer_is_focused() {
     let mut ed = editor_from("-[a]>\n");
     let other = tmp.path().join("other.txt");
     std::fs::write(&other, "x\n").unwrap();
-    let other_str = steel_path(&other);
+    let other_str = script_path(&other);
 
     let mut host = ScriptingHost::for_testing(&Dirs::none());
     eval_with_real_host(
@@ -57,7 +57,7 @@ fn closing_the_buffer_clears_its_pushed_text() {
     let mut ed = editor_from("-[a]>\n");
     let scratch = tmp.path().join("scratch.txt");
     std::fs::write(&scratch, "x\n").unwrap();
-    let scratch_str = steel_path(&scratch);
+    let scratch_str = script_path(&scratch);
 
     let mut host = ScriptingHost::for_testing(&Dirs::none());
     eval_with_real_host(
@@ -114,7 +114,7 @@ fn set_statusline_text_on_a_stale_bid_raises_unknown_buffer() {
     let mut ed = editor_from("-[a]>\n");
     let scratch = tmp.path().join("scratch.txt");
     std::fs::write(&scratch, "x\n").unwrap();
-    let scratch_str = steel_path(&scratch);
+    let scratch_str = script_path(&scratch);
 
     let mut host = ScriptingHost::for_testing(&Dirs::none());
     eval_with_real_host(
@@ -136,13 +136,13 @@ fn set_statusline_text_on_a_stale_bid_raises_unknown_buffer() {
         entries.iter().any(|e| e.severity == Severity::Error
             && e.text.contains("set-statusline-text!")
             && e.text.contains("invalid buffer id")),
-        "a stale bid must surface as a Steel error naming the builtin, got: {entries:?}"
+        "a stale bid must surface as a script error naming the builtin, got: {entries:?}"
     );
 }
 
 /// A name `StatusElement::from_str` would reject (here: containing `,`) must
 /// also be rejected on the push side. Otherwise it stores an entry no
-/// `"steel:<name>"` placement can ever render, with no error anywhere. See
+/// `"custom:<name>"` placement can ever render, with no error anywhere. See
 /// `StatusElement::custom`'s doc.
 #[test]
 fn set_statusline_text_on_an_unplaceable_name_raises_an_error() {

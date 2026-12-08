@@ -52,7 +52,7 @@ pub(crate) mod watchdog;
 // Types the editor and editor tests use directly.
 pub use builtins::ids::{DocPos, DocRange, DocUri, ServerRef};
 pub use command_procs::{CommandProc, MappableProc, TypedProc};
-pub use eval::HeldHandlers;
+pub use eval::{CALLBACK_ERROR_PREFIX, HOOK_ERROR_PREFIX, HeldHandlers};
 pub use host::{PendingCompletionSource, PendingTarget};
 pub use keys::parse_key_stream;
 pub use lazy::PluginStatus;
@@ -61,18 +61,18 @@ pub use types::{
     CapabilityQuery, ConcealOverlaps, ConcealSpec, ConcealSpecSpan, ConcealSpecText, DocSpan,
     Effect, EvalError, GrammarReg, LspErrKind, LspRoute, LspServerStatusEntry, LspServerTarget,
     Params, PendingLanguageReg, PendingLspNotify, PendingLspRequest, PendingLspServerOp,
-    PendingLspServerReg, RequestMode, RequestParams, RouteSpec, ScopedSpans, SteelCmdBody,
-    SteelCmdDef, SteelTypedCmdBody, SteelTypedCmdDef, TextFormatSpec, TriggerScope,
+    PendingLspServerReg, RequestMode, RequestParams, RouteSpec, ScopedSpans, ScriptCmdBody,
+    ScriptCmdDef, ScriptTypedCmdBody, ScriptTypedCmdDef, TextFormatSpec, TriggerScope,
     VirtualLineSpec, WhenUnavailable,
 };
 pub use value::ScriptValue;
 use watchdog::EvalWatchdog;
 // Test-only external visibility: every test crate that builds `.scm` source
 // by interpolating a real filesystem path (`open-buffer!`, `picker!`, …)
-// needs this same Windows-safe escaping. See `steel_path_literal`'s own doc
+// needs this same Windows-safe escaping. See `script_path_literal`'s own doc
 // comment for why it isn't hand-rolled per call site.
 #[cfg(any(test, feature = "test-util"))]
-pub use builtins::plugins::paths::steel_path_literal;
+pub use builtins::plugins::paths::script_path_literal;
 
 // ── Internal re-exports (within-crate use) ────────────────────────────────────
 pub(crate) use context::SteelCtx;

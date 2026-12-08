@@ -216,7 +216,7 @@ pub trait DecorationHost {
 
     /// `(set-statusline-text! pane source text)`: replaces `source`'s
     /// statusline text for `bid` wholesale; an empty `text` clears it.
-    /// Rendered by the `steel:<source>` statusline element, reading only the
+    /// Rendered by the `custom:<source>` statusline element, reading only the
     /// focused buffer's entry. A `bid` that isn't focused simply isn't
     /// shown, not an error. `Err` for an unknown `bid`.
     fn set_statusline_text(

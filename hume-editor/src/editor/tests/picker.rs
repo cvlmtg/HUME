@@ -4,7 +4,7 @@
 // (`sync_picker_view`). Sessions are still constructed directly rather than
 // through the `picker!` Steel builtin, with marker values standing in for
 // keymap bindings, which these tests only ever see queued; see
-// `tests/picker_steel.rs` for end-to-end coverage of the Steel surface itself.
+// `tests/picker_script.rs` for end-to-end coverage of the Steel surface itself.
 
 use super::*;
 use crate::editor::input_stack::PickerSession;

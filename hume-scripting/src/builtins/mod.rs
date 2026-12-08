@@ -213,7 +213,7 @@ macro_rules! builtins {
 //
 // define-typed-command!: the `:` counterpart of define-command!, sharing its
 // name rule (CommandProc::check_define) and bookkeeping but registering
-// a TypedBody::Steel entry. A name defined one way is never reachable the
+// a TypedBody::Script entry. A name defined one way is never reachable the
 // other way. No #:repeatable: dot-repeat means nothing for a `:` command.
 //
 // call! / %dispatch-command!: the dispatcher for calls from inside Steel (call!
@@ -234,7 +234,7 @@ macro_rules! builtins {
 // %apply-command!: applies the proc %enter-command! returned inside the call!
 // frame it entered, so the command runs as the code that defined it, and arms
 // the #:inline-output alt-screen bracket for call!, as call_script_cmd and
-// Editor::call_steel_command_body do for keypress and `:`. Each restore
+// Editor::call_script_command_body do for keypress and `:`. Each restore
 // truncates to its own depth instead of popping, so an unpaired descendant
 // frame is never taken for this call's own. dynamic-wind runs the restores
 // when the body raises too, so a caller that catches the raise goes on as

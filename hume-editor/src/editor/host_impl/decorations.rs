@@ -207,7 +207,7 @@ impl<'a> DecorationHost for EditorHostImpl<'a> {
         buffer_text(self.state, bid)?;
         // A name `StatusElement::from_str` would reject can never be placed,
         // so reject it here too, or the push silently stores an entry no
-        // `steel:<name>` element can ever render.
+        // `custom:<name>` element can ever render.
         StatusElement::custom(&source).map_err(|e| e.to_string())?;
         // Wholesale replace, same as every sibling decoration setter
         // (`SourceStore::set`): an empty `text` is stored as-is rather than

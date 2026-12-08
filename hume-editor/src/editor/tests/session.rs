@@ -124,7 +124,7 @@ fn session_directory_moves_where_the_session_is_saved() {
     let elsewhere = project.dir.path().join("elsewhere");
     let init = format!(
         "{PERSIST}\n(set-option! \"session-directory\" {})",
-        steel_path(&elsewhere)
+        script_path(&elsewhere)
     );
     let mut ed = project.start(&[], &init);
     quit(&mut ed).expect("the session saves");
@@ -157,7 +157,7 @@ fn runs_under_one_session_root_share_its_session_and_keep_their_own_cwd() {
     std::fs::create_dir(&sub).unwrap();
     let init = format!(
         "{PERSIST}\n(set-option! \"session-root\" {})",
-        steel_path(&project.work())
+        script_path(&project.work())
     );
     let mut ed = project.start(&[], &init);
     type_cmd(&mut ed, ":e a.txt");
@@ -199,7 +199,7 @@ fn a_session_root_that_is_not_a_directory_warns_and_saves_nothing() {
     let missing = project.work().join("missing");
     let init = format!(
         "{PERSIST}\n(set-option! \"session-root\" {})",
-        steel_path(&missing)
+        script_path(&missing)
     );
     let mut ed = project.start(&[], &init);
     let warnings = session_warnings(&ed);

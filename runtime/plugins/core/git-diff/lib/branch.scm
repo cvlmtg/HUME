@@ -22,10 +22,10 @@
                                         (trim (hash-ref result 'stderr)))))
           (set-statusline-text! pane "git-branch" "")))))
 
-;;; Gates the fetch on `"steel:git-branch"` being placed — see docs/pipeline.md.
+;;; Gates the fetch on `"custom:git-branch"` being placed — see docs/pipeline.md.
 (define (git-diff/branch-element-placed?)
   (let ([sections (get-option "statusline")])
-    (and (member "steel:git-branch"
+    (and (member "custom:git-branch"
                  (call! "stdlib/concat" (list (hash-ref sections 'left)
                                               (hash-ref sections 'center)
                                               (hash-ref sections 'right))))

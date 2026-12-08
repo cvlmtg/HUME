@@ -152,7 +152,7 @@ impl Editor {
     /// Close the `#:inline-output` bracket if it was opened, and queue the
     /// disk-change sweep a subprocess may warrant. Runs at every
     /// Steel-session boundary that can arm one: the top-level dispatch
-    /// ([`Self::call_steel_command_body`]) and a hook/queued-call batch,
+    /// ([`Self::call_script_command_body`]) and a hook/queued-call batch,
     /// which arms one only through a nested `(call! …)`.
     ///
     /// Every Steel session's tail already truncates the frame stack; this

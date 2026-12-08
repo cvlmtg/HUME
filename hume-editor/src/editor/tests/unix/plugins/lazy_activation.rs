@@ -31,7 +31,7 @@ fn lazy_stub_present_after_init() {
 }
 
 /// Dispatching a lazy command the first time activates the plugin, replaces the
-/// stub with `SteelBacked`, and executes the real command (cursor moves).
+/// stub with `ScriptBacked`, and executes the real command (cursor moves).
 #[test]
 fn first_dispatch_activates_plugin_and_runs() {
     let (mut ed, _dir) = setup_lazy_editor(
@@ -53,9 +53,9 @@ fn first_dispatch_activates_plugin_and_runs() {
     assert!(
         matches!(
             ed.state.config.registry.get_typed("bar").map(|tc| &tc.body),
-            Some(TypedBody::Steel(_))
+            Some(TypedBody::Script(_))
         ),
-        "stub must be replaced by a Steel typed command after first dispatch"
+        "stub must be replaced by a script typed command after first dispatch"
     );
 }
 
@@ -171,9 +171,9 @@ fn first_dispatch_under_a_differently_cased_name_activates_and_runs() {
     assert!(
         matches!(
             ed.state.config.registry.get_typed("bar").map(|tc| &tc.body),
-            Some(TypedBody::Steel(_))
+            Some(TypedBody::Script(_))
         ),
-        "the stub must be replaced by the plugin's Steel typed command"
+        "the stub must be replaced by the plugin's script typed command"
     );
 }
 
@@ -225,7 +225,7 @@ fn a_drawer_render_cannot_activate_a_plugin_and_leaves_it_declared() {
     assert!(
         matches!(
             ed.state.config.registry.get_mappable("fmt-row"),
-            Some(MappableCommand::SteelBacked(_))
+            Some(MappableCommand::ScriptBacked(_))
         ),
         "a normal dispatch must still activate the plugin"
     );
@@ -541,7 +541,7 @@ fn lazy_cmd_arg_passed_on_first_call() {
     use hume_scripting::attribution::PluginId;
 
     // The plugin defines a `(bid x)`-arity "bar" that does nothing visible;
-    // we just verify that after activation the command is SteelBacked (i.e.
+    // we just verify that after activation the command is ScriptBacked (i.e.
     // arg was accepted, no arity error), and the plugin is Loaded.
     let (mut ed, _dir) = setup_lazy_editor(
         r#"(declare-plugin! "user/tp" #:typed-commands '("bar"))"#,
@@ -567,9 +567,9 @@ fn lazy_cmd_arg_passed_on_first_call() {
     assert!(
         matches!(
             ed.state.config.registry.get_typed("bar").map(|tc| &tc.body),
-            Some(TypedBody::Steel(_))
+            Some(TypedBody::Script(_))
         ),
-        "stub must be replaced by a Steel typed command after first dispatch with arg"
+        "stub must be replaced by a script typed command after first dispatch with arg"
     );
 }
 
@@ -604,9 +604,9 @@ fn key_press_activates_lazy_plugin_via_keymap() {
     assert!(
         matches!(
             ed.state.config.registry.get_mappable("bar"),
-            Some(MappableCommand::SteelBacked { .. })
+            Some(MappableCommand::ScriptBacked { .. })
         ),
-        "stub must be replaced by SteelBacked after command-activated; got: {:?}",
+        "stub must be replaced by ScriptBacked after command-activated; got: {:?}",
         ed.state
             .config
             .registry
@@ -617,7 +617,7 @@ fn key_press_activates_lazy_plugin_via_keymap() {
 
 /// Eager-plugin-command collision: an eager plugin defines "foo", then a lazy
 /// plugin declares `#:commands '("foo")`. The declaration raises with
-/// `define-command!`'s message, the eager SteelBacked command survives, and
+/// `define-command!`'s message, the eager ScriptBacked command survives, and
 /// no `Lazy` stub is ever registered for "foo".
 #[test]
 fn lazy_stub_rejected_when_name_taken_by_eager_plugin() {
@@ -667,9 +667,9 @@ fn lazy_stub_rejected_when_name_taken_by_eager_plugin() {
     assert!(
         matches!(
             ed.state.config.registry.get_mappable("foo"),
-            Some(MappableCommand::SteelBacked { .. })
+            Some(MappableCommand::ScriptBacked { .. })
         ),
-        "eager 'foo' must survive as SteelBacked; got: {:?}",
+        "eager 'foo' must survive as ScriptBacked; got: {:?}",
         ed.state
             .config
             .registry

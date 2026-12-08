@@ -288,13 +288,13 @@ fn is_extendable_false_for_edits_and_non_extendable_editor_cmds() {
 }
 
 #[test]
-fn is_extendable_steel_backed_always_true() {
+fn is_extendable_script_backed_always_true() {
     // All Steel commands participate in Ctrl-key one-shot extend; the
     // body receives `extend` as a lambda arg and decides what to do.
-    let cmd = MappableCommand::SteelBacked(SteelCommand {
+    let cmd = MappableCommand::ScriptBacked(ScriptCommand {
         name: "x".into(),
         doc: "".into(),
-        body: hume_scripting::SteelCmdBody {
+        body: hume_scripting::ScriptCmdBody {
             arity: 0,
             is_variadic: false,
             inline_output: false,
@@ -308,7 +308,7 @@ fn is_extendable_steel_backed_always_true() {
 #[test]
 fn is_extendable_lazy_stub_true() {
     use hume_scripting::attribution::PluginId;
-    // Lazy stubs resolve to SteelBacked; the keymap must treat them as
+    // Lazy stubs resolve to ScriptBacked; the keymap must treat them as
     // extendable on first Ctrl-key press so extend=true is forwarded even
     // before the plugin is activated.
     let cmd = MappableCommand::Lazy {
@@ -336,8 +336,8 @@ fn runtime_register_and_lookup() {
         Ok(())
     }
     let cmd = MappableCommand::Native(NativeCommand::EditorCmd {
-        name: "steel-test-cmd".into(),
-        doc: Cow::Borrowed("A dummy Steel command for testing."),
+        name: "script-test-cmd".into(),
+        doc: Cow::Borrowed("A dummy script command for testing."),
         fun: crate::editor::commands::NativeBody::new(EditorCmdBody::Pane(dummy_fn)),
         defers_paste_commit: false,
         repeatable: false,
@@ -351,10 +351,10 @@ fn runtime_register_and_lookup() {
     reg.register(cmd).expect("a lowercase editor command name");
 
     assert_eq!(reg.len(), before + 1);
-    assert!(reg.get_mappable("steel-test-cmd").is_some());
+    assert!(reg.get_mappable("script-test-cmd").is_some());
     assert_eq!(
-        reg.get_mappable("steel-test-cmd").unwrap().name().as_ref(),
-        "steel-test-cmd"
+        reg.get_mappable("script-test-cmd").unwrap().name().as_ref(),
+        "script-test-cmd"
     );
 }
 
@@ -401,8 +401,8 @@ fn runtime_register_typed_and_lookup() {
     let before = reg.len();
 
     reg.register_typed(TypedCommand {
-        name: Cow::Owned("steel-typed-cmd".to_string()),
-        doc: Cow::Borrowed("A dummy Steel typed command for testing."),
+        name: Cow::Owned("script-typed-cmd".to_string()),
+        doc: Cow::Borrowed("A dummy script typed command for testing."),
         aliases: &["stc"],
         body: TypedBody::Native {
             native: NativeTyped::Bare(dummy_typed),
@@ -416,13 +416,13 @@ fn runtime_register_typed_and_lookup() {
     assert_eq!(reg.len(), before + 1);
     // Reachable by canonical name.
     assert_eq!(
-        reg.get_typed("steel-typed-cmd").unwrap().name,
-        "steel-typed-cmd"
+        reg.get_typed("script-typed-cmd").unwrap().name,
+        "script-typed-cmd"
     );
     // Reachable by alias.
-    assert_eq!(reg.get_typed("stc").unwrap().name, "steel-typed-cmd");
+    assert_eq!(reg.get_typed("stc").unwrap().name, "script-typed-cmd");
     // Not reachable as a mappable command.
-    assert!(reg.get_mappable("steel-typed-cmd").is_none());
+    assert!(reg.get_mappable("script-typed-cmd").is_none());
 }
 
 /// A typed command whose name or alias the `:` line can't read back whole
@@ -510,17 +510,17 @@ fn lookups_ignore_case() {
 }
 
 #[test]
-fn steel_backed_names_filters_by_variant() {
+fn script_backed_names_filters_by_variant() {
     let mut reg = CommandRegistry::with_defaults();
-    // Defaults contain no SteelBacked commands: every built-in is
+    // Defaults contain no ScriptBacked commands: every built-in is
     // Motion / Selection / Edit / EditorCmd / Typed.
-    assert!(reg.steel_backed_names().is_empty());
+    assert!(reg.script_backed_names().is_empty());
 
-    // Register two SteelBacked commands alongside a non-SteelBacked one.
-    reg.register(MappableCommand::SteelBacked(SteelCommand {
-        name: "my-steel-cmd".into(),
+    // Register two ScriptBacked commands alongside a non-ScriptBacked one.
+    reg.register(MappableCommand::ScriptBacked(ScriptCommand {
+        name: "my-script-cmd".into(),
         doc: "doc".into(),
-        body: hume_scripting::SteelCmdBody {
+        body: hume_scripting::ScriptCmdBody {
             arity: 0,
             is_variadic: false,
             inline_output: false,
@@ -529,10 +529,10 @@ fn steel_backed_names_filters_by_variant() {
         },
     }))
     .expect("a lowercase editor command name");
-    reg.register(MappableCommand::SteelBacked(SteelCommand {
-        name: "another-steel-cmd".into(),
+    reg.register(MappableCommand::ScriptBacked(ScriptCommand {
+        name: "another-script-cmd".into(),
         doc: "doc".into(),
-        body: hume_scripting::SteelCmdBody {
+        body: hume_scripting::ScriptCmdBody {
             arity: 0,
             is_variadic: false,
             inline_output: false,
@@ -567,11 +567,14 @@ fn steel_backed_names_filters_by_variant() {
     }))
     .expect("a lowercase editor command name");
 
-    let mut names = reg.steel_backed_names();
+    let mut names = reg.script_backed_names();
     names.sort();
     assert_eq!(
         names,
-        vec!["another-steel-cmd".to_string(), "my-steel-cmd".to_string()]
+        vec![
+            "another-script-cmd".to_string(),
+            "my-script-cmd".to_string()
+        ]
     );
 }
 
@@ -580,15 +583,15 @@ fn steel_backed_names_filters_by_variant() {
 /// the same plugin, of another plugin and of the user, and also the entry's
 /// own `Lazy` stub and native commands.
 #[test]
-fn unregister_registered_in_removes_only_the_entrys_steel_commands() {
+fn unregister_registered_in_removes_only_the_entrys_script_commands() {
     use hume_scripting::attribution::{EntryFile, EntryId, PluginId};
-    use hume_scripting::{MappableProc, SteelCmdBody, SteelTypedCmdBody, TypedProc};
+    use hume_scripting::{MappableProc, ScriptCmdBody, ScriptTypedCmdBody, TypedProc};
 
     fn mappable(name: &str, proc: MappableProc) -> MappableCommand {
-        MappableCommand::SteelBacked(SteelCommand {
+        MappableCommand::ScriptBacked(ScriptCommand {
             name: name.into(),
             doc: "".into(),
-            body: SteelCmdBody {
+            body: ScriptCmdBody {
                 arity: 0,
                 is_variadic: false,
                 inline_output: false,
@@ -601,7 +604,7 @@ fn unregister_registered_in_removes_only_the_entrys_steel_commands() {
         typed_cmd(
             name,
             &[],
-            TypedBody::Steel(SteelTypedCmdBody {
+            TypedBody::Script(ScriptTypedCmdBody {
                 arity: 0,
                 is_variadic: false,
                 inline_output: false,

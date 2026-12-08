@@ -153,7 +153,7 @@ pub(crate) struct ConfigState {
     pub(in crate::editor) scope_styles: hume_engine::theme::scope_styles::ScopeStyles,
     /// Deferred Steel work: events queued during command dispatch
     /// (`EditorState::queue_event`) and closure completions
-    /// (`EditorState::queue_steel_call` and its siblings), drained in FIFO
+    /// (`EditorState::queue_script_call` and its siblings), drained in FIFO
     /// order by `Editor::settle`. No item is evaluated inline during command
     /// execution or a completion callback.
     pub(in crate::editor) pending_work: VecDeque<event::PendingWork>,
@@ -332,7 +332,7 @@ pub(crate) struct EditorState {
     /// body to compose onto.
     pub(super) selection_recipe: Vec<SelectionStep>,
     /// Set by every native dispatch's `update_recipe` and reset before a
-    /// Steel command body runs. After the body, `close_steel_recipe` clears
+    /// Steel command body runs. After the body, `close_script_recipe` clears
     /// the recipe when this is `false` (the body dispatched no native
     /// command) and keeps an inner `call!`'s decision when it is `true`.
     /// Comparing the recipe before and after cannot stand in for it: a body

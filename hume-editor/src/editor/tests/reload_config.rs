@@ -412,7 +412,7 @@ fn reset_clears_plugin_decorations() {
 /// A scheduled `(after! ms thunk)` must not fire against the *new* engine
 /// after a reset: its script thunk is rooted in the outgoing one.
 #[test]
-fn reset_cancels_pending_steel_timers() {
+fn reset_cancels_pending_script_timers() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[a]>b\n");
     let mut host = ScriptingHost::for_testing(&Dirs::none());
@@ -435,7 +435,7 @@ fn reset_cancels_pending_steel_timers() {
     assert_eq!(
         ed.wake_timeout(),
         None,
-        "a Steel `after!` thunk must not survive the reset"
+        "a script `after!` thunk must not survive the reset"
     );
 }
 
@@ -1293,7 +1293,7 @@ fn resync_does_not_refire_viewport_change_for_a_pane_on_a_buffer_absent_from_the
 
 /// `OnBufferEnter` re-fires for the focused buffer on resync: the replay
 /// that brings back state a plugin repopulates from that hook (e.g.
-/// `core:git-diff`'s `steel:git-branch` statusline element), which
+/// `core:git-diff`'s `custom:git-branch` statusline element), which
 /// `reset_config_state`'s fresh `ConfigState` wipes (`statusline_text`) and
 /// nothing else would restore, since `OnBufferEnter` is a diff against
 /// `EditorState::last_entered_buffer` (`Editor::detect_buffer_enter`) and

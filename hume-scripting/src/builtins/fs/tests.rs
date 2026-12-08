@@ -291,7 +291,7 @@ fn eval_value(source: &str) -> SteelVal {
 
 /// `path` as a Steel string literal.
 fn literal(path: &Path) -> String {
-    crate::steel_path_literal(path).expect("a temp path has no `\"`")
+    crate::script_path_literal(path).expect("a temp path has no `\"`")
 }
 
 /// The strings of a Steel list.

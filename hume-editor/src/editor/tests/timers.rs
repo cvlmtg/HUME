@@ -195,7 +195,7 @@ fn an_erroring_thunk_lands_in_the_message_log_and_the_wheel_survives() {
 
     let log = ed.state.message_log.format_for_display();
     assert!(
-        log.contains("steel call error"),
+        log.contains("callback error: "),
         "the erroring thunk must be reported, not crash: {log:?}"
     );
 
@@ -209,6 +209,36 @@ fn an_erroring_thunk_lands_in_the_message_log_and_the_wheel_survives() {
         state(&ed),
         "a-[b]>cdef\n",
         "a later, unrelated timer must still fire after an earlier one errored"
+    );
+}
+
+/// Two thunks that fail in one drain: the first is reported by the editor,
+/// the second by the batch runner, with the same prefix.
+#[test]
+fn a_second_erroring_thunk_in_one_batch_logs_a_callback_error() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut ed = editor_from("-[a]>bcdef\n");
+    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    eval_with_real_host(
+        &mut ed,
+        &mut host,
+        r#"(define-typed-command! "boom2" ""
+             (lambda ()
+               (after! 0 (lambda () (car '())))
+               (after! 0 (lambda () (car '())))))"#,
+        tmp.path(),
+    );
+    ed.scripting = Some(host);
+
+    type_cmd(&mut ed, ":boom2");
+    ed.drain_async_sources();
+    ed.settle();
+
+    let log = ed.state.message_log.format_for_display();
+    assert_eq!(
+        log.matches("callback error: ").count(),
+        2,
+        "both erroring thunks must be reported: {log:?}"
     );
 }
 

@@ -536,7 +536,7 @@ fn close_buffer_prunes_stored_diagnostics_and_decorations() {
 /// it would skip the didClose, diagnostics, decorations, and hook steps. The
 /// assertions below and the hook's log line would all fail.
 #[test]
-fn steel_close_buffer_prunes_diagnostics_decorations_and_fires_hook() {
+fn script_close_buffer_prunes_diagnostics_decorations_and_fires_hook() {
     let tmp = tempfile::tempdir().unwrap();
     let (mut rig, sid, bid, uri) = plain_rig(&tmp, "one two three\n");
     seed_diagnostic_and_hint(&mut rig.ed, sid, bid, &uri);

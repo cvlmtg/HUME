@@ -141,7 +141,7 @@ fn a_failing_typed_commands_log_lands_before_its_error() {
 /// `:` resolves a Steel typed command case-insensitively, and the body it
 /// runs is the one the resolved entry names.
 #[test]
-fn typed_steel_command_runs_under_a_differently_cased_name() {
+fn typed_script_command_runs_under_a_differently_cased_name() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[a]>bc\n");
     run(
@@ -156,7 +156,7 @@ fn typed_steel_command_runs_under_a_differently_cased_name() {
 }
 
 #[test]
-fn typed_steel_command_name_with_digits_runs() {
+fn typed_script_command_name_with_digits_runs() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[a]>bc\n");
     run(
@@ -392,9 +392,9 @@ fn execute_typed_unknown_command_is_the_colon_warning() {
 /// A Steel typed command's refusal comes back from `execute_typed` as the
 /// error `:` reports.
 #[test]
-fn execute_typed_returns_a_steel_typed_command_refusal() {
+fn execute_typed_returns_a_script_typed_command_refusal() {
     let mut ed = editor_from("-[h]>ello\n");
-    attach_steel(
+    attach_script(
         &mut ed,
         r#"(define-typed-command! "noarg" "" (lambda () #t))"#,
     );

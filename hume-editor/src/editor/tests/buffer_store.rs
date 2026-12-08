@@ -325,7 +325,7 @@ fn bd_on_a_dirty_buffer_names_it_and_the_way_out() {
 }
 
 #[test]
-fn close_buffer_from_steel_refuses_unsaved_changes() {
+fn close_buffer_from_script_refuses_unsaved_changes() {
     let (mut ed, bid) = editor_on_a_dirty_second_buffer();
     let tmp = tempfile::tempdir().unwrap();
     run(
@@ -349,7 +349,7 @@ fn close_buffer_from_steel_refuses_unsaved_changes() {
 }
 
 #[test]
-fn close_buffer_from_steel_discards_unsaved_changes_when_asked() {
+fn close_buffer_from_script_discards_unsaved_changes_when_asked() {
     let (mut ed, bid) = editor_on_a_dirty_second_buffer();
     let tmp = tempfile::tempdir().unwrap();
     run(

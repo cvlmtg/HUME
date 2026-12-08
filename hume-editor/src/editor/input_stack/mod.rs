@@ -44,7 +44,7 @@ pub(in crate::editor) use placement::FocusedBox;
 pub(in crate::editor) use stack::{InputEvent, InputStack, LayerRef, OtherLayers};
 
 pub(in crate::editor) use base::{BaseLayer, PendingSequence};
-pub(in crate::editor) use char::{CharLayer, read_command_char, read_steel_char};
+pub(in crate::editor) use char::{CharLayer, read_command_char, read_script_char};
 pub(in crate::editor) use command::CommandLayer;
 pub(in crate::editor) use completion::{BufferCompletionLayer, MinibufCompletionLayer};
 pub(in crate::editor) use confirm::{ConfirmAction, ConfirmLayer, ConfirmPermit};

@@ -100,7 +100,7 @@ fn reload_config_command_resets_state_from_a_real_init_scm() {
     );
 }
 
-/// `:reload-config` must not leave an `on-buffer-enter`-driven `steel:<name>`
+/// `:reload-config` must not leave an `on-buffer-enter`-driven `custom:<name>`
 /// statusline element blank until the next buffer switch or save:
 /// regression test for the real bug `resync_refires_buffer_enter_for_the_
 /// focused_buffer` (`tests/reload_config.rs`) pins at the `resync_config_
@@ -108,7 +108,7 @@ fn reload_config_command_resets_state_from_a_real_init_scm() {
 /// statusline_text`, is correctly wiped by the reset (it's config-owned
 /// state; the plugin that pushed it may not even be loaded by the new
 /// config), but nothing repopulated it because `on-buffer-enter` (the only
-/// hook `core:git-diff`'s `steel:git-branch` element (and this test's own
+/// hook `core:git-diff`'s `custom:git-branch` element (and this test's own
 /// stand-in) refreshes from) was never in the resync replay.
 ///
 /// `ed.settle()` runs once before the reload to set the buffer-enter diff's
@@ -464,7 +464,7 @@ fn reload_config_does_not_double_fire_buffer_open_for_a_plugin_opened_buffer() {
     let file_tmp = tempfile::tempdir().unwrap();
     let companion = file_tmp.path().join("companion.rs");
     std::fs::write(&companion, "fn companion() {}\n").unwrap();
-    let companion_str = steel_path(&companion);
+    let companion_str = script_path(&companion);
 
     let init_scm = r#"(%define-language! "rust" '("rs") '() '())
         (declare-plugin! "user/opener" #:languages '("rust"))"#;
@@ -1051,7 +1051,7 @@ fn reload_config_keeps_init_scm_programs_off_the_live_screen() {
     fixture.write_init(&format!(
         r#"(set-option! "scroll-margin" 9)
            (run-inline-output! "sh" (list "-c" ": > \"$1\"" "sh" {}))"#,
-        steel_path(&record)
+        script_path(&record)
     ));
     type_cmd(&mut ed, ":reload-config");
 

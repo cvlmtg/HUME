@@ -1,5 +1,5 @@
 // `spawn-async!`/`cancel-async!` end-to-end through real Steel source with a
-// real spawned child (`sh`/`sleep`), unix-only. See `async_job_steel.rs`
+// real spawned child (`sh`/`sleep`), unix-only. See `async_job_script.rs`
 // (portable, at the crate's `tests/` root) for the argument-validation
 // coverage that never actually spawns anything, and `unix/async_job.rs` for
 // the Rust-only registry/drain coverage that skips Steel entirely.
@@ -151,7 +151,7 @@ fn spawn_failure_wakes_the_event_loop() {
         woken.try_iter().count(),
         1,
         "a spawn failure must wake the loop the same way a completing job does, \
-         so a callback chained from inside a queued Steel call isn't stranded \
+         so a callback chained from inside a queued script call isn't stranded \
          until the next keystroke"
     );
 }

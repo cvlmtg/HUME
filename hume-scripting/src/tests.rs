@@ -104,7 +104,7 @@ fn sort_with_a_scheme_comparator_is_stable() {
 #[test]
 fn spawn_process_round_trip_with_fs_ops_and_piped_stdout() {
     let dir = tempfile::tempdir().unwrap();
-    let base = crate::steel_path_literal(dir.path()).expect("tempdir path must not contain '\"'");
+    let base = crate::script_path_literal(dir.path()).expect("tempdir path must not contain '\"'");
 
     let mut host = ScriptingHost::for_testing(&Dirs::none());
     let mut null_host = NullHost;
@@ -136,7 +136,7 @@ fn spawn_process_round_trip_with_fs_ops_and_piped_stdout() {
 #[test]
 fn file_write_read_port_round_trip() {
     let dir = tempfile::tempdir().unwrap();
-    let path = crate::steel_path_literal(&dir.path().join("probe.txt"))
+    let path = crate::script_path_literal(&dir.path().join("probe.txt"))
         .expect("tempdir path must not contain '\"'");
     let mut host = ScriptingHost::for_testing(&Dirs::none());
     let mut null_host = NullHost;
@@ -161,9 +161,9 @@ fn file_write_read_port_round_trip() {
 /// must have the same character count as the original path, proof the
 /// escaping round-trips rather than just "doesn't panic".
 #[test]
-fn steel_path_literal_escapes_windows_backslashes_for_round_trip_through_steel() {
+fn script_path_literal_escapes_windows_backslashes_for_round_trip_through_steel() {
     let path = std::path::Path::new(r"C:\Users\x");
-    let literal = crate::steel_path_literal(path).expect("plain path must escape");
+    let literal = crate::script_path_literal(path).expect("plain path must escape");
 
     let mut host = ScriptingHost::for_testing(&Dirs::none());
     let mut null_host = NullHost;
@@ -176,15 +176,15 @@ fn steel_path_literal_escapes_windows_backslashes_for_round_trip_through_steel()
         "#
     );
     host.eval_source(&src, &mut null_host)
-        .expect("steel_path_literal's output must parse back as a 10-char Steel string");
+        .expect("script_path_literal's output must parse back as a 10-char script string");
 }
 
 #[test]
-fn steel_path_literal_rejects_a_path_containing_a_quote() {
+fn script_path_literal_rejects_a_path_containing_a_quote() {
     let path = std::path::Path::new("weird\"quote.txt");
     assert!(
-        crate::steel_path_literal(path).is_none(),
-        "a quote in the path can't be embedded in a Steel string literal"
+        crate::script_path_literal(path).is_none(),
+        "a quote in the path can't be embedded in a script string literal"
     );
 }
 

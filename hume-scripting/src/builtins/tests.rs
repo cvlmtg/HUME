@@ -99,7 +99,7 @@ fn config_builtins_are_refused_in_a_command_body_through_real_registration() {
         let err = call_probe(expr).expect_err(expr);
         assert!(
             err.message.contains(&format!(
-                "{name}: only valid during init.scm or plugin load, not from a Steel command body"
+                "{name}: only valid during init.scm or plugin load, not from a script command body"
             )),
             "{expr}: {}",
             err.message

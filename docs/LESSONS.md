@@ -620,8 +620,8 @@ doc now names it) so it doesn't need re-discovering at each new spawn site.
 `hume-editor/src/editor/tests/unix/scripting_grammar.rs`,
 `hume-editor/src/editor/tests/unix/async_job.rs`,
 `hume-editor/src/editor/tests/unix/picker_source.rs`,
-`hume-editor/src/editor/tests/unix/async_job_steel.rs`,
-`hume-editor/src/editor/tests/unix/picker_source_steel.rs`.
+`hume-editor/src/editor/tests/unix/async_job_script.rs`,
+`hume-editor/src/editor/tests/unix/picker_source_script.rs`.
 
 **Status (2026-10-22):** tests never set process `PATH`. A session's `PATH`
 is `Dirs::search_path`, which every spawn and `which` read, so the lock,

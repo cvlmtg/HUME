@@ -1075,7 +1075,7 @@ fn goto_location_path_target_past_the_last_line_answers_false() {
     std::fs::write(&file, "one\ntwo\n").unwrap();
     let canonical = AbsolutePath::canonicalize(&file).unwrap();
     let mut ed = editor_from("-[a]>bcdef\n");
-    let target = steel_path(&file);
+    let target = script_path(&file);
     let answer = log_probe(
         &mut ed,
         tmp.path(),
@@ -1101,7 +1101,7 @@ fn goto_location_answers_the_pane_after_a_jump_and_keeps_an_open_buffer_on_false
     ed.execute_typed("e", Some(file.to_str().unwrap())).unwrap();
     let other = ed.state.buffers.find_by_path(&canonical).unwrap();
     ed.handle_key(key_ctrl('o'));
-    let target = steel_path(&file);
+    let target = script_path(&file);
     run(
         &mut ed,
         tmp.path(),
@@ -1189,7 +1189,7 @@ fn goto_location_centers_by_display_line_not_buffer_line_under_wrap() {
 fn goto_location_directory_target_errors_with_no_jump_entry() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[a]>bcdef\n");
-    let dir_target = steel_path(tmp.path());
+    let dir_target = script_path(tmp.path());
     run(
         &mut ed,
         tmp.path(),
@@ -1333,7 +1333,7 @@ fn goto_missing_path_opens_new_file_buffer() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[a]>bcdef\n");
     let target = tmp.path().join("not-yet-created.txt");
-    let target_str = steel_path(&target);
+    let target_str = script_path(&target);
     run(
         &mut ed,
         tmp.path(),
@@ -1362,7 +1362,7 @@ fn goto_path_takes_a_variable_sigil_literally() {
     let mut ed = editor_from("-[a]>bcdef\n");
     let target = tmp.path().join("$HOME");
     std::fs::write(&target, "found\n").unwrap();
-    let target_str = steel_path(&target);
+    let target_str = script_path(&target);
     run(
         &mut ed,
         tmp.path(),

@@ -114,7 +114,7 @@ pub enum StatusElement {
     /// plugins, not the render path).
     Diagnostics,
     /// A plugin-defined element, named by `(set-statusline-text! pane source
-    /// text)`'s `source` argument. Wire name is `steel:<source>`; carries
+    /// text)`'s `source` argument. Wire name is `custom:<source>`; carries
     /// the name rather than an interned id, which is what costs this enum
     /// its `Copy` derive.
     ///
@@ -155,11 +155,11 @@ const ELEMENT_NAMES: &[(&str, StatusElement)] = &[
 /// Wire-format prefix for [`StatusElement::Custom`]: one constant so
 /// `Display` and `FromStr` can't drift out of agreement on the string that
 /// makes a name round-trip through both.
-const CUSTOM_PREFIX: &str = "steel:";
+const CUSTOM_PREFIX: &str = "custom:";
 
 impl StatusElement {
     /// Validates and builds a [`Custom`](StatusElement::Custom) element from
-    /// a bare name (no `steel:` prefix). Shared by `FromStr`'s parse path
+    /// a bare name (no `custom:` prefix). Shared by `FromStr`'s parse path
     /// and `set_statusline_text`'s push path (`host_impl.rs`). A name that
     /// fails here can never round-trip through `"left|center|right"`
     /// (`settings::parse_statusline` splits on `,`/`|` with no escaping), so

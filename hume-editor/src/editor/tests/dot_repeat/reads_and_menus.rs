@@ -33,7 +33,7 @@ fn dot_repeats_an_insert_binding_that_read_a_character() {
 /// Defines the repeatable `rd` from `body`, runs it on line 1 of
 /// `hello\nworld`, feeds `keys` one at a time, then moves to line 2.
 fn record_rd(body: &str, keys: &[KeyEvent]) -> Editor {
-    let mut ed = editor_with_steel(
+    let mut ed = editor_with_script(
         "-[h]>ello\nworld\n",
         &format!(r#"(define-command! "rd" "" (lambda (pane) {body}) #:repeatable #t)"#),
     );
@@ -77,7 +77,7 @@ fn dot_answers_a_cancelled_read_with_false() {
 /// repeatable command starts a change of its own.
 #[test]
 fn reload_drops_a_pending_reads_hold_on_the_change() {
-    let mut ed = editor_with_steel(
+    let mut ed = editor_with_script(
         "-[h]>ello\nworld\n",
         r#"(define-command! "rd" "" (lambda (pane) (on-next-char! (lambda (c) (+ 1 0)))) #:repeatable #t)"#,
     );
@@ -150,7 +150,7 @@ fn dot_answers_a_read_the_body_itself_ended() {
 /// extra read, keeping what the answered ones did.
 #[test]
 fn dot_refuses_a_read_the_recording_has_no_answer_for() {
-    let mut ed = editor_with_steel(
+    let mut ed = editor_with_script(
         "-[h]>ello\nworld\n",
         r#"(define runs 0)
            (define-command! "rd" ""
@@ -426,7 +426,7 @@ fn dot_replays_a_menu_closed_unanswered_as_nothing() {
 /// change of its own.
 #[test]
 fn a_drawer_pick_is_no_part_of_the_commands_change() {
-    let mut ed = editor_with_steel(
+    let mut ed = editor_with_script(
         "-[h]>ello\nworld\n",
         r#"(define-command! "dr" ""
              (lambda (pane)
@@ -451,7 +451,7 @@ fn a_drawer_pick_is_no_part_of_the_commands_change() {
 /// names the builtin once.
 #[test]
 fn dot_refuses_a_menu_choice_missing_from_the_rerun_menu() {
-    let mut ed = editor_with_steel(
+    let mut ed = editor_with_script(
         "-[h]>ello\nworld\n",
         r#"(define items (list (cons "one" 'one) (cons "two" 'two)))
            (define-command! "rd" ""

@@ -263,7 +263,7 @@ fn core_stdlib_list_subdirs_filters_stray_files() {
     std::fs::create_dir_all(scan_dir.path().join("beta")).unwrap();
     std::fs::create_dir_all(scan_dir.path().join("alpha")).unwrap();
     std::fs::write(scan_dir.path().join("stray.txt"), "not a dir").unwrap();
-    let dir = steel_path(scan_dir.path());
+    let dir = script_path(scan_dir.path());
 
     let assertions = format!(
         r#"
@@ -292,8 +292,8 @@ fn core_stdlib_list_entries_lists_everything_and_both_listings_raise_when_missin
     std::fs::create_dir_all(scan_dir.path().join("beta")).unwrap();
     std::fs::create_dir_all(scan_dir.path().join("alpha")).unwrap();
     std::fs::write(scan_dir.path().join("stray.txt"), "not a dir").unwrap();
-    let dir = steel_path(scan_dir.path());
-    let missing = steel_path(&scan_dir.path().join("missing"));
+    let dir = script_path(scan_dir.path());
+    let missing = script_path(&scan_dir.path().join("missing"));
 
     let assertions = format!(
         r#"
@@ -511,7 +511,7 @@ fn core_stdlib_write_file_truncates_existing_content() {
 
     let scan_dir = tempfile::tempdir().unwrap();
     let target = scan_dir.path().join("target.txt");
-    let path = steel_path(&target);
+    let path = script_path(&target);
 
     let assertions = format!(
         r#"
@@ -650,7 +650,7 @@ fn core_stdlib_git_probes_inside_a_work_tree() {
         ))
         .unwrap();
 
-    let root = steel_path(&sandbox.path());
+    let root = script_path(&sandbox.path());
     let assertions = format!(
         r#"
 (unless (equal? (call! "stdlib/git-repo?") #t)
@@ -1056,7 +1056,7 @@ fn delete_dir_does_not_count_the_delete_against_the_budget() {
     let budget = std::time::Duration::from_secs(1);
 
     test_fixtures::slow_delete::assert_delete_outlasts_budget(budget, |root| {
-        let source = format!(r#"(call! "stdlib/delete-dir!" {})"#, steel_path(root));
+        let source = format!(r#"(call! "stdlib/delete-dir!" {})"#, script_path(root));
         let mut ih = init_host!(ed);
         host.eval_source_watchdog(&source, budget, &mut ih)
     });
@@ -1069,7 +1069,7 @@ fn delete_dir_of_a_missing_directory_is_a_no_op() {
     let tmp = tempfile::tempdir().unwrap();
     let missing = tmp.path().join("missing");
 
-    let source = format!(r#"(call! "stdlib/delete-dir!" {})"#, steel_path(&missing));
+    let source = format!(r#"(call! "stdlib/delete-dir!" {})"#, script_path(&missing));
     let result = eval(&mut ed, &mut host, &source);
 
     assert!(result.is_ok(), "{result:?}");
@@ -1084,7 +1084,7 @@ fn core_stdlib_verify_sha256_compares_case_insensitively() {
     let tmp = tempfile::tempdir().unwrap();
     let file = tmp.path().join("abc.txt");
     std::fs::write(&file, b"abc").unwrap();
-    let path = steel_path(&file);
+    let path = script_path(&file);
 
     let assertions = format!(
         r#"
@@ -1187,8 +1187,8 @@ fn core_stdlib_download_runs_curl_for_a_file_or_a_range() {
         (error "a range of one number must raise"))))
   #:inline-output #t)
 "#,
-        whole = steel_path(&whole),
-        part = steel_path(&part),
+        whole = script_path(&whole),
+        part = script_path(&part),
     );
     eval(&mut ed, &mut host, &define_probe).expect("define probe-download command");
     ed.scripting = Some(host);
@@ -1247,8 +1247,8 @@ fn core_stdlib_extract_archive_returns_the_extracted_files() {
         (error (string-append "extract-archive! returned " (to-string names))))))
   #:inline-output #t)
 "#,
-        archive = steel_path(&archive),
-        dest = steel_path(&dest),
+        archive = script_path(&archive),
+        dest = script_path(&dest),
     );
     eval(&mut ed, &mut host, &define_probe).expect("define probe-extract command");
     ed.scripting = Some(host);

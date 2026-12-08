@@ -1041,7 +1041,7 @@ fn editor_with_installed_grammars(data_tmp: &Path, installed: &[&str], text: &st
     test_fixtures::install_fixture_grammars(&data_tmp.join("hume/grammars"), installed);
     let mut ed = editor_from(text);
     load_plum(&mut ed, data_tmp);
-    ed.state.settings.steel_command_budget_ms = GRAMMAR_LOAD_BUDGET_MS;
+    ed.state.settings.script_command_budget_ms = GRAMMAR_LOAD_BUDGET_MS;
     let budget = ed.scripting.as_ref().expect("scripting is on").os_wait();
     ed.state.library_wait.connect(move |open| {
         budget.waiting(|| {

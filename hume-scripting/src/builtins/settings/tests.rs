@@ -440,8 +440,8 @@ impl crate::host::SettingsHost for RecordingBufferOptionHost {
     fn get_buffer_option(&self, key: &str, bid: BufferId) -> Result<OptionValue, String> {
         crate::host::SettingsHost::get_buffer_option(&self.inner, key, bid)
     }
-    fn steel_command_budget_ms(&self) -> u64 {
-        crate::host::SettingsHost::steel_command_budget_ms(&self.inner)
+    fn script_command_budget_ms(&self) -> u64 {
+        crate::host::SettingsHost::script_command_budget_ms(&self.inner)
     }
 }
 

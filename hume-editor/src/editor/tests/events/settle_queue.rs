@@ -115,8 +115,8 @@ fn event_raised_from_async_work_fires_on_settle_with_no_input() {
 }
 
 /// **FIFO order preserved across item kinds.** A prompt confirm queues a
-/// *call* synchronously, mid-dispatch (`finish_steel_prompt`'s
-/// `queue_steel_call`); `queue_buffer_save` then queues an *event*
+/// *call* synchronously, mid-dispatch (`finish_script_prompt`'s
+/// `queue_script_call`); `queue_buffer_save` then queues an *event*
 /// synchronously right after it, still before `settle()` starts; two
 /// zero-delay timers each queue a further *call*, but only once `settle()`'s
 /// own `drain_async_sources` runs. They must fire in exactly the order they

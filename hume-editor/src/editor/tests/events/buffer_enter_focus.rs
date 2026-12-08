@@ -209,7 +209,7 @@ fn handler_driven_switch_produces_a_second_on_buffer_enter_in_the_same_settle_ca
     let tmp = tempfile::tempdir().unwrap();
     let other = tmp.path().join("other.txt");
     std::fs::write(&other, "b\n").unwrap();
-    let other_path = steel_path(&other);
+    let other_path = script_path(&other);
 
     let mut ed = editor_from("-[a]>b\n");
     let bid_before = ed.focused_buffer_id();

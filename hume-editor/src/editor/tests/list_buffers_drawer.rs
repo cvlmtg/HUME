@@ -296,7 +296,7 @@ fn enter_on_a_closed_buffer_reports_and_drops_its_row() {
 }
 
 #[test]
-fn replacing_a_steel_drawer_tells_its_owner() {
+fn replacing_a_script_drawer_tells_its_owner() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[x]>abc\n");
     run(

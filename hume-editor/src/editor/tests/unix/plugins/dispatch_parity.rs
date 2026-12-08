@@ -13,7 +13,7 @@ use crate::editor::registry::{MappableCommand, TypedBody};
 ///
 /// Not compared against a `call!`-from-another-command path: `call!`'s
 /// bookkeeping is outer-name-wins (see `dispatch.rs`'s
-/// `run_steel_command`: "Outer-name-wins: stamp the outer command so `.`
+/// `run_script_command`: "Outer-name-wins: stamp the outer command so `.`
 /// replays it, not any inner command the body dispatched via `call!`"), so a
 /// command reached via an outer wrapper stamps the WRAPPER's name, not the
 /// inner command's, so a 3-way keypress/`:`/`call!` identity claim would be
@@ -39,7 +39,7 @@ fn lazy_command_first_dispatch_via_keypress() {
     assert!(
         matches!(
             ed.state.config.registry.get_mappable("bar"),
-            Some(MappableCommand::SteelBacked { .. })
+            Some(MappableCommand::ScriptBacked { .. })
         ),
         "bar stub must have activated on first dispatch"
     );
@@ -47,7 +47,7 @@ fn lazy_command_first_dispatch_via_keypress() {
 
 /// `:cmd arg` on a lazy *typed* command's very first dispatch must forward
 /// `arg` to the lambda. The `:` line depends on an ordering: activation
-/// (which replaces the typed `Lazy` stub with `TypedBody::Steel`) must
+/// (which replaces the typed `Lazy` stub with `TypedBody::Script`) must
 /// complete before the refusal and arg marshalling read the resolved arity.
 #[test]
 fn lazy_typed_command_first_dispatch_via_command_line() {
@@ -75,7 +75,7 @@ fn lazy_typed_command_first_dispatch_via_command_line() {
                 .registry
                 .get_typed("echo-arg")
                 .map(|tc| &tc.body),
-            Some(crate::editor::registry::TypedBody::Steel(_))
+            Some(crate::editor::registry::TypedBody::Script(_))
         ),
         "echo-arg stub must have activated on first dispatch"
     );

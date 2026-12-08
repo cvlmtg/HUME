@@ -2,7 +2,7 @@
 //! commands.
 
 use crate::editor::inline_output::Entered;
-use crate::editor::registry::{MappableCommand, SteelCommand};
+use crate::editor::registry::{MappableCommand, ScriptCommand};
 use crate::editor::tui::ActiveTui;
 
 use super::EditorHostImpl;
@@ -58,8 +58,8 @@ impl<'a> OutputHost for EditorHostImpl<'a> {
         // that can't actually happen.
         let declared = matches!(
             self.state.config.registry.get_mappable(name),
-            Some(MappableCommand::SteelBacked(SteelCommand {
-                body: hume_scripting::SteelCmdBody {
+            Some(MappableCommand::ScriptBacked(ScriptCommand {
+                body: hume_scripting::ScriptCmdBody {
                     inline_output: true,
                     ..
                 },

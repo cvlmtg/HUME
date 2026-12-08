@@ -170,7 +170,7 @@ fn open_buffer_then_set_buffer_language_in_one_eval_keeps_the_explicit_value() {
     let file_tmp = tempfile::tempdir().unwrap();
     let file = file_tmp.path().join("main.rs");
     std::fs::write(&file, "fn main() {}\n").unwrap();
-    let file_str = steel_path(&file);
+    let file_str = script_path(&file);
 
     let mut host = hume_scripting::ScriptingHost::for_testing(&Dirs::none());
     eval_with_real_host(

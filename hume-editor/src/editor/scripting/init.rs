@@ -49,7 +49,7 @@ impl Editor {
         // any user code sees the engine.  This lets `init.scm` call `(move-left)`
         // directly without a FreeIdentifier compile error.  Only native commands
         // (Motion/Selection/Edit/EditorCmd) are registered; plugin commands
-        // (`SteelBacked`/`Lazy`) don't exist yet and use `(call! …)` instead.
+        // (`ScriptBacked`/`Lazy`) don't exist yet and use `(call! …)` instead.
         {
             let names: Vec<&str> = self.state.config.registry.native_mappable_names().collect();
             host.register_command_names(&names);
@@ -112,7 +112,7 @@ impl Editor {
                     Severity::Trace,
                     format!("scripting: config file = {}", path.display()),
                 );
-                let init_budget = self.state.settings.steel_init_budget_ms as u64;
+                let init_budget = self.state.settings.script_init_budget_ms as u64;
                 // A missing default `init.scm` is normal (`eval_init` treats
                 // `NotFound` as a silent no-op), but a `--config` override
                 // (`required`) is an assertion (see `resolve` in
@@ -290,7 +290,7 @@ impl Editor {
         let Some(path) = host.runtime_dir().map(|rt| rt.join(rel_path)) else {
             return;
         };
-        let init_budget = self.state.settings.steel_init_budget_ms as u64;
+        let init_budget = self.state.settings.script_init_budget_ms as u64;
         let result = {
             let mut ih = EditorHostImpl::init(
                 &mut self.state,

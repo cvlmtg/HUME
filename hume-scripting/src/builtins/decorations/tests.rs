@@ -578,7 +578,7 @@ fn virtual_line_spec_keeps_a_control_character_verbatim() {
     assert_eq!(
         specs[0].1.content.text(),
         "a\u{7}b",
-        "verbatim, no Steel-side substitution"
+        "verbatim, no script-side substitution"
     );
 }
 

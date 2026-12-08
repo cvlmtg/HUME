@@ -22,7 +22,7 @@ use crate::SteelCtx;
 use crate::attribution::Owner;
 use crate::command_procs::{CommandProc, MappableProc, TypedProc};
 use crate::host::NativeCall;
-use crate::types::{SteelCmdBody, SteelCmdDef, SteelTypedCmdBody, SteelTypedCmdDef};
+use crate::types::{ScriptCmdBody, ScriptCmdDef, ScriptTypedCmdBody, ScriptTypedCmdDef};
 use hume_core::{CommandArg, Count};
 
 // ── Builtins ──────────────────────────────────────────────────────────────────
@@ -69,10 +69,10 @@ pub(crate) fn define_command(
     let proc = MappableProc::new(proc, std::rc::Rc::clone(ctx.owner()), ctx.activation());
     ctx.host
         .commands()
-        .register_command(SteelCmdDef {
+        .register_command(ScriptCmdDef {
             name,
             doc,
-            body: SteelCmdBody {
+            body: ScriptCmdBody {
                 arity,
                 is_variadic,
                 inline_output,
@@ -118,11 +118,11 @@ pub(crate) fn define_typed_command(
     let proc = TypedProc::new(proc, std::rc::Rc::clone(ctx.owner()), ctx.activation());
     ctx.host
         .commands()
-        .register_typed_command(SteelTypedCmdDef {
+        .register_typed_command(ScriptTypedCmdDef {
             name,
             doc,
             completer,
-            body: SteelTypedCmdBody {
+            body: ScriptTypedCmdBody {
                 arity,
                 is_variadic,
                 inline_output,
@@ -363,7 +363,7 @@ pub(crate) fn command_callable(ctx: &mut SteelCtx, name: String) -> SteelResult 
 /// `b` (black hole).  Any other name raises a Steel error immediately (fail
 /// fast at command-body time, not at dispatch time).
 ///
-/// Only valid inside a `SteelBacked` command or hook invocation.
+/// Only valid inside a `ScriptBacked` command or hook invocation.
 pub(crate) fn set_register_prefix(ctx: &mut SteelCtx, name: String) -> SteelResult {
     let reg = super::registers::register_arg(&name)?;
     ctx.check_write()?;

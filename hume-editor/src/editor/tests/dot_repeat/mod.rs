@@ -19,5 +19,5 @@ mod outside_reads_and_dismissal;
 mod reads_and_menus;
 mod recipe_composition;
 mod replay_failures_and_accepts;
+mod script_and_insert_keys;
 mod selection_recipe;
-mod steel_and_insert_keys;
