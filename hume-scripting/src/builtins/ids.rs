@@ -35,12 +35,14 @@ use hume_core::ServerName;
 /// The script surface of a value that compares by its `Eq`, hashes by its
 /// `Hash` and prints as `$fmt`, with `$v` bound to the value: its Steel
 /// custom value and its hume-scheme opaque value, which print the one text.
+/// `$kind` is what an argument decoder expects when it is refused another
+/// value, such as `"a pane"`.
 /// The `fn into_steel_val` form also gives the type an `into_steel_val` that
 /// returns a `SteelVal` without a `Result`: `IntoSteelVal` for a custom type
 /// is infallible, so call sites wrapping one for a hook arg or builtin return
 /// need no `.expect()` of their own.
 macro_rules! script_value {
-    ($vis:vis fn into_steel_val for $ty:ident => |$v:ident| $fmt:expr) => {
+    ($vis:vis fn into_steel_val for $ty:ident as $kind:literal => |$v:ident| $fmt:expr) => {
         impl $ty {
             $vis fn into_steel_val(self) -> steel::rvals::SteelVal {
                 <Self as steel::rvals::IntoSteelVal>::into_steelval(self)
@@ -48,9 +50,9 @@ macro_rules! script_value {
             }
         }
 
-        script_value!($ty => |$v| $fmt);
+        script_value!($ty as $kind => |$v| $fmt);
     };
-    ($ty:ident => |$v:ident| $fmt:expr) => {
+    ($ty:ident as $kind:literal => |$v:ident| $fmt:expr) => {
         impl steel::rvals::Custom for $ty {
             fn fmt(&self) -> Option<Result<String, std::fmt::Error>> {
                 let $v = self;
@@ -72,6 +74,10 @@ macro_rules! script_value {
                 out.push_str(&$fmt);
             }
         }
+
+        impl $crate::scheme_host::decode::OpaqueKind for $ty {
+            const KIND: &'static str = $kind;
+        }
     };
 }
 
@@ -92,7 +98,7 @@ pub(crate) fn pane_or_false(pane: Option<PaneHandle>) -> SteelVal {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct ScriptBufferKey(pub(crate) BufferId);
 
-script_value!(pub(crate) fn into_steel_val for ScriptPane => |p| match p.0.pane() {
+script_value!(pub(crate) fn into_steel_val for ScriptPane as "a pane" => |p| match p.0.pane() {
     Some(pid) => format!(
         "#<pane buffer={} pane={}>",
         p.0.buffer().data().as_ffi(),
@@ -101,7 +107,7 @@ script_value!(pub(crate) fn into_steel_val for ScriptPane => |p| match p.0.pane(
     None => format!("#<pane buffer={}>", p.0.buffer().data().as_ffi()),
 });
 
-script_value!(ScriptBufferKey => |k| format!("#<buffer-key {}>", k.0.data().as_ffi()));
+script_value!(ScriptBufferKey as "a buffer key" => |k| format!("#<buffer-key {}>", k.0.data().as_ffi()));
 
 /// Opaque script value for one running language-server process. Equality
 /// and hashing use `id` alone: a server that stops or restarts is a
@@ -134,12 +140,12 @@ impl std::hash::Hash for ServerRef {
     }
 }
 
-script_value!(pub(crate) fn into_steel_val for ServerRef => |s| format!("#<lsp-server {}>", s.name));
+script_value!(pub(crate) fn into_steel_val for ServerRef as "a language server" => |s| format!("#<lsp-server {}>", s.name));
 
-script_value!(pub(crate) fn into_steel_val for TimerHandle => |h| format!("#<timer {}>", h.raw()));
-script_value!(pub(crate) fn into_steel_val for JobHandle => |h| format!("#<job {}>", h.raw()));
+script_value!(pub(crate) fn into_steel_val for TimerHandle as "a timer" => |h| format!("#<timer {}>", h.raw()));
+script_value!(pub(crate) fn into_steel_val for JobHandle as "a job" => |h| format!("#<job {}>", h.raw()));
 script_value!(
-    pub(crate) fn into_steel_val for SupersedeKey => |k| format!("#<supersede-key {}>", k.raw())
+    pub(crate) fn into_steel_val for SupersedeKey as "a supersede key" => |k| format!("#<supersede-key {}>", k.raw())
 );
 
 /// A `format-text/<lang>` call's parsed text: the editor lends that call
@@ -148,7 +154,7 @@ script_value!(
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct ParsedText(pub(crate) HostToken);
 
-script_value!(pub(crate) fn into_steel_val for ParsedText => |p| format!(
+script_value!(pub(crate) fn into_steel_val for ParsedText as "a parsed text" => |p| format!(
     "#<parsed-text {}>",
     p.0.raw()
 ));
@@ -175,7 +181,7 @@ impl BufferGeneration {
     }
 }
 
-script_value!(pub(crate) fn into_steel_val for BufferGeneration => |g| format!(
+script_value!(pub(crate) fn into_steel_val for BufferGeneration as "a buffer generation" => |g| format!(
     "#<buffer-generation buffer={} {}>",
     g.buffer.data().as_ffi(),
     g.generation
@@ -208,7 +214,7 @@ impl DocUri {
     }
 }
 
-script_value!(pub(crate) fn into_steel_val for DocUri => |d| format!(
+script_value!(pub(crate) fn into_steel_val for DocUri as "a document URI" => |d| format!(
     "#<doc-uri buffer={}>",
     d.buffer.data().as_ffi()
 ));
@@ -299,13 +305,13 @@ impl DocRange {
     }
 }
 
-script_value!(pub(crate) fn into_steel_val for DocPos => |p| format!(
+script_value!(pub(crate) fn into_steel_val for DocPos as "a document position" => |p| format!(
     "#<doc-pos buffer={} offset={}>",
     p.buffer.data().as_ffi(),
     p.offset.index()
 ));
 
-script_value!(pub(crate) fn into_steel_val for DocRange => |r| format!(
+script_value!(pub(crate) fn into_steel_val for DocRange as "a document range" => |r| format!(
     "#<doc-range buffer={} {}..{}>",
     r.buffer.data().as_ffi(),
     r.start.index(),

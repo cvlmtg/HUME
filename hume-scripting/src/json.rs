@@ -1,5 +1,7 @@
-//! Total, bidirectional conversion between `serde_json::Value` and `SteelVal`,
-//! plus [`JsonHandle`], the opaque handle for external JSON.
+//! JSON for both script hosts: total, bidirectional conversion between
+//! `serde_json::Value` and `SteelVal`, [`JsonHandle`], the opaque handle for
+//! external JSON, and the crossing decision (`cross`) that the Steel host
+//! (`to_steel_handle`) and the `hume-scheme` host (`cross_root`) share.
 //!
 //! ```text
 //! json -> steel:  null    -> Void        (not #f, so false round-trips distinctly)
@@ -331,30 +333,36 @@ fn cross<'v>(
     }
 }
 
-/// [`cross`] for the Steel host: the handle as a custom value, the scalar
-/// through [`json_to_steel`].
+/// A [`Crossing`] for the Steel host: the handle as a custom value, the
+/// scalar through [`json_to_steel`].
+fn crossing_to_steel(crossing: Crossing<'_>) -> SteelVal {
+    match crossing {
+        Crossing::Handle(handle) => handle.into_steel_val(),
+        Crossing::Scalar(scalar) => json_to_steel(scalar),
+    }
+}
+
+/// [`cross`] for the Steel host, for a navigation method's child value.
 fn scalar_or_child(
     v: &serde_json::Value,
     root: &Arc<serde_json::Value>,
     origin: WireOrigin,
     path: impl FnOnce() -> Arc<[Seg]>,
 ) -> SteelVal {
-    match cross(v, root, origin, path) {
-        Crossing::Handle(handle) => handle.into_steel_val(),
-        Crossing::Scalar(scalar) => json_to_steel(scalar),
-    }
+    crossing_to_steel(cross(v, root, origin, path))
 }
 
 /// Converts a freshly-received external JSON value to its Steel
-/// representation via `scalar_or_child`, rooted at `value` itself. The one
-/// call every external crossing makes instead of `json_to_steel`. `origin`
-/// tags the root (see [`JsonHandle`]'s own doc).
+/// representation, rooted at `value` itself. The one call every external
+/// crossing makes instead of `json_to_steel`. `origin` tags the root (see
+/// [`JsonHandle`]'s own doc).
 pub(crate) fn to_steel_handle(value: Arc<serde_json::Value>, origin: WireOrigin) -> SteelVal {
-    scalar_or_child(value.as_ref(), &value, origin, || Arc::from(Vec::new()))
+    crossing_to_steel(cross_root(&value, origin))
 }
 
-/// [`to_steel_handle`]'s decision for a script on `hume-scheme`: how the
-/// freshly-received external JSON value `value` crosses.
+/// How the freshly-received external JSON value `value` crosses to a script,
+/// rooted at `value` itself: the decision [`to_steel_handle`] converts for
+/// Steel and the `hume-scheme` host consumes directly.
 pub(crate) fn cross_root(value: &Arc<serde_json::Value>, origin: WireOrigin) -> Crossing<'_> {
     cross(value, value, origin, || Arc::from(Vec::new()))
 }
@@ -519,12 +527,13 @@ impl PartialEq for JsonHandle {
 
 impl Eq for JsonHandle {}
 
-script_value!(pub(crate) fn into_steel_val for JsonHandle => |h| format!("#<json {}>", h.value()));
+script_value!(pub(crate) fn into_steel_val for JsonHandle as "a JSON handle" => |h| format!("#<json {}>", h.value()));
 
 /// Hashes the resolved JSON value, not the handle's identity, so
 /// `try_as_dyn_hash` agrees with `equality_hint`'s value comparison (two
-/// handles onto equal JSON must hash the same to be usable as Steel hash
-/// keys). Object hashing is order-insensitive (XOR-combine each entry's own
+/// handles onto equal JSON must hash the same to be usable as Steel or
+/// `hume-scheme` hash keys; `hume-scheme` hashes through `Opaque: Eq + Hash`).
+/// Object hashing is order-insensitive (XOR-combine each entry's own
 /// hash) to agree with `serde_json::Value`'s own `PartialEq` on `Map`, which
 /// (backed by `indexmap` under this workspace's `preserve_order` feature)
 /// already compares as a set of pairs, not a sequence. Array hashing stays

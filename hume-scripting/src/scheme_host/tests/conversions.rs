@@ -8,22 +8,9 @@ use hume_rope::line::ContentLine;
 use hume_rope::offset::{CharOffset, ExclusiveRange};
 
 use super::*;
-use crate::ScriptCall;
 use crate::json::{JsonHandle, WireOrigin};
 use crate::testing::test_support::{default_pane, default_pane_with_pane, exit_status};
 use crate::types::LspErrKind;
-
-/// Calls the procedure `procedure`, which takes `args.len()` arguments, with
-/// `args`, and asserts it returns `#t`.
-fn assert_holds(host: &mut SchemeHost, procedure: &str, args: Vec<ScriptValue>) {
-    let shown = format!("{args:?}");
-    let callback = captured(host, args.len(), procedure);
-    let rooted = host
-        .call(ScriptCall::new(callback, args), 1000)
-        .unwrap_or_else(|halted| panic!("{procedure} halts: {halted:?}"));
-    let holds = read_rooted(host, &rooted, |_, value| matches!(value, Value::Bool(true)));
-    assert!(holds, "{procedure} does not hold for {shown}");
-}
 
 fn json(value: serde_json::Value) -> ScriptValue {
     ScriptValue::Json {

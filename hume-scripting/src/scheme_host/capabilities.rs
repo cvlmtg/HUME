@@ -137,16 +137,6 @@ impl ProcessHost {
     }
 }
 
-/// Whether the process environment names `stored` and `asked` alike: the
-/// process block on Windows ignores case.
-fn same_variable(stored: &str, asked: &str) -> bool {
-    if cfg!(windows) {
-        stored.eq_ignore_ascii_case(asked)
-    } else {
-        stored == asked
-    }
-}
-
 impl Host for ProcessHost {
     fn input(&mut self) -> Box<dyn Read> {
         Box::new(NoInput)
@@ -176,9 +166,15 @@ impl Host for ProcessHost {
     }
 
     fn environment_variable(&self, name: &str) -> Option<String> {
-        self.environment
-            .iter()
-            .find_map(|(stored, value)| same_variable(stored, name).then(|| value.clone()))
+        self.environment.iter().find_map(|(stored, value)| {
+            // The process block on Windows ignores case.
+            let same = if cfg!(windows) {
+                stored.eq_ignore_ascii_case(name)
+            } else {
+                stored == name
+            };
+            same.then(|| value.clone())
+        })
     }
 
     fn environment_variables(&self) -> Vec<(String, String)> {

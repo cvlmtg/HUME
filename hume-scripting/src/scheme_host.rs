@@ -15,7 +15,7 @@ mod convert;
         reason = "only natives decode arguments, and none exist yet"
     )
 )]
-mod decode;
+pub(crate) mod decode;
 mod report;
 mod resolvers;
 #[cfg(test)]
@@ -59,6 +59,11 @@ pub enum ScriptExit {
     Failure,
     /// The argument was an exact integer.
     Code(i64),
+}
+
+/// Roots `value` so the editor can keep it past the run that made it.
+fn keep(heap: &Heap, value: Value) -> Rooted {
+    Rooted::from_scheme(heap.root(value))
 }
 
 fn exit_of(status: ExitStatus) -> ScriptExit {
@@ -150,7 +155,7 @@ impl SchemeHost {
             source,
             Provenance::own(Owner::User),
             budget_ms,
-            |heap, value| Rooted::from_scheme(heap.root(value)),
+            keep,
         )
     }
 
@@ -174,7 +179,7 @@ impl SchemeHost {
             budget_ms,
             callback.provenance().clone(),
             |interpreter, ctx| interpreter.call(ctx, procedure, &arguments),
-            |heap, value| Rooted::from_scheme(heap.root(value)),
+            keep,
         )
     }
 

@@ -7,10 +7,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use hume_scheme::{Arity, Error, LibraryNamePart, Native, Opaque};
 
 use super::*;
-use crate::Callback;
+use crate::{Callback, ScriptCall};
 
 mod calls;
 mod conversions;
+mod decoding;
 mod resolvers;
 #[cfg(windows)]
 mod windows;
@@ -195,6 +196,18 @@ fn captured(host: &mut SchemeHost, arguments: usize, procedure: &str) -> Callbac
 fn read_rooted<R>(host: &SchemeHost, rooted: &Rooted, read: impl FnOnce(&Heap, Value) -> R) -> R {
     let heap = host.interpreter.heap();
     read(heap, heap.rooted(rooted.scheme()))
+}
+
+/// Calls the procedure `procedure`, which takes `args.len()` arguments, with
+/// `args`, and asserts it returns `#t`.
+fn assert_holds(host: &mut SchemeHost, procedure: &str, args: Vec<ScriptValue>) {
+    let shown = format!("{args:?}");
+    let callback = captured(host, args.len(), procedure);
+    let rooted = host
+        .call(ScriptCall::new(callback, args), 1000)
+        .unwrap_or_else(|halted| panic!("{procedure} halts: {halted:?}"));
+    let holds = read_rooted(host, &rooted, |_, value| matches!(value, Value::Bool(true)));
+    assert!(holds, "{procedure} does not hold for {shown}");
 }
 
 fn fixnum(host: &mut SchemeHost, source: &str) -> i64 {

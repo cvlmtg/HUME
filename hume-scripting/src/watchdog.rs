@@ -51,15 +51,6 @@ pub(crate) enum Interrupt {
     Scheme(hume_scheme::Interrupter),
 }
 
-impl Interrupt {
-    fn raise(&self) {
-        match self {
-            Self::Steel(controller) => controller.interrupt(),
-            Self::Scheme(interrupter) => interrupter.interrupt(),
-        }
-    }
-}
-
 /// The text of the error a run reports when its budget of `budget_ms`
 /// milliseconds ran out.
 pub(crate) fn interrupted_message(budget_ms: u64) -> String {
@@ -263,7 +254,10 @@ fn watchdog_loop(rx: Receiver<WatchdogMsg>, ack_tx: Sender<bool>) {
                             // The run ends at its next check, and the next
                             // one with it, until its host clears the
                             // interrupt.
-                            target.raise();
+                            match &target {
+                                Interrupt::Steel(controller) => controller.interrupt(),
+                                Interrupt::Scheme(interrupter) => interrupter.interrupt(),
+                            }
                             fired = true;
                             // Back to idle. The caller's unconditional
                             // cancel arrives later and is acknowledged from

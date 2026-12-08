@@ -890,7 +890,7 @@ own.
     item, setting or message that outlives the Steel host keeps a Steel name: the
     types the editor holds, the two budget settings, the statusline prefix, and so
     on for every type, macro and setting. Scripts still run on Steel.
-23. [ ] **A host on `hume-scheme`.** `hume-scripting` stays a separate crate and
+23. [x] **A host on `hume-scheme`.** `hume-scripting` stays a separate crate and
     gains a second host beside the Steel one, which the editor does not use yet:
     `ScriptCtx`, the context its `Embedding` names; evaluation, calls and rooted
     callbacks; the script budget on the interrupter; error reports with their
