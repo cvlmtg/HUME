@@ -116,10 +116,11 @@ LSP transport, JSON-RPC codec, client lifecycle state, and protocol-level wire d
 - hume-core
 - hume-platform
 - hume-rope
+- hume-scheme
 ### Used by
 - hume-editor
 ## Description
-Steel (Scheme) scripting host: runs plugins and configuration, and exposes editor functionality to them through a capability-trait interface.
+Scripting hosts on Steel and on `hume-scheme`. The Steel host runs plugins and configuration, and exposes editor functionality to them through a capability-trait interface.
 
 # hume-treesitter
 ### Depends on
@@ -191,6 +192,8 @@ Stores for what scripts draw into a buffer (gutter signs, inlay hints, virtual l
 Editor state, keymaps, command dispatch, and the `hume` binary: the crate that ties the others into a running editor.
 
 # hume-scheme
+### Used by
+- hume-scripting
 ## Description
 HUME's Scheme implementation, an R7RS-small interpreter.
 

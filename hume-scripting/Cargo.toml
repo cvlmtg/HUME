@@ -14,6 +14,7 @@ hume-ops = { path = "../hume-ops" }
 hume-core = { path = "../hume-core" }
 hume-platform = { path = "../hume-platform" }
 hume-rope = { path = "../hume-rope" }
+hume-scheme = { path = "../hume-scheme" }
 steel-core.workspace = true
 termina = "0.4.0"
 slotmap = "1"

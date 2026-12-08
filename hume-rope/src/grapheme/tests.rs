@@ -983,3 +983,22 @@ fn as_char_is_the_char_of_a_one_char_cluster_only() {
         .collect();
     assert_eq!(chars, [None, Some('b'), None, Some('\n')]);
 }
+
+#[test]
+fn str_grapheme_col_counts_clusters_before_a_char_column() {
+    use crate::column::CharCol;
+    let combined = "e\u{301}x";
+    for (char_col, expected) in [(0, 0), (1, 0), (2, 1), (3, 2)] {
+        assert_eq!(
+            str_grapheme_col(combined, CharCol::new(char_col)),
+            gc(expected),
+            "char column {char_col} of {combined:?}"
+        );
+    }
+    for char_col in 0..=3 {
+        assert_eq!(
+            str_grapheme_col("abc", CharCol::new(char_col)),
+            gc(char_col)
+        );
+    }
+}

@@ -1,8 +1,10 @@
-//! Steel scripting integration for HUME.
+//! Scripting integration for HUME, on two interpreters.
 //!
 //! [`ScriptingHost`] owns the Steel [`Engine`] and runs on the main event-loop
 //! thread: the Engine is `!Send`, and edit commands are synchronous hot-path
 //! operations where an IPC round-trip per keystroke would cost more.
+//!
+//! [`SchemeHost`] owns a `hume-scheme` interpreter.
 //!
 //! ## Plugin loading
 //! - `load-plugin!`: init.scm/`:reload-config` only. A plugin with a
@@ -40,6 +42,7 @@ mod context;
 mod eval;
 mod read_only_host;
 mod rooted;
+mod scheme_host;
 #[cfg(any(test, feature = "test-util"))]
 pub mod testing;
 mod types;
@@ -57,6 +60,7 @@ pub use host::{PendingCompletionSource, PendingTarget};
 pub use keys::parse_key_stream;
 pub use lazy::PluginStatus;
 pub use rooted::{Callback, Rooted, ScriptCall};
+pub use scheme_host::{Halted, SchemeHost, ScriptClock, ScriptExit};
 pub use types::{
     CapabilityQuery, ConcealOverlaps, ConcealSpec, ConcealSpecSpan, ConcealSpecText, DocSpan,
     Effect, EvalError, GrammarReg, LspErrKind, LspRoute, LspServerStatusEntry, LspServerTarget,

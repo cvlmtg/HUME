@@ -7,7 +7,7 @@ use steel::steel_vm::engine::Engine;
 
 use crate::HUME_CTX;
 use crate::context::SteelCtx;
-use crate::watchdog::EvalWatchdog;
+use crate::watchdog::{EvalWatchdog, Interrupt, interrupted_message};
 
 /// Open the host's native dispatch group, arm the watchdog, run `body`
 /// against `steel` with `ctx` visible as `*hume.ctx*`, then cancel the
@@ -33,7 +33,7 @@ pub(super) fn run_steel_session<'a, R>(
     let open_depth = ctx.host.attribution().len();
     ctx.host.commands().open_dispatch_group();
     watchdog.arm(
-        steel.get_thread_state_controller(),
+        Interrupt::Steel(steel.get_thread_state_controller()),
         std::time::Duration::from_millis(budget_ms),
     );
     // Bound to a `let` (rather than chained straight onto `.map`/`.map_err`)
@@ -68,11 +68,8 @@ pub(super) fn run_steel_session<'a, R>(
     // An expired budget leaves the VM raising at every instruction; the next
     // session must start running.
     steel.get_thread_state_controller().resume();
-    let stopped = interrupted.then(|| {
-        crate::builtins::errors::generic_err(format!(
-            "interrupted: ran past its {budget_ms} ms budget"
-        ))
-    });
+    let stopped =
+        interrupted.then(|| crate::builtins::errors::generic_err(interrupted_message(budget_ms)));
     if let Some(output) = ctx.host.output() {
         output.truncate_inline_output(0);
     }

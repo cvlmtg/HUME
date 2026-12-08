@@ -1,0 +1,374 @@
+use std::cell::Cell;
+use std::rc::Rc;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use hume_scheme::{Arity, Error, LibraryNamePart, Native};
+
+use super::*;
+
+mod resolvers;
+#[cfg(windows)]
+mod windows;
+
+/// A clock a test moves forward by hand.
+#[derive(Clone)]
+struct TestClock {
+    start: Instant,
+    elapsed: Rc<Cell<Duration>>,
+}
+
+impl TestClock {
+    fn new() -> Self {
+        Self {
+            start: Instant::now(),
+            elapsed: Rc::default(),
+        }
+    }
+
+    fn advance(&self, by: Duration) {
+        self.elapsed.set(self.elapsed.get() + by);
+    }
+}
+
+impl ScriptClock for TestClock {
+    fn now(&self) -> Instant {
+        self.start + self.elapsed.get()
+    }
+
+    fn wall_now(&self) -> SystemTime {
+        UNIX_EPOCH + Duration::from_secs(1_000_000) + self.elapsed.get()
+    }
+}
+
+/// `(owner-code)`: 1 for the run of core code, 2 for the user's, 3 for a
+/// plugin's.
+fn owner_code(ctx: &mut ScriptCtx<'_>, _: &mut Heap, _: &[Value]) -> Result<Value, Error> {
+    Ok(Value::Fixnum(match *ctx.provenance().owner {
+        Owner::Core => 1,
+        Owner::User => 2,
+        Owner::Plugin(_) => 3,
+    }))
+}
+
+/// `(sleep-waiting ms)`: sleeps `ms` milliseconds with the budget stopped.
+fn sleep_waiting(
+    ctx: &mut ScriptCtx<'_>,
+    _: &mut Heap,
+    arguments: &[Value],
+) -> Result<Value, Error> {
+    let Value::Fixnum(ms) = arguments[0] else {
+        panic!("the tests pass a fixnum");
+    };
+    ctx.while_waiting(|| std::thread::sleep(Duration::from_millis(ms.unsigned_abs())));
+    Ok(Value::Fixnum(ms))
+}
+
+/// A host over a test clock, whose interaction environment imports the
+/// library `(test host)` of the natives above.
+fn host() -> (SchemeHost, TestClock) {
+    let clock = TestClock::new();
+    let mut host = SchemeHost::new(clock.clone());
+    host.interpreter.define_library(
+        &[
+            LibraryNamePart::Identifier("test".into()),
+            LibraryNamePart::Identifier("host".into()),
+        ],
+        &[
+            Native::<ScriptEmbedding>::new("owner-code", Arity::Exactly(0), owner_code),
+            Native::<ScriptEmbedding>::new("sleep-waiting", Arity::Exactly(1), sleep_waiting),
+        ],
+    );
+    host.eval("import", "(import (test host))", 1000)
+        .expect("the test library imports");
+    (host, clock)
+}
+
+/// What `read` makes of the value of `source`, run as the user's code.
+fn value_of<R>(host: &mut SchemeHost, source: &str, read: impl FnOnce(&Heap, Value) -> R) -> R {
+    host.eval_as("test", source, Provenance::own(Owner::User), 1000, read)
+        .unwrap_or_else(|halted| panic!("{source:?} halts: {halted:?}"))
+}
+
+fn fixnum(host: &mut SchemeHost, source: &str) -> i64 {
+    value_of(host, source, |_, value| match value {
+        Value::Fixnum(n) => n,
+        other => panic!("{source:?} gives {other:?}, not a fixnum"),
+    })
+}
+
+fn flonum(host: &mut SchemeHost, source: &str) -> f64 {
+    value_of(host, source, |_, value| match value {
+        Value::Flonum(x) => x,
+        other => panic!("{source:?} gives {other:?}, not a flonum"),
+    })
+}
+
+fn text_of(heap: &Heap, value: Value) -> String {
+    match value {
+        Value::String(string) => heap.string(string).to_str().into_owned(),
+        other => panic!("{other:?} is not a string"),
+    }
+}
+
+/// The strings of a proper list of strings.
+fn strings(heap: &Heap, mut list: Value) -> Vec<String> {
+    let mut items = Vec::new();
+    while let Value::Pair(pair) = list {
+        items.push(text_of(heap, heap.car(pair)));
+        list = heap.cdr(pair);
+    }
+    items
+}
+
+fn string_or_false(host: &mut SchemeHost, source: &str) -> Option<String> {
+    value_of(host, source, |heap, value| match value {
+        Value::Bool(false) => None,
+        value => Some(text_of(heap, value)),
+    })
+}
+
+fn halted(host: &mut SchemeHost, source: &str) -> Halted {
+    host.eval("test", source, 1000)
+        .expect_err("the source halts")
+}
+
+#[test]
+fn a_run_reads_its_value_and_a_later_run_sees_its_definitions() {
+    let (mut host, _) = host();
+    assert_eq!(fixnum(&mut host, "(+ 1 2)"), 3);
+    host.eval("define", "(define (double x) (* 2 x))", 1000)
+        .expect("a definition evaluates");
+    assert_eq!(fixnum(&mut host, "(double 21)"), 42);
+}
+
+#[test]
+fn a_run_is_credited_to_the_provenance_it_is_given() {
+    let (mut host, _) = host();
+    let owned_by = |host: &mut SchemeHost, owner: Owner| {
+        host.eval_as(
+            "test",
+            "(owner-code)",
+            Provenance::own(owner),
+            1000,
+            |_, value| match value {
+                Value::Fixnum(n) => n,
+                other => panic!("{other:?} is not a fixnum"),
+            },
+        )
+        .expect("the native returns")
+    };
+    assert_eq!(owned_by(&mut host, Owner::Core), 1);
+    assert_eq!(owned_by(&mut host, Owner::User), 2);
+    assert_eq!(fixnum(&mut host, "(owner-code)"), 2);
+}
+
+#[test]
+fn a_run_past_its_budget_is_interrupted_and_the_next_run_goes() {
+    let (mut host, _) = host();
+    let started = Instant::now();
+    let outcome = host.eval("loop", "(let loop () (loop))", 1000);
+    assert_eq!(
+        outcome,
+        Err(Halted::Interrupted(
+            "interrupted: ran past its 1000 ms budget".into()
+        ))
+    );
+    assert!(
+        started.elapsed() < Duration::from_secs(3),
+        "the budget took {:?}",
+        started.elapsed()
+    );
+    assert_eq!(fixnum(&mut host, "(+ 1 2)"), 3);
+}
+
+#[test]
+fn a_wait_a_native_reports_does_not_spend_the_budget() {
+    let (mut host, _) = host();
+    assert_eq!(fixnum(&mut host, "(sleep-waiting 1500)"), 1500);
+}
+
+#[test]
+fn a_report_gives_the_message_the_irritants_and_the_position() {
+    let (mut host, _) = host();
+    let source = "(define a 1)\n(define b 2)\n\"e\u{301}\" (error \"bad\" 'x \"y\" 42)\n";
+    let Halted::Error(report) = host.eval("named.scm", source, 1000).expect_err("it raises") else {
+        panic!("an error ends the run");
+    };
+    insta::assert_snapshot!(report, @r#"
+    bad x "y" 42
+    named.scm:3:5
+    "é" (error "bad" 'x "y" 42)
+    "#);
+    // Four clusters precede the form, five chars do: the column shown is
+    // the cluster one.
+    assert_eq!(report.lines().nth(1), Some("named.scm:3:5"));
+}
+
+#[test]
+fn an_irritant_past_the_limit_is_cut_and_marked() {
+    let (mut host, _) = host();
+    let Halted::Error(report) = halted(&mut host, "(error \"big\" (make-string 5000 #\\x))") else {
+        panic!("an error ends the run");
+    };
+    insta::assert_snapshot!("long_irritant", report);
+}
+
+#[test]
+fn the_irritants_of_an_error_share_one_limit() {
+    let (mut host, _) = host();
+    let Halted::Error(report) = halted(
+        &mut host,
+        "(let ((s (make-string 3000 #\\x))) (error \"m\" s s 'unreached))",
+    ) else {
+        panic!("an error ends the run");
+    };
+    // `m`, then the first irritant whole between its quotes, then the
+    // second cut where the 4096 bytes end.
+    let first_line = report.lines().next().expect("a report has a first line");
+    assert_eq!(
+        first_line.len(),
+        "m ".len()
+            + (3000 + 2)
+            + " ".len()
+            + (4096 - (3000 + 2))
+            + hume_rope::width::ELLIPSIS.len()
+    );
+    assert!(first_line.ends_with(hume_rope::width::ELLIPSIS));
+}
+
+#[test]
+fn an_error_with_no_positioned_entry_reports_no_location() {
+    let (mut host, _) = host();
+    let Halted::Error(report) = halted(&mut host, "nonesuch") else {
+        panic!("an unbound variable ends the run");
+    };
+    assert_eq!(report.lines().count(), 1, "{report}");
+}
+
+#[test]
+fn an_uncaught_non_error_object_reports_as_an_uncaught_exception() {
+    let (mut host, _) = host();
+    let Halted::Error(report) = halted(&mut host, "(raise 'boom)") else {
+        panic!("an uncaught raise ends the run");
+    };
+    assert_eq!(report.lines().next(), Some("uncaught exception boom"));
+}
+
+#[test]
+fn exit_ends_the_run_with_its_status_and_the_host_goes_on() {
+    let (mut host, _) = host();
+    for (source, status) in [
+        ("(exit)", ScriptExit::Success),
+        ("(exit 3)", ScriptExit::Code(3)),
+        ("(exit #f)", ScriptExit::Failure),
+    ] {
+        assert_eq!(halted(&mut host, source), Halted::Exit(status), "{source}");
+        assert_eq!(fixnum(&mut host, "(+ 1 2)"), 3);
+    }
+}
+
+#[test]
+fn the_unfinished_line_ends_with_the_run_whatever_the_outcome() {
+    for source in [
+        "(display \"x\") (error \"e\")",
+        "(display \"x\") (exit)",
+        "(display \"x\") (let loop () (loop))",
+    ] {
+        let (mut host, _) = host();
+        host.eval("test", source, 1000).expect_err("the run halts");
+        assert_eq!(
+            host.take_pending_messages(),
+            [(Severity::Trace, "x".to_string())],
+            "{source}"
+        );
+        assert_eq!(fixnum(&mut host, "(+ 1 2)"), 3);
+    }
+}
+
+#[test]
+fn output_and_error_text_become_messages_in_the_order_written() {
+    let (mut host, _) = host();
+    host.eval(
+        "test",
+        "(write-string \"a\\nb\" (current-output-port)) \
+         (write-string \"c\\n\" (current-error-port))",
+        1000,
+    )
+    .expect("the writes do not raise");
+    assert_eq!(
+        host.take_pending_messages(),
+        [
+            (Severity::Trace, "a".to_string()),
+            (Severity::Trace, "b".to_string()),
+            (Severity::Error, "c".to_string()),
+        ]
+    );
+    host.eval(
+        "test",
+        "(display \"tail\") (newline) (newline) (display \"end\")",
+        1000,
+    )
+    .expect("the writes do not raise");
+    assert_eq!(
+        host.take_pending_messages(),
+        [
+            (Severity::Trace, "tail".to_string()),
+            (Severity::Trace, String::new()),
+            (Severity::Trace, "end".to_string()),
+        ]
+    );
+}
+
+#[test]
+fn the_clock_the_host_was_given_sets_the_time_scripts_read() {
+    let (mut host, clock) = host();
+    let jiffy = fixnum(&mut host, "(current-jiffy)");
+    let second = flonum(&mut host, "(current-second)");
+    clock.advance(Duration::from_secs(2));
+    assert_eq!(fixnum(&mut host, "(current-jiffy)") - jiffy, 2_000_000_000);
+    assert_eq!(flonum(&mut host, "(current-second)") - second, 2.0);
+}
+
+#[test]
+fn the_jiffy_epoch_is_the_creation_of_the_host() {
+    let clock = TestClock::new();
+    clock.advance(Duration::from_secs(5));
+    let mut host = SchemeHost::new(clock.clone());
+    assert!(fixnum(&mut host, "(current-jiffy)") < 1_000_000_000);
+    assert_eq!(flonum(&mut host, "(current-second)"), 1_000_005.0);
+}
+
+#[test]
+fn the_command_line_and_environment_are_the_process() {
+    let (mut host, _) = host();
+    let arguments: Vec<String> = std::env::args_os()
+        .map(|argument| argument.to_string_lossy().into_owned())
+        .collect();
+    let command_line = value_of(&mut host, "(command-line)", strings);
+    assert_eq!(command_line, arguments);
+
+    let path = std::env::var("PATH").expect("the test process has a PATH");
+    assert_eq!(
+        string_or_false(&mut host, "(get-environment-variable \"PATH\")"),
+        Some(path.clone())
+    );
+    assert_eq!(
+        string_or_false(
+            &mut host,
+            "(get-environment-variable \"NO_SUCH_VARIABLE_FOR_TEST\")"
+        ),
+        None
+    );
+    let listed = string_or_false(
+        &mut host,
+        "(cond ((assoc \"PATH\" (get-environment-variables)) => cdr) (else #f))",
+    );
+    assert_eq!(listed, Some(path));
+}
+
+#[test]
+fn reading_the_current_input_port_raises() {
+    let (mut host, _) = host();
+    assert!(matches!(halted(&mut host, "(read-char)"), Halted::Error(_)));
+    assert_eq!(fixnum(&mut host, "(+ 1 2)"), 3);
+}

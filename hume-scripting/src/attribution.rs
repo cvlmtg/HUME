@@ -247,7 +247,7 @@ impl fmt::Display for EntryId {
     }
 }
 
-/// Whose code a Steel evaluation is running: what a command, a hook
+/// Whose code an evaluation is running: what a command, a hook
 /// handler or a callback is credited to, and what a registration from it
 /// ranks as.
 ///
@@ -262,7 +262,7 @@ pub(crate) enum Owner {
     Plugin(EntryId),
 }
 
-/// Who a piece of Steel code is credited to: `owner`, its author, and
+/// Who a piece of script code is credited to: `owner`, its author, and
 /// `behalf`, whoever it runs for, which a registration it makes ranks as.
 /// They differ for a command the user runs by hand, which runs on the
 /// user's behalf whoever wrote it, and for what that command schedules.

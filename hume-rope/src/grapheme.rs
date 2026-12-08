@@ -5,7 +5,7 @@ use ropey::RopeSlice;
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::cluster::{ClusterBound, ClusterRange, ClusterStart};
-use crate::column::{BufferLineCol, GraphemeCol};
+use crate::column::{BufferLineCol, CharCol, GraphemeCol};
 use crate::line::ContentLine;
 use crate::offset::CharOffset;
 
@@ -414,6 +414,20 @@ pub(crate) fn grapheme_count(
     walk_from(slice, from_char)
         .take_while(|cluster| cluster.end <= to_char)
         .count()
+}
+
+/// 0-based grapheme column of char column `char_col` in `line`: the `&str`
+/// sibling of [`grapheme_col_in_line`], for a line held as a string rather
+/// than in a rope. A char column inside a cluster gets that cluster's
+/// column, as it does there.
+pub fn str_grapheme_col(line: &str, char_col: CharCol) -> GraphemeCol {
+    // `RopeSlice::from` borrows `line`, so reaching the rope kernel
+    // allocates no rope.
+    GraphemeCol::new(grapheme_count(
+        RopeSlice::from(line),
+        CharOffset::default(),
+        CharOffset::new(char_col.index()),
+    ))
 }
 
 /// 0-based grapheme column of `char_pos` within line `line_idx`.

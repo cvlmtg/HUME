@@ -6,18 +6,21 @@ use std::time::{Duration, Instant};
 use hume_core::OsWait;
 use steel::steel_vm::ThreadStateController;
 
-/// Enforces a budget for Steel evals: the time spent running Scheme, with
+/// Enforces a budget for script evals: the time spent running Scheme, with
 /// waits a builtin reports through [`BudgetClock`], and grammar library
 /// opens through the [`OsWait`] it is connected to, left out.
 ///
-/// One watchdog thread persists for the lifetime of the `ScriptingHost` and is
-/// re-armed per eval: command dispatch runs on the keystroke hot path, so
-/// spawning and joining an OS thread per eval would be pure overhead.
+/// One watchdog thread persists for the lifetime of the host that owns it
+/// and is re-armed per eval: command dispatch runs on the keystroke hot
+/// path, so spawning and joining an OS thread per eval would be pure
+/// overhead.
 ///
-/// When an armed budget expires the VM is interrupted through its
-/// `ThreadStateController`: from then on every instruction it runs raises,
-/// so the script stops whatever it is doing, even inside a `with-handler`
-/// that catches everything.
+/// When an armed budget expires the VM is interrupted through the
+/// [`Interrupt`] the eval armed with: a Steel VM through its
+/// `ThreadStateController`, from then on raising at every instruction, and a
+/// `hume-scheme` interpreter through its `Interrupter`, ending the run at its
+/// next check. The script stops whatever it is doing, even inside a
+/// `with-handler` that catches everything.
 ///
 /// The armed wait loops on `recv_timeout`, and fires only on a timeout with
 /// the [`Budget`] spent: a message already waiting, a pause or a cancel sent
@@ -42,10 +45,31 @@ pub struct EvalWatchdog {
     armed: Cell<bool>,
 }
 
+/// What an armed budget interrupts when it expires.
+pub(crate) enum Interrupt {
+    Steel(ThreadStateController),
+    Scheme(hume_scheme::Interrupter),
+}
+
+impl Interrupt {
+    fn raise(&self) {
+        match self {
+            Self::Steel(controller) => controller.interrupt(),
+            Self::Scheme(interrupter) => interrupter.interrupt(),
+        }
+    }
+}
+
+/// The text of the error a run reports when its budget of `budget_ms`
+/// milliseconds ran out.
+pub(crate) fn interrupted_message(budget_ms: u64) -> String {
+    format!("interrupted: ran past its {budget_ms} ms budget")
+}
+
 enum WatchdogMsg {
     Arm {
         budget: Budget,
-        vm: ThreadStateController,
+        target: Interrupt,
     },
     Cancel,
     /// A wait on the OS started at `at`: stop the budget's clock.
@@ -111,10 +135,10 @@ impl EvalWatchdog {
         }
     }
 
-    /// Arm the budget: `vm` is interrupted once `budget` elapses, unless
+    /// Arm the budget: `target` is interrupted once `budget` elapses, unless
     /// [`Self::cancel`] arrives first.  Each `arm` must be paired with one
     /// `cancel` after the eval returns.
-    pub fn arm(&self, vm: ThreadStateController, budget: Duration) {
+    pub(crate) fn arm(&self, target: Interrupt, budget: Duration) {
         let was_armed = self.armed.replace(true);
         debug_assert!(
             !was_armed,
@@ -122,12 +146,12 @@ impl EvalWatchdog {
         );
         self.send(WatchdogMsg::Arm {
             budget: Budget::new(Instant::now(), budget),
-            vm,
+            target,
         });
     }
 
     /// Defuse the current arm and wait for the thread to acknowledge:
-    /// `true` when the budget expired and the VM was interrupted.
+    /// `true` when the budget expired and the target was interrupted.
     ///
     /// Always called after eval returns, on both success and error paths.
     pub fn cancel(&self) -> bool {
@@ -225,7 +249,10 @@ fn watchdog_loop(rx: Receiver<WatchdogMsg>, ack_tx: Sender<bool>) {
     loop {
         match rx.recv() {
             // Idle → armed.
-            Ok(WatchdogMsg::Arm { mut budget, mut vm }) => loop {
+            Ok(WatchdogMsg::Arm {
+                mut budget,
+                mut target,
+            }) => loop {
                 let next = match budget.left(Instant::now()) {
                     Some(left) => rx.recv_timeout(left),
                     None => rx.recv().map_err(|_| RecvTimeoutError::Disconnected),
@@ -233,9 +260,10 @@ fn watchdog_loop(rx: Receiver<WatchdogMsg>, ack_tx: Sender<bool>) {
                 match next {
                     Err(RecvTimeoutError::Timeout) => {
                         if budget.left(Instant::now()) == Some(Duration::ZERO) {
-                            // Every instruction the VM runs from here on
-                            // raises, until the session resumes it.
-                            vm.interrupt();
+                            // The run ends at its next check, and the next
+                            // one with it, until its host clears the
+                            // interrupt.
+                            target.raise();
                             fired = true;
                             // Back to idle. The caller's unconditional
                             // cancel arrives later and is acknowledged from
@@ -250,16 +278,20 @@ fn watchdog_loop(rx: Receiver<WatchdogMsg>, ack_tx: Sender<bool>) {
                         break;
                     }
                     // A second Arm while armed cannot happen (arm/cancel are
-                    // strictly paired by run_steel_session; `EvalWatchdog::arm`
+                    // strictly paired by `run_steel_session` and the
+                    // `hume-scheme` host's run; `EvalWatchdog::arm`
                     // debug_asserts this on the caller's own thread), but
                     // re-arming is the sensible recovery if it ever does. Never
                     // panic here: this thread is detached, so a panic wouldn't
                     // surface at the call site; it would instead unwind this
                     // thread and turn the *next* unrelated `send` into a
                     // misleading "watchdog thread alive" panic.
-                    Ok(WatchdogMsg::Arm { budget: b, vm: v }) => {
+                    Ok(WatchdogMsg::Arm {
+                        budget: b,
+                        target: t,
+                    }) => {
                         budget = b;
-                        vm = v;
+                        target = t;
                     }
                     Ok(WatchdogMsg::Shutdown) => return,
                     Err(RecvTimeoutError::Disconnected) => return,

@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 use steel::steel_vm::ThreadStateController;
 use steel::steel_vm::engine::Engine;
 
-use super::{Budget, EvalWatchdog};
+use super::{Budget, EvalWatchdog, Interrupt};
 
 /// A VM handle to arm with, for tests about the watchdog's own timing.
 fn vm() -> ThreadStateController {
@@ -15,7 +15,7 @@ fn vm() -> ThreadStateController {
 /// the VM runs raises.
 fn arm_until_interrupted(dog: &EvalWatchdog, engine: &mut Engine) {
     dog.arm(
-        engine.get_thread_state_controller(),
+        Interrupt::Steel(engine.get_thread_state_controller()),
         Duration::from_millis(20),
     );
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -26,6 +26,24 @@ fn arm_until_interrupted(dog: &EvalWatchdog, engine: &mut Engine) {
         );
         std::thread::sleep(Duration::from_millis(5));
     }
+}
+
+#[test]
+fn expiry_interrupts_a_hume_scheme_interpreter() {
+    let mut interpreter = hume_scheme::Interpreter::new();
+    let dog = EvalWatchdog::new();
+    dog.arm(Interrupt::Scheme(interpreter.interrupter()), ms(20));
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while interpreter.eval(&mut (), "probe", "(+ 1 2)").is_ok() {
+        assert!(
+            Instant::now() < deadline,
+            "the budget never interrupted the interpreter"
+        );
+        std::thread::sleep(ms(5));
+    }
+    assert!(dog.cancel(), "the budget must have expired");
+    interpreter.clear_interrupt();
+    assert!(interpreter.eval(&mut (), "probe", "(+ 1 2)").is_ok());
 }
 
 fn ms(n: u64) -> Duration {
@@ -44,7 +62,7 @@ fn expiry_is_reported_by_cancel() {
 fn cancel_before_expiry_reports_no_fire() {
     let dog = EvalWatchdog::new();
     // Use a 30-second budget: the watchdog must not fire before cancel().
-    dog.arm(vm(), Duration::from_secs(30));
+    dog.arm(Interrupt::Steel(vm()), Duration::from_secs(30));
     assert!(!dog.cancel(), "the budget must not have expired");
 }
 
@@ -55,7 +73,7 @@ fn watchdog_cancel_wakes_thread_immediately() {
     let budget = Duration::from_secs(10);
     let start = Instant::now();
     let watchdog = EvalWatchdog::new();
-    watchdog.arm(vm(), budget);
+    watchdog.arm(Interrupt::Steel(vm()), budget);
     let fired = watchdog.cancel();
     // cancel() must return well within the budget.
     assert!(
@@ -74,8 +92,8 @@ fn watchdog_cancel_wakes_thread_immediately() {
 #[cfg(debug_assertions)]
 fn unpaired_arm_is_caught_on_callers_thread() {
     let dog = EvalWatchdog::new();
-    dog.arm(vm(), Duration::from_secs(30));
-    dog.arm(vm(), Duration::from_secs(30)); // missing cancel(): must panic here
+    dog.arm(Interrupt::Steel(vm()), Duration::from_secs(30));
+    dog.arm(Interrupt::Steel(vm()), Duration::from_secs(30)); // missing cancel(): must panic here
 }
 
 /// The persistent thread survives an arm/cancel cycle and fires on a
@@ -83,7 +101,7 @@ fn unpaired_arm_is_caught_on_callers_thread() {
 #[test]
 fn rearming_after_cancel_still_fires() {
     let dog = EvalWatchdog::new();
-    dog.arm(vm(), Duration::from_secs(30));
+    dog.arm(Interrupt::Steel(vm()), Duration::from_secs(30));
     assert!(!dog.cancel());
 
     arm_until_interrupted(&dog, &mut Engine::new());
@@ -97,7 +115,7 @@ fn a_fire_is_reported_once() {
     arm_until_interrupted(&dog, &mut Engine::new());
     assert!(dog.cancel());
 
-    dog.arm(vm(), Duration::from_secs(30));
+    dog.arm(Interrupt::Steel(vm()), Duration::from_secs(30));
     assert!(!dog.cancel(), "the previous arm's fire must not carry over");
 }
 
@@ -109,7 +127,7 @@ fn drop_while_armed_does_not_fire() {
     {
         let dog = EvalWatchdog::new();
         dog.arm(
-            engine.get_thread_state_controller(),
+            Interrupt::Steel(engine.get_thread_state_controller()),
             Duration::from_secs(30),
         );
         // drop joins the thread; the armed wait sees Shutdown and exits
@@ -174,7 +192,7 @@ fn a_wait_inside_a_wait_keeps_the_outer_start() {
 fn a_wait_through_the_clock_does_not_use_up_the_budget() {
     let dog = EvalWatchdog::new();
     let clock = dog.clock();
-    dog.arm(vm(), Duration::from_secs(1));
+    dog.arm(Interrupt::Steel(vm()), Duration::from_secs(1));
     clock.waiting(|| std::thread::sleep(Duration::from_secs(3)));
     assert!(!dog.cancel(), "the wait must not use up the budget");
 }

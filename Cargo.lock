@@ -1046,6 +1046,7 @@ dependencies = [
  "hume-ops",
  "hume-platform",
  "hume-rope",
+ "hume-scheme",
  "insta",
  "num-traits",
  "regex-cursor",
