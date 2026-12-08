@@ -885,7 +885,7 @@ own.
 21. [x] **Brackets.** The reader extensions `runtime/` and the plugins use: `[` and
     `]` read as `(` and `)`. A list closes with the kind of bracket that opened
     it, and `{` and `}` stay reserved.
-22. [ ] **The editor names no interpreter.** `hume-editor` reaches a script through
+22. [x] **The editor names no interpreter.** `hume-editor` reaches a script through
     `hume-scripting`'s types alone and depends on no interpreter crate. No Rust
     item, setting or message that outlives the Steel host keeps a Steel name: the
     types the editor holds, the two budget settings, the statusline prefix, and so

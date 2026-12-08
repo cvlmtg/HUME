@@ -71,6 +71,25 @@ fn headless_editor(file: &Path, dirs: Dirs, config: ConfigSource) -> Editor {
     .expect("the editor starts headless")
 }
 
+/// Settles `editor` until the focused buffer's parse of its current text
+/// has landed, with the layers of every grammar it injects. A parse that
+/// lands after the text moved on is dropped, so a timed loop that edits
+/// before every settle keeps the tree setup leaves.
+///
+/// # Panics
+/// Panics if the parse does not land within the setup's tries.
+fn wait_for_parse(editor: &mut Editor) {
+    let parsed = (0..SETUP_TRIES).any(|_| {
+        editor.settle();
+        let parsed = editor.doc().current_layers().is_some();
+        if !parsed {
+            std::thread::sleep(SETUP_PAUSE);
+        }
+        parsed
+    });
+    assert!(parsed, "the file's first parse did not land");
+}
+
 fn assert_setup_clean(editor: &Editor) {
     assert_eq!(
         editor.state.message_log.totals().0,
@@ -544,9 +563,9 @@ const COLORIZER_DEFAULT: BenchPlugin = BenchPlugin {
     skips_painted: true,
 };
 
-/// How often, and how long apart, [`PluginRenderBench::settle_until`] looks
-/// for the plugin's first render: it can wait on a worker thread's parse and
-/// on a debounce, so setup polls for it.
+/// How often, and how long apart, setup looks for a worker thread's parse
+/// ([`wait_for_parse`]) or a plugin's first render, which can also wait on a
+/// debounce ([`PluginRenderBench::settle_until`]).
 const SETUP_TRIES: usize = 1_000;
 const SETUP_PAUSE: std::time::Duration = std::time::Duration::from_millis(5);
 
@@ -800,12 +819,12 @@ pub struct OnPasteBench {
 impl OnPasteBench {
     /// Writes a file of `selections` lines and the `init.scm` that registers
     /// `handlers` under `root`, starts the editor on the file with the
-    /// `<root>/data/` data dir and the repo's `runtime/`, and selects the
-    /// first word of every line.
+    /// `<root>/data/` data dir and the repo's `runtime/`, waits for the
+    /// file's parse, and selects the first word of every line.
     ///
     /// # Panics
-    /// Panics if `selections` is zero, the editor cannot start, or the setup
-    /// logs an error.
+    /// Panics if `selections` is zero, the editor cannot start, the parse
+    /// does not land, or the setup logs an error.
     pub fn new(root: &Path, handlers: PasteHandlers, selections: usize) -> Self {
         assert!(selections > 0, "a paste needs a selection");
         let config = root.join("config");
@@ -828,7 +847,7 @@ impl OnPasteBench {
             ..Dirs::none()
         };
         let mut editor = headless_editor(&file, dirs, ConfigSource::Default);
-        editor.settle();
+        wait_for_parse(&mut editor);
         let copies = match selections {
             1 => String::new(),
             n => format!("{}C", n - 1),
@@ -941,15 +960,7 @@ impl MarkdownBench {
             ..Dirs::none()
         };
         let mut editor = headless_editor(&file, dirs, ConfigSource::Default);
-        let parsed = (0..SETUP_TRIES).any(|_| {
-            editor.settle();
-            let parsed = editor.doc().current_layers().is_some();
-            if !parsed {
-                std::thread::sleep(SETUP_PAUSE);
-            }
-            parsed
-        });
-        assert!(parsed, "the file's first parse did not land");
+        wait_for_parse(&mut editor);
         Keys::parse(UNDO_LEVELS).press(&mut editor);
         assert_setup_clean(&editor);
         Self { editor }
