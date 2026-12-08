@@ -754,7 +754,7 @@ Everyday string work (trimming, splitting on a separator, case conversion, prefi
 | `data-file` | `(data-file dir name)`{.sig} The path of `name.scm` in `dir` when `dir` holds that file, else `#f`. Only a name spelled like one of `dir`'s files, letter case included, matches: `Rust` does not match `rust.scm` on any platform, and `../x` never reaches outside `dir` |
 | `data-file-names` | `(data-file-names dir)`{.sig} The names of `dir`'s `.scm` files without the suffix, sorted; `'()` when `dir` doesn't exist |
 
-`path-programs` calls `callback`, `(lambda (names done?) ...)`, as `PATH` is read, with every name found so far, sorted, and a last time with `done?` `#t`. A `callback` that raises stops the listing. On Windows a program is a file ending in one of `extensions` (`'(".exe")`), named without it.
+`path-programs` calls `callback`, `(lambda (names done?) ...)`, as `PATH` is read, at most every 100 ms, with every name found so far, sorted, and a last time with `done?` `#t` as soon as the listing ends. A `callback` that raises stops the listing. On Windows a program is a file ending in one of `extensions` (`'(".exe")`), named without it.
 
 For `path->display`, a relative `path` or `dir` is taken against the working directory. A `..` in either is followed on disk, so it raises when the folder before it doesn't exist (on Windows a `..` just removes the folder before it). The paths are then compared as written, without following symbolic links.
 

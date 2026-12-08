@@ -1,9 +1,11 @@
 //! Generalized event-loop wake: composes every asynchronous work source
-//! (the LSP backend, the timer wheel, the pipe runs) behind one `next_wake`
-//! predicate so `run`'s wait primitive doesn't hard-code a single source.
+//! (the LSP backend, the timer wheel, the pipe runs, the background jobs)
+//! behind one `next_wake` predicate so `run`'s wait primitive doesn't
+//! hard-code a single source.
 //!
 //! Sources report deadlines only: a request timeout, a `$/progress`
-//! spinner tick, a timer's fire time, or `now` for work already waiting
+//! spinner tick, a timer's fire time, a held listing report's due time, or
+//! `now` for work already waiting
 //! (diagnostics deferred past a drain's path-resolution budget). Completion (an LSP response landing, a
 //! parse finishing) is not a deadline this module tracks: the background
 //! threads that produce it hold a `WakeCallback` and signal the event
@@ -16,7 +18,8 @@
 //! the same shape: `drain_picker_source` (`picker_source.rs`) has no
 //! matching `AsyncSource` entry, only a drain call from
 //! `drain_async_sources` below. `spawn-async!`'s jobs (`async_job.rs`) are
-//! the same shape again.
+//! the same shape again, save one deadline: a `path-programs` listing's
+//! partial report held until its report interval has passed.
 
 use std::time::{Duration, Instant};
 
@@ -24,7 +27,8 @@ use super::Editor;
 
 /// One source of asynchronous work the event loop must wake for.
 ///
-/// Implemented by the LSP backend, the timer wheel and the pipe runs.
+/// Implemented by the LSP backend, the timer wheel, the pipe runs and the
+/// background jobs.
 pub(in crate::editor) trait AsyncSource {
     /// Next instant the event loop should wake for this source, if any.
     /// `None` means this source needs no wake: the loop may block on input.
@@ -34,8 +38,13 @@ pub(in crate::editor) trait AsyncSource {
 impl Editor {
     /// One place to enumerate async sources. Adding a source = one line here
     /// plus its `AsyncSource` impl.
-    fn async_sources(&self) -> [&dyn AsyncSource; 3] {
-        [&self.timers, &self.state.lsp, &self.state.pipe_runs]
+    fn async_sources(&self) -> [&dyn AsyncSource; 4] {
+        [
+            &self.timers,
+            &self.state.lsp,
+            &self.state.pipe_runs,
+            &self.state.config.async_jobs,
+        ]
     }
 
     /// `Some(timeout)` => wait with it; `None` => block indefinitely.

@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 
 use super::EditorHostImpl;
-use crate::editor::async_job::{AsyncWork, PendingJob};
+use crate::editor::async_job::{AsyncWork, NameListing, PendingJob};
 use hume_platform::process::job::JobResult;
 use hume_scripting::host::{AsyncProcessHost, JobHandle, async_callback_args};
 
@@ -91,7 +91,7 @@ impl<'a> AsyncProcessHost for EditorHostImpl<'a> {
         self.state.config.async_jobs.insert(
             id,
             PendingJob::Live {
-                work: AsyncWork::Names(names),
+                work: AsyncWork::Names(NameListing::new(names, self.state.clock.now())),
                 callback,
             },
         );

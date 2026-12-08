@@ -364,12 +364,14 @@ fn a_scan_whose_callback_raises_is_cancelled() {
         },
     )
     .expect("spawn");
-    let Some(crate::editor::async_job::PendingJob::Live { work, .. }) =
-        ed.state.config.async_jobs.values_mut().next()
-    else {
-        panic!("the scan is registered");
-    };
-    *work = crate::editor::async_job::AsyncWork::Names(gated);
+    let now = ed.state.clock.now();
+    ed.state
+        .config
+        .async_jobs
+        .values_mut()
+        .next()
+        .expect("the scan is registered")
+        .replace_listing(gated, now);
 
     drain_until(&mut ed, |ed| has_error(ed, "boom"));
     assert!(ed.state.config.async_jobs.is_empty());

@@ -213,6 +213,62 @@ fn a_program_scan_reports_until_done_then_leaves_the_registry() {
     assert!(!ed.state.config.async_jobs.contains_key(&id));
 }
 
+/// Swaps the scan `id` reads for one that reports `["first"]`, then waits
+/// for `release` before ending with `["first", "second"]`. Returns once
+/// the first report is sent.
+fn swap_in_gated_scan(ed: &mut Editor, id: JobHandle) -> std::sync::mpsc::Sender<()> {
+    let (release, gate) = std::sync::mpsc::channel::<()>();
+    let (sent_tx, sent) = std::sync::mpsc::channel::<()>();
+    let gated = hume_platform::snapshots::spawn_snapshots(
+        "hume-test-scan",
+        std::sync::Arc::clone(&ed.state.wake),
+        move |reporter| {
+            reporter.send(std::sync::Arc::from([std::sync::Arc::from("first")]));
+            let _ = sent_tx.send(());
+            let _ = gate.recv();
+            reporter.send(std::sync::Arc::from([
+                std::sync::Arc::from("first"),
+                std::sync::Arc::from("second"),
+            ]));
+        },
+    )
+    .expect("spawn");
+    let now = ed.state.clock.now();
+    ed.state
+        .config
+        .async_jobs
+        .get_mut(&id)
+        .expect("the scan is registered")
+        .replace_listing(gated, now);
+    sent.recv_timeout(Duration::from_secs(5))
+        .expect("the producer sends its first report");
+    release
+}
+
+#[test]
+fn a_partial_scan_report_waits_for_the_report_interval() {
+    let mut ed = editor_from("-[a]>bc\n");
+    ed.state.dirs.search_path = None;
+    ed.state.clock.hold();
+    let id = scan_programs(&mut ed, "");
+    let release = swap_in_gated_scan(&mut ed, id);
+
+    ed.drain_async_sources();
+    assert!(scan_reports(&ed).is_empty());
+    assert!(ed.wake_timeout().is_some());
+
+    ed.state.clock.advance(Duration::from_millis(100));
+    ed.drain_async_sources();
+    assert_eq!(scan_reports(&ed), [(vec!["first".to_owned()], false)]);
+
+    release.send(()).expect("the producer waits");
+    drain_sources_until(&mut ed, |ed| awaits_last_callback(ed, id));
+    assert_eq!(
+        scan_reports(&ed).last(),
+        Some(&(vec!["first".to_owned(), "second".to_owned()], true))
+    );
+}
+
 #[test]
 fn a_last_callback_lost_to_the_drain_cap_frees_its_job() {
     let mut ed = editor_from("-[a]>bc\n");
