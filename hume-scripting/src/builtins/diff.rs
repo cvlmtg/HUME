@@ -6,7 +6,7 @@
 
 use steel::rvals::SteelVal;
 
-use crate::SteelCtx;
+use crate::{ScriptValue, SteelCtx};
 use hume_editing::hunk::{ChangeHunk, LineSpan, text_hunks};
 use hume_editing::text::BufferContent;
 
@@ -20,10 +20,7 @@ use super::args::{
 use super::buffers::live_text;
 use super::errors::generic_err;
 use super::ids::BufferGeneration;
-use crate::procedures::text::{
-    HUNKS_KEY, NEW_END_CHAR_KEY, NEW_START_CHAR_KEY, NEW_TEXT_KEY, OLD_END_CHAR_KEY,
-    OLD_START_CHAR_KEY, OLD_TEXT_KEY, WordChange, changed_words,
-};
+use crate::procedures::text::{hunks_value, word_diff};
 
 /// `(diff-lines old-text new-text)` → `(hash 'hunks (…))`: the hunks, oldest
 /// side first. Each hunk is `(hash 'old-start-line 'old-end-line 'new-start-line
@@ -35,7 +32,7 @@ use crate::procedures::text::{
 pub(crate) fn diff_lines(old: SteelVal, new: SteelVal) -> SteelResult {
     let old = BufferContent::from(string_ref_arg(&old, "old-text")?);
     let new = BufferContent::from(string_ref_arg(&new, "new-text")?);
-    Ok(hunks_to_steel(text_hunks(&old, &new)))
+    Ok(hunks_value(text_hunks(&old, &new)).into_steel_return())
 }
 
 /// `(diff-buffer-lines pane ref-text)` → same shape as `diff-lines`, diffing
@@ -48,7 +45,7 @@ pub(crate) fn diff_buffer_lines(
 ) -> SteelResult {
     let ref_text = BufferContent::from(string_ref_arg(&ref_text, "ref-text")?);
     let live = live_text(ctx, bid)?;
-    Ok(hunks_to_steel(text_hunks(&ref_text, &live.content())))
+    Ok(hunks_value(text_hunks(&ref_text, &live.content())).into_steel_return())
 }
 
 /// `(buffer-revision-diff pane id)` → the `(hash 'hunks)` that
@@ -66,7 +63,7 @@ pub(crate) fn buffer_revision_diff(
         .require(|h| h.diff())?
         .revision_diff(bid, revision)
         .map_err(generic_err)?;
-    Ok(hunks_to_steel(diff))
+    Ok(hunks_value(diff).into_steel_return())
 }
 
 /// `(buffer-changes-since pane generation)` → the hunks separating the text
@@ -85,11 +82,9 @@ pub(crate) fn buffer_changes_since(
         .require(|h| h.diff())?
         .changes_since(bid, generation)
         .map_err(generic_err)?;
-    Ok(hunks.map_or(ABSENT, hunk_list))
-}
-
-fn hunks_to_steel(hunks: Vec<ChangeHunk>) -> SteelVal {
-    symbol_hash([(HUNKS_KEY, hunk_list(hunks))])
+    Ok(hunks
+        .map_or(ScriptValue::ABSENT, ScriptValue::Hunks)
+        .into_steel_return())
 }
 
 pub(crate) fn hunk_list(hunks: Vec<ChangeHunk>) -> SteelVal {
@@ -149,27 +144,7 @@ fn line_span_to_steel(span: LineSpan) -> SteelVal {
 pub(crate) fn diff_words(old: SteelVal, new: SteelVal) -> SteelResult {
     let old = string_ref_arg(&old, "old-text")?;
     let new = string_ref_arg(&new, "new-text")?;
-    let hunks = changed_words(old, new)
-        .into_iter()
-        .map(word_change_to_steel);
-    Ok(symbol_hash([(HUNKS_KEY, list_of(hunks))]))
-}
-
-fn word_change_to_steel(change: WordChange) -> SteelVal {
-    symbol_hash([
-        (
-            OLD_START_CHAR_KEY,
-            SteelVal::IntV(change.old.start as isize),
-        ),
-        (OLD_END_CHAR_KEY, SteelVal::IntV(change.old.end as isize)),
-        (
-            NEW_START_CHAR_KEY,
-            SteelVal::IntV(change.new.start as isize),
-        ),
-        (NEW_END_CHAR_KEY, SteelVal::IntV(change.new.end as isize)),
-        (OLD_TEXT_KEY, SteelVal::StringV(change.old_text.into())),
-        (NEW_TEXT_KEY, SteelVal::StringV(change.new_text.into())),
-    ])
+    Ok(word_diff(old, new).into_steel_return())
 }
 
 #[cfg(test)]

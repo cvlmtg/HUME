@@ -1,28 +1,20 @@
 //! The text procedures both hosts share: the compiled regex, word and
-//! cluster handling, and the word diff.
+//! cluster handling, the diffs and JSON parsing.
 
 use std::hash::{Hash, Hasher};
-use std::ops::Range;
 use std::sync::Arc;
 
 use hume_editing::diff::{WordHunkKind, diff_words};
+use hume_editing::hunk::ChangeHunk;
 use hume_editing::text::BufferText;
 use hume_editing::word::{WordChars, word_runs};
-use hume_ops::search::compile_search_input;
+use hume_ops::search::{compile_search_input, find_all_str_matches};
+use hume_rope::offset::CharOffset;
 use regex_cursor::engines::meta::Regex;
 
+use crate::ScriptValue;
 use crate::builtins::ids::script_value;
-
-/// The key of the hunk list `diff-lines` and `diff-words` return.
-pub(crate) const HUNKS_KEY: &str = "hunks";
-
-/// The keys of a word hunk `diff-words` returns.
-pub(crate) const OLD_START_CHAR_KEY: &str = "old-start-char";
-pub(crate) const OLD_END_CHAR_KEY: &str = "old-end-char";
-pub(crate) const NEW_START_CHAR_KEY: &str = "new-start-char";
-pub(crate) const NEW_END_CHAR_KEY: &str = "new-end-char";
-pub(crate) const OLD_TEXT_KEY: &str = "old-text";
-pub(crate) const NEW_TEXT_KEY: &str = "new-text";
+use crate::json::WireOrigin;
 
 struct Compiled {
     pattern: String,
@@ -96,19 +88,19 @@ pub(crate) fn common_prefix(strings: &[String]) -> &str {
     })
 }
 
-/// One changed run of words between two texts: the char offsets it covers
-/// in each, and its text there, which is empty on the side that has none.
-pub(crate) struct WordChange {
-    pub(crate) old: Range<usize>,
-    pub(crate) new: Range<usize>,
-    pub(crate) old_text: String,
-    pub(crate) new_text: String,
+/// The hashmap `diff-lines` and every other whole-text diff return: `hunks`
+/// holds the changed hunks, oldest side first.
+pub(crate) fn hunks_value(hunks: Vec<ChangeHunk>) -> ScriptValue {
+    ScriptValue::Hash(vec![("hunks", ScriptValue::Hunks(hunks))])
 }
 
 /// The word-level changes from `old` to `new`, in order, with the runs both
-/// share dropped.
-pub(crate) fn changed_words(old: &str, new: &str) -> Vec<WordChange> {
-    diff_words(old, new)
+/// share dropped, as the hashmap `diff-words` returns: `hunks` lists one
+/// hashmap per change, with the char offsets it covers in each text and its
+/// text there, which is empty on the side that has none.
+pub(crate) fn word_diff(old: &str, new: &str) -> ScriptValue {
+    let offset = |n: usize| ScriptValue::Int(n as i64);
+    let hunks = diff_words(old, new)
         .into_iter()
         .filter_map(|hunk| {
             let (old_text, new_text) = match hunk.kind {
@@ -117,12 +109,40 @@ pub(crate) fn changed_words(old: &str, new: &str) -> Vec<WordChange> {
                 WordHunkKind::Insert(new) => (String::new(), new),
                 WordHunkKind::Replace { old, new } => (old, new),
             };
-            Some(WordChange {
-                old: hunk.old,
-                new: hunk.new,
-                old_text,
-                new_text,
-            })
+            Some(ScriptValue::Hash(vec![
+                ("old-start-char", offset(hunk.old.start)),
+                ("old-end-char", offset(hunk.old.end)),
+                ("new-start-char", offset(hunk.new.start)),
+                ("new-end-char", offset(hunk.new.end)),
+                ("old-text", ScriptValue::String(old_text)),
+                ("new-text", ScriptValue::String(new_text)),
+            ]))
         })
-        .collect()
+        .collect();
+    ScriptValue::Hash(vec![("hunks", ScriptValue::List(hunks))])
+}
+
+/// Every match of `regex` in `text`, in order, as `(start . end)` char
+/// offsets into `text`, end exclusive. As at `/`, none overlaps, none is
+/// empty, and each covers whole clusters.
+pub(crate) fn string_matches(text: &str, regex: &ScriptRegex) -> ScriptValue {
+    let offset = |n: CharOffset| Box::new(ScriptValue::Int(n.index() as i64));
+    ScriptValue::List(
+        find_all_str_matches(text, regex.regex())
+            .into_iter()
+            .map(|range| {
+                let chars = range.chars();
+                ScriptValue::Pair(offset(chars.start), offset(chars.end))
+            })
+            .collect(),
+    )
+}
+
+/// The JSON in `text`, a container as a handle. `Err` is the parse error.
+pub(crate) fn json_parse(text: &str) -> Result<ScriptValue, String> {
+    let value = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    Ok(ScriptValue::Json {
+        value: Arc::new(value),
+        origin: WireOrigin::Local,
+    })
 }

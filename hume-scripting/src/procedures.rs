@@ -1,10 +1,12 @@
 //! The behaviour of the script procedures both script hosts offer, in
 //! functions of Rust data: a Steel builtin and a native of the `hume-scheme`
-//! host each decode their arguments, call the one function here, and build
-//! their own values from its result.
+//! host each decode their arguments, call the one function here, and convert
+//! its result.
 //!
 //! A function here holds a procedure's whole behaviour: its rules, its error
-//! texts and its waits. It names neither host's value type, apart from
+//! texts and its waits. A structured result is a host-neutral
+//! [`ScriptValue`](crate::ScriptValue), so each key and shape is written once.
+//! A function names neither host's value type, apart from
 //! [`text::ScriptRegex`], which is the one value both hosts hold.
 
 use hume_core::Severity;

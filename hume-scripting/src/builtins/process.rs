@@ -8,11 +8,10 @@
 //! doc for why this is a one-shot capture rather than the picker's
 //! line-batch streaming (`picker-source-spawn!`).
 
-use hume_platform::process::decode_lossy;
 use steel::rvals::SteelVal;
 
 use crate::SteelCtx;
-use crate::host::process_result;
+use crate::host::process_value;
 use crate::procedures::RunContext;
 use crate::procedures::process;
 
@@ -69,11 +68,7 @@ pub(crate) fn run_capture(
     let args = list_to_strings(args, "args")?;
     let cwd = optional_path_arg(cwd, "cwd")?;
     let result = process::run_capture(ctx, &cmd, &args, cwd.as_deref()).map_err(generic_err)?;
-    Ok(process_result(
-        decode_lossy(result.stdout),
-        result.stderr,
-        result.status,
-    ))
+    Ok(process_value(result).into_steel_return())
 }
 
 /// `(%run-inline-output! cmd args cwd env)`: spawn `cmd` with `args` (a list of

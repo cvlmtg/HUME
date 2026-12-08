@@ -10,17 +10,15 @@
 //! caller: settings are generated as a single canonical JSON string rather
 //! than a nested tagged-alist/vector-array Scheme literal.
 
-use std::sync::Arc;
-
 use steel::rvals::SteelVal;
 
-use crate::json::{
-    JsonHandle, Seg, WireOrigin, crossing_to_steel, downcast_json_handle, to_steel_handle,
-};
+use crate::json::{JsonHandle, Seg, crossing_to_steel, downcast_json_handle};
+use crate::procedures::text;
 
 use super::SteelResult;
 use super::args::string_arg;
 use super::errors::generic_err;
+use crate::ScriptValue;
 
 /// `(json-parse str)` -> the decoded value, via the same handle funnel
 /// external JSON crosses through everywhere else: a container becomes a
@@ -32,8 +30,9 @@ use super::errors::generic_err;
 /// runtime condition to tolerate.
 pub(crate) fn json_parse(s: SteelVal) -> SteelResult {
     let s = string_arg(s, "s")?;
-    let value: serde_json::Value = serde_json::from_str(&s).map_err(generic_err)?;
-    Ok(to_steel_handle(Arc::new(value), WireOrigin::Local))
+    text::json_parse(&s)
+        .map(ScriptValue::into_steel_return)
+        .map_err(generic_err)
 }
 
 // ── JsonHandle accessors ──────────────────────────────────────────────────────

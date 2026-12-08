@@ -1,10 +1,22 @@
 //! The platform procedures both hosts share: the running editor's version.
 
-/// The keys of the hashmap `hume-version` returns.
-pub(crate) const MAJOR_KEY: &str = "major";
-pub(crate) const MINOR_KEY: &str = "minor";
-pub(crate) const PATCH_KEY: &str = "patch";
-pub(crate) const COMMIT_KEY: &str = "commit";
+use crate::ScriptValue;
+
+/// The hashmap `hume-version` returns: `major`, `minor` and `patch` of the
+/// running editor, and `commit`, the short sha on a dev build and `#f` on a
+/// release.
+pub(crate) fn version() -> ScriptValue {
+    let number = |n: u32| ScriptValue::Int(n.into());
+    let commit = hume_platform::version::COMMIT.map_or(ScriptValue::ABSENT, |sha| {
+        ScriptValue::String(sha.to_owned())
+    });
+    ScriptValue::Hash(vec![
+        ("major", number(hume_platform::version::MAJOR)),
+        ("minor", number(hume_platform::version::MINOR)),
+        ("patch", number(hume_platform::version::PATCH)),
+        ("commit", commit),
+    ])
+}
 
 /// Whether the running editor is at least `major.minor.patch`. A dev build
 /// counts as the release it is heading toward. `Err` names a component that

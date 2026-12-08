@@ -7,13 +7,12 @@
 //! A script that searches many strings with one pattern pays for the
 //! compile once.
 
-use hume_ops::search::find_all_str_matches;
 use regex_cursor::engines::meta::Regex;
 use steel::rerrs::SteelErr;
 use steel::rvals::{FromSteelVal, SteelVal};
 
 use super::SteelResult;
-use super::args::{cons_pair, list_of, string_arg, string_ref_arg};
+use super::args::{string_arg, string_ref_arg};
 use super::errors::generic_err;
 use crate::procedures::text::ScriptRegex;
 
@@ -48,17 +47,7 @@ pub(crate) fn regex(pattern: SteelVal) -> SteelResult {
 /// none overlaps, none is empty, and each covers whole clusters.
 pub(crate) fn string_matches(text: SteelVal, re: ArgRegex) -> SteelResult {
     let text = string_ref_arg(&text, "text")?;
-    let pairs = find_all_str_matches(text, re.regex())
-        .into_iter()
-        .map(|range| {
-            let chars = range.chars();
-            cons_pair(
-                SteelVal::IntV(chars.start.index() as isize),
-                SteelVal::IntV(chars.end.index() as isize),
-            )
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(list_of(pairs))
+    Ok(crate::procedures::text::string_matches(text, &re.0).into_steel_return())
 }
 
 #[cfg(test)]

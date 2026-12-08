@@ -84,6 +84,13 @@ impl ScriptValue {
     /// `(if arg ...)`.
     pub const ABSENT: ScriptValue = ScriptValue::Bool(false);
 
+    /// The Steel value a builtin returns for `self`. A `Held` value's root
+    /// drops here: the returned value is on Steel's stack before a collection
+    /// can run, so it needs no root.
+    pub(crate) fn into_steel_return(self) -> SteelVal {
+        self.into_steel(&mut Vec::new())
+    }
+
     /// The interpreter value for `self`. Every `Rooted` it reads a value
     /// from, nested ones included, goes to `roots`.
     fn into_steel(self, roots: &mut Vec<Rooted>) -> SteelVal {

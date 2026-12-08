@@ -8,32 +8,14 @@
 use steel::rvals::SteelVal;
 
 use super::SteelResult;
-use super::args::{ABSENT, symbol_hash, usize_arg};
+use super::args::usize_arg;
 use super::errors::generic_err;
-use crate::procedures::platform::{COMMIT_KEY, MAJOR_KEY, MINOR_KEY, PATCH_KEY, version_at_least};
+use crate::procedures::platform::{version, version_at_least};
 
 /// `(hume-version)`: `(hash 'major 'minor 'patch 'commit)` of the running
 /// editor.
 pub(crate) fn hume_version() -> SteelResult {
-    let commit = match hume_platform::version::COMMIT {
-        Some(sha) => SteelVal::StringV(sha.into()),
-        None => ABSENT,
-    };
-    Ok(symbol_hash([
-        (
-            MAJOR_KEY,
-            SteelVal::IntV(hume_platform::version::MAJOR as isize),
-        ),
-        (
-            MINOR_KEY,
-            SteelVal::IntV(hume_platform::version::MINOR as isize),
-        ),
-        (
-            PATCH_KEY,
-            SteelVal::IntV(hume_platform::version::PATCH as isize),
-        ),
-        (COMMIT_KEY, commit),
-    ]))
+    Ok(version().into_steel_return())
 }
 
 /// `(hume-version>=? major minor patch)`: whether the running editor is at

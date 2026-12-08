@@ -1,20 +1,15 @@
 //! `(hume text)`: regexes, words, widths, diffs and JSON.
 
-use std::sync::Arc;
-
 use hume_core::TruncateEnd;
 use hume_editing::hunk::text_hunks;
 use hume_editing::text::BufferContent;
-use hume_ops::search::find_all_str_matches;
 use hume_scheme::{Arity, Error, Heap, Native, Value};
 
 use super::raise;
 use crate::ScriptValue;
-use crate::json::{JsonHandle, WireOrigin, cross_root};
+use crate::json::JsonHandle;
 use crate::procedures::text::{
-    HUNKS_KEY, NEW_END_CHAR_KEY, NEW_START_CHAR_KEY, NEW_TEXT_KEY, OLD_END_CHAR_KEY,
-    OLD_START_CHAR_KEY, OLD_TEXT_KEY, ScriptRegex, WordChange, changed_words, common_prefix,
-    split_words,
+    self as procedures, ScriptRegex, common_prefix, hunks_value, split_words, word_diff,
 };
 use crate::scheme_host::{ScriptCtx, ScriptEmbedding, convert, decode};
 
@@ -58,17 +53,10 @@ fn string_matches(
 ) -> Result<Value, Error> {
     let text = decode::string(heap, arguments[0], "text")?;
     let re = decode::opaque::<ScriptRegex>(heap, arguments[1], "re")?;
-    let pairs = find_all_str_matches(&text, re.regex())
-        .into_iter()
-        .map(|range| {
-            let chars = range.chars();
-            ScriptValue::Pair(
-                Box::new(ScriptValue::Int(chars.start.index() as i64)),
-                Box::new(ScriptValue::Int(chars.end.index() as i64)),
-            )
-        })
-        .collect();
-    Ok(convert::script_value(heap, ScriptValue::List(pairs)))
+    Ok(convert::script_value(
+        heap,
+        procedures::string_matches(&text, &re),
+    ))
 }
 
 /// `(split-words line word-chars)`: see [`split_words`].
@@ -123,23 +111,7 @@ fn diff_lines(_: &mut ScriptCtx<'_>, heap: &mut Heap, arguments: &[Value]) -> Re
     let old = decode::string(heap, arguments[0], "old-text")?;
     let new = decode::string(heap, arguments[1], "new-text")?;
     let hunks = text_hunks(&BufferContent::from(&*old), &BufferContent::from(&*new));
-    Ok(convert::script_value(
-        heap,
-        ScriptValue::Hash(vec![(HUNKS_KEY, ScriptValue::Hunks(hunks))]),
-    ))
-}
-
-/// A word change as a hashmap.
-fn word_change(change: WordChange) -> ScriptValue {
-    let offset = |n: usize| ScriptValue::Int(n as i64);
-    ScriptValue::Hash(vec![
-        (OLD_START_CHAR_KEY, offset(change.old.start)),
-        (OLD_END_CHAR_KEY, offset(change.old.end)),
-        (NEW_START_CHAR_KEY, offset(change.new.start)),
-        (NEW_END_CHAR_KEY, offset(change.new.end)),
-        (OLD_TEXT_KEY, ScriptValue::String(change.old_text)),
-        (NEW_TEXT_KEY, ScriptValue::String(change.new_text)),
-    ])
+    Ok(convert::script_value(heap, hunks_value(hunks)))
 }
 
 /// `(diff-words old-text new-text)`: a hashmap `hunks` of the word changes
@@ -147,21 +119,14 @@ fn word_change(change: WordChange) -> ScriptValue {
 fn diff_words(_: &mut ScriptCtx<'_>, heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
     let old = decode::string(heap, arguments[0], "old-text")?;
     let new = decode::string(heap, arguments[1], "new-text")?;
-    let hunks = changed_words(&old, &new).into_iter().map(word_change);
-    Ok(convert::script_value(
-        heap,
-        ScriptValue::Hash(vec![(HUNKS_KEY, ScriptValue::List(hunks.collect()))]),
-    ))
+    Ok(convert::script_value(heap, word_diff(&old, &new)))
 }
 
 /// `(json-parse text)`: the JSON in `text`, a container as a handle.
 fn json_parse(_: &mut ScriptCtx<'_>, heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
     let text = decode::string(heap, arguments[0], "s")?;
-    let json = Arc::new(serde_json::from_str(&text).map_err(|e| raise(e.to_string()))?);
-    Ok(convert::crossing(
-        heap,
-        cross_root(&json, WireOrigin::Local),
-    ))
+    let json = procedures::json_parse(&text).map_err(raise)?;
+    Ok(convert::script_value(heap, json))
 }
 
 /// The handle `value` is and the path `segments` spell.
