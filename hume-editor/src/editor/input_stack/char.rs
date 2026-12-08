@@ -161,7 +161,7 @@ pub(in crate::editor) fn resolve(
         (CharThen::Script(callback), answer) => {
             let call = hume_scripting::ScriptCall::new(
                 callback,
-                vec![answer.map_or(ScriptValue::Bool(false), ScriptValue::Char)],
+                vec![answer.map_or(ScriptValue::ABSENT, ScriptValue::Char)],
             );
             Resolved::Call(state.answered_call(source, Answer::Char(answer), call))
         }

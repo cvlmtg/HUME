@@ -2,7 +2,7 @@ use hume_platform::dirs::Dirs;
 
 use super::*;
 use crate::testing::null_host::NullHost;
-use crate::testing::test_support::SteelCtxTestHarness;
+use crate::testing::test_support::{SteelCtxTestHarness, default_pane};
 use crate::visibility::Audience;
 use crate::{ScriptValue, ScriptingHost};
 
@@ -188,14 +188,6 @@ fn register_for(event: &str, handler: &str) -> Result<ScriptingHost, String> {
     Ok(host)
 }
 
-/// A pane argument for a hook call: a custom value, so `eq?` tells whether
-/// two handlers got the same one.
-fn pane_arg() -> ScriptValue {
-    ScriptValue::Pane(hume_core::PaneHandle::buffer_only(
-        hume_core::BufferId::default(),
-    ))
-}
-
 /// An event matching three handlers converts each argument once, and every
 /// handler gets that one converted value.
 #[test]
@@ -213,7 +205,8 @@ fn a_hook_converts_its_arguments_once_for_all_its_handlers() {
     }
     let args = vec![
         ScriptValue::String("method".to_owned()),
-        pane_arg(),
+        // A custom value, so `eq?` tells whether two handlers got the same one.
+        ScriptValue::Pane(default_pane()),
         ScriptValue::Int(2),
     ];
     let before = host.converter.built();
@@ -276,6 +269,7 @@ mod held {
         BufferHost, CommandHost, CursorHost, EditorHost, EventHost, LanguageHost, SettingsHost,
     };
     use crate::testing::null_host::{HELD_EVENT, NullHost};
+    use crate::testing::test_support::default_pane;
     use crate::{Audience, EvalError, ScriptValue, ScriptingHost};
     use hume_core::HostToken;
     use hume_platform::dirs::Dirs;
@@ -395,9 +389,7 @@ mod held {
 
         host.fire_held_hook(
             handlers,
-            vec![ScriptValue::Pane(hume_core::PaneHandle::buffer_only(
-                hume_core::BufferId::default(),
-            ))],
+            vec![ScriptValue::Pane(default_pane())],
             holds,
             &mut hosts,
         )
@@ -473,7 +465,12 @@ mod held {
         let mut host = register(r#"(lambda (pane done) (error "boom"))"#).unwrap();
         let mut hosts = HoldHost::default();
         let (holds, result) = fire(&mut host, &mut hosts);
-        assert!(result.is_err());
+        let error = result.expect_err("the handler raises");
+        assert!(
+            error.message.starts_with("hook error: "),
+            "{}",
+            error.message
+        );
         assert_eq!(holds.len(), 1);
         assert_eq!(hosts.finished, holds);
     }

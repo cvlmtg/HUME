@@ -8,7 +8,7 @@ use crate::host::{PositionParams, RangeParams, RangesParams, ShownHandle, token_
 use hume_core::BufferId;
 
 use crate::builtins::SteelResult;
-use crate::builtins::args::{list_of, string_hash, token_arg};
+use crate::builtins::args::{ABSENT, list_of, string_hash, token_arg};
 use crate::builtins::errors::generic_err;
 use crate::builtins::ids::{DocRange, DocUri};
 
@@ -85,7 +85,7 @@ pub(crate) fn tracked_position_params(ctx: &mut SteelCtx, token: SteelVal) -> St
         .host
         .require(|h| h.lsp())?
         .tracked_position_params(token)
-        .map_or(SteelVal::BoolV(false), position_params_value))
+        .map_or(ABSENT, position_params_value))
 }
 
 /// `(keep-tracked-position! token)`: keeps a position an `lsp-request!`

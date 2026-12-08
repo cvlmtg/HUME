@@ -12,7 +12,7 @@ use hume_platform::snapshots::Progress;
 use steel::rvals::SteelVal;
 
 use crate::ScriptValue;
-use crate::builtins::args::symbol_hash;
+use crate::builtins::args::{ABSENT, symbol_hash};
 
 /// A process's exit code as Steel sees it: the code, or `#f` when there is
 /// none (the process could not start, was killed by a signal, or its exit
@@ -21,7 +21,7 @@ use crate::builtins::args::symbol_hash;
 fn exit_code_value(status: Option<ExitStatus>) -> SteelVal {
     status
         .and_then(|status| status.code())
-        .map_or(SteelVal::BoolV(false), |code| SteelVal::IntV(code as isize))
+        .map_or(ABSENT, |code| SteelVal::IntV(code as isize))
 }
 
 /// A finished process as Steel sees it, from `run-capture!` and

@@ -8,7 +8,7 @@
 use steel::rvals::SteelVal;
 
 use super::SteelResult;
-use super::args::{symbol_hash, usize_arg};
+use super::args::{ABSENT, symbol_hash, usize_arg};
 use super::errors::generic_err;
 
 /// `(hume-version)`: `(hash 'major 'minor 'patch 'commit)` of the running
@@ -16,7 +16,7 @@ use super::errors::generic_err;
 pub(crate) fn hume_version() -> SteelResult {
     let commit = match hume_platform::version::COMMIT {
         Some(sha) => SteelVal::StringV(sha.into()),
-        None => SteelVal::BoolV(false),
+        None => ABSENT,
     };
     Ok(symbol_hash([
         (

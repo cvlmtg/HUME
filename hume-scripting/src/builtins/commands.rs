@@ -17,6 +17,7 @@ use steel::rerrs::SteelErr;
 use steel::rvals::SteelVal;
 
 use super::SteelResult;
+use super::args::ABSENT;
 use super::errors::{generic_err, require_cmd};
 use crate::SteelCtx;
 use crate::attribution::Owner;
@@ -200,7 +201,7 @@ pub(crate) fn arm_inline_output(ctx: &mut SteelCtx, name: String) -> SteelResult
         .and_then(|output| output.arm_inline_output(&name));
     Ok(match depth {
         Some(d) => SteelVal::IntV(d as isize),
-        None => SteelVal::BoolV(false),
+        None => ABSENT,
     })
 }
 
@@ -228,10 +229,10 @@ pub(crate) fn restore_inline_output(ctx: &mut SteelCtx, depth: SteelVal) -> Stee
 /// `(load-plugin! …)` in the same init.scm body finds it immediately.
 pub(crate) fn enter_command(ctx: &mut SteelCtx, name: String) -> SteelResult {
     let Some(command) = ctx.host.commands().defined_command(&name) else {
-        return Ok(SteelVal::BoolV(false));
+        return Ok(ABSENT);
     };
     let CommandProc::Mappable(proc) = &command else {
-        return Ok(SteelVal::BoolV(false));
+        return Ok(ABSENT);
     };
     let proc = proc.steel_val();
     let depth = ctx.host.enter_call(std::rc::Rc::clone(command.owner()));

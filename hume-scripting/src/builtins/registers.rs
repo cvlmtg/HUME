@@ -19,7 +19,7 @@ use steel::rvals::SteelVal;
 use hume_ops::register::is_valid_register_name;
 
 use super::SteelResult;
-use super::args::{list_to_strings, single_char, string_list};
+use super::args::{ABSENT, list_to_strings, single_char, string_list};
 use crate::SteelCtx;
 
 /// Decode a single-character register name and validate it against the same
@@ -53,7 +53,7 @@ pub(crate) fn read_register(ctx: &mut SteelCtx, name: String) -> SteelResult {
     let registers = ctx.host.require(|h| h.registers())?;
     match registers.read_register(reg) {
         Some(values) => Ok(string_list(values)),
-        None => Ok(SteelVal::BoolV(false)),
+        None => Ok(ABSENT),
     }
 }
 

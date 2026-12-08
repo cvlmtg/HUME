@@ -21,10 +21,9 @@ impl Editor {
         &mut self,
         host: &mut hume_scripting::ScriptingHost,
         result: Result<Vec<Effect>, hume_scripting::EvalError>,
-        err_prefix: &str,
     ) {
         self.report_script_messages(host.take_pending_messages());
-        self.apply_script_result(result, err_prefix);
+        self.apply_script_result(result);
     }
 
     /// [`Self::load_config`], then [`Self::attach_scripting`] with its host.
@@ -134,17 +133,7 @@ impl Editor {
                     );
                     host.eval_init(&path, init_budget, &mut ih)
                 };
-                // Named by the path actually evaluated ("init.scm: " for the
-                // default location, the override's own file name under
-                // `--config`), so an eval error names the file the user
-                // actually pointed HUME at, not always the default. Falls
-                // back to the full path for the pathological case of a path
-                // with no file name component (e.g. one ending in `..`).
-                let err_prefix = match path.file_name() {
-                    Some(name) => format!("{}: ", name.to_string_lossy()),
-                    None => format!("{}: ", path.display()),
-                };
-                self.apply_init_result(&mut host, result, &err_prefix);
+                self.apply_init_result(&mut host, result);
             }
         }
         crate::editor::settings::ops::apply_pending_theme(&mut self.state, &mut self.view);
@@ -287,9 +276,6 @@ impl Editor {
     /// file at that path is a silent no-op (every bundled layer is optional);
     /// a file that exists but fails to parse/eval is reported as an error.
     fn eval_runtime_scheme(&mut self, host: &mut hume_scripting::ScriptingHost, rel_path: &str) {
-        let Some(path) = host.runtime_dir().map(|rt| rt.join(rel_path)) else {
-            return;
-        };
         let init_budget = self.state.settings.script_init_budget_ms as u64;
         let result = {
             let mut ih = EditorHostImpl::init(
@@ -298,9 +284,9 @@ impl Editor {
                 self.tui.clone(),
                 self.kitty_enabled,
             );
-            host.eval_runtime(&path, init_budget, &mut ih)
+            host.eval_runtime(rel_path, init_budget, &mut ih)
         };
-        self.apply_init_result(host, result, &format!("runtime/{rel_path}: "));
+        self.apply_init_result(host, result);
     }
 }
 

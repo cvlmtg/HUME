@@ -577,7 +577,7 @@ impl EditorState {
             (WhenUnavailable::Error, RequestMode::Single) => {
                 vec![
                     SlotError::Unavailable(reason).into_err(),
-                    ScriptValue::Bool(false),
+                    ScriptValue::ABSENT,
                 ]
             }
             (WhenUnavailable::Error, RequestMode::All) => vec![
@@ -585,14 +585,14 @@ impl EditorState {
                 ScriptValue::List(Vec::new()),
             ],
             (WhenUnavailable::Empty, RequestMode::Single) => vec![
-                ScriptValue::Bool(false),
+                ScriptValue::ABSENT,
                 ScriptValue::Json {
                     value: Arc::new(serde_json::Value::Null),
                     origin: WireOrigin::Local,
                 },
             ],
             (WhenUnavailable::Empty, RequestMode::All) => {
-                vec![ScriptValue::Bool(false), ScriptValue::List(Vec::new())]
+                vec![ScriptValue::ABSENT, ScriptValue::List(Vec::new())]
             }
         };
         self.queue_lsp_callback(
@@ -674,10 +674,7 @@ impl EditorState {
                     let (err, result) = slot_values(slot);
                     ScriptValue::Hash(vec![("server", server), ("err", err), ("result", result)])
                 });
-                vec![
-                    ScriptValue::Bool(false),
-                    ScriptValue::List(results.collect()),
-                ]
+                vec![ScriptValue::ABSENT, ScriptValue::List(results.collect())]
             }
         };
         self.queue_lsp_callback(
@@ -804,7 +801,7 @@ fn slot_values(slot: Slot) -> (ScriptValue, ScriptValue) {
     let error = match slot.state {
         SlotState::Answered { value, encoding } => {
             return (
-                ScriptValue::Bool(false),
+                ScriptValue::ABSENT,
                 ScriptValue::Json {
                     value: Arc::new(value),
                     origin: WireOrigin::Server {
@@ -819,5 +816,5 @@ fn slot_values(slot: Slot) -> (ScriptValue, ScriptValue) {
             unreachable!("a delivery finishes only once no slot is waiting")
         }
     };
-    (error.into_err(), ScriptValue::Bool(false))
+    (error.into_err(), ScriptValue::ABSENT)
 }

@@ -15,7 +15,6 @@ use crate::context::SteelCtx;
 use crate::host::EditorHost;
 use crate::read_only_host::ReadOnlySession;
 use crate::types::{Effect, EvalError};
-use crate::value::ArgConverter;
 use crate::visibility::Audience;
 use crate::{
     Callback, HostBundle, Rooted, ScriptCall, ScriptValue, ScriptingHost, attribution, builtins,
@@ -26,18 +25,6 @@ mod session;
 
 use session::{SessionError, run_steel_session};
 
-/// `args` converted once and rooted, for the handler calls that share them.
-fn shared_args(converter: &mut ArgConverter, args: Vec<ScriptValue>) -> Vec<Rooted> {
-    // A converted value reaches whatever it read from a `Held`, so rooting
-    // it keeps that alive and the roots the conversion returns can go.
-    let mut roots = Vec::new();
-    converter
-        .convert(args, &mut roots)
-        .into_iter()
-        .map(Rooted::new)
-        .collect()
-}
-
 /// `args` as the arguments of one of the handler calls that share them.
 fn held(args: &[Rooted]) -> Vec<ScriptValue> {
     args.iter().cloned().map(ScriptValue::Held).collect()
@@ -45,10 +32,13 @@ fn held(args: &[Rooted]) -> Vec<ScriptValue> {
 
 /// Prefix of the message that reports a failed queued call (a timer thunk, a
 /// request callback, a prompt callback).
-pub const CALLBACK_ERROR_PREFIX: &str = "callback error: ";
+const CALLBACK_ERROR_PREFIX: &str = "callback error: ";
 
 /// Prefix of the message that reports a failed hook handler.
-pub const HOOK_ERROR_PREFIX: &str = "hook error: ";
+const HOOK_ERROR_PREFIX: &str = "hook error: ";
+
+/// Prefix of the message that reports a failed paste finish.
+const PASTE_ERROR_PREFIX: &str = "on-paste: ";
 
 /// The handlers of a held event at the moment it is raised, so the raiser
 /// can open one hold per handler that takes `done` before any of them runs.
@@ -192,7 +182,8 @@ impl ScriptingHost {
     ///   committed by a nested successful plugin activation, which are
     ///   salvaged onto the error (see `take_eval_effects`).  The caller is
     ///   responsible for applying `EvalError::effects` and surfacing the
-    ///   error.
+    ///   error. The message names the file by `path`'s own name, so an
+    ///   error under `--config` names the file the user pointed HUME at.
     ///
     /// Atomicity is not all-or-nothing across the whole file even for a
     /// top-level raise: only deferred effects (keybinds, LSP
@@ -211,38 +202,55 @@ impl ScriptingHost {
         host: &mut dyn EditorHost,
     ) -> Result<Vec<Effect>, EvalError> {
         self.state.dirs.init_dir = path.parent().map(Path::to_path_buf);
-        self.eval_file(path, Owner::User, budget_ms, host)
+        let prefix = match path.file_name() {
+            Some(name) => format!("{}: ", name.to_string_lossy()),
+            None => format!("{}: ", path.display()),
+        };
+        self.eval_file(path, Owner::User, &prefix, budget_ms, host)
     }
 
-    /// Evaluate a bundled runtime Scheme file at `path` with `eval_init`'s
-    /// contract, as HUME's own code, except that it does not set the
+    /// Evaluate the bundled runtime Scheme file `rel_path`, relative to the
+    /// runtime directory, with `eval_init`'s contract, as HUME's own code.
+    /// No runtime directory evaluates to nothing, and the message of a
+    /// failure names the file as `runtime/<rel_path>`. It does not set the
     /// local-plugin directory: only `eval_init` does, so a host resolves
     /// `./file.scm` plugins only after the user's `init.scm` has been
     /// evaluated on it.
     pub fn eval_runtime(
         &mut self,
-        path: &Path,
+        rel_path: &str,
         budget_ms: u64,
         host: &mut dyn EditorHost,
     ) -> Result<Vec<Effect>, EvalError> {
-        self.eval_file(path, Owner::Core, budget_ms, host)
+        let Some(path) = self.runtime_dir().map(|dir| dir.join(rel_path)) else {
+            return Ok(Vec::new());
+        };
+        let prefix = format!("runtime/{rel_path}: ");
+        self.eval_file(&path, Owner::Core, &prefix, budget_ms, host)
     }
 
-    /// The file `eval_init` and `eval_runtime` read, evaluated as `owner`'s;
-    /// a missing file evaluates to nothing.
+    /// The file `eval_init` and `eval_runtime` read, evaluated as `owner`'s,
+    /// with `prefix` ahead of a failure's message; a missing file evaluates
+    /// to nothing.
     fn eval_file(
         &mut self,
         path: &Path,
         owner: Owner,
+        prefix: &str,
         budget_ms: u64,
         host: &mut dyn EditorHost,
     ) -> Result<Vec<Effect>, EvalError> {
         let source = match std::fs::read_to_string(path) {
             Ok(s) => s,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-            Err(e) => return Err(format!("reading {}: {e}", path.display()).into()),
+            Err(e) => {
+                return Err(
+                    EvalError::from(format!("reading {}: {e}", path.display())).prefixed(prefix)
+                );
+            }
         };
         self.eval_source_raw(source, owner, budget_ms, host)
+            .map_err(|e| e.prefixed(prefix))
     }
 
     /// Shared tail for every eval entry point's atomicity contract: on
@@ -287,14 +295,11 @@ impl ScriptingHost {
     ) -> Result<Vec<Effect>, EvalError> {
         let budget_ms = host.settings().script_command_budget_ms();
         let kind = CtxKind::Command(Provenance::invoked_by_user(Rc::clone(proc.owner())));
-        let mut roots = Vec::new();
-        let args = self.converter.convert(args, &mut roots);
-        let result = self.run_session(host, kind, budget_ms, |steel| {
-            proc.call(steel, args)?;
+        let args = self.converter.convert(args);
+        self.run_session(host, kind, budget_ms, |steel| {
+            args.call(|args| proc.call(steel, args))?;
             Ok(())
-        });
-        drop(roots);
-        result
+        })
     }
 
     /// [`Self::call_script_cmd`] on the proc `host` holds for `name`, for
@@ -336,12 +341,7 @@ impl ScriptingHost {
         args: Vec<ScriptValue>,
         host: &'a mut dyn EditorHost,
     ) -> Result<Vec<Effect>, EvalError> {
-        // Every handler gets the same arguments, converted and rooted once
-        // when the first handler matches; run_tracked_calls runs the batch.
-        let converter = &mut self.converter;
-        let mut args = Some(args);
-        let mut shared: Option<Vec<Rooted>> = None;
-        let calls: Vec<ScriptCall> = self
+        let handlers: Vec<Callback> = self
             .state
             .registries
             .hooks
@@ -351,18 +351,17 @@ impl ScriptingHost {
                     !e.takes_done,
                     "'{name} has a handler taking `done`; raise it through fire_held_hook"
                 );
-                let args = shared.get_or_insert_with(|| {
-                    shared_args(
-                        converter,
-                        args.take().expect("taken once, by the first match"),
-                    )
-                });
-                ScriptCall::new(e.handler.clone(), held(args))
+                e.handler.clone()
             })
             .collect();
-        if calls.is_empty() {
+        if handlers.is_empty() {
             return Ok(Vec::new());
         }
+        let shared = self.converter.convert_rooted(args);
+        let calls = handlers
+            .into_iter()
+            .map(|handler| ScriptCall::new(handler, held(&shared)))
+            .collect();
         self.run_tracked_calls(calls, HOOK_ERROR_PREFIX, host).1
     }
 
@@ -382,6 +381,7 @@ impl ScriptingHost {
                 .call_function_by_name_with_args("%finish-paste!", Vec::new())
                 .map(|_| ())
         })
+        .map_err(|e| e.prefixed(PASTE_ERROR_PREFIX))
     }
 
     /// The handlers registered for the held event `name`
@@ -424,13 +424,13 @@ impl ScriptingHost {
                     host.events().finish_hold(hold);
                 }
                 return Err(EvalError {
-                    message: format!("{e}"),
+                    message: format!("{HOOK_ERROR_PREFIX}{e}"),
                     effects: Vec::new(),
                 });
             }
         };
         let helper = Rooted::new(helper);
-        let args = shared_args(&mut self.converter, args);
+        let args = self.converter.convert_rooted(args);
         let args_list = Rooted::new(builtins::args::list_of(
             args.iter().map(|arg| arg.value().clone()),
         ));
@@ -478,13 +478,12 @@ impl ScriptingHost {
     /// aborts the rest, distinguished by the session's own `interrupted`
     /// report rather than by sniffing the interrupt's own fixed message text.
     ///
-    /// The *first* failure (interrupt or not) is returned as this function's
-    /// own `Err`. Callers key cleanup on it and report it themselves. A
-    /// *second* (or later) failure in the same batch would otherwise have no
-    /// trace at all, since it doesn't abort anything. It is logged here
-    /// directly, prefixed with [`CALLBACK_ERROR_PREFIX`] (or
-    /// [`HOOK_ERROR_PREFIX`] when the batch is one event's handlers), so it
-    /// isn't silently dropped.
+    /// Every failure's message starts `callback error: `, or `hook error: `
+    /// when the batch is one event's handlers. The *first* failure
+    /// (interrupt or not) is returned as this function's own `Err`: callers
+    /// key cleanup on it and report it as it is. A *second* (or later)
+    /// failure in the same batch would otherwise have no trace at all, since
+    /// it doesn't abort anything, so it is logged here directly.
     ///
     /// Never called from inside a completion-detection borrow (LSP drain,
     /// timer drain, minibuffer key handling). The caller queues `(proc,
@@ -497,7 +496,7 @@ impl ScriptingHost {
         self.run_tracked_calls(calls, CALLBACK_ERROR_PREFIX, host).1
     }
 
-    /// [`Self::run_script_calls`] that logs a second or later failure with
+    /// [`Self::run_script_calls`] that prefixes each failure's message with
     /// `error_prefix` and also says, per call in order, whether it ran to
     /// completion: `false` for one that raised, and for one an interrupt kept
     /// from running at all.
@@ -523,11 +522,12 @@ impl ScriptingHost {
             let steel = &mut self.steel;
             let converter = &mut self.converter;
             let result = run_steel_session(steel, watchdog, &mut steel_ctx, budget_ms, |steel| {
-                let mut roots = Vec::new();
-                let args = converter.convert(args, &mut roots);
-                let result = steel.call_function_with_args(callback.proc().value().clone(), args);
-                drop(roots);
-                result.map(|_| ())
+                converter
+                    .convert(args)
+                    .call(|args| {
+                        steel.call_function_with_args(callback.proc().value().clone(), args)
+                    })
+                    .map(|_| ())
             });
             match result {
                 Ok(()) => completed[index] = true,
@@ -535,10 +535,11 @@ impl ScriptingHost {
                     message,
                     interrupted,
                 }) => {
+                    let message = format!("{error_prefix}{message}");
                     if first_error.is_none() {
                         first_error = Some(message);
                     } else {
-                        steel_ctx.log(Severity::Error, format!("{error_prefix}{message}"));
+                        steel_ctx.log(Severity::Error, message);
                     }
                     if interrupted {
                         break;
@@ -566,20 +567,19 @@ impl ScriptingHost {
         host: &mut dyn EditorHost,
     ) -> Result<Vec<(usize, crate::host::RowDisplay)>, String> {
         let (places, items): (Vec<_>, Vec<_>) = rows.into_iter().unzip();
-        let mut roots = Vec::new();
-        let items = self.converter.convert(items, &mut roots);
-        let mut args = vec![
-            builtins::args::list_of(items),
-            SteelVal::IntV(budget as isize),
-        ];
-        args.extend(query.map(|query| SteelVal::StringV(query.into())));
+        let items = self.converter.convert(items);
         let proc = render.proc().value().clone();
         let base = render.provenance().clone();
         let value = self.read_only_call(host, base, ReadOnlySession::Rendering, |steel| {
-            steel.call_function_with_args(proc, args)
-        });
-        drop(roots);
-        let value = value?;
+            items.call(|items| {
+                let mut args = vec![
+                    builtins::args::list_of(items),
+                    SteelVal::IntV(budget as isize),
+                ];
+                args.extend(query.map(|query| SteelVal::StringV(query.into())));
+                steel.call_function_with_args(proc, args)
+            })
+        })?;
         let expected = || format!("expected a list of {} rows, got {value}", places.len());
         let SteelVal::ListV(list) = &value else {
             return Err(expected());
@@ -698,3 +698,6 @@ impl ScriptingHost {
             .ok_or_else(|| "the source produced no value".to_owned())
     }
 }
+
+#[cfg(test)]
+mod tests;

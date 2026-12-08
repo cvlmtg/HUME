@@ -20,10 +20,10 @@ use crate::{Callback, Rooted, SteelCtx};
 
 use super::SteelResult;
 use super::args::{
-    END_CHAR, START_CHAR, bool_arg, callback_arg, cons_pair, cwd_arg, hash_entry, hash_list,
-    int_arg, list_items, list_to_i32s, list_to_strings, optional_callback_arg, optional_string_arg,
-    pair_fields, set_err, single_key, spanned_text, string_arg, symbol_enum_arg, token_arg,
-    token_or_false, truncate_end_arg, usize_arg, write_item_label,
+    ABSENT, END_CHAR, START_CHAR, bool_arg, callback_arg, cons_pair, cwd_arg, hash_entry,
+    hash_list, int_arg, list_items, list_to_i32s, list_to_strings, optional_callback_arg,
+    optional_string_arg, pair_fields, set_err, single_key, spanned_text, string_arg,
+    symbol_enum_arg, token_arg, token_or_false, truncate_end_arg, usize_arg, write_item_label,
 };
 use super::errors::generic_err;
 
@@ -209,7 +209,7 @@ pub(crate) fn drawer_selection(ctx: &mut SteelCtx, token: SteelVal) -> SteelResu
     let token = token_arg(token, "token")?;
     match ctx.host.require(|h| h.ui())?.drawer_selection(token) {
         Some((item, idx)) => cons_pair(item.value().clone(), SteelVal::IntV(idx as isize)),
-        None => Ok(SteelVal::BoolV(false)),
+        None => Ok(ABSENT),
     }
 }
 
@@ -316,7 +316,7 @@ pub(crate) fn row_display(val: SteelVal, ctx_name: &str) -> Result<RowDisplay, S
 /// which the callback gets for no row (a dismissed menu, a picker with
 /// nothing matching).
 fn row_payload(payload: SteelVal, ctx_name: &str) -> Result<Rooted, SteelErr> {
-    // absent-decode-safe: #f here is the reserved no-row sentinel being rejected, not an absent optional
+    // absent-marker-safe: #f here is the reserved no-row sentinel being rejected, not an absent optional
     if matches!(payload, SteelVal::BoolV(false)) {
         steel::stop!(Generic => "{}: item payload must not be #f (#f is reserved for no item)", ctx_name);
     }

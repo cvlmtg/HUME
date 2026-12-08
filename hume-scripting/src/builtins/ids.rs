@@ -29,6 +29,7 @@ use hume_lsp::backend::ServerId;
 use hume_rope::cluster::ClusterRange;
 use hume_rope::offset::{CharOffset, ExclusiveRange};
 
+use super::args::ABSENT;
 use crate::host::{JobHandle, SupersedeKey, TimerHandle};
 use hume_core::ServerName;
 
@@ -73,18 +74,9 @@ macro_rules! steel_value {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct SteelPane(pub(crate) PaneHandle);
 
-impl SteelPane {
-    /// Wrap a `PaneHandle` into a Steel-facing opaque handle.
-    pub(crate) fn new(handle: PaneHandle) -> Self {
-        Self(handle)
-    }
-}
-
 /// A pane, or `#f` when there is none.
 pub(crate) fn pane_or_false(pane: Option<PaneHandle>) -> SteelVal {
-    pane.map_or(SteelVal::BoolV(false), |pane| {
-        SteelPane(pane).into_steel_val()
-    })
+    pane.map_or(ABSENT, |pane| SteelPane(pane).into_steel_val())
 }
 
 /// `(buffer-key pane)`'s return: `pane`'s buffer, with no pane component.
@@ -93,7 +85,7 @@ pub(crate) fn pane_or_false(pane: Option<PaneHandle>) -> SteelVal {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct SteelBufferKey(pub(crate) BufferId);
 
-steel_value!(pub fn into_steel_val for SteelPane => |p| match p.0.pane() {
+steel_value!(pub(crate) fn into_steel_val for SteelPane => |p| match p.0.pane() {
     Some(pid) => format!(
         "#<pane buffer={} pane={}>",
         p.0.buffer().data().as_ffi(),

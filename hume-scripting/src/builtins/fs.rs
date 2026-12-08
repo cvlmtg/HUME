@@ -50,7 +50,7 @@ use crate::SteelCtx;
 use hume_core::Severity;
 
 use super::SteelResult;
-use super::args::{list_to_strings, relative_base_arg, string_list, under_cwd};
+use super::args::{ABSENT, list_to_strings, relative_base_arg, string_list, under_cwd};
 use super::errors::generic_err;
 
 // ── data-dir / runtime-dir ───────────────────────────────────────────────────
@@ -64,7 +64,7 @@ fn dir_builtin(dir: Option<&Path>) -> SteelResult {
             .as_ref()
             .into_steelval()
             .map_err(generic_err),
-        None => Ok(SteelVal::BoolV(false)),
+        None => Ok(ABSENT),
     }
 }
 
@@ -206,14 +206,15 @@ pub(crate) fn try_lock_file(ctx: &mut SteelCtx, path: AbsolutePath) -> SteelResu
         .write(true)
         .open(&path)
         .map_err(lock_err)?;
-    match file.try_lock() {
+    let locked = match file.try_lock() {
         Ok(()) => {
             ctx.file_locks.insert(path.to_path_buf(), HeldLock(file));
-            Ok(SteelVal::BoolV(true))
+            true
         }
-        Err(TryLockError::WouldBlock) => Ok(SteelVal::BoolV(false)),
-        Err(TryLockError::Error(e)) => Err(lock_err(e)),
-    }
+        Err(TryLockError::WouldBlock) => false,
+        Err(TryLockError::Error(e)) => return Err(lock_err(e)),
+    };
+    Ok(SteelVal::BoolV(locked))
 }
 
 /// A file whose OS lock this process holds, released when dropped.

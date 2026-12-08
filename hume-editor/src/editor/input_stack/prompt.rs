@@ -70,10 +70,10 @@ fn prompt_call(
     callback: hume_scripting::Callback,
     text: Option<String>,
 ) -> hume_scripting::ScriptCall {
-    let arg = match text {
-        Some(s) => hume_scripting::ScriptValue::String(s),
-        None => hume_scripting::ScriptValue::Bool(false),
-    };
+    let arg = text.map_or(
+        hume_scripting::ScriptValue::ABSENT,
+        hume_scripting::ScriptValue::String,
+    );
     hume_scripting::ScriptCall::new(callback, vec![arg])
 }
 

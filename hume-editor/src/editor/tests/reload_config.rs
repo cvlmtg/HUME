@@ -622,9 +622,7 @@ fn reset_tears_down_an_open_picker_session_without_firing_its_callback() {
         Vec::new(),
         hume_scripting::host::PickerOpts {
             common: hume_scripting::host::PickerCommonOpts {
-                on_close: Some(hume_scripting::Callback::for_test(
-                    hume_scripting::ScriptValue::String("closed".to_owned()),
-                )),
+                on_close: Some(hume_scripting::Callback::for_test(marker("closed"))),
                 ..Default::default()
             },
             ..Default::default()

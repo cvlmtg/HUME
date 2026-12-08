@@ -248,7 +248,7 @@ fn usize_newtype_accepts_non_negative() {
 #[test]
 fn lsp_target_arg_accepts_a_pane() {
     use crate::builtins::ids::SteelPane;
-    let val = SteelPane::new(PaneHandle::buffer_only(BufferId::default())).into_steel_val();
+    let val = SteelPane(PaneHandle::buffer_only(BufferId::default())).into_steel_val();
     assert!(matches!(
         LspTargetArg::from_steelval(&val).unwrap(),
         LspTargetArg::Buffer(_)

@@ -749,9 +749,7 @@ fn direct_host_impl_open_push_and_close_with_no_lsp_borrow() {
             hume_scripting::host::FocusedHandle::for_test(pane),
             vec![(
                 "one".to_string(),
-                hume_scripting::Rooted::for_test(hume_scripting::ScriptValue::String(
-                    "p1".to_owned(),
-                )),
+                hume_scripting::Rooted::for_test(marker("p1")),
             )],
             Vec::new(),
             PickerOpts {
@@ -810,9 +808,7 @@ fn direct_host_impl_picker_close_with_a_stale_token_is_a_no_op() {
             hume_scripting::host::FocusedHandle::for_test(pane),
             vec![(
                 "one".to_string(),
-                hume_scripting::Rooted::for_test(hume_scripting::ScriptValue::String(
-                    "p1".to_owned(),
-                )),
+                hume_scripting::Rooted::for_test(marker("p1")),
             )],
             Vec::new(),
             PickerOpts::default(),

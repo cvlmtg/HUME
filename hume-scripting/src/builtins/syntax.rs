@@ -14,7 +14,7 @@ use crate::{Effect, GrammarReg, PendingLanguageReg, SteelCtx};
 
 use super::SteelResult;
 use super::args::{
-    HashEntry, cons_pair, hash_entry, list_of, list_to_strings, optional_hash_entry,
+    ABSENT, HashEntry, cons_pair, hash_entry, list_of, list_to_strings, optional_hash_entry,
     optional_list_to_string_pairs, optional_list_to_strings, optional_path_arg,
     optional_string_arg, path_arg, string_arg, under_cwd,
 };
@@ -92,7 +92,7 @@ pub(crate) fn optional_language_fields(
 fn fields_of(entry: &HashEntry) -> Result<LanguageFields, SteelErr> {
     let field = |field: LanguageField| {
         let key = field.name();
-        let val = entry.optional(key).unwrap_or(SteelVal::BoolV(false));
+        let val = entry.optional(key).unwrap_or(ABSENT);
         (val, entry.label(key))
     };
     let tokens_err = |label: &str, e| generic_err(format!("{label}: {e}"));

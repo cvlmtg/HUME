@@ -39,10 +39,7 @@ fn eval(host: &mut ScriptingHost, source: &str) -> ScriptValue {
 }
 
 fn eval_string(host: &mut ScriptingHost, source: &str) -> String {
-    match eval(host, source) {
-        ScriptValue::String(s) => s,
-        other => panic!("{source}: expected a string, got {other:?}"),
-    }
+    payload_str(&eval(host, source)).to_owned()
 }
 
 /// The word a dialect's `parse` returns: its text on the line and the
@@ -61,13 +58,6 @@ impl Word {
     /// The value of the word up to the cursor.
     fn value(&self) -> String {
         format!("{}{}", self.dir, self.prefix)
-    }
-}
-
-fn string_of(value: &ScriptValue) -> String {
-    match value {
-        ScriptValue::String(s) => s.clone(),
-        other => panic!("expected a string, got {other:?}"),
     }
 }
 
@@ -110,14 +100,14 @@ fn parse(host: &mut ScriptingHost, dialect: &str, line: &str) -> Word {
             .take((end - start) as usize)
             .collect(),
         command: *command,
-        typed: string_of(typed),
-        dir: string_of(dir),
+        typed: payload_str(typed).to_owned(),
+        dir: payload_str(dir).to_owned(),
         open: match open {
             ScriptValue::Char(c) => Some(*c),
             ScriptValue::Bool(false) => None,
             other => panic!("open is a quote or #f, got {other:?}"),
         },
-        prefix: string_of(prefix),
+        prefix: payload_str(prefix).to_owned(),
     }
 }
 

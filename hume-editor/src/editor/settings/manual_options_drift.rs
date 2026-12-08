@@ -10,7 +10,7 @@
 //! wrong table (e.g. a global-only key documented under "Buffer options").
 //!
 //! Lives here rather than in `arch-lints` (the workspace's other
-//! architectural lints, `absent_decode`/`init_example`/etc.): those scan
+//! architectural lints, `absent_marker`/`init_example`/etc.): those scan
 //! source text as strings and never link against the crates they check, but
 //! this lint calls `SettingKey`/`Scope` directly, while
 //! `arch-lints` has zero dependencies by design (see its own module doc),

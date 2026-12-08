@@ -13,7 +13,7 @@ use steel::rvals::SteelVal;
 use crate::Rooted;
 use crate::builtins::args::{cons_pair, line_range_value, list_of, symbol_hash};
 use crate::builtins::commands::count_value;
-use crate::builtins::diff::hunk_list_value;
+use crate::builtins::diff::hunk_list;
 use crate::builtins::ids::{ServerRef, SteelPane};
 use crate::host::{option_value_to_steel, process_result, token_value};
 use crate::json::{JsonHandle, WireOrigin, to_steel_handle};
@@ -65,8 +65,8 @@ pub enum ScriptValue {
     JsonHandle(JsonHandle),
     /// A content-line range: `(hash 'start-line s 'end-line e)`.
     LineRange(ExclusiveRange<ContentLine>),
-    /// A buffer's changed hunks, `#f` for `None`.
-    Hunks(Option<Vec<ChangeHunk>>),
+    /// A buffer's changed hunks, as `diff-lines` returns them.
+    Hunks(Vec<ChangeHunk>),
     /// An option's value as `get-option` returns it.
     Setting(OptionValue),
     /// A command's count: `0` when none was typed, as `call!` takes it.
@@ -76,11 +76,14 @@ pub enum ScriptValue {
 }
 
 impl ScriptValue {
+    /// What a script sees where there is no value: `#f`, not a sentinel
+    /// string or a fabricated count, so a script guards with a plain
+    /// `(if arg ...)`.
+    pub const ABSENT: ScriptValue = ScriptValue::Bool(false);
+
     /// The interpreter value for `self`. Every `Rooted` it reads a value
-    /// from, nested ones included, goes to `roots`: the caller keeps them
-    /// until the call that receives the value returns, so a collection
-    /// during that call cannot free what the value reaches.
-    pub(crate) fn into_steel(self, roots: &mut Vec<Rooted>) -> SteelVal {
+    /// from, nested ones included, goes to `roots`.
+    fn into_steel(self, roots: &mut Vec<Rooted>) -> SteelVal {
         match self {
             Self::Bool(b) => SteelVal::BoolV(b),
             Self::Int(n) => SteelVal::IntV(n as isize),
@@ -113,7 +116,7 @@ impl ScriptValue {
             Self::Symbol(name) => SteelVal::SymbolV(name.into()),
             Self::JsonHandle(handle) => handle.into_steel_val(),
             Self::LineRange(range) => line_range_value(range),
-            Self::Hunks(hunks) => hunk_list_value(hunks),
+            Self::Hunks(hunks) => hunk_list(hunks),
             Self::Setting(value) => option_value_to_steel(value),
             Self::Count(count) => count_value(count),
             Self::Held(held) => {
@@ -134,28 +137,55 @@ pub(crate) struct ArgConverter {
 }
 
 impl ArgConverter {
-    /// `args` as interpreter values, with every `Rooted` they read pushed
-    /// onto `roots` (see [`ScriptValue::into_steel`]).
-    pub(crate) fn convert(
-        &mut self,
-        args: impl IntoIterator<Item = ScriptValue>,
-        roots: &mut Vec<Rooted>,
-    ) -> Vec<SteelVal> {
-        args.into_iter()
+    /// `args` as interpreter values, with the roots of every `Rooted` they
+    /// read.
+    pub(crate) fn convert(&mut self, args: impl IntoIterator<Item = ScriptValue>) -> ConvertedArgs {
+        let mut roots = Vec::new();
+        let values = args
+            .into_iter()
             .map(|arg| {
                 #[cfg(test)]
                 if !matches!(arg, ScriptValue::Held(_)) {
                     self.built += 1;
                 }
-                arg.into_steel(roots)
+                arg.into_steel(&mut roots)
             })
-            .collect()
+            .collect();
+        ConvertedArgs { values, roots }
+    }
+
+    /// `args` converted once and each rooted, for calls that share them.
+    pub(crate) fn convert_rooted(&mut self, args: Vec<ScriptValue>) -> Vec<Rooted> {
+        self.convert(args)
+            .call(|values| values.into_iter().map(Rooted::new).collect())
     }
 
     /// How many arguments this converter has built.
     #[cfg(test)]
     pub(crate) fn built(&self) -> usize {
         self.built
+    }
+}
+
+/// The interpreter values of a call's arguments and the roots of the
+/// `Rooted`s they read. A value reaches what it read from a `Rooted` without
+/// rooting it, so the values come out only through [`Self::call`], which
+/// keeps the roots until the call returns: a collection during the call
+/// cannot free what an argument reaches.
+#[must_use]
+pub(crate) struct ConvertedArgs {
+    // steel-val-transient: passed to the call `call` runs, `roots` kept until it returns.
+    values: Vec<SteelVal>,
+    roots: Vec<Rooted>,
+}
+
+impl ConvertedArgs {
+    /// Runs `call` on the values, with the roots kept until it returns.
+    pub(crate) fn call<R>(self, call: impl FnOnce(Vec<SteelVal>) -> R) -> R {
+        let Self { values, roots } = self;
+        let result = call(values);
+        drop(roots);
+        result
     }
 }
 

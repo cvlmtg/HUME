@@ -303,11 +303,8 @@ fn binding_call(
     token: Option<HostToken>,
     item: Option<ScriptValue>,
 ) -> ScriptCall {
-    let token = token.map_or(ScriptValue::Bool(false), ScriptValue::Token);
-    ScriptCall::new(
-        binding,
-        vec![item.unwrap_or(ScriptValue::Bool(false)), token],
-    )
+    let token = token.map_or(ScriptValue::ABSENT, ScriptValue::Token);
+    ScriptCall::new(binding, vec![item.unwrap_or(ScriptValue::ABSENT), token])
 }
 
 fn on_close_call(on_close: &hume_scripting::Callback) -> ScriptCall {

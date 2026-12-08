@@ -526,10 +526,7 @@ fn drawer_selection_with_a_mismatched_token_reports_none() {
     );
     assert_eq!(
         host.drawer_selection(token),
-        Some((
-            hume_scripting::Rooted::for_test(hume_scripting::ScriptValue::String("a".to_owned())),
-            0
-        )),
+        Some((hume_scripting::Rooted::for_test(marker("a")), 0)),
         "sanity: the real token still reads the real selection"
     );
 }

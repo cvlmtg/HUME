@@ -8,7 +8,6 @@ use super::*;
 use crate::editor::input_stack::picker::{self, PickerItem};
 use hume_platform::process::line_source::spawn_line_source;
 use hume_platform::process::test_support::ShellGate;
-use hume_scripting::ScriptValue;
 
 /// Spawns `sh -c script` and attaches it to the already-open picker with
 /// `ok_exit_codes`: the spawn-and-attach block every `sh`-based test below
@@ -73,7 +72,7 @@ fn a_nul_inside_a_line_shows_as_a_colon_but_the_payload_keeps_it() {
     );
     assert_eq!(
         picker.selected_index().map(|i| picker.payload(i)),
-        Some(ScriptValue::String("a\0b".to_owned())),
+        Some(marker("a\0b")),
         "the payload must keep the raw NUL so a plugin's own split stays unambiguous"
     );
 }
@@ -96,7 +95,7 @@ fn a_query_with_a_colon_matches_a_line_whose_nul_shows_as_one() {
     assert_eq!(picker.window(10).collect::<Vec<_>>(), vec!["a:b"]);
     assert_eq!(
         picker.selected_index().map(|i| picker.payload(i)),
-        Some(ScriptValue::String("a\0b".to_owned()))
+        Some(marker("a\0b"))
     );
 }
 

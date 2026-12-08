@@ -736,10 +736,14 @@ fn a_runtime_file_does_not_set_the_local_plugin_directory() {
     )
     .unwrap();
     std::fs::write(dir.path().join("x.scm"), "").unwrap();
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let dirs = Dirs {
+        runtime: Some(dir.path().to_path_buf()),
+        ..Dirs::none()
+    };
+    let mut host = ScriptingHost::for_testing(&dirs);
 
     let err = host
-        .eval_runtime(&runtime, 10_000, &mut NullHost)
+        .eval_runtime("rt.scm", 10_000, &mut NullHost)
         .expect_err("a runtime file has no init.scm to resolve a local plugin against")
         .to_string();
 

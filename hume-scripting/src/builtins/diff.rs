@@ -15,7 +15,7 @@ use hume_core::BufferId;
 
 use super::SteelResult;
 use super::args::{
-    END_CHAR_COL, START_CHAR_COL, char_range_value, list_of, string_list, string_ref_arg,
+    ABSENT, END_CHAR_COL, START_CHAR_COL, char_range_value, list_of, string_list, string_ref_arg,
     symbol_hash,
 };
 use super::buffers::live_text;
@@ -68,7 +68,7 @@ pub(crate) fn buffer_revision_diff(
 
 /// `(buffer-changes-since pane generation)` → the hunks separating the text
 /// of `generation`, a `buffer-generation` value of `pane`'s buffer, from the
-/// live text, as [`hunk_list_value`] gives them: the old side is the text at
+/// live text, as `diff-lines` gives them: the old side is the text at
 /// `generation`. `#f` when the buffer cannot say. Raises for a generation
 /// of another buffer.
 pub(crate) fn buffer_changes_since(
@@ -82,20 +82,14 @@ pub(crate) fn buffer_changes_since(
         .require(|h| h.diff())?
         .changes_since(bid, generation)
         .map_err(generic_err)?;
-    Ok(hunk_list_value(hunks))
-}
-
-/// `hunks` as a list of the hunks `diff-lines` returns, or `#f` for `None`:
-/// the `on-text-changed` payload and what `buffer-changes-since` returns.
-pub(crate) fn hunk_list_value(hunks: Option<Vec<ChangeHunk>>) -> SteelVal {
-    hunks.map_or(SteelVal::BoolV(false), hunk_list)
+    Ok(hunks.map_or(ABSENT, hunk_list))
 }
 
 fn hunks_to_steel(hunks: Vec<ChangeHunk>) -> SteelVal {
     symbol_hash([("hunks", hunk_list(hunks))])
 }
 
-fn hunk_list(hunks: Vec<ChangeHunk>) -> SteelVal {
+pub(crate) fn hunk_list(hunks: Vec<ChangeHunk>) -> SteelVal {
     list_of(hunks.into_iter().map(hunk_to_steel))
 }
 
@@ -124,7 +118,7 @@ fn hunk_to_steel(hunk: ChangeHunk) -> SteelVal {
         ("new-lines", string_list(hunk.new_lines)),
         (
             "words",
-            hunk.words.map_or(SteelVal::BoolV(false), |words| {
+            hunk.words.map_or(ABSENT, |words| {
                 symbol_hash([
                     (
                         "old",

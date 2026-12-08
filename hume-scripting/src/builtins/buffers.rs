@@ -11,7 +11,7 @@ use steel::rvals::{IntoSteelVal, SteelVal};
 
 use super::SteelResult;
 use super::args::{
-    ArgPane, CHAR_RANGE_KEYS, HashEntry, LINE_RANGE_KEYS, bool_arg, char_range_value,
+    ABSENT, ArgPane, CHAR_RANGE_KEYS, HashEntry, LINE_RANGE_KEYS, bool_arg, char_range_value,
     line_range_list_value, line_range_value, list_of, not_live_err, optional_hash_entry,
     optional_hash_list, relative_base_arg, string_list, symbol_hash,
 };
@@ -43,7 +43,7 @@ pub(crate) fn focused_pane(ctx: &mut SteelCtx, in_scope: SteelVal) -> SteelResul
     let in_scope = bool_arg(in_scope, "#:in-scope")?;
     let pane = ctx.host.buffers().focused_pane();
     if in_scope && !caller_sees(ctx)(pane.buffer()) {
-        return Ok(SteelVal::BoolV(false));
+        return Ok(ABSENT);
     }
     Ok(SteelPane(pane).into_steel_val())
 }
@@ -122,7 +122,7 @@ pub(crate) fn buffer_path(ctx: &mut SteelCtx, bid: BufferId) -> SteelResult {
             .into_owned()
             .into_steelval()
             .map_err(generic_err),
-        None => Ok(SteelVal::BoolV(false)),
+        None => Ok(ABSENT),
     }
 }
 
@@ -140,7 +140,7 @@ pub(crate) fn buffer_display_path(
     let base = relative_base_arg(relative, || buffers.cwd())?;
     match buffers.buffer_display_path(bid, base.as_ref()) {
         Some(p) => p.into_steelval().map_err(generic_err),
-        None => Ok(SteelVal::BoolV(false)),
+        None => Ok(ABSENT),
     }
 }
 
@@ -219,9 +219,7 @@ pub(crate) fn buffer_search(ctx: &mut SteelCtx, bid: BufferId, re: ArgRegex) -> 
     let text = live_text(ctx, bid)?;
     let start = text.clusters().first().into();
     let found = find_next_match(&text, re.regex(), start, SearchDirection::Forward);
-    Ok(found.map_or(SteelVal::BoolV(false), |(span, _)| {
-        char_range_value(span.chars())
-    }))
+    Ok(found.map_or(ABSENT, |(span, _)| char_range_value(span.chars())))
 }
 
 /// `(word-search-pattern pane word)` → the search input `*` sets for `word`
@@ -256,8 +254,7 @@ pub(crate) fn buffer_undo_tree(ctx: &mut SteelCtx, bid: BufferId) -> SteelResult
             ("id", SteelVal::IntV(node.id as isize)),
             (
                 "parent",
-                node.parent
-                    .map_or(SteelVal::BoolV(false), |p| SteelVal::IntV(p as isize)),
+                node.parent.map_or(ABSENT, |p| SteelVal::IntV(p as isize)),
             ),
             ("age-secs", SteelVal::IntV(node.age_secs as isize)),
             ("current?", SteelVal::BoolV(node.current)),
@@ -468,7 +465,7 @@ pub(crate) fn switch_to_buffer(
     ctx.host
         .buffers()
         .switch_to_buffer(pane, target)
-        .map(|shown| SteelPane::new(shown).into_steel_val())
+        .map(|shown| SteelPane(shown).into_steel_val())
         .map_err(generic_err)
 }
 
@@ -490,7 +487,7 @@ pub(crate) fn show_read_only_buffer(
     ctx.host
         .buffers()
         .show_read_only_buffer(pane, &name, &text)
-        .map(|shown| SteelPane::new(shown).into_steel_val())
+        .map(|shown| SteelPane(shown).into_steel_val())
         .map_err(generic_err)
 }
 

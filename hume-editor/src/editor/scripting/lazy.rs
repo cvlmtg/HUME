@@ -30,7 +30,7 @@ impl Editor {
             );
             host.activate_plugin_inline(plugin, init_budget, &mut ih)
         };
-        self.apply_script_result(result, "");
+        self.apply_script_result(result);
     }
 
     /// Activate `plugin`, then emit a `Severity::Trace` message if it

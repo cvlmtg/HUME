@@ -6,10 +6,9 @@
 //! multi-field setter builds on.
 //! Server wire values (positions, ranges, text edits) decode in `wire`.
 //!
-//! `#f`-means-absent is decoded only by this module's `optional_*` family.
-//! Enforced by `cargo test
-//! absent_marker_is_decoded_only_in_args_rs` (`arch-lints/tests/
-//! absent_decode.rs`).
+//! `#f`-means-absent lives only here: [`ABSENT`] builds it and the
+//! `optional_*` family decodes it, enforced by `arch-lints/tests/
+//! absent_marker.rs`.
 
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -92,6 +91,10 @@ pub(crate) fn single_key(spec: &str, ctx_name: &str) -> Result<KeyEvent, SteelEr
     }
     Ok(keys.remove(0))
 }
+
+/// What a script sees where there is no value: `#f`, so a script guards
+/// with a plain `(if v ...)`. The `optional_*` family reads it back as `None`.
+pub(crate) const ABSENT: SteelVal = SteelVal::BoolV(false);
 
 /// `None` for `#f`, otherwise `decode` of `val`: the one place the `#f`
 /// check of an `optional_*` decoder lives.
@@ -288,7 +291,7 @@ pub(crate) fn optional_usize_arg(val: SteelVal, ctx_name: &str) -> Result<Option
 /// A widget opener's result: the new widget's token, or `#f` when the open
 /// was dropped.
 pub(crate) fn token_or_false(token: Option<HostToken>) -> SteelVal {
-    token.map_or(SteelVal::BoolV(false), token_value)
+    token.map_or(ABSENT, token_value)
 }
 
 /// `token_or_false`'s inverse: decodes any token argument. `#f` is what a

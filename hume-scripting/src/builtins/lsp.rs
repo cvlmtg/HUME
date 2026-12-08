@@ -17,9 +17,10 @@ use crate::{Callback, SteelCtx};
 
 use super::SteelResult;
 use super::args::{
-    bool_arg, callable_arg, checked_params, list_of, optional_server_arg, optional_string_arg,
-    optional_supersede_key_arg, optional_symbol_arg, optional_token_arg, pair_fields, server_arg,
-    string_arg, string_list, strings_arg, supersede_key_arg, symbol_enum_arg, symbol_hash,
+    ABSENT, bool_arg, callable_arg, checked_params, list_of, optional_server_arg,
+    optional_string_arg, optional_supersede_key_arg, optional_symbol_arg, optional_token_arg,
+    pair_fields, server_arg, string_arg, string_list, strings_arg, supersede_key_arg,
+    symbol_enum_arg, symbol_hash,
 };
 use super::errors::generic_err;
 use super::hooks::{known_event, register_entry};
@@ -215,7 +216,7 @@ pub(crate) fn lsp_request_all(
     tracked: SteelVal,
 ) -> SteelResult {
     const CTX: &str = "params";
-    let route = route_arg(feature, SteelVal::BoolV(false))?;
+    let route = route_arg(feature, ABSENT)?;
     let params = match params {
         SteelVal::ListV(items) => {
             let mut pairs: Vec<(crate::ServerRef, Params)> = Vec::new();
@@ -318,7 +319,7 @@ pub(crate) fn lsp_route(
         .lsp_route(bid, feature, method.as_deref())
         .map_err(generic_err)?;
     let (servers, err) = match route {
-        LspRoute::Servers(servers) => (servers, SteelVal::BoolV(false)),
+        LspRoute::Servers(servers) => (servers, ABSENT),
         LspRoute::Unavailable(reason) => (
             Vec::new(),
             lsp_err_value(LspErrKind::Unavailable, reason, None),
@@ -396,7 +397,7 @@ pub(crate) fn lsp_capabilities(ctx: &mut SteelCtx, server: SteelVal) -> SteelRes
         .host
         .require(|h| h.lsp())?
         .lsp_capabilities(server.id)
-        .map_or(SteelVal::BoolV(false), |v| {
+        .map_or(ABSENT, |v| {
             crate::json::to_steel_handle(v, crate::json::WireOrigin::Local)
         }))
 }
@@ -426,7 +427,7 @@ pub(crate) fn lsp_capability(
         .host
         .require(|h| h.lsp())?
         .lsp_capability(server.id, query)
-        .map_or(SteelVal::BoolV(false), |v| {
+        .map_or(ABSENT, |v| {
             crate::json::to_steel_handle(v, crate::json::WireOrigin::Local)
         }))
 }

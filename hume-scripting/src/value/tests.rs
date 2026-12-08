@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use hume_core::{BufferId, Count, HostToken, OptionValue, PaneHandle, ServerName};
+use hume_core::{Count, HostToken, OptionValue, ServerName};
 use hume_editing::hunk::ChangeHunk;
 use hume_lsp::backend::ServerId;
 use hume_platform::dirs::Dirs;
@@ -9,6 +9,7 @@ use hume_rope::offset::ExclusiveRange;
 
 use crate::json::{JsonHandle, WireOrigin};
 use crate::testing::null_host::NullHost;
+use crate::testing::test_support::default_pane;
 use crate::types::LspErrKind;
 use crate::{Callback, ScriptCall, ScriptValue, ScriptingHost};
 
@@ -54,8 +55,8 @@ fn editor_built() -> Vec<(&'static str, ScriptValue)> {
             ),
         ),
         (
-            "(and (pane? v) (equal? (buffer-key v) (buffer-key v)))",
-            ScriptValue::Pane(PaneHandle::buffer_only(BufferId::default())),
+            "(and (pane? v) (buffer-key v) #t)",
+            ScriptValue::Pane(default_pane()),
         ),
         (
             r##"(equal? (to-string v) "#<lsp-server ra>")"##,
@@ -102,13 +103,14 @@ fn editor_built() -> Vec<(&'static str, ScriptValue)> {
                 ContentLine::new(5),
             )),
         ),
-        ("(eq? v #f)", ScriptValue::Hunks(None)),
+        ("(eq? v #f)", ScriptValue::ABSENT),
+        ("(null? v)", ScriptValue::Hunks(vec![])),
         (
             r#"(and (list? v)
                     (= (length v) 2)
                     (= (hash-ref (car v) 'new-start-line) 4)
                     (equal? (hash-ref (car v) 'new-lines) (list "x")))"#,
-            ScriptValue::Hunks(Some(vec![hunk(4, "x"), hunk(9, "y")])),
+            ScriptValue::Hunks(vec![hunk(4, "x"), hunk(9, "y")]),
         ),
         ("(eq? v #t)", ScriptValue::Setting(OptionValue::Bool(true))),
         ("(= v 4)", ScriptValue::Setting(OptionValue::Int(4))),

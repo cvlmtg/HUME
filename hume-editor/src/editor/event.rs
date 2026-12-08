@@ -15,7 +15,7 @@ use std::rc::Rc;
 use super::Mode;
 
 /// Something that happened in the editor, carrying whatever payload its
-/// Steel handlers (and, for a growing subset, Rust-side reactions) need.
+/// script handlers (and, for a growing subset, Rust-side reactions) need.
 ///
 /// `into_script_args` is the single place a variant's fields become
 /// `ScriptValue`s; see its doc for why arg construction lives there and not
@@ -482,7 +482,7 @@ impl EditorEvent {
             EditorEvent::OnTextChanged { buffer, changes } => {
                 vec![
                     ScriptValue::Pane(PaneHandle::buffer_only(buffer)),
-                    ScriptValue::Hunks(changes),
+                    changes.map_or(ScriptValue::ABSENT, ScriptValue::Hunks),
                 ]
             }
             EditorEvent::OnBufferEnter { target } => vec![ScriptValue::Pane(target)],

@@ -175,10 +175,6 @@ fn every_event_declares_the_args_it_passes_and_its_subject() {
 // never derived from `into_script_args` itself. Swapping or dropping a field in
 // a `into_script_args` match arm makes the matching row fail.
 
-fn pane(handle: PaneHandle) -> ScriptValue {
-    ScriptValue::Pane(handle)
-}
-
 #[test]
 fn buffer_only_events_carry_one_pane_less_handle_arg() {
     let buffer = BufferId::default();
@@ -196,7 +192,7 @@ fn buffer_only_events_carry_one_pane_less_handle_arg() {
         let label = format!("{event:?}");
         assert_eq!(
             event.into_script_args(),
-            vec![pane(PaneHandle::buffer_only(buffer))],
+            vec![ScriptValue::Pane(PaneHandle::buffer_only(buffer))],
             "{label} must carry exactly its buffer's handle"
         );
     }
@@ -222,8 +218,8 @@ fn text_changed_carries_a_pane_less_handle_and_its_hunks() {
     assert_eq!(
         args,
         vec![
-            pane(PaneHandle::buffer_only(buffer)),
-            ScriptValue::Hunks(Some(vec![hunk])),
+            ScriptValue::Pane(PaneHandle::buffer_only(buffer)),
+            ScriptValue::Hunks(vec![hunk]),
         ]
     );
 
@@ -235,8 +231,8 @@ fn text_changed_carries_a_pane_less_handle_and_its_hunks() {
     assert_eq!(
         args,
         vec![
-            pane(PaneHandle::buffer_only(buffer)),
-            ScriptValue::Hunks(None)
+            ScriptValue::Pane(PaneHandle::buffer_only(buffer)),
+            ScriptValue::ABSENT
         ]
     );
 }
@@ -250,7 +246,7 @@ fn on_buffer_enter_carries_its_pane() {
     let [pane_id] = hume_core::fresh_ids();
     let target = PaneHandle::with_pane(buffer, pane_id);
     let event = EditorEvent::OnBufferEnter { target };
-    assert_eq!(event.into_script_args(), vec![pane(target)]);
+    assert_eq!(event.into_script_args(), vec![ScriptValue::Pane(target)]);
 }
 
 /// `OnBeforeBufferSave` carries the pane that asked for the write, or no
@@ -264,7 +260,7 @@ fn on_before_buffer_save_passes_its_target_through() {
         PaneHandle::buffer_only(buffer),
     ] {
         let args = HeldEvent::OnBeforeBufferSave { target }.into_script_args();
-        assert_eq!(args, vec![pane(target)]);
+        assert_eq!(args, vec![ScriptValue::Pane(target)]);
     }
 }
 
@@ -299,7 +295,7 @@ fn on_language_set_carries_buffer_and_language_name() {
     assert_eq!(
         event.into_script_args(),
         vec![
-            pane(PaneHandle::buffer_only(buffer)),
+            ScriptValue::Pane(PaneHandle::buffer_only(buffer)),
             ScriptValue::String("python".to_owned())
         ]
     );
@@ -317,7 +313,7 @@ fn on_language_set_with_no_language_sends_empty_string() {
     assert_eq!(
         event.into_script_args(),
         vec![
-            pane(PaneHandle::buffer_only(buffer)),
+            ScriptValue::Pane(PaneHandle::buffer_only(buffer)),
             ScriptValue::String(String::new())
         ]
     );
@@ -339,7 +335,7 @@ fn on_lsp_attach_and_detach_carry_buffer_and_server() {
         assert_eq!(
             event.into_script_args(),
             vec![
-                pane(PaneHandle::buffer_only(buffer)),
+                ScriptValue::Pane(PaneHandle::buffer_only(buffer)),
                 ScriptValue::Server(sample_server())
             ]
         );
@@ -366,7 +362,7 @@ fn on_viewport_change_carries_pane_line_range_and_header_lines() {
     assert_eq!(
         event.into_script_args(),
         vec![
-            pane(target),
+            ScriptValue::Pane(target),
             ScriptValue::LineRange(visible),
             ScriptValue::List(Vec::new())
         ]
@@ -388,7 +384,7 @@ fn on_trigger_char_sends_a_char() {
     assert_eq!(
         event.into_script_args(),
         vec![
-            pane(target),
+            ScriptValue::Pane(target),
             ScriptValue::Char('.'),
             ScriptValue::String("lsp".to_owned())
         ]
@@ -410,7 +406,7 @@ fn on_completion_accept_item_crosses_as_a_json_handle() {
     };
     assert_eq!(
         event.into_script_args(),
-        vec![pane(target), ScriptValue::JsonHandle(item)]
+        vec![ScriptValue::Pane(target), ScriptValue::JsonHandle(item)]
     );
 }
 

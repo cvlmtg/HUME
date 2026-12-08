@@ -117,7 +117,7 @@ fn menu_call(
     callback: hume_scripting::Callback,
     payload: Option<&hume_scripting::Rooted>,
 ) -> ScriptCall {
-    let arg = payload.map_or(ScriptValue::Bool(false), |payload| {
+    let arg = payload.map_or(ScriptValue::ABSENT, |payload| {
         ScriptValue::Held(payload.clone())
     });
     ScriptCall::new(callback, vec![arg])
@@ -165,8 +165,7 @@ impl MenuLayer {
                 let row = hume_ui::popup::MenuRow::plain(hume_ui::list_row::ListRow::plain(
                     (*item).to_owned(),
                 ));
-                let payload =
-                    hume_scripting::Rooted::for_test(ScriptValue::String((*item).to_owned()));
+                let payload = hume_scripting::Rooted::for_test(crate::editor::tests::marker(item));
                 (row, payload)
             })
             .collect();

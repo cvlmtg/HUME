@@ -2,7 +2,7 @@
 //! every other large module in `editor/` follows for its own `mod tests`.
 
 use super::*;
-use crate::editor::tests::{key, key_backspace, key_ctrl, key_left};
+use crate::editor::tests::{key, key_backspace, key_ctrl, key_left, marker, payload_str};
 
 fn items(displays: &[&str]) -> Vec<PickerItem> {
     displays
@@ -53,13 +53,6 @@ fn open_live() -> PickerSession {
 
 fn selected_payload(s: &PickerSession) -> Option<ScriptValue> {
     s.selected_index().map(|i| s.payload(i))
-}
-
-fn payload_str(v: &ScriptValue) -> &str {
-    match v {
-        ScriptValue::String(s) => s,
-        other => panic!("expected a string payload, got {other:?}"),
-    }
 }
 
 fn window_vec(s: &PickerSession, rows: usize) -> Vec<&str> {
@@ -384,13 +377,13 @@ fn equal_scores_tie_break_by_insertion_order() {
     for i in 0..TIER {
         tagged.push((
             "fxxbxx".to_string(),
-            Rooted::for_test(ScriptValue::String(format!("low{i}"))),
+            Rooted::for_test(marker(&format!("low{i}"))),
         ));
     }
     for i in 0..TIER {
         tagged.push((
             "foo/bar".to_string(),
-            Rooted::for_test(ScriptValue::String(format!("high{i}"))),
+            Rooted::for_test(marker(&format!("high{i}"))),
         ));
     }
     s.push(picker_items(tagged));
@@ -399,18 +392,18 @@ fn equal_scores_tie_break_by_insertion_order() {
     for i in 0..TIER {
         assert_eq!(
             selected_payload(&s),
-            Some(ScriptValue::Held(Rooted::for_test(ScriptValue::String(
-                format!("high{i}")
-            ))))
+            Some(ScriptValue::Held(Rooted::for_test(marker(&format!(
+                "high{i}"
+            )))))
         );
         s.move_selection(1, (2 * TIER) as usize);
     }
     for i in 0..TIER {
         assert_eq!(
             selected_payload(&s),
-            Some(ScriptValue::Held(Rooted::for_test(ScriptValue::String(
-                format!("low{i}")
-            ))))
+            Some(ScriptValue::Held(Rooted::for_test(marker(&format!(
+                "low{i}"
+            )))))
         );
         s.move_selection(1, (2 * TIER) as usize);
     }

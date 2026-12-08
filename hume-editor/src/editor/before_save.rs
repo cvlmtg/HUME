@@ -388,7 +388,7 @@ impl Editor {
             let (host_scr, mut impl_host) = self.scripting_with_host().expect("checked above");
             host_scr.fire_held_hook(handlers, args, holds, &mut impl_host)
         };
-        self.apply_script_result(fired, hume_scripting::HOOK_ERROR_PREFIX);
+        self.apply_script_result(fired);
         self.commit_ready_writes();
     }
 

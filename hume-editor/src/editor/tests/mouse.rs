@@ -6,10 +6,6 @@ use hume_platform::terminal::MouseReporting;
 use hume_scripting::ScriptValue;
 use pretty_assertions::assert_eq;
 
-fn marker(name: &str) -> ScriptValue {
-    ScriptValue::String(name.to_owned())
-}
-
 /// `tab`'s start column in the synced tabline view, computed the same way
 /// `tabline_click` resolves one, without hardcoding a column.
 fn tab_start_x(ed: &Editor, tab: crate::editor::tab::TabId) -> u16 {

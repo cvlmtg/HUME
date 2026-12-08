@@ -722,9 +722,7 @@ pub(in crate::editor) fn script_rows(
                 content: hume_rope::spanned::SpannedText::plain(s.to_string()),
                 selected_scope: None,
             };
-            let payload = hume_scripting::Rooted::for_test(hume_scripting::ScriptValue::String(
-                s.to_string(),
-            ));
+            let payload = hume_scripting::Rooted::for_test(marker(s));
             (display, payload)
         })
         .collect();
@@ -810,9 +808,7 @@ fn open_live_test_picker(ed: &mut Editor) {
                 truncate: hume_core::TruncateEnd::Head,
                 ..Default::default()
             },
-            on_query_change: hume_scripting::Callback::for_test(
-                hume_scripting::ScriptValue::String("on-query-change".to_owned()),
-            ),
+            on_query_change: hume_scripting::Callback::for_test(marker("on-query-change")),
         },
     )
     .expect("an empty keymap binds no key twice");
@@ -883,6 +879,19 @@ fn open_completion_session(ed: &mut Editor, labels: &[&str]) {
 fn type_chars(ed: &mut Editor, text: &str) {
     for ch in text.chars() {
         ed.feed_key(key(ch));
+    }
+}
+
+/// A script string value, the stand-in tests use for a script's payload.
+pub(in crate::editor) fn marker(name: &str) -> hume_scripting::ScriptValue {
+    hume_scripting::ScriptValue::String(name.to_owned())
+}
+
+/// The text of a script value that is a string, panicking on any other kind.
+pub(in crate::editor) fn payload_str(value: &hume_scripting::ScriptValue) -> &str {
+    match value {
+        hume_scripting::ScriptValue::String(s) => s,
+        other => panic!("expected a string payload, got {other:?}"),
     }
 }
 
@@ -2049,6 +2058,7 @@ mod goto_revision;
 mod horizontal_scroll_follow;
 mod increment;
 mod incremental_parse;
+mod init_budget;
 mod injections_editor;
 mod inline_output;
 mod insert_key;

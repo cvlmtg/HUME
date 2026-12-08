@@ -10,7 +10,9 @@ use hume_core::{BufferId, PaneHandle};
 use hume_rope::position_encoding::{checked_wire_range_to_char_range, checked_wire_to_char};
 
 use crate::builtins::SteelResult;
-use crate::builtins::args::{char_range_value, list_items, list_of, string_arg, symbol_hash};
+use crate::builtins::args::{
+    ABSENT, char_range_value, list_items, list_of, string_arg, symbol_hash,
+};
 use crate::builtins::buffers::live_text;
 use crate::builtins::errors::generic_err;
 use crate::builtins::ids::pane_or_false;
@@ -35,9 +37,7 @@ pub(crate) fn lsp_position_to_char_offset(
     let pos = wire_position(handle.value())?;
     let text = live_text(ctx, bid)?;
     let offset = checked_wire_to_char(text.rope(), pos, encoding);
-    Ok(offset.map_or(SteelVal::BoolV(false), |offset| {
-        SteelVal::IntV(offset.index() as isize)
-    }))
+    Ok(offset.map_or(ABSENT, |offset| SteelVal::IntV(offset.index() as isize)))
 }
 
 /// `(lsp-range->char-range pane range)` → `(hash 'start-char s 'end-char e)` half-open char
@@ -55,7 +55,7 @@ pub(crate) fn lsp_range_to_char_range(
     let range = wire_range(handle.value())?;
     let text = live_text(ctx, bid)?;
     let range = checked_wire_range_to_char_range(text.rope(), range, encoding);
-    Ok(range.map_or(SteelVal::BoolV(false), char_range_value))
+    Ok(range.map_or(ABSENT, char_range_value))
 }
 
 /// `(lsp-label-offsets->text label offsets)` → the slice of `label` that a
@@ -154,7 +154,7 @@ pub(crate) fn lsp_locations_to_places(ctx: &mut SteelCtx, locs: SteelVal) -> Ste
     let rows = decode_places(ctx, locs)?;
     Ok(list_of(rows.into_iter().map(|row| match row {
         LocationPlace::Found(place) => place_hash(place),
-        LocationPlace::Skipped => SteelVal::BoolV(false),
+        LocationPlace::Skipped => ABSENT,
     })))
 }
 

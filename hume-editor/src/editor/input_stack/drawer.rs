@@ -440,7 +440,7 @@ impl EditorState {
 impl super::stack::FiresFalseOnReplace for DrawerLayer {
     fn close_firing_false(self: Box<Self>, state: &mut EditorState) {
         if let DrawerRows::Script(script) = &self.rows {
-            state.queue_script_call(script.call(ScriptValue::Bool(false), self.token));
+            state.queue_script_call(script.call(ScriptValue::ABSENT, self.token));
         }
     }
 }

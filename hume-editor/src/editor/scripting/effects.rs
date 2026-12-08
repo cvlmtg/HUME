@@ -225,17 +225,15 @@ impl Editor {
         }
     }
 
-    /// [`Self::finish_script_session`], reporting an error as
-    /// `{err_prefix}{message}`. `err_prefix` distinguishes which eval failed
-    /// (a hook, a queued call, `init.scm`, a `runtime/` file) in the reported
-    /// message; pass `""` for a caller with nothing to prefix.
+    /// [`Self::finish_script_session`], reporting an error. The message
+    /// names what failed (a hook, a queued call, a paste, the file) as the
+    /// scripting host gave it.
     pub(in crate::editor) fn apply_script_result(
         &mut self,
         result: Result<Vec<Effect>, hume_scripting::EvalError>,
-        err_prefix: &str,
     ) {
         if let Err(message) = self.finish_script_session(result) {
-            self.report(Severity::Error, format!("{err_prefix}{message}"));
+            self.report(Severity::Error, message);
         }
     }
 }

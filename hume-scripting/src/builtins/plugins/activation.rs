@@ -28,7 +28,7 @@ use super::paths::require_program_for_path;
 use crate::SteelCtx;
 use crate::attribution::{EntryFile, EntryId, PluginId};
 use crate::builtins::SteelResult;
-use crate::builtins::args::{optional_steel_error_arg, string_list};
+use crate::builtins::args::{ABSENT, optional_steel_error_arg, string_list};
 use crate::builtins::errors::generic_err;
 use crate::lazy::PluginState;
 use crate::plugin_record::Resolution;
@@ -85,7 +85,7 @@ pub(crate) fn begin_lazy_activation(
     let path = match ctx.registries.lazy_registry.plugins.get(&id) {
         Some(PluginState::Declared { path }) => path.clone(),
         Some(PluginState::Loading | PluginState::Loaded | PluginState::Failed) | None => {
-            return Ok(SteelVal::BoolV(false));
+            return Ok(ABSENT);
         }
     };
 
@@ -218,7 +218,7 @@ pub(crate) fn lazy_command_owner(ctx: &mut SteelCtx, name: String) -> SteelResul
             id.file.as_str().to_string(),
             id.to_string(),
         ])),
-        None => Ok(SteelVal::BoolV(false)),
+        None => Ok(ABSENT),
     }
 }
 

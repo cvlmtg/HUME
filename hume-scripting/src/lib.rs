@@ -52,7 +52,7 @@ pub(crate) mod watchdog;
 // Types the editor and editor tests use directly.
 pub use builtins::ids::{DocPos, DocRange, DocUri, ServerRef};
 pub use command_procs::{CommandProc, MappableProc, TypedProc};
-pub use eval::{CALLBACK_ERROR_PREFIX, HOOK_ERROR_PREFIX, HeldHandlers};
+pub use eval::HeldHandlers;
 pub use host::{PendingCompletionSource, PendingTarget};
 pub use keys::parse_key_stream;
 pub use lazy::PluginStatus;

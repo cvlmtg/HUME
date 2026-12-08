@@ -15,10 +15,6 @@ use hume_scripting::host::{PickerBinding, PickerCommonOpts, PickerOpts, PickerSt
 use hume_scripting::{Rooted, ScriptValue};
 use hume_ui::picker_panel::panel_geometry;
 
-fn marker(name: &str) -> ScriptValue {
-    ScriptValue::String(name.to_owned())
-}
-
 fn binding(key: KeyEvent, name: &str) -> PickerBinding {
     PickerBinding {
         spec: name.to_string(),
@@ -69,13 +65,6 @@ fn selected(ed: &Editor) -> usize {
         .picker()
         .expect("a picker is open")
         .selected()
-}
-
-fn payload_str(v: &ScriptValue) -> &str {
-    match v {
-        ScriptValue::String(s) => s,
-        other => panic!("expected a string payload, got {other:?}"),
-    }
 }
 
 fn callback_name(v: &ScriptValue) -> &str {

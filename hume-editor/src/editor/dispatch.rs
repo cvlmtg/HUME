@@ -287,13 +287,9 @@ impl Editor {
         body: hume_scripting::ScriptTypedCmdBody,
         input: &crate::editor::registry::Accepted,
     ) -> Result<(), CommandError> {
-        // Scheme-idiomatic absence: an untyped argument is `#f`, not a
-        // sentinel string or a fabricated count; a lambda that only cares
-        // whether an arg was given writes a plain `(if arg …)` guard.
-        let arg_val = match input.arg() {
-            Some(s) => ScriptValue::String(s.to_owned()),
-            None => ScriptValue::Bool(false),
-        };
+        let arg_val = input
+            .arg()
+            .map_or(ScriptValue::ABSENT, |s| ScriptValue::String(s.to_owned()));
         let effective_args = marshal_leading_args(
             body.arity,
             body.is_variadic,

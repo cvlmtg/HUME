@@ -15,7 +15,7 @@ use hume_core::{PaneHandle, Severity};
 
 use super::SteelResult;
 use super::args::{
-    CHAR_OFFSET, END_CHAR, START_CHAR, hash_entry, hash_list, list_items, list_of,
+    ABSENT, CHAR_OFFSET, END_CHAR, START_CHAR, hash_entry, hash_list, list_items, list_of,
     optional_generation_arg, optional_string_arg, optional_text_ref_arg, single_key_arg,
     string_arg, string_list, strings_arg, under_cwd,
 };
@@ -117,7 +117,7 @@ pub(crate) fn goto_location(ctx: &mut SteelCtx, pane: ShownHandle, loc: SteelVal
                 ctx.host
                     .require(|h| h.edits())?
                     .goto_location_buffer(pane, handle.buffer(), char_offset)
-                    .map(|shown| SteelPane::new(shown).into_steel_val())
+                    .map(|shown| SteelPane(shown).into_steel_val())
                     .map_err(generic_err)
             } else {
                 if fields.optional(CHAR_OFFSET).is_some() {
@@ -309,7 +309,7 @@ pub(crate) fn paste_plan(ctx: &mut SteelCtx) -> SteelResult {
     ctx.paste_handlers = paste_handlers(ctx, &audience).cloned().collect();
     let handlers = ctx.paste_handlers.len();
     let requests = q.requests.into_iter().map(|(text, replaced)| {
-        let replaced = replaced.map_or(SteelVal::BoolV(false), |r| SteelVal::StringV(r.into()));
+        let replaced = replaced.map_or(ABSENT, |r| SteelVal::StringV(r.into()));
         list_of([SteelVal::StringV(text.into()), replaced])
     });
     Ok(list_of([
@@ -339,13 +339,13 @@ pub(crate) fn enter_paste_handler(ctx: &mut SteelCtx, i: usize) -> SteelResult {
 pub(crate) fn paste_result(ctx: &mut SteelCtx, value: SteelVal) -> SteelResult {
     if let Some(refused) = ctx.host.take_refusal() {
         paste_handler_failed(ctx, refused)?;
-        return Ok(SteelVal::BoolV(false));
+        return Ok(ABSENT);
     }
     if optional_text_ref_arg(&value, "on-paste").is_ok() {
         return Ok(value);
     }
     paste_handler_failed(ctx, format!("returned {value}, not a string or #f"))?;
-    Ok(SteelVal::BoolV(false))
+    Ok(ABSENT)
 }
 
 /// `(%apply-paste! answers)`: lands the waiting paste with `answers`, the

@@ -6,7 +6,6 @@
 use super::*;
 use crate::editor::buffer::{DiskCheckTrigger, DiskState};
 use crate::editor::input_stack::MenuLayer;
-use hume_scripting::ScriptValue;
 use pretty_assertions::assert_eq;
 
 // ── No-op guards ──────────────────────────────────────────────────────────
@@ -181,10 +180,6 @@ fn sift_mode_paste_triggers_live_sift() {
 }
 
 // ── Overlays ──────────────────────────────────────────────────────────────
-
-fn marker(name: &str) -> ScriptValue {
-    ScriptValue::String(name.to_owned())
-}
 
 #[test]
 fn picker_paste_lands_flattened_in_the_query_and_fires_one_query_change() {

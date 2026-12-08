@@ -51,8 +51,10 @@ impl Rooted {
     /// test that stands in for a value a script handed over.
     #[cfg(any(test, feature = "test-util"))]
     pub fn for_test(value: ScriptValue) -> Self {
-        let mut roots = Vec::new();
-        Self::new(value.into_steel(&mut roots))
+        crate::value::ArgConverter::default()
+            .convert_rooted(vec![value])
+            .pop()
+            .expect("one value per argument")
     }
 
     /// The held value read back as data: a boolean, integer, character or
@@ -60,7 +62,7 @@ impl Rooted {
     /// same way, and any other value as `Held` of itself.
     #[cfg(any(test, feature = "test-util"))]
     pub fn read_for_test(&self) -> ScriptValue {
-        read_steel(self.value()).unwrap_or_else(|| ScriptValue::Held(self.clone()))
+        read_steel(self.value())
     }
 
     #[cfg(test)]
@@ -69,25 +71,17 @@ impl Rooted {
     }
 }
 
-/// `value` as [`Rooted::read_for_test`] reads it, `None` for a value that
-/// reads as `Held`.
+/// `value` as [`Rooted::read_for_test`] reads it.
 #[cfg(any(test, feature = "test-util"))]
-fn read_steel(value: &SteelVal) -> Option<ScriptValue> {
-    Some(match value {
+fn read_steel(value: &SteelVal) -> ScriptValue {
+    match value {
         SteelVal::BoolV(b) => ScriptValue::Bool(*b),
         SteelVal::IntV(n) => ScriptValue::Int(*n as i64),
         SteelVal::CharV(c) => ScriptValue::Char(*c),
         SteelVal::StringV(s) => ScriptValue::String(s.as_str().to_owned()),
-        SteelVal::ListV(items) => ScriptValue::List(
-            items
-                .iter()
-                .map(|item| {
-                    read_steel(item).unwrap_or_else(|| ScriptValue::Held(Rooted::new(item.clone())))
-                })
-                .collect(),
-        ),
-        _ => return None,
-    })
+        SteelVal::ListV(items) => ScriptValue::List(items.iter().map(read_steel).collect()),
+        _ => ScriptValue::Held(Rooted::new(value.clone())),
+    }
 }
 
 /// Equal when the held values are `equal?`.
@@ -188,10 +182,12 @@ impl ScriptCall {
         Self { callback, args }
     }
 
+    #[cfg(any(test, feature = "test-util"))]
     pub fn proc(&self) -> &Rooted {
         self.callback.proc()
     }
 
+    #[cfg(any(test, feature = "test-util"))]
     pub fn args(&self) -> &[ScriptValue] {
         &self.args
     }

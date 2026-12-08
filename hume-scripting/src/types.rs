@@ -308,6 +308,14 @@ impl From<String> for EvalError {
     }
 }
 
+impl EvalError {
+    /// `self` with `prefix` ahead of its message, naming what failed.
+    pub(crate) fn prefixed(mut self, prefix: &str) -> Self {
+        self.message.insert_str(0, prefix);
+        self
+    }
+}
+
 impl std::fmt::Display for EvalError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(&self.message)

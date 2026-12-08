@@ -58,9 +58,9 @@ fn diff_buffer_lines_diffs_the_live_buffer_against_the_ref() {
 /// registered closure), before `diff_buffer_lines`'s body (and thus
 /// `BufferHost::live_text`) ever runs. Errors raised inside a
 /// `define-command!` body surface as a `Severity::Error` message-log entry
-/// prefixed `"callback error: "` (`event/pump.rs`'s `run_call_batch`
-/// → `apply_script_result`), not as a Rust panic or a silent no-op. Hence
-/// checking the log instead of a `run_probe` boolean.
+/// prefixed `"callback error: "` (`run_script_calls`, reached from
+/// `event/pump.rs`'s `run_call_batch`), not as a Rust panic or a silent
+/// no-op. Hence checking the log instead of a `run_probe` boolean.
 #[test]
 fn diff_buffer_lines_on_a_stale_bid_raises_invalid_buffer_id() {
     let tmp = tempfile::tempdir().unwrap();

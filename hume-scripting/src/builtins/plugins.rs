@@ -21,7 +21,9 @@ use crate::{
 };
 
 use super::SteelResult;
-use super::args::{list_items, list_to_strings, optional_string_arg, string_list, symbol_hash};
+use super::args::{
+    ABSENT, list_items, list_to_strings, optional_string_arg, string_list, symbol_hash,
+};
 use super::errors::generic_err;
 use crate::host::check_lazy_claim;
 use paths::{
@@ -328,7 +330,7 @@ pub(crate) fn resolve_plugin_path(ctx: &mut SteelCtx, name: String) -> SteelResu
     let path = entry_path(ctx.dirs, &EntryId::main(plugin_id)).map_err(generic_err)?;
     match path {
         Some(p) => Ok(SteelVal::StringV(p.to_string_lossy().into_owned().into())),
-        None => Ok(SteelVal::BoolV(false)),
+        None => Ok(ABSENT),
     }
 }
 
@@ -378,11 +380,11 @@ pub(crate) fn load_plugin(
         .is_some()
         || ctx.registries.lazy_registry.declares_plugin(&plugin_id)
     {
-        return Ok(SteelVal::BoolV(false));
+        return Ok(ABSENT);
     }
     let Some(dir) = installed_plugin_dir(&plugin_id, ctx.dirs).map_err(generic_err)? else {
         mark_absent(ctx, &plugin_id, &name, "load-plugin!")?;
-        return Ok(SteelVal::BoolV(false));
+        return Ok(ABSENT);
     };
 
     let manifest_path = dir.join("manifest.scm");
@@ -461,7 +463,7 @@ pub(crate) fn declared_plugin_ref(ctx: &mut SteelCtx, name: String) -> SteelResu
     let plugin_id = PluginId::parse_installed(&name).map_err(generic_err)?;
     Ok(match ctx.registries.plugin_records.git_ref(&plugin_id) {
         Some(git_ref) => SteelVal::StringV(git_ref.into()),
-        None => SteelVal::BoolV(false),
+        None => ABSENT,
     })
 }
 
@@ -509,7 +511,7 @@ pub(crate) fn plugin_dir(ctx: &mut SteelCtx) -> SteelResult {
     let dir = plugin_dir_for_id(calling_plugin(ctx)?, ctx.dirs);
     Ok(match dir {
         Some(d) => SteelVal::StringV(d.to_string_lossy().into_owned().into()),
-        None => SteelVal::BoolV(false),
+        None => ABSENT,
     })
 }
 

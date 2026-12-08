@@ -470,7 +470,7 @@ impl Editor {
         };
         // A hook body's own `call!` to an `#:inline-output` command is
         // closed here too.
-        self.apply_script_result(result, hume_scripting::HOOK_ERROR_PREFIX);
+        self.apply_script_result(result);
     }
 
     /// Run one contiguous run of queued `Call` items through
@@ -482,7 +482,7 @@ impl Editor {
         };
         let result = host_scr.run_script_calls(calls, &mut impl_host);
         let ran = result.is_ok();
-        self.apply_script_result(result, hume_scripting::CALLBACK_ERROR_PREFIX);
+        self.apply_script_result(result);
         ran
     }
 

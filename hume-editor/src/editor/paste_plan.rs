@@ -399,7 +399,7 @@ impl Editor {
             host.finish_paste(&mut impl_host)
         };
         let finished = result.is_ok();
-        self.apply_script_result(result, "on-paste: ");
+        self.apply_script_result(result);
         finished
     }
 
