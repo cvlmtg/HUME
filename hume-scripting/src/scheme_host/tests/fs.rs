@@ -22,6 +22,23 @@ const FS_NAMES: &[&str] = &[
     "try-lock-file!",
     "unlock-file!",
     "read-data-file",
+    "dir?",
+    "file?",
+    "symlink?",
+    "dir-entries",
+    "make-dir!",
+    "remove-dir!",
+    "remove-file!",
+    "rename-file!",
+    "read-file",
+    "write-file!",
+    "path-parent",
+    "path-file-name",
+    "path-absolute?",
+    "path-separator",
+    "stems-with-suffix",
+    "data-file-names",
+    "data-file",
 ];
 
 /// A host whose interaction environment imports `(hume fs)`, and whose
@@ -541,4 +558,318 @@ fn read_data_file_of_a_missing_file_is_a_file_error() {
         &mut host,
         &format!("(guard (e ((file-error? e) #t)) (read-data-file {missing}) #f)"),
     );
+}
+
+#[test]
+fn a_relative_path_is_taken_against_the_editors_working_directory() {
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::write(tmp.path().join("a.txt"), "hello").unwrap();
+    assert_ne!(
+        std::env::current_dir().unwrap().canonicalize().unwrap(),
+        tmp.path().canonicalize().unwrap()
+    );
+    let (mut host, mut editor) = (fs_host(), site(&tmp));
+    holds_on(&mut host, &mut editor, "(file? \"a.txt\")");
+    assert_eq!(
+        text_on(&mut host, &mut editor, "(read-file \"a.txt\")"),
+        Some("hello".to_owned())
+    );
+}
+
+#[test]
+fn path_parts_are_what_path_gives() {
+    let mut host = fs_host();
+    for (source, expected) in [
+        ("(path-parent \"a/b\")", Some("a")),
+        ("(path-parent \"/\")", None),
+        ("(path-parent \"foo\")", Some("")),
+        ("(path-file-name \"a/b.scm\")", Some("b.scm")),
+        ("(path-file-name \"/\")", None),
+        ("(path-separator)", Some(MAIN_SEPARATOR_STR)),
+    ] {
+        assert_eq!(
+            string_or_false(&mut host, source),
+            expected.map(str::to_owned),
+            "{source}"
+        );
+    }
+    holds(&mut host, "(eq? (path-absolute? \"a\") #f)");
+    #[cfg(unix)]
+    holds(&mut host, "(eq? (path-absolute? \"/a\") #t)");
+    assert_eq!(
+        refusal(&mut host, "(path-parent 5)"),
+        "path: expected a string 5"
+    );
+}
+
+#[test]
+fn queries_answer_for_a_directory_a_file_and_a_missing_path() {
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::create_dir(tmp.path().join("d")).unwrap();
+    std::fs::write(tmp.path().join("f"), "").unwrap();
+    let (mut host, mut editor) = (fs_host(), site(&tmp));
+    for (path, is_dir, is_file) in [
+        ("d", true, false),
+        ("f", false, true),
+        ("missing", false, false),
+    ] {
+        for (procedure, expected) in [("dir?", is_dir), ("file?", is_file), ("symlink?", false)] {
+            holds_on(
+                &mut host,
+                &mut editor,
+                &format!(
+                    "(eq? ({procedure} {path:?}) {})",
+                    if expected { "#t" } else { "#f" }
+                ),
+            );
+        }
+    }
+}
+
+#[test]
+fn dir_entries_are_the_sorted_names_in_a_directory() {
+    let tmp = tempfile::tempdir().unwrap();
+    for name in ["b", "a", "c"] {
+        std::fs::write(tmp.path().join(name), "").unwrap();
+    }
+    let (mut host, mut editor) = (fs_host(), site(&tmp));
+    assert_eq!(
+        strings_on(&mut host, &mut editor, "(dir-entries \".\")"),
+        ["a", "b", "c"]
+    );
+}
+
+#[test]
+fn directories_and_files_are_made_replaced_moved_and_removed() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (mut host, mut editor) = (fs_host(), site(&tmp));
+    run_on(
+        &mut host,
+        &mut editor,
+        "(make-dir! \"x/y/z\") (make-dir! \"x/y/z\")",
+    );
+    assert!(tmp.path().join("x/y/z").is_dir());
+
+    run_on(&mut host, &mut editor, "(write-file! \"x/f\" \"one\")");
+    assert_eq!(
+        std::fs::read_to_string(tmp.path().join("x/f")).unwrap(),
+        "one"
+    );
+    run_on(&mut host, &mut editor, "(write-file! \"x/f\" \"two\")");
+    assert_eq!(
+        text_on(&mut host, &mut editor, "(read-file \"x/f\")"),
+        Some("two".to_owned())
+    );
+
+    run_on(&mut host, &mut editor, "(rename-file! \"x/f\" \"x/g\")");
+    assert!(!tmp.path().join("x/f").exists());
+    assert!(tmp.path().join("x/g").is_file());
+
+    run_on(
+        &mut host,
+        &mut editor,
+        "(remove-file! \"x/g\") (remove-file! \"x/g\") (remove-dir! \"x\") (remove-dir! \"x\")",
+    );
+    assert!(!tmp.path().join("x").exists());
+}
+
+#[test]
+fn a_failed_file_operation_is_a_file_error() {
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::write(tmp.path().join("file"), "").unwrap();
+    let (mut host, mut editor) = (fs_host(), site(&tmp));
+    for call in [
+        "(dir-entries \"missing\")",
+        "(read-file \"missing\")",
+        "(write-file! \"missing/f\" \"x\")",
+        "(rename-file! \"missing\" \"other\")",
+        "(make-dir! \"file/sub\")",
+        "(stems-with-suffix \"file\" \".scm\")",
+        "(data-file-names \"file\")",
+        "(data-file \"file\" \"x\")",
+    ] {
+        holds_on(
+            &mut host,
+            &mut editor,
+            &format!("(guard (e ((file-error? e) #t)) {call} #f)"),
+        );
+    }
+}
+
+#[test]
+fn a_file_error_names_the_path_and_a_rename_names_both() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (mut host, mut editor) = (fs_host(), site(&tmp));
+    let missing = tmp.path().join("missing");
+    let message = refusal_on(&mut host, &mut editor, "(read-file \"missing\")");
+    assert!(
+        message.contains(&missing.display().to_string()),
+        "{message}"
+    );
+    let message = refusal_on(
+        &mut host,
+        &mut editor,
+        "(rename-file! \"missing\" \"other\")",
+    );
+    assert!(
+        message.contains(&format!(
+            "{} -> {}",
+            missing.display(),
+            tmp.path().join("other").display()
+        )),
+        "{message}"
+    );
+}
+
+#[test]
+fn a_directory_that_cannot_be_deleted_is_a_file_error_naming_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::write(tmp.path().join("file"), "").unwrap();
+    let (mut host, mut editor) = (fs_host(), site(&tmp));
+    let file = scheme_literal(&tmp.path().join("file"));
+    holds_on(
+        &mut host,
+        &mut editor,
+        &format!(
+            "(guard (e ((file-error? e) (equal? (error-object-irritants e) (list {file})))) (remove-dir! {file}) #f)"
+        ),
+    );
+}
+
+/// `a.scm`, `a-b.scm`, `b.scm`, `.scm` and `c.txt` in `dir/data`, and `x.scm`
+/// beside it.
+fn data_tree() -> tempfile::TempDir {
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::create_dir(tmp.path().join("data")).unwrap();
+    for file in [
+        "data/a.scm",
+        "data/a-b.scm",
+        "data/b.scm",
+        "data/.scm",
+        "data/c.txt",
+        "x.scm",
+    ] {
+        std::fs::write(tmp.path().join(file), "").unwrap();
+    }
+    tmp
+}
+
+#[test]
+fn data_file_names_are_the_sorted_stems_of_the_scm_files() {
+    let tmp = data_tree();
+    let (mut host, mut editor) = (fs_host(), site(&tmp));
+    assert_eq!(
+        strings_on(&mut host, &mut editor, "(data-file-names \"data\")"),
+        ["a", "a-b", "b"]
+    );
+    assert_eq!(
+        strings_on(&mut host, &mut editor, "(data-file-names \"missing\")"),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn a_data_file_is_found_by_its_exact_name_inside_its_directory() {
+    let tmp = data_tree();
+    let (mut host, mut editor) = (fs_host(), site(&tmp));
+    let joined = |dir: &str, file: &str| format!("{dir}{MAIN_SEPARATOR_STR}{file}");
+    assert_eq!(
+        text_on(&mut host, &mut editor, "(data-file \"data\" \"a-b\")"),
+        Some(joined("data", "a-b.scm"))
+    );
+    let absolute = scheme_literal(&tmp.path().join("data"));
+    assert_eq!(
+        text_on(
+            &mut host,
+            &mut editor,
+            &format!("(data-file {absolute} \"a\")")
+        ),
+        Some(joined(
+            &tmp.path().join("data").display().to_string(),
+            "a.scm"
+        ))
+    );
+    for source in [
+        "(data-file \"data\" \"zz\")",
+        "(data-file \"data\" \"../x\")",
+        "(data-file \"missing\" \"a\")",
+        "(data-file \"data\" \"c\")",
+    ] {
+        assert_eq!(text_on(&mut host, &mut editor, source), None, "{source}");
+    }
+}
+
+#[test]
+fn stems_with_suffix_cuts_the_suffix_and_sorts_after_the_cut() {
+    let tmp = tempfile::tempdir().unwrap();
+    for file in ["y.toml", "x.toml", ".toml", "z.txt", "a-b.toml", "a.toml"] {
+        std::fs::write(tmp.path().join(file), "").unwrap();
+    }
+    let (mut host, mut editor) = (fs_host(), site(&tmp));
+    assert_eq!(
+        strings_on(
+            &mut host,
+            &mut editor,
+            "(stems-with-suffix \".\" \".toml\")"
+        ),
+        ["a", "a-b", "x", "y"]
+    );
+}
+
+#[cfg(unix)]
+mod unix {
+    use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_data_file_is_not_found_by_the_lossy_text_of_a_non_utf8_name() {
+        use std::os::unix::ffi::OsStrExt;
+        let tmp = data_tree();
+        std::fs::write(
+            tmp.path()
+                .join("data")
+                .join(std::ffi::OsStr::from_bytes(b"z\xFF.scm")),
+            "",
+        )
+        .unwrap();
+        let (mut host, mut editor) = (fs_host(), site(&tmp));
+        assert_eq!(
+            text_on(&mut host, &mut editor, "(data-file \"data\" \"z\\xFFFD;\")"),
+            None
+        );
+    }
+
+    #[test]
+    fn symlinks_answer_as_the_link_and_as_what_it_points_at() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::create_dir(tmp.path().join("d")).unwrap();
+        std::fs::write(tmp.path().join("f"), "").unwrap();
+        std::os::unix::fs::symlink("d", tmp.path().join("to-dir")).unwrap();
+        std::os::unix::fs::symlink("f", tmp.path().join("to-file")).unwrap();
+        std::os::unix::fs::symlink("gone", tmp.path().join("dangling")).unwrap();
+        let (mut host, mut editor) = (fs_host(), site(&tmp));
+        for (path, is_dir, is_file, is_symlink) in [
+            ("d", true, false, false),
+            ("f", false, true, false),
+            ("to-dir", true, false, true),
+            ("to-file", false, true, true),
+            ("dangling", false, false, true),
+            ("missing", false, false, false),
+        ] {
+            for (procedure, expected) in [
+                ("dir?", is_dir),
+                ("file?", is_file),
+                ("symlink?", is_symlink),
+            ] {
+                holds_on(
+                    &mut host,
+                    &mut editor,
+                    &format!(
+                        "(eq? ({procedure} {path:?}) {})",
+                        if expected { "#t" } else { "#f" }
+                    ),
+                );
+            }
+        }
+    }
 }

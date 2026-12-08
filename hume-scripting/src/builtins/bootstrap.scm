@@ -316,28 +316,9 @@
 (define (%language-data-all? ok? items)
   (or (null? items) (and (ok? (car items)) (%language-data-all? ok? (cdr items)))))
 
-(define (stems-with-suffix dir suffix)
-  (if (not (path-exists? dir))
-      '()
-      (let ((slen (string-length suffix)))
-        (sort (map (lambda (f) (substring f 0 (- (string-length f) slen)))
-                   (filter (lambda (f) (and (ends-with? f suffix)
-                                            (> (string-length f) slen)))
-                           (map file-name (read-dir dir))))
-              string<?))))
-
 (define (%language-data-dir)
   (let ((runtime (runtime-dir)))
     (and runtime (path-join runtime "scheme" "languages"))))
-
-(define (data-file-names dir)
-  (stems-with-suffix dir ".scm"))
-
-(define (data-file dir name)
-  (let ((file (string-append name ".scm")))
-    (and (path-exists? dir)
-         (member file (map file-name (read-dir dir)))
-         (path-join dir file))))
 
 (define (error-text err)
   (if (error-object? err)

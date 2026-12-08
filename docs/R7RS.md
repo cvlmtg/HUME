@@ -897,7 +897,7 @@ own.
     source spans; the `Host` behind the current ports, the clock and the
     environment; the include and library resolvers; the editor's handles as opaque
     values; argument decoding; and JSON. Its tests run it without an editor.
-24. [ ] **HUME's small libraries.** `(hume fs)`, `(hume process)`, `(hume platform)`
+24. [x] **HUME's small libraries.** `(hume fs)`, `(hume process)`, `(hume platform)`
     and `(hume text)` as libraries of natives of the new host: the filesystem,
     processes, the platform, and the text procedures SRFI 152 lacks, with the API
     **The scripting API** sets.

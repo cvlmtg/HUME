@@ -1,4 +1,4 @@
-//! `(hume fs)`: the directories, paths and locks of a script, over the
+//! `(hume fs)`: the directories, paths, files and locks of a script, over the
 //! natives of `(hume %fs)`.
 //!
 //! `(hume %fs)` holds every procedure that is a native. `(hume fs)` is a
@@ -6,12 +6,18 @@
 //! declarations are in `fs.scm`, and the export list is built from the
 //! native table, so the two cannot name different procedures.
 
+use std::path::Path;
+
 use hume_platform::path::{completion_entries, is_safe_segment};
 use hume_scheme::{Arity, Error, Heap, NamedParameter, Native, Parameters, Value};
 
 use super::{raise, raise_fs};
 use crate::ScriptValue;
-use crate::procedures::fs::{first_path_outside, path_join, path_to_display, replace_dir};
+use crate::procedures::RunContext;
+use crate::procedures::fs::{
+    FsError, data_file, data_file_names, dir_entries, first_path_outside, path_join,
+    path_to_display, remove_dir_tree_if_present, replace_dir, stems_with_suffix,
+};
 use crate::scheme_host::{ScriptCtx, ScriptEmbedding, convert, decode};
 
 /// The library of natives `(hume fs)` re-exports.
@@ -49,6 +55,23 @@ pub(in crate::scheme_host) const NATIVES: &[Native<ScriptEmbedding>] = &[
     Native::<ScriptEmbedding>::new("path-entries", Arity::Exactly(2), path_entries),
     Native::<ScriptEmbedding>::new("try-lock-file!", Arity::Exactly(1), try_lock_file),
     Native::<ScriptEmbedding>::new("unlock-file!", Arity::Exactly(1), unlock_file),
+    Native::<ScriptEmbedding>::new("dir?", Arity::Exactly(1), is_dir),
+    Native::<ScriptEmbedding>::new("file?", Arity::Exactly(1), is_file),
+    Native::<ScriptEmbedding>::new("symlink?", Arity::Exactly(1), is_symlink),
+    Native::<ScriptEmbedding>::new("dir-entries", Arity::Exactly(1), dir_entries_native),
+    Native::<ScriptEmbedding>::new("make-dir!", Arity::Exactly(1), make_dir),
+    Native::<ScriptEmbedding>::new("remove-dir!", Arity::Exactly(1), remove_dir),
+    Native::<ScriptEmbedding>::new("remove-file!", Arity::Exactly(1), remove_file),
+    Native::<ScriptEmbedding>::new("rename-file!", Arity::Exactly(2), rename_file),
+    Native::<ScriptEmbedding>::new("read-file", Arity::Exactly(1), read_file),
+    Native::<ScriptEmbedding>::new("write-file!", Arity::Exactly(2), write_file),
+    Native::<ScriptEmbedding>::new("path-parent", Arity::Exactly(1), path_parent),
+    Native::<ScriptEmbedding>::new("path-file-name", Arity::Exactly(1), path_file_name),
+    Native::<ScriptEmbedding>::new("path-absolute?", Arity::Exactly(1), path_absolute),
+    Native::<ScriptEmbedding>::new("path-separator", Arity::Exactly(0), path_separator),
+    Native::<ScriptEmbedding>::new("stems-with-suffix", Arity::Exactly(2), stems),
+    Native::<ScriptEmbedding>::new("data-file-names", Arity::Exactly(1), data_file_stems),
+    Native::<ScriptEmbedding>::new("data-file", Arity::Exactly(2), data_file_path),
 ];
 
 /// The source of `(hume fs)`: the natives of `(hume %fs)` re-exported, then
@@ -62,6 +85,14 @@ pub(in crate::scheme_host) fn source() -> String {
     format!(
         "(define-library (hume fs)\n(import (hume %fs))\n(export {exports})\n{})",
         include_str!("fs.scm")
+    )
+}
+
+/// A list of `strings`.
+fn string_list(heap: &mut Heap, strings: Vec<String>) -> Value {
+    convert::script_value(
+        heap,
+        ScriptValue::List(strings.into_iter().map(ScriptValue::String).collect()),
     )
 }
 
@@ -181,11 +212,7 @@ fn path_entries(
 ) -> Result<Value, Error> {
     let dir = ctx.path_arg(heap, arguments[0], "dir")?;
     let prefix = decode::string(heap, arguments[1], "prefix")?;
-    let entries = completion_entries(&dir, &prefix, false);
-    Ok(convert::script_value(
-        heap,
-        ScriptValue::List(entries.into_iter().map(ScriptValue::String).collect()),
-    ))
+    Ok(string_list(heap, completion_entries(&dir, &prefix, false)))
 }
 
 /// `(try-lock-file! path)`: see
@@ -208,4 +235,193 @@ fn unlock_file(
     let path = ctx.path_arg(heap, arguments[0], "path")?;
     ctx.locks.unlock(&path).map_err(raise)?;
     Ok(Value::Unspecified)
+}
+
+/// `(dir? path)`: whether `path`, links followed, is a directory.
+fn is_dir(ctx: &mut ScriptCtx<'_>, heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
+    let path = ctx.path_arg(heap, arguments[0], "path")?;
+    Ok(Value::Bool(path.is_dir()))
+}
+
+/// `(file? path)`: whether `path`, links followed, is a regular file.
+fn is_file(ctx: &mut ScriptCtx<'_>, heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
+    let path = ctx.path_arg(heap, arguments[0], "path")?;
+    Ok(Value::Bool(path.is_file()))
+}
+
+/// `(symlink? path)`: whether `path` itself is a symbolic link.
+fn is_symlink(
+    ctx: &mut ScriptCtx<'_>,
+    heap: &mut Heap,
+    arguments: &[Value],
+) -> Result<Value, Error> {
+    let path = ctx.path_arg(heap, arguments[0], "path")?;
+    Ok(Value::Bool(
+        std::fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.is_symlink()),
+    ))
+}
+
+/// `(dir-entries dir)`: see [`dir_entries`].
+fn dir_entries_native(
+    ctx: &mut ScriptCtx<'_>,
+    heap: &mut Heap,
+    arguments: &[Value],
+) -> Result<Value, Error> {
+    let dir = ctx.path_arg(heap, arguments[0], "dir")?;
+    let names = dir_entries(&dir).map_err(raise_fs)?;
+    Ok(string_list(heap, names))
+}
+
+/// `(make-dir! dir)`: creates `dir` and its missing parents.
+fn make_dir(ctx: &mut ScriptCtx<'_>, heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
+    let dir = ctx.path_arg(heap, arguments[0], "dir")?;
+    std::fs::create_dir_all(&dir).map_err(|e| file_error(&dir, &e))?;
+    Ok(Value::Unspecified)
+}
+
+/// `(remove-dir! dir)`: deletes `dir` and everything in it, a missing one
+/// included, with the budget stopped while the OS works. A failure names
+/// `dir` as its irritant.
+fn remove_dir(
+    ctx: &mut ScriptCtx<'_>,
+    heap: &mut Heap,
+    arguments: &[Value],
+) -> Result<Value, Error> {
+    let dir = ctx.path_arg(heap, arguments[0], "dir")?;
+    ctx.while_waiting(|| remove_dir_tree_if_present(&dir))
+        .map_err(|e| {
+            let shown = Value::String(heap.alloc_string(dir.display().to_string()));
+            Error::file(e.to_string(), [shown])
+        })?;
+    Ok(Value::Unspecified)
+}
+
+/// `(remove-file! path)`: deletes the file, a missing one included.
+fn remove_file(
+    ctx: &mut ScriptCtx<'_>,
+    heap: &mut Heap,
+    arguments: &[Value],
+) -> Result<Value, Error> {
+    let path = ctx.path_arg(heap, arguments[0], "path")?;
+    match std::fs::remove_file(&path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(file_error(&path, &e)),
+        _ => Ok(Value::Unspecified),
+    }
+}
+
+/// `(rename-file! from to)`: renames as the operating system does.
+fn rename_file(
+    ctx: &mut ScriptCtx<'_>,
+    heap: &mut Heap,
+    arguments: &[Value],
+) -> Result<Value, Error> {
+    let from = ctx.path_arg(heap, arguments[0], "from")?;
+    let to = ctx.path_arg(heap, arguments[1], "to")?;
+    std::fs::rename(&from, &to).map_err(|e| raise_fs(FsError::between(&from, &to, &e)))?;
+    Ok(Value::Unspecified)
+}
+
+/// `(read-file path)`: the whole text of the file.
+fn read_file(
+    ctx: &mut ScriptCtx<'_>,
+    heap: &mut Heap,
+    arguments: &[Value],
+) -> Result<Value, Error> {
+    let path = ctx.path_arg(heap, arguments[0], "path")?;
+    let text = std::fs::read_to_string(&path).map_err(|e| file_error(&path, &e))?;
+    Ok(Value::String(heap.alloc_string(text)))
+}
+
+/// `(write-file! path text)`: creates the file with `text`, or replaces its
+/// content.
+fn write_file(
+    ctx: &mut ScriptCtx<'_>,
+    heap: &mut Heap,
+    arguments: &[Value],
+) -> Result<Value, Error> {
+    let path = ctx.path_arg(heap, arguments[0], "path")?;
+    let text = decode::string(heap, arguments[1], "text")?;
+    std::fs::write(&path, &*text).map_err(|e| file_error(&path, &e))?;
+    Ok(Value::Unspecified)
+}
+
+/// `(path-parent path)`: the parent `Path::parent` gives the path as written,
+/// or `#f`.
+fn path_parent(
+    _: &mut ScriptCtx<'_>,
+    heap: &mut Heap,
+    arguments: &[Value],
+) -> Result<Value, Error> {
+    let path = decode::string(heap, arguments[0], "path")?.into_owned();
+    Ok(text_or_absent(heap, Path::new(&path).parent()))
+}
+
+/// `(path-file-name path)`: the last segment `Path::file_name` gives the path
+/// as written, or `#f`.
+fn path_file_name(
+    _: &mut ScriptCtx<'_>,
+    heap: &mut Heap,
+    arguments: &[Value],
+) -> Result<Value, Error> {
+    let path = decode::string(heap, arguments[0], "path")?.into_owned();
+    Ok(text_or_absent(
+        heap,
+        Path::new(&path).file_name().map(Path::new),
+    ))
+}
+
+/// `(path-absolute? path)`: `Path::is_absolute` of the path as written.
+fn path_absolute(
+    _: &mut ScriptCtx<'_>,
+    heap: &mut Heap,
+    arguments: &[Value],
+) -> Result<Value, Error> {
+    let path = decode::string(heap, arguments[0], "path")?;
+    Ok(Value::Bool(Path::new(&*path).is_absolute()))
+}
+
+/// `(path-separator)`: the operating system's separator.
+fn path_separator(_: &mut ScriptCtx<'_>, heap: &mut Heap, _: &[Value]) -> Result<Value, Error> {
+    Ok(Value::String(
+        heap.alloc_string(std::path::MAIN_SEPARATOR_STR.to_owned()),
+    ))
+}
+
+/// `(stems-with-suffix dir suffix)`: see [`stems_with_suffix`].
+fn stems(ctx: &mut ScriptCtx<'_>, heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
+    let dir = ctx.path_arg(heap, arguments[0], "dir")?;
+    let suffix = decode::string(heap, arguments[1], "suffix")?;
+    let names = stems_with_suffix(&dir, &suffix).map_err(raise_fs)?;
+    Ok(string_list(heap, names))
+}
+
+/// `(data-file-names dir)`: see [`data_file_names`].
+fn data_file_stems(
+    ctx: &mut ScriptCtx<'_>,
+    heap: &mut Heap,
+    arguments: &[Value],
+) -> Result<Value, Error> {
+    let dir = ctx.path_arg(heap, arguments[0], "dir")?;
+    let names = data_file_names(&dir).map_err(raise_fs)?;
+    Ok(string_list(heap, names))
+}
+
+/// `(data-file dir name)`: see [`data_file`].
+fn data_file_path(
+    ctx: &mut ScriptCtx<'_>,
+    heap: &mut Heap,
+    arguments: &[Value],
+) -> Result<Value, Error> {
+    let dir = decode::string(heap, arguments[0], "dir")?.into_owned();
+    let name = decode::string(heap, arguments[1], "name")?;
+    let found = data_file(ctx, &dir, &name).map_err(raise_fs)?;
+    Ok(convert::script_value(
+        heap,
+        found.map_or(ScriptValue::ABSENT, ScriptValue::String),
+    ))
+}
+
+/// The error of the failed operation `error` on `path`.
+fn file_error(path: &Path, error: &std::io::Error) -> Error {
+    raise_fs(FsError::at(path, error))
 }

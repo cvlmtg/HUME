@@ -245,6 +245,7 @@ fn error_raised_from_a_handler_reaches_the_enclosing_handler() {
     );
 }
 
+mod data_files;
 mod language_data;
 
 #[cfg(unix)]

@@ -20,6 +20,19 @@ pub(crate) enum FsError {
     Other(String),
 }
 
+impl FsError {
+    /// `error`, which failed an operation on `path`, as `<path>: <error>`.
+    pub(crate) fn at(path: &Path, error: &io::Error) -> Self {
+        Self::File(format!("{}: {error}", path.display()))
+    }
+
+    /// `error`, which failed an operation moving `from` to `to`, as
+    /// `<from> -> <to>: <error>`.
+    pub(crate) fn between(from: &Path, to: &Path, error: &io::Error) -> Self {
+        Self::File(format!("{} -> {}: {error}", from.display(), to.display()))
+    }
+}
+
 impl fmt::Display for FsError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let (Self::File(message) | Self::Other(message)) = self;
@@ -96,7 +109,7 @@ pub(crate) fn replace_dir(
             swap_dir_in(src, dest, &backup)?;
             Ok(remove_dir_tree_if_present(&backup).err())
         })
-        .map_err(|e| FsError::File(format!("{} -> {}: {e}", src.display(), dest.display())))?;
+        .map_err(|e| FsError::between(src, dest, &e))?;
     if let Some(e) = backup_error {
         ctx.log(
             Severity::Warning,
@@ -135,6 +148,92 @@ fn swap_dir_in(src: &Path, dest: &Path, backup: &Path) -> io::Result<()> {
         ));
     }
     Err(e)
+}
+
+/// The suffix of a data file's name.
+const DATA_FILE_SUFFIX: &str = ".scm";
+
+/// The names of the entries of `dir`, as lossy text, in no particular order.
+fn entry_names(dir: &Path) -> io::Result<Vec<String>> {
+    std::fs::read_dir(dir)?
+        .map(|entry| {
+            entry.map(|entry| {
+                entry
+                    .file_name()
+                    .into_string()
+                    .unwrap_or_else(|name| name.to_string_lossy().into_owned())
+            })
+        })
+        .collect()
+}
+
+/// The names of the entries of `dir`, none for a `dir` that is missing.
+fn entry_names_if_present(dir: &AbsolutePath) -> Result<Vec<String>, FsError> {
+    match entry_names(dir) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+        names => names.map_err(|e| FsError::at(dir, &e)),
+    }
+}
+
+/// The names of the entries of `dir`, sorted by byte order. Refused when
+/// `dir` cannot be read, a missing one included.
+pub(crate) fn dir_entries(dir: &AbsolutePath) -> Result<Vec<String>, FsError> {
+    let mut names = entry_names(dir).map_err(|e| FsError::at(dir, &e))?;
+    names.sort_unstable();
+    Ok(names)
+}
+
+/// The names of the entries of `dir` that end in `suffix` and are longer than
+/// it, with `suffix` cut off, sorted after the cut: sorting the full names
+/// would put `"a-b.x"` ahead of `"a.x"` (`'-'` sorts before `'.'`). A missing
+/// `dir` has none. Refused when `dir` exists and cannot be read.
+pub(crate) fn stems_with_suffix(dir: &AbsolutePath, suffix: &str) -> Result<Vec<String>, FsError> {
+    let mut stems: Vec<String> = entry_names_if_present(dir)?
+        .into_iter()
+        .filter_map(|mut name| {
+            let stem_len = name.strip_suffix(suffix)?.len();
+            (stem_len > 0).then(|| {
+                name.truncate(stem_len);
+                name
+            })
+        })
+        .collect();
+    stems.sort_unstable();
+    Ok(stems)
+}
+
+/// The stems of the data files (`<stem>.scm`) in `dir`: see
+/// [`stems_with_suffix`].
+pub(crate) fn data_file_names(dir: &AbsolutePath) -> Result<Vec<String>, FsError> {
+    stems_with_suffix(dir, DATA_FILE_SUFFIX)
+}
+
+/// The path of the data file `<name>.scm` in `dir`, the `dir` as the script
+/// wrote it joined with the file's name, or `None` when `dir` holds no such
+/// file or is missing. A relative `dir` joins onto the editor's working
+/// directory. The file is found only when its name is spelled the same as
+/// an entry in the directory's listing. That keeps a lookup inside the
+/// directory (a `name` of `"../x"` finds nothing) and gives the same answer
+/// on a case-insensitive filesystem as on a case-sensitive one. Refused when
+/// `dir` cannot be resolved, or exists and cannot be read.
+pub(crate) fn data_file(
+    ctx: &mut impl RunContext,
+    dir: &str,
+    name: &str,
+) -> Result<Option<String>, FsError> {
+    let cwd = ctx.editor().buffers().cwd();
+    let absolute = under_cwd(Path::new(dir), &cwd, "dir").map_err(FsError::Other)?;
+    let file = format!("{name}{DATA_FILE_SUFFIX}");
+    let entries = match std::fs::read_dir(&absolute) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        entries => entries.map_err(|e| FsError::at(&absolute, &e))?,
+    };
+    for entry in entries {
+        if entry.map_err(|e| FsError::at(&absolute, &e))?.file_name() == *file {
+            return Ok(Some(path_join([dir, &file])));
+        }
+    }
+    Ok(None)
 }
 
 /// The first of `paths` that, with every symlink resolved, lies outside
@@ -186,7 +285,7 @@ impl FileLocks {
             .truncate(false)
             .write(true)
             .open(path)
-            .map_err(|e| FsError::File(format!("{}: {e}", path.display())))?;
+            .map_err(|e| FsError::at(path, &e))?;
         match file.try_lock() {
             Ok(()) => {
                 self.0.insert(path.to_path_buf(), HeldLock(file));

@@ -33,6 +33,9 @@
 //! | `path-programs` | `string list proc → job`       | Lists the search path's programs by name prefix in the background |
 //! | `find-program`  | `string → string \| #f`        | Where a program runs from, on the search path |
 //! | `home-dir`      | `() → string \| #f`            | The user's home directory                    |
+//! | `stems-with-suffix` | `string string → list`     | The stems of a directory's files that end in a suffix |
+//! | `data-file-names` | `string → list`              | The stems of a directory's `.scm` files      |
+//! | `data-file`     | `string string → string \| #f` | The path of a directory's `<name>.scm`, when it holds one |
 //!
 //! `path-separator` is *not* registered here: steel-core's `steel/meta`
 //! module already provides it as a bare global (`Engine::new()` baseline),
@@ -154,6 +157,36 @@ pub(crate) fn first_path_outside(
 ) -> SteelResult {
     let given = list_to_strings(paths, "paths")?;
     fs::first_path_outside(ctx, &dir, given)
+        .map_err(generic_err)?
+        .into_steelval()
+        .map_err(generic_err)
+}
+
+// ── Data files ───────────────────────────────────────────────────────────────
+
+/// `(stems-with-suffix dir suffix)`: see [`fs::stems_with_suffix`]. A
+/// relative `dir` joins onto `(cwd)`.
+pub(crate) fn stems_with_suffix(
+    _ctx: &mut SteelCtx,
+    dir: AbsolutePath,
+    suffix: String,
+) -> SteelResult {
+    fs::stems_with_suffix(&dir, &suffix)
+        .map(string_list)
+        .map_err(generic_err)
+}
+
+/// `(data-file-names dir)`: see [`fs::data_file_names`].
+pub(crate) fn data_file_names(_ctx: &mut SteelCtx, dir: AbsolutePath) -> SteelResult {
+    fs::data_file_names(&dir)
+        .map(string_list)
+        .map_err(generic_err)
+}
+
+/// `(data-file dir name)`: see [`fs::data_file`]. The path is `dir` as it
+/// was passed, joined with the file's name.
+pub(crate) fn data_file(ctx: &mut SteelCtx, dir: String, name: String) -> SteelResult {
+    fs::data_file(ctx, &dir, &name)
         .map_err(generic_err)?
         .into_steelval()
         .map_err(generic_err)

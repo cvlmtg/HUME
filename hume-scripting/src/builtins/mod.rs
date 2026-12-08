@@ -303,9 +303,6 @@ macro_rules! builtins {
 // process group so a Ctrl-c reaches it (see
 // hume-platform::process::run_inline_output).
 //
-// stems-with-suffix: sorts after stripping the suffix, since sorting full
-// file names would put "a-b.x" ahead of "a.x" ('-' < '.').
-//
 // error-text: what a handler shows for a value it caught. Steel's own
 // rendering of an error object puts its kind first ("Error: Generic:").
 //
@@ -314,11 +311,6 @@ macro_rules! builtins {
 // keeps one buffer across calls, returns eof instead of raising on bad
 // syntax, and leaves the bad text for the next call. The parse error is
 // raised again with the file's path in front.
-//
-// data-file: a name resolves only when `<name>.scm` is spelled exactly like an
-// entry in the directory's listing. That keeps a lookup inside the directory
-// and gives the same answer on a case-insensitive filesystem as on a
-// case-sensitive one.
 //
 // %read-language-data: the one reader of `<runtime>/scheme/languages/<name>.scm`
 // (record format: runtime/scheme/README.md), on data-file and read-data-file;
@@ -666,6 +658,9 @@ builtins! {
     open "try-lock-file!" fs::try_lock_file(path: args::ScriptPath);
     open "unlock-file!" fs::unlock_file(path: args::ScriptPath);
     open "path-entries" fs::path_entries(dir: args::ScriptPath, prefix: String);
+    open "stems-with-suffix" fs::stems_with_suffix(dir: args::ScriptPath, suffix: String);
+    open "data-file-names" fs::data_file_names(dir: args::ScriptPath);
+    open "data-file" fs::data_file(dir: String, name: String);
     open "find-program" fs::find_program(name: String);
     open "%path->display" => "path->display" fs::path_to_display(path: args::ScriptPath, relative: SteelVal);
     plain "home-dir" fs::home_dir();
