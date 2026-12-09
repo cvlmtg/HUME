@@ -2,7 +2,7 @@
 
 ## The problem
 
-HUME embeds a Scheme interpreter, Steel, so plugins can bind keys, change
+HUME embeds its own Scheme interpreter, so plugins can bind keys, change
 settings and define commands. Scripts run on the same thread as the event
 loop, because that is the only safe way to let them read and write editor
 state without locks. That creates an obvious hazard: if a plugin's script
@@ -26,7 +26,7 @@ from state a failed run left behind.
 
 ## The watchdog timer
 
-HUME keeps one watchdog thread alive for as long as the scripting engine
+HUME keeps one watchdog thread alive for as long as the interpreter
 exists, instead of starting a thread per evaluation: most evaluations are
 commands that return in microseconds, and a thread per evaluation would be
 wasted work on that path. The thread is *armed* before each evaluation with
@@ -43,14 +43,14 @@ If the evaluation returns in time, the watchdog is told to stand down. That
 call waits for the watchdog to acknowledge it, so a timer that is about to
 fire cannot leak its interrupt into the next evaluation.
 
-If the budget runs out first, the watchdog interrupts the script. Steel
-checks before every instruction whether it has been told to stop, and the
-watchdog can set that flag from its own thread. From then on every
-instruction raises an error, so the script stops wherever it is, even in a
-loop that never calls into the editor. The flag stays set until the
-evaluation is over: an error handler in the script cannot catch the
-interrupt and carry on, but none of the script's own clean-up handlers run
-either. HUME clears the flag before the next evaluation starts.
+If the budget runs out first, the watchdog interrupts the script. The
+interpreter checks whether it has been told to stop on every procedure call
+and every jump back to the start of a loop, and the watchdog can set that
+flag from its own thread. At the next check the run ends where it is, even
+in a loop that never calls into the editor. No error handler sees the
+interrupt, so the script cannot catch it and carry on, but none of the
+script's own clean-up handlers run either. The flag stays set until the
+evaluation is over, and HUME clears it before the next evaluation starts.
 
 A plugin that was loading when its budget ran out is left half-run, and its
 own error handling never gets the chance to mark it failed. The end of the
@@ -69,9 +69,9 @@ watchdog stops its clock in between. A one-second command budget therefore
 stops a runaway loop after one second of looping, but lets an install that
 waits two minutes on `git` finish.
 
-Waiting that HUME does not do on the script's behalf still counts. A script
-that sleeps chose to hold the editor, so its sleep counts, and so does
-waiting in Steel's own process functions.
+Everything else counts. A script has no way to wait but HUME's own calls,
+so the rest of its time is time spent running Scheme, its own file reads and
+writes included.
 
 ## Waiting without polling
 

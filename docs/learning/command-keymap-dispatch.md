@@ -35,7 +35,7 @@ Commands come in a few varieties:
 - **Editor-level** commands reach the full editor state: mode changes,
   registers, undo groups, and the commands that need a character or a
   pattern from the user (find, replace, search).
-- **Script-backed** commands are defined in Steel (HUME's scripting
+- **Script-backed** commands are defined in Scheme (HUME's scripting
   language). The registry entry holds the procedure itself, along with its
   name and metadata, so dispatch runs the procedure of the entry it
   resolved.
@@ -74,7 +74,7 @@ without extend semantics, like undo, is suppressed as a no-op rather than
 run. Bindings that should *always* extend are a separate, per-binding
 declaration (see "Three ways to get Extend mode" below).
 
-Every Steel-defined command is extendable. Its procedure receives the pane it
+Every script-defined command is extendable. Its procedure receives the pane it
 was invoked through as its first argument, then the count and the extend
 flag, each only if the procedure declares that parameter. The body can
 forward them:
@@ -85,7 +85,7 @@ forward them:
     (call! "move-right" pane count extend)))
 ```
 
-Steel commands can also opt in to dot-repeat (`.`) with `#:repeatable #t`.
+Script-defined commands can also opt in to dot-repeat (`.`) with `#:repeatable #t`.
 They are non-repeatable by default, because only the author knows whether
 re-running the whole body at a new cursor makes sense. Commands that hand
 the terminal to a subprocess (`#:inline-output #t`) cannot be repeatable;

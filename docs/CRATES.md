@@ -120,7 +120,7 @@ LSP transport, JSON-RPC codec, client lifecycle state, and protocol-level wire d
 ### Used by
 - hume-editor
 ## Description
-Scripting hosts on Steel and on `hume-scheme`. The Steel host runs plugins and configuration, and exposes editor functionality to them through a capability-trait interface.
+The scripting host on `hume-scheme`. It runs plugins and configuration, and exposes editor functionality to them as HUME's Scheme libraries, over a capability-trait interface to the editor.
 
 # hume-treesitter
 ### Depends on

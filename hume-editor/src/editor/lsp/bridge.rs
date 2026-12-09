@@ -796,7 +796,8 @@ fn serialize_params(
 
 /// A slot as the `(err result)` pair a callback receives: one of the two
 /// is `#f`. A result crosses as a handle tagged with the server that wrote
-/// it, so the positions inside decode in its encoding; `null` is void.
+/// it, so the positions inside decode in its encoding; a `null` result is
+/// the symbol `null`.
 fn slot_values(slot: Slot) -> (ScriptValue, ScriptValue) {
     let error = match slot.state {
         SlotState::Answered { value, encoding } => {

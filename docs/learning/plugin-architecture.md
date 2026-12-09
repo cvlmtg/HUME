@@ -34,18 +34,17 @@ loads lazily without being a full plugin.
 
 ## Passing configuration
 
-The load call accepts an optional config, a hash with symbol keys, which the
-plugin's own code reads back. It is the only way to pass configuration:
+The load call accepts an optional config, a hashmap with symbol keys, which
+the plugin's own code reads back. It is the only way to pass configuration:
 
 ```scheme
-(load-plugin! "alice/my-theme" #:config (hash 'variant "dark"))
+(load-plugin! "alice/my-theme" #:config (hashmap (make-default-comparator) 'variant "dark"))
 ```
 
 ```scheme
 ; alice/my-theme/plugin.scm
 (define cfg (plugin-config))
-(if (and (hash-contains? cfg 'variant)
-         (equal? (hash-ref cfg 'variant) "dark"))
+(if (equal? (hashmap-ref/default cfg 'variant #f) "dark")
     (load-dark-palette)
     (load-light-palette))
 ```
@@ -194,20 +193,21 @@ the plugin rather than tracking who drew what:
 
 ```scheme
 ; alice/rust-tools/plugin.scm
-(define checked (hash))                          ; per-buffer state
+(define checked (hashmap (make-default-comparator)))     ; per-buffer state
 (register-hook! 'on-buffer-open
-  (lambda (pane) (set! checked (hash-insert checked (buffer-key pane) #f))))
+  (lambda (pane) (set! checked (hashmap-set checked (buffer-key pane) #f))))
 (register-hook! 'on-buffer-close
   (lambda (pane)
-    (set! checked (hash-remove checked (buffer-key pane)))
+    (set! checked (hashmap-delete checked (buffer-key pane)))
     (when (buffer-live? pane)                    ; a language change, not a close
       (unregister-sign-source! pane "rust-tools"))))
 ```
 
-## Module isolation
+## Environments
 
-Each plugin body loads as its own module. A plain `define` inside it is
-private: another plugin cannot reach it by name.
+Each plugin runs in an environment of its own, and so does `init.scm`. A
+plain `define` inside it is private: another plugin cannot reach it by
+name.
 
 The only surface a plugin exposes is what it registers through HUME: commands
 (`define-command!`), hooks (`register-hook!`) and key bindings (`bind-key!`).
@@ -215,8 +215,9 @@ So there are no library plugins: a plugin cannot export helper functions for
 others to import. Shared logic is exposed as a command that other plugins
 invoke by name.
 
-A plugin can split its own body across several files with `require`. The
-main file pulls in the others, and their helpers stay private to the plugin.
+A plugin can split its own body across several files with `include`. The
+main file pulls in the others, which run in the plugin's environment, so
+their helpers stay private to the plugin.
 `plum` is built this way: its grammar, plugin and theme management are
 separate entries that each load on their own commands, sharing helpers from
 one common file.

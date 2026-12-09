@@ -696,7 +696,7 @@ their own, so a top-level definition is private to the file or plugin that makes
 and the files a plugin's body loads share that plugin's environment. A definition of
 an imported name binds it as the REPL's does, so the procedures written above it call
 it too, but a definition of a standard procedure, or of a procedure of HUME's
-libraries written in Scheme, is an error once one of them calls it:
+libraries written in Scheme, is an error once one of them refers to it:
 
 | Library | Holds |
 |---|---|
@@ -934,7 +934,7 @@ own.
     procedure of HUME's libraries. `core:steel-server` is removed, since its
     language server reads Steel. The lints that guard Steel values guard
     `hume-scheme`'s.
-27. [ ] **Manual and docs.** The user manual, `CHANGELOG.md`, `CLAUDE.md` and the
+27. [x] **Manual and docs.** The user manual, `CHANGELOG.md`, `CLAUDE.md` and the
     pages under `docs/` describe scripting on `hume-scheme`, and the changelog
     says what a configuration must change.
 28. [ ] **What Steel's bugs and gaps left.** Code that exists only for a bug or a
