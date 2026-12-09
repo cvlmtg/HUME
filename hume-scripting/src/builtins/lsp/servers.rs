@@ -9,12 +9,14 @@ use hume_core::{ListEntry, ListTier, LspFeature, LspFeatureSet, LspServerConfig,
 use crate::SteelCtx;
 use crate::host::FocusedHandle;
 use crate::procedures::lsp as procedure;
+use crate::procedures::panes::PaneNeed;
+use crate::procedures::shapes::ENV_PAIR_SHAPE;
 use crate::types::LspServerTarget;
 
 use crate::builtins::SteelResult;
 use crate::builtins::args::{
-    BuiltinArg, ENV_PAIR_SHAPE, LiveBuffer, PaneNeed, hash_entry, list_to_string_pairs,
-    list_to_strings, optional_json_arg, optional_list_items, string_arg, symbol_enum_arg,
+    BuiltinArg, LiveBuffer, hash_entry, list_to_string_pairs, list_to_strings, optional_json_arg,
+    optional_list_items, string_arg, symbol_enum_arg,
 };
 use crate::builtins::errors::generic_err;
 
@@ -77,11 +79,7 @@ fn list_entry_arg(item: SteelVal, ctx_name: &str) -> Result<ListEntry, SteelErr>
         return procedure::list_entry(server_name_arg(item, ctx_name)?, None, None)
             .map_err(generic_err);
     }
-    let entry = hash_entry(
-        item,
-        ctx_name,
-        &["name", "only-features", "except-features"],
-    )?;
+    let entry = hash_entry(item, ctx_name, procedure::SERVER_ENTRY_KEYS)?;
     let name = server_name_arg(entry.required("name")?, ctx_name)?;
     let only = entry
         .optional("only-features")

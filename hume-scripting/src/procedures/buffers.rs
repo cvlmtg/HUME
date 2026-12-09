@@ -12,10 +12,10 @@ use hume_rope::offset::ExclusiveRange;
 use regex_cursor::engines::meta::Regex;
 
 use crate::ScriptValue;
-use crate::builtins::args::not_live;
 use crate::builtins::ids::BufferGeneration;
 use crate::host::{EditorHost, SelectionInfo, ShownHandle};
 use crate::procedures::fs::under_cwd;
+use crate::procedures::panes::not_live;
 use crate::run_state::RunState;
 
 /// Whether the calling code acts on a buffer (`crate::visibility`), judged

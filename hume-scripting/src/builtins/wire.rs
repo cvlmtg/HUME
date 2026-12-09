@@ -6,6 +6,7 @@ use steel::rerrs::SteelErr;
 use steel::rvals::SteelVal;
 
 use super::errors::generic_err;
+use crate::procedures::edits::EDITS;
 
 /// A JSON handle argument, a value read off a server response or built by a
 /// script.
@@ -45,8 +46,8 @@ pub(crate) fn tagged_json_arg(
 /// hand-built tuple would have no producing server to read an encoding off,
 /// and `JsonHandle::position_encoding` refuses to guess one.
 pub(crate) fn wire_text_edit_arg(val: SteelVal) -> Result<crate::host::WireTextEdit, SteelErr> {
-    let (handle, encoding) = tagged_json_arg(&val, "edits")?;
-    crate::procedures::edits::wire_text_edit(handle.value(), encoding, "edits").map_err(generic_err)
+    let (handle, encoding) = tagged_json_arg(&val, EDITS)?;
+    crate::procedures::edits::wire_text_edit(handle.value(), encoding).map_err(generic_err)
 }
 
 #[cfg(test)]

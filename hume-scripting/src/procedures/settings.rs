@@ -5,9 +5,21 @@ use hume_core::{
     OptionValue, ScopeStyleInput,
 };
 
-use super::label::{KeyLabel, item_label};
+use super::label::key_label;
 use crate::run_state::RunState;
 use crate::types::{Effect, QueuedEffect};
+
+/// The keys of the statusline's sections hash, each a list of element names.
+pub(crate) const SECTION_KEYS: &[&str] = &["left", "center", "right"];
+
+/// The list `set-scope-styles!` takes, named in its errors.
+pub(crate) const SCOPE_STYLES: &str = "styles";
+
+/// The keys of a scope style, of which only `scope` is required.
+pub(crate) const SCOPE_STYLE_KEYS: &[&str] = &["scope", "fg", "bg", "underline", "modifiers"];
+
+/// The keys of a scope style's `underline` hash.
+pub(crate) const UNDERLINE_KEYS: &[&str] = &["style", "color"];
 
 /// Sets the global setting `key` to `value`, which the editor's settings
 /// layer validates whoever calls. A `BufferIntrinsicOption` (`language`,
@@ -25,26 +37,26 @@ pub(crate) fn set_option(
 
 /// Sets the styles of `styles`, refused whole for an empty scope or a scope
 /// named twice; the editor refuses a bad color, modifier or underline name
-/// the same way. `list` is the name the caller's argument carries in an error
-/// text.
+/// the same way.
 pub(crate) fn set_scope_styles(
     run: &mut RunState<'_>,
-    list: &str,
     styles: Vec<ScopeStyleInput>,
 ) -> Result<(), String> {
     if let Some(i) = styles.iter().position(|style| style.scope.is_empty()) {
-        let scope = KeyLabel {
-            ctx_name: &item_label(list, i),
-            key: "scope",
-        };
-        return Err(format!("{scope}: must not be empty"));
+        return Err(format!(
+            "{}: must not be empty",
+            key_label(SCOPE_STYLES, i, "scope")
+        ));
     }
     let mut seen = rustc_hash::FxHashSet::default();
     if let Some(twice) = styles
         .iter()
         .find(|style| !seen.insert(style.scope.as_str()))
     {
-        return Err(format!("{list}: scope '{}' appears twice", twice.scope));
+        return Err(format!(
+            "{SCOPE_STYLES}: scope '{}' appears twice",
+            twice.scope
+        ));
     }
     let origin = run.registration_origin();
     run.editor().settings().set_scope_styles(styles, origin)

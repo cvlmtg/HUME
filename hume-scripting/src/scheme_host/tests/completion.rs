@@ -168,7 +168,7 @@ fn a_source_refuses_a_procedure_of_the_wrong_arity_and_a_value_outside_a_keyword
             "#:resolve: expected a boolean",
         ),
         (
-            call(&format!("{THREE} #:target 'buffer #:token-chars 'a")),
+            call(&format!("{THREE} #:target 'buffer #:token-chars 5")),
             "#:token-chars: expected a string",
         ),
         (

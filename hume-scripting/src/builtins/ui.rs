@@ -241,9 +241,8 @@ pub(crate) fn row_display(val: SteelVal, ctx_name: &str) -> Result<RowDisplay, S
         SteelVal::HashMapV(_) => {
             let entry = hash_entry(val, ctx_name, ROW_DISPLAY_KEYS)?;
             let text = entry.string("text")?;
-            let spans_label = entry.label("spans");
             let spans = match entry.optional("spans") {
-                Some(spans) => hash_list(spans, &spans_label, ROW_SPAN_KEYS, |span| {
+                Some(spans) => hash_list(spans, &entry.label("spans"), ROW_SPAN_KEYS, |span| {
                     let (start, end) = span.char_range()?;
                     let scopes = RowSpanScopes {
                         scope: span.string("scope")?,
@@ -256,7 +255,7 @@ pub(crate) fn row_display(val: SteelVal, ctx_name: &str) -> Result<RowDisplay, S
             procedure::row_display(
                 text,
                 spans,
-                &spans_label,
+                &entry.key_label("spans"),
                 entry.optional_string("selected-scope")?,
             )
             .map_err(generic_err)

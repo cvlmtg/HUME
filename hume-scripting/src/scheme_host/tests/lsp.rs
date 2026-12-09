@@ -517,13 +517,19 @@ fn a_request_to_every_server_takes_shared_params_or_one_pair_per_server() {
         &shared.params,
         RequestParams::Shared(params) if *params == Params::Json(json!({"a": 1}))
     ));
+    assert_eq!(shared.when_unavailable, WhenUnavailable::Error);
+    assert!(!shared.allow_stale);
+    assert_eq!(shared.supersede, None);
+    assert_eq!(shared.require_focus, None);
+    assert!(shared.tracked.is_none());
 
     let Effect::LspRequest(per_server) = only_effect(
         &mut host,
         &mut editor,
         &format!(
             "(lsp-request-all! (open-pane) \"m\" (list (cons (open-server) {})) {TWO_ARGUMENTS}
-               #:feature 'hover #:unavailable 'empty #:allow-stale #t #:tracked 2)",
+               #:feature 'hover #:unavailable 'empty #:allow-stale #t
+               #:supersede (lsp-supersede-key) #:require-focus #t #:tracked 2)",
             hash("'b 2")
         ),
     ) else {
@@ -539,6 +545,15 @@ fn a_request_to_every_server_takes_shared_params_or_one_pair_per_server() {
     assert_eq!(per_server.route.feature, Some(LspFeature::Hover));
     assert_eq!(per_server.when_unavailable, WhenUnavailable::Empty);
     assert!(per_server.allow_stale);
+    assert_eq!(per_server.supersede, Some(SupersedeKeys::default().mint()));
+    assert_eq!(per_server.require_focus, editor.pane().pane());
+    assert_eq!(
+        *editor.reads.borrow(),
+        [
+            Call::LspMethodFeature("m".to_owned()),
+            Call::HoldTrackedPosition(hume_core::HostToken::from_script(2)),
+        ]
+    );
 
     for (params, expected) in [
         ("'()", "params: the (server . params) list is empty"),

@@ -27,7 +27,7 @@ fn list_of(items: &[&str]) -> SteelVal {
 }
 
 /// Builds a Steel hashmap `SteelVal` from `(symbol-key, value)` pairs, the
-/// `(hash 'k v ...)` shape `wire_position` decodes.
+/// `(hash 'k v ...)` shape `hume_lsp::position::decode_wire_pos` decodes.
 fn hashmap(entries: Vec<(&str, SteelVal)>) -> SteelVal {
     let mut hm = SteelHashMap::new();
     for (k, v) in entries {

@@ -13,11 +13,10 @@ use steel::rvals::SteelVal;
 use crate::SteelCtx;
 use crate::host::process_value;
 use crate::procedures::process;
+use crate::procedures::shapes::ENV_PAIR_SHAPE;
 
 use super::SteelResult;
-use super::args::{
-    ENV_PAIR_SHAPE, job_arg, list_to_string_pairs, list_to_strings, optional_path_arg, string_arg,
-};
+use super::args::{job_arg, list_to_string_pairs, list_to_strings, optional_path_arg, string_arg};
 use super::errors::generic_err;
 
 /// `(%spawn-async! cmd args cwd callback)`, wrapped by `spawn-async!`'s

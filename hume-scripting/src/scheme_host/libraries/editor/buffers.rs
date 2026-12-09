@@ -10,28 +10,16 @@ use crate::builtins::ids::{BufferGeneration, ScriptBufferKey, ScriptPane};
 use crate::host::SelectionInfo;
 use crate::procedures::text::ScriptRegex;
 use crate::procedures::{buffers, diff};
-use crate::scheme_host::libraries::{raise, string_list, string_or_absent};
+use crate::scheme_host::libraries::{keyword, raise, string_list, string_or_absent};
 use crate::scheme_host::{ScriptCtx, ScriptEmbedding, convert, decode};
 
-const IN_SCOPE: NamedParameter = NamedParameter {
-    name: "in-scope",
-    required: false,
-};
+const IN_SCOPE: NamedParameter = keyword("in-scope");
 
-const RELATIVE: NamedParameter = NamedParameter {
-    name: "relative",
-    required: false,
-};
+const RELATIVE: NamedParameter = keyword("relative");
 
-const RANGE: NamedParameter = NamedParameter {
-    name: "range",
-    required: false,
-};
+const RANGE: NamedParameter = keyword("range");
 
-const DISCARD_UNSAVED: NamedParameter = NamedParameter {
-    name: "discard-unsaved",
-    required: false,
-};
+const DISCARD_UNSAVED: NamedParameter = keyword("discard-unsaved");
 
 pub(in crate::scheme_host) const NATIVES: &[Native<ScriptEmbedding>] = &[
     Native::<ScriptEmbedding>::new("pane?", Arity::Exactly(1), is_pane),

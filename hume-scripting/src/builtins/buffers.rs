@@ -11,8 +11,7 @@ use steel::rvals::{IntoSteelVal, SteelVal};
 
 use super::SteelResult;
 use super::args::{
-    ABSENT, ArgPane, CHAR_RANGE_KEYS, LINE_RANGE_KEYS, bool_arg, list_of, optional_hash_entry,
-    optional_path_arg, string_list,
+    ABSENT, ArgPane, bool_arg, list_of, optional_hash_entry, optional_path_arg, string_list,
 };
 use super::errors::generic_err;
 use super::ids::{ScriptBufferKey, ScriptPane};
@@ -20,6 +19,7 @@ use super::regex::ArgRegex;
 use crate::SteelCtx;
 use crate::host::{SelectionInfo, ShownHandle};
 use crate::procedures::buffers as procedure;
+use crate::procedures::shapes::{CHAR_RANGE_KEYS, LINE_RANGE_KEYS};
 use hume_core::{BufferId, PaneHandle};
 use hume_platform::path::AbsolutePath;
 

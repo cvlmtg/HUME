@@ -610,6 +610,33 @@ fn the_keywords_a_plugin_call_does_not_declare_are_refused_by_the_binder() {
 }
 
 #[test]
+fn an_environment_is_kept_only_once_its_import_has_run() {
+    let (mut host, _dir) = plugin_host(&[]);
+    host.eval(
+        "import",
+        "(import (only (hume %editor) %plugin-environment %keep-plugin-environment!))",
+        1000,
+        &mut NullHost,
+    )
+    .outcome
+    .expect("the private natives import");
+    holds(
+        &mut host,
+        r#"(let* ((first (%plugin-environment "acme/env"))
+                 (again (%plugin-environment "acme/env")))
+             (and (pair? (cdr first)) (pair? (cdr again))))"#,
+    );
+    holds(
+        &mut host,
+        r#"(let* ((made (%plugin-environment "acme/env"))
+                 (environment (car made)))
+             (%keep-plugin-environment! "acme/env" environment)
+             (let ((kept (%plugin-environment "acme/env")))
+               (and (eq? (car kept) environment) (not (cdr kept)))))"#,
+    );
+}
+
+#[test]
 fn every_layer_imports_into_one_environment() {
     let (mut host, _) = host();
     let sets: Vec<String> = layers()

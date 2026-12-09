@@ -3,23 +3,17 @@
 
 use hume_scheme::{Arity, Error, Heap, NamedParameter, Native, Parameters, Value};
 
-use super::{raise, text_or_absent};
-use crate::builtins::args::ENV_PAIR_SHAPE;
+use super::{keyword, raise, text_or_absent};
 use crate::host::{JobHandle, process_value};
 use crate::procedures::process;
+use crate::procedures::shapes::ENV_PAIR_SHAPE;
 use crate::scheme_host::{ScriptCtx, ScriptEmbedding, convert, decode};
 
 pub(super) const NAME: &[&str] = &["hume", "process"];
 
-const CWD: NamedParameter = NamedParameter {
-    name: "cwd",
-    required: false,
-};
+const CWD: NamedParameter = keyword("cwd");
 
-const ENV: NamedParameter = NamedParameter {
-    name: "env",
-    required: false,
-};
+const ENV: NamedParameter = keyword("env");
 
 pub(in crate::scheme_host) const NATIVES: &[Native<ScriptEmbedding>] = &[
     Native::<ScriptEmbedding>::with_parameters(

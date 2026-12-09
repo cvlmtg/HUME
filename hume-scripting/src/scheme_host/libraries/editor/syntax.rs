@@ -2,15 +2,13 @@
 //! configuring languages, registering grammars, and reading what a query
 //! captures in a syntax tree.
 
-use std::borrow::Cow;
-
 use hume_core::{BlockCommentTokens, LanguageFields, LineCommentTokens, OptionalQuery};
 use hume_scheme::{Arity, Error, Heap, NamedParameter, Native, Parameters, Value};
 
 use crate::ScriptValue;
-use crate::builtins::args::{END_LINE, START_LINE};
 use crate::builtins::ids::ParsedText;
 use crate::host::Captures;
+use crate::procedures::shapes::{END_LINE, START_LINE};
 use crate::procedures::syntax::{self, GrammarPaths};
 use crate::scheme_host::libraries::{keyword, raise, raise_fs, string_list, supplied};
 use crate::scheme_host::{ScriptCtx, ScriptEmbedding, convert, decode};
@@ -125,9 +123,7 @@ fn configure_language(
     let roots = decode::optional(arguments[1], |roots| {
         decode::strings(heap, roots, "#:roots")
     })?;
-    let lsp_language_id = decode::optional(arguments[3], |id| {
-        decode::string(heap, id, "#:language-id").map(Cow::into_owned)
-    })?;
+    let lsp_language_id = decode::optional_string(heap, arguments[3], "#:language-id")?;
     let comment_tokens = decode::optional(arguments[5], |tokens| {
         decode::strings(heap, tokens, "#:comment-tokens")
     })?

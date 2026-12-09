@@ -8,13 +8,10 @@ use hume_core::BindMode;
 use hume_scheme::{Arity, Error, Heap, NamedParameter, Native, Parameters, Value};
 
 use crate::procedures::{keys, registers};
-use crate::scheme_host::libraries::raise;
+use crate::scheme_host::libraries::{keyword, raise};
 use crate::scheme_host::{ScriptCtx, ScriptEmbedding, decode};
 
-const KEYMAP: NamedParameter = NamedParameter {
-    name: "keymap",
-    required: false,
-};
+const KEYMAP: NamedParameter = keyword("keymap");
 
 pub(in crate::scheme_host) const NATIVES: &[Native<ScriptEmbedding>] = &[
     Native::<ScriptEmbedding>::with_parameters(

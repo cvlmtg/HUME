@@ -53,8 +53,8 @@ fn read_register_and_write_register_refuse_a_name_no_register_has() {
             r#"expected a single-character register name, got "ab""#,
         ),
         (
-            r#"(write-register! "k" (list 'a))"#,
-            "values: expected a string a",
+            r#"(write-register! "k" (list 5))"#,
+            "values: expected a string 5",
         ),
         (
             r#"(write-register! "k" "a")"#,

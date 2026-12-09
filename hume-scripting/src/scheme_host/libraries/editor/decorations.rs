@@ -7,14 +7,14 @@ use hume_core::{DiagSeverity, Side};
 use hume_scheme::{Arity, Error, Heap, Native, Parameters, Value};
 
 use crate::DocRange;
-use crate::builtins::args::{
-    CHAR_OFFSET, END_CHAR, END_CHAR_COL, END_LINE, START_CHAR, START_CHAR_COL,
-};
 use crate::host::DiagnosticRange;
 use crate::procedures::decorations::{
     self, CONCEAL_KEYS, CONCEALS, ConcealEntry, EOL_KEYS, EOL_LINES, HIGHLIGHT_KEYS, HIGHLIGHTS,
     HINT_KEYS, HINTS, LINE_BACKGROUND_KEYS, LINE_BACKGROUNDS, LineMark, SEGMENT_KEYS, SIGN_KEYS,
     SIGNS, ScopedSpansBuilder, VIRTUAL_LINE_KEYS, VIRTUAL_LINES, VirtualLineEntry,
+};
+use crate::procedures::shapes::{
+    CHAR_OFFSET, END_CHAR, END_CHAR_COL, END_LINE, START_CHAR, START_CHAR_COL,
 };
 use crate::scheme_host::libraries::{keyword, raise, supplied};
 use crate::scheme_host::{ScriptCtx, ScriptEmbedding, convert, decode};
@@ -211,7 +211,7 @@ fn set_virtual_lines(
                 Some(segments) => decode::entries(
                     heap,
                     segments,
-                    &entry.label("segments"),
+                    &entry.label("segments").to_string(),
                     SEGMENT_KEYS,
                     |segment| {
                         Ok((
@@ -232,9 +232,8 @@ fn set_virtual_lines(
             })
         },
     )?;
-    let lines = decorations::virtual_line_specs(entries, VIRTUAL_LINES).map_err(raise)?;
     let buffer = decode::live_buffer_of(ctx, pane, "pane")?;
-    decorations::set_virtual_lines(ctx, buffer, source, lines).map_err(raise)?;
+    decorations::set_virtual_lines(ctx, buffer, source, entries).map_err(raise)?;
     Ok(Value::Unspecified)
 }
 
@@ -308,7 +307,7 @@ fn set_conceals(
             .optional("reveal")
             .map(|reveal| {
                 decode::optional(reveal, |lines| {
-                    decode::line_range(heap, lines, &entry.label("reveal"))
+                    decode::line_range(heap, lines, &entry.label("reveal").to_string())
                 })
             })
             .transpose()?

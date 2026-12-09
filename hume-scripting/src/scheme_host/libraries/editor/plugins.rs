@@ -10,40 +10,22 @@ use hume_scheme::{Arity, Error, Heap, NamedParameter, Native, Parameters, Value}
 use crate::attribution::PluginId;
 use crate::procedures::plugins::{self, LoadStep, declare_arg_label};
 use crate::scheme_host::libraries::{
-    raise, string_list, string_or_absent, supplied, text_or_absent,
+    keyword, raise, string_list, string_or_absent, supplied, text_or_absent,
 };
 use crate::scheme_host::{ScriptCtx, ScriptEmbedding, convert, decode, keep, layers};
 use crate::value::ScriptValue;
 
-const ENTRY: NamedParameter = NamedParameter {
-    name: "entry",
-    required: false,
-};
+const ENTRY: NamedParameter = keyword("entry");
 
-const COMMANDS: NamedParameter = NamedParameter {
-    name: "commands",
-    required: false,
-};
+const COMMANDS: NamedParameter = keyword("commands");
 
-const TYPED_COMMANDS: NamedParameter = NamedParameter {
-    name: "typed-commands",
-    required: false,
-};
+const TYPED_COMMANDS: NamedParameter = keyword("typed-commands");
 
-const EVENTS: NamedParameter = NamedParameter {
-    name: "events",
-    required: false,
-};
+const EVENTS: NamedParameter = keyword("events");
 
-const LANGUAGES: NamedParameter = NamedParameter {
-    name: "languages",
-    required: false,
-};
+const LANGUAGES: NamedParameter = keyword("languages");
 
-const CONFIG: NamedParameter = NamedParameter {
-    name: "config",
-    required: false,
-};
+const CONFIG: NamedParameter = keyword("config");
 
 pub(in crate::scheme_host) const NATIVES: &[Native<ScriptEmbedding>] = &[
     Native::<ScriptEmbedding>::with_parameters(
@@ -87,19 +69,16 @@ pub(in crate::scheme_host) const PRIVATE: &[Native<ScriptEmbedding>] = &[
     Native::<ScriptEmbedding>::new("%lazy-command-owner", Arity::Exactly(1), lazy_command_owner),
     Native::<ScriptEmbedding>::new("%entry-loaded?", Arity::Exactly(2), entry_loaded),
     Native::<ScriptEmbedding>::new("%plugin-environment", Arity::Exactly(1), plugin_environment),
+    Native::<ScriptEmbedding>::new(
+        "%keep-plugin-environment!",
+        Arity::Exactly(2),
+        keep_plugin_environment,
+    ),
 ];
 
 /// The text `declare-plugin!` raises for a `#:config`.
 const DECLARE_CONFIG_HINT: &str =
     "declare-plugin!: takes no #:config; pass it with (load-plugin! name #:config ...)";
-
-/// The entry file `value` names, `#f` for the plugin's main file, read for
-/// the parameter `parameter`.
-fn entry_file(heap: &Heap, value: Value, parameter: &str) -> Result<Option<String>, Error> {
-    decode::optional(value, |file| {
-        decode::string(heap, file, parameter).map(std::borrow::Cow::into_owned)
-    })
-}
 
 /// The path as the text the Scheme of `editor.scm` loads it by.
 fn path_text(path: &Path) -> Result<String, String> {
@@ -137,7 +116,7 @@ fn declare_plugin(
         return Err(raise(DECLARE_CONFIG_HINT.to_owned()));
     }
     let name = decode::string(heap, arguments[0], "name")?.into_owned();
-    let entry = entry_file(heap, arguments[1], "#:entry")?;
+    let entry = decode::optional_string(heap, arguments[1], "#:entry")?;
     let commands = declared_list(ctx, heap, arguments, 3, "#:commands")?;
     let typed_commands = declared_list(ctx, heap, arguments, 5, "#:typed-commands")?;
     let events_label = declare_arg_label(ctx, "#:events");
@@ -209,9 +188,7 @@ fn load_plugin(
 ) -> Result<Value, Error> {
     let name = decode::string(heap, arguments[0], "name")?.into_owned();
     decode::symbol_keyed(heap, arguments[1], "#:config")?;
-    let git_ref = decode::optional(arguments[2], |value| {
-        decode::string(heap, value, "#:ref").map(std::borrow::Cow::into_owned)
-    })?;
+    let git_ref = decode::optional_string(heap, arguments[2], "#:ref")?;
     let config = keep(heap, arguments[1]);
     let step = plugins::load_plugin(ctx, &name, config, git_ref, path_text).map_err(raise)?;
     Ok(match step {
@@ -230,16 +207,9 @@ fn begin_lazy_activation(
     arguments: &[Value],
 ) -> Result<Value, Error> {
     let plugin = decode::string(heap, arguments[0], "plugin")?.into_owned();
-    let entry = entry_file(heap, arguments[1], "entry")?;
+    let entry = decode::optional_string(heap, arguments[1], "entry")?;
     let path = plugins::begin_lazy_activation(ctx, &plugin, entry, path_text).map_err(raise)?;
     Ok(string_or_absent(heap, path))
-}
-
-/// The text of the failure `value` carries: `#f` for none.
-fn failure(heap: &Heap, value: Value) -> Result<Option<String>, Error> {
-    decode::optional(value, |text| {
-        decode::string(heap, text, "failure").map(std::borrow::Cow::into_owned)
-    })
 }
 
 /// `(%finish-lazy-activation! failure)`: see
@@ -250,7 +220,7 @@ fn finish_lazy_activation(
     heap: &mut Heap,
     arguments: &[Value],
 ) -> Result<Value, Error> {
-    let failure = failure(heap, arguments[0])?;
+    let failure = decode::optional_string(heap, arguments[0], "failure")?;
     let (run, failures) = ctx.run_and_failures();
     plugins::finish_lazy_activation(run, failures, failure).map_err(raise)?;
     Ok(Value::Unspecified)
@@ -264,7 +234,7 @@ fn finish_manifest_load(
     arguments: &[Value],
 ) -> Result<Value, Error> {
     let name = decode::string(heap, arguments[0], "name")?.into_owned();
-    let failure = failure(heap, arguments[1])?;
+    let failure = decode::optional_string(heap, arguments[1], "failure")?;
     let (run, failures) = ctx.run_and_failures();
     plugins::finish_manifest_load(run, failures, &name, failure, |text| text).map_err(raise)?;
     Ok(Value::Unspecified)
@@ -292,7 +262,7 @@ fn entry_loaded(
     arguments: &[Value],
 ) -> Result<Value, Error> {
     let plugin = decode::string(heap, arguments[0], "plugin")?;
-    let entry = entry_file(heap, arguments[1], "entry")?;
+    let entry = decode::optional_string(heap, arguments[1], "entry")?;
     Ok(Value::Bool(
         plugins::entry_loaded(ctx, &plugin, entry).map_err(raise)?,
     ))
@@ -300,9 +270,10 @@ fn entry_loaded(
 
 /// `(%plugin-environment plugin)`: the pair of the environment the code of
 /// `plugin` runs in and what to evaluate in it before any of that code
-/// does. The environment is made on the first ask, and the second element is
-/// the declaration importing [`layers`]; later asks answer the same
-/// environment with `#f` in its place.
+/// does. A plugin whose environment is kept gets it with `#f` in its place.
+/// Any other gets a new environment with the declaration importing
+/// [`layers`], and keeps it only once `%keep-plugin-environment!` says the
+/// declaration has run.
 fn plugin_environment(
     ctx: &mut ScriptCtx<'_>,
     heap: &mut Heap,
@@ -317,9 +288,22 @@ fn plugin_environment(
         ));
     }
     let environment = heap.alloc_interaction_environment()?;
-    ctx.plugin_environments.insert(id, heap.root(environment));
     let declaration = import_declaration(heap);
     Ok(Value::Pair(heap.alloc_pair(environment, declaration)))
+}
+
+/// `(%keep-plugin-environment! plugin environment)`: makes `environment`,
+/// which `%plugin-environment` made for `plugin` and whose declaration has
+/// been evaluated, the one every later ask for `plugin` answers.
+fn keep_plugin_environment(
+    ctx: &mut ScriptCtx<'_>,
+    heap: &mut Heap,
+    arguments: &[Value],
+) -> Result<Value, Error> {
+    let name = decode::string(heap, arguments[0], "plugin")?;
+    let id = PluginId::parse(&name).map_err(raise)?;
+    ctx.plugin_environments.insert(id, heap.root(arguments[1]));
+    Ok(Value::Unspecified)
 }
 
 /// `(import <set> ...)` over [`layers`], as the datum `eval` reads.
@@ -333,9 +317,9 @@ fn import_declaration(heap: &mut Heap) -> Value {
                     hume_scheme::LibraryNamePart::Identifier(name) => {
                         Value::Symbol(heap.intern(&name))
                     }
-                    hume_scheme::LibraryNamePart::Integer(n) => {
-                        Value::Fixnum(i64::try_from(n).unwrap_or(i64::MAX))
-                    }
+                    hume_scheme::LibraryNamePart::Integer(n) => Value::Fixnum(
+                        i64::try_from(n).expect("a provided library's name part fits a fixnum"),
+                    ),
                 })
                 .collect();
             heap.alloc_list(&parts)

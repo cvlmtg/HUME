@@ -319,6 +319,16 @@ fn a_count_is_zero_when_not_typed() {
 }
 
 #[test]
+fn a_null_value_is_the_symbol_null() {
+    let (mut host, _) = host();
+    assert_holds(
+        &mut host,
+        "(lambda (v) (eq? v 'null))",
+        vec![ScriptValue::Null],
+    );
+}
+
+#[test]
 fn external_json_crosses_as_a_handle_for_a_container_and_as_itself_for_a_scalar() {
     let (mut host, _) = host();
     assert_holds(

@@ -159,6 +159,10 @@ fn path_join_pushes_each_segment_as_a_path_does() {
         refusal(&mut host, "(path-join \"a\" 5)"),
         "segment: expected a string 5"
     );
+    assert_eq!(
+        refusal(&mut host, "(path-join \"a\" 'b)"),
+        "segment: expected a string b"
+    );
 }
 
 #[test]
@@ -170,6 +174,7 @@ fn a_safe_path_segment_is_a_string_one_directory_entry_can_be_named() {
         ("(safe-path-segment? \"a/b\")", false),
         ("(safe-path-segment? \"c:x\")", false),
         ("(safe-path-segment? 5)", false),
+        ("(safe-path-segment? 'ok)", false),
     ] {
         holds(
             &mut host,

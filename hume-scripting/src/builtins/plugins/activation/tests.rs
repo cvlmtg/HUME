@@ -1478,3 +1478,36 @@ fn begin_lazy_activation_escapes_backslashes_in_path() {
         "plugin must be Loading after %begin-lazy-activation!"
     );
 }
+
+// ── `end_session` hands back the refusal of the session's read-only scope ──
+
+#[test]
+fn end_session_returns_the_first_write_the_read_only_scope_refused() {
+    use crate::attribution::{Owner, Provenance};
+    use crate::builtins::errors::generic_err;
+    use crate::context::SteelCtx;
+    use crate::procedures::plugins::end_session;
+    use crate::read_only_host::ReadOnlySession;
+    use crate::testing::test_support::SteelCtxTestHarness;
+
+    let mut harness = SteelCtxTestHarness::new();
+    let (_, bundle) = harness.state.split();
+    let mut ctx = SteelCtx::new_read_only(
+        &mut harness.host,
+        bundle,
+        Provenance::own(Owner::User),
+        ReadOnlySession::Rendering,
+    );
+    let depth = ctx.open_session();
+    assert!(ctx.check_write().is_err());
+
+    let (run, failures) = ctx.run_and_failures();
+    let refusal = end_session(run, failures, depth, None, generic_err, |failure| {
+        failure.to_string()
+    });
+
+    assert_eq!(
+        refusal.as_deref(),
+        Some("the editor cannot be changed while rendering")
+    );
+}

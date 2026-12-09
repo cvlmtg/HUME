@@ -50,7 +50,7 @@ use crate::attribution::{AttributionStack, EntryId, Owner, PluginId, Provenance}
 use crate::builtins::dirs::ScriptDirs;
 use crate::host::EditorHost;
 use crate::procedures::fs::under_cwd;
-use crate::procedures::plugins::{abandon_open_activations, report_failed_activations};
+use crate::procedures::plugins::end_session;
 use crate::run_state::{EvalSession, RunState};
 use crate::types::{QueuedEffect, take_effects};
 use crate::watchdog::{EvalWatchdog, Interrupt, interrupted_message};
@@ -367,11 +367,13 @@ impl SchemeHost {
         // standing.
         self.watchdog.cancel();
         self.interpreter.clear_interrupt();
-        let open_bodies = ctx.close_session(depth).open_bodies;
         let (run, failures) = ctx.run_and_failures();
-        abandon_open_activations(run, failures, open_bodies, reason, |text| text);
-        report_failed_activations(run, failures, String::clone);
+        let refusal = end_session(run, failures, depth, reason, |text| text, |text| text);
         drop(ctx);
+        let outcome = match (outcome, refusal) {
+            (Ok(_), Some(refused)) => Err(Halted::Error(refused)),
+            (outcome, _) => outcome,
+        };
         self.output.borrow_mut().end_line();
         let effects = take_effects(&mut self.effects, effects_start, outcome.is_err());
         Ran { outcome, effects }

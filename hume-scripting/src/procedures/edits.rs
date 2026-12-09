@@ -9,12 +9,26 @@ use hume_rope::position_encoding::PositionEncoding;
 use termina::event::KeyEvent;
 
 use crate::Rooted;
-use crate::builtins::args::CHAR_OFFSET;
 use crate::builtins::ids::BufferGeneration;
 use crate::host::{CharTextEdit, FocusedHandle, PasteAudience, ShownHandle, WireTextEdit};
 use crate::procedures::fs::under_cwd;
+use crate::procedures::shapes::{CHAR_OFFSET, END_CHAR, START_CHAR};
 use crate::run_state::RunState;
 use crate::visibility::Audience;
+
+/// The name `apply-text-edits!` and `edit-text!` give their list of edits in
+/// an error text.
+pub(crate) const EDITS: &str = "edits";
+
+/// The keys of one `edit-text!` entry.
+pub(crate) const EDIT_TEXT_KEYS: &[&str] = &[START_CHAR, END_CHAR, "text"];
+
+/// The keys of a `goto-location!` location that is a hashmap.
+pub(crate) const LOCATION_KEYS: &[&str] = &["target", "line", "char-col", CHAR_OFFSET];
+
+/// What a `goto-location!` location is, for the refusal of anything else.
+pub(crate) const LOCATION_SHAPES: &str = "a Location handle from a server response or \
+     (hash 'target t 'line l 'char-col c) or (hash 'target pane 'char-offset o)";
 
 /// What a `goto-location!` call names.
 pub(crate) enum GotoTarget<'a> {
@@ -54,20 +68,19 @@ pub(crate) struct PastePlan {
 /// Reads the wire `{"range" {"start" ... "end" ...} "newText" ...}`
 /// `TextEdit` `value`, one element of a `textDocument/formatting`-shaped
 /// response, as a [`WireTextEdit`]. `encoding` is the tag of the handle the
-/// value came from, and `ctx_name` names the argument in an error.
+/// value came from.
 pub(crate) fn wire_text_edit(
     value: &serde_json::Value,
     encoding: PositionEncoding,
-    ctx_name: &str,
 ) -> Result<WireTextEdit, String> {
     let range = value
         .get("range")
-        .ok_or_else(|| format!("{ctx_name}: text edit handle has no 'range' field"))
+        .ok_or_else(|| format!("{EDITS}: text edit handle has no 'range' field"))
         .and_then(hume_lsp::position::decode_wire_range)?;
     let new_text = value
         .get("newText")
         .and_then(serde_json::Value::as_str)
-        .ok_or_else(|| format!("{ctx_name}: text edit handle has no string 'newText' field"))?
+        .ok_or_else(|| format!("{EDITS}: text edit handle has no string 'newText' field"))?
         .to_owned();
     Ok(WireTextEdit {
         range,
@@ -319,23 +332,21 @@ pub(crate) fn paste_handler_failed(run: &mut RunState<'_>, message: &str) {
     );
 }
 
-/// What the handler whose frame is open answered: `answer` when the
-/// handler made no write the frame refused. `Err` carries the text of an
-/// answer that is neither a string nor `#f`. A refused write or a bad
-/// answer is reported and counts as `None`, the text left as it is.
-pub(crate) fn paste_result(
-    run: &mut RunState<'_>,
-    answer: Result<Option<String>, String>,
-) -> Option<String> {
+/// Whether the answer of the handler whose frame is open stands: true when
+/// the handler made no write the frame refused and `answer` is `Ok`. `Err`
+/// carries the text of an answer that is neither a string nor `#f`. A
+/// refused write or a bad answer is reported and does not stand, the text
+/// left as it is.
+pub(crate) fn paste_result(run: &mut RunState<'_>, answer: Result<(), String>) -> bool {
     if let Some(refused) = run.host.take_refusal() {
         paste_handler_failed(run, &refused);
-        return None;
+        return false;
     }
     match answer {
-        Ok(text) => text,
+        Ok(()) => true,
         Err(shown) => {
             paste_handler_failed(run, &format!("returned {shown}, not a string or #f"));
-            None
+            false
         }
     }
 }

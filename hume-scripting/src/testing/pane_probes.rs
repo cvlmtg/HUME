@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-pub use crate::builtins::args::pane::PaneNeed;
+pub use crate::procedures::panes::PaneNeed;
 
 /// A call to each builtin that checks a pane value, on a pane value bound to
 /// `p`, so only the pane can make it raise a pane error.

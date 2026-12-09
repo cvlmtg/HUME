@@ -6,11 +6,11 @@ use hume_editing::hunk::{ChangeHunk, LineSpan, WordSpans};
 use hume_scheme::{Heap, Value};
 
 use crate::ScriptValue;
-use crate::builtins::args::{
-    END_CHAR, END_CHAR_COL, END_LINE, START_CHAR, START_CHAR_COL, START_LINE,
-};
 use crate::builtins::ids::ScriptPane;
 use crate::json::{Crossing, cross_root};
+use crate::procedures::shapes::{
+    END_CHAR, END_CHAR_COL, END_LINE, START_CHAR, START_CHAR_COL, START_LINE,
+};
 use crate::types::DocSpan;
 
 /// `value` in `heap`. A `Held` value is read from its root, which the
@@ -54,6 +54,7 @@ pub(super) fn script_value(heap: &mut Heap, value: ScriptValue) -> Value {
         ScriptValue::Doc(DocSpan::Pos(pos)) => heap.alloc_opaque(pos),
         ScriptValue::Doc(DocSpan::Range(range)) => heap.alloc_opaque(range),
         ScriptValue::Json { value, origin } => crossing(heap, cross_root(&value, origin)),
+        ScriptValue::Null => Value::Symbol(heap.intern("null")),
         ScriptValue::Token(token) => Value::Fixnum(token.raw() as i64),
         ScriptValue::LspErr {
             kind,

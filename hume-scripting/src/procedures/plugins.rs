@@ -14,7 +14,7 @@
 //! with `begin_lazy_activation` and `finish_lazy_activation`, and every
 //! manifest with `load_plugin` and `finish_manifest_load`. A body that fails
 //! does not fail the run: its failure joins the context's list of failed
-//! activations, which `report_failed_activations` logs when the run ends.
+//! activations, which `end_session` logs when the run ends.
 //! The failure's type `F` is the host's, since the text of a raised value
 //! needs the host that raised it.
 
@@ -29,7 +29,7 @@ use crate::host::{EventShape, EventSubject, check_lazy_claim};
 use crate::lazy::PluginState;
 use crate::plugin_record::{GitRef, LoadCall, Resolution};
 use crate::procedures::hooks;
-use crate::run_state::RunState;
+use crate::run_state::{RunState, SessionEnd};
 use crate::{BufferVisibility, Rooted};
 
 use paths::{entry_path, installed_plugin_dir, path_exists, plugin_dir_for_id};
@@ -512,7 +512,7 @@ fn fail_activation_body<F>(
 /// activation is in progress.
 ///
 /// A failure is recorded in `failures` rather than returned, so a failing
-/// plugin never aborts the enclosing run; `report_failed_activations`
+/// plugin never aborts the enclosing run; `end_session`
 /// reports it when the run ends.
 ///
 /// On failure the body's footprint is rolled back: the commands and hooks
@@ -632,12 +632,40 @@ fn fail_manifest_load<F>(
     Ok(())
 }
 
+/// Ends the session `depth` was taken for, the one order every host's run
+/// ends in: the host-neutral state closes, the activations the run left open
+/// fail, then the failed ones are reported. Returns the first write the
+/// session's read-only scope refused, which the caller makes the run's error
+/// when the run returned.
+///
+/// The open activations fail with `reason`, the run's own, else the refusal
+/// when there is one, else the text of a session that ended with an
+/// activation open; `own` makes a failure of a text. `render` is the text of
+/// a host's failure.
+pub(crate) fn end_session<F: Clone>(
+    run: &mut RunState<'_>,
+    failures: &mut Failures<F>,
+    depth: usize,
+    reason: Option<F>,
+    own: impl Fn(String) -> F,
+    render: impl Fn(F) -> String,
+) -> Option<String> {
+    let SessionEnd {
+        open_bodies,
+        refusal,
+    } = run.close_session(depth);
+    let reason = reason.or_else(|| refusal.clone().map(&own));
+    abandon_open_activations(run, failures, open_bodies, reason, own);
+    report_failed_activations(run, failures, render);
+    refusal
+}
+
 /// Fails what a run's end left open: `bodies`, the activations still open,
 /// innermost first, and the manifest load still open. Their handlers are
 /// script code, which a run stopped by its budget never runs. Does nothing
-/// when neither holds. The failure is `reason`, the run's own, else one
-/// `own` makes of the text of a session that ended with an activation open.
-pub(crate) fn abandon_open_activations<F: Clone>(
+/// when neither holds. The failure is `reason`, else one `own` makes of the
+/// text of a session that ended with an activation open.
+fn abandon_open_activations<F: Clone>(
     run: &mut RunState<'_>,
     failures: &mut Failures<F>,
     bodies: Vec<EntryId>,
@@ -661,15 +689,15 @@ pub(crate) fn abandon_open_activations<F: Clone>(
 /// activation contained mid-run never surfaces as the run's own error, so
 /// this reports it through the run's messages, whatever entry point the run
 /// came from. `render` is the text of a host's failure.
-pub(crate) fn report_failed_activations<F>(
+fn report_failed_activations<F>(
     run: &mut RunState<'_>,
     failures: &mut Failures<F>,
-    render: impl Fn(&F) -> String,
+    render: impl Fn(F) -> String,
 ) {
     for (id, failure) in std::mem::take(failures) {
         run.log(
             Severity::Error,
-            format!("plugin '{id}' failed to load: {}", render(&failure)),
+            format!("plugin '{id}' failed to load: {}", render(failure)),
         );
     }
 }

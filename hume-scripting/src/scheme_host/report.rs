@@ -44,7 +44,7 @@ pub(super) fn written(heap: &Heap, value: Value) -> String {
 /// [`message_line`]; for any other value, the text `display` prints.
 pub(super) fn error_text(heap: &Heap, value: Value) -> String {
     match heap.error_of(value) {
-        Some(error) => message_line(heap, error.message(), error.irritants()),
+        Some(error) => error_line(heap, &error),
         None => {
             let mut text = String::new();
             print(heap, value, PrintMode::Display, &mut text, usize::MAX);

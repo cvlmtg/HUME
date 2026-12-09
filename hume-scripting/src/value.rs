@@ -54,6 +54,8 @@ pub enum ScriptValue {
         value: Arc<serde_json::Value>,
         origin: WireOrigin,
     },
+    /// A JSON `null`, as void on Steel and the symbol `null` on `hume-scheme`.
+    Null,
     /// A token for an object the editor keeps, as the integer a script holds.
     Token(HostToken),
     /// An LSP request's `err`: `(hash 'kind k 'message m)`, with `'code`
@@ -130,6 +132,7 @@ impl ScriptValue {
             Self::Doc(DocSpan::Pos(pos)) => pos.into_steel_val(),
             Self::Doc(DocSpan::Range(range)) => range.into_steel_val(),
             Self::Json { value, origin } => to_steel_handle(value, origin),
+            Self::Null => SteelVal::Void,
             Self::Token(token) => token_value(token),
             Self::LspErr {
                 kind,

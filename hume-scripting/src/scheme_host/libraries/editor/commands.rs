@@ -2,30 +2,19 @@
 //! `define-typed-command!` and `command-plugin`, and the private natives
 //! `call!` is written over.
 
-use std::borrow::Cow;
-
 use hume_scheme::{Arity, Error, Heap, NamedParameter, Native, Parameters, Value};
 
 use crate::builtins::ids::ScriptPane;
 use crate::command_name::check_quotable;
 use crate::procedures::commands::{self, FirstArg, NativeArg};
-use crate::scheme_host::libraries::raise;
+use crate::scheme_host::libraries::{keyword, raise};
 use crate::scheme_host::{ScriptCtx, ScriptEmbedding, decode, keep, report};
 
-const REPEATABLE: NamedParameter = NamedParameter {
-    name: "repeatable",
-    required: false,
-};
+const REPEATABLE: NamedParameter = keyword("repeatable");
 
-const INLINE_OUTPUT: NamedParameter = NamedParameter {
-    name: "inline-output",
-    required: false,
-};
+const INLINE_OUTPUT: NamedParameter = keyword("inline-output");
 
-const COMPLETE: NamedParameter = NamedParameter {
-    name: "complete",
-    required: false,
-};
+const COMPLETE: NamedParameter = keyword("complete");
 
 pub(in crate::scheme_host) const NATIVES: &[Native<ScriptEmbedding>] = &[
     Native::<ScriptEmbedding>::with_parameters(
@@ -101,9 +90,7 @@ fn define_typed_command(
     let doc = decode::string(heap, arguments[1], "doc")?.into_owned();
     let shape = decode::command_shape(heap, arguments[2], "proc")?;
     let inline_output = decode::boolean(arguments[3], "#:inline-output")?;
-    let completer = decode::optional(arguments[5], |source| {
-        decode::string(heap, source, "#:complete").map(Cow::into_owned)
-    })?;
+    let completer = decode::optional_string(heap, arguments[5], "#:complete")?;
     let proc = keep(heap, arguments[2]);
     commands::define_typed_command(ctx, name, doc, proc, shape, inline_output, completer)
         .map_err(raise)?;

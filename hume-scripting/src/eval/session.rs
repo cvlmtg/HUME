@@ -9,13 +9,12 @@ use crate::HUME_CTX;
 use crate::builtins::errors::generic_err;
 use crate::context::SteelCtx;
 use crate::procedures::plugins;
-use crate::run_state::SessionEnd;
 use crate::watchdog::{EvalWatchdog, Interrupt, interrupted_message};
 
 /// Open the host's native dispatch group, arm the watchdog, run `body`
 /// against `steel` with `ctx` visible as `*hume.ctx*`, then cancel the
-/// watchdog, close the session's host-neutral state
-/// (`RunState::close_session`), and resume the VM. Its truncation of the
+/// watchdog, resume the VM, and end the session (`plugins::end_session`).
+/// The session close's truncation of the
 /// inline-output frame is the backstop for a `call!`-armed bracket
 /// (`bootstrap.scm`'s `%apply-command!`) whose body raised before reaching
 /// its matching restore; see that function's own comment in
@@ -54,15 +53,6 @@ pub(super) fn run_steel_session<'a, R>(
             res
         });
     let interrupted = watchdog.cancel();
-    let SessionEnd {
-        open_bodies,
-        refusal,
-    } = ctx.close_session(open_depth);
-    if raw_result.is_ok()
-        && let Some(refused) = refusal
-    {
-        raw_result = Err(generic_err(refused));
-    }
     // An expired budget leaves the VM raising at every instruction; the next
     // session must start running.
     steel.get_thread_state_controller().resume();
@@ -79,10 +69,14 @@ pub(super) fn run_steel_session<'a, R>(
         .clone()
         .or_else(|| raw_result.as_ref().err().cloned());
     let (run, failures) = ctx.run_and_failures();
-    plugins::abandon_open_activations(run, failures, open_bodies, reason, generic_err);
-    plugins::report_failed_activations(run, failures, |failure| {
-        describe_steel_error(steel, failure)
+    let refusal = plugins::end_session(run, failures, open_depth, reason, generic_err, |failure| {
+        describe_steel_error(steel, &failure)
     });
+    if raw_result.is_ok()
+        && let Some(refused) = refusal
+    {
+        raw_result = Err(generic_err(refused));
+    }
 
     raw_result.map(|_| ()).map_err(|e| SessionError {
         message: describe_steel_error(steel, stopped.as_ref().unwrap_or(&e)),

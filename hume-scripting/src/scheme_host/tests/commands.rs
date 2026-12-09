@@ -123,9 +123,9 @@ fn a_name_and_a_doc_that_are_no_strings_are_refused() {
         refused(
             &mut host,
             &mut store,
-            r#"(define-command! 'm "doc" (lambda () 1))"#
+            r#"(define-command! 5 "doc" (lambda () 1))"#
         ),
-        "name: expected a string m"
+        "name: expected a string 5"
     );
     assert_eq!(
         refused(
@@ -342,7 +342,7 @@ fn a_command_is_owned_by_the_code_that_defines_it() {
 fn command_plugin_refuses_a_name_that_is_no_string() {
     let mut host = editor_host();
     assert_eq!(
-        refusal(&mut host, "(command-plugin 'm)"),
-        "name: expected a string m"
+        refusal(&mut host, "(command-plugin 5)"),
+        "name: expected a string 5"
     );
 }

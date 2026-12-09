@@ -1,7 +1,7 @@
 use super::*;
 use crate::host::MarkedLines;
 use crate::testing::test_support::{SteelCtxTestHarness, content_lines, default_bid, default_pane};
-use crate::types::{ConcealSpecSpan, ConcealSpecText};
+use crate::types::{ConcealSpecSpan, ConcealSpecText, VirtualLineSpec};
 use hume_rope::line::ContentLine;
 use hume_rope::spanned::SpannedText;
 use steel::HashMap as SteelHashMap;
@@ -9,7 +9,7 @@ use steel::gc::Gc;
 use steel::rvals::IntoSteelVal as _;
 
 /// Builds a Steel hashmap `SteelVal` from `(symbol-key, value)` pairs: the
-/// `(hash 'k v ...)` shape `virtual_line_spec` decodes.
+/// `(hash 'k v ...)` shape `virtual_line_entry` decodes.
 fn hashmap(entries: Vec<(&str, SteelVal)>) -> SteelVal {
     let mut hm = SteelHashMap::new();
     for (k, v) in entries {
@@ -333,10 +333,15 @@ fn set_statusline_text_without_decoration_host_errors() {
 
 // ── `virtual_line_specs` decoder ─────────────────────────────────────────────
 //
-// These call the private decoder directly: `NullHost` has no `DecorationHost`,
-// so a full `set_virtual_lines` round trip can't reach the store from here.
-// Segment bounds, ordering, overlap and cluster widening are tested on
-// `hume_rope::spanned::SpannedText::new`.
+// These decode the entries and build the specs directly: `NullHost` has no
+// `DecorationHost`, so a full `set_virtual_lines` round trip can't reach the
+// store from here. Segment bounds, ordering, overlap and cluster widening are
+// tested on `hume_rope::spanned::SpannedText::new`.
+
+fn virtual_line_specs(lines: SteelVal) -> Result<Vec<(usize, VirtualLineSpec)>, SteelErr> {
+    let entries = hash_list(lines, VIRTUAL_LINES, VIRTUAL_LINE_KEYS, virtual_line_entry)?;
+    procedure::virtual_line_specs(entries).map_err(generic_err)
+}
 
 #[test]
 fn virtual_line_spec_decodes_every_field() {

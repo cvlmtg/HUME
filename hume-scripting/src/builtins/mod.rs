@@ -96,10 +96,11 @@ pub(crate) type SteelResult = Result<SteelVal, SteelErr>;
 ///
 /// The table defines `register_table`, which registers every entry, and
 /// for tests `pane_needs`: each builtin with a pane-checking argument type
-/// and the most demanding [`args::PaneNeed`] among its arguments. Only a
-/// `cmd` entry may declare one, which a compile-time assertion checks: no
-/// init context has a pane value to pass. Tests also get `gates`: the name
-/// and kind of every entry.
+/// and the most demanding
+/// [`PaneNeed`](crate::procedures::panes::PaneNeed) among its arguments.
+/// Only a `cmd` entry may declare one, which a compile-time assertion
+/// checks: no init context has a pane value to pass. Tests also get
+/// `gates`: the name and kind of every entry.
 macro_rules! builtins {
     (@display $name:literal) => {{
         const _: () = assert!(
@@ -163,7 +164,7 @@ macro_rules! builtins {
     (@kind plain) => { Kind::Plain };
     (@kind rest) => { Kind::Rest };
     (@need cmd, ($($ty:ty),*)) => {
-        <[Option<args::PaneNeed>]>::iter(&[$(<$ty as args::BuiltinArg>::PANE_NEED),*])
+        <[Option<crate::procedures::panes::PaneNeed>]>::iter(&[$(<$ty as args::BuiltinArg>::PANE_NEED),*])
             .flatten()
             .max()
             .copied()
@@ -190,7 +191,7 @@ macro_rules! builtins {
         )*
 
         #[cfg(any(test, feature = "test-util"))]
-        pub(crate) fn pane_needs() -> Vec<(&'static str, args::PaneNeed)> {
+        pub(crate) fn pane_needs() -> Vec<(&'static str, crate::procedures::panes::PaneNeed)> {
             let needs = [$((
                 builtins!(@display $name $(, $display)?),
                 builtins!(@need $kind, ($($($ty),*)?)),
@@ -228,7 +229,7 @@ macro_rules! builtins {
 // %finish-lazy-activation! and returns normally, so a failing plugin never
 // aborts the enclosing eval. A body stopped by the budget never reaches the
 // handler: the session ending closes its activation instead
-// (abandon_open_activations), and the whole eval fails.
+// (`end_session`), and the whole eval fails.
 //
 // load-plugin!: with a manifest.scm, evaluates it under the same handler
 // contract, %finish-manifest-load! recording any error.

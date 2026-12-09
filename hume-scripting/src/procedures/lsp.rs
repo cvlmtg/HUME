@@ -30,8 +30,8 @@ pub(crate) use params::{
     lsp_primary_range_params, track_position, tracked_position_params, untrack_position,
 };
 pub(crate) use servers::{
-    list_entry, lsp_language_servers, lsp_restart, lsp_show_status, lsp_stop, register_lsp_server,
-    server_name, set_language_servers, unregister_lsp_server,
+    SERVER_ENTRY_KEYS, list_entry, lsp_language_servers, lsp_restart, lsp_show_status, lsp_stop,
+    register_lsp_server, server_name, set_language_servers, unregister_lsp_server,
 };
 
 /// The event `register-lsp-notification-hook!` registers on. This crate

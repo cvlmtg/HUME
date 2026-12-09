@@ -7,16 +7,14 @@
 use steel::rvals::SteelVal;
 
 use crate::SteelCtx;
+use crate::procedures::shapes::{END_CHAR_COL, START_CHAR_COL};
 use hume_editing::hunk::{ChangeHunk, LineSpan, text_hunks};
 use hume_editing::text::BufferContent;
 
 use hume_core::BufferId;
 
 use super::SteelResult;
-use super::args::{
-    ABSENT, END_CHAR_COL, START_CHAR_COL, char_range_value, list_of, string_list, string_ref_arg,
-    symbol_hash,
-};
+use super::args::{ABSENT, char_range_value, list_of, string_list, string_ref_arg, symbol_hash};
 use super::errors::generic_err;
 use super::ids::BufferGeneration;
 use crate::procedures::diff;

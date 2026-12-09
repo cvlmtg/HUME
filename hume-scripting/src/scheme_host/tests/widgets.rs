@@ -214,6 +214,46 @@ fn show_menu_hands_the_host_its_rows_payloads_and_procedure() {
 }
 
 #[test]
+fn a_menu_row_and_its_text_and_scopes_may_be_symbols_read_as_their_names() {
+    let (mut host, mut editor) = opened();
+    run_on(
+        &mut host,
+        &mut editor,
+        r#"(show-menu! (open-pane)
+             (list (cons 'plain 'x)
+                   (cons (hashmap (make-default-comparator)
+                                  'text 'bc
+                                  'spans (list (hashmap (make-default-comparator)
+                                                        'start-char 0 'end-char 1 'scope 's))
+                                  'selected-scope 'u)
+                         'y))
+             (lambda (item) item))"#,
+    );
+    let styled = RowDisplay {
+        content: SpannedText::new(
+            "bc".to_owned(),
+            vec![(
+                0,
+                1,
+                RowSpanScopes {
+                    scope: "s".to_owned(),
+                    selected: None,
+                },
+            )],
+        )
+        .expect("the span fits"),
+        selected_scope: Some("u".to_owned()),
+    };
+    assert_eq!(
+        editor.calls,
+        [Call::ShowMenu {
+            pane: editor.pane(),
+            items: vec![plain("plain"), styled],
+        }]
+    );
+}
+
+#[test]
 fn a_menu_row_is_refused_for_each_way_it_can_be_wrong() {
     let (mut host, mut editor) = opened();
     let menu = |items: &str| format!("(show-menu! (open-pane) {items} (lambda (item) item))");

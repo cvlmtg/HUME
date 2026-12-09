@@ -11,7 +11,9 @@ use hume_core::{
 
 use crate::SteelCtx;
 use crate::host::option_value_to_steel;
-use crate::procedures::settings;
+use crate::procedures::settings::{
+    self, SCOPE_STYLE_KEYS, SCOPE_STYLES, SECTION_KEYS, UNDERLINE_KEYS,
+};
 
 use super::SteelResult;
 use super::args::{
@@ -72,10 +74,6 @@ fn option_strings(value: SteelVal, ctx_name: &str) -> Result<Vec<String>, SteelE
         .collect()
 }
 
-/// The keys of the statusline's `(hash 'left 'center 'right)`, each a list of
-/// element names.
-const SECTION_KEYS: &[&str] = &["left", "center", "right"];
-
 /// Decodes a statusline sections hash; every section is required.
 fn decode_sections(value: SteelVal) -> Result<StatuslineSections, SteelErr> {
     let entry = hash_entry(value, "sections", SECTION_KEYS)?;
@@ -121,14 +119,8 @@ pub(crate) fn set_option(ctx: &mut SteelCtx, key: String, value: SteelVal) -> St
 /// for a malformed entry or a scope named twice; the editor refuses a bad
 /// color, modifier or underline name the same way.
 pub(crate) fn set_scope_styles(ctx: &mut SteelCtx, styles: SteelVal) -> SteelResult {
-    let list = "styles";
-    let inputs = hash_list(
-        styles,
-        list,
-        &["scope", "fg", "bg", "underline", "modifiers"],
-        scope_style_input,
-    )?;
-    settings::set_scope_styles(ctx, list, inputs).map_err(generic_err)?;
+    let inputs = hash_list(styles, SCOPE_STYLES, SCOPE_STYLE_KEYS, scope_style_input)?;
+    settings::set_scope_styles(ctx, inputs).map_err(generic_err)?;
     Ok(SteelVal::Void)
 }
 
@@ -138,7 +130,7 @@ fn scope_style_input(entry: &HashEntry) -> Result<ScopeStyleInput, SteelErr> {
         None => (None, None),
         Some(underline) => {
             let label = entry.label("underline");
-            let underline = hash_entry(underline, &label, &["style", "color"])?;
+            let underline = hash_entry(underline, &label, UNDERLINE_KEYS)?;
             let style = underline
                 .optional("style")
                 .map(|style| {

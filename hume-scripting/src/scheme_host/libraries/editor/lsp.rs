@@ -3,16 +3,14 @@
 //! params and tracked positions, and converts a server's wire positions and
 //! locations.
 
-use std::borrow::Cow;
-
 use hume_core::{ListTier, LspServerConfig};
 use hume_scheme::{Arity, Error, Heap, NamedParameter, Native, Parameters, Value};
 
-use crate::builtins::args::ENV_PAIR_SHAPE;
 use crate::host::SupersedeKey;
 use crate::json::JsonHandle;
 use crate::procedures::hooks;
 use crate::procedures::lsp::{self, RequestSpec};
+use crate::procedures::shapes::ENV_PAIR_SHAPE;
 use crate::scheme_host::libraries::{keyword, raise, supplied};
 use crate::scheme_host::{ScriptCtx, ScriptEmbedding, convert, decode};
 use crate::types::{RouteSpec, WhenUnavailable};
@@ -468,9 +466,7 @@ fn lsp_route(
 ) -> Result<Value, Error> {
     let pane = decode::pane(heap, arguments[0], "pane")?;
     let feature = decode::feature(heap, arguments[1], "#:feature")?;
-    let method = decode::optional(arguments[3], |method| {
-        decode::string(heap, method, "#:method").map(Cow::into_owned)
-    })?;
+    let method = decode::optional_string(heap, arguments[3], "#:method")?;
     let bid = decode::live_buffer_of(ctx, pane, "pane")?;
     let route = lsp::lsp_route(ctx, bid, feature, method).map_err(raise)?;
     Ok(convert::script_value(heap, route))
@@ -522,9 +518,7 @@ fn lsp_capability(
 ) -> Result<Value, Error> {
     let server = decode::opaque::<ServerRef>(heap, arguments[0], "server")?;
     let feature = decode::feature(heap, arguments[1], "#:feature")?;
-    let method = decode::optional(arguments[3], |method| {
-        decode::string(heap, method, "#:method").map(Cow::into_owned)
-    })?;
+    let method = decode::optional_string(heap, arguments[3], "#:method")?;
     let capability = lsp::lsp_capability(ctx, &server, feature, method).map_err(raise)?;
     Ok(convert::script_value(heap, capability))
 }

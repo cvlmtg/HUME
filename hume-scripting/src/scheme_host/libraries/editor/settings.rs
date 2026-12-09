@@ -5,7 +5,7 @@ use hume_core::ScopeStyleInput;
 use hume_scheme::{Arity, Error, Heap, Native, Value};
 
 use crate::ScriptValue;
-use crate::procedures::settings;
+use crate::procedures::settings::{self, SCOPE_STYLE_KEYS, SCOPE_STYLES, UNDERLINE_KEYS};
 use crate::scheme_host::libraries::raise;
 use crate::scheme_host::{ScriptCtx, ScriptEmbedding, convert, decode};
 
@@ -73,9 +73,6 @@ fn get_buffer_option(
     Ok(convert::script_value(heap, ScriptValue::Setting(value)))
 }
 
-/// The keys of a scope style, of which only `scope` is required.
-const SCOPE_STYLE_KEYS: &[&str] = &["scope", "fg", "bg", "underline", "modifiers"];
-
 /// `(set-scope-styles! styles)`: `styles` is a list of hashmaps with the keys
 /// `scope`, `fg`, `bg`, `underline` (a hashmap of `style` and `color`) and
 /// `modifiers` (a list of symbols). See [`settings::set_scope_styles`].
@@ -84,11 +81,14 @@ fn set_scope_styles(
     heap: &mut Heap,
     arguments: &[Value],
 ) -> Result<Value, Error> {
-    let list = "styles";
-    let styles = decode::entries(heap, arguments[0], list, SCOPE_STYLE_KEYS, |entry| {
-        scope_style(heap, entry)
-    })?;
-    settings::set_scope_styles(ctx, list, styles).map_err(raise)?;
+    let styles = decode::entries(
+        heap,
+        arguments[0],
+        SCOPE_STYLES,
+        SCOPE_STYLE_KEYS,
+        |entry| scope_style(heap, entry),
+    )?;
+    settings::set_scope_styles(ctx, styles).map_err(raise)?;
     Ok(Value::Unspecified)
 }
 
@@ -97,8 +97,8 @@ fn scope_style(heap: &Heap, entry: &decode::Entry<'_>) -> Result<ScopeStyleInput
     let (underline_style, underline_color) = match entry.optional("underline") {
         None => (None, None),
         Some(underline) => {
-            let label = entry.label("underline");
-            let underline = decode::entry(heap, underline, &label, &["style", "color"])?;
+            let label = entry.label("underline").to_string();
+            let underline = decode::entry(heap, underline, &label, UNDERLINE_KEYS)?;
             let style = underline
                 .optional("style")
                 .map(|style| {

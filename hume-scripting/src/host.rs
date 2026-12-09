@@ -25,7 +25,7 @@ mod timers;
 mod token;
 mod ui;
 
-pub use crate::builtins::args::pane::{FocusedHandle, ShownHandle};
+pub use crate::procedures::panes::{FocusedHandle, ShownHandle};
 pub use async_process::{AsyncProcessHost, JobHandle, async_callback_args, names_callback_args};
 pub(crate) use async_process::{process_result, process_value};
 pub use buffers::{BufferHost, StoredLanguage, UndoNode, ViewportLines};

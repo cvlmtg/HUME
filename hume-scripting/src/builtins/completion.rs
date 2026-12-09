@@ -9,15 +9,16 @@ use steel::rvals::SteelVal;
 use crate::host::{CompletionSourceTarget, EmittedWord};
 use crate::json::json_to_steel;
 use crate::procedures::completion::{self as procedure, CompletionSourceSpec};
+use crate::procedures::shapes::CHAR_RANGE_KEYS;
 use crate::types::TriggerScope;
 use crate::{Callback, SteelCtx};
 use hume_core::{AnswerEnd, BufferId, FirstTab, MatchKind, TriggerListener};
 
 use super::SteelResult;
 use super::args::{
-    CHAR_RANGE_KEYS, bool_arg, chars_arg, int_arg, json_arg, list_items, list_of,
-    optional_callback_arg, optional_hash_entry, optional_string_arg, server_arg, string_arg,
-    symbol_enum_arg, token_arg, usize_arg,
+    bool_arg, chars_arg, int_arg, json_arg, list_items, list_of, optional_callback_arg,
+    optional_hash_entry, optional_string_arg, server_arg, string_arg, symbol_enum_arg, token_arg,
+    usize_arg,
 };
 use super::errors::generic_err;
 use super::lsp::required_feature_arg;

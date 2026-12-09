@@ -5,6 +5,7 @@
 //! with the refused value as its irritant.
 
 use std::borrow::Cow;
+use std::fmt;
 use std::path::PathBuf;
 
 use hume_core::{
@@ -16,11 +17,7 @@ use hume_rope::spanned::SpannedText;
 use hume_scheme::{Error, Heap, Opaque, Value};
 
 use super::{ScriptCtx, keep, libraries, report};
-use crate::builtins::args::pane::{
-    focused_pane as resolve_focused, live as resolve_requester, live_buffer,
-    shown_pane as resolve_shown,
-};
-use crate::builtins::args::{END_CHAR, END_LINE, START_CHAR, START_LINE, format_symbol_choices};
+use crate::builtins::args::format_symbol_choices;
 use crate::builtins::ids::ScriptPane;
 use crate::host::{
     EventShape, FocusedHandle, PickerBinding, RowDisplay, RowSpanScopes, SelectionInfo, ShownHandle,
@@ -28,8 +25,14 @@ use crate::host::{
 use crate::json::{DOC_SPAN_NOT_JSON, JsonHandle, Seg};
 use crate::keys::single_key;
 use crate::procedures::completion::named_prefix;
-use crate::procedures::label::{KeyLabel, item_label};
-use crate::procedures::lsp::{list_entry, server_name as parse_server_name};
+use crate::procedures::label::{KeyLabel, write_item_label};
+use crate::procedures::lsp::{SERVER_ENTRY_KEYS, list_entry, server_name as parse_server_name};
+use crate::procedures::panes::{
+    focused_pane as resolve_focused, live as resolve_requester, live_buffer,
+    shown_pane as resolve_shown,
+};
+use crate::procedures::settings::SECTION_KEYS;
+use crate::procedures::shapes::{END_CHAR, END_LINE, START_CHAR, START_LINE};
 use crate::procedures::ui::{
     DrawerRows, ITEMS, ROW_DISPLAY_KEYS, ROW_SPAN_KEYS, false_payload, row_display as styled_row,
 };
@@ -47,7 +50,7 @@ pub(crate) trait OpaqueKind {
 }
 
 /// The refusal of `value` for `parameter`, which expected `kind`.
-fn refuse(parameter: &str, kind: &str, value: Value) -> Error {
+fn refuse(parameter: &(impl fmt::Display + ?Sized), kind: &str, value: Value) -> Error {
     Error::new(format!("{parameter}: expected {kind}"), [value])
 }
 
@@ -147,15 +150,38 @@ pub(super) fn command_shape(
 
 /// The text of the string `value`, borrowed from the heap when its storage
 /// is UTF-8.
-pub(super) fn string<'h>(
+pub(super) fn text<'h>(
     heap: &'h Heap,
     value: Value,
-    parameter: &str,
+    parameter: &(impl fmt::Display + ?Sized),
 ) -> Result<Cow<'h, str>, Error> {
     match value {
         Value::String(string) => Ok(heap.string(string).to_str()),
         _ => Err(refuse(parameter, "a string", value)),
     }
+}
+
+/// The text of the string `value`, or the name of the symbol `value`.
+pub(super) fn string<'h>(
+    heap: &'h Heap,
+    value: Value,
+    parameter: &(impl fmt::Display + ?Sized),
+) -> Result<Cow<'h, str>, Error> {
+    match value {
+        Value::Symbol(symbol) => Ok(Cow::Borrowed(heap.symbol_name(symbol))),
+        _ => text(heap, value, parameter),
+    }
+}
+
+/// [`string`], owned, where `#f` is no text.
+pub(super) fn optional_string(
+    heap: &Heap,
+    value: Value,
+    parameter: &(impl fmt::Display + ?Sized),
+) -> Result<Option<String>, Error> {
+    optional(value, |value| {
+        string(heap, value, parameter).map(Cow::into_owned)
+    })
 }
 
 /// The name of a completion, hook or decoration source: a string with
@@ -169,7 +195,11 @@ pub(super) fn source_name(heap: &Heap, value: Value, parameter: &str) -> Result<
 }
 
 /// The name of the symbol `value`.
-pub(super) fn symbol<'h>(heap: &'h Heap, value: Value, parameter: &str) -> Result<&'h str, Error> {
+pub(super) fn symbol<'h>(
+    heap: &'h Heap,
+    value: Value,
+    parameter: &(impl fmt::Display + ?Sized),
+) -> Result<&'h str, Error> {
     match value {
         Value::Symbol(symbol) => Ok(heap.symbol_name(symbol)),
         _ => Err(refuse(parameter, "a symbol", value)),
@@ -180,7 +210,7 @@ pub(super) fn symbol<'h>(heap: &'h Heap, value: Value, parameter: &str) -> Resul
 pub(super) fn symbol_of<T: Copy>(
     heap: &Heap,
     value: Value,
-    parameter: &str,
+    parameter: &(impl fmt::Display + ?Sized),
     choices: &[(&str, T)],
 ) -> Result<T, Error> {
     let found = match value {
@@ -200,7 +230,10 @@ pub(super) fn symbol_of<T: Copy>(
 }
 
 /// The exact integer `value`.
-pub(super) fn integer(value: Value, parameter: &str) -> Result<i64, Error> {
+pub(super) fn integer(
+    value: Value,
+    parameter: &(impl fmt::Display + ?Sized),
+) -> Result<i64, Error> {
     match value {
         Value::Fixnum(n) => Ok(n),
         _ => Err(refuse(parameter, "an exact integer", value)),
@@ -208,7 +241,10 @@ pub(super) fn integer(value: Value, parameter: &str) -> Result<i64, Error> {
 }
 
 /// The exact integer `value`, which is not negative.
-pub(super) fn non_negative(value: Value, parameter: &str) -> Result<usize, Error> {
+pub(super) fn non_negative(
+    value: Value,
+    parameter: &(impl fmt::Display + ?Sized),
+) -> Result<usize, Error> {
     match value {
         Value::Fixnum(n) => {
             usize::try_from(n).map_err(|_| refuse(parameter, "a non-negative exact integer", value))
@@ -255,7 +291,11 @@ pub(super) fn optional<T>(
 }
 
 /// The elements of the proper list `value`.
-pub(super) fn list(heap: &Heap, value: Value, parameter: &str) -> Result<Vec<Value>, Error> {
+pub(super) fn list(
+    heap: &Heap,
+    value: Value,
+    parameter: &(impl fmt::Display + ?Sized),
+) -> Result<Vec<Value>, Error> {
     heap.list(value)
         .map_err(|_| refuse(parameter, "a proper list", value))
 }
@@ -267,7 +307,9 @@ pub(super) fn string_or_strings(
     parameter: &str,
 ) -> Result<Vec<String>, Error> {
     match value {
-        Value::String(_) => Ok(vec![string(heap, value, parameter)?.into_owned()]),
+        Value::String(_) | Value::Symbol(_) => {
+            Ok(vec![string(heap, value, parameter)?.into_owned()])
+        }
         _ if heap.list(value).is_ok() => strings(heap, value, parameter),
         _ => Err(refuse(parameter, "a string or a list of strings", value)),
     }
@@ -279,7 +321,7 @@ pub(super) fn first_tab(heap: &Heap, value: Value, parameter: &str) -> Result<Fi
     match value {
         Value::Bool(true) => Ok(FirstTab::Common),
         Value::Bool(false) => Ok(FirstTab::Nothing),
-        Value::String(_) => {
+        Value::String(_) | Value::Symbol(_) => {
             named_prefix(string(heap, value, parameter)?.into_owned()).map_err(libraries::raise)
         }
         _ => Err(refuse(parameter, "a string, #t or #f", value)),
@@ -372,17 +414,9 @@ pub(super) fn hashmap<'h>(
         .collect()
 }
 
-/// The refusal of `key`, a key of the hashmap read for `parameter`, unless
-/// it is a symbol.
-fn symbol_key(key: &MapKey<'_>, parameter: &str) -> Result<(), Error> {
-    if matches!(key.value, Value::Symbol(_)) {
-        Ok(())
-    } else {
-        Err(Error::new(
-            format!("{parameter}: hashmap key must be a symbol"),
-            [key.value],
-        ))
-    }
+/// The refusal of `key`, a string key of the hashmap read for `parameter`.
+fn not_symbol_key(key: Value, parameter: &str) -> Error {
+    Error::new(format!("{parameter}: hashmap key must be a symbol"), [key])
 }
 
 /// Checks that `value` is a hashmap, whatever its comparator, whose keys
@@ -394,7 +428,10 @@ pub(super) fn symbol_keyed(heap: &Heap, value: Value, parameter: &str) -> Result
     }
     hashmap(heap, value, parameter)?
         .iter()
-        .try_for_each(|(key, _)| symbol_key(key, parameter))
+        .try_for_each(|(key, _)| match key.value {
+            Value::Symbol(_) => Ok(()),
+            key => Err(not_symbol_key(key, parameter)),
+        })
 }
 
 /// The path the string `value` spells, as it is.
@@ -587,8 +624,7 @@ pub(super) fn server_target(
         return live_buffer_of(ctx, pane, parameter).map(LspServerTarget::Buffer);
     }
     let name = match value {
-        Value::String(_) => string(heap, value, parameter)?,
-        Value::Symbol(symbol) => Cow::Borrowed(heap.symbol_name(symbol)),
+        Value::String(_) | Value::Symbol(_) => string(heap, value, parameter)?,
         _ => {
             return Err(refuse(
                 parameter,
@@ -601,9 +637,6 @@ pub(super) fn server_target(
         .map(LspServerTarget::Name)
         .map_err(libraries::raise)
 }
-
-/// The keys of a server list entry that is a hashmap.
-const SERVER_ENTRY_KEYS: &[&str] = &["name", "only-features", "except-features"];
 
 /// The entries of the server list `value`, or `None` for `#f`, which clears
 /// the list. An entry is a server name, or a hashmap with a `name` and at
@@ -724,6 +757,18 @@ pub(super) fn entry<'a>(
     label: &'a str,
     keys: &'a [&'a str],
 ) -> Result<Entry<'a>, Error> {
+    entry_in(heap, value, label, keys, Vec::new())
+}
+
+/// [`entry`] read into `slots`, the buffer an earlier entry's read left, so
+/// a list read allocates its slots once.
+fn entry_in<'a>(
+    heap: &Heap,
+    value: Value,
+    label: &'a str,
+    keys: &'a [&'a str],
+    mut slots: Vec<Option<Value>>,
+) -> Result<Entry<'a>, Error> {
     let expected = || {
         keys.iter()
             .map(|key| format!("'{key}"))
@@ -737,14 +782,19 @@ pub(super) fn entry<'a>(
             value,
         ));
     }
-    let mut slots = vec![None; keys.len()];
-    for (key, entry) in hashmap(heap, value, label)? {
-        symbol_key(&key, label)?;
-        let Some(at) = keys.iter().position(|known| *known == key.text) else {
+    let refused = || refuse(label, "a hashmap with symbol or string keys", value);
+    slots.clear();
+    slots.resize(keys.len(), None);
+    for (key, entry) in heap.hashmap_entries(value).map_err(|_| refused())? {
+        let name = match key {
+            Value::Symbol(symbol) => heap.symbol_name(symbol),
+            Value::String(_) => return Err(not_symbol_key(key, label)),
+            _ => return Err(refused()),
+        };
+        let Some(at) = keys.iter().position(|known| *known == name) else {
             return Err(Error::new(
                 format!(
-                    "{label}: unknown key '{}, expected one of {}",
-                    key.text,
+                    "{label}: unknown key '{name}, expected one of {}",
                     expected()
                 ),
                 [],
@@ -757,12 +807,11 @@ pub(super) fn entry<'a>(
 
 impl Entry<'_> {
     /// What an error names the value of `key` by.
-    pub(super) fn label(&self, key: &str) -> String {
+    pub(super) fn label<'k>(&'k self, key: &'k str) -> KeyLabel<'k> {
         KeyLabel {
             ctx_name: self.label,
             key,
         }
-        .to_string()
     }
 
     /// The value of `key`, which the caller took from the keys it named.
@@ -805,14 +854,17 @@ pub(super) fn entries<T>(
     keys: &[&str],
     mut row: impl FnMut(&Entry<'_>) -> Result<T, Error>,
 ) -> Result<Vec<T>, Error> {
-    list(heap, value, list_label)?
-        .into_iter()
-        .enumerate()
-        .map(|(index, item)| {
-            let label = item_label(list_label, index);
-            row(&entry(heap, item, &label, keys)?)
-        })
-        .collect()
+    let items = list(heap, value, list_label)?;
+    let mut rows = Vec::with_capacity(items.len());
+    let mut label = String::new();
+    let mut slots = Vec::new();
+    for (index, item) in items.into_iter().enumerate() {
+        write_item_label(&mut label, list_label, index);
+        let entry = entry_in(heap, item, &label, keys, slots)?;
+        rows.push(row(&entry)?);
+        slots = entry.slots;
+    }
+    Ok(rows)
 }
 
 /// The `(start, end)` of the range hashmap `value` that an error names
@@ -844,28 +896,33 @@ fn row_payload(heap: &Heap, value: Value, label: &str) -> Result<Rooted, Error> 
 /// `selected-scope` when given.
 pub(super) fn row_display(heap: &Heap, value: Value, label: &str) -> Result<RowDisplay, Error> {
     match value {
-        Value::String(_) => Ok(RowDisplay {
+        Value::String(_) | Value::Symbol(_) => Ok(RowDisplay {
             content: SpannedText::plain(string(heap, value, label)?.into_owned()),
             selected_scope: None,
         }),
         Value::Hashmap(_) => {
             let row = entry(heap, value, label, ROW_DISPLAY_KEYS)?;
             let text = row.string(heap, "text")?;
-            let spans_label = row.label("spans");
             let spans = match row.optional("spans") {
-                Some(spans) => entries(heap, spans, &spans_label, ROW_SPAN_KEYS, |span| {
-                    let start = span.non_negative(START_CHAR)?;
-                    let end = span.non_negative(END_CHAR)?;
-                    let scopes = RowSpanScopes {
-                        scope: span.string(heap, "scope")?,
-                        selected: span.optional_string(heap, "selected-scope")?,
-                    };
-                    Ok((start, end, scopes))
-                })?,
+                Some(spans) => entries(
+                    heap,
+                    spans,
+                    &row.label("spans").to_string(),
+                    ROW_SPAN_KEYS,
+                    |span| {
+                        let start = span.non_negative(START_CHAR)?;
+                        let end = span.non_negative(END_CHAR)?;
+                        let scopes = RowSpanScopes {
+                            scope: span.string(heap, "scope")?,
+                            selected: span.optional_string(heap, "selected-scope")?,
+                        };
+                        Ok((start, end, scopes))
+                    },
+                )?,
                 None => Vec::new(),
             };
             let selected_scope = row.optional_string(heap, "selected-scope")?;
-            styled_row(text, spans, &spans_label, selected_scope).map_err(libraries::raise)
+            styled_row(text, spans, &row.label("spans"), selected_scope).map_err(libraries::raise)
         }
         _ => Err(refuse(
             label,
@@ -890,20 +947,20 @@ pub(super) fn display_items<D>(
     list_label: &str,
     display: impl Fn(&Heap, Value, &str) -> Result<D, Error>,
 ) -> Result<Vec<(D, Rooted)>, Error> {
-    list(heap, value, list_label)?
-        .into_iter()
-        .enumerate()
-        .map(|(index, item)| {
-            let label = item_label(list_label, index);
-            let Value::Pair(pair) = item else {
-                return Err(refuse(&label, "(display . payload)", item));
-            };
-            Ok((
-                display(heap, heap.car(pair), &label)?,
-                row_payload(heap, heap.cdr(pair), &label)?,
-            ))
-        })
-        .collect()
+    let items = list(heap, value, list_label)?;
+    let mut rows = Vec::with_capacity(items.len());
+    let mut label = String::new();
+    for (index, item) in items.into_iter().enumerate() {
+        write_item_label(&mut label, list_label, index);
+        let Value::Pair(pair) = item else {
+            return Err(refuse(&label, "(display . payload)", item));
+        };
+        rows.push((
+            display(heap, heap.car(pair), &label)?,
+            row_payload(heap, heap.cdr(pair), &label)?,
+        ));
+    }
+    Ok(rows)
 }
 
 /// The items of a picker: `(text . payload)` pairs.
@@ -964,9 +1021,6 @@ pub(super) fn line_range(heap: &Heap, value: Value, label: &str) -> Result<(usiz
     range(heap, value, label, START_LINE, END_LINE)
 }
 
-/// The keys of the statusline's sections.
-const SECTION_KEYS: &[&str] = &["left", "center", "right"];
-
 /// `value` as the editor's option layer takes it. Nothing is refused here: a
 /// list or hashmap whose contents do not decode, and a value of no option
 /// type, reach the editor as such, which refuses them once it knows the
@@ -976,7 +1030,7 @@ pub(super) fn option_input(heap: &Heap, value: Value) -> OptionInput {
         Ok(value) => OptionInput::Value(value),
         Err(error) => OptionInput::Unreadable {
             ty,
-            error: report::message_line(heap, error.message(), error.irritants()),
+            error: report::error_line(heap, &error),
         },
     };
     match value {
@@ -1012,7 +1066,11 @@ fn option_sections(heap: &Heap, value: Value) -> Result<StatuslineSections, Erro
 /// The strings of the proper list `value`. An option value has one spelling,
 /// so a symbol item is refused as a symbol value is, unlike the other string
 /// lists.
-fn option_strings(heap: &Heap, value: Value, label: &str) -> Result<Vec<String>, Error> {
+fn option_strings(
+    heap: &Heap,
+    value: Value,
+    label: &(impl fmt::Display + ?Sized),
+) -> Result<Vec<String>, Error> {
     list(heap, value, label)?
         .into_iter()
         .map(|item| match item {

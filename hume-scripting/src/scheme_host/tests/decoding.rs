@@ -51,6 +51,12 @@ fn d_string(_: &mut ScriptCtx<'_>, heap: &mut Heap, arguments: &[Value]) -> Resu
     Ok(string(heap, text))
 }
 
+/// `(d-text v)`: [`decode::text`], which reads a string and no symbol.
+fn d_text(_: &mut ScriptCtx<'_>, heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
+    let text = decode::text(heap, arguments[0], "text")?.into_owned();
+    Ok(string(heap, text))
+}
+
 fn d_symbol(_: &mut ScriptCtx<'_>, heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
     let name = decode::symbol(heap, arguments[0], "name")?.to_owned();
     Ok(Value::Symbol(heap.intern(&name)))
@@ -167,6 +173,7 @@ fn decoding_host() -> SchemeHost {
         ],
         &[
             Native::<ScriptEmbedding>::new("d-string", Arity::Exactly(1), d_string),
+            Native::<ScriptEmbedding>::new("d-text", Arity::Exactly(1), d_text),
             Native::<ScriptEmbedding>::new("d-symbol", Arity::Exactly(1), d_symbol),
             Native::<ScriptEmbedding>::new("d-direction", Arity::Exactly(1), d_direction),
             Native::<ScriptEmbedding>::new("d-integer", Arity::Exactly(1), d_integer),
@@ -209,6 +216,18 @@ fn encoded(host: &mut SchemeHost, source: &str) -> Params {
 }
 
 #[test]
+fn a_string_decoder_reads_a_symbol_as_its_name() {
+    let mut host = decoding_host();
+    for source in [
+        "(string=? (d-string 'name) \"name\")",
+        "(string=? (d-optional-string 'name) \"name\")",
+        "(string=? (d-text \"name\") \"name\")",
+    ] {
+        holds(&mut host, source);
+    }
+}
+
+#[test]
 fn a_decoder_accepts_its_kind_and_gives_the_value() {
     let mut host = decoding_host();
     for source in [
@@ -239,12 +258,14 @@ fn a_decoder_accepts_its_kind_and_gives_the_value() {
 fn a_value_of_another_kind_is_refused_naming_the_parameter_with_the_value_as_irritant() {
     let mut host = decoding_host();
     for (source, expected) in [
-        ("(d-string 'x)", "text: expected a string x"),
+        ("(d-string 5)", "text: expected a string 5"),
+        ("(d-text 'x)", "text: expected a string x"),
         (r#"(d-symbol "x")"#, r#"name: expected a symbol "x""#),
         ("(d-integer 1.5)", "count: expected an exact integer 1.5"),
         ("(d-boolean 1)", "flag: expected a boolean 1"),
         ("(d-path 5)", "file: expected a string path 5"),
         ("(d-optional-string 5)", "text: expected a string 5"),
+        ("(d-optional-string '(a))", "text: expected a string (a)"),
         ("(d-pane \"x\")", r#"pane: expected a pane "x""#),
     ] {
         assert_eq!(refusal(&mut host, source), expected, "{source}");

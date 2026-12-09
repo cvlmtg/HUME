@@ -176,8 +176,8 @@ fn set_option_refuses_a_key_that_is_no_string() {
     let mut host = editor_host();
     let mut editor = RecordingHost::new();
     assert_eq!(
-        refusal_on(&mut host, &mut editor, "(set-option! 'tab-width 4)"),
-        "key: expected a string tab-width"
+        refusal_on(&mut host, &mut editor, "(set-option! 5 4)"),
+        "key: expected a string 5"
     );
     assert!(editor.calls.is_empty());
 }

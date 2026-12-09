@@ -1,6 +1,6 @@
 use super::*;
 use crate::builtins::lsp::LspTargetArg;
-use hume_core::PaneHandle;
+use hume_core::{BufferId, PaneHandle};
 use steel::rvals::IntoSteelVal as _;
 
 fn list_of(items: &[&str]) -> SteelVal {

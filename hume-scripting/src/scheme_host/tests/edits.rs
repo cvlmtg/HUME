@@ -424,6 +424,25 @@ fn goto_location_refuses_a_target_of_the_other_shape_and_a_value_that_is_no_loca
 }
 
 #[test]
+fn goto_location_takes_the_hashmap_arm_only_for_a_hashmap_that_holds_target() {
+    let mut host = editor_host();
+    let mut editor = RecordingHost::new();
+    let text = refusal_on(
+        &mut host,
+        &mut editor,
+        "(goto-location! (open-pane) (hashmap (make-default-comparator) 'line 0 'char-col 0))",
+    );
+    assert!(
+        text.starts_with(
+            "loc: expected a Location handle from a server response or (hash 'target t 'line l \
+             'char-col c) or (hash 'target pane 'char-offset o)"
+        ),
+        "got: {text}"
+    );
+    assert!(editor.calls.is_empty());
+}
+
+#[test]
 fn goto_revision_gives_the_host_the_revision() {
     let mut host = editor_host();
     let mut editor = RecordingHost::new();

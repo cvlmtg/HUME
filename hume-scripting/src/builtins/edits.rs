@@ -8,14 +8,17 @@ use steel::rvals::SteelVal;
 
 use crate::SteelCtx;
 use crate::host::{CharTextEdit, FocusedHandle, ShownHandle};
-use crate::procedures::edits::{self as procedure, GotoTarget};
+use crate::procedures::edits::{
+    self as procedure, EDIT_TEXT_KEYS, EDITS, GotoTarget, LOCATION_KEYS, LOCATION_SHAPES,
+};
+use crate::procedures::shapes::CHAR_OFFSET;
 use hume_core::PaneHandle;
 
 use super::SteelResult;
 use super::args::{
-    ABSENT, CHAR_OFFSET, END_CHAR, START_CHAR, hash_entry, hash_list, list_items, list_of,
-    optional_buffer_generation_arg, optional_string_arg, optional_text_ref_arg, single_key_arg,
-    string_arg, string_list, strings_arg,
+    ABSENT, hash_entry, hash_list, list_items, list_of, optional_buffer_generation_arg,
+    optional_string_arg, optional_text_ref_arg, single_key_arg, string_arg, string_list,
+    strings_arg,
 };
 use super::errors::generic_err;
 use super::ids::{ScriptPane, pane_or_false};
@@ -36,7 +39,7 @@ pub(crate) fn apply_text_edits(
     edits: SteelVal,
     expect_gen: SteelVal,
 ) -> SteelResult {
-    let parsed = list_items(edits, "edits")?
+    let parsed = list_items(edits, EDITS)?
         .into_iter()
         .map(wire_text_edit_arg)
         .collect::<Result<Vec<_>, SteelErr>>()?;
@@ -92,11 +95,7 @@ pub(crate) fn goto_location(ctx: &mut SteelCtx, pane: ShownHandle, loc: SteelVal
                 |(k, _)| matches!(k, SteelVal::SymbolV(name) if name.as_str() == "target"),
             ) =>
         {
-            let fields = hash_entry(
-                loc.clone(),
-                "loc",
-                &["target", "line", "char-col", CHAR_OFFSET],
-            )?;
+            let fields = hash_entry(loc.clone(), "loc", LOCATION_KEYS)?;
             let target = fields.required("target")?;
             let buffer_target = super::ids::downcast_pane(&target);
             procedure::check_place_keys(buffer_target.is_some(), |key| {
@@ -124,8 +123,7 @@ pub(crate) fn goto_location(ctx: &mut SteelCtx, pane: ShownHandle, loc: SteelVal
             };
             procedure::goto_location(ctx, pane, target)
         }
-        _ => steel::stop!(TypeMismatch =>
-            "expected a Location handle from a server response or (hash 'target t 'line l 'char-col c) or (hash 'target pane 'char-offset o)"),
+        _ => steel::stop!(TypeMismatch => "expected {}", LOCATION_SHAPES),
     }
     .map(pane_or_false)
     .map_err(generic_err)
@@ -159,7 +157,7 @@ pub(crate) fn edit_text(
     edits: SteelVal,
     expect_gen: SteelVal,
 ) -> SteelResult {
-    let edits = hash_list(edits, "edits", &[START_CHAR, END_CHAR, "text"], |entry| {
+    let edits = hash_list(edits, EDITS, EDIT_TEXT_KEYS, |entry| {
         let (start, end) = entry.char_range()?;
         Ok(CharTextEdit {
             start,
@@ -243,9 +241,13 @@ pub(crate) fn enter_paste_handler(ctx: &mut SteelCtx, i: usize) -> SteelResult {
 /// frame refused; otherwise reports why and returns `#f`.
 pub(crate) fn paste_result(ctx: &mut SteelCtx, value: SteelVal) -> SteelResult {
     let answer = optional_text_ref_arg(&value, "on-paste")
-        .map(|text| text.map(str::to_owned))
+        .map(drop)
         .map_err(|_| value.to_string());
-    Ok(procedure::paste_result(ctx, answer).map_or(ABSENT, |text| SteelVal::StringV(text.into())))
+    Ok(if procedure::paste_result(ctx, answer) {
+        value
+    } else {
+        ABSENT
+    })
 }
 
 /// `(%apply-paste! answers)`: lands the waiting paste with `answers`, the

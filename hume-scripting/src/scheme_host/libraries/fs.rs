@@ -12,7 +12,7 @@ use std::path::Path;
 use hume_platform::path::{completion_entries, is_safe_segment};
 use hume_scheme::{Arity, Error, Heap, NamedParameter, Native, Parameters, Value};
 
-use super::{raise, raise_fs, string_list, string_or_absent, text_or_absent};
+use super::{keyword, raise, raise_fs, string_list, string_or_absent, text_or_absent};
 use crate::procedures::fs::{
     FsError, data_file, data_file_names, dir_entries, first_path_outside, path_join,
     path_to_display, remove_dir_tree_if_present, replace_dir, stems_with_suffix,
@@ -25,10 +25,7 @@ pub(in crate::scheme_host) const SOURCE_NAME: &[&str] = &["hume", "fs"];
 /// The library of natives `(hume fs)` re-exports.
 pub(super) const NAME: &[&str] = &["hume", "%fs"];
 
-const RELATIVE: NamedParameter = NamedParameter {
-    name: "relative",
-    required: false,
-};
+const RELATIVE: NamedParameter = keyword("relative");
 
 pub(in crate::scheme_host) const NATIVES: &[Native<ScriptEmbedding>] = &[
     Native::<ScriptEmbedding>::new("data-dir", Arity::Exactly(0), data_dir),
@@ -115,7 +112,7 @@ fn set_cwd(ctx: &mut ScriptCtx<'_>, heap: &mut Heap, arguments: &[Value]) -> Res
 fn join(_: &mut ScriptCtx<'_>, heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
     let segments = arguments
         .iter()
-        .map(|&segment| decode::string(heap, segment, "segment"))
+        .map(|&segment| decode::text(heap, segment, "segment"))
         .collect::<Result<Vec<_>, _>>()?;
     let joined = path_join(segments.iter().map(|segment| &**segment));
     Ok(Value::String(heap.alloc_string(joined)))
@@ -141,7 +138,7 @@ fn safe_path_segment(
     arguments: &[Value],
 ) -> Result<Value, Error> {
     Ok(Value::Bool(
-        decode::string(heap, arguments[0], "value").is_ok_and(|name| is_safe_segment(&name)),
+        decode::text(heap, arguments[0], "value").is_ok_and(|name| is_safe_segment(&name)),
     ))
 }
 
@@ -322,7 +319,7 @@ fn path_parent(
     heap: &mut Heap,
     arguments: &[Value],
 ) -> Result<Value, Error> {
-    let path = decode::string(heap, arguments[0], "path")?.into_owned();
+    let path = decode::text(heap, arguments[0], "path")?.into_owned();
     Ok(text_or_absent(heap, Path::new(&path).parent()))
 }
 
@@ -333,7 +330,7 @@ fn path_file_name(
     heap: &mut Heap,
     arguments: &[Value],
 ) -> Result<Value, Error> {
-    let path = decode::string(heap, arguments[0], "path")?.into_owned();
+    let path = decode::text(heap, arguments[0], "path")?.into_owned();
     Ok(text_or_absent(
         heap,
         Path::new(&path).file_name().map(Path::new),
@@ -346,7 +343,7 @@ fn path_absolute(
     heap: &mut Heap,
     arguments: &[Value],
 ) -> Result<Value, Error> {
-    let path = decode::string(heap, arguments[0], "path")?;
+    let path = decode::text(heap, arguments[0], "path")?;
     Ok(Value::Bool(Path::new(&*path).is_absolute()))
 }
 

@@ -9,13 +9,14 @@ use hume_core::{
 
 use crate::SteelCtx;
 use crate::host::{Captures, ShownHandle};
+use crate::procedures::shapes::LINE_RANGE_KEYS;
 use crate::procedures::syntax::{self as procedure, GrammarPaths};
 
 use super::SteelResult;
 use super::args::{
-    ABSENT, HashEntry, LINE_RANGE_KEYS, cons_pair, hash_entry, list_of, list_to_strings,
-    optional_hash_entry, optional_hash_list, optional_list_to_string_pairs,
-    optional_list_to_strings, optional_path_arg, optional_string_arg, path_arg, string_arg,
+    ABSENT, HashEntry, cons_pair, hash_entry, list_of, list_to_strings, optional_hash_entry,
+    optional_hash_list, optional_list_to_string_pairs, optional_list_to_strings, optional_path_arg,
+    optional_string_arg, path_arg, string_arg,
 };
 use super::errors::generic_err;
 use super::ids::{ParsedText, downcast};

@@ -14,13 +14,14 @@ use crate::procedures::decorations::{
     SEGMENT_KEYS, SIGN_KEYS, SIGNS, ScopedSpansBuilder, VIRTUAL_LINE_KEYS, VIRTUAL_LINES,
     VirtualLineEntry,
 };
-use crate::types::{ConcealOverlaps, ConcealSpec, ScopedSpans, TextFormatSpec, VirtualLineSpec};
+use crate::procedures::shapes::{CHAR_OFFSET, CHAR_RANGE_KEYS};
+use crate::types::{ConcealOverlaps, ConcealSpec, ScopedSpans, TextFormatSpec};
 use crate::{ScriptValue, SteelCtx};
 
 use super::SteelResult;
 use super::args::{
-    ArgPane, CHAR_OFFSET, CHAR_RANGE_KEYS, HashEntry, bool_arg, hash_entry, hash_list, int_arg,
-    list_of, optional_hash_entry, optional_symbol_arg, string_arg, symbol_arg, symbol_enum_arg,
+    ArgPane, HashEntry, bool_arg, hash_entry, hash_list, int_arg, list_of, optional_hash_entry,
+    optional_symbol_arg, string_arg, symbol_arg, symbol_enum_arg,
 };
 use super::buffers::optional_line_range;
 use super::errors::generic_err;
@@ -120,23 +121,15 @@ pub(crate) fn set_virtual_lines(
     source: String,
     lines: SteelVal,
 ) -> SteelResult {
-    let parsed = virtual_line_specs(lines)?;
-    procedure::set_virtual_lines(ctx, bid, source, parsed).map_err(generic_err)?;
-    Ok(SteelVal::Void)
-}
-
-/// Decodes `lines` into each entry's `'line` and `VirtualLineSpec`, its
-/// segments fitted to its text.
-fn virtual_line_specs(lines: SteelVal) -> Result<Vec<(usize, VirtualLineSpec)>, SteelErr> {
     let entries = hash_list(lines, VIRTUAL_LINES, VIRTUAL_LINE_KEYS, virtual_line_entry)?;
-    procedure::virtual_line_specs(entries, VIRTUAL_LINES).map_err(generic_err)
+    procedure::set_virtual_lines(ctx, bid, source, entries).map_err(generic_err)?;
+    Ok(SteelVal::Void)
 }
 
 fn virtual_line_entry(entry: &HashEntry) -> Result<VirtualLineEntry, SteelErr> {
     let side = entry
         .optional("side")
         .map_or(Ok(Side::After), |v| side_arg(v, &entry.label("side")))?;
-    let segments_label = entry.label("segments");
     Ok(VirtualLineEntry {
         line: entry.usize("line")?,
         text: entry.string("text")?,
@@ -144,7 +137,7 @@ fn virtual_line_entry(entry: &HashEntry) -> Result<VirtualLineEntry, SteelErr> {
         scope: entry.optional_string("scope")?,
         segments: match entry.optional("segments") {
             None => Vec::new(),
-            Some(v) => virtual_line_segments(v, &segments_label)?,
+            Some(v) => virtual_line_segments(v, &entry.label("segments"))?,
         },
     })
 }

@@ -63,6 +63,7 @@ fn editor_built() -> Vec<(&'static str, ScriptValue)> {
             ScriptValue::Server(server),
         ),
         ("(void? v)", json(serde_json::Value::Null)),
+        ("(void? v)", ScriptValue::Null),
         (
             r#"(= (json-ref v "a") 1)"#,
             json(serde_json::json!({"a": 1})),

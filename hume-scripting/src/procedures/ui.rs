@@ -3,18 +3,18 @@
 //! by the token the opener returned; a token whose widget is gone is a stale
 //! one, which no procedure treats as an error.
 
+use std::fmt;
 use std::path::{Path, PathBuf};
 
 use hume_core::{HostToken, NonEmpty, PopupLayout, TruncateEnd};
-use hume_rope::spanned::SpannedText;
 
-use crate::builtins::args::{END_CHAR, START_CHAR};
 use crate::host::{
     DrawerItems, FocusedHandle, LivePickerOpts, PickerBinding, PickerFeedMode, PickerOpts,
     PickerSourceOpts, PickerStep, PopupKind, RowDisplay, RowSpanScopes, UiHost,
 };
-use crate::procedures::label::item_label;
+use crate::procedures::label::spanned_text;
 use crate::procedures::process::program_cwd;
+use crate::procedures::shapes::{END_CHAR, START_CHAR};
 use crate::run_state::RunState;
 use crate::{Callback, Rooted};
 
@@ -35,13 +35,11 @@ pub(crate) const ROW_SPAN_KEYS: &[&str] = &[START_CHAR, END_CHAR, "scope", "sele
 pub(crate) fn row_display(
     text: String,
     spans: Vec<(usize, usize, RowSpanScopes)>,
-    spans_label: &str,
+    spans_label: &dyn fmt::Display,
     selected_scope: Option<String>,
 ) -> Result<RowDisplay, String> {
-    let content = SpannedText::new(text, spans)
-        .map_err(|e| format!("{}: {}", item_label(spans_label, e.index), e.kind))?;
     Ok(RowDisplay {
-        content,
+        content: spanned_text(text, spans, spans_label)?,
         selected_scope,
     })
 }

@@ -95,7 +95,7 @@ pub(crate) struct RunState<'a> {
     /// rolled back (while keeping any entries a nested successful activation
     /// already committed) without touching whatever the enclosing eval
     /// queued before this activation began. See `pop_effect_marks`.
-    pub(crate) activation_effect_marks: Vec<usize>,
+    activation_effect_marks: Vec<usize>,
     /// Set for the duration of a `manifest.scm` eval driven by
     /// `(load-plugin! "id")`: the id being evaluated. `%load-plugin!` sets it,
     /// `%finish-manifest-load!` clears it. Guards against a manifest declaring

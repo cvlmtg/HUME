@@ -3,23 +3,20 @@
 //! text, extra highlights, conceals, line backgrounds, statusline text) and
 //! the diagnostics pull API.
 
-use std::sync::Arc;
-
 use hume_core::{BufferId, DiagSeverity, Side};
 use hume_rope::line::ContentLineCount;
-use hume_rope::spanned::SpannedText;
 use rustc_hash::FxHashMap;
 
 use crate::ScriptValue;
-use crate::builtins::args::{
-    CHAR_OFFSET, END_CHAR, END_CHAR_COL, END_LINE, START_CHAR, START_CHAR_COL, START_LINE,
-};
 use crate::host::{DecorationHost, DiagnosticEntry, DiagnosticRange, MarkedLines, each_entry};
 use crate::json::WireOrigin;
 use crate::procedures::buffers::{
     content_line_arg, content_line_bound, line_range_bounds, live_text,
 };
-use crate::procedures::label::{KeyLabel, item_label};
+use crate::procedures::label::{key_label, spanned_text};
+use crate::procedures::shapes::{
+    CHAR_OFFSET, END_CHAR, END_CHAR_COL, END_LINE, START_CHAR, START_CHAR_COL, START_LINE,
+};
 use crate::run_state::RunState;
 use crate::types::{
     ConcealOverlaps, ConcealSpec, ConcealSpecSpan, ConcealSpecText, ScopedSpans, VirtualLineSpec,
@@ -213,15 +210,16 @@ pub(crate) fn set_signs(
         .map_err(|e| e.labeled(SIGNS))
 }
 
-/// Replaces `source`'s virtual lines for `bid` with `lines`, each the line it
-/// is anchored to and its spec, built by [`virtual_line_specs`].
+/// Replaces `source`'s virtual lines for `bid` with `entries`, built by
+/// [`virtual_line_specs`].
 pub(crate) fn set_virtual_lines(
     run: &mut RunState<'_>,
     bid: BufferId,
     source: String,
-    lines: Vec<(usize, VirtualLineSpec)>,
+    entries: Vec<VirtualLineEntry>,
 ) -> Result<(), String> {
     let line_count = decorated_line_count(run, bid)?;
+    let lines = virtual_line_specs(entries)?;
     let lines = each_entry(lines, |(line, spec)| {
         Ok((content_line_arg(line, line_count)?, spec))
     })
@@ -231,16 +229,15 @@ pub(crate) fn set_virtual_lines(
         .map_err(|e| e.labeled(VIRTUAL_LINES))
 }
 
-/// Each of `entries`, from the list `list` labels, as its anchor line and
-/// [`VirtualLineSpec`]. A virtual line renders as a single line, so its text
-/// holds no line break; a tab and any other control character stay, the
-/// engine expanding the first and drawing the rest as codepoint placeholders.
-/// Segments are fitted to the text, which stays untouched so their offsets
-/// stay aligned with it. `Err` names the entry, and its segment, by place in
-/// `list`.
+/// Each of `entries`, from the list [`VIRTUAL_LINES`] labels, as its anchor
+/// line and [`VirtualLineSpec`]. A virtual line renders as a single line, so
+/// its text holds no line break; a tab and any other control character stay,
+/// the engine expanding the first and drawing the rest as codepoint
+/// placeholders. Segments are fitted to the text, which stays untouched so
+/// their offsets stay aligned with it. `Err` names the entry, and its
+/// segment, by place in the list.
 pub(crate) fn virtual_line_specs(
     entries: Vec<VirtualLineEntry>,
-    list: &str,
 ) -> Result<Vec<(usize, VirtualLineSpec)>, String> {
     entries
         .into_iter()
@@ -260,10 +257,11 @@ pub(crate) fn virtual_line_specs(
                         .to_owned(),
                 );
             }
-            let content = SpannedText::new(text, segments).map_err(|e| {
-                let segments = key_label(list, index, "segments");
-                format!("{}: {}", item_label(&segments, e.index), e.kind)
-            })?;
+            let content = spanned_text(
+                text,
+                segments,
+                &format_args!("{VIRTUAL_LINES} {index} 'segments"),
+            )?;
             Ok((
                 line,
                 VirtualLineSpec {
@@ -460,15 +458,8 @@ pub(crate) fn diagnostics_for_buffer(
 }
 
 fn diagnostic_value(entry: DiagnosticEntry) -> ScriptValue {
-    let optional_string = |text: Option<String>| {
-        text.map_or_else(
-            || ScriptValue::Json {
-                value: Arc::new(serde_json::Value::Null),
-                origin: WireOrigin::Local,
-            },
-            ScriptValue::String,
-        )
-    };
+    let optional_string =
+        |text: Option<String>| text.map_or(ScriptValue::Null, ScriptValue::String);
     ScriptValue::Hash(vec![
         (START_CHAR, ScriptValue::Int(entry.start_char as i64)),
         (END_CHAR, ScriptValue::Int(entry.end_char as i64)),
@@ -551,13 +542,4 @@ fn cell_text(text: &str, label: impl FnOnce() -> String) -> Result<(), String> {
         ));
     }
     Ok(())
-}
-
-/// `"<list> <index> '<key>"`, the label an error names an entry's key by.
-fn key_label(list: &str, index: usize, key: &str) -> String {
-    KeyLabel {
-        ctx_name: &item_label(list, index),
-        key,
-    }
-    .to_string()
 }

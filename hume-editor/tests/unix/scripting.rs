@@ -610,8 +610,8 @@ fn declare_then_load_of_an_absent_plugin_reports_it_once() {
 /// error like any other), so `eval_init` still succeeds; `pb` itself ends up
 /// `Failed`.
 ///
-/// An eager plugin body runs in `EvalMode::PluginLoad`, and `ensure_top_level`
-/// accepts only `EvalMode::Init`.
+/// An eager plugin body runs in `EvalMode::PluginLoad`, and
+/// `RunState::require_top_level` accepts only `EvalMode::Init`.
 #[test]
 fn load_plugin_in_plugin_body_rejected() {
     // Plugin pb calls (load-plugin! "user/dep") in its body; dep IS present on
@@ -656,8 +656,8 @@ fn load_plugin_in_plugin_body_rejected() {
 /// like any other), so `eval_init` still succeeds; `pb` itself ends up
 /// `Failed`.
 ///
-/// The `ensure_top_level` gate in `declare_plugin` is what stops a plugin body
-/// from quietly registering another plugin.
+/// The `RunState::require_top_level` gate in `declare_plugin` is what stops a
+/// plugin body from quietly registering another plugin.
 #[test]
 fn declare_plugin_in_plugin_body_rejected() {
     let dir = tempfile::tempdir().unwrap();

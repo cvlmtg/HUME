@@ -347,6 +347,21 @@ fn register_grammar_takes_each_optional_query_by_the_keyword_of_its_name() {
 }
 
 #[test]
+fn register_grammar_reads_a_symbol_argument_as_its_name() {
+    let files = Files::new();
+    let mut editor = RecordingHost::new();
+    let effects = init_effects(
+        &mut editor,
+        &format!(
+            "(register-grammar! \"g\" {} 'tree_sitter_g {})",
+            scheme_literal(&files.library),
+            scheme_literal(&files.highlights),
+        ),
+    );
+    assert_eq!(registered(&effects[0]), files.expected(vec![]));
+}
+
+#[test]
 fn register_grammar_refuses_a_path_that_is_no_string_and_an_undeclared_keyword() {
     let files = Files::new();
     assert_eq!(
@@ -356,10 +371,6 @@ fn register_grammar_refuses_a_path_that_is_no_string_and_an_undeclared_keyword()
     assert_eq!(
         init_refusal("(register-grammar! \"g\" 1 \"s\" \"h\")"),
         "grammar-path: expected a string path 1"
-    );
-    assert_eq!(
-        init_refusal("(register-grammar! \"g\" \"p\" 'sym \"h\")"),
-        "symbol: expected a string sym"
     );
     for source in [
         format!("(register-grammar! {})", files.args("#:nope \"x\"")),
@@ -449,8 +460,8 @@ fn language_has_grammar_asks_the_host_for_the_language() {
         r#"(not (language-has-grammar? "lisp"))"#,
     );
     assert_eq!(
-        refusal_on(&mut host, &mut editor, "(language-has-grammar? 'rust)"),
-        "name: expected a string rust"
+        refusal_on(&mut host, &mut editor, "(language-has-grammar? 5)"),
+        "name: expected a string 5"
     );
 }
 

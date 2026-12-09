@@ -3,24 +3,21 @@
 //! and `insert-key!`, and the private natives that `paste-text!` and the
 //! paste finishing of `editor.scm` are written over.
 
-use std::borrow::Cow;
-
 use hume_scheme::{Arity, Error, Heap, NamedParameter, Native, Parameters, Value};
 
 use crate::ScriptValue;
-use crate::builtins::args::{CHAR_OFFSET, END_CHAR, START_CHAR};
 use crate::builtins::ids::{BufferGeneration, ScriptPane};
 use crate::host::CharTextEdit;
 use crate::json::JsonHandle;
 use crate::keys::single_key;
-use crate::procedures::edits::{self, GotoTarget};
-use crate::scheme_host::libraries::{raise, string_or_absent};
+use crate::procedures::edits::{
+    self, EDIT_TEXT_KEYS, EDITS, GotoTarget, LOCATION_KEYS, LOCATION_SHAPES,
+};
+use crate::procedures::shapes::{CHAR_OFFSET, END_CHAR, START_CHAR};
+use crate::scheme_host::libraries::{keyword, raise};
 use crate::scheme_host::{ScriptCtx, ScriptEmbedding, convert, decode, report};
 
-const EXPECT_GENERATION: NamedParameter = NamedParameter {
-    name: "expect-generation",
-    required: false,
-};
+const EXPECT_GENERATION: NamedParameter = keyword("expect-generation");
 
 pub(in crate::scheme_host) const NATIVES: &[Native<ScriptEmbedding>] = &[
     Native::<ScriptEmbedding>::with_parameters(
@@ -100,11 +97,11 @@ fn apply_text_edits(
     arguments: &[Value],
 ) -> Result<Value, Error> {
     let pane = decode::pane(heap, arguments[0], "pane")?;
-    let parsed = decode::list(heap, arguments[1], "edits")?
+    let parsed = decode::list(heap, arguments[1], EDITS)?
         .into_iter()
         .map(|edit| {
-            let (handle, encoding) = decode::tagged_json(heap, edit, "edits")?;
-            edits::wire_text_edit(handle.value(), encoding, "edits").map_err(raise)
+            let (handle, encoding) = decode::tagged_json(heap, edit, EDITS)?;
+            edits::wire_text_edit(handle.value(), encoding).map_err(raise)
         })
         .collect::<Result<Vec<_>, Error>>()?;
     let expect = expect_generation(heap, arguments[2])?;
@@ -138,28 +135,28 @@ fn edit_text(
     arguments: &[Value],
 ) -> Result<Value, Error> {
     let pane = decode::pane(heap, arguments[0], "pane")?;
-    let parsed = decode::entries(
-        heap,
-        arguments[1],
-        "edits",
-        &[START_CHAR, END_CHAR, "text"],
-        |entry| {
-            Ok(CharTextEdit {
-                start: entry.non_negative(START_CHAR)?,
-                end: entry.non_negative(END_CHAR)?,
-                text: entry.string(heap, "text")?,
-            })
-        },
-    )?;
+    let parsed = decode::entries(heap, arguments[1], EDITS, EDIT_TEXT_KEYS, |entry| {
+        Ok(CharTextEdit {
+            start: entry.non_negative(START_CHAR)?,
+            end: entry.non_negative(END_CHAR)?,
+            text: entry.string(heap, "text")?,
+        })
+    })?;
     let expect = expect_generation(heap, arguments[2])?;
     let pane = decode::requester_pane(ctx, pane, "pane")?;
     edits::edit_text(ctx, pane, parsed, expect).map_err(raise)?;
     Ok(Value::Unspecified)
 }
 
-/// What a `goto-location!` target is, for the refusal of anything else.
-const LOCATION_SHAPES: &str = "a Location handle from a server response or \
-     (hash 'target t 'line l 'char-col c) or (hash 'target pane 'char-offset o)";
+/// Whether the hashmap `loc` has a `target` key: the one that makes it a
+/// char-indexed location rather than a value for the shape refusal.
+fn holds_target(heap: &Heap, loc: Value) -> bool {
+    heap.hashmap_entries(loc).is_ok_and(|mut entries| {
+        entries.any(
+            |(key, _)| matches!(key, Value::Symbol(name) if heap.symbol_name(name) == "target"),
+        )
+    })
+}
 
 /// `(goto-location! pane loc)`: the pane that now shows the place, `#f` when
 /// the place no longer exists. `loc` is a JSON handle onto a server's
@@ -175,13 +172,8 @@ fn goto_location(
     let loc = arguments[1];
     let handle;
     let target = match loc {
-        Value::Hashmap(_) => {
-            let fields = decode::entry(
-                heap,
-                loc,
-                "loc",
-                &["target", "line", "char-col", CHAR_OFFSET],
-            )?;
+        Value::Hashmap(_) if holds_target(heap, loc) => {
+            let fields = decode::entry(heap, loc, "loc", LOCATION_KEYS)?;
             let target = fields.required("target")?;
             let buffer_target = heap.opaque::<ScriptPane>(target).map(|pane| pane.0);
             edits::check_place_keys(buffer_target.is_some(), |key| {
@@ -339,14 +331,14 @@ fn paste_result(
     arguments: &[Value],
 ) -> Result<Value, Error> {
     let answer = match arguments[0] {
-        Value::Bool(false) => Ok(None),
-        Value::String(_) => Ok(Some(
-            decode::string(heap, arguments[0], "on-paste")?.into_owned(),
-        )),
+        Value::Bool(false) | Value::String(_) => Ok(()),
         other => Err(report::written(heap, other)),
     };
-    let text = edits::paste_result(ctx, answer);
-    Ok(string_or_absent(heap, text))
+    Ok(if edits::paste_result(ctx, answer) {
+        arguments[0]
+    } else {
+        Value::Bool(false)
+    })
 }
 
 /// `(%paste-handler-failed! message)`: see [`edits::paste_handler_failed`].
@@ -369,11 +361,7 @@ fn apply_paste(
 ) -> Result<Value, Error> {
     let answers = decode::list(heap, arguments[0], "answers")?
         .into_iter()
-        .map(|answer| {
-            decode::optional(answer, |text| {
-                decode::string(heap, text, "answer").map(Cow::into_owned)
-            })
-        })
+        .map(|answer| decode::optional_string(heap, answer, "answer"))
         .collect::<Result<Vec<_>, Error>>()?;
     edits::apply_paste(ctx, answers).map_err(raise)?;
     Ok(Value::Unspecified)

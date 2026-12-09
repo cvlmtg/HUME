@@ -33,7 +33,9 @@
   (define (%load-into-environment path plugin)
     (let* ((made (%plugin-environment plugin))
            (environment (car made)))
-      (when (cdr made) (eval (cdr made) environment))
+      (when (cdr made)
+        (eval (cdr made) environment)
+        (%keep-plugin-environment! plugin environment))
       (load path environment)))
 
   (define (load-plugin! name #:entry (entry #f)
