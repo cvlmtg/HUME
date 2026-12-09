@@ -14,7 +14,7 @@ use crate::command_procs::CommandProc;
 use crate::context::SteelCtx;
 use crate::host::EditorHost;
 use crate::read_only_host::ReadOnlySession;
-use crate::types::{Effect, EvalError};
+use crate::types::{Effect, EvalError, take_effects};
 use crate::visibility::Audience;
 use crate::{
     Callback, HostBundle, Rooted, ScriptCall, ScriptValue, ScriptingHost, attribution, builtins,
@@ -257,7 +257,7 @@ impl ScriptingHost {
     /// success, drain exactly the effects this eval pushed (`effects_start`
     /// onward) and return them. On error, drain the same range but keep only
     /// the entries committed by a nested successful plugin activation
-    /// (`QueuedEffect::committed`, set by `SteelCtx::pop_effect_marks`).
+    /// (`QueuedEffect::committed`, set by `RunState::pop_effect_marks`).
     /// Those effects are salvaged into the returned `EvalError` so the caller
     /// can still apply them, since the activation that queued them already
     /// committed irreversible state (`PluginState::Loaded`). Everything else
@@ -267,17 +267,10 @@ impl ScriptingHost {
         effects_start: usize,
         result: Result<(), String>,
     ) -> Result<Vec<Effect>, EvalError> {
-        let tail = self.state.effects.split_off(effects_start);
+        let effects = take_effects(&mut self.state.effects, effects_start, result.is_err());
         match result {
-            Ok(()) => Ok(tail.into_iter().map(|e| e.effect).collect()),
-            Err(message) => Err(EvalError {
-                message,
-                effects: tail
-                    .into_iter()
-                    .filter(|e| e.committed)
-                    .map(|e| e.effect)
-                    .collect(),
-            }),
+            Ok(()) => Ok(effects),
+            Err(message) => Err(EvalError { message, effects }),
         }
     }
 

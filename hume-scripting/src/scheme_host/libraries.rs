@@ -8,18 +8,139 @@ use super::{ScriptEmbedding, convert};
 use crate::ScriptValue;
 use crate::procedures::fs::FsError;
 
+/// A native function that refuses, with the text of
+/// [`RunState::require_cmd`](crate::run_state::RunState::require_cmd), where
+/// the session's mode does not admit a `cmd` call, and otherwise runs
+/// `function`. The gate runs before `function` decodes an argument.
+macro_rules! cmd {
+    ($function:path) => {{
+        fn gated(
+            ctx: &mut $crate::scheme_host::ScriptCtx<'_>,
+            heap: &mut ::hume_scheme::Heap,
+            arguments: &[::hume_scheme::Value],
+        ) -> ::std::result::Result<::hume_scheme::Value, ::hume_scheme::Error> {
+            ctx.require_cmd()
+                .map_err($crate::scheme_host::libraries::raise)?;
+            $function(ctx, heap, arguments)
+        }
+        gated
+    }};
+}
+
+pub(super) mod editor;
 pub(super) mod fs;
 pub(super) mod platform;
 pub(super) mod process;
 pub(super) mod text;
 
-/// Each library: its name and its natives.
-const LIBRARIES: &[(&[&str], &[Native<ScriptEmbedding>])] = &[
-    (fs::NAME, fs::NATIVES),
-    (platform::NAME, platform::NATIVES),
-    (process::NAME, process::NATIVES),
-    (text::NAME, text::NATIVES),
+/// The source library a [`HumeLibrary`] has, whose procedures written in
+/// Scheme sit beside its natives.
+pub(super) struct SourceLibrary {
+    /// The members of the library's name, each an identifier.
+    pub(super) name: &'static [&'static str],
+    /// The names its Scheme defines and exports.
+    pub(super) scheme_exports: &'static [&'static str],
+    /// Its declarations: the imports and the `begin` that follow the
+    /// `define-library` header.
+    pub(super) text: &'static str,
+}
+
+/// One library HUME provides: a library of natives and, for some, a source
+/// library over it.
+pub(super) struct HumeLibrary {
+    /// The members of the name of the library of natives.
+    pub(super) natives: &'static [&'static str],
+    /// The natives scripts can import.
+    pub(super) exported: &'static [&'static [Native<ScriptEmbedding>]],
+    /// The natives only the source library imports.
+    pub(super) private: &'static [&'static [Native<ScriptEmbedding>]],
+    pub(super) source: Option<SourceLibrary>,
+}
+
+impl HumeLibrary {
+    /// The members of the name scripts import the library by: its source
+    /// library's when it has one, its library of natives' otherwise.
+    pub(super) fn name(&self) -> &'static [&'static str] {
+        self.source
+            .as_ref()
+            .map_or(self.natives, |source| source.name)
+    }
+
+    /// Every name a script imports from the library: its exported natives,
+    /// then what its Scheme defines.
+    pub(super) fn exported_names(&self) -> impl Iterator<Item = &'static str> {
+        let scheme = self.source.iter().flat_map(|source| source.scheme_exports);
+        self.exported
+            .iter()
+            .flat_map(|table| table.iter().map(Native::name))
+            .chain(scheme.copied())
+    }
+}
+
+/// Every library HUME provides.
+pub(super) const LIBRARIES: &[HumeLibrary] = &[
+    HumeLibrary {
+        natives: fs::NAME,
+        exported: &[fs::NATIVES],
+        private: &[],
+        source: Some(SourceLibrary {
+            name: fs::SOURCE_NAME,
+            scheme_exports: &["read-data-file"],
+            text: include_str!("libraries/fs.scm"),
+        }),
+    },
+    HumeLibrary {
+        natives: platform::NAME,
+        exported: &[platform::NATIVES],
+        private: &[],
+        source: None,
+    },
+    HumeLibrary {
+        natives: process::NAME,
+        exported: &[process::NATIVES],
+        private: &[],
+        source: None,
+    },
+    HumeLibrary {
+        natives: text::NAME,
+        exported: &[text::NATIVES],
+        private: &[],
+        source: None,
+    },
+    HumeLibrary {
+        natives: editor::NAME,
+        exported: &[editor::messages::NATIVES],
+        private: &[],
+        source: Some(SourceLibrary {
+            name: editor::SOURCE_NAME,
+            scheme_exports: &[],
+            text: include_str!("libraries/editor.scm"),
+        }),
+    },
 ];
+
+/// Whether a HUME library exports `name`: the name `command-exists?`
+/// answers for without evaluating it.
+pub(super) fn exported(name: &str) -> bool {
+    LIBRARIES
+        .iter()
+        .any(|library| library.exported_names().any(|exported| exported == name))
+}
+
+/// The text of the `define-library` of `library`'s source library, which
+/// imports its library of natives and exports every name it
+/// [exports](HumeLibrary::exported_names). `None` for a library with no
+/// source.
+pub(super) fn source(library: &HumeLibrary) -> Option<String> {
+    let source = library.source.as_ref()?;
+    Some(format!(
+        "(define-library ({})\n(import ({}))\n(export {})\n{})",
+        source.name.join(" "),
+        library.natives.join(" "),
+        library.exported_names().collect::<Vec<_>>().join(" "),
+        source.text
+    ))
+}
 
 /// An error with `message` and no irritants.
 pub(super) fn raise(message: String) -> Error {
@@ -53,13 +174,20 @@ fn raise_fs(error: FsError) -> Error {
     }
 }
 
-/// Defines every library of natives in `interpreter`.
-pub(super) fn define(interpreter: &mut Interpreter<ScriptEmbedding>) {
-    for &(name, natives) in LIBRARIES {
-        let name: Vec<LibraryNamePart> = name
+/// Defines the library of natives of each of `libraries` in `interpreter`.
+pub(super) fn define(interpreter: &mut Interpreter<ScriptEmbedding>, libraries: &[HumeLibrary]) {
+    for library in libraries {
+        let name: Vec<LibraryNamePart> = library
+            .natives
             .iter()
             .map(|part| LibraryNamePart::Identifier((*part).into()))
             .collect();
-        interpreter.define_library(&name, natives);
+        let natives: Vec<Native<ScriptEmbedding>> = library
+            .exported
+            .iter()
+            .chain(library.private)
+            .flat_map(|table| table.iter().copied())
+            .collect();
+        interpreter.define_library(&name, &natives);
     }
 }

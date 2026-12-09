@@ -1,8 +1,8 @@
 //! One error idiom for builtins: `steel::stop!` for early returns,
 //! [`generic_err`] for `map_err`/closure positions where an early return
 //! doesn't fit. [`named`] puts the builtin's name in front of every error,
-//! so no message names its own builtin. Plus the two `EvalMode` gate checks
-//! every config/command builtin opens with.
+//! so no message names its own builtin. Plus the two gate checks every
+//! config/command builtin opens with.
 //!
 //! No other module constructs a `SteelErr` directly, enforced by
 //! `rg 'SteelErr::new' hume-scripting/src/builtins --glob '!args.rs' --glob '!errors.rs'`
@@ -10,7 +10,7 @@
 
 use steel::rerrs::{ErrorKind, SteelErr};
 
-use crate::context::{EvalMode, SteelCtx};
+use crate::context::SteelCtx;
 
 /// Map a host-layer failure (or any other `Display`-able error) into a Steel
 /// `Generic` error. For `map_err`/closure positions, where `steel::stop!`'s
@@ -54,31 +54,16 @@ pub(crate) fn named<T>(
     })
 }
 
-/// Gate for builtins that touch live buffer/pane/editor state
-/// (`PluginActivation` or `Command` only, never `Init` or `PluginLoad`,
-/// where there is no meaningful focused buffer or live viewport yet).
+/// Gate for builtins that touch live buffer/pane/editor state: see
+/// [`crate::run_state::RunState::require_cmd`].
 pub(crate) fn require_cmd(ctx: &SteelCtx) -> Result<(), SteelErr> {
-    match ctx.mode() {
-        EvalMode::Init | EvalMode::PluginLoad => {
-            steel::stop!(Generic => "not available during init evaluation");
-        }
-        EvalMode::PluginActivation | EvalMode::Command => Ok(()),
-    }
+    ctx.require_cmd().map_err(generic_err)
 }
 
-/// Gate for config/registration builtins (`set-option!`, a global `bind-key!`,
-/// hook/LSP-server/language registration, …): valid at init.scm top level or
-/// inside any plugin body (eager load or lazy activation), but not from a
-/// plain command body. Looser than [`require_cmd`]: see [`EvalMode`]'s doc
-/// for why the two gates differ.
+/// Gate for config/registration builtins: see
+/// [`crate::run_state::RunState::require_config`].
 pub(crate) fn require_config(ctx: &SteelCtx) -> Result<(), SteelErr> {
-    match ctx.mode() {
-        EvalMode::Command => {
-            steel::stop!(Generic =>
-                "only valid during init.scm or plugin load, not from a script command body");
-        }
-        EvalMode::Init | EvalMode::PluginLoad | EvalMode::PluginActivation => Ok(()),
-    }
+    ctx.require_config().map_err(generic_err)
 }
 
 #[cfg(test)]

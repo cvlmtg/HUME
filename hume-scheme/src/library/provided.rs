@@ -33,6 +33,13 @@ impl Member {
             _ => false,
         }
     }
+
+    fn part(&self) -> LibraryNamePart {
+        match *self {
+            Self::Identifier(member) => LibraryNamePart::Identifier(member.into()),
+            Self::Integer(member) => LibraryNamePart::Integer(member),
+        }
+    }
 }
 
 /// A provided library: its name, the names it exports as the standard
@@ -264,6 +271,14 @@ const LIBRARIES: &[ProvidedLibrary] = &[
     },
 ];
 
+/// The name of each library the crate provides besides the standard ones,
+/// in the order of the table that lists them.
+pub fn provided_libraries() -> impl Iterator<Item = Box<[LibraryNamePart]>> {
+    LIBRARIES
+        .iter()
+        .map(|library| library.name.iter().map(Member::part).collect())
+}
+
 /// The provided library named `name`, if there is one.
 pub(super) fn find(name: &[LibraryNamePart]) -> Option<&'static ProvidedLibrary> {
     LIBRARIES.iter().find(|library| {
@@ -320,9 +335,9 @@ mod tests {
 
     #[test]
     fn no_name_a_provided_library_owns_is_bound_in_the_standard_environment() {
-        let (heap, top) = top_level();
+        let (heap, _) = top_level();
         let bound: BTreeSet<&str> = heap
-            .environment(top.standard())
+            .environment(heap.standard())
             .names()
             .map(|name| heap.symbol_name(name))
             .collect();

@@ -560,7 +560,7 @@ impl Protocol {
             Self::Raise(_) | Self::CallWithCurrentContinuation | Self::Force => count == 1,
             Self::Error | Self::Parameterize => count >= 1,
             Self::DynamicWind => count == 3,
-            Self::MakeParameter | Self::Load => (1..=2).contains(&count),
+            Self::MakeParameter => (1..=2).contains(&count),
             Self::Exit(_) => count <= 1,
             Self::Operation(operation) => operation.accepts(count),
         }
@@ -597,7 +597,6 @@ const PROTOCOLS: &[Builtin] = &[
     Builtin::protocol("dynamic-wind", Protocol::DynamicWind),
     Builtin::protocol("eval", Protocol::Eval),
     Builtin::protocol("environment", Protocol::Environment),
-    Builtin::protocol("load", Protocol::Load),
     Builtin::protocol("call-with-port", Protocol::CallWithPort),
     Builtin::protocol(
         "call-with-input-file",
@@ -670,10 +669,11 @@ pub(crate) fn names() -> impl Iterator<Item = &'static str> {
 /// accept. R7RS §6.12: "If version is equal to 5, corresponding to R5RS".
 const REPORT_VERSION: i64 = 5;
 
-/// The environments whose handles the procedures that return them hold.
+/// The environments whose handles the procedures that name them hold.
 #[derive(Clone, Copy)]
 pub(crate) struct Environments {
-    /// What `interaction-environment` returns.
+    /// What `interaction-environment` returns, and what `load` loads into
+    /// when a call names no environment.
     pub(crate) interaction: EnvironmentHandle,
     /// What `scheme-report-environment` returns.
     pub(crate) report: EnvironmentHandle,
@@ -683,7 +683,7 @@ pub(crate) struct Environments {
 
 /// Allocates each builtin, each in a location of its own that holds it,
 /// and a location for each alias that holds the procedure it aliases, and
-/// the locations of the procedures that return one of `environments`. The
+/// the locations of the procedures that name one of `environments`. The
 /// initial ports read and write the streams of `host`, and its other natives
 /// answer from it. Returns each name with its location.
 pub(crate) fn standard_variables(
@@ -721,11 +721,10 @@ pub(crate) fn standard_variables(
     for (name, native) in natives {
         variables.push(located(heap, name, Value::Native(native)));
     }
+    for (name, procedure) in interaction_procedures(heap, environments.interaction) {
+        variables.push(located(heap, name, Value::Native(procedure)));
+    }
     for (name, function) in [
-        (
-            "interaction-environment",
-            EnvironmentFn::Interaction(environments.interaction),
-        ),
         (
             "scheme-report-environment",
             EnvironmentFn::Report(environments.report),
@@ -737,6 +736,28 @@ pub(crate) fn standard_variables(
         variables.push(located(heap, name, Value::Native(procedure)));
     }
     variables
+}
+
+/// The procedures that name the interaction environment `environment`:
+/// `load`, which loads into it when a call names no environment, and
+/// `interaction-environment`, which returns it.
+pub(crate) fn interaction_procedures(
+    heap: &mut Heap,
+    environment: EnvironmentHandle,
+) -> [(Symbol, NativeHandle); 2] {
+    let load = heap.intern("load");
+    let interaction = heap.intern("interaction-environment");
+    let returning = Closed::Environment(EnvironmentFn::Interaction(environment));
+    [
+        (
+            load,
+            heap.alloc_native_slot(NativeCode::Carried(Carried::Load {
+                name: load,
+                environment,
+            })),
+        ),
+        (interaction, heap.alloc_closed(interaction, returning)),
+    ]
 }
 
 /// `name` with a new constant location that holds `value`.

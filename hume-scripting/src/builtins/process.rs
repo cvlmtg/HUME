@@ -12,7 +12,6 @@ use steel::rvals::SteelVal;
 
 use crate::SteelCtx;
 use crate::host::process_value;
-use crate::procedures::RunContext;
 use crate::procedures::process;
 
 use super::SteelResult;

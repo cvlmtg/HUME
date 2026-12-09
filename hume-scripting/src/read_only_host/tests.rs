@@ -2,6 +2,7 @@ use std::rc::Rc;
 
 use super::{ReadOnly, ReadOnlySession, SessionHost};
 use crate::attribution::{AttributionStack, Owner};
+use crate::builtins::errors::generic_err;
 use crate::testing::null_host::EmptyLspHost;
 use crate::testing::test_support::SteelCtxTestHarness;
 use crate::types::Effect;
@@ -97,7 +98,10 @@ fn an_effect_is_refused_inside_a_read_only_frame() {
     let mut h = SteelCtxTestHarness::new();
     let mut ctx = h.ctx();
     ctx.host.enter_paste_handler_call(Rc::new(Owner::User));
-    let refused = error_text(ctx.push_effect(Effect::GrammarSweep("rust".to_string())));
+    let refused = error_text(
+        ctx.push_effect(Effect::GrammarSweep("rust".to_string()))
+            .map_err(generic_err),
+    );
     assert!(
         refused.contains("the editor cannot be changed while an on-paste handler runs"),
         "{refused}"

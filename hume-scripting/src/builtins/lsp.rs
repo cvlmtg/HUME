@@ -134,7 +134,8 @@ fn queue_request(
         supersede,
         require_focus,
         tracked,
-    }))?;
+    }))
+    .map_err(generic_err)?;
     Ok(SteelVal::Void)
 }
 
@@ -279,7 +280,8 @@ pub(crate) fn lsp_notify(
         method,
         params,
         route,
-    }))?;
+    }))
+    .map_err(generic_err)?;
     Ok(SteelVal::Void)
 }
 
@@ -475,7 +477,8 @@ pub(crate) fn lsp_supersede_key(ctx: &mut SteelCtx) -> SteelResult {
 /// already queued. Nothing happens when none is pending.
 pub(crate) fn lsp_cancel(ctx: &mut SteelCtx, bid: BufferId, key: SteelVal) -> SteelResult {
     let key = supersede_key_arg(key, "key")?;
-    ctx.push_effect(Effect::LspCancel { bid, key })?;
+    ctx.push_effect(Effect::LspCancel { bid, key })
+        .map_err(generic_err)?;
     Ok(SteelVal::Void)
 }
 

@@ -108,6 +108,15 @@ impl<E: Embedding> Native<E> {
     }
 }
 
+// Derived `Clone` and `Copy` would require the embedding to be `Copy`.
+impl<E: Embedding> Clone for Native<E> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<E: Embedding> Copy for Native<E> {}
+
 /// The natives of an interpreter with the context of the run in progress,
 /// which the VM runs a native of a library of natives through, by its
 /// index among them.

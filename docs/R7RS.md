@@ -51,9 +51,9 @@ the behaviour it specifies.
 
 **Collection.** A non-moving, generational mark-sweep that collects each time 4 MiB
 have been allocated since the last collection. The roots are the VM's value stack
-and frames, what the interpreter's top level holds (its standard and interaction
-environments and the environment of each loaded library), and the values an
-embedder or the interpreter roots. An embedder calls `Interpreter::collect_idle`
+and frames, the interpreter's standard and interaction environments and the
+environment of each loaded library, and the values an embedder or the interpreter
+roots. An embedder calls `Interpreter::collect_idle`
 when it has been idle a while, so the collections an evaluation would run fall in
 the pause instead. Collection runs only at VM safe points, never inside a native
 procedure (see "No nested VM runs"), so a native can hold `Value`s in Rust locals
@@ -150,10 +150,11 @@ are syntax. Only the version 5 is accepted.
 
 `load` asks the include resolver for the file, with no including source, and its
 frame reads one datum at a time: it compiles each form after the one before it
-has run, in the environment it was given, the interaction environment by default,
-where an import declaration imports as a REPL form does. Between two datums the
-frame keeps the text with the state of the reader that reads it, its position, its
-case folding and its buffers, so one reader's buffers serve every datum.
+has run, in the environment it was given, by default the interaction environment
+whose `load` it is, where an import declaration imports as a REPL form does. Between
+two datums the frame keeps the text with the state of the reader that reads it, its
+position, its case folding and its buffers, so one reader's buffers serve every
+datum.
 
 **Literal constants.** The data of a `quote` and of a self-evaluating literal are
 immutable (§3.4). Compiling a form marks every pair, vector, string and bytevector
@@ -330,6 +331,23 @@ registered comparator can order them, and two that none orders have no order, as
 mappings have none: an order by identity would contradict their equality.
 `Interpreter::make_rooted` builds a value with the heap between runs and roots it,
 for an argument of a later `call`, such as an opaque value a callback receives.
+
+**Interaction environments.** An interpreter has one interaction environment of its own,
+and a native makes another with `Heap::alloc_interaction_environment`, which returns it
+as an environment value, or an error on a heap no interpreter built. A made one starts
+as the interpreter's does: it imports every standard binding and binds the keyword
+procedures, and the forms `eval` and `load` run in it follow the REPL's rules, so an
+import declaration imports, a later import rebinds a name, and a definition of an
+imported name binds it anew. Its definitions are its own. Each interaction environment
+has its own `load`, which loads into it when a call names no environment, and its own
+`interaction-environment`, which returns it, so code compiled in one loads into it and
+finds it wherever that code runs later, a callback included. An import into a made
+environment of the standard `load` or `interaction-environment`, which name the
+interpreter's, binds the made one's own procedure under whatever name the import gives
+it, so no import there reaches the interpreter's. A made environment lives while a
+value, a location or a root reaches it. `provided_libraries` names each library the
+crate provides besides the standard ones, as the parts of its name, for an embedder that
+imports them all.
 
 **Keyword arguments.** A keyword object is the value written `#:name`: the reader
 makes it from the name as it makes an identifier, folded under `#!fold-case`, and

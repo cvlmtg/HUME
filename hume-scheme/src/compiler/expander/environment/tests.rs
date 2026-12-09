@@ -5,7 +5,7 @@ use crate::testing::as_fixnum;
 /// auxiliary keywords and nothing else.
 fn syntax_only(heap: &mut Heap) -> Environment {
     let standard = heap.alloc_environment(Environment::standard([]));
-    Environment::interaction(standard, heap)
+    Environment::interaction(standard, &[], heap)
 }
 
 #[test]

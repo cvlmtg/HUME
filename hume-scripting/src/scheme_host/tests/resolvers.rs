@@ -1,7 +1,7 @@
 use hume_platform::dirs::Dirs;
 
 use super::*;
-use crate::scheme_host::resolvers::Library;
+use crate::scheme_host::libraries::{HumeLibrary, SourceLibrary};
 
 #[cfg(unix)]
 mod unix;
@@ -23,6 +23,7 @@ pub(super) fn load_with_include(file_name: &str) -> Vec<i64> {
         1000,
         &mut NullHost,
     )
+    .outcome
     .expect("the file loads");
     vec![
         fixnum(&mut host, "from-file"),
@@ -50,21 +51,23 @@ fn a_load_of_an_absent_file_is_a_file_error() {
     );
 }
 
-static GREETING: &[Library] = &[Library {
-    name: &["hume", "greeting"],
-    source: || {
-        "(define-library (hume greeting)
-           (export greeting)
-           (import (scheme base))
-           (begin (define greeting 42)))"
-            .to_owned()
-    },
+static GREETING: &[HumeLibrary] = &[HumeLibrary {
+    natives: &["hume", "%greeting"],
+    exported: &[],
+    private: &[],
+    source: Some(SourceLibrary {
+        name: &["hume", "greeting"],
+        scheme_exports: &["greeting"],
+        text: "(import (scheme base))
+               (begin (define greeting 42))",
+    }),
 }];
 
 #[test]
 fn an_import_loads_a_shipped_library_by_name() {
     let mut host = SchemeHost::with_libraries(TestClock::new(), &Dirs::none(), GREETING);
     host.eval("import", "(import (hume greeting))", 1000, &mut NullHost)
+        .outcome
         .expect("the library imports");
     assert_eq!(fixnum(&mut host, "greeting"), 42);
 }

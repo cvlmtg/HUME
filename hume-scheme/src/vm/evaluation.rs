@@ -50,8 +50,9 @@
 //! the call's. In the interaction environment a datum that is an import
 //! declaration makes the frame an import frame instead.
 //!
-//! A call of `load` starts a frame whose slots are the file name and, when
-//! the call passes one, the environment. Its first round asks the include
+//! A call of `load` starts a frame whose slots are the file name and the
+//! environment, the one the call passes or, when it passes none, the one
+//! its `load` loads into. Its first round asks the include
 //! resolver for the file, and the frame becomes a text frame of the file.
 //!
 //! A text frame's slots are its environment, then the value of its last
@@ -128,8 +129,8 @@ pub(super) enum Job {
     /// A call of `eval`. Its slots are the datum and the environment.
     Eval,
     /// A call of `load`, before it has the file. Its slots are the file
-    /// name, then the environment when `environment_given`.
-    Load { environment_given: bool },
+    /// name and the environment.
+    Load,
     /// A text of top-level forms. Its slots are its environment, then the
     /// value of its last form.
     Text(Text),
@@ -145,7 +146,7 @@ impl Job {
             Self::Import { sets, .. } => sets.len() + 1,
             Self::Environment { sets, .. } => sets + 1,
             Self::Eval => 2,
-            Self::Load { environment_given } => 1 + usize::from(*environment_given),
+            Self::Load => 2,
             Self::Text(_) => 2,
             Self::Library(_) => 1,
         }
@@ -390,7 +391,7 @@ impl Evaluating {
         match &self.job {
             Job::Import { sets, importing } => Some(sets[importing.at].clone()),
             Job::Library(load) => Some(load.at.clone()),
-            Job::Environment { .. } | Job::Eval | Job::Load { .. } | Job::Text(_) => None,
+            Job::Environment { .. } | Job::Eval | Job::Load | Job::Text(_) => None,
         }
     }
 }
@@ -542,10 +543,7 @@ impl Vm {
                 }
             }
             Job::Eval => self.eval_round(heap, top, natives, index, base),
-            Job::Load { environment_given } => {
-                let environment_given = *environment_given;
-                self.load_round(heap, top, natives, index, base, environment_given)
-            }
+            Job::Load => self.load_round(heap, top, natives, index, base),
             Job::Text(text) => {
                 let environment = text.environment;
                 match text.next_form(heap, top)? {
@@ -630,9 +628,7 @@ impl Vm {
                 }
             }
             EvaluationCall::Eval => Job::Eval,
-            EvaluationCall::Load => Job::Load {
-                environment_given: argc == 2,
-            },
+            EvaluationCall::Load => Job::Load,
         };
         self.evaluating_frame(job, site, start);
     }
@@ -669,9 +665,9 @@ impl Vm {
     }
 
     /// Runs the first round of the running frame, a `load` frame whose
-    /// slots, the file name and, when `environment_given`, an environment,
-    /// start at the stack index `base`: asks for the file, makes the frame
-    /// a text frame of it and runs its first round.
+    /// slots, the file name and an environment, start at the stack index
+    /// `base`: asks for the file, makes the frame a text frame of it and
+    /// runs its first round.
     fn load_round(
         &mut self,
         heap: &mut Heap,
@@ -679,15 +675,10 @@ impl Vm {
         natives: &mut dyn Natives,
         index: EvaluationIndex,
         base: usize,
-        environment_given: bool,
     ) -> Result<(), Error> {
         let filename = self.stacks[base];
         let name = strings::string(filename)?;
-        let environment = if environment_given {
-            environment_argument(self.stacks[base + 1])?
-        } else {
-            top.interaction()
-        };
+        let environment = environment_argument(self.stacks[base + 1])?;
         let name = heap.string(name).to_str().into_owned();
         let (source, contents) = top.find_file(&name, None).map_err(|reason| {
             Error::load_failed(filename, Value::String(heap.alloc_string(reason)))

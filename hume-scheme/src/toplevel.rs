@@ -1,6 +1,7 @@
-//! What the compiler and the VM share besides the heap: the environments every interpreter has, its libraries, the
+//! What the compiler and the VM share besides the heap: the interpreter's interaction environment, its libraries, the
 //! include resolver, and the source name of the data `eval` runs.
 
+use std::iter;
 use std::rc::Rc;
 
 use crate::builtin::{self, Environments};
@@ -8,18 +9,13 @@ use crate::compiler::{Environment, IncludeResolver};
 use crate::error::{Error, Source};
 use crate::heap::{EnvironmentHandle, Heap, HeapRef, StringHandle};
 use crate::host::Host;
-use crate::keywords;
 use crate::library::{self, Found, Libraries, LibraryName};
 use crate::reader::{Reader, SpanTable};
-use crate::symbol::Symbol;
 use crate::value::Value;
 
 /// The interpreter's top-level state. What it holds is what a collection
-/// roots besides the running VM: [`TopLevel::roots`].
+/// roots besides the running VM and the heap's own: [`TopLevel::roots`].
 pub(crate) struct TopLevel {
-    /// Each standard binding: the core forms, the auxiliary keywords and
-    /// the builtins, whose locations nothing assigns.
-    standard: EnvironmentHandle,
     /// The REPL's environment: every standard binding, imported, and what
     /// the embedder and the evaluated forms define.
     interaction: EnvironmentHandle,
@@ -37,8 +33,7 @@ pub(crate) struct TopLevel {
 #[cfg(test)]
 #[derive(Default)]
 pub(crate) struct TopLevelStats {
-    /// How many top-level variables a reference, a definition or
-    /// [`TopLevel::bind`] resolved.
+    /// How many top-level variables a reference or a definition resolved.
     pub(crate) resolutions: usize,
     /// How many steps the analyses after expansion and emission took,
     /// over every form.
@@ -46,10 +41,12 @@ pub(crate) struct TopLevelStats {
 }
 
 impl TopLevel {
-    /// The standard and the interaction environment, with the builtins
-    /// allocated and named in `heap`, over `host` when there is one.
+    /// The interaction environment over the standard one, which `heap`
+    /// keeps, with the builtins allocated and named in `heap`, over `host`
+    /// when there is one. The standard environment binds each core form, each
+    /// auxiliary keyword and each builtin, whose locations nothing assigns.
     pub(crate) fn new(heap: &mut Heap, host: Option<Box<dyn Host>>) -> Self {
-        // A procedure that returns an environment names its handle, so the
+        // A procedure that names an environment holds its handle, so the
         // environments exist before the builtins do and hold nothing until
         // they have.
         let environments = Environments {
@@ -59,8 +56,8 @@ impl TopLevel {
         };
         let standard = Environment::standard(builtin::standard_variables(heap, environments, host));
         heap.locations_mut().close_standard();
-        let standard = heap.alloc_environment(standard);
-        let interaction = Environment::interaction(standard, heap);
+        let standard = heap.alloc_standard(standard);
+        heap.make_interaction(environments.interaction, &[]);
         let report = library::r5rs_exports(heap, standard);
         let null = report
             .iter()
@@ -75,37 +72,22 @@ impl TopLevel {
                 environment.seal();
             });
         }
-        heap.environment_mut(environments.interaction, |environment, _| {
-            *environment = interaction;
-        });
-        let mut top = Self {
-            standard,
+        Self {
             interaction: environments.interaction,
             libraries: Libraries::default(),
             include_resolver: None,
             eval_source: Source::new("eval", ""),
             #[cfg(test)]
             stats: TopLevelStats::default(),
-        };
-        for builtin in keywords::PROCEDURES {
-            let (name, native) = builtin.alloc(heap);
-            top.bind(heap, name, Value::Native(native));
         }
-        top
     }
 
-    pub(crate) fn standard(&self) -> EnvironmentHandle {
-        self.standard
-    }
-
-    /// The objects the top level holds: the standard and the interaction
-    /// environment and the environment of each loaded library. The
-    /// environments `scheme-report-environment` and `null-environment`
-    /// return are reached through those natives, which the standard
-    /// environment binds.
+    /// The objects the top level holds: the interaction environment and the
+    /// environment of each loaded library. The environments
+    /// `scheme-report-environment` and `null-environment` return are reached
+    /// through those natives, which the standard environment binds.
     pub(crate) fn roots(&self) -> impl Iterator<Item = HeapRef> + '_ {
-        [self.standard, self.interaction]
-            .into_iter()
+        iter::once(self.interaction)
             .chain(self.libraries.environments())
             .map(HeapRef::from)
     }
@@ -118,7 +100,8 @@ impl TopLevel {
         heap: &mut Heap,
         name: &LibraryName,
     ) -> Result<Found<'_>, Error> {
-        self.libraries.find(heap, self.standard, name)
+        let standard = heap.standard();
+        self.libraries.find(heap, standard, name)
     }
 
     pub(crate) fn interaction(&self) -> EnvironmentHandle {
@@ -168,18 +151,6 @@ impl TopLevel {
             return Err(Error::include_of_itself(Value::String(filename), reason));
         }
         Ok((resolved, text))
-    }
-
-    /// Binds `name` to `value` in the interaction environment, as a
-    /// definition there would.
-    pub(crate) fn bind(&mut self, heap: &mut Heap, name: Symbol, value: Value) {
-        heap.environment_mut(self.interaction, |environment, locations| {
-            environment.bind(name, value, locations);
-        });
-        #[cfg(test)]
-        {
-            self.stats.resolutions += 1;
-        }
     }
 }
 

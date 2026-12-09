@@ -6,6 +6,7 @@ use crate::attribution::{EntryId, PluginId};
 fn call_for_fixnum(host: &mut SchemeHost, callback: &Callback, args: Vec<ScriptValue>) -> i64 {
     let rooted = host
         .call(ScriptCall::new(callback.clone(), args), 1000, &mut NullHost)
+        .outcome
         .unwrap_or_else(|halted| panic!("the call halts: {halted:?}"));
     read_rooted(host, &rooted, |_, value| match value {
         Value::Fixnum(n) => n,
@@ -62,6 +63,7 @@ fn a_captured_callback_survives_collections_and_gets_its_argument_back() {
         1000,
         &mut NullHost,
     )
+    .outcome
     .expect("the churn runs");
     host.interpreter.collect_idle();
 
@@ -71,6 +73,7 @@ fn a_captured_callback_survives_collections_and_gets_its_argument_back() {
             1000,
             &mut NullHost,
         )
+        .outcome
         .expect("the call returns");
     let text = read_rooted(&host, &rooted, text_of);
     assert_eq!(text, "aaab");
@@ -97,6 +100,7 @@ fn a_call_is_credited_to_the_provenance_of_its_callback() {
     );
     let rooted = host
         .call(ScriptCall::new(inner, vec![]), 1000, &mut NullHost)
+        .outcome
         .expect("the call returns");
     let second = read_rooted(&host, &rooted, |heap, value| {
         heap.opaque::<Captured>(value)
@@ -114,7 +118,9 @@ fn a_call_past_its_budget_is_interrupted_and_the_next_call_goes() {
     let quick = captured(&mut host, 0, "(lambda () 5)");
 
     let started = Instant::now();
-    let outcome = host.call(ScriptCall::new(looping, vec![]), 1000, &mut NullHost);
+    let outcome = host
+        .call(ScriptCall::new(looping, vec![]), 1000, &mut NullHost)
+        .outcome;
     assert_eq!(
         outcome,
         Err(Halted::Interrupted(
@@ -134,6 +140,7 @@ fn a_call_flushes_the_unfinished_line_its_callback_wrote() {
     let (mut host, _) = host();
     let writer = captured(&mut host, 0, r#"(lambda () (display "y"))"#);
     host.call(ScriptCall::new(writer, vec![]), 1000, &mut NullHost)
+        .outcome
         .expect("the call returns");
     assert_eq!(
         host.take_pending_messages(),
@@ -149,11 +156,14 @@ fn a_procedure_a_datum_eval_made_reports_no_location() {
         1,
         "(eval '(lambda (x) (car x)) (interaction-environment))",
     );
-    let Err(Halted::Error(report)) = host.call(
-        ScriptCall::new(procedure, vec![ScriptValue::Int(1)]),
-        1000,
-        &mut NullHost,
-    ) else {
+    let Err(Halted::Error(report)) = host
+        .call(
+            ScriptCall::new(procedure, vec![ScriptValue::Int(1)]),
+            1000,
+            &mut NullHost,
+        )
+        .outcome
+    else {
         panic!("(car 1) raises");
     };
     assert_eq!(report.lines().count(), 1, "{report}");

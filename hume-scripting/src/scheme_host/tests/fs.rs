@@ -7,7 +7,7 @@ use hume_platform::path::AbsolutePath;
 use super::*;
 use crate::scheme_host::libraries::fs;
 
-const FS_NAMES: &[&str] = &[
+pub(super) const FS_NAMES: &[&str] = &[
     "data-dir",
     "runtime-dir",
     "home-dir",
@@ -46,6 +46,7 @@ const FS_NAMES: &[&str] = &[
 fn fs_host_in(dirs: &Dirs) -> SchemeHost {
     let (mut host, _) = host_in(dirs);
     host.eval("import", "(import (hume fs))", 1000, &mut NullHost)
+        .outcome
         .expect("the library imports");
     host
 }
@@ -64,16 +65,18 @@ fn strings_on(host: &mut SchemeHost, editor: &mut dyn EditorHost, source: &str) 
 fn the_library_exports_every_native_and_read_data_file() {
     assert_eq!(
         sorted(
-            fs::NATIVES
+            LIBRARIES
                 .iter()
-                .map(Native::name)
-                .chain(["read-data-file"])
+                .find(|library| library.name() == fs::SOURCE_NAME)
+                .expect("the library is provided")
+                .exported_names()
         ),
         sorted(FS_NAMES.iter().copied())
     );
     let (mut host, _) = host();
     let source = format!("(import (only (hume fs) {}))", FS_NAMES.join(" "));
     host.eval("import", &source, 1000, &mut NullHost)
+        .outcome
         .unwrap_or_else(|halted| panic!("{source} halts: {halted:?}"));
 }
 
@@ -81,9 +84,10 @@ fn the_library_exports_every_native_and_read_data_file() {
 fn the_natives_library_imports_and_the_source_library_is_served_by_name() {
     let (mut host, _) = host();
     host.eval("import", "(import (hume %fs))", 1000, &mut NullHost)
+        .outcome
         .expect("the natives library imports");
     let (name, source) = library_source(
-        SHIPPED_LIBRARIES,
+        LIBRARIES,
         &[
             LibraryNamePart::Identifier("hume".into()),
             LibraryNamePart::Identifier("fs".into()),
@@ -277,6 +281,7 @@ fn a_lock_is_released_whether_the_run_raised_exited_or_was_interrupted() {
     ] {
         let source = format!("(begin {take} {ending})");
         host.eval("test", &source, budget, &mut editor)
+            .outcome
             .expect_err("the run halts");
         holds_on(&mut host, &mut editor, &take);
     }
@@ -500,7 +505,7 @@ fn read_data_file(contents: &str) -> (String, Result<String, String>) {
         scheme_literal(&path)
     );
     let mut host = fs_host();
-    let outcome = match host.eval("test", &source, 1000, &mut NullHost) {
+    let outcome = match host.eval("test", &source, 1000, &mut NullHost).outcome {
         Ok(rooted) => Ok(read_rooted(&host, &rooted, text_of)),
         Err(Halted::Error(report)) => Err(report.lines().next().unwrap().to_owned()),
         Err(other) => panic!("{other:?}"),

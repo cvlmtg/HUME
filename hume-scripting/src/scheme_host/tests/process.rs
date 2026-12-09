@@ -1,13 +1,17 @@
+use std::io::{self, Write};
+
 use hume_platform::process::job::JobResult;
 
 use super::*;
 use crate::host::{JobHandle, async_callback_args};
+use crate::scheme_host::capabilities::write_held;
 use crate::testing::test_support::exit_status;
 
 /// A host whose interaction environment imports `(hume process)`.
 fn process_host() -> SchemeHost {
     let (mut host, _) = host();
     host.eval("import", "(import (hume process))", 1000, &mut NullHost)
+        .outcome
         .expect("the library imports");
     host
 }
@@ -110,6 +114,7 @@ fn a_background_job_is_recorded_written_and_cancelled_with_its_callback_and_cwd(
     };
     let call = ScriptCall::new(callback, async_callback_args(result));
     host.call(call, 1000, &mut editor)
+        .outcome
         .expect("the callback runs");
     holds_on(
         &mut host,
@@ -149,6 +154,7 @@ fn a_program_scan_is_recorded_with_its_prefix_extensions_and_callback() {
     );
     let rooted = host
         .call(call, 1000, &mut editor)
+        .outcome
         .expect("the callback runs");
     assert!(read_rooted(&host, &rooted, |_, value| matches!(
         value,

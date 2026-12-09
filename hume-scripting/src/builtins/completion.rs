@@ -118,7 +118,8 @@ fn queue_triggers(
         listener: listener(source.into()),
         scope,
         chars,
-    })?;
+    })
+    .map_err(generic_err)?;
     Ok(SteelVal::Void)
 }
 
@@ -195,7 +196,8 @@ pub(crate) fn register_completion_source(
             match_kind,
             cancel,
         },
-    ))?;
+    ))
+    .map_err(generic_err)?;
     Ok(SteelVal::Void)
 }
 

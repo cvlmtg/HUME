@@ -43,6 +43,7 @@ mod context;
 mod eval;
 mod read_only_host;
 mod rooted;
+mod run_state;
 mod scheme_host;
 #[cfg(any(test, feature = "test-util"))]
 pub mod testing;
@@ -61,7 +62,7 @@ pub use host::{PendingCompletionSource, PendingTarget};
 pub use keys::parse_key_stream;
 pub use lazy::PluginStatus;
 pub use rooted::{Callback, Rooted, ScriptCall};
-pub use scheme_host::{Halted, SchemeHost, ScriptClock, ScriptExit};
+pub use scheme_host::{Halted, Ran, SchemeHost, ScriptClock, ScriptExit};
 pub use types::{
     CapabilityQuery, ConcealOverlaps, ConcealSpec, ConcealSpecSpan, ConcealSpecText, DocSpan,
     Effect, EvalError, GrammarReg, LspErrKind, LspRoute, LspServerStatusEntry, LspServerTarget,
@@ -113,14 +114,14 @@ pub(crate) struct ScriptingRegistries {
     pub(crate) plugin_records: plugin_record::PluginRecords,
 }
 
-/// Borrows of [`HostState`] fields needed to populate [`SteelCtx`].
-///
-/// Built by [`HostState::split`] and passed to [`SteelCtx::new_init`],
-/// [`SteelCtx::new_activation`] or [`SteelCtx::new_command`].
+/// What a [`run_state::RunState`] borrows from either script host. The Steel
+/// host's is built by [`HostState::split`] and passed to
+/// [`SteelCtx::new_init`], [`SteelCtx::new_activation`] or
+/// [`SteelCtx::new_command`].
 pub(crate) struct HostBundle<'a> {
     pub(crate) registries: &'a mut ScriptingRegistries,
     attribution: &'a mut AttributionStack,
-    pending_messages: &'a mut Vec<(Severity, String)>,
+    output: &'a mut dyn run_state::RunOutput,
     effects: &'a mut Vec<types::QueuedEffect>,
     dirs: &'a builtins::dirs::ScriptDirs,
     budget: watchdog::BudgetClock<'a>,
@@ -181,7 +182,7 @@ impl HostState {
             HostBundle {
                 registries,
                 attribution,
-                pending_messages,
+                output: pending_messages,
                 effects,
                 dirs: &*dirs,
                 budget: watchdog.clock(),

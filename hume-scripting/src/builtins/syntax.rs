@@ -64,7 +64,8 @@ pub(crate) fn define_language(
             shebangs,
         },
         origin,
-    }))?;
+    }))
+    .map_err(generic_err)?;
     Ok(SteelVal::Void)
 }
 
@@ -136,7 +137,8 @@ pub(crate) fn configure_language(
         name,
         fields,
         origin,
-    }))?;
+    }))
+    .map_err(generic_err)?;
     Ok(SteelVal::Void)
 }
 
@@ -153,7 +155,7 @@ pub(crate) fn configure_language(
 ///   host, so a grammar that cannot load fails the call, and pushes an
 ///   `Effect::GrammarSweep` to sweep already-open buffers afterward.
 ///
-/// Either way it ranks as `SteelCtx::registration_origin`: a grammar a
+/// Either way it ranks as `RunState::registration_origin`: a grammar a
 /// higher origin registered stays.
 pub(crate) fn register_grammar(
     ctx: &mut SteelCtx,
@@ -169,8 +171,9 @@ pub(crate) fn register_grammar(
         origin: ctx.registration_origin(),
     };
 
-    if ctx.session == crate::context::EvalSession::Init {
-        ctx.push_effect(Effect::LanguageReg(PendingLanguageReg::Grammar(reg)))?;
+    if ctx.session == crate::run_state::EvalSession::Init {
+        ctx.push_effect(Effect::LanguageReg(PendingLanguageReg::Grammar(reg)))
+            .map_err(generic_err)?;
         return Ok(SteelVal::Void);
     }
 
@@ -182,7 +185,8 @@ pub(crate) fn register_grammar(
         .attach_grammar(&reg)
         .map_err(generic_err)?;
     if attached {
-        ctx.push_effect(Effect::GrammarSweep(reg.name))?;
+        ctx.push_effect(Effect::GrammarSweep(reg.name))
+            .map_err(generic_err)?;
     }
     Ok(SteelVal::Void)
 }

@@ -229,7 +229,8 @@ pub(crate) fn set_buffer_option(
             buffer: bid,
             language,
             origin,
-        })?;
+        })
+        .map_err(generic_err)?;
     }
     Ok(SteelVal::Void)
 }

@@ -197,9 +197,6 @@ pub(crate) enum Protocol {
     /// `environment`: a frame of its own imports each of its arguments, an
     /// import set, into a new environment, and delivers it.
     Environment,
-    /// `load`: a frame of its own reads the file its first argument names,
-    /// and compiles and runs each of its forms in turn in its second.
-    Load,
     /// `call-with-port`: a frame of its own calls the procedure with the
     /// port, then closes the port and delivers the procedure's values.
     CallWithPort,

@@ -6,7 +6,6 @@ use hume_scheme::{Arity, Error, Heap, NamedParameter, Native, Parameters, Value}
 use super::{raise, text_or_absent};
 use crate::builtins::args::ENV_PAIR_SHAPE;
 use crate::host::{JobHandle, process_value};
-use crate::procedures::RunContext;
 use crate::procedures::process;
 use crate::scheme_host::{ScriptCtx, ScriptEmbedding, convert, decode};
 
@@ -41,9 +40,9 @@ pub(in crate::scheme_host) const NATIVES: &[Native<ScriptEmbedding>] = &[
             named: &[CWD],
             rest: false,
         },
-        spawn_async,
+        cmd!(spawn_async),
     ),
-    Native::<ScriptEmbedding>::new("cancel-async!", Arity::Exactly(1), cancel_async),
+    Native::<ScriptEmbedding>::new("cancel-async!", Arity::Exactly(1), cmd!(cancel_async)),
     Native::<ScriptEmbedding>::with_parameters(
         "run-inline-output!",
         Parameters {
@@ -55,7 +54,7 @@ pub(in crate::scheme_host) const NATIVES: &[Native<ScriptEmbedding>] = &[
         run_inline_output,
     ),
     Native::<ScriptEmbedding>::new("find-program", Arity::Exactly(1), find_program),
-    Native::<ScriptEmbedding>::new("path-programs", Arity::Exactly(3), path_programs),
+    Native::<ScriptEmbedding>::new("path-programs", Arity::Exactly(3), cmd!(path_programs)),
 ];
 
 /// `(run-capture! cmd args #:cwd dir)`: see [`process::run_capture`]. A

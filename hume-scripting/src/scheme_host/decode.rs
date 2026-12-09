@@ -57,7 +57,7 @@ pub(super) fn callback(
             ),
             value,
         )),
-        Some(true) => Ok(Callback::new(keep(heap, value), ctx.provenance())),
+        Some(true) => Ok(Callback::capture(ctx, keep(heap, value))),
     }
 }
 

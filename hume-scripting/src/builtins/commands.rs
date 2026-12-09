@@ -23,6 +23,7 @@ use crate::SteelCtx;
 use crate::attribution::Owner;
 use crate::command_procs::{CommandProc, MappableProc, TypedProc};
 use crate::host::NativeCall;
+use crate::procedures::commands as procedures;
 use crate::types::{ScriptCmdBody, ScriptCmdDef, ScriptTypedCmdBody, ScriptTypedCmdDef};
 use hume_core::{CommandArg, Count};
 
@@ -166,6 +167,7 @@ pub(crate) fn call_command_primitive(
             let pane = super::ids::downcast_pane(pane)
                 .ok_or_else(|| generic_err(format!("'{name}': first arg must be a pane")))?;
             let (count, extend, arg) = parse_native_args(rest).map_err(generic_err)?;
+            let register = ctx.current_register_prefix;
             ctx.host
                 .commands()
                 .run_command_sync(
@@ -174,7 +176,7 @@ pub(crate) fn call_command_primitive(
                     NativeCall {
                         count,
                         extend,
-                        register: ctx.current_register_prefix,
+                        register,
                         arg,
                     },
                 )
@@ -343,13 +345,12 @@ pub(crate) fn command_plugin(ctx: &mut SteelCtx, name: String) -> SteelResult {
     Ok(SteelVal::StringV(owner.into()))
 }
 
-/// `(%command-callable? name)`: whether `(call! name …)` can reach `name`,
-/// i.e. it is in the mappable command table (native, Steel, or a `Lazy` stub).
-/// Read-only: a `Lazy` stub is reported, not activated.
+/// `(%command-callable? name)`: see [`procedures::command_callable`].
 pub(crate) fn command_callable(ctx: &mut SteelCtx, name: String) -> SteelResult {
-    Ok(SteelVal::BoolV(
-        ctx.host.commands().command_is_native(&name).is_ok(),
-    ))
+    Ok(SteelVal::BoolV(procedures::command_callable(
+        &mut *ctx.host,
+        &name,
+    )))
 }
 
 /// `(set-register-prefix! name)`: arm a sticky register prefix for the
@@ -367,7 +368,7 @@ pub(crate) fn command_callable(ctx: &mut SteelCtx, name: String) -> SteelResult 
 /// Only valid inside a `ScriptBacked` command or hook invocation.
 pub(crate) fn set_register_prefix(ctx: &mut SteelCtx, name: String) -> SteelResult {
     let reg = super::registers::register_arg(&name)?;
-    ctx.check_write()?;
+    ctx.check_write().map_err(generic_err)?;
     ctx.current_register_prefix = Some(reg);
     Ok(SteelVal::Void)
 }

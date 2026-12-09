@@ -1,0 +1,187 @@
+use std::path::Path;
+
+use hume_core::Severity;
+
+use super::*;
+use crate::testing::null_host::CommandStoreHost;
+
+/// The names `(hume editor)` exports, by group.
+const EDITOR_GROUPS: &[(&str, &[&str])] = &[
+    ("Commands", &["command-exists?"]),
+    ("Messages and errors", &["log!", "error-text"]),
+];
+
+/// Every name of [`EDITOR_GROUPS`].
+pub(super) fn names() -> Vec<&'static str> {
+    EDITOR_GROUPS
+        .iter()
+        .flat_map(|&(_, names)| names.iter().copied())
+        .collect()
+}
+
+/// A host whose interaction environment imports `(hume editor)`.
+fn editor_host() -> SchemeHost {
+    let (mut host, _) = host();
+    host.eval("import", "(import (hume editor))", 1000, &mut NullHost)
+        .outcome
+        .expect("the library imports");
+    host
+}
+
+#[test]
+fn the_error_text_of_an_error_object_is_its_message_then_its_irritants_as_written() {
+    let mut host = editor_host();
+    assert_eq!(
+        string_or_false(
+            &mut host,
+            r#"(guard (e (#t (error-text e))) (error "bad" 1 "x"))"#
+        )
+        .as_deref(),
+        Some(r#"bad 1 "x""#)
+    );
+}
+
+#[test]
+fn the_error_text_of_any_other_value_is_what_display_prints() {
+    let mut host = editor_host();
+    assert_eq!(
+        string_or_false(&mut host, "(error-text 'sym)").as_deref(),
+        Some("sym")
+    );
+    assert_eq!(
+        string_or_false(&mut host, r#"(error-text "s")"#).as_deref(),
+        Some("s")
+    );
+    assert_eq!(
+        string_or_false(&mut host, r#"(error-text '(1 "a" #\b))"#).as_deref(),
+        Some("(1 a b)")
+    );
+}
+
+#[test]
+fn the_first_line_of_a_report_is_the_error_text_of_the_same_error() {
+    let mut host = editor_host();
+    let long = "(make-string 5000 #\\a)";
+    for raise in [
+        r#"(error "bad" 1 "x")"#.to_owned(),
+        format!(r#"(error "long" "short" {long} 3)"#),
+    ] {
+        let caught = string_or_false(
+            &mut host,
+            &format!("(guard (e (#t (error-text e))) {raise})"),
+        )
+        .expect("the text of the error");
+        assert_eq!(refusal(&mut host, &raise), caught, "{raise}");
+    }
+}
+
+#[test]
+fn log_queues_the_message_then_the_irritants_at_the_severity() {
+    let mut host = editor_host();
+    host.eval("test", r#"(log! 'warning "n" 1 "x")"#, 1000, &mut NullHost)
+        .outcome
+        .expect("the call returns");
+    assert_eq!(
+        host.take_pending_messages(),
+        [(Severity::Warning, r#"n 1 "x""#.to_owned())]
+    );
+}
+
+#[test]
+fn log_takes_each_severity_by_name() {
+    let mut host = editor_host();
+    for (name, severity) in Severity::NAMED {
+        host.eval(
+            "test",
+            &format!(r#"(log! '{name} "m")"#),
+            1000,
+            &mut NullHost,
+        )
+        .outcome
+        .expect("the call returns");
+        assert_eq!(
+            host.take_pending_messages(),
+            [(severity, "m".to_owned())],
+            "'{name}"
+        );
+    }
+}
+
+#[test]
+fn log_refuses_a_severity_outside_the_names_and_a_message_that_is_no_string() {
+    let mut host = editor_host();
+    assert_eq!(
+        refusal(&mut host, r#"(log! 'loud "n")"#),
+        "severity: expected 'info, 'warning, 'error, or 'trace loud"
+    );
+    assert_eq!(
+        refusal(&mut host, "(log! 'info 5)"),
+        "message: expected a string 5"
+    );
+    assert!(host.take_pending_messages().is_empty());
+}
+
+#[test]
+fn command_exists_answers_from_the_registry_and_the_libraries_and_evaluates_nothing() {
+    let mut host = editor_host();
+    let mut store = CommandStoreHost::with_natives(&["native-command"]);
+    for name in ["native-command", "error-text", "read-file"] {
+        holds_on(
+            &mut host,
+            &mut store,
+            &format!("(command-exists? {name:?})"),
+        );
+    }
+    run_on(&mut host, &mut store, "(define (defined-at-top-level) 1)");
+    for name in ["car", "no-such-command", "defined-at-top-level"] {
+        holds_on(
+            &mut host,
+            &mut store,
+            &format!("(not (command-exists? {name:?}))"),
+        );
+    }
+}
+
+/// The text of the test sources of the scheme host, but for the file of the
+/// matrix list, which names every call by definition.
+fn test_sources() -> Vec<String> {
+    fn collect(dir: &Path, sources: &mut Vec<String>) {
+        for entry in std::fs::read_dir(dir).expect("the test directory reads") {
+            let path = entry.expect("an entry reads").path();
+            if path.is_dir() {
+                collect(&path, sources);
+            } else if path.extension().is_some_and(|extension| extension == "rs")
+                && path.file_name().is_some_and(|name| name != "list.rs")
+            {
+                sources.push(std::fs::read_to_string(&path).expect("a test source reads"));
+            }
+        }
+    }
+    let scheme_host = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/scheme_host");
+    let mut sources =
+        vec![std::fs::read_to_string(scheme_host.join("tests.rs")).expect("tests.rs reads")];
+    collect(&scheme_host.join("tests"), &mut sources);
+    sources
+}
+
+/// Whether `source` holds a call of `name`: `(name` followed by a space, a
+/// closing parenthesis or the end of the line.
+fn calls(source: &str, name: &str) -> bool {
+    let call = format!("({name}");
+    source.match_indices(&call).any(|(at, _)| {
+        source[at + call.len()..]
+            .chars()
+            .next()
+            .is_none_or(|next| next.is_whitespace() || next == ')')
+    })
+}
+
+#[test]
+fn every_exported_name_of_the_library_is_called_by_a_test() {
+    let sources = test_sources();
+    let uncalled: Vec<&str> = names()
+        .into_iter()
+        .filter(|name| !sources.iter().any(|source| calls(source, name)))
+        .collect();
+    assert!(uncalled.is_empty(), "no test calls {uncalled:?}");
+}

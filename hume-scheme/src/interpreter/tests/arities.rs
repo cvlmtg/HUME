@@ -319,7 +319,7 @@ const ARITIES: &[(&str, usize, Option<usize>)] = &[
 /// Each name the standard environment binds to a native, with the native.
 fn standard_natives(interpreter: &Interpreter) -> BTreeMap<String, NativeHandle> {
     let heap = &interpreter.heap;
-    heap.environment(interpreter.top.standard())
+    heap.environment(heap.standard())
         .locations()
         .filter_map(|slot| {
             let Some(&Value::Native(native)) = heap.locations().get(slot) else {

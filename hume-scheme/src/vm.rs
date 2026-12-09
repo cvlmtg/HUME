@@ -125,9 +125,9 @@
 //! a run ends with its value alone on the stack. No instruction or round
 //! keeps a value in a Rust local past its own end, so at a safe point
 //! every value the run can still reach is on the value stack, in a frame,
-//! in a root, in an environment the top level holds, or in a location that
-//! an environment or the code of a closure among those names, and the
-//! stack, the frames, the roots and the top level's environments are what
+//! in a root, in an environment the top level or the heap holds, or in a
+//! location that an environment or the code of a closure among those names,
+//! and the stack, the frames, the roots and those environments are what
 //! [`Vm::collect`] collects with.
 
 use std::ops::Range;
@@ -1777,10 +1777,11 @@ impl Vm {
     /// What the call of `native`, the operator below the top `argc` values
     /// of the stack, runs, and with how many arguments: a call of a port
     /// procedure that leaves its port out gains it as an argument, a call
-    /// of `exit` without one gains `#t`, a call of a procedure that carries
-    /// out an operation on a bound value gains it as the first argument,
-    /// and a call of `error` has its arguments replaced with the error
-    /// object it raises. Raises the
+    /// of `exit` without one gains `#t`, a call of `load` without an
+    /// environment gains the one its native loads into, a call of a
+    /// procedure that carries out an operation on a bound value gains it as
+    /// the first argument, and a call of `error` has its arguments replaced
+    /// with the error object it raises. Raises the
     /// wrong-number error when the native takes no call of `argc`
     /// arguments.
     fn native_call(
@@ -1857,7 +1858,6 @@ impl Vm {
                     (Protocol::Environment, _) => {
                         NativeCall::Evaluation(EvaluationCall::Environment)
                     }
-                    (Protocol::Load, [_] | [_, _]) => NativeCall::Evaluation(EvaluationCall::Load),
                     (Protocol::CallWithPort, [_, _]) => {
                         NativeCall::Control(ControlCall::Port(PortCall::Given))
                     }
@@ -1929,6 +1929,12 @@ impl Vm {
                 argc += 1;
                 NativeCall::Operation(*operation)
             }
+            (&Carried::Load { environment, .. }, 1) => {
+                self.stacks.push(Value::Environment(environment));
+                argc += 1;
+                NativeCall::Evaluation(EvaluationCall::Load)
+            }
+            (Carried::Load { .. }, 2) => NativeCall::Evaluation(EvaluationCall::Load),
             (Carried::Parameter { .. }, 0) => NativeCall::Values(Delivering::Parameter(native)),
             (Carried::Escape(continuation), _) => {
                 if !self.live(*continuation) {
@@ -1944,6 +1950,7 @@ impl Vm {
                 Carried::Binding { .. }
                 | Carried::Parameter { .. }
                 | Carried::Bound { .. }
+                | Carried::Load { .. }
                 | Carried::Library { .. },
                 _,
             ) => {

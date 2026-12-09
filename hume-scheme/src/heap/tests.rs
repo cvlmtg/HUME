@@ -1920,7 +1920,7 @@ fn an_environment_keeps_the_environments_it_imports_from_alive() {
 fn imported_locations_are_marked_through_their_exporter() {
     let (mut heap, mut top) = top_level();
     let minted = heap.locations().live();
-    let standard = top.standard();
+    let standard = heap.standard();
     let base = library(&mut heap, &mut top, "(scheme base)");
     let exporter = base.environment();
     let exports: Vec<_> = base

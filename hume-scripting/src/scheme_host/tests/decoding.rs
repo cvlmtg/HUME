@@ -193,6 +193,7 @@ fn decoding_host() -> SchemeHost {
         1000,
         &mut NullHost,
     )
+    .outcome
     .expect("the test library imports");
     host
 }
@@ -444,7 +445,7 @@ fn nesting_is_refused_where_serde_json_stops_parsing() {
         let source = format!(
             "(d-params (let loop ((n {depth}) (v '())) (if (= n 1) v (loop (- n 1) (list v)))))"
         );
-        let result = host.eval("depth", &source, 1000, &mut NullHost);
+        let result = host.eval("depth", &source, 1000, &mut NullHost).outcome;
         assert_eq!(result.is_ok(), parses, "nesting of {depth}");
     }
 }
@@ -477,6 +478,7 @@ fn a_handle_encodes_to_its_json_and_a_position_to_a_document_span() {
             1000,
             &mut NullHost,
         )
+        .outcome
         .expect("the call returns");
     let encoded_handle = read_rooted(&host, &params, |heap, value| {
         heap.opaque::<Encoded>(value)
@@ -490,6 +492,7 @@ fn a_handle_encodes_to_its_json_and_a_position_to_a_document_span() {
     );
 
     host.eval("pos", "(define pos (make-doc-pos))", 1000, &mut NullHost)
+        .outcome
         .expect("the position is made");
     let pos = value_of(&mut host, "pos", |heap, value| {
         *heap.opaque::<DocPos>(value).expect("a position")
@@ -504,6 +507,7 @@ fn a_handle_encodes_to_its_json_and_a_position_to_a_document_span() {
         1000,
         &mut NullHost,
     )
+    .outcome
     .expect("the range is made");
     let range = value_of(&mut host, "range", |heap, value| {
         *heap.opaque::<DocRange>(value).expect("a range")

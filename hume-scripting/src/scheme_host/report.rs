@@ -6,25 +6,18 @@ use hume_platform::path::display_form;
 use hume_rope::column::CharCol;
 use hume_rope::grapheme::str_grapheme_col;
 use hume_rope::width::ELLIPSIS;
-use hume_scheme::{Error, Heap, PrintMode, Printed, print};
+use hume_scheme::{Error, Heap, PrintMode, Printed, Value, print};
 
 /// How many bytes of printed text all the irritants of one error share.
 const IRRITANT_LIMIT: usize = 4096;
 
-/// The report of `error`, whose irritants live in `heap`, in up to three
-/// lines:
-///
-/// 1. the message, then each irritant as `write` prints it. The first
-///    irritant the limit cuts is followed by an ellipsis and ends the list.
-/// 2. `source:line:column` of the innermost backtrace entry that has a
-///    position, the column counted in grapheme clusters.
-/// 3. the text of that line.
-///
-/// An error with no positioned entry has the first line alone.
-pub(super) fn report(heap: &Heap, error: &Error) -> String {
-    let mut text = String::from(error.message());
+/// `message`, then each of `irritants`, whose values live in `heap`, as
+/// `write` prints it. The first irritant the limit cuts is followed by an
+/// ellipsis and ends the list.
+pub(super) fn message_line(heap: &Heap, message: &str, irritants: &[Value]) -> String {
+    let mut text = String::from(message);
     let mut left = IRRITANT_LIMIT;
-    for &irritant in error.irritants() {
+    for &irritant in irritants {
         text.push(' ');
         let start = text.len();
         let printed = print(heap, irritant, PrintMode::Write, &mut text, left);
@@ -34,6 +27,33 @@ pub(super) fn report(heap: &Heap, error: &Error) -> String {
             break;
         }
     }
+    text
+}
+
+/// What `(error-text value)` returns: for an error object, its
+/// [`message_line`]; for any other value, the text `display` prints.
+pub(super) fn error_text(heap: &Heap, value: Value) -> String {
+    match heap.error_of(value) {
+        Some(error) => message_line(heap, error.message(), error.irritants()),
+        None => {
+            let mut text = String::new();
+            print(heap, value, PrintMode::Display, &mut text, usize::MAX);
+            text
+        }
+    }
+}
+
+/// The report of `error`, whose irritants live in `heap`, in up to three
+/// lines:
+///
+/// 1. the [`message_line`] of the error.
+/// 2. `source:line:column` of the innermost backtrace entry that has a
+///    position, the column counted in grapheme clusters.
+/// 3. the text of that line.
+///
+/// An error with no positioned entry has the first line alone.
+pub(super) fn report(heap: &Heap, error: &Error) -> String {
+    let mut text = message_line(heap, error.message(), error.irritants());
     let positioned = error
         .backtrace()
         .iter()

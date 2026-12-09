@@ -9,7 +9,9 @@ use hume_platform::dirs::Dirs;
 use hume_scheme::{Arity, Error, LibraryNamePart, Native, Opaque};
 
 use super::*;
+use crate::attribution::{EntryId, PluginId};
 use crate::host::EditorHost;
+use crate::run_state::EvalMode;
 use crate::testing::null_host::{NullHost, RecordingInlineOutputHost};
 use crate::testing::site_host::SiteHost;
 use crate::{Callback, ScriptCall};
@@ -17,10 +19,13 @@ use crate::{Callback, ScriptCall};
 mod calls;
 mod conversions;
 mod decoding;
+mod editor;
 mod fs;
+mod gates;
 mod libraries;
 mod process;
 mod resolvers;
+mod runs;
 #[cfg(windows)]
 mod windows;
 
@@ -144,6 +149,73 @@ fn decode_json(
     Ok(convert::json_value(heap, &value))
 }
 
+/// The entry of the plugin the body and call natives run as.
+fn entry() -> EntryId {
+    EntryId::main(PluginId::parse("core:test-plugin").expect("a valid plugin id"))
+}
+
+/// `(mode-code)`: 1 for `Init`, 2 for `PluginLoad`, 3 for `PluginActivation`,
+/// 4 for `Command`.
+fn mode_code(ctx: &mut ScriptCtx<'_>, _: &mut Heap, _: &[Value]) -> Result<Value, Error> {
+    Ok(Value::Fixnum(match ctx.mode() {
+        EvalMode::Init => 1,
+        EvalMode::PluginLoad => 2,
+        EvalMode::PluginActivation => 3,
+        EvalMode::Command => 4,
+    }))
+}
+
+/// `(queue-effect! name)`: queues a sweep of the grammar `name`, an effect a
+/// test tells apart by its name.
+fn queue_effect(
+    ctx: &mut ScriptCtx<'_>,
+    heap: &mut Heap,
+    arguments: &[Value],
+) -> Result<Value, Error> {
+    let name = text_of(heap, arguments[0]);
+    ctx.push_effect(Effect::GrammarSweep(name))
+        .map_err(super::libraries::raise)?;
+    Ok(Value::Unspecified)
+}
+
+/// `(begin-activation!)`: enters the body of the test plugin, as a plugin
+/// activation does.
+fn begin_activation(ctx: &mut ScriptCtx<'_>, _: &mut Heap, _: &[Value]) -> Result<Value, Error> {
+    ctx.host.push_body(entry());
+    ctx.mark_effects();
+    Ok(Value::Unspecified)
+}
+
+/// `(finish-activation! succeeded?)`: leaves the body `begin-activation!`
+/// entered, committing its effects when it `succeeded?`.
+fn finish_activation(
+    ctx: &mut ScriptCtx<'_>,
+    _: &mut Heap,
+    arguments: &[Value],
+) -> Result<Value, Error> {
+    ctx.host.pop_body();
+    ctx.pop_effect_marks(matches!(arguments[0], Value::Bool(true)));
+    Ok(Value::Unspecified)
+}
+
+/// `(enter-call-as-plugin!)`: enters a `call!` frame of the test plugin's
+/// command, which the run leaves when it ends.
+fn enter_call_as_plugin(
+    ctx: &mut ScriptCtx<'_>,
+    _: &mut Heap,
+    _: &[Value],
+) -> Result<Value, Error> {
+    ctx.host.enter_call(Rc::new(Owner::Plugin(entry())));
+    Ok(Value::Unspecified)
+}
+
+/// `(enter-paste-handler!)`: enters the frame of an `on-paste` handler, in
+/// which the editor cannot be changed.
+fn enter_paste_handler(ctx: &mut ScriptCtx<'_>, _: &mut Heap, _: &[Value]) -> Result<Value, Error> {
+    ctx.host.enter_paste_handler_call(Rc::new(Owner::User));
+    Ok(Value::Unspecified)
+}
+
 /// A host over a test clock, whose interaction environment imports the
 /// library `(test host)` of the natives above.
 fn host() -> (SchemeHost, TestClock) {
@@ -165,6 +237,28 @@ fn host_in(dirs: &Dirs) -> (SchemeHost, TestClock) {
             Native::<ScriptEmbedding>::new("capture", Arity::Exactly(2), capture),
             Native::<ScriptEmbedding>::new("decode-json", Arity::Exactly(1), decode_json),
             Native::<ScriptEmbedding>::new("sleep-waiting", Arity::Exactly(1), sleep_waiting),
+            Native::<ScriptEmbedding>::new("mode-code", Arity::Exactly(0), mode_code),
+            Native::<ScriptEmbedding>::new("queue-effect!", Arity::Exactly(1), queue_effect),
+            Native::<ScriptEmbedding>::new(
+                "begin-activation!",
+                Arity::Exactly(0),
+                begin_activation,
+            ),
+            Native::<ScriptEmbedding>::new(
+                "finish-activation!",
+                Arity::Exactly(1),
+                finish_activation,
+            ),
+            Native::<ScriptEmbedding>::new(
+                "enter-call-as-plugin!",
+                Arity::Exactly(0),
+                enter_call_as_plugin,
+            ),
+            Native::<ScriptEmbedding>::new(
+                "enter-paste-handler!",
+                Arity::Exactly(0),
+                enter_paste_handler,
+            ),
         ],
     );
     host.eval(
@@ -173,6 +267,7 @@ fn host_in(dirs: &Dirs) -> (SchemeHost, TestClock) {
         1000,
         &mut NullHost,
     )
+    .outcome
     .expect("the test library imports");
     (host, clock)
 }
@@ -186,15 +281,18 @@ fn scheme_literal(path: &Path) -> String {
 
 /// What `read` makes of the value of `source`, run as the user's code.
 fn value_of<R>(host: &mut SchemeHost, source: &str, read: impl FnOnce(&Heap, Value) -> R) -> R {
-    host.eval_as(
-        "test",
-        source,
-        Provenance::own(Owner::User),
-        1000,
-        &mut NullHost,
-        read,
-    )
-    .unwrap_or_else(|halted| panic!("{source:?} halts: {halted:?}"))
+    let rooted = host
+        .eval_as(
+            "test",
+            source,
+            EvalSession::Init,
+            Provenance::own(Owner::User),
+            1000,
+            &mut NullHost,
+        )
+        .outcome
+        .unwrap_or_else(|halted| panic!("{source:?} halts: {halted:?}"));
+    read_rooted(host, &rooted, read)
 }
 
 /// The callback `(capture arguments procedure)` makes, run as `provenance`.
@@ -204,20 +302,23 @@ fn captured_as(
     arguments: usize,
     procedure: &str,
 ) -> Callback {
-    host.eval_as(
-        "capture",
-        &format!("(capture {arguments} {procedure})"),
-        provenance,
-        1000,
-        &mut NullHost,
-        |heap, value| {
-            heap.opaque::<Captured>(value)
-                .expect("capture returns a captured callback")
-                .callback
-                .clone()
-        },
-    )
-    .unwrap_or_else(|halted| panic!("{procedure:?} is not captured: {halted:?}"))
+    let rooted = host
+        .eval_as(
+            "capture",
+            &format!("(capture {arguments} {procedure})"),
+            EvalSession::Init,
+            provenance,
+            1000,
+            &mut NullHost,
+        )
+        .outcome
+        .unwrap_or_else(|halted| panic!("{procedure:?} is not captured: {halted:?}"));
+    read_rooted(host, &rooted, |heap, value| {
+        heap.opaque::<Captured>(value)
+            .expect("capture returns a captured callback")
+            .callback
+            .clone()
+    })
 }
 
 /// [`captured_as`] for the user's code.
@@ -238,6 +339,7 @@ fn assert_holds(host: &mut SchemeHost, procedure: &str, args: Vec<ScriptValue>) 
     let callback = captured(host, args.len(), procedure);
     let rooted = host
         .call(ScriptCall::new(callback, args), 1000, &mut NullHost)
+        .outcome
         .unwrap_or_else(|halted| panic!("{procedure} halts: {halted:?}"));
     let holds = read_rooted(host, &rooted, |_, value| matches!(value, Value::Bool(true)));
     assert!(holds, "{procedure} does not hold for {shown}");
@@ -295,6 +397,7 @@ fn sorted(names: impl IntoIterator<Item = &'static str>) -> Vec<&'static str> {
 
 fn halted(host: &mut SchemeHost, source: &str) -> Halted {
     host.eval("test", source, 1000, &mut NullHost)
+        .outcome
         .expect_err("the source halts")
 }
 
@@ -323,8 +426,21 @@ fn site(dir: &tempfile::TempDir) -> SiteHost {
     SiteHost::at(dir.path())
 }
 
+/// `source` run as the user's code in a runtime session on `editor`.
+fn run_session_on(host: &mut SchemeHost, editor: &mut dyn EditorHost, source: &str) -> Ran<Rooted> {
+    host.eval_as(
+        "test",
+        source,
+        EvalSession::Runtime,
+        Provenance::own(Owner::User),
+        1000,
+        editor,
+    )
+}
+
 fn run_on(host: &mut SchemeHost, editor: &mut dyn EditorHost, source: &str) -> Rooted {
-    host.eval("test", source, 1000, editor)
+    run_session_on(host, editor, source)
+        .outcome
         .unwrap_or_else(|halted| panic!("{source:?} halts: {halted:?}"))
 }
 
@@ -344,8 +460,8 @@ fn holds_on(host: &mut SchemeHost, editor: &mut dyn EditorHost, source: &str) {
 
 /// The first line of the report of `source`, which an error ends.
 fn refusal_on(host: &mut SchemeHost, editor: &mut dyn EditorHost, source: &str) -> String {
-    let Halted::Error(report) = host
-        .eval("test", source, 1000, editor)
+    let Halted::Error(report) = run_session_on(host, editor, source)
+        .outcome
         .expect_err("the source halts")
     else {
         panic!("{source} ends in an error");
@@ -362,6 +478,7 @@ fn a_run_reads_its_value_and_a_later_run_sees_its_definitions() {
     let (mut host, _) = host();
     assert_eq!(fixnum(&mut host, "(+ 1 2)"), 3);
     host.eval("define", "(define (double x) (* 2 x))", 1000, &mut NullHost)
+        .outcome
         .expect("a definition evaluates");
     assert_eq!(fixnum(&mut host, "(double 21)"), 42);
 }
@@ -370,18 +487,21 @@ fn a_run_reads_its_value_and_a_later_run_sees_its_definitions() {
 fn a_run_is_credited_to_the_provenance_it_is_given() {
     let (mut host, _) = host();
     let owned_by = |host: &mut SchemeHost, owner: Owner| {
-        host.eval_as(
-            "test",
-            "(owner-code)",
-            Provenance::own(owner),
-            1000,
-            &mut NullHost,
-            |_, value| match value {
-                Value::Fixnum(n) => n,
-                other => panic!("{other:?} is not a fixnum"),
-            },
-        )
-        .expect("the native returns")
+        let rooted = host
+            .eval_as(
+                "test",
+                "(owner-code)",
+                EvalSession::Init,
+                Provenance::own(owner),
+                1000,
+                &mut NullHost,
+            )
+            .outcome
+            .expect("the native returns");
+        read_rooted(host, &rooted, |_, value| match value {
+            Value::Fixnum(n) => n,
+            other => panic!("{other:?} is not a fixnum"),
+        })
     };
     assert_eq!(owned_by(&mut host, Owner::Core), 1);
     assert_eq!(owned_by(&mut host, Owner::User), 2);
@@ -392,7 +512,9 @@ fn a_run_is_credited_to_the_provenance_it_is_given() {
 fn a_run_past_its_budget_is_interrupted_and_the_next_run_goes() {
     let (mut host, _) = host();
     let started = Instant::now();
-    let outcome = host.eval("loop", "(let loop () (loop))", 1000, &mut NullHost);
+    let outcome = host
+        .eval("loop", "(let loop () (loop))", 1000, &mut NullHost)
+        .outcome;
     assert_eq!(
         outcome,
         Err(Halted::Interrupted(
@@ -419,6 +541,7 @@ fn a_report_gives_the_message_the_irritants_and_the_position() {
     let source = "(define a 1)\n(define b 2)\n\"e\u{301}\" (error \"bad\" 'x \"y\" 42)\n";
     let Halted::Error(report) = host
         .eval("named.scm", source, 1000, &mut NullHost)
+        .outcome
         .expect_err("it raises")
     else {
         panic!("an error ends the run");
@@ -505,6 +628,7 @@ fn the_unfinished_line_ends_with_the_run_whatever_the_outcome() {
     ] {
         let (mut host, _) = host();
         host.eval("test", source, 1000, &mut NullHost)
+            .outcome
             .expect_err("the run halts");
         assert_eq!(
             host.take_pending_messages(),
@@ -525,6 +649,7 @@ fn output_and_error_text_become_messages_in_the_order_written() {
         1000,
         &mut NullHost,
     )
+    .outcome
     .expect("the writes do not raise");
     assert_eq!(
         host.take_pending_messages(),
@@ -540,6 +665,7 @@ fn output_and_error_text_become_messages_in_the_order_written() {
         1000,
         &mut NullHost,
     )
+    .outcome
     .expect("the writes do not raise");
     assert_eq!(
         host.take_pending_messages(),

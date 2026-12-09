@@ -163,9 +163,10 @@ impl Callback {
         Self { proc, provenance }
     }
 
-    /// `proc`, handed over by the code `ctx` is running.
-    pub(crate) fn capture(ctx: &crate::SteelCtx, proc: Rooted) -> Self {
-        Self::new(proc, ctx.provenance())
+    /// `proc`, handed over by the code `run` is running: the one answer to
+    /// whom a procedure a script hands over is credited.
+    pub(crate) fn capture(run: &crate::run_state::RunState<'_>, proc: Rooted) -> Self {
+        Self::new(proc, run.provenance())
     }
 
     /// `proc`, as the user's own, for a test that builds a callback no

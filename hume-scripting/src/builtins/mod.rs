@@ -40,6 +40,17 @@ use steel::steel_vm::register_fn::RegisterFn;
 
 use super::HUME_CTX;
 
+/// The kind of a `builtins!` entry, which decides the gate its call runs.
+#[cfg(test)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Kind {
+    Cmd,
+    Config,
+    Open,
+    Plain,
+    Rest,
+}
+
 /// The return type of every ctx-taking builtin below. One definition shared
 /// by every `builtins/*.rs` submodule instead of each declaring its own
 /// identical local alias.
@@ -87,7 +98,8 @@ pub(crate) type SteelResult = Result<SteelVal, SteelErr>;
 /// for tests `pane_needs`: each builtin with a pane-checking argument type
 /// and the most demanding [`args::PaneNeed`] among its arguments. Only a
 /// `cmd` entry may declare one, which a compile-time assertion checks: no
-/// init context has a pane value to pass.
+/// init context has a pane value to pass. Tests also get `gates`: the name
+/// and kind of every entry.
 macro_rules! builtins {
     (@display $name:literal) => {{
         const _: () = assert!(
@@ -145,6 +157,11 @@ macro_rules! builtins {
             );)*
         };
     };
+    (@kind cmd) => { Kind::Cmd };
+    (@kind config) => { Kind::Config };
+    (@kind open) => { Kind::Open };
+    (@kind plain) => { Kind::Plain };
+    (@kind rest) => { Kind::Rest };
     (@need cmd, ($($ty:ty),*)) => {
         <[Option<args::PaneNeed>]>::iter(&[$(<$ty as args::BuiltinArg>::PANE_NEED),*])
             .flatten()
@@ -182,6 +199,11 @@ macro_rules! builtins {
                 .into_iter()
                 .filter_map(|(name, need)| Some((name, need?)))
                 .collect()
+        }
+
+        #[cfg(test)]
+        pub(crate) fn gates() -> Vec<(&'static str, Kind)> {
+            vec![$((builtins!(@display $name $(, $display)?), builtins!(@kind $kind))),*]
         }
     };
 }

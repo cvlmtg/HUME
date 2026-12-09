@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use hume_core::Severity;
 use hume_platform::path::AbsolutePath;
 
-use super::RunContext;
+use crate::run_state::RunState;
 
 /// What a filesystem function refuses with.
 #[derive(Debug)]
@@ -90,7 +90,7 @@ pub(crate) fn remove_dir_tree_if_present(dir: &Path) -> io::Result<()> {
 /// there is cleared first. A backup that cannot be deleted is logged as a
 /// warning and the call still succeeds, since `src` is in place by then.
 pub(crate) fn replace_dir(
-    ctx: &mut impl RunContext,
+    ctx: &mut RunState<'_>,
     src: &AbsolutePath,
     dest: &AbsolutePath,
 ) -> Result<(), FsError> {
@@ -217,7 +217,7 @@ pub(crate) fn data_file_names(dir: &AbsolutePath) -> Result<Vec<String>, FsError
 /// on a case-insensitive filesystem as on a case-sensitive one. Refused when
 /// `dir` cannot be resolved, or exists and cannot be read.
 pub(crate) fn data_file(
-    ctx: &mut impl RunContext,
+    ctx: &mut RunState<'_>,
     dir: &str,
     name: &str,
 ) -> Result<Option<String>, FsError> {
@@ -245,7 +245,7 @@ pub(crate) fn data_file(
 /// one cannot be resolved, such as for a symlink cycle. The walk runs with
 /// the budget stopped.
 pub(crate) fn first_path_outside(
-    ctx: &mut impl RunContext,
+    ctx: &mut RunState<'_>,
     dir: &AbsolutePath,
     paths: Vec<String>,
 ) -> Result<Option<String>, String> {

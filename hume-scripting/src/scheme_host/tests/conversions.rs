@@ -84,9 +84,11 @@ fn a_held_value_is_the_value_itself_at_every_depth() {
         1000,
         &mut NullHost,
     )
+    .outcome
     .expect("the definition evaluates");
     let original = host
         .eval("read", "original", 1000, &mut NullHost)
+        .outcome
         .expect("it reads");
     assert_holds(
         &mut host,

@@ -1921,7 +1921,7 @@ fn name_lookups_cost_the_same_in_every_environment() {
             ),
         ],
     );
-    let standard = interpreter.top.standard();
+    let standard = interpreter.heap.standard();
     let interaction = interpreter.top.interaction();
     let base = environment_of(&mut interpreter, "(environment '(scheme base))");
     let _base = interpreter.root(Value::Environment(base));

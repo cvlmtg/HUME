@@ -4,7 +4,8 @@
 //! `(hume %fs)` holds every procedure that is a native. `(hume fs)` is a
 //! source library that re-exports them and defines what is Scheme: the
 //! declarations are in `fs.scm`, and the export list is built from the
-//! native table, so the two cannot name different procedures.
+//! native table and the row's `scheme_exports`, so the two cannot name
+//! different procedures.
 
 use std::path::Path;
 
@@ -12,7 +13,6 @@ use hume_platform::path::{completion_entries, is_safe_segment};
 use hume_scheme::{Arity, Error, Heap, NamedParameter, Native, Parameters, Value};
 
 use super::{raise, raise_fs, string_list, string_or_absent, text_or_absent};
-use crate::procedures::RunContext;
 use crate::procedures::fs::{
     FsError, data_file, data_file_names, dir_entries, first_path_outside, path_join,
     path_to_display, remove_dir_tree_if_present, replace_dir, stems_with_suffix,
@@ -75,22 +75,6 @@ pub(in crate::scheme_host) const NATIVES: &[Native<ScriptEmbedding>] = &[
     Native::<ScriptEmbedding>::new("data-file-names", Arity::Exactly(1), data_file_stems),
     Native::<ScriptEmbedding>::new("data-file", Arity::Exactly(2), data_file_path),
 ];
-
-/// The source of `(hume fs)`: the natives of `(hume %fs)` re-exported, then
-/// the declarations of `fs.scm`.
-pub(in crate::scheme_host) fn source() -> String {
-    let exports = NATIVES
-        .iter()
-        .map(Native::name)
-        .collect::<Vec<_>>()
-        .join(" ");
-    format!(
-        "(define-library ({})\n(import ({}))\n(export {exports})\n{})",
-        SOURCE_NAME.join(" "),
-        NAME.join(" "),
-        include_str!("fs.scm")
-    )
-}
 
 /// `(data-dir)`: HUME's data directory, or `#f` when none is set.
 fn data_dir(ctx: &mut ScriptCtx<'_>, heap: &mut Heap, _: &[Value]) -> Result<Value, Error> {
@@ -206,7 +190,10 @@ fn try_lock_file(
     arguments: &[Value],
 ) -> Result<Value, Error> {
     let path = ctx.path_arg(heap, arguments[0], "path")?;
-    ctx.locks.try_lock(&path).map(Value::Bool).map_err(raise_fs)
+    ctx.file_locks
+        .try_lock(&path)
+        .map(Value::Bool)
+        .map_err(raise_fs)
 }
 
 /// `(unlock-file! path)`: releases the lock this run took on `path`.
@@ -216,7 +203,7 @@ fn unlock_file(
     arguments: &[Value],
 ) -> Result<Value, Error> {
     let path = ctx.path_arg(heap, arguments[0], "path")?;
-    ctx.locks.unlock(&path).map_err(raise)?;
+    ctx.file_locks.unlock(&path).map_err(raise)?;
     Ok(Value::Unspecified)
 }
 

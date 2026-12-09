@@ -7,18 +7,18 @@ use steel::steel_vm::engine::Engine;
 
 use crate::HUME_CTX;
 use crate::context::SteelCtx;
+use crate::run_state::SessionEnd;
 use crate::watchdog::{EvalWatchdog, Interrupt, interrupted_message};
 
 /// Open the host's native dispatch group, arm the watchdog, run `body`
 /// against `steel` with `ctx` visible as `*hume.ctx*`, then cancel the
-/// watchdog, close the dispatch group, resume the VM, and truncate any
-/// unrestored inline-output frame back to zero
-/// (`OutputHost::truncate_inline_output`): the backstop for a `call!`-armed
-/// bracket (`bootstrap.scm`'s `%apply-command!`) whose body raised before
-/// reaching its matching restore; see that function's own comment in
+/// watchdog, close the session's host-neutral state
+/// (`RunState::close_session`), and resume the VM. Its truncation of the
+/// inline-output frame is the backstop for a `call!`-armed bracket
+/// (`bootstrap.scm`'s `%apply-command!`) whose body raised before reaching
+/// its matching restore; see that function's own comment in
 /// `builtins/mod.rs`'s BOOTSTRAP block for why it isn't paired via
-/// `with-handler` instead. A no-op whenever every arm this session was
-/// already paired, the common case.
+/// `with-handler` instead.
 ///
 /// Exists so the arm / eval / cancel / resume / truncate ceremony lives in
 /// one place: the one boundary every Steel entry point passes through
@@ -30,8 +30,7 @@ pub(super) fn run_steel_session<'a, R>(
     budget_ms: u64,
     body: impl FnOnce(&mut Engine) -> Result<R, SteelErr>,
 ) -> Result<(), SessionError> {
-    let open_depth = ctx.host.attribution().len();
-    ctx.host.commands().open_dispatch_group();
+    let open_depth = ctx.open_session();
     watchdog.arm(
         Interrupt::Steel(steel.get_thread_state_controller()),
         std::time::Duration::from_millis(budget_ms),
@@ -53,26 +52,20 @@ pub(super) fn run_steel_session<'a, R>(
             res
         });
     let interrupted = watchdog.cancel();
-    // The frames a raise or the budget left open, `call!` frames and
-    // plugin bodies alike. Left before the cleanup below, which a read-only
-    // scope one of them opened would refuse.
-    let open_bodies = ctx.host.leave_frames_above(open_depth);
+    let SessionEnd {
+        open_bodies,
+        refusal,
+    } = ctx.close_session(open_depth);
     if raw_result.is_ok()
-        && let Some(refused) = ctx.host.take_refusal()
+        && let Some(refused) = refusal
     {
         raw_result = Err(crate::builtins::errors::generic_err(refused));
     }
-    // Released whether the session returned, raised or was stopped.
-    ctx.file_locks.clear();
-    ctx.host.commands().close_dispatch_group();
     // An expired budget leaves the VM raising at every instruction; the next
     // session must start running.
     steel.get_thread_state_controller().resume();
     let stopped =
         interrupted.then(|| crate::builtins::errors::generic_err(interrupted_message(budget_ms)));
-    if let Some(output) = ctx.host.output() {
-        output.truncate_inline_output(0);
-    }
 
     // An activation or manifest load still open lost its Scheme handler to
     // the budget (or to an error raised inside that handler).

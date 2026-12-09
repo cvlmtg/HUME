@@ -27,8 +27,8 @@ fn string_to_keyword(heap: &mut Heap, a: Value) -> Result<Value, Error> {
 }
 
 /// The keyword procedures, each under its SRFI 88 name. They are bound in
-/// the interaction environment alone, so neither the standard environment
-/// nor a library has them.
+/// interaction environments alone, so neither the standard environment nor
+/// a library has them.
 pub(crate) const PROCEDURES: &[Builtin] = &[
     Builtin::unary("keyword?", is_keyword),
     Builtin::unary("keyword->string", keyword_to_string),

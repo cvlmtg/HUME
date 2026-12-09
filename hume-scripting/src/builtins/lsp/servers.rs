@@ -76,7 +76,8 @@ pub(crate) fn register_lsp_server(
             },
             origin,
         },
-    )))?;
+    )))
+    .map_err(generic_err)?;
     Ok(SteelVal::Void)
 }
 
@@ -107,7 +108,8 @@ pub(crate) fn unregister_lsp_server(ctx: &mut SteelCtx, name: SteelVal) -> Steel
     ctx.push_effect(Effect::LspServerOp(PendingLspServerOp::Unregister {
         name,
         origin,
-    }))?;
+    }))
+    .map_err(generic_err)?;
     Ok(SteelVal::Void)
 }
 
@@ -191,12 +193,13 @@ fn queue_language_servers(
             origin,
             entries,
         },
-    ))?;
+    ))
+    .map_err(generic_err)?;
     Ok(SteelVal::Void)
 }
 
 /// `(set-language-servers! language entries)`: `language`'s ordered server
-/// list, ranked as `SteelCtx::registration_origin`: the user's beats a
+/// list, ranked as `RunState::registration_origin`: the user's beats a
 /// plugin's whatever the call order.
 pub(crate) fn set_language_servers(
     ctx: &mut SteelCtx,
@@ -262,14 +265,16 @@ pub(crate) fn lsp_language_servers(ctx: &mut SteelCtx, language: SteelVal) -> St
 /// `Editor::apply_lsp_server_ops`); the report of how many servers stopped is
 /// emitted by that same drain.
 pub(crate) fn lsp_stop(ctx: &mut SteelCtx, target: LspServerTarget) -> SteelResult {
-    ctx.push_effect(Effect::LspServerOp(PendingLspServerOp::Stop { target }))?;
+    ctx.push_effect(Effect::LspServerOp(PendingLspServerOp::Stop { target }))
+        .map_err(generic_err)?;
     Ok(SteelVal::Void)
 }
 
 /// `(lsp-restart! target)`: same argument shape as `lsp-stop!`. Queues a
 /// stop-then-respawn, applied at the end of the current eval.
 pub(crate) fn lsp_restart(ctx: &mut SteelCtx, target: LspServerTarget) -> SteelResult {
-    ctx.push_effect(Effect::LspServerOp(PendingLspServerOp::Restart { target }))?;
+    ctx.push_effect(Effect::LspServerOp(PendingLspServerOp::Restart { target }))
+        .map_err(generic_err)?;
     Ok(SteelVal::Void)
 }
 
@@ -278,7 +283,8 @@ pub(crate) fn lsp_restart(ctx: &mut SteelCtx, target: LspServerTarget) -> SteelR
 /// then that `pane` is still the focused pane, and reports a refusal instead
 /// of opening the view.
 pub(crate) fn lsp_show_status(ctx: &mut SteelCtx, pane: FocusedHandle) -> SteelResult {
-    ctx.push_effect(Effect::LspServerOp(PendingLspServerOp::ShowStatus { pane }))?;
+    ctx.push_effect(Effect::LspServerOp(PendingLspServerOp::ShowStatus { pane }))
+        .map_err(generic_err)?;
     Ok(SteelVal::Void)
 }
 

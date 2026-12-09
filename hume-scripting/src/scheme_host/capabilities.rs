@@ -9,6 +9,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use hume_core::Severity;
 use hume_scheme::Host;
 
+use crate::run_state::RunOutput;
+
 /// Where a [`SchemeHost`](super::SchemeHost) reads the time, which its
 /// creator supplies so a test can hold it and move it forward.
 pub trait ScriptClock: 'static {
@@ -139,6 +141,45 @@ impl HeldOutput {
         ported.extend(self.held.take());
         ported
     }
+}
+
+/// A run's [`RunOutput`] over the held output: a message queues behind the
+/// lines already written, and the terminal is released by writing the text
+/// the ports wrote to it.
+pub(super) struct HeldRunOutput<'a>(pub(super) &'a RefCell<HeldOutput>);
+
+impl RunOutput for HeldRunOutput<'_> {
+    fn log(&mut self, severity: Severity, text: String) {
+        self.0.borrow_mut().log(severity, text);
+    }
+
+    /// Writes the text the scripts wrote and the output still holds, so the
+    /// program that runs next starts below that text and the text is not
+    /// also reported as a message.
+    fn release_to_terminal(&mut self) -> Result<(), String> {
+        let held = self.0.borrow_mut().take_port_text();
+        write_held(held, &mut io::stdout().lock(), &mut io::stderr().lock())
+            .map_err(|e| e.to_string())
+    }
+}
+
+/// Writes held port text in order, an Error line to `stderr` and any other to
+/// `stdout`, flushing after each. The first failed write ends it.
+pub(super) fn write_held(
+    held: Vec<(Severity, String)>,
+    stdout: &mut dyn Write,
+    stderr: &mut dyn Write,
+) -> io::Result<()> {
+    for (severity, text) in held {
+        let stream: &mut dyn Write = if severity == Severity::Error {
+            &mut *stderr
+        } else {
+            &mut *stdout
+        };
+        stream.write_all(text.as_bytes())?;
+        stream.flush()?;
+    }
+    Ok(())
 }
 
 /// A current output or error port's stream: what it writes joins the held

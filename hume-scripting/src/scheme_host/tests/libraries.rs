@@ -1,7 +1,9 @@
 use hume_platform::version;
 
+use super::editor;
+use super::fs::FS_NAMES;
 use super::*;
-use crate::scheme_host::libraries::{platform, process, text};
+use crate::scheme_host::libraries::{SourceLibrary, exported};
 
 const PLATFORM_NAMES: &[&str] = &[
     "platform-os",
@@ -47,20 +49,31 @@ fn libraries_host() -> SchemeHost {
         1000,
         &mut NullHost,
     )
+    .outcome
     .expect("the libraries import");
     host
 }
 
+/// The names scripts are expected to import from the library `name`.
+fn expected_names(name: &[&str]) -> Vec<&'static str> {
+    match name {
+        ["hume", "fs"] => FS_NAMES.to_vec(),
+        ["hume", "platform"] => PLATFORM_NAMES.to_vec(),
+        ["hume", "process"] => PROCESS_NAMES.to_vec(),
+        ["hume", "text"] => TEXT_NAMES.to_vec(),
+        ["hume", "editor"] => editor::names(),
+        other => panic!("no names are expected of {other:?}"),
+    }
+}
+
 #[test]
 fn each_library_exports_the_names_of_its_procedures() {
-    for (natives, names) in [
-        (platform::NATIVES, PLATFORM_NAMES),
-        (process::NATIVES, PROCESS_NAMES),
-        (text::NATIVES, TEXT_NAMES),
-    ] {
+    for library in LIBRARIES {
         assert_eq!(
-            sorted(natives.iter().map(Native::name)),
-            sorted(names.iter().copied())
+            sorted(library.exported_names()),
+            sorted(expected_names(library.name())),
+            "{:?}",
+            library.name()
         );
     }
 }
@@ -68,14 +81,78 @@ fn each_library_exports_the_names_of_its_procedures() {
 #[test]
 fn every_exported_name_imports() {
     let (mut host, _) = host();
-    for (library, names) in [
-        ("platform", PLATFORM_NAMES),
-        ("process", PROCESS_NAMES),
-        ("text", TEXT_NAMES),
-    ] {
-        let source = format!("(import (only (hume {library}) {}))", names.join(" "));
+    for library in LIBRARIES {
+        let source = format!(
+            "(import (only ({}) {}))",
+            library.name().join(" "),
+            expected_names(library.name()).join(" ")
+        );
         host.eval("import", &source, 1000, &mut NullHost)
+            .outcome
             .unwrap_or_else(|halted| panic!("{source} halts: {halted:?}"));
+    }
+}
+
+fn shown(_: &mut ScriptCtx<'_>, _: &mut Heap, _: &[Value]) -> Result<Value, Error> {
+    Ok(Value::Fixnum(1))
+}
+
+fn hidden(_: &mut ScriptCtx<'_>, _: &mut Heap, _: &[Value]) -> Result<Value, Error> {
+    Ok(Value::Fixnum(2))
+}
+
+/// A library with one exported native, one private native and a procedure
+/// of its own that calls the private one.
+static PROBE: &[HumeLibrary] = &[HumeLibrary {
+    natives: &["hume", "%probe"],
+    exported: &[&[Native::<ScriptEmbedding>::new(
+        "shown",
+        Arity::Exactly(0),
+        shown,
+    )]],
+    private: &[&[Native::<ScriptEmbedding>::new(
+        "hidden",
+        Arity::Exactly(0),
+        hidden,
+    )]],
+    source: Some(SourceLibrary {
+        name: &["hume", "probe"],
+        scheme_exports: &["hidden-result"],
+        text: "(import (scheme base))
+               (begin (define (hidden-result) (hidden)))",
+    }),
+}];
+
+#[test]
+fn a_private_native_is_called_by_the_source_library_and_not_imported_from_it() {
+    let mut host = SchemeHost::with_libraries(TestClock::new(), &Dirs::none(), PROBE);
+    host.eval(
+        "import",
+        "(import (only (hume probe) shown hidden-result))",
+        1000,
+        &mut NullHost,
+    )
+    .outcome
+    .expect("the exported names import");
+    assert_eq!(fixnum(&mut host, "(+ (shown) (hidden-result))"), 3);
+    let Halted::Error(report) = halted(&mut host, "(import (only (hume probe) hidden))") else {
+        panic!("a private native is not exported");
+    };
+    assert!(report.contains("hidden"), "{report}");
+}
+
+#[test]
+fn print_and_resolve_plugin_path_are_provided_by_no_library() {
+    let (mut host, _) = host();
+    for name in ["print!", "resolve-plugin-path"] {
+        assert!(!exported(name), "{name}");
+        for library in LIBRARIES {
+            let source = format!("(import (only ({}) {name}))", library.name().join(" "));
+            assert!(
+                matches!(halted(&mut host, &source), Halted::Error(_)),
+                "{source}"
+            );
+        }
     }
 }
 

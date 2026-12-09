@@ -403,7 +403,7 @@ fn lsp_server_registered_is_callable_during_init() {
     let mut h = SteelCtxTestHarness::new();
     let mut host = EmptyLspHost::default();
     let mut ctx = h.ctx_with_host(&mut host);
-    ctx.session = crate::context::EvalSession::Init;
+    ctx.session = crate::run_state::EvalSession::Init;
     let result = lsp_server_registered(&mut ctx, "rust-analyzer".into_steelval().unwrap());
     assert_eq!(
         result.unwrap(),

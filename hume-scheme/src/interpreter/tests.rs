@@ -36,6 +36,7 @@ mod host;
 mod interrupt;
 mod libraries;
 mod locations;
+mod made_environments;
 mod maps;
 mod native_data;
 mod native_errors;

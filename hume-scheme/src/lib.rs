@@ -70,7 +70,7 @@ pub use heap::{
 pub use host::Host;
 pub use interpreter::{Fresh, Interpreter};
 pub use interrupt::Interrupter;
-pub use library::LibraryNamePart;
+pub use library::{LibraryNamePart, provided_libraries};
 pub use opaque::Opaque;
 pub use printer::{PrintMode, Printed, print};
 pub use reader::{Bracket, Construct, ReadError, ReadErrorKind, Reader, SpanTable};

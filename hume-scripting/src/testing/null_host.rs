@@ -445,7 +445,6 @@ impl EditorHost for CommandStoreHost {
 
 impl CommandStoreHost {
     /// A store holding `natives` as built-in commands.
-    #[cfg(unix)]
     pub(crate) fn with_natives(natives: &[&str]) -> Self {
         Self {
             natives: natives.iter().map(|n| fold(n).into_owned()).collect(),
@@ -481,7 +480,18 @@ impl CommandStoreHost {
 
 impl CommandHost for CommandStoreHost {
     fn command_is_native(&self, name: &str) -> Result<bool, String> {
-        self.inner.command_is_native(name)
+        match self.command_holder(name) {
+            Some(CommandHolder::Native) => Ok(true),
+            Some(
+                CommandHolder::Defined(CommandProc::Mappable(_))
+                | CommandHolder::Lazy {
+                    kind: CommandKind::Mappable,
+                    ..
+                },
+            ) => Ok(false),
+            Some(_) => Err(format!("'{name}' is a typed command")),
+            None => Err(format!("unknown command '{name}'")),
+        }
     }
     fn run_command_sync(
         &mut self,

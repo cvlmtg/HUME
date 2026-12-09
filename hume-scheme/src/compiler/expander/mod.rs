@@ -2261,7 +2261,7 @@ impl Expander<'_> {
                             return Denotation::Top {
                                 binding: environment::Binding::Core(core),
                                 hold: Hold::Fixed,
-                                environment: self.top.standard(),
+                                environment: self.heap.standard(),
                             };
                         }
                         AliasScope::Lexical(_) => {}
@@ -2353,7 +2353,7 @@ impl Expander<'_> {
     /// is read from the table the standard environment is built from, so
     /// the match of every `else`, `=>` or `...` costs no map probe.
     fn standard(&self, name: Symbol) -> Denotation {
-        let standard = self.top.standard();
+        let standard = self.heap.standard();
         let binding = match Core::of(name) {
             Some(core) => environment::Binding::Core(core),
             None if AUXILIARY.contains(&name) => environment::Binding::Auxiliary(name),

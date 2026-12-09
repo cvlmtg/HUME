@@ -8,10 +8,10 @@ use hume_platform::path::AbsolutePath;
 use hume_platform::process::job::JobResult;
 use hume_platform::process::{Launch, decode_lossy};
 
-use super::RunContext;
 use super::fs::under_cwd;
 use crate::Callback;
 use crate::host::{ClaimRefused, EditorHost, JobHandle};
+use crate::run_state::RunState;
 
 /// Where a script's program starts: its working directory, and the `PATH` it
 /// and the programs it starts get.
@@ -94,7 +94,7 @@ pub(crate) fn claim_terminal(host: &mut dyn EditorHost) -> Result<(), String> {
 /// 8 KiB, `stderr` keeps its first and last 4 KiB. Callers rely on this
 /// contract.
 pub(crate) fn run_capture(
-    ctx: &mut impl RunContext,
+    ctx: &mut RunState<'_>,
     cmd: &str,
     args: &[String],
     cwd: Option<&Path>,
@@ -128,7 +128,7 @@ pub(crate) fn run_capture(
 /// `cmd` cannot be spawned (not found on `PATH`, say), or it exited non-zero
 /// or was killed by a signal.
 pub(crate) fn run_inline_output(
-    ctx: &mut impl RunContext,
+    ctx: &mut RunState<'_>,
     cmd: &str,
     args: &[String],
     cwd: Option<&Path>,
@@ -157,7 +157,7 @@ pub(crate) fn run_inline_output(
 /// handles failure in two places. `Err` for a `cwd` that cannot be made
 /// absolute, or a run with no background work.
 pub(crate) fn spawn_async(
-    ctx: &mut impl RunContext,
+    ctx: &mut RunState<'_>,
     cmd: &str,
     args: Vec<String>,
     cwd: Option<&Path>,

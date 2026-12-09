@@ -710,13 +710,13 @@ fn a_rename_onto_a_kept_name_yields_both_bindings() {
 
 #[test]
 fn the_standard_libraries_export_the_standard_environment() {
-    let (heap, top) = top_level();
+    let (heap, _) = top_level();
     let exported: BTreeSet<&str> = standard::LIBRARIES
         .iter()
         .flat_map(|library| library.exports.iter().copied())
         .collect();
     let bound: BTreeSet<&str> = heap
-        .environment(top.standard())
+        .environment(heap.standard())
         .names()
         .map(|name| heap.symbol_name(name))
         .collect();
@@ -728,8 +728,8 @@ fn the_standard_libraries_export_the_standard_environment() {
 
 #[test]
 fn the_standard_environment_binds_every_procedure_a_rewrite_inserts() {
-    let (heap, top) = top_level();
-    let standard = heap.environment(top.standard());
+    let (heap, _) = top_level();
+    let standard = heap.environment(heap.standard());
     for name in [
         Symbol::MEMV,
         Symbol::CONS,
@@ -790,9 +790,9 @@ fn srfi_1_binds_its_shared_names_in_the_standard_environment_and_the_rest_in_its
         LibraryNamePart::Integer(1),
     ])
     .expect("(srfi 1) is provided");
-    let (heap, top) = top_level();
+    let (heap, _) = top_level();
     let bound: BTreeSet<&str> = heap
-        .environment(top.standard())
+        .environment(heap.standard())
         .names()
         .map(|name| heap.symbol_name(name))
         .collect();
@@ -837,9 +837,9 @@ fn srfi_152_binds_its_shared_names_in_the_standard_environment_and_the_rest_in_i
         LibraryNamePart::Integer(152),
     ])
     .expect("(srfi 152) is provided");
-    let (heap, top) = top_level();
+    let (heap, _) = top_level();
     let bound: BTreeSet<&str> = heap
-        .environment(top.standard())
+        .environment(heap.standard())
         .names()
         .map(|name| heap.symbol_name(name))
         .collect();

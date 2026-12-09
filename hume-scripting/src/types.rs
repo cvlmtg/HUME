@@ -283,10 +283,28 @@ pub enum Effect {
 #[derive(Debug)]
 pub(crate) struct QueuedEffect {
     pub(crate) effect: Effect,
-    /// Set by `SteelCtx::pop_effect_marks(true)` when the plugin activation
+    /// Set by `RunState::pop_effect_marks(true)` when the plugin activation
     /// that queued this effect succeeds. A committed effect survives an
     /// enclosing eval's failure.
     pub(crate) committed: bool,
+}
+
+/// What a run that queued effects from `start` on hands back: all of them
+/// when it succeeded, only the ones a nested successful plugin activation
+/// committed (`QueuedEffect::committed`) when it failed, since that
+/// activation already committed irreversible state. The rest of what a
+/// failed run queued is discarded. Drains `effects` down to `start`.
+pub(crate) fn take_effects(
+    effects: &mut Vec<QueuedEffect>,
+    start: usize,
+    failed: bool,
+) -> Vec<Effect> {
+    effects
+        .split_off(start)
+        .into_iter()
+        .filter(|queued| !failed || queued.committed)
+        .map(|queued| queued.effect)
+        .collect()
 }
 
 /// A failed eval, carrying effects committed by nested successful plugin

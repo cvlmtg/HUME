@@ -1,6 +1,6 @@
 //! Plugin attribution types: `PluginId`, `Owner`, and `AttributionStack`.
 //!
-//! `AttributionStack` tracks whose code is running; `SteelCtx::owner` reads
+//! `AttributionStack` tracks whose code is running; `RunState::owner` reads
 //! it. The owner is recorded with every proc a script hands HUME (a
 //! command, a hook handler, a callback), so the proc runs as the code that
 //! defined it, and is exposed to Steel via `(command-plugin …)`.

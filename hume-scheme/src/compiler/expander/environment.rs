@@ -47,6 +47,11 @@
 //! [`Effects`], which the environment takes once the form has expanded, so
 //! a form that fails to expand leaves it as it was.
 //!
+//! An interaction environment the embedder makes binds procedures of its
+//! own in place of the standard `load` and `interaction-environment`, which
+//! name the interpreter's: an import of either, under any name, binds the
+//! environment's own, so its code loads into it and finds it.
+//!
 //! An environment is a heap object, and keeps alive the locations it binds
 //! and the environments it imports from, which keep what its imported
 //! bindings name: their locations, and the environments their macros
@@ -256,6 +261,28 @@ pub(super) enum Refusal {
     Sealed,
 }
 
+/// A standard procedure an interaction environment binds a procedure of its
+/// own in place of, wherever an import would bind the standard one.
+#[derive(Clone, Copy)]
+struct Replacement {
+    /// The standard location.
+    standard: GlobalSlot,
+    /// The environment's own location, a constant that holds its procedure.
+    own: GlobalSlot,
+}
+
+/// `binding`, or the own location of the replacement of `replacements`
+/// whose standard location it is.
+fn replaced(replacements: &[Replacement], binding: Binding) -> Binding {
+    let Binding::Variable(slot) = binding else {
+        return binding;
+    };
+    replacements
+        .iter()
+        .find(|replacement| replacement.standard == slot)
+        .map_or(binding, |replacement| Binding::Variable(replacement.own))
+}
+
 pub(crate) struct Environment {
     kind: Kind,
     entries: FxHashMap<Symbol, Entry>,
@@ -266,6 +293,9 @@ pub(crate) struct Environment {
     hidden: FxHashMap<Identifier, Binding>,
     /// The environments its imported bindings come from, each once.
     exporters: Vec<EnvironmentHandle>,
+    /// What its imports bind in place of a standard procedure, empty but in
+    /// an interaction environment the embedder made.
+    replacements: Box<[Replacement]>,
     #[cfg(test)]
     pub(crate) stats: EnvironmentStats,
 }
@@ -348,6 +378,7 @@ impl Environment {
             entries,
             hidden: FxHashMap::default(),
             exporters,
+            replacements: Box::default(),
         }
     }
 
@@ -368,19 +399,38 @@ impl Environment {
         self.kind = Kind::Sealed;
     }
 
-    /// The interaction environment, which imports every binding the
+    /// An interaction environment, which imports every binding the
     /// standard environment `standard` of `heap` has: a builtin is the
     /// standard location, which nothing assigns, and a definition of its
-    /// name binds a new location.
-    pub(crate) fn interaction(standard: EnvironmentHandle, heap: &Heap) -> Self {
+    /// name binds a new location. Each name of `own` is a standard
+    /// procedure the environment imports from its paired location in place
+    /// of the standard one, then and in every later import. Panics for a
+    /// name the standard environment binds to no variable.
+    pub(crate) fn interaction(
+        standard: EnvironmentHandle,
+        own: &[(Symbol, GlobalSlot)],
+        heap: &Heap,
+    ) -> Self {
         let kind = Kind::Interaction;
-        let entries = heap
-            .environment(standard)
+        let exporter = heap.environment(standard);
+        let replacements: Box<[Replacement]> = own
+            .iter()
+            .map(|&(name, own)| match exporter.entries.get(&name) {
+                Some(&Entry::Own(Binding::Variable(standard))) => Replacement { standard, own },
+                _ => panic!("a replaced procedure is a standard variable"),
+            })
+            .collect();
+        let entries = exporter
             .entries
             .iter()
-            .map(|(&name, entry)| (name, kind.imported(entry.binding().clone())))
+            .map(|(&name, entry)| {
+                let binding = replaced(&replacements, entry.binding().clone());
+                (name, kind.imported(binding))
+            })
             .collect();
-        Self::with(kind, entries, vec![standard])
+        let mut environment = Self::with(kind, entries, vec![standard]);
+        environment.replacements = replacements;
+        environment
     }
 
     /// What `name` means here now.
@@ -452,9 +502,10 @@ impl Environment {
     }
 
     /// Binds each name of `imports`, exports of the environment `exporter`,
-    /// to what it is paired with, as an import, in the order of the pairs.
-    /// A name an import bound to the same binding keeps it, with where its
-    /// code reads it. An interaction environment rebinds any other name, so
+    /// to what it is paired with, as an import, in the order of the pairs,
+    /// or to the environment's own procedure that replaces it. A name an
+    /// import bound to the same binding keeps it, with where its code reads
+    /// it. An interaction environment rebinds any other name, so
     /// a name paired more than once ends with its last pair, and an open
     /// environment stops the import at one.
     pub(crate) fn import_all(
@@ -470,6 +521,7 @@ impl Environment {
         let imports = imports.into_iter();
         self.entries.reserve(imports.size_hint().0);
         for (name, Export(binding)) in imports {
+            let binding = replaced(&self.replacements, binding);
             self.probe();
             match self.entries.get(&name) {
                 Some(
@@ -502,7 +554,8 @@ impl Environment {
 
     /// The locations the environment keeps alive: its own variables, its
     /// pending locations, the locations of its own its procedures read
-    /// imports at, and its hidden variables. An imported variable's
+    /// imports at, its hidden variables, and the locations of the
+    /// procedures that replace standard ones. An imported variable's
     /// location is kept by the environment it was imported from, one of
     /// [`Environment::exporters`].
     pub(crate) fn locations(&self) -> impl Iterator<Item = GlobalSlot> + '_ {
@@ -516,7 +569,8 @@ impl Environment {
             Binding::Variable(slot) => Some(slot),
             Binding::Macro(_) | Binding::Core(_) | Binding::Auxiliary(_) => None,
         });
-        named.chain(hidden)
+        let replacing = self.replacements.iter().map(|replacement| replacement.own);
+        named.chain(hidden).chain(replacing)
     }
 
     /// Each name the environment binds, for a test that lists them.
@@ -549,6 +603,7 @@ impl Environment {
         self.entries.capacity() * mem::size_of::<(Symbol, Entry)>()
             + self.hidden.capacity() * mem::size_of::<(Identifier, Binding)>()
             + self.exporters.capacity() * mem::size_of::<EnvironmentHandle>()
+            + self.replacements.len() * mem::size_of::<Replacement>()
     }
 }
 

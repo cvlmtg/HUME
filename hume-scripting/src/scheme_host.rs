@@ -2,13 +2,15 @@
 //! [`ScriptingHost`](crate::ScriptingHost).
 //!
 //! A [`SchemeHost`] owns an interpreter, a watchdog for its runs' budgets,
-//! HUME's directories and the held output: the text the scripts wrote to
-//! their ports and the messages the natives log. Every run goes through
-//! [`SchemeHost::run`]. It lends the natives a [`ScriptCtx`] holding the
-//! budget, the editor host passed in, the output, the directories and the
-//! file locks of the run. When the run ends it reads the result, cancels the
-//! budget, ends the output's last line and drops the context, which releases
-//! the locks.
+//! HUME's directories, the held output (the text the scripts wrote to their
+//! ports and the messages the natives log), and the state that outlives a
+//! run: the registries, the attribution frames and the effect queue. Every
+//! run goes through [`SchemeHost::run`]. It lends the natives a
+//! [`ScriptCtx`] holding the [`RunState`] of a session of the kind the run
+//! is: the budget, the editor host passed in, the output, the directories,
+//! the file locks and the rest of what the Steel host's builtins read. When
+//! the run ends it reads the result, cancels the budget, closes the session,
+//! ends the output's last line and hands back the effects the run queued.
 
 mod capabilities;
 mod convert;
@@ -20,7 +22,7 @@ mod resolvers;
 mod tests;
 
 use std::cell::RefCell;
-use std::io::{self, Write};
+use std::ops::{Deref, DerefMut};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -30,17 +32,18 @@ use hume_platform::path::AbsolutePath;
 use hume_scheme::{Embedding, Error, ExitStatus, Fresh, Halt, Heap, Interpreter, Value};
 
 pub use capabilities::ScriptClock;
-use capabilities::{HeldOutput, ProcessHost};
-use resolvers::{Library, SHIPPED_LIBRARIES, include_source, library_source};
+use capabilities::{HeldOutput, HeldRunOutput, ProcessHost};
+use libraries::{HumeLibrary, LIBRARIES};
+use resolvers::{include_source, library_source};
 
-use crate::attribution::{Owner, Provenance};
+use crate::attribution::{AttributionStack, Owner, Provenance};
 use crate::builtins::dirs::ScriptDirs;
-use crate::host::{AsyncProcessHost, EditorHost};
-use crate::procedures::fs::{FileLocks, under_cwd};
-use crate::procedures::process::claim_terminal;
-use crate::procedures::{NOT_SUPPORTED, RunContext};
-use crate::watchdog::{BudgetClock, EvalWatchdog, Interrupt, interrupted_message};
-use crate::{Rooted, ScriptCall, ScriptValue};
+use crate::host::EditorHost;
+use crate::procedures::fs::under_cwd;
+use crate::run_state::{EvalSession, RunState};
+use crate::types::{QueuedEffect, take_effects};
+use crate::watchdog::{EvalWatchdog, Interrupt, interrupted_message};
+use crate::{Effect, HostBundle, Rooted, ScriptCall, ScriptValue, ScriptingRegistries};
 
 /// How a run that returned no value ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -67,6 +70,17 @@ pub enum ScriptExit {
     Code(i64),
 }
 
+/// What a run of a [`SchemeHost`] ended in, and the effects it queued.
+#[derive(Debug)]
+pub struct Ran<T> {
+    /// How the run ended.
+    pub outcome: Result<T, Halted>,
+    /// The effects the run queued, in order, for the editor to apply: all of
+    /// them when it returned, only those a nested plugin activation that
+    /// succeeded committed when it halted.
+    pub effects: Vec<Effect>,
+}
+
 /// Roots `value` so the editor can keep it past the run that made it.
 fn keep(heap: &Heap, value: Value) -> Rooted {
     Rooted::from_scheme(heap.root(value))
@@ -87,24 +101,27 @@ impl Embedding for ScriptEmbedding {
     type Context<'c> = ScriptCtx<'c>;
 }
 
-/// What a native of a run is lent: the run's budget, whose code it is, the
-/// editor, the held output, HUME's directories and the file locks the run
-/// holds, which it releases when it is dropped.
+/// What a native of a run is lent: the [`RunState`] of its session, which
+/// it derefs to.
 pub(crate) struct ScriptCtx<'c> {
-    budget: BudgetClock<'c>,
-    provenance: Provenance,
-    host: &'c mut dyn EditorHost,
-    output: &'c RefCell<HeldOutput>,
-    dirs: &'c ScriptDirs,
-    locks: FileLocks,
+    run: RunState<'c>,
+}
+
+impl<'c> Deref for ScriptCtx<'c> {
+    type Target = RunState<'c>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.run
+    }
+}
+
+impl<'c> DerefMut for ScriptCtx<'c> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.run
+    }
 }
 
 impl ScriptCtx<'_> {
-    /// Whose code is running.
-    pub(crate) fn provenance(&self) -> Provenance {
-        self.provenance.clone()
-    }
-
     /// The path the string `value` spells, made absolute against the
     /// editor's working directory, an error naming `parameter` when it
     /// cannot be.
@@ -120,62 +137,21 @@ impl ScriptCtx<'_> {
     }
 }
 
-impl RunContext for ScriptCtx<'_> {
-    fn editor(&mut self) -> &mut dyn EditorHost {
-        &mut *self.host
-    }
-
-    fn while_waiting<R>(&self, wait: impl FnOnce() -> R) -> R {
-        self.budget.waiting(wait)
-    }
-
-    fn log(&mut self, severity: Severity, text: String) {
-        self.output.borrow_mut().log(severity, text);
-    }
-
-    fn async_process(&mut self) -> Result<&mut dyn AsyncProcessHost, String> {
-        self.host
-            .async_process()
-            .ok_or_else(|| NOT_SUPPORTED.to_owned())
-    }
-
-    /// Claims the terminal, then writes the text the scripts wrote and the
-    /// output still holds to it, so the program that runs next starts below
-    /// that text and the text is not also reported as a message.
-    fn claim_terminal(&mut self) -> Result<(), String> {
-        claim_terminal(&mut *self.host)?;
-        let held = self.output.borrow_mut().take_port_text();
-        write_held(held, &mut io::stdout().lock(), &mut io::stderr().lock())
-            .map_err(|e| e.to_string())
-    }
-}
-
-/// Writes held port text in order, an Error line to `stderr` and any other to
-/// `stdout`, flushing after each. The first failed write ends it.
-fn write_held(
-    held: Vec<(Severity, String)>,
-    stdout: &mut dyn Write,
-    stderr: &mut dyn Write,
-) -> io::Result<()> {
-    for (severity, text) in held {
-        let stream: &mut dyn Write = if severity == Severity::Error {
-            &mut *stderr
-        } else {
-            &mut *stdout
-        };
-        stream.write_all(text.as_bytes())?;
-        stream.flush()?;
-    }
-    Ok(())
-}
-
 /// A scripting host on `hume-scheme`: an interpreter whose runs each have a
-/// budget and end as a value or a [`Halted`].
+/// budget and end as a value or a [`Halted`], with the effects they queued.
 pub struct SchemeHost {
     interpreter: Interpreter<ScriptEmbedding>,
     watchdog: EvalWatchdog,
     output: Rc<RefCell<HeldOutput>>,
     dirs: ScriptDirs,
+    /// What the editor keeps across runs, as [`HostState`](crate::HostState)
+    /// holds it for the Steel host.
+    registries: ScriptingRegistries,
+    /// The frames of attributed code running: plugin bodies and `call!`ed
+    /// commands. Empty between runs.
+    attribution: AttributionStack,
+    /// The effects queued by the run in progress, drained when it ends.
+    effects: Vec<QueuedEffect>,
 }
 
 impl SchemeHost {
@@ -183,15 +159,19 @@ impl SchemeHost {
     /// and environment are the process's now, and whose `(data-dir)` and
     /// `(runtime-dir)` are those of `dirs`.
     pub fn new(clock: impl ScriptClock, dirs: &Dirs) -> Self {
-        Self::with_libraries(clock, dirs, SHIPPED_LIBRARIES)
+        Self::with_libraries(clock, dirs, LIBRARIES)
     }
 
-    /// A host as [`SchemeHost::new`] makes it, whose imports find
-    /// `libraries` by name.
-    fn with_libraries(clock: impl ScriptClock, dirs: &Dirs, libraries: &'static [Library]) -> Self {
+    /// A host as [`SchemeHost::new`] makes it, with `libraries` in place of
+    /// the libraries HUME provides.
+    fn with_libraries(
+        clock: impl ScriptClock,
+        dirs: &Dirs,
+        libraries: &'static [HumeLibrary],
+    ) -> Self {
         let output = Rc::new(RefCell::new(HeldOutput::default()));
         let mut interpreter = Interpreter::with_host(ProcessHost::new(clock, Rc::clone(&output)));
-        libraries::define(&mut interpreter);
+        libraries::define(&mut interpreter, libraries);
         interpreter.set_include_resolver(include_source);
         interpreter.set_library_resolver(move |name| library_source(libraries, name));
         Self {
@@ -199,39 +179,42 @@ impl SchemeHost {
             watchdog: EvalWatchdog::new(),
             output,
             dirs: ScriptDirs::new(dirs),
+            registries: ScriptingRegistries::default(),
+            attribution: AttributionStack::default(),
+            effects: Vec::new(),
         }
     }
 
     /// Evaluates `source`, named `source_name` in reports, in the
-    /// interaction environment, credited to the user, for at most
-    /// `budget_ms` milliseconds of running Scheme. The value is rooted, so it
-    /// stays valid across later runs.
+    /// interaction environment, as an `init.scm` session credited to the
+    /// user, for at most `budget_ms` milliseconds of running Scheme. The
+    /// value is rooted, so it stays valid across later runs.
     pub fn eval(
         &mut self,
         source_name: &str,
         source: &str,
         budget_ms: u64,
         host: &mut dyn EditorHost,
-    ) -> Result<Rooted, Halted> {
+    ) -> Ran<Rooted> {
         self.eval_as(
             source_name,
             source,
+            EvalSession::Init,
             Provenance::own(Owner::User),
             budget_ms,
             host,
-            keep,
         )
     }
 
-    /// Calls the procedure of `call` with its arguments, for at most
-    /// `budget_ms` milliseconds of running Scheme, credited to the code
-    /// that handed the procedure over.
+    /// Calls the procedure of `call` with its arguments, in a runtime
+    /// session, for at most `budget_ms` milliseconds of running Scheme,
+    /// credited to the code that handed the procedure over.
     pub fn call(
         &mut self,
         call: ScriptCall,
         budget_ms: u64,
         host: &mut dyn EditorHost,
-    ) -> Result<Rooted, Halted> {
+    ) -> Ran<Rooted> {
         let (callback, args) = call.into_parts();
         let roots: Vec<hume_scheme::Rooted> = args
             .into_iter()
@@ -246,32 +229,27 @@ impl SchemeHost {
         let procedure = callback.proc().scheme();
         self.run(
             budget_ms,
+            EvalSession::Runtime,
             callback.provenance().clone(),
             host,
             |interpreter, ctx| interpreter.call(ctx, procedure, &arguments),
-            keep,
         )
     }
 
-    /// Evaluates `source` as [`SchemeHost::eval`] does, credited to
-    /// `provenance`, and gives what `read` makes of the value and the heap
-    /// it lives in.
-    pub(crate) fn eval_as<R>(
+    /// Evaluates `source` as [`SchemeHost::eval`] does, in a session of the
+    /// kind `session`, credited to `provenance`.
+    pub(crate) fn eval_as(
         &mut self,
         source_name: &str,
         source: &str,
+        session: EvalSession,
         provenance: Provenance,
         budget_ms: u64,
         host: &mut dyn EditorHost,
-        read: impl FnOnce(&Heap, Value) -> R,
-    ) -> Result<R, Halted> {
-        self.run(
-            budget_ms,
-            provenance,
-            host,
-            |interpreter, ctx| interpreter.eval(ctx, source_name, source),
-            read,
-        )
+    ) -> Ran<Rooted> {
+        self.run(budget_ms, session, provenance, host, |interpreter, ctx| {
+            interpreter.eval(ctx, source_name, source)
+        })
     }
 
     /// The messages the scripts' output and error ports wrote since the last
@@ -281,35 +259,42 @@ impl SchemeHost {
     }
 
     /// The one path of every run. `start` runs the interpreter with the
-    /// run's context, which lends the natives `host`. Whatever the outcome,
-    /// the budget is cancelled and the interrupt cleared once the result has
-    /// been read, the file locks the run took are released, and the output's
-    /// last unfinished line ends.
-    fn run<R>(
+    /// run's context, which lends the natives `host` and the [`RunState`] of
+    /// a `session` credited as `base`. Whatever the outcome, the budget is
+    /// cancelled and the interrupt cleared once the result has been read, the
+    /// session closes (which releases the file locks the run took), the
+    /// output's last unfinished line ends and the run's effects are taken.
+    fn run(
         &mut self,
         budget_ms: u64,
-        provenance: Provenance,
+        session: EvalSession,
+        base: Provenance,
         host: &mut dyn EditorHost,
         start: impl for<'i> FnOnce(
             &'i mut Interpreter<ScriptEmbedding>,
             &mut ScriptCtx<'_>,
         ) -> Result<Fresh<'i, Value>, Fresh<'i, Halt>>,
-        read: impl FnOnce(&Heap, Value) -> R,
-    ) -> Result<R, Halted> {
+    ) -> Ran<Rooted> {
         self.watchdog.arm(
             Interrupt::Scheme(self.interpreter.interrupter()),
             Duration::from_millis(budget_ms),
         );
-        let mut ctx = ScriptCtx {
-            budget: self.watchdog.clock(),
-            provenance,
-            host,
-            output: &self.output,
+        let effects_start = self.effects.len();
+        let mut output = HeldRunOutput(&self.output);
+        let bundle = HostBundle {
+            registries: &mut self.registries,
+            attribution: &mut self.attribution,
+            output: &mut output,
+            effects: &mut self.effects,
             dirs: &self.dirs,
-            locks: FileLocks::default(),
+            budget: self.watchdog.clock(),
         };
+        let mut ctx = ScriptCtx {
+            run: RunState::new(host, None, bundle, base, session),
+        };
+        let depth = ctx.open_session();
         let outcome = match start(&mut self.interpreter, &mut ctx) {
-            Ok(fresh) => Ok(read(fresh.heap(), *fresh.get())),
+            Ok(fresh) => Ok(keep(fresh.heap(), *fresh.get())),
             Err(fresh) => Err(match fresh.get() {
                 Halt::Error(error) => Halted::Error(report::report(fresh.heap(), error)),
                 Halt::Interrupted => Halted::Interrupted(interrupted_message(budget_ms)),
@@ -322,7 +307,10 @@ impl SchemeHost {
         // standing.
         self.watchdog.cancel();
         self.interpreter.clear_interrupt();
+        ctx.close_session(depth);
+        drop(ctx);
         self.output.borrow_mut().end_line();
-        outcome
+        let effects = take_effects(&mut self.effects, effects_start, outcome.is_err());
+        Ran { outcome, effects }
     }
 }

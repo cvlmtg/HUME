@@ -39,6 +39,7 @@ use crate::value::Value;
 pub(crate) use declaration::{Declaration, Included, define_library};
 pub(crate) use import::{ImportSet, import_declaration};
 use provided::ProvidedLibrary;
+pub use provided::provided_libraries;
 use standard::StandardLibrary;
 
 /// The first member of the name of every standard library.

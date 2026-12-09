@@ -111,7 +111,7 @@ use std::{fmt, iter, mem};
 
 use rustc_hash::FxHashSet;
 
-use crate::builtin::{BinaryFn, Ranged2Fn, UnaryFn};
+use crate::builtin::{self, BinaryFn, Ranged2Fn, UnaryFn};
 use crate::code::{
     Arity, Closed, CodeRef, Direct, ExtendedFormals, InlineOp, NamedFormal, Protocol, Unit,
 };
@@ -122,6 +122,7 @@ use crate::embedding::Signature;
 use crate::equivalence::Classes;
 use crate::error::{Error, ErrorKind};
 use crate::globals::{GlobalSlot, Locations};
+use crate::keywords;
 use crate::lists;
 use crate::maps;
 use crate::opaque::{ErasedOpaque, Opaque, OpaqueSlot};
@@ -463,6 +464,14 @@ pub(crate) enum Carried {
         operation: Operation,
         bound: Value,
     },
+    /// `load` of an interaction environment: a frame of its own reads the
+    /// file its first argument names, and compiles and runs each of its
+    /// forms in turn in its second, or in `environment` when the call
+    /// passes none.
+    Load {
+        name: Symbol,
+        environment: EnvironmentHandle,
+    },
     /// A native of a library of natives, the one at `index` among the
     /// natives of the interpreter, which runs with the context of the run.
     Library {
@@ -492,6 +501,7 @@ impl Carried {
             Self::Parameter { .. } => count == 0,
             Self::Escape(_) => true,
             Self::Bound { operation, .. } => operation.accepts_bound(count),
+            Self::Load { .. } => (1..=2).contains(&count),
             Self::Library { arity, .. } => arity.accepts(count),
             Self::Extended { formals, .. } => formals.accepts_plain(count),
         }
@@ -503,6 +513,7 @@ impl Carried {
             | Self::Defaulting(Defaulting { name, .. })
             | Self::Binding { name, .. }
             | Self::Bound { name, .. }
+            | Self::Load { name, .. }
             | Self::Library { name, .. }
             | Self::Extended { name, .. } => Some(*name),
             Self::Parameter { .. } | Self::Escape(_) => None,
@@ -530,6 +541,7 @@ impl Carried {
             | Self::Parameter { .. }
             | Self::Escape(_)
             | Self::Bound { .. }
+            | Self::Load { .. }
             | Self::Library { .. }
             | Self::Extended { .. } => None,
         }
@@ -1038,6 +1050,7 @@ impl Object for NativeCode {
                 | Carried::Parameter { .. }
                 | Carried::Escape(_)
                 | Carried::Bound { .. }
+                | Carried::Load { .. }
                 | Carried::Library { .. },
             ) => 0,
             NativeCode::Carried(Carried::Extended { formals, .. }) => {
@@ -1650,6 +1663,10 @@ pub struct Heap {
     /// environment or unit names it.
     locations: Locations,
     roots: Rc<RefCell<RootTable>>,
+    /// The standard environment of the interpreter that owns the heap, which
+    /// every interaction environment imports, kept for the heap's life.
+    /// `None` until the interpreter has built it.
+    standard: Option<EnvironmentHandle>,
     /// The eq, eqv and equal comparators, each made on its first request
     /// and kept for the heap's life.
     equivalences: [Option<ComparatorHandle>; Equivalence::COUNT],
@@ -1745,6 +1762,7 @@ impl Default for Heap {
             boxes: Arena::new(owner),
             locations: Locations::default(),
             roots: Rc::default(),
+            standard: None,
             equivalences: [None; Equivalence::COUNT],
             default_comparator: None,
             registered: Vec::new(),
@@ -2737,6 +2755,65 @@ impl Heap {
         EnvironmentHandle(self.environments.alloc(&mut self.live_bytes, environment))
     }
 
+    /// Allocates `environment` as the standard environment, which the heap
+    /// keeps for its life.
+    pub(crate) fn alloc_standard(&mut self, environment: Environment) -> EnvironmentHandle {
+        debug_assert!(
+            self.standard.is_none(),
+            "a heap has one standard environment"
+        );
+        let standard = self.alloc_environment(environment);
+        self.standard = Some(standard);
+        standard
+    }
+
+    /// The standard environment. Panics in a heap no interpreter owns.
+    pub(crate) fn standard(&self) -> EnvironmentHandle {
+        self.standard
+            .expect("the heap of an interpreter holds its standard environment")
+    }
+
+    /// A new interaction environment, apart from the interpreter's own. It
+    /// imports every standard binding and binds the keyword procedures, as
+    /// the interpreter's own does, and the forms evaluated in it follow the
+    /// same rules: an import declaration imports, a later import rebinds a
+    /// name, and a definition of an imported name binds it anew. Its `load`
+    /// loads into it when a call names no environment, and its
+    /// `interaction-environment` returns it; an import into it of the
+    /// standard procedures of those names, under any name, binds its own.
+    /// It lives while a value, a location or a root reaches it. A heap no
+    /// interpreter built holds no standard environment to import, and makes
+    /// none.
+    pub fn alloc_interaction_environment(&mut self) -> Result<Value, Error> {
+        if self.standard.is_none() {
+            return Err(Error::new("the heap belongs to no interpreter", []));
+        }
+        let environment = self.alloc_environment(Environment::open());
+        let own = builtin::interaction_procedures(self, environment)
+            .map(|(name, procedure)| builtin::located(self, name, Value::Native(procedure)));
+        self.make_interaction(environment, &own);
+        Ok(Value::Environment(environment))
+    }
+
+    /// Makes `environment`, allocated open, an interaction environment that
+    /// imports the standard procedures `own` names from its paired
+    /// locations, as [`Environment::interaction`] has it, and binds the
+    /// keyword procedures in it.
+    pub(crate) fn make_interaction(
+        &mut self,
+        environment: EnvironmentHandle,
+        own: &[(Symbol, GlobalSlot)],
+    ) {
+        let mut interaction = Environment::interaction(self.standard(), own, self);
+        for builtin in keywords::PROCEDURES {
+            let (name, native) = builtin.alloc(self);
+            interaction.bind(name, Value::Native(native), &mut self.locations);
+        }
+        self.environment_mut(environment, |environment, _| {
+            *environment = interaction;
+        });
+    }
+
     pub(crate) fn alloc_port(&mut self, port: Port) -> PortHandle {
         PortHandle(self.ports.alloc(&mut self.live_bytes, port))
     }
@@ -2999,6 +3076,7 @@ impl Heap {
             boxes,
             locations: _,
             roots: _,
+            standard: _,
             equivalences: _,
             default_comparator: _,
             registered: _,
@@ -3061,6 +3139,7 @@ impl Heap {
             .flatten()
             .copied()
             .filter_map(HeapRef::of)
+            .chain(self.standard.map(HeapRef::from))
             .chain(
                 self.equivalences
                     .iter()
@@ -3200,6 +3279,9 @@ impl Heap {
                             | Carried::Binding { parameter, .. },
                         ) => {
                             pending.push((*parameter).into());
+                        }
+                        NativeCode::Carried(Carried::Load { environment, .. }) => {
+                            pending.push((*environment).into());
                         }
                         NativeCode::Closed { closed, .. } => match **closed {
                             Closed::Environment(function) => {

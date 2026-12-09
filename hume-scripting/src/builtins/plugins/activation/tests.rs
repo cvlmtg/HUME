@@ -527,7 +527,7 @@ fn partial_define_before_failure_is_rolled_back() {
 /// registration and then errors: both must be rolled back from the
 /// effect log, not left for some later unrelated drain to silently apply.
 ///
-/// On failure, `SteelCtx::pop_effect_marks` drops every effect queued since
+/// On failure, `RunState::pop_effect_marks` drops every effect queued since
 /// the activation's mark that no nested activation committed.
 #[test]
 fn queued_effects_before_failure_are_rolled_back() {

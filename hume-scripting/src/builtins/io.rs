@@ -11,7 +11,6 @@ use std::io::Write;
 use steel::rvals::SteelVal;
 
 use crate::SteelCtx;
-use crate::procedures::RunContext;
 
 use super::SteelResult;
 use super::errors::generic_err;

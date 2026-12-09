@@ -76,7 +76,7 @@ impl Scope {
     }
 }
 
-/// The host a session's builtins reach through `SteelCtx::host`: the
+/// The host a session's builtins reach through `RunState::host`: the
 /// wrapped host itself while no read-only scope is open, and a read-only
 /// view of it while one is. Every [`EditorHost`] method takes `&mut self`,
 /// so calls go through [`DerefMut`]; shared access is the read-only view.
@@ -90,7 +90,7 @@ impl Scope {
 pub(crate) struct SessionHost<'h> {
     view: ReadOnlyHost<'h>,
     /// The frames of attributed code running: plugin bodies and `call!`ed
-    /// commands. See `SteelCtx::owner`.
+    /// commands. See `RunState::owner`.
     attribution: &'h mut AttributionStack,
 }
 

@@ -48,7 +48,6 @@ use hume_platform::path::AbsolutePath;
 use steel::rvals::{IntoSteelVal, SteelVal};
 
 use crate::SteelCtx;
-use crate::procedures::RunContext;
 use crate::procedures::{fs, process};
 
 use super::SteelResult;

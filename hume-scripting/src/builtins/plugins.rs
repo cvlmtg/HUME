@@ -125,22 +125,10 @@ fn check_names_free(
     Ok(())
 }
 
-/// Gate for plugin-registration verbs (`load-plugin!`, `declare-plugin!`).
-///
-/// Both verbs are valid only at the top level of `init.scm`, i.e. only
-/// [`crate::context::EvalMode::Init`]. A plugin can never load or declare
-/// another plugin: dependency declarations are the user's / plugin-manager's
-/// responsibility, not a plugin's.
+/// Gate for plugin-registration verbs (`load-plugin!`, `declare-plugin!`):
+/// see [`crate::run_state::RunState::require_top_level`].
 fn ensure_top_level(ctx: &SteelCtx) -> Result<(), SteelErr> {
-    match ctx.mode() {
-        crate::context::EvalMode::Init => Ok(()),
-        crate::context::EvalMode::PluginLoad
-        | crate::context::EvalMode::PluginActivation
-        | crate::context::EvalMode::Command => {
-            steel::stop!(Generic =>
-                "can only be called at the top level of init.scm, not from a plugin body");
-        }
-    }
+    ctx.require_top_level().map_err(generic_err)
 }
 
 /// Error label for a `declare-plugin!` keyword-argument decode.
@@ -482,7 +470,7 @@ fn check_config(config: &SteelVal) -> Result<(), SteelErr> {
 }
 
 /// The plugin whose code is running: its body, or a command, hook handler
-/// or callback it defined (`SteelCtx::owner`). Raises when no plugin's code
+/// or callback it defined (`RunState::owner`). Raises when no plugin's code
 /// is running, since an empty answer would read as "no config passed".
 fn calling_plugin<'c>(ctx: &'c SteelCtx) -> Result<&'c PluginId, SteelErr> {
     match ctx.owner().as_ref() {
