@@ -266,6 +266,7 @@ fn syntax_captures(
     let pane = decode::pane(heap, arguments[0], "pane")?;
     let language = decode::string(heap, arguments[1], "language")?.into_owned();
     let query = decode::string(heap, arguments[2], "query")?.into_owned();
+    let buffer = decode::live_buffer_of(ctx, pane, "pane")?;
     let ranges = decode::optional(arguments[3], |ranges| {
         decode::entries(heap, ranges, "#:ranges", &[START_LINE, END_LINE], |entry| {
             Ok((
@@ -274,7 +275,6 @@ fn syntax_captures(
             ))
         })
     })?;
-    let buffer = decode::live_buffer_of(ctx, pane, "pane")?;
     let captures =
         syntax::syntax_captures(ctx, buffer, &language, &query, ranges).map_err(raise)?;
     Ok(captures_value(heap, &captures))

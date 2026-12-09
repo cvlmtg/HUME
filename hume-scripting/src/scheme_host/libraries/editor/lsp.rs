@@ -14,7 +14,7 @@ use crate::procedures::shapes::ENV_PAIR_SHAPE;
 use crate::scheme_host::libraries::{keyword, raise, supplied};
 use crate::scheme_host::{ScriptCtx, ScriptEmbedding, convert, decode};
 use crate::types::{RouteSpec, WhenUnavailable};
-use crate::{ScriptValue, ServerRef};
+use crate::{Callback, ScriptValue, ServerRef};
 
 const COMMAND: NamedParameter = NamedParameter {
     name: "command",
@@ -354,17 +354,16 @@ fn route_spec(heap: &Heap, feature: Value, to: Option<Value>) -> Result<RouteSpe
 /// flag of `#:unavailable`, `#:allow-stale`, `#:supersede`,
 /// `#:require-focus` and `#:tracked`, in that order.
 fn request_spec(
-    ctx: &ScriptCtx<'_>,
     heap: &Heap,
     method: Value,
-    callback: Value,
+    callback: Callback,
     route: RouteSpec,
     options: &[Value],
 ) -> Result<RequestSpec, Error> {
     Ok(RequestSpec {
         method: decode::string(heap, method, "method")?.into_owned(),
         route,
-        callback: decode::callback(heap, callback, "callback", 2, ctx)?,
+        callback,
         when_unavailable: decode::optional(options[0], |unavailable| {
             decode::symbol_of(heap, unavailable, "#:unavailable", &WhenUnavailable::NAMED)
         })?
@@ -387,17 +386,11 @@ fn lsp_request(
     arguments: &[Value],
 ) -> Result<Value, Error> {
     let pane = decode::pane(heap, arguments[0], "pane")?;
-    let params = decode::params(heap, arguments[2], "params")?;
-    let route = route_spec(heap, arguments[4], Some(arguments[6]))?;
-    let spec = request_spec(
-        ctx,
-        heap,
-        arguments[1],
-        arguments[3],
-        route,
-        &arguments[8..],
-    )?;
+    let callback = decode::callback(heap, arguments[3], "callback", 2, ctx)?;
     let pane = decode::requester_pane(ctx, pane, "pane")?;
+    let route = route_spec(heap, arguments[4], Some(arguments[6]))?;
+    let params = decode::params(heap, arguments[2], "params")?;
+    let spec = request_spec(heap, arguments[1], callback, route, &arguments[8..])?;
     lsp::lsp_request(ctx, pane, params, spec).map_err(raise)?;
     Ok(Value::Unspecified)
 }
@@ -412,17 +405,11 @@ fn lsp_request_all(
     arguments: &[Value],
 ) -> Result<Value, Error> {
     let pane = decode::pane(heap, arguments[0], "pane")?;
-    let params = decode::request_params(heap, arguments[2], "params")?;
-    let route = route_spec(heap, arguments[4], None)?;
-    let spec = request_spec(
-        ctx,
-        heap,
-        arguments[1],
-        arguments[3],
-        route,
-        &arguments[6..],
-    )?;
+    let callback = decode::callback(heap, arguments[3], "callback", 2, ctx)?;
     let pane = decode::requester_pane(ctx, pane, "pane")?;
+    let route = route_spec(heap, arguments[4], None)?;
+    let params = decode::request_params(heap, arguments[2], "params")?;
+    let spec = request_spec(heap, arguments[1], callback, route, &arguments[6..])?;
     lsp::lsp_request_all(ctx, pane, params, spec).map_err(raise)?;
     Ok(Value::Unspecified)
 }
@@ -434,11 +421,10 @@ fn lsp_notify(
     heap: &mut Heap,
     arguments: &[Value],
 ) -> Result<Value, Error> {
-    let pane = decode::pane(heap, arguments[0], "pane")?;
+    let bid = decode::live_pane_buffer(heap, ctx, arguments[0], "pane")?;
     let method = decode::string(heap, arguments[1], "method")?.into_owned();
     let params = decode::params(heap, arguments[2], "params")?;
     let route = route_spec(heap, arguments[3], Some(arguments[5]))?;
-    let bid = decode::live_buffer_of(ctx, pane, "pane")?;
     lsp::lsp_notify(ctx, bid, method, params, route).map_err(raise)?;
     Ok(Value::Unspecified)
 }
@@ -464,10 +450,9 @@ fn lsp_route(
     heap: &mut Heap,
     arguments: &[Value],
 ) -> Result<Value, Error> {
-    let pane = decode::pane(heap, arguments[0], "pane")?;
+    let bid = decode::live_pane_buffer(heap, ctx, arguments[0], "pane")?;
     let feature = decode::feature(heap, arguments[1], "#:feature")?;
     let method = decode::optional_string(heap, arguments[3], "#:method")?;
-    let bid = decode::live_buffer_of(ctx, pane, "pane")?;
     let route = lsp::lsp_route(ctx, bid, feature, method).map_err(raise)?;
     Ok(convert::script_value(heap, route))
 }
@@ -560,9 +545,8 @@ fn lsp_cancel(
     heap: &mut Heap,
     arguments: &[Value],
 ) -> Result<Value, Error> {
-    let pane = decode::pane(heap, arguments[0], "pane")?;
+    let bid = decode::live_pane_buffer(heap, ctx, arguments[0], "pane")?;
     let key = decode::opaque::<SupersedeKey>(heap, arguments[1], "key")?;
-    let bid = decode::live_buffer_of(ctx, pane, "pane")?;
     lsp::lsp_cancel(ctx, bid, key).map_err(raise)?;
     Ok(Value::Unspecified)
 }
@@ -664,9 +648,8 @@ fn lsp_position_to_char_offset(
     heap: &mut Heap,
     arguments: &[Value],
 ) -> Result<Value, Error> {
-    let pane = decode::pane(heap, arguments[0], "pane")?;
+    let bid = decode::live_pane_buffer(heap, ctx, arguments[0], "pane")?;
     let position = decode::opaque::<JsonHandle>(heap, arguments[1], "position")?;
-    let bid = decode::live_buffer_of(ctx, pane, "pane")?;
     let offset = lsp::lsp_position_to_char_offset(ctx, bid, &position).map_err(raise)?;
     Ok(convert::script_value(heap, offset))
 }
@@ -678,9 +661,8 @@ fn lsp_range_to_char_range(
     heap: &mut Heap,
     arguments: &[Value],
 ) -> Result<Value, Error> {
-    let pane = decode::pane(heap, arguments[0], "pane")?;
+    let bid = decode::live_pane_buffer(heap, ctx, arguments[0], "pane")?;
     let range = decode::opaque::<JsonHandle>(heap, arguments[1], "range")?;
-    let bid = decode::live_buffer_of(ctx, pane, "pane")?;
     let range = lsp::lsp_range_to_char_range(ctx, bid, &range).map_err(raise)?;
     Ok(convert::script_value(heap, range))
 }

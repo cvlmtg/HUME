@@ -1243,7 +1243,7 @@ fn a_wire_position_converts_in_the_encoding_of_the_server_that_sent_it() {
 }
 
 #[test]
-fn a_position_that_is_no_server_value_is_refused_and_decodes_before_the_pane_is_checked() {
+fn a_position_that_is_no_server_value_is_refused() {
     let mut host = editor_host();
     let mut editor = editor_with_an_emoji();
     editor.capabilities = Some(Arc::new(json!({"line": 0, "character": 0})));
@@ -1251,10 +1251,6 @@ fn a_position_that_is_no_server_value_is_refused_and_decodes_before_the_pane_is_
     for (call, expected) in [
         (
             "(lsp-position->char-offset (open-pane) 5)".to_owned(),
-            "position: expected a JSON handle 5".to_owned(),
-        ),
-        (
-            "(lsp-position->char-offset (closed-pane) 5)".to_owned(),
             "position: expected a JSON handle 5".to_owned(),
         ),
         (

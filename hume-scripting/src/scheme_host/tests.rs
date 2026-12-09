@@ -29,6 +29,7 @@ mod decorations;
 mod dispatch;
 mod editor;
 mod edits;
+mod fault_order;
 mod fs;
 mod gates;
 mod hooks;

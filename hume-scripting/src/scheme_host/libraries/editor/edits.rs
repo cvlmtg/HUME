@@ -97,6 +97,7 @@ fn apply_text_edits(
     arguments: &[Value],
 ) -> Result<Value, Error> {
     let pane = decode::pane(heap, arguments[0], "pane")?;
+    let pane = decode::requester_pane(ctx, pane, "pane")?;
     let parsed = decode::list(heap, arguments[1], EDITS)?
         .into_iter()
         .map(|edit| {
@@ -105,7 +106,6 @@ fn apply_text_edits(
         })
         .collect::<Result<Vec<_>, Error>>()?;
     let expect = expect_generation(heap, arguments[2])?;
-    let pane = decode::requester_pane(ctx, pane, "pane")?;
     edits::apply_text_edits(ctx, pane, parsed, expect).map_err(raise)?;
     Ok(Value::Unspecified)
 }
@@ -118,9 +118,9 @@ fn apply_workspace_edit(
     arguments: &[Value],
 ) -> Result<Value, Error> {
     let pane = decode::pane(heap, arguments[0], "pane")?;
+    let pane = decode::requester_pane(ctx, pane, "pane")?;
     let (handle, encoding) = decode::tagged_json(heap, arguments[1], "wsedit")?;
     let expect = expect_generation(heap, arguments[2])?;
-    let pane = decode::requester_pane(ctx, pane, "pane")?;
     let count =
         edits::apply_workspace_edit(ctx, pane, handle.value(), encoding, expect).map_err(raise)?;
     Ok(Value::Fixnum(count as i64))
@@ -135,6 +135,7 @@ fn edit_text(
     arguments: &[Value],
 ) -> Result<Value, Error> {
     let pane = decode::pane(heap, arguments[0], "pane")?;
+    let pane = decode::requester_pane(ctx, pane, "pane")?;
     let parsed = decode::entries(heap, arguments[1], EDITS, EDIT_TEXT_KEYS, |entry| {
         Ok(CharTextEdit {
             start: entry.non_negative(START_CHAR)?,
@@ -143,7 +144,6 @@ fn edit_text(
         })
     })?;
     let expect = expect_generation(heap, arguments[2])?;
-    let pane = decode::requester_pane(ctx, pane, "pane")?;
     edits::edit_text(ctx, pane, parsed, expect).map_err(raise)?;
     Ok(Value::Unspecified)
 }
@@ -168,7 +168,7 @@ fn goto_location(
     heap: &mut Heap,
     arguments: &[Value],
 ) -> Result<Value, Error> {
-    let pane = decode::pane(heap, arguments[0], "pane")?;
+    let pane = decode::shown_pane(heap, ctx, arguments[0], "pane")?;
     let loc = arguments[1];
     let handle;
     let target = match loc {
@@ -207,7 +207,6 @@ fn goto_location(
             ));
         }
     };
-    let pane = decode::shown_handle(ctx, pane, "pane")?;
     Ok(
         match edits::goto_location(ctx, pane, target).map_err(raise)? {
             Some(landed) => heap.alloc_opaque(ScriptPane(landed)),
@@ -237,9 +236,9 @@ fn insert_key(
     arguments: &[Value],
 ) -> Result<Value, Error> {
     let pane = decode::pane(heap, arguments[0], "pane")?;
+    let pane = decode::focused_handle(ctx, pane, "pane")?;
     let spec = decode::string(heap, arguments[1], "key")?;
     let key = single_key(&spec, "key").map_err(raise)?;
-    let pane = decode::focused_handle(ctx, pane, "pane")?;
     edits::insert_key(ctx, pane, key).map_err(raise)?;
     Ok(Value::Unspecified)
 }
@@ -252,8 +251,8 @@ fn paste_text(
     arguments: &[Value],
 ) -> Result<Value, Error> {
     let pane = decode::pane(heap, arguments[0], "pane")?;
-    let values = decode::string_or_strings(heap, arguments[1], "text")?;
     let pane = decode::focused_handle(ctx, pane, "pane")?;
+    let values = decode::string_or_strings(heap, arguments[1], "text")?;
     edits::paste_text(ctx, pane, values).map_err(raise)?;
     Ok(Value::Unspecified)
 }

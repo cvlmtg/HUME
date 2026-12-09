@@ -238,10 +238,10 @@ fn attachment_triggers(
 ) -> Result<Value, Error> {
     let pane = decode::pane(heap, arguments[0], "pane")?;
     let source = decode::source_name(heap, arguments[1], "source")?;
+    let buffer = decode::live_buffer_of(ctx, pane, "pane")?;
     let server = decode::opaque::<ServerRef>(heap, arguments[2], "server")?;
     let feature = decode::symbol_of(heap, arguments[3], "feature", &LspFeature::NAMED)?;
     let chars = decode::chars(heap, arguments[4], "chars")?;
-    let buffer = decode::live_buffer_of(ctx, pane, "pane")?;
     let scope = TriggerScope::Attachment {
         buffer,
         server: server.id,

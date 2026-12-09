@@ -347,36 +347,6 @@ fn buffer_display_path_with_no_base_is_the_display_form_and_with_one_is_relative
 }
 
 #[test]
-fn buffer_display_path_reads_its_base_before_it_checks_the_pane() {
-    let mut host = editor_host();
-    let mut editor = RecordingHost::new();
-    assert_eq!(
-        refusal_on(
-            &mut host,
-            &mut editor,
-            "(buffer-display-path (open-pane) #:relative 5)"
-        ),
-        "#:relative: expected a string path 5"
-    );
-    assert_eq!(
-        refusal_on(
-            &mut host,
-            &mut editor,
-            "(buffer-display-path (closed-pane) #:relative 5)"
-        ),
-        "#:relative: expected a string path 5"
-    );
-    assert!(
-        refusal_on(
-            &mut host,
-            &mut editor,
-            "(buffer-display-path (closed-pane))"
-        )
-        .starts_with("pane: invalid buffer id ")
-    );
-}
-
-#[test]
 fn a_keyword_the_call_does_not_declare_is_refused() {
     let mut host = editor_host();
     let mut editor = RecordingHost::new();

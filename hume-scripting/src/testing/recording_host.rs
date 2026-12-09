@@ -636,6 +636,12 @@ impl RecordingHost {
         pane
     }
 
+    /// Drops `buffer` from the open buffers and leaves the panes that show
+    /// it, as a pane value outliving its buffer finds the editor.
+    pub(crate) fn forget_buffer(&mut self, buffer: BufferId) {
+        self.buffers.retain(|canned| canned.id != buffer);
+    }
+
     /// The buffer [`Self::new`] opened.
     pub(crate) fn first_buffer(&self) -> BufferId {
         self.buffers[0].id

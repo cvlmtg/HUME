@@ -106,6 +106,7 @@ fn set_inlay_hints(
 ) -> Result<Value, Error> {
     let pane = decode::pane(heap, arguments[0], "pane")?;
     let source = decode::source_name(heap, arguments[1], "source")?;
+    let buffer = decode::live_buffer_of(ctx, pane, "pane")?;
     let hints = decode::entries(heap, arguments[2], HINTS, HINT_KEYS, |entry| {
         let offset = entry.non_negative(CHAR_OFFSET)?;
         let text = entry.string(heap, "text")?;
@@ -117,7 +118,6 @@ fn set_inlay_hints(
         )?;
         Ok((offset, text, side))
     })?;
-    let buffer = decode::live_buffer_of(ctx, pane, "pane")?;
     decorations::set_inlay_hints(ctx, buffer, source, hints).map_err(raise)?;
     Ok(Value::Unspecified)
 }
@@ -131,8 +131,8 @@ fn register_sign_source(
 ) -> Result<Value, Error> {
     let pane = decode::pane(heap, arguments[0], "pane")?;
     let source = decode::source_name(heap, arguments[1], "source")?;
-    let priority = decode::integer(arguments[2], "priority")?;
     let buffer = decode::live_buffer_of(ctx, pane, "pane")?;
+    let priority = decode::integer(arguments[2], "priority")?;
     decorations::register_sign_source(ctx, buffer, source, priority).map_err(raise)?;
     Ok(Value::Unspecified)
 }
@@ -172,6 +172,7 @@ fn set_signs(
 ) -> Result<Value, Error> {
     let pane = decode::pane(heap, arguments[0], "pane")?;
     let source = decode::source_name(heap, arguments[1], "source")?;
+    let buffer = decode::live_buffer_of(ctx, pane, "pane")?;
     let signs = decode::entries(heap, arguments[2], SIGNS, SIGN_KEYS, |entry| {
         Ok((
             line_mark(entry)?,
@@ -179,7 +180,6 @@ fn set_signs(
             entry.string(heap, "scope")?,
         ))
     })?;
-    let buffer = decode::live_buffer_of(ctx, pane, "pane")?;
     decorations::set_signs(ctx, buffer, source, signs).map_err(raise)?;
     Ok(Value::Unspecified)
 }
@@ -194,6 +194,7 @@ fn set_virtual_lines(
 ) -> Result<Value, Error> {
     let pane = decode::pane(heap, arguments[0], "pane")?;
     let source = decode::source_name(heap, arguments[1], "source")?;
+    let buffer = decode::live_buffer_of(ctx, pane, "pane")?;
     let entries = decode::entries(
         heap,
         arguments[2],
@@ -232,7 +233,6 @@ fn set_virtual_lines(
             })
         },
     )?;
-    let buffer = decode::live_buffer_of(ctx, pane, "pane")?;
     decorations::set_virtual_lines(ctx, buffer, source, entries).map_err(raise)?;
     Ok(Value::Unspecified)
 }
@@ -247,6 +247,7 @@ fn set_eol_text(
 ) -> Result<Value, Error> {
     let pane = decode::pane(heap, arguments[0], "pane")?;
     let source = decode::source_name(heap, arguments[1], "source")?;
+    let buffer = decode::live_buffer_of(ctx, pane, "pane")?;
     let lines = decode::entries(heap, arguments[2], EOL_LINES, EOL_KEYS, |entry| {
         Ok((
             entry.non_negative("line")?,
@@ -255,7 +256,6 @@ fn set_eol_text(
         ))
     })?;
     let hide_on_insert_line = decode::boolean(arguments[3], "#:hide-on-insert-line")?;
-    let buffer = decode::live_buffer_of(ctx, pane, "pane")?;
     decorations::set_eol_text(ctx, buffer, source, lines, hide_on_insert_line).map_err(raise)?;
     Ok(Value::Unspecified)
 }
@@ -270,6 +270,7 @@ fn set_extra_highlights(
 ) -> Result<Value, Error> {
     let pane = decode::pane(heap, arguments[0], "pane")?;
     let source = decode::source_name(heap, arguments[1], "source")?;
+    let buffer = decode::live_buffer_of(ctx, pane, "pane")?;
     let mut spans = ScopedSpansBuilder::default();
     decode::entries(heap, arguments[2], HIGHLIGHTS, HIGHLIGHT_KEYS, |entry| {
         let start = entry.non_negative(START_CHAR)?;
@@ -278,7 +279,6 @@ fn set_extra_highlights(
         spans.push(start, end, &scope);
         Ok(())
     })?;
-    let buffer = decode::live_buffer_of(ctx, pane, "pane")?;
     decorations::set_extra_highlights(ctx, buffer, source, spans.finish()).map_err(raise)?;
     Ok(Value::Unspecified)
 }
@@ -293,6 +293,7 @@ fn set_conceals(
 ) -> Result<Value, Error> {
     let pane = decode::pane(heap, arguments[0], "pane")?;
     let source = decode::source_name(heap, arguments[1], "source")?;
+    let buffer = decode::live_buffer_of(ctx, pane, "pane")?;
     let overlaps = if supplied(arguments, 4) {
         decode::symbol_of(heap, arguments[3], "#:overlaps", &ConcealOverlaps::NAMED)?
     } else {
@@ -320,7 +321,6 @@ fn set_conceals(
             reveal,
         })
     })?;
-    let buffer = decode::live_buffer_of(ctx, pane, "pane")?;
     decorations::set_conceals(ctx, buffer, source, entries, overlaps).map_err(raise)?;
     Ok(Value::Unspecified)
 }
@@ -335,6 +335,7 @@ fn set_line_backgrounds(
 ) -> Result<Value, Error> {
     let pane = decode::pane(heap, arguments[0], "pane")?;
     let source = decode::source_name(heap, arguments[1], "source")?;
+    let buffer = decode::live_buffer_of(ctx, pane, "pane")?;
     let entries = decode::entries(
         heap,
         arguments[2],
@@ -342,7 +343,6 @@ fn set_line_backgrounds(
         LINE_BACKGROUND_KEYS,
         |entry| Ok((line_mark(entry)?, entry.string(heap, "scope")?)),
     )?;
-    let buffer = decode::live_buffer_of(ctx, pane, "pane")?;
     decorations::set_line_backgrounds(ctx, buffer, source, entries).map_err(raise)?;
     Ok(Value::Unspecified)
 }
@@ -356,8 +356,8 @@ fn set_statusline_text(
 ) -> Result<Value, Error> {
     let pane = decode::pane(heap, arguments[0], "pane")?;
     let source = decode::source_name(heap, arguments[1], "source")?;
-    let text = decode::string(heap, arguments[2], "text")?.into_owned();
     let buffer = decode::live_buffer_of(ctx, pane, "pane")?;
+    let text = decode::string(heap, arguments[2], "text")?.into_owned();
     decorations::set_statusline_text(ctx, buffer, source, text).map_err(raise)?;
     Ok(Value::Unspecified)
 }

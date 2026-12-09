@@ -506,7 +506,10 @@ pub(super) fn opaque<T: Opaque + OpaqueKind + Clone>(
         .ok_or_else(|| refuse(parameter, T::KIND, value))
 }
 
-/// The pane value `value` as it is, whether or not its buffer is open.
+/// The pane value `value` as it is, whether or not its buffer is open. A
+/// native checks the pane where its Steel entry does: after the arguments
+/// that entry types (a string, a source name, a procedure), before the ones
+/// its body decodes.
 pub(super) fn pane(heap: &Heap, value: Value, parameter: &str) -> Result<PaneHandle, Error> {
     opaque::<ScriptPane>(heap, value, parameter).map(|pane| pane.0)
 }
@@ -552,8 +555,8 @@ pub(super) fn live_buffer_of(
 }
 
 /// The pane value `value`, which must name an open buffer, as the handle a
-/// host method acting through a pane takes. A native with more arguments to
-/// decode reads the pane with [`pane`] and calls [`shown_handle`] after them.
+/// host method acting through a pane takes, for a native whose Steel entry
+/// types no argument after the pane.
 pub(super) fn shown_pane(
     heap: &Heap,
     ctx: &mut ScriptCtx<'_>,
@@ -563,9 +566,8 @@ pub(super) fn shown_pane(
     shown_handle(ctx, pane(heap, value, parameter)?, parameter)
 }
 
-/// The buffer of the pane value `value`, which must name an open buffer.
-/// A native with more arguments to decode reads the pane with [`pane`] and
-/// calls [`live_buffer_of`] after them.
+/// The buffer of the pane value `value`, which must name an open buffer, for
+/// a native whose Steel entry types no argument after the pane.
 pub(super) fn live_pane_buffer(
     heap: &Heap,
     ctx: &mut ScriptCtx<'_>,

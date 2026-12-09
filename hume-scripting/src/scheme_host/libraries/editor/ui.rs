@@ -143,12 +143,12 @@ fn token_or_absent(heap: &mut Heap, token: Option<HostToken>) -> Value {
 /// `(prompt! pane label on-confirm #:prefill "")`: see [`ui::prompt`].
 fn prompt(ctx: &mut ScriptCtx<'_>, heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
     let pane = decode::pane(heap, arguments[0], "pane")?;
-    let label = decode::string(heap, arguments[1], "label")?.into_owned();
     let on_confirm = decode::callback(heap, arguments[2], "on-confirm", 1, ctx)?;
+    let pane = decode::focused_handle(ctx, pane, "pane")?;
+    let label = decode::string(heap, arguments[1], "label")?.into_owned();
     let prefill = named_or(arguments, 3, String::new(), |value| {
         decode::string(heap, value, "#:prefill").map(std::borrow::Cow::into_owned)
     })?;
-    let pane = decode::focused_handle(ctx, pane, "pane")?;
     ui::prompt(ctx, pane, label, prefill, on_confirm).map_err(raise)?;
     Ok(Value::Unspecified)
 }
@@ -172,6 +172,7 @@ fn show_popup(
     arguments: &[Value],
 ) -> Result<Value, Error> {
     let pane = decode::pane(heap, arguments[0], "pane")?;
+    let pane = decode::focused_handle(ctx, pane, "pane")?;
     let text = decode::string(heap, arguments[1], "text")?.into_owned();
     let layout = named_or(arguments, 2, PopupLayout::Cursor, |value| {
         decode::symbol_of(heap, value, "#:anchor", &PopupLayout::NAMED)
@@ -182,7 +183,6 @@ fn show_popup(
     let lang = decode::optional(arguments[6], |lang| {
         decode::string(heap, lang, "#:lang").map(std::borrow::Cow::into_owned)
     })?;
-    let pane = decode::focused_handle(ctx, pane, "pane")?;
     let token = ui::show_popup(ctx, pane, text, kind, layout, lang).map_err(raise)?;
     Ok(token_or_absent(heap, token))
 }
@@ -203,9 +203,9 @@ fn show_menu(
     arguments: &[Value],
 ) -> Result<Value, Error> {
     let pane = decode::pane(heap, arguments[0], "pane")?;
-    let items = decode::display_items(heap, arguments[1], ui::ITEMS, decode::row_display)?;
     let on_select = decode::callback(heap, arguments[2], "on-select", 1, ctx)?;
     let pane = decode::focused_handle(ctx, pane, "pane")?;
+    let items = decode::display_items(heap, arguments[1], ui::ITEMS, decode::row_display)?;
     let token = ui::show_menu(ctx, pane, items, on_select).map_err(raise)?;
     Ok(token_or_absent(heap, token))
 }
@@ -227,17 +227,17 @@ fn show_drawer_list(
 ) -> Result<Value, Error> {
     let pane = decode::pane(heap, arguments[0], "pane")?;
     let on_select = decode::callback(heap, arguments[2], "on-select", 2, ctx)?;
+    let pane = decode::focused_handle(ctx, pane, "pane")?;
+    let render = decode::optional(arguments[7], |render| {
+        decode::callback(heap, render, "#:render", 2, ctx)
+    })?;
+    let items = decode::drawer_rows(heap, arguments[1], render)?;
     let selected = named_or(arguments, 3, 0, |value| {
         decode::non_negative(value, "#:selected")
     })?;
     let truncate = named_or(arguments, 5, TruncateEnd::Tail, |value| {
         decode::symbol_of(heap, value, "#:truncate", &TruncateEnd::NAMED)
     })?;
-    let render = decode::optional(arguments[7], |render| {
-        decode::callback(heap, render, "#:render", 2, ctx)
-    })?;
-    let items = decode::drawer_rows(heap, arguments[1], render)?;
-    let pane = decode::focused_handle(ctx, pane, "pane")?;
     let token =
         ui::show_drawer_list(ctx, pane, items, on_select, selected, truncate).map_err(raise)?;
     Ok(token_or_absent(heap, token))
@@ -323,6 +323,7 @@ fn common_opts(
 /// `#f` under `.` replay. See [`ui::picker`].
 fn picker(ctx: &mut ScriptCtx<'_>, heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
     let pane = decode::pane(heap, arguments[0], "pane")?;
+    let pane = decode::focused_handle(ctx, pane, "pane")?;
     let items = decode::picker_items(heap, arguments[1])?;
     let keymap = decode::picker_keymap(heap, arguments[2], "keymap", ctx)?;
     let pending = decode::boolean(arguments[5], "#:pending")?;
@@ -337,7 +338,6 @@ fn picker(ctx: &mut ScriptCtx<'_>, heap: &mut Heap, arguments: &[Value]) -> Resu
         arguments[11],
         arguments[13],
     )?;
-    let pane = decode::focused_handle(ctx, pane, "pane")?;
     let opts = PickerOpts { common, pending };
     let token = ui::picker(ctx, pane, items, keymap, opts).map_err(raise)?;
     Ok(token_or_absent(heap, token))
@@ -352,6 +352,7 @@ fn live_picker(
     arguments: &[Value],
 ) -> Result<Value, Error> {
     let pane = decode::pane(heap, arguments[0], "pane")?;
+    let pane = decode::focused_handle(ctx, pane, "pane")?;
     let keymap = decode::picker_keymap(heap, arguments[1], "keymap", ctx)?;
     let on_query_change = decode::callback(heap, arguments[4], "on-query-change", 2, ctx)?;
     let common = common_opts(
@@ -361,7 +362,6 @@ fn live_picker(
         arguments[6],
         arguments[7],
     )?;
-    let pane = decode::focused_handle(ctx, pane, "pane")?;
     let opts = LivePickerOpts {
         common,
         on_query_change,

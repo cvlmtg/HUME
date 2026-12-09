@@ -143,21 +143,6 @@ fn buffer_lines_refuses_a_range_the_text_does_not_hold() {
 }
 
 #[test]
-fn a_range_is_read_after_the_pane_is_checked() {
-    let (mut host, mut editor) = host_reading("ab\n");
-    for call in [
-        "(buffer-text (closed-pane) #:range 5)",
-        "(buffer-lines (closed-pane) #:range 5)",
-    ] {
-        let text = refusal_on(&mut host, &mut editor, call);
-        assert!(
-            text.starts_with("pane: invalid buffer id "),
-            "{call}: {text}"
-        );
-    }
-}
-
-#[test]
 fn the_counts_are_the_text_the_host_holds() {
     let (mut host, mut editor) = host_reading("ab\ncd\nef\n");
     holds_on(
@@ -207,46 +192,6 @@ fn a_char_offset_and_a_line_convert_to_each_other_in_the_live_text() {
     ] {
         assert_eq!(refusal_on(&mut host, &mut editor, call), text, "{call}");
     }
-}
-
-#[test]
-fn an_argument_is_read_before_the_pane_is_checked() {
-    let (mut host, mut editor) = host_reading("ab\n");
-    for (call, text) in [
-        (
-            "(char-offset->line (closed-pane) -1)",
-            "idx: expected a non-negative exact integer -1",
-        ),
-        (
-            "(line->char-offset (closed-pane) -1)",
-            "line: expected a non-negative exact integer -1",
-        ),
-        ("(buffer-search (closed-pane) 1)", "re: expected a regex 1"),
-        (
-            "(word-search-pattern (closed-pane) 1)",
-            "word: expected a string 1",
-        ),
-        (
-            "(show-read-only-buffer! (closed-pane) 1 \"t\")",
-            "name: expected a string 1",
-        ),
-        (
-            "(show-read-only-buffer! (closed-pane) \"n\" 1)",
-            "text: expected a string 1",
-        ),
-        (
-            "(buffer-revision-diff (closed-pane) -1)",
-            "revision: expected a non-negative exact integer -1",
-        ),
-    ] {
-        assert_eq!(refusal_on(&mut host, &mut editor, call), text, "{call}");
-    }
-    let text = refusal_on(
-        &mut host,
-        &mut editor,
-        "(diff-buffer-lines (closed-pane) 1)",
-    );
-    assert!(text.starts_with("pane: invalid buffer id "), "{text}");
 }
 
 #[test]

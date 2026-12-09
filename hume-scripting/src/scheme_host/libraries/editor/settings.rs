@@ -54,8 +54,9 @@ fn set_buffer_option(
     heap: &mut Heap,
     arguments: &[Value],
 ) -> Result<Value, Error> {
-    let buffer = decode::live_pane_buffer(heap, ctx, arguments[0], "pane")?;
+    let pane = decode::pane(heap, arguments[0], "pane")?;
     let key = decode::string(heap, arguments[1], "key")?;
+    let buffer = decode::live_buffer_of(ctx, pane, "pane")?;
     let value = decode::option_input(heap, arguments[2]);
     settings::set_buffer_option(ctx, buffer, &key, value).map_err(raise)?;
     Ok(Value::Unspecified)
@@ -67,8 +68,9 @@ fn get_buffer_option(
     heap: &mut Heap,
     arguments: &[Value],
 ) -> Result<Value, Error> {
-    let buffer = decode::live_pane_buffer(heap, ctx, arguments[0], "pane")?;
+    let pane = decode::pane(heap, arguments[0], "pane")?;
     let key = decode::string(heap, arguments[1], "key")?;
+    let buffer = decode::live_buffer_of(ctx, pane, "pane")?;
     let value = settings::get_buffer_option(ctx, buffer, &key).map_err(raise)?;
     Ok(convert::script_value(heap, ScriptValue::Setting(value)))
 }

@@ -366,9 +366,8 @@ fn buffer_display_path(
     heap: &mut Heap,
     arguments: &[Value],
 ) -> Result<Value, Error> {
-    let pane = decode::pane(heap, arguments[0], "pane")?;
+    let buffer = decode::live_pane_buffer(heap, ctx, arguments[0], "pane")?;
     let relative = decode::optional(arguments[1], |base| decode::path(heap, base, "#:relative"))?;
-    let buffer = decode::live_buffer_of(ctx, pane, "pane")?;
     let shown =
         buffers::buffer_display_path(ctx.editor(), buffer, relative.as_deref()).map_err(raise)?;
     Ok(string_or_absent(heap, shown))
