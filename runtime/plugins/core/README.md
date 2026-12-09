@@ -43,11 +43,11 @@ neither file is an error.
 
 A plugin is one unit of code. Its entry files (`plugin.scm`, and each file a manifest names
 with `#:entry`) run in one environment of the plugin's own, so every entry sees what an
-earlier one defined. An entry file starts with an `(include "lib/…")` form for each file of
-definitions it needs, in dependency order; an included file holds definitions only and
-includes nothing itself. A file two entries include (`plum`'s `lib/helpers.scm`) is evaluated
-again when the second entry runs, so it holds procedures and data read from files, never
-state a second evaluation would reset.
+earlier one defined. An entry file starts with an `(include "lib/…")` form for each file it
+needs, in dependency order; an included file includes nothing itself. A file two entries
+include (`plum`'s `lib/helpers.scm`) is evaluated again when the second entry runs, so it
+holds procedures and data read from files, never a registration a second evaluation would
+repeat or state it would reset.
 
 A plugin has no `manifest.scm`, and so loads eagerly, when what it adds has to be in
 place before anything could trigger it:

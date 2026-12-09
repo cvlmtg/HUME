@@ -43,7 +43,8 @@
     (string-join (string-split text from) to))
 
   (define (%shell-dialect-for program)
-    (let* ((file (string-downcase (path-file-name (%shell-replace-all program "\\" "/"))))
+    (let* ((slashed (string-map (lambda (c) (if (char=? c #\\) #\/ c)) program))
+           (file (string-downcase (path-file-name slashed)))
            (name (if (string-suffix? ".exe" file)
                      (substring file 0 (- (string-length file) 4))
                      file))

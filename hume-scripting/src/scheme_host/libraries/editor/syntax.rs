@@ -11,7 +11,9 @@ use crate::host::Captures;
 use crate::ids::ParsedText;
 use crate::procedures::shapes::{END_LINE, START_LINE};
 use crate::procedures::syntax::{self, GrammarPaths};
-use crate::scheme_host::libraries::{keyword, raise, raise_fs, string_list, supplied};
+use crate::scheme_host::libraries::{
+    keyword, raise, raise_fs, string_list, supplied, text_or_absent,
+};
 use crate::scheme_host::{ScriptCtx, ScriptEmbedding, decode};
 
 /// The keywords that name a grammar's optional query files, in the order of
@@ -32,6 +34,13 @@ const GRAMMAR: Parameters = Parameters {
     named: &QUERIES,
     rest: false,
 };
+
+pub(in crate::scheme_host) const PRIVATE: &[Native<ScriptEmbedding>] =
+    &[Native::<ScriptEmbedding>::new(
+        "%languages-dir",
+        Arity::Exactly(0),
+        languages_dir,
+    )];
 
 pub(in crate::scheme_host) const NATIVES: &[Native<ScriptEmbedding>] = &[
     Native::<ScriptEmbedding>::with_parameters(
@@ -121,61 +130,107 @@ fn configure_language(
     arguments: &[Value],
 ) -> Result<Value, Error> {
     let name = decode::string(heap, arguments[0], "name")?.into_owned();
-    let fields = language_fields(heap, |field| {
-        let at = LanguageField::ALL
-            .iter()
-            .position(|known| *known == field)
-            .expect("a field is one of all the fields");
-        (arguments[1 + 2 * at], format!("#:{}", field.name()))
-    })?;
+    let mut fields = LanguageFields::default();
+    for (at, &field) in LanguageField::ALL.iter().enumerate() {
+        let label = format!("#:{}", field.name());
+        decode::optional(arguments[1 + 2 * at], |value| {
+            set_language_field(heap, &mut fields, field, value, &label, |refusal| refusal)
+        })?;
+    }
     syntax::configure_language(ctx, name, fields).map_err(raise)?;
     Ok(Value::Unspecified)
 }
 
-/// The fields the four values of a language spell, each `None` for `#f`.
-/// `value` gives a field's value and the label an error names it by.
-fn language_fields(
+/// Sets `field` of `fields` to what `value` spells. `label` names the value
+/// in an error, and `misshapen` makes the error of a value that has not the
+/// field's shape from the refusal its decoding raised.
+fn set_language_field(
     heap: &Heap,
-    value: impl Fn(LanguageField) -> (Value, String),
-) -> Result<LanguageFields, Error> {
-    let (roots, roots_label) = value(LanguageField::Roots);
-    let (id, id_label) = value(LanguageField::LanguageId);
-    let (line, line_label) = value(LanguageField::CommentTokens);
-    let (block, block_label) = value(LanguageField::BlockCommentTokens);
-    Ok(LanguageFields {
-        roots: decode::optional(roots, |roots| decode::strings(heap, roots, &roots_label))?,
-        lsp_language_id: decode::optional_string(heap, id, &id_label)?,
-        comment_tokens: decode::optional(line, |tokens| {
-            decode::strings(heap, tokens, &line_label)
-        })?
-        .map(LineCommentTokens::new)
-        .transpose()
-        .map_err(|e| raise(format!("{line_label}: {e}")))?,
-        block_comment_tokens: decode::optional(block, |tokens| {
-            decode::string_pairs(heap, tokens, &block_label, "a (start . end) pair")
-        })?
-        .map(BlockCommentTokens::new)
-        .transpose()
-        .map_err(|e| raise(format!("{block_label}: {e}")))?,
-    })
+    fields: &mut LanguageFields,
+    field: LanguageField,
+    value: Value,
+    label: &str,
+    misshapen: impl FnOnce(Error) -> Error,
+) -> Result<(), Error> {
+    match field {
+        LanguageField::Roots => {
+            fields.roots = Some(decode::strings(heap, value, label).map_err(misshapen)?);
+        }
+        LanguageField::LanguageId => {
+            let id = decode::string(heap, value, label).map_err(misshapen)?;
+            fields.lsp_language_id = Some(id.into_owned());
+        }
+        LanguageField::CommentTokens => {
+            let tokens = decode::strings(heap, value, label).map_err(misshapen)?;
+            let tokens = LineCommentTokens::new(tokens);
+            fields.comment_tokens = Some(tokens.map_err(|e| raise(format!("{label}: {e}")))?);
+        }
+        LanguageField::BlockCommentTokens => {
+            let tokens = decode::string_pairs(heap, value, label, "a (start . end) pair")
+                .map_err(misshapen)?;
+            let tokens = BlockCommentTokens::new(tokens);
+            fields.block_comment_tokens = Some(tokens.map_err(|e| raise(format!("{label}: {e}")))?);
+        }
+    }
+    Ok(())
+}
+
+/// What a bundled data file's entry of `field` must be, for the error of
+/// one that is not.
+fn bundled_shape(field: LanguageField) -> &'static str {
+    match field {
+        LanguageField::Roots => "roots must be strings",
+        LanguageField::LanguageId => "language-id must be (language-id . \"id\")",
+        LanguageField::CommentTokens => "comment-tokens must be strings",
+        LanguageField::BlockCommentTokens => {
+            "block-comment-tokens must be (start . end) string pairs"
+        }
+    }
 }
 
 /// What `%bundled-language-config` returned: `None` for `#f`, else the
-/// fields of the hashmap, an absent key `None`.
+/// fields of the pair of a data file's path and the datum read from it. The
+/// datum is a list of entries, each a field's key symbol and its body, no
+/// key twice. Anything else is an error that names the path.
 pub(in crate::scheme_host) fn bundled_language_fields(
     heap: &Heap,
     config: Value,
 ) -> Result<Option<LanguageFields>, Error> {
-    const LABEL: &str = "%bundled-language-config";
+    const KEYLESS: &str = "an entry must start with a key symbol";
     decode::optional(config, |config| {
-        let entry = decode::entry(heap, config, LABEL, &LanguageField::NAMES)?;
-        language_fields(heap, |field| {
-            let key = field.name();
-            (
-                entry.optional(key).unwrap_or(Value::Bool(false)),
-                entry.label(key).to_string(),
-            )
-        })
+        let Value::Pair(read) = config else {
+            return Err(raise(
+                "%bundled-language-config: expected #f or a (path . entries) pair".to_owned(),
+            ));
+        };
+        let path = decode::string(heap, heap.car(read), "path")?;
+        let fail = |reason: &str| raise(format!("{path}: {reason}"));
+        let entries = heap
+            .list(heap.cdr(read))
+            .map_err(|_| fail("expected a list of entries"))?;
+        let mut fields = LanguageFields::default();
+        let mut seen: Vec<&str> = Vec::new();
+        for entry in entries {
+            let Value::Pair(entry) = entry else {
+                return Err(fail(KEYLESS));
+            };
+            let Value::Symbol(key) = heap.car(entry) else {
+                return Err(fail(KEYLESS));
+            };
+            let key = heap.symbol_name(key);
+            if seen.contains(&key) {
+                return Err(fail(&format!("{key} appears twice")));
+            }
+            seen.push(key);
+            let Some(&field) = LanguageField::ALL.iter().find(|field| field.name() == key) else {
+                return Err(fail(&format!("unknown key {key}")));
+            };
+            let label = format!("{path}: {key}");
+            set_language_field(heap, &mut fields, field, heap.cdr(entry), &label, |_| {
+                fail(bundled_shape(field))
+            })?;
+        }
+        Ok(fields)
     })
 }
 
@@ -333,6 +388,12 @@ fn fold_start(
     let pane = decode::shown_handle(ctx, pane, "pane")?;
     let starts = syntax::fold_start(ctx, pane, line).map_err(raise)?;
     Ok(Value::Bool(starts))
+}
+
+/// `(%languages-dir)`: see [`syntax::languages_dir`], `#f` for none.
+fn languages_dir(ctx: &mut ScriptCtx<'_>, heap: &mut Heap, _: &[Value]) -> Result<Value, Error> {
+    let dir = syntax::languages_dir(ctx.dirs.runtime_dir_display.as_ref()).map_err(raise_fs)?;
+    Ok(text_or_absent(heap, dir.as_deref()))
 }
 
 /// `(bundled-languages)`: see [`syntax::bundled_languages`].

@@ -285,7 +285,7 @@ fn drawer_selection(
             let payload = convert::held(heap, &payload);
             Value::Pair(heap.alloc_pair(payload, convert::integer(index)))
         }
-        None => Value::Bool(false),
+        None => convert::ABSENT,
     })
 }
 

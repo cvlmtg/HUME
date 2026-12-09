@@ -86,7 +86,7 @@ pub(crate) struct LazyRegistry {
 }
 
 impl LazyRegistry {
-    /// Record a plugin from a `%declare-plugin!` call (always lazy).
+    /// Record a plugin from a `declare-plugin!` call (always lazy).
     ///
     /// Command activation entries are registered separately, directly in the
     /// editor's `CommandRegistry` via `CommandHost::register_lazy_commands`

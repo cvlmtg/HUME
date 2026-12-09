@@ -68,17 +68,13 @@ pub(crate) fn program_cwd(
     }
 }
 
-/// Claims the terminal for a procedure that writes to it: only an
-/// `#:inline-output` command may, its screen left first. One rule whether or
-/// not a screen is up, so a call cannot work at startup and then raise on
-/// `:reload-config`. A host with no terminal state refuses.
-pub(crate) fn claim_terminal(host: &mut dyn EditorHost) -> Result<(), String> {
+/// Claims the terminal for what writes to it: only an `#:inline-output`
+/// command may, its screen left first. One rule whether or not a screen is
+/// up, so a call cannot work at startup and then raise on `:reload-config`.
+/// A host with no terminal state refuses as one with no frame open does.
+pub(crate) fn claim_terminal(host: &mut dyn EditorHost) -> Result<(), ClaimRefused> {
     host.output()
         .map_or(Err(ClaimRefused::NoFrame), |output| output.claim_terminal())
-        .map_err(|refused| match refused {
-            ClaimRefused::NoFrame => "runs only inside an #:inline-output command".to_owned(),
-            ClaimRefused::Enter(e) => e,
-        })
 }
 
 /// Runs `cmd` with `args` (direct argv, no shell) in `cwd` (the editor's cwd

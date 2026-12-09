@@ -47,13 +47,10 @@
   (let ((field (assoc 'env-dirs receipt)))
     (if field (cdr field) '())))
 
-(define (lsp-install/replace-all s from to)
-  (string-join (string-split s from) to))
-
 (define (lsp-install/scheme-quote s)
-  (string-append "\""
-                 (lsp-install/replace-all (lsp-install/replace-all s "\\" "\\\\") "\"" "\\\"")
-                 "\""))
+  (let ((port (open-output-string)))
+    (write s port)
+    (get-output-string port)))
 
 (define (lsp-install/write-receipt! folder name version bin env-dirs)
   (write-file! (lsp-install/receipt-path folder)

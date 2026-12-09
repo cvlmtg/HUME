@@ -122,14 +122,10 @@ impl Callback {
     /// script handed over.
     #[cfg(any(test, feature = "test-util"))]
     pub fn for_test(proc: ScriptValue) -> Self {
-        Self::of_user(Rooted::for_test(proc))
-    }
-
-    /// `proc` as the user's own: [`Self::for_test`] for a crate test whose
-    /// callback is a real procedure.
-    #[cfg(any(test, feature = "test-util"))]
-    pub(crate) fn of_user(proc: Rooted) -> Self {
-        Self::new(proc, Provenance::own(crate::attribution::Owner::User))
+        Self::new(
+            Rooted::for_test(proc),
+            Provenance::own(crate::attribution::Owner::User),
+        )
     }
 
     pub fn proc(&self) -> &Rooted {

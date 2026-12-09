@@ -129,7 +129,7 @@ fn enter_command(
             let depth = depth_value(depth);
             Value::Pair(heap.alloc_pair(proc, depth))
         }
-        None => Value::Bool(false),
+        None => convert::ABSENT,
     })
 }
 
@@ -142,7 +142,7 @@ fn leave_command(
 ) -> Result<Value, Error> {
     let depth = decode::non_negative(arguments[0], "depth")?;
     let (run, failures) = ctx.run_and_failures();
-    commands::leave_command(run, failures, depth, |text| text);
+    commands::leave_command(run, failures, depth);
     Ok(Value::Unspecified)
 }
 
@@ -156,7 +156,7 @@ fn arm_inline_output(
     let name = decode::string(heap, arguments[0], "name")?;
     Ok(match commands::arm_inline_output(ctx, &name) {
         Some(depth) => depth_value(depth),
-        None => Value::Bool(false),
+        None => convert::ABSENT,
     })
 }
 

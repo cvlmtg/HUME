@@ -10,6 +10,6 @@
                "stdlib/split-words" "stdlib/lsp-batch-key" "stdlib/lsp-batch"))
 (declare-plugin! "core:stdlib"
   #:entry "files.scm"
-  #:commands '("stdlib/list-subdirs"
+  #:commands '("stdlib/list-subdirs" "stdlib/whitespace-words"
                "stdlib/download!" "stdlib/verify-sha256!" "stdlib/find-extractor"
                "stdlib/extract-archive!"))

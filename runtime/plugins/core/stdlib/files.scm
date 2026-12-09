@@ -28,21 +28,21 @@
     ((windows) (list "certutil" "-hashfile" path "SHA256"))
     (else (list "sha256sum" path))))
 
-;;; The words of `text` between runs of whitespace.
-(define (stdlib/words text)
-  (let loop ((chars (string->list text)) (word '()) (words '()))
-    (define (flush) (if (null? word) words (cons (list->string (reverse word)) words)))
-    (cond ((null? chars) (reverse (flush)))
-          ((char-whitespace? (car chars)) (loop (cdr chars) '() (flush)))
-          (else (loop (cdr chars) (cons (car chars) word) words)))))
+;; ── Whitespace words ─────────────────────────────────────────────────────────
+;; See README.md's "Word tokenization".
+
+(define stdlib/non-whitespace (regex "\\S+"))
+(define (stdlib/whitespace-words text)
+  (map (lambda (span) (substring text (car span) (cdr span)))
+       (string-matches text stdlib/non-whitespace)))
 
 (define (stdlib/parse-sha256 stdout)
   (if (eq? (platform-os) 'windows)
       (let ((lines (filter (lambda (line) (not (equal? (string-trim-both line) "")))
                            (string-split stdout "\n"))))
         (and (> (length lines) 1)
-             (apply string-append (stdlib/words (car (cdr lines))))))
-      (let ((tokens (stdlib/words stdout)))
+             (apply string-append (stdlib/whitespace-words (car (cdr lines))))))
+      (let ((tokens (stdlib/whitespace-words stdout)))
         (and (pair? tokens) (car tokens)))))
 
 (define (stdlib/sha256-file path)
@@ -133,6 +133,10 @@
 (define-command! "stdlib/list-subdirs"
   "Sorted basenames of the given directory's subdirectories. Raises when the directory cannot be read, a missing one included."
   stdlib/list-subdirs)
+
+(define-command! "stdlib/whitespace-words"
+  "The words of the given string between runs of whitespace."
+  stdlib/whitespace-words)
 
 (define-command! "stdlib/download!"
   "Download the given URL to the given file with curl, raising on an HTTP error. An offset and a size after the file fetch only those bytes."

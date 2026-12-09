@@ -9,8 +9,10 @@ procedures, and one command, `insert-register`, with its default keys.
 
 ## The `%` convention
 
-A name prefixed `%` is internal: a helper private to the runtime file that defines it, which
-the library does not export.
+A name prefixed `%` is internal: a helper of the runtime file that defines it, which the
+library does not export, or a native of `(hume editor)` that exists for a runtime file
+(`%check-grammar!` and `%grammar-optional-queries`, which `grammars.scm` calls). Neither is
+for `init.scm` or a plugin to call.
 
 ## What is not here
 

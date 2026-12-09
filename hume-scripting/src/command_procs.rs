@@ -12,6 +12,7 @@ use std::rc::Rc;
 use crate::Rooted;
 use crate::attribution::{EntryId, Owner};
 use crate::host::{CommandHolder, CommandKind, check_name_free};
+use crate::scheme_host::SchemeHost;
 
 /// `owner` and `activation` are shared so that cloning a proc on every
 /// dispatch copies no strings. A command has an author but no requester:
@@ -36,7 +37,7 @@ impl Defined {
     #[cfg(any(test, feature = "test-util"))]
     fn placeholder_in(plugin: EntryId) -> Self {
         Self::new(
-            Rooted::for_test(crate::ScriptValue::Bool(false)),
+            Rooted::for_test(crate::ScriptValue::ABSENT),
             Rc::new(Owner::Plugin(plugin.clone())),
             Some(Rc::new(plugin)),
         )
@@ -57,7 +58,7 @@ impl MappableProc {
     #[cfg(any(test, feature = "test-util"))]
     pub fn for_test() -> Self {
         Self::new(
-            Rooted::for_test(crate::ScriptValue::Bool(false)),
+            Rooted::for_test(crate::ScriptValue::ABSENT),
             Rc::new(Owner::User),
             None,
         )
@@ -76,9 +77,9 @@ impl MappableProc {
 }
 
 /// A `define-typed-command!` proc. It has no `proc`: its value leaves
-/// only through `CommandProc::call`, which takes the `Engine` a builtin never
-/// holds, so `call!` (which resolves a name inside the VM) cannot reach a
-/// `:`-only command.
+/// only through [`CommandProc::proc`], which takes the `SchemeHost` a
+/// native never holds, so `call!` (which resolves a name inside the VM)
+/// cannot reach a `:`-only command.
 #[derive(Clone, Debug)]
 pub struct TypedProc(Defined);
 
@@ -92,7 +93,7 @@ impl TypedProc {
     #[cfg(any(test, feature = "test-util"))]
     pub fn for_test() -> Self {
         Self::new(
-            Rooted::for_test(crate::ScriptValue::Bool(false)),
+            Rooted::for_test(crate::ScriptValue::ABSENT),
             Rc::new(Owner::User),
             None,
         )
@@ -118,7 +119,7 @@ impl CommandProc {
     }
 
     /// The proc, for the host that runs it.
-    pub(crate) fn proc(&self) -> &Rooted {
+    pub(crate) fn proc(&self, _: &SchemeHost) -> &Rooted {
         &self.defined().proc
     }
 

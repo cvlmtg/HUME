@@ -315,7 +315,7 @@ fn focused_pane(
     let in_scope = decode::boolean(arguments[0], "#:in-scope")?;
     Ok(match buffers::focused_pane(ctx, in_scope) {
         Some(pane) => heap.alloc_opaque(ScriptPane(pane)),
-        None => Value::Bool(false),
+        None => convert::ABSENT,
     })
 }
 

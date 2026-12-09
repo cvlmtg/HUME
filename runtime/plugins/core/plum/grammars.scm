@@ -45,16 +45,8 @@
 (define (plum/index-error reason)
   (error (string-append "the grammar index " reason)))
 
-;;; The words of `text` between runs of whitespace.
-(define (plum/words text)
-  (let loop ((chars (string->list text)) (word '()) (words '()))
-    (define (flush) (if (null? word) words (cons (list->string (reverse word)) words)))
-    (cond ((null? chars) (reverse (flush)))
-          ((char-whitespace? (car chars)) (loop (cdr chars) '() (flush)))
-          (else (loop (cdr chars) (cons (car chars) word) words)))))
-
 (define (plum/parse-member line)
-  (let* ((fields (plum/words line))
+  (let* ((fields (call! "stdlib/whitespace-words" line))
          (four (= (length fields) 4))
          (offset (and four (string->number (list-ref fields 1))))
          (size (and four (string->number (list-ref fields 2)))))
@@ -66,7 +58,7 @@
 (define (plum/parse-index text)
   (let* ((lines (filter (lambda (line) (not (equal? (string-trim-both line) "")))
                         (string-split text "\n")))
-         (header (if (null? lines) '() (plum/words (car lines)))))
+         (header (if (null? lines) '() (call! "stdlib/whitespace-words" (car lines)))))
     (unless (and (= (length header) 3) (equal? (car header) "treesitter.hume"))
       (plum/index-error "does not start with a treesitter.hume header"))
     (unless (equal? (list-ref header 2) (grammar-platform))

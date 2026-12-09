@@ -1,5 +1,5 @@
 //! `:reload-config`: reset every piece of config-owned state, drop and
-//! re-init the scripting engine, then replay the buffer-open lifecycle.
+//! re-init the script host, then replay the buffer-open lifecycle.
 //! `Editor::init_scripting` is shared with startup; this module owns the two
 //! reload-only halves around it and the [`ReloadSnapshot`] passed between
 //! them.
@@ -74,9 +74,9 @@ impl Editor {
     /// replacing it whole; the `field_classification` tests make every
     /// other `EditorState` field declare whether a reload resets it.
     ///
-    /// Every script value rooted in the outgoing engine (queued callbacks,
-    /// open overlay sessions, scheduled thunks) is dropped before the engine
-    /// goes, so none is invoked against the new engine.
+    /// Every script value rooted in the outgoing script host (queued
+    /// callbacks, open overlay sessions, scheduled thunks) is dropped before
+    /// the host goes, so none is invoked against the new one.
     pub(in crate::editor) fn reset_config_state(&mut self) -> ReloadSnapshot {
         // Captured first, so a buffer `init.scm` opens during the reload is
         // never taken for one that predates it.
@@ -88,7 +88,7 @@ impl Editor {
         // callback.
         self.state.reset_input(&self.view);
 
-        // ── script values rooted in the outgoing engine ──
+        // ── script values rooted in the outgoing script host ──
         //
         // `pending_work` drops with the old `ConfigState` below. The mode
         // layers and overlays live on `state.input`, which `reset_input`
@@ -128,7 +128,7 @@ impl Editor {
         let prior_clock = self.state.config.decorations.clock();
         self.state.config =
             super::ConfigState::new(self.kitty_enabled, prior_clock, &self.state.library_wait);
-        // The scripts that held these tokens went with the outgoing engine.
+        // The scripts that held these tokens went with the outgoing script host.
         self.state.panes.tracked.clear();
         // Re-baseline so the hooks `init_scripting` registers never see a
         // transition for a mode change they did not observe, such as the

@@ -604,17 +604,24 @@ fn a_handler_is_given_the_pane_the_text_and_the_text_it_replaces() {
 fn a_raising_handler_is_reported_and_counts_as_false() {
     let mut host = editor_host();
     let mut editor = RecordingHost::new();
-    init_on(
-        &mut host,
-        &mut editor,
-        r#"(register-hook! 'on-lsp-notification
+    let handlers = r#"(register-hook! 'on-lsp-notification
              (lambda (pane text replaced) (error "boom" 1)))
            (register-hook! 'on-lsp-notification
-             (lambda (pane text replaced) (string-append text "!")))"#,
-    );
+             (lambda (pane text replaced) (string-append text "!")))"#;
+    init_on(&mut host, &mut editor, handlers);
     run_on(&mut host, &mut editor, r#"(paste-text! (open-pane) "a")"#);
     assert_eq!(answers(&editor), [Some("a!".to_owned())]);
-    assert_eq!(errors(&mut host), ["on-paste handler from user: boom 1"]);
+    let raising = handlers
+        .lines()
+        .nth(1)
+        .expect("the handlers have a second line");
+    let column = raising.find("(error").expect("the line raises") + 1;
+    assert_eq!(
+        errors(&mut host),
+        [format!(
+            "on-paste handler from user: boom 1\ntest:2:{column}\n{raising}"
+        )]
+    );
 }
 
 #[test]
@@ -622,19 +629,24 @@ fn a_handler_that_writes_is_refused_and_reported_and_counts_as_false_but_a_write
 {
     let mut host = editor_host();
     let mut editor = RecordingHost::new();
-    init_on(
-        &mut host,
-        &mut editor,
-        r#"(register-hook! 'on-lsp-notification
+    let handler = r#"(register-hook! 'on-lsp-notification
              (lambda (pane text replaced)
                (set-option! "from-handler" 1)
-               "changed"))"#,
-    );
+               "changed"))"#;
+    init_on(&mut host, &mut editor, handler);
     run_on(&mut host, &mut editor, r#"(paste-text! (open-pane) "a")"#);
     assert_eq!(answers(&editor), [None]);
+    let writing = handler
+        .lines()
+        .nth(2)
+        .expect("the handler has a third line");
+    let column = writing.find("(set-option!").expect("the line writes") + 1;
     assert_eq!(
         errors(&mut host),
-        ["on-paste handler from user: the editor cannot be changed while an on-paste handler runs"]
+        [format!(
+            "on-paste handler from user: the editor cannot be changed while an on-paste \
+             handler runs\ntest:3:{column}\n{writing}"
+        )]
     );
     assert!(
         !editor

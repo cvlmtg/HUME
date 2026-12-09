@@ -222,10 +222,22 @@ pub(crate) fn parsed_text_captures(
 /// the languages the editor bundles configuration for. Empty with no runtime
 /// directory and when the directory is missing.
 pub(crate) fn bundled_languages(runtime: Option<&AbsolutePath>) -> Result<Vec<String>, FsError> {
-    let Some(runtime) = runtime else {
+    let Some(dir) = languages_dir(runtime)? else {
         return Ok(Vec::new());
     };
-    let dir = runtime.join("scheme").join("languages");
-    let dir = AbsolutePath::from_path(&dir, runtime).map_err(|e| FsError::at(&dir, &e))?;
     data_file_names(&dir)
+}
+
+/// `<runtime>/scheme/languages`, the directory of the bundled data files,
+/// `None` with no runtime directory.
+pub(crate) fn languages_dir(
+    runtime: Option<&AbsolutePath>,
+) -> Result<Option<AbsolutePath>, FsError> {
+    let Some(runtime) = runtime else {
+        return Ok(None);
+    };
+    let dir = runtime.join("scheme").join("languages");
+    AbsolutePath::from_path(&dir, runtime)
+        .map(Some)
+        .map_err(|e| FsError::at(&dir, &e))
 }

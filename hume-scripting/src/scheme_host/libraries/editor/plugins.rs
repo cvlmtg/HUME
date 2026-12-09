@@ -3,18 +3,14 @@
 //! `plugin-config` and `plugin-dir`, and the private natives that
 //! `load-plugin!` and the activation procedures of `editor.scm` call.
 
-use std::path::Path;
-
-use hume_scheme::{Arity, Error, Heap, NamedParameter, Native, Parameters, Value};
+use hume_scheme::{Arity, Error, Heap, NamedParameter, Native, Parameters, Reader, Value};
 
 use crate::attribution::PluginId;
 use crate::procedures::plugins::{self, LoadStep, declare_arg_label};
 use crate::scheme_host::libraries::{
     Layers, keyword, raise, string_list, string_or_absent, supplied, text_or_absent,
 };
-use crate::scheme_host::{
-    EnvironmentOwner, ScriptCtx, ScriptEmbedding, convert, decode, keep, report,
-};
+use crate::scheme_host::{EnvironmentOwner, ScriptCtx, ScriptEmbedding, convert, decode, keep};
 use crate::value::ScriptValue;
 
 const ENTRY: NamedParameter = keyword("entry");
@@ -68,7 +64,6 @@ pub(in crate::scheme_host) const PRIVATE: &[Native<ScriptEmbedding>] = &[
         Arity::Exactly(2),
         finish_manifest_load,
     ),
-    Native::<ScriptEmbedding>::new("%error-report", Arity::Exactly(1), error_report),
     Native::<ScriptEmbedding>::new("%lazy-command-owner", Arity::Exactly(1), lazy_command_owner),
     Native::<ScriptEmbedding>::new("%entry-loaded?", Arity::Exactly(2), entry_loaded),
     Native::<ScriptEmbedding>::new("%environment", Arity::Exactly(1), environment),
@@ -78,13 +73,6 @@ pub(in crate::scheme_host) const PRIVATE: &[Native<ScriptEmbedding>] = &[
 /// The text `declare-plugin!` raises for a `#:config`.
 const DECLARE_CONFIG_HINT: &str =
     "declare-plugin!: takes no #:config; pass it with (load-plugin! name #:config ...)";
-
-/// The path as the text the Scheme of `editor.scm` loads it by.
-fn path_text(path: &Path) -> Result<String, String> {
-    path.to_str()
-        .map(str::to_owned)
-        .ok_or_else(|| format!("plugin path is not UTF-8 text: {}", path.display()))
-}
 
 /// The list a keyword of `declare-plugin!` was given: the strings of
 /// `arguments[at]` when the call supplied it (the boolean after it), none
@@ -189,9 +177,9 @@ fn load_plugin(
     decode::symbol_keyed(heap, arguments[1], "#:config")?;
     let git_ref = decode::optional_string(heap, arguments[2], "#:ref")?;
     let config = keep(heap, arguments[1]);
-    let step = plugins::load_plugin(ctx, &name, config, git_ref, path_text).map_err(raise)?;
+    let step = plugins::load_plugin(ctx, &name, config, git_ref).map_err(raise)?;
     Ok(match step {
-        LoadStep::Done => Value::Bool(false),
+        LoadStep::Done => convert::ABSENT,
         LoadStep::Manifest(path) => Value::String(heap.alloc_string(path)),
         LoadStep::Activate => Value::Bool(true),
     })
@@ -207,19 +195,8 @@ fn begin_lazy_activation(
 ) -> Result<Value, Error> {
     let plugin = decode::string(heap, arguments[0], "plugin")?.into_owned();
     let entry = decode::optional_string(heap, arguments[1], "entry")?;
-    let path = plugins::begin_lazy_activation(ctx, &plugin, entry, path_text).map_err(raise)?;
+    let path = plugins::begin_lazy_activation(ctx, &plugin, entry).map_err(raise)?;
     Ok(string_or_absent(heap, path))
-}
-
-/// `(%error-report value)`: see [`report::error_report`]. The text a
-/// plugin's failed body or manifest is logged with.
-fn error_report(
-    _: &mut ScriptCtx<'_>,
-    heap: &mut Heap,
-    arguments: &[Value],
-) -> Result<Value, Error> {
-    let text = report::error_report(heap, arguments[0]);
-    Ok(Value::String(heap.alloc_string(text)))
 }
 
 /// `(%finish-lazy-activation! failure)`: see
@@ -246,7 +223,7 @@ fn finish_manifest_load(
     let name = decode::string(heap, arguments[0], "name")?.into_owned();
     let failure = decode::optional_string(heap, arguments[1], "failure")?;
     let (run, failures) = ctx.run_and_failures();
-    plugins::finish_manifest_load(run, failures, &name, failure, |text| text).map_err(raise)?;
+    plugins::finish_manifest_load(run, failures, &name, failure).map_err(raise)?;
     Ok(Value::Unspecified)
 }
 
@@ -300,9 +277,7 @@ fn environment(
     let owner = environment_owner(heap, arguments[0])?;
     if let Some(root) = ctx.environments.get(&owner) {
         let environment = heap.rooted(root);
-        return Ok(Value::Pair(
-            heap.alloc_pair(environment, Value::Bool(false)),
-        ));
+        return Ok(Value::Pair(heap.alloc_pair(environment, convert::ABSENT)));
     }
     let environment = heap.alloc_interaction_environment()?;
     let declaration = import_declaration(heap, ctx.layers);
@@ -322,28 +297,12 @@ fn keep_environment(
     Ok(Value::Unspecified)
 }
 
-/// `(import <set> ...)` over `layers`, as the datum `eval` reads.
+/// The declaration that imports every layer of `layers`, as the datum
+/// `eval` reads.
 fn import_declaration(heap: &mut Heap, layers: &Layers) -> Value {
-    let sets: Vec<Value> = layers
-        .import_sets()
-        .into_iter()
-        .map(|set| {
-            let parts: Vec<Value> = set
-                .into_iter()
-                .map(|part| match part {
-                    hume_scheme::LibraryNamePart::Identifier(name) => {
-                        Value::Symbol(heap.intern(&name))
-                    }
-                    hume_scheme::LibraryNamePart::Integer(n) => Value::Fixnum(
-                        i64::try_from(n).expect("a provided library's name part fits a fixnum"),
-                    ),
-                })
-                .collect();
-            heap.alloc_list(&parts)
-        })
-        .collect();
-    let import = Value::Symbol(heap.intern("import"));
-    let mut form = vec![import];
-    form.extend(sets);
-    heap.alloc_list(&form)
+    let text = layers.import_text();
+    match Reader::new(&text).read(heap) {
+        Ok(Some((declaration, _))) => declaration,
+        Ok(None) | Err(_) => unreachable!("the import of the layers is one datum: {text}"),
+    }
 }

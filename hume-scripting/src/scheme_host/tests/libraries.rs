@@ -110,8 +110,8 @@ fn hidden(_: &mut ScriptCtx<'_>, _: &mut Heap, _: &[Value]) -> Result<Value, Err
 
 /// A library with one exported native, one private native and a procedure
 /// of its own that calls the private one.
-static PROBE: &[HumeLibrary] = &[HumeLibrary {
-    natives: Some(NativeLibrary {
+static PROBE: &[HumeLibrary] = &[HumeLibrary::Both {
+    natives: NativeLibrary {
         name: &["hume", "%probe"],
         exported: &[&[Native::<ScriptEmbedding>::new(
             "shown",
@@ -123,15 +123,15 @@ static PROBE: &[HumeLibrary] = &[HumeLibrary {
             Arity::Exactly(0),
             hidden,
         )]],
-    }),
-    source: Some(SourceLibrary {
+    },
+    source: SourceLibrary {
         name: &["hume", "probe"],
         scheme_exports: &["hidden-result"],
         text: SourceText::Embedded(
             "(import (scheme base))
                (begin (define (hidden-result) (hidden)))",
         ),
-    }),
+    },
 }];
 
 #[test]

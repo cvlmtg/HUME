@@ -359,7 +359,10 @@ impl<'a> RunState<'a> {
     /// claims it. The output then releases it.
     pub(crate) fn claim_terminal(&mut self) -> Result<(), String> {
         self.check_write()?;
-        claim_terminal(&mut *self.host)?;
+        claim_terminal(&mut *self.host).map_err(|refused| match refused {
+            ClaimRefused::NoFrame => "runs only inside an #:inline-output command".to_owned(),
+            ClaimRefused::Enter(reason) => reason,
+        })?;
         self.output.release_to_terminal()
     }
 
@@ -372,11 +375,7 @@ impl<'a> RunState<'a> {
         if !self.output.holds_port_text() || self.check_write().is_err() {
             return;
         }
-        let claimed = self
-            .host
-            .output()
-            .map_or(Err(ClaimRefused::NoFrame), |output| output.claim_terminal());
-        let shown = match claimed {
+        let shown = match claim_terminal(&mut *self.host) {
             Ok(()) => self.output.release_to_terminal(),
             Err(ClaimRefused::NoFrame) => Ok(()),
             Err(ClaimRefused::Enter(reason)) => Err(reason),

@@ -134,12 +134,10 @@
 
 (define (md-links/slug text)
   (let ([lower (string-downcase text)])
-    (string-join
-      (string-split
-        (apply string-append (map (lambda (span) (substring lower (car span) (cdr span)))
-                                  (string-matches lower md-links/slug-chars)))
-        " ")
-      "-")))
+    (string-map
+      (lambda (c) (if (char=? c #\space) #\- c))
+      (apply string-append (map (lambda (span) (substring lower (car span) (cdr span)))
+                                (string-matches lower md-links/slug-chars))))))
 
 ;;; A heading's shown text, an ATX heading's closing `#`s dropped, given its own `conceals`.
 (define (md-links/heading-text target match conceals)

@@ -14,6 +14,10 @@ use crate::rooted::Held;
 use crate::types::DocSpan;
 use crate::{Rooted, ScriptValue};
 
+/// What a script sees where there is no value: `#f`, as
+/// [`ScriptValue::ABSENT`] is.
+pub(super) const ABSENT: Value = Value::Bool(false);
+
 /// `value` in `heap`. A `Held` value is read from its root, which the
 /// conversion drops, so the caller roots the result before a collection can
 /// run.
@@ -79,7 +83,7 @@ pub(super) fn script_value(heap: &mut Heap, value: ScriptValue) -> Value {
             let stderr = string(heap, stderr);
             let exit = status
                 .and_then(|status| status.code())
-                .map_or(Value::Bool(false), |code| Value::Fixnum(code.into()));
+                .map_or(ABSENT, |code| Value::Fixnum(code.into()));
             hashmap(
                 heap,
                 [("stdout", stdout), ("stderr", stderr), ("exit", exit)],
@@ -184,9 +188,7 @@ fn hunk(heap: &mut Heap, hunk: ChangeHunk) -> Value {
     let new_end = hunk.new_start.advance(hunk.new_lines.len());
     let old_lines = string_list(heap, hunk.old_lines);
     let new_lines = string_list(heap, hunk.new_lines);
-    let words = hunk
-        .words
-        .map_or(Value::Bool(false), |words| word_spans(heap, words));
+    let words = hunk.words.map_or(ABSENT, |words| word_spans(heap, words));
     hashmap(
         heap,
         [

@@ -17,8 +17,8 @@ plugin that calls `register-lsp-server!` works with `core:lsp` the same way.
 (load-plugin! "core:lsp")
 ```
 
-- **Depends on:** `core:stdlib`, at load for config validation and at runtime for most
-  commands.
+- **Depends on:** `core:stdlib`, at load for config validation and at runtime for the
+  cursor's offset, request batching and the picker keymap.
 - **Activates on:** the first buffer with a detected language, or the first of its
   commands.
 - **User docs:** [Language Servers](https://cvlmtg.github.io/HUME/lsp.html) for the full

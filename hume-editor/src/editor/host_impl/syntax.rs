@@ -23,7 +23,7 @@ impl<'a> SyntaxHost for EditorHostImpl<'a> {
     ) -> Result<Captures, String> {
         // Compiled before the blocking parse, so a bad query raises without one.
         let (bundle, query) = self.capture_query(language, query)?;
-        // `args::LiveBuffer` already checked `bid`; `ensure_syntax_current`
+        // The builtin already checked `bid` is live; `ensure_syntax_current`
         // panics on a buffer the store does not hold.
         if self.state.buffers.try_get(bid).is_none() {
             return Err("unknown buffer".to_owned());

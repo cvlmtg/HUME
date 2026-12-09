@@ -28,7 +28,7 @@ pub trait SettingsHost {
     /// for the builtin to queue. Command/hook context (`cmd` kind), unlike
     /// `set_global_option`. `Err` for a stale buffer, a bad value, or a
     /// read-only buffer's line ending. Only the buffer matters: the builtin
-    /// declares its `pane` a `LiveBuffer`, which resolves to a plain `bid`.
+    /// resolves its `pane` to the `bid` of a live buffer.
     /// It ranks as `origin` against the buffer's own value, as
     /// `set_global_option` does against the global value.
     fn set_buffer_option(

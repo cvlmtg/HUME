@@ -51,17 +51,14 @@ fn a_load_of_an_absent_file_is_a_file_error() {
     );
 }
 
-static GREETING: &[HumeLibrary] = &[HumeLibrary {
-    natives: None,
-    source: Some(SourceLibrary {
-        name: &["hume", "greeting"],
-        scheme_exports: &["greeting"],
-        text: SourceText::Embedded(
-            "(import (scheme base))
+static GREETING: &[HumeLibrary] = &[HumeLibrary::Source(SourceLibrary {
+    name: &["hume", "greeting"],
+    scheme_exports: &["greeting"],
+    text: SourceText::Embedded(
+        "(import (scheme base))
                (begin (define greeting 42))",
-        ),
-    }),
-}];
+    ),
+})];
 
 #[test]
 fn an_import_loads_a_shipped_library_by_name() {

@@ -245,18 +245,11 @@ pub(crate) fn enter_command(run: &mut RunState<'_>, name: &str) -> Option<(Roote
 
 /// Ends the `call!` frame [`enter_command`] answered `depth` for. A plugin
 /// body the call opened closes before it, so one still open above `depth`
-/// has lost its handler, and fails as a session's end fails it: with the
-/// failure `own` makes of the text.
-pub(crate) fn leave_command<F: Clone>(
-    run: &mut RunState<'_>,
-    failures: &mut Failures<F>,
-    depth: usize,
-    own: impl FnOnce(String) -> F,
-) {
+/// has lost its handler, and fails as a session's end fails it.
+pub(crate) fn leave_command(run: &mut RunState<'_>, failures: &mut Failures, depth: usize) {
     let open = run.host.leave_frames_above(depth);
     if !open.is_empty() {
-        let reason = own(BODY_OPEN_AT_CALL_END.to_owned());
-        plugins::fail_open_bodies(run, failures, open, &reason);
+        plugins::fail_open_bodies(run, failures, open, BODY_OPEN_AT_CALL_END);
     }
 }
 

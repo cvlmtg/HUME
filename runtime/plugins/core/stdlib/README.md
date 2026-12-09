@@ -40,7 +40,7 @@ a contributor needs beyond that.
 | [Command arguments](#command-arguments) | `plugin.scm` | `stdlib/resolve-lang-arg` |
 | [Reports](#reports) | `plugin.scm` | `stdlib/report-section`, `stdlib/show-report!` |
 | [Picker keymap](#picker-keymap) | `plugin.scm` | `stdlib/picker-keymap`, `stdlib/with-tab`, `stdlib/with-vsplit`, `stdlib/with-split` |
-| [Word tokenization](#word-tokenization) | `plugin.scm` | `stdlib/split-words` |
+| [Word tokenization](#word-tokenization) | `plugin.scm`, `files.scm` | `stdlib/split-words`, `stdlib/whitespace-words` |
 | [Plugin config](#plugin-config) | `plugin.scm` | `stdlib/config-boolean`, `-string`, `-enum`, `-integer`, `-list` |
 | [LSP request batches](#lsp-request-batches) | `plugin.scm` | `stdlib/lsp-batch-key`, `stdlib/lsp-batch` |
 
@@ -157,6 +157,10 @@ minimum-size failure:
 classification the `w` and `b` motions and text objects use, without the caller fetching
 `word-chars` itself. A plugin tokenizing text that is not `pane`'s own content calls the
 builtin `split-words` directly.
+
+`stdlib/whitespace-words` splits at runs of whitespace alone, for text in a fixed format
+such as a program's output or an index file, where `word-chars` has no say. It lives in
+`files.scm`, whose digest check reads `shasum` and `certutil` output with it.
 
 ### Plugin config
 

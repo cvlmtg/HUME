@@ -8,7 +8,7 @@ use crate::host::{
     BufferHost, CommandHost, CursorHost, EventHost, EventShape, LanguageHost, SettingsHost,
 };
 use crate::lazy::PluginStatus;
-use crate::scheme_host::{RUNTIME_FILES, RuntimeFile};
+use crate::scheme_host::{RuntimeFile, runtime_files};
 use crate::testing::null_host::{CommandStoreHost, HELD_EVENT};
 use crate::testing::recording_host::RecordingHost;
 use crate::types::ConcealOverlaps;
@@ -234,19 +234,16 @@ fn a_command_that_exits_ends_by_its_status() {
 }
 
 #[test]
-fn the_runtime_files_name_each_runtime_library_once() {
-    let listed: Vec<&str> = RUNTIME_FILES
-        .iter()
-        .filter_map(|file| match file {
-            RuntimeFile::Library(name) => Some(*name),
-            RuntimeFile::Script(_) => None,
-        })
-        .collect();
-    let provided: Vec<&str> = LIBRARIES
-        .iter()
-        .filter_map(HumeLibrary::runtime_file)
-        .collect();
-    assert_eq!(listed, provided);
+fn the_runtime_files_are_each_runtime_library_and_the_languages_before_the_grammars() {
+    assert_eq!(
+        runtime_files().collect::<Vec<_>>(),
+        [
+            RuntimeFile::Library("prelude"),
+            RuntimeFile::Library("shells"),
+            RuntimeFile::Script("languages"),
+            RuntimeFile::Library("grammars"),
+        ]
+    );
 }
 
 #[test]
@@ -257,7 +254,7 @@ fn every_shipped_runtime_file_loads_and_each_library_exports_what_its_row_lists(
         ..Dirs::none()
     });
     let mut editor = RecordingHost::new();
-    for &file in RUNTIME_FILES {
+    for file in runtime_files() {
         host.eval_runtime(file, 10_000, &mut editor)
             .unwrap_or_else(|error| panic!("{file:?}: {}", error.message));
     }
@@ -282,7 +279,7 @@ fn a_runtime_file_is_nothing_with_no_runtime_directory_or_no_file() {
     let runtime = tempfile::tempdir().expect("a temp dir");
     let mut in_empty = plain_host(&runtime_dirs(&runtime));
     let mut store = CommandStoreHost::default();
-    for &file in RUNTIME_FILES {
+    for file in runtime_files() {
         for host in [&mut host, &mut in_empty] {
             let effects = host
                 .eval_runtime(file, 1000, &mut store)

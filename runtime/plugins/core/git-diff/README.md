@@ -15,8 +15,7 @@ that element.
   #:config (hashmap (make-default-comparator) 'signs #t 'inline #f 'ref "HEAD" 'branch-style 'parens))
 ```
 
-- **Depends on:** `core:stdlib`, at load time for config validation and at runtime for
-  rendering.
+- **Depends on:** `core:stdlib`, at load time for config validation.
 - **Activates on:** the first `on-buffer-open`, either typed command, or any `git-diff/*`
   command below (`manifest.scm`).
 - **User docs:** [core:git-diff](https://cvlmtg.github.io/HUME/core-plugins/git-diff.html).

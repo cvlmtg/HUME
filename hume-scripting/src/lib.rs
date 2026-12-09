@@ -58,7 +58,7 @@ pub use ids::{DocPos, DocRange, DocUri, ServerRef};
 pub use keys::parse_key_stream;
 pub use lazy::PluginStatus;
 pub use rooted::{Callback, Rooted, ScriptCall};
-pub use scheme_host::{HeldHandlers, RUNTIME_FILES, RuntimeFile, SchemeHost, ScriptClock};
+pub use scheme_host::{HeldHandlers, RuntimeFile, SchemeHost, ScriptClock, runtime_files};
 pub use types::{
     CapabilityQuery, ConcealOverlaps, ConcealSpec, ConcealSpecSpan, ConcealSpecText, DocSpan,
     Effect, EvalError, GrammarReg, LspErrKind, LspRoute, LspServerStatusEntry, LspServerTarget,

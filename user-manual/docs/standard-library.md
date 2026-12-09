@@ -89,6 +89,7 @@ Use these for a typed command that lists things, since a list longer than one li
 | Call | Effect |
 |------|--------|
 | `stdlib/split-words` | `(call! "stdlib/split-words" pane str)`{.sig} Every word in `str`, split by `pane`'s buffer's own `word-chars` setting |
+| `stdlib/whitespace-words` | `(call! "stdlib/whitespace-words" str)`{.sig} Every run of non-whitespace characters in `str` |
 
 This is `(split-words str (get-buffer-option pane "word-chars"))`, so a word here is what the `w`/`b` motions and word text objects would select in that buffer.
 

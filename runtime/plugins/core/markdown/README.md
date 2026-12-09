@@ -15,8 +15,7 @@ select cells and columns and move rows and columns.
 (load-plugin! "core:markdown" #:config (hashmap (make-default-comparator) 'preview #t 'rule-width 40))
 ```
 
-- **Depends on:** `core:stdlib`, for config validation, list concatenation and its
-  selection queries.
+- **Depends on:** `core:stdlib`, for config validation and its selection queries.
 - **Activates on:** the first `markdown` buffer, or any command in `manifest.scm`, a
   Markdown popup's `format-text/markdown` call included. A `#:languages` manifest may list
   no buffer event, so it lists none.

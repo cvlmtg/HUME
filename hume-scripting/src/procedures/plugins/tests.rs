@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::rc::Rc;
 
 use super::*;
@@ -9,10 +9,6 @@ use crate::testing::test_support::RunHarness;
 
 fn main_entry(plugin: &str) -> EntryId {
     EntryId::main(PluginId::parse(plugin).unwrap())
-}
-
-fn path_text(path: &Path) -> Result<String, String> {
-    Ok(path.to_string_lossy().into_owned())
 }
 
 /// A harness whose registry holds the main entry of `plugin` in `state`.
@@ -39,12 +35,7 @@ fn beginning_a_declared_entry_gives_its_path_and_opens_its_body() {
     let path = PathBuf::from("plugins/p/plugin.scm");
     let mut harness = harness_with("core:p", PluginState::Declared { path: path.clone() });
 
-    let begun = begin_lazy_activation(
-        &mut harness.run(),
-        "core:p",
-        Some("plugin.scm".to_owned()),
-        path_text,
-    );
+    let begun = begin_lazy_activation(&mut harness.run(), "core:p", Some("plugin.scm".to_owned()));
 
     assert_eq!(begun, Ok(Some(path.to_string_lossy().into_owned())));
     assert!(matches!(
@@ -63,7 +54,7 @@ fn an_entry_begins_one_body_below_the_depth_cap() {
         harness.push_body(main_entry("core:dummy"));
     }
 
-    let begun = begin_lazy_activation(&mut harness.run(), "core:ok", None, path_text);
+    let begun = begin_lazy_activation(&mut harness.run(), "core:ok", None);
 
     assert!(matches!(begun, Ok(Some(_))), "{begun:?}");
     assert!(matches!(
@@ -85,7 +76,7 @@ fn leaving_a_call_with_a_body_open_above_it_fails_that_body() {
         run.host.push_body(id.clone());
         run.mark_effects();
 
-        leave_command(&mut run, &mut failures, depth, |text| text);
+        leave_command(&mut run, &mut failures, depth);
 
         assert_eq!(run.host.attribution().len(), depth);
     }
@@ -105,14 +96,7 @@ fn end_session_returns_the_first_write_the_read_only_scope_refused() {
     assert!(run.check_write().is_err());
 
     let mut failures: Vec<(EntryId, String)> = Vec::new();
-    let refusal = end_session(
-        &mut run,
-        &mut failures,
-        depth,
-        OpenActivations::Fail(None),
-        |text| text,
-        |failure| failure,
-    );
+    let refusal = end_session(&mut run, &mut failures, depth, OpenActivations::Fail(None));
 
     assert_eq!(
         refusal.as_deref(),

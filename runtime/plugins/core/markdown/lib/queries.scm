@@ -121,7 +121,7 @@
   (scope md-preview/conceal-scope)
   (reveal md-preview/conceal-reveal))
 
-;;; `c` as the hash `set-conceals!` takes, its absent keys left out.
+;;; `c` as the hashmap `set-conceals!` takes, its absent keys left out.
 (define (md-preview/conceal->hash c)
   (let ([start (md-preview/conceal-start c)]
         [end (md-preview/conceal-end c)]
@@ -161,7 +161,7 @@
                       (min end (md-preview/conceal-end (car cs)))
                       (cons (or (md-preview/conceal-text (car cs)) "") (cons (slice at from) out)))])))))
 
-;;; `items` in a hash by `(key item)`, each key's items in order.
+;;; `items` in a hashmap by `(key item)`, each key's items in order.
 (define (md-preview/group-by key items)
   (fold (lambda (item groups)
            (let ([k (key item)])

@@ -233,9 +233,8 @@ is one word wherever `word-chars` includes `-`.
 
 ## Implementation notes
 
-- `bw/updated-set` intersects the words to remove with the set before `set-difference`,
-  so a twin the set never held (`ix` for `Ix`, when only `ıx` added `Ix`) is not among
-  them.
+- `bw/updated-set` removes the words that are gone and those of their twins the set
+  holds (`ix` for `Ix`), taken as the intersection of the set with both.
 - `bw/walk!` clamps the backward window's upper bound to the live line count, as it does
   the forward window's. `buffer-lines` raises on a range past the end rather than clamping,
   and a buffer can shrink between ticks.

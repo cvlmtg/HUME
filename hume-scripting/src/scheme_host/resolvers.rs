@@ -49,7 +49,7 @@ pub(super) fn library_source(
     let library = libraries
         .iter()
         .find(|library| {
-            library.source.is_some()
+            library.source().is_some()
                 && library.name().len() == name.len()
                 && library.name().iter().zip(name).all(|(shipped, part)| {
                     matches!(part, LibraryNamePart::Identifier(identifier) if **identifier == **shipped)

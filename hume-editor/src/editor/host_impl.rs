@@ -84,7 +84,7 @@ impl<'a> EditorHostImpl<'a> {
     /// and `Editor::activate_and_register`'s runtime lazy-plugin activation.
     /// Unlike `full`, has no LSP/timer access:
     /// none of these three eval kinds reach an LSP or timer builtin
-    /// (`require_cmd_ctx!` blocks command-mode builtins during init; lazy
+    /// (`RunState::require_cmd` blocks command-mode builtins during init; lazy
     /// activation's body may itself later call a real command via `call!`,
     /// which re-enters through `full`, not this path).
     ///

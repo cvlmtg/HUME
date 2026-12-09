@@ -86,8 +86,8 @@ const LAYERS_SOURCE: &str = "(hume layers)";
 /// stem.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RuntimeFile {
-    /// The declarations of the library `(hume <name>)`, which every script
-    /// finds imported once the file has loaded.
+    /// The declarations of the library `(hume <name>)`, which `init.scm`
+    /// and every plugin find imported once the file has loaded.
     Library(&'static str),
     /// Forms evaluated in the environment HUME's runtime scripts share.
     Script(&'static str),
@@ -100,13 +100,13 @@ impl RuntimeFile {
     }
 }
 
-/// The runtime files, in the order HUME evaluates them before `init.scm`.
-pub const RUNTIME_FILES: &[RuntimeFile] = &[
-    RuntimeFile::Library("prelude"),
-    RuntimeFile::Library("shells"),
-    RuntimeFile::Script("languages"),
-    RuntimeFile::Library("grammars"),
-];
+/// The runtime files, in the order HUME evaluates them before `init.scm`:
+/// the file of each runtime library, after the script its declarations need.
+pub fn runtime_files() -> impl Iterator<Item = RuntimeFile> {
+    libraries::LIBRARIES
+        .iter()
+        .flat_map(libraries::HumeLibrary::runtime_files)
+}
 
 /// How a run that returned no value ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -607,7 +607,7 @@ impl SchemeHost {
     ) -> Result<Vec<Effect>, EvalError> {
         let base = Provenance::invoked_by_user(Rc::clone(proc.owner()));
         let start = self.effects.len();
-        let outcome = self.call_proc(proc.proc(), args, None, base, host);
+        let outcome = self.call_proc(proc.proc(self), args, None, base, host);
         self.settle(start, outcome)
     }
 
@@ -848,8 +848,13 @@ impl SchemeHost {
             ScriptValue::Held(parsed),
         ];
         let base = Provenance::own(Owner::clone(proc.owner()));
-        let value =
-            self.read_only_call(proc.proc(), args, base, ReadOnlySession::Rendering, host)?;
+        let value = self.read_only_call(
+            proc.proc(self),
+            args,
+            base,
+            ReadOnlySession::Rendering,
+            host,
+        )?;
         let heap = self.interpreter.heap();
         libraries::editor::decorations::text_format(
             heap,
@@ -885,7 +890,7 @@ impl SchemeHost {
         let config = self.read_only_value(start, outcome)?;
         let heap = self.interpreter.heap();
         libraries::editor::syntax::bundled_language_fields(heap, heap.rooted(config.scheme()))
-            .map_err(|e| format!("{name}.scm: {}", report::error_line(heap, &e)))
+            .map_err(|e| report::error_line(heap, &e))
     }
 
     /// Calls `proc` with `args`, credited as `base`, in a run read-only
@@ -1138,7 +1143,7 @@ impl SchemeHost {
             OpenActivations::Fail(ended.reason)
         };
         let (run, failures) = ctx.run_and_failures();
-        let refusal = end_session(run, failures, depth, open, |text| text, |text| text);
+        let refusal = end_session(run, failures, depth, open);
         drop(ctx);
         self.output.borrow_mut().end_line();
         match (ended.outcome, refusal) {

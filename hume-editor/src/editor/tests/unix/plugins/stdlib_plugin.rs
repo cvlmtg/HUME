@@ -985,6 +985,24 @@ fn core_stdlib_verify_sha256_compares_case_insensitively() {
     assert!(result.is_ok(), "{result:?}");
 }
 
+/// `stdlib/whitespace-words` splits at every run of whitespace, tabs and
+/// line breaks included, and keeps punctuation inside a word.
+#[test]
+fn core_stdlib_whitespace_words_splits_at_whitespace_runs() {
+    let (mut ed, mut host, _guard, _init_dir) = setup_stdlib_editor();
+
+    let assertions = format!(
+        r#"{SCHEME_CHECK}
+(check "spaces" (call! "stdlib/whitespace-words" "a  b c") '("a" "b" "c"))
+(check "tabs and breaks" (call! "stdlib/whitespace-words" " x\ty\n\nz-1.0 ") '("x" "y" "z-1.0"))
+(check "blank" (call! "stdlib/whitespace-words" " \t\n") '())
+"#
+    );
+
+    let result = eval(&mut ed, &mut host, &assertions);
+    assert!(result.is_ok(), "{result:?}");
+}
+
 /// Off Windows, `stdlib/find-extractor` finds `tar` for a tar archive and
 /// `unzip` for a zip archive on the search path, and raises for a format it
 /// does not extract.

@@ -323,8 +323,8 @@ impl MappableCommand {
         }
     }
 
-    /// Whether a script can reach this command, by `call!` or by its bare
-    /// binding. A [`CmdMeta::key_only`] command runs only from a key.
+    /// Whether a script can reach this command with `call!`. A
+    /// [`CmdMeta::key_only`] command runs only from a key.
     pub(in crate::editor) fn runs_from_script(&self) -> bool {
         match self {
             Self::Native(cmd) => !cmd.meta().key_only,
@@ -621,8 +621,8 @@ pub(in crate::editor) enum ArgExpansion {
     Verbatim,
 }
 
-/// How a [`TypedCommand`] executes when dispatched from `:`. A typed command
-/// has no bare Scheme binding: `Script`/`Lazy` mean its body is a Scheme lambda
+/// How a [`TypedCommand`] executes when dispatched from `:`. `call!` does
+/// not reach a typed command: `Script`/`Lazy` mean its body is a Scheme lambda
 /// from `(define-typed-command! …)`, run only from the `:` line.
 pub(in crate::editor) enum TypedBody {
     /// A command implemented in Rust. Receives the editor, the pane focused

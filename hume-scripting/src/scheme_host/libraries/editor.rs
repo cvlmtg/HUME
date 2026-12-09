@@ -52,10 +52,10 @@
 //! `done`, the loading of a runtime script into the environment HUME's own
 //! scripts share, and the reader of a language's bundled data file.
 //! `%bundled-language-config` reads `scheme/languages/<name>.scm` of the
-//! runtime directory with `read-data-file` and checks it: a list of entries,
-//! each a known key with a body of the key's shape, no key twice. It answers
-//! the entries, or `#f` when there is no runtime directory or no file, and
-//! raises an error that names the file for a malformed one.
+//! runtime directory with `read-data-file`. It answers the pair of the
+//! file's path and the datum read, which `syntax::bundled_language_fields`
+//! checks, or `#f` when there is no runtime directory or no file, and
+//! raises an error that names the file for one that does not read.
 //!
 //! Each group of procedures is a module of its own with a `NATIVES` table of
 //! the natives `(hume editor)` exports and, where the group has them, a

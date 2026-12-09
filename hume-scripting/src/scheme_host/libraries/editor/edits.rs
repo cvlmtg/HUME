@@ -210,7 +210,7 @@ fn goto_location(
     Ok(
         match edits::goto_location(ctx, pane, target).map_err(raise)? {
             Some(landed) => heap.alloc_opaque(ScriptPane(landed)),
-            None => Value::Bool(false),
+            None => convert::ABSENT,
         },
     )
 }
@@ -329,18 +329,19 @@ fn paste_result(
     heap: &mut Heap,
     arguments: &[Value],
 ) -> Result<Value, Error> {
-    let answer = match arguments[0] {
-        Value::Bool(false) | Value::String(_) => Ok(()),
-        other => Err(report::written(heap, other)),
+    let answer = match decode::optional(arguments[0], Ok)? {
+        None | Some(Value::String(_)) => Ok(()),
+        Some(other) => Err(report::written(heap, other)),
     };
     Ok(if edits::paste_result(ctx, answer) {
         arguments[0]
     } else {
-        Value::Bool(false)
+        convert::ABSENT
     })
 }
 
 /// `(%paste-handler-failed! message)`: see [`edits::paste_handler_failed`].
+/// `message` is the report of what the handler raised.
 fn paste_handler_failed(
     ctx: &mut ScriptCtx<'_>,
     heap: &mut Heap,

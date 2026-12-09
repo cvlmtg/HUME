@@ -16,7 +16,7 @@ fn text_document(doc: DocUri) -> ScriptValue {
 
 /// `{"textDocument" {"uri"} "position" <position>}`: a position stays an
 /// opaque value until the request is sent.
-pub(crate) fn position_params_value(params: PositionParams) -> ScriptValue {
+fn position_params_value(params: PositionParams) -> ScriptValue {
     ScriptValue::StringKeyed(vec![
         ("textDocument", text_document(params.doc)),
         ("position", ScriptValue::Doc(DocSpan::Pos(params.pos))),

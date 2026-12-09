@@ -85,7 +85,7 @@ pub enum KeymapTarget {
 /// (`%arm-inline-output!`, `%restore-inline-output!`, `%start-paste-finish!`)
 /// return without one.
 /// Command-mode-only and init-only builtins are gated per registration by
-/// `errors::require_cmd` and `errors::require_config`.
+/// `RunState::require_cmd` and `RunState::require_config`.
 pub trait EditorHost {
     // ── Optional capability accessors ────────────────────────────────────────
     /// Cursor-anchored popup / selection menu / bottom drawer / minibuffer

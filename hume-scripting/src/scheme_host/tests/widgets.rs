@@ -213,6 +213,30 @@ fn show_menu_hands_the_host_its_rows_payloads_and_procedure() {
     holds_on(&mut host, &mut editor, "(eq? chosen 'y)");
 }
 
+/// R7RS §6.4: a list is a chain of pairs, so a row written as a list is
+/// the pair of its first element and the list of the rest.
+#[test]
+fn a_row_written_as_a_proper_list_is_the_pair_of_its_display_and_its_tail() {
+    let (mut host, mut editor) = opened();
+    run_on(
+        &mut host,
+        &mut editor,
+        r#"(define chosen #f)
+           (show-menu! (open-pane) (list (list "a" "b")) (lambda (item) (set! chosen item)))"#,
+    );
+    assert_eq!(
+        editor.calls,
+        [Call::ShowMenu {
+            pane: editor.pane(),
+            items: vec![plain("a")],
+        }]
+    );
+    let payload = editor.handed.payloads[0].clone();
+    call_handed(&mut host, &mut editor, 0, vec![ScriptValue::Held(payload)])
+        .expect("the procedure returns");
+    holds_on(&mut host, &mut editor, r#"(equal? chosen '("b"))"#);
+}
+
 #[test]
 fn a_menu_row_and_its_text_and_scopes_may_be_symbols_read_as_their_names() {
     let (mut host, mut editor) = opened();

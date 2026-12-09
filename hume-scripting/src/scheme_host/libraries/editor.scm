@@ -116,7 +116,7 @@
       (dynamic-wind
         (lambda () #t)
         (lambda ()
-          (guard (e (#t (%paste-handler-failed! (error-text e)) #f))
+          (guard (e (#t (%paste-handler-failed! (%error-report e)) #f))
             (%paste-result ((car entered) pane text replaced))))
         (lambda () (%leave-command! (cdr entered))))))
 
@@ -157,54 +157,13 @@
         (source token query))
       token))
 
-  (define (%language-data-all? ok? items)
-    (or (null? items) (and (ok? (car items)) (%language-data-all? ok? (cdr items)))))
-
-  (define (%language-data-file name)
-    (let ((runtime (runtime-dir)))
-      (and runtime (data-file (path-join runtime "scheme" "languages") name))))
-
-  (define (%language-data-strings? items)
-    (and (list? items) (%language-data-all? string? items)))
-
-  (define (%language-data-string-pair? item)
-    (and (pair? item) (string? (car item)) (string? (cdr item))))
-
-  (define (%language-data-entry-problem key body)
-    (cond
-      ((equal? key 'comment-tokens)
-       (and (not (%language-data-strings? body)) "comment-tokens must be strings"))
-      ((equal? key 'block-comment-tokens)
-       (and (not (and (list? body) (%language-data-all? %language-data-string-pair? body)))
-            "block-comment-tokens must be (start . end) string pairs"))
-      ((equal? key 'language-id)
-       (and (not (string? body)) "language-id must be (language-id . \"id\")"))
-      ((equal? key 'roots)
-       (and (not (%language-data-strings? body)) "roots must be strings"))
-      (else (string-append "unknown key " (symbol->string key)))))
-
-  (define (%check-language-data path entries)
-    (define (fail reason) (error (string-append path ": " reason)))
-    (unless (list? entries) (fail "expected a list of entries"))
-    (let loop ((rest entries) (seen '()))
-      (unless (null? rest)
-        (let ((entry (car rest)))
-          (unless (and (pair? entry) (symbol? (car entry)))
-            (fail "an entry must start with a key symbol"))
-          (let* ((key (car entry))
-                 (problem (%language-data-entry-problem key (cdr entry))))
-            (when (member key seen)
-              (fail (string-append (symbol->string key) " appears twice")))
-            (when problem (fail problem))
-            (loop (cdr rest) (cons key seen))))))
-    entries)
-
   (define (%bundled-language-config name)
-    (let ((path (%language-data-file name)))
-      (and path
-           (fold (lambda (entry fields) (hashmap-set fields (car entry) (cdr entry)))
-                 (hashmap (make-default-comparator))
-                 (%check-language-data path (read-data-file path))))))
+    (let* ((languages (%languages-dir))
+           (path (and languages (data-file languages name))))
+      (and path (cons path (read-data-file path)))))
 
-  (%host-procedures! %activate-plugin-inline! %finish-paste! %call-held-handler
-                     %bundled-language-config %load-runtime-script))
+  (%host-procedures! #:activate-plugin %activate-plugin-inline!
+                     #:finish-paste %finish-paste!
+                     #:call-held-handler %call-held-handler
+                     #:bundled-language-config %bundled-language-config
+                     #:load-runtime-script %load-runtime-script))

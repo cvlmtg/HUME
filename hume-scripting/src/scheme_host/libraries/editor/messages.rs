@@ -1,5 +1,6 @@
 //! The messages and errors group of `(hume editor)`: `error-text`, `log!` and
-//! `command-exists?`.
+//! `command-exists?`, and the report `editor.scm` logs a failure it contains
+//! with.
 
 use hume_core::Severity;
 use hume_scheme::{Arity, Error, Heap, Native, Value};
@@ -13,9 +14,26 @@ pub(in crate::scheme_host) const NATIVES: &[Native<ScriptEmbedding>] = &[
     Native::<ScriptEmbedding>::new("command-exists?", Arity::Exactly(1), command_exists),
 ];
 
+pub(in crate::scheme_host) const PRIVATE: &[Native<ScriptEmbedding>] =
+    &[Native::<ScriptEmbedding>::new(
+        "%error-report",
+        Arity::Exactly(1),
+        error_report,
+    )];
+
 /// `(error-text value)`: see [`report::error_text`].
 fn error_text(_: &mut ScriptCtx<'_>, heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
     let text = report::error_text(heap, arguments[0]);
+    Ok(Value::String(heap.alloc_string(text)))
+}
+
+/// `(%error-report value)`: see [`report::error_report`].
+fn error_report(
+    _: &mut ScriptCtx<'_>,
+    heap: &mut Heap,
+    arguments: &[Value],
+) -> Result<Value, Error> {
+    let text = report::error_report(heap, arguments[0]);
     Ok(Value::String(heap.alloc_string(text)))
 }
 

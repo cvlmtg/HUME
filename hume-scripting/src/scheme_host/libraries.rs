@@ -6,7 +6,7 @@ use hume_scheme::{
     Error, Heap, Interpreter, LibraryNamePart, NamedParameter, Native, Value, provided_libraries,
 };
 
-use super::{ScriptEmbedding, convert};
+use super::{RuntimeFile, ScriptEmbedding, convert};
 use crate::ScriptValue;
 use crate::procedures::fs::FsError;
 
@@ -57,9 +57,12 @@ pub(super) mod text;
 pub(super) enum SourceText {
     /// Compiled into HUME.
     Embedded(&'static str),
-    /// The file `scheme/<name>.scm` of the runtime directory, which
+    /// The file `scheme/<name>.scm` of the runtime directory, `<name>` the
+    /// last member of the library's name, which
     /// [`SchemeHost::eval_runtime`](super::SchemeHost::eval_runtime) loads.
-    Runtime(&'static str),
+    /// `after` is the runtime script that runs before it, if its
+    /// declarations need one.
+    Runtime { after: Option<&'static str> },
 }
 
 /// The source library a [`HumeLibrary`] has, whose procedures are written in
@@ -84,30 +87,52 @@ pub(super) struct NativeLibrary {
     pub(super) private: &'static [&'static [Native<ScriptEmbedding>]],
 }
 
-/// One library HUME provides: a library of natives, a source library, or a
-/// source library over a library of natives.
-pub(super) struct HumeLibrary {
-    pub(super) natives: Option<NativeLibrary>,
-    pub(super) source: Option<SourceLibrary>,
+/// One library HUME provides.
+pub(super) enum HumeLibrary {
+    /// A library of natives.
+    Natives(NativeLibrary),
+    /// A source library.
+    Source(SourceLibrary),
+    /// A source library over a library of natives.
+    Both {
+        natives: NativeLibrary,
+        source: SourceLibrary,
+    },
 }
 
 impl HumeLibrary {
+    pub(super) fn natives(&self) -> Option<&NativeLibrary> {
+        match self {
+            Self::Natives(natives) | Self::Both { natives, .. } => Some(natives),
+            Self::Source(_) => None,
+        }
+    }
+
+    pub(super) fn source(&self) -> Option<&SourceLibrary> {
+        match self {
+            Self::Source(source) | Self::Both { source, .. } => Some(source),
+            Self::Natives(_) => None,
+        }
+    }
+
     /// The members of the name scripts import the library by: its source
     /// library's when it has one, its library of natives' otherwise.
     pub(super) fn name(&self) -> &'static [&'static str] {
-        match (&self.source, &self.natives) {
-            (Some(source), _) => source.name,
-            (None, Some(natives)) => natives.name,
-            (None, None) => panic!("a library has natives or a source"),
+        match self {
+            Self::Source(source) | Self::Both { source, .. } => source.name,
+            Self::Natives(natives) => natives.name,
         }
     }
 
     /// Every name a script imports from the library: its exported natives,
     /// then what its Scheme defines.
     pub(super) fn exported_names(&self) -> impl Iterator<Item = &'static str> {
-        let scheme = self.source.iter().flat_map(|source| source.scheme_exports);
-        self.natives
-            .iter()
+        let scheme = self
+            .source()
+            .into_iter()
+            .flat_map(|source| source.scheme_exports);
+        self.natives()
+            .into_iter()
             .flat_map(|natives| natives.exported)
             .flat_map(|table| table.iter().map(Native::name))
             .chain(scheme.copied())
@@ -116,10 +141,25 @@ impl HumeLibrary {
     /// The runtime file the library's declarations are in, `None` for a
     /// library compiled into HUME.
     pub(super) fn runtime_file(&self) -> Option<&'static str> {
-        match self.source.as_ref()?.text {
-            SourceText::Runtime(name) => Some(name),
+        let source = self.source()?;
+        match source.text {
+            SourceText::Runtime { .. } => source.name.last().copied(),
             SourceText::Embedded(_) => None,
         }
+    }
+
+    /// The runtime files HUME evaluates for the library, in order: the
+    /// script its declarations need, then its own file. None for a library
+    /// compiled into HUME.
+    pub(super) fn runtime_files(&self) -> impl Iterator<Item = RuntimeFile> + use<> {
+        let script = match self.source().map(|source| &source.text) {
+            Some(SourceText::Runtime { after }) => *after,
+            Some(SourceText::Embedded(_)) | None => None,
+        };
+        script
+            .map(RuntimeFile::Script)
+            .into_iter()
+            .chain(self.runtime_file().map(RuntimeFile::Library))
     }
 }
 
@@ -128,53 +168,47 @@ const fn natives_only(
     name: &'static [&'static str],
     exported: &'static [&'static [Native<ScriptEmbedding>]],
 ) -> HumeLibrary {
-    HumeLibrary {
-        natives: Some(NativeLibrary {
-            name,
-            exported,
-            private: &[],
-        }),
-        source: None,
-    }
+    HumeLibrary::Natives(NativeLibrary {
+        name,
+        exported,
+        private: &[],
+    })
 }
 
-/// The library `(hume <name>)` whose declarations are the runtime file
-/// `scheme/<name>.scm`, exporting `scheme_exports`.
+/// The library `name` whose declarations are a runtime file, loaded after
+/// the runtime script `after` when it names one, exporting `scheme_exports`.
 const fn runtime(
     name: &'static [&'static str],
-    file: &'static str,
+    after: Option<&'static str>,
     scheme_exports: &'static [&'static str],
 ) -> HumeLibrary {
-    HumeLibrary {
-        natives: None,
-        source: Some(SourceLibrary {
-            name,
-            scheme_exports,
-            text: SourceText::Runtime(file),
-        }),
-    }
+    HumeLibrary::Source(SourceLibrary {
+        name,
+        scheme_exports,
+        text: SourceText::Runtime { after },
+    })
 }
 
 /// Every library HUME provides. A runtime library comes after the libraries
 /// its declarations import.
 pub(super) const LIBRARIES: &[HumeLibrary] = &[
-    HumeLibrary {
-        natives: Some(NativeLibrary {
+    HumeLibrary::Both {
+        natives: NativeLibrary {
             name: fs::NAME,
             exported: &[fs::NATIVES],
             private: &[],
-        }),
-        source: Some(SourceLibrary {
+        },
+        source: SourceLibrary {
             name: fs::SOURCE_NAME,
             scheme_exports: &["read-data-file"],
             text: SourceText::Embedded(include_str!("libraries/fs.scm")),
-        }),
+        },
     },
     natives_only(platform::NAME, &[platform::NATIVES]),
     natives_only(process::NAME, &[process::NATIVES]),
     natives_only(text::NAME, &[text::NATIVES]),
-    HumeLibrary {
-        natives: Some(NativeLibrary {
+    HumeLibrary::Both {
+        natives: NativeLibrary {
             name: editor::NAME,
             exported: &[
                 editor::messages::NATIVES,
@@ -199,10 +233,12 @@ pub(super) const LIBRARIES: &[HumeLibrary] = &[
                 editor::edits::PRIVATE,
                 editor::hooks::PRIVATE,
                 editor::host::PRIVATE,
+                editor::messages::PRIVATE,
+                editor::syntax::PRIVATE,
                 editor::ui::PRIVATE,
             ],
-        }),
-        source: Some(SourceLibrary {
+        },
+        source: SourceLibrary {
             name: editor::SOURCE_NAME,
             scheme_exports: &[
                 "debounce",
@@ -214,11 +250,11 @@ pub(super) const LIBRARIES: &[HumeLibrary] = &[
                 "picker-command-source",
             ],
             text: SourceText::Embedded(include_str!("libraries/editor.scm")),
-        }),
+        },
     },
     runtime(
         &["hume", "prelude"],
-        "prelude",
+        None,
         &[
             "bind-keys!",
             "bind-keys-extend!",
@@ -228,7 +264,7 @@ pub(super) const LIBRARIES: &[HumeLibrary] = &[
     ),
     runtime(
         &["hume", "shells"],
-        "shells",
+        None,
         &[
             "register-shell-dialect!",
             "shell-word",
@@ -250,9 +286,11 @@ pub(super) const LIBRARIES: &[HumeLibrary] = &[
             "shell/cmd-write",
         ],
     ),
+    // Its body registers the installed grammars, for the languages
+    // `languages.scm` defines.
     runtime(
         &["hume", "grammars"],
-        "grammars",
+        Some("languages"),
         &[
             "grammars-dir",
             "grammar-dir",
@@ -277,7 +315,7 @@ pub(super) const LIBRARIES: &[HumeLibrary] = &[
 pub(super) fn embedded_source(source: &str) -> bool {
     LIBRARIES
         .iter()
-        .filter(|library| library.source.is_some() && library.runtime_file().is_none())
+        .filter(|library| library.source().is_some() && library.runtime_file().is_none())
         .any(|library| source == source_name(library))
 }
 
@@ -381,16 +419,15 @@ pub(super) fn string_literal(text: &str) -> String {
 /// position in that file. `None` for a library with no source, and for a
 /// runtime library with no runtime directory.
 pub(super) fn source(library: &HumeLibrary, runtime: Option<&Path>) -> Option<String> {
-    let source = library.source.as_ref()?;
+    let source = library.source()?;
     let import = library
-        .natives
-        .as_ref()
+        .natives()
         .map(|natives| format!("(import ({}))\n", natives.name.join(" ")))
         .unwrap_or_default();
-    let declarations = match source.text {
-        SourceText::Embedded(text) => text.to_owned(),
-        SourceText::Runtime(file) => {
-            let path = runtime_file_path(runtime?, file);
+    let declarations = match (&source.text, library.runtime_file()) {
+        (SourceText::Embedded(text), _) => (*text).to_owned(),
+        (SourceText::Runtime { .. }, file) => {
+            let path = runtime_file_path(runtime?, file?);
             format!(
                 "(include-library-declarations {})",
                 string_literal(&path.to_string_lossy())
@@ -459,10 +496,7 @@ fn raise_fs(error: FsError) -> Error {
 /// Defines the library of natives of each of `libraries` that has one in
 /// `interpreter`.
 pub(super) fn define(interpreter: &mut Interpreter<ScriptEmbedding>, libraries: &[HumeLibrary]) {
-    for library in libraries
-        .iter()
-        .filter_map(|library| library.natives.as_ref())
-    {
+    for library in libraries.iter().filter_map(HumeLibrary::natives) {
         let natives: Vec<Native<ScriptEmbedding>> = library
             .exported
             .iter()

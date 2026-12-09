@@ -77,7 +77,7 @@ impl Editor {
         // parse or evaluate is an error reported separately.
         //
         // Each evaluation gets a fresh EditorHostImpl over `state` + `view`.
-        for &file in hume_scripting::RUNTIME_FILES {
+        for file in hume_scripting::runtime_files() {
             self.eval_runtime_file(&mut host, file);
         }
         // `Skipped` (`--no-config`) and `NoConfigDir` both mean there's no

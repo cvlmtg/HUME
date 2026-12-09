@@ -5,7 +5,7 @@ use hume_scheme::{Arity, Error, Heap, Native, Value};
 
 use crate::procedures::registers;
 use crate::scheme_host::libraries::{raise, string_list};
-use crate::scheme_host::{ScriptCtx, ScriptEmbedding, decode};
+use crate::scheme_host::{ScriptCtx, ScriptEmbedding, convert, decode};
 
 pub(in crate::scheme_host) const NATIVES: &[Native<ScriptEmbedding>] = &[
     Native::<ScriptEmbedding>::new("read-register", Arity::Exactly(1), read_register),
@@ -23,7 +23,7 @@ fn read_register(
     let name = decode::string(heap, arguments[0], "name")?;
     Ok(match registers::read_register(ctx, &name).map_err(raise)? {
         Some(values) => string_list(heap, values),
-        None => Value::Bool(false),
+        None => convert::ABSENT,
     })
 }
 

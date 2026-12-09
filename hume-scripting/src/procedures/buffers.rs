@@ -345,7 +345,7 @@ pub(crate) fn line_to_char_offset(
 /// Opens `path` as a buffer, or finds it when it is open already; the handle
 /// has no pane and the focused pane stays where it is.
 ///
-/// Language detection can't run inline (it needs a script engine this host
+/// Language detection can't run inline (it needs the script host, which this host
 /// does not hold), so the editor-side open chokepoint
 /// (`buffer::lifecycle::open_and_notify`) queues it onto
 /// `EditorState.pending_language_detection` instead; `Editor::
