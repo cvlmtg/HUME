@@ -3,7 +3,7 @@
 //! `AttributionStack` tracks whose code is running; `RunState::owner` reads
 //! it. The owner is recorded with every proc a script hands HUME (a
 //! command, a hook handler, a callback), so the proc runs as the code that
-//! defined it, and is exposed to Steel via `(command-plugin …)`.
+//! defined it, and is exposed to Scheme via `(command-plugin …)`.
 
 use std::fmt;
 use std::hash::{Hash, Hasher};
@@ -312,9 +312,9 @@ enum Frame {
 }
 
 /// The frames of attributed code currently running, persistent on
-/// `ScriptingHost` and empty between sessions. A session's own owner, the
-/// owner of whatever Rust started it, is `SteelCtx`'s and sits below every
-/// frame the session pushes.
+/// `SchemeHost` and empty between sessions. A session's own owner, the
+/// owner of whatever Rust started it, is the run state's and sits below
+/// every frame the session pushes.
 #[derive(Debug, Default)]
 pub(crate) struct AttributionStack {
     frames: Vec<Frame>,

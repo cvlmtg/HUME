@@ -1,4 +1,4 @@
-//! Hook registry for the Steel scripting layer.
+//! Hook registry for the Scheme scripting layer.
 //!
 //! Plugins register handlers via `(register-hook! 'hook-name proc)`, or a
 //! keyed one via `register-lsp-notification-hook!`. When the editor fires an
@@ -8,7 +8,7 @@
 //! Name-keyed, not enum-keyed: this crate has no compiled-in knowledge of
 //! which event names exist. That's `hume-editor`'s `EditorEvent`, reached
 //! only through `EditorHost::events().known_event_names()` for validation.
-//! See `builtins::hooks::register_hook` and `procedures::plugins::declare_plugin`.
+//! See `procedures::hooks` and `procedures::plugins::declare_plugin`.
 
 use std::rc::Rc;
 
@@ -56,7 +56,7 @@ impl HookEntry {
     }
 }
 
-/// Persistent per-hook handler lists, held on [`super::ScriptingHost`].
+/// Persistent per-hook handler lists, held on [`super::SchemeHost`].
 #[derive(Debug, Default)]
 pub(crate) struct HookRegistry {
     handlers: FxHashMap<String, Vec<HookEntry>>,

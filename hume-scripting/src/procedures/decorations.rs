@@ -1,4 +1,4 @@
-//! The decoration and diagnostic procedures both script hosts share: the
+//! The decoration and diagnostic procedures: the
 //! stores a plugin fills for a buffer (inlay hints, signs, virtual lines, EOL
 //! text, extra highlights, conceals, line backgrounds, statusline text) and
 //! the diagnostics pull API.

@@ -18,25 +18,6 @@ opt-level = 3
 [profile.dev.package.regex-cursor]
 opt-level = 3
 
-# Steel stack: Engine::new drops ~120 ms → ~107 ms in dev builds.
-[profile.dev.package.steel-core]
-opt-level = 3
-
-[profile.dev.package.steel-parser]
-opt-level = 3
-
-[profile.dev.package.steel-gen]
-opt-level = 3
-
-[profile.dev.package.steel-quickscope]
-opt-level = 3
-
-[profile.dev.package.im-rc]
-opt-level = 3
-
-[profile.dev.package.lasso]
-opt-level = 3
-
 [profile.release]
 lto = true
 strip = true
@@ -53,10 +34,9 @@ imara-diff = "0.2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 postcard = { version = "1", default-features = false, features = ["use-std"] }
-num-traits = "0.2"
 tree-sitter = "0.27"
 insta = "1.47"
+# The baseline hume-scheme's bench measures its workloads against.
 # unsandboxed-kernel: macro expansion runs on a copy of the kernel image
 # Engine::new already builds, instead of building a sandboxed second one.
-# Plugins are full-trust, so the sandbox restricts nothing they can't do.
 steel-core = { version = "0.8.3", features = ["custom-hash", "unsandboxed-kernel"] }

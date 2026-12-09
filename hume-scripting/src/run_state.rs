@@ -25,37 +25,21 @@ pub(crate) trait RunOutput {
     fn holds_port_text(&self) -> bool;
 }
 
-/// The Steel host's messages: they queue, and the terminal needs nothing
-/// written to it.
-impl RunOutput for Vec<(Severity, String)> {
-    fn log(&mut self, severity: Severity, text: String) {
-        self.push((severity, text));
-    }
-
-    fn release_to_terminal(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-
-    fn holds_port_text(&self) -> bool {
-        false
-    }
-}
-
 /// What a run of a scripting host reads and writes besides its interpreter:
 /// the editor, the persistent registries, the effect queue, the session the
 /// gates read and the plugin activation state. A procedure that takes one
 /// names no host.
 ///
 /// Persistent state (registries, attribution, effects, messages) is borrowed
-/// from [`super::HostState`]; the rest is owned by the run.
+/// from the host; the rest is owned by the run.
 ///
 /// Errors are text: a host raises them in its own error type.
 pub(crate) struct RunState<'a> {
     /// Access to all live editor state during evaluation, read-only while a
     /// read-only scope is open (see [`SessionHost`]).
     ///
-    /// In `EvalSession::Init`, `host.buffers()`'s methods are gated by the
-    /// `cmd` kind in `builtins!`'s registration table and never called; the
+    /// In `EvalSession::Init`, the natives that call `host.buffers()`'s
+    /// methods refuse first (`require_cmd`), so those are never called; the
     /// init-only method (`host.settings().set_global_option`) is always safe.
     pub(crate) host: SessionHost<'a>,
     /// The persistent registries (`hooks`, `lazy_registry`, `plugin_records`).
@@ -64,16 +48,16 @@ pub(crate) struct RunState<'a> {
     /// Where the run's messages go.
     output: &'a mut dyn RunOutput,
     /// Side effects queued this eval (and any eval this one is nested
-    /// inside), in the exact order they were pushed. Persistent on
-    /// `HostState`, borrowed here; each eval entry point drains its own
+    /// inside), in the exact order they were pushed. Persistent on the
+    /// host, borrowed here; each eval entry point drains its own
     /// contribution back out (see `types::Effect`, `push_effect`,
     /// `types::take_effects`).
     /// Private so that `push_effect`, which refuses while the session
     /// cannot change the editor, is its one writer.
     effects: &'a mut Vec<QueuedEffect>,
     /// Data/runtime directories (raw + display form), computed once by
-    /// `ScriptingHost::new`.
-    pub(crate) dirs: &'a crate::builtins::dirs::ScriptDirs,
+    /// `SchemeHost::new`.
+    pub(crate) dirs: &'a crate::dirs::ScriptDirs,
     /// Stops the session's budget while a call waits on the OS.
     budget: crate::watchdog::BudgetClock<'a>,
     /// Register prefix set by `(set-register-prefix! …)` and inherited by

@@ -1,7 +1,7 @@
 //! Lazy plugin loading data model.
 //!
-//! [`LazyRegistry`] is held on [`super::ScriptingHost`] and borrowed into
-//! [`super::SteelCtx`] during every eval.  It tracks each plugin's lifecycle
+//! [`LazyRegistry`] is held on [`super::SchemeHost`] and borrowed into
+//! the state of every run.  It tracks each plugin's lifecycle
 //! state, the event activation map consulted by event firing, and each
 //! entry's declared languages, consulted by language-set to activate lazy
 //! plugins on demand and kept as the entry's language scope.  Command activation
@@ -46,7 +46,7 @@ impl PluginState {
 
 /// A plugin's lifecycle state without its `Declared` path: the public view
 /// the editor reads to tell a declared lazy plugin from a loaded one,
-/// without reaching into `ScriptingHost` fields.
+/// without reaching into `SchemeHost` fields.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PluginStatus {
     /// Declared but not yet loaded.
@@ -61,8 +61,8 @@ pub enum PluginStatus {
 
 /// Persistent plugin state, activation map and declared languages.
 ///
-/// Borrowed into [`super::SteelCtx`] for the duration of each eval so that
-/// `%declare-plugin!` can write directly.
+/// Borrowed into a run's state for the duration of each eval so that
+/// `declare-plugin!` can write directly.
 ///
 /// Keys are **not** stored here; they use the ordinary keymap as trie leaves
 /// that point to command names.  The command name resolves through the

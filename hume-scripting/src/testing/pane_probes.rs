@@ -1,114 +1,167 @@
-//! A well-formed call to every builtin that checks a pane value: one list
-//! hume-scripting checks against the `builtins!` declarations and a closed
-//! buffer, and hume-editor checks against a real editor's panes.
+//! A well-formed call of every procedure that checks a pane value, with
+//! what the procedure needs of the pane: one list hume-scripting checks
+//! against a closed buffer and hume-editor checks against a real editor's
+//! panes.
 
-use std::collections::BTreeMap;
-
-pub use crate::procedures::panes::PaneNeed;
-
-/// A call to each builtin that checks a pane value, on a pane value bound to
-/// `p`, so only the pane can make it raise a pane error.
-const PANE_PROBES: &[&str] = &[
-    "(buffer-path p)",
-    "(buffer-display-path p)",
-    "(buffer-name p)",
-    "(buffer-dirty? p)",
-    "(buffer-read-only? p)",
-    "(buffer-text p)",
-    "(buffer-line-count p)",
-    "(buffer-char-count p)",
-    "(buffer-lines p)",
-    "(buffer-generation p)",
-    r#"(buffer-search p (regex "x"))"#,
-    r#"(word-search-pattern p "x")"#,
-    "(buffer-undo-tree p)",
-    "(buffer-panes p)",
-    "(char-offset->line p 0)",
-    "(line->char-offset p 0)",
-    "(close-buffer! p)",
-    r#"(set-buffer-option! p "indent-width" 4)"#,
-    r#"(get-buffer-option p "indent-width")"#,
-    r#"(attach-keymap! p "keys")"#,
-    r#"(detach-keymap! p "keys")"#,
-    r#"(diff-buffer-lines p "")"#,
-    "(buffer-revision-diff p 0)",
-    "(buffer-changes-since p #f)",
-    r#"(syntax-captures p "markdown" "(atx_heading) @h")"#,
-    "(fold-start? p 0)",
-    r#"(lsp-notify! p "m" (hashmap (make-default-comparator)))"#,
-    "(lsp-servers p)",
-    "(lsp-route p #:feature 'hover)",
-    "(lsp-document-params p)",
-    r#"(lsp-position->char-offset p (hashmap (make-default-comparator) "line" 0 "character" 0))"#,
-    r#"(lsp-range->char-range p
-             (hashmap (make-default-comparator) "start" (hashmap (make-default-comparator) "line" 0 "character" 0) "end" (hashmap (make-default-comparator) "line" 0 "character" 0)))"#,
-    "(lsp-stop! p)",
-    "(lsp-restart! p)",
-    r#"(set-attachment-hook-triggers! p "src" "server" 'completion (list #\.))"#,
-    r#"(set-attachment-completion-triggers! p "src" "server" 'completion (list #\.))"#,
-    r#"(set-inlay-hints! p "src" (list))"#,
-    r#"(register-sign-source! p "src" 0)"#,
-    r#"(unregister-sign-source! p "src")"#,
-    r#"(set-signs! p "src" (list))"#,
-    r#"(set-virtual-lines! p "src" (list))"#,
-    r#"(set-eol-text! p "src" (list))"#,
-    r#"(set-extra-highlights! p "src" (list))"#,
-    r#"(set-conceals! p "src" (list))"#,
-    r#"(set-line-backgrounds! p "src" (list))"#,
-    r#"(set-statusline-text! p "src" "text")"#,
-    "(apply-text-edits! p (list))",
-    "(apply-workspace-edit! p (hashmap (make-default-comparator)))",
-    "(edit-text! p (list))",
-    r#"(lsp-request! p "m" (hashmap (make-default-comparator)) (lambda (e r) #t))"#,
-    r#"(lsp-request-all! p "m" (hashmap (make-default-comparator)) (lambda (e r) #t))"#,
-    "(lsp-cancel! p #f)",
-    "(buffer-cursor-line p)",
-    "(buffer-selections p)",
-    "(symbol-under-cursor p)",
-    "(selections-linewise? p)",
-    "(selections-charwise? p)",
-    "(viewport-range p)",
-    "(buffer-viewport-ranges p)",
-    "(switch-to-buffer! p p)",
-    r#"(show-read-only-buffer! p "name" "text")"#,
-    "(goto-location! p (hashmap (make-default-comparator) 'target p 'char-offset 0))",
-    "(goto-revision! p 0)",
-    "(lsp-position-params p)",
-    "(track-position! p)",
-    "(lsp-primary-range-params p)",
-    "(lsp-linewise-ranges-params p)",
-    r#"(prompt! p "label" (lambda (s) s))"#,
-    r#"(show-popup! p "text")"#,
-    r#"(show-menu! p (list (cons "a" 'a)) (lambda (i) i))"#,
-    r#"(show-drawer-list! p (list (cons "a" 'a)) (lambda (i t) i))"#,
-    r#"(picker! p (list) (hashmap (make-default-comparator) "esc" (lambda (i t) (picker-close! t))))"#,
-    r#"(live-picker! p (hashmap (make-default-comparator) "esc" (lambda (i t) (picker-close! t))) #:source (lambda (t q) q))"#,
-    r#"(insert-key! p "tab")"#,
-    r#"(paste-text! p "x")"#,
-    "(lsp-show-status! p)",
-];
-
-/// Each builtin `builtins!` declares with a pane-checking argument type,
-/// with the most demanding need among its arguments.
-pub fn declared_pane_needs() -> BTreeMap<&'static str, PaneNeed> {
-    crate::builtins::pane_needs().into_iter().collect()
+/// What a procedure needs from a pane value, in increasing order of demand:
+/// its buffer open, a pane hint beside an open buffer, a pane that still
+/// shows that buffer, or the focused pane.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum PaneNeed {
+    Buffer,
+    Requester,
+    Shown,
+    Focused,
 }
 
-/// Every probe as the builtin it calls, that builtin's declared need, and
-/// the call.
+/// The need of each procedure that checks a pane value and a call of it on
+/// a pane value bound to `p`, so only the pane can make it raise a pane
+/// error.
+const PANE_PROBES: &[(PaneNeed, &str)] = &[
+    (PaneNeed::Buffer, "(buffer-path p)"),
+    (PaneNeed::Buffer, "(buffer-display-path p)"),
+    (PaneNeed::Buffer, "(buffer-name p)"),
+    (PaneNeed::Buffer, "(buffer-dirty? p)"),
+    (PaneNeed::Buffer, "(buffer-read-only? p)"),
+    (PaneNeed::Buffer, "(buffer-text p)"),
+    (PaneNeed::Buffer, "(buffer-line-count p)"),
+    (PaneNeed::Buffer, "(buffer-char-count p)"),
+    (PaneNeed::Buffer, "(buffer-lines p)"),
+    (PaneNeed::Buffer, "(buffer-generation p)"),
+    (PaneNeed::Buffer, r#"(buffer-search p (regex "x"))"#),
+    (PaneNeed::Buffer, r#"(word-search-pattern p "x")"#),
+    (PaneNeed::Buffer, "(buffer-undo-tree p)"),
+    (PaneNeed::Buffer, "(buffer-panes p)"),
+    (PaneNeed::Buffer, "(char-offset->line p 0)"),
+    (PaneNeed::Buffer, "(line->char-offset p 0)"),
+    (PaneNeed::Buffer, "(close-buffer! p)"),
+    (
+        PaneNeed::Buffer,
+        r#"(set-buffer-option! p "indent-width" 4)"#,
+    ),
+    (PaneNeed::Buffer, r#"(get-buffer-option p "indent-width")"#),
+    (PaneNeed::Buffer, r#"(attach-keymap! p "keys")"#),
+    (PaneNeed::Buffer, r#"(detach-keymap! p "keys")"#),
+    (PaneNeed::Buffer, r#"(diff-buffer-lines p "")"#),
+    (PaneNeed::Buffer, "(buffer-revision-diff p 0)"),
+    (PaneNeed::Buffer, "(buffer-changes-since p #f)"),
+    (
+        PaneNeed::Buffer,
+        r#"(syntax-captures p "markdown" "(atx_heading) @h")"#,
+    ),
+    (PaneNeed::Shown, "(fold-start? p 0)"),
+    (
+        PaneNeed::Buffer,
+        r#"(lsp-notify! p "m" (hashmap (make-default-comparator)))"#,
+    ),
+    (PaneNeed::Buffer, "(lsp-servers p)"),
+    (PaneNeed::Buffer, "(lsp-route p #:feature 'hover)"),
+    (PaneNeed::Buffer, "(lsp-document-params p)"),
+    (
+        PaneNeed::Buffer,
+        r#"(lsp-position->char-offset p (hashmap (make-default-comparator) "line" 0 "character" 0))"#,
+    ),
+    (
+        PaneNeed::Buffer,
+        r#"(lsp-range->char-range p
+             (hashmap (make-default-comparator) "start" (hashmap (make-default-comparator) "line" 0 "character" 0) "end" (hashmap (make-default-comparator) "line" 0 "character" 0)))"#,
+    ),
+    (PaneNeed::Buffer, "(lsp-stop! p)"),
+    (PaneNeed::Buffer, "(lsp-restart! p)"),
+    (
+        PaneNeed::Buffer,
+        r#"(set-attachment-hook-triggers! p "src" "server" 'completion (list #\.))"#,
+    ),
+    (
+        PaneNeed::Buffer,
+        r#"(set-attachment-completion-triggers! p "src" "server" 'completion (list #\.))"#,
+    ),
+    (PaneNeed::Buffer, r#"(set-inlay-hints! p "src" (list))"#),
+    (PaneNeed::Buffer, r#"(register-sign-source! p "src" 0)"#),
+    (PaneNeed::Buffer, r#"(unregister-sign-source! p "src")"#),
+    (PaneNeed::Buffer, r#"(set-signs! p "src" (list))"#),
+    (PaneNeed::Buffer, r#"(set-virtual-lines! p "src" (list))"#),
+    (PaneNeed::Buffer, r#"(set-eol-text! p "src" (list))"#),
+    (
+        PaneNeed::Buffer,
+        r#"(set-extra-highlights! p "src" (list))"#,
+    ),
+    (PaneNeed::Buffer, r#"(set-conceals! p "src" (list))"#),
+    (
+        PaneNeed::Buffer,
+        r#"(set-line-backgrounds! p "src" (list))"#,
+    ),
+    (PaneNeed::Buffer, r#"(set-statusline-text! p "src" "text")"#),
+    (PaneNeed::Requester, "(apply-text-edits! p (list))"),
+    (
+        PaneNeed::Requester,
+        "(apply-workspace-edit! p (hashmap (make-default-comparator)))",
+    ),
+    (PaneNeed::Requester, "(edit-text! p (list))"),
+    (
+        PaneNeed::Requester,
+        r#"(lsp-request! p "m" (hashmap (make-default-comparator)) (lambda (e r) #t))"#,
+    ),
+    (
+        PaneNeed::Requester,
+        r#"(lsp-request-all! p "m" (hashmap (make-default-comparator)) (lambda (e r) #t))"#,
+    ),
+    (PaneNeed::Buffer, "(lsp-cancel! p #f)"),
+    (PaneNeed::Shown, "(buffer-cursor-line p)"),
+    (PaneNeed::Shown, "(buffer-selections p)"),
+    (PaneNeed::Shown, "(symbol-under-cursor p)"),
+    (PaneNeed::Shown, "(selections-linewise? p)"),
+    (PaneNeed::Shown, "(selections-charwise? p)"),
+    (PaneNeed::Shown, "(viewport-range p)"),
+    (PaneNeed::Buffer, "(buffer-viewport-ranges p)"),
+    (PaneNeed::Shown, "(switch-to-buffer! p p)"),
+    (
+        PaneNeed::Shown,
+        r#"(show-read-only-buffer! p "name" "text")"#,
+    ),
+    (
+        PaneNeed::Shown,
+        "(goto-location! p (hashmap (make-default-comparator) 'target p 'char-offset 0))",
+    ),
+    (PaneNeed::Shown, "(goto-revision! p 0)"),
+    (PaneNeed::Shown, "(lsp-position-params p)"),
+    (PaneNeed::Shown, "(track-position! p)"),
+    (PaneNeed::Shown, "(lsp-primary-range-params p)"),
+    (PaneNeed::Shown, "(lsp-linewise-ranges-params p)"),
+    (PaneNeed::Focused, r#"(prompt! p "label" (lambda (s) s))"#),
+    (PaneNeed::Focused, r#"(show-popup! p "text")"#),
+    (
+        PaneNeed::Focused,
+        r#"(show-menu! p (list (cons "a" 'a)) (lambda (i) i))"#,
+    ),
+    (
+        PaneNeed::Focused,
+        r#"(show-drawer-list! p (list (cons "a" 'a)) (lambda (i t) i))"#,
+    ),
+    (
+        PaneNeed::Focused,
+        r#"(picker! p (list) (hashmap (make-default-comparator) "esc" (lambda (i t) (picker-close! t))))"#,
+    ),
+    (
+        PaneNeed::Focused,
+        r#"(live-picker! p (hashmap (make-default-comparator) "esc" (lambda (i t) (picker-close! t))) #:source (lambda (t q) q))"#,
+    ),
+    (PaneNeed::Focused, r#"(insert-key! p "tab")"#),
+    (PaneNeed::Focused, r#"(paste-text! p "x")"#),
+    (PaneNeed::Focused, "(lsp-show-status! p)"),
+];
+
+/// Every probe as the procedure it calls, that procedure's need, and the
+/// call.
 pub fn pane_probes() -> Vec<(&'static str, PaneNeed, &'static str)> {
-    let declared = declared_pane_needs();
     PANE_PROBES
         .iter()
-        .map(|expr| {
+        .map(|&(need, expr)| {
             let name = expr[1..]
                 .split_whitespace()
                 .next()
-                .expect("a probe calls a builtin");
-            let need = *declared
-                .get(name)
-                .unwrap_or_else(|| panic!("{name} declares no pane-checking argument"));
-            (name, need, *expr)
+                .expect("a probe calls a procedure");
+            (name, need, expr)
         })
         .collect()
 }

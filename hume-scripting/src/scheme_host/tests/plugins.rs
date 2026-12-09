@@ -4,6 +4,13 @@ use crate::lazy::PluginStatus;
 use crate::testing::null_host::CommandStoreHost;
 use crate::types::Effect;
 
+mod activation;
+mod declare;
+#[cfg(unix)]
+mod unix;
+#[cfg(unix)]
+mod unix_entries;
+
 /// The text `declare-plugin!` refuses a `#:config` with.
 const CONFIG_HINT: &str =
     "declare-plugin!: takes no #:config; pass it with (load-plugin! name #:config ...)";
@@ -32,6 +39,33 @@ pub(super) fn plugin_host(files: &[(&str, &str)]) -> (SchemeHost, tempfile::Temp
     .outcome
     .expect("the libraries import");
     (host, dir)
+}
+
+/// Binds, in the user's environment, the procedure that activates an entry
+/// and the natives `(hume editor)` keeps private around it.
+const ACTIVATION_NAMES: &str = "(import (only (hume %editor) %begin-lazy-activation! \
+     %finish-lazy-activation!)) \
+     (define %activate-plugin-inline! (activation-procedure))";
+
+/// A host over `dirs` whose user code can call [`ACTIVATION_NAMES`].
+fn activation_host(dirs: &Dirs) -> SchemeHost {
+    let (mut host, _) = host_in(dirs);
+    host.eval("names", ACTIVATION_NAMES, 1000, &mut NullHost)
+        .outcome
+        .expect("the activation names are bound");
+    host
+}
+
+impl SchemeHost {
+    /// How many frames of attributed code are open.
+    fn attribution_depth_for_test(&self) -> usize {
+        self.attribution.len()
+    }
+
+    /// Opens the body of `id`, as its activation does.
+    fn push_plugin_for_test(&mut self, id: EntryId) {
+        self.attribution.push_body(id);
+    }
 }
 
 fn main_entry(plugin: &str) -> EntryId {

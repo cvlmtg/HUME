@@ -1,45 +1,31 @@
 //! Test support types for scripting crate unit tests.
-//!
-//! Lives in the scripting crate because it needs access to private types
-//! (`SteelCtx`, `HostState`).
 
-use crate::HostState;
-use crate::builtins::dirs::ScriptDirs;
-use crate::context::SteelCtx;
+use hume_core::Severity;
+
+use crate::attribution::{AttributionStack, EntryId, Owner, Provenance};
+use crate::dirs::ScriptDirs;
+use crate::host::EditorHost;
+use crate::read_only_host::ReadOnlySession;
+use crate::run_state::{EvalSession, RunState};
 use crate::testing::null_host::NullHost;
+use crate::types::QueuedEffect;
+use crate::watchdog::EvalWatchdog;
+use crate::{HostBundle, ScriptingRegistries};
 
-/// A stand-in bid for a builtin test that doesn't care which buffer it
-/// names: [`NullHost`]/[`crate::testing`] mocks don't track real buffers,
-/// so any value type-checks the same. A direct Rust call to a builtin
-/// function (every caller of this) never runs its pane arguments' checks
-/// (those only run inside the `builtins!`-registered Steel closure), so this
-/// needs no "live" counterpart.
+/// A stand-in buffer id for a test that does not care which buffer it
+/// names: the test hosts track no real buffers.
 pub(crate) fn default_bid() -> hume_core::BufferId {
     hume_core::BufferId::default()
 }
 
-/// [`default_bid`]'s `PaneHandle` counterpart: a pane-less handle, for a
-/// direct Rust call into a builtin typed for `PaneHandle`/`ArgPane`.
+/// [`default_bid`]'s `PaneHandle` counterpart: a pane-less handle.
 pub(crate) fn default_pane() -> hume_core::PaneHandle {
     hume_core::PaneHandle::buffer_only(default_bid())
 }
 
-/// [`default_pane`], but with a pane half too, for a builtin whose own
-/// contract needs one present (`#:require-focus`'s "needs a pane" check).
+/// [`default_pane`], but with a pane half too.
 pub(crate) fn default_pane_with_pane() -> hume_core::PaneHandle {
     hume_core::PaneHandle::with_pane(default_bid(), hume_core::PaneId::default())
-}
-
-/// [`default_pane_with_pane`] as a shown pane, for a direct Rust call into
-/// a builtin that acts through one.
-pub(crate) fn default_shown() -> crate::host::ShownHandle {
-    crate::host::ShownHandle::for_test(default_pane_with_pane())
-}
-
-/// [`default_pane_with_pane`] as a focused pane, for a direct Rust call
-/// into a builtin that acts through one.
-pub(crate) fn default_focused() -> crate::host::FocusedHandle {
-    crate::host::FocusedHandle::for_test(default_pane_with_pane())
 }
 
 /// The content line count of a text of `lines` lines, minted as a buffer's
@@ -48,101 +34,114 @@ pub(crate) fn content_lines(lines: usize) -> hume_rope::line::ContentLineCount {
     hume_editing::text::BufferText::from("x\n".repeat(lines).as_str()).content_line_count()
 }
 
-/// The Steel symbol `name`.
-pub(crate) fn sym(name: &str) -> steel::rvals::SteelVal {
-    steel::rvals::SteelVal::SymbolV(name.into())
-}
-
-/// The value under `'key` in the record hash `record`; panics when
-/// `record` is not a hash or has no such key.
-pub(crate) fn hash_field(record: &steel::rvals::SteelVal, key: &str) -> steel::rvals::SteelVal {
-    match record {
-        steel::rvals::SteelVal::HashMapV(map) => map
-            .get(&sym(key))
-            .cloned()
-            .unwrap_or_else(|| panic!("no '{key} in {record:?}")),
-        other => panic!("expected a hash, got {other:?}"),
-    }
-}
-
-/// The Steel string `s`.
-pub(crate) fn str_val(s: &str) -> steel::rvals::SteelVal {
-    steel::rvals::SteelVal::StringV(s.into())
-}
-
-/// Backing storage for [`SteelCtx`] in scripting-crate unit tests.
-///
-/// Uses [`NullHost`], sufficient for tests that only need to check that
-/// scripting guards (`EvalMode`, `errors::require_cmd`/`require_config`,
-/// etc.) fire correctly, without real editor state.
-pub(crate) struct SteelCtxTestHarness {
+/// Backing storage for a [`RunState`] in unit tests of the code a run
+/// shares with every other, over a [`NullHost`].
+pub(crate) struct RunHarness {
     pub(crate) host: NullHost,
-    pub(crate) state: HostState,
+    pub(crate) registries: ScriptingRegistries,
+    pub(crate) attribution: AttributionStack,
+    /// What the runs logged, oldest first.
+    pub(crate) messages: Vec<(Severity, String)>,
+    /// What the runs queued, in push order.
+    pub(crate) effects: Vec<QueuedEffect>,
+    dirs: ScriptDirs,
+    watchdog: EvalWatchdog,
 }
 
-impl SteelCtxTestHarness {
+impl RunHarness {
     pub(crate) fn new() -> Self {
         Self {
             host: NullHost,
-            state: HostState::new(
-                ScriptDirs::new(&hume_platform::dirs::Dirs::none()),
-                crate::watchdog::EvalWatchdog::new(),
-            ),
+            registries: ScriptingRegistries::default(),
+            attribution: AttributionStack::default(),
+            messages: Vec::new(),
+            effects: Vec::new(),
+            dirs: ScriptDirs::new(&hume_platform::dirs::Dirs::none()),
+            watchdog: EvalWatchdog::new(),
         }
     }
 
-    /// Build a `SteelCtx` in init mode (`session = EvalSession::Init`), as
-    /// `init.scm`.
-    pub(crate) fn ctx_init(&mut self) -> SteelCtx<'_> {
-        let (_, bundle) = self.state.split();
-        SteelCtx::new_init(&mut self.host, bundle, crate::attribution::Owner::User)
+    /// Opens the body of `id`, as its activation does.
+    pub(crate) fn push_body(&mut self, id: EntryId) {
+        self.attribution.push_body(id);
     }
 
-    /// Build an init-mode `SteelCtx` over a caller-supplied host instead of the
-    /// harness's `NullHost`, for tests that need specific host behaviour
-    /// (e.g. [`crate::testing::null_host::CommandStoreHost`]).
-    pub(crate) fn ctx_init_with_host<'a>(
-        &'a mut self,
-        host: &'a mut dyn crate::host::EditorHost,
-    ) -> SteelCtx<'a> {
-        let (_, bundle) = self.state.split();
-        SteelCtx::new_init(host, bundle, crate::attribution::Owner::User)
+    /// The state of a run of a procedure `init.scm` defined.
+    pub(crate) fn run(&mut self) -> RunState<'_> {
+        self.run_of(EvalSession::Runtime, user(), None)
     }
 
-    /// Build a `SteelCtx` in activation mode (`session = EvalSession::Runtime`,
-    /// plugin body context).
-    pub(crate) fn ctx_activation(&mut self) -> SteelCtx<'_> {
-        let (_, bundle) = self.state.split();
-        SteelCtx::new_activation(&mut self.host, bundle)
+    /// The state of the run that evaluates `init.scm`.
+    pub(crate) fn init_run(&mut self) -> RunState<'_> {
+        self.run_of(EvalSession::Init, user(), None)
     }
 
-    /// Build a `SteelCtx` in command mode (`session = EvalSession::Runtime`),
-    /// running a proc `init.scm` defined.
-    pub(crate) fn ctx(&mut self) -> SteelCtx<'_> {
-        self.ctx_as(user())
+    /// The state of a run of a procedure credited as `base`.
+    pub(crate) fn run_as(&mut self, base: Provenance) -> RunState<'_> {
+        self.run_of(EvalSession::Runtime, base, None)
     }
 
-    /// Build a command-mode `SteelCtx` running a proc credited as `base`.
-    pub(crate) fn ctx_as(&mut self, base: crate::attribution::Provenance) -> SteelCtx<'_> {
-        let (_, bundle) = self.state.split();
-        SteelCtx::new_command(&mut self.host, bundle, base)
+    /// The state of the run that activates a plugin entry at runtime.
+    pub(crate) fn activation_run(&mut self) -> RunState<'_> {
+        self.run_of(EvalSession::Runtime, Provenance::own(Owner::Core), None)
     }
 
-    /// Build a command-mode `SteelCtx` over a caller-supplied host instead of
-    /// the harness's `NullHost`, for tests that need specific host behaviour
-    /// (e.g. [`crate::testing::null_host::RecordingInlineOutputHost`]).
-    pub(crate) fn ctx_with_host<'a>(
-        &'a mut self,
-        host: &'a mut dyn crate::host::EditorHost,
-    ) -> SteelCtx<'a> {
-        let (_, bundle) = self.state.split();
-        SteelCtx::new_command(host, bundle, user())
+    /// The state of [`Self::run`]'s run, read-only for `why`.
+    pub(crate) fn read_only_run(&mut self, why: ReadOnlySession) -> RunState<'_> {
+        self.run_of(EvalSession::Runtime, user(), Some(why))
+    }
+
+    /// The state of [`Self::run`]'s run over `host` in place of the
+    /// harness's own.
+    pub(crate) fn run_on<'a>(&'a mut self, host: &'a mut dyn EditorHost) -> RunState<'a> {
+        let (_, bundle) = self.parts();
+        RunState::new(host, None, bundle, user(), EvalSession::Runtime)
+    }
+
+    /// The state of a run of `session` credited as `base`, read-only from
+    /// its start for `read_only`'s reason when given.
+    pub(crate) fn run_of(
+        &mut self,
+        session: EvalSession,
+        base: Provenance,
+        read_only: Option<ReadOnlySession>,
+    ) -> RunState<'_> {
+        let (host, bundle) = self.parts();
+        RunState::new(host, read_only, bundle, base, session)
+    }
+
+    /// The harness's host and what a run borrows of the rest.
+    fn parts(&mut self) -> (&mut NullHost, HostBundle<'_>) {
+        let bundle = HostBundle {
+            registries: &mut self.registries,
+            attribution: &mut self.attribution,
+            output: &mut self.messages,
+            effects: &mut self.effects,
+            dirs: &self.dirs,
+            budget: self.watchdog.clock(),
+        };
+        (&mut self.host, bundle)
     }
 }
 
-/// Who a harness session is credited to: the user's own code.
-fn user() -> crate::attribution::Provenance {
-    crate::attribution::Provenance::own(crate::attribution::Owner::User)
+/// A harness's messages queue, and nothing of them goes to the terminal.
+impl crate::run_state::RunOutput for Vec<(Severity, String)> {
+    fn log(&mut self, severity: Severity, text: String) {
+        self.push((severity, text));
+    }
+
+    fn release_to_terminal(&mut self) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn holds_port_text(&self) -> bool {
+        false
+    }
+}
+
+/// Who a harness run is credited to: the user's own code.
+fn user() -> Provenance {
+    Provenance::own(Owner::User)
 }
 
 /// The status of a process that exited with `code`.

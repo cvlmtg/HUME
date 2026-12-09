@@ -72,9 +72,9 @@ pub struct EmittedWord {
 /// [`EditorHost::completions`](super::EditorHost::completions).
 pub trait CompletionHost {
     /// `(completion-emit! id items #:incomplete f #:more m)`: a source's answer to
-    /// invocation `id`. `parts` is `items`, each element funneled through
-    /// `json_arg` (`builtins/completion.rs`), so a response handle crosses
-    /// as-is and a hashmap or string becomes a fresh handle. Each part is
+    /// invocation `id`. `parts` is `items`, each element decoded as JSON, so
+    /// a response handle crosses as-is and a hashmap or string becomes a
+    /// fresh handle. Each part is
     /// one item (a label string, or an object with a `label`) or a whole
     /// `textDocument/completion` response (a `CompletionItem[]` array or a
     /// `CompletionList`), whose items join the others: several servers'

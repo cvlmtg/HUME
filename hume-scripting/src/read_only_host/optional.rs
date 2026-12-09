@@ -176,7 +176,7 @@ impl LspHost for ReadOnlyHost<'_> {
     fn lsp_method_feature(&self, method: &str) -> Option<LspFeature> {
         offered(self.inner.borrow_mut().lsp()).lsp_method_feature(method)
     }
-    fn lsp_servers(&self, bid: BufferId) -> Result<Vec<crate::builtins::ids::ServerRef>, String> {
+    fn lsp_servers(&self, bid: BufferId) -> Result<Vec<crate::ids::ServerRef>, String> {
         offered(self.inner.borrow_mut().lsp()).lsp_servers(bid)
     }
     fn lsp_route(

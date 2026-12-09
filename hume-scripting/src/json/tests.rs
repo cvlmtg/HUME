@@ -1,239 +1,34 @@
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
+
 use super::*;
+use crate::types::{DocSpan, Params};
 use serde_json::json;
 
-/// `v` as plain JSON, failing when it holds a position.
-fn steel_to_json(v: &SteelVal) -> Result<serde_json::Value, String> {
-    match steel_to_params(v)? {
-        Params::Json(json) => Ok(json),
-        Params::Doc(_) | Params::Array(_) | Params::Object(_) => {
-            Err("holds a position".to_string())
-        }
-    }
+fn hash_of(handle: &JsonHandle) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    handle.hash(&mut hasher);
+    hasher.finish()
 }
 
-fn round_trip(v: serde_json::Value) {
-    let steel = json_to_steel(&v);
-    let back = steel_to_json(&steel).expect("round trip must succeed");
-    assert_eq!(back, v, "round trip mismatch for {v:?}");
-}
-
+/// Object key order affects neither equality nor hashing of two handles.
 #[test]
-fn round_trips_scalars_distinctly() {
-    round_trip(json!(null));
-    round_trip(json!(false));
-    round_trip(json!(true));
-    round_trip(json!(0));
-    round_trip(json!(""));
-    round_trip(json!("hello"));
-
-    // null, false, 0 and "" must all be distinct after conversion.
-    let n = json_to_steel(&json!(null));
-    let f = json_to_steel(&json!(false));
-    let zero = json_to_steel(&json!(0));
-    let empty = json_to_steel(&json!(""));
-    assert!(matches!(n, SteelVal::Void));
-    assert!(matches!(f, SteelVal::BoolV(false)));
-    assert!(matches!(zero, SteelVal::IntV(0)));
-    assert!(matches!(empty, SteelVal::StringV(ref s) if s.as_str().is_empty()));
-}
-
-#[test]
-fn round_trips_integers_and_floats() {
-    round_trip(json!(i64::MAX));
-    round_trip(json!(i64::MIN));
-    round_trip(json!(3.5));
-    round_trip(json!(-0.125));
-
-    assert!(matches!(json_to_steel(&json!(42)), SteelVal::IntV(42)));
-    assert!(matches!(json_to_steel(&json!(1.5)), SteelVal::NumV(n) if n == 1.5));
-}
-
-/// A JSON integer in `(i64::MAX, u64::MAX]` (e.g. a large
-/// id/hash field) must round-trip exactly, not silently lose precision
-/// through an f64 fallback.
-#[test]
-fn round_trips_u64_range_integers_exactly_via_bignum() {
-    let huge = u64::MAX; // 18446744073709551615: not i64- or f64-exact-representable
-    round_trip(json!(huge));
-
-    let steel = json_to_steel(&json!(huge));
-    assert!(
-        matches!(steel, SteelVal::BigNum(_)),
-        "expected BigNum for a u64-range integer, got {steel:?}"
-    );
-    // f64 can't represent every u64: as an f64, u64::MAX rounds to
-    // 18446744073709551616.0.
-    assert_eq!(
-        steel_to_json(&steel).unwrap(),
-        json!(huge),
-        "must not lose precision the way an f64 fallback would"
-    );
-}
-
-#[test]
-fn round_trips_unicode_strings() {
-    round_trip(json!("héllo wörld 🎉"));
-}
-
-#[test]
-fn round_trips_nested_arrays_and_objects() {
-    round_trip(json!({
-        "a": [1, 2, 3],
-        "b": { "nested": true, "rust-analyzer.cargo": null },
-        "c": [],
-        "d": {}
-    }));
-}
-
-#[test]
-fn object_keys_are_strings_not_symbols() {
-    let steel = json_to_steel(&json!({"foo": 1}));
-    match steel {
-        SteelVal::HashMapV(hm) => {
-            let key = hm.keys().next().expect("one key");
-            assert!(
-                matches!(key, SteelVal::StringV(_)),
-                "expected StringV key, got {key:?}"
-            );
-        }
-        other => panic!("expected HashMapV, got {other:?}"),
-    }
-}
-
-#[test]
-fn reverse_accepts_symbol_keys() {
-    let mut hm = SteelHashMap::new();
-    hm.insert(SteelVal::SymbolV("foo".into()), SteelVal::IntV(1));
-    let steel = SteelVal::HashMapV(Gc::new(hm).into());
-    let json = steel_to_json(&steel).expect("symbol keys are accepted");
-    assert_eq!(json, json!({"foo": 1}));
-}
-
-#[test]
-fn reverse_rejects_closures_naming_the_type() {
-    let err = steel_to_json(&SteelVal::FuncV(|_| unreachable!())).unwrap_err();
-    assert!(
-        err.contains("function"),
-        "error should name the type: {err}"
-    );
-}
-
-#[test]
-fn object_keys_are_not_symbols() {
-    let steel = json_to_steel(&json!({"foo": 1}));
-    match steel {
-        SteelVal::HashMapV(hm) => {
-            let key = hm.keys().next().unwrap();
-            assert_ne!(
-                std::mem::discriminant(key),
-                std::mem::discriminant(&SteelVal::SymbolV("foo".into()))
-            );
-        }
-        _ => unreachable!(),
-    }
-}
-
-// ── JsonHandle ────────────────────────────────────────────────────────────────
-
-#[test]
-fn json_handle_round_trips_through_a_steel_val() {
-    let v = json!({"items": [1, 2, 3], "isIncomplete": true});
-    let handle = JsonHandle::new(v.clone());
-    let steel = handle.into_steel_val();
-    let back = downcast_json_handle(&steel).expect("must downcast back to a JsonHandle");
-    assert_eq!(back.value(), &v);
-}
-
-#[test]
-fn downcast_json_handle_rejects_an_unrelated_value() {
-    assert!(downcast_json_handle(&SteelVal::IntV(1)).is_none());
-    let other = json_to_steel(&json!({"foo": 1}));
-    assert!(
-        downcast_json_handle(&other).is_none(),
-        "an ordinary converted hashmap is not a JsonHandle"
-    );
-}
-
-/// Real `equal?` dispatch through the Steel VM, not just Rust-level
-/// `PartialEq` on `serde_json::Value`. steel-core's default `equality_hint`
-/// returns `true` for any two `Custom` values of the same type regardless of
-/// contents, so `JsonHandle`'s own `equality_hint` compares the resolved values.
-#[test]
-fn equal_compares_by_resolved_value_through_a_real_steel_eval() {
-    let mut steel = steel::steel_vm::engine::Engine::new();
-    crate::builtins::register_all(&mut steel);
-    steel.register_value("a", JsonHandle::new(json!({"x": 1})).into_steel_val());
-    steel.register_value("b", JsonHandle::new(json!({"x": 1})).into_steel_val());
-    steel.register_value("c", JsonHandle::new(json!({"x": 2})).into_steel_val());
-
-    let results = steel
-        .compile_and_run_raw_program("(list (equal? a b) (equal? a c))")
-        .expect("eval must succeed");
-    let SteelVal::ListV(items) = results.into_iter().next().unwrap() else {
-        panic!("expected a list result");
-    };
-    let items: Vec<_> = items.into_iter().collect();
-    assert_eq!(
-        items,
-        vec![SteelVal::BoolV(true), SteelVal::BoolV(false)],
-        "equal? must compare by resolved JSON value, not handle identity"
-    );
-}
-
-/// Object key order must not affect equality or hashing: `serde_json`'s
-/// `Map` (backed by `indexmap` under this workspace's `preserve_order`
-/// feature) already compares order-insensitively; this pins that a
-/// `JsonHandle` built over a differently-ordered object still `equal?`s.
-#[test]
-fn equal_ignores_object_key_order() {
-    let mut steel = steel::steel_vm::engine::Engine::new();
-    crate::builtins::register_all(&mut steel);
-    steel.register_value(
-        "a",
-        JsonHandle::new(json!({"x": 1, "y": 2})).into_steel_val(),
-    );
-    steel.register_value(
-        "b",
-        JsonHandle::new(json!({"y": 2, "x": 1})).into_steel_val(),
-    );
-
-    let results = steel
-        .compile_and_run_raw_program("(equal? a b)")
-        .expect("eval must succeed");
-    assert_eq!(results.into_iter().next().unwrap(), SteelVal::BoolV(true));
-}
-
-/// A `JsonHandle` must be usable as a Steel hash key: `equality_hint` alone
-/// is not enough; `try_as_dyn_hash` must agree with it.
-#[test]
-fn json_handle_is_usable_as_a_steel_hash_key() {
-    let mut steel = steel::steel_vm::engine::Engine::new();
-    crate::builtins::register_all(&mut steel);
-    steel.register_value("a", JsonHandle::new(json!({"x": 1})).into_steel_val());
-    steel.register_value("b", JsonHandle::new(json!({"x": 1})).into_steel_val());
-
-    let results = steel
-        .compile_and_run_raw_program("(hash-ref (hash-insert (hash) a 42) b)")
-        .expect("eval must succeed");
-    assert_eq!(results.into_iter().next().unwrap(), SteelVal::IntV(42));
+fn handles_are_equal_and_hash_alike_whatever_the_key_order() {
+    let a = JsonHandle::new(json!({"x": 1, "y": 2}));
+    let b = JsonHandle::new(json!({"y": 2, "x": 1}));
+    assert_eq!(a, b);
+    assert_eq!(hash_of(&a), hash_of(&b));
 }
 
 /// `-0.0` and `0.0` compare equal under `serde_json::Number`'s `PartialEq`
-/// but print as different strings. Hashing via `Number`'s own derived
-/// `Hash` (rather than its `Display`) keeps `try_as_dyn_hash` consistent
-/// with `equality_hint` for this pair the way it already is for every
-/// other Number.
+/// but print as different strings, so a handle hashes a number by its
+/// value.
 #[test]
 fn negative_zero_and_zero_handles_share_a_hash_key() {
-    let mut steel = steel::steel_vm::engine::Engine::new();
-    crate::builtins::register_all(&mut steel);
-    steel.register_value("a", JsonHandle::new(json!({"x": -0.0})).into_steel_val());
-    steel.register_value("b", JsonHandle::new(json!({"x": 0.0})).into_steel_val());
-
-    let results = steel
-        .compile_and_run_raw_program("(hash-ref (hash-insert (hash) a 42) b)")
-        .expect("eval must succeed");
-    assert_eq!(results.into_iter().next().unwrap(), SteelVal::IntV(42));
+    let a = JsonHandle::new(json!({"x": -0.0}));
+    let b = JsonHandle::new(json!({"x": 0.0}));
+    assert_eq!(a, b);
+    assert_eq!(hash_of(&a), hash_of(&b));
 }
 
 /// A sub-handle produced by navigating a container must share its parent's
@@ -242,11 +37,9 @@ fn negative_zero_and_zero_handles_share_a_hash_key() {
 #[test]
 fn navigating_a_container_shares_the_root_arc() {
     let root = std::sync::Arc::new(json!({"a": {"b": 1}}));
-    let handle = downcast_json_handle(&to_steel_handle(
-        std::sync::Arc::clone(&root),
-        WireOrigin::Local,
-    ))
-    .expect("an object roots as a JsonHandle");
+    let Crossing::Handle(handle) = cross_root(&root, WireOrigin::Local) else {
+        panic!("an object roots as a handle");
+    };
     let Crossing::Handle(sub_handle) = handle
         .resolve(&[Seg::Key("a".into())])
         .expect("path resolves")
@@ -259,9 +52,9 @@ fn navigating_a_container_shares_the_root_arc() {
     );
 }
 
-/// `resolve` on a scalar field returns a native Steel value, not a handle.
+/// `resolve` on a scalar field crosses as the scalar, not as a handle.
 #[test]
-fn resolving_a_scalar_field_returns_a_native_value() {
+fn resolving_a_scalar_field_crosses_as_the_scalar() {
     let handle = JsonHandle::new(json!({"a": 5}));
     let result = handle
         .resolve(&[Seg::Key("a".into())])
@@ -365,48 +158,6 @@ fn doc_buffer() -> (hume_core::BufferId, hume_editing::text::BufferText) {
     (buffer, hume_editing::text::BufferText::from("0123456789\n"))
 }
 
-fn doc_pos_val(offset: usize) -> SteelVal {
-    let (buffer, text) = doc_buffer();
-    crate::DocPos::new(buffer, &text, hume_rope::offset::CharOffset::new(offset)).into_steel_val()
-}
-
-#[test]
-fn steel_to_params_keeps_a_position_where_it_sits() {
-    let pos = doc_pos_val(7);
-    let v = SteelVal::ListV(
-        vec![
-            SteelVal::IntV(1),
-            SteelVal::ListV(vec![SteelVal::IntV(2), pos.clone()].into()),
-        ]
-        .into(),
-    );
-    let params = steel_to_params(&v).expect("a position is a valid param");
-    let span = DocSpan::Pos(crate::DocPos::from_steel_val(&pos).unwrap());
-    assert_eq!(
-        params,
-        Params::Array(vec![
-            Params::Json(serde_json::json!(1)),
-            Params::Array(vec![Params::Json(serde_json::json!(2)), Params::Doc(span)]),
-        ])
-    );
-}
-
-#[test]
-fn steel_to_params_collapses_a_position_free_value_to_json() {
-    let v = SteelVal::ListV(vec![SteelVal::IntV(1), SteelVal::StringV("a".into())].into());
-    assert_eq!(
-        steel_to_params(&v).unwrap(),
-        Params::Json(serde_json::json!([1, "a"]))
-    );
-}
-
-#[test]
-fn steel_to_params_rejects_an_unsupported_value_inside_a_position_holder() {
-    let v = SteelVal::ListV(vec![doc_pos_val(0), SteelVal::FuncV(|_| unreachable!())].into());
-    let err = steel_to_params(&v).unwrap_err();
-    assert!(err.contains("function"), "{err}");
-}
-
 #[test]
 fn render_encodes_each_position_in_place() {
     let (buffer, text) = doc_buffer();
@@ -443,19 +194,17 @@ fn render_encodes_each_position_in_place() {
 
 #[test]
 fn render_fails_with_the_encoders_error() {
-    let span = DocSpan::Pos(crate::DocPos::from_steel_val(&doc_pos_val(0)).unwrap());
+    let (buffer, text) = doc_buffer();
+    let span = DocSpan::Pos(crate::DocPos::new(
+        buffer,
+        &text,
+        hume_rope::offset::CharOffset::new(0),
+    ));
     let params = Params::Array(vec![Params::Doc(span)]);
     let err = params
         .render(&mut |_| Err("position belongs to another buffer".to_string()))
         .unwrap_err();
     assert_eq!(err, "position belongs to another buffer");
-}
-
-#[test]
-fn json_params_rejects_a_doc_pos() {
-    let err = crate::builtins::args::json_params(doc_pos_val(0), "ctx")
-        .expect_err("a position has no plain JSON form");
-    assert!(err.to_string().contains(DOC_SPAN_NOT_JSON), "{err}");
 }
 
 /// A path builder that counts its calls and builds the root path.
@@ -487,16 +236,6 @@ fn a_scalar_builds_no_path_and_a_container_builds_one_that_shares_the_root() {
     };
     assert_eq!(calls.get(), 1);
     assert!(Arc::ptr_eq(&handle.root, &root));
-
-    let child = crossing_to_steel(cross(
-        container,
-        &root,
-        WireOrigin::Local,
-        counting_path(&calls),
-    ));
-    assert_eq!(calls.get(), 2);
-    let child = downcast_json_handle(&child).expect("a container is a handle");
-    assert!(Arc::ptr_eq(&child.root, &root));
 }
 
 #[test]

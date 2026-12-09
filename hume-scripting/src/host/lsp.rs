@@ -9,8 +9,8 @@ use hume_rope::position_encoding::PositionEncoding;
 use hume_lsp::backend::ServerId;
 
 use super::ShownHandle;
-use super::token::TrackedHold;
-use crate::builtins::ids::{DocPos, DocRange, DocUri, ServerRef};
+use super::tracked::TrackedHold;
+use crate::ids::{DocPos, DocRange, DocUri, ServerRef};
 use crate::types::CapabilityQuery;
 use hume_core::{Claim, LanguageLists, LspFeature, ServerName, ServerRegistrationTie};
 
@@ -36,7 +36,7 @@ pub struct RangesParams {
     pub ranges: Vec<DocRange>,
 }
 
-/// A `#:supersede` key, as Steel holds it: an opaque value only
+/// A `#:supersede` key, as Scheme holds it: an opaque value only
 /// `lsp-supersede-key` mints, so two callers never share a key unless one
 /// hands its key to the other.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

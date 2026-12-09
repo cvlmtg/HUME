@@ -1,12 +1,12 @@
-//! The diffs of a buffer's text both script hosts share.
+//! The diffs of a buffer's text.
 
 use hume_core::BufferId;
 use hume_editing::hunk::text_hunks;
 use hume_editing::text::BufferContent;
 
 use crate::ScriptValue;
-use crate::builtins::ids::BufferGeneration;
 use crate::host::EditorHost;
+use crate::ids::BufferGeneration;
 use crate::procedures::buffers::live_text;
 use crate::procedures::text::hunks_value;
 use crate::run_state::RunState;

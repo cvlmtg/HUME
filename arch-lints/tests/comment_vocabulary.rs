@@ -9,13 +9,8 @@
 //! comment in the workspace, tests included.
 //!
 //! The kind-A/B/C names for what a builtin needs from a pane are rejected
-//! in either spelling ([`retired_kind_term`]): the pane argument
-//! types of the `builtins!` table name those needs.
-//!
-//! A Steel name for a script item ([`retired_steel_name`]) is rejected:
-//! the command, thunk, prompt and recipe items are named for scripts
-//! (`ScriptCommand`, `ScriptThunk`, …), and a comment names them the same
-//! way.
+//! in either spelling ([`retired_kind_term`]): a need is named for what it
+//! asks of the pane (its buffer open, shown, focused).
 //!
 //! A section banner (`// ── Name ──`, `// -----`) is rejected when it
 //! carries no heading, or a generic one such as "Tests" or "Helpers"
@@ -107,29 +102,6 @@ fn retired_kind_term(comment: &str) -> Option<&str> {
         })
 }
 
-/// The script items named for scripts, not for Steel: a script-backed
-/// command, a script command or typed command and its body, a script thunk,
-/// prompt or recipe, and the script branch of dispatch.
-const RENAMED_SCRIPT_ITEMS: &[&str] = &[
-    "backed", "command", "commands", "cmd", "cmds", "typed", "body", "bodies", "thunk", "thunks",
-    "prompt", "prompts", "recipe", "recipes", "branch", "branches",
-];
-
-/// `Steel`, a space or `-`, and a word of [`RENAMED_SCRIPT_ITEMS`], each a
-/// whole word. Prose about the engine itself (its call stack, its values,
-/// Steel-side code) names none of these.
-fn retired_steel_name(comment: &str) -> Option<&str> {
-    let is_word = |c: char| c.is_alphanumeric() || c == '_';
-    comment.match_indices("Steel").find_map(|(at, _)| {
-        let starts_word = !comment[..at].chars().next_back().is_some_and(is_word);
-        let rest = comment[at + "Steel".len()..].strip_prefix([' ', '-'])?;
-        let word_len = rest.find(|c: char| !is_word(c)).unwrap_or(rest.len());
-        let names_item = RENAMED_SCRIPT_ITEMS.contains(&&rest[..word_len]);
-        let end = comment.len() - rest.len() + word_len;
-        (starts_word && names_item).then(|| &comment[at..end])
-    })
-}
-
 #[test]
 fn comments_carry_no_workflow_vocabulary() {
     let root = workspace_root();
@@ -158,7 +130,6 @@ fn comments_carry_no_workflow_vocabulary() {
                 .or_else(|| EMPHASIS.iter().find(|p| lower.contains(**p)))
                 .copied()
                 .or_else(|| retired_kind_term(comment))
-                .or_else(|| retired_steel_name(comment))
                 .or_else(|| noise_banner(comment));
             if let Some(hit) = hit {
                 let file = path.strip_prefix(&root).unwrap_or(path).display();
@@ -188,30 +159,6 @@ fn retired_kind_terms_match_in_either_spelling() {
         "unkind-a",
     ] {
         assert_eq!(retired_kind_term(miss), None, "{miss:?}");
-    }
-}
-
-#[test]
-fn retired_steel_names_match_only_the_renamed_script_items() {
-    for hit in [
-        "Steel-backed commands",
-        "a pure-Steel body",
-        "the Steel typed-command path",
-        "(Steel thunk)",
-        "every Steel command",
-        "the Steel branch of dispatch",
-    ] {
-        assert!(retired_steel_name(hit).is_some(), "{hit:?}");
-    }
-    for miss in [
-        "the Steel call stack",
-        "Steel-side code",
-        "the steel-server command",
-        "the Steel engine",
-        "a Steel commander",
-        "MySteel command",
-    ] {
-        assert_eq!(retired_steel_name(miss), None, "{miss:?}");
     }
 }
 

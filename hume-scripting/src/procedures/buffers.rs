@@ -1,4 +1,4 @@
-//! The buffer, pane, selection and view procedures both script hosts share.
+//! The buffer, pane, selection and view procedures.
 
 use std::path::Path;
 
@@ -12,8 +12,8 @@ use hume_rope::offset::ExclusiveRange;
 use regex_cursor::engines::meta::Regex;
 
 use crate::ScriptValue;
-use crate::builtins::ids::BufferGeneration;
 use crate::host::{EditorHost, SelectionInfo, ShownHandle};
+use crate::ids::BufferGeneration;
 use crate::procedures::fs::under_cwd;
 use crate::procedures::panes::not_live;
 use crate::run_state::RunState;

@@ -2,8 +2,6 @@
 //! registrations and lifecycle ops, requests and their routing, params and
 //! errors, and trigger-char sets.
 
-use steel::SteelVal;
-
 use hume_core::{
     BufferId, ConfigOrigin, ListEntry, ListTier, LspFeature, LspServerConfig, PaneId, ServerName,
 };
@@ -20,8 +18,8 @@ pub enum CapabilityQuery<'a> {
 
 /// One `(register-lsp-server! …)` call queued for the end-of-eval drain.
 ///
-/// `config`'s `init_options`/`settings` are decoded at the Steel boundary via
-/// `crate::json::steel_to_params`: Steel data structures in, real JSON out.
+/// `config`'s `init_options`/`settings` are decoded at the script boundary:
+/// Scheme data structures in, real JSON out.
 #[derive(Debug)]
 pub struct PendingLspServerReg {
     /// The registration's identity: re-registering a name replaces its
@@ -51,7 +49,7 @@ pub enum LspServerTarget {
 /// `Editor::apply_lsp_server_ops` as part of `Effect::LspServerOp` application.
 ///
 /// `Stop`/`Restart`/`ShowStatus` ride the same op enum as `Register`/
-/// `Unregister` because they too need `&mut Editor`, which the Steel-eval-time
+/// `Unregister` because they too need `&mut Editor`, which the Scheme-eval-time
 /// `EditorHost` impl doesn't hold. A reinstall's `Unregister` then `Register`
 /// stay ordered because they're both entries in the same [`Effect`](super::Effect) log.
 #[derive(Debug)]
@@ -85,13 +83,13 @@ pub enum PendingLspServerOp {
 }
 
 /// One entry of `(lsp-server-status)`, mirroring `:lsp-status`'s data
-/// (`Editor::lsp_status_text`) in structured form for Steel.
+/// (`Editor::lsp_status_text`) in structured form for Scheme.
 #[derive(Debug, Clone)]
 pub struct LspServerStatusEntry {
     pub name: ServerName,
     pub languages: Vec<String>,
     pub root: std::path::PathBuf,
-    /// Steel reads it as the symbol [`hume_lsp::client::ServerState::name`]
+    /// Scheme reads it as the symbol [`hume_lsp::client::ServerState::name`]
     /// spells.
     pub state: hume_lsp::client::ServerState,
     pub pending: usize,
@@ -150,19 +148,6 @@ hume_core::named_enum! {
     }
 }
 
-/// An `err` as a request's callback and `lsp-route` give it:
-/// `(hash 'kind k 'message m)`, with `'code` for a server's own error.
-pub(crate) fn lsp_err_value(kind: LspErrKind, message: String, code: Option<i64>) -> SteelVal {
-    crate::builtins::args::symbol_hash(
-        [
-            ("kind", SteelVal::SymbolV(kind.name().into())),
-            ("message", SteelVal::StringV(message.into())),
-        ]
-        .into_iter()
-        .chain(code.map(|code| ("code", SteelVal::IntV(code as isize)))),
-    )
-}
-
 /// A request's params: one value every routed server receives, or one
 /// value per named server (`lsp-request-all!` with `(server . params)`
 /// pairs, each server kept whole so its result names it even after it
@@ -184,7 +169,7 @@ pub enum DocSpan {
     Range(crate::DocRange),
 }
 
-/// The params of a request or notification, converted from the Steel value
+/// The params of a request or notification, converted from the script value
 /// the caller built. A subtree holding no position is already its JSON, the
 /// same for every server; a [`DocSpan`] is encoded per server by
 /// [`Params::render`].
@@ -266,7 +251,7 @@ pub enum RequestMode {
 }
 
 impl RequestMode {
-    /// The Steel builtin that queues a request in this mode.
+    /// The builtin that queues a request in this mode.
     pub fn verb(self) -> &'static str {
         match self {
             RequestMode::Single => "lsp-request!",
@@ -291,7 +276,7 @@ hume_core::named_enum! {
 /// An `lsp-request!`/`lsp-request-all!` call queued during an eval and sent
 /// by the editor when the eval's effects apply. `bid` names the buffer the
 /// request is about, never live focus, so a follow-up request from a
-/// response callback reaches the same buffer. `callback` is the raw Steel
+/// response callback reaches the same buffer. `callback` is the raw Scheme
 /// closure, called once through the queued-script-call mechanism when every
 /// server it went to has answered, failed, or timed out.
 pub struct PendingLspRequest {

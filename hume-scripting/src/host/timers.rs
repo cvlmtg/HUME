@@ -2,7 +2,7 @@
 
 use hume_core::TimerId;
 
-/// A timer `after!` scheduled, as Steel holds it: an opaque value only
+/// A timer `after!` scheduled, as Scheme holds it: an opaque value only
 /// `cancel-timer!` accepts, so a job's handle can never name a timer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct TimerHandle(TimerId);
@@ -24,7 +24,7 @@ impl TimerHandle {
 
 /// Timer scheduling, accessed through [`EditorHost::timers`](super::EditorHost::timers).
 pub trait TimerHost {
-    /// Schedules `thunk` (opaque to this trait, a Steel closure) to
+    /// Schedules `thunk` (opaque to this trait, a Scheme closure) to
     /// fire after `ms` milliseconds. Returns the new timer, or `None` if
     /// this host has no timer wheel to schedule onto right now (`EditorHostImpl`
     /// only carries one at three call sites: command dispatch, hook fire,

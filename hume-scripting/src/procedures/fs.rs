@@ -1,4 +1,4 @@
-//! The filesystem procedures both script hosts offer.
+//! The filesystem procedures.
 
 use std::collections::HashMap;
 use std::fmt;

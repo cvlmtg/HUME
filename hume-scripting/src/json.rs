@@ -1,174 +1,16 @@
-//! JSON for both script hosts: total, bidirectional conversion between
-//! `serde_json::Value` and `SteelVal`, [`JsonHandle`], the opaque handle for
-//! external JSON, and the crossing decision (`cross`) that the Steel host
-//! (`to_steel_handle`) and the `hume-scheme` host (`cross_root`) share.
-//!
-//! ```text
-//! json -> steel:  null    -> Void        (not #f, so false round-trips distinctly)
-//!                 bool    -> BoolV
-//!                 number  -> IntV if i64-representable; BigNum if only
-//!                             u64-representable (exact); NumV (f64) otherwise
-//!                 string  -> StringV
-//!                 array   -> ListV
-//!                 object  -> HashMapV with STRING keys (JSON keys are data
-//!                             like "rust-analyzer.cargo", not identifiers)
-//!
-//! steel -> json:  inverse of the above; SymbolV also becomes a string; a
-//!                 JsonHandle unwraps to its resolved value; anything else
-//!                 (closures, ports, ...) is an error naming its kind.
-//! ```
-//!
-//! `json_to_steel` serves HUME-authored JSON that Scheme edits directly (the
-//! items `completion-top` returns) and knows nothing about LSP.
-//! `to_steel_handle` serves external JSON that Scheme only reads.
+//! [`JsonHandle`], the opaque handle for external JSON, and the crossing
+//! decision ([`cross_root`]) a script's read of it makes.
 
 use std::sync::Arc;
 
-use num_traits::ToPrimitive;
-use steel::HashMap as SteelHashMap;
-use steel::gc::Gc;
-use steel::rvals::SteelVal;
+use crate::ids::script_value;
 
-use crate::builtins::ids::script_value;
-
-use crate::types::{DocSpan, Params};
 use hume_lsp::backend::ServerId;
 use hume_rope::position_encoding::PositionEncoding;
 
-/// Converts a `serde_json::Value` into the equivalent `SteelVal`. Total:
-/// every JSON value has a representation, so this never fails.
-pub(crate) fn json_to_steel(v: &serde_json::Value) -> SteelVal {
-    match v {
-        serde_json::Value::Null => SteelVal::Void,
-        serde_json::Value::Bool(b) => SteelVal::BoolV(*b),
-        serde_json::Value::Number(n) => number_to_steel(n),
-        serde_json::Value::String(s) => SteelVal::StringV(s.as_str().into()),
-        serde_json::Value::Array(items) => {
-            crate::builtins::args::list_of(items.iter().map(json_to_steel))
-        }
-        serde_json::Value::Object(map) => {
-            let mut hm = SteelHashMap::new();
-            for (key, value) in map {
-                hm.insert(SteelVal::StringV(key.as_str().into()), json_to_steel(value));
-            }
-            SteelVal::HashMapV(Gc::new(hm).into())
-        }
-    }
-}
-
-fn number_to_steel(n: &serde_json::Number) -> SteelVal {
-    if let Some(i) = n.as_i64() {
-        SteelVal::IntV(i as isize)
-    } else if let Some(u) = n.as_u64() {
-        // In (i64::MAX, u64::MAX]: not i64-representable, but still an
-        // exact integer (e.g. a large id/hash field). Falling back to f64
-        // here would silently lose precision; BigNum represents it exactly
-        // instead, so a value echoed back through steel_to_params still
-        // matches what the server sent.
-        SteelVal::BigNum(Gc::new(u.into()))
-    } else {
-        // Not representable as an integer at all: a genuine float.
-        // serde_json::Number is always finite and, without the
-        // `arbitrary_precision` feature (which this workspace does not
-        // enable), always convertible to f64.
-        SteelVal::NumV(
-            n.as_f64()
-                .expect("serde_json::Number is f64-representable without arbitrary_precision"),
-        )
-    }
-}
-
-/// Why a value holding a [`DocSpan`] has no plain JSON form.
+/// Why a value holding a [`DocSpan`](crate::types::DocSpan) has no plain JSON
+/// form.
 pub(crate) const DOC_SPAN_NOT_JSON: &str = "a document or position value can only be sent through lsp-request!, lsp-request-all! or lsp-notify!";
-
-/// Converts a `SteelVal` into request [`Params`]: the equivalent
-/// `serde_json::Value`, except a [`crate::DocUri`], [`crate::DocPos`] or
-/// [`crate::DocRange`] stays opaque until it is serialized for the server it
-/// is sent to. Fails on
-/// values with no JSON representation (functions, ports, custom types other
-/// than [`JsonHandle`], …). The error names the offending kind rather than
-/// producing `null`.
-pub(crate) fn steel_to_params(v: &SteelVal) -> Result<Params, String> {
-    let json = |value| Ok(Params::Json(value));
-    match v {
-        SteelVal::Void => json(serde_json::Value::Null),
-        SteelVal::BoolV(b) => json(serde_json::Value::Bool(*b)),
-        SteelVal::IntV(i) => json(serde_json::Value::Number((*i as i64).into())),
-        // Only ever produced (by json_to_steel) for a u64-range JSON integer,
-        // so it always fits back into u64 exactly, but Steel code could in
-        // principle construct a bigger one directly, hence the checked
-        // conversion rather than an infallible one.
-        SteelVal::BigNum(b) => b
-            .to_u64()
-            .map(|u| Params::Json(serde_json::Value::Number(u.into())))
-            .ok_or_else(|| "integer too large to represent in JSON".to_string()),
-        SteelVal::NumV(n) => serde_json::Number::from_f64(*n)
-            .map(|n| Params::Json(serde_json::Value::Number(n)))
-            .ok_or_else(|| format!("number is not finite: {n}")),
-        SteelVal::StringV(s) => json(serde_json::Value::String(s.to_string())),
-        SteelVal::SymbolV(s) => json(serde_json::Value::String(s.to_string())),
-        SteelVal::ListV(items) => Ok(Params::array(
-            items
-                .iter()
-                .map(steel_to_params)
-                .collect::<Result<Vec<_>, _>>()?,
-        )),
-        SteelVal::HashMapV(hm) => {
-            let mut entries = Vec::with_capacity(hm.len());
-            for (key, value) in hm.iter() {
-                let key = match key {
-                    SteelVal::StringV(s) => s.to_string(),
-                    SteelVal::SymbolV(s) => s.to_string(),
-                    other => {
-                        return Err(format!("hashmap key is not a string: {}", type_name(other)));
-                    }
-                };
-                entries.push((key, steel_to_params(value)?));
-            }
-            Ok(Params::object(entries))
-        }
-        // A handle re-crossing into Rust (e.g. Scheme nests a completion
-        // item's `"arguments"` sub-object inside a hash it builds itself for
-        // `workspace/executeCommand`) resolves to its own value at zero
-        // reconversion cost: no walk of the handle's contents, just a clone
-        // of the `Value` it already points at.
-        SteelVal::Custom(_) => {
-            if let Some(h) = downcast_json_handle(v) {
-                json(h.value().clone())
-            } else if let Some(doc) = crate::DocUri::from_steel_val(v) {
-                Ok(Params::Doc(DocSpan::Uri(doc)))
-            } else if let Some(pos) = crate::DocPos::from_steel_val(v) {
-                Ok(Params::Doc(DocSpan::Pos(pos)))
-            } else if let Some(range) = crate::DocRange::from_steel_val(v) {
-                Ok(Params::Doc(DocSpan::Range(range)))
-            } else {
-                Err(format!("cannot convert {} to JSON", type_name(v)))
-            }
-        }
-        other => Err(format!("cannot convert {} to JSON", type_name(other))),
-    }
-}
-
-/// A short, readable label for error messages. Not exhaustive over every
-/// `SteelVal` variant, just the ones plausible enough to show up in a hashmap
-/// or list a plugin author built by hand.
-fn type_name(v: &SteelVal) -> &'static str {
-    match v {
-        SteelVal::Closure(_)
-        | SteelVal::FuncV(_)
-        | SteelVal::BoxedFunction(_)
-        | SteelVal::MutFunc(_)
-        | SteelVal::BuiltIn(_)
-        | SteelVal::ContinuationFunction(_)
-        | SteelVal::FutureFunc(_) => "function",
-        SteelVal::Custom(_) | SteelVal::CustomStruct(_) => "custom type",
-        SteelVal::PortV(_) => "port",
-        SteelVal::HashSetV(_) => "hashset",
-        SteelVal::VectorV(_) | SteelVal::MutableVector(_) => "vector",
-        SteelVal::CharV(_) => "char",
-        _ => "unsupported value",
-    }
-}
 
 // ── JsonHandle ──────────────────────────────────────────────────────────────
 
@@ -300,14 +142,14 @@ fn seg_repr(seg: &Seg) -> String {
     }
 }
 
-/// How an external JSON value crosses to a script, whichever host it is:
-/// a container as a handle, a scalar as itself.
+/// How an external JSON value crosses to a script: a container as a
+/// handle, a scalar as itself.
 pub(crate) enum Crossing<'v> {
     Handle(JsonHandle),
     Scalar(&'v serde_json::Value),
 }
 
-/// The one decision both hosts' external JSON crossings make: a container
+/// The one decision every external JSON crossing makes: a container
 /// (object/array) becomes a [`JsonHandle`] at `path()`, tagged with `origin`
 /// (inherited from the parent handle a navigation method calls this from),
 /// and a scalar crosses as itself, so `(string=? s "x")`/`(= n 5)` just work
@@ -333,26 +175,8 @@ fn cross<'v>(
     }
 }
 
-/// A [`Crossing`] for the Steel host: the handle as a custom value, the
-/// scalar through [`json_to_steel`].
-pub(crate) fn crossing_to_steel(crossing: Crossing<'_>) -> SteelVal {
-    match crossing {
-        Crossing::Handle(handle) => handle.into_steel_val(),
-        Crossing::Scalar(scalar) => json_to_steel(scalar),
-    }
-}
-
-/// Converts a freshly-received external JSON value to its Steel
-/// representation, rooted at `value` itself. The one call every external
-/// crossing makes instead of `json_to_steel`. `origin` tags the root (see
-/// [`JsonHandle`]'s own doc).
-pub(crate) fn to_steel_handle(value: Arc<serde_json::Value>, origin: WireOrigin) -> SteelVal {
-    crossing_to_steel(cross_root(&value, origin))
-}
-
 /// How the freshly-received external JSON value `value` crosses to a script,
-/// rooted at `value` itself: the decision [`to_steel_handle`] converts for
-/// Steel and the `hume-scheme` host consumes directly.
+/// rooted at `value` itself.
 pub(crate) fn cross_root(value: &Arc<serde_json::Value>, origin: WireOrigin) -> Crossing<'_> {
     cross(value, value, origin, || Arc::from(Vec::new()))
 }
@@ -360,11 +184,10 @@ pub(crate) fn cross_root(value: &Arc<serde_json::Value>, origin: WireOrigin) -> 
 impl JsonHandle {
     /// Wraps a value as a handle unconditionally, even when it happens to be
     /// a scalar, for a caller that already knows it wants a handle
-    /// regardless (`json_arg`'s fallback path, `builtins/args.rs`). Always
-    /// [`WireOrigin::Local`]: every caller builds `value` itself (a plugin's
-    /// own hashmap, `json-parse`'s decode) rather than receiving it from a
-    /// server. A real server response only ever reaches Steel through
-    /// `to_steel_handle`, which takes the origin explicitly.
+    /// regardless. Always [`WireOrigin::Local`]: every caller builds `value`
+    /// itself (a plugin's own hashmap, `json-parse`'s decode) rather than
+    /// receiving it from a server. A server response reaches a script
+    /// through [`cross_root`], which takes the origin explicitly.
     pub fn new(value: serde_json::Value) -> Self {
         Self {
             root: Arc::new(value),
@@ -486,7 +309,7 @@ impl JsonHandle {
     /// a `CompletionList`'s `"items"` array), so a Rust caller that already
     /// holds a slice reference into `self.value()` (e.g.
     /// `hume_lsp::completion_item::completion_response_items`'s result) can
-    /// hand Steel a live pointer into the original response (sharing this
+    /// hand Scheme a live pointer into the original response (sharing this
     /// handle's root `Arc`) instead of cloning the item out. `None` if
     /// either step doesn't resolve, same contract as `JsonHandle::lookup`,
     /// just returning the handle unconditionally rather than routing a
@@ -517,12 +340,12 @@ impl PartialEq for JsonHandle {
 
 impl Eq for JsonHandle {}
 
-script_value!(pub(crate) fn into_steel_val for JsonHandle as "a JSON handle" => |h| format!("#<json {}>", h.value()));
+script_value!(JsonHandle as "a JSON handle" => |h| format!("#<json {}>", h.value()));
 
 /// Hashes the resolved JSON value, not the handle's identity, so
-/// `try_as_dyn_hash` agrees with `equality_hint`'s value comparison (two
-/// handles onto equal JSON must hash the same to be usable as Steel or
-/// `hume-scheme` hash keys; `hume-scheme` hashes through `Opaque: Eq + Hash`).
+/// hash agrees with `PartialEq`'s value comparison (two handles onto equal
+/// JSON must hash the same to be usable as hashmap keys, which hash through
+/// `Opaque: Eq + Hash`).
 /// Object hashing is order-insensitive (XOR-combine each entry's own
 /// hash) to agree with `serde_json::Value`'s own `PartialEq` on `Map`, which
 /// (backed by `indexmap` under this workspace's `preserve_order` feature)
@@ -574,11 +397,6 @@ fn hash_json_value<H: std::hash::Hasher>(v: &serde_json::Value, state: &mut H) {
             acc.hash(state);
         }
     }
-}
-
-/// `Some` if `val` is a [`JsonHandle`].
-pub(crate) fn downcast_json_handle(val: &SteelVal) -> Option<JsonHandle> {
-    crate::builtins::ids::downcast(val)
 }
 
 #[cfg(test)]

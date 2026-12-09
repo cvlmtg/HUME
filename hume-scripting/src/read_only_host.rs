@@ -1,4 +1,4 @@
-//! [`SessionHost`]: the editor as a Steel session's builtins see it. A
+//! [`SessionHost`]: the editor as a script session's builtins see it. A
 //! session may be read-only from its start (a drawer's row renderer, run
 //! between `settle` and the frame it renders into) or from a frame up (an
 //! `on-paste` handler and whatever it calls): its code may then read the

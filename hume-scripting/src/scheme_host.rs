@@ -1,5 +1,4 @@
-//! The scripting host on `hume-scheme`, beside the Steel
-//! [`ScriptingHost`](crate::ScriptingHost).
+//! The scripting host, on `hume-scheme`.
 //!
 //! A [`SchemeHost`] owns an interpreter, a watchdog for its runs' budgets,
 //! HUME's directories, the held output (the text the scripts wrote to their
@@ -54,10 +53,10 @@ use libraries::{HumeLibrary, LIBRARIES, Layers, runtime_file_path};
 use resolvers::{include_source, library_source};
 
 use crate::attribution::{AttributionStack, EntryId, Owner, PluginId, Provenance};
-use crate::builtins::dirs::ScriptDirs;
-use crate::builtins::ids::ParsedText;
 use crate::command_procs::CommandProc;
+use crate::dirs::ScriptDirs;
 use crate::host::{EditorHost, RowDisplay};
+use crate::ids::ParsedText;
 use crate::lazy::{PluginState, PluginStatus};
 use crate::procedures::fs::under_cwd;
 use crate::procedures::label::write_item_label;
@@ -67,7 +66,7 @@ use crate::rooted::Held;
 use crate::run_state::{EvalSession, RunState};
 use crate::types::{EvalError, QueuedEffect, TextFormatSpec, take_effects};
 use crate::visibility::Audience;
-use crate::watchdog::{EvalWatchdog, Interrupt, interrupted_message};
+use crate::watchdog::{EvalWatchdog, interrupted_message};
 use crate::{Callback, Effect, HostBundle, Rooted, ScriptCall, ScriptValue, ScriptingRegistries};
 
 /// Prefix of the message that reports a failed queued call (a timer thunk, a
@@ -1091,7 +1090,7 @@ impl SchemeHost {
         ) -> Result<Fresh<'i, Value>, Fresh<'i, Halt>>,
     ) -> Result<Rooted, Halted> {
         self.watchdog.arm(
-            Interrupt::Scheme(self.interpreter.interrupter()),
+            self.interpreter.interrupter(),
             Duration::from_millis(budget_ms),
         );
         let import = (!self.layered).then(|| self.layers.import_text());

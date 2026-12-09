@@ -1,4 +1,4 @@
-//! The timer procedures both script hosts share.
+//! The timer procedures.
 
 use hume_core::TimerId;
 

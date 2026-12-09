@@ -1,4 +1,4 @@
-//! The keymap procedures both script hosts share.
+//! The keymap procedures.
 
 use hume_core::{BindMode, BufferId};
 

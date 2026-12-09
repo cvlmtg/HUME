@@ -31,7 +31,7 @@ pub enum EventSubject {
 /// `EditorEvent`), so `register-hook!` and `declare-plugin!`'s `#:events`
 /// validate against this instead of a static match.
 pub trait EventHost {
-    /// Every Steel-visible event name this host can raise.
+    /// Every script-visible event name this host can raise.
     fn known_event_names(&self) -> &'static [&'static str];
 
     /// What event `name` hands its handlers; `None` for a name this host

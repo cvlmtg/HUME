@@ -281,3 +281,21 @@ fn stream_unclosed_bracket_errors() {
 fn stream_empty_is_ok() {
     assert_eq!(stream("").unwrap(), vec![]);
 }
+
+#[test]
+fn a_single_key_is_the_one_chord_of_its_spec() {
+    assert_eq!(single_key("ctrl-x", "key"), Ok(ctrl(KeyCode::Char('x'))));
+}
+
+#[test]
+fn a_single_key_refuses_a_sequence_and_a_spec_that_does_not_parse_naming_the_argument() {
+    assert_eq!(
+        single_key("g h", "key"),
+        Err("key: key spec 'g h' must name exactly one key, not a sequence".to_owned())
+    );
+    let unparsed = single_key("not-a-real-key", "key").unwrap_err();
+    assert!(
+        unparsed.starts_with("key: invalid key spec 'not-a-real-key': "),
+        "{unparsed}"
+    );
+}

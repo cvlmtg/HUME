@@ -1,49 +1,42 @@
 use std::time::{Duration, Instant};
 
-use steel::steel_vm::ThreadStateController;
-use steel::steel_vm::engine::Engine;
+use hume_scheme::{Interpreter, Interrupter};
 
-use super::{Budget, EvalWatchdog, Interrupt};
+use super::{Budget, EvalWatchdog};
 
-/// A VM handle to arm with, for tests about the watchdog's own timing.
-fn vm() -> ThreadStateController {
-    Engine::new().get_thread_state_controller()
+/// An interrupter to arm with, for tests about the watchdog's own timing.
+fn interrupter() -> Interrupter {
+    Interpreter::new().interrupter()
 }
 
-/// Arms `dog` on `engine`'s VM with a budget it runs out of at once, and
+/// Whether `interpreter` still runs a program.
+fn runs(interpreter: &mut Interpreter) -> bool {
+    interpreter.eval(&mut (), "probe", "(+ 1 2)").is_ok()
+}
+
+/// Arms `dog` on `interpreter` with a budget it runs out of at once, and
 /// waits until the watchdog has interrupted it: from then on every program
-/// the VM runs raises.
-fn arm_until_interrupted(dog: &EvalWatchdog, engine: &mut Engine) {
-    dog.arm(
-        Interrupt::Steel(engine.get_thread_state_controller()),
-        Duration::from_millis(20),
-    );
+/// the interpreter runs ends at once.
+fn arm_until_interrupted(dog: &EvalWatchdog, interpreter: &mut Interpreter) {
+    dog.arm(interpreter.interrupter(), ms(20));
     let deadline = Instant::now() + Duration::from_secs(5);
-    while engine.compile_and_run_raw_program("(+ 1 2)").is_ok() {
-        assert!(
-            Instant::now() < deadline,
-            "the budget never interrupted the VM"
-        );
-        std::thread::sleep(Duration::from_millis(5));
-    }
-}
-
-#[test]
-fn expiry_interrupts_a_hume_scheme_interpreter() {
-    let mut interpreter = hume_scheme::Interpreter::new();
-    let dog = EvalWatchdog::new();
-    dog.arm(Interrupt::Scheme(interpreter.interrupter()), ms(20));
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while interpreter.eval(&mut (), "probe", "(+ 1 2)").is_ok() {
+    while runs(interpreter) {
         assert!(
             Instant::now() < deadline,
             "the budget never interrupted the interpreter"
         );
         std::thread::sleep(ms(5));
     }
+}
+
+#[test]
+fn expiry_interrupts_the_interpreter_until_the_interrupt_is_cleared() {
+    let mut interpreter = Interpreter::new();
+    let dog = EvalWatchdog::new();
+    arm_until_interrupted(&dog, &mut interpreter);
     assert!(dog.cancel(), "the budget must have expired");
     interpreter.clear_interrupt();
-    assert!(interpreter.eval(&mut (), "probe", "(+ 1 2)").is_ok());
+    assert!(runs(&mut interpreter));
 }
 
 fn ms(n: u64) -> Duration {
@@ -53,7 +46,7 @@ fn ms(n: u64) -> Duration {
 #[test]
 fn expiry_is_reported_by_cancel() {
     let dog = EvalWatchdog::new();
-    arm_until_interrupted(&dog, &mut Engine::new());
+    arm_until_interrupted(&dog, &mut Interpreter::new());
     // cancel-after-expiry must ack from idle, not hang
     assert!(dog.cancel(), "the budget must have expired");
 }
@@ -62,7 +55,7 @@ fn expiry_is_reported_by_cancel() {
 fn cancel_before_expiry_reports_no_fire() {
     let dog = EvalWatchdog::new();
     // Use a 30-second budget: the watchdog must not fire before cancel().
-    dog.arm(Interrupt::Steel(vm()), Duration::from_secs(30));
+    dog.arm(interrupter(), Duration::from_secs(30));
     assert!(!dog.cancel(), "the budget must not have expired");
 }
 
@@ -73,7 +66,7 @@ fn watchdog_cancel_wakes_thread_immediately() {
     let budget = Duration::from_secs(10);
     let start = Instant::now();
     let watchdog = EvalWatchdog::new();
-    watchdog.arm(Interrupt::Steel(vm()), budget);
+    watchdog.arm(interrupter(), budget);
     let fired = watchdog.cancel();
     // cancel() must return well within the budget.
     assert!(
@@ -92,8 +85,8 @@ fn watchdog_cancel_wakes_thread_immediately() {
 #[cfg(debug_assertions)]
 fn unpaired_arm_is_caught_on_callers_thread() {
     let dog = EvalWatchdog::new();
-    dog.arm(Interrupt::Steel(vm()), Duration::from_secs(30));
-    dog.arm(Interrupt::Steel(vm()), Duration::from_secs(30)); // missing cancel(): must panic here
+    dog.arm(interrupter(), Duration::from_secs(30));
+    dog.arm(interrupter(), Duration::from_secs(30)); // missing cancel(): must panic here
 }
 
 /// The persistent thread survives an arm/cancel cycle and fires on a
@@ -101,10 +94,10 @@ fn unpaired_arm_is_caught_on_callers_thread() {
 #[test]
 fn rearming_after_cancel_still_fires() {
     let dog = EvalWatchdog::new();
-    dog.arm(Interrupt::Steel(vm()), Duration::from_secs(30));
+    dog.arm(interrupter(), Duration::from_secs(30));
     assert!(!dog.cancel());
 
-    arm_until_interrupted(&dog, &mut Engine::new());
+    arm_until_interrupted(&dog, &mut Interpreter::new());
     assert!(dog.cancel(), "second arm must fire after its budget");
 }
 
@@ -112,29 +105,24 @@ fn rearming_after_cancel_still_fires() {
 #[test]
 fn a_fire_is_reported_once() {
     let dog = EvalWatchdog::new();
-    arm_until_interrupted(&dog, &mut Engine::new());
+    arm_until_interrupted(&dog, &mut Interpreter::new());
     assert!(dog.cancel());
 
-    dog.arm(Interrupt::Steel(vm()), Duration::from_secs(30));
+    dog.arm(interrupter(), Duration::from_secs(30));
     assert!(!dog.cancel(), "the previous arm's fire must not carry over");
 }
 
 /// Dropping the watchdog while armed shuts the thread down without
-/// interrupting the VM.
+/// interrupting the interpreter.
 #[test]
 fn drop_while_armed_does_not_fire() {
-    let mut engine = Engine::new();
+    let mut interpreter = Interpreter::new();
     {
         let dog = EvalWatchdog::new();
-        dog.arm(
-            Interrupt::Steel(engine.get_thread_state_controller()),
-            Duration::from_secs(30),
-        );
+        dog.arm(interpreter.interrupter(), Duration::from_secs(30));
         // drop joins the thread; the armed wait sees Shutdown and exits
     }
-    engine
-        .compile_and_run_raw_program("(+ 1 2)")
-        .expect("the VM must not have been interrupted");
+    assert!(runs(&mut interpreter));
 }
 
 /// Time spent waiting does not count: a budget that would have expired
@@ -192,7 +180,7 @@ fn a_wait_inside_a_wait_keeps_the_outer_start() {
 fn a_wait_through_the_clock_does_not_use_up_the_budget() {
     let dog = EvalWatchdog::new();
     let clock = dog.clock();
-    dog.arm(Interrupt::Steel(vm()), Duration::from_secs(1));
+    dog.arm(interrupter(), Duration::from_secs(1));
     clock.waiting(|| std::thread::sleep(Duration::from_secs(3)));
     assert!(!dog.cancel(), "the wait must not use up the budget");
 }
@@ -202,7 +190,7 @@ fn a_wait_through_the_clock_does_not_use_up_the_budget() {
 fn a_wait_while_idle_is_ignored() {
     let dog = EvalWatchdog::new();
     dog.clock().waiting(|| {});
-    arm_until_interrupted(&dog, &mut Engine::new());
+    arm_until_interrupted(&dog, &mut Interpreter::new());
     assert!(dog.cancel());
 }
 

@@ -1,4 +1,4 @@
-//! The completion procedures both script hosts share: registering a source,
+//! The completion procedures: registering a source,
 //! answering an invocation, reading the ranked view, accepting and
 //! dismissing, and a source's or a hook's trigger characters.
 

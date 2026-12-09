@@ -1,4 +1,4 @@
-//! The plugin procedures both script hosts share: declaring and loading a
+//! The plugin procedures: declaring and loading a
 //! plugin, activating its entries, and rolling a failed body back.
 //!
 //! ## Activation state machine
@@ -324,16 +324,6 @@ pub(crate) fn declare_plugin(
         .declare(entry_id, path, events, languages);
 
     Ok(())
-}
-
-/// The path of the plugin `name`'s main entry if it exists on disk, `None`
-/// if absent. Errors for a malformed name.
-pub(crate) fn resolve_plugin_path(
-    run: &RunState<'_>,
-    name: &str,
-) -> Result<Option<PathBuf>, String> {
-    let plugin_id = PluginId::parse_installed(name)?;
-    entry_path(run.dirs, &EntryId::main(plugin_id))
 }
 
 // ── Loading ───────────────────────────────────────────────────────────────────
@@ -842,3 +832,6 @@ pub(crate) fn plugin_config(run: &RunState<'_>) -> Result<Option<Rooted>, String
 pub(crate) fn plugin_dir(run: &RunState<'_>) -> Result<Option<PathBuf>, String> {
     Ok(plugin_dir_for_id(calling_plugin(run)?, run.dirs))
 }
+
+#[cfg(test)]
+mod tests;

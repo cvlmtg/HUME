@@ -11,8 +11,8 @@ use hume_scheme::{Arity, Error, LibraryNamePart, Native, Opaque};
 
 use super::*;
 use crate::attribution::{EntryId, PluginId};
-use crate::builtins::ids::ScriptPane;
 use crate::host::EditorHost;
+use crate::ids::ScriptPane;
 use crate::run_state::EvalMode;
 use crate::testing::null_host::{NullHost, RecordingInlineOutputHost};
 use crate::testing::site_host::SiteHost;
@@ -314,6 +314,16 @@ fn enter_call_as_plugin(
     Ok(Value::Unspecified)
 }
 
+/// `(activation-procedure)`: the procedure `(hume editor)` activates a plugin
+/// entry with, which takes the plugin's name and its entry file or `#f`.
+fn activation_procedure(
+    ctx: &mut ScriptCtx<'_>,
+    heap: &mut Heap,
+    _: &[Value],
+) -> Result<Value, Error> {
+    Ok(heap.rooted(&ctx.procedures().activate_plugin))
+}
+
 /// `(enter-paste-handler!)`: enters the frame of an `on-paste` handler, in
 /// which the editor cannot be changed.
 fn enter_paste_handler(ctx: &mut ScriptCtx<'_>, _: &mut Heap, _: &[Value]) -> Result<Value, Error> {
@@ -364,9 +374,7 @@ fn chars_1_to_3(text: &hume_editing::text::BufferText) -> hume_rope::cluster::Cl
 /// `(parsed-text)`: a value naming the text a `format-text` call parsed,
 /// whose token is 9.
 fn parsed_text(_: &mut ScriptCtx<'_>, heap: &mut Heap, _: &[Value]) -> Result<Value, Error> {
-    Ok(heap.alloc_opaque(crate::builtins::ids::ParsedText(
-        hume_core::HostToken::from_script(9),
-    )))
+    Ok(heap.alloc_opaque(crate::ids::ParsedText(hume_core::HostToken::from_script(9))))
 }
 
 /// `(register-prefix)`: the register the command body armed as its prefix,
@@ -427,6 +435,11 @@ fn host_in(dirs: &Dirs) -> (SchemeHost, TestClock) {
                 "enter-paste-handler!",
                 Arity::Exactly(0),
                 enter_paste_handler,
+            ),
+            Native::<ScriptEmbedding>::new(
+                "activation-procedure",
+                Arity::Exactly(0),
+                activation_procedure,
             ),
         ],
     );

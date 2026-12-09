@@ -3,13 +3,13 @@ use std::collections::BTreeSet;
 use super::editor::editor_host;
 use super::gates::list::CALLS;
 use super::*;
-use crate::builtins::pane_needs;
+use crate::testing::pane_probes::pane_probes;
 use crate::testing::recording_host::RecordingHost;
 
-/// The calls of the matrix list that name a name Steel declares a pane
-/// argument for.
+/// The calls of the matrix list that name a procedure that checks a pane
+/// value.
 fn pane_calls() -> Vec<(&'static str, &'static str)> {
-    let needs: BTreeSet<&str> = pane_needs().into_iter().map(|(name, _)| name).collect();
+    let needs: BTreeSet<&str> = pane_probes().into_iter().map(|(name, _, _)| name).collect();
     CALLS
         .iter()
         .copied()
@@ -18,16 +18,8 @@ fn pane_calls() -> Vec<(&'static str, &'static str)> {
 }
 
 #[test]
-fn the_list_calls_each_exported_name_steel_declares_a_pane_for() {
-    let exported: BTreeSet<&str> = LIBRARIES
-        .iter()
-        .flat_map(HumeLibrary::exported_names)
-        .collect();
-    let expected: BTreeSet<&str> = pane_needs()
-        .into_iter()
-        .map(|(name, _)| name)
-        .filter(|name| exported.contains(name))
-        .collect();
+fn the_list_calls_each_procedure_that_checks_a_pane() {
+    let expected: BTreeSet<&str> = pane_probes().into_iter().map(|(name, _, _)| name).collect();
     let called: BTreeSet<&str> = pane_calls().into_iter().map(|(name, _)| name).collect();
     assert_eq!(called, expected);
 }

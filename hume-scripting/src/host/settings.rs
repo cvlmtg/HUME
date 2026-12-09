@@ -2,19 +2,6 @@
 
 use hume_core::{BufferId, BufferOptionWrite, OptionInput, OptionValue};
 
-/// `value` as a script reads it back: a word list as a list of strings, the
-/// statusline as `(hash 'left 'center 'right)`, the hash `set-option!` takes.
-pub(crate) fn option_value_to_steel(value: OptionValue) -> steel::rvals::SteelVal {
-    use steel::rvals::SteelVal;
-    match value {
-        OptionValue::Bool(b) => SteelVal::BoolV(b),
-        OptionValue::Int(n) => SteelVal::IntV(n as isize),
-        OptionValue::Str(s) => SteelVal::StringV(s.into()),
-        OptionValue::List(words) => crate::builtins::args::string_list(words),
-        OptionValue::Sections(sections) => crate::builtins::settings::sections_value(sections),
-    }
-}
-
 /// Global settings and the script eval budget,
 /// accessed through [`EditorHost::settings`](super::EditorHost::settings).
 ///

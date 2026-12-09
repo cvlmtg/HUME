@@ -1,4 +1,4 @@
-//! The language-server procedures both script hosts share: the request and
+//! The language-server procedures: the request and
 //! notification bridge, server introspection, registration and lifecycle in
 //! `servers`, request params and tracked positions in `params`, and wire
 //! conversions in `convert`.
@@ -23,8 +23,6 @@ pub(crate) use convert::{
     lsp_label_offsets_to_text, lsp_location, lsp_locations_to_merged_places,
     lsp_locations_to_places, lsp_position_to_char_offset, lsp_range_to_char_range,
 };
-#[cfg(test)]
-pub(crate) use params::position_params_value;
 pub(crate) use params::{
     keep_tracked_position, lsp_document_params, lsp_linewise_ranges_params, lsp_position_params,
     lsp_primary_range_params, track_position, tracked_position_params, untrack_position,

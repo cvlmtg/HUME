@@ -2,7 +2,7 @@ use super::editor::editor_host;
 use super::*;
 use crate::testing::null_host::CommandStoreHost;
 
-/// Formals of a command's procedure, and the `(arity, is_variadic)` Steel's
+/// Formals of a command's procedure, and the `(arity, is_variadic)` Scheme's
 /// shape reading gives a lambda of them: its arity counts a rest parameter.
 const SHAPES: &[(&str, (u16, bool))] = &[
     ("()", (0, false)),
@@ -55,7 +55,7 @@ fn typed_shapes(store: &CommandStoreHost) -> Vec<(&str, u16, bool)> {
 }
 
 #[test]
-fn a_command_procedure_registers_the_shape_steel_reads_from_the_same_formals() {
+fn a_command_procedure_registers_the_shape_of_its_formals() {
     let mut host = editor_host();
     let mut store = CommandStoreHost::default();
     for (index, (formals, _)) in SHAPES.iter().enumerate() {

@@ -1,7 +1,6 @@
-//! One well-formed call of every name a HUME library exports that
-//! `builtins::gates` names, as a plugin writes it. `p` is a pane value and `k`
-//! a supersede key; the gate runs before either is read, so the matrix binds
-//! them to `#f`.
+//! One well-formed call of each procedure the gate matrix runs, as a plugin
+//! writes it. `p` is a pane value and `k` a supersede key; the gate runs
+//! before either is read, so the matrix binds them to `#f`.
 
 /// `(name, call)`.
 pub(in crate::scheme_host::tests) const CALLS: &[(&str, &str)] = &[

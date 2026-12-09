@@ -22,12 +22,12 @@ mod registers;
 mod settings;
 mod syntax;
 mod timers;
-mod token;
+mod tracked;
 mod ui;
 
 pub use crate::procedures::panes::{FocusedHandle, ShownHandle};
+pub(crate) use async_process::process_value;
 pub use async_process::{AsyncProcessHost, JobHandle, async_callback_args, names_callback_args};
-pub(crate) use async_process::{process_result, process_value};
 pub use buffers::{BufferHost, StoredLanguage, UndoNode, ViewportLines};
 pub(crate) use commands::check_name_free;
 pub use commands::{CommandHolder, CommandHost, CommandKind, NativeCall, check_lazy_claim};
@@ -50,11 +50,9 @@ pub use lsp::{
 pub use output::{ClaimRefused, OutputHost};
 pub use registers::RegisterHost;
 pub use settings::SettingsHost;
-pub(crate) use settings::option_value_to_steel;
 pub use syntax::{CaptureEntry, Captures, SyntaxHost};
 pub use timers::{TimerHandle, TimerHost};
-pub(crate) use token::token_value;
-pub use token::{TrackedFate, TrackedHold};
+pub use tracked::{TrackedFate, TrackedHold};
 pub use ui::{
     DrawerItems, LivePickerOpts, PickerBinding, PickerCommonOpts, PickerFeedMode, PickerOpts,
     PickerSourceOpts, PickerStep, PopupKind, RowDisplay, RowSpanScopes, UiHost, display_item,
@@ -68,7 +66,7 @@ pub enum KeymapTarget {
     Named(String),
 }
 
-/// The editor interface exposed to scripting builtins during a Steel eval.
+/// The editor interface exposed to scripting builtins during a script evaluation.
 ///
 /// A capability directory: domain methods live on the capability traits in
 /// this module (`BufferHost`, `UiHost`, `LspHost`, ...), reached through this
@@ -76,9 +74,7 @@ pub enum KeymapTarget {
 /// and by mocks in tests. The trait exists because `hume-editor` depends on
 /// `hume-scripting`, so builtins can't reach `EditorState` directly.
 ///
-/// All methods take and return only `'static` types, since `SteelCtx<'static>`
-/// is the projection Steel's `with_mut_reference` requires. Focused
-/// buffer/pane ids are passed to `call_script_cmd`/`fire_hook` instead, so a
+/// Focused buffer/pane ids are passed to `call_script_cmd`/`fire_hook`, so a
 /// builtin sees the pre-command snapshot even after `switch-to-buffer!`.
 ///
 /// Six accessors are required (`buffers`, `settings`, `language`, `commands`,

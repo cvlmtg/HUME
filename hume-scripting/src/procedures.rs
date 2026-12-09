@@ -1,16 +1,12 @@
-//! The behaviour of the script procedures both script hosts offer, in
-//! functions of Rust data: a Steel builtin and a native of the `hume-scheme`
-//! host each decode their arguments, call the one function here, and convert
-//! its result.
+//! The behaviour of the script procedures the host offers, in functions of
+//! Rust data: a native decodes its arguments, calls the one function here,
+//! and converts its result.
 //!
 //! A function here holds a procedure's whole behaviour: its rules, its error
 //! texts and its waits. One that needs the run takes its
 //! [`RunState`](crate::run_state::RunState). A structured result is a host-neutral
 //! [`ScriptValue`](crate::ScriptValue), so each key and shape is written once.
-//! A function names neither host's value type, apart from
-//! [`text::ScriptRegex`] and
-//! [`BufferGeneration`](crate::builtins::ids::BufferGeneration), the values
-//! both hosts hold.
+//! A function names no value type of the interpreter.
 
 pub(crate) mod buffers;
 pub(crate) mod commands;

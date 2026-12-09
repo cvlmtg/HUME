@@ -9,7 +9,6 @@ use crate::command_procs::{MappableProc, TypedProc};
 use crate::host::MarkedLines;
 
 mod lsp;
-pub(crate) use lsp::lsp_err_value;
 pub use lsp::{
     CapabilityQuery, DocSpan, LspErrKind, LspRoute, LspServerStatusEntry, LspServerTarget, Params,
     PendingLspNotify, PendingLspRequest, PendingLspServerOp, PendingLspServerReg, RequestMode,
@@ -109,7 +108,7 @@ pub struct GrammarReg {
     pub origin: ConfigOrigin,
 }
 
-/// One `(set-virtual-lines! …)` entry but its line, decoded from its Steel
+/// One `(set-virtual-lines! …)` entry but its line, decoded from its Scheme
 /// hashmap shape.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VirtualLineSpec {
@@ -122,7 +121,7 @@ pub struct VirtualLineSpec {
     pub scope: Option<String>,
 }
 
-/// One `(set-conceals! …)` entry, decoded from its Steel hashmap shape. The
+/// One `(set-conceals! …)` entry, decoded from its Scheme hashmap shape. The
 /// decoder never produces an empty hidden range; the host refuses one built
 /// by hand.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -189,12 +188,12 @@ pub struct ScopedSpans {
     pub spans: Vec<(usize, usize, usize)>,
 }
 
-/// A side effect a Steel builtin queues during an eval because it needs
+/// A side effect a builtin queues during an eval because it needs
 /// `&mut Editor` state the eval-time `EditorHost` doesn't hold.
 ///
-/// Every eval entry point ([`super::ScriptingHost::call_script_cmd`],
-/// [`super::ScriptingHost::fire_hook`], [`super::ScriptingHost::run_script_calls`],
-/// [`super::ScriptingHost::eval_init`], [`super::ScriptingHost::activate_plugin_inline`])
+/// Every eval entry point ([`super::SchemeHost::call_script_cmd`],
+/// [`super::SchemeHost::fire_hook`], [`super::SchemeHost::run_script_calls`],
+/// [`super::SchemeHost::eval_init`], [`super::SchemeHost::activate_plugin_inline`])
 /// returns the effects it queued in the order builtins pushed them, and the
 /// editor applies them in that order.
 #[derive(Debug)]
@@ -279,7 +278,7 @@ pub enum Effect {
     },
 }
 
-/// One entry in the shared effect log (`HostState::effects`).
+/// One entry in the host's effect log.
 #[derive(Debug)]
 pub(crate) struct QueuedEffect {
     pub(crate) effect: Effect,

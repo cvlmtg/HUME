@@ -1,7 +1,6 @@
 use std::collections::BTreeSet;
 
 use super::*;
-use crate::builtins::{Kind, gates};
 
 pub(super) mod list;
 
@@ -14,166 +13,176 @@ const CMD_REFUSAL: &str = "not available during init evaluation";
 const CONFIG_REFUSAL: &str =
     "only valid during init.scm or plugin load, not from a script command body";
 
-/// Every name a library compiled into HUME exports that `builtins::gates`
-/// names.
-fn gated_exports() -> BTreeSet<&'static str> {
-    let named: BTreeSet<&str> = gates().into_iter().map(|(name, _)| name).collect();
-    LIBRARIES
-        .iter()
-        .filter(|library| library.runtime_file().is_none())
-        .flat_map(HumeLibrary::exported_names)
-        .filter(|name| named.contains(name))
-        .collect()
+/// The procedures that act on editor state, which a config's top level
+/// and a plugin body loaded from it have none of.
+const CMD: &[&str] = &[
+    "after!",
+    "apply-text-edits!",
+    "apply-workspace-edit!",
+    "attach-keymap!",
+    "buffer-changes-since",
+    "buffer-char-count",
+    "buffer-cursor-line",
+    "buffer-dirty?",
+    "buffer-display-path",
+    "buffer-generation",
+    "buffer-line-count",
+    "buffer-lines",
+    "buffer-live?",
+    "buffer-name",
+    "buffer-panes",
+    "buffer-path",
+    "buffer-read-only?",
+    "buffer-revision-diff",
+    "buffer-search",
+    "buffer-selections",
+    "buffer-text",
+    "buffer-undo-tree",
+    "buffer-viewport-ranges",
+    "buffers",
+    "cancel-async!",
+    "cancel-timer!",
+    "char-offset->line",
+    "close-buffer!",
+    "close-drawer!",
+    "close-menu!",
+    "close-popup!",
+    "completion-accept!",
+    "completion-dismiss!",
+    "completion-emit!",
+    "completion-top",
+    "detach-keymap!",
+    "diagnostic-counts",
+    "diagnostics-for-buffer",
+    "diff-buffer-lines",
+    "drawer-selection",
+    "edit-text!",
+    "focused-pane",
+    "fold-start?",
+    "get-buffer-option",
+    "goto-location!",
+    "goto-revision!",
+    "insert-key!",
+    "keep-tracked-position!",
+    "line->char-offset",
+    "live-picker!",
+    "lsp-cancel!",
+    "lsp-capabilities",
+    "lsp-capability",
+    "lsp-document-params",
+    "lsp-linewise-ranges-params",
+    "lsp-locations->merged-places",
+    "lsp-locations->places",
+    "lsp-notify!",
+    "lsp-position->char-offset",
+    "lsp-position-params",
+    "lsp-primary-range-params",
+    "lsp-range->char-range",
+    "lsp-request!",
+    "lsp-request-all!",
+    "lsp-restart!",
+    "lsp-route",
+    "lsp-server-status",
+    "lsp-servers",
+    "lsp-show-status!",
+    "lsp-stop!",
+    "on-next-char!",
+    "open-buffer!",
+    "pane-live?",
+    "panes",
+    "parsed-text-captures",
+    "paste-text!",
+    "path-programs",
+    "picker!",
+    "picker-close!",
+    "picker-move!",
+    "picker-push!",
+    "picker-replace!",
+    "picker-source-spawn!",
+    "picker-source-stop!",
+    "prompt!",
+    "register-sign-source!",
+    "selections-charwise?",
+    "selections-linewise?",
+    "set-attachment-completion-triggers!",
+    "set-attachment-hook-triggers!",
+    "set-buffer-option!",
+    "set-conceals!",
+    "set-eol-text!",
+    "set-extra-highlights!",
+    "set-inlay-hints!",
+    "set-line-backgrounds!",
+    "set-register-prefix!",
+    "set-signs!",
+    "set-statusline-text!",
+    "set-virtual-lines!",
+    "show-drawer-list!",
+    "show-menu!",
+    "show-popup!",
+    "show-read-only-buffer!",
+    "spawn-async!",
+    "switch-to-buffer!",
+    "symbol-under-cursor",
+    "syntax-captures",
+    "track-position!",
+    "tracked-position-params",
+    "untrack-position!",
+    "unregister-sign-source!",
+    "update-drawer-list!",
+    "viewport-range",
+    "word-search-pattern",
+];
+
+/// The procedures that change the configuration, which a command body
+/// may not.
+const CONFIG: &[&str] = &[
+    "configure-language!",
+    "define-command!",
+    "define-language!",
+    "define-typed-command!",
+    "register-completion-source!",
+    "register-hook!",
+    "register-lsp-notification-hook!",
+];
+
+/// How a procedure is gated by where the run is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    Cmd,
+    Config,
+    Open,
+}
+
+fn kind_of(name: &str) -> Kind {
+    if CMD.contains(&name) {
+        Kind::Cmd
+    } else if CONFIG.contains(&name) {
+        Kind::Config
+    } else {
+        Kind::Open
+    }
 }
 
 #[test]
-fn the_list_calls_exactly_the_exported_names_the_builtins_name() {
-    let listed: Vec<&str> = CALLS.iter().map(|&(name, _)| name).collect();
-    assert_eq!(
-        listed.iter().copied().collect::<BTreeSet<_>>(),
-        gated_exports()
-    );
-    assert_eq!(
-        listed.len(),
-        gated_exports().len(),
-        "a name is listed twice"
-    );
+fn the_list_calls_each_name_once_and_every_gated_name() {
+    let exported: BTreeSet<&str> = LIBRARIES
+        .iter()
+        .filter(|library| library.runtime_file().is_none())
+        .flat_map(HumeLibrary::exported_names)
+        .collect();
+    let listed: BTreeSet<&str> = CALLS.iter().map(|&(name, _)| name).collect();
+    assert_eq!(listed.len(), CALLS.len(), "a name is listed twice");
     for &(name, call) in CALLS {
+        assert!(exported.contains(name), "no library exports {name}");
         let opens = format!("({name}");
         assert!(
             call.starts_with(&opens) && call[opens.len()..].starts_with([' ', ')']),
             "{call} does not call {name}"
         );
     }
-}
-
-#[test]
-fn the_cmd_natives_are_the_ones_the_builtins_table_gates_as_cmd() {
-    let kinds: Vec<(&str, Kind)> = gates();
-    let cmds: BTreeSet<&str> = gated_exports()
-        .into_iter()
-        .filter(|name| kinds.contains(&(*name, Kind::Cmd)))
-        .collect();
-    assert_eq!(
-        cmds,
-        BTreeSet::from([
-            "after!",
-            "apply-text-edits!",
-            "apply-workspace-edit!",
-            "attach-keymap!",
-            "buffer-changes-since",
-            "buffer-char-count",
-            "buffer-cursor-line",
-            "buffer-dirty?",
-            "buffer-display-path",
-            "buffer-generation",
-            "buffer-line-count",
-            "buffer-lines",
-            "buffer-live?",
-            "buffer-name",
-            "buffer-panes",
-            "buffer-path",
-            "buffer-read-only?",
-            "buffer-revision-diff",
-            "buffer-search",
-            "buffer-selections",
-            "buffer-text",
-            "buffer-undo-tree",
-            "buffer-viewport-ranges",
-            "buffers",
-            "cancel-async!",
-            "cancel-timer!",
-            "char-offset->line",
-            "close-buffer!",
-            "close-drawer!",
-            "close-menu!",
-            "close-popup!",
-            "completion-accept!",
-            "completion-dismiss!",
-            "completion-emit!",
-            "completion-top",
-            "detach-keymap!",
-            "diagnostic-counts",
-            "diagnostics-for-buffer",
-            "diff-buffer-lines",
-            "drawer-selection",
-            "edit-text!",
-            "focused-pane",
-            "fold-start?",
-            "get-buffer-option",
-            "goto-location!",
-            "goto-revision!",
-            "insert-key!",
-            "keep-tracked-position!",
-            "line->char-offset",
-            "live-picker!",
-            "lsp-cancel!",
-            "lsp-capabilities",
-            "lsp-capability",
-            "lsp-document-params",
-            "lsp-linewise-ranges-params",
-            "lsp-locations->merged-places",
-            "lsp-locations->places",
-            "lsp-notify!",
-            "lsp-position->char-offset",
-            "lsp-position-params",
-            "lsp-primary-range-params",
-            "lsp-range->char-range",
-            "lsp-request!",
-            "lsp-request-all!",
-            "lsp-restart!",
-            "lsp-route",
-            "lsp-server-status",
-            "lsp-servers",
-            "lsp-show-status!",
-            "lsp-stop!",
-            "on-next-char!",
-            "open-buffer!",
-            "pane-live?",
-            "panes",
-            "parsed-text-captures",
-            "paste-text!",
-            "path-programs",
-            "picker!",
-            "picker-close!",
-            "picker-move!",
-            "picker-push!",
-            "picker-replace!",
-            "picker-source-spawn!",
-            "picker-source-stop!",
-            "prompt!",
-            "register-sign-source!",
-            "selections-charwise?",
-            "selections-linewise?",
-            "set-attachment-completion-triggers!",
-            "set-attachment-hook-triggers!",
-            "set-buffer-option!",
-            "set-conceals!",
-            "set-eol-text!",
-            "set-extra-highlights!",
-            "set-inlay-hints!",
-            "set-line-backgrounds!",
-            "set-register-prefix!",
-            "set-signs!",
-            "set-statusline-text!",
-            "set-virtual-lines!",
-            "show-drawer-list!",
-            "show-menu!",
-            "show-popup!",
-            "show-read-only-buffer!",
-            "spawn-async!",
-            "switch-to-buffer!",
-            "symbol-under-cursor",
-            "syntax-captures",
-            "track-position!",
-            "tracked-position-params",
-            "untrack-position!",
-            "unregister-sign-source!",
-            "update-drawer-list!",
-            "viewport-range",
-            "word-search-pattern",
-        ])
-    );
+    for gated in CMD.iter().chain(CONFIG) {
+        assert!(listed.contains(gated), "the list has no call of {gated}");
+    }
 }
 
 /// Where a run is, by what `EvalMode`'s table says each mode is.
@@ -226,12 +235,8 @@ fn every_call_ends_in_the_gate_of_its_kind_in_each_mode() {
         "(import (hume editor) (hume fs) (hume platform) (hume process) (hume text) (srfi 128))",
     );
     run_on(&mut host, &mut editor, "(define p #f) (define k #f)");
-    let kinds = gates();
     for &(name, call) in CALLS {
-        let kind = kinds
-            .iter()
-            .find_map(|&(gated, kind)| (gated == name).then_some(kind))
-            .unwrap_or_else(|| panic!("{name} is not in the builtins table"));
+        let kind = kind_of(name);
         for mode in [
             Mode::Init,
             Mode::PluginLoad,

@@ -23,7 +23,7 @@ pub struct ViewportLines {
 }
 
 /// One revision of a buffer's undo history, as `(buffer-undo-tree pane)`
-/// reports it. `id` and `parent` are the raw integers Steel sees; the only
+/// reports it. `id` and `parent` are the raw integers Scheme sees; the only
 /// way back to a revision is [`EditHost::goto_revision`], which validates the
 /// number against the buffer's history.
 ///
@@ -140,7 +140,7 @@ pub trait BufferHost {
 
     /// `id`'s live (dirty) text, `None` if `id` is unknown. The clone shares
     /// the buffer's rope, so it costs O(1) and never materializes the buffer
-    /// as a Steel string.
+    /// as a Scheme string.
     fn live_text(&self, id: BufferId) -> Option<BufferText>;
 
     /// `(word-search-pattern pane word)`: the search input `*` sets for

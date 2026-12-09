@@ -1,26 +1,15 @@
-//! The pane values a procedure acts through, and what each needs of one. A
+//! The pane values a procedure acts through. A
 //! host method that acts through a pane takes a [`ShownHandle`] or a
 //! [`FocusedHandle`]; outside `cfg(test)` and the `test-util` feature only
 //! [`shown_pane`] and [`focused_pane`] make one, so a procedure reaches such
 //! a method only by resolving its pane value first. `clippy.toml` bans
 //! reading a handle's raw pane anywhere but the host's check that the pane
-//! still shows its buffer (and is focused). Both script hosts resolve their
+//! still shows its buffer (and is focused). The script host resolves its
 //! pane values here.
 
 use hume_core::{BufferId, PaneHandle};
 
 use crate::host::EditorHost;
-
-/// What a procedure needs from a pane value, in increasing order of demand:
-/// its buffer open, a pane hint beside an open buffer, a pane that still
-/// shows that buffer, or the focused pane.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum PaneNeed {
-    Buffer,
-    Requester,
-    Shown,
-    Focused,
-}
 
 /// The shared "this bid names no open buffer" error: one wording for every
 /// liveness check that raises on a stale `PaneHandle`'s buffer: each pane

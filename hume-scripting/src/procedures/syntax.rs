@@ -1,4 +1,4 @@
-//! The language and syntax procedures both script hosts share: defining and
+//! The language and syntax procedures: defining and
 //! configuring languages, registering grammars, and reading what a query
 //! captures in a syntax tree.
 

@@ -17,11 +17,10 @@ use hume_rope::spanned::SpannedText;
 use hume_scheme::{Error, Heap, Opaque, Value};
 
 use super::{ScriptCtx, keep, libraries, report};
-use crate::builtins::args::format_symbol_choices;
-use crate::builtins::ids::ScriptPane;
 use crate::host::{
     EventShape, FocusedHandle, PickerBinding, RowDisplay, RowSpanScopes, SelectionInfo, ShownHandle,
 };
+use crate::ids::ScriptPane;
 use crate::json::{DOC_SPAN_NOT_JSON, JsonHandle, Seg};
 use crate::keys::single_key;
 use crate::procedures::completion::named_prefix;
@@ -415,6 +414,7 @@ pub(super) fn string_pairs(
 /// A key of a hashmap read by [`hashmap`]: the value and the text of a symbol
 /// or string.
 pub(super) struct MapKey<'h> {
+    // scheme-value-transient: a key of the hashmap a native is decoding, dropped before the native returns.
     pub(super) value: Value,
     pub(super) text: Cow<'h, str>,
 }
@@ -532,10 +532,9 @@ pub(super) fn opaque<T: Opaque + OpaqueKind + Clone>(
         .ok_or_else(|| refuse(parameter, T::KIND, value))
 }
 
-/// The pane value `value` as it is, whether or not its buffer is open. A
-/// native checks the pane where its Steel entry does: after the arguments
-/// that entry types (a string, a source name, a procedure), before the ones
-/// its body decodes.
+/// The pane value `value` as it is, whether or not its buffer is open, for
+/// a native that checks the pane after some of its other arguments (a
+/// string, a source name, a procedure) and before the rest.
 pub(super) fn pane(heap: &Heap, value: Value, parameter: &str) -> Result<PaneHandle, Error> {
     opaque::<ScriptPane>(heap, value, parameter).map(|pane| pane.0)
 }
@@ -581,8 +580,8 @@ pub(super) fn live_buffer_of(
 }
 
 /// The pane value `value`, which must name an open buffer, as the handle a
-/// host method acting through a pane takes, for a native whose Steel entry
-/// types no argument after the pane.
+/// host method acting through a pane takes, for a native that checks the
+/// pane before every other argument.
 pub(super) fn shown_pane(
     heap: &Heap,
     ctx: &mut ScriptCtx<'_>,
@@ -593,7 +592,7 @@ pub(super) fn shown_pane(
 }
 
 /// The buffer of the pane value `value`, which must name an open buffer, for
-/// a native whose Steel entry types no argument after the pane.
+/// a native that checks the pane before every other argument.
 pub(super) fn live_pane_buffer(
     heap: &Heap,
     ctx: &mut ScriptCtx<'_>,
@@ -774,6 +773,7 @@ pub(super) fn selection(
 pub(super) struct Entry<'a> {
     label: &'a str,
     keys: &'a [&'a str],
+    // scheme-value-transient: values of the hashmap a native is decoding, dropped before the native returns.
     slots: Vec<Option<Value>>,
 }
 
@@ -1202,5 +1202,20 @@ fn encode(heap: &Heap, value: Value, parameter: &str, depth: usize) -> Result<Pa
         Value::Environment(_) => Err(unconvertible("an environment")),
         Value::Port(_) => Err(unconvertible("a port")),
         Value::Box(_) => Err(unconvertible("a box")),
+    }
+}
+
+/// Renders `["a", "b", "c"]` as `"'a, 'b, or 'c"` (or `"'a or 'b"` for two,
+/// `"'a"` for one): the quoted, Oxford-comma phrasing every refusal of a
+/// symbol outside its set uses.
+fn format_symbol_choices(names: &[&str]) -> String {
+    match names {
+        [] => String::new(),
+        [a] => format!("'{a}"),
+        [a, b] => format!("'{a} or '{b}"),
+        [rest @ .., last] => {
+            let rest: Vec<String> = rest.iter().map(|name| format!("'{name}")).collect();
+            format!("{}, or '{last}", rest.join(", "))
+        }
     }
 }

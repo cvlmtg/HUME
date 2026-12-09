@@ -276,43 +276,45 @@ fn parse_installed_rejects_local_ids() {
     assert!(PluginId::parse_installed("alice/bar").is_ok());
 }
 
-/// HUME's own runtime files are HUME's: a command one defines is owned by
-/// `hume`, while one `init.scm` defines is the user's.
 #[test]
-fn a_bundled_runtime_file_attributes_to_hume() {
-    use crate::ScriptValue;
-    use crate::{ScriptingHost, testing::null_host::CommandStoreHost};
-    use hume_platform::dirs::Dirs;
-    let dir = tempfile::tempdir().unwrap();
-    let bundled = dir.path().join("bundled.scm");
-    std::fs::write(
-        &bundled,
-        r#"(define-command! "bundled-cmd" "" (lambda () #t))"#,
-    )
-    .unwrap();
-    let init = dir.path().join("init.scm");
-    std::fs::write(&init, r#"(define-command! "init-cmd" "" (lambda () #t))"#).unwrap();
+fn parse_core_plugin_name() {
+    let id = PluginId::parse("core:vim-keybind").unwrap();
+    assert!(matches!(id, PluginId::Core(n) if n == "vim-keybind"));
+}
 
-    let dirs = Dirs {
-        runtime: Some(dir.path().to_path_buf()),
-        ..Dirs::none()
-    };
-    let mut host = ScriptingHost::for_testing(&dirs);
-    let mut editor_host = CommandStoreHost::default();
-    host.eval_runtime("bundled.scm", 10_000, &mut editor_host)
-        .expect("the bundled file evaluates");
-    host.eval_init(&init, 10_000, &mut editor_host)
-        .expect("init.scm evaluates");
+#[test]
+fn parse_user_plugin_name() {
+    let id = PluginId::parse("user/repo").unwrap();
+    assert!(
+        matches!(id, PluginId::User { ref user, ref repo } if user == "user" && repo == "repo")
+    );
+}
 
-    let owners = host.eval_source_for_value(
-        r#"(list (command-plugin "bundled-cmd") (command-plugin "init-cmd"))"#,
-        &mut editor_host,
-    );
-    assert_eq!(
-        owners.map(|owners| owners.read_for_test()),
-        Ok(ScriptValue::List(vec![
-            ScriptValue::String("hume".into()),
-            ScriptValue::String("user".into()),
-        ]))
-    );
+#[test]
+fn parse_invalid_names() {
+    assert!(PluginId::parse("bad").is_err());
+    assert!(PluginId::parse("core:").is_err());
+    assert!(PluginId::parse("a/b/c").is_err());
+    assert!(PluginId::parse("/repo").is_err());
+    assert!(PluginId::parse("user/").is_err());
+    assert!(PluginId::parse("core:..").is_err());
+    assert!(PluginId::parse("../evil").is_err());
+}
+
+#[test]
+fn valid_core_segment() {
+    // Segments that should pass through PluginId::parse successfully.
+    assert!(PluginId::parse("core:vim-keybind").is_ok());
+    assert!(PluginId::parse("core:plum").is_ok());
+    assert!(PluginId::parse("core:v1.2.3").is_ok());
+}
+
+#[test]
+fn invalid_segments() {
+    // Segment validation exercised via PluginId::parse.
+    assert!(PluginId::parse("core:").is_err()); // empty
+    assert!(PluginId::parse("core:.").is_err()); // dot
+    assert!(PluginId::parse("core:..").is_err()); // dotdot
+    assert!(PluginId::parse("./b").is_err()); // slash without user
+    assert!(PluginId::parse("a\0b/repo").is_err()); // NUL in user
 }

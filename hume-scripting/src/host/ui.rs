@@ -3,7 +3,7 @@
 //!
 //! Each is a layer on the editor's input stack, and the topmost wins. A
 //! synchronous opener (a key or `:` command) can push above anything; an
-//! async opener (a Steel callback answering an earlier request) first checks
+//! async opener (a script callback answering an earlier request) first checks
 //! whether the stack has moved since. Each method states its own gate.
 
 use termina::event::KeyEvent;
@@ -374,7 +374,7 @@ pub trait UiHost {
     /// `(picker-source-spawn! token cmd args #:cwd dir #:nul flag
     /// #:ok-exit-codes '(0))` attaches a streaming external-command source to
     /// the open picker (argv spawn, no shell); its stdout lines reach the
-    /// item store without passing through Steel. Kills and replaces a source
+    /// item store without passing through Scheme. Kills and replaces a source
     /// already attached to the session, which is how a live source re-runs
     /// per query. An outgoing source that had already exited still has its
     /// exit reported, so a superseded search does not hide a failure.

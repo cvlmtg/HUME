@@ -1,4 +1,4 @@
-//! The command procedures both script hosts share: defining a command,
+//! The command procedures: defining a command,
 //! `call!`'s frames and its dispatch of a native command.
 
 use std::rc::Rc;
@@ -284,3 +284,6 @@ pub(crate) fn command_plugin(run: &mut RunState<'_>, name: &str) -> String {
 pub(crate) fn command_callable(host: &mut dyn EditorHost, name: &str) -> bool {
     host.commands().command_is_native(name).is_ok()
 }
+
+#[cfg(test)]
+mod tests;

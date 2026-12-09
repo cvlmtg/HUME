@@ -65,7 +65,7 @@ pub fn check_mappable(name: &str) -> Result<(), String> {
 }
 
 /// `Ok` when `name` contains neither `"` nor `\`, so it survives being
-/// quoted into Steel source; otherwise the reason it doesn't, naming `name`.
+/// quoted into script source; otherwise the reason it doesn't, naming `name`.
 /// [`check_typed`]'s grammar already excludes both.
 pub(crate) fn check_quotable(name: &str) -> Result<(), String> {
     if name.contains(['"', '\\']) {

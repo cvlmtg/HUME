@@ -13,7 +13,7 @@ pub trait DiffHost {
     /// `Err` for a revision the history has no record of. Hunks carry the
     /// word spans the history's own changesets give them.
     ///
-    /// Hunks cross to Steel and the changeset does not. A changeset's ops are
+    /// Hunks cross to Scheme and the changeset does not. A changeset's ops are
     /// char counts valid against one text only, and applying one from a
     /// script would be an edit path around `EditBuilder`. Hunks are
     /// line-domain and carry their own text.

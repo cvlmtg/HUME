@@ -262,7 +262,7 @@ impl LanguageHost for NullHost {
 
 impl CommandHost for NullHost {
     fn command_is_native(&self, _name: &str) -> Result<bool, String> {
-        // No registry: treat every command as Steel/forward-raw.
+        // No registry: treat every command as Scheme/forward-raw.
         Ok(false)
     }
     fn run_command_sync(

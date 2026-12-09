@@ -1,16 +1,10 @@
-//! Which fault a call reports when it holds two: for every native that
-//! takes a pane, each pair of faulty arguments, run on this host and on
-//! Steel, blames the same argument.
+//! Which fault a call reports when it holds two, for every native that
+//! takes a pane.
 
 use std::collections::BTreeSet;
 
-use hume_rope::position_encoding::PositionEncoding;
-
 use super::editor::editor_host;
 use super::*;
-use crate::ServerRef;
-use crate::builtins::pane_needs;
-use crate::json::JsonHandle;
 use crate::testing::recording_host::RecordingHost;
 
 /// An argument of a call: the text of a well-formed value, then of a value
@@ -316,14 +310,6 @@ const ENTRIES: &[(&str, &[Argument])] = &[
     ("fold-start?", &[PANE, ("0", Some("\"x\""))]),
 ];
 
-/// The language server `(open-server)` names.
-fn server() -> ServerRef {
-    ServerRef {
-        id: hume_lsp::backend::ServerId(4),
-        name: hume_core::ServerName::parse("ra-lint").expect("a valid server name"),
-    }
-}
-
 /// The server responses `ws`, `position` and `range` are bound to.
 const WORKSPACE_EDIT: &str = r#"{"changes": {}}"#;
 const POSITION: &str = r#"{"line": 0, "character": 0}"#;
@@ -343,25 +329,22 @@ fn editor_with_two_panes() -> (RecordingHost, BufferId) {
 const BIND_PANES: &str =
     "(set! o (car (panes))) (set! c (cadr (panes))) (set! g (buffer-generation o))";
 
-/// The two hosts, each over its own editor, with `o` bound to a pane of an
-/// open buffer, `c` to a pane of a buffer since closed, `g` to a generation
-/// of `o`'s buffer, `s` to a language server and `ws` to a workspace edit
-/// from a server, `position` to a position and `range` to a range from one.
-struct Hosts {
-    scheme: SchemeHost,
-    scheme_editor: RecordingHost,
-    steel: crate::ScriptingHost,
-    steel_editor: RecordingHost,
-    commands: usize,
+/// A host over its editor, with `o` bound to a pane of an open buffer, `c`
+/// to a pane of a buffer since closed, `g` to a generation of `o`'s buffer,
+/// `s` to a language server and `ws` to a workspace edit from a server,
+/// `position` to a position and `range` to a range from one.
+struct Probed {
+    host: SchemeHost,
+    editor: RecordingHost,
 }
 
-impl Hosts {
+impl Probed {
     fn new() -> Self {
-        let mut scheme = editor_host();
-        let (mut scheme_editor, second) = editor_with_two_panes();
+        let mut host = editor_host();
+        let (mut editor, second) = editor_with_two_panes();
         run_on(
-            &mut scheme,
-            &mut scheme_editor,
+            &mut host,
+            &mut editor,
             &format!(
                 "(import (hume text))
                  (define (hash . entries) (apply hashmap (make-default-comparator) entries))
@@ -373,68 +356,19 @@ impl Hosts {
                  (define range (server-json {RANGE:?}))"
             ),
         );
-        scheme_editor.forget_buffer(second);
-        let mut steel = crate::ScriptingHost::for_testing(&Dirs::none());
-        steel.steel.register_value("s", server().into_steel_val());
-        for (name, json) in [
-            ("ws", WORKSPACE_EDIT),
-            ("position", POSITION),
-            ("range", RANGE),
-        ] {
-            let value = serde_json::from_str(json).expect("the tests pass JSON");
-            let handle = JsonHandle::server_for_test(value, PositionEncoding::Utf16);
-            steel.steel.register_value(name, handle.into_steel_val());
-        }
-        let (mut steel_editor, second) = editor_with_two_panes();
-        steel
-            .eval_source(
-                &format!(
-                    r#"(define o #f) (define c #f) (define g #f)
-                       (define-command! "bind-panes" "doc" (lambda () {BIND_PANES}))"#
-                ),
-                &mut steel_editor,
-            )
-            .expect("the panes bind");
-        steel
-            .call_script_cmd_by_name("bind-panes", vec![], &mut steel_editor)
-            .expect("the panes bind");
-        steel_editor.forget_buffer(second);
-        Self {
-            scheme,
-            scheme_editor,
-            steel,
-            steel_editor,
-            commands: 0,
-        }
+        editor.forget_buffer(second);
+        Self { host, editor }
     }
 
-    /// The first line of this host's refusal of `call`, `None` when it
-    /// runs.
-    fn scheme(&mut self, call: &str) -> Option<String> {
-        let Err(halted) = run_session_on(&mut self.scheme, &mut self.scheme_editor, call).outcome
-        else {
+    /// The first line of the refusal of `call`, `None` when it runs.
+    fn refusal(&mut self, call: &str) -> Option<String> {
+        let Err(halted) = run_session_on(&mut self.host, &mut self.editor, call).outcome else {
             return None;
         };
         let Halted::Error(report) = halted else {
             panic!("{call} halts: {halted:?}");
         };
         report.lines().next().map(str::to_owned)
-    }
-
-    /// Steel's refusal of `call` run as a command body, `None` when it runs.
-    fn steel(&mut self, call: &str) -> Option<String> {
-        self.commands += 1;
-        let name = format!("probe-{}", self.commands);
-        self.steel
-            .eval_source(
-                &format!(r#"(define-command! "{name}" "doc" (lambda () {call}))"#),
-                &mut self.steel_editor,
-            )
-            .expect("the probe command defines");
-        self.steel
-            .call_script_cmd_by_name(&name, vec![], &mut self.steel_editor)
-            .err()
-            .map(|error| error.message)
     }
 }
 
@@ -458,63 +392,106 @@ fn blamed(refusals: &[Option<String>], refusal: &str) -> Option<usize> {
         .position(|alone| alone.as_deref() == Some(refusal))
 }
 
-#[test]
-fn the_entries_are_each_exported_name_steel_declares_a_pane_for() {
-    let exported: BTreeSet<&str> = LIBRARIES
-        .iter()
-        .flat_map(HumeLibrary::exported_names)
+/// The entries whose faulty arguments are not blamed in call order: for
+/// each, its faulty arguments by their place in the call, the one blamed
+/// over every other first.
+const BLAMED_FIRST: &[(&str, &[usize])] = &[
+    ("set-buffer-option!", &[1, 0]),
+    ("get-buffer-option", &[1, 0]),
+    ("char-offset->line", &[1, 0]),
+    ("line->char-offset", &[1, 0]),
+    ("switch-to-buffer!", &[1, 0]),
+    ("show-read-only-buffer!", &[1, 2, 0]),
+    ("lsp-request!", &[3, 0, 4, 5, 2, 1, 6, 7, 8, 9, 10]),
+    ("lsp-request-all!", &[3, 0, 4, 2, 1, 5, 6, 7, 8, 9]),
+    ("buffer-search", &[1, 0]),
+    ("word-search-pattern", &[1, 0]),
+    ("set-attachment-hook-triggers!", &[1, 0, 2, 3, 4]),
+    ("set-attachment-completion-triggers!", &[1, 0, 2, 3, 4]),
+    ("set-inlay-hints!", &[1, 0, 2]),
+    ("register-sign-source!", &[1, 0, 2]),
+    ("unregister-sign-source!", &[1, 0]),
+    ("set-signs!", &[1, 0, 2]),
+    ("set-virtual-lines!", &[1, 0, 2]),
+    ("set-eol-text!", &[1, 0, 2, 3]),
+    ("set-extra-highlights!", &[1, 0, 2]),
+    ("set-conceals!", &[1, 0, 3, 2]),
+    ("set-line-backgrounds!", &[1, 0, 2]),
+    ("set-statusline-text!", &[1, 0, 2]),
+    ("goto-revision!", &[1, 0]),
+    ("prompt!", &[2, 0, 1, 3]),
+    ("show-menu!", &[2, 0, 1]),
+    ("show-drawer-list!", &[2, 0, 5, 1, 3, 4]),
+    ("picker!", &[0, 1, 2, 4, 3, 5, 6, 7, 8]),
+    ("live-picker!", &[2, 5, 0, 1, 3, 4, 6, 7, 8]),
+    ("buffer-revision-diff", &[1, 0]),
+    ("syntax-captures", &[1, 2, 0, 3]),
+    ("fold-start?", &[1, 0]),
+];
+
+/// The faulty arguments of the entry `name` by their place in the call,
+/// the one blamed over every other first.
+fn blame_order(name: &str, arguments: &[Argument]) -> Vec<usize> {
+    let faulty: Vec<usize> = (0..arguments.len())
+        .filter(|&at| arguments[at].1.is_some())
         .collect();
-    let expected: BTreeSet<&str> = pane_needs()
-        .into_iter()
-        .map(|(name, _)| name)
-        .filter(|name| exported.contains(name))
-        .collect();
-    let entries: BTreeSet<&str> = ENTRIES.iter().map(|(name, _)| *name).collect();
-    assert_eq!(entries, expected);
+    match BLAMED_FIRST.iter().find(|(entry, _)| *entry == name) {
+        Some((_, order)) => {
+            let mut sorted = order.to_vec();
+            sorted.sort_unstable();
+            assert_eq!(sorted, faulty, "{name}: the order names other arguments");
+            order.to_vec()
+        }
+        None => faulty,
+    }
 }
 
 #[test]
-fn of_two_faulty_arguments_a_call_reports_the_one_steel_reports() {
-    let mut hosts = Hosts::new();
+fn the_entries_are_the_procedures_that_check_a_pane() {
+    let expected: BTreeSet<&str> = crate::testing::pane_probes::pane_probes()
+        .into_iter()
+        .map(|(name, _, _)| name)
+        .collect();
+    let entries: BTreeSet<&str> = ENTRIES.iter().map(|(name, _)| *name).collect();
+    assert_eq!(entries, expected);
+    for (name, _) in BLAMED_FIRST {
+        assert!(entries.contains(name), "{name} is no entry");
+    }
+}
+
+#[test]
+fn of_two_faulty_arguments_a_call_reports_the_one_its_order_puts_first() {
+    let mut probed = Probed::new();
     let mut unusable = Vec::new();
     let mut differing = Vec::new();
     for (name, arguments) in ENTRIES {
-        let faulty: Vec<usize> = (0..arguments.len())
-            .filter(|&at| arguments[at].1.is_some())
-            .collect();
-        let mut scheme_alone = vec![None; arguments.len()];
-        let mut steel_alone = vec![None; arguments.len()];
-        for &at in &faulty {
+        let order = blame_order(name, arguments);
+        let mut alone = vec![None; arguments.len()];
+        for &at in &order {
             let call = call(name, arguments, &[at]);
-            scheme_alone[at] = hosts.scheme(&call);
-            steel_alone[at] = hosts.steel(&call);
-        }
-        for (host, alone) in [("this host", &scheme_alone), ("Steel", &steel_alone)] {
-            for &at in &faulty {
-                match &alone[at] {
-                    None => unusable.push(format!("{host} runs {}", call(name, arguments, &[at]))),
-                    Some(text) if blamed(alone, text) != Some(at) => {
-                        unusable.push(format!("{host} refuses two arguments alike: {text}"));
-                    }
-                    Some(_) => {}
+            alone[at] = probed.refusal(&call);
+            match &alone[at] {
+                None => unusable.push(format!("{call} runs")),
+                Some(text) if blamed(&alone, text) != Some(at) => {
+                    unusable.push(format!("{call}: two arguments are refused alike: {text}"));
                 }
+                Some(_) => {}
             }
         }
-        for (index, &first) in faulty.iter().enumerate() {
-            for &second in &faulty[index + 1..] {
+        for (index, &first) in order.iter().enumerate() {
+            for &second in &order[index + 1..] {
                 let call = call(name, arguments, &[first, second]);
-                let scheme = hosts.scheme(&call).unwrap_or_default();
-                let steel = hosts.steel(&call).unwrap_or_default();
-                match (blamed(&scheme_alone, &scheme), blamed(&steel_alone, &steel)) {
-                    (Some(this), Some(steel)) if this == steel => {}
-                    (Some(this), Some(steel)) => differing.push(format!(
-                        "{call}: Steel blames {}, this host {}",
-                        arguments[steel].1.unwrap_or_default(),
-                        arguments[this].1.unwrap_or_default()
+                let text = probed.refusal(&call).unwrap_or_default();
+                match blamed(&alone, &text) {
+                    Some(at) if at == first => {}
+                    Some(at) => differing.push(format!(
+                        "{call}: blames {}, not {}",
+                        arguments[at].1.unwrap_or_default(),
+                        arguments[first].1.unwrap_or_default()
                     )),
-                    _ => unusable.push(format!(
-                        "{call}: a refusal no lone fault reads as: {scheme} / {steel}"
-                    )),
+                    None => {
+                        unusable.push(format!("{call}: a refusal no lone fault reads as: {text}"))
+                    }
                 }
             }
         }

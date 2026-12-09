@@ -4,7 +4,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
 use hume_core::OsWait;
-use steel::steel_vm::ThreadStateController;
+use hume_scheme::Interrupter;
 
 /// Enforces a budget for script evals: the time spent running Scheme, with
 /// waits a builtin reports through [`BudgetClock`], and grammar library
@@ -15,12 +15,10 @@ use steel::steel_vm::ThreadStateController;
 /// path, so spawning and joining an OS thread per eval would be pure
 /// overhead.
 ///
-/// When an armed budget expires the VM is interrupted through the
-/// [`Interrupt`] the eval armed with: a Steel VM through its
-/// `ThreadStateController`, from then on raising at every instruction, and a
-/// `hume-scheme` interpreter through its `Interrupter`, ending the run at its
-/// next check. The script stops whatever it is doing, even inside a
-/// `with-handler` that catches everything.
+/// When an armed budget expires the interpreter is interrupted through the
+/// [`Interrupter`] the eval armed with, which ends the run at its next
+/// check. The script stops whatever it is doing, even inside a `guard` that
+/// catches everything.
 ///
 /// The armed wait loops on `recv_timeout`, and fires only on a timeout with
 /// the [`Budget`] spent: a message already waiting, a pause or a cancel sent
@@ -45,12 +43,6 @@ pub struct EvalWatchdog {
     armed: Cell<bool>,
 }
 
-/// What an armed budget interrupts when it expires.
-pub(crate) enum Interrupt {
-    Steel(ThreadStateController),
-    Scheme(hume_scheme::Interrupter),
-}
-
 /// The text of the error a run reports when its budget of `budget_ms`
 /// milliseconds ran out.
 pub(crate) fn interrupted_message(budget_ms: u64) -> String {
@@ -60,7 +52,7 @@ pub(crate) fn interrupted_message(budget_ms: u64) -> String {
 enum WatchdogMsg {
     Arm {
         budget: Budget,
-        target: Interrupt,
+        target: Interrupter,
     },
     Cancel,
     /// A wait on the OS started at `at`: stop the budget's clock.
@@ -129,7 +121,7 @@ impl EvalWatchdog {
     /// Arm the budget: `target` is interrupted once `budget` elapses, unless
     /// [`Self::cancel`] arrives first.  Each `arm` must be paired with one
     /// `cancel` after the eval returns.
-    pub(crate) fn arm(&self, target: Interrupt, budget: Duration) {
+    pub(crate) fn arm(&self, target: Interrupter, budget: Duration) {
         let was_armed = self.armed.replace(true);
         debug_assert!(
             !was_armed,
@@ -254,10 +246,7 @@ fn watchdog_loop(rx: Receiver<WatchdogMsg>, ack_tx: Sender<bool>) {
                             // The run ends at its next check, and the next
                             // one with it, until its host clears the
                             // interrupt.
-                            match &target {
-                                Interrupt::Steel(controller) => controller.interrupt(),
-                                Interrupt::Scheme(interrupter) => interrupter.interrupt(),
-                            }
+                            target.interrupt();
                             fired = true;
                             // Back to idle. The caller's unconditional
                             // cancel arrives later and is acknowledged from
@@ -272,8 +261,7 @@ fn watchdog_loop(rx: Receiver<WatchdogMsg>, ack_tx: Sender<bool>) {
                         break;
                     }
                     // A second Arm while armed cannot happen (arm/cancel are
-                    // strictly paired by `run_steel_session` and the
-                    // `hume-scheme` host's run; `EvalWatchdog::arm`
+                    // strictly paired by the host's run; `EvalWatchdog::arm`
                     // debug_asserts this on the caller's own thread), but
                     // re-arming is the sensible recovery if it ever does. Never
                     // panic here: this thread is detached, so a panic wouldn't

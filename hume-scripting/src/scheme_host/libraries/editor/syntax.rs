@@ -7,8 +7,8 @@ use hume_core::{
 };
 use hume_scheme::{Arity, Error, Heap, NamedParameter, Native, Parameters, Value};
 
-use crate::builtins::ids::ParsedText;
 use crate::host::Captures;
+use crate::ids::ParsedText;
 use crate::procedures::shapes::{END_LINE, START_LINE};
 use crate::procedures::syntax::{self, GrammarPaths};
 use crate::scheme_host::libraries::{keyword, raise, raise_fs, string_list, supplied};

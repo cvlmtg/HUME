@@ -1,5 +1,5 @@
 use super::*;
-use crate::testing::test_support::SteelCtxTestHarness;
+use crate::testing::test_support::RunHarness;
 use crate::types::Effect;
 use hume_core::Severity;
 
@@ -12,15 +12,14 @@ use hume_core::Severity;
 fn mode_derives_from_session_and_attribution() {
     use crate::attribution::PluginId;
 
-    let mut h = SteelCtxTestHarness::new();
-    assert_eq!(h.ctx_init().mode(), EvalMode::Init);
-    assert_eq!(h.ctx().mode(), EvalMode::Command);
+    let mut h = RunHarness::new();
+    assert_eq!(h.init_run().mode(), EvalMode::Init);
+    assert_eq!(h.run().mode(), EvalMode::Command);
 
-    h.state
-        .attribution
+    h.attribution
         .push_body(EntryId::main(PluginId::parse("core:test-plugin").unwrap()));
-    assert_eq!(h.ctx_init().mode(), EvalMode::PluginLoad);
-    assert_eq!(h.ctx_activation().mode(), EvalMode::PluginActivation);
+    assert_eq!(h.init_run().mode(), EvalMode::PluginLoad);
+    assert_eq!(h.activation_run().mode(), EvalMode::PluginActivation);
 }
 
 /// A registration ranks as the plugin's inside a plugin body, whoever made
@@ -33,35 +32,35 @@ fn registration_origin_follows_the_body_or_the_sessions_behalf() {
 
     let plugin = EntryId::main(PluginId::parse("core:test-plugin").unwrap());
     let plugin_owner = || Rc::new(Owner::Plugin(plugin.clone()));
-    let mut h = SteelCtxTestHarness::new();
+    let mut h = RunHarness::new();
 
-    assert_eq!(h.ctx_init().registration_origin(), ConfigOrigin::User);
+    assert_eq!(h.init_run().registration_origin(), ConfigOrigin::User);
     assert_eq!(
-        h.ctx_as(Provenance::own(Owner::Core)).registration_origin(),
+        h.run_as(Provenance::own(Owner::Core)).registration_origin(),
         ConfigOrigin::Bundled
     );
     assert_eq!(
-        h.ctx_as(Provenance::own(Owner::Plugin(plugin.clone())))
+        h.run_as(Provenance::own(Owner::Plugin(plugin.clone())))
             .registration_origin(),
         ConfigOrigin::Plugin
     );
     assert_eq!(
-        h.ctx_as(Provenance::invoked_by_user(plugin_owner()))
+        h.run_as(Provenance::invoked_by_user(plugin_owner()))
             .registration_origin(),
         ConfigOrigin::User
     );
 
-    h.state.attribution.enter_call(plugin_owner());
+    h.attribution.enter_call(plugin_owner());
     assert_eq!(
-        h.ctx_as(Provenance::invoked_by_user(plugin_owner()))
+        h.run_as(Provenance::invoked_by_user(plugin_owner()))
             .registration_origin(),
         ConfigOrigin::User
     );
 
-    h.state.attribution.push_body(plugin.clone());
-    h.state.attribution.enter_call(Rc::new(Owner::User));
+    h.attribution.push_body(plugin.clone());
+    h.attribution.enter_call(Rc::new(Owner::User));
     assert_eq!(
-        h.ctx_as(Provenance::invoked_by_user(plugin_owner()))
+        h.run_as(Provenance::invoked_by_user(plugin_owner()))
             .registration_origin(),
         ConfigOrigin::Plugin
     );
@@ -69,18 +68,18 @@ fn registration_origin_follows_the_body_or_the_sessions_behalf() {
 
 // ── log helper ────────────────────────────────────────────────────────────
 
-/// `ctx.log(…)` appends to `pending_messages`.
+/// A run's `log` appends to the messages its host holds.
 #[test]
 fn log_pushes_to_pending_messages() {
-    let mut h = SteelCtxTestHarness::new();
+    let mut h = RunHarness::new();
     {
-        let mut ctx = h.ctx_init();
+        let mut ctx = h.init_run();
         ctx.log(Severity::Info, "hello".into());
         ctx.log(Severity::Warning, "world".into());
     }
-    assert_eq!(h.state.pending_messages.len(), 2);
-    assert_eq!(h.state.pending_messages[0].0, Severity::Info);
-    assert_eq!(h.state.pending_messages[1].0, Severity::Warning);
+    assert_eq!(h.messages.len(), 2);
+    assert_eq!(h.messages[0].0, Severity::Info);
+    assert_eq!(h.messages[1].0, Severity::Warning);
 }
 
 // ── Effect commit/rollback ────────────────────────────────────────────────
@@ -92,20 +91,20 @@ fn log_pushes_to_pending_messages() {
 /// the pre-mark entry.
 #[test]
 fn pop_effect_marks_success_commits_marked_range() {
-    let mut h = SteelCtxTestHarness::new();
+    let mut h = RunHarness::new();
     {
-        let mut ctx = h.ctx();
+        let mut ctx = h.run();
         ctx.queue(Effect::GrammarSweep("before".into()));
         ctx.mark_effects();
         ctx.queue(Effect::GrammarSweep("after".into()));
         ctx.pop_effect_marks(true);
     }
     assert!(
-        !h.state.effects[0].committed,
+        !h.effects[0].committed,
         "entry pushed before the mark must stay uncommitted"
     );
     assert!(
-        h.state.effects[1].committed,
+        h.effects[1].committed,
         "entry pushed after the mark must be committed on success"
     );
 }
@@ -119,9 +118,9 @@ fn pop_effect_marks_success_commits_marked_range() {
 /// branch would drop C1/C2 along with B1/B2, leaving only `["a1"]`.
 #[test]
 fn pop_effect_marks_failure_keeps_committed_entries_in_order() {
-    let mut h = SteelCtxTestHarness::new();
+    let mut h = RunHarness::new();
     {
-        let mut ctx = h.ctx();
+        let mut ctx = h.run();
         ctx.queue(Effect::GrammarSweep("a1".into()));
         ctx.mark_effects(); // B begins
         ctx.queue(Effect::GrammarSweep("b1".into()));
@@ -133,7 +132,6 @@ fn pop_effect_marks_failure_keeps_committed_entries_in_order() {
         ctx.pop_effect_marks(false); // B fails: drops b1/b2, keeps c1/c2
     }
     let names: Vec<&str> = h
-        .state
         .effects
         .iter()
         .map(|e| match &e.effect {
@@ -146,9 +144,9 @@ fn pop_effect_marks_failure_keeps_committed_entries_in_order() {
         vec!["a1", "c1", "c2"],
         "b1/b2 must be dropped, c1/c2 kept in original order, a1 untouched"
     );
-    assert!(!h.state.effects[0].committed, "a1 was never inside a mark");
+    assert!(!h.effects[0].committed, "a1 was never inside a mark");
     assert!(
-        h.state.effects[1].committed && h.state.effects[2].committed,
+        h.effects[1].committed && h.effects[2].committed,
         "c1/c2 stay committed"
     );
 }

@@ -1,14 +1,13 @@
-use steel::rvals::SteelVal;
-
 use super::*;
+use crate::ScriptValue;
 
 fn id(name: &str) -> PluginId {
     PluginId::parse(name).unwrap()
 }
 
-fn loaded(n: isize) -> Option<LoadCall> {
+fn loaded(n: i64) -> Option<LoadCall> {
     Some(LoadCall {
-        config: Rooted::new(SteelVal::IntV(n)),
+        config: Rooted::for_test(ScriptValue::Int(n)),
         git_ref: None,
     })
 }
@@ -50,16 +49,16 @@ fn loaded_replaces_declared_and_declared_never_downgrades() {
     records.note(&p, loaded(1));
     records.note(&p, None);
     assert!(records.was_loaded(&p));
-    assert!(matches!(
-        records.config(&p).map(Rooted::value),
-        Some(SteelVal::IntV(1))
-    ));
+    assert_eq!(
+        records.config(&p).map(Rooted::read_for_test),
+        Some(ScriptValue::Int(1))
+    );
 
     records.note(&p, loaded(2));
-    assert!(matches!(
-        records.config(&p).map(Rooted::value),
-        Some(SteelVal::IntV(2))
-    ));
+    assert_eq!(
+        records.config(&p).map(Rooted::read_for_test),
+        Some(ScriptValue::Int(2))
+    );
 }
 
 #[test]

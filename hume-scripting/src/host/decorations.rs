@@ -47,7 +47,7 @@ impl MarkedLines {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DiagnosticRange {
     Chars { start: usize, end: usize },
-    Request(crate::builtins::ids::DocRange),
+    Request(crate::ids::DocRange),
 }
 
 /// Why a call refused the list it was given: a decoration setter's
@@ -60,7 +60,7 @@ pub enum SetError {
     Entry { index: usize, message: String },
 }
 
-/// The message for a caller with no name for the list: a Steel builtin names
+/// The message for a caller with no name for the list: a builtin names
 /// the entry by its own argument instead.
 impl std::fmt::Display for SetError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -106,7 +106,7 @@ pub fn each_entry<S, T>(
 pub trait DecorationHost {
     /// `(set-inlay-hints! pane source hints)`: replaces `source`'s inlay
     /// hints for `bid` wholesale. Each entry is `(offset, text, side)`,
-    /// `offset` already a char offset. The Steel builtin accepts char offsets
+    /// `offset` already a char offset. The builtin accepts char offsets
     /// only (see `lsp-position->char-offset` to convert an LSP wire position).
     fn set_inlay_hints(
         &mut self,
@@ -281,7 +281,7 @@ impl DiagnosticCounts {
 /// One `diagnostics-for-buffer` result entry; see
 /// [`DecorationHost::diagnostics_for_buffer`]. A typed struct rather than a
 /// `serde_json::Value` blob because every field but `raw` is HUME-computed
-/// (native Steel data the builtin decodes field-by-field), while `raw` is
+/// (native Scheme data the builtin decodes field-by-field), while `raw` is
 /// the server's own wire `Diagnostic`: the one field that crosses as an
 /// opaque `JsonHandle` sharing the same `Arc` the diagnostics store already
 /// holds, instead of a value rebuilt (and reconverted) just to carry it.

@@ -1,4 +1,4 @@
-//! The hook procedures both script hosts share.
+//! The hook procedures.
 
 use hume_core::HostToken;
 

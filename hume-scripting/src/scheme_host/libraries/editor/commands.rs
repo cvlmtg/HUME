@@ -4,8 +4,8 @@
 
 use hume_scheme::{Arity, Error, Heap, NamedParameter, Native, Parameters, Value};
 
-use crate::builtins::ids::ScriptPane;
 use crate::command_name::check_quotable;
+use crate::ids::ScriptPane;
 use crate::procedures::commands::{self, FirstArg, NativeArg};
 use crate::scheme_host::libraries::{keyword, raise};
 use crate::scheme_host::{ScriptCtx, ScriptEmbedding, convert, decode, keep, report};

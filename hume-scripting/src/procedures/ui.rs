@@ -1,4 +1,4 @@
-//! The widget procedures both script hosts share: prompts, popups, menus,
+//! The widget procedures: prompts, popups, menus,
 //! drawers and pickers. A script asks the host to open one and later names it
 //! by the token the opener returned; a token whose widget is gone is a stale
 //! one, which no procedure treats as an error.

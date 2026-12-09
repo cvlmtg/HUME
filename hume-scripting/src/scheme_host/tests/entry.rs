@@ -678,6 +678,48 @@ fn a_held_handler_that_raises_has_its_hold_released_for_it() {
     assert_eq!(editor.finished, [raised]);
 }
 
+/// `done` takes no argument: a handler that gives it one raises, and its
+/// hold is released for it.
+#[test]
+fn done_given_an_argument_raises_and_the_hold_is_released() {
+    let (mut host, _) = host();
+    let mut editor = HoldingHost::default();
+    host.eval_source(
+        &format!("(register-hook! '{HELD_EVENT} (lambda (p done) (done 'bogus)))"),
+        &mut editor,
+    )
+    .expect("the handler registers");
+    let handlers = host.held_handlers(HELD_EVENT, Audience::Everyone);
+    let hold = HostToken::from_script(31);
+    let error = host
+        .fire_held_hook(handlers, vec![ScriptValue::Int(5)], vec![hold], &mut editor)
+        .expect_err("done takes no argument");
+    assert!(
+        error.message.starts_with("hook error: "),
+        "{}",
+        error.message
+    );
+    assert_eq!(editor.finished, [hold]);
+}
+
+#[test]
+#[should_panic(expected = "fire_held_hook")]
+fn a_handler_taking_done_is_never_fired_as_a_queued_hook() {
+    let (mut host, _) = host();
+    host.eval_source(
+        &format!("(register-hook! '{HELD_EVENT} (lambda (p done) 0))"),
+        &mut NullHost,
+    )
+    .expect("the handler registers");
+    let _ = host.fire_hook(
+        HELD_EVENT,
+        None,
+        Audience::Everyone,
+        vec![ScriptValue::Int(0)],
+        &mut NullHost,
+    );
+}
+
 #[test]
 fn a_batch_returns_its_first_failure_logs_the_later_ones_and_runs_every_call() {
     let (mut host, _) = host();

@@ -16,10 +16,5 @@ pub(crate) const START_LINE: &str = "start-line";
 pub(crate) const END_LINE: &str = "end-line";
 pub(crate) const CHAR_OFFSET: &str = "char-offset";
 
-/// The keys of a char range.
-pub(crate) const CHAR_RANGE_KEYS: &[&str] = &[START_CHAR, END_CHAR];
-/// The keys of a content-line range.
-pub(crate) const LINE_RANGE_KEYS: &[&str] = &[START_LINE, END_LINE];
-
 /// The entry shape of an `#:env` list, as an error shows it.
 pub(crate) const ENV_PAIR_SHAPE: &str = "(\"KEY\" . \"VALUE\")";

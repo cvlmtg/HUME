@@ -1,4 +1,4 @@
-//! The platform procedures both hosts share: the running editor's version.
+//! The platform procedures: the running editor's version.
 
 use crate::ScriptValue;
 

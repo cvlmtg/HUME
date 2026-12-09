@@ -314,22 +314,18 @@ pub fn scan_lines(
     )
 }
 
-/// Every line where `token` appears inside the declaration of a `struct`,
-/// `enum`, `union` or `type` alias in `paths`, among the lines
-/// `eligible_lines` keeps: [`type_body_hits`] applied per file.
+/// Every line of `paths` that `hits` reports for its file, among the lines
+/// `eligible_lines` keeps. `hits` answers the 0-based indexes of a source's
+/// lines, in order, as [`type_body_hits`] does.
 pub fn scan_type_bodies(
     paths: &[std::path::PathBuf],
     display_root: &std::path::Path,
     marker: &str,
-    token: &str,
+    hits: impl FnMut(&str) -> Vec<usize>,
 ) -> Vec<Violation> {
-    scan_files(
-        paths,
-        display_root,
-        marker,
-        |src| type_body_hits(src, token),
-        |hits, index, _| usize::from(hits.binary_search(&index).is_ok()),
-    )
+    scan_files(paths, display_root, marker, hits, |hits, index, _| {
+        usize::from(hits.binary_search(&index).is_ok())
+    })
 }
 
 /// Reads each of `paths` and pushes one `Violation` per match `count`
@@ -357,14 +353,14 @@ fn scan_files<S>(
     violations
 }
 
-/// The 0-based indexes of the lines of `src` where `token`, as a whole
-/// word, appears inside a `struct`, `enum`, `union` or `type` declaration:
-/// a field, a variant payload or an alias. A declaration starts at a line
+/// The 0-based indexes of the lines of `src` inside a `struct`, `enum`,
+/// `union` or `type` declaration (a field, a variant payload or an alias)
+/// whose code `names` holds for. A declaration starts at a line
 /// whose code begins with one of those keywords (after any visibility) and
 /// ends where its braces close, or at its `;` outside parentheses when it
 /// has no braced body. Braces and parentheses are counted on code with
 /// comments stripped and string and char literal contents blanked.
-pub fn type_body_hits(src: &str, token: &str) -> Vec<usize> {
+pub fn type_body_hits(src: &str, names: impl Fn(&str) -> bool) -> Vec<usize> {
     let mut hits = Vec::new();
     let mut depth: i64 = 0;
     // The brace depth a declaration started at, whether its braced body
@@ -415,7 +411,7 @@ pub fn type_body_hits(src: &str, token: &str) -> Vec<usize> {
                 _ => {}
             }
         }
-        if in_decl && contains_word(&code, token) {
+        if in_decl && names(&code) {
             hits.push(index);
         }
     }
@@ -445,17 +441,30 @@ fn starts_type_declaration(code: &str) -> bool {
     })
 }
 
-/// Whether `token` occurs in `code` with no identifier character on
-/// either side.
-fn contains_word(code: &str, token: &str) -> bool {
+/// For each place `token` occurs in `code` with no identifier character on
+/// either side: the path segment written before its `::`, or `None` where
+/// it is written bare.
+pub fn word_qualifiers<'a>(code: &'a str, token: &str) -> Vec<Option<&'a str>> {
     let is_ident = |c: char| c.is_alphanumeric() || c == '_';
-    code.match_indices(token).any(|(at, _)| {
-        !code[..at].chars().next_back().is_some_and(is_ident)
-            && !code[at + token.len()..]
-                .chars()
-                .next()
-                .is_some_and(is_ident)
-    })
+    code.match_indices(token)
+        .filter(|&(at, _)| {
+            !code[..at].chars().next_back().is_some_and(is_ident)
+                && !code[at + token.len()..]
+                    .chars()
+                    .next()
+                    .is_some_and(is_ident)
+        })
+        .map(|(at, _)| {
+            let path = code[..at].strip_suffix("::")?;
+            let start = path
+                .char_indices()
+                .rev()
+                .take_while(|&(_, c)| is_ident(c))
+                .last()
+                .map_or(path.len(), |(index, _)| index);
+            Some(&path[start..])
+        })
+        .collect()
 }
 
 /// `code` with every string and char literal [`literal_end`] finds blanked
@@ -510,4 +519,17 @@ fn strip_line_comment_cases() {
         r#""a\"//b""#,
         "escaped quote must not end the string early"
     );
+}
+
+#[test]
+fn word_qualifiers_gives_the_segment_before_each_whole_word() {
+    assert_eq!(
+        word_qualifiers("a: Value, b: serde_json::Value, c: ::x::Value,", "Value"),
+        [None, Some("serde_json"), Some("x")]
+    );
+    assert_eq!(
+        word_qualifiers("ScriptValue, Values, Value_, Vec<Value>", "Value"),
+        [None]
+    );
+    assert_eq!(word_qualifiers("no such word", "Value"), []);
 }

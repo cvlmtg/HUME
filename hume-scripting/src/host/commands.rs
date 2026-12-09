@@ -1,4 +1,4 @@
-//! Command registry queries, synchronous native dispatch, and Steel
+//! Command registry queries, synchronous native dispatch, and Scheme
 //! command registration.
 
 use crate::attribution::EntryId;
@@ -14,7 +14,7 @@ use hume_core::{CommandArg, Count, PaneHandle};
 pub struct NativeCall {
     /// [`Count::UNTYPED`] runs the command as if no count was typed, which
     /// for `move-down`/`move-up` means visual-line movement; other commands
-    /// run once. `parse_native_args` decodes a Steel count of `0` to it.
+    /// run once. `parse_native_args` decodes a script count of `0` to it.
     pub count: Count,
     pub extend: bool,
     /// Armed as `state.register_prefix` before dispatch, for register-aware
@@ -104,7 +104,7 @@ pub fn check_lazy_claim(name: &str, holder: Option<CommandHolder>) -> Result<(),
 pub trait CommandHost {
     /// `Ok(true)` if `name` is a native command, whose only `call!` args are
     /// `count`, `extend` and an optional trailing [`CommandArg`]; `Ok(false)`
-    /// for a Steel-defined or `Lazy` command, which takes any positional
+    /// for a Scheme-defined or `Lazy` command, which takes any positional
     /// args. `Err` with the message `call!` raises for a name `call!` cannot
     /// reach: unknown, a typed command, or a key-only command. Never runs the
     /// command. A host without a registry (a test stub) returns `Ok(false)`.
@@ -139,7 +139,7 @@ pub trait CommandHost {
         call: NativeCall,
     ) -> Result<bool, String>;
 
-    /// Opens the group of native commands one Steel session runs through
+    /// Opens the group of native commands one script session runs through
     /// [`Self::run_command_sync`]: together they change each pane's
     /// selections by one selection-undo step. Called once per session,
     /// before its body; sessions never nest.

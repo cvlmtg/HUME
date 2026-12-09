@@ -1,11 +1,11 @@
-//! A [`ScriptValue`] as a `hume-scheme` value, with the shape the Steel
-//! host gives it (`value.rs`), and external JSON as Scheme data.
+//! A [`ScriptValue`] as the interpreter's value, and external JSON as
+//! Scheme data.
 
 use hume_core::OptionValue;
 use hume_editing::hunk::{ChangeHunk, LineSpan, WordSpans};
 use hume_scheme::{Heap, Value};
 
-use crate::builtins::ids::ScriptPane;
+use crate::ids::ScriptPane;
 use crate::json::{Crossing, cross_root};
 use crate::procedures::shapes::{
     END_CHAR, END_CHAR_COL, END_LINE, START_CHAR, START_CHAR_COL, START_LINE,

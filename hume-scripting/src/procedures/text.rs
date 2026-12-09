@@ -1,4 +1,4 @@
-//! The text procedures both hosts share: the compiled regex, word and
+//! The text procedures: the compiled regex, word and
 //! cluster handling, the diffs and JSON parsing.
 
 use std::hash::{Hash, Hasher};
@@ -13,7 +13,7 @@ use hume_rope::offset::CharOffset;
 use regex_cursor::engines::meta::Regex;
 
 use crate::ScriptValue;
-use crate::builtins::ids::script_value;
+use crate::ids::script_value;
 use crate::json::WireOrigin;
 
 struct Compiled {
@@ -59,7 +59,7 @@ impl Hash for ScriptRegex {
     }
 }
 
-script_value!(pub(crate) fn into_steel_val for ScriptRegex as "a regex" => |r| format!("#<regex {:?}>", r.0.pattern));
+script_value!(ScriptRegex as "a regex" => |r| format!("#<regex {:?}>", r.0.pattern));
 
 /// The words of `line` as a `w` motion would select them, in order.
 /// `word_chars` is validated first: a caller may pass any string, and one
@@ -146,3 +146,6 @@ pub(crate) fn json_parse(text: &str) -> Result<ScriptValue, String> {
         origin: WireOrigin::Local,
     })
 }
+
+#[cfg(test)]
+mod tests;

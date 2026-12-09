@@ -1,4 +1,4 @@
-//! The edit procedures both script hosts share: applying text edits and
+//! The edit procedures: applying text edits and
 //! workspace edits, jumping to a location, inserting a key, pasting, and
 //! finishing a paste through its `on-paste` handlers.
 
@@ -9,8 +9,8 @@ use hume_rope::position_encoding::PositionEncoding;
 use termina::event::KeyEvent;
 
 use crate::Rooted;
-use crate::builtins::ids::BufferGeneration;
 use crate::host::{CharTextEdit, FocusedHandle, PasteAudience, ShownHandle, WireTextEdit};
+use crate::ids::BufferGeneration;
 use crate::procedures::fs::under_cwd;
 use crate::procedures::shapes::{CHAR_OFFSET, END_CHAR, START_CHAR};
 use crate::run_state::RunState;

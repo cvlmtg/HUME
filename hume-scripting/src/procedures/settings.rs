@@ -1,4 +1,4 @@
-//! The settings procedures both script hosts share.
+//! The settings procedures.
 
 use hume_core::{
     BufferId, BufferIntrinsicOption, BufferOptionWrite, LanguageOptionText, OptionInput,

@@ -374,6 +374,26 @@ fn set_conceals_checks_each_entry_against_the_others_and_the_text() {
             "'start-char 1 'end-char 2 'text \"\"",
             "entries 0 'text: must not be empty",
         ),
+        (
+            "'start-char 1 'end-char 2 'text \"a\\nb\"",
+            "entries 0 'text: must not contain a line break or control character, got \"a\\nb\"",
+        ),
+        (
+            "'start-char 1 'end-char 2 'text \"a\\tb\"",
+            "entries 0 'text: must not contain a line break or control character, got \"a\\tb\"",
+        ),
+        (
+            "'start-char 1 'end-char 2 'reveal (hashmap (make-default-comparator) 'start-line 1 'end-line 1)",
+            "entries 0 'reveal: 'end-line 1 is not after 'start-line 1",
+        ),
+        (
+            "'start-char 1 'end-char 2 'reveal (hashmap (make-default-comparator) 'start-line 8 'end-line 11)",
+            "entries 0 'reveal: range 8..11 out of bounds for a 4-line buffer",
+        ),
+        (
+            "'start-char 1 'end-char 2 'reveal 3",
+            "entries 0 'reveal: expected a hashmap with keys from 'start-line 'end-line 3",
+        ),
     ] {
         assert_eq!(
             refusal_on(
@@ -384,6 +404,25 @@ fn set_conceals_checks_each_entry_against_the_others_and_the_text() {
             expected
         );
     }
+    assert!(editor.calls.is_empty());
+}
+
+/// A sign is drawn in one fixed-width cell run of the gutter, where a tab
+/// or any other control character would measure as it does not draw.
+#[test]
+fn set_signs_refuses_a_glyph_holding_a_control_character() {
+    let (mut host, mut editor) = host_decorating();
+    assert_eq!(
+        refusal_on(
+            &mut host,
+            &mut editor,
+            &format!(
+                "(set-signs! (open-pane) \"lint\" (list {}))",
+                hash("'line 0 'text \"\\tS\" 'scope \"ui.sign\"")
+            )
+        ),
+        "signs 0 'text: must not contain a line break or control character, got \"\\tS\""
+    );
     assert!(editor.calls.is_empty());
 }
 

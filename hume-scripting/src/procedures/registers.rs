@@ -1,4 +1,4 @@
-//! The register procedures both script hosts share.
+//! The register procedures.
 
 use hume_ops::register::is_valid_register_name;
 

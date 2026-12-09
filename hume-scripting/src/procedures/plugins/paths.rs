@@ -1,7 +1,7 @@
 //! Where a plugin's files are on disk.
 
 use crate::attribution::{EntryId, PluginId};
-use crate::builtins::dirs::ScriptDirs;
+use crate::dirs::ScriptDirs;
 
 /// The directory a plugin's files live in, given its id: `core:` plugins
 /// under `runtime_dir`, `user/repo` plugins under `data_dir`, a local file's

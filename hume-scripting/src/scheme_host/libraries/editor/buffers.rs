@@ -6,8 +6,8 @@
 use hume_core::PaneHandle;
 use hume_scheme::{Arity, Error, Heap, NamedParameter, Native, Parameters, Value};
 
-use crate::builtins::ids::{BufferGeneration, ScriptBufferKey, ScriptPane};
 use crate::host::SelectionInfo;
+use crate::ids::{BufferGeneration, ScriptBufferKey, ScriptPane};
 use crate::procedures::text::ScriptRegex;
 use crate::procedures::{buffers, diff};
 use crate::scheme_host::libraries::{keyword, raise, string_list, string_or_absent};

@@ -6,8 +6,8 @@
 use hume_scheme::{Arity, Error, Heap, NamedParameter, Native, Parameters, Value};
 
 use crate::ScriptValue;
-use crate::builtins::ids::{BufferGeneration, ScriptPane};
 use crate::host::CharTextEdit;
+use crate::ids::{BufferGeneration, ScriptPane};
 use crate::json::JsonHandle;
 use crate::keys::single_key;
 use crate::procedures::edits::{

@@ -6,7 +6,7 @@ use hume_rope::offset::{CharOffset, ExclusiveRange};
 use hume_scheme::{Arity, Error, LibraryNamePart, Native, Opaque};
 
 use super::*;
-use crate::builtins::ids::ScriptPane;
+use crate::ids::ScriptPane;
 use crate::json::JsonHandle;
 use crate::testing::test_support::{default_bid, default_pane};
 use crate::types::{DocSpan, Params};
