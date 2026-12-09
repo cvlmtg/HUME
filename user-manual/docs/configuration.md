@@ -110,7 +110,7 @@ When you and a plugin set the same option:
 (set-option! "indent-width" 2)
 ```
 
-`init.scm` can also react to what's being opened. The most common case is an option per file type. Register an `on-language-set` handler that calls `(set-buffer-option! pane "option" value)` to override the option for that buffer (see [Hooks](writing-plugins.md#hooks) for the full hook API):
+`init.scm` can also react to what's being opened. The most common case is an option per file type. Register an `on-language-set` handler that calls `(set-buffer-option! pane "option" value)` to override the option for that buffer (see [Hooks](writing-plugins/hooks.md) for the full hook API):
 
 ```scheme
 ; 2-space indentation and word wrap for Markdown, source code unwrapped
@@ -206,7 +206,7 @@ Other rules:
 
 Binding an Insert-mode key replaces its behaviour outright. `insert-key!` (see [Plugin API](plugin-api.md#editing-navigation), which also has a worked example) lets a command decide, per keypress, whether to override the key or fall back to what it would otherwise do.
 
-`.` runs an Insert-mode key's binding again at the new cursor. See [Dot-repeat](writing-plugins.md#dot-repeat) for how it treats a binding that asks you for something.
+`.` runs an Insert-mode key's binding again at the new cursor. See [Dot-repeat](writing-plugins/commands.md#dot-repeat) for how it treats a binding that asks you for something.
 
 ### Keys in the command line
 
@@ -232,7 +232,7 @@ A command that needs a character typed after its key (find/till motions, `replac
 (bind-key! 'normal "m s" "surround-add")
 ```
 
-See [Reading characters](writing-plugins.md#reading-characters) for writing a command of your own that reads characters.
+See [Reading characters](writing-plugins/input.md#reading-characters) for writing a command of your own that reads characters.
 
 ### Key-string grammar
 

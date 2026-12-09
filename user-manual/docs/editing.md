@@ -219,7 +219,7 @@ A word you started in quotes, like `cat "my no`, completes inside them. A comple
 
 Shell keywords such as `if` and `then`, `NAME=value` before a command, and backticks are not read, so the word after them completes as a path.
 
-For any other shell, `Tab` completes nothing and the message line says so the first time. A plugin can teach HUME a shell's rules with [`register-shell-dialect!`](writing-plugins.md#shell-dialects).
+For any other shell, `Tab` completes nothing and the message line says so the first time. A plugin can teach HUME a shell's rules with [`register-shell-dialect!`](writing-plugins/completion.md#shell-dialects).
 :::
 
 ## Undo and redo

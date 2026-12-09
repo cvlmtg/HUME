@@ -78,7 +78,7 @@ satisfy a dependency, even for a call made at the dependent plugin's own load ti
 retries. A core plugin that depends on `stdlib` relies on `call!` raising for a command
 nothing provides: with `core:stdlib` missing, the first stdlib call fails the plugin's
 load, or the command that makes it, naming the stdlib command. See the manual's
-[Depending on another plugin](https://cvlmtg.github.io/HUME/writing-plugins.html#depending-on-another-plugin)
+[Depending on another plugin](https://cvlmtg.github.io/HUME/writing-plugins/packaging.html#depending-on-another-plugin)
 for the full mechanism.
 
 **Pitfall:** if `core:stdlib` (or any dependency) is declared with an explicit

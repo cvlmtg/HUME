@@ -167,7 +167,21 @@ export default defineConfig({
         text: 'Extending HUME',
         items: [
           { text: 'Scripting Language', link: '/scripting' },
-          { text: 'Writing Plugins', link: '/writing-plugins' },
+          {
+            text: 'Writing Plugins',
+            link: '/writing-plugins',
+            collapsed: false,
+            items: [
+              { text: 'Commands', link: '/writing-plugins/commands' },
+              { text: 'Selections & Text', link: '/writing-plugins/text' },
+              { text: 'Asking the User', link: '/writing-plugins/input' },
+              { text: 'Hooks', link: '/writing-plugins/hooks' },
+              { text: 'Options', link: '/writing-plugins/options' },
+              { text: 'Files & Processes', link: '/writing-plugins/files-and-processes' },
+              { text: 'Completion', link: '/writing-plugins/completion' },
+              { text: 'Packaging a Plugin', link: '/writing-plugins/packaging' },
+            ],
+          },
           { text: 'Plugin API', link: '/plugin-api' },
           { text: 'Language Server API', link: '/lsp-api' },
           { text: 'Standard Library', link: '/standard-library' },

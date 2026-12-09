@@ -50,7 +50,7 @@ reading them.
 
 Tab on the `|` line completes by the rules of the shell the `shell` option runs. Those rules
 live here so a config can add a dialect for any shell; the contract `register-shell-dialect!`
-takes is documented for users in `user-manual/docs/writing-plugins.md` ("Shell dialects").
+takes is documented for users in `user-manual/docs/writing-plugins/completion.md` ("Shell dialects").
 
 A word has two forms. Its *display* is the text on the line (`"my dir/a b"`, `my\ dir/a\ b`);
 its *value* is what the shell reads for it (`my dir/a b`). Listing, prefix matching and the

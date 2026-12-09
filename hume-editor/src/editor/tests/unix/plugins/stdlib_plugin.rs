@@ -752,9 +752,9 @@ fn picker_keymap_takes_an_overriding_key_through_hashmap_set() {
     assert_eq!(ed.state.status_msg.text(), Some("custom esc"));
 }
 
-// ── The markdown-heading example in writing-plugins.md ───────────────────────
+// ── The markdown-heading example in writing-plugins/text.md ──────────────────
 
-/// The `markdown-heading` command `writing-plugins.md` shows, with its
+/// The `markdown-heading` command `writing-plugins/text.md` shows, with its
 /// binding for Markdown buffers: rewrite the line of each selection's anchor
 /// as a heading whose level is the count.
 const MARKDOWN_HEADING: &str = r#"

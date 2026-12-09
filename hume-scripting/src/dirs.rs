@@ -1,7 +1,7 @@
 //! Directory state for HUME's scripting layer: raw + display-form data/runtime
 //! dirs (`data-dir`/`runtime-dir`), computed once and shared by every builtin
-//! that needs them. There is no sandbox here; see `user-manual/docs/writing-plugins.md`'s
-//! "Filesystem and processes".
+//! that needs them. There is no sandbox here; see
+//! `user-manual/docs/writing-plugins/files-and-processes.md`.
 //!
 //! One [`ScriptDirs`] is built once by [`crate::SchemeHost::new`] and
 //! borrowed into every run's state: no thread-local, no separate init call.

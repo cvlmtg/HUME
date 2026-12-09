@@ -32,7 +32,7 @@ If a plugin supports configuration, pass it with `#:config`:
 (load-plugin! "core:vim-keybind" #:config (hashmap (make-default-comparator) 'change-to-eol 'off))
 ```
 
-See [Configuring a plugin](writing-plugins.md#configuring-a-plugin) for what a plugin does with this value, and the plugin's own docs for which keys it understands.
+See [Configuring a plugin](writing-plugins/packaging.md#configuring-a-plugin) for what a plugin does with this value, and the plugin's own docs for which keys it understands.
 
 ### Pinning a version
 

@@ -466,7 +466,7 @@ editor_event_names! {
 
 impl EditorEvent {
     /// The single definition of every event's script arg shape: the SSOT
-    /// `user-manual/docs/writing-plugins.md`'s hook table mirrors.
+    /// `user-manual/docs/writing-plugins/hooks.md`'s hook table mirrors.
     /// Called at drain, after the `has_hook_handlers` early-exit, so an
     /// event nobody subscribes to never builds its args.
     pub(in crate::editor) fn into_script_args(self) -> Vec<ScriptValue> {

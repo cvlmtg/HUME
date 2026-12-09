@@ -36,7 +36,7 @@ HUME's libraries:
 | `(hume platform)` | `platform-os`, `platform-arch`, `hume-version`, `hume-version>=?` |
 | `(hume text)` | Regular expressions, word splitting, text fitted to terminal cells, diffs and JSON |
 | `(hume prelude)` | `bind-keys!`, `bind-keys-extend!`, `unbind-keys!` and `configure-statusline!` |
-| `(hume shells)` | The [shell dialects](writing-plugins.md#shell-dialects) of the `\|` prompt: `register-shell-dialect!`, the `shell-word` record and the shipped dialects' procedures |
+| `(hume shells)` | The [shell dialects](writing-plugins/completion.md#shell-dialects) of the `\|` prompt: `register-shell-dialect!`, the `shell-word` record and the shipped dialects' procedures |
 | `(hume grammars)` | Where installed grammars live, and the steps that install one: see [Installed grammars](plugin-api.md#installed-grammars) |
 
 The last three are read from the runtime directory (see [File locations](configuration.md#file-locations)). Without one, HUME runs without them.
@@ -94,7 +94,7 @@ A list closes with the kind of bracket that opened it. `{` and `}` are reserved.
 
 ## Environments
 
-`init.scm` runs in an environment of its own, and so does each plugin. A top-level `define` is private to the file or plugin that makes it: a plugin can't see your `init.scm`'s definitions, nor another plugin's. A plugin's files share its one environment. Plugins reach each other only through commands, with [`call!`](writing-plugins.md#calling-other-commands).
+`init.scm` runs in an environment of its own, and so does each plugin. A top-level `define` is private to the file or plugin that makes it: a plugin can't see your `init.scm`'s definitions, nor another plugin's. A plugin's files share its one environment. Plugins reach each other only through commands, with [`call!`](writing-plugins/commands.md#calling-other-commands).
 
 A `define` of a name the layers already bind, such as `filter` or `cwd`, gives your environment its own definition of it. The procedures defined above it call your definition too. Two kinds of name are the exception: a standard procedure, and a HUME procedure written in Scheme, which is `call!`, `load-plugin!`, `paste-text!`, `debounce`, `debounce-by`, `live-picker!`, `picker-command-source`, `read-data-file` and every procedure of `(hume prelude)`, `(hume shells)` and `(hume grammars)`. Defining one of those after a procedure above it refers to it raises `imported binding defined after its use`. Give your own helper a name of its own.
 
@@ -154,4 +154,4 @@ To tell the user something, use [`log!`](plugin-api.md#logging), which shows a m
 
 ## Running programs
 
-HUME's four calls run a program: [`run-capture!`, `spawn-async!`, `run-inline-output!` and `picker-source-spawn!`](writing-plugins.md#filesystem-and-processes). `get-environment-variable` reads the environment HUME started with, and `current-jiffy` counts the editor's own clock.
+HUME's four calls run a program: [`run-capture!`, `spawn-async!`, `run-inline-output!` and `picker-source-spawn!`](writing-plugins/files-and-processes.md). `get-environment-variable` reads the environment HUME started with, and `current-jiffy` counts the editor's own clock.

@@ -140,7 +140,7 @@ particular languages. An `on-language-set` event fires for every language, so
 a Rust plugin declared that way would load the moment you open a PHP file.
 
 The user manual lists [every lifecycle
-hook](../../user-manual/docs/writing-plugins.md#hooks) with its arguments.
+hook](../../user-manual/docs/writing-plugins/hooks.md) with its arguments.
 They cover buffers opening, closing, saving and gaining focus, mode and
 language changes, language servers attaching and sending notifications,
 diagnostics, inlay-hint refresh requests, the viewport, typed trigger

@@ -243,7 +243,7 @@ Helix's bracket mode (`]` or `[` plus an object letter) jumps to the next or pre
 - A plugin manager ([PLUM](core-plugins/plum.md)) that installs Scheme plugins from GitHub
 - [Tab pages](files-and-buffers.md#tabs): each holds a whole pane layout, distinct from a strip of buffers
 - [Smart paste](copy-and-paste.md#smart-paste) with a kill ring
-- [Hooks](writing-plugins.md#hooks) (`on-buffer-open`, `on-buffer-save`, …)
+- [Hooks](writing-plugins/hooks.md) (`on-buffer-open`, `on-buffer-save`, …)
 - [One-shot extends](#growing-selections) that extend a single motion without switching to a select/extend mode
 - Backward line-selection shrinking (`X` in Extend mode, or `Ctrl-Shift-x` with kitty; see [Line selection](#line-selection-x-vs-extend-mode-e))
 - Argument and tag pair objects that also work in a buffer with no grammar ([`m i a`/`m i x`](selections.md#text-objects)), and tag navigation that does too ([`g x`](moving-around.md#structural-navigation))

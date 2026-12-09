@@ -28,7 +28,7 @@ Every command needs a `pane` that names a pane; a value with only a buffer (from
 - switching or opening tabs
 - every pane focus, split, close, rotate and resize command
 
-A `pane` the command can't act on raises an error; the command never falls back to whatever is focused. See [Calling other commands](writing-plugins.md#calling-other-commands) for how a plugin uses these.
+A `pane` the command can't act on raises an error; the command never falls back to whatever is focused. See [Calling other commands](writing-plugins/commands.md#calling-other-commands) for how a plugin uses these.
 
 Some commands also take a value that a key press asks for. From a script, that value is an argument, as each entry says:
 

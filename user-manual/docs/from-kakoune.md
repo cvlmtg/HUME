@@ -279,7 +279,7 @@ Language server support is a core plugin rather than a separate process you conf
 - A built-in system clipboard, a [kill ring, and a paste](copy-and-paste.md) that picks up text copied in other applications
 - [Extend mode](#extending-selections), plus one-shot extends that need no mode switch
 - Built-in [panes and splits](files-and-buffers.md#splits-and-panes), and [tab pages](files-and-buffers.md#tabs)
-- A [plugin manager](core-plugins/plum.md), [Scheme scripting](configuration.md), and [hooks](writing-plugins.md#hooks)
+- A [plugin manager](core-plugins/plum.md), [Scheme scripting](configuration.md), and [hooks](writing-plugins/hooks.md)
 - [Language-server](lsp.md) and [tree-sitter](syntax-highlighting.md) support that ships with the editor
 - [Dot-repeat](editing.md#repeat) covering every edit, not only Insert-mode changes
 - A browsable graph of the undo history ([`core:undotree`](core-plugins/undotree.md)), and undo by time with [`:earlier 5m`](command-mode.md#editing)

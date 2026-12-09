@@ -1590,4 +1590,4 @@ primitive instead of another workaround around the wrong tool.
 
 **Files:** `hume-scripting/src/builtins/edits.rs` (`edit_text`),
 `hume-editor/src/editor/host_impl/edits.rs`,
-`user-manual/docs/writing-plugins.md` (Example: Markdown headings).
+`user-manual/docs/writing-plugins/text.md` (Example: Markdown headings).

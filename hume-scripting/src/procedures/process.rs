@@ -118,7 +118,7 @@ pub(crate) fn run_capture(
 /// exits, and the terminal is the run's to claim first: it runs only inside
 /// an `#:inline-output` command, and leaves the editor's screen before the
 /// child writes. No sandbox checks: plugins are trusted code (see
-/// `user-manual/docs/writing-plugins.md`'s "Filesystem and processes").
+/// `user-manual/docs/writing-plugins/files-and-processes.md`).
 ///
 /// `Err` when `cwd` cannot be made absolute, the terminal cannot be claimed,
 /// `cmd` cannot be spawned (not found on `PATH`, say), or it exited non-zero

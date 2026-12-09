@@ -10,7 +10,7 @@ For lists, strings and files, use the procedures every script already has: [SRFI
 (load-plugin! "core:stdlib")
 ```
 
-[core:stdlib](core-plugins/stdlib.md) explains why this call should stay a plain `load-plugin!`. [Depending on another plugin](writing-plugins.md#depending-on-another-plugin) shows how to check it's available before your plugin relies on it.
+[core:stdlib](core-plugins/stdlib.md) explains why this call should stay a plain `load-plugin!`. [Depending on another plugin](writing-plugins/packaging.md#depending-on-another-plugin) shows how to check it's available before your plugin relies on it.
 
 ## Selections
 
@@ -91,7 +91,7 @@ Use it when `str` is that buffer's own content, typically one of its lines. Call
 | `stdlib/config-integer` | `(call! "stdlib/config-integer" plugin cfg key default minimum)`{.sig} The same, raising if the value isn't an integer, or is below the integer `minimum` |
 | `stdlib/config-list` | `(call! "stdlib/config-list" plugin cfg key default)`{.sig} The same, raising if the value isn't a list of strings |
 
-`cfg` is what `(plugin-config)` returns, and `key` a symbol, like `'signs`. Every error names the calling plugin (`plugin`) and the offending key, so a bad `#:config` value fails at load time naming what to fix. [Configuring a plugin](writing-plugins.md#configuring-a-plugin) covers reading `#:config` in full.
+`cfg` is what `(plugin-config)` returns, and `key` a symbol, like `'signs`. Every error names the calling plugin (`plugin`) and the offending key, so a bad `#:config` value fails at load time naming what to fix. [Configuring a plugin](writing-plugins/packaging.md#configuring-a-plugin) covers reading `#:config` in full.
 
 ## Picker keymap
 
@@ -109,7 +109,7 @@ The keymap's keys:
 - `Enter`/`Ctrl-o` close it and call `handler` with the selected item.
 - `Ctrl-t`, `Ctrl-v` and `Ctrl-s` do the same in a new tab, a vertical split and a horizontal split.
 
-`handler` takes one argument, the selected item's payload, or `#f` when nothing matches. `picker-keymap` returns a hashmap, so a plugin changes or adds a key with `hashmap-set` (see [Custom pickers](writing-plugins.md#custom-pickers)).
+`handler` takes one argument, the selected item's payload, or `#f` when nothing matches. `picker-keymap` returns a hashmap, so a plugin changes or adds a key with `hashmap-set` (see [Custom pickers](writing-plugins/input.md#custom-pickers)).
 
 `with-tab`/`with-vsplit`/`with-split` are its building blocks, for a binding of your own that opens the item somewhere else. With a `#f` payload they open nothing and still call `handler`. When the focused pane is too small to split, `with-vsplit` and `with-split` leave it as it is and don't call `handler`.
 
