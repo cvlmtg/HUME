@@ -31,7 +31,7 @@
 
 ;;; Per line of `lines`, ascending with repeats allowed, its item or `#f`.
 (define (md-lists/items lines groups line-info)
-  (let* ([unique (md-preview/distinct lines)]
+  (let* ([unique (list-delete-neighbor-dups equal? lines)]
          [infos (map line-info unique)]
          [spans (map (lambda (info) (cons (car info) (md-preview/line-end info))) infos)]
          [marked (list-sort (lambda (a b) (md-preview/capture-before? (car a) (car b))) (map (lambda (run) (cons (car run) (md-preview/child run)))
@@ -75,7 +75,7 @@
                [captures (if task (append (hashmap-ref item 'markers) (list task)) (hashmap-ref item 'markers))]
                [parts '()])
       (if (null? captures)
-          (apply string-append (reverse (cons (substring text col (hashmap-ref item 'prefix-end)) parts)))
+          (string-concatenate-reverse (cons (substring text col (hashmap-ref item 'prefix-end)) parts))
           (let ([next (part (car captures))])
             (loop (car next)
                   (cdr captures)
@@ -184,7 +184,7 @@
          [edits (box '())])
     (define number md-lists/numbered-number)
     (define (events-at n) (or (hashmap-ref/default at-marker (md-lists/numbered-start n) #f) '()))
-    (define (of-kind at k) (filter (lambda (e) (equal? (kind-of e) k)) at))
+    (define (of-kind at k) (filter (lambda (e) (eq? (kind-of e) k)) at))
     (define (placed? at) (or (pair? (of-kind at 'anchor)) (pair? (of-kind at 'moved))))
     (define (uniform items)
       (let loop ([items items] [same #f] [count 0])
@@ -290,12 +290,12 @@
 
 ;;; The ordered markers of lines `[start, end)` of `by-line`, a vector of each line's markers.
 (define (md-lists/markers-in by-line start end)
-  (concatenate (map (lambda (line) (vector-ref by-line line)) (iota (- end start) start))))
+  (append-map (lambda (line) (vector-ref by-line line)) (iota (- end start) start)))
 
 ;;; The columns at which `old` and `new`, the ordered markers of two runs of lines, hold different numbers.
 (define (md-lists/changed-cols old new)
-  (filter (lambda (col) (not (equal? (md-lists/numbers-at old col) (md-lists/numbers-at new col))))
-          (md-preview/distinct (list-sort < (map md-lists/line-marker-col (append old new))))))
+  (remove (lambda (col) (equal? (md-lists/numbers-at old col) (md-lists/numbers-at new col)))
+          (list-delete-neighbor-dups equal? (list-sort < (map md-lists/line-marker-col (append old new))))))
 
 ;;; `old` holds the markers of the old lines; `reindented?` is true when only prefix blanks changed.
 (define-record-type <md-lists/edited>
@@ -310,8 +310,7 @@
 ;;; `text` without the blanks in its container prefix.
 (define (md-lists/unindented text)
   (let ([end (md-lists/prefix-end text)])
-    (string-append (list->string (filter (lambda (c) (not (md-preview/blank? c))) (string->list (substring text 0 end))))
-                   (string-copy text end))))
+    (string-append (string-remove md-preview/blank? text 0 end) (string-copy text end))))
 
 ;;; The changes `hunks` made to ordered markers' numbers. See docs/lists.md's "Renumbering after an edit".
 (define (md-lists/edited-hunks hunks)
@@ -352,11 +351,11 @@
         [else
          (filter (lambda (e) (pair? (md-lists/edited-cols e)))
                  (map part-edit (hashmap-ref (diff-lines (side-text old-lines) (side-text new-lines)) 'hunks)))])))
-  (concatenate (map edited hunks)))
+  (append-map edited hunks))
 
 ;;; The `(start . end)` line ranges the lists `edited` renumbers lie on. See docs/lists.md's "Which lists".
 (define (md-lists/edited-spans edited line-count line-info)
-  (define (blank? line) (md-preview/blank-from? (cdr (line-info line)) 0))
+  (define (blank? line) (string-every md-preview/blank? (cdr (line-info line)) 0))
   (map (lambda (e)
          (cons (let back ([line (- (md-lists/edited-start e) 1)])
                  (if (and (> line 0) (blank? line)) (back (- line 1)) (max line 0)))
@@ -376,34 +375,33 @@
          [event (lambda (n kind start) (md-lists/event (md-lists/numbered-capture n) kind start))]
          [delimiter (md-lists/numbered-delimiter (car numbered))]
          [delimited (lambda (old) (filter (lambda (m) (char=? (md-lists/line-marker-delimiter m) delimiter)) old))])
-    (concatenate
-      (map (lambda (e)
-             (let* ([start (md-lists/edited-start e)]
-                    [end (md-lists/edited-end e)]
-                    [inside (markers-where (lambda (line) (and (<= start line) (< line end))))]
-                    [before (markers-where (lambda (line) (< line start)))]
-                    [after (markers-where (lambda (line) (>= line end)))]
-                    [old-cols (map md-lists/line-marker-col (md-lists/edited-old e))]
-                    [sibling? (lambda (c)
-                                (and (pair? before)
-                                     (member c old-cols)
-                                     (<= base c)
-                                     (< c (md-lists/numbered-text-col (last before)))))]
-                    [col (find (lambda (c) (or (member c cols) (sibling? c))) (md-lists/edited-cols e))])
-               (if col
-                   (let ([old-numbers (md-lists/numbers-at (delimited (md-lists/edited-old e)) col)])
-                     (cond
-                       [(pair? inside)
-                        (map (lambda (n) (event n (if (md-lists/edited-reindented? e) 'moved 'anchor) #f)) inside)]
-                       [(pair? before) (list (event (last before) 'resume #f))]
-                       [(and (pair? after) (pair? old-numbers)) (list (event (car after) 'start (car old-numbers)))]
-                       [else '()]))
-                   '())))
-           edited))))
+    (append-map (lambda (e)
+                  (let* ([start (md-lists/edited-start e)]
+                         [end (md-lists/edited-end e)]
+                         [inside (markers-where (lambda (line) (and (<= start line) (< line end))))]
+                         [before (markers-where (lambda (line) (< line start)))]
+                         [after (markers-where (lambda (line) (>= line end)))]
+                         [old-cols (map md-lists/line-marker-col (md-lists/edited-old e))]
+                         [sibling? (lambda (c)
+                                     (and (pair? before)
+                                          (member c old-cols)
+                                          (<= base c)
+                                          (< c (md-lists/numbered-text-col (last before)))))]
+                         [col (find (lambda (c) (or (member c cols) (sibling? c))) (md-lists/edited-cols e))])
+                    (if col
+                        (let ([old-numbers (md-lists/numbers-at (delimited (md-lists/edited-old e)) col)])
+                          (cond
+                            [(pair? inside)
+                             (map (lambda (n) (event n (if (md-lists/edited-reindented? e) 'moved 'anchor) #f)) inside)]
+                            [(pair? before) (list (event (last before) 'resume #f))]
+                            [(and (pair? after) (pair? old-numbers)) (list (event (car after) 'start (car old-numbers)))]
+                            [else '()]))
+                        '())))
+                edited)))
 
 ;;; The events `edited`, from `md-lists/edited-hunks`, gives `lists`, from `md-lists/numbered-lists`.
 (define (md-lists/edited-events lists edited)
-  (concatenate (map (lambda (numbered) (md-lists/list-events numbered edited)) lists)))
+  (append-map (lambda (numbered) (md-lists/list-events numbered edited)) lists))
 
 ;;; Per item, the prefix of a new line `kind` (`'after` or `'before`) its line, or `#f`.
 (define (md-lists/next-prefixes items lists kind)

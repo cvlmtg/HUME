@@ -49,13 +49,6 @@
   (let loop ([rest (cdr flags)] [n 1])
     (if (and (pair? rest) (equal? (car rest) (car flags))) (loop (cdr rest) (+ n 1)) n)))
 
-(define (md-tables/index-where pred? items)
-  (let loop ([items items] [i 0])
-    (cond
-      [(null? items) #f]
-      [(pred? (car items)) i]
-      [else (loop (cdr items) (+ i 1))])))
-
 ;;; Drops the selections whose `flags` entry is `#f`. See docs/tables.md's "Selecting".
 (define (md-tables/keep! pane flags primary)
   (let loop ([flags (append (list-tail flags primary) (take flags primary))])
@@ -77,12 +70,12 @@
            [flags (map (lambda (sel)
                          (set-contains? wanted (cons (selection-start-char sel) (selection-end-char sel))))
                        sels)]
-           [from (md-tables/index-where selection-primary? sels)]
-           [kept-before (length (filter (lambda (flag) flag) (take flags from)))])
-      (unless (= n (length (filter (lambda (flag) flag) flags)))
+           [from (list-index selection-primary? sels)]
+           [kept-before (count (lambda (flag) flag) (take flags from))])
+      (unless (= n (count (lambda (flag) flag) flags))
         (error "markdown: sift-within did not find every table cell"))
       (md-tables/keep! pane flags from)
-      (let ([delta (modulo (- (md-tables/index-where (lambda (t) (equal? t primary)) targets) kept-before) n)])
+      (let ([delta (modulo (- (list-index (lambda (t) (equal? t primary)) targets) kept-before) n)])
         (when (> delta 0) (call! "cycle-primary-forward" pane delta)))
       (unless around? (call! "trim-selection-whitespace" pane)))))
 
@@ -107,8 +100,8 @@
                     [empty-cell? (lambda (cell) (md-tables/empty-cell? reader cell))]
                     [delimiter (cons (md-cells/table-delimiter table) index)])
                (if (and (md-tables/has-cell? reader (car delimiter) index)
-                        (md-preview/all? (lambda (cell) (or (empty-cell? cell) (set-contains? held cell))) column))
-                   (cons delimiter (fold-right cons targets (filter empty-cell? column)))
+                        (every (lambda (cell) (or (empty-cell? cell) (set-contains? held cell))) column))
+                   (cons delimiter (append (filter empty-cell? column) targets))
                    targets)))
            cells
            columns)))
@@ -129,9 +122,10 @@
          [sels (buffer-selections pane)]
          [located (map (lambda (sel) (md-tables/locate reader (selection-head sel))) sels)]
          [selectable (filter (lambda (f) (and f (not (md-tables/empty-cell? reader (cadr f))))) located)]
-         [targets (md-preview/distinct
+         [targets (list-delete-neighbor-dups
+                    equal?
                     (list-sort md-tables/by-position (if around? (md-tables/with-whole-columns reader selectable) (map cadr selectable))))]
-         [from (md-tables/index-where selection-primary? sels)]
+         [from (list-index selection-primary? sels)]
          [primary (list-ref located from)])
     (when (pair? targets)
       (when around?
@@ -145,7 +139,7 @@
          [found (md-tables/locate reader (call! "stdlib/cursor-char-offset" (buffer-selections pane)))])
     (when found
       (let* ([own (cadr found)]
-             [targets (filter (lambda (cell) (not (md-tables/empty-cell? reader cell)))
+             [targets (remove (lambda (cell) (md-tables/empty-cell? reader cell))
                               (md-tables/column reader (car found) (cdr own)))]
              [skipped (- (length (md-cells/table-rows (car found))) (length targets))])
         (when (pair? targets)
@@ -192,23 +186,23 @@
          [movable? (lambda (move)
                      (let ([delimiter (md-cells/table-delimiter (car move))])
                        (and (> (car (car (cdr move))) delimiter)
-                            (md-preview/all? (lambda (block)
-                                               (< delimiter
-                                                  (md-moves/neighbor block down?)
-                                                  (+ (md-cells/table-last (car move)) 1)))
-                                             (cdr move)))))])
-    (when (and (pair? moves) (md-preview/all? movable? moves))
-      (edit-text! pane (concatenate
-                         (map (lambda (move) (md-moves/row-edits (cdr move) down? (md-tables/info reader))) moves))))))
+                            (every (lambda (block)
+                                     (< delimiter
+                                        (md-moves/neighbor block down?)
+                                        (+ (md-cells/table-last (car move)) 1)))
+                                   (cdr move)))))])
+    (when (and (pair? moves) (every movable? moves))
+      (edit-text! pane (append-map (lambda (move) (md-moves/row-edits (cdr move) down? (md-tables/info reader))) moves)))))
 
 ;;; The cells of `line` whose text overlaps columns `[from, to)`, or else the cell under `from`.
 (define (md-tables/covered-cells reader line from to)
   (let* ([row ((md-tables/rows-row-at reader) line)]
          [cells (md-cells/row-cells row)]
-         [touched (map car (filter (lambda (indexed)
-                                     (and (< (md-cells/cell-text-start (cdr indexed)) to)
-                                          (< from (md-cells/cell-text-end (cdr indexed)))))
-                                   (map cons (iota (length cells)) cells)))])
+         [touched (filter-map (lambda (index cell)
+                                (and (< (md-cells/cell-text-start cell) to)
+                                     (< from (md-cells/cell-text-end cell))
+                                     index))
+                              (iota (length cells)) cells)])
     (if (pair? touched)
         touched
         (let ([under (md-cells/index-at row from)]) (if under (list under) '())))))
@@ -217,31 +211,29 @@
   (let* ([reader (md-tables/reader pane)]
          [moves (md-tables/moves pane reader (lambda (line from to) (md-tables/covered-cells reader line from to)))]
          [movable? (lambda (move)
-                     (md-preview/all? (lambda (block)
-                                        (let ([other (md-moves/neighbor block right?)])
-                                          (if right?
-                                              (md-tables/has-cell? reader (md-cells/table-delimiter (car move)) other)
-                                              (>= other 0))))
-                                      (cdr move)))]
+                     (every (lambda (block)
+                              (let ([other (md-moves/neighbor block right?)])
+                                (if right?
+                                    (md-tables/has-cell? reader (md-cells/table-delimiter (car move)) other)
+                                    (>= other 0))))
+                            (cdr move)))]
          [short-rows (lambda (move)
                        (let* ([edge (last (cdr move))]
                               [far (max (cdr edge) (md-moves/neighbor edge right?))])
-                         (length (filter (lambda (line) (not (md-tables/has-cell? reader line far)))
-                                         (md-cells/table-lines (car move))))))])
-    (when (and (pair? moves) (md-preview/all? movable? moves))
+                         (count (lambda (line) (not (md-tables/has-cell? reader line far)))
+                                (md-cells/table-lines (car move)))))])
+    (when (and (pair? moves) (every movable? moves))
       (let ([short (apply + (map short-rows moves))])
         (if (> short 0)
             (log! 'warning (string-append "markdown: moved no column, since " (number->string short)
                                           (if (= short 1) " row has" " rows have") " too few cells"))
             (edit-text! pane
-                        (concatenate
-                          (map (lambda (move)
-                                 (concatenate
-                                   (map (lambda (line)
-                                          (md-moves/cell-edits
-                                            ((md-tables/info reader) line)
-                                            (md-cells/row-cells ((md-tables/rows-row-at reader) line))
-                                            (cdr move)
-                                            right?))
-                                        (md-cells/table-lines (car move)))))
-                               moves))))))))
+                        (append-map (lambda (move)
+                                      (append-map (lambda (line)
+                                                    (md-moves/cell-edits
+                                                      ((md-tables/info reader) line)
+                                                      (md-cells/row-cells ((md-tables/rows-row-at reader) line))
+                                                      (cdr move)
+                                                      right?))
+                                                  (md-cells/table-lines (car move))))
+                                    moves)))))))

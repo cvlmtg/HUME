@@ -12,11 +12,11 @@
   (let ((archive (path-join dir asset)))
     (call! "stdlib/download!" url archive)
     (lsp-install/verify-sha256! archive sha)
-    (if (equal? fmt 'raw)
+    (if (eq? fmt 'raw)
         (lsp-install/mark-executable! (list archive))
         (begin
           (cond
-            ((equal? fmt 'gz) (lsp-install/unpack-gz! archive (path-join dir bin)))
+            ((eq? fmt 'gz) (lsp-install/unpack-gz! archive (path-join dir bin)))
             (else (lsp-install/mark-executable!
                     (call! "stdlib/extract-archive!" (symbol->string fmt) archive dir))))
           (remove-file! archive)))
@@ -99,14 +99,14 @@
         (list 'nuget  lsp-install/install-nuget!  '())))
 
 (define (lsp-install/download-kind? source)
-  (member (lsp-install/ref source 'kind) '(github generic)))
+  (memq (lsp-install/ref source 'kind) '(github generic)))
 
 (define (lsp-install/download-row source)
   (let* ((want   (string->symbol lsp-install/target))
-         (target (find (lambda (t) (equal? (list-ref t 0) want))
+         (target (find (lambda (t) (eq? (list-ref t 0) want))
                         (lsp-install/ref source 'targets)))
          (asset  (list-ref target 1)))
-    (if (equal? (lsp-install/ref source 'kind) 'generic)
+    (if (eq? (lsp-install/ref source 'kind) 'generic)
         (cdr target)
         (list asset
               (string-append "https://github.com/" (lsp-install/ref source 'repo)
@@ -123,7 +123,7 @@
           '())))
 
 (define (lsp-install/package-install! name source row dir)
-  (let ((installer (assoc (lsp-install/ref source 'kind) lsp-install/package-installers)))
+  (let ((installer (assq (lsp-install/ref source 'kind) lsp-install/package-installers)))
     (cons ((cadr installer) name source row dir)
           (list-ref installer 2))))
 

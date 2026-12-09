@@ -26,18 +26,12 @@
       [else (loop (cdr lanes) (+ i 1) found)])))
 
 (define (undotree/first-free-lane lanes)
-  (let ([free (undotree/lanes-waiting-for lanes #f)])
-    (if (null? free) (length lanes) (car free))))
-
-(define (undotree/trim-reversed rev)
-  (if (and (pair? rev) (not (car rev)))
-      (undotree/trim-reversed (cdr rev))
-      (reverse rev)))
+  (or (list-index not lanes) (length lanes)))
 
 (define (undotree/advance-lanes lanes column merging parent)
   (let loop ([lanes lanes] [i 0] [rev '()])
     (if (null? lanes)
-        (undotree/trim-reversed rev)
+        (reverse (drop-while not rev))
         (loop (cdr lanes) (+ i 1)
               (cons (cond
                       [(= i column) parent]
@@ -58,7 +52,7 @@
   (let ([bus-end (if (pair? merging) (apply max merging) column)])
     (let loop ([lanes lanes] [i 0] [rev '()])
       (if (null? lanes)
-          (apply string-append (reverse rev))
+          (string-concatenate-reverse rev)
           (let ([cell (undotree/graph-cell (car lanes) i column merging)])
             (loop (cdr lanes) (+ i 1)
                   (cond
@@ -119,15 +113,6 @@
 
 ;; ── Rows ─────────────────────────────────────────────────────────────────────
 
-(define (undotree/spaces s width)
-  (make-string (- width (string-length s)) #\space))
-
-(define (undotree/pad-right s width)
-  (string-append s (undotree/spaces s width)))
-
-(define (undotree/pad-left s width)
-  (string-append (undotree/spaces s width) s))
-
 (define (undotree/span start end scope)
   (hashmap (make-default-comparator) 'start-char start 'end-char end 'scope scope))
 
@@ -147,12 +132,12 @@
          [row (hashmap (make-default-comparator)
                        'text (string-append
                               " "
-                              (undotree/pad-right graph graph-width)
+                              (string-pad-right graph graph-width)
                               "  "
                               (if current? "@" " ")
                               (if saved? "S" " ")
                               " "
-                              (undotree/pad-left age age-width))
+                              (string-pad age age-width))
                        'spans (append
                                (list (undotree/span 1 (+ 1 (string-length graph)) "markup.bold"))
                                (undotree/marker-span current? (+ graph-width 3)

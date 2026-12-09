@@ -229,7 +229,7 @@ fn register_hook_fires_on_mode_change() {
     h.eval_source(
         r#"(register-hook! 'on-mode-change
               (lambda (old new)
-                (when (equal? new 'insert) (call! "move-right" (focused-pane)))))"#,
+                (when (eq? new 'insert) (call! "move-right" (focused-pane)))))"#,
         &mut mock,
     )
     .unwrap();

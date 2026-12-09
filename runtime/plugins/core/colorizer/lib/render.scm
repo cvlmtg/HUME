@@ -94,7 +94,7 @@
     (begin (set-extra-highlights! pane colorizer/source spans) #t)))
 
 (define (colorizer/paint! pane options ranges names? lines)
-  (let* ([background? (equal? (colorizer/options-mode options) 'background)]
+  (let* ([background? (eq? (colorizer/options-mode options) 'background)]
          [prefix (if background? "colorizer.bg." "colorizer.fg.")]
          [full? (unbox colorizer/*full*)])
     (let loop ([ps (colorizer/render-pieces pane ranges names?

@@ -42,7 +42,7 @@
 (define (md-headings/content-start info)
   (let* ([text (cdr info)]
          [col (md-lists/prefix-end text)])
-    (and (not (md-preview/blank-from? text col)) (+ (car info) col))))
+    (and (not (string-every md-preview/blank? text col)) (+ (car info) col))))
 
 ;;; `prefix-ends` maps each continuation line to the char its `block_continuation` ends at.
 (define (md-headings/setext-of match prefix-ends line-of line-info)
@@ -88,21 +88,22 @@
                [line (line-of (md-preview/capture-start marker))])
           (put! line (md-headings/atx-of marker (line-info line)))))
       (md-preview/captures pane "markdown" md-headings/atx-query ranges))
-    (let* ([matches (md-preview/captures pane "markdown" md-headings/setext-query ranges)]
-           [continuation? (lambda (match) (equal? (car (cadr match)) "continuation"))]
-           [prefix-ends (fold (lambda (match ends)
-                                 (let ([prefix (cadr match)])
-                                   (hashmap-set ends (line-of (md-preview/capture-start prefix))
-                                                (md-preview/capture-end prefix))))
-                               (hashmap (make-default-comparator))
-                               (filter continuation? matches))])
-      (for-each
-        (lambda (match)
-          (let* ([line (line-of (md-preview/capture-start (car match)))]
-                 [setext (md-headings/setext-of match prefix-ends line-of line-info)])
-            (for-each (lambda (l) (put! l setext))
-                      (iota (- (+ (md-headings/setext-underline-line setext) 1) line) line))))
-        (filter (lambda (match) (not (continuation? match))) matches)))
+    (let-values ([(continuations headings)
+                  (partition (lambda (match) (equal? (car (cadr match)) "continuation"))
+                             (md-preview/captures pane "markdown" md-headings/setext-query ranges))])
+      (let ([prefix-ends (fold (lambda (match ends)
+                                  (let ([prefix (cadr match)])
+                                    (hashmap-set ends (line-of (md-preview/capture-start prefix))
+                                                 (md-preview/capture-end prefix))))
+                                (hashmap (make-default-comparator))
+                                continuations)])
+        (for-each
+          (lambda (match)
+            (let* ([line (line-of (md-preview/capture-start (car match)))]
+                   [setext (md-headings/setext-of match prefix-ends line-of line-info)])
+              (for-each (lambda (l) (put! l setext))
+                        (iota (- (+ (md-headings/setext-underline-line setext) 1) line) line))))
+          headings)))
     (md-headings/facts (unbox by-line) skip-lines)))
 
 ;;; The edit that deletes line `line`, its break included.

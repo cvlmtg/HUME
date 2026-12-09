@@ -11,11 +11,11 @@
     (and path (read-data-file path))))
 
 (define (lsp-install/ref fields key)
-  (cdr (assoc key fields)))
+  (cdr (assq key fields)))
 
 ;; A field absent from the record is `default`.
 (define (lsp-install/ref-or fields key default)
-  (let ((entry (assoc key fields)))
+  (let ((entry (assq key fields)))
     (if entry (cdr entry) default)))
 
 (define (lsp-install/registration name)
@@ -31,11 +31,9 @@
   (read-data-file (path-join lsp-install/dir "data" "language-servers.scm")))
 
 (define lsp-install/language-lists
-  (let loop ((rows lsp-install/language-rows) (table (hashmap (make-default-comparator))))
-    (if (null? rows)
-        table
-        (loop (cdr rows)
-              (hashmap-set table (car (car rows)) (lsp-install/ref (cdr (car rows)) 'servers))))))
+  (fold (lambda (row table) (hashmap-set table (car row) (lsp-install/ref (cdr row) 'servers)))
+        (hashmap (make-default-comparator))
+        lsp-install/language-rows))
 
 ;; A language's server entries, or #f.
 (define (lsp-install/language-list lang)

@@ -21,9 +21,6 @@
                                (not (member name installed))))
           declared))
 
-(define (plum/orphan-plugins declared installed)
-  (filter (lambda (name) (not (member name declared))) installed))
-
 ;; ── Commands ──────────────────────────────────────────────────────────────────
 
 (define-typed-command! "plum-install-plugins"
@@ -43,7 +40,7 @@
 (define-typed-command! "plum-cleanup-plugins"
   "Remove on-disk plugins that are no longer declared in init.scm."
   (lambda ()
-    (plum/batch-run! "removed" (plum/orphan-plugins (declared-plugins) (plum/installed-plugins))
+    (plum/batch-run! "removed" (lset-difference equal? (plum/installed-plugins) (declared-plugins))
       (lambda (name) (remove-dir! (plum/plugin-dir name)))
       #:none "nothing to remove")))
 
@@ -68,7 +65,7 @@
         (list (call! "stdlib/report-section" "Declared plugins" declared #f)
               (call! "stdlib/report-section" "Installed plugins" installed #f)
               (call! "stdlib/report-section" "Orphan plugins"
-                (plum/orphan-plugins declared installed)
+                (lset-difference equal? installed declared)
                 "remove with :plum-cleanup-plugins")
               (call! "stdlib/report-section" "Missing plugins"
                 (plum/missing-plugins declared installed)

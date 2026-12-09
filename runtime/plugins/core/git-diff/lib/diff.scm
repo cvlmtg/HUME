@@ -33,7 +33,7 @@
   (git-diff/put-entry! pane
     (git-diff/reconcile-inline
       (git-diff/reconcile-signs entry pane
-        (if (git-diff/signs-visible? entry) (git-diff/hunks->signs hunks) '()))
+        (if (git-diff/signs-visible? entry) (append-map git-diff/hunk->signs hunks) '()))
       pane (if (git-diff/inline-visible? entry) hunks '()))))
 
 ;;; Clears each hidden rendering and leaves the visible ones as painted.

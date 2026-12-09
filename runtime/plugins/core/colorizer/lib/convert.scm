@@ -10,10 +10,6 @@
 
 (define colorizer/one-third (/ 1.0 3.0))
 
-(define (colorizer/min2 a b) (if (< a b) a b))
-
-(define (colorizer/max2 a b) (if (> a b) a b))
-
 (define (colorizer/clamp v low high)
   (if (>= v low) (if (> v high) high v) low))
 
@@ -23,9 +19,8 @@
 ;; ── Bytes ─────────────────────────────────────────────────────────────────────
 
 (define (colorizer/byte-hex v)
-  (let* ([byte (exact (floor (+ (* (colorizer/clamp v 0.0 1.0) 255.0) 0.5)))]
-         [digits (number->string byte 16)])
-    (if (< byte 16) (string-append "0" digits) digits)))
+  (let ([byte (exact (floor (+ (* (colorizer/clamp v 0.0 1.0) 255.0) 0.5)))])
+    (string-pad (number->string byte 16) 2 #\0)))
 
 (define (colorizer/rgb->hex r g b)
   (string-append (colorizer/byte-hex r) (colorizer/byte-hex g) (colorizer/byte-hex b)))
@@ -35,13 +30,13 @@
 (define (colorizer/hsl-channel n h l a)
   (let* ([k (+ n (/ h 30.0))]
          [k (if (>= k 12.0) (- k 12.0) k)])
-    (- l (* a (colorizer/max2 -1.0 (colorizer/min2 (- k 3.0) (colorizer/min2 (- 9.0 k) 1.0)))))))
+    (- l (* a (max -1.0 (min (- k 3.0) (- 9.0 k) 1.0))))))
 
 (define (colorizer/hsl->hex hue s l)
   (let* ([h (colorizer/hue hue)]
          [s (colorizer/clamp s 0.0 1.0)]
          [l (colorizer/clamp l 0.0 1.0)]
-         [a (* s (colorizer/min2 l (- 1.0 l)))])
+         [a (* s (min l (- 1.0 l)))])
     (colorizer/rgb->hex (colorizer/hsl-channel 0.0 h l a)
                         (colorizer/hsl-channel 8.0 h l a)
                         (colorizer/hsl-channel 4.0 h l a))))
@@ -127,14 +122,12 @@
       [(<= lightness 0.0) "000000"]
       [else
        (let* ([radians (* (colorizer/hue hue) colorizer/radians-per-degree)]
-              [rgb (colorizer/gamut-map lightness (colorizer/max2 chroma 0.0)
+              [rgb (colorizer/gamut-map lightness (max chroma 0.0)
                                         (cos radians) (sin radians))])
          (colorizer/rgb->hex (car rgb) (cadr rgb) (caddr rgb)))])))
 
 (define (colorizer/box-insert! table-box key value)
-  (let ([table (unbox table-box)])
-    (set-box! table-box #f)
-    (set-box! table-box (hashmap-set table key value))))
+  (set-box! table-box (hashmap-set (unbox table-box) key value)))
 
 (define colorizer/*oklch* (box (hashmap (make-default-comparator))))
 

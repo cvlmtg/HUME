@@ -44,9 +44,7 @@
   (lambda (id input cursor)
     (let ((servers (lsp-install/source-names)))
       (completion-emit! id
-        (append servers
-                (filter (lambda (lang) (not (member lang servers)))
-                        (lsp-install/language-names))))))
+        (append servers (lset-difference equal? (lsp-install/language-names) servers)))))
   #:target 'minibuf #:match 'string)
 
 (define-typed-command! "lsp-install"

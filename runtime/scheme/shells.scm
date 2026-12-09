@@ -37,7 +37,7 @@
                                     'program-extensions program-extensions
                                     'parse parse
                                     'write write))
-                (filter (lambda (entry) (not (equal? (car entry) name))) *shell-dialects*))))
+                (alist-delete name *shell-dialects*))))
 
   (define (%shell-replace-all text from to)
     (string-join (string-split text from) to))
@@ -102,7 +102,7 @@
                (n (string-length value)))
           (set! tail (cons value tail))
           (when (and (> n 0) (memv (string-ref value (- n 1)) separators))
-            (set! dir (apply string-append (cons dir (reverse tail))))
+            (set! dir (string-append dir (string-concatenate-reverse tail)))
             (set! tail '())
             (set! typed-end to)
             (set! typed-open open)
@@ -115,7 +115,7 @@
     (define (finish end)
       (shell-word start end (starts-command?)
                   (string-append (substring input start typed-end) typed-separator) dir typed-open
-                  (apply string-append (reverse tail))))
+                  (string-concatenate-reverse tail)))
     (define nothing (%shell-unit "" 0 #f))
     (let loop ((cs (string->list input)) (i 0))
       (if (null? cs)
@@ -171,7 +171,7 @@
                  (loop (list-tail rest (%shell-unit-n r)) (unit! r i)))))))))
 
   (define (%shell-map-chars name escape-char)
-    (if (not (find escape-char (string->list name)))
+    (if (not (string-any escape-char name))
         name
         (apply string-append (map (lambda (c) (or (escape-char c) (string c))) (string->list name)))))
 
@@ -290,7 +290,7 @@
   ;; ── Windows shells ──────────────────────────────────────────────────────────
 
   (define %shell-pathext
-    (filter (lambda (ext) (not (equal? ext "")))
+    (remove string-null?
             (string-split (or (get-environment-variable "PATHEXT") ".COM;.EXE;.BAT;.CMD") ";")))
 
   (define (%shell-dir-separator name separator)
@@ -360,7 +360,7 @@
                         (%shell-close open close?)))
         (else
          (let ((path (string-append (shell-word-dir word) name)))
-           (if (find (lambda (c) (memv c %pwsh-special)) (string->list path))
+           (if (string-any (lambda (c) (memv c %pwsh-special)) path)
                (string-append "'" (%shell-replace-all path "'" "''") (%shell-close #\' close?))
                (string-append typed name)))))))
 
@@ -395,7 +395,7 @@
       (if open
           (string-append (shell-word-typed word) name (%shell-close open close?))
           (let ((path (string-append (shell-word-dir word) name)))
-            (if (find (lambda (c) (memv c %cmd-special)) (string->list path))
+            (if (string-any (lambda (c) (memv c %cmd-special)) path)
                 (string-append "\"" path (%shell-close #\" close?))
                 (string-append (shell-word-typed word) name))))))
 

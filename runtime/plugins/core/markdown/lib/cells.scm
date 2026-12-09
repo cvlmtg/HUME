@@ -32,7 +32,7 @@
          [from (if (and (< from (string-length text)) (char=? (string-ref text from) #\:)) (+ from 1) from)]
          [dashes (md-preview/skip-while text from (lambda (c) (char=? c #\-)))]
          [after (if (and (< dashes (string-length text)) (char=? (string-ref text dashes) #\:)) (+ dashes 1) dashes)])
-    (and (> dashes from) (md-preview/blank-from? text after))))
+    (and (> dashes from) (string-every md-preview/blank? text after))))
 
 ;;; A table row, its cells' fields being columns of its line.
 (define-record-type <md-cells/row>
@@ -46,22 +46,22 @@
   (let* ([prefix (md-lists/prefix-end text)]
          [pipes (md-cells/pipes text prefix)])
     (and (pair? pipes)
-         (let* ([closer? (md-preview/blank-from? text (+ (last pipes) 1))]
+         (let* ([closer? (string-every md-preview/blank? text (+ (last pipes) 1))]
                 [bounds (if closer? pipes (append pipes (list (string-length text))))]
                 [opened (map (lambda (pipe end) (md-cells/cell pipe (+ pipe 1) end))
-                             (take bounds (- (length bounds) 1))
+                             (drop-right bounds 1)
                              (cdr bounds))]
                 [cells (if (= (car pipes) prefix)
                            opened
                            (cons (md-cells/cell #f prefix (car pipes)) opened))])
            (md-cells/row cells
                          (and (pair? cells)
-                              (md-preview/all? (lambda (cell)
-                                                 (md-cells/delimiter-text?
-                                                   (substring text
-                                                              (md-cells/cell-text-start cell)
-                                                              (md-cells/cell-text-end cell))))
-                                               cells)))))))
+                              (every (lambda (cell)
+                                       (md-cells/delimiter-text?
+                                         (substring text
+                                                    (md-cells/cell-text-start cell)
+                                                    (md-cells/cell-text-end cell))))
+                                     cells)))))))
 
 ;;; The index of `row`'s cell at column `col`, or `#f`. See docs/tables.md's "The cell under an offset".
 (define (md-cells/index-at row col)
@@ -83,7 +83,7 @@
 
 ;;; The header and body lines of `table`.
 (define (md-cells/table-rows table)
-  (filter (lambda (line) (not (= line (md-cells/table-delimiter table)))) (md-cells/table-lines table)))
+  (delete (md-cells/table-delimiter table) (md-cells/table-lines table)))
 
 ;;; The table that holds `line`, or `#f`. See docs/tables.md's "Tables".
 (define (md-cells/table-at row-at line)

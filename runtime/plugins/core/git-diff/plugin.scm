@@ -108,8 +108,7 @@
             (lambda (result)
               (completion-emit! id
                 (if (equal? (hashmap-ref result 'exit) 0)
-                    (filter (lambda (s) (not (equal? s "")))
-                            (string-split (hashmap-ref result 'stdout) "\n"))
+                    (remove string-null? (string-split (hashmap-ref result 'stdout) "\n"))
                     '())))
             #:cwd (path-parent path)))))
   #:target 'minibuf #:match 'string)

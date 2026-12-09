@@ -287,7 +287,7 @@ fn timeout_delivers_a_timeout_err_to_callback() {
         &mut host,
         r#"(define-typed-command! "test-cmd" "" (lambda (bid)
              (lsp-request! bid "textDocument/hover" (hashmap (make-default-comparator)) (lambda (err result)
-               (when (equal? (hashmap-ref err 'kind) 'timeout)
+               (when (eq? (hashmap-ref err 'kind) 'timeout)
                  (call! "move-right" bid))))))"#,
         tmp.path(),
     );
@@ -596,7 +596,7 @@ fn lsp_request_with_no_attached_server_fires_callback_with_err() {
     let before = state(&rig.ed);
     rig.probe(
         r#"(lsp-request! pane "textDocument/hover" (hashmap (make-default-comparator)) (lambda (err result)
-             (when (equal? (hashmap-ref err 'kind) 'unavailable)
+             (when (eq? (hashmap-ref err 'kind) 'unavailable)
                (call! "move-right" pane))))"#,
     );
 
@@ -625,7 +625,7 @@ fn lsp_request_against_a_crashed_server_fires_callback_with_err() {
         &mut host,
         r#"(define-typed-command! "test-cmd" "" (lambda (bid)
              (lsp-request! bid "textDocument/hover" (hashmap (make-default-comparator)) (lambda (err result)
-               (when (equal? (hashmap-ref err 'kind) 'unavailable)
+               (when (eq? (hashmap-ref err 'kind) 'unavailable)
                  (call! "move-right" bid))))))"#,
         tmp.path(),
     );

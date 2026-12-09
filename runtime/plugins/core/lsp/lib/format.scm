@@ -30,8 +30,7 @@
         (let ((failed (find car answers)))
           (if failed
               (fail! (car failed))
-              (apply! (concatenate
-                        (map (lambda (answer) (lsp/format-edits (cadr answer))) answers))))))
+              (apply! (append-map (lambda (answer) (lsp/format-edits (cadr answer))) answers)))))
       #f)))
 
 ;; `get-ranges` a thunk returning a list of LSP ranges, or #f for the whole

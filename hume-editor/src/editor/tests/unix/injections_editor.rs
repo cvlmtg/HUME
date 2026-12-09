@@ -139,18 +139,25 @@ fn plum_installed_plugins_skips_a_stray_file_in_the_plugins_dir() {
     );
 }
 
-/// `:plum-cleanup-plugins` exercises `remove-dir!` against a real
-/// on-disk orphan plugin, no network. Nothing in `init.scm` declares it, so
-/// it's an orphan by definition; `:plum-cleanup-plugins` must remove its directory.
+/// `:plum-cleanup-plugins` exercises `remove-dir!` against real on-disk
+/// plugins, no network. `init.scm` declares `keptrepo` and not `orphanrepo`,
+/// so the command must remove the orphan's directory and keep the declared one.
 #[test]
 fn plum_cleanup_removes_orphan_plugin_directory() {
     let data_tmp = tempfile::tempdir().unwrap();
-    let orphan_dir = data_tmp.path().join("hume/plugins/testuser/orphanrepo");
-    std::fs::create_dir_all(&orphan_dir).unwrap();
-    std::fs::write(orphan_dir.join("plugin.scm"), "; orphan\n").unwrap();
+    let user_dir = data_tmp.path().join("hume/plugins/testuser");
+    for repo in ["orphanrepo", "keptrepo"] {
+        std::fs::create_dir_all(user_dir.join(repo)).unwrap();
+        std::fs::write(user_dir.join(repo).join("plugin.scm"), "; plugin\n").unwrap();
+    }
 
     let mut ed = editor_from("-[x]>\n");
-    load_plum(&mut ed, data_tmp.path());
+    load_plum_with(
+        &mut ed,
+        data_tmp.path(),
+        r#"(load-plugin! "testuser/keptrepo")"#,
+        None,
+    );
 
     type_cmd(&mut ed, ":plum-cleanup-plugins");
 
@@ -160,8 +167,12 @@ fn plum_cleanup_removes_orphan_plugin_directory() {
         ":plum-cleanup-plugins must not error: {errors:?}"
     );
     assert!(
-        !orphan_dir.exists(),
+        !user_dir.join("orphanrepo").exists(),
         ":plum-cleanup-plugins must remove the orphan plugin directory"
+    );
+    assert!(
+        user_dir.join("keptrepo/plugin.scm").exists(),
+        ":plum-cleanup-plugins must keep a declared plugin"
     );
 }
 

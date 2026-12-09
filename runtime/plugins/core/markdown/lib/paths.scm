@@ -66,9 +66,8 @@
                                   ">"))
                      (hashmap (make-default-comparator) "start" start "end" (hashmap (make-default-comparator) "line" line "character" (+ end 1)))
                      range)])
-           (cons (filter (lambda (item) item)
-                         (map (lambda (entry) (md-paths/item entry found range closing-range))
-                              (path-entries folder (if (string-prefix? "." name) "." ""))))
+           (cons (filter-map (lambda (entry) (md-paths/item entry found range closing-range))
+                             (path-entries folder (if (string-prefix? "." name) "." "")))
                  (equal? name ""))))))
 
 ;;; See docs/links.md's "Link paths".

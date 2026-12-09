@@ -937,7 +937,7 @@ own.
 27. [x] **Manual and docs.** The user manual, `CHANGELOG.md`, `CLAUDE.md` and the
     pages under `docs/` describe scripting on `hume-scheme`, and the changelog
     says what a configuration must change.
-28. [ ] **What Steel's bugs and gaps left.** Code that exists only for a bug or a
+28. [x] **What Steel's bugs and gaps left.** Code that exists only for a bug or a
     gap of Steel is removed, in Scheme and in Rust: a box emptied before its hash
     map is updated, a helper SRFI 1 or SRFI 152 provides, `equal?` on a symbol the
     editor hands a script, a set intersected before its difference is taken.

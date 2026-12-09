@@ -62,13 +62,13 @@
 
 ;; See docs/architecture.md, "Response conventions".
 (define (lsp/report-error! what err)
-  (log! (if (member (hashmap-ref err 'kind) '(unavailable stopped)) 'info 'error)
+  (log! (if (memq (hashmap-ref err 'kind) '(unavailable stopped)) 'info 'error)
         (string-append "lsp " what ": " (hashmap-ref err 'message))))
 
 ;; The entries of an `lsp-request-all!` answer that are neither an error nor
 ;; null, in server order.
 (define (lsp/answered results)
-  (filter (lambda (r) (not (or (hashmap-ref r 'err) (eq? (hashmap-ref r 'result) 'null))))
+  (remove (lambda (r) (or (hashmap-ref r 'err) (eq? (hashmap-ref r 'result) 'null)))
           results))
 
 ;; Their results.
@@ -77,12 +77,12 @@
 
 ;; The elements of every server's array answer, in server order.
 (define (lsp/answer-items results)
-  (concatenate (map json-list (lsp/answers results))))
+  (append-map json-list (lsp/answers results)))
 
 ;; Whether an `lsp-request-all!` answer has entries and every one is an error.
 (define (lsp/none-answered? results)
   (and (pair? results)
-       (not (find (lambda (r) (not (hashmap-ref r 'err))) results))))
+       (every (lambda (r) (hashmap-ref r 'err)) results)))
 
 ;; Reports each server's error in an `lsp-request-all!` answer.
 (define (lsp/report-answer-errors! what results)

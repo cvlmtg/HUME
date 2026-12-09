@@ -5,9 +5,7 @@
 (define md-preview/*warned* (box '()))
 
 (define (md-preview/box-insert! table-box key value)
-  (let ([table (unbox table-box)])
-    (set-box! table-box #f)
-    (set-box! table-box (hashmap-set table key value))))
+  (set-box! table-box (hashmap-set (unbox table-box) key value)))
 
 (define (md-preview/memo compute)
   (let ([seen (box (hashmap (make-default-comparator)))])

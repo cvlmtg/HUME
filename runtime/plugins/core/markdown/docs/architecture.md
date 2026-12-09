@@ -54,6 +54,10 @@
   is not bold, and the style is added with
   `surround-add`, once with the marker's character and the marker's length as
   its count.
+- **Column scans:** `md-preview/skip-while` walks a line in Scheme rather than calling
+  `string-skip`: the runs it skips are a few characters, and a native that calls the
+  predicate back for each one made Enter in a list 4 to 7% slower
+  (`benches/markdown_lists.rs`).
 
 ## Limitations
 

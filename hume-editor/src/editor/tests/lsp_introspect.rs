@@ -152,7 +152,7 @@ fn lsp_server_status_lists_the_running_server() {
                  (and (equal? (hashmap-ref entry 'name) "rust-analyzer")
                       (equal? (hashmap-ref entry 'languages) '("rust"))
                       (equal? (hashmap-ref entry 'root) {:?})
-                      (equal? (hashmap-ref entry 'state) 'running)
+                      (eq? (hashmap-ref entry 'state) 'running)
                       (equal? (hashmap-ref entry 'pending) 0)))"#,
             rig.root.as_path()
         ),
@@ -882,7 +882,7 @@ fn lsp_position_params_answers_for_a_buffer_with_no_path() {
         r#"(define-typed-command! "probe" "" (lambda (bid)
              (lsp-request! bid "textDocument/hover" (lsp-position-params bid)
                (lambda (err res)
-                 (when (equal? (hashmap-ref err 'kind) 'unavailable)
+                 (when (eq? (hashmap-ref err 'kind) 'unavailable)
                    (call! "move-right" bid))))))"#,
         tmp.path(),
     );

@@ -36,8 +36,8 @@
 (define cfg (plugin-config))
 (define change-to-eol
   (call! "stdlib/config-enum" "core:vim-keybind" cfg 'change-to-eol 'smart '(on smart off)))
-(cond
-  ((equal? change-to-eol 'on)    (bind-key! 'normal "C" "vim-keybind/change-to-eol"))
-  ((equal? change-to-eol 'smart) (bind-key! 'normal "C" "vim-keybind/change-to-eol-or-copy-line"))
-  ((equal? change-to-eol 'off)   #f))
+(case change-to-eol
+  ((on)    (bind-key! 'normal "C" "vim-keybind/change-to-eol"))
+  ((smart) (bind-key! 'normal "C" "vim-keybind/change-to-eol-or-copy-line"))
+  ((off)   #f))
 (bind-key! 'normal "D" "vim-keybind/delete-to-eol")

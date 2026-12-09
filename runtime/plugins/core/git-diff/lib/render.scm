@@ -31,13 +31,10 @@
        (let ([anchor (git-diff/hunk-anchor new-start)])
          (list (hashmap (make-default-comparator)
                         'line (cdr anchor)
-                        'text (if (equal? (car anchor) 'before) "▔" "▁")
+                        'text (if (eq? (car anchor) 'before) "▔" "▁")
                         'scope "diff.minus")))]
       [(git-diff/pure-addition? hunk) (git-diff/line-signs new-start new-end "+" "diff.plus")]
       [else (git-diff/line-signs new-start new-end "~" "diff.delta")])))
-
-(define (git-diff/hunks->signs hunks)
-  (concatenate (map git-diff/hunk->signs hunks)))
 
 ;;; Registers first regardless of `signs` — see docs/rendering.md's "Signs".
 (define (git-diff/render-signs! pane signs)
@@ -60,17 +57,14 @@
   (let loop ([olds old-lines] [spans spans] [line first-line] [acc '()])
     (if (null? olds)
         (reverse acc)
-        (let split ([rest spans] [mine '()])
-          (if (and (pair? rest) (= (hashmap-ref (car rest) 'line) line))
-              (split (cdr rest) (cons (car rest) mine))
-              (loop (cdr olds) rest (+ line 1)
-                    (cons (git-diff/virtual-line-hash
-                            (car olds) anchor
-                            (map (lambda (span)
-                                   (git-diff/word-span 'start-char-col 'end-char-col span
-                                                       "diff.minus.word"))
-                                 (reverse mine)))
-                          acc)))))))
+        (let-values ([(mine rest) (span (lambda (s) (= (hashmap-ref s 'line) line)) spans)])
+          (loop (cdr olds) rest (+ line 1)
+                (cons (git-diff/virtual-line-hash
+                        (car olds) anchor
+                        (map (lambda (s)
+                               (git-diff/word-span 'start-char-col 'end-char-col s "diff.minus.word"))
+                             mine))
+                      acc))))))
 
 ;;; One hunk -> `(virtual-lines . spans)` for `render-inline!` — see docs/rendering.md.
 (define (git-diff/hunk-inline-data hunk)
@@ -87,8 +81,8 @@
 ;;; Two setter calls, not one — see docs/rendering.md.
 (define (git-diff/render-inline! pane source hunks)
   (let* ([results (map git-diff/hunk-inline-data hunks)]
-         [virtual-lines (concatenate (map car results))]
-         [spans (concatenate (map cdr results))])
+         [virtual-lines (append-map car results)]
+         [spans (append-map cdr results)])
     (set-virtual-lines! pane source virtual-lines)
     (set-extra-highlights! pane source spans)))
 
@@ -102,7 +96,7 @@
                      'scope (if (git-diff/pure-addition? hunk) "diff.plus.line" "diff.delta.line")))))
 
 (define (git-diff/render-line-bgs! pane source hunks)
-  (set-line-backgrounds! pane source (concatenate (map git-diff/hunk->line-bgs hunks))))
+  (set-line-backgrounds! pane source (append-map git-diff/hunk->line-bgs hunks)))
 
 ;;; Inline rendering under `source`; the one entry point for any plugin's hunks — see docs/rendering.md.
 (define (git-diff/render-diff! pane source hunks)

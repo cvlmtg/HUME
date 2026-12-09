@@ -58,8 +58,7 @@
 
 (define (git-diff/remove-cover! pane source)
   (git-diff/entry-set! pane "covered-by"
-                       (filter (lambda (s) (not (equal? s source)))
-                               (git-diff/entry-get pane "covered-by"))))
+                       (delete source (git-diff/entry-get pane "covered-by"))))
 
 ;;; The job in slot `key`, or #f.
 (define (git-diff/slot-job pane key)

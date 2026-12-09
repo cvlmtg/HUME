@@ -2,7 +2,7 @@
 
 ;;; The element's text for branch `name`: `(name)` for `'parens`, `⎇ name` for `'icon`.
 (define (git-diff/format-branch style name)
-  (if (equal? style 'icon)
+  (if (eq? style 'icon)
       (string-append "⎇ " name)
       (string-append "(" name ")")))
 
@@ -22,9 +22,9 @@
 (define (git-diff/branch-element-placed?)
   (let ([sections (get-option "statusline")])
     (and (member "custom:git-branch"
-                 (concatenate (list (hashmap-ref sections 'left)
-                                              (hashmap-ref sections 'center)
-                                              (hashmap-ref sections 'right))))
+                 (append (hashmap-ref sections 'left)
+                         (hashmap-ref sections 'center)
+                         (hashmap-ref sections 'right)))
          #t)))
 
 ;;; Immediate (non-debounced) — see docs/pipeline.md's "Branch tracking (`branch.scm`)".

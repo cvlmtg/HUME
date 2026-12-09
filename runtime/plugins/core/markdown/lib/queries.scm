@@ -13,19 +13,13 @@
 (define (md-preview/lines-of line-of start end)
   (cons (line-of start) (+ (line-of (- end 1)) 1)))
 
-;;; `lines` with each run of equal neighbours kept once.
-(define (md-preview/distinct lines)
-  (reverse (fold (lambda (line kept) (if (and (pair? kept) (equal? (car kept) line)) kept (cons line kept)))
-                  '()
-                  lines)))
-
 ;;; The lines `sel` touches, as `md-preview/lines-of` gives them.
 (define (md-preview/selection-span line-of sel)
   (md-preview/lines-of line-of (selection-start-char sel) (selection-end-char sel)))
 
 ;;; The lines the ascending `spans`, `md-preview/lines-of` pairs, cover, each once, ascending.
 (define (md-preview/span-lines spans)
-  (md-preview/distinct (concatenate (map (lambda (span) (iota (- (cdr span) (car span)) (car span))) spans))))
+  (list-delete-neighbor-dups equal? (append-map (lambda (span) (iota (- (cdr span) (car span)) (car span))) spans)))
 
 ;;; `span`, a `md-preview/lines-of` pair, as a range of `'start-line` and exclusive `'end-line`.
 (define (md-preview/span-range span) (hashmap (make-default-comparator) 'start-line (car span) 'end-line (cdr span)))
@@ -54,8 +48,7 @@
 
 (define (md-preview/blank? c) (or (char=? c #\space) (char=? c #\tab)))
 
-(define (md-preview/all? pred? items) (not (find (lambda (item) (not (pred? item))) items)))
-
+;;; See docs/architecture.md's "Column scans".
 (define (md-preview/skip-while text col keep?)
   (if (and (< col (string-length text)) (keep? (string-ref text col)))
       (md-preview/skip-while text (+ col 1) keep?)
@@ -65,9 +58,6 @@
 
 (define (md-preview/skip-blanks text col)
   (md-preview/skip-while text col md-preview/blank?))
-
-(define (md-preview/blank-from? text col)
-  (= (md-preview/skip-blanks text col) (string-length text)))
 
 (define (md-preview/edit start end text) (hashmap (make-default-comparator) 'start-char start 'end-char end 'text text))
 
@@ -155,7 +145,7 @@
     (let loop ([cs conceals] [at (car span)] [out '()])
       (let ([from (and (pair? cs) (md-preview/conceal-start (car cs)))])
         (cond
-          [(or (not from) (>= from end)) (apply string-append (reverse (cons (slice at end) out)))]
+          [(or (not from) (>= from end)) (string-concatenate-reverse (cons (slice at end) out))]
           [(< from at) (loop (cdr cs) at out)]
           [else (loop (cdr cs)
                       (min end (md-preview/conceal-end (car cs)))
@@ -242,8 +232,9 @@
 
 ;;; Column `col` of `text` moved back over the chars that pass `keep?`, stopping at `floor`.
 (define (md-headings/skip-back text col floor keep?)
-  (if (and (> col floor) (keep? (string-ref text (- col 1))))
-      (md-headings/skip-back text (- col 1) floor keep?)
+  (if (> col floor)
+      (let ([i (string-skip-right text keep? floor col)])
+        (if i (+ i 1) floor))
       col))
 
 ;;; The columns of `text`'s closing `#` run with the blanks around it, past column `open-end`, or #f.
@@ -286,7 +277,7 @@
         (and (<= to (string-length text))
              (char=? (string-ref text from) #\[)
              (char=? (string-ref text (+ from 2)) #\])
-             (md-preview/blank-from? text to)
+             (string-every md-preview/blank? text to)
              (let ([mark (string-ref text (+ from 1))])
                (cond
                  [(md-preview/blank? mark) (list md-preview/unchecked-box (+ start from) (+ start to))]

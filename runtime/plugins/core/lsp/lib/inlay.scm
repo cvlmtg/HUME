@@ -56,13 +56,11 @@
   (unless (or (not (lsp/inlay-on? pane))
               (find (lambda (a) (lsp/none-answered? (cdr a))) answers))
     (set-inlay-hints! pane lsp/inlay-source
-      (filter (lambda (e) e)
-              (concatenate
-                (map (lambda (a)
-                       (map (lambda (h) (lsp/hint->store-entry pane h))
-                            (filter (lambda (h) (lsp/hint-in-range? h (car a)))
-                                    (lsp/answer-items (cdr a)))))
-                     answers))))))
+      (append-map (lambda (a)
+                    (filter-map (lambda (h) (lsp/hint->store-entry pane h))
+                                (filter (lambda (h) (lsp/hint-in-range? h (car a)))
+                                        (lsp/answer-items (cdr a)))))
+                  answers))))
 
 (define (lsp/request-round! pane ranges)
   (call! "stdlib/lsp-batch" pane

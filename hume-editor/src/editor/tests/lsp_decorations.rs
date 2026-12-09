@@ -1295,7 +1295,7 @@ fn diagnostics_for_buffer_and_diagnostic_counts_reflect_the_published_batch() {
            (define-typed-command! "first" "" (lambda (bid)
              (let ((d (car (diagnostics-for-buffer bid))))
                (log! 'info (text-of (hashmap-ref d 'message) "@" (hashmap-ref d 'start-char)
-                                      (equal? (hashmap-ref d 'severity) 'error))))))
+                                      (eq? (hashmap-ref d 'severity) 'error))))))
            (define-typed-command! "hint-rank" "" (lambda (bid)
              (let ((d (car (diagnostics-for-buffer bid #:range (hashmap (make-default-comparator) 'start-char 5 'end-char 10)))))
                (log! 'info (text-of (hashmap-ref d 'severity) (hashmap-ref d 'severity-rank))))))"#,

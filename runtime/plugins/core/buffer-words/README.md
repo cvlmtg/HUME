@@ -233,8 +233,6 @@ is one word wherever `word-chars` includes `-`.
 
 ## Implementation notes
 
-- `bw/updated-set` removes the words that are gone and those of their twins the set
-  holds (`ix` for `Ix`), taken as the intersection of the set with both.
 - `bw/walk!` clamps the backward window's upper bound to the live line count, as it does
   the forward window's. `buffer-lines` raises on a range past the end rather than clamping,
   and a buffer can shrink between ticks.

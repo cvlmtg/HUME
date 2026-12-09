@@ -391,7 +391,9 @@ fn a_deleted_word_stays_while_its_case_twin_occurs() {
 
 /// Removing words removes only twins the index holds. Dotless `ı`
 /// uppercases to `I`, which lowercases to `i`, so `ıx`'s twin is `Ix` while
-/// `Ix`'s own twin `ix`, never written, stays out of the index.
+/// `Ix`'s own twin `ix`, never written, stays out of the index. The word
+/// the edit kept, `x`, stays with its twin `X`, and the new `zeta` joins
+/// with `Zeta`.
 #[test]
 fn a_removed_word_does_not_add_a_twin_the_index_never_held() {
     let tmp = tempfile::tempdir().unwrap();
@@ -406,8 +408,12 @@ fn a_removed_word_does_not_add_a_twin_the_index_never_held() {
     ed.feed_key(key('i'));
     wait_for_word(&mut ed, "zeta");
     let got = menu_labels(&ed);
-    assert!(!got.contains(&"ix".to_string()), "{got:?}");
+    assert!(!got.contains(&"\u{131}x".to_string()), "{got:?}");
     assert!(!got.contains(&"Ix".to_string()), "{got:?}");
+    assert!(!got.contains(&"ix".to_string()), "{got:?}");
+    assert!(got.contains(&"x".to_string()), "{got:?}");
+    assert!(got.contains(&"X".to_string()), "{got:?}");
+    assert!(got.contains(&"Zeta".to_string()), "{got:?}");
 }
 
 /// An edit re-reads only the lines it changed. A buffer-scoped `word-chars`

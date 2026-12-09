@@ -79,17 +79,17 @@
 
 ;;; Every line of `changes`' hunks under `key` ('old-lines or 'new-lines).
 (define (bw/hunk-lines changes key)
-  (concatenate (map (lambda (h) (hashmap-ref h key)) changes)))
+  (append-map (lambda (h) (hashmap-ref h key)) changes))
 
 (define (bw/line-chars lines)
   (fold (lambda (line n) (+ n (string-length line))) 0 lines))
 
 ;;; `words` plus each one's case twin — see README.md's "Case twins".
 (define (bw/with-twins words)
-  (fold (lambda (w acc)
-           (let ([twin (bw/case-twin w)])
-             (if twin (cons w (cons twin acc)) (cons w acc))))
-         '() words))
+  (append-map (lambda (w)
+                (let ([twin (bw/case-twin w)])
+                  (if twin (list w twin) (list w))))
+              words))
 
 ;;; Whether `w` or its case twin still occurs as a word — see README.md's "Updating after an edit".
 (define (bw/present? pane w)
@@ -111,12 +111,10 @@
                                                          (not (set-contains? new-words w))))
                                         (set->list (list->set (make-default-comparator) (bw/split-lines pane old-lines))))])
                (and (<= (length candidates) bw/max-word-checks)
-                    (let* ([gone (filter (lambda (w) (not (bw/present? pane w))) candidates)]
+                    (let* ([gone (remove (lambda (w) (bw/present? pane w)) candidates)]
                            [kept (if (null? gone)
                                      set
-                                     ;; See README.md's "Implementation notes" for the intersection.
-                                     (set-difference
-                                       set (set-intersection set (list->set (make-default-comparator) (bw/with-twins gone)))))])
+                                     (set-difference set (list->set (make-default-comparator) (bw/with-twins gone))))])
                       (bw/add-words kept (set->list new-words)))))))))
 
 ;;; Walk position `p`, a line of the text before `changes`, in the text after
@@ -127,7 +125,7 @@
     (cond [(not above) p]
           [(<= (hashmap-ref above 'old-end-line) p)
            (+ p (- (hashmap-ref above 'new-end-line) (hashmap-ref above 'old-end-line)))]
-          [(equal? side 'forward) (hashmap-ref above 'new-end-line)]
+          [(eq? side 'forward) (hashmap-ref above 'new-end-line)]
           [else (hashmap-ref above 'new-start-line)])))
 
 ;; ── Walking ───────────────────────────────────────────────────────────────────

@@ -56,7 +56,7 @@
 
 ;;; The release index's `(name offset size sha256)` lines.
 (define (plum/parse-index text)
-  (let* ((lines (filter (lambda (line) (not (equal? (string-trim-both line) "")))
+  (let* ((lines (remove (lambda (line) (string-null? (string-trim-both line)))
                         (string-split text "\n")))
          (header (if (null? lines) '() (call! "stdlib/whitespace-words" (car lines)))))
     (unless (and (= (length header) 3) (equal? (car header) "treesitter.hume"))
@@ -211,7 +211,7 @@
   (let* ((lookup (plum/source-lookup))
          (plan (map (lambda (name) (cons name (lookup name)))
                     (reverse (fold plum/plan-add '() names))))
-         (absent (map car (filter (lambda (entry) (not (cdr entry))) plan))))
+         (absent (map car (remove cdr plan))))
     (unless (null? absent)
       (error (string-append "no " (string-join absent ", ") " grammar in "
                             (if *plum-grammar-folder*
@@ -236,16 +236,14 @@
 
 ;;; Paths relative to `<data>/grammars/`; see docs/grammars.md's "Leftovers".
 (define (plum/grammar-leftovers in-use)
-  (concatenate
-         (map (lambda (entry)
+  (append-map (lambda (entry)
                 (let ((installed (assoc entry in-use)))
                   (if installed
                       (let ((current (path-file-name (cdr installed))))
                         (map (lambda (inner) (path-join entry inner))
-                             (filter (lambda (inner) (not (equal? inner current)))
-                                     (dir-entries (grammar-dir entry)))))
+                             (delete current (dir-entries (grammar-dir entry)))))
                       (list entry))))
-              (plum/entries-if-present (grammars-dir)))))
+              (plum/entries-if-present (grammars-dir))))
 
 ;;; See docs/grammars.md's "Leftovers".
 (define (plum/staging-leftovers)
@@ -286,7 +284,7 @@
     (unless (and (list? grammars) (not (null? grammars)))
       (error "plum/ensure-grammars: requires a non-empty list of language names, e.g. (call! \"plum/ensure-grammars\" '(\"rust\" \"json\"))"))
     (let* ((languages (bundled-languages))
-           (unknown (filter (lambda (name) (not (member name languages))) grammars)))
+           (unknown (lset-difference equal? grammars languages)))
       (unless (null? unknown)
         (error (string-append "plum/ensure-grammars: no language "
                               (string-join unknown ", ")))))

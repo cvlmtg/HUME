@@ -64,12 +64,10 @@
 
   ;;; `name`'s current install: its newest install folder marked checked, or #f.
   (define (%grammar-installed-folder name)
-    (let loop ((installs (reverse (grammar-installs name))))
-      (and (pair? installs)
-           (let ((folder (path-join (grammar-dir name) (car installs))))
-             (if (file-exists? (%grammar-checked-path folder))
-                 folder
-                 (loop (cdr installs)))))))
+    (any (lambda (install)
+           (let ((folder (path-join (grammar-dir name) install)))
+             (and (file-exists? (%grammar-checked-path folder)) folder)))
+         (reverse (grammar-installs name))))
 
   ;;; Marks the install folder `dir` as one whose grammar has loaded.
   (define (mark-grammar-checked! dir)
@@ -85,19 +83,18 @@
       (if (null? entries)
           '()
           (let ((languages (bundled-languages)))
-            (filter pair?
-                    (map (lambda (name)
-                           (let ((folder (and (member name languages)
-                                              (%grammar-installed-folder name))))
-                             (and folder (cons name folder))))
-                         entries))))))
+            (filter-map (lambda (name)
+                          (let ((folder (and (member name languages)
+                                             (%grammar-installed-folder name))))
+                            (and folder (cons name folder))))
+                        entries)))))
 
   ;;; The parsed `manifest.scm` of the install folder `dir`.
   (define (grammar-manifest dir)
     (read-data-file (%grammar-manifest-path dir)))
 
   (define (grammar-manifest-ref manifest key)
-    (let ((entry (and (list? manifest) (assoc key manifest))))
+    (let ((entry (and (list? manifest) (assq key manifest))))
       (unless (pair? entry)
         (error (string-append "grammar manifest has no " (symbol->string key))))
       (cdr entry)))

@@ -38,7 +38,7 @@
 
 (define (stdlib/parse-sha256 stdout)
   (if (eq? (platform-os) 'windows)
-      (let ((lines (filter (lambda (line) (not (equal? (string-trim-both line) "")))
+      (let ((lines (remove (lambda (line) (string-null? (string-trim-both line)))
                            (string-split stdout "\n"))))
         (and (> (length lines) 1)
              (apply string-append (stdlib/whitespace-words (car (cdr lines))))))
@@ -112,7 +112,7 @@
     (unless extractor
       (error (string-append "stdlib/extract-archive!: no program that extracts " format
                             " archives was found")))
-    (if (equal? (car extractor) 'unzip)
+    (if (eq? (car extractor) 'unzip)
         (list (cdr extractor) "-o" archive "-d" dir)
         (list (cdr extractor) "-xf" archive "-C" dir))))
 

@@ -4,24 +4,14 @@
 ;; Over buffer-selections' entries — see README.md's "Selections".
 
 (define (stdlib/primary-selection sels)
-  (and sels
-       (let loop ((sels sels))
-         (cond
-           ((null? sels) #f)
-           ((selection-primary? (car sels)) (car sels))
-           (else (loop (cdr sels)))))))
+  (and sels (find selection-primary? sels)))
 
 (define (stdlib/single-selection? sels)
   (and sels (= (length sels) 1)))
 
 (define (stdlib/all-single-char? sels)
   (and sels
-       (let loop ((sels sels))
-         (cond
-           ((null? sels) #t)
-           ((= (selection-anchor (car sels)) (selection-head (car sels)))
-            (loop (cdr sels)))
-           (else #f)))))
+       (every (lambda (sel) (= (selection-anchor sel) (selection-head sel))) sels)))
 
 (define (stdlib/cursor-char-offset sels)
   (let ((primary (stdlib/primary-selection sels)))
@@ -145,7 +135,7 @@
 
 (define (stdlib/config-enum plugin cfg key default allowed)
   (let ([v (stdlib/config-value cfg key default)])
-    (unless (member v allowed)
+    (unless (memq v allowed)
       (stdlib/config-key-error
         plugin key
         (string-append
@@ -166,7 +156,7 @@
 
 (define (stdlib/config-list plugin cfg key default)
   (let ([v (stdlib/config-value cfg key default)])
-    (unless (and (list? v) (null? (filter (lambda (x) (not (string? x))) v)))
+    (unless (and (list? v) (every string? v))
       (stdlib/config-key-error plugin key "must be a list of strings"))
     v))
 
@@ -216,7 +206,7 @@
     [else
      (for-each
        (lambda (option)
-         (unless (equal? option 'supersede)
+         (unless (eq? option 'supersede)
            (error (string-append "stdlib/lsp-batch: unknown option " (symbol->string option)))))
        (hashmap-keys options))
      (let ([batch (hashmap-ref/default options 'supersede #f)])

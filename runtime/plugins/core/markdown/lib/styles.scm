@@ -21,11 +21,10 @@
 
 ;;; The `(end . start)` of `span`'s opening and closing delimiters.
 (define (md-styles/inside span)
-  (let* ([node (car span)]
-         [closers (filter (lambda (d) (md-styles/closer? node d)) (cdr span))]
-         [openers (filter (lambda (d) (not (md-styles/closer? node d))) (cdr span))])
-    (cons (apply max (map md-preview/capture-end openers))
-          (apply min (map md-preview/capture-start closers)))))
+  (let ([node (car span)])
+    (let-values ([(closers openers) (partition (lambda (d) (md-styles/closer? node d)) (cdr span))])
+      (cons (apply max (map md-preview/capture-end openers))
+            (apply min (map md-preview/capture-start closers))))))
 
 ;;; `span` and each span of `spans` nested with it, whose delimiters touch its own.
 (define (md-styles/nested spans span)
@@ -61,9 +60,9 @@
                              (hashmap (make-default-comparator))
                              (concatenate arounds))])
            (cons (map (lambda (d) (cons (md-preview/capture-start d) (md-preview/capture-end d)))
-                      (concatenate (map cdr (hashmap-values found))))
-                 (md-preview/all? (lambda (pair) (md-styles/on-closer? (car pair) (selection-head (cdr pair))))
-                                  (map cons arounds sels)))))))
+                      (append-map cdr (hashmap-values found)))
+                 (every (lambda (around sel) (md-styles/on-closer? around (selection-head sel)))
+                        arounds sels))))))
 
 (define (md-styles/wrap! pane marker)
   (call! "trim-selection-whitespace" pane)

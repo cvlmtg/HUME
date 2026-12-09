@@ -39,8 +39,8 @@
 
 (define (md-preview/pads alignment extra)
   (cond
-    [(equal? alignment 'right) (cons extra 0)]
-    [(equal? alignment 'center) (let ([before (quotient extra 2)]) (cons before (- extra before)))]
+    [(eq? alignment 'right) (cons extra 0)]
+    [(eq? alignment 'center) (let ([before (quotient extra 2)]) (cons before (- extra before)))]
     [else (cons 0 extra)]))
 
 (define (md-preview/columns widths alignments)
@@ -95,10 +95,9 @@
                         (md-preview/bucket (map (lambda (r) (md-preview/extent (car r))) rows)
                                            conceals
                                            md-preview/conceal-start))]
-         [alignments (concatenate
-                       (map (lambda (d)
-                              (map (lambda (c) (md-preview/alignment c line-of line-info)) (cdr d)))
-                            delimiters))]
+         [alignments (append-map (lambda (d)
+                                   (map (lambda (c) (md-preview/alignment c line-of line-info)) (cdr d)))
+                                 delimiters)]
          [widths (fold (lambda (r widths)
                           (md-preview/widen widths (map md-preview/measured-width (cdr r))))
                         (map (lambda (_) 0) alignments)
@@ -130,7 +129,7 @@
                            [else (reverse out)])))))
 
 (define (md-preview/empty-line? line line-info)
-  (= 0 (string-length (cdr (line-info line)))))
+  (string-null? (cdr (line-info line))))
 
 (define (md-preview/edge layout line left middle right line-info)
   (if line
@@ -158,12 +157,11 @@
                              (not (member above bottoms))
                              above)))
                     layouts)])
-    (concatenate
-      (map (lambda (t top bottom)
-             (append (md-preview/edge t top "┌" "┬" "┐" line-info)
-                     (hashmap-ref t 'conceals)
-                     (md-preview/edge t bottom "└" "┴" "┘" line-info)))
-           layouts tops bottoms))))
+    (append-map (lambda (t top bottom)
+                  (append (md-preview/edge t top "┌" "┬" "┐" line-info)
+                          (hashmap-ref t 'conceals)
+                          (md-preview/edge t bottom "└" "┴" "┘" line-info)))
+                layouts tops bottoms)))
 
 (define (md-preview/within-tables spans reveals conceals)
   (let loop ([spans spans] [reveals reveals] [cs conceals] [out '()])

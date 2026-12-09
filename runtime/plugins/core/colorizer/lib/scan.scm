@@ -43,11 +43,8 @@
 (define colorizer/degrees-per-unit
   (hashmap (make-default-comparator) "deg" 1.0 "grad" 0.9 "rad" (/ 45.0 (atan 1.0)) "turn" 360.0))
 
-(define (colorizer/first chars n)
-  (if (= n 0) '() (cons (car chars) (colorizer/first (cdr chars) (- n 1)))))
-
 (define (colorizer/word chars n)
-  (string-downcase (list->string (colorizer/first chars n))))
+  (string-downcase (list->string (take chars n))))
 
 ;; ── Hex literals ──────────────────────────────────────────────────────────────
 
@@ -391,7 +388,7 @@
                                              (colorizer/group-offset group)
                                              table))
                      groups)])
-    (colorizer/claim! (apply append lines) budget)
+    (colorizer/claim! (concatenate lines) budget)
     (let loop ([groups groups] [lines lines] [acc '()])
       (if (null? groups)
           (reverse acc)

@@ -45,12 +45,11 @@
 
 ;; `(server . action)` for every enabled action, in server order.
 (define (lsp/offered-actions results)
-  (concatenate
-    (map (lambda (r)
-           (map (lambda (a) (cons (hashmap-ref r 'server) a))
-                (filter (lambda (a) (not (json-ref-or a #f "disabled")))
-                        (json-list (hashmap-ref r 'result)))))
-         (lsp/answered results))))
+  (append-map (lambda (r)
+                (map (lambda (a) (cons (hashmap-ref r 'server) a))
+                     (remove (lambda (a) (json-ref-or a #f "disabled"))
+                             (json-list (hashmap-ref r 'result)))))
+              (lsp/answered results)))
 
 ;; An action's menu row: its title, followed by its server's name when more
 ;; than one server offered actions.

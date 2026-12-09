@@ -14,20 +14,18 @@
 (define (lsp-install/installs name)
   (let ((dir (lsp-install/server-dir name)))
     (if (file-exists? dir)
-        (list-sort < (filter number? (map lsp-install/install-number (dir-entries dir))))
+        (list-sort < (filter-map lsp-install/install-number (dir-entries dir)))
         '())))
 
 ;;; `(folder . receipt)` for `name`'s current install, its newest install folder with a
 ;;; readable receipt, or #f.
 (define (lsp-install/current-install name)
-  (let loop ((installs (reverse (lsp-install/installs name))))
-    (and (pair? installs)
-         (let* ((folder  (path-join (lsp-install/server-dir name) (number->string (car installs))))
+  (any (lambda (install)
+         (let* ((folder  (path-join (lsp-install/server-dir name) (number->string install)))
                 (receipt (guard (err (#t #f))
                            (read-data-file (lsp-install/receipt-path folder)))))
-           (if receipt
-               (cons folder receipt)
-               (loop (cdr installs)))))))
+           (and receipt (cons folder receipt))))
+       (reverse (lsp-install/installs name))))
 
 ;;; A path for `name`'s next install folder, numbered after every other.
 (define (lsp-install/new-install-folder name)
@@ -44,7 +42,7 @@
 (define (lsp-install/receipt-version receipt) (lsp-install/ref receipt 'version))
 
 (define (lsp-install/receipt-env-dirs receipt)
-  (let ((field (assoc 'env-dirs receipt)))
+  (let ((field (assq 'env-dirs receipt)))
     (if field (cdr field) '())))
 
 (define (lsp-install/scheme-quote s)

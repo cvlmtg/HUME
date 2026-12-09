@@ -74,7 +74,7 @@
           best
           (let* ((d (car rest))
                  (dist (and (equal? (hashmap-ref d 'message) old-msg)
-                            (equal? (hashmap-ref d 'severity) old-sev)
+                            (eq? (hashmap-ref d 'severity) old-sev)
                             (abs (- (hashmap-ref d 'start-line) old-line)))))
             (if (and dist (or (not best-dist) (< dist best-dist)))
                 (loop (cdr rest) (+ i 1) i dist)
@@ -105,9 +105,7 @@
   (< (hashmap-ref a 'severity-rank) (hashmap-ref b 'severity-rank)))
 
 (define (lsp/most-severe line-diags)
-  (fold (lambda (d best) (if (lsp/more-severe? d best) d best))
-         (car line-diags)
-         (cdr line-diags)))
+  (reduce (lambda (d best) (if (lsp/more-severe? d best) d best)) #f line-diags))
 
 (define (lsp/group-by-line diags)
   (if (null? diags)

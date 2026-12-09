@@ -101,13 +101,12 @@
   (let* ((placed (filter (lambda (sym) (json-contains? (json-ref sym "location") "range")) syms))
          (places (lsp-locations->places
                   (map (lambda (sym) (json-ref sym "location")) placed))))
-    (filter (lambda (row) row)
-            (map (lambda (sym place)
-                   (and place
-                        (lsp/symbol-item (json-ref sym "name") (json-ref sym "kind")
-                                         (lsp/place-display place)
-                                         (hashmap-ref place 'location))))
-                 placed places))))
+    (filter-map (lambda (sym place)
+                  (and place
+                       (lsp/symbol-item (json-ref sym "name") (json-ref sym "kind")
+                                        (lsp/place-display place)
+                                        (hashmap-ref place 'location))))
+                placed places)))
 
 (define lsp/workspace-symbols-key (lsp-supersede-key))
 

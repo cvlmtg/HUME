@@ -23,14 +23,13 @@
 (define (plum/two-level-repos root marker)
   (if (not (file-exists? root))
       '()
-      (concatenate
-             (map (lambda (user)
+      (append-map (lambda (user)
                     (let ((udir (path-join root user)))
                       (map (lambda (repo) (string-append user "/" repo))
                            (filter (lambda (repo)
                                      (file-exists? (path-join udir repo marker)))
                                    (call! "stdlib/list-subdirs" udir)))))
-                  (call! "stdlib/list-subdirs" root)))))
+                  (call! "stdlib/list-subdirs" root))))
 
 ;; ── Clone and checkout ────────────────────────────────────────────────────────
 
@@ -89,25 +88,23 @@
 
 ;;; The commit `ref` names in the fetched clone in `dir`, or #f.
 (define (plum/resolve-ref dir ref)
-  (let loop ((candidates (append (list (string-append "refs/tags/" ref)
-                                       (string-append "refs/remotes/origin/" ref))
-                                 (if (plum/commit-id? ref 4) (list ref) '()))))
-    (if (null? candidates)
-        #f
-        (let ((result (run-capture! "git"
-                        (list "rev-parse" "--verify" "--quiet"
-                              (string-append (car candidates) "^{commit}"))
-                        #:cwd dir)))
-          (if (equal? (hashmap-ref result 'exit) 0)
-              (string-trim-both (hashmap-ref result 'stdout))
-              (loop (cdr candidates)))))))
+  (any (lambda (candidate)
+         (let ((result (run-capture! "git"
+                         (list "rev-parse" "--verify" "--quiet"
+                               (string-append candidate "^{commit}"))
+                         #:cwd dir)))
+           (and (equal? (hashmap-ref result 'exit) 0)
+                (string-trim-both (hashmap-ref result 'stdout)))))
+       (append (list (string-append "refs/tags/" ref)
+                     (string-append "refs/remotes/origin/" ref))
+               (if (plum/commit-id? ref 4) (list ref) '()))))
 
 ;;; `min` to 40 hex digits: a commit id, abbreviated to no fewer than `min` digits.
 (define (plum/commit-id? ref min)
   (let ((hex (string->list "0123456789abcdefABCDEF"))
         (n (string-length ref)))
     (and (>= n min) (<= n 40)
-         (null? (filter (lambda (c) (not (member c hex))) (string->list ref))))))
+         (string-every (lambda (c) (memv c hex)) ref))))
 
 ;; ── Batch runner ──────────────────────────────────────────────────────────────
 

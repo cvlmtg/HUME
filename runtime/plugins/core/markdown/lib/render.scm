@@ -52,7 +52,7 @@
 
 (define (md-preview/root-continuation? capture contents)
   (and (equal? (car capture) "fence-continuation")
-       (= 1 (length (filter (lambda (content) (md-preview/inside? capture content)) contents)))))
+       (= 1 (count (lambda (content) (md-preview/inside? capture content)) contents))))
 
 (define (md-preview/outside-fences matches zones contents)
   (let loop ([ms matches] [zones zones] [kept '()])
@@ -91,15 +91,6 @@
 (define (md-preview/drawn line-of line-info conceals)
   (md-preview/clamped line-of line-info (list-sort md-preview/conceal-before? conceals)))
 
-;;; `a` and `b`, each in `md-preview/conceal-before?` order, as one list in that order, `a`'s first on a tie.
-(define (md-preview/merged a b)
-  (let loop ([a a] [b b] [out '()])
-    (cond
-      [(null? a) (append (reverse out) b)]
-      [(null? b) (append (reverse out) a)]
-      [(md-preview/conceal-before? (car b) (car a)) (loop a (cdr b) (cons (car b) out))]
-      [else (loop (cdr a) b (cons (car a) out))])))
-
 (define (md-preview/elements blocks inline-captures ranges line-of line-info line-count rule-width)
   (let* ([contents (md-preview/fence-contents blocks)]
          [zones (md-preview/fence-zones contents)]
@@ -117,8 +108,8 @@
     (hashmap (make-default-comparator)
              'conceals (map md-preview/conceal->hash
                             (md-preview/clamped line-of line-info
-                                                (md-preview/merged
-                                                  (md-preview/merged
+                                                (list-merge md-preview/conceal-before?
+                                                  (list-merge md-preview/conceal-before?
                                                     (list-sort md-preview/conceal-before? (hashmap-ref elements 'conceals))
                                                     (hashmap-ref tables 'conceals))
                                                   (hashmap-ref tables 'inline))))

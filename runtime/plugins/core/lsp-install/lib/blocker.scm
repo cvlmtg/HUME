@@ -4,18 +4,18 @@
 (define (lsp-install/row-tools row) (cddr row))
 
 (define (lsp-install/row-covers? row target)
-  (or (equal? (car row) '*) (member target (car row))))
+  (or (eq? (car row) '*) (memq target (car row))))
 
 (define (lsp-install/target-row name)
   (let ((fields (lsp-install/requirement name)))
-    (and fields lsp-install/target (assoc 'targets fields)
+    (and fields lsp-install/target (assq 'targets fields)
          (let ((want (string->symbol lsp-install/target)))
            (find (lambda (row) (lsp-install/row-covers? row want))
                   (lsp-install/ref fields 'targets))))))
 
 (define (lsp-install/missing-tool row)
   (let ((fmt (lsp-install/row-fmt row)))
-    (if (and (member fmt '(tar zip))
+    (if (and (memq fmt '(tar zip))
              (not (call! "stdlib/find-extractor" (symbol->string fmt))))
         (string-append "a program that extracts " (symbol->string fmt) " archives")
         (let ((tool (find (lambda (tool) (not (find-program tool)))
@@ -27,11 +27,11 @@
     (cond
       ((not lsp-install/target) "unsupported platform")
       ((not fields) "no install source")
-      ((assoc 'blocked fields)
+      ((assq 'blocked fields)
        (string-append "not installable (kind " (symbol->string (lsp-install/ref fields 'blocked))
                       ") in v1"))
       ((not row)
-       (if (equal? (lsp-install/ref fields 'missing) 'download)
+       (if (eq? (lsp-install/ref fields 'missing) 'download)
            "no prebuilt asset for this platform"
            "not supported on this platform"))
       ((lsp-install/missing-tool row)

@@ -54,8 +54,7 @@
 ;;; see docs/repos.md's "Name collisions".
 (define (plum/other-theme-repos slug)
   (map (lambda (other) (cons other (plum/repo-theme-names other)))
-       (filter (lambda (other) (not (equal? other slug)))
-               (plum/installed-theme-repos))))
+       (delete slug (plum/installed-theme-repos))))
 
 (define (plum/repo-themes-dir slug)
   (path-join (plum/theme-src-dir slug) "themes"))
@@ -91,7 +90,7 @@
 (define (plum/sync-theme-files! slug old-names)
   (let ((names (plum/require-theme-names (plum/theme-src-dir slug)))
         (others (plum/other-theme-repos slug)))
-    (plum/drop-theme-names! (filter (lambda (old) (not (member old names))) old-names) others)
+    (plum/drop-theme-names! (lset-difference equal? old-names names) others)
     (for-each
       (lambda (name)
         (let ((shadowed (map car (filter (lambda (other) (member name (cdr other))) others))))
@@ -141,9 +140,8 @@
   (lambda (pane)
     (let* ((per-repo (map (lambda (slug) (cons slug (plum/repo-theme-names slug)))
                           (plum/installed-theme-repos)))
-           (managed (concatenate (map cdr per-repo)))
-           (unmanaged (filter (lambda (n) (not (member n managed)))
-                              (stems-with-suffix (plum/themes-dir) ".toml"))))
+           (managed (append-map cdr per-repo))
+           (unmanaged (lset-difference equal? (stems-with-suffix (plum/themes-dir) ".toml") managed)))
       (call! "stdlib/show-report!" pane "plum-themes"
         (list (call! "stdlib/report-section" "Installed theme repos"
                 (map (lambda (p)

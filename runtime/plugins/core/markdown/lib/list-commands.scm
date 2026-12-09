@@ -17,18 +17,17 @@
   (let ([sels (buffer-selections pane)])
     (unless (= (length sels) (length prefixes))
       (error "markdown: the selection count differs from the list prefixes planned for it"))
-    (concatenate
-      (map (lambda (sel prefix)
-             (if prefix
-                 (let* ([head (selection-head sel)]
-                        [start (line->char-offset pane (char-offset->line pane head))]
-                        [insert (md-preview/insert head prefix)])
-                   (if (< start head)
-                       (list (md-preview/edit start head "") insert)
-                       (list insert)))
-                 '()))
-           sels
-           prefixes))))
+    (append-map (lambda (sel prefix)
+                  (if prefix
+                      (let* ([head (selection-head sel)]
+                             [start (line->char-offset pane (char-offset->line pane head))]
+                             [insert (md-preview/insert head prefix)])
+                        (if (< start head)
+                            (list (md-preview/edit start head "") insert)
+                            (list insert)))
+                      '()))
+                sels
+                prefixes)))
 
 ;;; See docs/lists.md's "Order of edits".
 (define (md-lists/enter! pane)
@@ -42,7 +41,7 @@
                [items (map (lambda (item head) (and item (md-lists/past-prefix? item head) item))
                            (md-lists/items lines groups line-info)
                            heads)])
-          (if (null? (filter (lambda (item) (not (and item (md-lists/empty? item)))) items))
+          (if (every (lambda (item) (and item (md-lists/empty? item))) items)
               (edit-text! pane (map md-lists/ended-edit items))
               (let ([prefixes (md-lists/next-prefixes items (md-lists/numbered-lists-of pane groups line-of) 'after)])
                 (insert-key! pane "enter")
@@ -54,7 +53,8 @@
   (let* ([reader (md-preview/line-reader pane)]
          [line-of (md-preview/lines-line-of reader)]
          [line-info (md-preview/lines-info reader)]
-         [sources (md-preview/distinct
+         [sources (list-delete-neighbor-dups
+                    equal?
                     (map (lambda (sel)
                            (line-of (if below? (- (selection-end-char sel) 1) (selection-start-char sel))))
                          (buffer-selections pane)))]

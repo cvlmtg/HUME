@@ -18,7 +18,7 @@
 
 ;; Every location in an `lsp-request-all!` answer, in server order.
 (define (lsp/answer-locations results)
-  (concatenate (map lsp/response-locations (lsp/answers results))))
+  (append-map lsp/response-locations (lsp/answers results)))
 
 (define (lsp/place-display place)
   (string-append (path->display (hashmap-ref place 'path) #:relative (cwd)) ":"
@@ -138,15 +138,13 @@
 ;; Whether a hunk of `changes` covers one of `lines`, or adds or removes lines
 ;; at or above one.
 (define (lsp/hunks-move-rows? changes lines)
-  (and (pair? changes)
-       (let* ((h (car changes))
-              (start (hashmap-ref h 'old-start-line))
-              (end (hashmap-ref h 'old-end-line))
-              (shifts (not (= (- end start)
-                              (- (hashmap-ref h 'new-end-line) (hashmap-ref h 'new-start-line))))))
-         (or (find (lambda (line) (and (<= start line) (or shifts (< line end))))
-                    lines)
-             (lsp/hunks-move-rows? (cdr changes) lines)))))
+  (any (lambda (h)
+         (let* ((start (hashmap-ref h 'old-start-line))
+                (end (hashmap-ref h 'old-end-line))
+                (shifts (not (= (- end start)
+                                (- (hashmap-ref h 'new-end-line) (hashmap-ref h 'new-start-line))))))
+           (any (lambda (line) (and (<= start line) (or shifts (< line end)))) lines)))
+       changes))
 
 (define (lsp/locations-text-changed pane changes)
   (when lsp/*locations*
