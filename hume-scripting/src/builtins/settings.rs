@@ -6,13 +6,12 @@ use steel::rerrs::SteelErr;
 use steel::rvals::SteelVal;
 
 use hume_core::{
-    BufferId, BufferIntrinsicOption, BufferOptionWrite, LanguageOptionText, OptionInput,
-    OptionType, OptionValue, ScopeStyleInput, StatuslineSections,
+    BufferId, OptionInput, OptionType, OptionValue, ScopeStyleInput, StatuslineSections,
 };
 
 use crate::SteelCtx;
 use crate::host::option_value_to_steel;
-use crate::types::{Effect, QueuedEffect};
+use crate::procedures::settings;
 
 use super::SteelResult;
 use super::args::{
@@ -112,11 +111,7 @@ pub(crate) fn sections_value(sections: StatuslineSections) -> SteelVal {
 /// `line-ending`) has no global value and raises, naming
 /// `set-buffer-option!`.
 pub(crate) fn set_option(ctx: &mut SteelCtx, key: String, value: SteelVal) -> SteelResult {
-    let origin = ctx.registration_origin();
-    ctx.host
-        .settings()
-        .set_global_option(&key, option_input(value), origin)
-        .map_err(generic_err)?;
+    settings::set_option(ctx, &key, option_input(value)).map_err(generic_err)?;
     Ok(SteelVal::Void)
 }
 
@@ -133,26 +128,12 @@ pub(crate) fn set_scope_styles(ctx: &mut SteelCtx, styles: SteelVal) -> SteelRes
         &["scope", "fg", "bg", "underline", "modifiers"],
         scope_style_input,
     )?;
-    let mut seen = rustc_hash::FxHashSet::default();
-    if let Some(twice) = inputs
-        .iter()
-        .find(|input| !seen.insert(input.scope.as_str()))
-    {
-        steel::stop!(Generic => "{}: scope '{}' appears twice", list, twice.scope);
-    }
-    let origin = ctx.registration_origin();
-    ctx.host
-        .settings()
-        .set_scope_styles(inputs, origin)
-        .map_err(generic_err)?;
+    settings::set_scope_styles(ctx, list, inputs).map_err(generic_err)?;
     Ok(SteelVal::Void)
 }
 
 fn scope_style_input(entry: &HashEntry) -> Result<ScopeStyleInput, SteelErr> {
     let scope = entry.string("scope")?;
-    if scope.is_empty() {
-        steel::stop!(Generic => "{}: must not be empty", entry.label("scope"));
-    }
     let (underline_style, underline_color) = match entry.optional("underline") {
         None => (None, None),
         Some(underline) => {
@@ -218,20 +199,7 @@ pub(crate) fn set_buffer_option(
     key: String,
     value: SteelVal,
 ) -> SteelResult {
-    let origin = ctx.registration_origin();
-    let written = ctx
-        .host
-        .settings()
-        .set_buffer_option(&key, option_input(value), bid, origin)
-        .map_err(generic_err)?;
-    if let BufferOptionWrite::Language(language) = written {
-        ctx.push_effect(Effect::SetBufferLanguage {
-            buffer: bid,
-            language,
-            origin,
-        })
-        .map_err(generic_err)?;
-    }
+    settings::set_buffer_option(ctx, bid, &key, option_input(value)).map_err(generic_err)?;
     Ok(SteelVal::Void)
 }
 
@@ -242,9 +210,7 @@ pub(crate) fn set_buffer_option(
 /// `BufferIntrinsicOption` has no global value and raises, naming
 /// `get-buffer-option`.
 pub(crate) fn get_option(ctx: &mut SteelCtx, key: String) -> SteelResult {
-    ctx.host
-        .settings()
-        .get_global_option(&key)
+    settings::get_option(ctx, &key)
         .map(option_value_to_steel)
         .map_err(generic_err)
 }
@@ -262,39 +228,9 @@ pub(crate) fn get_option(ctx: &mut SteelCtx, key: String) -> SteelResult {
 /// live read that may differ from the buffer whose language just changed), same
 /// reasoning as `set-buffer-option!`.
 pub(crate) fn get_buffer_option(ctx: &mut SteelCtx, bid: BufferId, key: String) -> SteelResult {
-    // The language changes queued so far this eval live here, not on the
-    // host, so this read ranks them onto the buffer's own.
-    if key == BufferIntrinsicOption::Language.name() {
-        let language = effective_language(ctx, bid);
-        return Ok(SteelVal::StringV(
-            LanguageOptionText::encode(language.as_deref()).into(),
-        ));
-    }
-    ctx.host
-        .settings()
-        .get_buffer_option(&key, bid)
+    settings::get_buffer_option(ctx, bid, &key)
         .map(option_value_to_steel)
         .map_err(generic_err)
-}
-
-/// `bid`'s language as a script sees it: the buffer's stored language with
-/// every `"language"` write queued so far this eval ranked onto it as the
-/// editor will apply them, `None` for none.
-fn effective_language(ctx: &mut SteelCtx, bid: BufferId) -> Option<String> {
-    let mut language = ctx.host.buffers().buffer_stored_language(bid);
-    for QueuedEffect { effect, .. } in ctx.queued_effects() {
-        if let Effect::SetBufferLanguage {
-            buffer,
-            language: written,
-            origin,
-        } = effect
-            && *buffer == bid
-            && language.by.claim(*origin).is_applied()
-        {
-            language.name.clone_from(written);
-        }
-    }
-    language.name
 }
 
 #[cfg(test)]

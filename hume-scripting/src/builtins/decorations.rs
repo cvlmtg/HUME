@@ -23,9 +23,10 @@ use super::args::{
     optional_hash_entry, optional_symbol_arg, set_err, spanned_text, string_arg, symbol_arg,
     symbol_enum_arg, symbol_hash,
 };
-use super::buffers::{content_line_arg, content_line_bound, live_text, optional_line_range_arg};
+use super::buffers::{live_text, optional_line_range_arg};
 use super::errors::generic_err;
 use super::ids::DocRange;
+use crate::procedures::buffers::{content_line_arg, content_line_bound};
 
 /// `(set-inlay-hints! pane source hints)`: `hints`: list of `(hash 'char-offset
 /// 'text 'side)`, `'char-offset` a char offset, `side` `'before` or `'after`. LSP wire `{"line"

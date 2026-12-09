@@ -18,9 +18,10 @@ use super::args::{
     optional_list_to_string_pairs, optional_list_to_strings, optional_path_arg,
     optional_string_arg, path_arg, string_arg, under_cwd,
 };
-use super::buffers::{content_line_arg, line_ranges_arg, live_text};
+use super::buffers::{line_ranges_arg, live_text};
 use super::errors::generic_err;
 use super::ids::{ParsedText, downcast};
+use crate::procedures::buffers::content_line_arg;
 
 /// `(%define-language! name extensions globs shebangs)`: init-only.
 ///

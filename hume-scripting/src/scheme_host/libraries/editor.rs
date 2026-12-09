@@ -9,12 +9,23 @@
 //! native is one the source library's Scheme calls and the library does not
 //! export.
 //!
+//! `editor.scm` holds the procedures that call back into the script or keep
+//! state across calls: `debounce` and `debounce-by` wrap a procedure so that
+//! calls inside `ms` milliseconds run it once, with the last call's
+//! arguments, one pending timer per key for `debounce-by`.
+//!
 //! Each group of procedures is a module of its own with a `NATIVES` table of
 //! the natives `(hume editor)` exports and, where the group has them, a
 //! `PRIVATE` table. The row of the library in
 //! [`LIBRARIES`](super::LIBRARIES) lists every table once.
 
+pub(super) mod buffers;
+pub(super) mod hooks;
+pub(super) mod keys;
 pub(super) mod messages;
+pub(super) mod registers;
+pub(super) mod settings;
+pub(super) mod timers;
 
 /// The name of the library of natives.
 pub(super) const NAME: &[&str] = &["hume", "%editor"];

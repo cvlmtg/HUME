@@ -7,6 +7,7 @@ use super::args::{callable_arg, closure_shape, symbol_arg, takes_args, token_arg
 use super::errors::generic_err;
 use crate::SteelCtx;
 use crate::host::EventShape;
+use crate::procedures::hooks;
 
 /// Decode a Steel event name: a symbol, validated against the host's
 /// `known_event_names()`, with what that event hands its handlers.
@@ -21,28 +22,17 @@ use crate::host::EventShape;
 /// host-enumerated.
 ///
 /// This crate has no compiled-in list of event names of its own; the editor
-/// (`ctx.host.events()`) is the sole authority on which events exist and
-/// what each passes.
+/// is the sole authority on which events exist and what each passes
+/// ([`hooks::known_event`]).
 pub(crate) fn event_name_arg(
     ctx: &mut SteelCtx,
     val: &SteelVal,
     ctx_name: &str,
 ) -> Result<(String, EventShape), steel::rerrs::SteelErr> {
     let name_str = symbol_arg(val, ctx_name, "an event-name symbol like 'on-buffer-save")?;
-    let shape = known_event(ctx, name_str).map_err(|e| generic_err(format!("{ctx_name}: {e}")))?;
+    let shape =
+        hooks::known_event(ctx, name_str).map_err(|e| generic_err(format!("{ctx_name}: {e}")))?;
     Ok((name_str.to_owned(), shape))
-}
-
-/// What the event `name` hands its handlers; errors unless the host knows
-/// the event.
-pub(crate) fn known_event(ctx: &mut SteelCtx, name: &str) -> Result<EventShape, String> {
-    let events = ctx.host.events();
-    events.event_shape(name).ok_or_else(|| {
-        format!(
-            "unknown event '{name}'; known events: {}",
-            events.known_event_names().join(", ")
-        )
-    })
 }
 
 /// `(register-hook! 'name proc)`: register `proc` as a handler for the
@@ -95,15 +85,13 @@ fn handler_takes_done(
 /// `(%held-done hold)`: what a held handler's `done` thunk calls to release
 /// its hold.
 pub(crate) fn held_done(ctx: &mut SteelCtx, hold: SteelVal) -> SteelResult {
-    ctx.host.events().finish_hold(token_arg(hold, "done")?);
+    hooks::finish_hold(ctx, token_arg(hold, "done")?);
     Ok(SteelVal::Void)
 }
 
 /// The one registration path behind `register-hook!` and
-/// `register-lsp-notification-hook!`: the handler runs as the code that
-/// registered it, reaches only the buffers that code acts on, and leaves
-/// with the plugin body running then if that body fails. `proc` is checked
-/// against `shape`, what event `name` hands it.
+/// `register-lsp-notification-hook!`: `proc` is checked against `shape`,
+/// what event `name` hands it, then registered by [`hooks::register_entry`].
 pub(crate) fn register_entry(
     ctx: &mut SteelCtx,
     name: &str,
@@ -111,18 +99,8 @@ pub(crate) fn register_entry(
     proc: crate::Rooted,
     keys: Option<Box<[String]>>,
 ) -> Result<(), steel::rerrs::SteelErr> {
-    ctx.check_write().map_err(generic_err)?;
     let takes_done = handler_takes_done(name, shape, proc.value())?;
-    let handler = crate::Callback::capture(ctx, proc);
-    let activation = ctx.activation();
-    let visibility = ctx
-        .registries
-        .lazy_registry
-        .visibility_of(&handler.provenance().owner);
-    ctx.registries
-        .hooks
-        .register(name, handler, activation, visibility, keys, takes_done);
-    Ok(())
+    hooks::register_entry(ctx, name, proc, keys, takes_done).map_err(generic_err)
 }
 
 #[cfg(test)]

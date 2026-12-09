@@ -7,13 +7,18 @@
 use std::borrow::Cow;
 use std::path::PathBuf;
 
+use hume_core::{BufferId, OptionInput, OptionType, OptionValue, PaneHandle, StatuslineSections};
 use hume_scheme::{Error, Heap, Opaque, Value};
 
-use super::{ScriptCtx, keep};
-use crate::builtins::args::format_symbol_choices;
+use super::{ScriptCtx, keep, libraries, report};
+use crate::builtins::args::pane::{live_buffer, shown_pane as resolve_shown};
+use crate::builtins::args::{END_CHAR, END_LINE, START_CHAR, START_LINE, format_symbol_choices};
+use crate::builtins::ids::ScriptPane;
+use crate::host::{EventShape, SelectionInfo, ShownHandle};
 use crate::json::{JsonHandle, Seg};
+use crate::procedures::label::{KeyLabel, item_label};
 use crate::types::{DocSpan, Params};
-use crate::{Callback, DocPos, DocRange, DocUri};
+use crate::{Callback, DocPos, DocRange, DocUri, Rooted};
 
 /// The deepest nesting of arrays and objects `serde_json` parses, so no
 /// deeper JSON reaches a server.
@@ -34,6 +39,14 @@ fn refuse(parameter: &str, kind: &str, value: Value) -> Error {
     Error::new(format!("{parameter}: expected {kind}"), [value])
 }
 
+/// `count` arguments, as a refusal names them.
+fn arguments_phrase(count: usize) -> String {
+    format!(
+        "{count} {}",
+        if count == 1 { "argument" } else { "arguments" }
+    )
+}
+
 /// A procedure for a native to call later with `arguments` arguments,
 /// rooted and credited to the code `ctx` is running.
 pub(super) fn callback(
@@ -47,18 +60,50 @@ pub(super) fn callback(
         None => Err(refuse(parameter, "a procedure", value)),
         Some(false) => Err(refuse(
             parameter,
-            &format!(
-                "a procedure that accepts {arguments} {}",
-                if arguments == 1 {
-                    "argument"
-                } else {
-                    "arguments"
-                }
-            ),
+            &format!("a procedure that accepts {}", arguments_phrase(arguments)),
             value,
         )),
         Some(true) => Ok(Callback::capture(ctx, keep(heap, value))),
     }
+}
+
+/// A handler of an event whose `shape` says what it is called with, rooted,
+/// and whether it takes `done`. A handler of a queued event accepts the
+/// event's arguments. A handler of a held event accepts them or one more,
+/// which is `done`, and not both.
+pub(super) fn handler(
+    heap: &Heap,
+    value: Value,
+    parameter: &str,
+    shape: EventShape,
+) -> Result<(Rooted, bool), Error> {
+    let Some(accepts_args) = heap.accepts(value, shape.args) else {
+        return Err(refuse(parameter, "a procedure", value));
+    };
+    let takes_done = if shape.held {
+        let accepts_done = heap.accepts(value, shape.args + 1) == Some(true);
+        if accepts_args == accepts_done {
+            return Err(refuse(
+                parameter,
+                &format!(
+                    "a procedure that accepts {}, or {} to take done, not both",
+                    arguments_phrase(shape.args),
+                    shape.args + 1
+                ),
+                value,
+            ));
+        }
+        accepts_done
+    } else if accepts_args {
+        false
+    } else {
+        return Err(refuse(
+            parameter,
+            &format!("a procedure that accepts {}", arguments_phrase(shape.args)),
+            value,
+        ));
+    };
+    Ok((keep(heap, value), takes_done))
 }
 
 /// The text of the string `value`, borrowed from the heap when its storage
@@ -128,10 +173,6 @@ pub(super) fn non_negative(value: Value, parameter: &str) -> Result<usize, Error
 }
 
 /// The boolean `value`.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "no shipped native takes a boolean")
-)]
 pub(super) fn boolean(value: Value, parameter: &str) -> Result<bool, Error> {
     match value {
         Value::Bool(b) => Ok(b),
@@ -191,24 +232,30 @@ pub(super) fn string_pairs(
         .collect()
 }
 
-/// The entries of the hashmap `value`, whatever its comparator: each key's
-/// text and its value.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "no shipped native takes a hashmap")
-)]
+/// A key of a hashmap read by [`hashmap`]: the value and the text of a symbol
+/// or string.
+pub(super) struct MapKey<'h> {
+    pub(super) value: Value,
+    pub(super) text: Cow<'h, str>,
+}
+
+/// The entries of the hashmap `value`, whatever its comparator: each key and
+/// its value.
 pub(super) fn hashmap<'h>(
     heap: &'h Heap,
     value: Value,
     parameter: &str,
-) -> Result<Vec<(Cow<'h, str>, Value)>, Error> {
+) -> Result<Vec<(MapKey<'h>, Value)>, Error> {
     let refused = || refuse(parameter, "a hashmap with symbol or string keys", value);
     heap.hashmap_entries(value)
         .map_err(|_| refused())?
-        .map(|(key, value)| match key {
-            Value::Symbol(symbol) => Ok((Cow::Borrowed(heap.symbol_name(symbol)), value)),
-            Value::String(string) => Ok((heap.string(string).to_str(), value)),
-            _ => Err(refused()),
+        .map(|(key, entry)| {
+            let text = match key {
+                Value::Symbol(symbol) => Cow::Borrowed(heap.symbol_name(symbol)),
+                Value::String(string) => heap.string(string).to_str(),
+                _ => return Err(refused()),
+            };
+            Ok((MapKey { value: key, text }, entry))
         })
         .collect()
 }
@@ -250,6 +297,292 @@ pub(super) fn opaque<T: Opaque + OpaqueKind + Clone>(
     heap.opaque::<T>(value)
         .cloned()
         .ok_or_else(|| refuse(parameter, T::KIND, value))
+}
+
+/// The pane value `value` as it is, whether or not its buffer is open.
+pub(super) fn pane(heap: &Heap, value: Value, parameter: &str) -> Result<PaneHandle, Error> {
+    opaque::<ScriptPane>(heap, value, parameter).map(|pane| pane.0)
+}
+
+/// `pane`, a pane value already decoded, as the handle a host method acting
+/// through a pane takes: its buffer must be open. The host checks the pane
+/// itself.
+pub(super) fn shown_handle(
+    ctx: &mut ScriptCtx<'_>,
+    pane: PaneHandle,
+    parameter: &str,
+) -> Result<ShownHandle, Error> {
+    resolve_shown(pane, ctx.editor(), parameter).map_err(libraries::raise)
+}
+
+/// The buffer of `pane`, a pane value already decoded, which must be open.
+pub(super) fn live_buffer_of(
+    ctx: &mut ScriptCtx<'_>,
+    pane: PaneHandle,
+    parameter: &str,
+) -> Result<BufferId, Error> {
+    live_buffer(pane, ctx.editor(), parameter).map_err(libraries::raise)
+}
+
+/// The pane value `value`, which must name an open buffer, as the handle a
+/// host method acting through a pane takes. A native with more arguments to
+/// decode reads the pane with [`pane`] and calls [`shown_handle`] after them.
+pub(super) fn shown_pane(
+    heap: &Heap,
+    ctx: &mut ScriptCtx<'_>,
+    value: Value,
+    parameter: &str,
+) -> Result<ShownHandle, Error> {
+    shown_handle(ctx, pane(heap, value, parameter)?, parameter)
+}
+
+/// The buffer of the pane value `value`, which must name an open buffer.
+/// A native with more arguments to decode reads the pane with [`pane`] and
+/// calls [`live_buffer_of`] after them.
+pub(super) fn live_pane_buffer(
+    heap: &Heap,
+    ctx: &mut ScriptCtx<'_>,
+    value: Value,
+    parameter: &str,
+) -> Result<BufferId, Error> {
+    live_buffer_of(ctx, pane(heap, value, parameter)?, parameter)
+}
+
+/// One entry of a `buffer-selections` list: `(anchor head start end
+/// primary?)`, the four offsets non-negative exact integers.
+pub(super) fn selection(
+    heap: &Heap,
+    value: Value,
+    parameter: &str,
+) -> Result<SelectionInfo, Error> {
+    let fields = list(heap, value, parameter)?;
+    let offset = |field: Value| match field {
+        Value::Fixnum(n) => usize::try_from(n).ok(),
+        _ => None,
+    };
+    if let [anchor, head, start, end, Value::Bool(primary)] = fields[..]
+        && let (Some(anchor), Some(head), Some(start), Some(end)) =
+            (offset(anchor), offset(head), offset(start), offset(end))
+    {
+        return Ok(SelectionInfo {
+            anchor,
+            head,
+            start,
+            end,
+            primary,
+        });
+    }
+    Err(refuse(
+        parameter,
+        "a buffer-selections entry (anchor head start end primary?)",
+        value,
+    ))
+}
+
+/// A hashmap with symbol keys, read against the keys a caller names: a key
+/// outside them is refused, and which of them are required is the caller's
+/// to say. Values sit in slots parallel to `keys`.
+pub(super) struct Entry<'a> {
+    label: &'a str,
+    keys: &'a [&'a str],
+    slots: Vec<Option<Value>>,
+}
+
+/// The hashmap `value`, whatever its comparator, as an [`Entry`] over `keys`
+/// that an error names `label`.
+pub(super) fn entry<'a>(
+    heap: &Heap,
+    value: Value,
+    label: &'a str,
+    keys: &'a [&'a str],
+) -> Result<Entry<'a>, Error> {
+    let expected = || {
+        keys.iter()
+            .map(|key| format!("'{key}"))
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    if !matches!(value, Value::Hashmap(_)) {
+        return Err(refuse(
+            label,
+            &format!("a hashmap with keys from {}", expected()),
+            value,
+        ));
+    }
+    let mut slots = vec![None; keys.len()];
+    for (key, entry) in hashmap(heap, value, label)? {
+        if !matches!(key.value, Value::Symbol(_)) {
+            return Err(Error::new(
+                format!("{label}: hashmap key must be a symbol"),
+                [key.value],
+            ));
+        }
+        let Some(at) = keys.iter().position(|known| *known == key.text) else {
+            return Err(Error::new(
+                format!(
+                    "{label}: unknown key '{}, expected one of {}",
+                    key.text,
+                    expected()
+                ),
+                [],
+            ));
+        };
+        slots[at] = Some(entry);
+    }
+    Ok(Entry { label, keys, slots })
+}
+
+impl Entry<'_> {
+    /// What an error names the value of `key` by.
+    pub(super) fn label(&self, key: &str) -> String {
+        KeyLabel {
+            ctx_name: self.label,
+            key,
+        }
+        .to_string()
+    }
+
+    /// The value of `key`, which the caller took from the keys it named.
+    pub(super) fn optional(&self, key: &str) -> Option<Value> {
+        let at = self
+            .keys
+            .iter()
+            .position(|known| *known == key)
+            .expect("key is one of the keys passed to entry");
+        self.slots[at]
+    }
+
+    pub(super) fn required(&self, key: &str) -> Result<Value, Error> {
+        self.optional(key)
+            .ok_or_else(|| Error::new(format!("{}: missing '{key}", self.label), []))
+    }
+
+    pub(super) fn non_negative(&self, key: &str) -> Result<usize, Error> {
+        non_negative(self.required(key)?, &self.label(key))
+    }
+
+    pub(super) fn string(&self, heap: &Heap, key: &str) -> Result<String, Error> {
+        string(heap, self.required(key)?, &self.label(key)).map(Cow::into_owned)
+    }
+
+    pub(super) fn optional_string(&self, heap: &Heap, key: &str) -> Result<Option<String>, Error> {
+        self.optional(key)
+            .map(|value| string(heap, value, &self.label(key)).map(Cow::into_owned))
+            .transpose()
+    }
+}
+
+/// The items of the proper list `value`, each read as an [`Entry`] over
+/// `keys` that `row` turns into a `T`. An error names the item `<list>
+/// <index>`.
+pub(super) fn entries<T>(
+    heap: &Heap,
+    value: Value,
+    list_label: &str,
+    keys: &[&str],
+    mut row: impl FnMut(&Entry<'_>) -> Result<T, Error>,
+) -> Result<Vec<T>, Error> {
+    list(heap, value, list_label)?
+        .into_iter()
+        .enumerate()
+        .map(|(index, item)| {
+            let label = item_label(list_label, index);
+            row(&entry(heap, item, &label, keys)?)
+        })
+        .collect()
+}
+
+/// The `(start, end)` of the range hashmap `value` that an error names
+/// `label`, each under the key given and a non-negative exact integer.
+fn range(
+    heap: &Heap,
+    value: Value,
+    label: &str,
+    start: &str,
+    end: &str,
+) -> Result<(usize, usize), Error> {
+    let keys = [start, end];
+    let entry = entry(heap, value, label, &keys)?;
+    Ok((entry.non_negative(start)?, entry.non_negative(end)?))
+}
+
+/// The `(start, end)` char offsets of a `start-char`/`end-char` hashmap.
+pub(super) fn char_range(heap: &Heap, value: Value, label: &str) -> Result<(usize, usize), Error> {
+    range(heap, value, label, START_CHAR, END_CHAR)
+}
+
+/// The `(start, end)` lines of a `start-line`/`end-line` hashmap.
+pub(super) fn line_range(heap: &Heap, value: Value, label: &str) -> Result<(usize, usize), Error> {
+    range(heap, value, label, START_LINE, END_LINE)
+}
+
+/// The keys of the statusline's sections.
+const SECTION_KEYS: &[&str] = &["left", "center", "right"];
+
+/// `value` as the editor's option layer takes it. Nothing is refused here: a
+/// list or hashmap whose contents do not decode, and a value of no option
+/// type, reach the editor as such, which refuses them once it knows the
+/// option.
+pub(super) fn option_input(heap: &Heap, value: Value) -> OptionInput {
+    let decoded = |ty, read: Result<OptionValue, Error>| match read {
+        Ok(value) => OptionInput::Value(value),
+        Err(error) => OptionInput::Unreadable {
+            ty,
+            error: report::message_line(heap, error.message(), error.irritants()),
+        },
+    };
+    match value {
+        Value::Bool(b) => OptionInput::Value(OptionValue::Bool(b)),
+        Value::Fixnum(n) => OptionInput::Value(OptionValue::Int(n)),
+        Value::String(text) => {
+            OptionInput::Value(OptionValue::Str(heap.string(text).to_str().into_owned()))
+        }
+        Value::EmptyList | Value::Pair(_) => decoded(
+            OptionType::List,
+            option_strings(heap, value, "list item").map(OptionValue::List),
+        ),
+        Value::Hashmap(_) => decoded(
+            OptionType::Sections,
+            option_sections(heap, value).map(OptionValue::Sections),
+        ),
+        value => OptionInput::Foreign(shown(heap, value)),
+    }
+}
+
+/// The statusline's sections: each of `left`, `center` and `right` a list of
+/// element names.
+fn option_sections(heap: &Heap, value: Value) -> Result<StatuslineSections, Error> {
+    let entry = entry(heap, value, "sections", SECTION_KEYS)?;
+    let section = |key: &str| option_strings(heap, entry.required(key)?, &entry.label(key));
+    Ok(StatuslineSections {
+        left: section("left")?,
+        center: section("center")?,
+        right: section("right")?,
+    })
+}
+
+/// The strings of the proper list `value`. An option value has one spelling,
+/// so a symbol item is refused as a symbol value is, unlike the other string
+/// lists.
+fn option_strings(heap: &Heap, value: Value, label: &str) -> Result<Vec<String>, Error> {
+    list(heap, value, label)?
+        .into_iter()
+        .map(|item| match item {
+            Value::String(text) => Ok(heap.string(text).to_str().into_owned()),
+            item => Err(Error::new(
+                format!("{label}: expected a string, got {}", shown(heap, item)),
+                [],
+            )),
+        })
+        .collect()
+}
+
+/// A script value of no option type, as an error names it.
+fn shown(heap: &Heap, value: Value) -> String {
+    match value {
+        Value::Symbol(symbol) => format!("the symbol '{}", heap.symbol_name(symbol)),
+        value => report::written(heap, value),
+    }
 }
 
 /// The request params the Scheme data `value` encodes: a symbol is its name,
@@ -308,7 +641,7 @@ fn encode(heap: &Heap, value: Value, parameter: &str, depth: usize) -> Result<Pa
         Value::Hashmap(_) => {
             let entries: Result<Vec<(String, Params)>, Error> = hashmap(heap, value, parameter)?
                 .into_iter()
-                .map(|(key, entry)| Ok((key.into_owned(), nested(entry)?)))
+                .map(|(key, entry)| Ok((key.text.into_owned(), nested(entry)?)))
                 .collect();
             Ok(Params::object(entries?))
         }

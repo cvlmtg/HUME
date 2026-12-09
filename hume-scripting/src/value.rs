@@ -9,11 +9,11 @@ use std::sync::Arc;
 use hume_core::{Count, HostToken, OptionValue, PaneHandle};
 use hume_editing::hunk::ChangeHunk;
 use hume_rope::line::ContentLine;
-use hume_rope::offset::ExclusiveRange;
+use hume_rope::offset::{CharOffset, ExclusiveRange};
 use steel::rvals::SteelVal;
 
 use crate::Rooted;
-use crate::builtins::args::{cons_pair, line_range_value, list_of, symbol_hash};
+use crate::builtins::args::{char_range_value, cons_pair, line_range_value, list_of, symbol_hash};
 use crate::builtins::commands::count_value;
 use crate::builtins::diff::hunk_list;
 use crate::builtins::ids::{ScriptPane, ServerRef};
@@ -66,6 +66,8 @@ pub enum ScriptValue {
     Symbol(&'static str),
     /// A handle onto a JSON value, even when the value is a scalar.
     JsonHandle(JsonHandle),
+    /// A char range: `(hash 'start-char s 'end-char e)`.
+    CharRange(ExclusiveRange<CharOffset>),
     /// A content-line range: `(hash 'start-line s 'end-line e)`.
     LineRange(ExclusiveRange<ContentLine>),
     /// A buffer's changed hunks, as `diff-lines` returns them.
@@ -125,6 +127,7 @@ impl ScriptValue {
             } => process_result(stdout, stderr, status),
             Self::Symbol(name) => SteelVal::SymbolV(name.into()),
             Self::JsonHandle(handle) => handle.into_steel_val(),
+            Self::CharRange(range) => char_range_value(range),
             Self::LineRange(range) => line_range_value(range),
             Self::Hunks(hunks) => hunk_list(hunks),
             Self::Setting(value) => option_value_to_steel(value),

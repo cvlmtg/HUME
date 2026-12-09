@@ -27,6 +27,24 @@ macro_rules! cmd {
     }};
 }
 
+/// [`cmd!`] for a `config` call: it refuses, with the text of
+/// [`RunState::require_config`](crate::run_state::RunState::require_config),
+/// where the session is a command body.
+macro_rules! config {
+    ($function:path) => {{
+        fn gated(
+            ctx: &mut $crate::scheme_host::ScriptCtx<'_>,
+            heap: &mut ::hume_scheme::Heap,
+            arguments: &[::hume_scheme::Value],
+        ) -> ::std::result::Result<::hume_scheme::Value, ::hume_scheme::Error> {
+            ctx.require_config()
+                .map_err($crate::scheme_host::libraries::raise)?;
+            $function(ctx, heap, arguments)
+        }
+        gated
+    }};
+}
+
 pub(super) mod editor;
 pub(super) mod fs;
 pub(super) mod platform;
@@ -109,11 +127,19 @@ pub(super) const LIBRARIES: &[HumeLibrary] = &[
     },
     HumeLibrary {
         natives: editor::NAME,
-        exported: &[editor::messages::NATIVES],
+        exported: &[
+            editor::messages::NATIVES,
+            editor::settings::NATIVES,
+            editor::keys::NATIVES,
+            editor::registers::NATIVES,
+            editor::hooks::NATIVES,
+            editor::timers::NATIVES,
+            editor::buffers::NATIVES,
+        ],
         private: &[],
         source: Some(SourceLibrary {
             name: editor::SOURCE_NAME,
-            scheme_exports: &[],
+            scheme_exports: &["debounce", "debounce-by"],
             text: include_str!("libraries/editor.scm"),
         }),
     },

@@ -5,27 +5,37 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use hume_core::{BufferId, PaneHandle};
 use hume_platform::dirs::Dirs;
 use hume_scheme::{Arity, Error, LibraryNamePart, Native, Opaque};
 
 use super::*;
 use crate::attribution::{EntryId, PluginId};
+use crate::builtins::ids::ScriptPane;
 use crate::host::EditorHost;
 use crate::run_state::EvalMode;
 use crate::testing::null_host::{NullHost, RecordingInlineOutputHost};
 use crate::testing::site_host::SiteHost;
 use crate::{Callback, ScriptCall};
 
+mod buffer_text;
+mod buffers;
 mod calls;
 mod conversions;
 mod decoding;
 mod editor;
 mod fs;
 mod gates;
+mod hooks;
+mod keys;
 mod libraries;
+mod panes;
 mod process;
+mod registers;
 mod resolvers;
 mod runs;
+mod settings;
+mod timers;
 #[cfg(windows)]
 mod windows;
 
@@ -216,6 +226,26 @@ fn enter_paste_handler(ctx: &mut ScriptCtx<'_>, _: &mut Heap, _: &[Value]) -> Re
     Ok(Value::Unspecified)
 }
 
+/// `(open-pane)`: a pane value of the buffer the editor has focused.
+fn open_pane(ctx: &mut ScriptCtx<'_>, heap: &mut Heap, _: &[Value]) -> Result<Value, Error> {
+    let pane = ctx.editor().buffers().focused_pane();
+    Ok(heap.alloc_opaque(ScriptPane(pane)))
+}
+
+/// `(closed-pane)`: a pane value of a buffer no editor has open.
+fn closed_pane(_: &mut ScriptCtx<'_>, heap: &mut Heap, _: &[Value]) -> Result<Value, Error> {
+    Ok(heap.alloc_opaque(ScriptPane(PaneHandle::buffer_only(BufferId::default()))))
+}
+
+/// `(register-prefix)`: the register the command body armed as its prefix,
+/// as a string, or `#f` for none.
+fn register_prefix(ctx: &mut ScriptCtx<'_>, heap: &mut Heap, _: &[Value]) -> Result<Value, Error> {
+    Ok(match ctx.current_register_prefix {
+        Some(register) => Value::String(heap.alloc_string(register.to_string())),
+        None => Value::Bool(false),
+    })
+}
+
 /// A host over a test clock, whose interaction environment imports the
 /// library `(test host)` of the natives above.
 fn host() -> (SchemeHost, TestClock) {
@@ -236,6 +266,9 @@ fn host_in(dirs: &Dirs) -> (SchemeHost, TestClock) {
             Native::<ScriptEmbedding>::new("behalf-code", Arity::Exactly(0), behalf_code),
             Native::<ScriptEmbedding>::new("capture", Arity::Exactly(2), capture),
             Native::<ScriptEmbedding>::new("decode-json", Arity::Exactly(1), decode_json),
+            Native::<ScriptEmbedding>::new("open-pane", Arity::Exactly(0), open_pane),
+            Native::<ScriptEmbedding>::new("closed-pane", Arity::Exactly(0), closed_pane),
+            Native::<ScriptEmbedding>::new("register-prefix", Arity::Exactly(0), register_prefix),
             Native::<ScriptEmbedding>::new("sleep-waiting", Arity::Exactly(1), sleep_waiting),
             Native::<ScriptEmbedding>::new("mode-code", Arity::Exactly(0), mode_code),
             Native::<ScriptEmbedding>::new("queue-effect!", Arity::Exactly(1), queue_effect),

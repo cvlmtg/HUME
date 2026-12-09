@@ -7,8 +7,90 @@ use crate::testing::null_host::CommandStoreHost;
 
 /// The names `(hume editor)` exports, by group.
 const EDITOR_GROUPS: &[(&str, &[&str])] = &[
+    (
+        "Settings",
+        &[
+            "set-option!",
+            "set-buffer-option!",
+            "get-option",
+            "get-buffer-option",
+            "set-scope-styles!",
+        ],
+    ),
+    (
+        "Keys",
+        &[
+            "bind-key!",
+            "bind-key-extend!",
+            "unbind-key!",
+            "attach-keymap!",
+            "detach-keymap!",
+            "set-register-prefix!",
+        ],
+    ),
+    (
+        "Registers",
+        &["read-register", "write-register!", "register-name?"],
+    ),
+    ("Hooks", &["register-hook!"]),
     ("Commands", &["command-exists?"]),
     ("Messages and errors", &["log!", "error-text"]),
+    (
+        "Timers",
+        &["after!", "cancel-timer!", "debounce", "debounce-by"],
+    ),
+    (
+        "Panes, selections and which buffers exist",
+        &[
+            "pane?",
+            "selection-anchor",
+            "selection-head",
+            "selection-start-char",
+            "selection-end-char",
+            "selection-primary?",
+            "buffer-selections",
+            "selections-linewise?",
+            "selections-charwise?",
+            "focused-pane",
+            "buffers",
+            "panes",
+            "buffer-panes",
+            "buffer-key",
+            "buffer-path",
+            "buffer-display-path",
+            "buffer-name",
+            "buffer-dirty?",
+            "buffer-read-only?",
+            "buffer-live?",
+            "pane-live?",
+        ],
+    ),
+    (
+        "Buffer text, views, search, buffer actions and diffs",
+        &[
+            "buffer-text",
+            "buffer-line-count",
+            "buffer-char-count",
+            "buffer-lines",
+            "buffer-cursor-line",
+            "char-offset->line",
+            "line->char-offset",
+            "viewport-range",
+            "buffer-viewport-ranges",
+            "buffer-generation",
+            "buffer-search",
+            "word-search-pattern",
+            "symbol-under-cursor",
+            "buffer-undo-tree",
+            "open-buffer!",
+            "close-buffer!",
+            "switch-to-buffer!",
+            "show-read-only-buffer!",
+            "diff-buffer-lines",
+            "buffer-revision-diff",
+            "buffer-changes-since",
+        ],
+    ),
 ];
 
 /// Every name of [`EDITOR_GROUPS`].
@@ -20,11 +102,16 @@ pub(super) fn names() -> Vec<&'static str> {
 }
 
 /// A host whose interaction environment imports `(hume editor)`.
-fn editor_host() -> SchemeHost {
+pub(super) fn editor_host() -> SchemeHost {
     let (mut host, _) = host();
-    host.eval("import", "(import (hume editor))", 1000, &mut NullHost)
-        .outcome
-        .expect("the library imports");
+    host.eval(
+        "import",
+        "(import (hume editor) (srfi 128))",
+        1000,
+        &mut NullHost,
+    )
+    .outcome
+    .expect("the library imports");
     host
 }
 
@@ -125,7 +212,7 @@ fn log_refuses_a_severity_outside_the_names_and_a_message_that_is_no_string() {
 fn command_exists_answers_from_the_registry_and_the_libraries_and_evaluates_nothing() {
     let mut host = editor_host();
     let mut store = CommandStoreHost::with_natives(&["native-command"]);
-    for name in ["native-command", "error-text", "read-file"] {
+    for name in ["native-command", "error-text", "read-file", "buffer-text"] {
         holds_on(
             &mut host,
             &mut store,

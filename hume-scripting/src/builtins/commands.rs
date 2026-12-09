@@ -23,7 +23,7 @@ use crate::SteelCtx;
 use crate::attribution::Owner;
 use crate::command_procs::{CommandProc, MappableProc, TypedProc};
 use crate::host::NativeCall;
-use crate::procedures::commands as procedures;
+use crate::procedures::{commands as command_procedures, registers};
 use crate::types::{ScriptCmdBody, ScriptCmdDef, ScriptTypedCmdBody, ScriptTypedCmdDef};
 use hume_core::{CommandArg, Count};
 
@@ -345,9 +345,9 @@ pub(crate) fn command_plugin(ctx: &mut SteelCtx, name: String) -> SteelResult {
     Ok(SteelVal::StringV(owner.into()))
 }
 
-/// `(%command-callable? name)`: see [`procedures::command_callable`].
+/// `(%command-callable? name)`: see [`command_procedures::command_callable`].
 pub(crate) fn command_callable(ctx: &mut SteelCtx, name: String) -> SteelResult {
-    Ok(SteelVal::BoolV(procedures::command_callable(
+    Ok(SteelVal::BoolV(command_procedures::command_callable(
         &mut *ctx.host,
         &name,
     )))
@@ -367,9 +367,7 @@ pub(crate) fn command_callable(ctx: &mut SteelCtx, name: String) -> SteelResult 
 ///
 /// Only valid inside a `ScriptBacked` command or hook invocation.
 pub(crate) fn set_register_prefix(ctx: &mut SteelCtx, name: String) -> SteelResult {
-    let reg = super::registers::register_arg(&name)?;
-    ctx.check_write().map_err(generic_err)?;
-    ctx.current_register_prefix = Some(reg);
+    registers::set_register_prefix(ctx, &name).map_err(generic_err)?;
     Ok(SteelVal::Void)
 }
 

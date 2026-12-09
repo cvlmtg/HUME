@@ -5,30 +5,17 @@
 use steel::rerrs::SteelErr;
 use steel::rvals::SteelVal;
 
-use crate::host::KeymapTarget;
-use crate::keys::parse_key_sequence;
-use crate::{Effect, SteelCtx};
+use crate::SteelCtx;
+use crate::procedures::keys;
 use hume_core::{BindMode, BufferId};
 
 use super::SteelResult;
 use super::args::{optional_string_arg, string_arg, symbol_arg, symbol_enum_arg};
-use super::errors::{self, generic_err};
+use super::errors::generic_err;
 
 fn mode_from_symbol(mode: &SteelVal) -> Result<BindMode, SteelErr> {
     let mode_str = symbol_arg(mode, "mode", "a mode symbol like 'normal")?;
     symbol_enum_arg(mode_str, "mode", &BindMode::NAMED)
-}
-
-/// The keymap a `#:keymap` argument names. The global keymap only changes
-/// during `init.scm` or plugin load; a named one may change from anywhere.
-fn keymap_target(ctx: &SteelCtx, keymap: SteelVal) -> Result<KeymapTarget, SteelErr> {
-    match optional_string_arg(keymap, "#:keymap")? {
-        Some(name) => Ok(KeymapTarget::Named(name)),
-        None => {
-            errors::require_config(ctx)?;
-            Ok(KeymapTarget::Global)
-        }
-    }
 }
 
 fn bind_inner(
@@ -39,32 +26,14 @@ fn bind_inner(
     force_extend: bool,
     keymap: SteelVal,
 ) -> SteelResult {
-    let keymap = keymap_target(ctx, keymap)?;
-    let mode = mode_from_symbol(&mode)?;
-    let keys = parse_key_sequence(&key_str).map_err(generic_err)?;
-    // The editor walks these two keymaps one key at a time, so a sequence
-    // bound there could never fire.
-    if keys.len() > 1 && matches!(mode, BindMode::Insert | BindMode::Command) {
-        steel::stop!(Generic =>
-            "a '{} binding takes a single key, got {key_str:?}", mode.name());
-    }
-    if force_extend && mode != BindMode::Normal {
-        steel::stop!(Generic =>
-            "only a 'normal binding can extend, got '{}", mode.name());
-    }
-    // Queued, not applied: a failed plugin activation's binds are dropped by
-    // `pop_effect_marks(false)` before the editor ever sees them. Validation
-    // above still fails synchronously: a bad mode or key sequence is the
-    // script's bug, not a side effect to defer.
-    let origin = ctx.registration_origin();
-    ctx.push_effect(Effect::BindKey {
-        mode,
-        keys,
-        cmd: cmd_name,
+    keys::bind_key(
+        ctx,
+        mode_from_symbol(&mode)?,
+        &key_str,
+        cmd_name,
         force_extend,
-        keymap,
-        origin,
-    })
+        optional_string_arg(keymap, "#:keymap")?,
+    )
     .map_err(generic_err)?;
     Ok(SteelVal::Void)
 }
@@ -80,7 +49,7 @@ fn bind_inner(
 ///
 /// - `mode`: a symbol: `'normal`, `'extend`, `'insert`, or `'command`.
 ///   `'insert` and `'command` take a single key.
-/// - `key-sequence`: a string parsed by [`parse_key_sequence`].
+/// - `key-sequence`: a string parsed by [`crate::keys::parse_key_sequence`].
 /// - `command-name`: the canonical command name (must be registered in
 ///   the editor's `CommandRegistry` at dispatch time; not validated here).
 /// - `name`: a string, or `#f` for the global keymap.
@@ -126,16 +95,12 @@ pub(crate) fn unbind_key(
     key_str: String,
     keymap: SteelVal,
 ) -> SteelResult {
-    let keymap = keymap_target(ctx, keymap)?;
-    let mode = mode_from_symbol(&mode)?;
-    let keys = parse_key_sequence(&key_str).map_err(generic_err)?;
-    let origin = ctx.registration_origin();
-    ctx.push_effect(Effect::UnbindKey {
-        mode,
-        keys,
-        keymap,
-        origin,
-    })
+    keys::unbind_key(
+        ctx,
+        mode_from_symbol(&mode)?,
+        &key_str,
+        optional_string_arg(keymap, "#:keymap")?,
+    )
     .map_err(generic_err)?;
     Ok(SteelVal::Void)
 }
@@ -150,9 +115,7 @@ fn keymap_name(name: SteelVal) -> Result<String, SteelErr> {
 /// attached before it. A keymap already attached keeps its place. The editor
 /// warns when no keymap has that name yet.
 pub(crate) fn attach_keymap(ctx: &mut SteelCtx, bid: BufferId, name: SteelVal) -> SteelResult {
-    let name = keymap_name(name)?;
-    ctx.push_effect(Effect::AttachKeymap { buffer: bid, name })
-        .map_err(generic_err)?;
+    keys::attach_keymap(ctx, bid, keymap_name(name)?).map_err(generic_err)?;
     Ok(SteelVal::Void)
 }
 
@@ -161,9 +124,7 @@ pub(crate) fn attach_keymap(ctx: &mut SteelCtx, bid: BufferId, name: SteelVal) -
 /// Stops the keymap `name` applying in `pane`'s buffer. The editor warns when
 /// no keymap has that name.
 pub(crate) fn detach_keymap(ctx: &mut SteelCtx, bid: BufferId, name: SteelVal) -> SteelResult {
-    let name = keymap_name(name)?;
-    ctx.push_effect(Effect::DetachKeymap { buffer: bid, name })
-        .map_err(generic_err)?;
+    keys::detach_keymap(ctx, bid, keymap_name(name)?).map_err(generic_err)?;
     Ok(SteelVal::Void)
 }
 

@@ -584,7 +584,7 @@ impl ScriptingHost {
         list.iter()
             .zip(&places)
             .map(|(row, &place)| {
-                builtins::args::write_item_label(&mut label, "row", place);
+                crate::procedures::label::write_item_label(&mut label, "row", place);
                 builtins::ui::row_display(row.clone(), &label)
                     .map(|display| (place, display))
                     .map_err(|e| e.to_string())

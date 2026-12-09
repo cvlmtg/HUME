@@ -26,6 +26,7 @@ use hume_rope::spanned::SpannedText;
 use crate::Rooted;
 use crate::host::{JobHandle, SetError, SupersedeKey, TimerHandle, token_value};
 use crate::keys::parse_key_sequence;
+use crate::procedures::label::{KeyLabel, item_label, write_item_label};
 use crate::types::Params;
 
 use super::SteelResult;
@@ -38,11 +39,11 @@ pub(crate) use pane::{ArgPane, FocusedPane, LiveBuffer, PaneNeed, RequesterPane,
 /// The shared "this bid names no open buffer" error: one wording for every
 /// liveness check that raises on a stale `PaneHandle`'s buffer: each pane
 /// argument type's resolve ([`pane`]), [`LspTargetArg::Buffer`](super::lsp::LspTargetArg::Buffer)'s, and every
-/// `buffers.rs`/`diff.rs` builtin whose host call already does the liveness
-/// lookup (so a second `buffer_exists` check would be redundant) but still
-/// needs this message. `arg` names the argument that carried the pane.
-pub(crate) fn not_live_err(arg: &str, bid: BufferId) -> SteelErr {
-    generic_err(format!("{arg}: invalid buffer id {bid:?}"))
+/// buffer procedure whose host call already does the liveness lookup (so a
+/// second `buffer_exists` check would be redundant) but still needs this
+/// message. `arg` names the argument that carried the pane.
+pub(crate) fn not_live(arg: &str, bid: BufferId) -> String {
+    format!("{arg}: invalid buffer id {bid:?}")
 }
 
 // ── Plain decoders ──────────────────────────────────────────────────────────
@@ -476,15 +477,6 @@ pub(crate) fn strings_arg(val: SteelVal, ctx_name: &str) -> Result<Vec<String>, 
     }
 }
 
-/// The one character `s` holds, `None` for any other length.
-pub(crate) fn single_char(s: &str) -> Option<char> {
-    let mut chars = s.chars();
-    match (chars.next(), chars.next()) {
-        (Some(c), None) => Some(c),
-        _ => None,
-    }
-}
-
 /// A Steel list of integers, unpacked to `Vec<i32>`: `picker-source-spawn!`'s
 /// `#:ok-exit-codes`, an exit-code allowlist. Rejects (rather than silently
 /// truncating) a value outside `i32`'s range. Every other decoder in this
@@ -631,19 +623,6 @@ pub(crate) struct HashEntry<'a> {
     ctx_name: &'a str,
 }
 
-/// `"<ctx_name> '<key>"`, the label a decoder reports a bad `key` under,
-/// formatted only when an error shows it.
-struct KeyLabel<'a> {
-    ctx_name: &'a str,
-    key: &'a str,
-}
-
-impl fmt::Display for KeyLabel<'_> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{} '{}", self.ctx_name, self.key)
-    }
-}
-
 impl HashEntry<'_> {
     /// `"<ctx_name> '<key>"`, the label a decoder reports a bad `key` under.
     pub(crate) fn label(&self, key: &str) -> String {
@@ -787,13 +766,6 @@ pub(crate) fn line_range_value(range: ExclusiveRange<ContentLine>) -> SteelVal {
     ])
 }
 
-/// Content-line ranges as Steel sees them: a list of [`line_range_value`]s.
-pub(crate) fn line_range_list_value(
-    ranges: impl IntoIterator<Item = ExclusiveRange<ContentLine>>,
-) -> SteelVal {
-    list_of(ranges.into_iter().map(line_range_value))
-}
-
 /// Decodes one symbol-keyed hashmap: the shared decode for a record a
 /// builtin takes (a decoration entry, a goto target). The hashmap's keys must
 /// all be symbols drawn from `keys`; an unknown or non-symbol key errors, so
@@ -856,23 +828,6 @@ pub(crate) fn optional_hash_entry<'a>(
         SteelVal::BoolV(false) => Ok(None),
         other => hash_entry(other, ctx_name, keys).map(Some),
     }
-}
-
-/// `"<ctx_name> <index>"`, the label an error names one element of the list
-/// `ctx_name` labels by.
-pub(crate) fn item_label(ctx_name: &str, index: usize) -> String {
-    let mut label = String::new();
-    write_item_label(&mut label, ctx_name, index);
-    label
-}
-
-/// [`item_label`] written over `label`, so a decoder walking a list reuses
-/// one buffer for every element's label.
-pub(crate) fn write_item_label(label: &mut String, ctx_name: &str, index: usize) {
-    use std::fmt::Write;
-
-    label.clear();
-    write!(label, "{ctx_name} {index}").expect("writing to a String cannot fail");
 }
 
 /// A [`SetError`] as the error a builtin raises, an entry named by its place

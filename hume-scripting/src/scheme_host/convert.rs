@@ -74,6 +74,13 @@ pub(super) fn script_value(heap: &mut Heap, value: ScriptValue) -> Value {
         }
         ScriptValue::Symbol(name) => Value::Symbol(heap.intern(name)),
         ScriptValue::JsonHandle(handle) => heap.alloc_opaque(handle),
+        ScriptValue::CharRange(range) => hashmap(
+            heap,
+            [
+                (START_CHAR, integer(range.start.index())),
+                (END_CHAR, integer(range.end.index())),
+            ],
+        ),
         ScriptValue::LineRange(range) => hashmap(
             heap,
             [

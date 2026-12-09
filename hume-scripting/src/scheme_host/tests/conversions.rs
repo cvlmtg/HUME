@@ -203,6 +203,19 @@ fn a_line_range_has_its_start_and_end_line() {
     );
 }
 
+#[test]
+fn a_char_range_has_its_start_and_end_char() {
+    let (mut host, _) = host();
+    assert_holds(
+        &mut host,
+        "(lambda (r) (and (= (hashmap-ref r 'start-char) 7) (= (hashmap-ref r 'end-char) 12)))",
+        vec![ScriptValue::CharRange(ExclusiveRange::new(
+            CharOffset::new(7),
+            CharOffset::new(12),
+        ))],
+    );
+}
+
 fn hunk(words: Option<WordSpans>) -> ChangeHunk {
     ChangeHunk {
         old_start: ContentLine::new(2),

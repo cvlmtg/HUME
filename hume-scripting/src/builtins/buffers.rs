@@ -11,21 +11,25 @@ use steel::rvals::{IntoSteelVal, SteelVal};
 
 use super::SteelResult;
 use super::args::{
-    ABSENT, ArgPane, CHAR_RANGE_KEYS, HashEntry, LINE_RANGE_KEYS, bool_arg, char_range_value,
-    line_range_list_value, line_range_value, list_of, not_live_err, optional_hash_entry,
-    optional_hash_list, relative_base_arg, string_list, symbol_hash,
+    ABSENT, ArgPane, CHAR_RANGE_KEYS, HashEntry, LINE_RANGE_KEYS, bool_arg, list_of,
+    optional_hash_entry, optional_hash_list, optional_path_arg, string_list,
 };
 use super::errors::generic_err;
-use super::ids::{BufferGeneration, ScriptBufferKey, ScriptPane};
+use super::ids::{ScriptBufferKey, ScriptPane};
 use super::regex::ArgRegex;
 use crate::SteelCtx;
 use crate::host::{SelectionInfo, ShownHandle};
-use hume_core::{BufferId, OnUnsaved, PaneHandle};
+use crate::procedures::buffers as procedure;
+use hume_core::{BufferId, PaneHandle};
 use hume_editing::text::BufferText;
-use hume_ops::search::{SearchDirection, find_next_match};
 use hume_platform::path::AbsolutePath;
-use hume_rope::line::RopeyLine;
-use hume_rope::lines::line_token_content;
+use hume_rope::line::{ContentLine, ContentLineCount};
+use hume_rope::offset::ExclusiveRange;
+
+/// `panes` as a list of pane values.
+fn pane_list(panes: Vec<PaneHandle>) -> SteelVal {
+    list_of(panes.into_iter().map(|h| ScriptPane(h).into_steel_val()))
+}
 
 // ── Focus builtins ─────────────────────────────────────────────────────────────
 
@@ -41,11 +45,8 @@ use hume_rope::lines::line_token_content;
 /// that would otherwise act on a buffer its plugin never hears of.
 pub(crate) fn focused_pane(ctx: &mut SteelCtx, in_scope: SteelVal) -> SteelResult {
     let in_scope = bool_arg(in_scope, "#:in-scope")?;
-    let pane = ctx.host.buffers().focused_pane();
-    if in_scope && !caller_sees(ctx)(pane.buffer()) {
-        return Ok(ABSENT);
-    }
-    Ok(ScriptPane(pane).into_steel_val())
+    Ok(procedure::focused_pane(ctx, in_scope)
+        .map_or(ABSENT, |pane| ScriptPane(pane).into_steel_val()))
 }
 
 // ── Enumeration builtins ───────────────────────────────────────────────────────
@@ -54,34 +55,14 @@ pub(crate) fn focused_pane(ctx: &mut SteelCtx, in_scope: SteelVal) -> SteelResul
 /// (`crate::visibility`), as `(bid . #f)`-paned handles (no pane of its
 /// own) in open-order.
 pub(crate) fn buffers(ctx: &mut SteelCtx) -> SteelResult {
-    let ids = ctx.host.buffers().buffer_ids();
-    let sees = caller_sees(ctx);
-    let list = ids
-        .into_iter()
-        .filter(|&id| sees(id))
-        .map(|id| ScriptPane(PaneHandle::buffer_only(id)).into_steel_val());
-    Ok(list_of(list))
-}
-
-/// Whether the calling code acts on a buffer (`crate::visibility`), judged
-/// by the language the buffer has now.
-fn caller_sees<'a>(ctx: &'a mut SteelCtx) -> impl Fn(BufferId) -> bool + 'a {
-    let visibility = ctx.registries.lazy_registry.visibility_of(ctx.owner());
-    let host = ctx.host.buffers();
-    move |id| host.buffer_visible_to(id, &visibility)
+    Ok(pane_list(procedure::buffers(ctx)))
 }
 
 /// `(panes)` → list of every open pane on a buffer the calling code acts
 /// on (`crate::visibility`), across every tab, including panes in inactive
 /// tabs, not just the ones currently on screen.
 pub(crate) fn panes(ctx: &mut SteelCtx) -> SteelResult {
-    let panes = ctx.host.buffers().panes();
-    let sees = caller_sees(ctx);
-    let list = panes
-        .into_iter()
-        .filter(|h| sees(h.buffer()))
-        .map(|h| ScriptPane(h).into_steel_val());
-    Ok(list_of(list))
+    Ok(pane_list(procedure::panes(ctx)))
 }
 
 /// `(buffer-panes pane)` → list of every pane showing `pane`'s buffer,
@@ -90,13 +71,7 @@ pub(crate) fn panes(ctx: &mut SteelCtx) -> SteelResult {
 /// `(car (buffer-panes pane))` is the caller's own choice of a pane on the
 /// buffer.
 pub(crate) fn buffer_panes(ctx: &mut SteelCtx, bid: BufferId) -> SteelResult {
-    let list = ctx
-        .host
-        .buffers()
-        .buffer_panes(bid)
-        .into_iter()
-        .map(|h| ScriptPane(h).into_steel_val());
-    Ok(list_of(list))
+    Ok(pane_list(procedure::buffer_panes(ctx.editor(), bid)))
 }
 
 /// `(buffer-key pane)` → an opaque, hashable, `equal?`-comparable key naming
@@ -116,14 +91,8 @@ pub(crate) fn buffer_key(pane: ArgPane) -> SteelResult {
 
 /// `(buffer-path pane)` → absolute path string, or `#f` for unsaved buffers.
 pub(crate) fn buffer_path(ctx: &mut SteelCtx, bid: BufferId) -> SteelResult {
-    match ctx.host.buffers().buffer_path(bid) {
-        Some(p) => p
-            .to_string_lossy()
-            .into_owned()
-            .into_steelval()
-            .map_err(generic_err),
-        None => Ok(ABSENT),
-    }
+    Ok(procedure::buffer_path(ctx.editor(), bid)
+        .map_or(ABSENT, |path| SteelVal::StringV(path.into())))
 }
 
 /// `(buffer-display-path pane #:relative base)` → fully display-ready path
@@ -136,27 +105,19 @@ pub(crate) fn buffer_display_path(
     bid: BufferId,
     relative: SteelVal,
 ) -> SteelResult {
-    let buffers = ctx.host.buffers();
-    let base = relative_base_arg(relative, || buffers.cwd())?;
-    match buffers.buffer_display_path(bid, base.as_ref()) {
-        Some(p) => p.into_steelval().map_err(generic_err),
-        None => Ok(ABSENT),
-    }
+    let relative = optional_path_arg(relative, "#:relative")?;
+    Ok(
+        procedure::buffer_display_path(ctx.editor(), bid, relative.as_deref())
+            .map_err(generic_err)?
+            .map_or(ABSENT, |path| SteelVal::StringV(path.into())),
+    )
 }
 
 /// `(buffer-name pane)` → display name (filename, or a scratch buffer's
-/// `"*scratch*"`/`"*scratch-N*"`). `pane`'s
-/// buffer liveness is already checked at resolve time (`LiveBuffer`), so a
-/// `None` here would mean the host answered inconsistently with
-/// `buffer_exists`. Never observed, but the trait still returns `Option`,
-/// so it's handled rather than assumed.
+/// `"*scratch*"`/`"*scratch-N*"`).
 pub(crate) fn buffer_name(ctx: &mut SteelCtx, bid: BufferId) -> SteelResult {
-    ctx.host
-        .buffers()
-        .buffer_display_name(bid)
-        .ok_or_else(|| not_live_err("pane", bid))?
-        .into_steelval()
-        .map_err(generic_err)
+    let name = procedure::buffer_name(ctx.editor(), bid).map_err(generic_err)?;
+    Ok(SteelVal::StringV(name.into()))
 }
 
 /// `(buffer-live? pane)` → `#t` if `pane`'s buffer still names an open
@@ -166,9 +127,10 @@ pub(crate) fn buffer_name(ctx: &mut SteelCtx, bid: BufferId) -> SteelResult {
 /// rather than discovering the fact via a raise from whatever builtin the
 /// callback was actually going to call.
 pub(crate) fn buffer_live(ctx: &mut SteelCtx, pane: ArgPane) -> SteelResult {
-    Ok(SteelVal::BoolV(
-        ctx.host.buffers().buffer_exists(pane.0.buffer()),
-    ))
+    Ok(SteelVal::BoolV(procedure::buffer_live(
+        ctx.editor(),
+        pane.0.buffer(),
+    )))
 }
 
 /// `(pane-live? pane)` → `#t` if `pane` names a pane that still exists and
@@ -177,49 +139,42 @@ pub(crate) fn buffer_live(ctx: &mut SteelCtx, pane: ArgPane) -> SteelResult {
 /// whose captured `pane` may have closed, or been repointed at another
 /// buffer, by the time it fires.
 pub(crate) fn pane_live(ctx: &mut SteelCtx, pane: ArgPane) -> SteelResult {
-    Ok(SteelVal::BoolV(ctx.host.buffers().pane_live(pane.0)))
+    Ok(SteelVal::BoolV(procedure::pane_live(ctx.editor(), pane.0)))
 }
 
 /// `(buffer-dirty? pane)` → `#t` if the buffer has unsaved edits.
 pub(crate) fn buffer_dirty(ctx: &mut SteelCtx, bid: BufferId) -> SteelResult {
-    let dirty = ctx
-        .host
-        .buffers()
-        .buffer_is_dirty(bid)
-        .ok_or_else(|| not_live_err("pane", bid))?;
-    Ok(SteelVal::BoolV(dirty))
+    Ok(SteelVal::BoolV(
+        procedure::buffer_dirty(ctx.editor(), bid).map_err(generic_err)?,
+    ))
 }
 
 /// `(buffer-read-only? pane)` → `#t` for a read-only view buffer.
 pub(crate) fn buffer_read_only(ctx: &mut SteelCtx, bid: BufferId) -> SteelResult {
-    let read_only = ctx
-        .host
-        .buffers()
-        .buffer_is_read_only(bid)
-        .ok_or_else(|| not_live_err("pane", bid))?;
-    Ok(SteelVal::BoolV(read_only))
+    Ok(SteelVal::BoolV(
+        procedure::buffer_read_only(ctx.editor(), bid).map_err(generic_err)?,
+    ))
 }
 
 /// `(buffer-generation pane)` → an opaque [`BufferGeneration`], a new one
 /// after every mutation to `pane`'s buffer and `equal?` to every value read
 /// before the next. The staleness token `#:expect-generation` and
 /// `buffer-changes-since` take.
+///
+/// [`BufferGeneration`]: super::ids::BufferGeneration
 pub(crate) fn buffer_generation(ctx: &mut SteelCtx, bid: BufferId) -> SteelResult {
-    Ok(BufferGeneration {
-        buffer: bid,
-        generation: live_text(ctx, bid)?.generation(),
-    }
-    .into_steel_val())
+    Ok(procedure::buffer_generation(ctx.editor(), bid)
+        .map_err(generic_err)?
+        .into_steel_val())
 }
 
 /// `(buffer-search pane re)` → `(hash 'start-char s 'end-char e)` for the
 /// first match of the `regex` value `re` in `pane`'s buffer, `#f` when
 /// nothing matches. Moves no selection and leaves the current search alone.
 pub(crate) fn buffer_search(ctx: &mut SteelCtx, bid: BufferId, re: ArgRegex) -> SteelResult {
-    let text = live_text(ctx, bid)?;
-    let start = text.clusters().first().into();
-    let found = find_next_match(&text, re.regex(), start, SearchDirection::Forward);
-    Ok(found.map_or(ABSENT, |(span, _)| char_range_value(span.chars())))
+    Ok(procedure::buffer_search(ctx.editor(), bid, re.regex())
+        .map_err(generic_err)?
+        .into_steel_return())
 }
 
 /// `(word-search-pattern pane word)` → the search input `*` sets for `word`
@@ -228,14 +183,7 @@ pub(crate) fn buffer_search(ctx: &mut SteelCtx, bid: BufferId, re: ArgRegex) -> 
 /// characters. Compile it with `regex` to pass it to `buffer-search`.
 /// Raises for an empty word.
 pub(crate) fn word_search_pattern(ctx: &mut SteelCtx, bid: BufferId, word: String) -> SteelResult {
-    if word.is_empty() {
-        return Err(generic_err("word is empty"));
-    }
-    let pattern = ctx
-        .host
-        .buffers()
-        .word_search_pattern(bid, &word)
-        .ok_or_else(|| not_live_err("pane", bid))?;
+    let pattern = procedure::word_search_pattern(ctx.editor(), bid, &word).map_err(generic_err)?;
     Ok(SteelVal::StringV(pattern.into()))
 }
 
@@ -244,45 +192,23 @@ pub(crate) fn word_search_pattern(ctx: &mut SteelCtx, bid: BufferId, word: Strin
 /// order (every parent precedes its children). `'parent` is `#f` for the
 /// root; `'age-secs` is whole seconds since the revision was recorded.
 pub(crate) fn buffer_undo_tree(ctx: &mut SteelCtx, bid: BufferId) -> SteelResult {
-    let nodes = ctx
-        .host
-        .buffers()
-        .buffer_undo_tree(bid)
-        .ok_or_else(|| not_live_err("pane", bid))?;
-    Ok(list_of(nodes.into_iter().map(|node| {
-        symbol_hash([
-            ("id", SteelVal::IntV(node.id as isize)),
-            (
-                "parent",
-                node.parent.map_or(ABSENT, |p| SteelVal::IntV(p as isize)),
-            ),
-            ("age-secs", SteelVal::IntV(node.age_secs as isize)),
-            ("current?", SteelVal::BoolV(node.current)),
-            ("saved?", SteelVal::BoolV(node.saved)),
-        ])
-    })))
+    Ok(procedure::buffer_undo_tree(ctx.editor(), bid)
+        .map_err(generic_err)?
+        .into_steel_return())
 }
 
 /// `(%buffer-text pane range)`: Rust half of the bootstrap-wrapped
 /// `(buffer-text pane #:range ..)`. The buffer's full live (dirty) content,
 /// trailing `\n` included, or with `range` (a char range value, see
-/// [`char_range_value`]) its chars in `[start-char, end-char)`, 0-based,
-/// end-exclusive. Raises rather than clamping on a missing end, an end past
-/// the buffer's length, or `end-char` before `start-char`.
+/// [`char_range_value`](super::args::char_range_value)) its chars in
+/// `[start-char, end-char)`, 0-based, end-exclusive. Raises rather than
+/// clamping on a missing end, an end past the buffer's length, or `end-char`
+/// before `start-char`.
 pub(crate) fn buffer_text(ctx: &mut SteelCtx, bid: BufferId, range: SteelVal) -> SteelResult {
     let range = optional_hash_entry(range, "#:range", CHAR_RANGE_KEYS)?
         .map(|range| range.char_range())
         .transpose()?;
-    let text = live_text(ctx, bid)?;
-    let content = match range {
-        None => text.to_string(),
-        Some((start, end)) => {
-            let range = text
-                .checked_range(start, end)
-                .map_err(|e| generic_err(format!("#:range {e}")))?;
-            text.slice(range).to_string()
-        }
-    };
+    let content = procedure::buffer_text(ctx.editor(), bid, range).map_err(generic_err)?;
     Ok(SteelVal::StringV(content.into()))
 }
 
@@ -292,64 +218,60 @@ pub(crate) fn buffer_text(ctx: &mut SteelCtx, bid: BufferId, range: SteelVal) ->
 /// counting a materialized `(buffer-lines pane)` list.
 pub(crate) fn buffer_line_count(ctx: &mut SteelCtx, bid: BufferId) -> SteelResult {
     Ok(SteelVal::IntV(
-        live_text(ctx, bid)?.content_line_count().get() as isize,
+        procedure::buffer_line_count(ctx.editor(), bid).map_err(generic_err)? as isize,
     ))
 }
 
-/// `bid`'s live text. `bid` was checked live when the pane argument
-/// resolved, so the not-live error is for a host that answers inconsistently
-/// with `buffer_exists`.
+/// `bid`'s live text, for the builtins of other groups.
 pub(super) fn live_text(ctx: &mut SteelCtx, bid: BufferId) -> Result<BufferText, SteelErr> {
-    ctx.host
-        .buffers()
-        .live_text(bid)
-        .ok_or_else(|| not_live_err("pane", bid))
+    procedure::live_text(ctx.editor(), bid).map_err(generic_err)
 }
 
 /// `(buffer-char-count pane)` → int: `pane`'s buffer's length in chars,
 /// structural trailing `\n` included. O(1), with no `buffer-text` copy.
 pub(crate) fn buffer_char_count(ctx: &mut SteelCtx, bid: BufferId) -> SteelResult {
-    Ok(SteelVal::IntV(live_text(ctx, bid)?.len_chars() as isize))
+    Ok(SteelVal::IntV(
+        procedure::buffer_char_count(ctx.editor(), bid).map_err(generic_err)? as isize,
+    ))
 }
 
 /// `(%buffer-lines pane range)`: Rust half of the bootstrap-wrapped
 /// `(buffer-lines pane #:range ..)`. `range` is a line range value (see
-/// [`line_range_value`]) or `#f` for every content line. Content lines in
-/// `[start-line, end-line)`, 0-based, end-exclusive, each with its trailing
-/// line break stripped. The phantom line past the buffer's structural
-/// trailing `\n` is never included (matches the statusline's and `:w`'s line
-/// count). Raises rather than clamping on a missing end, `start-line >
-/// end-line`, or `end-line` past the line count.
+/// [`line_range_value`](super::args::line_range_value)) or `#f` for every
+/// content line. Content lines in `[start-line, end-line)`, 0-based,
+/// end-exclusive, each with its trailing line break stripped. The phantom
+/// line past the buffer's structural trailing `\n` is never included
+/// (matches the statusline's and `:w`'s line count). Raises rather than
+/// clamping on a missing end, `start-line > end-line`, or `end-line` past the
+/// line count.
 pub(crate) fn buffer_lines(ctx: &mut SteelCtx, bid: BufferId, range: SteelVal) -> SteelResult {
-    const LABEL: &str = "#:range";
-    let text = live_text(ctx, bid)?;
-    let line_count = text.content_line_count();
-    let range = match optional_line_range_arg(range, LABEL, line_count)? {
-        Some(range) => range,
-        None => every_line(line_count),
-    };
-    let lines = text
-        .line_tokens_at(RopeyLine::from(range.start))
-        .take(range.end.lines_since(range.start))
-        .map(line_token_content);
+    let range = optional_line_range(range, "#:range")?;
+    let lines = procedure::buffer_lines(ctx.editor(), bid, range).map_err(generic_err)?;
     Ok(string_list(lines))
 }
 
 /// A `#:ranges` argument, a list of line range values (see
-/// [`line_range_value`]) or `#f` for every line, as content lines of a buffer
-/// with `line_count` of them. Raises on a value that is not a list, and on
-/// an item [`line_range_entry`] refuses.
+/// [`line_range_value`](super::args::line_range_value)) or `#f` for every
+/// line, as content lines of a buffer with `line_count` of them. Raises on a
+/// value that is not a list, and on an item [`line_range_entry`] refuses.
 pub(super) fn line_ranges_arg(
     ranges: SteelVal,
-    line_count: hume_rope::line::ContentLineCount,
-) -> Result<Vec<hume_rope::offset::ExclusiveRange<hume_rope::line::ContentLine>>, SteelErr> {
+    line_count: ContentLineCount,
+) -> Result<Vec<ExclusiveRange<ContentLine>>, SteelErr> {
     const LABEL: &str = "#:ranges";
     match optional_hash_list(ranges, LABEL, LINE_RANGE_KEYS, |entry| {
         line_range_entry(entry, LABEL, line_count)
     })? {
         Some(ranges) => Ok(ranges),
-        None => Ok(vec![every_line(line_count)]),
+        None => Ok(vec![procedure::every_line(line_count)]),
     }
+}
+
+/// A line range value as its `(start, end)` lines, or `None` for `#f`.
+fn optional_line_range(val: SteelVal, label: &str) -> Result<Option<(usize, usize)>, SteelErr> {
+    optional_hash_entry(val, label, LINE_RANGE_KEYS)?
+        .map(|entry| entry.line_range())
+        .transpose()
 }
 
 /// A line range value as content lines of a buffer with `line_count` of them,
@@ -357,8 +279,8 @@ pub(super) fn line_ranges_arg(
 pub(super) fn optional_line_range_arg(
     val: SteelVal,
     label: &str,
-    line_count: hume_rope::line::ContentLineCount,
-) -> Result<Option<hume_rope::offset::ExclusiveRange<hume_rope::line::ContentLine>>, SteelErr> {
+    line_count: ContentLineCount,
+) -> Result<Option<ExclusiveRange<ContentLine>>, SteelErr> {
     optional_hash_entry(val, label, LINE_RANGE_KEYS)?
         .map(|entry| line_range_entry(&entry, label, line_count))
         .transpose()
@@ -370,40 +292,10 @@ pub(super) fn optional_line_range_arg(
 fn line_range_entry(
     entry: &HashEntry,
     label: &str,
-    line_count: hume_rope::line::ContentLineCount,
-) -> Result<hume_rope::offset::ExclusiveRange<hume_rope::line::ContentLine>, SteelErr> {
+    line_count: ContentLineCount,
+) -> Result<ExclusiveRange<ContentLine>, SteelErr> {
     let (start, end) = entry.line_range()?;
-    line_range_bounds(start, end, label, line_count)
-}
-
-/// Every content line of a buffer with `line_count` of them.
-fn every_line(
-    line_count: hume_rope::line::ContentLineCount,
-) -> hume_rope::offset::ExclusiveRange<hume_rope::line::ContentLine> {
-    hume_rope::offset::ExclusiveRange::new(
-        hume_rope::line::ContentLine::default(),
-        line_count.end_exclusive(),
-    )
-}
-
-fn line_range_bounds(
-    start: usize,
-    end: usize,
-    label: &str,
-    line_count: hume_rope::line::ContentLineCount,
-) -> Result<hume_rope::offset::ExclusiveRange<hume_rope::line::ContentLine>, SteelErr> {
-    match (
-        content_line_bound(start, line_count),
-        content_line_bound(end, line_count),
-    ) {
-        (Some(start), Some(end)) if start <= end => {
-            Ok(hume_rope::offset::ExclusiveRange::new(start, end))
-        }
-        _ => Err(generic_err(format!(
-            "{label}: range {start}..{end} out of bounds for a {}-line buffer",
-            line_count.get()
-        ))),
-    }
+    procedure::line_range_bounds(start, end, label, line_count).map_err(generic_err)
 }
 
 // ── Mutating builtins ─────────────────────────────────────────────────────────
@@ -414,17 +306,9 @@ fn line_range_bounds(
 /// already open, returns the existing buffer's handle without opening a new
 /// one. Does not switch the focused pane; call `(switch-to-buffer! pane
 /// target)` separately if desired.
-///
-/// Language detection can't run inline here (it needs Steel-eval capability
-/// this builtin's host doesn't hold), so the editor-side open chokepoint
-/// (`buffer::lifecycle::open_and_notify`) queues it onto
-/// `EditorState.pending_language_detection` instead; `Editor::
-/// apply_script_effects` drains it once this eval returns.
 pub(crate) fn open_buffer(ctx: &mut SteelCtx, path: AbsolutePath) -> SteelResult {
-    let bid = ctx.host.buffers().open_buffer(&path).map_err(generic_err)?;
-    ScriptPane(PaneHandle::buffer_only(bid))
-        .into_steelval()
-        .map_err(generic_err)
+    let pane = procedure::open_buffer(ctx.editor(), &path).map_err(generic_err)?;
+    Ok(ScriptPane(pane).into_steel_val())
 }
 
 /// `(%close-buffer! pane discard-unsaved)` → void, behind `close-buffer!`'s
@@ -438,14 +322,8 @@ pub(crate) fn close_buffer(
     bid: BufferId,
     discard_unsaved: SteelVal,
 ) -> SteelResult {
-    let on_unsaved = OnUnsaved::from_force(bool_arg(discard_unsaved, "#:discard-unsaved")?);
-    // The host applies the close (and its focus fallout) synchronously, not
-    // as a deferred effect: `focused-pane`/`switch-to-buffer!`'s own
-    // `focused_pane()` read already sees it on their very next call.
-    ctx.host
-        .buffers()
-        .close_buffer(bid, on_unsaved)
-        .map_err(generic_err)?;
+    let discard_unsaved = bool_arg(discard_unsaved, "#:discard-unsaved")?;
+    procedure::close_buffer(ctx.editor(), bid, discard_unsaved).map_err(generic_err)?;
     Ok(SteelVal::Void)
 }
 
@@ -462,9 +340,7 @@ pub(crate) fn switch_to_buffer(
     pane: ShownHandle,
     target: BufferId,
 ) -> SteelResult {
-    ctx.host
-        .buffers()
-        .switch_to_buffer(pane, target)
+    procedure::switch_to_buffer(ctx.editor(), pane, target)
         .map(|shown| ScriptPane(shown).into_steel_val())
         .map_err(generic_err)
 }
@@ -484,9 +360,7 @@ pub(crate) fn show_read_only_buffer(
     name: String,
     text: String,
 ) -> SteelResult {
-    ctx.host
-        .buffers()
-        .show_read_only_buffer(pane, &name, &text)
+    procedure::show_read_only_buffer(ctx.editor(), pane, &name, &text)
         .map(|shown| ScriptPane(shown).into_steel_val())
         .map_err(generic_err)
 }
@@ -500,11 +374,7 @@ pub(crate) fn show_read_only_buffer(
 /// earlier in the same Steel eval (e.g. after `(move-left)`).
 pub(crate) fn buffer_cursor_line(ctx: &mut SteelCtx, pane: ShownHandle) -> SteelResult {
     Ok(SteelVal::IntV(
-        ctx.host
-            .cursor()
-            .buffer_cursor_line(pane)
-            .map_err(generic_err)?
-            .index() as isize,
+        procedure::buffer_cursor_line(ctx.editor(), pane).map_err(generic_err)? as isize,
     ))
 }
 
@@ -512,11 +382,7 @@ pub(crate) fn buffer_cursor_line(ctx: &mut SteelCtx, pane: ShownHandle) -> Steel
 /// per selection in `pane`'s own pane, each built by [`selection_entry`].
 /// Sorted by selection start, with one `primary?` = `#t`.
 pub(crate) fn buffer_selections(ctx: &mut SteelCtx, pane: ShownHandle) -> SteelResult {
-    let sels = ctx
-        .host
-        .cursor()
-        .buffer_selections(pane)
-        .map_err(generic_err)?;
+    let sels = procedure::buffer_selections(ctx.editor(), pane).map_err(generic_err)?;
     Ok(list_of(sels.into_iter().map(selection_entry)))
 }
 
@@ -609,38 +475,9 @@ pub(crate) fn selection_primary(sel: SteelVal) -> SteelResult {
 /// argument type first regardless, left to right, but the ordering holds
 /// either way).
 pub(crate) fn char_offset_to_line(ctx: &mut SteelCtx, bid: BufferId, idx: usize) -> SteelResult {
-    let text = live_text(ctx, bid)?;
-    let offset = text.checked_offset(idx).map_err(generic_err)?;
-    Ok(SteelVal::IntV(text.char_to_line(offset).index() as isize))
-}
-
-/// `line` as a content line of a buffer with `line_count` content lines
-/// ([`BufferText::content_line_count`]), or `Err` past the last one. The buffer's trailing
-/// phantom line is past it: it has no `\n` of its own and nothing to address.
-pub(super) fn content_line_arg(
-    line: usize,
-    line_count: hume_rope::line::ContentLineCount,
-) -> Result<hume_rope::line::ContentLine, String> {
-    if line >= line_count.get() {
-        return Err(format!(
-            "line {line} is out of range (buffer has {} content lines)",
-            line_count.get()
-        ));
-    }
-    // Trusted mint: the check above is what licenses ContentLine::new here.
-    Ok(hume_rope::line::ContentLine::new(line))
-}
-
-/// `bound` as a bound of a content-line range in a buffer with `line_count`
-/// content lines, or `None` past the line count. `line_count` itself is a
-/// bound: the exclusive end one past the last line, which
-/// `ContentLine::checked` would reject.
-pub(super) fn content_line_bound(
-    bound: usize,
-    line_count: hume_rope::line::ContentLineCount,
-) -> Option<hume_rope::line::ContentLine> {
-    // Trusted mint: the check is what licenses ContentLine::new here.
-    (bound <= line_count.get()).then(|| hume_rope::line::ContentLine::new(bound))
+    Ok(SteelVal::IntV(
+        procedure::char_offset_to_line(ctx.editor(), bid, idx).map_err(generic_err)? as isize,
+    ))
 }
 
 /// `(line->char-offset pane line)` → 0-based char offset where 0-based content
@@ -652,10 +489,8 @@ pub(super) fn content_line_bound(
 /// `lsp-range->char-range`, `path->display`), not the `buffer-text`/
 /// `buffer-lines` accessor family.
 pub(crate) fn line_to_char_offset(ctx: &mut SteelCtx, bid: BufferId, line: usize) -> SteelResult {
-    let text = live_text(ctx, bid)?;
-    let line = content_line_arg(line, text.content_line_count()).map_err(generic_err)?;
     Ok(SteelVal::IntV(
-        text.line_to_char(line.into()).index() as isize
+        procedure::line_to_char_offset(ctx.editor(), bid, line).map_err(generic_err)? as isize,
     ))
 }
 
@@ -667,12 +502,9 @@ pub(crate) fn line_to_char_offset(ctx: &mut SteelCtx, bid: BufferId, line: usize
 /// view state, which only exists at command dispatch, hook fire, or a
 /// queued-call drain.
 pub(crate) fn viewport_range(ctx: &mut SteelCtx, pane: ShownHandle) -> SteelResult {
-    let range = ctx
-        .host
-        .buffers()
-        .viewport_range(pane)
-        .map_err(generic_err)?;
-    Ok(line_range_value(range))
+    Ok(procedure::viewport_range(ctx.editor(), pane)
+        .map_err(generic_err)?
+        .into_steel_return())
 }
 
 /// `(buffer-viewport-ranges pane)` → `(hash 'ranges ranges 'headers
@@ -682,39 +514,27 @@ pub(crate) fn viewport_range(ctx: &mut SteelCtx, pane: ShownHandle) -> SteelResu
 /// way, the lines the panes' scope header rows show that no range covers.
 /// Both are `'()` when no pane shows the buffer.
 pub(crate) fn buffer_viewport_ranges(ctx: &mut SteelCtx, bid: BufferId) -> SteelResult {
-    let shown = ctx.host.buffers().buffer_viewport_ranges(bid);
-    Ok(symbol_hash([
-        ("ranges", line_range_list_value(shown.ranges)),
-        ("headers", line_range_list_value(shown.headers)),
-    ]))
+    Ok(procedure::buffer_viewport_ranges(ctx.editor(), bid).into_steel_return())
 }
 
 /// `(selections-linewise? pane)`.
 pub(crate) fn selections_linewise(ctx: &mut SteelCtx, pane: ShownHandle) -> SteelResult {
     Ok(SteelVal::BoolV(
-        ctx.host
-            .cursor()
-            .selections_linewise(pane)
-            .map_err(generic_err)?,
+        procedure::selections_linewise(ctx.editor(), pane).map_err(generic_err)?,
     ))
 }
 
 /// `(selections-charwise? pane)`.
 pub(crate) fn selections_charwise(ctx: &mut SteelCtx, pane: ShownHandle) -> SteelResult {
     Ok(SteelVal::BoolV(
-        ctx.host
-            .cursor()
-            .selections_charwise(pane)
-            .map_err(generic_err)?,
+        procedure::selections_charwise(ctx.editor(), pane).map_err(generic_err)?,
     ))
 }
 
 /// `(symbol-under-cursor pane)`.
 pub(crate) fn symbol_under_cursor(ctx: &mut SteelCtx, pane: ShownHandle) -> SteelResult {
     Ok(SteelVal::StringV(
-        ctx.host
-            .cursor()
-            .symbol_under_cursor(pane)
+        procedure::symbol_under_cursor(ctx.editor(), pane)
             .map_err(generic_err)?
             .into(),
     ))

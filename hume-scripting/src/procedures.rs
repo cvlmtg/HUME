@@ -8,13 +8,23 @@
 //! [`RunState`](crate::run_state::RunState). A structured result is a host-neutral
 //! [`ScriptValue`](crate::ScriptValue), so each key and shape is written once.
 //! A function names neither host's value type, apart from
-//! [`text::ScriptRegex`], which is the one value both hosts hold.
+//! [`text::ScriptRegex`] and
+//! [`BufferGeneration`](crate::builtins::ids::BufferGeneration), the values
+//! both hosts hold.
 
+pub(crate) mod buffers;
 pub(crate) mod commands;
+pub(crate) mod diff;
 pub(crate) mod fs;
+pub(crate) mod hooks;
+pub(crate) mod keys;
+pub(crate) mod label;
 pub(crate) mod platform;
 pub(crate) mod process;
+pub(crate) mod registers;
+pub(crate) mod settings;
 pub(crate) mod text;
+pub(crate) mod timers;
 
 /// The error of a capability the host does not have.
 pub(crate) const NOT_SUPPORTED: &str = "not supported by this host";

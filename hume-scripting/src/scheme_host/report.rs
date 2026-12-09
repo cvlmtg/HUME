@@ -30,6 +30,16 @@ pub(super) fn message_line(heap: &Heap, message: &str, irritants: &[Value]) -> S
     text
 }
 
+/// The text `write` prints for `value`, which lives in `heap`, cut at the
+/// irritant limit.
+pub(super) fn written(heap: &Heap, value: Value) -> String {
+    let mut text = String::new();
+    if print(heap, value, PrintMode::Write, &mut text, IRRITANT_LIMIT) == Printed::Cut {
+        text.push_str(ELLIPSIS);
+    }
+    text
+}
+
 /// What `(error-text value)` returns: for an error object, its
 /// [`message_line`]; for any other value, the text `display` prints.
 pub(super) fn error_text(heap: &Heap, value: Value) -> String {

@@ -24,9 +24,10 @@ use super::args::{
     ABSENT, END_CHAR, START_CHAR, bool_arg, callback_arg, cons_pair, hash_entry, hash_list,
     int_arg, list_items, list_to_i32s, list_to_strings, optional_callback_arg, optional_path_arg,
     optional_string_arg, pair_fields, set_err, single_key, spanned_text, string_arg,
-    symbol_enum_arg, token_arg, token_or_false, truncate_end_arg, usize_arg, write_item_label,
+    symbol_enum_arg, token_arg, token_or_false, truncate_end_arg, usize_arg,
 };
 use super::errors::generic_err;
+use crate::procedures::label::write_item_label;
 
 /// `(%show-popup! pane text anchor kind lang)`: the `show-popup!` Scheme
 /// wrapper supplies `#:anchor`/`#:kind`/`#:lang`'s defaults. Returns a token

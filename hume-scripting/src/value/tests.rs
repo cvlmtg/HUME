@@ -5,7 +5,7 @@ use hume_editing::hunk::ChangeHunk;
 use hume_lsp::backend::ServerId;
 use hume_platform::dirs::Dirs;
 use hume_rope::line::ContentLine;
-use hume_rope::offset::ExclusiveRange;
+use hume_rope::offset::{CharOffset, ExclusiveRange};
 
 use crate::json::{JsonHandle, WireOrigin};
 use crate::testing::null_host::NullHost;
@@ -102,6 +102,10 @@ fn editor_built() -> Vec<(&'static str, ScriptValue)> {
                 ContentLine::new(3),
                 ContentLine::new(5),
             )),
+        ),
+        (
+            "(and (= (hash-ref v 'start-char) 7) (= (hash-ref v 'end-char) 12))",
+            ScriptValue::CharRange(ExclusiveRange::new(CharOffset::new(7), CharOffset::new(12))),
         ),
         ("(eq? v #f)", ScriptValue::ABSENT),
         ("(null? v)", ScriptValue::Hunks(vec![])),

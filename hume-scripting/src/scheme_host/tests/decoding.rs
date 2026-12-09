@@ -118,7 +118,7 @@ fn d_list(_: &mut ScriptCtx<'_>, heap: &mut Heap, arguments: &[Value]) -> Result
 fn d_hashmap(_: &mut ScriptCtx<'_>, heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
     let mut entries: Vec<(String, Value)> = decode::hashmap(heap, arguments[0], "table")?
         .into_iter()
-        .map(|(key, value)| (key.into_owned(), value))
+        .map(|(key, value)| (key.text.into_owned(), value))
         .collect();
     entries.sort_by(|a, b| a.0.cmp(&b.0));
     let pairs: Vec<Value> = entries

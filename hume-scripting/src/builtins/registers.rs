@@ -13,57 +13,33 @@
 //! addition could serialize the sequence instead, but nothing calls for that
 //! today.
 
-use steel::rerrs::SteelErr;
 use steel::rvals::SteelVal;
 
-use hume_ops::register::is_valid_register_name;
-
 use super::SteelResult;
-use super::args::{ABSENT, list_to_strings, single_char, string_list};
+use super::args::{ABSENT, list_to_strings, string_list};
+use super::errors::generic_err;
 use crate::SteelCtx;
-
-/// Decode a single-character register name and validate it against the same
-/// set the `"<reg>` keymap prefix accepts (`0`–`9`, `k`, `c`, `b`). Shared by
-/// `read-register`/`write-register!` here and `set-register-prefix!` in
-/// `commands.rs`, so all three builtins reject `q`/`s`/multi-char names with
-/// one wording.
-pub(crate) fn register_arg(name: &str) -> Result<char, SteelErr> {
-    let Some(reg) = single_char(name) else {
-        steel::stop!(Generic =>
-            "expected a single-character register name, got {:?}", name);
-    };
-    if !is_valid_register_name(reg) {
-        steel::stop!(Generic =>
-            "invalid register '{}'; valid: 0-9, k, c, b", reg);
-    }
-    Ok(reg)
-}
+use crate::procedures::registers;
 
 /// `(register-name? name)` → `#t` when `name` is a register that
 /// `read-register` and `write-register!` accept.
 pub(crate) fn register_name(name: String) -> SteelResult {
-    let valid = single_char(&name).is_some_and(is_valid_register_name);
-    Ok(SteelVal::BoolV(valid))
+    Ok(SteelVal::BoolV(registers::register_name(&name)))
 }
 
 /// `(read-register name)` → contents of `name` as a list of strings, or `#f`
 /// if it's empty, is the black hole, or holds a recorded macro.
 pub(crate) fn read_register(ctx: &mut SteelCtx, name: String) -> SteelResult {
-    let reg = register_arg(&name)?;
-    let registers = ctx.host.require(|h| h.registers())?;
-    match registers.read_register(reg) {
-        Some(values) => Ok(string_list(values)),
-        None => Ok(ABSENT),
-    }
+    Ok(registers::read_register(ctx, &name)
+        .map_err(generic_err)?
+        .map_or(ABSENT, string_list))
 }
 
 /// `(write-register! name values)` → store `values` (a list of strings, one
 /// per selection) in register `name`.
 pub(crate) fn write_register(ctx: &mut SteelCtx, name: String, values: SteelVal) -> SteelResult {
-    let reg = register_arg(&name)?;
     let values = list_to_strings(values, "values")?;
-    let registers = ctx.host.require(|h| h.registers())?;
-    registers.write_register(reg, values);
+    registers::write_register(ctx, &name, values).map_err(generic_err)?;
     Ok(SteelVal::Void)
 }
 

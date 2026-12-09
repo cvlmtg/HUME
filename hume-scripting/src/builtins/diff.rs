@@ -6,7 +6,7 @@
 
 use steel::rvals::SteelVal;
 
-use crate::{ScriptValue, SteelCtx};
+use crate::SteelCtx;
 use hume_editing::hunk::{ChangeHunk, LineSpan, text_hunks};
 use hume_editing::text::BufferContent;
 
@@ -17,9 +17,9 @@ use super::args::{
     ABSENT, END_CHAR_COL, START_CHAR_COL, char_range_value, list_of, string_list, string_ref_arg,
     symbol_hash,
 };
-use super::buffers::live_text;
 use super::errors::generic_err;
 use super::ids::BufferGeneration;
+use crate::procedures::diff;
 use crate::procedures::text::{hunks_value, word_diff};
 
 /// `(diff-lines old-text new-text)` → `(hash 'hunks (…))`: the hunks, oldest
@@ -43,9 +43,10 @@ pub(crate) fn diff_buffer_lines(
     bid: BufferId,
     ref_text: SteelVal,
 ) -> SteelResult {
-    let ref_text = BufferContent::from(string_ref_arg(&ref_text, "ref-text")?);
-    let live = live_text(ctx, bid)?;
-    Ok(hunks_value(text_hunks(&ref_text, &live.content())).into_steel_return())
+    let ref_text = string_ref_arg(&ref_text, "ref-text")?;
+    Ok(diff::diff_buffer_lines(ctx.editor(), bid, ref_text)
+        .map_err(generic_err)?
+        .into_steel_return())
 }
 
 /// `(buffer-revision-diff pane id)` → the `(hash 'hunks)` that
@@ -58,12 +59,9 @@ pub(crate) fn buffer_revision_diff(
     bid: BufferId,
     revision: usize,
 ) -> SteelResult {
-    let diff = ctx
-        .host
-        .require(|h| h.diff())?
-        .revision_diff(bid, revision)
-        .map_err(generic_err)?;
-    Ok(hunks_value(diff).into_steel_return())
+    Ok(diff::buffer_revision_diff(ctx, bid, revision)
+        .map_err(generic_err)?
+        .into_steel_return())
 }
 
 /// `(buffer-changes-since pane generation)` → the hunks separating the text
@@ -76,14 +74,9 @@ pub(crate) fn buffer_changes_since(
     bid: BufferId,
     generation: SteelVal,
 ) -> SteelResult {
-    let generation = BufferGeneration::of(&generation, bid, "generation").map_err(generic_err)?;
-    let hunks = ctx
-        .host
-        .require(|h| h.diff())?
-        .changes_since(bid, generation)
-        .map_err(generic_err)?;
-    Ok(hunks
-        .map_or(ScriptValue::ABSENT, ScriptValue::Hunks)
+    let generation = BufferGeneration::decode(&generation, "generation").map_err(generic_err)?;
+    Ok(diff::buffer_changes_since(ctx, bid, generation)
+        .map_err(generic_err)?
         .into_steel_return())
 }
 

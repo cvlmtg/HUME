@@ -9,6 +9,7 @@ use steel::rvals::SteelVal;
 
 use hume_core::{BufferId, LspFeature, PaneHandle, ServerName};
 
+use crate::procedures::hooks;
 use crate::types::{
     CapabilityQuery, Effect, LspErrKind, LspRoute, Params, PendingLspNotify, PendingLspRequest,
     PendingLspServerOp, RequestMode, RequestParams, RouteSpec, WhenUnavailable, lsp_err_value,
@@ -23,7 +24,7 @@ use super::args::{
     symbol_enum_arg, symbol_hash,
 };
 use super::errors::generic_err;
-use super::hooks::{known_event, register_entry};
+use super::hooks::register_entry;
 use super::ids::ServerRef;
 use super::wire::tagged_json_arg;
 
@@ -379,7 +380,7 @@ pub(crate) fn register_lsp_notification_hook(
         steel::stop!(Generic => "methods must not be empty");
     }
     let proc = callable_arg(proc, "proc")?;
-    let shape = known_event(ctx, LSP_NOTIFICATION_EVENT).map_err(generic_err)?;
+    let shape = hooks::known_event(ctx, LSP_NOTIFICATION_EVENT).map_err(generic_err)?;
     register_entry(
         ctx,
         LSP_NOTIFICATION_EVENT,

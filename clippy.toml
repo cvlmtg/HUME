@@ -59,7 +59,8 @@ disallowed-methods = [
     # checks that the pane still shows its buffer (and is focused).
     # `CommandPane::checked`/`FocusedPane::checked`
     # (`hume-editor/src/editor/commands/target.rs`) run that check and are the
-    # only readers of the raw pane.
+    # only readers of the raw pane in production. The scripting crate's
+    # `RecordingHost` reads it to answer as the editor does.
     "hume_scripting::builtins::args::pane::ShownHandle::handle",
     "hume_scripting::builtins::args::pane::FocusedHandle::handle",
     # A view read between frames must first follow the cursor moves made

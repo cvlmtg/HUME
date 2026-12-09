@@ -1,4 +1,5 @@
 use super::*;
+use crate::Effect;
 use crate::host::KeymapTarget;
 use crate::testing::test_support::{SteelCtxTestHarness, sym};
 

@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use super::*;
 use crate::builtins::{Kind, gates};
 
-mod list;
+pub(super) mod list;
 
 use list::CALLS;
 
@@ -46,7 +46,7 @@ fn the_list_calls_exactly_the_exported_names_the_builtins_name() {
 }
 
 #[test]
-fn the_cmd_natives_are_the_three_that_reach_background_work() {
+fn the_cmd_natives_are_the_ones_the_builtins_table_gates_as_cmd() {
     let kinds: Vec<(&str, Kind)> = gates();
     let cmds: BTreeSet<&str> = gated_exports()
         .into_iter()
@@ -54,7 +54,53 @@ fn the_cmd_natives_are_the_three_that_reach_background_work() {
         .collect();
     assert_eq!(
         cmds,
-        BTreeSet::from(["cancel-async!", "path-programs", "spawn-async!"])
+        BTreeSet::from([
+            "after!",
+            "attach-keymap!",
+            "buffer-changes-since",
+            "buffer-char-count",
+            "buffer-cursor-line",
+            "buffer-dirty?",
+            "buffer-display-path",
+            "buffer-generation",
+            "buffer-line-count",
+            "buffer-lines",
+            "buffer-live?",
+            "buffer-name",
+            "buffer-panes",
+            "buffer-path",
+            "buffer-read-only?",
+            "buffer-revision-diff",
+            "buffer-search",
+            "buffer-selections",
+            "buffer-text",
+            "buffer-undo-tree",
+            "buffer-viewport-ranges",
+            "buffers",
+            "cancel-async!",
+            "cancel-timer!",
+            "char-offset->line",
+            "close-buffer!",
+            "detach-keymap!",
+            "diff-buffer-lines",
+            "focused-pane",
+            "get-buffer-option",
+            "line->char-offset",
+            "open-buffer!",
+            "pane-live?",
+            "panes",
+            "path-programs",
+            "selections-charwise?",
+            "selections-linewise?",
+            "set-buffer-option!",
+            "set-register-prefix!",
+            "show-read-only-buffer!",
+            "spawn-async!",
+            "switch-to-buffer!",
+            "symbol-under-cursor",
+            "viewport-range",
+            "word-search-pattern",
+        ])
     );
 }
 
@@ -107,6 +153,7 @@ fn every_call_ends_in_the_gate_of_its_kind_in_each_mode() {
         &mut editor,
         "(import (hume editor) (hume fs) (hume platform) (hume process) (hume text))",
     );
+    run_on(&mut host, &mut editor, "(define p #f)");
     let kinds = gates();
     for &(name, call) in CALLS {
         let kind = kinds

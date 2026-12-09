@@ -80,7 +80,7 @@ impl SetError {
             Self::Entry { index, message } => {
                 format!(
                     "{}: {message}",
-                    crate::builtins::args::item_label(list, *index)
+                    crate::procedures::label::item_label(list, *index)
                 )
             }
         }

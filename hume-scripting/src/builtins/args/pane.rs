@@ -22,7 +22,9 @@ use hume_core::{BufferId, PaneHandle};
 use steel::rerrs::{ErrorKind, SteelErr};
 use steel::rvals::{FromSteelVal, SteelVal};
 
-use super::{BuiltinArg, not_live_err};
+use super::{BuiltinArg, not_live};
+use crate::builtins::errors::generic_err;
+use crate::host::EditorHost;
 
 /// What a builtin needs from a pane value, in increasing order of demand:
 /// its buffer open, a pane hint beside an open buffer, a pane that still
@@ -40,18 +42,24 @@ fn decode(val: &SteelVal) -> Result<PaneHandle, SteelErr> {
         .ok_or_else(|| SteelErr::new(ErrorKind::TypeMismatch, "expected pane".to_string()))
 }
 
-/// `handle`, if its buffer is open. Every type below checks this first, so a
+/// `handle`, if its buffer is open. Every need checks this first, so a
 /// closed buffer reads the same whatever the builtin needs.
-fn live(
-    handle: PaneHandle,
-    ctx: &mut crate::SteelCtx,
-    arg: &'static str,
-) -> Result<PaneHandle, SteelErr> {
-    if ctx.host.buffers().buffer_exists(handle.buffer()) {
+fn live(handle: PaneHandle, editor: &mut dyn EditorHost, arg: &str) -> Result<PaneHandle, String> {
+    if editor.buffers().buffer_exists(handle.buffer()) {
         Ok(handle)
     } else {
-        Err(not_live_err(arg, handle.buffer()))
+        Err(not_live(arg, handle.buffer()))
     }
+}
+
+/// The buffer of `handle`, for a body that acts on the buffer alone: what a
+/// [`LiveBuffer`] resolves to, and what a native of the scheme host takes.
+pub(crate) fn live_buffer(
+    handle: PaneHandle,
+    editor: &mut dyn EditorHost,
+    arg: &str,
+) -> Result<BufferId, String> {
+    live(handle, editor, arg).map(PaneHandle::buffer)
 }
 
 macro_rules! pane_arg {
@@ -86,7 +94,7 @@ impl BuiltinArg for LiveBuffer {
     const PANE_NEED: Option<PaneNeed> = Some(PaneNeed::Buffer);
     type Out = BufferId;
     fn resolve(self, ctx: &mut crate::SteelCtx, arg: &'static str) -> Result<BufferId, SteelErr> {
-        live(self.0, ctx, arg).map(PaneHandle::buffer)
+        live_buffer(self.0, ctx.editor(), arg).map_err(generic_err)
     }
 }
 
@@ -94,14 +102,14 @@ impl BuiltinArg for RequesterPane {
     const PANE_NEED: Option<PaneNeed> = Some(PaneNeed::Requester);
     type Out = PaneHandle;
     fn resolve(self, ctx: &mut crate::SteelCtx, arg: &'static str) -> Result<PaneHandle, SteelErr> {
-        live(self.0, ctx, arg)
+        live(self.0, ctx.editor(), arg).map_err(generic_err)
     }
 }
 
 /// An argument type whose resolve makes the handle a host method acting
 /// through the pane takes.
 macro_rules! acting_pane_arg {
-    ($($(#[$arg_doc:meta])* $arg:ident($need:ident) => $(#[$handle_doc:meta])* $handle:ident),+ $(,)?) => {
+    ($($(#[$arg_doc:meta])* $arg:ident($need:ident) => $(#[$handle_doc:meta])* $handle:ident via $resolve:ident),+ $(,)?) => {
         pane_arg! { $($(#[$arg_doc])* $arg(PaneHandle)),+ }
 
         $(
@@ -113,8 +121,20 @@ macro_rules! acting_pane_arg {
                     ctx: &mut crate::SteelCtx,
                     arg: &'static str,
                 ) -> Result<$handle, SteelErr> {
-                    live(self.0, ctx, arg).map($handle)
+                    $resolve(self.0, ctx.editor(), arg).map_err(generic_err)
                 }
+            }
+
+            #[doc = concat!(
+                "The handle a [`", stringify!($arg), "`] argument resolves `handle` to: ",
+                "`Err` when its buffer is not open. `arg` names the argument in the error."
+            )]
+            pub(crate) fn $resolve(
+                handle: PaneHandle,
+                editor: &mut dyn EditorHost,
+                arg: &str,
+            ) -> Result<$handle, String> {
+                live(handle, editor, arg).map($handle)
             }
 
             $(#[$handle_doc])*
@@ -144,14 +164,14 @@ acting_pane_arg! {
     /// A pane value from a `ShownPane` argument, whose buffer was open when
     /// it resolved. The host checks that its pane still shows that buffer
     /// before acting through it.
-    ShownHandle,
+    ShownHandle via shown_pane,
     /// A pane value the builtin acts through, which must still show its
     /// buffer and be the focused pane.
     FocusedPane(Focused) =>
     /// A pane value from a `FocusedPane` argument, whose buffer was open when
     /// it resolved. The host checks that its pane still shows that buffer
     /// and is focused before acting through it.
-    FocusedHandle,
+    FocusedHandle via focused_pane,
 }
 
 impl ShownHandle {

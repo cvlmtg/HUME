@@ -170,14 +170,27 @@ pub(crate) struct BufferGeneration {
 }
 
 impl BufferGeneration {
-    /// The generation `val` holds for `buffer`. `arg` names the argument in
-    /// the error for any other value, a generation of another buffer included.
-    pub(crate) fn of(val: &SteelVal, buffer: BufferId, arg: &str) -> Result<u64, String> {
-        match downcast::<Self>(val) {
-            Some(g) if g.buffer == buffer => Ok(g.generation),
-            Some(_) => Err(format!("{arg}: a generation of another buffer")),
-            None => Err(format!("{arg}: expected a value from buffer-generation")),
+    /// The generation `val` holds. `arg` names the argument in the error for
+    /// any other value.
+    pub(crate) fn decode(val: &SteelVal, arg: &str) -> Result<Self, String> {
+        downcast(val).ok_or_else(|| format!("{arg}: expected a value from buffer-generation"))
+    }
+
+    /// The generation number, or `Err` naming `arg` for a generation of a
+    /// buffer other than `buffer`.
+    pub(crate) fn for_buffer(self, buffer: BufferId, arg: &str) -> Result<u64, String> {
+        if self.buffer == buffer {
+            Ok(self.generation)
+        } else {
+            Err(format!("{arg}: a generation of another buffer"))
         }
+    }
+
+    /// The generation `val` holds for `buffer`. `arg` names the argument in
+    /// the error for any other value, a generation of another buffer
+    /// included.
+    pub(crate) fn of(val: &SteelVal, buffer: BufferId, arg: &str) -> Result<u64, String> {
+        Self::decode(val, arg)?.for_buffer(buffer, arg)
     }
 }
 
