@@ -134,8 +134,8 @@ impl<'a> WordChars<'a> {
 /// Every maximal run of `Word`-class grapheme clusters in `text`, in order.
 /// Each cluster is classified by its first char, the same classification
 /// `w`/`b` step by, so a run found here is what `w`/`b` would select, the
-/// property `core:buffer-words`' Steel-side `split-words` builtin
-/// (`hume-scripting/src/builtins/words.rs`) depends on.
+/// property `core:buffer-words`' script-side `split-words` builtin
+/// (`hume-scripting/src/procedures/text.rs`) depends on.
 pub fn word_runs(text: &BufferText, chars: WordChars<'_>) -> Vec<ClusterRange> {
     let mut runs = Vec::new();
     let mut open: Option<ClusterRange> = None;

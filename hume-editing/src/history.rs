@@ -36,7 +36,7 @@ impl RevisionId {
         history.revisions.contains_key(&id).then_some(id)
     }
 
-    /// The raw number, for a foreign coordinate system (a Steel integer).
+    /// The raw number, for a foreign coordinate system (a Scheme integer).
     pub fn index(self) -> usize {
         self.0
     }

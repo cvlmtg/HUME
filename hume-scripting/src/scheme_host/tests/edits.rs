@@ -417,8 +417,8 @@ fn goto_location_refuses_a_target_of_the_other_shape_and_a_value_that_is_no_loca
     }
     assert_eq!(
         refusal_on(&mut host, &mut editor, "(goto-location! (open-pane) 5)"),
-        "loc: expected a Location handle from a server response or (hash 'target t 'line l \
-         'char-col c) or (hash 'target pane 'char-offset o) 5"
+        "loc: expected a Location handle from a server response or a hashmap with the keys \
+         'target 'line 'char-col or 'target 'char-offset 5"
     );
     assert!(editor.calls.is_empty());
 }
@@ -434,8 +434,8 @@ fn goto_location_takes_the_hashmap_arm_only_for_a_hashmap_that_holds_target() {
     );
     assert!(
         text.starts_with(
-            "loc: expected a Location handle from a server response or (hash 'target t 'line l \
-             'char-col c) or (hash 'target pane 'char-offset o)"
+            "loc: expected a Location handle from a server response or a hashmap with the \
+             keys 'target 'line 'char-col or 'target 'char-offset"
         ),
         "got: {text}"
     );

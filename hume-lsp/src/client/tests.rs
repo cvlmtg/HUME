@@ -323,7 +323,7 @@ fn handshake_failure_response_crashes() {
 }
 
 /// Pins that the `initialize` response is discriminated by the id stashed
-/// in `initialize_id`, not by matching on the method string: a Steel
+/// in `initialize_id`, not by matching on the method string: a Scheme
 /// plugin issuing `(lsp-request! bid "initialize" ...)` through the generic
 /// bridge must get an ordinary correlated response, never be mistaken
 /// for the handshake and hijack the client into `BecameRunning`/`Crashed`.
@@ -348,7 +348,7 @@ fn generic_initialize_request_is_not_hijacked_by_the_handshake_discriminator() {
     let actions = client.on_event(ev);
     assert!(
         actions.is_empty(),
-        "a Steel-issued initialize response must correlate normally, not surface as a lifecycle action"
+        "a Scheme-issued initialize response must correlate normally, not surface as a lifecycle action"
     );
     assert_eq!(client.state, ServerState::Running);
 

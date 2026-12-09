@@ -4,9 +4,8 @@
 //! force-exit reaping goes through this module, via [`spawn_piped`] +
 //! [`tracked::TrackedChild`]. Plugins run programs through the builtins this
 //! module backs (`run-capture!`, `run-inline-output!`, `spawn-async!`,
-//! `picker-source-spawn!`) rather than Steel's `steel/process`, which reads
-//! stdout to EOF before stderr, so a child that fills its stderr pipe
-//! deadlocks; [`run_capture`] drains both at once.
+//! `picker-source-spawn!`). [`run_capture`] drains stdout and stderr at
+//! once, so a child that fills its stderr pipe cannot deadlock.
 //!
 //! Stdio is captured ([`run_capture`]) or inherited so the user sees live
 //! progress (`run_inline_output`).
@@ -40,7 +39,7 @@ pub mod line_source;
 
 /// One-shot subprocess capture: spawns a command, feeds it its input,
 /// waits for it to exit, and delivers the complete stdout/stderr/exit-status
-/// once. Backs the `spawn-async!` Steel builtin and the editor's `pipe`.
+/// once. Backs the `spawn-async!` builtin and the editor's `pipe`.
 pub mod job;
 
 /// Process-wide tracking so a force-exit can still reap long-lived children.
@@ -130,7 +129,7 @@ pub fn run_inline_output(
 /// Run `cmd` with `args`, both stdout and stderr fully captured, stdin
 /// closed immediately (`Stdio::null()`, so the child sees EOF on read rather
 /// than racing the editor's own key reads on the terminal). Backs the
-/// `run-capture!` Steel builtin.
+/// `run-capture!` builtin.
 ///
 /// Both pipes drain concurrently rather than one after the other (see this
 /// module's doc for the deadlock that closes), and keep what a job's

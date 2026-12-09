@@ -336,7 +336,7 @@ fn define_typed_command_rejects_name_claimed_by_lazy_plugin() {
 // ── #:config / (plugin-config) ────────────────────────────────────────────
 
 /// `(plugin-config)` outside any plugin's code (top-level init.scm) raises:
-/// an empty hash would read as "no config passed".
+/// an empty hashmap would read as "no config passed".
 #[test]
 fn plugin_config_outside_plugin_code_raises() {
     let mut host = activation_host(&Dirs::none());
@@ -346,7 +346,7 @@ fn plugin_config_outside_plugin_code_raises() {
     assert!(err.contains("outside a plugin's code"), "got: {err}");
 }
 
-/// `#:config` is a hash with symbol keys, checked where the user passes it.
+/// `#:config` is a hashmap with symbol keys, checked where the user passes it.
 #[test]
 fn load_plugin_refuses_a_string_config_key() {
     let mut host = activation_host(&Dirs::none());

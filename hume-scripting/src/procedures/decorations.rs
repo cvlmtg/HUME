@@ -491,8 +491,8 @@ fn diagnostic_value(entry: DiagnosticEntry) -> ScriptValue {
     ])
 }
 
-/// `bid`'s diagnostics counted per severity, as `(hash 'error n 'warning n
-/// 'info n 'hint n)`; those below `floor` (`None` for the
+/// `bid`'s diagnostics counted per severity, as a hashmap
+/// `'error n 'warning n 'info n 'hint n`; those below `floor` (`None` for the
 /// `lsp-diagnostics-min-severity` option's) count as none.
 pub(crate) fn diagnostic_counts(
     run: &mut RunState<'_>,

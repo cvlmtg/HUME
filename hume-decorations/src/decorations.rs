@@ -1,4 +1,4 @@
-//! Steel-writable decoration stores: inlay hints, gutter signs, virtual
+//! Script-writable decoration stores: inlay hints, gutter signs, virtual
 //! lines, end-of-line text, extra highlights, line backgrounds, and
 //! conceals. Not
 //! LSP-specific (any plugin can set them): LSP is their first client, not
@@ -11,7 +11,7 @@
 //! `String`) shares this exact write/remap machinery rather than
 //! reimplementing it. Every `scope` field here is an already-interned
 //! `ScopeId`, not a name: `hume-editor`'s `host_impl.rs`'s `set-*!` handlers intern the
-//! Steel-facing scope string once, at the boundary, so render bridges never
+//! script-facing scope string once, at the boundary, so render bridges never
 //! resolve a name themselves. Every `text` field is `Arc<str>`: the render
 //! bridges in `hume-editor`'s `decoration_providers.rs` clone it into the
 //! engine's per-frame providers for every visible line, a refcount bump
@@ -59,7 +59,7 @@ pub struct SignEntry {
 /// [`LineAnchored`] kind. `content` is the text and the interned scope of
 /// each segment of it; `scope` styles the bytes no segment covers.
 /// `hume-editor`'s `host_impl/decorations.rs`'s `set_virtual_lines`
-/// resolves the `ui.virtual` fallback itself when the Steel call passes no
+/// resolves the `ui.virtual` fallback itself when the script call passes no
 /// scope, so this field is never optional.
 pub struct VirtualLineEntry {
     pub line: ContentLine,

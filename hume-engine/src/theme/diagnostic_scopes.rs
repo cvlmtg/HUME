@@ -2,12 +2,12 @@
 //! same purpose as `super::ui_scopes`, split into its own file since these
 //! aren't `"ui.*"`-namespaced.
 //!
-//! [`ERROR_INLINE`] and its siblings have no Rust call site: Steel's own
+//! [`ERROR_INLINE`] and its siblings have no Rust call site: a plugin's
 //! `string-append` builds them (`lsp/severity-scope` in
 //! `runtime/plugins/core/lsp/lib/diagnostics.scm`), and they are declared
 //! here so the generator can offer them to the theme editor. The bare
 //! severity names closing [`ALL`] are [`DiagSeverity::NAMES`], which a
-//! diagnostic's `'severity` symbol carries to Steel as its gutter-sign scope.
+//! diagnostic's `'severity` symbol carries to a script as its gutter-sign scope.
 //!
 //! `hume-engine/src/theme/loader/vocabulary.rs` renders [`ALL`] into
 //! `tools/theme-editor/src/lib/vocabulary.generated.js`.

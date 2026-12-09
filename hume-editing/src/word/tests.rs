@@ -161,7 +161,7 @@ fn validate_accepts_punctuation() {
 // ── word_runs ────────────────────────────────────────────────────────────────
 //
 // The `core:buffer-words` completion plugin's `split-words` builtin reuses
-// this function directly (see `hume-scripting/src/builtins/words.rs`), so its
+// this function directly (see `hume-scripting/src/procedures/text.rs`), so its
 // own tokenization is what these tests pin.
 
 fn runs(s: &str, chars: WordChars<'_>) -> Vec<String> {

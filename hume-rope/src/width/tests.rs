@@ -239,10 +239,10 @@ fn str_width_tab_uses_running_display_col() {
 
 #[test]
 fn str_width_wide_char_before_tab_shifts_the_stop() {
-    // This is the case the git-diff plugin got wrong when it counted one
-    // Steel char (not one display column) per preceding character: a wide
-    // CJK char occupies 2 display columns, so the tab after it lands one
-    // display column later than a naive char-count would predict.
+    // A count of one char (not one display column) per preceding character
+    // gets this case wrong: a wide CJK char occupies 2 display columns, so
+    // the tab after it lands one display column later than a char count
+    // would predict.
     //
     // "\u{6F22}\tx" at tw=4: 漢(2)->2, tab from display col 2 advances 2 (to
     // display col 4), x(1)->5. Total width = 5, not 4, which a

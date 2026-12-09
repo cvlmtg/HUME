@@ -922,7 +922,7 @@ own.
 25. [x] **`(hume editor)`.** The editor API as a library of natives of the new host,
     each native declaring its keyword arguments, and the private library of
     natives under the procedures written in Scheme.
-26. [ ] **The switch.** The editor runs the new host, and the Steel host goes, with
+26. [x] **The switch.** The editor runs the new host, and the Steel host goes, with
     every dependency on Steel but the bench's. `bootstrap.scm`, `runtime/`, the
     core plugins with their READMEs and the Scheme of the Rust tests are ported to
     `hume-scheme`, and the Scheme they run has three layers: R7RS-small, the SRFIs

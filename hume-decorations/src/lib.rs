@@ -1,4 +1,4 @@
-//! Steel-writable decoration stores plus their concrete
+//! Script-writable decoration stores plus their concrete
 //! `hume_engine::providers` implementations: gutter signs, inlay hints,
 //! virtual lines, end-of-line text, bracket/search/diagnostic/extra
 //! highlights, line backgrounds, and conceals. `decorations` is the write half a

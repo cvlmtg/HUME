@@ -24,7 +24,7 @@ fn sent_params(rig: &mut LspRig, expr: &str) -> serde_json::Value {
 /// [`LspRig::rust`] plus one canned response for `"test/echo"`: the setup
 /// every `lsp-position->char-offset`/`lsp-range->char-range` test below needs to
 /// hand the builtin a position that carries a real producing-server tag,
-/// since an untagged (hand-built) hash is rejected outright.
+/// since an untagged (hand-built) hashmap is rejected outright.
 fn rig_with_echo(
     tmp: &std::path::Path,
     marked: &str,

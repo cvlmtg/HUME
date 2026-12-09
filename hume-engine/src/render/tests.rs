@@ -1290,7 +1290,7 @@ fn gutter_wider_than_pane_does_not_bleed_past_the_pane_right_edge() {
 }
 
 /// Gutter column returning a runtime-computed `Cow::Owned` icon: the
-/// shape a Steel-configured gutter icon would take.
+/// shape a Scheme-configured gutter icon would take.
 struct OwnedIconGutter;
 impl GutterColumn for OwnedIconGutter {
     fn width(&self, _: RopeyLine, _: crate::providers::GutterInputs) -> u8 {

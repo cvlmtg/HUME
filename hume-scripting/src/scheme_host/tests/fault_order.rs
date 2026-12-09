@@ -69,7 +69,7 @@ const ENTRIES: &[(&str, &[Argument])] = &[
         &[
             PANE,
             ("\"m\"", Some("101")),
-            ("(hash)", Some("car")),
+            ("(table)", Some("car")),
             ("(lambda (e r) e)", Some("103")),
             ("#:feature #f", Some("#:feature 104")),
             ("#:to #f", Some("#:to 105")),
@@ -85,7 +85,7 @@ const ENTRIES: &[(&str, &[Argument])] = &[
         &[
             PANE,
             ("\"m\"", Some("101")),
-            ("(hash)", Some("car")),
+            ("(table)", Some("car")),
             ("(lambda (e r) e)", Some("103")),
             ("#:feature #f", Some("#:feature 104")),
             ("#:unavailable 'error", Some("#:unavailable 106")),
@@ -100,7 +100,7 @@ const ENTRIES: &[(&str, &[Argument])] = &[
         &[
             PANE,
             ("\"m\"", Some("101")),
-            ("(hash)", Some("car")),
+            ("(table)", Some("car")),
             ("#:feature #f", Some("#:feature 103")),
             ("#:to #f", Some("#:to 104")),
         ],
@@ -213,7 +213,7 @@ const ENTRIES: &[(&str, &[Argument])] = &[
     ),
     (
         "goto-location!",
-        &[PANE, ("(hash 'target o 'char-offset 0)", Some("101"))],
+        &[PANE, ("(table 'target o 'char-offset 0)", Some("101"))],
     ),
     ("goto-revision!", &[PANE, ("0", Some("\"x\""))]),
     ("insert-key!", &[PANE, ("\"tab\"", Some("101"))]),
@@ -272,7 +272,7 @@ const ENTRIES: &[(&str, &[Argument])] = &[
         &[
             PANE,
             ("(list)", Some("101")),
-            ("(hash \"esc\" (lambda (i t) i))", Some("102")),
+            ("(table \"esc\" (lambda (i t) i))", Some("102")),
             ("#:prompt \"\"", Some("#:prompt 103")),
             ("#:pending #f", Some("#:pending 104")),
             ("#:query \"\"", Some("#:query 105")),
@@ -285,7 +285,7 @@ const ENTRIES: &[(&str, &[Argument])] = &[
         "live-picker!",
         &[
             PANE,
-            ("(hash \"esc\" (lambda (i t) i))", Some("101")),
+            ("(table \"esc\" (lambda (i t) i))", Some("101")),
             ("#:source (lambda (t q) q)", Some("#:source 102")),
             ("#:prompt \"\"", Some("#:prompt 103")),
             ("#:query \"\"", Some("#:query 104")),
@@ -347,7 +347,7 @@ impl Probed {
             &mut editor,
             &format!(
                 "(import (hume text))
-                 (define (hash . entries) (apply hashmap (make-default-comparator) entries))
+                 (define (table . entries) (apply hashmap (make-default-comparator) entries))
                  (define o #f) (define c #f) (define g #f)
                  {BIND_PANES}
                  (define s (open-server))

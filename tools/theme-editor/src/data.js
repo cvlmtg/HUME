@@ -5,7 +5,7 @@
 // -p hume-engine theme_vocabulary_js_matches_loader`, not silently here.
 // Only syntax/markup and Diff remain hand-maintained: syntax/markup are
 // tree-sitter capture names HUME has no fixed enum for (runtime/themes/
-// sand.toml is the de-facto catalog for those), and Diff comes from Steel
+// sand.toml is the de-facto catalog for those), and Diff comes from Scheme
 // (runtime/plugins/core/git-diff/lib/render.scm), not Rust.
 import {
   CURSOR_LADDERS, CURSOR_MATCH_SCOPES, DIAGNOSTIC_SCOPES, UI_SCOPES, VIRTUAL_SCOPES,

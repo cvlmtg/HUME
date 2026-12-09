@@ -7,7 +7,7 @@ use super::*;
 /// first dispatch would record nothing, `.` would do nothing, and "bar"
 /// would survive.
 ///
-/// Not on Windows: Scheme `require` strings embed OS paths with forward slashes.
+/// Not on Windows: the source embeds OS paths with forward slashes.
 #[test]
 fn lazy_repeatable_round_trip() {
     let (mut ed, _dir) = setup_lazy_editor_on(

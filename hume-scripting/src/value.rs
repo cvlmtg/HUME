@@ -49,14 +49,14 @@ pub enum ScriptValue {
     Null,
     /// A token for an object the editor keeps, as the integer a script holds.
     Token(HostToken),
-    /// An LSP request's `err`: `(hash 'kind k 'message m)`, with `'code`
+    /// An LSP request's `err`: a hashmap `'kind k 'message m`, with `'code`
     /// for a server's own error.
     LspErr {
         kind: LspErrKind,
         message: String,
         code: Option<i64>,
     },
-    /// A finished process: `(hash 'stdout s 'stderr s 'exit code)`, `'exit`
+    /// A finished process: a hashmap `'stdout s 'stderr s 'exit code`, `'exit`
     /// `#f` when `status` has no code.
     Process {
         stdout: String,
@@ -67,9 +67,9 @@ pub enum ScriptValue {
     Symbol(&'static str),
     /// A handle onto a JSON value, even when the value is a scalar.
     JsonHandle(JsonHandle),
-    /// A char range: `(hash 'start-char s 'end-char e)`.
+    /// A char range: a hashmap `'start-char s 'end-char e`.
     CharRange(ExclusiveRange<CharOffset>),
-    /// A content-line range: `(hash 'start-line s 'end-line e)`.
+    /// A content-line range: a hashmap `'start-line s 'end-line e`.
     LineRange(ExclusiveRange<ContentLine>),
     /// A buffer's changed hunks, as `diff-lines` returns them.
     Hunks(Vec<ChangeHunk>),

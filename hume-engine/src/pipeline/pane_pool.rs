@@ -105,7 +105,7 @@ impl PanePool {
     /// must reach a background tab's pane too: buffer-lifecycle cleanup (a
     /// closed/reloaded buffer must be forgotten everywhere, or a stale
     /// reference in a background tab resurfaces the moment it's refocused),
-    /// or the Steel `(panes)` builtin, which enumerates every open pane by
+    /// or the Scheme `(panes)` builtin, which enumerates every open pane by
     /// design. Per-frame work (sizing, decoration, scroll, mirroring) wants
     /// `EngineView::active_pane_ids()` instead.
     pub fn every_pane_across_all_tabs(&self) -> impl Iterator<Item = (PaneId, &Pane)> {

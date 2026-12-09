@@ -326,7 +326,7 @@ fn a_statusline_given_as_text_raises() {
         .unwrap_err();
     assert!(
         err.contains(
-            "invalid value for 'statusline': expected a statusline sections hash, got a string"
+            "invalid value for 'statusline': expected a statusline sections hashmap, got a string"
         ),
         "got: {err}"
     );
@@ -359,7 +359,7 @@ fn only_the_statusline_takes_a_sections_hash() {
         .unwrap_err();
     assert!(
         err.contains(
-            "invalid value for 'theme': expected a string, got a statusline sections hash"
+            "invalid value for 'theme': expected a string, got a statusline sections hashmap"
         ),
         "got: {err}"
     );

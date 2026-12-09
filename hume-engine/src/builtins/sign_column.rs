@@ -20,7 +20,7 @@ pub struct Sign {
     /// the rendered cell is a refcount bump, never a `String` allocation.
     pub text: Arc<str>,
     /// Already-interned, the same contract as every `DecorationSource`: intern
-    /// at the Steel `set-signs!` boundary (`host_impl.rs` in
+    /// at the Scheme `set-signs!` boundary (`host_impl.rs` in
     /// `hume-editor`), before the first render.
     pub scope: ScopeId,
     /// Which slot of the column this sign occupies. Stable for the whole

@@ -4,7 +4,7 @@ HUME is a curiosity-driven project. That shapes what contributions fit:
 
 - **Bug reports are always welcome.** Open one with the [bug report form](https://github.com/cvlmtg/HUME/issues/new?template=bug_report.yml). Include your OS, terminal emulator, HUME version (`hume --version`), and a minimal config plus the shortest key sequence that reproduces the problem.
 - **Small, focused fixes** can go straight to a pull request.
-- **Plugins and configuration** are written in Steel, not Rust. If your idea can live in
+- **Plugins and configuration** are written in Scheme, not Rust. If your idea can live in
   `runtime/scheme/`, that is the better place for it.
 - **AI-assisted contributions are welcome.** HUME is itself built with AI agents, so a
   patch, pull request or bug report made with one is fine. It meets the same bar as any

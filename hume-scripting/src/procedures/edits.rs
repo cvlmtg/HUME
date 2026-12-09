@@ -28,7 +28,7 @@ pub(crate) const LOCATION_KEYS: &[&str] = &["target", "line", "char-col", CHAR_O
 
 /// What a `goto-location!` location is, for the refusal of anything else.
 pub(crate) const LOCATION_SHAPES: &str = "a Location handle from a server response or \
-     (hash 'target t 'line l 'char-col c) or (hash 'target pane 'char-offset o)";
+     a hashmap with the keys 'target 'line 'char-col or 'target 'char-offset";
 
 /// What a `goto-location!` call names.
 pub(crate) enum GotoTarget<'a> {
@@ -144,7 +144,7 @@ pub(crate) fn edit_text(
         .edit_text(pane, edits, expect_gen)
 }
 
-/// `Err` when a `(hash 'target ...)` location holds a key of the other
+/// `Err` when a hashmap location holds a key of the other
 /// char-indexed shape. `pane_target` says which shape its target names and
 /// `has` whether the location holds a key.
 pub(crate) fn check_place_keys(

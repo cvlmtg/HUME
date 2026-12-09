@@ -159,7 +159,7 @@ impl PendingJob {
 
 impl Editor {
     /// Fires the callback of every job that has completed since the last
-    /// frame, with its process-result hash: `'exit` is `#f` for a
+    /// frame, with its process-result hashmap: `'exit` is `#f` for a
     /// signal-killed child, a status the OS never returned, or a stdout
     /// read that failed or exceeded `STDOUT_CAPTURE_CAP` (`'stderr` then names
     /// the failure instead of carrying the child's own diagnostics). A

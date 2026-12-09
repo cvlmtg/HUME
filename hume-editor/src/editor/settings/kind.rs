@@ -109,7 +109,7 @@ pub(super) trait Kind<T> {
 /// Parse `input` for the setting `key`, whose kind is `K`. Every setting
 /// write parses through here, so every parse error names its setting and the
 /// kinds' parsers stay key-free. A script value of another type than `K`
-/// takes is refused naming both types, before a list's or hash's contents
+/// takes is refused naming both types, before a list's or hashmap's contents
 /// are read.
 pub(super) fn parse_as<K: Kind<T>, T>(key: &str, input: &OptionInput) -> Result<T, String> {
     let takes = <K::Script as Payload>::TYPE;

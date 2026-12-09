@@ -925,7 +925,7 @@ fn format_with_insert(line: &str, byte_offset: usize, text: &str) -> LineFormat 
 fn control_characters_in_an_inline_insert_render_as_their_codepoint() {
     // An LSP server's `InlayHint.label` reaches the formatter verbatim. No
     // sanitiser sits between `set-inlay-hints!` and here (unlike
-    // `set-virtual-lines!`, which substitutes at the Steel boundary). The
+    // `set-virtual-lines!`, which substitutes at the script boundary). The
     // backend writes each cell's symbol to the terminal as-is, so a literal
     // `\t` would move the terminal's own cursor to its next hardware tab
     // stop and a `\n` would break the frame outright. Both are shown as

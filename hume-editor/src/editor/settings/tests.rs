@@ -1819,7 +1819,7 @@ fn a_script_integer_is_checked_as_its_text_is() {
     assert_eq!(settings.indent_width, 8);
 }
 
-/// A list or hash whose contents did not decode is refused as the wrong type
+/// A list or hashmap whose contents did not decode is refused as the wrong type
 /// by a setting that takes another type, and with its own error by one that
 /// takes its type.
 #[test]

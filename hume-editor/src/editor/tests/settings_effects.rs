@@ -475,7 +475,7 @@ fn a_composite_value_for_a_one_value_option_raises() {
     for (value, given) in [
         (
             "(hashmap (make-default-comparator) 'n 4)",
-            "a statusline sections hash",
+            "a statusline sections hashmap",
         ),
         ("'(1 2)", "a list of strings"),
     ] {
@@ -519,7 +519,7 @@ fn a_value_of_another_type_raises_and_changes_nothing() {
     assert_eq!(ed.state.settings.indent_width, indent_width);
 }
 
-/// A list or hash whose contents do not decode is refused by the option that
+/// A list or hashmap whose contents do not decode is refused by the option that
 /// takes it, naming what inside it is wrong.
 #[test]
 fn an_unreadable_list_or_hash_raises_naming_its_fault() {
@@ -590,7 +590,7 @@ fn a_stored_buffer_option_refuses_a_value_of_another_type() {
         (
             "line-ending",
             "(hashmap (make-default-comparator) 'left '() 'center '() 'right '())",
-            "a statusline sections hash",
+            "a statusline sections hashmap",
         ),
     ] {
         let mut ed = editor_from("-[a]>b\n");

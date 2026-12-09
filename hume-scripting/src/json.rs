@@ -275,7 +275,7 @@ impl JsonHandle {
 
     /// `(json-contains? j seg ...)`'s implementation. `#t` iff `path`
     /// resolves. A `null` value at the end still counts as present, same
-    /// as `hash-contains?` on a decoded hashmap. Doesn't route through
+    /// as `hashmap-contains?` on a decoded hashmap. Doesn't route through
     /// [`JsonHandle::lookup`]: a container match there still pays for a
     /// child handle nobody wants, where this only needs a yes/no.
     pub(crate) fn contains(&self, path: &[Seg]) -> bool {

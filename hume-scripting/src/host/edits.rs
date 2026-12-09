@@ -106,7 +106,7 @@ pub trait EditHost {
         encoding: PositionEncoding,
     ) -> Result<Option<PaneHandle>, String>;
 
-    /// `(goto-location! pane target)` for a `(hash 'target 'line 'char-col)`
+    /// `(goto-location! pane target)` for a hashmap `'target 'line 'char-col`
     /// path target, made absolute against the working directory, already
     /// char-indexed. `line` is a bare `usize` because the file may not be
     /// open; the host checks it with `ContentLine::checked` against the text
@@ -120,7 +120,7 @@ pub trait EditHost {
         char_col: usize,
     ) -> Result<Option<PaneHandle>, String>;
 
-    /// `(goto-location! pane target)` for a `(hash 'target 'char-offset)`
+    /// `(goto-location! pane target)` for a hashmap `'target 'char-offset`
     /// buffer target. `Err` when `char_offset` is past the buffer's end:
     /// Scheme computed it for a live buffer.
     fn goto_location_buffer(

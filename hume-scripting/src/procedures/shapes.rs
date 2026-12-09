@@ -2,12 +2,12 @@
 //! script hosts' decoders share. A key list of one procedure lives in its
 //! own module.
 
-/// The keys a position hash names its unit with. A char range is
-/// `(hash 'start-char s 'end-char e)`, char offsets into a whole text (the
-/// buffer, or a text the script passed); a char-column range is `(hash
-/// 'start-char-col s 'end-char-col e)`, char columns within one line; a
-/// content-line range is `(hash 'start-line s 'end-line e)`. All are 0-based
-/// and end-exclusive, and one char position is `'char-offset`.
+/// The keys a position hashmap names its unit with. A char range is
+/// `'start-char s 'end-char e`, char offsets into a whole text (the buffer,
+/// or a text the script passed); a char-column range is
+/// `'start-char-col s 'end-char-col e`, char columns within one line; a
+/// content-line range is `'start-line s 'end-line e`. All are 0-based and
+/// end-exclusive, and one char position is `'char-offset`.
 pub(crate) const START_CHAR: &str = "start-char";
 pub(crate) const END_CHAR: &str = "end-char";
 pub(crate) const START_CHAR_COL: &str = "start-char-col";

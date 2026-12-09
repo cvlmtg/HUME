@@ -12,10 +12,11 @@ pub enum ClaimRefused {
 /// Terminal-safety state around `#:inline-output` commands, accessed
 /// through [`EditorHost::output`](super::EditorHost::output).
 pub trait OutputHost {
-    /// Claims the terminal for a builtin about to write to it (`print!`, a
-    /// subprocess with inherited stdio). Refused with
-    /// [`ClaimRefused::NoFrame`] unless an `#:inline-output` command's frame
-    /// is open, the one state in which a script may write to the terminal.
+    /// Claims the terminal for a builtin about to write to it (text a
+    /// script wrote to its output port, a subprocess with inherited stdio).
+    /// Refused with [`ClaimRefused::NoFrame`] unless an `#:inline-output`
+    /// command's frame is open, the one state in which a script may write to
+    /// the terminal.
     /// Asked on every write, not once per session: a `call!` can open a
     /// frame mid-body. The first claim in a dispatch enters the inline-output
     /// alt-screen bracket, so the screen is entered lazily, on the first real

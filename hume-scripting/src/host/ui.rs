@@ -16,7 +16,7 @@ use super::decorations::SetError;
 use crate::ScriptValue;
 
 /// A list row's display as a script gave it (a drawer row, a menu row, a
-/// row a picker's `#:render` returns): a string, or `(hash 'text t)` with
+/// row a picker's `#:render` returns): a string, or a hashmap `'text t` with
 /// optional `'spans` naming theme scopes for parts of `t` and an optional
 /// `'selected-scope` that styles the row in place of the list's selected-row
 /// style while it is selected.

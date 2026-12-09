@@ -478,12 +478,11 @@ fn plugin_calls_cross_plugin_cmd_auto_activates_dep() {
 
 /// Nested inline activation reached from a plugin's own top-level body (not
 /// a command a keypress later dispatches), with both plugins
-/// multi-file: B's `plugin.scm` `require`s a sibling file, then top-level
-/// `(call! "a-cmd")`s a second, also multi-file, plugin A, re-entering
-/// `hm.eval-string` while B's own `require` chain is still on the script call
-/// stack. This is the shape `core:git-diff`/`core:lsp`'s own `core:stdlib`
-/// guard exists to protect (both `require` several sibling files before
-/// their guard runs).
+/// multi-file: B's `plugin.scm` includes a sibling file, then top-level
+/// `(call! "a-cmd")`s a second, also multi-file, plugin A, whose body loads
+/// while B's own is still on the script call stack. This is the shape
+/// `core:git-diff` and `core:lsp` have: both include several sibling files
+/// before their first `core:stdlib` call.
 ///
 /// `hume-scripting`'s own tests cover the nested-activation machinery
 /// against `NullHost` with single-file plugins. This pins the same contract
@@ -495,7 +494,7 @@ fn nested_activation_multi_file_via_real_editor_host() {
     let dir = tempfile::tempdir().unwrap();
 
     // Each plugin's top-level body checks its own helper.scm binding twice
-    // (once right after `require`, once after the nested call!) and raises on
+    // (once right after its `include`, once after the nested call!) and raises on
     // a wrong value, which surfaces as an eval_init error.
     let dir_a = dir.path().join("plugins").join("user").join("tpa");
     std::fs::create_dir_all(&dir_a).unwrap();

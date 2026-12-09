@@ -5,9 +5,7 @@
 # else checks it against src/: `npm test` runs only
 # against src/'s pure logic modules, never the bundle. This closes that gap
 # with the same regenerate-or-assert shape as
-# hume-engine/src/theme/loader/vocabulary.rs's `theme_vocabulary_js_matches_loader`
-# and hume-editor/src/editor/tests/scripting_host_globals.rs's
-# `hume_globals_scm_matches_generated_host_names`.
+# hume-engine/src/theme/loader/vocabulary.rs's `theme_vocabulary_js_matches_loader`.
 set -euo pipefail
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"

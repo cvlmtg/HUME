@@ -70,7 +70,7 @@ impl JobResult {
 ///
 /// Owns the child: dropping it kills the child (`Drop` = kill + wait,
 /// matching `SpawnedLineSource`), so an abandoned job (cancelled from
-/// Steel, or the registry holding it torn down on `:reload-config`) can't
+/// Scheme, or the registry holding it torn down on `:reload-config`) can't
 /// leak a process. The child is a [`TrackedChild`], its own process-group
 /// leader, so it's also reaped on a force-exit that skips this `Drop`
 /// entirely; see `tracked`'s module doc.

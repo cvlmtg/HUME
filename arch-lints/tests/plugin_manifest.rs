@@ -131,9 +131,8 @@ fn scm_files(dir: &std::path::Path) -> Vec<String> {
 
 /// Every name in a `(definer "name" ...)` call, across `files` inside `dir`.
 /// The match is anchored on the opening paren (`(define-typed-command!`, not
-/// the bare word) so a call like `(#%register-global "define-typed-command!")`,
-/// which mentions the definer only as a quoted string argument, is never
-/// mistaken for a defining call.
+/// the bare word) so a call that mentions the definer only as a quoted
+/// string argument is never mistaken for a defining call.
 fn defined_commands(dir: &std::path::Path, files: &[String], definer: &str) -> Vec<String> {
     let mut names = Vec::new();
     let needle = format!("({definer}");

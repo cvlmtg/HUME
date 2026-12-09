@@ -1,5 +1,5 @@
 //! Timer identity shared by the editor's timer wheel and the scripting host
-//! that hands timers to Steel.
+//! that hands timers to Scheme.
 
 /// A scheduled timer: an opaque id only [`TimerIds`] mints.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

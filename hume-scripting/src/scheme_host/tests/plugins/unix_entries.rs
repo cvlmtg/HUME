@@ -367,7 +367,7 @@ fn load_plugin_without_config_gives_the_body_an_empty_hash() {
     let messages = host.peek_pending_messages();
     assert!(
         messages.iter().any(|(_, m)| m == "config-hash"),
-        "plugin-config must be a hash, got {messages:?}"
+        "plugin-config must be a hashmap, got {messages:?}"
     );
 }
 

@@ -70,7 +70,7 @@ fn cat_echo_fires_waker() {
 }
 
 /// `env` reaches the spawned process's actual environment: the real-process
-/// link in the `#:env` chain (Steel decode → `LspServerConfig` → here).
+/// link in the `#:env` chain (Scheme decode → `LspServerConfig` → here).
 /// Additive, not replacing: the child also inherits `PATH` well enough to
 /// resolve `/bin/sh` itself, so this only proves the *extra* pair arrives,
 /// not that the whole environment was clobbered.
@@ -81,14 +81,14 @@ fn env_reaches_the_spawned_process() {
         "/bin/sh",
         &["-c".to_string(), "printenv HUME_TEST_VAR 1>&2".to_string()],
         Launch::with_process_path(&root),
-        &[("HUME_TEST_VAR".to_string(), "steel-lsp-home".to_string())],
+        &[("HUME_TEST_VAR".to_string(), "server-home".to_string())],
         no_op_wake(),
     )
     .expect("spawn sh");
 
-    let stderr = stderr_until(&handle, "steel-lsp-home");
+    let stderr = stderr_until(&handle, "server-home");
     assert!(
-        stderr.contains("steel-lsp-home"),
+        stderr.contains("server-home"),
         "child process must see HUME_TEST_VAR from `env`, got stderr: {stderr:?}"
     );
 

@@ -33,7 +33,7 @@ pub(crate) fn lsp_position_to_char_offset(
     )
 }
 
-/// `(hash 'start-char s 'end-char e)`: half-open char offsets for the wire
+/// A hashmap `'start-char s 'end-char e`: half-open char offsets for the wire
 /// `{"start" {"line" "character"} "end" {"line" "character"}}` hashmap
 /// `range`, decoded in `range`'s own tagged producing-server encoding. A
 /// `character` past its line's end clamps, and an end may sit at the
@@ -139,7 +139,7 @@ fn place_value(place: Place) -> ScriptValue {
 
 /// One entry per element of `locs` (raw `Location`/`LocationLink` handles
 /// from a server response), in order:
-/// `(hash 'path p 'line l 'grapheme-col-or-wire c 'buffer b 'location loc)`,
+/// a hashmap `'path p 'line l 'grapheme-col-or-wire c 'buffer b 'location loc`,
 /// or `#f` for a location with no place `goto-location!` can jump to: a URI
 /// that is not a `file://` one, or a line past the content of the file's open
 /// buffer. Entries are not merged, so a caller can pair them back with the
@@ -170,7 +170,7 @@ pub(crate) fn lsp_locations_to_places(
     ))
 }
 
-/// `(hash 'places l 'skipped n)`: `l` is the entries of
+/// A hashmap `'places l 'skipped n`: `l` is the entries of
 /// [`lsp_locations_to_places`] without the `#f` ones and with the first kept
 /// for each path, line and column, a list of places to show or jump to,
 /// since several servers answering one request often name the same place.

@@ -220,7 +220,7 @@ pub const DEFAULT_GUTTER_SCOPE: Scope = Scope(crate::theme::ui_scopes::LINENR);
 ///
 /// `Text` holds a `Cow` rather than `&'static str`: builtin columns (line
 /// numbers) still borrow a `'static` literal, but plugin-supplied content
-/// (Steel-configured icons, git-sign glyphs) is computed at runtime and must
+/// (Scheme-configured icons, git-sign glyphs) is computed at runtime and must
 /// own its string. Gutter rendering is ~100 calls/frame, not per-grapheme, so
 /// the occasional owned allocation is negligible (unlike the per-cell hot
 /// path, which stays index-based via `CellContent`). `Shared` is the one

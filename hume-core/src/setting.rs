@@ -38,7 +38,7 @@ impl LanguageOptionText {
 pub enum OptionInput {
     Text(String),
     Value(OptionValue),
-    /// A list or hash whose contents did not decode. An option that takes
+    /// A list or hashmap whose contents did not decode. An option that takes
     /// `ty` is refused with `error`; any other names `ty` as the type given.
     Unreadable {
         ty: OptionType,
@@ -101,7 +101,7 @@ impl OptionType {
             Self::Int => "an integer",
             Self::Str => "a string",
             Self::List => "a list of strings",
-            Self::Sections => "a statusline sections hash",
+            Self::Sections => "a statusline sections hashmap",
         }
     }
 }

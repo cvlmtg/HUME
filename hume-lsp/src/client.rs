@@ -46,7 +46,7 @@ pub enum ClientAction {
     /// The server sent a request; every one must get exactly one response
     /// (a hung server request can stall its whole pipeline). The dispatch
     /// table lives in the editor glue: answered in Rust,
-    /// never surfaced to Steel.
+    /// never surfaced to Scheme.
     ServerRequest {
         id: RequestId,
         method: String,
@@ -63,7 +63,7 @@ pub enum ClientAction {
     /// A notification this module doesn't own the meaning of: an
     /// unclassified method, or a known method whose params fail both the
     /// strict parse and `classify_notification`'s lenient recovery
-    /// (surfaced here rather than dropped, so Steel's `on-lsp-notification`
+    /// (surfaced here rather than dropped, so Scheme's `on-lsp-notification`
     /// hook can still observe it).
     ServerNotification {
         method: String,
@@ -204,9 +204,9 @@ pub struct LspClient {
     /// the capabilities source of truth. A typed `ServerCapabilities` decode
     /// would drop any field the pinned `lsp_types` version doesn't model
     /// (e.g. LSP 3.18's `documentRangeFormattingProvider.rangesSupport`),
-    /// and `(lsp-capabilities …)` must hand Steel the wire value verbatim.
+    /// and `(lsp-capabilities …)` must hand Scheme the wire value verbatim.
     /// `Arc`-wrapped so every capability-guarded command's read of it (a
-    /// `JsonHandle`, once it crosses to Steel) shares this one allocation
+    /// `JsonHandle`, once it crosses to Scheme) shares this one allocation
     /// instead of cloning the whole capabilities blob per read.
     caps_json: Option<Arc<serde_json::Value>>,
     /// Negotiated position encoding; UTF-16 until `initialize` proves UTF-8.
@@ -232,7 +232,7 @@ pub struct LspClient {
     /// order, right after `initialized` once the handshake completes.
     queued: Vec<Message>,
     /// Discriminates the `initialize` response in `on_event`, kept
-    /// separate from a method-string check so a Steel-issued `(lsp-request!
+    /// separate from a method-string check so a Scheme-issued `(lsp-request!
     /// "initialize" ...)` through the generic bridge (which mints its own
     /// ordinary `pending` entry) can never be mistaken for the handshake.
     initialize_id: Option<RequestId>,
@@ -613,7 +613,7 @@ impl LspClient {
         // Captured before `from_value` below consumes `value`. Arc-wrapped
         // here, at the one clone this data ever needs: every later read
         // (`capabilities_json`, and the `JsonHandle` it becomes crossing to
-        // Steel) shares this allocation instead of cloning again.
+        // Scheme) shares this allocation instead of cloning again.
         let raw_caps = value.get("capabilities").cloned().map(Arc::new);
         let parsed: InitializeResult = match serde_json::from_value(value) {
             Ok(r) => r,

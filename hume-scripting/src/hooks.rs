@@ -3,7 +3,7 @@
 //! Plugins register handlers via `(register-hook! 'hook-name proc)`, or a
 //! keyed one via `register-lsp-notification-hook!`. When the editor fires an
 //! event, every handler for that name matching the event's key is called in
-//! registration order, each in its own `with_mut_reference` session.
+//! registration order, each in its own call.
 //!
 //! Name-keyed, not enum-keyed: this crate has no compiled-in knowledge of
 //! which event names exist. That's `hume-editor`'s `EditorEvent`, reached

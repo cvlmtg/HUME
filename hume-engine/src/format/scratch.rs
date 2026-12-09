@@ -30,7 +30,7 @@ pub struct LineFormat {
     /// Arena backing this line's `CellContent::Virtual` (inline inserts,
     /// `Inserted` conceals), `Replacement` (a hidden run's conceal text) and
     /// `Whitespace` (indicator glyphs) text ranges, none of which can be
-    /// `&'static str` (LSP hints, plugin conceal text, Steel-configured icons). `TabFill` needs no
+    /// `&'static str` (LSP hints, plugin conceal text, Scheme-configured icons). `TabFill` needs no
     /// arena entry: its text is always a single space.
     pub virtual_texts: String,
     /// How much of the line the buffers above cover, or `None` when nothing

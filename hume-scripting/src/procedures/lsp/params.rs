@@ -8,7 +8,7 @@ use crate::run_state::RunState;
 use crate::types::DocSpan;
 use crate::{DocUri, ScriptValue};
 
-/// The `{"uri" <doc>}` a params hash names its document by, `<doc>` an
+/// The `{"uri" <doc>}` a params hashmap names its document by, `<doc>` an
 /// opaque value filled in when the request is sent.
 fn text_document(doc: DocUri) -> ScriptValue {
     ScriptValue::StringKeyed(vec![("uri", ScriptValue::Doc(DocSpan::Uri(doc)))])
@@ -122,7 +122,7 @@ pub(crate) fn lsp_primary_range_params(
 /// selection in `pane`'s pane (touching selections coalesced into one range
 /// apiece). Carries no all/none/mixed verdict: `:format-source` gets that
 /// from `selections-linewise?`/`selections-charwise?`, since every
-/// `lsp-*-params` result is a wire-ready params hash forwarded to
+/// `lsp-*-params` result is a wire-ready params hashmap forwarded to
 /// `lsp-request!` unchanged or with a protocol key inserted, and a
 /// non-protocol key here would break that (see
 /// `CursorHost::selections_linewise`'s doc comment).

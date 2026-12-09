@@ -10,7 +10,7 @@ use crate::{PendingLspServerReg, ScriptValue};
 
 use super::lsp_server_registered;
 
-/// The keys of a server list entry that is a hash.
+/// The keys of a server list entry that is a hashmap.
 pub(crate) const SERVER_ENTRY_KEYS: &[&str] = &["name", "only-features", "except-features"];
 
 /// The name of the argument a server list's entries are given as.
@@ -126,7 +126,7 @@ pub(crate) fn set_language_servers(
     ))
 }
 
-/// The servers `language`'s buffers attach to, in order: one `(hash 'name n)`
+/// The servers `language`'s buffers attach to, in order: one hashmap `'name n`
 /// per server, with `'only-features` or `'except-features` (a list of
 /// feature symbols) when its list entry filters it. Reads through this
 /// eval's queued list writes and registrations, as `lsp-server-registered?`

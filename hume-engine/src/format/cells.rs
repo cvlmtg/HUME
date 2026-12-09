@@ -12,7 +12,7 @@ use super::virtual_cells::push_arena_text;
 /// Width and rendering kind both come from one `hume_rope::width::classify`
 /// call (tab, space, NBSP/ideographic space, and regular graphemes alike),
 /// so this and every other column computation in the workspace (editing
-/// ops, Steel decorations, UI chrome) agree on where a given cluster lands,
+/// ops, Scheme decorations, UI chrome) agree on where a given cluster lands,
 /// and the tab-before-placeholder ordering (a tab is also a control
 /// character) is decided once instead of re-tested here.
 pub(super) fn grapheme_display(

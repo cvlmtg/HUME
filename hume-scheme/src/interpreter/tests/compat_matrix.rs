@@ -1,7 +1,7 @@
-//! The definitions in bootstrap.scm, prelude.scm, shells.scm and the core
-//! plugins whose formals hold a `#:name` or a `[ ]`, written here with
-//! `( )` for `[ ]`. Each one's body returns the list of its parameters, and
-//! each is called in the shapes those files use.
+//! The formals of the editor's procedures, of `shells.scm` and of the core
+//! plugins that hold a `#:name` or an optional `( )`, as Scheme definitions.
+//! Each one's body returns the list of its parameters, and each is called
+//! in the shapes scripts call it.
 
 use super::*;
 
@@ -89,7 +89,7 @@ const fn definition(
 }
 
 const DEFINITIONS: &[Definition] = &[
-    // bootstrap.scm
+    // the editor's procedures
     definition(
         "declare-plugin!",
         &["name"],
@@ -343,7 +343,7 @@ const DEFINITIONS: &[Definition] = &[
             named("on-close", FALSE),
         ],
     ),
-    // prelude.scm
+    // the editor's language procedures
     Definition {
         name: "define-language!",
         positional: &["name"],
@@ -433,9 +433,9 @@ const DEFINITIONS: &[Definition] = &[
     ),
 ];
 
-/// What the definitions need around them: the editor's runtime supplies
-/// `hash` and bootstrap.scm the exit-code default, and `caught` reports an
-/// error object's message and irritants.
+/// What the definitions need around them: `hash` and the exit-code default
+/// their default expressions name, and `caught`, which reports an error
+/// object's message and irritants.
 const SUPPORT: &str = "
 (define (hash) 'a-hash)
 (define %picker-source-default-ok-exit-codes '(0))

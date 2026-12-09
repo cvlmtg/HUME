@@ -190,7 +190,7 @@ pub(crate) fn lsp_servers(run: &mut RunState<'_>, bid: BufferId) -> Result<Vec<S
     run.host.require_text(|h| h.lsp())?.lsp_servers(bid)
 }
 
-/// `(hash 'servers s 'err e)`: the servers a request of `feature` or
+/// A hashmap `'servers s 'err e`: the servers a request of `feature` or
 /// `method` would reach now with `e` `#f`, or no servers and the
 /// `'unavailable` `err` a request sent now would get. Raises on a `feature`
 /// given with a standard `method`, as a request does.
@@ -272,7 +272,7 @@ fn wire_value(value: Option<std::sync::Arc<serde_json::Value>>) -> ScriptValue {
     })
 }
 
-/// One `(hash 'name 'languages 'root 'state 'pending)` per running server
+/// One hashmap `'name 'languages 'root 'state 'pending` per running server
 /// instance.
 pub(crate) fn lsp_server_status(run: &mut RunState<'_>) -> Result<ScriptValue, String> {
     let entries = run.host.require_text(|h| h.lsp())?.lsp_server_status();

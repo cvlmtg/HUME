@@ -23,7 +23,7 @@ impl Pair {
 }
 
 /// The auto-pair set: parentheses, brackets, braces, and the three quote
-/// characters. Not runtime-configurable: no `:set` key or Steel setter
+/// characters. Not runtime-configurable: no `:set` key or Scheme setter
 /// writes it; only `insert-auto-pairs` (on/off) is a real setting.
 pub const DEFAULT_PAIRS: &[Pair] = &[
     Pair {

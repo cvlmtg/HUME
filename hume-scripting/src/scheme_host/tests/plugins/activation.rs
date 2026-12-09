@@ -985,9 +985,8 @@ fn call_of_command_owned_by_newly_failed_plugin_errors() {
 
 // ── Manifest-declare rollback on a later error ─────────────────────────────
 
-/// `manifest.scm` successfully declares itself with `#:commands` (a real,
-/// direct `%declare-plugin!` call) and then a
-/// later top-level form in the same file raises. The plugin must end up
+/// `manifest.scm` declares itself with `#:commands` and then a later
+/// top-level form in the same file raises. The plugin must end up
 /// `Failed` with no live command stub, not left half-`Declared` with a
 /// callable stub for a plugin whose manifest never finished evaluating.
 ///

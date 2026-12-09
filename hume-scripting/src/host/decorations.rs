@@ -226,7 +226,8 @@ pub trait DecorationHost {
         text: String,
     ) -> Result<(), String>;
 
-    /// `(diagnostics-for-buffer pane #:severity floor #:range (hash 'start-char s 'end-char e))`:
+    /// `(diagnostics-for-buffer pane #:severity floor #:range range)`, `range`
+    /// a hashmap `'start-char s 'end-char e`:
     /// one [`DiagnosticEntry`] per diagnostic, filtered then capped at 1000.
     /// A read the cap cuts is traced in `:messages`.
     /// `start_char` is an addressing unit (feeds `goto-location!`);

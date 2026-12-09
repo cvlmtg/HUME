@@ -31,7 +31,7 @@ impl CharOffset {
     }
 
     /// `idx` if `idx <= rope.len_chars()`, else `None`: the mint for
-    /// unvalidated input (a Steel builtin argument).
+    /// unvalidated input (a builtin argument).
     ///
     /// There is no `clamped` form: an LSP wire position clamps
     /// line-then-column ([`crate::position_encoding::wire_range_to_char_range`]),
