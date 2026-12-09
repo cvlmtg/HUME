@@ -1,6 +1,6 @@
 use hume_core::{CommandArg, Count};
 
-use super::plugins::plugin_host;
+use super::plugins::{load_failure, plugin_host};
 use super::*;
 use crate::host::NativeCall;
 use crate::testing::null_host::{CLAIM_REFUSAL, CommandStoreHost};
@@ -181,7 +181,7 @@ fn a_native_command_call_that_cannot_run_is_refused_with_the_reason() {
 
 #[test]
 fn a_lazy_command_activates_its_entry_and_runs() {
-    let (mut host, _dir) = plugin_host(&[
+    let (mut host, dir) = plugin_host(&[
         (
             "acme/lazy/manifest.scm",
             r#"(declare-plugin! "acme/lazy" #:commands '("lazy-run"))"#,
@@ -230,7 +230,14 @@ fn a_lazy_command_activates_its_entry_and_runs() {
         messages,
         [(
             Severity::Error,
-            "plugin 'acme/broken' failed to load: no".to_owned()
+            load_failure(
+                &dir,
+                "acme/broken",
+                "no",
+                "acme/broken/plugin.scm",
+                (1, 1),
+                "(error \"no\")"
+            )
         )]
     );
 }

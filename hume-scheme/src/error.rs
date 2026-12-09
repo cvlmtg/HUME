@@ -257,7 +257,10 @@ impl Error {
     /// progress. An error in reading or compiling source that `eval`,
     /// `load` or a library import reads or compiles has the entries of its
     /// own first, at its offset in the text or at its form, ahead of the
-    /// frames'.
+    /// frames'. The error [`Heap::error_of`](crate::Heap::error_of) reads
+    /// from an error object a handler took has the entries of the frames
+    /// above that handler's frame alone, and an error object raised again
+    /// with no handler has those entries ahead of the frames'.
     pub fn backtrace(&self) -> &[Location] {
         &self.0.backtrace
     }

@@ -2,7 +2,7 @@
 
 use hume_core::{BlockCommentTokens, HostToken, LanguageFields, LineCommentTokens, OsWait};
 
-use super::plugins::plugin_host;
+use super::plugins::{load_failure, plugin_host};
 use super::*;
 use crate::host::{
     BufferHost, CommandHost, CursorHost, EventHost, EventShape, LanguageHost, SettingsHost,
@@ -445,7 +445,7 @@ fn an_entry_activates_through_the_host_and_hands_back_its_effects() {
 
 #[test]
 fn an_entry_that_raises_is_contained_and_reported() {
-    let (mut host, _dir) = plugin_host(&[
+    let (mut host, dir) = plugin_host(&[
         (
             "acme/bad/manifest.scm",
             r#"(declare-plugin! "acme/bad" #:commands '("bad-run"))"#,
@@ -465,7 +465,14 @@ fn an_entry_that_raises_is_contained_and_reported() {
         messages(&mut host),
         [(
             Severity::Error,
-            "plugin 'acme/bad' failed to load: boom".to_owned()
+            load_failure(
+                &dir,
+                "acme/bad",
+                "boom",
+                "acme/bad/plugin.scm",
+                (1, 1),
+                "(error \"boom\")"
+            )
         )]
     );
 }

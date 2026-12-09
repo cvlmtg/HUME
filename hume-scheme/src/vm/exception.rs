@@ -18,7 +18,13 @@
 //! guard's frame, its leaving state and the winds it has still to enter
 //! again. Its first round calls the current handler with the object, with
 //! the handler that one was installed over as the current one, or ends the
-//! run when there is none; its second takes what the handler returned.
+//! run when there is none; its second takes what the handler returned. An
+//! error object a handler takes, one a handler procedure is called with or
+//! a guard's selector chose a clause for, records the backtrace of the
+//! frames above the handler's frame, which [`Heap::error_of`] gives a
+//! native that reads the caught object. It records the first such raise
+//! alone, so a handler that raises the object again passes the place of
+//! the error on.
 //! §6.11: the handler is called "with the same dynamic environment as that
 //! of the call to raise, except that the current exception handler is the
 //! one that was in place when the handler being called was installed". A
@@ -258,6 +264,7 @@ impl Vm {
                     });
                     return Ok(self.toward_guard(heap, natives, control, object)?);
                 }
+                self.record_raise(heap, object, installer);
                 self.environment.handlers = outer.handlers;
                 self.running_raise(control).stage = RaiseStage::Handled;
                 let handler = self.stacks[self.stacks.frame(installer).base + HANDLER];
@@ -278,6 +285,7 @@ impl Vm {
             RaiseStage::Select(Toward { guard, .. }) => {
                 let selected = self.stacks.pop();
                 if selected.is_true() {
+                    self.record_raise(heap, object, guard);
                     let height = self.stacks.height();
                     self.drop_frames(guard + 1, height..height);
                     self.stacks
@@ -301,6 +309,26 @@ impl Vm {
                 Ok(self.reenter(heap, natives, control, raised_in)?)
             }
         }
+    }
+
+    /// Records, on `object` when it is an error object that has none, the
+    /// backtrace of the frames above `handler`, the frame of the handler
+    /// that takes its raise. An object raised again keeps the backtrace of
+    /// its first raise, where the error happened.
+    fn record_raise(&self, heap: &mut Heap, object: Value, handler: usize) {
+        let Value::ErrorObject(error_object) = object else {
+            return;
+        };
+        if !heap.error_object(error_object).raised.is_empty() {
+            return;
+        }
+        let above = handler + 1..self.stacks.frame_count();
+        let mut raised = heap.backtrace_room(above.len());
+        // `for_each` folds the frames; `extend` would step them through
+        // `next`, which costs more instructions here.
+        self.backtrace(heap, above)
+            .for_each(|location| raised.push(location));
+        heap.record_raise(error_object, raised);
     }
 
     /// Goes on toward the guard of the running frame, the raise of `object`

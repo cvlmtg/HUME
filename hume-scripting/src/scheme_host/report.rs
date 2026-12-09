@@ -45,8 +45,22 @@ pub(super) fn written(heap: &Heap, value: Value) -> String {
 /// What `(error-text value)` returns: for an error object, its
 /// [`message_line`]; for any other value, the text `display` prints.
 pub(super) fn error_text(heap: &Heap, value: Value) -> String {
+    caught(heap, value, error_line)
+}
+
+/// What a contained failure logs for `value`, the object its handler
+/// caught: for an error object, the [`report`] of its error, whose place is
+/// in the frames above that handler; for any other value, the text
+/// `display` prints.
+pub(super) fn error_report(heap: &Heap, value: Value) -> String {
+    caught(heap, value, report)
+}
+
+/// `text` of the error of the error object `value`, or, for any other
+/// value, the text `display` prints.
+fn caught(heap: &Heap, value: Value, text: fn(&Heap, &Error) -> String) -> String {
     match heap.error_of(value) {
-        Some(error) => error_line(heap, &error),
+        Some(error) => text(heap, &error),
         None => {
             let mut text = String::new();
             print(heap, value, PrintMode::Display, &mut text, usize::MAX);

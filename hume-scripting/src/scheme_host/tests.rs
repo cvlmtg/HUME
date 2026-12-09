@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use hume_core::{BufferId, PaneHandle};
 use hume_platform::dirs::Dirs;
+use hume_platform::path::display_form;
 use hume_scheme::{Arity, Error, LibraryNamePart, Native, Opaque};
 
 use super::*;

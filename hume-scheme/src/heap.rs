@@ -120,7 +120,7 @@ use crate::compiler::Environment;
 use crate::control;
 use crate::embedding::Signature;
 use crate::equivalence::Classes;
-use crate::error::{Error, ErrorKind};
+use crate::error::{Error, ErrorKind, Location};
 use crate::globals::{GlobalSlot, Locations};
 use crate::keywords;
 use crate::lists;
@@ -664,12 +664,15 @@ pub(crate) struct RecordSlot {
     pub(crate) fields: Box<[Value]>,
 }
 
-/// An error object: what made it, its message and the list of its
-/// irritants.
+/// An error object: what made it, its message, the list of its irritants,
+/// and the backtrace of its first raise a handler took, empty until one
+/// does: the entries of the frames above that handler's frame, innermost
+/// first.
 pub(crate) struct ErrorObjectSlot {
     pub(crate) kind: ErrorKind,
     pub(crate) message: Value,
     pub(crate) irritants: Value,
+    pub(crate) raised: Vec<Location>,
 }
 
 /// A mapping: the comparator that orders its keys, the root of the tree
@@ -1087,6 +1090,15 @@ impl Object for RecordSlot {
 
 impl Object for ErrorObjectSlot {
     const REF: fn(SlotRef) -> HeapRef = HeapRef::ErrorObject;
+    const REFERS: bool = false;
+
+    fn payload_bytes(&self) -> usize {
+        self.raised.capacity() * mem::size_of::<Location>()
+    }
+
+    fn give_storage(self, spare: &mut Pools) {
+        spare.give(self.raised);
+    }
 }
 
 impl Object for PromiseSlot {
@@ -2296,7 +2308,10 @@ impl Heap {
     /// The error of the error object `value`, or `None` for a value that is
     /// no error object: its kind, the text `display` gives its message, and
     /// its irritants, as a run reports the error when no handler takes its
-    /// raise. A native reads an error a handler caught through this.
+    /// raise. Its backtrace is that of the first raise of the object a
+    /// handler took, one entry per located frame above that handler's
+    /// frame, innermost first. A native reads an error a handler caught
+    /// through this.
     pub fn error_of(&self, value: Value) -> Option<Error> {
         control::error_of(self, value)
     }
@@ -2598,8 +2613,26 @@ impl Heap {
                 kind,
                 message,
                 irritants,
+                raised: Vec::new(),
             },
         ))
+    }
+
+    /// An empty backtrace with room for `entries` entries, for
+    /// [`Heap::record_raise`].
+    pub(crate) fn backtrace_room(&self, entries: usize) -> Vec<Location> {
+        self.spare
+            .room(entries)
+            .expect("storage for an entry per frame held in memory")
+    }
+
+    /// Records `raised` as the backtrace of the raise of `error_object` a
+    /// handler took.
+    pub(crate) fn record_raise(&mut self, error_object: ErrorObjectHandle, raised: Vec<Location>) {
+        self.error_objects
+            .change(error_object.0, &mut self.live_bytes, |object| {
+                object.raised = raised;
+            });
     }
 
     pub(crate) fn error_object(&self, error_object: ErrorObjectHandle) -> &ErrorObjectSlot {

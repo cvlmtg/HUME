@@ -95,9 +95,10 @@ fn syntax_error_transitions_to_failed() {
     );
 }
 
-/// A failed plugin body's log message names the plugin and the error.
+/// A failed plugin body's log message names the plugin, the error and the
+/// place of the error in the body's file.
 #[test]
-fn failed_activation_message_names_the_plugin_and_the_error() {
+fn failed_activation_message_names_plugin_and_location() {
     let dir = TempDir::new().unwrap();
     let path = write_plugin(&dir, "located.scm", "(define x 1)\n(call-does-not-exist)\n");
     let id = plugin_id("core:located");
@@ -105,7 +106,7 @@ fn failed_activation_message_names_the_plugin_and_the_error() {
     host.registries
         .lazy_registry
         .plugins
-        .insert(id.clone(), PluginState::Declared { path });
+        .insert(id.clone(), PluginState::Declared { path: path.clone() });
 
     let result = host.activate_plugin_inline(&id, 10_000, &mut NullHost);
     assert!(
@@ -124,13 +125,14 @@ fn failed_activation_message_names_the_plugin_and_the_error() {
         matches!(level, hume_core::Severity::Error),
         "must be logged at Error; got: {level:?}"
     );
-    assert!(
-        msg.contains("core:located"),
-        "must name the plugin; got: {msg}"
-    );
-    assert!(
-        msg.contains("call-does-not-exist"),
-        "must name the bad identifier; got: {msg}"
+    assert_eq!(
+        *msg,
+        format!(
+            "plugin 'core:located' failed to load: unbound variable call-does-not-exist\n\
+             {}:2:1\n\
+             (call-does-not-exist)",
+            display_form(&path)
+        )
     );
 }
 

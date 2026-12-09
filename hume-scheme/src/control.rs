@@ -59,7 +59,8 @@ pub(crate) fn uncaught(heap: &Heap, object: Value) -> Error {
 }
 
 /// The error of the error object `object`, as [`uncaught`] gives it, or
-/// `None` for a value that is no error object.
+/// `None` for a value that is no error object. Its backtrace is the one
+/// the object keeps: that of its first raise a handler took.
 pub(crate) fn error_of(heap: &Heap, object: Value) -> Option<Error> {
     let Value::ErrorObject(error_object) = object else {
         return None;
@@ -78,7 +79,8 @@ pub(crate) fn error_of(heap: &Heap, object: Value) -> Option<Error> {
         &mut message,
         MESSAGE_LIMIT,
     );
-    Some(Error::new(message, irritants).of_kind(slot.kind))
+    let error = Error::new(message, irritants).of_kind(slot.kind);
+    Some(slot.raised.iter().cloned().fold(error, Error::at))
 }
 
 /// The bytes of the text of an uncaught error object's message past which

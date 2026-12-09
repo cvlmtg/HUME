@@ -887,3 +887,128 @@ fn an_uncaught_error_message_far_longer_than_its_object_is_cut() {
     assert_eq!(error.message().len(), crate::control::MESSAGE_LIMIT);
     assert!(error.message().starts_with("((((("), "{}", error.message());
 }
+
+/// The backtrace [`Heap::error_of`] gives the error object `source`
+/// evaluates to.
+fn caught_backtrace(interpreter: &mut Interpreter, source: &str) -> Vec<Location> {
+    let object = eval(interpreter, source);
+    let error = interpreter.heap().error_of(object);
+    error.expect("an error object").backtrace().to_vec()
+}
+
+#[test]
+fn a_caught_error_object_is_located_at_the_frames_above_its_handler() {
+    let mut interpreter = Interpreter::new();
+    let part = |source: &str, part: &str| at(Some(span_of(source, part)));
+
+    let inline = "(guard (e (#t e)) (+ 1 (car '())))";
+    assert_eq!(
+        caught_backtrace(&mut interpreter, inline),
+        [part(inline, "(car '())")]
+    );
+
+    let tail_call = "(guard (e (#t e)) (error \"boom\" 1))";
+    assert_eq!(
+        caught_backtrace(&mut interpreter, tail_call),
+        [part(tail_call, "(error \"boom\" 1)")]
+    );
+
+    let handler = "(call/cc (lambda (k) \
+                     (with-exception-handler k (lambda () (+ 1 (vector-ref (vector) 0))))))";
+    assert_eq!(
+        caught_backtrace(&mut interpreter, handler),
+        [part(handler, "(vector-ref (vector) 0)")]
+    );
+
+    // The entries end at the handler's frame: `catching`'s call is under it.
+    let nested = "(define inner (lambda (x) (+ 1 (car x)))) \
+                  (define outer (lambda (x) (+ 1 (inner x)))) \
+                  (define (catching) (guard (e (#t e)) (+ 1 (outer '())))) \
+                  (car (list (catching)))";
+    assert_eq!(
+        caught_backtrace(&mut interpreter, nested),
+        [
+            part(nested, "(car x)"),
+            part(nested, "(inner x)"),
+            part(nested, "(outer '())")
+        ]
+    );
+}
+
+#[test]
+fn a_raise_a_guard_declines_is_located_above_the_handler_that_takes_it() {
+    let mut interpreter = Interpreter::new();
+    let part = |source: &str, part: &str| at(Some(span_of(source, part)));
+    let inner = "(guard (d (#f 0)) (+ 1 (car '())))";
+    let declined = format!("(guard (e (#t e)) (+ 1 {inner}))");
+    assert_eq!(
+        caught_backtrace(&mut interpreter, &declined),
+        [part(&declined, "(car '())"), part(&declined, inner)]
+    );
+}
+
+#[test]
+fn an_error_object_raised_again_keeps_the_place_of_its_first_raise() {
+    let mut interpreter = Interpreter::new();
+    let part = |source: &str, part: &str| at(Some(span_of(source, part)));
+    let first = "(define saved (guard (e (#t e)) (error \"first\")))";
+    eval(&mut interpreter, first);
+    let origin = part(first, "(error \"first\")");
+
+    let again = "(guard (e (#t e)) (+ 1 (raise saved)))";
+    assert_eq!(
+        caught_backtrace(&mut interpreter, again),
+        std::slice::from_ref(&origin)
+    );
+
+    // No handler takes the raise a clause makes of the object it caught:
+    // the run reports the first raise's place, then the frames of this one.
+    let passed_on = "(guard (e (#t (raise e))) (+ 1 (car '())))";
+    let error = eval_error(&mut interpreter, passed_on);
+    assert_eq!(
+        error.backtrace(),
+        [
+            part(passed_on, "(car '())"),
+            part(passed_on, "(raise e)"),
+            at(Some(0..passed_on.len()))
+        ]
+    );
+
+    let uncaught = "(+ 1 (raise saved))";
+    assert_eq!(
+        eval_error(&mut interpreter, uncaught).backtrace(),
+        [origin, part(uncaught, "(raise saved)")]
+    );
+}
+
+#[test]
+fn a_caught_error_of_a_loaded_file_is_located_in_the_file() {
+    let mut interpreter = Interpreter::new();
+    let unbound = "(define a 1)\n(missing a)";
+    let broken = "(define a 1)\n(car";
+    serve_loads(
+        &mut interpreter,
+        &[("unbound.scm", unbound), ("broken.scm", broken)],
+    );
+    let in_file = |name: &str, span| Location::new(Source::new(name, ""), Some(span));
+
+    let load = "(guard (e (#t e)) (load \"unbound.scm\"))";
+    assert_eq!(
+        caught_backtrace(&mut interpreter, load),
+        [
+            in_file("unbound.scm", span_of(unbound, "(missing a)")),
+            at(Some(span_of(load, "(load \"unbound.scm\")")))
+        ]
+    );
+
+    // An unterminated list is reported where it opens.
+    let open = span_of(broken, "(car").start;
+    let load = "(guard (e (#t e)) (load \"broken.scm\"))";
+    assert_eq!(
+        caught_backtrace(&mut interpreter, load),
+        [
+            in_file("broken.scm", open..open),
+            at(Some(span_of(load, "(load \"broken.scm\")")))
+        ]
+    );
+}

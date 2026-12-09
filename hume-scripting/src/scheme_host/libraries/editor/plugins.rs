@@ -12,7 +12,9 @@ use crate::procedures::plugins::{self, LoadStep, declare_arg_label};
 use crate::scheme_host::libraries::{
     Layers, keyword, raise, string_list, string_or_absent, supplied, text_or_absent,
 };
-use crate::scheme_host::{EnvironmentOwner, ScriptCtx, ScriptEmbedding, convert, decode, keep};
+use crate::scheme_host::{
+    EnvironmentOwner, ScriptCtx, ScriptEmbedding, convert, decode, keep, report,
+};
 use crate::value::ScriptValue;
 
 const ENTRY: NamedParameter = keyword("entry");
@@ -66,6 +68,7 @@ pub(in crate::scheme_host) const PRIVATE: &[Native<ScriptEmbedding>] = &[
         Arity::Exactly(2),
         finish_manifest_load,
     ),
+    Native::<ScriptEmbedding>::new("%error-report", Arity::Exactly(1), error_report),
     Native::<ScriptEmbedding>::new("%lazy-command-owner", Arity::Exactly(1), lazy_command_owner),
     Native::<ScriptEmbedding>::new("%entry-loaded?", Arity::Exactly(2), entry_loaded),
     Native::<ScriptEmbedding>::new("%environment", Arity::Exactly(1), environment),
@@ -208,9 +211,20 @@ fn begin_lazy_activation(
     Ok(string_or_absent(heap, path))
 }
 
+/// `(%error-report value)`: see [`report::error_report`]. The text a
+/// plugin's failed body or manifest is logged with.
+fn error_report(
+    _: &mut ScriptCtx<'_>,
+    heap: &mut Heap,
+    arguments: &[Value],
+) -> Result<Value, Error> {
+    let text = report::error_report(heap, arguments[0]);
+    Ok(Value::String(heap.alloc_string(text)))
+}
+
 /// `(%finish-lazy-activation! failure)`: see
-/// [`plugins::finish_lazy_activation`]. `failure` is `#f` or the text of what
-/// the body raised.
+/// [`plugins::finish_lazy_activation`]. `failure` is `#f` or the report of
+/// what the body raised.
 fn finish_lazy_activation(
     ctx: &mut ScriptCtx<'_>,
     heap: &mut Heap,

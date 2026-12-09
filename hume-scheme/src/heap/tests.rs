@@ -2370,3 +2370,26 @@ fn a_dead_trie_nodes_children_serve_the_next_node_of_their_count() {
     assert_eq!(hashes(&heap.trie_node(node).children), [2, 3]);
     assert_eq!(heap.live_bytes, mem::size_of::<Slot<TrieNode>>() + BYTES);
 }
+
+#[test]
+fn a_dead_error_objects_backtrace_storage_serves_the_next_backtrace_of_its_size() {
+    let mut heap = Heap::default();
+    let dead = heap.alloc_error_object(ErrorKind::Other, Value::Unspecified, Value::EmptyList);
+    let mut raised = heap.backtrace_room(2);
+    raised.push(crate::testing::at(Some(0..1)));
+    heap.record_raise(dead, raised);
+    let storage = 2 * mem::size_of::<Location>();
+    assert_eq!(
+        heap.live_bytes,
+        mem::size_of::<Slot<ErrorObjectSlot>>() + storage
+    );
+
+    heap.collect_as(Collection::Young, []);
+    assert_eq!(heap.live_bytes, 0);
+    assert_eq!(heap.spare_storage_bytes(), storage);
+
+    let next = heap.backtrace_room(2);
+    assert_eq!(heap.spare_storage_bytes(), 0);
+    assert!(next.is_empty(), "the dead object's entries are dropped");
+    assert_eq!(next.capacity(), 2);
+}

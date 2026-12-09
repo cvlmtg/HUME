@@ -411,12 +411,14 @@ fn failed_third_party_load_does_not_block_plum_declared_afterward() {
     };
     ed.init_scripting(&mut Default::default());
 
-    // The failed load must still be reported, not silently swallowed.
+    // The failed load must still be reported, at the place of the error in
+    // the plugin's file.
     assert!(
-        ed.state
-            .message_log
-            .entries()
-            .any(|e| e.severity == Severity::Error && e.text.contains("user/broken")),
+        ed.state.message_log.entries().any(|e| {
+            e.severity == Severity::Error
+                && e.text.contains("user/broken")
+                && e.text.contains("plugin.scm:1:1\n(call-does-not-exist)")
+        }),
         "the failed plugin's error must still be reported; messages: {:?}",
         ed.state
             .message_log

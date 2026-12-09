@@ -43,7 +43,8 @@
 //!   `%environment` makes for its plugin, so a plugin's definitions
 //!   are in no other plugin's environment and not in the caller's. An entry
 //!   that raises is contained: its failure is recorded for the run to
-//!   report, and the run goes on.
+//!   report, with the place of the error in the plugin's code, and the run
+//!   goes on.
 //!
 //! It also holds what only the host calls, handed over with
 //! `%host-procedures!` when the library loads: the activation of a plugin

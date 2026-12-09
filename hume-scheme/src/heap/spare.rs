@@ -9,7 +9,8 @@
 //! what sizes a new payload asks [`Spare::room`] first.
 //!
 //! Storage is kept by size class and serves a request of its class alone.
-//! A string's buffer is classed by its capacity, and a boxed slice, which
+//! A buffer, which holds a string's characters or the entries of an error
+//! object's backtrace, is classed by its capacity, and a boxed slice, which
 //! is as long as its storage, by its length.
 //! Every collection drops what is left, then its sweep fills the lists, up
 //! to [`COLLECTION_FLOOR`] bytes: the heap allocates no more than that
@@ -26,6 +27,7 @@ use std::collections::TryReserveError;
 use std::ops::Range;
 
 use super::{COLLECTION_FLOOR, Child, OutOfMemory, Variable, give_back_spare};
+use crate::error::Location;
 use crate::value::Value;
 
 /// The bytes one size class of a buffer spans: the step a system
@@ -102,7 +104,8 @@ impl<T> Pool<Box<[T]>> {
 }
 
 /// Storage that holds up to a capacity of units and is filled from empty:
-/// a string's characters at one width.
+/// a string's characters at one width, or the entries of an error object's
+/// backtrace.
 pub(super) trait Buffer: Default {
     /// The bytes of one unit.
     const UNIT: usize;
@@ -177,6 +180,26 @@ impl Buffer for Vec<char> {
     }
 }
 
+impl Buffer for Vec<Location> {
+    const UNIT: usize = size_of::<Location>();
+
+    fn pool(pools: &mut Pools) -> &mut Pool<Self> {
+        &mut pools.locations
+    }
+
+    fn capacity(&self) -> usize {
+        self.capacity()
+    }
+
+    fn clear(&mut self) {
+        self.clear();
+    }
+
+    fn try_reserve_exact(&mut self, units: usize) -> Result<(), TryReserveError> {
+        self.try_reserve_exact(units)
+    }
+}
+
 /// An element of a payload of fixed length, held as a boxed slice.
 pub(crate) trait Pooled: Copy {
     fn pool(pools: &mut Pools) -> &mut Pool<Box<[Self]>>;
@@ -212,6 +235,7 @@ pub(crate) struct Pools {
     ascii: Pool<String>,
     units: Pool<Vec<u16>>,
     chars: Pool<Vec<char>>,
+    locations: Pool<Vec<Location>>,
     values: Pool<Box<[Value]>>,
     variables: Pool<Box<[Variable]>>,
     children: Pool<Box<[Child]>>,
@@ -228,6 +252,7 @@ impl Pools {
             ascii,
             units,
             chars,
+            locations,
             values,
             variables,
             children,
@@ -237,6 +262,7 @@ impl Pools {
         ascii.clear();
         units.clear();
         chars.clear();
+        locations.clear();
         values.clear();
         variables.clear();
         children.clear();
@@ -251,6 +277,7 @@ impl Pools {
             ascii,
             units,
             chars,
+            locations,
             values,
             variables,
             children,
@@ -260,6 +287,7 @@ impl Pools {
         ascii.trim();
         units.trim();
         chars.trim();
+        locations.trim();
         values.trim();
         variables.trim();
         children.trim();
@@ -308,6 +336,7 @@ impl Pools {
             ascii,
             units,
             chars,
+            locations,
             values,
             variables,
             children,
@@ -317,6 +346,7 @@ impl Pools {
         ascii.storages().map(String::capacity).sum::<usize>()
             + units.storages().map(Vec::capacity).sum::<usize>() * size_of::<u16>()
             + chars.storages().map(Vec::capacity).sum::<usize>() * size_of::<char>()
+            + locations.storages().map(Vec::capacity).sum::<usize>() * size_of::<Location>()
             + values.bytes()
             + variables.bytes()
             + children.bytes()

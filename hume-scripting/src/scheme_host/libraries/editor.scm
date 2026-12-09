@@ -26,7 +26,7 @@
   (define (%activate-plugin-inline! plugin entry)
     (let ((path (%begin-lazy-activation! plugin entry)))
       (when path
-        (guard (e (#t (%finish-lazy-activation! (error-text e))))
+        (guard (e (#t (%finish-lazy-activation! (%error-report e))))
           (%load-into-environment path plugin)
           (%finish-lazy-activation! #f)))))
 
@@ -49,7 +49,7 @@
     (let ((next (%load-plugin! name config ref)))
       (cond
         ((string? next)
-         (guard (e (#t (%finish-manifest-load! name (error-text e))))
+         (guard (e (#t (%finish-manifest-load! name (%error-report e))))
            (%load-into-environment next name)
            (%finish-manifest-load! name #f)))
         (next (%activate-plugin-inline! name #f)))))

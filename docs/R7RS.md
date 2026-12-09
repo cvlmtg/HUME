@@ -224,7 +224,8 @@ error object, so `guard` and `with-exception-handler` catch errors from Rust as
 they catch errors from Scheme. A native raises an error `file-error?` holds for
 with `Error::file`. An error no handler catches reaches the embedder
 with its message, its irritants and a backtrace of source spans, and `Heap::error_of`
-reads the same message and irritants from an error object a handler caught. The code
+reads the same message and irritants from an error object a handler caught, with the
+backtrace of the frames above that handler's. The code
 compiled from a text keeps the text, the one the reader already copied, so each entry
 gives its source's name, its byte range and, from the text, the line and the column
 in characters it starts at with the text of that line, which an embedder shows as it

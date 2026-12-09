@@ -727,11 +727,12 @@ impl Vm {
 
     /// The error that ends the run for the raise of `object`, which no
     /// handler took, located at the outermost `active` frames, those that
-    /// were active when the raise found no handler.
+    /// were active when the raise found no handler, after the backtrace an
+    /// error object keeps of an earlier raise a handler took.
     fn failed(&self, heap: &Heap, object: Value, active: usize) -> Failed {
         let uncaught = crate::control::uncaught(heap, object);
         Failed(Halt::Error(
-            self.backtrace(heap, active).fold(uncaught, Error::at),
+            self.backtrace(heap, 0..active).fold(uncaught, Error::at),
         ))
     }
 
@@ -2143,7 +2144,7 @@ impl Vm {
         self.stats.library_calls += 1;
     }
 
-    /// The entries of the outermost `active` frames, innermost first: a
+    /// The entries of `frames`, a range of frame indices, innermost first: a
     /// closure frame at its instruction in progress, a loop or control frame
     /// at the call it took the place of, an evaluation frame at its work in
     /// progress, after the locations of the error its round returned. A loop
@@ -2153,9 +2154,9 @@ impl Vm {
     fn backtrace<'a>(
         &'a self,
         heap: &'a Heap,
-        active: usize,
+        frames: Range<usize>,
     ) -> impl Iterator<Item = Location> + 'a {
-        (0..active)
+        frames
             .rev()
             .filter_map(|index| self.stacks.get(index))
             .flat_map(|frame| self.stacks.entries(frame, heap))

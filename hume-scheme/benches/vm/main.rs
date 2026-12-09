@@ -1,5 +1,5 @@
 //! Times the workloads in [`workloads`] on hume-scheme and on Steel 0.8.3,
-//! the interpreter HUME's scripting runs on.
+//! the baseline hume-scheme is measured against.
 //!
 //! `cargo bench -p hume-scheme --bench vm` runs every workload on every
 //! engine, each in a process of its own under macOS's `/usr/bin/time -l`,

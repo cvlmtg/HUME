@@ -199,14 +199,83 @@ fn a_manifest_declares_the_lazy_command_and_the_entry_loads_on_call() {
     );
 }
 
+/// The message of a load of `plugin` that failed with `error` at `place`,
+/// a line and a column of `file`, a path under `dir`'s `plugins/`, whose
+/// line reads `line_text`.
+pub(super) fn load_failure(
+    dir: &tempfile::TempDir,
+    plugin: &str,
+    error: &str,
+    file: &str,
+    place: (usize, usize),
+    line_text: &str,
+) -> String {
+    let path = display_form(&dir.path().join("plugins").join(file));
+    let (line, column) = place;
+    format!("plugin '{plugin}' failed to load: {error}\n{path}:{line}:{column}\n{line_text}")
+}
+
+#[test]
+fn a_contained_failure_names_the_place_in_the_plugins_own_file() {
+    let (mut host, dir) = plugin_host(&[
+        (
+            "acme/body/plugin.scm",
+            "(define x 1)\n(call! \"no-such-command\")\n",
+        ),
+        (
+            "acme/manifest/manifest.scm",
+            "(define y 2)\n  (error \"boom\" y)\n",
+        ),
+        ("acme/broken/plugin.scm", "(define z 3)\n(car"),
+    ]);
+    let mut store = CommandStoreHost::default();
+    init(
+        &mut host,
+        &mut store,
+        r#"(load-plugin! "acme/body") (load-plugin! "acme/manifest") (load-plugin! "acme/broken")"#,
+    )
+    .outcome
+    .expect("the run goes on");
+    assert_eq!(
+        errors(&mut host),
+        [
+            // `call!` is written in Scheme: the place is the body's call of it.
+            load_failure(
+                &dir,
+                "acme/body",
+                "unknown command 'no-such-command'",
+                "acme/body/plugin.scm",
+                (2, 1),
+                "(call! \"no-such-command\")"
+            ),
+            load_failure(
+                &dir,
+                "acme/manifest",
+                "boom 2",
+                "acme/manifest/manifest.scm",
+                (2, 3),
+                "  (error \"boom\" y)"
+            ),
+            load_failure(
+                &dir,
+                "acme/broken",
+                "unterminated list",
+                "acme/broken/plugin.scm",
+                (2, 1),
+                "(car"
+            ),
+        ]
+    );
+}
+
 #[test]
 fn a_raising_entry_is_contained_and_rolled_back_and_the_run_goes_on() {
-    let (mut host, _dir) = plugin_host(&[(
-        "acme/boom/plugin.scm",
-        r#"(define-command! "boom-run" "doc" (lambda () 1))
+    let body = r#"(define-command! "boom-run" "doc" (lambda () 1))
            (bind-key! 'normal "q" "boom-run")
-           (error "boom" 1)"#,
-    )]);
+           (error "boom" 1)"#;
+    let raising = body.lines().nth(2).expect("the body has three lines");
+    let column = raising.len() - raising.trim_start().len() + 1;
+    let (mut host, dir) = plugin_host(&[("acme/boom/plugin.scm", body)]);
     let mut store = CommandStoreHost::default();
     let ran = init(
         &mut host,
@@ -223,7 +292,14 @@ fn a_raising_entry_is_contained_and_rolled_back_and_the_run_goes_on() {
     assert_eq!(status(&host, "acme/boom"), Some(PluginStatus::Failed));
     assert_eq!(
         errors(&mut host),
-        ["plugin 'acme/boom' failed to load: boom 1"]
+        [load_failure(
+            &dir,
+            "acme/boom",
+            "boom 1",
+            "acme/boom/plugin.scm",
+            (3, column),
+            raising
+        )]
     );
 }
 
@@ -274,12 +350,12 @@ fn an_entry_that_does_not_read_and_an_entry_that_is_gone_fail_as_one_that_raises
 
 #[test]
 fn a_manifest_that_declares_a_missing_entry_file_fails_and_the_run_goes_on() {
-    let (mut host, _dir) = plugin_host(&[
-        (
-            "acme/miss/manifest.scm",
-            r#"(declare-plugin! "acme/miss" #:commands '("miss-run"))
-               (declare-plugin! "acme/miss" #:entry "other.scm" #:commands '("miss-other"))"#,
-        ),
+    let manifest = r#"(declare-plugin! "acme/miss" #:commands '("miss-run"))
+               (declare-plugin! "acme/miss" #:entry "other.scm" #:commands '("miss-other"))"#;
+    let declaring = manifest.lines().nth(1).expect("the manifest has two lines");
+    let column = declaring.len() - declaring.trim_start().len() + 1;
+    let (mut host, dir) = plugin_host(&[
+        ("acme/miss/manifest.scm", manifest),
         ("acme/miss/plugin.scm", "1"),
     ]);
     let mut store = CommandStoreHost::default();
@@ -289,7 +365,14 @@ fn a_manifest_that_declares_a_missing_entry_file_fails_and_the_run_goes_on() {
     assert!(!the_command_exists(&store, "miss-run"));
     assert_eq!(
         errors(&mut host),
-        ["plugin 'acme/miss' failed to load: 'acme/miss' has no entry file 'other.scm'"]
+        [load_failure(
+            &dir,
+            "acme/miss",
+            "'acme/miss' has no entry file 'other.scm'",
+            "acme/miss/manifest.scm",
+            (2, column),
+            declaring
+        )]
     );
 }
 
