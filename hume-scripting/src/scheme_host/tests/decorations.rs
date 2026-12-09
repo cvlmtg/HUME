@@ -209,6 +209,78 @@ fn set_virtual_lines_fits_the_segments_to_the_text_and_defaults_side_and_scope()
     );
 }
 
+/// A virtual line's display lines come from wrapping, never from its text,
+/// so a line break in it is refused. A tab and any other control character
+/// reach the host as they are: the engine expands the one and draws the
+/// other as its codepoint.
+#[test]
+fn set_virtual_lines_refuses_a_line_break_and_keeps_a_tab_and_a_control_character() {
+    let (mut host, mut editor) = host_decorating();
+    let call = |text: &str| {
+        format!(
+            "(set-virtual-lines! (open-pane) \"diag\" (list {}))",
+            hash(&format!("'line 0 'text {text}"))
+        )
+    };
+    for text in [r#""- a\n- b""#, r#""a\rb""#] {
+        assert_eq!(
+            refusal_on(&mut host, &mut editor, &call(text)),
+            "'text must not contain a newline (virtual lines render as a single line)",
+            "{text}"
+        );
+    }
+    assert!(editor.calls.is_empty());
+    run_on(&mut host, &mut editor, &call(r#""\tx\ay""#));
+    let [Call::SetVirtualLines { lines, .. }] = &editor.calls[..] else {
+        panic!("one call: {:?}", editor.calls);
+    };
+    assert_eq!(lines[0].1.content.text(), "\tx\u{7}y");
+}
+
+#[test]
+fn set_virtual_lines_refuses_a_side_and_a_segment_it_cannot_read_by_its_place() {
+    let (mut host, mut editor) = host_decorating();
+    let fine = hash("'line 0 'text \"abc\"");
+    let with_segments = |segments: &str| {
+        format!(
+            "(set-virtual-lines! (open-pane) \"diag\" (list {fine} {}))",
+            hash(&format!(
+                "'line 1 'text \"abc\" 'segments (list {} {segments})",
+                hash("'start-char-col 1 'end-char-col 2 'scope \"a\"")
+            ))
+        )
+    };
+    for (call, expected) in [
+        (
+            with_segments(&hash("'start-char-col 0 'end-char-col 1 'scope 5")),
+            "lines 1 'segments 1 'scope: expected a string 5",
+        ),
+        (
+            with_segments(&hash("'start-char 0 'end-char-col 1 'scope \"x\"")),
+            "lines 1 'segments 1: unknown key 'start-char, expected one of 'start-char-col \
+             'end-char-col 'scope",
+        ),
+        (
+            with_segments(&hash("'start-char-col 0 'end-char-col 1")),
+            "lines 1 'segments 1: missing 'scope",
+        ),
+        (
+            format!(
+                "(set-virtual-lines! (open-pane) \"diag\" (list {}))",
+                hash("'line 0 'text \"x\" 'side 'above")
+            ),
+            "lines 0 'side: expected 'before or 'after above",
+        ),
+    ] {
+        assert_eq!(
+            refusal_on(&mut host, &mut editor, &call),
+            expected,
+            "{call}"
+        );
+    }
+    assert!(editor.calls.is_empty());
+}
+
 #[test]
 fn set_virtual_lines_names_a_segment_that_does_not_fit_by_its_place() {
     let (mut host, mut editor) = host_decorating();
@@ -405,6 +477,29 @@ fn set_conceals_checks_each_entry_against_the_others_and_the_text() {
         );
     }
     assert!(editor.calls.is_empty());
+}
+
+/// Only a control character is refused: a glyph of several codepoints
+/// reaches the gutter as it is.
+#[test]
+fn set_signs_accepts_a_glyph_of_several_codepoints() {
+    let (mut host, mut editor) = host_decorating();
+    run_on(
+        &mut host,
+        &mut editor,
+        &format!(
+            "(set-signs! (open-pane) \"lint\" (list {}))",
+            hash("'line 0 'text \"e\\x301;\" 'scope \"ui.sign\"")
+        ),
+    );
+    assert_eq!(
+        editor.calls,
+        [Call::SetSigns {
+            source: "lint".to_owned(),
+            buffer: editor.first_buffer(),
+            signs: vec![(one(0), "e\u{301}".to_owned(), "ui.sign".to_owned())],
+        }]
+    );
 }
 
 /// A sign is drawn in one fixed-width cell run of the gutter, where a tab
@@ -853,20 +948,18 @@ fn the_diagnostic_reads_refuse_a_severity_that_is_no_severity_and_a_range_that_i
 #[test]
 fn diagnostic_glyph_is_the_mark_of_each_severity() {
     let (mut host, mut editor) = host_decorating();
-    let mut glyphs = Vec::new();
-    for severity in DiagSeverity::ALL {
-        let glyph = text_on(
-            &mut host,
-            &mut editor,
-            &format!("(diagnostic-glyph '{})", severity.name()),
-        )
-        .expect("a glyph is a string");
-        assert_eq!(glyph, severity.glyph());
-        glyphs.push(glyph);
-    }
-    glyphs.sort();
-    glyphs.dedup();
-    assert_eq!(glyphs.len(), DiagSeverity::ALL.len());
+    let glyphs: Vec<String> = ["error", "warning", "info", "hint"]
+        .into_iter()
+        .map(|severity| {
+            text_on(
+                &mut host,
+                &mut editor,
+                &format!("(diagnostic-glyph '{severity})"),
+            )
+            .expect("a glyph is a string")
+        })
+        .collect();
+    insta::assert_snapshot!(glyphs.join(" "), @"✘ ⚠ ℹ ·");
     assert_eq!(
         refusal_on(&mut host, &mut editor, "(diagnostic-glyph 'loud)"),
         "severity: expected 'error, 'warning, 'info, or 'hint loud"

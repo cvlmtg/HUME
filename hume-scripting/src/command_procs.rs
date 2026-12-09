@@ -77,7 +77,7 @@ impl MappableProc {
 }
 
 /// A `define-typed-command!` proc. It has no `proc`: its value leaves
-/// only through [`CommandProc::proc`], which takes the `SchemeHost` a
+/// only through `CommandProc::proc`, which takes the `SchemeHost` a
 /// native never holds, so `call!` (which resolves a name inside the VM)
 /// cannot reach a `:`-only command.
 #[derive(Clone, Debug)]

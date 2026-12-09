@@ -353,6 +353,12 @@ fn set_scope_styles_refuses_a_bad_entry_whole_with_the_place_of_the_fault() {
             "styles 0 'modifiers: expected a symbol \"bold\"",
         ),
         (
+            format!(
+                "(set-scope-styles! (list (hashmap {c} 'scope \"a\" 'underline (hashmap {c} 'style \"curl\"))))"
+            ),
+            "styles 0 'underline 'style: expected a symbol \"curl\"",
+        ),
+        (
             "(set-scope-styles! 5)".to_owned(),
             "styles: expected a proper list 5",
         ),
@@ -368,4 +374,31 @@ fn set_scope_styles_refuses_a_bad_entry_whole_with_the_place_of_the_fault() {
         );
     }
     assert!(editor.calls.is_empty());
+}
+
+/// A write ranks by the code that makes it: a plugin body's is the
+/// plugin's, whatever session runs the body.
+#[test]
+fn option_and_scope_style_writes_of_a_plugin_body_carry_the_plugins_origin() {
+    let mut host = editor_host();
+    let mut editor = RecordingHost::new();
+    host.attribution.push_body(entry());
+    run_on(
+        &mut host,
+        &mut editor,
+        r#"(set-option! "a" 1)
+           (set-buffer-option! (open-pane) "indent-width" 8)
+           (set-scope-styles! (list (hashmap (make-default-comparator) 'scope "comment")))"#,
+    );
+    let origins: Vec<ConfigOrigin> = editor
+        .calls
+        .iter()
+        .map(|call| match call {
+            Call::SetGlobalOption { origin, .. }
+            | Call::SetBufferOption { origin, .. }
+            | Call::SetScopeStyles { origin, .. } => *origin,
+            other => panic!("{other:?} is no write of the three"),
+        })
+        .collect();
+    assert_eq!(origins, [ConfigOrigin::Plugin; 3]);
 }

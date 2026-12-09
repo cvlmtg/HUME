@@ -190,9 +190,9 @@ fn close_buffer_errors_in_init_mode() {
     let err = h
         .eval_source("(close-buffer! (quote ()))", &mut mock)
         .unwrap_err();
-    assert!(
-        err.contains("not available during init evaluation"),
-        "got: {err}",
+    assert_eq!(
+        err,
+        "not available during init evaluation\nsource:1:1\n(close-buffer! (quote ()))"
     );
 }
 
@@ -204,9 +204,10 @@ fn switch_to_buffer_errors_in_init_mode() {
     let err = h
         .eval_source("(switch-to-buffer! (quote ()) (quote ()))", &mut mock)
         .unwrap_err();
-    assert!(
-        err.contains("not available during init evaluation"),
-        "got: {err}",
+    assert_eq!(
+        err,
+        "not available during init evaluation\nsource:1:1\n\
+         (switch-to-buffer! (quote ()) (quote ()))"
     );
 }
 
@@ -220,26 +221,23 @@ fn language_builtins_error_on_stale_buffer_id() {
     let mut mock = MockHost::new();
     let bid = ScriptValue::Pane(PaneHandle::buffer_only(BufferId::default()));
 
-    h.eval_source(
-        r#"(define-command! "q-lang" "" (lambda (bid) (get-buffer-option bid "language")))
-           (define-command! "set-lang" "" (lambda (bid) (set-buffer-option! bid "language" "rust")))"#,
-        &mut mock,
-    )
-    .unwrap();
+    let source = r#"(define-command! "q-lang" "" (lambda (bid) (get-buffer-option bid "language")))
+           (define-command! "set-lang" "" (lambda (bid) (set-buffer-option! bid "language" "rust")))"#;
+    h.eval_source(source, &mut mock).unwrap();
+    // The report places the refusal at the call that made it.
+    let refused_at = |line_number: usize, call: &str| {
+        let line = source.lines().nth(line_number - 1).expect("the line");
+        let column = line.find(call).expect("the line holds the call") + 1;
+        format!("pane: invalid buffer id BufferId(null)\nsource:{line_number}:{column}\n{line}")
+    };
 
     let err = h
         .call_script_cmd_by_name("q-lang", vec![bid.clone()], &mut mock)
         .unwrap_err();
-    assert!(
-        err.message.contains("pane: invalid buffer id"),
-        "get-buffer-option must reject a stale id; got: {err}"
-    );
+    assert_eq!(err.message, refused_at(1, "(get-buffer-option"));
 
     let err = h
         .call_script_cmd_by_name("set-lang", vec![bid], &mut mock)
         .unwrap_err();
-    assert!(
-        err.message.contains("pane: invalid buffer id"),
-        "set-buffer-option! must reject a stale id; got: {err}"
-    );
+    assert_eq!(err.message, refused_at(2, "(set-buffer-option!"));
 }

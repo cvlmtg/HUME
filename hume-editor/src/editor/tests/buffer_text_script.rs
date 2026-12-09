@@ -146,12 +146,10 @@ fn buffer_lines_range_missing_an_end_raises() {
     ed.scripting = Some(host);
     type_cmd(&mut ed, ":probe");
 
-    let entries: Vec<_> = ed.state.message_log.entries().cloned().collect();
+    let errors = error_log(&ed);
     assert!(
-        entries.iter().any(|e| e.severity == Severity::Error
-            && e.text.contains("#:range")
-            && e.text.contains("missing 'end-line")),
-        "a range without 'end-line must raise naming it, got: {entries:?}"
+        raised_by(&errors, "buffer-lines", "#:range: missing 'end-line"),
+        "a range without 'end-line must raise naming it, got: {errors:?}"
     );
 }
 
@@ -278,8 +276,11 @@ fn buffer_text_range_past_the_end_raises() {
     let errors =
         buffer_text_range_errors("(hashmap (make-default-comparator) 'start-char 1 'end-char 9)");
     assert!(
-        errors.iter().any(|e| e.contains("buffer-text")
-            && e.contains("#:range end: offset 9 is past the end of the buffer (4 chars)")),
+        raised_by(
+            &errors,
+            "buffer-text",
+            "#:range end: offset 9 is past the end of the buffer (4 chars)"
+        ),
         "got: {errors:?}"
     );
 }
@@ -289,9 +290,7 @@ fn buffer_text_range_ending_before_it_starts_raises() {
     let errors =
         buffer_text_range_errors("(hashmap (make-default-comparator) 'start-char 3 'end-char 1)");
     assert!(
-        errors
-            .iter()
-            .any(|e| e.contains("buffer-text") && e.contains("#:range 3..1 ends before it starts")),
+        raised_by(&errors, "buffer-text", "#:range 3..1 ends before it starts"),
         "got: {errors:?}"
     );
 }
@@ -300,9 +299,7 @@ fn buffer_text_range_ending_before_it_starts_raises() {
 fn buffer_text_range_missing_an_end_raises() {
     let errors = buffer_text_range_errors("(hashmap (make-default-comparator) 'start-char 1)");
     assert!(
-        errors
-            .iter()
-            .any(|e| e.contains("#:range") && e.contains("missing 'end-char")),
+        raised_by(&errors, "buffer-text", "#:range: missing 'end-char"),
         "got: {errors:?}"
     );
 }

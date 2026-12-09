@@ -67,7 +67,10 @@ fn bind_key_invalid_key_sequence_errors() {
     let err = h
         .eval_source("(bind-key! 'normal \"boguskey\" \"cmd\")", &mut mock)
         .unwrap_err();
-    assert!(!err.is_empty(), "expected error for unknown key 'boguskey'");
+    assert_eq!(
+        err,
+        "unrecognised key name 'boguskey'\nsource:1:1\n(bind-key! 'normal \"boguskey\" \"cmd\")"
+    );
 }
 
 // ── load-plugin! path resolution ────────────────────────────────────────────
@@ -300,7 +303,7 @@ fn configure_statusline_reads_back_as_the_sections_written() {
 }
 
 #[test]
-fn set_option_statusline_takes_the_hash_get_option_returns() {
+fn set_option_statusline_takes_the_hashmap_get_option_returns() {
     use hume_editor::statusline::StatusElement;
     let mut mock = MockHost::new();
     let mut h = host();
@@ -333,7 +336,7 @@ fn a_statusline_given_as_text_raises() {
 }
 
 #[test]
-fn a_statusline_hash_needs_all_three_sections() {
+fn a_statusline_hashmap_needs_all_three_sections() {
     let mut mock = MockHost::new();
     let mut h = host();
 
@@ -347,7 +350,7 @@ fn a_statusline_hash_needs_all_three_sections() {
 }
 
 #[test]
-fn only_the_statusline_takes_a_sections_hash() {
+fn only_the_statusline_takes_a_sections_hashmap() {
     let mut mock = MockHost::new();
     let mut h = host();
 

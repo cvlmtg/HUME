@@ -668,6 +668,53 @@ fn error_log(ed: &Editor) -> Vec<String> {
     log_at(ed, Severity::Error)
 }
 
+/// What the report of a script error names: its message, and the
+/// expression it places the error at, which is the call that raised it.
+/// The expression is read from the report's source line at the report's
+/// column, up to the parenthesis that closes it.
+fn raised(report: &str) -> (String, String) {
+    placed(report).unwrap_or_else(|| panic!("the report names no place: {report}"))
+}
+
+/// Whether an error of `errors` says `message` and was raised by a call of
+/// `procedure`.
+fn raised_by(errors: &[String], procedure: &str, message: &str) -> bool {
+    let call = format!("({procedure} ");
+    errors
+        .iter()
+        .filter_map(|error| placed(error))
+        .any(|(said, at)| said.contains(message) && at.starts_with(&call))
+}
+
+/// [`raised`], or `None` for a report that names no place.
+fn placed(report: &str) -> Option<(String, String)> {
+    let mut lines = report.lines();
+    let message = lines.next()?;
+    let (place, source) = (lines.next()?, lines.next()?);
+    let column: usize = place.rsplit(':').next()?.parse().ok()?;
+    let mut depth = 0usize;
+    let mut in_string = false;
+    let mut escaped = false;
+    let mut expression = String::new();
+    for c in source.chars().skip(column - 1) {
+        expression.push(c);
+        match c {
+            _ if escaped => escaped = false,
+            '\\' if in_string => escaped = true,
+            '"' => in_string = !in_string,
+            '(' if !in_string => depth += 1,
+            ')' if !in_string => {
+                depth -= 1;
+                if depth == 0 {
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    Some((message.to_owned(), expression))
+}
+
 /// The text of every warning in the message log, oldest first.
 fn warning_log(ed: &Editor) -> Vec<String> {
     log_at(ed, Severity::Warning)

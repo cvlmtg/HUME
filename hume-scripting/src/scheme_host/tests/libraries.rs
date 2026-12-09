@@ -388,6 +388,17 @@ fn a_word_diff_lists_the_changed_words_with_char_offsets_and_texts() {
                   (string=? (hashmap-ref hunk 'old-text) "")
                   (string=? (hashmap-ref hunk 'new-text) "b ")))"#,
     );
+    // A pure deletion: the new side is empty.
+    holds(
+        &mut host,
+        r#"(let ((hunk (car (hashmap-ref (diff-words "a big c" "a c") 'hunks))))
+             (and (= (hashmap-ref hunk 'old-start-char) 2)
+                  (= (hashmap-ref hunk 'old-end-char) 6)
+                  (= (hashmap-ref hunk 'new-start-char) 2)
+                  (= (hashmap-ref hunk 'new-end-char) 2)
+                  (string=? (hashmap-ref hunk 'old-text) "big ")
+                  (string=? (hashmap-ref hunk 'new-text) "")))"#,
+    );
     holds(
         &mut host,
         r#"(null? (hashmap-ref (diff-words "a b" "a b") 'hunks))"#,
@@ -421,6 +432,13 @@ fn json_navigation_reads_scalars_and_hands_out_handles_for_containers() {
         r#"(not (json-object? "x"))"#,
         r#"(= (json-ref-or (json-parse "{\"a\":1}") 0 "a") 1)"#,
         r#"(= (json-ref-or (json-parse "{\"a\":1}") 0 "z") 0)"#,
+        // The default also stands for an index past the end and for a key
+        // asked of an array.
+        r#"(= (json-ref-or (json-parse "{\"a\":[1,2]}") 9 "a" 5) 9)"#,
+        r#"(= (json-ref-or (json-parse "{\"a\":[1,2]}") 9 "a" "b") 9)"#,
+        // Two handles are equal when their JSON is.
+        r#"(equal? (json-parse "{\"x\":1}") (json-parse "{\"x\":1}"))"#,
+        r#"(not (equal? (json-parse "{\"x\":1}") (json-parse "{\"x\":2}")))"#,
         r#"(not (json-contains? (json-parse "{\"a\":1}") "z"))"#,
         r#"(let ((items (json-list (json-parse "[1,{}]"))))
              (and (= (car items) 1) (json-object? (cadr items))))"#,
@@ -447,6 +465,20 @@ fn json_errors_name_the_path_the_segment_and_the_handle() {
             "{line}"
         );
     }
+    assert_eq!(
+        refusal(
+            &mut host,
+            r#"(json-ref (json-parse "{\"items\":[1]}") "items" 5)"#
+        ),
+        "index 5 out of range (length 1) at $.items"
+    );
+    assert_eq!(
+        refusal(
+            &mut host,
+            r#"(json-ref (json-parse "{\"a\":[1,2]}") "a" "b")"#
+        ),
+        "expected an object to look up \"b\" at $.a, found an array"
+    );
     assert!(
         refusal(&mut host, "(json-ref-or 5 'd \"a\")").starts_with("j: expected a JSON handle")
     );

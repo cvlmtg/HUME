@@ -281,8 +281,11 @@ fn lsp_route_needs_a_feature_or_a_method() {
     rig.probe(&format!("({LOG_ROUTE} (lsp-route pane))"));
 
     assert!(rig.warnings().is_empty());
-    let log = rig.ed.state.message_log.format_for_display();
-    assert!(log.contains("give #:feature or #:method"), "{log}");
+    let errors = error_log(&rig.ed);
+    assert!(
+        raised_by(&errors, "lsp-route", "give #:feature or #:method"),
+        "{errors:?}"
+    );
 }
 
 #[test]
@@ -302,8 +305,8 @@ fn lsp_route_rejects_an_unknown_feature() {
     ));
 
     assert!(rig.warnings().is_empty());
-    let log = rig.ed.state.message_log.format_for_display();
-    assert!(log.contains("#:feature"), "{log}");
+    let errors = error_log(&rig.ed);
+    assert!(raised_by(&errors, "lsp-route", "#:feature"), "{errors:?}");
 }
 
 #[test]

@@ -172,6 +172,10 @@ fn a_source_refuses_a_procedure_of_the_wrong_arity_and_a_value_outside_a_keyword
             "#:token-chars: expected a string",
         ),
         (
+            call(&format!("{THREE} #:target 'buffer #:token-chars \"- \"")),
+            "#:token-chars: cannot contain whitespace or newline: ' '",
+        ),
+        (
             r#"(register-completion-source! " " "#.to_owned() + THREE + " #:target 'buffer)",
             "name: expected a string that is not blank",
         ),
@@ -529,6 +533,18 @@ fn a_trigger_setter_refuses_what_is_no_language_source_server_feature_or_charact
         ),
         (
             r#"(set-hook-triggers! "rust" "  " '())"#,
+            r#"source: expected a string that is not blank "  ""#,
+        ),
+        (
+            r#"(set-completion-triggers! "rust" "  " '())"#,
+            r#"source: expected a string that is not blank "  ""#,
+        ),
+        (
+            r#"(set-attachment-hook-triggers! (open-pane) "  " (open-server) 'completion '())"#,
+            r#"source: expected a string that is not blank "  ""#,
+        ),
+        (
+            r#"(set-attachment-completion-triggers! (open-pane) "  " (open-server) 'completion '())"#,
             r#"source: expected a string that is not blank "  ""#,
         ),
         (

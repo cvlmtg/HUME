@@ -652,3 +652,62 @@ fn fold_start_asks_the_host_about_the_line_in_the_pane() {
         "line: expected a non-negative exact integer -1"
     );
 }
+
+/// A relative grammar path is taken against the editor's working directory.
+#[test]
+fn register_grammar_takes_relative_paths_against_the_editors_working_directory() {
+    let mut editor = RecordingHost::new();
+    let effects = init_effects(
+        &mut editor,
+        r#"(register-grammar! "g" "g/lib.so" "tree_sitter_g" "g/highlights.scm"
+                              #:injections "g/injections.scm")"#,
+    );
+    let [effect] = effects.as_slice() else {
+        panic!("one registration: {effects:?}");
+    };
+    let cwd = std::env::current_dir().expect("the test process has a working directory");
+    assert_eq!(
+        registered(effect),
+        GrammarFiles {
+            name: "g".to_owned(),
+            library: cwd.join("g").join("lib.so"),
+            symbol: "tree_sitter_g".to_owned(),
+            highlights: cwd.join("g").join("highlights.scm"),
+            queries: vec![(
+                OptionalQuery::Injections,
+                cwd.join("g").join("injections.scm")
+            )],
+        }
+    );
+}
+
+/// A registration ranks by the code that makes it: a plugin body's is the
+/// plugin's.
+#[test]
+fn a_plugin_bodys_language_configuration_and_grammar_carry_the_plugins_origin() {
+    let files = Files::new();
+    let mut host = editor_host();
+    let mut editor = RecordingHost::new();
+    host.attribution.push_body(entry());
+    let ran = host.eval(
+        "test",
+        &format!(
+            r#"(configure-language! "go" #:language-id "golang")
+               (register-grammar! {})"#,
+            files.args("")
+        ),
+        1000,
+        &mut editor,
+    );
+    ran.outcome.expect("the body runs");
+    let origins: Vec<ConfigOrigin> = ran
+        .effects
+        .iter()
+        .map(|effect| match effect {
+            Effect::LanguageReg(PendingLanguageReg::Configure { origin, .. }) => *origin,
+            Effect::LanguageReg(PendingLanguageReg::Grammar(reg)) => reg.origin,
+            other => panic!("{other:?} is no configuration or grammar"),
+        })
+        .collect();
+    assert_eq!(origins, [ConfigOrigin::Plugin; 2]);
+}

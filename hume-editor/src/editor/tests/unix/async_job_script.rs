@@ -11,7 +11,7 @@ use hume_platform::wake::counting_wake;
 use super::*;
 
 #[test]
-fn happy_path_delivers_run_captures_result_hash() {
+fn happy_path_delivers_run_captures_result_hashmap() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[a]>bc\n");
     run(

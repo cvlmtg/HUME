@@ -7,6 +7,9 @@ use hume_platform::path::AbsolutePath;
 use super::*;
 use crate::scheme_host::libraries::fs;
 
+#[cfg(unix)]
+mod unix;
+
 pub(super) const FS_NAMES: &[&str] = &[
     "data-dir",
     "runtime-dir",
@@ -184,29 +187,44 @@ fn a_safe_path_segment_is_a_string_one_directory_entry_can_be_named() {
     }
 }
 
+/// A directory at `dir` holding one empty file named `file`.
+fn dir_with(dir: &Path, file: &str) {
+    std::fs::create_dir_all(dir).unwrap();
+    std::fs::write(dir.join(file), "").unwrap();
+}
+
+/// The names of the entries of `dir`, sorted.
+fn entries(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+/// Runs `(replace-dir! src dest)`.
+fn replace_dir(host: &mut SchemeHost, editor: &mut dyn EditorHost, src: &Path, dest: &Path) {
+    let source = format!(
+        "(replace-dir! {} {})",
+        scheme_literal(src),
+        scheme_literal(dest)
+    );
+    run_on(host, editor, &source);
+}
+
 #[test]
 fn replace_dir_puts_src_where_dest_was_and_a_missing_src_keeps_dest() {
     let tmp = tempfile::tempdir().unwrap();
-    let (src, dest) = (
-        tmp.path().join("stage/repo"),
-        tmp.path().join("plugins/repo"),
-    );
-    std::fs::create_dir_all(&src).unwrap();
-    std::fs::write(src.join("new"), "").unwrap();
-    std::fs::create_dir_all(&dest).unwrap();
-    std::fs::write(dest.join("old"), "").unwrap();
+    let (src, parent) = (tmp.path().join("stage/repo"), tmp.path().join("plugins"));
+    let dest = parent.join("repo");
+    dir_with(&src, "new");
+    dir_with(&dest, "old");
     let (mut host, mut editor) = (fs_host(), site(&tmp));
 
-    run_on(
-        &mut host,
-        &mut editor,
-        &format!(
-            "(replace-dir! {} {})",
-            scheme_literal(&src),
-            scheme_literal(&dest)
-        ),
-    );
-    assert!(dest.join("new").exists() && !dest.join("old").exists());
+    replace_dir(&mut host, &mut editor, &src, &dest);
+    assert_eq!(entries(&dest), ["new"]);
+    assert_eq!(entries(&parent), ["repo"], "nothing is left beside dest");
     assert!(!src.exists());
 
     let missing = tmp.path().join("stage/missing");
@@ -219,24 +237,39 @@ fn replace_dir_puts_src_where_dest_was_and_a_missing_src_keeps_dest() {
         text_on(&mut host, &mut editor, &source),
         Some("file".to_owned())
     );
-    assert!(dest.join("new").exists());
+    assert_eq!(entries(&dest), ["new"]);
+    assert_eq!(entries(&parent), ["repo"], "nothing is left beside dest");
 }
 
-#[cfg(unix)]
 #[test]
-fn a_dest_that_names_no_directory_is_refused_without_being_a_file_error() {
+fn replace_dir_creates_a_missing_dest_and_its_parent() {
     let tmp = tempfile::tempdir().unwrap();
-    let src = tmp.path().join("src");
-    std::fs::create_dir_all(&src).unwrap();
+    let (src, dest) = (tmp.path().join("stage/repo"), tmp.path().join("a/b/repo"));
+    dir_with(&src, "new");
     let (mut host, mut editor) = (fs_host(), site(&tmp));
-    let source = format!(
-        "(guard (e ((file-error? e) \"file\") (#t \"other\")) (replace-dir! {} \"/\") \"none\")",
-        scheme_literal(&src)
-    );
-    assert_eq!(
-        text_on(&mut host, &mut editor, &source),
-        Some("other".to_owned())
-    );
+
+    replace_dir(&mut host, &mut editor, &src, &dest);
+
+    assert_eq!(entries(&dest), ["new"]);
+    assert!(!src.exists());
+}
+
+/// A swap a crash interrupted leaves dest's backup behind; the next one
+/// clears it.
+#[test]
+fn replace_dir_clears_a_backup_an_earlier_swap_left() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (src, parent) = (tmp.path().join("stage/repo"), tmp.path().join("plugins"));
+    let dest = parent.join("repo");
+    dir_with(&src, "new");
+    dir_with(&dest, "old");
+    dir_with(&parent.join("repo.replaced"), "older");
+    let (mut host, mut editor) = (fs_host(), site(&tmp));
+
+    replace_dir(&mut host, &mut editor, &src, &dest);
+
+    assert_eq!(entries(&dest), ["new"]);
+    assert_eq!(entries(&parent), ["repo"]);
 }
 
 /// The Scheme literal of the lock file under `tmp`.
@@ -646,15 +679,20 @@ fn directories_and_files_are_made_replaced_moved_and_removed() {
     );
     assert!(tmp.path().join("x/y/z").is_dir());
 
-    run_on(&mut host, &mut editor, "(write-file! \"x/f\" \"one\")");
+    run_on(
+        &mut host,
+        &mut editor,
+        "(write-file! \"x/f\" \"long-content\")",
+    );
     assert_eq!(
         std::fs::read_to_string(tmp.path().join("x/f")).unwrap(),
-        "one"
+        "long-content"
     );
-    run_on(&mut host, &mut editor, "(write-file! \"x/f\" \"two\")");
+    // A shorter text leaves nothing of the longer one.
+    run_on(&mut host, &mut editor, "(write-file! \"x/f\" \"short\")");
     assert_eq!(
         text_on(&mut host, &mut editor, "(read-file \"x/f\")"),
-        Some("two".to_owned())
+        Some("short".to_owned())
     );
 
     run_on(&mut host, &mut editor, "(rename-file! \"x/f\" \"x/g\")");
@@ -810,62 +848,4 @@ fn stems_with_suffix_cuts_the_suffix_and_sorts_after_the_cut() {
         ),
         ["a", "a-b", "x", "y"]
     );
-}
-
-#[cfg(unix)]
-mod unix {
-    use super::*;
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn a_data_file_is_not_found_by_the_lossy_text_of_a_non_utf8_name() {
-        use std::os::unix::ffi::OsStrExt;
-        let tmp = data_tree();
-        std::fs::write(
-            tmp.path()
-                .join("data")
-                .join(std::ffi::OsStr::from_bytes(b"z\xFF.scm")),
-            "",
-        )
-        .unwrap();
-        let (mut host, mut editor) = (fs_host(), site(&tmp));
-        assert_eq!(
-            text_on(&mut host, &mut editor, "(data-file \"data\" \"z\\xFFFD;\")"),
-            None
-        );
-    }
-
-    #[test]
-    fn symlinks_answer_as_the_link_and_as_what_it_points_at() {
-        let tmp = tempfile::tempdir().unwrap();
-        std::fs::create_dir(tmp.path().join("d")).unwrap();
-        std::fs::write(tmp.path().join("f"), "").unwrap();
-        std::os::unix::fs::symlink("d", tmp.path().join("to-dir")).unwrap();
-        std::os::unix::fs::symlink("f", tmp.path().join("to-file")).unwrap();
-        std::os::unix::fs::symlink("gone", tmp.path().join("dangling")).unwrap();
-        let (mut host, mut editor) = (fs_host(), site(&tmp));
-        for (path, is_dir, is_file, is_symlink) in [
-            ("d", true, false, false),
-            ("f", false, true, false),
-            ("to-dir", true, false, true),
-            ("to-file", false, true, true),
-            ("dangling", false, false, true),
-            ("missing", false, false, false),
-        ] {
-            for (procedure, expected) in [
-                ("dir?", is_dir),
-                ("file?", is_file),
-                ("symlink?", is_symlink),
-            ] {
-                holds_on(
-                    &mut host,
-                    &mut editor,
-                    &format!(
-                        "(eq? ({procedure} {path:?}) {})",
-                        if expected { "#t" } else { "#f" }
-                    ),
-                );
-            }
-        }
-    }
 }

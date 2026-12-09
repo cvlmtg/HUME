@@ -733,7 +733,7 @@ fn picker_keymap_ctrl_s_splits_the_pane_then_hands_the_item_over() {
 /// into the map `stdlib/picker-keymap` returns; every other key keeps its
 /// default.
 #[test]
-fn picker_keymap_takes_an_overriding_key_through_hash_insert() {
+fn picker_keymap_takes_an_overriding_key_through_hashmap_set() {
     let (mut ed, mut host, _guard, _init_dir) = setup_stdlib_editor();
     let source = r#"(define-typed-command! "pick" ""
          (lambda (pane)

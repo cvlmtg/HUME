@@ -241,6 +241,18 @@ fn a_bad_mode_a_bad_sequence_and_a_long_insert_binding_are_refused() {
             r#"a 'insert binding takes a single key, got "x y""#,
         ),
         (
+            r#"(bind-key! 'command "ctrl-x a" "delete" #:keymap "md")"#,
+            r#"a 'command binding takes a single key, got "ctrl-x a""#,
+        ),
+        (
+            r#"(bind-key! 'normal "<NOTAKEY>" "delete" #:keymap "md")"#,
+            "unrecognised key name '<NOTAKEY>'",
+        ),
+        (
+            r#"(unbind-key! 'normal "<NOTAKEY>" #:keymap "md")"#,
+            "unrecognised key name '<NOTAKEY>'",
+        ),
+        (
             r#"(bind-key! 'normal 5 "delete" #:keymap "md")"#,
             "key: expected a string 5",
         ),

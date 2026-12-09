@@ -4,8 +4,8 @@ version.workspace = true
 edition = "2024"
 
 [features]
-# Expose set_data_dir for editor integration tests.
-test-util = []
+# Test helpers for the editor's tests.
+test-util = ["hume-scheme/test-util"]
 
 [dependencies]
 hume-editing = { path = "../hume-editing" }
@@ -26,6 +26,7 @@ which = "8.0.6"
 hume-core = { path = "../hume-core", features = ["test-util"] }
 hume-editing = { path = "../hume-editing", features = ["test-util"] }
 hume-platform = { path = "../hume-platform", features = ["test-util"] }
+hume-scheme = { path = "../hume-scheme", features = ["test-util"] }
 insta.workspace = true
 tempfile = "3"
 

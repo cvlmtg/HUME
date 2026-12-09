@@ -419,3 +419,55 @@ fn set_buffer_language_then_close_in_one_eval_does_not_panic() {
         "the dead bid must be reported, not silently dropped: {log:?}"
     );
 }
+
+// ── the bundled language data ────────────────────────────────────────────────
+
+/// An editor that has loaded HUME's own runtime files and no `init.scm`.
+fn editor_after_the_runtime_files() -> Editor {
+    let mut ed = editor_from("-[a]>b\n");
+    ed.state.dirs = repo_runtime_dirs();
+    ed.init_scripting(&mut Default::default());
+    ed
+}
+
+/// The bundled language data loads (every glob and extension in it is
+/// valid, or `languages.scm` raises) and detects by directory globs and
+/// dotted extensions.
+#[test]
+fn the_bundled_language_data_detects_by_path_and_dotted_extension() {
+    use hume_treesitter::registry::{DetectPaths, detect_language};
+
+    let ed = editor_after_the_runtime_files();
+    let languages = &ed.state.config.languages;
+    let detect = |path: &str| {
+        let path = hume_platform::path::AbsolutePath::rooted(path);
+        let paths = DetectPaths {
+            as_opened: &path,
+            resolved: &path,
+        };
+        detect_language(Some(paths), &ropey::Rope::new(), languages).map(|id| languages.name_of(id))
+    };
+    assert_eq!(
+        detect("/repo/.github/workflows/ci.yaml"),
+        Some("github-action")
+    );
+    assert_eq!(detect("/repo/dist/app.js.map"), Some("json"));
+    assert_eq!(detect("/repo/.vscode/settings.json"), Some("jsonc"));
+}
+
+/// Every shebang in the bundled language data names an interpreter, and a
+/// version after the name does not stop detection.
+#[test]
+fn the_bundled_language_data_detects_versioned_interpreters() {
+    use hume_treesitter::registry::detect_language;
+
+    let ed = editor_after_the_runtime_files();
+    let languages = &ed.state.config.languages;
+    let detect = |line: &str| {
+        detect_language(None, &ropey::Rope::from_str(line), languages)
+            .map(|id| languages.name_of(id))
+    };
+    assert_eq!(detect("#!/usr/bin/env python3"), Some("python"));
+    assert_eq!(detect("#!/usr/bin/lua5.4"), Some("lua"));
+    assert_eq!(detect("#!/usr/bin/env v run"), Some("v"));
+}

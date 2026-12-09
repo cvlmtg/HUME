@@ -1,12 +1,23 @@
 //! Script values the editor keeps between runs survive the collections a
-//! later run makes, with the objects they capture intact.
+//! later run makes and a full collection, with the objects they capture
+//! intact.
 
 use super::*;
 
+/// Runs a full collection on the editor's host, which frees every script
+/// object nothing roots, whatever collections it survived while a run
+/// still reached it.
+fn collect_all(ed: &mut Editor) {
+    ed.scripting
+        .as_mut()
+        .expect("the editor has a script host")
+        .collect_for_test();
+}
+
 /// `:churn` allocates 16 MiB of vectors nothing keeps, several times the
 /// 4 MiB of allocation after which the interpreter collects, then boxes
-/// past every slot those collections freed, so an object nothing roots is
-/// swept and its slot holds `"junk"`.
+/// past every slot those collections freed, so a new object nothing roots
+/// is swept and its slot holds `"junk"`. Those are young collections.
 pub(super) const CHURN: &str = r#"
     (define (churn!)
       (let loop ((i 0)) (when (< i 2000) (make-vector 1000 i) (loop (+ i 1))))
@@ -34,9 +45,12 @@ fn a_command_keeps_its_captured_state_across_a_collection() {
     type_cmd(&mut ed, ":count");
     type_cmd(&mut ed, ":churn");
     type_cmd(&mut ed, ":count");
+    collect_all(&mut ed);
+    type_cmd(&mut ed, ":count");
 
     let log = log_entries(&ed);
     assert!(log.contains(&(Severity::Warning, "count:2")), "{log:?}");
+    assert!(log.contains(&(Severity::Warning, "count:3")), "{log:?}");
 }
 
 /// A `debounce`d call's `after!` thunk, held by the editor's timers, keeps
@@ -57,6 +71,7 @@ fn a_timer_thunk_keeps_its_captured_arguments_across_a_collection() {
 
     type_cmd(&mut ed, ":arm");
     type_cmd(&mut ed, ":churn");
+    collect_all(&mut ed);
     ed.settle();
 
     let log = log_entries(&ed);
@@ -85,6 +100,7 @@ fn a_queued_callback_keeps_its_captured_state_while_the_batch_runs() {
     );
 
     type_cmd(&mut ed, ":requests");
+    collect_all(&mut ed);
     ed.settle();
 
     let log = log_entries(&ed);
@@ -117,6 +133,7 @@ fn an_open_picker_keeps_its_callback_and_payloads_across_a_collection() {
     type_cmd(&mut ed, ":open");
     ed.settle();
     assert!(ed.state.input.picker().is_some(), "{:?}", log_entries(&ed));
+    collect_all(&mut ed);
     ed.feed_key(key_enter());
     ed.settle();
 

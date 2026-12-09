@@ -338,7 +338,7 @@ fn a_manifest_that_never_declares_its_plugin_applies_no_effects() {
 }
 
 #[test]
-fn load_plugin_without_config_gives_the_body_an_empty_hash() {
+fn load_plugin_without_config_gives_the_body_an_empty_hashmap() {
     let (_dir, mut host) = host_with_plugin(
         "multi",
         &[

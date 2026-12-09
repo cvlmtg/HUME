@@ -237,9 +237,11 @@ impl<E: Embedding> Interpreter<E> {
         self.natives.len()
     }
 
-    /// Collects with the roots a run's safe point has.
-    #[cfg(test)]
-    pub(crate) fn collect(&mut self) {
+    /// Runs a full collection now, with the roots a run's safe point has:
+    /// it frees every object nothing reaches, whatever its age. An
+    /// embedder's tests call it to check that what they keep is rooted.
+    #[cfg(any(test, feature = "test-util"))]
+    pub fn collect(&mut self) {
         self.vm
             .collect(&mut self.heap, &self.top, crate::heap::Collection::Full);
     }

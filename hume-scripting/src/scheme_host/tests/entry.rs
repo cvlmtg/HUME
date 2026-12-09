@@ -549,6 +549,34 @@ fn every_handler_of_an_event_runs_in_registration_order() {
     assert_eq!(swept(&effects), ["first", "second"]);
 }
 
+/// A pane argument converts to a new value each time it is converted, so
+/// `eq?` tells that every handler got the one conversion.
+#[test]
+fn an_event_converts_its_arguments_once_for_all_its_handlers() {
+    let (mut host, _) = host();
+    let handler =
+        format!("(register-hook! '{QUEUED_EVENT} (lambda (p) (set! seen (cons p seen))))");
+    host.eval_source(
+        &format!("(define seen '()) {handler} {handler} {handler}"),
+        &mut NullHost,
+    )
+    .expect("the handlers register");
+    host.fire_hook(
+        QUEUED_EVENT,
+        None,
+        Audience::Everyone,
+        vec![ScriptValue::Pane(
+            crate::testing::test_support::default_pane(),
+        )],
+        &mut NullHost,
+    )
+    .expect("the handlers run");
+    holds(
+        &mut host,
+        "(and (= (length seen) 3) (eq? (car seen) (cadr seen)) (eq? (cadr seen) (caddr seen)))",
+    );
+}
+
 #[test]
 fn a_failed_handler_is_a_hook_error_and_the_handlers_after_it_run() {
     let (mut host, _) = host();
@@ -654,6 +682,36 @@ fn a_held_event_gives_done_to_the_handlers_that_take_it() {
     host.eval_source_for_value("(kept)", &mut editor)
         .expect("done runs");
     assert_eq!(editor.finished, [released, waiting]);
+}
+
+#[test]
+fn a_held_event_converts_its_arguments_once_for_all_its_handlers() {
+    let (mut host, _) = host();
+    let mut editor = HoldingHost::default();
+    host.eval_source(
+        &format!(
+            r#"(define seen '())
+               (register-hook! '{HELD_EVENT} (lambda (p) (set! seen (cons p seen))))
+               (register-hook! '{HELD_EVENT} (lambda (p done) (set! seen (cons p seen)) (done)))
+               (register-hook! '{HELD_EVENT} (lambda (p) (set! seen (cons p seen))))"#
+        ),
+        &mut editor,
+    )
+    .expect("the handlers register");
+    let handlers = host.held_handlers(HELD_EVENT, Audience::Everyone);
+    host.fire_held_hook(
+        handlers,
+        vec![ScriptValue::Pane(
+            crate::testing::test_support::default_pane(),
+        )],
+        vec![HostToken::from_script(11)],
+        &mut editor,
+    )
+    .expect("the handlers run");
+    holds(
+        &mut host,
+        "(and (= (length seen) 3) (eq? (car seen) (cadr seen)) (eq? (cadr seen) (caddr seen)))",
+    );
 }
 
 #[test]

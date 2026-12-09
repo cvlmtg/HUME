@@ -522,7 +522,7 @@ fn a_value_of_another_type_raises_and_changes_nothing() {
 /// A list or hashmap whose contents do not decode is refused by the option that
 /// takes it, naming what inside it is wrong.
 #[test]
-fn an_unreadable_list_or_hash_raises_naming_its_fault() {
+fn an_unreadable_list_or_hashmap_raises_naming_its_fault() {
     for (source, refusal) in [
         (
             r#"(set-option! "shell" '("sh" 1))"#,
@@ -634,7 +634,7 @@ fn the_global_builtins_refuse_an_option_the_buffer_stores() {
 
 /// An unknown option name is reported as unknown, whatever its value.
 #[test]
-fn an_unknown_option_with_a_hash_value_raises_unknown_setting() {
+fn an_unknown_option_with_a_hashmap_value_raises_unknown_setting() {
     let mut ed = editor_from("-[a]>b\n");
     let err = eval_set_option(
         &mut ed,

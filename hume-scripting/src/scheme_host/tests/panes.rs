@@ -49,3 +49,55 @@ fn each_pane_call_refuses_a_pane_of_a_closed_buffer() {
         );
     }
 }
+
+/// The manual's API tables mark a row's calls `shown` or `focused` in their
+/// Pane column when the procedure needs that of its pane, so an unmarked
+/// call works with a pane value that carries no pane.
+#[test]
+fn the_manual_marks_every_procedure_that_needs_a_shown_or_focused_pane() {
+    use std::collections::BTreeMap;
+
+    use crate::testing::pane_probes::PaneNeed;
+
+    let pages = [
+        include_str!("../../../../user-manual/docs/plugin-api.md"),
+        include_str!("../../../../user-manual/docs/lsp-api.md"),
+    ];
+    let mut marked = BTreeMap::new();
+    for page in pages {
+        let mut in_pane_table = false;
+        for line in page.lines() {
+            if line == "| Call | Pane | Effect |" {
+                in_pane_table = true;
+                continue;
+            }
+            if !line.starts_with('|') {
+                in_pane_table = false;
+            }
+            if !in_pane_table || line.starts_with("|--") {
+                continue;
+            }
+            let mut cells = line[2..].splitn(3, " | ");
+            let (names, pane) = (cells.next().unwrap_or(""), cells.next().unwrap_or(""));
+            let need = match pane.trim() {
+                "" => continue,
+                "shown" => PaneNeed::Shown,
+                "focused" => PaneNeed::Focused,
+                other => panic!("unknown Pane value {other:?} in {line}"),
+            };
+            for name in names.split('`').skip(1).step_by(2) {
+                marked.insert(name, need);
+            }
+        }
+    }
+    assert!(
+        !marked.is_empty(),
+        "the manual's pane tables were not found"
+    );
+    let needed: BTreeMap<&str, PaneNeed> = pane_probes()
+        .into_iter()
+        .filter(|&(_, need, _)| need >= PaneNeed::Shown)
+        .map(|(name, need, _)| (name, need))
+        .collect();
+    assert_eq!(marked, needed);
+}

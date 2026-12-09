@@ -168,3 +168,52 @@ fn a_procedure_a_datum_eval_made_reports_no_location() {
     };
     assert_eq!(report.lines().count(), 1, "{report}");
 }
+
+/// A call whose argument is the only handle left on a closure over a box:
+/// the callee makes the interpreter collect, then reads the box through
+/// `read`, an expression over `arg`.
+fn the_callee_reads_the_box_of_its_argument(arg: impl FnOnce(Rooted) -> ScriptValue, read: &str) {
+    let (mut host, _) = host();
+    let closure = host
+        .eval_source_for_value(
+            r#"(let ((cell (box "alive"))) (lambda () (unbox cell)))"#,
+            &mut NullHost,
+        )
+        .expect("the closure evaluates");
+    let callee = captured(
+        &mut host,
+        1,
+        &format!(
+            "(lambda (arg)
+               (let loop ((i 0)) (when (< i 100000) (make-vector 10 i) (loop (+ i 1))))
+               {read})"
+        ),
+    );
+    let rooted = host
+        .call(
+            ScriptCall::new(callee, vec![arg(closure)]),
+            1000,
+            &mut NullHost,
+        )
+        .outcome
+        .expect("the call returns");
+    assert_eq!(read_rooted(&host, &rooted, text_of), "alive");
+}
+
+#[test]
+fn a_held_argument_reaches_the_callee_and_outlives_its_collections() {
+    the_callee_reads_the_box_of_its_argument(ScriptValue::Held, "(arg)");
+}
+
+#[test]
+fn a_held_value_inside_a_pair_reaches_the_callee_and_outlives_its_collections() {
+    the_callee_reads_the_box_of_its_argument(
+        |closure| {
+            ScriptValue::Pair(
+                Box::new(ScriptValue::Held(closure)),
+                Box::new(ScriptValue::Int(0)),
+            )
+        },
+        "((car arg))",
+    );
+}

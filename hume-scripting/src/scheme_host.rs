@@ -301,7 +301,7 @@ impl ScriptCtx<'_> {
 }
 
 /// A scripting host on `hume-scheme`: an interpreter whose runs each have a
-/// budget and end as a value or a [`Halted`], with the effects they queued.
+/// budget and end as a value or a `Halted`, with the effects they queued.
 pub struct SchemeHost {
     interpreter: Interpreter<ScriptEmbedding>,
     watchdog: EvalWatchdog,
@@ -1269,6 +1269,13 @@ impl SchemeHost {
             Held::Root(root) => read_value(heap, heap.rooted(root)),
             Held::Data(value) => value.clone(),
         }
+    }
+
+    /// Runs a full collection: every script object nothing roots is freed,
+    /// so a test finds a value the editor keeps without a root.
+    #[cfg(any(test, feature = "test-util"))]
+    pub fn collect_for_test(&mut self) {
+        self.interpreter.collect();
     }
 
     /// The pending messages, without draining them.

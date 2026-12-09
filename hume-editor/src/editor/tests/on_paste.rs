@@ -259,11 +259,28 @@ fn pasted_past_handler(body: &str) -> Editor {
 const CANNOT_CHANGE: &str =
     "on-paste handler from user: the editor cannot be changed while an on-paste handler runs";
 
+/// The call a handler was refused at: the expression the one error of
+/// [`CANNOT_CHANGE`] is placed at.
+fn refused_call(ed: &Editor) -> String {
+    let errors = error_log(ed);
+    let [refusal] = errors
+        .iter()
+        .filter(|error| error.starts_with(CANNOT_CHANGE))
+        .collect::<Vec<_>>()[..]
+    else {
+        panic!("one refusal: {errors:?}");
+    };
+    let (message, call) = raised(refusal);
+    assert_eq!(message, CANNOT_CHANGE);
+    call
+}
+
 #[test]
 fn a_handler_cannot_run_an_editor_command() {
-    let ed = pasted_past_handler(r#"(call! "move-right" pane)"#);
+    let call = r#"(call! "move-right" pane)"#;
+    let ed = pasted_past_handler(call);
     assert_eq!(state(&ed), "a-[X]>\n");
-    assert!(has_error(&ed, CANNOT_CHANGE), "{:?}", error_log(&ed));
+    assert_eq!(refused_call(&ed), call);
 }
 
 #[test]
@@ -283,21 +300,25 @@ fn a_command_a_handler_calls_cannot_change_the_editor() {
         "{:?}",
         log_entries(&ed)
     );
-    assert!(has_error(&ed, CANNOT_CHANGE), "{:?}", error_log(&ed));
+    // The command's own call is a tail call, so the frame of the handler's
+    // call is the innermost one of the script.
+    assert_eq!(refused_call(&ed), r#"(call! "probe" pane)"#);
 }
 
 #[test]
 fn a_handler_cannot_paste() {
-    let ed = pasted_past_handler(r#"(paste-text! pane "Z")"#);
+    let call = r#"(paste-text! pane "Z")"#;
+    let ed = pasted_past_handler(call);
     assert_eq!(state(&ed), "a-[X]>\n");
-    assert!(has_error(&ed, CANNOT_CHANGE), "{:?}", error_log(&ed));
+    assert_eq!(refused_call(&ed), call);
 }
 
 #[test]
 fn a_handler_cannot_write_to_the_terminal() {
-    let ed = pasted_past_handler(r#"(run-inline-output! "true" '())"#);
+    let call = r#"(run-inline-output! "true" '())"#;
+    let ed = pasted_past_handler(call);
     assert_eq!(state(&ed), "a-[X]>\n");
-    assert!(has_error(&ed, CANNOT_CHANGE), "{:?}", error_log(&ed));
+    assert_eq!(refused_call(&ed), call);
 }
 
 #[test]
@@ -311,48 +332,51 @@ fn a_handler_cannot_start_finishing_a_paste() {
     seed_ring(&mut ed, &["X"]);
     ed.feed_key(key('p'));
     assert_eq!(state(&ed), "a-[X]>\n");
-    assert!(has_error(&ed, CANNOT_CHANGE), "{:?}", error_log(&ed));
+    // The write is refused without raising, so the report has no place.
+    assert_eq!(error_log(&ed), [CANNOT_CHANGE]);
 }
 
 #[test]
 fn a_handler_cannot_edit_the_buffer() {
-    let ed = pasted_past_handler(
-        r#"(edit-text! pane (list (hashmap (make-default-comparator) 'start-char 0 'end-char 1 'text "E")))"#,
-    );
+    let call = r#"(edit-text! pane (list (hashmap (make-default-comparator) 'start-char 0 'end-char 1 'text "E")))"#;
+    let ed = pasted_past_handler(call);
     assert_eq!(state(&ed), "a-[X]>\n");
-    assert!(has_error(&ed, CANNOT_CHANGE), "{:?}", error_log(&ed));
+    assert_eq!(refused_call(&ed), call);
     assert!(!has_error(&ed, "paste dropped"), "{:?}", error_log(&ed));
 }
 
 #[test]
 fn a_handler_cannot_move_the_cursor() {
-    let ed = pasted_past_handler(
-        "(goto-location! pane (hashmap (make-default-comparator) 'target pane 'char-offset 0))",
-    );
+    let call =
+        "(goto-location! pane (hashmap (make-default-comparator) 'target pane 'char-offset 0))";
+    let ed = pasted_past_handler(call);
     assert_eq!(state(&ed), "a-[X]>\n");
-    assert!(has_error(&ed, CANNOT_CHANGE), "{:?}", error_log(&ed));
+    assert_eq!(refused_call(&ed), call);
 }
 
 #[test]
 fn a_handler_cannot_set_an_option() {
-    let ed = pasted_past_handler(r#"(set-option! "scroll-margin" 42)"#);
+    let call = r#"(set-option! "scroll-margin" 42)"#;
+    let ed = pasted_past_handler(call);
     assert_eq!(state(&ed), "a-[X]>\n");
     assert_ne!(ed.state.settings.scroll_margin, 42);
-    assert!(has_error(&ed, CANNOT_CHANGE), "{:?}", error_log(&ed));
+    assert_eq!(refused_call(&ed), call);
 }
 
 #[test]
 fn a_handler_cannot_set_the_register_prefix() {
-    let ed = pasted_past_handler(r#"(set-register-prefix! "0")"#);
+    let call = r#"(set-register-prefix! "0")"#;
+    let ed = pasted_past_handler(call);
     assert_eq!(state(&ed), "a-[X]>\n");
-    assert!(has_error(&ed, CANNOT_CHANGE), "{:?}", error_log(&ed));
+    assert_eq!(refused_call(&ed), call);
 }
 
 #[test]
 fn a_handler_cannot_queue_an_editor_change() {
-    let ed = pasted_past_handler(r#"(set-completion-triggers! "rust" "brace" (list #\}))"#);
+    let call = r#"(set-completion-triggers! "rust" "brace" (list #\}))"#;
+    let ed = pasted_past_handler(call);
     assert_eq!(state(&ed), "a-[X]>\n");
-    assert!(has_error(&ed, CANNOT_CHANGE), "{:?}", error_log(&ed));
+    assert_eq!(refused_call(&ed), call);
 }
 
 #[test]

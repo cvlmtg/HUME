@@ -3,6 +3,10 @@ name = "hume-scheme"
 version.workspace = true
 edition = "2024"
 
+[features]
+# Test helpers for an embedder's tests: a full collection on demand.
+test-util = []
+
 [dependencies]
 rustc-hash.workspace = true
 

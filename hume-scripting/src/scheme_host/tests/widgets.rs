@@ -278,6 +278,28 @@ fn a_menu_row_and_its_text_and_scopes_may_be_symbols_read_as_their_names() {
 }
 
 #[test]
+fn a_row_display_without_spans_keeps_its_selected_scope() {
+    let (mut host, mut editor) = opened();
+    run_on(
+        &mut host,
+        &mut editor,
+        r#"(show-menu! (open-pane)
+             (list (cons (hashmap (make-default-comparator) 'text "a" 'selected-scope "u") 'x))
+             (lambda (item) item))"#,
+    );
+    assert_eq!(
+        editor.calls,
+        [Call::ShowMenu {
+            pane: editor.pane(),
+            items: vec![RowDisplay {
+                content: SpannedText::plain("a".to_owned()),
+                selected_scope: Some("u".to_owned()),
+            }],
+        }]
+    );
+}
+
+#[test]
 fn a_menu_row_is_refused_for_each_way_it_can_be_wrong() {
     let (mut host, mut editor) = opened();
     let menu = |items: &str| format!("(show-menu! (open-pane) {items} (lambda (item) item))");

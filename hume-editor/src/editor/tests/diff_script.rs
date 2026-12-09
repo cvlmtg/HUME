@@ -261,7 +261,7 @@ fn buffer_changes_since_with_another_buffers_generation_raises() {
 /// tokenization of "foo bar" (`"foo"`, `" "`, `"bar"`/`"baz"`: offsets
 /// `0,3,4,7`).
 #[test]
-fn diff_words_returns_a_hunks_hash() {
+fn diff_words_returns_a_hunks_hashmap() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[a]>\n");
 

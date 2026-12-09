@@ -367,6 +367,28 @@ mod unix {
             refusal_on(&mut host, &mut editor, "(run-inline-output! \"false\" '())"),
             "false failed (exit code 1)"
         );
+        assert_eq!(
+            refusal_on(
+                &mut host,
+                &mut editor,
+                "(run-inline-output! \"sh\" '(\"-c\" \"kill -9 $$\"))"
+            ),
+            "sh failed (killed by signal)"
+        );
+    }
+
+    #[test]
+    fn a_captured_program_that_exits_non_zero_answers_its_exit_and_its_stderr() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut host, mut editor) = (process_host(), site_with_path(&dir));
+        holds_on(
+            &mut host,
+            &mut editor,
+            "(let ((r (run-capture! \"sh\" '(\"-c\" \"echo err-msg 1>&2; exit 3\"))))
+               (and (equal? (hashmap-ref r 'stderr) \"err-msg\\n\")
+                    (equal? (hashmap-ref r 'stdout) \"\")
+                    (= (hashmap-ref r 'exit) 3)))",
+        );
     }
 
     #[test]

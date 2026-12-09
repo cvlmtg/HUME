@@ -1,5 +1,5 @@
 //! [`JsonHandle`], the opaque handle for external JSON, and the crossing
-//! decision ([`cross_root`]) a script's read of it makes.
+//! decision (`cross_root`) a script's read of it makes.
 
 use std::sync::Arc;
 
@@ -187,7 +187,7 @@ impl JsonHandle {
     /// regardless. Always [`WireOrigin::Local`]: every caller builds `value`
     /// itself (a plugin's own hashmap, `json-parse`'s decode) rather than
     /// receiving it from a server. A server response reaches a script
-    /// through [`cross_root`], which takes the origin explicitly.
+    /// through `cross_root`, which takes the origin explicitly.
     pub fn new(value: serde_json::Value) -> Self {
         Self {
             root: Arc::new(value),

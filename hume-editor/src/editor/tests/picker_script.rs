@@ -579,10 +579,14 @@ fn picker_bang_rejects_items_that_are_no_pairs_naming_the_arg() {
         ed.state.input.picker().is_none(),
         "malformed items must not open a picker"
     );
-    let msg = ed.state.status_msg.text().unwrap_or_default().to_owned();
+    let errors = error_log(&ed);
     assert!(
-        msg.contains("items"),
-        "error should name the offending argument, got {msg:?}"
+        raised_by(
+            &errors,
+            "picker!",
+            r#"items 0: expected (display . payload) #("a" "b")"#
+        ),
+        "error should name the offending argument, got {errors:?}"
     );
 }
 

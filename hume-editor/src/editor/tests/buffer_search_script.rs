@@ -73,12 +73,19 @@ fn an_invalid_pattern_raises() {
     type_cmd(&mut ed, ":bad");
     type_cmd(&mut ed, ":empty");
     let errors = error_log(&ed);
-    assert_eq!(errors.len(), 2, "got {errors:?}");
-    assert!(
-        errors
-            .iter()
-            .all(|e| e.contains("") && e.contains("is not a valid search pattern")),
-        "got {errors:?}"
+    let raised: Vec<_> = errors.iter().map(|error| raised(error)).collect();
+    assert_eq!(
+        raised,
+        [
+            (
+                r#""(" is not a valid search pattern"#.to_owned(),
+                r#"(regex "(")"#.to_owned()
+            ),
+            (
+                r#""" is not a valid search pattern"#.to_owned(),
+                r#"(regex "")"#.to_owned()
+            ),
+        ]
     );
 }
 
@@ -93,11 +100,13 @@ fn a_pattern_string_is_refused() {
     );
     type_cmd(&mut ed, ":string");
     let errors = error_log(&ed);
-    assert!(
-        errors
-            .iter()
-            .any(|e| e.contains("") && e.contains("expected a regex")),
-        "got {errors:?}"
+    let raised: Vec<_> = errors.iter().map(|error| raised(error)).collect();
+    assert_eq!(
+        raised,
+        [(
+            r#"re: expected a regex "abc""#.to_owned(),
+            r#"(buffer-search bid "abc")"#.to_owned()
+        )]
     );
 }
 

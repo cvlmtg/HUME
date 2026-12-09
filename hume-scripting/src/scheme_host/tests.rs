@@ -240,6 +240,18 @@ fn decode_json(
     Ok(convert::json_value(heap, &value))
 }
 
+/// A handle onto the JSON in the text `arguments[0]`, as a response of a
+/// server that counts positions in `encoding`.
+fn server_handle(
+    heap: &mut Heap,
+    arguments: &[Value],
+    encoding: hume_rope::position_encoding::PositionEncoding,
+) -> Value {
+    let text = text_of(heap, arguments[0]);
+    let value: serde_json::Value = serde_json::from_str(&text).expect("the tests pass JSON");
+    heap.alloc_opaque(crate::json::JsonHandle::server_for_test(value, encoding))
+}
+
 /// `(server-json text)`: a handle onto the JSON in `text`, as a response of a
 /// server that counts positions in UTF-16 code units.
 fn server_json(
@@ -247,12 +259,19 @@ fn server_json(
     heap: &mut Heap,
     arguments: &[Value],
 ) -> Result<Value, Error> {
-    let text = text_of(heap, arguments[0]);
-    let value: serde_json::Value = serde_json::from_str(&text).expect("the tests pass JSON");
-    Ok(heap.alloc_opaque(crate::json::JsonHandle::server_for_test(
-        value,
-        hume_rope::position_encoding::PositionEncoding::Utf16,
-    )))
+    let encoding = hume_rope::position_encoding::PositionEncoding::Utf16;
+    Ok(server_handle(heap, arguments, encoding))
+}
+
+/// `(utf8-server-json text)`: as `server-json`, of a server that counts
+/// positions in bytes.
+fn utf8_server_json(
+    _: &mut ScriptCtx<'_>,
+    heap: &mut Heap,
+    arguments: &[Value],
+) -> Result<Value, Error> {
+    let encoding = hume_rope::position_encoding::PositionEncoding::Utf8;
+    Ok(server_handle(heap, arguments, encoding))
 }
 
 /// The entry of the plugin the body and call natives run as.
@@ -408,6 +427,7 @@ fn host_in(dirs: &Dirs) -> (SchemeHost, TestClock) {
             Native::<ScriptEmbedding>::new("capture", Arity::Exactly(2), capture),
             Native::<ScriptEmbedding>::new("decode-json", Arity::Exactly(1), decode_json),
             Native::<ScriptEmbedding>::new("server-json", Arity::Exactly(1), server_json),
+            Native::<ScriptEmbedding>::new("utf8-server-json", Arity::Exactly(1), utf8_server_json),
             Native::<ScriptEmbedding>::new("open-pane", Arity::Exactly(0), open_pane),
             Native::<ScriptEmbedding>::new("closed-pane", Arity::Exactly(0), closed_pane),
             Native::<ScriptEmbedding>::new("open-server", Arity::Exactly(0), open_server),

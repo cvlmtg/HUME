@@ -173,9 +173,11 @@ fn unknown_language_raises_naming_it() {
         r#"(syntax-captures bid "klingon" "(x) @x")"#,
     );
     assert!(
-        errors
-            .iter()
-            .any(|e| e.contains("no grammar for language 'klingon'")),
+        raised_by(
+            &errors,
+            "syntax-captures",
+            "no grammar for language 'klingon'"
+        ),
         "{errors:?}"
     );
 }
@@ -195,9 +197,7 @@ fn language_without_a_grammar_raises_naming_it() {
         r#"(syntax-captures bid "toml" "(x) @x")"#,
     );
     assert!(
-        errors
-            .iter()
-            .any(|e| e.contains("no grammar for language 'toml'")),
+        raised_by(&errors, "syntax-captures", "no grammar for language 'toml'"),
         "{errors:?}"
     );
 }
@@ -213,8 +213,11 @@ fn query_that_does_not_compile_raises_with_its_position() {
     );
     // Row 2, column 4, 1-based: the node name on the second line.
     assert!(
-        errors.iter().any(|e| e
-            .contains("'markdown' query: Query error at 2:4. Invalid node type \"no_such_node\"")),
+        raised_by(
+            &errors,
+            "syntax-captures",
+            "'markdown' query: Query error at 2:4. Invalid node type \"no_such_node\""
+        ),
         "{errors:?}"
     );
 }
@@ -229,9 +232,11 @@ fn query_using_a_directive_hume_does_not_apply_raises_with_its_position() {
         r#"(syntax-captures bid "markdown" "(atx_heading) @h\n((paragraph) @p (#set! kind \"text\"))")"#,
     );
     assert!(
-        errors.iter().any(|e| e.contains(
+        raised_by(
+            &errors,
+            "syntax-captures",
             "'markdown' query: Query error at 2:1. Invalid predicate: #set! is not supported"
-        )),
+        ),
         "{errors:?}"
     );
 }
@@ -324,9 +329,11 @@ fn a_range_past_the_line_count_raises() {
              #:ranges (list (hashmap (make-default-comparator) 'start-line 0 'end-line 1) (hashmap (make-default-comparator) 'start-line 0 'end-line 6)))"#,
     );
     assert!(
-        errors
-            .iter()
-            .any(|e| e.contains("#:ranges: range 0..6 out of bounds for a 5-line buffer")),
+        raised_by(
+            &errors,
+            "syntax-captures",
+            "#:ranges: range 0..6 out of bounds for a 5-line buffer"
+        ),
         "{errors:?}"
     );
 }
@@ -341,9 +348,11 @@ fn a_reversed_range_raises() {
         r#"(syntax-captures bid "markdown" "(atx_heading) @h" #:ranges (list (hashmap (make-default-comparator) 'start-line 3 'end-line 1)))"#,
     );
     assert!(
-        errors
-            .iter()
-            .any(|e| e.contains("#:ranges: range 3..1 out of bounds for a 5-line buffer")),
+        raised_by(
+            &errors,
+            "syntax-captures",
+            "#:ranges: range 3..1 out of bounds for a 5-line buffer"
+        ),
         "{errors:?}"
     );
 }
@@ -357,7 +366,10 @@ fn a_range_without_an_end_raises() {
         tmp.path(),
         r#"(syntax-captures bid "markdown" "(atx_heading) @h" #:ranges (list (hashmap (make-default-comparator) 'start-line 1)))"#,
     );
-    assert!(errors.iter().any(|e| e.contains("#:ranges")), "{errors:?}");
+    assert!(
+        raised_by(&errors, "syntax-captures", "#:ranges"),
+        "{errors:?}"
+    );
 }
 
 #[test]
@@ -370,9 +382,11 @@ fn a_range_outside_a_list_raises() {
         r#"(syntax-captures bid "markdown" "(atx_heading) @h" #:ranges (hashmap (make-default-comparator) 'start-line 0 'end-line 1))"#,
     );
     assert!(
-        errors
-            .iter()
-            .any(|e| e.contains("#:ranges: expected a proper list")),
+        raised_by(
+            &errors,
+            "syntax-captures",
+            "#:ranges: expected a proper list"
+        ),
         "{errors:?}"
     );
 }

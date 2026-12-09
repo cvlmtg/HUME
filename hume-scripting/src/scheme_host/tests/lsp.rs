@@ -230,6 +230,86 @@ fn a_server_is_unregistered_and_reads_as_registered_through_the_queued_operation
     );
 }
 
+/// A queued unregistration of a lower origin than the registration it names
+/// does not apply, so the query does not count it. An operation on another
+/// name and a stop change no answer.
+#[test]
+fn the_registered_query_counts_only_the_queued_operations_that_apply() {
+    let (mut host, mut editor) = host_with_server();
+    holds_on(
+        &mut host,
+        &mut editor,
+        r#"(equal?
+             (list (begin (register-lsp-server! "ra" #:command "x")
+                          (begin-activation!)
+                          (unregister-lsp-server! "ra")
+                          (finish-activation! #t)
+                          (lsp-server-registered? "ra"))
+                   (begin (unregister-lsp-server! "ra")
+                          (lsp-server-registered? "ra"))
+                   (begin (register-lsp-server! "other" #:command "x")
+                          (lsp-server-registered? "ra"))
+                   (begin (lsp-stop! "ra")
+                          (lsp-server-registered? "ra")))
+             '(#t #f #f #f))"#,
+    );
+}
+
+/// A registration and a list rank by the code that makes them: a plugin
+/// body's are the plugin's.
+#[test]
+fn a_plugin_bodys_registration_and_server_lists_carry_the_plugins_origin() {
+    let (mut host, mut editor) = host_with_server();
+    host.attribution.push_body(entry());
+    let effects = queued(
+        &mut host,
+        &mut editor,
+        r#"(register-lsp-server! "ra" #:command "x")
+           (set-language-servers! "rust" (list "ra"))
+           (set-default-language-servers! "rust" (list "ra"))"#,
+    );
+    let origins: Vec<ConfigOrigin> = effects
+        .iter()
+        .map(|effect| match effect {
+            Effect::LspServerOp(PendingLspServerOp::Register(registration)) => registration.origin,
+            Effect::LspServerOp(PendingLspServerOp::SetLanguageServers { origin, .. }) => *origin,
+            other => panic!("{other:?} is no registration or list"),
+        })
+        .collect();
+    assert_eq!(origins, [ConfigOrigin::Plugin; 3]);
+}
+
+/// A document or a position has no JSON of its own: it is encoded for the
+/// server a request goes to, so a place that keeps JSON refuses it.
+#[test]
+fn a_document_value_is_refused_where_plain_json_is_kept() {
+    let (mut host, mut editor) = host_with_server();
+    let refusal = refusal_on(
+        &mut host,
+        &mut editor,
+        r#"(register-lsp-server! "ra" #:command "x" #:settings (lsp-document-params (open-pane)))"#,
+    );
+    assert!(
+        refusal.starts_with(
+            "#:settings: a document or position value can only be sent through lsp-request!, \
+             lsp-request-all! or lsp-notify! "
+        ),
+        "{refusal}"
+    );
+}
+
+#[test]
+fn the_registered_query_raises_on_a_host_with_no_language_servers_whatever_is_queued() {
+    let mut host = editor_host();
+    assert_eq!(
+        refusal(
+            &mut host,
+            r#"(register-lsp-server! "ra" #:command "x") (lsp-server-registered? "ra")"#
+        ),
+        "not supported by this host"
+    );
+}
+
 #[test]
 fn a_language_server_list_is_queued_at_its_tier_and_false_clears_it() {
     let (mut host, mut editor) = host_with_server();
@@ -1341,6 +1421,11 @@ fn a_label_offset_pair_names_the_slice_of_the_label_in_the_servers_units() {
             format!("(lsp-label-offsets->text 5 {})", server(&json!([0, 1]))),
             "label: expected a string 5",
         ),
+        (
+            "(lsp-label-offsets->text \"ab\" (json-parse \"[0,1]\"))".to_owned(),
+            "offsets: not a value from an LSP server response: no encoding to decode a wire \
+             position with",
+        ),
     ] {
         assert_eq!(
             refusal_on(&mut host, &mut editor, &call),
@@ -1365,19 +1450,29 @@ fn a_location_pairs_a_uri_with_a_server_range_and_keeps_the_ranges_encoding() {
         notified(&mut host, &mut editor, &call),
         Params::Json(location.clone())
     );
-    editor.places = vec![LocationPlace::Skipped];
-    run_on(
-        &mut host,
-        &mut editor,
-        &format!("(lsp-locations->places (list {call}))"),
-    );
-    assert_eq!(
-        *editor.reads.borrow(),
-        [Call::LspLocationPlaces(vec![(
-            JsonHandle::server_for_test(location, PositionEncoding::Utf16),
-            PositionEncoding::Utf16
-        )])]
-    );
+    for (native, encoding) in [
+        ("server-json", PositionEncoding::Utf16),
+        ("utf8-server-json", PositionEncoding::Utf8),
+    ] {
+        editor.places = vec![LocationPlace::Skipped];
+        editor.reads.borrow_mut().clear();
+        run_on(
+            &mut host,
+            &mut editor,
+            &format!(
+                "(lsp-locations->places (list (lsp-location \"file:///a.rs\" ({native} {:?}))))",
+                range.to_string()
+            ),
+        );
+        assert_eq!(
+            *editor.reads.borrow(),
+            [Call::LspLocationPlaces(vec![(
+                JsonHandle::server_for_test(location.clone(), encoding),
+                encoding
+            )])],
+            "{native}"
+        );
+    }
     for (call, expected) in [
         (
             "(lsp-location 5 (lsp-capabilities (open-server)))".to_owned(),

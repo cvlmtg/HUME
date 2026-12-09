@@ -363,7 +363,7 @@ fn load_plugin_refuses_a_string_config_key() {
 }
 
 #[test]
-fn load_plugin_refuses_a_config_that_is_not_a_hash() {
+fn load_plugin_refuses_a_config_that_is_not_a_hashmap() {
     let mut host = activation_host(&Dirs::none());
     let err = host
         .eval_source(

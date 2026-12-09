@@ -173,14 +173,14 @@ fn set_inlay_hints_errors_loudly_on_an_after_hint_at_the_trailing_newline() {
             .is_none(),
         "an 'after hint at the trailing newline must not land in the store"
     );
-    let log = ed.state.message_log.format_for_display();
+    let errors = error_log(&ed);
     assert!(
-        log.contains("trailing"),
-        "must explain why this offset is rejected: {log:?}"
+        raised_by(&errors, "set-inlay-hints!", "trailing"),
+        "must explain why this offset is rejected: {errors:?}"
     );
     assert!(
-        log.contains("hints 0: "),
-        "must name the rejected entry: {log:?}"
+        raised_by(&errors, "set-inlay-hints!", "hints 0: "),
+        "must name the rejected entry: {errors:?}"
     );
 }
 
@@ -191,13 +191,13 @@ fn set_inlay_hints_errors_loudly_on_an_after_hint_at_the_trailing_newline() {
 fn set_extra_highlights_errors_loudly_on_an_out_of_range_end() {
     let log = extra_highlights_error(0, 100);
     assert!(
-        log.contains("100") && log.contains("set-extra-highlights!"),
-        "must name the builtin and the offending value: {log:?}"
+        log.contains("100"),
+        "must name the offending value: {log:?}"
     );
 }
 
-/// The message logged by a `set-extra-highlights!` call whose one span runs
-/// from `start` to `end`, with the store checked empty.
+/// The message of the error a `set-extra-highlights!` call raises when its
+/// one span runs from `start` to `end`, with the store checked empty.
 fn extra_highlights_error(start: usize, end: usize) -> String {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[x]>abcdef\n"); // 8 chars total
@@ -224,7 +224,13 @@ fn extra_highlights_error(start: usize, end: usize) -> String {
             .is_none(),
         "a refused span must not land in the store"
     );
-    ed.state.message_log.format_for_display()
+    let errors = error_log(&ed);
+    let [error] = &errors[..] else {
+        panic!("one error: {errors:?}");
+    };
+    let (message, call) = raised(error);
+    assert!(call.starts_with("(set-extra-highlights! "), "{call}");
+    message
 }
 
 #[test]
@@ -232,7 +238,7 @@ fn set_extra_highlights_errors_on_a_reversed_span() {
     let log = extra_highlights_error(5, 3);
     assert!(
         log.contains("spans 0: range 5..3 ends before it starts"),
-        "must name the builtin and the offending span: {log:?}"
+        "must name the offending span: {log:?}"
     );
 }
 
@@ -241,7 +247,7 @@ fn set_extra_highlights_errors_on_an_empty_span() {
     let log = extra_highlights_error(3, 3);
     assert!(
         log.contains("spans 0: range 3..3 is empty"),
-        "must name the builtin and the offending span: {log:?}"
+        "must name the offending span: {log:?}"
     );
 }
 
@@ -1197,10 +1203,14 @@ fn diagnostics_for_buffer_refuses_a_request_range_from_an_earlier_text() {
     );
 
     assert!(rig.warnings().is_empty());
-    let log = rig.ed.state.message_log.format_for_display();
+    let errors = error_log(&rig.ed);
     assert!(
-        log.contains("#:range position is from an earlier version of the buffer"),
-        "{log}"
+        raised_by(
+            &errors,
+            "diagnostics-for-buffer",
+            "#:range position is from an earlier version of the buffer"
+        ),
+        "{errors:?}"
     );
 }
 
@@ -1215,10 +1225,14 @@ fn diagnostics_for_buffer_refuses_a_request_range_of_another_buffer() {
     rig.probe("(log! 'warning (text-of (diagnostics-for-buffer pane #:range *range*)))");
 
     assert!(rig.warnings().is_empty());
-    let log = rig.ed.state.message_log.format_for_display();
+    let errors = error_log(&rig.ed);
     assert!(
-        log.contains("#:range position belongs to another buffer"),
-        "{log}"
+        raised_by(
+            &errors,
+            "diagnostics-for-buffer",
+            "#:range position belongs to another buffer"
+        ),
+        "{errors:?}"
     );
 }
 
@@ -1366,11 +1380,12 @@ fn diagnostics_for_buffer_rejects_a_range_outside_the_buffer() {
     );
 
     for command in [":past-end", ":reversed"] {
+        let before = error_log(&ed).len();
         type_cmd(&mut ed, command);
-        let log = ed.state.message_log.format_for_display();
+        let errors = error_log(&ed);
         assert!(
-            log.contains("#:range"),
-            "{command} must raise naming #:range: {log:?}"
+            raised_by(&errors[before..], "diagnostics-for-buffer", "#:range"),
+            "{command} must raise naming #:range: {errors:?}"
         );
     }
 }

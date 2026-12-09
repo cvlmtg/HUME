@@ -390,6 +390,10 @@ fn goto_location_refuses_a_target_of_the_other_shape_and_a_value_that_is_no_loca
             "a pane target takes 'char-offset, not 'line",
         ),
         (
+            "(hashmap (make-default-comparator) 'target (open-pane) 'char-offset 0 'char-col 1)",
+            "a pane target takes 'char-offset, not 'char-col",
+        ),
+        (
             "(hashmap (make-default-comparator) 'target \"a\" 'line 0 'char-col 0 'char-offset 1)",
             "a path target takes 'line and 'char-col, not 'char-offset",
         ),
@@ -419,6 +423,80 @@ fn goto_location_refuses_a_target_of_the_other_shape_and_a_value_that_is_no_loca
         refusal_on(&mut host, &mut editor, "(goto-location! (open-pane) 5)"),
         "loc: expected a Location handle from a server response or a hashmap with the keys \
          'target 'line 'char-col or 'target 'char-offset 5"
+    );
+    assert!(editor.calls.is_empty());
+}
+
+/// A URI opened as a path would be an empty buffer named after it, so a
+/// target with a URI scheme is refused before the host is asked. A drive
+/// letter and a colon past the first path segment are no scheme.
+#[test]
+fn goto_location_refuses_a_target_with_a_uri_scheme_and_takes_a_path_that_holds_a_colon() {
+    let mut host = editor_host();
+    let mut editor = RecordingHost::new();
+    let goto = |target: &str| {
+        format!(
+            "(goto-location! (open-pane) (hashmap (make-default-comparator) 'target {target:?} \
+             'line 0 'char-col 0))"
+        )
+    };
+    for uri in [
+        "FILE:///tmp/a.txt",
+        "jdt://contents/a.class",
+        "deno:/https/x.ts",
+        "Foo+bar.baz-1:x",
+    ] {
+        assert_eq!(
+            refusal_on(&mut host, &mut editor, &goto(uri)),
+            format!("target must be a pane or a path, not the URI {uri}")
+        );
+    }
+    assert!(editor.calls.is_empty());
+    let paths = [
+        r"C:\tmp\a.txt",
+        "c:/tmp/a.txt",
+        "./foo:bar/a.txt",
+        "/tmp/a:b.txt",
+    ];
+    for path in paths {
+        run_on(&mut host, &mut editor, &goto(path));
+    }
+    assert_eq!(editor.calls.len(), paths.len(), "{:?}", editor.calls);
+    for call in &editor.calls {
+        assert!(
+            matches!(
+                call,
+                Call::GotoLocationPath {
+                    line: 0,
+                    char_col: 0,
+                    ..
+                }
+            ),
+            "{call:?}"
+        );
+    }
+}
+
+/// A location a script built from JSON names no server, so there is no
+/// encoding to read its positions in.
+#[test]
+fn goto_location_refuses_a_json_handle_no_server_gave() {
+    let mut host = editor_host();
+    let mut editor = RecordingHost::new();
+    let location = json!({
+        "uri": "file:///a.rs",
+        "range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 1}},
+    });
+    assert_eq!(
+        refusal_on(
+            &mut host,
+            &mut editor,
+            &format!(
+                "(goto-location! (open-pane) (json-parse {:?}))",
+                location.to_string()
+            )
+        ),
+        "loc: not a value from an LSP server response: no encoding to decode a wire position with"
     );
     assert!(editor.calls.is_empty());
 }
