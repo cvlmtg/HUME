@@ -62,11 +62,12 @@ pub(crate) fn buffer_revision_diff(
         .into_steel_return())
 }
 
-/// `(buffer-changes-since pane generation)` → the hunks separating the text
-/// of `generation`, a `buffer-generation` value of `pane`'s buffer, from the
-/// live text, as `diff-lines` gives them: the old side is the text at
-/// `generation`. `#f` when the buffer cannot say. Raises for a generation
-/// of another buffer.
+/// `(buffer-changes-since pane generation)` → the bare list of hunks
+/// separating the text of `generation`, a `buffer-generation` value of
+/// `pane`'s buffer, from the live text, each shaped as a hunk of `diff-lines`,
+/// which wraps its list in `(hash 'hunks …)`. The old side is the text at
+/// `generation`. `#f` when the buffer cannot say. Raises for a generation of
+/// another buffer.
 pub(crate) fn buffer_changes_since(
     ctx: &mut SteelCtx,
     bid: BufferId,
