@@ -40,10 +40,21 @@
 //!   picker's source, or `#f` for no rows.
 //! - `load-plugin!` loads a plugin: its manifest, or its main entry when it
 //!   has no manifest. Each entry loads, with `load`, into the environment
-//!   `%plugin-environment` makes for its plugin, so a plugin's definitions
+//!   `%environment` makes for its plugin, so a plugin's definitions
 //!   are in no other plugin's environment and not in the caller's. An entry
 //!   that raises is contained: its failure is recorded for the run to
 //!   report, and the run goes on.
+//!
+//! It also holds what only the host calls, handed over with
+//! `%host-procedures!` when the library loads: the activation of a plugin
+//! entry, the finish of a paste, the call of a held event's handler with its
+//! `done`, the loading of a runtime script into the environment HUME's own
+//! scripts share, and the reader of a language's bundled data file.
+//! `%bundled-language-config` reads `scheme/languages/<name>.scm` of the
+//! runtime directory with `read-data-file` and checks it: a list of entries,
+//! each a known key with a body of the key's shape, no key twice. It answers
+//! the entries, or `#f` when there is no runtime directory or no file, and
+//! raises an error that names the file for a malformed one.
 //!
 //! Each group of procedures is a module of its own with a `NATIVES` table of
 //! the natives `(hume editor)` exports and, where the group has them, a
@@ -53,16 +64,17 @@
 pub(super) mod buffers;
 pub(super) mod commands;
 pub(super) mod completion;
-pub(super) mod decorations;
+pub(in crate::scheme_host) mod decorations;
 pub(super) mod edits;
 pub(super) mod hooks;
+pub(super) mod host;
 pub(super) mod keys;
 pub(super) mod lsp;
 pub(super) mod messages;
 pub(super) mod plugins;
 pub(super) mod registers;
 pub(super) mod settings;
-pub(super) mod syntax;
+pub(in crate::scheme_host) mod syntax;
 pub(super) mod timers;
 pub(super) mod ui;
 

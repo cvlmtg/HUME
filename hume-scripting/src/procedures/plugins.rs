@@ -32,7 +32,8 @@ use crate::procedures::hooks;
 use crate::run_state::{RunState, SessionEnd};
 use crate::{BufferVisibility, Rooted};
 
-use paths::{entry_path, installed_plugin_dir, path_exists, plugin_dir_for_id};
+pub(crate) use paths::path_exists;
+use paths::{entry_path, installed_plugin_dir, plugin_dir_for_id};
 
 /// Maximum nesting depth for concurrent inline plugin activations.
 ///
@@ -47,6 +48,16 @@ const SESSION_ENDED_OPEN: &str = "the session ended with a plugin activation sti
 
 /// The failures of the activations a run contained, in emission order.
 pub(crate) type Failures<F> = Vec<(EntryId, F)>;
+
+/// What a run's end does with the plugin activations and the manifest load
+/// the run left open.
+pub(crate) enum OpenActivations<F> {
+    /// They fail, with the run's own failure when it has one.
+    Fail(Option<F>),
+    /// They finish as ones whose code returned: the run ended itself and
+    /// reported success.
+    Load,
+}
 
 /// What `load_plugin` leaves the host to do.
 pub(crate) enum LoadStep {
@@ -541,16 +552,21 @@ pub(crate) fn finish_lazy_activation<F>(
     if let Some(failure) = failure {
         fail_activation_body(run, failures, id, failure);
     } else {
-        // Drop any `Lazy` stub the plugin didn't replace via `define-command!`:
-        // dead weight once the plugin is Loaded, since its body never runs again.
-        run.host.commands().unregister_lazy_stubs_of(&id);
-        run.registries
-            .lazy_registry
-            .plugins
-            .insert(id, PluginState::Loaded);
+        load_activation_body(run, id);
     }
 
     Ok(())
+}
+
+/// Moves the entry `id`, whose body ended without a failure, to `Loaded`.
+fn load_activation_body(run: &mut RunState<'_>, id: EntryId) {
+    // Drop any `Lazy` stub the plugin didn't replace via `define-command!`:
+    // dead weight once the plugin is Loaded, since its body never runs again.
+    run.host.commands().unregister_lazy_stubs_of(&id);
+    run.registries
+        .lazy_registry
+        .plugins
+        .insert(id, PluginState::Loaded);
 }
 
 /// Fails `bodies`, innermost first, with `reason`: the state a caught error
@@ -634,11 +650,11 @@ fn fail_manifest_load<F>(
 
 /// Ends the session `depth` was taken for, the one order every host's run
 /// ends in: the host-neutral state closes, the activations the run left open
-/// fail, then the failed ones are reported. Returns the first write the
-/// session's read-only scope refused, which the caller makes the run's error
-/// when the run returned.
+/// are settled as `open` says, then the failed ones are reported. Returns the
+/// first write the session's read-only scope refused, which the caller makes
+/// the run's error when the run returned.
 ///
-/// The open activations fail with `reason`, the run's own, else the refusal
+/// Open activations that fail do so with `open`'s failure, else the refusal
 /// when there is one, else the text of a session that ended with an
 /// activation open; `own` makes a failure of a text. `render` is the text of
 /// a host's failure.
@@ -646,7 +662,7 @@ pub(crate) fn end_session<F: Clone>(
     run: &mut RunState<'_>,
     failures: &mut Failures<F>,
     depth: usize,
-    reason: Option<F>,
+    open: OpenActivations<F>,
     own: impl Fn(String) -> F,
     render: impl Fn(F) -> String,
 ) -> Option<String> {
@@ -654,8 +670,13 @@ pub(crate) fn end_session<F: Clone>(
         open_bodies,
         refusal,
     } = run.close_session(depth);
-    let reason = reason.or_else(|| refusal.clone().map(&own));
-    abandon_open_activations(run, failures, open_bodies, reason, own);
+    match open {
+        OpenActivations::Fail(reason) => {
+            let reason = reason.or_else(|| refusal.clone().map(&own));
+            abandon_open_activations(run, failures, open_bodies, reason, &own);
+        }
+        OpenActivations::Load => load_open_activations(run, failures, open_bodies, &own),
+    }
     report_failed_activations(run, failures, render);
     refusal
 }
@@ -682,6 +703,27 @@ fn abandon_open_activations<F: Clone>(
         if let Err(e) = fail_manifest_load(run, failures, id, reason) {
             run.log(Severity::Error, e);
         }
+    }
+}
+
+/// Finishes what a run that ended itself left open, as code that returned
+/// would: `bodies`, innermost first, load with their effects committed, and
+/// the manifest load still open ends as [`finish_manifest_load`] ends one
+/// that raised nothing.
+fn load_open_activations<F>(
+    run: &mut RunState<'_>,
+    failures: &mut Failures<F>,
+    bodies: Vec<EntryId>,
+    own: impl FnOnce(String) -> F,
+) {
+    for id in bodies {
+        run.pop_effect_marks(true);
+        load_activation_body(run, id);
+    }
+    if let Some(name) = run.manifest_resolving.as_ref().map(ToString::to_string)
+        && let Err(e) = finish_manifest_load(run, failures, &name, None, own)
+    {
+        run.log(Severity::Error, e);
     }
 }
 

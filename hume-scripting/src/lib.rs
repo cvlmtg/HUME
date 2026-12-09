@@ -62,7 +62,7 @@ pub use host::{PendingCompletionSource, PendingTarget};
 pub use keys::parse_key_stream;
 pub use lazy::PluginStatus;
 pub use rooted::{Callback, Rooted, ScriptCall};
-pub use scheme_host::{Halted, Ran, SchemeHost, ScriptClock, ScriptExit};
+pub use scheme_host::{RUNTIME_FILES, RuntimeFile, SchemeHost, ScriptClock};
 pub use types::{
     CapabilityQuery, ConcealOverlaps, ConcealSpec, ConcealSpecSpan, ConcealSpecText, DocSpan,
     Effect, EvalError, GrammarReg, LspErrKind, LspRoute, LspServerStatusEntry, LspServerTarget,

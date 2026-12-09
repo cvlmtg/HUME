@@ -29,6 +29,7 @@ mod decorations;
 mod dispatch;
 mod editor;
 mod edits;
+mod entry;
 mod fault_order;
 mod fs;
 mod gates;
@@ -48,6 +49,75 @@ mod timers;
 mod widgets;
 #[cfg(windows)]
 mod windows;
+
+/// What a run of a [`SchemeHost`] ended in, and the effects it queued.
+#[derive(Debug)]
+struct Ran<T> {
+    /// How the run ended.
+    outcome: Result<T, Halted>,
+    /// The effects the run queued, in order: all of them when it returned,
+    /// only those a nested plugin activation that succeeded committed when
+    /// it halted.
+    effects: Vec<Effect>,
+}
+
+impl SchemeHost {
+    /// What `outcome`, of a run that queued its effects from `start` on,
+    /// ended in.
+    fn ran(&mut self, start: usize, outcome: Result<Rooted, Halted>) -> Ran<Rooted> {
+        Ran {
+            effects: take_effects(&mut self.effects, start, outcome.is_err()),
+            outcome,
+        }
+    }
+
+    /// Evaluates `source`, named `source_name` in reports, in the user's
+    /// environment, as an `init.scm` session credited to the user, for at
+    /// most `budget_ms` milliseconds of running Scheme.
+    fn eval(
+        &mut self,
+        source_name: &str,
+        source: &str,
+        budget_ms: u64,
+        host: &mut dyn EditorHost,
+    ) -> Ran<Rooted> {
+        self.eval_as(
+            source_name,
+            source,
+            EvalSession::Init,
+            Provenance::own(Owner::User),
+            budget_ms,
+            host,
+        )
+    }
+
+    /// Evaluates `source` as [`SchemeHost::eval`] does, in a session of the
+    /// kind `session`, credited to `provenance`.
+    fn eval_as(
+        &mut self,
+        source_name: &str,
+        source: &str,
+        session: EvalSession,
+        provenance: Provenance,
+        budget_ms: u64,
+        host: &mut dyn EditorHost,
+    ) -> Ran<Rooted> {
+        let start = self.effects.len();
+        let outcome = self.eval_user(source_name, source, session, provenance, budget_ms, host);
+        self.ran(start, outcome)
+    }
+
+    /// Calls the procedure of `call` with its arguments, in a runtime
+    /// session, for at most `budget_ms` milliseconds of running Scheme,
+    /// credited to the code that handed the procedure over.
+    fn call(&mut self, call: ScriptCall, budget_ms: u64, host: &mut dyn EditorHost) -> Ran<Rooted> {
+        let (callback, args) = call.into_parts();
+        let start = self.effects.len();
+        let base = callback.provenance().clone();
+        let outcome = self.call_within(callback.proc(), args, budget_ms, None, base, host);
+        self.ran(start, outcome)
+    }
+}
 
 /// A clock a test moves forward by hand.
 #[derive(Clone)]
@@ -317,7 +387,7 @@ fn host() -> (SchemeHost, TestClock) {
 /// [`host`] with `dirs` as HUME's directories.
 fn host_in(dirs: &Dirs) -> (SchemeHost, TestClock) {
     let clock = TestClock::new();
-    let mut host = SchemeHost::new(clock.clone(), dirs);
+    let mut host = SchemeHost::new(clock.clone(), dirs, &hume_core::OsWait::default());
     host.interpreter.define_library(
         &[
             LibraryNamePart::Identifier("test".into()),
@@ -706,23 +776,88 @@ fn an_uncaught_non_error_object_reports_as_an_uncaught_exception() {
 }
 
 #[test]
-fn exit_ends_the_run_with_its_status_and_the_host_goes_on() {
+fn an_exit_that_reports_success_ends_the_run_as_one_that_returned() {
     let (mut host, _) = host();
-    for (source, status) in [
-        ("(exit)", ScriptExit::Success),
-        ("(exit 3)", ScriptExit::Code(3)),
-        ("(exit #f)", ScriptExit::Failure),
-    ] {
-        assert_eq!(halted(&mut host, source), Halted::Exit(status), "{source}");
+    for source in ["(exit)", "(exit #t)", "(exit 0)", "(emergency-exit)"] {
+        let ran = host.eval(
+            "test",
+            &format!("(queue-effect! \"kept\") {source} (queue-effect! \"unreached\")"),
+            1000,
+            &mut NullHost,
+        );
+        let value = ran
+            .outcome
+            .unwrap_or_else(|halted| panic!("{source} halts: {halted:?}"));
+        assert!(
+            read_rooted(&host, &value, |_, value| matches!(
+                value,
+                Value::Unspecified
+            )),
+            "{source}"
+        );
+        assert!(
+            matches!(&ran.effects[..], [Effect::GrammarSweep(name)] if name == "kept"),
+            "{source}: {:?}",
+            ran.effects
+        );
+        assert!(host.take_pending_messages().is_empty(), "{source}");
         assert_eq!(fixnum(&mut host, "(+ 1 2)"), 3);
     }
+}
+
+#[test]
+fn an_exit_with_any_other_status_ends_the_run_as_an_error_naming_it() {
+    let (mut host, _) = host();
+    for (source, message) in [
+        ("(exit 3)", "exit: the script ended with status 3"),
+        ("(exit -1)", "exit: the script ended with status -1"),
+        ("(exit #f)", "exit: the script ended with a failure status"),
+        ("(exit 'no)", "exit: the script ended with a failure status"),
+        ("(emergency-exit 2)", "exit: the script ended with status 2"),
+    ] {
+        let ran = host.eval(
+            "test",
+            &format!("(queue-effect! \"dropped\") {source}"),
+            1000,
+            &mut NullHost,
+        );
+        assert_eq!(ran.outcome.err(), Some(Halted::Error(message.to_owned())));
+        assert!(ran.effects.is_empty(), "{source}: {:?}", ran.effects);
+        assert_eq!(fixnum(&mut host, "(+ 1 2)"), 3);
+    }
+}
+
+#[test]
+fn an_exit_inside_a_called_procedure_ends_the_call_by_its_status() {
+    let (mut host, _) = host();
+    let succeeds = captured(
+        &mut host,
+        0,
+        "(lambda () (queue-effect! \"kept\") (exit) 1)",
+    );
+    let ran = host.call(ScriptCall::new(succeeds, Vec::new()), 1000, &mut NullHost);
+    assert!(ran.outcome.is_ok());
+    assert_eq!(ran.effects.len(), 1);
+    let fails = captured(
+        &mut host,
+        0,
+        "(lambda () (queue-effect! \"dropped\") (exit 2))",
+    );
+    let ran = host.call(ScriptCall::new(fails, Vec::new()), 1000, &mut NullHost);
+    assert_eq!(
+        ran.outcome.err(),
+        Some(Halted::Error(
+            "exit: the script ended with status 2".to_owned()
+        ))
+    );
+    assert!(ran.effects.is_empty());
 }
 
 #[test]
 fn the_unfinished_line_ends_with_the_run_whatever_the_outcome() {
     for source in [
         "(display \"x\") (error \"e\")",
-        "(display \"x\") (exit)",
+        "(display \"x\") (exit 1)",
         "(display \"x\") (let loop () (loop))",
     ] {
         let (mut host, _) = host();
@@ -790,7 +925,7 @@ fn the_clock_the_host_was_given_sets_the_time_scripts_read() {
 fn the_jiffy_epoch_is_the_creation_of_the_host() {
     let clock = TestClock::new();
     clock.advance(Duration::from_secs(5));
-    let mut host = SchemeHost::new(clock.clone(), &Dirs::none());
+    let mut host = SchemeHost::new(clock.clone(), &Dirs::none(), &hume_core::OsWait::default());
     assert!(fixnum(&mut host, "(current-jiffy)") < 1_000_000_000);
     assert_eq!(flonum(&mut host, "(current-second)"), 1_000_005.0);
 }

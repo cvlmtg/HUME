@@ -123,6 +123,11 @@ impl CommandProc {
         steel.call_function_with_args(self.defined().proc.value().clone(), args)
     }
 
+    /// The proc, for the host that runs it.
+    pub(crate) fn proc(&self) -> &Rooted {
+        &self.defined().proc
+    }
+
     pub(crate) fn owner(&self) -> &Rc<Owner> {
         &self.defined().owner
     }

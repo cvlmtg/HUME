@@ -3,7 +3,7 @@ use hume_platform::version;
 use super::editor;
 use super::fs::FS_NAMES;
 use super::*;
-use crate::scheme_host::libraries::{SourceLibrary, exported};
+use crate::scheme_host::libraries::{NativeLibrary, SourceLibrary, SourceText};
 
 const PLATFORM_NAMES: &[&str] = &[
     "platform-os",
@@ -66,9 +66,16 @@ fn expected_names(name: &[&str]) -> Vec<&'static str> {
     }
 }
 
+/// The libraries whose declarations are compiled into HUME.
+fn embedded_libraries() -> impl Iterator<Item = &'static HumeLibrary> {
+    LIBRARIES
+        .iter()
+        .filter(|library| library.runtime_file().is_none())
+}
+
 #[test]
-fn each_library_exports_the_names_of_its_procedures() {
-    for library in LIBRARIES {
+fn each_library_compiled_into_hume_exports_the_names_of_its_procedures() {
+    for library in embedded_libraries() {
         assert_eq!(
             sorted(library.exported_names()),
             sorted(expected_names(library.name())),
@@ -79,9 +86,9 @@ fn each_library_exports_the_names_of_its_procedures() {
 }
 
 #[test]
-fn every_exported_name_imports() {
+fn every_exported_name_of_a_library_compiled_into_hume_imports() {
     let (mut host, _) = host();
-    for library in LIBRARIES {
+    for library in embedded_libraries() {
         let source = format!(
             "(import (only ({}) {}))",
             library.name().join(" "),
@@ -104,22 +111,26 @@ fn hidden(_: &mut ScriptCtx<'_>, _: &mut Heap, _: &[Value]) -> Result<Value, Err
 /// A library with one exported native, one private native and a procedure
 /// of its own that calls the private one.
 static PROBE: &[HumeLibrary] = &[HumeLibrary {
-    natives: &["hume", "%probe"],
-    exported: &[&[Native::<ScriptEmbedding>::new(
-        "shown",
-        Arity::Exactly(0),
-        shown,
-    )]],
-    private: &[&[Native::<ScriptEmbedding>::new(
-        "hidden",
-        Arity::Exactly(0),
-        hidden,
-    )]],
+    natives: Some(NativeLibrary {
+        name: &["hume", "%probe"],
+        exported: &[&[Native::<ScriptEmbedding>::new(
+            "shown",
+            Arity::Exactly(0),
+            shown,
+        )]],
+        private: &[&[Native::<ScriptEmbedding>::new(
+            "hidden",
+            Arity::Exactly(0),
+            hidden,
+        )]],
+    }),
     source: Some(SourceLibrary {
         name: &["hume", "probe"],
         scheme_exports: &["hidden-result"],
-        text: "(import (scheme base))
+        text: SourceText::Embedded(
+            "(import (scheme base))
                (begin (define (hidden-result) (hidden)))",
+        ),
     }),
 }];
 
@@ -145,7 +156,7 @@ fn a_private_native_is_called_by_the_source_library_and_not_imported_from_it() {
 fn print_and_resolve_plugin_path_are_provided_by_no_library() {
     let (mut host, _) = host();
     for name in ["print!", "resolve-plugin-path"] {
-        assert!(!exported(name), "{name}");
+        assert!(!host.layers.exports(name), "{name}");
         for library in LIBRARIES {
             let source = format!("(import (only ({}) {name}))", library.name().join(" "));
             assert!(

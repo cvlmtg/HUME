@@ -42,7 +42,7 @@ pub(super) fn installed_plugin_dir(
 
 /// Probe a path's existence without a pre-flight `.exists()` (avoids TOCTOU).
 /// `NotFound` → `Ok(false)`; other errors propagate.
-pub(super) fn path_exists(path: &std::path::Path) -> Result<bool, String> {
+pub(crate) fn path_exists(path: &std::path::Path) -> Result<bool, String> {
     match std::fs::metadata(path) {
         Ok(_) => Ok(true),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),

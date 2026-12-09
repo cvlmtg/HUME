@@ -5,7 +5,6 @@ use hume_core::Severity;
 use hume_scheme::{Arity, Error, Heap, Native, Value};
 
 use crate::procedures::commands::command_callable;
-use crate::scheme_host::libraries::exported;
 use crate::scheme_host::{ScriptCtx, ScriptEmbedding, decode, report};
 
 pub(in crate::scheme_host) const NATIVES: &[Native<ScriptEmbedding>] = &[
@@ -31,7 +30,7 @@ fn log(ctx: &mut ScriptCtx<'_>, heap: &mut Heap, arguments: &[Value]) -> Result<
 }
 
 /// `(command-exists? name)`: whether `name` is a command a script can
-/// `call!` or a name a HUME library exports. Nothing is evaluated.
+/// `call!` or a name a library of HUME the script can import exports. Nothing is evaluated.
 fn command_exists(
     ctx: &mut ScriptCtx<'_>,
     heap: &mut Heap,
@@ -39,6 +38,6 @@ fn command_exists(
 ) -> Result<Value, Error> {
     let name = decode::string(heap, arguments[0], "name")?;
     Ok(Value::Bool(
-        command_callable(&mut *ctx.host, &name) || exported(&name),
+        command_callable(&mut *ctx.host, &name) || ctx.layers.exports(&name),
     ))
 }

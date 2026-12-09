@@ -2,7 +2,9 @@
 //! configuring languages, registering grammars, and reading what a query
 //! captures in a syntax tree.
 
-use hume_core::{BlockCommentTokens, LanguageFields, LineCommentTokens, OptionalQuery};
+use hume_core::{
+    BlockCommentTokens, LanguageField, LanguageFields, LineCommentTokens, OptionalQuery,
+};
 use hume_scheme::{Arity, Error, Heap, NamedParameter, Native, Parameters, Value};
 
 use crate::ScriptValue;
@@ -120,35 +122,62 @@ fn configure_language(
     arguments: &[Value],
 ) -> Result<Value, Error> {
     let name = decode::string(heap, arguments[0], "name")?.into_owned();
-    let roots = decode::optional(arguments[1], |roots| {
-        decode::strings(heap, roots, "#:roots")
+    let fields = language_fields(heap, |field| {
+        let at = LanguageField::ALL
+            .iter()
+            .position(|known| *known == field)
+            .expect("a field is one of all the fields");
+        (arguments[1 + 2 * at], format!("#:{}", field.name()))
     })?;
-    let lsp_language_id = decode::optional_string(heap, arguments[3], "#:language-id")?;
-    let comment_tokens = decode::optional(arguments[5], |tokens| {
-        decode::strings(heap, tokens, "#:comment-tokens")
-    })?
-    .map(LineCommentTokens::new)
-    .transpose()
-    .map_err(|e| raise(format!("#:comment-tokens: {e}")))?;
-    let block_comment_tokens = decode::optional(arguments[7], |tokens| {
-        decode::string_pairs(
-            heap,
-            tokens,
-            "#:block-comment-tokens",
-            "a (start . end) pair",
-        )
-    })?
-    .map(BlockCommentTokens::new)
-    .transpose()
-    .map_err(|e| raise(format!("#:block-comment-tokens: {e}")))?;
-    let fields = LanguageFields {
-        roots,
-        lsp_language_id,
-        comment_tokens,
-        block_comment_tokens,
-    };
     syntax::configure_language(ctx, name, fields).map_err(raise)?;
     Ok(Value::Unspecified)
+}
+
+/// The fields the four values of a language spell, each `None` for `#f`.
+/// `value` gives a field's value and the label an error names it by.
+fn language_fields(
+    heap: &Heap,
+    value: impl Fn(LanguageField) -> (Value, String),
+) -> Result<LanguageFields, Error> {
+    let (roots, roots_label) = value(LanguageField::Roots);
+    let (id, id_label) = value(LanguageField::LanguageId);
+    let (line, line_label) = value(LanguageField::CommentTokens);
+    let (block, block_label) = value(LanguageField::BlockCommentTokens);
+    Ok(LanguageFields {
+        roots: decode::optional(roots, |roots| decode::strings(heap, roots, &roots_label))?,
+        lsp_language_id: decode::optional_string(heap, id, &id_label)?,
+        comment_tokens: decode::optional(line, |tokens| {
+            decode::strings(heap, tokens, &line_label)
+        })?
+        .map(LineCommentTokens::new)
+        .transpose()
+        .map_err(|e| raise(format!("{line_label}: {e}")))?,
+        block_comment_tokens: decode::optional(block, |tokens| {
+            decode::string_pairs(heap, tokens, &block_label, "a (start . end) pair")
+        })?
+        .map(BlockCommentTokens::new)
+        .transpose()
+        .map_err(|e| raise(format!("{block_label}: {e}")))?,
+    })
+}
+
+/// What `%bundled-language-config` returned: `None` for `#f`, else the
+/// fields of the hashmap, an absent key `None`.
+pub(in crate::scheme_host) fn bundled_language_fields(
+    heap: &Heap,
+    config: Value,
+) -> Result<Option<LanguageFields>, Error> {
+    const LABEL: &str = "%bundled-language-config";
+    decode::optional(config, |config| {
+        let entry = decode::entry(heap, config, LABEL, &LanguageField::NAMES)?;
+        language_fields(heap, |field| {
+            let key = field.name();
+            (
+                entry.optional(key).unwrap_or(Value::Bool(false)),
+                entry.label(key).to_string(),
+            )
+        })
+    })
 }
 
 /// The name, files and symbol the arguments of [`GRAMMAR`] give.

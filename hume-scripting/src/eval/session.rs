@@ -69,7 +69,8 @@ pub(super) fn run_steel_session<'a, R>(
         .clone()
         .or_else(|| raw_result.as_ref().err().cloned());
     let (run, failures) = ctx.run_and_failures();
-    let refusal = plugins::end_session(run, failures, open_depth, reason, generic_err, |failure| {
+    let open = plugins::OpenActivations::Fail(reason);
+    let refusal = plugins::end_session(run, failures, open_depth, open, generic_err, |failure| {
         describe_steel_error(steel, &failure)
     });
     if raw_result.is_ok()

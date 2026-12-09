@@ -10,9 +10,9 @@ use hume_scheme::{Arity, Error, Heap, NamedParameter, Native, Parameters, Value}
 use crate::attribution::PluginId;
 use crate::procedures::plugins::{self, LoadStep, declare_arg_label};
 use crate::scheme_host::libraries::{
-    keyword, raise, string_list, string_or_absent, supplied, text_or_absent,
+    Layers, keyword, raise, string_list, string_or_absent, supplied, text_or_absent,
 };
-use crate::scheme_host::{ScriptCtx, ScriptEmbedding, convert, decode, keep, layers};
+use crate::scheme_host::{EnvironmentOwner, ScriptCtx, ScriptEmbedding, convert, decode, keep};
 use crate::value::ScriptValue;
 
 const ENTRY: NamedParameter = keyword("entry");
@@ -68,12 +68,8 @@ pub(in crate::scheme_host) const PRIVATE: &[Native<ScriptEmbedding>] = &[
     ),
     Native::<ScriptEmbedding>::new("%lazy-command-owner", Arity::Exactly(1), lazy_command_owner),
     Native::<ScriptEmbedding>::new("%entry-loaded?", Arity::Exactly(2), entry_loaded),
-    Native::<ScriptEmbedding>::new("%plugin-environment", Arity::Exactly(1), plugin_environment),
-    Native::<ScriptEmbedding>::new(
-        "%keep-plugin-environment!",
-        Arity::Exactly(2),
-        keep_plugin_environment,
-    ),
+    Native::<ScriptEmbedding>::new("%environment", Arity::Exactly(1), environment),
+    Native::<ScriptEmbedding>::new("%keep-environment!", Arity::Exactly(2), keep_environment),
 ];
 
 /// The text `declare-plugin!` raises for a `#:config`.
@@ -268,47 +264,54 @@ fn entry_loaded(
     ))
 }
 
-/// `(%plugin-environment plugin)`: the pair of the environment the code of
-/// `plugin` runs in and what to evaluate in it before any of that code
-/// does. A plugin whose environment is kept gets it with `#f` in its place.
-/// Any other gets a new environment with the declaration importing
-/// [`layers`], and keeps it only once `%keep-plugin-environment!` says the
-/// declaration has run.
-fn plugin_environment(
+/// Whose environment `owner` names: a plugin's by its name, and for `#f`
+/// the one HUME's runtime scripts share.
+fn environment_owner(heap: &Heap, owner: Value) -> Result<EnvironmentOwner, Error> {
+    Ok(match decode::optional_string(heap, owner, "owner")? {
+        Some(name) => EnvironmentOwner::Plugin(PluginId::parse(&name).map_err(raise)?),
+        None => EnvironmentOwner::Core,
+    })
+}
+
+/// `(%environment owner)`: the pair of the environment the code of `owner`
+/// runs in and what to evaluate in it before any of that code does. An
+/// owner whose environment is kept gets it with `#f` in its place. Any
+/// other gets a new environment with the declaration importing the layers,
+/// and keeps it only once `%keep-environment!` says the declaration has run.
+fn environment(
     ctx: &mut ScriptCtx<'_>,
     heap: &mut Heap,
     arguments: &[Value],
 ) -> Result<Value, Error> {
-    let name = decode::string(heap, arguments[0], "plugin")?;
-    let id = PluginId::parse(&name).map_err(raise)?;
-    if let Some(root) = ctx.plugin_environments.get(&id) {
+    let owner = environment_owner(heap, arguments[0])?;
+    if let Some(root) = ctx.environments.get(&owner) {
         let environment = heap.rooted(root);
         return Ok(Value::Pair(
             heap.alloc_pair(environment, Value::Bool(false)),
         ));
     }
     let environment = heap.alloc_interaction_environment()?;
-    let declaration = import_declaration(heap);
+    let declaration = import_declaration(heap, ctx.layers);
     Ok(Value::Pair(heap.alloc_pair(environment, declaration)))
 }
 
-/// `(%keep-plugin-environment! plugin environment)`: makes `environment`,
-/// which `%plugin-environment` made for `plugin` and whose declaration has
-/// been evaluated, the one every later ask for `plugin` answers.
-fn keep_plugin_environment(
+/// `(%keep-environment! owner environment)`: makes `environment`, which
+/// `%environment` made for `owner` and whose declaration has been
+/// evaluated, the one every later ask for `owner` answers.
+fn keep_environment(
     ctx: &mut ScriptCtx<'_>,
     heap: &mut Heap,
     arguments: &[Value],
 ) -> Result<Value, Error> {
-    let name = decode::string(heap, arguments[0], "plugin")?;
-    let id = PluginId::parse(&name).map_err(raise)?;
-    ctx.plugin_environments.insert(id, heap.root(arguments[1]));
+    let owner = environment_owner(heap, arguments[0])?;
+    ctx.environments.insert(owner, heap.root(arguments[1]));
     Ok(Value::Unspecified)
 }
 
-/// `(import <set> ...)` over [`layers`], as the datum `eval` reads.
-fn import_declaration(heap: &mut Heap) -> Value {
-    let sets: Vec<Value> = layers()
+/// `(import <set> ...)` over `layers`, as the datum `eval` reads.
+fn import_declaration(heap: &mut Heap, layers: &Layers) -> Value {
+    let sets: Vec<Value> = layers
+        .import_sets()
         .into_iter()
         .map(|set| {
             let parts: Vec<Value> = set

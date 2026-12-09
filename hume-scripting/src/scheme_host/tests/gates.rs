@@ -14,11 +14,13 @@ const CMD_REFUSAL: &str = "not available during init evaluation";
 const CONFIG_REFUSAL: &str =
     "only valid during init.scm or plugin load, not from a script command body";
 
-/// Every name a HUME library exports that `builtins::gates` names.
+/// Every name a library compiled into HUME exports that `builtins::gates`
+/// names.
 fn gated_exports() -> BTreeSet<&'static str> {
     let named: BTreeSet<&str> = gates().into_iter().map(|(name, _)| name).collect();
     LIBRARIES
         .iter()
+        .filter(|library| library.runtime_file().is_none())
         .flat_map(HumeLibrary::exported_names)
         .filter(|name| named.contains(name))
         .collect()

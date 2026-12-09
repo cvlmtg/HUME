@@ -39,21 +39,24 @@ pub(super) fn include_source(
 }
 
 /// The source library `name` names among `libraries`: the name written as
-/// a list, which names the library's code in reports, and its source.
+/// a list, which names the library's code in reports, and its source. A
+/// runtime library's declarations are read from `runtime`.
 pub(super) fn library_source(
     libraries: &[HumeLibrary],
+    runtime: Option<&Path>,
     name: &[LibraryNamePart],
 ) -> Result<(String, String), String> {
-    libraries
+    let library = libraries
         .iter()
-        .filter(|library| {
-            library.name().len() == name.len()
+        .find(|library| {
+            library.source.is_some()
+                && library.name().len() == name.len()
                 && library.name().iter().zip(name).all(|(shipped, part)| {
                     matches!(part, LibraryNamePart::Identifier(identifier) if **identifier == **shipped)
                 })
         })
-        .find_map(|library| {
-            Some((format!("({})", library.name().join(" ")), libraries::source(library)?))
-        })
-        .ok_or_else(|| "HUME ships no such library".to_owned())
+        .ok_or_else(|| "HUME ships no such library".to_owned())?;
+    let source = libraries::source(library, runtime)
+        .ok_or_else(|| "HUME has no runtime directory to read it from".to_owned())?;
+    Ok((format!("({})", library.name().join(" ")), source))
 }

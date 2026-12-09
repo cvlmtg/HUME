@@ -1,7 +1,7 @@
 use hume_platform::dirs::Dirs;
 
 use super::*;
-use crate::scheme_host::libraries::{HumeLibrary, SourceLibrary};
+use crate::scheme_host::libraries::{HumeLibrary, SourceLibrary, SourceText};
 
 #[cfg(unix)]
 mod unix;
@@ -52,14 +52,14 @@ fn a_load_of_an_absent_file_is_a_file_error() {
 }
 
 static GREETING: &[HumeLibrary] = &[HumeLibrary {
-    natives: &["hume", "%greeting"],
-    exported: &[],
-    private: &[],
+    natives: None,
     source: Some(SourceLibrary {
         name: &["hume", "greeting"],
         scheme_exports: &["greeting"],
-        text: "(import (scheme base))
+        text: SourceText::Embedded(
+            "(import (scheme base))
                (begin (define greeting 42))",
+        ),
     }),
 }];
 

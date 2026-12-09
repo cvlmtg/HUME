@@ -88,6 +88,7 @@ fn the_natives_library_imports_and_the_source_library_is_served_by_name() {
         .expect("the natives library imports");
     let (name, source) = library_source(
         LIBRARIES,
+        None,
         &[
             LibraryNamePart::Identifier("hume".into()),
             LibraryNamePart::Identifier("fs".into()),

@@ -125,6 +125,19 @@ impl HeldOutput {
             .collect()
     }
 
+    /// Every finished entry, left in place.
+    #[cfg(any(test, feature = "test-util"))]
+    pub(super) fn messages(&self) -> Vec<(Severity, String)> {
+        self.queue
+            .iter()
+            .map(|entry| match entry {
+                Entry::Line { severity, text, .. } | Entry::Log { severity, text } => {
+                    (*severity, text.clone())
+                }
+            })
+            .collect()
+    }
+
     /// The text the ports wrote, finished lines and the unfinished one, in
     /// order and removed from the output: a line ends in `'\n'` only if the
     /// script wrote that break. The logged messages stay queued.

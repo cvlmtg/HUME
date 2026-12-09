@@ -4,21 +4,23 @@
 //! diagnostics pull calls.
 
 use hume_core::{DiagSeverity, Side};
+use hume_rope::line::ContentLineCount;
 use hume_scheme::{Arity, Error, Heap, Native, Parameters, Value};
 
 use crate::DocRange;
 use crate::host::DiagnosticRange;
 use crate::procedures::decorations::{
     self, CONCEAL_KEYS, CONCEALS, ConcealEntry, EOL_KEYS, EOL_LINES, HIGHLIGHT_KEYS, HIGHLIGHTS,
-    HINT_KEYS, HINTS, LINE_BACKGROUND_KEYS, LINE_BACKGROUNDS, LineMark, SEGMENT_KEYS, SIGN_KEYS,
-    SIGNS, ScopedSpansBuilder, VIRTUAL_LINE_KEYS, VIRTUAL_LINES, VirtualLineEntry,
+    HINT_KEYS, HINTS, LINE_BACKGROUND_KEYS, LINE_BACKGROUNDS, LineBackgroundEntry, LineMark,
+    SEGMENT_KEYS, SIGN_KEYS, SIGNS, ScopedSpansBuilder, VIRTUAL_LINE_KEYS, VIRTUAL_LINES,
+    VirtualLineEntry,
 };
 use crate::procedures::shapes::{
     CHAR_OFFSET, END_CHAR, END_CHAR_COL, END_LINE, START_CHAR, START_CHAR_COL,
 };
 use crate::scheme_host::libraries::{keyword, raise, supplied};
 use crate::scheme_host::{ScriptCtx, ScriptEmbedding, convert, decode};
-use crate::types::ConcealOverlaps;
+use crate::types::{ConcealOverlaps, ScopedSpans, TextFormatSpec};
 
 pub(in crate::scheme_host) const NATIVES: &[Native<ScriptEmbedding>] = &[
     Native::<ScriptEmbedding>::new("set-inlay-hints!", Arity::Exactly(3), cmd!(set_inlay_hints)),
@@ -260,46 +262,24 @@ fn set_eol_text(
     Ok(Value::Unspecified)
 }
 
-/// `(set-extra-highlights! pane source spans)`: `spans` is a list of
-/// hashmaps with the keys `start-char`, `end-char` and `scope`. See
-/// [`decorations::set_extra_highlights`].
-fn set_extra_highlights(
-    ctx: &mut ScriptCtx<'_>,
-    heap: &mut Heap,
-    arguments: &[Value],
-) -> Result<Value, Error> {
-    let pane = decode::pane(heap, arguments[0], "pane")?;
-    let source = decode::source_name(heap, arguments[1], "source")?;
-    let buffer = decode::live_buffer_of(ctx, pane, "pane")?;
+/// The spans of the list `value`, which an error names `label`: hashmaps
+/// with the keys of [`HIGHLIGHT_KEYS`].
+fn highlight_spans(heap: &Heap, value: Value, label: &str) -> Result<ScopedSpans, Error> {
     let mut spans = ScopedSpansBuilder::default();
-    decode::entries(heap, arguments[2], HIGHLIGHTS, HIGHLIGHT_KEYS, |entry| {
+    decode::entries(heap, value, label, HIGHLIGHT_KEYS, |entry| {
         let start = entry.non_negative(START_CHAR)?;
         let end = entry.non_negative(END_CHAR)?;
         let scope = decode::string(heap, entry.required("scope")?, &entry.label("scope"))?;
         spans.push(start, end, &scope);
         Ok(())
     })?;
-    decorations::set_extra_highlights(ctx, buffer, source, spans.finish()).map_err(raise)?;
-    Ok(Value::Unspecified)
+    Ok(spans.finish())
 }
 
-/// `(set-conceals! pane source entries #:overlaps 'error)`: `entries` is a
-/// list of hashmaps with the keys `start-char` and `end-char`, and `text`,
-/// `scope` and `reveal` when given. See [`decorations::set_conceals`].
-fn set_conceals(
-    ctx: &mut ScriptCtx<'_>,
-    heap: &mut Heap,
-    arguments: &[Value],
-) -> Result<Value, Error> {
-    let pane = decode::pane(heap, arguments[0], "pane")?;
-    let source = decode::source_name(heap, arguments[1], "source")?;
-    let buffer = decode::live_buffer_of(ctx, pane, "pane")?;
-    let overlaps = if supplied(arguments, 4) {
-        decode::symbol_of(heap, arguments[3], "#:overlaps", &ConcealOverlaps::NAMED)?
-    } else {
-        ConcealOverlaps::Refuse
-    };
-    let entries = decode::entries(heap, arguments[2], CONCEALS, CONCEAL_KEYS, |entry| {
+/// The conceal entries of the list `value`, which an error names `label`:
+/// hashmaps with the keys of [`CONCEAL_KEYS`].
+fn conceal_entries(heap: &Heap, value: Value, label: &str) -> Result<Vec<ConcealEntry>, Error> {
+    decode::entries(heap, value, label, CONCEAL_KEYS, |entry| {
         let start = entry.non_negative(START_CHAR)?;
         let end = entry.non_negative(END_CHAR)?;
         let scope = entry.optional_string(heap, "scope")?;
@@ -320,7 +300,106 @@ fn set_conceals(
             scope,
             reveal,
         })
-    })?;
+    })
+}
+
+/// The line background entries of the list `value`, which an error names
+/// `label`: hashmaps with the keys of [`LINE_BACKGROUND_KEYS`].
+fn line_background_entries(
+    heap: &Heap,
+    value: Value,
+    label: &str,
+) -> Result<Vec<LineBackgroundEntry>, Error> {
+    decode::entries(heap, value, label, LINE_BACKGROUND_KEYS, |entry| {
+        Ok((line_mark(entry)?, entry.string(heap, "scope")?))
+    })
+}
+
+/// The keys of what a `format-text/<lang>` command returns.
+const TEXT_FORMAT_KEYS: &[&str] = &["conceals", "overlaps", "line-backgrounds", "highlights"];
+
+/// What a `format-text/<lang>` command returned for a text of `line_count`
+/// content lines: a hashmap whose `conceals`, `line-backgrounds` and
+/// `highlights` are the lists `set-conceals!`, `set-line-backgrounds!` and
+/// `set-extra-highlights!` take, and whose `overlaps` is `set-conceals!`'s
+/// `#:overlaps`. A missing list is empty and a missing `overlaps` is
+/// `error`. A conceal's `reveal` is decoded and has no use in a text.
+pub(in crate::scheme_host) fn text_format(
+    heap: &Heap,
+    value: Value,
+    line_count: ContentLineCount,
+) -> Result<TextFormatSpec, Error> {
+    let entry = decode::entry(heap, value, "result", TEXT_FORMAT_KEYS)?;
+    let list = |key: &str| {
+        (
+            entry.optional(key).unwrap_or(Value::EmptyList),
+            entry.label(key).to_string(),
+        )
+    };
+    let (conceals, conceals_label) = list("conceals");
+    let (line_backgrounds, line_backgrounds_label) = list("line-backgrounds");
+    let (highlights, highlights_label) = list("highlights");
+    let conceals = conceal_entries(heap, conceals, &conceals_label)?;
+    let line_backgrounds =
+        line_background_entries(heap, line_backgrounds, &line_backgrounds_label)?;
+    Ok(TextFormatSpec {
+        conceals: decorations::conceal_specs(conceals, &conceals_label, line_count)
+            .map_err(raise)?,
+        overlaps: entry
+            .optional("overlaps")
+            .map(|overlaps| {
+                decode::symbol_of(
+                    heap,
+                    overlaps,
+                    &entry.label("overlaps").to_string(),
+                    &ConcealOverlaps::NAMED,
+                )
+            })
+            .transpose()?
+            .unwrap_or(ConcealOverlaps::Refuse),
+        line_backgrounds: decorations::line_backgrounds_within(
+            line_backgrounds,
+            &line_backgrounds_label,
+            line_count,
+        )
+        .map_err(raise)?,
+        highlights: highlight_spans(heap, highlights, &highlights_label)?,
+    })
+}
+
+/// `(set-extra-highlights! pane source spans)`: `spans` is a list of
+/// hashmaps with the keys `start-char`, `end-char` and `scope`. See
+/// [`decorations::set_extra_highlights`].
+fn set_extra_highlights(
+    ctx: &mut ScriptCtx<'_>,
+    heap: &mut Heap,
+    arguments: &[Value],
+) -> Result<Value, Error> {
+    let pane = decode::pane(heap, arguments[0], "pane")?;
+    let source = decode::source_name(heap, arguments[1], "source")?;
+    let buffer = decode::live_buffer_of(ctx, pane, "pane")?;
+    let spans = highlight_spans(heap, arguments[2], HIGHLIGHTS)?;
+    decorations::set_extra_highlights(ctx, buffer, source, spans).map_err(raise)?;
+    Ok(Value::Unspecified)
+}
+
+/// `(set-conceals! pane source entries #:overlaps 'error)`: `entries` is a
+/// list of hashmaps with the keys `start-char` and `end-char`, and `text`,
+/// `scope` and `reveal` when given. See [`decorations::set_conceals`].
+fn set_conceals(
+    ctx: &mut ScriptCtx<'_>,
+    heap: &mut Heap,
+    arguments: &[Value],
+) -> Result<Value, Error> {
+    let pane = decode::pane(heap, arguments[0], "pane")?;
+    let source = decode::source_name(heap, arguments[1], "source")?;
+    let buffer = decode::live_buffer_of(ctx, pane, "pane")?;
+    let overlaps = if supplied(arguments, 4) {
+        decode::symbol_of(heap, arguments[3], "#:overlaps", &ConcealOverlaps::NAMED)?
+    } else {
+        ConcealOverlaps::Refuse
+    };
+    let entries = conceal_entries(heap, arguments[2], CONCEALS)?;
     decorations::set_conceals(ctx, buffer, source, entries, overlaps).map_err(raise)?;
     Ok(Value::Unspecified)
 }
@@ -336,13 +415,7 @@ fn set_line_backgrounds(
     let pane = decode::pane(heap, arguments[0], "pane")?;
     let source = decode::source_name(heap, arguments[1], "source")?;
     let buffer = decode::live_buffer_of(ctx, pane, "pane")?;
-    let entries = decode::entries(
-        heap,
-        arguments[2],
-        LINE_BACKGROUNDS,
-        LINE_BACKGROUND_KEYS,
-        |entry| Ok((line_mark(entry)?, entry.string(heap, "scope")?)),
-    )?;
+    let entries = line_background_entries(heap, arguments[2], LINE_BACKGROUNDS)?;
     decorations::set_line_backgrounds(ctx, buffer, source, entries).map_err(raise)?;
     Ok(Value::Unspecified)
 }

@@ -360,18 +360,43 @@ fn a_run_stopped_by_its_budget_inside_a_body_leaves_the_entry_failed_and_reports
 }
 
 #[test]
-fn a_run_that_exits_inside_a_body_fails_the_body_with_the_text_of_a_session_left_open() {
+fn a_failing_exit_inside_a_body_fails_the_body_with_the_exit_error() {
     let (mut host, _dir) = plugin_host(&[("acme/exits/plugin.scm", "(exit 3)")]);
     let mut store = CommandStoreHost::default();
     let ran = init(&mut host, &mut store, r#"(load-plugin! "acme/exits")"#);
-    assert!(matches!(ran.outcome, Err(Halted::Exit(_))));
+    assert_eq!(
+        ran.outcome.err(),
+        Some(Halted::Error(
+            "exit: the script ended with status 3".to_owned()
+        ))
+    );
     assert_eq!(status(&host, "acme/exits"), Some(PluginStatus::Failed));
     assert_eq!(
         errors(&mut host),
-        [
-            "plugin 'acme/exits' failed to load: the session ended with a plugin activation still open"
-        ]
+        ["plugin 'acme/exits' failed to load: exit: the script ended with status 3"]
     );
+}
+
+#[test]
+fn a_successful_exit_inside_a_body_loads_the_body_and_keeps_its_effects() {
+    let (mut host, _dir) = plugin_host(&[(
+        "acme/exits/plugin.scm",
+        r#"(define-command! "exits-run" "doc" (lambda () 1))
+           (bind-key! 'normal "g x" "exits-run")
+           (exit)
+           (bind-key! 'normal "g y" "exits-run")"#,
+    )]);
+    let mut store = CommandStoreHost::default();
+    let ran = init(
+        &mut host,
+        &mut store,
+        r#"(load-plugin! "acme/exits") (bind-key! 'normal "g z" "exits-run")"#,
+    );
+    ran.outcome.expect("the run ends as one that returned");
+    assert_eq!(status(&host, "acme/exits"), Some(PluginStatus::Loaded));
+    assert_eq!(bound(&ran.effects), ["exits-run"]);
+    assert!(the_command_exists(&store, "exits-run"));
+    assert!(errors(&mut host).is_empty());
 }
 
 #[test]
@@ -614,7 +639,7 @@ fn an_environment_is_kept_only_once_its_import_has_run() {
     let (mut host, _dir) = plugin_host(&[]);
     host.eval(
         "import",
-        "(import (only (hume %editor) %plugin-environment %keep-plugin-environment!))",
+        "(import (only (hume %editor) %environment %keep-environment!))",
         1000,
         &mut NullHost,
     )
@@ -622,16 +647,16 @@ fn an_environment_is_kept_only_once_its_import_has_run() {
     .expect("the private natives import");
     holds(
         &mut host,
-        r#"(let* ((first (%plugin-environment "acme/env"))
-                 (again (%plugin-environment "acme/env")))
+        r#"(let* ((first (%environment "acme/env"))
+                 (again (%environment "acme/env")))
              (and (pair? (cdr first)) (pair? (cdr again))))"#,
     );
     holds(
         &mut host,
-        r#"(let* ((made (%plugin-environment "acme/env"))
+        r#"(let* ((made (%environment "acme/env"))
                  (environment (car made)))
-             (%keep-plugin-environment! "acme/env" environment)
-             (let ((kept (%plugin-environment "acme/env")))
+             (%keep-environment! "acme/env" environment)
+             (let ((kept (%environment "acme/env")))
                (and (eq? (car kept) environment) (not (cdr kept)))))"#,
     );
 }
@@ -639,7 +664,9 @@ fn an_environment_is_kept_only_once_its_import_has_run() {
 #[test]
 fn every_layer_imports_into_one_environment() {
     let (mut host, _) = host();
-    let sets: Vec<String> = layers()
+    let sets: Vec<String> = host
+        .layers
+        .import_sets()
         .into_iter()
         .map(|set| {
             let parts: Vec<String> = set
@@ -659,8 +686,9 @@ fn every_layer_imports_into_one_environment() {
 }
 
 #[test]
-fn the_layers_hold_every_provided_library_and_every_library_of_hume() {
-    let layers = layers();
+fn the_layers_hold_every_provided_library_and_every_library_compiled_into_hume() {
+    let (host, _) = host();
+    let layers = host.layers.import_sets();
     for name in hume_scheme::provided_libraries() {
         assert!(layers.iter().any(|set| set[..] == name[..]), "{name:?}");
     }
@@ -670,6 +698,11 @@ fn the_layers_hold_every_provided_library_and_every_library_of_hume() {
             .iter()
             .map(|part| LibraryNamePart::Identifier((*part).into()))
             .collect();
-        assert!(layers.contains(&name), "{:?}", library.name());
+        assert_eq!(
+            layers.contains(&name),
+            library.runtime_file().is_none(),
+            "{:?}",
+            library.name()
+        );
     }
 }

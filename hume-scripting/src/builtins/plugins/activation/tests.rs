@@ -1502,7 +1502,8 @@ fn end_session_returns_the_first_write_the_read_only_scope_refused() {
     assert!(ctx.check_write().is_err());
 
     let (run, failures) = ctx.run_and_failures();
-    let refusal = end_session(run, failures, depth, None, generic_err, |failure| {
+    let open = crate::procedures::plugins::OpenActivations::Fail(None);
+    let refusal = end_session(run, failures, depth, open, generic_err, |failure| {
         failure.to_string()
     });
 

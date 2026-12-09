@@ -1,5 +1,5 @@
 ;;; (hume editor) declarations; see libraries/editor.rs.
-(import (scheme base) (scheme eval) (scheme load) (srfi 1) (srfi 128) (srfi 146 hash))
+(import (scheme base) (scheme eval) (scheme load) (srfi 1) (srfi 128) (srfi 146 hash) (hume fs))
 (begin
   (define (debounce ms proc)
     (let ((pending #f))
@@ -30,13 +30,16 @@
           (%load-into-environment path plugin)
           (%finish-lazy-activation! #f)))))
 
-  (define (%load-into-environment path plugin)
-    (let* ((made (%plugin-environment plugin))
+  (define (%load-into-environment path owner)
+    (let* ((made (%environment owner))
            (environment (car made)))
       (when (cdr made)
         (eval (cdr made) environment)
-        (%keep-plugin-environment! plugin environment))
+        (%keep-environment! owner environment))
       (load path environment)))
+
+  (define (%load-runtime-script path)
+    (%load-into-environment path #f))
 
   (define (load-plugin! name #:entry (entry #f)
                             #:config (config (hashmap (make-default-comparator)))
@@ -82,6 +85,9 @@
                 (let ((ran (%call-native! name args)))
                   (%finish-paste!)
                   ran))))))
+
+  (define (%call-held-handler handler hold args)
+    (apply handler (append args (list (lambda () (%held-done hold))))))
 
   (define (paste-text! pane text)
     (%paste-text! pane text)
@@ -149,4 +155,56 @@
                                  truncate render on-close)))
       (unless (equal? query "")
         (source token query))
-      token)))
+      token))
+
+  (define (%language-data-all? ok? items)
+    (or (null? items) (and (ok? (car items)) (%language-data-all? ok? (cdr items)))))
+
+  (define (%language-data-file name)
+    (let ((runtime (runtime-dir)))
+      (and runtime (data-file (path-join runtime "scheme" "languages") name))))
+
+  (define (%language-data-strings? items)
+    (and (list? items) (%language-data-all? string? items)))
+
+  (define (%language-data-string-pair? item)
+    (and (pair? item) (string? (car item)) (string? (cdr item))))
+
+  (define (%language-data-entry-problem key body)
+    (cond
+      ((equal? key 'comment-tokens)
+       (and (not (%language-data-strings? body)) "comment-tokens must be strings"))
+      ((equal? key 'block-comment-tokens)
+       (and (not (and (list? body) (%language-data-all? %language-data-string-pair? body)))
+            "block-comment-tokens must be (start . end) string pairs"))
+      ((equal? key 'language-id)
+       (and (not (string? body)) "language-id must be (language-id . \"id\")"))
+      ((equal? key 'roots)
+       (and (not (%language-data-strings? body)) "roots must be strings"))
+      (else (string-append "unknown key " (symbol->string key)))))
+
+  (define (%check-language-data path entries)
+    (define (fail reason) (error (string-append path ": " reason)))
+    (unless (list? entries) (fail "expected a list of entries"))
+    (let loop ((rest entries) (seen '()))
+      (unless (null? rest)
+        (let ((entry (car rest)))
+          (unless (and (pair? entry) (symbol? (car entry)))
+            (fail "an entry must start with a key symbol"))
+          (let* ((key (car entry))
+                 (problem (%language-data-entry-problem key (cdr entry))))
+            (when (member key seen)
+              (fail (string-append (symbol->string key) " appears twice")))
+            (when problem (fail problem))
+            (loop (cdr rest) (cons key seen))))))
+    entries)
+
+  (define (%bundled-language-config name)
+    (let ((path (%language-data-file name)))
+      (and path
+           (fold (lambda (entry fields) (hashmap-set fields (car entry) (cdr entry)))
+                 (hashmap (make-default-comparator))
+                 (%check-language-data path (read-data-file path))))))
+
+  (%host-procedures! %activate-plugin-inline! %finish-paste! %call-held-handler
+                     %bundled-language-config %load-runtime-script))
