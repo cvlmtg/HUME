@@ -1,8 +1,10 @@
 use steel::rvals::SteelVal;
 
-use super::row_display;
-use crate::builtins::args::{list_of, symbol_hash};
-use crate::host::{RowDisplay, RowSpanScopes};
+use super::{picker_replace, picker_source_spawn, picker_source_stop, row_display};
+use crate::builtins::args::{cons_pair, list_of, symbol_hash};
+use crate::host::{BufferHost, RowDisplay, RowSpanScopes};
+use crate::testing::test_support::SteelCtxTestHarness;
+use hume_core::HostToken;
 use hume_rope::spanned::SpannedText;
 
 fn string(s: &str) -> SteelVal {
@@ -177,5 +179,82 @@ fn a_display_that_is_neither_text_nor_a_hash_names_both_forms() {
     assert!(
         err.contains("expected a string or (hash 'text t ...)"),
         "got: {err}"
+    );
+}
+
+/// One `picker-source-stop!` call reaches the host once.
+#[test]
+fn host_calls_per_call_picker_source_stop() {
+    use crate::testing::recording_host::{Call, RecordingHost};
+
+    let mut h = SteelCtxTestHarness::new();
+    let mut host = RecordingHost::new();
+    let mut ctx = h.ctx_with_host(&mut host);
+    let applied = picker_source_stop(&mut ctx, SteelVal::IntV(4)).expect("valid call");
+    drop(ctx);
+    assert_eq!(applied, SteelVal::BoolV(false));
+    assert_eq!(
+        host.calls,
+        [Call::PickerSourceStop(HostToken::from_script(4))]
+    );
+}
+
+/// One `picker-replace!` call reaches the host once, with every item's text.
+#[test]
+fn host_calls_per_call_picker_replace() {
+    use crate::testing::recording_host::{Call, RecordingHost};
+
+    let mut h = SteelCtxTestHarness::new();
+    let mut host = RecordingHost::new();
+    let mut ctx = h.ctx_with_host(&mut host);
+    let items = list_of([
+        cons_pair(string("a"), SteelVal::IntV(1)).unwrap(),
+        cons_pair(string("b"), SteelVal::IntV(2)).unwrap(),
+    ]);
+    picker_replace(&mut ctx, SteelVal::IntV(4), items).expect("valid call");
+    drop(ctx);
+    assert_eq!(
+        host.calls,
+        [Call::PickerFeed {
+            token: HostToken::from_script(4),
+            items: vec!["a".to_owned(), "b".to_owned()],
+            replace: true,
+        }]
+    );
+}
+
+/// One `picker-source-spawn!` call reaches the host once, in the editor's
+/// working directory when none is given.
+#[test]
+fn host_calls_per_call_picker_source_spawn() {
+    use crate::testing::recording_host::{Call, RecordingHost};
+
+    let mut h = SteelCtxTestHarness::new();
+    let mut host = RecordingHost::new();
+    let cwd = host.cwd();
+    host.reads.borrow_mut().clear();
+    let mut ctx = h.ctx_with_host(&mut host);
+    picker_source_spawn(
+        &mut ctx,
+        SteelVal::IntV(4),
+        string("rg"),
+        list_of([string("--files")]),
+        SteelVal::BoolV(false),
+        SteelVal::BoolV(true),
+        list_of([SteelVal::IntV(0), SteelVal::IntV(1)]),
+    )
+    .expect("valid call");
+    drop(ctx);
+    assert_eq!(*host.reads.borrow(), [Call::Cwd]);
+    assert_eq!(
+        host.calls,
+        [Call::PickerSourceSpawn {
+            token: HostToken::from_script(4),
+            cmd: "rg".to_owned(),
+            args: vec!["--files".to_owned()],
+            cwd: cwd.to_path_buf(),
+            nul: true,
+            ok_exit_codes: vec![0, 1],
+        }]
     );
 }

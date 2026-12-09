@@ -30,6 +30,14 @@
 //!   lands the paste with the answers. A handler runs read-only in the frame
 //!   of the code that registered it; one that raises, writes or answers
 //!   anything but text or `#f` is reported and counts as `#f`.
+//! - `live-picker!` opens a picker whose query drives `#:source`, a procedure
+//!   of the picker's token and the query. A query change stops the source
+//!   that is running and calls it again after `#:debounce-ms`; a source that
+//!   raises leaves the picker with no rows and raises. A non-empty `#:query`
+//!   calls the source at once.
+//! - `picker-command-source` makes such a source from `argv-for`, a procedure
+//!   of the query that answers the argv of a program to spawn as the
+//!   picker's source, or `#f` for no rows.
 //! - `load-plugin!` loads a plugin: its manifest, or its main entry when it
 //!   has no manifest. Each entry loads, with `load`, into the environment
 //!   `%plugin-environment` makes for its plugin, so a plugin's definitions
@@ -45,15 +53,18 @@
 pub(super) mod buffers;
 pub(super) mod commands;
 pub(super) mod completion;
+pub(super) mod decorations;
 pub(super) mod edits;
 pub(super) mod hooks;
 pub(super) mod keys;
+pub(super) mod lsp;
 pub(super) mod messages;
 pub(super) mod plugins;
 pub(super) mod registers;
 pub(super) mod settings;
 pub(super) mod syntax;
 pub(super) mod timers;
+pub(super) mod ui;
 
 /// The name of the library of natives.
 pub(super) const NAME: &[&str] = &["hume", "%editor"];

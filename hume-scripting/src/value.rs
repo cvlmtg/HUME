@@ -13,13 +13,15 @@ use hume_rope::offset::{CharOffset, ExclusiveRange};
 use steel::rvals::SteelVal;
 
 use crate::Rooted;
-use crate::builtins::args::{char_range_value, cons_pair, line_range_value, list_of, symbol_hash};
+use crate::builtins::args::{
+    char_range_value, cons_pair, line_range_value, list_of, string_hash, symbol_hash,
+};
 use crate::builtins::commands::count_value;
 use crate::builtins::diff::hunk_list;
 use crate::builtins::ids::{ScriptPane, ServerRef};
 use crate::host::{option_value_to_steel, process_result, token_value};
 use crate::json::{JsonHandle, WireOrigin, to_steel_handle};
-use crate::types::{LspErrKind, lsp_err_value};
+use crate::types::{DocSpan, LspErrKind, lsp_err_value};
 
 /// A value the editor passes a script: Rust data the editor built, or a
 /// value a script handed over earlier (`Held`). The host makes the
@@ -35,10 +37,16 @@ pub enum ScriptValue {
     List(Vec<ScriptValue>),
     /// A hashmap with symbol keys.
     Hash(Vec<(&'static str, ScriptValue)>),
+    /// A hashmap with string keys: the shape of a JSON object a script
+    /// extends before it is a request's params.
+    StringKeyed(Vec<(&'static str, ScriptValue)>),
     /// A dotted pair. A list `cdr` makes a list, as `cons` does.
     Pair(Box<ScriptValue>, Box<ScriptValue>),
     Pane(PaneHandle),
     Server(ServerRef),
+    /// A document's URI, or a position or range in it, left unencoded until
+    /// a request carrying it is sent.
+    Doc(DocSpan),
     /// A JSON value: a scalar crosses as itself (`null` as void on Steel and
     /// the symbol `null` on `hume-scheme`), a container as a handle whose
     /// positions decode by `origin`.
@@ -111,8 +119,16 @@ impl ScriptValue {
                 let car = car.into_steel(roots);
                 cons_pair(car, cdr.into_steel(roots)).expect("cons accepts any two values")
             }
+            Self::StringKeyed(entries) => string_hash(
+                entries
+                    .into_iter()
+                    .map(|(key, value)| (key, value.into_steel(roots))),
+            ),
             Self::Pane(pane) => ScriptPane(pane).into_steel_val(),
             Self::Server(server) => server.into_steel_val(),
+            Self::Doc(DocSpan::Uri(uri)) => uri.into_steel_val(),
+            Self::Doc(DocSpan::Pos(pos)) => pos.into_steel_val(),
+            Self::Doc(DocSpan::Range(range)) => range.into_steel_val(),
             Self::Json { value, origin } => to_steel_handle(value, origin),
             Self::Token(token) => token_value(token),
             Self::LspErr {

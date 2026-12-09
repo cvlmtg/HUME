@@ -54,7 +54,8 @@ pub(crate) fn event_name_arg(
 pub(crate) fn register_hook(ctx: &mut SteelCtx, name: SteelVal, proc: SteelVal) -> SteelResult {
     let (name_str, shape) = event_name_arg(ctx, &name, "name")?;
     let proc = callable_arg(proc, "proc")?;
-    register_entry(ctx, &name_str, shape, proc, None)?;
+    let takes_done = handler_takes_done(&name_str, shape, proc.value())?;
+    hooks::register_entry(ctx, &name_str, proc, None, takes_done).map_err(generic_err)?;
     Ok(SteelVal::Void)
 }
 
@@ -65,7 +66,7 @@ pub(crate) fn register_hook(ctx: &mut SteelCtx, name: SteelVal, proc: SteelVal) 
 /// taking the event's args, plus `done` when it wants to hold the raiser.
 /// Its parameter count is how the two are told apart, so anything whose
 /// count can't be read is refused.
-fn handler_takes_done(
+pub(super) fn handler_takes_done(
     name: &str,
     shape: EventShape,
     proc: &SteelVal,
@@ -95,20 +96,6 @@ fn handler_takes_done(
 pub(crate) fn held_done(ctx: &mut SteelCtx, hold: SteelVal) -> SteelResult {
     hooks::finish_hold(ctx, token_arg(hold, "done")?);
     Ok(SteelVal::Void)
-}
-
-/// The one registration path behind `register-hook!` and
-/// `register-lsp-notification-hook!`: `proc` is checked against `shape`,
-/// what event `name` hands it, then registered by [`hooks::register_entry`].
-pub(crate) fn register_entry(
-    ctx: &mut SteelCtx,
-    name: &str,
-    shape: EventShape,
-    proc: crate::Rooted,
-    keys: Option<Box<[String]>>,
-) -> Result<(), steel::rerrs::SteelErr> {
-    let takes_done = handler_takes_done(name, shape, proc.value())?;
-    hooks::register_entry(ctx, name, proc, keys, takes_done).map_err(generic_err)
 }
 
 #[cfg(test)]

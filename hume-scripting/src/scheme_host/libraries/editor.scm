@@ -110,4 +110,41 @@
         (lambda ()
           (guard (e (#t (%paste-handler-failed! (error-text e)) #f))
             (%paste-result ((car entered) pane text replaced))))
-        (lambda () (%leave-command! (cdr entered)))))))
+        (lambda () (%leave-command! (cdr entered))))))
+
+  (define (picker-command-source argv-for #:cwd (cwd #f) #:nul (nul #f)
+                                 #:ok-exit-codes (ok-exit-codes '(0)))
+    (unless (%callable? argv-for 1)
+      (error "picker-command-source: argv-for must be a procedure of one argument (the query)"))
+    (lambda (token q)
+      (let ((argv (argv-for q)))
+        (if argv
+            (begin
+              (unless (and (list? argv) (not (null? argv)) (string? (car argv)))
+                (error "picker-command-source: argv-for must return #f or a non-empty list of strings (argv)"))
+              (picker-source-spawn! token (car argv) (cdr argv)
+                                    #:cwd cwd #:nul nul #:ok-exit-codes ok-exit-codes))
+            (picker-replace! token '())))))
+
+  (define (live-picker! pane keymap #:source source
+                        #:prompt (prompt "") #:query (query "")
+                        #:debounce-ms (debounce-ms 150)
+                        #:truncate (truncate 'head)
+                        #:render (render #f)
+                        #:on-close (on-close #f))
+    (unless (%callable? source 2)
+      (error "live-picker!: #:source must be a procedure of two arguments (the picker token and the query)"))
+    (unless (and (integer? debounce-ms) (>= debounce-ms 0))
+      (error "live-picker!: #:debounce-ms must be a non-negative integer"))
+    (let* ((requery (debounce debounce-ms
+                              (lambda (token q)
+                                (guard (e (#t (picker-replace! token '()) (raise e)))
+                                  (source token q)))))
+           (token (%live-picker! pane keymap prompt query
+                                 (lambda (token q)
+                                   (picker-source-stop! token)
+                                   (requery token q))
+                                 truncate render on-close)))
+      (unless (equal? query "")
+        (source token query))
+      token)))

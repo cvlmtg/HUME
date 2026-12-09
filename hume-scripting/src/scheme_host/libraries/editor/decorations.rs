@@ -1,0 +1,416 @@
+//! The decorations-and-diagnostics group of `(hume editor)`: the stores a
+//! plugin fills for a buffer (inlay hints, signs, virtual lines, EOL text,
+//! extra highlights, conceals, line backgrounds, statusline text) and the
+//! diagnostics pull calls.
+
+use hume_core::{DiagSeverity, Side};
+use hume_scheme::{Arity, Error, Heap, Native, Parameters, Value};
+
+use crate::DocRange;
+use crate::builtins::args::{
+    CHAR_OFFSET, END_CHAR, END_CHAR_COL, END_LINE, START_CHAR, START_CHAR_COL,
+};
+use crate::host::DiagnosticRange;
+use crate::procedures::decorations::{
+    self, CONCEAL_KEYS, CONCEALS, ConcealEntry, EOL_KEYS, EOL_LINES, HIGHLIGHT_KEYS, HIGHLIGHTS,
+    HINT_KEYS, HINTS, LINE_BACKGROUND_KEYS, LINE_BACKGROUNDS, LineMark, SEGMENT_KEYS, SIGN_KEYS,
+    SIGNS, ScopedSpansBuilder, VIRTUAL_LINE_KEYS, VIRTUAL_LINES, VirtualLineEntry,
+};
+use crate::scheme_host::libraries::{keyword, raise, supplied};
+use crate::scheme_host::{ScriptCtx, ScriptEmbedding, convert, decode};
+use crate::types::ConcealOverlaps;
+
+pub(in crate::scheme_host) const NATIVES: &[Native<ScriptEmbedding>] = &[
+    Native::<ScriptEmbedding>::new("set-inlay-hints!", Arity::Exactly(3), cmd!(set_inlay_hints)),
+    Native::<ScriptEmbedding>::new(
+        "register-sign-source!",
+        Arity::Exactly(3),
+        cmd!(register_sign_source),
+    ),
+    Native::<ScriptEmbedding>::new(
+        "unregister-sign-source!",
+        Arity::Exactly(2),
+        cmd!(unregister_sign_source),
+    ),
+    Native::<ScriptEmbedding>::new("set-signs!", Arity::Exactly(3), cmd!(set_signs)),
+    Native::<ScriptEmbedding>::new(
+        "set-virtual-lines!",
+        Arity::Exactly(3),
+        cmd!(set_virtual_lines),
+    ),
+    Native::<ScriptEmbedding>::with_parameters(
+        "set-eol-text!",
+        Parameters {
+            required: 3,
+            optional: 0,
+            named: &[keyword("hide-on-insert-line")],
+            rest: false,
+        },
+        cmd!(set_eol_text),
+    ),
+    Native::<ScriptEmbedding>::new(
+        "set-extra-highlights!",
+        Arity::Exactly(3),
+        cmd!(set_extra_highlights),
+    ),
+    Native::<ScriptEmbedding>::with_parameters(
+        "set-conceals!",
+        Parameters {
+            required: 3,
+            optional: 0,
+            named: &[keyword("overlaps")],
+            rest: false,
+        },
+        cmd!(set_conceals),
+    ),
+    Native::<ScriptEmbedding>::new(
+        "set-line-backgrounds!",
+        Arity::Exactly(3),
+        cmd!(set_line_backgrounds),
+    ),
+    Native::<ScriptEmbedding>::new(
+        "set-statusline-text!",
+        Arity::Exactly(3),
+        cmd!(set_statusline_text),
+    ),
+    Native::<ScriptEmbedding>::with_parameters(
+        "diagnostics-for-buffer",
+        Parameters {
+            required: 1,
+            optional: 0,
+            named: &[keyword("severity"), keyword("range")],
+            rest: false,
+        },
+        cmd!(diagnostics_for_buffer),
+    ),
+    Native::<ScriptEmbedding>::with_parameters(
+        "diagnostic-counts",
+        Parameters {
+            required: 1,
+            optional: 0,
+            named: &[keyword("severity")],
+            rest: false,
+        },
+        cmd!(diagnostic_counts),
+    ),
+    Native::<ScriptEmbedding>::new("diagnostic-glyph", Arity::Exactly(1), diagnostic_glyph),
+];
+
+/// `(set-inlay-hints! pane source hints)`: `hints` is a list of hashmaps with
+/// the keys `char-offset`, `text` and `side`. See
+/// [`decorations::set_inlay_hints`].
+fn set_inlay_hints(
+    ctx: &mut ScriptCtx<'_>,
+    heap: &mut Heap,
+    arguments: &[Value],
+) -> Result<Value, Error> {
+    let pane = decode::pane(heap, arguments[0], "pane")?;
+    let source = decode::source_name(heap, arguments[1], "source")?;
+    let hints = decode::entries(heap, arguments[2], HINTS, HINT_KEYS, |entry| {
+        let offset = entry.non_negative(CHAR_OFFSET)?;
+        let text = entry.string(heap, "text")?;
+        let side = decode::symbol_of(
+            heap,
+            entry.required("side")?,
+            &entry.label("side"),
+            &Side::NAMED,
+        )?;
+        Ok((offset, text, side))
+    })?;
+    let buffer = decode::live_buffer_of(ctx, pane, "pane")?;
+    decorations::set_inlay_hints(ctx, buffer, source, hints).map_err(raise)?;
+    Ok(Value::Unspecified)
+}
+
+/// `(register-sign-source! pane source priority)`: see
+/// [`decorations::register_sign_source`].
+fn register_sign_source(
+    ctx: &mut ScriptCtx<'_>,
+    heap: &mut Heap,
+    arguments: &[Value],
+) -> Result<Value, Error> {
+    let pane = decode::pane(heap, arguments[0], "pane")?;
+    let source = decode::source_name(heap, arguments[1], "source")?;
+    let priority = decode::integer(arguments[2], "priority")?;
+    let buffer = decode::live_buffer_of(ctx, pane, "pane")?;
+    decorations::register_sign_source(ctx, buffer, source, priority).map_err(raise)?;
+    Ok(Value::Unspecified)
+}
+
+/// `(unregister-sign-source! pane source)`: see
+/// [`decorations::unregister_sign_source`].
+fn unregister_sign_source(
+    ctx: &mut ScriptCtx<'_>,
+    heap: &mut Heap,
+    arguments: &[Value],
+) -> Result<Value, Error> {
+    let pane = decode::pane(heap, arguments[0], "pane")?;
+    let source = decode::source_name(heap, arguments[1], "source")?;
+    let buffer = decode::live_buffer_of(ctx, pane, "pane")?;
+    decorations::unregister_sign_source(ctx, buffer, source).map_err(raise)?;
+    Ok(Value::Unspecified)
+}
+
+/// The `line` of an entry and its `end-line` when given, as a script wrote
+/// them.
+fn line_mark(entry: &decode::Entry<'_>) -> Result<LineMark, Error> {
+    let line = entry.non_negative("line")?;
+    let end = entry
+        .optional(END_LINE)
+        .map(|end| decode::non_negative(end, &entry.label(END_LINE)))
+        .transpose()?;
+    Ok((line, end))
+}
+
+/// `(set-signs! pane source signs)`: `signs` is a list of hashmaps with the
+/// keys `line`, `text` and `scope`, and `end-line` when given. See
+/// [`decorations::set_signs`].
+fn set_signs(
+    ctx: &mut ScriptCtx<'_>,
+    heap: &mut Heap,
+    arguments: &[Value],
+) -> Result<Value, Error> {
+    let pane = decode::pane(heap, arguments[0], "pane")?;
+    let source = decode::source_name(heap, arguments[1], "source")?;
+    let signs = decode::entries(heap, arguments[2], SIGNS, SIGN_KEYS, |entry| {
+        Ok((
+            line_mark(entry)?,
+            entry.string(heap, "text")?,
+            entry.string(heap, "scope")?,
+        ))
+    })?;
+    let buffer = decode::live_buffer_of(ctx, pane, "pane")?;
+    decorations::set_signs(ctx, buffer, source, signs).map_err(raise)?;
+    Ok(Value::Unspecified)
+}
+
+/// `(set-virtual-lines! pane source lines)`: `lines` is a list of hashmaps
+/// with the keys `line` and `text`, and `side`, `scope` and `segments` when
+/// given. See [`decorations::set_virtual_lines`].
+fn set_virtual_lines(
+    ctx: &mut ScriptCtx<'_>,
+    heap: &mut Heap,
+    arguments: &[Value],
+) -> Result<Value, Error> {
+    let pane = decode::pane(heap, arguments[0], "pane")?;
+    let source = decode::source_name(heap, arguments[1], "source")?;
+    let entries = decode::entries(
+        heap,
+        arguments[2],
+        VIRTUAL_LINES,
+        VIRTUAL_LINE_KEYS,
+        |entry| {
+            let side = match entry.optional("side") {
+                Some(side) => decode::symbol_of(heap, side, &entry.label("side"), &Side::NAMED)?,
+                None => Side::After,
+            };
+            let line = entry.non_negative("line")?;
+            let text = entry.string(heap, "text")?;
+            let scope = entry.optional_string(heap, "scope")?;
+            let segments = match entry.optional("segments") {
+                Some(segments) => decode::entries(
+                    heap,
+                    segments,
+                    &entry.label("segments"),
+                    SEGMENT_KEYS,
+                    |segment| {
+                        Ok((
+                            segment.non_negative(START_CHAR_COL)?,
+                            segment.non_negative(END_CHAR_COL)?,
+                            segment.string(heap, "scope")?,
+                        ))
+                    },
+                )?,
+                None => Vec::new(),
+            };
+            Ok(VirtualLineEntry {
+                line,
+                text,
+                side,
+                scope,
+                segments,
+            })
+        },
+    )?;
+    let lines = decorations::virtual_line_specs(entries, VIRTUAL_LINES).map_err(raise)?;
+    let buffer = decode::live_buffer_of(ctx, pane, "pane")?;
+    decorations::set_virtual_lines(ctx, buffer, source, lines).map_err(raise)?;
+    Ok(Value::Unspecified)
+}
+
+/// `(set-eol-text! pane source lines #:hide-on-insert-line #f)`: `lines` is a
+/// list of hashmaps with the keys `line`, `text` and `scope`. See
+/// [`decorations::set_eol_text`].
+fn set_eol_text(
+    ctx: &mut ScriptCtx<'_>,
+    heap: &mut Heap,
+    arguments: &[Value],
+) -> Result<Value, Error> {
+    let pane = decode::pane(heap, arguments[0], "pane")?;
+    let source = decode::source_name(heap, arguments[1], "source")?;
+    let lines = decode::entries(heap, arguments[2], EOL_LINES, EOL_KEYS, |entry| {
+        Ok((
+            entry.non_negative("line")?,
+            entry.string(heap, "text")?,
+            entry.string(heap, "scope")?,
+        ))
+    })?;
+    let hide_on_insert_line = decode::boolean(arguments[3], "#:hide-on-insert-line")?;
+    let buffer = decode::live_buffer_of(ctx, pane, "pane")?;
+    decorations::set_eol_text(ctx, buffer, source, lines, hide_on_insert_line).map_err(raise)?;
+    Ok(Value::Unspecified)
+}
+
+/// `(set-extra-highlights! pane source spans)`: `spans` is a list of
+/// hashmaps with the keys `start-char`, `end-char` and `scope`. See
+/// [`decorations::set_extra_highlights`].
+fn set_extra_highlights(
+    ctx: &mut ScriptCtx<'_>,
+    heap: &mut Heap,
+    arguments: &[Value],
+) -> Result<Value, Error> {
+    let pane = decode::pane(heap, arguments[0], "pane")?;
+    let source = decode::source_name(heap, arguments[1], "source")?;
+    let mut spans = ScopedSpansBuilder::default();
+    decode::entries(heap, arguments[2], HIGHLIGHTS, HIGHLIGHT_KEYS, |entry| {
+        let start = entry.non_negative(START_CHAR)?;
+        let end = entry.non_negative(END_CHAR)?;
+        let scope = decode::string(heap, entry.required("scope")?, &entry.label("scope"))?;
+        spans.push(start, end, &scope);
+        Ok(())
+    })?;
+    let buffer = decode::live_buffer_of(ctx, pane, "pane")?;
+    decorations::set_extra_highlights(ctx, buffer, source, spans.finish()).map_err(raise)?;
+    Ok(Value::Unspecified)
+}
+
+/// `(set-conceals! pane source entries #:overlaps 'error)`: `entries` is a
+/// list of hashmaps with the keys `start-char` and `end-char`, and `text`,
+/// `scope` and `reveal` when given. See [`decorations::set_conceals`].
+fn set_conceals(
+    ctx: &mut ScriptCtx<'_>,
+    heap: &mut Heap,
+    arguments: &[Value],
+) -> Result<Value, Error> {
+    let pane = decode::pane(heap, arguments[0], "pane")?;
+    let source = decode::source_name(heap, arguments[1], "source")?;
+    let overlaps = if supplied(arguments, 4) {
+        decode::symbol_of(heap, arguments[3], "#:overlaps", &ConcealOverlaps::NAMED)?
+    } else {
+        ConcealOverlaps::Refuse
+    };
+    let entries = decode::entries(heap, arguments[2], CONCEALS, CONCEAL_KEYS, |entry| {
+        let start = entry.non_negative(START_CHAR)?;
+        let end = entry.non_negative(END_CHAR)?;
+        let scope = entry.optional_string(heap, "scope")?;
+        let text = entry.optional_string(heap, "text")?;
+        let reveal = entry
+            .optional("reveal")
+            .map(|reveal| {
+                decode::optional(reveal, |lines| {
+                    decode::line_range(heap, lines, &entry.label("reveal"))
+                })
+            })
+            .transpose()?
+            .flatten();
+        Ok(ConcealEntry {
+            start,
+            end,
+            text,
+            scope,
+            reveal,
+        })
+    })?;
+    let buffer = decode::live_buffer_of(ctx, pane, "pane")?;
+    decorations::set_conceals(ctx, buffer, source, entries, overlaps).map_err(raise)?;
+    Ok(Value::Unspecified)
+}
+
+/// `(set-line-backgrounds! pane source entries)`: `entries` is a list of
+/// hashmaps with the keys `line` and `scope`, and `end-line` when given. See
+/// [`decorations::set_line_backgrounds`].
+fn set_line_backgrounds(
+    ctx: &mut ScriptCtx<'_>,
+    heap: &mut Heap,
+    arguments: &[Value],
+) -> Result<Value, Error> {
+    let pane = decode::pane(heap, arguments[0], "pane")?;
+    let source = decode::source_name(heap, arguments[1], "source")?;
+    let entries = decode::entries(
+        heap,
+        arguments[2],
+        LINE_BACKGROUNDS,
+        LINE_BACKGROUND_KEYS,
+        |entry| Ok((line_mark(entry)?, entry.string(heap, "scope")?)),
+    )?;
+    let buffer = decode::live_buffer_of(ctx, pane, "pane")?;
+    decorations::set_line_backgrounds(ctx, buffer, source, entries).map_err(raise)?;
+    Ok(Value::Unspecified)
+}
+
+/// `(set-statusline-text! pane source text)`: see
+/// [`decorations::set_statusline_text`].
+fn set_statusline_text(
+    ctx: &mut ScriptCtx<'_>,
+    heap: &mut Heap,
+    arguments: &[Value],
+) -> Result<Value, Error> {
+    let pane = decode::pane(heap, arguments[0], "pane")?;
+    let source = decode::source_name(heap, arguments[1], "source")?;
+    let text = decode::string(heap, arguments[2], "text")?.into_owned();
+    let buffer = decode::live_buffer_of(ctx, pane, "pane")?;
+    decorations::set_statusline_text(ctx, buffer, source, text).map_err(raise)?;
+    Ok(Value::Unspecified)
+}
+
+/// The severity `#:severity` names, `None` for `#f`.
+fn severity_floor(heap: &Heap, value: Value) -> Result<Option<DiagSeverity>, Error> {
+    decode::optional(value, |severity| {
+        decode::symbol_of(heap, severity, "#:severity", &DiagSeverity::NAMED)
+    })
+}
+
+/// `(diagnostics-for-buffer pane #:severity #f #:range #f)`: `#:range` is a
+/// request's range or a hashmap with the keys `start-char` and `end-char`. See
+/// [`decorations::diagnostics_for_buffer`].
+fn diagnostics_for_buffer(
+    ctx: &mut ScriptCtx<'_>,
+    heap: &mut Heap,
+    arguments: &[Value],
+) -> Result<Value, Error> {
+    let pane = decode::pane(heap, arguments[0], "pane")?;
+    let floor = severity_floor(heap, arguments[1])?;
+    let range = decode::optional(arguments[3], |range| match heap.opaque::<DocRange>(range) {
+        Some(&request) => Ok(DiagnosticRange::Request(request)),
+        None => decode::char_range(heap, range, "#:range")
+            .map(|(start, end)| DiagnosticRange::Chars { start, end }),
+    })?;
+    let diagnostics =
+        decorations::diagnostics_for_buffer(ctx, pane.buffer(), floor, range).map_err(raise)?;
+    Ok(convert::script_value(heap, diagnostics))
+}
+
+/// `(diagnostic-counts pane #:severity #f)`: see
+/// [`decorations::diagnostic_counts`].
+fn diagnostic_counts(
+    ctx: &mut ScriptCtx<'_>,
+    heap: &mut Heap,
+    arguments: &[Value],
+) -> Result<Value, Error> {
+    let pane = decode::pane(heap, arguments[0], "pane")?;
+    let floor = severity_floor(heap, arguments[1])?;
+    let counts = decorations::diagnostic_counts(ctx, pane.buffer(), floor).map_err(raise)?;
+    Ok(convert::script_value(heap, counts))
+}
+
+/// `(diagnostic-glyph severity)`: the one-cell mark for a severity.
+fn diagnostic_glyph(
+    _: &mut ScriptCtx<'_>,
+    heap: &mut Heap,
+    arguments: &[Value],
+) -> Result<Value, Error> {
+    let severity = decode::symbol_of(heap, arguments[0], "severity", &DiagSeverity::NAMED)?;
+    Ok(Value::String(
+        heap.alloc_string(severity.glyph().to_owned()),
+    ))
+}

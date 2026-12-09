@@ -1,6 +1,7 @@
 //! One well-formed call of every name a HUME library exports that
-//! `builtins::gates` names, as a plugin writes it. `p` is a pane value; the
-//! gate runs before the pane is read, so the matrix binds it to `#f`.
+//! `builtins::gates` names, as a plugin writes it. `p` is a pane value and `k`
+//! a supersede key; the gate runs before either is read, so the matrix binds
+//! them to `#f`.
 
 /// `(name, call)`.
 pub(in crate::scheme_host::tests) const CALLS: &[(&str, &str)] = &[
@@ -160,6 +161,156 @@ pub(in crate::scheme_host::tests) const CALLS: &[(&str, &str)] = &[
         "set-attachment-completion-triggers!",
         "(set-attachment-completion-triggers! p \"gate\" (open-server) 'completion '())",
     ),
+    ("set-inlay-hints!", "(set-inlay-hints! p \"gate\" '())"),
+    (
+        "register-sign-source!",
+        "(register-sign-source! p \"gate\" 0)",
+    ),
+    (
+        "unregister-sign-source!",
+        "(unregister-sign-source! p \"gate\")",
+    ),
+    ("set-signs!", "(set-signs! p \"gate\" '())"),
+    ("set-virtual-lines!", "(set-virtual-lines! p \"gate\" '())"),
+    ("set-eol-text!", "(set-eol-text! p \"gate\" '())"),
+    (
+        "set-extra-highlights!",
+        "(set-extra-highlights! p \"gate\" '())",
+    ),
+    ("set-conceals!", "(set-conceals! p \"gate\" '())"),
+    (
+        "set-line-backgrounds!",
+        "(set-line-backgrounds! p \"gate\" '())",
+    ),
+    (
+        "set-statusline-text!",
+        "(set-statusline-text! p \"gate\" \"\")",
+    ),
+    ("diagnostics-for-buffer", "(diagnostics-for-buffer p)"),
+    ("diagnostic-counts", "(diagnostic-counts p)"),
+    ("diagnostic-glyph", "(diagnostic-glyph 'error)"),
+    (
+        "register-lsp-server!",
+        "(register-lsp-server! \"gate\" #:command \"gate\")",
+    ),
+    (
+        "unregister-lsp-server!",
+        "(unregister-lsp-server! \"gate\")",
+    ),
+    (
+        "set-language-servers!",
+        "(set-language-servers! \"gate\" '())",
+    ),
+    (
+        "set-default-language-servers!",
+        "(set-default-language-servers! \"gate\" '())",
+    ),
+    ("lsp-language-servers", "(lsp-language-servers \"gate\")"),
+    ("lsp-stop!", "(lsp-stop! p)"),
+    ("lsp-restart!", "(lsp-restart! p)"),
+    ("lsp-show-status!", "(lsp-show-status! p)"),
+    (
+        "lsp-request!",
+        "(lsp-request! p \"gate\" (hashmap (make-default-comparator)) (lambda (err result) 1))",
+    ),
+    (
+        "lsp-request-all!",
+        "(lsp-request-all! p \"gate\" (hashmap (make-default-comparator)) (lambda (err result) 1))",
+    ),
+    (
+        "lsp-notify!",
+        "(lsp-notify! p \"gate\" (hashmap (make-default-comparator)))",
+    ),
+    (
+        "register-lsp-notification-hook!",
+        "(register-lsp-notification-hook! \"gate\" (lambda (server method params) 1))",
+    ),
+    ("lsp-capabilities", "(lsp-capabilities (open-server))"),
+    (
+        "lsp-capability",
+        "(lsp-capability (open-server) #:feature 'hover)",
+    ),
+    ("lsp-servers", "(lsp-servers p)"),
+    ("lsp-route", "(lsp-route p #:feature 'hover)"),
+    ("lsp-server-name", "(lsp-server-name (open-server))"),
+    ("lsp-server-status", "(lsp-server-status)"),
+    (
+        "lsp-server-registered?",
+        "(lsp-server-registered? \"gate\")",
+    ),
+    ("lsp-supersede-key", "(lsp-supersede-key)"),
+    ("lsp-cancel!", "(lsp-cancel! p k)"),
+    ("lsp-document-params", "(lsp-document-params p)"),
+    ("lsp-position-params", "(lsp-position-params p)"),
+    ("lsp-primary-range-params", "(lsp-primary-range-params p)"),
+    (
+        "lsp-linewise-ranges-params",
+        "(lsp-linewise-ranges-params p)",
+    ),
+    ("track-position!", "(track-position! p)"),
+    ("tracked-position-params", "(tracked-position-params 1)"),
+    ("untrack-position!", "(untrack-position! 1)"),
+    ("keep-tracked-position!", "(keep-tracked-position! 1)"),
+    (
+        "lsp-position->char-offset",
+        r#"(lsp-position->char-offset p (server-json "{\"line\": 0, \"character\": 0}"))"#,
+    ),
+    (
+        "lsp-range->char-range",
+        r#"(lsp-range->char-range p (server-json "{}"))"#,
+    ),
+    (
+        "lsp-label-offsets->text",
+        r#"(lsp-label-offsets->text "ab" (server-json "[0, 1]"))"#,
+    ),
+    (
+        "lsp-location",
+        r#"(lsp-location "file:///gate" (server-json "{}"))"#,
+    ),
+    (
+        "lsp-locations->places",
+        r#"(lsp-locations->places (list (server-json "{}")))"#,
+    ),
+    (
+        "lsp-locations->merged-places",
+        r#"(lsp-locations->merged-places (list (server-json "{}")))"#,
+    ),
+    ("prompt!", "(prompt! p \"gate\" (lambda (text) text))"),
+    ("on-next-char!", "(on-next-char! (lambda (c) c))"),
+    ("show-popup!", "(show-popup! p \"gate\")"),
+    ("close-popup!", "(close-popup! 1)"),
+    (
+        "show-menu!",
+        "(show-menu! p (list (cons \"gate\" 1)) (lambda (item) item))",
+    ),
+    ("close-menu!", "(close-menu! 1)"),
+    (
+        "show-drawer-list!",
+        "(show-drawer-list! p (list (cons \"gate\" 1)) (lambda (item index) item))",
+    ),
+    ("close-drawer!", "(close-drawer! 1)"),
+    (
+        "update-drawer-list!",
+        "(update-drawer-list! 1 (list (cons \"gate\" 1)) (lambda (item index) item) 0)",
+    ),
+    ("drawer-selection", "(drawer-selection 1)"),
+    (
+        "picker!",
+        "(picker! p '() (hashmap (make-default-comparator) \"esc\" (lambda (item token) item)))",
+    ),
+    (
+        "live-picker!",
+        "(live-picker! p (hashmap (make-default-comparator) \"esc\" (lambda (item token) item)) #:source (lambda (token query) query))",
+    ),
+    ("picker-push!", "(picker-push! 1 '())"),
+    ("picker-replace!", "(picker-replace! 1 '())"),
+    (
+        "picker-source-spawn!",
+        "(picker-source-spawn! 1 \"gate-no-such-program\" '())",
+    ),
+    ("picker-source-stop!", "(picker-source-stop! 1)"),
+    ("picker-close!", "(picker-close! 1)"),
+    ("picker-move!", "(picker-move! 1 1)"),
     ("call!", "(call! \"gate\" p)"),
     ("log!", "(log! 'info \"gate\")"),
     ("command-exists?", "(command-exists? \"gate\")"),

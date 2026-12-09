@@ -919,7 +919,7 @@ own.
     and `(hume text)` as libraries of natives of the new host: the filesystem,
     processes, the platform, and the text procedures SRFI 152 lacks, with the API
     **The scripting API** sets.
-25. [ ] **`(hume editor)`.** The editor API as a library of natives of the new host,
+25. [x] **`(hume editor)`.** The editor API as a library of natives of the new host,
     each native declaring its keyword arguments, and the private library of
     natives under the procedures written in Scheme.
 26. [ ] **The switch.** The editor runs the new host, and the Steel host goes, with

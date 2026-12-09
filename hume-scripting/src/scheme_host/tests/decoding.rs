@@ -468,6 +468,37 @@ fn a_boolean_as_the_whole_argument_is_refused_and_a_nested_one_encodes() {
 }
 
 #[test]
+fn a_document_span_the_editor_hands_over_decodes_to_the_same_span() {
+    let mut host = decoding_host();
+    let text = BufferText::from("0123456789\n");
+    let range = text
+        .covering(ExclusiveRange::new(CharOffset::new(2), CharOffset::new(5)))
+        .expect("the range holds a cluster");
+    for span in [
+        DocSpan::Uri(DocUri::new(default_bid())),
+        DocSpan::Pos(DocPos::new(default_bid(), &text, CharOffset::new(3))),
+        DocSpan::Range(DocRange::new(default_bid(), &text, range)),
+    ] {
+        let callback = captured(&mut host, 1, "d-params");
+        let result = host
+            .call(
+                ScriptCall::new(callback, vec![ScriptValue::Doc(span)]),
+                1000,
+                &mut NullHost,
+            )
+            .outcome
+            .expect("the call returns");
+        let params = read_rooted(&host, &result, |heap, value| {
+            heap.opaque::<Encoded>(value)
+                .expect("an encoding")
+                .params
+                .clone()
+        });
+        assert_eq!(params, Params::Doc(span));
+    }
+}
+
+#[test]
 fn a_handle_encodes_to_its_json_and_a_position_to_a_document_span() {
     let mut host = decoding_host();
     let callback = captured(&mut host, 1, "d-params");

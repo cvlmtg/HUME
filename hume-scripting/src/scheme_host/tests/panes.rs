@@ -32,6 +32,14 @@ fn the_list_calls_each_exported_name_steel_declares_a_pane_for() {
     assert_eq!(called, expected);
 }
 
+/// The parameter a call names its pane by in its refusal.
+fn pane_parameter(name: &str) -> &'static str {
+    match name {
+        "lsp-stop!" | "lsp-restart!" => "target",
+        _ => "pane",
+    }
+}
+
 #[test]
 fn each_pane_call_refuses_a_pane_of_a_closed_buffer() {
     let mut host = editor_host();
@@ -39,12 +47,12 @@ fn each_pane_call_refuses_a_pane_of_a_closed_buffer() {
     run_on(
         &mut host,
         &mut editor,
-        "(import (hume text)) (define p (closed-pane))",
+        "(import (hume text)) (define p (closed-pane)) (define k (lsp-supersede-key))",
     );
     for (name, call) in pane_calls() {
         let text = refusal_on(&mut host, &mut editor, call);
         assert!(
-            text.starts_with("pane: invalid buffer id "),
+            text.starts_with(&format!("{}: invalid buffer id ", pane_parameter(name))),
             "{name}: {text}"
         );
     }

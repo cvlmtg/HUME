@@ -7,6 +7,18 @@ use steel::rvals::SteelVal;
 
 use super::errors::generic_err;
 
+/// A JSON handle argument, a value read off a server response or built by a
+/// script.
+pub(crate) fn json_handle_arg(
+    val: &SteelVal,
+    ctx_name: &str,
+) -> Result<crate::json::JsonHandle, SteelErr> {
+    let Some(handle) = crate::json::downcast_json_handle(val) else {
+        steel::stop!(TypeMismatch => "{}: expected a JSON handle from a server response", ctx_name);
+    };
+    Ok(handle)
+}
+
 /// A wire-position argument: a [`JsonHandle`](crate::json::JsonHandle) onto
 /// a server response, paired with the encoding that server negotiated. A
 /// value a plugin built by hand has no producing server to have negotiated
@@ -21,29 +33,9 @@ pub(crate) fn tagged_json_arg(
     ),
     SteelErr,
 > {
-    let Some(handle) = crate::json::downcast_json_handle(val) else {
-        steel::stop!(TypeMismatch => "{}: expected a JSON handle from a server response", ctx_name);
-    };
+    let handle = json_handle_arg(val, ctx_name)?;
     let encoding = handle.position_encoding(ctx_name).map_err(generic_err)?;
     Ok((handle, encoding))
-}
-
-/// Decodes a wire `{"line" "character"}` hashmap. The eventual conversion
-/// (`hume_rope::position_encoding`) clamps a column or answers `None` for a
-/// line rather than erroring on a shape, so this boundary check is the
-/// only place a malformed shape gets caught instead of silently producing a
-/// plausible-looking offset.
-pub(crate) fn wire_position(
-    v: &serde_json::Value,
-) -> Result<hume_rope::position_encoding::WirePos, SteelErr> {
-    hume_lsp::position::decode_wire_pos(v).map_err(generic_err)
-}
-
-/// Decodes a wire `{"start" ... "end" ...}` range into its two positions.
-pub(crate) fn wire_range(
-    v: &serde_json::Value,
-) -> Result<hume_rope::offset::ExclusiveRange<hume_rope::position_encoding::WirePos>, SteelErr> {
-    hume_lsp::position::decode_wire_range(v).map_err(generic_err)
 }
 
 /// Decodes one `apply-text-edits!` entry into a

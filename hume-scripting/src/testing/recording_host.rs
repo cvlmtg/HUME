@@ -9,32 +9,45 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 use hume_core::{
-    AnswerEnd, BufferId, BufferOptionWrite, ConfigOrigin, GrammarSource, HostToken,
-    LanguageOptionText, OnUnsaved, OptionInput, OptionValue, OptionalQuery, PaneHandle, PaneId,
-    ScopeStyleInput, TimerId, TimerIds,
+    AnswerEnd, BufferId, BufferOptionWrite, Claim, ConfigOrigin, DiagSeverity, GrammarSource,
+    HostToken, LanguageLists, LanguageOptionText, LspFeature, NonEmpty, OnUnsaved, OptionInput,
+    OptionValue, OptionalQuery, PaneHandle, PaneId, PopupLayout, ScopeStyleInput, ServerName,
+    ServerRegistrationTie, Side, TimerId, TimerIds, TruncateEnd,
 };
 use hume_editing::hunk::{ChangeHunk, text_hunks};
 use hume_editing::text::BufferText;
+use hume_lsp::backend::ServerId;
 use hume_platform::path::{AbsolutePath, display_form, relative_to};
 use hume_rope::line::ContentLine;
-use hume_rope::offset::ExclusiveRange;
+use hume_rope::offset::{CharOffset, ExclusiveRange};
 use hume_rope::position_encoding::PositionEncoding;
 use termina::event::KeyEvent;
 
-use super::null_host::{CommandStoreHost, NullHost};
-use crate::Callback;
+use super::null_host::{CommandStoreHost, EmptyLspHost, NullHost};
 use crate::GrammarReg;
 use crate::attribution::EntryId;
-use crate::builtins::lsp::LSP_NOTIFICATION_EVENT;
 use crate::host::{
-    BufferHost, Captures, CharTextEdit, CommandHost, CompletionHost, CursorHost, DiffHost,
-    EditHost, EditorHost, EmittedWord, EventHost, FocusedHandle, LanguageHost, PasteAudience,
-    PasteQuestion, RegisterHost, SelectionInfo, SettingsHost, ShownHandle, StoredLanguage,
-    SyntaxHost, TimerHost, UndoNode, ViewportLines, WireTextEdit,
+    BufferHost, Captures, CharTextEdit, CommandHost, CompletionHost, CursorHost, DecorationHost,
+    DiagnosticCounts, DiagnosticEntry, DiagnosticRange, DiffHost, DrawerItems, EditHost,
+    EditorHost, EmittedWord, EventHost, FocusedHandle, LanguageHost, LivePickerOpts, LocationPlace,
+    LspHost, MarkedLines, PasteAudience, PasteQuestion, PickerBinding, PickerCommonOpts,
+    PickerFeedMode, PickerOpts, PickerSourceOpts, PickerStep, PopupKind, PositionParams,
+    RangeParams, RangesParams, RegisterHost, RowDisplay, SelectionInfo, SetError, SettingsHost,
+    ShownHandle, StoredLanguage, SupersedeKey, SyntaxHost, TimerHost, TrackedHold, UiHost,
+    UndoNode, ViewportLines, WireTextEdit,
 };
+use crate::json::JsonHandle;
+use crate::procedures::lsp::LSP_NOTIFICATION_EVENT;
+use crate::types::{
+    CapabilityQuery, ConcealOverlaps, ConcealSpec, LspRoute, LspServerStatusEntry, ScopedSpans,
+    VirtualLineSpec,
+};
+use crate::{Callback, Rooted};
+use crate::{DocPos, DocRange, DocUri, ServerRef};
 
 /// The event the recording host's pastes name: a three-argument event the
 /// null host knows, as the `on-paste` handlers take `(pane text replaced)`.
@@ -152,6 +165,220 @@ pub(crate) enum Call {
     },
     CompletionAccept(usize),
     CompletionDismiss,
+    SetInlayHints {
+        source: String,
+        buffer: BufferId,
+        hints: Vec<(usize, String, Side)>,
+    },
+    RegisterSignSource {
+        source: String,
+        buffer: BufferId,
+        priority: i64,
+    },
+    UnregisterSignSource {
+        source: String,
+        buffer: BufferId,
+    },
+    SetSigns {
+        source: String,
+        buffer: BufferId,
+        signs: Vec<(MarkedLines, String, String)>,
+    },
+    SetVirtualLines {
+        source: String,
+        buffer: BufferId,
+        lines: Vec<(ContentLine, VirtualLineSpec)>,
+    },
+    SetExtraHighlights {
+        source: String,
+        buffer: BufferId,
+        spans: ScopedSpans,
+    },
+    SetConceals {
+        source: String,
+        buffer: BufferId,
+        entries: Vec<ConcealSpec>,
+        overlaps: ConcealOverlaps,
+    },
+    SetEolText {
+        source: String,
+        buffer: BufferId,
+        lines: Vec<(ContentLine, String, String)>,
+        hide_on_insert_line: bool,
+    },
+    SetLineBackgrounds {
+        source: String,
+        buffer: BufferId,
+        entries: Vec<(MarkedLines, String)>,
+    },
+    SetStatuslineText {
+        source: String,
+        buffer: BufferId,
+        text: String,
+    },
+    DiagnosticsForBuffer {
+        buffer: BufferId,
+        floor: Option<DiagSeverity>,
+        range: Option<DiagnosticRange>,
+    },
+    LspMethodFeature(String),
+    LspServers(BufferId),
+    LspRoute {
+        buffer: BufferId,
+        feature: Option<LspFeature>,
+        method: Option<String>,
+    },
+    LspCapabilities(ServerId),
+    LspCapability {
+        server: ServerId,
+        feature: Option<LspFeature>,
+        method: Option<String>,
+    },
+    LspPositionParams(PaneHandle),
+    LspPrimaryRangeParams(PaneHandle),
+    LspLinewiseRangesParams(PaneHandle),
+    TrackPosition(PaneHandle),
+    TrackedPositionParams(HostToken),
+    KeepTrackedPosition(HostToken),
+    UntrackPosition(HostToken),
+    HoldTrackedPosition(HostToken),
+    LspLocationPlaces(Vec<(JsonHandle, PositionEncoding)>),
+    PickerFeed {
+        token: HostToken,
+        items: Vec<String>,
+        replace: bool,
+    },
+    PickerSourceSpawn {
+        token: HostToken,
+        cmd: String,
+        args: Vec<String>,
+        cwd: PathBuf,
+        nul: bool,
+        ok_exit_codes: Vec<i32>,
+    },
+    PickerSourceStop(HostToken),
+    Cwd,
+    Prompt {
+        pane: PaneHandle,
+        label: String,
+        prefill: String,
+    },
+    OnNextChar,
+    ShowPopup {
+        pane: PaneHandle,
+        text: String,
+        kind: PopupKind,
+        layout: PopupLayout,
+        lang: Option<String>,
+    },
+    ClosePopup(HostToken),
+    ShowMenu {
+        pane: PaneHandle,
+        items: Vec<RowDisplay>,
+    },
+    CloseMenu(HostToken),
+    ShowDrawerList {
+        pane: PaneHandle,
+        items: DrawerShown,
+        selected: usize,
+        truncate: TruncateEnd,
+    },
+    CloseDrawer(HostToken),
+    UpdateDrawerList {
+        token: HostToken,
+        items: DrawerShown,
+        selected: usize,
+    },
+    DrawerSelection(HostToken),
+    OpenPicker {
+        pane: PaneHandle,
+        items: Vec<String>,
+        keymap: Vec<String>,
+        shown: PickerShown,
+        pending: bool,
+    },
+    OpenLivePicker {
+        pane: PaneHandle,
+        keymap: Vec<String>,
+        shown: PickerShown,
+    },
+    PickerClose(HostToken),
+    PickerMove {
+        token: HostToken,
+        count: isize,
+        step: PickerStep,
+    },
+}
+
+/// The rows of a drawer as the host received them.
+#[derive(Debug, PartialEq)]
+pub(crate) enum DrawerShown {
+    /// The display of each row.
+    Rows(Vec<RowDisplay>),
+    /// The number of keys the `#:render` procedure turns into displays.
+    Keys(usize),
+}
+
+impl DrawerShown {
+    /// What `items` shows, the payload of each row and the `#:render`
+    /// procedure when it has one.
+    fn split(items: DrawerItems) -> (Self, Vec<Rooted>, Option<Callback>) {
+        match items {
+            DrawerItems::Rows(rows) => {
+                let (displays, payloads) = rows.into_vec().into_iter().unzip();
+                (Self::Rows(displays), payloads, None)
+            }
+            DrawerItems::Keys { keys, render } => {
+                let keys = keys.into_vec();
+                (Self::Keys(keys.len()), keys, Some(render))
+            }
+        }
+    }
+}
+
+/// The options `picker!` and `live-picker!` share, as the host received
+/// them: whether a procedure came for `#:render` and `#:on-close`.
+#[derive(Debug, PartialEq)]
+pub(crate) struct PickerShown {
+    pub(crate) prompt: String,
+    pub(crate) query: String,
+    pub(crate) truncate: TruncateEnd,
+    pub(crate) render: bool,
+    pub(crate) on_close: bool,
+}
+
+impl PickerShown {
+    /// What `common` shows, and the procedures it holds.
+    fn split(common: PickerCommonOpts) -> (Self, Vec<Callback>) {
+        let shown = Self {
+            prompt: common.prompt,
+            query: common.query,
+            truncate: common.truncate,
+            render: common.render.is_some(),
+            on_close: common.on_close.is_some(),
+        };
+        (
+            shown,
+            common.render.into_iter().chain(common.on_close).collect(),
+        )
+    }
+}
+
+/// The procedures and row payloads the widget calls handed the host, in the
+/// order received. A row's payload is read with the heap of the host that
+/// holds it.
+#[derive(Default)]
+pub(crate) struct Handed {
+    pub(crate) callbacks: Vec<Callback>,
+    pub(crate) payloads: Vec<Rooted>,
+}
+
+/// The drawer the host holds open: its token, the payload of each row and
+/// the selected row.
+struct OpenDrawer {
+    token: HostToken,
+    payloads: Vec<Rooted>,
+    selected: usize,
 }
 
 /// The files a grammar loads from, as a host is given them.
@@ -276,6 +503,36 @@ pub(crate) struct RecordingHost {
     pub(crate) folds: Vec<ContentLine>,
     /// The items the ranked view of the completion session holds.
     pub(crate) completion_items: Vec<serde_json::Value>,
+    /// What an open buffer's diagnostics are, for the reads that name one.
+    pub(crate) diagnostics: Vec<DiagnosticEntry>,
+    /// What an open buffer's diagnostics count as, for a read that names one.
+    pub(crate) counts: DiagnosticCounts,
+    /// The `(buffer, floor)` of each `diagnostic-counts` read, in order.
+    pub(crate) counted: RefCell<Vec<(BufferId, Option<DiagSeverity>)>>,
+    /// The calls made on a method that takes `&self`, in order.
+    pub(crate) reads: RefCell<Vec<Call>>,
+    /// The servers every open buffer has attached, which a route reaches.
+    pub(crate) servers: Vec<ServerRef>,
+    /// What every server advertises, for any capability asked.
+    pub(crate) capabilities: Option<Arc<serde_json::Value>>,
+    /// The running server instances the status reports.
+    pub(crate) statuses: Vec<LspServerStatusEntry>,
+    /// The row each location of a `lsp-locations->places` batch decodes to,
+    /// in order.
+    pub(crate) places: Vec<LocationPlace>,
+    /// The positions `track_position` returned a token for and nothing has
+    /// released, with the buffer each was taken in.
+    tracked: Vec<(HostToken, BufferId)>,
+    /// The LSP capability's answers: those of a host that knows no server,
+    /// for every call but the ones the fields above and the recorded ones
+    /// answer.
+    lsp: EmptyLspHost,
+    /// The procedures and payloads the widget calls handed the host.
+    pub(crate) handed: Handed,
+    /// The drawer the last opener opened, until it is closed.
+    drawer: Option<OpenDrawer>,
+    /// The picker the last opener opened, until it is closed.
+    picker: Option<HostToken>,
     timer_ids: TimerIds,
     /// Where the timer wheel's clock is: what [`Self::advance`] has moved it
     /// to.
@@ -318,6 +575,19 @@ impl RecordingHost {
             },
             folds: Vec::new(),
             completion_items: Vec::new(),
+            diagnostics: Vec::new(),
+            counts: DiagnosticCounts::default(),
+            counted: RefCell::default(),
+            reads: RefCell::default(),
+            servers: Vec::new(),
+            capabilities: None,
+            statuses: Vec::new(),
+            places: Vec::new(),
+            tracked: Vec::new(),
+            lsp: EmptyLspHost::default(),
+            handed: Handed::default(),
+            drawer: None,
+            picker: None,
             timer_ids: TimerIds::default(),
             now: Duration::ZERO,
             pending: Vec::new(),
@@ -409,6 +679,28 @@ impl RecordingHost {
         }
     }
 
+    /// The start of `buffer`'s text, as a request position.
+    fn start_of(&self, buffer: BufferId) -> Result<PositionParams, String> {
+        let buffer = self.canned(buffer).ok_or("the pane's buffer is not open")?;
+        Ok(PositionParams {
+            doc: DocUri::new(buffer.id),
+            pos: DocPos::new(buffer.id, &buffer.text, CharOffset::default()),
+        })
+    }
+
+    /// The first cluster of `buffer`'s text, as a request range.
+    fn first_range_of(&self, buffer: BufferId) -> Result<RangeParams, String> {
+        let buffer = self.canned(buffer).ok_or("the pane's buffer is not open")?;
+        let range = buffer
+            .text
+            .covering(ExclusiveRange::new(CharOffset::new(0), CharOffset::new(1)))
+            .ok_or("the buffer holds no cluster")?;
+        Ok(RangeParams {
+            doc: DocUri::new(buffer.id),
+            range: DocRange::new(buffer.id, &buffer.text, range),
+        })
+    }
+
     /// The timers scheduled and neither fired nor cancelled, soonest first.
     pub(crate) fn live_timers(&self) -> Vec<TimerId> {
         let mut live: Vec<&Pending> = self.pending.iter().collect();
@@ -467,6 +759,15 @@ impl EditorHost for RecordingHost {
         Some(self)
     }
     fn edits(&mut self) -> Option<&mut dyn EditHost> {
+        Some(self)
+    }
+    fn decorations(&mut self) -> Option<&mut dyn DecorationHost> {
+        Some(self)
+    }
+    fn lsp(&mut self) -> Option<&mut dyn LspHost> {
+        Some(self)
+    }
+    fn ui(&mut self) -> Option<&mut dyn UiHost> {
         Some(self)
     }
     fn permit_plugin_activation(&mut self, plugin: &EntryId) -> Result<(), String> {
@@ -744,6 +1045,7 @@ impl BufferHost for RecordingHost {
             .is_some_and(|buffer| visibility.sees(buffer.language.as_deref()))
     }
     fn cwd(&self) -> AbsolutePath {
+        self.reads.borrow_mut().push(Call::Cwd);
         self.null.cwd()
     }
     fn search_path(&self) -> Option<OsString> {
@@ -1048,5 +1350,551 @@ impl EditHost for RecordingHost {
             expect_generation: expect_gen,
         });
         Ok(())
+    }
+}
+
+impl DecorationHost for RecordingHost {
+    fn set_inlay_hints(
+        &mut self,
+        source: String,
+        bid: BufferId,
+        hints: Vec<(usize, String, Side)>,
+    ) -> Result<(), SetError> {
+        self.calls.push(Call::SetInlayHints {
+            source,
+            buffer: bid,
+            hints,
+        });
+        Ok(())
+    }
+
+    fn register_sign_source(
+        &mut self,
+        source: String,
+        bid: BufferId,
+        priority: i64,
+    ) -> Result<(), String> {
+        self.calls.push(Call::RegisterSignSource {
+            source,
+            buffer: bid,
+            priority,
+        });
+        Ok(())
+    }
+
+    fn unregister_sign_source(&mut self, source: &str, bid: BufferId) {
+        self.calls.push(Call::UnregisterSignSource {
+            source: source.to_owned(),
+            buffer: bid,
+        });
+    }
+
+    fn set_signs(
+        &mut self,
+        source: String,
+        bid: BufferId,
+        signs: Vec<(MarkedLines, String, String)>,
+    ) -> Result<(), SetError> {
+        self.calls.push(Call::SetSigns {
+            source,
+            buffer: bid,
+            signs,
+        });
+        Ok(())
+    }
+
+    fn set_virtual_lines(
+        &mut self,
+        source: String,
+        bid: BufferId,
+        lines: Vec<(ContentLine, VirtualLineSpec)>,
+    ) -> Result<(), SetError> {
+        self.calls.push(Call::SetVirtualLines {
+            source,
+            buffer: bid,
+            lines,
+        });
+        Ok(())
+    }
+
+    fn set_extra_highlights(
+        &mut self,
+        source: String,
+        bid: BufferId,
+        spans: ScopedSpans,
+    ) -> Result<(), SetError> {
+        self.calls.push(Call::SetExtraHighlights {
+            source,
+            buffer: bid,
+            spans,
+        });
+        Ok(())
+    }
+
+    fn set_conceals(
+        &mut self,
+        source: String,
+        bid: BufferId,
+        entries: Vec<ConcealSpec>,
+        overlaps: ConcealOverlaps,
+    ) -> Result<(), SetError> {
+        self.calls.push(Call::SetConceals {
+            source,
+            buffer: bid,
+            entries,
+            overlaps,
+        });
+        Ok(())
+    }
+
+    fn set_eol_text(
+        &mut self,
+        source: String,
+        bid: BufferId,
+        lines: Vec<(ContentLine, String, String)>,
+        hide_on_insert_line: bool,
+    ) -> Result<(), SetError> {
+        self.calls.push(Call::SetEolText {
+            source,
+            buffer: bid,
+            lines,
+            hide_on_insert_line,
+        });
+        Ok(())
+    }
+
+    fn set_line_backgrounds(
+        &mut self,
+        source: String,
+        bid: BufferId,
+        entries: Vec<(MarkedLines, String)>,
+    ) -> Result<(), SetError> {
+        self.calls.push(Call::SetLineBackgrounds {
+            source,
+            buffer: bid,
+            entries,
+        });
+        Ok(())
+    }
+
+    fn set_statusline_text(
+        &mut self,
+        source: String,
+        bid: BufferId,
+        text: String,
+    ) -> Result<(), String> {
+        self.calls.push(Call::SetStatuslineText {
+            source,
+            buffer: bid,
+            text,
+        });
+        Ok(())
+    }
+
+    fn diagnostics_for_buffer(
+        &mut self,
+        bid: BufferId,
+        severity_floor: Option<DiagSeverity>,
+        range: Option<DiagnosticRange>,
+    ) -> Result<Vec<DiagnosticEntry>, String> {
+        self.calls.push(Call::DiagnosticsForBuffer {
+            buffer: bid,
+            floor: severity_floor,
+            range,
+        });
+        Ok(if self.buffers.iter().any(|buffer| buffer.id == bid) {
+            self.diagnostics.clone()
+        } else {
+            Vec::new()
+        })
+    }
+
+    fn diagnostic_counts(&self, bid: BufferId, floor: Option<DiagSeverity>) -> DiagnosticCounts {
+        self.counted.borrow_mut().push((bid, floor));
+        if self.buffers.iter().any(|buffer| buffer.id == bid) {
+            self.counts
+        } else {
+            DiagnosticCounts::default()
+        }
+    }
+}
+
+impl LspHost for RecordingHost {
+    fn lsp_capabilities(&self, server: ServerId) -> Option<Arc<serde_json::Value>> {
+        self.reads.borrow_mut().push(Call::LspCapabilities(server));
+        self.capabilities.clone()
+    }
+
+    fn lsp_capability(
+        &self,
+        server: ServerId,
+        query: CapabilityQuery<'_>,
+    ) -> Option<Arc<serde_json::Value>> {
+        let (feature, method) = match query {
+            CapabilityQuery::Feature(feature) => (Some(feature), None),
+            CapabilityQuery::Method(method) => (None, Some(method.to_owned())),
+        };
+        self.reads.borrow_mut().push(Call::LspCapability {
+            server,
+            feature,
+            method,
+        });
+        self.capabilities.clone()
+    }
+
+    fn lsp_method_feature(&self, method: &str) -> Option<LspFeature> {
+        self.reads
+            .borrow_mut()
+            .push(Call::LspMethodFeature(method.to_owned()));
+        self.lsp.lsp_method_feature(method)
+    }
+
+    fn lsp_servers(&self, bid: BufferId) -> Result<Vec<ServerRef>, String> {
+        self.reads.borrow_mut().push(Call::LspServers(bid));
+        Ok(self.servers.clone())
+    }
+
+    fn lsp_route(
+        &self,
+        bid: BufferId,
+        feature: Option<LspFeature>,
+        method: Option<&str>,
+    ) -> Result<LspRoute, String> {
+        self.reads.borrow_mut().push(Call::LspRoute {
+            buffer: bid,
+            feature,
+            method: method.map(str::to_owned),
+        });
+        if self.servers.is_empty() {
+            return self.lsp.lsp_route(bid, feature, method);
+        }
+        Ok(LspRoute::Servers(self.servers.clone()))
+    }
+
+    fn lsp_server_status(&self) -> Vec<LspServerStatusEntry> {
+        self.statuses.clone()
+    }
+
+    fn lsp_server_claim(&self, name: &ServerName) -> Claim<ServerRegistrationTie> {
+        self.lsp.lsp_server_claim(name)
+    }
+
+    fn new_supersede_key(&mut self) -> SupersedeKey {
+        self.lsp.new_supersede_key()
+    }
+
+    fn lsp_language_lists(&self, language: &str) -> LanguageLists {
+        self.lsp.lsp_language_lists(language)
+    }
+
+    /// The start of `pane`'s buffer.
+    fn lsp_position_params(&self, pane: ShownHandle) -> Result<PositionParams, String> {
+        let pane = self.shown(pane)?;
+        self.reads.borrow_mut().push(Call::LspPositionParams(pane));
+        self.start_of(pane.buffer())
+    }
+
+    fn track_position(&mut self, pane: ShownHandle) -> Result<HostToken, String> {
+        let pane = self.shown(pane)?;
+        self.calls.push(Call::TrackPosition(pane));
+        let token = HostToken::mint();
+        self.tracked.push((token, pane.buffer()));
+        Ok(token)
+    }
+
+    /// The start of the buffer the token was taken in, while it is held.
+    fn tracked_position_params(&self, token: HostToken) -> Option<PositionParams> {
+        self.reads
+            .borrow_mut()
+            .push(Call::TrackedPositionParams(token));
+        let (_, buffer) = self.tracked.iter().find(|(held, _)| *held == token)?;
+        self.start_of(*buffer).ok()
+    }
+
+    fn untrack_position(&mut self, token: HostToken) {
+        self.calls.push(Call::UntrackPosition(token));
+        self.tracked.retain(|(held, _)| *held != token);
+    }
+
+    fn keep_tracked_position(&mut self, token: HostToken) {
+        self.calls.push(Call::KeepTrackedPosition(token));
+    }
+
+    fn hold_tracked_position(&self, token: HostToken) -> Option<TrackedHold> {
+        self.reads
+            .borrow_mut()
+            .push(Call::HoldTrackedPosition(token));
+        self.lsp.hold_tracked_position(token)
+    }
+
+    /// The first cluster of `pane`'s buffer.
+    fn lsp_primary_range_params(&self, pane: ShownHandle) -> Result<RangeParams, String> {
+        let pane = self.shown(pane)?;
+        self.reads
+            .borrow_mut()
+            .push(Call::LspPrimaryRangeParams(pane));
+        self.first_range_of(pane.buffer())
+    }
+
+    /// The first cluster of `pane`'s buffer when the selections are
+    /// linewise, and no range otherwise.
+    fn lsp_linewise_ranges_params(&self, pane: ShownHandle) -> Result<RangesParams, String> {
+        let pane = self.shown(pane)?;
+        self.reads
+            .borrow_mut()
+            .push(Call::LspLinewiseRangesParams(pane));
+        let ranges = if self.linewise {
+            vec![self.first_range_of(pane.buffer())?.range]
+        } else {
+            Vec::new()
+        };
+        Ok(RangesParams {
+            doc: DocUri::new(pane.buffer()),
+            ranges,
+        })
+    }
+
+    /// The canned row of each location, in order.
+    fn lsp_location_places(
+        &self,
+        locs: &[(JsonHandle, PositionEncoding)],
+    ) -> Result<Vec<LocationPlace>, String> {
+        self.reads
+            .borrow_mut()
+            .push(Call::LspLocationPlaces(locs.to_vec()));
+        (0..locs.len())
+            .map(|index| {
+                self.places
+                    .get(index)
+                    .cloned()
+                    .ok_or_else(|| format!("no canned place for location {index}"))
+            })
+            .collect()
+    }
+}
+
+/// A host that opens every widget a call asks for and tracks the last drawer
+/// and picker it opened, which the calls naming its token reach. An opener
+/// refuses a pane that is not the focused one. A feed, a source spawn and a
+/// source stop keep their arguments in the [`Call`] they record.
+impl UiHost for RecordingHost {
+    fn prompt(
+        &mut self,
+        pane: FocusedHandle,
+        label: String,
+        prefill: String,
+        callback: Callback,
+    ) -> Result<(), String> {
+        let pane = self.focused(pane)?;
+        self.calls.push(Call::Prompt {
+            pane,
+            label,
+            prefill,
+        });
+        self.handed.callbacks.push(callback);
+        Ok(())
+    }
+    fn on_next_char(&mut self, callback: Callback) -> Result<(), String> {
+        self.calls.push(Call::OnNextChar);
+        self.handed.callbacks.push(callback);
+        Ok(())
+    }
+    fn show_popup(
+        &mut self,
+        pane: FocusedHandle,
+        text: String,
+        kind: PopupKind,
+        layout: PopupLayout,
+        lang: Option<String>,
+    ) -> Result<Option<HostToken>, String> {
+        let pane = self.focused(pane)?;
+        self.calls.push(Call::ShowPopup {
+            pane,
+            text,
+            kind,
+            layout,
+            lang,
+        });
+        Ok(Some(HostToken::mint()))
+    }
+    fn close_popup(&mut self, token: HostToken) -> Result<(), String> {
+        self.calls.push(Call::ClosePopup(token));
+        Ok(())
+    }
+    fn show_menu(
+        &mut self,
+        pane: FocusedHandle,
+        items: NonEmpty<(RowDisplay, Rooted)>,
+        callback: Callback,
+    ) -> Result<Option<HostToken>, SetError> {
+        let pane = self.focused(pane).map_err(SetError::Call)?;
+        let (items, payloads) = items.unzip();
+        self.calls.push(Call::ShowMenu {
+            pane,
+            items: items.into_vec(),
+        });
+        self.handed.payloads.extend(payloads.into_vec());
+        self.handed.callbacks.push(callback);
+        Ok(Some(HostToken::mint()))
+    }
+    fn close_menu(&mut self, token: HostToken) -> Result<(), String> {
+        self.calls.push(Call::CloseMenu(token));
+        Ok(())
+    }
+    fn show_drawer_list(
+        &mut self,
+        pane: FocusedHandle,
+        items: DrawerItems,
+        callback: Callback,
+        selected: usize,
+        truncate: TruncateEnd,
+    ) -> Result<Option<HostToken>, SetError> {
+        let pane = self.focused(pane).map_err(SetError::Call)?;
+        let (items, payloads, render) = DrawerShown::split(items);
+        let token = HostToken::mint();
+        self.calls.push(Call::ShowDrawerList {
+            pane,
+            items,
+            selected,
+            truncate,
+        });
+        self.handed.payloads.extend(payloads.iter().cloned());
+        self.handed.callbacks.push(callback);
+        self.handed.callbacks.extend(render);
+        self.drawer = Some(OpenDrawer {
+            token,
+            payloads,
+            selected,
+        });
+        Ok(Some(token))
+    }
+    fn close_drawer(&mut self, token: HostToken) -> Result<(), String> {
+        self.calls.push(Call::CloseDrawer(token));
+        if self.drawer.as_ref().is_some_and(|open| open.token == token) {
+            self.drawer = None;
+        }
+        Ok(())
+    }
+    fn update_drawer_list(
+        &mut self,
+        token: HostToken,
+        items: DrawerItems,
+        callback: Callback,
+        selected: usize,
+    ) -> Result<bool, SetError> {
+        let (items, payloads, render) = DrawerShown::split(items);
+        self.calls.push(Call::UpdateDrawerList {
+            token,
+            items,
+            selected,
+        });
+        self.handed.payloads.extend(payloads.iter().cloned());
+        self.handed.callbacks.push(callback);
+        self.handed.callbacks.extend(render);
+        let Some(open) = self.drawer.as_mut().filter(|open| open.token == token) else {
+            return Ok(false);
+        };
+        open.payloads = payloads;
+        open.selected = selected;
+        Ok(true)
+    }
+    fn drawer_selection(&self, token: HostToken) -> Option<(Rooted, usize)> {
+        self.reads.borrow_mut().push(Call::DrawerSelection(token));
+        let open = self.drawer.as_ref().filter(|open| open.token == token)?;
+        let selected = open.selected.min(open.payloads.len().saturating_sub(1));
+        Some((open.payloads.get(selected)?.clone(), selected))
+    }
+    fn open_picker(
+        &mut self,
+        pane: FocusedHandle,
+        items: Vec<(String, Rooted)>,
+        keymap: Vec<PickerBinding>,
+        opts: PickerOpts,
+    ) -> Result<Option<HostToken>, String> {
+        let pane = self.focused(pane)?;
+        let (items, payloads): (Vec<_>, Vec<_>) = items.into_iter().unzip();
+        let (shown, callbacks) = PickerShown::split(opts.common);
+        self.calls.push(Call::OpenPicker {
+            pane,
+            items,
+            keymap: keymap.iter().map(|binding| binding.spec.clone()).collect(),
+            shown,
+            pending: opts.pending,
+        });
+        self.handed.payloads.extend(payloads);
+        self.handed
+            .callbacks
+            .extend(keymap.into_iter().map(|binding| binding.binding));
+        self.handed.callbacks.extend(callbacks);
+        let token = HostToken::mint();
+        self.picker = Some(token);
+        Ok(Some(token))
+    }
+    fn open_live_picker(
+        &mut self,
+        pane: FocusedHandle,
+        keymap: Vec<PickerBinding>,
+        opts: LivePickerOpts,
+    ) -> Result<Option<HostToken>, String> {
+        let pane = self.focused(pane)?;
+        let (shown, callbacks) = PickerShown::split(opts.common);
+        self.calls.push(Call::OpenLivePicker {
+            pane,
+            keymap: keymap.iter().map(|binding| binding.spec.clone()).collect(),
+            shown,
+        });
+        self.handed
+            .callbacks
+            .extend(keymap.into_iter().map(|binding| binding.binding));
+        self.handed.callbacks.extend(callbacks);
+        self.handed.callbacks.push(opts.on_query_change);
+        let token = HostToken::mint();
+        self.picker = Some(token);
+        Ok(Some(token))
+    }
+    fn picker_feed(
+        &mut self,
+        token: HostToken,
+        items: Vec<(String, Rooted)>,
+        mode: PickerFeedMode,
+    ) -> bool {
+        let (items, payloads): (Vec<_>, Vec<_>) = items.into_iter().unzip();
+        self.calls.push(Call::PickerFeed {
+            token,
+            items,
+            replace: matches!(mode, PickerFeedMode::Replace),
+        });
+        self.handed.payloads.extend(payloads);
+        self.picker == Some(token)
+    }
+    fn picker_source_spawn(
+        &mut self,
+        token: HostToken,
+        cmd: &str,
+        args: Vec<String>,
+        opts: PickerSourceOpts,
+    ) -> Result<bool, String> {
+        self.calls.push(Call::PickerSourceSpawn {
+            token,
+            cmd: cmd.to_owned(),
+            args,
+            cwd: opts.cwd,
+            nul: opts.nul,
+            ok_exit_codes: opts.ok_exit_codes,
+        });
+        Ok(self.picker == Some(token))
+    }
+    fn picker_source_stop(&mut self, token: HostToken) -> bool {
+        self.calls.push(Call::PickerSourceStop(token));
+        self.picker == Some(token)
+    }
+    fn picker_close(&mut self, token: HostToken) {
+        self.calls.push(Call::PickerClose(token));
+        if self.picker == Some(token) {
+            self.picker = None;
+        }
+    }
+    fn picker_move(&mut self, token: HostToken, count: isize, step: PickerStep) {
+        self.calls.push(Call::PickerMove { token, count, step });
     }
 }

@@ -1,5 +1,7 @@
 use super::*;
+use crate::host::MarkedLines;
 use crate::testing::test_support::{SteelCtxTestHarness, content_lines, default_bid, default_pane};
+use crate::types::{ConcealSpecSpan, ConcealSpecText};
 use hume_rope::line::ContentLine;
 use hume_rope::spanned::SpannedText;
 use steel::HashMap as SteelHashMap;
@@ -40,7 +42,7 @@ fn sign(line: isize, text: &str, scope: &str) -> SteelVal {
 }
 
 /// Every decoration setter on a host with no `DecorationHost` capability
-/// (`NullHost`, the harness default) surfaces `SessionHost::require`'s one message.
+/// (`NullHost`, the harness default) surfaces `SessionHost::require_text`'s one message.
 ///
 /// A setter written as `if let Some(decorations) = ... { ... } Ok(Void)`
 /// would silently no-op, and `.unwrap_err()` would panic on its `Ok`.

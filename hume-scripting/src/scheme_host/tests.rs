@@ -25,6 +25,7 @@ mod commands;
 mod completion;
 mod conversions;
 mod decoding;
+mod decorations;
 mod dispatch;
 mod editor;
 mod edits;
@@ -33,6 +34,7 @@ mod gates;
 mod hooks;
 mod keys;
 mod libraries;
+mod lsp;
 mod panes;
 mod plugins;
 mod process;
@@ -42,6 +44,7 @@ mod runs;
 mod settings;
 mod syntax;
 mod timers;
+mod widgets;
 #[cfg(windows)]
 mod windows;
 
@@ -266,6 +269,27 @@ fn open_server(_: &mut ScriptCtx<'_>, heap: &mut Heap, _: &[Value]) -> Result<Va
     }))
 }
 
+/// `(open-range)`: a request's range of chars 1 to 3 of the text of the
+/// buffer the editor has focused.
+fn open_range(ctx: &mut ScriptCtx<'_>, heap: &mut Heap, _: &[Value]) -> Result<Value, Error> {
+    let buffer = ctx.editor().buffers().focused_pane().buffer();
+    let text = ctx
+        .editor()
+        .buffers()
+        .live_text(buffer)
+        .expect("the focused buffer is open");
+    Ok(heap.alloc_opaque(crate::DocRange::new(buffer, &text, chars_1_to_3(&text))))
+}
+
+/// Chars 1 to 3 of `text`, as whole clusters.
+fn chars_1_to_3(text: &hume_editing::text::BufferText) -> hume_rope::cluster::ClusterRange {
+    text.covering(hume_rope::offset::ExclusiveRange::new(
+        hume_rope::offset::CharOffset::new(1),
+        hume_rope::offset::CharOffset::new(3),
+    ))
+    .expect("the range holds a cluster")
+}
+
 /// `(parsed-text)`: a value naming the text a `format-text` call parsed,
 /// whose token is 9.
 fn parsed_text(_: &mut ScriptCtx<'_>, heap: &mut Heap, _: &[Value]) -> Result<Value, Error> {
@@ -307,6 +331,7 @@ fn host_in(dirs: &Dirs) -> (SchemeHost, TestClock) {
             Native::<ScriptEmbedding>::new("open-pane", Arity::Exactly(0), open_pane),
             Native::<ScriptEmbedding>::new("closed-pane", Arity::Exactly(0), closed_pane),
             Native::<ScriptEmbedding>::new("open-server", Arity::Exactly(0), open_server),
+            Native::<ScriptEmbedding>::new("open-range", Arity::Exactly(0), open_range),
             Native::<ScriptEmbedding>::new("parsed-text", Arity::Exactly(0), parsed_text),
             Native::<ScriptEmbedding>::new("register-prefix", Arity::Exactly(0), register_prefix),
             Native::<ScriptEmbedding>::new("sleep-waiting", Arity::Exactly(1), sleep_waiting),

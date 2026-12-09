@@ -11,8 +11,8 @@ use steel::rvals::{IntoSteelVal, SteelVal};
 
 use super::SteelResult;
 use super::args::{
-    ABSENT, ArgPane, CHAR_RANGE_KEYS, HashEntry, LINE_RANGE_KEYS, bool_arg, list_of,
-    optional_hash_entry, optional_path_arg, string_list,
+    ABSENT, ArgPane, CHAR_RANGE_KEYS, LINE_RANGE_KEYS, bool_arg, list_of, optional_hash_entry,
+    optional_path_arg, string_list,
 };
 use super::errors::generic_err;
 use super::ids::{ScriptBufferKey, ScriptPane};
@@ -21,10 +21,7 @@ use crate::SteelCtx;
 use crate::host::{SelectionInfo, ShownHandle};
 use crate::procedures::buffers as procedure;
 use hume_core::{BufferId, PaneHandle};
-use hume_editing::text::BufferText;
 use hume_platform::path::AbsolutePath;
-use hume_rope::line::{ContentLine, ContentLineCount};
-use hume_rope::offset::ExclusiveRange;
 
 /// `panes` as a list of pane values.
 fn pane_list(panes: Vec<PaneHandle>) -> SteelVal {
@@ -222,11 +219,6 @@ pub(crate) fn buffer_line_count(ctx: &mut SteelCtx, bid: BufferId) -> SteelResul
     ))
 }
 
-/// `bid`'s live text, for the builtins of other groups.
-pub(super) fn live_text(ctx: &mut SteelCtx, bid: BufferId) -> Result<BufferText, SteelErr> {
-    procedure::live_text(ctx.editor(), bid).map_err(generic_err)
-}
-
 /// `(buffer-char-count pane)` → int: `pane`'s buffer's length in chars,
 /// structural trailing `\n` included. O(1), with no `buffer-text` copy.
 pub(crate) fn buffer_char_count(ctx: &mut SteelCtx, bid: BufferId) -> SteelResult {
@@ -251,34 +243,13 @@ pub(crate) fn buffer_lines(ctx: &mut SteelCtx, bid: BufferId, range: SteelVal) -
 }
 
 /// A line range value as its `(start, end)` lines, or `None` for `#f`.
-fn optional_line_range(val: SteelVal, label: &str) -> Result<Option<(usize, usize)>, SteelErr> {
+pub(super) fn optional_line_range(
+    val: SteelVal,
+    label: &str,
+) -> Result<Option<(usize, usize)>, SteelErr> {
     optional_hash_entry(val, label, LINE_RANGE_KEYS)?
         .map(|entry| entry.line_range())
         .transpose()
-}
-
-/// A line range value as content lines of a buffer with `line_count` of them,
-/// or `None` for `#f`, as [`line_range_entry`] reads it.
-pub(super) fn optional_line_range_arg(
-    val: SteelVal,
-    label: &str,
-    line_count: ContentLineCount,
-) -> Result<Option<ExclusiveRange<ContentLine>>, SteelErr> {
-    optional_hash_entry(val, label, LINE_RANGE_KEYS)?
-        .map(|entry| line_range_entry(&entry, label, line_count))
-        .transpose()
-}
-
-/// A line range value's `entry` as content lines of a buffer with
-/// `line_count` of them. Errors name `label`, and refuse `start > end`, `end`
-/// past `line_count`, and a missing key.
-fn line_range_entry(
-    entry: &HashEntry,
-    label: &str,
-    line_count: ContentLineCount,
-) -> Result<ExclusiveRange<ContentLine>, SteelErr> {
-    let (start, end) = entry.line_range()?;
-    procedure::line_range_bounds(start, end, label, line_count).map_err(generic_err)
 }
 
 // ── Mutating builtins ─────────────────────────────────────────────────────────

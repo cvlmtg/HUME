@@ -23,7 +23,6 @@ use hume_platform::path::AbsolutePath;
 use hume_rope::line::ContentLine;
 
 use crate::attribution::EntryId;
-use crate::builtins::lsp::LSP_NOTIFICATION_EVENT;
 use crate::command_name::fold;
 use crate::command_procs::CommandProc;
 use crate::host::{
@@ -32,6 +31,7 @@ use crate::host::{
     OutputHost, PositionParams, RangeParams, RangesParams, SelectionInfo, SettingsHost,
     ShownHandle, StoredLanguage, TrackedHold, check_lazy_claim,
 };
+use crate::procedures::lsp::LSP_NOTIFICATION_EVENT;
 use crate::types::{GrammarReg, ScriptCmdDef, ScriptTypedCmdDef};
 
 /// Event names `NullHost` reports as known: the names scripting-crate unit

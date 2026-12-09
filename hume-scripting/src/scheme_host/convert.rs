@@ -11,6 +11,7 @@ use crate::builtins::args::{
 };
 use crate::builtins::ids::ScriptPane;
 use crate::json::{Crossing, cross_root};
+use crate::types::DocSpan;
 
 /// `value` in `heap`. A `Held` value is read from its root, which the
 /// conversion drops, so the caller roots the result before a collection can
@@ -35,6 +36,13 @@ pub(super) fn script_value(heap: &mut Heap, value: ScriptValue) -> Value {
                 .collect();
             hashmap(heap, entries)
         }
+        ScriptValue::StringKeyed(entries) => {
+            let entries: Vec<(Value, Value)> = entries
+                .into_iter()
+                .map(|(key, value)| (string(heap, key.to_owned()), script_value(heap, value)))
+                .collect();
+            heap.alloc_hashmap(&entries)
+        }
         ScriptValue::Pair(car, cdr) => {
             let car = script_value(heap, *car);
             let cdr = script_value(heap, *cdr);
@@ -42,6 +50,9 @@ pub(super) fn script_value(heap: &mut Heap, value: ScriptValue) -> Value {
         }
         ScriptValue::Pane(pane) => heap.alloc_opaque(ScriptPane(pane)),
         ScriptValue::Server(server) => heap.alloc_opaque(server),
+        ScriptValue::Doc(DocSpan::Uri(uri)) => heap.alloc_opaque(uri),
+        ScriptValue::Doc(DocSpan::Pos(pos)) => heap.alloc_opaque(pos),
+        ScriptValue::Doc(DocSpan::Range(range)) => heap.alloc_opaque(range),
         ScriptValue::Json { value, origin } => crossing(heap, cross_root(&value, origin)),
         ScriptValue::Token(token) => Value::Fixnum(token.raw() as i64),
         ScriptValue::LspErr {
@@ -232,6 +243,6 @@ fn hashmap<'k>(heap: &mut Heap, entries: impl IntoIterator<Item = (&'k str, Valu
 }
 
 /// A count or a position as the integer a script holds.
-fn integer(n: usize) -> Value {
+pub(super) fn integer(n: usize) -> Value {
     Value::Fixnum(n as i64)
 }

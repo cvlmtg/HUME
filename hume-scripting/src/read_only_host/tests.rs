@@ -7,7 +7,7 @@ use crate::testing::null_host::EmptyLspHost;
 use crate::testing::test_support::SteelCtxTestHarness;
 use crate::types::Effect;
 
-fn error_text(result: Result<impl Sized, steel::rerrs::SteelErr>) -> String {
+fn error_text(result: Result<impl Sized, impl ToString>) -> String {
     match result {
         Ok(_) => String::new(),
         Err(e) => e.to_string(),
@@ -19,7 +19,7 @@ fn a_capability_is_reached_while_the_session_may_change_the_editor() {
     let mut h = SteelCtxTestHarness::new();
     let mut host = EmptyLspHost::default();
     let mut ctx = h.ctx_with_host(&mut host);
-    assert!(ctx.host.require(|h| h.lsp()).is_ok());
+    assert!(ctx.host.require_text(|h| h.lsp()).is_ok());
 }
 
 #[test]
@@ -28,7 +28,7 @@ fn a_capability_the_host_has_is_reached_inside_a_read_only_frame() {
     let mut host = EmptyLspHost::default();
     let mut ctx = h.ctx_with_host(&mut host);
     ctx.host.enter_paste_handler_call(Rc::new(Owner::User));
-    assert!(ctx.host.require(|h| h.lsp()).is_ok());
+    assert!(ctx.host.require_text(|h| h.lsp()).is_ok());
 }
 
 #[test]
@@ -37,7 +37,7 @@ fn a_capability_of_writes_only_is_refused_inside_a_read_only_frame() {
     let mut ctx = h.ctx();
     ctx.host.enter_paste_handler_call(Rc::new(Owner::User));
     assert!(
-        error_text(ctx.host.require(|h| h.timers()))
+        error_text(ctx.host.require_text(|h| h.timers()))
             .contains("not available while an on-paste handler runs")
     );
     assert_eq!(
@@ -50,7 +50,9 @@ fn a_capability_of_writes_only_is_refused_inside_a_read_only_frame() {
 fn a_missing_capability_is_not_supported_outside_a_read_only_frame() {
     let mut h = SteelCtxTestHarness::new();
     let mut ctx = h.ctx();
-    assert!(error_text(ctx.host.require(|h| h.edits())).contains("not supported by this host"));
+    assert!(
+        error_text(ctx.host.require_text(|h| h.edits())).contains("not supported by this host")
+    );
 }
 
 #[test]
@@ -67,7 +69,7 @@ fn a_read_only_frame_outlives_a_deeper_frame_and_ends_at_its_own() {
     );
     ctx.host.leave_frames_above(depth);
     assert_eq!(ctx.host.read_only_reason(), None);
-    assert!(ctx.host.require(|h| h.lsp()).is_ok());
+    assert!(ctx.host.require_text(|h| h.lsp()).is_ok());
 }
 
 #[test]

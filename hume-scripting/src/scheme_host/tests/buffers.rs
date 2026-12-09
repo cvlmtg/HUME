@@ -177,8 +177,12 @@ fn a_call_is_refused_for_a_pane_that_is_not_shown_where_it_acts_through_the_pane
     }
 }
 
+/// The calls whose pane rides an effect the editor checks when it applies
+/// the effect, so the host is asked nothing about it at the call.
+const PANE_CHECKED_WHEN_APPLIED: &[&str] = &["lsp-show-status!"];
+
 /// The calls of the matrix list whose Steel entry needs a pane that shows the
-/// buffer or is focused.
+/// buffer or is focused, and whose host method checks it at the call.
 fn pane_calls_needing_a_shown_pane() -> Vec<(&'static str, &'static str)> {
     use crate::builtins::pane_needs;
     use crate::testing::pane_probes::PaneNeed;
@@ -190,7 +194,7 @@ fn pane_calls_needing_a_shown_pane() -> Vec<(&'static str, &'static str)> {
     super::gates::list::CALLS
         .iter()
         .copied()
-        .filter(|(name, _)| shown.contains(name))
+        .filter(|(name, _)| shown.contains(name) && !PANE_CHECKED_WHEN_APPLIED.contains(name))
         .collect()
 }
 

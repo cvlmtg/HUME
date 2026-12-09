@@ -83,7 +83,7 @@ pub enum KeymapTarget {
 ///
 /// Six accessors are required (`buffers`, `settings`, `language`, `commands`,
 /// `cursor`, `events`); the rest return `None` when the host lacks the
-/// capability. A builtin maps `None` to an error (`SessionHost::require`)
+/// capability. A builtin maps `None` to an error (`SessionHost::require_text`)
 /// rather than reporting a read or write that never happened; only the
 /// internal ones a host without the capability has nothing to do for
 /// (`%arm-inline-output!`, `%restore-inline-output!`, `%start-paste-finish!`)

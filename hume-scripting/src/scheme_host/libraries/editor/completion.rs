@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use hume_core::{AnswerEnd, FirstTab, HostToken, LspFeature, MatchKind, TriggerListener};
+use hume_core::{AnswerEnd, FirstTab, LspFeature, MatchKind, TriggerListener};
 use hume_scheme::{Arity, Error, Heap, NamedParameter, Native, Parameters, Value};
 
 use crate::ServerRef;
@@ -141,8 +141,7 @@ fn completion_emit(
     heap: &mut Heap,
     arguments: &[Value],
 ) -> Result<Value, Error> {
-    let id = decode::optional(arguments[0], |id| decode::non_negative(id, "id"))?
-        .map_or(HostToken::NONE, |id| HostToken::from_script(id as u64));
+    let id = decode::token_or_none(arguments[0], "id")?;
     let incomplete = decode::boolean(arguments[2], "#:incomplete")?;
     let end = if decode::boolean(arguments[4], "#:more")? {
         AnswerEnd::More

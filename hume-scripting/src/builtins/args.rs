@@ -21,11 +21,10 @@ use hume_core::{BufferId, HostToken, TruncateEnd};
 use hume_platform::path::AbsolutePath;
 use hume_rope::line::ContentLine;
 use hume_rope::offset::{CharOffset, ExclusiveRange};
-use hume_rope::spanned::SpannedText;
 
 use crate::Rooted;
-use crate::host::{JobHandle, SetError, SupersedeKey, TimerHandle, token_value};
-use crate::procedures::label::{KeyLabel, item_label, write_item_label};
+use crate::host::{JobHandle, SupersedeKey, TimerHandle, token_value};
+use crate::procedures::label::{KeyLabel, write_item_label};
 use crate::types::Params;
 
 use super::SteelResult;
@@ -668,28 +667,6 @@ impl HashEntry<'_> {
             .transpose()
     }
 
-    /// [`string`](Self::string) for text drawn in one cell run, which refuses
-    /// a line break or any other control character.
-    pub(crate) fn cell_text(&self, key: &str) -> Result<String, SteelErr> {
-        self.checked_cell_text(self.string(key)?, key)
-    }
-
-    /// [`cell_text`](Self::cell_text) for an optional key.
-    pub(crate) fn optional_cell_text(&self, key: &str) -> Result<Option<String>, SteelErr> {
-        self.optional_string(key)?
-            .map(|text| self.checked_cell_text(text, key))
-            .transpose()
-    }
-
-    fn checked_cell_text(&self, text: String, key: &str) -> Result<String, SteelErr> {
-        if text.contains(char::is_control) {
-            steel::stop!(Generic =>
-                "{}: must not contain a line break or control character, got {:?}",
-                self.label(key), text);
-        }
-        Ok(text)
-    }
-
     /// The `'start-char`/`'end-char` pair of an entry decoded with both keys
     /// in its key set, both required.
     pub(crate) fn char_range(&self) -> Result<(usize, usize), SteelErr> {
@@ -819,27 +796,9 @@ pub(crate) fn optional_hash_entry<'a>(
     }
 }
 
-/// A [`SetError`] as the error a builtin raises, an entry named by its place
-/// in the list `list` labels.
-pub(crate) fn set_err(list: &str) -> impl Fn(SetError) -> SteelErr + '_ {
-    move |err| generic_err(err.labeled(list))
-}
-
-/// `text` with the payload `spans` decoded from the list `ctx_name` labels,
-/// each a `(start, end, payload)` of char offsets into `text`. A span that
-/// does not fit `text` is an error naming it by its place in that list.
-pub(crate) fn spanned_text<T>(
-    text: String,
-    spans: Vec<(usize, usize, T)>,
-    ctx_name: &str,
-) -> Result<SpannedText<T>, SteelErr> {
-    SpannedText::new(text, spans)
-        .map_err(|e| generic_err(format!("{}: {}", item_label(ctx_name, e.index), e.kind)))
-}
-
 /// Decodes a Steel list of symbol-keyed hashmaps into `Vec<T>`: the shared
 /// skeleton every decoration setter opens with, [`hash_entry`] per element,
-/// each labelled by its [`item_label`].
+/// each labelled by its [`write_item_label`].
 pub(crate) fn hash_list<T>(
     val: SteelVal,
     ctx_name: &str,

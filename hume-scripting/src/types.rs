@@ -111,7 +111,7 @@ pub struct GrammarReg {
 
 /// One `(set-virtual-lines! …)` entry but its line, decoded from its Steel
 /// hashmap shape.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VirtualLineSpec {
     /// The text, and the scope name styling each `'segments` part of it.
     pub content: SpannedText<String>,

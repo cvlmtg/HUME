@@ -4,27 +4,29 @@
 //! can call `show-popup!`. `hume-editor`'s `EditorHostImpl` is the only
 //! implementation that actually renders anything; other hosts (tests,
 //! `MockHost`) have no `UiHost`, so `ctx.host.ui()` returns `None` and each
-//! builtin raises `SessionHost::require`'s error instead.
+//! builtin raises `SessionHost::require_text`'s error instead.
 
 use steel::rerrs::SteelErr;
 use steel::rvals::SteelVal;
 
-use hume_core::{NonEmpty, PopupLayout};
+use hume_core::PopupLayout;
 use hume_rope::spanned::SpannedText;
 
 use crate::host::{
-    DrawerItems, FocusedHandle, LivePickerOpts, PickerBinding, PickerCommonOpts, PickerFeedMode,
-    PickerOpts, PickerSourceOpts, PickerStep, PopupKind, RowDisplay, RowSpanScopes,
+    FocusedHandle, LivePickerOpts, PickerBinding, PickerCommonOpts, PickerFeedMode, PickerOpts,
+    PickerStep, PopupKind, RowDisplay, RowSpanScopes,
 };
-use crate::procedures::process::program_cwd;
+use crate::procedures::ui::{
+    self as procedure, DrawerRows, ITEMS, ROW_DISPLAY_KEYS, ROW_SPAN_KEYS,
+};
 use crate::{Callback, Rooted, SteelCtx};
 
 use super::SteelResult;
 use super::args::{
-    ABSENT, END_CHAR, START_CHAR, bool_arg, callback_arg, cons_pair, hash_entry, hash_list,
-    int_arg, list_items, list_to_i32s, list_to_strings, optional_callback_arg, optional_path_arg,
-    optional_string_arg, pair_fields, set_err, single_key, spanned_text, string_arg,
-    symbol_enum_arg, token_arg, token_or_false, truncate_end_arg, usize_arg,
+    ABSENT, bool_arg, callback_arg, cons_pair, hash_entry, hash_list, int_arg, list_items,
+    list_to_i32s, list_to_strings, optional_callback_arg, optional_path_arg, optional_string_arg,
+    pair_fields, single_key, string_arg, symbol_enum_arg, token_arg, token_or_false,
+    truncate_end_arg, usize_arg,
 };
 use super::errors::generic_err;
 use crate::procedures::label::write_item_label;
@@ -51,11 +53,7 @@ pub(crate) fn show_popup(
     let kind = string_arg(kind, "#:kind")?;
     let kind = symbol_enum_arg(&kind, "#:kind", &PopupKind::NAMED)?;
     let lang = optional_string_arg(lang, "#:lang")?;
-    let token = ctx
-        .host
-        .require(|h| h.ui())?
-        .show_popup(pane, text, kind, layout, lang)
-        .map_err(generic_err)?;
+    let token = procedure::show_popup(ctx, pane, text, kind, layout, lang).map_err(generic_err)?;
     Ok(token_or_false(token))
 }
 
@@ -63,9 +61,7 @@ pub(crate) fn show_popup(
 /// popup has since closed) is a no-op, same as any other stale token.
 pub(crate) fn close_popup(ctx: &mut SteelCtx, token: SteelVal) -> SteelResult {
     let token = token_arg(token, "token")?;
-    ctx.host
-        .require(|h| h.ui())?
-        .close_popup(token)
+    procedure::close_popup(ctx, token)
         .map(|()| SteelVal::Void)
         .map_err(generic_err)
 }
@@ -79,21 +75,15 @@ pub(crate) fn show_menu(
     items: SteelVal,
     on_select: Callback,
 ) -> SteelResult {
-    let items = non_empty(display_items(items, "items", row_display)?, "items")?;
-    let token = ctx
-        .host
-        .require(|h| h.ui())?
-        .show_menu(pane, items, on_select)
-        .map_err(set_err("items"))?;
+    let items = display_items(items, ITEMS, row_display)?;
+    let token = procedure::show_menu(ctx, pane, items, on_select).map_err(generic_err)?;
     Ok(token_or_false(token))
 }
 
 /// `(close-menu! token)`. A `#f` token is a no-op, same as `close-popup!`.
 pub(crate) fn close_menu(ctx: &mut SteelCtx, token: SteelVal) -> SteelResult {
     let token = token_arg(token, "token")?;
-    ctx.host
-        .require(|h| h.ui())?
-        .close_menu(token)
+    procedure::close_menu(ctx, token)
         .map(|()| SteelVal::Void)
         .map_err(generic_err)
 }
@@ -122,20 +112,15 @@ pub(crate) fn show_drawer_list(
     let items = drawer_items(ctx, items, render)?;
     let selected = usize_arg(selected, "selected")?;
     let truncate = truncate_end_arg(truncate, "#:truncate")?;
-    let token = ctx
-        .host
-        .require(|h| h.ui())?
-        .show_drawer_list(pane, items, on_select, selected, truncate)
-        .map_err(set_err("items"))?;
+    let token = procedure::show_drawer_list(ctx, pane, items, on_select, selected, truncate)
+        .map_err(generic_err)?;
     Ok(token_or_false(token))
 }
 
 /// `(close-drawer! token)`. A `#f` token is a no-op, same as `close-popup!`.
 pub(crate) fn close_drawer(ctx: &mut SteelCtx, token: SteelVal) -> SteelResult {
     let token = token_arg(token, "token")?;
-    ctx.host
-        .require(|h| h.ui())?
-        .close_drawer(token)
+    procedure::close_drawer(ctx, token)
         .map(|()| SteelVal::Void)
         .map_err(generic_err)
 }
@@ -160,47 +145,25 @@ pub(crate) fn update_drawer_list(
     let token = token_arg(token, "token")?;
     let items = drawer_items(ctx, items, render)?;
     let selected = usize_arg(selected, "selected")?;
-    let applied = ctx
-        .host
-        .require(|h| h.ui())?
-        .update_drawer_list(token, items, on_select, selected)
-        .map_err(set_err("items"))?;
+    let applied = procedure::update_drawer_list(ctx, token, items, on_select, selected)
+        .map_err(generic_err)?;
     Ok(SteelVal::BoolV(applied))
 }
 
 /// A drawer's `items`: `(display . payload)` pairs when `render` is `#f`,
 /// each display decoded by [`row_display`], otherwise opaque keys
 /// rendered on demand by the `render` proc, each its row's payload.
-fn drawer_items(
-    ctx: &SteelCtx,
-    items: SteelVal,
-    render: SteelVal,
-) -> Result<DrawerItems, SteelErr> {
+fn drawer_items(ctx: &SteelCtx, items: SteelVal, render: SteelVal) -> Result<DrawerRows, SteelErr> {
     Ok(match optional_callback_arg(ctx, render, 2, "#:render")? {
-        None => DrawerItems::Rows(non_empty(
-            display_items(items, "items", row_display)?,
-            "items",
-        )?),
-        Some(render) => DrawerItems::Keys {
-            keys: non_empty(
-                list_items(items, "items")?
-                    .into_iter()
-                    .map(|key| row_payload(key, "items"))
-                    .collect::<Result<_, _>>()?,
-                "items",
-            )?,
+        None => DrawerRows::Rows(display_items(items, ITEMS, row_display)?),
+        Some(render) => DrawerRows::Keys {
+            keys: list_items(items, ITEMS)?
+                .into_iter()
+                .map(|key| row_payload(key, ITEMS))
+                .collect::<Result<_, _>>()?,
             render,
         },
     })
-}
-
-/// `items` as a [`NonEmpty`]: a menu or drawer with no row has no item for
-/// its selection to name.
-fn non_empty<T>(items: Vec<T>, ctx_name: &str) -> Result<NonEmpty<T>, SteelErr> {
-    match NonEmpty::new(items) {
-        Some(items) => Ok(items),
-        None => steel::stop!(Generic => "{}: must not be empty", ctx_name),
-    }
 }
 
 /// `(drawer-selection token)`: the open drawer's selected row as
@@ -209,7 +172,7 @@ fn non_empty<T>(items: Vec<T>, ctx_name: &str) -> Result<NonEmpty<T>, SteelErr> 
 /// `#f`).
 pub(crate) fn drawer_selection(ctx: &mut SteelCtx, token: SteelVal) -> SteelResult {
     let token = token_arg(token, "token")?;
-    match ctx.host.require(|h| h.ui())?.drawer_selection(token) {
+    match procedure::drawer_selection(ctx, token).map_err(generic_err)? {
         Some((item, idx)) => cons_pair(item.value().clone(), SteelVal::IntV(idx as isize)),
         None => Ok(ABSENT),
     }
@@ -227,9 +190,7 @@ pub(crate) fn prompt(
 ) -> SteelResult {
     let label = string_arg(label, "label")?;
     let prefill = string_arg(prefill, "prefill")?;
-    ctx.host
-        .require(|h| h.ui())?
-        .prompt(pane, label, prefill, on_confirm)
+    procedure::prompt(ctx, pane, label, prefill, on_confirm)
         .map(|()| SteelVal::Void)
         .map_err(generic_err)
 }
@@ -242,9 +203,7 @@ pub(crate) fn prompt(
 /// gets the character the repeated command read, at once, and the call
 /// raises when the repeated command read fewer.
 pub(crate) fn on_next_char(ctx: &mut SteelCtx, callback: Callback) -> SteelResult {
-    ctx.host
-        .require(|h| h.ui())?
-        .on_next_char(callback)
+    procedure::on_next_char(ctx, callback)
         .map(|()| SteelVal::Void)
         .map_err(generic_err)
 }
@@ -272,9 +231,6 @@ fn display_items<D>(
         .collect()
 }
 
-const ROW_DISPLAY_KEYS: &[&str] = &["text", "spans", "selected-scope"];
-const ROW_SPAN_KEYS: &[&str] = &[START_CHAR, END_CHAR, "scope", "selected-scope"];
-
 /// One list row's display (a drawer row, a menu row, a row a picker's
 /// `#:render` returns): a string (or a symbol, read as its name), or
 /// `(hash 'text t)` with optional `'spans spans` and `'selected-scope name`,
@@ -285,25 +241,25 @@ pub(crate) fn row_display(val: SteelVal, ctx_name: &str) -> Result<RowDisplay, S
         SteelVal::HashMapV(_) => {
             let entry = hash_entry(val, ctx_name, ROW_DISPLAY_KEYS)?;
             let text = entry.string("text")?;
-            let content = match entry.optional("spans") {
-                Some(spans) => {
-                    let spans_label = entry.label("spans");
-                    let spans = hash_list(spans, &spans_label, ROW_SPAN_KEYS, |span| {
-                        let (start, end) = span.char_range()?;
-                        let scopes = RowSpanScopes {
-                            scope: span.string("scope")?,
-                            selected: span.optional_string("selected-scope")?,
-                        };
-                        Ok((start, end, scopes))
-                    })?;
-                    spanned_text(text, spans, &spans_label)?
-                }
-                None => SpannedText::plain(text),
+            let spans_label = entry.label("spans");
+            let spans = match entry.optional("spans") {
+                Some(spans) => hash_list(spans, &spans_label, ROW_SPAN_KEYS, |span| {
+                    let (start, end) = span.char_range()?;
+                    let scopes = RowSpanScopes {
+                        scope: span.string("scope")?,
+                        selected: span.optional_string("selected-scope")?,
+                    };
+                    Ok((start, end, scopes))
+                })?,
+                None => Vec::new(),
             };
-            Ok(RowDisplay {
-                content,
-                selected_scope: entry.optional_string("selected-scope")?,
-            })
+            procedure::row_display(
+                text,
+                spans,
+                &spans_label,
+                entry.optional_string("selected-scope")?,
+            )
+            .map_err(generic_err)
         }
         SteelVal::StringV(_) | SteelVal::SymbolV(_) => Ok(RowDisplay {
             content: SpannedText::plain(string_arg(val, ctx_name)?),
@@ -320,7 +276,7 @@ pub(crate) fn row_display(val: SteelVal, ctx_name: &str) -> Result<RowDisplay, S
 fn row_payload(payload: SteelVal, ctx_name: &str) -> Result<Rooted, SteelErr> {
     // absent-marker-safe: #f here is the reserved no-row sentinel being rejected, not an absent optional
     if matches!(payload, SteelVal::BoolV(false)) {
-        steel::stop!(Generic => "{}: item payload must not be #f (#f is reserved for no item)", ctx_name);
+        return Err(generic_err(procedure::false_payload(ctx_name)));
     }
     Ok(Rooted::new(payload))
 }
@@ -371,16 +327,12 @@ pub(crate) fn picker(
     render: SteelVal,
     on_close: SteelVal,
 ) -> SteelResult {
-    let items = display_items(items, "items", string_arg)?;
+    let items = display_items(items, ITEMS, string_arg)?;
     let keymap = picker_keymap(ctx, keymap, "keymap")?;
     let pending = bool_arg(pending, "#:pending")?;
     let common = picker_common_opts(ctx, prompt, query, truncate, render, on_close)?;
     let opts = PickerOpts { common, pending };
-    let token = ctx
-        .host
-        .require(|h| h.ui())?
-        .open_picker(pane, items, keymap, opts)
-        .map_err(generic_err)?;
+    let token = procedure::picker(ctx, pane, items, keymap, opts).map_err(generic_err)?;
     Ok(token_or_false(token))
 }
 
@@ -413,11 +365,7 @@ pub(crate) fn live_picker(
         common,
         on_query_change,
     };
-    let token = ctx
-        .host
-        .require(|h| h.ui())?
-        .open_live_picker(pane, keymap, opts)
-        .map_err(generic_err)?;
+    let token = procedure::live_picker(ctx, pane, keymap, opts).map_err(generic_err)?;
     Ok(token_or_false(token))
 }
 
@@ -449,11 +397,8 @@ fn picker_feed_builtin(
     mode: PickerFeedMode,
 ) -> SteelResult {
     let token = token_arg(token, "token")?;
-    let items = display_items(items, "items", string_arg)?;
-    let applied = ctx
-        .host
-        .require(|h| h.ui())?
-        .picker_feed(token, items, mode);
+    let items = display_items(items, ITEMS, string_arg)?;
+    let applied = procedure::picker_feed(ctx, token, items, mode).map_err(generic_err)?;
     Ok(SteelVal::BoolV(applied))
 }
 
@@ -488,27 +433,13 @@ pub(crate) fn picker_source_spawn(
 ) -> SteelResult {
     let token = token_arg(token, "token")?;
     let cmd = string_arg(cmd, "cmd")?;
-    if cmd.trim().is_empty() {
-        steel::stop!(Generic => "cmd must not be empty");
-    }
     let args = list_to_strings(args, "args")?;
     let cwd = optional_path_arg(cwd, "#:cwd")?;
-    let cwd = program_cwd(&mut *ctx.host, cwd.as_deref(), "#:cwd")
-        .map_err(generic_err)?
-        .to_path_buf();
     let nul = bool_arg(nul, "#:nul")?;
     let ok_exit_codes = list_to_i32s(ok_exit_codes, "#:ok-exit-codes")?;
-    let opts = PickerSourceOpts {
-        cwd,
-        nul,
-        ok_exit_codes,
-    };
-
-    let applied = ctx
-        .host
-        .require(|h| h.ui())?
-        .picker_source_spawn(token, &cmd, args, opts)
-        .map_err(generic_err)?;
+    let applied =
+        procedure::picker_source_spawn(ctx, token, cmd, args, cwd.as_deref(), nul, ok_exit_codes)
+            .map_err(generic_err)?;
     Ok(SteelVal::BoolV(applied))
 }
 
@@ -519,7 +450,7 @@ pub(crate) fn picker_source_spawn(
 /// attached.
 pub(crate) fn picker_source_stop(ctx: &mut SteelCtx, token: SteelVal) -> SteelResult {
     let token = token_arg(token, "token")?;
-    let applied = ctx.host.require(|h| h.ui())?.picker_source_stop(token);
+    let applied = procedure::picker_source_stop(ctx, token).map_err(generic_err)?;
     Ok(SteelVal::BoolV(applied))
 }
 
@@ -528,7 +459,7 @@ pub(crate) fn picker_source_stop(ctx: &mut SteelCtx, token: SteelVal) -> SteelRe
 /// same as `close-popup!`.
 pub(crate) fn picker_close(ctx: &mut SteelCtx, token: SteelVal) -> SteelResult {
     let token = token_arg(token, "token")?;
-    ctx.host.require(|h| h.ui())?.picker_close(token);
+    procedure::picker_close(ctx, token).map_err(generic_err)?;
     Ok(SteelVal::Void)
 }
 
@@ -544,9 +475,7 @@ pub(crate) fn picker_move(
     let token = token_arg(token, "token")?;
     let count = int_arg(count, "count")? as isize;
     let step = symbol_enum_arg(string_arg(by, "#:by")?.as_str(), "#:by", &PickerStep::NAMED)?;
-    ctx.host
-        .require(|h| h.ui())?
-        .picker_move(token, count, step);
+    procedure::picker_move(ctx, token, count, step).map_err(generic_err)?;
     Ok(SteelVal::Void)
 }
 

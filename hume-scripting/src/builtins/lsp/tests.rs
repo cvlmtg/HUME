@@ -1,12 +1,15 @@
-use super::params::position_params_value;
 use super::*;
 use crate::json::JsonHandle;
+use crate::procedures::lsp::position_params_value;
 use crate::testing::null_host::EmptyLspHost;
 use crate::testing::test_support::{
     SteelCtxTestHarness, default_bid, default_focused, default_pane, default_pane_with_pane,
     default_shown, hash_field,
 };
-use crate::types::{LspServerTarget, RequestMode, RequestParams, RouteSpec, WhenUnavailable};
+use crate::types::{
+    Effect, LspServerTarget, PendingLspRequest, PendingLspServerOp, RequestMode, RequestParams,
+    RouteSpec, WhenUnavailable,
+};
 use hume_core::{ConfigOrigin, FeatureFilter, ListEntry, ListTier, LspServerConfig, ServerName};
 use hume_platform::dirs::Dirs;
 use hume_rope::position_encoding::PositionEncoding;
@@ -1185,7 +1188,8 @@ fn position_params_hash_carries_a_doc_uri_and_a_doc_pos() {
         &hume_editing::text::BufferText::from("a\n"),
         hume_rope::offset::CharOffset::new(1),
     );
-    let params = position_params_value(crate::host::PositionParams { doc, pos });
+    let params =
+        position_params_value(crate::host::PositionParams { doc, pos }).into_steel_return();
     let SteelVal::HashMapV(map) = params else {
         panic!("expected a hash");
     };
@@ -1818,4 +1822,58 @@ fn lsp_location_rejects_a_non_string_uri() {
         .to_string();
 
     assert!(msg.contains("uri: expected a string"), "got: {msg}");
+}
+
+/// One `lsp-position-params` call reads the host once, for the position of
+/// the pane it names.
+#[test]
+fn host_calls_per_call_lsp_position_params() {
+    use crate::host::ShownHandle;
+    use crate::testing::recording_host::{Call, RecordingHost};
+
+    let mut h = SteelCtxTestHarness::new();
+    let mut host = RecordingHost::new();
+    let pane = host.pane();
+    let mut ctx = h.ctx_with_host(&mut host);
+    lsp_position_params(&mut ctx, ShownHandle::for_test(pane)).expect("valid call");
+    drop(ctx);
+    assert_eq!(*host.reads.borrow(), [Call::LspPositionParams(pane)]);
+    assert_eq!(host.calls, []);
+}
+
+/// One `lsp-request-all!` call asks the host whether the method has a
+/// feature once, when a `#:feature` is given, and for the hold on a
+/// `#:tracked` position once; it queues one request.
+#[test]
+fn host_calls_per_call_lsp_request_all() {
+    use crate::testing::recording_host::{Call, RecordingHost};
+
+    let mut h = SteelCtxTestHarness::new();
+    let mut host = RecordingHost::new();
+    let pane = host.pane();
+    let mut ctx = h.ctx_with_host(&mut host);
+    lsp_request_all(
+        &mut ctx,
+        pane,
+        "custom/method".into_steelval().unwrap(),
+        hashmap(vec![]),
+        crate::Callback::of_user(crate::Rooted::new(SteelVal::FuncV(noop_proc))),
+        SteelVal::SymbolV("hover".into()),
+        SteelVal::SymbolV("error".into()),
+        SteelVal::BoolV(false),
+        SteelVal::BoolV(false),
+        SteelVal::BoolV(false),
+        SteelVal::IntV(7),
+    )
+    .expect("valid call");
+    assert_eq!(lsp_requests(&ctx).len(), 1);
+    drop(ctx);
+    assert_eq!(
+        *host.reads.borrow(),
+        [
+            Call::LspMethodFeature("custom/method".to_owned()),
+            Call::HoldTrackedPosition(hume_core::HostToken::from_script(7)),
+        ]
+    );
+    assert_eq!(host.calls, []);
 }

@@ -3,30 +3,30 @@
 //! `params`, wire/editor conversions in `convert`. Decorations, completion,
 //! edit/navigation primitives, and the minibuffer prompt live in their own
 //! modules. LSP is a client of those, not their owner.
+//!
+//! Each builtin decodes its arguments, calls the one function of
+//! `procedures::lsp` and converts what it returns.
 
 use steel::rerrs::SteelErr;
 use steel::rvals::SteelVal;
 
-use hume_core::{BufferId, LspFeature, PaneHandle, ServerName};
+use hume_core::{BufferId, LspFeature, PaneHandle};
 
 use crate::procedures::hooks;
-use crate::types::{
-    CapabilityQuery, Effect, LspErrKind, LspRoute, Params, PendingLspNotify, PendingLspRequest,
-    PendingLspServerOp, RequestMode, RequestParams, RouteSpec, WhenUnavailable, lsp_err_value,
-};
+use crate::procedures::lsp::{self as procedure, RequestSpec};
+use crate::types::{Params, RequestParams, RouteSpec, WhenUnavailable};
 use crate::{Callback, SteelCtx};
 
 use super::SteelResult;
 use super::args::{
     ABSENT, bool_arg, callable_arg, checked_params, list_of, optional_server_arg,
     optional_string_arg, optional_supersede_key_arg, optional_symbol_arg, optional_token_arg,
-    pair_fields, server_arg, string_arg, string_list, strings_arg, supersede_key_arg,
-    symbol_enum_arg, symbol_hash,
+    pair_fields, server_arg, string_arg, strings_arg, supersede_key_arg, symbol_enum_arg,
 };
 use super::errors::generic_err;
-use super::hooks::register_entry;
+use super::hooks::handler_takes_done;
 use super::ids::ServerRef;
-use super::wire::tagged_json_arg;
+use super::wire::json_handle_arg;
 
 mod convert;
 mod params;
@@ -68,35 +68,12 @@ fn route_arg(feature: SteelVal, to: SteelVal) -> Result<RouteSpec, SteelErr> {
     })
 }
 
-/// A `#:feature` names the feature of a method the editor has none for. A
-/// standard method already has one, and a second could only disagree.
-fn reject_feature_on_standard_method(
-    ctx: &mut SteelCtx,
-    feature: Option<LspFeature>,
-    method: &str,
-) -> Result<(), SteelErr> {
-    if feature.is_none() {
-        return Ok(());
-    }
-    match ctx.host.require(|h| h.lsp())?.lsp_method_feature(method) {
-        Some(feature) => Err(generic_err(format!(
-            "{method} is a standard method of the '{} feature; #:feature is for other methods",
-            feature.name()
-        ))),
-        None => Ok(()),
-    }
-}
-
-/// The one decode behind `%lsp-request!` and `%lsp-request-all!`: the
-/// options both share, queued with the mode and params each decoded.
+/// The options both requests share, decoded: `route` is the one the caller
+/// decoded already.
 // Each param is a keyword the bootstrap wrappers pass through positionally.
 #[allow(clippy::too_many_arguments)]
-fn queue_request(
-    ctx: &mut SteelCtx,
-    pane: PaneHandle,
+fn request_spec(
     method: SteelVal,
-    params: RequestParams,
-    mode: RequestMode,
     route: RouteSpec,
     callback: Callback,
     unavailable: SteelVal,
@@ -104,40 +81,20 @@ fn queue_request(
     supersede: SteelVal,
     require_focus: SteelVal,
     tracked: SteelVal,
-) -> SteelResult {
-    let method = string_arg(method, "method")?;
-    reject_feature_on_standard_method(ctx, route.feature, &method)?;
-    let when_unavailable = optional_symbol_arg(unavailable, "#:unavailable")?
-        .map(|name| symbol_enum_arg(&name, "#:unavailable", &WhenUnavailable::NAMED))
-        .transpose()?
-        .unwrap_or_default();
-    let allow_stale = bool_arg(allow_stale, "#:allow-stale")?;
-    let supersede = optional_supersede_key_arg(supersede, "#:supersede")?;
-    let require_focus = bool_arg(require_focus, "#:require-focus")?
-        .then(|| {
-            pane.pane()
-                .ok_or_else(|| generic_err("#:require-focus needs a pane, but was given none"))
-        })
-        .transpose()?;
-    let tracked = match optional_token_arg(tracked, "#:tracked")? {
-        Some(token) => ctx.host.require(|h| h.lsp())?.hold_tracked_position(token),
-        None => None,
-    };
-    ctx.push_effect(Effect::LspRequest(PendingLspRequest {
-        bid: pane.buffer(),
-        method,
-        params,
-        mode,
+) -> Result<RequestSpec, SteelErr> {
+    Ok(RequestSpec {
+        method: string_arg(method, "method")?,
         route,
-        when_unavailable,
         callback,
-        allow_stale,
-        supersede,
-        require_focus,
-        tracked,
-    }))
-    .map_err(generic_err)?;
-    Ok(SteelVal::Void)
+        when_unavailable: optional_symbol_arg(unavailable, "#:unavailable")?
+            .map(|name| symbol_enum_arg(&name, "#:unavailable", &WhenUnavailable::NAMED))
+            .transpose()?
+            .unwrap_or_default(),
+        allow_stale: bool_arg(allow_stale, "#:allow-stale")?,
+        supersede: optional_supersede_key_arg(supersede, "#:supersede")?,
+        require_focus: bool_arg(require_focus, "#:require-focus")?,
+        tracked: optional_token_arg(tracked, "#:tracked")?,
+    })
 }
 
 /// `(%lsp-request! pane method params callback feature to unavailable
@@ -176,13 +133,9 @@ pub(crate) fn lsp_request(
     tracked: SteelVal,
 ) -> SteelResult {
     let route = route_arg(feature, to)?;
-    let params = RequestParams::Shared(checked_params(params, "params")?);
-    queue_request(
-        ctx,
-        pane,
+    let params = checked_params(params, "params")?;
+    let spec = request_spec(
         method,
-        params,
-        RequestMode::Single,
         route,
         callback,
         unavailable,
@@ -190,7 +143,29 @@ pub(crate) fn lsp_request(
         supersede,
         require_focus,
         tracked,
-    )
+    )?;
+    procedure::lsp_request(ctx, pane, params, spec).map_err(generic_err)?;
+    Ok(SteelVal::Void)
+}
+
+/// The params of `lsp-request-all!`: a hash every server receives, or a list
+/// of `(server . params)` pairs giving each named server its own.
+fn request_all_params(params: SteelVal) -> Result<RequestParams, SteelErr> {
+    const CTX: &str = "params";
+    match params {
+        SteelVal::ListV(items) => {
+            let mut pairs: Vec<(crate::ServerRef, Params)> = Vec::new();
+            for item in items {
+                let (server, params) = pair_fields(item, CTX, "(server . params)")?;
+                let server = server_arg(&server, CTX).map_err(|_| {
+                    generic_err(format!("{CTX}: each entry must be (server . params)"))
+                })?;
+                pairs.push((server, checked_params(params, CTX)?));
+            }
+            Ok(RequestParams::PerServer(pairs))
+        }
+        other => Ok(RequestParams::Shared(checked_params(other, CTX)?)),
+    }
 }
 
 /// `(%lsp-request-all! pane method params callback feature unavailable
@@ -217,39 +192,10 @@ pub(crate) fn lsp_request_all(
     require_focus: SteelVal,
     tracked: SteelVal,
 ) -> SteelResult {
-    const CTX: &str = "params";
     let route = route_arg(feature, ABSENT)?;
-    let params = match params {
-        SteelVal::ListV(items) => {
-            let mut pairs: Vec<(crate::ServerRef, Params)> = Vec::new();
-            for item in items {
-                let (server, params) = pair_fields(item, CTX, "(server . params)")?;
-                let server = server_arg(&server, CTX).map_err(|_| {
-                    generic_err(format!("{CTX}: each entry must be (server . params)"))
-                })?;
-                if pairs.iter().any(|(listed, _)| listed.id == server.id) {
-                    return Err(generic_err(format!(
-                        "{CTX}: '{}' is listed twice",
-                        server.name
-                    )));
-                }
-                pairs.push((server, checked_params(params, CTX)?));
-            }
-            if pairs.is_empty() {
-                return Err(generic_err(format!(
-                    "{CTX}: the (server . params) list is empty"
-                )));
-            }
-            RequestParams::PerServer(pairs)
-        }
-        other => RequestParams::Shared(checked_params(other, CTX)?),
-    };
-    queue_request(
-        ctx,
-        pane,
+    let params = request_all_params(params)?;
+    let spec = request_spec(
         method,
-        params,
-        RequestMode::All,
         route,
         callback,
         unavailable,
@@ -257,7 +203,9 @@ pub(crate) fn lsp_request_all(
         supersede,
         require_focus,
         tracked,
-    )
+    )?;
+    procedure::lsp_request_all(ctx, pane, params, spec).map_err(generic_err)?;
+    Ok(SteelVal::Void)
 }
 
 /// `(%lsp-notify! pane method params feature to)`, behind the `lsp-notify!`
@@ -275,25 +223,14 @@ pub(crate) fn lsp_notify(
     let method = string_arg(method, "method")?;
     let params = checked_params(params, "params")?;
     let route = route_arg(feature, to)?;
-    reject_feature_on_standard_method(ctx, route.feature, &method)?;
-    ctx.push_effect(Effect::LspNotify(PendingLspNotify {
-        bid,
-        method,
-        params,
-        route,
-    }))
-    .map_err(generic_err)?;
+    procedure::lsp_notify(ctx, bid, method, params, route).map_err(generic_err)?;
     Ok(SteelVal::Void)
 }
 
 /// `(lsp-servers pane)`: every server attached to `pane`'s buffer, whatever
 /// its state, in order.
 pub(crate) fn lsp_servers(ctx: &mut SteelCtx, bid: BufferId) -> SteelResult {
-    let servers = ctx
-        .host
-        .require(|h| h.lsp())?
-        .lsp_servers(bid)
-        .map_err(generic_err)?;
+    let servers = procedure::lsp_servers(ctx, bid).map_err(generic_err)?;
     Ok(list_of(servers.into_iter().map(ServerRef::into_steel_val)))
 }
 
@@ -310,31 +247,9 @@ pub(crate) fn lsp_route(
 ) -> SteelResult {
     let feature = feature_arg(feature, "#:feature")?;
     let method = optional_string_arg(method, "#:method")?;
-    if feature.is_none() && method.is_none() {
-        return Err(generic_err("give #:feature or #:method"));
-    }
-    if let Some(method) = &method {
-        reject_feature_on_standard_method(ctx, feature, method)?;
-    }
-    let route = ctx
-        .host
-        .require(|h| h.lsp())?
-        .lsp_route(bid, feature, method.as_deref())
-        .map_err(generic_err)?;
-    let (servers, err) = match route {
-        LspRoute::Servers(servers) => (servers, ABSENT),
-        LspRoute::Unavailable(reason) => (
-            Vec::new(),
-            lsp_err_value(LspErrKind::Unavailable, reason, None),
-        ),
-    };
-    Ok(symbol_hash([
-        (
-            "servers",
-            list_of(servers.into_iter().map(ServerRef::into_steel_val)),
-        ),
-        ("err", err),
-    ]))
+    Ok(procedure::lsp_route(ctx, bid, feature, method)
+        .map_err(generic_err)?
+        .into_steel_return())
 }
 
 /// `(lsp-server-name server)` → the name `server` was registered under.
@@ -350,18 +265,11 @@ pub(crate) fn lsp_server_name(server: SteelVal) -> SteelResult {
 /// has no encoding to carry and raises.
 pub(crate) fn lsp_location(uri: SteelVal, range: SteelVal) -> SteelResult {
     let uri = string_arg(uri, "uri")?;
-    let (range, _) = tagged_json_arg(&range, "range")?;
-    let location = serde_json::json!({"uri": uri, "range": range.value()});
-    Ok(crate::json::to_steel_handle(
-        std::sync::Arc::new(location),
-        range.origin(),
-    ))
+    let range = json_handle_arg(&range, "range")?;
+    Ok(procedure::lsp_location(uri, &range)
+        .map_err(generic_err)?
+        .into_steel_return())
 }
-
-/// The event `register-lsp-notification-hook!` registers on. This crate
-/// compiles in no event list, so the name is checked against the host's on
-/// every call and a rename in the editor fails loudly here.
-pub(crate) const LSP_NOTIFICATION_EVENT: &str = "on-lsp-notification";
 
 /// `(register-lsp-notification-hook! methods proc)`: an `on-lsp-notification`
 /// handler that fires only for a notification whose method is `methods` (a
@@ -376,18 +284,11 @@ pub(crate) fn register_lsp_notification_hook(
     proc: SteelVal,
 ) -> SteelResult {
     let methods = strings_arg(methods, "methods")?;
-    if methods.is_empty() {
-        steel::stop!(Generic => "methods must not be empty");
-    }
     let proc = callable_arg(proc, "proc")?;
-    let shape = hooks::known_event(ctx, LSP_NOTIFICATION_EVENT).map_err(generic_err)?;
-    register_entry(
-        ctx,
-        LSP_NOTIFICATION_EVENT,
-        shape,
-        proc,
-        Some(methods.into_boxed_slice()),
-    )?;
+    let shape = hooks::known_event(ctx, procedure::LSP_NOTIFICATION_EVENT).map_err(generic_err)?;
+    let takes_done = handler_takes_done(procedure::LSP_NOTIFICATION_EVENT, shape, proc.value())?;
+    procedure::register_lsp_notification_hook(ctx, methods, proc, takes_done)
+        .map_err(generic_err)?;
     Ok(SteelVal::Void)
 }
 
@@ -396,13 +297,9 @@ pub(crate) fn register_lsp_notification_hook(
 /// `json-ref`/`json-contains?`.
 pub(crate) fn lsp_capabilities(ctx: &mut SteelCtx, server: SteelVal) -> SteelResult {
     let server = server_arg(&server, "server")?;
-    Ok(ctx
-        .host
-        .require(|h| h.lsp())?
-        .lsp_capabilities(server.id)
-        .map_or(ABSENT, |v| {
-            crate::json::to_steel_handle(v, crate::json::WireOrigin::Local)
-        }))
+    Ok(procedure::lsp_capabilities(ctx, &server)
+        .map_err(generic_err)?
+        .into_steel_return())
 }
 
 /// `(%lsp-capability server feature method)`, behind the `lsp-capability`
@@ -419,56 +316,23 @@ pub(crate) fn lsp_capability(
     let server = server_arg(&server, "server")?;
     let feature = feature_arg(feature, "#:feature")?;
     let method = optional_string_arg(method, "#:method")?;
-    let query = match (feature, method.as_deref()) {
-        (Some(feature), None) => CapabilityQuery::Feature(feature),
-        (None, Some(method)) => CapabilityQuery::Method(method),
-        _ => {
-            return Err(generic_err("give exactly one of #:feature and #:method"));
-        }
-    };
-    Ok(ctx
-        .host
-        .require(|h| h.lsp())?
-        .lsp_capability(server.id, query)
-        .map_or(ABSENT, |v| {
-            crate::json::to_steel_handle(v, crate::json::WireOrigin::Local)
-        }))
+    Ok(procedure::lsp_capability(ctx, &server, feature, method)
+        .map_err(generic_err)?
+        .into_steel_return())
 }
 
 /// `(lsp-server-status)` → list of `(hash 'name 'languages 'root 'state 'pending)`.
 pub(crate) fn lsp_server_status(ctx: &mut SteelCtx) -> SteelResult {
-    let entries = ctx
-        .host
-        .require(|h| h.lsp())?
-        .lsp_server_status()
-        .into_iter()
-        .map(|e| {
-            symbol_hash([
-                ("name", SteelVal::StringV(e.name.as_str().into())),
-                ("languages", string_list(e.languages)),
-                (
-                    "root",
-                    SteelVal::StringV(
-                        hume_platform::path::strip_unc_prefix(e.root)
-                            .to_string_lossy()
-                            .into_owned()
-                            .into(),
-                    ),
-                ),
-                ("state", SteelVal::SymbolV(e.state.name().into())),
-                ("pending", SteelVal::IntV(e.pending as isize)),
-            ])
-        });
-    Ok(list_of(entries))
+    Ok(procedure::lsp_server_status(ctx)
+        .map_err(generic_err)?
+        .into_steel_return())
 }
 
 /// `(lsp-supersede-key)`: a new `#:supersede` key, equal only to itself.
 /// `open` kind, so a plugin mints its keys once at its top level.
 pub(crate) fn lsp_supersede_key(ctx: &mut SteelCtx) -> SteelResult {
-    Ok(ctx
-        .host
-        .require(|h| h.lsp())?
-        .new_supersede_key()
+    Ok(procedure::lsp_supersede_key(ctx)
+        .map_err(generic_err)?
         .into_steel_val())
 }
 
@@ -478,52 +342,25 @@ pub(crate) fn lsp_supersede_key(ctx: &mut SteelCtx) -> SteelResult {
 /// already queued. Nothing happens when none is pending.
 pub(crate) fn lsp_cancel(ctx: &mut SteelCtx, bid: BufferId, key: SteelVal) -> SteelResult {
     let key = supersede_key_arg(key, "key")?;
-    ctx.push_effect(Effect::LspCancel { bid, key })
-        .map_err(generic_err)?;
+    procedure::lsp_cancel(ctx, bid, key).map_err(generic_err)?;
     Ok(SteelVal::Void)
 }
 
 /// `(lsp-server-registered? name)` → bool. Reads through the
 /// `Effect::LspServerOp` entries queued this eval, in emission order, from
-/// the live registry's registration, on the registry's own slot type
-/// ([`hume_core::Claim`] of [`hume_core::ServerRegistrationTie`]), so each op
-/// ranks as `Editor::apply_lsp_server_ops` applies it: a same-eval
-/// registration is visible at once and an op that will not apply is not. A
-/// host with no LSP capability raises whether or not an op is queued.
+/// the live registry's registration, so each op ranks as
+/// `Editor::apply_lsp_server_ops` applies it: a same-eval registration is
+/// visible at once and an op that will not apply is not. A host with no LSP
+/// capability raises whether or not an op is queued.
 ///
 /// A pure registry read, so its table entry is `open` kind: callable during
 /// init/plugin load too, which lets `core:lsp-install`'s load-time scan skip
 /// names already registered.
 pub(crate) fn lsp_server_registered(ctx: &mut SteelCtx, name: SteelVal) -> SteelResult {
     let name = server_name_arg(name, "name")?;
-    Ok(SteelVal::BoolV(registered_now(ctx, &name)?))
-}
-
-/// Whether `name` is registered once this eval's queued registrations and
-/// unregistrations apply, each ranked as `Editor::apply_lsp_server_ops`
-/// applies it.
-fn registered_now(ctx: &mut SteelCtx, name: &ServerName) -> Result<bool, SteelErr> {
-    let mut held = ctx.host.require(|h| h.lsp())?.lsp_server_claim(name);
-    for queued in ctx.queued_effects() {
-        let Effect::LspServerOp(op) = &queued.effect else {
-            continue;
-        };
-        match op {
-            PendingLspServerOp::Register(reg) if reg.name == *name => {
-                let _ = held.claim(reg.origin);
-            }
-            PendingLspServerOp::Unregister { name: n, origin } if n == name => {
-                let _ = held.clear(*origin);
-            }
-            PendingLspServerOp::Register(_)
-            | PendingLspServerOp::Unregister { .. }
-            | PendingLspServerOp::SetLanguageServers { .. }
-            | PendingLspServerOp::Stop { .. }
-            | PendingLspServerOp::Restart { .. }
-            | PendingLspServerOp::ShowStatus { .. } => {}
-        }
-    }
-    Ok(held.by().is_some())
+    Ok(SteelVal::BoolV(
+        procedure::lsp_server_registered(ctx, &name).map_err(generic_err)?,
+    ))
 }
 
 #[cfg(test)]

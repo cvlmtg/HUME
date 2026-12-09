@@ -76,6 +76,26 @@ fn a_hash_is_a_hashmap_with_symbol_keys_and_a_symbol_is_the_interned_symbol() {
 }
 
 #[test]
+fn a_string_keyed_hash_is_a_hashmap_read_with_a_string_key() {
+    let (mut host, _) = host();
+    assert_holds(
+        &mut host,
+        r#"(lambda (h)
+             (and (hashmap? h)
+                  (= (hashmap-ref h "n") 3)
+                  (string=? (hashmap-ref (hashmap-ref h "inner") "k") "v")
+                  (not (hashmap-contains? h 'n))))"#,
+        vec![ScriptValue::StringKeyed(vec![
+            ("n", ScriptValue::Int(3)),
+            (
+                "inner",
+                ScriptValue::StringKeyed(vec![("k", ScriptValue::String("v".into()))]),
+            ),
+        ])],
+    );
+}
+
+#[test]
 fn a_held_value_is_the_value_itself_at_every_depth() {
     let (mut host, _) = host();
     host.eval(

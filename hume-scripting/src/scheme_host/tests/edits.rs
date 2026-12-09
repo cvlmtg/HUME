@@ -13,7 +13,7 @@ use crate::testing::null_host::CommandStoreHost;
 use crate::testing::recording_host::{Call, ParkedPaste, RecordingHost};
 
 /// The call that makes a handle onto `value` as a server's response.
-fn server(value: &serde_json::Value) -> String {
+pub(super) fn server(value: &serde_json::Value) -> String {
     format!("(server-json {:?})", value.to_string())
 }
 

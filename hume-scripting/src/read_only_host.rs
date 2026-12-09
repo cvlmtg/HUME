@@ -16,10 +16,8 @@ use hume_editing::text::BufferText;
 use hume_platform::path::AbsolutePath;
 use hume_rope::line::ContentLine;
 use hume_rope::offset::ExclusiveRange;
-use steel::rerrs::SteelErr;
 
 use crate::attribution::{AttributionStack, EntryId, Owner};
-use crate::builtins::errors::generic_err;
 use crate::command_procs::CommandProc;
 use crate::host::{
     AsyncProcessHost, BufferHost, Captures, CommandHolder, CommandHost, CompletionHost, CursorHost,
@@ -187,18 +185,10 @@ impl<'h> SessionHost<'h> {
             .map(|what| what.message(scope.read_only))
     }
 
-    /// The optional capability `cap` reaches, or the error for its absence:
-    /// it is not available while the session cannot change the editor (one
-    /// whose every call is a write records the refusal as it is withheld),
-    /// and otherwise not supported by this host.
-    pub(crate) fn require<'s, T: ?Sized + 's>(
-        &'s mut self,
-        cap: fn(&'s mut (dyn EditorHost + 'h)) -> Option<&'s mut T>,
-    ) -> Result<&'s mut T, SteelErr> {
-        self.require_text(cap).map_err(generic_err)
-    }
-
-    /// [`Self::require`] with the error as its text.
+    /// The optional capability `cap` reaches, or the error text for its
+    /// absence: it is not available while the session cannot change the
+    /// editor (one whose every call is a write records the refusal as it is
+    /// withheld), and otherwise not supported by this host.
     pub(crate) fn require_text<'s, T: ?Sized + 's>(
         &'s mut self,
         cap: fn(&'s mut (dyn EditorHost + 'h)) -> Option<&'s mut T>,

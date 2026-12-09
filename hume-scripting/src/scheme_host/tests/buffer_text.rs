@@ -13,7 +13,7 @@ const OTHER_COMPARATOR: &str = "(make-comparator (lambda (x) #t) equal? #f (lamb
 
 /// A host with the buffers `*scratch*`, holding `text` and shown by the
 /// focused pane and a second one, and `lib.rs`, shown by a third.
-fn editor_with_text(text: &str) -> RecordingHost {
+pub(super) fn editor_with_text(text: &str) -> RecordingHost {
     let mut editor = RecordingHost::new();
     let scratch = editor.first_buffer();
     editor.buffers[0].text = BufferText::from(text);
