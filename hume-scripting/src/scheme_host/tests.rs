@@ -25,6 +25,7 @@ mod calls;
 mod commands;
 mod completion;
 mod conversions;
+mod crash_course;
 mod decoding;
 mod decorations;
 mod dispatch;

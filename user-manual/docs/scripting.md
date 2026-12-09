@@ -4,6 +4,8 @@ Your `init.scm` and every plugin are Scheme programs, run by HUME's own Scheme i
 
 This page covers the language: what a script finds ready to call, where it differs from the report, and how code is split into files and environments. [Writing Plugins](writing-plugins.md) walks through using it, and the [Plugin API](plugin-api.md) lists every editor function.
 
+New to Scheme? [Scheme Crash Course](scripting/scheme-crash-course.md) covers what you need to read and write HUME scripts.
+
 ## What a script can call
 
 A script finds three layers already imported, in `init.scm` and in every plugin. It imports none of them.

@@ -166,7 +166,14 @@ export default defineConfig({
       {
         text: 'Extending HUME',
         items: [
-          { text: 'Scripting Language', link: '/scripting' },
+          {
+            text: 'Scripting Language',
+            link: '/scripting',
+            collapsed: false,
+            items: [
+              { text: 'Scheme Crash Course', link: '/scripting/scheme-crash-course' },
+            ],
+          },
           {
             text: 'Writing Plugins',
             link: '/writing-plugins',
