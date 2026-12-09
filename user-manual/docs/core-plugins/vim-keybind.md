@@ -12,7 +12,7 @@ Requires `core:stdlib` loaded first.
 By default (`'smart`), `C` is context-sensitive. On a bare cursor with no count it changes to end of line, as in Vim. With a real selection or any count prefix (e.g. `3C`), it runs HUME's own `copy-selection-on-next-line`, so that command stays reachable. Change this with `#:config`:
 
 ```scheme
-(load-plugin! "core:vim-keybind" #:config (hash 'change-to-eol 'on))
+(load-plugin! "core:vim-keybind" #:config (hashmap (make-default-comparator) 'change-to-eol 'on))
 ```
 
 `'on` always changes to end of line; `'off` leaves `C` alone. Every value needs `core:stdlib`.

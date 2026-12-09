@@ -17,7 +17,7 @@ Configure with `#:config`:
 
 ```scheme
 (load-plugin! "core:buffer-words"
-  #:config (hash 'match 'string 'chars 8000))
+  #:config (hashmap (make-default-comparator) 'match 'string 'chars 8000))
 ```
 
 | Key | Type | Default | Effect |

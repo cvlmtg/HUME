@@ -163,7 +163,7 @@ An entry can also limit a server to some features, with `only-features` or `exce
 
 ```scheme
 (set-language-servers! "python"
-  (list "pyright" (hash 'name "ruff" 'only-features '(format diagnostics))))
+  (list "pyright" (hashmap (make-default-comparator) 'name "ruff" 'only-features '(format diagnostics))))
 ```
 
 A server limited this way contributes only those features: here, ruff's diagnostics and formatting are used and its other answers are not. The feature names are:
@@ -183,11 +183,12 @@ Each language server has its own configuration options, named and shaped by its 
 
 ```scheme
 (register-lsp-server! "gopls" #:command "gopls"
-  #:init-options (hash "usePlaceholders" #t
-                       "hints" (hash "parameterNames" #t)))
+  #:init-options (hashmap (make-default-comparator)
+                          "usePlaceholders" #t
+                          "hints" (hashmap (make-default-comparator) "parameterNames" #t)))
 ```
 
-`#:settings` is sent right after the server is ready, and HUME also answers from it when the server later asks for a piece of its configuration by name. A piece your hash doesn't have gets an empty answer. Some servers read only one of the two, so when your server's docs show a settings file, pass the same hash as both.
+`#:settings` is sent right after the server is ready, and HUME also answers from it when the server later asks for a piece of its configuration by name. A piece your hashmap doesn't have gets an empty answer. Some servers read only one of the two, so when your server's docs show a settings file, pass the same hashmap as both.
 
 Changing either and running `:reload-config` updates what HUME has stored. A running server keeps the configuration it started with until it restarts, and HUME says so once in the message log. Run `:lsp-restart` (or reinstall the server) to apply the change.
 
@@ -264,7 +265,7 @@ The `lsp-*` options configure HUME's language-server support, shared by every pl
 `core:lsp`'s own options are passed with `#:config` when you load it:
 
 ```scheme
-(load-plugin! "core:lsp" #:config (hash 'inlay-hints #t 'format-max-ranges 32))
+(load-plugin! "core:lsp" #:config (hashmap (make-default-comparator) 'inlay-hints #t 'format-max-ranges 32))
 ```
 
 | Key | Type | Default | Description |

@@ -63,7 +63,7 @@ HUME has no TOML config file. Every setting and keybinding is a call to a Scheme
 | Whitespace indicators | `[editor.whitespace]`<br>`render = "all"` | `(set-option! "whitespace-space" "all")`<br>`(set-option! "whitespace-tab" "all")`<br>`(set-option! "whitespace-newline" "all")` |
 | Insert-mode cursor | `[editor.cursor-shape]`<br>`insert = "bar"` | `(set-option! "insert-cursor-shape" "bar")`, the default |
 | Auto-pairs | `auto-pairs = false` | `(set-option! "insert-auto-pairs" #f)` |
-| Inlay hints | `[editor.lsp]`<br>`display-inlay-hints = true` | `(load-plugin! "core:lsp" #:config (hash 'inlay-hints #t))` |
+| Inlay hints | `[editor.lsp]`<br>`display-inlay-hints = true` | `(load-plugin! "core:lsp" #:config (hashmap (make-default-comparator) 'inlay-hints #t))` |
 | Statusline | `[editor.statusline]`<br>`left = [...]` | `(configure-statusline! '(...) '(...) '(...))`, see [Statusline](#statusline) |
 | Keybinding | `[keys.normal]`<br>`"C-j" = "move_line_down"` | `(bind-key! 'normal "ctrl-j" "move-down")` |
 
@@ -117,7 +117,7 @@ HUME's tab bar reads `ui.tabline`, and falls back to Helix's `ui.bufferline` whe
 
 ### Plugin system
 
-HUME's plugins are written in Steel Scheme, and the core plugins ship with every release. Plugins written for Helix's Steel plugin work won't run in HUME: the two editors expose different functions to scripts.
+HUME's plugins are written in Scheme, R7RS-small with HUME's own libraries (see [Scripting Language](scripting.md)), and the core plugins ship with every release. Plugins written for Helix's plugin system won't run in HUME: Helix runs another dialect of Scheme, and the two editors expose different functions to scripts.
 
 [PLUM](core-plugins/plum.md) is HUME's plugin manager, installing plugins from GitHub. [Installing a plugin](plugins.md#installing-a-plugin) walks through it with [grep.hume](https://github.com/cvlmtg/grep.hume), a live-grep picker plugin.
 

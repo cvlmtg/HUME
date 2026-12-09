@@ -1,6 +1,8 @@
 # Standard Library
 
-`core:stdlib` gives plugin authors small helpers that many plugins need: selections, lists, files, downloads and archives, git, command arguments, reports, word splitting, config validation, a picker keymap and batches of language server requests. Each one is an editor command reached through `call!`, never a plain Scheme function.
+`core:stdlib` gives plugin authors small helpers that many plugins need: selections, directories, downloads and archives, git, command arguments, reports, word splitting, config validation, a picker keymap and batches of language server requests. Each one is an editor command reached through `call!`, never a plain Scheme function.
+
+For lists, strings and files, use the procedures every script already has: [SRFI 1](https://srfi.schemers.org/srfi-1/srfi-1.html)'s `find` and `concatenate`, [SRFI 152](https://srfi.schemers.org/srfi-152/srfi-152.html)'s string procedures, and the [filesystem calls](plugin-api.md#filesystem-directories) `write-file!`, `remove-dir!`, `remove-file!`, `dir-entries` and `path-absolute?`.
 
 ## Setup
 
@@ -21,29 +23,13 @@
 
 `sels` is the list of selections `(buffer-selections pane)` returns; read one selection with the [`selection-*` calls](plugin-api.md#buffers-panes-selections). All four return `#f` when `sels` is `#f`.
 
-## Lists
+## Directories
 
 | Call | Effect |
 |------|--------|
-| `stdlib/find` | `(call! "stdlib/find" pred? lst)`{.sig} The first element of `lst` satisfying `pred?`, or `#f` |
-| `stdlib/concat` | `(call! "stdlib/concat" lists)`{.sig} The lists in `lists` joined into one, in order, however many there are |
+| `stdlib/list-subdirs` | `(call! "stdlib/list-subdirs" dir)`{.sig} Sorted names of `dir`'s subdirectories |
 
-## Filesystem
-
-| Call | Effect |
-|------|--------|
-| `stdlib/write-file!` | `(call! "stdlib/write-file!" path content)`{.sig} Write `content` to `path`, creating or truncating it |
-| `stdlib/delete-dir!` | `(call! "stdlib/delete-dir!" dir)`{.sig} Recursively delete `dir`; a missing `dir` is no error |
-| `stdlib/delete-file!` | `(call! "stdlib/delete-file!" path)`{.sig} Delete `path`; a missing `path` is no error |
-| `stdlib/list-entries` | `(call! "stdlib/list-entries" dir)`{.sig} Sorted basenames of every entry of `dir`, files and directories |
-| `stdlib/list-subdirs` | `(call! "stdlib/list-subdirs" dir)`{.sig} Sorted basenames of `dir`'s subdirectories |
-| `stdlib/path-absolute?` | `(call! "stdlib/path-absolute?" path)`{.sig} Whether `path` names the same place from any working directory |
-
-- Unlike `remove-dir!` and Steel's own `delete-file!`, `stdlib/delete-dir!` and `stdlib/delete-file!` treat a missing target as no error.
-- `list-subdirs` skips stray non-directory entries such as `.DS_Store`.
-- `list-entries` and `list-subdirs` raise when `dir` can't be read, a missing one included. Check it with `path-exists?` first when a missing directory means there is nothing to list.
-
-`path-absolute?` is `#t` for a path starting with `/` on macOS and Linux. On Windows it is `#t` for a drive path (`C:\x` or `C:/x`) or a network path (`\\server\share`), and `/x` is not absolute there.
+`list-subdirs` skips stray non-directory entries such as `.DS_Store`. It raises when `dir` can't be read, a missing one included: check it with `dir?` first when a missing directory means there is nothing to list.
 
 ## Downloads
 
@@ -123,7 +109,7 @@ The keymap's keys:
 - `Enter`/`Ctrl-o` close it and call `handler` with the selected item.
 - `Ctrl-t`, `Ctrl-v` and `Ctrl-s` do the same in a new tab, a vertical split and a horizontal split.
 
-`handler` takes one argument, the selected item's payload, or `#f` when nothing matches. `picker-keymap` returns a hash, so a plugin changes or adds a key with `hash-insert` (see [Custom pickers](writing-plugins.md#custom-pickers)).
+`handler` takes one argument, the selected item's payload, or `#f` when nothing matches. `picker-keymap` returns a hashmap, so a plugin changes or adds a key with `hashmap-set` (see [Custom pickers](writing-plugins.md#custom-pickers)).
 
 `with-tab`/`with-vsplit`/`with-split` are its building blocks, for a binding of your own that opens the item somewhere else. With a `#f` payload they open nothing and still call `handler`. When the focused pane is too small to split, `with-vsplit` and `with-split` leave it as it is and don't call `handler`.
 
@@ -138,8 +124,10 @@ Use a batch for several requests that act as one, such as one request per range 
 
 - Each entry of `requests` is a procedure `(lambda (key done) ...)` that sends one request. It passes `#:supersede key` and uses `done` as the request's callback, with `lsp-request!`, `lsp-request-all!` or anything that calls `done` once.
 - `callback` gets one list per request, in the order of `requests`, holding the arguments that request's `done` was called with, such as `(err result)`.
-- `options` is `#f` or a hash. With `'supersede` set to a key from `stdlib/lsp-batch-key`, a new batch for the same buffer replaces the one before it: requests of the old batch still waiting are cancelled, and its `callback` never runs.
+- `options` is `#f` or a hashmap. With `'supersede` set to a key from `stdlib/lsp-batch-key`, a new batch for the same buffer replaces the one before it: requests of the old batch still waiting are cancelled, and its `callback` never runs.
 - An empty `requests` calls `callback` with `'()` at once.
+
+Here `hint-params` and `show-hints!` stand for procedures of your own:
 
 ```scheme
 (define hint-batch (call! "stdlib/lsp-batch-key"))
@@ -152,5 +140,5 @@ Use a batch for several requests that act as one, such as one request per range 
                                #:unavailable 'empty #:supersede key)))
          ranges)
     (lambda (answers) (show-hints! pane ranges answers))
-    (hash 'supersede hint-batch)))
+    (hashmap (make-default-comparator) 'supersede hint-batch)))
 ```

@@ -5,7 +5,6 @@ HUME ships these plugins under the `core:` namespace:
 - [`core:plum`](core-plugins/plum.md): a plugin and grammar manager
 - [`core:lsp`](core-plugins/lsp.md): language server support
 - [`core:lsp-install`](core-plugins/lsp-install.md): an installer for the language servers
-- [`core:steel-server`](core-plugins/steel-server.md): a language server for your Scheme config
 - [`core:pickers`](core-plugins/pickers.md): fuzzy pickers
 - [`core:git-diff`](core-plugins/git-diff.md): live git diff
 - [`core:undotree`](core-plugins/undotree.md): an undo-history graph

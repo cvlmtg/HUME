@@ -1,6 +1,6 @@
 # Configuration
 
-Options, key bindings, the statusline, plugins, and language servers are all configured in one language, in one file. There's no separate config format to learn: `init.scm` is a Scheme program, so anything you can compute you can configure.
+Options, key bindings, the statusline, plugins, and language servers are all configured in one language, in one file. There's no separate config format to learn: `init.scm` is a Scheme program, so anything you can compute you can configure. [Scripting Language](scripting.md) describes the Scheme it is written in.
 
 Use the `:set` command for changes during a session, and an `init.scm` file for persistent configuration loaded at startup.
 
@@ -35,7 +35,18 @@ What the plugins it loads give you:
 
 The commented-out lines are optional; [Core Plugins](core-plugins.md) describes each one.
 
-The functions this page uses, such as `bind-keys!`, `define-language!` and `configure-language!`, and HUME's built-in language definitions are always available in `init.scm`.
+The functions this page uses, such as `bind-keys!`, `define-language!` and `configure-language!`, and HUME's built-in language definitions are available in `init.scm` with no import. `bind-keys!` and its siblings come from the runtime directory (see [What a script can call](scripting.md#what-a-script-can-call)).
+
+## Splitting init.scm into files
+
+`(include "file.scm")` runs another file's code where the `include` is, as if it were written there. A relative path is taken from the folder of `init.scm`, so files beside it keep a long configuration in parts:
+
+```scheme
+(include "keys.scm")
+(include "languages.scm")
+```
+
+`:reload-config` reads the included files again. See [Splitting code into files](scripting.md#splitting-code-into-files) for more.
 
 ## Errors and reloading
 

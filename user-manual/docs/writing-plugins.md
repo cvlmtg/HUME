@@ -1,6 +1,6 @@
 # Writing Plugins
 
-A plugin is Scheme, like your `init.scm`, so anything you write there you can package and share. This page walks through writing one. [Plugins](plugins.md) covers installing and loading them, and the [Plugin API](plugin-api.md) lists every editor function with its arguments, results and errors.
+A plugin is Scheme, like your `init.scm`, so anything you write there you can package and share. This page walks through writing one. [Plugins](plugins.md) covers installing and loading them, [Scripting Language](scripting.md) the Scheme a plugin is written in, and the [Plugin API](plugin-api.md) lists every editor function with its arguments, results and errors.
 
 ## The smallest plugin
 
@@ -54,7 +54,7 @@ A command that writes to the terminal (an installer, a git operation) takes `#:i
 - While the output is on screen, `Ctrl-c` interrupts the running program and never quits HUME.
 - This holds however the command is reached: a key binding, `:`, or, for an editor command, `call!` from another command's body, a hook or a timer. A command `call!`'d from inside another `#:inline-output` command shares its output screen and key press prompt.
 
-Inside such a command, `print!` writes a line and `run-inline-output!` runs a program whose output reaches the terminal. Both raise outside such a command, `init.scm` included.
+Inside such a command, what the command writes to the current output port, with `display`, `write` or `newline`, reaches the terminal, and so does the output of a program `run-inline-output!` runs. `run-inline-output!` raises outside such a command, `init.scm` included, and text written outside one becomes messages (see [Output](scripting.md#output)).
 
 ```scheme
 (define-command! "my-plugin/fetch-config"
@@ -98,7 +98,7 @@ What `call!` returns:
 
 `call!` raises for a name it can't reach, and for a `pane` that doesn't resolve for that command.
 
-The built-in editor commands are also functions of their own: `(delete-selection pane)` runs the same command as `(call! "delete-selection" pane)`, with the same arguments and result. [Editor Commands](editor-commands.md) lists them. Commands a plugin defines are reached through `call!` only.
+Every editor command, built in or defined by a plugin, is reached through `call!`: no command is also a Scheme procedure. [Editor Commands](editor-commands.md) lists the built-in ones.
 
 ::: warning `call!` can't run typed commands
 Typed commands like `write`, `quit`, or `edit` are not reachable through `call!`. Calling one raises, naming the `:` command to type instead, so `(call! "write")` will not save.
@@ -127,10 +127,10 @@ Together, these make a command that removes trailing spaces and tabs from the se
   "Remove trailing spaces and tabs."
   (lambda (pane)
     (when (selections-charwise? pane)
-      (select-all pane))
-    (when (sift-within pane "(?m)[ \t]+$")
-      (delete-selection pane)
-      (keep-primary-selection pane))))
+      (call! "select-all" pane))
+    (when (call! "sift-within" pane "(?m)[ \t]+$")
+      (call! "delete-selection" pane)
+      (call! "keep-primary-selection" pane))))
 ```
 
 When nothing matches, `sift-within` leaves the selections as they were and returns `#f`, so the `when` keeps the command from deleting them.
@@ -152,7 +152,7 @@ A command body reading its own buffer's selections declares a leading `pane` par
     (let ((sels (buffer-selections pane)))
       (when (and (call! "stdlib/single-selection?" sels)
                  (call! "stdlib/all-single-char?" sels))
-        (log! 'info (to-string (call! "stdlib/cursor-char-offset" sels)))))))
+        (log! 'info "cursor at" (call! "stdlib/cursor-char-offset" sels))))))
 ```
 
 To work with one selection (the primary one, say), pick it out and read it with `selection-anchor`, `selection-head`, `selection-start-char`, `selection-end-char` and `selection-primary?`, which need no plugin. `(char-offset->line pane offset)` converts a character offset to a line number:
@@ -162,7 +162,7 @@ To work with one selection (the primary one, say), pick it out and read it with 
   "Log the line the primary selection's head is on."
   (lambda (pane)
     (let ((primary (call! "stdlib/primary-selection" (buffer-selections pane))))
-      (log! 'info (to-string (char-offset->line pane (selection-head primary)))))))
+      (log! 'info "primary head on line" (char-offset->line pane (selection-head primary))))))
 ```
 
 A selection's start and end are a range `buffer-text` takes, to read the text it covers (see [Reading buffer text](#reading-buffer-text)).
@@ -173,7 +173,7 @@ See [Standard Library](standard-library.md#selections) for the full list of sele
 
 ```scheme
 (buffer-text pane)
-(buffer-text pane #:range (hash 'start-char start 'end-char end))
+(buffer-text pane #:range (hashmap (make-default-comparator) 'start-char start 'end-char end))
 ```
 
 Returns a buffer's live content as a string, unsaved edits included, not what's on disk. The string always ends with a newline, and its line endings are always `\n`, even for a file saved with `\r\n`.
@@ -181,16 +181,17 @@ Returns a buffer's live content as a string, unsaved edits included, not what's 
 With `#:range`, it returns only the characters from `start` up to, not including, `end`, line breaks included. This reads the text a selection covers:
 
 ```scheme
-(buffer-text pane #:range (hash 'start-char (selection-start-char sel)
-                                'end-char (selection-end-char sel)))
+(buffer-text pane #:range (hashmap (make-default-comparator)
+                                   'start-char (selection-start-char sel)
+                                   'end-char (selection-end-char sel)))
 ```
 
 ```scheme
 (buffer-lines pane)
-(buffer-lines pane #:range (hash 'start-line start 'end-line end))
+(buffer-lines pane #:range (hashmap (make-default-comparator) 'start-line start 'end-line end))
 ```
 
-Returns the buffer's lines as a list, line endings stripped: all of them, or with `#:range`, a 0-based, end-exclusive slice. `(buffer-lines pane #:range (hash 'start-line 10 'end-line 40))` returns lines 10 through 39. `(viewport-range pane)` returns a range of the same shape, so this reads only what's on screen:
+Returns the buffer's lines as a list, line endings stripped: all of them, or with `#:range`, a 0-based, end-exclusive slice. `(buffer-lines pane #:range (hashmap (make-default-comparator) 'start-line 10 'end-line 40))` returns lines 10 through 39. `(viewport-range pane)` returns a range of the same shape, so this reads only what's on screen:
 
 ```scheme
 (buffer-lines pane #:range (viewport-range pane))
@@ -208,7 +209,7 @@ When every selection gets the same change, compose commands with `call!`: `aroun
 
 When each selection needs its own change, compute the edits and apply them with `(edit-text! pane edits)`:
 
-- Each edit is a `(hash 'start-char s 'end-char e 'text t)`: an empty range inserts, empty text deletes.
+- Each edit is a hashmap of `'start-char`, `'end-char` and `'text`: an empty range inserts, empty text deletes.
 - Every range refers to the text before the call.
 - The whole list is one edit that one `u` undoes.
 - The selections in every pane showing the buffer follow the text.
@@ -246,12 +247,15 @@ This command turns lines into Markdown headings. `G H` makes a level-one heading
       (edit-text! pane
         (filter (lambda (edit) edit)
           (map (lambda (line)
-                 (let ((text (car (buffer-lines pane #:range (hash 'start-line line 'end-line (+ line 1))))))
+                 (let ((text (car (buffer-lines pane #:range (hashmap (make-default-comparator)
+                                                                     'start-line line
+                                                                     'end-line (+ line 1))))))
                    (and (> (string-length text) 0)
                         (let ((start (line->char-offset pane line)))
-                          (hash 'start-char start
-                                'end-char (+ start (heading-prefix-length text))
-                                'text prefix)))))
+                          (hashmap (make-default-comparator)
+                                   'start-char start
+                                   'end-char (+ start (heading-prefix-length text))
+                                   'text prefix)))))
                (anchor-lines pane)))))))
 
 (bind-key! 'normal "G H" "my-plugin/markdown-heading" #:keymap "markdown-keys")
@@ -361,7 +365,7 @@ Every `pane` below is the same opaque value as a command's leading parameter (se
 | `on-buffer-save` | A buffer has been written to its file | `(pane)` |
 | `on-buffer-enter` | The focused buffer changes | `(pane)` |
 | `on-focus-gained` | The terminal regains focus | `()` |
-| `on-mode-change` | The editor mode changes | `(old new)`: mode symbols (`'normal`, `'insert`, `'extend`, `'command`, `'search`, `'sift`); compare with `equal?` |
+| `on-mode-change` | The editor mode changes | `(old new)`: mode symbols (`'normal`, `'insert`, `'extend`, `'command`, `'search`, `'sift`); compare with `eq?` |
 | `on-language-set` | A buffer's language is detected or changed | `(pane lang)`: `lang` is the language name, or `""` when the buffer has none |
 | `on-diagnostics-changed` | A buffer's LSP diagnostics change | `(pane)`: pull details with `diagnostics-for-buffer` |
 | `on-lsp-attach` | A language server is ready for a buffer, once per server on that buffer | `(pane server)`: `server` is the server value, the same one each time for one running server |
@@ -387,7 +391,7 @@ A handler can pull details when it fires. This one logs how many errors a buffer
 (register-hook! 'on-diagnostics-changed
   (lambda (pane)
     (let ((errs (diagnostics-for-buffer pane #:severity 'error)))
-      (log! 'info (string-append (to-string (length errs)) " errors")))))
+      (log! 'info "errors:" (length errs)))))
 ```
 
 ### Before a save
@@ -504,9 +508,9 @@ Pass the pane you were given (an `on-language-set` handler receives one) rather 
 
 ## Filesystem and processes
 
-Plugins are trusted code: like any Scheme program, they can read and write any file and spawn any process, with no sandboxed subset of the filesystem. Use Scheme's own functions (`open-input-file`, `create-directory!`, `delete-file!`, `read-dir`, `path-exists?`, and so on) for file access. For what Scheme can't know on its own, use HUME's `data-dir`, `runtime-dir`, `path-join` and `json-parse` (see [Filesystem & directories](plugin-api.md#filesystem-directories)).
+Plugins are trusted code: they can read and write any file and run any program, with no sandboxed subset of the filesystem. For files, use the standard procedures (`open-input-file`, `file-exists?`, `delete-file`, and so on) and HUME's own (`read-file`, `write-file!`, `make-dir!`, `dir-entries`, `remove-dir!`, …), with `data-dir`, `runtime-dir` and `path-join` to find where things go (see [Filesystem & directories](plugin-api.md#filesystem-directories)).
 
-Before writing one of these yourself, check [Standard Library](standard-library.md): its filesystem and git commands cover what plugins need most often (idempotent delete, sorted subdirectory listing, git work-tree detection and repo-root resolution).
+Before writing one of these yourself, check [Standard Library](standard-library.md): its directory and git commands cover what plugins need most often (sorted subdirectory listing, git work-tree detection and repo-root resolution).
 
 Install or overwrite files only under `(data-dir)`, unless you have a specific reason to go elsewhere: HUME expects a plugin's own data (installed grammars, downloaded servers, plugin state) there.
 
@@ -521,18 +525,18 @@ To run a program, pick the call by what you need from it:
 
 All four start the program in HUME's working directory unless given `#:cwd`, and look it up on the `PATH` HUME started with; `find-program` does the same lookup. They deny git a credential prompt, so a private repository fails instead of hanging HUME.
 
-Steel's own `command`, `spawn-process` and `wait` stay available for what these don't cover, such as writing to a program's input. A program they start can draw over the editor's screen and stop to ask git for credentials, and waiting for it counts against the script time limit.
+These four are the only way to run a program, and none of them writes to a program's input.
 
 `run-inline-output!` also takes `#:env`, a list of `("KEY" . "VALUE")` pairs added to the child's environment. It raises an error if the command exits non-zero, so wrap it in a handler if a failure is expected.
 
-`run-capture!` blocks the whole editor until the command finishes: fine for something instant, not for anything that might take a moment while the user keeps typing. For that, run it in the background with `spawn-async!`. It returns at once and calls `callback` once the command has finished, with the same result hash `run-capture!` returns:
+`run-capture!` blocks the whole editor until the command finishes: fine for something instant, not for anything that might take a moment while the user keeps typing. For that, run it in the background with `spawn-async!`. It returns at once and calls `callback` once the command has finished, with the same result hashmap `run-capture!` returns. Here `use-the-output` and `report-the-failure` stand for procedures of your own:
 
 ```scheme
 (spawn-async! "git" (list "show" (string-append ref ":" path))
   (lambda (result)
-    (if (equal? (hash-ref result 'exit) 0)
-        (use-the-output (hash-ref result 'stdout))
-        (report-the-failure (hash-ref result 'stderr))))
+    (if (equal? (hashmap-ref result 'exit) 0)
+        (use-the-output (hashmap-ref result 'stdout))
+        (report-the-failure (hashmap-ref result 'stderr))))
   #:cwd repo-root)
 ```
 
@@ -565,21 +569,23 @@ A plugin can feed the completion menu by registering a *source*: a procedure the
 
 Press `Ctrl-Space` after typing `FI` and `FIXME` is offered alongside every other source's answers. The source can ignore `prefix`, the word being typed: the editor filters and ranks the items against it, and replaces it with the item you accept. An empty list means the source has nothing to offer.
 
-A bare string is shorthand for an item with only a label. For more control, pass a hash using the keys of an LSP `CompletionItem`:
+A bare string is shorthand for an item with only a label. For more control, pass a hashmap whose keys are those of an LSP `CompletionItem`, as symbols:
 
 - `label`: required.
 - `detail`, such as a type or signature: shown in the documentation box described below.
 - `insertText`: what accepting the item inserts (default: the label).
 - `filterText` and `sortText`: change what the typed text is matched and tie-broken against.
 - `kind`: an LSP `CompletionItemKind` number.
-- `documentation`: a string or a `(hash 'kind "markdown" 'value text)`, shown below `detail` in a box beside the menu while the item is highlighted. `'kind "plaintext"` shows it as plain text.
+- `documentation`: a string, or a hashmap of `'kind` and `'value` such as `(hashmap (make-default-comparator) 'kind "markdown" 'value text)`, shown below `detail` in a box beside the menu while the item is highlighted. `'kind "plaintext"` shows it as plain text.
 
 ```scheme
 (register-completion-source! "todo-markers"
   (lambda (id pane prefix)
     (completion-emit! id
-      (list (hash 'label "TODO" 'detail "work left to do" 'insertText "TODO: ")
-            (hash 'label "FIXME" 'detail "known bug" 'insertText "FIXME: "))))
+      (list (hashmap (make-default-comparator)
+                     'label "TODO" 'detail "work left to do" 'insertText "TODO: ")
+            (hashmap (make-default-comparator)
+                     'label "FIXME" 'detail "known bug" 'insertText "FIXME: "))))
   #:target 'buffer)
 ```
 
@@ -591,15 +597,18 @@ Give each item its documentation with the rest of the item: only a language serv
 (register-completion-source! "todo-markers"
   (lambda (id pane prefix)
     (completion-emit! id
-      (list (hash 'label "TODO"
-                  'detail "work left to do"
-                  'insertText "TODO: "
-                  'documentation (hash 'kind "markdown"
-                                       'value "Marks *unfinished* work.\n\nSearch for it before a release."))
-            (hash 'label "NOTE"
-                  'detail "remark for readers"
-                  'insertText "NOTE: "
-                  'documentation "Explains something the code alone does not."))))
+      (list (hashmap (make-default-comparator)
+                     'label "TODO"
+                     'detail "work left to do"
+                     'insertText "TODO: "
+                     'documentation (hashmap (make-default-comparator)
+                                             'kind "markdown"
+                                             'value "Marks *unfinished* work.\n\nSearch for it before a release."))
+            (hashmap (make-default-comparator)
+                     'label "NOTE"
+                     'detail "remark for readers"
+                     'insertText "NOTE: "
+                     'documentation "Explains something the code alone does not."))))
   #:target 'buffer)
 ```
 
@@ -619,9 +628,9 @@ A source can also complete the argument of a `:` command. A `'minibuf` source is
     (spawn-async! "git" '("branch" "--format=%(refname:short)")
       (lambda (result)
         (completion-emit! id
-          (if (equal? (hash-ref result 'exit) 0)
+          (if (equal? (hashmap-ref result 'exit) 0)
               (filter (lambda (s) (not (equal? s "")))
-                      (split-many (hash-ref result 'stdout) "\n"))
+                      (string-split (hashmap-ref result 'stdout) "\n"))
               '())))))
   #:target 'minibuf #:match 'string)
 
@@ -631,8 +640,8 @@ A source can also complete the argument of a `:` command. A `'minibuf` source is
     (when (string? arg)
       (spawn-async! "git" (list "checkout" arg)
         (lambda (result)
-          (unless (equal? (hash-ref result 'exit) 0)
-            (log! 'error (hash-ref result 'stderr)))))))
+          (unless (equal? (hashmap-ref result 'exit) 0)
+            (log! 'error (hashmap-ref result 'stderr)))))))
   #:complete "git-branches")
 ```
 
@@ -662,14 +671,14 @@ If the user keeps typing or closes the menu before `git` answers, the request is
   - The menu shows each part as it arrives, and in Insert mode reports that nothing was found only after the last part.
   - On the `:` prompt, the first `Tab`'s insert and the insert of a lone item wait for the last part, and a row the user picks stays picked while more parts arrive.
   - Send the last part even when the work fails, or the request stays open until the user moves on. An error in a source's callback also leaves the request open, so answer `'()` when the work fails.
-- **`#:span (hash 'start-char s 'end-char e)`** (`'minibuf` sources registered with `#:match 'delegated` only): the part of the line the answer completes, in characters, in place of the argument the cursor is in. It must hold the cursor. Use it when a word can contain spaces, like a quoted shell word.
+- **`#:span`** (`'minibuf` sources registered with `#:match 'delegated` only): a hashmap of `'start-char` and `'end-char`, the part of the line the answer completes, in characters, in place of the argument the cursor is in. It must hold the cursor. Use it when a word can contain spaces, like a quoted shell word.
 - **`#:prefix`** (`'minibuf` sources registered with `#:match 'delegated` only): what the first `Tab` inserts over the token when the answer has several items.
   - Without it, `Tab` inserts what the items' insert texts all start with, when that extends what is typed.
   - A string cannot be empty. It is inserted as given only when the cursor is at the end of the token, since the source did not read the text after the cursor.
   - `#f` inserts nothing, and the first `Tab` only opens the menu.
   - Name the text, or send `#f`, when the insert texts have a syntax of their own, like quoted shell words, whose shared start is not something to put on the line.
 
-The `items` list can also hold a server's whole `textDocument/completion` response, as [`lsp-request!` or `lsp-request-all!`](lsp-api.md#language-servers) delivered it; its items join the others. Any entry that is not a string, a hash with a `label`, or such a response is an error.
+The `items` list can also hold a server's whole `textDocument/completion` response, as [`lsp-request!` or `lsp-request-all!`](lsp-api.md#language-servers) delivered it; its items join the others. Any entry that is not a string, a hashmap with a `'label`, or such a response is an error.
 
 ## Shell dialects
 
@@ -700,7 +709,7 @@ A word has two forms: what is on the line, like `"my dir/no` or `my\ dir/no`, an
   - With `close?` true the name is complete, and the result closes any quote it is in, also after a directory.
   - With `close?` false the name is the start of several names and the user keeps typing, so a quote stays open.
 
-The shipped procedures are `shell/posix-parse` and `shell/posix-write`, and the same two for `fish`, `pwsh` and `cmd`.
+The shipped procedures are `shell/posix-parse` and `shell/posix-write`, and the same two for the other dialects: `shell/fish-parse`, `shell/fish-write`, `shell/pwsh-parse`, `shell/pwsh-write`, `shell/cmd-parse` and `shell/cmd-write`. A `#:write` procedure reads its `word` with `shell-word-start`, `shell-word-end`, `shell-word-command?`, `shell-word-typed`, `shell-word-dir`, `shell-word-open` and `shell-word-prefix`, and `shell-word?` tells a word from any other value.
 
 ## Custom pickers
 
@@ -712,11 +721,11 @@ The modal fuzzy-finder panel behind [Fuzzy Finder](pickers.md) is a generic widg
 
 `pane` must still be the focused pane when the picker opens. Pass the pane the enclosing command or hook was given, or `(focused-pane)` if none is in scope.
 
-`items` is a list of `(display . payload)` pairs. `display` is the string shown and matched against. `payload` is anything you like (a path, a number, a hash) except `#f`, which means "nothing matches"; HUME never looks inside it.
+`items` is a list of `(display . payload)` pairs. `display` is the string shown and matched against. `payload` is anything you like (a path, a number, a hashmap) except `#f`, which means "nothing matches"; HUME never looks inside it.
 
 ### Picker keys
 
-`keymap` is every key the picker answers besides typing. It's a hash from a key to a procedure of two arguments:
+`keymap` is every key the picker answers besides typing. It's a hashmap from a key, a string, to a procedure of two arguments:
 
 - The key is written as `bind-key!` writes one (`"ctrl-v"`, `"alt-o"`, `"f5"`), never a sequence like `"z f"`.
 - The procedure gets the selected item's payload, or `#f` when nothing matches, and the picker's token.
@@ -735,7 +744,7 @@ To change or add a key, set it in that map:
 
 ```scheme
 (picker! pane items
-  (hash-insert (call! "stdlib/picker-keymap" open-item!)
+  (hashmap-set (call! "stdlib/picker-keymap" open-item!)
                "ctrl-y" (lambda (item token) (picker-close! token) (copy-path! item)))
   #:prompt "files: ")
 ```
@@ -796,7 +805,7 @@ To show rows differently from the text the query matches, pass `#:render`, a pro
 - `budget`: how many terminal cells one row gets.
 - `query`: the query the rows answer, to highlight what they matched.
 
-It returns one [row display](plugin-api.md#row-display) per item, a string or a hash with spans, which can change the text as well as style it. Streamed rows go through it too, so a row can show a status letter in color or a path with its directory dimmed without parsing every line up front.
+It returns one [row display](plugin-api.md#row-display) per item, a string or a hashmap with spans, which can change the text as well as style it. Streamed rows go through it too, so a row can show a status letter in color or a path with its directory dimmed without parsing every line up front.
 
 The query still matches each item's display, `.` repeats a pick by it, and a binding still gets the payload.
 
@@ -809,11 +818,13 @@ Use `string-width` and `string-fit` to fit a row to `budget`; a row still wider 
   (map (lambda (row)
          (let* ([entry (car row)]
                 [path (substring entry 3 (string-length entry))])
-           (hash 'text (if (<= (string-width entry) budget)
-                           entry
-                           (string-append (substring entry 0 3)
-                                          (string-fit path (max 0 (- budget 3)) 'head)))
-                 'spans (list (hash 'start-char 0 'end-char 2 'scope "diff.delta")))))
+           (hashmap (make-default-comparator)
+                    'text (if (<= (string-width entry) budget)
+                              entry
+                              (string-append (substring entry 0 3)
+                                             (string-fit path (max 0 (- budget 3)) 'head)))
+                    'spans (list (hashmap (make-default-comparator)
+                                          'start-char 0 'end-char 2 'scope "diff.delta")))))
        rows))
 ```
 
@@ -944,15 +955,15 @@ Spell every `#:entry` as the file is named on disk, letter case included. HUME c
 
 Here `plugin.scm` runs when a buffer gets a language, keeping startup cheap. The heavier `commands.scm` runs the first time `:my-install` is used or its argument is completed with `Tab`.
 
-Each file is loaded, rolled back on failure and reported on its own: a failing `commands.scm` leaves what `plugin.scm` registered in place. Files that `require` the same module share it.
+Each file is loaded, rolled back on failure and reported on its own: a failing `commands.scm` leaves what `plugin.scm` registered in place. Every entry runs in the plugin's one environment, so `commands.scm` sees what `plugin.scm` defined, and each entry brings in the files it needs with `include` (see [Splitting code into files](scripting.md#splitting-code-into-files)).
 
 The user's `#:config` belongs to the plugin as a whole, and `(plugin-config)` returns the same value in every file.
 
 ## Configuring a plugin
 
-Configuration comes only from the user's `load-plugin!`, as `#:config`: a manifest or `declare-plugin!` takes none. `(plugin-config)` returns that hash, with symbol keys such as `(hash 'disable-binding #t)`, or an empty hash if nothing was passed. It works in your plugin's code: its body, and every command, hook and callback it defines ([Plugin lifecycle](plugin-api.md#plugin-lifecycle)).
+Configuration comes only from the user's `load-plugin!`, as `#:config`: a manifest or `declare-plugin!` takes none. `(plugin-config)` returns that hashmap, with symbol keys such as `'disable-binding`, or an empty one if nothing was passed. It works in your plugin's code: its body, and every command, hook and callback it defines ([Plugin lifecycle](plugin-api.md#plugin-lifecycle)).
 
-Read it with `core:stdlib`'s config helpers rather than raw `hash-contains?` and `hash-ref`. They default a missing key, and raise an error naming your plugin and the offending key if the value has the wrong type:
+Read it with `core:stdlib`'s config helpers rather than raw `hashmap-contains?` and `hashmap-ref`. They default a missing key, and raise an error naming your plugin and the offending key if the value has the wrong type:
 
 ```scheme
 (unless (call! "stdlib/config-boolean" "my-plugin" (plugin-config) 'disable-binding #f)

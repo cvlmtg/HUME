@@ -141,7 +141,6 @@ export default defineConfig({
               { text: 'core:markdown', link: '/core-plugins/markdown' },
               { text: 'core:lsp', link: '/core-plugins/lsp' },
               { text: 'core:lsp-install', link: '/core-plugins/lsp-install' },
-              { text: 'core:steel-server', link: '/core-plugins/steel-server' },
               { text: 'core:pickers', link: '/core-plugins/pickers' },
               { text: 'core:git-diff', link: '/core-plugins/git-diff' },
               { text: 'core:undotree', link: '/core-plugins/undotree' },
@@ -167,6 +166,7 @@ export default defineConfig({
       {
         text: 'Extending HUME',
         items: [
+          { text: 'Scripting Language', link: '/scripting' },
           { text: 'Writing Plugins', link: '/writing-plugins' },
           { text: 'Plugin API', link: '/plugin-api' },
           { text: 'Language Server API', link: '/lsp-api' },

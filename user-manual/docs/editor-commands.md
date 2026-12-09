@@ -10,17 +10,13 @@ For the keys that run these commands, see the [key reference](default-keys.md) a
 
 ## Calling from Scheme
 
-Scheme can call the commands on this page two ways:
+Scheme runs the commands on this page with `call!`, as it runs a plugin's:
 
 ```scheme
-;; directly, as a bare binding
-(move-left pane)
-;; or through the generic dispatcher, like a plugin command
 (call! "move-left" pane)
 ```
 
-- The bare form works for the commands on this page except `insert-register`, which only `call!` and keys reach, and the two below.
-- `call!` works for any editor command, built in or defined by a script, except `repeat-last-action` and `pipe`. Those two run only from a key: calling them from Scheme raises an error.
+`call!` works for any editor command, built in or defined by a script, except `repeat-last-action` and `pipe`. Those two run only from a key: calling them from Scheme raises an error.
 
 Every command needs a `pane` that names a pane; a value with only a buffer (from `(buffers)`, or a buffer-level hook) is refused. Most commands act on that pane even when it isn't focused, as long as it is still open and still shows the same buffer. These need the focused pane:
 
