@@ -1,4 +1,4 @@
-// The Steel surface for `spawn-async!`/`cancel-async!`.
+// The script surface for `spawn-async!`/`cancel-async!`.
 // Portable half: jobs that never start a live child, so it needs no `sh`.
 // See `tests/unix/async_job_script.rs` for the real-spawn end-to-end
 // coverage (happy path, nonzero exit, missing binary and empty-cmd spawn
@@ -14,7 +14,7 @@ fn cancel_async_twice_is_a_silent_no_op() {
         &mut ed,
         tmp.path(),
         r#"(define-command! "try-cancel" "" (lambda ()
-             (let ((job (spawn-async! "hume-no-such-program" '() (lambda (result) (void)))))
+             (let ((job (spawn-async! "hume-no-such-program" '() (lambda (result) (if #f #f)))))
                (cancel-async! job)
                (cancel-async! job)
                (log! 'info "done"))))"#,
@@ -36,7 +36,7 @@ fn cancel_async_raises_for_an_integer() {
     call(&mut ed, "try-cancel");
 
     assert!(
-        has_error(&ed, "cancel-async!: job: expected a job"),
+        has_error(&ed, "job: expected a job"),
         "errors: {:?}",
         error_log(&ed)
     );

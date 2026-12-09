@@ -73,7 +73,7 @@ pub(crate) enum Picked {
     /// `live-picker!`): the re-run picker holds none of them yet when `.`
     /// answers it.
     Payload(hume_scripting::ScriptValue),
-    /// A `Payload` a reload forgot, since it may hold a value of the Steel
+    /// A `Payload` a reload forgot, since it may hold a value of the Scheme
     /// engine the reload replaced. `.` refuses it.
     PayloadForgotten,
 }

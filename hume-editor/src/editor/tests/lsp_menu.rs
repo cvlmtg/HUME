@@ -16,7 +16,7 @@ fn arm_three_items(ed: &mut Editor, tmp: &Path) {
              (show-menu! pane (list (cons "Extract function" 'extract)
                                     (cons "Inline variable" 'inline)
                                     (cons "Rename" 'rename))
-               (lambda (choice) (log! 'info (to-string choice))))))"#,
+               (lambda (choice) (log! 'info (text-of choice))))))"#,
     );
     type_cmd(ed, ":go");
 }
@@ -29,7 +29,7 @@ fn show_menu_refuses_a_false_payload_and_opens_nothing() {
         &mut ed,
         tmp.path(),
         r#"(define-typed-command! "go" "" (lambda (pane)
-             (show-menu! pane (list (cons "No payload" #f)) (lambda (choice) (void)))))"#,
+             (show-menu! pane (list (cons "No payload" #f)) (lambda (choice) (if #f #f)))))"#,
     );
     type_cmd(&mut ed, ":go");
     ed.settle();
@@ -51,12 +51,12 @@ fn show_menu_rows_take_spans_and_a_selected_scope() {
         tmp.path(),
         r#"(define-typed-command! "go" "" (lambda (pane)
              (show-menu! pane
-               (list (cons (hash 'text "Rename" 'selected-scope "markup.bold"
-                                 'spans (list (hash 'start-char 0 'end-char 1 'scope "keyword"
+               (list (cons (hashmap (make-default-comparator) 'text "Rename" 'selected-scope "markup.bold"
+                                 'spans (list (hashmap (make-default-comparator) 'start-char 0 'end-char 1 'scope "keyword"
                                                     'selected-scope "string")))
                            'rename)
                      (cons "Inline" 'inline))
-               (lambda (choice) (void)))))"#,
+               (lambda (choice) (if #f #f)))))"#,
     );
     type_cmd(&mut ed, ":go");
     ed.settle();
@@ -83,9 +83,9 @@ fn show_menu_raises_on_a_span_past_its_text_and_opens_nothing() {
         tmp.path(),
         r#"(define-typed-command! "go" "" (lambda (pane)
              (show-menu! pane
-               (list (cons (hash 'text "ab" 'spans (list (hash 'start-char 0 'end-char 5 'scope "keyword")))
+               (list (cons (hashmap (make-default-comparator) 'text "ab" 'spans (list (hashmap (make-default-comparator) 'start-char 0 'end-char 5 'scope "keyword")))
                            'a))
-               (lambda (choice) (void)))))"#,
+               (lambda (choice) (if #f #f)))))"#,
     );
     type_cmd(&mut ed, ":go");
     ed.settle();
@@ -109,13 +109,13 @@ fn show_menu_with_empty_items_raises_and_opens_nothing() {
         &mut ed,
         tmp.path(),
         r#"(define-typed-command! "go" "" (lambda (pane)
-             (show-menu! pane (list) (lambda (choice) (void)))))"#,
+             (show-menu! pane (list) (lambda (choice) (if #f #f)))))"#,
     );
     type_cmd(&mut ed, ":go");
     ed.settle();
 
     assert!(
-        has_error(&ed, "show-menu!: items: must not be empty"),
+        has_error(&ed, "items: must not be empty"),
         "errors: {:?}",
         error_log(&ed)
     );
@@ -134,16 +134,13 @@ fn show_menu_on_an_unfocused_pane_raises_and_opens_nothing() {
         tmp.path(),
         r#"(define-typed-command! "go" "" (lambda (pane)
              (let ((other (cadr (buffer-panes pane))))
-               (show-menu! other (list (cons "Rename" 'rename)) (lambda (choice) (void))))))"#,
+               (show-menu! other (list (cons "Rename" 'rename)) (lambda (choice) (if #f #f))))))"#,
     );
     type_cmd(&mut ed, ":go");
     ed.settle();
 
     assert!(
-        has_error(
-            &ed,
-            "show-menu!: acts on the focused pane, which this pane isn't"
-        ),
+        has_error(&ed, "acts on the focused pane, which this pane isn't"),
         "errors: {:?}",
         error_log(&ed)
     );
@@ -180,7 +177,7 @@ fn esc_calls_back_with_false() {
     ed.feed_key(key_esc());
     ed.settle();
 
-    assert_eq!(ed.state.status_msg.text().unwrap().to_owned(), "#false");
+    assert_eq!(ed.state.status_msg.text().unwrap().to_owned(), "#f");
     assert!(ed.state.input.menu().is_none());
 }
 
@@ -250,7 +247,7 @@ fn stray_key_dismisses_the_menu_and_still_executes() {
         ed.state.input.menu().is_none(),
         "the stray key must dismiss the menu"
     );
-    assert_eq!(ed.state.status_msg.text().unwrap().to_owned(), "#false");
+    assert_eq!(ed.state.status_msg.text().unwrap().to_owned(), "#f");
     assert_ne!(
         ed.current_view().primary().head().offset(),
         head_before,
@@ -441,7 +438,7 @@ fn show_menu_opens_over_an_open_drawer() {
         &mut ed,
         tmp.path(),
         r#"(define-typed-command! "go" "" (lambda (pane)
-             (show-drawer-list! pane (map (lambda (row) (cons row row)) (list "one.rs:1")) (lambda (row tok) (void)))))"#,
+             (show-drawer-list! pane (map (lambda (row) (cons row row)) (list "one.rs:1")) (lambda (row tok) (if #f #f)))))"#,
     );
     type_cmd(&mut ed, ":go");
     assert!(ed.state.input.drawer().is_some(), "sanity: drawer open");
@@ -530,7 +527,7 @@ fn selected_row_renders_with_the_menu_selected_scope() {
         r#"(define-typed-command! "go" "" (lambda (pane)
              (show-menu! pane (list (cons "Extract function" 'extract)
                                     (cons "Inline variable" 'inline))
-               (lambda (choice) (void)))))"#,
+               (lambda (choice) (if #f #f)))))"#,
     );
     type_cmd(&mut ed, ":go");
 

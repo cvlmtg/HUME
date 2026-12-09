@@ -9,7 +9,7 @@ dropped.
 
 ```scheme
 (load-plugin! "core:stdlib")
-(load-plugin! "core:colorizer" #:config (hash 'mode 'background))
+(load-plugin! "core:colorizer" #:config (hashmap (make-default-comparator) 'mode 'background))
 ```
 
 - **Depends on:** `core:stdlib`, for config validation.
@@ -137,8 +137,8 @@ half to even.
   halving until the interval is under `ε = 0.0001`, keeping lightness and hue, and answers
   the last clipped candidate.
 - **ΔEOK** takes the clipped color back to OKLab: the inverse transfer, the inverse matrices,
-  and a cube root as `(expt x (/ 1.0 3))`, Steel having no `cbrt`. A clipped channel is never
-  negative, so the cube root needs no sign handling.
+  and a cube root as `(expt x (/ 1.0 3))`. A clipped channel is never negative, so the cube
+  root needs no sign handling.
 
 The search measures each candidate in one pass that builds no list: `colorizer/let-srgb`, the
 one forward conversion, binds the three channels as locals, and `colorizer/clip-error`
@@ -169,10 +169,7 @@ already in the session. From then on a render drops every other color and sends 
 styles. Every other error from the call is raised as it is.
 
 The session tables, the painted colors and the `oklch()` results, and each buffer's line
-table grow through `colorizer/box-insert!`, which empties the box before its `hash-insert`. Steel changes a hash
-that nothing else holds in place. A hash still held by its box is copied instead, and
-dropping the version the box held then walks every entry, so each insert would cost the size
-of the table.
+table are hashmaps held in boxes, and grow through `colorizer/box-insert!`.
 
 In `'background` mode the text is black when the color's WCAG relative luminance is above
 0.179, and white otherwise.
@@ -199,15 +196,15 @@ it has not walked. Its `scroll_render_then_frame` rows page down before each ren
 so every render styles colors new to the session and the next frame re-bakes the theme.
 
 The default of `'max-render-chars`, 7,100, bounds what dense text costs. Prose costs little
-per char, since only its candidates are read in Steel: every `screen_<n>` render at 200x60
+per char, since only its candidates are read in Scheme: every `screen_<n>` render at 200x60
 takes under 1 ms on the efficiency cores
 (`taskpolicy -c background cargo bench -p hume-editor --bench colorizer`). Minified CSS has
-a candidate every few chars, so it costs the most per char: one minified line takes 10.7 ms
-at 4,000 chars and 21.5 ms at 8,000, and the `long_lines` render, which spends the whole
-budget on it, takes 19 ms, just over one 16 ms frame. At the default, a 200x60 screen of lines
+a candidate every few chars, so it costs the most per char: one minified line takes 4.9 ms
+at 4,000 chars and 8.9 ms at 8,000, and the `long_lines` render, which spends the whole
+budget on it, takes 8.2 ms, half of one 16 ms frame. At the default, a 200x60 screen of lines
 up to 120 chars (7,080) paints whole, and a screen of longer lines loses its last lines.
 
-A render's cost grows with the candidates it reads in Steel. A call costs more than a literal,
+A render's cost grows with the candidates it reads in Scheme. A call costs more than a literal,
 and an out-of-gamut `oklch()` the most, for its chroma search.
 
 ## Design decisions

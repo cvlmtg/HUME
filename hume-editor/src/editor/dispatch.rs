@@ -20,7 +20,7 @@ use hume_scripting::ScriptValue;
 pub(in crate::editor) struct CmdCtx {
     /// Numeric count prefix. [`Count::UNTYPED`] means "no count was typed":
     /// a bare keyboard press, which visual-move commands read as one visual
-    /// line. Producible by the keymap trie leaves, and also by Steel: a
+    /// line. Producible by the keymap trie leaves, and also by Scheme: a
     /// script passes a count of `0` (`parse_native_args` decodes it to
     /// `UNTYPED`) to ask for the same "as if no count was typed" behavior. A
     /// typed count is every other case: an explicit user count, a script's
@@ -311,7 +311,7 @@ impl Editor {
     /// Invoke the script command `name`'s `proc` with pre-marshalled positional
     /// args, bracketing the call for `#:inline-output` commands.
     ///
-    /// The session ends through [`Self::finish_script_session`], so a Steel
+    /// The session ends through [`Self::finish_script_session`], so a Scheme
     /// error comes back unreported, after its log lines and effects.
     fn call_script_command_body(
         &mut self,

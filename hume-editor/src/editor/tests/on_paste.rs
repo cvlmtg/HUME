@@ -255,21 +255,15 @@ fn pasted_past_handler(body: &str) -> Editor {
     ed
 }
 
-/// The refusal a handler gets from `function` for a write that goes
-/// through the editor.
-fn cannot_change(function: &str) -> String {
-    format!("{function}: the editor cannot be changed while an on-paste handler runs")
-}
+/// The refusal a handler gets for a write that goes through the editor.
+const CANNOT_CHANGE: &str =
+    "on-paste handler from user: the editor cannot be changed while an on-paste handler runs";
 
 #[test]
 fn a_handler_cannot_run_an_editor_command() {
     let ed = pasted_past_handler(r#"(call! "move-right" pane)"#);
     assert_eq!(state(&ed), "a-[X]>\n");
-    assert!(
-        has_error(&ed, &cannot_change("call!")),
-        "{:?}",
-        error_log(&ed)
-    );
+    assert!(has_error(&ed, CANNOT_CHANGE), "{:?}", error_log(&ed));
 }
 
 #[test]
@@ -289,72 +283,54 @@ fn a_command_a_handler_calls_cannot_change_the_editor() {
         "{:?}",
         log_entries(&ed)
     );
-    assert!(
-        has_error(&ed, &cannot_change("call!")),
-        "{:?}",
-        error_log(&ed)
-    );
+    assert!(has_error(&ed, CANNOT_CHANGE), "{:?}", error_log(&ed));
 }
 
 #[test]
 fn a_handler_cannot_paste() {
     let ed = pasted_past_handler(r#"(paste-text! pane "Z")"#);
     assert_eq!(state(&ed), "a-[X]>\n");
-    assert!(
-        has_error(&ed, &cannot_change("paste-text!")),
-        "{:?}",
-        error_log(&ed)
-    );
+    assert!(has_error(&ed, CANNOT_CHANGE), "{:?}", error_log(&ed));
 }
 
 #[test]
 fn a_handler_cannot_write_to_the_terminal() {
-    let ed = pasted_past_handler(r#"(print! "Z")"#);
+    let ed = pasted_past_handler(r#"(run-inline-output! "true" '())"#);
     assert_eq!(state(&ed), "a-[X]>\n");
-    assert!(
-        has_error(&ed, &cannot_change("print!")),
-        "{:?}",
-        error_log(&ed)
-    );
+    assert!(has_error(&ed, CANNOT_CHANGE), "{:?}", error_log(&ed));
 }
 
 #[test]
 fn a_handler_cannot_start_finishing_a_paste() {
-    let ed = pasted_past_handler("(%start-paste-finish!)");
-    assert_eq!(state(&ed), "a-[X]>\n");
-    assert!(
-        has_error(
-            &ed,
-            "on-paste handler from user: the editor cannot be changed while an on-paste handler runs"
-        ),
-        "{:?}",
-        error_log(&ed)
+    let mut ed = editor_with_script(
+        "-[a]>\n",
+        r#"(import (only (hume %editor) %start-paste-finish!))
+           (register-hook! 'on-paste
+             (lambda (pane pasted previous) (%start-paste-finish!) "Y"))"#,
     );
+    seed_ring(&mut ed, &["X"]);
+    ed.feed_key(key('p'));
+    assert_eq!(state(&ed), "a-[X]>\n");
+    assert!(has_error(&ed, CANNOT_CHANGE), "{:?}", error_log(&ed));
 }
 
 #[test]
 fn a_handler_cannot_edit_the_buffer() {
     let ed = pasted_past_handler(
-        r#"(edit-text! pane (list (hash 'start-char 0 'end-char 1 'text "E")))"#,
+        r#"(edit-text! pane (list (hashmap (make-default-comparator) 'start-char 0 'end-char 1 'text "E")))"#,
     );
     assert_eq!(state(&ed), "a-[X]>\n");
-    assert!(
-        has_error(&ed, &cannot_change("edit-text!")),
-        "{:?}",
-        error_log(&ed)
-    );
+    assert!(has_error(&ed, CANNOT_CHANGE), "{:?}", error_log(&ed));
     assert!(!has_error(&ed, "paste dropped"), "{:?}", error_log(&ed));
 }
 
 #[test]
 fn a_handler_cannot_move_the_cursor() {
-    let ed = pasted_past_handler("(goto-location! pane (hash 'target pane 'char-offset 0))");
-    assert_eq!(state(&ed), "a-[X]>\n");
-    assert!(
-        has_error(&ed, &cannot_change("goto-location!")),
-        "{:?}",
-        error_log(&ed)
+    let ed = pasted_past_handler(
+        "(goto-location! pane (hashmap (make-default-comparator) 'target pane 'char-offset 0))",
     );
+    assert_eq!(state(&ed), "a-[X]>\n");
+    assert!(has_error(&ed, CANNOT_CHANGE), "{:?}", error_log(&ed));
 }
 
 #[test]
@@ -362,33 +338,21 @@ fn a_handler_cannot_set_an_option() {
     let ed = pasted_past_handler(r#"(set-option! "scroll-margin" 42)"#);
     assert_eq!(state(&ed), "a-[X]>\n");
     assert_ne!(ed.state.settings.scroll_margin, 42);
-    assert!(
-        has_error(&ed, &cannot_change("set-option!")),
-        "{:?}",
-        error_log(&ed)
-    );
+    assert!(has_error(&ed, CANNOT_CHANGE), "{:?}", error_log(&ed));
 }
 
 #[test]
 fn a_handler_cannot_set_the_register_prefix() {
     let ed = pasted_past_handler(r#"(set-register-prefix! "0")"#);
     assert_eq!(state(&ed), "a-[X]>\n");
-    assert!(
-        has_error(&ed, &cannot_change("set-register-prefix!")),
-        "{:?}",
-        error_log(&ed)
-    );
+    assert!(has_error(&ed, CANNOT_CHANGE), "{:?}", error_log(&ed));
 }
 
 #[test]
 fn a_handler_cannot_queue_an_editor_change() {
     let ed = pasted_past_handler(r#"(set-completion-triggers! "rust" "brace" (list #\}))"#);
     assert_eq!(state(&ed), "a-[X]>\n");
-    assert!(
-        has_error(&ed, &cannot_change("set-completion-triggers!")),
-        "{:?}",
-        error_log(&ed)
-    );
+    assert!(has_error(&ed, CANNOT_CHANGE), "{:?}", error_log(&ed));
 }
 
 #[test]
@@ -421,8 +385,7 @@ fn a_handler_can_read_a_register() {
 
 #[test]
 fn a_handler_that_catches_a_refusal_pastes_the_text_as_is() {
-    let ed =
-        pasted_past_handler(r#"(with-handler (lambda (e) #f) (set-option! "scroll-margin" 42))"#);
+    let ed = pasted_past_handler(r#"(guard (e (#t #f)) (set-option! "scroll-margin" 42))"#);
     assert_eq!(state(&ed), "a-[X]>\n");
     assert!(
         has_error(
@@ -474,7 +437,7 @@ fn a_handler_takes_the_pane_and_both_texts() {
         )
         .expect_err("a two-argument handler is refused");
     assert!(
-        err.contains("an 'on-paste handler is a lambda of 3 parameters"),
+        err.starts_with("proc: expected a procedure that accepts 3 arguments "),
         "{err}"
     );
 }
@@ -531,14 +494,14 @@ fn a_paste_command_called_from_a_script_lands_the_handlers_text() {
         &format!(
             r#"{LINK}
                (define-command! "probe" ""
-                 (lambda (pane) (log! 'warning (to-string (call! "paste-after" pane)))))"#
+                 (lambda (pane) (log! 'warning (text-of (call! "paste-after" pane)))))"#
         ),
     );
     seed_ring(&mut ed, &["url"]);
     ed.execute_keymap_command("probe", Count::typed(1), false);
     assert_eq!(state(&ed), "-[[foo](url)]>\n");
     assert!(
-        log_entries(&ed).contains(&(Severity::Warning, "#true")),
+        log_entries(&ed).contains(&(Severity::Warning, "#t")),
         "{:?}",
         log_entries(&ed)
     );

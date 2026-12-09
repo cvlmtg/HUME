@@ -1,18 +1,8 @@
 ;;; core:lsp-install/install.scm — see README.md.
 
-(require "catalog.scm")
-(require "source-catalog.scm")
-(require "receipts.scm")
-(require "platform.scm")
-(require "blocker.scm")
-(require "register.scm")
-(require "unpack.scm")
-
-(provide lsp-install/install-server!)
-
 (define (lsp-install/verify-sha256! path expected)
   (call! "stdlib/verify-sha256!" path
-         (if (starts-with? expected "sha256:")
+         (if (string-prefix? "sha256:" expected)
              (substring expected 7 (string-length expected))
              expected)))
 
@@ -29,8 +19,8 @@
             ((equal? fmt 'gz) (lsp-install/unpack-gz! archive (path-join dir bin)))
             (else (lsp-install/mark-executable!
                     (call! "stdlib/extract-archive!" (symbol->string fmt) archive dir))))
-          (call! "stdlib/delete-file!" archive)))
-    (unless (path-exists? (path-join dir bin))
+          (remove-file! archive)))
+    (unless (file-exists? (path-join dir bin))
       (error (string-append "lsp-install/install-download!: " name
                             ": expected binary not found after unpack: " bin)))
     bin))
@@ -38,7 +28,7 @@
 (define (lsp-install/managed-bin! who name dir bin-dir bin windows-suffix)
   (let ((bin-rel (string-append bin-dir "/" bin
                                 (if lsp-install/windows? windows-suffix ""))))
-    (unless (path-exists? (path-join dir bin-rel))
+    (unless (file-exists? (path-join dir bin-rel))
       (error (string-append "lsp-install/install-" who "!: " name
                             ": expected binary not found after " who " install: " bin-rel)))
     bin-rel))
@@ -113,7 +103,7 @@
 
 (define (lsp-install/download-row source)
   (let* ((want   (string->symbol lsp-install/target))
-         (target (call! "stdlib/find" (lambda (t) (equal? (list-ref t 0) want))
+         (target (find (lambda (t) (equal? (list-ref t 0) want))
                         (lsp-install/ref source 'targets)))
          (asset  (list-ref target 1)))
     (if (equal? (lsp-install/ref source 'kind) 'generic)

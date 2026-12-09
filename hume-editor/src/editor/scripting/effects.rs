@@ -1,4 +1,4 @@
-//! Applying the effects a Steel eval queued, and ending a script session.
+//! Applying the effects a script evaluation queued, and ending a script session.
 
 use hume_core::{BufferId, Severity};
 use hume_scripting::Effect;
@@ -8,7 +8,7 @@ use crate::editor::Editor;
 use crate::editor::keymap::{LocalKeymaps, UnknownKeymap};
 
 impl Editor {
-    /// Apply every effect a Steel eval queued, in the exact order the
+    /// Apply every effect a script evaluation queued, in the exact order the
     /// script emitted them (`hume_scripting::Effect`): one ordered log, not
     /// separate channels with a hardcoded apply order. Consecutive
     /// `Effect::LanguageReg` entries are grouped into one
@@ -20,7 +20,7 @@ impl Editor {
     /// applies one at a time.
     ///
     /// Finishes by draining `state.config.pending_language_detection`, which covers every
-    /// buffer a disjoint-borrow Steel path opened via `buffer::lifecycle::
+    /// buffer a disjoint-borrow script path opened via `buffer::lifecycle::
     /// open_and_notify` this eval (`(open-buffer! …)`, workspace edits,
     /// goto-definition). `drain_pending_work` would reach them on its next
     /// pass; draining here lets the next item of the same batch see their
@@ -50,7 +50,7 @@ impl Editor {
                     language,
                     origin,
                 } => {
-                    // `buffer` may have closed between the Steel call that
+                    // `buffer` may have closed between the script call that
                     // queued this effect and this drain (e.g. `(set-buffer-
                     // option! bid "language" "rust") (close-buffer! bid)` in
                     // one eval), the same shape as `LspRequest`/`LspNotify`'s own
@@ -191,15 +191,15 @@ impl Editor {
         gone
     }
 
-    /// End a Steel session that returned `Result<Vec<Effect>, EvalError>`:
+    /// End a script session that returned `Result<Vec<Effect>, EvalError>`:
     /// close the `#:inline-output` bracket if a builtin opened it, report the
     /// session's queued `log!` messages, and apply its effects either way (an
     /// `EvalError` still carries whatever committed before the error).
     /// Returns the error's message unreported.
     ///
-    /// Every such Steel entry point ends here: a command body, a hook, a
+    /// Every such script entry point ends here: a command body, a hook, a
     /// queued-call batch, `init.scm`, a `runtime/` file, and a plugin
-    /// activation. The close comes first so a Steel error raised after screen
+    /// activation. The close comes first so a script error raised after screen
     /// entry still gets the TUI restored. The flush comes before any error
     /// report, so a body's log lines land ahead of its own error. `init.scm`
     /// and `runtime/` files run before `self.scripting` is installed, so they

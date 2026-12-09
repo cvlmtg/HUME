@@ -153,7 +153,7 @@ fn event_trigger_one_to_many_activates_all() {
     .unwrap();
 
     let mut ed = editor_from("-[a]>b c d\n");
-    let mut host = ScriptingHost::for_testing(&Dirs {
+    let mut host = bare_host(&Dirs {
         data: Some(dir.path().to_path_buf()),
         ..Dirs::none()
     });
@@ -322,7 +322,7 @@ fn declare_plugin_no_triggers_is_hard_error() {
     let init_path = dir.path().join("init.scm");
     std::fs::write(&init_path, "(declare-plugin! \"user/tp\")").unwrap();
 
-    let mut host = ScriptingHost::for_testing(&Dirs {
+    let mut host = bare_host(&Dirs {
         data: Some(dir.path().to_path_buf()),
         ..Dirs::none()
     });
@@ -350,7 +350,7 @@ fn load_plugin_absent_top_level_silently_skips() {
     let init_path = dir.path().join("init.scm");
     std::fs::write(&init_path, r#"(load-plugin! "user/tp")"#).unwrap();
 
-    let mut host = ScriptingHost::for_testing(&Dirs {
+    let mut host = bare_host(&Dirs {
         data: Some(dir.path().to_path_buf()),
         ..Dirs::none()
     });
@@ -369,8 +369,8 @@ fn load_plugin_absent_top_level_silently_skips() {
 }
 
 /// A lazy plugin B can call another lazy plugin A's command via `(call! "a-cmd")`.
-/// The inline lazy-miss retry in `%dispatch-command!` activates A on the fly and
-/// runs the command, with no `(load-plugin!)` needed.
+/// The inline lazy-miss retry in `call!` activates A on the fly and runs the
+/// command, with no `(load-plugin!)` needed.
 #[test]
 fn plugin_calls_cross_plugin_cmd_auto_activates_dep() {
     use hume_scripting::attribution::PluginId;
@@ -402,7 +402,7 @@ fn plugin_calls_cross_plugin_cmd_auto_activates_dep() {
     .unwrap();
 
     let mut ed = editor_from("-[a]>b\n");
-    let mut host = ScriptingHost::for_testing(&Dirs {
+    let mut host = bare_host(&Dirs {
         data: Some(dir.path().to_path_buf()),
         ..Dirs::none()
     });
@@ -480,15 +480,13 @@ fn plugin_calls_cross_plugin_cmd_auto_activates_dep() {
 /// a command a keypress later dispatches), with both plugins
 /// multi-file: B's `plugin.scm` `require`s a sibling file, then top-level
 /// `(call! "a-cmd")`s a second, also multi-file, plugin A, re-entering
-/// `hm.eval-string` while B's own `require` chain is still on the Steel call
+/// `hm.eval-string` while B's own `require` chain is still on the script call
 /// stack. This is the shape `core:git-diff`/`core:lsp`'s own `core:stdlib`
 /// guard exists to protect (both `require` several sibling files before
 /// their guard runs).
 ///
-/// The underlying nested-activation machinery is already covered against
-/// `NullHost` with single-file plugins by
-/// `nested_activation_commit_survives_enclosing_plugin_failure`
-/// (`hume-scripting/src/builtins/plugins/activation/tests.rs`). This pins the same contract
+/// `hume-scripting`'s own tests cover the nested-activation machinery
+/// against `NullHost` with single-file plugins. This pins the same contract
 /// through the real editor host with multi-file plugins.
 #[test]
 fn nested_activation_multi_file_via_real_editor_host() {
@@ -501,14 +499,10 @@ fn nested_activation_multi_file_via_real_editor_host() {
     // a wrong value, which surfaces as an eval_init error.
     let dir_a = dir.path().join("plugins").join("user").join("tpa");
     std::fs::create_dir_all(&dir_a).unwrap();
-    std::fs::write(
-        dir_a.join("helper.scm"),
-        "(provide a-helper-marker)\n(define a-helper-marker 9)\n",
-    )
-    .unwrap();
+    std::fs::write(dir_a.join("helper.scm"), "(define a-helper-marker 9)\n").unwrap();
     std::fs::write(
         dir_a.join("plugin.scm"),
-        "(require \"helper.scm\")\n\
+        "(include \"helper.scm\")\n\
          (unless (equal? a-helper-marker 9)\n\
          \x20 (error \"A's own helper.scm binding must be visible in A's body\"))\n\
          (define-command! \"a-cmd\" \"doc\" (lambda () (+ 1 0)))",
@@ -517,14 +511,10 @@ fn nested_activation_multi_file_via_real_editor_host() {
 
     let dir_b = dir.path().join("plugins").join("user").join("tpb");
     std::fs::create_dir_all(&dir_b).unwrap();
-    std::fs::write(
-        dir_b.join("helper.scm"),
-        "(provide b-helper-marker)\n(define b-helper-marker 7)\n",
-    )
-    .unwrap();
+    std::fs::write(dir_b.join("helper.scm"), "(define b-helper-marker 7)\n").unwrap();
     std::fs::write(
         dir_b.join("plugin.scm"),
-        "(require \"helper.scm\")\n\
+        "(include \"helper.scm\")\n\
          (call! \"a-cmd\")\n\
          (unless (equal? b-helper-marker 7)\n\
          \x20 (error \"B's own helper.scm binding must survive nested activation of A\"))\n\
@@ -544,7 +534,7 @@ fn nested_activation_multi_file_via_real_editor_host() {
     .unwrap();
 
     let mut ed = editor_from("-[a]>b\n");
-    let mut host = ScriptingHost::for_testing(&Dirs {
+    let mut host = bare_host(&Dirs {
         data: Some(dir.path().to_path_buf()),
         ..Dirs::none()
     });
@@ -587,9 +577,9 @@ fn nested_activation_multi_file_via_real_editor_host() {
 
 /// A plugin body's `(plugin-config)` read must resolve to its own `#:config`
 /// even after nested-activating a dependency in between: `plugin-config`
-/// resolves off the innermost frame of the attribution stack
-/// (`hume-scripting/src/builtins/plugins.rs`), which `%finish-lazy-activation!`
-/// pops back to the enclosing plugin once the nested activation completes.
+/// resolves off the innermost frame of the attribution stack, which
+/// `%finish-lazy-activation!` pops back to the enclosing plugin once the
+/// nested activation completes.
 #[test]
 fn plugin_config_scoped_correctly_after_nested_activation() {
     let dir = tempfile::tempdir().unwrap();
@@ -607,7 +597,7 @@ fn plugin_config_scoped_correctly_after_nested_activation() {
     std::fs::write(
         dir_b.join("plugin.scm"),
         "(call! \"a-cmd\")\n\
-         (unless (equal? (hash-ref (plugin-config) 'y) 2)\n\
+         (unless (equal? (hashmap-ref (plugin-config) 'y) 2)\n\
          \x20 (error \"B's plugin-config must be B's own after A's nested activation\"))\n\
          (define-command! \"b-cmd\" \"doc\" (lambda () (call! \"move-right\")))",
     )
@@ -618,13 +608,13 @@ fn plugin_config_scoped_correctly_after_nested_activation() {
         &init_path,
         "(declare-plugin! \"user/tpa\" #:commands '(\"a-cmd\"))\n\
          (declare-plugin! \"user/tpb\" #:commands '(\"b-cmd\"))\n\
-         (load-plugin! \"user/tpa\" #:config (hash 'x 1))\n\
-         (load-plugin! \"user/tpb\" #:config (hash 'y 2))",
+         (load-plugin! \"user/tpa\" #:config (hashmap (make-default-comparator) 'x 1))\n\
+         (load-plugin! \"user/tpb\" #:config (hashmap (make-default-comparator) 'y 2))",
     )
     .unwrap();
 
     let mut ed = editor_from("-[a]>b\n");
-    let mut host = ScriptingHost::for_testing(&Dirs {
+    let mut host = bare_host(&Dirs {
         data: Some(dir.path().to_path_buf()),
         ..Dirs::none()
     });
@@ -640,10 +630,10 @@ fn plugin_config_scoped_correctly_after_nested_activation() {
 #[test]
 fn a_plugins_command_and_its_callbacks_read_its_own_config() {
     let (mut ed, _dir) = setup_lazy_editor(
-        r#"(load-plugin! "user/tp" #:config (hash 'k "v"))"#,
+        r#"(load-plugin! "user/tp" #:config (hashmap (make-default-comparator) 'k "v"))"#,
         r#"(define (tp/key)
              (let ((config (plugin-config)))
-               (if (hash-contains? config 'k) (hash-ref config 'k) "none")))
+               (if (hashmap-contains? config 'k) (hashmap-ref config 'k) "none")))
            (define-typed-command! "cfg-cmd" "doc" (lambda ()
              (log! 'warning (string-append "cmd:" (tp/key)))
              (after! 0 (lambda () (log! 'warning (string-append "cb:" (tp/key)))))))"#,
@@ -670,15 +660,15 @@ fn a_plugins_command_and_its_callbacks_read_its_own_config() {
 #[test]
 fn a_plugins_command_called_from_the_users_runs_as_the_plugin() {
     let (mut ed, _dir) = setup_lazy_editor(
-        r#"(load-plugin! "user/tp" #:config (hash 'k "v"))
+        r#"(load-plugin! "user/tp" #:config (hashmap (make-default-comparator) 'k "v"))
            (define-typed-command! "user-cmd" "doc" (lambda ()
              (call! "tp-cmd")
-             (log! 'warning (with-handler (lambda (err) "user:raised")
+             (log! 'warning (guard (err (#t "user:raised"))
                                           (begin (plugin-config) "user:read")))))"#,
         r#"(define-command! "tp-cmd" "doc" (lambda ()
              (let ((config (plugin-config)))
                (log! 'warning (string-append "plugin:"
-                 (if (hash-contains? config 'k) (hash-ref config 'k) "none"))))))"#,
+                 (if (hashmap-contains? config 'k) (hashmap-ref config 'k) "none"))))))"#,
     );
 
     type_cmd(&mut ed, ":user-cmd");
@@ -695,10 +685,10 @@ fn a_plugins_command_called_from_the_users_runs_as_the_plugin() {
     );
 }
 
-/// A lazy plugin activated via the in-Steel `call!` path whose body tries to
+/// A lazy plugin activated via the in-script `call!` path whose body tries to
 /// shadow a native command fails with the built-in refusal, and the native
 /// command survives: the rejected define leaves no proc behind, and the
-/// rollback removes only Steel-defined commands.
+/// rollback removes only Scheme-defined commands.
 #[test]
 fn native_command_survives_failed_shadowing_plugin() {
     use hume_scripting::attribution::PluginId;
@@ -1007,12 +997,14 @@ fn on_paste_plugin(body: &str) -> String {
 fn a_plugin_activated_by_a_paste_can_run_an_editor_command() {
     let (mut ed, _dir) = setup_lazy_editor(
         r#"(declare-plugin! "user/tp" #:events '(on-paste))"#,
-        &on_paste_plugin(r#"(log! 'warning (to-string (call! "move-right" (focused-pane))))"#),
+        &on_paste_plugin(
+            r#"(log! 'warning (if (call! "move-right" (focused-pane)) "ran" "refused"))"#,
+        ),
     );
     ed.feed_paste("X");
     assert_eq!(text(&ed), "X!ab\n");
     assert!(
-        log_entries(&ed).contains(&(Severity::Warning, "#true")),
+        log_entries(&ed).contains(&(Severity::Warning, "ran")),
         "{:?}",
         log_entries(&ed)
     );
@@ -1024,7 +1016,7 @@ fn a_paste_lands_at_the_cursor_it_was_planned_for_after_its_plugin_moves_it() {
     let (mut ed, _dir) = setup_lazy_editor(
         r#"(declare-plugin! "user/tp" #:events '(on-paste))"#,
         &on_paste_plugin(
-            "(goto-location! (focused-pane) (hash 'target (focused-pane) 'char-offset 1))",
+            "(goto-location! (focused-pane) (hashmap (make-default-comparator) 'target (focused-pane) 'char-offset 1))",
         ),
     );
     ed.feed_key(key('i'));
@@ -1039,7 +1031,7 @@ fn a_paste_lands_in_its_buffer_after_its_plugin_leaves_it() {
         &on_paste_plugin(
             r#"(let ((other (car (filter (lambda (b) (equal? (buffer-text b) "xyz\n"))
                                         (buffers)))))
-                 (goto-location! (focused-pane) (hash 'target other 'char-offset 0)))"#,
+                 (goto-location! (focused-pane) (hashmap (make-default-comparator) 'target other 'char-offset 0)))"#,
         ),
     );
     let planned = ed.focused_buffer_id();
@@ -1090,7 +1082,7 @@ fn a_p_lands_in_its_buffer_after_its_plugin_leaves_it() {
         &on_paste_plugin(
             r#"(let ((other (car (filter (lambda (b) (equal? (buffer-text b) "xyz\n"))
                                         (buffers)))))
-                 (goto-location! (focused-pane) (hash 'target other 'char-offset 0)))"#,
+                 (goto-location! (focused-pane) (hashmap (make-default-comparator) 'target other 'char-offset 0)))"#,
         ),
     );
     let planned = ed.focused_buffer_id();
@@ -1199,11 +1191,10 @@ fn a_scripted_paste_whose_plugin_edits_its_buffer_raises() {
         r#"(declare-plugin! "user/tp" #:events '(on-paste))
            (define-command! "probe" ""
              (lambda (pane)
-               (with-handler
-                 (lambda (e) (log! 'warning (error-text e)))
+               (guard (e (#t (log! 'warning (error-text e))))
                  (paste-text! pane "X"))))"#,
         &on_paste_plugin(
-            r#"(edit-text! (focused-pane) (list (hash 'start-char 0 'end-char 0 'text "E")))"#,
+            r#"(edit-text! (focused-pane) (list (hashmap (make-default-comparator) 'start-char 0 'end-char 0 'text "E")))"#,
         ),
     );
     ed.execute_keymap_command("probe", Count::typed(1), false);
@@ -1246,7 +1237,7 @@ fn a_handler_of_a_paste_a_plugin_body_asks_for_cannot_register_a_hook() {
     assert!(
         has_error(
             &ed,
-            "register-hook!: the editor cannot be changed while an on-paste handler runs"
+            "the editor cannot be changed while an on-paste handler runs"
         ),
         "{:?}",
         error_log(&ed)

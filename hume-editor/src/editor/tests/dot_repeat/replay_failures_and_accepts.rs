@@ -136,7 +136,7 @@ fn dot_repeat_continues_past_a_binding_that_fails_on_replay() {
     );
 }
 
-/// A binding whose branch depends on mutable Steel state takes a
+/// A binding whose branch depends on mutable Scheme state takes a
 /// non-interactive path live (recorded as a re-runnable `Binding`) but the
 /// interactive one on replay (the same global flipped by the live run):
 /// `completion-accept!` refuses loudly instead of silently accepting
@@ -194,7 +194,7 @@ fn dot_after_macro_leaves_insert_open_repeats_the_macros_own_session() {
     run(
         &mut ed,
         tmp.path(),
-        r#"(define-command! "stay-in-insert" "" (lambda (pane) (begin)))
+        r#"(define-command! "stay-in-insert" "" (lambda (pane) (if #f #f)))
            (bind-key! 'insert "escape" "stay-in-insert")"#,
     );
 
@@ -322,10 +322,10 @@ fn dot_repeat_of_an_accept_with_additional_text_edits_replays_only_the_cursor_ed
     let mut ed = editor_from("(-[x]>) (bar)\n");
     let source = completion_source(
         "test",
-        r#"(list (hash "label" "hello" "insertText" "hello"
+        r#"(list (hashmap (make-default-comparator) "label" "hello" "insertText" "hello"
                        "additionalTextEdits"
-                         (list (hash "range" (hash "start" (hash "line" 0 "character" 0)
-                                                  "end" (hash "line" 0 "character" 0))
+                         (list (hashmap (make-default-comparator) "range" (hashmap (make-default-comparator) "start" (hashmap (make-default-comparator) "line" 0 "character" 0)
+                                                  "end" (hashmap (make-default-comparator) "line" 0 "character" 0))
                                  "newText" "// "))))"#,
         "",
     );
@@ -467,8 +467,8 @@ fn dot_repeat_keeps_a_pick_whose_on_close_is_lost_to_the_drain_cap() {
         r#"(define-command! "pick-word" ""
              (lambda (pane)
                (picker! pane (list (cons "alpha" "ALPHA"))
-                 (test-picker-keys (lambda (payload) (void)))
-                 #:on-close (lambda () (void))))
+                 (test-picker-keys (lambda (payload) (if #f #f)))
+                 #:on-close (lambda () (if #f #f))))
              #:repeatable #t)
            (bind-key! 'insert "ctrl-y" "pick-word")"#,
     );

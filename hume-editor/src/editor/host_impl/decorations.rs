@@ -421,9 +421,8 @@ pub(in crate::editor) fn line_background_entries(
 
 /// The live text for `bid`, or `Err` if `bid` doesn't name
 /// an open buffer, for the setters that validate char offsets against it
-/// and the statusline setter's "unknown buffer" wording. `bid`'s liveness is already checked before
-/// any of these setters' bodies run (`args::LiveBuffer`'s `BuiltinArg::resolve`
-/// in the `builtins!`-registered closure), so the `Err` arm here is a
+/// and the statusline setter's "unknown buffer" wording. `bid`'s liveness is already checked when
+/// the builtin decodes its pane argument, so the `Err` arm here is a
 /// defensive fallback, not the primary check. It is kept because `try_get` could
 /// in principle diverge from the liveness check's own `buffer_exists`.
 fn buffer_text(

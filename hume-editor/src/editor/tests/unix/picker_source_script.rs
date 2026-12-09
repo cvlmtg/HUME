@@ -1,8 +1,8 @@
-// `picker-source-spawn!` end-to-end through real Steel source with a real
+// `picker-source-spawn!` end-to-end through real script source with a real
 // spawned child (`sh`), unix-only. See `picker_source_script.rs` (portable)
 // for the token-gate/raise-path coverage that never actually spawns
 // anything, and `unix/picker_source.rs` for the Rust-only drain coverage
-// that skips Steel entirely.
+// that skips Scheme entirely.
 
 use std::time::{Duration, Instant};
 
@@ -22,7 +22,7 @@ fn happy_path_streams_lines_and_accept_returns_the_raw_line() {
         r#"
         (define tok #f)
         (define-typed-command! "go" "" (lambda (pane)
-          (set! tok (picker! pane '() (test-picker-keys (lambda (x) (log! 'info (to-string x))))))))
+          (set! tok (picker! pane '() (test-picker-keys (lambda (x) (log! 'info (text-of x))))))))
         (define-command! "spawn-it" "" (lambda ()
           (picker-source-spawn! tok "sh" (list "-c" "printf 'a\nb\nc\n'"))))
         "#,
@@ -53,7 +53,7 @@ fn streamed_rows_go_through_render() {
         r#"
         (define tok #f)
         (define-typed-command! "go" "" (lambda (pane)
-          (set! tok (picker! pane '() (test-picker-keys (lambda (x) (log! 'info (to-string x))))
+          (set! tok (picker! pane '() (test-picker-keys (lambda (x) (log! 'info (text-of x))))
                              #:render (lambda (rows budget query)
                                         (map (lambda (row) (string-append "<" (cdr row) ">")) rows))))))
         (define-command! "spawn-it" "" (lambda ()
@@ -89,7 +89,7 @@ fn render_gets_a_nul_line_shown_with_a_colon_and_its_raw_payload() {
         r#"
         (define tok #f)
         (define-typed-command! "go" "" (lambda (pane)
-          (set! tok (picker! pane '() (test-picker-keys (lambda (x) (void)))
+          (set! tok (picker! pane '() (test-picker-keys (lambda (x) (if #f #f)))
                              #:render (lambda (rows budget query)
                                         (map (lambda (row)
                                                (string-append (car row) "|"
@@ -128,7 +128,7 @@ fn nul_delimited_source_splits_on_nul() {
         r#"
         (define tok #f)
         (define-typed-command! "go" "" (lambda (pane)
-          (set! tok (picker! pane '() (test-picker-keys (lambda (x) (void)))))))
+          (set! tok (picker! pane '() (test-picker-keys (lambda (x) (if #f #f)))))))
         (define-command! "spawn-it" "" (lambda ()
           (picker-source-spawn! tok "sh" (list "-c" "printf 'a\\0b'") #:nul #t)))
         "#,
@@ -148,7 +148,7 @@ fn nonzero_exit_reports_a_status_message() {
         r#"
         (define tok #f)
         (define-typed-command! "go" "" (lambda (pane)
-          (set! tok (picker! pane '() (test-picker-keys (lambda (x) (void)))))))
+          (set! tok (picker! pane '() (test-picker-keys (lambda (x) (if #f #f)))))))
         (define-command! "spawn-it" "" (lambda ()
           (picker-source-spawn! tok "sh" (list "-c" "echo boom >&2; exit 4"))))
         "#,
@@ -169,7 +169,7 @@ fn ok_exit_codes_silences_the_allowlisted_code_but_not_others() {
         r#"
         (define tok #f)
         (define-typed-command! "go" "" (lambda (pane)
-          (set! tok (picker! pane '() (test-picker-keys (lambda (x) (void)))))))
+          (set! tok (picker! pane '() (test-picker-keys (lambda (x) (if #f #f)))))))
         (define-command! "spawn-no-matches" "" (lambda ()
           (picker-source-spawn! tok "sh" (list "-c" "exit 1") #:ok-exit-codes '(0 1))))
         (define-command! "spawn-bad-regex" "" (lambda ()
@@ -204,7 +204,7 @@ fn picker_source_stop_kills_the_child_and_no_further_rows_land() {
         r#"
         (define tok #f)
         (define-typed-command! "go" "" (lambda (pane)
-          (set! tok (picker! pane '() (test-picker-keys (lambda (x) (void)))))))
+          (set! tok (picker! pane '() (test-picker-keys (lambda (x) (if #f #f)))))))
         (define-command! "spawn-it" "" (lambda ()
           (picker-source-spawn! tok "sh"
             (list "-c" "for i in 1 2 3 4 5 6 7 8 9 10; do echo $i; sleep 0.2; done"))))
@@ -257,7 +257,7 @@ fn respawn_reports_an_already_exited_outgoing_source() {
         r#"
         (define tok #f)
         (define-typed-command! "go" "" (lambda (pane)
-          (set! tok (picker! pane '() (test-picker-keys (lambda (x) (void)))))))
+          (set! tok (picker! pane '() (test-picker-keys (lambda (x) (if #f #f)))))))
         (define-command! "spawn-first" "" (lambda ()
           (picker-source-spawn! tok "sh" (list "-c" "echo boom >&2; exit 2"))))
         (define-command! "spawn-second" "" (lambda ()
@@ -300,7 +300,7 @@ fn respawn_does_not_report_a_still_running_outgoing_source() {
         r#"
         (define tok #f)
         (define-typed-command! "go" "" (lambda (pane)
-          (set! tok (picker! pane '() (test-picker-keys (lambda (x) (void)))))))
+          (set! tok (picker! pane '() (test-picker-keys (lambda (x) (if #f #f)))))))
         (define-command! "spawn-first" "" (lambda ()
           (picker-source-spawn! tok "sleep" (list "30"))))
         (define-command! "spawn-second" "" (lambda ()
@@ -325,7 +325,7 @@ fn picker_close_kills_the_source_child() {
         r#"
         (define tok #f)
         (define-typed-command! "go" "" (lambda (pane)
-          (set! tok (picker! pane '() (test-picker-keys (lambda (x) (log! 'info (to-string x))))))))
+          (set! tok (picker! pane '() (test-picker-keys (lambda (x) (log! 'info (text-of x))))))))
         (define-command! "spawn-it" "" (lambda ()
           (picker-source-spawn! tok "sleep" (list "30"))))
         "#,
@@ -358,7 +358,7 @@ fn picker_close_kills_the_source_child() {
     assert!(ed.state.input.picker().is_none());
     assert_eq!(
         ed.state.status_msg.text().unwrap().to_owned(),
-        "#false",
+        "#f",
         "on-select must fire with #f exactly once on close"
     );
 
@@ -386,7 +386,7 @@ fn live_picker_seed_spawns_keystroke_respawns_and_backspace_to_empty_clears() {
         r#"
         (define tok #f)
         (define-typed-command! "go" "" (lambda (pane)
-          (set! tok (live-picker! pane (test-picker-keys (lambda (x) (log! 'info (to-string x))))
+          (set! tok (live-picker! pane (test-picker-keys (lambda (x) (log! 'info (text-of x))))
             #:query "a"
             #:debounce-ms 0
             #:source (picker-command-source
@@ -447,7 +447,8 @@ fn live_picker_seed_spawns_keystroke_respawns_and_backspace_to_empty_clears() {
     // arming then re-arming the 0ms timer for the latest, now-empty,
     // query); the second lets that surviving timer fire, calling
     // #:source with "" here, which returns #f, which is what actually
-    // clears the rows (see `picker-command-source`'s #f branch in bootstrap.scm).
+    // clears the rows (see `picker-command-source`'s #f branch in
+    // `hume-scripting`'s `editor.scm`).
     ed.settle();
     ed.settle();
     assert!(
@@ -467,11 +468,11 @@ fn live_picker_spawn_through_a_superseded_query_token_is_refused() {
         r#"
         (define tok #f)
         (define-typed-command! "go" "" (lambda (pane)
-          (set! tok (live-picker! pane (test-picker-keys (lambda (x) (void)))
+          (set! tok (live-picker! pane (test-picker-keys (lambda (x) (if #f #f)))
             #:debounce-ms 100000
-            #:source (lambda (token q) (void))))))
+            #:source (lambda (token q) (if #f #f))))))
         (define-command! "spawn-old" "" (lambda ()
-          (log! 'info (to-string (picker-source-spawn! tok "sh" (list "-c" "printf 'a\n'"))))))
+          (log! 'info (text-of (picker-source-spawn! tok "sh" (list "-c" "printf 'a\n'"))))))
         "#,
     );
     type_cmd(&mut ed, ":go");
@@ -479,7 +480,7 @@ fn live_picker_spawn_through_a_superseded_query_token_is_refused() {
     ed.settle();
     call(&mut ed, "spawn-old");
 
-    assert_eq!(ed.state.status_msg.text().unwrap().to_owned(), "#false");
+    assert_eq!(ed.state.status_msg.text().unwrap().to_owned(), "#f");
     assert!(!ed.state.input.picker().unwrap().has_source());
 }
 
@@ -488,7 +489,7 @@ fn live_picker_requery_with_no_output_clears_the_previous_rows() {
     let (mut ed, _tmp) = editor_with(
         r#"
         (define-typed-command! "go" "" (lambda (pane)
-          (live-picker! pane (test-picker-keys (lambda (x) (log! 'info (to-string x))))
+          (live-picker! pane (test-picker-keys (lambda (x) (log! 'info (text-of x))))
             #:query "a"
             #:debounce-ms 0
             #:source (picker-command-source

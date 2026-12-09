@@ -5,7 +5,7 @@
 // approach `lsp_hover.rs`/`lsp_packaging.rs` use for `core:lsp`, another
 // multi-file plugin). A real `git` subprocess does the fetching, and
 // assertions read the Rust-side decoration stores the plugin's setter calls
-// land in, never the plugin's own Steel-internal state (there is no clean
+// land in, never the plugin's own Scheme-internal state (there is no clean
 // seam to reach that from Rust; see `plugin-architecture.md`'s module
 // isolation rule).
 //
@@ -20,7 +20,6 @@ use std::path::{Path, PathBuf};
 use super::super::render_snapshot::render_to_styled_string;
 use hume_grid::Rect;
 use hume_rope::offset::ExclusiveRange;
-use hume_scripting::ScriptingHost;
 
 const SOURCE: &str = "git-diff";
 
@@ -56,7 +55,7 @@ fn setup(tmp: &Path, config_expr: Option<&str>) -> (Editor, RealRuntimeDirs) {
     setup_with_source(tmp, config_expr, "")
 }
 
-/// [`setup`], then `extra` evaluated in the same Steel host, so it can define
+/// [`setup`], then `extra` evaluated in the same Scheme host, so it can define
 /// commands that call into the loaded plugin.
 fn setup_with_source(
     tmp: &Path,
@@ -64,8 +63,8 @@ fn setup_with_source(
     extra: &str,
 ) -> (Editor, RealRuntimeDirs) {
     let load_git_diff = match config_expr {
-        Some(cfg) => hume_scripting::testing::eager_load_scm("core:git-diff", Some(cfg)),
-        None => hume_scripting::testing::eager_load_scm("core:git-diff", None),
+        Some(cfg) => eager_load_source("core:git-diff", Some(cfg)),
+        None => eager_load_source("core:git-diff", None),
     };
     setup_with_init(tmp, &format!("{load_git_diff}\n{extra}"))
 }
@@ -91,7 +90,7 @@ fn setup_with_init(tmp: &Path, source: &str) -> (Editor, RealRuntimeDirs) {
         test_cwd(),
     )
     .unwrap();
-    let mut host = ScriptingHost::for_testing(&ed.state.dirs);
+    let mut host = new_host(&ed);
     // core:git-diff's config validation depends on core:stdlib (see
     // plugin.scm's header); load it first, same as the shipped init.scm.example.
     let load = format!("(load-plugin! \"core:stdlib\")\n{source}");
@@ -118,7 +117,7 @@ fn setup_with_git_branch_config(
     eval_with_real_host(
         &mut ed,
         &mut host,
-        r#"(set-option! "statusline" (hash 'left '("custom:git-branch") 'center '() 'right '()))"#,
+        r#"(set-option! "statusline" (hashmap (make-default-comparator) 'left '("custom:git-branch") 'center '() 'right '()))"#,
         tmp,
     );
     ed.scripting = Some(host);
@@ -408,7 +407,10 @@ fn signs_deletion_at_end_of_file_marks_last_content_line() {
 fn inline_change_renders_virtual_line_word_spans_and_tint() {
     // `setup()`'s claim must be held before any `git` spawn below.
     let tmp = tempfile::tempdir().unwrap();
-    let (mut ed, _guard) = setup(tmp.path(), Some(r#"(hash 'inline #t)"#));
+    let (mut ed, _guard) = setup(
+        tmp.path(),
+        Some(r#"(hashmap (make-default-comparator) 'inline #t)"#),
+    );
 
     let repo = tempfile::tempdir().unwrap();
     git_init(repo.path());
@@ -458,7 +460,10 @@ fn inline_tab_indented_deletion_keeps_a_literal_tab_that_still_renders_at_the_ri
 {
     // `setup()`'s claim must be held before any `git` spawn below.
     let tmp = tempfile::tempdir().unwrap();
-    let (mut ed, _guard) = setup(tmp.path(), Some(r#"(hash 'inline #t)"#));
+    let (mut ed, _guard) = setup(
+        tmp.path(),
+        Some(r#"(hashmap (make-default-comparator) 'inline #t)"#),
+    );
     ed.view.theme = crate::testing::build_snapshot_theme();
 
     let repo = tempfile::tempdir().unwrap();
@@ -504,11 +509,14 @@ fn inline_tab_indented_deletion_keeps_a_literal_tab_that_still_renders_at_the_ri
 fn inline_wide_cjk_before_tab_in_a_deletion_shifts_the_tab_on_screen() {
     // The plugin stores a deleted line verbatim and the engine expands its
     // tabs, so a wide char correctly shifts the stop by its full 2-column
-    // width. Counting one Steel char per preceding character would land the
+    // width. Counting one Scheme char per preceding character would land the
     // tab after a wide CJK grapheme one column early.
     // `setup()`'s claim must be held before any `git` spawn below.
     let tmp = tempfile::tempdir().unwrap();
-    let (mut ed, _guard) = setup(tmp.path(), Some(r#"(hash 'inline #t)"#));
+    let (mut ed, _guard) = setup(
+        tmp.path(),
+        Some(r#"(hashmap (make-default-comparator) 'inline #t)"#),
+    );
     ed.view.theme = crate::testing::build_snapshot_theme();
 
     let repo = tempfile::tempdir().unwrap();
@@ -548,7 +556,10 @@ fn inline_wide_cjk_before_tab_in_a_deletion_shifts_the_tab_on_screen() {
 fn inline_pure_addition_has_no_virtual_line_only_tint() {
     // `setup()`'s claim must be held before any `git` spawn below.
     let tmp = tempfile::tempdir().unwrap();
-    let (mut ed, _guard) = setup(tmp.path(), Some(r#"(hash 'inline #t)"#));
+    let (mut ed, _guard) = setup(
+        tmp.path(),
+        Some(r#"(hashmap (make-default-comparator) 'inline #t)"#),
+    );
 
     let repo = tempfile::tempdir().unwrap();
     git_init(repo.path());
@@ -572,17 +583,15 @@ fn inline_pure_addition_has_no_virtual_line_only_tint() {
     assert_eq!(line_bgs(&ed, bid), vec![(1, "diff.plus.line".to_string())]);
 }
 
+/// A pure deletion of several lines renders every removed line as a ghost
+/// line, in order.
 #[test]
-fn inline_pure_deletion_over_four_lines_renders_every_ghost_line() {
-    // Real-world regression: on steel-core 0.8.2, a pure-deletion hunk of
-    // more than 4 lines showed its gutter mark but no ghost lines, because
-    // `append` silently dropped every element past the 4th when its first
-    // argument was the literal empty list. `render.scm`'s unpaired lines
-    // hit exactly that shape (`paired` is always `'()` for a pure
-    // deletion). Fixed upstream as of steel-core 0.8.3; kept as end-to-end
-    // coverage of the render path, not as a workaround's own pin.
+fn inline_pure_deletion_of_several_lines_renders_every_ghost_line() {
     let tmp = tempfile::tempdir().unwrap();
-    let (mut ed, _guard) = setup(tmp.path(), Some(r#"(hash 'inline #t)"#));
+    let (mut ed, _guard) = setup(
+        tmp.path(),
+        Some(r#"(hashmap (make-default-comparator) 'inline #t)"#),
+    );
 
     let repo = tempfile::tempdir().unwrap();
     git_init(repo.path());
@@ -607,11 +616,7 @@ fn inline_pure_deletion_over_four_lines_renders_every_ghost_line() {
         .into_iter()
         .map(|(_, _, text, ..)| text)
         .collect();
-    assert_eq!(
-        texts,
-        vec!["del1", "del2", "del3", "del4", "del5"],
-        "all 5 removed lines must render as ghost lines, in order"
-    );
+    assert_eq!(texts, vec!["del1", "del2", "del3", "del4", "del5"]);
 }
 
 // ── Commands and shared state ────────────────────────────────────────────────
@@ -638,10 +643,10 @@ fn render_probe_source(hunks: &str) -> String {
 
 /// A one-line change of "foo bar baz" to "foo QUX baz" at line 1 whose word
 /// spans mark the first word, so the drawing can only have come from the spans.
-const HUNK_WITH_WORDS: &str = r#"(list (hash 'old-start-line 1 'old-end-line 2 'new-start-line 1 'new-end-line 2
+const HUNK_WITH_WORDS: &str = r#"(list (hashmap (make-default-comparator) 'old-start-line 1 'old-end-line 2 'new-start-line 1 'new-end-line 2
     'old-lines (list "foo bar baz") 'new-lines (list "foo QUX baz")
-    'words (hash 'old (list (hash 'line 1 'start-char-col 0 'end-char-col 3))
-                 'new (list (hash 'start-char 4 'end-char 7)))))"#;
+    'words (hashmap (make-default-comparator) 'old (list (hashmap (make-default-comparator) 'line 1 'start-char-col 0 'end-char-col 3))
+                 'new (list (hashmap (make-default-comparator) 'start-char 4 'end-char 7)))))"#;
 
 /// Asserts what `render-probe` drew: the removed line with `old_span` underlined,
 /// and `new_span` (a char range of the live buffer, with the text it covers)
@@ -706,10 +711,10 @@ fn render_diff_draws_word_spans_from_the_hunk_under_the_callers_source() {
 /// own offset in the buffer.
 #[test]
 fn render_diff_places_each_span_on_the_line_it_names() {
-    let hunk = r#"(list (hash 'old-start-line 1 'old-end-line 3 'new-start-line 1 'new-end-line 3
+    let hunk = r#"(list (hashmap (make-default-comparator) 'old-start-line 1 'old-end-line 3 'new-start-line 1 'new-end-line 3
         'old-lines (list "foo bar baz" "thr33") 'new-lines (list "foo QUX baz" "three")
-        'words (hash 'old (list (hash 'line 2 'start-char-col 3 'end-char-col 5))
-                     'new (list (hash 'start-char 18 'end-char 20)))))"#;
+        'words (hashmap (make-default-comparator) 'old (list (hashmap (make-default-comparator) 'line 2 'start-char-col 3 'end-char-col 5))
+                     'new (list (hashmap (make-default-comparator) 'start-char 18 'end-char 20)))))"#;
     let (ed, _guard, bid, _dir) = render_probe_buffer(hunk);
     assert_eq!(
         vlines_in(&ed, bid, OTHER_SOURCE),
@@ -753,7 +758,10 @@ fn render_diff_with_no_hunks_clears_the_callers_source() {
 
 /// [`setup`] with `'inline` on, then the [`render_probe_source`] commands.
 fn setup_inline_with_probes(tmp: &Path) -> (Editor, RealRuntimeDirs) {
-    let (mut ed, guard) = setup(tmp, Some(r#"(hash 'signs #t 'inline #t)"#));
+    let (mut ed, guard) = setup(
+        tmp,
+        Some(r#"(hashmap (make-default-comparator) 'signs #t 'inline #t)"#),
+    );
     let mut host = ed.scripting.take().expect("setup() installs a host");
     eval_with_real_host(
         &mut ed,
@@ -962,7 +970,10 @@ fn show_inline_diff_with_a_non_string_ref_raises() {
 fn bare_toggle_off_clears_only_that_rendering() {
     // `setup()`'s claim must be held before any `git` spawn below.
     let tmp = tempfile::tempdir().unwrap();
-    let (mut ed, _guard) = setup(tmp.path(), Some(r#"(hash 'signs #t 'inline #t)"#));
+    let (mut ed, _guard) = setup(
+        tmp.path(),
+        Some(r#"(hashmap (make-default-comparator) 'signs #t 'inline #t)"#),
+    );
 
     let repo = tempfile::tempdir().unwrap();
     git_init(repo.path());
@@ -997,7 +1008,10 @@ fn bare_toggle_off_clears_only_that_rendering() {
 fn explicit_ref_toggle_sets_ref_and_re_renders_the_other_enabled_rendering() {
     // `setup()`'s claim must be held before any `git` spawn below.
     let tmp = tempfile::tempdir().unwrap();
-    let (mut ed, _guard) = setup(tmp.path(), Some(r#"(hash 'signs #t 'inline #f)"#));
+    let (mut ed, _guard) = setup(
+        tmp.path(),
+        Some(r#"(hashmap (make-default-comparator) 'signs #t 'inline #f)"#),
+    );
 
     let repo = tempfile::tempdir().unwrap();
     git_init(repo.path());
@@ -1265,7 +1279,10 @@ fn a_bad_explicit_ref_warns_only_for_the_command_that_gave_it() {
 fn saving_keeps_the_cached_blob_until_the_editor_regains_focus() {
     // `setup()`'s claim must be held before any `git` spawn below.
     let tmp = tempfile::tempdir().unwrap();
-    let (mut ed, _guard) = setup(tmp.path(), Some(r#"(hash 'inline #t)"#));
+    let (mut ed, _guard) = setup(
+        tmp.path(),
+        Some(r#"(hashmap (make-default-comparator) 'inline #t)"#),
+    );
 
     let repo = tempfile::tempdir().unwrap();
     git_init(repo.path());
@@ -1402,8 +1419,10 @@ fn git_branch_element_shows_current_branch_for_the_focused_buffer() {
 #[test]
 fn git_branch_element_uses_the_icon_style_when_configured() {
     let tmp = tempfile::tempdir().unwrap();
-    let (mut ed, _guard) =
-        setup_with_git_branch_config(tmp.path(), Some("(hash 'branch-style 'icon)"));
+    let (mut ed, _guard) = setup_with_git_branch_config(
+        tmp.path(),
+        Some("(hashmap (make-default-comparator) 'branch-style 'icon)"),
+    );
 
     let (_repo, path) = commit_and_checkout("f.txt", "one\ntwo\nthree\n", "feature-x");
     open(&mut ed, &path);
@@ -1418,9 +1437,9 @@ fn bad_branch_style_fails_plugin_load_with_prefixed_error() {
         guard.dirs(),
         &format!(
             "(load-plugin! \"core:stdlib\")\n{}",
-            hume_scripting::testing::eager_load_scm(
+            eager_load_source(
                 "core:git-diff",
-                Some("(hash 'branch-style 'bogus)")
+                Some("(hashmap (make-default-comparator) 'branch-style 'bogus)")
             )
         ),
         "git-diff",
@@ -1549,7 +1568,7 @@ fn git_branch_element_activates_when_placed_after_open() {
     eval_with_real_host(
         &mut ed,
         &mut host,
-        r#"(set-option! "statusline" (hash 'left '("custom:git-branch") 'center '() 'right '()))"#,
+        r#"(set-option! "statusline" (hashmap (make-default-comparator) 'left '("custom:git-branch") 'center '() 'right '()))"#,
         tmp.path(),
     );
     ed.scripting = Some(host);
@@ -1563,7 +1582,10 @@ fn git_branch_element_activates_when_placed_after_open() {
 fn config_flips_default_signs_and_inline() {
     // `setup()`'s claim must be held before any `git` spawn below.
     let tmp = tempfile::tempdir().unwrap();
-    let (mut ed, _guard) = setup(tmp.path(), Some(r#"(hash 'signs #f 'inline #t)"#));
+    let (mut ed, _guard) = setup(
+        tmp.path(),
+        Some(r#"(hashmap (make-default-comparator) 'signs #f 'inline #t)"#),
+    );
 
     let repo = tempfile::tempdir().unwrap();
     git_init(repo.path());
@@ -1597,7 +1619,10 @@ fn bad_config_value_fails_plugin_load_with_prefixed_error() {
         guard.dirs(),
         &format!(
             "(load-plugin! \"core:stdlib\")\n{}",
-            hume_scripting::testing::eager_load_scm("core:git-diff", Some("(hash 'signs \"yes\")"))
+            eager_load_source(
+                "core:git-diff",
+                Some("(hashmap (make-default-comparator) 'signs \"yes\")")
+            )
         ),
         "git-diff",
         &["must be #t or #f"],
@@ -1613,7 +1638,7 @@ fn missing_stdlib_errors_at_load() {
     // No `(load-plugin! "core:stdlib")`: the test covers its absence.
     assert_core_plugin_load_fails(
         guard.dirs(),
-        r#"(load-plugin! "core:git-diff") (%activate-plugin-inline! "core:git-diff" #f)"#,
+        r#"(load-plugin! "core:git-diff") (activate-after-init! "core:git-diff" #f)"#,
         "git-diff",
         &["unknown command: stdlib/config-boolean"],
     );
@@ -1715,7 +1740,10 @@ fn the_first_signs_toggle_on_an_untracked_buffer_turns_signs_on() {
 #[test]
 fn toggling_signs_on_after_both_renderings_were_off_paints_the_current_diff() {
     let tmp = tempfile::tempdir().unwrap();
-    let (mut ed, _guard) = setup(tmp.path(), Some(r#"(hash 'signs #f 'inline #f)"#));
+    let (mut ed, _guard) = setup(
+        tmp.path(),
+        Some(r#"(hashmap (make-default-comparator) 'signs #f 'inline #f)"#),
+    );
     let repo = dirty_six_line_repo();
     let bid = open(&mut ed, &repo.path().join("f.txt"));
     ed.settle();
@@ -1747,7 +1775,7 @@ fn drawing_another_sources_hunks_while_signs_wait_for_a_fetch_paints_no_old_sign
     let tmp = tempfile::tempdir().unwrap();
     let (mut ed, _guard) = setup_with_source(
         tmp.path(),
-        Some(r#"(hash 'signs #f 'inline #f)"#),
+        Some(r#"(hashmap (make-default-comparator) 'signs #f 'inline #f)"#),
         &render_probe_source("(list)"),
     );
     let repo = dirty_six_line_repo();
@@ -1799,7 +1827,7 @@ fn releasing_a_source_right_after_an_edit_draws_the_inline_diff_of_the_current_t
     let tmp = tempfile::tempdir().unwrap();
     let (mut ed, _guard) = setup_with_source(
         tmp.path(),
-        Some(r#"(hash 'signs #f 'inline #t)"#),
+        Some(r#"(hashmap (make-default-comparator) 'signs #f 'inline #t)"#),
         &render_probe_source("(list)"),
     );
     let repo = dirty_six_line_repo();
@@ -1875,16 +1903,15 @@ fn a_ref_that_looks_like_a_git_option_is_not_run_as_one() {
 }
 
 /// Places the `custom:git-branch` statusline element.
-const BRANCH_PLACED: &str =
-    r#"(set-option! "statusline" (hash 'left '("custom:git-branch") 'center '() 'right '()))"#;
+const BRANCH_PLACED: &str = r#"(set-option! "statusline" (hashmap (make-default-comparator) 'left '("custom:git-branch") 'center '() 'right '()))"#;
 
 /// Init source loading `core:git-diff`, with `config`, declared for Rust
 /// buffers only.
 fn rust_only_git_diff(config: Option<&str>) -> String {
     format!(
-        "(%define-language! \"rust\" '(\"rs\") '() '())\n\
+        "(define-language! \"rust\" '(\"rs\") '() '())\n\
          (declare-plugin! \"core:git-diff\" #:languages '(\"rust\"))\n{}",
-        hume_scripting::testing::eager_load_scm("core:git-diff", config)
+        eager_load_source("core:git-diff", config)
     )
 }
 
@@ -1908,7 +1935,9 @@ fn a_buffer_leaving_git_diffs_languages_loses_its_marks() {
         tmp.path(),
         &format!(
             "{}\n{BRANCH_PLACED}",
-            rust_only_git_diff(Some("(hash 'signs #t 'inline #t)"))
+            rust_only_git_diff(Some(
+                "(hashmap (make-default-comparator) 'signs #t 'inline #t)"
+            ))
         ),
     );
     let (_repo, path) = commit_and_checkout("f.rs", "one\ntwo\nthree\n", "topic");

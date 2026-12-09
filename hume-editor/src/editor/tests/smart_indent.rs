@@ -8,7 +8,6 @@
 use super::*;
 use hume_core::{OptionalQuery, QueryFiles};
 use hume_editing::tab_style::TabStyle;
-use hume_scripting::ScriptingHost;
 use pretty_assertions::assert_eq;
 use test_fixtures::{grammar_query_path, require_grammars, require_helix_query};
 
@@ -412,7 +411,7 @@ fn enter_in_a_fenced_block_starts_from_the_fences_indent() {
         };
         attach_fixture_grammar_with(&mut ed, name, symbol, &queries);
     }
-    ed.scripting = Some(ScriptingHost::for_testing(&Dirs::none()));
+    ed.scripting = Some(bare_host(&Dirs::none()));
     let lang = ed.state.config.languages.intern("markdown");
     ed.set_buffer_language(bid, Some(lang)).expect_open();
     ed.reparse_stale_buffers();
@@ -576,7 +575,7 @@ fn a_completion_trigger_sees_the_dedented_line() {
              (lambda (id pane prefix)
                (set! brace-calls (+ brace-calls 1))
                (log! 'warning (buffer-text pane))
-               (completion-emit! id (list (hash "label" (string-append "brace" (number->string brace-calls))))))
+               (completion-emit! id (list (hashmap (make-default-comparator) "label" (string-append "brace" (number->string brace-calls))))))
              #:target 'buffer)
            (set-completion-triggers! "rust" "brace" (list #\}))"#,
     );

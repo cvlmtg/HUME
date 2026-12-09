@@ -1,6 +1,6 @@
 use super::*;
+use crate::ScriptValue;
 use crate::attribution::PluginId;
-use steel::rvals::SteelVal;
 
 fn pid(s: &str) -> EntryId {
     EntryId::main(PluginId::parse(s).unwrap())
@@ -8,7 +8,7 @@ fn pid(s: &str) -> EntryId {
 
 /// A handler whose proc is the integer `n`.
 fn handler(n: isize) -> Callback {
-    Callback::for_test(crate::ScriptValue::Int(n as i64))
+    Callback::for_test(ScriptValue::Int(n as i64))
 }
 
 /// The body `id` names, as the activation a registration belongs to.
@@ -24,8 +24,8 @@ fn scoped(langs: &[&str]) -> BufferVisibility {
     BufferVisibility::declared(langs.iter().map(|l| l.to_string()).collect())
 }
 
-fn procs<'a>(entries: impl Iterator<Item = &'a HookEntry>) -> Vec<SteelVal> {
-    entries.map(|e| e.handler.proc().value().clone()).collect()
+fn procs<'a>(entries: impl Iterator<Item = &'a HookEntry>) -> Vec<ScriptValue> {
+    entries.map(|e| e.handler.proc().read_for_test()).collect()
 }
 
 fn keys(ks: &[&str]) -> Option<Box<[String]>> {
@@ -75,12 +75,12 @@ fn remove_registered_in_removes_only_that_bodys_entries() {
 
     reg.remove_registered_in(&pid("core:a"));
 
-    let survivors: Vec<SteelVal> = reg
+    let survivors: Vec<ScriptValue> = reg
         .handlers_for("on-buffer-save")
         .iter()
-        .map(|e| e.handler.proc().value().clone())
+        .map(|e| e.handler.proc().read_for_test())
         .collect();
-    assert_eq!(survivors, vec![SteelVal::IntV(2), SteelVal::IntV(3)]);
+    assert_eq!(survivors, vec![ScriptValue::Int(2), ScriptValue::Int(3)]);
 }
 
 /// A handler registered for one hook name is not returned for another.
@@ -123,10 +123,10 @@ fn unkeyed_entry_matches_any_key() {
     let matched = |key| procs(reg.matching("ev", key, Audience::Everyone));
     assert_eq!(
         matched(Some("a")),
-        vec![SteelVal::IntV(1), SteelVal::IntV(2)]
+        vec![ScriptValue::Int(1), ScriptValue::Int(2)]
     );
-    assert_eq!(matched(Some("z")), vec![SteelVal::IntV(2)]);
-    assert_eq!(matched(None), vec![SteelVal::IntV(2)]);
+    assert_eq!(matched(Some("z")), vec![ScriptValue::Int(2)]);
+    assert_eq!(matched(None), vec![ScriptValue::Int(2)]);
 }
 
 /// Rollback removes a keyed entry like any other, so a failed plugin's
@@ -165,11 +165,11 @@ fn seeing_skips_an_entry_scoped_to_another_language() {
 
     assert_eq!(
         procs(reg.matching("ev", None, Audience::Seeing(Some("markdown")))),
-        vec![SteelVal::IntV(2)]
+        vec![ScriptValue::Int(2)]
     );
     assert_eq!(
         procs(reg.matching("ev", None, Audience::Seeing(Some("rust")))),
-        vec![SteelVal::IntV(1), SteelVal::IntV(2)]
+        vec![ScriptValue::Int(1), ScriptValue::Int(2)]
     );
 }
 
@@ -186,7 +186,7 @@ fn everyone_reaches_every_entry() {
     );
     assert_eq!(
         procs(reg.matching("ev", None, Audience::Everyone)),
-        vec![SteelVal::IntV(1)]
+        vec![ScriptValue::Int(1)]
     );
 }
 

@@ -159,7 +159,7 @@ impl<'a> CommandHost for EditorHostImpl<'a> {
                 "{name} is not a native command; use call! instead of call-native!"
             ));
         };
-        // `count` came from `parse_native_args`, which decodes a Steel-side
+        // `count` came from `parse_native_args`, which decodes a script-side
         // count of 0 to `Count::UNTYPED`, the script's way of asking for "as if no
         // count was typed" (move-down/move-up read this as visual-line
         // movement instead of buffer-line movement).

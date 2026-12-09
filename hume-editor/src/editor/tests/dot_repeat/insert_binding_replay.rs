@@ -143,7 +143,7 @@ fn native_command_bound_mid_insert_does_not_hijack_the_recorded_change() {
 }
 
 /// `.` must re-run the Insert-key binding itself, not a frozen native
-/// command name it happened to `call!`: a Steel binding armed with
+/// command name it happened to `call!`: a Scheme binding armed with
 /// `set-register-prefix!` before its `call!` must arm that same register
 /// again on replay, at the new site, rather than always writing wherever
 /// the very first run wrote.

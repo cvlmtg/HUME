@@ -1,4 +1,4 @@
-//! `EditorHostImpl`'s background work with a Steel callback
+//! `EditorHostImpl`'s background work with a script callback
 //! (`spawn-async!`, `path-programs`, `cancel-async!`).
 
 use std::path::PathBuf;

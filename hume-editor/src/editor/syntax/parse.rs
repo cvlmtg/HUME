@@ -112,7 +112,7 @@ impl Editor {
     /// Install every parse result the worker has finished.
     ///
     /// Two callers, both on `Editor` because loading a grammar's bundled
-    /// data needs the Steel engine: the per-frame
+    /// data needs the script host: the per-frame
     /// [`Self::reparse_stale_buffers`] below, and `Editor::run`'s loop
     /// immediately before it dispatches a terminal event. The second exists
     /// because a key already buffered when a parse completes consumes the
@@ -147,7 +147,7 @@ impl Editor {
     /// Read the bundled data file of every language given a grammar since the
     /// last call. [`Self::install_parse_results`] runs it before each key's
     /// dispatch and before each frame's parse requests. The read needs the
-    /// Steel engine, which a command does not have, and a command's own parse
+    /// script host, which a command does not have, and a command's own parse
     /// (`ensure_syntax_current`) can build an injected layer: a language read
     /// only once its layer appeared would reach that command without its data.
     /// So every registered grammar's file is read, at startup for every

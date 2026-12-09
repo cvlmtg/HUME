@@ -163,7 +163,7 @@ fn declared_plugin_ref(
 /// none was passed. See [`plugins::plugin_config`].
 fn plugin_config(ctx: &mut ScriptCtx<'_>, heap: &mut Heap, _: &[Value]) -> Result<Value, Error> {
     Ok(match plugins::plugin_config(ctx).map_err(raise)? {
-        Some(config) => heap.rooted(config.scheme()),
+        Some(config) => convert::held(heap, &config),
         None => heap.alloc_hashmap(&[]),
     })
 }

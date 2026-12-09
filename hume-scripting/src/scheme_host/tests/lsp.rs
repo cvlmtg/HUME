@@ -240,7 +240,8 @@ fn a_language_server_list_is_queued_at_its_tier_and_false_clears_it() {
             r#"(set-language-servers! "rust" (list "ra" {} {}))
                (set-default-language-servers! "rust" #f)"#,
             hash("'name \"lint\" 'only-features '(hover format)"),
-            hash("'name \"fmt\" 'except-features '(completion)"),
+            // A data file spells a feature as a string.
+            hash("'name \"fmt\" 'except-features '(\"completion\")"),
         ),
     );
     let [

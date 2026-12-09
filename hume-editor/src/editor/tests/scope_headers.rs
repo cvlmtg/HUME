@@ -625,11 +625,11 @@ fn buffer_viewport_ranges_name_the_header_lines_apart() {
             &mut ed,
             tmp.path(),
             r#"(let ([shown (buffer-viewport-ranges bid)])
-                 (if (and (equal? (hash-ref shown 'ranges) (list (viewport-range bid)))
-                          (equal? (hash-ref shown 'headers)
-                                  (list (hash 'start-line 0 'end-line 2))))
+                 (if (and (equal? (hashmap-ref shown 'ranges) (list (viewport-range bid)))
+                          (equal? (hashmap-ref shown 'headers)
+                                  (list (hashmap (make-default-comparator) 'start-line 0 'end-line 2))))
                      "headers apart"
-                     (to-string shown)))"#
+                     (text-of shown)))"#
         ),
         "headers apart"
     );
@@ -661,7 +661,7 @@ fn buffer_viewport_ranges_leave_out_header_lines_a_range_covers() {
         log_probe(
             &mut ed,
             tmp.path(),
-            r#"(to-string (hash-ref (buffer-viewport-ranges bid) 'headers))"#
+            r#"(text-of (hashmap-ref (buffer-viewport-ranges bid) 'headers))"#
         ),
         "()"
     );
@@ -703,12 +703,12 @@ fn buffer_viewport_ranges_join_header_lines_across_panes() {
         log_probe(
             &mut ed,
             tmp.path(),
-            r#"(let ([headers (hash-ref (buffer-viewport-ranges bid) 'headers)])
+            r#"(let ([headers (hashmap-ref (buffer-viewport-ranges bid) 'headers)])
                  (if (equal? headers
-                             (list (hash 'start-line 0 'end-line 2)
-                                   (hash 'start-line 34 'end-line 35)))
+                             (list (hashmap (make-default-comparator) 'start-line 0 'end-line 2)
+                                   (hashmap (make-default-comparator) 'start-line 34 'end-line 35)))
                      "joined"
-                     (to-string headers)))"#
+                     (text-of headers)))"#
         ),
         "joined"
     );
@@ -735,7 +735,7 @@ fn viewport_range_starts_on_the_line_under_the_first_header_row() {
         log_probe(
             &mut ed,
             tmp.path(),
-            r#"(number->string (hash-ref (viewport-range bid) 'start-line))"#
+            r#"(number->string (hashmap-ref (viewport-range bid) 'start-line))"#
         ),
         top_line(&ed, pid).to_string()
     );
@@ -986,8 +986,8 @@ fn on_viewport_change_hands_the_header_lines_to_its_handler() {
         r#"(define seen "none")
            (register-hook! 'on-viewport-change
              (lambda (pane range headers)
-               (set! seen (to-string (map (lambda (r) (list (hash-ref r 'start-line)
-                                                            (hash-ref r 'end-line)))
+               (set! seen (text-of (map (lambda (r) (list (hashmap-ref r 'start-line)
+                                                            (hashmap-ref r 'end-line)))
                                           headers)))))"#,
     );
     wheel_down(&mut ed, pid, 10);

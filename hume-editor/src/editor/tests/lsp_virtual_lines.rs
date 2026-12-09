@@ -38,7 +38,7 @@ fn virtual_line_renders_after_its_anchor_line() {
         tmp.path(),
         r#"(define-typed-command! "go" "" (lambda (bid)
              (set-virtual-lines! bid "linter"
-               (list (hash 'line 0 'text "^ unused variable" 'scope "diagnostic.warning")))))"#,
+               (list (hashmap (make-default-comparator) 'line 0 'text "^ unused variable" 'scope "diagnostic.warning")))))"#,
     );
     type_cmd(&mut ed, ":go");
     let _ = bid;
@@ -68,7 +68,7 @@ fn scroll_over_a_virtual_line_pushes_the_next_line_down_correctly() {
         tmp.path(),
         r#"(define-typed-command! "go" "" (lambda (bid)
              (set-virtual-lines! bid "linter"
-               (list (hash 'line 0 'text "hint")))))"#,
+               (list (hashmap (make-default-comparator) 'line 0 'text "hint")))))"#,
     );
     type_cmd(&mut ed, ":go");
 
@@ -104,7 +104,7 @@ fn before_anchored_virtual_line_renders_above_its_line() {
         tmp.path(),
         r#"(define-typed-command! "go" "" (lambda (bid)
              (set-virtual-lines! bid "git-diff"
-               (list (hash 'line 1 'side 'before 'text "- deleted line")))))"#,
+               (list (hashmap (make-default-comparator) 'line 1 'side 'before 'text "- deleted line")))))"#,
     );
     type_cmd(&mut ed, ":go");
 
@@ -127,8 +127,8 @@ fn per_segment_scopes_style_the_virtual_lines_text() {
         tmp.path(),
         r#"(define-typed-command! "go" "" (lambda (bid)
              (set-virtual-lines! bid "linter"
-               (list (hash 'line 0 'text "let x"
-                           'segments (list (hash 'start-char-col 0 'end-char-col 3 'scope "keyword") (hash 'start-char-col 4 'end-char-col 5 'scope "string")))))))"#,
+               (list (hashmap (make-default-comparator) 'line 0 'text "let x"
+                           'segments (list (hashmap (make-default-comparator) 'start-char-col 0 'end-char-col 3 'scope "keyword") (hashmap (make-default-comparator) 'start-char-col 4 'end-char-col 5 'scope "string")))))))"#,
     );
     type_cmd(&mut ed, ":go");
 
@@ -150,8 +150,8 @@ fn scope_becomes_the_line_s_base_scope_segments_stay_sparse() {
         tmp.path(),
         r#"(define-typed-command! "go" "" (lambda (bid)
              (set-virtual-lines! bid "linter"
-               (list (hash 'line 0 'text "abcdef" 'scope "base"
-                           'segments (list (hash 'start-char-col 2 'end-char-col 4 'scope "kw")))))))"#,
+               (list (hashmap (make-default-comparator) 'line 0 'text "abcdef" 'scope "base"
+                           'segments (list (hashmap (make-default-comparator) 'start-char-col 2 'end-char-col 4 'scope "kw")))))))"#,
     );
     type_cmd(&mut ed, ":go");
 
@@ -186,7 +186,7 @@ fn no_segments_yields_an_empty_segment_list() {
         tmp.path(),
         r#"(define-typed-command! "go" "" (lambda (bid)
              (set-virtual-lines! bid "linter"
-               (list (hash 'line 0 'text "hint" 'scope "base")))))"#,
+               (list (hashmap (make-default-comparator) 'line 0 'text "hint" 'scope "base")))))"#,
     );
     type_cmd(&mut ed, ":go");
 
@@ -216,7 +216,7 @@ fn no_scope_falls_back_to_ui_virtual_as_the_base_scope() {
         tmp.path(),
         r#"(define-typed-command! "go" "" (lambda (bid)
              (set-virtual-lines! bid "linter"
-               (list (hash 'line 0 'text "hint")))))"#,
+               (list (hashmap (make-default-comparator) 'line 0 'text "hint")))))"#,
     );
     type_cmd(&mut ed, ":go");
 
@@ -266,7 +266,7 @@ fn generic_virtual_line_with_no_scope_tints_the_full_row_when_ui_virtual_has_a_b
         tmp.path(),
         r#"(define-typed-command! "go" "" (lambda (bid)
              (set-virtual-lines! bid "linter"
-               (list (hash 'line 0 'text "V" 'side 'before)))))"#,
+               (list (hashmap (make-default-comparator) 'line 0 'text "V" 'side 'before)))))"#,
     );
     type_cmd(&mut ed, ":go");
 
@@ -302,7 +302,7 @@ fn virtual_line_background_tints_gutter_content_and_trailing_cells() {
         &format!(
             r#"(define-typed-command! "go" "" (lambda (bid)
                  (set-virtual-lines! bid "git-diff"
-                   (list (hash 'line 0 'text "V" 'side 'before 'scope "{TINT_SCOPE}")))))"#
+                   (list (hashmap (make-default-comparator) 'line 0 'text "V" 'side 'before 'scope "{TINT_SCOPE}")))))"#
         ),
     );
     type_cmd(&mut ed, ":go");
@@ -351,7 +351,7 @@ fn virtual_line_with_empty_text_still_renders_its_background_bar() {
         &format!(
             r#"(define-typed-command! "go" "" (lambda (bid)
                  (set-virtual-lines! bid "git-diff"
-                   (list (hash 'line 0 'text "" 'side 'before 'scope "{TINT_SCOPE}")))))"#
+                   (list (hashmap (make-default-comparator) 'line 0 'text "" 'side 'before 'scope "{TINT_SCOPE}")))))"#
         ),
     );
     type_cmd(&mut ed, ":go");
@@ -384,8 +384,8 @@ fn segments_touching_both_ends_yield_no_zero_length_filler() {
         tmp.path(),
         r#"(define-typed-command! "go" "" (lambda (bid)
              (set-virtual-lines! bid "linter"
-               (list (hash 'line 0 'text "abcdef"
-                           'segments (list (hash 'start-char-col 0 'end-char-col 3 'scope "a") (hash 'start-char-col 3 'end-char-col 6 'scope "b")))))))"#,
+               (list (hashmap (make-default-comparator) 'line 0 'text "abcdef"
+                           'segments (list (hashmap (make-default-comparator) 'start-char-col 0 'end-char-col 3 'scope "a") (hashmap (make-default-comparator) 'start-char-col 3 'end-char-col 6 'scope "b")))))))"#,
     );
     type_cmd(&mut ed, ":go");
 

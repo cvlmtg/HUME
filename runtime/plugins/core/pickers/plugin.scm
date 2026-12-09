@@ -42,7 +42,7 @@
 ;; ── Git-modified-files picker ────────────────────────────────────────────────
 
 (define (pickers/status-path entry)
-  (substring entry 3))
+  (string-copy entry 3))
 
 ;;; See README.md's "Rows".
 (define (pickers/status-span i c)
@@ -51,16 +51,17 @@
                      [(char=? c #\space) #f]
                      [else "diff.delta"])])
     (if scope
-        (list (hash 'start-char i 'end-char (+ i 1) 'scope scope 'selected-scope "ui.text.focus"))
+        (list (hashmap (make-default-comparator) 'start-char i 'end-char (+ i 1) 'scope scope 'selected-scope "ui.text.focus"))
         '())))
 
 (define (pickers/git-row entry budget)
-  (hash 'text (if (< budget 4)
-                  entry
-                  (string-append (substring entry 0 3)
-                                 (string-fit (pickers/status-path entry) (- budget 3) 'head)))
-        'spans (append (pickers/status-span 0 (string-ref entry 0))
-                       (pickers/status-span 1 (string-ref entry 1)))))
+  (hashmap (make-default-comparator)
+           'text (if (< budget 4)
+                     entry
+                     (string-append (substring entry 0 3)
+                                    (string-fit (pickers/status-path entry) (- budget 3) 'head)))
+           'spans (append (pickers/status-span 0 (string-ref entry 0))
+                          (pickers/status-span 1 (string-ref entry 1)))))
 
 (define-command! "pickers/git-modified"
   "Fuzzy-pick a file with staged or unstaged git changes and open it."
@@ -84,14 +85,17 @@
         [buffer (cdr row)])
     (cond [(not (buffer-live? buffer)) text]
           [(buffer-dirty? buffer)
-           (hash 'text text
-                 'spans (list (hash 'start-char 0 'end-char (string-length text)
-                                    'scope "diagnostic.warning.message-text"
-                                    'selected-scope "diagnostic.warning.message"))
-                 'selected-scope "diagnostic.warning.message")]
+           (hashmap (make-default-comparator)
+                    'text text
+                    'spans (list (hashmap (make-default-comparator)
+                                          'start-char 0 'end-char (string-length text)
+                                          'scope "diagnostic.warning.message-text"
+                                          'selected-scope "diagnostic.warning.message"))
+                    'selected-scope "diagnostic.warning.message")]
           [(equal? (buffer-key buffer) current)
-           (hash 'text text
-                 'spans (list (hash 'start-char 0 'end-char (string-length text) 'scope "markup.bold")))]
+           (hashmap (make-default-comparator)
+                    'text text
+                    'spans (list (hashmap (make-default-comparator) 'start-char 0 'end-char (string-length text) 'scope "markup.bold")))]
           [else text])))
 
 (define-command! "pickers/buffers"

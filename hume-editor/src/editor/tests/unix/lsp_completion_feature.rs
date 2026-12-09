@@ -8,7 +8,7 @@
 // Loads the real shipped `core:lsp` plugin in place (`RealRuntimeDirs`).
 //
 // Not on Windows: Scheme require strings embed OS paths; backslashes are not
-// escaped in Steel string literals (same constraint as tests/plugins.rs).
+// escaped in Scheme string literals (same constraint as tests/plugins.rs).
 
 use super::*;
 use crate::editor::tests::lsp_rig::stop_server;
@@ -435,8 +435,8 @@ fn resolved_additional_edits_land_through_the_accept_edit_on_the_same_line() {
     // `key_enter()` runs accept synchronously (main edit lands, resolve
     // request sent); the single `settle()` below drains the scripted
     // backend's already-queued response and runs the (plain Rust, not
-    // Steel-queued) resolve callback inline, so no second drain round needed,
-    // unlike a Steel `lsp-request!` callback which only queues on response.
+    // script-queued) resolve callback inline, so no second drain round needed,
+    // unlike a Scheme `lsp-request!` callback which only queues on response.
     ed.feed_key(key_enter());
     settle(&mut ed);
 
@@ -616,7 +616,7 @@ fn completion_resolve_goes_to_the_items_origin_server() {
     let init = format!(
         r#"{}
 (register-lsp-server! "ra-lint" #:command "ra-lint")
-(set-language-servers! "rust" (list (hash 'name "rust-analyzer" 'except-features '(completion)) "ra-lint"))"#,
+(set-language-servers! "rust" (list (hashmap (make-default-comparator) 'name "rust-analyzer" 'except-features '(completion)) "ra-lint"))"#,
         core_lsp_init(None)
     );
     let mut rig = LspRig::drained(

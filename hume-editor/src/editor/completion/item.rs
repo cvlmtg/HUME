@@ -17,7 +17,7 @@ use hume_scripting::json::{JsonHandle, WireOrigin};
 /// One item, decoded from a `textDocument/completion` response element.
 /// `insert_text`/`text_edit` have snippet syntax (`${n:default}`, `$n`)
 /// already stripped when the server declared `insertTextFormat: Snippet`;
-/// see [`strip_snippet`]. `raw` keeps the pristine, unstripped JSON (Steel's
+/// see [`strip_snippet`]. `raw` keeps the pristine, unstripped JSON (the
 /// `on-completion-accept` hook and `completionItem/resolve` both see the
 /// server's original text). `None` for a non-LSP item with no real wire
 /// payload ([`Self::plain`]).
@@ -49,10 +49,10 @@ pub(in crate::editor) struct CompletionItem {
     pub(super) token_group: Option<u32>,
     /// The full response item, unparsed: a child handle sharing the
     /// original response's root `Arc`, handed to `on-completion-accept` so
-    /// Steel can read `data` or any other field this store doesn't parse,
+    /// Scheme can read `data` or any other field this store doesn't parse,
     /// without Rust needing to grow a reader for every LSP field a feature
     /// might eventually want. The *pristine* item (snippet
-    /// syntax included). Steel/resolve should see exactly what the server
+    /// syntax included). Scheme/resolve should see exactly what the server
     /// sent, not this store's stripped/narrowed projection.
     pub(super) raw: Option<JsonHandle>,
 }
@@ -351,7 +351,7 @@ impl CompletionItem {
     /// `source` is the contributing source's name. `session.rs` pairs each
     /// item with its source's index into its own source list rather than
     /// storing the name on `Self`, so the caller (the only one that knows
-    /// it) passes it in for the Steel-visible `"source"` key
+    /// it) passes it in for the script-visible `"source"` key
     /// `completion-top` surfaces.
     pub(super) fn to_json(&self, source: &str) -> serde_json::Value {
         serde_json::json!({

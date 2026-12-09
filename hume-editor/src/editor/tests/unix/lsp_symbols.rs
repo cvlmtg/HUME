@@ -3,7 +3,7 @@
 // (`RealRuntimeDirs`).
 //
 // Not on Windows: Scheme require strings embed OS paths; backslashes are not
-// escaped in Steel string literals (same constraint as tests/plugins.rs).
+// escaped in Scheme string literals (same constraint as tests/plugins.rs).
 
 use std::path::Path;
 

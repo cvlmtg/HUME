@@ -169,7 +169,7 @@ fn language_trigger_one_to_many_activates_all() {
     .unwrap();
 
     let mut ed = editor_from("-[a]>b c d\n");
-    let mut host = ScriptingHost::for_testing(&Dirs {
+    let mut host = bare_host(&Dirs {
         data: Some(dir.path().to_path_buf()),
         ..Dirs::none()
     });
@@ -337,7 +337,7 @@ fn language_wildcard_and_specific_entry_coexist() {
     .unwrap();
 
     let mut ed = editor_from("-[a]>b c d\n");
-    let mut host = ScriptingHost::for_testing(&Dirs {
+    let mut host = bare_host(&Dirs {
         data: Some(dir.path().to_path_buf()),
         ..Dirs::none()
     });
@@ -433,7 +433,7 @@ fn start_with_rust_plugin(
     args: &[&str],
 ) -> (Editor, (ReloadFixture, tempfile::TempDir)) {
     let fixture = ReloadFixture::new(
-        r#"(%define-language! "rust" '("rs") '() '())
+        r#"(define-language! "rust" '("rs") '() '())
            (declare-plugin! "user/rusty" #:languages '("rust"))"#,
     );
     let plugin_dir = fixture.data_dir.join("plugins/user/rusty");
@@ -535,14 +535,14 @@ fn a_plugin_the_startup_file_activates_edits_it_after_its_history_is_restored() 
     type_cmd(&mut first, ":w");
 
     let fixture = ReloadFixture::new(
-        r#"(%define-language! "notes" '("txt") '() '())
+        r#"(define-language! "notes" '("txt") '() '())
            (declare-plugin! "user/stamp" #:languages '("notes"))"#,
     );
     let plugin_dir = fixture.data_dir.join("plugins/user/stamp");
     std::fs::create_dir_all(&plugin_dir).unwrap();
     std::fs::write(
         plugin_dir.join("plugin.scm"),
-        r#"(edit-text! (focused-pane) (list (hash 'start-char 0 'end-char 0 'text "// ")))"#,
+        r#"(edit-text! (focused-pane) (list (hashmap (make-default-comparator) 'start-char 0 'end-char 0 'text "// ")))"#,
     )
     .unwrap();
     let cwd = AbsolutePath::canonicalize(disk.dir.path()).unwrap();

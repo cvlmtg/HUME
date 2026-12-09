@@ -91,6 +91,14 @@ mod visual_move;
 pub(in crate::editor) use scripting::ConfigPath;
 use scripting::theme_search_paths;
 
+/// A scripting host with no editor, for a test that drives one against a
+/// stand-in host: its scripts read a clock of its own, and its directories
+/// are those of `dirs`.
+#[cfg(any(test, feature = "test-util"))]
+pub fn script_host(dirs: &hume_platform::dirs::Dirs) -> hume_scripting::SchemeHost {
+    hume_scripting::SchemeHost::new(clock::Clock::default(), dirs, &hume_core::OsWait::default())
+}
+
 pub(in crate::editor) use minibuf::MiniBuffer;
 
 use message_log::{MessageLog, MessagesView, StatusMsg};
@@ -104,9 +112,9 @@ pub(in crate::editor) use hume_engine::types::EditorMode as Mode;
 use self::inline_output::InlineOutput;
 use self::tui::Tui;
 
-/// Every field a Steel builtin, `set-option!`, or `init.scm` can write that
+/// Every field a builtin, `set-option!`, or `init.scm` can write that
 /// goes back to its compiled-in default on `:reload-config`, plus every
-/// deferred-call queue rooted in the outgoing Steel engine.
+/// deferred-call queue rooted in the outgoing script host.
 ///
 /// `Editor::reset_config_state` replaces it whole, so a field added here
 /// resets with no second place to remember. State that survives a reload
@@ -120,7 +128,7 @@ pub(crate) struct ConfigState {
     /// `keymap`.
     pub(in crate::editor) local_keymaps: LocalKeymaps,
     /// Registry of all mappable commands (motions, selections, edits), plus
-    /// every `%define-command!`/`%declare-plugin!` dynamic and lazy entry.
+    /// every `define-command!`/`declare-plugin!` dynamic and lazy entry.
     pub(in crate::editor) registry: CommandRegistry,
     /// Every completion source, native or script-registered, keyed by name.
     /// `TypedCommand.completer` names a `Minibuf` entry here, and an
@@ -132,7 +140,7 @@ pub(crate) struct ConfigState {
     /// with no set has no entry. An attachment-scoped set lives on the
     /// attachment instead.
     pub(in crate::editor) triggers: rustc_hash::FxHashMap<Box<str>, triggers::TriggerTable>,
-    /// Steel-writable decoration stores (inlay hints, signs, virtual
+    /// script-writable decoration stores (inlay hints, signs, virtual
     /// lines, EOL text, extra highlights, line backgrounds). The render
     /// providers read these.
     pub(in crate::editor) decorations: hume_decorations::DecorationStores,
@@ -151,7 +159,7 @@ pub(crate) struct ConfigState {
     /// The styles `set-scope-styles!` set, layered onto every theme
     /// `theme::install_theme` installs.
     pub(in crate::editor) scope_styles: hume_engine::theme::scope_styles::ScopeStyles,
-    /// Deferred Steel work: events queued during command dispatch
+    /// Deferred script work: events queued during command dispatch
     /// (`EditorState::queue_event`) and closure completions
     /// (`EditorState::queue_script_call` and its siblings), drained in FIFO
     /// order by `Editor::settle`. No item is evaluated inline during command
@@ -161,12 +169,12 @@ pub(crate) struct ConfigState {
     /// `Editor::detect_pending_languages`. Detection needs `self.scripting`
     /// for lazy-plugin activation, which the buffer-open paths holding only
     /// `&mut EditorState` lack, so they queue the id here. Every
-    /// `drain_pending_work` pass and every Steel eval's
+    /// `drain_pending_work` pass and every script evaluation's
     /// `apply_script_effects` drains it; nothing does while no scripting
     /// host is attached.
     pub(in crate::editor) pending_language_detection: Vec<BufferId>,
     /// In-flight `spawn-async!` jobs and `path-programs` scans, keyed by
-    /// the handle their builtin returned to Steel, each kept until its last
+    /// the handle their builtin returned to Scheme, each kept until its last
     /// callback has run. Drained by `Editor::drain_async_jobs`; dropping
     /// the map on `:reload-config` stops all of them.
     pub(in crate::editor) async_jobs:
@@ -210,9 +218,9 @@ impl ConfigState {
 
 // ── EditorState ───────────────────────────────────────────────────────────────
 //
-// All command-mutable editor data. Separated from `Editor` so the Steel VM
-// (`scripting.steel`) and editor data are sibling borrows that never alias,
-// enabling EditorCmd to dispatch synchronously from within a Steel eval.
+// All command-mutable editor data. Separated from `Editor` so the script host
+// (`scripting`) and editor data are sibling borrows that never alias,
+// enabling EditorCmd to dispatch synchronously from within a script evaluation.
 
 pub(crate) struct EditorState {
     /// The config, data, runtime and temp directories this session works from,
@@ -245,7 +253,7 @@ pub(crate) struct EditorState {
     /// completion session, `Scrollable` popup).
     ///
     /// Outside `ConfigState`: `Base` survives a `:reload-config`, and
-    /// `EditorState::reset_input` drops the rest without firing their Steel
+    /// `EditorState::reset_input` drops the rest without firing their Scheme
     /// callbacks.
     pub(in crate::editor) input: input_stack::InputStack,
     pub(in crate::editor) pending: input_stack::PendingSequence,
@@ -308,8 +316,8 @@ pub(crate) struct EditorState {
     /// Set by the inline-output dispatch arm to trigger a full repaint.
     pub(in crate::editor) force_full_redraw: bool,
     /// The `#:inline-output` bracket for the script commands on the call
-    /// stack. `EditorHostImpl::claim_terminal` reads it so `print!` and
-    /// `run-inline-output!` know they may write to stdout, entering the
+    /// stack. `EditorHostImpl::claim_terminal` reads it so a script's port
+    /// text and `run-inline-output!` may write to stdout, entering the
     /// screen only on the first byte of output.
     pub(in crate::editor) inline_output: InlineOutput,
     /// Reusable sticky-column buffer for `apply_visual_vertical`'s motions
@@ -338,7 +346,7 @@ pub(crate) struct EditorState {
     /// Comparing the recipe before and after cannot stand in for it: a body
     /// may re-establish the step it started with.
     pub(super) selection_recipe_touched: bool,
-    /// The (pane, buffer) pairs whose selections the running Steel session
+    /// The (pane, buffer) pairs whose selections the running script session
     /// changed through native commands, recorded as one selection-undo step
     /// each when it ends; `None` outside a session.
     pub(super) selection_group: Option<Vec<(PaneId, BufferId)>>,
@@ -561,20 +569,21 @@ impl EditorState {
 }
 
 pub(crate) struct Editor {
-    /// All command-mutable editor data. Disjoint from `scripting` so Steel evals
-    /// can borrow `state` and `scripting.steel` simultaneously without aliasing.
+    /// All command-mutable editor data. Disjoint from `scripting` so a script
+    /// evaluation can borrow `state` and `scripting` simultaneously without
+    /// aliasing.
     pub(crate) state: EditorState,
     /// Engine rendering state: layout, panes, buffers, theme.
     pub(in crate::editor) view: EngineView,
     /// Whether the kitty keyboard protocol was successfully activated at startup.
     pub(in crate::editor) kitty_enabled: bool,
-    /// The embedded Steel scripting host.
-    pub(super) scripting: Option<hume_scripting::ScriptingHost>,
+    /// The script host.
+    pub(super) scripting: Option<hume_scripting::SchemeHost>,
     /// Where this session's config comes from: `--config FILE`,
     /// `--no-config`, or the default `<config_dir>/init.scm`. Set before the
     /// first `init_scripting` and kept so a reload re-runs the same source.
     pub(super) config_source: crate::cli::ConfigSource,
-    /// Every scheduled timer and what firing it does; Steel-visible via the
+    /// Every scheduled timer and what firing it does; script-visible via the
     /// `after!`/`debounce` builtins.
     timers: timer_bridge::Timers,
     /// Each pane's pending `OnViewportChange` debounce timer, replaced on

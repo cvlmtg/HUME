@@ -236,7 +236,7 @@ impl PaneBufferState {
         self.selections.record(placement);
     }
 
-    /// Note a change of `record` a Steel session made to the selections,
+    /// Note a change of `record` a script session made to the selections,
     /// stored when the session ends.
     pub(in crate::editor) fn defer_selections(
         &mut self,
@@ -247,7 +247,7 @@ impl PaneBufferState {
         self.selections.defer(placement, before, record);
     }
 
-    /// Store the selections the ended Steel session changed, `text` being
+    /// Store the selections the ended script session changed, `text` being
     /// the buffer's current text.
     pub(in crate::editor) fn record_deferred_selections(&mut self, text: &BufferText) {
         self.selections.record_deferred(text);
@@ -320,7 +320,7 @@ pub(in crate::editor) fn ensure<'a>(
 
 /// [`ensure`]'s validating counterpart, for a caller whose `pid` was
 /// captured before crossing an async boundary (an LSP response, a queued
-/// Steel callback) and may have since closed. `bid` still panics on a dead
+/// script callback) and may have since closed. `bid` still panics on a dead
 /// key: every current caller reaches this only once its own generation/
 /// anchor check has already proven the buffer live, so that half of the
 /// contract still holds; only `pid`'s liveness crosses the boundary
@@ -476,7 +476,7 @@ impl PaneEntries {
     }
 
     /// `pid`'s state for `bid`, `None` once the pane or the buffer closed:
-    /// a pair recorded by something that can outlive them (a Steel
+    /// a pair recorded by something that can outlive them (a Scheme
     /// session's selection group).
     pub(in crate::editor) fn pair_mut(
         &mut self,
@@ -662,7 +662,7 @@ fn build_pane(
 
 impl super::EditorState {
     /// Every pane showing `bid`, with its tab, in the order `(buffer-panes
-    /// pane)` hands back to Steel: the active tab, then the others in display
+    /// pane)` hands back to Scheme: the active tab, then the others in display
     /// order; within a tab, its focused pane, then its other panes in leaf
     /// order. The first entry is the pane that best shows `bid` to the user.
     pub(in crate::editor) fn buffer_panes<'a>(

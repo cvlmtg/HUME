@@ -163,7 +163,7 @@ fn a_hume_scheme_value_has_a_debug_text_without_its_heap() {
 }
 
 #[test]
-#[should_panic(expected = "a hume-scheme value was given to the Steel host")]
+#[should_panic(expected = "a script's value is compared through its host")]
 fn comparing_a_hume_scheme_value_panics() {
     let _ = scheme_root() == Rooted::new(SteelVal::IntV(1));
 }

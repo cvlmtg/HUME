@@ -732,7 +732,7 @@ impl Editor {
     /// This is the **single sync point**: no other code path writes
     /// `pane.selections`.
     ///
-    /// Called once per frame from `prepare_frame`, after the async/Steel
+    /// Called once per frame from `prepare_frame`, after the async/Scheme
     /// drains and before `render()`, passing the same `active_pane_ids()`
     /// snapshot `prepare_frame` already computed for its other steps rather
     /// than recomputing it here too.

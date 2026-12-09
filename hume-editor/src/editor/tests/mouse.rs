@@ -717,7 +717,7 @@ fn clicking_another_tab_while_in_insert_exits_insert_and_commits_the_outgoing_pa
     assert_eq!(
         ed.state.buffers.get(bid_a).text().to_string(),
         "  x\n  \ncd\n",
-        "setup: blank auto-indented line pending trim"
+        "setup: blank auto-indented line pending string-trim-both"
     );
     assert_eq!(ed.state.mode(), Mode::Insert, "setup: still typing in A");
 

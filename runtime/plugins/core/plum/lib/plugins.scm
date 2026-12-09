@@ -1,7 +1,5 @@
 ;;; core:plum/lib/plugins.scm
 
-(require "helpers.scm")
-
 ;; ── Path helpers ──────────────────────────────────────────────────────────────
 
 (define (plum/plugins-dir)
@@ -19,7 +17,7 @@
 
 ;;; core:* plugins excluded — they're bundled, never installed by PLUM.
 (define (plum/missing-plugins declared installed)
-  (filter (lambda (name) (and (not (starts-with? name "core:"))
+  (filter (lambda (name) (and (not (string-prefix? "core:" name))
                                (not (member name installed))))
           declared))
 
@@ -46,7 +44,7 @@
   "Remove on-disk plugins that are no longer declared in init.scm."
   (lambda ()
     (plum/batch-run! "removed" (plum/orphan-plugins (declared-plugins) (plum/installed-plugins))
-      (lambda (name) (call! "stdlib/delete-dir!" (plum/plugin-dir name)))
+      (lambda (name) (remove-dir! (plum/plugin-dir name)))
       #:none "nothing to remove")))
 
 (define-typed-command! "plum-update-plugins"

@@ -7,7 +7,7 @@ natively, `o` to flip the selection in Extend mode, and `Ctrl-6` for the alterna
 
 ```scheme
 (load-plugin! "core:stdlib")
-(load-plugin! "core:vim-keybind" #:config (hash 'change-to-eol 'smart))
+(load-plugin! "core:vim-keybind" #:config (hashmap (make-default-comparator) 'change-to-eol 'smart))
 ```
 
 - **Depends on:** `core:stdlib`, at load time to validate `'change-to-eol`, so a missing

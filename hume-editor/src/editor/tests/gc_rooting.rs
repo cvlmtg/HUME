@@ -1,15 +1,15 @@
-//! Steel values the editor keeps between evaluations survive a full
-//! collection, with the heap cells they capture intact.
+//! Script values the editor keeps between runs survive the collections a
+//! later run makes, with the objects they capture intact.
 
 use super::*;
 
-/// `:churn` forces a full collection, then allocates past every slot it
-/// freed, so a cell nothing roots is overwritten with `"junk"`. Forcing
-/// compaction instead would take ten collections and a heap of millions of
-/// slots.
+/// `:churn` allocates 16 MiB of vectors nothing keeps, several times the
+/// 4 MiB of allocation after which the interpreter collects, then boxes
+/// past every slot those collections freed, so an object nothing roots is
+/// swept and its slot holds `"junk"`.
 pub(super) const CHURN: &str = r#"
     (define (churn!)
-      (#%gc-collect)
+      (let loop ((i 0)) (when (< i 2000) (make-vector 1000 i) (loop (+ i 1))))
       (let loop ((i 0)) (when (< i 200000) (box "junk") (loop (+ i 1)))))
     (define-typed-command! "churn" "" (lambda () (churn!)))
 "#;
@@ -75,11 +75,11 @@ fn a_queued_callback_keeps_its_captured_state_while_the_batch_runs() {
         &format!(
             r#"{CHURN}
             (define (request-logging! pane msg)
-              (lsp-request! pane "test/none" (hash)
+              (lsp-request! pane "test/none" (hashmap (make-default-comparator))
                 (lambda (err result) (log! 'warning (unbox msg)))))
             (define-typed-command! "requests" ""
               (lambda (pane)
-                (lsp-request! pane "test/none" (hash) (lambda (err result) (churn!)))
+                (lsp-request! pane "test/none" (hashmap (make-default-comparator)) (lambda (err result) (churn!)))
                 (request-logging! pane (box "alive"))))"#
         ),
     );
@@ -103,10 +103,10 @@ fn an_open_picker_keeps_its_callback_and_payloads_across_a_collection() {
         &format!(
             r#"{CHURN}
             (define (open-picker! pane msg)
-              (picker! pane (list (cons "one" (hash 'cell (box "payload-alive"))))
+              (picker! pane (list (cons "one" (hashmap (make-default-comparator) 'cell (box "payload-alive"))))
                 (test-picker-keys (lambda (choice)
                   (log! 'warning (unbox msg))
-                  (log! 'warning (unbox (hash-ref choice 'cell)))))))
+                  (log! 'warning (unbox (hashmap-ref choice 'cell)))))))
             (define-typed-command! "open" ""
               (lambda (pane)
                 (after! 0 churn!)
@@ -128,11 +128,11 @@ fn an_open_picker_keeps_its_callback_and_payloads_across_a_collection() {
     );
 }
 
-/// A test editor keeps one engine: a second source evaluates into it, so a
-/// closure the first source left with the editor still runs against its
-/// own heap.
+/// A test editor keeps one host: a second source evaluates into it, so a
+/// procedure the first source left with the editor still runs on its own
+/// interpreter.
 #[test]
-fn a_second_source_evaluates_into_the_editors_engine() {
+fn a_second_source_evaluates_into_the_editors_host() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[a]>\n");
     run(

@@ -37,19 +37,18 @@ shows what the current revision changed.
 
 ### Graph
 
-`undotree/render` takes the list `(buffer-undo-tree pane)` returns: one
-`(hash 'id 'parent 'age-secs 'current? 'saved?)` per revision, ascending by id, never
+`undotree/render` takes the list `(buffer-undo-tree pane)` returns: one hashmap of `'id`,
+`'parent`, `'age-secs`, `'current?` and `'saved?` per revision, ascending by id, never
 empty. A revision's parent always has a smaller id, so walking the list newest first
-visits every child before its parent. It returns
-`(hash 'nodes 'render 'row-of 'current 'current-node 'next-change-secs)`:
+visits every child before its parent. It returns a hashmap of these keys:
 
 | Key | Holds |
 |---|---|
-| `'nodes` | The input hashes newest first, one per row. The plugin hands them to the drawer as its row keys |
-| `'render` | A `(render nodes budget)` procedure that formats the rows of those hashes, each at the graph row its id names. The plugin hands it to the drawer as its `#:render`, so only the rows the drawer shows are formatted |
+| `'nodes` | The input hashmaps newest first, one per row. The plugin hands them to the drawer as its row keys |
+| `'render` | A `(render nodes budget)` procedure that formats the rows of those hashmaps, each at the graph row its id names. The plugin hands it to the drawer as its `#:render`, so only the rows the drawer shows are formatted |
 | `'row-of` | A procedure from a revision id to the index of its row, `#f` for an id the tree does not hold. A refresh uses it to keep the highlight on the same revision |
 | `'current` | The index of the current revision's row |
-| `'current-node` | That revision's input hash |
+| `'current-node` | That revision's input hashmap |
 | `'next-change-secs` | Seconds until the first age label changes, which arms the age timer (see [Refresh](#refresh)) |
 
 The renderer keeps a list of lanes. A lane is the id of the parent a column of the graph is
@@ -77,7 +76,7 @@ Each row is, left to right:
   cells. An age in seconds, minutes or hours is at most 3 cells, and an age in days only
   grows with age, so the column fits every row without measuring each one.
 
-Rows are `(hash 'text 'spans)` displays, styled with these scopes:
+Rows are displays, hashmaps of `'text` and `'spans`, styled with these scopes:
 
 | Part | Scope | `'selected-scope` |
 |---|---|---|
@@ -133,9 +132,9 @@ minute, `Nm` under an hour, `Nh` under a day, else `Nd`. These are the units `:e
 
 ### Session
 
-One session at a time, since the drawer is one slot: a hash of the drawer token, the pane
+One session at a time, since the drawer is one slot: a hashmap of the drawer token, the pane
 the tree was last read from, the revision diff last drawn, and the age timer. Every refresh
-reads the focused pane and replaces the hash in one step, before it draws the diff, so an
+reads the focused pane and replaces the hashmap in one step, before it draws the diff, so an
 error from the diff renderer leaves a session that matches the drawer.
 
 Esc, or another feature opening its own drawer, delivers `#f` to the callback, along with
@@ -144,7 +143,7 @@ the `#f` of a drawer this session replaced does nothing. Enter acts on the rows 
 was last given.
 
 Enter calls `goto-revision!` and leaves the drawer open. `goto-revision!` raises for a
-read-only buffer, and the error reaches the user as any Steel error does; the session stays
+read-only buffer, and the error reaches the user as any script error does; the session stays
 open. Moving the highlight does not jump: a jump is a text change, which every pane of the
 buffer, its syntax tree and its language servers follow.
 

@@ -1,6 +1,5 @@
 use super::*;
 use hume_platform::dirs::Dirs;
-use hume_scripting::ScriptingHost;
 
 /// When a Lazy command stub is dispatched with extend=true (e.g. Ctrl-key), the
 /// injection must forward extend=true to the resolved ScriptBacked lambda body.
@@ -34,7 +33,7 @@ fn lazy_command_first_dispatch_forwards_extend() {
 
     // Buffer with 2 lines so move-down doesn't go to the structural newline.
     let mut ed = editor_from("-[a]>b\ncd\n");
-    let mut host = ScriptingHost::for_testing(&Dirs {
+    let mut host = bare_host(&Dirs {
         data: Some(dir.path().to_path_buf()),
         ..Dirs::none()
     });

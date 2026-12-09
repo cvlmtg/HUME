@@ -1,4 +1,4 @@
-;;; init.scm.example: HUME Steel configuration starter
+;;; init.scm.example: HUME configuration starter
 ;;;
 ;;; Copy to ~/.config/hume/init.scm (or $XDG_CONFIG_HOME/hume/init.scm) on
 ;;; macOS/Linux, or %APPDATA%\hume\init.scm on Windows, and edit to taste.
@@ -24,7 +24,6 @@
 ;; (load-plugin! "core:vim-keybind")   ; vim muscle memory
 ;; (load-plugin! "core:classic-paste") ; GUI-style paste
 ;; (load-plugin! "core:colorizer")     ; color literals painted with their color
-;; (load-plugin! "core:steel-server")  ; scheme LSP for HUME config; needs :steel-server-install
 
 ;; ── Your settings & key bindings ─────────────────────────────────────────────
 ;; Full reference, in the user manual:

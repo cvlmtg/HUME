@@ -223,8 +223,8 @@ fn core_stdlib_file_helpers_activate_only_their_own_entry() {
     };
 
     let (main_status, files_status) = statuses_after(
-        r#"(unless (call! "stdlib/path-absolute?" "/x")
-             (error "path-absolute? must hold for /x"))"#,
+        r#"(unless (list? (call! "stdlib/list-subdirs" "/"))
+             (error "list-subdirs must list the subdirectories of /"))"#,
     );
     assert!(
         matches!(main_status, Some(PluginStatus::Declared)),
@@ -236,26 +236,25 @@ fn core_stdlib_file_helpers_activate_only_their_own_entry() {
     );
 
     let (main_status, files_status) = statuses_after(
-        r#"(unless (equal? (call! "stdlib/concat" '((1) (2))) '(1 2))
-             (error "concat must join the lists in order"))"#,
+        r#"(unless (call! "stdlib/single-selection?" '(1))
+             (error "single-selection? must hold for a list of one"))"#,
     );
     assert!(
         matches!(main_status, Some(PluginStatus::Loaded)),
-        "a list helper must load the main entry; got {main_status:?}"
+        "a selection helper must load the main entry; got {main_status:?}"
     );
     assert!(
         matches!(files_status, Some(PluginStatus::Declared)),
-        "a list helper must leave the files.scm entry Declared; got {files_status:?}"
+        "a selection helper must leave the files.scm entry Declared; got {files_status:?}"
     );
 }
 
 /// A bare `(load-plugin! "core:stdlib")` leaves it `Declared` (proven
 /// above) with a live `Lazy` stub for every helper its own `manifest.scm`
 /// exports. Loading `core:pickers` next must still succeed: its body-time
-/// `call!` into `stdlib/config-boolean` hits that stub, and
-/// `%dispatch-command!`'s lazy-miss retry
-/// (`hume-scripting/src/builtins/bootstrap.scm`) inline-activates
-/// `core:stdlib` to `Loaded` before the config read runs.
+/// `call!` into `stdlib/config-boolean` hits that stub, and `call!`'s
+/// lazy-miss retry inline-activates `core:stdlib` to `Loaded` before the
+/// config read runs.
 ///
 /// `core:stdlib` is still `Declared` when `core:pickers`'s dependency guard
 /// runs, so the guard checks `(declared-plugins)` rather than
@@ -371,9 +370,9 @@ fn core_plum_real_manifest_scm_resolves_via_load_plugin() {
 /// The scenario plugin-activation containment exists for: a third-party
 /// `load-plugin!` fails, and `core:plum` (the user's only in-editor path to
 /// update and fix a broken plugin) is declared afterward, on a later line of
-/// the same `init.scm`. The `with-handler` in `bootstrap.scm` does not
-/// re-raise, so the rest of `init.scm` still runs and `core:plum` still
-/// registers `plum-update-plugins`.
+/// the same `init.scm`. `load-plugin!` reports the failure without raising,
+/// so the rest of `init.scm` still runs and `core:plum` still registers
+/// `plum-update-plugins`.
 #[test]
 fn failed_third_party_load_does_not_block_plum_declared_afterward() {
     let config_tmp = tempfile::tempdir().unwrap();

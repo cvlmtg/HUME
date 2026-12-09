@@ -113,7 +113,7 @@ fn scan_does_not_read_the_install_requirements() {
         data_tmp.path(),
         &format!(
             "(load-plugin! \"core:stdlib\")\n{}",
-            hume_scripting::testing::eager_load_scm("core:lsp-install", None)
+            eager_load_source("core:lsp-install", None)
         ),
     );
 
@@ -206,7 +206,6 @@ fn settings_conversion_produces_correct_json_shapes_for_arrays_and_nested_object
 /// An unparsable receipt reads as an interrupted install, and the receipt read
 /// after it is unaffected.
 #[test]
-#[ignore = "stock Steel 0.8.3 panics on a raise from a nested handler"]
 fn an_unparsable_receipt_is_an_interrupted_install() {
     let data_tmp = tempfile::tempdir().unwrap();
     fabricate_server(data_tmp.path(), "gopls", "0.0.1", "gopls");
@@ -356,7 +355,7 @@ fn rescan_does_not_clobber_a_manual_registration_of_the_same_name() {
         &mut ed,
         data_tmp.path(),
         "(load-plugin! \"core:stdlib\")\n\
-         (load-plugin! \"core:lsp-install\") (%activate-plugin-inline! \"core:lsp-install\" #f)\n\
+         (load-plugin! \"core:lsp-install\") (activate-after-init! \"core:lsp-install\" #f)\n\
          (register-lsp-server! \"rust-analyzer\" \
          #:command \"my-custom-rust-analyzer\")",
     );
@@ -393,7 +392,7 @@ fn rescan_registers_the_catalog_server_beside_a_manual_one_of_another_name() {
         &mut ed,
         data_tmp.path(),
         "(load-plugin! \"core:stdlib\")\n\
-         (load-plugin! \"core:lsp-install\") (%activate-plugin-inline! \"core:lsp-install\" #f)\n\
+         (load-plugin! \"core:lsp-install\") (activate-after-init! \"core:lsp-install\" #f)\n\
          (register-lsp-server! \"my-rust-server\" \
          #:command \"my-custom-rust-analyzer\")",
     );
@@ -444,7 +443,7 @@ fn register_lsp_server_after_eager_load_plugin_overrides_the_scans_own_registrat
         &mut ed,
         data_tmp.path(),
         "(load-plugin! \"core:stdlib\")\n\
-         (load-plugin! \"core:lsp-install\") (%activate-plugin-inline! \"core:lsp-install\" #f)\n\
+         (load-plugin! \"core:lsp-install\") (activate-after-init! \"core:lsp-install\" #f)\n\
          (register-lsp-server! \"rust-analyzer\" \
          #:command \"my-custom-rust-analyzer\")",
     );
@@ -478,7 +477,7 @@ fn register_lsp_server_before_eager_load_plugin_also_survives_the_scan() {
         "(load-plugin! \"core:stdlib\")\n\
          (register-lsp-server! \"rust-analyzer\" \
          #:command \"my-custom-rust-analyzer\")\n\
-         (load-plugin! \"core:lsp-install\") (%activate-plugin-inline! \"core:lsp-install\" #f)",
+         (load-plugin! \"core:lsp-install\") (activate-after-init! \"core:lsp-install\" #f)",
     );
 
     assert_eq!(

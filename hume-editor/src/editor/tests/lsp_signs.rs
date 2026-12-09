@@ -14,7 +14,7 @@ use super::*;
 use crate::editor::settings::{SettingText, SignColumnConfig};
 
 /// Builds an untitled editor containing `"abcdefgh\n"`, arms `arm_body` as a
-/// Steel `"arm"` command, runs it, pins `gutter-signs` if given, and renders
+/// Scheme `"arm"` command, runs it, pins `gutter-signs` if given, and renders
 /// one frame: the harness every plugin-sign test below needs, differing
 /// only in what `arm_body` does (typically a `register-sign-source!` call
 /// per source, then a `set-signs!` per source) and whether the column is
@@ -81,7 +81,7 @@ fn set_signs_for_an_unregistered_source_errors_naming_the_builtin() {
         &mut ed,
         tmp.path(),
         r#"(define-typed-command! "arm" "" (lambda (bid)
-             (set-signs! bid "nope" (list (hash 'line 0 'text "!" 'scope "sc")))))"#,
+             (set-signs! bid "nope" (list (hashmap (make-default-comparator) 'line 0 'text "!" 'scope "sc")))))"#,
     );
     type_cmd(&mut ed, ":arm");
 
@@ -101,7 +101,7 @@ fn registered_sources_keep_the_gutter_width_stable_as_signs_come_and_go() {
         None,
         r#"(register-sign-source! bid "a" 2)
            (register-sign-source! bid "b" 1)
-           (set-signs! bid "a" (list (hash 'line 0 'text "+" 'scope "sc")))"#,
+           (set-signs! bid "a" (list (hashmap (make-default-comparator) 'line 0 'text "+" 'scope "sc")))"#,
     );
     assert_eq!(
         sign_column_width(&ed, pid),
@@ -115,7 +115,7 @@ fn registered_sources_keep_the_gutter_width_stable_as_signs_come_and_go() {
         &mut ed,
         tmp.path(),
         r#"(define-typed-command! "arm-b" "" (lambda (bid)
-             (set-signs! bid "b" (list (hash 'line 0 'text "-" 'scope "sc")))))"#,
+             (set-signs! bid "b" (list (hashmap (make-default-comparator) 'line 0 'text "-" 'scope "sc")))))"#,
     );
     type_cmd(&mut ed, ":arm-b");
     render(&mut ed);
@@ -147,8 +147,8 @@ fn re_registering_a_sign_source_updates_its_priority_and_slot() {
         Some("always:2"),
         r#"(register-sign-source! bid "a" 1)
            (register-sign-source! bid "b" 2)
-           (set-signs! bid "a" (list (hash 'line 0 'text "A" 'scope "sc")))
-           (set-signs! bid "b" (list (hash 'line 0 'text "B" 'scope "sc")))
+           (set-signs! bid "a" (list (hashmap (make-default-comparator) 'line 0 'text "A" 'scope "sc")))
+           (set-signs! bid "b" (list (hashmap (make-default-comparator) 'line 0 'text "B" 'scope "sc")))
            (register-sign-source! bid "a" 10)"#,
     );
 
@@ -170,7 +170,7 @@ fn plugin_sign_via_set_signs_appears_in_the_plugin_map() {
     let (ed, pid) = plugin_sign_editor(
         None,
         r#"(register-sign-source! bid "linter" 7)
-           (set-signs! bid "linter" (list (hash 'line 0 'text "!" 'scope "warn-scope")))"#,
+           (set-signs! bid "linter" (list (hashmap (make-default-comparator) 'line 0 'text "!" 'scope "warn-scope")))"#,
     );
 
     let signs = pane_signs(&ed, pid);
@@ -205,8 +205,8 @@ fn default_gutter_signs_auto_sizes_to_show_every_channel_present() {
         None,
         r#"(register-sign-source! bid "linter" 3)
            (register-sign-source! bid "vcs" 9)
-           (set-signs! bid "linter" (list (hash 'line 0 'text "!" 'scope "a")))
-           (set-signs! bid "vcs" (list (hash 'line 0 'text "+" 'scope "b")))"#,
+           (set-signs! bid "linter" (list (hashmap (make-default-comparator) 'line 0 'text "!" 'scope "a")))
+           (set-signs! bid "vcs" (list (hashmap (make-default-comparator) 'line 0 'text "+" 'scope "b")))"#,
     );
 
     let signs = pane_signs(&ed, pid);
@@ -237,8 +237,8 @@ fn bare_auto_auto_sizes_to_multiple_channels_like_bare_always() {
         Some("auto"),
         r#"(register-sign-source! bid "linter" 3)
            (register-sign-source! bid "vcs" 9)
-           (set-signs! bid "linter" (list (hash 'line 0 'text "!" 'scope "a")))
-           (set-signs! bid "vcs" (list (hash 'line 0 'text "+" 'scope "b")))"#,
+           (set-signs! bid "linter" (list (hashmap (make-default-comparator) 'line 0 'text "!" 'scope "a")))
+           (set-signs! bid "vcs" (list (hashmap (make-default-comparator) 'line 0 'text "+" 'scope "b")))"#,
     );
 
     let signs = pane_signs(&ed, pid);
@@ -267,11 +267,11 @@ fn auto_size_grows_to_five_registered_sources() {
            (register-sign-source! bid "c" 3)
            (register-sign-source! bid "d" 2)
            (register-sign-source! bid "e" 1)
-           (set-signs! bid "a" (list (hash 'line 0 'text "5" 'scope "sc")))
-           (set-signs! bid "b" (list (hash 'line 0 'text "4" 'scope "sc")))
-           (set-signs! bid "c" (list (hash 'line 0 'text "3" 'scope "sc")))
-           (set-signs! bid "d" (list (hash 'line 0 'text "2" 'scope "sc")))
-           (set-signs! bid "e" (list (hash 'line 0 'text "1" 'scope "sc")))"#,
+           (set-signs! bid "a" (list (hashmap (make-default-comparator) 'line 0 'text "5" 'scope "sc")))
+           (set-signs! bid "b" (list (hashmap (make-default-comparator) 'line 0 'text "4" 'scope "sc")))
+           (set-signs! bid "c" (list (hashmap (make-default-comparator) 'line 0 'text "3" 'scope "sc")))
+           (set-signs! bid "d" (list (hashmap (make-default-comparator) 'line 0 'text "2" 'scope "sc")))
+           (set-signs! bid "e" (list (hashmap (make-default-comparator) 'line 0 'text "1" 'scope "sc")))"#,
     );
 
     let signs = pane_signs(&ed, pid);
@@ -297,8 +297,8 @@ fn pinned_single_slot_keeps_only_the_higher_priority_sign() {
         Some("always:1"),
         r#"(register-sign-source! bid "linter" 3)
            (register-sign-source! bid "vcs" 9)
-           (set-signs! bid "linter" (list (hash 'line 0 'text "!" 'scope "a")))
-           (set-signs! bid "vcs" (list (hash 'line 0 'text "+" 'scope "b")))"#,
+           (set-signs! bid "linter" (list (hashmap (make-default-comparator) 'line 0 'text "!" 'scope "a")))
+           (set-signs! bid "vcs" (list (hashmap (make-default-comparator) 'line 0 'text "+" 'scope "b")))"#,
     );
 
     let signs = pane_signs(&ed, pid);
@@ -324,8 +324,8 @@ fn equal_priority_sign_sources_get_distinct_slots_ordered_by_name() {
         Some("always:2"),
         r#"(register-sign-source! bid "vcs" 5)
            (register-sign-source! bid "linter" 5)
-           (set-signs! bid "vcs" (list (hash 'line 0 'text "+" 'scope "b")))
-           (set-signs! bid "linter" (list (hash 'line 0 'text "!" 'scope "a")))"#,
+           (set-signs! bid "vcs" (list (hashmap (make-default-comparator) 'line 0 'text "+" 'scope "b")))
+           (set-signs! bid "linter" (list (hashmap (make-default-comparator) 'line 0 'text "!" 'scope "a")))"#,
     );
 
     let signs = pane_signs(&ed, pid);
@@ -353,8 +353,8 @@ fn wider_gutter_signs_keeps_multiple_signs_per_line() {
         Some("always:2"),
         r#"(register-sign-source! bid "linter" 3)
            (register-sign-source! bid "vcs" 9)
-           (set-signs! bid "linter" (list (hash 'line 0 'text "!" 'scope "a")))
-           (set-signs! bid "vcs" (list (hash 'line 0 'text "+" 'scope "b")))"#,
+           (set-signs! bid "linter" (list (hashmap (make-default-comparator) 'line 0 'text "!" 'scope "a")))
+           (set-signs! bid "vcs" (list (hashmap (make-default-comparator) 'line 0 'text "+" 'scope "b")))"#,
     );
 
     let signs = pane_signs(&ed, pid);
@@ -386,9 +386,9 @@ fn a_source_ranked_past_the_resolved_slot_count_is_hidden_not_miscast_into_slot_
         r#"(register-sign-source! bid "a" 3)
            (register-sign-source! bid "b" 2)
            (register-sign-source! bid "c" 1)
-           (set-signs! bid "a" (list (hash 'line 0 'text "3" 'scope "sc")))
-           (set-signs! bid "b" (list (hash 'line 0 'text "2" 'scope "sc")))
-           (set-signs! bid "c" (list (hash 'line 0 'text "1" 'scope "sc")))"#,
+           (set-signs! bid "a" (list (hashmap (make-default-comparator) 'line 0 'text "3" 'scope "sc")))
+           (set-signs! bid "b" (list (hashmap (make-default-comparator) 'line 0 'text "2" 'scope "sc")))
+           (set-signs! bid "c" (list (hashmap (make-default-comparator) 'line 0 'text "1" 'scope "sc")))"#,
     );
 
     let signs = pane_signs(&ed, pid);
@@ -420,7 +420,7 @@ fn define_claim_and_place(ed: &mut Editor, tmp: &std::path::Path, extra: &str) {
             r#"(define-typed-command! "claim" "" (lambda (pane)
                  (register-sign-source! pane "linter" 1)))
                (define-typed-command! "place" "" (lambda (pane)
-                 (set-signs! pane "linter" (list (hash 'line 0 'text "!" 'scope "sc")))))
+                 (set-signs! pane "linter" (list (hashmap (make-default-comparator) 'line 0 'text "!" 'scope "sc")))))
                {extra}"#
         ),
     );

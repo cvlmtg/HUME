@@ -21,10 +21,11 @@ fn plum_plugin_loads_with_real_language_data() {
 }
 
 /// `:plum-list-plugins` exercises `plugins.scm`'s `plum/installed-plugins` (built on
-/// `core:stdlib`'s `stdlib/list-subdirs`, a Steel `read-dir`-backed helper)
+/// `core:stdlib`'s `stdlib/list-subdirs`, a helper over `dir-entries`)
 /// against a real (empty) data dir, no network. Pins that plugin discovery
-/// via Steel's stdlib process/fs helpers (see `user-manual/docs/writing-plugins.md`'s
-/// "Filesystem and processes") works for loading and basic discovery.
+/// through the file and process procedures (see
+/// `user-manual/docs/writing-plugins.md`'s "Filesystem and processes") works
+/// for loading and basic discovery.
 #[test]
 fn plum_list_runs_with_no_errors_against_empty_data_dir() {
     let data_tmp = tempfile::tempdir().unwrap();
@@ -115,7 +116,7 @@ fn plum_list_plugins_shows_each_list() {
 /// were a "user" directory would call `Path::read_dir` on a non-directory,
 /// and that error would propagate uncaught out of `:plum-list-plugins`.
 ///
-/// `stdlib/list-subdirs` filters by `is-dir?`, so a real `.DS_Store` next to
+/// `stdlib/list-subdirs` filters by `dir?`, so a real `.DS_Store` next to
 /// an installed plugin is skipped the same way.
 #[test]
 fn plum_installed_plugins_skips_a_stray_file_in_the_plugins_dir() {
@@ -138,7 +139,7 @@ fn plum_installed_plugins_skips_a_stray_file_in_the_plugins_dir() {
     );
 }
 
-/// `:plum-cleanup-plugins` exercises `stdlib/delete-dir!` against a real
+/// `:plum-cleanup-plugins` exercises `remove-dir!` against a real
 /// on-disk orphan plugin, no network. Nothing in `init.scm` declares it, so
 /// it's an orphan by definition; `:plum-cleanup-plugins` must remove its directory.
 #[test]
@@ -241,7 +242,7 @@ fn plum_install_grammar_arg_overrides_buffer_language() {
 /// exactly what stalled the suite before the TUI-ownership check was
 /// introduced.
 ///
-/// This particular command errors out via `log!` only (no `print!`), so
+/// This particular command errors out via `log!` only (no port text), so
 /// under the lazy-entry design it never even reaches
 /// `claim_terminal`. See
 /// `inline_output_command_with_real_output_still_skips_bracket_off_event_loop`
@@ -267,9 +268,9 @@ fn inline_output_command_does_not_enter_terminal_bracket_off_event_loop() {
     );
 }
 
-/// An `#:inline-output` command that *does* print via `print!` must,
+/// An `#:inline-output` command that *does* write to its output port must,
 /// off the event loop, still reach `EditorHostImpl::claim_terminal`'s
-/// no-terminal early return rather than the real terminal: printing must
+/// no-terminal early return rather than the real terminal: the write must
 /// succeed without ever entering the alt-screen.
 ///
 /// The `needs_enter`/`tui` guard keeps `claim_terminal` from
@@ -283,7 +284,7 @@ fn inline_output_command_with_real_output_still_skips_bracket_off_event_loop() {
         &mut ed,
         tmp.path(),
         r#"(define-typed-command! "printer" ""
-             (lambda () (print! "one line") (log! 'info "printed"))
+             (lambda () (write-string "one line\n") (log! 'info "printed"))
              #:inline-output #t)"#,
     );
 
@@ -292,11 +293,11 @@ fn inline_output_command_with_real_output_still_skips_bracket_off_event_loop() {
     assert_eq!(
         ed.inline_output_enter_count(),
         0,
-        "print! output off the event loop must not enter the real terminal bracket"
+        "output off the event loop must not enter the real terminal bracket"
     );
     assert_eq!(
         ed.state.status_msg.text(),
         Some("printed"),
-        "the command must run past its print"
+        "the command must run past its write"
     );
 }

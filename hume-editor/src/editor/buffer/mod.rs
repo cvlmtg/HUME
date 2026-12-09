@@ -309,7 +309,7 @@ pub(crate) struct Buffer {
     hold: Weak<()>,
     /// Set once `Editor::detect_pending_languages` queues this buffer's
     /// `OnBufferOpen`. Read by `lifecycle::close_buffer_and_notify`: a buffer
-    /// closed before then (within the Steel eval that opened it, or by a
+    /// closed before then (within the script evaluation that opened it, or by a
     /// plugin during startup) announced no open, so it announces no close
     /// either.
     pub(in crate::editor) open_announced: bool,

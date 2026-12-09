@@ -2,43 +2,28 @@
 //! written back. The `|` line's completion they drive is in `pipe.rs`.
 
 use super::*;
-use hume_scripting::{ScriptValue, ScriptingHost};
+use hume_scripting::{SchemeHost, ScriptValue};
 
 /// Marks the cursor in a test line; `|` would read as an operator.
 const CURSOR: char = '‸';
 
 /// A scripting host that has evaluated `shells.scm`, as startup does.
-fn shells_host() -> ScriptingHost {
+fn shells_host() -> SchemeHost {
     let source = std::fs::read_to_string(repo_runtime_dir().join("scheme/shells.scm")).unwrap();
-    let mut host = ScriptingHost::for_testing(&repo_runtime_dirs());
+    let mut host = bare_host(&repo_runtime_dirs());
     host.eval_source(&source, &mut crate::testing::MockHost::new())
         .expect("shells.scm evaluates");
     host
 }
 
-/// `s` as a Steel string literal.
-fn scheme_str(s: &str) -> String {
-    let mut out = String::from("\"");
-    for c in s.chars() {
-        match c {
-            '\\' => out.push_str("\\\\"),
-            '"' => out.push_str("\\\""),
-            '\n' => out.push_str("\\n"),
-            '\t' => out.push_str("\\t"),
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-    out
+fn eval(host: &mut SchemeHost, source: &str) -> ScriptValue {
+    let value = host
+        .eval_source_for_value(source, &mut crate::testing::MockHost::new())
+        .unwrap_or_else(|e| panic!("{source}: {e}"));
+    host.read_for_test(&value)
 }
 
-fn eval(host: &mut ScriptingHost, source: &str) -> ScriptValue {
-    host.eval_source_for_value(source, &mut crate::testing::MockHost::new())
-        .unwrap_or_else(|e| panic!("{source}: {e}"))
-        .read_for_test()
-}
-
-fn eval_string(host: &mut ScriptingHost, source: &str) -> String {
+fn eval_string(host: &mut SchemeHost, source: &str) -> String {
     payload_str(&eval(host, source)).to_owned()
 }
 
@@ -63,7 +48,7 @@ impl Word {
 
 /// The word `dialect`'s `parse` finds around the cursor marked in `line`,
 /// at the end of `line` when it has no mark.
-fn parse(host: &mut ScriptingHost, dialect: &str, line: &str) -> Word {
+fn parse(host: &mut SchemeHost, dialect: &str, line: &str) -> Word {
     let cursor = line
         .chars()
         .position(|c| c == CURSOR)
@@ -113,7 +98,7 @@ fn parse(host: &mut ScriptingHost, dialect: &str, line: &str) -> Word {
 
 /// What `dialect` writes for `name` after the word `typed`, the whole
 /// line, and closes when `close`.
-fn write(host: &mut ScriptingHost, dialect: &str, typed: &str, name: &str, close: bool) -> String {
+fn write(host: &mut SchemeHost, dialect: &str, typed: &str, name: &str, close: bool) -> String {
     eval_string(
         host,
         &format!(
@@ -715,17 +700,23 @@ fn cmd_reads_back_what_it_writes() {
 #[test]
 fn a_name_after_a_variable_naming_a_directory_is_never_glued_onto_it() {
     let s = str::to_owned;
-    let mut host = ScriptingHost::for_testing(&repo_runtime_dirs());
-    // Defined before shells.scm loads, so its functions bind this lookup.
+    let mut host = bare_host(&repo_runtime_dirs());
+    // Defined after the file's imports and before its definitions, so its
+    // procedures bind this lookup.
+    let source = std::fs::read_to_string(repo_runtime_dir().join("scheme/shells.scm")).unwrap();
+    let (imports, definitions) = source
+        .split_once("(begin\n")
+        .expect("shells.scm holds its imports, then a begin");
     host.eval_source(
-        r#"(define (maybe-get-env-var name)
-             (if (equal? name "HUME_TEST_DIR") (Ok "/hume-test/dir/") (Err name)))"#,
+        &format!(
+            r#"{imports}
+               (define (get-environment-variable name)
+                 (and (equal? name "HUME_TEST_DIR") "/hume-test/dir/"))
+               (begin {definitions}"#
+        ),
         &mut crate::testing::MockHost::new(),
     )
-    .expect("the variable lookup is replaced");
-    let source = std::fs::read_to_string(repo_runtime_dir().join("scheme/shells.scm")).unwrap();
-    host.eval_source(&source, &mut crate::testing::MockHost::new())
-        .expect("shells.scm evaluates");
+    .expect("shells.scm evaluates over the replaced variable lookup");
     for (dialect, typed, expected) in [
         ("posix", "$HUME_TEST_DIR", s("$HUME_TEST_DIR/foo")),
         ("posix", "$HUME_TEST_DIR/", s("$HUME_TEST_DIR/foo")),

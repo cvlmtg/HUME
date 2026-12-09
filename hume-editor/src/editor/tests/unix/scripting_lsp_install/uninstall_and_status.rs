@@ -49,7 +49,7 @@ fn lsp_uninstall_removes_registration_and_directory() {
 /// Tab on `:lsp-uninstall`'s argument completes against every server with
 /// an install dir on disk: the same set the command itself accepts,
 /// including an orphan no longer in the seeded catalog (uninstall's own
-/// `(path-exists? dir)` check, not the catalog, decides what's removable).
+/// `(file-exists? dir)` check, not the catalog, decides what's removable).
 #[test]
 fn lsp_uninstall_tab_completes_an_installed_server() {
     let data_tmp = tempfile::tempdir().unwrap();
@@ -241,7 +241,7 @@ fn lsp_catalog_shows_the_servers_in_a_read_only_buffer() {
 
 // ── :lsp-status / :lsp-stop / :lsp-restart ─────────────────────────────────────
 //
-// These live in core:lsp, dispatched through Steel to the
+// These live in core:lsp, dispatched through Scheme to the
 // `lsp-show-status!`/`lsp-stop!`/`lsp-restart!` builtins.
 
 #[test]

@@ -75,7 +75,7 @@ impl EditorState {
     /// visibility, the open drawer's items, a docked popup's wrapped text and
     /// the seam setting. Every size and rect read outside the frame's own
     /// pass comes from here, so it reflects a band opened or closed since the
-    /// last frame. Never runs Steel, so it is safe inside a Steel call.
+    /// last frame. Never runs Scheme, so it is safe inside a script call.
     pub(in crate::editor) fn screen_layout(&self, view: &EngineView) -> ScreenLayout {
         self.popup_screen_layout(view).0
     }

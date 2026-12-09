@@ -14,8 +14,6 @@ use super::*;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use hume_scripting::ScriptingHost;
-
 use crate::editor::tests::lsp_rig::{LspRig, RUST_ANALYZER, RigSpec};
 
 const BUFFER_WORDS_PLUGIN: &str = include_str!(concat!(
@@ -39,7 +37,7 @@ fn setup(guard: &RuntimeDirs, tmp: &Path, config_expr: Option<&str>) -> Editor {
         test_cwd(),
     )
     .unwrap();
-    let mut host = ScriptingHost::for_testing(&ed.state.dirs);
+    let mut host = new_host(&ed);
     let load_bw = match config_expr {
         Some(cfg) => format!("(load-plugin! \"core:buffer-words\" #:config {cfg})"),
         None => "(load-plugin! \"core:buffer-words\")".to_string(),
@@ -68,7 +66,7 @@ fn open_with_lsp(
     backend: hume_lsp::test_util::RecordingLspBackend,
 ) -> Editor {
     let init = format!(
-        "(load-plugin! \"core:stdlib\")\n(load-plugin! \"core:buffer-words\")\n(load-plugin! \"core:lsp\") (%activate-plugin-inline! \"core:lsp\" #f)\n{RUST_ANALYZER}"
+        "(load-plugin! \"core:stdlib\")\n(load-plugin! \"core:buffer-words\")\n(load-plugin! \"core:lsp\") (activate-after-init! \"core:lsp\" #f)\n{RUST_ANALYZER}"
     );
     let spec = RigSpec::rust(marked)
         .with_init(&init)
@@ -91,7 +89,7 @@ fn type_in_insert(ed: &mut Editor, text: &str) {
 
 /// Waits (bounded, 2s) for `target` to appear among the ranked labels,
 /// re-triggering completion each attempt. The background index's own state
-/// lives entirely in Steel with no clean seam to observe directly from
+/// lives entirely in Scheme with no clean seam to observe directly from
 /// Rust (the same constraint `git_diff_plugin.rs`'s module doc describes
 /// for that plugin's fetch state), so this drives the same observable
 /// behaviour a user would: press Ctrl-Space, see what's offered, and if the
@@ -181,7 +179,11 @@ fn a_word_many_lines_past_the_cursor_is_offered() {
     let tmp = tempfile::tempdir().unwrap();
     let guard = RuntimeDirs::new();
     // 20 `filler` lines per tick.
-    let mut ed = setup(&guard, tmp.path(), Some(r#"(hash 'chars 140)"#));
+    let mut ed = setup(
+        &guard,
+        tmp.path(),
+        Some(r#"(hashmap (make-default-comparator) 'chars 140)"#),
+    );
     let file_dir = tempfile::tempdir().unwrap();
     let path = file_dir.path().join("f.txt");
     let mut content = "filler\n".repeat(300);
@@ -199,7 +201,11 @@ fn a_word_many_lines_past_the_cursor_is_offered() {
 fn lines_longer_than_the_budget_are_still_walked_to_both_ends() {
     let tmp = tempfile::tempdir().unwrap();
     let guard = RuntimeDirs::new();
-    let mut ed = setup(&guard, tmp.path(), Some(r#"(hash 'chars 10)"#));
+    let mut ed = setup(
+        &guard,
+        tmp.path(),
+        Some(r#"(hashmap (make-default-comparator) 'chars 10)"#),
+    );
     let file_dir = tempfile::tempdir().unwrap();
     let path = file_dir.path().join("f.txt");
     let filler = "longfiller ".repeat(4);
@@ -240,7 +246,7 @@ fn the_partially_typed_token_is_not_offered_back() {
     assert!(got.contains(&"helloworld".to_string()), "{got:?}");
 }
 
-/// Emit-all's reason for existing: a Steel-side prefix filter pinned at
+/// Emit-all's reason for existing: a script-side prefix filter pinned at
 /// trigger time could never widen back out on Backspace, since the source
 /// answers once and isn't re-invoked. This only passes if the *whole*
 /// cached set was emitted up front and Rust's own re-ranking (`session.rs`'s
@@ -310,7 +316,7 @@ fn edit_range(ed: &mut Editor, tmp: &Path, start: usize, end: usize, text: &str)
         tmp,
         &format!(
             r#"(define-typed-command! "{name}" "" (lambda (pane)
-                 (edit-text! pane (list (hash 'start-char {start} 'end-char {end} 'text {text:?})))))"#
+                 (edit-text! pane (list (hashmap (make-default-comparator) 'start-char {start} 'end-char {end} 'text {text:?})))))"#
         ),
     );
     type_cmd(ed, &format!(":{name}"));
@@ -435,7 +441,11 @@ fn an_edit_rereads_only_the_lines_it_changed() {
 fn an_edit_during_a_walk_keeps_the_words_already_read() {
     let tmp = tempfile::tempdir().unwrap();
     let guard = RuntimeDirs::new();
-    let mut ed = setup(&guard, tmp.path(), Some(r#"(hash 'chars 35)"#));
+    let mut ed = setup(
+        &guard,
+        tmp.path(),
+        Some(r#"(hashmap (make-default-comparator) 'chars 35)"#),
+    );
     let file_dir = tempfile::tempdir().unwrap();
     let path = file_dir.path().join("f.txt");
     let text = numbered_text(400, |n| {
@@ -469,7 +479,11 @@ fn walk_from_line_100(
     marker_line: usize,
     marker: &str,
 ) -> Editor {
-    let mut ed = setup(guard, tmp, Some(r#"(hash 'chars 35)"#));
+    let mut ed = setup(
+        guard,
+        tmp,
+        Some(r#"(hashmap (make-default-comparator) 'chars 35)"#),
+    );
     let path = file_dir.join("f.txt");
     let text = numbered_text(200, |n| {
         if n == marker_line + 1 {
@@ -579,7 +593,11 @@ fn a_reindex_that_interrupts_a_running_walk_does_not_resurrect_a_removed_word() 
     // tick (anchored at line 0, where "targetword" lives) picks the word up
     // almost immediately, while the walk as a whole takes many further
     // ticks, wide enough a window to land the edit below before it finishes.
-    let mut ed = setup(&guard, tmp.path(), Some(r#"(hash 'chars 35)"#));
+    let mut ed = setup(
+        &guard,
+        tmp.path(),
+        Some(r#"(hashmap (make-default-comparator) 'chars 35)"#),
+    );
     let file_dir = tempfile::tempdir().unwrap();
     let path = file_dir.path().join("f.txt");
     let mut content = "targetword\n".to_string();
@@ -626,7 +644,11 @@ fn fuzzy_match_is_opt_in() {
 
     let tmp2 = tempfile::tempdir().unwrap();
     let guard2 = RuntimeDirs::new();
-    let mut ed2 = setup(&guard2, tmp2.path(), Some(r#"(hash 'match 'fuzzy)"#));
+    let mut ed2 = setup(
+        &guard2,
+        tmp2.path(),
+        Some(r#"(hashmap (make-default-comparator) 'match 'fuzzy)"#),
+    );
     open(&mut ed2, &path);
     ed2.feed_key(key_down());
     ed2.feed_key(key('i'));
@@ -634,7 +656,7 @@ fn fuzzy_match_is_opt_in() {
     trigger_completion(&mut ed2);
     assert!(
         menu_labels(&ed2).contains(&"roundtrip".to_string()),
-        "#:config (hash 'match 'fuzzy) must accept a subsequence match"
+        "#:config (hashmap (make-default-comparator) 'match 'fuzzy) must accept a subsequence match"
     );
 }
 
@@ -733,7 +755,7 @@ fn an_invalid_match_config_fails_the_load() {
     write_core_plugin(&guard, "stdlib", STDLIB_PLUGIN);
     assert_core_plugin_load_fails(
         guard.dirs(),
-        r#"(load-plugin! "core:stdlib") (load-plugin! "core:buffer-words" #:config (hash 'match 'regex))"#,
+        r#"(load-plugin! "core:stdlib") (load-plugin! "core:buffer-words" #:config (hashmap (make-default-comparator) 'match 'regex))"#,
         "buffer-words",
         &["must be one of"],
     );
@@ -746,7 +768,7 @@ fn a_chars_budget_below_one_fails_the_load() {
     write_core_plugin(&guard, "stdlib", STDLIB_PLUGIN);
     assert_core_plugin_load_fails(
         guard.dirs(),
-        r#"(load-plugin! "core:stdlib") (load-plugin! "core:buffer-words" #:config (hash 'chars 0))"#,
+        r#"(load-plugin! "core:stdlib") (load-plugin! "core:buffer-words" #:config (hashmap (make-default-comparator) 'chars 0))"#,
         "buffer-words",
         &["must be an integer >= 1"],
     );
@@ -755,7 +777,7 @@ fn a_chars_budget_below_one_fails_the_load() {
 /// Closing a buffer mid-walk must cancel its timer chain rather than leave
 /// an orphaned continuation running against a since-replaced (or absent)
 /// entry. There's no clean seam to assert the entry is actually gone from
-/// Steel state, so this observes the property that matters from Rust: the
+/// Scheme state, so this observes the property that matters from Rust: the
 /// orphaned continuation, if the cancel didn't happen, would eventually
 /// fire and either panic or write into whatever the same buffer id's entry
 /// becomes next. Draining well past when the walk would have finished, with
@@ -764,7 +786,11 @@ fn a_chars_budget_below_one_fails_the_load() {
 fn closing_a_buffer_drops_its_index() {
     let tmp = tempfile::tempdir().unwrap();
     let guard = RuntimeDirs::new();
-    let mut ed = setup(&guard, tmp.path(), Some(r#"(hash 'chars 1)"#));
+    let mut ed = setup(
+        &guard,
+        tmp.path(),
+        Some(r#"(hashmap (make-default-comparator) 'chars 1)"#),
+    );
     let file_dir = tempfile::tempdir().unwrap();
     let path = file_dir.path().join("f.txt");
     let content = "filler\n".repeat(20);
@@ -790,13 +816,15 @@ fn closing_a_buffer_drops_its_index() {
 fn a_word_before_the_cursor_survives_the_forward_side_emptying_out() {
     let tmp = tempfile::tempdir().unwrap();
     let guard = RuntimeDirs::new();
-    let mut ed = setup(&guard, tmp.path(), Some(r#"(hash 'chars 70)"#));
+    let mut ed = setup(
+        &guard,
+        tmp.path(),
+        Some(r#"(hashmap (make-default-comparator) 'chars 70)"#),
+    );
     let file_dir = tempfile::tempdir().unwrap();
     let path = file_dir.path().join("f.txt");
     // 60 lines, 1-based. The first tick's backward window, anchored at line
-    // 60, is lines 51..59; line 57 sits at offset 6 into it. Past offset 4
-    // matters: steel-core's `append` onto `'()` keeps only the first four
-    // elements of its second argument.
+    // 60, is lines 51..59; line 57 sits at offset 6 into it.
     let text = numbered_text(60, |n| {
         if n == 57 { "buried_word" } else { "filler" }.to_string()
     });
@@ -859,7 +887,11 @@ fn typing_in_the_replacement_scratch_after_closing_the_last_buffer_is_indexed() 
 fn restarting_the_walk_mid_flight_still_reaches_both_ends() {
     let tmp = tempfile::tempdir().unwrap();
     let guard = RuntimeDirs::new();
-    let mut ed = setup(&guard, tmp.path(), Some(r#"(hash 'chars 35)"#));
+    let mut ed = setup(
+        &guard,
+        tmp.path(),
+        Some(r#"(hashmap (make-default-comparator) 'chars 35)"#),
+    );
     let file_dir = tempfile::tempdir().unwrap();
     let path = file_dir.path().join("f.txt");
     let text = numbered_text(160, |n| {
@@ -898,7 +930,11 @@ fn restarting_the_walk_mid_flight_still_reaches_both_ends() {
 fn the_index_recovers_when_the_buffer_shrinks_mid_walk() {
     let tmp = tempfile::tempdir().unwrap();
     let guard = RuntimeDirs::new();
-    let mut ed = setup(&guard, tmp.path(), Some(r#"(hash 'chars 35)"#));
+    let mut ed = setup(
+        &guard,
+        tmp.path(),
+        Some(r#"(hashmap (make-default-comparator) 'chars 35)"#),
+    );
     let file_dir = tempfile::tempdir().unwrap();
     let path = file_dir.path().join("f.txt");
     let big_content = "filler\n".repeat(500);
@@ -969,7 +1005,11 @@ fn the_exact_token_exclusion_tracks_further_typing() {
 fn a_menu_opened_before_the_walk_finishes_catches_up_once_it_does() {
     let tmp = tempfile::tempdir().unwrap();
     let guard = RuntimeDirs::new();
-    let mut ed = setup(&guard, tmp.path(), Some(r#"(hash 'chars 140)"#));
+    let mut ed = setup(
+        &guard,
+        tmp.path(),
+        Some(r#"(hashmap (make-default-comparator) 'chars 140)"#),
+    );
     let file_dir = tempfile::tempdir().unwrap();
     let path = file_dir.path().join("f.txt");
     let mut content = "filler\n".repeat(300);

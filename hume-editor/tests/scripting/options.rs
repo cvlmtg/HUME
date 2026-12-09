@@ -112,10 +112,10 @@ fn get_option_reads_back_whitespace_newline_as_its_name_and_round_trips() {
     h.eval_source(
         r#"(define-command! "check" "" (lambda ()
              (set-option! "whitespace-newline" "all")
-             (define saved (get-option "whitespace-newline"))
-             (unless (equal? saved "all")
-               (error "unexpected whitespace-newline"))
-             (set-option! "whitespace-newline" saved)))"#,
+             (let ((saved (get-option "whitespace-newline")))
+               (unless (equal? saved "all")
+                 (error "unexpected whitespace-newline"))
+               (set-option! "whitespace-newline" saved))))"#,
         &mut mock,
     )
     .unwrap();
@@ -213,10 +213,6 @@ fn a_key_outside_the_builtins_scope_is_refused_as_the_editor_refuses_it() {
 /// `get_buffer_option_explicit_bid_reads_hook_target_not_focused_buffer` in
 /// `hume-editor/src/editor/tests/settings_effects.rs`).
 ///
-/// `get-buffer-option` is a direct 2-arg Rust builtin registration: Steel's
-/// own arg-count and per-position type checking on that registration covers
-/// a swapped-argument or wrong-arity call, so there is no separate wrapper
-/// logic here needing its own test coverage.
 #[test]
 fn get_buffer_option_reads_back_a_value() {
     let mut h = host();

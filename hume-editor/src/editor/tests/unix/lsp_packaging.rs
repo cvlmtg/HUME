@@ -3,7 +3,7 @@
 // (`RealRuntimeDirs`).
 //
 // Not on Windows: Scheme require strings embed OS paths; backslashes are not
-// escaped in Steel string literals (same constraint as tests/plugins.rs).
+// escaped in Scheme string literals (same constraint as tests/plugins.rs).
 
 use std::path::Path;
 
@@ -11,7 +11,6 @@ use super::*;
 use crate::editor::tests::lsp_rig::{LspRig, RUST_ANALYZER, RigSpec};
 use hume_engine::pipeline::RenderContext;
 use hume_lsp::test_util::RecordingLspBackend;
-use hume_scripting::ScriptingHost;
 use hume_scripting::attribution::PluginId;
 
 const DECLARE_LSP: &str = r#"(load-plugin! "core:stdlib")
@@ -257,12 +256,12 @@ fn every_default_lsp_binding_dispatches_without_error() {
     .unwrap();
     ed.execute_typed("e", Some(file.to_str().unwrap())).unwrap();
 
-    let mut host = ScriptingHost::for_testing(&ed.state.dirs);
+    let mut host = new_host(&ed);
     eval_with_real_host(
         &mut ed,
         &mut host,
         r#"(load-plugin! "core:stdlib")
-(load-plugin! "core:lsp") (%activate-plugin-inline! "core:lsp" #f)"#,
+(load-plugin! "core:lsp") (activate-after-init! "core:lsp" #f)"#,
         tmp.path(),
     );
     ed.scripting = Some(host);
@@ -326,7 +325,7 @@ fn missing_stdlib_errors_at_load() {
     let guard = RealRuntimeDirs::new();
     assert_core_plugin_load_fails(
         guard.dirs(),
-        r#"(load-plugin! "core:lsp") (%activate-plugin-inline! "core:lsp" #f)"#,
+        r#"(load-plugin! "core:lsp") (activate-after-init! "core:lsp" #f)"#,
         "lsp",
         &["unknown command: stdlib/config-"],
     );

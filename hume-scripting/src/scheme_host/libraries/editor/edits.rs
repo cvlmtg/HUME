@@ -315,7 +315,7 @@ fn enter_paste_handler(
 ) -> Result<Value, Error> {
     let i = decode::non_negative(arguments[0], "i")?;
     let (proc, depth) = edits::enter_paste_handler(ctx, i).map_err(raise)?;
-    let proc = heap.rooted(proc.scheme());
+    let proc = convert::held(heap, &proc);
     Ok(Value::Pair(
         heap.alloc_pair(proc, Value::Fixnum(depth as i64)),
     ))

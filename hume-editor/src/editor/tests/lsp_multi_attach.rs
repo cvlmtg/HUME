@@ -260,7 +260,7 @@ fn diagnostics_entries_carry_server() {
     rig.publish(lint, serde_json::json!([diagnostic(1, 1)]));
 
     rig.probe(
-        r#"(log! 'warning (to-string (map (lambda (d) (lsp-server-name (hash-ref d 'server)))
+        r#"(log! 'warning (text-of (map (lambda (d) (lsp-server-name (hashmap-ref d 'server)))
                                        (diagnostics-for-buffer pane))))"#,
     );
 
@@ -276,7 +276,7 @@ fn except_diagnostics_filter_drops_publish() {
     let mut rig = two_servers(&tmp, "-[a]>\nb\n");
     rig.eval(
         r#"(set-language-servers! "rust"
-             (list "rust-analyzer" (hash 'name "ra-lint" 'except-features '(diagnostics))))"#,
+             (list "rust-analyzer" (hashmap (make-default-comparator) 'name "ra-lint" 'except-features '(diagnostics))))"#,
     );
     let (ra, lint) = (rig.sid("rust-analyzer"), rig.sid("ra-lint"));
 
@@ -343,7 +343,7 @@ fn changing_a_listed_servers_filter_keeps_the_instance_and_updates_the_filter() 
 
     rig.eval(
         r#"(set-language-servers! "rust"
-             (list "rust-analyzer" (hash 'name "ra-lint" 'only-features '(format))))"#,
+             (list "rust-analyzer" (hashmap (make-default-comparator) 'name "ra-lint" 'only-features '(format))))"#,
     );
 
     assert_eq!(rig.sid("ra-lint"), lint, "the instance is kept");

@@ -77,7 +77,7 @@ fn paste_text_raises_the_read_only_refusal() {
     );
     call(&mut ed, "probe");
     assert_eq!(state(&ed), "-[ab]> cd\n");
-    let refusal = format!("paste-text!: {}", read_only_refusal(&ed));
+    let refusal = read_only_refusal(&ed);
     assert!(
         has_error(&ed, &refusal),
         "the refusal reaches the script as an error: {}",

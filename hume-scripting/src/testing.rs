@@ -8,8 +8,5 @@ pub mod pane_probes;
 pub(crate) mod recording_host;
 #[cfg(test)]
 pub(crate) mod site_host;
-mod test_scm;
 #[cfg(test)]
 pub(crate) mod test_support;
-
-pub use test_scm::eager_load_scm;

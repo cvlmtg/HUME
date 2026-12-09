@@ -19,7 +19,7 @@ impl Editor {
     /// log lines land ahead of its own error.
     fn apply_init_result(
         &mut self,
-        host: &mut hume_scripting::ScriptingHost,
+        host: &mut hume_scripting::SchemeHost,
         result: Result<Vec<Effect>, hume_scripting::EvalError>,
     ) {
         self.report_script_messages(host.take_pending_messages());
@@ -37,22 +37,16 @@ impl Editor {
         self.attach_scripting(host, snapshot);
     }
 
-    /// A new Steel scripting host with the runtime files evaluated, then
-    /// `init.scm` unless this session has no `init.scm` to run, each eval's
-    /// effects applied. Any error from `init.scm` is reported as
-    /// `Severity::Error` and shown in the statusline.
-    pub(in crate::editor) fn load_config(&mut self) -> hume_scripting::ScriptingHost {
-        let mut host =
-            hume_scripting::ScriptingHost::new(&self.state.dirs, &self.state.library_wait);
-        // Pre-register every native command name as a callable Steel binding before
-        // any user code sees the engine.  This lets `init.scm` call `(move-left)`
-        // directly without a FreeIdentifier compile error.  Only native commands
-        // (Motion/Selection/Edit/EditorCmd) are registered; plugin commands
-        // (`ScriptBacked`/`Lazy`) don't exist yet and use `(call! …)` instead.
-        {
-            let names: Vec<&str> = self.state.config.registry.native_mappable_names().collect();
-            host.register_command_names(&names);
-        }
+    /// A new scripting host with the runtime files evaluated, then
+    /// `init.scm` unless this session has no `init.scm` to run, each
+    /// evaluation's effects applied. Any error from `init.scm` is reported
+    /// as `Severity::Error` and shown in the statusline.
+    pub(in crate::editor) fn load_config(&mut self) -> hume_scripting::SchemeHost {
+        let mut host = hume_scripting::SchemeHost::new(
+            self.state.clock.clone(),
+            &self.state.dirs,
+            &self.state.library_wait,
+        );
         // Trace the resolved directories so they're visible in `:messages`.
         // A missing runtime dir is a warning because `core:*` plugins need it.
         match host.runtime_dir() {
@@ -75,23 +69,17 @@ impl Editor {
                 "scripting: no data directory: HOME/APPDATA unset; user plugins unavailable",
             ),
         }
-        // Load runtime/scheme/prelude.scm before init.scm so its macros
-        // (bind-keys! etc.) are available to init.scm and plugin modules,
-        // and shells.scm so init.scm can add or replace a shell dialect.
-        // Then languages.scm ((define-language! …) identities) and
-        // grammars.scm (registers already-compiled grammars; see its own
-        // header).
+        // The runtime files load before init.scm, so the names their
+        // libraries export are imported where init.scm and the plugins run,
+        // the languages are defined and the installed grammars registered.
         // Each is a silent no-op when the runtime dir or the file itself is
         // missing (optional layers); a file that exists but fails to
-        // parse/eval is an error reported separately.
+        // parse or evaluate is an error reported separately.
         //
-        // Each eval gets a fresh EditorHostImpl over `state` + `view`; the
-        // `require_cmd_ctx!` guard keeps command-mode builtins unreachable
-        // during init evals.
-        self.eval_runtime_scheme(&mut host, "scheme/prelude.scm");
-        self.eval_runtime_scheme(&mut host, "scheme/shells.scm");
-        self.eval_runtime_scheme(&mut host, "scheme/languages.scm");
-        self.eval_runtime_scheme(&mut host, "scheme/grammars.scm");
+        // Each evaluation gets a fresh EditorHostImpl over `state` + `view`.
+        for &file in hume_scripting::RUNTIME_FILES {
+            self.eval_runtime_file(&mut host, file);
+        }
         // `Skipped` (`--no-config`) and `NoConfigDir` both mean there's no
         // `init.scm` to evaluate, so every plugin it would otherwise
         // `load-plugin!` is skipped for free. The runtime scheme above
@@ -146,7 +134,7 @@ impl Editor {
     /// explicit languages `snapshot` holds.
     pub(in crate::editor) fn attach_scripting(
         &mut self,
-        host: hume_scripting::ScriptingHost,
+        host: hume_scripting::SchemeHost,
         snapshot: &mut ReloadSnapshot,
     ) {
         let declared_languages = host.entries_with_languages();
@@ -222,7 +210,7 @@ impl Editor {
             }
             if let Some(ExplicitLanguage { name, by }) = explicit_restore.get(&bid) {
                 // Redundant with the `try_get` skip above in production (no
-                // Steel eval runs between the two), but `survives` also
+                // script evaluation runs between the two), but `survives` also
                 // checks `bid` predates this reload; see its own doc.
                 if snapshot.survives(bid, &self.state.buffers) {
                     let _ = match name {
@@ -271,11 +259,15 @@ impl Editor {
         }
     }
 
-    /// Evaluate a bundled runtime Scheme file (`rel_path`, relative to the
-    /// runtime dir) as an init-mode eval. A missing runtime dir or a missing
-    /// file at that path is a silent no-op (every bundled layer is optional);
-    /// a file that exists but fails to parse/eval is reported as an error.
-    fn eval_runtime_scheme(&mut self, host: &mut hume_scripting::ScriptingHost, rel_path: &str) {
+    /// Evaluate the bundled runtime file `file` as an init-mode evaluation.
+    /// A missing runtime dir or a missing file is a silent no-op (every
+    /// bundled layer is optional); a file that exists but fails to parse or
+    /// evaluate is reported as an error.
+    fn eval_runtime_file(
+        &mut self,
+        host: &mut hume_scripting::SchemeHost,
+        file: hume_scripting::RuntimeFile,
+    ) {
         let init_budget = self.state.settings.script_init_budget_ms as u64;
         let result = {
             let mut ih = EditorHostImpl::init(
@@ -284,7 +276,7 @@ impl Editor {
                 self.tui.clone(),
                 self.kitty_enabled,
             );
-            host.eval_runtime(rel_path, init_budget, &mut ih)
+            host.eval_runtime(file, init_budget, &mut ih)
         };
         self.apply_init_result(host, result);
     }

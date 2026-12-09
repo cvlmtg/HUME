@@ -1,14 +1,5 @@
 ;;; core:markdown — lists.scm. See docs/lists.md.
 
-(require "queries.scm")
-(require "state.scm")
-
-(provide md-lists/may-start-prefix? md-lists/items md-lists/past-prefix? md-lists/empty?
-         md-lists/ended-edit
-         md-lists/numbered-lists md-lists/renumber md-lists/next-prefixes
-         md-lists/edited-hunks md-lists/edited-spans md-lists/edited-events md-lists/task-edits
-         md-lists/prefix-end)
-
 (define (md-lists/past-bars bars text)
   (md-preview/skip-blanks text (+ (apply max bars) 1)))
 
@@ -21,11 +12,11 @@
   (let* ([start (car info)]
          [text (cdr info)]
          [marked (map (lambda (m) (cons (md-preview/marker (car m) start text) (cdr m))) marked)]
-         [bars (foldl (lambda (c tail) (md-preview/quote-cols c start text tail))
+         [bars (fold (lambda (c tail) (md-preview/quote-cols c start text tail))
                       '()
                       (reverse quote-prefixes))])
     (and (or (pair? marked) (pair? bars))
-         (let ([item (hash 'start start 'text text 'markers (map car marked) 'bars bars 'marker #f 'task #f)])
+         (let ([item (hashmap (make-default-comparator) 'start start 'text text 'markers (map car marked) 'bars bars 'marker #f 'task #f)])
            (if (pair? marked)
                (let* ([last-marked (last marked)]
                       [marker (car last-marked)]
@@ -33,19 +24,18 @@
                       [after (md-preview/end-col (or task marker) start text)]
                       [inner (filter (lambda (col) (>= col after)) bars)])
                  (if (pair? inner)
-                     (hash-insert item 'prefix-end (md-lists/past-bars inner text))
-                     (hash-insert (hash-insert (hash-insert item 'marker marker) 'task task)
+                     (hashmap-set item 'prefix-end (md-lists/past-bars inner text))
+                     (hashmap-set (hashmap-set (hashmap-set item 'marker marker) 'task task)
                                   'prefix-end (md-preview/skip-blanks text after))))
-               (hash-insert item 'prefix-end (md-lists/past-bars bars text)))))))
+               (hashmap-set item 'prefix-end (md-lists/past-bars bars text)))))))
 
 ;;; Per line of `lines`, ascending with repeats allowed, its item or `#f`.
 (define (md-lists/items lines groups line-info)
   (let* ([unique (md-preview/distinct lines)]
          [infos (map line-info unique)]
          [spans (map (lambda (info) (cons (car info) (md-preview/line-end info))) infos)]
-         [marked (sort (map (lambda (run) (cons (car run) (md-preview/child run)))
-                            (append (md-preview/runs-of groups "bullet") (md-preview/runs-of groups "ordered")))
-                       (lambda (a b) (md-preview/capture-before? (car a) (car b))))]
+         [marked (list-sort (lambda (a b) (md-preview/capture-before? (car a) (car b))) (map (lambda (run) (cons (car run) (md-preview/child run)))
+                            (append (md-preview/runs-of groups "bullet") (md-preview/runs-of groups "ordered"))))]
          [items (map md-lists/item
                      infos
                      (md-preview/bucket spans marked (lambda (m) (md-preview/capture-start (car m))))
@@ -58,17 +48,17 @@
         [else (loop lines (cdr unique) (cdr items) out)]))))
 
 (define (md-lists/past-prefix? item head)
-  (>= (- head (hash-ref item 'start)) (hash-ref item 'prefix-end)))
+  (>= (- head (hashmap-ref item 'start)) (hashmap-ref item 'prefix-end)))
 
 (define (md-lists/empty? item)
-  (= (hash-ref item 'prefix-end) (string-length (hash-ref item 'text))))
+  (= (hashmap-ref item 'prefix-end) (string-length (hashmap-ref item 'text))))
 
 ;;; See docs/lists.md's "Prefixes".
 (define (md-lists/next-prefix item number)
-  (let* ([text (hash-ref item 'text)]
-         [start (hash-ref item 'start)]
-         [marker (hash-ref item 'marker)]
-         [task (hash-ref item 'task)])
+  (let* ([text (hashmap-ref item 'text)]
+         [start (hashmap-ref item 'start)]
+         [marker (hashmap-ref item 'marker)]
+         [task (hashmap-ref item 'task)])
     (define (part capture)
       (let ([from (md-preview/start-col capture start)])
         (cond
@@ -82,10 +72,10 @@
            (let ([to (md-preview/end-col capture start text)])
              (cons to (make-string (- to from) #\space)))])))
     (let loop ([col 0]
-               [captures (if task (append (hash-ref item 'markers) (list task)) (hash-ref item 'markers))]
+               [captures (if task (append (hashmap-ref item 'markers) (list task)) (hashmap-ref item 'markers))]
                [parts '()])
       (if (null? captures)
-          (apply string-append (reverse (cons (substring text col (hash-ref item 'prefix-end)) parts)))
+          (apply string-append (reverse (cons (substring text col (hashmap-ref item 'prefix-end)) parts)))
           (let ([next (part (car captures))])
             (loop (car next)
                   (cdr captures)
@@ -94,11 +84,11 @@
 
 ;;; See docs/lists.md's "Ending a list".
 (define (md-lists/kept-col item)
-  (let ([text (hash-ref item 'text)]
-        [markers (hash-ref item 'markers)]
-        [bars (hash-ref item 'bars)])
+  (let ([text (hashmap-ref item 'text)]
+        [markers (hashmap-ref item 'markers)]
+        [bars (hashmap-ref item 'bars)])
     (if (pair? markers)
-        (let* ([cut (md-preview/start-col (car markers) (hash-ref item 'start))]
+        (let* ([cut (md-preview/start-col (car markers) (hashmap-ref item 'start))]
                [before (filter (lambda (col) (< col cut)) bars)])
           (if (null? before)
               0
@@ -109,19 +99,37 @@
         (apply max bars))))
 
 (define (md-lists/ended-edit item)
-  (let ([start (hash-ref item 'start)])
-    (md-preview/edit (+ start (md-lists/kept-col item)) (+ start (hash-ref item 'prefix-end)) "")))
+  (let ([start (hashmap-ref item 'start)])
+    (md-preview/edit (+ start (md-lists/kept-col item)) (+ start (hashmap-ref item 'prefix-end)) "")))
 
 ;; ── Renumbering ───────────────────────────────────────────────────────────────
 
 ;;; `start` is the number a `'start` event gives its marker, `#f` for any other kind.
-(struct md-lists/event (marker kind start))
+(define-record-type <md-lists/event>
+  (md-lists/event marker kind start)
+  md-lists/event?
+  (marker md-lists/event-marker)
+  (kind md-lists/event-kind)
+  (start md-lists/event-start))
 
 ;;; An ordered marker of a list, `width` being its number's digit count.
-(struct md-lists/numbered (capture line col text-col number width delimiter))
+(define-record-type <md-lists/numbered>
+  (md-lists/numbered capture line col text-col number width delimiter)
+  md-lists/numbered?
+  (capture md-lists/numbered-capture)
+  (line md-lists/numbered-line)
+  (col md-lists/numbered-col)
+  (text-col md-lists/numbered-text-col)
+  (number md-lists/numbered-number)
+  (width md-lists/numbered-width)
+  (delimiter md-lists/numbered-delimiter))
 
 ;;; An ordered list, `base` being its parent item's text column, 0 with none.
-(struct md-lists/numbered-list (base items))
+(define-record-type <md-lists/numbered-list>
+  (md-lists/numbered-list base items)
+  md-lists/numbered-list?
+  (base md-lists/numbered-list-base)
+  (items md-lists/numbered-list-items))
 
 ;;; The column where the text of `marker`'s item starts, on the line `text` starting at `start`.
 (define (md-lists/text-col marker start text)
@@ -132,15 +140,15 @@
 ;;; `(read-lines start end)` gives lines `[start, end)` as `(start-char . texts)`. See docs/lists.md's "Renumbering".
 (define (md-lists/numbered-lists groups line-of read-lines)
   (define parents
-    (foldl (lambda (run parents)
-             (foldl (lambda (nested parents) (hash-insert parents (md-preview/capture-start nested) (car run)))
+    (fold (lambda (run parents)
+             (fold (lambda (nested parents) (hashmap-set parents (md-preview/capture-start nested) (car run)))
                     parents
                     (md-preview/children run)))
-           (hash)
+           (hashmap (make-default-comparator))
            (md-preview/runs-of groups "list-parent")))
   (define (numbered-list run)
     (let* ([captures (md-preview/children run)]
-           [parent (hash-try-get parents (md-preview/capture-start (car run)))]
+           [parent (hashmap-ref/default parents (md-preview/capture-start (car run)) #f)]
            [first-line (line-of (md-preview/capture-start (or parent (car captures))))]
            [read (read-lines first-line (+ (line-of (md-preview/capture-start (last captures))) 1))])
       (md-lists/numbered-list
@@ -155,7 +163,7 @@
                     (let* ([text (car texts)]
                            [capture (md-preview/marker capture start text)]
                            [col (md-preview/start-col capture start)]
-                           [end (md-preview/skip-while text col char-digit?)])
+                           [end (md-preview/skip-while text col md-preview/digit?)])
                       (loop (cdr captures) line start texts
                             (cons (md-lists/numbered capture line col (md-lists/text-col capture start text)
                                                      (string->number (substring text col end))
@@ -165,17 +173,17 @@
 
 ;;; See docs/lists.md's "Renumbering".
 (define (md-lists/renumber lists events)
-  (let* ([indexed (map cons (range 0 (length events)) events)]
+  (let* ([indexed (map cons (iota (length events)) events)]
          [marker-of (lambda (e) (md-lists/event-marker (cdr e)))]
          [numbered (filter (lambda (e) (let ([m (marker-of e)]) (and m (equal? (car m) "ordered"))))
                            indexed)]
          [kind-of (lambda (e) (md-lists/event-kind (cdr e)))]
          [start-of (lambda (e) (md-lists/event-start (cdr e)))]
          [at-marker (md-preview/group-by (lambda (e) (md-preview/capture-start (marker-of e))) numbered)]
-         [numbers (box (hash))]
+         [numbers (box (hashmap (make-default-comparator)))]
          [edits (box '())])
     (define number md-lists/numbered-number)
-    (define (events-at n) (or (hash-try-get at-marker (md-lists/numbered-start n)) '()))
+    (define (events-at n) (or (hashmap-ref/default at-marker (md-lists/numbered-start n) #f) '()))
     (define (of-kind at k) (filter (lambda (e) (equal? (kind-of e) k)) at))
     (define (placed? at) (or (pair? (of-kind at 'anchor)) (pair? (of-kind at 'moved))))
     (define (uniform items)
@@ -187,7 +195,7 @@
                   (and (or (not same) (= n same))
                        (loop (cdr items) n (+ count 1))))])))
     (define (assign! es counter)
-      (foldl (lambda (e n)
+      (fold (lambda (e n)
                (md-preview/box-insert! numbers (car e) n)
                (+ n 1))
              counter
@@ -229,16 +237,25 @@
                                     [else #f])]
                          [counter (if (pair? afters) (assign! afters (or counter (+ (number n) 1))) counter)])
                     (walk (cdr items) counter n)))))))
-      (filter (lambda (items) (findf (lambda (n) (hash-contains? at-marker (md-lists/numbered-start n))) items))
+      (filter (lambda (items) (find (lambda (n) (hashmap-contains? at-marker (md-lists/numbered-start n))) items))
               (map md-lists/numbered-list-items lists)))
     (cons (unbox edits)
-          (map (lambda (e) (hash-try-get (unbox numbers) (car e))) indexed))))
+          (map (lambda (e) (hashmap-ref/default (unbox numbers) (car e) #f)) indexed))))
 
 ;;; An ordered marker a line's text holds, `delimiter` being `#\.` or `#\)`.
-(struct md-lists/line-marker (col number delimiter))
+(define-record-type <md-lists/line-marker>
+  (md-lists/line-marker col number delimiter)
+  md-lists/line-marker?
+  (col md-lists/line-marker-col)
+  (number md-lists/line-marker-number)
+  (delimiter md-lists/line-marker-delimiter))
 
 ;;; A line's container prefix: the column it ends at, and the ordered markers in it.
-(struct md-lists/container (end markers))
+(define-record-type <md-lists/container>
+  (md-lists/container end markers)
+  md-lists/container?
+  (end md-lists/container-end)
+  (markers md-lists/container-markers))
 
 ;;; `text`'s container prefix. See docs/tables.md's "The text of a row".
 (define (md-lists/container-of text)
@@ -250,7 +267,7 @@
         (if (= col len)
             (done)
             (let* ([c (string-ref text col)]
-                   [end (md-preview/skip-while text col char-digit?)])
+                   [end (md-preview/skip-while text col md-preview/digit?)])
               (cond
                 [(or (char=? c #\-) (char=? c #\*) (char=? c #\+))
                  (if (ends? (+ col 1)) (loop (+ col 1) out) (done))]
@@ -273,41 +290,48 @@
 
 ;;; The ordered markers of lines `[start, end)` of `by-line`, a vector of each line's markers.
 (define (md-lists/markers-in by-line start end)
-  (call! "stdlib/concat" (map (lambda (line) (vector-ref by-line line)) (range start end))))
+  (concatenate (map (lambda (line) (vector-ref by-line line)) (iota (- end start) start))))
 
 ;;; The columns at which `old` and `new`, the ordered markers of two runs of lines, hold different numbers.
 (define (md-lists/changed-cols old new)
   (filter (lambda (col) (not (equal? (md-lists/numbers-at old col) (md-lists/numbers-at new col))))
-          (md-preview/distinct (sort (map md-lists/line-marker-col (append old new)) <))))
+          (md-preview/distinct (list-sort < (map md-lists/line-marker-col (append old new))))))
 
 ;;; `old` holds the markers of the old lines; `reindented?` is true when only prefix blanks changed.
-(struct md-lists/edited (start end old cols reindented?))
+(define-record-type <md-lists/edited>
+  (md-lists/edited start end old cols reindented?)
+  md-lists/edited?
+  (start md-lists/edited-start)
+  (end md-lists/edited-end)
+  (old md-lists/edited-old)
+  (cols md-lists/edited-cols)
+  (reindented? md-lists/edited-reindented?))
 
 ;;; `text` without the blanks in its container prefix.
 (define (md-lists/unindented text)
   (let ([end (md-lists/prefix-end text)])
     (string-append (list->string (filter (lambda (c) (not (md-preview/blank? c))) (string->list (substring text 0 end))))
-                   (substring text end))))
+                   (string-copy text end))))
 
 ;;; The changes `hunks` made to ordered markers' numbers. See docs/lists.md's "Renumbering after an edit".
 (define (md-lists/edited-hunks hunks)
   (define (side-text lines) (string-append (string-join lines "\n") "\n"))
   (define (edited hunk)
-    (let* ([old-lines (hash-ref hunk 'old-lines)]
-           [new-lines (hash-ref hunk 'new-lines)]
+    (let* ([old-lines (hashmap-ref hunk 'old-lines)]
+           [new-lines (hashmap-ref hunk 'new-lines)]
            [old-by-line (list->vector (map md-lists/line-markers old-lines))]
            [new-by-line (list->vector (map md-lists/line-markers new-lines))]
            [old-texts (list->vector old-lines)]
            [new-texts (list->vector new-lines)]
-           [offset (hash-ref hunk 'new-start-line)])
+           [offset (hashmap-ref hunk 'new-start-line)])
       (define (unindented texts start end)
-        (map (lambda (line) (md-lists/unindented (vector-ref texts line))) (range start end)))
+        (map (lambda (line) (md-lists/unindented (vector-ref texts line))) (iota (- end start) start)))
       ;; `part`'s line numbers count from the hunk's first line on each side.
       (define (part-edit part)
-        (let* ([old-start (hash-ref part 'old-start-line)]
-               [old-end (hash-ref part 'old-end-line)]
-               [new-start (hash-ref part 'new-start-line)]
-               [new-end (hash-ref part 'new-end-line)]
+        (let* ([old-start (hashmap-ref part 'old-start-line)]
+               [old-end (hashmap-ref part 'old-end-line)]
+               [new-start (hashmap-ref part 'new-start-line)]
+               [new-end (hashmap-ref part 'new-end-line)]
                [old (md-lists/markers-in old-by-line old-start old-end)]
                [new (md-lists/markers-in new-by-line new-start new-end)])
           (md-lists/edited (+ offset new-start)
@@ -322,12 +346,13 @@
                                        (md-lists/markers-in new-by-line 0 (length new-lines))))
          '()]
         [(or (null? old-lines) (null? new-lines))
-         (list (part-edit (hash 'old-start-line 0 'old-end-line (length old-lines)
-                                'new-start-line 0 'new-end-line (length new-lines))))]
+         (list (part-edit (hashmap (make-default-comparator)
+                                   'old-start-line 0 'old-end-line (length old-lines)
+                                   'new-start-line 0 'new-end-line (length new-lines))))]
         [else
          (filter (lambda (e) (pair? (md-lists/edited-cols e)))
-                 (map part-edit (hash-ref (diff-lines (side-text old-lines) (side-text new-lines)) 'hunks)))])))
-  (call! "stdlib/concat" (map edited hunks)))
+                 (map part-edit (hashmap-ref (diff-lines (side-text old-lines) (side-text new-lines)) 'hunks)))])))
+  (concatenate (map edited hunks)))
 
 ;;; The `(start . end)` line ranges the lists `edited` renumbers lie on. See docs/lists.md's "Which lists".
 (define (md-lists/edited-spans edited line-count line-info)
@@ -351,7 +376,7 @@
          [event (lambda (n kind start) (md-lists/event (md-lists/numbered-capture n) kind start))]
          [delimiter (md-lists/numbered-delimiter (car numbered))]
          [delimited (lambda (old) (filter (lambda (m) (char=? (md-lists/line-marker-delimiter m) delimiter)) old))])
-    (call! "stdlib/concat"
+    (concatenate
       (map (lambda (e)
              (let* ([start (md-lists/edited-start e)]
                     [end (md-lists/edited-end e)]
@@ -364,7 +389,7 @@
                                      (member c old-cols)
                                      (<= base c)
                                      (< c (md-lists/numbered-text-col (last before)))))]
-                    [col (findf (lambda (c) (or (member c cols) (sibling? c))) (md-lists/edited-cols e))])
+                    [col (find (lambda (c) (or (member c cols) (sibling? c))) (md-lists/edited-cols e))])
                (if col
                    (let ([old-numbers (md-lists/numbers-at (delimited (md-lists/edited-old e)) col)])
                      (cond
@@ -378,30 +403,30 @@
 
 ;;; The events `edited`, from `md-lists/edited-hunks`, gives `lists`, from `md-lists/numbered-lists`.
 (define (md-lists/edited-events lists edited)
-  (call! "stdlib/concat" (map (lambda (numbered) (md-lists/list-events numbered edited)) lists)))
+  (concatenate (map (lambda (numbered) (md-lists/list-events numbered edited)) lists)))
 
 ;;; Per item, the prefix of a new line `kind` (`'after` or `'before`) its line, or `#f`.
 (define (md-lists/next-prefixes items lists kind)
   (let ([numbers (cdr (md-lists/renumber
                         lists
-                        (map (lambda (item) (md-lists/event (and item (hash-ref item 'marker)) kind #f)) items)))])
+                        (map (lambda (item) (md-lists/event (and item (hashmap-ref item 'marker)) kind #f)) items)))])
     (map (lambda (item number) (and item (md-lists/next-prefix item number))) items numbers)))
 
 ;; ── Task boxes ────────────────────────────────────────────────────────────────
 
 (define (md-lists/task? item)
-  (and item (hash-ref item 'task)))
+  (and item (hashmap-ref item 'task)))
 
 (define (md-lists/checked? item)
-  (equal? (car (hash-ref item 'task)) md-preview/checked-box))
+  (equal? (car (hashmap-ref item 'task)) md-preview/checked-box))
 
 ;;; See docs/lists.md's "Task boxes".
 (define (md-lists/task-edits items primary-items)
-  (let ([decider (or (findf md-lists/task? primary-items) (findf md-lists/task? items))])
+  (let ([decider (or (find md-lists/task? primary-items) (find md-lists/task? items))])
     (if decider
         (let ([check? (not (md-lists/checked? decider))])
           (map (lambda (item)
-                 (let ([mark (+ (md-preview/capture-start (hash-ref item 'task)) 1)])
+                 (let ([mark (+ (md-preview/capture-start (hashmap-ref item 'task)) 1)])
                    (md-preview/edit mark (+ mark 1) (if check? "x" " "))))
                (filter (lambda (item) (and (md-lists/task? item) (not (eq? (md-lists/checked? item) check?))))
                        items)))

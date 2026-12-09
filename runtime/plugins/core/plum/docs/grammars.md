@@ -28,7 +28,7 @@ Grammars come from two sources, checked per language in this order:
    command. When a folder is configured, a failure to read the index names the folder too,
    since the language was looked for there first.
 
-The folder must be an absolute path (`stdlib/path-absolute?`). `grammars.scm` loads on the
+The folder must be an absolute path (`path-absolute?`). `grammars.scm` loads on the
 first grammar command, so a relative path would depend on where `:cd` had moved by then;
 `grammars.scm` fails to load instead, naming the value.
 

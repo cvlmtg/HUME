@@ -27,22 +27,11 @@
   (let ((primary (stdlib/primary-selection sels)))
     (and primary (selection-head primary))))
 
-;; ── List helpers (internal) ─────────────────────────────────────────────────
-
-(define (stdlib/find pred? lst)
-  (cond ((null? lst) #f)
-        ((pred? (car lst)) (car lst))
-        (else (stdlib/find pred? (cdr lst)))))
-
-;;; See README.md's "Lists".
-(define (stdlib/concat lists)
-  (reverse (foldl (lambda (lst acc) (foldl cons acc lst)) '() lists)))
-
 ;; ── Git probes ───────────────────────────────────────────────────────────────
 
 (define (stdlib/run-stdout cmd args)
   (let ([result (run-capture! cmd args)])
-    (and (equal? (hash-ref result 'exit) 0) (trim (hash-ref result 'stdout)))))
+    (and (equal? (hashmap-ref result 'exit) 0) (string-trim-both (hashmap-ref result 'stdout)))))
 
 (define (stdlib/git-repo?)
   (and (find-program "git")
@@ -84,20 +73,21 @@
 
 ;;; See README.md's "Picker keymap".
 (define (stdlib/picker-keymap handler)
-  (hash "down" (stdlib/picker-mover 1 'row)
-        "ctrl-n" (stdlib/picker-mover 1 'row)
-        "up" (stdlib/picker-mover -1 'row)
-        "ctrl-p" (stdlib/picker-mover -1 'row)
-        "pagedown" (stdlib/picker-mover 1 'page)
-        "pageup" (stdlib/picker-mover -1 'page)
-        "ctrl-d" (stdlib/picker-mover 1 'half-page)
-        "ctrl-u" (stdlib/picker-mover -1 'half-page)
-        "esc" (lambda (item token) (picker-close! token))
-        "enter" (stdlib/picker-accept handler)
-        "ctrl-o" (stdlib/picker-accept handler)
-        "ctrl-t" (stdlib/picker-accept (stdlib/with-tab handler))
-        "ctrl-v" (stdlib/picker-accept (stdlib/with-vsplit handler))
-        "ctrl-s" (stdlib/picker-accept (stdlib/with-split handler))))
+  (hashmap (make-default-comparator)
+           "down" (stdlib/picker-mover 1 'row)
+           "ctrl-n" (stdlib/picker-mover 1 'row)
+           "up" (stdlib/picker-mover -1 'row)
+           "ctrl-p" (stdlib/picker-mover -1 'row)
+           "pagedown" (stdlib/picker-mover 1 'page)
+           "pageup" (stdlib/picker-mover -1 'page)
+           "ctrl-d" (stdlib/picker-mover 1 'half-page)
+           "ctrl-u" (stdlib/picker-mover -1 'half-page)
+           "esc" (lambda (item token) (picker-close! token))
+           "enter" (stdlib/picker-accept handler)
+           "ctrl-o" (stdlib/picker-accept handler)
+           "ctrl-t" (stdlib/picker-accept (stdlib/with-tab handler))
+           "ctrl-v" (stdlib/picker-accept (stdlib/with-vsplit handler))
+           "ctrl-s" (stdlib/picker-accept (stdlib/with-split handler))))
 
 ;; ── Command-argument helper ──────────────────────────────────────────────────
 
@@ -135,11 +125,11 @@
 
 (define (stdlib/config-value cfg key default)
   (unless (symbol? key)
-    (error (string-append "stdlib/config: key " (to-string key) " must be a symbol")))
-  (if (hash-contains? cfg key) (hash-ref cfg key) default))
+    (error "stdlib/config: the key must be a symbol" key))
+  (if (hashmap-contains? cfg key) (hashmap-ref cfg key) default))
 
-(define (stdlib/config-key-error plugin key problem)
-  (error (string-append plugin ": '" (symbol->string key) " " problem)))
+(define (stdlib/config-key-error plugin key problem . irritants)
+  (apply error (string-append plugin ": '" (symbol->string key) " " problem) irritants))
 
 (define (stdlib/config-boolean plugin cfg key default)
   (let ([v (stdlib/config-value cfg key default)])
@@ -161,12 +151,13 @@
         (string-append
           "must be one of "
           (string-join (map (lambda (s) (string-append "'" (symbol->string s))) allowed) ", ")
-          ", got " (to-string v))))
+          ", got")
+        v))
     v))
 
 (define (stdlib/config-integer plugin cfg key default minimum)
   (unless (integer? minimum)
-    (error (string-append plugin ": the minimum for '" (to-string key) " must be an integer")))
+    (error (string-append plugin ": the minimum must be an integer for") key))
   (let ([v (stdlib/config-value cfg key default)])
     (unless (and (integer? v) (>= v minimum))
       (stdlib/config-key-error
@@ -182,9 +173,13 @@
 ;; ── LSP request batches ──────────────────────────────────────────────────────
 ;;; See README.md's "LSP request batches".
 
-(struct stdlib/batch-key (subkeys current) #:mutable)
+(define-record-type <stdlib/batch-key>
+  (stdlib/batch-key subkeys current)
+  stdlib/batch-key?
+  (subkeys stdlib/batch-key-subkeys set-stdlib/batch-key-subkeys!)
+  (current stdlib/batch-key-current set-stdlib/batch-key-current!))
 
-(define (stdlib/lsp-batch-key) (stdlib/batch-key '() (hash)))
+(define (stdlib/lsp-batch-key) (stdlib/batch-key '() (hashmap (make-default-comparator))))
 
 (define stdlib/*batch-serial* 0)
 
@@ -192,22 +187,22 @@
   (set! stdlib/*batch-serial* (+ stdlib/*batch-serial* 1))
   (let ([current (stdlib/batch-key-current batch)])
     (set-stdlib/batch-key-current! batch
-      (hash-insert
-        (foldl (lambda (bkey kept)
-                 (if (buffer-live? (car (hash-ref kept bkey))) kept (hash-remove kept bkey)))
+      (hashmap-set
+        (fold (lambda (bkey kept)
+                 (if (buffer-live? (car (hashmap-ref kept bkey))) kept (hashmap-delete kept bkey)))
                current
-               (hash-keys->list current))
+               (hashmap-keys current))
         (buffer-key pane)
         (cons pane stdlib/*batch-serial*))))
   stdlib/*batch-serial*)
 
 (define (stdlib/batch-current? batch pane serial)
-  (let ([entry (hash-try-get (stdlib/batch-key-current batch) (buffer-key pane))])
+  (let ([entry (hashmap-ref/default (stdlib/batch-key-current batch) (buffer-key pane) #f)])
     (and entry (= (cdr entry) serial))))
 
 (define (stdlib/batch-finish! batch pane)
   (set-stdlib/batch-key-current! batch
-    (hash-remove (stdlib/batch-key-current batch) (buffer-key pane))))
+    (hashmap-delete (stdlib/batch-key-current batch) (buffer-key pane))))
 
 (define (stdlib/batch-mint-subkey! batch)
   (let ([key (lsp-supersede-key)])
@@ -217,14 +212,14 @@
 (define (stdlib/batch-of options)
   (cond
     [(not options) #f]
-    [(not (hash? options)) (error "stdlib/lsp-batch: options must be #f or a hash")]
+    [(not (hashmap? options)) (error "stdlib/lsp-batch: options must be #f or a hashmap")]
     [else
      (for-each
        (lambda (option)
          (unless (equal? option 'supersede)
            (error (string-append "stdlib/lsp-batch: unknown option " (symbol->string option)))))
-       (hash-keys->list options))
-     (let ([batch (hash-try-get options 'supersede)])
+       (hashmap-keys options))
+     (let ([batch (hashmap-ref/default options 'supersede #f)])
        (unless (stdlib/batch-key? batch)
          (error "stdlib/lsp-batch: 'supersede takes a stdlib/lsp-batch-key"))
        batch)]))
@@ -232,7 +227,7 @@
 (define (stdlib/lsp-batch pane requests callback options)
   (let* ([batch (stdlib/batch-of options)]
          [n (length requests)]
-         [answers (box (hash))]
+         [answers (box (hashmap (make-default-comparator)))]
          [serial (and batch (stdlib/batch-start! batch pane))])
     (when batch
       (let ([keys (stdlib/batch-key-subkeys batch)])
@@ -252,14 +247,14 @@
                [else (stdlib/batch-mint-subkey! batch)])
              (lambda args
                (let ([got (unbox answers)])
-                 (when (hash-contains? got index)
+                 (when (hashmap-contains? got index)
                    (error (string-append "stdlib/lsp-batch: request " (number->string index)
                                          " answered twice")))
-                 (set-box! answers (hash-insert got index args))
-                 (when (and (= (hash-length (unbox answers)) n)
+                 (set-box! answers (hashmap-set got index args))
+                 (when (and (= (hashmap-size (unbox answers)) n)
                             (or (not batch) (stdlib/batch-current? batch pane serial)))
                    (when batch (stdlib/batch-finish! batch pane))
-                   (callback (map (lambda (i) (hash-ref (unbox answers) i)) (range 0 n)))))))
+                   (callback (map (lambda (i) (hashmap-ref (unbox answers) i)) (iota n)))))))
             (loop (cdr rest) (+ index 1) (if (pair? keys) (cdr keys) '())))))))
 
 ;; ── call!-able commands (public API) ────────────────────────────────────────
@@ -279,14 +274,6 @@
 (define-command! "stdlib/cursor-char-offset"
   "0-indexed head char offset of the primary selection in the given list, or #f."
   stdlib/cursor-char-offset)
-
-(define-command! "stdlib/find"
-  "First element of the given list satisfying the given predicate, or #f."
-  stdlib/find)
-
-(define-command! "stdlib/concat"
-  "The given lists joined into one list, in order."
-  stdlib/concat)
 
 (define-command! "stdlib/git-repo?"
   "#t iff the editor's cwd is inside a git work tree."
@@ -309,23 +296,23 @@
   stdlib/show-report!)
 
 (define-command! "stdlib/config-boolean"
-  "A #:config hash's value for the given key, or the given default if absent; errors if it isn't #t or #f."
+  "A #:config hashmap's value for the given key, or the given default if absent; errors if it isn't #t or #f."
   stdlib/config-boolean)
 
 (define-command! "stdlib/config-string"
-  "A #:config hash's value for the given key, or the given default if absent; errors if it isn't a string."
+  "A #:config hashmap's value for the given key, or the given default if absent; errors if it isn't a string."
   stdlib/config-string)
 
 (define-command! "stdlib/config-enum"
-  "A #:config hash's value for the given key, or the given default if absent; errors if it isn't one of the given allowed symbols."
+  "A #:config hashmap's value for the given key, or the given default if absent; errors if it isn't one of the given allowed symbols."
   stdlib/config-enum)
 
 (define-command! "stdlib/config-integer"
-  "A #:config hash's value for the given key, or the given default if absent; errors if it isn't an integer, or is below the given minimum, an integer."
+  "A #:config hashmap's value for the given key, or the given default if absent; errors if it isn't an integer, or is below the given minimum, an integer."
   stdlib/config-integer)
 
 (define-command! "stdlib/config-list"
-  "A #:config hash's value for the given key, or the given default if absent; errors if it isn't a list of strings."
+  "A #:config hashmap's value for the given key, or the given default if absent; errors if it isn't a list of strings."
   stdlib/config-list)
 
 (define-command! "stdlib/with-tab"
@@ -349,7 +336,7 @@
   stdlib/lsp-batch-key)
 
 (define-command! "stdlib/lsp-batch"
-  "Sends the given requests as one batch for the given pane and calls the given callback once with every answer, in request order. Each request is a procedure of a supersede key and a done procedure; it sends its request with #:supersede key and done as the callback. The options are #f or a hash whose 'supersede, a stdlib/lsp-batch-key, makes this batch replace the previous one under that key for the same buffer."
+  "Sends the given requests as one batch for the given pane and calls the given callback once with every answer, in request order. Each request is a procedure of a supersede key and a done procedure; it sends its request with #:supersede key and done as the callback. The options are #f or a hashmap whose 'supersede, a stdlib/lsp-batch-key, makes this batch replace the previous one under that key for the same buffer."
   stdlib/lsp-batch)
 
 (define-command! "stdlib/split-words"

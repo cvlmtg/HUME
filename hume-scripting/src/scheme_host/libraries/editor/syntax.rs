@@ -7,13 +7,12 @@ use hume_core::{
 };
 use hume_scheme::{Arity, Error, Heap, NamedParameter, Native, Parameters, Value};
 
-use crate::ScriptValue;
 use crate::builtins::ids::ParsedText;
 use crate::host::Captures;
 use crate::procedures::shapes::{END_LINE, START_LINE};
 use crate::procedures::syntax::{self, GrammarPaths};
 use crate::scheme_host::libraries::{keyword, raise, raise_fs, string_list, supplied};
-use crate::scheme_host::{ScriptCtx, ScriptEmbedding, convert, decode};
+use crate::scheme_host::{ScriptCtx, ScriptEmbedding, decode};
 
 /// The keywords that name a grammar's optional query files, in the order of
 /// [`OptionalQuery::ALL`].
@@ -227,23 +226,23 @@ fn check_grammar(
     Ok(Value::Unspecified)
 }
 
-/// `(%grammar-optional-queries)`: `((key . file-name) ...)`, as
+/// `(%grammar-optional-queries)`: `((keyword . file-name) ...)`, the keyword
+/// `register-grammar!` takes each query file by and the file's name, as
 /// [`syntax::grammar_optional_queries`] lists them.
 fn grammar_optional_queries(
     _: &mut ScriptCtx<'_>,
     heap: &mut Heap,
     _: &[Value],
 ) -> Result<Value, Error> {
-    let pairs = syntax::grammar_optional_queries()
+    let pairs: Vec<Value> = syntax::grammar_optional_queries()
         .into_iter()
         .map(|(key, file_name)| {
-            ScriptValue::Pair(
-                Box::new(ScriptValue::Symbol(key)),
-                Box::new(ScriptValue::String(file_name.to_owned())),
-            )
+            let keyword = Value::Keyword(heap.intern(key));
+            let file_name = Value::String(heap.alloc_string(file_name.to_owned()));
+            Value::Pair(heap.alloc_pair(keyword, file_name))
         })
         .collect();
-    Ok(convert::script_value(heap, ScriptValue::List(pairs)))
+    Ok(heap.alloc_list(&pairs))
 }
 
 /// `(language-has-grammar? name)`: see [`syntax::language_has_grammar`].

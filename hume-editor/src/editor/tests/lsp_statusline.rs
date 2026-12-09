@@ -1,5 +1,5 @@
 // Statusline diagnostics element: `StatusElement::Diagnostics` reads the
-// diagnostics store directly (never through Steel) and its loading state
+// diagnostics store directly (never through Scheme) and its loading state
 // from the attached LSP server. These tests cover the *data* flow (counts
 // and activity state landing correctly on the editor), not the rendered
 // glyphs/spacing, which are pinned as inline snapshots in

@@ -1,18 +1,19 @@
 ;;; core:plum/lib/helpers.scm
 
-(provide plum/msg plum/report-failure! plum/batch-run! plum/two-level-repos
-         plum/staging-dir plum/github-url plum/staged-install! plum/install-repo! plum/git-sync!)
-
 ;; ── Messages ──────────────────────────────────────────────────────────────────
 
 ;;; A line PLUM logs or prints; see docs/architecture.md's "Shared module".
 (define (plum/msg . parts)
   (apply string-append "PLUM: " parts))
 
+;;; Writes `text` as a line of the command's output; see docs/architecture.md's "Output model".
+(define (plum/write-line text)
+  (write-string text)
+  (newline))
+
 ;;; Runs `thunk`, logging an error it raises as `what` having failed.
 (define (plum/report-failure! what thunk)
-  (with-handler
-    (lambda (err) (log! 'error (plum/msg what " failed: " (error-text err))))
+  (guard (err (#t (log! 'error (plum/msg what " failed: " (error-text err)))))
     (thunk)))
 
 ;; ── Two-level repo discovery ──────────────────────────────────────────────────
@@ -20,14 +21,14 @@
 ;;; Walk `root`/<user>/<repo>/ and return "user/repo" strings for every leaf
 ;;; containing `marker` — see docs/repos.md's "Plugin discovery" and "Layout and discovery".
 (define (plum/two-level-repos root marker)
-  (if (not (path-exists? root))
+  (if (not (file-exists? root))
       '()
-      (call! "stdlib/concat"
+      (concatenate
              (map (lambda (user)
                     (let ((udir (path-join root user)))
                       (map (lambda (repo) (string-append user "/" repo))
                            (filter (lambda (repo)
-                                     (path-exists? (path-join udir repo marker)))
+                                     (file-exists? (path-join udir repo marker)))
                                    (call! "stdlib/list-subdirs" udir)))))
                   (call! "stdlib/list-subdirs" root)))))
 
@@ -42,21 +43,23 @@
 ;;; Fills the empty directory `stage` with `fill`, given `stage`, then moves it to `dest`,
 ;;; replacing `dest` only once `fill` has returned. `stage` is deleted on failure.
 (define (plum/staged-install! stage dest fill)
-  (call! "stdlib/delete-dir!" stage)
-  (create-directory! stage)
-  (with-handler
-    (lambda (err)
-      (call! "stdlib/delete-dir!" stage)
-      (raise-error err))
-    (fill stage)
-    (replace-dir! stage dest)))
+  (remove-dir! stage)
+  (make-dir! stage)
+  (let ((landed #f))
+    (dynamic-wind
+      (lambda () #f)
+      (lambda ()
+        (fill stage)
+        (replace-dir! stage dest)
+        (set! landed #t))
+      (lambda () (unless landed (remove-dir! stage))))))
 
 ;;; Installs `url` into `dest` at `ref`, replacing `dest` only once the new clone is
 ;;; checked out and `build`, given the clone's directory, has returned.
 ;;; See docs/repos.md's "Pinned plugins".
 (define (plum/install-repo! url dest ref #:build [build #f])
   (plum/staged-install!
-    (path-join (plum/staging-dir) (file-name (parent-name dest)) (file-name dest)) dest
+    (path-join (plum/staging-dir) (path-file-name (path-parent dest)) (path-file-name dest)) dest
     (lambda (stage)
       (plum/git! stage (list "init" "-q"))
       (plum/git! stage (list "remote" "add" "--" "origin" url))
@@ -95,8 +98,8 @@
                         (list "rev-parse" "--verify" "--quiet"
                               (string-append (car candidates) "^{commit}"))
                         #:cwd dir)))
-          (if (equal? (hash-ref result 'exit) 0)
-              (trim (hash-ref result 'stdout))
+          (if (equal? (hashmap-ref result 'exit) 0)
+              (string-trim-both (hashmap-ref result 'stdout))
               (loop (cdr candidates)))))))
 
 ;;; `min` to 40 hex digits: a commit id, abbreviated to no fewer than `min` digits.
@@ -129,8 +132,8 @@
                  (fail skipped)
                  (begin
                    ;; See docs/architecture.md's "Output model".
-                   (when progress (print! (plum/msg progress " " name)))
-                   (let ((reason (with-handler (lambda (err) (error-text err))
+                   (when progress (plum/write-line (plum/msg progress " " name)))
+                   (let ((reason (guard (err (#t (error-text err)))
                                    (thunk name)
                                    #f)))
                      (if reason

@@ -91,7 +91,7 @@ fn force_extend_flags_are_correct() {
     };
     assert!(
         cx.force_extend,
-        "Ctrl-x (select-line) must have force_extend=true"
+        "Ctrl-x (call! \"select-line\") must have force_extend=true"
     );
 
     let Some(WalkResult::Leaf(cx_upper)) = trie.walk(&[key!(Ctrl + 'X')]) else {
@@ -99,7 +99,7 @@ fn force_extend_flags_are_correct() {
     };
     assert!(
         cx_upper.force_extend,
-        "Ctrl-X (select-line-backward) must have force_extend=true"
+        "Ctrl-X (call! \"select-line-backward\") must have force_extend=true"
     );
 
     let Some(WalkResult::Leaf(cd)) = trie.walk(&[key!(Ctrl + 'd')]) else {
@@ -107,7 +107,7 @@ fn force_extend_flags_are_correct() {
     };
     assert!(
         !cd.force_extend,
-        "Ctrl-d (half-page-down) must have force_extend=false"
+        "Ctrl-d (call! \"half-page-down\") must have force_extend=false"
     );
 
     let Some(WalkResult::Leaf(cu)) = trie.walk(&[key!(Ctrl + 'u')]) else {
@@ -115,7 +115,7 @@ fn force_extend_flags_are_correct() {
     };
     assert!(
         !cu.force_extend,
-        "Ctrl-u (half-page-up) must have force_extend=false"
+        "Ctrl-u (call! \"half-page-up\") must have force_extend=false"
     );
 
     let Some(WalkResult::Leaf(co)) = trie.walk(&[key!(Ctrl + 'o')]) else {
@@ -123,7 +123,7 @@ fn force_extend_flags_are_correct() {
     };
     assert!(
         !co.force_extend,
-        "Ctrl-o (jump-backward) must have force_extend=false"
+        "Ctrl-o (call! \"jump-backward\") must have force_extend=false"
     );
 }
 

@@ -1,4 +1,4 @@
-//! `(insert-key! pane key)`: the Steel builtin that runs an Insert-mode
+//! `(insert-key! pane key)`: the builtin that runs an Insert-mode
 //! key's default behaviour (bypassing the Insert keymap) for a command that
 //! bound that same key and decided not to override it.
 

@@ -1,7 +1,5 @@
 ;;; core:lsp/hover.scm — textDocument/hover. See docs/features.md.
 
-(require "helpers.scm")
-
 ;; ── Response decoding ───────────────────────────────────────────────────────
 
 (define (lsp/marked-string->text ms)
@@ -46,7 +44,7 @@
           (lambda (err res)
             (cond
               (err (lsp/report-error! "hover" err))
-              ((void? res) (log! 'info "No hover info"))
+              ((eq? res 'null) (log! 'info "No hover info"))
               (else (let ((contents (json-ref res "contents")))
                       (lsp/show-hover pane (lsp/hover-contents->text contents)
                                        (lsp/hover-lang contents))))))

@@ -1,9 +1,9 @@
 //! [`EditorHostImpl`]: the production implementation of the scripting crate's
 //! [`EditorHost`] trait.
 //!
-//! Holds disjoint borrows of `EditorState` and `EngineView`, which enables the
-//! Steel VM (`scripting.steel`) to take `&mut Engine` simultaneously without
-//! aliasing editor data.
+//! Holds disjoint borrows of `EditorState` and `EngineView`, so the script
+//! host (`Editor::scripting`) is borrowed at the same time without aliasing
+//! editor data.
 //!
 //! Every capability trait impl lives one-per-file below, one module per
 //! `EditorHost` accessor, isomorphic with `hume_scripting::host`'s own

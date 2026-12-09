@@ -8,7 +8,7 @@
 // `core:lsp` plugin in place (`RealRuntimeDirs`).
 //
 // Not on Windows: Scheme require strings embed OS paths; backslashes are not
-// escaped in Steel string literals (same constraint as tests/plugins.rs).
+// escaped in Scheme string literals (same constraint as tests/plugins.rs).
 
 use std::path::Path;
 
@@ -34,7 +34,7 @@ fn refresh_from_the_server(ed: &mut Editor, bid: BufferId) {
 const MARKED_FIXTURE: &str = "-[l]>et x = 1;\n";
 
 /// `core:lsp`'s `#:config` turning inlay hints on for every buffer.
-const HINTS_ON: Option<&str> = Some(r#"(hash 'inlay-hints #t)"#);
+const HINTS_ON: Option<&str> = Some(r#"(hashmap (make-default-comparator) 'inlay-hints #t)"#);
 
 /// A rig with inlay hints on for every buffer.
 fn setup(
@@ -207,7 +207,7 @@ fn hints_are_requested_once_a_server_attaches() {
 /// `+ 1` (re-adding the pre-exclusive-range LSP-end-conversion) would ask
 /// for one line past the pane's actual viewport with no test failing.
 ///
-/// With `(hash "line" (+ end 1) ...)` in `inlay.scm`'s `"end"`,
+/// With `"line"` at `(+ end 1)` in `inlay.scm`'s `"end"`,
 /// `range.end.line` below would be 2.
 #[test]
 fn inlay_hint_request_range_matches_the_viewport() {

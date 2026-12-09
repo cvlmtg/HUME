@@ -12,10 +12,9 @@ use super::*;
 #[test]
 fn typing_one_character_fires_on_text_changed_once() {
     use crate::testing::MockHost;
-    use hume_scripting::ScriptingHost;
 
     let mut ed = editor_from("-[a]>b\n");
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     let mut mock = MockHost::new();
     host.eval_source(
         r#"(register-hook! 'on-text-changed
@@ -51,21 +50,22 @@ fn typing_one_character_fires_on_text_changed_once() {
 #[test]
 fn the_hook_receives_the_hunks_since_the_previous_event() {
     use crate::testing::MockHost;
-    use hume_scripting::ScriptingHost;
 
     let mut ed = editor_from("-[a]>b\nc\n");
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     let mut mock = MockHost::new();
     host.eval_source(
         r#"(register-hook! 'on-text-changed
              (lambda (pane changes)
-               (log! 'trace
-                 (to-string
+               (let ((port (open-output-string)))
+                 (write
                    (map (lambda (h)
-                          (list (hash-ref h 'old-start-line) (hash-ref h 'old-end-line)
-                                (hash-ref h 'new-start-line) (hash-ref h 'new-end-line)
-                                (hash-ref h 'old-lines) (hash-ref h 'new-lines)))
-                        changes)))))"#,
+                          (list (hashmap-ref h 'old-start-line) (hashmap-ref h 'old-end-line)
+                                (hashmap-ref h 'new-start-line) (hashmap-ref h 'new-end-line)
+                                (hashmap-ref h 'old-lines) (hashmap-ref h 'new-lines)))
+                        changes)
+                   port)
+                 (log! 'trace (get-output-string port)))))"#,
         &mut mock,
     )
     .unwrap();
@@ -99,10 +99,9 @@ fn the_hook_receives_the_hunks_since_the_previous_event() {
 #[test]
 fn several_edits_before_one_settle_coalesce_into_one_event() {
     use crate::testing::MockHost;
-    use hume_scripting::ScriptingHost;
 
     let mut ed = editor_from("-[a]>b\n");
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     let mut mock = MockHost::new();
     host.eval_source(
         r#"(register-hook! 'on-text-changed (lambda (bid changes) (log! 'trace "changed")))"#,
@@ -140,10 +139,9 @@ fn several_edits_before_one_settle_coalesce_into_one_event() {
 #[test]
 fn undo_fires_but_a_no_op_undo_at_root_does_not() {
     use crate::testing::MockHost;
-    use hume_scripting::ScriptingHost;
 
     let mut ed = editor_from("-[a]>b\n");
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     let mut mock = MockHost::new();
     host.eval_source(
         r#"(register-hook! 'on-text-changed (lambda (bid changes) (log! 'trace "changed")))"#,
@@ -189,10 +187,9 @@ fn undo_fires_but_a_no_op_undo_at_root_does_not() {
 /// each log one trace line, plus a counter for either.
 fn editor_with_history_hooks(input: &str) -> Editor {
     use crate::testing::MockHost;
-    use hume_scripting::ScriptingHost;
 
     let mut ed = editor_from(input);
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     let mut mock = MockHost::new();
     host.eval_source(
         r#"(register-hook! 'on-text-changed (lambda (bid changes) (log! 'trace "text")))

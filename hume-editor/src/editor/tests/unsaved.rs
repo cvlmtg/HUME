@@ -8,7 +8,7 @@ use hume_scripting::host::BufferHost;
 
 fn file_editor() -> (tempfile::TempDir, Editor) {
     let dir = tempfile::tempdir().unwrap();
-    let ed = editor_with_path("hello\n", &dir.path().join("foo.txt"));
+    let ed = editor_with_path("hello\n", dir.path().join("foo.txt"));
     (dir, ed)
 }
 

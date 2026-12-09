@@ -1,6 +1,6 @@
 //! The `Char` layer: the next key typed is read as a character for whatever
 //! asked for one: a native command a key dispatched without its character
-//! (`f`, `r`), a Steel `(on-next-char! …)` callback, or
+//! (`f`, `r`), a Scheme `(on-next-char! …)` callback, or
 //! the register name after `q`, `Q` or `"`. Reads made while one is pending
 //! take the following keys in the order they were made. Enter and Tab read
 //! as `'\n'` and `'\t'`. A register name must also be held with no modifier
@@ -37,7 +37,7 @@ use super::stack::{
 enum CharThen {
     /// Run a native command dispatched without its character.
     Dispatch(PendingDispatch),
-    /// Call a Steel `(on-next-char! …)` callback with the character, or with
+    /// Call a Scheme `(on-next-char! …)` callback with the character, or with
     /// `#f` when none is read.
     Script(hume_scripting::Callback),
     /// The macro register `Q` records into or `q` replays.
@@ -243,7 +243,7 @@ impl Layer for CharLayer {
     fn popup_eviction(&self) -> PopupEviction {
         PopupEviction::LayerOnly
     }
-    /// Ends every read still pending without a character. A Steel callback
+    /// Ends every read still pending without a character. A script callback
     /// hears `#f`. A count typed before `"` stays for the next command.
     fn tear_down(mut self: Box<Self>, state: &mut EditorState, _view: &EngineView, _why: Removal) {
         for read in self.reads.drain(..) {

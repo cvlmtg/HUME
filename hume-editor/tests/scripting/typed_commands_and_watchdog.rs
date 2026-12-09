@@ -26,25 +26,27 @@ fn define_typed_command_registers_into_typed_table() {
 }
 
 /// `define-typed-command!` has no `#:repeatable` keyword: dot-repeat has
-/// no meaning for a `:` command. Steel's keyword-arg lambda syntax silently
-/// ignores an unrecognized `#:key value` pair rather than erroring, so this
-/// pins that outcome (registration still succeeds) rather than a rejection
-/// no mechanism here actually produces.
+/// no meaning for a `:` command, so the call is refused and registers
+/// nothing.
 #[test]
-fn define_typed_command_ignores_unrecognized_repeatable_keyword() {
+fn define_typed_command_refuses_a_repeatable_keyword() {
     let mut h = host();
     let mut mock = MockHost::new();
 
-    h.eval_source(
-        r#"(define-typed-command! "bad-cmd" "doc" (lambda () (+ 1 0)) #:repeatable #t)"#,
-        &mut mock,
-    )
-    .expect("an unrecognized keyword is silently ignored, not rejected");
+    let err = h
+        .eval_source(
+            r#"(define-typed-command! "bad-cmd" "doc" (lambda () (+ 1 0)) #:repeatable #t)"#,
+            &mut mock,
+        )
+        .unwrap_err();
+    assert!(
+        err.contains("unknown keyword argument") && err.contains("#:repeatable"),
+        "{err}"
+    );
     assert!(
         mock.registered_typed_cmds
             .iter()
-            .any(|d| d.name == "bad-cmd"),
-        "the command must still register despite the ignored keyword"
+            .all(|d| d.name != "bad-cmd")
     );
 }
 
@@ -166,7 +168,7 @@ fn eval_source_watchdog_aborts_runaway() {
 }
 
 /// Command bodies cannot mutate settings/keymap (`EvalMode::Command` during
-/// call_script_cmd; init-only builtins raise Steel errors).  This test verifies
+/// call_script_cmd; init-only builtins raise script errors).  This test verifies
 /// that after a watchdog interrupt the settings remain at their pre-call values.
 /// Also verifies the budget is read from settings at call time.
 #[test]
@@ -327,9 +329,9 @@ fn remove_dir_does_not_count_the_delete_against_the_budget() {
     });
 }
 
-/// `remove-dir!` raises on a missing directory.
+/// `remove-dir!` takes a missing directory as already removed.
 #[test]
-fn remove_dir_raises_on_a_missing_directory() {
+fn remove_dir_accepts_a_missing_directory() {
     let tmp = tempfile::tempdir().unwrap();
     let missing = tmp.path().join("missing");
     let mut h = host();
@@ -340,7 +342,7 @@ fn remove_dir_raises_on_a_missing_directory() {
         &mut mock,
     );
 
-    assert!(result.is_err(), "a missing directory must raise");
+    assert_eq!(result.err(), None);
 }
 
 // ── try-lock-file! / unlock-file! ────────────────────────────────────────
@@ -356,7 +358,7 @@ fn lock_is_free(path: &std::path::Path) -> bool {
 }
 
 /// The messages `h` logged, in order, without their levels.
-fn logged(h: &mut ScriptingHost) -> Vec<String> {
+fn logged(h: &mut SchemeHost) -> Vec<String> {
     h.take_pending_messages()
         .into_iter()
         .map(|(_, msg)| msg)
@@ -394,7 +396,7 @@ fn a_file_lock_is_released_when_the_budget_stops_its_session() {
 /// Defines `name` as a command running `body` with `path` bound to the
 /// string `lock`.
 fn define_lock_command(
-    h: &mut ScriptingHost,
+    h: &mut SchemeHost,
     mock: &mut MockHost,
     name: &str,
     lock: &std::path::Path,

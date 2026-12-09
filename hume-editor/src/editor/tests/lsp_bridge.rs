@@ -19,7 +19,6 @@ use hume_lsp::inline::InlineLspBackend;
 use hume_lsp::test_util::RecordingLspBackend;
 #[cfg(unix)]
 use hume_lsp::transport::InboundEvent;
-use hume_scripting::ScriptingHost;
 
 /// The capabilities the bridge tests' servers advertise: every standard
 /// method those tests send is routed by one.
@@ -68,14 +67,14 @@ fn requests_without_a_supersede_key_do_not_cancel_each_other() {
     let sid = rig.sid("rust-analyzer");
     let notifications = rig.notifications;
     let mut ed = rig.ed;
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
         r#"(define-typed-command! "test-cmd" "" (lambda (bid)
-             (lsp-request! bid "textDocument/completion" (hash)
+             (lsp-request! bid "textDocument/completion" (hashmap (make-default-comparator))
                (lambda (err result) (log! 'trace (string-append "marker-" (json-ref result "marker")))))
-             (lsp-request! bid "textDocument/completion" (hash)
+             (lsp-request! bid "textDocument/completion" (hashmap (make-default-comparator))
                (lambda (err result) (log! 'trace (string-append "marker-" (json-ref result "marker")))))))"#,
         tmp.path(),
     );
@@ -112,12 +111,12 @@ fn lsp_stop_completes_a_superseding_delivery() {
         // No canned response: the request stays pending until :lsp-stop.
     })
     .ed;
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
         r#"(define-typed-command! "test-cmd" "" (lambda (bid)
-             (lsp-request! bid "textDocument/completion" (hash)
+             (lsp-request! bid "textDocument/completion" (hashmap (make-default-comparator))
                (lambda (err result) (log! 'trace "fired"))
                #:supersede (lsp-supersede-key))))"#,
         tmp.path(),
@@ -151,12 +150,12 @@ fn response_delivers_a_handle_to_callback() {
         b.respond_to("textDocument/hover", serde_json::json!({"contents": "hi"}));
     })
     .ed;
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
         r#"(define-typed-command! "test-cmd" "" (lambda (bid)
-             (lsp-request! bid "textDocument/hover" (hash) (lambda (err result)
+             (lsp-request! bid "textDocument/hover" (hashmap (make-default-comparator)) (lambda (err result)
                (when (equal? (json-ref result "contents") "hi")
                  (call! "move-right" bid))))))"#,
         tmp.path(),
@@ -187,13 +186,13 @@ fn request_delivers_an_opaque_handle_not_a_hashmap() {
         );
     })
     .ed;
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
         r#"(define-typed-command! "test-cmd" "" (lambda (bid)
-             (lsp-request! bid "textDocument/completion" (hash) (lambda (err result)
-               (when (not (hash? result))
+             (lsp-request! bid "textDocument/completion" (hashmap (make-default-comparator)) (lambda (err result)
+               (when (not (hashmap? result))
                  (call! "move-right" bid))))))"#,
         tmp.path(),
     );
@@ -211,23 +210,22 @@ fn request_delivers_an_opaque_handle_not_a_hashmap() {
     );
 }
 
-/// A `null` response still crosses as `Void`: the `(void? result)` check
-/// every LSP feature already uses to detect a server declining with no
-/// data stays meaningful.
+/// A `null` response crosses as the symbol `null`, which every LSP feature
+/// checks to detect a server declining with no data.
 #[test]
-fn request_with_a_null_response_still_gives_void() {
+fn request_with_a_null_response_gives_the_null_symbol() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = setup_with(tmp.path(), "-[a]>bcdef\n", |b, _sid| {
         b.respond_to("textDocument/completion", serde_json::Value::Null);
     })
     .ed;
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
         r#"(define-typed-command! "test-cmd" "" (lambda (bid)
-             (lsp-request! bid "textDocument/completion" (hash) (lambda (err result)
-               (when (void? result)
+             (lsp-request! bid "textDocument/completion" (hashmap (make-default-comparator)) (lambda (err result)
+               (when (eq? result 'null)
                  (call! "move-right" bid))))))"#,
         tmp.path(),
     );
@@ -241,7 +239,7 @@ fn request_with_a_null_response_still_gives_void() {
     assert_ne!(
         state(&ed),
         before,
-        "a null response must still cross as Void"
+        "a null response must cross as the symbol null"
     );
 }
 
@@ -252,13 +250,13 @@ fn protocol_error_delivers_err_hashmap_to_callback() {
         b.fail_with("textDocument/hover", -32601, "nope");
     })
     .ed;
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
         r#"(define-typed-command! "test-cmd" "" (lambda (bid)
-             (lsp-request! bid "textDocument/hover" (hash) (lambda (err result)
-               (when (and (hash? err) (equal? (hash-ref err 'code) -32601))
+             (lsp-request! bid "textDocument/hover" (hashmap (make-default-comparator)) (lambda (err result)
+               (when (and (hashmap? err) (equal? (hashmap-ref err 'code) -32601))
                  (call! "move-right" bid))))))"#,
         tmp.path(),
     );
@@ -283,13 +281,13 @@ fn timeout_delivers_a_timeout_err_to_callback() {
     // until the (zeroed) deadline scan in `take_completed` claims it.
     let mut ed = setup_with(tmp.path(), "-[a]>bcdef\n", |_b, _sid| {}).ed;
     ed.state.settings.lsp_request_timeout_ms = 0;
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
         r#"(define-typed-command! "test-cmd" "" (lambda (bid)
-             (lsp-request! bid "textDocument/hover" (hash) (lambda (err result)
-               (when (equal? (hash-ref err 'kind) 'timeout)
+             (lsp-request! bid "textDocument/hover" (hashmap (make-default-comparator)) (lambda (err result)
+               (when (equal? (hashmap-ref err 'kind) 'timeout)
                  (call! "move-right" bid))))))"#,
         tmp.path(),
     );
@@ -439,7 +437,7 @@ fn catch_all_lsp_notification_hook_sees_every_method_untraced() {
 }
 
 /// A callback that itself calls `lsp-request!` must not evaluate the second
-/// request's callback synchronously within the same Steel session. It only
+/// request's callback synchronously within the same script session. It only
 /// resolves on a later drain cycle, one cursor move per completed cycle.
 #[test]
 fn callback_calling_lsp_request_does_not_reenter_synchronously() {
@@ -455,14 +453,14 @@ fn callback_calling_lsp_request_does_not_reenter_synchronously() {
         );
     })
     .ed;
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
         r#"(define-typed-command! "test-cmd" "" (lambda (bid)
-             (lsp-request! bid "textDocument/hover" (hash) (lambda (err result)
+             (lsp-request! bid "textDocument/hover" (hashmap (make-default-comparator)) (lambda (err result)
                (call! "move-right" bid)
-               (lsp-request! bid "textDocument/definition" (hash) (lambda (err2 result2)
+               (lsp-request! bid "textDocument/definition" (hashmap (make-default-comparator)) (lambda (err2 result2)
                  (call! "move-right" bid)))))))"#,
         tmp.path(),
     );
@@ -494,12 +492,12 @@ fn callback_error_lands_in_message_log_not_a_crash() {
         b.respond_to("textDocument/hover", serde_json::json!({"contents": "hi"}));
     })
     .ed;
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
         r#"(define-typed-command! "test-cmd" "" (lambda (bid)
-             (lsp-request! bid "textDocument/hover" (hash) (lambda (err result)
+             (lsp-request! bid "textDocument/hover" (hashmap (make-default-comparator)) (lambda (err result)
                (car '())))))"#,
         tmp.path(),
     );
@@ -588,7 +586,7 @@ fn lsp_request_with_no_attached_server_fires_callback_with_err() {
     // Clearing the buffer's language detaches its server, so `bid` resolves
     // to no server: the resolution-failure path this test targets.
     rig.probe(r#"(set-buffer-option! pane "language" "")"#);
-    rig.probe(r#"(log! 'warning (to-string (lsp-servers pane)))"#);
+    rig.probe(r#"(log! 'warning (text-of (lsp-servers pane)))"#);
     assert_eq!(
         rig.warnings(),
         vec!["()".to_string()],
@@ -597,8 +595,8 @@ fn lsp_request_with_no_attached_server_fires_callback_with_err() {
 
     let before = state(&rig.ed);
     rig.probe(
-        r#"(lsp-request! pane "textDocument/hover" (hash) (lambda (err result)
-             (when (equal? (hash-ref err 'kind) 'unavailable)
+        r#"(lsp-request! pane "textDocument/hover" (hashmap (make-default-comparator)) (lambda (err result)
+             (when (equal? (hashmap-ref err 'kind) 'unavailable)
                (call! "move-right" pane))))"#,
     );
 
@@ -621,13 +619,13 @@ fn lsp_request_against_a_crashed_server_fires_callback_with_err() {
     rig.crash(sid);
     let mut ed = rig.ed;
 
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
         r#"(define-typed-command! "test-cmd" "" (lambda (bid)
-             (lsp-request! bid "textDocument/hover" (hash) (lambda (err result)
-               (when (equal? (hash-ref err 'kind) 'unavailable)
+             (lsp-request! bid "textDocument/hover" (hashmap (make-default-comparator)) (lambda (err result)
+               (when (equal? (hashmap-ref err 'kind) 'unavailable)
                  (call! "move-right" bid))))))"#,
         tmp.path(),
     );
@@ -653,8 +651,8 @@ fn lsp_request_against_a_crashed_server_names_it_and_the_restart_command() {
     rig.crash(sid);
 
     rig.probe(
-        r#"(lsp-request! pane "textDocument/hover" (hash) (lambda (err result)
-             (log! 'warning (hash-ref err 'message))))"#,
+        r#"(lsp-request! pane "textDocument/hover" (hashmap (make-default-comparator)) (lambda (err result)
+             (log! 'warning (hashmap-ref err 'message))))"#,
     );
 
     assert_eq!(
@@ -669,12 +667,12 @@ fn lsp_request_against_a_crashed_server_names_it_and_the_restart_command() {
 fn lsp_request_rejects_false_as_params_instead_of_sending_it_on_the_wire() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = setup_with(tmp.path(), "-[a]>bcdef\n", |_b, _sid| {}).ed;
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
         r#"(define-typed-command! "test-cmd" "" (lambda (bid)
-             (lsp-request! bid "textDocument/hover" #f (lambda (err result) (begin)))))"#,
+             (lsp-request! bid "textDocument/hover" #f (lambda (err result) (if #f #f)))))"#,
         tmp.path(),
     );
     ed.scripting = Some(host);
@@ -683,7 +681,7 @@ fn lsp_request_rejects_false_as_params_instead_of_sending_it_on_the_wire() {
 
     let log = ed.state.message_log.format_for_display();
     assert!(
-        log.to_lowercase().contains("boolean"),
+        log.contains("params: expected a hashmap or JSON handle #f"),
         "passing #f as params must error loudly, not silently reach the wire as params: false: {log:?}"
     );
 }
@@ -703,12 +701,12 @@ fn require_focus_drops_the_callback_after_a_buffer_switch() {
         b.respond_to("textDocument/hover", serde_json::json!({"contents": "hi"}));
     })
     .ed;
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
         r#"(define-typed-command! "test-cmd" "" (lambda (bid)
-             (lsp-request! bid "textDocument/hover" (hash) (lambda (err result) (call! "move-right" bid))
+             (lsp-request! bid "textDocument/hover" (hashmap (make-default-comparator)) (lambda (err result) (call! "move-right" bid))
                #:require-focus #t)))"#,
         tmp.path(),
     );
@@ -749,12 +747,12 @@ fn require_focus_drops_the_callback_after_a_pane_split_on_the_same_buffer() {
         b.respond_to("textDocument/hover", serde_json::json!({"contents": "hi"}));
     })
     .ed;
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
         r#"(define-typed-command! "test-cmd" "" (lambda (bid)
-             (lsp-request! bid "textDocument/hover" (hash) (lambda (err result) (log! 'trace "callback-fired"))
+             (lsp-request! bid "textDocument/hover" (hashmap (make-default-comparator)) (lambda (err result) (log! 'trace "callback-fired"))
                #:require-focus #t)))"#,
         tmp.path(),
     );
@@ -796,12 +794,12 @@ fn no_require_focus_still_delivers_after_a_buffer_switch() {
         b.respond_to("textDocument/hover", serde_json::json!({"contents": "hi"}));
     })
     .ed;
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
         r#"(define-typed-command! "test-cmd" "" (lambda (bid)
-             (lsp-request! bid "textDocument/hover" (hash) (lambda (err result) (log! 'trace "callback-fired")))))"#,
+             (lsp-request! bid "textDocument/hover" (hashmap (make-default-comparator)) (lambda (err result) (log! 'trace "callback-fired")))))"#,
         tmp.path(),
     );
     ed.scripting = Some(host);
@@ -850,15 +848,15 @@ fn queued_callback_reanchors_against_an_earlier_sibling_in_the_same_batch() {
     std::fs::write(&other, "abc\n").unwrap();
     let other_path = script_path(&other);
 
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
         &format!(
             r#"(define-typed-command! "test-cmd" "" (lambda (bid)
-                 (lsp-request! bid "textDocument/hover" (hash)
+                 (lsp-request! bid "textDocument/hover" (hashmap (make-default-comparator))
                    (lambda (err result) (switch-to-buffer! bid (open-buffer! {other_path}))))
-                 (lsp-request! bid "textDocument/completion" (hash)
+                 (lsp-request! bid "textDocument/completion" (hashmap (make-default-comparator))
                    (lambda (err result) (log! 'trace "b-fired"))
                    #:require-focus #t)))"#
         ),
@@ -904,14 +902,14 @@ fn queued_callback_restales_against_an_earlier_siblings_edit_in_the_same_batch()
     })
     .ed;
 
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
         r#"(define-typed-command! "test-cmd" "" (lambda (bid)
-             (lsp-request! bid "test/edit" (hash)
+             (lsp-request! bid "test/edit" (hashmap (make-default-comparator))
                (lambda (err res) (apply-text-edits! bid (json-list res))))
-             (lsp-request! bid "textDocument/completion" (hash)
+             (lsp-request! bid "textDocument/completion" (hashmap (make-default-comparator))
                (lambda (err result) (log! 'trace "b-fired")))))"#,
         tmp.path(),
     );

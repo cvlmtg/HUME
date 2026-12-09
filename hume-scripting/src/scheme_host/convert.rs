@@ -5,13 +5,14 @@ use hume_core::OptionValue;
 use hume_editing::hunk::{ChangeHunk, LineSpan, WordSpans};
 use hume_scheme::{Heap, Value};
 
-use crate::ScriptValue;
 use crate::builtins::ids::ScriptPane;
 use crate::json::{Crossing, cross_root};
 use crate::procedures::shapes::{
     END_CHAR, END_CHAR_COL, END_LINE, START_CHAR, START_CHAR_COL, START_LINE,
 };
+use crate::rooted::Held;
 use crate::types::DocSpan;
+use crate::{Rooted, ScriptValue};
 
 /// `value` in `heap`. A `Held` value is read from its root, which the
 /// conversion drops, so the caller roots the result before a collection can
@@ -109,7 +110,17 @@ pub(super) fn script_value(heap: &mut Heap, value: ScriptValue) -> Value {
         }
         ScriptValue::Setting(value) => setting(heap, value),
         ScriptValue::Count(count) => integer(if count.is_typed() { count.get() } else { 0 }),
-        ScriptValue::Held(held) => heap.rooted(held.scheme()),
+        ScriptValue::Held(held) => self::held(heap, &held),
+    }
+}
+
+/// The value `held` holds, in `heap`: the one a script handed over, or the
+/// one a test's stand-in spells.
+pub(super) fn held(heap: &mut Heap, held: &Rooted) -> Value {
+    match held.held() {
+        Held::Root(root) => heap.rooted(root),
+        #[cfg(any(test, feature = "test-util"))]
+        Held::Data(value) => script_value(heap, value.clone()),
     }
 }
 

@@ -11,7 +11,7 @@
 //! buffer's undo tree: the selections each edit this pane made was made with
 //! and left ([`SavedSelections`]). A single cursor is never a step.
 //!
-//! The native commands one Steel session runs record one entry per pane and
+//! The native commands one script session runs record one entry per pane and
 //! buffer, when the session ends ([`EditorState::close_selection_group`]).
 
 use std::collections::VecDeque;
@@ -96,12 +96,12 @@ pub(in crate::editor) struct PaneSelections {
     generation: u64,
     /// Where the last walk landed, until a record or the pane's own edit.
     walked: Option<Point>,
-    /// The running Steel session's change, until the session ends, the
+    /// The running script session's change, until the session ends, the
     /// pane edits the buffer or a walk lands.
     deferred: Option<Deferred>,
 }
 
-/// The first change a Steel session made to a pane's selections: where its
+/// The first change a script session made to a pane's selections: where its
 /// entry goes and the selections it started from.
 #[derive(Debug, Clone)]
 struct Deferred {
@@ -205,7 +205,7 @@ impl PaneSelections {
         }
     }
 
-    /// Note a change of `record` a Steel session made, `placement` and
+    /// Note a change of `record` a script session made, `placement` and
     /// `before` taken before it ran. The session's first change stands for
     /// all of them, and inserts when any of them does.
     pub(in crate::editor) fn defer(
@@ -356,7 +356,7 @@ pub(in crate::editor) struct PendingRecord {
 
 impl PendingRecord {
     /// Store `pane`'s selections at the placement if the change moved them,
-    /// or defer them to the end of the running Steel session, and return
+    /// or defer them to the end of the running script session, and return
     /// whether it did.
     pub(in crate::editor) fn finish(
         self,

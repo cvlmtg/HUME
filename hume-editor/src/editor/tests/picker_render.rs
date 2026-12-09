@@ -32,7 +32,7 @@ const PRELUDE: &str = r##"
          (string-append "<" (car row) ">"))
        rows))
 (define (items from to)
-  (map (lambda (i) (cons (string-append "item" (number->string i)) i)) (range from to)))
+  (map (lambda (i) (cons (string-append "item" (number->string i)) i)) (iota (- to from) from)))
 (define (on-close) (set! closes (+ closes 1)))
 (define-command! "requests" "" (lambda (pane) (log! 'info requests)))
 (define-command! "rendered" "" (lambda (pane) (log! 'info rendered)))
@@ -40,7 +40,7 @@ const PRELUDE: &str = r##"
 (define-command! "push-more" "" (lambda (pane) (picker-push! tok (items 500 503))))
 (define-command! "replace-all" "" (lambda (pane) (picker-replace! tok (items 900 903))))
 (define-command! "indent-width" "" (lambda (pane)
-  (log! 'info (to-string (get-buffer-option pane "indent-width")))))
+  (log! 'info (text-of (get-buffer-option pane "indent-width")))))
 "##;
 
 /// Defines `:go`, which opens a picker over `items` with `extra` keywords
@@ -53,7 +53,7 @@ fn open(ed: &mut Editor, tmp: &Path, items: &str, extra: &str) {
             r#"{PRELUDE}
 (define-typed-command! "go" "" (lambda (pane)
   (set! tok (picker! pane {items}
-                     (test-picker-keys (lambda (x) (log! 'info (to-string x))))
+                     (test-picker-keys (lambda (x) (log! 'info (text-of x))))
                      #:on-close on-close {extra}))))"#
         ),
     );
@@ -342,8 +342,8 @@ fn render_rows_take_spans_and_a_selected_scope() {
         r#"#:render (lambda (rows budget query)
              (map (lambda (row)
                     (if (= (cdr row) 0)
-                        (hash 'text (car row) 'selected-scope "markup.bold"
-                              'spans (list (hash 'start-char 0 'end-char 4 'scope "keyword"
+                        (hashmap (make-default-comparator) 'text (car row) 'selected-scope "markup.bold"
+                              'spans (list (hashmap (make-default-comparator) 'start-char 0 'end-char 4 'scope "keyword"
                                                  'selected-scope "string")))
                         (car row)))
                   rows))"#,
@@ -427,7 +427,7 @@ fn a_render_error_for_invalid_spans_names_the_row() {
         r#"#:render (lambda (rows budget query)
              (map (lambda (row)
                     (if (equal? (car row) "item29")
-                        (hash 'text "x" 'spans (list (hash 'start-char 0 'end-char 9 'scope "keyword")))
+                        (hashmap (make-default-comparator) 'text "x" 'spans (list (hashmap (make-default-comparator) 'start-char 0 'end-char 9 'scope "keyword")))
                         (car row)))
                   rows))"#,
     );
@@ -458,7 +458,7 @@ fn a_render_proc_that_changes_the_editor_closes_the_picker() {
         tmp.path(),
         "(items 0 30)",
         r#"#:render (lambda (rows budget query)
-             (with-handler (lambda (e) (begin))
+             (guard (e (#t (if #f #f)))
                            (set-buffer-option! (focused-pane) "indent-width" 8))
              (map car rows))"#,
     );
@@ -519,7 +519,7 @@ fn open_live(ed: &mut Editor, tmp: &Path, extra: &str) {
         &format!(
             r#"{PRELUDE}
 (define-typed-command! "go" "" (lambda (pane)
-  (live-picker! pane (test-picker-keys (lambda (x) (void)))
+  (live-picker! pane (test-picker-keys (lambda (x) (if #f #f)))
                 #:source (lambda (token q) (picker-replace! token (list (cons q 'q))))
                 #:render (lambda (rows budget query)
                            (map (lambda (row) (string-append "<" (car row) "@" query ">"))
@@ -573,8 +573,8 @@ fn snapshot_picker_with_rendered_styles() {
         "(items 0 3)",
         r#"#:render (lambda (rows budget query)
              (map (lambda (row)
-                    (hash 'text (string-append "M  " (car row))
-                          'spans (list (hash 'start-char 0 'end-char 1 'scope "keyword"))))
+                    (hashmap (make-default-comparator) 'text (string-append "M  " (car row))
+                          'spans (list (hashmap (make-default-comparator) 'start-char 0 'end-char 1 'scope "keyword"))))
                   rows))"#,
     );
 

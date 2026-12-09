@@ -142,7 +142,7 @@ fn did_open_carries_the_lsp_language_id_override_not_the_hume_name() {
         file: "component.tsx",
         marked: "-[c]>onst x = 1;\n",
         markers: &[],
-        init: r#"(%define-language! "tsx" '("tsx") '() '()) (%configure-language! "tsx" (hash 'language-id "typescriptreact"))
+        init: r#"(define-language! "tsx" '("tsx") '() '()) (configure-language! "tsx" #:language-id "typescriptreact")
                  (register-lsp-server! "typescript-language-server"
                                        #:command "typescript-language-server")
                  (set-language-servers! "tsx" '("typescript-language-server"))"#,
@@ -409,7 +409,7 @@ fn save_flushes_pending_change_before_did_save() {
     );
 }
 
-/// A server declaring `textDocumentSync: FULL` (as `steel-language-server` does) must
+/// A server declaring `textDocumentSync: FULL` must
 /// never receive a ranged `didChange`. Per spec it ignores `range` and
 /// treats each event's `text` as the whole new document, so a ranged insert
 /// becomes the entire file, and every diagnostic position it computes next
@@ -540,7 +540,7 @@ fn none_sync_server_gets_no_didchange_but_diagnostics_still_remap() {
         tmp.path(),
         r#"(define stashed-edits (box #f))
            (define-typed-command! "stash" "" (lambda (bid)
-             (lsp-request! bid "test/textEdits" (hash) (lambda (err res) (set-box! stashed-edits res)))))
+             (lsp-request! bid "test/textEdits" (hashmap (make-default-comparator)) (lambda (err res) (set-box! stashed-edits res)))))
            (define-typed-command! "go" "" (lambda (bid)
              (apply-text-edits! bid (json-list (unbox stashed-edits)))))"#,
     );
@@ -570,7 +570,7 @@ fn none_sync_server_gets_no_didchange_but_diagnostics_still_remap() {
     );
 }
 
-/// #:init-options registered through the real Steel path must reach the
+/// #:init-options registered through the real script path must reach the
 /// spawned server's `initialize` request as `initializationOptions`:
 /// end-to-end proof that `LspServerConfig.init_options` isn't dead weight.
 #[test]
@@ -579,7 +579,7 @@ fn register_lsp_server_init_options_reach_the_initialize_request() {
     let (backend, _notifications, requests) = RecordingLspBackend::with_default_handshake();
     let spec = RigSpec::rust(SEED).with_init(
         r#"(register-lsp-server! "rust-analyzer" #:command "rust-analyzer"
-                                 #:init-options (hash "check" (hash "command" "clippy")))
+                                 #:init-options (hashmap (make-default-comparator) "check" (hashmap (make-default-comparator) "command" "clippy")))
            (set-language-servers! "rust" '("rust-analyzer"))"#,
     );
     let _rig = LspRig::drained(tmp.path(), spec, backend);

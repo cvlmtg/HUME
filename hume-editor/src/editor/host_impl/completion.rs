@@ -10,7 +10,7 @@ use super::EditorHostImpl;
 use hume_scripting::host::{CompletionHost, EmittedWord};
 
 impl crate::editor::Editor {
-    /// Applies a queued `Effect::RegisterCompletionSource`: a Steel
+    /// Applies a queued `Effect::RegisterCompletionSource`: a Scheme
     /// source entering `ConfigState.completion_sources`. Queued rather
     /// than applied through the host trait inline so a failed plugin
     /// activation's registration is never applied (see `Effect::BindKey`'s

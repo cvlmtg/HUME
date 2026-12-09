@@ -1,5 +1,5 @@
 // EOL text: the render-provider half that runs on every platform. The
-// Steel-driven summary/overlay tests (which load the real `core:lsp` plugin)
+// script-driven summary/overlay tests (which load the real `core:lsp` plugin)
 // live in `unix/lsp_diagnostics_inline.rs`.
 
 use super::*;

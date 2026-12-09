@@ -1,13 +1,8 @@
 ;;; core:markdown — text.scm. See docs/architecture.md.
 
-(require "queries.scm")
-(require "render.scm")
-
-(provide md-preview/format-text)
-
 (define (md-preview/text-lines text)
-  (let loop ([parts (split-many text "\n")] [start 0] [lines '()])
-    (if (null? (cdr parts))
+  (let loop ([parts (string-split text "\n")] [start 0] [lines '()])
+    (if (or (null? parts) (null? (cdr parts)))
         (list->vector (reverse lines))
         (loop (cdr parts) (+ start (string-length (car parts)) 1)
               (cons (cons start (car parts)) lines)))))
@@ -29,12 +24,13 @@
                   (parsed-text-captures parsed "markdown" md-preview/block-query)
                   (lambda (ranges)
                     (parsed-text-captures parsed "markdown.inline" md-preview/inline-query))
-                  (list (hash 'start-line 0 'end-line line-count))
+                  (list (hashmap (make-default-comparator) 'start-line 0 'end-line line-count))
                   (md-preview/text-line-of lines)
                   (lambda (line) (vector-ref lines line))
                   line-count
                   rule-width)])
-    (hash 'conceals (hash-ref found 'conceals)
-          'overlaps 'drop
-          'line-backgrounds (hash-ref found 'bands)
-          'highlights (hash-ref found 'highlights))))
+    (hashmap (make-default-comparator)
+             'conceals (hashmap-ref found 'conceals)
+             'overlaps 'drop
+             'line-backgrounds (hashmap-ref found 'bands)
+             'highlights (hashmap-ref found 'highlights))))

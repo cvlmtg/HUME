@@ -213,13 +213,39 @@ pub(super) fn symbol_of<T: Copy>(
     parameter: &(impl fmt::Display + ?Sized),
     choices: &[(&str, T)],
 ) -> Result<T, Error> {
-    let found = match value {
-        Value::Symbol(symbol) => {
-            let name = heap.symbol_name(symbol);
-            choices.iter().find(|(choice, _)| *choice == name)
-        }
+    let name = match value {
+        Value::Symbol(symbol) => Some(Cow::Borrowed(heap.symbol_name(symbol))),
         _ => None,
     };
+    choice_of(name, value, parameter, choices)
+}
+
+/// [`symbol_of`] for a name a data file may spell as a string: what
+/// `choices` pairs with the name of the symbol or the text of the string
+/// `value`.
+pub(super) fn name_of<T: Copy>(
+    heap: &Heap,
+    value: Value,
+    parameter: &(impl fmt::Display + ?Sized),
+    choices: &[(&str, T)],
+) -> Result<T, Error> {
+    choice_of(
+        string(heap, value, parameter).ok(),
+        value,
+        parameter,
+        choices,
+    )
+}
+
+/// What `choices` pairs with `name`, the name `value` spells, or the refusal
+/// of `value` that lists the choices.
+fn choice_of<T: Copy>(
+    name: Option<Cow<'_, str>>,
+    value: Value,
+    parameter: &(impl fmt::Display + ?Sized),
+    choices: &[(&str, T)],
+) -> Result<T, Error> {
+    let found = name.and_then(|name| choices.iter().find(|(choice, _)| *choice == name));
     match found {
         Some(&(_, chosen)) => Ok(chosen),
         None => {
@@ -671,7 +697,7 @@ fn server_list_entry(heap: &Heap, item: Value, parameter: &str) -> Result<ListEn
                 let label = entry.label(key);
                 list(heap, set, &label)?
                     .into_iter()
-                    .map(|feature| symbol_of(heap, feature, &label, &LspFeature::NAMED))
+                    .map(|feature| name_of(heap, feature, &label, &LspFeature::NAMED))
                     .collect()
             })
             .transpose()

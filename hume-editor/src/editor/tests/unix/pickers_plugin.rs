@@ -2,7 +2,6 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 use super::*;
-use hume_scripting::ScriptingHost;
 
 // ── core:pickers — end-to-end plugin tests ────────────────────────────────────
 //
@@ -23,8 +22,8 @@ fn setup(guard: &RuntimeDirs, tmp: &Path, input: &str, extra_source: &str) -> Ed
     setup_with_config(guard, tmp, input, None, extra_source)
 }
 
-/// Like `setup`, but passes `config_expr` (a Scheme expression, e.g.
-/// `(hash 'untracked #f)`) as `core:pickers`'s `#:config`.
+/// Like `setup`, but passes `config_expr` (a Scheme expression, a hashmap
+/// of `'untracked`) as `core:pickers`'s `#:config`.
 fn setup_with_config(
     guard: &RuntimeDirs,
     tmp: &Path,
@@ -38,7 +37,7 @@ fn setup_with_config(
     write_core_plugin(guard, "stdlib", STDLIB_PLUGIN);
     let mut ed = editor_from(input);
     ed.state.dirs = guard.dirs();
-    let mut host = ScriptingHost::for_testing(&ed.state.dirs);
+    let mut host = new_host(&ed);
     let load_pickers = match config_expr {
         Some(cfg) => format!("(load-plugin! \"core:pickers\" #:config {cfg})"),
         None => "(load-plugin! \"core:pickers\")".to_string(),
@@ -97,7 +96,7 @@ fn files_picker_in_git_repo_uses_git_index_and_opens_selection() {
 }
 
 /// End-to-end proof that `(call! "stdlib/picker-keymap" ...)` reaches a real
-/// picker through the full Steel round-trip (`picker!` → `%picker!` →
+/// picker through the full script round-trip (`picker!` → `%picker!` →
 /// `picker_keymap` decode → `PickerSession::binding_for` → the binding's
 /// `picker-close!`). The Rust-level unit tests in `tests/picker.rs` cover
 /// the dispatch mechanism itself with a synthetic session; this proves
@@ -734,7 +733,7 @@ fn git_modified_picker_untracked_false_config_hides_untracked_files() {
         &guard,
         tmp.path(),
         "-[h]>ello\n",
-        Some("(hash 'untracked #f)"),
+        Some("(hashmap (make-default-comparator) 'untracked #f)"),
         "",
     );
     ed.state
@@ -792,7 +791,7 @@ fn git_modified_picker_invalid_untracked_config_fails_load() {
     write_core_plugin(&guard, "stdlib", STDLIB_PLUGIN);
     assert_core_plugin_load_fails(
         guard.dirs(),
-        "(load-plugin! \"core:stdlib\")\n(load-plugin! \"core:pickers\" #:config (hash 'untracked 'bogus))",
+        "(load-plugin! \"core:stdlib\")\n(load-plugin! \"core:pickers\" #:config (hashmap (make-default-comparator) 'untracked 'bogus))",
         "pickers",
         &["untracked"],
     );

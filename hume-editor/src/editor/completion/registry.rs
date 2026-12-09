@@ -1,5 +1,5 @@
 //! Every completion source the editor knows: the native minibuffer
-//! sources compiled in, plus whatever Steel registered via
+//! sources compiled in, plus whatever Scheme registered via
 //! `(register-completion-source! …)`. **Two separate namespaces, one per
 //! target**: a `TypedCommand.completer` or the `|` line names an entry in [`SourceRegistry::minibuf`],
 //! an Insert-mode trigger invokes entries in [`SourceRegistry::buffer`]. A
@@ -7,7 +7,7 @@
 //! source and `"path"` as a `Minibuf` source are two unrelated
 //! registrations, not a collision, because there is no shared id space for
 //! them to collide in. Lives on `ConfigState`, so `:reload-config` rebuilds
-//! it from the natives along with the rest of that state, and a Steel entry
+//! it from the natives along with the rest of that state, and a script entry
 //! never outlives the config that registered it.
 //!
 //! A source's *static* facts live here (its name, how its items are scored,
@@ -16,7 +16,7 @@
 //! [`Invocation`](crate::editor::completion::session::Invocation). A session refers back here by id rather than
 //! copying any of this, so a name/priority/match kind has exactly one home.
 //!
-//! Every `Buffer` source is Steel. There is no native one, by design: a
+//! Every `Buffer` source is Scheme. There is no native one, by design: a
 //! `Buffer`-target source scans live editor state (the buffer, an LSP
 //! server), which is exactly what the plugin layer exists to reach into.
 

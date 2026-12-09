@@ -3,9 +3,9 @@
 (load-plugin! "core:stdlib")
 (load-plugin! "core:markdown")
 (load-plugin! "core:pickers")
-(load-plugin! "core:lsp" #:config (hash 'inlay-hints #t))
+(load-plugin! "core:lsp" #:config (hashmap (make-default-comparator) 'inlay-hints #t))
 (load-plugin! "core:undotree")
-(load-plugin! "core:git-diff" #:config (hash 'branch-style 'icon))
+(load-plugin! "core:git-diff" #:config (hashmap (make-default-comparator) 'branch-style 'icon))
 
 (register-lsp-server! "rust-analyzer" #:command "rust-analyzer")
 (set-language-servers! "rust" '("rust-analyzer"))

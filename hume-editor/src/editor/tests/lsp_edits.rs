@@ -62,7 +62,7 @@ fn apply_wire_text_edits(ed: &mut Editor, tmp: &std::path::Path, expect_gen_clau
         tmp,
         &format!(
             r#"(define-typed-command! "go" "" (lambda (bid)
-                 (lsp-request! bid "test/textEdits" (hash) (lambda (err res)
+                 (lsp-request! bid "test/textEdits" (hashmap (make-default-comparator)) (lambda (err res)
                    (apply-text-edits! bid (json-list res){expect_gen_clause})))))"#
         ),
     );
@@ -445,8 +445,8 @@ fn apply_text_edits_rejects_a_hand_built_edit() {
         tmp.path(),
         r#"(define-typed-command! "go" "" (lambda (bid)
              (apply-text-edits! bid
-               (list (hash "range" (hash "start" (hash "line" 0 "character" 0)
-                                       "end" (hash "line" 0 "character" 1))
+               (list (hashmap (make-default-comparator) "range" (hashmap (make-default-comparator) "start" (hashmap (make-default-comparator) "line" 0 "character" 0)
+                                       "end" (hashmap (make-default-comparator) "line" 0 "character" 1))
                       "newText" "X")))))"#,
     );
     let before = ed.doc().text().to_string();
@@ -479,7 +479,7 @@ fn apply_wire_workspace_edit(ed: &mut Editor, tmp: &std::path::Path) {
         ed,
         tmp,
         r#"(define-typed-command! "go" "" (lambda (bid)
-             (lsp-request! bid "test/workspaceEdit" (hash) (lambda (err res)
+             (lsp-request! bid "test/workspaceEdit" (hashmap (make-default-comparator)) (lambda (err res)
                (apply-workspace-edit! bid res)))))"#,
     );
     type_cmd(ed, ":go");
@@ -547,7 +547,7 @@ fn apply_workspace_edit_document_changes_shape() {
 
 /// `apply-workspace-edit!` decodes the whole edit in the *response's own*
 /// tagged encoding, not the (possibly brand-new, unattached) target file's
-/// (the Steel-entry-point counterpart to
+/// (the script-entry-point counterpart to
 /// `server_initiated_apply_edit_into_unopened_file_uses_the_requesting_servers_encoding`).
 /// Same divergent fixture: byte offset 3 is `b`, UTF-16 code-unit offset 3
 /// is `c`.
@@ -889,7 +889,7 @@ fn goto_location_pane_target_takes_a_char_offset() {
         &mut ed,
         tmp.path(),
         r#"(define-typed-command! "go" "" (lambda (bid)
-             (goto-location! bid (hash 'target bid 'char-offset 3))))"#,
+             (goto-location! bid (hashmap (make-default-comparator) 'target bid 'char-offset 3))))"#,
     );
     let before = state(&ed);
     type_cmd(&mut ed, ":go");
@@ -912,7 +912,7 @@ fn goto_location_noop_does_not_clobber_forward_history() {
         &mut ed,
         tmp.path(),
         r#"(define-typed-command! "go" "" (lambda (bid)
-             (goto-location! bid (hash 'target bid 'char-offset 0))))"#,
+             (goto-location! bid (hashmap (make-default-comparator) 'target bid 'char-offset 0))))"#,
     );
 
     // `%`: jump-flagged, moves elsewhere, records a jump.
@@ -962,7 +962,7 @@ fn goto_location_other_open_buffer_by_path_string() {
         tmp.path(),
         &format!(
             r#"(define-typed-command! "go" "" (lambda (bid)
-                 (goto-location! bid (hash 'target {:?} 'line 0 'char-col 1))))"#,
+                 (goto-location! bid (hashmap (make-default-comparator) 'target {:?} 'line 0 'char-col 1))))"#,
             file.to_str().unwrap()
         ),
     );
@@ -983,7 +983,7 @@ fn goto_location_unopened_path_opens_it() {
         tmp.path(),
         &format!(
             r#"(define-typed-command! "go" "" (lambda (bid)
-                 (goto-location! bid (hash 'target {:?} 'line 0 'char-col 2))))"#,
+                 (goto-location! bid (hashmap (make-default-comparator) 'target {:?} 'line 0 'char-col 2))))"#,
             file.to_str().unwrap()
         ),
     );
@@ -1002,7 +1002,7 @@ fn goto_location_pane_offset_at_the_buffer_end_lands_on_the_last_char() {
         &mut ed,
         tmp.path(),
         r#"(define-typed-command! "go" "" (lambda (bid)
-             (goto-location! bid (hash 'target bid 'char-offset 7))))"#,
+             (goto-location! bid (hashmap (make-default-comparator) 'target bid 'char-offset 7))))"#,
     );
     type_cmd(&mut ed, ":go");
     let len_chars = ed.doc().text().end();
@@ -1025,7 +1025,7 @@ fn goto_location_pane_offset_inside_a_character_lands_on_its_start() {
         &mut ed,
         tmp.path(),
         r#"(define-typed-command! "go" "" (lambda (bid)
-             (goto-location! bid (hash 'target bid 'char-offset 2))))"#,
+             (goto-location! bid (hashmap (make-default-comparator) 'target bid 'char-offset 2))))"#,
     );
     type_cmd(&mut ed, ":go");
     assert_eq!(ed.current_view().primary().head().offset(), co(1));
@@ -1037,7 +1037,7 @@ fn goto_location_pane_offset_inside_a_character_lands_on_its_start() {
         &mut ed,
         tmp.path(),
         r#"(define-typed-command! "go" "" (lambda (bid)
-             (goto-location! bid (hash 'target bid 'char-offset 3))))"#,
+             (goto-location! bid (hashmap (make-default-comparator) 'target bid 'char-offset 3))))"#,
     );
     type_cmd(&mut ed, ":go");
     assert_eq!(ed.current_view().primary().head().offset(), co(1));
@@ -1053,7 +1053,7 @@ fn goto_location_pane_offset_past_the_end_raises() {
         &mut ed,
         tmp.path(),
         r#"(define-typed-command! "go" "" (lambda (bid)
-             (goto-location! bid (hash 'target bid 'char-offset 8))))"#,
+             (goto-location! bid (hashmap (make-default-comparator) 'target bid 'char-offset 8))))"#,
     );
     let before = state(&ed);
     type_cmd(&mut ed, ":go");
@@ -1079,9 +1079,11 @@ fn goto_location_path_target_past_the_last_line_answers_false() {
     let answer = log_probe(
         &mut ed,
         tmp.path(),
-        &format!(r#"(to-string (goto-location! bid (hash 'target {target} 'line 2 'char-col 0)))"#),
+        &format!(
+            r#"(text-of (goto-location! bid (hashmap (make-default-comparator) 'target {target} 'line 2 'char-col 0)))"#
+        ),
     );
-    assert_eq!(answer, "#false");
+    assert_eq!(answer, "#f");
     assert!(
         ed.state.buffers.find_by_path(&canonical).is_none(),
         "the file opened for the check must be closed again"
@@ -1107,14 +1109,14 @@ fn goto_location_answers_the_pane_after_a_jump_and_keeps_an_open_buffer_on_false
         tmp.path(),
         &format!(
             r#"(define-typed-command! "missing" "" (lambda (bid)
-                 (log! 'info (to-string (goto-location! bid (hash 'target {target} 'line 5 'char-col 0))))))
+                 (log! 'info (text-of (goto-location! bid (hashmap (make-default-comparator) 'target {target} 'line 5 'char-col 0))))))
                (define-typed-command! "hit" "" (lambda (bid)
-                 (log! 'info (buffer-name (goto-location! bid (hash 'target {target} 'line 1 'char-col 1))))))"#
+                 (log! 'info (buffer-name (goto-location! bid (hashmap (make-default-comparator) 'target {target} 'line 1 'char-col 1))))))"#
         ),
     );
 
     type_cmd(&mut ed, ":missing");
-    assert_eq!(ed.state.status_msg.text(), Some("#false"));
+    assert_eq!(ed.state.status_msg.text(), Some("#f"));
     assert_eq!(
         ed.state.buffers.find_by_path(&canonical),
         Some(other),
@@ -1157,7 +1159,7 @@ fn goto_location_centers_by_display_line_not_buffer_line_under_wrap() {
         &mut ed,
         tmp.path(),
         r#"(define-typed-command! "go" "" (lambda (bid)
-             (goto-location! bid (hash 'target bid 'char-offset 520))))"#,
+             (goto-location! bid (hashmap (make-default-comparator) 'target bid 'char-offset 520))))"#,
     );
     type_cmd(&mut ed, ":go");
 
@@ -1195,7 +1197,7 @@ fn goto_location_directory_target_errors_with_no_jump_entry() {
         tmp.path(),
         &format!(
             r#"(define-typed-command! "go" "" (lambda (bid)
-             (goto-location! bid (hash 'target {dir_target} 'line 0 'char-col 0))))"#
+             (goto-location! bid (hashmap (make-default-comparator) 'target {dir_target} 'line 0 'char-col 0))))"#
         ),
     );
     let before = state(&ed);
@@ -1233,7 +1235,7 @@ fn goto_location_wire_shape_decodes_with_the_responses_encoding() {
         &mut ed,
         tmp.path(),
         r#"(define-typed-command! "go" "" (lambda (bid)
-             (lsp-request! bid "test/gotoTarget" (hash) (lambda (err res)
+             (lsp-request! bid "test/gotoTarget" (hashmap (make-default-comparator)) (lambda (err res)
                (goto-location! bid res)))))"#,
     );
     type_cmd(&mut ed, ":go");
@@ -1271,7 +1273,7 @@ fn goto_location_names_itself_once_in_a_decode_error() {
         &mut ed,
         tmp.path(),
         r#"(define-typed-command! "go" "" (lambda (bid)
-             (lsp-request! bid "test/gotoTarget" (hash) (lambda (err res)
+             (lsp-request! bid "test/gotoTarget" (hashmap (make-default-comparator)) (lambda (err res)
                (goto-location! bid res)))))"#,
     );
     type_cmd(&mut ed, ":go");
@@ -1279,7 +1281,7 @@ fn goto_location_names_itself_once_in_a_decode_error() {
     ed.settle();
 
     let log = ed.state.message_log.format_for_display();
-    assert!(log.contains("goto-location!: missing uri"), "got: {log:?}");
+    assert!(log.contains("missing uri"), "got: {log:?}");
     assert_eq!(
         log.matches("goto-location!").count(),
         1,
@@ -1312,19 +1314,19 @@ fn goto_location_wire_shape_past_the_last_line_answers_false() {
         &mut ed,
         tmp.path(),
         r#"(define-typed-command! "go" "" (lambda (bid)
-             (lsp-request! bid "test/gotoTarget" (hash) (lambda (err res)
-               (log! 'info (to-string (goto-location! bid res)))))))"#,
+             (lsp-request! bid "test/gotoTarget" (hashmap (make-default-comparator)) (lambda (err res)
+               (log! 'info (text-of (goto-location! bid res)))))))"#,
     );
     type_cmd(&mut ed, ":go");
     ed.drain_lsp();
     ed.settle();
 
-    assert_eq!(ed.state.status_msg.text(), Some("#false"));
+    assert_eq!(ed.state.status_msg.text(), Some("#f"));
     assert!(ed.state.buffers.find_by_path(&canonical).is_none());
     assert_eq!(ed.doc().text().to_string(), "abcdef\n");
 }
 
-/// `(goto-location! bid (hash 'target path 'line line 'char-col char-col))` on a path that doesn't exist yet
+/// `goto-location!` with a path target, a `'line` and a `'char-col`, on a path that doesn't exist yet
 /// must open a new-file buffer and jump to it, the same tolerance `:e` has:
 /// both go through `lifecycle::open_or_dedup_and_notify` and its
 /// `NewBuffer::file_or_new` chokepoint.
@@ -1339,7 +1341,7 @@ fn goto_missing_path_opens_new_file_buffer() {
         tmp.path(),
         &format!(
             r#"(define-typed-command! "go" "" (lambda (bid)
-             (goto-location! bid (hash 'target {target_str} 'line 0 'char-col 0))))"#
+             (goto-location! bid (hashmap (make-default-comparator) 'target {target_str} 'line 0 'char-col 0))))"#
         ),
     );
     let start_bid = ed.focused_buffer_id();
@@ -1368,7 +1370,7 @@ fn goto_path_takes_a_variable_sigil_literally() {
         tmp.path(),
         &format!(
             r#"(define-typed-command! "go" "" (lambda (bid)
-             (goto-location! bid (hash 'target {target_str} 'line 0 'char-col 0))))"#
+             (goto-location! bid (hashmap (make-default-comparator) 'target {target_str} 'line 0 'char-col 0))))"#
         ),
     );
 
@@ -1556,7 +1558,7 @@ fn define_go_without_a_pane(ed: &mut Editor, tmp: &std::path::Path) {
         r#"(define (shown-buffer)
              (car (filter (lambda (b) (pair? (buffer-panes b))) (buffers))))
            (define-typed-command! "go" "" (lambda (bid)
-             (lsp-request! bid "test/textEdits" (hash) (lambda (err res)
+             (lsp-request! bid "test/textEdits" (hashmap (make-default-comparator)) (lambda (err res)
                (apply-text-edits! (shown-buffer) (json-list res))))))"#,
     );
 }
@@ -1662,7 +1664,7 @@ fn apply_workspace_edit_after_the_pane_switches_buffers_applies() {
         tmp.path(),
         r#"(define-typed-command! "go" "" (lambda (bid)
              (let ((gen (buffer-generation bid)))
-               (lsp-request! bid "test/workspaceEdit" (hash) (lambda (err res)
+               (lsp-request! bid "test/workspaceEdit" (hashmap (make-default-comparator)) (lambda (err res)
                  (apply-workspace-edit! bid res #:expect-generation gen))))))"#,
     );
 
@@ -1711,7 +1713,7 @@ fn apply_text_edits_through_a_pane_that_switched_buffers_edits_its_buffer() {
         tmp.path(),
         r#"(define-typed-command! "go" "" (lambda (bid)
              (let ((gen (buffer-generation bid)))
-               (lsp-request! bid "test/textEdits" (hash) (lambda (err res)
+               (lsp-request! bid "test/textEdits" (hashmap (make-default-comparator)) (lambda (err res)
                  (apply-text-edits! bid (json-list res) #:expect-generation gen))))))"#,
     );
 

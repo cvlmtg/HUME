@@ -1,6 +1,6 @@
 # core:plum
 
-**PLUM**: the HUME **PLU**gin **M**anager. It installs and updates third-party Steel
+**PLUM**: the HUME **PLU**gin **M**anager. It installs and updates third-party
 plugins and themes from GitHub, and installs the prebuilt tree-sitter grammars that power
 syntax highlighting.
 

@@ -117,7 +117,7 @@ fn load_plugin_in_runtime_plugin_body_fails_fast() {
     .unwrap();
 
     let mut ed = editor_from("-[a]>b\n");
-    let mut host = ScriptingHost::for_testing(&Dirs {
+    let mut host = bare_host(&Dirs {
         data: Some(dir.path().to_path_buf()),
         ..Dirs::none()
     });
@@ -254,10 +254,8 @@ fn language_activation_lint_warns_on_unknown_language() {
 fn language_trigger_lint_silent_for_known_language() {
     use hume_core::Severity;
 
-    // %define-language! (the Rust primitive) works without prelude.scm
-    // (the macro wrapper in languages.scm is absent in the test environment).
     let (ed, _dirs) = setup_lang_lint_editor(
-        r#"(%define-language! "foo" '() '() '())
+        r#"(define-language! "foo" '() '() '())
            (declare-plugin! "user/tp" #:languages '("foo"))"#,
     );
 
@@ -288,7 +286,7 @@ fn language_trigger_lint_silent_for_forward_defined_language() {
     // declare-plugin! BEFORE define-language!: the forward-reference case.
     let (ed, _dirs) = setup_lang_lint_editor(
         r#"(declare-plugin! "user/tp" #:languages '("foo"))
-           (%define-language! "foo" '() '() '())"#,
+           (define-language! "foo" '() '() '())"#,
     );
 
     assert!(

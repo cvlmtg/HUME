@@ -118,7 +118,7 @@ fn past_document_end(range: ExclusiveRange<WirePos>, rope: &ropey::Rope) -> Stri
 /// Shared tail for [`build_edit_changeset`] (wire positions, converted to
 /// char offsets above), the completion-resolve path (already char offsets,
 /// mapped forward through the accept edit) and `edit-text!` (char offsets
-/// from Steel, checked by the host): sort, overlap-check, then walk once to
+/// from Scheme, checked by the host): sort, overlap-check, then walk once to
 /// build the `ChangeSet`. `edits` need not arrive sorted; `new_text` borrows
 /// from the caller's own edit list. A server's `new_text` is under no
 /// obligation to use LF, but needs no handling here: the changeset builder
@@ -408,7 +408,7 @@ pub(in crate::editor) fn apply_workspace_edit(
 ///   `encoding`, the host trait layer's own read of the handle's tagged
 ///   producing-server encoding, resolved before this ever needing a `bid`
 ///   or live `LspState` lookup);
-/// - `(hash 'target path 'line 'char-col)`, already char-indexed.
+/// - a hashmap of `'target` (a path), `'line` and `'char-col`, already char-indexed.
 ///
 /// Either names a place that no longer exists when its line is past the
 /// last content line (a server's answer, a file changed on disk), and the
@@ -513,7 +513,7 @@ pub(in crate::editor) fn goto_location(
     Ok(resolve_goto_target(state, view, target)?.map(|(bid, pos)| land(state, view, t, bid, pos)))
 }
 
-/// `(goto-location! pane (hash 'target pane 'char-offset o))`: moves `t`'s
+/// `goto-location!` with a pane target and a `'char-offset`: moves `t`'s
 /// own pane to `char_offset` in `bid`, with the same jump entry as
 /// [`goto_location`]. Scheme computed the offset for a live buffer, so one
 /// past the buffer's end is an error.
@@ -585,11 +585,11 @@ pub(in crate::editor) fn apply_edit_request_response(
             "failureReason": "lsp server no longer tracked",
         }));
     };
-    // Server-initiated, no Steel invocation pane: the focused pane edits the
+    // Server-initiated, no script invocation pane: the focused pane edits the
     // file it shows and every other file is edited for no pane.
     let requester = FocusedPane::current(view).handle(view);
     // No request-time buffer to check staleness against: this answers a
-    // server-initiated request, not a Steel round-trip with its own
+    // server-initiated request, not a script round-trip with its own
     // captured generation.
     match apply_workspace_edit(state, view, requester, we, encoding, None) {
         Ok(_summary) => Ok(serde_json::json!({ "applied": true })),

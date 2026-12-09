@@ -10,8 +10,6 @@ use super::*;
 /// not once per write site it happens to coalesce.
 #[test]
 fn pane_focus_cycling_and_mouse_click_each_raise_exactly_one_on_buffer_enter() {
-    use hume_scripting::ScriptingHost;
-
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[h]>ello\n");
     type_cmd(&mut ed, ":vsplit");
@@ -19,7 +17,7 @@ fn pane_focus_cycling_and_mouse_click_each_raise_exactly_one_on_buffer_enter() {
     std::fs::write(&path_b, "world\n").unwrap();
     type_cmd(&mut ed, &format!(":e {}", path_b.display()));
 
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
@@ -84,13 +82,12 @@ fn pane_focus_cycling_and_mouse_click_each_raise_exactly_one_on_buffer_enter() {
 #[test]
 fn buffer_scoped_event_is_skipped_once_its_buffer_has_closed() {
     use crate::testing::MockHost;
-    use hume_scripting::ScriptingHost;
 
     let mut ed = editor_from("-[a]>b\n");
     ed.open_scratch(hume_editing::text::BufferText::from("x\n"));
     let bid = ed.focused_buffer_id();
 
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     let mut mock = MockHost::new();
     host.eval_source(
         r#"(register-hook! 'on-diagnostics-changed (lambda (bid) (log! 'trace "diagnostics-fired")))"#,
@@ -134,14 +131,13 @@ fn pane_scoped_event_is_skipped_once_its_pane_has_closed() {
     use crate::testing::MockHost;
     use hume_core::PaneHandle;
     use hume_engine::pipeline::Direction;
-    use hume_scripting::ScriptingHost;
     use hume_scripting::host::CommandHost;
 
     let mut ed = editor_from("-[a]>bbbbbbbbbb\n");
     let bid = ed.focused_buffer_id();
     let pid_b = ed.split_onto(bid, Direction::Horizontal);
 
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     let mut mock = MockHost::new();
     host.eval_source(
         r#"(register-hook! 'on-viewport-change
@@ -182,15 +178,14 @@ fn pane_scoped_event_is_skipped_once_its_pane_has_closed() {
 /// handler must not drop every handler registered after it for the same
 /// event.
 ///
-/// `run_script_calls` runs each call in its own Steel session, so the first
+/// `run_script_calls` runs each call in its own script session, so the first
 /// handler's raise leaves the second one to run.
 #[test]
 fn a_raising_hook_handler_does_not_drop_the_next_handler_for_the_same_event() {
     use crate::testing::MockHost;
-    use hume_scripting::ScriptingHost;
 
     let mut ed = editor_from("-[a]>b\n");
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     let mut mock = MockHost::new();
     host.eval_source(
         r#"(register-hook! 'on-buffer-save (lambda (bid) (car '())))
@@ -220,10 +215,9 @@ fn a_raising_hook_handler_does_not_drop_the_next_handler_for_the_same_event() {
 #[test]
 fn a_second_failing_hook_handler_logs_a_hook_error() {
     use crate::testing::MockHost;
-    use hume_scripting::ScriptingHost;
 
     let mut ed = editor_from("-[a]>b\n");
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     let mut mock = MockHost::new();
     host.eval_source(
         r#"(register-hook! 'on-buffer-save (lambda (bid) (car '())))

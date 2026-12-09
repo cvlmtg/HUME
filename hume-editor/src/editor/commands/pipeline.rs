@@ -606,7 +606,7 @@ pub(in crate::editor) struct Refused;
 
 // ── Dispatch step functions ─────────────────────────────────────────────────
 
-// ── Shared steps (used by both native and Steel dispatch paths) ──────────────
+// ── Shared steps (used by both native and script dispatch paths) ──────────────
 
 /// Commit paste session unless the command defers it (ring-cycle pastes).
 pub(in crate::editor) fn step_paste_commit(state: &mut EditorState, defers: bool) {

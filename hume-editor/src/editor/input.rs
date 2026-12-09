@@ -50,7 +50,7 @@ impl Editor {
     /// `mouse_click_leaves_hook_queued_until_the_next_settle`, which pins
     /// it): `Editor::run`'s loop calls `settle()` once per
     /// iteration, at the top, and `settle()`'s own fixpoint is where a focus
-    /// change made here (or by a hook handler, or by non-interactive Steel/
+    /// change made here (or by a hook handler, or by non-interactive Scheme/
     /// LSP code) is observed and turned into `OnBufferEnter`. New input
     /// paths should still route through here: it's what marks
     /// `message_logged_this_input` for `settle()`'s disk check to honour

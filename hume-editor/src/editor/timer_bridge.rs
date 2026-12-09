@@ -3,7 +3,7 @@
 //! script call or a native action. `timers.rs`'s `TimerWheel` stays
 //! payload-agnostic; the `TimerId -> TimerPayload` side table lives here
 //! instead, alongside the glue that converts a wheel id to the plain
-//! integer Steel sees.
+//! integer Scheme sees.
 
 use std::time::{Duration, Instant};
 
@@ -14,8 +14,8 @@ use super::async_source::AsyncSource;
 use super::timers::TimerWheel;
 use hume_core::TimerId;
 
-/// What firing a `TimerId` actually does: a Steel closure (the `after!`
-/// builtin) or a native Rust action (the viewport-change debounce, which has no Steel
+/// What firing a `TimerId` actually does: a Scheme closure (the `after!`
+/// builtin) or a native Rust action (the viewport-change debounce, which has no Scheme
 /// closure to call: the fire site always reads the lines the pane shows *now*,
 /// not whatever they were when the timer was scheduled; likewise the
 /// diagnostics-pull debounce, which pulls for the buffer as it is when it
@@ -170,7 +170,7 @@ impl Editor {
     /// This coalescer is Rust, not the Scheme `debounce` builtin: that one
     /// wraps a user-supplied proc, but this guards a *built-in* fire site
     /// (every scroll step, every frame): a scroll burst must not queue
-    /// hundreds of hook evals waiting for Steel to debounce them itself.
+    /// hundreds of hook evals waiting for Scheme to debounce them itself.
     pub(super) fn debounce_viewport_change(&mut self, pane_id: PaneId) {
         let after = Duration::from_millis(self.state.settings.hook_viewport_debounce_ms as u64);
         reschedule(

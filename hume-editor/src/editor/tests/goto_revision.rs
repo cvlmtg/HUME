@@ -210,7 +210,7 @@ fn redo_key_after_goto_follows_the_jumped_branch() {
     );
 }
 
-// ── Steel host seam ───────────────────────────────────────────────────────────
+// ── Script host seam ───────────────────────────────────────────────────────────
 
 #[test]
 fn buffer_undo_tree_reports_ids_parents_current_and_saved() {

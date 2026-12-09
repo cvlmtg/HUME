@@ -13,7 +13,7 @@ chars)`. It sets no trigger characters itself.
 
 ```scheme
 (load-plugin! "core:stdlib")
-(load-plugin! "core:buffer-words" #:config (hash 'match 'string 'chars 8000))
+(load-plugin! "core:buffer-words" #:config (hashmap (make-default-comparator) 'match 'string 'chars 8000))
 ```
 
 - **Depends on:** `core:stdlib`, at load time for config validation and at runtime for
@@ -174,7 +174,7 @@ them too, and they are inserted in `'fuzzy` mode as well.
 The completion framework re-filters a source's items on every keystroke without calling
 the source again: `'string`'s prefix gate and `'fuzzy`'s score both run in Rust. The
 source therefore emits its whole cached list once per trigger and does not pre-filter in
-Steel. It includes the word under the cursor, since the editor's ranking drops any item
+Scheme. It includes the word under the cursor, since the editor's ranking drops any item
 equal to the live token for every source, recomputed on each keystroke.
 
 A trigger is not told of later events, so a `Ctrl-Space` on a large buffer whose walk is
@@ -194,10 +194,9 @@ hook is raised only by the global write path; see [Known limitations](#known-lim
 
 ### Non-ASCII words
 
-Steel has no Unicode character-category table, so the scan joins a window's lines with
-line breaks and hands them to `stdlib/split-words` in one call. That command reads the
-buffer's own `word-chars` and runs the native `split-words` builtin, the same classifier
-the `w`/`b` motions use. A line break is never a word character, so no word spans two
+The scan joins a window's lines with line breaks and hands them to `stdlib/split-words` in
+one call. That command reads the buffer's own `word-chars` and runs the native
+`split-words` builtin, the same classifier the `w`/`b` motions use. A line break is never a word character, so no word spans two
 lines.
 
 A candidate is what a `w` motion would select: `café` (combining accent) stays one word,
@@ -207,7 +206,7 @@ is one word wherever `word-chars` includes `-`.
 ## Design decisions
 
 - **A cache built by a background walk, not a rescan per trigger**, because the scan runs
-  in interpreted Steel and a full rescan would block input on a large buffer.
+  in interpreted Scheme and a full rescan would block input on a large buffer.
 - **A budget in characters, not lines**, because a tick's cost grows with the characters
   it scans. A line count would let a tick over a file of long lines (a markdown file with
   one paragraph per line) block input several times longer than a tick over code.
@@ -234,10 +233,9 @@ is one word wherever `word-chars` includes `-`.
 
 ## Implementation notes
 
-- `bw/updated-set` intersects the words to remove with the set before
-  `hashset-difference`, because Steel's `hashset-difference` returns the symmetric
-  difference: a twin the set never held (`ix` for `Ix`, when only `ıx` added `Ix`) would
-  otherwise join it.
+- `bw/updated-set` intersects the words to remove with the set before `set-difference`,
+  so a twin the set never held (`ix` for `Ix`, when only `ıx` added `Ix`) is not among
+  them.
 - `bw/walk!` clamps the backward window's upper bound to the live line count, as it does
   the forward window's. `buffer-lines` raises on a range past the end rather than clamping,
   and a buffer can shrink between ticks.

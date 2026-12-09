@@ -43,7 +43,7 @@ pub(in crate::editor::lsp) struct Instance {
 }
 
 impl Instance {
-    /// The Steel value naming this instance, which is `sid` in the map.
+    /// The script value naming this instance, which is `sid` in the map.
     pub(in crate::editor::lsp) fn server_ref(&self, sid: ServerId) -> ServerRef {
         ServerRef {
             id: sid,
@@ -188,7 +188,7 @@ impl Instances {
         Some((i.server_ref(sid), i.client.encoding()))
     }
 
-    /// The Steel value naming `sid`, or `None` if it is not an instance.
+    /// The script value naming `sid`, or `None` if it is not an instance.
     pub(in crate::editor::lsp) fn server_ref(&self, sid: ServerId) -> Option<ServerRef> {
         self.map.get(&sid).map(|i| i.server_ref(sid))
     }

@@ -9,12 +9,11 @@ use super::*;
 fn hook_call_is_dispatched() {
     use crate::editor::event::EditorEvent;
     use crate::testing::MockHost;
-    use hume_scripting::ScriptingHost;
 
     // Build a two-character buffer so move-right has room; cursor at col 0.
     let mut ed = editor_from("-[a]>b\n");
     // Wire up a scripting host with an on-buffer-open handler that calls move-right.
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     let mut mock = MockHost::new();
     host.eval_source(
         r#"(register-hook! 'on-buffer-open (lambda (bid) (call! "move-right" (focused-pane))))"#,
@@ -85,10 +84,9 @@ fn propagate_cs_syncs_engine_pane_for_non_focused_pane() {
 #[test]
 fn event_raised_from_async_work_fires_on_settle_with_no_input() {
     use crate::testing::MockHost;
-    use hume_scripting::ScriptingHost;
 
     let mut ed = editor_from("-[a]>b\n");
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     let mut mock = MockHost::new();
     host.eval_source(
         r#"(register-hook! 'on-diagnostics-changed (lambda (bid) (call! "move-right" (focused-pane))))"#,
@@ -131,7 +129,7 @@ fn event_raised_from_async_work_fires_on_settle_with_no_input() {
 fn fifo_order_preserved_across_call_and_event_items() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[a]>b\n");
-    let mut host = hume_scripting::ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
@@ -189,16 +187,15 @@ fn fifo_order_preserved_across_call_and_event_items() {
 #[test]
 fn handler_queued_event_drains_within_the_same_settle_call() {
     use crate::testing::MockHost;
-    use hume_scripting::ScriptingHost;
 
     let mut ed = editor_from("-[a]>b\n");
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     let mut mock = MockHost::new();
     host.eval_source(
         r#"(register-hook! 'on-language-set
              (lambda (bid lang)
-               (log! 'trace (to-string "fired:" lang))
-               (if (equal? lang "first") (set-buffer-option! bid "language" "second") (begin))))"#,
+               (log! 'trace (string-append "fired: " lang))
+               (if (equal? lang "first") (set-buffer-option! bid "language" "second") (if #f #f))))"#,
         &mut mock,
     )
     .unwrap();
@@ -237,10 +234,9 @@ fn handler_queued_event_drains_within_the_same_settle_call() {
 fn prepare_frame_alone_does_not_drain_pending_work() {
     use crate::testing::MockHost;
     use hume_engine::pipeline::RenderContext;
-    use hume_scripting::ScriptingHost;
 
     let mut ed = editor_from("-[a]>b\n");
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     let mut mock = MockHost::new();
     host.eval_source(
         r#"(register-hook! 'on-buffer-save (lambda (bid) (call! "move-right" (focused-pane))))"#,
@@ -408,10 +404,9 @@ fn on_buffer_save_native_call_on_a_split_bid_edits_that_pane() {
 #[test]
 fn wq_fires_on_buffer_save_before_quitting() {
     use crate::testing::MockHost;
-    use hume_scripting::ScriptingHost;
 
     let (mut ed, _tmp) = editor_with_file("-[a]>b\n", "a\n");
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     let mut mock = MockHost::new();
     host.eval_source(
         r#"(register-hook! 'on-buffer-save (lambda (bid) (log! 'trace "saved")))"#,
@@ -447,10 +442,9 @@ fn wq_fires_on_buffer_save_before_quitting() {
 #[test]
 fn headless_step_then_settle_fires_a_queued_hook() {
     use crate::testing::MockHost;
-    use hume_scripting::ScriptingHost;
 
     let mut ed = editor_from("-[a]>b\n");
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     let mut mock = MockHost::new();
     host.eval_source(
         r#"(register-hook! 'on-mode-change (lambda (old new) (call! "move-right" (focused-pane))))"#,

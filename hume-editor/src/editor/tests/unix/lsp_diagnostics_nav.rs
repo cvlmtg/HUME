@@ -5,7 +5,7 @@
 // `RealRuntimeDirs` (both resolve from the real on-disk runtime/ dir).
 //
 // Not on Windows: Scheme require strings embed OS paths; backslashes are not
-// escaped in Steel string literals (same constraint as tests/plugins.rs).
+// escaped in Scheme string literals (same constraint as tests/plugins.rs).
 
 use std::path::Path;
 
@@ -541,7 +541,7 @@ fn foreign_replace_kills_refresh_tracking() {
         &mut ed,
         &mut scripting,
         r#"(define-typed-command! "foreign" "" (lambda (pane)
-             (show-drawer-list! pane (map (lambda (row) (cons row row)) (list "foreign")) (lambda (row tok) (void)))))"#,
+             (show-drawer-list! pane (map (lambda (row) (cons row row)) (list "foreign")) (lambda (row tok) (if #f #f)))))"#,
         &tmp,
     );
     ed.scripting = Some(scripting);

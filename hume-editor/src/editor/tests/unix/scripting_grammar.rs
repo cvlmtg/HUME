@@ -1,4 +1,4 @@
-// Editor-level tests for the tree-sitter grammar wiring that load Steel
+// Editor-level tests for the tree-sitter grammar wiring that load Scheme
 // plugins or run `init_scripting` end-to-end. The platform-neutral half
 // (and the shared runtime-data helpers) lives in
 // `../scripting_grammar.rs`.
@@ -16,7 +16,6 @@ use std::sync::Arc;
 
 use super::super::scripting_grammar::{grammar_warnings, prelude_source, runtime_scheme_dir};
 use crate::editor::tests::before_save::warning_texts;
-use hume_scripting::ScriptingHost;
 use hume_treesitter::registry::GrammarBundle;
 use test_fixtures::{grammar_parser_path, grammar_query_path, require_grammars};
 
@@ -50,7 +49,7 @@ fn register_grammar_command_mode_attaches_and_sweeps() {
     );
     std::fs::write(&init_path, prelude_src + "\n" + &body).unwrap();
 
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     let mut ed = editor_from("-[{]>\"x\": 1}\n");
     let bid = ed.focused_buffer_id();
     {
@@ -96,7 +95,7 @@ fn attach_json_via_init(register_grammar_call: &str) -> Arc<GrammarBundle> {
     std::fs::write(&init_path, prelude_src + "\n" + register_grammar_call).unwrap();
 
     let mut ed = editor_from("-[{]>\"x\": 1}\n");
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     let effects = {
         let mut ih = init_host!(ed);
         host.eval_init(&init_path, 10_000, &mut ih)
@@ -226,42 +225,6 @@ fn register_grammar_injections_only_populates_injections() {
     );
 }
 
-/// Two `register-grammar!` calls with *differently-shaped* keyword usage
-/// (one omitting both `#:injections`/`#:textobjects` entirely, the other
-/// passing only `#:injections`) compiled as one program (one `init.scm`).
-/// Steel 0.8.2 miscompiled differently-shaped keyword calls to the same
-/// `#:kw`-sugared function within one compiled unit, and this is the
-/// real-code shape closest to that trigger; `init_scripting` compiles each file
-/// separately, so the risk (if any remains) is scoped to calls within a
-/// single file, exactly what this test constructs.
-///
-/// That miscompile surfaces as a `FreeIdentifier` error from `eval_init`.
-#[test]
-fn register_grammar_two_differently_shaped_keyword_calls_in_one_file_compiles() {
-    require_grammars(&["json"]);
-    let (parser, hl) = grammar_fixture("json");
-    let tmp = tempfile::tempdir().unwrap();
-    let inj_path = tmp.path().join("injections.scm");
-    std::fs::write(
-        &inj_path,
-        r#"((_) @injection.content (#set! injection.language "markdown"))"#,
-    )
-    .unwrap();
-    let body = format!(
-        r#"(register-grammar! "json" "{parser}" "tree_sitter_json" "{hl}")
-           (register-grammar! "json" "{parser}" "tree_sitter_json" "{hl}" #:injections "{inj}")"#,
-        parser = parser.display(),
-        hl = hl.display(),
-        inj = inj_path.display(),
-    );
-
-    let bundle = attach_json_via_init(&body);
-    assert!(
-        bundle.injections.is_some(),
-        "the second call (last registration wins) must be the one that took effect"
-    );
-}
-
 // Startup (call! …) during init
 
 /// Passive grammar registration: an init that registers grammars directly
@@ -292,17 +255,17 @@ fn passive_load_registers_grammar_and_an_unknown_call_raises() {
 (define grammar-out-path "{grammar_out}")
 
 (define (grammar-installed? name)
-  (path-exists? grammar-out-path))
+  (file-exists? grammar-out-path))
 
 (define (do-register! names)
   (for-each
     (lambda (name)
-      (when (and (grammar-installed? name) (path-exists? hl-path))
+      (when (and (grammar-installed? name) (file-exists? hl-path))
         (register-grammar! name grammar-out-path "tree_sitter_json" hl-path)))
     names))
 
 (do-register! (list "json" "phantom"))
-(with-handler (lambda (err) (log! 'warning (to-string err)))
+(guard (err (#t (log! 'warning (error-text err))))
   (call! "plum/ensure-grammars"))
         "#,
         hl = hl_dest.display(),
@@ -310,7 +273,7 @@ fn passive_load_registers_grammar_and_an_unknown_call_raises() {
     );
     std::fs::write(&init_path, prelude_src + &body).unwrap();
 
-    let mut host = ScriptingHost::for_testing(&Dirs {
+    let mut host = bare_host(&Dirs {
         data: Some(data_dir.clone()),
         ..Dirs::none()
     });
@@ -384,7 +347,7 @@ fn setup_editor_with_languages_scm(
     std::fs::write(scheme_dir.join("prelude.scm"), prelude_src).unwrap();
     std::fs::write(scheme_dir.join("languages.scm"), languages_scm).unwrap();
 
-    let mut ed = editor_with_path("{\"x\": 1}\n", &PathBuf::from("/tmp").join(file_name));
+    let mut ed = editor_with_path("{\"x\": 1}\n", PathBuf::from("/tmp").join(file_name));
 
     ed.state.dirs = Dirs {
         config: Some(hume_config),
@@ -893,7 +856,7 @@ fn runtime_register_grammar_with_a_bad_library_raises() {
         missing.join("highlights.scm").display(),
     );
     std::fs::write(&init_path, prelude_source() + "\n" + &body).unwrap();
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     let mut ed = editor_from("-[a]>b\n");
     {
         let mut ih = init_host!(ed);
@@ -905,7 +868,7 @@ fn runtime_register_grammar_with_a_bad_library_raises() {
     type_cmd(&mut ed, ":attach-json");
 
     assert!(
-        has_error(&ed, "register-grammar!: 'json': "),
+        has_error(&ed, "'json': "),
         "messages: {:?}",
         ed.state
             .message_log
@@ -938,12 +901,13 @@ fn installed_grammar_folders_pair_each_known_checked_directory_with_its_install(
     let mut host = ed.scripting.take().expect("init_scripting installs a host");
     let listed = {
         let mut ih = init_host!(ed);
-        host.eval_source_for_value(r#"(string-join (map (lambda (p) (string-append (car p) "/" (file-name (cdr p)))) (installed-grammar-folders)) ",")"#, &mut ih)
+        host.eval_source_for_value(r#"(string-join (map (lambda (p) (string-append (car p) "/" (path-file-name (cdr p)))) (installed-grammar-folders)) ",")"#, &mut ih)
     };
+    let listed = host.read_for_test(&listed.expect("installed-grammar-folders"));
     ed.scripting = Some(host);
 
     assert_eq!(
-        listed.expect("installed-grammar-folders").read_for_test(),
+        listed,
         hume_scripting::ScriptValue::String("b/1,b-x/1".to_owned())
     );
 }
@@ -1084,7 +1048,7 @@ fn registering_a_grammar_from_a_command_does_not_count_its_load() {
     run(
         &mut ed,
         data_tmp.path(),
-        r#"(define-typed-command! "probe" "" (lambda () (register-installed-grammar! "yaml" (%grammar-installed-folder "yaml"))))"#,
+        r#"(define-typed-command! "probe" "" (lambda () (register-installed-grammar! "yaml" (path-join (grammar-dir "yaml") (car (grammar-installs "yaml"))))))"#,
     );
 
     run_probe(&mut ed);
@@ -1139,8 +1103,8 @@ fn an_editor_command_that_loads_an_injected_grammar_does_not_count_the_load() {
         r#"(define-typed-command! "probe" ""
              (lambda ()
                (edit-text! (focused-pane)
-                           (list (hash 'start-char 0 'end-char 2 'text "```yaml\n")
-                                 (hash 'start-char 7 'end-char 7 'text "```\n")))
+                           (list (hashmap (make-default-comparator) 'start-char 0 'end-char 2 'text "```yaml\n")
+                                 (hashmap (make-default-comparator) 'start-char 7 'end-char 7 'text "```\n")))
                (call! "toggle-comment" (focused-pane))))"#,
     );
 

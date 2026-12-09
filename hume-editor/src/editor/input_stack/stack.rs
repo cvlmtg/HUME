@@ -103,7 +103,7 @@ pub(in crate::editor) trait Layer: Any {
 
     /// Runs when this layer leaves the stack, for any reason, seeing what is
     /// left: teardown of a mode layer is its cancel. Most overrides fire no
-    /// Steel callback, since an explicit accept or cancel takes the layer
+    /// script callback, since an explicit accept or cancel takes the layer
     /// through `EditorState::take_layer` and fires its own. `MenuLayer` and
     /// `DrawerLayer` read `why` to fire their callback when swept up as
     /// collateral; `PickerLayer` and `PromptLayer` fire unconditionally,
@@ -169,7 +169,7 @@ pub(in crate::editor) trait Layer: Any {
 /// target, so this cannot double the `Removal::Incidental` fire in
 /// `tear_down`. Implemented by `MenuLayer` and `DrawerLayer`.
 pub(in crate::editor) trait FiresFalseOnReplace: Layer {
-    /// Queue the layer's closing call with `#f`, if it has a Steel owner to
+    /// Queue the layer's closing call with `#f`, if it has a script owner to
     /// tell.
     fn close_firing_false(self: Box<Self>, state: &mut EditorState);
 }
@@ -466,7 +466,7 @@ impl InputStack {
     }
 
     /// Removes every layer above `Base` without its teardown, discarding any
-    /// Steel callback, and resets `Base`, so a reload leaves neither Extend
+    /// script callback, and resets `Base`, so a reload leaves neither Extend
     /// on nor a signature-help popup up. Reached only through
     /// [`EditorState::reset_input`], which first ends the Insert session
     /// that dropping its layer would leave uncommitted.
@@ -655,7 +655,7 @@ impl EditorState {
     /// in `Base`'s slot, so a popup is never buried.
     ///
     /// Never gated: a key only reaches `Base` after every overlay above it
-    /// fell through, and a Steel-initiated push (a timer's `prompt!`) lands on
+    /// fell through, and a script-initiated push (a timer's `prompt!`) lands on
     /// top of an open picker, which stays suspended until the layer retires.
     pub(in crate::editor) fn push_mode_layer<L: Layer>(&mut self, view: &EngineView, layer: L) {
         let mode_layer = self.input.mode_layer();
@@ -793,7 +793,7 @@ impl EditorState {
         }
     }
 
-    /// The staleness gate for an opener whose Steel callback fires after the
+    /// The staleness gate for an opener whose script callback fires after the
     /// key path that triggered it returned (`show-menu!`,
     /// `show-drawer-list!`). `M` is the mode layer the request requires, `L`
     /// the overlay it is about to push. `true` when the request should be

@@ -16,7 +16,6 @@ use super::*;
 use hume_core::PaneId;
 use hume_engine::pipeline::{Direction, RenderContext};
 use hume_engine::providers::HighlightTier;
-use hume_scripting::ScriptingHost;
 
 /// `((start_line, start_char), (end_line, end_char), severity)`.
 type DiagFixture = ((u32, u32), (u32, u32), i64);
@@ -237,12 +236,12 @@ fn extra_highlight_gets_its_runtime_interned_scope() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = open_headless(None);
     type_text(&mut ed, "abcdefgh");
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
         r#"(define-typed-command! "arm" "" (lambda (bid)
-             (set-extra-highlights! bid "linter" (list (hash 'start-char 1 'end-char 4 'scope "unused")))))"#,
+             (set-extra-highlights! bid "linter" (list (hashmap (make-default-comparator) 'start-char 1 'end-char 4 'scope "unused")))))"#,
         tmp.path(),
     );
     ed.scripting = Some(host);
@@ -272,14 +271,14 @@ fn extra_highlight_scope_is_cached_not_reinterned() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = open_headless(None);
     type_text(&mut ed, "abcdefgh");
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
         r#"(define-typed-command! "arm-a" "" (lambda (bid)
-             (set-extra-highlights! bid "a" (list (hash 'start-char 0 'end-char 1 'scope "shared")))))
+             (set-extra-highlights! bid "a" (list (hashmap (make-default-comparator) 'start-char 0 'end-char 1 'scope "shared")))))
            (define-typed-command! "arm-b" "" (lambda (bid)
-             (set-extra-highlights! bid "b" (list (hash 'start-char 2 'end-char 3 'scope "shared")))))"#,
+             (set-extra-highlights! bid "b" (list (hashmap (make-default-comparator) 'start-char 2 'end-char 3 'scope "shared")))))"#,
         tmp.path(),
     );
     ed.scripting = Some(host);
@@ -311,14 +310,14 @@ fn overlapping_extra_highlights_from_two_sources_resolve_alphabetically() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = open_headless(None);
     type_text(&mut ed, "abcdefgh");
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
         r#"(define-typed-command! "arm-zzz" "" (lambda (bid)
-             (set-extra-highlights! bid "zzz" (list (hash 'start-char 1 'end-char 4 'scope "zzz-scope")))))
+             (set-extra-highlights! bid "zzz" (list (hashmap (make-default-comparator) 'start-char 1 'end-char 4 'scope "zzz-scope")))))
            (define-typed-command! "arm-aaa" "" (lambda (bid)
-             (set-extra-highlights! bid "aaa" (list (hash 'start-char 1 'end-char 4 'scope "aaa-scope")))))"#,
+             (set-extra-highlights! bid "aaa" (list (hashmap (make-default-comparator) 'start-char 1 'end-char 4 'scope "aaa-scope")))))"#,
         tmp.path(),
     );
     ed.scripting = Some(host);
@@ -361,13 +360,13 @@ fn extra_highlight_style_resolves_correctly_on_the_frame_it_is_first_interned() 
     let mut ed = open_headless(None);
     ed.view.theme = crate::testing::build_snapshot_theme();
     type_text(&mut ed, "abcdefgh");
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
         r#"(define-typed-command! "arm" "" (lambda (bid)
              (set-extra-highlights! bid "linter"
-               (list (hash 'start-char 0 'end-char 8 'scope "diagnostic.warning.qa-regression-marker")))))"#,
+               (list (hashmap (make-default-comparator) 'start-char 0 'end-char 8 'scope "diagnostic.warning.qa-regression-marker")))))"#,
         tmp.path(),
     );
     ed.scripting = Some(host);
@@ -410,7 +409,7 @@ fn search_match_beats_extra_highlight_in_overlapping_region() {
     let mut ed = open_headless(None);
     ed.view.theme = crate::testing::build_snapshot_theme();
     type_text(&mut ed, "abcdefgh");
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     // Reuses the theme's "diagnostic.warning" name as the extra highlight's
     // scope purely so the span has a *visible* style to prove the tier
     // ordering with; extra highlights don't otherwise care what string a
@@ -419,7 +418,7 @@ fn search_match_beats_extra_highlight_in_overlapping_region() {
         &mut ed,
         &mut host,
         r#"(define-typed-command! "arm" "" (lambda (bid)
-             (set-extra-highlights! bid "linter" (list (hash 'start-char 0 'end-char 8 'scope "diagnostic.warning")))))"#,
+             (set-extra-highlights! bid "linter" (list (hashmap (make-default-comparator) 'start-char 0 'end-char 8 'scope "diagnostic.warning")))))"#,
         tmp.path(),
     );
     ed.scripting = Some(host);

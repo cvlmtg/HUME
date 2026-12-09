@@ -7,7 +7,6 @@
 use super::*;
 use hume_core::{OptionalQuery, QueryFiles};
 
-use hume_scripting::ScriptingHost;
 use test_fixtures::{grammar_query_path, helix_query_path, require_grammars, require_helix_query};
 
 /// Give `name` its fixture grammar (source name == attach identity, true
@@ -114,7 +113,7 @@ pub(super) fn markdown_editor_with_queries(
         .unwrap();
     give_grammar(&mut ed, "rust", "tree_sitter_rust", rust_helix, registered);
 
-    ed.scripting = Some(ScriptingHost::for_testing(dirs));
+    ed.scripting = Some(bare_host(dirs));
     let lang = ed.state.config.languages.intern("markdown");
     ed.set_buffer_language(bid, Some(lang)).expect_open();
     ed.reparse_stale_buffers(); // drains the initial full parse

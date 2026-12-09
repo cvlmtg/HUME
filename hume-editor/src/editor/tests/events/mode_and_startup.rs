@@ -9,9 +9,8 @@ use super::*;
 #[test]
 fn on_mode_change_handler_must_take_both_modes() {
     use crate::testing::MockHost;
-    use hume_scripting::ScriptingHost;
 
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     let mut mock = MockHost::new();
     let err = host
         .eval_source(
@@ -20,7 +19,7 @@ fn on_mode_change_handler_must_take_both_modes() {
         )
         .expect_err("a one-parameter handler for a two-arg event");
     assert!(
-        err.contains("an 'on-mode-change handler is a lambda of 2 parameters"),
+        err.contains("proc: expected a procedure that accepts 2 arguments"),
         "{err}"
     );
 }
@@ -43,13 +42,12 @@ fn on_mode_change_handler_must_take_both_modes() {
 #[test]
 fn exit_insert_via_esc_fires_on_mode_change() {
     use crate::testing::MockHost;
-    use hume_scripting::ScriptingHost;
     use termina::event::Event as TerminalEvent;
 
     // Two-char buffer; cursor starts at col 0.
     let mut ed = editor_from("-[a]>b\n");
 
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     let mut mock = MockHost::new();
     host.eval_source(
         r#"(register-hook! 'on-mode-change (lambda (old new) (log! 'trace "mode-changed")))"#,
@@ -101,7 +99,6 @@ fn exit_insert_via_esc_fires_on_mode_change() {
 #[test]
 fn mouse_click_in_insert_fires_on_mode_change() {
     use crate::testing::MockHost;
-    use hume_scripting::ScriptingHost;
     use termina::event::Event as TerminalEvent;
 
     let mut ed = editor_from("-[a]>b\n");
@@ -109,7 +106,7 @@ fn mouse_click_in_insert_fires_on_mode_change() {
     // leaves the pane 80x24.
     ed.resize_terminal(80, 25);
 
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     let mut mock = MockHost::new();
     host.eval_source(
         r#"(register-hook! 'on-mode-change (lambda (old new) (call! "move-right" (focused-pane))))"#,
@@ -139,7 +136,7 @@ fn mouse_click_in_insert_fires_on_mode_change() {
     assert_ne!(
         state(&ed),
         before,
-        "on-mode-change handler (move-right) must have fired on Insert→Normal via click"
+        "on-mode-change handler (call! \"move-right\") must have fired on Insert→Normal via click"
     );
 }
 
@@ -152,11 +149,10 @@ fn mouse_click_in_insert_fires_on_mode_change() {
 #[test]
 fn hook_feedback_loop_is_cut_off_by_drain_cap() {
     use crate::testing::MockHost;
-    use hume_scripting::ScriptingHost;
 
     let mut ed = editor_from("-[a]>b\n");
 
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     let mut mock = MockHost::new();
     host.eval_source(
         r#"(register-hook! 'on-language-set
@@ -200,11 +196,10 @@ fn hook_feedback_loop_is_cut_off_by_drain_cap() {
 #[test]
 fn amplifying_hook_cascade_is_cut_off_by_drain_cap() {
     use crate::testing::MockHost;
-    use hume_scripting::ScriptingHost;
 
     let mut ed = editor_from("-[a]>b\n");
 
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     let mut mock = MockHost::new();
     host.eval_source(
         r#"(register-hook! 'on-language-set
@@ -251,12 +246,11 @@ fn amplifying_hook_cascade_is_cut_off_by_drain_cap() {
 fn queued_hooks_require_explicit_settle() {
     use crate::editor::event::EditorEvent;
     use crate::testing::MockHost;
-    use hume_scripting::ScriptingHost;
 
     let mut ed = editor_from("-[a]>b\n");
 
     // Install a handler: OnBufferOpen → move-right (observable side effect).
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     let mut mock = MockHost::new();
     host.eval_source(
         r#"(register-hook! 'on-buffer-open (lambda (bid) (call! "move-right" (focused-pane))))"#,
@@ -306,10 +300,9 @@ fn queued_hooks_require_explicit_settle() {
 fn on_buffer_open_queued_after_on_language_set() {
     use crate::editor::buffer::NewBuffer;
     use crate::testing::MockHost;
-    use hume_scripting::ScriptingHost;
 
     let mut ed = editor_from("-[a]>b\n");
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     let mut mock = MockHost::new();
     host.eval_source(
         r#"(register-hook! 'on-language-set (lambda (bid lang) (call! "move-right" (focused-pane))))
@@ -359,7 +352,6 @@ fn on_buffer_open_queued_after_on_language_set() {
 #[test]
 fn startup_buffer_announces_on_buffer_open_after_on_language_set() {
     use crate::testing::MockHost;
-    use hume_scripting::ScriptingHost;
 
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("main.rs");
@@ -368,7 +360,7 @@ fn startup_buffer_announces_on_buffer_open_after_on_language_set() {
     let mut ed = open_headless(Some(file));
     let bid = ed.focused_buffer_id();
 
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     let mut mock = MockHost::new();
     host.eval_source(
         r#"(register-hook! 'on-language-set (lambda (bid lang) (call! "move-right" (focused-pane))))

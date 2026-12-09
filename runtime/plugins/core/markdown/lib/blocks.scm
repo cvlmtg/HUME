@@ -1,10 +1,5 @@
 ;;; core:markdown — blocks.scm. See docs/elements.md.
 
-(require "queries.scm")
-(require "state.scm")
-
-(provide md-preview/block-elements)
-
 (define (md-preview/heading-scope n suffix)
   (string-append "markup.heading." (number->string n) suffix))
 
@@ -14,12 +9,13 @@
   (string-append (list-ref md-preview/level-glyphs (- n 1)) "▌"))
 
 (define (md-preview/highlight capture scope)
-  (hash 'start-char (md-preview/capture-start capture)
-        'end-char (md-preview/capture-end capture)
-        'scope scope))
+  (hashmap (make-default-comparator)
+           'start-char (md-preview/capture-start capture)
+           'end-char (md-preview/capture-end capture)
+           'scope scope))
 
 (define (md-preview/band span scope)
-  (hash 'line (hash-ref span 'start-line) 'end-line (hash-ref span 'end-line) 'scope scope))
+  (hashmap (make-default-comparator) 'line (hashmap-ref span 'start-line) 'end-line (hashmap-ref span 'end-line) 'scope scope))
 
 (define (md-preview/heading-texts! groups name n emit!)
   (for-each
@@ -38,7 +34,7 @@
                                        (md-preview/heading-marker n)
                                        (md-preview/heading-scope n ".marker")
                                        #f))
-            (emit! 'bands (hash 'line (line-of start) 'scope (md-preview/heading-scope n ".line")))))
+            (emit! 'bands (hashmap (make-default-comparator) 'line (line-of start) 'scope (md-preview/heading-scope n ".line")))))
         (md-preview/captured groups (md-preview/level-capture "heading" n)))
       (md-preview/heading-texts! groups (md-preview/level-capture "heading-text" n) n emit!))
     md-preview/atx-levels))
@@ -72,8 +68,9 @@
     md-preview/setext-levels))
 
 (define md-preview/boxes
-  (hash md-preview/unchecked-box (cons "☐" "markup.list.unchecked")
-        md-preview/checked-box (cons "☑" "markup.list.checked")))
+  (hashmap (make-default-comparator)
+           md-preview/unchecked-box (cons "☐" "markup.list.unchecked")
+           md-preview/checked-box (cons "☑" "markup.list.checked")))
 
 (define (md-preview/lists! groups line-of line-info emit!)
   (for-each
@@ -84,18 +81,18 @@
              [task (md-preview/task-box marker (md-preview/child run) (car info) (cdr info))])
         (emit! 'conceals
                (if task
-                   (let ([glyph (hash-ref md-preview/boxes (car task))])
+                   (let ([glyph (hashmap-ref md-preview/boxes (car task))])
                      (md-preview/conceal start (md-preview/capture-end task) (car glyph) (cdr glyph) #f))
                    (md-preview/conceal start (+ start 1) "•" #f #f)))))
     (md-preview/runs-of groups "bullet")))
 
 (define (md-preview/quotes! groups ranges line-of line-info emit!)
-  (let ([marked (box (hash))])
+  (let ([marked (box (hashmap (make-default-comparator)))])
     (define (bar! line at)
       (md-preview/box-insert! marked line #t)
       (emit! 'conceals (md-preview/conceal at (+ at 1) "┃" "markup.quote" #f)))
     (define (lazy-bar! line)
-      (unless (hash-contains? (unbox marked) line)
+      (unless (hashmap-contains? (unbox marked) line)
         (md-preview/box-insert! marked line #t)
         (let* ([info (line-info line)]
                [col (md-preview/skip-blanks (cdr info) 0)])
@@ -116,8 +113,8 @@
         (let ([span (md-preview/line-span line-of block)])
           (for-each
             (lambda (range)
-              (let ([end (min (hash-ref range 'end-line) (hash-ref span 'end-line))])
-                (let loop ([line (max (hash-ref range 'start-line) (hash-ref span 'start-line))])
+              (let ([end (min (hashmap-ref range 'end-line) (hashmap-ref span 'end-line))])
+                (let loop ([line (max (hashmap-ref range 'start-line) (hashmap-ref span 'start-line))])
                   (when (< line end)
                     (lazy-bar! line)
                     (loop (+ line 1))))))
@@ -142,9 +139,9 @@
     (md-preview/runs-of groups "fence")))
 
 (define (md-preview/block-elements groups ranges line-of line-info rule-width)
-  (let* ([found (box (hash 'conceals '() 'bands '() 'highlights '()))]
+  (let* ([found (box (hashmap (make-default-comparator) 'conceals '() 'bands '() 'highlights '()))]
          [emit! (lambda (kind item)
-                  (md-preview/box-insert! found kind (cons item (hash-ref (unbox found) kind))))])
+                  (md-preview/box-insert! found kind (cons item (hashmap-ref (unbox found) kind))))])
     (md-preview/atx-headings! groups line-of line-info emit!)
     (md-preview/setext-headings! groups line-of line-info emit!)
     (md-preview/lists! groups line-of line-info emit!)

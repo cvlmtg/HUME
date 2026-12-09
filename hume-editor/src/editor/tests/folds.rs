@@ -337,7 +337,7 @@ fn an_auto_sign_column_stays_closed_for_a_sign_a_fold_hides() {
         Some(SignColumnConfig::parse("auto").expect("a valid setting"));
     let source = r#"(define-typed-command! "arm" "" (lambda (bid)
         (register-sign-source! bid "linter" 3)
-        (set-signs! bid "linter" (list (hash 'line 2 'text "!" 'scope "a")))))"#;
+        (set-signs! bid "linter" (list (hashmap (make-default-comparator) 'line 2 'text "!" 'scope "a")))))"#;
     run(&mut ed, tmp.path(), source);
     type_cmd(&mut ed, ":arm");
     close(&mut ed, &[fold(0, 3, false)]);
@@ -547,7 +547,7 @@ fn fold_starts(ed: &mut Editor) -> String {
     log_probe(
         ed,
         tmp.path(),
-        r#"(apply string-append (map (lambda (line) (if (fold-start? bid line) "t" "f")) (range 0 (buffer-line-count bid))))"#,
+        r#"(apply string-append (map (lambda (line) (if (fold-start? bid line) "t" "f")) (iota (buffer-line-count bid))))"#,
     )
 }
 

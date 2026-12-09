@@ -35,7 +35,7 @@ fn picker_accept_onto_an_externally_changed_buffer_opens_the_reload_confirm() {
     rewrite_externally(&target, "hi, externally changed!\n");
 
     let script_target = script_path(&target);
-    let mut host = hume_scripting::ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
@@ -73,7 +73,7 @@ fn picker_accept_onto_an_externally_changed_buffer_opens_the_reload_confirm() {
     );
 }
 
-/// A non-interactive `switch-to-buffer!` (Steel's builtin, LSP goto-
+/// A non-interactive `switch-to-buffer!` (Scheme's builtin, LSP goto-
 /// definition, any async callback) onto a stale buffer must open the reload
 /// confirm too.
 ///
@@ -92,7 +92,7 @@ fn non_interactive_switch_to_buffer_onto_a_stale_buffer_opens_the_reload_confirm
 
     rewrite_externally(&tmp_b, "world, externally changed!\n");
 
-    // The non-interactive primitive: Steel's `switch-to-buffer!` and every
+    // The non-interactive primitive: Scheme's `switch-to-buffer!` and every
     // LSP goto-definition call go through exactly this, never a typed
     // command.
     ed.enter_buffer(FocusedPane::current(&ed.view), bid_b);
@@ -201,7 +201,6 @@ fn switching_onto_a_stale_buffer_checks_disk_state_exactly_once() {
 #[test]
 fn inline_output_commands_own_warning_does_not_shadow_its_own_reload_confirm() {
     use hume_core::BindMode;
-    use hume_scripting::ScriptingHost;
 
     let (mut ed, tmp) = editor_with_file("-[h]>ello\n", "hello\n");
     // No real terminal in this harness: a frame pushed with the TUI active
@@ -210,7 +209,7 @@ fn inline_output_commands_own_warning_does_not_shadow_its_own_reload_confirm() {
     // reaches, since it only logs) needs a real terminal.
     ed.tui = crate::editor::tui::Tui::OnHeadless;
 
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     {
         let mut init_host = init_host!(ed);
         host.eval_source(

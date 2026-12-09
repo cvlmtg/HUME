@@ -26,7 +26,7 @@ fn accept_with_no_text_edit_replaces_the_token_with_insert_text() {
     insert_with_source_and(
         &mut ed,
         tmp.path(),
-        r#"(list (hash "label" "foobar" "insertText" "hello"))"#,
+        r#"(list (hashmap (make-default-comparator) "label" "foobar" "insertText" "hello"))"#,
         ACCEPT_0,
     );
     accept_via_script(&mut ed);
@@ -43,7 +43,7 @@ fn accept_normalizes_crlf_in_insert_text() {
     insert_with_source_and(
         &mut ed,
         tmp.path(),
-        r#"(list (hash "label" "foobar" "insertText" "hel\r\nlo"))"#,
+        r#"(list (hashmap (make-default-comparator) "label" "foobar" "insertText" "hel\r\nlo"))"#,
         ACCEPT_0,
     );
     accept_via_script(&mut ed);
@@ -60,7 +60,7 @@ fn accept_with_no_text_edit_replaces_the_whole_configured_word_chars_run() {
     insert_with_source_and(
         &mut ed,
         tmp.path(),
-        r#"(list (hash "label" "foo-bar" "insertText" "foo-bar"))"#,
+        r#"(list (hashmap (make-default-comparator) "label" "foo-bar" "insertText" "foo-bar"))"#,
         ACCEPT_0,
     );
     accept_via_script(&mut ed);
@@ -80,7 +80,7 @@ fn accept_with_no_text_edit_replaces_the_run_of_the_sources_token_chars() {
             "{}\n{ACCEPT_0}",
             completion_source(
                 "dashed",
-                r#"(list (hash "label" "foo-bar" "insertText" "foo-bar"))"#,
+                r#"(list (hashmap (make-default-comparator) "label" "foo-bar" "insertText" "foo-bar"))"#,
                 "#:token-chars \"-\"",
             )
         ),
@@ -105,9 +105,9 @@ fn accept_with_a_text_edit_extends_the_range_over_chars_typed_since() {
         tmp.path(),
         &completion_source(
             "test",
-            r#"(list (hash "label" "format!" "insertText" "ignored-fallback"
-                           "textEdit" (hash "range" (hash "start" (hash "line" 0 "character" 0)
-                                                        "end" (hash "line" 0 "character" 2))
+            r#"(list (hashmap (make-default-comparator) "label" "format!" "insertText" "ignored-fallback"
+                           "textEdit" (hashmap (make-default-comparator) "range" (hashmap (make-default-comparator) "start" (hashmap (make-default-comparator) "line" 0 "character" 0)
+                                                        "end" (hashmap (make-default-comparator) "line" 0 "character" 2))
                                        "newText" "format!")))"#,
             "",
         ),
@@ -129,10 +129,10 @@ fn accept_over_a_list_default_edit_range() {
         tmp.path(),
         &completion_source(
             "test",
-            r#"(list (hash "isIncomplete" #f
-                           "itemDefaults" (hash "editRange" (hash "start" (hash "line" 0 "character" 1)
-                                                                  "end" (hash "line" 0 "character" 4)))
-                           "items" (list (hash "label" "format!" "filterText" ".format!"
+            r#"(list (hashmap (make-default-comparator) "isIncomplete" #f
+                           "itemDefaults" (hashmap (make-default-comparator) "editRange" (hashmap (make-default-comparator) "start" (hashmap (make-default-comparator) "line" 0 "character" 1)
+                                                                  "end" (hashmap (make-default-comparator) "line" 0 "character" 4)))
+                           "items" (list (hashmap (make-default-comparator) "label" "format!" "filterText" ".format!"
                                                "textEditText" "->format!"))))"#,
             "",
         ),
@@ -152,9 +152,9 @@ fn accept_with_an_off_spec_text_edit_range_errors_and_leaves_the_buffer_untouche
     insert_with_source_and(
         &mut ed,
         tmp.path(),
-        r#"(list (hash "label" "bcx" "insertText" "ignored-fallback"
-                       "textEdit" (hash "range" (hash "start" (hash "line" 0 "character" 1)
-                                                    "end" (hash "line" 0 "character" 2))
+        r#"(list (hashmap (make-default-comparator) "label" "bcx" "insertText" "ignored-fallback"
+                       "textEdit" (hashmap (make-default-comparator) "range" (hashmap (make-default-comparator) "start" (hashmap (make-default-comparator) "line" 0 "character" 1)
+                                                    "end" (hashmap (make-default-comparator) "line" 0 "character" 2))
                                    "newText" "XYZ")))"#,
         ACCEPT_0,
     );
@@ -177,9 +177,9 @@ fn accept_with_a_text_edit_range_past_the_document_end_errors_and_leaves_the_buf
     insert_with_source_and(
         &mut ed,
         tmp.path(),
-        r#"(list (hash "label" "abcx" "insertText" "ignored-fallback"
-                       "textEdit" (hash "range" (hash "start" (hash "line" 0 "character" 0)
-                                                    "end" (hash "line" 5 "character" 0))
+        r#"(list (hashmap (make-default-comparator) "label" "abcx" "insertText" "ignored-fallback"
+                       "textEdit" (hashmap (make-default-comparator) "range" (hashmap (make-default-comparator) "start" (hashmap (make-default-comparator) "line" 0 "character" 0)
+                                                    "end" (hashmap (make-default-comparator) "line" 5 "character" 0))
                                    "newText" "XYZ")))"#,
         ACCEPT_0,
     );
@@ -202,10 +202,10 @@ fn accept_with_an_additional_text_edit_past_the_document_end_errors_and_leaves_t
     insert_with_source_and(
         &mut ed,
         tmp.path(),
-        r#"(list (hash "label" "foobar" "insertText" "hello"
+        r#"(list (hashmap (make-default-comparator) "label" "foobar" "insertText" "hello"
                        "additionalTextEdits"
-                       (list (hash "range" (hash "start" (hash "line" 0 "character" 0)
-                                                 "end" (hash "line" 5 "character" 0))
+                       (list (hashmap (make-default-comparator) "range" (hashmap (make-default-comparator) "start" (hashmap (make-default-comparator) "line" 0 "character" 0)
+                                                 "end" (hashmap (make-default-comparator) "line" 5 "character" 0))
                                    "newText" "use x;\n"))))"#,
         ACCEPT_0,
     );
@@ -227,11 +227,11 @@ fn insert_replace_text_edit_applies_the_narrower_insert_range() {
     insert_with_source_and(
         &mut ed,
         tmp.path(),
-        r#"(list (hash "label" "xa"
-                       "textEdit" (hash "insert" (hash "start" (hash "line" 0 "character" 1)
-                                                        "end" (hash "line" 0 "character" 3))
-                                        "replace" (hash "start" (hash "line" 0 "character" 1)
-                                                         "end" (hash "line" 0 "character" 6))
+        r#"(list (hashmap (make-default-comparator) "label" "xa"
+                       "textEdit" (hashmap (make-default-comparator) "insert" (hashmap (make-default-comparator) "start" (hashmap (make-default-comparator) "line" 0 "character" 1)
+                                                        "end" (hashmap (make-default-comparator) "line" 0 "character" 3))
+                                        "replace" (hashmap (make-default-comparator) "start" (hashmap (make-default-comparator) "line" 0 "character" 1)
+                                                         "end" (hashmap (make-default-comparator) "line" 0 "character" 6))
                                         "newText" "XYZ")))"#,
         ACCEPT_0,
     );
@@ -250,7 +250,7 @@ fn accept_is_one_undo_step() {
         tmp.path(),
         &completion_source(
             "test",
-            r#"(list (hash "label" "foobar" "insertText" "hello"))"#,
+            r#"(list (hashmap (make-default-comparator) "label" "foobar" "insertText" "hello"))"#,
             "",
         ),
     );
@@ -271,7 +271,7 @@ fn dismiss_clears_the_session_so_a_later_accept_errors() {
     insert_with_source_and(
         &mut ed,
         tmp.path(),
-        r#"(list (hash "label" "x" "insertText" "z"))"#,
+        r#"(list (hashmap (make-default-comparator) "label" "x" "insertText" "z"))"#,
         r#"(define-command! "finish" "" (lambda () (completion-dismiss!) (completion-accept! 0)))"#,
     );
     accept_via_script(&mut ed);
@@ -302,10 +302,10 @@ fn a_buffer_edit_outside_the_token_does_not_invalidate_the_session() {
     insert_with_source_and(
         &mut ed,
         tmp.path(),
-        r#"(list (hash "label" "x" "insertText" "z"))"#,
+        r#"(list (hashmap (make-default-comparator) "label" "x" "insertText" "z"))"#,
         r#"(define stashed-edits (box #f))
            (define-typed-command! "stash" "" (lambda (bid)
-             (lsp-request! bid "test/textEdits" (hash) (lambda (err res) (set-box! stashed-edits res)))))
+             (lsp-request! bid "test/textEdits" (hashmap (make-default-comparator)) (lambda (err res) (set-box! stashed-edits res)))))
            (define-command! "finish" "" (lambda (bid)
              (apply-text-edits! bid (json-list (unbox stashed-edits)))
              (completion-accept! 0)))"#,
@@ -338,7 +338,11 @@ fn accept_after_the_pane_switched_buffers_errors() {
         tmp.path(),
         &format!(
             "{}\n{ACCEPT_0}",
-            completion_source("test", r#"(list (hash "label" "x" "insertText" "z"))"#, "")
+            completion_source(
+                "test",
+                r#"(list (hashmap (make-default-comparator) "label" "x" "insertText" "z"))"#,
+                ""
+            )
         ),
     );
     assert!(ed.state.input.buffer_completion().is_some(), "sanity");
@@ -375,7 +379,7 @@ fn accept_with_a_non_collapsed_selection_errors_instead_of_force_collapsing_it()
     insert_with_source_and(
         &mut ed,
         tmp.path(),
-        r#"(list (hash "label" "ab" "insertText" "z"))"#,
+        r#"(list (hashmap (make-default-comparator) "label" "ab" "insertText" "z"))"#,
         ACCEPT_0,
     );
     // Extended over "bc" in Insert, head still on the token's end.
@@ -398,13 +402,13 @@ fn accept_errors_when_additional_text_edits_overlap_the_main_text_edit() {
     insert_with_source_and(
         &mut ed,
         tmp.path(),
-        r#"(list (hash "label" "x" "insertText" "ignored-fallback"
-                       "textEdit" (hash "range" (hash "start" (hash "line" 0 "character" 0)
-                                                    "end" (hash "line" 0 "character" 3))
+        r#"(list (hashmap (make-default-comparator) "label" "x" "insertText" "ignored-fallback"
+                       "textEdit" (hashmap (make-default-comparator) "range" (hashmap (make-default-comparator) "start" (hashmap (make-default-comparator) "line" 0 "character" 0)
+                                                    "end" (hashmap (make-default-comparator) "line" 0 "character" 3))
                                    "newText" "XYZ")
                        "additionalTextEdits"
-                         (list (hash "range" (hash "start" (hash "line" 0 "character" 2)
-                                                  "end" (hash "line" 0 "character" 4))
+                         (list (hashmap (make-default-comparator) "range" (hashmap (make-default-comparator) "start" (hashmap (make-default-comparator) "line" 0 "character" 2)
+                                                  "end" (hashmap (make-default-comparator) "line" 0 "character" 4))
                                  "newText" "QQ"))))"#,
         ACCEPT_0,
     );
@@ -426,13 +430,13 @@ fn accept_whose_additional_text_edits_overlap_each_other_leaves_the_buffer_untou
     insert_with_source_and(
         &mut ed,
         tmp.path(),
-        r#"(list (hash "label" "ab" "insertText" "abX"
+        r#"(list (hashmap (make-default-comparator) "label" "ab" "insertText" "abX"
                        "additionalTextEdits"
-                         (list (hash "range" (hash "start" (hash "line" 0 "character" 3)
-                                                  "end" (hash "line" 0 "character" 5))
+                         (list (hashmap (make-default-comparator) "range" (hashmap (make-default-comparator) "start" (hashmap (make-default-comparator) "line" 0 "character" 3)
+                                                  "end" (hashmap (make-default-comparator) "line" 0 "character" 5))
                                  "newText" "P")
-                               (hash "range" (hash "start" (hash "line" 0 "character" 4)
-                                                  "end" (hash "line" 0 "character" 6))
+                               (hashmap (make-default-comparator) "range" (hashmap (make-default-comparator) "start" (hashmap (make-default-comparator) "line" 0 "character" 4)
+                                                  "end" (hashmap (make-default-comparator) "line" 0 "character" 6))
                                  "newText" "Q"))))"#,
         ACCEPT_0,
     );
@@ -464,13 +468,13 @@ fn accept_errors_when_additional_text_edits_zero_width_inserts_exactly_at_the_te
     insert_with_source_and(
         &mut ed,
         tmp.path(),
-        r#"(list (hash "label" "ab" "insertText" "ignored-fallback"
-                       "textEdit" (hash "range" (hash "start" (hash "line" 0 "character" 0)
-                                                    "end" (hash "line" 0 "character" 2))
+        r#"(list (hashmap (make-default-comparator) "label" "ab" "insertText" "ignored-fallback"
+                       "textEdit" (hashmap (make-default-comparator) "range" (hashmap (make-default-comparator) "start" (hashmap (make-default-comparator) "line" 0 "character" 0)
+                                                    "end" (hashmap (make-default-comparator) "line" 0 "character" 2))
                                    "newText" "XY")
                        "additionalTextEdits"
-                         (list (hash "range" (hash "start" (hash "line" 0 "character" 2)
-                                                  "end" (hash "line" 0 "character" 2))
+                         (list (hashmap (make-default-comparator) "range" (hashmap (make-default-comparator) "start" (hashmap (make-default-comparator) "line" 0 "character" 2)
+                                                  "end" (hashmap (make-default-comparator) "line" 0 "character" 2))
                                  "newText" "ZZ"))))"#,
         ACCEPT_0,
     );
@@ -494,10 +498,10 @@ fn accept_with_no_text_edit_lands_correctly_past_an_additional_text_edit_shift()
     insert_with_source_and(
         &mut ed,
         tmp.path(),
-        r#"(list (hash "label" "abc" "insertText" "X"
+        r#"(list (hashmap (make-default-comparator) "label" "abc" "insertText" "X"
                        "additionalTextEdits"
-                         (list (hash "range" (hash "start" (hash "line" 0 "character" 0)
-                                                  "end" (hash "line" 0 "character" 0))
+                         (list (hashmap (make-default-comparator) "range" (hashmap (make-default-comparator) "start" (hashmap (make-default-comparator) "line" 0 "character" 0)
+                                                  "end" (hashmap (make-default-comparator) "line" 0 "character" 0))
                                  "newText" "// "))))"#,
         ACCEPT_0,
     );
@@ -515,10 +519,10 @@ fn accept_with_no_text_edit_never_eats_into_word_chars_an_additional_edit_insert
     insert_with_source_and(
         &mut ed,
         tmp.path(),
-        r#"(list (hash "label" "abc" "insertText" "X"
+        r#"(list (hashmap (make-default-comparator) "label" "abc" "insertText" "X"
                        "additionalTextEdits"
-                         (list (hash "range" (hash "start" (hash "line" 0 "character" 0)
-                                                  "end" (hash "line" 0 "character" 0))
+                         (list (hashmap (make-default-comparator) "range" (hashmap (make-default-comparator) "start" (hashmap (make-default-comparator) "line" 0 "character" 0)
+                                                  "end" (hashmap (make-default-comparator) "line" 0 "character" 0))
                                  "newText" "zz"))))"#,
         ACCEPT_0,
     );
@@ -539,10 +543,10 @@ fn additional_text_edits_track_a_real_edit_observed_since_the_invocation() {
         tmp.path(),
         &completion_source(
             "test",
-            r#"(list (hash "label" "foo" "insertText" "func"
+            r#"(list (hashmap (make-default-comparator) "label" "foo" "insertText" "func"
                            "additionalTextEdits"
-                             (list (hash "range" (hash "start" (hash "line" 0 "character" 4)
-                                                      "end" (hash "line" 0 "character" 9))
+                             (list (hashmap (make-default-comparator) "range" (hashmap (make-default-comparator) "start" (hashmap (make-default-comparator) "line" 0 "character" 4)
+                                                      "end" (hashmap (make-default-comparator) "line" 0 "character" 9))
                                      "newText" "EXTRA"))))"#,
             "",
         ),
@@ -563,7 +567,7 @@ fn accept_fires_on_completion_accept_with_the_raw_item_after_the_edit() {
     insert_with_source_and(
         &mut ed,
         tmp.path(),
-        r#"(list (hash "label" "foobar" "insertText" "hello" "extra" "e1"))"#,
+        r#"(list (hashmap (make-default-comparator) "label" "foobar" "insertText" "hello" "extra" "e1"))"#,
         &format!(
             "{ACCEPT_0}\n{}",
             r#"(register-hook! 'on-completion-accept (lambda (bid item)
@@ -642,7 +646,7 @@ fn accepting_consumes_each_cursors_own_word_run_not_a_uniform_count() {
         tmp.path(),
         &completion_source(
             "test",
-            r#"(list (hash "label" "std" "insertText" "std" "filterText" "x-st"))"#,
+            r#"(list (hashmap (make-default-comparator) "label" "std" "insertText" "std" "filterText" "x-st"))"#,
             "",
         ),
     );
@@ -674,9 +678,9 @@ fn accepting_a_server_text_edit_also_lands_at_every_cursor() {
         &completion_source(
             "test",
             &format!(
-                r#"(list (hash "label" "std" "insertText" "ignored-fallback"
-                               "textEdit" (hash "range" (hash "start" (hash "line" 0 "character" {})
-                                                            "end" (hash "line" 0 "character" {head}))
+                r#"(list (hashmap (make-default-comparator) "label" "std" "insertText" "ignored-fallback"
+                               "textEdit" (hashmap (make-default-comparator) "range" (hashmap (make-default-comparator) "start" (hashmap (make-default-comparator) "line" 0 "character" {})
+                                                            "end" (hashmap (make-default-comparator) "line" 0 "character" {head}))
                                            "newText" "STD")))"#,
                 head - 2
             ),
@@ -711,9 +715,9 @@ fn a_non_resolve_sources_text_edit_decodes_character_as_a_char_count() {
         tmp.path(),
         &completion_source(
             "test",
-            r#"(list (hash "label" "std" "insertText" "ignored-fallback"
-                           "textEdit" (hash "range" (hash "start" (hash "line" 0 "character" 1)
-                                                        "end" (hash "line" 0 "character" 4))
+            r#"(list (hashmap (make-default-comparator) "label" "std" "insertText" "ignored-fallback"
+                           "textEdit" (hashmap (make-default-comparator) "range" (hashmap (make-default-comparator) "start" (hashmap (make-default-comparator) "line" 0 "character" 1)
+                                                        "end" (hashmap (make-default-comparator) "line" 0 "character" 4))
                                        "newText" "bar")))"#,
             "",
         ),
@@ -739,10 +743,10 @@ fn additional_text_edits_land_once_not_once_per_cursor() {
         tmp.path(),
         &completion_source(
             "test",
-            r#"(list (hash "label" "std" "insertText" "std"
+            r#"(list (hashmap (make-default-comparator) "label" "std" "insertText" "std"
                            "additionalTextEdits"
-                             (list (hash "range" (hash "start" (hash "line" 0 "character" 0)
-                                                      "end" (hash "line" 0 "character" 0))
+                             (list (hashmap (make-default-comparator) "range" (hashmap (make-default-comparator) "start" (hashmap (make-default-comparator) "line" 0 "character" 0)
+                                                      "end" (hashmap (make-default-comparator) "line" 0 "character" 0))
                                      "newText" "// header\n"))))"#,
             "",
         ),
@@ -768,7 +772,7 @@ fn multi_cursor_accept_is_one_undo_step_in_insert_mode() {
     assert_eq!(ed.doc().text().to_string(), "foo bar\n");
 }
 
-/// An accept from Steel at two cursors with an additional edit: one undo
+/// An accept from Scheme at two cursors with an additional edit: one undo
 /// reverts both cursors' edits and the additional edit together.
 #[test]
 fn multi_cursor_accept_from_script_is_one_undo_step() {
@@ -777,10 +781,10 @@ fn multi_cursor_accept_from_script_is_one_undo_step() {
     insert_with_source_and(
         &mut ed,
         tmp.path(),
-        r#"(list (hash "label" "std" "insertText" "X"
+        r#"(list (hashmap (make-default-comparator) "label" "std" "insertText" "X"
                        "additionalTextEdits"
-                         (list (hash "range" (hash "start" (hash "line" 0 "character" 0)
-                                                  "end" (hash "line" 0 "character" 0))
+                         (list (hashmap (make-default-comparator) "range" (hashmap (make-default-comparator) "start" (hashmap (make-default-comparator) "line" 0 "character" 0)
+                                                  "end" (hashmap (make-default-comparator) "line" 0 "character" 0))
                                  "newText" "// header\n"))))"#,
         ACCEPT_0,
     );
@@ -816,10 +820,10 @@ fn accepting_with_additional_text_edits_between_cursors_lands_correctly_at_both(
         tmp.path(),
         &completion_source(
             "test",
-            r#"(list (hash "label" "std" "insertText" "std" "filterText" "xy"
+            r#"(list (hashmap (make-default-comparator) "label" "std" "insertText" "std" "filterText" "xy"
                            "additionalTextEdits"
-                             (list (hash "range" (hash "start" (hash "line" 0 "character" 3)
-                                                      "end" (hash "line" 0 "character" 3))
+                             (list (hashmap (make-default-comparator) "range" (hashmap (make-default-comparator) "start" (hashmap (make-default-comparator) "line" 0 "character" 3)
+                                                      "end" (hashmap (make-default-comparator) "line" 0 "character" 3))
                                      "newText" "H"))))"#,
             "",
         ),
@@ -856,7 +860,7 @@ fn accepting_never_retreats_a_shorter_cursor_across_a_line_boundary() {
     insert_with_source_and(
         &mut ed,
         tmp.path(),
-        r#"(list (hash "label" "abstd" "insertText" "std"))"#,
+        r#"(list (hashmap (make-default-comparator) "label" "abstd" "insertText" "std"))"#,
         ACCEPT_0,
     );
     accept_via_script(&mut ed);

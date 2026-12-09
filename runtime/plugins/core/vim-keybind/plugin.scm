@@ -39,5 +39,5 @@
 (cond
   ((equal? change-to-eol 'on)    (bind-key! 'normal "C" "vim-keybind/change-to-eol"))
   ((equal? change-to-eol 'smart) (bind-key! 'normal "C" "vim-keybind/change-to-eol-or-copy-line"))
-  ((equal? change-to-eol 'off)   (begin)))
+  ((equal? change-to-eol 'off)   #f))
 (bind-key! 'normal "D" "vim-keybind/delete-to-eol")

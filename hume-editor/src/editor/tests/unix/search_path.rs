@@ -82,7 +82,7 @@ fn spawn_async_runs_a_program_on_the_editor_search_path() {
         &format!(
             r#"(define-command! "go" "" (lambda ()
                  (spawn-async! "{PROBE}" '("-c" "echo found")
-                   (lambda (result) (log! 'info (trim (hash-ref result 'stdout)))))))"#
+                   (lambda (result) (log! 'info (string-trim-both (hashmap-ref result 'stdout)))))))"#
         ),
     );
     call(&mut ed, "go");
@@ -101,7 +101,9 @@ fn run_capture_runs_a_program_on_the_editor_search_path() {
     let out = log_probe(
         &mut ed,
         tmp.path(),
-        &format!(r#"(trim (hash-ref (run-capture! "{PROBE}" '("-c" "echo found")) 'stdout))"#),
+        &format!(
+            r#"(string-trim-both (hashmap-ref (run-capture! "{PROBE}" '("-c" "echo found")) 'stdout))"#
+        ),
     );
 
     assert_eq!(out, "found");
@@ -154,7 +156,7 @@ fn run_inline_output_raises_in_a_command_not_declared_inline_output() {
     assert!(!record.exists());
     assert!(has_error(
         &ed,
-        "run-inline-output!: runs only inside an #:inline-output command"
+        "runs only inside an #:inline-output command"
     ));
 }
 
@@ -170,7 +172,7 @@ fn picker_source_spawn_runs_a_program_on_the_editor_search_path() {
             r#"
             (define tok #f)
             (define-typed-command! "go" "" (lambda (pane)
-              (set! tok (picker! pane '() (test-picker-keys (lambda (x) (void)))))))
+              (set! tok (picker! pane '() (test-picker-keys (lambda (x) (if #f #f)))))))
             (define-command! "spawn-it" "" (lambda ()
               (picker-source-spawn! tok "{PROBE}" '("-c" "echo found"))))
             "#

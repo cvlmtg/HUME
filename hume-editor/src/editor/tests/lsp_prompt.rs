@@ -1,9 +1,8 @@
-// Steel minibuffer prompt: (prompt! label
+// Scheme minibuffer prompt: (prompt! label
 // on-confirm #:prefill text), (symbol-under-cursor bid).
 
 use super::*;
 use hume_platform::dirs::Dirs;
-use hume_scripting::ScriptingHost;
 
 #[test]
 fn prompt_confirm_calls_callback_with_typed_text() {
@@ -13,7 +12,7 @@ fn prompt_confirm_calls_callback_with_typed_text() {
         &mut ed,
         tmp.path(),
         r#"(define-typed-command! "go" "" (lambda (pane)
-             (prompt! pane "Name: " (lambda (s) (log! 'info (to-string s))))))"#,
+             (prompt! pane "Name: " (lambda (s) (log! 'info (text-of s))))))"#,
     );
     type_cmd(&mut ed, ":go");
     assert_eq!(ed.state.mode(), hume_engine::types::EditorMode::Command);
@@ -36,7 +35,7 @@ fn prompt_esc_calls_callback_with_false_exactly_once() {
         &mut ed,
         tmp.path(),
         r#"(define-typed-command! "go" "" (lambda (pane)
-             (prompt! pane "Name: " (lambda (s) (log! 'info (to-string s))))))"#,
+             (prompt! pane "Name: " (lambda (s) (log! 'info (text-of s))))))"#,
     );
     type_cmd(&mut ed, ":go");
 
@@ -44,7 +43,7 @@ fn prompt_esc_calls_callback_with_false_exactly_once() {
     ed.feed_key(key_esc());
     ed.settle();
 
-    assert_eq!(ed.state.status_msg.text().unwrap().to_owned(), "#false");
+    assert_eq!(ed.state.status_msg.text().unwrap().to_owned(), "#f");
     assert!(ed.state.minibuf().is_none());
 }
 
@@ -56,7 +55,7 @@ fn prompt_prefill_is_visible_and_editable() {
         &mut ed,
         tmp.path(),
         r#"(define-typed-command! "go" "" (lambda (pane)
-             (prompt! pane "Name: " (lambda (s) (log! 'info (to-string s))) #:prefill "old")))"#,
+             (prompt! pane "Name: " (lambda (s) (log! 'info (text-of s))) #:prefill "old")))"#,
     );
     type_cmd(&mut ed, ":go");
 
@@ -89,7 +88,7 @@ fn second_prompt_while_one_is_open_errors() {
     );
     type_cmd(&mut ed, ":go");
 
-    // The first prompt! already took effect (Steel errors don't roll back
+    // The first prompt! already took effect (script errors don't roll back
     // prior host mutations within the same command body).
     assert_eq!(ed.state.minibuf().unwrap().prompt, "a");
     // The command's overall failure (from the second prompt!'s error) is
@@ -162,7 +161,7 @@ fn minibuf_does_not_resolve_a_prompt_buried_under_a_picker() {
         &mut ed,
         tmp.path(),
         r#"(define-typed-command! "go" "" (lambda (pane)
-             (prompt! pane "Name: " (lambda (s) (void)))))"#,
+             (prompt! pane "Name: " (lambda (s) (if #f #f)))))"#,
     );
     type_cmd(&mut ed, ":go");
     assert!(ed.state.minibuf().is_some(), "sanity: prompt owns the row");
@@ -187,7 +186,7 @@ fn prompt_mode_round_trips_and_fires_on_mode_change() {
         &mut ed,
         tmp.path(),
         r#"(define-typed-command! "go" "" (lambda (pane)
-             (prompt! pane "x: " (lambda (s) (void)))))
+             (prompt! pane "x: " (lambda (s) (if #f #f)))))
            (register-hook! 'on-mode-change (lambda (old new) (call! "move-right" (focused-pane))))"#,
     );
 
@@ -228,7 +227,7 @@ fn prompt_from_insert_ends_the_insert_session_cleanly() {
         &mut ed,
         tmp.path(),
         r#"(define-typed-command! "arm" "" (lambda (pane)
-             (after! 0 (lambda () (prompt! pane "x: " (lambda (s) (void)))))))"#,
+             (after! 0 (lambda () (prompt! pane "x: " (lambda (s) (if #f #f)))))))"#,
     );
     type_cmd(&mut ed, ":arm");
 
@@ -271,7 +270,7 @@ fn prompt_from_search_restores_pre_search_selection_and_clears_the_pattern() {
         &mut ed,
         tmp.path(),
         r#"(define-typed-command! "arm" "" (lambda (pane)
-             (after! 0 (lambda () (prompt! pane "x: " (lambda (s) (void)))))))"#,
+             (after! 0 (lambda () (prompt! pane "x: " (lambda (s) (if #f #f)))))))"#,
     );
     type_cmd(&mut ed, ":arm");
 
@@ -312,7 +311,7 @@ fn prompt_from_search_restores_pre_search_selection_and_clears_the_pattern() {
 ///
 /// `end_insert_session` must look up the `Insert` layer by kind. Truncating
 /// whatever `mode_layer()` returns would tear down `Prompt` here through its
-/// `tear_down`, which never fires a Steel callback, so `on-confirm` would
+/// `tear_down`, which never fires a script callback, so `on-confirm` would
 /// never run.
 #[test]
 fn exit_insert_outside_insert_does_not_cancel_an_unrelated_prompt() {
@@ -323,7 +322,7 @@ fn exit_insert_outside_insert_does_not_cancel_an_unrelated_prompt() {
         tmp.path(),
         r#"(define-typed-command! "go" "" (lambda (pane)
              (after! 0 (lambda () (call! "exit-insert" (focused-pane))))
-             (prompt! pane "Name: " (lambda (s) (log! 'info (to-string s))))))"#,
+             (prompt! pane "Name: " (lambda (s) (log! 'info (text-of s))))))"#,
     );
     type_cmd(&mut ed, ":go");
     assert!(ed.state.minibuf().is_some(), "sanity: prompt is open");
@@ -374,7 +373,7 @@ fn symbol_under_cursor_on_whitespace_returns_empty() {
         log_probe(
             &mut ed,
             tmp.path(),
-            r#"(to-string "[" (symbol-under-cursor bid) "]")"#
+            r#"(text-of "[" (symbol-under-cursor bid) "]")"#
         ),
         "[  ]"
     );
@@ -388,7 +387,7 @@ fn symbol_under_cursor_on_punctuation_returns_empty() {
         log_probe(
             &mut ed,
             tmp.path(),
-            r#"(to-string "[" (symbol-under-cursor bid) "]")"#
+            r#"(text-of "[" (symbol-under-cursor bid) "]")"#
         ),
         "[  ]"
     );
@@ -411,7 +410,7 @@ fn symbol_under_cursor_finds_a_word_in_a_non_focused_pane() {
 
     let fired = run_probe(
         &mut ed,
-        ScriptingHost::for_testing(&Dirs::none()),
+        bare_host(&Dirs::none()),
         tmp.path(),
         r#"(let* ((hidden (car (filter (lambda (b) (not (equal? (buffer-key b) (buffer-key bid)))) (buffers))))
                   (shown (car (buffer-panes hidden))))
@@ -441,7 +440,7 @@ fn symbol_under_cursor_raises_once_no_pane_shows_the_buffer() {
         .expect("extra file must open");
     ed.enter_buffer(FocusedPane::current(&ed.view), other_bid);
 
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
@@ -460,7 +459,7 @@ fn symbol_under_cursor_raises_once_no_pane_shows_the_buffer() {
         .map(str::to_owned)
         .expect("symbol-under-cursor on a paneless handle must raise");
     assert!(
-        msg.contains("symbol-under-cursor: needs a pane, but was given none"),
+        msg.contains("needs a pane, but was given none"),
         "got: {msg}"
     );
 }

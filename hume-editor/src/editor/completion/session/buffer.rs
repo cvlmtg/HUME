@@ -97,7 +97,7 @@ impl Invocation<BufferSpan> {
     }
 
     /// The seeded filter text for this invocation (`text[start..head]`),
-    /// handed to a Steel source as its `prefix` argument.
+    /// handed to a script source as its `prefix` argument.
     pub(in crate::editor) fn prefix(&self, text: &BufferText, head: CharOffset) -> String {
         token_text(text, self.span.start, head)
     }
@@ -581,7 +581,7 @@ impl BufferSession {
 }
 
 /// `text[start..head]`: a `Buffer` invocation's token text in the live
-/// buffer, for [`Invocation::prefix`]'s Steel-facing seed and
+/// buffer, for [`Invocation::prefix`]'s script-facing seed and
 /// [`BufferSession::rank`]'s scoring pass. Both callers already know
 /// `start <= head` before calling this.
 fn token_text(text: &BufferText, start: CharOffset, head: CharOffset) -> String {

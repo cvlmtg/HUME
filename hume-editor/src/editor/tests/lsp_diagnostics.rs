@@ -527,7 +527,7 @@ fn close_buffer_prunes_stored_diagnostics_and_decorations() {
     );
 }
 
-/// The Steel `(close-buffer! bid)` entry point must apply the exact same
+/// The Scheme `(close-buffer! bid)` entry point must apply the exact same
 /// cleanup as `Editor::close_buffer` above (both go through the shared
 /// `buffer::lifecycle::close_buffer_and_notify` chokepoint), plus fire
 /// `OnBufferClose`, which the direct-Rust-call test above never exercises.

@@ -180,7 +180,7 @@ fn set_capacity_defers_trim_to_next_push() {
     assert_eq!(
         h.entries.len(),
         3,
-        "lowering the cap must not retroactively trim"
+        "lowering the cap must not retroactively string-trim-both"
     );
 
     // The next push converges to the new cap in one shot.
@@ -219,7 +219,7 @@ fn shrink_then_raise_with_no_push_between_resurrects_every_entry() {
         h.entries.len(),
         20,
         "raising the cap back up before any push must resurrect every entry, \
-         not just whatever survived a (nonexistent) eager trim"
+         not just whatever survived a (nonexistent) eager string-trim-both"
     );
     assert_eq!(
         h.entries.front().map(String::as_str),

@@ -1,13 +1,18 @@
 ;;; core:colorizer — scan.scm. See README.md.
 
-(require "names.scm")
-(require "convert.scm")
+(define-record-type <colorizer/group>
+  (colorizer/group lines offset)
+  colorizer/group?
+  (lines colorizer/group-lines)
+  (offset colorizer/group-offset))
 
-(provide colorizer/scan colorizer/group)
-
-(struct colorizer/group (lines offset))
-
-(struct colorizer/text-line (text len mark pieces) #:mutable)
+(define-record-type <colorizer/text-line>
+  (colorizer/text-line text len mark pieces)
+  colorizer/text-line?
+  (text colorizer/text-line-text set-colorizer/text-line-text!)
+  (len colorizer/text-line-len set-colorizer/text-line-len!)
+  (mark colorizer/text-line-mark set-colorizer/text-line-mark!)
+  (pieces colorizer/text-line-pieces set-colorizer/text-line-pieces!))
 
 (define colorizer/*unclosed* (box #f))
 
@@ -33,10 +38,10 @@
     [(_ e) (let ([k e]) (or (= k 32) (= k 9) (= k 13) (= k 12)))]))
 
 (define colorizer/functions
-  (hash "rgb" 'rgb "rgba" 'rgb "hsl" 'hsl "hsla" 'hsl "oklch" 'oklch))
+  (hashmap (make-default-comparator) "rgb" 'rgb "rgba" 'rgb "hsl" 'hsl "hsla" 'hsl "oklch" 'oklch))
 
 (define colorizer/degrees-per-unit
-  (hash "deg" 1.0 "grad" 0.9 "rad" (/ 45.0 (atan 1.0)) "turn" 360.0))
+  (hashmap (make-default-comparator) "deg" 1.0 "grad" 0.9 "rad" (/ 45.0 (atan 1.0)) "turn" 360.0))
 
 (define (colorizer/first chars n)
   (if (= n 0) '() (cons (car chars) (colorizer/first (cdr chars) (- n 1)))))
@@ -71,7 +76,11 @@
 
 ;; ── Call cursor ───────────────────────────────────────────────────────────────
 
-(struct colorizer/cursor (chars pos) #:mutable)
+(define-record-type <colorizer/cursor>
+  (colorizer/cursor chars pos)
+  colorizer/cursor?
+  (chars colorizer/cursor-chars set-colorizer/cursor-chars!)
+  (pos colorizer/cursor-pos set-colorizer/cursor-pos!))
 
 (define (colorizer/peek c)
   (let ([cs (colorizer/cursor-chars c)])
@@ -162,7 +171,7 @@
                          fraction)]
                 [n (string->number (list->string (reverse all)))])
            (and n
-                (let ([x (exact->inexact n)])
+                (let ([x (inexact n)])
                   (and (finite? x) x)))))))
 
 (define colorizer/none (cons 'none 0.0))
@@ -177,7 +186,7 @@
                 (cond
                   [(= k 37) (begin (colorizer/advance! c) (cons 'percent n))]
                   [(colorizer/letter-code? k)
-                   (let ([scale (hash-try-get colorizer/degrees-per-unit (colorizer/letters! c '()))])
+                   (let ([scale (hashmap-ref/default colorizer/degrees-per-unit (colorizer/letters! c '()) #f)])
                      (and scale (cons 'angle (* n scale))))]
                   [else (cons 'number n)]))))]
       [(colorizer/letter-code? k)
@@ -266,7 +275,7 @@
 ;; ── Lines ─────────────────────────────────────────────────────────────────────
 
 (define (colorizer/any-key table)
-  (string-append "(?i:" (string-join (hash-keys->list table) "|") ")"))
+  (string-append "(?i:" (string-join (hashmap-keys table) "|") ")"))
 
 (define colorizer/call-candidates
   (string-append "#|" (colorizer/any-key colorizer/functions) "\\("))
@@ -292,10 +301,10 @@
                            (<= n colorizer/longest-name)
                            (not (colorizer/word-code? k)))]
                [word (and (or call? name?) (colorizer/word cs n))]
-               [function (and call? (hash-try-get colorizer/functions word))])
+               [function (and call? (hashmap-ref/default colorizer/functions word #f))])
           (if function
               (colorizer/call-piece function pos (cdr ws) (+ end 1))
-              (let ([hex (and name? (hash-try-get colorizer/names word))])
+              (let ([hex (and name? (hashmap-ref/default colorizer/names word #f))])
                 (and hex (list pos end hex))))))))
 
 (define (colorizer/hex-piece cs pos names?)
@@ -358,7 +367,7 @@
   (if (null? lines)
       '()
       (let* ([text (car lines)]
-             [entry (hash-try-get table offset)]
+             [entry (hashmap-ref/default table offset #f)]
              [len (if entry (car entry) (string-length text))])
         (cons (colorizer/text-line text len (and entry 'known) (and entry (cdr entry)))
               (colorizer/text-lines (cdr lines) (+ offset len 1) table)))))

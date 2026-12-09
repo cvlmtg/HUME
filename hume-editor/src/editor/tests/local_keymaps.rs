@@ -132,7 +132,7 @@ fn a_sequence_continues_in_the_buffer_it_started_in() {
     assert_eq!(state(&ed), "-[x]>\ny\n");
 }
 
-// ── `#:keymap` from Steel ────────────────────────────────────────────────────
+// ── `#:keymap` from Scheme ────────────────────────────────────────────────────
 
 fn attach_here(ed: &mut Editor, name: &str) {
     let bid = ed.focused_buffer_id();
@@ -197,7 +197,7 @@ fn a_named_bind_to_an_unknown_command_is_reported() {
     );
 }
 
-// ── attach-keymap! / detach-keymap! from Steel ──────────────────────────────
+// ── attach-keymap! / detach-keymap! from Scheme ──────────────────────────────
 
 /// `source` evaluated as `init.scm` would be, plus a `test-keys` keymap
 /// binding `l` to `move-left`.

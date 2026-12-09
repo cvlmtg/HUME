@@ -51,7 +51,7 @@ fn user_set_language_servers_overrides_install_default() {
         &mut ed,
         data_tmp.path(),
         "(load-plugin! \"core:stdlib\")\n\
-         (load-plugin! \"core:lsp-install\") (%activate-plugin-inline! \"core:lsp-install\" #f)\n\
+         (load-plugin! \"core:lsp-install\") (activate-after-init! \"core:lsp-install\" #f)\n\
          (set-language-servers! \"python\" '(\"ruff\"))",
     );
 
@@ -70,7 +70,7 @@ fn a_manual_registration_no_list_names_does_not_attach() {
         data_tmp.path(),
         "(load-plugin! \"core:stdlib\")\n\
          (register-lsp-server! \"mypy\" #:command \"mypy-ls\")\n\
-         (load-plugin! \"core:lsp-install\") (%activate-plugin-inline! \"core:lsp-install\" #f)",
+         (load-plugin! \"core:lsp-install\") (activate-after-init! \"core:lsp-install\" #f)",
     );
 
     assert_eq!(effective(&ed, "python"), ["ty", "ruff"]);
@@ -93,7 +93,7 @@ fn a_user_list_attaches_a_server_its_catalog_row_does_not_list() {
         &mut ed,
         data_tmp.path(),
         "(load-plugin! \"core:stdlib\")\n\
-         (load-plugin! \"core:lsp-install\") (%activate-plugin-inline! \"core:lsp-install\" #f)\n\
+         (load-plugin! \"core:lsp-install\") (activate-after-init! \"core:lsp-install\" #f)\n\
          (set-language-servers! \"jsx\" '(\"typescript-language-server\" \"vscode-eslint-language-server\"))",
     );
 
@@ -126,7 +126,7 @@ fn default_lists_cover_every_catalog_language_with_nothing_installed() {
         data_tmp.path(),
         "(load-plugin! \"core:stdlib\")\n\
          (register-lsp-server! \"typescript-language-server\" #:command \"my-tsls\")\n\
-         (load-plugin! \"core:lsp-install\") (%activate-plugin-inline! \"core:lsp-install\" #f)",
+         (load-plugin! \"core:lsp-install\") (activate-after-init! \"core:lsp-install\" #f)",
     );
 
     assert_eq!(effective(&ed, "jsx"), ["typescript-language-server"]);
@@ -163,7 +163,7 @@ fn an_install_command_keeps_the_users_list() {
         &mut ed,
         data_tmp.path(),
         "(load-plugin! \"core:stdlib\")\n\
-         (load-plugin! \"core:lsp-install\") (%activate-plugin-inline! \"core:lsp-install\" #f)\n\
+         (load-plugin! \"core:lsp-install\") (activate-after-init! \"core:lsp-install\" #f)\n\
          (set-language-servers! \"python\" '(\"ty\"))",
     );
 

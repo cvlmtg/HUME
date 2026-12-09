@@ -17,7 +17,7 @@
 //! only when repeatable code opens it, and one any other code opens ends the
 //! change ([`EditorState::waiting_input`]). A command is repeatable when its
 //! `CmdMeta::repeatable` is set: at registration for a native command, by
-//! `#:repeatable` for a Steel one. Every input funnel appends to its
+//! `#:repeatable` for a script one. Every input funnel appends to its
 //! transcript at the seam the input arrives, never by inferring afterward
 //! what a dispatch did.
 //!
@@ -207,7 +207,7 @@ impl ScopeSlot {
     }
 
     /// Whether an Insert key's binding is dispatching. Dispatch never yields
-    /// before it returns, all the way through a Steel `call!`, so a hook
+    /// before it returns, all the way through a Scheme `call!`, so a hook
     /// queued during the same keypress drains later, in `settle`, with this
     /// `false`.
     pub(in crate::editor) fn insert_key(&self) -> bool {
@@ -268,7 +268,7 @@ pub(in crate::editor) fn with_recording_scope<H: AsMut<EditorState>, R>(
 /// recorded [`Input::Binding`] entry, so a binding re-run on `.` sees the
 /// same context it saw live. Set for the whole dispatch regardless of what
 /// the command does internally (mode switches included: dispatch is
-/// synchronous all the way through a Steel `call!`, so this never outlives
+/// synchronous all the way through a Scheme `call!`, so this never outlives
 /// the call it wraps).
 /// It keeps a repeatable command the binding dispatches from starting a
 /// change of its own ([`repeat_slot_owned`]) and lets `insert-key!` run.
@@ -810,7 +810,7 @@ pub(crate) struct PendingRepeat {
 // ── Recording lifecycle (EditorState) ─────────────────────────────────────────
 
 impl EditorState {
-    /// Forget every pick's payload: a payload may hold a value of the Steel
+    /// Forget every pick's payload: a payload may hold a value of the Scheme
     /// engine a reload is replacing. A pick replayed by its choice is
     /// unaffected; one replayed by its payload becomes
     /// [`Picked::PayloadForgotten`].

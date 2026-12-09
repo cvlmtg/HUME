@@ -245,19 +245,18 @@ fn mil_on_empty_line_is_noop() {
 
 // ── Typed-command arity rule for script commands ──────────────────────────
 
-/// Wire up a Steel *typed* command and return the editor + scripting host
+/// Wire up a Scheme *typed* command and return the editor + scripting host
 /// ready for use.
 ///
 /// Uses `EditorHostImpl` so `define-typed-command!` registers the command
 /// directly into the editor's `CommandRegistry` inline. The `arity` /
 /// `is_variadic` override re-registers with explicit values (useful when the
-/// test arity differs from what Steel infers).
+/// test arity differs from what Scheme infers).
 fn setup_typed_arity_test(src: &str, name: &str, arity: u16, is_variadic: bool) -> Editor {
     use crate::editor::registry::{ArgExpansion, TypedBody, TypedCommand};
-    use hume_scripting::ScriptingHost;
 
     let mut ed = editor_from("-[a]>b\n");
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     {
         let mut init_host = init_host!(ed);
         host.eval_source(src, &mut init_host).unwrap();

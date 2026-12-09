@@ -59,7 +59,9 @@ the editor on a keypress once the run finishes.
 
 While one of these commands runs, the user is watching the terminal screen it switched to,
 not HUME's. `log!` reports to HUME's statusline and `:messages`, which the user sees only
-once back in the editor, so a line meant for the run's own screen goes through `print!`:
+once back in the editor, so a line meant for the run's own screen is written to the current
+output port (`plum/write-line`). The editor writes that text to the terminal before each
+program the command runs and when the command ends:
 
 - `plum/batch-run!` prints `PLUM: <progress> <item>` as each item starts, when its caller
   passes `#:progress`, as the commands above do. It logs its summary and each failure for the
@@ -69,7 +71,7 @@ once back in the editor, so a line meant for the run's own screen goes through `
   installed.
 - `plum-install-theme` prints its own "installing" and "installed" lines.
 
-`print!` writes only inside an `#:inline-output` command. `plum-cleanup-plugins` and
+Port text reaches the terminal only in an `#:inline-output` command. `plum-cleanup-plugins` and
 `plum-cleanup-grammars` finish at once and never leave the editor, so they pass no
 `#:progress` and report only through their summary `log!` line.
 

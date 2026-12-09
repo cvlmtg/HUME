@@ -35,6 +35,17 @@ enum Repr {
     Root(Rc<RootedSteelVal>),
     /// A value of the `hume-scheme` host, rooted in its heap.
     Scheme(hume_scheme::Rooted),
+    /// A stand-in a test made with no interpreter: the data the host builds
+    /// the value from when a call receives it.
+    #[cfg(any(test, feature = "test-util"))]
+    Data(Box<ScriptValue>),
+}
+
+/// What the `hume-scheme` host makes the value a call receives from.
+pub(crate) enum Held<'a> {
+    Root(&'a hume_scheme::Rooted),
+    #[cfg(any(test, feature = "test-util"))]
+    Data(&'a ScriptValue),
 }
 
 impl Rooted {
@@ -57,35 +68,51 @@ impl Rooted {
             Repr::Atom(value) => value,
             Repr::Root(rooted) => rooted.value(),
             Repr::Scheme(_) => panic!("a hume-scheme value was given to the Steel host"),
+            #[cfg(any(test, feature = "test-util"))]
+            Repr::Data(_) => panic!("a test's stand-in value was given to the Steel host"),
         }
     }
 
-    /// The `hume-scheme` root held. Panics for a Steel value.
+    /// The `hume-scheme` root held. Panics for a Steel value and for a
+    /// test's stand-in, which has none.
     pub(crate) fn scheme(&self) -> &hume_scheme::Rooted {
+        match self.held() {
+            Held::Root(root) => root,
+            #[cfg(any(test, feature = "test-util"))]
+            Held::Data(_) => panic!("a test's stand-in value has no root"),
+        }
+    }
+
+    /// What the `hume-scheme` host makes the value from. Panics for a Steel
+    /// value.
+    pub(crate) fn held(&self) -> Held<'_> {
         match &self.0 {
-            Repr::Scheme(root) => root,
+            Repr::Scheme(root) => Held::Root(root),
+            #[cfg(any(test, feature = "test-util"))]
+            Repr::Data(value) => Held::Data(value),
             Repr::Atom(_) | Repr::Root(_) => {
                 panic!("a Steel value was given to the hume-scheme host")
             }
         }
     }
 
-    /// `value` as the interpreter value a call would receive, rooted, for a
-    /// test that stands in for a value a script handed over.
+    /// A stand-in for a value a script handed over, which the host builds
+    /// from `value` when a call receives it.
     #[cfg(any(test, feature = "test-util"))]
     pub fn for_test(value: ScriptValue) -> Self {
-        crate::value::ArgConverter::default()
-            .convert_rooted(vec![value])
-            .pop()
-            .expect("one value per argument")
+        Self(Repr::Data(Box::new(value)))
     }
 
-    /// The held value read back as data: a boolean, integer, character or
-    /// string as itself, a proper list as a `List` of its items read the
-    /// same way, and any other value as `Held` of itself.
+    /// The data of a stand-in [`Self::for_test`] made. Panics for a value a
+    /// script handed over, which only its host reads
+    /// (`SchemeHost::read_for_test`).
     #[cfg(any(test, feature = "test-util"))]
     pub fn read_for_test(&self) -> ScriptValue {
-        read_steel(self.value())
+        match &self.0 {
+            Repr::Data(value) => (**value).clone(),
+            Repr::Atom(_) | Repr::Root(_) => read_steel(self.value()),
+            Repr::Scheme(_) => panic!("a script's value is read through its host"),
+        }
     }
 
     #[cfg(test)]
@@ -107,12 +134,18 @@ fn read_steel(value: &SteelVal) -> ScriptValue {
     }
 }
 
-/// Equal when the held values are `equal?`. Panics for a `hume-scheme`
-/// value: comparing one needs its heap.
+/// Two stand-ins are equal when their data are. Panics for a value a script
+/// handed over: comparing one needs its heap.
 #[cfg(any(test, feature = "test-util"))]
 impl PartialEq for Rooted {
     fn eq(&self, other: &Self) -> bool {
-        self.value() == other.value()
+        match (&self.0, &other.0) {
+            (Repr::Data(a), Repr::Data(b)) => a == b,
+            (Repr::Scheme(_), _) | (_, Repr::Scheme(_)) => {
+                panic!("a script's value is compared through its host")
+            }
+            _ => self.value() == other.value(),
+        }
     }
 }
 
@@ -144,6 +177,8 @@ impl std::fmt::Debug for Rooted {
             Repr::Atom(_) | Repr::Root(_) => f.debug_tuple("Rooted").field(self.value()).finish(),
             // The text of a `hume-scheme` value needs its heap.
             Repr::Scheme(_) => f.write_str("Rooted(<hume-scheme value>)"),
+            #[cfg(any(test, feature = "test-util"))]
+            Repr::Data(value) => f.debug_tuple("Rooted").field(value).finish(),
         }
     }
 }

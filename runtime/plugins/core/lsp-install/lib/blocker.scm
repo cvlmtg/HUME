@@ -1,11 +1,5 @@
 ;;; core:lsp-install/blocker.scm — see README.md.
 
-(require "catalog.scm")
-(require "platform.scm")
-
-(provide lsp-install/target-row lsp-install/row-fmt lsp-install/row-tools
-         lsp-install/install-blocker lsp-install/row-blocker)
-
 (define (lsp-install/row-fmt row) (cadr row))
 (define (lsp-install/row-tools row) (cddr row))
 
@@ -16,7 +10,7 @@
   (let ((fields (lsp-install/requirement name)))
     (and fields lsp-install/target (assoc 'targets fields)
          (let ((want (string->symbol lsp-install/target)))
-           (call! "stdlib/find" (lambda (row) (lsp-install/row-covers? row want))
+           (find (lambda (row) (lsp-install/row-covers? row want))
                   (lsp-install/ref fields 'targets))))))
 
 (define (lsp-install/missing-tool row)
@@ -24,7 +18,7 @@
     (if (and (member fmt '(tar zip))
              (not (call! "stdlib/find-extractor" (symbol->string fmt))))
         (string-append "a program that extracts " (symbol->string fmt) " archives")
-        (let ((tool (call! "stdlib/find" (lambda (tool) (not (find-program tool)))
+        (let ((tool (find (lambda (tool) (not (find-program tool)))
                            (lsp-install/row-tools row))))
           (and tool (string-append "'" tool "' on $PATH"))))))
 

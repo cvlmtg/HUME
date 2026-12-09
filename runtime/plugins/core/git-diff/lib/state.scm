@@ -1,44 +1,39 @@
 ;;; core:git-diff — state.scm. See docs/architecture.md.
 
-(provide git-diff/remove-buffer!
-         git-diff/buffer-entry git-diff/put-entry! git-diff/entry-get git-diff/entry-set!
-         git-diff/ensure-entry!
-         git-diff/buffer-ref git-diff/toggle-flag! git-diff/slot-job git-diff/cancel-job! git-diff/spawn-job!
-         git-diff/add-cover! git-diff/remove-cover!)
-
 ;;; Keyed by `(buffer-key pane)`, not `pane` itself — see docs/architecture.md's "State (`state.scm`)".
-(define git-diff/*buffers* (box (hash)))
+(define git-diff/*buffers* (box (hashmap (make-default-comparator))))
 
 ;;; SSOT for a buffer's starting shape.
 (define (git-diff/fresh-entry signs? inline?)
-  (hash "signs?" signs? "inline?" inline?
-        "ref-text" #f "ref-path" #f "signs-painted" '() "inline-painted" '()
-        "jobs" (hash) "ref" #f "covered-by" '()))
+  (hashmap (make-default-comparator)
+           "signs?" signs? "inline?" inline?
+           "ref-text" #f "ref-path" #f "signs-painted" '() "inline-painted" '()
+           "jobs" (hashmap (make-default-comparator)) "ref" #f "covered-by" '()))
 
 (define (git-diff/buffer-entry pane)
-  (hash-try-get (unbox git-diff/*buffers*) (buffer-key pane)))
+  (hashmap-ref/default (unbox git-diff/*buffers*) (buffer-key pane) #f))
 
 ;;; `key`'s value in `pane`'s entry, or #f when the buffer has no tracked entry.
 (define (git-diff/entry-get pane key)
   (let ([entry (git-diff/buffer-entry pane)])
-    (and entry (hash-ref entry key))))
+    (and entry (hashmap-ref entry key))))
 
 (define (git-diff/put-entry! pane entry)
   (set-box! git-diff/*buffers*
-            (hash-insert (unbox git-diff/*buffers*) (buffer-key pane) entry)))
+            (hashmap-set (unbox git-diff/*buffers*) (buffer-key pane) entry)))
 
 ;;; Cancels the entry's in-flight jobs without firing their callbacks, then drops it.
 (define (git-diff/remove-buffer! pane)
   (let ([jobs (git-diff/entry-get pane "jobs")])
-    (when jobs (for-each cancel-async! (hash-values->list jobs))))
-  (set-box! git-diff/*buffers* (hash-remove (unbox git-diff/*buffers*) (buffer-key pane))))
+    (when jobs (for-each cancel-async! (hashmap-values jobs))))
+  (set-box! git-diff/*buffers* (hashmap-delete (unbox git-diff/*buffers*) (buffer-key pane))))
 
 ;;; Raises when `pane`'s buffer has no entry — see docs/architecture.md.
 (define (git-diff/entry-set! pane key value)
   (let ([entry (git-diff/buffer-entry pane)])
     (unless entry
       (error (string-append "core:git-diff: no state for the buffer to set \"" key "\" in")))
-    (git-diff/put-entry! pane (hash-insert entry key value))))
+    (git-diff/put-entry! pane (hashmap-set entry key value))))
 
 ;;; Creates `pane`'s entry with these flags when it has none; #t when it did.
 (define (git-diff/ensure-entry! pane signs? inline?)
@@ -69,12 +64,12 @@
 ;;; The job in slot `key`, or #f.
 (define (git-diff/slot-job pane key)
   (let ([jobs (git-diff/entry-get pane "jobs")])
-    (and jobs (hash-try-get jobs key))))
+    (and jobs (hashmap-ref/default jobs key #f))))
 
 ;;; Puts `job` in slot `key`, or empties the slot when `job` is #f.
 (define (git-diff/set-slot! pane key job)
   (let ([jobs (git-diff/entry-get pane "jobs")])
-    (git-diff/entry-set! pane "jobs" (if job (hash-insert jobs key job) (hash-remove jobs key)))))
+    (git-diff/entry-set! pane "jobs" (if job (hashmap-set jobs key job) (hashmap-delete jobs key)))))
 
 ;;; Cancels the job in slot `key` without firing its callback — see docs/architecture.md.
 (define (git-diff/cancel-job! pane key)

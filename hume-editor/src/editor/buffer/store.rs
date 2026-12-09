@@ -296,7 +296,7 @@ impl BufferStore {
         }
     }
 
-    /// Forget what every buffer's plugins were told: a fresh Steel engine
+    /// Forget what every buffer's plugins were told: a fresh script host
     /// has been told nothing.
     pub(in crate::editor) fn reset_plugin_views_all(&mut self) {
         for buf in self.buffers.values_mut() {

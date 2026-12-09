@@ -1,6 +1,6 @@
 # Core plugins
 
-The plugins HUME ships with, all written in Steel like any third-party plugin. None of
+The plugins HUME ships with, all written in Scheme like any third-party plugin. None of
 them get privileged access. Each has its own README (split plugins also have a `docs/`
 directory); this page covers what they have in common, so a plugin's own doc doesn't have
 to restate it.
@@ -18,7 +18,6 @@ plugin-authoring API (not core-specific), see
 | [`plum`](plum/README.md) | Plugin/theme/grammar installer | lazy | `stdlib` |
 | [`lsp`](lsp/README.md) | Language server client | lazy | `stdlib` |
 | [`lsp-install`](lsp-install/README.md) | Language server installer | lazy | `stdlib` |
-| [`steel-server`](steel-server/README.md) | Registers a Scheme language server | lazy | none (the server is useful once `lsp` is loaded) |
 | [`pickers`](pickers/README.md) | Fuzzy file/buffer/git pickers | eager | `stdlib` |
 | [`git-diff`](git-diff/README.md) | Inline git diff decorations | lazy | `stdlib` |
 | [`undotree`](undotree/README.md) | Undo history graph in the drawer | lazy | none (draws a revision diff when `git-diff` is loaded) |
@@ -42,6 +41,14 @@ until one of those fires. `load-plugin!` never forces such a plugin to load at s
 plugin without a manifest has its `plugin.scm` run during `load-plugin!`. A directory with
 neither file is an error.
 
+A plugin is one unit of code. Its entry files (`plugin.scm`, and each file a manifest names
+with `#:entry`) run in one environment of the plugin's own, so every entry sees what an
+earlier one defined. An entry file starts with an `(include "lib/…")` form for each file of
+definitions it needs, in dependency order; an included file holds definitions only and
+includes nothing itself. A file two entries include (`plum`'s `lib/helpers.scm`) is evaluated
+again when the second entry runs, so it holds procedures and data read from files, never
+state a second evaluation would reset.
+
 A plugin has no `manifest.scm`, and so loads eagerly, when what it adds has to be in
 place before anything could trigger it:
 
@@ -62,8 +69,8 @@ that plugin.
 
 ## Depending on `core:stdlib`
 
-Plugins never `require` each other's Scheme modules, since that would break the namespace
-isolation each plugin gets. All cross-plugin calls go through `call!` by command name.
+A plugin cannot read another plugin's definitions: each plugin's code runs in its own
+environment. All cross-plugin calls go through `call!` by command name.
 
 `call!`'s lazy-miss retry means `(load-plugin! "core:stdlib")` is enough to
 satisfy a dependency, even for a call made at the dependent plugin's own load time:
@@ -87,12 +94,12 @@ instead of re-explaining it.
 
 ### Per-buffer state
 
-A plugin tracking state per buffer keeps one `(box (hash))`, keyed by `(buffer-key pane)`,
-never by a raw pane value. A command's own pane and a hook's pane-less value for the
-same buffer must resolve to the same table entry, and only `buffer-key` guarantees that.
-Steel's `hash` is persistent (immutable: `hash-insert` returns a new map rather than
-mutating in place), so updating an entry means read-modify-write the whole box, not
-mutating a captured reference to the old map.
+A plugin tracking state per buffer keeps one box holding a hashmap, keyed by
+`(buffer-key pane)`, never by a raw pane value. A command's own pane and a hook's pane-less
+value for the same buffer must resolve to the same table entry, and only `buffer-key`
+guarantees that. A hashmap is persistent (`hashmap-set` returns a new map rather than
+changing the one it is given), so updating an entry means read-modify-write the whole box,
+not mutating a captured reference to the old map.
 
 `git-diff` and `buffer-words` use this shape.
 
@@ -101,7 +108,7 @@ mutating a captured reference to the old map.
 Some hooks (`on-buffer-open`, `on-text-changed`, `on-buffer-close`, `on-diagnostics-changed`,
 `on-inlay-hints-refresh`)
 hand their callback a pane-less value that identifies a buffer but names no pane showing
-it. A builtin that needs a pane (to read the cursor, the viewport, or the live selection
+it. A procedure that needs a pane (to read the cursor, the viewport, or the live selection
 set) raises on a pane-less value. `apply-text-edits!`, `lsp-document-params`,
 `buffer-generation`, `get-buffer-option` and `lsp-request!` need only the buffer and work
 on one.
@@ -167,10 +174,10 @@ to the user, not by how verbose the plugin author wants to be:
 - `'info` (via `Severity::Info`) is status-line only and never reaches `:messages`, so it
   suits status that need not outlive the moment it flashed by.
 
-## Steel pitfalls worth knowing before you hit them
+## Pitfalls worth knowing before you hit them
 
-- **JSON `null` decodes to Steel `void`, not `#f`.** Check `(void? res)` for "no results"
-  from an LSP response; a bare `(not res)` check will not catch it.
+- **JSON `null` decodes to the symbol `null`, not `#f`.** Check `(eq? res 'null)` for "no
+  results" from an LSP response; a bare `(not res)` check will not catch it.
 - **Lists are linked, not arrays.** Walk with `car`/`cdr`, never `list-ref` in a loop:
   indexing a linked list by position is quadratic in the list's length.
 

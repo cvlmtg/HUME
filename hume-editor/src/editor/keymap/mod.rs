@@ -48,7 +48,7 @@ pub(in crate::editor) struct KeymapCommand {
     /// When `true`, the dispatcher always dispatches this command with
     /// `extend = true`, regardless of kitty mode. Set on default Ctrl
     /// bindings whose extend-line semantics are inherent (e.g. `Ctrl-x` →
-    /// `select-line`), and on Normal-mode bindings made with Steel's
+    /// `select-line`), and on Normal-mode bindings made with
     /// `bind-key-extend!`.
     pub force_extend: bool,
 }

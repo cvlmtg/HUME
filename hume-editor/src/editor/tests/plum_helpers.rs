@@ -12,7 +12,7 @@ fn batch_run_never_reports_a_finished_item_as_failed() {
         &mut ed,
         data_tmp.path(),
         &format!(
-            r#"(require {})
+            r#"(include {})
                (define skip-raised #f)
                (define-typed-command! "test-batch" ""
                  (lambda ()

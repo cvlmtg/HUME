@@ -6,7 +6,7 @@
 //! native command cannot reach: outside a script [`Editor::finish_paste`]
 //! finishes it, and inside one the call parks it on
 //! `EditorState::paste_awaiting_handlers` for the `%finish-paste!`
-//! (`bootstrap.scm`) after it. Both land it through
+//! (`hume-scripting`'s `editor.scm`) after it. Both land it through
 //! [`EditorState::apply_paste_plan`], on the pane, buffer and selections it
 //! was planned for and only while that pane is open and that text is
 //! unchanged, wherever focus or the cursor moved meanwhile. A `[`/`]` also

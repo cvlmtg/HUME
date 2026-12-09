@@ -58,7 +58,7 @@ fn new_buffer_inherits_undo_levels() {
     assert!(!ed.doc().can_undo());
 }
 
-// ── Steel `(set-option! "undo-levels" …)` ────────────────────────────────
+// ── Scheme `(set-option! "undo-levels" …)` ────────────────────────────────
 
 #[test]
 fn script_set_option_applies_undo_levels() {
@@ -69,16 +69,7 @@ fn script_set_option_applies_undo_levels() {
     // settings::ops::apply_global would never deliver the cap to the buffer.
     let mut ed = editor_from("-[h]>ello\n");
 
-    let names: Vec<String> = ed
-        .state
-        .config
-        .registry
-        .native_mappable_names()
-        .map(str::to_owned)
-        .collect();
-    let name_refs: Vec<&str> = names.iter().map(String::as_str).collect();
-    let mut host = hume_scripting::ScriptingHost::for_testing(&Dirs::none());
-    host.register_command_names(&name_refs);
+    let mut host = bare_host(&Dirs::none());
 
     let mut init_host = crate::editor::host_impl::EditorHostImpl::new(&mut ed.state, &mut ed.view);
     let result = host.eval_source(r#"(set-option! "undo-levels" 1)"#, &mut init_host);

@@ -1,6 +1,6 @@
 //! Diagnostics store: `publishDiagnostics` lands here, converted to char
 //! offsets at ingest, coalesced per drain batch, remapped through every
-//! subsequent edit. Bulk never reaches Steel: Steel gets
+//! subsequent edit. Bulk never reaches Scheme: Scheme gets
 //! a signal + bounded pulls.
 
 use std::sync::Arc;
@@ -33,7 +33,7 @@ pub(in crate::editor) struct StoredDiag {
     /// (`textDocument/codeAction` needs to echo this back verbatim as
     /// `context.diagnostics`: the server's quickfixes are gated on the
     /// client showing the diagnostic it's fixing, and rebuilding this from
-    /// `start`/`end`'s char offsets would mean Steel fabricating wire
+    /// `start`/`end`'s char offsets would mean Scheme fabricating wire
     /// positions itself, which the encoding-safety rule forbids). Fields
     /// `lsp_types` does not model, and `data`, survive. `Arc`-wrapped so
     /// `diagnostics-for-buffer` can hand
@@ -583,13 +583,14 @@ pub(in crate::editor) fn severity_floor(
 }
 
 /// How many diagnostics `diagnostics-for-buffer` returns at most: the first
-/// ones by position. Converting each to a Steel hash costs about 0.75 µs,
-/// and core:lsp pulls a buffer's diagnostics on every publish.
+/// ones by position. Each is converted to a hashmap, and core:lsp pulls a
+/// buffer's diagnostics on every publish.
 /// [`diagnostics_for_buffer`] traces a read it cuts, once until a
 /// whole-buffer read at that floor finds the buffer under it again.
 pub(in crate::editor) const DIAGNOSTICS_READ_CAP: usize = 1000;
 
-/// `(diagnostics-for-buffer bid #:severity floor #:range (hash 'start-char s 'end-char e))`:
+/// `(diagnostics-for-buffer bid #:severity floor #:range range)`, `range` a
+/// hashmap of `'start-char` and `'end-char`:
 /// decoded, filtered hashmaps, at most [`DIAGNOSTICS_READ_CAP`] of them.
 /// `start-char`/`end-char` are char offsets, *addressing* units that
 /// `goto-location!`'s `'char-offset` takes as they are. `start-char` is clamped onto the buffer's last

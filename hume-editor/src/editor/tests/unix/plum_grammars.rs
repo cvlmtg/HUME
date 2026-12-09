@@ -137,7 +137,10 @@ fn plum_from_folder(data_tmp: &Path, folder: &Path) -> Editor {
         &mut ed,
         data_tmp,
         "",
-        Some(&format!("(hash 'grammar-source {})", script_path(folder))),
+        Some(&format!(
+            "(hashmap (make-default-comparator) 'grammar-source {})",
+            script_path(folder)
+        )),
     );
     type_cmd(&mut ed, ":set buffer language=json");
     ed
@@ -462,7 +465,6 @@ fn a_grammar_the_folder_lacks_comes_from_the_release() {
 /// A grammar the plan takes from the folder is installed from the folder,
 /// even when its archive leaves the folder before its turn comes.
 #[test]
-#[ignore = "stock Steel 0.8.3 panics on a raise from a nested handler"]
 fn a_grammar_planned_from_the_folder_never_comes_from_the_release() {
     require_grammars(&["json", "yaml"]);
     let work = tempfile::tempdir().unwrap();
@@ -562,7 +564,6 @@ fn a_grammar_source_holding_no_archive_is_an_error_and_reaches_no_release() {
 /// A grammar the folder lacks, when the release cannot be reached, fails
 /// naming the folder it is not in as well as the release failure.
 #[test]
-#[ignore = "stock Steel 0.8.3 panics on a raise from a nested handler"]
 fn a_grammar_the_folder_lacks_names_the_folder_when_the_release_fails() {
     require_grammars(&["json"]);
     let work = tempfile::tempdir().unwrap();
@@ -609,7 +610,6 @@ fn a_grammar_source_inside_a_folder_plum_manages_is_refused() {
 }
 
 #[test]
-#[ignore = "stock Steel 0.8.3 panics on a raise from a nested handler"]
 fn a_digest_mismatch_fails_and_leaves_nothing_behind() {
     require_grammars(&["json"]);
     let work = tempfile::tempdir().unwrap();
@@ -632,7 +632,6 @@ fn a_digest_mismatch_fails_and_leaves_nothing_behind() {
 }
 
 #[test]
-#[ignore = "stock Steel 0.8.3 panics on a raise from a nested handler"]
 fn a_release_index_for_another_platform_is_refused() {
     let work = tempfile::tempdir().unwrap();
     let bundle = bundle_copy(work.path());
@@ -651,7 +650,6 @@ fn a_release_index_for_another_platform_is_refused() {
 }
 
 #[test]
-#[ignore = "stock Steel 0.8.3 panics on a raise from a nested handler"]
 fn an_archive_built_for_another_platform_is_refused() {
     require_grammars(&["json"]);
     let work = tempfile::tempdir().unwrap();
@@ -662,24 +660,28 @@ fn an_archive_built_for_another_platform_is_refused() {
         )
     });
 
-    assert_json_install_refused(&folder, "the json grammar is built for plan9-mips");
+    assert_json_install_refused(
+        &folder,
+        "the json grammar is built for another platform: \"plan9-mips\"",
+    );
 }
 
 /// An archive named for one grammar that holds another installs nothing:
 /// the unpacked manifest names that other grammar.
 #[test]
-#[ignore = "stock Steel 0.8.3 panics on a raise from a nested handler"]
 fn an_archive_holding_another_grammar_is_refused() {
     require_grammars(&["json", "yaml"]);
     let work = tempfile::tempdir().unwrap();
     let folder = folder_copy(work.path());
     std::fs::copy(archive_path(&folder, "yaml"), archive_path(&folder, "json")).unwrap();
 
-    assert_json_install_refused(&folder, "the json grammar archive is the yaml grammar");
+    assert_json_install_refused(
+        &folder,
+        "the json grammar archive holds another grammar: \"yaml\"",
+    );
 }
 
 #[test]
-#[ignore = "stock Steel 0.8.3 panics on a raise from a nested handler"]
 fn a_failed_reinstall_keeps_the_installed_grammar() {
     require_grammars(&["json"]);
     let work = tempfile::tempdir().unwrap();
@@ -704,7 +706,6 @@ fn a_failed_reinstall_keeps_the_installed_grammar() {
 }
 
 #[test]
-#[ignore = "stock Steel 0.8.3 panics on a raise from a nested handler"]
 fn a_reinstall_whose_library_cannot_load_keeps_the_installed_grammar() {
     require_grammars(&["json"]);
     let work = tempfile::tempdir().unwrap();
@@ -799,7 +800,6 @@ fn an_older_install_that_cannot_be_deleted_is_reported_and_the_reinstall_stands(
 /// A failed load check leaves nothing a retry in the same session would
 /// load in place of the corrected grammar.
 #[test]
-#[ignore = "stock Steel 0.8.3 panics on a raise from a nested handler"]
 fn a_retry_after_a_failed_install_loads_the_corrected_library() {
     require_grammars(&["json", "yaml"]);
     let work = tempfile::tempdir().unwrap();
@@ -830,7 +830,6 @@ fn a_retry_after_a_failed_install_loads_the_corrected_library() {
 }
 
 #[test]
-#[ignore = "stock Steel 0.8.3 panics on a raise from a nested handler"]
 fn a_grammar_whose_library_cannot_load_installs_nothing() {
     require_grammars(&["json"]);
     let work = tempfile::tempdir().unwrap();
@@ -840,7 +839,6 @@ fn a_grammar_whose_library_cannot_load_installs_nothing() {
 }
 
 #[test]
-#[ignore = "stock Steel 0.8.3 panics on a raise from a nested handler"]
 fn a_manifest_without_a_symbol_is_refused() {
     require_grammars(&["json"]);
     let work = tempfile::tempdir().unwrap();
@@ -860,7 +858,7 @@ fn a_relative_grammar_source_is_refused() {
         &mut ed,
         data_tmp.path(),
         "",
-        Some("(hash 'grammar-source \"bundle\")"),
+        Some("(hashmap (make-default-comparator) 'grammar-source \"bundle\")"),
     );
 
     let errors = error_log(&ed);
@@ -921,7 +919,6 @@ fn markdown_skipped(ed: &Editor) -> bool {
 /// A batch skips a grammar whose dependency failed to install, and still
 /// installs the grammars that don't need it.
 #[test]
-#[ignore = "stock Steel 0.8.3 panics on a raise from a nested handler"]
 fn a_failed_dependency_skips_its_dependents_and_not_the_rest_of_the_batch() {
     require_grammars(&["json", "markdown", "markdown.inline"]);
     let work = tempfile::tempdir().unwrap();
@@ -941,7 +938,6 @@ fn a_failed_dependency_skips_its_dependents_and_not_the_rest_of_the_batch() {
 /// `:plum-install-grammar` skips the grammar it was asked for when a
 /// dependency fails, reporting it the way a batch does.
 #[test]
-#[ignore = "stock Steel 0.8.3 panics on a raise from a nested handler"]
 fn install_grammar_skips_the_grammar_whose_dependency_failed() {
     require_grammars(&["json", "markdown", "markdown.inline"]);
     let work = tempfile::tempdir().unwrap();
@@ -960,7 +956,6 @@ fn install_grammar_skips_the_grammar_whose_dependency_failed() {
 /// A release index download that writes part of its output and then fails
 /// fails the install and leaves no temp file.
 #[test]
-#[ignore = "stock Steel 0.8.3 panics on a raise from a nested handler"]
 fn a_failed_index_download_leaves_no_temp_file() {
     let release = ReleaseShim::running("printf 'partial' > \"$out\"\nexit 22\n");
     let data_tmp = tempfile::tempdir().unwrap();
@@ -976,7 +971,6 @@ fn a_failed_index_download_leaves_no_temp_file() {
 /// An index that is not UTF-8 fails the install cleanly: no temp file, and a
 /// later command still runs.
 #[test]
-#[ignore = "stock Steel 0.8.3 panics on a raise from a nested handler"]
 fn an_unreadable_index_fails_cleanly() {
     let release = ReleaseShim::running("printf '\\377\\376' > \"$out\"\n");
     let data_tmp = tempfile::tempdir().unwrap();
@@ -985,12 +979,21 @@ fn an_unreadable_index_fails_cleanly() {
     type_cmd(&mut ed, ":plum-install-grammar json");
 
     let expected = format!(
-        "PLUM: install failed: cannot fetch the treesitter.hume {} grammar index for {}: \
-         stream did not contain valid UTF-8",
+        "PLUM: install failed: cannot fetch the treesitter.hume {} grammar index for {}: ",
         release_tag(),
         platform()
     );
-    assert!(log(&ed).contains(&expected), "{}", log(&ed));
+    let failure = log(&ed)
+        .lines()
+        .find_map(|line| {
+            line.split_once(&expected)
+                .map(|(_, reason)| reason.to_owned())
+        })
+        .unwrap_or_else(|| panic!("{}", log(&ed)));
+    assert!(
+        failure.ends_with("stream did not contain valid UTF-8"),
+        "{failure}"
+    );
     assert_eq!(staging_leftovers(data_tmp.path()), Vec::<String>::new());
 
     type_cmd(&mut ed, ":plum-install-grammar nosuchlang");
@@ -1023,7 +1026,10 @@ fn a_grammar_from_another_tag_installs_with_a_warning() {
 
     assert_eq!(error_log(&ed), Vec::<String>::new());
     assert!(installed(data_tmp.path(), "json"));
-    let expected = format!("treesitter.hume v9.9.9; HUME pins {}", release_tag());
+    let expected = format!(
+        "not from the treesitter.hume release HUME pins, {}: \"v9.9.9\"",
+        release_tag()
+    );
     assert!(
         warning_texts(&ed).iter().any(|w| w.contains(&expected)),
         "{}",
@@ -1130,14 +1136,16 @@ fn a_language_folder_without_an_install_is_not_installed() {
 /// The load check does not depend on registration, which `init.scm` only
 /// queues.
 #[test]
-#[ignore = "stock Steel 0.8.3 panics on a raise from a nested handler"]
 fn ensure_grammars_from_init_installs_nothing_that_cannot_load() {
     require_grammars(&["json"]);
     let work = tempfile::tempdir().unwrap();
     let folder = one_archive_folder(work.path(), "json", wrong_symbol);
     let data_tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[x]>\n");
-    let config = format!("(hash 'grammar-source {})", script_path(&folder));
+    let config = format!(
+        "(hashmap (make-default-comparator) 'grammar-source {})",
+        script_path(&folder)
+    );
 
     load_with_init(
         &mut ed,

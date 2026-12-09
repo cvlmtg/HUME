@@ -1,10 +1,5 @@
 ;;; core:markdown — inline.scm. See docs/elements.md.
 
-(require "queries.scm")
-(require "entities.scm")
-
-(provide md-preview/inline-elements)
-
 (define (md-preview/hidden start end) (md-preview/conceal start end #f #f #f))
 
 (define (md-preview/link-text link text)
@@ -26,7 +21,7 @@
     (if text (list (md-preview/conceal start end text #f #f)) '())))
 
 (define (md-preview/inline-elements matches line-of line-info)
-  (call! "stdlib/concat"
+  (concatenate
     (map (lambda (run)
            (let* ([c (car run)] [name (car c)])
              (cond

@@ -21,7 +21,7 @@ impl StatuslineElement for DiagnosticsElement {
     ///
     /// Diagnostic counts are read directly from the diagnostics store in
     /// Rust: the statusline renders every frame, so this never goes
-    /// through Steel's `(diagnostic-counts …)` builtin (that one is for
+    /// through the `(diagnostic-counts …)` builtin (that one is for
     /// plugins, not the render path).
     type Data<'a> = (LspActivity, usize, usize, usize);
 

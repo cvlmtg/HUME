@@ -90,13 +90,13 @@ compressor, so that tool is also required.
 The archive is checked against the sha256 recorded in its `sources/` file before anything
 is unpacked, and a mismatch fails the install. A gz asset is decoded in place next to the
 archive, then renamed to its bin path. After extraction the bin path must exist, or the
-install fails. The check is `path-exists?`, which follows a symlink and accepts a
+install fails. The check is `file-exists?`, which follows a symlink and accepts a
 directory.
 
 Every regular file in the extracted tree is chmod'd, not just the bin path, because a
-server's layout may ship a wrapper script or sibling helpers. The tree is walked with
-`read-dir-iter`, which reports a symlink as a symlink without following it, so a symlink
-is neither recursed into nor chmod'd.
+server's layout may ship a wrapper script or sibling helpers. The walk asks `symlink?` of
+each entry before `dir?` and `file?`, which follow a link, so a symlink is neither recursed
+into nor chmod'd.
 
 Before anything is chmod'd, every symlink in the extracted tree must resolve inside the
 install folder (`first-path-outside`, in `stdlib/extract-archive!`). A dangling one is

@@ -541,7 +541,7 @@ fn script_backed_names_filters_by_variant() {
         },
     }))
     .expect("a lowercase editor command name");
-    // An EditorCmd with a name that could be mistaken for a Steel proc:
+    // An EditorCmd with a name that could be mistaken for a Scheme proc:
     // the helper must still filter it out by variant, not by name shape.
     fn noop(
         _state: &mut crate::editor::EditorState,

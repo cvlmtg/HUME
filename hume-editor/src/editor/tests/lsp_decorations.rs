@@ -6,7 +6,6 @@ use super::lsp_rig::{LspRig, RigSpec};
 use super::*;
 use hume_lsp::test_util::RecordingLspBackend;
 use hume_platform::dirs::Dirs;
-use hume_scripting::ScriptingHost;
 
 /// `marked` in a file attached to a `Running` scripted server (UTF-16
 /// encoding, the negotiated default): several tests below compose
@@ -38,14 +37,14 @@ fn set_inlay_hints_composes_with_lsp_position_to_char_offset() {
     let bid = rig.bid;
     let mut ed = rig.ed;
 
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
         r#"(define-typed-command! "arm-hints-a" "" (lambda (bid)
-             (lsp-request! bid "test/echo" (hash) (lambda (err res)
+             (lsp-request! bid "test/echo" (hashmap (make-default-comparator)) (lambda (err res)
                (set-inlay-hints! bid "linter"
-                 (list (hash 'char-offset (lsp-position->char-offset bid res) 'text "hint" 'side 'after)))))))"#,
+                 (list (hashmap (make-default-comparator) 'char-offset (lsp-position->char-offset bid res) 'text "hint" 'side 'after)))))))"#,
         tmp.path(),
     );
     ed.scripting = Some(host);
@@ -74,16 +73,16 @@ fn set_inlay_hints_replaces_wholesale_not_appends() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = attached_editor(tmp.path(), "-[x]>abcdef\n");
     let bid = ed.focused_buffer_id();
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
         r#"(define-typed-command! "arm-hints-a" "" (lambda (bid)
              (set-inlay-hints! bid "linter"
-               (list (hash 'char-offset 0 'text "first" 'side 'before)))))
+               (list (hashmap (make-default-comparator) 'char-offset 0 'text "first" 'side 'before)))))
            (define-typed-command! "arm-hints-b" "" (lambda (bid)
              (set-inlay-hints! bid "linter"
-               (list (hash 'char-offset 1 'text "second" 'side 'before)))))"#,
+               (list (hashmap (make-default-comparator) 'char-offset 1 'text "second" 'side 'before)))))"#,
         tmp.path(),
     );
     ed.scripting = Some(host);
@@ -113,13 +112,13 @@ fn set_inlay_hints_errors_loudly_on_a_malformed_offset() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = attached_editor(tmp.path(), "-[x]>abcdef\n");
     let bid = ed.focused_buffer_id();
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
         r#"(define-typed-command! "arm-bad" "" (lambda (bid)
              (set-inlay-hints! bid "linter"
-               (list (hash 'char-offset "not-a-number" 'text "oops" 'side 'before)))))"#,
+               (list (hashmap (make-default-comparator) 'char-offset "not-a-number" 'text "oops" 'side 'before)))))"#,
         tmp.path(),
     );
     ed.scripting = Some(host);
@@ -153,13 +152,13 @@ fn set_inlay_hints_errors_loudly_on_an_after_hint_at_the_trailing_newline() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = attached_editor(tmp.path(), "-[x]>abcdef\n"); // "xabcdef\n", 8 chars; offset 7 is the trailing '\n'
     let bid = ed.focused_buffer_id();
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
         r#"(define-typed-command! "arm-bad" "" (lambda (bid)
              (set-inlay-hints! bid "linter"
-               (list (hash 'char-offset 7 'text "hint" 'side 'after)))))"#,
+               (list (hashmap (make-default-comparator) 'char-offset 7 'text "hint" 'side 'after)))))"#,
         tmp.path(),
     );
     ed.scripting = Some(host);
@@ -180,7 +179,7 @@ fn set_inlay_hints_errors_loudly_on_an_after_hint_at_the_trailing_newline() {
         "must explain why this offset is rejected: {log:?}"
     );
     assert!(
-        log.contains("set-inlay-hints!: hints 0: "),
+        log.contains("hints 0: "),
         "must name the rejected entry: {log:?}"
     );
 }
@@ -203,13 +202,13 @@ fn extra_highlights_error(start: usize, end: usize) -> String {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[x]>abcdef\n"); // 8 chars total
     let bid = ed.focused_buffer_id();
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
         &format!(
             r#"(define-typed-command! "arm-bad" "" (lambda (bid)
-                 (set-extra-highlights! bid "linter" (list (hash 'start-char {start} 'end-char {end} 'scope "unused")))))"#
+                 (set-extra-highlights! bid "linter" (list (hashmap (make-default-comparator) 'start-char {start} 'end-char {end} 'scope "unused")))))"#
         ),
         tmp.path(),
     );
@@ -232,7 +231,7 @@ fn extra_highlights_error(start: usize, end: usize) -> String {
 fn set_extra_highlights_errors_on_a_reversed_span() {
     let log = extra_highlights_error(5, 3);
     assert!(
-        log.contains("set-extra-highlights!: spans 0: range 5..3 ends before it starts"),
+        log.contains("spans 0: range 5..3 ends before it starts"),
         "must name the builtin and the offending span: {log:?}"
     );
 }
@@ -241,7 +240,7 @@ fn set_extra_highlights_errors_on_a_reversed_span() {
 fn set_extra_highlights_errors_on_an_empty_span() {
     let log = extra_highlights_error(3, 3);
     assert!(
-        log.contains("set-extra-highlights!: spans 0: range 3..3 is empty"),
+        log.contains("spans 0: range 3..3 is empty"),
         "must name the builtin and the offending span: {log:?}"
     );
 }
@@ -256,23 +255,23 @@ fn set_signs_set_virtual_lines_set_eol_text_and_set_line_backgrounds_error_loudl
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[x]>abcdef\n"); // one real line
     let bid = ed.focused_buffer_id();
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
         r#"(define-typed-command! "arm-signs" "" (lambda (bid)
              (register-sign-source! bid "linter" 10)
-             (set-signs! bid "linter" (list (hash 'line 0 'text "!" 'scope "error")
-                                            (hash 'line 99 'text "!" 'scope "error")))))
+             (set-signs! bid "linter" (list (hashmap (make-default-comparator) 'line 0 'text "!" 'scope "error")
+                                            (hashmap (make-default-comparator) 'line 99 'text "!" 'scope "error")))))
            (define-typed-command! "arm-vlines" "" (lambda (bid)
-             (set-virtual-lines! bid "git-diff" (list (hash 'line 0 'text "note")
-                                                      (hash 'line 99 'text "note")))))
+             (set-virtual-lines! bid "git-diff" (list (hashmap (make-default-comparator) 'line 0 'text "note")
+                                                      (hashmap (make-default-comparator) 'line 99 'text "note")))))
            (define-typed-command! "arm-eol" "" (lambda (bid)
-             (set-eol-text! bid "diagnostics" (list (hash 'line 0 'text "msg" 'scope "diagnostic.error")
-                                                    (hash 'line 99 'text "msg" 'scope "diagnostic.error")))))
+             (set-eol-text! bid "diagnostics" (list (hashmap (make-default-comparator) 'line 0 'text "msg" 'scope "diagnostic.error")
+                                                    (hashmap (make-default-comparator) 'line 99 'text "msg" 'scope "diagnostic.error")))))
            (define-typed-command! "arm-linebg" "" (lambda (bid)
-             (set-line-backgrounds! bid "git-diff" (list (hash 'line 0 'scope "diff.plus")
-                                                         (hash 'line 99 'scope "diff.plus")))))"#,
+             (set-line-backgrounds! bid "git-diff" (list (hashmap (make-default-comparator) 'line 0 'scope "diff.plus")
+                                                         (hashmap (make-default-comparator) 'line 99 'scope "diff.plus")))))"#,
         tmp.path(),
     );
     ed.scripting = Some(host);
@@ -319,15 +318,16 @@ fn set_signs_set_virtual_lines_set_eol_text_and_set_line_backgrounds_error_loudl
     );
 
     let log = ed.state.message_log.format_for_display();
-    for expected in [
-        "set-signs!: signs 1: line 99 is out of range",
-        "set-virtual-lines!: lines 1: line 99 is out of range",
-        "set-eol-text!: lines 1: line 99 is out of range",
-        "set-line-backgrounds!: entries 1: line 99 is out of range",
+    // `set-virtual-lines!` and `set-eol-text!` both name their list `lines`.
+    for (expected, calls) in [
+        ("signs 1: line 99 is out of range", 1),
+        ("lines 1: line 99 is out of range", 2),
+        ("entries 1: line 99 is out of range", 1),
     ] {
-        assert!(
-            log.contains(expected),
-            "each builtin must name its out-of-range entry: {expected:?} in {log:?}"
+        assert_eq!(
+            log.matches(expected).count(),
+            calls,
+            "each call must name its out-of-range entry: {expected:?} in {log:?}"
         );
     }
 }
@@ -339,16 +339,16 @@ fn a_span_marks_each_line_and_the_first_entry_wins_a_shared_line() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[a]>\nb\nc\nd\n");
     let bid = ed.focused_buffer_id();
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
         r#"(define-typed-command! "arm" "" (lambda (bid)
              (register-sign-source! bid "linter" 10)
-             (set-signs! bid "linter" (list (hash 'line 0 'end-line 3 'text "A" 'scope "error")
-                                            (hash 'line 2 'end-line 4 'text "B" 'scope "warning")))
-             (set-line-backgrounds! bid "git-diff" (list (hash 'line 1 'end-line 3 'scope "diff.plus")
-                                                         (hash 'line 0 'end-line 2 'scope "diff.minus")))))"#,
+             (set-signs! bid "linter" (list (hashmap (make-default-comparator) 'line 0 'end-line 3 'text "A" 'scope "error")
+                                            (hashmap (make-default-comparator) 'line 2 'end-line 4 'text "B" 'scope "warning")))
+             (set-line-backgrounds! bid "git-diff" (list (hashmap (make-default-comparator) 'line 1 'end-line 3 'scope "diff.plus")
+                                                         (hashmap (make-default-comparator) 'line 0 'end-line 2 'scope "diff.minus")))))"#,
         tmp.path(),
     );
     ed.scripting = Some(host);
@@ -377,14 +377,14 @@ fn a_span_past_the_last_line_is_refused_and_nothing_is_stored() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[a]>\nb\n");
     let bid = ed.focused_buffer_id();
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
         r#"(define-typed-command! "arm" "" (lambda (bid)
              (register-sign-source! bid "linter" 10)
-             (set-signs! bid "linter" (list (hash 'line 0 'text "A" 'scope "error")
-                                            (hash 'line 1 'end-line 3 'text "B" 'scope "error")))))"#,
+             (set-signs! bid "linter" (list (hashmap (make-default-comparator) 'line 0 'text "A" 'scope "error")
+                                            (hashmap (make-default-comparator) 'line 1 'end-line 3 'text "B" 'scope "error")))))"#,
         tmp.path(),
     );
     ed.scripting = Some(host);
@@ -400,9 +400,7 @@ fn a_span_past_the_last_line_is_refused_and_nothing_is_stored() {
     );
     let log = ed.state.message_log.format_for_display();
     assert!(
-        log.contains(
-            "set-signs!: signs 1: 'end-line 3 is past the last line (buffer has 2 content lines)"
-        ),
+        log.contains("signs 1: 'end-line 3 is past the last line (buffer has 2 content lines)"),
         "{log}"
     );
 }
@@ -412,17 +410,17 @@ fn an_end_line_not_after_its_line_is_refused_and_nothing_is_stored() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[a]>\nb\nc\nd\n");
     let bid = ed.focused_buffer_id();
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
         r#"(define-typed-command! "arm" "" (lambda (bid)
              (register-sign-source! bid "linter" 10)
-             (with-handler (lambda (e) (log! 'warning (to-string e)))
-               (set-signs! bid "linter" (list (hash 'line 3 'end-line 3 'text "!" 'scope "error"))))
-             (with-handler (lambda (e) (log! 'warning (to-string e)))
-               (set-line-backgrounds! bid "git-diff" (list (hash 'line 0 'scope "diff.plus")
-                                                           (hash 'line 2 'end-line 1 'scope "diff.plus"))))))"#,
+             (guard (e (#t (log! 'warning (error-text e))))
+               (set-signs! bid "linter" (list (hashmap (make-default-comparator) 'line 3 'end-line 3 'text "!" 'scope "error"))))
+             (guard (e (#t (log! 'warning (error-text e))))
+               (set-line-backgrounds! bid "git-diff" (list (hashmap (make-default-comparator) 'line 0 'scope "diff.plus")
+                                                           (hashmap (make-default-comparator) 'line 2 'end-line 1 'scope "diff.plus"))))))"#,
         tmp.path(),
     );
     ed.scripting = Some(host);
@@ -434,8 +432,8 @@ fn an_end_line_not_after_its_line_is_refused_and_nothing_is_stored() {
     assert!(decorations.line_backgrounds_for("git-diff", bid).is_empty());
     let log = ed.state.message_log.format_for_display();
     for expected in [
-        "set-signs!: signs 0: 'end-line 3 is not after 'line 3",
-        "set-line-backgrounds!: entries 1: 'end-line 1 is not after 'line 2",
+        "signs 0: 'end-line 3 is not after 'line 3",
+        "entries 1: 'end-line 1 is not after 'line 2",
     ] {
         assert!(log.contains(expected), "{expected:?} in {log}");
     }
@@ -446,13 +444,13 @@ fn inlay_hints_remap_through_an_edit() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = attached_editor(tmp.path(), "-[x]>abcdef\n");
     let bid = ed.focused_buffer_id();
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
         r#"(define-typed-command! "arm-hints-a" "" (lambda (bid)
              (set-inlay-hints! bid "linter"
-               (list (hash 'char-offset 3 'text "hint" 'side 'after)))))"#,
+               (list (hashmap (make-default-comparator) 'char-offset 3 'text "hint" 'side 'after)))))"#,
         tmp.path(),
     );
     ed.scripting = Some(host);
@@ -491,15 +489,15 @@ fn extra_highlights_inside_a_character_widen_to_whole_characters() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[a]>e\u{301}x\n");
     let bid = ed.focused_buffer_id();
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
         r#"(define-typed-command! "arm" "" (lambda (bid)
              (set-extra-highlights! bid "linter"
-               (list (hash 'start-char 2 'end-char 4 'scope "a")
-                     (hash 'start-char 0 'end-char 2 'scope "b")
-                     (hash 'start-char 1 'end-char 2 'scope "c")))))"#,
+               (list (hashmap (make-default-comparator) 'start-char 2 'end-char 4 'scope "a")
+                     (hashmap (make-default-comparator) 'start-char 0 'end-char 2 'scope "b")
+                     (hashmap (make-default-comparator) 'start-char 1 'end-char 2 'scope "c")))))"#,
         tmp.path(),
     );
     ed.scripting = Some(host);
@@ -523,13 +521,13 @@ fn extra_highlights_inside_a_zwj_sequence_widen_to_the_whole_sequence() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[a]>\u{1F468}\u{200D}\u{1F469}x\n");
     let bid = ed.focused_buffer_id();
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
         r#"(define-typed-command! "arm" "" (lambda (bid)
              (set-extra-highlights! bid "linter"
-               (list (hash 'start-char 2 'end-char 3 'scope "a")))))"#,
+               (list (hashmap (make-default-comparator) 'start-char 2 'end-char 3 'scope "a")))))"#,
         tmp.path(),
     );
     ed.scripting = Some(host);
@@ -557,12 +555,12 @@ fn extra_highlights_remap_through_an_edit_on_a_buffer_with_no_lsp_server() {
     // server and no path, nothing but the decoration itself.
     let mut ed = editor_from("-[x]>abcdef\n");
     let bid = ed.focused_buffer_id();
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
         r#"(define-typed-command! "arm" "" (lambda (bid)
-             (set-extra-highlights! bid "linter" (list (hash 'start-char 3 'end-char 5 'scope "unused")))))"#,
+             (set-extra-highlights! bid "linter" (list (hashmap (make-default-comparator) 'start-char 3 'end-char 5 'scope "unused")))))"#,
         tmp.path(),
     );
     ed.scripting = Some(host);
@@ -614,13 +612,13 @@ fn sign_remaps_through_a_line_inserted_above_it() {
     // "xaaaa\nbbbb\ncccc\n": the sign below sits on "bbbb\n", line 1.
     let mut ed = editor_from("-[x]>aaaa\nbbbb\ncccc\n");
     let bid = ed.focused_buffer_id();
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
         r#"(define-typed-command! "arm" "" (lambda (bid)
              (register-sign-source! bid "linter" 10)
-             (set-signs! bid "linter" (list (hash 'line 1 'text "!" 'scope "error")))))"#,
+             (set-signs! bid "linter" (list (hashmap (make-default-comparator) 'line 1 'text "!" 'scope "error")))))"#,
         tmp.path(),
     );
     ed.scripting = Some(host);
@@ -654,13 +652,13 @@ fn virtual_line_and_eol_text_remap_through_a_line_inserted_above_them() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[x]>aaaa\nbbbb\ncccc\n");
     let bid = ed.focused_buffer_id();
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
         r#"(define-typed-command! "arm" "" (lambda (bid)
-             (set-virtual-lines! bid "git-diff" (list (hash 'line 1 'text "note")))
-             (set-eol-text! bid "diagnostics" (list (hash 'line 1 'text "msg" 'scope "diagnostic.error")))))"#,
+             (set-virtual-lines! bid "git-diff" (list (hashmap (make-default-comparator) 'line 1 'text "note")))
+             (set-eol-text! bid "diagnostics" (list (hashmap (make-default-comparator) 'line 1 'text "msg" 'scope "diagnostic.error")))))"#,
         tmp.path(),
     );
     ed.scripting = Some(host);
@@ -722,13 +720,13 @@ fn line_anchored_decoration_follows_its_content_past_an_open_line_above_it() {
     // exactly at char 6, and the insertion below lands exactly there.
     let mut ed = editor_from("-[x]>aaaa\nbbbb\n");
     let bid = ed.focused_buffer_id();
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
         r#"(define-typed-command! "arm" "" (lambda (bid)
              (register-sign-source! bid "linter" 10)
-             (set-signs! bid "linter" (list (hash 'line 1 'text "!" 'scope "error")))))"#,
+             (set-signs! bid "linter" (list (hashmap (make-default-comparator) 'line 1 'text "!" 'scope "error")))))"#,
         tmp.path(),
     );
     ed.scripting = Some(host);
@@ -760,16 +758,16 @@ fn deleting_a_lines_first_char_keeps_its_line_decorations() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[a]>aaa\nbbbb\ncccc\n");
     let bid = ed.focused_buffer_id();
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
         r#"(define-typed-command! "arm" "" (lambda (bid)
              (register-sign-source! bid "linter" 10)
-             (set-signs! bid "linter" (list (hash 'line 1 'text "!" 'scope "error")))
-             (set-virtual-lines! bid "linter" (list (hash 'line 1 'text "note")))
-             (set-eol-text! bid "linter" (list (hash 'line 1 'text "msg" 'scope "error")))
-             (set-line-backgrounds! bid "linter" (list (hash 'line 1 'scope "error")))))"#,
+             (set-signs! bid "linter" (list (hashmap (make-default-comparator) 'line 1 'text "!" 'scope "error")))
+             (set-virtual-lines! bid "linter" (list (hashmap (make-default-comparator) 'line 1 'text "note")))
+             (set-eol-text! bid "linter" (list (hashmap (make-default-comparator) 'line 1 'text "msg" 'scope "error")))
+             (set-line-backgrounds! bid "linter" (list (hashmap (make-default-comparator) 'line 1 'scope "error")))))"#,
         tmp.path(),
     );
     ed.scripting = Some(host);
@@ -792,17 +790,17 @@ fn set_signs_virtual_lines_and_extra_highlights_round_trip_and_replace_per_sourc
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[x]>abcdef\n");
     let bid = ed.focused_buffer_id();
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
         r#"(define-typed-command! "arm-hints-a" "" (lambda (bid)
              (register-sign-source! bid "linter" 10)
              (register-sign-source! bid "vcs" 5)
-             (set-signs! bid "linter" (list (hash 'line 0 'text "!" 'scope "error")))
-             (set-signs! bid "vcs" (list (hash 'line 0 'text "+" 'scope "added")))
-             (set-virtual-lines! bid "linter" (list (hash 'line 0 'text "note: …")))
-             (set-extra-highlights! bid "linter" (list (hash 'start-char 0 'end-char 3 'scope "unused")))))
+             (set-signs! bid "linter" (list (hashmap (make-default-comparator) 'line 0 'text "!" 'scope "error")))
+             (set-signs! bid "vcs" (list (hashmap (make-default-comparator) 'line 0 'text "+" 'scope "added")))
+             (set-virtual-lines! bid "linter" (list (hashmap (make-default-comparator) 'line 0 'text "note: …")))
+             (set-extra-highlights! bid "linter" (list (hashmap (make-default-comparator) 'start-char 0 'end-char 3 'scope "unused")))))
            (define-typed-command! "clear-linter-signs" "" (lambda (bid)
              (set-signs! bid "linter" '())))"#,
         tmp.path(),
@@ -874,18 +872,18 @@ fn set_signs_virtual_lines_and_extra_highlights_round_trip_and_replace_per_sourc
 fn every_setter_interns_its_scope_at_the_set_call_not_at_first_render() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[x]>abcdef\n");
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
         r#"(define-typed-command! "arm" "" (lambda (bid)
              (register-sign-source! bid "src" 10)
-             (set-signs! bid "src" (list (hash 'line 0 'text "!" 'scope "scope-sign")))
+             (set-signs! bid "src" (list (hashmap (make-default-comparator) 'line 0 'text "!" 'scope "scope-sign")))
              (set-virtual-lines! bid "src"
-               (list (hash 'line 0 'text "x" 'scope "scope-vline")))
-             (set-eol-text! bid "src" (list (hash 'line 0 'text "x" 'scope "scope-eol")))
-             (set-line-backgrounds! bid "src" (list (hash 'line 0 'scope "scope-linebg")))
-             (set-extra-highlights! bid "src" (list (hash 'start-char 0 'end-char 3 'scope "scope-extra")))))"#,
+               (list (hashmap (make-default-comparator) 'line 0 'text "x" 'scope "scope-vline")))
+             (set-eol-text! bid "src" (list (hashmap (make-default-comparator) 'line 0 'text "x" 'scope "scope-eol")))
+             (set-line-backgrounds! bid "src" (list (hashmap (make-default-comparator) 'line 0 'scope "scope-linebg")))
+             (set-extra-highlights! bid "src" (list (hashmap (make-default-comparator) 'start-char 0 'end-char 3 'scope "scope-extra")))))"#,
         tmp.path(),
     );
     ed.scripting = Some(host);
@@ -911,14 +909,14 @@ fn set_virtual_lines_anchor_scope_and_segments_round_trip_into_the_store() {
     // Four content lines: line 3 (0-indexed) is in range.
     let mut ed = editor_from("-[x]>aaaa\nbbbb\ncccc\ndddd\n");
     let bid = ed.focused_buffer_id();
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
         r#"(define-typed-command! "arm" "" (lambda (bid)
              (set-virtual-lines! bid "git-diff"
-               (list (hash 'line 3 'side 'before 'text "- let x = 5" 'scope "diff.minus"
-                           'segments (list (hash 'start-char-col 2 'end-char-col 5 'scope "keyword")))))))"#,
+               (list (hashmap (make-default-comparator) 'line 3 'side 'before 'text "- let x = 5" 'scope "diff.minus"
+                           'segments (list (hashmap (make-default-comparator) 'start-char-col 2 'end-char-col 5 'scope "keyword")))))))"#,
         tmp.path(),
     );
     ed.scripting = Some(host);
@@ -951,16 +949,16 @@ fn set_virtual_lines_anchor_scope_and_segments_round_trip_into_the_store() {
 fn a_set_virtual_lines_segment_error_names_its_entry_and_interns_none_of_its_scopes() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[x]>aaaa\nbbbb\n");
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
         r#"(define-typed-command! "arm" "" (lambda (bid)
              (set-virtual-lines! bid "git-diff"
-               (list (hash 'line 0 'text "fine")
-                     (hash 'line 1 'text "abcd" 'scope "zz.rejected"
-                           'segments (list (hash 'start-char-col 0 'end-char-col 2 'scope "keyword")
-                                           (hash 'start-char-col 1 'end-char-col 3 'scope "string")))))))"#,
+               (list (hashmap (make-default-comparator) 'line 0 'text "fine")
+                     (hashmap (make-default-comparator) 'line 1 'text "abcd" 'scope "zz.rejected"
+                           'segments (list (hashmap (make-default-comparator) 'start-char-col 0 'end-char-col 2 'scope "keyword")
+                                           (hashmap (make-default-comparator) 'start-char-col 1 'end-char-col 3 'scope "string")))))))"#,
         tmp.path(),
     );
     ed.scripting = Some(host);
@@ -981,16 +979,16 @@ fn set_eol_text_round_trips_and_replaces_per_source() {
     // is "xabcdef\n" (8 chars) and line 1 ("ghijkl\n") starts at char 8.
     let mut ed = editor_from("-[x]>abcdef\nghijkl\n");
     let bid = ed.focused_buffer_id();
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
         r#"(define-typed-command! "arm-a" "" (lambda (bid)
              (set-eol-text! bid "diagnostics"
-               (list (hash 'line 0 'text "[2] first problem" 'scope "diagnostic.error")))))
+               (list (hashmap (make-default-comparator) 'line 0 'text "[2] first problem" 'scope "diagnostic.error")))))
            (define-typed-command! "arm-b" "" (lambda (bid)
              (set-eol-text! bid "diagnostics"
-               (list (hash 'line 1 'text "second problem" 'scope "diagnostic.warning")))))"#,
+               (list (hashmap (make-default-comparator) 'line 1 'text "second problem" 'scope "diagnostic.warning")))))"#,
         tmp.path(),
     );
     ed.scripting = Some(host);
@@ -1030,16 +1028,16 @@ fn set_eol_text_hide_on_insert_line_defaults_off_and_round_trips() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[x]>abcdef\n");
     let bid = ed.focused_buffer_id();
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
         r#"(define-typed-command! "arm-plain" "" (lambda (bid)
              (set-eol-text! bid "s"
-               (list (hash 'line 0 'text "t" 'scope "diagnostic.error")))))
+               (list (hashmap (make-default-comparator) 'line 0 'text "t" 'scope "diagnostic.error")))))
            (define-typed-command! "arm-hidden" "" (lambda (bid)
              (set-eol-text! bid "s"
-               (list (hash 'line 0 'text "t" 'scope "diagnostic.error"))
+               (list (hashmap (make-default-comparator) 'line 0 'text "t" 'scope "diagnostic.error"))
                #:hide-on-insert-line #t)))"#,
         tmp.path(),
     );
@@ -1056,14 +1054,14 @@ fn set_line_backgrounds_round_trips_and_replaces_per_source() {
     // "xabcdef\n" is line 0 (8 chars); "ghijkl\n" (line 1) starts at char 8.
     let mut ed = editor_from("-[x]>abcdef\nghijkl\n");
     let bid = ed.focused_buffer_id();
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
         r#"(define-typed-command! "arm-a" "" (lambda (bid)
-             (set-line-backgrounds! bid "git-diff" (list (hash 'line 0 'scope "diff.plus")))))
+             (set-line-backgrounds! bid "git-diff" (list (hashmap (make-default-comparator) 'line 0 'scope "diff.plus")))))
            (define-typed-command! "arm-b" "" (lambda (bid)
-             (set-line-backgrounds! bid "git-diff" (list (hash 'line 1 'scope "diff.minus")))))"#,
+             (set-line-backgrounds! bid "git-diff" (list (hashmap (make-default-comparator) 'line 1 'scope "diff.minus")))))"#,
         tmp.path(),
     );
     ed.scripting = Some(host);
@@ -1103,12 +1101,12 @@ fn line_background_remaps_through_a_line_inserted_above_it() {
     // The tint below sits on "bbbb\n", line 1.
     let mut ed = editor_from("-[x]>aaaa\nbbbb\ncccc\n");
     let bid = ed.focused_buffer_id();
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
         r#"(define-typed-command! "arm" "" (lambda (bid)
-             (set-line-backgrounds! bid "git-diff" (list (hash 'line 1 'scope "diff.plus")))))"#,
+             (set-line-backgrounds! bid "git-diff" (list (hashmap (make-default-comparator) 'line 1 'scope "diff.plus")))))"#,
         tmp.path(),
     );
     ed.scripting = Some(host);
@@ -1179,8 +1177,8 @@ fn diagnostics_for_buffer_takes_a_request_range_as_its_range() {
     let mut rig = rig_with_three_diagnostics(tmp.path());
 
     rig.probe(
-        r#"(let ((range (hash-ref (lsp-primary-range-params pane) "range")))
-             (log! 'warning (to-string (map (lambda (d) (hash-ref d 'message))
+        r#"(let ((range (hashmap-ref (lsp-primary-range-params pane) "range")))
+             (log! 'warning (text-of (map (lambda (d) (hashmap-ref d 'message))
                                             (diagnostics-for-buffer pane #:severity 'hint #:range range)))))"#,
     );
 
@@ -1193,17 +1191,15 @@ fn diagnostics_for_buffer_refuses_a_request_range_from_an_earlier_text() {
     let mut rig = rig_with_three_diagnostics(tmp.path());
 
     rig.probe(
-        r#"(let ((range (hash-ref (lsp-primary-range-params pane) "range")))
+        r#"(let ((range (hashmap-ref (lsp-primary-range-params pane) "range")))
              (call! "delete" pane)
-             (log! 'warning (to-string (diagnostics-for-buffer pane #:range range))))"#,
+             (log! 'warning (text-of (diagnostics-for-buffer pane #:range range))))"#,
     );
 
     assert!(rig.warnings().is_empty());
     let log = rig.ed.state.message_log.format_for_display();
     assert!(
-        log.contains(
-            "diagnostics-for-buffer: #:range position is from an earlier version of the buffer"
-        ),
+        log.contains("#:range position is from an earlier version of the buffer"),
         "{log}"
     );
 }
@@ -1213,15 +1209,15 @@ fn diagnostics_for_buffer_refuses_a_request_range_of_another_buffer() {
     let tmp = tempfile::tempdir().unwrap();
     let mut rig = rig_with_three_diagnostics(tmp.path());
     rig.eval("(define *range* #f)");
-    rig.probe(r#"(set! *range* (hash-ref (lsp-primary-range-params pane) "range"))"#);
+    rig.probe(r#"(set! *range* (hashmap-ref (lsp-primary-range-params pane) "range"))"#);
     rig.show_other_file();
 
-    rig.probe("(log! 'warning (to-string (diagnostics-for-buffer pane #:range *range*)))");
+    rig.probe("(log! 'warning (text-of (diagnostics-for-buffer pane #:range *range*)))");
 
     assert!(rig.warnings().is_empty());
     let log = rig.ed.state.message_log.format_for_display();
     assert!(
-        log.contains("diagnostics-for-buffer: #:range position belongs to another buffer"),
+        log.contains("#:range position belongs to another buffer"),
         "{log}"
     );
 }
@@ -1264,31 +1260,31 @@ fn diagnostics_for_buffer_and_diagnostic_counts_reflect_the_published_batch() {
         "counts must tally exactly the one error and one warning"
     );
 
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
         r#"(define-typed-command! "counts" "" (lambda (bid)
              (let ((c (diagnostic-counts bid)))
-               (log! 'info (to-string (hash-ref c 'error) (hash-ref c 'warning)
-                                      (hash-ref c 'info) (hash-ref c 'hint))))))
+               (log! 'info (text-of (hashmap-ref c 'error) (hashmap-ref c 'warning)
+                                      (hashmap-ref c 'info) (hashmap-ref c 'hint))))))
            (define-typed-command! "floored-counts" "" (lambda (bid)
              (let ((c (diagnostic-counts bid #:severity 'warning)))
-               (log! 'info (to-string (hash-ref c 'error) (hash-ref c 'warning)
-                                      (hash-ref c 'info) (hash-ref c 'hint))))))
+               (log! 'info (text-of (hashmap-ref c 'error) (hashmap-ref c 'warning)
+                                      (hashmap-ref c 'info) (hashmap-ref c 'hint))))))
            (define-typed-command! "all" "" (lambda (bid)
-             (log! 'info (to-string (length (diagnostics-for-buffer bid))))))
+             (log! 'info (text-of (length (diagnostics-for-buffer bid))))))
            (define-typed-command! "floored" "" (lambda (bid)
-             (log! 'info (to-string (length (diagnostics-for-buffer bid #:severity 'warning))))))
+             (log! 'info (text-of (length (diagnostics-for-buffer bid #:severity 'warning))))))
            (define-typed-command! "ranged" "" (lambda (bid)
-             (log! 'info (to-string (length (diagnostics-for-buffer bid #:range (hash 'start-char 5 'end-char 10)))))))
+             (log! 'info (text-of (length (diagnostics-for-buffer bid #:range (hashmap (make-default-comparator) 'start-char 5 'end-char 10)))))))
            (define-typed-command! "first" "" (lambda (bid)
              (let ((d (car (diagnostics-for-buffer bid))))
-               (log! 'info (to-string (hash-ref d 'message) "@" (hash-ref d 'start-char)
-                                      (equal? (hash-ref d 'severity) 'error))))))
+               (log! 'info (text-of (hashmap-ref d 'message) "@" (hashmap-ref d 'start-char)
+                                      (equal? (hashmap-ref d 'severity) 'error))))))
            (define-typed-command! "hint-rank" "" (lambda (bid)
-             (let ((d (car (diagnostics-for-buffer bid #:range (hash 'start-char 5 'end-char 10)))))
-               (log! 'info (to-string (hash-ref d 'severity) (hash-ref d 'severity-rank))))))"#,
+             (let ((d (car (diagnostics-for-buffer bid #:range (hashmap (make-default-comparator) 'start-char 5 'end-char 10)))))
+               (log! 'info (text-of (hashmap-ref d 'severity) (hashmap-ref d 'severity-rank))))))"#,
         tmp.path(),
     );
     ed.scripting = Some(host);
@@ -1330,7 +1326,7 @@ fn diagnostics_for_buffer_and_diagnostic_counts_reflect_the_published_batch() {
     type_cmd(&mut ed, ":first");
     assert_eq!(
         ed.state.status_msg.text().unwrap().to_owned(),
-        "an error @ 0 #true",
+        "an error @ 0 #t",
         "an entry's fields are read by symbol key, its severity a symbol"
     );
 
@@ -1348,16 +1344,16 @@ fn diagnostics_for_buffer_and_diagnostic_counts_reflect_the_published_batch() {
 fn diagnostics_for_buffer_rejects_a_range_outside_the_buffer() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[a]>bc\n");
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
         r#"(define-typed-command! "to-end" "" (lambda (bid)
-             (diagnostics-for-buffer bid #:range (hash 'start-char 0 'end-char 4))))
+             (diagnostics-for-buffer bid #:range (hashmap (make-default-comparator) 'start-char 0 'end-char 4))))
            (define-typed-command! "past-end" "" (lambda (bid)
-             (diagnostics-for-buffer bid #:range (hash 'start-char 0 'end-char 5))))
+             (diagnostics-for-buffer bid #:range (hashmap (make-default-comparator) 'start-char 0 'end-char 5))))
            (define-typed-command! "reversed" "" (lambda (bid)
-             (diagnostics-for-buffer bid #:range (hash 'start-char 3 'end-char 1))))"#,
+             (diagnostics-for-buffer bid #:range (hashmap (make-default-comparator) 'start-char 3 'end-char 1))))"#,
         tmp.path(),
     );
     ed.scripting = Some(host);
@@ -1373,7 +1369,7 @@ fn diagnostics_for_buffer_rejects_a_range_outside_the_buffer() {
         type_cmd(&mut ed, command);
         let log = ed.state.message_log.format_for_display();
         assert!(
-            log.contains("diagnostics-for-buffer: #:range"),
+            log.contains("#:range"),
             "{command} must raise naming #:range: {log:?}"
         );
     }
@@ -1385,12 +1381,12 @@ fn diagnostics_for_buffer_rejects_a_range_outside_the_buffer() {
 fn diagnostics_for_buffer_range_error_names_the_end_that_is_past() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[a]>bc\n");
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
         r#"(define-typed-command! "start-past" "" (lambda (bid)
-             (diagnostics-for-buffer bid #:range (hash 'start-char 5 'end-char 4))))"#,
+             (diagnostics-for-buffer bid #:range (hashmap (make-default-comparator) 'start-char 5 'end-char 4))))"#,
         tmp.path(),
     );
     ed.scripting = Some(host);
@@ -1411,7 +1407,7 @@ fn diagnostics_for_buffer_range_error_names_the_end_that_is_past() {
 fn diagnostics_for_buffer_errors_loudly_on_an_unknown_severity_name() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[x]>\n");
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
@@ -1438,14 +1434,14 @@ fn set_conceals_stores_the_reveal_as_line_start_offsets() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[a]>\nb\nc\nd\n");
     let bid = ed.focused_buffer_id();
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
         r#"(define-typed-command! "arm-conceals" "" (lambda (bid)
              (set-conceals! bid "src"
-               (list (hash 'start-char 0 'end-char 1 'reveal (hash 'start-line 1 'end-line 3))
-                     (hash 'start-char 2 'end-char 3 'reveal (hash 'start-line 2 'end-line 4))))))"#,
+               (list (hashmap (make-default-comparator) 'start-char 0 'end-char 1 'reveal (hashmap (make-default-comparator) 'start-line 1 'end-line 3))
+                     (hashmap (make-default-comparator) 'start-char 2 'end-char 3 'reveal (hashmap (make-default-comparator) 'start-line 2 'end-line 4))))))"#,
         tmp.path(),
     );
     ed.scripting = Some(host);

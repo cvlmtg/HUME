@@ -132,7 +132,11 @@ fn set_capacity_defers_trim_to_next_push() {
     assert_eq!(jl.len(), 5);
 
     jl.set_capacity(2);
-    assert_eq!(jl.len(), 5, "lowering the cap must not retroactively trim");
+    assert_eq!(
+        jl.len(),
+        5,
+        "lowering the cap must not retroactively string-trim-both"
+    );
 
     // The overshoot (5 -> new cap 2) is more than one entry. A single push
     // must still converge to the cap in this one call, proving push's trim
@@ -192,7 +196,7 @@ fn set_capacity_raising_it_does_not_drop_entries() {
     assert_eq!(
         jl.len(),
         2,
-        "raising the cap must not trim existing entries"
+        "raising the cap must not string-trim-both existing entries"
     );
 
     jl.push(entry(20, 2));
@@ -236,7 +240,7 @@ fn shrink_then_raise_with_no_push_between_resurrects_every_entry() {
         jl.len(),
         OVER_DEFAULT,
         "raising the cap back up before any push must resurrect every entry, \
-         not just whatever survived a (nonexistent) eager trim"
+         not just whatever survived a (nonexistent) eager string-trim-both"
     );
 }
 

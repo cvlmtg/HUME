@@ -43,7 +43,7 @@ fn names(ed: &Editor, scopes: impl IntoIterator<Item = ScopeId>) -> Vec<String> 
         .collect()
 }
 
-/// One decoration setter driven through Steel.
+/// One decoration setter driven through Scheme.
 struct Setter {
     name: &'static str,
     /// The call, with `ENTRIES` standing for its entry list.
@@ -62,7 +62,11 @@ fn setters() -> Vec<Setter> {
             name: "set-signs!",
             call: r#"(register-sign-source! pane "probe" 0) (set-signs! pane "probe" ENTRIES)"#,
             label: "signs",
-            entry: |scope, place| format!(r#"(hash 'line {place} 'text "S" 'scope "{scope}")"#),
+            entry: |scope, place| {
+                format!(
+                    r#"(hashmap (make-default-comparator) 'line {place} 'text "S" 'scope "{scope}")"#
+                )
+            },
             stored: |ed, bid| {
                 let entries = ed.state.config.decorations.signs_for("probe", bid);
                 names(ed, entries.iter().map(|e| e.scope))
@@ -72,7 +76,11 @@ fn setters() -> Vec<Setter> {
             name: "set-virtual-lines! 'scope",
             call: r#"(set-virtual-lines! pane "probe" ENTRIES)"#,
             label: "lines",
-            entry: |scope, place| format!(r#"(hash 'line {place} 'text "v" 'scope "{scope}")"#),
+            entry: |scope, place| {
+                format!(
+                    r#"(hashmap (make-default-comparator) 'line {place} 'text "v" 'scope "{scope}")"#
+                )
+            },
             stored: |ed, bid| {
                 let entries = ed.state.config.decorations.virtual_lines_for("probe", bid);
                 names(ed, entries.iter().map(|e| e.scope))
@@ -84,7 +92,7 @@ fn setters() -> Vec<Setter> {
             label: "lines",
             entry: |scope, place| {
                 format!(
-                    r#"(hash 'line {place} 'text "vv" 'segments (list (hash 'start-char-col 0 'end-char-col 1 'scope "{scope}")))"#
+                    r#"(hashmap (make-default-comparator) 'line {place} 'text "vv" 'segments (list (hashmap (make-default-comparator) 'start-char-col 0 'end-char-col 1 'scope "{scope}")))"#
                 )
             },
             stored: |ed, bid| {
@@ -99,7 +107,11 @@ fn setters() -> Vec<Setter> {
             name: "set-eol-text!",
             call: r#"(set-eol-text! pane "probe" ENTRIES)"#,
             label: "lines",
-            entry: |scope, place| format!(r#"(hash 'line {place} 'text "e" 'scope "{scope}")"#),
+            entry: |scope, place| {
+                format!(
+                    r#"(hashmap (make-default-comparator) 'line {place} 'text "e" 'scope "{scope}")"#
+                )
+            },
             stored: |ed, bid| {
                 let entries = ed.state.config.decorations.eol_text_for_buffer(bid);
                 names(
@@ -117,7 +129,7 @@ fn setters() -> Vec<Setter> {
             entry: |scope, place| {
                 let start = place * 2;
                 format!(
-                    r#"(hash 'start-char {start} 'end-char {} 'scope "{scope}")"#,
+                    r#"(hashmap (make-default-comparator) 'start-char {start} 'end-char {} 'scope "{scope}")"#,
                     start + 1
                 )
             },
@@ -134,7 +146,9 @@ fn setters() -> Vec<Setter> {
             name: "set-line-backgrounds!",
             call: r#"(set-line-backgrounds! pane "probe" ENTRIES)"#,
             label: "entries",
-            entry: |scope, place| format!(r#"(hash 'line {place} 'scope "{scope}")"#),
+            entry: |scope, place| {
+                format!(r#"(hashmap (make-default-comparator) 'line {place} 'scope "{scope}")"#)
+            },
             stored: |ed, bid| {
                 let entries = ed
                     .state
@@ -151,7 +165,7 @@ fn setters() -> Vec<Setter> {
             entry: |scope, place| {
                 let start = place * 2;
                 format!(
-                    r#"(hash 'start-char {start} 'end-char {} 'text "C" 'scope "{scope}")"#,
+                    r#"(hashmap (make-default-comparator) 'start-char {start} 'end-char {} 'text "C" 'scope "{scope}")"#,
                     start + 1
                 )
             },
@@ -214,7 +228,7 @@ fn a_decoration_naming_a_new_scope_is_refused_and_stores_nothing() {
 /// A row naming `scope` in a span over its first char.
 fn row(text: &str, scope: &str) -> String {
     format!(
-        r#"(hash 'text "{text}" 'spans (list (hash 'start-char 0 'end-char 1 'scope "{scope}")))"#
+        r#"(hashmap (make-default-comparator) 'text "{text}" 'spans (list (hashmap (make-default-comparator) 'start-char 0 'end-char 1 'scope "{scope}")))"#
     )
 }
 
@@ -387,7 +401,7 @@ fn a_popup_format_with_a_new_scope_logs_and_shows_plain_text() {
         &mut ed,
         tmp.path(),
         r#"(define-command! "format-text/rust" "" (lambda (text parsed)
-             (hash 'highlights (list (hash 'start-char 0 'end-char 1 'scope "brand.new.popup")))))
+             (hashmap (make-default-comparator) 'highlights (list (hashmap (make-default-comparator) 'start-char 0 'end-char 1 'scope "brand.new.popup")))))
            (define-typed-command! "go" "" (lambda (pane) (show-popup! pane "ab" #:lang "rust")))"#,
     );
     fill(&mut ed);

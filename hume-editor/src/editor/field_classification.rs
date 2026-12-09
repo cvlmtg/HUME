@@ -90,7 +90,7 @@ fn editor_state_fields_are_classified() {
             selection_group: _,          // preserved: `None`, as no session runs a reload
             pending_repeat: _,           // preserved
             paste_awaiting_handlers: _,  // preserved: `None`, as no paste waits across a reload
-            // preserved: a run holds no Steel value; its shell and command
+            // preserved: a run holds no script value; its shell and command
             // were read when it started
             pipe_runs: _,
             sift_reuse: _, // preserved: the next sift-within takes it

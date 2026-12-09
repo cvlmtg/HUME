@@ -1,16 +1,15 @@
-// End-to-end Steel coverage for `set-statusline-text!` and the
+// End-to-end script coverage for `set-statusline-text!` and the
 // `custom:<name>` statusline element it feeds (`StatusElement::Custom`).
 
 use super::*;
 use hume_core::Severity;
 use hume_platform::dirs::Dirs;
-use hume_scripting::ScriptingHost;
 
 #[test]
 fn pushed_text_renders_for_the_focused_buffer() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[a]>\n");
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
@@ -32,7 +31,7 @@ fn pushed_text_is_not_shown_once_a_different_buffer_is_focused() {
     std::fs::write(&other, "x\n").unwrap();
     let other_str = script_path(&other);
 
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
@@ -59,7 +58,7 @@ fn closing_the_buffer_clears_its_pushed_text() {
     std::fs::write(&scratch, "x\n").unwrap();
     let scratch_str = script_path(&scratch);
 
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
@@ -85,7 +84,7 @@ fn closing_the_buffer_clears_its_pushed_text() {
 fn empty_text_clears_a_previously_pushed_value() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[a]>\n");
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
@@ -116,7 +115,7 @@ fn set_statusline_text_on_a_stale_bid_raises_unknown_buffer() {
     std::fs::write(&scratch, "x\n").unwrap();
     let scratch_str = script_path(&scratch);
 
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
@@ -148,7 +147,7 @@ fn set_statusline_text_on_a_stale_bid_raises_unknown_buffer() {
 fn set_statusline_text_on_an_unplaceable_name_raises_an_error() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[a]>\n");
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,

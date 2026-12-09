@@ -9,6 +9,11 @@ use crate::testing::pane_probes::{PaneNeed, declared_pane_needs, pane_probes};
 // A `cmd` entry mistyped as `open` stops gating, which a call to the gate
 // function itself cannot show.
 
+/// A probe's text as Steel reads it: its hash map constructor is `hash`.
+fn steel_text(expr: &str) -> String {
+    expr.replace("(hashmap (make-default-comparator)", "(hash")
+}
+
 /// Every `cmd` builtin below, and every one that takes a pane, refuses to
 /// run during init.scm, naming itself by the name a plugin calls. The gate
 /// runs before any argument decodes, so `#f` stands in for each argument
@@ -24,7 +29,7 @@ fn cmd_builtins_are_refused_during_init_through_real_registration() {
     ];
     let pane_probes = pane_probes()
         .into_iter()
-        .map(|(name, _, expr)| (name, format!("(let ((p #f)) {expr})")));
+        .map(|(name, _, expr)| (name, format!("(let ((p #f)) {})", steel_text(expr))));
     let probes = PROBES
         .iter()
         .map(|&(name, expr)| (name, expr.to_string()))
@@ -186,7 +191,7 @@ fn call_probe(body: &str) -> Result<Vec<crate::Effect>, crate::EvalError> {
 #[test]
 fn pane_builtins_raise_on_a_closed_buffer_through_real_registration() {
     for (name, _, expr) in pane_probes() {
-        let err = call_probe(&format!("(let ((p (focused-pane))) {expr})"))
+        let err = call_probe(&format!("(let ((p (focused-pane))) {})", steel_text(expr)))
             .err()
             .unwrap_or_else(|| panic!("{name} must raise on a closed buffer, got Ok"));
         assert!(

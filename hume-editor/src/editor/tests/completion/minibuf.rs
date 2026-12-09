@@ -250,7 +250,7 @@ fn a_fuzzy_prefix_shorter_than_the_typed_text_is_not_applied() {
         tmp.path(),
         r#"(register-completion-source! "names"
              (lambda (id input cursor)
-               (completion-emit! id (list (hash "label" "xab1") (hash "label" "xab2"))))
+               (completion-emit! id (list (hashmap (make-default-comparator) "label" "xab1") (hashmap (make-default-comparator) "label" "xab2"))))
              #:target 'minibuf #:match 'fuzzy)
            (define-typed-command! "greet" "" (lambda (bid arg) (log! 'info arg)) #:complete "names")"#,
     );
@@ -271,7 +271,7 @@ fn the_common_prefix_never_splits_a_grapheme_cluster() {
         tmp.path(),
         "(register-completion-source! \"names\"
            (lambda (id input cursor)
-             (completion-emit! id (list (hash \"label\" \"ae\u{301}x\") (hash \"label\" \"aey\"))))
+             (completion-emit! id (list (hashmap (make-default-comparator) \"label\" \"ae\u{301}x\") (hashmap (make-default-comparator) \"label\" \"aey\"))))
            #:target 'minibuf #:match 'string)
          (define-typed-command! \"greet\" \"\" (lambda (bid arg) (log! 'info arg)) #:complete \"names\")",
     );
@@ -517,7 +517,7 @@ fn enter_on_a_non_path_candidate_ending_in_slash_does_not_restart_completion() {
         tmp.path(),
         r#"(register-completion-source! "tags"
              (lambda (id input cursor)
-               (completion-emit! id (list (hash "label" "ns/") (hash "label" "other"))))
+               (completion-emit! id (list (hashmap (make-default-comparator) "label" "ns/") (hashmap (make-default-comparator) "label" "other"))))
              #:target 'minibuf #:match 'string)
            (define-typed-command! "tag" "" (lambda (bid arg) (log! 'info arg)) #:complete "tags")"#,
     );
@@ -548,7 +548,7 @@ fn enter_on_a_non_path_candidate_ending_in_slash_does_not_restart_completion() {
     );
 }
 
-/// `last_word_span` (a Steel `'minibuf` source's own token) must be the
+/// `last_word_span` (a Scheme `'minibuf` source's own token) must be the
 /// argument the cursor is *in*, not everything after the command name: a
 /// multi-argument typed command's second argument must not drag the first
 /// one along into the span/filter. `"bexyz"` only `starts_with` `"be"`
@@ -561,7 +561,7 @@ fn a_minibuf_source_gets_only_the_argument_the_cursor_is_in() {
         &mut ed,
         tmp.path(),
         r#"(register-completion-source! "two-arg"
-             (lambda (id input cursor) (completion-emit! id (list (hash "label" "bexyz"))))
+             (lambda (id input cursor) (completion-emit! id (list (hashmap (make-default-comparator) "label" "bexyz"))))
              #:target 'minibuf #:match 'string)
            (define-typed-command! "mycmd" "" (lambda (bid arg) (log! 'info arg)) #:complete "two-arg")"#,
     );
@@ -576,7 +576,7 @@ fn a_minibuf_source_gets_only_the_argument_the_cursor_is_in() {
     );
 }
 
-/// Steel indexes a string by char, so the cursor a source gets counts
+/// Scheme indexes a string by char, so the cursor a source gets counts
 /// chars: `greet é` is 7 chars and 8 bytes long.
 #[test]
 fn a_minibuf_source_gets_the_cursor_as_a_char_offset() {
@@ -587,7 +587,7 @@ fn a_minibuf_source_gets_the_cursor_as_a_char_offset() {
         tmp.path(),
         r#"(register-completion-source! "cursor-echo"
              (lambda (id input cursor)
-               (completion-emit! id (list (string-append "é" (to-string cursor)))))
+               (completion-emit! id (list (string-append "é" (text-of cursor)))))
              #:target 'minibuf #:match 'delegated)
            (define-typed-command! "greet" "" (lambda (bid arg) (log! 'info arg)) #:complete "cursor-echo")"#,
     );
@@ -673,27 +673,39 @@ fn an_incomplete_answer_from_a_minibuf_source_is_refused() {
 
 #[test]
 fn a_delegated_source_completes_the_span_it_names() {
-    let ed = greet_with_a_spanning_source("delegated", "#:span (hash 'start-char 6 'end-char 12)");
+    let ed = greet_with_a_spanning_source(
+        "delegated",
+        "#:span (hashmap (make-default-comparator) 'start-char 6 'end-char 12)",
+    );
     assert_eq!(minibuf_input(&ed), "greet \"my notes\"");
 }
 
 #[test]
 fn a_span_from_a_source_the_editor_matches_for_is_refused() {
-    let ed = greet_with_a_spanning_source("string", "#:span (hash 'start-char 6 'end-char 12)");
+    let ed = greet_with_a_spanning_source(
+        "string",
+        "#:span (hashmap (make-default-comparator) 'start-char 6 'end-char 12)",
+    );
     assert!(span_refused(&ed));
     assert_eq!(minibuf_input(&ed), "greet \"my no");
 }
 
 #[test]
 fn a_span_that_leaves_out_the_cursor_is_refused() {
-    let ed = greet_with_a_spanning_source("delegated", "#:span (hash 'start-char 0 'end-char 5)");
+    let ed = greet_with_a_spanning_source(
+        "delegated",
+        "#:span (hashmap (make-default-comparator) 'start-char 0 'end-char 5)",
+    );
     assert!(span_refused(&ed));
     assert_eq!(minibuf_input(&ed), "greet \"my no");
 }
 
 #[test]
 fn a_span_past_the_line_end_is_refused() {
-    let ed = greet_with_a_spanning_source("delegated", "#:span (hash 'start-char 6 'end-char 13)");
+    let ed = greet_with_a_spanning_source(
+        "delegated",
+        "#:span (hashmap (make-default-comparator) 'start-char 6 'end-char 13)",
+    );
     assert!(span_refused(&ed));
     assert_eq!(minibuf_input(&ed), "greet \"my no");
 }
@@ -714,7 +726,7 @@ fn a_span_in_an_answer_after_the_line_closed_is_dropped_unchecked() {
            (define-typed-command! "greet" "" (lambda (bid arg) (log! 'info arg)) #:complete "words")
            (define-command! "late" "" (lambda ()
              (log! 'info (if (completion-emit! saved (list "x")
-                                                #:span (hash 'start-char 6 'end-char 6))
+                                                #:span (hashmap (make-default-comparator) 'start-char 6 'end-char 6))
                              "applied"
                              "dropped"))))"#,
     );
@@ -810,7 +822,7 @@ fn a_named_prefix_waits_for_the_cursor_at_the_span_end() {
         "gixyz",
         "delegated",
         r#"(list "git" "gitk")"#,
-        r#"#:span (hash 'start-char 6 'end-char 11) #:prefix "git""#,
+        r#"#:span (hashmap (make-default-comparator) 'start-char 6 'end-char 11) #:prefix "git""#,
     );
     for _ in 0..3 {
         ed.handle_key(key_left());

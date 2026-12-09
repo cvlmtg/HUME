@@ -38,7 +38,7 @@ const PRELUDE: &str = r##"
 (define-typed-command! "rendered" "" (lambda (pane) (log! 'info rendered)))
 (define-typed-command! "selections" "" (lambda (pane) (log! 'info selections)))
 (define-typed-command! "indent-width" "" (lambda (pane)
-  (log! 'info (to-string (get-buffer-option pane "indent-width")))))
+  (log! 'info (text-of (get-buffer-option pane "indent-width")))))
 "##;
 
 /// Defines `:go`, which opens a drawer over `keys` with `render-proc`, and
@@ -52,8 +52,8 @@ fn open(ed: &mut Editor, tmp: &Path, keys: &str, render_proc: &str) {
 (define-typed-command! "go" "" (lambda (pane)
   (set! drawer (show-drawer-list! pane {keys} on-select #:render {render_proc}))))
 (define (swap keys) (update-drawer-list! drawer keys on-select 0 #:render render))
-(define-typed-command! "swap-big" "" (lambda (pane) (swap (range 100 130))))
-(define-typed-command! "swap-small" "" (lambda (pane) (swap (range 200 204))))"#
+(define-typed-command! "swap-big" "" (lambda (pane) (swap (iota (- 130 100) 100))))
+(define-typed-command! "swap-small" "" (lambda (pane) (swap (iota (- 204 200) 200))))"#
         ),
     );
     type_cmd(ed, ":go");
@@ -110,7 +110,7 @@ fn row(key: usize) -> Option<String> {
 fn only_the_visible_window_is_rendered() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[x]>abc\n");
-    open(&mut ed, tmp.path(), "(range 0 30)", "render");
+    open(&mut ed, tmp.path(), "(iota 30)", "render");
     frame(&mut ed, WIDTH, HEIGHT);
 
     let v = visible(30);
@@ -126,7 +126,7 @@ fn only_the_visible_window_is_rendered() {
 fn scrolling_renders_only_rows_not_rendered_before() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[x]>abc\n");
-    open(&mut ed, tmp.path(), "(range 0 30)", "render");
+    open(&mut ed, tmp.path(), "(iota 30)", "render");
     frame(&mut ed, WIDTH, HEIGHT);
 
     for _ in 0..30 {
@@ -145,7 +145,7 @@ fn scrolling_renders_only_rows_not_rendered_before() {
 fn new_keys_render_the_window_again() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[x]>abc\n");
-    open(&mut ed, tmp.path(), "(range 0 30)", "render");
+    open(&mut ed, tmp.path(), "(iota 30)", "render");
     frame(&mut ed, WIDTH, HEIGHT);
 
     type_cmd(&mut ed, ":swap-big");
@@ -163,7 +163,7 @@ fn new_keys_render_the_window_again() {
 fn a_shrunk_list_shows_rendered_rows_in_the_same_frame() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[x]>abc\n");
-    open(&mut ed, tmp.path(), "(range 0 30)", "render");
+    open(&mut ed, tmp.path(), "(iota 30)", "render");
     frame(&mut ed, WIDTH, HEIGHT);
     for _ in 0..30 {
         ed.feed_key(key_ctrl('d'));
@@ -185,7 +185,7 @@ fn a_shrunk_list_shows_rendered_rows_in_the_same_frame() {
 fn a_taller_terminal_shows_rendered_rows_in_the_same_frame() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[x]>abc\n");
-    open(&mut ed, tmp.path(), "(range 0 30)", "render");
+    open(&mut ed, tmp.path(), "(iota 30)", "render");
     frame(&mut ed, WIDTH, HEIGHT);
 
     frame(&mut ed, WIDTH, HEIGHT * 3);
@@ -206,7 +206,7 @@ fn a_band_that_shows_no_row_selects_none() {
     const SHORT: u16 = 5;
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[x]>abc\n");
-    open(&mut ed, tmp.path(), "(range 0 30)", "render");
+    open(&mut ed, tmp.path(), "(iota 30)", "render");
     frame(&mut ed, WIDTH, HEIGHT);
     for _ in 0..4 {
         ed.feed_key(key_ctrl('d'));
@@ -234,7 +234,7 @@ fn a_band_that_shows_no_row_selects_none() {
 fn a_width_change_renders_the_visible_rows_again_at_the_new_budget() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[x]>abc\n");
-    open(&mut ed, tmp.path(), "(range 0 30)", "render");
+    open(&mut ed, tmp.path(), "(iota 30)", "render");
     frame(&mut ed, WIDTH, HEIGHT);
 
     frame(&mut ed, WIDTH + 10, HEIGHT);
@@ -260,7 +260,7 @@ fn shown_long_row(text: &str, render: Option<&str>, extra: &str) -> String {
         tmp.path(),
         &format!(
             r#"(define-typed-command! "go" "" (lambda (pane)
-                 (show-drawer-list! pane {items} (lambda (row tok) (begin)) {render} {extra})))"#
+                 (show-drawer-list! pane {items} (lambda (row tok) (if #f #f)) {render} {extra})))"#
         ),
     );
     type_cmd(&mut ed, ":go");
@@ -291,7 +291,7 @@ fn a_rendered_row_wider_than_the_budget_is_cut_at_the_truncate_end() {
 fn enter_passes_the_selected_rows_key() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[x]>abc\n");
-    open(&mut ed, tmp.path(), "(range 100 130)", "render");
+    open(&mut ed, tmp.path(), "(iota (- 130 100) 100)", "render");
     frame(&mut ed, WIDTH, HEIGHT);
     ed.feed_key(key_ctrl('d'));
     ed.feed_key(key_ctrl('d'));
@@ -309,7 +309,7 @@ fn eager_string_rows_need_no_render_proc() {
         &mut ed,
         tmp.path(),
         r#"(define-typed-command! "go" "" (lambda (pane)
-             (show-drawer-list! pane (list (cons "a" 'a) (cons "b" 'b)) (lambda (row tok) (begin)))))"#,
+             (show-drawer-list! pane (list (cons "a" 'a) (cons "b" 'b)) (lambda (row tok) (if #f #f)))))"#,
     );
     type_cmd(&mut ed, ":go");
     frame(&mut ed, WIDTH, HEIGHT);
@@ -344,7 +344,7 @@ fn a_raising_render_proc_closes_the_drawer() {
     open(
         &mut ed,
         tmp.path(),
-        "(range 0 30)",
+        "(iota 30)",
         r#"(lambda (rows budget) (error "boom"))"#,
     );
     frame(&mut ed, WIDTH, HEIGHT);
@@ -359,7 +359,7 @@ fn a_render_proc_returning_too_few_rows_closes_the_drawer() {
     open(
         &mut ed,
         tmp.path(),
-        "(range 0 30)",
+        "(iota 30)",
         r#"(lambda (rows budget) (list "only one"))"#,
     );
     frame(&mut ed, WIDTH, HEIGHT);
@@ -371,7 +371,7 @@ fn a_render_proc_returning_too_few_rows_closes_the_drawer() {
 fn a_render_with_no_scripting_host_closes_the_drawer() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[x]>abc\n");
-    open(&mut ed, tmp.path(), "(range 0 30)", "render");
+    open(&mut ed, tmp.path(), "(iota 30)", "render");
     ed.scripting = None;
     frame(&mut ed, WIDTH, HEIGHT);
 
@@ -392,7 +392,7 @@ fn a_render_proc_returning_numbers_closes_the_drawer() {
     open(
         &mut ed,
         tmp.path(),
-        "(range 0 30)",
+        "(iota 30)",
         "(lambda (rows budget) rows)",
     );
     frame(&mut ed, WIDTH, HEIGHT);
@@ -407,13 +407,13 @@ fn a_render_proc_may_return_styled_rows() {
     open(
         &mut ed,
         tmp.path(),
-        "(range 0 3)",
+        "(iota 3)",
         r#"(lambda (rows budget)
              (map (lambda (k)
                     (let ([text (string-append "row " (number->string k))])
                       (if (even? k)
-                          (hash 'text text
-                                'spans (list (hash 'start-char 0 'end-char 3 'scope "keyword"
+                          (hashmap (make-default-comparator) 'text text
+                                'spans (list (hashmap (make-default-comparator) 'start-char 0 'end-char 3 'scope "keyword"
                                                    'selected-scope "markup.bold"))
                                 'selected-scope "diagnostic.warning.message")
                           text)))
@@ -438,11 +438,11 @@ fn a_render_error_for_invalid_spans_names_the_row() {
     open(
         &mut ed,
         tmp.path(),
-        "(range 0 30)",
+        "(iota 30)",
         r#"(lambda (rows budget)
              (map (lambda (k)
                     (if (= k 29)
-                        (hash 'text "x" 'spans (list (hash 'start-char 0 'end-char 9 'scope "keyword")))
+                        (hashmap (make-default-comparator) 'text "x" 'spans (list (hashmap (make-default-comparator) 'start-char 0 'end-char 9 'scope "keyword")))
                         "ok"))
                   rows))"#,
     );
@@ -472,8 +472,8 @@ fn a_render_proc_returning_a_row_with_an_unknown_key_closes_the_drawer() {
     open(
         &mut ed,
         tmp.path(),
-        "(range 0 30)",
-        r#"(lambda (rows budget) (map (lambda (k) (hash 'text "x" 'spans '() 'bogus 1)) rows))"#,
+        "(iota 30)",
+        r#"(lambda (rows budget) (map (lambda (k) (hashmap (make-default-comparator) 'text "x" 'spans '() 'bogus 1)) rows))"#,
     );
     frame(&mut ed, WIDTH, HEIGHT);
 
@@ -489,9 +489,9 @@ fn a_render_proc_that_changes_the_editor_closes_the_drawer() {
     open(
         &mut ed,
         tmp.path(),
-        "(range 0 30)",
+        "(iota 30)",
         r#"(lambda (rows budget)
-             (with-handler (lambda (e) (begin))
+             (guard (e (#t (if #f #f)))
                            (set-buffer-option! (focused-pane) "indent-width" 8))
              (map (lambda (k) "row") rows))"#,
     );
@@ -513,9 +513,9 @@ fn a_render_proc_that_schedules_a_timer_closes_the_drawer() {
     open(
         &mut ed,
         tmp.path(),
-        "(range 0 30)",
+        "(iota 30)",
         r#"(lambda (rows budget)
-             (with-handler (lambda (e) (begin)) (after! 10 (lambda () #f)))
+             (guard (e (#t (if #f #f))) (after! 10 (lambda () #f)))
              (map (lambda (k) "row") rows))"#,
     );
     frame(&mut ed, WIDTH, HEIGHT);
@@ -532,7 +532,7 @@ fn a_render_proc_can_read_a_register() {
     open(
         &mut ed,
         tmp.path(),
-        "(range 0 2)",
+        "(iota 2)",
         r#"(lambda (rows budget) (map (lambda (k) (car (read-register "3"))) rows))"#,
     );
     frame(&mut ed, WIDTH, HEIGHT);
@@ -553,9 +553,9 @@ fn a_render_proc_can_diff_a_buffer() {
     open(
         &mut ed,
         tmp.path(),
-        "(range 0 2)",
+        "(iota 2)",
         r#"(lambda (rows budget)
-             (let ([hunks (hash-ref (diff-buffer-lines (focused-pane) "xbc\n") 'hunks)])
+             (let ([hunks (hashmap-ref (diff-buffer-lines (focused-pane) "xbc\n") 'hunks)])
                (map (lambda (k) (string-append "hunks " (number->string (length hunks))))
                     rows)))"#,
     );
@@ -595,10 +595,10 @@ fn updated_long_row(render: Option<&str>) -> String {
         &format!(
             r#"(define drawer #f)
 (define-typed-command! "go" "" (lambda (pane)
-  (set! drawer (show-drawer-list! pane {first} (lambda (row tok) (begin)) {render}
+  (set! drawer (show-drawer-list! pane {first} (lambda (row tok) (if #f #f)) {render}
                                   #:truncate 'head))))
 (define-typed-command! "swap" "" (lambda (pane)
-  (update-drawer-list! drawer {second} (lambda (row tok) (begin)) 0 {render})))"#
+  (update-drawer-list! drawer {second} (lambda (row tok) (if #f #f)) 0 {render})))"#
         ),
     );
     type_cmd(&mut ed, ":go");
@@ -620,14 +620,14 @@ fn update_drawer_list_keeps_the_opening_truncate() {
 fn update_drawer_list_switches_between_given_and_rendered_rows() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[x]>abc\n");
-    open(&mut ed, tmp.path(), "(range 0 2)", "render");
+    open(&mut ed, tmp.path(), "(iota 2)", "render");
     run(
         &mut ed,
         tmp.path(),
         r#"(define-typed-command! "to-given" "" (lambda (pane)
   (update-drawer-list! drawer (list (cons "given a" 0) (cons "given b" 1)) on-select 0)))
 (define-typed-command! "to-rendered" "" (lambda (pane)
-  (update-drawer-list! drawer (range 10 12) on-select 0 #:render render)))"#,
+  (update-drawer-list! drawer (iota (- 12 10) 10) on-select 0 #:render render)))"#,
     );
     frame(&mut ed, WIDTH, HEIGHT);
     assert_eq!(view_rows(&ed), vec![row(0), row(1)]);
@@ -647,7 +647,7 @@ fn update_drawer_list_switches_between_given_and_rendered_rows() {
 fn a_scrolled_drawer_renders_each_row_once_until_the_width_changes() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[x]>abc\n");
-    open(&mut ed, tmp.path(), "(range 0 30)", "render");
+    open(&mut ed, tmp.path(), "(iota 30)", "render");
     frame(&mut ed, WIDTH, HEIGHT);
 
     for _ in 0..30 {
@@ -672,7 +672,7 @@ fn a_drawer_given_its_rows_shows_them_after_a_scroll() {
     open(
         &mut ed,
         tmp.path(),
-        "(map (lambda (k) (cons (number->string k) k)) (range 0 30))",
+        "(map (lambda (k) (cons (number->string k) k)) (iota 30))",
         "#f",
     );
     frame(&mut ed, WIDTH, HEIGHT);

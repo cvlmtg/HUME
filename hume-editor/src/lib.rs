@@ -5,7 +5,7 @@
 //! replays a key sequence against a file with no terminal. [`cli`] holds
 //! the file and config arguments both take.
 //!
-//! Inside, `Editor` keeps the Steel engine apart from `EditorState`, the
+//! Inside, `Editor` keeps the script host apart from `EditorState`, the
 //! data a command can change, so a script-backed command can borrow both at
 //! once. A key goes to the top of the input stack (the mode's keymap, or an
 //! overlay that owns the keyboard), resolves to a command name in the
@@ -128,9 +128,9 @@ pub fn run_keys(
 /// set on the editor before the config loads. `cwd` is the startup
 /// working directory.
 ///
-/// Scripting init (Steel VM boot and `init.scm`, ~150-200 ms) runs before raw
-/// mode and the alternate screen, so the shell stays visible meanwhile and the
-/// first frame is already themed. Keys typed in that window echo to the shell.
+/// Scripting init (the runtime files and `init.scm`) runs before raw mode and
+/// the alternate screen, so the shell stays visible meanwhile and the first
+/// frame is already themed. Keys typed in that window echo to the shell.
 /// The kitty protocol is probed first so kitty-only default keybinds install
 /// before `init.scm` can override them.
 ///

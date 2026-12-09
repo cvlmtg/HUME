@@ -7,7 +7,7 @@ use pretty_assertions::assert_eq;
 
 /// Closing a buffer that an open confirm targets must retire the confirm:
 /// `reload_buffer_from_disk`'s `try_get` bail turns a `[r]eload` answer for
-/// a closed buffer into a no-op. Mirrors a non-interactive close (Steel's
+/// a closed buffer into a no-op. Mirrors a non-interactive close (Scheme's
 /// `close-buffer!`), which never routes through input dispatch, so the
 /// `Confirm` layer never gets a chance to dismiss it for us.
 ///
@@ -133,7 +133,7 @@ fn a_second_confirm_never_replaces_a_live_one() {
     );
 
     // Switch focus to B directly, bypassing input dispatch (and so the live
-    // `Confirm` layer), the same way a Steel `switch-to-buffer!` would.
+    // `Confirm` layer), the same way a Scheme `switch-to-buffer!` would.
     ed.enter_buffer(FocusedPane::current(&ed.view), bid_b);
     rewrite_externally(&tmp_b, "world, externally changed!\n");
 

@@ -63,18 +63,18 @@ impl ReloadSnapshot {
 }
 
 impl Editor {
-    /// Reset every piece of editor-side state a Steel builtin, `set-option!`,
+    /// Reset every piece of editor-side state a builtin, `set-option!`,
     /// or `init.scm` can write back to `Editor::bootstrap`'s defaults, and return
     /// the [`ReloadSnapshot`] the rest of the reload uses. Runs right before
-    /// the old `ScriptingHost` is dropped: dropping the host wipes the
-    /// Steel-side registries, and this wipes what those builtins wrote into
+    /// the old `SchemeHost` is dropped: dropping the host wipes the
+    /// script-side registries, and this wipes what those builtins wrote into
     /// the editor.
     ///
     /// Most of this state lives on [`super::ConfigState`] and resets by
     /// replacing it whole; the `field_classification` tests make every
     /// other `EditorState` field declare whether a reload resets it.
     ///
-    /// Every Steel value rooted in the outgoing engine (queued callbacks,
+    /// Every script value rooted in the outgoing engine (queued callbacks,
     /// open overlay sessions, scheduled thunks) is dropped before the engine
     /// goes, so none is invoked against the new engine.
     pub(in crate::editor) fn reset_config_state(&mut self) -> ReloadSnapshot {
@@ -82,13 +82,13 @@ impl Editor {
         // never taken for one that predates it.
         let pre_reload_bids = self.state.buffers.iter().map(|(bid, _)| bid).collect();
 
-        // An open Insert or paste session holds undo state, not a Steel
+        // An open Insert or paste session holds undo state, not a Scheme
         // value, so it gets a real teardown. `reset_input` ends it, then
         // drops every other mode layer and overlay without firing its
         // callback.
         self.state.reset_input(&self.view);
 
-        // ── Steel values rooted in the outgoing engine ──
+        // ── script values rooted in the outgoing engine ──
         //
         // `pending_work` drops with the old `ConfigState` below. The mode
         // layers and overlays live on `state.input`, which `reset_input`
@@ -99,8 +99,8 @@ impl Editor {
         self.state.pending_writes.release_all();
         self.state.lsp.reset_config();
         self.state.buffer_positions.lsp.clear_all_triggers();
-        // Only the Steel `after!` thunks: native debounce timers hold
-        // nothing Steel-specific.
+        // Only the Scheme `after!` thunks: native debounce timers hold
+        // nothing script-specific.
         self.timers.cancel_script_thunks();
 
         // ── Config-owned editor state ──
@@ -143,7 +143,7 @@ impl Editor {
     }
 
     /// Replay the buffer-open lifecycle for every buffer that predates this
-    /// reload, once `init_scripting()` has rebuilt the Steel engine and
+    /// reload, once `init_scripting()` has rebuilt the script host and
     /// re-detected each buffer's language.
     ///
     /// The reset cleared state that hooks repopulate on a transition (a
@@ -235,10 +235,10 @@ impl Editor {
 }
 
 /// `:reload-config`: reset all config-owned state to compiled-in defaults,
-/// drop the Steel engine, and re-evaluate `init.scm` from scratch. Buffers,
+/// drop the script host, and re-evaluate `init.scm` from scratch. Buffers,
 /// panes, undo history, registers and running LSP servers are untouched.
 ///
-/// The reset runs before `init_scripting()`, or the prior load's Steel
+/// The reset runs before `init_scripting()`, or the prior load's Scheme
 /// commands would still be registered and every `(define-command!)` in
 /// `init.scm` would fail the builtin-conflict check.
 pub(in crate::editor) fn typed_reload_config(

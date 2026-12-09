@@ -22,7 +22,7 @@ fn dispatched(mock: &MockHost) -> Vec<&str> {
 // ── call! ─────────────────────────────────────────────────────────────────
 
 /// `call_script_cmd` forwards positional args by value into the invoked
-/// lambda (direct `%dispatch-command!` function call). The expected dispatch
+/// lambda. The expected dispatch
 /// name is derived from the input arg, not from re-reading the
 /// implementation.
 #[test]
@@ -110,7 +110,7 @@ fn call_bang_forwards_multiple_args_to_lambda() {
 
 #[test]
 fn call_bang_arity_mismatch_surfaces_script_error() {
-    // Passing fewer args than the lambda declares is a Steel VM arity error.
+    // Passing fewer args than the lambda declares is an arity error.
     // Verifies call_script_cmd propagates it rather than silently misbehaving.
     let mut h = host();
     let mut mock = MockHost::new();

@@ -3,7 +3,8 @@
 //! `serialize_state` / `assert_state!` / `IntoTestResult`) so `hume-ops` can
 //! use it too without depending on `hume-editor`.
 //!
-//! [`MockHost`] depends on `hume_engine` + `hume_scripting` and stays here.
+//! [`MockHost`] depends on `hume_engine` + `hume_scripting` and stays here,
+//! with [`script_host`], the scripting host a test with no editor runs it on.
 //! The headless editors the benches drive: [`SelectionHistoryBench`] for
 //! `benches/selection_history.rs`, [`ConcealBench`] for `benches/conceal.rs`,
 //! [`PluginRenderBench`] for `benches/markdown_preview.rs` and
@@ -17,6 +18,7 @@ pub use crate::editor::bench::{
     PluginRenderBench, PreviewSample, SelectionHistoryBench, StoreSize, colorizer_bench,
     markdown_preview_bench,
 };
+pub use crate::editor::script_host;
 pub use mock_host::MockHost;
 
 // Not needed by the `test-util` external test crates `mock_host`'s own doc

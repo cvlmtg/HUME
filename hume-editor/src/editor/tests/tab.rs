@@ -7,7 +7,6 @@ use super::*;
 use hume_engine::pipeline::LayoutTree;
 use hume_grid::Rect;
 use hume_platform::dirs::Dirs;
-use hume_scripting::ScriptingHost;
 use hume_scripting::host::NativeCall;
 
 #[test]
@@ -489,7 +488,7 @@ fn ctrl_p_t_and_shift_t_cycle_tabs() {
 }
 
 /// `goto-next-tab` dispatched via `call!`/`run_command_sync` (the path a
-/// Steel hook or a custom Insert-mode keybinding reaches, not a keypress or
+/// script hook or a custom Insert-mode keybinding reaches, not a keypress or
 /// mouse click) must leave the outgoing pane exactly the way
 /// `clicking_another_tab_while_in_insert_...` (`tests/mouse.rs`) proves the
 /// mouse path does: every tab switch ends the outgoing sessions in
@@ -520,7 +519,7 @@ fn goto_next_tab_via_call_while_in_insert_exits_insert_and_commits_the_outgoing_
     assert_eq!(
         ed.state.buffers.get(bid_a).text().to_string(),
         "  x\n  \ncd\n",
-        "setup: blank auto-indented line pending trim"
+        "setup: blank auto-indented line pending string-trim-both"
     );
     assert_eq!(ed.state.mode(), Mode::Insert, "setup: still typing in A");
 
@@ -570,7 +569,7 @@ fn tabline_dynamic_default_hides_with_one_tab_and_shows_with_two() {
 
 #[test]
 fn tabline_never_stays_hidden_even_with_multiple_tabs() {
-    // Steel round-tripping `set-option!` down to this same field is covered
+    // Scheme round-tripping `set-option!` down to this same field is covered
     // by `settings::tests::set_global_tabline`. This test only needs to
     // confirm the tabline sync itself honors the setting once written.
     let mut ed = editor_from("-[h]>ello\n");
@@ -723,7 +722,7 @@ fn tabclose_while_in_insert_exits_insert_and_commits_the_outgoing_pane() {
     assert_eq!(
         ed.state.buffers.get(bid_closing).text().to_string(),
         "  x\n  \ncd\n",
-        "setup: blank auto-indented line pending trim"
+        "setup: blank auto-indented line pending string-trim-both"
     );
     assert_eq!(ed.state.mode(), Mode::Insert, "setup: still typing in A");
 
@@ -769,7 +768,7 @@ fn returning_to_a_background_tab_at_unchanged_geometry_still_refires_viewport_ch
     seed_frame(&mut ed, 40, 10); // same 40x10 geometry throughout: only which
     // tab is active changes from here on
 
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
@@ -809,7 +808,7 @@ fn switching_buffer_in_place_at_unchanged_geometry_still_refires_viewport_change
     let file = file_tmp.path().join("second.txt");
     std::fs::write(&file, "hi\n").unwrap();
 
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
@@ -859,7 +858,7 @@ fn a_pending_debounced_viewport_change_does_not_fire_for_a_pane_that_went_backgr
     let bid_a = ed.focused_buffer_id();
     seed_frame(&mut ed, 40, 3); // baseline last_shown_lines[pid_a] at top_line 0
 
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,

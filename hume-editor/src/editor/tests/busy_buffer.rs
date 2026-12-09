@@ -138,7 +138,7 @@ fn a_script_edit_is_refused() {
         &mut ed,
         tmp.path(),
         r#"(define-command! "probe" "" (lambda (pane)
-             (edit-text! pane (list (hash 'start-char 0 'end-char 1 'text "X")))))"#,
+             (edit-text! pane (list (hashmap (make-default-comparator) 'start-char 0 'end-char 1 'text "X")))))"#,
     );
     let _hold = hold(&mut ed);
     ed.execute_keymap_command("probe", Count::UNTYPED, false);
@@ -223,9 +223,9 @@ fn buffer_read_only_is_false_for_a_held_buffer() {
         &mut ed,
         tmp.path(),
         r#"(define-typed-command! "probe" "" (lambda (pane)
-             (log! 'info (to-string (buffer-read-only? pane)))))"#,
+             (log! 'info (text-of (buffer-read-only? pane)))))"#,
     );
     type_cmd(&mut ed, ":probe");
 
-    assert_eq!(status(&ed), "#false");
+    assert_eq!(status(&ed), "#f");
 }

@@ -2,7 +2,7 @@
 //! wire-position decoding and diagnostics reads. All read-only: no queueing,
 //! unlike request/notify (which must defer to the eval-result drain boundary
 //! because they mutate the transport). These run through `EditorHostImpl`
-//! directly since a Steel caller needs the value back inline.
+//! directly since a script caller needs the value back inline.
 
 use hume_core::{BufferId, DiagSeverity, LspFeature, ServerName};
 use hume_lsp::backend::ServerId;
@@ -29,7 +29,7 @@ pub(in crate::editor) fn provider_of<'a>(
     provider(caps, query)
 }
 
-/// What `(lsp-capability …)` hands to Steel: `server`'s capability for
+/// What `(lsp-capability …)` hands to Scheme: `server`'s capability for
 /// `feature` or `method`, or `None` when it advertises none, has not
 /// finished its handshake, or was stopped. A crashed instance keeps its last
 /// capabilities.
@@ -43,7 +43,7 @@ pub(in crate::editor) fn capability(
 
 /// `server`'s raw wire capabilities. See `LspClient::capabilities_json`'s
 /// doc comment for why this, not the typed decode, is what
-/// `(lsp-capabilities …)` hands to Steel. `Arc`-wrapped: this clone is a
+/// `(lsp-capabilities …)` hands to Scheme. `Arc`-wrapped: this clone is a
 /// refcount bump, not a deep copy of the capabilities blob.
 pub(in crate::editor) fn capabilities(
     lsp: &LspState,

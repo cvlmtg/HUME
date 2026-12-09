@@ -1,8 +1,5 @@
 ;;; core:colorizer — convert.scm. See README.md.
 
-(provide colorizer/rgb->hex colorizer/hsl->hex colorizer/oklch->hex colorizer/srgb->linear
-         colorizer/min2 colorizer/max2 colorizer/box-insert!)
-
 (define colorizer/jnd 0.02)
 
 (define colorizer/epsilon 0.0001)
@@ -26,7 +23,7 @@
 ;; ── Bytes ─────────────────────────────────────────────────────────────────────
 
 (define (colorizer/byte-hex v)
-  (let* ([byte (inexact->exact (floor (+ (* (colorizer/clamp v 0.0 1.0) 255.0) 0.5)))]
+  (let* ([byte (exact (floor (+ (* (colorizer/clamp v 0.0 1.0) 255.0) 0.5)))]
          [digits (number->string byte 16)])
     (if (< byte 16) (string-append "0" digits) digits)))
 
@@ -137,13 +134,13 @@
 (define (colorizer/box-insert! table-box key value)
   (let ([table (unbox table-box)])
     (set-box! table-box #f)
-    (set-box! table-box (hash-insert table key value))))
+    (set-box! table-box (hashmap-set table key value))))
 
-(define colorizer/*oklch* (box (hash)))
+(define colorizer/*oklch* (box (hashmap (make-default-comparator))))
 
 (define (colorizer/oklch->hex lightness chroma hue)
   (let ([key (list lightness chroma hue)])
-    (or (hash-try-get (unbox colorizer/*oklch*) key)
+    (or (hashmap-ref/default (unbox colorizer/*oklch*) key #f)
         (let ([hex (colorizer/oklch-convert lightness chroma hue)])
           (colorizer/box-insert! colorizer/*oklch* key hex)
           hex))))

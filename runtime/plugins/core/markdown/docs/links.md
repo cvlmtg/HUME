@@ -17,9 +17,7 @@ A **URL** is a scheme, `://` and no whitespace. A **path** is a one-line `pasted
 part before its first `#` names an existing file or folder, read from the buffer's file's
 folder (`path-join` keeps an absolute path as it is). A `pasted` starting with `#` names a
 heading, not a path, so pasting a tag over text makes no link. A buffer without a file
-links no path: a relative one would be read from the working directory, and telling an
-absolute one apart takes `stdlib/path-absolute?`, whose first call loads a core:stdlib
-entry, which no plugin may do inside an `on-paste` handler.
+links no path: a relative one would be read from the working directory.
 
 The link stays selected, so a second `p` replaces it with the bare text: smart paste's
 repeat check compares the selection with the pasted text, and the link differs from it.

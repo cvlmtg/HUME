@@ -1,9 +1,9 @@
 //! Applying a setting change: the single production path.
 //!
 //! Free functions (not `impl Editor` methods) so the same logic can be
-//! called by both the `Editor` methods (`:set`, `:theme`) and the Steel
+//! called by both the `Editor` methods (`:set`, `:theme`) and the
 //! builtins (`set-option!`, which receives individual `&mut` references via
-//! `SteelCtx`/`EditorHostImpl` rather than a whole `&mut Editor`).
+//! `EditorHostImpl` rather than a whole `&mut Editor`).
 //!
 //! [`apply_global`](crate::editor::settings::ops::apply_global)/
 //! [`apply_buffer_target`](crate::editor::settings::ops::apply_buffer_target)

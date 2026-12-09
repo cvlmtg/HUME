@@ -1,4 +1,4 @@
-//! `(edit-text! pane edits)`: char-range edits from Steel, applied as one
+//! `(edit-text! pane edits)`: char-range edits from Scheme, applied as one
 //! edit with every selection carried through it.
 
 use super::*;
@@ -82,7 +82,9 @@ fn with_stale_generation(initial: &str, tmp: &std::path::Path) -> Editor {
 }
 
 fn edit(start: usize, end: usize, text: &str) -> String {
-    format!("(hash 'start-char {start} 'end-char {end} 'text {text:?})")
+    format!(
+        "(hashmap (make-default-comparator) 'start-char {start} 'end-char {end} 'text {text:?})"
+    )
 }
 
 fn edits(entries: &[String]) -> String {
@@ -357,7 +359,7 @@ fn a_stale_expected_generation_refuses_the_edit() {
     let msg = error_in(
         &mut ed,
         tmp.path(),
-        "(list (hash 'start-char 0 'end-char 1 'text \"X\")) #:expect-generation stale",
+        "(list (hashmap (make-default-comparator) 'start-char 0 'end-char 1 'text \"X\")) #:expect-generation stale",
     );
     assert!(msg.contains("buffer changed"), "got: {msg}");
 }
@@ -381,7 +383,7 @@ fn another_buffers_generation_is_refused() {
     let msg = error_in(
         &mut ed,
         tmp.path(),
-        "(list (hash 'start-char 0 'end-char 1 'text \"X\")) #:expect-generation other-gen",
+        "(list (hashmap (make-default-comparator) 'start-char 0 'end-char 1 'text \"X\")) #:expect-generation other-gen",
     );
     assert!(msg.contains("a generation of another buffer"), "got: {msg}");
 }
@@ -396,7 +398,7 @@ fn a_stale_expected_generation_is_reported_before_a_range_past_the_end() {
     let msg = error_in(
         &mut ed,
         tmp.path(),
-        "(list (hash 'start-char 90 'end-char 95 'text \"X\")) #:expect-generation stale",
+        "(list (hashmap (make-default-comparator) 'start-char 90 'end-char 95 'text \"X\")) #:expect-generation stale",
     );
     assert!(msg.contains("buffer changed"), "got: {msg}");
 }

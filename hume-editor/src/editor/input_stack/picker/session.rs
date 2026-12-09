@@ -148,10 +148,10 @@ enum Population {
 }
 
 /// Rust-side store for one open picker: items, query, ranked indices,
-/// selection, scroll, keymap, and a stale-push-or-replace guard token. Steel
+/// selection, scroll, keymap, and a stale-push-or-replace guard token. Scheme
 /// drives it through `picker!`/`live-picker!`/`picker-push!`/
 /// `picker-replace!`/`picker-move!`/`picker-close!`;
-/// this module has no Steel-facing surface of its own.
+/// this module has no script-facing surface of its own.
 pub(in crate::editor) struct PickerSession {
     /// Append-only via `append`, the common case, and what lets it preserve
     /// a selection by index (see `rerank_keeping_selection`).
@@ -186,7 +186,7 @@ pub(in crate::editor) struct PickerSession {
     /// and the rows it made for the current [`Self::render_query`], by their
     /// index in `items`.
     rendered: Option<RenderedRows>,
-    /// Identifies this session to Steel. [`super::session_for_token`] and
+    /// Identifies this session to Scheme. [`super::session_for_token`] and
     /// [`super::session_for_feed`] are the guards every token-scoped picker
     /// mutation checks before reaching a `&mut PickerSession` at all.
     token: HostToken,
@@ -605,7 +605,7 @@ impl PickerSession {
     /// Returns the mode's `on_query_change` callback to fire (`None` for a
     /// non-live session). The caller, not this method, queues it via
     /// `queue_script_call` (see `picker_input`, `input_stack/picker/mod.rs`),
-    /// since firing a Steel callback needs `&mut EditorState`, which a pure
+    /// since firing a script callback needs `&mut EditorState`, which a pure
     /// data store has no access to. Bundling the mutation with
     /// the callback it produces, rather than a caller calling a separate
     /// `fire_query_change` afterward on its own, is what makes forgetting

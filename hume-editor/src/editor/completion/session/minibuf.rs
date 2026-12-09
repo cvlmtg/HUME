@@ -37,7 +37,7 @@ impl Invocation<MinibufSpan> {
     /// argument the cursor is in, every minibuffer source's token rule,
     /// except a `NativeDelegated` one, which computes its own span
     /// synchronously before this is minted (`orchestrate.rs`'s
-    /// `invoke_minibuf_source`), and a delegated Steel one, whose answer
+    /// `invoke_minibuf_source`), and a delegated script one, whose answer
     /// may name its span ([`MinibufSession::emit`]).
     pub(in crate::editor) fn minibuf(bytes: Range<usize>) -> Self {
         Self::new(MinibufSpan {
@@ -109,7 +109,7 @@ impl MinibufSession {
             .contribute(id, items, false, AnswerEnd::Final, |_, _, _| {})
     }
 
-    /// Lands a Steel source's answer for invocation `id`, completing the
+    /// Lands a script source's answer for invocation `id`, completing the
     /// word it names: `word.span`, a char range of [`Self::line`] (`None`
     /// keeps the invocation's own), and `word.prefix`, what the first Tab
     /// puts over it. A [`FirstTab::Named`] text has a syntax the session

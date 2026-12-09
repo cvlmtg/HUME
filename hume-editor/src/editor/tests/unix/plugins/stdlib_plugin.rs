@@ -1,7 +1,7 @@
 //! core:stdlib: real shipped plugin.
 
 use super::*;
-use hume_scripting::{Effect, PluginStatus};
+use hume_scripting::{Effect, PluginStatus, SchemeHost};
 
 // ── core:stdlib — real shipped plugin ─────────────────────────────────────────
 
@@ -16,7 +16,7 @@ const STDLIB_FILES: &str = include_str!(concat!(
 ));
 
 /// Evaluates `source` in `host` in init mode, against `ed`.
-fn eval(ed: &mut Editor, host: &mut ScriptingHost, source: &str) -> Result<Vec<Effect>, String> {
+fn eval(ed: &mut Editor, host: &mut SchemeHost, source: &str) -> Result<Vec<Effect>, String> {
     let mut ih = init_host!(ed);
     host.eval_source(source, &mut ih)
 }
@@ -26,14 +26,14 @@ fn eval(ed: &mut Editor, host: &mut ScriptingHost, source: &str) -> Result<Vec<E
 const SCHEME_CHECK: &str = r#"
 (define (check name got want)
   (unless (equal? got want)
-    (error (string-append name ": got " (to-string got)))))
+    (error (string-append name ": got " (text-of got)))))
 "#;
 
 /// Stage the real shipped `core:stdlib` plugin, manifest and both entries, into
 /// an isolated runtime directory and eagerly load both entries via a real
 /// `init.scm`, returning everything the caller needs kept alive plus the host
 /// for further inspection or `eval_source`.
-fn setup_stdlib_editor() -> (Editor, ScriptingHost, RuntimeDirs, tempfile::TempDir) {
+fn setup_stdlib_editor() -> (Editor, SchemeHost, RuntimeDirs, tempfile::TempDir) {
     let guard = RuntimeDirs::new();
     write_core_plugin(&guard, "stdlib", STDLIB_PLUGIN);
     let plugin_dir = guard.runtime.path().join("plugins/core/stdlib");
@@ -42,23 +42,18 @@ fn setup_stdlib_editor() -> (Editor, ScriptingHost, RuntimeDirs, tempfile::TempD
 
     let init_dir = tempfile::tempdir().unwrap();
     let init_path = init_dir.path().join("init.scm");
-    std::fs::write(
-        &init_path,
-        format!(
-            "{}\n(%activate-plugin-inline! \"core:stdlib\" \"files.scm\")",
-            hume_scripting::testing::eager_load_scm("core:stdlib", None)
-        ),
-    )
-    .unwrap();
+    std::fs::write(&init_path, "(load-plugin! \"core:stdlib\")").unwrap();
 
     let mut ed = editor_from("-[a]>b\n");
     ed.state.dirs = guard.dirs();
-    let mut host = ScriptingHost::for_testing(&ed.state.dirs);
+    let mut host = new_host(&ed);
     {
         let mut ih = init_host!(ed);
         host.eval_init(&init_path, 10_000, &mut ih)
     }
     .expect("eval_init must succeed loading core:stdlib");
+    activate_entry_on(&mut ed, &mut host, "core:stdlib", None);
+    activate_entry_on(&mut ed, &mut host, "core:stdlib", Some("files.scm"));
 
     (ed, host, guard, init_dir)
 }
@@ -142,102 +137,84 @@ fn core_stdlib_selection_commands() {
 /// plugin and the offending key when the resolved value fails its
 /// type/membership/range check.
 ///
-/// Each wrong-type/wrong-value case is wrapped in `with-handler`, which
-/// checks the caught error's message via `string-contains?`/`to-string` and,
+/// Each wrong-type/wrong-value case is wrapped in `guard`, which
+/// checks the caught error's text via `string-contains`/`error-text` and,
 /// if it doesn't name what's expected, raises a new `(error ...)` saying so.
 #[test]
 fn core_stdlib_config_commands() {
     let (mut ed, mut host, _guard, _init_dir) = setup_stdlib_editor();
 
     let assertions = r#"
-(unless (equal? (call! "stdlib/config-boolean" "p" (hash 'k #f) 'k #t) #f)
+(unless (equal? (call! "stdlib/config-boolean" "p" (hashmap (make-default-comparator) 'k #f) 'k #t) #f)
   (error "config-boolean: present key wins over default"))
-(unless (equal? (call! "stdlib/config-boolean" "p" (hash) 'k #t) #t)
+(unless (equal? (call! "stdlib/config-boolean" "p" (hashmap (make-default-comparator)) 'k #t) #t)
   (error "config-boolean: absent key falls back to default"))
-(with-handler
-  (lambda (err)
-    (unless (and (string-contains? (to-string err) "p") (string-contains? (to-string err) "'k"))
-      (error (string-append "config-boolean: error must name plugin and key: " (to-string err)))))
+(guard (err (#t (unless (and (string-contains (error-text err) "p") (string-contains (error-text err) "'k"))
+      (error (string-append "config-boolean: error must name plugin and key: " (error-text err))))))
   (begin
-    (call! "stdlib/config-boolean" "p" (hash 'k "not-a-bool") 'k #t)
+    (call! "stdlib/config-boolean" "p" (hashmap (make-default-comparator) 'k "not-a-bool") 'k #t)
     (error "config-boolean: expected a raise on a non-boolean value")))
 
-(unless (equal? (call! "stdlib/config-string" "p" (hash 'k "custom") 'k "default") "custom")
+(unless (equal? (call! "stdlib/config-string" "p" (hashmap (make-default-comparator) 'k "custom") 'k "default") "custom")
   (error "config-string: present key wins over default"))
-(unless (equal? (call! "stdlib/config-string" "p" (hash) 'k "default") "default")
+(unless (equal? (call! "stdlib/config-string" "p" (hashmap (make-default-comparator)) 'k "default") "default")
   (error "config-string: absent key falls back to default"))
-(with-handler
-  (lambda (err)
-    (unless (and (string-contains? (to-string err) "p") (string-contains? (to-string err) "'k"))
-      (error (string-append "config-string: error must name plugin and key: " (to-string err)))))
+(guard (err (#t (unless (and (string-contains (error-text err) "p") (string-contains (error-text err) "'k"))
+      (error (string-append "config-string: error must name plugin and key: " (error-text err))))))
   (begin
-    (call! "stdlib/config-string" "p" (hash 'k 'not-a-string) 'k "default")
+    (call! "stdlib/config-string" "p" (hashmap (make-default-comparator) 'k 'not-a-string) 'k "default")
     (error "config-string: expected a raise on a non-string value")))
 
-(unless (equal? (call! "stdlib/config-enum" "p" (hash 'k 'on) 'k 'smart '(on smart off)) 'on)
+(unless (equal? (call! "stdlib/config-enum" "p" (hashmap (make-default-comparator) 'k 'on) 'k 'smart '(on smart off)) 'on)
   (error "config-enum: present key wins over default"))
-(unless (equal? (call! "stdlib/config-enum" "p" (hash) 'k 'smart '(on smart off)) 'smart)
+(unless (equal? (call! "stdlib/config-enum" "p" (hashmap (make-default-comparator)) 'k 'smart '(on smart off)) 'smart)
   (error "config-enum: absent key falls back to default"))
-(with-handler
-  (lambda (err)
-    (unless (and (string-contains? (to-string err) "p") (string-contains? (to-string err) "'k"))
-      (error (string-append "config-enum: error must name plugin and key: " (to-string err)))))
+(guard (err (#t (unless (and (string-contains (error-text err) "p") (string-contains (error-text err) "'k"))
+      (error (string-append "config-enum: error must name plugin and key: " (error-text err))))))
   (begin
-    (call! "stdlib/config-enum" "p" (hash 'k 'bogus) 'k 'smart '(on smart off))
+    (call! "stdlib/config-enum" "p" (hashmap (make-default-comparator) 'k 'bogus) 'k 'smart '(on smart off))
     (error "config-enum: expected a raise on a disallowed value")))
 
-(unless (equal? (call! "stdlib/config-integer" "p" (hash 'k 5) 'k 1 0) 5)
+(unless (equal? (call! "stdlib/config-integer" "p" (hashmap (make-default-comparator) 'k 5) 'k 1 0) 5)
   (error "config-integer: present key wins over default"))
-(unless (equal? (call! "stdlib/config-integer" "p" (hash) 'k 1 0) 1)
+(unless (equal? (call! "stdlib/config-integer" "p" (hashmap (make-default-comparator)) 'k 1 0) 1)
   (error "config-integer: absent key falls back to default"))
-(with-handler
-  (lambda (err)
-    (unless (string-contains? (to-string err) "minimum")
-      (error (string-append "config-integer: error must name the minimum: " (to-string err)))))
+(guard (err (#t (unless (string-contains (error-text err) "minimum")
+      (error (string-append "config-integer: error must name the minimum: " (error-text err))))))
   (begin
-    (call! "stdlib/config-integer" "p" (hash 'k -5) 'k 1 #f)
+    (call! "stdlib/config-integer" "p" (hashmap (make-default-comparator) 'k -5) 'k 1 #f)
     (error "config-integer: expected a raise on a #f minimum")))
-(with-handler
-  (lambda (err)
-    (unless (and (string-contains? (to-string err) "p") (string-contains? (to-string err) "'k"))
-      (error (string-append "config-integer: error must name plugin and key: " (to-string err)))))
+(guard (err (#t (unless (and (string-contains (error-text err) "p") (string-contains (error-text err) "'k"))
+      (error (string-append "config-integer: error must name plugin and key: " (error-text err))))))
   (begin
-    (call! "stdlib/config-integer" "p" (hash 'k "not-an-int") 'k 1 0)
+    (call! "stdlib/config-integer" "p" (hashmap (make-default-comparator) 'k "not-an-int") 'k 1 0)
     (error "config-integer: expected a raise on a non-integer value")))
-(with-handler
-  (lambda (err)
-    (unless (and (string-contains? (to-string err) "p") (string-contains? (to-string err) "'k"))
-      (error (string-append "config-integer: error must name plugin and key: " (to-string err)))))
+(guard (err (#t (unless (and (string-contains (error-text err) "p") (string-contains (error-text err) "'k"))
+      (error (string-append "config-integer: error must name plugin and key: " (error-text err))))))
   (begin
-    (call! "stdlib/config-integer" "p" (hash 'k -1) 'k 1 0)
+    (call! "stdlib/config-integer" "p" (hashmap (make-default-comparator) 'k -1) 'k 1 0)
     (error "config-integer: expected a raise on a value below the minimum")))
 
-(unless (equal? (call! "stdlib/config-list" "p" (hash 'k (list "a" "b")) 'k '() ) (list "a" "b"))
+(unless (equal? (call! "stdlib/config-list" "p" (hashmap (make-default-comparator) 'k (list "a" "b")) 'k '() ) (list "a" "b"))
   (error "config-list: present key wins over default"))
-(unless (equal? (call! "stdlib/config-list" "p" (hash) 'k (list "d")) (list "d"))
+(unless (equal? (call! "stdlib/config-list" "p" (hashmap (make-default-comparator)) 'k (list "d")) (list "d"))
   (error "config-list: absent key falls back to default"))
-(unless (equal? (call! "stdlib/config-list" "p" (hash 'k '()) 'k (list "d")) '())
+(unless (equal? (call! "stdlib/config-list" "p" (hashmap (make-default-comparator) 'k '()) 'k (list "d")) '())
   (error "config-list: empty list accepted"))
-(with-handler
-  (lambda (err)
-    (unless (and (string-contains? (to-string err) "p") (string-contains? (to-string err) "'k"))
-      (error (string-append "config-list: error must name plugin and key: " (to-string err)))))
+(guard (err (#t (unless (and (string-contains (error-text err) "p") (string-contains (error-text err) "'k"))
+      (error (string-append "config-list: error must name plugin and key: " (error-text err))))))
   (begin
-    (call! "stdlib/config-list" "p" (hash 'k "not-a-list") 'k '())
+    (call! "stdlib/config-list" "p" (hashmap (make-default-comparator) 'k "not-a-list") 'k '())
     (error "config-list: expected a raise on a non-list value")))
-(with-handler
-  (lambda (err)
-    (unless (and (string-contains? (to-string err) "p") (string-contains? (to-string err) "'k"))
-      (error (string-append "config-list: error must name plugin and key: " (to-string err)))))
+(guard (err (#t (unless (and (string-contains (error-text err) "p") (string-contains (error-text err) "'k"))
+      (error (string-append "config-list: error must name plugin and key: " (error-text err))))))
   (begin
-    (call! "stdlib/config-list" "p" (hash 'k (list "a" 'not-a-string)) 'k '())
+    (call! "stdlib/config-list" "p" (hashmap (make-default-comparator) 'k (list "a" 'not-a-string)) 'k '())
     (error "config-list: expected a raise on a non-string element")))
-(with-handler
-  (lambda (err)
-    (unless (string-contains? (to-string err) "must be a symbol")
-      (error (string-append "config-value: error must ask for a symbol key: " (to-string err)))))
+(guard (err (#t (unless (string-contains (error-text err) "must be a symbol")
+      (error (string-append "config-value: error must ask for a symbol key: " (error-text err))))))
   (begin
-    (call! "stdlib/config-boolean" "p" (hash) "k" #t)
+    (call! "stdlib/config-boolean" "p" (hashmap (make-default-comparator)) "k" #t)
     (error "config-value: expected a raise on a string key")))
 "#;
 
@@ -270,7 +247,7 @@ fn core_stdlib_list_subdirs_filters_stray_files() {
 (let ([got (call! "stdlib/list-subdirs" {dir})])
   (unless (equal? got (list "alpha" "beta"))
     (error (string-append "list-subdirs must return only sorted subdir names, got "
-                           (to-string got)))))
+                           (text-of got)))))
 "#
     );
 
@@ -281,30 +258,19 @@ fn core_stdlib_list_subdirs_filters_stray_files() {
     );
 }
 
-/// `stdlib/list-entries` returns every entry's basename, files and
-/// directories alike, sorted. Both listings raise for a directory that does
-/// not exist rather than reading it as empty.
+/// `stdlib/list-subdirs` raises for a directory that does not exist rather
+/// than reading it as empty.
 #[test]
-fn core_stdlib_list_entries_lists_everything_and_both_listings_raise_when_missing() {
+fn core_stdlib_list_subdirs_raises_for_a_missing_directory() {
     let (mut ed, mut host, _guard, _init_dir) = setup_stdlib_editor();
 
     let scan_dir = tempfile::tempdir().unwrap();
-    std::fs::create_dir_all(scan_dir.path().join("beta")).unwrap();
-    std::fs::create_dir_all(scan_dir.path().join("alpha")).unwrap();
-    std::fs::write(scan_dir.path().join("stray.txt"), "not a dir").unwrap();
-    let dir = script_path(scan_dir.path());
     let missing = script_path(&scan_dir.path().join("missing"));
 
     let assertions = format!(
         r#"
-(let ([got (call! "stdlib/list-entries" {dir})])
-  (unless (equal? got (list "alpha" "beta" "stray.txt"))
-    (error (string-append "list-entries must return every sorted entry name, got "
-                           (to-string got)))))
 (define (raises? thunk)
-  (with-handler (lambda (err) #t) (thunk) #f))
-(unless (raises? (lambda () (call! "stdlib/list-entries" {missing})))
-  (error "list-entries must raise for a missing directory"))
+  (guard (err (#t #t)) (thunk) #f))
 (unless (raises? (lambda () (call! "stdlib/list-subdirs" {missing})))
   (error "list-subdirs must raise for a missing directory"))
 "#
@@ -314,53 +280,6 @@ fn core_stdlib_list_entries_lists_everything_and_both_listings_raise_when_missin
     assert!(
         result.is_ok(),
         "stdlib listing assertions must pass: {result:?}"
-    );
-}
-
-#[test]
-fn core_stdlib_path_absolute_holds_only_for_a_rooted_path() {
-    let (mut ed, mut host, _guard, _init_dir) = setup_stdlib_editor();
-    let assertions = r#"
-(define (check path expected)
-  (unless (equal? (call! "stdlib/path-absolute?" path) expected)
-    (error (string-append "path-absolute? of " path " must be " (to-string expected)))))
-(check "/" #t)
-(check "/usr/lib" #t)
-(check "lib" #f)
-(check "./lib" #f)
-(check "~/lib" #f)
-(check "" #f)
-"#;
-
-    let result = eval(&mut ed, &mut host, assertions);
-
-    assert!(result.is_ok(), "{result:?}");
-}
-
-/// `stdlib/concat` joins a list of lists in order, one level deep: lists
-/// that are themselves elements stay whole, and an empty first list loses
-/// nothing after it.
-#[test]
-fn core_stdlib_concat_joins_lists_in_order() {
-    let (mut ed, mut host, _guard, _init_dir) = setup_stdlib_editor();
-
-    let assertions = SCHEME_CHECK.to_owned()
-        + r#"
-(check "no lists" (call! "stdlib/concat" '()) '())
-(check "in order" (call! "stdlib/concat" (list '(1 2) '() '(3) '(4 5))) '(1 2 3 4 5))
-(check "empty first, then mapped"
-       (map (lambda (n) (* n 10)) (call! "stdlib/concat" (list '() '(1 2 3 4 5 6))))
-       '(10 20 30 40 50 60))
-(check "one level deep"
-       (call! "stdlib/concat" (list (list '(a b)) (list '(c) '(d e))))
-       (list '(a b) '(c) '(d e)))
-(check "many lists" (call! "stdlib/concat" (map list (range 0 2000))) (range 0 2000))
-"#;
-
-    let result = eval(&mut ed, &mut host, &assertions);
-    assert!(
-        result.is_ok(),
-        "stdlib/concat assertions must pass: {result:?}"
     );
 }
 
@@ -416,11 +335,11 @@ fn core_stdlib_lsp_batch_refuses_bad_options_and_a_second_answer() {
 
     for (source, message) in [
         (
-            r#"(call! "stdlib/lsp-batch" 0 '() (lambda (all) #f) (hash 'timeout 5))"#,
+            r#"(call! "stdlib/lsp-batch" 0 '() (lambda (all) #f) (hashmap (make-default-comparator) 'timeout 5))"#,
             "unknown option timeout",
         ),
         (
-            r#"(call! "stdlib/lsp-batch" 0 '() (lambda (all) #f) (hash 'supersede 'key))"#,
+            r#"(call! "stdlib/lsp-batch" 0 '() (lambda (all) #f) (hashmap (make-default-comparator) 'supersede 'key))"#,
             "'supersede takes a stdlib/lsp-batch-key",
         ),
         (
@@ -454,11 +373,11 @@ fn core_stdlib_lsp_batch_drops_a_replaced_batch() {
     (call! "stdlib/lsp-batch" bid
       (list (lambda (key done) (set-box! stale done)))
       (lambda (all) (set-box! calls (cons 'replaced (unbox calls))))
-      (hash 'supersede batch-key))
+      (hashmap (make-default-comparator) 'supersede batch-key))
     (call! "stdlib/lsp-batch" bid
       (list (lambda (key done) (done #f 'answer)))
       (lambda (all) (set-box! calls (cons 'newer (unbox calls))))
-      (hash 'supersede batch-key))
+      (hashmap (make-default-comparator) 'supersede batch-key))
     ((unbox stale) #f 'late)
     (equal? (unbox calls) '(newer)))"#,
     );
@@ -485,52 +404,17 @@ fn core_stdlib_lsp_batch_keeps_another_buffers_batch() {
     (call! "stdlib/lsp-batch" bid
       (list (lambda (key done) (set-box! pending done)))
       (lambda (all) (set-box! calls (cons 'first (unbox calls))))
-      (hash 'supersede batch-key))
+      (hashmap (make-default-comparator) 'supersede batch-key))
     (call! "stdlib/lsp-batch" (open-buffer! "{}")
       (list (lambda (key done) (done #f 'answer)))
       (lambda (all) (set-box! calls (cons 'other (unbox calls))))
-      (hash 'supersede batch-key))
+      (hashmap (make-default-comparator) 'supersede batch-key))
     ((unbox pending) #f 'answer)
     (equal? (unbox calls) '(first other)))"#,
             other.display()
         ),
     );
     assert!(both_called_back, "{:?}", error_log(&ed));
-}
-
-/// `stdlib/write-file!` must replace a file's entire content, not just
-/// overwrite its leading bytes: writing a shorter string over a longer
-/// existing file must not leave the old tail behind.
-///
-/// The file is read back with `std::fs::read_to_string`
-/// on the Rust side, not through any Steel port primitive `write-file`
-/// itself might share a bug with.
-#[test]
-fn core_stdlib_write_file_truncates_existing_content() {
-    let (mut ed, mut host, _guard, _init_dir) = setup_stdlib_editor();
-
-    let scan_dir = tempfile::tempdir().unwrap();
-    let target = scan_dir.path().join("target.txt");
-    let path = script_path(&target);
-
-    let assertions = format!(
-        r#"
-(call! "stdlib/write-file!" {path} "long-content")
-(call! "stdlib/write-file!" {path} "short")
-"#
-    );
-
-    let result = eval(&mut ed, &mut host, &assertions);
-    assert!(
-        result.is_ok(),
-        "stdlib/write-file! assertions must pass: {result:?}"
-    );
-
-    let written = std::fs::read_to_string(&target).unwrap();
-    assert_eq!(
-        written, "short",
-        "stdlib/write-file! must truncate, not leave the previous content's tail behind"
-    );
 }
 
 /// `stdlib/resolve-lang-arg` must resolve a typed string argument first,
@@ -657,7 +541,7 @@ fn core_stdlib_git_probes_inside_a_work_tree() {
   (error "git-repo? must be #t inside a work tree"))
 (unless (equal? (call! "stdlib/git-toplevel") {root})
   (error (string-append "git-toplevel must be the repo root, got "
-                         (to-string (call! "stdlib/git-toplevel")))))
+                         (text-of (call! "stdlib/git-toplevel")))))
 "#
     );
 
@@ -702,13 +586,11 @@ fn core_stdlib_report_section_command() {
     let (mut ed, mut host, _guard, _init_dir) = setup_stdlib_editor();
     let mut section = |args: &str| {
         let mut ih = init_host!(ed);
-        match host
-            .eval_source_for_value(
-                &format!(r#"(call! "stdlib/report-section" {args})"#),
-                &mut ih,
-            )
-            .map(|value| value.read_for_test())
-        {
+        let value = host.eval_source_for_value(
+            &format!(r#"(call! "stdlib/report-section" {args})"#),
+            &mut ih,
+        );
+        match value.map(|value| host.read_for_test(&value)) {
             Ok(hume_scripting::ScriptValue::String(s)) => s,
             other => panic!("report-section {args} must return a string: {other:?}"),
         }
@@ -847,7 +729,7 @@ fn picker_keymap_ctrl_s_splits_the_pane_then_hands_the_item_over() {
     assert_eq!(ed.state.status_msg.text(), Some("0"));
 }
 
-/// A plugin changes one default key by `hash-insert`ing its own binding
+/// A plugin changes one default key by `hashmap-set`ting its own binding
 /// into the map `stdlib/picker-keymap` returns; every other key keeps its
 /// default.
 #[test]
@@ -856,7 +738,7 @@ fn picker_keymap_takes_an_overriding_key_through_hash_insert() {
     let source = r#"(define-typed-command! "pick" ""
          (lambda (pane)
            (picker! pane (list (cons "a" "A") (cons "b" "B"))
-             (hash-insert (call! "stdlib/picker-keymap" (lambda (item) (log! 'info item)))
+             (hashmap-set (call! "stdlib/picker-keymap" (lambda (item) (log! 'info item)))
                           "esc" (lambda (item token) (picker-close! token) (log! 'info "custom esc"))))))"#;
     eval(&mut ed, &mut host, source).expect("define the pick command");
     ed.scripting = Some(host);
@@ -902,10 +784,10 @@ const MARKDOWN_HEADING: &str = r#"
       (edit-text! pane
         (filter (lambda (edit) edit)
           (map (lambda (line)
-                 (let ((text (car (buffer-lines pane #:range (hash 'start-line line 'end-line (+ line 1))))))
+                 (let ((text (car (buffer-lines pane #:range (hashmap (make-default-comparator) 'start-line line 'end-line (+ line 1))))))
                    (and (> (string-length text) 0)
                         (let ((start (line->char-offset pane line)))
-                          (hash 'start-char start
+                          (hashmap (make-default-comparator) 'start-char start
                                 'end-char (+ start (heading-prefix-length text))
                                 'text prefix)))))
                (anchor-lines pane)))))))
@@ -1048,28 +930,28 @@ fn markdown_heading_is_undone_by_one_undo() {
 }
 
 /// Deleting a large tree is waiting on the OS, which the budget does not
-/// count: `stdlib/delete-dir!` removes a tree that takes longer to delete
-/// than its budget.
+/// count: `remove-dir!` removes a tree that takes longer to delete than its
+/// budget.
 #[test]
 fn delete_dir_does_not_count_the_delete_against_the_budget() {
     let (mut ed, mut host, _guard, _init_dir) = setup_stdlib_editor();
     let budget = std::time::Duration::from_secs(1);
 
     test_fixtures::slow_delete::assert_delete_outlasts_budget(budget, |root| {
-        let source = format!(r#"(call! "stdlib/delete-dir!" {})"#, script_path(root));
+        let source = format!("(remove-dir! {})", script_path(root));
         let mut ih = init_host!(ed);
         host.eval_source_watchdog(&source, budget, &mut ih)
     });
 }
 
-/// `stdlib/delete-dir!` on a directory that does not exist does nothing.
+/// `remove-dir!` on a directory that does not exist does nothing.
 #[test]
 fn delete_dir_of_a_missing_directory_is_a_no_op() {
     let (mut ed, mut host, _guard, _init_dir) = setup_stdlib_editor();
     let tmp = tempfile::tempdir().unwrap();
     let missing = tmp.path().join("missing");
 
-    let source = format!(r#"(call! "stdlib/delete-dir!" {})"#, script_path(&missing));
+    let source = format!("(remove-dir! {})", script_path(&missing));
     let result = eval(&mut ed, &mut host, &source);
 
     assert!(result.is_ok(), "{result:?}");
@@ -1090,12 +972,12 @@ fn core_stdlib_verify_sha256_compares_case_insensitively() {
         r#"
 (call! "stdlib/verify-sha256!" {path}
        "BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD")
-(let ((raised (with-handler (lambda (err) (to-string err))
+(let ((raised (guard (err (#t (error-text err)))
                 (call! "stdlib/verify-sha256!" {path}
                        "0000000000000000000000000000000000000000000000000000000000000000")
                 #f)))
-  (unless (and raised (string-contains? raised "sha256 mismatch"))
-    (error (string-append "a wrong digest must raise a mismatch, got " (to-string raised)))))
+  (unless (and raised (string-contains raised "sha256 mismatch"))
+    (error (string-append "a wrong digest must raise a mismatch, got " (text-of raised)))))
 "#
     );
 
@@ -1115,13 +997,13 @@ fn core_stdlib_find_extractor_resolves_through_the_search_path() {
   (lambda (pair)
     (let ((found (call! "stdlib/find-extractor" (car pair))))
       (unless (and (string? found) (equal? found (find-program (cdr pair))))
-        (error (string-append (car pair) " resolved to " (to-string found))))))
+        (error (string-append (car pair) " resolved to " (text-of found))))))
   (list (cons "tar" "tar") (cons "zip" "unzip")))
-(let ((raised (with-handler (lambda (err) (to-string err))
+(let ((raised (guard (err (#t (error-text err)))
                 (call! "stdlib/find-extractor" "rar")
                 #f)))
-  (unless (and raised (string-contains? raised "rar"))
-    (error (string-append "an unknown format must raise naming it, got " (to-string raised)))))
+  (unless (and raised (string-contains raised "rar"))
+    (error (string-append "an unknown format must raise naming it, got " (text-of raised)))))
 "#;
 
     let result = eval(&mut ed, &mut host, assertions);
@@ -1141,7 +1023,7 @@ fn core_stdlib_find_extractor_is_false_with_no_extractor() {
   (lambda (format)
     (let ((found (call! "stdlib/find-extractor" format)))
       (when found
-        (error (string-append format " resolved to " (to-string found))))))
+        (error (string-append format " resolved to " (text-of found))))))
   (list "tar" "zip"))
 "#;
 
@@ -1181,7 +1063,7 @@ fn core_stdlib_download_runs_curl_for_a_file_or_a_range() {
     (call! "stdlib/download!" "https://example.invalid/a" {whole})
     (call! "stdlib/download!" "https://example.invalid/b" {part} 3 4)
     (let ((raised #f))
-      (with-handler (lambda (err) (set! raised #t))
+      (guard (err (#t (set! raised #t)))
         (call! "stdlib/download!" "https://example.invalid/c" {part} 3))
       (unless raised
         (error "a range of one number must raise"))))
@@ -1240,11 +1122,10 @@ fn core_stdlib_extract_archive_returns_the_extracted_files() {
         r#"
 (define-typed-command! "probe-extract" ""
   (lambda ()
-    (let ((names (sort (map file-name
-                            (call! "stdlib/extract-archive!" "tar" {archive} {dest}))
-                       string<?)))
+    (let ((names (list-sort string<? (map path-file-name
+                            (call! "stdlib/extract-archive!" "tar" {archive} {dest})))))
       (unless (equal? names (list "highlights.scm" "manifest.scm"))
-        (error (string-append "extract-archive! returned " (to-string names))))))
+        (error (string-append "extract-archive! returned " (text-of names))))))
   #:inline-output #t)
 "#,
         archive = script_path(&archive),

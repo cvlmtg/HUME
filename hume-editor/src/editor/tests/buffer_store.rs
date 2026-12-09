@@ -340,7 +340,7 @@ fn close_buffer_from_script_refuses_unsaved_changes() {
     assert!(
         has_error(
             &ed,
-            &format!("close-buffer!: {name} has unsaved changes. Use #:discard-unsaved #t")
+            &format!("{name} has unsaved changes. Use #:discard-unsaved #t")
         ),
         "errors: {:?}",
         error_log(&ed)
@@ -580,9 +580,9 @@ fn buffer_live_reflects_open_and_closed_state() {
         &mut ed,
         tmp.path(),
         r#"(define-typed-command! "probe" "" (lambda (bid)
-             (log! 'trace (string-append "before: " (to-string (buffer-live? bid))))
+             (log! 'trace (string-append "before: " (text-of (buffer-live? bid))))
              (close-buffer! bid)
-             (log! 'trace (string-append "after: " (to-string (buffer-live? bid))))))"#,
+             (log! 'trace (string-append "after: " (text-of (buffer-live? bid))))))"#,
     );
     type_cmd(&mut ed, ":probe");
 

@@ -1,24 +1,5 @@
 ;;; core:markdown — queries.scm. See docs/elements.md.
 
-(provide md-preview/block-query md-preview/inline-query md-preview/atx-levels md-preview/setext-levels
-         md-preview/capture-start md-preview/capture-end md-preview/capture-before? md-preview/lines-of
-         md-preview/range-span md-preview/line-span md-preview/inside? md-preview/innermost md-preview/line-slice
-         md-preview/blank? md-preview/all? md-preview/distinct
-         md-preview/selection-span md-preview/span-lines md-preview/span-range
-         md-preview/skip-while md-preview/skip-blanks md-preview/blank-from?
-         md-preview/edit md-preview/insert
-         md-preview/quote-cols md-preview/bucket md-preview/extent
-         md-preview/conceal md-preview/conceal-start md-preview/conceal-end md-preview/conceal-text
-         md-preview/conceal-scope md-preview/conceal-reveal md-preview/conceal->hash md-preview/hidden-revealing
-         md-preview/conceal-before? md-preview/shown-text md-preview/group md-preview/runs-of md-preview/runs md-preview/children
-         md-preview/child md-preview/captured
-         md-preview/group-by md-preview/unchecked-box md-preview/checked-box
-         md-preview/start-col md-preview/end-col md-preview/capture-line md-preview/line-end
-         md-preview/task-box md-preview/marker md-preview/text-col md-preview/line-slicer md-preview/level-capture
-         md-preview/heading-text-start md-preview/setext-underline-char md-preview/underline-run
-         md-headings/closing-cols md-headings/atx-query md-headings/setext-query md-headings/skip-query
-         md-lists/query md-lists/numbered-query)
-
 (define md-preview/atx-levels '(1 2 3 4 5 6))
 (define md-preview/setext-levels '(1 2))
 
@@ -34,7 +15,7 @@
 
 ;;; `lines` with each run of equal neighbours kept once.
 (define (md-preview/distinct lines)
-  (reverse (foldl (lambda (line kept) (if (and (pair? kept) (equal? (car kept) line)) kept (cons line kept)))
+  (reverse (fold (lambda (line kept) (if (and (pair? kept) (equal? (car kept) line)) kept (cons line kept)))
                   '()
                   lines)))
 
@@ -44,10 +25,10 @@
 
 ;;; The lines the ascending `spans`, `md-preview/lines-of` pairs, cover, each once, ascending.
 (define (md-preview/span-lines spans)
-  (md-preview/distinct (call! "stdlib/concat" (map (lambda (span) (range (car span) (cdr span))) spans))))
+  (md-preview/distinct (concatenate (map (lambda (span) (iota (- (cdr span) (car span)) (car span))) spans))))
 
 ;;; `span`, a `md-preview/lines-of` pair, as a range of `'start-line` and exclusive `'end-line`.
-(define (md-preview/span-range span) (hash 'start-line (car span) 'end-line (cdr span)))
+(define (md-preview/span-range span) (hashmap (make-default-comparator) 'start-line (car span) 'end-line (cdr span)))
 
 (define (md-preview/range-span line-of start end)
   (md-preview/span-range (md-preview/lines-of line-of start end)))
@@ -61,7 +42,7 @@
 
 ;;; The item of `items` whose capture, `(capture-of item)`, is the innermost holding chars `[start, end)`, or `#f`.
 (define (md-preview/innermost items start end capture-of)
-  (foldl (lambda (item best)
+  (fold (lambda (item best)
            (let ([capture (capture-of item)])
              (if (and (<= (md-preview/capture-start capture) start)
                       (<= end (md-preview/capture-end capture))
@@ -73,12 +54,14 @@
 
 (define (md-preview/blank? c) (or (char=? c #\space) (char=? c #\tab)))
 
-(define (md-preview/all? pred? items) (not (findf (lambda (item) (not (pred? item))) items)))
+(define (md-preview/all? pred? items) (not (find (lambda (item) (not (pred? item))) items)))
 
 (define (md-preview/skip-while text col keep?)
   (if (and (< col (string-length text)) (keep? (string-ref text col)))
       (md-preview/skip-while text (+ col 1) keep?)
       col))
+
+(define (md-preview/digit? c) (char<=? #\0 c #\9))
 
 (define (md-preview/skip-blanks text col)
   (md-preview/skip-while text col md-preview/blank?))
@@ -86,7 +69,7 @@
 (define (md-preview/blank-from? text col)
   (= (md-preview/skip-blanks text col) (string-length text)))
 
-(define (md-preview/edit start end text) (hash 'start-char start 'end-char end 'text text))
+(define (md-preview/edit start end text) (hashmap (make-default-comparator) 'start-char start 'end-char end 'text text))
 
 (define (md-preview/insert at text) (md-preview/edit at at text))
 
@@ -129,7 +112,14 @@
   ((md-preview/line-slicer (line-info (line-of start))) start end))
 
 ;;; A conceal, `text`, `scope` and `reveal` being the `set-conceals!` keys, each `#f` when absent.
-(struct md-preview/conceal (start end text scope reveal))
+(define-record-type <md-preview/conceal>
+  (md-preview/conceal start end text scope reveal)
+  md-preview/conceal?
+  (start md-preview/conceal-start)
+  (end md-preview/conceal-end)
+  (text md-preview/conceal-text)
+  (scope md-preview/conceal-scope)
+  (reveal md-preview/conceal-reveal))
 
 ;;; `c` as the hash `set-conceals!` takes, its absent keys left out.
 (define (md-preview/conceal->hash c)
@@ -141,14 +131,14 @@
     (cond
       [(not text)
        (if reveal
-           (hash 'start-char start 'end-char end 'reveal reveal)
-           (hash 'start-char start 'end-char end))]
+           (hashmap (make-default-comparator) 'start-char start 'end-char end 'reveal reveal)
+           (hashmap (make-default-comparator) 'start-char start 'end-char end))]
       [(not scope)
        (if reveal
-           (hash 'start-char start 'end-char end 'text text 'reveal reveal)
-           (hash 'start-char start 'end-char end 'text text))]
-      [reveal (hash 'start-char start 'end-char end 'text text 'scope scope 'reveal reveal)]
-      [else (hash 'start-char start 'end-char end 'text text 'scope scope)])))
+           (hashmap (make-default-comparator) 'start-char start 'end-char end 'text text 'reveal reveal)
+           (hashmap (make-default-comparator) 'start-char start 'end-char end 'text text))]
+      [reveal (hashmap (make-default-comparator) 'start-char start 'end-char end 'text text 'scope scope 'reveal reveal)]
+      [else (hashmap (make-default-comparator) 'start-char start 'end-char end 'text text 'scope scope)])))
 
 (define (md-preview/hidden-revealing captures reveal)
   (map (lambda (c) (md-preview/conceal (md-preview/capture-start c) (md-preview/capture-end c) #f #f reveal))
@@ -173,21 +163,21 @@
 
 ;;; `items` in a hash by `(key item)`, each key's items in order.
 (define (md-preview/group-by key items)
-  (foldl (lambda (item groups)
+  (fold (lambda (item groups)
            (let ([k (key item)])
-             (hash-insert groups k (cons item (or (hash-try-get groups k) '())))))
-         (hash)
+             (hashmap-set groups k (cons item (or (hashmap-ref/default groups k #f) '())))))
+         (hashmap (make-default-comparator))
          (reverse items)))
 
 (define (md-preview/group matches)
   (md-preview/group-by (lambda (run) (car (car run))) (md-preview/runs matches)))
 
 (define (md-preview/runs-of groups name)
-  (or (hash-try-get groups name) '()))
+  (or (hashmap-ref/default groups name #f) '()))
 
 ;;; Per run of adjacent matches with one first entry, `(head . tails)`: that entry, and each match's other entries.
 (define (md-preview/runs matches)
-  (foldl (lambda (m runs)
+  (fold (lambda (m runs)
            (if (and (pair? runs) (equal? (car (car runs)) (car m)))
                (cons (cons (car m) (cons (cdr m) (cdr (car runs)))) (cdr runs))
                (cons (list (car m) (cdr m)) runs)))
@@ -199,7 +189,7 @@
 
 ;;; The second entry of the first match in `run` that has one, or `#f`.
 (define (md-preview/child run)
-  (let ([tail (findf pair? (cdr run))]) (and tail (car tail))))
+  (let ([tail (find pair? (cdr run))]) (and tail (car tail))))
 
 (define (md-preview/captured groups name)
   (map car (md-preview/runs-of groups name)))
@@ -258,7 +248,7 @@
 
 ;;; The columns of `text`'s closing `#` run with the blanks around it, past column `open-end`, or #f.
 (define (md-headings/closing-cols text open-end)
-  (let* ([end (string-length (trim-end text))]
+  (let* ([end (string-length (string-trim-right text))]
          [run (md-headings/skip-back text end open-end (lambda (c) (char=? c #\#)))])
     (and (< run end)
          (or (= run open-end) (md-preview/blank? (string-ref text (- run 1))))

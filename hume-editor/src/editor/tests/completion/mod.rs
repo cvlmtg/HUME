@@ -1,4 +1,4 @@
-//! Completion, end to end through the real seams: a Steel source registered
+//! Completion, end to end through the real seams: a script source registered
 //! with `register-completion-source!`, invoked by `completion-trigger`
 //! (Ctrl-Space) or a trigger char, answering with `completion-emit!`; the
 //! `:` line's native sources on Tab. One helper set here, one file per

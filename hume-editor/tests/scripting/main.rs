@@ -13,8 +13,8 @@ use hume_core::{BindMode, BufferId, PaneHandle};
 use hume_platform::dirs::Dirs;
 use hume_scripting::*;
 
-fn host() -> ScriptingHost {
-    ScriptingHost::for_testing(&Dirs::none())
+fn host() -> SchemeHost {
+    hume::testing::script_host(&Dirs::none())
 }
 
 /// Real `runtime/scheme/prelude.scm` source, read fresh per call so these tests

@@ -1,17 +1,16 @@
 ;;; core:lsp/format.scm — textDocument/formatting / rangeFormatting /
 ;;; rangesFormatting. See docs/features.md.
 
-(require "helpers.scm")
-
 (define lsp/format-max-ranges
   (call! "stdlib/config-integer" "core:lsp" (plugin-config) 'format-max-ranges 16 1))
 
 (define (lsp/format-options pane)
-  (hash "tabSize" (get-buffer-option pane "indent-width")
-        "insertSpaces" (equal? (get-buffer-option pane "indent-style") "soft")))
+  (hashmap (make-default-comparator)
+           "tabSize" (get-buffer-option pane "indent-width")
+           "insertSpaces" (equal? (get-buffer-option pane "indent-style") "soft")))
 
 (define (lsp/format-edits res)
-  (if (void? res) (list) (json-list res)))
+  (if (eq? res 'null) (list) (json-list res)))
 
 ;; Sends one `rangeFormatting` request per range to `server` and, once all
 ;; have answered, hands `apply!` every answer's edits, or `fail!` the first
@@ -22,16 +21,16 @@
       (map (lambda (range)
              (lambda (key done)
                (lsp-request! pane "textDocument/rangeFormatting"
-                 (hash "textDocument" td "range" range "options" opts)
+                 (hashmap (make-default-comparator) "textDocument" td "range" range "options" opts)
                  done
                  #:to server
                  #:allow-stale #t)))
            ranges)
       (lambda (answers)
-        (let ((failed (call! "stdlib/find" car answers)))
+        (let ((failed (find car answers)))
           (if failed
               (fail! (car failed))
-              (apply! (call! "stdlib/concat"
+              (apply! (concatenate
                         (map (lambda (answer) (lsp/format-edits (cadr answer))) answers))))))
       #f)))
 
@@ -48,27 +47,26 @@
   (define (apply! edits)
     (if (null? edits)
         (unless quiet (log! 'info "Already formatted"))
-        (with-handler
-          (lambda (e) (log! 'error (string-append "lsp format: " (error-text e))))
+        (guard (e (#t (log! 'error (string-append "lsp format: " (error-text e)))))
           (apply-text-edits! pane edits #:expect-generation gen)))
     (finish!))
   (define (on-answer err res)
     (if err (fail! err) (apply! (lsp/format-edits res))))
   (define route
     (lsp-route pane #:method (if get-ranges "textDocument/rangeFormatting" "textDocument/formatting")))
-  (define (document) (hash-ref (lsp-document-params pane) "textDocument"))
+  (define (document) (hashmap-ref (lsp-document-params pane) "textDocument"))
   (cond
-    ((hash-ref route 'err)
+    ((hashmap-ref route 'err)
      (unless quiet
-       (lsp/report-error! (if get-ranges "range formatting" "format") (hash-ref route 'err)))
+       (lsp/report-error! (if get-ranges "range formatting" "format") (hashmap-ref route 'err)))
      (finish!))
     ((not get-ranges)
      (lsp-request! pane "textDocument/formatting"
-       (hash "textDocument" (document) "options" (lsp/format-options pane))
+       (hashmap (make-default-comparator) "textDocument" (document) "options" (lsp/format-options pane))
        on-answer
        #:allow-stale #t))
     (else
-     (let* ((server (car (hash-ref route 'servers)))
+     (let* ((server (car (hashmap-ref route 'servers)))
             (td (document))
             (ranges (get-ranges))
             (n (length ranges)))
@@ -78,7 +76,7 @@
                (lsp/cap-flag? (lsp-capability server #:method "textDocument/rangeFormatting")
                               "rangesSupport"))
           (lsp-request! pane "textDocument/rangesFormatting"
-            (hash "textDocument" td "ranges" ranges "options" (lsp/format-options pane))
+            (hashmap (make-default-comparator) "textDocument" td "ranges" ranges "options" (lsp/format-options pane))
             on-answer
             #:to server
             #:allow-stale #t))
@@ -95,7 +93,7 @@
   (cond
     ((selections-linewise? pane)
      (lsp/format-document! pane
-                           (lambda () (hash-ref (lsp-linewise-ranges-params pane) "ranges"))
+                           (lambda () (hashmap-ref (lsp-linewise-ranges-params pane) "ranges"))
                            #f
                            #f))
     ((selections-charwise? pane) (lsp/format-document! pane #f #f #f))

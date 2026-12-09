@@ -15,7 +15,7 @@ fn spawn_async_defaults_to_the_editor_cwd() {
         r#"
         (define-command! "go" "" (lambda ()
           (spawn-async! "pwd" '()
-            (lambda (result) (log! 'info (trim (hash-ref result 'stdout)))))))
+            (lambda (result) (log! 'info (string-trim-both (hashmap-ref result 'stdout)))))))
         "#,
     );
     call(&mut ed, "go");
@@ -39,7 +39,7 @@ fn spawn_async_joins_a_relative_cwd_onto_the_editor_cwd() {
         r#"
         (define-command! "go" "" (lambda ()
           (spawn-async! "pwd" '()
-            (lambda (result) (log! 'info (trim (hash-ref result 'stdout))))
+            (lambda (result) (log! 'info (string-trim-both (hashmap-ref result 'stdout))))
             #:cwd "sub")))
         "#,
     );
@@ -61,7 +61,7 @@ fn run_capture_defaults_to_the_editor_cwd() {
     let out = log_probe(
         &mut ed,
         tmp.path(),
-        r#"(trim (hash-ref (run-capture! "pwd" '()) 'stdout))"#,
+        r#"(string-trim-both (hashmap-ref (run-capture! "pwd" '()) 'stdout))"#,
     );
 
     assert_eq!(out, canonical(tmp.path()).to_str().unwrap());
@@ -101,7 +101,7 @@ fn picker_source_spawn_defaults_to_the_editor_cwd() {
         r#"
         (define tok #f)
         (define-typed-command! "go" "" (lambda (pane)
-          (set! tok (picker! pane '() (test-picker-keys (lambda (x) (void)))))))
+          (set! tok (picker! pane '() (test-picker-keys (lambda (x) (if #f #f)))))))
         (define-command! "spawn-it" "" (lambda ()
           (picker-source-spawn! tok "pwd" '())))
         "#,

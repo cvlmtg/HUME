@@ -492,11 +492,11 @@ fn buffer_read_only_is_true_for_a_plugin_view_only() {
     run_show_probe(
         &mut ed,
         r#"(let ((view (show-read-only-buffer! pane "report" "one\n")))
-             (log! 'info (string-append (to-string (buffer-read-only? pane)) " "
-                                        (to-string (buffer-read-only? view)))))"#,
+             (log! 'info (string-append (text-of (buffer-read-only? pane)) " "
+                                        (text-of (buffer-read-only? view)))))"#,
     );
 
-    assert_eq!(ed.state.status_msg.text(), Some("#false #true"));
+    assert_eq!(ed.state.status_msg.text(), Some("#f #t"));
 }
 
 #[test]
@@ -506,10 +506,10 @@ fn buffer_read_only_is_true_for_messages() {
     ed.execute_typed("messages", None).unwrap();
     run_show_probe(
         &mut ed,
-        r#"(log! 'info (to-string (buffer-read-only? pane)))"#,
+        r#"(log! 'info (text-of (buffer-read-only? pane)))"#,
     );
 
-    assert_eq!(ed.state.status_msg.text(), Some("#true"));
+    assert_eq!(ed.state.status_msg.text(), Some("#t"));
 }
 
 /// `switch-to-buffer!` and a cross-buffer `goto-location!` return the pane
@@ -523,7 +523,7 @@ fn pane_repointing_calls_return_the_pane_now_showing_the_target() {
         &mut ed,
         r#"(let* ((view (show-read-only-buffer! pane "report" "one\n"))
                   (back (switch-to-buffer! view pane))
-                  (view-again (goto-location! back (hash 'target view 'char-offset 0))))
+                  (view-again (goto-location! back (hashmap (make-default-comparator) 'target view 'char-offset 0))))
              (log! 'info (string-append (buffer-name back) "|" (buffer-name view-again))))"#,
     );
 

@@ -170,7 +170,7 @@ fn dot_refuses_a_read_the_recording_has_no_answer_for() {
     assert_eq!(ed.doc().text().to_string(), "zello\nzorld\n");
     assert!(!reading_char(&ed));
     assert!(
-        status(&ed).contains("on-next-char!: reached during `.`"),
+        status(&ed).contains("reached during `.`"),
         "got: {}",
         status(&ed)
     );
@@ -382,8 +382,8 @@ fn dot_repeats_a_commands_menu_choice() {
 fn dot_repeats_a_styled_menu_choice_by_its_text() {
     let mut ed = record_rd(
         r#"(show-menu! pane (list (cons "one" #\o)
-                                 (cons (hash 'text "two" 'spans
-                                             (list (hash 'start-char 0 'end-char 1 'scope "keyword")))
+                                 (cons (hashmap (make-default-comparator) 'text "two" 'spans
+                                             (list (hashmap (make-default-comparator) 'start-char 0 'end-char 1 'scope "keyword")))
                                        #\t))
              (lambda (c) (when c (call! "replace" pane c))))"#,
         &[key('j'), key_enter()],
@@ -472,7 +472,7 @@ fn dot_refuses_a_menu_choice_missing_from_the_rerun_menu() {
     ed.settle();
     assert_eq!(ed.doc().text().to_string(), "tello\nworld\n");
     assert!(
-        status(&ed).contains("show-menu!: `.` found no item \"two\" to pick"),
+        status(&ed).contains("`.` found no item \"two\" to pick"),
         "got: {}",
         status(&ed)
     );

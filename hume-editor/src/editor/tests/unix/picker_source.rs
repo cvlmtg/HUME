@@ -1,6 +1,6 @@
 //! `picker-source-spawn!`'s Rust-side half: drives
 //! `PickerSession::attach_source`/`Editor::drain_picker_source`
-//! directly (no Steel involved; see `picker_source_script.rs` for the
+//! directly (no Scheme involved; see `picker_source_script.rs` for the
 //! end-to-end builtin coverage), so these are unix-only (`sh`/`sleep`).
 
 use super::*;
@@ -251,7 +251,7 @@ fn replacing_the_session_kills_the_previous_source_child() {
         .attach_source(source, vec![0]);
 
     // A fresh `open_picker` call replaces (and, via `close_picker`, drops)
-    // whatever session was open, same as a second `picker!` from Steel.
+    // whatever session was open, same as a second `picker!` from Scheme.
     open_test_picker(&mut ed, &[]);
 
     assert!(

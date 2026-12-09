@@ -393,7 +393,7 @@ impl Editor {
     }
 
     /// Commits every parked write with no hold left. Run each pass of
-    /// `drain_pending_work`, since a `done` can come from any Steel session.
+    /// `drain_pending_work`, since a `done` can come from any script session.
     pub(super) fn commit_ready_writes(&mut self) {
         for bid in self.state.pending_writes.ready() {
             self.commit_pending_write(bid);

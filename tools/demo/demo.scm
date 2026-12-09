@@ -17,7 +17,7 @@
   (let loop ([lines lines] [line 0] [found '()])
     (cond
       [(null? lines) (reverse found)]
-      [(starts-with? (car lines) "## ")
+      [(string-prefix? "## " (car lines))
        (loop (cdr lines)
              (+ line 1)
              (cons (cons line (substring (car lines) 3 (string-length (car lines)))) found))]
@@ -34,4 +34,5 @@
           (error "demo-toc: the buffer has no ## heading")
           (let ([at (line->char-offset pane (car (car headings)))]
                 [toc (string-append (apply string-append (map demo/entry headings)) "\n")])
-            (edit-text! pane (list (hash 'start-char at 'end-char at 'text toc))))))))
+            (edit-text! pane (list (hashmap (make-default-comparator)
+                                            'start-char at 'end-char at 'text toc))))))))

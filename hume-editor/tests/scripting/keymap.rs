@@ -291,7 +291,7 @@ fn bind_keys_without_prelude_fails_gracefully() {
         .eval_source(r#"(bind-keys! 'normal ("z" "move-left"))"#, &mut mock)
         .unwrap_err();
 
-    // Steel reports an unbound identifier or similar error; the editor survives.
+    // The evaluation reports an unbound variable or a similar error; the editor survives.
     assert!(
         !err.is_empty(),
         "using bind-keys! without prelude must return an error"

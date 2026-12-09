@@ -5,7 +5,7 @@
 // place (`RealRuntimeDirs`).
 //
 // Not on Windows: Scheme require strings embed OS paths; backslashes are not
-// escaped in Steel string literals (same constraint as tests/plugins.rs).
+// escaped in Scheme string literals (same constraint as tests/plugins.rs).
 
 use std::path::Path;
 
@@ -209,8 +209,8 @@ fn an_edit_that_shifts_rows_without_changing_the_line_count_asks_again() {
         &mut ed,
         tmp.path(),
         r#"(define-typed-command! "shift-rows" "" (lambda (pane)
-             (edit-text! pane (list (hash 'start-char 0 'end-char 12 'text "")
-                                    (hash 'start-char 25 'end-char 25 'text "x\n")))))"#,
+             (edit-text! pane (list (hashmap (make-default-comparator) 'start-char 0 'end-char 12 'text "")
+                                    (hashmap (make-default-comparator) 'start-char 25 'end-char 25 'text "x\n")))))"#,
     );
     type_cmd(&mut ed, ":shift-rows");
     settle_until_idle(&mut ed);

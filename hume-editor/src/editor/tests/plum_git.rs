@@ -103,7 +103,7 @@ fn install_errors(origin: &std::path::Path, data_dir: &std::path::Path, args: &s
     let mut ed = plum_editor(
         data_dir,
         &format!(
-            r#"(require {})
+            r#"(include {})
                (define-typed-command! "test-install-repo" ""
                  (lambda () (plum/install-repo! {} {} {args}))
                  #:inline-output #t)"#,
@@ -360,7 +360,7 @@ fn plum_install_runs_its_build_on_the_new_clone_before_it_lands() {
     let dest = install_ok(
         origin.path(),
         data_tmp.path(),
-        r#"#f #:build (lambda (dir) (call! "stdlib/write-file!" (path-join dir "built") "yes"))"#,
+        r#"#f #:build (lambda (dir) (write-file! (path-join dir "built") "yes"))"#,
     );
 
     let built = std::fs::read_to_string(dest.join("built")).unwrap();
@@ -380,7 +380,7 @@ fn plum_install_whose_build_fails_keeps_the_old_clone() {
         origin.path(),
         data_tmp.path(),
         &format!(
-            r#"#f #:build (lambda (dir) (call! "stdlib/write-file!" {} "") (error "build failed"))"#,
+            r#"#f #:build (lambda (dir) (write-file! {} "") (error "build failed"))"#,
             script_path(&marker)
         ),
     );

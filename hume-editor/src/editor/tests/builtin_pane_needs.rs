@@ -1,4 +1,4 @@
-// What each pane-taking builtin checks of its pane value, through a real
+// What each pane-taking procedure checks of its pane value, through a real
 // editor: the shown/focused check runs only here, at the host method that
 // acts through the pane.
 
@@ -39,7 +39,7 @@ fn only_a_focused_need_refuses_an_unfocused_pane() {
     for (name, need, expr) in pane_probes() {
         let ed = run_on_split(UNFOCUSED, expr);
         assert_eq!(
-            has_error(&ed, &format!("{name}: {REFUSAL}")),
+            has_error(&ed, REFUSAL),
             need == PaneNeed::Focused,
             "{name}: {:?}",
             error_log(&ed)
@@ -56,7 +56,7 @@ fn only_a_shown_or_focused_need_refuses_a_pane_on_another_buffer() {
     for (name, need, expr) in pane_probes() {
         let ed = run_on_split(STALE, expr);
         assert_eq!(
-            has_error(&ed, &format!("{name}: {REFUSAL}")),
+            has_error(&ed, REFUSAL),
             matches!(need, PaneNeed::Shown | PaneNeed::Focused),
             "{name}: {:?}",
             error_log(&ed)
@@ -71,31 +71,28 @@ fn a_malformed_argument_is_reported_before_a_pane_refusal() {
     let cases = [
         (
             r#"(show-popup! p "x" #:kind 'bogus)"#,
-            "show-popup!: #:kind: must be",
+            "#:kind: expected 'sticky or 'scrollable bogus",
         ),
         (
             r#"(insert-key! p "a b")"#,
-            "insert-key!: key: key spec 'a b' must name exactly one key",
+            "key: key spec 'a b' must name exactly one key",
         ),
         (
-            r#"(goto-location! p (hash 'target "x.txt" 'char-offset 0))"#,
-            "goto-location!: a path target takes 'line and 'char-col, not 'char-offset",
+            r#"(goto-location! p (hashmap (make-default-comparator) 'target "x.txt" 'char-offset 0))"#,
+            "a path target takes 'line and 'char-col, not 'char-offset",
         ),
-        (
-            "(prompt! p 42 (lambda (s) s))",
-            "prompt!: label: expected a string",
-        ),
+        ("(prompt! p 42 (lambda (s) s))", "label: expected a string"),
         (
             "(picker! p (list) (test-picker-keys (lambda (i) i)) #:prompt 42)",
-            "picker!: #:prompt: expected a string",
+            "#:prompt: expected a string",
         ),
         (
             "(goto-revision! p -1)",
-            "goto-revision!: expected a non-negative integer",
+            "revision: expected a non-negative exact integer -1",
         ),
         (
             r#"(show-menu! p (list (cons "a" 'a)) 42)"#,
-            "show-menu!: expected a callable, got 42",
+            "on-select: expected a procedure 42",
         ),
     ];
     for (expr, message) in cases {

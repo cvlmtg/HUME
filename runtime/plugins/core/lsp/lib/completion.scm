@@ -1,7 +1,5 @@
 ;;; core:lsp/completion.scm — textDocument/completion. See docs/features.md.
 
-(require "helpers.scm")
-
 ;; ── The source ───────────────────────────────────────────────────────────────
 
 (define lsp/completion-key (lsp-supersede-key))

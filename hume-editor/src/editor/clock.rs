@@ -25,6 +25,18 @@ struct Held {
     wall: SystemTime,
 }
 
+/// Scripts read the editor's time: `current-jiffy` and `current-second` stop
+/// and move with a clock a test holds.
+impl hume_scripting::ScriptClock for Clock {
+    fn now(&self) -> Instant {
+        Clock::now(self)
+    }
+
+    fn wall_now(&self) -> SystemTime {
+        Clock::wall_now(self)
+    }
+}
+
 impl Clock {
     /// The current monotonic time.
     pub(crate) fn now(&self) -> Instant {

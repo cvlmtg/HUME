@@ -55,7 +55,7 @@ fn arity1_list_command_accepts_list_arg() {
     );
 }
 
-/// `(load-plugin! …)` raises a Steel error when called from a command body
+/// `(load-plugin! …)` raises a script error when called from a command body
 /// (`EvalMode::Command`): the `RunState::require_top_level` gate rejects it.
 #[test]
 fn load_plugin_runtime_guard_fires() {

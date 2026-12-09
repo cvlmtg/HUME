@@ -31,7 +31,7 @@ fn set_cwd_into_a_directory_the_process_cannot_enter_raises_and_moves_nothing() 
         format!(
             r#"(define-command! "probe" ""
                  (lambda ()
-                   (let ((outcome (with-handler (lambda (err) "raised")
+                   (let ((outcome (guard (err (#t "raised"))
                                     (begin (set-cwd! "{}") "moved"))))
                      (call-with-output-file "{}"
                        (lambda (port) (write-string (string-append outcome "|" (cwd)) port))))))

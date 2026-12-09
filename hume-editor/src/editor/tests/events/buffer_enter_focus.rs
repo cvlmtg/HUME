@@ -14,10 +14,9 @@ use super::*;
 #[test]
 fn startup_buffer_fires_on_buffer_enter_on_the_first_settle() {
     use crate::testing::MockHost;
-    use hume_scripting::ScriptingHost;
 
     let mut ed = editor_from("-[a]>b\n");
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     let mut mock = MockHost::new();
     host.eval_source(
         r#"(register-hook! 'on-buffer-enter (lambda (bid) (log! 'trace "entered")))"#,
@@ -45,17 +44,16 @@ fn startup_buffer_fires_on_buffer_enter_on_the_first_settle() {
 
 /// A `settle()` with no focus change since the last one must not raise a
 /// fresh `OnBufferEnter`. An unconditional fire would mean a `stat` (via
-/// its Rust reaction) and a Steel call on every idle frame.
+/// its Rust reaction) and a script call on every idle frame.
 ///
 /// The `last_entered_buffer` comparison in `Editor::detect_buffer_enter` is
 /// what keeps it quiet.
 #[test]
 fn settle_with_no_focus_change_raises_no_further_on_buffer_enter() {
     use crate::testing::MockHost;
-    use hume_scripting::ScriptingHost;
 
     let mut ed = editor_from("-[a]>b\n");
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     let mut mock = MockHost::new();
     host.eval_source(
         r#"(register-hook! 'on-buffer-enter (lambda (bid) (log! 'trace "entered")))"#,
@@ -85,17 +83,16 @@ fn settle_with_no_focus_change_raises_no_further_on_buffer_enter() {
 
 /// Two switches queued back to back with no `settle()` between them (the
 /// shape of a hook or async callback chaining a further switch mid-drain, or
-/// several Steel effects landing in one batch) must coalesce into a single
+/// several Scheme effects landing in one batch) must coalesce into a single
 /// `OnBufferEnter`, for the *final* buffer, not one per intermediate write.
 /// The diff is taken against `last_entered_buffer`, not against every raw
 /// write to the focused pane or `pane.buffer_id`.
 #[test]
 fn consecutive_switches_before_settle_coalesce_into_one_event_for_the_final_buffer() {
     use crate::testing::MockHost;
-    use hume_scripting::ScriptingHost;
 
     let mut ed = editor_from("-[a]>b\n");
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     let mut mock = MockHost::new();
     host.eval_source(
         r#"(register-hook! 'on-buffer-enter (lambda (bid) (log! 'trace "entered")))"#,
@@ -145,10 +142,9 @@ fn consecutive_switches_before_settle_coalesce_into_one_event_for_the_final_buff
 #[test]
 fn pane_focus_write_and_buffer_write_in_one_pass_coalesce_into_one_event() {
     use crate::testing::MockHost;
-    use hume_scripting::ScriptingHost;
 
     let mut ed = editor_from("-[a]>b\n");
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     let mut mock = MockHost::new();
     host.eval_source(
         r#"(register-hook! 'on-buffer-enter (lambda (bid) (log! 'trace "entered")))"#,
@@ -200,7 +196,7 @@ fn pane_focus_write_and_buffer_write_in_one_pass_coalesce_into_one_event() {
 /// the real host (`switch-to-buffer!`/`open-buffer!` are gated to
 /// `Command`/`PluginActivation` mode, unavailable to `MockHost`); both are
 /// legal from inside a fired hook, which runs under `Command` mode
-/// (`ScriptingHost::run_script_calls`).
+/// (`SchemeHost::run_script_calls`).
 ///
 /// A diff taken once before the drain loop would log only one "entered" and
 /// pick up the handler's own switch a `settle()` later.
@@ -213,7 +209,7 @@ fn handler_driven_switch_produces_a_second_on_buffer_enter_in_the_same_settle_ca
 
     let mut ed = editor_from("-[a]>b\n");
     let bid_before = ed.focused_buffer_id();
-    let mut host = hume_scripting::ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
@@ -257,16 +253,15 @@ fn handler_driven_switch_produces_a_second_on_buffer_enter_in_the_same_settle_ca
 /// mechanism, since regaining terminal focus may be relevant to every open
 /// buffer, not just the focused one.
 ///
-/// A missing raise site, a wrong Steel name, or a non-empty `into_script_args`
+/// A missing raise site, a wrong Scheme name, or a non-empty `into_script_args`
 /// payload would each break this test.
 #[test]
 fn on_focus_gained_fires_from_handle_input_and_settle_with_no_args() {
     use crate::testing::MockHost;
-    use hume_scripting::ScriptingHost;
     use termina::event::Event as TerminalEvent;
 
     let mut ed = editor_from("-[a]>b\n");
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     let mut mock = MockHost::new();
     host.eval_source(
         r#"(register-hook! 'on-focus-gained (lambda () (log! 'trace "focus-gained")))"#,
@@ -298,15 +293,14 @@ fn on_focus_gained_fires_from_handle_input_and_settle_with_no_args() {
 /// the same raise reached through the real shipped plugin's own handler.
 ///
 /// The raise has to exist, sit after the write (and off the buffer-scoped
-/// `apply_buffer` path), use the right Steel name, and pass the right pair
+/// `apply_buffer` path), use the right Scheme name, and pass the right pair
 /// through `into_script_args`.
 #[test]
 fn on_option_change_fires_key_and_value_after_a_set_global() {
     use crate::testing::MockHost;
-    use hume_scripting::ScriptingHost;
 
     let mut ed = editor_from("-[a]>b\n");
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     let mut mock = MockHost::new();
     host.eval_source(
         r#"(register-hook! 'on-option-change (lambda (key value)
@@ -335,10 +329,9 @@ fn on_option_change_fires_key_and_value_after_a_set_global() {
 #[test]
 fn on_option_change_passes_an_enum_value_as_its_name() {
     use crate::testing::MockHost;
-    use hume_scripting::ScriptingHost;
 
     let mut ed = editor_from("-[a]>b\n");
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     let mut mock = MockHost::new();
     host.eval_source(
         r#"(register-hook! 'on-option-change (lambda (key value)

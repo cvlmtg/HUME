@@ -191,7 +191,7 @@ pub(super) enum ExitCursor {
 /// Every later text change carries the pinned run
 /// (`InsertSession::carry_marks`); a cursor-motion command during the session
 /// clears it (`with_jump`, `jump_list.rs`). An entry command dispatched from
-/// inside an already-open session (a Steel `call!`, an Insert-mode
+/// inside an already-open session (a Scheme `call!`, an Insert-mode
 /// keybinding) replaces the run and the step-back flag the previous entry
 /// armed.
 pub(super) fn begin_typed_run(
@@ -307,7 +307,7 @@ pub(in crate::editor) fn end_insert_session(state: &mut EditorState, view: &Engi
 }
 
 /// The bookkeeping that runs when the `Insert` layer leaves the stack, for
-/// any reason (Esc, Ctrl-c, a mouse click, a Steel-triggered mode change),
+/// any reason (Esc, Ctrl-c, a mouse click, a script-triggered mode change),
 /// called from `EditorState::tear_down`'s `Insert` arm, never directly.
 /// Finalises the undo and typed-run state; does not itself touch the stack (the
 /// truncate that got here already removed the layer).
@@ -330,7 +330,7 @@ pub(in crate::editor) fn tear_down_insert(state: &mut EditorState, mut session: 
     // this function always removes `Completion` (running its own `tear_down`
     // arm) before it removes `Insert`, regardless of which of Insert's many
     // exit paths (Esc/Enter inside the session's own handler, Ctrl-c, a
-    // mouse click, a Steel-triggered mode change) triggered it. Nothing
+    // mouse click, a script-triggered mode change) triggered it. Nothing
     // completion-related belongs in this function.
     // Vim autoindent parity: trim the blanks that end a line this session
     // wrote whole (a blank auto-indented line, a continued comment left as

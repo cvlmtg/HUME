@@ -118,17 +118,17 @@ fn a_lazy_typed_commands_completer_works_under_a_differently_cased_name() {
     );
 }
 
-/// `call!` resolves a name inside the VM, where only mappable commands are
-/// reachable, so a typed-only lazy stub must not be activatable through
-/// `call!`: activating a plugin for a lookup that will miss again right after
-/// is a permanent side effect for a call that could never succeed.
+/// `call!` resolves a name among the mappable commands only, so a typed-only
+/// lazy stub must not be activatable through `call!`: activating a plugin for
+/// a lookup that will miss again right after is a permanent side effect for a
+/// call that could never succeed.
 #[test]
 fn call_bang_does_not_activate_a_typed_only_lazy_stub() {
     use hume_scripting::attribution::PluginId;
 
     let (ed, _dir) = setup_lazy_editor(
         r#"(declare-plugin! "user/tp" #:typed-commands '("bar"))
-           (with-handler (lambda (err) (log! 'info (to-string err))) (call! "bar"))"#,
+           (guard (err (#t (log! 'info (error-text err)))) (call! "bar"))"#,
         r#"(define-typed-command! "bar" "doc" (lambda () (+ 1 0)))"#,
     );
 
@@ -187,7 +187,7 @@ fn a_drawer_render_cannot_activate_a_plugin_and_leaves_it_declared() {
     let (mut ed, _dir) = setup_lazy_editor(
         r#"(declare-plugin! "user/tp" #:commands '("fmt-row"))
            (define-typed-command! "go" "" (lambda (pane)
-             (show-drawer-list! pane (list 1 2 3) (lambda (i tok) (begin))
+             (show-drawer-list! pane (list 1 2 3) (lambda (i tok) (if #f #f))
                #:render (lambda (rows budget) (map (lambda (k) (call! "fmt-row")) rows)))))"#,
         r#"(define-command! "fmt-row" "" (lambda () "row"))"#,
     );
@@ -368,15 +368,15 @@ fn failed_activation_does_not_leave_a_queued_lsp_registration() {
     );
 }
 
-/// A lazy plugin body that calls `%define-language!` (the builtin behind
-/// `define-language!`) is applied in the very same activation call:
+/// A lazy plugin body that calls `define-language!` is applied in the very
+/// same activation call:
 /// `apply_script_effects` drains `pending_language_regs` at runtime, not
 /// only at the `eval_init` boundary.
 #[test]
 fn lazy_plugin_defined_language_is_registered_on_activation() {
     let (mut ed, _dir) = setup_lazy_editor(
         r#"(declare-plugin! "user/tp" #:typed-commands '("bar"))"#,
-        r#"(%define-language! "foo" '() '() '())
+        r#"(define-language! "foo" '() '() '())
            (define-typed-command! "bar" "doc" (lambda () (+ 1 0)))"#,
     );
 
@@ -442,7 +442,7 @@ fn a_plugin_may_close_the_buffer_whose_language_activated_it() {
 #[test]
 fn a_buffer_closed_by_the_plugin_its_language_activates_announces_nothing() {
     let (mut ed, dir) = setup_lazy_editor(
-        r#"(%define-language! "rust" '("rs") '() '())
+        r#"(define-language! "rust" '("rs") '() '())
            (declare-plugin! "user/tp" #:languages '("rust"))"#,
         "(close-buffer! (focused-pane))",
     );
@@ -473,7 +473,7 @@ fn a_buffer_closed_by_the_plugin_its_language_activates_announces_nothing() {
 #[test]
 fn a_reload_whose_language_activates_a_plugin_that_closes_the_buffer() {
     let (mut ed, dir) = setup_lazy_editor(
-        r#"(%define-language! "python" '() '() '("python3"))
+        r#"(define-language! "python" '() '() '("python3"))
            (declare-plugin! "user/tp" #:languages '("python"))"#,
         "(close-buffer! (focused-pane))",
     );
@@ -644,7 +644,7 @@ fn lazy_stub_rejected_when_name_taken_by_eager_plugin() {
     .unwrap();
 
     let mut ed = editor_from("-[a]>b\n");
-    let mut host = ScriptingHost::for_testing(&Dirs {
+    let mut host = bare_host(&Dirs {
         data: Some(dir.path().to_path_buf()),
         ..Dirs::none()
     });
@@ -712,7 +712,7 @@ fn lazy_stub_collision_lazy_vs_lazy_raises_for_the_second() {
     .unwrap();
 
     let mut ed = editor_from("-[a]>b\n");
-    let mut host = ScriptingHost::for_testing(&Dirs {
+    let mut host = bare_host(&Dirs {
         data: Some(dir.path().to_path_buf()),
         ..Dirs::none()
     });

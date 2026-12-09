@@ -54,35 +54,35 @@ fn hover_caps() -> serde_json::Value {
 /// and anything else as `json`.
 const LOG_ONE: &str = r#"(lambda (err res)
   (log! 'warning (if err
-                  (string-append "err:" (hash-ref err 'message))
-                  (string-append "ok:" (cond ((string? res) res) ((void? res) "null") (else "json"))))))"#;
+                  (string-append "err:" (hashmap-ref err 'message))
+                  (string-append "ok:" (cond ((string? res) res) ((eq? res 'null) "null") (else "json"))))))"#;
 
 /// A callback logging `(err results)` as one Warning: each server's name
 /// and its error or answer, shown as [`LOG_ONE`] shows it, in order.
 const LOG_ALL: &str = r#"(lambda (err results)
   (log! 'warning
     (if err
-        (string-append "err:" (hash-ref err 'message))
+        (string-append "err:" (hashmap-ref err 'message))
         (apply string-append
           (map (lambda (r)
-                 (string-append (lsp-server-name (hash-ref r 'server)) "="
-                   (let ((e (hash-ref r 'err)))
+                 (string-append (lsp-server-name (hashmap-ref r 'server)) "="
+                   (let ((e (hashmap-ref r 'err)))
                      (if e
-                         (string-append "err:" (hash-ref e 'message))
-                         (let ((v (hash-ref r 'result)))
-                           (cond ((string? v) v) ((void? v) "null") (else "json")))))
+                         (string-append "err:" (hashmap-ref e 'message))
+                         (let ((v (hashmap-ref r 'result)))
+                           (cond ((string? v) v) ((eq? v 'null) "null") (else "json")))))
                    ";"))
                results)))))"#;
 
 /// Logs an `lsp-route` answer as one Warning: its servers' names, or
 /// `<kind>:<message>` and its (empty) server list when it reaches none.
 const LOG_ROUTE: &str = r#"(lambda (route)
-  (let ((err (hash-ref route 'err)))
+  (let ((err (hashmap-ref route 'err)))
     (log! 'warning
           (if err
-              (string-append (symbol->string (hash-ref err 'kind)) ":" (hash-ref err 'message)
-                             " " (to-string (hash-ref route 'servers)))
-              (to-string (map lsp-server-name (hash-ref route 'servers)))))))"#;
+              (string-append (symbol->string (hashmap-ref err 'kind)) ":" (hashmap-ref err 'message)
+                             " " (text-of (hashmap-ref route 'servers)))
+              (text-of (map lsp-server-name (hashmap-ref route 'servers)))))))"#;
 
 #[test]
 fn lsp_route_filters_by_capability_and_list_entry() {
@@ -94,7 +94,7 @@ fn lsp_route_filters_by_capability_and_list_entry() {
 (register-lsp-server! "ra-lint" #:command "ra-lint")
 (register-lsp-server! "ra-extra" #:command "ra-extra")"#,
             "\n",
-            r#"(set-language-servers! "rust" (list "rust-analyzer" (hash 'name "ra-lint" 'except-features '(hover)) "ra-extra"))"#
+            r#"(set-language-servers! "rust" (list "rust-analyzer" (hashmap (make-default-comparator) 'name "ra-lint" 'except-features '(hover)) "ra-extra"))"#
         )),
         {
             let (mut backend, _, _) = RecordingLspBackend::new();
@@ -106,7 +106,7 @@ fn lsp_route_filters_by_capability_and_list_entry() {
     );
 
     rig.probe(&format!("({LOG_ROUTE} (lsp-route pane #:feature 'hover))"));
-    rig.probe(r#"(log! 'warning (to-string (map lsp-server-name (lsp-servers pane))))"#);
+    rig.probe(r#"(log! 'warning (text-of (map lsp-server-name (lsp-servers pane))))"#);
 
     assert_eq!(
         rig.warnings(),
@@ -127,7 +127,7 @@ fn lsp_handles_agrees_with_route_for_every_server() {
 (register-lsp-server! "ra-lint" #:command "ra-lint")
 (register-lsp-server! "ra-extra" #:command "ra-extra")"#,
             "\n",
-            r#"(set-language-servers! "rust" (list "rust-analyzer" (hash 'name "ra-lint" 'except-features '(hover)) "ra-extra"))"#
+            r#"(set-language-servers! "rust" (list "rust-analyzer" (hashmap (make-default-comparator) 'name "ra-lint" 'except-features '(hover)) "ra-extra"))"#
         )),
         {
             let (mut backend, _, _) = RecordingLspBackend::new();
@@ -172,7 +172,7 @@ fn ranges_formatting_needs_ranges_support() {
     );
 
     rig.probe(&format!(
-        r#"(lsp-request! pane "textDocument/rangesFormatting" (hash "ranges" '()) {LOG_ONE})"#
+        r#"(lsp-request! pane "textDocument/rangesFormatting" (hashmap (make-default-comparator) "ranges" '()) {LOG_ONE})"#
     ));
 
     assert_eq!(
@@ -234,7 +234,7 @@ fn lsp_route_says_which_servers_are_still_starting() {
     let (backend, _, _) = RecordingLspBackend::new();
     let mut rig = LspRig::open(tmp.path(), spec("-[f]>n main() {}\n"), backend);
 
-    rig.probe(r#"(log! 'warning (to-string (map lsp-server-name (lsp-servers pane))))"#);
+    rig.probe(r#"(log! 'warning (text-of (map lsp-server-name (lsp-servers pane))))"#);
     rig.probe(&format!("({LOG_ROUTE} (lsp-route pane #:feature 'hover))"));
 
     assert_eq!(
@@ -282,10 +282,7 @@ fn lsp_route_needs_a_feature_or_a_method() {
 
     assert!(rig.warnings().is_empty());
     let log = rig.ed.state.message_log.format_for_display();
-    assert!(
-        log.contains("lsp-route: give #:feature or #:method"),
-        "{log}"
-    );
+    assert!(log.contains("give #:feature or #:method"), "{log}");
 }
 
 #[test]
@@ -306,7 +303,7 @@ fn lsp_route_rejects_an_unknown_feature() {
 
     assert!(rig.warnings().is_empty());
     let log = rig.ed.state.message_log.format_for_display();
-    assert!(log.contains("lsp-route: #:feature"), "{log}");
+    assert!(log.contains("#:feature"), "{log}");
 }
 
 #[test]
@@ -343,7 +340,7 @@ fn request_without_a_route_goes_to_the_first_running_server() {
     );
 
     rig.probe(&format!(
-        r#"(lsp-request! pane "custom/ping" (hash) {LOG_ONE})"#
+        r#"(lsp-request! pane "custom/ping" (hashmap (make-default-comparator)) {LOG_ONE})"#
     ));
 
     assert_eq!(rig.requests_to(RA, "custom/ping").len(), 1);
@@ -449,7 +446,7 @@ fn resolve_to_a_server_without_a_resolve_provider_is_unsupported() {
     );
 
     rig.probe(&format!(
-        r#"(lsp-request! pane "codeAction/resolve" (hash "title" "t") {LOG_ONE}
+        r#"(lsp-request! pane "codeAction/resolve" (hashmap (make-default-comparator) "title" "t") {LOG_ONE}
              #:to (cadr (lsp-servers pane)))"#
     ));
 
@@ -521,7 +518,7 @@ fn all_delivers_once_in_input_order() {
     );
 
     rig.probe(&format!(
-        r#"(lsp-request-all! pane "custom/ping" (hash) {LOG_ALL})"#
+        r#"(lsp-request-all! pane "custom/ping" (hashmap (make-default-comparator)) {LOG_ALL})"#
     ));
 
     assert_eq!(
@@ -545,7 +542,7 @@ fn all_member_timeout_fills_slot() {
     rig.ed.state.settings.lsp_request_timeout_ms = 0;
 
     rig.probe(&format!(
-        r#"(lsp-request-all! pane "custom/ping" (hash) {LOG_ALL})"#
+        r#"(lsp-request-all! pane "custom/ping" (hashmap (make-default-comparator)) {LOG_ALL})"#
     ));
     rig.ed.settle();
 
@@ -568,7 +565,7 @@ fn request_to_a_stopped_server_fills_its_slot_and_the_rest_still_answer() {
     );
 
     rig.eval(&format!(
-        r#"(define-typed-command! "send" "" (lambda (pane) (lsp-request-all! pane "custom/ping" (hash) {LOG_ALL})))"#
+        r#"(define-typed-command! "send" "" (lambda (pane) (lsp-request-all! pane "custom/ping" (hashmap (make-default-comparator)) {LOG_ALL})))"#
     ));
     type_cmd(&mut rig.ed, ":send");
     rig.stop("ra-lint");
@@ -599,7 +596,7 @@ fn all_stale_anchor_drops_whole_delivery_and_releases_tracked() {
     rig.eval(&format!(
         r#"(define-typed-command! "send" "" (lambda (pane)
              (set! *tok* (track-position! pane))
-             (lsp-request-all! pane "custom/ping" (hash) {LOG_ALL} #:tracked *tok*)))"#
+             (lsp-request-all! pane "custom/ping" (hashmap (make-default-comparator)) {LOG_ALL} #:tracked *tok*)))"#
     ));
     type_cmd(&mut rig.ed, ":send");
     rig.ed.feed_key(key('i'));
@@ -633,8 +630,8 @@ fn all_supersede_cancels_all_members() {
 
     rig.probe(&format!(
         r#"(let ((key (lsp-supersede-key)))
-             (lsp-request-all! pane "custom/ping" (hash) {LOG_ALL} #:supersede key)
-             (lsp-request-all! pane "custom/ping" (hash) {LOG_ALL} #:supersede key))"#
+             (lsp-request-all! pane "custom/ping" (hashmap (make-default-comparator)) {LOG_ALL} #:supersede key)
+             (lsp-request-all! pane "custom/ping" (hashmap (make-default-comparator)) {LOG_ALL} #:supersede key))"#
     ));
 
     assert_eq!(
@@ -665,8 +662,8 @@ fn requests_under_two_keys_do_not_cancel_each_other() {
     );
 
     rig.probe(&format!(
-        r#"(lsp-request! pane "custom/ping" (hash) {LOG_ONE} #:supersede (lsp-supersede-key))
-           (lsp-request! pane "custom/ping" (hash) {LOG_ONE} #:supersede (lsp-supersede-key))"#
+        r#"(lsp-request! pane "custom/ping" (hashmap (make-default-comparator)) {LOG_ONE} #:supersede (lsp-supersede-key))
+           (lsp-request! pane "custom/ping" (hashmap (make-default-comparator)) {LOG_ONE} #:supersede (lsp-supersede-key))"#
     ));
 
     assert_eq!(
@@ -695,8 +692,8 @@ fn an_unavailable_script_request_still_cancels_its_keys_holder() {
     rig.stop("ra-lint");
 
     rig.probe(&format!(
-        r#"(lsp-request! pane "custom/ping" (hash) {LOG_ONE} #:supersede *key*)
-           (lsp-request! pane "custom/ping" (hash) {LOG_ONE} #:supersede *key* #:to *lint*)"#
+        r#"(lsp-request! pane "custom/ping" (hashmap (make-default-comparator)) {LOG_ONE} #:supersede *key*)
+           (lsp-request! pane "custom/ping" (hashmap (make-default-comparator)) {LOG_ONE} #:supersede *key* #:to *lint*)"#
     ));
 
     let warnings = rig.warnings();
@@ -761,7 +758,7 @@ fn delivery_count_leak_check_after_stop() {
 
     rig.eval(&format!(
         r#"(define-typed-command! "send" "" (lambda (pane)
-             (lsp-request-all! pane "custom/ping" (hash) {LOG_ALL} #:supersede (lsp-supersede-key))))"#
+             (lsp-request-all! pane "custom/ping" (hashmap (make-default-comparator)) {LOG_ALL} #:supersede (lsp-supersede-key))))"#
     ));
     type_cmd(&mut rig.ed, ":send");
     rig.stop("rust-analyzer");
@@ -795,8 +792,8 @@ fn explicit_members_send_each_server_its_own_params() {
     rig.probe(&format!(
         r#"(let ((servers (lsp-servers pane)))
              (lsp-request-all! pane "custom/ping"
-               (list (cons (cadr servers) (hash "who" "lint"))
-                     (cons (car servers) (hash "who" "ra")))
+               (list (cons (cadr servers) (hashmap (make-default-comparator) "who" "lint"))
+                     (cons (car servers) (hashmap (make-default-comparator) "who" "ra")))
                {LOG_ALL}))"#
     ));
 
@@ -822,8 +819,8 @@ fn notify_defaults_to_every_running_attached_server() {
         ),
     );
 
-    rig.probe(r#"(lsp-notify! pane "custom/note" (hash "n" 1))"#);
-    rig.probe(r#"(lsp-notify! pane "custom/only" (hash) #:to (cadr (lsp-servers pane)))"#);
+    rig.probe(r#"(lsp-notify! pane "custom/note" (hashmap (make-default-comparator) "n" 1))"#);
+    rig.probe(r#"(lsp-notify! pane "custom/only" (hashmap (make-default-comparator)) #:to (cadr (lsp-servers pane)))"#);
 
     for sid in [RA, LINT] {
         assert_eq!(
@@ -884,8 +881,8 @@ fn doc_pos_for_another_buffer_fills_the_slot_with_an_error() {
 
     rig.probe(&format!(
         r#"(lsp-request! pane "custom/at"
-             (hash-insert (lsp-document-params pane)
-                          "position" (hash-ref (tracked-position-params *tok*) "position"))
+             (hashmap-set (lsp-document-params pane)
+                          "position" (hashmap-ref (tracked-position-params *tok*) "position"))
              {LOG_ONE})"#
     ));
 
@@ -964,8 +961,8 @@ fn one_key_from_two_buffers_cancels_neither() {
     rig.ed.drain_lsp();
 
     rig.probe(&format!(
-        r#"(lsp-request! *main* "custom/slow" (hash) {LOG_ONE} #:supersede *key*)
-           (lsp-request! pane "custom/slow" (hash) {LOG_ONE} #:supersede *key*)"#
+        r#"(lsp-request! *main* "custom/slow" (hashmap (make-default-comparator)) {LOG_ONE} #:supersede *key*)
+           (lsp-request! pane "custom/slow" (hashmap (make-default-comparator)) {LOG_ONE} #:supersede *key*)"#
     ));
 
     assert_eq!(rig.requests_to(RA, "custom/slow").len(), 2);
@@ -1043,7 +1040,7 @@ fn tracked_position_params_needs_no_server() {
     assert!(rig.attached().is_empty());
 
     rig.probe(
-        r#"(log! 'warning (if (hash-contains? (tracked-position-params (track-position! pane)) "position") "yes" "no"))"#,
+        r#"(log! 'warning (if (hashmap-contains? (tracked-position-params (track-position! pane)) "position") "yes" "no"))"#,
     );
 
     assert_eq!(rig.warnings(), vec!["yes".to_string()]);
@@ -1065,7 +1062,7 @@ fn unavailable_tracked_lifetime(request: &str) -> Vec<String> {
     rig.probe(&format!(
         r#"(begin
              (set! *tok* (track-position! pane))
-             ({request} pane "custom/ping" (hash)
+             ({request} pane "custom/ping" (hashmap (make-default-comparator))
                (lambda (err res)
                  (log! 'warning (if (tracked-position-params *tok*) "held" "released")))
                #:tracked *tok*))"#
@@ -1106,7 +1103,7 @@ fn drain_cap_releases_tracked_position_of_dropped_callback() {
         r#"(define *tok* #f)
            (define (ping-forever pane)
              (set! *tok* (track-position! pane))
-             (lsp-request! pane "custom/ping" (hash)
+             (lsp-request! pane "custom/ping" (hashmap (make-default-comparator))
                (lambda (err res) (ping-forever pane))
                #:tracked *tok*))"#,
     );
@@ -1134,7 +1131,7 @@ fn a_request_discarded_with_its_failed_code_releases_its_tracked_position() {
     rig.probe(
         r#"(begin
              (set! *tok* (track-position! pane))
-             (lsp-request! pane "custom/ping" (hash)
+             (lsp-request! pane "custom/ping" (hashmap (make-default-comparator))
                (lambda (err res) (log! 'warning "called"))
                #:tracked *tok*)
              (error "the code fails after queuing the request"))"#,
@@ -1176,9 +1173,9 @@ fn notification_hook_receives_server_handle() {
 /// `none`.
 const LOG_KIND: &str = r#"(lambda (err res)
   (log! 'warning (if err
-                  (string-append (symbol->string (hash-ref err 'kind))
-                                 (if (hash-contains? err 'code)
-                                     (string-append ":" (number->string (hash-ref err 'code)))
+                  (string-append (symbol->string (hashmap-ref err 'kind))
+                                 (if (hashmap-contains? err 'code)
+                                     (string-append ":" (number->string (hashmap-ref err 'code)))
                                      ""))
                   "none")))"#;
 
@@ -1214,7 +1211,7 @@ fn server_error_err_carries_kind_and_code() {
     );
 
     rig.probe(&format!(
-        r#"(lsp-request! pane "custom/ping" (hash) {LOG_KIND})"#
+        r#"(lsp-request! pane "custom/ping" (hashmap (make-default-comparator)) {LOG_KIND})"#
     ));
 
     assert_eq!(rig.warnings(), vec!["server:-32601".to_string()]);
@@ -1232,7 +1229,7 @@ fn stopped_err_is_tagged() {
         ),
     );
     rig.eval(&format!(
-        r#"(define-typed-command! "send" "" (lambda (pane) (lsp-request! pane "custom/ping" (hash) {LOG_KIND})))"#
+        r#"(define-typed-command! "send" "" (lambda (pane) (lsp-request! pane "custom/ping" (hashmap (make-default-comparator)) {LOG_KIND})))"#
     ));
     type_cmd(&mut rig.ed, ":send");
     rig.stop("rust-analyzer");
@@ -1255,7 +1252,7 @@ fn timeout_err_is_tagged() {
     rig.ed.state.settings.lsp_request_timeout_ms = 0;
 
     rig.probe(&format!(
-        r#"(lsp-request! pane "custom/ping" (hash) {LOG_KIND})"#
+        r#"(lsp-request! pane "custom/ping" (hashmap (make-default-comparator)) {LOG_KIND})"#
     ));
     rig.ed.settle();
 
@@ -1302,11 +1299,11 @@ fn per_server_member_not_attached_is_unavailable() {
 
     rig.probe(
         r#"(lsp-request-all! pane "custom/ping"
-             (list (cons (car (lsp-servers pane)) (hash)) (cons *lint* (hash)))
+             (list (cons (car (lsp-servers pane)) (hashmap (make-default-comparator))) (cons *lint* (hashmap (make-default-comparator))))
              (lambda (err results)
-               (log! 'warning (to-string (map (lambda (r)
-                                             (let ((e (hash-ref r 'err)))
-                                               (if e (symbol->string (hash-ref e 'kind)) "ok")))
+               (log! 'warning (text-of (map (lambda (r)
+                                             (let ((e (hashmap-ref r 'err)))
+                                               (if e (symbol->string (hashmap-ref e 'kind)) "ok")))
                                            results)))))"#,
     );
 
@@ -1329,7 +1326,7 @@ fn request_all_to_a_stopped_server(unavailable: &str) -> Vec<String> {
     rig.stop("ra-lint");
 
     rig.probe(&format!(
-        r#"(lsp-request-all! pane "custom/ping" (list (cons *lint* (hash))) {LOG_ALL}
+        r#"(lsp-request-all! pane "custom/ping" (list (cons *lint* (hashmap (make-default-comparator)))) {LOG_ALL}
              #:unavailable '{unavailable})"#
     ));
     rig.warnings()
@@ -1366,11 +1363,11 @@ fn per_server_request_keeps_its_feature_filter() {
 
     rig.probe(
         r#"(lsp-request-all! pane "textDocument/hover"
-             (map (lambda (s) (cons s (hash))) (lsp-servers pane))
+             (map (lambda (s) (cons s (hashmap (make-default-comparator)))) (lsp-servers pane))
              (lambda (err results)
-               (log! 'warning (to-string (map (lambda (r)
-                                             (let ((e (hash-ref r 'err)))
-                                               (if e (symbol->string (hash-ref e 'kind)) "ok")))
+               (log! 'warning (text-of (map (lambda (r)
+                                             (let ((e (hashmap-ref r 'err)))
+                                               (if e (symbol->string (hashmap-ref e 'kind)) "ok")))
                                            results)))))"#,
     );
     rig.ed.settle();
@@ -1392,7 +1389,7 @@ fn a_standard_method_is_routed_by_its_own_feature() {
     rig.ed.state.settings.lsp_request_timeout_ms = 0;
 
     rig.probe(&format!(
-        r#"(lsp-request-all! pane "textDocument/hover" (hash) {LOG_ALL})"#
+        r#"(lsp-request-all! pane "textDocument/hover" (hashmap (make-default-comparator)) {LOG_ALL})"#
     ));
     rig.ed.settle();
 
@@ -1417,7 +1414,7 @@ fn a_superseding_request_that_reaches_no_server_still_cancels_the_one_in_flight(
 
     rig.probe(&format!(
         r#"(let ((key (lsp-supersede-key)))
-             (lsp-request! pane "custom/ping" (hash) {LOG_ONE} #:supersede key)
+             (lsp-request! pane "custom/ping" (hashmap (make-default-comparator)) {LOG_ONE} #:supersede key)
              (lsp-request! pane "textDocument/hover" (lsp-position-params pane) {LOG_ONE} #:supersede key))"#
     ));
 
@@ -1438,7 +1435,7 @@ fn request_with_to_a_server_its_list_entry_excludes_names_the_exclusion() {
             r#"(register-lsp-server! "rust-analyzer" #:command "rust-analyzer")
 (register-lsp-server! "ra-lint" #:command "ra-lint")"#,
             "\n",
-            r#"(set-language-servers! "rust" (list "rust-analyzer" (hash 'name "ra-lint" 'except-features '(hover))))"#
+            r#"(set-language-servers! "rust" (list "rust-analyzer" (hashmap (make-default-comparator) 'name "ra-lint" 'except-features '(hover))))"#
         )),
         backend(
             initialize("utf-16", hover_caps()),
@@ -1509,27 +1506,20 @@ fn a_feature_on_a_standard_method_is_rejected_at_the_call() {
 
     rig.probe(
         r#"(for-each
-             (lambda (thunk) (log! 'warning (with-handler (lambda (e) (to-string e)) (thunk))))
+             (lambda (thunk) (log! 'warning (guard (e (#t (error-text e))) (thunk))))
              (list
-               (lambda () (lsp-request! pane "textDocument/hover" (hash) (lambda (err res) (begin)) #:feature 'completion))
-               (lambda () (lsp-request-all! pane "textDocument/hover" (hash) (lambda (err res) (begin)) #:feature 'completion))
-               (lambda () (lsp-notify! pane "textDocument/hover" (hash) #:feature 'completion))
+               (lambda () (lsp-request! pane "textDocument/hover" (hashmap (make-default-comparator)) (lambda (err res) (if #f #f)) #:feature 'completion))
+               (lambda () (lsp-request-all! pane "textDocument/hover" (hashmap (make-default-comparator)) (lambda (err res) (if #f #f)) #:feature 'completion))
+               (lambda () (lsp-notify! pane "textDocument/hover" (hashmap (make-default-comparator)) #:feature 'completion))
                (lambda () (lsp-route pane #:method "textDocument/hover" #:feature 'completion))))"#,
     );
 
     let warnings = rig.warnings();
     assert_eq!(warnings.len(), 4);
-    for (warning, verb) in warnings.iter().zip([
-        "lsp-request!",
-        "lsp-request-all!",
-        "lsp-notify!",
-        "lsp-route",
-    ]) {
-        assert!(
-            warning.contains(&format!(
-                "{verb}: textDocument/hover is a standard method of the 'hover feature; #:feature is for other methods"
-            )),
-            "{warning:?}"
+    for warning in &warnings {
+        assert_eq!(
+            warning,
+            "textDocument/hover is a standard method of the 'hover feature; #:feature is for other methods"
         );
     }
 }
@@ -1546,7 +1536,9 @@ fn a_feature_on_a_custom_method_still_routes_by_it() {
         ),
     );
 
-    rig.probe(r#"(lsp-notify! pane "custom/note" (hash) #:feature 'hover)"#);
+    rig.probe(
+        r#"(lsp-notify! pane "custom/note" (hashmap (make-default-comparator)) #:feature 'hover)"#,
+    );
 
     assert_eq!(rig.sent(RA, "custom/note").len(), 1);
     assert!(rig.sent(LINT, "custom/note").is_empty());
@@ -1564,7 +1556,7 @@ fn a_notification_of_a_standard_method_is_routed_by_its_feature() {
         ),
     );
 
-    rig.probe(r#"(lsp-notify! pane "textDocument/hover" (hash))"#);
+    rig.probe(r#"(lsp-notify! pane "textDocument/hover" (hashmap (make-default-comparator)))"#);
 
     assert_eq!(rig.sent(RA, "textDocument/hover").len(), 1);
     assert!(rig.sent(LINT, "textDocument/hover").is_empty());
@@ -1618,7 +1610,7 @@ fn one_delivery_can_mix_an_answer_a_timeout_and_a_stop() {
         ),
     );
     rig.eval(&format!(
-        r#"(define-typed-command! "send" "" (lambda (pane) (lsp-request-all! pane "custom/ping" (hash) {LOG_ALL})))"#
+        r#"(define-typed-command! "send" "" (lambda (pane) (lsp-request-all! pane "custom/ping" (hashmap (make-default-comparator)) {LOG_ALL})))"#
     ));
 
     type_cmd(&mut rig.ed, ":send");

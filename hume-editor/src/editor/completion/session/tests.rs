@@ -1,5 +1,5 @@
 //! The store on its own: slots, invocations, spans through edits, ranking
-//! (no editor, no Steel). The orchestration around it is covered by
+//! (no editor, no Scheme). The orchestration around it is covered by
 //! `editor/tests/completion/`.
 
 use super::super::super::line_input::LineInput;
@@ -25,7 +25,7 @@ fn items(labels: &[&str]) -> Vec<CompletionItem> {
     labels.iter().map(|l| item(l)).collect()
 }
 
-/// A registry with one Steel `Buffer` source per `(name, priority)`, all
+/// A registry with one Scheme `Buffer` source per `(name, priority)`, all
 /// `MatchKind::Fuzzy`, each with a `#:cancel`; no proc is called here.
 fn registry(sources: &[(&str, i64)]) -> SourceRegistry {
     let mut reg = SourceRegistry::with_defaults();
@@ -50,7 +50,7 @@ fn id_of(reg: &SourceRegistry, name: &str) -> BufferSourceId {
     reg.buffer_id_of(name).expect("registered")
 }
 
-/// [`registry`]'s `Minibuf` counterpart: one Steel source per name.
+/// [`registry`]'s `Minibuf` counterpart: one script source per name.
 fn minibuf_registry(sources: &[&str]) -> SourceRegistry {
     let mut reg = SourceRegistry::with_defaults();
     for name in sources {

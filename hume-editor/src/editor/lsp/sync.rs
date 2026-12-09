@@ -1,6 +1,6 @@
 //! Document sync: mirrors buffer text to every attached LSP server via
 //! `textDocument/didOpen` / `didChange` / `didSave` / `didClose`. Pure
-//! protocol, zero Steel involvement. Version = the buffer text's generation,
+//! protocol, zero Scheme involvement. Version = the buffer text's generation,
 //! no second counter.
 //!
 //! A buffer's queued changes (`LspDocuments`) are taken once per flush and

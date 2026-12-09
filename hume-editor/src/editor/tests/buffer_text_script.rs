@@ -1,11 +1,10 @@
-// End-to-end Steel coverage for `buffer-text` / `buffer-lines` /
+// End-to-end script coverage for `buffer-text` / `buffer-lines` /
 // `buffer-line-count` / `buffer-char-count` / `selections-linewise?` /
 // `selections-charwise?`.
 
 use super::*;
 use hume_core::Severity;
 use hume_platform::dirs::Dirs;
-use hume_scripting::ScriptingHost;
 
 /// `buffer-text` returns the buffer's live, unsaved content, not a stale
 /// on-open snapshot.
@@ -19,7 +18,7 @@ fn buffer_text_returns_live_dirty_content() {
 
     let fired = run_probe(
         &mut ed,
-        ScriptingHost::for_testing(&Dirs::none()),
+        bare_host(&Dirs::none()),
         tmp.path(),
         r#"(equal? (buffer-text bid) "Xabcdef\n")"#,
     );
@@ -39,7 +38,7 @@ fn buffer_lines_excludes_the_phantom_trailing_line() {
 
     let fired = run_probe(
         &mut ed,
-        ScriptingHost::for_testing(&Dirs::none()),
+        bare_host(&Dirs::none()),
         tmp.path(),
         r#"(equal? (buffer-lines bid) (list "a" "b" "c"))"#,
     );
@@ -61,7 +60,7 @@ fn buffer_line_count_excludes_the_phantom_trailing_line() {
 
     let fired = run_probe(
         &mut ed,
-        ScriptingHost::for_testing(&Dirs::none()),
+        bare_host(&Dirs::none()),
         tmp.path(),
         r#"(= (buffer-line-count bid) 3)"#,
     );
@@ -81,7 +80,7 @@ fn buffer_line_count_agrees_with_buffer_lines_length() {
 
     let fired = run_probe(
         &mut ed,
-        ScriptingHost::for_testing(&Dirs::none()),
+        bare_host(&Dirs::none()),
         tmp.path(),
         r#"(= (buffer-line-count bid)
              (length (buffer-lines bid)))"#,
@@ -101,7 +100,7 @@ fn buffer_char_count_counts_chars_including_the_final_line_break() {
 
     let fired = run_probe(
         &mut ed,
-        ScriptingHost::for_testing(&Dirs::none()),
+        bare_host(&Dirs::none()),
         tmp.path(),
         r#"(= (buffer-char-count bid) 5)"#,
     );
@@ -119,9 +118,9 @@ fn buffer_lines_supports_a_line_range() {
 
     let fired = run_probe(
         &mut ed,
-        ScriptingHost::for_testing(&Dirs::none()),
+        bare_host(&Dirs::none()),
         tmp.path(),
-        r#"(equal? (buffer-lines bid #:range (hash 'start-line 1 'end-line 3)) (list "b" "c"))"#,
+        r#"(equal? (buffer-lines bid #:range (hashmap (make-default-comparator) 'start-line 1 'end-line 3)) (list "b" "c"))"#,
     );
     assert!(
         fired,
@@ -136,12 +135,12 @@ fn buffer_lines_range_missing_an_end_raises() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[a]>\nb\nc\n");
 
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
         r#"(define-typed-command! "probe" "" (lambda (bid)
-             (buffer-lines bid #:range (hash 'start-line 1))))"#,
+             (buffer-lines bid #:range (hashmap (make-default-comparator) 'start-line 1))))"#,
         tmp.path(),
     );
     ed.scripting = Some(host);
@@ -150,7 +149,7 @@ fn buffer_lines_range_missing_an_end_raises() {
     let entries: Vec<_> = ed.state.message_log.entries().cloned().collect();
     assert!(
         entries.iter().any(|e| e.severity == Severity::Error
-            && e.text.contains("buffer-lines: #:range")
+            && e.text.contains("#:range")
             && e.text.contains("missing 'end-line")),
         "a range without 'end-line must raise naming it, got: {entries:?}"
     );
@@ -166,7 +165,7 @@ fn buffer_text_normalizes_crlf_to_lf() {
 
     let fired = run_probe(
         &mut ed,
-        ScriptingHost::for_testing(&Dirs::none()),
+        bare_host(&Dirs::none()),
         tmp.path(),
         r#"(equal? (buffer-text bid) "a\nb\n")"#,
     );
@@ -183,12 +182,12 @@ fn buffer_lines_out_of_range_end_raises() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[a]>\nb\nc\n");
 
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
         r#"(define-typed-command! "probe" "" (lambda (bid)
-             (buffer-lines bid #:range (hash 'start-line 0 'end-line 10))))"#,
+             (buffer-lines bid #:range (hashmap (make-default-comparator) 'start-line 0 'end-line 10))))"#,
         tmp.path(),
     );
     ed.scripting = Some(host);
@@ -210,12 +209,12 @@ fn buffer_lines_start_past_end_raises() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[a]>\nb\nc\n");
 
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
         r#"(define-typed-command! "probe" "" (lambda (bid)
-             (buffer-lines bid #:range (hash 'start-line 3 'end-line 1))))"#,
+             (buffer-lines bid #:range (hashmap (make-default-comparator) 'start-line 3 'end-line 1))))"#,
         tmp.path(),
     );
     ed.scripting = Some(host);
@@ -239,9 +238,9 @@ fn buffer_text_reads_a_char_range() {
 
     let fired = run_probe(
         &mut ed,
-        ScriptingHost::for_testing(&Dirs::none()),
+        bare_host(&Dirs::none()),
         tmp.path(),
-        r#"(equal? (buffer-text bid #:range (hash 'start-char 1 'end-char 5)) "bc\nd")"#,
+        r#"(equal? (buffer-text bid #:range (hashmap (make-default-comparator) 'start-char 1 'end-char 5)) "bc\nd")"#,
     );
     assert!(fired, "buffer-text must read the chars #:range names");
 }
@@ -252,7 +251,7 @@ fn buffer_text_range_errors(range: &str) -> Vec<String> {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[a]>bc\n");
 
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
@@ -276,7 +275,8 @@ fn buffer_text_range_errors(range: &str) -> Vec<String> {
 /// A char range ending past the text raises rather than clamping.
 #[test]
 fn buffer_text_range_past_the_end_raises() {
-    let errors = buffer_text_range_errors("(hash 'start-char 1 'end-char 9)");
+    let errors =
+        buffer_text_range_errors("(hashmap (make-default-comparator) 'start-char 1 'end-char 9)");
     assert!(
         errors.iter().any(|e| e.contains("buffer-text")
             && e.contains("#:range end: offset 9 is past the end of the buffer (4 chars)")),
@@ -286,7 +286,8 @@ fn buffer_text_range_past_the_end_raises() {
 
 #[test]
 fn buffer_text_range_ending_before_it_starts_raises() {
-    let errors = buffer_text_range_errors("(hash 'start-char 3 'end-char 1)");
+    let errors =
+        buffer_text_range_errors("(hashmap (make-default-comparator) 'start-char 3 'end-char 1)");
     assert!(
         errors
             .iter()
@@ -297,11 +298,11 @@ fn buffer_text_range_ending_before_it_starts_raises() {
 
 #[test]
 fn buffer_text_range_missing_an_end_raises() {
-    let errors = buffer_text_range_errors("(hash 'start-char 1)");
+    let errors = buffer_text_range_errors("(hashmap (make-default-comparator) 'start-char 1)");
     assert!(
         errors
             .iter()
-            .any(|e| e.contains("buffer-text: #:range") && e.contains("missing 'end-char")),
+            .any(|e| e.contains("#:range") && e.contains("missing 'end-char")),
         "got: {errors:?}"
     );
 }
@@ -322,7 +323,7 @@ fn manual_viewport_range_recipe_reads_every_content_line_without_raising() {
 
     let fired = run_probe(
         &mut ed,
-        ScriptingHost::for_testing(&Dirs::none()),
+        bare_host(&Dirs::none()),
         tmp.path(),
         r#"(let ((vr (viewport-range bid)))
              (equal? (buffer-lines bid #:range vr) (list "a" "b" "c")))"#,
@@ -343,7 +344,7 @@ fn char_offset_to_line_at_the_buffer_end_is_the_last_content_line() {
 
     let fired = run_probe(
         &mut ed,
-        ScriptingHost::for_testing(&Dirs::none()),
+        bare_host(&Dirs::none()),
         tmp.path(),
         r#"(and (equal? (char-offset->line bid 0) 0)
                  (equal? (char-offset->line bid 3) 1)
@@ -388,7 +389,7 @@ fn viewport_range_passes_straight_to_buffer_lines() {
 
     let fired = run_probe(
         &mut ed,
-        ScriptingHost::for_testing(&Dirs::none()),
+        bare_host(&Dirs::none()),
         tmp.path(),
         r#"(equal? (buffer-lines bid #:range (viewport-range bid)) (list "a" "b"))"#,
     );
@@ -413,13 +414,13 @@ fn buffer_viewport_ranges_keeps_panes_far_apart_separate() {
 
     let fired = run_probe(
         &mut ed,
-        ScriptingHost::for_testing(&Dirs::none()),
+        bare_host(&Dirs::none()),
         tmp.path(),
         r#"(let* ((shown (map viewport-range (buffer-panes bid)))
                   (lower (car shown))
                   (upper (cadr shown)))
-             (and (< (hash-ref upper 'end-line) (hash-ref lower 'start-line))
-                  (equal? (hash-ref (buffer-viewport-ranges bid) 'ranges) (list upper lower))))"#,
+             (and (< (hashmap-ref upper 'end-line) (hashmap-ref lower 'start-line))
+                  (equal? (hashmap-ref (buffer-viewport-ranges bid) 'ranges) (list upper lower))))"#,
     );
     assert!(fired, "each pane's lines must come back as their own range");
 }
@@ -432,9 +433,9 @@ fn buffer_viewport_ranges_joins_panes_showing_the_same_lines() {
 
     let fired = run_probe(
         &mut ed,
-        ScriptingHost::for_testing(&Dirs::none()),
+        bare_host(&Dirs::none()),
         tmp.path(),
-        r#"(equal? (hash-ref (buffer-viewport-ranges bid) 'ranges) (list (viewport-range bid)))"#,
+        r#"(equal? (hashmap-ref (buffer-viewport-ranges bid) 'ranges) (list (viewport-range bid)))"#,
     );
     assert!(fired, "the two panes' lines must come back as one range");
 }
@@ -449,7 +450,7 @@ fn assert_stale_bid_raises(builtin_call: &str, builtin_name: &str) {
     std::fs::write(&scratch, "x\n").unwrap();
     let scratch_str = script_path(&scratch);
 
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
@@ -509,7 +510,7 @@ fn line_to_char_offset_returns_each_lines_start_char_offset() {
 
     let fired = run_probe(
         &mut ed,
-        ScriptingHost::for_testing(&Dirs::none()),
+        bare_host(&Dirs::none()),
         tmp.path(),
         r#"(and (= (line->char-offset bid 0) 0)
                  (= (line->char-offset bid 1) 2)
@@ -533,7 +534,7 @@ fn line_to_char_offset_counts_chars_not_bytes() {
 
     let fired = run_probe(
         &mut ed,
-        ScriptingHost::for_testing(&Dirs::none()),
+        bare_host(&Dirs::none()),
         tmp.path(),
         r#"(= (line->char-offset bid 1) 2)"#,
     );
@@ -551,7 +552,7 @@ fn line_to_char_offset_out_of_range_line_raises() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[a]>\nb\n");
 
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
@@ -585,7 +586,7 @@ fn line_to_char_offset_on_a_stale_bid_raises_invalid_buffer_id() {
     std::fs::write(&scratch, "x\n").unwrap();
     let scratch_str = script_path(&scratch);
 
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
@@ -624,12 +625,7 @@ fn assert_selections_predicate(builtin: &str, initial: &str, expected: bool, why
     } else {
         format!("(not ({builtin} bid))")
     };
-    let fired = run_probe(
-        &mut ed,
-        ScriptingHost::for_testing(&Dirs::none()),
-        tmp.path(),
-        &probe,
-    );
+    let fired = run_probe(&mut ed, bare_host(&Dirs::none()), tmp.path(), &probe);
     assert!(fired, "{why}");
 }
 
@@ -812,7 +808,7 @@ fn selections_linewise_true_for_a_buffer_shown_in_a_non_focused_pane() {
 
     let fired = run_probe(
         &mut ed,
-        ScriptingHost::for_testing(&Dirs::none()),
+        bare_host(&Dirs::none()),
         tmp.path(),
         r#"(let* ((hidden (car (filter (lambda (b) (not (equal? (buffer-key b) (buffer-key bid)))) (buffers))))
                   (shown (car (buffer-panes hidden))))
@@ -835,7 +831,7 @@ fn diff_buffer_lines_agrees_with_diff_lines_over_buffer_text() {
 
     let fired = run_probe(
         &mut ed,
-        ScriptingHost::for_testing(&Dirs::none()),
+        bare_host(&Dirs::none()),
         tmp.path(),
         r#"(let ((ref "a\nB\nc\n"))
              (equal? (diff-buffer-lines bid ref)

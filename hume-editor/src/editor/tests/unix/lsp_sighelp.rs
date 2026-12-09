@@ -4,7 +4,7 @@
 // Loads the real shipped `core:lsp` plugin in place (`RealRuntimeDirs`).
 //
 // Not on Windows: Scheme require strings embed OS paths; backslashes are not
-// escaped in Steel string literals (same constraint as tests/plugins.rs).
+// escaped in Scheme string literals (same constraint as tests/plugins.rs).
 
 use std::path::Path;
 
@@ -308,7 +308,7 @@ fn offset_form_label_with_an_astral_char_marks_the_correct_slice() {
             serde_json::json!({
                 "signatures": [{
                     // "😀" is one astral char (U+1F600 -> 2 UTF-16 units,
-                    // 1 Steel char). "a" starts at char index 2 but wire
+                    // 1 Scheme char). "a" starts at char index 2 but wire
                     // (UTF-16) offset 3, so a param-text impl that treats
                     // the offset as a char index directly would slice the
                     // wrong span or panic out of bounds.

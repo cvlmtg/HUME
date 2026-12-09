@@ -14,7 +14,6 @@ use hume_lsp::backend::ServerId;
 use hume_lsp::codec::Message;
 use hume_lsp::test_util::{RecordingLspBackend, RequestLog, ResponseLog, ServerNotificationLog};
 use hume_lsp::transport::InboundEvent;
-use hume_scripting::ScriptingHost;
 
 use super::{Editor, eval_with_real_host, install_source, select_marked};
 use crate::editor::lsp::LspState;
@@ -30,7 +29,7 @@ pub(in crate::editor) fn file_uri(path: &Path) -> String {
 
 /// One `rust-analyzer` server serving `rust` buffers, rooted at the nearest
 /// `Cargo.toml`: the setup most tests need.
-pub(in crate::editor) const RUST_ANALYZER: &str = r#"(%define-language! "rust" '("rs") '() '()) (%configure-language! "rust" (hash 'roots '("Cargo.toml")))
+pub(in crate::editor) const RUST_ANALYZER: &str = r#"(define-language! "rust" '("rs") '() '()) (configure-language! "rust" #:roots '("Cargo.toml"))
 (register-lsp-server! "rust-analyzer" #:command "rust-analyzer")
 (set-language-servers! "rust" '("rust-analyzer"))"#;
 
@@ -40,7 +39,7 @@ pub(in crate::editor) const RA_LINT: &str = r#"(register-lsp-server! "ra-lint" #
 (set-language-servers! "rust" '("rust-analyzer" "ra-lint"))"#;
 
 /// [`RUST_ANALYZER`] then [`RA_LINT`].
-pub(in crate::editor) const TWO_RUST_SERVERS: &str = r#"(%define-language! "rust" '("rs") '() '()) (%configure-language! "rust" (hash 'roots '("Cargo.toml")))
+pub(in crate::editor) const TWO_RUST_SERVERS: &str = r#"(define-language! "rust" '("rs") '() '()) (configure-language! "rust" #:roots '("Cargo.toml"))
 (register-lsp-server! "rust-analyzer" #:command "rust-analyzer")
 (register-lsp-server! "ra-lint" #:command "ra-lint")
 (set-language-servers! "rust" '("rust-analyzer" "ra-lint"))"#;
@@ -149,7 +148,7 @@ impl LspRig {
             .register_identity(spec.language, &[spec.extension], &[], &[])
             .expect("register test language");
 
-        let mut host = ScriptingHost::for_testing(&ed.state.dirs);
+        let mut host = super::new_host(&ed);
         eval_with_real_host(&mut ed, &mut host, spec.init, &root);
         ed.scripting = Some(host);
         ed.execute_typed("e", Some(file.to_str().expect("utf-8 path")))

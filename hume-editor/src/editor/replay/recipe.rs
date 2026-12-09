@@ -49,7 +49,7 @@ impl EditorState {
     /// Snapshot selection recipe before body for dot-repeat recording.
     ///
     /// The snapshot captures the selection extent the user built before the edit,
-    /// so `.` can re-establish it.  Inner dispatches (Steel `call!`) may overwrite
+    /// so `.` can re-establish it.  Inner dispatches (Scheme `call!`) may overwrite
     /// `selection_recipe` during the body; the snapshot is taken before they run.
     pub(in crate::editor) fn take_recipe(
         &mut self,

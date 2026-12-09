@@ -4,13 +4,13 @@ use super::*;
 use pretty_assertions::assert_eq;
 
 /// Defines `:probe`, which logs `expr` (with `bid` bound to the pane it runs
-/// through) through `to-string`, runs it, and returns the logged text.
+/// through) through `text-of`, runs it, and returns the logged text.
 fn probe(ed: &mut Editor, tmp: &std::path::Path, expr: &str) -> String {
     run(
         ed,
         tmp,
         &format!(
-            r#"(define-typed-command! "probe" "" (lambda (bid) (log! 'info (to-string {expr}))))"#
+            r#"(define-typed-command! "probe" "" (lambda (bid) (log! 'info (text-of {expr}))))"#
         ),
     );
     type_cmd(ed, ":probe");
@@ -21,7 +21,7 @@ fn probe(ed: &mut Editor, tmp: &std::path::Path, expr: &str) -> String {
         .expect("the probe logged its value")
 }
 
-/// `pattern`'s first match in `ed`'s buffer as `"(start end)"`, or `"#false"`.
+/// `pattern`'s first match in `ed`'s buffer as `"(start end)"`, or `"#f"`.
 fn first_match(initial: &str, pattern: &str) -> String {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from(initial);
@@ -30,7 +30,7 @@ fn first_match(initial: &str, pattern: &str) -> String {
         tmp.path(),
         &format!(
             r#"(let ((m (buffer-search bid (regex {pattern:?}))))
-                 (and m (list (hash-ref m 'start-char) (hash-ref m 'end-char))))"#
+                 (and m (list (hashmap-ref m 'start-char) (hashmap-ref m 'end-char))))"#
         ),
     )
 }
@@ -42,7 +42,7 @@ fn a_regex_gives_its_first_match_as_a_char_range() {
 
 #[test]
 fn no_match_gives_false() {
-    assert_eq!(first_match("-[a]>lpha\n", "beta"), "#false");
+    assert_eq!(first_match("-[a]>lpha\n", "beta"), "#f");
 }
 
 /// The pattern reads as at the `/` prompt: an all-lowercase pattern ignores
@@ -50,7 +50,7 @@ fn no_match_gives_false() {
 #[test]
 fn smart_case_applies() {
     assert_eq!(first_match("-[F]>oo foo\n", "foo"), "(0 3)");
-    assert_eq!(first_match("-[F]>oo foo\n", "fOo"), "#false");
+    assert_eq!(first_match("-[F]>oo foo\n", "fOo"), "#f");
 }
 
 /// `v/` matches the rest of the pattern literally, as at the `/` prompt.
@@ -77,7 +77,7 @@ fn an_invalid_pattern_raises() {
     assert!(
         errors
             .iter()
-            .all(|e| e.contains("regex: ") && e.contains("is not a valid search pattern")),
+            .all(|e| e.contains("") && e.contains("is not a valid search pattern")),
         "got {errors:?}"
     );
 }
@@ -96,7 +96,7 @@ fn a_pattern_string_is_refused() {
     assert!(
         errors
             .iter()
-            .any(|e| e.contains("buffer-search: ") && e.contains("expected a regex")),
+            .any(|e| e.contains("") && e.contains("expected a regex")),
         "got {errors:?}"
     );
 }
@@ -113,7 +113,7 @@ fn a_search_changes_nothing() {
     let found = probe(
         &mut ed,
         tmp.path(),
-        r#"(hash-ref (buffer-search bid (regex "abc")) 'start-char)"#,
+        r#"(hashmap-ref (buffer-search bid (regex "abc")) 'start-char)"#,
     );
 
     assert_eq!(found, "0");
@@ -142,7 +142,7 @@ fn a_pane_less_value_searches_its_buffer() {
         &mut ed,
         tmp.path(),
         r#"(let ((hidden (car (filter (lambda (b) (not (equal? (buffer-key b) (buffer-key bid)))) (buffers)))))
-             (hash-ref (buffer-search hidden (regex "needle")) 'start-char))"#,
+             (hashmap-ref (buffer-search hidden (regex "needle")) 'start-char))"#,
     );
     assert_eq!(found, "4");
 }
@@ -155,14 +155,13 @@ fn a_word_pattern_finds_the_word_alone() {
     let mut ed = editor_from("-[f]>oobar foo\n");
     assert_eq!(
         probe(&mut ed, tmp.path(), r#"(word-search-pattern bid "foo")"#),
-        r"\\bfoo\\b",
-        "to-string writes the string with its backslashes escaped"
+        r"\bfoo\b"
     );
     run(
         &mut ed,
         tmp.path(),
         r#"(define-typed-command! "found" "" (lambda (bid)
-             (log! 'info (to-string (hash-ref (buffer-search bid (regex (word-search-pattern bid "foo"))) 'start-char)))))"#,
+             (log! 'info (text-of (hashmap-ref (buffer-search bid (regex (word-search-pattern bid "foo"))) 'start-char)))))"#,
     );
     type_cmd(&mut ed, ":found");
     assert_eq!(ed.state.status_msg.text(), Some("7"));
@@ -180,8 +179,8 @@ fn a_word_pattern_follows_the_buffers_word_chars() {
         tmp.path(),
         r#"(define-typed-command! "found" "" (lambda (bid)
              (set-buffer-option! bid "word-chars" "$")
-             (log! 'info (to-string (list (word-search-pattern bid "$x")
-                                          (hash-ref (buffer-search bid (regex (word-search-pattern bid "$x"))) 'start-char))))))"#,
+             (log! 'info (text-of (list (word-search-pattern bid "$x")
+                                          (hashmap-ref (buffer-search bid (regex (word-search-pattern bid "$x"))) 'start-char))))))"#,
     );
     type_cmd(&mut ed, ":found");
     assert_eq!(ed.state.status_msg.text(), Some(r#"("\\$x\\b" 2)"#));

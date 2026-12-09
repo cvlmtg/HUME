@@ -53,7 +53,7 @@ fn style(ed: &Editor, scope: &'static str) -> hume_engine::types::ResolvedStyle 
 #[test]
 fn a_user_style_overrides_the_theme_and_survives_a_theme_switch() {
     let (mut ed, _fixture) = session(
-        r##"(set-scope-styles! (list (hash 'scope "keyword" 'fg "#abcdef" 'modifiers '(bold))))"##,
+        r##"(set-scope-styles! (list (hashmap (make-default-comparator) 'scope "keyword" 'fg "#abcdef" 'modifiers '(bold))))"##,
         "",
     );
     assert_eq!(style(&ed, "keyword").fg, Some(SCRIPT_RGB));
@@ -73,8 +73,8 @@ fn a_user_style_overrides_the_theme_and_survives_a_theme_switch() {
 fn a_plugin_style_sits_beneath_the_theme_per_scope_name() {
     let (ed, _fixture) = session(
         r#"(load-plugin! "user/tp")"#,
-        r##"(set-scope-styles! (list (hash 'scope "keyword" 'fg "#abcdef")
-                                    (hash 'scope "markup.heading.1.line" 'bg "#abcdef")))"##,
+        r##"(set-scope-styles! (list (hashmap (make-default-comparator) 'scope "keyword" 'fg "#abcdef")
+                                    (hashmap (make-default-comparator) 'scope "markup.heading.1.line" 'bg "#abcdef")))"##,
     );
     assert_eq!(style(&ed, "keyword").fg, Some(Rgb(0x11, 0x11, 0x11)));
     let line = style(&ed, "markup.heading.1.line");
@@ -88,7 +88,7 @@ fn a_plugin_style_sits_beneath_the_theme_per_scope_name() {
 #[test]
 fn a_palette_name_set_before_its_theme_loads_resolves_without_a_warning() {
     let (ed, _fixture) = session(
-        r##"(set-scope-styles! (list (hash 'scope "keyword" 'fg "gold")))
+        r##"(set-scope-styles! (list (hashmap (make-default-comparator) 'scope "keyword" 'fg "gold")))
             (set-option! "theme" "golden")"##,
         "",
     );
@@ -99,7 +99,7 @@ fn a_palette_name_set_before_its_theme_loads_resolves_without_a_warning() {
 #[test]
 fn an_unresolved_color_name_warns_at_each_theme_install() {
     let (mut ed, _fixture) = session(
-        r##"(set-scope-styles! (list (hash 'scope "keyword" 'fg "gold" 'bg "#abcdef")))"##,
+        r##"(set-scope-styles! (list (hashmap (make-default-comparator) 'scope "keyword" 'fg "gold" 'bg "#abcdef")))"##,
         "",
     );
     assert_eq!(ed.state.shown_theme, "sand");
@@ -118,7 +118,7 @@ fn an_unresolved_color_name_warns_at_each_theme_install() {
 #[test]
 fn init_styles_reach_the_fallback_when_the_default_theme_is_missing() {
     let (ed, _fixture) = session_with_themes(
-        r##"(set-scope-styles! (list (hash 'scope "keyword" 'fg "#abcdef")))"##,
+        r##"(set-scope-styles! (list (hashmap (make-default-comparator) 'scope "keyword" 'fg "#abcdef")))"##,
         "",
         &[("other", OTHER)],
     );
@@ -129,8 +129,8 @@ fn init_styles_reach_the_fallback_when_the_default_theme_is_missing() {
 #[test]
 fn init_styles_reach_the_fallback_when_the_configured_theme_fails() {
     let (ed, _fixture) = session(
-        r##"(set-scope-styles! (list (hash 'scope "keyword" 'fg "#abcdef")))
-            (with-handler (lambda (e) 0) (set-option! "theme" "missing"))"##,
+        r##"(set-scope-styles! (list (hashmap (make-default-comparator) 'scope "keyword" 'fg "#abcdef")))
+            (guard (e (#t 0)) (set-option! "theme" "missing"))"##,
         "",
     );
     assert_eq!(ed.state.shown_theme, "");
@@ -140,7 +140,7 @@ fn init_styles_reach_the_fallback_when_the_configured_theme_fails() {
 #[test]
 fn a_live_call_warns_only_for_its_own_entries() {
     let (mut ed, fixture) = session(
-        r##"(set-scope-styles! (list (hash 'scope "keyword" 'fg "gold")))"##,
+        r##"(set-scope-styles! (list (hashmap (make-default-comparator) 'scope "keyword" 'fg "gold")))"##,
         "",
     );
     assert_eq!(warnings(&ed), 1, "{:?}", warning_texts(&ed));
@@ -148,7 +148,7 @@ fn a_live_call_warns_only_for_its_own_entries() {
     run(
         &mut ed,
         &fixture.config_dir,
-        r##"(set-scope-styles! (list (hash 'scope "string" 'fg "#abcdef")))"##,
+        r##"(set-scope-styles! (list (hashmap (make-default-comparator) 'scope "string" 'fg "#abcdef")))"##,
     );
 
     assert_eq!(warnings(&ed), 1, "{:?}", warning_texts(&ed));
@@ -159,14 +159,14 @@ fn a_live_call_warns_only_for_its_own_entries() {
 fn a_live_call_does_not_warn_for_another_origins_style_of_its_scope() {
     let (mut ed, fixture) = session(
         r#"(load-plugin! "user/tp")"#,
-        r##"(set-scope-styles! (list (hash 'scope "keyword" 'fg "gold")))"##,
+        r##"(set-scope-styles! (list (hashmap (make-default-comparator) 'scope "keyword" 'fg "gold")))"##,
     );
     assert_eq!(warnings(&ed), 1, "{:?}", warning_texts(&ed));
 
     run(
         &mut ed,
         &fixture.config_dir,
-        r##"(set-scope-styles! (list (hash 'scope "keyword" 'fg "#abcdef")))"##,
+        r##"(set-scope-styles! (list (hashmap (make-default-comparator) 'scope "keyword" 'fg "#abcdef")))"##,
     );
 
     assert_eq!(warnings(&ed), 1, "{:?}", warning_texts(&ed));
@@ -179,7 +179,7 @@ fn a_call_warns_in_the_order_it_names_its_scopes() {
     let scopes = ["zeta.x", "alpha.x", "mid.x", "beta.x", "omega.x"];
     let entries: String = scopes
         .iter()
-        .map(|scope| format!(r#"(hash 'scope "{scope}" 'fg "gold")"#))
+        .map(|scope| format!(r#"(hashmap (make-default-comparator) 'scope "{scope}" 'fg "gold")"#))
         .collect();
 
     run(
@@ -203,7 +203,7 @@ fn a_write_after_startup_restyles_the_live_theme() {
     run(
         &mut ed,
         &fixture.config_dir,
-        r##"(set-scope-styles! (list (hash 'scope "keyword" 'fg "#abcdef")))"##,
+        r##"(set-scope-styles! (list (hashmap (make-default-comparator) 'scope "keyword" 'fg "#abcdef")))"##,
     );
 
     assert_eq!(style(&ed, "keyword").fg, Some(SCRIPT_RGB));
@@ -215,9 +215,9 @@ fn a_malformed_entry_refuses_the_whole_call() {
     run(
         &mut ed,
         &fixture.config_dir,
-        r##"(with-handler (lambda (e) 0)
-              (set-scope-styles! (list (hash 'scope "keyword" 'fg "#abcdef")
-                                       (hash 'scope "string" 'modifiers '(blod)))))"##,
+        r##"(guard (e (#t 0))
+              (set-scope-styles! (list (hashmap (make-default-comparator) 'scope "keyword" 'fg "#abcdef")
+                                       (hashmap (make-default-comparator) 'scope "string" 'modifiers '(blod)))))"##,
     );
     assert_eq!(style(&ed, "keyword").fg, Some(Rgb(0x11, 0x11, 0x11)));
 }
@@ -225,7 +225,7 @@ fn a_malformed_entry_refuses_the_whole_call() {
 #[test]
 fn reload_config_drops_styles_the_new_init_does_not_set() {
     let (mut ed, fixture) = session(
-        r##"(set-scope-styles! (list (hash 'scope "keyword" 'fg "#abcdef")))"##,
+        r##"(set-scope-styles! (list (hashmap (make-default-comparator) 'scope "keyword" 'fg "#abcdef")))"##,
         "",
     );
     assert_eq!(style(&ed, "keyword").fg, Some(SCRIPT_RGB));

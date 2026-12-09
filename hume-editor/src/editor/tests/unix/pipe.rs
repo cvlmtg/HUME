@@ -814,7 +814,7 @@ fn close_buffer_from_script_raises_while_the_run_is_in_flight() {
     assert!(has_error(
         &ed,
         &format!(
-            r#"close-buffer!: {} is busy: a pipe is running. Stop it first with (call! "cancel-pipe" pane)"#,
+            r#"{} is busy: a pipe is running. Stop it first with (call! "cancel-pipe" pane)"#,
             ed.doc().display_name()
         )
     ));

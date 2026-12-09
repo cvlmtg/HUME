@@ -285,7 +285,7 @@ impl Editor {
     /// Run one snapshot of `pending_work` in queued order: event handlers
     /// fire one event at a time, and a contiguous run of unguarded `Call`s
     /// goes to `run_script_calls` as one batch before the next
-    /// `Event` (or end of batch). Each call still runs in its own Steel
+    /// `Event` (or end of batch). Each call still runs in its own Scheme
     /// session; the batch shares one host borrow and one application of
     /// the effects. A guarded `Call` runs alone through
     /// [`Self::run_guarded`]. `.` also runs a read's or pick's callback
@@ -350,7 +350,7 @@ impl Editor {
         }
     }
 
-    /// Editor-internal reactions to an event: the Rust counterpart to Steel
+    /// Editor-internal reactions to an event: the Rust counterpart to Scheme
     /// handlers, and the only `match` over `EditorEvent` that drives editor
     /// behaviour. Runs unconditionally, before `fire_one_event`
     /// and its `has_hook_handlers` early-exit: unlike a script handler, a

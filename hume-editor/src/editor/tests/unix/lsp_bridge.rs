@@ -67,7 +67,7 @@ fn queued_supersede_rig(tmp: &std::path::Path) -> LspRig {
     rig.eval(
         r#"(define key (lsp-supersede-key))
            (define (send bid)
-             (lsp-request! bid "textDocument/completion" (hash)
+             (lsp-request! bid "textDocument/completion" (hashmap (make-default-comparator))
                (lambda (err result) (log! 'trace (string-append "marker-" (json-ref result "marker"))))
                #:supersede key))
            (define-typed-command! "send-a" "" send)
@@ -124,11 +124,11 @@ fn supersede_drops_the_callback_of_a_request_no_server_took() {
     rig.eval(
         r#"(define key (lsp-supersede-key))
            (define-typed-command! "test-cmd" "" (lambda (bid)
-             (lsp-request! bid "textDocument/inlayHint" (hash)
+             (lsp-request! bid "textDocument/inlayHint" (hashmap (make-default-comparator))
                (lambda (err result) (log! 'trace "marker-unavailable"))
                #:unavailable 'empty
                #:supersede key)
-             (lsp-request! bid "textDocument/completion" (hash)
+             (lsp-request! bid "textDocument/completion" (hashmap (make-default-comparator))
                (lambda (err result) (log! 'trace "marker-served"))
                #:supersede key)))"#,
     );
@@ -153,7 +153,7 @@ fn supersede_keeps_a_queued_callback_of_another_buffer() {
     std::fs::write(&other, "fn main() {}\n").unwrap();
     rig.eval(&format!(
         r#"(define-typed-command! "send-other" "" (lambda (bid)
-             (lsp-request! (open-buffer! "{}") "textDocument/completion" (hash)
+             (lsp-request! (open-buffer! "{}") "textDocument/completion" (hashmap (make-default-comparator))
                (lambda (err result) #f)
                #:unavailable 'empty
                #:supersede key)))"#,
@@ -195,7 +195,7 @@ fn callback_fires_normally_without_an_intervening_edit() {
     let mut ed = setup_with_real_file(tmp.path(), |uri| {
         format!(
             r#"(define-typed-command! "test-cmd" "" (lambda (bid)
-                 (lsp-request! bid "textDocument/hover" (hash "textDocument" (hash "uri" "{uri}")) (lambda (err result)
+                 (lsp-request! bid "textDocument/hover" (hashmap (make-default-comparator) "textDocument" (hashmap (make-default-comparator) "uri" "{uri}")) (lambda (err result)
                    (call! "move-right" bid)))))"#
         )
     });
@@ -218,7 +218,7 @@ fn stale_response_is_dropped_without_allow_stale() {
     let mut ed = setup_with_real_file(tmp.path(), |uri| {
         format!(
             r#"(define-typed-command! "test-cmd" "" (lambda (bid)
-                 (lsp-request! bid "textDocument/hover" (hash "textDocument" (hash "uri" "{uri}")) (lambda (err result)
+                 (lsp-request! bid "textDocument/hover" (hashmap (make-default-comparator) "textDocument" (hashmap (make-default-comparator) "uri" "{uri}")) (lambda (err result)
                    (call! "move-right" bid)))))"#
         )
     });
@@ -247,7 +247,7 @@ fn allow_stale_delivers_despite_buffer_moving_on() {
     let mut ed = setup_with_real_file(tmp.path(), |uri| {
         format!(
             r#"(define-typed-command! "test-cmd" "" (lambda (bid)
-                 (lsp-request! bid "textDocument/hover" (hash "textDocument" (hash "uri" "{uri}")) (lambda (err result)
+                 (lsp-request! bid "textDocument/hover" (hashmap (make-default-comparator) "textDocument" (hashmap (make-default-comparator) "uri" "{uri}")) (lambda (err result)
                    (call! "move-right" bid)) #:allow-stale #t)))"#
         )
     });
@@ -277,7 +277,7 @@ fn stale_response_without_text_document_is_dropped() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = setup_with_real_file(tmp.path(), |_uri| {
         r#"(define-typed-command! "test-cmd" "" (lambda (bid)
-             (lsp-request! bid "textDocument/hover" (hash) (lambda (err result)
+             (lsp-request! bid "textDocument/hover" (hashmap (make-default-comparator)) (lambda (err result)
                (call! "move-right" bid)))))"#
             .to_string()
     });
@@ -306,7 +306,7 @@ fn allow_stale_without_text_document_delivers() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = setup_with_real_file(tmp.path(), |_uri| {
         r#"(define-typed-command! "test-cmd" "" (lambda (bid)
-             (lsp-request! bid "textDocument/hover" (hash) (lambda (err result)
+             (lsp-request! bid "textDocument/hover" (hashmap (make-default-comparator)) (lambda (err result)
                (call! "move-right" bid)) #:allow-stale #t)))"#
             .to_string()
     });
@@ -366,7 +366,7 @@ fn didchange_reaches_the_wire_before_a_same_dispatch_request() {
         .register_identity("rust", &["rs"], &[], &[])
         .unwrap();
 
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
@@ -374,10 +374,10 @@ fn didchange_reaches_the_wire_before_a_same_dispatch_request() {
             r#"{RUST_ANALYZER}
            (define stashed-edits (box #f))
            (define-typed-command! "stash" "" (lambda (bid)
-             (lsp-request! bid "test/textEdits" (hash) (lambda (err res) (set-box! stashed-edits res)))))
+             (lsp-request! bid "test/textEdits" (hashmap (make-default-comparator)) (lambda (err res) (set-box! stashed-edits res)))))
            (define-typed-command! "test-cmd" "" (lambda (bid)
              (apply-text-edits! bid (json-list (unbox stashed-edits)))
-             (lsp-request! bid "textDocument/hover" (hash) (lambda (err result) (begin)))))"#
+             (lsp-request! bid "textDocument/hover" (hashmap (make-default-comparator)) (lambda (err result) (if #f #f)))))"#
         ),
         &root,
     );

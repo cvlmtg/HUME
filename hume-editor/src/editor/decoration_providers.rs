@@ -243,7 +243,7 @@ impl Editor {
             let on_insert_line = self.state.settings.lsp_diagnostics_on_insert_line;
             // Indexed by `DiagSeverity::rank`. The gutter counterpart (the
             // bare `error`/`warning`/`info`/`hint` name) is interned by
-            // `core:lsp`'s `set-signs!` call, at the Steel boundary in
+            // `core:lsp`'s `set-signs!` call, at the script boundary in
             // `host_impl.rs`, the same as any other plugin sign source's
             // scope.
             let diag_scopes = DiagSeverity::ALL.map(|severity| {
@@ -520,7 +520,7 @@ impl Editor {
     /// they render in alphabetical-by-source order, not registration order.
     ///
     /// `entry.scope`, already resolved to the `ui.virtual` fallback at the
-    /// `set-virtual-lines!` boundary when the Steel call passed none
+    /// `set-virtual-lines!` boundary when the script call passed none
     /// (`host_impl.rs`), becomes `VirtualLine::base_scope`: the engine
     /// falls back to it for bytes no segment covers, and reads its
     /// `bg` to fill the row past the last grapheme (see

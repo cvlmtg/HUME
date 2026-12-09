@@ -2,9 +2,9 @@
 // and close chokepoints (`picker::open_picker`, `picker::close_picker`),
 // selection movement (`picker::move_picker`), and the per-frame write side
 // (`sync_picker_view`). Sessions are still constructed directly rather than
-// through the `picker!` Steel builtin, with marker values standing in for
+// through the `picker!` builtin, with marker values standing in for
 // keymap bindings, which these tests only ever see queued; see
-// `tests/picker_script.rs` for end-to-end coverage of the Steel surface itself.
+// `tests/picker_script.rs` for end-to-end coverage of the script surface itself.
 
 use super::*;
 use crate::editor::input_stack::PickerSession;
@@ -485,7 +485,7 @@ fn open_from_insert_mode_allowed_and_clears_completion() {
 }
 
 /// `close_picker` closing a picker with an `Insert` session stacked above it
-/// (a Steel timer entering Insert while the picker owns the keyboard;
+/// (a script timer entering Insert while the picker owns the keyboard;
 /// there's no key path for this, since the picker is full-modal) must run
 /// `Insert`'s own teardown on the way out (commit the edit group, clear
 /// `paste_session`) via `EditorState::take_layer`, and must still fire the

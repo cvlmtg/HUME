@@ -11,7 +11,7 @@
 // `'side`); these register synthetic
 // providers directly on the pane instead, mirroring `cursor/tests.rs`'s and
 // `scroll/tests.rs`'s `OneBeforeLine` doubles, to isolate display-line-
-// counting math from the Steel bridge (that path is exercised separately in
+// counting math from the script bridge (that path is exercised separately in
 // `lsp_virtual_lines.rs`).
 
 use super::doubles::InlineHint;

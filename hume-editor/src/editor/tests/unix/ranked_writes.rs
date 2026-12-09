@@ -569,7 +569,7 @@ const PROBING_LIST: &str = r#"(register-hook! 'on-language-set
   (lambda (pane lang)
     (set-language-servers! "mx" '("s2"))
     (log! 'warning (string-append "probe:"
-      (string-join (map (lambda (e) (hash-ref e 'name)) (lsp-language-servers "mx")) ",")))))"#;
+      (string-join (map (lambda (e) (hashmap-ref e 'name)) (lsp-language-servers "mx")) ",")))))"#;
 
 /// A list from one origin, then a hook from another sets its own and reads
 /// the servers back in the same eval: the answer agrees with the rule and

@@ -1,9 +1,5 @@
 ;;; core:lsp-install/unpack.scm — see README.md.
 
-(require "platform.scm")
-
-(provide lsp-install/unpack-gz! lsp-install/mark-executable!)
-
 (define lsp-install/chmod-batch 200)
 
 (define (lsp-install/take lst n)
@@ -25,5 +21,5 @@
   (run-inline-output! "gzip" (list "-d" "-f" archive))
   (let ((decoded (substring archive 0 (- (string-length archive) 3))))
     (unless (equal? decoded dest)
-      (rename-file-or-directory! decoded dest))
+      (rename-file! decoded dest))
     (lsp-install/mark-executable! (list dest))))

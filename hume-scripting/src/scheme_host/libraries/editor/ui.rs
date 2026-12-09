@@ -282,7 +282,7 @@ fn drawer_selection(
     let token = decode::token_or_none(arguments[0], "token")?;
     Ok(match ui::drawer_selection(ctx, token).map_err(raise)? {
         Some((payload, index)) => {
-            let payload = heap.rooted(payload.scheme());
+            let payload = convert::held(heap, &payload);
             Value::Pair(heap.alloc_pair(payload, convert::integer(index)))
         }
         None => Value::Bool(false),

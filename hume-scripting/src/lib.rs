@@ -57,12 +57,11 @@ pub(crate) mod watchdog;
 // Types the editor and editor tests use directly.
 pub use builtins::ids::{DocPos, DocRange, DocUri, ServerRef};
 pub use command_procs::{CommandProc, MappableProc, TypedProc};
-pub use eval::HeldHandlers;
 pub use host::{PendingCompletionSource, PendingTarget};
 pub use keys::parse_key_stream;
 pub use lazy::PluginStatus;
 pub use rooted::{Callback, Rooted, ScriptCall};
-pub use scheme_host::{RUNTIME_FILES, RuntimeFile, SchemeHost, ScriptClock};
+pub use scheme_host::{HeldHandlers, RUNTIME_FILES, RuntimeFile, SchemeHost, ScriptClock};
 pub use types::{
     CapabilityQuery, ConcealOverlaps, ConcealSpec, ConcealSpecSpan, ConcealSpecText, DocSpan,
     Effect, EvalError, GrammarReg, LspErrKind, LspRoute, LspServerStatusEntry, LspServerTarget,

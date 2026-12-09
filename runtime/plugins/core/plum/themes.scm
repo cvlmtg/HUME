@@ -1,7 +1,7 @@
 ;;; core:plum/themes.scm — third-party THEME install pipeline. See
 ;;; docs/repos.md.
 
-(require "lib/helpers.scm")
+(include "lib/helpers.scm")
 
 ;; ── Path helpers ──────────────────────────────────────────────────────────────
 
@@ -23,7 +23,7 @@
 ;;; Returns the slug, or #f after reporting a status message — see
 ;;; docs/repos.md's "Slug validation" for the malformed-vs-unsafe error-routing distinction.
 (define (plum/parse-slug cmd slug)
-  (let ((parts (if (string? slug) (split-many slug "/") '())))
+  (let ((parts (if (string? slug) (string-split slug "/") '())))
     (cond
       ((not (and (= (length parts) 2)
                  (not (equal? (car parts) ""))
@@ -61,10 +61,10 @@
   (path-join (plum/theme-src-dir slug) "themes"))
 
 (define (plum/theme-text dir name)
-  (call-with-input-file (plum/theme-file dir name) read-port-to-string))
+  (read-file (plum/theme-file dir name)))
 
 (define (plum/copy-theme-file! slug name)
-  (call! "stdlib/write-file!"
+  (write-file!
          (plum/theme-file (plum/themes-dir) name)
          (plum/theme-text (plum/repo-themes-dir slug) name)))
 
@@ -77,10 +77,10 @@
       (let ((shippers (map car (filter (lambda (other) (member name (cdr other))) others)))
             (installed (plum/theme-file (plum/themes-dir) name)))
         (cond
-          ((null? shippers) (call! "stdlib/delete-file!" installed))
-          ((not (and (path-exists? installed)
+          ((null? shippers) (remove-file! installed))
+          ((not (and (file-exists? installed)
                      (let ((text (plum/theme-text (plum/themes-dir) name)))
-                       (call! "stdlib/find"
+                       (find
                               (lambda (slug)
                                 (equal? text (plum/theme-text (plum/repo-themes-dir slug) name)))
                               shippers))))
@@ -116,11 +116,11 @@
         (let ((slug (plum/parse-slug "plum-install-theme" arg)))
           (when slug
             (let ((old-names (plum/repo-theme-names slug)))
-              (print! (plum/msg "installing theme repo " slug))
+              (plum/write-line (plum/msg "installing theme repo " slug))
               (plum/install-repo! (plum/github-url slug) (plum/theme-src-dir slug) #f
                 #:build plum/require-theme-names)
               (let ((names (plum/sync-theme-files! slug old-names)))
-                (print! (plum/msg "installed " slug ": " (string-join names ", ")))
+                (plum/write-line (plum/msg "installed " slug ": " (string-join names ", ")))
                 (log! 'info (plum/msg "run :theme " (car names) " to try it")))))))))
   #:inline-output #t)
 
@@ -141,7 +141,7 @@
   (lambda (pane)
     (let* ((per-repo (map (lambda (slug) (cons slug (plum/repo-theme-names slug)))
                           (plum/installed-theme-repos)))
-           (managed (call! "stdlib/concat" (map cdr per-repo)))
+           (managed (concatenate (map cdr per-repo)))
            (unmanaged (filter (lambda (n) (not (member n managed)))
                               (stems-with-suffix (plum/themes-dir) ".toml"))))
       (call! "stdlib/show-report!" pane "plum-themes"
@@ -170,10 +170,10 @@
                   (names   (plum/repo-theme-names slug)))
               ;; "Installed" is the clone existing, not still holding `themes/*.toml` —
               ;; see `plum/installed-theme-repos`'s marker.
-              (if (not (path-exists? src-dir))
+              (if (not (file-exists? src-dir))
                   (log! 'info (plum/msg slug " is not installed"))
                   (begin
                     (plum/drop-theme-names! names (plum/other-theme-repos slug))
-                    (call! "stdlib/delete-dir!" src-dir)
+                    (remove-dir! src-dir)
                     (log! 'info (plum/msg "removed " slug ": " (string-join names ", ")))))))))))
   #:complete "plum:themes")

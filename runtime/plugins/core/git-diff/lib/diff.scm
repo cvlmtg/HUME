@@ -1,24 +1,18 @@
 ;;; core:git-diff — diff.scm. See docs/pipeline.md.
 
-(require "state.scm")
-(require "render.scm")
-
-(provide git-diff/diffable-path git-diff/schedule-refresh! git-diff/refresh! git-diff/force-refresh!
-         git-diff/invalidate-ref! git-diff/drop-ref-text! git-diff/hide-renderings!)
-
 ;;; Calls `paint!` with `target` when it differs from what `painted-key` holds in
 ;;; `entry`, and returns `entry` recording `target`.
 (define (git-diff/reconcile-rendering entry pane painted-key target paint!)
-  (if (equal? (hash-ref entry painted-key) target)
+  (if (equal? (hashmap-ref entry painted-key) target)
       entry
       (begin (paint! pane target)
-             (hash-insert entry painted-key target))))
+             (hashmap-set entry painted-key target))))
 
 (define (git-diff/signs-visible? entry)
-  (hash-ref entry "signs?"))
+  (hashmap-ref entry "signs?"))
 
 (define (git-diff/inline-visible? entry)
-  (and (hash-ref entry "inline?") (null? (hash-ref entry "covered-by"))))
+  (and (hashmap-ref entry "inline?") (null? (hashmap-ref entry "covered-by"))))
 
 ;;; The file `pane`'s buffer diffs, or #f when it has none or `entry` shows no rendering.
 (define (git-diff/diffable-path pane entry)
@@ -56,18 +50,18 @@
 ;;; `spawn-async!` callback for `refresh!`'s `git cat-file`; a failure logs at
 ;;; `failure-severity` — see docs/pipeline.md's "Severity routing".
 (define (git-diff/handle-fetch-result! pane failure-severity result)
-  (let ([exit-code (hash-ref result 'exit)]
-        [stdout (hash-ref result 'stdout)])
+  (let ([exit-code (hashmap-ref result 'exit)]
+        [stdout (hashmap-ref result 'stdout)])
     (if (equal? exit-code 0)
         (git-diff/apply-hunks! pane
-                               (hash-insert (git-diff/buffer-entry pane) "ref-text" stdout)
-                               (hash-ref (diff-buffer-lines pane stdout) 'hunks))
+                               (hashmap-set (git-diff/buffer-entry pane) "ref-text" stdout)
+                               (hashmap-ref (diff-buffer-lines pane stdout) 'hunks))
         (begin
           (log! (if exit-code failure-severity 'error)
                 (string-append "git-diff: `git cat-file` failed: "
-                               (trim (hash-ref result 'stderr))))
+                               (string-trim-both (hashmap-ref result 'stderr))))
           (git-diff/apply-hunks! pane
-                                 (hash-insert (git-diff/buffer-entry pane) "ref-text" 'unavailable)
+                                 (hashmap-set (git-diff/buffer-entry pane) "ref-text" 'unavailable)
                                  '())))))
 
 ;;; Immediate (non-debounced) refresh — `schedule-refresh!` is the debounced entry point.
@@ -76,20 +70,20 @@
   (let* ([entry (git-diff/buffer-entry pane)]
          [path (git-diff/diffable-path pane entry)])
     (when path
-      (unless (equal? (hash-ref entry "ref-path") path)
+      (unless (equal? (hashmap-ref entry "ref-path") path)
         (git-diff/drop-ref-text! pane))
       (let ([ref-text (git-diff/entry-get pane "ref-text")])
         (cond
           [(string? ref-text)
            (git-diff/apply-hunks! pane (git-diff/buffer-entry pane)
-                                  (hash-ref (diff-buffer-lines pane ref-text) 'hunks))]
+                                  (hashmap-ref (diff-buffer-lines pane ref-text) 'hunks))]
           [(and (not ref-text) (not (git-diff/slot-job pane "diff")))
            (git-diff/entry-set! pane "ref-path" path)
            (git-diff/spawn-job! pane "diff" "git"
                                 (list "cat-file" "--filters" "--end-of-options"
                                       (string-append (git-diff/buffer-ref pane default-ref)
-                                                     ":./" (file-name path)))
-                                (parent-name path)
+                                                     ":./" (path-file-name path)))
+                                (path-parent path)
                                 (lambda (result)
                                   (git-diff/handle-fetch-result! pane failure-severity result)))])))))
 

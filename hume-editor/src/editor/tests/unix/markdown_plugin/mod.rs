@@ -13,7 +13,6 @@ use hume_decorations::{ConcealEntrySpan, EolTextEntry, InlayHintEntry, VirtualLi
 use hume_engine::pane::WrapMode;
 use hume_grid::Rect;
 use hume_rope::line::ContentLine;
-use hume_scripting::ScriptingHost;
 use test_fixtures::{require_grammars, require_helix_query};
 
 use super::super::render_snapshot::render_to_styled_string;
@@ -51,7 +50,7 @@ enum Grammars {
     Neither,
 }
 
-/// `config` is the Steel source of the plugin's `#:config`.
+/// `config` is the script source of the plugin's `#:config`.
 fn preview_with(config: Option<&str>, grammars: Grammars) -> Preview {
     require_grammars(&["markdown", "markdown.inline"]);
     let dirs = RealRuntimeDirs::new();
@@ -86,7 +85,7 @@ fn preview_with(config: Option<&str>, grammars: Grammars) -> Preview {
         attach_fixture_grammar(&mut ed, "markdown.inline", "tree_sitter_markdown_inline");
     }
     let config = config.map(|c| format!(" #:config {c}")).unwrap_or_default();
-    let mut host = ScriptingHost::for_testing(&ed.state.dirs);
+    let mut host = new_host(&ed);
     eval_with_real_host(
         &mut ed,
         &mut host,
@@ -138,7 +137,10 @@ fn after(marked: &str, keys: &str) -> String {
 
 /// [`editing`] with `'continue-lists` off.
 fn editing_without_lists(marked: &str) -> Preview {
-    let mut p = preview_with(Some("(hash 'continue-lists #f)"), Grammars::Both);
+    let mut p = preview_with(
+        Some("(hashmap (make-default-comparator) 'continue-lists #f)"),
+        Grammars::Both,
+    );
     p.open_marked("a.md", marked);
     p
 }
@@ -168,7 +170,7 @@ fn bind_global_probe(p: &mut Preview, bindings: &[(&str, &str)]) {
         &mut p.ed,
         p.tmp.path(),
         &format!(
-            r#"(define-command! "global-probe" "" (lambda (pane) (edit-text! pane (list (hash 'start-char 0 'end-char 0 'text "!"))))) {binds}"#
+            r#"(define-command! "global-probe" "" (lambda (pane) (edit-text! pane (list (hashmap (make-default-comparator) 'start-char 0 'end-char 0 'text "!"))))) {binds}"#
         ),
     );
 }
@@ -677,7 +679,10 @@ fn lazy_line_of_a_nested_quote_gets_one_bar() {
 
 #[test]
 fn horizontal_rule_is_rule_width_dashes() {
-    let mut p = preview_with(Some("(hash 'rule-width 10)"), Grammars::Both);
+    let mut p = preview_with(
+        Some("(hashmap (make-default-comparator) 'rule-width 10)"),
+        Grammars::Both,
+    );
     // "a\n" 0..2, "\n" 2, "___\n" 3..7, "\n" 7, "***\n" 8..12: each rule
     // up to its line's end, never its line break.
     let bid = p.open("a.md", "a\n\n___\n\n***\n");
@@ -1895,7 +1900,10 @@ fn missing_grammar_warns_once_naming_the_install_command() {
 
 #[test]
 fn enabled_false_renders_nothing_until_toggled() {
-    let mut p = preview_with(Some("(hash 'preview #f)"), Grammars::Both);
+    let mut p = preview_with(
+        Some("(hashmap (make-default-comparator) 'preview #f)"),
+        Grammars::Both,
+    );
     let bid = p.open("a.md", ELEMENTS);
     p.render();
     assert!(p.is_blank(bid));
@@ -2323,7 +2331,7 @@ fn the_completion_documentation_box_draws_markdown_without_its_syntax() {
         p.tmp.path(),
         &completion_source(
             "test",
-            r#"(list (hash "label" "foo" "documentation" (hash "kind" "markdown" "value" "**bold** text")))"#,
+            r#"(list (hashmap (make-default-comparator) "label" "foo" "documentation" (hashmap (make-default-comparator) "kind" "markdown" "value" "**bold** text")))"#,
             "",
         ),
     );

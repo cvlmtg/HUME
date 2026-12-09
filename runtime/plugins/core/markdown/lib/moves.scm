@@ -1,13 +1,8 @@
 ;;; core:markdown — moves.scm. See docs/tables.md.
 
-(require "queries.scm")
-(require "cells.scm")
-
-(provide md-moves/blocks md-moves/neighbor md-moves/row-edits md-moves/cell-edits)
-
 ;;; The runs of consecutive numbers in the sorted `numbers`, as `(first . last)` pairs.
 (define (md-moves/blocks numbers)
-  (foldr (lambda (n runs)
+  (fold-right (lambda (n runs)
            (if (and (pair? runs) (<= (car (car runs)) (+ n 1)))
                (cons (cons n (cdr (car runs))) (cdr runs))
                (cons (cons n n) runs)))
@@ -20,7 +15,7 @@
 
 ;;; The edits moving each `(first . last)` block of lines one line. See docs/tables.md's "Moving rows and columns".
 (define (md-moves/row-edits blocks down? info)
-  (foldr (lambda (block out)
+  (fold-right (lambda (block out)
            (let* ([first (car block)]
                   [last (cdr block)]
                   [other (info (md-moves/neighbor block down?))]
@@ -38,7 +33,7 @@
   (let* ([char (lambda (col) (+ (car at) col))]
          [cell (lambda (index) (list-ref cells index))]
          [text-of (lambda (c) (substring (cdr at) (md-cells/cell-text-start c) (md-cells/cell-text-end c)))])
-    (foldr (lambda (block out)
+    (fold-right (lambda (block out)
              (let ([first (cell (car block))]
                    [last (cell (cdr block))]
                    [other (cell (md-moves/neighbor block right?))])

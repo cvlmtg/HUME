@@ -9,7 +9,7 @@
 # with auto-pairs, auto-indent and a completion with its documentation box,
 # wrap words in backticks with surround, toggle a comment, rename with sift,
 # hoist two lines with a few multi-cursor edits, and step back through the
-# session in the undo tree. Then open the Steel plugin through the file picker,
+# session in the undo tree. Then open the Scheme plugin through the file picker,
 # the manual page in a split below it, and run the plugin's command on the
 # manual page, which the Markdown preview draws without its syntax.
 

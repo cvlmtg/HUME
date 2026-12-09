@@ -66,13 +66,13 @@ fn captures(ed: &mut Editor, tmp: &std::path::Path, call: &str) -> String {
 }
 
 /// What `expr` evaluates to, run from a typed command whose pane is `bid`,
-/// as `to-string` renders it.
+/// as `text-of` renders it.
 fn value_of(ed: &mut Editor, tmp: &std::path::Path, expr: &str) -> String {
     run(
         ed,
         tmp,
         &format!(
-            r#"(define-typed-command! "value" "" (lambda (bid) (log! 'info (to-string {expr}))))"#
+            r#"(define-typed-command! "value" "" (lambda (bid) (log! 'info (text-of {expr}))))"#
         ),
     );
     type_cmd(ed, ":value");
@@ -93,11 +93,11 @@ fn errors_of(ed: &mut Editor, tmp: &std::path::Path, call: &str) -> Vec<String> 
 
 const HEADINGS: &str = r#"(syntax-captures bid "markdown" "(atx_heading) @h")"#;
 
-/// `call` after inserting `text`, the body of a Steel string literal, at the
+/// `call` after inserting `text`, the body of a Scheme string literal, at the
 /// start of the buffer, in one expression.
 fn insert_then(text: &str, call: &str) -> String {
     format!(
-        r#"(begin (edit-text! bid (list (hash 'start-char 0 'end-char 0 'text "{text}"))) {call})"#
+        r#"(begin (edit-text! bid (list (hashmap (make-default-comparator) 'start-char 0 'end-char 0 'text "{text}"))) {call})"#
     )
 }
 
@@ -175,7 +175,7 @@ fn unknown_language_raises_naming_it() {
     assert!(
         errors
             .iter()
-            .any(|e| e.contains("syntax-captures: no grammar for language 'klingon'")),
+            .any(|e| e.contains("no grammar for language 'klingon'")),
         "{errors:?}"
     );
 }
@@ -197,7 +197,7 @@ fn language_without_a_grammar_raises_naming_it() {
     assert!(
         errors
             .iter()
-            .any(|e| e.contains("syntax-captures: no grammar for language 'toml'")),
+            .any(|e| e.contains("no grammar for language 'toml'")),
         "{errors:?}"
     );
 }
@@ -213,9 +213,8 @@ fn query_that_does_not_compile_raises_with_its_position() {
     );
     // Row 2, column 4, 1-based: the node name on the second line.
     assert!(
-        errors.iter().any(|e| e.contains(
-            "syntax-captures: 'markdown' query: Query error at 2:4. Invalid node type \"no_such_node\""
-        )),
+        errors.iter().any(|e| e
+            .contains("'markdown' query: Query error at 2:4. Invalid node type \"no_such_node\"")),
         "{errors:?}"
     );
 }
@@ -231,7 +230,7 @@ fn query_using_a_directive_hume_does_not_apply_raises_with_its_position() {
     );
     assert!(
         errors.iter().any(|e| e.contains(
-            "syntax-captures: 'markdown' query: Query error at 2:1. Invalid predicate: #set! is not supported"
+            "'markdown' query: Query error at 2:1. Invalid predicate: #set! is not supported"
         )),
         "{errors:?}"
     );
@@ -247,7 +246,7 @@ fn reattached_grammar_answers_from_its_new_bundles_tree() {
         tmp.path(),
         &format!(
             r#"(define-typed-command! "reattach" "" (lambda (bid)
-                 (%register-grammar! "markdown" {:?} "tree_sitter_markdown" {:?} #f)))"#,
+                 (register-grammar! "markdown" {:?} "tree_sitter_markdown" {:?})))"#,
             grammar_parser_path("markdown"),
             grammar_query_path("markdown"),
         ),
@@ -283,7 +282,7 @@ fn ranges_keyword_returns_the_captures_of_the_lines_each_range_names() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = markdown_editor(THREE_HEADINGS);
     let call = r#"(syntax-captures bid "markdown" "(atx_heading) @h"
-                    #:ranges (list (hash 'start-line 4 'end-line 5) (hash 'start-line 0 'end-line 1)))"#;
+                    #:ranges (list (hashmap (make-default-comparator) 'start-line 4 'end-line 5) (hashmap (make-default-comparator) 'start-line 0 'end-line 1)))"#;
     assert_eq!(captures(&mut ed, tmp.path(), call), "[h 0..4;|h 10..14;|]");
 }
 
@@ -291,7 +290,7 @@ fn ranges_keyword_returns_the_captures_of_the_lines_each_range_names() {
 fn a_range_covering_the_buffer_returns_every_capture() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = markdown_editor(THREE_HEADINGS);
-    let call = r#"(syntax-captures bid "markdown" "(atx_heading) @h" #:ranges (list (hash 'start-line 0 'end-line 5)))"#;
+    let call = r#"(syntax-captures bid "markdown" "(atx_heading) @h" #:ranges (list (hashmap (make-default-comparator) 'start-line 0 'end-line 5)))"#;
     assert_eq!(
         captures(&mut ed, tmp.path(), call),
         "[h 0..4;|h 5..9;|h 10..14;|]"
@@ -302,7 +301,7 @@ fn a_range_covering_the_buffer_returns_every_capture() {
 fn an_empty_range_returns_the_empty_list() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = markdown_editor(THREE_HEADINGS);
-    let call = r#"(syntax-captures bid "markdown" "(atx_heading) @h" #:ranges (list (hash 'start-line 0 'end-line 0)))"#;
+    let call = r#"(syntax-captures bid "markdown" "(atx_heading) @h" #:ranges (list (hashmap (make-default-comparator) 'start-line 0 'end-line 0)))"#;
     assert_eq!(captures(&mut ed, tmp.path(), call), "[]");
 }
 
@@ -322,11 +321,12 @@ fn a_range_past_the_line_count_raises() {
         &mut ed,
         tmp.path(),
         r#"(syntax-captures bid "markdown" "(atx_heading) @h"
-             #:ranges (list (hash 'start-line 0 'end-line 1) (hash 'start-line 0 'end-line 6)))"#,
+             #:ranges (list (hashmap (make-default-comparator) 'start-line 0 'end-line 1) (hashmap (make-default-comparator) 'start-line 0 'end-line 6)))"#,
     );
     assert!(
-        errors.iter().any(|e| e
-            .contains("syntax-captures: #:ranges: range 0..6 out of bounds for a 5-line buffer")),
+        errors
+            .iter()
+            .any(|e| e.contains("#:ranges: range 0..6 out of bounds for a 5-line buffer")),
         "{errors:?}"
     );
 }
@@ -338,11 +338,12 @@ fn a_reversed_range_raises() {
     let errors = errors_of(
         &mut ed,
         tmp.path(),
-        r#"(syntax-captures bid "markdown" "(atx_heading) @h" #:ranges (list (hash 'start-line 3 'end-line 1)))"#,
+        r#"(syntax-captures bid "markdown" "(atx_heading) @h" #:ranges (list (hashmap (make-default-comparator) 'start-line 3 'end-line 1)))"#,
     );
     assert!(
-        errors.iter().any(|e| e
-            .contains("syntax-captures: #:ranges: range 3..1 out of bounds for a 5-line buffer")),
+        errors
+            .iter()
+            .any(|e| e.contains("#:ranges: range 3..1 out of bounds for a 5-line buffer")),
         "{errors:?}"
     );
 }
@@ -354,14 +355,9 @@ fn a_range_without_an_end_raises() {
     let errors = errors_of(
         &mut ed,
         tmp.path(),
-        r#"(syntax-captures bid "markdown" "(atx_heading) @h" #:ranges (list (hash 'start-line 1)))"#,
+        r#"(syntax-captures bid "markdown" "(atx_heading) @h" #:ranges (list (hashmap (make-default-comparator) 'start-line 1)))"#,
     );
-    assert!(
-        errors
-            .iter()
-            .any(|e| e.contains("syntax-captures: #:ranges")),
-        "{errors:?}"
-    );
+    assert!(errors.iter().any(|e| e.contains("#:ranges")), "{errors:?}");
 }
 
 #[test]
@@ -371,12 +367,12 @@ fn a_range_outside_a_list_raises() {
     let errors = errors_of(
         &mut ed,
         tmp.path(),
-        r#"(syntax-captures bid "markdown" "(atx_heading) @h" #:ranges (hash 'start-line 0 'end-line 1))"#,
+        r#"(syntax-captures bid "markdown" "(atx_heading) @h" #:ranges (hashmap (make-default-comparator) 'start-line 0 'end-line 1))"#,
     );
     assert!(
         errors
             .iter()
-            .any(|e| e.contains("syntax-captures: #:ranges: expected a list")),
+            .any(|e| e.contains("#:ranges: expected a proper list")),
         "{errors:?}"
     );
 }
@@ -391,7 +387,11 @@ fn scrolled_to_the_tail(tmp: &std::path::Path) -> Editor {
     ed.resize_terminal(80, 4);
     type_cmd(&mut ed, ":goto 15");
     ed.settle();
-    let top = value_of(&mut ed, tmp, "(hash-ref (viewport-range bid) 'start-line)");
+    let top = value_of(
+        &mut ed,
+        tmp,
+        "(hashmap-ref (viewport-range bid) 'start-line)",
+    );
     assert!(top.parse::<usize>().unwrap() > 8, "viewport top {top}");
     ed
 }
@@ -437,7 +437,7 @@ fn entries_of_one_capture_name_share_one_string() {
         name(0),
         name(1)
     );
-    assert_eq!(value_of(&mut ed, tmp.path(), &expr), "(#true #false)");
+    assert_eq!(value_of(&mut ed, tmp.path(), &expr), "(#t #f)");
 }
 
 // ── parsed-text-captures ─────────────────────────────────────────────────
@@ -453,7 +453,7 @@ fn popup_captures(ed: &mut Editor, tmp: &std::path::Path, text: &str, call: &str
             r#"{CAPTURES_TEXT}
                (define-command! "format-text/markdown" "" (lambda (text parsed)
                  (log! 'info (captures-text {call}))
-                 (hash)))
+                 (hashmap (make-default-comparator))))
                (define-typed-command! "go" "" (lambda (pane) (show-popup! pane {text:?} #:lang "markdown")))"#
         ),
     );
@@ -469,7 +469,7 @@ fn popup_capture_errors(ed: &mut Editor, tmp: &std::path::Path, call: &str) -> V
         ed,
         tmp,
         &format!(
-            r##"(define-command! "format-text/markdown" "" (lambda (text parsed) {call} (hash)))
+            r##"(define-command! "format-text/markdown" "" (lambda (text parsed) {call} (hashmap (make-default-comparator))))
                (define-typed-command! "go" "" (lambda (pane) (show-popup! pane "# A" #:lang "markdown")))"##
         ),
     );
@@ -532,7 +532,7 @@ fn a_parsed_text_kept_past_its_call_names_nothing() {
         &mut ed,
         tmp.path(),
         r##"(define kept #f)
-            (define-command! "format-text/markdown" "" (lambda (text parsed) (set! kept parsed) (hash)))
+            (define-command! "format-text/markdown" "" (lambda (text parsed) (set! kept parsed) (hashmap (make-default-comparator))))
             (define-typed-command! "show" "" (lambda (pane) (show-popup! pane "# A" #:lang "markdown")))"##,
     );
     type_cmd(&mut ed, ":show");
@@ -560,7 +560,7 @@ fn parsed_text_captures_refuses_a_value_that_is_not_a_parsed_text() {
     );
     assert_eq!(errors.len(), 1, "{errors:?}");
     assert!(
-        errors[0].contains("expected a format-text command's parsed text"),
+        errors[0].contains("parsed: expected a parsed text"),
         "{errors:?}"
     );
 }

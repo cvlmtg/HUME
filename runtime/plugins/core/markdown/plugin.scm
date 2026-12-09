@@ -1,14 +1,23 @@
 ;;; core:markdown — plugin.scm. See docs/architecture.md.
 
-(require "lib/state.scm")
-(require "lib/render.scm")
-(require "lib/text.scm")
-(require "lib/links.scm")
-(require "lib/paths.scm")
-(require "lib/list-commands.scm")
-(require "lib/headings.scm")
-(require "lib/table-commands.scm")
-(require "lib/styles.scm")
+(include "lib/state.scm")
+(include "lib/queries.scm")
+(include "lib/blocks.scm")
+(include "lib/entities.scm")
+(include "lib/inline.scm")
+(include "lib/table.scm")
+(include "lib/render.scm")
+(include "lib/text.scm")
+(include "lib/destinations.scm")
+(include "lib/links.scm")
+(include "lib/paths.scm")
+(include "lib/lists.scm")
+(include "lib/list-commands.scm")
+(include "lib/headings.scm")
+(include "lib/cells.scm")
+(include "lib/moves.scm")
+(include "lib/table-commands.scm")
+(include "lib/styles.scm")
 
 ;; ── Config ────────────────────────────────────────────────────────────────────
 

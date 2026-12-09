@@ -1,15 +1,15 @@
 //! The one driver of a completion session, for both targets: picks the
 //! sources a trigger applies to, mints each an [`Invocation`] against the
-//! live document, runs it (a native source inline, a Steel one via the
+//! live document, runs it (a native source inline, a script one via the
 //! deferred-call queue), lands answers, reacts to edits, and decides when a
 //! session has nothing left to show. Everything here is `impl EditorState`
 //! (not `Editor`), since every input it needs (the input stack, the source
 //! registry, the buffers, the script call queue) lives there, so it is
 //! reachable from `EditorHostImpl` (`completion-emit!`) and from the key
-//! handlers alike, and never from inside a Steel eval's own borrow.
+//! handlers alike, and never from inside a script evaluation's own borrow.
 //!
-//! Steel sources are only ever *queued* (`queue_source_calls`), never called
-//! inline, same as the picker's live source and every other Rust→Steel
+//! script sources are only ever *queued* (`queue_source_calls`), never called
+//! inline, same as the picker's live source and every other Rust→Scheme
 //! callback. A trigger is user-intent frequency, so the per-keystroke work
 //! (`rank`) stays here in Rust and only a source flagged `isIncomplete` is
 //! called again as the user types.
@@ -393,7 +393,7 @@ impl EditorState {
     /// candidates' common prefix is applied and nothing is picked, under
     /// `FirstCandidate` the first is picked and applied. The popup stays for
     /// Tab to cycle. Runs at open (native sources answer inline) and again
-    /// when a pending Steel source's answer or part of one lands, so the
+    /// when a pending script source's answer or part of one lands, so the
     /// re-rank always runs first: a previous selection index has no meaning
     /// against the new order. While a source still owes an answer the popup
     /// shows what has landed. A pick kept across the parts of an answer
@@ -578,7 +578,7 @@ impl EditorState {
 /// Mints one invocation per source of `visible` into `session`, for its
 /// buffer shown in pane `pid`, and returns the script calls to queue, each
 /// with its request id. Each source's token is the run before the cursor
-/// of its own token characters (`BufferSourceEntry::token_chars_over`). Every `Buffer` source is Steel, by design (see
+/// of its own token characters (`BufferSourceEntry::token_chars_over`). Every `Buffer` source is Scheme, by design (see
 /// `registry.rs`'s module doc). Takes the fields it needs rather than
 /// `&mut EditorState` so a caller can hand it a session still borrowed
 /// from the input stack.
@@ -619,7 +619,7 @@ fn invoke_buffer_sources(
 }
 
 /// Mints an invocation of `id` into `session` and runs it: a native source
-/// answers inline, a Steel one returns the call to queue with its request
+/// answers inline, a script one returns the call to queue with its request
 /// id.
 fn invoke_minibuf_source(
     sources: &SourceRegistry,
@@ -644,7 +644,7 @@ fn invoke_minibuf_source(
         MinibufBody::Script { proc, .. } => {
             let invocation_id = session.invoke(id, Invocation::minibuf(arg.last_word_span()));
             let input = arg.input();
-            // Steel indexes a string by char.
+            // Scheme indexes a string by char.
             let cursor_chars = input[..arg.cursor()].chars().count();
             let call = ScriptCall::new(
                 proc.clone(),

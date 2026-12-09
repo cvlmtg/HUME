@@ -1,4 +1,4 @@
-// Lazy-plugin machinery tests that need no Steel plugin files on disk:
+// Lazy-plugin machinery tests that need no script plugin files on disk:
 // they drive `CommandHost`/the dispatch pipeline directly, so they run on
 // every platform. The plugin-loading end-to-end tests (Scheme require
 // strings embed OS paths) live in `unix/plugins.rs`.

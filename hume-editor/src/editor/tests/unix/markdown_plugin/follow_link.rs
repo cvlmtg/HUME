@@ -46,7 +46,7 @@ fn stub_server(p: &mut Preview) {
     run(
         &mut p.ed,
         p.tmp.path(),
-        r#"(define-command! "lsp/goto-definition" "" (lambda (pane) (edit-text! pane (list (hash 'start-char 0 'end-char 0 'text "?")))))"#,
+        r#"(define-command! "lsp/goto-definition" "" (lambda (pane) (edit-text! pane (list (hashmap (make-default-comparator) 'start-char 0 'end-char 0 'text "?")))))"#,
     );
 }
 
@@ -302,7 +302,7 @@ fn an_edit_before_the_file_is_parsed_keeps_the_cursor() {
     run(
         &mut p.ed,
         p.tmp.path(),
-        r#"(define-command! "append-x" "" (lambda (pane) (edit-text! pane (list (hash 'start-char 17 'end-char 17 'text "x")))))"#,
+        r#"(define-command! "append-x" "" (lambda (pane) (edit-text! pane (list (hashmap (make-default-comparator) 'start-char 17 'end-char 17 'text "x")))))"#,
     );
     assert_eq!(follow(&mut p), "t");
     call(&mut p.ed, "append-x");

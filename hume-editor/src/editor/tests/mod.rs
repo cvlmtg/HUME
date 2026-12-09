@@ -40,32 +40,32 @@ fn editor_from(input: &str) -> Editor {
     Editor::for_testing_with(test_fixtures::testing::state(text, sels))
 }
 
-/// Build a `ScriptingHost`, pre-register every native command name as a Steel
-/// binding (so `(move-right)`-style calls in `src` resolve), eval `src`, and
-/// install the result as `ed.scripting`. [`TEST_PICKER_KEYS`] is defined
+/// A scripting host on the clock, the directories and the grammar-library
+/// wait of `ed`, as `Editor::load_config` builds one.
+fn new_host(ed: &Editor) -> hume_scripting::SchemeHost {
+    hume_scripting::SchemeHost::new(
+        ed.state.clock.clone(),
+        &ed.state.dirs,
+        &ed.state.library_wait,
+    )
+}
+
+use crate::testing::script_host as bare_host;
+
+/// Evaluates `src` on `ed`'s scripting host, or a new one when it has none,
+/// and installs the host as `ed.scripting`. [`TEST_PRELUDE`] is defined
 /// first, on the source's first line.
 ///
 /// Not a fit for a test that needs `live_host!`'s LSP/timer access instead of
 /// a bare `EditorHostImpl`, or one that inspects `eval_source`'s `Result`
 /// itself rather than treating a failed eval as a test-harness bug.
 fn attach_script(ed: &mut Editor, src: &str) {
-    let names: Vec<String> = ed
-        .state
-        .config
-        .registry
-        .native_mappable_names()
-        .map(str::to_owned)
-        .collect();
-    let name_refs: Vec<&str> = names.iter().map(String::as_str).collect();
-    let mut host = ed
-        .scripting
-        .take()
-        .unwrap_or_else(|| hume_scripting::ScriptingHost::for_testing(&Dirs::none()));
-    host.register_command_names(&name_refs);
+    let mut host = editor_host(ed);
     let mut init_host = crate::editor::host_impl::EditorHostImpl::new(&mut ed.state, &mut ed.view);
-    host.eval_source(&format!("{TEST_PICKER_KEYS} {src}"), &mut init_host)
+    host.eval_source(&format!("{TEST_PRELUDE} {src}"), &mut init_host)
         .expect("the test's script source must evaluate");
     ed.scripting = Some(host);
+    activate_asked(ed);
 }
 
 /// An editor over `initial_state` with the script commands `source` defines.
@@ -76,7 +76,7 @@ fn editor_with_script(initial_state: &str, source: &str) -> Editor {
 }
 
 /// Whether the next key will be read as a character for a command or a
-/// Steel callback.
+/// script callback.
 fn reading_char(ed: &Editor) -> bool {
     ed.state
         .input
@@ -483,8 +483,9 @@ fn reload_from_dump(ed: &mut Editor, text: &str) {
 /// Every queued `PendingWork::Call` in `pending_work`, in FIFO order,
 /// ignoring any interleaved `Event` items, for tests that assert on
 /// specific queued callbacks (an `lsp-request!`/timer/prompt/menu/drawer/
-/// picker callback). The proc and each held argument read back as
-/// `Rooted::read_for_test` reads them.
+/// picker callback). The proc and each held argument read back as the
+/// editor's host reads them, and as the stand-ins they are in an editor
+/// with no host.
 fn pending_calls(
     ed: &Editor,
 ) -> Vec<(
@@ -492,17 +493,21 @@ fn pending_calls(
     Vec<hume_scripting::ScriptValue>,
 )> {
     use hume_scripting::ScriptValue;
+    let read = |held: &hume_scripting::Rooted| match &ed.scripting {
+        Some(host) => host.read_for_test(held),
+        None => held.read_for_test(),
+    };
     ed.state
         .config
         .pending_work
         .iter()
         .filter_map(|w| match w {
             crate::editor::event::PendingWork::Call { call, .. } => Some((
-                call.proc().read_for_test(),
+                read(call.proc()),
                 call.args()
                     .iter()
                     .map(|arg| match arg {
-                        ScriptValue::Held(held) => held.read_for_test(),
+                        ScriptValue::Held(held) => read(held),
                         built => built.clone(),
                     })
                     .collect(),
@@ -751,7 +756,7 @@ pub(in crate::editor) fn plain_drawer(
 }
 
 /// Opens a drawer with `items` through `EditorHostImpl`'s `UiHost` impl
-/// directly (bypassing Steel), for tests exercising the host seam's own
+/// directly (bypassing Scheme), for tests exercising the host seam's own
 /// token contract. Returns the live token; panics if `show-drawer-list!` refused the
 /// items or the stack read the request as stale. Neither is under test at
 /// any of this helper's callers.
@@ -773,7 +778,7 @@ fn open_drawer_via_host(ed: &mut Editor, items: &[&str]) -> hume_core::HostToken
 }
 
 /// Opens a picker over `items`, each its own payload, with `keymap` and
-/// `opts`, through `picker::open_picker` directly (bypassing Steel).
+/// `opts`, through `picker::open_picker` directly (bypassing Scheme).
 fn open_test_session(
     ed: &mut Editor,
     items: &[&str],
@@ -815,8 +820,8 @@ fn open_live_test_picker(ed: &mut Editor) {
     picker::open_picker(&mut ed.state, &ed.view, session).expect("no `.` is in progress");
 }
 
-/// A Steel completion source named `name` that answers `items` (Scheme
-/// item literals, e.g. `(list (hash "label" "foo"))`) synchronously,
+/// A Scheme completion source named `name` that answers `items` (Scheme
+/// item literals, e.g. the list [`completion_labels`] builds) synchronously,
 /// registered with `#:target 'buffer` plus `extra` keywords. The one shape
 /// every completion test's script starts from, so the registration syntax
 /// is spelled once.
@@ -843,17 +848,17 @@ fn menu_labels(ed: &Editor) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// Ctrl-Space, then settle so the queued Steel source answers.
+/// Ctrl-Space, then settle so the queued script source answers.
 fn trigger_completion(ed: &mut Editor) {
     ed.feed_key(key_ctrl(' '));
     ed.settle();
 }
 
-/// `(list (hash "label" "a") (hash "label" "b") …)` for `labels`.
+/// A Scheme list of one hashmap of `"label"` per name of `labels`.
 fn completion_labels(labels: &[&str]) -> String {
     let items: Vec<String> = labels
         .iter()
-        .map(|l| format!(r#"(hash "label" "{l}")"#))
+        .map(|l| format!(r#"(hashmap (make-default-comparator) "label" "{l}")"#))
         .collect();
     format!("(list {})", items.join(" "))
 }
@@ -1193,7 +1198,7 @@ fn settle_until_idle(ed: &mut Editor) {
 /// A `frame` that leaves no viewport-debounce timer pending afterward, for
 /// a test that seeds baseline state, then registers a real
 /// `on-viewport-change` hook and does something slow (`eval_with_real_host`
-/// builds a whole Steel VM from disk) before observing the *next* viewport
+/// builds a whole interpreter from disk) before observing the *next* viewport
 /// change. Plain `frame` leaves a real timer armed (`viewport_debounce_ms`,
 /// default 80ms); if enough wall-clock time passes before the next drain, it
 /// fires for real, reading the pane's *current* (by then transitioned)
@@ -1665,11 +1670,11 @@ fn repo_runtime_dirs() -> Dirs {
     }
 }
 
-/// Quotes `path` as a Steel string literal, for building `.scm` source by
+/// Quotes `path` as a Scheme string literal, for building `.scm` source by
 /// `format!` interpolation (`open-buffer!`, `picker!`, …). Every such test
-/// needs a real filesystem path to survive round-tripping through the Steel
+/// needs a real filesystem path to survive round-tripping through the Scheme
 /// reader, and on Windows `path` contains `\`, which is not embeddable
-/// unescaped (`\U` etc. are invalid Steel string escapes). Panics on a path
+/// unescaped (`\U` etc. are invalid Scheme string escapes). Panics on a path
 /// containing `"`, since no test in this suite constructs one on purpose.
 pub(crate) fn script_path(path: &std::path::Path) -> String {
     hume_scripting::script_path_literal(path)
@@ -1694,7 +1699,11 @@ fn load_with_init_in_runtime(
     let config_tmp = tempfile::tempdir().unwrap();
     let hume_config = config_tmp.path().join("hume");
     std::fs::create_dir_all(&hume_config).unwrap();
-    std::fs::write(hume_config.join("init.scm"), init_src).unwrap();
+    std::fs::write(
+        hume_config.join("init.scm"),
+        format!("{TEST_PRELUDE} {init_src}"),
+    )
+    .unwrap();
     // `(data-dir)` is canonicalized only when the directory exists, and the
     // tests compare against `canonical_data_dir`.
     std::fs::create_dir_all(data_dir.join("hume")).unwrap();
@@ -1708,6 +1717,7 @@ fn load_with_init_in_runtime(
         search_path: ed.state.dirs.search_path.clone(),
     };
     ed.init_scripting(&mut Default::default());
+    activate_asked(ed);
     // `config_tmp` is deleted on return, so a later `:reload-config` has to
     // find no config directory rather than a dangling one.
     ed.state.dirs.config = None;
@@ -1729,23 +1739,126 @@ fn load_plum_with(
 fn plum_init_source(init_src: &str, config: Option<&str>) -> String {
     format!(
         "{init_src}\n(load-plugin! \"core:stdlib\")\n{}\n\
-         (%activate-plugin-inline! \"core:plum\" \"grammars.scm\")\n\
-         (%activate-plugin-inline! \"core:plum\" \"themes.scm\")",
-        hume_scripting::testing::eager_load_scm("core:plum", config)
+         (activate-after-init! \"core:plum\" \"grammars.scm\")\n\
+         (activate-after-init! \"core:plum\" \"themes.scm\")",
+        eager_load_source("core:plum", config)
     )
 }
 
-/// A picker keymap every test source [`attach_script`] or
-/// [`eval_with_real_host`] evaluates can build with
-/// `(test-picker-keys on-select)`: `enter` closes the picker and calls
-/// `on-select` with the selected item, `esc` closes it and calls `on-select`
-/// with `#f`, and `down`/`up` move the selection one row. One line, so
-/// prepending it moves no line of the source after it.
-const TEST_PICKER_KEYS: &str = r#"(define (test-picker-keys on-select) (hash "enter" (lambda (item token) (picker-close! token) (on-select item)) "esc" (lambda (item token) (picker-close! token) (on-select #f)) "down" (lambda (item token) (picker-move! token 1)) "up" (lambda (item token) (picker-move! token -1))))"#;
+/// The source that loads `plugin`, with `config` as the source of its
+/// `#:config` value, and asks for its main entry to be activated once the
+/// source has been evaluated.
+fn eager_load_source(plugin: &str, config: Option<&str>) -> String {
+    let config = config.map(|c| format!(" #:config {c}")).unwrap_or_default();
+    format!("(load-plugin! \"{plugin}\"{config})\n(activate-after-init! \"{plugin}\" #f)")
+}
+
+/// Activates on `host` the entry `file` of `plugin`, its main entry for
+/// `None`, as the entry's first trigger would, and applies the effects its
+/// body queued. Panics when the run itself fails; a body that raises is
+/// left as a message of `host`, as in a session.
+fn activate_entry_on(
+    ed: &mut Editor,
+    host: &mut hume_scripting::SchemeHost,
+    plugin: &str,
+    file: Option<&str>,
+) {
+    use hume_scripting::attribution::{EntryFile, EntryId, PluginId};
+    let plugin = PluginId::parse(plugin).expect("a valid plugin id");
+    let id = match file {
+        Some(file) => EntryId::new(plugin, EntryFile::parse(file).expect("a valid entry file")),
+        None => EntryId::main(plugin),
+    };
+    let effects = {
+        let mut ih = init_host!(ed);
+        host.activate_plugin_inline(&id, 10_000, &mut ih)
+    }
+    .expect("the activation runs");
+    ed.apply_script_effects(effects);
+}
+
+/// Activates on `host` each entry the source just evaluated asked for with
+/// `activate-after-init!`, in the order asked.
+fn activate_asked_on(ed: &mut Editor, host: &mut hume_scripting::SchemeHost) {
+    use hume_scripting::ScriptValue;
+    let asked = {
+        let mut ih = init_host!(ed);
+        let asked = host
+            .eval_source_for_value(
+                "(let ((asked (reverse test-activations))) (set! test-activations '()) asked)",
+                &mut ih,
+            )
+            .expect("the prelude defines test-activations");
+        host.read_for_test(&asked)
+    };
+    let ScriptValue::List(asked) = asked else {
+        panic!("test-activations is a list");
+    };
+    for entry in asked {
+        match entry {
+            ScriptValue::List(entry) => match entry.as_slice() {
+                [ScriptValue::String(plugin), ScriptValue::String(file)] => {
+                    activate_entry_on(ed, host, plugin, Some(file));
+                }
+                [ScriptValue::String(plugin), ScriptValue::Bool(false)] => {
+                    activate_entry_on(ed, host, plugin, None);
+                }
+                other => panic!("activate-after-init! takes a plugin and an entry: {other:?}"),
+            },
+            other => panic!("activate-after-init! takes a plugin and an entry: {other:?}"),
+        }
+    }
+}
+
+/// [`activate_asked_on`] the host `ed` holds, then reports the messages the
+/// activations left.
+fn activate_asked(ed: &mut Editor) {
+    let mut host = ed
+        .scripting
+        .take()
+        .expect("the editor has a scripting host");
+    activate_asked_on(ed, &mut host);
+    ed.scripting = Some(host);
+    ed.flush_script_messages();
+}
+
+/// What every test source [`attach_script`], [`eval_with_real_host`] or
+/// [`load_with_init`] evaluates can use, defined on one line so prepending
+/// it moves no line of the source after it:
+///
+/// - `(test-picker-keys on-select)` builds a picker keymap: `enter` closes
+///   the picker and calls `on-select` with the selected item, `esc` closes
+///   it and calls `on-select` with `#f`, and `down`/`up` move the selection
+///   one row.
+/// - `(text-of value ...)` is the text of its values with a space between
+///   two: a string as it is, any other value as `write` prints it.
+/// - `(activate-after-init! plugin entry)` asks the harness to activate the
+///   entry `entry` of `plugin`, its main entry for `#f`, once the source has
+///   been evaluated ([`activate_asked`]). A plugin with a `manifest.scm`
+///   stays lazy under `load-plugin!` alone, so a test that needs the body to
+///   have run asks for it.
+const TEST_PRELUDE: &str = r#"(define (test-picker-keys on-select) (hashmap (make-default-comparator) "enter" (lambda (item token) (picker-close! token) (on-select item)) "esc" (lambda (item token) (picker-close! token) (on-select #f)) "down" (lambda (item token) (picker-move! token 1)) "up" (lambda (item token) (picker-move! token -1)))) (define (text-of . values) (let ((port (open-output-string))) (let loop ((rest values) (first #t)) (unless (null? rest) (unless first (write-char #\space port)) (if (string? (car rest)) (write-string (car rest) port) (write (car rest) port)) (loop (cdr rest) #f))) (get-output-string port))) (define test-activations '()) (define (activate-after-init! plugin entry) (set! test-activations (cons (list plugin entry) test-activations)))"#;
+
+/// `s` as a Scheme string literal.
+fn scheme_str(s: &str) -> String {
+    let mut out = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\t' => out.push_str("\\t"),
+            '\r' => out.push_str("\\r"),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
 
 /// Write `source` as `<tmp>/init.scm`, evaluate it against the real
 /// `EditorHostImpl`, and apply the effects it queued: the harness mirror of
-/// `Editor::init_scripting`'s eval/apply pair. [`TEST_PICKER_KEYS`] is
+/// `Editor::init_scripting`'s eval/apply pair. [`TEST_PRELUDE`] is
 /// defined first, on the source's first line.
 ///
 /// Applying is not optional: effects an eval queues (`bind-key!`,
@@ -1753,18 +1866,19 @@ const TEST_PICKER_KEYS: &str = r#"(define (test-picker-keys on-select) (hash "en
 /// so skipping it silently drops every one of them.
 fn eval_with_real_host(
     ed: &mut Editor,
-    host: &mut hume_scripting::ScriptingHost,
+    host: &mut hume_scripting::SchemeHost,
     source: &str,
     tmp: &std::path::Path,
 ) {
     let init_path = tmp.join("init.scm");
-    std::fs::write(&init_path, format!("{TEST_PICKER_KEYS} {source}")).unwrap();
+    std::fs::write(&init_path, format!("{TEST_PRELUDE} {source}")).unwrap();
     let effects = {
         let mut ih = init_host!(ed);
         host.eval_init(&init_path, 10_000, &mut ih)
     }
     .expect("eval_init");
     ed.apply_script_effects(effects);
+    activate_asked_on(ed, host);
 }
 
 /// `eval_with_real_host` + installing the host on `ed` and draining the
@@ -1774,14 +1888,14 @@ fn eval_with_real_host(
 /// (always a fresh host) don't duplicate it.
 fn install_source(
     ed: &mut Editor,
-    mut host: hume_scripting::ScriptingHost,
+    mut host: hume_scripting::SchemeHost,
     source: &str,
     tmp: &std::path::Path,
 ) {
     assert!(
         ed.scripting.is_none(),
-        "the editor already has an engine: evaluate into it (`run`), since replacing it \
-         orphans the closures the editor holds from it"
+        "the editor already has a host: evaluate into it (`run`), since replacing it \
+         orphans the procedures the editor holds from it"
     );
     eval_with_real_host(ed, &mut host, source, tmp);
     ed.scripting = Some(host);
@@ -1798,23 +1912,21 @@ fn call_counted(ed: &mut Editor, name: &str, count: Count) {
     ed.execute_keymap_command(name, count, false);
 }
 
-/// Evaluates `source` against the editor's `ScriptingHost`, or a fresh one
+/// Evaluates `source` against the editor's `SchemeHost`, or a fresh one
 /// installed on `ed` when it has none, for a test that only needs a
 /// command/plugin defined, not a probe wrapped around one. An editor keeps
-/// one engine, as outside tests: closures it holds from an engine run only
-/// against that engine's heap and constants.
+/// one host, as outside tests: procedures it holds from a host run only
+/// on that host's interpreter.
 fn run(ed: &mut Editor, tmp: &std::path::Path, source: &str) {
     let host = editor_host(ed);
     install_source(ed, host, source, tmp);
 }
 
-/// The editor's `ScriptingHost`, taken out to evaluate into, or a fresh one
+/// The editor's `SchemeHost`, taken out to evaluate into, or a fresh one
 /// when it has none: how a test layers more source onto an editor that may
-/// already hold closures from its engine.
-fn editor_host(ed: &mut Editor) -> hume_scripting::ScriptingHost {
-    ed.scripting
-        .take()
-        .unwrap_or_else(|| hume_scripting::ScriptingHost::for_testing(&ed.state.dirs))
+/// already hold procedures from its host.
+fn editor_host(ed: &mut Editor) -> hume_scripting::SchemeHost {
+    ed.scripting.take().unwrap_or_else(|| new_host(ed))
 }
 
 /// Defines a one-arg script command whose body is `body` and binds it to
@@ -1834,7 +1946,7 @@ fn bind_insert_key(ed: &mut Editor, tmp: &std::path::Path, key: &str, body: &str
 /// `bid`, the buffer the probe command was dispatched against.
 fn run_probe(
     ed: &mut Editor,
-    host: hume_scripting::ScriptingHost,
+    host: hume_scripting::SchemeHost,
     tmp: &std::path::Path,
     body: &str,
 ) -> bool {
@@ -1882,7 +1994,7 @@ fn tall_file() -> (std::path::PathBuf, tempfile::TempPath) {
 }
 
 /// `n` popup lines, `line0` to `line{n-1}`, joined by a `\n` escape for a
-/// Steel string literal.
+/// Scheme string literal.
 fn popup_lines(n: usize) -> String {
     (0..n)
         .map(|i| format!("line{i}"))
@@ -1954,7 +2066,7 @@ impl Editor {
 ///
 /// Deliberate exclusion, `selection_recipe`: an inner `call!` dispatch inside
 /// a script body sets it via its own `update_recipe` decision, and the
-/// Steel `dispatch` branch only overrides that when the body dispatched
+/// Scheme `dispatch` branch only overrides that when the body dispatched
 /// nothing natively at all or the outer command is repeatable. Divergence
 /// from the native path is intentional per command, not a parity bug, so it
 /// legitimately diverges and cannot be a parity field.
@@ -1979,7 +2091,7 @@ pub(super) struct BookkeepingSnapshot {
     /// Whether any (pane, buffer) pair has a pinned Insert-mode typed run
     /// (`typed_run.is_some()`), cleared by `with_jump` for any
     /// cursor-motion command reached while still in Insert mode, regardless
-    /// of route (keypress, Steel `call!`, `run_command_sync`).
+    /// of route (keypress, Scheme `call!`, `run_command_sync`).
     pub typed_run_open: bool,
 }
 
@@ -2132,7 +2244,6 @@ mod scope_headers;
 mod scope_limit;
 mod scripting_effects;
 mod scripting_grammar;
-mod scripting_host_globals;
 mod search;
 mod select_all;
 mod selection_history;

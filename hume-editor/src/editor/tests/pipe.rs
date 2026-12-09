@@ -573,7 +573,7 @@ fn a_script_prompt_closes_the_shell_prompt() {
         &mut ed,
         tmp.path(),
         r#"(define-typed-command! "arm" "" (lambda (pane)
-             (after! 0 (lambda () (prompt! pane "x: " (lambda (s) (void)))))))"#,
+             (after! 0 (lambda () (prompt! pane "x: " (lambda (s) (if #f #f)))))))"#,
     );
     type_cmd(&mut ed, ":arm");
     ed.handle_key(key('|'));

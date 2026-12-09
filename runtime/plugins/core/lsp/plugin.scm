@@ -1,16 +1,18 @@
 ;;; core:lsp — plugin.scm (see docs/architecture.md).
 
-(require "lib/status.scm")
-(require "lib/hover.scm")
-(require "lib/goto.scm")
-(require "lib/symbols.scm")
-(require "lib/diagnostics.scm")
-(require "lib/rename.scm")
-(require "lib/format.scm")
-(require "lib/actions.scm")
-(require "lib/sighelp.scm")
-(require "lib/completion.scm")
-(require "lib/inlay.scm")
+(include "lib/status.scm")
+(include "lib/helpers.scm")
+(include "lib/hover.scm")
+(include "lib/locations.scm")
+(include "lib/goto.scm")
+(include "lib/symbols.scm")
+(include "lib/diagnostics.scm")
+(include "lib/rename.scm")
+(include "lib/format.scm")
+(include "lib/actions.scm")
+(include "lib/sighelp.scm")
+(include "lib/completion.scm")
+(include "lib/inlay.scm")
 
 ;; ── Default keybindings ───────────────────────────────────────────────────────
 

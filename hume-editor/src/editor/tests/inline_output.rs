@@ -6,10 +6,11 @@
 //! (`disk_change/`) and the `unix::injections_editor` bracket tests cover
 //! that side.
 //!
-//! Every probe here is `(print-probe tag)` ([`PRINT_PROBE`]): it calls
-//! `(print! "")`, which writes, leaving the editor's screen first, inside an
-//! `#:inline-output` command's frame, and raises outside one, and logs
-//! `tag-open` or `tag-closed` for the branch it took.
+//! Every probe here is `(terminal-probe tag)` ([`TERMINAL_PROBE`]): it calls
+//! `(claim-terminal!)`, which claims the terminal as a program does, leaving
+//! the editor's screen first, inside an `#:inline-output` command's frame,
+//! and raises outside one, and logs `tag-open` or `tag-closed` for the
+//! branch it took.
 
 use super::*;
 use crate::editor::tui::Tui;
@@ -27,11 +28,19 @@ fn bind_backslash(ed: &mut Editor, cmd: &str) {
     );
 }
 
-/// Defines `(print-probe tag)`, which logs `tag-open` when `print!` writes
-/// and `tag-closed` when it raises.
-const PRINT_PROBE: &str = r#"(define (print-probe tag)
-  (log! 'warning (with-handler (lambda (_) (string-append tag "-closed"))
-                (begin (print! "") (string-append tag "-open")))))"#;
+/// Defines `(claim-terminal!)`, which runs a program that does not exist
+/// with `run-inline-output!`: the terminal is claimed before the program is
+/// started, so the call leaves the editor's screen inside an
+/// `#:inline-output` command's frame and raises outside one. The failure to
+/// start the program is not raised. Then defines `(terminal-probe tag)`,
+/// which logs `tag-open` when the claim is granted and `tag-closed` when it
+/// raises.
+const TERMINAL_PROBE: &str = r#"(define (claim-terminal!)
+  (guard (e ((string-contains (error-text e) "hume-no-such-program") #t))
+    (run-inline-output! "hume-no-such-program" '())))
+(define (terminal-probe tag)
+  (log! 'warning (guard (_ (#t (string-append tag "-closed")))
+                (claim-terminal!) (string-append tag "-open"))))"#;
 
 fn logged(ed: &Editor, needle: &str) -> bool {
     ed.state
@@ -41,7 +50,7 @@ fn logged(ed: &Editor, needle: &str) -> bool {
 }
 
 /// Build an editor over `"-[a]>bcdef\n"` with its screen up, define
-/// [`PRINT_PROBE`] and `source`'s commands, bind `cmd` to `\` in Normal
+/// [`TERMINAL_PROBE`] and `source`'s commands, bind `cmd` to `\` in Normal
 /// mode, and dispatch it: the setup+dispatch shape every `call!`-nesting
 /// test below needs, differing only in `source`/`cmd` and what each asserts
 /// afterward. The screen is up, the shape a key dispatch has.
@@ -49,7 +58,7 @@ fn dispatch_backslash(source: &str, cmd: &str) -> Editor {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[a]>bcdef\n");
     ed.tui = Tui::OnHeadless;
-    run(&mut ed, tmp.path(), &format!("{PRINT_PROBE}\n{source}"));
+    run(&mut ed, tmp.path(), &format!("{TERMINAL_PROBE}\n{source}"));
     bind_backslash(&mut ed, cmd);
     ed.feed_event(key('\\'));
     ed
@@ -58,10 +67,10 @@ fn dispatch_backslash(source: &str, cmd: &str) -> Editor {
 // ── call! reaches a declared command ────────────────────────────────────────
 
 /// A plain (non-`#:inline-output`) editor command's own body can `call!` an
-/// `#:inline-output` command and have *that* command's prints write:
-/// `%apply-command!` (`bootstrap.scm`) arms the bracket with
-/// `(%arm-inline-output! name)` around `%dispatch-command!`'s in-VM
-/// `(apply proc args)`, the way keypress/`:` dispatch arms it.
+/// `#:inline-output` command and have *that* command claim the terminal:
+/// `%apply-command!` (`hume-scripting`'s `editor.scm`) arms the bracket with
+/// `(%arm-inline-output! name)` around its `(apply proc args)`, the way
+/// keypress/`:` dispatch arms it.
 ///
 /// Also covers the depth-`0` restore: `trigger` itself is not declared
 /// `#:inline-output`, so `%arm-inline-output!` returns `#f` for it and its
@@ -69,23 +78,22 @@ fn dispatch_backslash(source: &str, cmd: &str) -> Editor {
 /// common case, distinct from `nested_call_bang_restores_the_outer_commands_state`
 /// below, where the *outer* command is itself declared and restores to depth
 /// `1`. `%apply-command!` discriminates "no restore" from "restore to this
-/// depth" with `(if depth …)`, which only works because Steel's `is_truthy`
-/// treats `(IntV 0)` as true. The after-open/after-closed pair here
-/// exercises that depth-`0` branch.
+/// depth" with `(when depth …)`, and a depth of `0` counts as true. The
+/// after-open/after-closed pair here exercises that depth-`0` branch.
 #[test]
 fn call_bang_to_inline_output_editor_command_opens_a_frame() {
     let ed = dispatch_backslash(
-        r#"(define-command! "inner-probe" "" (lambda () (print-probe "inner")) #:inline-output #t)
+        r#"(define-command! "inner-probe" "" (lambda () (terminal-probe "inner")) #:inline-output #t)
            (define-command! "trigger" ""
              (lambda ()
                (call! "inner-probe")
-               (print-probe "trigger-after")))"#,
+               (terminal-probe "trigger-after")))"#,
         "trigger",
     );
 
     assert!(
         logged(&ed, "inner-open"),
-        "call! to an #:inline-output command must let print! write; messages: {:?}",
+        "call! to an #:inline-output command must let the terminal be claimed; messages: {:?}",
         ed.state.message_log.entries().collect::<Vec<_>>()
     );
     assert!(
@@ -97,9 +105,9 @@ fn call_bang_to_inline_output_editor_command_opens_a_frame() {
     assert!(!logged(&ed, "trigger-after-open"));
 }
 
-/// A typed command is never reachable through `call!`. `%dispatch-command!`
-/// only ever resolves mappable procs, never a typed one, so declaring one
-/// `#:inline-output` gives it no `call!` path to arm through.
+/// A typed command is never reachable through `call!`, which only ever
+/// resolves mappable procs, so declaring one `#:inline-output` gives it no
+/// `call!` path to arm through.
 #[test]
 fn call_bang_to_inline_output_typed_command_is_unreachable() {
     let ed = dispatch_backslash(
@@ -136,7 +144,7 @@ fn call_bang_to_inline_output_typed_command_is_unreachable() {
 #[test]
 fn call_bang_to_a_non_declared_command_never_arms() {
     let ed = dispatch_backslash(
-        r#"(define-command! "plain-inner" "" (lambda () (print-probe "plain-inner")))
+        r#"(define-command! "plain-inner" "" (lambda () (terminal-probe "plain-inner")))
            (define-command! "trigger" "" (lambda () (call! "plain-inner")))"#,
         "trigger",
     );
@@ -161,9 +169,9 @@ fn nested_call_bang_restores_the_outer_commands_state() {
         r#"(define-command! "nested-inner" "" (lambda () (log! 'warning "inner-ran")) #:inline-output #t)
            (define-command! "nested-outer" ""
              (lambda ()
-               (print-probe "outer-before")
+               (terminal-probe "outer-before")
                (call! "nested-inner")
-               (print-probe "outer-after"))
+               (terminal-probe "outer-after"))
              #:inline-output #t)"#,
         "nested-outer",
     );
@@ -211,8 +219,8 @@ fn caught_raise_from_call_bang_to_inline_output_command_closes_its_frame() {
         r#"(define-command! "raiser" "" (lambda () (error "boom")) #:inline-output #t)
            (define-command! "plain-catcher" ""
              (lambda ()
-               (with-handler (lambda (err) #f) (call! "raiser"))
-               (print-probe "after-catch")))"#,
+               (guard (err (#t #f)) (call! "raiser"))
+               (terminal-probe "after-catch")))"#,
         "plain-catcher",
     );
 
@@ -243,8 +251,8 @@ fn timer_call_bang_to_inline_output_command_opens_a_frame() {
         &mut ed,
         tmp.path(),
         &format!(
-            r#"{PRINT_PROBE}
-           (define-command! "inner-probe" "" (lambda () (print-probe "inner")) #:inline-output #t)
+            r#"{TERMINAL_PROBE}
+           (define-command! "inner-probe" "" (lambda () (terminal-probe "inner")) #:inline-output #t)
            (define-typed-command! "start" "" (lambda () (after! 0 (lambda () (call! "inner-probe")))))"#
         ),
     );
@@ -255,7 +263,7 @@ fn timer_call_bang_to_inline_output_command_opens_a_frame() {
 
     assert!(
         logged(&ed, "inner-open"),
-        "a timer thunk's call! to an #:inline-output command must let print! write"
+        "a timer thunk's call! to an #:inline-output command must let the terminal be claimed"
     );
     assert!(!ed.state.inline_output.is_open());
 }
@@ -278,12 +286,12 @@ fn timer_call_bang_to_inline_output_command_opens_a_frame() {
 #[test]
 fn nested_call_bang_after_entered_does_not_reenter_the_alt_screen() {
     let ed = dispatch_backslash(
-        r#"(define-command! "reenter-inner" "" (lambda () (print! "")) #:inline-output #t)
+        r#"(define-command! "reenter-inner" "" (lambda () (claim-terminal!)) #:inline-output #t)
            (define-command! "reenter-outer" ""
              (lambda ()
-               (print! "")
+               (claim-terminal!)
                (call! "reenter-inner")
-               (print! ""))
+               (claim-terminal!))
              #:inline-output #t)"#,
         "reenter-outer",
     );
@@ -309,11 +317,11 @@ fn nested_call_bang_after_entered_does_not_reenter_the_alt_screen() {
 #[test]
 fn nested_call_bang_before_outer_prints_does_not_reenter_the_alt_screen() {
     let ed = dispatch_backslash(
-        r#"(define-command! "reenter-inner2" "" (lambda () (print! "")) #:inline-output #t)
+        r#"(define-command! "reenter-inner2" "" (lambda () (claim-terminal!)) #:inline-output #t)
            (define-command! "reenter-outer2" ""
              (lambda ()
                (call! "reenter-inner2")
-               (print! ""))
+               (claim-terminal!))
              #:inline-output #t)"#,
         "reenter-outer2",
     );
@@ -324,16 +332,14 @@ fn nested_call_bang_before_outer_prints_does_not_reenter_the_alt_screen() {
 
 // ── Error unwind: a caught (not just an uncaught) raise ──────────────────────
 
-/// A `call!`-armed frame left unpaired by a *caught* Steel error (the raise
+/// A `call!`-armed frame left unpaired by a *caught* script error (the raise
 /// never reaches dispatch as an `Err`, unlike
 /// `raise_inside_call_bang_to_inline_output_command_does_not_leak_saved_state`
 /// above) must still be gone, and the bracket still closed, once the whole
-/// dispatch returns. The `run_steel_session` tail truncate is the backstop
-/// either way, not just for an uncaught raise.
-///
-/// The `ctx.host.output()...truncate_inline_output(0)` call in
-/// `run_steel_session` (`eval/session.rs`) keeps the next dispatch's
-/// `SteelCtx` from inheriting an already-open frame it never armed.
+/// dispatch returns. The truncate at the end of every script session
+/// (`hume-scripting`'s `RunState::close_session`) is the backstop either
+/// way, not just for an uncaught raise: it keeps the next dispatch from
+/// inheriting an already-open frame it never armed.
 #[test]
 fn caught_error_inside_call_bang_still_closes_bracket_and_drains_state() {
     let (mut ed, tmp) = editor_with_file("-[h]>ello\n", "hello\n");
@@ -351,7 +357,7 @@ fn caught_error_inside_call_bang_still_closes_bracket_and_drains_state() {
         r#"(define-command! "raiser2" "" (lambda () (error "boom")) #:inline-output #t)
            (define-command! "outer-catches" ""
              (lambda ()
-               (with-handler (lambda (e) (log! 'warning "caught")) (call! "raiser2"))
+               (guard (e (#t (log! 'warning "caught"))) (call! "raiser2"))
                (log! 'warning "outer-continued")))"#,
     );
     bind_backslash(&mut ed, "outer-catches");
@@ -385,9 +391,9 @@ fn caught_error_inside_call_bang_still_closes_bracket_and_drains_state() {
 /// closed by `fire_one_event` the same way `run_call_batch` closes it for a
 /// timer thunk: both now go through `apply_script_result`'s shared close.
 ///
-/// `is_open()` alone can't tell whether the close actually ran: every Steel
-/// session's own tail (`run_steel_session`) drains the frame stack
-/// unconditionally regardless (see `caught_error_inside_call_bang_…`'s doc).
+/// `is_open()` alone can't tell whether the close actually ran: every script
+/// session's own end drains the frame stack unconditionally regardless (see
+/// `caught_error_inside_call_bang_…`'s doc).
 /// The test checks `close_inline_output_bracket`'s *other*
 /// job (queuing `OnFocusGained` because the hook ran with the real
 /// terminal), which nothing else in this scenario produces: `OnBufferSave`
@@ -410,8 +416,11 @@ fn hook_call_bang_to_inline_output_command_closes_the_bracket() {
     run(
         &mut ed,
         scm_dir.path(),
-        r#"(define-command! "hook-inner-probe" "" (lambda () (print! "")) #:inline-output #t)
-           (register-hook! 'on-buffer-save (lambda (bid) (call! "hook-inner-probe")))"#,
+        &format!(
+            r#"{TERMINAL_PROBE}
+           (define-command! "hook-inner-probe" "" (lambda () (claim-terminal!)) #:inline-output #t)
+           (register-hook! 'on-buffer-save (lambda (bid) (call! "hook-inner-probe")))"#
+        ),
     );
 
     // A different length than the fixture's original content, so the
@@ -453,7 +462,7 @@ fn editor_host_impl_init_threads_live_tui_into_arm() {
     run(
         &mut ed,
         tmp.path(),
-        r#"(define-command! "init-host-probe" "" (lambda () (print! "")) #:inline-output #t)"#,
+        r#"(define-command! "init-host-probe" "" (lambda () #t) #:inline-output #t)"#,
     );
 
     // Off the event loop (`Tui::Off`), the shape `init_scripting`'s own two
@@ -597,7 +606,7 @@ fn new_host_has_no_inline_output_authority() {
     run(
         &mut ed,
         tmp.path(),
-        r#"(define-command! "new-host-probe" "" (lambda () (print! "")) #:inline-output #t)"#,
+        r#"(define-command! "new-host-probe" "" (lambda () #t) #:inline-output #t)"#,
     );
 
     let mut host = crate::editor::host_impl::EditorHostImpl::new(&mut ed.state, &mut ed.view);
@@ -637,7 +646,7 @@ fn a_later_host_with_no_authority_still_completes_a_frame_armed_by_an_earlier_on
     run(
         &mut ed,
         tmp.path(),
-        r#"(define-command! "relay-probe" "" (lambda () (print! "")) #:inline-output #t)"#,
+        r#"(define-command! "relay-probe" "" (lambda () #t) #:inline-output #t)"#,
     );
 
     // A real host, with kitty active, arms the frame: the same shape a
@@ -685,18 +694,18 @@ fn a_later_host_with_no_authority_still_completes_a_frame_armed_by_an_earlier_on
 }
 
 // ── A pushed frame must never outlive a dispatch that never reaches a
-//    Steel session ──────────────────────────────────────────────────────────
+//    script session ──────────────────────────────────────────────────────────
 
 /// `call_script_command_body` checks whether there is a scripting host to run
 /// a declared `#:inline-output` command against before it pushes that
 /// command's frame. If `self.scripting` is `None` (the registry still knows the
 /// command (it was registered before the host went away), but there is
-/// nothing left to call), dispatch returns early without ever reaching
-/// `run_steel_session` (whose tail truncate-to-zero is what drains every
+/// nothing left to call), dispatch returns early without ever starting a
+/// script session (whose end truncates to zero, which is what drains every
 /// *other* early-exit path) and without calling
 /// `close_inline_output_bracket` either. No frame may be pushed on that
-/// early return: a later dispatch's `print!` must not inherit a
-/// frame this command never actually opened.
+/// early return: a later dispatch must not inherit a frame this command
+/// never actually opened.
 #[test]
 fn no_scripting_host_does_not_leak_a_pushed_frame() {
     let tmp = tempfile::tempdir().unwrap();

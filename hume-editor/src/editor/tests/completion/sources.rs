@@ -5,7 +5,6 @@
 use super::*;
 use hume_editing::text::BufferText;
 use hume_platform::dirs::Dirs;
-use hume_scripting::ScriptingHost;
 
 // ── Invocation ────────────────────────────────────────────────────────────
 
@@ -16,9 +15,9 @@ fn ctrl_space_invokes_a_registered_source_and_shows_its_answer() {
     insert_with_source(
         &mut ed,
         tmp.path(),
-        r#"(list (hash "label" "second" "sortText" "b")
-                 (hash "label" "first" "sortText" "a")
-                 (hash "label" "third" "sortText" "c"))"#,
+        r#"(list (hashmap (make-default-comparator) "label" "second" "sortText" "b")
+                 (hashmap (make-default-comparator) "label" "first" "sortText" "a")
+                 (hashmap (make-default-comparator) "label" "third" "sortText" "c"))"#,
     );
     assert_eq!(
         menu_labels(&ed),
@@ -40,7 +39,7 @@ fn a_word_source_is_handed_the_word_before_the_cursor_as_its_prefix() {
              (lambda (id bid prefix)
                (log! 'info (string-append "prefix:" prefix "|bid-ok:"
                              (if (equal? bid (focused-pane)) "yes" "no")))
-               (completion-emit! id (list (hash "label" "kitty_support"))))
+               (completion-emit! id (list (hashmap (make-default-comparator) "label" "kitty_support"))))
              #:target 'buffer)"#,
     );
     assert_eq!(status(&ed), "prefix:ki|bid-ok:yes");
@@ -214,7 +213,7 @@ fn the_session_is_open_but_empty_until_the_source_answers() {
              (lambda (id bid prefix) (set! pending-id id))
              #:target 'buffer)
            (define-command! "answer" "" (lambda ()
-             (completion-emit! pending-id (list (hash "label" "late")))))"#,
+             (completion-emit! pending-id (list (hashmap (make-default-comparator) "label" "late")))))"#,
     );
     let session = ed
         .state
@@ -242,10 +241,10 @@ fn an_answer_to_a_superseded_invocation_is_dropped() {
              (lambda (id bid prefix) (set! calls (cons id calls)))
              #:target 'buffer)
            (define-command! "answer-first" "" (lambda ()
-             (log! 'info (if (completion-emit! (cadr calls) (list (hash "label" "stale")))
+             (log! 'info (if (completion-emit! (cadr calls) (list (hashmap (make-default-comparator) "label" "stale")))
                              "applied" "dropped"))))
            (define-command! "answer-second" "" (lambda ()
-             (completion-emit! (car calls) (list (hash "label" "fresh")))))"#,
+             (completion-emit! (car calls) (list (hashmap (make-default-comparator) "label" "fresh")))))"#,
     );
     trigger_completion(&mut ed);
     ed.execute_keymap_command("answer-first", Count::UNTYPED, false);
@@ -271,7 +270,7 @@ fn an_answer_with_false_for_its_id_is_dropped() {
              (lambda (id bid prefix) #t)
              #:target 'buffer)
            (define-command! "answer-false" "" (lambda ()
-             (log! 'info (if (completion-emit! #f (list (hash "label" "x")))
+             (log! 'info (if (completion-emit! #f (list (hashmap (make-default-comparator) "label" "x")))
                              "applied" "dropped"))))"#,
     );
     ed.execute_keymap_command("answer-false", Count::UNTYPED, false);
@@ -300,10 +299,10 @@ fn a_dropped_stale_answer_does_not_reset_the_selection() {
            (register-completion-source! "test"
              (lambda (id bid prefix)
                (set! calls (cons id calls))
-               (completion-emit! id (list (hash "label" "foo") (hash "label" "fox")) #:incomplete #t))
+               (completion-emit! id (list (hashmap (make-default-comparator) "label" "foo") (hashmap (make-default-comparator) "label" "fox")) #:incomplete #t))
              #:target 'buffer)
            (define-command! "answer-stale" "" (lambda ()
-             (log! 'info (if (completion-emit! (car (reverse calls)) (list (hash "label" "OLD")))
+             (log! 'info (if (completion-emit! (car (reverse calls)) (list (hashmap (make-default-comparator) "label" "OLD")))
                              "applied" "dropped"))))"#,
     );
     assert_eq!(menu_labels(&ed), vec!["foo", "fox"], "sanity");
@@ -349,13 +348,13 @@ fn a_landing_answer_resets_the_selection_to_row_zero() {
         r#"(define pending-id #f)
            (register-completion-source! "a"
              (lambda (id bid prefix)
-               (completion-emit! id (list (hash "label" "aaa") (hash "label" "abc"))))
+               (completion-emit! id (list (hashmap (make-default-comparator) "label" "aaa") (hashmap (make-default-comparator) "label" "abc"))))
              #:target 'buffer)
            (register-completion-source! "b"
              (lambda (id bid prefix) (set! pending-id id))
              #:target 'buffer #:priority 10)
            (define-command! "answer-b" "" (lambda ()
-             (completion-emit! pending-id (list (hash "label" "zzz")))))"#,
+             (completion-emit! pending-id (list (hashmap (make-default-comparator) "label" "zzz")))))"#,
     );
     assert_eq!(
         menu_labels(&ed),
@@ -424,10 +423,10 @@ fn a_second_final_answer_to_a_request_is_dropped() {
            (register-completion-source! "test"
              (lambda (id bid prefix)
                (set! saved id)
-               (completion-emit! id (list (hash "label" "x") (hash "label" "y"))))
+               (completion-emit! id (list (hashmap (make-default-comparator) "label" "x") (hashmap (make-default-comparator) "label" "y"))))
              #:target 'buffer)
            (define-command! "again" "" (lambda ()
-             (log! 'info (if (completion-emit! saved (list (hash "label" "z"))) "landed" "dropped"))))"#,
+             (log! 'info (if (completion-emit! saved (list (hashmap (make-default-comparator) "label" "z"))) "landed" "dropped"))))"#,
     );
     ed.execute_keymap_command("again", Count::UNTYPED, false);
     assert_eq!(status(&ed), "dropped");
@@ -446,7 +445,7 @@ fn an_answer_after_the_session_closed_is_dropped() {
              (lambda (id bid prefix) (set! saved id))
              #:target 'buffer)
            (define-command! "late" "" (lambda ()
-             (log! 'info (if (completion-emit! saved (list (hash "label" "x"))) "applied" "dropped"))))"#,
+             (log! 'info (if (completion-emit! saved (list (hashmap (make-default-comparator) "label" "x"))) "applied" "dropped"))))"#,
     );
     ed.feed_key(key_esc());
     assert_eq!(
@@ -503,7 +502,7 @@ fn counting_source(incomplete: &str) -> String {
            (register-completion-source! "test"
              (lambda (id bid prefix)
                (set! calls (+ calls 1))
-               (completion-emit! id (list (hash "label" "foobar")) #:incomplete {incomplete}))
+               (completion-emit! id (list (hashmap (make-default-comparator) "label" "foobar")) #:incomplete {incomplete}))
              #:target 'buffer)
            (define-command! "report" "" (lambda () (log! 'info (number->string calls))))"#
     )
@@ -556,7 +555,7 @@ fn a_raising_source_is_not_retried_on_every_keystroke() {
         &mut ed,
         tmp.path(),
         r#"(register-completion-source! "ok"
-             (lambda (id bid prefix) (completion-emit! id (list (hash "label" "foo"))))
+             (lambda (id bid prefix) (completion-emit! id (list (hashmap (make-default-comparator) "label" "foo"))))
              #:target 'buffer)
            (register-completion-source! "boom"
              (lambda (id bid prefix) (error "boom"))
@@ -672,7 +671,7 @@ fn an_explicit_incomplete_applies_over_a_complete_list() {
     assert_eq!(calls_after_typing(&mut ed), "3");
 }
 
-/// One answer can mix plain labels, item hashes, and whole responses: each
+/// One answer can mix plain labels, item hashmaps, and whole responses: each
 /// response's items join the others.
 #[test]
 fn completion_emit_decodes_a_mixed_items_list() {
@@ -685,7 +684,7 @@ fn completion_emit_decodes_a_mixed_items_list() {
              (lambda (id bid prefix)
                (completion-emit! id
                  (list "plain"
-                       (hash "label" "hashed")
+                       (hashmap (make-default-comparator) "label" "hashed")
                        (json-parse "[{\"label\": \"arrayed\"}]")
                        (json-parse "{\"items\": [{\"label\": \"listed\"}]}"))))
              #:target 'buffer)"#,
@@ -730,7 +729,7 @@ fn a_span_from_a_buffer_source_is_refused() {
         tmp.path(),
         r#"(register-completion-source! "test"
              (lambda (id bid prefix)
-               (completion-emit! id (list "plain") #:span (hash 'start-char 0 'end-char 0)))
+               (completion-emit! id (list "plain") #:span (hashmap (make-default-comparator) 'start-char 0 'end-char 0)))
              #:target 'buffer)"#,
     );
     assert!(menu_labels(&ed).is_empty());
@@ -812,7 +811,7 @@ fn a_reinvoked_source_keeps_its_rows_until_the_new_answer_lands() {
              (lambda (id bid prefix)
                (set! calls (+ calls 1))
                (when (= calls 1)
-                 (completion-emit! id (list (hash "label" "foo") (hash "label" "bar")) #:incomplete #t)))
+                 (completion-emit! id (list (hashmap (make-default-comparator) "label" "foo") (hashmap (make-default-comparator) "label" "bar")) #:incomplete #t)))
              #:target 'buffer)"#,
     );
     ed.feed_key(key('f'));
@@ -840,7 +839,7 @@ fn a_pending_source_is_reinvoked_after_an_edit_and_its_old_call_goes_stale() {
              (lambda (id bid prefix) (set! ids (cons (cons id prefix) ids)))
              #:target 'buffer)
            (define-command! "answer-old" "" (lambda ()
-             (log! 'info (if (completion-emit! (car (cadr ids)) (list (hash "label" "x"))) "applied" "dropped"))))
+             (log! 'info (if (completion-emit! (car (cadr ids)) (list (hashmap (make-default-comparator) "label" "x"))) "applied" "dropped"))))
            (define-command! "prefixes" "" (lambda ()
              (log! 'info (string-join (map cdr (reverse ids)) ","))))"#,
     );
@@ -876,8 +875,8 @@ fn two_sources_rank_together_by_score() {
         &mut ed,
         tmp.path(),
         &two_sources(
-            r#"(list (hash "label" "random" "sortText" "a"))"#,
-            r#"(list (hash "label" "rnorm" "sortText" "z"))"#,
+            r#"(list (hashmap (make-default-comparator) "label" "random" "sortText" "a"))"#,
+            r#"(list (hashmap (make-default-comparator) "label" "rnorm" "sortText" "z"))"#,
         ),
     );
     assert_eq!(menu_labels(&ed), vec!["rnorm", "random"]);
@@ -894,8 +893,8 @@ fn priority_breaks_a_score_tie_before_sort_text() {
         &mut ed,
         tmp.path(),
         &two_sources(
-            r#"(list (hash "label" "aaa"))"#,
-            r#"(list (hash "label" "zzz"))"#,
+            r#"(list (hashmap (make-default-comparator) "label" "aaa"))"#,
+            r#"(list (hashmap (make-default-comparator) "label" "zzz"))"#,
         ),
     );
     assert_eq!(menu_labels(&ed), vec!["zzz", "aaa"]);
@@ -912,7 +911,7 @@ fn top_carries_the_contributing_source_name() {
             "{}\n{}",
             completion_source("test-source", &completion_labels(&["x"]), ""),
             r#"(define-command! "src" "" (lambda ()
-                 (log! 'info (hash-ref (car (completion-top 1)) "source"))))"#
+                 (log! 'info (hashmap-ref (car (completion-top 1)) "source"))))"#
         ),
     );
     ed.execute_keymap_command("src", Count::UNTYPED, false);
@@ -940,10 +939,10 @@ fn a_trigger_char_reinvokes_only_its_own_source_into_the_open_session() {
            (register-completion-source! "dot"
              (lambda (id bid prefix)
                (set! dot-calls (+ dot-calls 1))
-               (completion-emit! id (list (hash "label" (string-append "dot" (number->string dot-calls))))))
+               (completion-emit! id (list (hashmap (make-default-comparator) "label" (string-append "dot" (number->string dot-calls))))))
              #:target 'buffer)
            (register-completion-source! "other"
-             (lambda (id bid prefix) (completion-emit! id (list (hash "label" "other"))))
+             (lambda (id bid prefix) (completion-emit! id (list (hashmap (make-default-comparator) "label" "other"))))
              #:target 'buffer)
            ;; Same eval as the "dot" registration above: `register-
            ;; completion-source!` only queues an `Effect`, applied after
@@ -1019,7 +1018,7 @@ fn re_registering_a_name_replaces_the_source() {
     assert_eq!(menu_labels(&ed), vec!["new"]);
 }
 
-/// A Steel `'buffer` source registered under `"path"` (the same name the
+/// A Scheme `'buffer` source registered under `"path"` (the same name the
 /// native `Minibuf` source `:e` completion uses) lands as a second,
 /// independent source rather than a collision: `Buffer` and `Minibuf`
 /// sources live in separate namespaces, so registering one never touches
@@ -1077,7 +1076,7 @@ fn a_registration_in_a_failed_init_is_never_applied() {
         ),
     )
     .unwrap();
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     let err = {
         let mut ih = init_host!(ed);
         host.eval_init(&init_path, 10_000, &mut ih)
@@ -1169,7 +1168,7 @@ fn a_buffer_switch_dismisses_the_session_at_settle() {
 
 // ── A script typed command's declared completer ─────────────────────────────
 
-/// `define-typed-command! … #:complete "path"`: a Steel `:` command gets
+/// `define-typed-command! … #:complete "path"`: a Scheme `:` command gets
 /// the same argument completion a built-in declares.
 #[test]
 fn a_script_typed_command_can_declare_a_native_completer() {
@@ -1191,7 +1190,7 @@ fn a_script_typed_command_can_declare_a_native_completer() {
     );
 }
 
-/// A `'minibuf` Steel source, named by a script typed command: the whole
+/// A `'minibuf` script source, named by a script typed command: the whole
 /// `:` completion path with no native code involved.
 #[test]
 fn a_script_minibuf_source_completes_a_typed_commands_argument() {
@@ -1202,7 +1201,7 @@ fn a_script_minibuf_source_completes_a_typed_commands_argument() {
         tmp.path(),
         r#"(register-completion-source! "names"
              (lambda (id input cursor)
-               (completion-emit! id (list (hash "label" "alice") (hash "label" "bob"))))
+               (completion-emit! id (list (hashmap (make-default-comparator) "label" "alice") (hashmap (make-default-comparator) "label" "bob"))))
              #:target 'minibuf #:match 'string)
            (define-typed-command! "greet" "" (lambda (bid arg) (log! 'info arg)) #:complete "names")"#,
     );
@@ -1292,7 +1291,11 @@ fn accepting_cancels_the_calls_still_in_flight() {
         tmp.path(),
         &format!(
             "{NEVER_ANSWERS}\n{}",
-            completion_source("words", r#"(list (hash "label" "foo"))"#, "")
+            completion_source(
+                "words",
+                r#"(list (hashmap (make-default-comparator) "label" "foo"))"#,
+                ""
+            )
         ),
     );
     assert_eq!(menu_labels(&ed), ["foo"]);

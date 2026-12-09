@@ -112,8 +112,8 @@ struct HeadlessRun {
 /// Runs the `hume` binary in `--keys` mode on `"hello\nworld\n"` with
 /// `config` as its `--config`. `position` is appended to the input path as
 /// typed on the command line (`""`, or a suffix such as `":2"`). The config,
-/// data, runtime and Steel home directories are pinned so nothing on the
-/// developer's machine is loaded or logged.
+/// data and runtime directories are pinned so nothing on the developer's
+/// machine is loaded or logged.
 fn run_headless(config: &str, keys: &str, position: &str) -> HeadlessRun {
     let dir = tempfile::tempdir().expect("create temp dir");
     let input = dir.path().join("in.txt");
@@ -138,7 +138,6 @@ fn run_headless(config: &str, keys: &str, position: &str) -> HeadlessRun {
         .env("APPDATA", home.join("appdata"))
         .env("LOCALAPPDATA", home.join("localappdata"))
         .env("HUME_RUNTIME", runtime)
-        .env("STEEL_HOME", home.join("steel"))
         .output()
         .expect("run the hume binary");
 
@@ -155,7 +154,7 @@ fn a_config_error_fails_the_run_before_any_key_is_replayed() {
     let run = run_headless("(offset->line 1 2)\n", "xd", "");
 
     assert_eq!(run.exit_code, Some(1));
-    // A Steel error report spans several lines after its first.
+    // An error report spans several lines after its first.
     let report = run
         .stderr
         .split_once("hume: error: test.scm: ")
@@ -187,7 +186,6 @@ fn an_error_during_the_replay_fails_the_run_and_still_writes_the_output() {
 /// display owns: here a lambda with an optional argument before a rest
 /// argument, and a captured variable a closure mutates.
 #[test]
-#[ignore = "stock Steel 0.8.3 prints to stdout while compiling"]
 fn compiling_the_config_writes_nothing_to_stdout() {
     let config = r#"
 (define (with-optional-and-rest [x 1] . rest) x)
@@ -199,6 +197,38 @@ fn compiling_the_config_writes_nothing_to_stdout() {
 
     assert_eq!(run.exit_code, Some(0), "stderr:\n{}", run.stderr);
     assert_eq!(run.stdout, "");
+}
+
+/// The starter config's plugins, the ones it leaves commented out too, load
+/// on the bundled runtime without a warning or an error.
+#[test]
+fn every_core_plugin_of_the_starter_config_loads_without_a_message() {
+    let example = include_str!("../../runtime/init.scm.example");
+    let loads: Vec<&str> = example
+        .lines()
+        .filter_map(|line| {
+            let line = line.trim_start_matches(";; ");
+            line.starts_with("(load-plugin! \"core:").then_some(line)
+        })
+        .collect();
+    let plugin_dirs = std::fs::read_dir(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../runtime/plugins/core"),
+    )
+    .expect("the core plugins directory")
+    .filter(|entry| entry.as_ref().expect("a directory entry").path().is_dir())
+    .count();
+    assert_eq!(loads.len(), plugin_dirs, "{loads:?}");
+
+    let run = run_headless(&loads.join("\n"), "l", "");
+
+    assert_eq!(run.exit_code, Some(0), "stderr:\n{}", run.stderr);
+    let problems: Vec<&str> = run
+        .stderr
+        .lines()
+        .filter(|line| line.starts_with("hume: warning: ") || line.starts_with("hume: error: "))
+        .collect();
+    assert_eq!(problems, Vec::<&str>::new());
+    assert_eq!(run.output.as_deref(), Some("hello\nworld\n"));
 }
 
 #[test]

@@ -1,6 +1,6 @@
 // Editor-level tests for the tree-sitter grammar wiring: setup_buffer_syntax,
 // reparse_stale_buffers, sweep_buffers_for_grammars, the register-grammar!
-// Steel builtin, and the grammar install pipeline.
+// builtin, and the grammar install pipeline.
 //
 // Tests that use the grammar fixture require the shared
 // library fetched by `scripts/fetch-test-grammars.sh`. Each calls
@@ -30,7 +30,7 @@ pub(super) fn prelude_source() -> String {
     std::fs::read_to_string(runtime_scheme_dir().join("prelude.scm")).unwrap()
 }
 
-// Direct-attach tests (Rust API only; no Steel dispatch)
+// Direct-attach tests (Rust API only; no script dispatch)
 
 /// `setup_buffer_syntax` returns early and leaves `syntax` unset when the
 /// language has no grammar to load, so the grammar is attached first.

@@ -25,7 +25,7 @@ fn arm_three_items(ed: &mut Editor, tmp: &Path) {
         tmp,
         r#"(define-typed-command! "go" "" (lambda (pane)
              (show-drawer-list! pane (map (lambda (row) (cons row row)) (list "one.rs:1" "two.rs:2" "three.rs:3"))
-               (lambda (row tok) (log! 'info (to-string row))))))"#,
+               (lambda (row tok) (log! 'info (text-of row))))))"#,
     );
     type_cmd(ed, ":go");
 }
@@ -61,7 +61,7 @@ fn a_bare_string_row_raises() {
         &mut ed,
         tmp.path(),
         r#"(define-typed-command! "go" "" (lambda (pane)
-             (show-drawer-list! pane (list "one") (lambda (row tok) (begin)))))"#,
+             (show-drawer-list! pane (list "one") (lambda (row tok) (if #f #f)))))"#,
     );
     type_cmd(&mut ed, ":go");
 
@@ -96,8 +96,8 @@ fn open_with_selected(ed: &mut Editor, tmp: &Path, rows: usize, selected: usize)
         tmp,
         &format!(
             r#"(define-typed-command! "go" "" (lambda (pane)
-                 (show-drawer-list! pane (map (lambda (row) (cons row row)) (map to-string (range 0 {rows})))
-                   (lambda (row tok) (begin)) #:selected {selected})))"#
+                 (show-drawer-list! pane (map (lambda (row) (cons row row)) (map text-of (iota {rows})))
+                   (lambda (row tok) (if #f #f)) #:selected {selected})))"#
         ),
     );
     type_cmd(ed, ":go");
@@ -143,7 +143,7 @@ fn the_drawer_view_holds_only_its_visible_window() {
         &mut ed,
         tmp.path(),
         r#"(define-typed-command! "refresh" "" (lambda (pane)
-             (show-drawer-list! pane (list (cons "replaced" 0)) (lambda (row tok) (void)))))"#,
+             (show-drawer-list! pane (list (cons "replaced" 0)) (lambda (row tok) (if #f #f)))))"#,
     );
     type_cmd(&mut ed, ":refresh");
     frame(&mut ed, 40, 12);
@@ -604,9 +604,9 @@ fn close_drawer_leaves_a_menu_open_when_one_sits_above_it() {
         &mut ed,
         tmp.path(),
         r#"(define-typed-command! "go-drawer" "" (lambda (pane)
-             (show-drawer-list! pane (map (lambda (row) (cons row row)) (list "one.rs:1")) (lambda (row tok) (log! 'info (to-string row))))))
+             (show-drawer-list! pane (map (lambda (row) (cons row row)) (list "one.rs:1")) (lambda (row tok) (log! 'info (text-of row))))))
            (define-typed-command! "go-menu" "" (lambda (pane)
-             (show-menu! pane (list (cons "Extract function" 'extract)) (lambda (choice) (log! 'info (to-string choice))))))"#,
+             (show-menu! pane (list (cons "Extract function" 'extract)) (lambda (choice) (log! 'info (text-of choice))))))"#,
     );
     type_cmd(&mut ed, ":go-drawer");
     let token = ed
@@ -653,7 +653,7 @@ fn replace_fires_false_to_the_outgoing_callback() {
         &mut ed,
         tmp.path(),
         r#"(define-typed-command! "go" "" (lambda (pane)
-             (show-drawer-list! pane (map (lambda (row) (cons row row)) (list "a" "b")) (lambda (row tok) (log! 'info (to-string row))))))
+             (show-drawer-list! pane (map (lambda (row) (cons row row)) (list "a" "b")) (lambda (row tok) (log! 'info (text-of row))))))
            (define-typed-command! "other" "" (lambda (pane)
              (show-drawer-list! pane (map (lambda (row) (cons row row)) (list "c")) (lambda (row tok) (log! 'info "second")))))"#,
     );
@@ -672,7 +672,7 @@ fn replace_fires_false_to_the_outgoing_callback() {
 
     assert_eq!(
         ed.state.status_msg.text().unwrap().to_owned(),
-        "#false",
+        "#f",
         "the outgoing drawer's callback must fire with #f on replace"
     );
     assert_eq!(drawer_rows(&ed), vec!["c"]);
@@ -683,8 +683,8 @@ fn replace_fires_false_to_the_outgoing_callback() {
 const TOKEN_PROBE: &str = r#"(define *tok* #f)
 (define *other* #f)
 (define (probe row token)
-  (log! 'info (string-append (to-string row) ":" (to-string (equal? token *tok*))
-                             ":" (to-string (equal? token *other*)))))
+  (log! 'info (string-append (text-of row) ":" (text-of (equal? token *tok*))
+                             ":" (text-of (equal? token *other*)))))
 (define-typed-command! "go" "" (lambda (pane)
   (set! *tok* (show-drawer-list! pane (map (lambda (row) (cons row row)) (list "a" "b")) probe))))
 (define-typed-command! "other" "" (lambda (pane)
@@ -700,10 +700,7 @@ fn enter_passes_the_drawers_token() {
     ed.feed_key(key_enter());
     ed.settle();
 
-    assert_eq!(
-        ed.state.status_msg.text().unwrap().to_owned(),
-        "a:#true:#false"
-    );
+    assert_eq!(ed.state.status_msg.text().unwrap().to_owned(), "a:#t:#f");
 }
 
 #[test]
@@ -716,10 +713,7 @@ fn esc_passes_the_drawers_token() {
     ed.feed_key(key_esc());
     ed.settle();
 
-    assert_eq!(
-        ed.state.status_msg.text().unwrap().to_owned(),
-        "#false:#true:#false"
-    );
+    assert_eq!(ed.state.status_msg.text().unwrap().to_owned(), "#f:#t:#f");
 }
 
 #[test]
@@ -731,10 +725,7 @@ fn replace_passes_the_outgoing_drawers_token() {
     type_cmd(&mut ed, ":other");
     ed.settle();
 
-    assert_eq!(
-        ed.state.status_msg.text().unwrap().to_owned(),
-        "#false:#true:#false"
-    );
+    assert_eq!(ed.state.status_msg.text().unwrap().to_owned(), "#f:#t:#f");
 }
 
 // ── update-drawer-list! / drawer-selection ───────────────────────────────────
@@ -754,13 +745,13 @@ fn update_replaces_rows_callback_and_selection_in_place() {
              (set! *tok* (show-drawer-list! pane (map (lambda (row) (cons row row)) (list "a" "b" "c")) (lambda (row tok) (log! 'info "old"))))))
            (define-typed-command! "sel" "" (lambda ()
              (let ([selection (drawer-selection *tok*)])
-               (log! 'info (string-append (car selection) " " (to-string (cdr selection)))))))
+               (log! 'info (string-append (car selection) " " (text-of (cdr selection)))))))
            (define-typed-command! "upd" "" (lambda ()
-             (log! 'info (to-string (update-drawer-list! *tok* (map (lambda (row) (cons row row)) (list "x" "y"))
-               (lambda (row tok) (log! 'info (to-string row))) 1)))))
+             (log! 'info (text-of (update-drawer-list! *tok* (map (lambda (row) (cons row row)) (list "x" "y"))
+               (lambda (row tok) (log! 'info (text-of row))) 1)))))
            (define-typed-command! "upd-big" "" (lambda ()
-             (log! 'info (to-string (update-drawer-list! *tok* (map (lambda (row) (cons row row)) (list "x" "y"))
-               (lambda (row tok) (log! 'info (to-string row))) 99)))))"#,
+             (log! 'info (text-of (update-drawer-list! *tok* (map (lambda (row) (cons row row)) (list "x" "y"))
+               (lambda (row tok) (log! 'info (text-of row))) 99)))))"#,
     );
     type_cmd(&mut ed, ":go");
     ed.settle();
@@ -780,7 +771,7 @@ fn update_replaces_rows_callback_and_selection_in_place() {
     ed.settle();
     assert_eq!(
         ed.state.status_msg.text().unwrap().to_owned(),
-        "#true",
+        "#t",
         "update must report it applied"
     );
     let drawer = ed.state.input.drawer().unwrap();
@@ -806,7 +797,7 @@ fn update_replaces_rows_callback_and_selection_in_place() {
     // Out-of-range selection clamps to the last row, same as the Ctrl-d keys.
     type_cmd(&mut ed, ":upd-big");
     ed.settle();
-    assert_eq!(ed.state.status_msg.text().unwrap().to_owned(), "#true");
+    assert_eq!(ed.state.status_msg.text().unwrap().to_owned(), "#t");
     assert_eq!(ed.state.input.drawer().unwrap().selected, 1);
 }
 
@@ -821,14 +812,14 @@ fn update_and_selection_with_none_open_report_false() {
         &mut ed,
         tmp.path(),
         r#"(define-typed-command! "upd" "" (lambda ()
-             (log! 'info (to-string (update-drawer-list! 0 (map (lambda (row) (cons row row)) (list "x"))
-               (lambda (row tok) (void)) 0)))))
+             (log! 'info (text-of (update-drawer-list! 0 (map (lambda (row) (cons row row)) (list "x"))
+               (lambda (row tok) (if #f #f)) 0)))))
            (define-typed-command! "sel" "" (lambda ()
-             (log! 'info (to-string (drawer-selection 0)))))"#,
+             (log! 'info (text-of (drawer-selection 0)))))"#,
     );
     type_cmd(&mut ed, ":upd");
     ed.settle();
-    assert_eq!(ed.state.status_msg.text().unwrap().to_owned(), "#false");
+    assert_eq!(ed.state.status_msg.text().unwrap().to_owned(), "#f");
     assert!(
         ed.state.input.drawer().is_none(),
         "an update must never open a drawer"
@@ -836,7 +827,7 @@ fn update_and_selection_with_none_open_report_false() {
 
     type_cmd(&mut ed, ":sel");
     ed.settle();
-    assert_eq!(ed.state.status_msg.text().unwrap().to_owned(), "#false");
+    assert_eq!(ed.state.status_msg.text().unwrap().to_owned(), "#f");
 }
 
 #[test]
@@ -847,13 +838,13 @@ fn show_with_empty_items_raises_and_opens_nothing() {
         &mut ed,
         tmp.path(),
         r#"(define-typed-command! "go" "" (lambda (pane)
-             (show-drawer-list! pane (map (lambda (row) (cons row row)) (list)) (lambda (row tok) (void)))))"#,
+             (show-drawer-list! pane (map (lambda (row) (cons row row)) (list)) (lambda (row tok) (if #f #f)))))"#,
     );
     type_cmd(&mut ed, ":go");
     ed.settle();
 
     assert!(
-        has_error(&ed, "show-drawer-list!: items: must not be empty"),
+        has_error(&ed, "items: must not be empty"),
         "errors: {:?}",
         error_log(&ed)
     );
@@ -869,17 +860,13 @@ fn show_with_an_unknown_truncate_end_raises_and_opens_nothing() {
         &mut ed,
         tmp.path(),
         r#"(define-typed-command! "go" "" (lambda (pane)
-             (show-drawer-list! pane (list (cons "a" 'a)) (lambda (row tok) (void))
+             (show-drawer-list! pane (list (cons "a" 'a)) (lambda (row tok) (if #f #f))
                                 #:truncate 'middle)))"#,
     );
     type_cmd(&mut ed, ":go");
     ed.settle();
 
-    assert!(
-        has_error(&ed, "show-drawer-list!: #:truncate"),
-        "errors: {:?}",
-        error_log(&ed)
-    );
+    assert!(has_error(&ed, "#:truncate"), "errors: {:?}", error_log(&ed));
     assert!(ed.state.input.drawer().is_none());
 }
 
@@ -892,9 +879,9 @@ fn update_with_empty_items_raises_and_keeps_the_rows() {
         tmp.path(),
         r#"(define *tok* #f)
            (define-typed-command! "go" "" (lambda (pane)
-             (set! *tok* (show-drawer-list! pane (map (lambda (row) (cons row row)) (list "a" "b")) (lambda (row tok) (void))))))
+             (set! *tok* (show-drawer-list! pane (map (lambda (row) (cons row row)) (list "a" "b")) (lambda (row tok) (if #f #f))))))
            (define-typed-command! "upd" "" (lambda ()
-             (update-drawer-list! *tok* (map (lambda (row) (cons row row)) (list)) (lambda (row tok) (void)) 0)))"#,
+             (update-drawer-list! *tok* (map (lambda (row) (cons row row)) (list)) (lambda (row tok) (if #f #f)) 0)))"#,
     );
     type_cmd(&mut ed, ":go");
     ed.settle();
@@ -903,7 +890,7 @@ fn update_with_empty_items_raises_and_keeps_the_rows() {
     type_cmd(&mut ed, ":upd");
     ed.settle();
     assert!(
-        has_error(&ed, "update-drawer-list!: items: must not be empty"),
+        has_error(&ed, "items: must not be empty"),
         "errors: {:?}",
         error_log(&ed)
     );
@@ -922,24 +909,24 @@ fn update_with_empty_items_raises_and_keeps_the_rows() {
 fn invalid_spans_on_eager_rows_raise_and_open_nothing() {
     let cases = [
         (
-            r#"(list (hash 'start-char 2 'end-char 1 'scope "keyword"))"#,
+            r#"(list (hashmap (make-default-comparator) 'start-char 2 'end-char 1 'scope "keyword"))"#,
             "start < end",
         ),
         (
-            r#"(list (hash 'start-char 0 'end-char 9 'scope "keyword"))"#,
+            r#"(list (hashmap (make-default-comparator) 'start-char 0 'end-char 9 'scope "keyword"))"#,
             "char length 3",
         ),
         (
-            r#"(list (hash 'start-char 0 'end-char 2 'scope "keyword")
-                     (hash 'start-char 1 'end-char 3 'scope "string"))"#,
+            r#"(list (hashmap (make-default-comparator) 'start-char 0 'end-char 2 'scope "keyword")
+                     (hashmap (make-default-comparator) 'start-char 1 'end-char 3 'scope "string"))"#,
             "overlaps",
         ),
         (
-            r#"(list (hash 'start-char 0 'end-char 1 'scope "keyword" 'bogus 1))"#,
+            r#"(list (hashmap (make-default-comparator) 'start-char 0 'end-char 1 'scope "keyword" 'bogus 1))"#,
             "unknown key 'bogus",
         ),
         (
-            r#"(list (hash 'start-char 0 'end-char 1 'scope 5))"#,
+            r#"(list (hashmap (make-default-comparator) 'start-char 0 'end-char 1 'scope 5))"#,
             "expected a string",
         ),
     ];
@@ -951,8 +938,8 @@ fn invalid_spans_on_eager_rows_raise_and_open_nothing() {
             tmp.path(),
             &format!(
                 r#"(define-typed-command! "go" "" (lambda (pane)
-                     (show-drawer-list! pane (list (cons (hash 'text "abc" 'spans {spans}) 'a))
-                       (lambda (row tok) (void)))))"#
+                     (show-drawer-list! pane (list (cons (hashmap (make-default-comparator) 'text "abc" 'spans {spans}) 'a))
+                       (lambda (row tok) (if #f #f)))))"#
             ),
         );
         type_cmd(&mut ed, ":go");
@@ -962,7 +949,7 @@ fn invalid_spans_on_eager_rows_raise_and_open_nothing() {
         assert!(
             error_log(&ed)
                 .iter()
-                .any(|e| e.contains("show-drawer-list!:") && e.contains(needle)),
+                .any(|e| e.contains("(show-drawer-list! ") && e.contains(needle)),
             "{needle}: errors: {:?}",
             error_log(&ed)
         );
@@ -981,10 +968,10 @@ fn an_invalid_span_error_names_its_row_and_interns_none_of_its_scopes() {
         r#"(define-typed-command! "go" "" (lambda (pane)
              (show-drawer-list! pane
                (list (cons "fine" 'a)
-                     (cons (hash 'text "abc"
-                                 'spans (list (hash 'start-char 0 'end-char 9 'scope "zz.rejected")))
+                     (cons (hashmap (make-default-comparator) 'text "abc"
+                                 'spans (list (hashmap (make-default-comparator) 'start-char 0 'end-char 9 'scope "zz.rejected")))
                            'b))
-               (lambda (row tok) (void)))))"#,
+               (lambda (row tok) (if #f #f)))))"#,
     );
     type_cmd(&mut ed, ":go");
     ed.settle();
@@ -1009,11 +996,11 @@ fn invalid_spans_on_update_raise_and_keep_the_rows() {
         tmp.path(),
         r#"(define *tok* #f)
            (define-typed-command! "go" "" (lambda (pane)
-             (set! *tok* (show-drawer-list! pane (map (lambda (row) (cons row row)) (list "a" "b")) (lambda (row tok) (void))))))
+             (set! *tok* (show-drawer-list! pane (map (lambda (row) (cons row row)) (list "a" "b")) (lambda (row tok) (if #f #f))))))
            (define-typed-command! "upd" "" (lambda ()
              (update-drawer-list! *tok*
-               (list (cons (hash 'text "x" 'spans (list (hash 'start-char 0 'end-char 9 'scope "keyword"))) 'x))
-               (lambda (row tok) (void)) 0)))"#,
+               (list (cons (hashmap (make-default-comparator) 'text "x" 'spans (list (hashmap (make-default-comparator) 'start-char 0 'end-char 9 'scope "keyword"))) 'x))
+               (lambda (row tok) (if #f #f)) 0)))"#,
     );
     type_cmd(&mut ed, ":go");
     ed.settle();
@@ -1024,7 +1011,7 @@ fn invalid_spans_on_update_raise_and_keep_the_rows() {
     assert!(
         error_log(&ed)
             .iter()
-            .any(|e| e.contains("update-drawer-list!:") && e.contains("char length 1")),
+            .any(|e| e.contains("(update-drawer-list! ") && e.contains("char length 1")),
         "errors: {:?}",
         error_log(&ed)
     );
@@ -1049,8 +1036,8 @@ fn a_span_takes_the_new_themes_style_after_a_theme_change() {
         r#"(define-typed-command! "go" "" (lambda (pane)
              (show-drawer-list! pane
                (list (cons "first" 'a)
-                     (cons (hash 'text "a§b" 'spans (list (hash 'start-char 1 'end-char 2 'scope "string"))) 'b))
-               (lambda (row tok) (void)))))"#,
+                     (cons (hashmap (make-default-comparator) 'text "a§b" 'spans (list (hashmap (make-default-comparator) 'start-char 1 'end-char 2 'scope "string"))) 'b))
+               (lambda (row tok) (if #f #f)))))"#,
     );
     type_cmd(&mut ed, ":go");
     let rect = Rect::new(0, 0, 40, 12);
@@ -1105,7 +1092,7 @@ fn esc_calls_back_with_false_and_closes() {
     ed.feed_key(key_esc());
     ed.settle();
 
-    assert_eq!(ed.state.status_msg.text().unwrap().to_owned(), "#false");
+    assert_eq!(ed.state.status_msg.text().unwrap().to_owned(), "#f");
     assert!(ed.state.input.drawer().is_none());
     assert!(ed.state.views.drawer.read().is_none());
 }
@@ -1280,7 +1267,7 @@ fn long_list_auto_scrolls_to_keep_selection_visible() {
         &format!(
             r#"(define-typed-command! "go" "" (lambda (pane)
                  (show-drawer-list! pane (map (lambda (row) (cons row row)) (list {items_scm}))
-                   (lambda (row tok) (log! 'info (to-string row))))))"#
+                   (lambda (row tok) (log! 'info (text-of row))))))"#
         ),
     );
 
@@ -1330,7 +1317,7 @@ fn arm_twenty_items_in_a_short_terminal(ed: &mut Editor, tmp: &Path) {
         &format!(
             r#"(define-typed-command! "go" "" (lambda (pane)
                  (show-drawer-list! pane (map (lambda (row) (cons row row)) (list {items_scm}))
-                   (lambda (row tok) (log! 'info (to-string row))))))"#
+                   (lambda (row tok) (log! 'info (text-of row))))))"#
         ),
     );
     // Record the terminal area before any key handling needs it: the
@@ -1486,7 +1473,7 @@ fn enter_jump_lands_via_goto_location_and_drawer_stays_open() {
         tmp.path(),
         r#"(define-typed-command! "go" "" (lambda (bid)
              (show-drawer-list! bid (map (lambda (row) (cons row row)) (list "line 3"))
-               (lambda (row tok) (goto-location! bid (hash 'target bid 'char-offset 9))))))"#,
+               (lambda (row tok) (goto-location! bid (hashmap (make-default-comparator) 'target bid 'char-offset 9))))))"#,
     );
     type_cmd(&mut ed, ":go");
 
@@ -1528,7 +1515,7 @@ fn render_two_row_drawer(popup_border: bool) -> String {
         tmp.path(),
         r#"(define-typed-command! "go" "" (lambda (pane)
              (show-drawer-list! pane (map (lambda (row) (cons row row)) (list "src/a.rs:1: unused import" "src/b.rs:9: TODO"))
-               (lambda (row tok) (void)))))"#,
+               (lambda (row tok) (if #f #f)))))"#,
     );
     type_cmd(&mut ed, ":go");
 
@@ -1564,16 +1551,16 @@ fn styled_rows_render_their_spans_over_the_row_style() {
                                        "0123456789" "0123456789" "0123456789"))
            (define-typed-command! "go" "" (lambda (pane)
              (show-drawer-list! pane
-               (list (cons (hash 'text "src/a.rs:1:5"
-                                 'spans (list (hash 'start-char 11 'end-char 12 'scope "markup.italic")))
+               (list (cons (hashmap (make-default-comparator) 'text "src/a.rs:1:5"
+                                 'spans (list (hashmap (make-default-comparator) 'start-char 11 'end-char 12 'scope "markup.italic")))
                            'a)
-                     (cons (hash 'text "src/b.rs:9:12"
-                                 'spans (list (hash 'start-char 11 'end-char 13 'scope "keyword")))
+                     (cons (hashmap (make-default-comparator) 'text "src/b.rs:9:12"
+                                 'spans (list (hashmap (make-default-comparator) 'start-char 11 'end-char 13 'scope "keyword")))
                            'b)
-                     (cons (hash 'text long
-                                 'spans (list (hash 'start-char 30 'end-char 45 'scope "keyword")))
+                     (cons (hashmap (make-default-comparator) 'text long
+                                 'spans (list (hashmap (make-default-comparator) 'start-char 30 'end-char 45 'scope "keyword")))
                            'c))
-               (lambda (row tok) (void)))))"#,
+               (lambda (row tok) (if #f #f)))))"#,
     );
     type_cmd(&mut ed, ":go");
 

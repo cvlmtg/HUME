@@ -9,7 +9,6 @@ use super::*;
 
 use hume_engine::types::{ResolvedStyle, Scope};
 use hume_grid::{Position, Rect, Rgb};
-use hume_scripting::ScriptingHost;
 use test_fixtures::require_grammars;
 
 const SOURCE: &str = "colorizer";
@@ -17,24 +16,26 @@ const SOURCE: &str = "colorizer";
 const STYLES_MARKER: &str = "colorizer-test: set-scope-styles!";
 const SPANS_MARKER: &str = "colorizer-test: set-extra-highlights!";
 
-/// The editor's own two setters the plugin calls, kept under other names.
-/// Evaluated on its own: a source that redefines a name resolves every
-/// reference to it in that source to the new definition.
-const SAVED_SETTERS: &str = r#"
-(define colorizer-test/set-scope-styles! set-scope-styles!)
-(define colorizer-test/set-extra-highlights! set-extra-highlights!)
-"#;
-
-/// Defined before the plugin loads: each setter logs its marker at trace
-/// level, then calls the saved one, so a test counts the calls in the
-/// message log.
+/// Evaluated before the plugin loads: makes the plugin's environment as its
+/// load would, and in it keeps the editor's two setters the plugin calls
+/// under other names and defines each anew to log its marker at trace level
+/// and call the kept one, so a test counts the calls in the message log.
 const COUNTING_SETTERS: &str = r#"
-(define (set-scope-styles! styles)
-  (log! 'trace "colorizer-test: set-scope-styles!")
-  (colorizer-test/set-scope-styles! styles))
-(define (set-extra-highlights! pane source spans)
-  (log! 'trace "colorizer-test: set-extra-highlights!")
-  (colorizer-test/set-extra-highlights! pane source spans))
+(import (only (hume %editor) %environment %keep-environment!))
+(let* ((made (%environment "core:colorizer"))
+       (environment (car made)))
+  (eval (cdr made) environment)
+  (%keep-environment! "core:colorizer" environment)
+  (for-each
+    (lambda (form) (eval form environment))
+    '((define colorizer-test/set-scope-styles! set-scope-styles!)
+      (define colorizer-test/set-extra-highlights! set-extra-highlights!)
+      (define (set-scope-styles! styles)
+        (log! 'trace "colorizer-test: set-scope-styles!")
+        (colorizer-test/set-scope-styles! styles))
+      (define (set-extra-highlights! pane source spans)
+        (log! 'trace "colorizer-test: set-extra-highlights!")
+        (colorizer-test/set-extra-highlights! pane source spans)))))
 "#;
 
 const WHITE: Rgb = Rgb(0xff, 0xff, 0xff);
@@ -49,7 +50,7 @@ struct Colorizer {
     _dirs: RealRuntimeDirs,
 }
 
-/// `config` is the Steel source of the plugin's `#:config`.
+/// `config` is the source of the plugin's `#:config`.
 fn colorizer_with(config: Option<&str>) -> Colorizer {
     let dirs = RealRuntimeDirs::new();
     let tmp = tempfile::tempdir().unwrap();
@@ -68,9 +69,8 @@ fn colorizer_with(config: Option<&str>) -> Colorizer {
             .register_identity(language, &[extension], &[], &[])
             .unwrap();
     }
-    let load = hume_scripting::testing::eager_load_scm("core:colorizer", config);
-    let mut host = ScriptingHost::for_testing(&ed.state.dirs);
-    eval_with_real_host(&mut ed, &mut host, SAVED_SETTERS, tmp.path());
+    let load = eager_load_source("core:colorizer", config);
+    let mut host = new_host(&ed);
     eval_with_real_host(
         &mut ed,
         &mut host,
@@ -247,7 +247,9 @@ fn background_mode_contrast_and_foreground_mode() {
     let navy = c.style("colorizer.bg.000080");
     assert_eq!((navy.bg, navy.fg), (Some(Rgb(0, 0, 0x80)), Some(WHITE)));
 
-    let mut c = colorizer_with(Some("(hash 'mode 'foreground)"));
+    let mut c = colorizer_with(Some(
+        "(hashmap (make-default-comparator) 'mode 'foreground)",
+    ));
     let bid = c.open("a.rs", "#ffff00\n");
     c.render();
     assert_eq!(c.spans(bid), [span(0, 7, "colorizer.fg.ffff00")]);
@@ -489,7 +491,7 @@ fn at_the_scope_name_limit_only_painted_colors_paint() {
 
 #[test]
 fn painting_can_start_off() {
-    let mut c = colorizer_with(Some("(hash 'enabled #f)"));
+    let mut c = colorizer_with(Some("(hashmap (make-default-comparator) 'enabled #f)"));
     let bid = c.open("a.rs", "#ff0000\n");
     c.render();
     assert_eq!(c.spans(bid), []);
@@ -501,7 +503,9 @@ fn painting_can_start_off() {
 
 #[test]
 fn named_languages_come_from_the_config() {
-    let mut c = colorizer_with(Some("(hash 'named-languages '(\"rust\"))"));
+    let mut c = colorizer_with(Some(
+        "(hashmap (make-default-comparator) 'named-languages '(\"rust\"))",
+    ));
     let rust = c.open("a.rs", "red\n");
     c.render();
     let css = c.open("b.css", "red\n");
@@ -530,7 +534,9 @@ fn a_language_change_renders_at_once() {
 
 #[test]
 fn a_long_line_is_skipped() {
-    let mut c = colorizer_with(Some("(hash 'max-render-chars 20)"));
+    let mut c = colorizer_with(Some(
+        "(hashmap (make-default-comparator) 'max-render-chars 20)",
+    ));
     let long = format!("x #00ff00 {}", "x".repeat(20));
     assert_eq!(long.chars().count(), 30, "premise: the first line is long");
     let bid = c.open("a.rs", &format!("{long}\n#ff0000\n"));
@@ -543,7 +549,9 @@ fn a_long_line_is_skipped() {
 /// left and is skipped, the third claims 7 of them.
 #[test]
 fn the_render_budget_skips_and_continues() {
-    let mut c = colorizer_with(Some("(hash 'max-render-chars 20)"));
+    let mut c = colorizer_with(Some(
+        "(hashmap (make-default-comparator) 'max-render-chars 20)",
+    ));
     let skipped = "x #0000ff xxxxxx";
     assert_eq!(
         skipped.chars().count(),
@@ -600,10 +608,10 @@ const SOURCES: &str = "fn main() {\n    let a = \"#ff0000\";\n    let b = \"#00f
 /// char before the colorizer's span, and all of `#00ff00` on line 2,
 /// starting with it.
 const OTHER_SOURCES: &str = r##"(define-typed-command! "go" "" (lambda (pane)
-  (set-scope-styles! (list (hash 'scope "test.early" 'fg "#010203" 'bg "#040506")
-                           (hash 'scope "test.same" 'fg "#070809" 'bg "#0a0b0c")))
-  (set-extra-highlights! pane "zz-early" (list (hash 'start-char 24 'end-char 28 'scope "test.early")))
-  (set-extra-highlights! pane "zz-same" (list (hash 'start-char 48 'end-char 55 'scope "test.same")))))"##;
+  (set-scope-styles! (list (hashmap (make-default-comparator) 'scope "test.early" 'fg "#010203" 'bg "#040506")
+                           (hashmap (make-default-comparator) 'scope "test.same" 'fg "#070809" 'bg "#0a0b0c")))
+  (set-extra-highlights! pane "zz-early" (list (hashmap (make-default-comparator) 'start-char 24 'end-char 28 'scope "test.early")))
+  (set-extra-highlights! pane "zz-same" (list (hashmap (make-default-comparator) 'start-char 48 'end-char 55 'scope "test.same")))))"##;
 
 #[test]
 fn spans_over_syntax_and_among_sources() {

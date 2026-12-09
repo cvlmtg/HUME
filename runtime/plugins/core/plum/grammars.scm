@@ -1,7 +1,6 @@
 ;;; core:plum/grammars.scm — the grammar install pipeline; see docs/grammars.md.
 
-(require "lib/helpers.scm")
-(require-builtin steel/time)
+(include "lib/helpers.scm")
 
 ;; ── Grammar source ────────────────────────────────────────────────────────────
 ;; See docs/grammars.md's "Grammar source".
@@ -12,9 +11,9 @@
 ;;; The folder of grammar archives `#:config 'grammar-source` names, or #f for none.
 (define *plum-grammar-folder*
   (let ((cfg (plugin-config)))
-    (and (hash-contains? cfg 'grammar-source)
+    (and (hashmap-contains? cfg 'grammar-source)
          (let ((folder (call! "stdlib/config-string" "core:plum" cfg 'grammar-source "")))
-           (unless (call! "stdlib/path-absolute?" folder)
+           (unless (path-absolute? folder)
              (error (string-append "'grammar-source must be an absolute path: " folder)))
            folder))))
 
@@ -35,10 +34,10 @@
 ;;; result, deleting the file once `body` returns or raises.
 (define (plum/with-staged-file! file body)
   (let ((path (path-join (plum/grammar-staging-dir) file)))
-    (create-directory! (plum/grammar-staging-dir))
+    (make-dir! (plum/grammar-staging-dir))
     (dynamic-wind (lambda () #t)
                   (lambda () (body path))
-                  (lambda () (call! "stdlib/delete-file!" path)))))
+                  (lambda () (remove-file! path)))))
 
 ;; ── Index ─────────────────────────────────────────────────────────────────────
 ;; See docs/grammars.md's "Grammar source".
@@ -46,8 +45,16 @@
 (define (plum/index-error reason)
   (error (string-append "the grammar index " reason)))
 
+;;; The words of `text` between runs of whitespace.
+(define (plum/words text)
+  (let loop ((chars (string->list text)) (word '()) (words '()))
+    (define (flush) (if (null? word) words (cons (list->string (reverse word)) words)))
+    (cond ((null? chars) (reverse (flush)))
+          ((char-whitespace? (car chars)) (loop (cdr chars) '() (flush)))
+          (else (loop (cdr chars) (cons (car chars) word) words)))))
+
 (define (plum/parse-member line)
-  (let* ((fields (split-whitespace line))
+  (let* ((fields (plum/words line))
          (four (= (length fields) 4))
          (offset (and four (string->number (list-ref fields 1))))
          (size (and four (string->number (list-ref fields 2)))))
@@ -57,9 +64,9 @@
 
 ;;; The release index's `(name offset size sha256)` lines.
 (define (plum/parse-index text)
-  (let* ((lines (filter (lambda (line) (not (equal? (trim line) "")))
-                        (split-many text "\n")))
-         (header (if (null? lines) '() (split-whitespace (car lines)))))
+  (let* ((lines (filter (lambda (line) (not (equal? (string-trim-both line) "")))
+                        (string-split text "\n")))
+         (header (if (null? lines) '() (plum/words (car lines)))))
     (unless (and (= (length header) 3) (equal? (car header) "treesitter.hume"))
       (plum/index-error "does not start with a treesitter.hume header"))
     (unless (equal? (list-ref header 2) (grammar-platform))
@@ -69,16 +76,14 @@
 
 (define (plum/read-release-index)
   (plum/parse-index
-    (with-handler
-      (lambda (err)
-        (error (string-append "cannot fetch the treesitter.hume " *plum-grammar-tag*
+    (guard (err (#t (error (string-append "cannot fetch the treesitter.hume " *plum-grammar-tag*
                               " grammar index for " (grammar-platform) ": "
-                              (error-text err))))
+                              (error-text err)))))
       (plum/with-staged-file! "index"
         (lambda (path)
-          (print! (plum/msg "fetching the treesitter.hume " *plum-grammar-tag* " grammar index"))
+          (plum/write-line (plum/msg "fetching the treesitter.hume " *plum-grammar-tag* " grammar index"))
           (call! "stdlib/download!" (plum/release-url (plum/bundle-file "index")) path)
-          (call-with-input-file path read-port-to-string))))))
+          (read-file path))))))
 
 ;;; Calls `use` on `name`'s release archive, downloaded and digest-checked, then deletes it.
 (define (plum/with-release-member! name member use)
@@ -95,7 +100,7 @@
          (fail (lambda (reason)
                  (error (string-append "'grammar-source " folder " " reason)))))
     (when folder
-      (unless (is-dir? folder)
+      (unless (dir? folder)
         (fail "is not a directory"))
       (for-each
         (lambda (managed)
@@ -103,8 +108,8 @@
             (fail (string-append "is inside " managed ", which PLUM manages"))))
         (list (plum/staging-dir) (grammars-dir)))
       (let ((archives (map plum/archive-file (bundled-languages))))
-        (unless (call! "stdlib/find" (lambda (entry) (member entry archives))
-                       (call! "stdlib/list-entries" folder))
+        (unless (find (lambda (entry) (member entry archives))
+                       (dir-entries folder))
           (fail "holds no grammar archive"))))
     folder))
 
@@ -114,17 +119,15 @@
         (release #f))
     (lambda (name)
       (let ((archive (and folder (path-join folder (plum/archive-file name)))))
-        (if (and archive (path-exists? archive))
+        (if (and archive (file-exists? archive))
             (lambda (use) (use archive))
             (begin
               (unless release
                 (set! release
-                  (with-handler
-                    (lambda (err)
-                      (if folder
+                  (guard (err (#t (if folder
                           (error (string-append "no " name " grammar in " folder "; "
                                                 (error-text err)))
-                          (raise-error err)))
+                          (raise err))))
                     (plum/read-release-index))))
               (let ((member (assoc name release)))
                 (and member
@@ -137,29 +140,31 @@
   (let* ((manifest (grammar-manifest dir))
          (field (lambda (key) (grammar-manifest-ref manifest key)))
          (symbol (field 'symbol))
-         (fail (lambda (reason) (error (string-append "the " name " grammar " reason)))))
+         (fail (lambda (reason . irritants)
+                 (apply error (string-append "the " name " grammar " reason) irritants))))
     (unless (equal? (field 'name) name)
-      (fail (string-append "archive is the " (to-string (field 'name)) " grammar")))
+      (fail "archive holds another grammar:" (field 'name)))
     (unless (and (string? symbol) (not (equal? symbol "")))
       (fail "manifest names no symbol"))
     (unless (equal? (field 'platform) (grammar-platform))
-      (fail (string-append "is built for " (to-string (field 'platform)))))
+      (fail "is built for another platform:" (field 'platform)))
     (for-each
       (lambda (file)
-        (unless (path-exists? (path-join dir file))
+        (unless (file-exists? (path-join dir file))
           (fail (string-append "archive has no " file))))
       (list (grammar-library-file name) (grammar-query-file "highlights.scm")))
     (unless (equal? (field 'tag) *plum-grammar-tag*)
-      (log! 'warning (plum/msg "the " name " grammar is from treesitter.hume "
-                               (to-string (field 'tag)) "; HUME pins " *plum-grammar-tag*)))))
+      (log! 'warning (plum/msg "the " name " grammar is not from the treesitter.hume release HUME pins, "
+                               *plum-grammar-tag* ":")
+            (field 'tag)))))
 
 ;;; Hash: name → (dep-name ...). See docs/grammars.md's "Grammar dependencies".
 (define *plum-grammar-deps*
-  (hash "markdown" (list "markdown.inline")))
+  (hashmap (make-default-comparator) "markdown" (list "markdown.inline")))
 
 ;;; A name for the next install folder after `installs`, a `grammar-installs` list.
 (define (plum/new-install-name installs)
-  (let ((now (current-milliseconds)))
+  (let ((now (exact (floor (* 1000 (current-second))))))
     (number->string
       (if (null? installs)
           now
@@ -167,15 +172,13 @@
 
 ;;; Deletes the directory `path`, reporting a failure; see docs/grammars.md's "Grammar install pipeline".
 (define (plum/delete-reporting! path)
-  (with-handler
-    (lambda (err)
-      (let ((failure (plum/msg "could not delete " path ": " (error-text err))))
-        (if (equal? (current-os!) "windows")
+  (guard (err (#t (let ((failure (plum/msg "could not delete " path ": " (error-text err))))
+        (if (eq? (platform-os) 'windows)
             (log! 'warning (string-append failure ". A grammar library HUME has loaded cannot be "
                                           "deleted on Windows: restart HUME and run "
                                           ":plum-cleanup-grammars"))
-            (log! 'error failure))))
-    (call! "stdlib/delete-dir!" path)))
+            (log! 'error failure)))))
+    (remove-dir! path)))
 
 ;;; Installs `name` from `source`, its entry in a `plum/served-plan` result.
 ;;; See docs/grammars.md's "Grammar install pipeline".
@@ -186,12 +189,10 @@
       (lambda (stage)
         (source (lambda (archive) (call! "stdlib/extract-archive!" "tar" archive stage)))
         (plum/check-unpacked! name stage)))
-    (with-handler
-      (lambda (err)
-        (plum/delete-reporting! folder)
-        (when (null? (call! "stdlib/list-entries" (grammar-dir name)))
-          (call! "stdlib/delete-dir!" (grammar-dir name)))
-        (raise-error err))
+    (guard (err (#t (plum/delete-reporting! folder)
+        (when (null? (dir-entries (grammar-dir name)))
+          (remove-dir! (grammar-dir name)))
+        (raise err)))
       (check-grammar! name folder)
       (mark-grammar-checked! folder))
     (register-installed-grammar! name folder)
@@ -204,20 +205,20 @@
   (not (grammar-installed? name)))
 
 (define (plum/grammar-deps name)
-  (or (hash-try-get *plum-grammar-deps* name) '()))
+  (or (hashmap-ref/default *plum-grammar-deps* name #f) '()))
 
 ;;; `plan`, newest first, with `name` after the not-installed dependencies it needs.
 (define (plum/plan-add name plan)
   (if (member name plan)
       plan
-      (cons name (foldl plum/plan-add plan
+      (cons name (fold plum/plan-add plan
                         (filter plum/not-installed? (plum/grammar-deps name))))))
 
 ;;; `((name . source) ...)` in install order; see docs/grammars.md's "Grammar install pipeline".
 (define (plum/served-plan names)
   (let* ((lookup (plum/source-lookup))
          (plan (map (lambda (name) (cons name (lookup name)))
-                    (reverse (foldl plum/plan-add '() names))))
+                    (reverse (fold plum/plan-add '() names))))
          (absent (map car (filter (lambda (entry) (not (cdr entry))) plan))))
     (unless (null? absent)
       (error (string-append "no " (string-join absent ", ") " grammar in "
@@ -233,24 +234,24 @@
   (plum/batch-run! "installed grammar" (map car plan)
     (lambda (name) (plum/install-one name (cdr (assoc name plan))))
     #:skip (lambda (name failed)
-             (let ((dep (call! "stdlib/find" (lambda (dep) (member dep failed))
+             (let ((dep (find (lambda (dep) (member dep failed))
                                (plum/grammar-deps name))))
                (and dep (string-append "skipped, it needs " dep ", which did not install"))))
     #:progress "installing grammar"))
 
 (define (plum/entries-if-present dir)
-  (if (path-exists? dir) (call! "stdlib/list-entries" dir) '()))
+  (if (file-exists? dir) (dir-entries dir) '()))
 
 ;;; Paths relative to `<data>/grammars/`; see docs/grammars.md's "Leftovers".
 (define (plum/grammar-leftovers in-use)
-  (call! "stdlib/concat"
+  (concatenate
          (map (lambda (entry)
                 (let ((installed (assoc entry in-use)))
                   (if installed
-                      (let ((current (file-name (cdr installed))))
+                      (let ((current (path-file-name (cdr installed))))
                         (map (lambda (inner) (path-join entry inner))
                              (filter (lambda (inner) (not (equal? inner current)))
-                                     (call! "stdlib/list-entries" (grammar-dir entry)))))
+                                     (dir-entries (grammar-dir entry)))))
                       (list entry))))
               (plum/entries-if-present (grammars-dir)))))
 
@@ -284,7 +285,7 @@
           (lambda ()
             (let ((plan (plum/served-plan (list name))))
               (when (= (plum/install-plan! plan) (length plan))
-                (print! (plum/msg "installed grammar for " name)))))))))
+                (plum/write-line (plum/msg "installed grammar for " name)))))))))
   #:inline-output #t #:complete "plum:grammars")
 
 (define-command! "plum/ensure-grammars"
@@ -324,7 +325,7 @@
                               (plum/staging-leftovers)))))
       (plum/batch-run! "cleared" paths
         (lambda (path)
-          (if (is-dir? path)
-              (call! "stdlib/delete-dir!" path)
-              (call! "stdlib/delete-file!" path)))
+          (if (dir? path)
+              (remove-dir! path)
+              (remove-file! path)))
         #:none "no grammar files to remove"))))

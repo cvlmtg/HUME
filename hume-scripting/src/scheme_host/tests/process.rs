@@ -20,6 +20,8 @@ fn process_host() -> SchemeHost {
 fn a_log_message_of_a_native_keeps_its_place_among_the_lines_written() {
     let dir = tempfile::tempdir().unwrap();
     let (mut host, mut editor) = (process_host(), site(&dir));
+    // No command's frame is open, so the lines written stay messages.
+    editor.terminal = RecordingInlineOutputHost::with_frame_open(false);
     run_on(
         &mut host,
         &mut editor,
@@ -416,4 +418,29 @@ mod unix {
             ),
         );
     }
+}
+
+#[test]
+fn text_a_command_wrote_reaches_the_terminal_when_its_run_ends_in_an_open_frame() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut host, mut editor) = (process_host(), site(&dir));
+    editor.terminal = RecordingInlineOutputHost::with_frame_open(true);
+    run_on(&mut host, &mut editor, "(display \"shown\")");
+    assert_eq!(editor.terminal.claims, 1);
+    assert_eq!(host.take_pending_messages(), []);
+
+    // With no frame open the text is a message, and nothing claims the
+    // terminal.
+    editor.terminal = RecordingInlineOutputHost::with_frame_open(false);
+    run_on(&mut host, &mut editor, "(display \"held\")");
+    assert_eq!(editor.terminal.claims, 0);
+    assert_eq!(
+        host.take_pending_messages(),
+        [(Severity::Trace, "held".to_owned())]
+    );
+
+    // A run that wrote nothing claims nothing.
+    editor.terminal = RecordingInlineOutputHost::with_frame_open(true);
+    run_on(&mut host, &mut editor, "(+ 1 2)");
+    assert_eq!(editor.terminal.claims, 0);
 }

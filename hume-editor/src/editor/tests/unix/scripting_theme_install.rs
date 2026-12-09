@@ -130,16 +130,11 @@ fn install_theme_rejects_unsafe_slugs() {
         }
     }
 
-    // A Scheme `error`'s message has each `"`/`\` backslash-escaped (Steel
-    // builds it from each argument's printed form), so a slug containing one
-    // of those characters needs the same escaping applied before it's
-    // searched for.
     let log = ed.state.message_log.format_for_display();
     for (bad_slug, _) in cases.into_iter().filter(|(_, loud)| *loud) {
-        let escaped: String = bad_slug.chars().flat_map(char::escape_debug).collect();
         assert!(
             log.contains(&format!(
-                "PLUM: install failed: \\\"{escaped}\\\" is not a valid"
+                "PLUM: install failed: \"{bad_slug}\" is not a valid"
             )),
             "slug {bad_slug:?} must be rejected: {log}"
         );
@@ -516,7 +511,7 @@ fn plum_requires_core_stdlib() {
     load_with_init(
         &mut ed,
         data_tmp.path(),
-        "(load-plugin! \"core:plum\") (%activate-plugin-inline! \"core:plum\" #f)",
+        "(load-plugin! \"core:plum\") (activate-after-init! \"core:plum\" #f)",
     );
     type_cmd(&mut ed, ":plum-list-grammars");
 

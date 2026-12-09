@@ -1,24 +1,22 @@
 ;;; core:lsp/diagnostics.scm — diagnostics navigation, drawer, EOL summary, gutter
 ;;; signs. See docs/decorations.md.
 
-(require "helpers.scm")
-
 ;; ── Helpers ──────────────────────────────────────────────────────────────────
 
 (define (lsp/first-line text)
-  (let ((parts (split-once text "\n")))
-    (if (pair? parts) (car parts) text)))
+  (let ((at (string-contains text "\n")))
+    (if at (substring text 0 at) text)))
 
 (define (lsp/first-after diags head)
-  (or (call! "stdlib/find" (lambda (d) (> (hash-ref d 'start-char) head)) diags)
+  (or (find (lambda (d) (> (hashmap-ref d 'start-char) head)) diags)
       (car diags)))
 
 (define (lsp/last-before diags head)
-  (or (foldl (lambda (d found) (if (< (hash-ref d 'start-char) head) d found)) #f diags)
+  (or (fold (lambda (d found) (if (< (hashmap-ref d 'start-char) head) d found)) #f diags)
       (last diags)))
 
 (define (lsp/diag-jump-to! pane d)
-  (lsp/jump-to! (hash 'target pane 'char-offset (hash-ref d 'start-char))))
+  (lsp/jump-to! (hashmap (make-default-comparator) 'target pane 'char-offset (hashmap-ref d 'start-char))))
 
 ;; `pick` is `lsp/first-after` or `lsp/last-before`.
 (define (lsp/diag-jump! pane pick)
@@ -27,7 +25,7 @@
         (log! 'info "No diagnostics")
         (let ((target (pick diags (call! "stdlib/cursor-char-offset" (buffer-selections pane)))))
           (lsp/diag-jump-to! pane target)
-          (show-popup! (focused-pane) (hash-ref target 'message) #:kind 'scrollable)))))
+          (show-popup! (focused-pane) (hashmap-ref target 'message) #:kind 'scrollable)))))
 
 ;; ── Commands ─────────────────────────────────────────────────────────────────
 
@@ -41,14 +39,14 @@
 
 ;; The tool the server names on the diagnostic, else the server's own name.
 (define (lsp/diag-origin d)
-  (let ((source (hash-ref d 'source)))
-    (if (void? source) (lsp-server-name (hash-ref d 'server)) source)))
+  (let ((source (hashmap-ref d 'source)))
+    (if (eq? source 'null) (lsp-server-name (hashmap-ref d 'server)) source)))
 
 (define (lsp/diag-row d)
-  (string-append (diagnostic-glyph (hash-ref d 'severity)) " "
-                 (lsp/format-position (hash-ref d 'start-line) (hash-ref d 'grapheme-col)) " "
+  (string-append (diagnostic-glyph (hashmap-ref d 'severity)) " "
+                 (lsp/format-position (hashmap-ref d 'start-line) (hashmap-ref d 'grapheme-col)) " "
                  (lsp/diag-origin d) ": "
-                 (lsp/first-line (hash-ref d 'message))))
+                 (lsp/first-line (hashmap-ref d 'message))))
 
 (define lsp/*diag-drawer* #f)
 
@@ -65,27 +63,27 @@
           (let ((token (show-drawer-list! pane (lsp/payload-rows lsp/diag-row diags)
                                           (lsp/diag-select-callback pane))))
             (when token
-              (set! lsp/*diag-drawer* (hash 'key (buffer-key pane) 'token token))))))))
+              (set! lsp/*diag-drawer* (hashmap (make-default-comparator) 'key (buffer-key pane) 'token token))))))))
 
 (define (lsp/diag-best-match old new-diags)
-  (let ((old-msg (hash-ref old 'message))
-        (old-sev (hash-ref old 'severity))
-        (old-line (hash-ref old 'start-line)))
+  (let ((old-msg (hashmap-ref old 'message))
+        (old-sev (hashmap-ref old 'severity))
+        (old-line (hashmap-ref old 'start-line)))
     (let loop ((rest new-diags) (i 0) (best #f) (best-dist #f))
       (if (null? rest)
           best
           (let* ((d (car rest))
-                 (dist (and (equal? (hash-ref d 'message) old-msg)
-                            (equal? (hash-ref d 'severity) old-sev)
-                            (abs (- (hash-ref d 'start-line) old-line)))))
+                 (dist (and (equal? (hashmap-ref d 'message) old-msg)
+                            (equal? (hashmap-ref d 'severity) old-sev)
+                            (abs (- (hashmap-ref d 'start-line) old-line)))))
             (if (and dist (or (not best-dist) (< dist best-dist)))
                 (loop (cdr rest) (+ i 1) i dist)
                 (loop (cdr rest) (+ i 1) best best-dist)))))))
 
 (define (lsp/refresh-diagnostics-drawer! pane diags)
   (let ((drawer lsp/*diag-drawer*))
-    (when (and drawer (equal? (buffer-key pane) (hash-ref drawer 'key)))
-      (let ((token (hash-ref drawer 'token)))
+    (when (and drawer (equal? (buffer-key pane) (hashmap-ref drawer 'key)))
+      (let ((token (hashmap-ref drawer 'token)))
         (cond
           ((null? diags) (close-drawer! token) (set! lsp/*diag-drawer* #f))
           ((not (lsp/refresh-drawer-list! token lsp/diag-row diags (lsp/diag-select-callback pane)
@@ -104,10 +102,10 @@
   (string-append (symbol->string severity) ".diagnostic.inline"))
 
 (define (lsp/more-severe? a b)
-  (< (hash-ref a 'severity-rank) (hash-ref b 'severity-rank)))
+  (< (hashmap-ref a 'severity-rank) (hashmap-ref b 'severity-rank)))
 
 (define (lsp/most-severe line-diags)
-  (foldl (lambda (d best) (if (lsp/more-severe? d best) d best))
+  (fold (lambda (d best) (if (lsp/more-severe? d best) d best))
          (car line-diags)
          (cdr line-diags)))
 
@@ -120,7 +118,7 @@
         (cond
           ((null? rest)
            (reverse (cons (reverse group) groups)))
-          ((equal? (hash-ref (car rest) 'start-line) (hash-ref (car group) 'start-line))
+          ((equal? (hashmap-ref (car rest) 'start-line) (hashmap-ref (car group) 'start-line))
            (loop (cdr rest) (cons (car rest) group) groups))
           (else
            (loop (cdr rest) (list (car rest)) (cons (reverse group) groups)))))))
@@ -128,18 +126,19 @@
 (define (lsp/line-group->entry group)
   (let* ((leftmost (car group))
          (n (length group))
-         (msg (lsp/first-line (hash-ref leftmost 'message)))
+         (msg (lsp/first-line (hashmap-ref leftmost 'message)))
          (body (if (> n 1) (string-append "[" (number->string n) "] " msg) msg))
          (text (string-append " " body))
-         (scope (lsp/severity-scope (hash-ref (lsp/most-severe group) 'severity))))
-    (hash 'line (hash-ref leftmost 'start-line) 'text text 'scope scope)))
+         (scope (lsp/severity-scope (hashmap-ref (lsp/most-severe group) 'severity))))
+    (hashmap (make-default-comparator) 'line (hashmap-ref leftmost 'start-line) 'text text 'scope scope)))
 
 ;; Most severe first: `set-signs!` gives a shared line to the first entry.
 (define (lsp/diagnostic-signs diags)
   (map (lambda (d)
-         (hash 'line (hash-ref d 'start-line) 'end-line (hash-ref d 'end-line)
-               'text "●" 'scope (symbol->string (hash-ref d 'severity))))
-       (sort diags lsp/more-severe?)))
+         (hashmap (make-default-comparator)
+                  'line (hashmap-ref d 'start-line) 'end-line (hashmap-ref d 'end-line)
+                  'text "●" 'scope (symbol->string (hashmap-ref d 'severity))))
+       (list-sort lsp/more-severe? diags)))
 
 (define (lsp/refresh-diagnostic-decorations! pane diags)
   (register-sign-source! pane lsp/diagnostics-source lsp/*sign-priority*)

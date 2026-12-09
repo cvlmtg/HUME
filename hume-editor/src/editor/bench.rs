@@ -551,7 +551,7 @@ const MARKDOWN_PREVIEW: BenchPlugin = BenchPlugin {
 /// `core:colorizer`, with a render budget no sample reaches.
 const COLORIZER: BenchPlugin = BenchPlugin {
     init: "(load-plugin! \"core:stdlib\")\n\
-     (load-plugin! \"core:colorizer\" #:config (hash 'max-render-chars 1000000))\n",
+     (load-plugin! \"core:colorizer\" #:config (hashmap (make-default-comparator) 'max-render-chars 1000000))\n",
     store: PluginStore::ExtraHighlights("colorizer"),
     skips_painted: true,
 };
@@ -942,7 +942,7 @@ impl MarkdownBench {
         std::fs::create_dir_all(&config).expect("the config dir is made");
         let init = format!(
             "(load-plugin! \"core:stdlib\")\n\
-             (load-plugin! \"core:markdown\" #:config (hash 'preview #f 'continue-lists {}))\n",
+             (load-plugin! \"core:markdown\" #:config (hashmap (make-default-comparator) 'preview #f 'continue-lists {}))\n",
             if lists { "#t" } else { "#f" }
         );
         std::fs::write(config.join("init.scm"), init).expect("init.scm is written");

@@ -382,7 +382,7 @@ fn confirm_choice_key_with_ctrl_does_not_answer_the_prompt() {
 }
 
 /// Accepting the confirm after focus moved away from the target buffer
-/// (an async Steel/LSP callback calling `switch-to-buffer!` between frames,
+/// (an async Scheme/LSP callback calling `switch-to-buffer!` between frames,
 /// not through input dispatch, which the `Confirm` layer would otherwise see
 /// first) must not reload, and must not panic.
 ///

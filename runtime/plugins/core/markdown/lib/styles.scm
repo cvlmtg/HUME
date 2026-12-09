@@ -1,11 +1,5 @@
 ;;; core:markdown — styles.scm. See docs/architecture.md, "Inline styles".
 
-(require "queries.scm")
-(require "render.scm")
-(require "state.scm")
-
-(provide md-styles/toggler)
-
 (define md-styles/query
   (string-append
     "(strong_emphasis (emphasis_delimiter) @delimiter) @bold\n"
@@ -40,13 +34,13 @@
       (and (= (md-preview/capture-start (car inner)) (car inside))
            (= (md-preview/capture-end (car inner)) (cdr inside)))))
   (let collect ([s (let up ([s span])
-                     (let ([outer (findf (lambda (o) (just-inside? s o)) spans)]) (if outer (up outer) s)))])
-    (let ([inner (findf (lambda (i) (just-inside? i s)) spans)])
+                     (let ([outer (find (lambda (o) (just-inside? s o)) spans)]) (if outer (up outer) s)))])
+    (let ([inner (find (lambda (i) (just-inside? i s)) spans)])
       (cons s (if inner (collect inner) '())))))
 
 (define (md-styles/on-closer? spans head)
-  (findf (lambda (span)
-           (findf (lambda (d)
+  (find (lambda (span)
+           (find (lambda (d)
                     (and (md-styles/closer? (car span) d)
                          (<= (md-preview/capture-start d) head)
                          (< head (md-preview/capture-end d))))
@@ -62,12 +56,12 @@
                      (if span (md-styles/nested spans span) '())))]
          [arounds (map around sels)])
     (and (pair? (around (call! "stdlib/primary-selection" sels)))
-         (let ([found (foldl (lambda (span found)
-                               (hash-insert found (md-preview/capture-start (car span)) span))
-                             (hash)
-                             (call! "stdlib/concat" arounds))])
+         (let ([found (fold (lambda (span found)
+                               (hashmap-set found (md-preview/capture-start (car span)) span))
+                             (hashmap (make-default-comparator))
+                             (concatenate arounds))])
            (cons (map (lambda (d) (cons (md-preview/capture-start d) (md-preview/capture-end d)))
-                      (call! "stdlib/concat" (map cdr (hash-values->list found))))
+                      (concatenate (map cdr (hashmap-values found))))
                  (md-preview/all? (lambda (pair) (md-styles/on-closer? (car pair) (selection-head (cdr pair))))
                                   (map cons arounds sels)))))))
 

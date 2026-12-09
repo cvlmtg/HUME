@@ -1,9 +1,9 @@
 ;;; core:git-diff — plugin.scm. See docs/architecture.md.
 
-(require "lib/state.scm")
-(require "lib/diff.scm")
-(require "lib/branch.scm")
-(require "lib/render.scm")
+(include "lib/state.scm")
+(include "lib/render.scm")
+(include "lib/diff.scm")
+(include "lib/branch.scm")
 
 ;; ── Config ────────────────────────────────────────────────────────────────────
 
@@ -107,11 +107,11 @@
             '("for-each-ref" "--format=%(refname:short)" "refs/heads" "refs/tags" "refs/remotes")
             (lambda (result)
               (completion-emit! id
-                (if (equal? (hash-ref result 'exit) 0)
+                (if (equal? (hashmap-ref result 'exit) 0)
                     (filter (lambda (s) (not (equal? s "")))
-                            (split-many (hash-ref result 'stdout) "\n"))
+                            (string-split (hashmap-ref result 'stdout) "\n"))
                     '())))
-            #:cwd (parent-name path)))))
+            #:cwd (path-parent path)))))
   #:target 'minibuf #:match 'string)
 
 ;;; Shared body for both toggles below — see docs/architecture.md's "Ref handling".

@@ -1,10 +1,5 @@
 ;;; core:lsp-install/register.scm — see README.md.
 
-(require "catalog.scm")
-(require "receipts.scm")
-
-(provide lsp-install/register-installed-servers!)
-
 (define (lsp-install/register-server! name cmd env)
   (unless (lsp-server-registered? name)
     (let* ((fields (lsp-install/registration name))
@@ -22,7 +17,7 @@
 (define (lsp-install/entry->spec entry)
   (if (null? (cdr entry))
       (car entry)
-      (hash 'name (car entry) (car (cadr entry)) (cdr (cadr entry)))))
+      (hashmap (make-default-comparator) 'name (car entry) (car (cadr entry)) (cdr (cadr entry)))))
 
 (define (lsp-install/set-default-lists!)
   (for-each
@@ -34,7 +29,7 @@
 
 (define (lsp-install/register-installed-servers!)
   (let ((sdir (lsp-install/servers-dir)))
-    (when (path-exists? sdir)
+    (when (file-exists? sdir)
       (for-each
         (lambda (name)
           (let ((current (lsp-install/current-install name)))

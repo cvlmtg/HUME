@@ -25,10 +25,6 @@ with `film.swift` and converts the film to a GIF with `ffmpeg`. HUME starts with
 - `demo.scm` — the plugin the last scene opens through the file picker. `:demo-toc` inserts
   a bulleted list of links to the page's `##` headings above the first one.
 
-The demo runs no language server on `demo.scm`. With no `cog.scm` above it,
-`core:steel-server` would start `steel-language-server` with the repo root as its project
-root, and that server has crashed on this repository's Scheme files.
-
 ## Dependencies
 
 - macOS, with WezTerm installed in `/Applications` and the Fira Code font installed.

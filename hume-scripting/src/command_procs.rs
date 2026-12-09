@@ -40,7 +40,7 @@ impl Defined {
     #[cfg(any(test, feature = "test-util"))]
     fn placeholder_in(plugin: EntryId) -> Self {
         Self::new(
-            Rooted::new(SteelVal::Void),
+            Rooted::for_test(crate::ScriptValue::Bool(false)),
             Rc::new(Owner::Plugin(plugin.clone())),
             Some(Rc::new(plugin)),
         )
@@ -60,7 +60,11 @@ impl MappableProc {
     /// registry entry it never calls.
     #[cfg(any(test, feature = "test-util"))]
     pub fn for_test() -> Self {
-        Self::new(Rooted::new(SteelVal::Void), Rc::new(Owner::User), None)
+        Self::new(
+            Rooted::for_test(crate::ScriptValue::Bool(false)),
+            Rc::new(Owner::User),
+            None,
+        )
     }
 
     /// A placeholder proc that `plugin`'s entry file defined in its body.
@@ -91,7 +95,11 @@ impl TypedProc {
     /// registry entry it never calls.
     #[cfg(any(test, feature = "test-util"))]
     pub fn for_test() -> Self {
-        Self::new(Rooted::new(SteelVal::Void), Rc::new(Owner::User), None)
+        Self::new(
+            Rooted::for_test(crate::ScriptValue::Bool(false)),
+            Rc::new(Owner::User),
+            None,
+        )
     }
 
     /// A placeholder proc that `plugin`'s entry file defined in its body.

@@ -80,7 +80,7 @@ fn callback_never_fires_for_a_request_with_no_response() {
 #[test]
 fn timed_out_request_dispatches_callback_with_a_timeout_error() {
     // A callback that never fires on timeout has no way to notice. The
-    // Steel callbacks are `(err result)`-shaped and need this to map a
+    // script callbacks are `(err result)`-shaped and need this to map a
     // timeout to `err` rather than hanging silently.
     let tmp = tempfile::tempdir().unwrap();
     let (mut ed, sid) = running(&tmp, |_| {});
@@ -262,7 +262,7 @@ fn workspace_configuration_resolves_the_attached_servers_registered_settings() {
         tmp.path(),
         RigSpec::rust("-[w]>ord\n").with_init(
             r#"(register-lsp-server! "rust-analyzer" #:command "rust-analyzer"
-                 #:settings (hash "rust-analyzer" (hash "cargo" (hash "features" "all"))))
+                 #:settings (hashmap (make-default-comparator) "rust-analyzer" (hashmap (make-default-comparator) "cargo" (hashmap (make-default-comparator) "features" "all"))))
                (set-language-servers! "rust" '("rust-analyzer"))"#,
         ),
         backend,
@@ -309,9 +309,9 @@ fn workspace_configuration_resolves_each_servers_own_settings_for_one_language()
         tmp.path(),
         RigSpec::rust("-[w]>ord\n").with_init(
             r#"(register-lsp-server! "rust-analyzer" #:command "rust-analyzer"
-                 #:settings (hash "a" "from-rust-analyzer"))
+                 #:settings (hashmap (make-default-comparator) "a" "from-rust-analyzer"))
                (register-lsp-server! "ra-lint" #:command "ra-lint"
-                 #:settings (hash "a" "from-ra-lint"))
+                 #:settings (hashmap (make-default-comparator) "a" "from-ra-lint"))
                (set-language-servers! "rust" '("rust-analyzer" "ra-lint"))"#,
         ),
         backend,
@@ -420,13 +420,9 @@ fn second_registration_replaces_first() {
 }
 
 /// `#:env` decodes from a list of `("KEY" . "VALUE")` dotted pairs all the
-/// way into the registration, the wire shape `steel-server/plugin.scm`
-/// uses for `STEEL_LSP_HOME`. Complements the Steel-boundary decode test in
-/// `hume-scripting`'s `builtins::lsp::tests::decodes_env_dotted_pairs`
-/// (which stops at `PendingLspServerReg`) and the real-process delivery
-/// test in `hume-lsp`'s `transport::tests::unix` (which stops at
-/// `ServerHandle::spawn`). This one is the middle link, the editor-level
-/// apply path.
+/// way into the registration. The real-process delivery test in
+/// `hume-lsp`'s `transport::tests::unix` starts at `ServerHandle::spawn`;
+/// this one is the link before it, the editor-level apply path.
 #[test]
 fn env_round_trips_into_lsp_server_config() {
     let tmp = tempfile::tempdir().unwrap();
@@ -434,14 +430,14 @@ fn env_round_trips_into_lsp_server_config() {
 
     rig.eval(
         r#"(register-lsp-server! "rust-analyzer" #:command "rust-analyzer"
-             #:env (list (cons "FOO" "bar") (cons "STEEL_LSP_HOME" "/tmp/lsp-home")))"#,
+             #:env (list (cons "FOO" "bar") (cons "SERVER_HOME" "/tmp/lsp-home")))"#,
     );
 
     assert_eq!(
         rig.ed.state.lsp.registered_env_for_test("rust-analyzer"),
         Some(vec![
             ("FOO".to_string(), "bar".to_string()),
-            ("STEEL_LSP_HOME".to_string(), "/tmp/lsp-home".to_string()),
+            ("SERVER_HOME".to_string(), "/tmp/lsp-home".to_string()),
         ])
     );
 }

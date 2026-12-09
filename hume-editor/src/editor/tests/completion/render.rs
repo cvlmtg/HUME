@@ -82,9 +82,9 @@ fn menu_appears_with_top_items_after_the_source_answers() {
     insert_with_source(
         &mut ed,
         tmp.path(),
-        r#"(list (hash "label" "foo" "detail" "fn")
-                 (hash "label" "foobar")
-                 (hash "label" "food" "detail" "field"))"#,
+        r#"(list (hashmap (make-default-comparator) "label" "foo" "detail" "fn")
+                 (hashmap (make-default-comparator) "label" "foobar")
+                 (hashmap (make-default-comparator) "label" "food" "detail" "field"))"#,
     );
 
     frame(&mut ed, 40, 8);
@@ -115,8 +115,8 @@ fn minibuf_completion_popup_renders_above_the_statusline() {
 
 // ── Documentation box ────────────────────────────────────────────────────────
 
-const DOCUMENTED: &str = r#"(list (hash "label" "foo" "detail" "fn foo()" "documentation" "Does foo.")
-                                (hash "label" "foobar" "documentation" "Does foobar."))"#;
+const DOCUMENTED: &str = r#"(list (hashmap (make-default-comparator) "label" "foo" "detail" "fn foo()" "documentation" "Does foo.")
+                                (hashmap (make-default-comparator) "label" "foobar" "documentation" "Does foobar."))"#;
 
 fn doc_box(ed: &Editor) -> Option<(Rect, Vec<String>)> {
     let view = ed.state.views.completion_doc.read();
@@ -297,7 +297,7 @@ fn doc_box_shows_a_detail_without_documentation() {
     insert_with_source(
         &mut ed,
         tmp.path(),
-        r#"(list (hash "label" "foo" "detail" "fn foo()"))"#,
+        r#"(list (hashmap (make-default-comparator) "label" "foo" "detail" "fn foo()"))"#,
     );
 
     frame(&mut ed, 60, 8);
@@ -309,7 +309,11 @@ fn doc_box_shows_a_detail_without_documentation() {
 fn no_doc_box_for_a_candidate_without_detail_or_documentation() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = open_headless(None);
-    insert_with_source(&mut ed, tmp.path(), r#"(list (hash "label" "foo"))"#);
+    insert_with_source(
+        &mut ed,
+        tmp.path(),
+        r#"(list (hashmap (make-default-comparator) "label" "foo"))"#,
+    );
 
     frame(&mut ed, 60, 8);
     assert!(
@@ -351,7 +355,7 @@ fn doc_box_closes_with_the_menu() {
 /// shows in a 60x30 frame.
 fn long_doc_items() -> String {
     format!(
-        r#"(list (hash "label" "foo" "documentation" "{}") (hash "label" "foobar"))"#,
+        r#"(list (hashmap (make-default-comparator) "label" "foo" "documentation" "{}") (hashmap (make-default-comparator) "label" "foobar"))"#,
         popup_lines(20)
     )
 }
@@ -435,8 +439,8 @@ fn ctrl_d_after_tab_before_a_frame_scrolls_the_newly_selected_doc() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = open_headless(None);
     let items = format!(
-        r#"(list (hash "label" "foo" "documentation" "Does foo.")
-                 (hash "label" "foobar" "documentation" "{}"))"#,
+        r#"(list (hashmap (make-default-comparator) "label" "foo" "documentation" "Does foo.")
+                 (hashmap (make-default-comparator) "label" "foobar" "documentation" "{}"))"#,
         popup_lines(20)
     );
     insert_with_source(&mut ed, tmp.path(), &items);
@@ -487,8 +491,8 @@ fn doc_box_fences_detail_in_the_buffers_language() {
         tmp.path(),
         &completion_source(
             "test",
-            r#"(list (hash "label" "foo" "detail" "fn foo()"
-                            "documentation" (hash "kind" "markdown" "value" "Does foo.")))"#,
+            r#"(list (hashmap (make-default-comparator) "label" "foo" "detail" "fn foo()"
+                            "documentation" (hashmap (make-default-comparator) "kind" "markdown" "value" "Does foo.")))"#,
             "",
         ),
     );
@@ -517,8 +521,8 @@ fn markdown_documentation_is_highlighted_below_a_fenced_detail() {
     insert_with_source(
         &mut ed,
         tmp.path(),
-        r##"(list (hash "label" "foo" "detail" "fn foo()"
-                        "documentation" (hash "kind" "markdown" "value" "# Foo")))"##,
+        r##"(list (hashmap (make-default-comparator) "label" "foo" "detail" "fn foo()"
+                        "documentation" (hashmap (make-default-comparator) "kind" "markdown" "value" "# Foo")))"##,
     );
 
     frame(&mut ed, 60, 10);
@@ -546,12 +550,12 @@ fn markdown_documentation_is_formatted_once_per_text() {
     insert_with_source_and(
         &mut ed,
         tmp.path(),
-        r##"(list (hash "label" "foo" "documentation" (hash "kind" "markdown" "value" "*a*"))
-                  (hash "label" "foobar" "documentation" (hash "kind" "markdown" "value" "*b*")))"##,
+        r##"(list (hashmap (make-default-comparator) "label" "foo" "documentation" (hashmap (make-default-comparator) "kind" "markdown" "value" "*a*"))
+                  (hashmap (make-default-comparator) "label" "foobar" "documentation" (hashmap (make-default-comparator) "kind" "markdown" "value" "*b*")))"##,
         r#"(define calls 0)
            (define-command! "format-text/markdown" "" (lambda (text parsed)
              (set! calls (+ calls 1))
-             (hash 'conceals (list (hash 'start-char 0 'end-char 0 'text (number->string calls))))))"#,
+             (hashmap (make-default-comparator) 'conceals (list (hashmap (make-default-comparator) 'start-char 0 'end-char 0 'text (number->string calls))))))"#,
     );
     let mut shown = Vec::new();
     for _ in 0..4 {

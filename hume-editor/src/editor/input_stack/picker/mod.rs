@@ -3,7 +3,7 @@
 //! store (query, ranked items, keymap, streaming state); this file is the
 //! layer wrapping it: [`PickerLayer`], its `Layer` impl, [`picker_input`]'s
 //! key/mouse handling, its paste handler, and the open/close/move
-//! chokepoints every opener and Steel builtin goes through.
+//! chokepoints every opener and builtin goes through.
 
 mod session;
 
@@ -78,7 +78,7 @@ impl Layer for PickerLayer {
         close_picker(state, view);
     }
     /// Fires `#:on-close` unconditionally, ignoring `why`, unlike every
-    /// other layer's `tear_down`, which never fires a Steel callback. The
+    /// other layer's `tear_down`, which never fires a script callback. The
     /// picker's "fires once" contract has no explicit close to
     /// rely on when it's removed incidentally (buried under an
     /// `Insert`/`Prompt` session that a close-*!`/Rust-internal retirement
@@ -468,9 +468,8 @@ fn picker_paste(
 /// mutator just returned, if any, with `(token query)` as it stands right
 /// now, via `queue_script_call`, never invoked inline, same discipline as
 /// every other picker callback (`close_picker`). The token is the session's
-/// feed token for this query, so everything `live-picker!`'s Scheme wrapper
-/// (`bootstrap.scm`) feeds through it is dropped once the query changes
-/// again; see `builtins/mod.rs`'s `picker!`/`live-picker!` rationale block.
+/// feed token for this query, so everything `live-picker!` (`hume-scripting`'s
+/// `editor.scm`) feeds through it is dropped once the query changes again.
 /// A bare `None` is a silent no-op: the mutator itself already decided
 /// there was nothing to fire (a `picker!` session, or a key or paste that
 /// left the query unchanged). Debouncing (a query changes on every

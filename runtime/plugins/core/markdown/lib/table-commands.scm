@@ -1,15 +1,12 @@
 ;;; core:markdown — table-commands.scm. See docs/tables.md.
 
-(require "cells.scm")
-(require "moves.scm")
-(require "queries.scm")
-(require "render.scm")
-(require "state.scm")
-
-(provide md-tables/select-cells! md-tables/select-column! md-tables/move-rows! md-tables/move-columns!)
-
 ;;; `(row-at line)` is `#f` for a line with no row or past the text; `tables` caches the tables found.
-(struct md-tables/rows (lines row-at tables))
+(define-record-type <md-tables/rows>
+  (md-tables/rows lines row-at tables)
+  md-tables/rows?
+  (lines md-tables/rows-lines)
+  (row-at md-tables/rows-row-at)
+  (tables md-tables/rows-tables))
 
 (define (md-tables/reader pane)
   (let* ([lines (md-preview/line-reader pane)]
@@ -22,7 +19,7 @@
 
 (define (md-tables/table-of reader line)
   (let ([tables (md-tables/rows-tables reader)])
-    (or (findf (lambda (t) (<= (md-cells/table-header t) line (md-cells/table-last t))) (unbox tables))
+    (or (find (lambda (t) (<= (md-cells/table-header t) line (md-cells/table-last t))) (unbox tables))
         (let ([found (md-cells/table-at (md-tables/rows-row-at reader) line)])
           (when found (set-box! tables (cons found (unbox tables))))
           found))))
@@ -69,7 +66,7 @@
 
 ;;; One selection per cell of the sorted `targets`, `primary`'s cell primary. See docs/tables.md's "Selecting".
 (define (md-tables/select! pane reader line-command targets primary around?)
-  (let ([wanted (list->hashset (map (lambda (target) (md-tables/range reader target around?)) targets))]
+  (let ([wanted (list->set (make-default-comparator) (map (lambda (target) (md-tables/range reader target around?)) targets))]
         [primary (if (member primary targets) primary (car targets))]
         [n (length targets)])
     (call! "collapse-selection" pane)
@@ -78,7 +75,7 @@
     (call! "sift-within" pane (if around? md-cells/around-pattern md-cells/inner-pattern))
     (let* ([sels (buffer-selections pane)]
            [flags (map (lambda (sel)
-                         (hashset-contains? wanted (cons (selection-start-char sel) (selection-end-char sel))))
+                         (set-contains? wanted (cons (selection-start-char sel) (selection-end-char sel))))
                        sels)]
            [from (md-tables/index-where selection-primary? sels)]
            [kept-before (length (filter (lambda (flag) flag) (take flags from)))])
@@ -100,28 +97,28 @@
 ;;; For `m a |`, `found`'s cells with the whole columns they hold. See docs/tables.md's "Whole columns".
 (define (md-tables/with-whole-columns reader found)
   (let* ([cells (map cadr found)]
-         [held (list->hashset cells)]
+         [held (list->set (make-default-comparator) cells)]
          [columns (filter (md-tables/first-of (lambda (f) (cons (md-cells/table-header (car f)) (cdr (cadr f)))))
                           found)])
-    (foldr (lambda (f targets)
+    (fold-right (lambda (f targets)
              (let* ([table (car f)]
                     [index (cdr (cadr f))]
                     [column (md-tables/column reader table index)]
                     [empty-cell? (lambda (cell) (md-tables/empty-cell? reader cell))]
                     [delimiter (cons (md-cells/table-delimiter table) index)])
                (if (and (md-tables/has-cell? reader (car delimiter) index)
-                        (md-preview/all? (lambda (cell) (or (empty-cell? cell) (hashset-contains? held cell))) column))
-                   (cons delimiter (foldr cons targets (filter empty-cell? column)))
+                        (md-preview/all? (lambda (cell) (or (empty-cell? cell) (set-contains? held cell))) column))
+                   (cons delimiter (fold-right cons targets (filter empty-cell? column)))
                    targets)))
            cells
            columns)))
 
 ;;; A predicate true of an item when no item it was asked about before had its `key`.
 (define (md-tables/first-of key)
-  (let ([seen (box (hash))])
+  (let ([seen (box (hashmap (make-default-comparator)))])
     (lambda (item)
       (let ([k (key item)])
-        (and (not (hash-contains? (unbox seen) k))
+        (and (not (hashmap-contains? (unbox seen) k))
              (begin (md-preview/box-insert! seen k #t) #t))))))
 
 (define (md-tables/by-position a b)
@@ -133,8 +130,7 @@
          [located (map (lambda (sel) (md-tables/locate reader (selection-head sel))) sels)]
          [selectable (filter (lambda (f) (and f (not (md-tables/empty-cell? reader (cadr f))))) located)]
          [targets (md-preview/distinct
-                    (sort (if around? (md-tables/with-whole-columns reader selectable) (map cadr selectable))
-                          md-tables/by-position))]
+                    (list-sort md-tables/by-position (if around? (md-tables/with-whole-columns reader selectable) (map cadr selectable))))]
          [from (md-tables/index-where selection-primary? sels)]
          [primary (list-ref located from)])
     (when (pair? targets)
@@ -164,20 +160,20 @@
 (define (md-tables/moves pane reader touched)
   (let ([info (md-tables/info reader)]
         [line-of (md-tables/line-of reader)])
-    (map (lambda (touches) (cons (car (car touches)) (md-moves/blocks (sort (map cdr touches) <))))
-         (hash-values->list
+    (map (lambda (touches) (cons (car (car touches)) (md-moves/blocks (list-sort < (map cdr touches)))))
+         (hashmap-values
            (md-preview/group-by
              car
-             (foldr (lambda (sel out)
+             (fold-right (lambda (sel out)
                       (let* ([start (selection-start-char sel)]
                              [end (selection-end-char sel)]
                              [lines (md-preview/lines-of line-of start end)]
                              [bottom (- (cdr lines) 1)])
-                        (foldr (lambda (line out)
+                        (fold-right (lambda (line out)
                                  (let ([table (md-tables/table-of reader line)]
                                        [at (info line)])
                                    (if table
-                                       (foldr (lambda (n out) (cons (cons table n) out))
+                                       (fold-right (lambda (n out) (cons (cons table n) out))
                                               out
                                               (touched line
                                                        (if (= line (car lines)) (- start (car at)) 0)
@@ -186,7 +182,7 @@
                                                            (+ (string-length (cdr at)) 1))))
                                        out)))
                                out
-                               (range (car lines) (cdr lines)))))
+                               (iota (- (cdr lines) (car lines)) (car lines)))))
                     '()
                     (buffer-selections pane)))))))
 
@@ -202,7 +198,7 @@
                                                   (+ (md-cells/table-last (car move)) 1)))
                                              (cdr move)))))])
     (when (and (pair? moves) (md-preview/all? movable? moves))
-      (edit-text! pane (call! "stdlib/concat"
+      (edit-text! pane (concatenate
                          (map (lambda (move) (md-moves/row-edits (cdr move) down? (md-tables/info reader))) moves))))))
 
 ;;; The cells of `line` whose text overlaps columns `[from, to)`, or else the cell under `from`.
@@ -212,7 +208,7 @@
          [touched (map car (filter (lambda (indexed)
                                      (and (< (md-cells/cell-text-start (cdr indexed)) to)
                                           (< from (md-cells/cell-text-end (cdr indexed)))))
-                                   (map cons (range 0 (length cells)) cells)))])
+                                   (map cons (iota (length cells)) cells)))])
     (if (pair? touched)
         touched
         (let ([under (md-cells/index-at row from)]) (if under (list under) '())))))
@@ -238,9 +234,9 @@
             (log! 'warning (string-append "markdown: moved no column, since " (number->string short)
                                           (if (= short 1) " row has" " rows have") " too few cells"))
             (edit-text! pane
-                        (call! "stdlib/concat"
+                        (concatenate
                           (map (lambda (move)
-                                 (call! "stdlib/concat"
+                                 (concatenate
                                    (map (lambda (line)
                                           (md-moves/cell-edits
                                             ((md-tables/info reader) line)

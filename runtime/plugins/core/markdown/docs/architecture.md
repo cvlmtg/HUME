@@ -145,21 +145,19 @@ The widening keeps borders stable at the view's edges:
 - A header line opens a scope, so it never carries a border and the line above it is not
   fetched.
 
-### Growing hashes
+### Growing tables
 
 The per-buffer state, a render's line memo, the tables the block elements fill and the
-numbers a renumbering hands out grow through `md-preview/box-insert!`, which empties the
-box before its `hash-insert`. Steel changes a hash in place only when nothing else holds
-it; one still held by its box is copied, and dropping the old version walks every entry,
-so each insert would cost the table's size.
+numbers a renumbering hands out are hashmaps held in boxes, and grow through
+`md-preview/box-insert!`.
 
 ### Conceals
 
-The render's steps build each conceal as an `md-preview/conceal` struct, and
-`md-preview/elements` turns them into the hashes `set-conceals!` takes, once each, at the
-end. The sorts, merges and buckets read a conceal's start and end many times, and a struct
-field is read without hashing its key. Building one is a single allocation, not a hash grown
-key by key.
+The render's steps build each conceal as an `md-preview/conceal` record, and
+`md-preview/elements` turns them into the hashmaps `set-conceals!` takes, once each, at the
+end. The sorts, merges and buckets read a conceal's start and end many times, and a record
+field is read without a lookup by key. Building one is a single allocation, not a hashmap
+grown key by key.
 
 ## Popups
 

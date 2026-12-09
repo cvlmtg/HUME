@@ -1,7 +1,5 @@
 ;;; core:lsp/sighelp.scm — textDocument/signatureHelp. See docs/features.md.
 
-(require "helpers.scm")
-
 (define (lsp/param-text sig-label param)
   (let ((param-label (json-ref param "label")))
     (if (string? param-label)
@@ -45,7 +43,7 @@
           (lambda (err res)
             (cond
               (err (lsp/report-error! "signature help" err) (lsp/close-sighelp!))
-              ((void? res) (lsp/close-sighelp!))
+              ((eq? res 'null) (lsp/close-sighelp!))
               (else (lsp/show-sighelp pane res))))
           #:unavailable 'empty
           #:require-focus #t)))))

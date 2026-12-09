@@ -225,7 +225,7 @@ fn lsp_install_ignores_a_lock_file_nobody_holds() {
     );
 }
 
-/// Proves the minibuffer's `IntV(1)` no-arg sentinel (see
+/// Proves the minibuffer's count of `1` standing for no argument (see
 /// `dispatch.rs`'s `marshal_leading_args`) takes the buffer-language
 /// fallback branch, not the "no argument given" branch: a made-up language
 /// name only this test's buffer has makes the distinction unambiguous.
@@ -245,7 +245,7 @@ fn lsp_install_no_arg_falls_back_to_buffer_language_not_the_count_sentinel() {
     assert!(
         msg.contains("definitely-not-seeded"),
         "no-arg :lsp-install must resolve to the buffer's language, not misread the \
-         minibuffer's IntV(1) count sentinel as a string argument or as 'no language': {msg}"
+         minibuffer's count sentinel as a string argument or as 'no language': {msg}"
     );
 }
 
@@ -305,7 +305,7 @@ fn plum_missing_plugins_excludes_declared_core_plugins() {
         &mut ed,
         data_tmp.path(),
         "(load-plugin! \"core:stdlib\")\n\
-         (load-plugin! \"core:plum\") (%activate-plugin-inline! \"core:plum\" #f)\n\
+         (load-plugin! \"core:plum\") (activate-after-init! \"core:plum\" #f)\n\
          (declare-plugin! \"core:lsp-install\" #:languages '(\"rust\"))",
     );
 

@@ -63,6 +63,7 @@ use crate::procedures::fs::under_cwd;
 use crate::procedures::label::write_item_label;
 use crate::procedures::plugins::{OpenActivations, end_session, path_exists};
 use crate::read_only_host::ReadOnlySession;
+use crate::rooted::Held;
 use crate::run_state::{EvalSession, RunState};
 use crate::types::{EvalError, QueuedEffect, TextFormatSpec, take_effects};
 use crate::visibility::Audience;
@@ -924,16 +925,28 @@ impl SchemeHost {
             .make_rooted(|heap| Value::String(heap.alloc_string(text)))
     }
 
+    /// The interpreter's value for `arg`, rooted for a call.
+    fn root_arg(&mut self, arg: ScriptValue) -> hume_scheme::Rooted {
+        match arg {
+            ScriptValue::Held(held) => match held.held() {
+                Held::Root(root) => root.clone(),
+                #[cfg(any(test, feature = "test-util"))]
+                Held::Data(value) => {
+                    let value = value.clone();
+                    self.interpreter
+                        .make_rooted(|heap| convert::script_value(heap, value))
+                }
+            },
+            arg => self
+                .interpreter
+                .make_rooted(|heap| convert::script_value(heap, arg)),
+        }
+    }
+
     /// `args` converted once and each rooted, for calls that share them.
     fn shared_args(&mut self, args: Vec<ScriptValue>) -> Vec<ScriptValue> {
         args.into_iter()
-            .map(|arg| match arg {
-                held @ ScriptValue::Held(_) => held,
-                arg => ScriptValue::Held(Rooted::from_scheme(
-                    self.interpreter
-                        .make_rooted(|heap| convert::script_value(heap, arg)),
-                )),
-            })
+            .map(|arg| ScriptValue::Held(Rooted::from_scheme(self.root_arg(arg))))
             .collect()
     }
 
@@ -1022,24 +1035,17 @@ impl SchemeHost {
         base: Provenance,
         host: &mut dyn EditorHost,
     ) -> Result<Rooted, Halted> {
-        let roots: Vec<hume_scheme::Rooted> = args
-            .into_iter()
-            .map(|arg| match arg {
-                ScriptValue::Held(held) => held.scheme().clone(),
-                arg => self
-                    .interpreter
-                    .make_rooted(|heap| convert::script_value(heap, arg)),
-            })
-            .collect();
+        let roots: Vec<hume_scheme::Rooted> =
+            args.into_iter().map(|arg| self.root_arg(arg)).collect();
         let arguments: Vec<&hume_scheme::Rooted> = roots.iter().collect();
-        let procedure = proc.scheme();
+        let procedure = self.root_arg(ScriptValue::Held(proc.clone()));
         self.run(
             budget_ms,
             EvalSession::Runtime,
             read_only,
             base,
             host,
-            |interpreter, ctx| interpreter.call(ctx, procedure, &arguments),
+            |interpreter, ctx| interpreter.call(ctx, &procedure, &arguments),
         )
     }
 
@@ -1250,8 +1256,40 @@ impl SchemeHost {
         self.effects.iter().map(|queued| &queued.effect).collect()
     }
 
+    /// The value `rooted` holds read back as data: a boolean, exact integer,
+    /// character or string as itself, a proper list as a `List` of its items
+    /// read the same way, and any other value as `Held` of itself.
+    pub fn read_for_test(&self, rooted: &Rooted) -> ScriptValue {
+        let heap = self.interpreter.heap();
+        match rooted.held() {
+            Held::Root(root) => read_value(heap, heap.rooted(root)),
+            Held::Data(value) => value.clone(),
+        }
+    }
+
     /// The pending messages, without draining them.
     pub fn peek_pending_messages(&self) -> Vec<(Severity, String)> {
         self.output.borrow().messages()
+    }
+}
+
+/// `value` as [`SchemeHost::read_for_test`] reads it.
+#[cfg(any(test, feature = "test-util"))]
+fn read_value(heap: &Heap, value: Value) -> ScriptValue {
+    match value {
+        Value::Bool(b) => ScriptValue::Bool(b),
+        Value::Fixnum(n) => ScriptValue::Int(n),
+        Value::Char(c) => ScriptValue::Char(c),
+        Value::String(string) => ScriptValue::String(heap.string(string).to_str().into_owned()),
+        Value::EmptyList | Value::Pair(_) => match heap.list(value) {
+            Ok(items) => ScriptValue::List(
+                items
+                    .into_iter()
+                    .map(|item| read_value(heap, item))
+                    .collect(),
+            ),
+            Err(_) => ScriptValue::Held(keep(heap, value)),
+        },
+        other => ScriptValue::Held(keep(heap, other)),
     }
 }

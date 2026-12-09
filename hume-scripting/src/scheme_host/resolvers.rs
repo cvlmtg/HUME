@@ -58,5 +58,5 @@ pub(super) fn library_source(
         .ok_or_else(|| "HUME ships no such library".to_owned())?;
     let source = libraries::source(library, runtime)
         .ok_or_else(|| "HUME has no runtime directory to read it from".to_owned())?;
-    Ok((format!("({})", library.name().join(" ")), source))
+    Ok((libraries::source_name(library), source))
 }

@@ -4,7 +4,7 @@
 //! function over `(state, view, fp)` rather than an `impl Editor` method:
 //! two of its callers, `handle_insert`'s own unbound-key fallback and the
 //! `EditHost::insert_key` builtin, are on opposite sides of the
-//! `Editor`/`EditorState` split: a Steel builtin only ever holds
+//! `Editor`/`EditorState` split: a builtin only ever holds
 //! `&mut EditorState` + `&mut EngineView` (see `host_impl.rs`'s own doc),
 //! never a whole `&mut Editor`.
 

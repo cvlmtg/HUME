@@ -19,7 +19,7 @@
 //! manifest, is the exact same set (both directions) as the matching
 //! `define-*!` calls found across that plugin's own `*.scm` files. A
 //! declaration with `#:entry` additionally owns only the commands defined in
-//! that entry file or the files it `require`s, directly or transitively: a
+//! that entry file or the files it `include`s, directly or transitively: a
 //! stub claimed by one entry and defined by another would activate the wrong
 //! file, and so would a module that two entries both reach. A
 //! name declared in one clause but defined by the other kind's `define-*!` is
@@ -92,7 +92,7 @@ fn balanced_form(src: &str, open: usize) -> Option<&str> {
 }
 
 /// `src` without its `;`-comment lines: a doc comment mentioning a
-/// `define-*!` or `require` call in prose must never be mistaken for one.
+/// `define-*!` or `include` form in prose must never be mistaken for one.
 fn code_only(src: &str) -> String {
     src.lines()
         .filter(|line| !line.trim_start().starts_with(';'))
@@ -149,9 +149,9 @@ fn defined_commands(dir: &std::path::Path, files: &[String], definer: &str) -> V
     names
 }
 
-/// The paths in `(require "x.scm")` forms of `src`, relative to the requiring file.
-fn required_names(src: &str) -> Vec<String> {
-    src.match_indices("(require \"")
+/// The paths in `(include "x.scm")` forms of `src`, relative to the including file.
+fn included_names(src: &str) -> Vec<String> {
+    src.match_indices("(include \"")
         .filter_map(|(idx, needle)| {
             quoted_strings(&src[idx + needle.len() - 1..])
                 .into_iter()
@@ -160,8 +160,8 @@ fn required_names(src: &str) -> Vec<String> {
         .collect()
 }
 
-/// `entry` plus every file it `require`s, directly or transitively, as paths
-/// relative to `dir`. A `require` resolves against the requiring file's own
+/// `entry` plus every file it `include`s, directly or transitively, as paths
+/// relative to `dir`. An `include` resolves against the including file's own
 /// directory.
 fn entry_closure(dir: &std::path::Path, entry: &str) -> Vec<String> {
     let mut seen: Vec<String> = Vec::new();
@@ -172,7 +172,7 @@ fn entry_closure(dir: &std::path::Path, entry: &str) -> Vec<String> {
         }
         let parent = file.rsplit_once('/').map_or("", |(parent, _)| parent);
         pending.extend(
-            required_names(&read_scm(dir, &file))
+            included_names(&read_scm(dir, &file))
                 .into_iter()
                 .map(|name| {
                     if parent.is_empty() {
@@ -300,14 +300,14 @@ fn plugin_manifest_commands_match_defined_commands() {
                     if defined[i].contains(&name) && !in_entry.contains(&name) {
                         violations.push(format!(
                             "  {plugin_name}: \"{name}\" is declared for entry {entry} \
-                             but {} defines it outside that file and what it requires",
+                             but {} defines it outside that file and what it includes",
                             kind.definer
                         ));
                     }
                     for other in other_entries_defining(&per_entry, entry, &name) {
                         violations.push(format!(
                             "  {plugin_name}: \"{name}\" is declared for entry {entry} \
-                             but {other}'s requires also reach a {} for it",
+                             but {other}'s includes also reach a {} for it",
                             kind.definer
                         ));
                     }
@@ -377,9 +377,9 @@ fn declare_forms_splits_a_manifest_and_reads_each_entry() {
 }
 
 #[test]
-fn required_names_reads_every_require() {
-    let src = "(require \"a.scm\")\n(require \"b.scm\")\n(define x 1)";
-    assert_eq!(required_names(src), vec!["a.scm", "b.scm"]);
+fn included_names_reads_every_include() {
+    let src = "(include \"a.scm\")\n(include \"b.scm\")\n(define x 1)";
+    assert_eq!(included_names(src), vec!["a.scm", "b.scm"]);
 }
 
 #[test]

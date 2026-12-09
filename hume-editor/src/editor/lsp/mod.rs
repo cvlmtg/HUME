@@ -131,7 +131,7 @@ pub(crate) struct LspState {
     backend: Box<dyn LspBackend>,
     registry: Registry,
     instances: Instances,
-    /// Steel requests in flight, each waiting for every server it went to.
+    /// script requests in flight, each waiting for every server it went to.
     deliveries: Deliveries,
     /// Drives the statusline loading spinner's animation frame. Advanced
     /// (at most) once per `drain_lsp` call, gated on its own interval so
@@ -319,7 +319,7 @@ impl LspState {
         self.publishes.len()
     }
 
-    /// Number of Steel deliveries still waiting for an answer, a leak check.
+    /// Number of script deliveries still waiting for an answer, a leak check.
     #[cfg(test)]
     pub(in crate::editor) fn delivery_count_for_test(&self) -> usize {
         self.deliveries.len()

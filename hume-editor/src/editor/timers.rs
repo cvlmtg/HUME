@@ -1,7 +1,7 @@
 //! Nearest-deadline timer registry, integrated with the `AsyncSource` wake
 //! logic. Rust-side machinery only, payload-agnostic on purpose: the wheel
 //! hands back opaque [`TimerId`]s, and a side table adds the `TimerId ->
-//! Script thunk` mapping that gives them meaning, keeping Steel types out of the
+//! Script thunk` mapping that gives them meaning, keeping Scheme types out of the
 //! editor core.
 
 use std::cmp::Reverse;

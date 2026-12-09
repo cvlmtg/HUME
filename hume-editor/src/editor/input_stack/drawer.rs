@@ -126,7 +126,7 @@ impl DrawerLayer {
         self.select_clamped(selected);
     }
 
-    /// Identifies this drawer to a Steel owner: `show-drawer-list!`'s return
+    /// Identifies this drawer to a script owner: `show-drawer-list!`'s return
     /// value, and the shared guard every token-scoped drawer mutation
     /// (`close-drawer!`, `update-drawer-list!`, `drawer-selection`)
     /// checks before touching the open drawer. Mirrors
@@ -374,7 +374,7 @@ impl Layer for DrawerLayer {
 
 impl EditorState {
     /// Opens `drawer`, replacing any drawer already open. The outgoing
-    /// drawer's Steel owner, if it has one, learns it is gone through a
+    /// drawer's script owner, if it has one, learns it is gone through a
     /// `#f` call. `Removal::Explicit` closes stay silent; `Esc`, a failed
     /// row render and an incidental teardown fire one too.
     pub(in crate::editor) fn open_drawer(

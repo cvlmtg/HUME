@@ -1,8 +1,8 @@
-// `spawn-async!`/`cancel-async!` end-to-end through real Steel source with a
+// `spawn-async!`/`cancel-async!` end-to-end through real script source with a
 // real spawned child (`sh`/`sleep`), unix-only. See `async_job_script.rs`
 // (portable, at the crate's `tests/` root) for the argument-validation
 // coverage that never actually spawns anything, and `unix/async_job.rs` for
-// the Rust-only registry/drain coverage that skips Steel entirely.
+// the Rust-only registry/drain coverage that skips Scheme entirely.
 
 use std::time::{Duration, Instant};
 
@@ -21,9 +21,9 @@ fn happy_path_delivers_run_captures_result_hash() {
         (define-command! "go" "" (lambda ()
           (spawn-async! "sh" (list "-c" "printf hi")
             (lambda (result)
-              (log! 'info (string-append (hash-ref result 'stdout) "|"
-                                         (hash-ref result 'stderr) "|"
-                                         (number->string (hash-ref result 'exit))))))))
+              (log! 'info (string-append (hashmap-ref result 'stdout) "|"
+                                         (hashmap-ref result 'stderr) "|"
+                                         (number->string (hashmap-ref result 'exit))))))))
         "#,
     );
     call(&mut ed, "go");
@@ -43,7 +43,7 @@ fn cwd_keyword_sets_the_child_working_directory() {
         r#"
         (define-command! "go" "" (lambda ()
           (spawn-async! "pwd" '()
-            (lambda (result) (log! 'info (trim (hash-ref result 'stdout))))
+            (lambda (result) (log! 'info (string-trim-both (hashmap-ref result 'stdout))))
             #:cwd "/")))
         "#,
     );
@@ -65,8 +65,8 @@ fn nonzero_exit_and_stderr_reach_the_callback() {
         (define-command! "go" "" (lambda ()
           (spawn-async! "sh" (list "-c" "echo boom >&2; exit 3")
             (lambda (result)
-              (log! 'info (string-append (hash-ref result 'stderr) "|"
-                                         (number->string (hash-ref result 'exit))))))))
+              (log! 'info (string-append (hashmap-ref result 'stderr) "|"
+                                         (number->string (hashmap-ref result 'exit))))))))
         "#,
     );
     call(&mut ed, "go");
@@ -87,7 +87,7 @@ fn missing_binary_fires_the_callback_with_no_exit_code() {
         (define-command! "go" "" (lambda ()
           (spawn-async! "definitely-not-a-real-binary-xyz" '()
             (lambda (result)
-              (let ((code (hash-ref result 'exit)))
+              (let ((code (hashmap-ref result 'exit)))
                 (log! 'info (if code (number->string code) "no exit code")))))))
         "#,
     );
@@ -114,7 +114,7 @@ fn empty_cmd_fires_the_callback_instead_of_raising() {
         (define-command! "go" "" (lambda ()
           (spawn-async! "" '()
             (lambda (result)
-              (let ((code (hash-ref result 'exit)))
+              (let ((code (hashmap-ref result 'exit)))
                 (log! 'info (if code (number->string code) "no exit code")))))))
         "#,
     );
@@ -142,7 +142,7 @@ fn spawn_failure_wakes_the_event_loop() {
         r#"
         (define-command! "go" "" (lambda ()
           (spawn-async! "definitely-not-a-real-binary-xyz" '()
-            (lambda (result) (void)))))
+            (lambda (result) (if #f #f)))))
         "#,
     );
     call(&mut ed, "go");
@@ -211,8 +211,8 @@ fn cancel_async_raises_for_a_timer_and_leaves_the_job_running() {
         r#"
         (define timer #f)
         (define-command! "go" "" (lambda ()
-          (spawn-async! "sleep" (list "30") (lambda (result) (void)))
-          (set! timer (after! 100000 (lambda () (void))))))
+          (spawn-async! "sleep" (list "30") (lambda (result) (if #f #f)))
+          (set! timer (after! 100000 (lambda () (if #f #f))))))
         (define-command! "cancel-it" "" (lambda () (cancel-async! timer)))
         "#,
     );
@@ -230,7 +230,7 @@ fn cancel_async_raises_for_a_timer_and_leaves_the_job_running() {
     call(&mut ed, "cancel-it");
 
     assert!(
-        has_error(&ed, "cancel-async!: job: expected a job"),
+        has_error(&ed, "job: expected a job"),
         "errors: {:?}",
         error_log(&ed)
     );
@@ -247,7 +247,7 @@ fn cancel_timer_raises_for_a_job_and_leaves_the_timer_scheduled() {
         r#"
         (define job #f)
         (define-command! "go" "" (lambda ()
-          (set! job (spawn-async! "sleep" (list "30") (lambda (result) (void))))
+          (set! job (spawn-async! "sleep" (list "30") (lambda (result) (if #f #f))))
           (after! 0 (lambda () (log! 'info "fired")))))
         (define-command! "cancel-it" "" (lambda () (cancel-timer! job)))
         "#,
@@ -256,7 +256,7 @@ fn cancel_timer_raises_for_a_job_and_leaves_the_timer_scheduled() {
     call(&mut ed, "cancel-it");
 
     assert!(
-        has_error(&ed, "cancel-timer!: timer: expected a timer"),
+        has_error(&ed, "timer: expected a timer"),
         "errors: {:?}",
         error_log(&ed)
     );

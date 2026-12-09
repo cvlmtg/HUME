@@ -1,11 +1,6 @@
 ;;; core:lsp/lib/helpers.scm — shared helpers used by every feature file. See
 ;;; docs/architecture.md.
 
-(provide lsp/report-error! lsp/answered lsp/answers lsp/answer-items lsp/none-answered? lsp/report-answer-errors!
-         lsp/on-answers
-         lsp/setup-trigger-chars! lsp/format-position lsp/cap-flag?
-         lsp/with-servers lsp/jump-to! lsp/payload-rows lsp/refresh-drawer-list!)
-
 ;; ── Capabilities ────────────────────────────────────────────────────────────
 
 ;; `cap` is a server's `(lsp-capability …)`: `#t`, an options object, or `#f`.
@@ -19,9 +14,9 @@
 ;; err. See docs/architecture.md, "Guards".
 (define (lsp/with-servers pane what proceed #:feature [feature #f] #:method [method #f])
   (let ((route (lsp-route pane #:feature feature #:method method)))
-    (if (hash-ref route 'err)
-        (lsp/report-error! what (hash-ref route 'err))
-        (proceed (hash-ref route 'servers)))))
+    (if (hashmap-ref route 'err)
+        (lsp/report-error! what (hashmap-ref route 'err))
+        (proceed (hashmap-ref route 'servers)))))
 
 ;; Jumps the focused pane to `location`, a `goto-location!` target, and logs
 ;; when the place it names no longer exists.
@@ -67,31 +62,31 @@
 
 ;; See docs/architecture.md, "Response conventions".
 (define (lsp/report-error! what err)
-  (log! (if (member (hash-ref err 'kind) '(unavailable stopped)) 'info 'error)
-        (string-append "lsp " what ": " (hash-ref err 'message))))
+  (log! (if (member (hashmap-ref err 'kind) '(unavailable stopped)) 'info 'error)
+        (string-append "lsp " what ": " (hashmap-ref err 'message))))
 
 ;; The entries of an `lsp-request-all!` answer that are neither an error nor
 ;; null, in server order.
 (define (lsp/answered results)
-  (filter (lambda (r) (not (or (hash-ref r 'err) (void? (hash-ref r 'result)))))
+  (filter (lambda (r) (not (or (hashmap-ref r 'err) (eq? (hashmap-ref r 'result) 'null))))
           results))
 
 ;; Their results.
 (define (lsp/answers results)
-  (map (lambda (r) (hash-ref r 'result)) (lsp/answered results)))
+  (map (lambda (r) (hashmap-ref r 'result)) (lsp/answered results)))
 
 ;; The elements of every server's array answer, in server order.
 (define (lsp/answer-items results)
-  (call! "stdlib/concat" (map json-list (lsp/answers results))))
+  (concatenate (map json-list (lsp/answers results))))
 
 ;; Whether an `lsp-request-all!` answer has entries and every one is an error.
 (define (lsp/none-answered? results)
   (and (pair? results)
-       (not (call! "stdlib/find" (lambda (r) (not (hash-ref r 'err))) results))))
+       (not (find (lambda (r) (not (hashmap-ref r 'err))) results))))
 
 ;; Reports each server's error in an `lsp-request-all!` answer.
 (define (lsp/report-answer-errors! what results)
-  (for-each (lambda (r) (when (hash-ref r 'err) (lsp/report-error! what (hash-ref r 'err))))
+  (for-each (lambda (r) (when (hashmap-ref r 'err) (lsp/report-error! what (hashmap-ref r 'err))))
             results))
 
 ;; See docs/architecture.md, "Multi-server answers".

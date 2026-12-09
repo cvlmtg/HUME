@@ -423,9 +423,9 @@ fn the_startup_buffer_announces_on_language_set_before_on_buffer_open() {
 
 #[test]
 fn a_lazy_language_plugin_activates_for_the_startup_buffer_without_a_runtime_dir() {
-    let init = r#"(%define-language! "tsx" '("tsx") '() '())
+    let init = r#"(define-language! "tsx" '("tsx") '() '())
                   (declare-plugin! "user/tp" #:languages '("tsx"))"#;
-    let plugin = r#"(%configure-language! "tsx" (hash 'roots '("plugin.json")))"#;
+    let plugin = r#"(configure-language! "tsx" #:roots '("plugin.json"))"#;
     let fixture = stage("", &[], init, plugin);
     let dirs = Dirs {
         runtime: None,

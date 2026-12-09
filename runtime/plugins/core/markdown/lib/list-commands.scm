@@ -1,12 +1,5 @@
 ;;; core:markdown — list-commands.scm. See docs/lists.md.
 
-(require "lists.scm")
-(require "queries.scm")
-(require "render.scm")
-(require "state.scm")
-
-(provide md-lists/enter! md-lists/open! md-lists/renumber-edited! md-lists/toggle-tasks!)
-
 (define (md-lists/groups pane query spans)
   (md-preview/group
     (md-preview/captures pane "markdown" query
@@ -18,13 +11,13 @@
 (define (md-lists/numbered-lists-of pane groups line-of)
   (md-lists/numbered-lists groups line-of
     (lambda (start end)
-      (cons (line->char-offset pane start) (buffer-lines pane #:range (hash 'start-line start 'end-line end))))))
+      (cons (line->char-offset pane start) (buffer-lines pane #:range (hashmap (make-default-comparator) 'start-line start 'end-line end))))))
 
 (define (md-lists/prefix-edits pane prefixes)
   (let ([sels (buffer-selections pane)])
     (unless (= (length sels) (length prefixes))
       (error "markdown: the selection count differs from the list prefixes planned for it"))
-    (call! "stdlib/concat"
+    (concatenate
       (map (lambda (sel prefix)
              (if prefix
                  (let* ([head (selection-head sel)]
@@ -44,7 +37,7 @@
          [line-info (md-preview/lines-info reader)]
          [heads (map selection-head (buffer-selections pane))]
          [lines (map line-of heads)])
-    (if (findf (lambda (line) (md-lists/may-start-prefix? (cdr (line-info line)))) lines)
+    (if (find (lambda (line) (md-lists/may-start-prefix? (cdr (line-info line)))) lines)
         (let* ([groups (md-lists/line-groups pane lines)]
                [items (map (lambda (item head) (and item (md-lists/past-prefix? item head) item))
                            (md-lists/items lines groups line-info)

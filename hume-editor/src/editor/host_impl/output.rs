@@ -52,10 +52,9 @@ impl<'a> OutputHost for EditorHostImpl<'a> {
         // `self.tui` alive) so the `self.state`/`self.kitty_enabled` reads
         // below aren't fighting it for `self`.
         let active_tui = self.tui.as_ref()?.as_active();
-        // Mappable only: `%dispatch-command!` (`call!`'s expansion) reaches
-        // mappable procs/`get_mappable`, never a typed proc: a typed command
-        // is not `call!`-reachable, so matching one here would arm for a path
-        // that can't actually happen.
+        // Mappable only: `call!` reaches mappable procs/`get_mappable`,
+        // never a typed proc: a typed command is not `call!`-reachable, so
+        // matching one here would arm for a path that can't actually happen.
         let declared = matches!(
             self.state.config.registry.get_mappable(name),
             Some(MappableCommand::ScriptBacked(ScriptCommand {

@@ -7,7 +7,6 @@ use super::lsp_rig::{LspRig, RigSpec};
 use super::*;
 use hume_lsp::test_util::RecordingLspBackend;
 use hume_platform::dirs::Dirs;
-use hume_scripting::ScriptingHost;
 
 const PULL: &str = "textDocument/diagnostic";
 
@@ -163,9 +162,9 @@ fn a_refresh_request_is_answered_and_pulls_again() {
 
 fn excluding(feature: &str) -> String {
     format!(
-        r#"(%define-language! "rust" '("rs") '() '()) (%configure-language! "rust" (hash 'roots '("Cargo.toml")))
+        r#"(define-language! "rust" '("rs") '() '()) (configure-language! "rust" #:roots '("Cargo.toml"))
 (register-lsp-server! "rust-analyzer" #:command "rust-analyzer")
-(set-language-servers! "rust" (list (hash 'name "rust-analyzer" 'except-features '({feature}))))"#
+(set-language-servers! "rust" (list (hashmap (make-default-comparator) 'name "rust-analyzer" 'except-features '({feature}))))"#
     )
 }
 
@@ -416,12 +415,12 @@ fn a_config_reload_pulls_again_from_a_server_it_keeps() {
     let sid = rig.sid("rust-analyzer");
 
     let snapshot = rig.ed.reset_config_state();
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut rig.ed,
         &mut host,
         &format!(
-            "(%define-language! \"rust\" '(\"rs\") '() '()) (%configure-language! \"rust\" (hash 'roots '(\"Cargo.toml\")))\n{}",
+            "(define-language! \"rust\" '(\"rs\") '() '()) (configure-language! \"rust\" #:roots '(\"Cargo.toml\"))\n{}",
             super::lsp_rig::RUST_ANALYZER
         ),
         tmp.path(),

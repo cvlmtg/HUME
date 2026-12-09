@@ -8,7 +8,7 @@ directory's `README.md` for the regeneration run order, not repeated here). The 
 
 | File | What | Loaded |
 |---|---|---|
-| `prelude.scm` | hand-written: `syntax-rules` sugar over the raw builtins, and the `insert-register` command with its default keys | startup, see below |
+| `prelude.scm` | hand-written: `syntax-rules` sugar over the editor's procedures, and the `insert-register` command with its default keys | startup, see below |
 | `shells.scm` | hand-written: the shell dialects and the `\|` line's completion source | startup, see below |
 | `languages.scm` | generated: language detection data | startup, see below |
 | `languages/<name>.scm` | generated: one language's data file | when the language is first used or a grammar is registered for it |
@@ -16,24 +16,35 @@ directory's `README.md` for the regeneration run order, not repeated here). The 
 
 ## Load order
 
-`hume-editor/src/editor/scripting/init.rs`'s `init_scripting` evaluates, in order:
+`hume-editor/src/editor/scripting/init.rs`'s `init_scripting` loads, in order:
 
-1. `builtins/bootstrap.scm`: embedded in `hume-scripting` via `include_str!`, not part of
-  this directory; defines `load-plugin!`/`declare-plugin!` and the inline-activation machinery.
-2. `prelude.scm`
-3. `shells.scm`
-4. `languages.scm`
-5. `grammars.scm`: reads the manifest of each installed grammar, and no language data file.
-6. the user's `init.scm`
-7. plugins named by `load-plugin!`/`declare-plugin!` in `init.scm`.
+1. `prelude.scm`
+2. `shells.scm`
+3. `languages.scm`
+4. `grammars.scm`: reads the manifest of each installed grammar, and no language data file.
+5. the user's `init.scm`
+6. plugins named by `load-plugin!`/`declare-plugin!` in `init.scm`.
 
-Each file is read via `host.runtime_dir()`; a missing runtime directory or a missing file is a
-silent no-op, not an error. Only a file that exists but fails to parse is reported.
+The list of the four files is `RUNTIME_FILES` in `hume-scripting/src/scheme_host.rs`.
+`load-plugin!`, `declare-plugin!` and the rest of the editor's procedures are in libraries
+compiled into HUME, which need no file here.
+
+`prelude.scm`, `shells.scm` and `grammars.scm` each hold the declarations of a library:
+`(hume prelude)`, `(hume shells)` and `(hume grammars)`. A file starts with its `(import …)`
+and holds its definitions in one `(begin …)`. The library's name and its export list are in
+`hume-scripting/src/scheme_host/libraries.rs`, so a name a file defines reaches `init.scm` and
+plugins only once it is listed there. Loading a library runs its body once, and from then on
+`init.scm` and every plugin find the library imported. `languages.scm` is no library: its
+forms run in an environment HUME's runtime scripts share, and it defines nothing.
+
+Each file is read from `host.runtime_dir()`; a missing runtime directory or a missing file is
+skipped without a message. Only a file that exists but fails to parse or to run is reported.
 
 The files in `languages/` are never evaluated. They are parsed as data by one reader in
-`builtins/bootstrap.scm`, which also checks the record format below. The editor calls it when a
-buffer is first assigned a language or a grammar is registered for the language.
-`bundled-languages` lists the files' names, sorted, without reading them.
+`hume-scripting/src/scheme_host/libraries/editor.scm`, which also checks the record format
+below. The editor calls it when a buffer is first assigned a language or a grammar is
+registered for the language. `bundled-languages` lists the files' names, sorted, without
+reading them.
 
 ## `shells.scm`
 
@@ -71,7 +82,7 @@ The file holds, in order:
   as itself. Each unit's value is kept only when the unit ends
   at or before the cursor: `my\‸ dir` completes `my`. A unit whose value ends with a separator
   ends the directory part, so an escaped `/` or a variable ending in one counts, and a separator
-  inside quotes does too. Offsets are chars, the unit Steel indexes strings by and the one the
+  inside quotes does too. Offsets are chars, the unit strings are indexed by and the one the
   completion source contract uses.
 - **The dialects**: POSIX `sh` (also `bash`, `zsh`, `dash`, `ksh`, `ash`, `mksh`, `yash`, `posh`,
   `busybox`), fish, PowerShell and `cmd`,
@@ -89,7 +100,7 @@ The file holds, in order:
   `#:prefix`, so the first `Tab` inserts it, or `#f` when that prefix adds nothing to what is
   typed, so no escaped text is cut. With no
   dialect for the shell it answers nothing, which closes the menu, and logs a warning the first
-  time per `shell` program until the file is evaluated again: completing by another shell's
+  time per `shell` program until the configuration is reloaded: completing by another shell's
   rules could insert text this shell reads differently.
 
 ### The dialects' rules
@@ -138,7 +149,7 @@ manifest (see `grammars.scm` below).
 The editor reads a language's file the first time a buffer is assigned that language, or a
 syntax layer parses text in it (a fenced code block), and fills each of `roots`, `language-id`,
 `comment-tokens` and `block-comment-tokens` that configuration has not set. It reaches the editor
-as a hash keyed by field.
+as a hashmap keyed by field.
 A value from `configure-language!` always wins, whether it arrives before or after the file is read. A value
 from `init.scm` beats a plugin's in either order, and the plugin's is dropped quietly; between two
 values from the same side the first wins and the ignored write is logged as a warning. `:reload-config` drops both and reads the files again on next use.
@@ -158,7 +169,7 @@ owns the install layout, which PLUM writes through the same functions.
   `%grammar-library-path`, `%grammar-query-path`, `%grammar-highlights-path`,
   `%grammar-manifest-path` and `%grammar-checked-path` name the parts of one install folder. `<data>/grammars/` doesn't
   exist until something is installed, so a fresh setup settles the whole question with one
-  `is-dir?`.
+  `dir?`.
 - **The newest checked install is the grammar.** `grammar-installs` lists a language's
   install folders, oldest first, checked or not; PLUM names and deletes installs from it. A
   library, once loaded, stays loaded until HUME exits and cannot be replaced at its path, so
@@ -178,7 +189,7 @@ owns the install layout, which PLUM writes through the same functions.
   install once.
 - **The manifest names the symbol.** Startup reads each installed grammar's `manifest.scm`
   (`grammar-manifest`) for its C symbol, and no language data file. `grammar-platform` (`<os>-<arch>`, from
-  `current-os!` and `target-arch!`) is the platform string the release and its manifests use.
+  `platform-os` and `platform-arch`) is the platform string the release and its manifests use.
 - **Registering opens nothing.** A grammar registered here has its library loaded and its
   queries compiled the first time a buffer of its language, or an embedded block naming it,
   needs it, so startup pays nothing for grammars a session never uses. A library or query file
@@ -189,10 +200,10 @@ owns the install layout, which PLUM writes through the same functions.
   repairable, so it warns, naming `:plum-install-grammar`, and the other grammars still
   register.
 - **`highlights.scm` is required, every other query file is optional.** The optional kinds come
-  from the `%grammar-optional-queries` builtin, an association list of `(key . file-name)`
-  pairs, one per kind the editor can compile. `register-installed-grammar!` registers
-  `highlights.scm` plus each of those files present under `queries/`, so a new kind needs no
-  change here. The archive's other query files (`tags.scm`, …) are not read.
+  from `%grammar-optional-queries`, an association list of `(keyword . file-name)` pairs, one
+  per kind the editor can compile, each keyword the one `register-grammar!` takes that file's
+  path under. `register-installed-grammar!` registers `highlights.scm` plus each of those
+  files present under `queries/`, so a new kind needs no change here. The archive's other query files (`tags.scm`, …) are not read.
 - **`register-installed-grammar!` is the one registration.** Startup and PLUM's install both
   register through it, naming the install folder: startup the language's current install,
   PLUM the install it has just moved in and checked.
@@ -200,8 +211,7 @@ owns the install layout, which PLUM writes through the same functions.
   folder and raises when the grammar cannot load. PLUM checks a new install with it in the
   install's own folder, before marking it.
 - **`%dir-entry-names` lists a directory.** The sorted names in a directory, none for a path
-  that is not one, so a missing `<data>/grammars/` reads as empty. It is this file's own:
-  `grammars.scm` loads before any plugin, and plugins list through `core:stdlib`.
+  that is not one, so a missing `<data>/grammars/` reads as empty.
 
 ## The prelude
 

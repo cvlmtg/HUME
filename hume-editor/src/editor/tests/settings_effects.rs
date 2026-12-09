@@ -6,19 +6,10 @@ use crate::editor::minibuf::history::HistoryKind;
 use hume_core::Severity;
 use hume_editing::text::BufferText;
 
-/// Drive `(set-option! ...)` through the real Steel path
+/// Drive `(set-option! ...)` through the real script path
 /// (`EditorHostImpl::set_global_option`).
 fn eval_set_option(ed: &mut Editor, source: &str) -> Result<(), String> {
-    let names: Vec<String> = ed
-        .state
-        .config
-        .registry
-        .native_mappable_names()
-        .map(str::to_owned)
-        .collect();
-    let name_refs: Vec<&str> = names.iter().map(String::as_str).collect();
-    let mut host = hume_scripting::ScriptingHost::for_testing(&Dirs::none());
-    host.register_command_names(&name_refs);
+    let mut host = bare_host(&Dirs::none());
     let mut init_host = crate::editor::host_impl::EditorHostImpl::new(&mut ed.state, &mut ed.view);
     host.eval_source(source, &mut init_host).map(|_| ())
 }
@@ -49,7 +40,7 @@ fn set_option_applies_history_capacity() {
     assert_eq!(
         ed.state.history.get(HistoryKind::Command).entries().len(),
         3,
-        "lowering the cap must not retroactively trim existing entries"
+        "lowering the cap must not retroactively string-trim-both existing entries"
     );
 
     // The next push converges to the new cap in one shot.
@@ -91,7 +82,7 @@ fn set_option_applies_jump_list_capacity() {
     assert_eq!(
         ed.state.panes.entries[pid].jumps.len(),
         5,
-        "lowering the cap must not retroactively trim existing entries"
+        "lowering the cap must not retroactively string-trim-both existing entries"
     );
 
     // The overshoot (5 -> new cap 2) is more than one entry; the next push
@@ -261,7 +252,7 @@ fn set_option_theme_failure_does_not_persist() {
     let result = eval_set_option(&mut ed, r#"(set-option! "theme" "no_such_theme_xyz")"#);
     // apply_global surfaces a failed theme load as an Err (rather than
     // Ok(()) with only a message-log entry) so a plugin's own
-    // (with-handler ...) around set-option! actually fires.
+    // `guard` around set-option! actually fires.
     assert!(
         result.is_err(),
         "a failed theme load must surface as a script error: {result:?}"
@@ -282,7 +273,7 @@ fn set_option_theme_failure_does_not_persist() {
 
 #[test]
 fn typed_set_theme_failure_does_not_persist() {
-    // Same rollback, via `:set global` instead of Steel, so
+    // Same rollback, via `:set global` instead of Scheme, so
     // `:set global theme=bad` (store-then-load) leaves settings.theme as
     // `:theme bad` (load-then-store) does.
     let mut ed = editor_from("-[h]>ello\n");
@@ -477,12 +468,15 @@ fn a_symbol_option_value_raises() {
     );
 }
 
-/// A list or a hash given to an option that takes one value is refused for
-/// that, whatever the list or hash holds.
+/// A list or a hashmap given to an option that takes one value is refused
+/// for that, whatever the list or hashmap holds.
 #[test]
 fn a_composite_value_for_a_one_value_option_raises() {
     for (value, given) in [
-        ("(hash 'n 4)", "a statusline sections hash"),
+        (
+            "(hashmap (make-default-comparator) 'n 4)",
+            "a statusline sections hash",
+        ),
         ("'(1 2)", "a list of strings"),
     ] {
         let mut ed = editor_from("-[a]>b\n");
@@ -535,7 +529,7 @@ fn an_unreadable_list_or_hash_raises_naming_its_fault() {
             "invalid value for 'shell': list item: expected a string",
         ),
         (
-            r#"(set-option! "statusline" (hash 'left '()))"#,
+            r#"(set-option! "statusline" (hashmap (make-default-comparator) 'left '()))"#,
             "invalid value for 'statusline': sections: missing 'center",
         ),
     ] {
@@ -555,7 +549,7 @@ fn a_symbol_inside_a_list_or_section_raises() {
             "invalid value for 'shell': list item: expected a string, got the symbol 'sh",
         ),
         (
-            r#"(set-option! "statusline" (hash 'left '(Mode) 'center '() 'right '()))"#,
+            r#"(set-option! "statusline" (hashmap (make-default-comparator) 'left '(Mode) 'center '() 'right '()))"#,
             "invalid value for 'statusline': sections 'left: expected a string, got the symbol 'Mode",
         ),
     ] {
@@ -595,7 +589,7 @@ fn a_stored_buffer_option_refuses_a_value_of_another_type() {
         ("line-ending", r#"'("lf")"#, "a list of strings"),
         (
             "line-ending",
-            "(hash 'left '() 'center '() 'right '())",
+            "(hashmap (make-default-comparator) 'left '() 'center '() 'right '())",
             "a statusline sections hash",
         ),
     ] {
@@ -642,8 +636,11 @@ fn the_global_builtins_refuse_an_option_the_buffer_stores() {
 #[test]
 fn an_unknown_option_with_a_hash_value_raises_unknown_setting() {
     let mut ed = editor_from("-[a]>b\n");
-    let err = eval_set_option(&mut ed, r#"(set-option! "no-such" (hash 'left '()))"#)
-        .expect_err("an unknown option is refused");
+    let err = eval_set_option(
+        &mut ed,
+        r#"(set-option! "no-such" (hashmap (make-default-comparator) 'left '()))"#,
+    )
+    .expect_err("an unknown option is refused");
     assert!(err.contains("unknown setting 'no-such'"), "got: {err}");
 }
 

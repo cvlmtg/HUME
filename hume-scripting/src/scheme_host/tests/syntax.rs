@@ -435,16 +435,16 @@ fn check_grammar_gives_the_host_the_files_of_register_grammar_and_queues_nothing
 }
 
 #[test]
-fn the_optional_queries_are_listed_with_the_file_each_is_read_from() {
+fn the_optional_queries_are_listed_by_keyword_with_the_file_each_is_read_from() {
     let mut host = editor_host();
     let mut editor = RecordingHost::new();
     holds_on(
         &mut host,
         &mut editor,
         r#"(equal? (%grammar-optional-queries)
-                   '((injections . "injections.scm") (textobjects . "textobjects.scm")
-                     (indents . "indents.scm") (context . "context.scm")
-                     (folds . "folds.scm") (locals . "locals.scm")))"#,
+                   '((#:injections . "injections.scm") (#:textobjects . "textobjects.scm")
+                     (#:indents . "indents.scm") (#:context . "context.scm")
+                     (#:folds . "folds.scm") (#:locals . "locals.scm")))"#,
     );
 }
 

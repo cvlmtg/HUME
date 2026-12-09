@@ -1,8 +1,5 @@
 ;;; core:lsp/symbols.scm — document and workspace symbol pickers. See docs/features.md.
 
-(require "helpers.scm")
-(require "locations.scm")
-
 (define lsp/symbol-kind-names
   (vector "file" "module" "namespace" "package" "class" "method" "property" "field"
           "constructor" "enum" "interface" "function" "variable" "constant" "string"
@@ -15,7 +12,12 @@
       "symbol"))
 
 ;; A row's payload; see docs/features.md's "Symbols".
-(struct lsp/symbol-row (target name-chars kind-chars))
+(define-record-type <lsp/symbol-row>
+  (lsp/symbol-row target name-chars kind-chars)
+  lsp/symbol-row?
+  (target lsp/symbol-row-target)
+  (name-chars lsp/symbol-row-name-chars)
+  (kind-chars lsp/symbol-row-kind-chars))
 
 (define (lsp/symbol-item name kind detail target)
   (let ((kind-name (lsp/symbol-kind-name kind)))
@@ -27,7 +29,7 @@
 
 (define (lsp/range-location pane range)
   (let ((chars (lsp-range->char-range pane range)))
-    (and chars (hash 'target pane 'char-offset (hash-ref chars 'start-char)))))
+    (and chars (hashmap (make-default-comparator) 'target pane 'char-offset (hashmap-ref chars 'start-char)))))
 
 (define (lsp/goto-symbol! row)
   (when row
@@ -35,7 +37,7 @@
       (lsp/jump-to! (if (pair? target) (lsp/range-location (car target) (cdr target)) target)))))
 
 (define (lsp/symbol-span start end scope)
-  (hash 'start-char start 'end-char end 'scope scope 'selected-scope "ui.text.focus"))
+  (hashmap (make-default-comparator) 'start-char start 'end-char end 'scope scope 'selected-scope "ui.text.focus"))
 
 (define (lsp/symbol-spans row)
   (let* ((text (car row))
@@ -47,7 +49,7 @@
         (list kind))))
 
 (define (lsp/render-symbol-rows rows budget query)
-  (map (lambda (row) (hash 'text (car row) 'spans (lsp/symbol-spans row))) rows))
+  (map (lambda (row) (hashmap (make-default-comparator) 'text (car row) 'spans (lsp/symbol-spans row))) rows))
 
 ;; ── Document symbols ─────────────────────────────────────────────────────────
 
@@ -60,7 +62,7 @@
                                      (cons pane (json-ref sym "selectionRange")))
                     acc)))
     (if children
-        (foldl (lambda (child acc) (lsp/push-document-symbol-rows pane child name acc))
+        (fold (lambda (child acc) (lsp/push-document-symbol-rows pane child name acc))
                acc
                (json-list children))
         acc)))
@@ -74,7 +76,7 @@
       (lsp/push-document-symbol-rows pane sym #f acc)))
 
 (define (lsp/show-document-symbols! pane results)
-  (let ((rows (reverse (foldl (lambda (sym acc) (lsp/push-document-rows pane sym acc))
+  (let ((rows (reverse (fold (lambda (sym acc) (lsp/push-document-rows pane sym acc))
                               '()
                               (lsp/answer-items results)))))
     (if (null? rows)
@@ -104,7 +106,7 @@
                    (and place
                         (lsp/symbol-item (json-ref sym "name") (json-ref sym "kind")
                                          (lsp/place-display place)
-                                         (hash-ref place 'location))))
+                                         (hashmap-ref place 'location))))
                  placed places))))
 
 (define lsp/workspace-symbols-key (lsp-supersede-key))
@@ -113,7 +115,7 @@
   (lambda (token query)
     (if (equal? query "")
         (picker-replace! token '())
-        (lsp-request-all! pane "workspace/symbol" (hash "query" query)
+        (lsp-request-all! pane "workspace/symbol" (hashmap (make-default-comparator) "query" query)
           (lambda (err results)
             (picker-replace!
              token

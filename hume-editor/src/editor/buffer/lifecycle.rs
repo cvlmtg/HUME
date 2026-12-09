@@ -2,8 +2,8 @@
 //!
 //! Free functions (not `impl Editor` methods) so the same logic can be
 //! called by both the `Editor` methods (which take `&mut self`) and the
-//! Steel builtins. Both hold a whole `EditorState`/`EngineView` pair (the
-//! host through `SteelCtx`), just never the same `Editor` these live on, so
+//! builtins. Both hold a whole `EditorState`/`EngineView` pair (a builtin
+//! through `EditorHostImpl`), just never the same `Editor` these live on, so
 //! they take `state`/`ev` directly instead of `&mut self`.
 //!
 //! The `impl Editor` choke-points (`enter_buffer`, `open_read_only_view`)
@@ -34,8 +34,8 @@ use crate::editor::pipe_run::{PipeRefusal, PipeRunning};
 ///
 /// Does **not** run detection inline: that needs `set_buffer_language`,
 /// which can activate lazy language plugins via `self.scripting`, a full
-/// `&mut Editor`/Steel-eval capability this function's callers do not hold.
-/// The drain runs at the end of the Steel eval that queued `bid`, or else at
+/// `&mut Editor`/script-evaluation capability this function's callers do not hold.
+/// The drain runs at the end of the script evaluation that queued `bid`, or else at
 /// the next `Editor::settle`. A buffer closed before the drain announced its
 /// open announces neither hook (see [`close_buffer_and_notify`]).
 ///
@@ -264,7 +264,7 @@ fn close_buffer(state: &mut EditorState, ev: &mut EngineView, id: BufferId) {
 /// which are the `didClose` notification, diagnostics clear, decoration
 /// clear, and the `OnBufferClose` hook enqueue.
 ///
-/// Unlike buffer open, none of this needs Steel eval (`didClose` is pure
+/// Unlike buffer open, none of this needs script evaluation (`didClose` is pure
 /// protocol, diagnostics/decorations are plain state), so, unlike
 /// [`open_and_notify`], this runs identically from both paths, no
 /// deferred effect needed.
@@ -272,7 +272,7 @@ fn close_buffer(state: &mut EditorState, ev: &mut EngineView, id: BufferId) {
 /// `OnBufferClose` is queued only when `id`'s `OnBufferOpen` was
 /// (`open_announced`): hooks announce as a pair or not at all. A buffer
 /// closed before `Editor::detect_pending_languages`'s drain announced it
-/// (within the Steel eval that opened it, or by a plugin during startup)
+/// (within the script evaluation that opened it, or by a plugin during startup)
 /// announces no close either.
 ///
 /// Refused, with nothing changed, when `id` has unsaved changes and

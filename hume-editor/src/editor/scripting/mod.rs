@@ -1,4 +1,4 @@
-//! The editor's side of the Steel scripting host: starting it and
+//! The editor's side of the scripting host: starting it and
 //! evaluating config (`init`), applying what each eval queued (`effects`),
 //! and activating lazily declared plugins (`lazy`).
 
@@ -31,12 +31,12 @@ pub(in crate::editor) enum ConfigPath {
 }
 
 impl Editor {
-    /// The Steel host with an [`EditorHostImpl`] over the rest of the editor,
+    /// The scripting host with an [`EditorHostImpl`] over the rest of the editor,
     /// built together because the two borrow disjoint fields of `self`; `None`
     /// when scripting is not initialized.
     pub(in crate::editor) fn scripting_with_host(
         &mut self,
-    ) -> Option<(&mut hume_scripting::ScriptingHost, EditorHostImpl<'_>)> {
+    ) -> Option<(&mut hume_scripting::SchemeHost, EditorHostImpl<'_>)> {
         let scripting = self.scripting.as_mut()?;
         let host = EditorHostImpl::full(
             &mut self.state,
@@ -54,7 +54,7 @@ impl Editor {
         let msgs = self
             .scripting
             .as_mut()
-            .map(hume_scripting::ScriptingHost::take_pending_messages)
+            .map(hume_scripting::SchemeHost::take_pending_messages)
             .unwrap_or_default();
         self.report_script_messages(msgs);
     }

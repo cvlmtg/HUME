@@ -407,7 +407,7 @@ fn popup_closed_out_of_band_repaints_the_rows_a_docked_popup_vacated_on_the_very
     // the sibling `dismiss_key_repaints…` test's coverage instead, and
     // `push_mode_layer`'s own `clear_popups()` call closes one just as
     // synchronously). `close-popup!`'s Rust body
-    // (`InputStack::clear_popups`) is what a Steel callback drained at
+    // (`InputStack::clear_popups`) is what a script callback drained at
     // `settle()` (an LSP response, a fired timer) ultimately reaches
     // regardless of what queued it, so calling it directly here reproduces
     // the same "popup vanished with no frame in between to notice" case one
@@ -1005,7 +1005,7 @@ fn popup_band_lines_arc(ed: &Editor) -> Option<Arc<hume_ui::popup::WrappedLines>
         .map(|s| Arc::clone(&s.lines))
 }
 
-/// An editor with a `:go` command opening `text` (a Steel string literal's
+/// An editor with a `:go` command opening `text` (a Scheme string literal's
 /// body) as a scrollable `'fit` popup.
 fn fit_popup_editor(tmp: &std::path::Path, text: &str) -> Editor {
     let mut ed = editor_from("-[x]>abcdefgh\n");

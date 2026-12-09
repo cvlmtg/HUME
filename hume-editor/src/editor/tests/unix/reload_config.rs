@@ -385,14 +385,12 @@ fn reload_config_under_no_config_errors() {
 /// `None -> Some` transition and the hook fires again, instead of hitting
 /// `set_buffer_language`'s unchanged-value early return.
 ///
-/// The fixture's runtime directory is an empty tempdir, so neither the
-/// real `runtime/scheme/languages.scm` nor `prelude.scm` loads, hence the
-/// raw `%define-language!` call below (the ergonomic `define-language!` is
-/// defined in `prelude.scm`, unavailable here). The test's own registration is
-/// what makes `"rust"` detectable at all.
+/// The fixture's runtime directory is an empty tempdir, so the real
+/// `runtime/scheme/languages.scm` does not load. The test's own registration
+/// is what makes `"rust"` detectable at all.
 #[test]
 fn reload_config_reapplies_on_language_set_buffer_overrides() {
-    let init_scm = r#"(%define-language! "rust" '("rs") '() '())
+    let init_scm = r#"(define-language! "rust" '("rs") '() '())
         (register-hook! 'on-language-set (lambda (bid lang)
           (when (equal? lang "rust") (set-buffer-option! bid "indent-width" 7))))"#;
     let fixture = ReloadFixture::new(init_scm);
@@ -466,7 +464,7 @@ fn reload_config_does_not_double_fire_buffer_open_for_a_plugin_opened_buffer() {
     std::fs::write(&companion, "fn companion() {}\n").unwrap();
     let companion_str = script_path(&companion);
 
-    let init_scm = r#"(%define-language! "rust" '("rs") '() '())
+    let init_scm = r#"(define-language! "rust" '("rs") '() '())
         (declare-plugin! "user/opener" #:languages '("rust"))"#;
     let fixture = ReloadFixture::new(init_scm);
 
@@ -573,7 +571,7 @@ fn reload_config_does_not_report_success_when_init_scm_errors() {
 /// explicit assertion detection could never have produced in the first place.
 #[test]
 fn reload_config_restores_an_explicit_buffer_language_detection_cannot_recover() {
-    let init_scm = r#"(%define-language! "notes" '() '() '())"#;
+    let init_scm = r#"(define-language! "notes" '() '() '())"#;
     let fixture = ReloadFixture::new(init_scm);
 
     let file_tmp = tempfile::tempdir().unwrap();
@@ -807,12 +805,12 @@ fn reload_config_twice_in_a_row_both_apply_cleanly() {
 ///
 /// Drives `reset_config_state`/`init_scripting` directly (not the full
 /// `:reload-config` command) so the close can land deterministically between
-/// the snapshot and the sweep, rather than depending on exact Steel
+/// the snapshot and the sweep, rather than depending on exact Scheme
 /// plugin-activation reentrancy timing to land a real `close-buffer!` inside
 /// the sweep's window.
 #[test]
 fn reload_config_explicit_language_restore_skips_a_bid_that_closed_after_the_snapshot() {
-    let init_scm = r#"(%define-language! "notes" '() '() '())"#;
+    let init_scm = r#"(define-language! "notes" '() '() '())"#;
     let fixture = ReloadFixture::new(init_scm);
 
     let file_tmp = tempfile::tempdir().unwrap();
@@ -1014,8 +1012,8 @@ fn a_collection_after_reload_traces_nothing_from_the_old_engine() {
                (after! 100000 (let ((cell (box 1))) (lambda () (unbox cell))))
                (spawn-async! "sleep" '("10")
                  (let ((cell (box 1))) (lambda (result) (unbox cell))))
-               (picker! pane (list (cons "one" (hash 'cell (box 1))))
-                 (hash "enter" (let ((cell (box 1))) (lambda (choice token) (unbox cell)))))))"#,
+               (picker! pane (list (cons "one" (hashmap (make-default-comparator) 'cell (box 1))))
+                 (hashmap (make-default-comparator) "enter" (let ((cell (box 1))) (lambda (choice token) (unbox cell)))))))"#,
     );
     let mut ed = editor_from("-[a]>b\n");
     ed.state.dirs = fixture.dirs();
@@ -1057,7 +1055,7 @@ fn reload_config_keeps_init_scm_programs_off_the_live_screen() {
 
     assert!(has_error(
         &ed,
-        "run-inline-output!: runs only inside an #:inline-output command"
+        "runs only inside an #:inline-output command"
     ));
     assert!(!record.exists(), "the program must not run");
     assert_eq!(ed.inline_output_enter_count(), 0);
@@ -1074,7 +1072,7 @@ fn reload_config_keeps_init_scm_programs_off_the_live_screen() {
 #[test]
 fn reload_keeps_the_servers_a_language_plugin_registers() {
     let fixture = ReloadFixture::new(
-        r#"(%define-language! "rust" '("rs") '() '())
+        r#"(define-language! "rust" '("rs") '() '())
            (declare-plugin! "user/ra" #:languages '("rust"))"#,
     );
     let plugin_dir = fixture.data_dir.join("plugins/user/ra");
@@ -1130,7 +1128,7 @@ fn reload_keeps_the_servers_a_language_plugin_registers() {
 #[test]
 fn reload_config_replays_one_open_per_buffer_in_scope() {
     let fixture = ReloadFixture::new(
-        r#"(%define-language! "rust" '("rs") '() '())
+        r#"(define-language! "rust" '("rs") '() '())
            (declare-plugin! "./scoped.scm" #:languages '("rust"))"#,
     );
     std::fs::write(

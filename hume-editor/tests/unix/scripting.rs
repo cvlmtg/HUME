@@ -2,8 +2,8 @@ use hume::testing::MockHost;
 use hume_platform::dirs::Dirs;
 use hume_scripting::*;
 
-fn host_with_data_dir(data: std::path::PathBuf) -> ScriptingHost {
-    ScriptingHost::for_testing(&Dirs {
+fn host_with_data_dir(data: std::path::PathBuf) -> SchemeHost {
+    hume::testing::script_host(&Dirs {
         data: Some(data),
         ..Dirs::none()
     })
@@ -12,7 +12,7 @@ fn host_with_data_dir(data: std::path::PathBuf) -> ScriptingHost {
 // ── Lazy plugin loading ───────────────────────────────────────────────────
 //
 // Not on Windows: Scheme require strings embed OS paths; backslashes are not
-// escaped in Steel string literals.
+// escaped in Scheme string literals.
 
 /// Helper: create a temp user plugin at `plugins/user/tp/plugin.scm` and
 /// return `(TempDir, init.scm path)`.  Caller must keep TempDir alive.
@@ -211,7 +211,7 @@ fn eager_plugin_body_error_is_contained() {
 // ── Lazy plugin loading — command activations ─────────────────────────────────
 //
 // Not on Windows: Scheme require strings embed OS paths; backslashes are not
-// escaped in Steel string literals.
+// escaped in Scheme string literals.
 
 /// `#:commands '("my-cmd" "move-right")`: "move-right" clashes with a
 /// built-in, so the declaration raises and claims neither name, "my-cmd"
@@ -283,10 +283,10 @@ fn declare_collision_with_builtin_raises_and_claims_nothing() {
 // which `MockHost` (this file's host) does not reimplement.
 
 /// What `(command-plugin name)` returns.
-fn command_plugin(h: &mut ScriptingHost, mock: &mut MockHost, name: &str) -> String {
+fn command_plugin(h: &mut SchemeHost, mock: &mut MockHost, name: &str) -> String {
     match h
         .eval_source_for_value(&format!(r#"(command-plugin "{name}")"#), mock)
-        .map(|value| value.read_for_test())
+        .map(|value| h.read_for_test(&value))
     {
         Ok(ScriptValue::String(s)) => s,
         other => panic!("command-plugin {name} must return a string: {other:?}"),
@@ -697,9 +697,8 @@ fn declare_plugin_in_plugin_body_rejected() {
 
 // ── zero-entry / duplicate no-op regressions ─────────────────────────────────
 
-/// `(declare-plugin! "foo")` with no activation entries is a hard error even in
-/// the hume-scripting unit-test harness (no editor needed): an entry with no
-/// trigger could never activate.
+/// `(declare-plugin! "foo")` with no activation entries is a hard error with
+/// no editor behind the host: an entry with no trigger could never activate.
 #[test]
 fn declare_plugin_without_triggers_hard_error_scripting_level() {
     let dir = tempfile::tempdir().unwrap();
@@ -722,38 +721,6 @@ fn declare_plugin_without_triggers_hard_error_scripting_level() {
     assert!(
         msg.message.contains("no activation entries"),
         "error must name the missing triggers; got: {msg}"
-    );
-}
-
-/// The Rust `%declare-plugin!` primitive hard-errors on its own when called
-/// directly with no activation entries, bypassing the Scheme wrapper.
-///
-/// The error is `declare_plugin`'s own zero-entry check.
-#[test]
-fn declare_plugin_bang_no_triggers_hard_error_scripting_level() {
-    let dir = tempfile::tempdir().unwrap();
-    let plugin_dir = dir.path().join("plugins").join("user").join("tp");
-    std::fs::create_dir_all(&plugin_dir).unwrap();
-    std::fs::write(plugin_dir.join("plugin.scm"), r#"(+ 1 0)"#).unwrap();
-    let init_path = dir.path().join("init.scm");
-    std::fs::write(
-        &init_path,
-        r#"(%declare-plugin! "user/tp" "plugin.scm" '() '() '() '())"#,
-    )
-    .unwrap();
-
-    let mut h = host_with_data_dir(dir.path().to_path_buf());
-    let mut mock = MockHost::new();
-
-    let result = h.eval_init(&init_path, 10_000, &mut mock);
-    assert!(
-        result.is_err(),
-        "%declare-plugin! with no activation entries must hard-error"
-    );
-    let msg = result.unwrap_err();
-    assert!(
-        msg.message.contains("no activation entries") || msg.message.contains("never be activated"),
-        "error must describe the zero-entry problem; got: {msg}"
     );
 }
 

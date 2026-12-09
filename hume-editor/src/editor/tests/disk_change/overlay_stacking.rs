@@ -103,7 +103,7 @@ fn stale_confirm_retirement_does_not_take_a_prompt_above_it_with_it() {
     );
     // `pending_work` isn't empty in general (`:e`'s own `OnBufferOpen`
     // announcement is queued there too), so check specifically for the
-    // absence of a `Call`, the variant a fired Steel callback would be.
+    // absence of a `Call`, the variant a fired script callback would be.
     assert!(
         !ed.state
             .config
@@ -244,7 +244,7 @@ fn picker_above_a_retired_confirm_survives_untouched() {
 /// `EditorState::confirm()` (the statusline's seam) must answer `None`
 /// once a `Prompt` lands above an open confirm: `push_mode_layer` only
 /// truncates the outgoing *mode* layer, never an overlay sitting on
-/// `Base`, so a Steel-initiated `prompt!` (a timer here, standing in for a
+/// `Base`, so a script-initiated `prompt!` (a timer here, standing in for a
 /// hook or async callback) buries the confirm without closing it. The
 /// confirm is still on the stack. `InputStack::confirm()`, the query
 /// `buffer::disk`/`buffer::lifecycle` use, must still find it, but it no
@@ -263,7 +263,7 @@ fn statusline_seam_hides_a_confirm_buried_under_a_prompt() {
         &mut ed,
         script_tmp.path(),
         r#"(define-typed-command! "arm" "" (lambda (pane)
-             (after! 0 (lambda () (prompt! pane "x: " (lambda (s) (void)))))))"#,
+             (after! 0 (lambda () (prompt! pane "x: " (lambda (s) (if #f #f)))))))"#,
     );
     type_cmd(&mut ed, ":arm");
 

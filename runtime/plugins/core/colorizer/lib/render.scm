@@ -1,18 +1,18 @@
 ;;; core:colorizer — render.scm. See README.md.
 
-(require "scan.scm")
-(require "convert.scm")
-
-(provide colorizer/options colorizer/track-buffer! colorizer/remove-buffer!
-         colorizer/toggle-enabled! colorizer/render-buffer! colorizer/clear!)
-
-(struct colorizer/options (enabled? mode named-languages max-render-chars))
+(define-record-type <colorizer/options>
+  (colorizer/options enabled? mode named-languages max-render-chars)
+  colorizer/options?
+  (enabled? colorizer/options-enabled?)
+  (mode colorizer/options-mode)
+  (named-languages colorizer/options-named-languages)
+  (max-render-chars colorizer/options-max-render-chars))
 
 (define colorizer/source "colorizer")
 
-(define colorizer/*buffers* (box (hash)))
+(define colorizer/*buffers* (box (hashmap (make-default-comparator))))
 
-(define colorizer/*sent* (box (hash)))
+(define colorizer/*sent* (box (hashmap (make-default-comparator))))
 
 (define colorizer/*full* (box #f))
 
@@ -22,23 +22,30 @@
 
 ;; ── Buffer state ──────────────────────────────────────────────────────────────
 
-(struct colorizer/state (enabled? generation names? ranges lines))
+(define-record-type <colorizer/state>
+  (colorizer/state enabled? generation names? ranges lines)
+  colorizer/state?
+  (enabled? colorizer/state-enabled?)
+  (generation colorizer/state-generation)
+  (names? colorizer/state-names?)
+  (ranges colorizer/state-ranges)
+  (lines colorizer/state-lines))
 
 (define (colorizer/entry pane)
-  (hash-try-get (unbox colorizer/*buffers*) (buffer-key pane)))
+  (hashmap-ref/default (unbox colorizer/*buffers*) (buffer-key pane) #f))
 
 (define (colorizer/put-entry! pane entry)
   (set-box! colorizer/*buffers*
-            (hash-insert (unbox colorizer/*buffers*) (buffer-key pane) entry)))
+            (hashmap-set (unbox colorizer/*buffers*) (buffer-key pane) entry)))
 
 (define (colorizer/track-buffer! pane options)
   (unless (colorizer/entry pane)
     (colorizer/put-entry! pane (colorizer/state (colorizer/options-enabled? options) #f #f #f
-                                                (box (hash))))))
+                                                (box (hashmap (make-default-comparator)))))))
 
 (define (colorizer/remove-buffer! pane)
   (set-box! colorizer/*buffers*
-            (hash-remove (unbox colorizer/*buffers*) (buffer-key pane))))
+            (hashmap-delete (unbox colorizer/*buffers*) (buffer-key pane))))
 
 (define (colorizer/toggle-enabled! pane)
   (let* ([state (colorizer/entry pane)]
@@ -63,28 +70,27 @@
 (define (colorizer/style scope hex background?)
   (let ([color (string-append "#" hex)])
     (if background?
-        (hash 'scope scope
-              'bg color
-              'fg (if (> (colorizer/luminance hex) 0.179) "#000000" "#ffffff"))
-        (hash 'scope scope 'fg color))))
+        (hashmap (make-default-comparator)
+                 'scope scope
+                 'bg color
+                 'fg (if (> (colorizer/luminance hex) 0.179) "#000000" "#ffffff"))
+        (hashmap (make-default-comparator) 'scope scope 'fg color))))
 
 ;; ── Rendering ─────────────────────────────────────────────────────────────────
 
 (define (colorizer/render-pieces pane ranges names? budget lines)
   (colorizer/scan (map (lambda (range)
                          (colorizer/group (buffer-lines pane #:range range)
-                                          (line->char-offset pane (hash-ref range 'start-line))))
+                                          (line->char-offset pane (hashmap-ref range 'start-line))))
                        ranges)
                   budget
                   lines
                   names?))
 
 (define (colorizer/highlight! pane spans)
-  (with-handler
-    (lambda (err)
-      (if (string-contains? (error-text err) "too many distinct scope names")
+  (guard (err (#t (if (string-contains (error-text err) "too many distinct scope names")
           #f
-          (raise-error err)))
+          (raise err))))
     (begin (set-extra-highlights! pane colorizer/source spans) #t)))
 
 (define (colorizer/paint! pane options ranges names? lines)
@@ -94,17 +100,17 @@
     (let loop ([ps (colorizer/render-pieces pane ranges names?
                                             (colorizer/options-max-render-chars options) lines)]
                [spans '()]
-               [fresh (hash)])
+               [fresh (hashmap (make-default-comparator))])
       (if (null? ps)
-          (let ([hexes (hash-keys->list fresh)]
+          (let ([hexes (hashmap-keys fresh)]
                 [spans (reverse spans)])
             (unless (null? hexes)
               (set-scope-styles!
-                (map (lambda (hex) (colorizer/style (hash-ref fresh hex) hex background?)) hexes)))
+                (map (lambda (hex) (colorizer/style (hashmap-ref fresh hex) hex background?)) hexes)))
             (cond
               [full? (set-extra-highlights! pane colorizer/source spans)]
               [(colorizer/highlight! pane spans)
-               (for-each (lambda (hex) (colorizer/box-insert! colorizer/*sent* hex (hash-ref fresh hex)))
+               (for-each (lambda (hex) (colorizer/box-insert! colorizer/*sent* hex (hashmap-ref fresh hex)))
                          hexes)]
               [else
                (set-box! colorizer/*full* #t)
@@ -112,19 +118,18 @@
                (colorizer/paint! pane options ranges names? lines)]))
           (let* ([piece (car ps)]
                  [hex (caddr piece)]
-                 [sent (hash-try-get (unbox colorizer/*sent*) hex)]
-                 [known (or sent (hash-try-get fresh hex))]
+                 [sent (hashmap-ref/default (unbox colorizer/*sent*) hex #f)]
+                 [known (or sent (hashmap-ref/default fresh hex #f))]
                  [scope (or known (string-append prefix hex))])
             (if (and full? (not sent))
                 (loop (cdr ps) spans fresh)
                 (loop (cdr ps)
-                      (cons (hash 'start-char (car piece) 'end-char (cadr piece) 'scope scope) spans)
-                      (if known fresh (hash-insert fresh hex scope)))))))))
+                      (cons (hashmap (make-default-comparator) 'start-char (car piece) 'end-char (cadr piece) 'scope scope) spans)
+                      (if known fresh (hashmap-set fresh hex scope)))))))))
 
 (define (colorizer/shown-ranges pane)
   (let ([shown (buffer-viewport-ranges pane)])
-    (sort (append (hash-ref shown 'ranges) (hash-ref shown 'headers))
-          (lambda (a b) (< (hash-ref a 'start-line) (hash-ref b 'start-line))))))
+    (list-sort (lambda (a b) (< (hashmap-ref a 'start-line) (hashmap-ref b 'start-line))) (append (hashmap-ref shown 'ranges) (hashmap-ref shown 'headers)))))
 
 (define (colorizer/render-buffer! pane options)
   (when (buffer-live? pane)
@@ -140,7 +145,7 @@
                                 (eq? names? (colorizer/state-names? state)))])
           (unless (or (null? ranges)
                       (and same-text? (equal? ranges (colorizer/state-ranges state))))
-            (let ([lines (if same-text? (colorizer/state-lines state) (box (hash)))])
+            (let ([lines (if same-text? (colorizer/state-lines state) (box (hashmap (make-default-comparator))))])
               (colorizer/paint! pane options ranges names? lines)
               (colorizer/put-entry! pane (colorizer/state #t generation names? ranges lines)))))))))
 

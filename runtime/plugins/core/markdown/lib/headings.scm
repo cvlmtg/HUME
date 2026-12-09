@@ -1,24 +1,33 @@
 ;;; core:markdown — headings.scm. See docs/architecture.md's "Headings" decision.
 
-(require "queries.scm")
-(require "lists.scm")
-(require "render.scm")
-(require "state.scm")
-
-(provide md-headings/set!)
-
 (define md-headings/max-level (apply max md-preview/atx-levels))
 
 (define (md-headings/marker level)
   (string-append (make-string level #\#) " "))
 
 ;;; `[start, end)` is the marker with the blanks after it, and `closing` the closing run's char pair, or #f.
-(struct md-headings/atx (start end closing))
+(define-record-type <md-headings/atx>
+  (md-headings/atx start end closing)
+  md-headings/atx?
+  (start md-headings/atx-start)
+  (end md-headings/atx-end)
+  (closing md-headings/atx-closing))
 
 ;;; `joins` are the char pairs that become one space when the heading's lines join into one.
-(struct md-headings/setext (insert-at level underline-line underline-run joins))
+(define-record-type <md-headings/setext>
+  (md-headings/setext insert-at level underline-line underline-run joins)
+  md-headings/setext?
+  (insert-at md-headings/setext-insert-at)
+  (level md-headings/setext-level)
+  (underline-line md-headings/setext-underline-line)
+  (underline-run md-headings/setext-underline-run)
+  (joins md-headings/setext-joins))
 
-(struct md-headings/facts (by-line skip-lines))
+(define-record-type <md-headings/facts>
+  (md-headings/facts by-line skip-lines)
+  md-headings/facts?
+  (by-line md-headings/facts-by-line)
+  (skip-lines md-headings/facts-skip-lines))
 
 (define (md-headings/atx-of marker info)
   (let* ([start (car info)]
@@ -46,32 +55,32 @@
     (define (join line)
       (let* ([above (line-info (- line 1))]
              [here (line-info line)]
-             [prefix-end (or (hash-try-get prefix-ends line) (car here))])
-        (cons (+ (car above) (string-length (trim-end (cdr above))))
+             [prefix-end (or (hashmap-ref/default prefix-ends line #f) (car here))])
+        (cons (+ (car above) (string-length (string-trim-right (cdr above))))
               (+ (car here) (md-preview/skip-blanks (cdr here) (- prefix-end (car here)))))))
     (md-headings/setext
       (md-preview/heading-text-start start line-of line-info)
-      (findf (lambda (n) (char=? run-char (md-preview/setext-underline-char n))) md-preview/setext-levels)
+      (find (lambda (n) (char=? run-char (md-preview/setext-underline-char n))) md-preview/setext-levels)
       underline-line
       (cons (+ (car info) (car run)) (+ (car info) (cdr run)))
-      (map join (range (+ (line-of start) 1) underline-line)))))
+      (map join (iota (- underline-line (+ (line-of start) 1)) (+ (line-of start) 1))))))
 
 ;;; The facts the parse gives for `lines`, the ascending lines `ranges` cover.
 (define (md-headings/tree-facts pane ranges lines line-of line-info)
   (let* ([lo (car lines)]
          [hi (+ (last lines) 1)]
          [skip-lines
-           (foldl (lambda (block marked)
+           (fold (lambda (block marked)
                     (let ([span (md-preview/lines-of line-of (md-preview/capture-start block)
                                                      (md-preview/capture-end block))])
-                      (foldl (lambda (line marked) (hash-insert marked line #t))
+                      (fold (lambda (line marked) (hashmap-set marked line #t))
                              marked
-                             (range (max (car span) lo) (min (cdr span) hi)))))
-                  (hash)
+                             (iota (- (min (cdr span) hi) (max (car span) lo)) (max (car span) lo)))))
+                  (hashmap (make-default-comparator))
                   (map car (md-preview/captures pane "markdown" md-headings/skip-query ranges)))]
-         [by-line (box (hash))])
+         [by-line (box (hashmap (make-default-comparator)))])
     (define (put! line heading)
-      (unless (hash-contains? skip-lines line)
+      (unless (hashmap-contains? skip-lines line)
         (md-preview/box-insert! by-line line heading)))
     (for-each
       (lambda (match)
@@ -81,18 +90,18 @@
       (md-preview/captures pane "markdown" md-headings/atx-query ranges))
     (let* ([matches (md-preview/captures pane "markdown" md-headings/setext-query ranges)]
            [continuation? (lambda (match) (equal? (car (cadr match)) "continuation"))]
-           [prefix-ends (foldl (lambda (match ends)
+           [prefix-ends (fold (lambda (match ends)
                                  (let ([prefix (cadr match)])
-                                   (hash-insert ends (line-of (md-preview/capture-start prefix))
+                                   (hashmap-set ends (line-of (md-preview/capture-start prefix))
                                                 (md-preview/capture-end prefix))))
-                               (hash)
+                               (hashmap (make-default-comparator))
                                (filter continuation? matches))])
       (for-each
         (lambda (match)
           (let* ([line (line-of (md-preview/capture-start (car match)))]
                  [setext (md-headings/setext-of match prefix-ends line-of line-info)])
             (for-each (lambda (l) (put! l setext))
-                      (range line (+ (md-headings/setext-underline-line setext) 1)))))
+                      (iota (- (+ (md-headings/setext-underline-line setext) 1) line) line))))
         (filter (lambda (match) (not (continuation? match))) matches)))
     (md-headings/facts (unbox by-line) skip-lines)))
 
@@ -130,18 +139,18 @@
 (define (md-headings/edits lines facts target line-info)
   (let ([by-line (md-headings/facts-by-line facts)]
         [skip-lines (md-headings/facts-skip-lines facts)])
-    (let loop ([lines lines] [done-underlines (hash)] [edits '()])
+    (let loop ([lines lines] [done-underlines (hashmap (make-default-comparator))] [edits '()])
       (if (null? lines)
           edits
           (let* ([line (car lines)]
-                 [heading (hash-try-get by-line line)])
+                 [heading (hashmap-ref/default by-line line #f)])
             (cond
-              [(hash-contains? skip-lines line) (loop (cdr lines) done-underlines edits)]
+              [(hashmap-contains? skip-lines line) (loop (cdr lines) done-underlines edits)]
               [(and heading (md-headings/setext? heading))
                (let ([underline (md-headings/setext-underline-line heading)])
-                 (if (hash-contains? done-underlines underline)
+                 (if (hashmap-contains? done-underlines underline)
                      (loop (cdr lines) done-underlines edits)
-                     (loop (cdr lines) (hash-insert done-underlines underline #t)
+                     (loop (cdr lines) (hashmap-set done-underlines underline #t)
                            (append (md-headings/heading-edits heading target line-info) edits))))]
               [heading
                (loop (cdr lines) done-underlines
@@ -162,8 +171,8 @@
            [lines (md-preview/span-lines spans)]
            [facts (md-headings/tree-facts pane (map md-preview/span-range spans) lines line-of line-info)]
            [primary-span (md-preview/selection-span line-of primary)]
-           [at-primary (findf (lambda (line) (hash-contains? (md-headings/facts-by-line facts) line))
-                              (range (car primary-span) (cdr primary-span)))]
+           [at-primary (find (lambda (line) (hashmap-contains? (md-headings/facts-by-line facts) line))
+                              (iota (- (cdr primary-span) (car primary-span)) (car primary-span)))]
            [target (if (= level 0)
                        (if at-primary 0 1)
                        (min level md-headings/max-level))])

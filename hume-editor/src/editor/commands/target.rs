@@ -178,7 +178,7 @@ impl FocusedPane {
         self.0.bid(view)
     }
 
-    /// This pane as the `pane` half of a value handed back to Steel (a hook
+    /// This pane as the `pane` half of a value handed back to Scheme (a hook
     /// argument, a completion source's own pane). The tuple always carries
     /// the focused pid, never bare focus state a callee would have to
     /// re-derive.

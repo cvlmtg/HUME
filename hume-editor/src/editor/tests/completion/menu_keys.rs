@@ -628,7 +628,7 @@ fn a_stale_session_after_a_buffer_reload_is_dismissed_at_settle() {
     assert!(ed.state.views.completion_menu.read().is_none());
 }
 
-/// A Steel edit above the token (a raw `apply-text-edits!`) leaves the
+/// A Scheme edit above the token (a raw `apply-text-edits!`) leaves the
 /// session open and shifts its token, so accepting still lands at the cursor.
 #[test]
 fn an_edit_above_the_token_from_a_script_keeps_the_session_and_shifts_its_token() {
@@ -651,7 +651,7 @@ fn an_edit_above_the_token_from_a_script_keeps_the_session_and_shifts_its_token(
             completion_source("test", &completion_labels(&["x"]), ""),
             r#"(define stashed-edits (box #f))
                (define-typed-command! "stash" "" (lambda (bid)
-                 (lsp-request! bid "test/textEdits" (hash) (lambda (err res) (set-box! stashed-edits res)))))
+                 (lsp-request! bid "test/textEdits" (hashmap (make-default-comparator)) (lambda (err res) (set-box! stashed-edits res)))))
                (define-command! "corrupt" "" (lambda (bid)
                  (apply-text-edits! bid (json-list (unbox stashed-edits)))))
                (define-command! "finish" "" (lambda () (completion-accept! 0)))"#

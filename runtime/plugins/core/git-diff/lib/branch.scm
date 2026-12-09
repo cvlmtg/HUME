@@ -1,9 +1,5 @@
 ;;; core:git-diff — branch.scm. See docs/pipeline.md.
 
-(require "state.scm")
-
-(provide git-diff/schedule-branch-refresh!)
-
 ;;; The element's text for branch `name`: `(name)` for `'parens`, `⎇ name` for `'icon`.
 (define (git-diff/format-branch style name)
   (if (equal? style 'icon)
@@ -12,23 +8,23 @@
 
 ;;; `spawn-async!` callback for `git rev-parse --abbrev-ref HEAD` — see docs/pipeline.md.
 (define (git-diff/handle-branch-result! pane style result)
-  (let ([exit-code (hash-ref result 'exit)])
+  (let ([exit-code (hashmap-ref result 'exit)])
     (if (equal? exit-code 0)
         (set-statusline-text! pane "git-branch"
-                              (git-diff/format-branch style (trim (hash-ref result 'stdout))))
+                              (git-diff/format-branch style (string-trim-both (hashmap-ref result 'stdout))))
         (begin
           (when (not exit-code)
             (log! 'error (string-append "git-diff: `git rev-parse` failed: "
-                                        (trim (hash-ref result 'stderr)))))
+                                        (string-trim-both (hashmap-ref result 'stderr)))))
           (set-statusline-text! pane "git-branch" "")))))
 
 ;;; Gates the fetch on `"custom:git-branch"` being placed — see docs/pipeline.md.
 (define (git-diff/branch-element-placed?)
   (let ([sections (get-option "statusline")])
     (and (member "custom:git-branch"
-                 (call! "stdlib/concat" (list (hash-ref sections 'left)
-                                              (hash-ref sections 'center)
-                                              (hash-ref sections 'right))))
+                 (concatenate (list (hashmap-ref sections 'left)
+                                              (hashmap-ref sections 'center)
+                                              (hashmap-ref sections 'right))))
          #t)))
 
 ;;; Immediate (non-debounced) — see docs/pipeline.md's "Branch tracking (`branch.scm`)".
@@ -37,7 +33,7 @@
     (let ([path (buffer-path pane)])
       (when path
         (git-diff/spawn-job! pane "branch" "git" '("rev-parse" "--abbrev-ref" "HEAD")
-                             (parent-name path)
+                             (path-parent path)
                              (lambda (result) (git-diff/handle-branch-result! pane style result)))))))
 
 ;;; `debounce-by`, keyed per buffer, at 150ms — see docs/pipeline.md.

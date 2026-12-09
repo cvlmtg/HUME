@@ -1,28 +1,27 @@
-// End-to-end Steel coverage for `diff-lines` / `diff-buffer-lines` and
+// End-to-end script coverage for `diff-lines` / `diff-buffer-lines` and
 // `diff-words`.
 
 use super::*;
 use hume_core::Severity;
 use hume_platform::dirs::Dirs;
-use hume_scripting::ScriptingHost;
 
-/// `diff-lines` returns 0-based hunk hashes, oldest side first.
+/// `diff-lines` returns 0-based hunk hashmaps, oldest side first.
 ///
-/// This is the one test of the whole shape registered at the Steel
+/// This is the one test of the whole shape registered at the Scheme
 /// boundary.
 #[test]
-fn diff_lines_returns_zero_based_hunk_hashes() {
+fn diff_lines_returns_zero_based_hunk_hashmaps() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[a]>\n");
 
     let fired = run_probe(
         &mut ed,
-        ScriptingHost::for_testing(&Dirs::none()),
+        bare_host(&Dirs::none()),
         tmp.path(),
-        r#"(equal? (hash-ref (diff-lines "a\nb\nc\n" "a\nB\nc\n") 'hunks)
-                   (list (hash 'old-start-line 1 'old-end-line 2 'new-start-line 1 'new-end-line 2
+        r#"(equal? (hashmap-ref (diff-lines "a\nb\nc\n" "a\nB\nc\n") 'hunks)
+                   (list (hashmap (make-default-comparator) 'old-start-line 1 'old-end-line 2 'new-start-line 1 'new-end-line 2
                               'old-lines (list "b") 'new-lines (list "B")
-                              'words (hash 'old (list) 'new (list)))))"#,
+                              'words (hashmap (make-default-comparator) 'old (list) 'new (list)))))"#,
     );
     assert!(fired, "diff-lines must return the expected hunk shape");
 }
@@ -39,12 +38,12 @@ fn diff_buffer_lines_diffs_the_live_buffer_against_the_ref() {
 
     let fired = run_probe(
         &mut ed,
-        ScriptingHost::for_testing(&Dirs::none()),
+        bare_host(&Dirs::none()),
         tmp.path(),
-        r#"(equal? (hash-ref (diff-buffer-lines bid "a\nB\nc\n") 'hunks)
-                   (list (hash 'old-start-line 1 'old-end-line 2 'new-start-line 1 'new-end-line 2
+        r#"(equal? (hashmap-ref (diff-buffer-lines bid "a\nB\nc\n") 'hunks)
+                   (list (hashmap (make-default-comparator) 'old-start-line 1 'old-end-line 2 'new-start-line 1 'new-end-line 2
                               'old-lines (list "B") 'new-lines (list "b")
-                              'words (hash 'old (list) 'new (list)))))"#,
+                              'words (hashmap (make-default-comparator) 'old (list) 'new (list)))))"#,
     );
     assert!(
         fired,
@@ -53,9 +52,8 @@ fn diff_buffer_lines_diffs_the_live_buffer_against_the_ref() {
 }
 
 /// `diff-buffer-lines` on a stale bid raises "invalid buffer id", not a
-/// silent "no differences": `bid`'s liveness is checked at argument-resolve
-/// time (`args::LiveBuffer`'s `BuiltinArg::resolve`, in the `builtins!`-
-/// registered closure), before `diff_buffer_lines`'s body (and thus
+/// silent "no differences": `bid`'s liveness is checked when the builtin
+/// decodes its pane argument, before `diff_buffer_lines`'s body (and thus
 /// `BufferHost::live_text`) ever runs. Errors raised inside a
 /// `define-command!` body surface as a `Severity::Error` message-log entry
 /// prefixed `"callback error: "` (`run_script_calls`, reached from
@@ -70,7 +68,7 @@ fn diff_buffer_lines_on_a_stale_bid_raises_invalid_buffer_id() {
     std::fs::write(&scratch, "x\n").unwrap();
     let scratch_str = script_path(&scratch);
 
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
@@ -78,7 +76,7 @@ fn diff_buffer_lines_on_a_stale_bid_raises_invalid_buffer_id() {
             r#"(define-typed-command! "probe" "" (lambda ()
                  (define b (open-buffer! {scratch_str}))
                  (close-buffer! b)
-                 (hash-ref (diff-buffer-lines b "a\nb\n") 'hunks)))"#
+                 (hashmap-ref (diff-buffer-lines b "a\nb\n") 'hunks)))"#
         ),
         tmp.path(),
     );
@@ -109,12 +107,12 @@ fn buffer_revision_diff_returns_hunks_with_word_spans() {
 
     let fired = run_probe(
         &mut ed,
-        ScriptingHost::for_testing(&Dirs::none()),
+        bare_host(&Dirs::none()),
         tmp.path(),
-        r#"(equal? (hash-ref (buffer-revision-diff bid 0) 'hunks)
-                   (list (hash 'old-start-line 0 'old-end-line 1 'new-start-line 0 'new-end-line 1
+        r#"(equal? (hashmap-ref (buffer-revision-diff bid 0) 'hunks)
+                   (list (hashmap (make-default-comparator) 'old-start-line 0 'old-end-line 1 'new-start-line 0 'new-end-line 1
                               'old-lines (list "abc") 'new-lines (list "bc")
-                              'words (hash 'old (list (hash 'line 0 'start-char-col 0 'end-char-col 1))
+                              'words (hashmap (make-default-comparator) 'old (list (hashmap (make-default-comparator) 'line 0 'start-char-col 0 'end-char-col 1))
                                            'new (list)))))"#,
     );
     assert!(
@@ -135,10 +133,10 @@ fn buffer_revision_diff_keeps_words_when_a_span_covers_its_line() {
     let verdict = log_probe(
         &mut ed,
         tmp.path(),
-        r#"(if (equal? (hash-ref (buffer-revision-diff bid 0) 'hunks)
-                       (list (hash 'old-start-line 0 'old-end-line 1 'new-start-line 0 'new-end-line 1
+        r#"(if (equal? (hashmap-ref (buffer-revision-diff bid 0) 'hunks)
+                       (list (hashmap (make-default-comparator) 'old-start-line 0 'old-end-line 1 'new-start-line 0 'new-end-line 1
                                   'old-lines (list "a") 'new-lines (list "")
-                                  'words (hash 'old (list) 'new (list)))))
+                                  'words (hashmap (make-default-comparator) 'old (list) 'new (list)))))
                "match"
                "mismatch")"#,
     );
@@ -155,8 +153,8 @@ fn buffer_revision_diff_on_an_unknown_revision_raises() {
     let mut ed = editor_from("-[a]>bc\n");
     install_source(
         &mut ed,
-        ScriptingHost::for_testing(&Dirs::none()),
-        r#"(define-typed-command! "probe" "" (lambda (bid) (hash-ref (buffer-revision-diff bid 99) 'hunks)))"#,
+        bare_host(&Dirs::none()),
+        r#"(define-typed-command! "probe" "" (lambda (bid) (hashmap-ref (buffer-revision-diff bid 99) 'hunks)))"#,
         tmp.path(),
     );
     type_cmd(&mut ed, ":probe");
@@ -183,7 +181,7 @@ fn buffer_changes_since_returns_the_hunks_since_a_generation() {
         r#"(define snap #f)
            (define-typed-command! "snap" "" (lambda (bid) (set! snap (buffer-generation bid))))
            (define-typed-command! "now" "" (lambda (bid)
-             (log! 'info (to-string (buffer-changes-since bid (buffer-generation bid))))))"#,
+             (log! 'info (text-of (buffer-changes-since bid (buffer-generation bid))))))"#,
     );
     type_cmd(&mut ed, ":snap");
     ed.feed_key(key('d'));
@@ -193,11 +191,11 @@ fn buffer_changes_since_returns_the_hunks_since_a_generation() {
     let hunks = log_probe(
         &mut ed,
         tmp.path(),
-        r#"(to-string
+        r#"(text-of
              (map (lambda (h)
-                    (list (hash-ref h 'old-start-line) (hash-ref h 'old-end-line)
-                          (hash-ref h 'new-start-line) (hash-ref h 'new-end-line)
-                          (hash-ref h 'old-lines) (hash-ref h 'new-lines)))
+                    (list (hashmap-ref h 'old-start-line) (hashmap-ref h 'old-end-line)
+                          (hashmap-ref h 'new-start-line) (hashmap-ref h 'new-end-line)
+                          (hashmap-ref h 'old-lines) (hashmap-ref h 'new-lines)))
                   (buffer-changes-since bid snap)))"#,
     );
     assert_eq!(hunks, r#"((0 1 0 1 ("abc") ("c")))"#);
@@ -255,10 +253,10 @@ fn buffer_changes_since_with_another_buffers_generation_raises() {
     );
 }
 
-/// `diff-words` returns `(hash 'hunks …)`, each hunk a hash of
-/// char offsets and texts.
+/// `diff-words` returns a hashmap of `'hunks`, each hunk a hashmap of char
+/// offsets and texts.
 ///
-/// This is the one test of the whole shape registered at the Steel
+/// This is the one test of the whole shape registered at the Scheme
 /// boundary. Offsets worked out by hand from `split_word_bounds()`'s
 /// tokenization of "foo bar" (`"foo"`, `" "`, `"bar"`/`"baz"`: offsets
 /// `0,3,4,7`).
@@ -269,10 +267,10 @@ fn diff_words_returns_a_hunks_hash() {
 
     let fired = run_probe(
         &mut ed,
-        ScriptingHost::for_testing(&Dirs::none()),
+        bare_host(&Dirs::none()),
         tmp.path(),
         r#"(equal? (diff-words "foo bar" "foo baz")
-                   (hash 'hunks (list (hash 'old-start-char 4 'old-end-char 7 'new-start-char 4 'new-end-char 7
+                   (hashmap (make-default-comparator) 'hunks (list (hashmap (make-default-comparator) 'old-start-char 4 'old-end-char 7 'new-start-char 4 'new-end-char 7
                                         'old-text "bar" 'new-text "baz"))))"#,
     );
     assert!(fired, "diff-words must return the expected hunk/pair shape");
@@ -289,10 +287,10 @@ fn diff_lines_words_follow_the_edit_across_uneven_sides() {
 
     let fired = run_probe(
         &mut ed,
-        ScriptingHost::for_testing(&Dirs::none()),
+        bare_host(&Dirs::none()),
         tmp.path(),
-        r##"(equal? (hash-ref (car (hash-ref (diff-lines "# h\n\nkeep one two\n" "keep two\n") 'hunks)) 'words)
-                   (hash 'old (list (hash 'line 2 'start-char-col 5 'end-char-col 9)) 'new (list)))"##,
+        r##"(equal? (hashmap-ref (car (hashmap-ref (diff-lines "# h\n\nkeep one two\n" "keep two\n") 'hunks)) 'words)
+                   (hashmap (make-default-comparator) 'old (list (hashmap (make-default-comparator) 'line 2 'start-char-col 5 'end-char-col 9)) 'new (list)))"##,
     );
     assert!(
         fired,
@@ -311,11 +309,11 @@ fn diff_buffer_lines_words_are_absolute_lines_and_new_text_offsets() {
 
     let fired = run_probe(
         &mut ed,
-        ScriptingHost::for_testing(&Dirs::none()),
+        bare_host(&Dirs::none()),
         tmp.path(),
-        r#"(equal? (hash-ref (car (hash-ref (diff-buffer-lines bid "a\nfoo baz\n") 'hunks)) 'words)
-                   (hash 'old (list (hash 'line 1 'start-char-col 4 'end-char-col 7))
-                         'new (list (hash 'start-char 6 'end-char 9))))"#,
+        r#"(equal? (hashmap-ref (car (hashmap-ref (diff-buffer-lines bid "a\nfoo baz\n") 'hunks)) 'words)
+                   (hashmap (make-default-comparator) 'old (list (hashmap (make-default-comparator) 'line 1 'start-char-col 4 'end-char-col 7))
+                         'new (list (hashmap (make-default-comparator) 'start-char 6 'end-char 9))))"#,
     );
     assert!(
         fired,

@@ -271,6 +271,22 @@ pub(super) const LIBRARIES: &[HumeLibrary] = &[
     ),
 ];
 
+/// Whether `source` is the name a report gives the code of a source library
+/// compiled into HUME, as [`library_source`](super::resolvers::library_source)
+/// names it.
+pub(super) fn embedded_source(source: &str) -> bool {
+    LIBRARIES
+        .iter()
+        .filter(|library| library.source.is_some() && library.runtime_file().is_none())
+        .any(|library| source == source_name(library))
+}
+
+/// The name a report gives the code of `library`'s source library: its
+/// name written as a list.
+pub(super) fn source_name(library: &HumeLibrary) -> String {
+    format!("({})", library.name().join(" "))
+}
+
 /// A library name as the parts an import set holds.
 fn name_parts(name: &[&str]) -> Vec<LibraryNamePart> {
     name.iter()

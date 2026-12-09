@@ -5,7 +5,7 @@
 use super::*;
 use hume_platform::dirs::Dirs;
 use hume_scripting::attribution::PluginId;
-use hume_scripting::{Effect, PendingLanguageReg, PendingLspServerOp, PluginStatus, ScriptingHost};
+use hume_scripting::{Effect, PendingLanguageReg, PendingLspServerOp, PluginStatus};
 
 /// Writes a lazy `user/efx` plugin at `<dir>/plugins/user/efx/plugin.scm`
 /// with `plugin_body` as its content, and `init_src` as `init.scm`'s content.
@@ -33,7 +33,7 @@ fn write_efx_plugin(
 /// `define-language!` having run first, so a per-kind grouping scheme could
 /// silently get away with reordering these.
 ///
-/// With separate per-kind accumulators in `SteelCtx` (say, a dedicated
+/// With separate per-kind accumulators in the host (say, a dedicated
 /// `pending_lsp_server_ops` next to `effects`), nothing would be dropped but
 /// the relative order would change. The per-index variant assertions below
 /// catch that.
@@ -42,19 +42,16 @@ fn effect_log_preserves_emission_order_across_kinds() {
     let dir = tempfile::tempdir().unwrap();
     let init_path = write_efx_plugin(
         dir.path(),
-        // `%define-language!` (the raw builtin), not the `define-language!`
-        // macro; that macro lives in `runtime/scheme/prelude.scm`, not
-        // loaded by this test's bare `ScriptingHost::for_testing(&Dirs::none())`.
         r#"(register-lsp-server! "widget" #:command "widget-lsp")
            (set-buffer-option! (car (buffers)) "language" "widget")
-           (%define-language! "widget" '("widget") '() '())
+           (define-language! "widget" '("widget") '() '())
            (define-command! "efx-noop" "" (lambda () 0))"#,
         r#"(declare-plugin! "user/efx" #:commands '("efx-noop"))"#,
     );
 
     let mut ed = editor_from("-[a]>bcdef\n");
     let bid = ed.focused_buffer_id();
-    let mut host = ScriptingHost::for_testing(&Dirs {
+    let mut host = bare_host(&Dirs {
         data: Some(dir.path().to_path_buf()),
         ..Dirs::none()
     });
@@ -129,7 +126,7 @@ fn effect_log_preserves_emission_order_across_kinds() {
 }
 
 /// Full dispatch pipeline (`Editor::finish_script_session`'s `Err` arm), not just
-/// `ScriptingHost` directly: `:outer-fail` `call!`s a lazy command owned by
+/// `SchemeHost` directly: `:outer-fail` `call!`s a lazy command owned by
 /// plugin `user/efx`. The plugin activates inline mid-body, committing
 /// `Loaded` and queuing `register-lsp-server!` for "widget", then the outer
 /// command errors. The editor must still apply the plugin's committed effect.
@@ -157,7 +154,7 @@ fn failed_command_delivers_committed_activation_effects() {
     );
 
     let mut ed = editor_from("-[a]>bcdef\n");
-    let mut host = ScriptingHost::for_testing(&Dirs {
+    let mut host = bare_host(&Dirs {
         data: Some(dir.path().to_path_buf()),
         ..Dirs::none()
     });
@@ -224,7 +221,7 @@ fn failed_init_eval_salvages_eager_plugin_effects() {
     );
 
     let mut ed = editor_from("-[a]>bcdef\n");
-    let mut host = ScriptingHost::for_testing(&Dirs {
+    let mut host = bare_host(&Dirs {
         data: Some(dir.path().to_path_buf()),
         ..Dirs::none()
     });
@@ -296,7 +293,7 @@ fn a_failing_init_scms_log_lands_before_its_error() {
 // ── open-buffer! detects language via pending_language_detection ───────────
 
 /// `(open-buffer! path)` can't run language detection inline: the host it
-/// executes against has no Steel-eval capability for lazy-plugin activation
+/// executes against has no script-evaluation capability for lazy-plugin activation
 /// (see `buffer::lifecycle::open_and_notify`'s doc), so the open
 /// chokepoint queues the buffer id onto `EditorState.pending_language_
 /// detection` instead, drained once the eval returns. This is the full
@@ -328,7 +325,7 @@ fn script_open_buffer_detects_language() {
         .register_identity("rust", &["rs"], &[], &[])
         .expect("a test identity registers");
 
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     {
         let mut ih = init_host!(ed);
         host.eval_init(&init_path, 10_000, &mut ih)
@@ -376,7 +373,7 @@ fn script_open_buffer_detects_a_symlinked_file_by_its_typed_name() {
         .languages
         .register_identity("rust", &["rs"], &[], &[])
         .expect("a test identity registers");
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     {
         let mut ih = init_host!(ed);
         host.eval_init(&init_path, 10_000, &mut ih)
@@ -418,7 +415,7 @@ fn script_open_buffer_missing_path_opens_new_file() {
     .unwrap();
 
     let mut ed = editor_from("-[a]>bcdef\n");
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     {
         let mut ih = init_host!(ed);
         host.eval_init(&init_path, 10_000, &mut ih)
@@ -479,7 +476,7 @@ fn buffer_opened_and_closed_in_one_eval_fires_neither_hook() {
 
     let mut ed = editor_from("-[a]>bcdef\n");
 
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     {
         let mut ih = init_host!(ed);
         host.eval_init(&init_path, 10_000, &mut ih)

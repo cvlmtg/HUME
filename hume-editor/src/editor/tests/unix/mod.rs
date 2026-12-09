@@ -1,8 +1,8 @@
 //! Tests that cannot run on Windows, gated once at the `mod unix;`
 //! declaration in the parent: files in here need no `#[cfg]` attributes.
 //!
-//! Most tests here load Steel plugins from disk: Scheme `require` strings
-//! embed OS paths, and backslashes are not escaped in Steel string literals.
+//! Most tests here load Scheme plugins from disk: their sources embed OS
+//! paths, and backslashes are not escaped in Scheme string literals.
 //! The rest exercise unix-only behavior directly (e.g. `set_cwd` against
 //! canonicalized paths).
 //!
@@ -67,7 +67,7 @@ fn drain_frames_until(ed: &mut Editor, until: impl FnMut(&Editor) -> bool) {
 
 /// Same loop as [`drain_until`], but calls `drain_async_sources` directly
 /// instead of `settle()`, for tests that drive the Rust-level registry
-/// directly, with no Steel VM in play, where settling the (empty) work queue
+/// directly, with no interpreter in play, where settling the (empty) work queue
 /// on top would be pointless.
 fn drain_sources_until(ed: &mut Editor, until: impl FnMut(&Editor) -> bool) {
     poll_until(ed, Editor::drain_async_sources, until);
@@ -86,8 +86,8 @@ fn drain_until_picker_total(ed: &mut Editor, n: usize) {
 /// respawn/stop/natural-exit convergence point every
 /// `picker-source-spawn!`/`picker-source-stop!` test polls for. A plain
 /// predicate rather than its own `drain_*_until` wrapper since callers pass
-/// it to either `drain_until` (Steel end-to-end) or `drain_sources_until`
-/// (Rust-only, no Steel VM in play) depending on which they're already
+/// it to either `drain_until` (Scheme end-to-end) or `drain_sources_until`
+/// (Rust-only, no interpreter in play) depending on which they're already
 /// using.
 fn source_detached(ed: &Editor) -> bool {
     ed.state.input.picker().is_some_and(|p| !p.has_source())
@@ -190,16 +190,17 @@ fn assert_core_plugin_load_fails(dirs: Dirs, init: &str, plugin: &str, expected:
 
     let tmp = tempfile::tempdir().unwrap();
     let init_path = tmp.path().join("init.scm");
-    std::fs::write(&init_path, init).unwrap();
+    std::fs::write(&init_path, format!("{TEST_PRELUDE} {init}")).unwrap();
 
     let mut ed = editor_from("-[h]>ello\n");
     ed.state.dirs = dirs;
-    let mut host = ScriptingHost::for_testing(&ed.state.dirs);
+    let mut host = new_host(&ed);
     {
         let mut ih = init_host!(ed);
         host.eval_init(&init_path, 10_000, &mut ih)
     }
     .expect("a failed plugin load must be contained, not abort eval_init");
+    activate_asked_on(&mut ed, &mut host);
 
     let name = format!("core:{plugin}");
     assert!(
@@ -313,7 +314,6 @@ use super::lsp_rig::{LspRig, RUST_ANALYZER, RigSpec, file_uri};
 use crate::editor::lsp::LspState;
 use hume_lsp::backend::ServerId;
 use hume_lsp::test_util::{RecordingLspBackend, RequestLog};
-use hume_scripting::ScriptingHost;
 
 impl RigSpec<'_> {
     pub(in crate::editor) fn with_dirs(self, dirs: Dirs) -> Self {
@@ -327,7 +327,7 @@ impl RigSpec<'_> {
 fn core_lsp_init(config: Option<&str>) -> String {
     format!(
         "{RUST_ANALYZER}\n(load-plugin! \"core:stdlib\")\n{}",
-        hume_scripting::testing::eager_load_scm("core:lsp", config)
+        eager_load_source("core:lsp", config)
     )
 }
 
@@ -673,7 +673,7 @@ fn load_lsp_install_eager(ed: &mut Editor, data_dir: &Path) {
         data_dir,
         &format!(
             "(load-plugin! \"core:stdlib\")\n{}",
-            hume_scripting::testing::eager_load_scm("core:lsp-install", None)
+            eager_load_source("core:lsp-install", None)
         ),
     );
 }
@@ -686,7 +686,7 @@ fn load_lsp(ed: &mut Editor, data_dir: &Path) {
         data_dir,
         &format!(
             "(load-plugin! \"core:stdlib\")\n{}",
-            hume_scripting::testing::eager_load_scm("core:lsp", None)
+            eager_load_source("core:lsp", None)
         ),
     );
 }
@@ -744,7 +744,7 @@ fn setup_plugin_editor_on(
     std::fs::write(&init_path, init_body).unwrap();
 
     let mut ed = editor_from(text);
-    let mut host = ScriptingHost::for_testing(&Dirs {
+    let mut host = bare_host(&Dirs {
         data: Some(dir.path().to_path_buf()),
         ..Dirs::none()
     });

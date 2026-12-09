@@ -414,7 +414,7 @@ fn d3_undo_restores_acting_pane_and_translates_others() {
         .head()
         .offset(),
         co(9),
-        "pane B selection translated by inverse CS (undo)"
+        "pane B selection translated by inverse CS (call! \"undo\")"
     );
 }
 

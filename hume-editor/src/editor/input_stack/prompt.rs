@@ -1,4 +1,4 @@
-//! The `Prompt` layer: a Steel `(prompt! …)` session's own minibuffer mode.
+//! The `Prompt` layer: a Scheme `(prompt! …)` session's own minibuffer mode.
 //! Distinct from `Command` despite sharing the `:` look: no history, no
 //! completion, no directory-descend special case. Exactly one
 //! `(callback text-or-#f)` call fires, on Confirm or on any cancel path.
@@ -105,14 +105,14 @@ impl Layer for PromptLayer {
     }
     /// Fires the callback with `#f` unconditionally, ignoring `why`,
     /// unlike every other minibuf-mode layer's `tear_down`, which never
-    /// fires a Steel callback (the file header's "exactly one call fires"
+    /// fires a script callback (the file header's "exactly one call fires"
     /// contract otherwise has no arm to rely on when this layer is removed
     /// incidentally: buried under a `Confirm`/`Picker` that a
     /// `close-*!`/Rust-internal retirement then truncates through). Unlike
     /// `PickerLayer::tear_down` (see its own doc), this one *is* also
     /// reached with `why == Removal::Explicit`: `push_mode_layer` replaces
     /// the current mode layer outright when a `:`/`/`/sift/`i` key (or the
-    /// Steel/hook/timer path behind any of those commands) lands while a
+    /// Scheme/hook/timer path behind any of those commands) lands while a
     /// `prompt!` session is open, naming this layer as `truncate_layers`'s
     /// own target. `#f` is the right answer either way, so `why` doesn't
     /// change what fires, only how it was reached. The explicit accept/
@@ -136,7 +136,7 @@ pub(in crate::editor) fn prompt_input(ed: &mut Editor, r: LayerRef, ev: InputEve
     }
 }
 
-/// Routes a `Prompt` layer's key for a Steel `(prompt! …)` session
+/// Routes a `Prompt` layer's key for a Scheme `(prompt! …)` session
 /// rather than a `:` command line: no history, no completion, no
 /// directory-descend special case. Exactly one `(callback text-or-#f)`
 /// call fires, on Confirm or on any of the cancel paths.

@@ -1,4 +1,4 @@
-//! Per-frame drain for in-flight background work with a Steel callback:
+//! Per-frame drain for in-flight background work with a script callback:
 //! `spawn-async!` jobs and `path-programs` scans. Arrival-driven, like the
 //! picker's spawned line source (`picker_source.rs`), with a drain call
 //! from `drain_async_sources`; its only deadline is a held listing report
@@ -25,11 +25,11 @@ const REPORT_INTERVAL: Duration = Duration::from_millis(100);
 /// for free on `:reload-config`: `ConfigState`'s wholesale rebuild drops
 /// the map, `SpawnedJob::drop` kills a child, and a dropped `Snapshots`
 /// stops its producer. That teardown is mandatory, not incidental: a
-/// callback belongs to the outgoing Steel engine and must never be invoked
+/// callback belongs to the outgoing script host and must never be invoked
 /// after it's gone, the same hazard `LspState::reset_config_state`
 /// documents for its own callback map.
 pub(in crate::editor) enum PendingJob {
-    /// In-flight work plus the Steel callback it reports to.
+    /// In-flight work plus the script callback it reports to.
     Live {
         work: AsyncWork,
         callback: hume_scripting::Callback,

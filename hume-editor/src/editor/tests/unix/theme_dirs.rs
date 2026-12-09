@@ -210,8 +210,7 @@ fn startup_without_sand_on_disk_uses_fallback() {
 fn startup_with_missing_configured_theme_uses_fallback_even_with_sand_on_disk() {
     let fixture = ThemeDirsFixture::new();
     fixture.write_runtime_theme("sand");
-    fixture
-        .write_init(r#"(with-handler (lambda (e) 0) (set-option! "theme" "no_such_theme_xyz"))"#);
+    fixture.write_init(r#"(guard (e (#t 0)) (set-option! "theme" "no_such_theme_xyz"))"#);
 
     let ed = fixture.started_editor();
 

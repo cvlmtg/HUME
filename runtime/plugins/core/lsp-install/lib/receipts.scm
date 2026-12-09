@@ -1,12 +1,5 @@
 ;;; core:lsp-install/receipts.scm — see README.md.
 
-(require "catalog.scm")
-
-(provide lsp-install/servers-dir lsp-install/server-dir
-         lsp-install/current-install lsp-install/build-new-install!
-         lsp-install/read-receipt
-         lsp-install/receipt-bin lsp-install/receipt-version lsp-install/receipt-env-dirs)
-
 (define (lsp-install/servers-dir) (path-join (data-dir) "servers"))
 (define (lsp-install/server-dir name) (path-join (lsp-install/servers-dir) name))
 (define (lsp-install/receipt-path folder) (path-join folder "receipt.scm"))
@@ -20,9 +13,8 @@
 ;;; `name`'s install numbers, oldest first.
 (define (lsp-install/installs name)
   (let ((dir (lsp-install/server-dir name)))
-    (if (path-exists? dir)
-        (sort (filter number? (map lsp-install/install-number (call! "stdlib/list-entries" dir)))
-              <)
+    (if (file-exists? dir)
+        (list-sort < (filter number? (map lsp-install/install-number (dir-entries dir))))
         '())))
 
 ;;; `(folder . receipt)` for `name`'s current install, its newest install folder with a
@@ -31,7 +23,7 @@
   (let loop ((installs (reverse (lsp-install/installs name))))
     (and (pair? installs)
          (let* ((folder  (path-join (lsp-install/server-dir name) (number->string (car installs))))
-                (receipt (with-handler (lambda (err) #f)
+                (receipt (guard (err (#t #f))
                            (read-data-file (lsp-install/receipt-path folder)))))
            (if receipt
                (cons folder receipt)
@@ -55,11 +47,16 @@
   (let ((field (assoc 'env-dirs receipt)))
     (if field (cdr field) '())))
 
+(define (lsp-install/replace-all s from to)
+  (string-join (string-split s from) to))
+
 (define (lsp-install/scheme-quote s)
-  (string-append "\"" (string-replace (string-replace s "\\" "\\\\") "\"" "\\\"") "\""))
+  (string-append "\""
+                 (lsp-install/replace-all (lsp-install/replace-all s "\\" "\\\\") "\"" "\\\"")
+                 "\""))
 
 (define (lsp-install/write-receipt! folder name version bin env-dirs)
-  (call! "stdlib/write-file!" (lsp-install/receipt-path folder)
+  (write-file! (lsp-install/receipt-path folder)
     (string-append "((name . " (lsp-install/scheme-quote name) ")"
                    " (version . " (lsp-install/scheme-quote version) ")"
                    " (bin . " (lsp-install/scheme-quote bin) ")"
@@ -77,17 +74,13 @@
   (let* ((dir       (lsp-install/server-dir name))
          (folder    (lsp-install/new-install-folder name))
          (installed
-           (with-handler
-             (lambda (err)
-               (with-handler
-                 (lambda (delete-err)
-                   (log! 'error (string-append "LSP: could not delete the failed install in "
-                                               folder ": " (error-text delete-err))))
-                 (call! "stdlib/delete-dir!" folder)
-                 (when (and (path-exists? dir) (null? (call! "stdlib/list-entries" dir)))
+           (guard (err (#t (guard (delete-err (#t (log! 'error (string-append "LSP: could not delete the failed install in "
+                                               folder ": " (error-text delete-err)))))
+                 (remove-dir! folder)
+                 (when (and (file-exists? dir) (null? (dir-entries dir)))
                    (remove-dir! dir)))
-               (raise-error err))
-             (create-directory! folder)
+               (raise err)))
+             (make-dir! folder)
              (let ((installed (build folder)))
                (lsp-install/write-receipt! folder name version (car installed) (cdr installed))
                installed))))
@@ -95,13 +88,11 @@
       (lambda (entry)
         (let ((path (path-join dir entry)))
           (unless (equal? path folder)
-            (with-handler
-              (lambda (err)
-                (log! 'warning (string-append "LSP: " name " is installed, but " path
+            (guard (err (#t (log! 'warning (string-append "LSP: " name " is installed, but " path
                                               " could not be deleted, the next :lsp-install of "
-                                              name " tries again: " (error-text err))))
-              (if (is-dir? path)
+                                              name " tries again: " (error-text err)))))
+              (if (dir? path)
                   (remove-dir! path)
-                  (delete-file! path))))))
-      (call! "stdlib/list-entries" dir))
+                  (delete-file path))))))
+      (dir-entries dir))
     (path-join folder (car installed))))

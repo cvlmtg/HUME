@@ -114,7 +114,7 @@ fn dot_repeats_a_commands_picker_through_the_closing_binding() {
     let mut ed = record_pk(
         tmp.path(),
         r#"(picker! pane (list (cons "a" "A"))
-             (hash "enter" (lambda (p token) (picker-close! token) (call! "replace" pane #\e))
+             (hashmap (make-default-comparator) "enter" (lambda (p token) (picker-close! token) (call! "replace" pane #\e))
                    "ctrl-t" (lambda (p token)
                      (picker-close! token)
                      (call! "replace" pane (string-ref p 0))
@@ -135,7 +135,7 @@ fn dot_repeats_the_closing_binding_before_its_close() {
     let mut ed = record_pk(
         tmp.path(),
         r#"(picker! pane (list (cons "a" "A"))
-             (hash "enter" (lambda (p token)
+             (hashmap (make-default-comparator) "enter" (lambda (p token)
                      (call! "replace" pane #\x)
                      (picker-close! token)
                      (call! "surround-add" pane #\[))))"#,
@@ -372,8 +372,8 @@ fn dot_refuses_a_pick_whose_key_is_unbound() {
         &format!(
             r#"(picker! pane (list (cons "a" "A"))
                  (if (= (buffer-cursor-line pane) 0)
-                     (hash "ctrl-t" (lambda (p token) (picker-close! token) ({PK_SELECT} p)))
-                     (hash)))"#
+                     (hashmap (make-default-comparator) "ctrl-t" (lambda (p token) (picker-close! token) ({PK_SELECT} p)))
+                     (hashmap (make-default-comparator))))"#
         ),
         &[key_ctrl('t')],
     );
@@ -397,7 +397,7 @@ fn dot_runs_the_rerun_commands_own_binding() {
         tmp.path(),
         r#"(let ((line (number->string (buffer-cursor-line pane))))
              (picker! pane (list (cons "a" "A"))
-               (hash "enter" (lambda (p token)
+               (hashmap (make-default-comparator) "enter" (lambda (p token)
                  (picker-close! token)
                  (call! "replace" pane (string-ref line 0))))))"#,
         &[key_enter()],
@@ -417,7 +417,7 @@ fn dot_skips_bindings_that_left_the_picker_open() {
     let mut ed = record_pk(
         tmp.path(),
         r#"(picker! pane (list (cons "a" #\a) (cons "b" #\b) (cons "c" #\c))
-             (hash "down" (lambda (c token) (picker-move! token 1) (call! "replace" pane #\x))
+             (hashmap (make-default-comparator) "down" (lambda (c token) (picker-move! token 1) (call! "replace" pane #\x))
                    "enter" (lambda (c token) (picker-close! token) (call! "replace" pane c))))"#,
         &[key_down(), key_down(), key_enter()],
     );
@@ -440,7 +440,7 @@ fn dot_repeats_a_close_no_binding_made_through_on_close_alone() {
            (define-command! "pk" ""
              (lambda (pane)
                (set! tok (picker! pane (list (cons "a" "A"))
-                 (hash "enter" (lambda (p token) (picker-close! token) (call! "replace" pane #\e)))
+                 (hashmap (make-default-comparator) "enter" (lambda (p token) (picker-close! token) (call! "replace" pane #\e)))
                  #:on-close (lambda () (call! "surround-add" pane #\()))))
              #:repeatable #t)
            (define-command! "close-it" "" (lambda () (picker-close! tok)))"#,
@@ -466,10 +466,10 @@ fn dot_repeats_a_chain_of_pickers() {
     let mut ed = record_pk(
         tmp.path(),
         r#"(picker! pane (list (cons "a" #\a) (cons "b" #\b))
-             (hash "enter" (lambda (first token)
+             (hashmap (make-default-comparator) "enter" (lambda (first token)
                (picker-close! token)
                (picker! pane (list (cons "paren" #\() (cons "bracket" #\[))
-                 (hash "down" (lambda (second token) (picker-move! token 1))
+                 (hashmap (make-default-comparator) "down" (lambda (second token) (picker-move! token 1))
                        "enter" (lambda (second token)
                          (picker-close! token)
                          (call! "replace" pane first)
@@ -499,7 +499,7 @@ fn a_repeatable_command_after_an_unrecorded_pickers_close_is_its_own_change() {
         r#"(define-command! "pick-op" ""
              (lambda (pane)
                (picker! pane (list (cons "delete" "delete"))
-                 (hash "enter" (lambda (name token) (picker-close! token) (call! name pane))))))"#,
+                 (hashmap (make-default-comparator) "enter" (lambda (name token) (picker-close! token) (call! name pane))))))"#,
     );
     ed.execute_keymap_command("pick-op", Count::typed(1), false);
     ed.settle();
@@ -526,7 +526,7 @@ fn a_repeatable_command_from_a_binding_that_leaves_the_picker_open_is_no_change(
         r#"(define-command! "pick-op" ""
              (lambda (pane)
                (picker! pane (list (cons "a" "A"))
-                 (hash "ctrl-r" (lambda (item token) (call! "replace" pane #\z))
+                 (hashmap (make-default-comparator) "ctrl-r" (lambda (item token) (call! "replace" pane #\z))
                        "esc" (lambda (item token) (picker-close! token))))))"#,
     );
     ed.feed_key(key('d'));

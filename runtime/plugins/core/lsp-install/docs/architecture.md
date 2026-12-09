@@ -1,6 +1,6 @@
 # core:lsp-install — Architecture
 
-Two entries share one set of libraries. `plugin.scm` registers what is installed and gives
+Two entries share one set of `lib/` files, which each includes. `plugin.scm` registers what is installed and gives
 the discovery hint; `commands.scm` adds the install pipeline and the commands. They meet at
 the install folders under `<data>/servers/`, which an install writes under the install lock
 and the registration scan reads.

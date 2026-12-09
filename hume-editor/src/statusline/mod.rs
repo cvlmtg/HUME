@@ -43,7 +43,7 @@ pub(crate) fn text_area(statusline: Rect) -> Rect {
 /// there is no special chrome. You control the layout by choosing which
 /// elements appear in each section and in what order.
 ///
-/// The Steel scripting layer constructs [`StatusLineConfig`] values at
+/// The Scheme scripting layer constructs [`StatusLineConfig`] values at
 /// runtime; this enum is the wire format for those configurations.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StatusElement {
@@ -110,7 +110,7 @@ pub enum StatusElement {
     /// Diagnostic counts for the focused buffer: `"✘ 3 ⚠ 12"`, empty when
     /// both counts are zero. Reads the diagnostics store directly in
     /// Rust. The statusline renders every frame, so this never goes
-    /// through Steel's `(diagnostic-counts …)` builtin (that one is for
+    /// through the `(diagnostic-counts …)` builtin (that one is for
     /// plugins, not the render path).
     Diagnostics,
     /// A plugin-defined element, named by `(set-statusline-text! pane source
@@ -120,7 +120,7 @@ pub enum StatusElement {
     ///
     /// Renders the focused buffer's last-pushed text for `name`, or empty
     /// if nothing has been pushed yet: same "absent = empty" convention as
-    /// every other element. Steel is never called on the render path (see
+    /// every other element. Scheme is never called on the render path (see
     /// `Diagnostics`'s doc above); this element only ever reads the cache
     /// `set-statusline-text!` already wrote.
     Custom(Box<str>),
@@ -398,7 +398,7 @@ impl hume_engine::providers::ChromeProvider for HumeStatusline<'_> {
         // An open confirm overlay (disk-change reload, …) owns the whole
         // row when it's still the one driving the keyboard. `EditorState::
         // confirm()` reads `Some` only while the confirm is `top()`: a
-        // Steel-initiated push (a timer's `prompt!`) can otherwise land
+        // script-initiated push (a timer's `prompt!`) can otherwise land
         // above it without truncating it (`push_mode_layer` only truncates
         // the outgoing *mode* layer, never an overlay sitting on `Base`),
         // and rendering a buried confirm's row while the minibuffer above

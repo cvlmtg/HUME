@@ -1,8 +1,5 @@
 ;;; core:lsp/goto.scm — goto family and references. See docs/features.md.
 
-(require "helpers.scm")
-(require "locations.scm")
-
 ;; Shared by all four goto-family methods and `lsp/references` below. `shape`
 ;; maps position params to the request's params. See docs/features.md, "Goto
 ;; and references".
@@ -20,12 +17,12 @@
             (lambda (results)
               (let* ((locations (lsp/answer-locations results))
                      (merged (lsp-locations->merged-places locations))
-                     (places (hash-ref merged 'places)))
-                (lsp/report-skipped! what (hash-ref merged 'skipped))
+                     (places (hashmap-ref merged 'places)))
+                (lsp/report-skipped! what (hashmap-ref merged 'skipped))
                 (cond
                   ((null? places) (lsp/report-not-found! locations not-found-msg))
                   ((and (not always-drawer?) (null? (cdr places)))
-                   (lsp/jump-to! (hash-ref (car places) 'location)))
+                   (lsp/jump-to! (hashmap-ref (car places) 'location)))
                   (else (lsp/show-locations! pane tracked places method shape not-found-msg))))))
           #:require-focus require-focus
           #:tracked tracked)))
@@ -48,7 +45,7 @@
 ;; ── References ───────────────────────────────────────────────────────────
 
 (define (lsp/references-params params)
-  (hash-insert params "context" (hash "includeDeclaration" #t)))
+  (hashmap-set params "context" (hashmap (make-default-comparator) "includeDeclaration" #t)))
 
 (define-command! "lsp/references" "List references to the symbol under the cursor."
   (lambda (pane)

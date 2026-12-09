@@ -6,7 +6,7 @@ use std::io;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 fn dirty_file_editor(dir: &tempfile::TempDir, content: &str) -> Editor {
-    let mut ed = editor_with_path(content, &dir.path().join("foo.txt"));
+    let mut ed = editor_with_path(content, dir.path().join("foo.txt"));
     dirty_focused(&mut ed);
     ed
 }
@@ -86,7 +86,7 @@ fn the_crash_report_names_dumps_then_queued_worker_panics() {
 #[test]
 fn panic_does_not_dump_a_clean_buffer() {
     let dir = tempfile::tempdir().unwrap();
-    let mut ed = editor_with_path("hello\n", &dir.path().join("foo.txt"));
+    let mut ed = editor_with_path("hello\n", dir.path().join("foo.txt"));
 
     panic_inside(&mut ed);
 
@@ -265,7 +265,7 @@ fn a_normal_exit_is_not_dumped() {
 #[test]
 fn an_abnormal_exit_leaves_a_clean_buffer_alone() {
     let dir = tempfile::tempdir().unwrap();
-    let mut ed = editor_with_path("hello\n", &dir.path().join("foo.txt"));
+    let mut ed = editor_with_path("hello\n", dir.path().join("foo.txt"));
     ed.attach_terminate_flag(signalled(143));
 
     let outcomes = ed.dump_if_abnormal_exit(&Ok(()), None);

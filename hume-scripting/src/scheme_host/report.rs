@@ -8,6 +8,8 @@ use hume_rope::grapheme::str_grapheme_col;
 use hume_rope::width::ELLIPSIS;
 use hume_scheme::{Error, Heap, PrintMode, Printed, Value, print};
 
+use super::libraries::embedded_source;
+
 /// How many bytes of printed text all the irritants of one error share.
 const IRRITANT_LIMIT: usize = 4096;
 
@@ -64,17 +66,24 @@ pub(super) fn error_line(heap: &Heap, error: &Error) -> String {
 ///
 /// 1. the [`message_line`] of the error.
 /// 2. `source:line:column` of the innermost backtrace entry that has a
-///    position, the column counted in grapheme clusters.
+///    position in the script's own code, the column counted in grapheme
+///    clusters. An error raised under a procedure of a library compiled
+///    into HUME (`call!`, `load-plugin!`) is thereby placed at the script's
+///    call of it. When no entry lies outside those libraries, the innermost
+///    one with a position stands.
 /// 3. the text of that line.
 ///
 /// An error with no positioned entry has the first line alone.
 pub(super) fn report(heap: &Heap, error: &Error) -> String {
     let mut text = error_line(heap, error);
-    let positioned = error
-        .backtrace()
-        .iter()
-        .find_map(|location| Some((location.source_name(), location.position()?)));
-    if let Some((source, position)) = positioned {
+    let positioned = |own: bool| {
+        error.backtrace().iter().find_map(|location| {
+            let source = location.source_name();
+            (!own || !embedded_source(source)).then_some(())?;
+            Some((source, location.position()?))
+        })
+    };
+    if let Some((source, position)) = positioned(true).or_else(|| positioned(false)) {
         let column = str_grapheme_col(position.line_text, CharCol::new(position.column - 1));
         text.push_str(&format!(
             "\n{}:{}:{}\n{}",

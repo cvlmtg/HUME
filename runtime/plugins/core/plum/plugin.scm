@@ -1,3 +1,5 @@
 ;;; core:plum — see README.md.
 
-(require "lib/plugins.scm")
+(include "lib/helpers.scm")
+(include "lib/plugins.scm")
+

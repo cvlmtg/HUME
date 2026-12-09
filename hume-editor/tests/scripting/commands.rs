@@ -121,7 +121,7 @@ fn load_plugin_malformed_name_errors() {
 }
 
 /// `(declared-plugins)` must include `core:*` names. PLUM's
-/// never-install-core filter lives in Steel (`plum/missing-plugins`), not in
+/// never-install-core filter lives in Scheme (`plum/missing-plugins`), not in
 /// this builtin. No runtime dir is set, so the declare's own disk-resolution
 /// logs an absent-core error and no-ops the activation, but the plugin
 /// is recorded unconditionally before that check runs (see `declare_plugin`),
@@ -163,7 +163,7 @@ fn declared_plugins_includes_core_plugins() {
 
 // ── configure-statusline! ─────────────────────────────────────────────────
 
-fn host_with_prelude(mock: &mut MockHost) -> ScriptingHost {
+fn host_with_prelude(mock: &mut MockHost) -> SchemeHost {
     let mut h = host();
     h.eval_source(&real_prelude_source(), mock)
         .expect("evaluating the prelude failed");
@@ -292,8 +292,8 @@ fn configure_statusline_reads_back_as_the_sections_written() {
     h.eval_source(
         r#"(configure-statusline! '("Mode" "FileName") '() '("Position"))
            (unless (equal? (get-option "statusline")
-                           (hash 'left '("Mode" "FileName") 'center '() 'right '("Position")))
-             (error (to-string (get-option "statusline"))))"#,
+                           (hashmap (make-default-comparator) 'left '("Mode" "FileName") 'center '() 'right '("Position")))
+             (error (text-of (get-option "statusline"))))"#,
         &mut mock,
     )
     .unwrap();
@@ -306,7 +306,7 @@ fn set_option_statusline_takes_the_hash_get_option_returns() {
     let mut h = host();
 
     h.eval_source(
-        r#"(set-option! "statusline" (hash 'left '("Mode") 'center '("Cwd") 'right '()))"#,
+        r#"(set-option! "statusline" (hashmap (make-default-comparator) 'left '("Mode") 'center '("Cwd") 'right '()))"#,
         &mut mock,
     )
     .unwrap();
@@ -339,7 +339,7 @@ fn a_statusline_hash_needs_all_three_sections() {
 
     let err = h
         .eval_source(
-            r#"(set-option! "statusline" (hash 'left '("Mode") 'right '()))"#,
+            r#"(set-option! "statusline" (hashmap (make-default-comparator) 'left '("Mode") 'right '()))"#,
             &mut mock,
         )
         .unwrap_err();
@@ -353,7 +353,7 @@ fn only_the_statusline_takes_a_sections_hash() {
 
     let err = h
         .eval_source(
-            r#"(set-option! "theme" (hash 'left '() 'center '() 'right '()))"#,
+            r#"(set-option! "theme" (hashmap (make-default-comparator) 'left '() 'center '() 'right '()))"#,
             &mut mock,
         )
         .unwrap_err();
@@ -384,32 +384,12 @@ fn command_plugin_unknown_returns_hume() {
     let mut h = host();
     let mut mock = MockHost::new();
 
-    let owner = h.eval_source_for_value(r#"(command-plugin "move-right")"#, &mut mock);
+    let owner = h
+        .eval_source_for_value(r#"(command-plugin "move-right")"#, &mut mock)
+        .map(|owner| h.read_for_test(&owner));
     assert!(
-        matches!(owner.as_ref().map(Rooted::read_for_test), Ok(ScriptValue::String(s)) if s == "hume"),
+        matches!(&owner, Ok(ScriptValue::String(s)) if s == "hume"),
         "a native command must report \"hume\"; got: {owner:?}"
-    );
-}
-
-// ── define-command! — no extendable flag ─────────────────────────────────
-// All script commands participate in Ctrl-key one-shot extend; the body
-// receives `extend` as a lambda arg. There is no separate define-command-extend!.
-
-/// `define-command!` registers the command; `define-command-extend!` does not
-/// exist. Verifies calling it produces a Steel FreeIdentifier error, not a
-/// recognised builtin.
-#[test]
-fn define_command_extend_builtin_removed() {
-    let mut h = host();
-    let mut mock = MockHost::new();
-
-    let result = h.eval_source(
-        r#"(define-command-extend! "ext-cmd" "doc" (lambda () (+ 1 0)))"#,
-        &mut mock,
-    );
-    assert!(
-        result.is_err(),
-        "define-command-extend! must be gone; expected an error, got Ok"
     );
 }
 
@@ -482,7 +462,7 @@ fn define_command_repeatable_sets_flag() {
     );
 }
 
-/// `#:repeatable #t` and `#:inline-output #t` together must raise a Steel error
+/// `#:repeatable #t` and `#:inline-output #t` together must raise a script error
 /// and must not register the command.
 #[test]
 fn repeatable_and_inline_output_mutually_exclusive() {

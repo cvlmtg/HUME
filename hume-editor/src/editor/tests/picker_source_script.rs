@@ -1,4 +1,4 @@
-// The Steel surface for `picker-source-spawn!`.
+// The script surface for `picker-source-spawn!`.
 // Portable half: the token gate, the empty-cmd/spawn-failure raise paths;
 // none of these ever actually spawn a live child, so they need no `sh`.
 // See `tests/unix/picker_source_script.rs` for the real-spawn end-to-end
@@ -19,9 +19,9 @@ fn stale_token_returns_false_without_spawning() {
         r#"
         (define tok #f)
         (define-typed-command! "go" "" (lambda (pane)
-          (set! tok (picker! pane '() (test-picker-keys (lambda (x) (log! 'info (to-string x))))))))
+          (set! tok (picker! pane '() (test-picker-keys (lambda (x) (log! 'info (text-of x))))))))
         (define-command! "spawn-stale" "" (lambda ()
-          (log! 'info (to-string
+          (log! 'info (text-of
             (picker-source-spawn! (+ tok 1) "definitely-not-a-real-binary-xyz" '())))))
         "#,
     );
@@ -30,7 +30,7 @@ fn stale_token_returns_false_without_spawning() {
 
     assert_eq!(
         ed.state.status_msg.text().unwrap().to_owned(),
-        "#false",
+        "#f",
         "a stale token must return #f, not raise; the bogus binary name proves nothing was spawned"
     );
     assert!(
@@ -43,12 +43,12 @@ fn stale_token_returns_false_without_spawning() {
 fn no_open_picker_returns_false_without_spawning() {
     let (mut ed, _tmp) = editor_with(
         r#"(define-command! "spawn-none" "" (lambda ()
-             (log! 'info (to-string
+             (log! 'info (text-of
                (picker-source-spawn! 1 "definitely-not-a-real-binary-xyz" '())))))"#,
     );
     call(&mut ed, "spawn-none");
 
-    assert_eq!(ed.state.status_msg.text().unwrap().to_owned(), "#false");
+    assert_eq!(ed.state.status_msg.text().unwrap().to_owned(), "#f");
     assert!(ed.state.input.picker().is_none());
 }
 
@@ -58,7 +58,7 @@ fn spawn_failure_raises_and_leaves_the_picker_open() {
         r#"
         (define tok #f)
         (define-typed-command! "go" "" (lambda (pane)
-          (set! tok (picker! pane '() (test-picker-keys (lambda (x) (void)))))))
+          (set! tok (picker! pane '() (test-picker-keys (lambda (x) (if #f #f)))))))
         (define-command! "spawn-bad" "" (lambda ()
           (picker-source-spawn! tok "definitely-not-a-real-binary-xyz" '())))
         "#,
@@ -83,7 +83,7 @@ fn empty_cmd_raises_naming_the_arg() {
         r#"
         (define tok #f)
         (define-typed-command! "go" "" (lambda (pane)
-          (set! tok (picker! pane '() (test-picker-keys (lambda (x) (void)))))))
+          (set! tok (picker! pane '() (test-picker-keys (lambda (x) (if #f #f)))))))
         (define-command! "spawn-empty" "" (lambda ()
           (picker-source-spawn! tok "" '())))
         "#,
@@ -110,7 +110,7 @@ fn ok_exit_codes_rejects_a_value_outside_i32_range() {
         r#"
         (define tok #f)
         (define-typed-command! "go" "" (lambda (pane)
-          (set! tok (picker! pane '() (test-picker-keys (lambda (x) (void)))))))
+          (set! tok (picker! pane '() (test-picker-keys (lambda (x) (if #f #f)))))))
         (define-command! "spawn-it" "" (lambda ()
           (picker-source-spawn! tok "definitely-not-a-real-binary-xyz" '()
             #:ok-exit-codes (list 4294967297))))
@@ -121,7 +121,7 @@ fn ok_exit_codes_rejects_a_value_outside_i32_range() {
 
     let msg = ed.state.status_msg.text().unwrap_or_default().to_owned();
     assert!(
-        msg.contains("ok-exit-codes") && msg.contains("range"),
+        msg.contains("#:ok-exit-codes: expected a list of exact integers within 32 bits"),
         "error should name the offending argument, got {msg:?}"
     );
     assert!(

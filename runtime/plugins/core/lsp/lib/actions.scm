@@ -1,14 +1,13 @@
 ;;; core:lsp/actions.scm — textDocument/codeAction. See docs/features.md.
 
-(require "helpers.scm")
-
 (define lsp/no-edit-message "Code action has no edit or command")
 
 ;; `server` produced the action: its resolve and command go back to it.
 (define (lsp/exec-command pane server cmd-obj)
   (lsp-request! pane "workspace/executeCommand"
-    (hash "command" (json-ref cmd-obj "command")
-          "arguments" (json-ref-or cmd-obj (list) "arguments"))
+    (hashmap (make-default-comparator)
+             "command" (json-ref cmd-obj "command")
+             "arguments" (json-ref-or cmd-obj (list) "arguments"))
     (lambda (err res) (when err (lsp/report-error! "code action" err)))
     #:to server
     #:allow-stale #t))
@@ -25,7 +24,7 @@
          (lambda (err resolved)
            (cond
              (err (lsp/report-error! "code action" err))
-             ((void? resolved) (log! 'info lsp/no-edit-message))
+             ((eq? resolved 'null) (log! 'info lsp/no-edit-message))
              (else (lsp/run-action pane server resolved gen #:resolved? #t))))
          #:to server
          #:allow-stale #t
@@ -36,26 +35,27 @@
 (define (lsp/code-action-params base servers diags)
   (map (lambda (server)
          (cons server
-               (hash-insert base "context"
-                 (hash "diagnostics"
-                       (map (lambda (d) (hash-ref d 'raw))
-                            (filter (lambda (d) (equal? (hash-ref d 'server) server)) diags))
-                       "triggerKind" 1))))
+               (hashmap-set base "context"
+                 (hashmap (make-default-comparator)
+                          "diagnostics"
+                          (map (lambda (d) (hashmap-ref d 'raw))
+                               (filter (lambda (d) (equal? (hashmap-ref d 'server) server)) diags))
+                          "triggerKind" 1))))
        servers))
 
 ;; `(server . action)` for every enabled action, in server order.
 (define (lsp/offered-actions results)
-  (call! "stdlib/concat"
+  (concatenate
     (map (lambda (r)
-           (map (lambda (a) (cons (hash-ref r 'server) a))
+           (map (lambda (a) (cons (hashmap-ref r 'server) a))
                 (filter (lambda (a) (not (json-ref-or a #f "disabled")))
-                        (json-list (hash-ref r 'result)))))
+                        (json-list (hashmap-ref r 'result)))))
          (lsp/answered results))))
 
 ;; An action's menu row: its title, followed by its server's name when more
 ;; than one server offered actions.
 (define (lsp/action-row offered)
-  (let ((several (call! "stdlib/find"
+  (let ((several (find
                         (lambda (entry) (not (equal? (car entry) (car (car offered)))))
                         offered)))
     (lambda (entry)
@@ -70,7 +70,7 @@
       (lambda (servers)
         (let* ((gen (buffer-generation pane))
                (base (lsp-primary-range-params pane))
-               (diags (diagnostics-for-buffer pane #:range (hash-ref base "range"))))
+               (diags (diagnostics-for-buffer pane #:range (hashmap-ref base "range"))))
           (lsp-request-all! pane "textDocument/codeAction"
             (lsp/code-action-params base servers diags)
             (lsp/on-answers "code action"

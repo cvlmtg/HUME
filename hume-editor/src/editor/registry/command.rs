@@ -197,7 +197,7 @@ pub(in crate::editor) struct CmdMeta {
     pub aligns_view: bool,
     /// Whether only a key may run this command, so a script's `call!`
     /// refuses it. `true` only for `repeat-last-action`: replaying a change
-    /// needs the Steel engine, which a `call!` from Steel runs inside, so
+    /// needs the script host, which a `call!` from Scheme runs inside, so
     /// the replay waits for the end of the keypress and would run after the
     /// script's own later calls.
     pub key_only: bool,
@@ -276,7 +276,7 @@ pub(in crate::editor) enum StructuralBody {
 pub(in crate::editor) enum MappableCommand {
     /// A command implemented in Rust.
     Native(NativeCommand),
-    /// A command implemented as a Steel (Scheme) lambda.
+    /// A command implemented as a Scheme lambda.
     ScriptBacked(ScriptCommand),
     /// A placeholder for a lazy plugin command that has not yet been loaded.
     ///
@@ -333,7 +333,7 @@ impl MappableCommand {
     }
 
     /// Whether this command runs synchronously in Rust rather than through
-    /// the Steel dispatch queue.
+    /// the script dispatch queue.
     pub(in crate::editor) fn is_native(&self) -> bool {
         match self {
             Self::Native(_) => true,
@@ -341,7 +341,7 @@ impl MappableCommand {
         }
     }
 
-    /// Whether a Ctrl-key may run this command as a one-shot extend. A Steel
+    /// Whether a Ctrl-key may run this command as a one-shot extend. A Scheme
     /// command always may: its lambda receives `extend` as its third
     /// argument, after pane and count.
     pub(in crate::editor) fn is_extendable(&self) -> bool {
@@ -529,11 +529,11 @@ impl NativeCommand {
     }
 }
 
-/// A command implemented as a Steel (Scheme) lambda.
+/// A command implemented as a Scheme lambda.
 ///
-/// Dispatched by [`hume_scripting::ScriptingHost::call_script_cmd`], which
-/// applies `body.proc` directly; `call!` reaches it through
-/// `%dispatch-command!`, which applies it inside the VM.
+/// Dispatched by [`hume_scripting::SchemeHost::call_script_cmd`], which
+/// applies `body.proc` directly; `call!` applies it inside the run that
+/// called it.
 ///
 /// Every script command is extendable (a Ctrl-key passes `extend = #t`).
 /// Dot-repeat is opt-in via `#:repeatable #t` in `(define-command! …)`.
@@ -601,7 +601,7 @@ pub(in crate::editor) struct TypedCommand {
     pub aliases: &'static [&'static str],
     pub body: TypedBody,
     /// The name of this command's `:` argument-completion source in
-    /// `completion::SourceRegistry`, looked up at completion time so a Steel
+    /// `completion::SourceRegistry`, looked up at completion time so a Scheme
     /// typed command's `#:complete` can name a native or script-registered
     /// source. A name with no source logs only a `Severity::Trace` line; a
     /// built-in names its source through the constant beside that source's
@@ -622,7 +622,7 @@ pub(in crate::editor) enum ArgExpansion {
 }
 
 /// How a [`TypedCommand`] executes when dispatched from `:`. A typed command
-/// has no bare Steel binding: `Script`/`Lazy` mean its body is a Steel lambda
+/// has no bare Scheme binding: `Script`/`Lazy` mean its body is a Scheme lambda
 /// from `(define-typed-command! …)`, run only from the `:` line.
 pub(in crate::editor) enum TypedBody {
     /// A command implemented in Rust. Receives the editor, the pane focused
@@ -631,7 +631,7 @@ pub(in crate::editor) enum TypedBody {
     /// [`NativeTyped`] shape takes.
     ///
     /// It takes `&mut Editor` rather than an `EditorCmd`'s split borrows: it
-    /// never runs while the Steel engine is borrowed, and `:e` and
+    /// never runs while the script host is borrowed, and `:e` and
     /// `:set buffer language=` need the shell-level `scripting` field.
     Native {
         native: NativeTyped,

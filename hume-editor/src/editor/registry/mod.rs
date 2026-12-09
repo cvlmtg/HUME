@@ -239,27 +239,10 @@ impl CommandRegistry {
 
     /// Iterate over the canonical names of every registered typed command
     /// (not aliases), each spelled as it was registered. Feeds `:` Tab
-    /// completion (`complete_command`), the typed-only counterpart of
-    /// [`Self::native_mappable_names`].
+    /// completion (`complete_command`).
     pub(in crate::editor) fn typed_names(&self) -> impl Iterator<Item = &str> {
         self.commands.values().filter_map(|v| match v {
             Command::Typed(cmd) => Some(cmd.name.as_ref()),
-            _ => None,
-        })
-    }
-
-    /// Iterate over the names of native mappable commands a script can
-    /// reach: `Motion`, `Selection`, `Edit`, and `EditorCmd` variants that
-    /// are not key-only.
-    ///
-    /// Excludes `ScriptBacked`, `Lazy` (plugin commands), `TypedCommand`
-    /// (`:` command-line only), and key-only entries. Used to pre-register
-    /// bare command bindings in the Steel engine so `(move-left)` etc.
-    /// compile without a `FreeIdentifier` error, which is also what
-    /// `command-exists?` finds.
-    pub(in crate::editor) fn native_mappable_names(&self) -> impl Iterator<Item = &str> {
-        self.commands.iter().filter_map(|(k, v)| match v {
-            Command::Mappable(cmd) if cmd.is_native() && cmd.runs_from_script() => Some(k.as_ref()),
             _ => None,
         })
     }
@@ -287,8 +270,8 @@ impl CommandRegistry {
     /// has no pending mappable activation, even when a typed stub of the
     /// same name exists.
     ///
-    /// Used only by `%lazy-command-owner` (the `call!`/`%dispatch-command!`
-    /// lazy-activation check): `call!` can never reach a typed command, so
+    /// Used only by `%lazy-command-owner` (`call!`'s lazy-activation
+    /// check): `call!` can never reach a typed command, so
     /// that path must not see a typed-only stub as activatable. Every other
     /// caller wants [`Self::lazy_owner`]'s kind-agnostic answer.
     pub(in crate::editor) fn lazy_mappable_owner(

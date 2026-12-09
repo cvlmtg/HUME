@@ -1,6 +1,6 @@
 //! The disk-change confirm layer: a reusable native yes/no confirmation
 //! overlay, rendered in the statusline row. See [`ConfirmLayer`]'s own doc
-//! for why it's Rust-native rather than a Steel-facing primitive like the
+//! for why it's Rust-native rather than a script-facing primitive like the
 //! other overlay layers.
 
 use termina::event::{KeyCode, Modifiers};
@@ -106,10 +106,10 @@ impl ConfirmAction {
 /// A reusable native yes/no confirmation overlay, rendered in the
 /// statusline row.
 ///
-/// Unlike [`super::menu::MenuLayer`] (a Steel-facing `(show-menu! …)`
+/// Unlike [`super::menu::MenuLayer`] (a script-facing `(show-menu! …)`
 /// primitive with a script callback), a confirm is Rust-native: its
 /// action is a plain enum of `fn` pointers, with no closure capturing `&mut
-/// Editor` and no round-trip through the scripting VM. It exists for
+/// Editor` and no round-trip through a script. It exists for
 /// editor-internal questions: a disk-change reload and a crash-dump restore.
 ///
 /// Each `action` variant owns its choices ([`ConfirmAction::choices`]), each

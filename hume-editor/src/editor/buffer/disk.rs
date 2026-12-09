@@ -249,7 +249,7 @@ impl Editor {
     /// Re-read `bid` from disk and reload it in place: the confirm's
     /// `[r]eload` answer.
     ///
-    /// The confirm opens only for the focused buffer, but async Steel work
+    /// The confirm opens only for the focused buffer, but async script work
     /// drained in `prepare_frame` can move focus before the user answers,
     /// without the input dispatch that dismisses the confirm. This then warns
     /// instead of reloading a buffer that is no longer focused, and does

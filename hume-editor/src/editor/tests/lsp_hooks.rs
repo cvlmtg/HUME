@@ -8,7 +8,6 @@ use super::lsp_rig::{LspRig, RUST_ANALYZER, RigSpec, answering};
 use super::*;
 use hume_lsp::backend::ServerId;
 use hume_lsp::test_util::RecordingLspBackend;
-use hume_scripting::ScriptingHost;
 
 /// `src/main.rs` holding `abcdef`, its one server still `Starting`, with
 /// `hooks` evaluated before the file opens.
@@ -247,7 +246,7 @@ fn on_viewport_change_debounces_a_scroll_burst_into_one_fire() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[a]>bcdef\n");
     ed.state.settings.hook_viewport_debounce_ms = 0;
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
@@ -276,7 +275,7 @@ fn on_viewport_change_debounces_a_scroll_burst_into_one_fire() {
 /// Registers an `on-viewport-change` hook that bumps `indent-width` once per
 /// fire, so a test reads the fire count off the buffer's override.
 fn count_viewport_fires(ed: &mut Editor, dir: &Path) {
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         ed,
         &mut host,
@@ -333,7 +332,7 @@ fn on_trigger_char_fires_only_for_registered_chars_in_insert_mode_after_insertio
     let bid = ed.focused_buffer_id();
     let lang = ed.state.config.languages.intern("rust");
     ed.state.buffers.get_mut(bid).language = Some(lang);
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
@@ -388,7 +387,7 @@ fn on_trigger_char_does_not_fire_in_normal_mode() {
     let bid = ed.focused_buffer_id();
     let lang = ed.state.config.languages.intern("rust");
     ed.state.buffers.get_mut(bid).language = Some(lang);
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
@@ -620,7 +619,7 @@ fn a_filter_change_clears_the_attachments_triggers_and_refires_attach() {
         &tmp,
         r#"(register-hook! 'on-lsp-attach (lambda (pane server)
              (log! 'warning "attach")
-             (when (member server (hash-ref (lsp-route pane #:feature 'hover) 'servers))
+             (when (member server (hashmap-ref (lsp-route pane #:feature 'hover) 'servers))
                (set-attachment-hook-triggers! pane "test" server 'diagnostics '(#\.)))))"#,
         backend,
     );
@@ -631,7 +630,7 @@ fn a_filter_change_clears_the_attachments_triggers_and_refires_attach() {
 
     rig.eval(
         r#"(set-language-servers! "rust"
-             (list (hash 'name "rust-analyzer" 'except-features '(hover))))"#,
+             (list (hashmap (make-default-comparator) 'name "rust-analyzer" 'except-features '(hover))))"#,
     );
     rig.ed.settle();
 

@@ -1,4 +1,4 @@
-//! `(paste-text! pane text)`: the Steel builtin that pastes `text` into
+//! `(paste-text! pane text)`: the builtin that pastes `text` into
 //! whatever has focus, through the same path a terminal paste takes.
 
 use super::*;

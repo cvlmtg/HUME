@@ -1,4 +1,4 @@
-//! Steel's requests and notifications: routed among the buffer's servers
+//! Scheme's requests and notifications: routed among the buffer's servers
 //! when sent, serialized for each one, and answered through a [`Delivery`]
 //! whose callback runs once every server it went to has answered, failed or
 //! timed out. `lsp-request!` and `lsp-request-all!` are the two ways a
@@ -117,7 +117,7 @@ impl Slot {
 
 /// What a delivery calls back once its last slot is filled.
 enum Responder {
-    /// A Steel callback, given `(err result)` or `(err results)` by mode,
+    /// A script callback, given `(err result)` or `(err results)` by mode,
     /// and the request's hold on its `#:tracked` position, dropped once the
     /// callback has run or will never run.
     Script {

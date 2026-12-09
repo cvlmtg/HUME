@@ -24,14 +24,14 @@ fn node(id: usize, parent: Option<usize>, age_secs: u64, current: bool, saved: b
     }
 }
 
-/// A Scheme list of the `(buffer-undo-tree pane)` hashes for `nodes`.
+/// A Scheme list of the `(buffer-undo-tree pane)` hashmaps for `nodes`.
 fn scheme_nodes(nodes: &[UndoNode]) -> String {
-    let hashes: Vec<String> = nodes
+    let hashmaps: Vec<String> = nodes
         .iter()
         .map(|n| {
             let parent = n.parent.map_or("#f".to_string(), |p| p.to_string());
             format!(
-                "(hash 'id {} 'parent {parent} 'age-secs {} 'current? {} 'saved? {})",
+                "(hashmap (make-default-comparator) 'id {} 'parent {parent} 'age-secs {} 'current? {} 'saved? {})",
                 n.id,
                 n.age_secs,
                 if n.current { "#t" } else { "#f" },
@@ -39,7 +39,7 @@ fn scheme_nodes(nodes: &[UndoNode]) -> String {
             )
         })
         .collect();
-    format!("(list {})", hashes.join(" "))
+    format!("(list {})", hashmaps.join(" "))
 }
 
 /// The drawer rows `undotree/render` produces for `nodes`, joined by newlines.
@@ -48,7 +48,7 @@ fn rendered_rows(nodes: &[UndoNode]) -> String {
 }
 
 /// [`rendered_rows`], with `earlier` rendered first, in order, in the same
-/// Steel VM.
+/// interpreter.
 fn rendered_rows_after(earlier: &[&[UndoNode]], nodes: &[UndoNode]) -> String {
     let guard = RuntimeDirs::new();
     let plugin_dir = guard.runtime.path().join("plugins/core/undotree-probe");
@@ -57,13 +57,13 @@ fn rendered_rows_after(earlier: &[&[UndoNode]], nodes: &[UndoNode]) -> String {
         .map(|nodes| format!("(undotree/render {})", scheme_nodes(nodes)))
         .collect();
     let probe = format!(
-        r#"(require "render.scm")
+        r#"(include "render.scm")
 (define-command! "undotree-probe" "Show the rendered rows of a literal node list."
   (lambda (pane)
     {}
     (let ([rendered (undotree/render {})])
-      (show-drawer-list! pane (hash-ref rendered 'nodes) (lambda (i tok) (begin))
-                         #:render (hash-ref rendered 'render)))))"#,
+      (show-drawer-list! pane (hashmap-ref rendered 'nodes) (lambda (i tok) (if #f #f))
+                         #:render (hashmap-ref rendered 'render)))))"#,
         earlier.join("\n    "),
         scheme_nodes(nodes)
     );
@@ -186,10 +186,10 @@ fn next_change_secs(ages: &[u64]) -> String {
         .map(|(id, &age)| node(id, id.checked_sub(1), age, id == 0, false))
         .collect();
     let probe = format!(
-        r#"(require "render.scm")
+        r#"(include "render.scm")
 (define-command! "undotree-probe" "Trace the seconds to the next age label change."
   (lambda (pane)
-    (log! 'trace (number->string (hash-ref (undotree/render {}) 'next-change-secs)))))"#,
+    (log! 'trace (number->string (hashmap-ref (undotree/render {}) 'next-change-secs)))))"#,
         scheme_nodes(&nodes)
     );
     write_core_plugin(&guard, "undotree-probe", &probe);
@@ -294,11 +294,7 @@ fn setup(tmp: &Path) -> (Editor, RealRuntimeDirs) {
     let guard = RealRuntimeDirs::new();
     let mut ed = editor_from("-[h]>ello\n");
     ed.state.dirs = guard.dirs();
-    run(
-        &mut ed,
-        tmp,
-        &hume_scripting::testing::eager_load_scm("core:undotree", None),
-    );
+    run(&mut ed, tmp, &eager_load_source("core:undotree", None));
     ed.settle();
     (ed, guard)
 }
@@ -554,8 +550,8 @@ fn setup_with_git_diff(tmp: &Path) -> (Editor, RealRuntimeDirs) {
     ed.state.dirs = guard.dirs();
     let load = format!(
         "(load-plugin! \"core:stdlib\")\n{}\n{}",
-        hume_scripting::testing::eager_load_scm("core:git-diff", None),
-        hume_scripting::testing::eager_load_scm("core:undotree", None),
+        eager_load_source("core:git-diff", None),
+        eager_load_source("core:undotree", None),
     );
     run(&mut ed, tmp, &load);
     ed.settle();
@@ -771,8 +767,8 @@ fn undotree_session_ends_when_clearing_the_diff_raises() {
     ed.state.dirs = guard.dirs();
     let load = format!(
         "(load-plugin! \"core:stdlib\")\n{}\n{}",
-        hume_scripting::testing::eager_load_scm("core:git-diff", None),
-        hume_scripting::testing::eager_load_scm("core:undotree", None),
+        eager_load_source("core:git-diff", None),
+        eager_load_source("core:undotree", None),
     );
     run(&mut ed, tmp.path(), &load);
     ed.settle();
@@ -799,8 +795,8 @@ fn undotree_redraws_the_diff_only_when_the_revision_changes() {
     ed.state.dirs = _guard.dirs();
     let load = format!(
         "(load-plugin! \"core:stdlib\")\n{}\n{}\n{}",
-        hume_scripting::testing::eager_load_scm("core:git-diff", None),
-        hume_scripting::testing::eager_load_scm("core:undotree", None),
+        eager_load_source("core:git-diff", None),
+        eager_load_source("core:undotree", None),
         r#"(define-command! "clear-diff-probe" "Clear the undotree diff."
              (lambda (pane) (set-virtual-lines! pane "undotree" (list))))"#,
     );
@@ -993,8 +989,8 @@ fn undotree_session_survives_a_raising_diff_renderer() {
     ed.state.dirs = guard.dirs();
     let load = format!(
         "(load-plugin! \"core:stdlib\")\n{}\n{}",
-        hume_scripting::testing::eager_load_scm("core:git-diff", None),
-        hume_scripting::testing::eager_load_scm("core:undotree", None),
+        eager_load_source("core:git-diff", None),
+        eager_load_source("core:undotree", None),
     );
     run(&mut ed, tmp.path(), &load);
     ed.settle();
@@ -1083,8 +1079,8 @@ fn setup_with_foreign_drawer(tmp: &Path) -> (Editor, RealRuntimeDirs) {
         r#"{}
 (define-command! "foreign-drawer" "Open an unrelated drawer."
   (lambda (pane)
-    (show-drawer-list! pane (map (lambda (row) (cons row row)) (list "foreign")) (lambda (i tok) (begin)))))"#,
-        hume_scripting::testing::eager_load_scm("core:undotree", None)
+    (show-drawer-list! pane (map (lambda (row) (cons row row)) (list "foreign")) (lambda (i tok) (if #f #f)))))"#,
+        eager_load_source("core:undotree", None)
     );
     run(&mut ed, tmp, &source);
     ed.settle();

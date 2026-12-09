@@ -69,13 +69,14 @@ gap (gitsigns' convention). `(- new-start-line 1)` also keeps a deletion at end 
 addressing a line past the end. The bottom-aligned glyph reads as a mark on the boundary
 below that line. A deletion at line 0 has no line above, so it gets the top-aligned glyph.
 
-The `stdlib/concat` that joins the per-hunk sign lists is not `flatten`: a sign entry
-is itself a list, and `flatten` would tear each one apart. An empty `hunks` clears the
+The per-hunk sign lists are joined with `concatenate`, one level deep: a sign entry is
+itself a list and stays whole. An empty `hunks` clears the
 gutter, since `set-signs!` replaces a source's signs wholesale, so the same function clears.
 
 ## Line background tint
 
-`render-line-bgs!` turns one hunk into one `(hash 'line 'end-line 'scope)` entry covering
+`render-line-bgs!` turns one hunk into one entry, a hashmap of `'line`, `'end-line` and
+`'scope`, covering
 its new-side lines: `diff.plus.line` for a pure addition and `diff.delta.line` for a
 change. A pure deletion adds nothing, since the inline pass's virtual lines cover the
 removed content and carry `diff.minus.line` on their own scope. `set-line-backgrounds!` has
@@ -85,8 +86,8 @@ no priority argument; this plugin is the only producer of these scopes.
 
 `render-diff!` is `render-inline!` followed by `render-line-bgs!`, both under a `source`
 argument. The `git-diff/render-diff` command wraps it as the one entry point a plugin
-outside this one reaches through `call!`, since plugins never `require` each other's
-modules:
+outside this one reaches through `call!`, since a plugin cannot read another's
+definitions:
 
 ```scheme
 (call! "git-diff/render-diff" pane "my-source" hunks)
@@ -139,13 +140,13 @@ of file, where `'before new-start-line` would address the phantom trailing line 
 
 ### Word spans
 
-Every hunk carries `'words`, `(hash 'old spans 'new spans)`, or `#f` when the hunk was too
-large to word-diff, which renders it with no word spans. Spans are in ascending order.
+Every hunk carries `'words`, a hashmap of `'old` and `'new` holding each side's spans, or
+`#f` when the hunk was too large to word-diff, which renders it with no word spans. Spans are in ascending order.
 
 | Side | Span | Addresses |
 |---|---|---|
-| Old | `(hash 'line 'start-char-col 'end-char-col)` | A line of the old text and char columns in that line |
-| New | `(hash 'start-char 'end-char)` | Char offsets into the new text, the buffer |
+| Old | a hashmap of `'line`, `'start-char-col`, `'end-char-col` | A line of the old text and char columns in that line |
+| New | a hashmap of `'start-char`, `'end-char` | Char offsets into the new text, the buffer |
 
 For a hunk from a text diff, the Rust side word-diffs the whole old side against the whole
 new side, so a span marks the edit itself whatever the line counts are. Hunks from
@@ -157,5 +158,5 @@ to `'()`). `set-virtual-lines!` accepts a literal tab and expands it. The engine
 virtual line under the pane's wrap mode, as it does the buffer line it sits beside, so a
 long old-side line occupies as many rows as its new-side twin.
 
-The `'new` spans become `(hash 'start-char 'end-char 'scope)` highlights as they are, since
+The `'new` spans become highlights with their offsets as they are and a `'scope` added, since
 `set-extra-highlights!` addresses the whole buffer and their offsets already do.

@@ -1,4 +1,4 @@
-//! The queue of deferred Steel work: an event to fire by name or a captured
+//! The queue of deferred script work: an event to fire by name or a captured
 //! callback to call, each raised here and drained in order by `pump`.
 
 use hume_core::{BufferId, HostToken, PaneHandle};
@@ -11,7 +11,7 @@ use crate::editor::replay::{AnswerTicket, PickerKeyRun};
 use crate::editor::{Editor, EditorState};
 use hume_core::TimerId;
 
-/// One item of deferred Steel work, queued by a raise site and drained by
+/// One item of deferred script work, queued by a raise site and drained by
 /// `Editor::settle()` in FIFO order. One merged queue closes the stranded-
 /// events bug (see `tests/events/settle_queue.rs`'s
 /// `event_raised_from_async_work_fires_on_settle_with_no_input`): a `Call`
@@ -27,7 +27,7 @@ use hume_core::TimerId;
 /// to fire inline**: this decision is locked.
 #[derive(Debug)]
 pub(in crate::editor) enum PendingWork {
-    /// A specific Steel closure already captured by the raise site: an
+    /// A specific Scheme closure already captured by the raise site: an
     /// `lsp-request!` callback, a timer thunk, a prompt/menu/drawer/picker
     /// callback. Delivered to exactly that closure, not to every handler for
     /// a name. Built only in this module: by the `queue_*` methods and
@@ -122,7 +122,7 @@ impl EditorState {
     ///
     /// Every queued call runs at the next drain boundary, never inline: LSP
     /// dispatch, timer fire and minibuffer key handling all detect their
-    /// completion from inside a borrow that can't re-enter Steel. Lives on
+    /// completion from inside a borrow that can't re-enter Scheme. Lives on
     /// `EditorState` (not `Editor`) so a drawer layer and `EditorHostImpl`,
     /// which only hold `&mut EditorState`, can queue too, the same reason
     /// `queue_event` lives here.

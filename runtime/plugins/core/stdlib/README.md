@@ -6,7 +6,7 @@ exposed through `call!` so cross-plugin code never has to re-derive them.
 Its public API is a set of `define-command!` commands, since plugins reach each other only
 through `call!` (see the index's
 [Depending on `core:stdlib`](../README.md#depending-on-corestdlib)). A command name and a
-Steel binding live in separate namespaces, so the command `"stdlib/git-toplevel"` does not
+Scheme binding live in separate namespaces, so the command `"stdlib/git-toplevel"` does not
 collide with the function it wraps. The prelude (convenience macros for `init.scm`) is a
 separate layer, not part of this plugin.
 
@@ -34,8 +34,7 @@ a contributor needs beyond that.
 | Group | Entry | Commands |
 |---|---|---|
 | [Selections](#selections) | `plugin.scm` | `stdlib/primary-selection`, `stdlib/all-single-char?`, `stdlib/single-selection?`, `stdlib/cursor-char-offset` |
-| [Lists](#lists) | `plugin.scm` | `stdlib/find`, `stdlib/concat` |
-| [Filesystem](#filesystem) | `files.scm` | `stdlib/write-file!`, `stdlib/delete-dir!`, `stdlib/delete-file!`, `stdlib/list-entries`, `stdlib/list-subdirs`, `stdlib/path-absolute?` |
+| [Filesystem](#filesystem) | `files.scm` | `stdlib/list-subdirs` |
 | [Downloads, digests and archives](#downloads-digests-and-archives) | `files.scm` | `stdlib/download!`, `stdlib/verify-sha256!`, `stdlib/find-extractor`, `stdlib/extract-archive!` |
 | [Git](#git) | `plugin.scm` | `stdlib/git-repo?`, `stdlib/git-toplevel` |
 | [Command arguments](#command-arguments) | `plugin.scm` | `stdlib/resolve-lang-arg` |
@@ -58,29 +57,13 @@ payload, an optional match) checks once, at the call site.
 isn't shown, since it is where a selection list is fetched, not where an already-fetched
 list is picked apart.
 
-### Lists
-
-`concat` joins a list of lists into one, in order, with one `foldl` over each list and a
-single `reverse`. Steel's `append` called with many lists (`(apply append lists)`) costs
-time that grows with the number of lists times their total length: on 2,000 one-entry
-lists, as `core:git-diff` builds for 2,000 changed lines, it took 16 ms where `concat`
-takes about 0.5 ms.
-
 ### Filesystem
 
-Thin wrappers over Steel's `steel/filesystem` and `steel/ports`.
-
-- `delete-dir!` and `delete-file!` are idempotent, unlike `remove-dir!` and Steel's own
-  `delete-file!`: a missing target is not an error.
-- `list-entries` returns the names of every entry of a directory, sorted. `list-subdirs`
-  returns only those that are directories, skipping stray files that sit alongside a
-  directory tree (`.install-lock`, `.DS_Store`). Both raise when the directory cannot be
-  read, a missing one included: a general listing cannot tell a directory that does not
-  exist yet from a wrong path, so a caller that means "empty" checks `path-exists?` first.
-- `path-absolute?` follows Rust's `Path::is_absolute`. On Windows a path is absolute only
-  with both a drive and a root (`C:\x`, `C:/x`) or as a UNC path (`\\server\share`), so `\x`
-  (the current drive's) and `C:x` (relative to drive `C:`'s working directory) are not.
-  Elsewhere it is absolute when it starts with `/`.
+`list-subdirs` returns the names of a directory's entries that are directories, sorted,
+skipping stray files that sit alongside a directory tree (`.install-lock`, `.DS_Store`). It
+raises when the directory cannot be read, a missing one included: a general listing cannot
+tell a directory that does not exist yet from a wrong path, so a caller that means "empty"
+checks `dir?` first.
 
 ### Downloads, digests and archives
 
@@ -138,7 +121,7 @@ with a blank line and shows them with `show-read-only-buffer!`, in the buffer `[
 `live-picker!` answer no key besides typing, `Backspace`, `Ctrl-w`, `Left` and `Right`
 unless their keymap binds it.
 It is a plain hashmap built per call around the plugin's own handler, so a plugin reuses it
-whole or `hash-insert`s the keys it wants different.
+whole or `hashmap-set`s the keys it wants different.
 
 Movement keys call `picker-move!` and leave the picker open. `Esc` only closes it.
 `Enter`, `Ctrl-o`, `Ctrl-t`, `Ctrl-v` and `Ctrl-s` go through `stdlib/picker-accept`, which
@@ -191,7 +174,7 @@ or `default` if absent.
 
 ### LSP request batches
 
-A batch key is a struct holding a list of `#:supersede` keys, one per request index,
+A batch key is a record holding a list of `#:supersede` keys, one per request index,
 minted with `lsp-supersede-key` the first time a batch reaches that index. Request *i* of
 every batch under the key is filed under the key's *i*-th supersede key, so a new batch
 for a buffer replaces the previous batch's request *i* for that buffer, and the editor

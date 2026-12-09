@@ -1,19 +1,5 @@
 ;;; core:lsp-install/catalog.scm — see README.md.
 
-(provide lsp-install/ref
-         lsp-install/ref-or
-         lsp-install/data-path
-         lsp-install/read-record
-         lsp-install/registration
-         lsp-install/seeded-server?
-         lsp-install/server-names
-         lsp-install/language-list
-         lsp-install/seeded-language?
-         lsp-install/language-names
-         lsp-install/requirement
-         lsp-install/server-languages
-         lsp-install/primary)
-
 (define lsp-install/dir (plugin-dir))
 
 (define (lsp-install/data-path kind)
@@ -45,19 +31,19 @@
   (read-data-file (path-join lsp-install/dir "data" "language-servers.scm")))
 
 (define lsp-install/language-lists
-  (let loop ((rows lsp-install/language-rows) (table (hash)))
+  (let loop ((rows lsp-install/language-rows) (table (hashmap (make-default-comparator))))
     (if (null? rows)
         table
         (loop (cdr rows)
-              (hash-insert table (car (car rows)) (lsp-install/ref (cdr (car rows)) 'servers))))))
+              (hashmap-set table (car (car rows)) (lsp-install/ref (cdr (car rows)) 'servers))))))
 
 ;; A language's server entries, or #f.
 (define (lsp-install/language-list lang)
-  (and (hash-contains? lsp-install/language-lists lang)
-       (hash-ref lsp-install/language-lists lang)))
+  (and (hashmap-contains? lsp-install/language-lists lang)
+       (hashmap-ref lsp-install/language-lists lang)))
 
 (define (lsp-install/seeded-language? lang)
-  (hash-contains? lsp-install/language-lists lang))
+  (hashmap-contains? lsp-install/language-lists lang))
 
 (define (lsp-install/language-names)
   (map car lsp-install/language-rows))

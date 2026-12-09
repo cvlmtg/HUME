@@ -1,4 +1,4 @@
-//! `EditorHostImpl`'s global settings, statusline config, and the Steel
+//! `EditorHostImpl`'s global settings, statusline config, and the Scheme
 //! eval budget.
 
 use hume_core::{BufferId, BufferOptionWrite, OptionInput, OptionValue, ScopeStyleInput};

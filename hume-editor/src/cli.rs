@@ -4,7 +4,7 @@
 //! (`typed_buffer::typed_edit`) both split on it, so it can be pasted
 //! straight onto the command line or after `:e`. Also holds
 //! [`ConfigSource`], the crate-wide-reachable type `run`/`run_keys` take for
-//! where a session's Steel config comes from.
+//! where a session's Scheme config comes from.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -47,7 +47,7 @@ pub struct FileArg {
     pub pos: Option<PathPosition>,
 }
 
-/// Where a session's Steel config comes from: `--config` and `--no-config`
+/// Where a session's Scheme config comes from: `--config` and `--no-config`
 /// collapsed into one value, since they're mutually exclusive at the CLI
 /// layer. Independent of `--keys`: any variant is valid in either headless
 /// or interactive mode.

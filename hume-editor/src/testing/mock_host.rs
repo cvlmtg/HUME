@@ -44,7 +44,7 @@ pub struct MockHost {
     /// the `run_command_sync` path.
     pub native_names: hume_scripting::command_name::CommandNameSet,
     /// Record of every `run_command_sync` call. `count` is
-    /// `Count::UNTYPED` when the Steel side passed `0` ("no count typed"). Unlike
+    /// `Count::UNTYPED` when the script side passed `0` ("no count typed"). Unlike
     /// `EditorHostImpl`, this mock has no pane model to resolve `pane`
     /// against, so every call is recorded regardless of `pane`. See
     /// `run_command_sync`'s own doc.

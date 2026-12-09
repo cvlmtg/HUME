@@ -84,7 +84,7 @@ fn write_proceeds_when_a_handler_never_calls_done() {
     run(
         &mut ed,
         dir.path(),
-        r#"(register-hook! 'on-before-buffer-save (lambda (pane done) (begin)))"#,
+        r#"(register-hook! 'on-before-buffer-save (lambda (pane done) (if #f #f)))"#,
     );
     type_cmd(&mut ed, ":set global hook-before-save-timeout-ms=1");
 

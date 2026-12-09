@@ -1,10 +1,10 @@
 //! State of the `#:inline-output` terminal bracket for the command(s)
-//! currently on the Steel call stack. Three separate facts:
+//! currently on the script call stack. Three separate facts:
 //!
 //! - Frames: one per `call!` into a declared command, pushed by
 //!   [`InlineOutput::push`] and cut back by [`InlineOutput::truncate`] (the
 //!   Rust side of `%restore-inline-output!`). Truncating to `0` closes the
-//!   top-level frame and any frame a caught Steel error left unpaired.
+//!   top-level frame and any frame a caught script error left unpaired.
 //! - `entered`: the alt-screen has been left. Happens at most once per
 //!   dispatch (entering twice would pop the kitty keyboard stack twice) and is
 //!   undone only by `Editor::close_inline_output_bracket`, so frame pops never
@@ -20,7 +20,7 @@ use super::event::EditorEvent;
 use super::tui::ActiveTui;
 use hume_core::Severity;
 
-/// One `#:inline-output` command currently on the Steel call stack.
+/// One `#:inline-output` command currently on the script call stack.
 struct Frame {
     /// Printed in the running banner on first output.
     name: String,
@@ -85,7 +85,7 @@ impl InlineOutput {
     }
 
     /// Truncate the frame stack back to `depth`: a nested `call!`'s matching
-    /// `%restore-inline-output!`, or `0` at every Steel session's tail. A
+    /// `%restore-inline-output!`, or `0` at every script session's tail. A
     /// raise caught below a nested `call!` leaves the raiser's frame above
     /// this call's own, so truncating, not popping, removes the right frame.
     /// Never touches `entered`/`ran`.
@@ -151,11 +151,11 @@ impl InlineOutput {
 impl Editor {
     /// Close the `#:inline-output` bracket if it was opened, and queue the
     /// disk-change sweep a subprocess may warrant. Runs at every
-    /// Steel-session boundary that can arm one: the top-level dispatch
+    /// script-session boundary that can arm one: the top-level dispatch
     /// ([`Self::call_script_command_body`]) and a hook/queued-call batch,
     /// which arms one only through a nested `(call! …)`.
     ///
-    /// Every Steel session's tail already truncates the frame stack; this
+    /// Every script session's tail already truncates the frame stack; this
     /// boundary truncates again because it owns the guarantee that no frame
     /// outlives the dispatch.
     pub(in crate::editor) fn close_inline_output_bracket(&mut self) {

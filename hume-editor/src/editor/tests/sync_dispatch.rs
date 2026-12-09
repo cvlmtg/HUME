@@ -4,7 +4,6 @@ use hume_scripting::host::NativeCall;
 
 use crate::editor::host_impl::EditorHostImpl;
 use crate::testing::MockHost;
-use hume_scripting::ScriptingHost;
 use hume_scripting::host::{CommandHost, CursorHost};
 
 // ── Unit tests: run_command_sync ──────────────────────────────────────────────
@@ -99,7 +98,7 @@ fn run_command_sync_unknown_name_errors() {
 /// `run_command_sync` on a native command that refuses outright (here:
 /// `pane-vsplit` too small to fit; see `multi_pane/split_layout.rs`'s
 /// `vsplit_too_narrow_is_noop_with_warning` for the Rust-level guard this
-/// exercises through the Steel sync path) must return `Ok(false)`. This is
+/// exercises through the script sync path) must return `Ok(false)`. This is
 /// the value `stdlib/with-pane-command` reads via `call!` to decide whether
 /// to run its handler.
 #[test]
@@ -238,7 +237,7 @@ fn run_command_sync_selection_updates_sel() {
 
 // ── Native arg validation (classify-then-parse) ───────────────────────────────
 
-/// `(call! "move-right" bid 5)` from Steel moves the cursor 5 positions synchronously.
+/// `(call! "move-right" bid 5)` from Scheme moves the cursor 5 positions synchronously.
 ///
 /// Verifies the native count path: classify → `Ok(true)` → `parse_native_args`
 /// extracts `count=5` → `run_command_sync("move-right", pane, 5, false)` runs immediately.
@@ -268,7 +267,40 @@ fn call_bang_count_arg_dispatches_synchronously() {
     );
 }
 
-/// `(call! "move-right" bid "garbage")` must raise a Steel error and NOT move the cursor.
+/// A native command has no binding of its own in a script: its bare name
+/// is unbound and `call!` reaches the command. `delete` stays SRFI 1's
+/// procedure, while `(call! "delete" pane)` runs the command.
+#[test]
+fn a_native_command_is_reached_through_call_bang_only() {
+    let mut ed = editor_from("a-[b]>c\n");
+    attach_script(
+        &mut ed,
+        r#"(define-command! "bare" "" (lambda (pane) (move-left pane)))
+           (define-command! "called" "" (lambda (pane) (call! "move-left" pane)))
+           (define-command! "both-deletes" ""
+             (lambda (pane)
+               (log! 'warning (apply string-append (delete "b" (list "a" "b" "c"))))
+               (call! "delete" pane)))"#,
+    );
+
+    ed.execute_keymap_command("bare", Count::typed(1), false);
+    assert_eq!(state(&ed), "a-[b]>c\n");
+    let errors = error_log(&ed);
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(
+        errors[0].starts_with("unbound variable move-left"),
+        "{errors:?}"
+    );
+
+    ed.execute_keymap_command("called", Count::typed(1), false);
+    assert_eq!(state(&ed), "-[a]>bc\n");
+
+    ed.execute_keymap_command("both-deletes", Count::typed(1), false);
+    assert_eq!(state(&ed), "-[b]>c\n");
+    assert_eq!(warning_log(&ed), ["ac"]);
+}
+
+/// `(call! "move-right" bid "garbage")` must raise a script error and NOT move the cursor.
 ///
 /// Verifies fail-fast: classify happens before `run_command_sync`, so the command
 /// never executes. The error message must mention the malformed args.
@@ -282,7 +314,7 @@ fn call_bang_malformed_arg_to_native_cmd_errors_without_side_effect() {
     );
 
     // execute_keymap_command reports errors to the status bar rather than panicking;
-    // check the cursor did not move (the Steel error aborted the eval).
+    // check the cursor did not move (the script error aborted the eval).
     let before = state(&ed);
     ed.execute_keymap_command("move-right-bad", Count::typed(1), false);
     let after = state(&ed);
@@ -294,7 +326,7 @@ fn call_bang_malformed_arg_to_native_cmd_errors_without_side_effect() {
 
 // ── Case B integration test ───────────────────────────────────────────────────
 
-/// **Case B**: a Steel function can observe the effect of `(move-down bid)` in
+/// **Case B**: a script function can observe the effect of `(move-down bid)` in
 /// the same eval via `(buffer-cursor-line bid)`.
 ///
 /// The discriminating logic:
@@ -311,9 +343,9 @@ fn case_b_sync_cursor_read_reflects_motion() {
         &mut ed,
         r#"(define-command! "test-case-b" "Case B probe"
                  (lambda (bid)
-                   (move-down bid)
+                   (call! "move-down" bid)
                    (when (= (buffer-cursor-line bid) 1)
-                     (move-down bid))))"#,
+                     (call! "move-down" bid))))"#,
     );
 
     ed.execute_keymap_command("test-case-b", Count::typed(1), false);
@@ -322,11 +354,11 @@ fn case_b_sync_cursor_read_reflects_motion() {
     // Both moves ran inside the lambda → cursor on line 3, "a\nb\n-[c]>\n".
     assert_eq!(
         final_state, "a\nb\n-[c]>\n",
-        "sync dispatch: (buffer-cursor-line bid) must reflect (move-down) effect within same eval"
+        "sync dispatch: (buffer-cursor-line bid) must reflect (call! \"move-down\") effect within same eval"
     );
 }
 
-// ── Steel and dot-repeat ─────────────────────────────────────────────────────
+// ── Scheme and dot-repeat ─────────────────────────────────────────────────────
 
 /// Binds `body`, a script command taking the pane, to F2 in Normal mode,
 /// after `d` has recorded a change to repeat. Returns the F2 key.
@@ -381,19 +413,17 @@ fn call_repeat_last_action_stops_the_script_before_its_next_call() {
 
 // ── Agreement test ────────────────────────────────────────────────────────────
 
-/// All three native-classification sites must agree for every registered command:
-/// `MappableCommand::is_native()`, `command_is_native()`, and the
-/// `native_mappable_names()` set must all return the same true/false answer,
-/// except that a key-only command is refused by `command_is_native()` and has
-/// no bare binding.
+/// Both native-classification sites must agree for every registered command:
+/// `MappableCommand::is_native()` and `command_is_native()` return the same
+/// true/false answer, except that a key-only command is refused by
+/// `command_is_native()`.
 ///
 /// The expected answer comes from a hand-written exhaustive match (no `_`)
 /// inside this test, re-stating the four-variant native set from first
 /// principles.
 #[test]
-fn classification_sites_all_agree() {
+fn classification_sites_agree() {
     use crate::editor::registry::{MappableCommand, NativeCommand};
-    use std::collections::HashSet;
 
     let mut ed = editor_from("-[a]>\n");
 
@@ -432,29 +462,10 @@ fn classification_sites_all_agree() {
         "registry must have at least one mappable command"
     );
 
-    let native_names: HashSet<String> = ed
-        .state
-        .config
-        .registry
-        .native_mappable_names()
-        .map(str::to_owned)
-        .collect();
-
     for (name, is_nat, expected) in &triples {
-        let key_only = ed
-            .state
-            .config
-            .registry
-            .get_mappable(name)
-            .is_some_and(|cmd| cmd.meta().key_only);
         assert_eq!(
             *is_nat, *expected,
             "is_native() disagrees with the expected native set for '{name}'"
-        );
-        assert_eq!(
-            native_names.contains(name.as_str()),
-            *expected && !key_only,
-            "native_mappable_names() membership disagrees with the expected native set for '{name}'"
         );
     }
 
@@ -483,7 +494,7 @@ fn classification_sites_all_agree() {
 
 // ── Bookkeeping parity tests ──────────────────────────────────────────────────
 //
-// Each test verifies that a command dispatched from Steel via (call!)
+// Each test verifies that a command dispatched from Scheme via (call!)
 // produces the same bookkeeping as a direct keypress on the same command.
 
 /// **Register prefix**: `(set-register-prefix! "0") (call! "yank" bid)` must
@@ -517,7 +528,7 @@ fn script_call_native_respects_register_prefix() {
     );
 }
 
-/// **Dot-repeat**: a repeatable native command invoked via Steel must
+/// **Dot-repeat**: a repeatable native command invoked via Scheme must
 /// set the recorded change so `.` can replay it.
 ///
 /// `commands::run` begins the change through `replay::record_change`.
@@ -554,7 +565,7 @@ fn script_call_repeatable_cmd_sets_dot_repeat() {
 }
 
 /// **Jump list**: an explicit-jump EditorCmd (`goto-last-line`) invoked
-/// via Steel must push a `JumpEntry` so Ctrl-o can return.
+/// via Scheme must push a `JumpEntry` so Ctrl-o can return.
 ///
 /// The entry comes from the `with_jump` call in `commands::run`.
 #[test]
@@ -625,7 +636,7 @@ fn script_call_paste_then_motion_commits_paste_session() {
 /// **Source order**: a script body `(call! my-script-cmd) (call! "delete" bid)`
 /// must execute the script command first, then the delete, not reversed.
 ///
-/// Under the in-Steel dispatch model: `script-move-right` is applied inline as a Steel
+/// Under the in-script dispatch model: `script-move-right` is applied inline as a Scheme
 /// funcall (no Rust queue); `delete` is a native and runs synchronously via
 /// `%call-native!`. Source order is preserved by the call stack.
 #[test]
@@ -965,7 +976,7 @@ fn script_arity_2_lambda_receives_bid_and_count() {
 /// The mechanism: `(call! "delete" bid)` routes through `run_command_sync` →
 /// `commands::run`, which runs `delete`'s own `step_clear_extend` with
 /// `clears_extend=true`.  Mode is still `Extend` when the inner pipeline fires,
-/// so it flips to Normal.  The outer Steel dispatch branch omits
+/// so it flips to Normal.  The outer script dispatch branch omits
 /// `step_clear_extend`: the inner command's meta drives the transition.
 #[test]
 fn script_call_delete_in_extend_exits_extend_mode() {
@@ -988,7 +999,7 @@ fn script_call_delete_in_extend_exits_extend_mode() {
     assert_eq!(
         ed.doc().text().to_string(),
         "o\n",
-        "inner (delete) must have removed the selected text"
+        "inner (call! \"delete\") must have removed the selected text"
     );
 }
 
@@ -997,10 +1008,10 @@ fn script_call_delete_in_extend_exits_extend_mode() {
 // A native command run through `run_command_sync` must run the same
 // bookkeeping cluster (jump list, dot-repeat, paste-session commit) as a
 // keypress. These tests assert that
-// dispatching the same native command via the keypress path AND via a Steel
+// dispatching the same native command via the keypress path AND via a Scheme
 // `(call! …)` wrapper leaves IDENTICAL `BookkeepingSnapshot` state.
 
-/// **Parity: repeatable edit**: `delete` dispatched via keypress vs via Steel
+/// **Parity: repeatable edit**: `delete` dispatched via keypress vs via Scheme
 /// `(call! "delete" bid)` must produce the same `last_repeatable`.
 #[test]
 fn parity_delete_bookkeeping_keypress_vs_script() {
@@ -1010,7 +1021,7 @@ fn parity_delete_bookkeeping_keypress_vs_script() {
     ed_key.execute_keymap_command("delete", Count::typed(1), false);
     let snap_key = snapshot_bookkeeping(&ed_key);
 
-    // Path B: Steel (call! "delete" bid).
+    // Path B: Scheme (call! "delete" bid).
     let mut ed_script = editor_from("-[f]>oo\n");
     attach_script(
         &mut ed_script,
@@ -1034,7 +1045,7 @@ fn parity_delete_bookkeeping_keypress_vs_script() {
 }
 
 /// **Parity: explicit jump command**: `goto-last-line` dispatched via keypress vs
-/// via Steel `(call! "goto-last-line" bid)` must push the same number of jump entries.
+/// via Scheme `(call! "goto-last-line" bid)` must push the same number of jump entries.
 #[test]
 fn parity_jump_bookkeeping_keypress_vs_script() {
     let content = "-[l]>ine1\nline2\nline3\nline4\nline5\nline6\nline7\nline8\nline9\nline10\n";
@@ -1044,7 +1055,7 @@ fn parity_jump_bookkeeping_keypress_vs_script() {
     ed_key.execute_keymap_command("goto-last-line", Count::typed(1), false);
     let snap_key = snapshot_bookkeeping(&ed_key);
 
-    // Path B: Steel (call! "goto-last-line" bid).
+    // Path B: Scheme (call! "goto-last-line" bid).
     let mut ed_script = editor_from(content);
     attach_script(
         &mut ed_script,
@@ -1103,7 +1114,7 @@ fn parity_script_branch_cluster_vs_native() {
         snap_native.paste_session_open, snap_script.paste_session_open,
         "paste-session stage parity"
     );
-    // Steel AFTER records `last_repeatable` for the OUTER command name ("script-del"),
+    // Scheme AFTER records `last_repeatable` for the OUTER command name ("script-del"),
     // not the inner "delete" from `call!`. Outer-name-wins preserves the correct
     // semantic so `.` replays the outer script command, not the primitive it wrapped.
     let (s_name, s_count, s_arg) = snap_script
@@ -1125,7 +1136,7 @@ fn parity_script_branch_cluster_vs_native() {
 
     // ── Case 2: non-repeatable script command with an open paste session ───────
     // A paste session (`p`) must be committed by `step_paste_commit` in the
-    // Steel BEFORE stage before any non-ring-cycle command runs. Ring-cycle
+    // Scheme BEFORE stage before any non-ring-cycle command runs. Ring-cycle
     // commands (`[`/`]`) are exempt; a plain script command is not.
     let mut ed2 = editor_from("-[a]>bc\n");
     // Seed the kill ring so `p` has something to paste. No stamp is set, but
@@ -1140,7 +1151,7 @@ fn parity_script_branch_cluster_vs_native() {
 
     // The script command calls no native command: an inner `(call! …)` routes
     // through `commands::run`, which runs its own `step_paste_commit`. A pure
-    // Steel no-op (body returns a value without dispatching) leaves the outer
+    // Scheme no-op (body returns a value without dispatching) leaves the outer
     // BEFORE stage as the only commit.
     attach_script(
         &mut ed2,
@@ -1155,7 +1166,7 @@ fn parity_script_branch_cluster_vs_native() {
 }
 
 /// **Parity: Extend-exit via inner native dispatch**: `delete` from Extend mode
-/// dispatched via keypress vs via a Steel `(call! "delete" bid)` wrapper must both
+/// dispatched via keypress vs via a Scheme `(call! "delete" bid)` wrapper must both
 /// land in `Mode::Normal`. This is the mode-exit parity test that gives the
 /// `BookkeepingSnapshot.mode` field its teeth.
 ///
@@ -1171,7 +1182,7 @@ fn parity_extend_exit_keypress_vs_script() {
     ed_key.execute_keymap_command("delete", Count::typed(1), false);
     let snap_key = snapshot_bookkeeping(&ed_key);
 
-    // Path B: Steel (call! "delete" bid).
+    // Path B: Scheme (call! "delete" bid).
     let mut ed_script = editor_from("-[f]>oo\n");
     ed_script.state.input.set_extend(true);
     attach_script(
@@ -1189,9 +1200,9 @@ fn parity_extend_exit_keypress_vs_script() {
 
 /// **Parity: typed-run invalidation from Insert mode**: a motion reached
 /// while still in Insert mode must clear a pinned typed run identically via
-/// native dispatch and via a Steel `(call! "move-left" bid)` wrapper.
+/// native dispatch and via a Scheme `(call! "move-left" bid)` wrapper.
 /// `with_jump` (`jump_list.rs`) is the shared funnel this
-/// pins on: every route into a native command (key press, Steel `call!`, a
+/// pins on: every route into a native command (key press, Scheme `call!`, a
 /// hook, `run_command_sync`) clears the run identically, so Esc never goes
 /// on to select across text a motion moved away from.
 #[test]
@@ -1207,7 +1218,7 @@ fn parity_typed_run_invalidation_keypress_vs_script() {
         "sanity: native dispatch must clear the pinned typed run"
     );
 
-    // Path B: Steel (call! "move-left" bid) while in Insert mode.
+    // Path B: Scheme (call! "move-left" bid) while in Insert mode.
     let mut ed_script = editor_from("-[h]>ello\n");
     ed_script.handle_key(key('i'));
     ed_script.handle_key(key('X'));
@@ -1224,22 +1235,21 @@ fn parity_typed_run_invalidation_keypress_vs_script() {
     );
 }
 
-// ── In-Steel plugin dispatch (core goal) ─────────────────────────────────────
+// ── In-Scheme plugin dispatch (core goal) ─────────────────────────────────────
 //
-// Plugin commands are applied directly on the Steel call stack via (apply proc args).
+// Plugin commands are applied directly on the script call stack via (apply proc args).
 // A state read after (call! plugin-cmd) within the SAME body reflects the plugin's
 // side-effects immediately.
 
 /// **Core goal**: a plugin command that calls another plugin command can observe
 /// the inner command's effect via a state read in the same body.
 ///
-/// `inner-move` is applied inline (plugin funcall in the VM), so the cursor is
-/// on line 2 by the time `(buffer-cursor-line bid)` is evaluated → the
+/// `inner-move` is applied inline, in the run that called it, so the cursor
+/// is on line 2 by the time `(buffer-cursor-line bid)` is evaluated → the
 /// `(when …)` branch fires → second move-down → line 3.
 ///
-/// This depends on the `if proc { apply proc args }` branch in
-/// `%dispatch-command!`, which applies a plugin command inline rather than
-/// passing it to `%call-native!`.
+/// This depends on `call!` applying a script command's procedure itself
+/// rather than passing the name to `%call-native!`.
 #[test]
 fn plugin_calls_plugin_cursor_read_is_live() {
     // "-[a]>\nb\nc\n", cursor on line 1.
@@ -1273,13 +1283,13 @@ fn plugin_calls_plugin_cursor_read_is_live() {
 /// by the user at init's top level.
 ///
 /// That proc is what `%enter-command!` reads to decide whether to apply
-/// a command inline in Steel, so this is the precondition for all in-Steel
+/// a command inline in Scheme, so this is the precondition for all in-script
 /// dispatch tests.
 #[test]
 fn procs_recorded_after_define_command() {
     use hume_scripting::host::CommandHost as _;
 
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     let mut mock = MockHost::new();
     host.eval_source(
         r#"(define-command! "ping" "" (lambda () #t))
@@ -1296,9 +1306,11 @@ fn procs_recorded_after_define_command() {
             ),
             "{name} must be stored as a mappable proc"
         );
-        let owner = host.eval_source_for_value(&format!(r#"(command-plugin "{name}")"#), &mut mock);
+        let owner = host
+            .eval_source_for_value(&format!(r#"(command-plugin "{name}")"#), &mut mock)
+            .map(|owner| host.read_for_test(&owner));
         assert!(
-            matches!(owner.as_ref().map(|v| v.read_for_test()), Ok(hume_scripting::ScriptValue::String(s)) if s == "user"),
+            matches!(&owner, Ok(hume_scripting::ScriptValue::String(s)) if s == "user"),
             "{name} must be owned by the user; got {owner:?}"
         );
     }
@@ -1316,16 +1328,7 @@ fn procs_recorded_after_define_command() {
 fn native_call_bang_at_init_top_level_raises_naming_the_command() {
     let mut ed = editor_from("-[a]>bc\n");
 
-    let names: Vec<String> = ed
-        .state
-        .config
-        .registry
-        .native_mappable_names()
-        .map(str::to_owned)
-        .collect();
-    let name_refs: Vec<&str> = names.iter().map(String::as_str).collect();
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
-    host.register_command_names(&name_refs);
+    let mut host = bare_host(&Dirs::none());
 
     let mut init_host = EditorHostImpl::new(&mut ed.state, &mut ed.view);
     let err = host
@@ -1344,9 +1347,9 @@ fn native_call_bang_at_init_top_level_raises_naming_the_command() {
     assert_eq!(state(&ed), "-[a]>bc\n");
 }
 
-// ── Steel insert-mode dot-repeat ─────────────────────────────────────────────
+// ── Scheme insert-mode dot-repeat ─────────────────────────────────────────────
 
-/// Helper: register all native command names, eval a Steel snippet, attach the
+/// Helper: register all native command names, eval a script snippet, attach the
 /// host, and bind the named command to F2 in Normal mode.
 fn setup_script_f2(ed: &mut Editor, snippet: &str, cmd_name: &str) -> termina::event::KeyEvent {
     use hume_core::BindMode;
@@ -1365,10 +1368,10 @@ fn setup_script_f2(ed: &mut Editor, snippet: &str, cmd_name: &str) -> termina::e
     f2
 }
 
-/// A Steel `#:repeatable` command that calls `(call! "insert-before" bid)` must
+/// A Scheme `#:repeatable` command that calls `(call! "insert-before" bid)` must
 /// record typed text in the transcript and replay it on `.`.
 ///
-/// The typed inputs land on the outer Steel action, and the pre-body recipe
+/// The typed inputs land on the outer script action, and the pre-body recipe
 /// snapshot places the replayed insert at the recipe-established position,
 /// not the raw cursor position.
 #[test]
@@ -1420,7 +1423,7 @@ fn script_repeatable_insert_dot_repeat_replays_command_and_typed_text() {
 /// The `selection_recipe` snapshot taken before the script body runs must NOT be
 /// clobbered by an inner `(call! "insert-before" bid)` dispatch.
 ///
-/// The Steel `dispatch` path clones the recipe before the body runs, so the
+/// The Scheme `dispatch` path clones the recipe before the body runs, so the
 /// kept change holds that clone even though `insert-before`'s inner dispatch
 /// clears `selection_recipe` through `commands::run`'s own `update_recipe`
 /// (an `EditorCmd` that is no recipe step).
@@ -1541,9 +1544,9 @@ fn script_body_with_no_native_dispatch_clears_the_recipe() {
     );
 }
 
-/// After `.` replays a Steel insert action, a single `u` must undo the entire
-/// replay as one step: a Steel-driven insert is one undo step, proving
-/// `replay_dot`'s edit-group bracketing works correctly for the Steel
+/// After `.` replays a script insert action, a single `u` must undo the entire
+/// replay as one step: a script-driven insert is one undo step, proving
+/// `replay_dot`'s edit-group bracketing works correctly for the Scheme
 /// insert path.
 #[test]
 fn script_repeatable_insert_dot_repeat_single_undo() {
@@ -1577,7 +1580,7 @@ fn script_repeatable_insert_dot_repeat_single_undo() {
     );
 }
 
-/// A Steel `#:repeatable` command that calls `(call! "paste-after" bid)`,
+/// A Scheme `#:repeatable` command that calls `(call! "paste-after" bid)`,
 /// replayed via `.`, pastes again: the nested native paste opens its own
 /// session, as it did live.
 #[test]
@@ -1724,7 +1727,7 @@ fn a_register_typed_before_dot_skips_a_paste_with_its_own_register() {
 }
 
 /// The `change` command opens its undo group through `begin_insert_session` (the
-/// only path that opens a group). A Steel `#:repeatable` command wrapping `change`
+/// only path that opens a group). A Scheme `#:repeatable` command wrapping `change`
 /// must record the transcript onto the outer action correctly.
 ///
 /// This guards that the edit-then-insert undo-group path remains safe.
@@ -1779,7 +1782,7 @@ fn script_repeatable_change_via_call_records_its_transcript() {
 /// `count`, `extend`).
 ///
 /// `marshal_leading_args`'s `cmd_arity > 3` guard reports it as an error
-/// before the dispatch reaches Steel with too few args.
+/// before the dispatch reaches Scheme with too few args.
 #[test]
 fn keymap_dispatch_arity_over_3_reports_error() {
     let mut ed = editor_from("-[a]>b\n");
@@ -1892,23 +1895,13 @@ fn buffer_selections_primary_flag_follows_primary_index() {
 
 /// End-to-end: a script command reads `(buffer-selections bid)` and compares
 /// it against a literal quoted list: the ints/bools/list shape that crosses
-/// the Steel boundary, not just the Rust-side tuple data. The `unless` runs
+/// the script boundary, not just the Rust-side tuple data. The `unless` runs
 /// `delete` on a mismatch, so the buffer text carries the comparison's result.
 #[test]
 fn buffer_selections_script_roundtrip() {
     let mut ed = editor_from("-[a]>bc\n");
 
-    let names: Vec<String> = ed
-        .state
-        .config
-        .registry
-        .native_mappable_names()
-        .map(str::to_owned)
-        .collect();
-    let name_refs: Vec<&str> = names.iter().map(String::as_str).collect();
-
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
-    host.register_command_names(&name_refs);
+    let mut host = bare_host(&Dirs::none());
 
     let mut init_host = live_host!(ed);
     host.eval_source(

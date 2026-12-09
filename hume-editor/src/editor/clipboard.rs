@@ -11,7 +11,7 @@
 /// so the caller still warns while the text reaches the terminal's clipboard.
 /// `read()` returns the OS clipboard's raw text. Nothing normalizes line
 /// endings here; `register_ops::read_register_text` normalizes on the way
-/// from this raw accessor into register values, so a Steel
+/// from this raw accessor into register values, so a Scheme
 /// `(read-register "c")` sees LF like every other register.
 pub(crate) struct SystemClipboard {
     backend: Backend,

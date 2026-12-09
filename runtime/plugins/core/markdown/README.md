@@ -12,7 +12,7 @@ select cells and columns and move rows and columns.
 
 ```scheme
 (load-plugin! "core:stdlib")
-(load-plugin! "core:markdown" #:config (hash 'preview #t 'rule-width 40))
+(load-plugin! "core:markdown" #:config (hashmap (make-default-comparator) 'preview #t 'rule-width 40))
 ```
 
 - **Depends on:** `core:stdlib`, for config validation, list concatenation and its

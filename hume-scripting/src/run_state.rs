@@ -1,7 +1,7 @@
 use std::rc::Rc;
 
 use super::attribution::{EntryId, Owner, PluginId, Provenance};
-use super::host::{AsyncProcessHost, EditorHost};
+use super::host::{AsyncProcessHost, ClaimRefused, EditorHost};
 use super::procedures::fs::FileLocks;
 use super::procedures::process::claim_terminal;
 use super::read_only_host::{ReadOnlySession, SessionHost};
@@ -379,6 +379,29 @@ impl<'a> RunState<'a> {
         self.output.release_to_terminal()
     }
 
+    /// Writes the text the run wrote to its ports and no program has shown
+    /// to the terminal, when an `#:inline-output` command's frame is open
+    /// to claim it under. With no frame open the text stays held, and the
+    /// editor reports it as messages. A failure to leave the editor's
+    /// screen or to write is logged.
+    fn show_port_text(&mut self) {
+        if !self.output.holds_port_text() || self.check_write().is_err() {
+            return;
+        }
+        let claimed = self
+            .host
+            .output()
+            .map_or(Err(ClaimRefused::NoFrame), |output| output.claim_terminal());
+        let shown = match claimed {
+            Ok(()) => self.output.release_to_terminal(),
+            Err(ClaimRefused::NoFrame) => Ok(()),
+            Err(ClaimRefused::Enter(reason)) => Err(reason),
+        };
+        if let Err(reason) = shown {
+            self.log(Severity::Error, reason);
+        }
+    }
+
     /// Whether the run wrote text to its ports that no program has shown.
     pub(crate) fn holds_port_text(&self) -> bool {
         self.output.holds_port_text()
@@ -397,7 +420,8 @@ impl<'a> RunState<'a> {
     /// returned, raised or ran out of budget: leaves the frames above
     /// `depth` (a read-only scope one opened would refuse the cleanup
     /// below), takes the scope's refusal, releases the file locks, closes
-    /// the dispatch group and truncates any unrestored inline-output frame
+    /// the dispatch group, shows the port text a command's open frame lets
+    /// reach the terminal and truncates any unrestored inline-output frame
     /// back to zero (`OutputHost::truncate_inline_output`), the backstop for
     /// a `call!`-armed bracket whose body raised before reaching its
     /// matching restore. A no-op whenever every arm this session was
@@ -407,6 +431,7 @@ impl<'a> RunState<'a> {
         let refusal = self.host.take_refusal();
         self.file_locks.clear();
         self.host.commands().close_dispatch_group();
+        self.show_port_text();
         if let Some(output) = self.host.output() {
             output.truncate_inline_output(0);
         }

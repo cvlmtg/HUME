@@ -42,7 +42,6 @@ fn lsp_install_golang_runs_go_install_into_gobin_and_registers() {
 }
 
 #[test]
-#[ignore = "stock Steel 0.8.3 panics on a raise from a nested handler"]
 fn lsp_install_golang_missing_binary_after_install_fails_loudly() {
     let data_tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[x]>\n");
@@ -149,7 +148,6 @@ fn lsp_install_pypi_passes_extras_in_the_requirement() {
 }
 
 #[test]
-#[ignore = "stock Steel 0.8.3 panics on a raise from a nested handler"]
 fn lsp_install_pypi_missing_binary_after_install_fails_loudly() {
     let data_tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[x]>\n");
@@ -324,7 +322,6 @@ fn lsp_install_gem_installs_into_the_install_folder_and_registers_gem_env() {
 }
 
 #[test]
-#[ignore = "stock Steel 0.8.3 panics on a raise from a nested handler"]
 fn lsp_install_gem_missing_binary_after_install_fails_loudly() {
     let data_tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[x]>\n");
@@ -428,7 +425,6 @@ fn lsp_install_nuget_installs_a_dotnet_tool_and_registers() {
 }
 
 #[test]
-#[ignore = "stock Steel 0.8.3 panics on a raise from a nested handler"]
 fn lsp_install_nuget_missing_binary_after_install_fails_loudly() {
     let data_tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[x]>\n");

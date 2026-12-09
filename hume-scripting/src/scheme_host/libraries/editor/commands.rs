@@ -8,7 +8,7 @@ use crate::builtins::ids::ScriptPane;
 use crate::command_name::check_quotable;
 use crate::procedures::commands::{self, FirstArg, NativeArg};
 use crate::scheme_host::libraries::{keyword, raise};
-use crate::scheme_host::{ScriptCtx, ScriptEmbedding, decode, keep, report};
+use crate::scheme_host::{ScriptCtx, ScriptEmbedding, convert, decode, keep, report};
 
 const REPEATABLE: NamedParameter = keyword("repeatable");
 
@@ -125,7 +125,7 @@ fn enter_command(
     let name = decode::string(heap, arguments[0], "name")?;
     Ok(match commands::enter_command(ctx, &name) {
         Some((proc, depth)) => {
-            let proc = heap.rooted(proc.scheme());
+            let proc = convert::held(heap, &proc);
             let depth = depth_value(depth);
             Value::Pair(heap.alloc_pair(proc, depth))
         }

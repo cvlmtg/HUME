@@ -5,7 +5,7 @@
 // (`RealRuntimeDirs`).
 //
 // Not on Windows: Scheme require strings embed OS paths; backslashes are not
-// escaped in Steel string literals (same constraint as tests/plugins.rs).
+// escaped in Scheme string literals (same constraint as tests/plugins.rs).
 
 use std::path::Path;
 
@@ -164,7 +164,7 @@ fn except_features_completion_excludes_server() {
         FOO,
         completion_caps(),
         completion_caps(),
-        r#"(set-language-servers! "rust" (list "rust-analyzer" (hash 'name "ra-lint" 'except-features '(completion))))"#,
+        r#"(set-language-servers! "rust" (list "rust-analyzer" (hashmap (make-default-comparator) 'name "ra-lint" 'except-features '(completion))))"#,
         |b| {
             b.respond_to(
                 "textDocument/completion",

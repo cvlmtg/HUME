@@ -8,10 +8,9 @@ use super::*;
 #[test]
 fn e_bang_reload_fires_on_text_changed() {
     use crate::testing::MockHost;
-    use hume_scripting::ScriptingHost;
 
     let (mut ed, path) = editor_with_file("-[a]>b\n", "ab\n");
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     let mut mock = MockHost::new();
     host.eval_source(
         r#"(register-hook! 'on-text-changed (lambda (bid changes) (log! 'trace "changed")))"#,
@@ -41,12 +40,11 @@ fn e_bang_reload_fires_on_text_changed() {
 fn read_only_refused_edit_fires_no_on_text_changed() {
     use crate::editor::doc_ops;
     use crate::testing::MockHost;
-    use hume_scripting::ScriptingHost;
 
     let mut ed = editor_with_read_only_view("ab\n", "view");
     let bid = ed.focused_buffer_id();
 
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     let mut mock = MockHost::new();
     host.eval_source(
         r#"(register-hook! 'on-text-changed (lambda (bid changes) (log! 'trace "changed")))"#,
@@ -88,11 +86,10 @@ fn read_only_refused_edit_fires_no_on_text_changed() {
 #[test]
 fn opening_a_buffer_fires_on_buffer_open_not_on_text_changed() {
     use crate::testing::MockHost;
-    use hume_scripting::ScriptingHost;
 
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[a]>b\n");
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     let mut mock = MockHost::new();
     host.eval_source(
         r#"(register-hook! 'on-buffer-open (lambda (bid) (log! 'trace "opened")))
@@ -144,7 +141,7 @@ fn text_changed_feedback_loop_is_cut_off_by_drain_cap() {
     // reach `ed.state.config.commands`.
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[a]>b\n");
-    let mut host = hume_scripting::ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,
@@ -184,11 +181,10 @@ fn text_changed_feedback_loop_is_cut_off_by_drain_cap() {
 #[test]
 fn last_buffer_close_opens_a_fresh_scratch_buffer_not_a_content_swap() {
     use crate::testing::MockHost;
-    use hume_scripting::ScriptingHost;
 
     let mut ed = editor_from("-[a]>b\n");
     let bid = ed.focused_buffer_id();
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     let mut mock = MockHost::new();
     host.eval_source(
         r#"(register-hook! 'on-text-changed (lambda (bid changes) (log! 'trace "changed")))
@@ -244,10 +240,9 @@ fn last_buffer_close_opens_a_fresh_scratch_buffer_not_a_content_swap() {
 #[test]
 fn read_only_view_refresh_fires_on_text_changed() {
     use crate::testing::MockHost;
-    use hume_scripting::ScriptingHost;
 
     let mut ed = editor_from("-[a]>b\n");
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     let mut mock = MockHost::new();
     host.eval_source(
         r#"(register-hook! 'on-text-changed
@@ -300,11 +295,10 @@ fn read_only_view_refresh_fires_on_text_changed() {
 fn identity_edit_fires_no_on_text_changed() {
     use crate::editor::doc_ops;
     use crate::testing::MockHost;
-    use hume_scripting::ScriptingHost;
 
     let mut ed = editor_from("-[a]>b\n");
     let bid = ed.focused_buffer_id();
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     let mut mock = MockHost::new();
     host.eval_source(
         r#"(register-hook! 'on-text-changed (lambda (bid changes) (log! 'trace "changed")))"#,
@@ -405,13 +399,12 @@ fn identity_edit_records_no_undo_revision() {
 #[test]
 fn insert_then_backspace_records_no_revision() {
     use crate::testing::MockHost;
-    use hume_scripting::ScriptingHost;
 
     let mut ed = editor_from("-[a]>b\n");
     let bid = ed.focused_buffer_id();
     let original = ed.doc().text().to_string();
 
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     let mut mock = MockHost::new();
     host.eval_source(
         r#"(register-hook! 'on-text-changed (lambda (bid changes) (log! 'trace "changed")))"#,
@@ -482,11 +475,10 @@ fn insert_then_backspace_records_no_revision() {
 #[test]
 fn identity_reload_fires_no_on_text_changed() {
     use crate::testing::MockHost;
-    use hume_scripting::ScriptingHost;
 
     let (mut ed, _path) = editor_with_file("-[a]>b\n", "ab\n");
     let bid = ed.focused_buffer_id();
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     let mut mock = MockHost::new();
     host.eval_source(
         r#"(register-hook! 'on-text-changed (lambda (bid changes) (log! 'trace "changed")))"#,
@@ -531,7 +523,7 @@ fn on_text_changed_skips_a_buffer_closed_earlier_in_the_batch() {
     let bid_b = ed.open_scratch(BufferText::from("hello\n"));
     ed.enter_buffer(FocusedPane::current(&ed.view), bid_b);
 
-    let mut host = hume_scripting::ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     eval_with_real_host(
         &mut ed,
         &mut host,

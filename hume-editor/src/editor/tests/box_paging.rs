@@ -78,7 +78,7 @@ fn half_page_on_a_cursor_popup_opened_with_a_drawer_measures_the_shorter_pane() 
         &format!(
             r#"(define-typed-command! "go" "" (lambda (pane)
                  (begin
-                   (show-drawer-list! pane (map (lambda (row) (cons row row)) (list "a" "b" "c" "d" "e")) (lambda (row tok) (begin)))
+                   (show-drawer-list! pane (map (lambda (row) (cons row row)) (list "a" "b" "c" "d" "e")) (lambda (row tok) (if #f #f)))
                    (show-popup! pane "{long}" #:kind 'scrollable))))"#
         ),
     );
@@ -169,7 +169,7 @@ fn page_down_in_a_picker_that_evicted_a_docked_popup_pages_by_the_full_pane() {
         tmp.path(),
         &format!(
             r#"(define-typed-command! "dock" "" (lambda (pane) (show-popup! pane "{long}" #:anchor 'bottom)))
-               (define-command! "pick" "" (lambda (pane) (picker! pane (list {items}) (hash "pagedown" (lambda (item token) (picker-move! token 1 #:by 'page))))))
+               (define-command! "pick" "" (lambda (pane) (picker! pane (list {items}) (hashmap (make-default-comparator) "pagedown" (lambda (item token) (picker-move! token 1 #:by 'page))))))
                (bind-key! 'normal "Z" "pick")"#
         ),
     );

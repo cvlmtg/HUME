@@ -31,7 +31,7 @@ impl EditorState {
     /// non-directories.
     ///
     /// `:cd` and `(set-cwd! …)` both land here. The process cwd moves too, so
-    /// Steel's filesystem primitives and spawned programs resolve a relative
+    /// a script's file procedures and spawned programs resolve a relative
     /// path against the same directory as HUME; when it cannot move, neither
     /// does the editor's. Unit tests skip that call so they cannot race each
     /// other over it.

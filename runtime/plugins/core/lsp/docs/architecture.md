@@ -2,12 +2,12 @@
 
 ## File layout
 
-`plugin.scm` requires one file per feature area and binds the default keys.
+`plugin.scm` includes one file per feature area and binds the default keys.
 Installing servers is `core:lsp-install`'s job.
 
 | File | Owns | Doc |
 |---|---|---|
-| `plugin.scm` | Requires, default key bindings | [Default keys](#default-keys) |
+| `plugin.scm` | Includes, default key bindings | [Default keys](#default-keys) |
 | `manifest.scm` | Lazy-activation triggers | [README](../README.md#usage) |
 | `lib/helpers.scm` | Capability guards, error reporting, multi-server answers, trigger characters, drawer refresh | this file |
 | `lib/locations.scm` | Locations drawer and its refresh session | this file |
@@ -49,7 +49,7 @@ these keys beats this plugin's, even though the plugin binds them when it activa
 The request-driven files send a request, transform the response, and call a UI or store
 builtin. Goto, references, symbols, completion, code actions, inlay hints and the locations
 refresh ask every qualifying server with `lsp-request-all!`, whose callback gets one
-`'server`/`'err`/`'result` hash per server, in attachment order. Hover, signature help,
+`'server`/`'err`/`'result` hashmap per server, in attachment order. Hover, signature help,
 rename, formatting and the code-action follow-ups send `lsp-request!` to one server.
 `diagnostics.scm` sends no request: it reads the diagnostics store through
 `diagnostics-for-buffer`.
@@ -61,9 +61,9 @@ lsp-request!   ───┘                      └─▶ store builtin (set-in
 
 ## Response conventions
 
-- **JSON `null`** is Steel `void`; see the index's
-  [Steel pitfalls](../../README.md#steel-pitfalls-worth-knowing-before-you-hit-them).
-- **Errors** go through `lsp/report-error!`, which takes a request's `err` hash and logs
+- **JSON `null`** is the symbol `null`; see the index's
+  [Pitfalls](../../README.md#pitfalls-worth-knowing-before-you-hit-them).
+- **Errors** go through `lsp/report-error!`, which takes a request's `err` hashmap and logs
   one line: at `'info` for `'unavailable` (no server could take the request, which is a fact
   about the setup) and `'stopped` (the server stopped or crashed first, which is reported on
   its own), at `'error` for every other kind.

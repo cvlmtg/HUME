@@ -82,7 +82,8 @@ fn define(ed: &mut Editor, tmp: &std::path::Path, text: &str, body: &str) {
         tmp,
         &format!(
             r#"(define-command! "format-text/markdown" "" (lambda (text parsed) {body}))
-               (define-typed-command! "go" "" (lambda (pane) (show-popup! pane {text:?} #:lang "markdown")))"#
+               (define-typed-command! "go" "" (lambda (pane) (show-popup! pane {} #:lang "markdown")))"#,
+            scheme_str(text)
         ),
     );
 }
@@ -126,7 +127,7 @@ fn runs(text: &str, style: ResolvedStyle) -> (String, ResolvedStyle) {
 fn a_hidden_range_drops_its_chars() {
     let rows = formatted(
         "ab cd",
-        "(hash 'conceals (list (hash 'start-char 2 'end-char 3)))",
+        "(hashmap (make-default-comparator) 'conceals (list (hashmap (make-default-comparator) 'start-char 2 'end-char 3)))",
     );
     assert_eq!(rows[0].runs, [runs("abcd", base())]);
 }
@@ -136,26 +137,26 @@ fn offsets_count_a_crlf_break_as_one_char() {
     // The formatter gets "ab\ncd ef\n": char 5 is the space after "cd".
     let rows = formatted(
         "ab\r\ncd ef",
-        "(hash 'conceals (list (hash 'start-char 5 'end-char 6)))",
+        "(hashmap (make-default-comparator) 'conceals (list (hashmap (make-default-comparator) 'start-char 5 'end-char 6)))",
     );
     assert_eq!(texts(&rows), ["ab", "cdef"]);
 }
 
 #[test]
 fn a_tab_draws_as_one_blank_column() {
-    let rows = formatted("a\tb", "(hash)");
+    let rows = formatted("a\tb", "(hashmap (make-default-comparator))");
     assert_eq!(texts(&rows), ["a b"]);
 }
 
 #[test]
 fn a_wide_char_draws_once() {
-    let rows = formatted("a中b", "(hash)");
+    let rows = formatted("a中b", "(hashmap (make-default-comparator))");
     assert_eq!(texts(&rows), ["a中b"]);
 }
 
 #[test]
 fn a_control_char_draws_as_its_placeholder() {
-    let rows = formatted("a\u{7}b", "(hash)");
+    let rows = formatted("a\u{7}b", "(hashmap (make-default-comparator))");
     insta::assert_snapshot!(texts(&rows).concat(), @"a<7>b");
 }
 
@@ -163,7 +164,7 @@ fn a_control_char_draws_as_its_placeholder() {
 fn a_replacement_draws_in_its_scope_over_the_syntax_style() {
     let rows = formatted(
         "# H",
-        r#"(hash 'conceals (list (hash 'start-char 0 'end-char 2 'text "1 " 'scope "glyph")))"#,
+        r#"(hashmap (make-default-comparator) 'conceals (list (hashmap (make-default-comparator) 'start-char 0 'end-char 2 'text "1 " 'scope "glyph")))"#,
     );
     // Wrapping draws the space between two words in the second word's style.
     assert_eq!(
@@ -179,7 +180,7 @@ fn a_replacement_draws_in_its_scope_over_the_syntax_style() {
 fn a_replacement_without_a_scope_keeps_the_syntax_style() {
     let rows = formatted(
         "# H",
-        r#"(hash 'conceals (list (hash 'start-char 0 'end-char 2 'text "1 ")))"#,
+        r#"(hashmap (make-default-comparator) 'conceals (list (hashmap (make-default-comparator) 'start-char 0 'end-char 2 'text "1 ")))"#,
     );
     assert_eq!(rows[0].runs, [runs("1 H", heading_cell())]);
 }
@@ -188,7 +189,7 @@ fn a_replacement_without_a_scope_keeps_the_syntax_style() {
 fn an_insert_draws_before_its_char() {
     let rows = formatted(
         "ab",
-        r#"(hash 'conceals (list (hash 'start-char 1 'end-char 1 'text "X" 'scope "glyph")))"#,
+        r#"(hashmap (make-default-comparator) 'conceals (list (hashmap (make-default-comparator) 'start-char 1 'end-char 1 'text "X" 'scope "glyph")))"#,
     );
     assert_eq!(
         rows[0].runs,
@@ -204,7 +205,7 @@ fn an_insert_draws_before_its_char() {
 fn an_insert_at_a_lines_end_draws_after_its_text() {
     let rows = formatted(
         "ab\ncd",
-        r#"(hash 'conceals (list (hash 'start-char 2 'end-char 2 'text "X")))"#,
+        r#"(hashmap (make-default-comparator) 'conceals (list (hashmap (make-default-comparator) 'start-char 2 'end-char 2 'text "X")))"#,
     );
     assert_eq!(texts(&rows), ["abX", "cd"]);
 }
@@ -213,7 +214,7 @@ fn an_insert_at_a_lines_end_draws_after_its_text() {
 fn a_highlight_layers_over_the_syntax_style() {
     let rows = formatted(
         "# H",
-        r#"(hash 'highlights (list (hash 'start-char 2 'end-char 3 'scope "hl")))"#,
+        r#"(hashmap (make-default-comparator) 'highlights (list (hashmap (make-default-comparator) 'start-char 2 'end-char 3 'scope "hl")))"#,
     );
     let bold = ResolvedStyle {
         modifiers: Modifiers::BOLD,
@@ -227,8 +228,8 @@ fn a_highlight_layers_over_the_syntax_style() {
 fn of_two_overlapping_highlights_the_earlier_start_draws() {
     let rows = formatted(
         "abc",
-        r#"(hash 'highlights (list (hash 'start-char 1 'end-char 2 'scope "glyph")
-                                  (hash 'start-char 0 'end-char 3 'scope "hl")))"#,
+        r#"(hashmap (make-default-comparator) 'highlights (list (hashmap (make-default-comparator) 'start-char 1 'end-char 2 'scope "glyph")
+                                  (hashmap (make-default-comparator) 'start-char 0 'end-char 3 'scope "hl")))"#,
     );
     let bold = ResolvedStyle {
         modifiers: Modifiers::BOLD,
@@ -241,7 +242,7 @@ fn of_two_overlapping_highlights_the_earlier_start_draws() {
 fn a_line_background_fills_its_lines_rows_with_its_background_only() {
     let rows = formatted(
         "a\nb",
-        r#"(hash 'line-backgrounds (list (hash 'line 1 'scope "band")))"#,
+        r#"(hashmap (make-default-comparator) 'line-backgrounds (list (hashmap (make-default-comparator) 'line 1 'scope "band")))"#,
     );
     assert_eq!(rows[0].fill, None);
     assert_eq!(rows[0].runs, [runs("a", base())]);
@@ -259,7 +260,7 @@ fn a_concealed_line_wraps_at_its_drawn_width() {
         &mut ed,
         tmp.path(),
         "aaa bbbbbbb ccc",
-        "(hash 'conceals (list (hash 'start-char 3 'end-char 12)))",
+        "(hashmap (make-default-comparator) 'conceals (list (hashmap (make-default-comparator) 'start-char 3 'end-char 12)))",
     );
     type_cmd(&mut ed, ":go");
     frame(&mut ed, 20, 24);
@@ -305,9 +306,9 @@ fn each_language_calls_its_own_formatter() {
         &mut ed,
         tmp.path(),
         r#"(define-command! "format-text/markdown" "" (lambda (text parsed)
-             (hash 'conceals (list (hash 'start-char 0 'end-char 1 'text "M")))))
+             (hashmap (make-default-comparator) 'conceals (list (hashmap (make-default-comparator) 'start-char 0 'end-char 1 'text "M")))))
            (define-command! "format-text/rust" "" (lambda (text parsed)
-             (hash 'conceals (list (hash 'start-char 0 'end-char 1 'text "R")))))
+             (hashmap (make-default-comparator) 'conceals (list (hashmap (make-default-comparator) 'start-char 0 'end-char 1 'text "R")))))
            (define-typed-command! "go" "" (lambda (pane) (show-popup! pane "ab" #:lang "rust")))"#,
     );
     assert_eq!(texts(&shown_rows(&mut ed)), ["Rb"]);
@@ -323,7 +324,7 @@ fn a_plain_popup_calls_no_formatter() {
         r#"(define calls 0)
            (define-command! "format-text/markdown" "" (lambda (text parsed)
              (set! calls (+ calls 1))
-             (hash)))
+             (hashmap (make-default-comparator))))
            (define-typed-command! "go" "" (lambda (pane) (show-popup! pane "ab")))
            (define-typed-command! "calls" "" (lambda (pane) (log! 'info (number->string calls))))"#,
     );
@@ -342,10 +343,10 @@ fn a_popup_activates_the_lazy_plugin_that_declares_its_formatter() {
     std::fs::write(
         plugin_dir.join("plugin.scm"),
         r#"(define-command! "format-text/markdown" "" (lambda (text parsed)
-             (hash 'conceals (list (hash 'start-char 0 'end-char 1)))))"#,
+             (hashmap (make-default-comparator) 'conceals (list (hashmap (make-default-comparator) 'start-char 0 'end-char 1)))))"#,
     )
     .unwrap();
-    let host = hume_scripting::ScriptingHost::for_testing(&hume_platform::dirs::Dirs {
+    let host = bare_host(&hume_platform::dirs::Dirs {
         data: Some(tmp.path().to_path_buf()),
         ..hume_platform::dirs::Dirs::none()
     });
@@ -399,8 +400,9 @@ fn a_malformed_result_is_reported_and_leaves_the_source() {
 
 #[test]
 fn a_result_outside_the_text_is_reported_and_leaves_the_source() {
-    let (errors, rows) =
-        failing("(hash 'highlights (list (hash 'start-char 0 'end-char 9 'scope \"hl\")))");
+    let (errors, rows) = failing(
+        "(hashmap (make-default-comparator) 'highlights (list (hashmap (make-default-comparator) 'start-char 0 'end-char 9 'scope \"hl\")))",
+    );
     assert_eq!(rows, ["ab"]);
     assert_eq!(errors.len(), 1, "{errors:?}");
     assert!(errors[0].contains("'highlights"), "{errors:?}");
@@ -410,9 +412,9 @@ fn a_result_outside_the_text_is_reported_and_leaves_the_source() {
 fn a_formatter_that_changes_the_editor_is_refused() {
     let (errors, rows) = failing(
         r#"(begin
-             (with-handler (lambda (e) (begin))
+             (guard (e (#t (if #f #f)))
                            (set-buffer-option! (focused-pane) "indent-width" 8))
-             (hash 'conceals (list (hash 'start-char 0 'end-char 1))))"#,
+             (hashmap (make-default-comparator) 'conceals (list (hashmap (make-default-comparator) 'start-char 0 'end-char 1))))"#,
     );
     assert_eq!(rows, ["ab"]);
     assert_eq!(errors.len(), 1, "{errors:?}");
@@ -433,7 +435,7 @@ fn a_theme_change_keeps_the_format_without_calling_the_formatter_again() {
         r#"(define calls 0)
            (define-command! "format-text/markdown" "" (lambda (text parsed)
              (set! calls (+ calls 1))
-             (hash 'conceals (list (hash 'start-char 0 'end-char 1)))))
+             (hashmap (make-default-comparator) 'conceals (list (hashmap (make-default-comparator) 'start-char 0 'end-char 1)))))
            (define-typed-command! "go" "" (lambda (pane) (show-popup! pane "ab" #:lang "markdown")))
            (define-typed-command! "calls" "" (lambda (pane) (log! 'info (number->string calls))))"#,
     );
@@ -465,7 +467,7 @@ fn a_theme_change_keeps_the_documentation_boxs_format_without_calling_the_format
     ed.state.dirs = repo_runtime_dirs();
     let source = completion_source(
         "test",
-        r#"(list (hash "label" "foo" "documentation" (hash "kind" "markdown" "value" "ab")))"#,
+        r#"(list (hashmap (make-default-comparator) "label" "foo" "documentation" (hashmap (make-default-comparator) "kind" "markdown" "value" "ab")))"#,
         "",
     );
     run(
@@ -475,7 +477,7 @@ fn a_theme_change_keeps_the_documentation_boxs_format_without_calling_the_format
             r#"(define calls 0)
                (define-command! "format-text/markdown" "" (lambda (text parsed)
                  (set! calls (+ calls 1))
-                 (hash 'conceals (list (hash 'start-char 0 'end-char 1)))))
+                 (hashmap (make-default-comparator) 'conceals (list (hashmap (make-default-comparator) 'start-char 0 'end-char 1)))))
                (define-typed-command! "calls" "" (lambda (pane) (log! 'info (number->string calls))))
                {source}"#
         ),

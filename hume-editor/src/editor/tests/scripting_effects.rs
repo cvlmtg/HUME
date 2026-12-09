@@ -4,7 +4,6 @@
 
 use super::*;
 use hume_platform::dirs::Dirs;
-use hume_scripting::ScriptingHost;
 
 /// Atomic-eval contract, exercised through `call_script_cmd` (a plain
 /// command dispatch, no nested plugin activation involved; that path has
@@ -12,12 +11,12 @@ use hume_scripting::ScriptingHost;
 /// `hume-scripting`'s `queued_effects_before_failure_are_rolled_back`). A
 /// command body that queues a `register-lsp-server!` effect and then errors
 /// must leave nothing behind in the log. With no nested activation to
-/// commit anything, `ScriptingHost::take_eval_effects` has nothing to
+/// commit anything, `SchemeHost::take_eval_effects` has nothing to
 /// salvage on `Err`, so the whole eval's own uncommitted entries are dropped.
 #[test]
 fn failed_command_eval_effects_do_not_leak() {
     let mut ed = editor_from("-[a]>bcdef\n");
-    let mut host = ScriptingHost::for_testing(&Dirs::none());
+    let mut host = bare_host(&Dirs::none());
     {
         let mut ih = init_host!(ed);
         host.eval_source(

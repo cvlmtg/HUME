@@ -1,9 +1,7 @@
 ;;; core:colorizer — names.scm. See README.md.
 
-(provide colorizer/names colorizer/longest-name)
-
 (define colorizer/names
-  (hash
+  (hashmap (make-default-comparator)
     "aliceblue" "f0f8ff"
     "antiquewhite" "faebd7"
     "aqua" "00ffff"
@@ -154,4 +152,4 @@
     "yellowgreen" "9acd32"))
 
 (define colorizer/longest-name
-  (apply max (map string-length (hash-keys->list colorizer/names))))
+  (apply max (map string-length (hashmap-keys colorizer/names))))

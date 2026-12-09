@@ -1,5 +1,4 @@
 use super::*;
-use hume_scripting::ScriptingHost;
 use pretty_assertions::assert_eq;
 
 // ── core:vim-keybind — end-to-end plugin tests ────────────────────────────────
@@ -23,7 +22,7 @@ fn setup_vim_keybind_editor(input: &str) -> (Editor, RuntimeDirs, tempfile::Temp
 }
 
 /// Like `setup_vim_keybind_editor`, but passes `config_expr` (a Scheme
-/// expression, e.g. `(hash 'change-to-eol 'off)`) as `core:vim-keybind`'s
+/// expression, a hashmap of `'change-to-eol`) as `core:vim-keybind`'s
 /// `#:config`. Lets tests exercise `#:config` without hand-rolling the
 /// plugin-dir setup or the surrounding `load-plugin!` boilerplate.
 fn setup_vim_keybind_editor_with_config(
@@ -49,7 +48,7 @@ fn setup_vim_keybind_editor_with_config(
 
     let mut ed = editor_from(input);
     ed.state.dirs = guard.dirs();
-    let mut host = ScriptingHost::for_testing(&ed.state.dirs);
+    let mut host = new_host(&ed);
     let effects = {
         let mut ih = init_host!(ed);
         host.eval_init(&init_path, 10_000, &mut ih)
@@ -334,14 +333,14 @@ fn shift_c_shadows_copy_selection_command() {
 
 // ── #:config 'change-to-eol ──────────────────────────────────────────────────
 
-/// `#:config (hash 'change-to-eol 'off)` drops the `C` binding, restoring the
+/// A `#:config` whose `'change-to-eol` is `'off` drops the `C` binding, restoring the
 /// native `copy-selection-on-next-line` (adds a second cursor on the next
 /// line, leaves the buffer untouched) instead of the vim change-to-eol.
 #[test]
 fn shift_c_with_change_to_eol_off_restores_copy_selection() {
     let (mut ed, _guard, _dir) = setup_vim_keybind_editor_with_config(
         "-[h]>ello\nworld\n",
-        Some(r#"(hash 'change-to-eol 'off)"#),
+        Some(r#"(hashmap (make-default-comparator) 'change-to-eol 'off)"#),
     );
     ed.handle_key(key('C'));
 
@@ -369,13 +368,13 @@ fn shift_c_with_change_to_eol_off_restores_copy_selection() {
     assert!(heads.contains(&co(6)), "new cursor lands at col 0 line 1");
 }
 
-/// `#:config (hash 'change-to-eol 'off)` only affects `C`: `D` (which shadows
+/// A `#:config` whose `'change-to-eol` is `'off` only affects `C`: `D` (which shadows
 /// nothing) stays bound to its vim behavior.
 #[test]
 fn change_to_eol_off_leaves_d_bound_to_vim_delete() {
     let (mut ed, _guard, _dir) = setup_vim_keybind_editor_with_config(
         "-[h]>ello\nworld\n",
-        Some(r#"(hash 'change-to-eol 'off)"#),
+        Some(r#"(hashmap (make-default-comparator) 'change-to-eol 'off)"#),
     );
     ed.handle_key(key('D'));
     assert_eq!(
@@ -385,7 +384,7 @@ fn change_to_eol_off_leaves_d_bound_to_vim_delete() {
     );
 }
 
-/// `#:config (hash 'change-to-eol 'on)` makes `C` change to end of line
+/// A `#:config` whose `'change-to-eol` is `'on` makes `C` change to end of line
 /// unconditionally, even with a real (multi-char) selection active, unlike
 /// the default `'smart` behavior (see `shift_c_with_selection_copies_to_next_line`),
 /// which falls back to `copy-selection-on-next-line` in that case.
@@ -393,7 +392,7 @@ fn change_to_eol_off_leaves_d_bound_to_vim_delete() {
 fn shift_c_with_change_to_eol_on_ignores_selection_width() {
     let (mut ed, _guard, _dir) = setup_vim_keybind_editor_with_config(
         "-[hello]>\nworld\n",
-        Some(r#"(hash 'change-to-eol 'on)"#),
+        Some(r#"(hashmap (make-default-comparator) 'change-to-eol 'on)"#),
     );
     ed.handle_key(key('C'));
     assert_eq!(
@@ -453,7 +452,7 @@ fn change_to_eol_off_also_requires_stdlib() {
     // No `write_core_plugin(&guard, "stdlib", ...)`: the test covers its absence.
     assert_core_plugin_load_fails(
         guard.dirs(),
-        r#"(load-plugin! "core:vim-keybind" #:config (hash 'change-to-eol 'off))"#,
+        r#"(load-plugin! "core:vim-keybind" #:config (hashmap (make-default-comparator) 'change-to-eol 'off))"#,
         "vim-keybind",
         &["unknown command: stdlib/config-enum"],
     );
@@ -469,7 +468,7 @@ fn change_to_eol_bogus_value_fails_load_with_enum_message() {
     write_core_plugin(&guard, "stdlib", STDLIB_PLUGIN);
     assert_core_plugin_load_fails(
         guard.dirs(),
-        "(load-plugin! \"core:stdlib\")\n(load-plugin! \"core:vim-keybind\" #:config (hash 'change-to-eol 'bogus))",
+        "(load-plugin! \"core:stdlib\")\n(load-plugin! \"core:vim-keybind\" #:config (hashmap (make-default-comparator) 'change-to-eol 'bogus))",
         "vim-keybind",
         &["change-to-eol", "bogus"],
     );

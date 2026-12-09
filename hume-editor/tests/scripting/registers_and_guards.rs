@@ -191,7 +191,7 @@ fn close_buffer_errors_in_init_mode() {
         .eval_source("(close-buffer! (quote ()))", &mut mock)
         .unwrap_err();
     assert!(
-        err.contains("close-buffer!: not available during init evaluation"),
+        err.contains("not available during init evaluation"),
         "got: {err}",
     );
 }
@@ -205,16 +205,15 @@ fn switch_to_buffer_errors_in_init_mode() {
         .eval_source("(switch-to-buffer! (quote ()) (quote ()))", &mut mock)
         .unwrap_err();
     assert!(
-        err.contains("switch-to-buffer!: not available during init evaluation"),
+        err.contains("not available during init evaluation"),
         "got: {err}",
     );
 }
 
 /// `(get-buffer-option … "language")` / `(set-buffer-option! … "language" …)` on a stale buffer id must
-/// raise a Steel error, not silently return `#f` or push a no-op. `bid`
-/// (MockHost's `buffer_exists` returns false unconditionally) is a stale
-/// handle from the builtins' point of view, exercising the guard path. Each
-/// builtin relies on its own `buffer_exists` guard for its eval to fail.
+/// raise, not silently return `#f` or push a no-op. `bid` (MockHost's
+/// `buffer_exists` returns false unconditionally) is a stale handle from
+/// the procedures' point of view, exercising the guard path.
 #[test]
 fn language_builtins_error_on_stale_buffer_id() {
     let mut h = host();
@@ -232,8 +231,7 @@ fn language_builtins_error_on_stale_buffer_id() {
         .call_script_cmd_by_name("q-lang", vec![bid.clone()], &mut mock)
         .unwrap_err();
     assert!(
-        err.message
-            .contains("get-buffer-option: pane: invalid buffer id"),
+        err.message.contains("pane: invalid buffer id"),
         "get-buffer-option must reject a stale id; got: {err}"
     );
 
@@ -241,8 +239,7 @@ fn language_builtins_error_on_stale_buffer_id() {
         .call_script_cmd_by_name("set-lang", vec![bid], &mut mock)
         .unwrap_err();
     assert!(
-        err.message
-            .contains("set-buffer-option!: pane: invalid buffer id"),
+        err.message.contains("pane: invalid buffer id"),
         "set-buffer-option! must reject a stale id; got: {err}"
     );
 }

@@ -4,7 +4,7 @@
 // (`RealRuntimeDirs`).
 //
 // Not on Windows: Scheme require strings embed OS paths; backslashes are not
-// escaped in Steel string literals (same constraint as tests/plugins.rs).
+// escaped in Scheme string literals (same constraint as tests/plugins.rs).
 
 use std::path::Path;
 
@@ -257,7 +257,7 @@ fn rename_reply_after_the_pane_switches_buffers_still_applies() {
     );
 }
 
-/// `apply-workspace-edit!` (the Steel builtin `%apply-workspace-edit!` wraps)
+/// `apply-workspace-edit!` (the builtin `%apply-workspace-edit!` wraps)
 /// opens unopened files via `lsp::edits::resolve_or_open` →
 /// `buffer::lifecycle::open_or_dedup_and_notify`, which can't detect language
 /// inline (see that function's doc). It queues the buffer onto

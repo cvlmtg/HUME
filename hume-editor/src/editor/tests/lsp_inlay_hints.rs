@@ -7,7 +7,7 @@
 // reasoning as `lsp_render.rs`. Hints are injected directly via
 // `ed.state.config.decorations.set_inlay_hints` (bypassing `set-inlay-hints!`'s wire
 // position/UTF-16 decoding, already covered by `lsp_decorations.rs`) since
-// these tests are about the render path, not the Steel/wire boundary.
+// these tests are about the render path, not the Scheme/wire boundary.
 
 use super::*;
 use hume_decorations::InlayHintEntry;

@@ -10,6 +10,7 @@ use crate::host::{
 use crate::lazy::PluginStatus;
 use crate::scheme_host::{RUNTIME_FILES, RuntimeFile};
 use crate::testing::null_host::{CommandStoreHost, HELD_EVENT};
+use crate::testing::recording_host::RecordingHost;
 use crate::types::ConcealOverlaps;
 use crate::visibility::Audience;
 
@@ -246,6 +247,33 @@ fn the_runtime_files_name_each_runtime_library_once() {
         .filter_map(HumeLibrary::runtime_file)
         .collect();
     assert_eq!(listed, provided);
+}
+
+#[test]
+fn every_shipped_runtime_file_loads_and_each_library_exports_what_its_row_lists() {
+    let runtime = Path::new(env!("CARGO_MANIFEST_DIR")).join("../runtime");
+    let mut host = plain_host(&Dirs {
+        runtime: Some(runtime),
+        ..Dirs::none()
+    });
+    let mut editor = RecordingHost::new();
+    for &file in RUNTIME_FILES {
+        host.eval_runtime(file, 10_000, &mut editor)
+            .unwrap_or_else(|error| panic!("{file:?}: {}", error.message));
+    }
+    for library in LIBRARIES {
+        if library.runtime_file().is_none() {
+            continue;
+        }
+        let source = format!(
+            "(import (only ({}) {}))",
+            library.name().join(" "),
+            library.exported_names().collect::<Vec<_>>().join(" ")
+        );
+        host.eval_source(&source, &mut editor)
+            .unwrap_or_else(|error| panic!("{source}: {error}"));
+    }
+    assert_eq!(messages(&mut host), []);
 }
 
 #[test]
@@ -1138,4 +1166,85 @@ fn the_pending_messages_are_peeked_without_draining_them() {
     assert_eq!(host.peek_pending_messages(), expected);
     assert_eq!(host.take_pending_messages(), expected);
     assert!(host.peek_pending_messages().is_empty());
+}
+
+#[test]
+fn a_plugin_includes_its_lib_files_once_into_an_environment_nothing_else_sees() {
+    let (mut host, _dir) = plugin_host(&[
+        (
+            "acme/demo/plugin.scm",
+            r#"(import (test host))
+               (include "lib/shared.scm")
+               (include "lib/left.scm")
+               (include "lib/right.scm")
+               (define-command! "demo-run" "doc"
+                 (lambda () (list (left) (right) shared-loads)))"#,
+        ),
+        (
+            "acme/demo/lib/shared.scm",
+            r#"(queue-effect! "shared")
+               (define shared-loads 0)
+               (set! shared-loads (+ shared-loads 1))
+               (define (shared n) (* n 10))"#,
+        ),
+        ("acme/demo/lib/left.scm", "(define (left) (shared 1))"),
+        ("acme/demo/lib/right.scm", "(define (right) (shared 2))"),
+        (
+            "acme/other/plugin.scm",
+            r#"(define-command! "other-run" "doc"
+                 (lambda ()
+                   (guard (e (#t (error-text e)))
+                     (eval 'shared (interaction-environment)))))"#,
+        ),
+    ]);
+    let mut store = CommandStoreHost::default();
+    let effects = host
+        .eval_source(
+            r#"(load-plugin! "acme/demo") (load-plugin! "acme/other")"#,
+            &mut store,
+        )
+        .expect("both plugins load");
+    assert_eq!(messages(&mut host), []);
+    assert_eq!(swept(&effects), ["shared"]);
+    holds_on(
+        &mut host,
+        &mut store,
+        r#"(equal? (call! "demo-run") '(10 20 1))"#,
+    );
+    // Neither another plugin nor the user's code sees a lib definition.
+    holds_on(
+        &mut host,
+        &mut store,
+        r#"(equal? (call! "other-run") "unbound variable shared")"#,
+    );
+    let Halted::Error(report) = halted(&mut host, "(shared 1)") else {
+        panic!("the user's environment lacks the plugin's definitions");
+    };
+    assert_eq!(report.lines().next(), Some("unbound variable shared"));
+}
+
+#[test]
+fn a_report_names_the_scripts_own_call_for_an_error_inside_a_hume_library() {
+    let mut host = plain_host(&Dirs::none());
+    let mut store = CommandStoreHost::default();
+    let error = host
+        .eval_source("(define a 1)\n  (call! \"no-such-command\")", &mut store)
+        .expect_err("an unknown command is an error");
+    assert_eq!(
+        error,
+        "unknown command 'no-such-command'\nsource:2:3\n  (call! \"no-such-command\")"
+    );
+    // An error with no entry outside the library keeps the library's place.
+    let (mut host, _) = host_in(&Dirs::none());
+    let library_procedure = captured(&mut host, 1, "call!");
+    let ran = host.call(
+        ScriptCall::new(library_procedure, vec![ScriptValue::Int(5)]),
+        1000,
+        &mut store,
+    );
+    let Err(Halted::Error(report)) = ran.outcome else {
+        panic!("a name that is no string is an error");
+    };
+    let place = report.lines().nth(1).expect("the report has a position");
+    assert!(place.starts_with("(hume editor):"), "{report}");
 }
