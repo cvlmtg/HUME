@@ -12,7 +12,7 @@ use steel::rvals::{IntoSteelVal, SteelVal};
 use super::SteelResult;
 use super::args::{
     ABSENT, ArgPane, CHAR_RANGE_KEYS, HashEntry, LINE_RANGE_KEYS, bool_arg, list_of,
-    optional_hash_entry, optional_hash_list, optional_path_arg, string_list,
+    optional_hash_entry, optional_path_arg, string_list,
 };
 use super::errors::generic_err;
 use super::ids::{ScriptBufferKey, ScriptPane};
@@ -248,23 +248,6 @@ pub(crate) fn buffer_lines(ctx: &mut SteelCtx, bid: BufferId, range: SteelVal) -
     let range = optional_line_range(range, "#:range")?;
     let lines = procedure::buffer_lines(ctx.editor(), bid, range).map_err(generic_err)?;
     Ok(string_list(lines))
-}
-
-/// A `#:ranges` argument, a list of line range values (see
-/// [`line_range_value`](super::args::line_range_value)) or `#f` for every
-/// line, as content lines of a buffer with `line_count` of them. Raises on a
-/// value that is not a list, and on an item [`line_range_entry`] refuses.
-pub(super) fn line_ranges_arg(
-    ranges: SteelVal,
-    line_count: ContentLineCount,
-) -> Result<Vec<ExclusiveRange<ContentLine>>, SteelErr> {
-    const LABEL: &str = "#:ranges";
-    match optional_hash_list(ranges, LABEL, LINE_RANGE_KEYS, |entry| {
-        line_range_entry(entry, LABEL, line_count)
-    })? {
-        Some(ranges) => Ok(ranges),
-        None => Ok(vec![procedure::every_line(line_count)]),
-    }
 }
 
 /// A line range value as its `(start, end)` lines, or `None` for `#f`.

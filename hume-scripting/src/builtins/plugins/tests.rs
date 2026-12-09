@@ -1,4 +1,5 @@
 use super::*;
+use crate::attribution::{EntryId, PluginId};
 use hume_platform::dirs::Dirs;
 
 /// Eval `src` against a fresh host and return the error it must produce.

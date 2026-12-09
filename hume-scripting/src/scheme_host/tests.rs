@@ -21,20 +21,26 @@ use crate::{Callback, ScriptCall};
 mod buffer_text;
 mod buffers;
 mod calls;
+mod commands;
+mod completion;
 mod conversions;
 mod decoding;
+mod dispatch;
 mod editor;
+mod edits;
 mod fs;
 mod gates;
 mod hooks;
 mod keys;
 mod libraries;
 mod panes;
+mod plugins;
 mod process;
 mod registers;
 mod resolvers;
 mod runs;
 mod settings;
+mod syntax;
 mod timers;
 #[cfg(windows)]
 mod windows;
@@ -159,6 +165,21 @@ fn decode_json(
     Ok(convert::json_value(heap, &value))
 }
 
+/// `(server-json text)`: a handle onto the JSON in `text`, as a response of a
+/// server that counts positions in UTF-16 code units.
+fn server_json(
+    _: &mut ScriptCtx<'_>,
+    heap: &mut Heap,
+    arguments: &[Value],
+) -> Result<Value, Error> {
+    let text = text_of(heap, arguments[0]);
+    let value: serde_json::Value = serde_json::from_str(&text).expect("the tests pass JSON");
+    Ok(heap.alloc_opaque(crate::json::JsonHandle::server_for_test(
+        value,
+        hume_rope::position_encoding::PositionEncoding::Utf16,
+    )))
+}
+
 /// The entry of the plugin the body and call natives run as.
 fn entry() -> EntryId {
     EntryId::main(PluginId::parse("core:test-plugin").expect("a valid plugin id"))
@@ -237,6 +258,22 @@ fn closed_pane(_: &mut ScriptCtx<'_>, heap: &mut Heap, _: &[Value]) -> Result<Va
     Ok(heap.alloc_opaque(ScriptPane(PaneHandle::buffer_only(BufferId::default()))))
 }
 
+/// `(open-server)`: a value naming a language server.
+fn open_server(_: &mut ScriptCtx<'_>, heap: &mut Heap, _: &[Value]) -> Result<Value, Error> {
+    Ok(heap.alloc_opaque(crate::ServerRef {
+        id: hume_lsp::backend::ServerId(4),
+        name: hume_core::ServerName::parse("ra-lint").expect("a valid server name"),
+    }))
+}
+
+/// `(parsed-text)`: a value naming the text a `format-text` call parsed,
+/// whose token is 9.
+fn parsed_text(_: &mut ScriptCtx<'_>, heap: &mut Heap, _: &[Value]) -> Result<Value, Error> {
+    Ok(heap.alloc_opaque(crate::builtins::ids::ParsedText(
+        hume_core::HostToken::from_script(9),
+    )))
+}
+
 /// `(register-prefix)`: the register the command body armed as its prefix,
 /// as a string, or `#f` for none.
 fn register_prefix(ctx: &mut ScriptCtx<'_>, heap: &mut Heap, _: &[Value]) -> Result<Value, Error> {
@@ -266,8 +303,11 @@ fn host_in(dirs: &Dirs) -> (SchemeHost, TestClock) {
             Native::<ScriptEmbedding>::new("behalf-code", Arity::Exactly(0), behalf_code),
             Native::<ScriptEmbedding>::new("capture", Arity::Exactly(2), capture),
             Native::<ScriptEmbedding>::new("decode-json", Arity::Exactly(1), decode_json),
+            Native::<ScriptEmbedding>::new("server-json", Arity::Exactly(1), server_json),
             Native::<ScriptEmbedding>::new("open-pane", Arity::Exactly(0), open_pane),
             Native::<ScriptEmbedding>::new("closed-pane", Arity::Exactly(0), closed_pane),
+            Native::<ScriptEmbedding>::new("open-server", Arity::Exactly(0), open_server),
+            Native::<ScriptEmbedding>::new("parsed-text", Arity::Exactly(0), parsed_text),
             Native::<ScriptEmbedding>::new("register-prefix", Arity::Exactly(0), register_prefix),
             Native::<ScriptEmbedding>::new("sleep-waiting", Arity::Exactly(1), sleep_waiting),
             Native::<ScriptEmbedding>::new("mode-code", Arity::Exactly(0), mode_code),

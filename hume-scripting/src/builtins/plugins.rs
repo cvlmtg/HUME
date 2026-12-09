@@ -8,157 +8,29 @@
 //! in the bootstrap; see `builtins/mod.rs`. The builtins that activate a
 //! declared entry live in `activation`.
 
-use hume_core::Severity;
 use steel::rerrs::SteelErr;
 use steel::rvals::SteelVal;
 
-use crate::{
-    BufferVisibility, Rooted, SteelCtx,
-    attribution::{EntryFile, EntryId, Owner, PluginId},
-    host::{EventShape, EventSubject},
-    lazy::PluginState,
-    plugin_record::{GitRef, LoadCall, Resolution},
-};
+use crate::{Rooted, SteelCtx};
 
 use super::SteelResult;
 use super::args::{
     ABSENT, list_items, list_to_strings, optional_string_arg, string_list, symbol_hash,
 };
 use super::errors::generic_err;
-use crate::host::check_lazy_claim;
-use paths::{
-    entry_path, installed_plugin_dir, path_exists, plugin_dir_for_id, require_program_for_path,
-};
-
-/// Log an `Error` for a `core:` plugin that is absent from the runtime dir.
-///
-/// For `core:` plugins, absent = typo or broken `HUME_RUNTIME`; PLUM never
-/// installs them (they are bundled), so there is no "install and reload" path.
-fn log_absent_core(ctx: &mut SteelCtx, name: &str, verb: &str) {
-    ctx.log(
-        Severity::Error,
-        format!(
-            "{verb}: unknown core plugin '{name}': not found in runtime dir \
-             (typo, or HUME_RUNTIME misconfigured)"
-        ),
-    );
-}
-
-/// Reports the "plugin file absent on disk" outcome, per plugin kind: `core:`
-/// plugins go through [`log_absent_core`] (typo or broken `HUME_RUNTIME`,
-/// never installed by PLUM); `user/repo` plugins log a softer Info (not yet
-/// installed; PLUM will fetch it on `:plum-install-plugins`); a local file
-/// has no install step, so its absence is an error.
-fn absent_plugin(
-    ctx: &mut SteelCtx,
-    plugin_id: &PluginId,
-    name: &str,
-    verb: &str,
-) -> Result<(), SteelErr> {
-    match plugin_id {
-        PluginId::Core(_) => log_absent_core(ctx, name, verb),
-        PluginId::User { .. } => ctx.log(
-            Severity::Info,
-            format!("{verb}: '{name}' not found on disk; install and reload to activate."),
-        ),
-        PluginId::Local(_) => {
-            return Err(generic_err(format!(
-                "local file '{name}' not found beside init.scm"
-            )));
-        }
-    }
-    Ok(())
-}
-
-/// Records that `plugin_id` is not installed and reports it, unless it was
-/// already recorded as absent: both verbs and repeated calls share the one
-/// report.
-fn mark_absent(
-    ctx: &mut SteelCtx,
-    plugin_id: &PluginId,
-    name: &str,
-    verb: &str,
-) -> Result<(), SteelErr> {
-    let before = ctx
-        .registries
-        .plugin_records
-        .resolve(plugin_id, Resolution::Absent)
-        .map_err(generic_err)?;
-    if before != Some(Resolution::Absent) {
-        absent_plugin(ctx, plugin_id, name, verb)?;
-    }
-    Ok(())
-}
-
-/// Raises when `entry` was already declared, installed or not, whatever its
-/// state since: each entry is declared once.
-fn check_not_declared(ctx: &SteelCtx, entry: &EntryId, name: &str) -> Result<(), SteelErr> {
-    if !ctx.registries.plugin_records.declared(entry) {
-        return Ok(());
-    }
-    Err(generic_err(if entry.file == EntryFile::main() {
-        format!("'{name}' is declared twice; declare each entry once")
-    } else {
-        format!(
-            "'{name}' declares entry '{}' twice; declare each entry once",
-            entry.file.as_str()
-        )
-    }))
-}
-
-/// Raises for a command name already taken ([`check_lazy_claim`]), and for
-/// a name the declaration lists twice. Typed names fold their case, so both
-/// lists are compared folded.
-fn check_names_free(
-    ctx: &mut SteelCtx,
-    commands: &[String],
-    typed_commands: &[String],
-) -> Result<(), SteelErr> {
-    let mut seen = std::collections::HashSet::new();
-    for cmd in commands.iter().chain(typed_commands) {
-        if !seen.insert(crate::command_name::fold(cmd)) {
-            return Err(generic_err(format!("command '{cmd}' is listed twice")));
-        }
-        let holder = ctx.host.commands().command_holder(cmd);
-        check_lazy_claim(cmd, holder).map_err(generic_err)?;
-    }
-    Ok(())
-}
-
-/// Gate for plugin-registration verbs (`load-plugin!`, `declare-plugin!`):
-/// see [`crate::run_state::RunState::require_top_level`].
-fn ensure_top_level(ctx: &SteelCtx) -> Result<(), SteelErr> {
-    ctx.require_top_level().map_err(generic_err)
-}
-
-/// Error label for a `declare-plugin!` keyword-argument decode.
-///
-/// Inside manifest resolution the offending code is the *plugin's*
-/// `manifest.scm`, not the user's `init.scm` that the init-eval error prefix
-/// will otherwise imply, so name it, and the plugin, explicitly.
-fn declare_arg_label(ctx: &SteelCtx, keyword: &str) -> String {
-    match &ctx.manifest_resolving {
-        Some(id) => format!("{keyword} in manifest.scm for '{id}'"),
-        None => keyword.to_owned(),
-    }
-}
+use super::hooks::event_symbol_arg;
+use crate::procedures::plugins::{self, LoadStep, declare_arg_label};
+use paths::require_program_for_path;
 
 // ── Builtins ──────────────────────────────────────────────────────────────────
 
 /// `(%declare-plugin! name entry commands typed-commands events languages)`:
-/// backs the Scheme `declare-plugin!` wrapper. Top-level only
-/// (`ensure_top_level`), so a plugin can never declare another plugin.
+/// backs the Scheme `declare-plugin!` wrapper. Top-level only, so a plugin
+/// can never declare another plugin.
 ///
-/// `declare-plugin!` records one entry of a plugin (`entry` names its file,
-/// `plugin.scm` by default) with its activation triggers and defers the
-/// entry's body until one fires. A local plugin (`./file.scm`) is that one
-/// file and takes no `entry`. At least one trigger is required, otherwise the
-/// entry could never activate. Every trigger list is validated before any
-/// state is recorded; `#:events` goes through `hooks::event_name_arg`, the
-/// decoder `register-hook!` uses. A plugin's config comes from `load-plugin!`
-/// only. A second declaration of the entry, a command name that is
-/// already taken or listed twice, and an `#:events` event about a buffer
-/// beside a `#:languages` that limits the entry, raise.
+/// `#:events` are event-name symbols, decoded as `register-hook!` decodes
+/// its own; the other lists are strings. Every list is decoded before the
+/// shared function validates any of them. See [`plugins::declare_plugin`].
 pub(crate) fn declare_plugin(
     ctx: &mut SteelCtx,
     name: String,
@@ -168,145 +40,26 @@ pub(crate) fn declare_plugin(
     events: SteelVal,
     languages: SteelVal,
 ) -> SteelResult {
-    ensure_top_level(ctx)?;
-    let plugin_id = PluginId::parse(&name).map_err(generic_err)?;
-    let entry_file = entry_file_arg(entry)?;
-    if plugin_id.is_local() && entry_file.is_some() {
-        return Err(generic_err(format!(
-            "'{name}' is a single file; #:entry applies to installed plugins"
-        )));
-    }
-    let entry_id = EntryId::new(
-        plugin_id.clone(),
-        entry_file.unwrap_or_else(EntryFile::main),
-    );
-
-    // A manifest.scm being evaluated by load-plugin! may only declare the
-    // plugin it belongs to. Otherwise a manifest for "foo/bar" could declare
-    // an unrelated "baz/qux".
-    if let Some(expected) = &ctx.manifest_resolving
-        && *expected != plugin_id
-    {
-        return Err(generic_err(format!(
-            "manifest.scm for '{expected}' must declare '{expected}', not '{name}'"
-        )));
-    }
-
-    // A plugin that `load-plugin!` already ran for has had its manifest or
-    // `plugin.scm` decide its entries. The manifest's own declare is the one
-    // exception.
-    if ctx.manifest_resolving.is_none() && ctx.registries.plugin_records.was_loaded(&plugin_id) {
-        return Err(generic_err(format!(
-            "'{name}' comes after its load-plugin!; put declare-plugin! first"
-        )));
-    }
-
-    check_not_declared(ctx, &entry_id, &name)?;
-
-    // Decode and validate every activation-entry list before recording any state
-    // below: a malformed entry must leave no plugin record behind, or PLUM
-    // would list a plugin the lazy registry never learns about.
-    let cmd_list = list_to_strings(commands, &declare_arg_label(ctx, "#:commands"))?;
-    let typed_cmd_list =
+    let entry = optional_string_arg(entry, "plugin entry")?;
+    let commands = list_to_strings(commands, &declare_arg_label(ctx, "#:commands"))?;
+    let typed_commands =
         list_to_strings(typed_commands, &declare_arg_label(ctx, "#:typed-commands"))?;
     let evt_label = declare_arg_label(ctx, "#:events");
-    let evt_shapes: Vec<(String, EventShape)> = list_items(events, &evt_label)?
+    let events = list_items(events, &evt_label)?
         .iter()
-        .map(|v| super::hooks::event_name_arg(ctx, v, &evt_label))
-        .collect::<Result<_, _>>()?;
-    let lang_list = list_to_strings(languages, &declare_arg_label(ctx, "#:languages"))?;
-    // Setting a buffer to one of the languages loads the entry, before any
-    // event about that buffer can reach it.
-    if BufferVisibility::limits(&lang_list) {
-        let buffer_events: Vec<&str> = evt_shapes
-            .iter()
-            .filter(|(_, shape)| shape.subject == EventSubject::Buffer)
-            .map(|(name, _)| name.as_str())
-            .collect();
-        if !buffer_events.is_empty() {
-            return Err(generic_err(format!(
-                "'{name}' lists {} in #:events with #:languages: setting one of its \
-                 languages loads it before any event about that buffer; drop it from #:events",
-                buffer_events.join(", ")
-            )));
-        }
-    }
-    let evt_list: Vec<String> = evt_shapes.into_iter().map(|(name, _)| name).collect();
-
-    // Malformed name (not a collision) → hard error, same rules as
-    // define-command!/define-typed-command!.  A name that can't survive
-    // quoting is a typo, an editor command's name is lowercase, and a typed
-    // name the `:` line can't read back whole could never run. This check is
-    // independent of the plugin's on-disk path, so it runs regardless of
-    // whether the plugin turns out to be absent.
-    cmd_list
-        .iter()
-        .map(|cmd| crate::command_name::check_mappable(cmd))
-        .chain(
-            typed_cmd_list
-                .iter()
-                .map(|cmd| crate::command_name::check_typed(cmd)),
-        )
-        .collect::<Result<(), _>>()
-        .map_err(generic_err)?;
-    check_names_free(ctx, &cmd_list, &typed_cmd_list)?;
-
-    // Hard error: nothing declared at all.
-    if cmd_list.is_empty()
-        && typed_cmd_list.is_empty()
-        && evt_list.is_empty()
-        && lang_list.is_empty()
-    {
-        return Err(generic_err(format!(
-            "'{name}' declares no activation entries; it could never be activated. \
-             Add #:commands/#:typed-commands/#:events/#:languages."
-        )));
-    }
-
-    let path = entry_path(ctx.dirs, &entry_id).map_err(generic_err)?;
-
-    // An entry naming a file that is missing from a plugin that is installed
-    // is a misconfigured plugin, not a "not installed yet" state. A local file
-    // has no entries; its absence is reported by `absent_plugin`.
-    // Raised before anything is recorded so a failed declare leaves no trace.
-    if path.is_none()
-        && !plugin_id.is_local()
-        && installed_plugin_dir(&plugin_id, ctx.dirs)
-            .map_err(generic_err)?
-            .is_some()
-    {
-        return Err(generic_err(format!(
-            "'{name}' has no entry file '{}'",
-            entry_id.file.as_str()
-        )));
-    }
-
-    // When the plugin file is absent on disk, it can never be activated:
-    // claiming its names in the editor's registry would leave them claimed
-    // with no path to clean them up via unregister_lazy_stubs_of's usual
-    // load/fail transition. For user/ plugins, log Info, since absent is
-    // expected before :plum-install-plugins. For core: plugins, absent means
-    // a typo or broken HUME_RUNTIME; PLUM never installs core: plugins, so
-    // it can't catch the error. The plugin is recorded here so PLUM lists it.
-    let Some(path) = path else {
-        ctx.registries.plugin_records.note_declared(&entry_id);
-        mark_absent(ctx, &plugin_id, &name, "declare-plugin!")?;
-        return Ok(SteelVal::Void);
-    };
-
-    // Claimed in the editor's registry only once the plugin is on disk, in
-    // the same registry `define-command!`/`define-typed-command!` and native
-    // commands live in, so a name `check_names_free` passed is free.
-    ctx.host
-        .commands()
-        .register_lazy_commands(&entry_id, &cmd_list, &typed_cmd_list)
-        .map_err(generic_err)?;
-
-    ctx.registries.plugin_records.note_declared(&entry_id);
-    ctx.registries
-        .lazy_registry
-        .declare(entry_id, path, evt_list, lang_list);
-
+        .map(|v| event_symbol_arg(v, &evt_label).map(str::to_owned))
+        .collect::<Result<Vec<_>, _>>()?;
+    let languages = list_to_strings(languages, &declare_arg_label(ctx, "#:languages"))?;
+    plugins::declare_plugin(
+        ctx,
+        &name,
+        entry,
+        commands,
+        typed_commands,
+        events,
+        languages,
+    )
+    .map_err(generic_err)?;
     Ok(SteelVal::Void)
 }
 
@@ -314,145 +67,56 @@ pub(crate) fn declare_plugin(
 /// plugin file exists on disk, or `#f` if absent.  Raises a Steel error for
 /// malformed names.
 pub(crate) fn resolve_plugin_path(ctx: &mut SteelCtx, name: String) -> SteelResult {
-    let plugin_id = PluginId::parse_installed(&name).map_err(generic_err)?;
-    let path = entry_path(ctx.dirs, &EntryId::main(plugin_id)).map_err(generic_err)?;
-    match path {
-        Some(p) => Ok(SteelVal::StringV(p.to_string_lossy().into_owned().into())),
-        None => Ok(ABSENT),
-    }
+    Ok(path_value(
+        plugins::resolve_plugin_path(ctx, &name).map_err(generic_err)?,
+    ))
 }
 
 /// `(%load-plugin! name config ref)`: Rust primitive backing the Scheme
-/// `load-plugin!` wrapper.
+/// `load-plugin!` wrapper. `config` is a hash with symbol keys and `ref` is
+/// `#f` or a string.
 ///
-/// Top-level only (`ensure_top_level`): a plugin can never load another
-/// plugin, and a manifest being evaluated cannot call it.
-///
-/// Stores `config` and `ref` unconditionally, replacing any earlier ones, and records the
-/// plugin for PLUM. A plugin that already has a declared entry (declared by
-/// the user, loaded before, or evaluated through its manifest) is left as it
-/// is. Otherwise the plugin's directory decides: a `manifest.scm` makes it
-/// lazy and the returned `(require "<abs manifest.scm>")` string is evaluated
-/// by the wrapper, which hands the outcome to `%finish-manifest-load!`; with
-/// only a `plugin.scm` the main entry is declared and `#t` asks the wrapper to
-/// activate it now. `#f` means nothing is left to do. A directory with neither
-/// file is an error.
+/// Answers what [`plugins::load_plugin`] leaves to do: a `(require "<abs
+/// manifest.scm>")` string the wrapper evaluates and hands the outcome of to
+/// `%finish-manifest-load!`, `#t` to activate the plugin now, or `#f` for
+/// nothing.
 pub(crate) fn load_plugin(
     ctx: &mut SteelCtx,
     name: String,
     config: SteelVal,
     git_ref: SteelVal,
 ) -> SteelResult {
-    ensure_top_level(ctx)?;
-    if ctx.manifest_resolving.is_some() {
-        steel::stop!(Generic =>
-            "cannot be called from a manifest.scm; a manifest declares its own \
-             plugin with declare-plugin!");
-    }
-    let plugin_id = PluginId::parse_installed(&name).map_err(generic_err)?;
-    let git_ref = git_ref_arg(&plugin_id, git_ref)?;
+    let git_ref = optional_string_arg(git_ref, "#:ref")?;
     check_config(&config)?;
-
-    ctx.registries.plugin_records.note(
-        &plugin_id,
-        Some(LoadCall {
-            config: Rooted::new(config),
-            git_ref,
-        }),
-    );
-
-    if ctx
-        .registries
-        .plugin_records
-        .resolution(&plugin_id)
-        .is_some()
-        || ctx.registries.lazy_registry.declares_plugin(&plugin_id)
-    {
-        return Ok(ABSENT);
-    }
-    let Some(dir) = installed_plugin_dir(&plugin_id, ctx.dirs).map_err(generic_err)? else {
-        mark_absent(ctx, &plugin_id, &name, "load-plugin!")?;
-        return Ok(ABSENT);
-    };
-
-    let manifest_path = dir.join("manifest.scm");
-    if path_exists(&manifest_path).map_err(generic_err)? {
-        let require_program = require_program_for_path(&manifest_path, "plugin manifest", || {})?;
-        ctx.manifest_resolving = Some(plugin_id);
-        // Mirrors `begin_lazy_activation`'s own mark: anything manifest.scm
-        // queues (`register-lsp-server!`, a nested activation, …) rolls back
-        // with the rest of a failed evaluation (see `finish_manifest_load`).
-        ctx.mark_effects();
-        return Ok(SteelVal::StringV(require_program.into()));
-    }
-
-    let main = EntryId::main(plugin_id);
-    if let Some(path) = entry_path(ctx.dirs, &main).map_err(generic_err)? {
-        ctx.registries
-            .lazy_registry
-            .declare(main, path, Vec::new(), Vec::new());
-        return Ok(SteelVal::BoolV(true));
-    }
-    Err(generic_err(format!(
-        "'{name}' has neither manifest.scm nor plugin.scm in {}",
-        dir.display()
-    )))
-}
-
-/// `load-plugin!`'s `#:ref`: `#f`, or the tag, branch or commit PLUM checks out.
-fn git_ref_arg(plugin_id: &PluginId, git_ref: SteelVal) -> Result<Option<GitRef>, SteelErr> {
-    let Some(name) = optional_string_arg(git_ref, "#:ref")? else {
-        return Ok(None);
-    };
-    let Some(git_ref) = GitRef::parse(name.clone()) else {
-        steel::stop!(Generic => "#:ref \"{}\" is not a tag, branch or commit", name);
-    };
-    if matches!(plugin_id, PluginId::Core(_)) {
-        steel::stop!(Generic =>
-            "#:ref is for an installed plugin; '{}' is bundled with HUME", plugin_id);
-    }
-    Ok(Some(git_ref))
-}
-
-/// Decodes an entry-file argument: `#f` is `None` (the main entry by
-/// default), a string names that file.
-fn entry_file_arg(entry: SteelVal) -> Result<Option<EntryFile>, SteelErr> {
-    optional_string_arg(entry, "plugin entry")?
-        .map(|file| EntryFile::parse(&file).map_err(generic_err))
-        .transpose()
+    let step = plugins::load_plugin(ctx, &name, Rooted::new(config), git_ref, |manifest| {
+        require_program_for_path(manifest, "plugin manifest")
+    })
+    .map_err(generic_err)?;
+    Ok(match step {
+        LoadStep::Done => ABSENT,
+        LoadStep::Manifest(program) => SteelVal::StringV(program.into()),
+        LoadStep::Activate => SteelVal::BoolV(true),
+    })
 }
 
 /// `(loaded-plugins)`: return a Steel list of plugin names whose `plugin.scm`
 /// entry is in `Loaded` state.
-///
-/// Derived from `LazyRegistry` so lazy plugins correctly read as not-yet-loaded
-/// until their body has been evaluated.
 pub(crate) fn loaded_plugins(ctx: &mut SteelCtx) -> SteelResult {
-    let names = ctx
-        .registries
-        .lazy_registry
-        .plugins
-        .iter()
-        .filter(|(id, state)| id.file.is_main() && matches!(state, PluginState::Loaded))
-        .map(|(id, _)| id.plugin.to_string());
-    Ok(string_list(names))
+    Ok(string_list(plugins::loaded_plugins(ctx)))
 }
 
 /// `(declared-plugins)`: return a Steel list of every declared plugin name,
-/// `core:*` included.  PLUM filters out `core:*` itself where install policy
-/// requires it (core plugins are bundled, never installed by PLUM).
+/// `core:*` included.
 pub(crate) fn declared_plugins(ctx: &mut SteelCtx) -> SteelResult {
-    Ok(string_list(ctx.registries.plugin_records.plum_names()))
+    Ok(string_list(plugins::declared_plugins(ctx)))
 }
 
 /// `(declared-plugin-ref name)`: the `#:ref` the last `load-plugin!` of
 /// `name` passed, or `#f`. Raises for a malformed name.
 pub(crate) fn declared_plugin_ref(ctx: &mut SteelCtx, name: String) -> SteelResult {
-    let plugin_id = PluginId::parse_installed(&name).map_err(generic_err)?;
-    Ok(match ctx.registries.plugin_records.git_ref(&plugin_id) {
-        Some(git_ref) => SteelVal::StringV(git_ref.into()),
-        None => ABSENT,
-    })
+    Ok(plugins::declared_plugin_ref(ctx, &name)
+        .map_err(generic_err)?
+        .map_or(ABSENT, |git_ref| SteelVal::StringV(git_ref.into())))
 }
 
 /// `#:config` is a hash with symbol keys, the shape of every structured value
@@ -469,42 +133,30 @@ fn check_config(config: &SteelVal) -> Result<(), SteelErr> {
     }
 }
 
-/// The plugin whose code is running: its body, or a command, hook handler
-/// or callback it defined (`RunState::owner`). Raises when no plugin's code
-/// is running, since an empty answer would read as "no config passed".
-fn calling_plugin<'c>(ctx: &'c SteelCtx) -> Result<&'c PluginId, SteelErr> {
-    match ctx.owner().as_ref() {
-        Owner::Plugin(id) => Ok(&id.plugin),
-        Owner::Core | Owner::User => steel::stop!(Generic => "called outside a plugin's code"),
-    }
-}
-
 /// `(plugin-config)`: return the calling plugin's `#:config` value, or an
 /// empty hash if none was passed.
-///
-/// Its body, eager (`load-plugin!`) or lazy, and every proc it defined read
-/// the same config.
 pub(crate) fn plugin_config(ctx: &mut SteelCtx) -> SteelResult {
-    let plugin = calling_plugin(ctx)?;
-    match ctx.registries.plugin_records.config(plugin) {
-        Some(cfg) => Ok(cfg.clone()),
-        None => Ok(symbol_hash([])),
-    }
+    Ok(match plugins::plugin_config(ctx).map_err(generic_err)? {
+        Some(config) => config.value().clone(),
+        None => symbol_hash([]),
+    })
 }
 
 /// `(plugin-dir)`: the directory holding the calling plugin's own files, or
 /// `#f` when the root for that plugin's kind is unset. The calling plugin is
 /// `(plugin-config)`'s.
 pub(crate) fn plugin_dir(ctx: &mut SteelCtx) -> SteelResult {
-    let dir = plugin_dir_for_id(calling_plugin(ctx)?, ctx.dirs);
-    Ok(match dir {
-        Some(d) => SteelVal::StringV(d.to_string_lossy().into_owned().into()),
-        None => ABSENT,
+    Ok(path_value(plugins::plugin_dir(ctx).map_err(generic_err)?))
+}
+
+/// A path as a Steel string, `#f` for none.
+fn path_value(path: Option<std::path::PathBuf>) -> SteelVal {
+    path.map_or(ABSENT, |p| {
+        SteelVal::StringV(p.to_string_lossy().into_owned().into())
     })
 }
 
 pub(super) mod activation;
-pub(crate) use activation::{abandon_open_activations, fail_open_bodies};
 pub(crate) mod paths;
 
 //

@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use hume_scheme::{Error, Heap, Interpreter, LibraryNamePart, Native, Value};
+use hume_scheme::{Error, Heap, Interpreter, LibraryNamePart, NamedParameter, Native, Value};
 
 use super::{ScriptEmbedding, convert};
 use crate::ScriptValue;
@@ -135,11 +135,26 @@ pub(super) const LIBRARIES: &[HumeLibrary] = &[
             editor::hooks::NATIVES,
             editor::timers::NATIVES,
             editor::buffers::NATIVES,
+            editor::commands::NATIVES,
+            editor::plugins::NATIVES,
+            editor::edits::NATIVES,
+            editor::syntax::NATIVES,
+            editor::completion::NATIVES,
         ],
-        private: &[],
+        private: &[
+            editor::commands::PRIVATE,
+            editor::plugins::PRIVATE,
+            editor::edits::PRIVATE,
+        ],
         source: Some(SourceLibrary {
             name: editor::SOURCE_NAME,
-            scheme_exports: &["debounce", "debounce-by"],
+            scheme_exports: &[
+                "debounce",
+                "debounce-by",
+                "call!",
+                "load-plugin!",
+                "paste-text!",
+            ],
             text: include_str!("libraries/editor.scm"),
         }),
     },
@@ -171,6 +186,20 @@ pub(super) fn source(library: &HumeLibrary) -> Option<String> {
 /// An error with `message` and no irritants.
 pub(super) fn raise(message: String) -> Error {
     Error::new(message, Vec::new())
+}
+
+/// Whether the call supplied the parameter whose flag is `arguments[flag]`,
+/// the boolean after the value of each optional and named parameter.
+fn supplied(arguments: &[Value], flag: usize) -> bool {
+    matches!(arguments[flag], Value::Bool(true))
+}
+
+/// A keyword a call may leave out.
+const fn keyword(name: &'static str) -> NamedParameter {
+    NamedParameter {
+        name,
+        required: false,
+    }
 }
 
 /// A list of `strings`.

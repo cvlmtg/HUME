@@ -1,33 +1,30 @@
 //! Language-identity and grammar Steel builtins.
 
+use steel::rerrs::SteelErr;
 use steel::rvals::SteelVal;
 
 use hume_core::{
-    BlockCommentTokens, BufferId, FileExtension, FileGlob, GrammarSource, LanguageField,
-    LanguageFields, LanguageIdentity, LineCommentTokens, OptionalQuery, QueryFiles,
-    ShebangInterpreter,
+    BlockCommentTokens, BufferId, LanguageField, LanguageFields, LineCommentTokens, OptionalQuery,
 };
-use steel::rerrs::SteelErr;
 
+use crate::SteelCtx;
 use crate::host::{Captures, ShownHandle};
-use crate::{Effect, GrammarReg, PendingLanguageReg, SteelCtx};
+use crate::procedures::syntax::{self as procedure, GrammarPaths};
 
 use super::SteelResult;
 use super::args::{
-    ABSENT, HashEntry, cons_pair, hash_entry, list_of, list_to_strings, optional_hash_entry,
-    optional_list_to_string_pairs, optional_list_to_strings, optional_path_arg,
-    optional_string_arg, path_arg, string_arg, under_cwd,
+    ABSENT, HashEntry, LINE_RANGE_KEYS, cons_pair, hash_entry, list_of, list_to_strings,
+    optional_hash_entry, optional_hash_list, optional_list_to_string_pairs,
+    optional_list_to_strings, optional_path_arg, optional_string_arg, path_arg, string_arg,
 };
-use super::buffers::{line_ranges_arg, live_text};
 use super::errors::generic_err;
 use super::ids::{ParsedText, downcast};
-use crate::procedures::buffers::content_line_arg;
 
 /// `(%define-language! name extensions globs shebangs)`: init-only.
 ///
 /// `extensions`, `globs` and `shebangs` must be lists of strings, each
-/// extension a valid [`FileExtension`], each glob a valid [`FileGlob`] and
-/// each shebang a valid [`ShebangInterpreter`], or the call raises. Pushes an
+/// extension a valid `FileExtension`, each glob a valid `FileGlob` and
+/// each shebang a valid `ShebangInterpreter`, or the call raises. Pushes an
 /// `Effect::LanguageReg(PendingLanguageReg::Identity)`, ranked by the origin
 /// of the code that made it; `Editor::apply_pending_language_regs` applies
 /// it as part of `Editor::apply_script_effects`.
@@ -39,34 +36,10 @@ pub(crate) fn define_language(
     shebangs_val: SteelVal,
 ) -> SteelResult {
     let name = string_arg(name, "name")?;
-    let extensions = list_to_strings(exts_val, "extensions")?
-        .into_iter()
-        .map(FileExtension::new)
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|e| generic_err(format!("{name:?}: {e}")))?;
-    let globs = list_to_strings(globs_val, "globs")?
-        .iter()
-        .map(|glob| {
-            FileGlob::new(glob)
-                .map_err(|e| generic_err(format!("{name:?}: invalid glob {glob:?}: {e}")))
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    let shebangs = list_to_strings(shebangs_val, "shebangs")?
-        .into_iter()
-        .map(ShebangInterpreter::new)
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|e| generic_err(format!("{name:?}: {e}")))?;
-    let origin = ctx.registration_origin();
-    ctx.push_effect(Effect::LanguageReg(PendingLanguageReg::Identity {
-        name,
-        identity: LanguageIdentity {
-            extensions,
-            globs,
-            shebangs,
-        },
-        origin,
-    }))
-    .map_err(generic_err)?;
+    let extensions = list_to_strings(exts_val, "extensions")?;
+    let globs = list_to_strings(globs_val, "globs")?;
+    let shebangs = list_to_strings(shebangs_val, "shebangs")?;
+    procedure::define_language(ctx, name, extensions, globs, shebangs).map_err(generic_err)?;
     Ok(SteelVal::Void)
 }
 
@@ -133,13 +106,7 @@ pub(crate) fn configure_language(
 ) -> SteelResult {
     let name = string_arg(name, "name")?;
     let fields = language_fields(fields_val, "fields")?;
-    let origin = ctx.registration_origin();
-    ctx.push_effect(Effect::LanguageReg(PendingLanguageReg::Configure {
-        name,
-        fields,
-        origin,
-    }))
-    .map_err(generic_err)?;
+    procedure::configure_language(ctx, name, fields).map_err(generic_err)?;
     Ok(SteelVal::Void)
 }
 
@@ -166,29 +133,9 @@ pub(crate) fn register_grammar(
     highlights_path: SteelVal,
     optional_queries: SteelVal,
 ) -> SteelResult {
-    let reg = GrammarReg {
-        name: string_arg(name, "name")?,
-        source: grammar_source(ctx, grammar_path, symbol, highlights_path, optional_queries)?,
-        origin: ctx.registration_origin(),
-    };
-
-    if ctx.session == crate::run_state::EvalSession::Init {
-        ctx.push_effect(Effect::LanguageReg(PendingLanguageReg::Grammar(reg)))
-            .map_err(generic_err)?;
-        return Ok(SteelVal::Void);
-    }
-
-    // Command mode: attach immediately via host and trigger a buffer sweep.
-    // The host's error names the grammar.
-    let attached = ctx
-        .host
-        .language()
-        .attach_grammar(&reg)
-        .map_err(generic_err)?;
-    if attached {
-        ctx.push_effect(Effect::GrammarSweep(reg.name))
-            .map_err(generic_err)?;
-    }
+    let name = string_arg(name, "name")?;
+    let paths = grammar_paths(grammar_path, symbol, highlights_path, optional_queries)?;
+    procedure::register_grammar(ctx, name, paths).map_err(generic_err)?;
     Ok(SteelVal::Void)
 }
 
@@ -207,28 +154,21 @@ pub(crate) fn check_grammar(
     optional_queries: SteelVal,
 ) -> SteelResult {
     let name = string_arg(name, "name")?;
-    let source = grammar_source(ctx, grammar_path, symbol, highlights_path, optional_queries)?;
-    ctx.host
-        .language()
-        .check_grammar(&name, &source)
-        .map_err(generic_err)?;
+    let paths = grammar_paths(grammar_path, symbol, highlights_path, optional_queries)?;
+    procedure::check_grammar(ctx, &name, paths).map_err(generic_err)?;
     Ok(SteelVal::Void)
 }
 
-/// The grammar `%register-grammar!`'s and `%check-grammar!`'s path, symbol
-/// and query arguments name, each path joined onto `(cwd)`.
-fn grammar_source(
-    ctx: &mut SteelCtx,
+/// The paths and symbol `%register-grammar!`'s and `%check-grammar!`'s
+/// arguments name.
+fn grammar_paths(
     grammar_path: SteelVal,
     symbol: SteelVal,
     highlights_path: SteelVal,
     optional_queries: SteelVal,
-) -> Result<GrammarSource, SteelErr> {
-    let cwd = ctx.host.buffers().cwd();
-    let resolve = |val: SteelVal, ctx_name: &str| {
-        under_cwd(&path_arg(val, ctx_name)?, &cwd, ctx_name).map(|path| path.to_path_buf())
-    };
-    let mut queries = QueryFiles::new(resolve(highlights_path, "highlights-path")?);
+) -> Result<GrammarPaths, SteelErr> {
+    let highlights = path_arg(highlights_path, "highlights-path")?;
+    let mut queries = Vec::new();
     let keys = OptionalQuery::NAMES;
     if let Some(entry) = optional_hash_entry(optional_queries, "optional-queries", &keys)? {
         for kind in OptionalQuery::ALL {
@@ -239,16 +179,14 @@ fn grammar_source(
                 .transpose()?
                 .flatten();
             if let Some(path) = path {
-                queries = queries.with(
-                    kind,
-                    under_cwd(&path, &cwd, &entry.label(key))?.to_path_buf(),
-                );
+                queries.push((kind, path));
             }
         }
     }
-    Ok(GrammarSource {
-        path: resolve(grammar_path, "grammar-path")?,
+    Ok(GrammarPaths {
+        grammar: path_arg(grammar_path, "grammar-path")?,
         symbol: string_arg(symbol, "symbol")?,
+        highlights,
         queries,
     })
 }
@@ -257,12 +195,12 @@ fn grammar_source(
 /// `OptionalQuery`: the keys `%register-grammar!` accepts and the file each
 /// one is read from.
 pub(crate) fn grammar_optional_queries() -> SteelResult {
-    let pairs = OptionalQuery::ALL
+    let pairs = procedure::grammar_optional_queries()
         .into_iter()
-        .map(|kind| {
+        .map(|(key, file_name)| {
             cons_pair(
-                SteelVal::SymbolV(kind.name().into()),
-                SteelVal::StringV(kind.file_name().into()),
+                SteelVal::SymbolV(key.into()),
+                SteelVal::StringV(file_name.into()),
             )
         })
         .collect::<Result<Vec<_>, _>>()?;
@@ -273,7 +211,7 @@ pub(crate) fn grammar_optional_queries() -> SteelResult {
 /// or yet to load, and `#f` once its load has failed. It never loads one.
 pub(crate) fn language_has_grammar(ctx: &mut SteelCtx, name: SteelVal) -> SteelResult {
     let name = string_arg(name, "name")?;
-    Ok(SteelVal::BoolV(ctx.host.language().has_grammar(&name)))
+    Ok(SteelVal::BoolV(procedure::language_has_grammar(ctx, &name)))
 }
 
 /// `(%syntax-captures pane language query-source ranges)`: Rust half of the
@@ -302,16 +240,11 @@ pub(crate) fn syntax_captures(
     query: String,
     ranges: SteelVal,
 ) -> SteelResult {
-    // Checked first, so a host with no syntax support says so before the
-    // buffer or the ranges are read.
-    ctx.host.require(|h| h.syntax())?;
-    let line_count = live_text(ctx, bid)?.content_line_count();
-    let ranges = line_ranges_arg(ranges, line_count)?;
-    let captures = ctx
-        .host
-        .require(|h| h.syntax())?
-        .syntax_captures(bid, &language, &query, &ranges)
-        .map_err(generic_err)?;
+    let ranges = optional_hash_list(ranges, "#:ranges", LINE_RANGE_KEYS, |entry| {
+        entry.line_range()
+    })?;
+    let captures =
+        procedure::syntax_captures(ctx, bid, &language, &query, ranges).map_err(generic_err)?;
     Ok(captures_list(&captures))
 }
 
@@ -319,11 +252,7 @@ pub(crate) fn syntax_captures(
 /// `pane`'s pane, as [`crate::host::SyntaxHost::fold_start`] answers it.
 /// Raises for a `line` past the buffer's last content line.
 pub(crate) fn fold_start(ctx: &mut SteelCtx, pane: ShownHandle, line: usize) -> SteelResult {
-    let text = live_text(ctx, pane.buffer())?;
-    let line = content_line_arg(line, text.content_line_count()).map_err(generic_err)?;
-    ctx.host
-        .require(|h| h.syntax())?
-        .fold_start(pane, line)
+    procedure::fold_start(ctx, pane, line)
         .map(SteelVal::BoolV)
         .map_err(generic_err)
 }
@@ -344,11 +273,8 @@ pub(crate) fn parsed_text_captures(
 ) -> SteelResult {
     let ParsedText(token) = downcast(&parsed)
         .ok_or_else(|| generic_err("parsed: expected a format-text command's parsed text"))?;
-    let captures = ctx
-        .host
-        .language()
-        .parsed_text_captures(token, &language, &query)
-        .map_err(generic_err)?;
+    let captures =
+        procedure::parsed_text_captures(ctx, token, &language, &query).map_err(generic_err)?;
     Ok(captures_list(&captures))
 }
 

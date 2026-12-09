@@ -4,6 +4,7 @@
 use super::*;
 use crate::ScriptingHost;
 use crate::attribution::EntryFile;
+use crate::lazy::PluginState;
 use hume_platform::dirs::Dirs;
 use tempfile::TempDir;
 

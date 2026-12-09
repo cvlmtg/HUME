@@ -7,25 +7,28 @@
 use std::borrow::Cow;
 use std::path::PathBuf;
 
-use hume_core::{BufferId, OptionInput, OptionType, OptionValue, PaneHandle, StatuslineSections};
+use hume_core::{
+    BufferId, FirstTab, OptionInput, OptionType, OptionValue, PaneHandle, StatuslineSections,
+};
+use hume_rope::position_encoding::PositionEncoding;
 use hume_scheme::{Error, Heap, Opaque, Value};
 
 use super::{ScriptCtx, keep, libraries, report};
-use crate::builtins::args::pane::{live_buffer, shown_pane as resolve_shown};
+use crate::builtins::args::pane::{
+    focused_pane as resolve_focused, live as resolve_requester, live_buffer,
+    shown_pane as resolve_shown,
+};
 use crate::builtins::args::{END_CHAR, END_LINE, START_CHAR, START_LINE, format_symbol_choices};
 use crate::builtins::ids::ScriptPane;
-use crate::host::{EventShape, SelectionInfo, ShownHandle};
-use crate::json::{JsonHandle, Seg};
+use crate::host::{EventShape, FocusedHandle, SelectionInfo, ShownHandle};
+use crate::json::{DOC_SPAN_NOT_JSON, JsonHandle, Seg};
+use crate::procedures::completion::named_prefix;
 use crate::procedures::label::{KeyLabel, item_label};
 use crate::types::{DocSpan, Params};
 use crate::{Callback, DocPos, DocRange, DocUri, Rooted};
 
 /// The deepest nesting of arrays and objects `serde_json` parses, so no
 /// deeper JSON reaches a server.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "no shipped native encodes params")
-)]
 const MAX_JSON_DEPTH: usize = 127;
 
 /// What a decoder expects when it is given a value that is no `Self`. Each
@@ -106,6 +109,33 @@ pub(super) fn handler(
     Ok((keep(heap, value), takes_done))
 }
 
+/// The shape the editor dispatches the command procedure `value` by: how
+/// many leading arguments (pane, then count or argument, then extend or
+/// force) it takes, and whether it takes all three.
+///
+/// Let `n` be the fewest arguments it accepts. A procedure that also accepts
+/// every count from `n + 1` through three (just `n + 1` when `n` is three or
+/// more) takes a rest parameter: its shape is `(n + 1, true)`. Any other has
+/// the shape `(n, false)`.
+pub(super) fn command_shape(
+    heap: &Heap,
+    value: Value,
+    parameter: &str,
+) -> Result<(u16, bool), Error> {
+    /// The largest count searched for the fewest a procedure accepts.
+    const MOST: u16 = 255;
+    let accepts = |count: u16| heap.accepts(value, usize::from(count)) == Some(true);
+    let least = (0..=MOST)
+        .find(|&count| accepts(count))
+        .ok_or_else(|| refuse(parameter, "a procedure", value))?;
+    let variadic = (least + 1..=(least + 1).max(3)).all(accepts);
+    Ok(if variadic {
+        (least + 1, true)
+    } else {
+        (least, false)
+    })
+}
+
 /// The text of the string `value`, borrowed from the heap when its storage
 /// is UTF-8.
 pub(super) fn string<'h>(
@@ -117,6 +147,16 @@ pub(super) fn string<'h>(
         Value::String(string) => Ok(heap.string(string).to_str()),
         _ => Err(refuse(parameter, "a string", value)),
     }
+}
+
+/// The name of a completion source or hook listener: a string with
+/// something in it besides whitespace.
+pub(super) fn source_name(heap: &Heap, value: Value, parameter: &str) -> Result<String, Error> {
+    let name = string(heap, value, parameter)?;
+    if name.trim().is_empty() {
+        return Err(refuse(parameter, "a string that is not blank", value));
+    }
+    Ok(name.into_owned())
 }
 
 /// The name of the symbol `value`.
@@ -151,10 +191,6 @@ pub(super) fn symbol_of<T: Copy>(
 }
 
 /// The exact integer `value`.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "no shipped native takes a signed integer")
-)]
 pub(super) fn integer(value: Value, parameter: &str) -> Result<i64, Error> {
     match value {
         Value::Fixnum(n) => Ok(n),
@@ -195,6 +231,43 @@ pub(super) fn optional<T>(
 pub(super) fn list(heap: &Heap, value: Value, parameter: &str) -> Result<Vec<Value>, Error> {
     heap.list(value)
         .map_err(|_| refuse(parameter, "a proper list", value))
+}
+
+/// The text of the string `value`, or the strings of the proper list `value`.
+pub(super) fn string_or_strings(
+    heap: &Heap,
+    value: Value,
+    parameter: &str,
+) -> Result<Vec<String>, Error> {
+    match value {
+        Value::String(_) => Ok(vec![string(heap, value, parameter)?.into_owned()]),
+        _ if heap.list(value).is_ok() => strings(heap, value, parameter),
+        _ => Err(refuse(parameter, "a string or a list of strings", value)),
+    }
+}
+
+/// What a non-empty `#:prefix` says of the first Tab, or `#t` for the
+/// editor's own proposal and `#f` for none.
+pub(super) fn first_tab(heap: &Heap, value: Value, parameter: &str) -> Result<FirstTab, Error> {
+    match value {
+        Value::Bool(true) => Ok(FirstTab::Common),
+        Value::Bool(false) => Ok(FirstTab::Nothing),
+        Value::String(_) => {
+            named_prefix(string(heap, value, parameter)?.into_owned()).map_err(libraries::raise)
+        }
+        _ => Err(refuse(parameter, "a string, #t or #f", value)),
+    }
+}
+
+/// The characters of the proper list `value`.
+pub(super) fn chars(heap: &Heap, value: Value, parameter: &str) -> Result<Vec<char>, Error> {
+    list(heap, value, parameter)?
+        .into_iter()
+        .map(|item| match item {
+            Value::Char(c) => Ok(c),
+            _ => Err(refuse(parameter, "a list of characters", value)),
+        })
+        .collect()
 }
 
 /// The strings of the proper list `value`.
@@ -260,11 +333,51 @@ pub(super) fn hashmap<'h>(
         .collect()
 }
 
+/// The refusal of `key`, a key of the hashmap read for `parameter`, unless
+/// it is a symbol.
+fn symbol_key(key: &MapKey<'_>, parameter: &str) -> Result<(), Error> {
+    if matches!(key.value, Value::Symbol(_)) {
+        Ok(())
+    } else {
+        Err(Error::new(
+            format!("{parameter}: hashmap key must be a symbol"),
+            [key.value],
+        ))
+    }
+}
+
+/// Checks that `value` is a hashmap, whatever its comparator, whose keys
+/// are all symbols: the shape of a structured value a script hands over to
+/// be kept as it is.
+pub(super) fn symbol_keyed(heap: &Heap, value: Value, parameter: &str) -> Result<(), Error> {
+    if !matches!(value, Value::Hashmap(_)) {
+        return Err(refuse(parameter, "a hashmap with symbol keys", value));
+    }
+    hashmap(heap, value, parameter)?
+        .iter()
+        .try_for_each(|(key, _)| symbol_key(key, parameter))
+}
+
 /// The path the string `value` spells, as it is.
 pub(super) fn path(heap: &Heap, value: Value, parameter: &str) -> Result<PathBuf, Error> {
     match value {
         Value::String(string) => Ok(PathBuf::from(&*heap.string(string).to_str())),
         _ => Err(refuse(parameter, "a string path", value)),
+    }
+}
+
+/// The JSON handle `value` is, or a handle onto the JSON of the Scheme data
+/// `value` is, as [`params`] encodes it.
+pub(super) fn json_handle(heap: &Heap, value: Value, parameter: &str) -> Result<JsonHandle, Error> {
+    if let Some(handle) = heap.opaque::<JsonHandle>(value) {
+        return Ok(handle.clone());
+    }
+    match params(heap, value, parameter)? {
+        Params::Json(json) => Ok(JsonHandle::new(json)),
+        _ => Err(Error::new(
+            format!("{parameter}: {DOC_SPAN_NOT_JSON}"),
+            [value],
+        )),
     }
 }
 
@@ -315,6 +428,26 @@ pub(super) fn shown_handle(
     resolve_shown(pane, ctx.editor(), parameter).map_err(libraries::raise)
 }
 
+/// `pane`, a pane value already decoded, for a host method that acts through
+/// the pane while it shows the buffer and through no pane otherwise: the
+/// buffer must be open.
+pub(super) fn requester_pane(
+    ctx: &mut ScriptCtx<'_>,
+    pane: PaneHandle,
+    parameter: &str,
+) -> Result<PaneHandle, Error> {
+    resolve_requester(pane, ctx.editor(), parameter).map_err(libraries::raise)
+}
+
+/// [`shown_handle`] for a host method that also needs the pane to be the focused one.
+pub(super) fn focused_handle(
+    ctx: &mut ScriptCtx<'_>,
+    pane: PaneHandle,
+    parameter: &str,
+) -> Result<FocusedHandle, Error> {
+    resolve_focused(pane, ctx.editor(), parameter).map_err(libraries::raise)
+}
+
 /// The buffer of `pane`, a pane value already decoded, which must be open.
 pub(super) fn live_buffer_of(
     ctx: &mut ScriptCtx<'_>,
@@ -346,6 +479,21 @@ pub(super) fn live_pane_buffer(
     parameter: &str,
 ) -> Result<BufferId, Error> {
     live_buffer_of(ctx, pane(heap, value, parameter)?, parameter)
+}
+
+/// The JSON handle `value` and the encoding of the server whose response it
+/// came from. A handle a script built itself has no encoding to decode a wire
+/// position with, and is refused.
+pub(super) fn tagged_json(
+    heap: &Heap,
+    value: Value,
+    parameter: &str,
+) -> Result<(JsonHandle, PositionEncoding), Error> {
+    let handle = opaque::<JsonHandle>(heap, value, parameter)?;
+    let encoding = handle
+        .position_encoding(parameter)
+        .map_err(libraries::raise)?;
+    Ok((handle, encoding))
 }
 
 /// One entry of a `buffer-selections` list: `(anchor head start end
@@ -411,12 +559,7 @@ pub(super) fn entry<'a>(
     }
     let mut slots = vec![None; keys.len()];
     for (key, entry) in hashmap(heap, value, label)? {
-        if !matches!(key.value, Value::Symbol(_)) {
-            return Err(Error::new(
-                format!("{label}: hashmap key must be a symbol"),
-                [key.value],
-            ));
-        }
+        symbol_key(&key, label)?;
         let Some(at) = keys.iter().position(|known| *known == key.text) else {
             return Err(Error::new(
                 format!(
@@ -590,10 +733,6 @@ fn shown(heap: &Heap, value: Value) -> String {
 /// object; a handle is its JSON or its position. A boolean is refused as the
 /// whole argument, so a caller's `#f` for "absent" never reaches a server as
 /// `false`.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "no shipped native encodes params")
-)]
 pub(super) fn params(heap: &Heap, value: Value, parameter: &str) -> Result<Params, Error> {
     match value {
         Value::Bool(_) => Err(refuse(parameter, "a hashmap or JSON handle", value)),
@@ -602,10 +741,6 @@ pub(super) fn params(heap: &Heap, value: Value, parameter: &str) -> Result<Param
 }
 
 /// `value` as params, `depth` containers below the argument.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "no shipped native encodes params")
-)]
 fn encode(heap: &Heap, value: Value, parameter: &str, depth: usize) -> Result<Params, Error> {
     let unconvertible = |kind: &str| {
         Error::new(

@@ -10,7 +10,13 @@
 //! is: the budget, the editor host passed in, the output, the directories,
 //! the file locks and the rest of what the Steel host's builtins read. When
 //! the run ends it reads the result, cancels the budget, closes the session,
-//! ends the output's last line and hands back the effects the run queued.
+//! fails the plugin activations the run left open, reports the ones that
+//! failed, ends the output's last line and hands back the effects the run
+//! queued.
+//!
+//! A plugin's code runs in an environment of its own, made on the plugin's
+//! first activation and kept for the life of the host: it imports what
+//! [`layers`] names and nothing a caller or another plugin defines.
 
 mod capabilities;
 mod convert;
@@ -22,6 +28,7 @@ mod resolvers;
 mod tests;
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::ops::{Deref, DerefMut};
 use std::rc::Rc;
 use std::time::Duration;
@@ -29,17 +36,21 @@ use std::time::Duration;
 use hume_core::Severity;
 use hume_platform::dirs::Dirs;
 use hume_platform::path::AbsolutePath;
-use hume_scheme::{Embedding, Error, ExitStatus, Fresh, Halt, Heap, Interpreter, Value};
+use hume_scheme::{
+    Embedding, Error, ExitStatus, Fresh, Halt, Heap, Interpreter, LibraryNamePart, Value,
+    provided_libraries,
+};
 
 pub use capabilities::ScriptClock;
 use capabilities::{HeldOutput, HeldRunOutput, ProcessHost};
 use libraries::{HumeLibrary, LIBRARIES};
 use resolvers::{include_source, library_source};
 
-use crate::attribution::{AttributionStack, Owner, Provenance};
+use crate::attribution::{AttributionStack, EntryId, Owner, PluginId, Provenance};
 use crate::builtins::dirs::ScriptDirs;
 use crate::host::EditorHost;
 use crate::procedures::fs::under_cwd;
+use crate::procedures::plugins::{abandon_open_activations, report_failed_activations};
 use crate::run_state::{EvalSession, RunState};
 use crate::types::{QueuedEffect, take_effects};
 use crate::watchdog::{EvalWatchdog, Interrupt, interrupted_message};
@@ -101,10 +112,33 @@ impl Embedding for ScriptEmbedding {
     type Context<'c> = ScriptCtx<'c>;
 }
 
+/// The import sets of the environment a plugin's code runs in: the
+/// libraries `hume-scheme` provides besides R7RS-small, which an
+/// environment made for a plugin has already, then each library HUME
+/// provides under the name scripts import it by.
+pub(crate) fn layers() -> Vec<Vec<LibraryNamePart>> {
+    let hume = LIBRARIES.iter().map(|library| {
+        library
+            .name()
+            .iter()
+            .map(|part| LibraryNamePart::Identifier((*part).into()))
+            .collect()
+    });
+    provided_libraries()
+        .map(|name| name.into_vec())
+        .chain(hume)
+        .collect()
+}
+
 /// What a native of a run is lent: the [`RunState`] of its session, which
-/// it derefs to.
+/// it derefs to, and what only this host holds.
 pub(crate) struct ScriptCtx<'c> {
     run: RunState<'c>,
+    /// Plugin activations contained mid-run, each with the text of what it
+    /// raised, reported when the run ends.
+    failed_activations: Vec<(EntryId, String)>,
+    /// The environment each plugin's code runs in.
+    plugin_environments: &'c mut HashMap<PluginId, hume_scheme::Rooted>,
 }
 
 impl<'c> Deref for ScriptCtx<'c> {
@@ -118,6 +152,14 @@ impl<'c> Deref for ScriptCtx<'c> {
 impl<'c> DerefMut for ScriptCtx<'c> {
     fn deref_mut(&mut self) -> &mut Self::Target {
         &mut self.run
+    }
+}
+
+impl<'c> ScriptCtx<'c> {
+    /// The run state and the failed activations at once, for a shared
+    /// function that takes both.
+    pub(crate) fn run_and_failures(&mut self) -> (&mut RunState<'c>, &mut Vec<(EntryId, String)>) {
+        (&mut self.run, &mut self.failed_activations)
     }
 }
 
@@ -152,6 +194,9 @@ pub struct SchemeHost {
     attribution: AttributionStack,
     /// The effects queued by the run in progress, drained when it ends.
     effects: Vec<QueuedEffect>,
+    /// The environment each plugin's code runs in, made on the plugin's
+    /// first activation.
+    plugin_environments: HashMap<PluginId, hume_scheme::Rooted>,
 }
 
 impl SchemeHost {
@@ -182,6 +227,7 @@ impl SchemeHost {
             registries: ScriptingRegistries::default(),
             attribution: AttributionStack::default(),
             effects: Vec::new(),
+            plugin_environments: HashMap::new(),
         }
     }
 
@@ -263,7 +309,9 @@ impl SchemeHost {
     /// a `session` credited as `base`. Whatever the outcome, the budget is
     /// cancelled and the interrupt cleared once the result has been read, the
     /// session closes (which releases the file locks the run took), the
-    /// output's last unfinished line ends and the run's effects are taken.
+    /// plugin activations it left open fail, the ones that failed are
+    /// reported, the output's last unfinished line ends and the run's
+    /// effects are taken.
     fn run(
         &mut self,
         budget_ms: u64,
@@ -291,13 +339,25 @@ impl SchemeHost {
         };
         let mut ctx = ScriptCtx {
             run: RunState::new(host, None, bundle, base, session),
+            failed_activations: Vec::new(),
+            plugin_environments: &mut self.plugin_environments,
         };
         let depth = ctx.open_session();
+        // The failure of the plugin activations the run left open: why it
+        // stopped, when it did.
+        let mut reason = None;
         let outcome = match start(&mut self.interpreter, &mut ctx) {
             Ok(fresh) => Ok(keep(fresh.heap(), *fresh.get())),
             Err(fresh) => Err(match fresh.get() {
-                Halt::Error(error) => Halted::Error(report::report(fresh.heap(), error)),
-                Halt::Interrupted => Halted::Interrupted(interrupted_message(budget_ms)),
+                Halt::Error(error) => {
+                    reason = Some(report::error_line(fresh.heap(), error));
+                    Halted::Error(report::report(fresh.heap(), error))
+                }
+                Halt::Interrupted => {
+                    let message = interrupted_message(budget_ms);
+                    reason = Some(message.clone());
+                    Halted::Interrupted(message)
+                }
                 Halt::Exit(status) => Halted::Exit(exit_of(*status)),
             }),
         };
@@ -307,7 +367,10 @@ impl SchemeHost {
         // standing.
         self.watchdog.cancel();
         self.interpreter.clear_interrupt();
-        ctx.close_session(depth);
+        let open_bodies = ctx.close_session(depth).open_bodies;
+        let (run, failures) = ctx.run_and_failures();
+        abandon_open_activations(run, failures, open_bodies, reason, |text| text);
+        report_failed_activations(run, failures, String::clone);
         drop(ctx);
         self.output.borrow_mut().end_line();
         let effects = take_effects(&mut self.effects, effects_start, outcome.is_err());

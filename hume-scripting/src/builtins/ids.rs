@@ -185,13 +185,6 @@ impl BufferGeneration {
             Err(format!("{arg}: a generation of another buffer"))
         }
     }
-
-    /// The generation `val` holds for `buffer`. `arg` names the argument in
-    /// the error for any other value, a generation of another buffer
-    /// included.
-    pub(crate) fn of(val: &SteelVal, buffer: BufferId, arg: &str) -> Result<u64, String> {
-        Self::decode(val, arg)?.for_buffer(buffer, arg)
-    }
 }
 
 script_value!(pub(crate) fn into_steel_val for BufferGeneration as "a buffer generation" => |g| format!(

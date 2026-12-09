@@ -9,6 +9,7 @@ use crate::attribution::{EntryId, PluginId};
 use crate::command_procs::CommandProc;
 use crate::host::CommandHost as _;
 use crate::lazy::PluginState;
+use crate::procedures::plugins::MAX_ACTIVATION_DEPTH;
 use crate::testing::null_host::{CommandStoreHost, NullHost};
 
 /// Write a Steel source file into `dir` and return its path.

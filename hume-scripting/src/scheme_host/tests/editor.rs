@@ -3,6 +3,7 @@ use std::path::Path;
 use hume_core::Severity;
 
 use super::*;
+use crate::Effect;
 use crate::testing::null_host::CommandStoreHost;
 
 /// The names `(hume editor)` exports, by group.
@@ -32,8 +33,29 @@ const EDITOR_GROUPS: &[(&str, &[&str])] = &[
         "Registers",
         &["read-register", "write-register!", "register-name?"],
     ),
+    (
+        "Plugins",
+        &[
+            "declare-plugin!",
+            "load-plugin!",
+            "loaded-plugins",
+            "declared-plugins",
+            "declared-plugin-ref",
+            "plugin-config",
+            "plugin-dir",
+        ],
+    ),
     ("Hooks", &["register-hook!"]),
-    ("Commands", &["command-exists?"]),
+    (
+        "Commands",
+        &[
+            "define-command!",
+            "define-typed-command!",
+            "call!",
+            "command-plugin",
+            "command-exists?",
+        ],
+    ),
     ("Messages and errors", &["log!", "error-text"]),
     (
         "Timers",
@@ -91,6 +113,47 @@ const EDITOR_GROUPS: &[(&str, &[&str])] = &[
             "buffer-changes-since",
         ],
     ),
+    (
+        "Edits and paste",
+        &[
+            "apply-text-edits!",
+            "apply-workspace-edit!",
+            "edit-text!",
+            "goto-location!",
+            "goto-revision!",
+            "insert-key!",
+            "paste-text!",
+        ],
+    ),
+    (
+        "Syntax and languages",
+        &[
+            "define-language!",
+            "configure-language!",
+            "register-grammar!",
+            "%check-grammar!",
+            "%grammar-optional-queries",
+            "language-has-grammar?",
+            "syntax-captures",
+            "parsed-text-captures",
+            "fold-start?",
+            "bundled-languages",
+        ],
+    ),
+    (
+        "Completion",
+        &[
+            "register-completion-source!",
+            "completion-emit!",
+            "completion-top",
+            "completion-accept!",
+            "completion-dismiss!",
+            "set-completion-triggers!",
+            "set-attachment-completion-triggers!",
+            "set-hook-triggers!",
+            "set-attachment-hook-triggers!",
+        ],
+    ),
 ];
 
 /// Every name of [`EDITOR_GROUPS`].
@@ -99,6 +162,16 @@ pub(super) fn names() -> Vec<&'static str> {
         .iter()
         .flat_map(|&(_, names)| names.iter().copied())
         .collect()
+}
+
+/// The effects of `source` run as init code on `editor`, whose host
+/// imports `(hume editor)`.
+pub(super) fn init_effects(editor: &mut dyn EditorHost, source: &str) -> Vec<Effect> {
+    let mut host = editor_host();
+    let ran = host.eval("test", source, 1000, editor);
+    ran.outcome
+        .unwrap_or_else(|halted| panic!("{source:?} halts: {halted:?}"));
+    ran.effects
 }
 
 /// A host whose interaction environment imports `(hume editor)`.

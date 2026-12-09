@@ -50,6 +50,14 @@ impl CustomReference for SteelCtx<'_> {}
 steel::custom_reference!(SteelCtx<'a>);
 
 impl<'a> SteelCtx<'a> {
+    /// The run state and the failed activations at once, for a shared
+    /// function that takes both.
+    pub(crate) fn run_and_failures(
+        &mut self,
+    ) -> (&mut RunState<'a>, &mut Vec<(EntryId, SteelErr)>) {
+        (&mut self.run, &mut self.failed_activations)
+    }
+
     /// For a file's evaluation, run as `owner` on its own behalf:
     /// `init.scm` the user's, or one of HUME's own runtime files.
     pub(super) fn new_init(

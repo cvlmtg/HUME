@@ -19,6 +19,10 @@ pub(crate) trait RunOutput {
     /// Hands the terminal, which the run has claimed, to a program that
     /// writes to it directly, after the text the run wrote itself.
     fn release_to_terminal(&mut self) -> Result<(), String>;
+
+    /// Whether the run has written text to its ports that no program has
+    /// shown yet, which a terminal claim would write out.
+    fn holds_port_text(&self) -> bool;
 }
 
 /// The Steel host's messages: they queue, and the terminal needs nothing
@@ -30,6 +34,10 @@ impl RunOutput for Vec<(Severity, String)> {
 
     fn release_to_terminal(&mut self) -> Result<(), String> {
         Ok(())
+    }
+
+    fn holds_port_text(&self) -> bool {
+        false
     }
 }
 
@@ -118,7 +126,7 @@ pub(crate) enum EvalSession {
 /// `session` × whether a plugin body is executing (possibly nested inside a
 /// command or init eval). Bodies are pushed/popped onto `attribution`
 /// mid-eval by `begin_lazy_activation`/`finish_lazy_activation`
-/// (`builtins/plugins/activation.rs`), so this is derived fresh via [`RunState::mode`]
+/// (`procedures/plugins.rs`), so this is derived fresh via [`RunState::mode`]
 /// rather than stored: a single stored 3-variant enum can't distinguish the
 /// init-top-level state from the eager-plugin-load-during-init state, which
 /// have different gate outcomes (see the table below).
@@ -369,6 +377,11 @@ impl<'a> RunState<'a> {
         self.check_write()?;
         claim_terminal(&mut *self.host)?;
         self.output.release_to_terminal()
+    }
+
+    /// Whether the run wrote text to its ports that no program has shown.
+    pub(crate) fn holds_port_text(&self) -> bool {
+        self.output.holds_port_text()
     }
 
     /// Opens the session's host-neutral state: the host's native dispatch

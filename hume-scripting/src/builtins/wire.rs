@@ -46,37 +46,6 @@ pub(crate) fn wire_range(
     hume_lsp::position::decode_wire_range(v).map_err(generic_err)
 }
 
-/// Decodes a wire `{"range" {"start" ... "end" ...} "newText" ...}`
-/// `TextEdit` (a `JsonHandle`'s own resolved value, e.g. one element of a
-/// `textDocument/formatting` response handed straight to
-/// `apply-text-edits!`) into a [`WireTextEdit`](crate::host::WireTextEdit).
-/// `encoding` is the handle's own tag, passed in rather than re-read here so
-/// this stays the plain JSON-shape decoder [`wire_position`] already is.
-fn wire_text_edit_from_json(
-    v: &serde_json::Value,
-    encoding: hume_rope::position_encoding::PositionEncoding,
-    ctx_name: &str,
-) -> Result<crate::host::WireTextEdit, SteelErr> {
-    let range = v
-        .get("range")
-        .ok_or_else(|| generic_err(format!("{ctx_name}: text edit handle has no 'range' field")))
-        .and_then(wire_range)?;
-    let new_text = v
-        .get("newText")
-        .and_then(serde_json::Value::as_str)
-        .ok_or_else(|| {
-            generic_err(format!(
-                "{ctx_name}: text edit handle has no string 'newText' field"
-            ))
-        })?
-        .to_string();
-    Ok(crate::host::WireTextEdit {
-        range,
-        new_text,
-        encoding,
-    })
-}
-
 /// Decodes one `apply-text-edits!` entry into a
 /// [`WireTextEdit`](crate::host::WireTextEdit): a `JsonHandle` onto a wire
 /// `TextEdit` (an unconverted element straight from a
@@ -85,7 +54,7 @@ fn wire_text_edit_from_json(
 /// and `JsonHandle::position_encoding` refuses to guess one.
 pub(crate) fn wire_text_edit_arg(val: SteelVal) -> Result<crate::host::WireTextEdit, SteelErr> {
     let (handle, encoding) = tagged_json_arg(&val, "edits")?;
-    wire_text_edit_from_json(handle.value(), encoding, "edits")
+    crate::procedures::edits::wire_text_edit(handle.value(), encoding, "edits").map_err(generic_err)
 }
 
 #[cfg(test)]

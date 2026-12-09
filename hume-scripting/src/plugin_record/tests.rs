@@ -1,3 +1,5 @@
+use steel::rvals::SteelVal;
+
 use super::*;
 
 fn id(name: &str) -> PluginId {
@@ -48,10 +50,16 @@ fn loaded_replaces_declared_and_declared_never_downgrades() {
     records.note(&p, loaded(1));
     records.note(&p, None);
     assert!(records.was_loaded(&p));
-    assert!(matches!(records.config(&p), Some(SteelVal::IntV(1))));
+    assert!(matches!(
+        records.config(&p).map(Rooted::value),
+        Some(SteelVal::IntV(1))
+    ));
 
     records.note(&p, loaded(2));
-    assert!(matches!(records.config(&p), Some(SteelVal::IntV(2))));
+    assert!(matches!(
+        records.config(&p).map(Rooted::value),
+        Some(SteelVal::IntV(2))
+    ));
 }
 
 #[test]

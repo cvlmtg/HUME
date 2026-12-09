@@ -1,4 +1,5 @@
 use super::*;
+use crate::Effect;
 use crate::host::PendingTarget;
 use crate::testing::test_support::{SteelCtxTestHarness, sym};
 
@@ -438,4 +439,40 @@ fn completion_top_without_completion_host_errors() {
         .unwrap_err()
         .to_string();
     assert!(msg.contains("not supported by this host"), "got: {msg}");
+}
+
+/// One `completion-emit!` call reaches the host once, with the answer's
+/// parts, flags and word.
+#[test]
+fn host_calls_per_call_completion_emit() {
+    use crate::testing::recording_host::{Call, RecordingHost};
+
+    let mut h = SteelCtxTestHarness::new();
+    let mut host = RecordingHost::new();
+    let mut ctx = h.ctx_with_host(&mut host);
+    let applied = completion_emit(
+        &mut ctx,
+        SteelVal::IntV(7),
+        crate::builtins::args::string_list(["alpha".to_owned(), "beta".to_owned()]),
+        SteelVal::BoolV(true),
+        SteelVal::BoolV(false),
+        SteelVal::BoolV(false),
+        SteelVal::BoolV(true),
+    )
+    .expect("valid call");
+    drop(ctx);
+    assert_eq!(applied, SteelVal::BoolV(true));
+    assert_eq!(
+        host.calls,
+        [Call::CompletionEmit {
+            id: hume_core::HostToken::from_script(7),
+            parts: vec![
+                serde_json::Value::from("alpha"),
+                serde_json::Value::from("beta")
+            ],
+            incomplete: true,
+            end: AnswerEnd::Final,
+            word: EmittedWord::default(),
+        }]
+    );
 }

@@ -90,7 +90,7 @@ impl LazyRegistry {
     ///
     /// Command activation entries are registered separately, directly in the
     /// editor's `CommandRegistry` via `CommandHost::register_lazy_commands`
-    /// (see `declare_plugin` in `builtins/plugins.rs`); this method only
+    /// (see `declare_plugin` in `procedures/plugins.rs`); this method only
     /// records plugin lifecycle state, the event activation map and the
     /// entry's declared languages.
     ///

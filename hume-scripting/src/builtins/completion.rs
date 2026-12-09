@@ -8,9 +8,10 @@ use steel::rvals::SteelVal;
 
 use crate::host::{CompletionSourceTarget, EmittedWord};
 use crate::json::json_to_steel;
+use crate::procedures::completion::{self as procedure, CompletionSourceSpec};
 use crate::types::TriggerScope;
-use crate::{Callback, Effect, SteelCtx};
-use hume_core::{AnswerEnd, BufferId, FirstTab, MatchKind, NamedPrefix, TriggerListener};
+use crate::{Callback, SteelCtx};
+use hume_core::{AnswerEnd, BufferId, FirstTab, MatchKind, TriggerListener};
 
 use super::SteelResult;
 use super::args::{
@@ -21,24 +22,12 @@ use super::args::{
 use super::errors::generic_err;
 use super::lsp::required_feature_arg;
 
-/// Decodes `#:match` (`'fuzzy`/`'string`/`'delegated`). A `String` source
-/// is case-sensitive by default; no Steel caller needs case-insensitive
-/// matching yet, so there's no second keyword for it (the native minibuffer
-/// sources set this directly in Rust, bypassing this decode entirely).
+/// Decodes `#:match` (`'fuzzy`/`'string`/`'delegated`).
 fn match_kind_arg(val: SteelVal, ctx_name: &str) -> Result<MatchKind, SteelErr> {
     symbol_enum_arg(
         string_arg(val, ctx_name)?.as_str(),
         ctx_name,
-        &[
-            ("fuzzy", MatchKind::Fuzzy),
-            (
-                "string",
-                MatchKind::String {
-                    case_sensitive: true,
-                },
-            ),
-            ("delegated", MatchKind::Delegated),
-        ],
+        &procedure::MATCH_KINDS,
     )
 }
 
@@ -114,12 +103,7 @@ fn queue_triggers(
     chars: SteelVal,
 ) -> SteelResult {
     let chars = chars_arg(chars, "chars")?;
-    ctx.push_effect(Effect::SetTriggers {
-        listener: listener(source.into()),
-        scope,
-        chars,
-    })
-    .map_err(generic_err)?;
+    procedure::set_triggers(ctx, listener, source, scope, chars).map_err(generic_err)?;
     Ok(SteelVal::Void)
 }
 
@@ -134,14 +118,8 @@ fn queue_triggers(
 /// `(cancel id)` when request `id` ends before its final answer. Queued as
 /// an `Effect`, not applied here; see `Effect::RegisterCompletionSource`.
 ///
-/// `#:resolve #t` is refused outright on a `'minibuf` source: only a
-/// `'buffer` source's items can ever be a wire `CompletionItem` from a
-/// buffer's attached LSP server (`accept.rs`'s `maybe_send_resolve`, the
-/// only reader of this flag, is itself `Buffer`-target only), so a
-/// `'minibuf` source claiming it is a caller error, not a silently-ignored
-/// no-op. `#:token-chars` is refused there too: a `'minibuf` source's token
-/// is its own argument span. So is a nonzero `#:priority`: a `'minibuf`
-/// session runs one source, so there is no other source to rank against.
+/// [`procedure::register_completion_source`] refuses `#:resolve`, `#:token-chars`
+/// and a nonzero `#:priority` on a `'minibuf` source.
 // Each param is a positional arg the `builtins!` table maps 1:1 from the
 // `%register-completion-source!` wrapper call.
 #[allow(clippy::too_many_arguments)]
@@ -160,43 +138,21 @@ pub(crate) fn register_completion_source(
     let target = target_arg(target)?;
     let match_kind = match_kind_arg(match_kind, "#:match")?;
     let priority = int_arg(priority, "#:priority")?;
-    if priority != 0 && target != CompletionSourceTarget::Buffer {
-        steel::stop!(Generic =>
-            "#:priority: only a 'buffer source can set this");
-    }
     let resolve = bool_arg(resolve, "#:resolve")?;
-    if resolve && target != CompletionSourceTarget::Buffer {
-        steel::stop!(Generic =>
-            "#:resolve: only a 'buffer source can set this");
-    }
     let token_chars = string_arg(token_chars, "#:token-chars")?;
-    if !token_chars.is_empty() && target != CompletionSourceTarget::Buffer {
-        steel::stop!(Generic =>
-            "#:token-chars: only a 'buffer source can set this");
-    }
-    hume_editing::word::WordChars::validate(&token_chars)
-        .map_err(|e| generic_err(format!("#:token-chars: {e}")))?;
-    let target = match target {
-        CompletionSourceTarget::Buffer => crate::host::PendingTarget::Buffer {
-            priority,
-            resolve,
-            token_chars,
-            visibility: ctx
-                .registries
-                .lazy_registry
-                .visibility_of(&proc.provenance().owner),
-        },
-        CompletionSourceTarget::Minibuf => crate::host::PendingTarget::Minibuf,
-    };
-    ctx.push_effect(Effect::RegisterCompletionSource(
-        crate::host::PendingCompletionSource {
+    procedure::register_completion_source(
+        ctx,
+        CompletionSourceSpec {
             name,
             proc,
             target,
             match_kind,
+            priority,
+            resolve,
+            token_chars,
             cancel,
         },
-    ))
+    )
     .map_err(generic_err)?;
     Ok(SteelVal::Void)
 }
@@ -238,30 +194,29 @@ pub(crate) fn completion_emit(
         SteelVal::BoolV(true) => FirstTab::Common,
         other => match optional_string_arg(other, "#:prefix")? {
             None => FirstTab::Nothing,
-            Some(text) => FirstTab::Named(NamedPrefix::new(text).ok_or_else(|| {
-                generic_err(
-                    "#:prefix would blank the word; send #f to propose \
-                     nothing, or leave #:prefix out to let the editor propose one",
-                )
-            })?),
+            Some(text) => procedure::named_prefix(text).map_err(generic_err)?,
         },
     };
     let parts = list_items(items, "items")?
         .into_iter()
         .map(|item| json_arg(item, "items"))
         .collect::<Result<Vec<_>, _>>()?;
-    let applied = ctx
-        .host
-        .require(|h| h.completions())?
-        .completion_emit(id, parts, incomplete, end, EmittedWord { span, prefix })
-        .map_err(generic_err)?;
+    let applied = procedure::completion_emit(
+        ctx,
+        id,
+        parts,
+        incomplete,
+        end,
+        EmittedWord { span, prefix },
+    )
+    .map_err(generic_err)?;
     Ok(SteelVal::BoolV(applied))
 }
 
 /// `(completion-top n)`.
 pub(crate) fn completion_top(ctx: &mut SteelCtx, n: SteelVal) -> SteelResult {
     let n = usize_arg(n, "n")?;
-    let items = ctx.host.require(|h| h.completions())?.completion_top(n);
+    let items = procedure::completion_top(ctx, n).map_err(generic_err)?;
     Ok(list_of(items.iter().map(json_to_steel)))
 }
 
@@ -269,20 +224,14 @@ pub(crate) fn completion_top(ctx: &mut SteelCtx, n: SteelVal) -> SteelResult {
 /// (`completion-top`'s order), not the raw response order.
 pub(crate) fn completion_accept(ctx: &mut SteelCtx, idx: SteelVal) -> SteelResult {
     let idx = usize_arg(idx, "idx")?;
-    ctx.host
-        .require(|h| h.completions())?
-        .completion_accept(idx)
-        .map(|()| SteelVal::Void)
-        .map_err(generic_err)
+    procedure::completion_accept(ctx, idx).map_err(generic_err)?;
+    Ok(SteelVal::Void)
 }
 
 /// `(completion-dismiss!)`.
 pub(crate) fn completion_dismiss(ctx: &mut SteelCtx) -> SteelResult {
-    ctx.host
-        .require(|h| h.completions())?
-        .completion_dismiss()
-        .map(|()| SteelVal::Void)
-        .map_err(generic_err)
+    procedure::completion_dismiss(ctx).map_err(generic_err)?;
+    Ok(SteelVal::Void)
 }
 
 /// `(set-completion-triggers! language source chars)`: a `'buffer`

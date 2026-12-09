@@ -53,6 +53,12 @@ pub(super) fn error_text(heap: &Heap, value: Value) -> String {
     }
 }
 
+/// The first line of the report of `error`, whose irritants live in `heap`:
+/// what `(error-text e)` returns for the error object a script catches.
+pub(super) fn error_line(heap: &Heap, error: &Error) -> String {
+    message_line(heap, error.message(), error.irritants())
+}
+
 /// The report of `error`, whose irritants live in `heap`, in up to three
 /// lines:
 ///
@@ -63,7 +69,7 @@ pub(super) fn error_text(heap: &Heap, value: Value) -> String {
 ///
 /// An error with no positioned entry has the first line alone.
 pub(super) fn report(heap: &Heap, error: &Error) -> String {
-    let mut text = message_line(heap, error.message(), error.irritants());
+    let mut text = error_line(heap, error);
     let positioned = error
         .backtrace()
         .iter()

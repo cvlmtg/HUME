@@ -18,14 +18,11 @@ use steel::rvals::SteelVal;
 
 use super::SteelResult;
 use super::args::ABSENT;
-use super::errors::{generic_err, require_cmd};
+use super::errors::generic_err;
 use crate::SteelCtx;
-use crate::attribution::Owner;
-use crate::command_procs::{CommandProc, MappableProc, TypedProc};
-use crate::host::NativeCall;
+use crate::procedures::commands::{FirstArg, NativeArg};
 use crate::procedures::{commands as command_procedures, registers};
-use crate::types::{ScriptCmdBody, ScriptCmdDef, ScriptTypedCmdBody, ScriptTypedCmdDef};
-use hume_core::{CommandArg, Count};
+use hume_core::Count;
 
 // ── Builtins ──────────────────────────────────────────────────────────────────
 
@@ -60,28 +57,10 @@ pub(crate) fn define_command(
     repeatable: bool,
     inline_output: bool,
 ) -> SteelResult {
-    if repeatable && inline_output {
-        steel::stop!(Generic =>
-            "'#:repeatable #t' and '#:inline-output #t' are mutually exclusive: \
-             shell-out commands must not participate in dot-repeat");
-    }
     crate::command_name::check_quotable(&name).map_err(generic_err)?;
     let proc = super::args::callable_arg(proc, "third arg (proc)")?;
-    let (arity, is_variadic) = super::args::command_shape(proc.value());
-    let proc = MappableProc::new(proc, std::rc::Rc::clone(ctx.owner()), ctx.activation());
-    ctx.host
-        .commands()
-        .register_command(ScriptCmdDef {
-            name,
-            doc,
-            body: ScriptCmdBody {
-                arity,
-                is_variadic,
-                inline_output,
-                repeatable,
-                proc,
-            },
-        })
+    let shape = super::args::command_shape(proc.value());
+    command_procedures::define_command(ctx, name, doc, proc, shape, repeatable, inline_output)
         .map_err(generic_err)?;
     Ok(SteelVal::Void)
 }
@@ -116,21 +95,8 @@ pub(crate) fn define_typed_command(
     crate::command_name::check_quotable(&name).map_err(generic_err)?;
     let proc = super::args::callable_arg(proc, "third arg (proc)")?;
     let completer = super::args::optional_string_arg(completer, "#:complete")?;
-    let (arity, is_variadic) = super::args::command_shape(proc.value());
-    let proc = TypedProc::new(proc, std::rc::Rc::clone(ctx.owner()), ctx.activation());
-    ctx.host
-        .commands()
-        .register_typed_command(ScriptTypedCmdDef {
-            name,
-            doc,
-            completer,
-            body: ScriptTypedCmdBody {
-                arity,
-                is_variadic,
-                inline_output,
-                proc,
-            },
-        })
+    let shape = super::args::command_shape(proc.value());
+    command_procedures::define_typed_command(ctx, name, doc, proc, shape, inline_output, completer)
         .map_err(generic_err)?;
     Ok(SteelVal::Void)
 }
@@ -150,41 +116,28 @@ pub(crate) fn call_command_primitive(
     name: String,
     args: SteelVal,
 ) -> SteelResult {
-    let args_vec = steel_list_to_vec(args)?;
+    let args = steel_list_to_vec(args)?;
+    let (first, rest) = match args.split_first() {
+        None => (FirstArg::Missing, &[][..]),
+        Some((pane, rest)) => (
+            super::ids::downcast_pane(pane).map_or(FirstArg::NotAPane, FirstArg::Pane),
+            rest,
+        ),
+    };
+    let native: Vec<NativeArg> = rest.iter().map(native_arg).collect();
+    command_procedures::call_native(ctx, &name, first, &native, || format!("{rest:?}"))
+        .map(SteelVal::BoolV)
+        .map_err(generic_err)
+}
 
-    match ctx.host.commands().command_is_native(&name) {
-        Ok(true) => {
-            require_cmd(ctx).map_err(|_| {
-                generic_err(format!(
-                    "'{name}' can't run while loading config: bind it to a key or call it from a hook"
-                ))
-            })?;
-            let (pane, rest) = args_vec.split_first().ok_or_else(|| {
-                generic_err(format!(
-                    "'{name}' needs a pane: (call! \"{name}\" pane [count [extend]] [arg])"
-                ))
-            })?;
-            let pane = super::ids::downcast_pane(pane)
-                .ok_or_else(|| generic_err(format!("'{name}': first arg must be a pane")))?;
-            let (count, extend, arg) = parse_native_args(rest).map_err(generic_err)?;
-            let register = ctx.current_register_prefix;
-            ctx.host
-                .commands()
-                .run_command_sync(
-                    &name,
-                    pane,
-                    NativeCall {
-                        count,
-                        extend,
-                        register,
-                        arg,
-                    },
-                )
-                .map(SteelVal::BoolV)
-                .map_err(generic_err)
-        }
-        Ok(false) => Err(generic_err(format!("'{name}' is not a native command"))),
-        Err(msg) => Err(generic_err(msg)),
+/// `val` as the argument of a native command.
+fn native_arg(val: &SteelVal) -> NativeArg {
+    match val {
+        SteelVal::IntV(n) => NativeArg::Int(*n as i64),
+        SteelVal::BoolV(b) => NativeArg::Bool(*b),
+        SteelVal::StringV(s) => NativeArg::Text(s.to_string()),
+        SteelVal::CharV(c) => NativeArg::Char(*c),
+        _ => NativeArg::Other,
     }
 }
 
@@ -197,14 +150,8 @@ pub(crate) fn call_command_primitive(
 /// with no inline-output authority at all) touches no state and needs no
 /// restore.
 pub(crate) fn arm_inline_output(ctx: &mut SteelCtx, name: String) -> SteelResult {
-    let depth = ctx
-        .host
-        .output()
-        .and_then(|output| output.arm_inline_output(&name));
-    Ok(match depth {
-        Some(d) => SteelVal::IntV(d as isize),
-        None => ABSENT,
-    })
+    Ok(command_procedures::arm_inline_output(ctx, &name)
+        .map_or(ABSENT, |depth| SteelVal::IntV(depth as isize)))
 }
 
 /// `(%restore-inline-output! depth)`: truncates the bracket's frame stack
@@ -214,9 +161,7 @@ pub(crate) fn arm_inline_output(ctx: &mut SteelCtx, name: String) -> SteelResult
 /// for what happens when a body raises before reaching it.
 pub(crate) fn restore_inline_output(ctx: &mut SteelCtx, depth: SteelVal) -> SteelResult {
     let depth = super::args::usize_arg(depth, "depth")?;
-    if let Some(output) = ctx.host.output() {
-        output.truncate_inline_output(depth);
-    }
+    command_procedures::restore_inline_output(ctx, depth).map_err(generic_err)?;
     Ok(SteelVal::Void)
 }
 
@@ -224,85 +169,25 @@ pub(crate) fn restore_inline_output(ctx: &mut SteelCtx, depth: SteelVal) -> Stee
 /// in `bootstrap.scm`. `#f` when no mappable script command is defined as
 /// `name`. Otherwise enters the `call!` frame that runs it as the code that
 /// defined it, and returns `(proc depth)`: the proc to apply, and the depth
-/// the matching `%leave-command!` restores.
-///
-/// Works in both init and command mode: during init, `define-command!`
-/// records the proc inline, so `(call! "cmd")` that follows a
-/// `(load-plugin! …)` in the same init.scm body finds it immediately.
+/// the matching `%leave-command!` restores. See
+/// [`command_procedures::enter_command`].
 pub(crate) fn enter_command(ctx: &mut SteelCtx, name: String) -> SteelResult {
-    let Some(command) = ctx.host.commands().defined_command(&name) else {
-        return Ok(ABSENT);
-    };
-    let CommandProc::Mappable(proc) = &command else {
-        return Ok(ABSENT);
-    };
-    let proc = proc.steel_val();
-    let depth = ctx.host.enter_call(std::rc::Rc::clone(command.owner()));
-    Ok(SteelVal::ListV(
-        vec![proc, SteelVal::IntV(depth as isize)].into(),
-    ))
+    Ok(match command_procedures::enter_command(ctx, &name) {
+        Some((proc, depth)) => {
+            SteelVal::ListV(vec![proc.value().clone(), SteelVal::IntV(depth as isize)].into())
+        }
+        None => ABSENT,
+    })
 }
 
 /// `(%leave-command! depth)`: ends the `call!` frame
-/// `%enter-command!` returned `depth` for. A plugin body the call
-/// opened closes before it, so one still open above `depth` has lost its
-/// handler, and fails as a session's end fails it.
+/// `%enter-command!` returned `depth` for. See
+/// [`command_procedures::leave_command`].
 pub(crate) fn leave_command(ctx: &mut SteelCtx, depth: SteelVal) -> SteelResult {
     let depth = super::args::usize_arg(depth, "depth")?;
-    let open = ctx.host.leave_frames_above(depth);
-    if !open.is_empty() {
-        let reason =
-            generic_err("the plugin body was still running when the call! that started it ended");
-        super::plugins::fail_open_bodies(ctx, open, &reason);
-    }
+    let (run, failures) = ctx.run_and_failures();
+    command_procedures::leave_command(run, failures, depth, generic_err);
     Ok(SteelVal::Void)
-}
-
-/// Parse count, extend, and the optional operand from a native command's
-/// args list.
-///
-/// Valid shapes: `[]` → `(Count::typed(1), false)`; `[n]` → `(decode(n),
-/// false)`; `[n, bool]` → `(decode(n), bool)`; each optionally followed by
-/// one string or char, the command's [`CommandArg`] (`"x"` → `Text`, `#\x` →
-/// `Char`). All other shapes (a second trailing arg, a number or boolean in
-/// the operand's place) return `Err`. Whether the command takes that operand
-/// is checked by the editor, not here.
-///
-/// `decode(0)` is [`Count::UNTYPED`]: the Scheme spelling of "no count typed"
-/// (a bare keypress), since Scheme has no `Option` to pass across the
-/// builtin-call boundary and `0` is otherwise unreachable as an explicit
-/// count. [`count_value`] is its inverse. An untyped count makes
-/// `move-down`/`move-up` move by visual line instead of buffer line (see
-/// `EditorHost::run_command_sync`); every other native command treats it the
-/// same as a count of one. A positive `n` goes through [`Count::typed`], so a
-/// huge one is clamped; a negative one is `Err`, since no keypress makes one.
-pub(crate) fn parse_native_args(
-    args: &[SteelVal],
-) -> Result<(Count, bool, Option<CommandArg>), String> {
-    fn decode(n: isize) -> Result<Count, String> {
-        match usize::try_from(n) {
-            Ok(0) => Ok(Count::UNTYPED),
-            Ok(n) => Ok(Count::typed(n)),
-            Err(_) => Err(format!("count must be 0 or more, got {n}")),
-        }
-    }
-    let (head, arg) = match args.split_last() {
-        Some((SteelVal::StringV(s), head)) => (head, Some(CommandArg::Text(s.to_string()))),
-        Some((SteelVal::CharV(c), head)) => (head, Some(CommandArg::Char(*c))),
-        _ => (args, None),
-    };
-    let (count, extend) = match head {
-        [] => (Count::typed(1), false),
-        [SteelVal::IntV(n)] => (decode(*n)?, false),
-        [SteelVal::IntV(n), SteelVal::BoolV(ext)] => (decode(*n)?, *ext),
-        _ => {
-            return Err(format!(
-                "native command args must be [count [extend]] then an optional string or char; got {:?}",
-                args
-            ));
-        }
-    };
-    Ok((count, extend, arg))
 }
 
 /// `count` as a script command body's `count` argument: `0` when none was
@@ -333,16 +218,9 @@ fn steel_list_to_vec(val: SteelVal) -> Result<Vec<SteelVal>, SteelErr> {
 /// command execution.  Returns `"hume"` for any name with neither a defined
 /// proc nor a lazy stub (unknown commands are implicitly built-in).
 pub(crate) fn command_plugin(ctx: &mut SteelCtx, name: String) -> SteelResult {
-    let owner = match ctx.host.commands().defined_command(&name) {
-        Some(defined) => defined.owner().to_string(),
-        None => ctx
-            .host
-            .commands()
-            .lazy_command_owner(&name)
-            .map_or(Owner::Core, Owner::Plugin)
-            .to_string(),
-    };
-    Ok(SteelVal::StringV(owner.into()))
+    Ok(SteelVal::StringV(
+        command_procedures::command_plugin(ctx, &name).into(),
+    ))
 }
 
 /// `(%command-callable? name)`: see [`command_procedures::command_callable`].

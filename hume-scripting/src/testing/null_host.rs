@@ -56,6 +56,9 @@ const NULL_HOST_EVENT_NAMES: &[&str] = &[
 /// editor event.
 pub(crate) const HELD_EVENT: &str = "on-stub-held";
 
+/// The reason a [`CommandStoreHost`] gives for a refused terminal claim.
+pub(crate) const CLAIM_REFUSAL: &str = "cannot leave the editor's screen";
+
 #[derive(Default)]
 pub(crate) struct NullHost;
 
@@ -411,12 +414,32 @@ impl OutputHost for RecordingInlineOutputHost {
 /// and every registration goes through the rule the editor's does
 /// ([`CommandProc::check_define`], [`check_lazy_claim`]). Names ignore case:
 /// every map is keyed by [`fold`].
+///
+/// It also records what a script does through the host's command dispatch
+/// and its inline-output bracket: the native commands run, the commands
+/// armed and the depths truncated back to, and the terminal claims.
 #[derive(Default)]
 pub(crate) struct CommandStoreHost {
     inner: NullHost,
     natives: rustc_hash::FxHashSet<String>,
     defined: rustc_hash::FxHashMap<String, CommandProc>,
     lazy: rustc_hash::FxHashMap<String, (EntryId, CommandKind)>,
+    /// Every mappable command registered, in order, as it was handed over.
+    pub(crate) registered: Vec<ScriptCmdDef>,
+    /// Every typed command registered, in order, as it was handed over.
+    pub(crate) registered_typed: Vec<ScriptTypedCmdDef>,
+    /// Every native command run, in order: its name, its pane and the call.
+    pub(crate) native_calls: Vec<(String, PaneHandle, crate::host::NativeCall)>,
+    /// The inline-output frames open now.
+    frames: usize,
+    /// The commands armed, in order.
+    pub(crate) armed: Vec<String>,
+    /// The depths the bracket was truncated back to, in order.
+    pub(crate) truncated: Vec<usize>,
+    /// The terminal claims granted.
+    pub(crate) claims: usize,
+    /// Whether the terminal claim fails to leave the editor's screen.
+    pub(crate) refuse_claims: bool,
 }
 
 impl EditorHost for CommandStoreHost {
@@ -440,6 +463,36 @@ impl EditorHost for CommandStoreHost {
     }
     fn permit_plugin_activation(&mut self, plugin: &EntryId) -> Result<(), String> {
         self.inner.permit_plugin_activation(plugin)
+    }
+    fn output(&mut self) -> Option<&mut dyn OutputHost> {
+        Some(self)
+    }
+}
+
+impl OutputHost for CommandStoreHost {
+    fn claim_terminal(&mut self) -> Result<(), ClaimRefused> {
+        if self.refuse_claims {
+            return Err(ClaimRefused::Enter(CLAIM_REFUSAL.to_owned()));
+        }
+        self.claims += 1;
+        Ok(())
+    }
+    /// Arms a mappable command registered with `#:inline-output`: the
+    /// frame it opens is the depth the truncate restores.
+    fn arm_inline_output(&mut self, name: &str) -> Option<usize> {
+        let name = fold(name);
+        self.registered
+            .iter()
+            .any(|def| fold(&def.name) == name && def.body.inline_output)
+            .then(|| {
+                self.armed.push(name.into_owned());
+                self.frames += 1;
+                self.frames - 1
+            })
+    }
+    fn truncate_inline_output(&mut self, depth: usize) {
+        self.truncated.push(depth);
+        self.frames = depth;
     }
 }
 
@@ -499,7 +552,8 @@ impl CommandHost for CommandStoreHost {
         pane: PaneHandle,
         call: crate::host::NativeCall,
     ) -> Result<bool, String> {
-        self.inner.run_command_sync(name, pane, call)
+        self.native_calls.push((name.to_owned(), pane, call));
+        Ok(true)
     }
     fn open_dispatch_group(&mut self) {
         self.inner.open_dispatch_group();
@@ -508,10 +562,14 @@ impl CommandHost for CommandStoreHost {
         self.inner.close_dispatch_group();
     }
     fn register_command(&mut self, def: ScriptCmdDef) -> Result<(), String> {
-        self.register_defined(&def.name, CommandProc::Mappable(def.body.proc))
+        self.register_defined(&def.name, CommandProc::Mappable(def.body.proc.clone()))?;
+        self.registered.push(def);
+        Ok(())
     }
     fn register_typed_command(&mut self, def: ScriptTypedCmdDef) -> Result<(), String> {
-        self.register_defined(&def.name, CommandProc::Typed(def.body.proc))
+        self.register_defined(&def.name, CommandProc::Typed(def.body.proc.clone()))?;
+        self.registered_typed.push(def);
+        Ok(())
     }
     fn defined_command(&self, name: &str) -> Option<CommandProc> {
         self.defined.get(fold(name).as_ref()).cloned()

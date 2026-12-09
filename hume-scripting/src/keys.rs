@@ -34,6 +34,22 @@ pub(crate) fn parse_key_sequence(s: &str) -> Result<Vec<KeyEvent>, String> {
     s.split_whitespace().map(parse_single_key).collect()
 }
 
+/// A key spec (`bind-key!`'s own syntax, decoded via [`parse_key_sequence`])
+/// that must name exactly one chord, not a sequence. `ctx_name` names the
+/// argument in the error. Shared by `insert-key!` (one key, no destination
+/// for a sequence) and `picker!`/`live-picker!`'s keymap (one chord
+/// dispatched at a time).
+pub(crate) fn single_key(spec: &str, ctx_name: &str) -> Result<KeyEvent, String> {
+    let mut keys = parse_key_sequence(spec)
+        .map_err(|e| format!("{ctx_name}: invalid key spec '{spec}': {e}"))?;
+    if keys.len() != 1 {
+        return Err(format!(
+            "{ctx_name}: key spec '{spec}' must name exactly one key, not a sequence"
+        ));
+    }
+    Ok(keys.remove(0))
+}
+
 /// Modifier prefixes accepted before a key name, in both the long form
 /// (`bind-key!`) and the short golf form (inside `<…>`).  No long form starts
 /// with a short one (`"ctrl-"` does not begin `"c-"`), so match order carries

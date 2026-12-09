@@ -6,7 +6,9 @@ use steel::rvals::SteelVal;
 use steel::steel_vm::engine::Engine;
 
 use crate::HUME_CTX;
+use crate::builtins::errors::generic_err;
 use crate::context::SteelCtx;
+use crate::procedures::plugins;
 use crate::run_state::SessionEnd;
 use crate::watchdog::{EvalWatchdog, Interrupt, interrupted_message};
 
@@ -59,44 +61,28 @@ pub(super) fn run_steel_session<'a, R>(
     if raw_result.is_ok()
         && let Some(refused) = refusal
     {
-        raw_result = Err(crate::builtins::errors::generic_err(refused));
+        raw_result = Err(generic_err(refused));
     }
     // An expired budget leaves the VM raising at every instruction; the next
     // session must start running.
     steel.get_thread_state_controller().resume();
-    let stopped =
-        interrupted.then(|| crate::builtins::errors::generic_err(interrupted_message(budget_ms)));
+    let stopped = interrupted.then(|| generic_err(interrupted_message(budget_ms)));
 
     // An activation or manifest load still open lost its Scheme handler to
-    // the budget (or to an error raised inside that handler).
-    if !open_bodies.is_empty() || ctx.manifest_resolving.is_some() {
-        let reason = stopped
-            .clone()
-            .or_else(|| raw_result.as_ref().err().cloned())
-            .unwrap_or_else(|| {
-                crate::builtins::errors::generic_err(
-                    "the session ended with a plugin activation still open",
-                )
-            });
-        crate::builtins::plugins::abandon_open_activations(ctx, open_bodies, &reason);
-    }
-
-    // A plugin activation contained mid-session (see `finish_lazy_activation`/
-    // `finish_manifest_load` in `builtins/plugins/activation.rs`) never surfaces as
-    // this session's own `Err`. It's reported here instead, once per
-    // failure, through the same `pending_messages` sink every other `log!`
-    // and soft-error uses, so it reaches the user via the ordinary message
-    // pipeline regardless of which entry point (`init.scm`, a command body, a
-    // runtime activation) this session came from.
-    for (id, err) in std::mem::take(&mut ctx.failed_activations) {
-        ctx.log(
-            hume_core::Severity::Error,
-            format!(
-                "plugin '{id}' failed to load: {}",
-                describe_steel_error(steel, &err)
-            ),
-        );
-    }
+    // the budget (or to an error raised inside that handler). A plugin
+    // activation contained mid-session never surfaces as this session's own
+    // `Err`: it is reported once per failure through the same message sink
+    // every other `log!` and soft-error uses, so it reaches the user
+    // whichever entry point (`init.scm`, a command body, a runtime
+    // activation) this session came from.
+    let reason = stopped
+        .clone()
+        .or_else(|| raw_result.as_ref().err().cloned());
+    let (run, failures) = ctx.run_and_failures();
+    plugins::abandon_open_activations(run, failures, open_bodies, reason, generic_err);
+    plugins::report_failed_activations(run, failures, |failure| {
+        describe_steel_error(steel, failure)
+    });
 
     raw_result.map(|_| ()).map_err(|e| SessionError {
         message: describe_steel_error(steel, stopped.as_ref().unwrap_or(&e)),

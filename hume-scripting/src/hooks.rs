@@ -8,7 +8,7 @@
 //! Name-keyed, not enum-keyed: this crate has no compiled-in knowledge of
 //! which event names exist. That's `hume-editor`'s `EditorEvent`, reached
 //! only through `EditorHost::events().known_event_names()` for validation.
-//! See `builtins::hooks::register_hook` and `builtins::plugins::declare_plugin`.
+//! See `builtins::hooks::register_hook` and `procedures::plugins::declare_plugin`.
 
 use std::rc::Rc;
 

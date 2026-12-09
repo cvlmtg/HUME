@@ -69,13 +69,13 @@ impl MappableProc {
         Self(Defined::placeholder_in(plugin))
     }
 
-    /// The proc as a value `%dispatch-command!` applies inside the VM.
-    pub(crate) fn steel_val(&self) -> SteelVal {
-        self.0.proc.value().clone()
+    /// The proc `call!` applies inside the script VM.
+    pub(crate) fn proc(&self) -> &Rooted {
+        &self.0.proc
     }
 }
 
-/// A `define-typed-command!` proc. It has no `steel_val`: its value leaves
+/// A `define-typed-command!` proc. It has no `proc`: its value leaves
 /// only through `CommandProc::call`, which takes the `Engine` a builtin never
 /// holds, so `call!` (which resolves a name inside the VM) cannot reach a
 /// `:`-only command.

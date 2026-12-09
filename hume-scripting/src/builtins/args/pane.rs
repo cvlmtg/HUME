@@ -42,9 +42,14 @@ fn decode(val: &SteelVal) -> Result<PaneHandle, SteelErr> {
         .ok_or_else(|| SteelErr::new(ErrorKind::TypeMismatch, "expected pane".to_string()))
 }
 
-/// `handle`, if its buffer is open. Every need checks this first, so a
-/// closed buffer reads the same whatever the builtin needs.
-fn live(handle: PaneHandle, editor: &mut dyn EditorHost, arg: &str) -> Result<PaneHandle, String> {
+/// `handle`, if its buffer is open: what a [`RequesterPane`] resolves to.
+/// Every need checks this first, so a closed buffer reads the same whatever
+/// the builtin needs.
+pub(crate) fn live(
+    handle: PaneHandle,
+    editor: &mut dyn EditorHost,
+    arg: &str,
+) -> Result<PaneHandle, String> {
     if editor.buffers().buffer_exists(handle.buffer()) {
         Ok(handle)
     } else {

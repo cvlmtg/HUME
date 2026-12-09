@@ -10,9 +10,32 @@
 //! export.
 //!
 //! `editor.scm` holds the procedures that call back into the script or keep
-//! state across calls: `debounce` and `debounce-by` wrap a procedure so that
-//! calls inside `ms` milliseconds run it once, with the last call's
-//! arguments, one pending timer per key for `debounce-by`.
+//! state across calls:
+//!
+//! - `debounce` and `debounce-by` wrap a procedure so that calls inside `ms`
+//!   milliseconds run it once, with the last call's arguments, one pending
+//!   timer per key for `debounce-by`.
+//! - `call!` runs the command `name`. A command a script defined runs in the
+//!   frame of the code that defined it, bracketed by its inline-output
+//!   state, and leaves the frame after it returns and after it raises. A
+//!   name that only a plugin's lazy entry owns activates the entry first,
+//!   and raises when the entry loaded without defining the command and when
+//!   it failed to load. Any other name is a native command, which runs
+//!   through the editor on the pane `call!` is given, and a paste it parked
+//!   is finished once it returns.
+//! - `paste-text!` pastes text into the focused pane, then finishes the
+//!   paste. Finishing activates the plugin entries declared on the paste's
+//!   event, asks each `on-paste` handler in registration order about each
+//!   selection (a handler is given the text the one before it answered), and
+//!   lands the paste with the answers. A handler runs read-only in the frame
+//!   of the code that registered it; one that raises, writes or answers
+//!   anything but text or `#f` is reported and counts as `#f`.
+//! - `load-plugin!` loads a plugin: its manifest, or its main entry when it
+//!   has no manifest. Each entry loads, with `load`, into the environment
+//!   `%plugin-environment` makes for its plugin, so a plugin's definitions
+//!   are in no other plugin's environment and not in the caller's. An entry
+//!   that raises is contained: its failure is recorded for the run to
+//!   report, and the run goes on.
 //!
 //! Each group of procedures is a module of its own with a `NATIVES` table of
 //! the natives `(hume editor)` exports and, where the group has them, a
@@ -20,11 +43,16 @@
 //! [`LIBRARIES`](super::LIBRARIES) lists every table once.
 
 pub(super) mod buffers;
+pub(super) mod commands;
+pub(super) mod completion;
+pub(super) mod edits;
 pub(super) mod hooks;
 pub(super) mod keys;
 pub(super) mod messages;
+pub(super) mod plugins;
 pub(super) mod registers;
 pub(super) mod settings;
+pub(super) mod syntax;
 pub(super) mod timers;
 
 /// The name of the library of natives.

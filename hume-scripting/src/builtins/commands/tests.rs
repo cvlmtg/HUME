@@ -1,5 +1,8 @@
 use super::*;
+use crate::attribution::Owner;
+use crate::command_procs::{CommandProc, MappableProc, TypedProc};
 use crate::testing::test_support::SteelCtxTestHarness;
+use hume_core::CommandArg;
 
 fn make_list(vals: Vec<SteelVal>) -> SteelVal {
     SteelVal::ListV(vals.into_iter().collect())
@@ -48,6 +51,13 @@ fn call_bang_miss_in_command_mode_raises() {
 }
 
 // ── parse_native_args direct tests ───────────────────────────────────────
+
+/// What `call!` makes of `args`: each decoded as the builtin decodes it, then
+/// read by the shared parser.
+fn parse_native_args(args: &[SteelVal]) -> Result<(Count, bool, Option<CommandArg>), String> {
+    let native: Vec<NativeArg> = args.iter().map(native_arg).collect();
+    command_procedures::parse_native_args(&native, || format!("{args:?}"))
+}
 
 #[test]
 fn parse_native_args_empty_gives_defaults() {

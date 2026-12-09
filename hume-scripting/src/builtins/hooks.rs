@@ -9,17 +9,25 @@ use crate::SteelCtx;
 use crate::host::EventShape;
 use crate::procedures::hooks;
 
-/// Decode a Steel event name: a symbol, validated against the host's
-/// `known_event_names()`, with what that event hands its handlers.
-///
-/// Shared by `register-hook!` and `declare-plugin!`'s `#:events` (the two
-/// verbs that name an event), so the accepted form and the error text can't
-/// drift apart between them.
+/// Decode an event name's form: a symbol. Shared by [`event_name_arg`] and
+/// `declare-plugin!`'s `#:events`, so the accepted form and its error text
+/// can't drift apart between them.
 ///
 /// Symbol, not string: the event set is closed and host-defined, same rule
 /// as `bind-key!`'s mode argument. `#:commands` / `#:typed-commands` /
 /// `#:languages` stay strings: those names are open and user-chosen, not
 /// host-enumerated.
+pub(crate) fn event_symbol_arg<'a>(
+    val: &'a SteelVal,
+    ctx_name: &str,
+) -> Result<&'a str, steel::rerrs::SteelErr> {
+    symbol_arg(val, ctx_name, "an event-name symbol like 'on-buffer-save")
+}
+
+/// Decode a Steel event name for `register-hook!`: [`event_symbol_arg`]
+/// validated against the host's `known_event_names()`, with what that event
+/// hands its handlers. `declare-plugin!`'s `#:events` validates in the shared
+/// function through the same [`hooks::known_event`].
 ///
 /// This crate has no compiled-in list of event names of its own; the editor
 /// is the sole authority on which events exist and what each passes
@@ -29,7 +37,7 @@ pub(crate) fn event_name_arg(
     val: &SteelVal,
     ctx_name: &str,
 ) -> Result<(String, EventShape), steel::rerrs::SteelErr> {
-    let name_str = symbol_arg(val, ctx_name, "an event-name symbol like 'on-buffer-save")?;
+    let name_str = event_symbol_arg(val, ctx_name)?;
     let shape =
         hooks::known_event(ctx, name_str).map_err(|e| generic_err(format!("{ctx_name}: {e}")))?;
     Ok((name_str.to_owned(), shape))

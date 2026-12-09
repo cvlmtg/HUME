@@ -91,6 +91,15 @@ impl HeldOutput {
         }
     }
 
+    /// Whether a port wrote text that [`Self::take_port_text`] would take.
+    fn has_port_text(&self) -> bool {
+        self.held.is_some()
+            || self
+                .queue
+                .iter()
+                .any(|entry| matches!(entry, Entry::Line { .. }))
+    }
+
     /// Finishes the unfinished last line, if there is one.
     pub(super) fn end_line(&mut self) {
         if let Some((severity, text)) = self.held.take() {
@@ -160,6 +169,10 @@ impl RunOutput for HeldRunOutput<'_> {
         let held = self.0.borrow_mut().take_port_text();
         write_held(held, &mut io::stdout().lock(), &mut io::stderr().lock())
             .map_err(|e| e.to_string())
+    }
+
+    fn holds_port_text(&self) -> bool {
+        self.0.borrow().has_port_text()
     }
 }
 

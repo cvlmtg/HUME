@@ -14,15 +14,19 @@
 
 pub(crate) mod buffers;
 pub(crate) mod commands;
+pub(crate) mod completion;
 pub(crate) mod diff;
+pub(crate) mod edits;
 pub(crate) mod fs;
 pub(crate) mod hooks;
 pub(crate) mod keys;
 pub(crate) mod label;
 pub(crate) mod platform;
+pub(crate) mod plugins;
 pub(crate) mod process;
 pub(crate) mod registers;
 pub(crate) mod settings;
+pub(crate) mod syntax;
 pub(crate) mod text;
 pub(crate) mod timers;
 

@@ -7,8 +7,6 @@
 //! [`crate::lazy::LazyRegistry`] holds the state of each entry file of a
 //! plugin that is installed, which can differ from entry to entry.
 
-use steel::rvals::SteelVal;
-
 use super::Rooted;
 use super::attribution::{EntryFile, EntryId, PluginId};
 
@@ -135,8 +133,8 @@ impl PluginRecords {
     }
 
     /// The config `load-plugin!` last passed for `id`.
-    pub(crate) fn config(&self, id: &PluginId) -> Option<&SteelVal> {
-        Some(self.load(id)?.config.value())
+    pub(crate) fn config(&self, id: &PluginId) -> Option<&Rooted> {
+        Some(&self.load(id)?.config)
     }
 
     /// The `#:ref` `load-plugin!` last passed for `id`.

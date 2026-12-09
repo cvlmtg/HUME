@@ -25,7 +25,6 @@ use hume_rope::spanned::SpannedText;
 
 use crate::Rooted;
 use crate::host::{JobHandle, SetError, SupersedeKey, TimerHandle, token_value};
-use crate::keys::parse_key_sequence;
 use crate::procedures::label::{KeyLabel, item_label, write_item_label};
 use crate::types::Params;
 
@@ -79,18 +78,9 @@ pub(crate) fn single_key_arg(val: SteelVal, ctx_name: &str) -> Result<KeyEvent, 
     single_key(&string_arg(val, ctx_name)?, ctx_name)
 }
 
-/// A key spec (`bind-key!`'s own syntax, decoded via
-/// [`parse_key_sequence`]) that must name exactly one chord, not a
-/// sequence. Shared by `insert-key!` (one key, no destination for a
-/// sequence) and `picker!`/`live-picker!`'s keymap (one chord
-/// dispatched at a time).
+/// [`crate::keys::single_key`] as a Steel error.
 pub(crate) fn single_key(spec: &str, ctx_name: &str) -> Result<KeyEvent, SteelErr> {
-    let mut keys = parse_key_sequence(spec)
-        .map_err(|e| generic_err(format!("{ctx_name}: invalid key spec '{spec}': {e}")))?;
-    if keys.len() != 1 {
-        steel::stop!(Generic => "{}: key spec '{}' must name exactly one key, not a sequence", ctx_name, spec);
-    }
-    Ok(keys.remove(0))
+    crate::keys::single_key(spec, ctx_name).map_err(generic_err)
 }
 
 /// What a script sees where there is no value: `#f`, so a script guards
@@ -363,15 +353,14 @@ pub(crate) fn optional_supersede_key_arg(
     optional(val, ctx_name, supersede_key_arg)
 }
 
-/// A generation of `buffer` that may be `#f` (absent), as `buffer-generation`
-/// hands it out.
-pub(crate) fn optional_generation_arg(
+/// A generation that may be `#f` (absent), as `buffer-generation` hands it
+/// out. Whether it is one of the edited buffer is the procedure's to check.
+pub(crate) fn optional_buffer_generation_arg(
     val: SteelVal,
-    buffer: BufferId,
     ctx_name: &str,
-) -> Result<Option<u64>, SteelErr> {
+) -> Result<Option<super::ids::BufferGeneration>, SteelErr> {
     optional(val, ctx_name, |v, ctx| {
-        super::ids::BufferGeneration::of(&v, buffer, ctx).map_err(generic_err)
+        super::ids::BufferGeneration::decode(&v, ctx).map_err(generic_err)
     })
 }
 
