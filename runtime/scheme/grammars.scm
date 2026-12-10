@@ -4,6 +4,10 @@
 (import (scheme base) (scheme file)
         (srfi 1) (srfi 132)
         (hume editor) (hume fs) (hume platform))
+(export grammars-dir grammar-dir grammar-platform grammar-library-file
+        grammar-query-file grammar-installs grammar-installed?
+        installed-grammar-folders grammar-manifest grammar-manifest-ref
+        mark-grammar-checked! check-grammar! register-installed-grammar!)
 (begin
   ;; ── Layout ──────────────────────────────────────────────────────────────────
 

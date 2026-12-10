@@ -4,13 +4,13 @@
 use std::path::{MAIN_SEPARATOR, Path};
 
 use super::editor_cwd::editor_in;
-use super::scripting_grammar::prelude_source;
 use super::*;
 use pretty_assertions::assert_eq;
 
-/// Evaluates the repo's prelude, then `extra`, and installs the host.
+/// Loads the repo's prelude, then evaluates `extra`, and installs the host.
 fn with_prelude(ed: &mut Editor, tmp: &Path, extra: &str) {
-    run(ed, tmp, &format!("{}\n{extra}", prelude_source()));
+    let host = prelude_host(ed);
+    install_source(ed, host, extra, tmp);
 }
 
 /// An editor on `rel` (holding `x\n`) inside a fresh working directory, with

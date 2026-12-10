@@ -252,7 +252,7 @@ pub(crate) struct ScriptCtx<'c> {
     /// runtime scripts share.
     environments: &'c mut HashMap<EnvironmentOwner, hume_scheme::Rooted>,
     /// What a script finds imported.
-    layers: &'c Layers,
+    layers: &'c mut Layers,
     /// The procedures of `editor.scm` the host calls.
     host_procedures: &'c mut Option<HostProcedures>,
 }
@@ -364,6 +364,7 @@ impl SchemeHost {
         let runtime = dirs.runtime.clone();
         interpreter
             .set_library_resolver(move |name| library_source(libraries, runtime.as_deref(), name));
+        let layers = Layers::new(libraries);
         Self {
             interpreter,
             watchdog: EvalWatchdog::new(),
@@ -371,7 +372,7 @@ impl SchemeHost {
             dirs: ScriptDirs::new(dirs),
             registries: ScriptingRegistries::default(),
             environments: HashMap::new(),
-            layers: Layers::new(libraries),
+            layers,
             layered: false,
             procedures: None,
         }
@@ -555,7 +556,7 @@ impl SchemeHost {
                     &mut effects,
                 );
                 if outcome.is_ok() {
-                    self.layers.add_runtime(name);
+                    self.layers.add_runtime(name, &self.interpreter);
                 }
                 outcome
             }
@@ -1109,7 +1110,7 @@ impl SchemeHost {
             run: RunState::new(host, read_only, bundle, base, session),
             failed_activations: Vec::new(),
             environments: &mut self.environments,
-            layers: &self.layers,
+            layers: &mut self.layers,
             host_procedures: &mut self.procedures,
         };
         ctx.open_session();
@@ -1120,6 +1121,7 @@ impl SchemeHost {
             );
             match ended.outcome {
                 Ok(_) => {
+                    ctx.layers.record_loaded(&self.interpreter);
                     self.layered = true;
                     None
                 }

@@ -629,8 +629,8 @@ fn string_or_false(host: &mut SchemeHost, source: &str) -> Option<String> {
 }
 
 /// The names sorted, for comparing an export list with a table.
-fn sorted(names: impl IntoIterator<Item = &'static str>) -> Vec<&'static str> {
-    let mut names: Vec<&'static str> = names.into_iter().collect();
+fn sorted<'a>(names: impl IntoIterator<Item = &'a str>) -> Vec<&'a str> {
+    let mut names: Vec<&'a str> = names.into_iter().collect();
     names.sort_unstable();
     names
 }

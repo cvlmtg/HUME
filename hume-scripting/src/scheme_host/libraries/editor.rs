@@ -3,9 +3,9 @@
 //!
 //! `(hume %editor)` holds every procedure that is a native, public or
 //! private. `(hume editor)` is a source library that re-exports the public
-//! ones and defines what is Scheme: the declarations are in `editor.scm`, and
-//! the export list is built from the native tables and the row's
-//! `scheme_exports`, so the two cannot name different procedures. A private
+//! ones and defines what is Scheme: the declarations are in `editor.scm`,
+//! whose own `export` names what it defines. The re-exports are built from
+//! the native tables, so the two cannot name different procedures. A private
 //! native is one the source library's Scheme calls and the library does not
 //! export.
 //!

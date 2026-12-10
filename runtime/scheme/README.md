@@ -30,14 +30,15 @@ The list of the four files is `RUNTIME_FILES` in `hume-scripting/src/scheme_host
 compiled into HUME, which need no file here.
 
 `prelude.scm`, `shells.scm` and `grammars.scm` each hold the declarations of a library:
-`(hume prelude)`, `(hume shells)` and `(hume grammars)`. A file starts with its `(import …)`
-and holds its definitions in one `(begin …)`. The library's name and its export list are in
-`hume-scripting/src/scheme_host/libraries.rs`, so a name a file defines reaches `init.scm` and
-plugins only once it is listed there. Loading a library runs its body once, and from then on
+`(hume prelude)`, `(hume shells)` and `(hume grammars)`. A file starts with its `(import …)`,
+then an `(export …)` of the names `init.scm` and plugins may use, and holds its definitions in
+one `(begin …)`. A name a file defines and does not export stays the library's own. The
+library's name is in `hume-scripting/src/scheme_host/libraries.rs`. Loading a library runs its
+body once, and from then on
 `init.scm` and every plugin find the library imported. `languages.scm` is no library: its
 forms run in an environment HUME's runtime scripts share, and it defines nothing.
 
-Each file is read from `host.runtime_dir()`; a missing runtime directory or a missing file is
+Each file is read from the runtime directory; a missing runtime directory or a missing file is
 skipped without a message. Only a file that exists but fails to parse or to run is reported.
 
 The files in `languages/` are never evaluated. They are parsed as data by one reader in

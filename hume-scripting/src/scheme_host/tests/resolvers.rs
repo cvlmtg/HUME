@@ -53,20 +53,28 @@ fn a_load_of_an_absent_file_is_a_file_error() {
 
 static GREETING: &[HumeLibrary] = &[HumeLibrary::Source(SourceLibrary {
     name: &["hume", "greeting"],
-    scheme_exports: &["greeting"],
     text: SourceText::Embedded(
         "(import (scheme base))
-               (begin (define greeting 42))",
+               (export greeting (rename hidden renamed))
+               (begin (define greeting 42) (define hidden 1) (define private 2))",
     ),
 })];
 
+/// A shipped library's declarations say what it exports, and the layers
+/// read the same declarations: a renamed export under its new name, and
+/// no name the library keeps to itself.
 #[test]
-fn an_import_loads_a_shipped_library_by_name() {
+fn an_import_loads_a_shipped_library_by_name_with_the_exports_it_declares() {
     let mut host = SchemeHost::with_libraries(TestClock::new(), &Dirs::none(), GREETING);
     host.eval("import", "(import (hume greeting))", 1000, &mut NullHost)
         .outcome
         .expect("the library imports");
     assert_eq!(fixnum(&mut host, "greeting"), 42);
+    assert_eq!(fixnum(&mut host, "renamed"), 1);
+    assert!(host.layers.exports("greeting"));
+    assert!(host.layers.exports("renamed"));
+    assert!(!host.layers.exports("hidden"));
+    assert!(!host.layers.exports("private"));
 }
 
 #[test]

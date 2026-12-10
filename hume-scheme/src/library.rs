@@ -290,6 +290,11 @@ impl Libraries {
             .chain(self.provided)
     }
 
+    /// The library `name` names, if it has loaded.
+    pub(crate) fn loaded(&self, name: &[LibraryNamePart]) -> Option<&Library> {
+        self.loaded.get(name)
+    }
+
     /// What `name` names. The resolver is asked only for a name that is
     /// neither loaded, nor standard, nor provided, nor being loaded, nor
     /// fetched.

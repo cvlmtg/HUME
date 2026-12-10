@@ -1,7 +1,7 @@
 # The Scheme prelude
 
-`prelude.scm` holds the declarations of the library `(hume prelude)`: its imports and its
-body. The library's name and its export list are in
+`prelude.scm` holds the declarations of the library `(hume prelude)`: its imports, its
+exports and its body. The library's name is in
 `hume-scripting/src/scheme_host/libraries.rs`. It is loaded at startup, before `shells.scm`
 (see this directory's `README.md` for the full load order), and from then on `init.scm` and
 every plugin find it imported. It defines the forms that are sugar over the editor's own

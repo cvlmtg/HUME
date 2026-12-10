@@ -1695,6 +1695,28 @@ fn repo_runtime_dir() -> PathBuf {
         .join("runtime")
 }
 
+/// A host for `ed` with the repo's `(hume prelude)` loaded as HUME loads it
+/// at startup, its effects applied to `ed`.
+fn prelude_host(ed: &mut Editor) -> hume_scripting::SchemeHost {
+    let dirs = Dirs {
+        runtime: Some(repo_runtime_dir()),
+        ..ed.state.dirs.clone()
+    };
+    let mut host =
+        hume_scripting::SchemeHost::new(ed.state.clock.clone(), &dirs, &ed.state.library_wait);
+    let effects = {
+        let mut ih = init_host!(ed);
+        host.eval_runtime(
+            hume_scripting::RuntimeFile::Library("prelude"),
+            10_000,
+            &mut ih,
+        )
+    }
+    .expect("the prelude loads");
+    ed.apply_script_effects(effects);
+    host
+}
+
 /// No directory resolved, and the test process's own `PATH`: what a session
 /// started from the test process runs programs with.
 fn process_dirs() -> Dirs {

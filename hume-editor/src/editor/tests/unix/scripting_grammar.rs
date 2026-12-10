@@ -38,16 +38,12 @@ fn register_grammar_command_mode_attaches_and_sweeps() {
     let (parser, hl) = grammar_fixture("json");
     let tmp = tempfile::tempdir().unwrap();
     let init_path = tmp.path().join("init.scm");
-    // `register-grammar!` is defined in prelude.scm: prepend the real prelude
-    // source so it's in scope, since this test evals `init_path` directly
-    // rather than through the full `init_scripting` path.
-    let prelude_src = prelude_source();
     let body = format!(
         r#"(define-typed-command! "attach-json" "Attach JSON grammar" (lambda () (register-grammar! "json" "{}" "tree_sitter_json" "{}")))"#,
         parser.display(),
         hl.display(),
     );
-    std::fs::write(&init_path, prelude_src + "\n" + &body).unwrap();
+    std::fs::write(&init_path, &body).unwrap();
 
     let mut host = bare_host(&Dirs::none());
     let mut ed = editor_from("-[{]>\"x\": 1}\n");
@@ -83,16 +79,14 @@ fn register_grammar_command_mode_attaches_and_sweeps() {
 }
 
 /// Write `register_grammar_call` (a full `(register-grammar! ...)` form) into
-/// a fresh init.scm, prefixed with the real prelude so the macro is in
-/// scope, eval it, apply its queued effect (init-mode `register-grammar!`
+/// a fresh init.scm, eval it, apply its queued effect (init-mode `register-grammar!`
 /// only queues an `Effect::LanguageReg`; this is what `init_scripting`
 /// would do next), and return the resulting `json` grammar bundle. The
 /// effect registers the grammar without loading it, so this loads it.
 fn attach_json_via_init(register_grammar_call: &str) -> Arc<GrammarBundle> {
     let tmp = tempfile::tempdir().unwrap();
     let init_path = tmp.path().join("init.scm");
-    let prelude_src = prelude_source();
-    std::fs::write(&init_path, prelude_src + "\n" + register_grammar_call).unwrap();
+    std::fs::write(&init_path, register_grammar_call).unwrap();
 
     let mut ed = editor_from("-[{]>\"x\": 1}\n");
     let mut host = bare_host(&Dirs::none());
@@ -246,9 +240,6 @@ fn passive_load_registers_grammar_and_an_unknown_call_raises() {
     std::fs::copy(&hl, &hl_dest).unwrap();
 
     let init_path = tmp.path().join("init.scm");
-    // `register-grammar!` is defined in prelude.scm: prepend the real prelude
-    // source so it's in scope (see `register_grammar_command_mode_attaches_and_sweeps`).
-    let prelude_src = prelude_source();
     let body = format!(
         r#"
 (define hl-path "{hl}")
@@ -271,7 +262,7 @@ fn passive_load_registers_grammar_and_an_unknown_call_raises() {
         hl = hl_dest.display(),
         grammar_out = grammar_out.display(),
     );
-    std::fs::write(&init_path, prelude_src + &body).unwrap();
+    std::fs::write(&init_path, &body).unwrap();
 
     let mut host = bare_host(&Dirs {
         data: Some(data_dir.clone()),
@@ -855,7 +846,7 @@ fn runtime_register_grammar_with_a_bad_library_raises() {
         missing.join("json.so").display(),
         missing.join("highlights.scm").display(),
     );
-    std::fs::write(&init_path, prelude_source() + "\n" + &body).unwrap();
+    std::fs::write(&init_path, &body).unwrap();
     let mut host = bare_host(&Dirs::none());
     let mut ed = editor_from("-[a]>b\n");
     {

@@ -66,17 +66,15 @@ fn strings_on(host: &mut SchemeHost, editor: &mut dyn EditorHost, source: &str) 
 
 #[test]
 fn the_library_exports_every_native_and_read_data_file() {
+    let (mut host, _) = host();
+    let library = LIBRARIES
+        .iter()
+        .find(|library| library.name() == fs::SOURCE_NAME)
+        .expect("the library is provided");
     assert_eq!(
-        sorted(
-            LIBRARIES
-                .iter()
-                .find(|library| library.name() == fs::SOURCE_NAME)
-                .expect("the library is provided")
-                .exported_names()
-        ),
+        sorted(host.layers.exported_names(library)),
         sorted(FS_NAMES.iter().copied())
     );
-    let (mut host, _) = host();
     let source = format!("(import (only (hume fs) {}))", FS_NAMES.join(" "));
     host.eval("import", &source, 1000, &mut NullHost)
         .outcome

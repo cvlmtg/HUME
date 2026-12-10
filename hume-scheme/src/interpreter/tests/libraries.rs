@@ -906,6 +906,34 @@ fn display_is_bound_by_scheme_write_only() {
     assert_eq!(host.output.text(), "x");
 }
 
+/// A library's exports are known once its import loads it, each under the
+/// name an import binds it by.
+#[test]
+fn a_loaded_library_names_its_exports() {
+    let mut interpreter = Interpreter::new();
+    serve_libraries(
+        &mut interpreter,
+        &[(
+            "(put)",
+            "(define-library (put) (export (rename put! set!) get) (import (scheme base)) \
+             (begin (define box (list 0)) \
+                    (define (put! v) (set-car! box v)) \
+                    (define (get) (car box))))",
+        )],
+    );
+    let name = [LibraryNamePart::Identifier("put".into())];
+    assert!(
+        interpreter.library_exports(&name).is_none(),
+        "no import has loaded the library"
+    );
+    assert_programs(&mut interpreter, &[("(import (put)) (get)", "0")]);
+    let exports: BTreeSet<&str> = interpreter
+        .library_exports(&name)
+        .expect("the import loaded the library")
+        .collect();
+    assert_eq!(exports, BTreeSet::from(["get", "set!"]));
+}
+
 #[test]
 fn exports_can_be_renamed_and_reexported() {
     let mut interpreter = Interpreter::new();

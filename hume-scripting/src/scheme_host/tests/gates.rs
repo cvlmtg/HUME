@@ -188,10 +188,11 @@ fn natives() -> BTreeSet<&'static str> {
 #[test]
 fn the_list_calls_each_name_once_and_every_gated_name() {
     let natives = natives();
+    let (layers_host, _) = host();
     let exported: BTreeSet<&str> = LIBRARIES
         .iter()
         .filter(|library| library.runtime_file().is_none())
-        .flat_map(HumeLibrary::exported_names)
+        .flat_map(|library| layers_host.layers.exported_names(library))
         .chain(natives.iter().copied())
         .collect();
     let listed: BTreeSet<&str> = CALLS.iter().map(|&(name, _)| name).collect();

@@ -408,6 +408,18 @@ fn command_exists_answers_from_the_registry_and_the_libraries_and_evaluates_noth
     }
 }
 
+/// The first run of a host already answers for what the Scheme of HUME's
+/// compiled-in libraries exports.
+#[test]
+fn command_exists_answers_for_library_scheme_in_a_hosts_first_run() {
+    let (mut host, _) = host();
+    holds_on(
+        &mut host,
+        &mut NullHost,
+        r#"(and (command-exists? "debounce") (command-exists? "read-data-file"))"#,
+    );
+}
+
 #[test]
 fn a_host_without_a_command_registry_has_no_command() {
     let mut host = editor_host();

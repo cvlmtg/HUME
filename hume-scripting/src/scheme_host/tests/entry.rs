@@ -60,6 +60,7 @@ fn messages(host: &mut SchemeHost) -> Vec<(Severity, String)> {
 /// The declarations of a `prelude` runtime library that defines every name
 /// its row exports.
 const PRELUDE: &str = r#"(import (scheme base) (hume editor))
+(export bind-keys! bind-keys-extend! unbind-keys! configure-statusline!)
 (begin
   (define-syntax bind-keys!
     (syntax-rules ()
@@ -249,7 +250,7 @@ fn the_runtime_files_are_each_runtime_library_and_the_languages_before_the_gramm
 }
 
 #[test]
-fn every_shipped_runtime_file_loads_and_each_library_exports_what_its_row_lists() {
+fn every_shipped_runtime_file_loads_and_each_library_imports_what_it_declares() {
     let runtime = Path::new(env!("CARGO_MANIFEST_DIR")).join("../runtime");
     let mut host = plain_host(&Dirs {
         runtime: Some(runtime),
@@ -264,10 +265,12 @@ fn every_shipped_runtime_file_loads_and_each_library_exports_what_its_row_lists(
         if library.runtime_file().is_none() {
             continue;
         }
+        let names: Vec<&str> = host.layers.exported_names(library).collect();
+        assert!(!names.is_empty(), "{:?} exports nothing", library.name());
         let source = format!(
             "(import (only ({}) {}))",
             library.name().join(" "),
-            library.exported_names().collect::<Vec<_>>().join(" ")
+            names.join(" ")
         );
         host.eval_source(&source, &mut editor)
             .unwrap_or_else(|error| panic!("{source}: {error}"));

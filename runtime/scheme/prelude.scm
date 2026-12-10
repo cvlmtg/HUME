@@ -2,6 +2,7 @@
 ;;; What this is and why call! isn't here: prelude.md, this directory.
 
 (import (scheme base) (hume editor) (hume fs))
+(export bind-keys! bind-keys-extend! unbind-keys! configure-statusline!)
 (begin
   (define-syntax bind-keys!
     (syntax-rules ()

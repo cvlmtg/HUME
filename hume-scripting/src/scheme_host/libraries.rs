@@ -67,10 +67,8 @@ pub(super) enum SourceText {
 pub(super) struct SourceLibrary {
     /// The members of the library's name, each an identifier.
     pub(super) name: &'static [&'static str],
-    /// The names its Scheme defines and exports.
-    pub(super) scheme_exports: &'static [&'static str],
-    /// Its declarations: the imports and the `begin` that follow the
-    /// `define-library` header.
+    /// Its declarations: the imports, the exports of what its Scheme
+    /// defines and the `begin` that follow the `define-library` header.
     pub(super) text: SourceText,
 }
 
@@ -121,18 +119,12 @@ impl HumeLibrary {
         }
     }
 
-    /// Every name a script imports from the library: its exported natives,
-    /// then what its Scheme defines.
-    pub(super) fn exported_names(&self) -> impl Iterator<Item = &'static str> {
-        let scheme = self
-            .source()
-            .into_iter()
-            .flat_map(|source| source.scheme_exports);
+    /// The natives the library exports.
+    pub(super) fn native_names(&self) -> impl Iterator<Item = &'static str> {
         self.natives()
             .into_iter()
             .flat_map(|natives| natives.exported)
             .flat_map(|table| table.iter().map(HostNative::name))
-            .chain(scheme.copied())
     }
 
     /// The runtime file the library's declarations are in, `None` for a
@@ -173,15 +165,10 @@ const fn natives_only(
 }
 
 /// The library `name` whose declarations are a runtime file, loaded after
-/// the runtime script `after` when it names one, exporting `scheme_exports`.
-const fn runtime(
-    name: &'static [&'static str],
-    after: Option<&'static str>,
-    scheme_exports: &'static [&'static str],
-) -> HumeLibrary {
+/// the runtime script `after` when it names one.
+const fn runtime(name: &'static [&'static str], after: Option<&'static str>) -> HumeLibrary {
     HumeLibrary::Source(SourceLibrary {
         name,
-        scheme_exports,
         text: SourceText::Runtime { after },
     })
 }
@@ -197,7 +184,6 @@ pub(super) const LIBRARIES: &[HumeLibrary] = &[
         },
         source: SourceLibrary {
             name: fs::SOURCE_NAME,
-            scheme_exports: &["read-data-file"],
             text: SourceText::Embedded(include_str!("libraries/fs.scm")),
         },
     },
@@ -237,74 +223,14 @@ pub(super) const LIBRARIES: &[HumeLibrary] = &[
         },
         source: SourceLibrary {
             name: editor::SOURCE_NAME,
-            scheme_exports: &[
-                "hash",
-                "debounce",
-                "debounce-by",
-                "call!",
-                "load-plugin!",
-                "paste-text!",
-                "live-picker!",
-                "picker-command-source",
-            ],
             text: SourceText::Embedded(include_str!("libraries/editor.scm")),
         },
     },
-    runtime(
-        &["hume", "prelude"],
-        None,
-        &[
-            "bind-keys!",
-            "bind-keys-extend!",
-            "unbind-keys!",
-            "configure-statusline!",
-        ],
-    ),
-    runtime(
-        &["hume", "shells"],
-        None,
-        &[
-            "register-shell-dialect!",
-            "shell-word",
-            "shell-word?",
-            "shell-word-start",
-            "shell-word-end",
-            "shell-word-command?",
-            "shell-word-typed",
-            "shell-word-dir",
-            "shell-word-open",
-            "shell-word-prefix",
-            "shell/posix-parse",
-            "shell/posix-write",
-            "shell/fish-parse",
-            "shell/fish-write",
-            "shell/pwsh-parse",
-            "shell/pwsh-write",
-            "shell/cmd-parse",
-            "shell/cmd-write",
-        ],
-    ),
+    runtime(&["hume", "prelude"], None),
+    runtime(&["hume", "shells"], None),
     // Its body registers the installed grammars, for the languages
     // `languages.scm` defines.
-    runtime(
-        &["hume", "grammars"],
-        Some("languages"),
-        &[
-            "grammars-dir",
-            "grammar-dir",
-            "grammar-platform",
-            "grammar-library-file",
-            "grammar-query-file",
-            "grammar-installs",
-            "grammar-installed?",
-            "installed-grammar-folders",
-            "grammar-manifest",
-            "grammar-manifest-ref",
-            "mark-grammar-checked!",
-            "check-grammar!",
-            "register-installed-grammar!",
-        ],
-    ),
+    runtime(&["hume", "grammars"], Some("languages")),
 ];
 
 /// Whether `source` is the name a report gives the code of a source library
@@ -333,17 +259,26 @@ fn name_parts(name: &[&str]) -> Vec<LibraryNamePart> {
 /// What a script finds imported: the libraries `hume-scheme` provides
 /// besides R7RS-small, the libraries compiled into HUME, and the runtime
 /// libraries that loaded.
+///
+/// Each method that changes the layers takes the interpreter, which a
+/// native never holds, so the layers a run lends its natives stay as they
+/// are while the natives run.
 pub(crate) struct Layers {
     libraries: &'static [HumeLibrary],
     /// The runtime file of each runtime library that loaded.
     loaded: Vec<&'static str>,
+    /// What each of `libraries`, in order, exports, as the interpreter
+    /// loaded it: `None` until an import has loaded it.
+    exports: Vec<Option<Vec<String>>>,
 }
 
 impl Layers {
+    /// The layers of `libraries`, none of them loaded yet.
     pub(super) fn new(libraries: &'static [HumeLibrary]) -> Self {
         Self {
             libraries,
             loaded: Vec::new(),
+            exports: vec![None; libraries.len()],
         }
     }
 
@@ -383,11 +318,28 @@ impl Layers {
         format!("(import {})", sets.join(" "))
     }
 
+    /// Every name a script imports from `library`, none before an import
+    /// has loaded it.
+    pub(super) fn exported_names(
+        &self,
+        library: &'static HumeLibrary,
+    ) -> impl Iterator<Item = &str> {
+        self.libraries
+            .iter()
+            .position(|known| known.name() == library.name())
+            .and_then(|at| self.exports[at].as_deref())
+            .unwrap_or_default()
+            .iter()
+            .map(String::as_str)
+    }
+
     /// Whether a library of HUME a script can import exports `name`: the
     /// name `command-exists?` answers for without evaluating it.
     pub(super) fn exports(&self, name: &str) -> bool {
-        self.available()
-            .any(|library| library.exported_names().any(|exported| exported == name))
+        self.available().any(|library| {
+            self.exported_names(library)
+                .any(|exported| exported == name)
+        })
     }
 
     /// The runtime library whose declarations are the runtime file `file`.
@@ -397,10 +349,28 @@ impl Layers {
             .find(|library| library.runtime_file() == Some(file))
     }
 
-    /// Makes the runtime library of `file`, which loaded, a layer.
-    pub(super) fn add_runtime(&mut self, file: &'static str) {
+    /// Makes the runtime library of `file`, which `interpreter` loaded, a
+    /// layer.
+    pub(super) fn add_runtime(
+        &mut self,
+        file: &'static str,
+        interpreter: &Interpreter<ScriptEmbedding>,
+    ) {
         if !self.loaded.contains(&file) {
             self.loaded.push(file);
+        }
+        self.record_loaded(interpreter);
+    }
+
+    /// Records the exports of each library `interpreter` has loaded since
+    /// the last call.
+    pub(super) fn record_loaded(&mut self, interpreter: &Interpreter<ScriptEmbedding>) {
+        for (library, exports) in self.libraries.iter().zip(&mut self.exports) {
+            if exports.is_none() {
+                *exports = interpreter
+                    .library_exports(&name_parts(library.name()))
+                    .map(|names| names.map(str::to_owned).collect());
+            }
         }
     }
 }
@@ -411,8 +381,9 @@ pub(crate) fn string_literal(text: &str) -> String {
 }
 
 /// The text of the `define-library` of `library`'s source library, which
-/// imports its library of natives and exports every name it
-/// [exports](HumeLibrary::exported_names). The declarations of a runtime
+/// imports its library of natives and exports its
+/// [natives](HumeLibrary::native_names); its own declarations export what
+/// its Scheme defines. The declarations of a runtime
 /// library are included from its file under `runtime`, so a report names a
 /// position in that file. `None` for a library with no source, and for a
 /// runtime library with no runtime directory.
@@ -432,10 +403,15 @@ pub(super) fn source(library: &HumeLibrary, runtime: Option<&Path>) -> Option<St
             )
         }
     };
+    let natives: Vec<&str> = library.native_names().collect();
+    let export = if natives.is_empty() {
+        String::new()
+    } else {
+        format!("(export {})\n", natives.join(" "))
+    };
     Some(format!(
-        "(define-library ({})\n{import}(export {})\n{declarations})",
+        "(define-library ({})\n{import}{export}{declarations})",
         source.name.join(" "),
-        library.exported_names().collect::<Vec<_>>().join(" "),
     ))
 }
 

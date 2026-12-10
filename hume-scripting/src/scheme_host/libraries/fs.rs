@@ -3,8 +3,8 @@
 //!
 //! `(hume %fs)` holds every procedure that is a native. `(hume fs)` is a
 //! source library that re-exports them and defines what is Scheme: the
-//! declarations are in `fs.scm`, and the export list is built from the
-//! native table and the row's `scheme_exports`, so the two cannot name
+//! declarations are in `fs.scm`, whose own `export` names what it defines.
+//! The re-exports are built from the native table, so the two cannot name
 //! different procedures.
 
 use std::path::Path;

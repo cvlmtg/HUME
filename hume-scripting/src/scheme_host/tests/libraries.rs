@@ -75,9 +75,10 @@ fn embedded_libraries() -> impl Iterator<Item = &'static HumeLibrary> {
 
 #[test]
 fn each_library_compiled_into_hume_exports_the_names_of_its_procedures() {
+    let (host, _) = host();
     for library in embedded_libraries() {
         assert_eq!(
-            sorted(library.exported_names()),
+            sorted(host.layers.exported_names(library)),
             sorted(expected_names(library.name())),
             "{:?}",
             library.name()
@@ -118,9 +119,9 @@ static PROBE: &[HumeLibrary] = &[HumeLibrary::Both {
     },
     source: SourceLibrary {
         name: &["hume", "probe"],
-        scheme_exports: &["hidden-result"],
         text: SourceText::Embedded(
             "(import (scheme base))
+               (export hidden-result)
                (begin (define (hidden-result) (hidden)))",
         ),
     },

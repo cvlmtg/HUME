@@ -326,6 +326,18 @@ impl<E: Embedding> Interpreter<E> {
         self.top.libraries.resolver = Some(Box::new(resolver));
     }
 
+    /// The names the library `name` exports, each the name an import set
+    /// that renames nothing binds it by, once an import has loaded it:
+    /// `None` for a library not loaded.
+    pub fn library_exports(&self, name: &[LibraryNamePart]) -> Option<impl Iterator<Item = &str>> {
+        let library = self.top.libraries.loaded(name)?;
+        Some(
+            library
+                .exports()
+                .map(|(symbol, _)| self.heap.symbol_name(symbol)),
+        )
+    }
+
     /// Keeps `value` alive across collections until the last clone of the
     /// returned holder drops. Panics if `value` is an object or a symbol of
     /// another interpreter, or an object a collection has swept.

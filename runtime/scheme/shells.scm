@@ -4,6 +4,11 @@
 (import (scheme base) (scheme char) (scheme process-context)
         (srfi 1) (srfi 128) (srfi 146 hash) (srfi 152)
         (hume editor) (hume fs) (hume process) (hume text))
+(export register-shell-dialect! shell-word shell-word? shell-word-start
+        shell-word-end shell-word-command? shell-word-typed shell-word-dir
+        shell-word-open shell-word-prefix shell/posix-parse shell/posix-write
+        shell/fish-parse shell/fish-write shell/pwsh-parse shell/pwsh-write
+        shell/cmd-parse shell/cmd-write)
 (begin
   ;; ── The word record ─────────────────────────────────────────────────────────
 

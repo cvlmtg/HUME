@@ -17,14 +17,6 @@ impl Library {
     }
 }
 
-impl Libraries {
-    /// The library `parts` names, if it is loaded, for a test that reads its
-    /// counters.
-    pub(crate) fn loaded(&self, parts: &[LibraryNamePart]) -> Option<&Library> {
-        self.loaded.get(parts)
-    }
-}
-
 /// The exports of `(scheme base)`, as R7RS Appendix A lists them, with the
 /// `_` the text of the report drops.
 const BASE: &[&str] = &[

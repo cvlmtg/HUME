@@ -1,5 +1,6 @@
 ;;; (hume fs) declarations; see libraries/fs.rs.
 (import (scheme base) (scheme read) (scheme file))
+(export read-data-file)
 (begin
   (define (read-data-file path)
     (call-with-input-file path

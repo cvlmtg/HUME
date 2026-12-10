@@ -7,12 +7,42 @@ use hume_scripting::{SchemeHost, ScriptValue};
 /// Marks the cursor in a test line; `|` would read as an operator.
 const CURSOR: char = '‸';
 
-/// A scripting host that has evaluated `shells.scm`, as startup does.
+/// A scripting host that has loaded `(hume shells)`, as startup does.
 fn shells_host() -> SchemeHost {
-    let source = std::fs::read_to_string(repo_runtime_dir().join("scheme/shells.scm")).unwrap();
     let mut host = bare_host(&repo_runtime_dirs());
-    host.eval_source(&source, &mut crate::testing::MockHost::new())
-        .expect("shells.scm evaluates");
+    host.eval_runtime(
+        hume_scripting::RuntimeFile::Library("shells"),
+        10_000,
+        &mut crate::testing::MockHost::new(),
+    )
+    .expect("(hume shells) loads");
+    host
+}
+
+/// `shells.scm`'s imports and the definitions inside its `begin`, without
+/// its exports, for a test that evaluates them as user code to reach what
+/// the library keeps to itself.
+fn shells_declarations() -> (String, String) {
+    let source = std::fs::read_to_string(repo_runtime_dir().join("scheme/shells.scm")).unwrap();
+    let (imports, rest) = source
+        .split_once("\n(export ")
+        .expect("shells.scm holds its imports, then its exports");
+    let (_, definitions) = rest
+        .split_once("(begin\n")
+        .expect("shells.scm holds its exports, then a begin");
+    (imports.to_owned(), definitions.to_owned())
+}
+
+/// A scripting host whose user code holds `shells.scm`'s definitions, the
+/// library's own ones included.
+fn shells_internals_host() -> SchemeHost {
+    let (imports, definitions) = shells_declarations();
+    let mut host = bare_host(&repo_runtime_dirs());
+    host.eval_source(
+        &format!("{imports}\n(begin\n{definitions}"),
+        &mut crate::testing::MockHost::new(),
+    )
+    .expect("shells.scm's definitions evaluate");
     host
 }
 
@@ -178,7 +208,7 @@ const NASTY_NAME: &str = "a b\t$c'd\"e\\f|g;h&i(j)k<l>m*n?o[p]q{r}s!t#u~v`w";
 
 #[test]
 fn a_dialect_is_chosen_by_the_shell_program_file() {
-    let mut host = shells_host();
+    let mut host = shells_internals_host();
     for program in [
         "sh",
         "/bin/bash",
@@ -212,7 +242,7 @@ fn a_dialect_is_chosen_by_the_shell_program_file() {
 
 #[test]
 fn a_dialect_registered_later_replaces_one_of_the_same_name() {
-    let mut host = shells_host();
+    let mut host = shells_internals_host();
     eval(
         &mut host,
         r#"(register-shell-dialect! "posix" #:programs '("probe-sh")
@@ -703,10 +733,7 @@ fn a_name_after_a_variable_naming_a_directory_is_never_glued_onto_it() {
     let mut host = bare_host(&repo_runtime_dirs());
     // Defined after the file's imports and before its definitions, so its
     // procedures bind this lookup.
-    let source = std::fs::read_to_string(repo_runtime_dir().join("scheme/shells.scm")).unwrap();
-    let (imports, definitions) = source
-        .split_once("(begin\n")
-        .expect("shells.scm holds its imports, then a begin");
+    let (imports, definitions) = shells_declarations();
     host.eval_source(
         &format!(
             r#"{imports}

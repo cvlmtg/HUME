@@ -101,10 +101,8 @@ fn unbind_key_invalid_mode_errors() {
 fn prelude_bind_keys_batch_binds_multiple() {
     use termina::event::{KeyCode, KeyEvent, Modifiers};
 
-    let mut h = host();
     let mut mock = MockHost::new();
-
-    h.eval_source(&real_prelude_source(), &mut mock).unwrap();
+    let mut h = prelude_host(&mut mock);
     let effects = h
         .eval_source(
             r#"(bind-keys! 'normal
@@ -135,10 +133,8 @@ fn prelude_bind_keys_batch_binds_multiple() {
 fn prelude_bind_keys_extend_creates_force_extend_leaves() {
     use termina::event::{KeyCode, KeyEvent, Modifiers};
 
-    let mut h = host();
     let mut mock = MockHost::new();
-
-    h.eval_source(&real_prelude_source(), &mut mock).unwrap();
+    let mut h = prelude_host(&mut mock);
     let effects = h
         .eval_source(
             r#"(bind-keys-extend! 'normal
@@ -168,10 +164,8 @@ fn prelude_bind_keys_extend_creates_force_extend_leaves() {
 fn prelude_unbind_keys_batch_removes_bindings() {
     use termina::event::{KeyCode, KeyEvent, Modifiers};
 
-    let mut h = host();
     let mut mock = MockHost::new();
-
-    h.eval_source(&real_prelude_source(), &mut mock).unwrap();
+    let mut h = prelude_host(&mut mock);
     let effects = h
         .eval_source(r#"(unbind-keys! 'normal "h" "l")"#, &mut mock)
         .unwrap();
@@ -195,10 +189,8 @@ fn prelude_unbind_keys_batch_removes_bindings() {
 fn prelude_batch_macros_bind_into_a_named_keymap() {
     use hume_scripting::host::KeymapTarget;
 
-    let mut h = host();
     let mut mock = MockHost::new();
-
-    h.eval_source(&real_prelude_source(), &mut mock).unwrap();
+    let mut h = prelude_host(&mut mock);
     let effects = h
         .eval_source(
             r#"(bind-keys! 'normal #:keymap "test-keys" ("z" "move-left") ("l" "move-right"))
@@ -224,21 +216,17 @@ fn prelude_batch_macros_bind_into_a_named_keymap() {
     );
 }
 
-/// Verify the prelude eval_init → init.scm eval_init sequence: prelude macros
-/// defined by the first eval_init are available in the second.
+/// The prelude loaded as at startup, then `init.scm`: the prelude's macros
+/// are available to `init.scm`.
 #[test]
-fn prelude_eval_init_sequence_makes_macros_available_to_init_scm() {
+fn the_prelude_makes_its_macros_available_to_init_scm() {
     use std::io::Write as _;
 
-    let mut h = host();
     let mut mock = MockHost::new();
+    let mut h = prelude_host(&mut mock);
 
-    // Stage a prelude file and an init.scm that uses its macros.
     let dir = tempfile::tempdir().unwrap();
-    let prelude_path = dir.path().join("prelude.scm");
     let init_path = dir.path().join("init.scm");
-
-    std::fs::write(&prelude_path, real_prelude_source()).unwrap();
     let mut f = std::fs::File::create(&init_path).unwrap();
     writeln!(
         f,
@@ -246,9 +234,6 @@ fn prelude_eval_init_sequence_makes_macros_available_to_init_scm() {
     )
     .unwrap();
 
-    // Load prelude first, then init.scm, mirroring init_scripting's sequence.
-    h.eval_init(&prelude_path, 10_000, &mut mock)
-        .expect("prelude eval_init must succeed");
     assert_eq!(
         mock.registered_cmds
             .iter()

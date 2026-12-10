@@ -17,16 +17,21 @@ fn host() -> SchemeHost {
     hume::testing::script_host(&Dirs::none())
 }
 
-/// Real `runtime/scheme/prelude.scm` source, read fresh per call so these tests
-/// exercise the file plugin authors actually get, using the same `CARGO_MANIFEST_DIR`-
-/// relative approach as `editor::tests::scripting_grammar::runtime_scheme_dir`,
-/// which is independent of the test runner's CWD.
-fn real_prelude_source() -> String {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+/// A host with the repo's real `(hume prelude)` loaded from `runtime/`, as
+/// HUME loads it at startup, so these tests exercise the file plugin authors
+/// get.
+fn prelude_host(mock: &mut MockHost) -> SchemeHost {
+    let runtime = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .expect("hume-editor manifest dir has a parent")
-        .join("runtime/scheme/prelude.scm");
-    std::fs::read_to_string(&path).expect("reading runtime/scheme/prelude.scm failed")
+        .join("runtime");
+    let mut h = hume::testing::script_host(&Dirs {
+        runtime: Some(runtime),
+        ..Dirs::none()
+    });
+    h.eval_runtime(RuntimeFile::Library("prelude"), 10_000, mock)
+        .expect("the prelude loads");
+    h
 }
 
 mod call_and_hooks;
