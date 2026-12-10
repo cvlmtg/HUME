@@ -1695,5 +1695,18 @@ fn is_dot_subsequent(c: char) -> bool {
     is_sign_subsequent(c) || c == '.'
 }
 
+/// The byte offset where each datum of `text` ends, in order. An embedder's
+/// tests split a source into its top-level forms with it.
+#[cfg(any(test, feature = "test-util"))]
+pub fn datum_ends(text: &str) -> Result<Vec<usize>, ReadError> {
+    let mut heap = Heap::default();
+    let mut reader = Reader::new(text);
+    let mut ends = Vec::new();
+    while reader.read(&mut heap)?.is_some() {
+        ends.push(reader.position());
+    }
+    Ok(ends)
+}
+
 #[cfg(test)]
 mod tests;

@@ -1549,3 +1549,10 @@ fn a_scan_that_runs_out_of_text_goes_on_from_where_the_text_ended() {
         );
     }
 }
+
+#[test]
+fn datum_ends_gives_the_offset_after_each_top_level_datum() {
+    // `(a b)` is bytes 0..5, `c` 6..7, and `"s"` 12..15 after the comment line.
+    let ends = datum_ends("(a b) c ; x\n\"s\"").expect("the text reads");
+    assert_eq!(ends, [5, 7, 15]);
+}

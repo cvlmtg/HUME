@@ -31,6 +31,7 @@ fn real_prelude_source() -> String {
 
 mod call_and_hooks;
 mod commands;
+mod crash_course;
 mod keymap;
 mod misc;
 mod options;

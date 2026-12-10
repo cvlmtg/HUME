@@ -26,6 +26,13 @@ pub fn script_path_literal(path: &std::path::Path) -> Option<String> {
     Some(format!("\"{escaped}\""))
 }
 
+/// The byte offset where each top-level datum of the Scheme text `text` ends,
+/// as the interpreter's reader reads it. A malformed text gives what is wrong
+/// and the byte offset where it starts.
+pub fn datum_ends(text: &str) -> Result<Vec<usize>, (String, usize)> {
+    hume_scheme::datum_ends(text).map_err(|error| (error.kind.to_string(), error.offset))
+}
+
 #[cfg(test)]
 mod tests {
     use super::script_path_literal;

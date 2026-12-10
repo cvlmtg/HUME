@@ -152,13 +152,13 @@ A list is a chain of *pairs*. A pair holds two values: `cons` makes one, `car` r
 
 `cons` adds an element at the front. `first`, `second`, `third` and so on up to `tenth` name a list's elements. Other Scheme code often spells them `car`, `cadr` and `caddr`: `cadr` is the `car` of the `cdr`, and `caddr` the `car` of the `cdr` of the `cdr`. Both spellings give the same elements. Keep `car` and `cdr` for working with the pairs themselves: taking apart a dotted pair (see the next section), and going through a list one pair at a time, as below. `cdr` is the only way to get the rest of a list.
 
-Other procedures reach further in or join lists:
+Other procedures reach further in or join lists. `list-ref` counts positions from 0:
 
 ```scheme
 (first '(1 2 3))                ; → 1
 (second '(1 2 3))               ; → 2
 (third '(1 2 3))                ; → 3
-(list-ref '(a b c) 2)           ; → c, counting from 0
+(list-ref '(a b c) 2)           ; → c
 (last '(1 2 3))                 ; → 3
 (length '(1 2 3))               ; → 3
 (append '(1 2) '(3 4))          ; → (1 2 3 4)

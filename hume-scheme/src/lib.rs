@@ -75,6 +75,8 @@ pub use interrupt::Interrupter;
 pub use library::{LibraryNamePart, provided_libraries};
 pub use opaque::Opaque;
 pub use printer::{PrintMode, Printed, print};
+#[cfg(any(test, feature = "test-util"))]
+pub use reader::datum_ends;
 pub use reader::{Bracket, Construct, ReadError, ReadErrorKind, Reader, SpanTable};
 pub use symbol::Symbol;
 pub use value::Value;
