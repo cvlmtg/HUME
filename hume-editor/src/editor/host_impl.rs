@@ -85,11 +85,10 @@ impl<'a> EditorHostImpl<'a> {
     /// Constructor for the three init/activation call sites: `init_scripting`
     /// (init.scm + runtime scheme evals), `typed_reload_config`'s re-eval,
     /// and `Editor::activate_and_register`'s runtime lazy-plugin activation.
-    /// Unlike `full`, has no LSP/timer access:
-    /// none of these three eval kinds reach an LSP or timer builtin
-    /// (`RunState::require_cmd` blocks command-mode builtins during init; lazy
-    /// activation's body may itself later call a real command via `call!`,
-    /// which re-enters through `full`, not this path).
+    /// Unlike `full`, holds no timer wheel: `after!` raises "no timer wheel
+    /// in this context" and `cancel-timer!` does nothing. The init evals
+    /// never reach either, since the session's live gate refuses them
+    /// during init; a runtime lazy activation's body can.
     ///
     /// Takes `tui`/`kitty_enabled` explicitly rather than hardcoding them:
     /// unlike init.scm's own two evals (never a live alt-screen), runtime

@@ -25,8 +25,9 @@ pub trait LanguageWrites {
     fn attach_grammar(&mut self, reg: &GrammarReg) -> Result<bool, String>;
 
     /// Load `source` as `name`'s grammar would load, registering nothing,
-    /// so a grammar that cannot load fails the call in any session and
-    /// whatever origin holds `name`.
+    /// so a grammar that cannot load fails the call in init and at runtime
+    /// alike, whatever origin holds `name`. A write: loading opens the
+    /// grammar's library.
     fn check_grammar(&mut self, name: &str, source: &GrammarSource) -> Result<(), String>;
 }
 

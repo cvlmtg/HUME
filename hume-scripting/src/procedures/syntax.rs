@@ -99,7 +99,9 @@ pub(crate) fn register_grammar(
 /// Loads the grammar `source` as `name`'s would load, registering
 /// nothing. `Err` when it cannot load: its library does not open, its ABI is
 /// out of range, or its `highlights.scm` cannot be read or does not compile.
-/// The same in every session, and whatever origin holds `name`'s grammar.
+/// The same in init and at runtime, and whatever origin holds `name`'s
+/// grammar; refused while the session cannot change the editor, since the
+/// load opens the library.
 pub(crate) fn check_grammar(
     run: &mut RunState<'_>,
     name: &str,

@@ -4,6 +4,12 @@
 //! every `hume_scripting::host::X` path a caller uses keeps resolving
 //! unchanged, and no second public path (`host::ui::UiHost`) is minted
 //! alongside it.
+//!
+//! Each module splits its capability into the halves a script session's
+//! gates hand out: the reads and the writes, and within them the init-safe
+//! methods and the live ones where it has both. The capability trait itself
+//! (`BufferHost`) is the union of its halves, implemented for every type
+//! that implements them all.
 
 // ── Capability modules ────────────────────────────────────────────────────────
 mod async_process;
@@ -85,19 +91,22 @@ pub enum KeymapTarget {
 /// and by mocks in tests. The trait exists because `hume-editor` depends on
 /// `hume-scripting`, so builtins can't reach `EditorState` directly.
 ///
+/// No builtin holds the trait itself: a session (`SessionHost`) holds it
+/// and hands a builtin one half of a capability through the gate of that
+/// half's kind, which refuses a live call while a config loads and a write
+/// while the session cannot change the editor.
+///
 /// Focused buffer/pane ids are passed to `call_script_cmd`/`fire_hook`, so a
 /// builtin sees the pre-command snapshot even after `switch-to-buffer!`.
 ///
 /// Seven accessors are required (`buffers`, `workspace`, `settings`,
 /// `language`, `commands`, `cursor`, `events`); the rest return `None` when
-/// the host lacks the capability. A builtin maps `None` to an error
-/// (`SessionHost`'s gates) rather than reporting a read or write that never
-/// happened; only the internal ones a host without the capability has
-/// nothing to do for
+/// the host lacks the capability. A gate maps `None` to an error rather than
+/// reporting a read or write that never happened; only the internal
+/// builtins a host without the capability has nothing to do for
 /// (`%arm-inline-output!`, `%restore-inline-output!`, `%start-paste-finish!`)
-/// return without one.
-/// Command-mode-only and init-only builtins are gated per registration by
-/// `RunState::require_cmd` and `RunState::require_config`.
+/// return without one. Config-only builtins are gated per registration by
+/// `RunState::require_config`.
 pub trait EditorHost {
     // ── Optional capability accessors ────────────────────────────────────────
     /// Cursor-anchored popup / selection menu / bottom drawer / minibuffer
